@@ -62,7 +62,7 @@ export interface GenerateBatchStageSummaryInput {
 export interface GenerateBatchStageSummaryResult {
   record: BatchStageSummaryRecord | null;
   staleDiscarded: boolean;
-  skippedReason: "stale_version" | "existing_completed_same_version" | null;
+  skippedReason: "stale_version" | "existing_completed_same_version" | "existing_partial_same_version" | null;
   deduplicated: boolean;
   error: string | null;
 }
@@ -275,6 +275,24 @@ export async function updateDirectorBatchStageSummarySettings(
   return writeBatchStageSummarySettings(novelId, parsed);
 }
 
+function buildSupplementInput(
+  input: BatchStageSummaryPromptInput,
+  prior: BatchStageSummaryModelOutput,
+): BatchStageSummaryPromptInput {
+  const checked = new Map(prior.chapterChecks.map((item) => [item.chapterOrder, item]));
+  return {
+    ...input,
+    chapters: input.chapters.filter((chapter) => !checked.has(chapter.order)),
+    checkedChapters: input.chapters.flatMap(({ order, title, prose }) => {
+      const check = checked.get(order);
+      return check ? [{
+        order, title, alignmentNote: check.alignmentNote, highlightOrGap: check.highlightOrGap,
+        opening: prose.slice(0, 180), ending: prose.slice(-180),
+      }] : [];
+    }),
+  };
+}
+
 export async function generateDirectorBatchStageSummary(
   novelId: string,
   input: GenerateBatchStageSummaryInput,
@@ -288,8 +306,8 @@ export async function generateDirectorBatchStageSummary(
     windowNotice: input.windowNotice ?? null,
   });
 
+  const existing = (await readStoredBatchStageSummaries(novelId, { range, limit: 1 }))[0] ?? null;
   if (triggerMode === "auto") {
-    const existing = (await readStoredBatchStageSummaries(novelId, { range, limit: 1 }))[0] ?? null;
     if (existing && existing.status === "completed" && existing.fingerprint === context.fingerprint) {
       return {
         record: {
@@ -322,12 +340,16 @@ export async function generateDirectorBatchStageSummary(
   const job = (async (): Promise<GenerateBatchStageSummaryResult> => {
     const options = await resolveModelOptions(novelId, input);
     try {
-      const rawOutput = await llmRunner({
-        promptInput: context.promptInput,
-        options,
-      });
+      const prior = existing?.status === "partial" && existing.fingerprint === context.fingerprint
+        ? existing.summary : null;
+      const promptInput = prior ? buildSupplementInput(context.promptInput, prior) : context.promptInput;
+      const rawOutput = await llmRunner({ promptInput, options });
       const verifiedOutput = verifySummaryEvidenceQuotes(
-        rawOutput,
+        prior ? {
+          ...rawOutput,
+          chapterChecks: [...prior.chapterChecks, ...rawOutput.chapterChecks],
+          transitions: [...rawOutput.transitions, ...prior.transitions],
+        } : rawOutput,
         context.proseByOrder,
         context.validOrders,
         context.previousChapterOrder,
@@ -338,11 +360,14 @@ export async function generateDirectorBatchStageSummary(
           502,
         );
       }
+      if (prior && verifiedOutput.chapterChecks.length <= prior.chapterChecks.length) {
+        throw new AppError("本次没有补查到缺少的章节，已保留原复盘。", 502);
+      }
       const persisted = await persistBatchStageSummaryGuarded({
         novelId,
         runId: input.runId ?? null,
         range,
-        status: "completed",
+        status: verifiedOutput.chapterChecks.length === context.validOrders.size ? "completed" : "partial",
         triggerMode,
         fingerprint: context.fingerprint,
         chapterHashes: context.chapterHashes,
@@ -374,7 +399,8 @@ export async function generateDirectorBatchStageSummary(
           staleDiscarded: persisted.skippedReason === "stale_version",
           skippedReason: persisted.skippedReason,
           deduplicated: false,
-          error: null,
+          error: persisted.skippedReason === "existing_completed_same_version" || persisted.skippedReason === "existing_partial_same_version"
+            ? "本次复盘覆盖的章节不全，已保留原复盘。" : null,
         };
       }
 
@@ -410,7 +436,7 @@ export async function generateDirectorBatchStageSummary(
         summary: null,
       }).catch(() => ({
         persisted: false,
-        skippedReason: null as "stale_version" | "existing_completed_same_version" | null,
+        skippedReason: null as "stale_version" | "existing_completed_same_version" | "existing_partial_same_version" | null,
         record: null,
       }));
 

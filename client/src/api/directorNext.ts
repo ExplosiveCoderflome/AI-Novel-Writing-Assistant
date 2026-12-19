@@ -463,7 +463,7 @@ export async function getDirectorUsage(runId:string,params:{cursor?:string;limit
 export interface GenerateDirectorBatchStageSummaryResponse {
   record: import("@ai-novel/shared/types/director/batchStageSummary").BatchStageSummaryRecord | null;
   staleDiscarded: boolean;
-  skippedReason: "stale_version" | "existing_completed_same_version" | null;
+  skippedReason: "stale_version" | "existing_completed_same_version" | "existing_partial_same_version" | null;
   deduplicated: boolean;
   error: string | null;
 }

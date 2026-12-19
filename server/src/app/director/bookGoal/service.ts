@@ -30,6 +30,7 @@ import { runBookPlanningConsistencyCheck } from "./planningCheck";
 import { saveBookPeakMap as persistBookPeakMap } from "./peakMap";
 import { prisma } from "../../../db/prisma";
 import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
+import { readEndingEvidence } from "./endingEvidence";
 import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { bookGoalOrganizePrompt } from "../../../prompting/prompts/novel/director/bookGoalOrganize.prompt";
@@ -329,7 +330,6 @@ export async function loadNovelContextForBookGoal(db: PrismaClient, novelId: str
       volumePlans: {
         select: { sortOrder: true, title: true, summary: true },
         orderBy: { sortOrder: "asc" },
-        take: 12,
       },
     },
   });
@@ -391,7 +391,7 @@ export async function loadNovelContextForBookGoal(db: PrismaClient, novelId: str
     macroSummaryLine || null,
     ...roadmapLines,
     novel.volumePlans.length > 0
-      ? `${isEn ? "Existing Volumes" : "现有分卷概览"}: ${novel.volumePlans.map((v) => `V${v.sortOrder} ${v.title}`).join(" / ")}`
+      ? `${isEn ? "Existing Volumes" : "现有分卷概览"}: ${novel.volumePlans.map((v, i) => `V${v.sortOrder} ${v.title}${i >= novel.volumePlans.length - 2 && v.summary ? ` — ${v.summary.slice(0, 360)}` : ""}`).join(" / ")}`
       : null,
   ].filter(Boolean);
 
@@ -476,14 +476,27 @@ export class DirectorBookGoalService {
     input: SuggestBookEndingOptionsInput,
   ): Promise<BookEndingOptionsResult> {
     const context = await loadNovelContextForBookGoal(this.db, novelId);
-    const savedStatement = context.existingBookGoal?.authorStatementSource === "ai_suggested"
+    const saved = context.existingBookGoal;
+    const supplied = input.currentEndingIdea?.trim();
+    const changed = supplied !== undefined && supplied !== saved?.authorStatement;
+    // A draft can replace or explicitly clear the old statement. Item locks still apply.
+    const goalContext = saved && changed ? { ...saved, authorStatement: "" } : saved;
+    const currentEndingIdea = !changed && saved?.authorStatementSource === "ai_suggested"
       ? undefined
-      : context.existingBookGoal?.authorStatement;
-    const currentEndingIdea = resolveSuppliedEndingIdea(input.currentEndingIdea, savedStatement);
+      : resolveSuppliedEndingIdea(supplied, saved?.authorStatement);
+    const writingLanguage = input.writingLanguage ?? context.writingLanguage;
+    const en = writingLanguage === "en";
+    const evidence = await readEndingEvidence(this.db, novelId, context.novel.estimatedChapterCount, en);
+    const goals = formatBookGoalForPrompt(goalContext, writingLanguage);
     return suggestBookEndingOptionsFromContext({
-      bookContextText: context.bookContextText,
+      bookContextText: [
+        context.bookContextText,
+        goals && (en ? "Saved goals (author_locked = mandatory, ai_suggested = tentative)" : "现有全书目标（author_locked 为作者锁定，ai_suggested 为暂定建议）"),
+        goals,
+        evidence,
+      ].filter(Boolean).join("\n"),
       currentEndingIdea,
-      writingLanguage: input.writingLanguage ?? context.writingLanguage,
+      writingLanguage,
       novelId,
       provider: input.provider,
       model: input.model,

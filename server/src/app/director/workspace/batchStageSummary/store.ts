@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   batchStageSummarySettingsSchema,
   batchStageSummaryStoredPayloadSchema,
+  getBatchStageSummaryCoverage,
   type BatchStageSummaryModelOutput,
   type BatchStageSummaryRange,
   type BatchStageSummarySettings,
@@ -97,6 +98,22 @@ export async function writeBatchStageSummarySettings(
   );
 }
 
+function readStoredPayload(content: string): BatchStageSummaryStoredPayload | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(content);
+  } catch {
+    return null; // Ignore malformed historical entries in read projections.
+  }
+  const parsed = batchStageSummaryStoredPayloadSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const record = parsed.data;
+  if (record.status === "failed") return record;
+  const coverage = getBatchStageSummaryCoverage(record);
+  if (!coverage.checked) return null;
+  return { ...record, status: coverage.missingOrders.length ? "partial" : "completed" };
+}
+
 export async function readStoredBatchStageSummaries(
   novelId: string,
   options?: {
@@ -120,14 +137,8 @@ export async function readStoredBatchStageSummaries(
 
   const results: BatchStageSummaryStoredPayload[] = [];
   for (const row of rows) {
-    try {
-      const parsed = batchStageSummaryStoredPayloadSchema.safeParse(JSON.parse(row.contentRef));
-      if (parsed.success) {
-        results.push(parsed.data);
-      }
-    } catch {
-      // Skip malformed historical entries without crashing read projection.
-    }
+    const record = readStoredPayload(row.contentRef);
+    if (record) results.push(record);
   }
   return results;
 }
@@ -136,7 +147,7 @@ export interface PersistBatchStageSummaryInput {
   novelId: string;
   runId: string | null;
   range: BatchStageSummaryRange;
-  status: "completed" | "failed";
+  status: BatchStageSummaryStoredPayload["status"];
   triggerMode: "auto" | "manual";
   fingerprint: string;
   chapterHashes: Record<string, string>;
@@ -150,7 +161,7 @@ export interface PersistBatchStageSummaryInput {
 
 export interface PersistBatchStageSummaryResult {
   persisted: boolean;
-  skippedReason: "stale_version" | "existing_completed_same_version" | null;
+  skippedReason: "stale_version" | "existing_completed_same_version" | "existing_partial_same_version" | null;
   record: BatchStageSummaryStoredPayload | null;
 }
 
@@ -199,20 +210,16 @@ export async function persistBatchStageSummaryGuarded(
         },
       });
 
-      let latestIsCompletedSameFingerprint = false;
-      if (latest && latest.contentHash === input.fingerprint) {
-        try {
-          const parsedLatest = batchStageSummaryStoredPayloadSchema.safeParse(JSON.parse(latest.contentRef));
-          latestIsCompletedSameFingerprint = parsedLatest.success && parsedLatest.data.status === "completed";
-        } catch {
-          latestIsCompletedSameFingerprint = latest.status === "confirmed";
-        }
-      }
-
-      if (input.status === "failed" && latestIsCompletedSameFingerprint) {
+      const previous = latest?.contentHash === input.fingerprint ? readStoredPayload(latest.contentRef) : null;
+      const nextOrders = new Set(input.summary?.chapterChecks.map((check) => check.chapterOrder));
+      const losesCoverage = previous?.summary?.chapterChecks.some((check) => !nextOrders.has(check.chapterOrder));
+      if (previous && previous.status !== "failed" && input.status !== "completed"
+        && (input.status === "failed" || previous.status === "completed" || losesCoverage)) {
         return {
           persisted: false,
-          skippedReason: "existing_completed_same_version" as const,
+          skippedReason: previous.status === "completed"
+            ? "existing_completed_same_version" as const
+            : "existing_partial_same_version" as const,
           record: null,
         };
       }
@@ -257,7 +264,7 @@ export async function persistBatchStageSummaryGuarded(
           type: BATCH_STAGE_SUMMARY_ARTIFACT_TYPE,
           scope,
           version: nextVersion,
-          status: input.status === "completed" ? "confirmed" : "stale",
+          status: input.status === "completed" ? "confirmed" : input.status === "partial" ? "draft" : "stale",
           protectedUserContent: false,
           contentRef: JSON.stringify(payload),
           contentHash: input.fingerprint,
