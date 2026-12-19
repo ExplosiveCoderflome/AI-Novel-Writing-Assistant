@@ -67,7 +67,7 @@ interface ChapterTextEditorProps {
   onCursorChange: (offset: number | null) => void;
   preview?: ChapterEditorPreview | null;
   focusRange?: Pick<ChapterEditorSelectionRange, "from" | "to"> | null;
-  focusSource?: "selection" | "diagnostic";
+  focusSource?: "selection" | "diagnostic" | "focused-review";
   focusRequestKey?: number;
   /** Changes only when the underlying document is wholesale replaced (e.g. another chapter). */
   documentKey?: string;
