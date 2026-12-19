@@ -125,6 +125,11 @@ for (const locale of packages) {
     languageTagOwners.set(tag, locale.code);
   }
 }
+if (!fs.existsSync(desktopLocaleRoot)) {
+  writeOrCheck(clientRegistryPath, renderClientRegistry(packages));
+  console.log(`[i18n] ${checkOnly ? "verified" : "generated"} ${packages.length} client locale package(s); desktop source unavailable, skipped desktop registry`);
+  process.exit(0);
+}
 const desktopFiles = new Set(fs.readdirSync(desktopLocaleRoot, { withFileTypes: true })
   .filter(entry => entry.isFile() && entry.name.endsWith(".ts") && !["contract.ts", "index.ts", "generated.ts"].includes(entry.name))
   .map(entry => path.basename(entry.name, ".ts")));
