@@ -48,7 +48,7 @@ export function createVolumeSkeletonPrompt(
 > {
   return {
     id: "novel.volume.skeleton",
-    version: "v5",
+    version: "v6",
     taskType: "planner",
     mode: "structured",
     language: "zh",
@@ -95,6 +95,7 @@ export function createVolumeSkeletonPrompt(
         "2. 中段卷不能只承担搬运剧情，必须提供新的局面变化、新压力或新兑现。",
         "3. 后段卷必须加强不可回退感，避免只是重复前中期套路。",
         "4. nextVolumeHook 必须推动读者自然进入下一卷，不能只是泛泛留悬念。",
+        "5. 若 strategy_context 标明了各卷峰谷档位（peakTier / peakIntensity）与核心高潮事件（peakClimaxEvent），每卷的 climax、midVolumeRisk 与 payoffType 必须与该卷峰谷定位一致；标注 [author_locked] 的卷高潮事件为硬约束，必须直接落实到对应卷的 climax 与 mainPromise 中。",
         "",
         "【禁止事项】",
         "禁止脱离上下文自行发明大设定。",

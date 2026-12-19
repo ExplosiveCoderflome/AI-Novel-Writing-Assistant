@@ -10,6 +10,7 @@ import type {
   VolumeRebalanceDecision,
   VolumeStrategyPlan,
 } from "@ai-novel/shared/types/novel";
+import { extractVolumePeakFields } from "@ai-novel/shared/types/director/bookPeakMap";
 import { buildVolumeWorkspaceDocument } from "./volumeWorkspaceDocument";
 import type {
   ChapterDetailMode,
@@ -261,10 +262,34 @@ export function assertScopeReadiness(
 }
 
 export function mergeStrategyPlan(document: VolumePlanDocument, strategyPlan: VolumeStrategyPlan): VolumePlanDocument {
+  const lockedPeakByOrder = new Map(
+    (document.strategyPlan?.volumes ?? [])
+      .filter((volume) => volume.peakSource === "user" && (volume.peakTier || volume.peakClimaxEvent))
+      .map((volume) => [volume.sortOrder, volume]),
+  );
+  const mergedStrategy: VolumeStrategyPlan = {
+    ...strategyPlan,
+    volumes: strategyPlan.volumes.map((volume) => {
+      const locked = lockedPeakByOrder.get(volume.sortOrder);
+      if (locked) {
+        return {
+          ...volume,
+          ...(locked.peakTier ? { peakTier: locked.peakTier } : {}),
+          ...(locked.peakIntensity != null ? { peakIntensity: locked.peakIntensity } : {}),
+          ...(locked.peakClimaxEvent ? { peakClimaxEvent: locked.peakClimaxEvent } : {}),
+          peakSource: "user",
+        };
+      }
+      return {
+        ...volume,
+        ...extractVolumePeakFields(volume as unknown as Record<string, unknown>),
+      };
+    }),
+  };
   return buildVolumeWorkspaceDocument({
     novelId: document.novelId,
     volumes: [],
-    strategyPlan,
+    strategyPlan: mergedStrategy,
     critiqueReport: null,
     beatSheets: [],
     rebalanceDecisions: [],

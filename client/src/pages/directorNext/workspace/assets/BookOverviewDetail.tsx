@@ -24,6 +24,7 @@ import {
   resolveCurrentRoadmapStageIndex,
 } from "./bookOverviewSummary";
 import { BookGoalSection } from "./BookGoalSection";
+import { BookPeakMapSection } from "./BookPeakMapSection";
 import { BookPlanningConsistencyPanel } from "./BookPlanningConsistencyPanel";
 
 interface BookOverviewDetailProps {
@@ -516,7 +517,15 @@ export function BookOverviewDetail({
         onHandoffToBookEdit={onHandoffToBookEdit}
       />
 
-      {/* Section 3: Read-Only Whole-Book Roadmap */}
+      {/* Section 3: Whole-Book Volume Peak & Climax Map */}
+      <BookPeakMapSection
+        novelId={novel.id}
+        strategyPlan={book.planning?.strategyPlan ?? null}
+        volumes={book.planning?.volumes}
+        preview={preview}
+      />
+
+      {/* Section 4: Read-Only Whole-Book Roadmap */}
       <section className="space-y-4 border-t border-border/50 pt-6">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">

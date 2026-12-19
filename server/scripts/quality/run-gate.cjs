@@ -131,6 +131,7 @@ const tests = [
   "tests/directorNext/issue443BookGoalDownstreamSqlite.test.js",
   "tests/directorNext/issue443P1PlanningCheckAndRedLinesSqlite.test.js",
   "tests/directorNext/issue443P1BookEditGoalOperationSqlite.test.js",
+  "tests/directorNext/issue443BookPeakMapSqlite.test.js",
   "tests/directorNext/bookPlanningUnifiedMechanicsRoadmap.test.js",
   "tests/directorNext/bookEditAtomicRevisionSqlite.test.js",
   "tests/directorNext/issue414BetaIntegrationSqlite.test.js",

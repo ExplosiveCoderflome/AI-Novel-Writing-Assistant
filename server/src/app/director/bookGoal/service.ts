@@ -21,7 +21,12 @@ import {
   type OrganizeBookGoalInput,
   type SuggestBookEndingOptionsInput,
 } from "@ai-novel/shared/types/director/bookGoal";
+import type {
+  SaveBookPeakMapInput,
+  SaveBookPeakMapResult,
+} from "@ai-novel/shared/types/director/bookPeakMap";
 import { runBookPlanningConsistencyCheck } from "./planningCheck";
+import { saveBookPeakMap as persistBookPeakMap } from "./peakMap";
 import { prisma } from "../../../db/prisma";
 import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
 import { AppError } from "../../../middleware/errorHandler";
@@ -467,6 +472,13 @@ export class DirectorBookGoalService {
     input: CheckBookPlanningConsistencyInput = {},
   ): Promise<BookPlanningConsistencyReport> {
     return runBookPlanningConsistencyCheck(novelId, input, this.db);
+  }
+
+  async saveBookPeakMap(
+    novelId: string,
+    input: SaveBookPeakMapInput,
+  ): Promise<SaveBookPeakMapResult> {
+    return persistBookPeakMap(novelId, input, this.db);
   }
 }
 

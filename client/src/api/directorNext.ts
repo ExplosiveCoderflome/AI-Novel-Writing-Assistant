@@ -599,3 +599,17 @@ export async function checkDirectorBookPlanningConsistency(
   );
   return data;
 }
+
+export async function saveDirectorBookPeakMap(
+  novelId: string,
+  input: import("@ai-novel/shared/types/director/bookPeakMap").SaveBookPeakMapInput,
+): Promise<ApiResponse<import("@ai-novel/shared/types/director/bookPeakMap").SaveBookPeakMapResult>> {
+  const { data } = await apiClient.put<
+    ApiResponse<import("@ai-novel/shared/types/director/bookPeakMap").SaveBookPeakMapResult>
+  >(
+    `/director-next/novels/${encodeURIComponent(novelId)}/book-goal/peak-map`,
+    input,
+    { errorPresentation: "inline" },
+  );
+  return data;
+}
