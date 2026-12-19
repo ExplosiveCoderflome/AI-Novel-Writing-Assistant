@@ -1,12 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import chinese from "./zh-CN";
-import english from "./en";
-import { isDesktopLocale, resolveDesktopSystemLocale, type DesktopUiLocale } from "./contract";
+import { DESKTOP_NATIVE_MESSAGES, isDesktopLocale, resolveDesktopSystemLocale, type DesktopUiLocale } from "./contract";
 
-type MessageKey = keyof typeof chinese;
-type NativeMessages = Record<MessageKey, string>;
-const nativeMessages: Record<DesktopUiLocale, NativeMessages> = { "zh-CN": chinese, en: english };
+type MessageKey = keyof typeof DESKTOP_NATIVE_MESSAGES["zh-CN"];
+const nativeMessages = DESKTOP_NATIVE_MESSAGES;
 export type DesktopUiFontSize = "small" | "standard" | "large" | "extraLarge";
 
 function isFontSize(value: unknown): value is DesktopUiFontSize {

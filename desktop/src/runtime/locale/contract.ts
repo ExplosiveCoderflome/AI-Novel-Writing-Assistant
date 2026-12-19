@@ -1,10 +1,6 @@
-export const DESKTOP_UI_LOCALES = ["zh-CN", "en"] as const;
-export type DesktopUiLocale = (typeof DESKTOP_UI_LOCALES)[number];
+import { DESKTOP_LANGUAGE_TAGS, DESKTOP_NATIVE_MESSAGES, DESKTOP_UI_LOCALES, type DesktopUiLocale } from "./generated";
 
-const LANGUAGE_TAGS: Readonly<Record<DesktopUiLocale, readonly string[]>> = {
-  "zh-CN": ["zh", "zh-CN", "zh-Hans", "zh-TW", "zh-HK", "zh-SG"],
-  en: ["en", "en-US", "en-GB"],
-};
+export { DESKTOP_NATIVE_MESSAGES, DESKTOP_UI_LOCALES, type DesktopUiLocale } from "./generated";
 
 function normalizeLocaleTag(value: unknown): string {
   return typeof value === "string"
@@ -20,7 +16,7 @@ export function resolveDesktopLocale(value: unknown): DesktopUiLocale | null {
   const tag = normalizeLocaleTag(value);
   if (!tag || tag === "c" || tag === "posix") return null;
   for (const locale of DESKTOP_UI_LOCALES) {
-    if (LANGUAGE_TAGS[locale].some(candidate => {
+    if (DESKTOP_LANGUAGE_TAGS[locale].some(candidate => {
       const normalized = candidate.toLowerCase();
       return tag === normalized || tag.startsWith(`${normalized}-`);
     })) return locale;

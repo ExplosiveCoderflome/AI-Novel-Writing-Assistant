@@ -33,9 +33,9 @@ AI 内容遵循独立的作品创作语言合同。新书表单可按界面语�
 ### 语言包扩展前置条件
 
 - `client/src/i18n/localeCatalog.ts` 是客户端界面语言的唯一运行时登记入口。它同时驱动支持列表、显示名称、系统语言别名、启动脚本和 UI 类型，业务模块不得继续维护自己的语言联合类型或回退分支。
-- 新增界面语言时，客户端需要新增对应的 `locales/<locale>/` 语言包，并在 `localeCatalog.ts` 登记代码、显示名称和系统语言标签。资源键与插值参数由资源类型和契约测试校验，桌面端原生词库在 `desktop/src/runtime/locale/` 使用同一套语言代码与校验规则。
-- 语言资源由 Vite 和 Electron 静态打包，因此仍需在集中资源登记处导入新包。产品业务代码、选择器、启动识别、持久化和 preload 不应为新增语言再单独修改。若要做到只投放语言包文件，还需要后续引入构建期清单生成或外部资源加载方案。
-- 界面语言与 `WRITING_LANGUAGES` 等创作语言合同继续分离。新增 UI 语言不会自动扩大 AI 写作语言范围，后者需要单独评估 Prompt、模型能力、保存值、迁移和质量测试。
+- 语言包登记由 `client/scripts/i18n/generate-locale-registry.mjs` 在构建前完成。新增界面语言时，新增 `client/src/i18n/locales/<locale>/`、其中的 `locale.json` 和同名的 `desktop/src/runtime/locale/<locale>.ts`，然后运行 `pnpm --filter @ai-novel/client prepare:i18n`。生成的客户端和 Electron 登记文件不应手工编辑。
+- 生成器会检查客户端资源目录（含嵌套错误词库）、桌面原生词库、语言代码和系统语言标签是否一一对应，并拒绝跨语言包的系统语言标签重叠。`pnpm --filter @ai-novel/client check:i18n` 只检查生成文件是否最新，适合放入 CI。资源键与插值参数仍由资源类型和契约测试校验，Vite、Electron、启动页、选择器和持久化会从生成登记中自动获得新语言。
+- 这套流程已把新增界面语言收敛为语言包级接入，但仍需要提交翻译资源并通过质量检查。界面语言与 `WRITING_LANGUAGES` 等创作语言合同继续分离，新增 UI 语言不会自动扩大 AI 写作语言范围，后者需要单独评估 Prompt、模型能力、保存值、迁移和质量测试。
 
 ### 1. 按文本来源划定归属
 

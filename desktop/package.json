@@ -11,6 +11,10 @@
     "dist"
   ],
   "scripts": {
+    "prepare:i18n": "node ../client/scripts/i18n/generate-locale-registry.mjs",
+    "check:i18n": "node ../client/scripts/i18n/generate-locale-registry.mjs --check",
+    "prebuild": "pnpm run prepare:i18n",
+    "pretypecheck": "pnpm run prepare:i18n",
     "prepare:runtime": "node scripts/ensure-electron-runtime.cjs --install",
     "verify:runtime": "node scripts/ensure-electron-runtime.cjs",
     "build": "tsc -p tsconfig.json",

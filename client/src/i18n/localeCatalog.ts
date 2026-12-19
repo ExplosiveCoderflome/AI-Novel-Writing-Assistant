@@ -1,12 +1,11 @@
 /**
  * The UI locale contract is deliberately separate from the writing-language
- * contract. Adding a locale here makes the supported list, language selector
- * and system-language matching use the same metadata.
+ * contract. The registry is generated from the locale packages so adding a
+ * package does not require another runtime registration switch.
  */
-export const LOCALE_CATALOG = [
-  { code: "zh-CN", label: "简体中文", languageTags: ["zh", "zh-CN", "zh-Hans", "zh-TW", "zh-HK", "zh-SG"] },
-  { code: "en", label: "English", languageTags: ["en", "en-US", "en-GB"] },
-] as const;
+import { GENERATED_LOCALE_CATALOG } from "./generated/localeRegistry.ts";
+
+export const LOCALE_CATALOG = GENERATED_LOCALE_CATALOG;
 
 export const DEFAULT_LOCALE = "zh-CN" as const;
 export type UiLocale = (typeof LOCALE_CATALOG)[number]["code"];
