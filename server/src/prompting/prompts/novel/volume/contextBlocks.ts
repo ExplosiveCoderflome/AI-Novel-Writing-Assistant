@@ -122,7 +122,19 @@ export function buildVolumeStrategyContextBlocks(input: VolumeStrategyPromptInpu
   ].filter((block): block is PromptContextBlock => Boolean(block));
 }
 
-export function buildVolumeStrategyCritiqueContextBlocks(input: VolumeStrategyCritiquePromptInput): PromptContextBlock[] {
+export function buildVolumeStrategyCritiqueContextBlocks(
+  input: VolumeStrategyCritiquePromptInput,
+  currentPlan?: { writtenEvidence: string; source: "saved_strategy" | "derived_from_volumes" },
+): PromptContextBlock[] {
+  const volumes = currentPlan ? [...input.workspace.volumes].sort((a, b) => a.sortOrder - b.sortOrder) : [];
+  const currentEvidence = currentPlan ? [
+    "当前实际分卷为检查对象，策略仅供对照。冲突时指出现行分卷的偏差，区分已写事实和未写计划。未提供的内容标明无法核实。",
+    `Strategy source: ${currentPlan.source}`,
+    ...volumes.map((volume, i) => i >= volumes.length - 2
+      ? buildCompactVolumeCard(volume)
+      : `#${volume.sortOrder} ${volume.title} | ${volume.summary?.slice(0, 160) ?? ""} | 高潮：${volume.climax?.slice(0, 120) ?? ""}`),
+    currentPlan.writtenEvidence,
+  ].filter(Boolean).join("\n") : "";
   return [
     createContextBlock({
       id: "book_contract",
@@ -151,7 +163,14 @@ export function buildVolumeStrategyCritiqueContextBlocks(input: VolumeStrategyCr
       required: true,
       content: `Strategy plan:\n${buildStrategyContext(input.strategyPlan)}`,
     }),
-    createContextBlock({
+    currentPlan ? createContextBlock({
+      id: "current_plan_evidence",
+      group: "existing_volume_window",
+      priority: 98,
+      required: true,
+      allowSummary: false,
+      content: currentEvidence,
+    }) : createContextBlock({
       id: "existing_volume_window",
       group: "existing_volume_window",
       priority: 84,

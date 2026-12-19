@@ -16,6 +16,7 @@ import {
 import { StoryMacroPlanService } from "../../../services/novel/storyMacro/StoryMacroPlanService";
 import { loadGenerationContext } from "../../../services/novel/volume/generation/context";
 import { readVolumeWorkspace } from "../../../services/novel/volume/read-model";
+import { readEndingEvidence } from "./endingEvidence";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
 
 function compactOrFallback(value: string | null | undefined, fallback: string): string {
@@ -71,7 +72,7 @@ export async function runBookPlanningConsistencyCheck(
 ): Promise<BookPlanningConsistencyReport> {
   const novelRow = await db.novel.findUnique({
     where: { id: novelId },
-    select: { id: true },
+    select: { id: true, estimatedChapterCount: true },
   });
   if (!novelRow) {
     throw new AppError("小说不存在。", 404, { uiMessage: { key: "errors:bookGoalNovelMissing" } });
@@ -99,6 +100,7 @@ export async function runBookPlanningConsistencyCheck(
     db,
   });
 
+  const writtenEvidence = await readEndingEvidence(db, novelId, novelRow.estimatedChapterCount, novel.writingLanguage === "en");
   const selection = await getLLMSelectionSettings();
   const provider = (input.provider || selection?.provider) as LLMProvider | undefined;
   const model = input.model || selection?.model || undefined;
@@ -114,7 +116,7 @@ export async function runBookPlanningConsistencyCheck(
     () => runStructuredPrompt({
       asset: volumeStrategyCritiquePrompt,
       promptInput,
-      contextBlocks: buildVolumeStrategyCritiqueContextBlocks(promptInput),
+      contextBlocks: buildVolumeStrategyCritiqueContextBlocks(promptInput, { source: strategySource, writtenEvidence }),
       options: {
         novelId,
         writingLanguage: novel.writingLanguage,

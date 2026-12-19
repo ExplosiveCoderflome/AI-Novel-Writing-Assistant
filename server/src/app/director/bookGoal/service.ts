@@ -21,6 +21,7 @@ import {
   type OrganizeBookGoalInput,
   type SuggestBookEndingOptionsInput,
 } from "@ai-novel/shared/types/director/bookGoal";
+import { readEndingEvidence } from "./endingEvidence";
 import { runBookPlanningConsistencyCheck } from "./planningCheck";
 import { prisma } from "../../../db/prisma";
 import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
@@ -323,7 +324,6 @@ export async function loadNovelContextForBookGoal(db: PrismaClient, novelId: str
       volumePlans: {
         select: { sortOrder: true, title: true, summary: true },
         orderBy: { sortOrder: "asc" },
-        take: 12,
       },
     },
   });
@@ -385,7 +385,7 @@ export async function loadNovelContextForBookGoal(db: PrismaClient, novelId: str
     macroSummaryLine || null,
     ...roadmapLines,
     novel.volumePlans.length > 0
-      ? `${isEn ? "Existing Volumes" : "现有分卷概览"}: ${novel.volumePlans.map((v) => `V${v.sortOrder} ${v.title}`).join(" / ")}`
+      ? `${isEn ? "Existing Volumes" : "现有分卷概览"}: ${novel.volumePlans.map((v, i) => `V${v.sortOrder} ${v.title}${i >= novel.volumePlans.length - 2 && v.summary ? ` — ${v.summary.slice(0, 360)}` : ""}`).join(" / ")}`
       : null,
   ].filter(Boolean);
 
@@ -452,10 +452,19 @@ export class DirectorBookGoalService {
       ? undefined
       : context.existingBookGoal?.authorStatement;
     const currentEndingIdea = resolveSuppliedEndingIdea(input.currentEndingIdea, savedStatement);
+    const writingLanguage = input.writingLanguage ?? context.writingLanguage;
+    const en = writingLanguage === "en";
+    const evidence = await readEndingEvidence(this.db, novelId, context.novel.estimatedChapterCount, en);
+    const goals = formatBookGoalForPrompt(context.existingBookGoal, writingLanguage);
     return suggestBookEndingOptionsFromContext({
-      bookContextText: context.bookContextText,
+      bookContextText: [
+        context.bookContextText,
+        goals && (en ? "Saved goals (author_locked = mandatory, ai_suggested = tentative)" : "现有全书目标（author_locked 为作者锁定，ai_suggested 为暂定建议）"),
+        goals,
+        evidence,
+      ].filter(Boolean).join("\n"),
       currentEndingIdea,
-      writingLanguage: input.writingLanguage ?? context.writingLanguage,
+      writingLanguage,
       novelId,
       provider: input.provider,
       model: input.model,
