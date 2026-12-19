@@ -27,7 +27,21 @@ interface AuditOptions {
   contextPackage?: GenerationContextPackage;
   lengthControl?: ChapterRuntimePackage["lengthControl"];
   skipPayoffLedgerSync?: boolean;
+  persist?: boolean;
   focusRequest?: string;
+}
+
+interface NormalizedAuditReportInput {
+  auditType: AuditType;
+  overallScore?: number;
+  summary?: string;
+  issues: Array<{
+    severity: "low" | "medium" | "high" | "critical";
+    code: string;
+    description: string;
+    evidence: string;
+    fixSuggestion: string;
+  }>;
 }
 
 interface AuditIssueOutput {
@@ -162,9 +176,10 @@ export class AuditService {
     }
     const content = options.content ?? chapter.content ?? "";
     const requestedTypes: AuditType[] = scope === "full" ? ["continuity", "character", "plot", "mode_fit"] : [scope];
+    const shouldPersist = options.persist !== false && !options.focusRequest?.trim();
     if (!content.trim()) {
       const score = normalizeScore({});
-      const reports = await this.persistAuditReports(novelId, chapterId, score, requestedTypes.map((type) => ({
+      const emptyReportsInput: NormalizedAuditReportInput[] = requestedTypes.map((type) => ({
         auditType: type,
         overallScore: 0,
         summary: "章节内容为空。",
@@ -175,7 +190,10 @@ export class AuditService {
           evidence: "chapter content empty",
           fixSuggestion: "先生成或补全章节内容，再重新审计。",
         }],
-      })));
+      }));
+      const reports = shouldPersist
+        ? await this.persistAuditReports(novelId, chapterId, score, emptyReportsInput)
+        : this.buildEphemeralAuditReports(novelId, chapterId, score, emptyReportsInput);
       return {
         score,
         issues: [{
@@ -189,7 +207,7 @@ export class AuditService {
     }
     const structured = await this.invokeAuditLLM(novelId, chapter.novel.title, chapter.title, content, requestedTypes, options);
     const score = normalizeScore(structured.score ?? ruleScore(content));
-    const auditReportsInput = requestedTypes.map((type) => {
+    const auditReportsInput: NormalizedAuditReportInput[] = requestedTypes.map((type) => {
       const matched = structured.auditReports?.find((item) => normalizeAuditType(item.auditType) === type);
       return {
         auditType: type,
@@ -204,6 +222,15 @@ export class AuditService {
         })),
       };
     });
+    if (!shouldPersist) {
+      const ephemeralReports = this.buildEphemeralAuditReports(novelId, chapterId, score, auditReportsInput);
+      const issues = this.buildLegacyIssues(structured.issues ?? [], ephemeralReports);
+      return {
+        score,
+        issues,
+        auditReports: ephemeralReports,
+      };
+    }
     const persistedReports = await this.persistAuditReports(novelId, chapterId, score, auditReportsInput);
     const chapterOrder = chapter.order;
     const sourceSnapshot = await prisma.storyStateSnapshot.findFirst({
@@ -535,22 +562,48 @@ export class AuditService {
     }]);
   }
 
+  private buildEphemeralAuditReports(
+    novelId: string,
+    chapterId: string,
+    score: QualityScore,
+    reports: NormalizedAuditReportInput[],
+  ): AuditReport[] {
+    const timestamp = new Date().toISOString();
+    const legacyScoreJson = JSON.stringify(score);
+    return reports.map((report) => {
+      const reportId = `ephemeral:${chapterId}:${report.auditType}`;
+      return {
+        id: reportId,
+        novelId,
+        chapterId,
+        auditType: report.auditType,
+        overallScore: typeof report.overallScore === "number" ? report.overallScore : score.overall,
+        summary: report.summary ?? null,
+        legacyScoreJson,
+        issues: report.issues.map((issue, index) => ({
+          id: `${reportId}:${index + 1}`,
+          reportId,
+          auditType: report.auditType,
+          severity: issue.severity,
+          code: issue.code,
+          description: issue.description,
+          evidence: issue.evidence,
+          fixSuggestion: issue.fixSuggestion,
+          status: "open",
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        })),
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+    });
+  }
+
   private async persistAuditReports(
     novelId: string,
     chapterId: string,
     score: QualityScore,
-    reports: Array<{
-      auditType: AuditType;
-      overallScore?: number;
-      summary?: string;
-      issues: Array<{
-        severity: "low" | "medium" | "high" | "critical";
-        code: string;
-        description: string;
-        evidence: string;
-        fixSuggestion: string;
-      }>;
-    }>,
+    reports: NormalizedAuditReportInput[],
   ): Promise<AuditReport[]> {
     await prisma.$transaction(async (tx) => {
       await tx.auditReport.deleteMany({

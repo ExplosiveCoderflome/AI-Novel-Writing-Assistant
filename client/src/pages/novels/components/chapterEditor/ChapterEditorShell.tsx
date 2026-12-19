@@ -339,9 +339,9 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         setFocusedReviewCandidateCursor(0);
         setFocusedReviewError(null);
         toast.success(uiI18n.t("focusedReviewComplete", { ns: "chapterEditor" }));
+        return;
       }
       await invalidateChapterQueries();
-      if (variables.focusRequest) return;
       const assessment = response.data?.qualityAssessment;
       toast.success(assessment?.recommendedAction === "continue"
         ? uiI18n.t("presentation.reviewPassedThisChapterSOutstandingQualityNoticesAre", {ns: "chapterEditor"})

@@ -81,8 +81,7 @@ export class NovelCoreReviewService {
       chapterId,
     );
 
-    // 专项审查服务于作者判断和后续手动编辑，不应改变章节质量门禁或触发重规划。
-    // 审校报告仍保留在审查记录中，便于作者回看证据和建议。
+    // 专项审查服务于作者判断和后续手动编辑，以只读方式返回建议，不改动审校报告、未决冲突、伏笔台账或质量门禁。
     if (options.focusRequest?.trim()) {
       return {
         ...review,
@@ -183,8 +182,10 @@ export class NovelCoreReviewService {
     options: ReviewOptions = {},
   ) {
     const contextPackage = await this.assembleAuditContextPackage(novelId, chapterId, options, "audit");
+    const isFocusedReview = Boolean(options.focusRequest?.trim());
     return auditService.auditChapter(novelId, chapterId, scope, {
       ...options,
+      ...(isFocusedReview ? { persist: false, skipPayoffLedgerSync: true } : {}),
       contextPackage,
     });
   }
@@ -330,12 +331,14 @@ export class NovelCoreReviewService {
 
     if (novelId && chapterId) {
       const contextPackage = await this.assembleAuditContextPackage(novelId, chapterId, options, "review");
+      const isFocusedReview = Boolean(options.focusRequest?.trim());
       const auditResult = await auditService.auditChapter(novelId, chapterId, "full", {
         provider: options.provider,
         model: options.model,
         temperature: options.temperature,
         content,
         focusRequest: options.focusRequest,
+        ...(isFocusedReview ? { persist: false, skipPayoffLedgerSync: true } : {}),
         contextPackage,
       });
       return {
