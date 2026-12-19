@@ -25,7 +25,6 @@ export function resolveLocale(value: unknown): UiLocale {
   if (!tag || tag === "c" || tag === "posix") return DEFAULT_LOCALE;
   const exact = LOCALE_CATALOG.find(item => item.code === rawTag);
   if (exact) return exact.code;
-  if (!rawTag.includes("-") && !rawTag.includes("_") && rawTag !== rawTag.toLowerCase()) return DEFAULT_LOCALE;
   const matched = LOCALE_CATALOG.find(item => item.languageTags.some(candidate => {
     const normalized = candidate.toLowerCase();
     return tag === normalized || tag.startsWith(`${normalized}-`);

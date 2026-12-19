@@ -56,7 +56,7 @@ export function AutoDirectorBrowserNotificationSettingsCard(props: {
     if (nextPermission === "unsupported") {
       setAutoDirectorPauseNotificationEnabled(false);
       refreshState();
-      onActionResult("当前浏览器不支持桌面提醒。");
+      onActionResult(uiI18n.t("browserNotificationsUnsupported", {ns: "settingsPages"}));
       return;
     }
     if (nextPermission === "default") {
@@ -65,19 +65,19 @@ export function AutoDirectorBrowserNotificationSettingsCard(props: {
     if (nextPermission !== "granted") {
       setAutoDirectorPauseNotificationEnabled(false);
       refreshState();
-      onActionResult("浏览器未允许通知，自动导演暂停时不会发送桌面提醒。");
+      onActionResult(uiI18n.t("browserNotificationsDenied", {ns: "settingsPages"}));
       return;
     }
     setAutoDirectorPauseNotificationEnabled(true);
     refreshState();
-    onActionResult("自动导演暂停提醒已开启。");
+    onActionResult(uiI18n.t("aiDirectorPauseNotificationsEnabled", {ns: "settingsPages"}));
   };
 
   const handleToggle = (checked: boolean) => {
     if (!checked) {
       setAutoDirectorPauseNotificationEnabled(false);
       refreshState();
-      onActionResult("自动导演暂停提醒已关闭。");
+      onActionResult(uiI18n.t("aiDirectorPauseNotificationsDisabled", {ns: "settingsPages"}));
       return;
     }
     void handleEnable();

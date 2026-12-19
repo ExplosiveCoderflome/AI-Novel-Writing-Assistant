@@ -43,7 +43,12 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
     override: { ...data!.profile, source: "user_override", maxOutputTokens: (outputLimit ?? data!.profile.maxOutputTokens ?? "") === "" ? undefined : Number(outputLimit ?? data!.profile.maxOutputTokens) },
   }), onSuccess: () => { setError(""); setOutputLimit(null); void queryClient.invalidateQueries({ queryKey: key }); },
     onError: () => setError(authorFeedback("limitSave")) });
-  const labels: Record<string, string> = { json_schema: "严格 JSON", json_object: "JSON", tool_calling: "工具调用", prompt_only: "提示约束 JSON" };
+  const labels: Record<string, string> = {
+    json_schema: uiI18n.t("outputModeJsonSchema", {ns: "settingsPages"}),
+    json_object: uiI18n.t("outputModeJsonObject", {ns: "settingsPages"}),
+    tool_calling: uiI18n.t("outputModeToolCalling", {ns: "settingsPages"}),
+    prompt_only: uiI18n.t("outputModePromptOnly", {ns: "settingsPages"}),
+  };
   return <section className="space-y-2 border-t pt-3 text-sm">
     <div className="font-medium">{uiI18n.t("modelCompatibility", {ns: "settingsPages"})}</div>
     {data ? <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); saveOutputLimit.mutate(); }}>

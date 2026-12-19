@@ -29,6 +29,7 @@ test("the UI locale catalog is the single runtime contract", () => {
 
 test("locale aliases and system preferences resolve through the catalog", () => {
   assert.equal(resolveLocale("EN_us.UTF-8"), "en");
+  assert.equal(resolveLocale("EN"), "en");
   assert.equal(resolveLocale("zh-Hant-TW"), "zh-CN");
   assert.equal(resolveLocale("POSIX"), DEFAULT_LOCALE);
   assert.equal(resolveSystemLocale(["en-GB"]), "en");

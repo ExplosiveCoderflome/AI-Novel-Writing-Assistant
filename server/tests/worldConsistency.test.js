@@ -12,7 +12,7 @@ test("buildConsistencySummary returns chinese summaries", () => {
   assert.equal(buildConsistencySummary("error", 2, 1), "检测到 2 个严重冲突，1 个警告项。");
 });
 
-test("localizeConsistencyIssue rewrites known english issues into chinese", () => {
+test("localizeConsistencyIssue preserves model notes while localizing rule issues", () => {
   const issue = localizeConsistencyIssue({
     severity: "error",
     code: "GENRE_MISMATCH",
@@ -22,7 +22,10 @@ test("localizeConsistencyIssue rewrites known english issues into chinese", () =
     targetField: "conflicts",
   });
 
-  assert.equal(issue.message, "题材信号与当前世界观约束不一致。");
-  assert.match(issue.detail ?? "", /题材预期/);
+  assert.equal(issue.message, "Payload genre markers clash with the enforced historical realism");
+  assert.equal(issue.detail, "The RAG context and name suggest a strange-hero story.");
+  const rule = localizeConsistencyIssue({ ...issue, source: "rule" });
+  assert.equal(rule.message, "题材信号与当前世界观约束不一致。");
+  assert.match(rule.detail ?? "", /题材预期/);
   assert.equal(localizeConsistencyField("conflicts"), "核心冲突");
 });
