@@ -98,6 +98,7 @@ export class BookEditAgentService {
     const contextVersion = artifactContentHash([
       snapshot.title,
       snapshot.bookContract,
+      snapshot.crossStageContext?.bookGoal?.updatedAt ?? null,
       snapshot.directives.length,
       snapshot.characters.length,
       snapshot.volumes.length,

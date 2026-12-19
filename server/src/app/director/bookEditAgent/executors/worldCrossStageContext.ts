@@ -1,5 +1,7 @@
 import type { BookEditOperation, BookEditWorldField } from "@ai-novel/shared/types/director/bookEditAgent";
+import { parseBookGoalJson, type BookGoal } from "@ai-novel/shared/types/director/bookGoal";
 import type { BookRoadmap, BookStageScopeMode } from "@ai-novel/shared/types/storyMacro";
+import { formatBookGoalForDownstream } from "../../../../prompting/prompts/novel/bookGoalContext";
 import {
   extractBookMechanicsFromConstraintEngineJson,
   extractBookRoadmapFromConstraintEngineJson,
@@ -10,6 +12,7 @@ import { inferSliceScopeFromGenerationPolicy } from "../../../../services/novel/
 type BookEditWorldOp = Extract<BookEditOperation, { targetType: "world" }>;
 
 export interface BookEditCrossStageContext {
+  bookGoal?: BookGoal | null;
   worldSliceScope: string | null;
   worldSliceBoundary: string | null;
   macroEndingFlavor: string | null;
@@ -140,6 +143,7 @@ export function shouldInvalidateWorldSliceOnEdit(worldOps: BookEditWorldOp[]): b
 }
 
 export function extractBookEditCrossStageContext(input: {
+  bookGoalJson?: string | null;
   storySliceJson?: string | null;
   generationPolicyJson?: string | null;
   storyMacroPlan?: {
@@ -203,7 +207,10 @@ export function extractBookEditCrossStageContext(input: {
     }
   }
 
+  const bookGoal = parseBookGoalJson(input.bookGoalJson);
+
   return {
+    ...(bookGoal ? { bookGoal } : {}),
     worldSliceScope,
     worldSliceBoundary,
     macroEndingFlavor,
@@ -220,6 +227,17 @@ export function formatBookEditCrossStageLines(
 ): string[] {
   if (!ctx) return [];
   const lines: string[] = [];
+  if (ctx.bookGoal) {
+    const formattedGoal = formatBookGoalForDownstream(ctx.bookGoal, {
+      writingLanguage: isEn ? "en" : "zh-CN",
+      header: isEn
+        ? "Whole-Book Goal (do NOT contradict [author_locked] goals unless the author explicitly asks to change them; [ai_suggested] may adapt; omitted open slots are not hard constraints):"
+        : "全书目标（除非作者本次明确要求修改全书目标，否则不得违背 [author_locked] 条目；[ai_suggested] 可随剧情调整；未列出的留白维度不视为硬约束）：",
+    });
+    if (formattedGoal) {
+      lines.push(formattedGoal);
+    }
+  }
   if (ctx.worldSliceBoundary) {
     const scopeHint = ctx.worldSliceScope ? ` (${ctx.worldSliceScope})` : "";
     lines.push(
@@ -257,8 +275,8 @@ export function formatBookEditCrossStageLines(
   if (ctx.macroEndingFlavor) {
     lines.push(
       isEn
-        ? `Macro Ending Direction: ${ctx.macroEndingFlavor.slice(0, 220)}`
-        : `全书终局方向：${ctx.macroEndingFlavor.slice(0, 220)}`,
+        ? `Macro Ending Flavor: ${ctx.macroEndingFlavor.slice(0, 220)}`
+        : `全书结局气质：${ctx.macroEndingFlavor.slice(0, 220)}`,
     );
   }
   return lines;

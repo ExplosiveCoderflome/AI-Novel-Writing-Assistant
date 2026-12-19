@@ -1,6 +1,7 @@
 import { formatCreativeCarryoverForChapterPlanning } from "@ai-novel/shared/types/creativeCarryoverContract";
 import { createContextBlock } from "../../../core/contextBudget";
 import type { PromptContextBlock } from "../../../core/promptTypes";
+import { buildBookGoalContextBlock } from "../bookGoalContext";
 import {
   buildBeatCard,
   buildBeatChapterRangeContext,
@@ -60,6 +61,17 @@ function guidanceBlock(guidance?: string): PromptContextBlock | null {
   });
 }
 
+function bookGoalBlock(
+  novel: VolumeStrategyPromptInput["novel"],
+  purposeHint: string,
+): PromptContextBlock | null {
+  return buildBookGoalContextBlock(novel.bookGoal, {
+    writingLanguage: novel.writingLanguage,
+    purposeHint,
+    priority: 99,
+  });
+}
+
 function wholeBookDirectionBlock(storyMacroPlan: VolumeStrategyPromptInput["storyMacroPlan"]): PromptContextBlock | null {
   const content = buildWholeBookDirectionContext(storyMacroPlan);
   return content ? createContextBlock({
@@ -80,6 +92,12 @@ export function buildVolumeStrategyContextBlocks(input: VolumeStrategyPromptInpu
       required: true,
       content: `Novel contract:\n${buildCommonNovelContext(input.novel)}`,
     }),
+    bookGoalBlock(
+      input.novel,
+      input.novel.writingLanguage === "en"
+        ? "The final 1-2 volumes must carry [author_locked] ending goals and avoid locked exclusions."
+        : "最后 1-2 卷必须承担 [author_locked] 终局目标与核心对决，整套分卷不得触碰已锁定的 avoid 方向。",
+    ),
     wholeBookDirectionBlock(input.storyMacroPlan),
     createContextBlock({
       id: "macro_constraints",
@@ -113,6 +131,12 @@ export function buildVolumeStrategyCritiqueContextBlocks(input: VolumeStrategyCr
       required: true,
       content: `Novel contract:\n${buildCommonNovelContext(input.novel)}`,
     }),
+    bookGoalBlock(
+      input.novel,
+      input.novel.writingLanguage === "en"
+        ? "Check whether the final 1-2 volumes deliver [author_locked] ending goals and respect locked avoid exclusions."
+        : "重点核查最后 1-2 卷是否承担 [author_locked] 终局目标、是否触碰已锁定的 avoid 方向，仅对已锁定项按硬约束审查。",
+    ),
     wholeBookDirectionBlock(input.storyMacroPlan),
     createContextBlock({
       id: "macro_constraints",
@@ -146,6 +170,12 @@ export function buildVolumeSkeletonContextBlocks(input: VolumeSkeletonPromptInpu
       required: true,
       content: `Novel contract:\n${buildCommonNovelContext(input.novel)}`,
     }),
+    bookGoalBlock(
+      input.novel,
+      input.novel.writingLanguage === "en"
+        ? "Ensure the final 1-2 volume skeletons concretely deliver [author_locked] ending goals and avoid locked exclusions."
+        : "最后 1-2 卷的主承诺、主角成长与卷高潮必须落实 [author_locked] 终局目标与必兑现看点，不得落入 avoid 方向。",
+    ),
     wholeBookDirectionBlock(input.storyMacroPlan),
     createContextBlock({
       id: "macro_constraints",

@@ -521,6 +521,7 @@ export async function loadBookEditSnapshot(
     totalPayoffCount,
     totalResourceCount,
     crossStageContext: extractBookEditCrossStageContext({
+      bookGoalJson: novel.bookGoalJson,
       storySliceJson: novel.novelWorld ? novel.novelWorld.storySliceJson : novel.storyWorldSliceJson,
       generationPolicyJson: novel.novelWorld?.generationPolicyJson,
       storyMacroPlan: novel.storyMacroPlan,

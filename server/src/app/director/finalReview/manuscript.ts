@@ -1,12 +1,15 @@
 import type { Prisma } from "@prisma/client";
+import { parseBookGoalJson } from "@ai-novel/shared/types/director/bookGoal";
 import { proseParagraphs } from "@ai-novel/shared/types/director/proseReview/discussion";
 import { chapterInspection } from "@ai-novel/shared/types/director/finalReview/contract";
 import { readChapterQualityDebtDetails } from "@ai-novel/shared/types/chapterQualityLoop";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { AppError } from "../../../middleware/errorHandler";
 import { exportVersion } from "../../../modules/export";
 import { artifactContentHash, type RunContract } from "../../../modules/director";
 import { assertNovelDirectorVersion, readRunExecutionEpoch } from "../../../modules/novel/director-routing";
 import { projectBookCompletion, readBookCompletionActivity } from "../../../services/novel/production/completion";
+import { summarizeBookGoalForStructuredInput } from "../../../prompting/prompts/novel/bookGoalContext";
 import {
   finalInspectionPrompt,
   type InspectionInput,
@@ -47,6 +50,8 @@ async function header(db: Db, novelId: string) {
       title: true,
       description: true,
       estimatedChapterCount: true,
+      writingLanguage: true,
+      bookGoalJson: true,
       bookContract: { select: { readingPromise: true } },
       characters: {
         select: { name: true },
@@ -83,6 +88,8 @@ async function header(db: Db, novelId: string) {
   const milestones = summaries.map((row) => `第 ${row.chapter.order} 章 · ${row.summary.slice(0, 200)}`);
   const opening = ends.find((row) => row.order === 1)?.content?.slice(0, 900) ?? null;
   const ending = ends.find((row) => row.order === target)?.content?.slice(-900) ?? null;
+  const bookGoalRaw = parseBookGoalJson(book.bookGoalJson);
+  const bookGoal = summarizeBookGoalForStructuredInput(bookGoalRaw);
   return {
     novelId,
     epoch,
@@ -91,8 +98,11 @@ async function header(db: Db, novelId: string) {
     milestones,
     title: book.title,
     description: book.description,
+    writingLanguage: normalizeWritingLanguage(book.writingLanguage),
     target,
     promise: book.bookContract?.readingPromise ?? null,
+    bookGoalRaw,
+    bookGoal,
     characterNames: [...new Set(book.characters.map((item) => item.name.trim()).filter(Boolean))],
     contract: current ? (JSON.parse(current.contractJson) as RunContract) : null,
   };
@@ -119,6 +129,7 @@ function inspectable(book: Header, row: Chapter, previous?: string | null, next?
       ending: book.ending,
       milestones: book.milestones,
       ...(book.characterNames.length > 0 ? { characterNames: book.characterNames } : {}),
+      ...(book.bookGoal ? { bookGoal: book.bookGoal } : {}),
     },
     chapter: {
       order: row.order,

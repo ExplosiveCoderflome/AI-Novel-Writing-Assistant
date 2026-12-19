@@ -6,6 +6,8 @@ import {
   type DirectorCorrectionPreset,
   type DirectorProjectContextInput,
 } from "@ai-novel/shared/types/novelDirector";
+import type { BookGoal } from "@ai-novel/shared/types/director/bookGoal";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { StoryMacroPlan } from "@ai-novel/shared/types/storyMacro";
 import type { PromptAsset, PromptRenderContext } from "../../core/promptTypes";
 import { renderSelectedContextBlocks } from "../../core/renderContextBlocks";
@@ -75,6 +77,8 @@ export interface DirectorBookContractPromptInput {
   context: DirectorProjectContextInput;
   candidate: DirectorCandidate;
   storyMacroPlan: StoryMacroPlan | null;
+  bookGoal?: BookGoal | null;
+  writingLanguage?: WritingLanguage;
   targetChapterCount: number;
 }
 
@@ -487,7 +491,7 @@ export const directorBookContractPrompt: PromptAsset<
   typeof directorBookContractSchema._output
 > = {
   id: "novel.director.book_contract",
-  version: "v2",
+  version: "v3",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -531,9 +535,9 @@ export const directorBookContractPrompt: PromptAsset<
       "2. protagonistFantasy 必须写清主角视角下最核心的代入幻想或爽点承载，不要泛写成人设标签。",
       "3. coreSellingPoint 必须指出这本书最不可替代的主卖点，而不是多个卖点平均罗列。",
       "4. chapter3Payoff、chapter10Payoff、chapter30Payoff 必须体现明确的连载兑现节奏，说明在对应阶段读者能拿到什么阶段性满足；若总章数不足对应节点则按实际篇幅自然收束，不要强造注水承诺。",
-      "5. escalationLadder 必须对齐全书发展路线（roadmap 的各阶段与主要变化维度），明确区分开篇兑现、阶段转折与终局兑现——不要把第一阶段的局部满足感重复写成全书结局，也不要对固定单舞台或单元剧作品强行要求扩地图或刷战力。",
-      "6. relationshipMainline 必须写清核心关系线如何驱动长期推进，不要只写人物关系现状。",
-      "7. absoluteRedLines 必须是明确禁区，能防止故事写歪、卖点跑偏或角色失真。",
+      "5. escalationLadder 必须同时对齐全书发展路线（whole_book_direction 的 roadmap）与全书目标（book_goal），明确区分开篇兑现、阶段转折与终局兑现：终局必须落到作者已锁定（[author_locked]）的主角最终状态、世界边界与终局核心对决——不要把第一阶段的局部满足感重复写成全书结局，也不要对固定单舞台、宗门经营或作者明确拒绝登顶的作品强行要求扩地图或刷战力。",
+      "6. relationshipMainline 必须写清核心关系线如何驱动长期推进，不要只写人物关系现状；若 book_goal 锁定了核心关系归宿（core_relationship_end），须自然通往该归宿。",
+      "7. absoluteRedLines 必须是明确禁区，能防止故事写歪、卖点跑偏或角色失真；必须尊重 book_goal 中作者锁定的明确不要走的方向（avoid）与必须兑现的看点（must_deliver），但不得把 [ai_suggested] 暂定参考误写为不可打破的绝对禁令，也不要为未列出的留白维度捏造硬限制。",
       "",
       "【核心原则】",
       "1. Book Contract 必须足够短硬，能指导后续分卷、拆章、续写与审查。",

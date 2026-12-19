@@ -3,6 +3,7 @@ import { getRequiredTemplateContextGroups } from "../templates/templateTypes";
 
 // Fictional fixtures for the workbench only. Never use these in production context assembly.
 const SAMPLE_CONTEXT: Record<string, string> = {
+  book_goal: "全书目标：故事格局为城市悬疑；作者已锁定：终局揭开档案站幕后主使并保住同伴，不要引入超自然设定。",
   book_contract: "示例小说《旧城暗号》：调查员林澈追查旧城失踪案，逐步揭开暗号网络的秘密。",
   chapter_mission: "林澈在旧仓库发现墙上的暗号，判断它指向档案站；门外脚步逼近，他必须带走线索。",
   reader_experience: "读者随主角发现线索，感受被追踪的压力，并期待下一章调查档案站。",
