@@ -3,7 +3,7 @@ const {loadRuntimeSource}=require('./sourceHarness.cjs');
 
 test('historical estimated grades stay hidden after unavailable review, while a later real review is visible',async()=>{
   const imports=Object.fromEntries([
-    '../../prompting/core/promptRunner','../../prompting/prompts/novel/review.prompts','../rag','../audit/AuditService',
+    '../../middleware/errorHandler','../../prompting/core/promptRunner','../../prompting/prompts/novel/review.prompts','../rag','../audit/AuditService',
     '../payoff/PayoffLedgerSyncService','../planner/PlannerService','../state/StateService','./quality/ChapterQualityLoopService',
     './director/runtime/DirectorAutomationLedgerEventService','./runtime/repair/chapterAuditContext',
   ].map(id=>[id,{}]));

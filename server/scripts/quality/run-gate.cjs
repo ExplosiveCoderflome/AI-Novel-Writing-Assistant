@@ -109,6 +109,8 @@ const tests = [
   "tests/novelProduction/deferredCharacterEnrichmentSqlite.test.js",
   "tests/novelProduction/styleAcceptance.test.js",
   "tests/novelProduction/unavailableAcceptanceClosure.test.js",
+  "tests/focusedReviewFailure.test.js",
+  "tests/webClientHosting.test.js",
   "tests/novelProduction/reviewRetryBudget.test.js",
   "tests/novelProduction/reviewRetryPersistenceSqlite.test.js",
   "tests/novelProduction/executionContinuityReview.test.js",

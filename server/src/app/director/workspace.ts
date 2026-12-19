@@ -11,7 +11,6 @@ import type {
   DirectorWorkspaceProseMode,
   DirectorWorkspaceRevisionSummary,
 } from "@ai-novel/shared/types/director/workspaceStatus";
-import {normalizeVolumeWorkspaceDocument} from "../../services/novel/volume/volumeWorkspaceDocument";
 import {AppError} from "../../middleware/errorHandler";
 import {FactIntegrityError,PrismaRunRepository, type RunContract} from "../../modules/director";
 import {readRunExecutionEpoch} from "../../modules/novel/director-routing";
@@ -29,7 +28,7 @@ import {
   readDirectorWorkspaceSummaryChapters,
   savedStringList,
 } from "./workspace/index";
-import {directorVolumeChapterPlanFilter} from "./planning";
+import {directorVolumeChapterPlanFilter, savedVolumeWorkspace} from "./planning";
 import { readActiveManuscriptChapters } from "../../modules/novel/manuscript/application/ManuscriptIsolation";
 import { readNovelBookDirector } from "../../services/novel/catalog";
 import { projectBookCompletion, readBookCompletionActivity } from "../../services/novel/production/completion";
@@ -98,7 +97,7 @@ export async function readDirectorWorkspace(
       volumePlans: {
         where: directorVolumeChapterPlanFilter(novelId),
         orderBy: { sortOrder: "asc" },
-        include: { chapters: true },
+        include: { chapters: { orderBy: { chapterOrder: "asc" } } },
       },
     },
   });
@@ -127,9 +126,7 @@ export async function readDirectorWorkspace(
   try {if(contract && control) reviewContexts=await resolveSavedReviewContexts({contract,control});}
   catch(error) {if(!(error instanceof FactIntegrityError)) throw error;reviewContextError=error.message;}
   const version = await prisma.volumePlanVersion.findFirst({where:{novelId,status:"active"},orderBy:{version:"desc"}});
-  const saved = normalizeVolumeWorkspaceDocument(novelId, version?.contentJson ?? {volumes:novel.volumePlans}, {activeVersionId:version?.id ?? null,source:novel.volumePlans.length ? "volume" : "empty"});
-  // A serialized document may still identify the version from which it was copied.
-  saved.activeVersionId = version?.id ?? null;
+  const saved = savedVolumeWorkspace(novelId, version, novel.volumePlans);
   const taskSheet = reviewContexts.find(context => context.type === "chapter_task_sheet");
   const savedPlans = taskSheet ? novel.volumePlans.flatMap(volume => volume.chapters)
     .filter(chapter => chapter.chapterOrder >= taskSheet.from! && chapter.chapterOrder <= taskSheet.to!) : [];

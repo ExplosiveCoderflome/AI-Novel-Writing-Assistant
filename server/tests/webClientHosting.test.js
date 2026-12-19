@@ -26,7 +26,8 @@ test("optional Web client hosting serves SPA routes while leaving API routes to 
   const clientDistDir = fs.mkdtempSync(path.join(os.tmpdir(), "anw-web-client-"));
   t.after(() => fs.rmSync(clientDistDir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(clientDistDir, "assets"));
-  fs.writeFileSync(path.join(clientDistDir, "index.html"), "<!doctype html><title>LAN UI</title>", "utf8");
+  const packaged = '<!doctype html><html><head><title>LAN UI</title><script type="module" src="./assets/app.js"></script></head></html>';
+  fs.writeFileSync(path.join(clientDistDir, "index.html"), packaged, "utf8");
   fs.writeFileSync(path.join(clientDistDir, "assets", "app.js"), "console.log('lan-ui')", "utf8");
 
   const previousClientDistDir = process.env.AI_NOVEL_CLIENT_DIST_DIR;
@@ -49,7 +50,14 @@ test("optional Web client hosting serves SPA routes while leaving API routes to 
 
   const nested = await fetch(`${url}/novels/demo/editor`);
   assert.equal(nested.status, 200);
-  assert.match(await nested.text(), /LAN UI/);
+  const page = await nested.text();
+  assert.match(page, /LAN UI/);
+  const base = new URL(page.match(/<base href="([^"]+)"/)[1], nested.url);
+  const script = new URL(page.match(/src="([^"]+)"/)[1], base);
+  assert.equal(script.pathname, "/assets/app.js");
+  assert.match(await (await fetch(script)).text(), /console.log/);
+  assert.equal(fs.readFileSync(path.join(clientDistDir, "index.html"), "utf8"), packaged);
+  assert.equal((await fetch(url + "/assets/missing.js")).status, 404);
 
   const asset = await fetch(`${url}/assets/app.js`);
   assert.equal(asset.status, 200);

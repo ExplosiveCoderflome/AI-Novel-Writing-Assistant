@@ -16,6 +16,7 @@ const { prisma } = require("../../dist/db/prisma");
 const {
   BOOK_PEAK_TIERS,
   buildBookPeakMapViews,
+  buildPeakChanges,
   extractVolumePeakFields,
 } = require("@ai-novel/shared/types/director/bookPeakMap");
 const { DirectorBookGoalService } = require("../../dist/app/director/bookGoal");
@@ -230,7 +231,9 @@ test("#443 book peak map SQLite persistence updates active VolumePlanVersion, re
 
   const beforeStatus = await readDirectorWorkspaceStatus(novel.id);
 
+  const firstView = buildBookPeakMapViews(initialDoc);
   const saved = await service.saveBookPeakMap(novel.id, {
+    expected: firstView,
     entries: [
       {
         sortOrder: 1,
@@ -272,8 +275,22 @@ test("#443 book peak map SQLite persistence updates active VolumePlanVersion, re
   const reloadedChapter = await prisma.chapter.findUnique({ where: { id: chapter.id } });
   assert.equal(reloadedChapter.content, writtenProse);
 
+  // Both windows began at firstView. A stale edit to a different volume must preserve locks.
+  const otherEdit = buildPeakChanges(firstView, firstView.map((v, i) =>
+    i === 0 ? { ...v, peakIntensity: 8, peakSource: "user" } : v));
+  assert.deepEqual(otherEdit.entries.map(v => v.sortOrder), [1]);
+  const merged = await service.saveBookPeakMap(novel.id, otherEdit);
+  assert.equal(merged.strategyPlan.volumes[0].peakIntensity, 8);
+  assert.equal(merged.strategyPlan.volumes[1].peakSource, "user");
+  await assert.rejects(() => service.saveBookPeakMap(novel.id, {
+    expected: firstView, entries: [{ ...firstView[1], peakIntensity: 1 }],
+  }), error => error.statusCode === 409 && error.details.code === "BOOK_PEAK_MAP_CONFLICT");
+  await assert.rejects(() => service.saveBookPeakMap(novel.id, { entries: otherEdit.entries }));
+  assert.equal((await readVolumeWorkspace(novel.id)).strategyPlan.volumes[1].peakIntensity, 9);
+
   // Hand back volume 2 to AI
   const handedBack = await service.saveBookPeakMap(novel.id, {
+    expected: buildBookPeakMapViews(reloaded),
     entries: [
       {
         sortOrder: 2,
@@ -289,6 +306,7 @@ test("#443 book peak map SQLite persistence updates active VolumePlanVersion, re
   // Validation errors: duplicate sortOrder and unknown sortOrder
   await assert.rejects(
     () => service.saveBookPeakMap(novel.id, {
+      expected: firstView,
       entries: [
         { sortOrder: 1, peakTier: "buildup", peakIntensity: 4, peakClimaxEvent: "A", peakSource: "user" },
         { sortOrder: 1, peakTier: "minor_climax", peakIntensity: 7, peakClimaxEvent: "B", peakSource: "user" },
@@ -298,6 +316,7 @@ test("#443 book peak map SQLite persistence updates active VolumePlanVersion, re
   );
   await assert.rejects(
     () => service.saveBookPeakMap(novel.id, {
+      expected: firstView,
       entries: [
         { sortOrder: 9, peakTier: "final_climax", peakIntensity: 10, peakClimaxEvent: "不存在的卷", peakSource: "user" },
       ],
@@ -324,6 +343,7 @@ test("#443 book peak map supports legacy volumes-only books, strategy-only books
   });
   await assert.rejects(
     () => service.saveBookPeakMap(emptyNovel.id, {
+      expected: buildBookPeakMapViews({ strategyPlan: makeBaseStrategyPlan() }),
       entries: [{ sortOrder: 1, peakTier: "buildup", peakIntensity: 4, peakClimaxEvent: "试探", peakSource: "user" }],
     }),
     /还没有生成分卷规划/,
@@ -341,6 +361,7 @@ test("#443 book peak map supports legacy volumes-only books, strategy-only books
   });
 
   const legacySaved = await service.saveBookPeakMap(legacyNovel.id, {
+    expected: buildBookPeakMapViews(await readVolumeWorkspace(legacyNovel.id)),
     entries: [
       { sortOrder: 1, peakTier: "buildup", peakIntensity: 4, peakClimaxEvent: "入门大比崭露头角", peakSource: "user" },
       { sortOrder: 2, peakTier: "final_climax", peakIntensity: 10, peakClimaxEvent: "宗门总决战定鼎乾坤", peakSource: "user" },
@@ -374,6 +395,7 @@ test("#443 book peak map supports legacy volumes-only books, strategy-only books
   });
 
   const strategyOnlySaved = await service.saveBookPeakMap(strategyOnlyNovel.id, {
+    expected: buildBookPeakMapViews(strategyOnlyDoc),
     entries: [
       { sortOrder: 2, peakTier: "low_cost", peakIntensity: 5, peakClimaxEvent: "中段惨胜付出惨痛代价", peakSource: "user" },
     ],
@@ -383,6 +405,31 @@ test("#443 book peak map supports legacy volumes-only books, strategy-only books
   assert.ok(reloadedStrategyOnly.strategyPlan);
   assert.equal(reloadedStrategyOnly.strategyPlan.volumes[1].peakTier, "low_cost");
   assert.equal(reloadedStrategyOnly.strategyPlan.volumes[1].peakSource, "user");
+});
+
+test("director peak edits use persisted volume titles when the active document only has strategy", async () => {
+  const { readDirectorWorkspace } = require("../../dist/app/director/workspace");
+  const { id: novelId } = await prisma.novel.create({
+    data: { title: "分卷策略与已有分卷", directorVersion: "v2" },
+  });
+  const plan = makeBaseStrategyPlan();
+  const doc = buildVolumeWorkspaceDocument({ novelId, volumes: [], strategyPlan: plan, source: "empty" });
+  await prisma.volumePlanVersion.create({
+    data: { novelId, version: 1, status: "active", contentJson: serializeVolumeWorkspaceDocument(doc) },
+  });
+  await prisma.volumePlan.create({
+    data: { novelId, sortOrder: 1, title: "第一卷 旧事", climax: "获胜" },
+  });
+  const workspace = await readDirectorWorkspace(novelId, { proseMode: "summary" });
+  const views = buildBookPeakMapViews(workspace.planning);
+  assert.equal(views[0].title, "第一卷 旧事");
+  assert.deepEqual(views, buildBookPeakMapViews(await readVolumeWorkspace(novelId)));
+  const service = new DirectorBookGoalService(prisma);
+  const input = buildPeakChanges(views, views.map((row, i) =>
+    i === 0 ? { ...row, peakIntensity: 9, peakSource: "user" } : row));
+  const result = await service.saveBookPeakMap(novelId, input);
+  assert.equal(result.strategyPlan.volumes[0].peakIntensity, 9);
+  await assert.rejects(() => service.saveBookPeakMap(novelId, input), error => error.statusCode === 409);
 });
 
 test("#443 book peak map flows into strategy, critique, skeleton, beat sheet, and chapter detail rewardLevel prompts", () => {

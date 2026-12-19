@@ -56,3 +56,5 @@ V2 创作工作台需要承载从几十章短长篇到两千章以上超长篇�
 - `server/src/prompting/prompts/novel/director/batchStageSummary.prompt.ts`
 - `server/src/app/director/workspace/batchStageSummary/`
 - `client/src/pages/directorNext/workspace/batchSummary/`
+
+审阅草稿跨版本重新套用时，段号仅用作展示。按存下的原文查找唯一目标段，重复原句由作者选择，原文改动或缺失时需显式指定新目标。多个修改不能指向同一段。章节已移除时保留草稿文本供复制，禁止将选中状态切到缺失章节。

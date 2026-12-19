@@ -546,6 +546,8 @@ export function BookOverviewDetail({
         </div>
 
         <BookPlanningConsistencyPanel
+          key={novel.id}
+          revision={book.revision}
           novelId={novel.id}
           hasVolumes={volumeCount > 0}
           preview={preview}

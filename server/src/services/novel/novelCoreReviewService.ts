@@ -1,3 +1,4 @@
+import { AppError } from "../../middleware/errorHandler";
 import type { AuditReport, QualityScore, ReviewIssue } from "@ai-novel/shared/types/novel";
 import type { GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
 import { readChapterQualityDebtDetails } from "@ai-novel/shared/types/chapterQualityLoop";
@@ -63,6 +64,12 @@ export class NovelCoreReviewService {
     });
     if (!chapter) {
       throw new Error("章节不存在");
+    }
+    if (options.focusRequest?.trim() && !(options.content ?? chapter.content)?.trim()) {
+      throw new AppError("请先保存正文再进行专项审查。", 400, {
+        code: "FOCUSED_REVIEW_EMPTY",
+        uiMessage: { key: "chapterEditor:focusedReviewSaveFirst" },
+      });
     }
 
     const review = await this.reviewChapterWithAudit(

@@ -1,6 +1,7 @@
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { AuditReport, AuditType, QualityScore, ReviewIssue } from "@ai-novel/shared/types/novel";
 import type { ChapterRuntimePackage, GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
+import { AppError } from "../../middleware/errorHandler";
 import { prisma } from "../../db/prisma";
 import { payoffLedgerSyncService } from "../payoff/PayoffLedgerSyncService";
 import { buildStoryModePromptBlock, normalizeStoryModeOutput } from "../storyMode/storyModeProfile";
@@ -396,8 +397,18 @@ export class AuditService {
           triggerReason: requestedTypes.join(","),
         },
       });
+      if (options.focusRequest?.trim()) {
+        const score = result.output.score;
+        if (!score || ![score.coherence, score.repetition, score.pacing, score.voice, score.engagement, score.overall].every(Number.isFinite)) {
+          throw new AppError("专项审查没有返回完整评分，请重试。", 502, {
+            code: "FOCUSED_REVIEW_INCOMPLETE",
+            uiMessage: { key: "chapterEditor:focusedReviewFailed" },
+          });
+        }
+      }
       return result.output;
-    } catch {
+    } catch (error) {
+      if (options.focusRequest?.trim()) throw error;
       return parseLegacyReviewOutput(content);
     }
   }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Activity, Loader2, Lock, Pencil, Sparkles } from "lucide-react";
 import type { VolumePlan, VolumeStrategyPlan } from "@ai-novel/shared/types/novel";
@@ -6,6 +6,8 @@ import {
   BOOK_PEAK_TIERS,
   BOOK_PEAK_TIER_DEFAULT_INTENSITY,
   buildBookPeakMapViews,
+  buildPeakChanges,
+  type SaveBookPeakMapInput,
   type BookPeakMapEntryInput,
   type BookPeakMapVolumeView,
   type BookPeakTier,
@@ -84,33 +86,13 @@ export function BookPeakMapSection({
     [views],
   );
 
-  const [editing, setEditing] = useState(false);
+  const [baseline, setBaseline] = useState<BookPeakMapVolumeView[] | null>(null);
   const [drafts, setDrafts] = useState<BookPeakMapEntryInput[]>([]);
-
-  useEffect(() => {
-    if (editing) return;
-    setDrafts(views.map((item) => ({
-      sortOrder: item.sortOrder,
-      peakTier: item.peakTier,
-      peakIntensity: item.peakIntensity,
-      peakClimaxEvent: item.peakClimaxEvent,
-      peakSource: item.peakSource,
-    })));
-  }, [editing, views]);
-
-  const activeItems = useMemo<BookPeakMapVolumeView[]>(() => {
-    if (!editing || drafts.length !== views.length) return views;
-    return views.map((view, index) => {
-      const draft = drafts[index];
-      return {
-        ...view,
-        peakTier: draft.peakTier,
-        peakIntensity: draft.peakIntensity,
-        peakClimaxEvent: draft.peakClimaxEvent,
-        peakSource: draft.peakSource,
-      };
-    });
-  }, [editing, drafts, views]);
+  const editing = baseline !== null;
+  const changes = buildPeakChanges(baseline ?? [], editing ? drafts : []);
+  const activeItems = useMemo(() => baseline
+    ? baseline.map((item, index) => ({ ...item, ...drafts[index] }))
+    : views, [baseline, drafts, views]);
 
   const chartWidth = 560;
   const chartHeight = 124;
@@ -132,24 +114,26 @@ export function BookPeakMapSection({
   }, [chartPoints]);
 
   const saveMutation = useMutation({
-    mutationFn: async (entries: BookPeakMapEntryInput[]) => {
-      const response = await saveDirectorBookPeakMap(novelId, { entries });
+    mutationFn: async (changes: SaveBookPeakMapInput) => {
+      const response = await saveDirectorBookPeakMap(novelId, changes);
       if (!response.success || !response.data) {
         throw new Error(response.error || uiI18n.t("bookOverview.peakMapSaveFailed", { ns: "directorNext" }));
       }
       return response.data;
     },
     onSuccess: async () => {
-      setEditing(false);
+      setBaseline(null);
       toast.success(uiI18n.t("bookOverview.peakMapSaveSuccess", { ns: "directorNext" }));
       await queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
     },
     onError: (error) => {
+      void queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
       toast.error(error instanceof Error ? error.message : uiI18n.t("bookOverview.peakMapSaveFailed", { ns: "directorNext" }));
     },
   });
 
   function updateDraft(index: number, patch: Partial<BookPeakMapEntryInput>) {
+    if (saveMutation.isPending) return;
     setDrafts((current) => current.map((item, idx) => (idx === index ? { ...item, ...patch } : item)));
   }
 
@@ -161,7 +145,7 @@ export function BookPeakMapSection({
       peakClimaxEvent: item.peakClimaxEvent,
       peakSource: item.peakSource,
     })));
-    setEditing(true);
+    setBaseline(views);
   }
 
   return (
@@ -187,7 +171,7 @@ export function BookPeakMapSection({
         ) : null}
       </div>
 
-      {views.length === 0 ? (
+      {activeItems.length === 0 ? (
         <p className="rounded-xl bg-muted/20 p-4 text-xs leading-6 text-muted-foreground">
           {uiI18n.t("bookOverview.peakMapEmpty", { ns: "directorNext" })}
         </p>
@@ -401,15 +385,15 @@ export function BookPeakMapSection({
                   size="sm"
                   variant="ghost"
                   disabled={saveMutation.isPending}
-                  onClick={() => setEditing(false)}
+                  onClick={() => setBaseline(null)}
                 >
                   {uiI18n.t("bookOverview.cancelEdit", { ns: "directorNext" })}
                 </Button>
                 <Button
                   type="button"
                   size="sm"
-                  disabled={saveMutation.isPending}
-                  onClick={() => saveMutation.mutate(drafts)}
+                  disabled={saveMutation.isPending || !changes.entries.length}
+                  onClick={() => saveMutation.mutate(changes)}
                 >
                   {saveMutation.isPending ? (
                     <>

@@ -320,14 +320,17 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         content: contentSnapshot,
         focusRequest,
       });
+      if (focusRequest && (!data.success || !data.data?.score || !Array.isArray(data.data.issues))) {
+        throw createUiMessageError({ key: "chapterEditor:focusedReviewFailed" });
+      }
       return { data, contentSnapshot };
     },
     onSuccess: async (result, variables) => {
       const response = result.data;
       if (variables.focusRequest) {
-        const issues = response.data?.issues ?? [];
+        const { issues, score } = response.data!;
         setFocusedReviewResult({
-          score: response.data?.score ?? { coherence: 0, repetition: 0, pacing: 0, voice: 0, engagement: 0, overall: 0 },
+          score,
           issues,
           contentSnapshot: result.contentSnapshot,
           locations: locateFocusedReviewIssues(result.contentSnapshot, issues),

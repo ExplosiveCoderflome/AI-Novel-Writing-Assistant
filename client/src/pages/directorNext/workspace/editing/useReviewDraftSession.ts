@@ -7,6 +7,7 @@ import {
   loadReviewDraftFromStorage,
   mergeReviewDraftsForPersistence,
   reconcileSavedReviewDraft,
+  resolveReviewReplacements,
   saveReviewDraftToStorage,
   type ReviewChapterBaseline,
   type ReviewReadingPosition,
@@ -185,11 +186,16 @@ export function useReviewDraftSession({
   function keepCurrent(chapterId: string) {
     setStaleConflicts((prev) => prev.filter((item) => item.chapterId !== chapterId));
   }
-  function reapply(conflict: StaleReviewDraftConflict, replacements = conflict.savedFields) {
+  function reapply(conflict: StaleReviewDraftConflict, choices: Record<string, string>) {
     const { chapterId, currentFields } = conflict;
+    const replacements = resolveReviewReplacements(conflict, choices);
+    if (!replacements || !chapters.some((row) => row.id === chapterId)) return;
     const nextFields = { ...currentFields, ...replacements };
     const entry = createReviewUndoEntry({ chapterId, currentFields, nextFields, kind: "reapply_stale_draft" });
-    if (!entry) return;
+    if (!entry) {
+      keepCurrent(chapterId);
+      return;
+    }
     setUndoStack((prev) => pushReviewUndoEntry(prev, entry));
     setDrafts((prev) => ({ ...prev, [chapterId]: nextFields }));
     keepCurrent(chapterId);
