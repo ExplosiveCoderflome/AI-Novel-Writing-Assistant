@@ -15,6 +15,7 @@ import {
   toStructuredOutputStrategy,
 } from "./modelRouter";
 import { invokeStructuredLlmDetailed, summarizeStructuredOutputFailure } from "./structuredInvoke";
+import { ReasoningStreamCollector, ThinkTagStreamFilter } from "./reasoning";
 import { describeOllamaConnectionError } from "../platform/llm/diagnostics/ollamaConnection";
 import { withRequiredLlmOutputLimit } from "../platform/llm/execution";
 import { getProviderRequestProtocol } from "../services/settings/ProviderProtocolSettingsService";
@@ -27,6 +28,11 @@ import {
 } from "./structuredOutput";
 
 export type ConnectivityProbeMode = "plain" | "structured" | "both";
+
+// Plain connectivity only needs a short visible reply, but thinking models can
+// spend a tiny budget on reasoning and return an empty body. 512 matches the
+// compatibility probe: enough for "ok" after thinking, still cheap.
+const PLAIN_CONNECTIVITY_MAX_TOKENS = 512;
 
 const STRUCTURED_PROBE_SCHEMA = z.object({
   status: z.literal("ok"),
@@ -154,37 +160,52 @@ async function testPlainConnection(input: {
   requestProtocol?: ModelRouteRequestProtocol;
   reasoningEffort?: ReasoningEffort | null;
 }): Promise<LLMConnectivityStatus> {
+  let startedAt: number | null = null;
   try {
-    const resolved = await resolveLLMClientOptions(input.provider, {
+    const probeOptions = {
       apiKey: input.apiKey,
       baseURL: input.baseURL,
       authMode: input.authMode,
       model: input.model,
       temperature: 0.1,
-      maxTokens: 16,
+      maxTokens: PLAIN_CONNECTIVITY_MAX_TOKENS,
       requestProtocol: input.requestProtocol,
+      // Reuse factory / capability thinking controls instead of duplicating
+      // PR #455 kwargs. Models that cannot disable thinking still get the
+      // larger budget so a visible "ok" can appear after reasoning.
+      reasoningEnabled: false,
+      // Gemini 3/4 cannot fully disable thinking. Reuse the structured-path
+      // minimization so the probe asks for low effort instead of default thinking.
+      minimizeRequiredThinking: true,
       ...(input.reasoningEffort !== undefined ? { reasoningEffort: input.reasoningEffort } : {}),
-    });
+    };
+    const resolved = await resolveLLMClientOptions(input.provider, probeOptions);
     const llm = await getLLM(input.provider, {
-      apiKey: input.apiKey,
-      baseURL: input.baseURL,
-      authMode: input.authMode,
+      ...probeOptions,
       model: resolved.model,
-      temperature: 0.1,
-      maxTokens: 16,
       requestProtocol: resolved.requestProtocol,
-      ...(input.reasoningEffort !== undefined ? { reasoningEffort: input.reasoningEffort } : {}),
     });
-    const start = Date.now();
+    startedAt = Date.now();
     const stream = await llm.stream([new HumanMessage("请只回复 ok")]);
-    let content = "";
-    for await (const chunk of stream) content += toText(chunk.content);
-    if (!content.trim()) {
-      throw new Error("模型连接已建立，但返回了空正文，无法确认渠道可用。请检查渠道协议、模型能力及思考设置。");
+    let visible = "";
+    let reasoning = "";
+    const collector = new ReasoningStreamCollector();
+    const thinkFilter = new ThinkTagStreamFilter();
+    for await (const chunk of stream) {
+      const text = toText(chunk.content);
+      reasoning += collector.push(chunk, typeof chunk.content === "string" ? chunk.content : text);
+      visible += thinkFilter.push(text).text;
+    }
+    reasoning += collector.flush();
+    visible += thinkFilter.flush().text;
+    if (!visible.trim()) {
+      throw new Error(reasoning.trim()
+        ? "模型连接已建立，但返回了空正文（只收到思考内容），无法确认渠道可用。请检查渠道协议、模型能力及思考设置。"
+        : "模型连接已建立，但返回了空正文，无法确认渠道可用。请检查渠道协议、模型能力及思考设置。");
     }
     const plain = {
       ok: true,
-      latency: Date.now() - start,
+      latency: Date.now() - startedAt,
       error: null,
       requestProtocol: resolved.requestProtocol,
     };
@@ -201,7 +222,7 @@ async function testPlainConnection(input: {
   } catch (error) {
     const plain = {
       ok: false,
-      latency: null,
+      latency: startedAt == null ? null : Date.now() - startedAt,
       error: describeOllamaConnectionError(input.provider, error)
         ?? toErrorMessage(error, input.requestProtocol, input.reasoningEffort),
       requestProtocol: input.requestProtocol ?? null,

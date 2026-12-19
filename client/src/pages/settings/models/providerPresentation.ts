@@ -41,5 +41,9 @@ export function presentProviderTest(result: ProviderTestResult): string {
     if (structured.errorCategory) details.push(t("modelManagement.structuredCategory", { category: structured.errorCategory }));
     if (structured.error) details.push(structured.error);
   }
-  return t("modelManagement.testSummary", { latency: latency ?? 0, plain: chat, structured: details.join(" · ") });
+  const structuredSummary = details.join(" · ");
+  if (typeof latency === "number") {
+    return t("modelManagement.testSummary", { latency, plain: chat, structured: structuredSummary });
+  }
+  return t("modelManagement.testSummaryWithoutLatency", { plain: chat, structured: structuredSummary });
 }

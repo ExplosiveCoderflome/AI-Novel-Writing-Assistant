@@ -35,6 +35,7 @@ export default {
   "deleting": "Deleting…",
   "testFailed": "Connection test failed.",
   "testSummary": "Connection test completed in {{latency, number}} ms · {{plain}} · {{structured}}",
+  "testSummaryWithoutLatency": "Connection test completed · {{plain}} · {{structured}}",
   "plainNotTested": "Chat connection not tested",
   "structuredPassed": "Structured output passed",
   "structuredStrategy": "Strategy {{strategy}}",

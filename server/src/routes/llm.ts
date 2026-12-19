@@ -252,7 +252,7 @@ router.post(
       const response: ApiResponse<{
         success: boolean;
         model: string;
-        latency: number;
+        latency: number | null;
         plain: typeof result.plain;
         structured: typeof result.structured;
       }> = {
@@ -260,7 +260,7 @@ router.post(
         data: {
           success: result.ok || result.structured?.ok === true,
           model: result.model,
-          latency: result.latency ?? 0,
+          latency: result.latency,
           plain: result.plain,
           structured: result.structured,
         },
