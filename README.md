@@ -55,6 +55,7 @@
 
 #### 修复
 
+- 批次审阅和完稿检查重新套用草稿时，会核对原段落。重复或已改动的原文可手动选择替换位置，已移除章节的草稿可复制保留。
 - 正文专项审查遇到模型调用失败或评分不完整时，会保留审查要求供重试，避免误报审查完成或显示无依据的评分。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)

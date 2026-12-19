@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Copy, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
-import type { StaleReviewDraftConflict } from "./reviewDraftStorage";
+import { resolveReviewReplacements, reviewDraftTargets, type StaleReviewDraftConflict } from "./reviewDraftStorage";
 
 export type ReviewDraftSaveState =
   | { status: "idle" }
@@ -29,7 +29,7 @@ export function ReviewDraftStatusBanner({
   restoredCount: number;
   staleConflicts: StaleReviewDraftConflict[];
   onKeepCurrentChapter: (chapterId: string) => void;
-  onReapplyStaleDraft: (conflict: StaleReviewDraftConflict) => void;
+  onReapplyStaleDraft: (conflict: StaleReviewDraftConflict, choices: Record<string, string>) => void;
   onClearRestoredDrafts?: () => void;
   disabled?: boolean;
 }) {
@@ -146,61 +146,88 @@ export function ReviewDraftStatusBanner({
           </div>
 
           <ul className="space-y-3">
-            {staleConflicts.map((conflict) => {
-              const previewKey = conflict.changedKeys[0];
-              return (
-                <li key={conflict.chapterId} className="space-y-2 rounded-lg bg-background/80 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium">
-                      {uiI18n.t("chapterChanges", { ns: "interaction", order: conflict.chapterOrder, title: conflict.chapterTitle, count: conflict.changedKeys.length })}
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 px-2 text-xs"
-                        disabled={disabled}
-                        onClick={() => onKeepCurrentChapter(conflict.chapterId)}
-                      >
-                        {uiI18n.t("reviewDraft.keepLatestProse", { ns: "directorNext" })}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        className="h-7 px-2 text-xs"
-                        disabled={disabled}
-                        onClick={() => onReapplyStaleDraft(conflict)}
-                      >
-                        {uiI18n.t("reviewDraft.reapplyOldDraft", { ns: "directorNext" })}
-                      </Button>
-                    </div>
-                  </div>
-                  {previewKey ? (
-                    <div className="grid gap-2 md:grid-cols-2">
-                      <div className="rounded bg-muted/30 p-2">
-                        <div className="mb-1 text-[11px] font-medium text-muted-foreground">
-                          {uiI18n.t("reviewDraft.latestProseExcerpt", { ns: "directorNext" })}
-                        </div>
-                        <p className="line-clamp-3 whitespace-pre-wrap leading-5 text-foreground/85">
-                          {conflict.currentFields[previewKey] ?? "—"}
-                        </p>
-                      </div>
-                      <div className="rounded bg-primary/[0.05] p-2">
-                        <div className="mb-1 text-[11px] font-medium text-primary">
-                          {uiI18n.t("reviewDraft.savedDraftExcerpt", { ns: "directorNext" })}
-                        </div>
-                        <p className="line-clamp-3 whitespace-pre-wrap leading-5 text-foreground/85">
-                          {conflict.savedFields[previewKey] ?? "—"}
-                        </p>
-                      </div>
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
+            {staleConflicts.map((conflict) => (
+              <DraftConflict key={conflict.chapterId} conflict={conflict} disabled={disabled}
+                keep={() => onKeepCurrentChapter(conflict.chapterId)}
+                apply={(choices) => onReapplyStaleDraft(conflict, choices)} />
+            ))}
           </ul>
         </section>
       ) : null}
     </div>
+  );
+}
+
+function DraftConflict({ conflict, disabled, keep, apply }: {
+  conflict: StaleReviewDraftConflict;
+  disabled: boolean;
+  keep: () => void;
+  apply: (choices: Record<string, string>) => void;
+}) {
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  const [copyStatus, setCopyStatus] = useState<"copied" | "manual" | null>(null);
+  const keys = Object.keys(conflict.currentFields);
+  const targets = reviewDraftTargets(conflict);
+  const ready = resolveReviewReplacements(conflict, choices);
+  const ns = "directorNext" as const;
+  async function copyDraft() {
+    try {
+      await navigator.clipboard.writeText(targets.map(({ key }) => conflict.savedFields[key]).join("\n\n"));
+      setCopyStatus("copied");
+    } catch {
+      setCopyStatus("manual");
+    }
+  }
+
+  return (
+    <li className="space-y-2 py-2">
+      <p className="font-medium">{keys.length
+        ? uiI18n.t("chapterChanges", { ns: "interaction", order: conflict.chapterOrder, title: conflict.chapterTitle, count: targets.length })
+        : uiI18n.t("reviewDraft.unavailableChapter", { ns })}</p>
+      {targets.map(({ key, matches }) => {
+        const target = matches.length === 1 ? matches[0] : choices[key];
+        return (
+          <div key={key} className="space-y-1">
+            {keys.length > 0 && matches.length !== 1 && (
+              <label className="block space-y-1">
+                <span>{uiI18n.t(matches.length ? "reviewDraft.repeat" : "reviewDraft.noMatch", { ns })}</span>
+                <select className="block w-full max-w-full rounded border bg-background p-1" value={target ?? ""}
+                  disabled={disabled} onChange={(event) => setChoices({ ...choices, [key]: event.target.value })}>
+                  <option value="">{uiI18n.t("reviewDraft.chooseTarget", { ns })}</option>
+                  {(matches.length ? matches : keys).map((id) => (
+                    <option key={id} value={id}>
+                      {uiI18n.t("reviewDraft.destination", { ns, key: id })} · {conflict.currentFields[id].slice(0, 60)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {target && <div className="bg-muted/30 p-2">
+                <span className="text-muted-foreground">{uiI18n.t("reviewDraft.latestProseExcerpt", { ns })} · {uiI18n.t("reviewDraft.destination", { ns, key: target })}</span>
+                <p className="whitespace-pre-wrap break-words">{conflict.currentFields[target]}</p>
+              </div>}
+              <div className="bg-primary/5 p-2">
+                <span className="text-muted-foreground">{uiI18n.t("reviewDraft.savedDraftExcerpt", { ns })}</span>
+                <p className="select-text whitespace-pre-wrap break-words">{conflict.savedFields[key]}</p>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+      {!ready && keys.length > 0 && targets.every(({ key, matches }) => matches.length === 1 || choices[key]) && (
+        <p role="alert">{uiI18n.t("reviewDraft.duplicateTarget", { ns })}</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant="outline" onClick={copyDraft}>{uiI18n.t("reviewDraft.copyBackup", { ns })}</Button>
+        <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={keep}>
+          {uiI18n.t(keys.length ? "reviewDraft.keepLatestProse" : "reviewDraft.discardMissing", { ns })}
+        </Button>
+        {keys.length > 0 && <Button type="button" size="sm" disabled={disabled || !ready} onClick={() => apply(choices)}>
+          {uiI18n.t("reviewDraft.reapplyOldDraft", { ns })}
+        </Button>}
+      </div>
+      {copyStatus && <p role="status">{uiI18n.t(copyStatus === "copied" ? "reviewDraft.copiedBackup" : "reviewDraft.copyManually", { ns })}</p>}
+    </li>
   );
 }
