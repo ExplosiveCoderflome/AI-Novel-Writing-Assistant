@@ -1,8 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { volumeDocumentSchema } = require("../dist/modules/novel/http/novelHttpSchemas.js");
-const { aiRevisionPreviewSchema } = require("../dist/modules/novel/http/novelHttpSchemas.js");
+const { volumeDocumentSchema, aiRevisionPreviewSchema, reviewSchema } = require("../dist/modules/novel/http/novelHttpSchemas.js");
 
 test("volume workspace schema keeps critique-only saves from clearing volumes", () => {
   const parsed = volumeDocumentSchema.parse({ critiqueReport: null });
@@ -25,4 +24,10 @@ test('chapter repair HTTP schema preserves the specific diagnostic brief',()=>{
 
 test('chapter repair HTTP schema rejects an oversized diagnostic goal',()=>{
   assert.throws(()=>aiRevisionPreviewSchema.parse({...repairRequest,repairBrief:{...repairRequest.repairBrief,repairGoal:'x'.repeat(1001)}}));
+});
+
+test('chapter review HTTP schema accepts a bounded author focus request', () => {
+  const parsed = reviewSchema.parse({ focusRequest: "检查本章角色的说话方式是否过于相似。" });
+  assert.equal(parsed.focusRequest, "检查本章角色的说话方式是否过于相似。");
+  assert.throws(() => reviewSchema.parse({ focusRequest: "x".repeat(801) }));
 });
