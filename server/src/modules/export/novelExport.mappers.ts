@@ -1,3 +1,4 @@
+import { extractRedLineTexts } from "@ai-novel/shared/types/bookContractRedLines";
 import type { PipelineJob } from "@ai-novel/shared/types/novel";
 import type { NovelApplicationServices } from "../../services/novel/application/NovelApplicationContracts";
 import type {
@@ -67,7 +68,7 @@ function mapBookContract(raw: {
     relationshipMainline: raw.relationshipMainline,
     absoluteRedLines: Array.isArray(raw.absoluteRedLines)
       ? raw.absoluteRedLines
-      : parseStringArray(raw.absoluteRedLinesJson),
+      : extractRedLineTexts(raw.absoluteRedLinesJson, 20),
     createdAt: toIsoString(raw.createdAt),
     updatedAt: toIsoString(raw.updatedAt),
   };

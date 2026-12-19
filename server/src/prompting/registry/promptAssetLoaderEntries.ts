@@ -288,7 +288,7 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/directorPlanning.prompts").directorCandidatePatchPrompt as UnknownPromptAsset,
   },
   {
-    key: "novel.director.book_contract@v3",
+    key: "novel.director.book_contract@v4",
     load: () => require("../prompts/novel/directorPlanning.prompts").directorBookContractPrompt as UnknownPromptAsset,
   },
   {
@@ -308,7 +308,7 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/directorManualEditImpact.prompts").directorManualEditImpactPrompt as UnknownPromptAsset,
   },
   {
-    key: "novel.director.book_edit_agent@v2",
+    key: "novel.director.book_edit_agent@v4",
     load: () => require("../prompts/novel/director/bookEditAgent.prompt").bookEditAgentPrompt as UnknownPromptAsset,
   },
   {
@@ -408,7 +408,7 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/volume/strategy.prompts").createVolumeStrategyPrompt() as UnknownPromptAsset,
   },
   {
-    key: "novel.volume.strategy.critique@v3",
+    key: "novel.volume.strategy.critique@v4",
     load: () => require("../prompts/novel/volume/strategy.prompts").volumeStrategyCritiquePrompt as UnknownPromptAsset,
   },
   {

@@ -45,6 +45,7 @@ export type DirectorWorkspaceMaterials = Omit<ShelfMaterials, "world" | "charact
     escalationLadder?: string | null;
     relationshipMainline?: string | null;
     absoluteRedLines?: string[];
+    scopedAbsoluteRedLines?: import("../bookContractRedLines.js").ScopedRedLine[];
   };
   bookGoal?: BookGoal | null;
   roadmap?: BookRoadmap | null;

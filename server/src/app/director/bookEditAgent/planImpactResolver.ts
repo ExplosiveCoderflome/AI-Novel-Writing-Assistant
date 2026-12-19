@@ -47,6 +47,8 @@ function cleanList(values: readonly string[] | null | undefined, maxItems: numbe
 
 function defaultScopeClassForOperation(op: BookEditOperation): BookEditScopeClass {
   switch (op.targetType) {
+    case "book_goal":
+    case "book_roadmap":
     case "book_contract":
     case "world":
       return "book_boundary";
@@ -184,9 +186,14 @@ export function buildAuthoritativePreservedSummary(params: {
     });
   }
 
-  // Surface fixed-stage boundary explicitly when the book uses a locked single stage and no explicit world boundary override was proposed.
+  // Surface fixed-stage boundary explicitly when the book uses a locked single stage and no explicit world/roadmap/goal boundary override was proposed.
   const mode = resolveAuthoritativeStageScopeMode(crossStageContext);
-  const touchesWorldBounds = operations.some((op) => op.targetType === "world" || op.targetType === "book_contract");
+  const touchesWorldBounds = operations.some(
+    (op) => op.targetType === "world"
+      || op.targetType === "book_contract"
+      || (op.targetType === "book_roadmap" && Boolean(op.stageScopeMode || op.bookBounds))
+      || (op.targetType === "book_goal" && op.field === "world_reach"),
+  );
   if (mode === "fixed_stage" && !touchesWorldBounds) {
     const fixedScope = isEn ? "Fixed single-stage boundary" : "固定单舞台边界";
     if (!seenScopes.has(fixedScope.toLowerCase())) {
@@ -201,9 +208,11 @@ export function buildAuthoritativePreservedSummary(params: {
     }
   }
 
-  // Surface preserved ending direction if ending flavor exists and no operation alters book_contract readingPromise/escalationLadder.
+  // Surface preserved ending direction if ending flavor exists and no operation alters goal, roadmap, or book_contract readingPromise/escalationLadder.
   const touchesEndingContract = operations.some(
-    (op) => op.targetType === "book_contract" && (op.field === "readingPromise" || op.field === "escalationLadder"),
+    (op) => op.targetType === "book_goal"
+      || op.targetType === "book_roadmap"
+      || (op.targetType === "book_contract" && (op.field === "readingPromise" || op.field === "escalationLadder")),
   );
   if (
     crossStageContext?.macroEndingFlavor
@@ -228,6 +237,10 @@ export function buildAuthoritativePreservedSummary(params: {
 
 function shortOperationTitle(op: BookEditOperation): string {
   switch (op.targetType) {
+    case "book_goal":
+      return `全书目标·${op.label}`;
+    case "book_roadmap":
+      return "全书发展路线";
     case "book_contract":
       return op.label;
     case "character":

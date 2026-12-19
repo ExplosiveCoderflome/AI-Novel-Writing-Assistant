@@ -1,5 +1,26 @@
 import { z } from "zod";
+import { BOOK_GOAL_ITEM_KEYS, BOOK_GOAL_SOURCES } from "./bookGoal.js";
 import type { WriteGuardSummary } from "../writeGuard.js";
+
+export const BOOK_EDIT_GOAL_FIELDS = [
+  "authorStatement",
+  "scaleLabel",
+  ...BOOK_GOAL_ITEM_KEYS,
+] as const;
+
+export type BookEditGoalField = (typeof BOOK_EDIT_GOAL_FIELDS)[number];
+
+export const bookEditRoadmapStageDraftSchema = z.object({
+  stageId: z.string().trim().min(1).max(40).optional(),
+  name: z.string().trim().min(1).max(100),
+  stageScope: z.string().trim().min(1).max(200),
+  changeFocus: z.string().trim().min(1).max(220),
+  triggerAndDecision: z.string().trim().min(1).max(240),
+  costAndConsequence: z.string().trim().min(1).max(240),
+  exitEvidence: z.string().trim().min(1).max(220),
+});
+
+export type BookEditRoadmapStageDraft = z.infer<typeof bookEditRoadmapStageDraftSchema>;
 
 export const BOOK_EDIT_CONTRACT_FIELDS = [
   "readingPromise",
@@ -194,6 +215,28 @@ const bookEditOperationImpactMetaFields = {
 };
 
 export const bookEditOperationSchema = z.discriminatedUnion("targetType", [
+  z.object({
+    id: opId,
+    targetType: z.literal("book_goal"),
+    field: z.enum(BOOK_EDIT_GOAL_FIELDS),
+    label: shortText,
+    before: fieldValue,
+    after: fieldValue,
+    source: z.enum(BOOK_GOAL_SOURCES).optional(),
+    reason: reasonText,
+    ...bookEditOperationImpactMetaFields,
+  }),
+  z.object({
+    id: opId,
+    targetType: z.literal("book_roadmap"),
+    stageScopeMode: z.enum(BOOK_EDIT_STAGE_SCOPE_MODES).optional(),
+    bookBounds: z.string().trim().max(320).optional(),
+    stages: z.array(bookEditRoadmapStageDraftSchema).min(1).max(6).optional(),
+    before: fieldValue,
+    beforeFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    reason: reasonText,
+    ...bookEditOperationImpactMetaFields,
+  }),
   z.object({
     id: opId,
     targetType: z.literal("book_contract"),

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import type {
   BookEditChapterPlanField,
@@ -13,6 +12,7 @@ import type {
   BookEditWrittenChapterImpact,
   BookSteeringDirective,
 } from "@ai-novel/shared/types/director/bookEditAgent";
+import { formatScopedRedLinesForBookEdit, parseScopedRedLines } from "@ai-novel/shared/types/bookContractRedLines";
 import { normalizeWritingLanguage, type VolumePlanDocument, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
@@ -25,6 +25,10 @@ import {
   formatBookEditCrossStageLines,
   type BookEditCrossStageContext,
 } from "./executors/worldCrossStageContext";
+import {
+  resolveBookGoalOperation,
+  resolveBookRoadmapOperation,
+} from "./executors/bookGoalExecutor";
 import { directorVolumeChapterPlanFilter } from "../planning";
 import {
   formatPayoffLedgerBeforeSummary,
@@ -33,6 +37,22 @@ import {
 import { fingerprintOutlineChapterReplacement, fingerprintOutlineRange, formatOutlineRangeBeforeSummary } from "./executors/outlineRangeExecutor";
 import { readBookSteeringDirectives } from "./steeringDirectives";
 import { enrichResolvedBookEditPlan, type RawOperationImpactMeta } from "./planImpactResolver";
+import {
+  CHAPTER_PLAN_FIELD_LABELS,
+  CHARACTER_FIELD_LABELS,
+  CONTRACT_FIELD_LABELS,
+  VOLUME_FIELD_LABELS,
+  WORLD_FIELD_LABELS,
+  fingerprintBookEditProse,
+  formatCharacterRelationBeforeSummary,
+  formatWorldForceBeforeSummary,
+} from "./snapshotFormatters";
+
+export {
+  fingerprintBookEditProse,
+  formatCharacterRelationBeforeSummary,
+  formatWorldForceBeforeSummary,
+};
 
 export interface BookEditSnapshot {
   novelId: string;
@@ -129,105 +149,8 @@ export interface BookEditSnapshot {
   crossStageContext?: BookEditCrossStageContext;
 }
 
-const CONTRACT_FIELD_LABELS: Record<BookEditContractField, string> = {
-  readingPromise: "阅读承诺",
-  protagonistFantasy: "主角期待感",
-  coreSellingPoint: "核心卖点",
-  chapter3Payoff: "前 3 章爽点",
-  chapter10Payoff: "前 10 章爽点",
-  chapter30Payoff: "前 30 章爽点",
-  escalationLadder: "升级与递进阶梯",
-  relationshipMainline: "核心关系主线",
-  absoluteRedLines: "创作红线",
-};
-
-const CHARACTER_FIELD_LABELS: Record<BookEditCharacterField, string> = {
-  role: "角色定位",
-  storyFunction: "剧情职能",
-  personality: "性格特征",
-  background: "背景经历",
-  outerGoal: "外在目标",
-  innerNeed: "内在需求",
-  fear: "核心恐惧",
-  secret: "隐藏秘密",
-  moralLine: "道德底线",
-  appearance: "外貌特征",
-  voiceTexture: "说话口吻",
-  currentGoal: "当前阶段目标",
-};
-
-const VOLUME_FIELD_LABELS: Record<BookEditVolumeField, string> = {
-  title: "卷名",
-  summary: "卷摘要",
-  mainPromise: "本卷主承诺",
-  escalationMode: "升级方式",
-  protagonistChange: "主角成长变化",
-  climax: "本卷高潮",
-  nextVolumeHook: "下卷钩子",
-};
-
-const CHAPTER_PLAN_FIELD_LABELS: Record<BookEditChapterPlanField, string> = {
-  title: "章节标题",
-  summary: "章节摘要",
-  purpose: "章节作用",
-  taskSheet: "章节任务单",
-  mustAvoid: "本章避坑要求",
-};
-
-const WORLD_FIELD_LABELS: Record<BookEditWorldField, string> = {
-  title: "世界名称",
-  summary: "世界总览",
-  identity: "世界定位",
-  tone: "世界基调",
-  coreConflict: "核心矛盾",
-  rulesSummary: "运行规则与力量体系",
-};
-
 function parseRedLines(json: string | null | undefined): string {
-  if (!json) return "";
-  try {
-    const parsed = JSON.parse(json) as unknown;
-    if (Array.isArray(parsed)) {
-      return parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0).join("\n");
-    }
-  } catch {
-    return "";
-  }
-  return "";
-}
-
-export function formatWorldForceBeforeSummary(force: {
-  name?: string | null;
-  type?: string | null;
-  summary?: string | null;
-  pressure?: string | null;
-  currentObjective?: string | null;
-}): string {
-  const parts = [
-    force.type?.trim() ? `类型：${force.type.trim()}` : "",
-    force.summary?.trim() ? `简介：${force.summary.trim()}` : "",
-    force.pressure?.trim() ? `施压：${force.pressure.trim()}` : "",
-    force.currentObjective?.trim() ? `目标：${force.currentObjective.trim()}` : "",
-  ].filter(Boolean).join("；");
-  return parts || (force.name?.trim() ?? "");
-}
-
-export function formatCharacterRelationBeforeSummary(rel: {
-  surfaceRelation?: string | null;
-  dynamicLabel?: string | null;
-  hiddenTension?: string | null;
-  nextTurnPoint?: string | null;
-}): string {
-  return [
-    rel.surfaceRelation?.trim() ? `表面关系：${rel.surfaceRelation.trim()}` : "",
-    rel.dynamicLabel?.trim() ? `关系定位：${rel.dynamicLabel.trim()}` : "",
-    rel.hiddenTension?.trim() ? `暗流张力：${rel.hiddenTension.trim()}` : "",
-    rel.nextTurnPoint?.trim() ? `下个转折：${rel.nextTurnPoint.trim()}` : "",
-  ].filter(Boolean).join("；");
-}
-
-export function fingerprintBookEditProse(content: string): string {
-  return createHash("sha256").update(content).digest("hex");
+  return formatScopedRedLinesForBookEdit(parseScopedRedLines(json, 20));
 }
 
 function cleanStr(value: string | null | undefined): string {
@@ -753,6 +676,33 @@ export function resolveRawOutputToBookEditPlan(
     seq += 1;
     const id = `op_${seq}`;
     rawMetaByOpId.set(id, op);
+    if (op.targetType === "book_goal") {
+      const resolved = resolveBookGoalOperation({
+        id,
+        field: op.field,
+        after: op.after,
+        source: op.source,
+        reason: op.reason,
+        currentGoal: snapshot.crossStageContext?.bookGoal,
+      });
+      if (resolved) operations.push(resolved);
+      continue;
+    }
+
+    if (op.targetType === "book_roadmap") {
+      const resolved = resolveBookRoadmapOperation({
+        id,
+        stageScopeMode: op.stageScopeMode,
+        bookBounds: op.bookBounds,
+        stages: op.stages,
+        reason: op.reason,
+        currentRoadmap: snapshot.crossStageContext?.macroRoadmap,
+        isEn: snapshot.writingLanguage === "en",
+      });
+      if (resolved) operations.push(resolved);
+      continue;
+    }
+
     if (op.targetType === "book_contract") {
       if (!snapshot.bookContract) continue;
       const before = snapshot.bookContract[op.field] ?? "";

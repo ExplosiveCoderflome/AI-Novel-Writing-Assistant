@@ -3,6 +3,8 @@ export type WriteGuardTargetType =
   | "chapter_plan"
   | "volume_plan"
   | "book_contract"
+  | "book_goal"
+  | "book_roadmap"
   | "character"
   | "character_relation"
   | "world"

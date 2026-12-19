@@ -24,6 +24,7 @@ import {
   resolveCurrentRoadmapStageIndex,
 } from "./bookOverviewSummary";
 import { BookGoalSection } from "./BookGoalSection";
+import { BookPlanningConsistencyPanel } from "./BookPlanningConsistencyPanel";
 
 interface BookOverviewDetailProps {
   book: WorkspaceBook;
@@ -533,6 +534,13 @@ export function BookOverviewDetail({
             {uiI18n.t("bookOverview.roadmapReadonlyHint", { ns: "directorNext" })}
           </p>
         </div>
+
+        <BookPlanningConsistencyPanel
+          novelId={novel.id}
+          hasVolumes={volumeCount > 0}
+          preview={preview}
+          onHandoffToBookEdit={onHandoffToBookEdit}
+        />
 
         {!roadmap ? (
           <p className="rounded-xl bg-muted/20 p-4 text-xs leading-6 text-muted-foreground">

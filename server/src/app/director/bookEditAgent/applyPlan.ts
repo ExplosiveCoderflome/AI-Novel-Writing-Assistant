@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import {
+  formatScopedRedLinesForBookEdit,
+  parseBookEditRedLinesText,
+} from "@ai-novel/shared/types/bookContractRedLines";
+import {
   bookEditPlanSchema,
   type ApplyBookEditPlanResult,
   type BookEditOperation,
@@ -39,6 +43,13 @@ import {
   formatCharacterRelationBeforeSummary,
   formatWorldForceBeforeSummary,
 } from "./snapshot";
+import {
+  applyBookGoalOps,
+  applyBookRoadmapOps,
+  archiveVolumePlanVersionBeforeBookEdit,
+  type BookGoalOp,
+  type BookRoadmapOp,
+} from "./executors/bookGoalExecutor";
 import {
   applyPayoffLedgerOps,
   applyResourceLedgerOps,
@@ -94,16 +105,21 @@ async function applyBookContractOps(novelId: string, ops: BookContractOp[], tx: 
     escalationLadder: current.escalationLadder,
     relationshipMainline: current.relationshipMainline,
     absoluteRedLines: [...current.absoluteRedLines],
+    scopedAbsoluteRedLines: current.scopedAbsoluteRedLines ? [...current.scopedAbsoluteRedLines] : undefined,
   };
   for (const op of ops) {
     if (op.field === "absoluteRedLines") {
-      const currentText = current.absoluteRedLines.join("\n").trim();
+      const currentText = formatScopedRedLinesForBookEdit(
+        current.scopedAbsoluteRedLines ?? current.absoluteRedLines,
+      ).trim();
       assertBookEditFieldGuard({
         op,
         currentValue: currentText,
         message: "书级创作红线在生成方案后已变化，请重新生成方案后再应用。",
       });
-      next.absoluteRedLines = normalizeLineList(op.after);
+      const parsedScoped = parseBookEditRedLinesText(op.after);
+      next.scopedAbsoluteRedLines = parsedScoped;
+      next.absoluteRedLines = parsedScoped.map((item) => item.text);
     } else {
       assertBookEditFieldGuard({
         op,
@@ -225,6 +241,7 @@ async function applyVolumeOps(
   await assertOutlineWorkspaceWriteForBookEdit(tx, novelId, document);
   snapshot.derivedOutline = document.derivedOutline;
   snapshot.derivedStructuredOutline = document.derivedStructuredOutline;
+  await archiveVolumePlanVersionBeforeBookEdit(novelId, version, tx);
   const saved = await tx.volumePlanVersion.updateMany({
     where: { id: version.id, novelId, status: "active", contentJson: version.contentJson },
     data: { contentJson: JSON.stringify(snapshot) },
@@ -970,6 +987,8 @@ async function applyOperationSet(params: {
       }
     }
 
+    await applyBookGoalOps(novelId, materials.filter((op): op is BookGoalOp => op.targetType === "book_goal"), tx);
+    await applyBookRoadmapOps(novelId, materials.filter((op): op is BookRoadmapOp => op.targetType === "book_roadmap"), tx);
     const contract = await applyBookContractOps(novelId, materials.filter((op): op is BookContractOp => op.targetType === "book_contract"), tx);
     const edited = await applyCharacterOps(novelId, materials.filter((op): op is CharacterOp => op.targetType === "character"), tx);
     const created = await applyCharacterCreateOps(novelId, materials.filter((op): op is CharacterCreateOp => op.targetType === "character_create"), tx);

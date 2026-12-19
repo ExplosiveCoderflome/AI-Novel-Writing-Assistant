@@ -585,3 +585,17 @@ export async function suggestDirectorBookEndingOptions(
   );
   return data;
 }
+
+export async function checkDirectorBookPlanningConsistency(
+  novelId: string,
+  input: import("@ai-novel/shared/types/director/bookGoal").CheckBookPlanningConsistencyInput = {},
+): Promise<ApiResponse<import("@ai-novel/shared/types/director/bookGoal").BookPlanningConsistencyReport>> {
+  const { data } = await apiClient.post<
+    ApiResponse<import("@ai-novel/shared/types/director/bookGoal").BookPlanningConsistencyReport>
+  >(
+    `/director-next/novels/${encodeURIComponent(novelId)}/book-goal/check-planning`,
+    input,
+    { timeout: 120000, errorPresentation: "inline" },
+  );
+  return data;
+}

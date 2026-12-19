@@ -4,6 +4,7 @@ import {
   BOOK_EDIT_CHAPTER_PLAN_FIELDS,
   BOOK_EDIT_CHARACTER_FIELDS,
   BOOK_EDIT_CONTRACT_FIELDS,
+  BOOK_EDIT_GOAL_FIELDS,
   BOOK_EDIT_PAYOFF_SCOPES,
   BOOK_EDIT_PAYOFF_STATUSES,
   BOOK_EDIT_RECOMMENDED_ACTIONS,
@@ -11,11 +12,13 @@ import {
   BOOK_EDIT_RESOURCE_STATUSES,
   BOOK_EDIT_RESOURCE_TYPES,
   BOOK_EDIT_SCOPE_CLASSES,
+  BOOK_EDIT_STAGE_SCOPE_MODES,
   BOOK_EDIT_VOLUME_FIELDS,
   BOOK_EDIT_WORLD_FIELDS,
   BOOK_STEERING_SCOPES,
   bookEditReplanChapterDraftSchema,
 } from "@ai-novel/shared/types/director/bookEditAgent";
+import { BOOK_GOAL_SOURCES } from "@ai-novel/shared/types/director/bookGoal";
 import type { PromptAsset } from "../../../core/promptTypes";
 
 const optStr = (maxLen: number) => z.string().trim().max(maxLen).nullable().optional();
@@ -41,7 +44,33 @@ const replanChapterDraftInputSchema = z.object({
   mustAvoid: optStr(1000),
 });
 
+const roadmapStageDraftInputSchema = z.object({
+  stageId: optStr(40),
+  name: z.string().trim().min(1).max(100),
+  stageScope: z.string().trim().min(1).max(200),
+  changeFocus: z.string().trim().min(1).max(220),
+  triggerAndDecision: z.string().trim().min(1).max(240),
+  costAndConsequence: z.string().trim().min(1).max(240),
+  exitEvidence: z.string().trim().min(1).max(220),
+});
+
 const proposedOperationSchema = z.discriminatedUnion("targetType", [
+  z.object({
+    targetType: z.literal("book_goal"),
+    field: z.enum(BOOK_EDIT_GOAL_FIELDS),
+    after: z.string().trim().max(1500),
+    source: z.enum(BOOK_GOAL_SOURCES).nullable().optional(),
+    reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
+  }),
+  z.object({
+    targetType: z.literal("book_roadmap"),
+    stageScopeMode: z.enum(BOOK_EDIT_STAGE_SCOPE_MODES).nullable().optional(),
+    bookBounds: optStr(320),
+    stages: z.array(roadmapStageDraftInputSchema).min(1).max(6).nullable().optional(),
+    reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
+  }),
   z.object({
     targetType: z.literal("book_contract"),
     field: z.enum(BOOK_EDIT_CONTRACT_FIELDS),
@@ -243,7 +272,7 @@ export interface BookEditAgentPromptInput {
 
 export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEditAgentRawOutput> = {
   id: "novel.director.book_edit_agent",
-  version: "v2",
+  version: "v4",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -254,7 +283,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
     guidance: "Never drop or clear the `operations` array to satisfy schema validation. Preserve every proposed operation, convert null optional string fields to empty string \"\", and fix field names (such as fromChapterOrder/toChapterOrder).",
   },
   structuredOutputHint: {
-    note: "operations 数组中的每个元素由 targetType 区分（支持 book_contract、character、character_create、character_relation、world、world_force、volume、chapter_plan、chapter_plan_structure、outline_range_replan、payoff_ledger、resource_ledger、steering_directive）。示例仅展示外层骨架，请严格按系统规则中对应 targetType 的字段输出，绝不能在 replyText 承诺改书方案却返回空 operations。",
+    note: "operations 数组中的每个元素由 targetType 区分（支持 book_goal、book_roadmap、book_contract、character、character_create、character_relation、world、world_force、volume、chapter_plan、chapter_plan_structure、outline_range_replan、payoff_ledger、resource_ledger、steering_directive）。示例仅展示外层骨架，请严格按系统规则中对应 targetType 的字段输出，绝不能在 replyText 承诺改书方案却返回空 operations。",
   },
   outputSchema: bookEditAgentOutputSchema,
   render: (input, context) => {
@@ -278,7 +307,9 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "2. Author-facing language rule: write replyText, planSummary, and every reason directly to the author in natural, plain English. NEVER mention internal JSON/schema keys or identifiers (such as operations, replyText, planSummary, summary, mainPromise, climax, protagonistChange, taskSheet, book_contract, chapter_plan, steering_directive, hasWrittenProse, writtenChapterImpacts, or raw IDs). Use natural editorial terms instead (e.g., \"volume summary\", \"main promise\", \"climax\", \"character arc\", \"chapter task sheet\", \"change plan\").",
         "3. Only propose operations whose IDs (characterId, volumeId, planId, directiveId, chapterId) exist verbatim in the provided book snapshot. Never invent IDs.",
         "4. Supported targetType values:",
-        "   - book_contract: updates book-level writing promises, payoffs, escalation, relationshipMainline, or absoluteRedLines (use one line per red line in `after`).",
+        "   - book_goal: updates whole-book ending/goal dimensions (authorStatement, scaleLabel, protagonist_end_state, final_conflict, world_reach, core_relationship_end, must_deliver, avoid, final_emotion; optional source: author_locked|ai_suggested|open). Use this whenever the author wants to set or revise the book's ending direction or long-term goal, and pair it via dependsOn with dependent book_roadmap, book_contract, and unwritten volume updates while protecting all written prose.",
+        "   - book_roadmap: updates the persisted whole-book development roadmap (stageScopeMode, bookBounds, and/or stages: [{ stageId, name, stageScope, changeFocus, triggerAndDecision, costAndConsequence, exitEvidence }]) when revising the ending or accelerating/converging remaining stages. Keep already-written early stages intact and adjust only the remaining stages toward the new ending.",
+        "   - book_contract: updates book-level writing promises, payoffs, escalation, relationshipMainline, or absoluteRedLines (use one line per red line in `after`; optionally prefix stage-specific rules with `[stage:<stageId>] ` and book-wide rules with `[whole_book] `, and never write hardcoded chapter-count bans like \"do not reveal before chapter 300\").",
         "   - character: updates a character's profile fields (never rename a character here; if the author wants to rename a character, explain in replyText that they should use the character's Rename action).",
         "   - volume: updates volume outline fields (title, summary, mainPromise, escalationMode, protagonistChange, climax, nextVolumeHook).",
         "   - chapter_plan: updates planning fields only; chapter prose stays unchanged. For already-written chapters, emit this operation only when the author explicitly asks to revise their outline. List affected prose separately in writtenChapterImpacts, including subsequent written chapters if the change affects them. Source-locked planning fields are protected.",
@@ -311,7 +342,9 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "2. 面向作者的表达规范（极其重要）：replyText、planSummary 和每条 reason 都是直接给作者看的自然语言，请用第二人称「你」交流。严禁在面向作者的文案中出现任何程序字段名、英文键名或内部术语（例如 operations、replyText、planSummary、summary、mainPromise、climax、protagonistChange、escalationMode、nextVolumeHook、taskSheet、mustAvoid、book_contract、chapter_plan、steering_directive、hasWrittenProse、writtenChapterImpacts 或各类内部 ID），也不要写“operations 为空”“作者要求……”这类系统口吻。请一律改用自然中文称呼，例如「卷摘要」「本卷主承诺」「本卷高潮」「主角成长变化」「章节任务单」「修改方案」「已写章节」。",
         "3. 所有引用的 ID（characterId、volumeId、planId、directiveId、chapterId）必须严格来自下方全书快照，严禁编造不存在的 ID。",
         "4. 允许产出的修改类型（targetType）：",
-        "   - book_contract：修改书级创作约定（readingPromise、protagonistFantasy、coreSellingPoint、chapter3Payoff、chapter10Payoff、chapter30Payoff、escalationLadder、relationshipMainline、absoluteRedLines；其中 absoluteRedLines 在 after 中按每行一条填写）。",
+        "   - book_goal：设置或调整全书目标与终局维度（authorStatement、scaleLabel、protagonist_end_state、final_conflict、world_reach、core_relationship_end、must_deliver、avoid、final_emotion，可选 source：author_locked/ai_suggested/open）。当作者提出修改终局方向或全书目标时，必须通过 book_goal 产出对应条目，并用 dependsOn 联动产出受影响的 book_roadmap、book_contract（如升级阶梯、阅读承诺、红线）和未写分卷调整，同时在 preservedSummary 中明确保留不变的设定与已写正文。",
+        "   - book_roadmap：调整已保存的全书发展路线（stageScopeMode、bookBounds 与 stages 阶段列表，每阶段包含 stageId、name、stageScope、changeFocus、triggerAndDecision、costAndConsequence、exitEvidence），用于修改终局或提前收束后续阶段。务必保留已写前期阶段，仅重排或收束未写阶段。",
+        "   - book_contract：修改书级创作约定（readingPromise、protagonistFantasy、coreSellingPoint、chapter3Payoff、chapter10Payoff、chapter30Payoff、escalationLadder、relationshipMainline、absoluteRedLines；其中 absoluteRedLines 在 after 中按每行一条填写，区分全书与阶段红线时可用 `[whole_book] ...` 或 `[stage:stageId] ...` 前缀，不要写死「N 章前不得……」）。",
         "   - character：修改角色档案字段（不得在此修改角色姓名；如作者要求改名，请在 replyText 中直接指引去角色详情页使用「修改姓名」功能）。",
         "   - volume：修改分卷大纲字段（title、summary、mainPromise、escalationMode、protagonistChange、climax、nextVolumeHook）。",
         "   - chapter_plan：仅修改章纲字段。作者明确要求调整已写章的章纲时可修改未锁定字段，必须在 writtenChapterImpacts 单独列出受影响的本章或后续已写正文。正文采用原稿，独立大纲锁定的字段受保护。",

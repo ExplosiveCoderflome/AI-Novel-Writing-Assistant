@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import {
+  checkBookPlanningConsistencyInputSchema,
   organizeBookGoalInputSchema,
   saveBookGoalInputSchema,
   suggestBookEndingOptionsInputSchema,
@@ -51,6 +52,17 @@ export function bookGoalRouter() {
       const novelId = novelIdSchema.parse(req.params.novelId);
       const body = suggestBookEndingOptionsInputSchema.parse(req.body ?? {});
       const data = await directorBookGoalService.suggestEndingOptions(novelId, body);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/novels/:novelId/book-goal/check-planning", async (req, res, next) => {
+    try {
+      const novelId = novelIdSchema.parse(req.params.novelId);
+      const body = checkBookPlanningConsistencyInputSchema.parse(req.body ?? {});
+      const data = await directorBookGoalService.checkPlanningConsistency(novelId, body);
       res.json({ success: true, data });
     } catch (error) {
       next(error);

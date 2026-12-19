@@ -3,6 +3,7 @@ import {outlineOpenBookService} from "../../modules/planning/outline";
 import {StoryMacroPlanService} from "../../services/novel/storyMacro/StoryMacroPlanService";
 import {extractBookRoadmapFromConstraintEngineJson, normalizeDecomposition} from "../../services/novel/storyMacro/storyMacroPlanUtils";
 import {prisma} from "../../db/prisma";
+import {extractRedLineTexts, parseScopedRedLines} from "@ai-novel/shared/types/bookContractRedLines";
 import {parseBookGoalJson} from "@ai-novel/shared/types/director/bookGoal";
 import type {NarrativePov, SimpleCreationShelfProjection, VolumePlanDocument, WritingLanguage} from "@ai-novel/shared/types/novel";
 import type {
@@ -317,7 +318,7 @@ export async function readDirectorWorkspace(
       endingFlavor,
       story:{coreSellingPoint:novel.bookContract?.coreSellingPoint ?? novel.bookSellingPoint,readingPromise:novel.bookContract?.readingPromise ?? novel.competingFeel,first30ChapterPromise:novel.first30ChapterPromise,protagonistFantasy:novel.bookContract?.protagonistFantasy ?? null,
         chapter3Payoff:novel.bookContract?.chapter3Payoff ?? null,chapter10Payoff:novel.bookContract?.chapter10Payoff ?? null,chapter30Payoff:novel.bookContract?.chapter30Payoff ?? null,
-        escalationLadder:novel.bookContract?.escalationLadder ?? null,relationshipMainline:novel.bookContract?.relationshipMainline ?? null,absoluteRedLines:savedStringList(novel.bookContract?.absoluteRedLinesJson)},
+        escalationLadder:novel.bookContract?.escalationLadder ?? null,relationshipMainline:novel.bookContract?.relationshipMainline ?? null,absoluteRedLines:extractRedLineTexts(novel.bookContract?.absoluteRedLinesJson,20),scopedAbsoluteRedLines:parseScopedRedLines(novel.bookContract?.absoluteRedLinesJson,20)},
       world:projectWorldMaterials(novelId,novel.novelWorld,novel.world,novel.storyWorldSliceJson),
       characters:novel.characters.map(projectCharacterMaterials),
       volumes:planning.volumes.map(volume=>({id:volume.id,order:volume.sortOrder,title:volume.title,summary:volume.summary ?? null,mainPromise:volume.mainPromise ?? null,chapterCount:volume.chapters.length}))}};

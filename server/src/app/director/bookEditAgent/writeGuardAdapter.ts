@@ -18,6 +18,24 @@ function resolveBookEditTargetMeta(op: BookEditOperation): {
   after?: string;
 } {
   switch (op.targetType) {
+    case "book_goal":
+      return {
+        targetType: "book_goal",
+        targetId: "book_goal",
+        field: op.field,
+        label: `全书目标 · ${op.label}`,
+        before: op.before,
+        after: op.after,
+      };
+    case "book_roadmap":
+      return {
+        targetType: "book_roadmap",
+        targetId: "book_roadmap",
+        field: "roadmap",
+        label: "全书发展路线",
+        before: op.before,
+        after: op.bookBounds || (op.stages ? `${op.stages.length} 个阶段` : op.stageScopeMode || ""),
+      };
     case "book_contract":
       return {
         targetType: "book_contract",

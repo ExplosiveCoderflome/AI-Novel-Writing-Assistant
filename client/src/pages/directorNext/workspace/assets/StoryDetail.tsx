@@ -56,8 +56,27 @@ export function StoryDetail({materials}: {materials: DirectorWorkspaceMaterials}
               <ShieldAlert aria-hidden="true" className="size-4 shrink-0" />
               <span>{uiI18n.t("mandatoryBoundaries", {ns: "directorNext"})}</span>
             </div>
-            <ul className="list-disc space-y-1.5 pl-5 text-sm leading-7 text-foreground/90">
-              {story.absoluteRedLines?.filter(item => item?.trim()).map((item, index) => <li key={index}>{item}</li>)}
+            <ul className="space-y-1.5 text-sm leading-7 text-foreground/90">
+              {(story.scopedAbsoluteRedLines?.length
+                ? story.scopedAbsoluteRedLines
+                : (story.absoluteRedLines ?? []).filter(item => item?.trim()).map(text => ({ text, scope: "whole_book" as const }))
+              ).map((item, index) => {
+                const scopeStageId = item.scope !== "whole_book" ? item.scope.stageId : null;
+                const stageName = scopeStageId
+                  ? (materials.roadmap?.stages.find(stage => stage.stageId === scopeStageId)?.name || scopeStageId)
+                  : null;
+                const badge = stageName
+                  ? uiI18n.t("bookOverview.redLineScopeStage", { ns: "directorNext", label: stageName })
+                  : uiI18n.t("bookOverview.redLineScopeWholeBook", { ns: "directorNext" });
+                return (
+                  <li key={`${index}-${item.text}`} className="flex flex-wrap items-baseline gap-2">
+                    <span className="shrink-0 rounded-md bg-background/80 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                      {badge}
+                    </span>
+                    <span className="min-w-0 flex-1">{item.text}</span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ) : <p className="text-sm text-muted-foreground">{uiI18n.t("noCreationBoundaries", {ns: "directorNext"})}</p>}

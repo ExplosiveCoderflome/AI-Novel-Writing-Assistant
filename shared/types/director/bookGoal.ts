@@ -107,6 +107,29 @@ export const saveBookGoalInputSchema = z.object({
 
 export type SaveBookGoalInput = z.infer<typeof saveBookGoalInputSchema>;
 
+export const checkBookPlanningConsistencyInputSchema = z.object({
+  provider: z.string().trim().min(1).max(80).optional(),
+  model: z.string().trim().min(1).max(160).optional(),
+});
+
+export type CheckBookPlanningConsistencyInput = z.infer<typeof checkBookPlanningConsistencyInputSchema>;
+
+export interface BookPlanningConsistencyIssue {
+  targetRef: string;
+  severity: "low" | "medium" | "high";
+  title: string;
+  detail: string;
+}
+
+export interface BookPlanningConsistencyReport {
+  overallRisk: "low" | "medium" | "high";
+  summary: string;
+  issues: BookPlanningConsistencyIssue[];
+  recommendedActions: string[];
+  checkedAt: string;
+  strategySource: "saved_strategy" | "derived_from_volumes";
+}
+
 function clampString(value: string | null | undefined, maxLen: number): string {
   const trimmed = typeof value === "string" ? value.trim() : "";
   if (!trimmed) return "";

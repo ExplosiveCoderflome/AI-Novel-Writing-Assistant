@@ -39,6 +39,16 @@ function recommendedActionLabel(action: BookEditRecommendedAction, isEn: boolean
 
 function operationHeading(op: BookEditOperation): { badge: string; title: string } {
   switch (op.targetType) {
+    case "book_goal":
+      return {
+        badge: uiI18n.t("bookEditBadgeBookGoal", { ns: "directorNext" }),
+        title: op.label,
+      };
+    case "book_roadmap":
+      return {
+        badge: uiI18n.t("bookEditBadgeBookRoadmap", { ns: "directorNext" }),
+        title: uiI18n.t("bookEditRoadmapHeading", { ns: "directorNext" }),
+      };
     case "book_contract":
       return {
         badge: uiI18n.t("bookEditBadgeContract", { ns: "directorNext" }),
@@ -402,7 +412,64 @@ export function BookEditPlanCard({
                         ) : null}
                       </div>
 
-                      {op.targetType === "steering_directive" ? (
+                      {op.targetType === "book_goal" ? (
+                        <div className="space-y-1.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">
+                          {op.before ? (
+                            <p className="whitespace-pre-wrap text-muted-foreground line-through decoration-muted-foreground/50">
+                              {op.before}
+                            </p>
+                          ) : null}
+                          <div className="flex flex-wrap items-center gap-2 text-foreground">
+                            <p className="whitespace-pre-wrap">
+                              {op.after || uiI18n.t("bookOverview.bookGoalSource_open", { ns: "directorNext" })}
+                            </p>
+                            {op.source ? (
+                              <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                                {uiI18n.t(`bookOverview.bookGoalSource_${op.source}`, { ns: "directorNext" })}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                      ) : op.targetType === "book_roadmap" ? (
+                        <div className="space-y-2 rounded-md bg-background/80 px-3 py-2.5 text-[12.5px] leading-5">
+                          {op.before ? (
+                            <p className="whitespace-pre-wrap text-xs text-muted-foreground line-through decoration-muted-foreground/50">
+                              {op.before}
+                            </p>
+                          ) : null}
+                          {op.bookBounds ? (
+                            <p className="text-foreground">
+                              <span className="text-muted-foreground">{uiI18n.t("bookEditRoadmapBounds", { ns: "directorNext" })}</span>
+                              {op.bookBounds}
+                            </p>
+                          ) : null}
+                          {op.stages && op.stages.length > 0 ? (
+                            <div className="space-y-1">
+                              <p className="text-xs font-medium text-muted-foreground">
+                                {uiI18n.t("bookEditRoadmapStagesHeading", { ns: "directorNext" })}
+                              </p>
+                              <ol className="space-y-1.5 text-foreground">
+                                {op.stages.map((stage, idx) => (
+                                  <li key={`${op.id}-stage-${stage.stageId ?? idx}`} className="space-y-0.5">
+                                    <p className="font-medium">
+                                      {idx + 1}. {stage.name}
+                                      {stage.stageScope ? (
+                                        <span className="ml-1.5 font-normal text-muted-foreground">
+                                          {isEn ? `(${stage.stageScope})` : `（${stage.stageScope}）`}
+                                        </span>
+                                      ) : null}
+                                    </p>
+                                    <p className="text-xs text-muted-foreground">
+                                      {stage.changeFocus}
+                                      {stage.exitEvidence ? ` · ${stage.exitEvidence}` : ""}
+                                    </p>
+                                  </li>
+                                ))}
+                              </ol>
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : op.targetType === "steering_directive" ? (
                         <p className="whitespace-pre-wrap rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5 text-foreground">
                           {op.content}
                         </p>

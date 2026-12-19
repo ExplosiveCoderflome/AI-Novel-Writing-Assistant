@@ -1,3 +1,4 @@
+import { parseScopedRedLines, type ScopedRedLine } from "@ai-novel/shared/types/bookContractRedLines";
 import type { PromptContextBlock } from "../../core/promptTypes";
 
 const CHARACTER_NAMING_GUIDANCE = [
@@ -51,27 +52,29 @@ function stringifyJsonLike(value: string | null | undefined, fallback: string): 
   return toOptionalText(value) ?? fallback;
 }
 
+function formatScopedRedLineEntries(entries: readonly ScopedRedLine[]): string[] {
+  return entries
+    .map((item) => (item.scope === "whole_book" ? item.text : `[stage:${item.scope.stageId}] ${item.text}`))
+    .filter(Boolean)
+    .slice(0, 8);
+}
+
 function parseRedLines(input: {
   absoluteRedLines?: string[] | null;
+  scopedAbsoluteRedLines?: ScopedRedLine[] | null;
   absoluteRedLinesJson?: string | null;
 } | null | undefined): string[] {
   if (!input) {
     return [];
   }
+  if (Array.isArray(input.scopedAbsoluteRedLines) && input.scopedAbsoluteRedLines.length > 0) {
+    return formatScopedRedLineEntries(input.scopedAbsoluteRedLines);
+  }
+  if (input.absoluteRedLinesJson?.trim()) {
+    return formatScopedRedLineEntries(parseScopedRedLines(input.absoluteRedLinesJson, 8));
+  }
   if (Array.isArray(input.absoluteRedLines)) {
     return input.absoluteRedLines.map((item) => item.trim()).filter(Boolean).slice(0, 8);
-  }
-  const raw = input.absoluteRedLinesJson?.trim();
-  if (!raw) {
-    return [];
-  }
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed)) {
-      return parsed.map((item) => String(item ?? "").trim()).filter(Boolean).slice(0, 8);
-    }
-  } catch {
-    return raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 8);
   }
   return [];
 }
@@ -119,6 +122,7 @@ export interface CharacterCastContextBlocksInput {
     escalationLadder: string;
     relationshipMainline: string;
     absoluteRedLines?: string[] | null;
+    scopedAbsoluteRedLines?: ScopedRedLine[] | null;
     absoluteRedLinesJson?: string | null;
   } | null;
   existingCharacterNames?: string[];

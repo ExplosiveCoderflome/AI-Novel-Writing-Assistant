@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { rawRedLineEntrySchema } from "@ai-novel/shared/types/bookContractRedLines";
 import {
   DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
   DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
@@ -176,9 +177,9 @@ export const directorBookContractSchema = z.object({
   chapter30Payoff: nonEmptyString,
   escalationLadder: nonEmptyString,
   relationshipMainline: nonEmptyString,
-  // Raw structured output tolerates overflow here so model-specific variance
-  // can be normalized into the product-facing 6-item cap after parsing.
-  absoluteRedLines: z.array(nonEmptyString).min(2),
+  // Raw structured output tolerates overflow and both legacy string items and
+  // stage-scoped { text, scope } items so normalization produces a clean 6-item cap.
+  absoluteRedLines: z.array(rawRedLineEntrySchema).min(2),
 });
 
 export const directorPlanBlueprintSchema = z.object({
