@@ -163,6 +163,16 @@ test("P1-2 SQLite: CanonicalStateService injects only whole_book + active stage 
   const ch290 = await canonical.getSnapshot(novelId, { chapterOrder: 290 });
   assert.deepEqual(ch290.bookContract.hardConstraints, ["炼丹必须有材料成本"]);
 
+  const { ChapterEditorWorkspaceService } = require("../../dist/services/novel/chapterEditor/ChapterEditorWorkspaceService");
+  const editor = new ChapterEditorWorkspaceService();
+  for (const [order, snapshot] of [[15, ch15], [160, ch160], [290, ch290]]) {
+    const chapter = await prisma.chapter.create({ data: { novelId, order, title: "正文改写", content: "炉火渐熄。" } });
+    const context = await editor.loadContext(novelId, chapter.id);
+    assert.deepEqual(context.macroContext.mustKeepConstraints, [
+      ...snapshot.bookContract.hardConstraints, "保持当前叙事事实一致", "保持当前叙事视角和人称",
+    ]);
+  }
+
   const bookWide = await canonical.getSnapshot(novelId);
   assert.equal(bookWide.bookContract.hardConstraints.length, 3);
 
@@ -396,4 +406,98 @@ test("P1-1 SQLite: whole-book planning consistency check runs read-only with boo
     () => service.checkPlanningConsistency("novel-no-volumes", {}),
     (err) => err.statusCode === 409,
   );
+});
+
+test("existing book checks use the current finale even with an older strategy, and recommendations read locked goals and recent prose", async (t) => {
+  const { buildVolumeWorkspaceDocument } = require("../../dist/services/novel/volume/volumeWorkspaceDocument");
+  const { persistActiveVolumeWorkspace } = require("../../dist/services/novel/volume/volumeWorkspacePersistence");
+  const { selectContextBlocks } = require("../../dist/prompting/core/contextSelection");
+  const { normalizeBookGoal } = require("@ai-novel/shared/types/director/bookGoal");
+  const novelId = "existing-finale";
+  const goal = normalizeBookGoal({ items: [
+    { key: "avoid", value: "禁止男主飞升", source: "author_locked" },
+    { key: "core_relationship_end", value: "师徒永不反目", source: "author_locked" },
+  ] });
+  await prisma.novel.create({ data: {
+    id: novelId, title: "山门", estimatedChapterCount: 420, directorVersion: "v2", bookGoalJson: serializeBookGoal(goal),
+    chapters: { create: [1, 2, 3, 4, 5].map((order) => ({
+      order, title: "章节" + order, content: order === 5 ? "   " : "原稿第" + order + "章",
+    })) },
+  } });
+  const volumes = Array.from({ length: 8 }, (_, i) => ({
+    id: "ending-" + i, novelId, sortOrder: i + 1, title: "第" + (i + 1) + "卷", summary: "寻钥",
+    mainPromise: "寻钥", escalationMode: "寻找", climax: "原高潮", openPayoffs: [], chapters: [], status: "active",
+  }));
+  const strategyPlan = buildDerivedStrategyPlanFromVolumes(volumes);
+  volumes[4].summary = "中段分歧";
+  volumes[7].summary = "主角飞升";
+  volumes[7].climax = "师徒反目";
+  const version = await prisma.volumePlanVersion.create({ data: { novelId, version: 1, status: "active", contentJson: "{}" } });
+  const doc = buildVolumeWorkspaceDocument({ novelId, volumes, strategyPlan, activeVersionId: version.id });
+  await prisma.$transaction(async (tx) => {
+    await tx.volumePlanVersion.update({ where: { id: version.id }, data: { contentJson: JSON.stringify(doc) } });
+    await persistActiveVolumeWorkspace(tx, novelId, doc, version.id);
+  });
+  const captured = [];
+  t.mock.method(runner, "runStructuredPrompt", async (call) => {
+    captured.push(call);
+    return { output: { options: [], overallRisk: "high", summary: "需要调整", issues: [], recommendedActions: [] } };
+  });
+  const service = new DirectorBookGoalService(prisma);
+  const model = { provider: "openai", model: "test" };
+  const report = await service.checkPlanningConsistency(novelId, model);
+  assert.equal(report.strategySource, "saved_strategy");
+  const [call] = captured;
+  const context = selectContextBlocks(call.contextBlocks, call.asset.contextPolicy);
+  const text = context.selectedBlocks.map((block) => block.content).join("\n");
+  for (const value of ["原稿第4章", "中段分歧", "主角飞升", "师徒反目", "师徒永不反目"]) assert.ok(text.includes(value), value);
+  await service.suggestEndingOptions(novelId, model);
+  await prisma.chapter.updateMany({ where: { novelId, order: 4 }, data: { content: "师父已经离世" } });
+  await service.suggestEndingOptions(novelId, model);
+  const current = captured[2].promptInput.bookContextText;
+  assert.notEqual(current, captured[1].promptInput.bookContextText);
+  for (const value of ["师父已经离世", "原稿第2章", "主角飞升", "禁止男主飞升", "师徒永不反目", "author_locked", "416"]) assert.ok(current.includes(value), value);
+  assert.doesNotMatch(current, /原稿第1章|原稿第4章/);
+});
+
+test("ending recommendation messages distinguish open endings, locked exclusions, and changed mid-book drafts", async (t) => {
+  const { normalizeBookGoal } = require("@ai-novel/shared/types/director/bookGoal");
+  const service = new DirectorBookGoalService(prisma);
+  const model = { provider: "openai", model: "test" };
+  const messages = [];
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    messages.push(String(asset.render(promptInput, { writingLanguage: "zh-CN" })[1].content));
+    return { output: { options: [] } };
+  });
+  const samples = [
+    ["补天舟", 320, "学徒修复九重天航道，已取得残缺星图。", "", ""],
+    ["雾钟旅馆", 72, "暴雪夜，旅馆铜钟慢了七分钟。", "失踪案真相揭开", "全程只在旅馆内，不换地图。"],
+    ["一席素斋", 12, "师姐撕掉了加盟合同。", "要在十二章内写完百年兴衰", "只写小店，不开分店，不登顶。"],
+  ];
+  for (const [title, estimatedChapterCount, content, authorStatement, avoid] of samples) {
+    const goal = avoid ? normalizeBookGoal({
+      authorStatement, authorStatementSource: "author_locked",
+      items: [{ key: "avoid", value: avoid, source: "author_locked" }],
+    }) : null;
+    const novel = await prisma.novel.create({ data: {
+      title, estimatedChapterCount, directorVersion: "v2", bookGoalJson: serializeBookGoal(goal),
+      chapters: { create: [{ title: "转折", order: 1, content }] },
+    } });
+    await service.suggestEndingOptions(novel.id, model);
+    const text = messages.at(-1);
+    assert.ok(text.includes(content));
+    assert.ok(text.includes("预计剩余 " + (estimatedChapterCount - 1) + " 章"));
+    if (!goal) {
+      assert.doesNotMatch(text, /author_locked|作者当前的结局想法/);
+      continue;
+    }
+    assert.ok(text.includes(authorStatement) && text.includes(avoid));
+    for (const currentEndingIdea of ["", "留一个悬念"]) {
+      await service.suggestEndingOptions(novel.id, { ...model, currentEndingIdea });
+      const updated = messages.at(-1);
+      assert.ok(updated.includes(avoid) && !updated.includes(authorStatement));
+      if (currentEndingIdea) assert.ok(updated.includes(currentEndingIdea));
+      else assert.doesNotMatch(updated, /作者当前的结局想法/);
+    }
+  }
 });

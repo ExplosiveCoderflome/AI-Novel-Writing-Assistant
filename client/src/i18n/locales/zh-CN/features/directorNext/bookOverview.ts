@@ -50,6 +50,7 @@ export default {
   bookGoalRecommendUseCta: "采用此方向并微调",
   bookGoalRecommendSelectedBadge: "已带入输入框",
   bookGoalRecommendWhyFits: "契合点",
+  bookGoalOverLimit: "内容超出字数限制，请缩短标红的内容后再继续。",
   bookGoalOrganizeCta: "AI 整理成结构化目标",
   bookGoalOrganizing: "正在整理结构化目标…",
   bookGoalOrganizeFailed: "整理全书目标失败，请检查模型设置后重试。",

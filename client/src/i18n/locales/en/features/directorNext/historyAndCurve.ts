@@ -5,6 +5,7 @@ export default {
   tensionReviewReward: "Planned reward: {{rewardLevel}}",
   dismissTensionReview: "Dismiss",
   editPlannedCurveDescription: "Drag unwritten chapters to pin planned conflict, or hand one chapter, the current beat, or the whole volume back to AI. Chapters with saved prose stay locked. Saving does not rewrite outlines or prose.",
+  discardTensionDraft: "Discard changes and refresh",
   tensionSavedNoReview: "Planned tension saved. No unwritten outline or reader-experience note needs review.",
   openTensionReviewChapter: "Open this chapter",
   tensionRewardSetup: "Setup",

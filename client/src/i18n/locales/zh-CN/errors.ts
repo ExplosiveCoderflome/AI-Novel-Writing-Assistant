@@ -24,6 +24,7 @@ export default {
   upstreamConnection: "无法连接到 {{target}}（{{code}}）。请检查该提供商的网络连通性，或切换到其它可用模型提供商。",
   upstreamConnectionUnknown: "无法连接上游模型服务。请检查该提供商的网络连通性，或切换到其它可用模型提供商。",
   bookGoalModelRequired: "请先在模型设置中选择可用模型，再使用 AI 推荐或整理全书目标。",
+  bookGoalConflict: "全书目标已更新。请先复制要保留的修改，取消编辑后核对最新内容。",
   bookGoalNovelMissing: "没有找到这本小说。",
   bookOpeningEndingNeedsBrief: "还没有形成开书方案。请先和 AI 聊一轮故事核心，再推荐结局方向。",
   bookOpeningEndingShortStory: "短篇请在短篇创作页控制结尾，不必使用长篇全书目标。",

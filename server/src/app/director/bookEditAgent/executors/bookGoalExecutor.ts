@@ -105,6 +105,14 @@ export function formatBookRoadmapBeforeSummary(roadmap: BookRoadmap, isEn = fals
   return parts.join(isEn ? "; " : "；") || roadmap.stageScopeMode;
 }
 
+function goalFieldSource(goal: BookGoal | null | undefined, field: BookEditGoalField): GoalSource | undefined {
+  if (field === "authorStatement") {
+    return goal?.authorStatementSource ?? (goal?.authorStatement.trim() ? "author_locked" : "open");
+  }
+  if (field === "scaleLabel") return undefined;
+  return goal?.items.find((item) => item.key === field)?.source ?? "open";
+}
+
 export function resolveBookGoalOperation(params: {
   id: string;
   field: BookEditGoalField;
@@ -115,14 +123,12 @@ export function resolveBookGoalOperation(params: {
 }): BookGoalOp | null {
   const before = readBookGoalFieldValue(params.currentGoal, params.field);
   const after = params.after.trim();
-  const currentSource = isBookGoalItemKey(params.field)
-    ? (params.currentGoal?.items.find((item) => item.key === params.field)?.source ?? "open")
-    : undefined;
+  const currentSource = goalFieldSource(params.currentGoal, params.field);
   const resolvedSource: GoalSource | undefined = after
     ? (params.source === "ai_suggested" ? "ai_suggested" : "author_locked")
     : "open";
   const sameValue = before === after;
-  const sameSource = !isBookGoalItemKey(params.field) || !params.source || currentSource === resolvedSource;
+  const sameSource = currentSource === undefined || !params.source || currentSource === resolvedSource;
   if (sameValue && sameSource) {
     return null;
   }
@@ -133,7 +139,7 @@ export function resolveBookGoalOperation(params: {
     label: BOOK_EDIT_GOAL_FIELD_LABELS[params.field],
     before,
     after,
-    ...(isBookGoalItemKey(params.field) ? { source: resolvedSource } : {}),
+    ...(currentSource !== undefined ? { beforeSource: currentSource, source: resolvedSource } : {}),
     reason: params.reason,
   };
 }
@@ -236,9 +242,13 @@ export async function applyBookGoalOps(
 
   for (const op of ops) {
     const currentValue = readBookGoalFieldValue(currentGoal, op.field);
+    const currentSource = goalFieldSource(currentGoal, op.field);
     assertBookEditFieldGuard({
       op,
       currentValue,
+      sourceVersion: op.beforeSource,
+      currentVersion: currentSource,
+      manualLock: op.beforeSource === undefined && currentSource === "author_locked",
       message: `全书目标「${op.label}」在生成方案后已变化，请重新生成方案后再应用。`,
     });
     const nextVal = op.after.trim();

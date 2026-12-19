@@ -1,4 +1,5 @@
 import test from "node:test";
+import { getBatchStageSummaryCoverage } from "@ai-novel/shared/types/director/batchStageSummary";
 import assert from "node:assert/strict";
 import {
   BATCH_STAGE_SUMMARY_IN_FLIGHT_POLL_MS,
@@ -184,4 +185,19 @@ test("zh-CN and en batchStageSummary locale bundles have exact key parity and no
     assert.ok(enVal.trim().length > 0, `en.${key} must not be empty`);
     assert.equal(/[\u4e00-\u9fff]/.test(enVal), false, `en.${key} must not contain CJK characters: ${enVal}`);
   }
+});
+
+test("coverage counts sparse written chapters and the previous boundary separately", () => {
+  const coverage = getBatchStageSummaryCoverage({
+    chapterOrdersById: { first: 3, last: 5, middle: 4 },
+    previousBoundary: { chapterOrder: 1 },
+    summary: {
+      chapterChecks: [{ chapterOrder: 3 }, { chapterOrder: 3 }, { chapterOrder: 5 }, { chapterOrder: 8 }],
+      transitions: [
+        { fromOrder: 1, toOrder: 3 }, { fromOrder: 3, toOrder: 5 },
+        { fromOrder: 1, toOrder: 3 }, { fromOrder: 4, toOrder: 5 },
+      ],
+    },
+  });
+  assert.deepEqual(coverage, { total: 3, checked: 2, missingOrders: [4], transitions: 2, totalTransitions: 3 });
 });

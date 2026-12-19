@@ -2,12 +2,20 @@ import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import {
   bookEndingOptionsResultSchema,
-  type BookEndingOptionsResult,
+  BOOK_GOAL_LIMITS,
+  bookEndingOptionSchema,
+  bookEndingStagePreviewSchema,
 } from "@ai-novel/shared/types/director/bookGoal";
 import type { PromptAsset } from "../../../core/promptTypes";
 
-export const bookEndingOptionsOutputSchema = bookEndingOptionsResultSchema;
-export type BookEndingOptionsRawOutput = BookEndingOptionsResult;
+// Only new model output must include the comparison. Existing saved options remain readable.
+export const bookEndingOptionsOutputSchema = bookEndingOptionsResultSchema.extend({
+  options: z.array(bookEndingOptionSchema.extend({
+    routeDifferenceHighlight: z.string().trim().min(1).max(BOOK_GOAL_LIMITS.optionRouteDifferenceHighlight),
+    stageRoadmapPreview: z.array(bookEndingStagePreviewSchema).min(2).max(4),
+  })).min(2).max(4),
+});
+export type BookEndingOptionsRawOutput = z.infer<typeof bookEndingOptionsOutputSchema>;
 
 export interface BookEndingOptionsPromptInput {
   bookContextText: string;
@@ -19,7 +27,7 @@ export const bookEndingOptionsPrompt: PromptAsset<
   BookEndingOptionsRawOutput
 > = {
   id: "novel.director.book_ending_options",
-  version: "v2",
+  version: "v3",
   taskType: "planner",
   mode: "structured",
   language: "zh",

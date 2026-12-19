@@ -1,5 +1,13 @@
 # V2 导演台全书规划契约、三层世界边界与统一运行机制
 
+## 编辑与保存边界
+
+全书目标编辑以进入编辑时的快照为准。保存整份目标或清空时必须提交该快照，首次创建时传 `null`。单项锁定、解除或清空只提交原条目和目标来源。服务端核对原值后按原 JSON 条件更新，冲突返回 409 并保留草稿。整理与保存期间冻结表单，超长草稿必须由作者缩短后再提交。
+
+新生成的结局方案必须提供非空路线差异及 2–4 段阶段预览。旧数据仍按兼容格式读取。正文编辑和生成共用阶段计算与红线筛选逻辑，全书视图保留所有阶段规则。
+
+保存张力曲线时逐项核对打开编辑器时的强度与来源，在同一事务中检查章节归属、有效正文与规划，任一冲突均拒绝整批修改，避免正文和当前分卷版本脱节。
+
 ## 背景
 
 在 V2 长篇自动创作链路（`bookOpeningAgent` → `story_macro` → `book_contract` → `world_setup` → `character_setup` → `volume_strategy` → `book_edit_agent`）中，曾出现五类级联故障：
@@ -9,6 +17,10 @@
 3. **跨环节运行机制分裂**：开书与宏观规划缺少统一的运行机制决策（`mechanics`），世界生成自行声明“不设战力等级”，而角色生成因上下文预算为 `0` 丢弃全部 `preferredGroups`（包含 `world_stage`、`book_contract`、`macro_constraints`），全员写出炼气/筑基境界，导致世界观与角色卡自相矛盾。
 4. **局部满足感透支全书**：缺少跨阶段变化维度与阶段路线（`roadmap`），第一阶段目标与全书终局简单重复。
 5. **AI 改书无法跨阶段联动且过期切片残留**：改书快照缺少全书路线、统一机制与切片范围，改书后只改世界总览文本，既不提示书级约定与角色联动，也不清理旧的 `storyScopeBoundary` 缓存。
+
+## 已有作品的检查依据
+
+作品信息页检查规划时，全卷现行摘要和末两卷高潮单独进入必选上下文，保存的策略仅用来对照。已有作品推荐结局时同时读取作者锁定项、剩余篇幅和近期有效正文，注明摘录范围。原稿停用章与未写章不参与。开书前推荐不读取已有作品。
 
 ## 决策
 
@@ -31,7 +43,7 @@
 - **角色生成提示词不得将 `maxTokensBudget` 设为 `0`**：凡声明了 `preferredGroups` 或调用 `renderSelectedContextBlocks` 的提示词资产，必须配置正数预算并将关键规则沉淀到 `essential_constraints`。
 - **全书级规划提示词必须携带 `whole_book_direction` 必选块**：书级合约、分卷策略与分卷审查不能只靠可选块传递全书路线。必选块超预算时仍会全部放入，并挤掉后续可选块，因此新增必选内容前要按真实篇幅核算预算。单行压缩的长文本超预算时只剩标题，需要截断的长输入应保留换行。
 - **区分 `ending_flavor`（结局气质）与具体结局方向（#443 P0-1）**：`bookContractInput` 不再把 `StoryMacroPlan.decomposition.ending_flavor` 塞进 `candidate.endingDirection`，仅提取故事输入中显式的「结局方向」行（`ending_flavor` 继续由 `whole_book_direction` 单独传递）。带「AI 暂定参考，非作者硬锁定」或英文 tentative 标记的结局行只留在故事原文里，不提取为明确结局方向。预览审查标签统一正名为「结局气质」。V2 工作台通过 `readDirectorWorkspace` 投影书级基础信息、只读 `roadmap`、`macroCurrentPhase` 与 `endingFlavor`，并同步纳入 `workspaceStatus` 变更指纹。`constraintEngineJson` 的生产形状是 `{ constraints, engine }`，路线在 `engine.roadmap`；读取必须走 `extractBookRoadmapFromConstraintEngineJson`（兼容旧档顶层 `roadmap`）。作品信息页的「当前阶段」：无已写章节时默认第一阶段，已有进度但预计章数为空时不高亮；有预计章数时按已写章数除以预计章数标出。`state.currentPhase` 默认是 0，正文写作不会推进它，不能当作创作进度。
-- **全书目标 `BookGoal` 持久化与作者锁定安全边界（#443 P0-2 / P2）**：`Novel.bookGoalJson`（PG 与 SQLite 同步非破坏性可空列，老书为空视为未设定）作为全书目标单一持久化来源，结构见 `shared/types/director/bookGoal.ts`（`authorStatement`、`scaleLabel`、`scaleWarning` 与 7 项带 `author_locked | ai_suggested | open` 来源标注的条目）。受管提示词 `novel.director.book_goal.organize@v1` 与 `novel.director.book_ending_options@v2` 结合本书剧情与篇幅动态给出 2–4 个结局方向（禁止固定题材/格局档位模板），并附带每个方案的核心路线差异（`routeDifferenceHighlight`）与 2–4 段阶段路线预览（`stageRoadmapPreview`，向后兼容省略该字段的旧载荷）；开书面板与作品信息页均支持一键打开「多结局方案阶段路线对比」并列查看与选用，点选或微调 AI 推荐只把对应条目标成 `ai_suggested`，作者原话来源记为 `ai_suggested`，等作者自己写下结局或再锁定才变成 `author_locked`。`launch.ts` 移除写死的默认结局模板。`enforceBookGoalSourceSafety` 在作者未明确确认时不会把 AI 文案升格为 `author_locked`，并保留既有 `author_locked` 条目的原文，不接受模型改写。开书在还没有导演运行时重试，会按最新选择更新 `bookGoalJson`。`bookGoalJson` 已纳入 `materialsRevision` 变更指纹并投影至 `materials.bookGoal`。全书目标整理与结局推荐读取路线时同样走 `extractBookRoadmapFromConstraintEngineJson`，不能只认顶层 `roadmap`。工作台保存后刷新 `directorBookWorkspace`。
+- **全书目标 `BookGoal` 持久化与作者锁定安全边界（#443 P0-2 / P2）**：`Novel.bookGoalJson`（PG 与 SQLite 同步非破坏性可空列，老书为空视为未设定）作为全书目标单一持久化来源，结构见 `shared/types/director/bookGoal.ts`（`authorStatement`、`scaleLabel`、`scaleWarning` 与 7 项带 `author_locked | ai_suggested | open` 来源标注的条目）。受管提示词 `novel.director.book_goal.organize@v1` 与 `novel.director.book_ending_options@v3` 结合本书剧情与篇幅动态给出 2–4 个结局方向（禁止固定题材/格局档位模板），并附带每个方案的核心路线差异（`routeDifferenceHighlight`）与 2–4 段阶段路线预览（`stageRoadmapPreview`，向后兼容省略该字段的旧载荷）；开书面板与作品信息页均支持一键打开「多结局方案阶段路线对比」并列查看与选用，点选或微调 AI 推荐只把对应条目标成 `ai_suggested`，作者原话来源记为 `ai_suggested`，等作者自己写下结局或再锁定才变成 `author_locked`。`launch.ts` 移除写死的默认结局模板。`enforceBookGoalSourceSafety` 在作者未明确确认时不会把 AI 文案升格为 `author_locked`，并保留既有 `author_locked` 条目的原文，不接受模型改写。开书在还没有导演运行时重试，会按最新选择更新 `bookGoalJson`。`bookGoalJson` 已纳入 `materialsRevision` 变更指纹并投影至 `materials.bookGoal`。全书目标整理与结局推荐读取路线时同样走 `extractBookRoadmapFromConstraintEngineJson`，不能只认顶层 `roadmap`。工作台保存后刷新 `directorBookWorkspace`。
 - **全书目标 `book_goal` 下游全链消费与分级必选块（#443 P0-3）**：由 `server/src/prompting/prompts/novel/bookGoalContext.ts` 统一格式化与构建 `book_goal` 上下文块（`id: "book_goal"`、`group: "book_goal"`、`priority: 99`、`required: true`、`allowSummary: false`），并接入 5 条下游链路与对应升版本提示词：宏观规划与单字段重写（`novel.story_macro.decomposition@v2`、`novel.story_macro.field_regeneration@v2`）、书级合约（V1/V2 均透传，`novel.director.book_contract@v4`）、分卷策略/审查/骨架（`novel.volume.strategy@v4`、`novel.volume.strategy.critique@v4`、`novel.volume.skeleton@v5`）、改书助手快照（`BookEditSnapshot.crossStageContext` + `novel.director.book_edit_agent@v4`）以及完稿终审（`finalReview/manuscript.ts` + `finalReview/inspection.ts` + `novel.director.final_inspection@v3`，同步纳入 `sourceHash` 失效计算）；同时在对应提示词 `preferredGroups` 与 `contextGroupLabels.ts` 声明 `book_goal`（非必填分组，老书无目标不报错，工作台可正常预览）。`book_goal` 与 `whole_book_direction` 明确分工：前者只放作者目标与 `author_locked` / `ai_suggested` 分级（严格省略 `open` 项，且不把 `authorStatementSource: "ai_suggested"` 升格为锁定），后者只放成长路径、结局气质与 `roadmap` 阶段路线；无 `bookGoalJson` 的老书或全留白目标不生成 `book_goal` 块，避免污染上下文或触发重算。对应上下文预算同步上调以保证与 `whole_book_direction` 并存不挤压。回归覆盖见 `server/tests/directorNext/issue443BookGoalDownstreamSqlite.test.js`。
 - **全书规划一致性检查与分阶段创作红线（#443 P1-1 / P1-2）**：
   - 分卷策略审查升级至 `novel.volume.strategy.critique@v4`，增补末卷终局承担、开篇反派/开篇舞台是否被无依据拉长、各卷是否逐卷逼近终局三项 AI 语义检查（不写章数阈值，并尊重固定单舞台与克制格局），长篇结构说明同步明确为 `staged continuation toward the whole-book goal`。新增只读端点 `POST /api/director-next/novels/:novelId/book-goal/check-planning`（`server/src/app/director/bookGoal/planningCheck.ts`），对尚无 `strategyPlan` 但已有真实分卷的作品从已保存分卷派生只读策略投影；前端作品信息页提供「检查全书规划」与「让 AI 提出调整方案（转交改书助手）/ 保留当前规划」。

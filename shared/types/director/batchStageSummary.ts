@@ -116,7 +116,7 @@ export const batchStageSummaryStoredPayloadSchema = z.object({
   runId: z.string().trim().min(1).nullable().default(null),
   scope: z.string().trim().min(1),
   range: batchStageSummaryRangeSchema,
-  status: z.enum(["completed", "failed"]),
+  status: z.enum(["completed", "partial", "failed"]),
   triggerMode: z.enum(["auto", "manual"]),
   generatedAt: z.string().trim().min(1),
   fingerprint: z.string().trim().min(1),
@@ -192,3 +192,22 @@ export type BatchStageSummaryPreviousBoundary = z.infer<typeof batchStageSummary
 export type BatchStageSummaryStoredPayload = z.infer<typeof batchStageSummaryStoredPayloadSchema>;
 export type BatchStageSummaryRecord = z.infer<typeof batchStageSummaryRecordSchema>;
 export type DirectorBatchStageSummaryProjection = z.infer<typeof directorBatchStageSummaryProjectionSchema>;
+
+/** Count only written chapters and the adjacent pairs actually supplied to the review. */
+export function getBatchStageSummaryCoverage(
+  record: Pick<BatchStageSummaryStoredPayload, "chapterOrdersById" | "previousBoundary" | "summary">,
+) {
+  const orders = [...new Set(Object.values(record.chapterOrdersById))].sort((a, b) => a - b);
+  const checked = new Set(record.summary?.chapterChecks.map((item) => item.chapterOrder));
+  const missingOrders = orders.filter((order) => !checked.has(order));
+  const transitions = new Set(record.summary?.transitions.map((item) => `${item.fromOrder}->${item.toOrder}`));
+  const path = record.previousBoundary ? [record.previousBoundary.chapterOrder, ...orders] : orders;
+  const pairs = path.slice(1).map((order, i) => `${path[i]}->${order}`);
+  return {
+    total: orders.length,
+    checked: orders.length - missingOrders.length,
+    missingOrders,
+    transitions: pairs.filter((pair) => transitions.has(pair)).length,
+    totalTransitions: pairs.length,
+  };
+}
