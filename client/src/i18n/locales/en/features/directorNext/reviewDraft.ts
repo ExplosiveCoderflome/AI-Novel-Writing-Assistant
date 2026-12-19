@@ -12,5 +12,6 @@ export default {
   reapplyOldDraft: "Reapply draft",
   latestProseExcerpt: "Latest saved prose",
   savedDraftExcerpt: "Earlier unsaved draft",
+  resolveBeforeConfirm: "Resolve conflicts before confirming or exporting.",
   saveAndCloseButton: "Keep draft and close",
 } as const;
