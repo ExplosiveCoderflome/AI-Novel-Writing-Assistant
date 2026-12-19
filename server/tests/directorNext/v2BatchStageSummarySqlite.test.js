@@ -211,6 +211,7 @@ test("skips archived manuscript chapters, strips hallucinated quotes, sanitizes 
   assert.deepEqual(capturedOrders, [1, 3]);
   assert.ok(generated.record);
   assert.match(generated.record.coverageNote ?? "", /未纳入审阅/);
+  assert.equal(generated.record.coverageDetails.skipped, 1);
   assert.deepEqual(generated.record.summary.chapterChecks[0].evidenceQuotes, [
     "林砚推开旧院木门，夜雨顺着檐角滴落。",
   ]);
@@ -386,7 +387,8 @@ test("non-blocking auto failure persists failed status without throwing, and man
 });
 
 test("long ranges (>5 chapters) disclose excerpted coverage honestly via coverageNote", async () => {
-  const { novel } = await seedWrittenNovel("long-range-7ch", 7);
+  const { novel, chapters } = await seedWrittenNovel("long-range-7ch", 7);
+  await prisma.chapter.update({ where: { id: chapters[0].id }, data: { content: "雨落在瓦上。".repeat(900) } });
   let capturedPromptInput = null;
   const result = await generateDirectorBatchStageSummary(
     novel.id,
@@ -401,6 +403,7 @@ test("long ranges (>5 chapters) disclose excerpted coverage honestly via coverag
   assert.ok(capturedPromptInput);
   assert.equal(capturedPromptInput.chapters.length, 7);
   assert.match(result.record?.coverageNote ?? "", /超过 5 章/);
+  assert.equal(result.record.coverageDetails.excerpted, 1);
 });
 
 test("HTTP routes expose GET/PUT settings/POST generate with strict validation", async () => {
@@ -757,6 +760,7 @@ test("P3-8: auto-trigger with >20-chapter batch clamps to trailing 20-chapter wi
   assert.deepEqual(frontendNormalized.range, { from: 3, to: 22 });
   const frontendRead = await readDirectorBatchStageSummary(novel.id, frontendNormalized.range);
   assert.equal(frontendRead.latest?.id, autoRes.result?.record?.id);
+  assert.deepEqual(frontendRead.latest.coverageDetails, { originalSpan: 22, excerpted: 0, skipped: 0 });
 });
 
 test("P2-A: exposes inFlight=true while background auto-recap runs and clears after completion", async () => {
@@ -834,6 +838,13 @@ test("P2-B: rejects empty-after-filter summary as failed (never reusable) and dr
   );
   assert.equal(invalidRun.result?.record?.status, "failed");
   assert.match(invalidRun.result?.error ?? "", /未覆盖第 2-3 章内的任何有效章节/);
+
+  const reloaded = await readDirectorBatchStageSummary(novel.id, { from: 2, to: 3 });
+  assert.deepEqual(invalidRun.result.errorUiMessage, {
+    key: "serviceErrors:theReviewCoveredNoValidChaptersInAndWasRejected",
+    params: { value: "2", second: "3" },
+  });
+  assert.deepEqual(reloaded.latest.errorUiMessage, invalidRun.result.errorUiMessage);
 
   // 2. Subsequent auto-trigger MUST NOT reuse the failed invalid run; also test polluted follow-up text mentioning Ch 99
   const validRun = await triggerBatchStageSummaryIfEnabled(
@@ -938,6 +949,8 @@ test("partial recaps survive failures, upgrade historical records, and resume mi
   assert.equal(failed.skippedReason, "existing_partial_same_version");
   const unchanged = await run(async () => makeMockSummary([1, 80]));
   assert.ok(unchanged.error);
+  assert.equal(unchanged.errorUiMessage.key, "serviceErrors:batchRecapNoNewChecks");
+  assert.equal(unchanged.record.errorUiMessage, undefined);
   assert.equal(unchanged.record.id, first.record.id);
   const second = await run(async ({ promptInput }) => {
     assert.deepEqual(promptInput.chapters.map((c) => c.order), [2, 3]);
@@ -957,6 +970,8 @@ test("partial recaps survive failures, upgrade historical records, and resume mi
   const regression = await run(async () => makeMockSummary([1]), "manual");
   assert.equal(regression.record.id, completed.record.id);
   assert.ok(regression.error);
+  assert.equal(regression.errorUiMessage.key, "serviceErrors:batchRecapKeptPrevious");
+  assert.equal(regression.record.errorUiMessage, undefined);
 });
 
 test("editing a chapter invalidates partial recap progress and rechecks the current batch", async () => {

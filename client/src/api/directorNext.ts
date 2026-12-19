@@ -1,5 +1,5 @@
 import { authorFeedback, createUiMessageError } from "../i18n/index.ts";
-import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import { apiClient, type ApiHttpError } from "./client";
 import type {SimpleCreationShelfProjection,VolumePlanDocument} from "@ai-novel/shared/types/novel";
 import {getSimpleCreationShelf,getNovelVolumeWorkspace} from "./novel";
@@ -466,6 +466,7 @@ export interface GenerateDirectorBatchStageSummaryResponse {
   skippedReason: "stale_version" | "existing_completed_same_version" | "existing_partial_same_version" | null;
   deduplicated: boolean;
   error: string | null;
+  errorUiMessage?: UiMessage;
 }
 
 export async function getDirectorBatchStageSummary(

@@ -82,3 +82,23 @@ test("service error lookup preserves raw diagnostics and handles every bundled p
   assert.equal(presentApiError(409, {error: "原始冲突", uiMessage: {key:"serviceErrors:assetNotFound"}}).title, "原始冲突");
   assert.equal(presentApiError(502, {error: "外部诊断 ABC"}).title, "外部诊断 ABC");
 });
+
+test("recap feedback follows language changes while old records keep their original text", async t => {
+  t.after(() => setLocale("zh-CN"));
+  const notice = { key: "serviceErrors:batchRecapNoNewChecks" };
+  const excerpts = { key: "directorNext:batchStageSummary.excerpts", params: { excerpted: 3 } };
+  const window = { key: "directorNext:batchStageSummary.trailingRange", params: { total: 22, from: 3, to: 22 } };
+  const missed = { key: "serviceErrors:theReviewCoveredNoValidChaptersInAndWasRejected", params: {value: "2", second: "3"} };
+  await setLocale("en");
+  assert.match(localizeMessage(notice), /missing chapters/);
+  assert.match(localizeMessage(excerpts), /excerpts.*3/);
+  assert.match(localizeMessage(window), /22 chapters.*3–22/);
+  assert.match(localizeMessage(missed), /2–3/);
+  assert.match(localizeMessage({key: "serviceErrors:batchRecapKeptPrevious"}), /every chapter/);
+  assert.equal(localizeMessage(undefined, "原始诊断"), "原始诊断");
+  await setLocale("zh-CN");
+  assert.match(localizeMessage(notice), /没有补查/);
+  assert.match(localizeMessage(excerpts), /3 章.*摘录/);
+  assert.match(localizeMessage(window), /22 章.*3–22/);
+  assert.match(localizeMessage(missed), /第 2-3 章/);
+});

@@ -310,6 +310,7 @@ export interface LoadedBatchStageSummaryContext extends BatchStageFingerprintRes
   novelTitle: string;
   range: BatchStageSummaryRange;
   coverageNote: string | null;
+  coverageDetails: BatchStageSummaryStoredPayload["coverageDetails"];
   activeChaptersInRange: ActiveBatchChapterSnapshot[];
   previousChapterOrder: number | null;
   proseByOrder: Map<number, string>;
@@ -320,7 +321,7 @@ export interface LoadedBatchStageSummaryContext extends BatchStageFingerprintRes
 export async function loadBatchStageSummaryContext(
   novelId: string,
   range: BatchStageSummaryRange,
-  options?: { windowNotice?: string | null },
+  options?: { windowNotice?: string | null; originalSpan?: number },
   db: BatchStageSummaryDb = prisma,
 ): Promise<LoadedBatchStageSummaryContext> {
   if (range.to < range.from) {
@@ -374,7 +375,7 @@ export async function loadBatchStageSummaryContext(
       prose = nextProse;
     } else if (trimmed.length > MAX_FULL_CHAPTER_CHARS) {
       prose = buildExcerpt(trimmed, 2500, 1500, 2500);
-      isExcerpted = true;
+      isExcerpted = prose !== trimmed;
     }
 
     if (isExcerpted) {
@@ -449,6 +450,11 @@ export async function loadBatchStageSummaryContext(
     novelTitle: novel.title,
     range,
     coverageNote: promptInput.coverageNote,
+    coverageDetails: {
+      originalSpan: options?.originalSpan,
+      excerpted: promptChapters.filter((chapter) => chapter.isExcerpted).length,
+      skipped: Math.max(0, skippedEmptyOrArchivedCount),
+    },
     activeChaptersInRange,
     previousChapterOrder: previousChapter?.order ?? null,
     proseByOrder,
