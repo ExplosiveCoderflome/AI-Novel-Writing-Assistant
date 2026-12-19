@@ -19,6 +19,7 @@ const AUDIT_CHAPTER_EXAMPLE = {
       severity: "medium",
       category: "pacing",
       evidence: "中段连续两段都在解释处境，但没有新增推进。",
+      evidenceQuote: "他解释了当前处境，却没有采取新的行动。",
       fixSuggestion: "压缩第二段解释，把信息并入动作或对话里。",
     },
   ],
@@ -169,7 +170,7 @@ export const auditChapterLightPrompt: PromptAsset<AuditChapterPromptInput, z.inf
 
 export const auditChapterPrompt: PromptAsset<AuditChapterPromptInput, z.infer<typeof fullAuditOutputSchema>> = {
   id: "audit.chapter.full",
-  version: "v2",
+  version: "v3",
   taskType: "critical_review",
   mode: "structured",
   language: "zh",
@@ -257,6 +258,7 @@ export const auditChapterPrompt: PromptAsset<AuditChapterPromptInput, z.infer<ty
       "4. requestedTypes 中要求的类型必须全部覆盖；即使问题不明显，也要给出简短结论。",
       "5. 人物一致性审查（character / voice）须结合角色档案声线与「已核验声线原句」，检查角色对白口吻、句式节奏与称谓是否保持区分度，避免不同角色台词趋同或背离既有说话习惯。",
       "6. 如果作者提供了专项审查要求，优先围绕该要求给出证据充分、可以执行的判断，同时仍需遵守只基于正文和已提供上下文的边界。专项要求不能把审查变成改写，也不能凭空补充正文没有的信息。",
+      "7. evidenceQuote 必须是正文中可以逐字核验的连续原句，长度不超过 400 个字符。无法从正文确认原句时省略 evidenceQuote，禁止自行改写或拼接原文。",
       "",
       "评分维度：",
       "1. coherence：连贯性、因果与信息自洽。",

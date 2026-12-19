@@ -41,7 +41,7 @@ export const toolsExamples: Record<string, unknown> = {
   "agent.runtime.fallback_answer@v1": { toolList: "〈工具清单〉", goal: "〈目标〉", structuredIntentJson: "〈意图分析〉", summary: "〈摘要〉", groundingFacts: "〈已核实的事实〉" },
   "agent.runtime.setup_guidance@v1": { sceneInstruction: "〈场景说明〉", goal: "〈目标〉", intentFacts: "〈意图依据〉", knownFacts: "〈已知事实〉" },
   "agent.runtime.setup_ideation@v1": { goal: "〈目标〉", structuredIntentJson: "〈意图分析〉", facts: "〈事实〉" },
-  "audit.chapter.full@v2": auditChapterFullExample,
+  "audit.chapter.full@v3": auditChapterFullExample,
   "audit.chapter.light@v1": auditChapterFullExample,
   "bookAnalysis.source.note@v1": { segmentLabel: "〈片段名称〉", segmentContent: "〈片段正文〉" },
   "bookAnalysis.source.merge@v1": { stageLabel: "〈阶段名称〉", notesText: "〈待归并片段笔记〉" },

@@ -31,8 +31,10 @@ interface ChapterEditorDirectorPanelProps extends ChapterEditorActionsProps {
   onRunFocusedReview: () => void;
   focusedReviewResult: FocusedReviewResult | null;
   focusedReviewError?: string | null;
+  focusedReviewStale?: boolean;
   isFocusedReviewing: boolean;
   onUseFocusedReviewSuggestion: (issue: import("@ai-novel/shared/types/novel").ReviewIssue) => void;
+  onLocateFocusedReviewIssue: (index: number) => void;
   onSelectCandidate: (candidateId: string) => void;
   onToggleDiffChange: (changeId: string) => void;
   onSelectAllChanges: (selected: boolean) => void;
@@ -78,8 +80,10 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
             isPending={props.isFocusedReviewing}
             result={props.focusedReviewResult}
             error={props.focusedReviewError}
+            stale={props.focusedReviewStale}
             disabled={isGenerating || !isIdle}
             onUseSuggestion={props.onUseFocusedReviewSuggestion}
+            onLocateIssue={props.onLocateFocusedReviewIssue}
           />
           {humanFeedbackSummary && humanFeedbackSummary.contrastPairs.length > 0 ? (
             <div className="space-y-2 border-t border-border/50 pt-3">

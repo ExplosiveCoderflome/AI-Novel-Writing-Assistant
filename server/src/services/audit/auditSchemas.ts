@@ -28,6 +28,7 @@ export const reviewIssueSchema = z.object({
     z.enum(["coherence", "repetition", "pacing", "voice", "engagement", "logic"]),
   ),
   evidence: z.string().trim().min(1),
+  evidenceQuote: z.string().trim().min(1).max(400).optional(),
   fixSuggestion: z.string().trim().min(1),
 });
 
