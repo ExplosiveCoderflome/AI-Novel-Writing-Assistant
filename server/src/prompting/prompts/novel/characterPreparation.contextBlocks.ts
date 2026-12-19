@@ -1,3 +1,4 @@
+import { extractRedLineTexts } from "@ai-novel/shared/types/bookContractRedLines";
 import type { PromptContextBlock } from "../../core/promptTypes";
 
 const CHARACTER_NAMING_GUIDANCE = [
@@ -61,19 +62,7 @@ function parseRedLines(input: {
   if (Array.isArray(input.absoluteRedLines)) {
     return input.absoluteRedLines.map((item) => item.trim()).filter(Boolean).slice(0, 8);
   }
-  const raw = input.absoluteRedLinesJson?.trim();
-  if (!raw) {
-    return [];
-  }
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed)) {
-      return parsed.map((item) => String(item ?? "").trim()).filter(Boolean).slice(0, 8);
-    }
-  } catch {
-    return raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 8);
-  }
-  return [];
+  return extractRedLineTexts(input.absoluteRedLinesJson, 8);
 }
 
 function compactText(value: string | null | undefined, maxChars: number): string | null {

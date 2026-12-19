@@ -1,3 +1,7 @@
+import type { ScopedRedLine } from "./bookContractRedLines.js";
+
+export type { RawRedLineEntry, RedLineScope, ScopedRedLine } from "./bookContractRedLines.js";
+
 export type NovelWorkflowLane = "manual_create" | "auto_director" | "creation_studio";
 
 export type NovelWorkflowStage =
@@ -110,6 +114,7 @@ export interface BookContract {
   escalationLadder: string;
   relationshipMainline: string;
   absoluteRedLines: string[];
+  scopedAbsoluteRedLines?: ScopedRedLine[];
   createdAt: string;
   updatedAt: string;
 }
@@ -124,4 +129,5 @@ export interface BookContractDraft {
   escalationLadder: string;
   relationshipMainline: string;
   absoluteRedLines: string[];
+  scopedAbsoluteRedLines?: ScopedRedLine[];
 }

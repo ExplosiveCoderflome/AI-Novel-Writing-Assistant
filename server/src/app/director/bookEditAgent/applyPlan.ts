@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import {
+  formatScopedRedLinesForBookEdit,
+  parseBookEditRedLinesText,
+} from "@ai-novel/shared/types/bookContractRedLines";
+import {
   bookEditPlanSchema,
   type ApplyBookEditPlanResult,
   type BookEditOperation,
@@ -94,16 +98,21 @@ async function applyBookContractOps(novelId: string, ops: BookContractOp[], tx: 
     escalationLadder: current.escalationLadder,
     relationshipMainline: current.relationshipMainline,
     absoluteRedLines: [...current.absoluteRedLines],
+    scopedAbsoluteRedLines: current.scopedAbsoluteRedLines ? [...current.scopedAbsoluteRedLines] : undefined,
   };
   for (const op of ops) {
     if (op.field === "absoluteRedLines") {
-      const currentText = current.absoluteRedLines.join("\n").trim();
+      const currentText = formatScopedRedLinesForBookEdit(
+        current.scopedAbsoluteRedLines ?? current.absoluteRedLines,
+      ).trim();
       assertBookEditFieldGuard({
         op,
         currentValue: currentText,
         message: "书级创作红线在生成方案后已变化，请重新生成方案后再应用。",
       });
-      next.absoluteRedLines = normalizeLineList(op.after);
+      const parsedScoped = parseBookEditRedLinesText(op.after);
+      next.scopedAbsoluteRedLines = parsedScoped;
+      next.absoluteRedLines = parsedScoped.map((item) => item.text);
     } else {
       assertBookEditFieldGuard({
         op,

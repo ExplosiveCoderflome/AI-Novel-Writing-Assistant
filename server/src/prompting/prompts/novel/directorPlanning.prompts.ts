@@ -491,7 +491,7 @@ export const directorBookContractPrompt: PromptAsset<
   typeof directorBookContractSchema._output
 > = {
   id: "novel.director.book_contract",
-  version: "v3",
+  version: "v4",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -503,7 +503,7 @@ export const directorBookContractPrompt: PromptAsset<
   outputSchema: directorBookContractSchema,
   structuredOutputHint: {
     mode: "auto",
-    note: "absoluteRedLines 必须输出 2 到 6 条，超过 6 条时先合并相近禁区再输出。",
+    note: "absoluteRedLines 必须输出 2 到 6 条，每条用 { text, scope } 标明适用范围（全书规则用 \"whole_book\"，单阶段规则用 { \"stageId\": \"对应阶段 stageId\" }），超过 6 条时先合并相近禁区再输出。",
     example: {
       readingPromise: "示例：持续提供哪一种追读满足感。",
       protagonistFantasy: "示例：主角视角下最核心的代入爽点。",
@@ -514,9 +514,8 @@ export const directorBookContractPrompt: PromptAsset<
       escalationLadder: "示例：整本书的升级阶梯。",
       relationshipMainline: "示例：长期驱动推进的核心关系线。",
       absoluteRedLines: [
-        "示例禁区 1",
-        "示例禁区 2",
-        "示例禁区 3",
+        { text: "示例全书规则：炼丹与反制必须交代材料消耗与失败风险，不能靠万能外挂代打", scope: "whole_book" },
+        { text: "示例阶段规则：开篇阶段的反击须在宗门表面规矩内完成，避免提前引发全宗围剿", scope: { stageId: "stage-1" } },
       ],
     },
   },
@@ -537,7 +536,7 @@ export const directorBookContractPrompt: PromptAsset<
       "4. chapter3Payoff、chapter10Payoff、chapter30Payoff 必须体现明确的连载兑现节奏，说明在对应阶段读者能拿到什么阶段性满足；若总章数不足对应节点则按实际篇幅自然收束，不要强造注水承诺。",
       "5. escalationLadder 必须同时对齐全书发展路线（whole_book_direction 的 roadmap）与全书目标（book_goal），明确区分开篇兑现、阶段转折与终局兑现：终局必须落到作者已锁定（[author_locked]）的主角最终状态、世界边界与终局核心对决——不要把第一阶段的局部满足感重复写成全书结局，也不要对固定单舞台、宗门经营或作者明确拒绝登顶的作品强行要求扩地图或刷战力。",
       "6. relationshipMainline 必须写清核心关系线如何驱动长期推进，不要只写人物关系现状；若 book_goal 锁定了核心关系归宿（core_relationship_end），须自然通往该归宿。",
-      "7. absoluteRedLines 必须是明确禁区，能防止故事写歪、卖点跑偏或角色失真；必须尊重 book_goal 中作者锁定的明确不要走的方向（avoid）与必须兑现的看点（must_deliver），但不得把 [ai_suggested] 暂定参考误写为不可打破的绝对禁令，也不要为未列出的留白维度捏造硬限制。",
+      "7. absoluteRedLines 必须是明确禁区，能防止故事写歪、卖点跑偏或角色失真；每条须输出 { text, scope } 并由你自主判断适用范围：贯穿整本书的底线（如创作原则、核心代价机制、book_goal 中作者锁定的 avoid 方向）标 \"whole_book\"，仅适用于某阶段格局的约束（如“反击必须在宗门规则内”）标 { \"stageId\": \"对应 roadmap 的 stageId\" }。严禁在红线中写死「前 N 章不得……」「300 章前不能揭底」这类按章号锁死的禁令（信息揭示节奏放在发展路线阶段的完成依据中）。不得把 [ai_suggested] 暂定参考误写为不可打破的绝对禁令，也不要为未列出的留白维度捏造硬限制。",
       "",
       "【核心原则】",
       "1. Book Contract 必须足够短硬，能指导后续分卷、拆章、续写与审查。",

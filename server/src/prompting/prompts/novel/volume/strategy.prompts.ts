@@ -147,7 +147,7 @@ export const volumeStrategyCritiquePrompt: PromptAsset<
   ReturnType<typeof createVolumeStrategyCritiqueSchema>["_output"]
 > = {
   id: "novel.volume.strategy.critique",
-  version: "v3",
+  version: "v4",
   taskType: "review",
   mode: "structured",
   language: "zh",
@@ -185,7 +185,9 @@ export const volumeStrategyCritiquePrompt: PromptAsset<
       "6. 分卷之间是否存在升级断裂、阶段目标断层、回报密度失衡或卷间功能重复。",
       "7. soft 卷是否只有空泛方向，没有保留真正可调度的弹性。",
       "8. 策略中是否缺少对不确定性的承认，例如把尚未稳定的中后期发展写得过死。",
-      "9. 如果上下文包含全书目标（book_goal），核查最后 1-2 卷是否真正承担了作者已锁定（[author_locked]）的终局状态、终局核心对决、世界边界与必兑现看点，是否违背作者锁定的明确不要走的方向（avoid），以及各卷是否围绕终局逐步推进而非在开篇格局里原地打转；注意仅对 [author_locked] 项按硬约束审查，[ai_suggested] 允许随剧情合理演进，未列出的留白维度不得误报缺失。",
+      "9. 末卷终局承担（全书目标一致性）：如果上下文包含全书目标（book_goal）或全书发展路线（whole_book_direction），重点核查最后 1-2 卷是否真正承担了作者已锁定（[author_locked]）的终局状态、终局核心对决、世界边界、核心关系归宿与必须兑现看点，以及全书是否触碰作者锁定的明确不要走的方向（avoid）。",
+      "10. 开篇反派与开篇舞台是否被无依据拉长：检查开篇反派、开篇局部舞台或第一阶段冲突是否被毫无依据地拉长贯穿整本书；若作者明确锁定了固定单舞台或全程宗门经营等克制格局，则固定舞台本身合理，不要强推扩地图或登顶，但仍要检查反派层级、矛盾焦点与阶段目标是否有实质变化。",
+      "11. 逐卷递进抵达终局：由你结合故事语义自主判断各卷是否逐步逼近全书终点（不设固定章数阈值），而不是在同一层级、同一种套路上循环打转；仅对 [author_locked] 项按硬约束审查，[ai_suggested] 允许随剧情合理演进，未列出的留白维度不得误报缺失。",
       "",
       "【targetRef 规则】",
       "targetRef 必须尽量精确指向问题位置。",

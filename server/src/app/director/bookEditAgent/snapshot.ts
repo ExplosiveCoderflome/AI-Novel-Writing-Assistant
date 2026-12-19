@@ -13,6 +13,7 @@ import type {
   BookEditWrittenChapterImpact,
   BookSteeringDirective,
 } from "@ai-novel/shared/types/director/bookEditAgent";
+import { formatScopedRedLinesForBookEdit, parseScopedRedLines } from "@ai-novel/shared/types/bookContractRedLines";
 import { normalizeWritingLanguage, type VolumePlanDocument, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
@@ -184,16 +185,7 @@ const WORLD_FIELD_LABELS: Record<BookEditWorldField, string> = {
 };
 
 function parseRedLines(json: string | null | undefined): string {
-  if (!json) return "";
-  try {
-    const parsed = JSON.parse(json) as unknown;
-    if (Array.isArray(parsed)) {
-      return parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0).join("\n");
-    }
-  } catch {
-    return "";
-  }
-  return "";
+  return formatScopedRedLinesForBookEdit(parseScopedRedLines(json, 20));
 }
 
 export function formatWorldForceBeforeSummary(force: {

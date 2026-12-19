@@ -1,3 +1,4 @@
+import { extractRedLineTexts, parseScopedRedLines } from "@ai-novel/shared/types/bookContractRedLines";
 import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
 import type { DirectorIssuePolicy } from "@ai-novel/shared/types/directorIssue";
@@ -384,16 +385,8 @@ export function normalizeNovelOutput<T extends {
             } = rest.bookContract;
             return {
               ...bookContractRest,
-              absoluteRedLines: (() => {
-              try {
-                const parsed = JSON.parse(absoluteRedLinesJson) as unknown;
-                return Array.isArray(parsed)
-                  ? parsed.filter((item): item is string => typeof item === "string")
-                  : [];
-              } catch {
-                return [];
-              }
-              })(),
+              absoluteRedLines: extractRedLineTexts(absoluteRedLinesJson, 20),
+              scopedAbsoluteRedLines: parseScopedRedLines(absoluteRedLinesJson, 20),
               createdAt: new Date(createdAt).toISOString(),
               updatedAt: new Date(updatedAt).toISOString(),
             };

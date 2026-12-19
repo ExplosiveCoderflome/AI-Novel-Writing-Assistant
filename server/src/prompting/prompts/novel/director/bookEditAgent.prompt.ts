@@ -243,7 +243,7 @@ export interface BookEditAgentPromptInput {
 
 export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEditAgentRawOutput> = {
   id: "novel.director.book_edit_agent",
-  version: "v2",
+  version: "v3",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -278,7 +278,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "2. Author-facing language rule: write replyText, planSummary, and every reason directly to the author in natural, plain English. NEVER mention internal JSON/schema keys or identifiers (such as operations, replyText, planSummary, summary, mainPromise, climax, protagonistChange, taskSheet, book_contract, chapter_plan, steering_directive, hasWrittenProse, writtenChapterImpacts, or raw IDs). Use natural editorial terms instead (e.g., \"volume summary\", \"main promise\", \"climax\", \"character arc\", \"chapter task sheet\", \"change plan\").",
         "3. Only propose operations whose IDs (characterId, volumeId, planId, directiveId, chapterId) exist verbatim in the provided book snapshot. Never invent IDs.",
         "4. Supported targetType values:",
-        "   - book_contract: updates book-level writing promises, payoffs, escalation, relationshipMainline, or absoluteRedLines (use one line per red line in `after`).",
+        "   - book_contract: updates book-level writing promises, payoffs, escalation, relationshipMainline, or absoluteRedLines (use one line per red line in `after`; optionally prefix stage-specific rules with `[stage:<stageId>] ` and book-wide rules with `[whole_book] `, and never write hardcoded chapter-count bans like \"do not reveal before chapter 300\").",
         "   - character: updates a character's profile fields (never rename a character here; if the author wants to rename a character, explain in replyText that they should use the character's Rename action).",
         "   - volume: updates volume outline fields (title, summary, mainPromise, escalationMode, protagonistChange, climax, nextVolumeHook).",
         "   - chapter_plan: updates planning fields only; chapter prose stays unchanged. For already-written chapters, emit this operation only when the author explicitly asks to revise their outline. List affected prose separately in writtenChapterImpacts, including subsequent written chapters if the change affects them. Source-locked planning fields are protected.",
@@ -311,7 +311,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "2. 面向作者的表达规范（极其重要）：replyText、planSummary 和每条 reason 都是直接给作者看的自然语言，请用第二人称「你」交流。严禁在面向作者的文案中出现任何程序字段名、英文键名或内部术语（例如 operations、replyText、planSummary、summary、mainPromise、climax、protagonistChange、escalationMode、nextVolumeHook、taskSheet、mustAvoid、book_contract、chapter_plan、steering_directive、hasWrittenProse、writtenChapterImpacts 或各类内部 ID），也不要写“operations 为空”“作者要求……”这类系统口吻。请一律改用自然中文称呼，例如「卷摘要」「本卷主承诺」「本卷高潮」「主角成长变化」「章节任务单」「修改方案」「已写章节」。",
         "3. 所有引用的 ID（characterId、volumeId、planId、directiveId、chapterId）必须严格来自下方全书快照，严禁编造不存在的 ID。",
         "4. 允许产出的修改类型（targetType）：",
-        "   - book_contract：修改书级创作约定（readingPromise、protagonistFantasy、coreSellingPoint、chapter3Payoff、chapter10Payoff、chapter30Payoff、escalationLadder、relationshipMainline、absoluteRedLines；其中 absoluteRedLines 在 after 中按每行一条填写）。",
+        "   - book_contract：修改书级创作约定（readingPromise、protagonistFantasy、coreSellingPoint、chapter3Payoff、chapter10Payoff、chapter30Payoff、escalationLadder、relationshipMainline、absoluteRedLines；其中 absoluteRedLines 在 after 中按每行一条填写，区分全书与阶段红线时可用 `[whole_book] ...` 或 `[stage:stageId] ...` 前缀，不要写死「N 章前不得……」）。",
         "   - character：修改角色档案字段（不得在此修改角色姓名；如作者要求改名，请在 replyText 中直接指引去角色详情页使用「修改姓名」功能）。",
         "   - volume：修改分卷大纲字段（title、summary、mainPromise、escalationMode、protagonistChange、climax、nextVolumeHook）。",
         "   - chapter_plan：仅修改章纲字段。作者明确要求调整已写章的章纲时可修改未锁定字段，必须在 writtenChapterImpacts 单独列出受影响的本章或后续已写正文。正文采用原稿，独立大纲锁定的字段受保护。",

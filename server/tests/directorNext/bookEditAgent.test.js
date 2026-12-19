@@ -215,7 +215,7 @@ function sampleSnapshot() {
 }
 
 test("bookEditAgentPrompt is registered and renders zh-CN and en instructions cleanly", () => {
-  const asset = getRegisteredPromptAsset("novel.director.book_edit_agent", "v2");
+  const asset = getRegisteredPromptAsset("novel.director.book_edit_agent", "v3");
   assert.ok(asset);
   const snapshotText = renderBookEditSnapshotText(sampleSnapshot());
   assert.match(snapshotText, /char-1/);

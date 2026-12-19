@@ -1,4 +1,8 @@
 import type { Prisma } from "@prisma/client";
+import {
+  parseScopedRedLines,
+  serializeScopedRedLinesForStorage,
+} from "@ai-novel/shared/types/bookContractRedLines";
 import type { BookContract, BookContractDraft } from "@ai-novel/shared/types/novelWorkflow";
 import { prisma } from "../../db/prisma";
 import { novelEventBus } from "../../events/publisher";
@@ -19,15 +23,8 @@ function mapRowToBookContract(row: {
   createdAt: Date;
   updatedAt: Date;
 }): BookContract {
-  let absoluteRedLines: string[] = [];
-  try {
-    const parsed = JSON.parse(row.absoluteRedLinesJson) as unknown;
-    if (Array.isArray(parsed)) {
-      absoluteRedLines = parsed.filter((item): item is string => typeof item === "string");
-    }
-  } catch {
-    absoluteRedLines = [];
-  }
+  const scopedAbsoluteRedLines = parseScopedRedLines(row.absoluteRedLinesJson, 20);
+  const absoluteRedLines = scopedAbsoluteRedLines.map((item) => item.text);
 
   return {
     id: row.id,
@@ -41,6 +38,7 @@ function mapRowToBookContract(row: {
     escalationLadder: row.escalationLadder,
     relationshipMainline: row.relationshipMainline,
     absoluteRedLines,
+    scopedAbsoluteRedLines,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -72,7 +70,10 @@ export class BookContractService {
       chapter30Payoff: draft.chapter30Payoff.trim(),
       escalationLadder: draft.escalationLadder.trim(),
       relationshipMainline: draft.relationshipMainline.trim(),
-      absoluteRedLinesJson: JSON.stringify(draft.absoluteRedLines),
+      absoluteRedLinesJson: serializeScopedRedLinesForStorage(
+        draft.scopedAbsoluteRedLines ?? draft.absoluteRedLines,
+        12,
+      ),
     };
     const previousPayoffs = await db.bookContract.findUnique({
       where: { novelId },

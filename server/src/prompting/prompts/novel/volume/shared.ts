@@ -138,7 +138,7 @@ export function buildCommonNovelContext(novel: VolumeGenerationNovel, stage: "vo
     : "first 30 chapter promise";
   const structureLine = completion?.mode === "compact_book"
     ? `compact book structure: three acts; target ${completion.targetChapterCount} chapters; closure required by chapter ${completion.endingRequiredBy}; up to ${completion.maxChapterCount} chapters may be used for closing.`
-    : "serial structure: staged continuation; preserve the next-stage reading pull.";
+    : "serial structure: staged continuation toward the whole-book goal; preserve the next-stage reading pull.";
   const chapterLengthBudget = resolveLengthBudgetContract(novel.defaultChapterLength);
   const chapterLengthLine = chapterLengthBudget
     ? `default chapter length: ${chapterLengthBudget.targetWordCount} (acceptable range: ${chapterLengthBudget.softMinWordCount}-${chapterLengthBudget.softMaxWordCount})`

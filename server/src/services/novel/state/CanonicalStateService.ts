@@ -1,4 +1,10 @@
 import {characterAliases} from "@ai-novel/shared/characters";
+import {
+  extractRedLineTexts,
+  filterRedLinesForStage,
+  parseScopedRedLines,
+  resolveRoadmapStageIdForChapter,
+} from "@ai-novel/shared/types/bookContractRedLines";
 import type { Prisma } from "@prisma/client";
 import type {
   CanonicalStateSnapshot,
@@ -8,6 +14,7 @@ import type { GenerationContextPackage } from "@ai-novel/shared/types/chapterRun
 import { prisma } from "../../../db/prisma";
 import { characterResourceLedgerService } from "../characterResource/CharacterResourceLedgerService";
 import { readChapterCharacterAdjustments } from "../characters/forwardAdjustments/chapterFields";
+import { extractBookRoadmapFromConstraintEngineJson } from "../storyMacro/storyMacroPlanSchema";
 
 function compactText(value: string | null | undefined, fallback = ""): string {
   return String(value ?? "").replace(/\s+/g, " ").trim() || fallback;
@@ -113,6 +120,9 @@ export class CanonicalStateService {
           genre: { select: { name: true } },
           world: true,
           bookContract: true,
+          storyMacroPlan: {
+            select: { constraintEngineJson: true },
+          },
           characters: {
             orderBy: { createdAt: "asc" },
             select: {
@@ -346,6 +356,16 @@ export class CanonicalStateService {
       }));
 
     const chapterGoal = compactText(currentChapter?.expectation) || compactText(latestSnapshot?.summary);
+    const roadmap = extractBookRoadmapFromConstraintEngineJson(novel.storyMacroPlan?.constraintEngineJson);
+    const resolvedStageId = typeof chapterOrder === "number"
+      ? resolveRoadmapStageIdForChapter(roadmap?.stages, chapterOrder, novel.estimatedChapterCount)
+      : null;
+    const hardConstraintTexts = typeof chapterOrder === "number"
+      ? filterRedLinesForStage(
+          parseScopedRedLines(novel.bookContract?.absoluteRedLinesJson, 20),
+          resolvedStageId,
+        ).map((item) => item.text)
+      : extractRedLineTexts(novel.bookContract?.absoluteRedLinesJson, 20);
 
     return {
       novelId,
@@ -366,7 +386,7 @@ export class CanonicalStateService {
         escalationLadder: novel.bookContract?.escalationLadder ?? null,
         relationshipMainline: novel.bookContract?.relationshipMainline ?? null,
         toneGuardrails: takeUnique([novel.styleTone], 1),
-        hardConstraints: takeUnique(parseStringArray(novel.bookContract?.absoluteRedLinesJson), 8),
+        hardConstraints: takeUnique(hardConstraintTexts, 8),
       },
       worldState: novel.world ? {
         worldId: novel.world.id,

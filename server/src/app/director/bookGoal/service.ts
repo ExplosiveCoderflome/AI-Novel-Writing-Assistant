@@ -15,9 +15,12 @@ import {
   type BookGoal,
   type BookGoalItem,
   type BookGoalItemKey,
+  type BookPlanningConsistencyReport,
+  type CheckBookPlanningConsistencyInput,
   type OrganizeBookGoalInput,
   type SuggestBookEndingOptionsInput,
 } from "@ai-novel/shared/types/director/bookGoal";
+import { runBookPlanningConsistencyCheck } from "./planningCheck";
 import { prisma } from "../../../db/prisma";
 import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
 import { AppError } from "../../../middleware/errorHandler";
@@ -453,6 +456,13 @@ export class DirectorBookGoalService {
       provider: input.provider,
       model: input.model,
     });
+  }
+
+  async checkPlanningConsistency(
+    novelId: string,
+    input: CheckBookPlanningConsistencyInput = {},
+  ): Promise<BookPlanningConsistencyReport> {
+    return runBookPlanningConsistencyCheck(novelId, input, this.db);
   }
 }
 
