@@ -407,6 +407,31 @@ test("#443 book peak map supports legacy volumes-only books, strategy-only books
   assert.equal(reloadedStrategyOnly.strategyPlan.volumes[1].peakSource, "user");
 });
 
+test("director peak edits use persisted volume titles when the active document only has strategy", async () => {
+  const { readDirectorWorkspace } = require("../../dist/app/director/workspace");
+  const { id: novelId } = await prisma.novel.create({
+    data: { title: "分卷策略与已有分卷", directorVersion: "v2" },
+  });
+  const plan = makeBaseStrategyPlan();
+  const doc = buildVolumeWorkspaceDocument({ novelId, volumes: [], strategyPlan: plan, source: "empty" });
+  await prisma.volumePlanVersion.create({
+    data: { novelId, version: 1, status: "active", contentJson: serializeVolumeWorkspaceDocument(doc) },
+  });
+  await prisma.volumePlan.create({
+    data: { novelId, sortOrder: 1, title: "第一卷 旧事", climax: "获胜" },
+  });
+  const workspace = await readDirectorWorkspace(novelId, { proseMode: "summary" });
+  const views = buildBookPeakMapViews(workspace.planning);
+  assert.equal(views[0].title, "第一卷 旧事");
+  assert.deepEqual(views, buildBookPeakMapViews(await readVolumeWorkspace(novelId)));
+  const service = new DirectorBookGoalService(prisma);
+  const input = buildPeakChanges(views, views.map((row, i) =>
+    i === 0 ? { ...row, peakIntensity: 9, peakSource: "user" } : row));
+  const result = await service.saveBookPeakMap(novelId, input);
+  assert.equal(result.strategyPlan.volumes[0].peakIntensity, 9);
+  await assert.rejects(() => service.saveBookPeakMap(novelId, input), error => error.statusCode === 409);
+});
+
 test("#443 book peak map flows into strategy, critique, skeleton, beat sheet, and chapter detail rewardLevel prompts", () => {
   // Verify all updated prompt versions are registered
   assert.ok(getRegisteredPromptAsset("novel.volume.strategy", "v5"));

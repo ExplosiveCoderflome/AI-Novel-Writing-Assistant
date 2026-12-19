@@ -13,14 +13,13 @@ import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import {
   buildVolumeWorkspaceDocument,
-  normalizeVolumeWorkspaceDocument,
   serializeVolumeWorkspaceDocument,
 } from "../../../services/novel/volume/volumeWorkspaceDocument";
 import {
   getActiveVersionRow,
   getLatestVersionRow,
-  listActiveVolumeRows,
 } from "../../../services/novel/volume/volumeWorkspacePersistence";
+import { directorVolumeChapterPlanFilter, savedVolumeWorkspace } from "../planning";
 import { readDirectorWorkspaceStatus } from "../workspace/workspaceStatus";
 import { buildDerivedStrategyPlanFromVolumes } from "./planningCheck";
 
@@ -130,19 +129,20 @@ export async function saveBookPeakMap(
   };
 
   const saved = await db.$transaction(async (tx) => {
-    const [activeVersion, volumeRows] = await Promise.all([
+    const [activeVersion, rows] = await Promise.all([
       getActiveVersionRow(novelId, tx),
-      listActiveVolumeRows(novelId, tx),
+      tx.volumePlan.findMany({
+        where: directorVolumeChapterPlanFilter(novelId),
+        orderBy: { sortOrder: "asc" },
+        include: { chapters: { orderBy: { chapterOrder: "asc" } } },
+      }),
     ]);
+    const parsed = savedVolumeWorkspace(novelId, activeVersion, rows);
+    const volumeRows = parsed.volumes;
 
     if (activeVersion) {
-      const parsed = normalizeVolumeWorkspaceDocument(novelId, activeVersion.contentJson, {
-        source: volumeRows.length > 0 ? "volume" : "empty",
-        activeVersionId: activeVersion.id,
-      });
-      const resolvedVolumes = parsed.volumes.length > 0 ? parsed.volumes : volumeRows;
       const baseStrategy = parsed.strategyPlan
-        ?? (resolvedVolumes.length > 0 ? buildDerivedStrategyPlanFromVolumes(resolvedVolumes) : null);
+        ?? (volumeRows.length > 0 ? buildDerivedStrategyPlanFromVolumes(volumeRows) : null);
       if (!baseStrategy || baseStrategy.volumes.length === 0) {
         throw new AppError("当前作品还没有生成分卷规划，请先完成分卷规划后再调整全书峰谷图。", 409, {
           uiMessage: { key: "serviceErrors:generateTheVolumePlanBeforeAdjustingTheBooksIntensityChart" },
@@ -150,16 +150,16 @@ export async function saveBookPeakMap(
         });
       }
 
-      verifyBaseline(buildBookPeakMapViews({ strategyPlan: parsed.strategyPlan, volumes: resolvedVolumes }));
+      verifyBaseline(buildBookPeakMapViews({ strategyPlan: parsed.strategyPlan, volumes: volumeRows }));
       const { nextStrategyPlan, updatedCount } = applyPeakEntriesToStrategyPlan(baseStrategy, entriesByOrder);
       const nextDocument = buildVolumeWorkspaceDocument({
         novelId,
-        volumes: resolvedVolumes,
+        volumes: volumeRows,
         strategyPlan: nextStrategyPlan,
         critiqueReport: parsed.critiqueReport,
         beatSheets: parsed.beatSheets,
         rebalanceDecisions: parsed.rebalanceDecisions,
-        source: resolvedVolumes.length > 0 ? "volume" : parsed.source,
+        source: volumeRows.length > 0 ? "volume" : parsed.source,
         activeVersionId: activeVersion.id,
       });
       const nextJson = serializeVolumeWorkspaceDocument(nextDocument);
