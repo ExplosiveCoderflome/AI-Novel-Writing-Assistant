@@ -35,6 +35,7 @@ export default {
   "deleting": "删除中…",
   "testFailed": "连接测试失败。",
   "testSummary": "连接测试完成，总耗时 {{latency, number}} ms · {{plain}} · {{structured}}",
+  "testSummaryWithoutLatency": "连接测试完成 · {{plain}} · {{structured}}",
   "plainNotTested": "普通连通未检测",
   "structuredPassed": "结构化正常",
   "structuredStrategy": "策略 {{strategy}}",

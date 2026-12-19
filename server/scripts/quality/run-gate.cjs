@@ -43,6 +43,8 @@ const tests = [
   "tests/llmStreamLifecycle.test.js",
   "tests/llmRequestLimiter.test.js",
   "tests/reasoningHandling.test.js",
+  "tests/llmConnectivityStreaming.test.js",
+  "tests/llmConnectivityThinkingProbe.test.js",
   "tests/llmFactoryRetryPolicy.test.js",
   "tests/anthropicUsageStream.test.js",
   "tests/chapterOptimisticConcurrency.test.js",

@@ -613,7 +613,7 @@ export async function testLLMConnection(payload: {
     ApiResponse<{
       success: boolean;
       model: string;
-      latency: number;
+      latency: number | null;
       plain: {
         ok: boolean;
         latency: number | null;
