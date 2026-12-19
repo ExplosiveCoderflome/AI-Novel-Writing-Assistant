@@ -15,7 +15,14 @@ export async function readVolumeWorkspace(novelId: string) {
       activeVersionId: activeVersion.id,
     });
     return parsed.volumes.length > 0 ? parsed : buildVolumeWorkspaceDocument({
-      novelId, volumes, source: volumes.length > 0 ? "volume" : "empty", activeVersionId: activeVersion.id,
+      novelId,
+      volumes,
+      strategyPlan: parsed.strategyPlan,
+      critiqueReport: parsed.critiqueReport,
+      beatSheets: parsed.beatSheets,
+      rebalanceDecisions: parsed.rebalanceDecisions,
+      source: volumes.length > 0 ? "volume" : "empty",
+      activeVersionId: activeVersion.id,
     });
   }
   if (volumes.length > 0) {

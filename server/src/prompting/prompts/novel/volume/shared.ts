@@ -4,7 +4,12 @@ import type {
   VolumeCountGuidance,
   VolumePlan,
   VolumeStrategyPlan,
+  VolumeStrategyVolume,
 } from "@ai-novel/shared/types/novel";
+import {
+  BOOK_PEAK_TIER_DEFAULT_INTENSITY,
+  formatBookPeakTierLabel,
+} from "@ai-novel/shared/types/director/bookPeakMap";
 import {
   parseChapterScenePlan,
   resolveLengthBudgetContract,
@@ -238,6 +243,55 @@ export function buildSoftFutureVolumeSummary(
     .join("\n") || "none";
 }
 
+function formatVolumePeakLines(volume: VolumeStrategyVolume): string[] {
+  if (!volume.peakTier && volume.peakIntensity == null && !volume.peakClimaxEvent) {
+    return [];
+  }
+  const sourceTag = volume.peakSource === "user" ? "[author_locked]" : "[ai_suggested]";
+  const tierPart = volume.peakTier
+    ? `${formatBookPeakTierLabel(volume.peakTier, "zh-CN")} (${volume.peakTier})`
+    : "unset";
+  const intensityValue = volume.peakIntensity
+    ?? (volume.peakTier ? BOOK_PEAK_TIER_DEFAULT_INTENSITY[volume.peakTier] : null);
+  const intensityPart = intensityValue != null ? ` | intensity=${intensityValue}/10` : "";
+  const lines = [`peak tier ${sourceTag}: ${tierPart}${intensityPart}`];
+  if (volume.peakClimaxEvent?.trim()) {
+    lines.push(`peak climax event ${sourceTag}: ${compactText(volume.peakClimaxEvent)}`);
+  }
+  return lines;
+}
+
+export function buildTargetVolumePeakContext(
+  strategyPlan: VolumeStrategyPlan | null | undefined,
+  targetVolume: Pick<VolumePlan, "sortOrder">,
+): string {
+  const matched = strategyPlan?.volumes.find((item) => item.sortOrder === targetVolume.sortOrder);
+  if (!matched) {
+    return "";
+  }
+  const lines = formatVolumePeakLines(matched);
+  if (lines.length === 0) {
+    return "";
+  }
+  return `Volume peak position (whole-book peak/valley anchor):\n${lines.join("\n")}`;
+}
+
+export function buildAuthorLockedPeakAnchorsContext(
+  strategyPlan: VolumeStrategyPlan | null | undefined,
+): string {
+  const locked = (strategyPlan?.volumes ?? [])
+    .filter((item) => item.peakSource === "user" && (item.peakTier || item.peakClimaxEvent))
+    .slice()
+    .sort((left, right) => left.sortOrder - right.sortOrder);
+  if (locked.length === 0) {
+    return "";
+  }
+  return [
+    "Author-locked volume peak anchors (must preserve for matching volume orders):",
+    ...locked.map((item) => `volume ${item.sortOrder}: ${formatVolumePeakLines(item).join(" ; ")}`),
+  ].join("\n");
+}
+
 function buildStrategyVolumeCard(strategyPlan: VolumeStrategyPlan): string {
   return strategyPlan.volumes
     .map((volume) => [
@@ -247,6 +301,7 @@ function buildStrategyVolumeCard(strategyPlan: VolumeStrategyPlan): string {
       `core reward: ${volume.coreReward}`,
       `escalation focus: ${volume.escalationFocus}`,
       `uncertainty level: ${volume.uncertaintyLevel}`,
+      ...formatVolumePeakLines(volume),
     ].join("\n"))
     .join("\n\n");
 }

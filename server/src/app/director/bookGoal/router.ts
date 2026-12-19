@@ -6,6 +6,7 @@ import {
   saveBookGoalInputSchema,
   suggestBookEndingOptionsInputSchema,
 } from "@ai-novel/shared/types/director/bookGoal";
+import { saveBookPeakMapInputSchema } from "@ai-novel/shared/types/director/bookPeakMap";
 import { authMiddleware } from "../../../middleware/auth";
 import { directorBookGoalService } from "./service";
 
@@ -63,6 +64,17 @@ export function bookGoalRouter() {
       const novelId = novelIdSchema.parse(req.params.novelId);
       const body = checkBookPlanningConsistencyInputSchema.parse(req.body ?? {});
       const data = await directorBookGoalService.checkPlanningConsistency(novelId, body);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put("/novels/:novelId/book-goal/peak-map", async (req, res, next) => {
+    try {
+      const novelId = novelIdSchema.parse(req.params.novelId);
+      const body = saveBookPeakMapInputSchema.parse(req.body ?? {});
+      const data = await directorBookGoalService.saveBookPeakMap(novelId, body);
       res.json({ success: true, data });
     } catch (error) {
       next(error);

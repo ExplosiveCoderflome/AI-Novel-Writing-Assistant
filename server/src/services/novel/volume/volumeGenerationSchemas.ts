@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  bookPeakIntensitySchema,
+  bookPeakTierSchema,
+} from "@ai-novel/shared/types/director/bookPeakMap";
 import type { VolumeCountRange } from "@ai-novel/shared/types/novel";
 import {
   getVolumeBeatSlot,
@@ -413,6 +417,12 @@ const generatedVolumeStrategyVolumeSchema = z.object({
   coreReward: z.string().trim().min(1).max(64),
   escalationFocus: z.string().trim().min(1).max(64),
   uncertaintyLevel: z.enum(["low", "medium", "high"]),
+  peakTier: bookPeakTierSchema.optional(),
+  peakIntensity: z.preprocess(
+    (value) => (value === undefined || value === null || value === "" ? undefined : normalizeInteger(value)),
+    bookPeakIntensitySchema.optional(),
+  ),
+  peakClimaxEvent: z.string().trim().min(1).max(120).optional(),
 });
 
 const generatedVolumeUncertaintySchema = z.object({

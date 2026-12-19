@@ -275,7 +275,7 @@ test("P1-1 SQLite: whole-book planning consistency check runs read-only with boo
   });
   assert.match(commonCtx, /staged continuation toward the whole-book goal/);
 
-  // Critique prompt v4 covers ending delivery, stretched opening antagonist/stage, and stage progression.
+  // Critique prompt v5 covers ending delivery, stretched opening antagonist/stage, stage progression, and peak rhythm.
   const renderedSystem = String(volumeStrategyCritiquePrompt.render({}, {
     blocks: [],
     selectedBlockIds: [],
@@ -283,7 +283,7 @@ test("P1-1 SQLite: whole-book planning consistency check runs read-only with boo
     summarizedBlockIds: [],
     estimatedInputTokens: 0,
   })[0].content);
-  assert.equal(volumeStrategyCritiquePrompt.version, "v4");
+  assert.equal(volumeStrategyCritiquePrompt.version, "v5");
   assert.match(renderedSystem, /开篇反派与开篇舞台是否被无依据拉长/);
   assert.match(renderedSystem, /逐卷递进抵达终局/);
 
@@ -380,7 +380,7 @@ test("P1-1 SQLite: whole-book planning consistency check runs read-only with boo
   assert.equal(report.strategySource, "derived_from_volumes");
   assert.equal(report.issues.length, 1);
   assert.equal(capturedCall.asset.id, "novel.volume.strategy.critique");
-  assert.equal(capturedCall.asset.version, "v4");
+  assert.equal(capturedCall.asset.version, "v5");
   assert.ok(capturedCall.contextBlocks.some((b) => b.id === "book_goal" && b.required && b.allowSummary === false));
   assert.ok(capturedCall.contextBlocks.some((b) => b.id === "whole_book_direction" && b.required));
 

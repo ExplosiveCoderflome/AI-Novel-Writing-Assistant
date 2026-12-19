@@ -240,7 +240,7 @@ function createVolumeDetailSystemPrompt(detailMode: VolumeChapterDetailPromptInp
     "taskSheet 是给用户读的简洁执行摘要，需要覆盖情绪基调、冲突对象、关键推进和收尾要求。",
     "taskSheet 面向作者阅读，使用作品创作语言描述具体剧情动作和结果。审校代码、问题 ID、场景 key 和 JSON 字段名只作内部定位，不得混入说明。专名、原文引句保持原样。",
     "readerExperience 是本章唯一的读者体验合同，必须包含 readerQuestion、promisedReward、rewardLevel、protagonistWant、primaryResistance、keyTurn、emotionalShift、informationReveal、netChange、inheritedHookResponsibilities、endingHook。",
-    "rewardLevel 只能是 setup、partial、major；由本章在卷节奏中的职责决定，不要每章都写成 major。",
+    "rewardLevel 只能是 setup、partial、major；由本章在卷节奏与 target_volume 所标明的本卷峰谷档位（peakTier / peakClimaxEvent）共同决定：蓄力铺垫与收束余韵卷以 setup/partial 为主，低谷代价卷突出代价与转折，阶段小高潮/中段大转折/终局大高潮卷仅在承担核心高潮兑现的章节使用 major，不要每章都写成 major。",
     "inheritedHookResponsibilities 必须优先承接相邻章已经提出的问题；没有明确旧钩子时返回空数组，不要编造。",
     "promisedReward 与 netChange 必须是读者在正文中能看见的回报和变化，不能写成作者意图或抽象主题。",
     "sceneCards 必须是 3-8 个场景卡数组，每个场景卡都必须包含 key、title、purpose、mustAdvance、mustPreserve、entryState、exitState、forbiddenExpansion、targetWordCount、resistance、turn、emotionalShift、readerValue。",
@@ -282,7 +282,7 @@ function createExecutionContractSystemPrompt(): string {
     "taskSheet 是给正文写作器的简洁执行指令，sceneCards 是 3-8 个场景卡的执行拆解。",
     "taskSheet 面向作者阅读，使用作品创作语言描述具体剧情动作和结果。审校代码、问题 ID、场景 key 和 JSON 字段名只作内部定位，不得混入说明。专名、原文引句保持原样。",
     "readerExperience 是本章唯一的读者体验合同，必须完整包含 readerQuestion、promisedReward、rewardLevel、protagonistWant、primaryResistance、keyTurn、emotionalShift、informationReveal、netChange、inheritedHookResponsibilities、endingHook。",
-    "rewardLevel 只能使用 setup、partial、major；promisedReward 和 netChange 必须能在正文中被读者直接感知。",
+    "rewardLevel 只能使用 setup、partial、major；须结合 target_volume 中的本卷峰谷档位（peakTier / peakClimaxEvent）与本章在卷内位置校准（蓄力铺垫/收束余韵卷以 setup 或 partial 为主，高潮卷在核心高潮兑现章才使用 major）；promisedReward 和 netChange 必须能在正文中被读者直接感知。",
     "sceneCards 除原字段外还必须包含 resistance、turn、emotionalShift、readerValue，确保每个场景都有阻力、转折和读者价值。",
     "taskSheet 和 sceneCards 只能执行当前章的合同，不得提前占用相邻章的一次性事件，也不得重写上一章已经完成的里程碑。",
     "如果 conflict_level_curve 标出用户锚定的 conflictLevel，该数值是硬约束，不得改写。",
@@ -357,7 +357,7 @@ export const volumeChapterTaskSheetPrompt: PromptAsset<
   ReturnType<typeof createChapterTaskSheetSchema>["_output"]
 > = {
   id: "novel.volume.chapter_task_sheet",
-  version: "v4",
+  version: "v5",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -378,7 +378,7 @@ export const volumeChapterExecutionContractPrompt: PromptAsset<
   ReturnType<typeof createChapterExecutionContractSchema>["_output"]
 > = {
   id: "novel.volume.chapter_execution_contract",
-  version: "v5",
+  version: "v6",
   cacheBoundary: { messageIndex: 0, contentBlockIndex: 0 },
   taskType: "planner",
   mode: "structured",

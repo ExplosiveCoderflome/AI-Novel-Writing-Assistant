@@ -3,6 +3,7 @@ import { createContextBlock } from "../../../core/contextBudget";
 import type { PromptContextBlock } from "../../../core/promptTypes";
 import { buildBookGoalContextBlock } from "../bookGoalContext";
 import {
+  buildAuthorLockedPeakAnchorsContext,
   buildBeatCard,
   buildBeatChapterRangeContext,
   buildBeatChapterSummary,
@@ -18,6 +19,7 @@ import {
   buildSoftFutureVolumeSummary,
   buildStoryMacroContext,
   buildStrategyContext,
+  buildTargetVolumePeakContext,
   buildWholeBookDirectionContext,
   buildWindowedVolumeContext,
   type VolumeBeatSheetPromptInput,
@@ -109,7 +111,10 @@ export function buildVolumeStrategyContextBlocks(input: VolumeStrategyPromptInpu
       id: "existing_volume_window",
       group: "existing_volume_window",
       priority: 88,
-      content: `Existing volume window:\n${buildWindowedVolumeContext(input.workspace.volumes)}`,
+      content: [
+        `Existing volume window:\n${buildWindowedVolumeContext(input.workspace.volumes)}`,
+        buildAuthorLockedPeakAnchorsContext(input.workspace.strategyPlan),
+      ].filter(Boolean).join("\n\n"),
     }),
     createContextBlock({
       id: "volume_count_guidance",
@@ -244,7 +249,10 @@ export function buildVolumeBeatSheetContextBlocks(input: VolumeBeatSheetPromptIn
       reuseScope: "volume",
       priority: 100,
       required: true,
-      content: `Target volume:\n${buildCompactVolumeCard(input.targetVolume)}`,
+      content: [
+        `Target volume:\n${buildCompactVolumeCard(input.targetVolume)}`,
+        buildTargetVolumePeakContext(input.strategyPlan, input.targetVolume),
+      ].filter(Boolean).join("\n\n"),
     }),
     createContextBlock({
       id: "target_chapter_count",
@@ -303,7 +311,10 @@ export function buildVolumeChapterListContextBlocks(input: VolumeChapterListProm
       reuseScope: "volume",
       priority: 100,
       required: true,
-      content: `Target volume:\n${buildCompactVolumeCard(input.targetVolume)}`,
+      content: [
+        `Target volume:\n${buildCompactVolumeCard(input.targetVolume)}`,
+        buildTargetVolumePeakContext(input.strategyPlan, input.targetVolume),
+      ].filter(Boolean).join("\n\n"),
     }),
     createContextBlock({
       id: "target_beat_contract",
@@ -389,7 +400,10 @@ export function buildVolumeChapterDetailContextBlocks(input: VolumeChapterDetail
       reuseScope: "volume",
       priority: 100,
       required: true,
-      content: `Target volume:\n${buildCompactVolumeCard(input.targetVolume)}`,
+      content: [
+        `Target volume:\n${buildCompactVolumeCard(input.targetVolume)}`,
+        buildTargetVolumePeakContext(input.strategyPlan, input.targetVolume),
+      ].filter(Boolean).join("\n\n"),
     }),
     createContextBlock({
       id: "target_beat_sheet",

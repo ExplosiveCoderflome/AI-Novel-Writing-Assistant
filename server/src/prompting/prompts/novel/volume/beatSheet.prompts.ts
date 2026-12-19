@@ -30,7 +30,7 @@ export const volumeBeatSheetPrompt: PromptAsset<
   ReturnType<typeof createVolumeBeatSheetSchema>["_output"]
 > = {
   id: "novel.volume.beat_sheet",
-  version: "v3",
+  version: "v4",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -100,6 +100,7 @@ export const volumeBeatSheetPrompt: PromptAsset<
       "3. 中段必须体现 midVolumeRisk 或等价的局面转向，不能只是线性加码；短卷可合并到其他节拍，不要求单列 midpoint_turn。",
       "4. climax 必须承接卷高潮承诺，形成明确兑现。",
       "5. 有下一卷时 end_hook 承接 nextVolumeHook 并形成下一卷入口；无下一卷或本卷已完结时，end_hook 兑现结局，不强行添加后续钩子。",
+      "6. 如果 target_volume 标明了本卷峰谷定位（peakTier / peakIntensity / peakClimaxEvent），全卷节拍张弛与 climax 拍必须与该定位对齐：蓄力铺垫卷（buildup）重在立线与蓄势、控制提前透支；低谷代价卷（low_cost）在后段落实不可回避的代价与局势转折；阶段小高潮（minor_climax）、中段大转折（mid_turn）与终局大高潮（final_climax）必须将核心高潮事件落到 climax 拍（[author_locked] 项须直接兑现）；收束余韵卷（epilogue）重在情感与伏笔回收。",
       "",
       "【质量要求】",
       "1. 每个 beat 都要回答：这一段章节为什么必须存在。",

@@ -11,6 +11,7 @@ import type {
   VolumeStrategyVolume,
   VolumeUncertaintyMarker,
 } from "@ai-novel/shared/types/novel";
+import { extractVolumePeakFields } from "@ai-novel/shared/types/director/bookPeakMap";
 import {
   getVolumeBeatRoleLabel,
   resolveVolumeBeatSlotKey,
@@ -174,6 +175,7 @@ function normalizeStrategyVolume(raw: unknown, index: number): VolumeStrategyVol
     coreReward: normalizeString(raw.coreReward, "待补全本卷读者回报。"),
     escalationFocus: normalizeString(raw.escalationFocus, "待补全本卷升级焦点。"),
     uncertaintyLevel,
+    ...extractVolumePeakFields(raw),
   };
 }
 

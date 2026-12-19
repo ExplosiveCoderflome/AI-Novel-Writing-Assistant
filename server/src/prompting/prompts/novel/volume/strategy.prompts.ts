@@ -47,7 +47,7 @@ export function createVolumeStrategyPrompt(
 
   return {
     id: "novel.volume.strategy",
-    version: "v4",
+    version: "v5",
     taskType: "planner",
     mode: "structured",
     language: "zh",
@@ -73,7 +73,9 @@ export function createVolumeStrategyPrompt(
         "当前阶段只做整书层面的分卷策略，不展开单卷骨架，不展开章节，不补写剧情细纲。",
         "你的输出应服务后续分卷骨架生成，因此重点是：卷数、阶段划分、规划深度、前后期控制方式。",
         "只输出严格 JSON，不要输出 Markdown、解释、注释或额外文本。",
-        "为保证输出完整：readerRewardLadder、escalationLadder、midpointShift、notes 各不超过 160 字；每卷 roleLabel 不超过 32 字，coreReward 和 escalationFocus 各不超过 64 字；uncertainties.reason 不超过 64 字。",
+        "为保证输出完整：readerRewardLadder、escalationLadder、midpointShift、notes 各不超过 160 字；每卷 roleLabel 不超过 32 字，coreReward 和 escalationFocus 各不超过 64 字，peakClimaxEvent 不超过 120 字；uncertainties.reason 不超过 64 字。",
+        "每个 volume 项除基础策略字段外，还必须给出全书卷级峰谷与高潮定位：peakTier（只能从 buildup 蓄力铺垫 / minor_climax 阶段小高潮 / low_cost 低谷代价 / mid_turn 中段大转折 / final_climax 终局大高潮 / epilogue 收束余韵 中选择）、peakIntensity（1-10 整数，体现该卷在全书中的相对高潮强度）和 peakClimaxEvent（一句话写出本卷核心高潮事件）。",
+        "全书各卷峰谷必须有起有伏：避免每卷平铺同档或连续多卷都标 final_climax；多卷作品通常前段蓄力与阶段小高潮交替、中段安排大转折与低谷代价、末段释放终局大高潮或收束余韵；若上下文 existing_volume_window 给出了作者锁定的峰谷锚点（[author_locked]），对应卷序必须严格沿用。",
         "每个字段只保留完成本阶段决策所需的信息，完成最后一个 volume 后立即结束 JSON，不要展开剧情细纲或重复说明。",
         "",
         "【硬性要求】",
@@ -147,7 +149,7 @@ export const volumeStrategyCritiquePrompt: PromptAsset<
   ReturnType<typeof createVolumeStrategyCritiqueSchema>["_output"]
 > = {
   id: "novel.volume.strategy.critique",
-  version: "v4",
+  version: "v5",
   taskType: "review",
   mode: "structured",
   language: "zh",
@@ -188,6 +190,7 @@ export const volumeStrategyCritiquePrompt: PromptAsset<
       "9. 末卷终局承担（全书目标一致性）：如果上下文包含全书目标（book_goal）或全书发展路线（whole_book_direction），重点核查最后 1-2 卷是否真正承担了作者已锁定（[author_locked]）的终局状态、终局核心对决、世界边界、核心关系归宿与必须兑现看点，以及全书是否触碰作者锁定的明确不要走的方向（avoid）。",
       "10. 开篇反派与开篇舞台是否被无依据拉长：检查开篇反派、开篇局部舞台或第一阶段冲突是否被毫无依据地拉长贯穿整本书；若作者明确锁定了固定单舞台或全程宗门经营等克制格局，则固定舞台本身合理，不要强推扩地图或登顶，但仍要检查反派层级、矛盾焦点与阶段目标是否有实质变化。",
       "11. 逐卷递进抵达终局：由你结合故事语义自主判断各卷是否逐步逼近全书终点（不设固定章数阈值），而不是在同一层级、同一种套路上循环打转；仅对 [author_locked] 项按硬约束审查，[ai_suggested] 允许随剧情合理演进，未列出的留白维度不得误报缺失。",
+      "12. 全书卷级峰谷与高潮起伏：若 strategy_context 包含各卷峰谷档位（peakTier / peakIntensity / peakClimaxEvent），核查全书起伏是否单调平铺、是否缺少蓄力/代价谷底就直接堆叠终局高潮，以及末卷核心高潮事件是否支撑作者已锁定的终局目标。",
       "",
       "【targetRef 规则】",
       "targetRef 必须尽量精确指向问题位置。",
