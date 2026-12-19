@@ -28,7 +28,9 @@ interface ReviewSessionOptions {
 
 function readingPane(section: HTMLElement): HTMLElement {
   // At narrow widths the dialog body scrolls instead of the two columns.
-  return getComputedStyle(section).overflowY === "visible" && section.parentElement
+  const view = section.ownerDocument?.defaultView;
+  const overflowY = view?.getComputedStyle ? view.getComputedStyle(section).overflowY : "visible";
+  return overflowY === "visible" && section.parentElement
     ? section.parentElement : section;
 }
 
