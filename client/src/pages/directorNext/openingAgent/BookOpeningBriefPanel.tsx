@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, BookOpenText, Check, CheckCircle2, Feather, Loader2, Sparkles } from "lucide-react";
+import { ArrowRight, BookOpenText, Check, CheckCircle2, Columns2, Feather, Loader2, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
+import { BookEndingComparisonDialog } from "./BookEndingComparisonDialog";
 import type {
   BookOpeningBrief,
   BookOpeningRunMode,
@@ -165,6 +166,7 @@ export function BookOpeningBriefPanel({
   const [endingAuthorConfirmed, setEndingAuthorConfirmed] = useState(false);
   const [endingTouched, setEndingTouched] = useState(false);
   const [selectedEndingOptionId, setSelectedEndingOptionId] = useState<string | null>(null);
+  const [compareEndingsOpen, setCompareEndingsOpen] = useState(false);
 
   useEffect(() => {
     if (!brief) return;
@@ -480,13 +482,35 @@ export function BookOpeningBriefPanel({
               </p>
             ) : null}
             {endingOptions.length > 0 ? (
-              <div className="space-y-1.5 pt-1">
-                <p className="text-[11px] leading-4 text-muted-foreground">
-                  {endingOptionsNote || uiI18n.t("bookOpeningEndingOptionsHint", { ns: "directorNext" })}
-                </p>
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11px] leading-4 text-muted-foreground">
+                    {endingOptionsNote || uiI18n.t("bookOpeningEndingOptionsHint", { ns: "directorNext" })}
+                  </p>
+                  {endingOptions.length >= 2 ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-[11px] text-primary hover:bg-primary/10"
+                      disabled={isLaunching}
+                      onClick={() => setCompareEndingsOpen(true)}
+                    >
+                      <Columns2 className="mr-1 size-3" aria-hidden="true" />
+                      {uiI18n.t("bookOpeningEndingCompareCta", {
+                        ns: "directorNext",
+                        count: endingOptions.length,
+                      })}
+                    </Button>
+                  ) : null}
+                </div>
                 <div className="divide-y divide-border/50 rounded-lg bg-background/75">
                   {endingOptions.map(option => {
                     const selected = selectedEndingOptionId === option.id;
+                    const stageChain = (option.stageRoadmapPreview ?? [])
+                      .map((stage) => stage.stageName)
+                      .filter(Boolean)
+                      .join(" → ");
                     return (
                       <button
                         key={option.id}
@@ -518,6 +542,11 @@ export function BookOpeningBriefPanel({
                           </span>
                         </div>
                         <p className="mt-1 text-[11px] leading-4 text-foreground/85">{option.summary}</p>
+                        {stageChain ? (
+                          <p className="mt-1 text-[10.5px] leading-4 text-primary/90">
+                            {stageChain}
+                          </p>
+                        ) : null}
                         <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
                           {option.whyItFits}
                           {option.pacingFitNote ? ` · ${option.pacingFitNote}` : ""}
@@ -526,6 +555,23 @@ export function BookOpeningBriefPanel({
                     );
                   })}
                 </div>
+                {endingOptions.length >= 2 ? (
+                  <BookEndingComparisonDialog
+                    open={compareEndingsOpen}
+                    onOpenChange={setCompareEndingsOpen}
+                    options={endingOptions}
+                    selectedOptionId={selectedEndingOptionId}
+                    note={endingOptionsNote}
+                    disabled={isLaunching}
+                    onSelectOption={(option) => {
+                      setEndingTouched(true);
+                      setSelectedEndingOptionId(option.id);
+                      setEndingOrigin("ai");
+                      setEndingDirectionDraft(formatBookEndingOptionStatement(option, writingLanguage));
+                      setEndingAuthorConfirmed(false);
+                    }}
+                  />
+                ) : null}
               </div>
             ) : null}
           </div>

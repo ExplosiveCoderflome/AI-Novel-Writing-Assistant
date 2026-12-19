@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Check, Loader2, Lock, Pencil, Sparkles, Unlock, Wand2 } from "lucide-react";
+import { AlertTriangle, Check, Columns2, Loader2, Lock, Pencil, Sparkles, Unlock, Wand2 } from "lucide-react";
+import { BookEndingComparisonDialog } from "../../openingAgent/BookEndingComparisonDialog";
 import {
   BOOK_GOAL_ITEM_KEYS,
   bookGoalStatementSource,
@@ -73,6 +74,7 @@ export function BookGoalSection({
   const [endingOptions, setEndingOptions] = useState<BookEndingOption[]>([]);
   const [optionsNote, setOptionsNote] = useState<string | null>(null);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
   const [statementOrigin, setStatementOrigin] = useState<BookGoalDraftOrigin>(() => originFromBookGoal(bookGoal));
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -505,8 +507,26 @@ export function BookGoalSection({
 
           {endingOptions.length > 0 ? (
             <div className="space-y-2.5 border-t border-border/50 pt-4">
-              <div className="text-xs font-medium text-muted-foreground">
-                {uiI18n.t("bookOverview.bookGoalRecommendHeading", { ns: "directorNext" })}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-medium text-muted-foreground">
+                  {uiI18n.t("bookOverview.bookGoalRecommendHeading", { ns: "directorNext" })}
+                </div>
+                {endingOptions.length >= 2 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs text-primary hover:bg-primary/10"
+                    disabled={isMutating}
+                    onClick={() => setCompareOpen(true)}
+                  >
+                    <Columns2 className="mr-1.5 size-3.5" aria-hidden="true" />
+                    {uiI18n.t("bookOpeningEndingCompareCta", {
+                      ns: "directorNext",
+                      count: endingOptions.length,
+                    })}
+                  </Button>
+                ) : null}
               </div>
               {optionsNote ? (
                 <p className="text-xs leading-5 text-muted-foreground">{optionsNote}</p>
@@ -514,6 +534,10 @@ export function BookGoalSection({
               <div className="divide-y divide-border/50 rounded-lg bg-background/70">
                 {endingOptions.map((option) => {
                   const selected = selectedOptionId === option.id;
+                  const stageChain = (option.stageRoadmapPreview ?? [])
+                    .map((stage) => stage.stageName)
+                    .filter(Boolean)
+                    .join(" → ");
                   return (
                     <button
                       key={option.id}
@@ -538,6 +562,9 @@ export function BookGoalSection({
                         </span>
                       </div>
                       <p className="mt-1.5 text-xs leading-5 text-foreground/90">{option.summary}</p>
+                      {stageChain ? (
+                        <p className="mt-1 text-[11px] leading-5 text-primary/90">{stageChain}</p>
+                      ) : null}
                       <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
                         {joinLabel(uiI18n.t("bookOverview.bookGoalRecommendWhyFits", { ns: "directorNext" }), option.whyItFits, writingLanguage)}
                         {option.pacingFitNote ? ` · ${option.pacingFitNote}` : ""}
@@ -546,6 +573,17 @@ export function BookGoalSection({
                   );
                 })}
               </div>
+              {endingOptions.length >= 2 ? (
+                <BookEndingComparisonDialog
+                  open={compareOpen}
+                  onOpenChange={setCompareOpen}
+                  options={endingOptions}
+                  selectedOptionId={selectedOptionId}
+                  note={optionsNote}
+                  disabled={isMutating}
+                  onSelectOption={handleSelectEndingOption}
+                />
+              ) : null}
             </div>
           ) : null}
 

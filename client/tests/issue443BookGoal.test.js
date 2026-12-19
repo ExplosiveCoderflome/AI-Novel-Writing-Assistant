@@ -76,6 +76,19 @@ test("BookGoal and Opening Ending i18n keys exist in both zh-CN and en without H
     "bookOpeningEndingLeaveOpenCta",
     "bookOpeningEndingOptionApply",
     "bookOpeningEndingOptionSelected",
+    "bookOpeningEndingCompareCta",
+    "bookOpeningEndingCompareTitle",
+    "bookOpeningEndingCompareDesc",
+    "bookOpeningEndingCompareDiffLabel",
+    "bookOpeningEndingCompareEndStateLabel",
+    "bookOpeningEndingCompareStagesLabel",
+    "bookOpeningEndingCompareStageBadge",
+    "bookOpeningEndingCompareStagesEmpty",
+    "bookOpeningEndingCompareWhyFitsLabel",
+    "bookOpeningEndingCompareSelectCta",
+    "bookOpeningEndingCompareSelectedCta",
+    "bookOpeningEndingCompareFooterHint",
+    "bookOpeningEndingCompareClose",
   ];
   for (const key of requiredOpeningKeys) {
     assert.ok(typeof zhOpening[key] === "string" && zhOpening[key].length > 0, `Missing zh-CN openingAgent.${key}`);
@@ -104,19 +117,38 @@ test("BookOpeningBriefPanel lets authors pick a recommended ending, customize it
     useEffect: () => {},
   };
 
+  const sharedI18nMock = {
+    formatNumber: (n) => String(n),
+    useTranslation: () => {},
+    i18n: { t: (key) => key, resolvedLanguage: "zh-CN" },
+  };
+  const { BookEndingComparisonDialog } = loadTsModule(
+    "../src/pages/directorNext/openingAgent/BookEndingComparisonDialog.tsx",
+    {
+      react: React,
+      "lucide-react": { Check: "Check", Columns2: "Columns2" },
+      "@/components/ui/button": { Button: "Button" },
+      "@/components/ui/dialog": {
+        Dialog: ({ open, children }) => (open ? { type: "Dialog", props: { open, children } } : null),
+        AppDialogContent: ({ title, description, footer, children }) => ({
+          type: "AppDialogContent",
+          props: { title, description, footer, children },
+        }),
+      },
+      "@/i18n": sharedI18nMock,
+    },
+  );
+
   const { BookOpeningBriefPanel } = loadTsModule(
     "../src/pages/directorNext/openingAgent/BookOpeningBriefPanel.tsx",
     {
       react: React,
-      "lucide-react": { ArrowRight: "ArrowRight", BookOpenText: "BookOpenText", Check: "Check", CheckCircle2: "CheckCircle2", Feather: "Feather", Loader2: "Loader2", Sparkles: "Sparkles" },
+      "lucide-react": { ArrowRight: "ArrowRight", BookOpenText: "BookOpenText", Check: "Check", CheckCircle2: "CheckCircle2", Columns2: "Columns2", Feather: "Feather", Loader2: "Loader2", Sparkles: "Sparkles" },
       "react-router-dom": { Link: "Link" },
       "@/components/ui/button": { Button: "Button" },
       "@/components/ui/input": { Input: "Input" },
-      "@/i18n": {
-        formatNumber: (n) => String(n),
-        useTranslation: () => {},
-        i18n: { t: (key) => key, resolvedLanguage: "zh-CN" },
-      },
+      "@/i18n": sharedI18nMock,
+      "./BookEndingComparisonDialog": { BookEndingComparisonDialog },
     },
   );
 
@@ -161,6 +193,12 @@ test("BookOpeningBriefPanel lets authors pick a recommended ending, customize it
       protagonistEndState: "成为九州公认丹道宗师",
       whyItFits: "充分支撑 420 章长篇的阶段递进",
       pacingFitNote: null,
+      routeDifferenceHighlight: "中期果断走出宗门，逐级跨向九州丹盟格局。",
+      stageRoadmapPreview: [
+        { stageName: "宗门求生", stageScope: "外门废丹房", keyTurn: "凭借废丹翻身立稳脚跟" },
+        { stageName: "九州丹会", stageScope: "中州丹域", keyTurn: "在九州丹会夺魁扬名" },
+        { stageName: "丹道登顶", stageScope: "丹盟总坛", keyTurn: "解开残魂宿命重定丹道" },
+      ],
     },
     {
       id: "opt_2",
@@ -170,6 +208,11 @@ test("BookOpeningBriefPanel lets authors pick a recommended ending, customize it
       protagonistEndState: "执掌青玄宗丹堂",
       whyItFits: "紧扣开篇宗门规则博弈",
       pacingFitNote: "420 章需规划多轮宗门内外事件",
+      routeDifferenceHighlight: "全程聚焦宗门内部经营与制度改革，不扩地图。",
+      stageRoadmapPreview: [
+        { stageName: "废丹查案", stageScope: "外门丹房", keyTurn: "收集假丹证据" },
+        { stageName: "丹会公审", stageScope: "青玄宗丹堂", keyTurn: "当众扳倒亲传弟子执掌丹堂" },
+      ],
     },
   ];
 
@@ -252,4 +295,31 @@ test("BookOpeningBriefPanel lets authors pick a recommended ending, customize it
   launchButtons4[0].props.onClick();
   assert.equal(launched[3].endingDirection, "我自己写下的终局");
   assert.equal(launched[3].endingDirectionAuthorConfirmed, true);
+
+  // 6. P2 side-by-side comparison modal shows stage roadmap preview differences and selects cleanly as AI draft.
+  assert.match(JSON.stringify(tree), /宗门求生 → 九州丹会 → 丹道登顶/);
+  const compareTrigger = findAll((n) => n.type === "Button" && JSON.stringify(n.props?.children).includes("bookOpeningEndingCompareCta"));
+  assert.equal(compareTrigger.length, 1);
+  compareTrigger[0].props.onClick();
+  renderPanel();
+  const dialogNode = findAll((n) => n.type === BookEndingComparisonDialog);
+  assert.equal(dialogNode.length, 1);
+  assert.equal(dialogNode[0].props.open, true);
+  const renderedDialog = BookEndingComparisonDialog(dialogNode[0].props);
+  const dialogJson = JSON.stringify(renderedDialog);
+  assert.match(dialogJson, /中期果断走出宗门/);
+  assert.match(dialogJson, /全程聚焦宗门内部经营/);
+  assert.match(dialogJson, /丹会公审/);
+  // Selecting opt_2 inside the comparison dialog fills the draft and keeps endingDirectionAuthorConfirmed: false
+  const selectButtons = findAll(
+    (n) => n.type === "Button" && JSON.stringify(n.props?.children).includes("bookOpeningEndingCompareSelectCta"),
+    renderedDialog,
+  );
+  assert.equal(selectButtons.length, 2);
+  selectButtons[1].props.onClick();
+  renderPanel();
+  const launchButtons5 = findAll((n) => n.type === "Button" && JSON.stringify(n.props?.children).includes("bookOpeningLaunchCta"));
+  launchButtons5[0].props.onClick();
+  assert.match(launched[4].endingDirection, /公审丹炉重塑宗门/);
+  assert.equal(launched[4].endingDirectionAuthorConfirmed, false);
 });

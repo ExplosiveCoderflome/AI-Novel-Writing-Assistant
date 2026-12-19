@@ -64,7 +64,7 @@ export const novelExamples: Record<string, unknown> = {
     authorStatement: "希望主角最终离开宗门走向更大世界，查清残魂来历并站上丹道巅峰，不要无脑后宫。",
     bookContextText: "〈书名、题材、预计章数与故事核心〉",
   },
-  "novel.director.book_ending_options@v1": {
+  "novel.director.book_ending_options@v2": {
     bookContextText: "〈书名、题材、预计章数、核心冲突与主角成长线〉",
     currentEndingIdea: "想看主角靠炼丹一步步翻身，但结局格局还没想好。",
   },

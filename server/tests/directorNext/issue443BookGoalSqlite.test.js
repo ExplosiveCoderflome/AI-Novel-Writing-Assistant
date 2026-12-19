@@ -26,8 +26,10 @@ const { prisma } = require("../../dist/db/prisma");
 const {
   assignBookEndingOptionId,
   BOOK_GOAL_ITEM_KEYS,
+  bookEndingOptionsResultSchema,
   buildOrganizeBookGoalRequest,
   formatBookEndingOptionStatement,
+  normalizeBookEndingStagePreviews,
   normalizeBookGoal,
   parseBookGoalJson,
   resolveSuppliedEndingIdea,
@@ -37,7 +39,9 @@ const {
   DirectorBookGoalService,
   enforceBookGoalSourceSafety,
   loadNovelContextForBookGoal,
+  suggestBookEndingOptionsFromContext,
 } = require("../../dist/app/director/bookGoal");
+const runner = require("../../dist/prompting/core/promptRunner");
 const { serializeConstraintPayload } = require("../../dist/services/novel/storyMacro/storyMacroPlanPersistence");
 const {
   buildOpeningConfirmRequest,
@@ -237,8 +241,8 @@ test("bookGoalOrganizePrompt and bookEndingOptionsPrompt are registered and rend
     "Expected novel.director.book_goal.organize@v1 to be registered as a product prompt",
   );
   assert.ok(
-    registered.some((asset) => asset.id === "novel.director.book_ending_options" && asset.version === "v1" && asset.management?.productPrompt),
-    "Expected novel.director.book_ending_options@v1 to be registered as a product prompt",
+    registered.some((asset) => asset.id === "novel.director.book_ending_options" && asset.version === "v2" && asset.management?.productPrompt),
+    "Expected novel.director.book_ending_options@v2 to be registered as a product prompt",
   );
 
   const zhOrganizeMessages = bookGoalOrganizePrompt.render({
@@ -258,7 +262,101 @@ test("bookGoalOrganizePrompt and bookEndingOptionsPrompt are registered and rend
   }, { writingLanguage: "en" });
   assert.equal(enOptionsMessages.length, 2);
   assert.match(String(enOptionsMessages[0].content), /2 to 4 distinct/);
+  assert.match(String(enOptionsMessages[0].content), /stageRoadmapPreview/);
+  assert.match(String(enOptionsMessages[0].content), /routeDifferenceHighlight/);
   assert.match(String(enOptionsMessages[1].content), /Expose the port commissioner/);
+});
+
+test("P2 multi-ending stage roadmap comparison normalizes stage previews and preserves compatibility with legacy payloads", async (t) => {
+  // Backward-compatible schema parse without stageRoadmapPreview
+  const legacyParsed = bookEndingOptionsResultSchema.parse({
+    options: [
+      {
+        id: "opt_1",
+        title: "宗门破局",
+        scaleLabel: "宗门内收束",
+        summary: "守住宗门丹堂。",
+        protagonistEndState: "执掌丹堂",
+        whyItFits: "紧扣开篇",
+      },
+      {
+        id: "opt_2",
+        title: "出宗登顶",
+        scaleLabel: "九州丹道巅峰",
+        summary: "走遍九州丹会。",
+        protagonistEndState: "丹道宗师",
+        whyItFits: "支撑长篇",
+      },
+    ],
+  });
+  assert.equal(legacyParsed.options.length, 2);
+  assert.equal(legacyParsed.options[0].stageRoadmapPreview, undefined);
+
+  // Stage preview normalization drops empty entries and caps at 4
+  const normalizedStages = normalizeBookEndingStagePreviews([
+    { stageName: "  宗门求生 ", stageScope: " 外门废丹房 ", keyTurn: " 揭穿执事暗手 " },
+    { stageName: "   ", stageScope: "无效", keyTurn: "应丢弃" },
+    { stageName: "中州丹会", stageScope: "中州丹域", keyTurn: "夺得魁首扬名" },
+    { stageName: "丹盟清算", stageScope: "丹盟总坛", keyTurn: "重塑大陆丹道秩序" },
+    { stageName: "终局余韵", stageScope: "山门新院", keyTurn: "传授新丹道" },
+    { stageName: "超出上限阶段", stageScope: "上界", keyTurn: "应截断" },
+  ]);
+  assert.equal(normalizedStages.length, 4);
+  assert.equal(normalizedStages[0].stageName, "宗门求生");
+  assert.equal(normalizedStages[3].stageName, "终局余韵");
+
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset }) => {
+    assert.equal(asset.id, "novel.director.book_ending_options");
+    assert.equal(asset.version, "v2");
+    return {
+      output: {
+        note: "以下 2 个方案在中期是否走出宗门上有明显路线差异。",
+        options: [
+          {
+            id: "opt_1",
+            title: "留在宗门重塑丹堂",
+            scaleLabel: "宗门经营闭环",
+            summary: "全程深耕宗门丹堂，化解内外危机。",
+            protagonistEndState: "成为宗门新任丹堂之主",
+            whyItFits: "适合 120 章紧凑节奏",
+            pacingFitNote: null,
+            routeDifferenceHighlight: "全程留在宗门内部经营博弈，不向外扩地图。",
+            stageRoadmapPreview: [
+              { stageName: "废丹立身", stageScope: "外门废丹房", keyTurn: "用废丹残渣救下关键长老" },
+              { stageName: "丹堂夺权", stageScope: "青玄宗内门", keyTurn: "在宗门公审中扳倒旧堂主" },
+            ],
+          },
+          {
+            id: "opt_2",
+            title: "出宗赴中州重定丹道",
+            scaleLabel: "大陆丹道巅峰",
+            summary: "中期离开宗门参与中州丹会，终局重塑大陆丹道格局。",
+            protagonistEndState: "开创大陆新丹道秩序的一代丹圣",
+            whyItFits: "适合多阶段舞台展开",
+            pacingFitNote: "建议预留 240 章以上篇幅",
+            routeDifferenceHighlight: "中期果断走出宗门，冲突升级为大陆丹盟格局对决。",
+            stageRoadmapPreview: [
+              { stageName: "宗门破局", stageScope: "青玄宗", keyTurn: "站稳脚跟并拿到中州丹会名额" },
+              { stageName: "中州扬名", stageScope: "中州丹域", keyTurn: "以新丹方击败世家天骄" },
+              { stageName: "丹圣终局", stageScope: "大陆丹盟总坛", keyTurn: "揭露残魂旧案并重立丹道规矩" },
+            ],
+          },
+        ],
+      },
+    };
+  });
+
+  const suggested = await suggestBookEndingOptionsFromContext({
+    bookContextText: "书名：废丹里爬出个丹圣\n预计章数：240",
+    writingLanguage: "zh-CN",
+    provider: "openai",
+    model: "gpt-4o-mini",
+  });
+  assert.equal(suggested.options.length, 2);
+  assert.match(suggested.options[0].routeDifferenceHighlight, /留在宗门/);
+  assert.equal(suggested.options[0].stageRoadmapPreview.length, 2);
+  assert.equal(suggested.options[1].stageRoadmapPreview.length, 3);
+  assert.equal(suggested.options[1].stageRoadmapPreview[2].stageName, "丹圣终局");
 });
 
 test("DirectorBookGoalService persists bookGoalJson, projects into workspace, and updates materialsRevision", async () => {
