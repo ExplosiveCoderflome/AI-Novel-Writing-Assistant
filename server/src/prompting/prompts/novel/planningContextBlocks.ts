@@ -5,8 +5,11 @@ import {
   type DirectorCorrectionPreset,
   type DirectorProjectContextInput,
 } from "@ai-novel/shared/types/novelDirector";
+import type { BookGoal } from "@ai-novel/shared/types/director/bookGoal";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { StoryMacroPlan } from "@ai-novel/shared/types/storyMacro";
 import { createContextBlock } from "../../core/contextBudget";
+import { buildBookGoalContextBlock } from "./bookGoalContext";
 import {
   formatBookMechanicsSummary,
   formatBookRoadmapSummary,
@@ -285,9 +288,17 @@ export function buildDirectorBookContractContextBlocks(input: {
   context: DirectorProjectContextInput;
   candidate: DirectorCandidate;
   storyMacroPlan: StoryMacroPlan | null | undefined;
+  bookGoal?: BookGoal | null;
+  writingLanguage?: WritingLanguage;
   targetChapterCount: number;
 }): PromptContextBlock[] {
   const wholeBookDirection = formatWholeBookDirection(input.storyMacroPlan);
+  const bookGoalBlock = buildBookGoalContextBlock(input.bookGoal, {
+    writingLanguage: input.writingLanguage,
+    purposeHint: input.writingLanguage === "en"
+      ? "Align escalationLadder, relationshipMainline, and absoluteRedLines with [author_locked] goals."
+      : "升级阶梯、核心关系主线与创作红线的终局兑现须严格对齐 [author_locked] 目标。",
+  });
   return [
     createContextBlock({
       id: "book_direction",
@@ -300,6 +311,7 @@ export function buildDirectorBookContractContextBlocks(input: {
         `target chapters: ${input.targetChapterCount}`,
       ].join("\n"),
     }),
+    bookGoalBlock,
     wholeBookDirection ? createContextBlock({
       id: "whole_book_direction",
       group: "whole_book_direction",
@@ -332,7 +344,15 @@ export function buildDirectorBookContractContextBlocks(input: {
 export function buildStoryMacroDecompositionContextBlocks(input: {
   storyInput: string;
   projectContext: string;
+  bookGoal?: BookGoal | null;
+  writingLanguage?: WritingLanguage;
 }): PromptContextBlock[] {
+  const bookGoalBlock = buildBookGoalContextBlock(input.bookGoal, {
+    writingLanguage: input.writingLanguage,
+    purposeHint: input.writingLanguage === "en"
+      ? "The final roadmap stage must land on [author_locked] end states and avoid locked exclusions; ending_flavor carries tone/resonance only."
+      : "roadmap 最后阶段必须落到 [author_locked] 终局并避开明确不要走的方向；ending_flavor 只写结局气质与余味。",
+  });
   return [
     createContextBlock({
       id: "story_input",
@@ -341,13 +361,14 @@ export function buildStoryMacroDecompositionContextBlocks(input: {
       required: true,
       content: `Story input:\n${compactText(input.storyInput)}`,
     }),
+    bookGoalBlock,
     createContextBlock({
       id: "project_context",
       group: "project_context",
       priority: 92,
       content: `Project context:\n${compactText(input.projectContext)}`,
     }),
-  ];
+  ].filter((block): block is PromptContextBlock => Boolean(block));
 }
 
 export function buildStoryMacroFieldRegenerationContextBlocks(input: {

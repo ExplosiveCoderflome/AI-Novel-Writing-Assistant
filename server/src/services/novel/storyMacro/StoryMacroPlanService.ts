@@ -1,4 +1,6 @@
+import { parseBookGoalJson, type BookGoal } from "@ai-novel/shared/types/director/bookGoal";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import type {
   BookMechanicsDecision,
   BookRoadmap,
@@ -110,6 +112,8 @@ export class StoryMacroPlanService {
         pacePreference: true,
         emotionIntensity: true,
         estimatedChapterCount: true,
+        writingLanguage: true,
+        bookGoalJson: true,
         genre: {
           select: {
             name: true,
@@ -144,8 +148,11 @@ export class StoryMacroPlanService {
     if (!novel) {
       throw new Error("小说不存在。");
     }
+    const { bookGoalJson, writingLanguage, ...novelFields } = novel;
     return {
-      ...novel,
+      ...novelFields,
+      writingLanguage: normalizeWritingLanguage(writingLanguage),
+      bookGoal: parseBookGoalJson(bookGoalJson),
       primaryStoryMode: novel.primaryStoryMode ? normalizeStoryModeOutput(novel.primaryStoryMode) : null,
       secondaryStoryMode: novel.secondaryStoryMode ? normalizeStoryModeOutput(novel.secondaryStoryMode) : null,
     };
@@ -219,6 +226,7 @@ export class StoryMacroPlanService {
     storyInput: string,
     projectContext: string,
     options: LLMOptions,
+    bookGoalContext?: { bookGoal?: BookGoal | null; writingLanguage?: WritingLanguage },
   ): Promise<{ plan: StoryMacroEditablePlan; issues: StoryMacroIssue[] }> {
     const parsed = await runStructuredPrompt({
       asset: storyMacroDecompositionPrompt,
@@ -229,6 +237,8 @@ export class StoryMacroPlanService {
       contextBlocks: buildStoryMacroDecompositionContextBlocks({
         storyInput,
         projectContext,
+        bookGoal: bookGoalContext?.bookGoal,
+        writingLanguage: bookGoalContext?.writingLanguage,
       }),
       options: {
         novelId,
@@ -335,6 +345,7 @@ export class StoryMacroPlanService {
       normalizedInput,
       projectContext,
       options,
+      { bookGoal: novel.bookGoal, writingLanguage: novel.writingLanguage },
     );
     const locks = previousPlan?.lockedFields ?? {};
     const merged = mergeLockedFields(generated.plan, previousPlan ? toEditablePlan(previousPlan) : null, locks);
