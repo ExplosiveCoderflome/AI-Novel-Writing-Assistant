@@ -278,6 +278,7 @@ export interface StorylineImpactInput {
 
 export interface ReviewOptions extends LLMGenerateOptions {
   content?: string;
+  focusRequest?: string;
 }
 
 export interface RepairOptions extends LLMGenerateOptions {

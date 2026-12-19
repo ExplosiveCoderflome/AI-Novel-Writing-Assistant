@@ -74,6 +74,16 @@ export class NovelCoreReviewService {
       chapterId,
     );
 
+    // 专项审查服务于作者判断和后续手动编辑，不应改变章节质量门禁或触发重规划。
+    // 审校报告仍保留在审查记录中，便于作者回看证据和建议。
+    if (options.focusRequest?.trim()) {
+      return {
+        ...review,
+        qualityAssessment: null,
+        replanRecommendation: null,
+      };
+    }
+
     const replanRecommendation = plannerService.buildReplanRecommendation({
       auditReports: review.auditReports ?? [],
       ledgerSummary: review.contextPackage?.ledgerSummary ?? null,
@@ -318,6 +328,7 @@ export class NovelCoreReviewService {
         model: options.model,
         temperature: options.temperature,
         content,
+        focusRequest: options.focusRequest,
         contextPackage,
       });
       return {
