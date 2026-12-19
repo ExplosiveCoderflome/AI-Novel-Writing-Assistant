@@ -468,7 +468,7 @@ V2 内核位于 `server/src/modules/director/`，业务能力由应用层接入�
 
 ## 相关项目
 
-- [Ani Book Skill](https://github.com/ExplosiveCoderflome/ani-book-skill)：面向 Codex 的长篇中文小说生产 Skill。如果你习惯在编程工具里工作，可以把开书、拆书、规划、正文与修订交给 Codex 按 Skill 流程推进，产物保存在本地 Markdown / YAML 文件中，可直接阅读、编辑和备份。
+- [Ani Book Skill](https://github.com/ExplosiveCoderflome/ani-book-skill)：面向中英文长篇的通用 Agent Skill（Codex、Claude Code、Gemini CLI 等均可装）。如果你习惯在编程工具里工作，可以把开书、接手旧稿、拆书、规划、正文与修订交给助手按 Skill 流程推进，按原文追踪伏笔、检查连续性，原稿保持不变；产物保存在本地 Markdown / YAML 文件中，可直接阅读、编辑和备份。
 
 ## 参与项目
 
@@ -496,9 +496,9 @@ V2 内核位于 `server/src/modules/director/`，业务能力由应用层接入�
 | --- | --- |
 | <img src="./images/群2.png" alt="QQ 群二维码" width="240" /> | <img src="./images/c838dd8eb412d6fde536b2a43f53e95.jpg" alt="支付宝支持二维码" width="240" /> |
 
-### 在 Codex 中创作：Ani Book Skill
+### 在 Agent 工具中创作：Ani Book Skill
 
-希望直接在 Codex 的本地文件工作区推进长篇，可以了解配套的 [Ani Book Skill](https://github.com/ExplosiveCoderflome/ani-book-skill)，通过阶段工件持续规划、写作和审校。本仓库提供可视化工作台，两种入口按你的使用习惯选择。
+希望直接在 Codex、Claude Code 等工具的本地文件工作区推进长篇（中英文均可，也能接手写到一半的旧稿），可以了解配套的 [Ani Book Skill](https://github.com/ExplosiveCoderflome/ani-book-skill)，通过阶段工件持续规划、写作和审校。本仓库提供可视化工作台，两种入口按你的使用习惯选择。
 
 ## Star 增长
 

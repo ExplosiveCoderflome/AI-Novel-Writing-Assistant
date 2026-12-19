@@ -87,7 +87,7 @@
   "seo": {
     "metatags": {
       "author": "ExplosiveCoderflome",
-      "keywords": "AI 小说,AI 写小说,AI 小说创作,长篇小说生成,短篇小说,小说写作助手,开源,Biz Novel Studio,AI-Novel-Writing-Assistant,AI Novel Writing Assistant,AI novel writing assistant,Codex Skill,Ani Book Skill,AI Agent 写小说",
+      "keywords": "AI 小说,AI 写小说,AI 小说创作,长篇小说生成,短篇小说,小说写作助手,开源,Biz Novel Studio,AI-Novel-Writing-Assistant,AI Novel Writing Assistant,AI novel writing assistant,Codex Skill,Claude Code Skill,Agent Skill,Ani Book Skill,AI Agent 写小说,旧稿续写,小说连续性检查",
       "language": "zh-CN",
       "og:locale": "zh_CN",
       "theme-color": "#05080a",
@@ -103,7 +103,7 @@
         "metatags": {
           "language": "en",
           "og:locale": "en_US",
-          "keywords": "AI novel writing,AI novel generator,AI story writer,AI fiction writing tool,long-form novel generation,short story generator,open-source AI writing,AI writing assistant,Biz Novel Studio,AI-Novel-Writing-Assistant,Codex skill,AI agent novel writing,Ani Book Skill"
+          "keywords": "AI novel writing,AI novel generator,AI story writer,AI fiction writing tool,long-form novel generation,short story generator,open-source AI writing,AI writing assistant,Biz Novel Studio,AI-Novel-Writing-Assistant,Codex skill,Claude Code skill,Agent Skill,AI agent novel writing,Ani Book Skill,manuscript continuity,English fiction writing"
         }
       }
     ],
