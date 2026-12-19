@@ -36,6 +36,24 @@ function loadTsModule(relativeUrl, mockModules = {}) {
   return module.exports;
 }
 
+test("book goal drafts keep oversized author text for correction before normalization", () => {
+  const { createEmptyBookGoal, exceedsBookGoalLimits, BOOK_GOAL_LIMITS } =
+    createRequire(import.meta.url)("@ai-novel/shared/types/director/bookGoal");
+  const draft = createEmptyBookGoal();
+  for (const [obj, key, limit] of [
+    [draft, "authorStatement", BOOK_GOAL_LIMITS.authorStatement],
+    [draft, "scaleLabel", BOOK_GOAL_LIMITS.scaleLabel],
+    [draft.items[0], "value", BOOK_GOAL_LIMITS.itemValue],
+  ]) {
+    obj[key] = "甲".repeat(limit);
+    assert.equal(exceedsBookGoalLimits(draft), false);
+    obj[key] += "不可飞升";
+    assert.equal(exceedsBookGoalLimits(draft), true);
+    assert.ok(obj[key].endsWith("不可飞升"));
+    obj[key] = "";
+  }
+});
+
 test("BookGoal and Opening Ending i18n keys exist in both zh-CN and en without Han leakage in English", () => {
   const zhOverview = loadTsModule("../src/i18n/locales/zh-CN/features/directorNext/bookOverview.ts").default;
   const enOverview = loadTsModule("../src/i18n/locales/en/features/directorNext/bookOverview.ts").default;
@@ -43,6 +61,7 @@ test("BookGoal and Opening Ending i18n keys exist in both zh-CN and en without H
   const enOpening = loadTsModule("../src/i18n/locales/en/features/directorNext/openingAgent.ts").default;
 
   const requiredOverviewKeys = [
+    "bookGoalOverLimit",
     "bookGoalEditCta",
     "bookGoalWriteOwnCta",
     "bookGoalRecommendCta",
@@ -322,4 +341,65 @@ test("BookOpeningBriefPanel lets authors pick a recommended ending, customize it
   launchButtons5[0].props.onClick();
   assert.match(launched[4].endingDirection, /公审丹炉重塑宗门/);
   assert.equal(launched[4].endingDirectionAuthorConfirmed, false);
+});
+
+test("book goal editor keeps its opening snapshot through refresh, AI processing and clearing", () => {
+  const { normalizeBookGoal } = createRequire(import.meta.url)("@ai-novel/shared/types/director/bookGoal");
+  const initial = normalizeBookGoal({ authorStatement: "主角留在山门" });
+  const newer = normalizeBookGoal({ authorStatement: "主角已经离开" });
+  const states = [];
+  let cursor, mutationIndex, pending;
+  const saves = [];
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    useEffect: () => {},
+    useState(value) {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof value === "function" ? value() : value;
+      return [states[index], (next) => { states[index] = typeof next === "function" ? next(states[index]) : next; }];
+    },
+  };
+  const { BookGoalSection } = loadTsModule("../src/pages/directorNext/workspace/assets/BookGoalSection.tsx", {
+    react,
+    "@tanstack/react-query": {
+      useQueryClient: () => ({}),
+      useMutation: () => ({ isPending: mutationIndex++ === pending, mutate: (input) => saves.push(input) }),
+    },
+    "lucide-react": {},
+    "../../openingAgent/BookEndingComparisonDialog": {},
+    "@/api/directorNext": {},
+    "@/components/ui/button": { Button: "Button" },
+    "@/components/ui/input": { Input: "Input" },
+    "@/components/ui/toast": {},
+    "@/i18n": { i18n: { t: (key) => key }, useTranslation: () => ({}) },
+  });
+  function render(bookGoal, pendingIndex) {
+    cursor = mutationIndex = 0;
+    pending = pendingIndex;
+    const nodes = [];
+    function visit(node) {
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (!node?.props) return;
+      nodes.push(node);
+      visit(node.props.children);
+    }
+    visit(BookGoalSection({ novelId: "test", bookGoal, writingLanguage: "zh-CN" }));
+    return {
+      fieldset: nodes.find((node) => node.type === "fieldset")?.props,
+      button: (name) => nodes.find((node) => node.type === "Button" && node.props.children.includes("bookOverview." + name))?.props,
+      statement: nodes.find((node) => node.type === "textarea")?.props,
+    };
+  }
+  render(initial).button("bookGoalEditCta").onClick();
+  assert.equal(render(newer, 2).fieldset.disabled, true);
+  assert.equal(render(newer, 0).fieldset.disabled, true);
+  const enabled = render(newer);
+  assert.equal(enabled.fieldset.disabled, false);
+  assert.equal(enabled.statement.value, initial.authorStatement);
+  enabled.statement.onChange({ target: { value: "字".repeat(1501) } });
+  assert.equal(render(newer).button("bookGoalSaveCta").disabled, true);
+  render(newer).button("bookGoalClearCta").onClick();
+  render(newer).button("bookGoalSaveCta").onClick();
+  assert.equal(saves[0].bookGoal, null);
+  assert.equal(saves[0].expectedBookGoal, initial);
 });

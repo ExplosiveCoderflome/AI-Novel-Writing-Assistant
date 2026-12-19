@@ -19,6 +19,7 @@ import {
   type BookPlanningConsistencyReport,
   type CheckBookPlanningConsistencyInput,
   type OrganizeBookGoalInput,
+  type SaveBookGoalInput,
   type SuggestBookEndingOptionsInput,
 } from "@ai-novel/shared/types/director/bookGoal";
 import { runBookPlanningConsistencyCheck } from "./planningCheck";
@@ -411,20 +412,42 @@ export class DirectorBookGoalService {
     return parseBookGoalJson(novel.bookGoalJson);
   }
 
-  async saveBookGoal(novelId: string, goal: BookGoal | null): Promise<BookGoal | null> {
+  async saveBookGoal(novelId: string, input: SaveBookGoalInput): Promise<BookGoal | null> {
     const existing = await this.db.novel.findUnique({
       where: { id: novelId },
-      select: { id: true },
+      select: { bookGoalJson: true },
     });
     if (!existing) {
       throw new AppError("小说不存在。", 404, { uiMessage: { key: "errors:bookGoalNovelMissing" } });
     }
-    const nowIso = new Date().toISOString();
-    const serialized = goal ? serializeBookGoal({ ...goal, updatedAt: nowIso }) : null;
-    await this.db.novel.update({
-      where: { id: novelId },
+    const conflict = () => new AppError("全书目标已更新，请核对最新内容后再保存。", 409, {
+      code: "BOOK_GOAL_CONFLICT",
+      uiMessage: { key: "errors:bookGoalConflict" },
+    });
+    const current = parseBookGoalJson(existing.bookGoalJson);
+    let goal: BookGoal | null;
+    if ("expectedItem" in input) {
+      const { expectedItem, source } = input;
+      const item = current?.items.find((entry) => entry.key === expectedItem.key);
+      if (!current || !item || item.source !== expectedItem.source || item.value !== expectedItem.value
+        || item.reason !== expectedItem.reason) throw conflict();
+      // Keep unrelated fields from the latest saved goal, even if another window changed them.
+      goal = {
+        ...current,
+        items: current.items.map((entry) => entry.key === item.key
+          ? { ...entry, source, value: source === "open" ? "" : entry.value }
+          : entry),
+      };
+    } else {
+      if (serializeBookGoal(current) !== serializeBookGoal(input.expectedBookGoal)) throw conflict();
+      goal = input.bookGoal;
+    }
+    const serialized = goal ? serializeBookGoal({ ...goal, updatedAt: new Date().toISOString() }) : null;
+    const result = await this.db.novel.updateMany({
+      where: { id: novelId, bookGoalJson: existing.bookGoalJson },
       data: { bookGoalJson: serialized },
     });
+    if (result.count !== 1) throw conflict();
     return parseBookGoalJson(serialized);
   }
 

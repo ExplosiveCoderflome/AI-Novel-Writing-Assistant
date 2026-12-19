@@ -25,6 +25,7 @@ const {
   parseBookGoalJson,
   resolveSuppliedEndingIdea,
   serializeBookGoal,
+  saveBookGoalInputSchema,
 } = require("@ai-novel/shared/types/director/bookGoal");
 const {
   DirectorBookGoalService,
@@ -232,8 +233,8 @@ test("bookGoalOrganizePrompt and bookEndingOptionsPrompt are registered and rend
     "Expected novel.director.book_goal.organize@v1 to be registered as a product prompt",
   );
   assert.ok(
-    registered.some((asset) => asset.id === "novel.director.book_ending_options" && asset.version === "v2" && asset.management?.productPrompt),
-    "Expected novel.director.book_ending_options@v2 to be registered as a product prompt",
+    registered.some((asset) => asset.id === "novel.director.book_ending_options" && asset.version === "v3" && asset.management?.productPrompt),
+    "Expected novel.director.book_ending_options@v3 to be registered as a product prompt",
   );
 
   const zhOrganizeMessages = bookGoalOrganizePrompt.render({
@@ -282,6 +283,17 @@ test("P2 multi-ending stage roadmap comparison normalizes stage previews and pre
   });
   assert.equal(legacyParsed.options.length, 2);
   assert.equal(legacyParsed.options[0].stageRoadmapPreview, undefined);
+  const output = bookEndingOptionsPrompt.outputSchema;
+  assert.equal(output.safeParse(legacyParsed).success, false);
+  const stage = { stageName: "山门", stageScope: "山门内", keyTurn: "下山" };
+  for (const count of [0, 1, 2, 4, 5]) {
+    const options = legacyParsed.options.map((option) => ({
+      ...option, routeDifferenceHighlight: "走出山门", stageRoadmapPreview: Array(count).fill(stage),
+    }));
+    assert.equal(output.safeParse({ options }).success, count >= 2 && count <= 4);
+    options[0].routeDifferenceHighlight = " ";
+    assert.equal(output.safeParse({ options }).success, false);
+  }
 
   // Stage preview normalization drops empty entries and caps at 4
   const normalizedStages = normalizeBookEndingStagePreviews([
@@ -298,7 +310,7 @@ test("P2 multi-ending stage roadmap comparison normalizes stage previews and pre
 
   t.mock.method(runner, "runStructuredPrompt", async ({ asset }) => {
     assert.equal(asset.id, "novel.director.book_ending_options");
-    assert.equal(asset.version, "v2");
+    assert.equal(asset.version, "v3");
     return {
       output: {
         note: "以下 2 个方案在中期是否走出宗门上有明显路线差异。",
@@ -370,7 +382,7 @@ test("DirectorBookGoalService persists bookGoalJson, projects into workspace, an
   assert.equal(await service.getBookGoal(novel.id), null);
 
   // Save structured BookGoal
-  const saved = await service.saveBookGoal(novel.id, normalizeBookGoal({
+  const saved = await service.saveBookGoal(novel.id, { expectedBookGoal: null, bookGoal: normalizeBookGoal({
     authorStatement: "主角离开青玄宗，站上九州丹道巅峰并揭开丹圣残魂身世，不要后宫。",
     scaleLabel: "九州丹道巅峰",
     scaleWarning: null,
@@ -380,7 +392,7 @@ test("DirectorBookGoalService persists bookGoalJson, projects into workspace, an
       { key: "avoid", value: "不要后宫线，不要无脑降智反派", source: "author_locked" },
       { key: "final_emotion", value: "历经代价后的从容与畅快", source: "ai_suggested", reason: "契合步步破局基调" },
     ],
-  }, "2026-12-17T10:10:00.000Z"));
+  }, "2026-12-17T10:10:00.000Z") });
 
   assert.ok(saved);
   assert.equal(saved.scaleLabel, "九州丹道巅峰");
@@ -399,7 +411,7 @@ test("DirectorBookGoalService persists bookGoalJson, projects into workspace, an
   );
 
   // Clearing BookGoal resets to null and changes materialsRevision again
-  const cleared = await service.saveBookGoal(novel.id, null);
+  const cleared = await service.saveBookGoal(novel.id, { bookGoal: null, expectedBookGoal: saved });
   assert.equal(cleared, null);
   const clearedStatus = await readDirectorWorkspaceStatus(novel.id);
   assert.notEqual(clearedStatus.materialsRevision, updatedStatus.materialsRevision);
@@ -471,4 +483,33 @@ test("book goal organize and ending context reads the persisted engine.roadmap s
   const context = await loadNovelContextForBookGoal(prisma, novel.id);
   assert.match(context.bookContextText, /当前全书边界: 从宗门杂役院走到九州丹道/);
   assert.match(context.bookContextText, /当前发展阶段: 绝境求生（杂役院） -> 丹道登顶（九州丹盟）/);
+});
+
+test("book goal saves reject stale drafts and merge only the requested field from another window", async () => {
+  const { id } = await prisma.novel.create({ data: { title: "双窗口" } });
+  const service = new DirectorBookGoalService();
+  const save = (input) => service.saveBookGoal(id, saveBookGoalInputSchema.parse(input));
+  const conflict = (error) => error.statusCode === 409;
+  assert.equal(saveBookGoalInputSchema.safeParse({ bookGoal: null }).success, false);
+  const initial = await save({ expectedBookGoal: null, bookGoal: normalizeBookGoal({
+    items: [{ key: "final_conflict", value: "归还钥匙", source: "ai_suggested" }],
+  }) });
+  const expectedItem = initial.items.find((item) => item.key === "final_conflict");
+  const locked = { key: "protagonist_end_state", value: "留在山门", source: "author_locked" };
+  const next = await save({ expectedBookGoal: initial, bookGoal: normalizeBookGoal({ items: [expectedItem, locked] }) });
+  await assert.rejects(save({ expectedBookGoal: initial, bookGoal: initial }), conflict);
+  await assert.rejects(save({ expectedBookGoal: initial, bookGoal: null }), conflict);
+  await assert.rejects(save({ expectedBookGoal: null, bookGoal: initial }), conflict);
+  const merged = await save({ expectedItem, source: "author_locked" });
+  assert.deepEqual(merged.items.find((item) => item.key === locked.key), locked);
+  const finalConflict = merged.items.find((item) => item.key === "final_conflict");
+  assert.equal(finalConflict.source, "author_locked");
+  await assert.rejects(save({ expectedItem, source: "open" }), conflict);
+  await assert.rejects(save({ expectedBookGoal: next, bookGoal: null }), conflict);
+  const cleared = await save({ expectedItem: finalConflict, source: "open" });
+  assert.deepEqual(cleared.items.filter((item) => item.value), [locked]);
+  const results = await Promise.allSettled(["甲", "乙"].map((authorStatement) =>
+    save({ expectedBookGoal: cleared, bookGoal: { ...cleared, authorStatement } })));
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(results.find((r) => r.status === "rejected").reason.statusCode, 409);
 });

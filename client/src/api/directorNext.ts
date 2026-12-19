@@ -531,13 +531,13 @@ export async function getDirectorBookGoal(
 
 export async function saveDirectorBookGoal(
   novelId: string,
-  bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal | null,
+  input: import("@ai-novel/shared/types/director/bookGoal").SaveBookGoalInput,
 ): Promise<ApiResponse<{ bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal | null }>> {
   const { data } = await apiClient.put<
     ApiResponse<{ bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal | null }>
   >(
     `/director-next/novels/${encodeURIComponent(novelId)}/book-goal`,
-    { bookGoal },
+    input,
     { errorPresentation: "inline" },
   );
   return data;
