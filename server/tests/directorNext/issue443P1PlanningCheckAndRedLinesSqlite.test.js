@@ -163,6 +163,16 @@ test("P1-2 SQLite: CanonicalStateService injects only whole_book + active stage 
   const ch290 = await canonical.getSnapshot(novelId, { chapterOrder: 290 });
   assert.deepEqual(ch290.bookContract.hardConstraints, ["炼丹必须有材料成本"]);
 
+  const { ChapterEditorWorkspaceService } = require("../../dist/services/novel/chapterEditor/ChapterEditorWorkspaceService");
+  const editor = new ChapterEditorWorkspaceService();
+  for (const [order, snapshot] of [[15, ch15], [160, ch160], [290, ch290]]) {
+    const chapter = await prisma.chapter.create({ data: { novelId, order, title: "正文改写", content: "炉火渐熄。" } });
+    const context = await editor.loadContext(novelId, chapter.id);
+    assert.deepEqual(context.macroContext.mustKeepConstraints, [
+      ...snapshot.bookContract.hardConstraints, "保持当前叙事事实一致", "保持当前叙事视角和人称",
+    ]);
+  }
+
   const bookWide = await canonical.getSnapshot(novelId);
   assert.equal(bookWide.bookContract.hardConstraints.length, 3);
 
