@@ -160,6 +160,6 @@ export default {
   "bookOpeningEndingCompareWhyFitsLabel": "契合点与篇幅建议",
   "bookOpeningEndingCompareSelectCta": "选择此方向并带入",
   "bookOpeningEndingCompareSelectedCta": "当前已选用",
-  "bookOpeningEndingCompareFooterHint": "采用 AI 推荐后默认记为可编辑建议，你在输入框改成自己的终局后才会锁定。",
+  "bookOpeningEndingCompareFooterHint": "点选或微调 AI 推荐都保持可编辑建议，自己写下终局后才会锁定。",
   "bookOpeningEndingCompareClose": "关闭对比",
 } as const;

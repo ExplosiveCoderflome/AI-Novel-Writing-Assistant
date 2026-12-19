@@ -160,6 +160,6 @@ export default {
   "bookOpeningEndingCompareWhyFitsLabel": "Why it fits & pacing note",
   "bookOpeningEndingCompareSelectCta": "Use this direction",
   "bookOpeningEndingCompareSelectedCta": "Currently selected",
-  "bookOpeningEndingCompareFooterHint": "Picked AI options stay editable suggestions until you write or lock your own ending.",
+  "bookOpeningEndingCompareFooterHint": "Picking or tweaking an AI option keeps it as an editable suggestion; writing your own ending from scratch locks it.",
   "bookOpeningEndingCompareClose": "Close",
 } as const;
