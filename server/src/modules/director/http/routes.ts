@@ -1,6 +1,6 @@
-import { publicErrorMessage } from "../../../middleware/errorHandler";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
+import { publicErrorMessage } from "./errorPresentation";
 import {batchProseReviewSchema, chapterPlanRevisionSchema, reviewAssetEditSchema} from "@ai-novel/shared/types/director/revision";
 import {directorChapterBudgetGrantSchema, directorChapterTokenLimitSchema} from "@ai-novel/shared/types/director/chapterBudget";
 import {directorUnknownClaimResolutionSchema} from "@ai-novel/shared/types/director/unknownClaims";
