@@ -3,6 +3,11 @@ import { z } from "zod";
 /** Planned conflict intensity for one unwritten chapter. Null stays null and is never coerced to 0. */
 export const volumeTensionCurveChangeSchema = z.object({
   chapterPlanId: z.string().trim().min(1).max(160),
+  expected: z.object({
+    chapterOrder: z.number().int().positive(),
+    conflictLevel: z.number().int().min(0).max(100).nullable(),
+    conflictLevelSource: z.enum(["user", "ai"]).nullable(),
+  }),
   conflictLevel: z.number().int().min(0).max(100).nullable(),
   conflictLevelSource: z.enum(["user", "ai"]).nullable(),
 });
