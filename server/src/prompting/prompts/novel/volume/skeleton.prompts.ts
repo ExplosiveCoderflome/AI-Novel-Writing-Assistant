@@ -55,7 +55,7 @@ export function createVolumeSkeletonPrompt(
     contextPolicy: {
       maxTokensBudget: NOVEL_PROMPT_BUDGETS.volumeSkeleton,
       requiredGroups: ["book_contract", "strategy_context", "chapter_budget"],
-      preferredGroups: ["macro_constraints", "existing_volume_window", "guidance"],
+      preferredGroups: ["book_goal", "whole_book_direction", "macro_constraints", "existing_volume_window", "guidance"],
     },
     outputSchema: createBookVolumeSkeletonSchema(targetVolumeCount),
     render: (_input, context) => [

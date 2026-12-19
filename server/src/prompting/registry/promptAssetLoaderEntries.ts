@@ -340,7 +340,7 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/storyMacro.prompts").storyMacroDecompositionPrompt as UnknownPromptAsset,
   },
   {
-    key: "novel.story_macro.field_regeneration@v1",
+    key: "novel.story_macro.field_regeneration@v2",
     load: () => require("../prompts/novel/storyMacro.prompts").storyMacroFieldRegenerationPrompt as UnknownPromptAsset,
   },
   {

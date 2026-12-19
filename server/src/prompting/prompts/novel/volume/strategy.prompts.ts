@@ -54,7 +54,7 @@ export function createVolumeStrategyPrompt(
     contextPolicy: {
       maxTokensBudget: NOVEL_PROMPT_BUDGETS.volumeStrategy,
       requiredGroups: ["book_contract", "volume_count_guidance"],
-      preferredGroups: ["macro_constraints", "existing_volume_window", "guidance"],
+      preferredGroups: ["book_goal", "whole_book_direction", "macro_constraints", "existing_volume_window", "guidance"],
       dropOrder: ["existing_volume_window"],
     },
     outputSchema: createVolumeStrategySchema({
@@ -154,7 +154,7 @@ export const volumeStrategyCritiquePrompt: PromptAsset<
   contextPolicy: {
     maxTokensBudget: NOVEL_PROMPT_BUDGETS.volumeStrategyCritique,
     requiredGroups: ["book_contract", "strategy_context"],
-    preferredGroups: ["macro_constraints", "existing_volume_window", "guidance"],
+    preferredGroups: ["book_goal", "whole_book_direction", "macro_constraints", "existing_volume_window", "guidance"],
   },
   outputSchema: createVolumeStrategyCritiqueSchema(),
   render: (_input, context) => [

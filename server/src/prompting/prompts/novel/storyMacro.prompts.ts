@@ -175,6 +175,7 @@ function buildFieldRegenerationPrompt(input: {
       "5. 如果项目上下文包含“这本书会用到的世界设定”，则重写结果必须严格服从其中已有规则、地点、组织、边界、禁配与冲突，不得越界扩写。",
       "6. 必须遵守已有 constraints。",
       "7. 必须尊重 lockedFields 所代表的既定方向，不得通过重写目标字段去间接破坏已锁定字段的成立基础。",
+      "8. 如果上下文包含「全书目标（book_goal）」，必须严格遵守其中标注为 [author_locked] 的作者终局原话与条目（如锁定固定舞台、低格局或拒绝登顶，不得在重写 growth_path、core_conflict 或 ending_flavor 时把故事拉偏为扩地图或称霸登顶）；[ai_suggested] 仅作可调整参考；未列出的留白维度不视为硬约束；重写 ending_flavor 时只写情绪气质与余味，不写具体终局细纲。",
       "",
       "重写原则：",
       "1. 重写不是换一种说法重复原文，而是对目标字段做更稳、更强、更适合持续叙事的重构。",
@@ -232,7 +233,7 @@ export const storyMacroDecompositionPrompt: PromptAsset<
   contextPolicy: {
     maxTokensBudget: NOVEL_PROMPT_BUDGETS.storyMacroDecomposition,
     requiredGroups: ["story_input"],
-    preferredGroups: ["project_context"],
+    preferredGroups: ["book_goal", "project_context"],
   },
   outputSchema: STORY_MACRO_RESPONSE_SCHEMA,
   render: (input, context) => {
@@ -253,14 +254,14 @@ export const storyMacroFieldRegenerationPrompt: PromptAsset<
   typeof storyMacroFieldRegenerationSchema._output
 > = {
   id: "novel.story_macro.field_regeneration",
-  version: "v1",
+  version: "v2",
   taskType: "planner",
   mode: "structured",
   language: "zh",
   contextPolicy: {
     maxTokensBudget: NOVEL_PROMPT_BUDGETS.storyMacroFieldRegeneration,
     requiredGroups: ["story_input", "target_field", "decomposition_summary", "constraints"],
-    preferredGroups: ["project_context", "expansion_summary", "locked_fields"],
+    preferredGroups: ["book_goal", "project_context", "expansion_summary", "locked_fields"],
   },
   outputSchema: storyMacroFieldRegenerationSchema,
   render: (input, context) => {

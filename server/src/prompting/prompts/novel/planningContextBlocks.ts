@@ -379,6 +379,8 @@ export function buildStoryMacroFieldRegenerationContextBlocks(input: {
   decompositionSummary: string;
   constraints: string[];
   lockedFields: string[];
+  bookGoal?: BookGoal | null;
+  writingLanguage?: WritingLanguage;
 }): PromptContextBlock[] {
   return [
     createContextBlock({
@@ -387,6 +389,12 @@ export function buildStoryMacroFieldRegenerationContextBlocks(input: {
       priority: 100,
       required: true,
       content: `Story input:\n${compactText(input.storyInput)}`,
+    }),
+    buildBookGoalContextBlock(input.bookGoal, {
+      writingLanguage: input.writingLanguage,
+      purposeHint: input.writingLanguage === "en"
+        ? "Respect [author_locked] end states and avoid locked exclusions when regenerating this field; keep ending_flavor to tone/resonance only."
+        : "重写该字段时必须遵守 [author_locked] 终局与明确不要走的方向；重写 ending_flavor 时只写结局气质与余味。",
     }),
     createContextBlock({
       id: "target_field",
@@ -427,5 +435,5 @@ export function buildStoryMacroFieldRegenerationContextBlocks(input: {
       priority: 82,
       content: `Locked fields:\n${takeUnique(input.lockedFields, 12).join("\n") || "none"}`,
     }),
-  ].filter((block) => block.content.trim().length > 0);
+  ].filter((block): block is PromptContextBlock => Boolean(block && block.content.trim().length > 0));
 }

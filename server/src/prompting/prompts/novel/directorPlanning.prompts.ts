@@ -498,7 +498,7 @@ export const directorBookContractPrompt: PromptAsset<
   contextPolicy: {
     maxTokensBudget: NOVEL_PROMPT_BUDGETS.directorBookContract,
     requiredGroups: ["book_contract", "idea_seed"],
-    preferredGroups: ["project_context", "macro_constraints"],
+    preferredGroups: ["book_goal", "whole_book_direction", "project_context", "macro_constraints"],
   },
   outputSchema: directorBookContractSchema,
   structuredOutputHint: {

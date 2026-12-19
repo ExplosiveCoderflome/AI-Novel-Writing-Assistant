@@ -51,7 +51,10 @@ export const finalInspectionPrompt: PromptAsset<InspectionInput, z.infer<typeof 
   mode: "structured",
   language: "zh",
   management: { productPrompt: true, editModes: ["readonly"] },
-  contextPolicy: { maxTokensBudget: 24000 },
+  contextPolicy: {
+    maxTokensBudget: 24000,
+    preferredGroups: ["book_goal"],
+  },
   outputSchema: chapterInspection,
   render: (input, context) => {
     const selectedBookGoal = Boolean(

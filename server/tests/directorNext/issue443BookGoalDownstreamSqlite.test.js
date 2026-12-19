@@ -25,7 +25,10 @@ const {
   buildDirectorBookContractContextBlocks,
   buildStoryMacroDecompositionContextBlocks,
 } = require("../../dist/prompting/prompts/novel/planningContextBlocks");
-const { storyMacroDecompositionPrompt } = require("../../dist/prompting/prompts/novel/storyMacro.prompts");
+const {
+  storyMacroDecompositionPrompt,
+  storyMacroFieldRegenerationPrompt,
+} = require("../../dist/prompting/prompts/novel/storyMacro.prompts");
 const { directorBookContractPrompt } = require("../../dist/prompting/prompts/novel/directorPlanning.prompts");
 const {
   buildVolumeSkeletonContextBlocks,
@@ -43,6 +46,10 @@ const { loadGenerationContext } = require("../../dist/services/novel/volume/gene
 const { loadBookEditSnapshot, renderBookEditSnapshotText } = require("../../dist/app/director/bookEditAgent/snapshot");
 const { readFinalManuscript } = require("../../dist/app/director/finalReview/manuscript");
 const { inspectFinalChapter } = require("../../dist/app/director/finalReview/inspection");
+const { derivePromptContextRequirements } = require("../../dist/prompting/context/promptContextRequirements");
+const { formatContextGroupLabel } = require("../../dist/prompting/context/contextGroupLabels");
+const { runDirectorBookContractPhase } = require("../../dist/services/novel/director/phases/novelDirectorStoryMacroPhase");
+const { BookContractService } = require("../../dist/services/novel/BookContractService");
 const { finalInspectionPrompt } = require("../../dist/prompting/prompts/novel/finalReview/inspection.prompt");
 const { serializeBookGoal } = require("@ai-novel/shared/types/director/bookGoal");
 
@@ -462,4 +469,107 @@ test("database-backed downstream consumers load BookGoal cleanly and omit it for
   });
   const manuscriptAfterGoalEdit = await readFinalManuscript(prisma, "novel-with-goal");
   assert.notEqual(manuscriptAfterGoalEdit.chapters[2].sourceHash, lastWithGoal.sourceHash);
+});
+
+test("PR #458 review fixes: regenerateField, V1 book_contract phase, and workbench preferredGroups all surface book_goal cleanly", async (t) => {
+  // 1. StoryMacroPlanService.regenerateField passes book_goal when present and omits it for legacy books.
+  const macroService = new StoryMacroPlanService();
+  t.mock.method(macroService, "getWorldProjectContext", async () => "");
+  const regenCalls = [];
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, contextBlocks }) => {
+    regenCalls.push({ asset, contextBlocks });
+    return { output: { value: "克制温暖、守住丹铺后的踏实余味" } };
+  });
+
+  await macroService.regenerateField("novel-with-goal", "ending_flavor");
+  await macroService.regenerateField("novel-legacy", "ending_flavor");
+
+  assert.equal(regenCalls.length, 2);
+  assert.equal(regenCalls[0].asset.id, "novel.story_macro.field_regeneration");
+  assert.equal(regenCalls[0].asset.version, "v2");
+  const regenGoalBlock = regenCalls[0].contextBlocks.find((block) => block.id === "book_goal");
+  assert.ok(regenGoalBlock);
+  assert.equal(regenGoalBlock.required, true);
+  assert.equal(regenGoalBlock.allowSummary, false);
+  assert.match(regenGoalBlock.content, /不要飞升上界/);
+  assert.equal(regenCalls[1].contextBlocks.some((block) => block.id === "book_goal"), false);
+
+  // 2. V1 runDirectorBookContractPhase forwards novel.bookGoalJson into BookContractGenerationService.
+  const v1Calls = [];
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, contextBlocks }) => {
+    v1Calls.push({ asset, contextBlocks });
+    return {
+      output: {
+        readingPromise: "守住宗门丹铺的温暖日常。",
+        protagonistFantasy: "靠扎实的炼丹手艺安身立命。",
+        coreSellingPoint: "废丹逆袭与宗门经营。",
+        chapter3Payoff: "治好外门伤员。",
+        chapter10Payoff: "保住丹铺招牌。",
+        chapter30Payoff: "稳住宗门核心丹药供应。",
+        escalationLadder: "学徒 -> 丹铺掌柜 -> 宗门丹脉支柱",
+        relationshipMainline: "与师姐并肩守店。",
+        absoluteRedLines: ["炼丹必有材料与失败风险"],
+      },
+    };
+  });
+
+  const bookContractService = new BookContractService();
+  const planWithGoal = await macroService.getPlan("novel-with-goal");
+  await runDirectorBookContractPhase({
+    taskId: "v1-task-1",
+    novelId: "novel-with-goal",
+    storyMacroPlan: planWithGoal,
+    request: {
+      idea: "写一个只守宗门丹铺的故事",
+      candidate: {
+        id: "cand-1",
+        workingTitle: "守店丹师",
+        logline: "守住宗门丹铺。",
+        positioning: "宗门经营",
+        sellingPoint: "稳扎稳打",
+        coreConflict: "丹铺存亡",
+        protagonistPath: "守店掌柜",
+        endingDirection: "守住丹铺",
+        hookStrategy: "废丹翻盘",
+        progressionLoop: "炼丹经营",
+        whyItFits: "贴合要求",
+        toneKeywords: ["克制"],
+        targetChapterCount: 80,
+      },
+      estimatedChapterCount: 80,
+    },
+    dependencies: {
+      storyMacroService: macroService,
+      bookContractService,
+    },
+    callbacks: {
+      markDirectorTaskRunning: async () => {},
+    },
+  });
+
+  assert.equal(v1Calls.length, 1);
+  assert.equal(v1Calls[0].asset.id, "novel.director.book_contract");
+  const v1GoalBlock = v1Calls[0].contextBlocks.find((block) => block.id === "book_goal");
+  assert.ok(v1GoalBlock);
+  assert.equal(v1GoalBlock.required, true);
+  assert.equal(v1GoalBlock.allowSummary, false);
+  assert.match(v1GoalBlock.content, /不要飞升上界/);
+
+  // 3. Workbench prompt context requirements expose book_goal as preferred (non-required) with localized label.
+  assert.equal(formatContextGroupLabel("book_goal"), "全书目标");
+  assert.equal(formatContextGroupLabel("whole_book_direction"), "全书方向与路线");
+  for (const asset of [
+    storyMacroDecompositionPrompt,
+    storyMacroFieldRegenerationPrompt,
+    directorBookContractPrompt,
+    createVolumeStrategyPrompt({ maxVolumeCount: 4, fixedVolumeCount: 4, expectedVolumeCount: 4 }),
+    volumeStrategyCritiquePrompt,
+    createVolumeSkeletonPrompt(4),
+    finalInspectionPrompt,
+  ]) {
+    const reqs = derivePromptContextRequirements(asset);
+    const goalReq = reqs.find((item) => item.group === "book_goal");
+    assert.ok(goalReq, `${asset.id} should expose book_goal in workbench context requirements`);
+    assert.equal(goalReq.required, false, `${asset.id} must keep book_goal optional when unset on legacy books`);
+  }
 });

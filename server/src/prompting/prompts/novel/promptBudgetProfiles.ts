@@ -8,7 +8,7 @@ export const NOVEL_PROMPT_BUDGETS = {
   creativeCarryoverContract: 1600,
   directorBlueprint: 2400,
   storyMacroDecomposition: 2600,
-  storyMacroFieldRegeneration: 1600,
+  storyMacroFieldRegeneration: 2200,
   volumeStrategy: 3800,
   volumeStrategyCritique: 4600,
   volumeSkeleton: 4200,

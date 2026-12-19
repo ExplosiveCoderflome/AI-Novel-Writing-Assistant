@@ -271,6 +271,8 @@ export class StoryMacroPlanService {
     lockedFields: StoryMacroLocks,
     options: LLMOptions,
     projectContext: string,
+    bookGoal?: BookGoal | null,
+    writingLanguage?: WritingLanguage,
   ): Promise<StoryMacroFieldValue> {
     const parsed = await runStructuredPrompt({
       asset: storyMacroFieldRegenerationPrompt,
@@ -293,6 +295,8 @@ export class StoryMacroPlanService {
         lockedFields: Object.entries(lockedFields)
           .filter(([, locked]) => locked)
           .map(([key]) => key),
+        bookGoal,
+        writingLanguage,
       }),
       options: {
         novelId,
@@ -388,6 +392,8 @@ export class StoryMacroPlanService {
       plan.lockedFields,
       options,
       formatProjectContext(novel, worldContext),
+      novel.bookGoal,
+      novel.writingLanguage,
     );
     const nextPlan = setEditablePlanFieldValue(editablePlan, field, nextFieldValue);
     const constraintEngine = isDecompositionComplete(nextPlan.decomposition)

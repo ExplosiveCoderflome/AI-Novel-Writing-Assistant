@@ -214,7 +214,7 @@ export const novelExamples: Record<string, unknown> = {
     },
   },
   "novel.director.manual_edit_impact@v1": { editInventory: { changedChapters: [{ chapterId: "〈章节编号〉", relatedArtifactIds: ["〈关联产物编号〉"] }] } },
-  "novel.story_macro.field_regeneration@v1": {
+  "novel.story_macro.field_regeneration@v2": {
     field: "expanded_premise",
     storyInput: "〈故事输入〉",
     expansion: {
