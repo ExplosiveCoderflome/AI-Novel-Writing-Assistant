@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Express, Request, Response, NextFunction } from "express";
+import type { Express } from "express";
 import express from "express";
 
 function resolveClientDistDir(): string | null {
@@ -11,20 +11,19 @@ function resolveClientDistDir(): string | null {
   return fs.existsSync(indexPath) ? resolved : null;
 }
 
-function sendClientIndex(indexPath: string, _req: Request, res: Response, next: NextFunction): void {
-  res.sendFile(indexPath, (error) => {
-    if (error) next(error);
-  });
-}
-
 /** Mounts the packaged Web UI when a desktop or self-hosted runtime opts in. */
 export function mountWebClient(app: Express): boolean {
   const clientDistDir = resolveClientDistDir();
   if (!clientDistDir) return false;
 
-  const indexPath = path.join(clientDistDir, "index.html");
+  // Electron loads the same file locally and needs its relative URLs unchanged.
+  const html = fs.readFileSync(path.join(clientDistDir, "index.html"), "utf8");
+  const webIndex = /<base\s/i.test(html) ? html
+    : html.replace(/<head(?:\s[^>]*)?>/i, (head) => head + '<base href="/">');
   app.use(express.static(clientDistDir, { index: false, fallthrough: true }));
-  app.get(/^\/(?!api(?:\/|$)).*/, (req, res, next) => sendClientIndex(indexPath, req, res, next));
+  app.get(/^\/(?!(?:api|assets)(?:\/|$)).*/, (_req, res) => {
+    res.set("Cache-Control", "no-cache").type("html").send(webIndex);
+  });
   return true;
 }
 
