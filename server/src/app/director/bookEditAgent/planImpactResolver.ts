@@ -47,6 +47,8 @@ function cleanList(values: readonly string[] | null | undefined, maxItems: numbe
 
 function defaultScopeClassForOperation(op: BookEditOperation): BookEditScopeClass {
   switch (op.targetType) {
+    case "book_goal":
+    case "book_roadmap":
     case "book_contract":
     case "world":
       return "book_boundary";
@@ -201,9 +203,11 @@ export function buildAuthoritativePreservedSummary(params: {
     }
   }
 
-  // Surface preserved ending direction if ending flavor exists and no operation alters book_contract readingPromise/escalationLadder.
+  // Surface preserved ending direction if ending flavor exists and no operation alters goal, roadmap, or book_contract readingPromise/escalationLadder.
   const touchesEndingContract = operations.some(
-    (op) => op.targetType === "book_contract" && (op.field === "readingPromise" || op.field === "escalationLadder"),
+    (op) => op.targetType === "book_goal"
+      || op.targetType === "book_roadmap"
+      || (op.targetType === "book_contract" && (op.field === "readingPromise" || op.field === "escalationLadder")),
   );
   if (
     crossStageContext?.macroEndingFlavor
@@ -228,6 +232,10 @@ export function buildAuthoritativePreservedSummary(params: {
 
 function shortOperationTitle(op: BookEditOperation): string {
   switch (op.targetType) {
+    case "book_goal":
+      return `全书目标·${op.label}`;
+    case "book_roadmap":
+      return "全书发展路线";
     case "book_contract":
       return op.label;
     case "character":

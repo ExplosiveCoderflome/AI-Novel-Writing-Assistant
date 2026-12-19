@@ -17,9 +17,11 @@
 
 | 修改类型 (`targetType`) | 允许范围 | 写入与保护边界 |
 | --- | --- | --- |
-| `book_contract` | 书级阅读承诺、爽点节点、升级阶梯、关系主线、创作红线 | 走字段级 `before` 乐观校验与 `BookContractService.upsert`，自动触发爽点台账同步事件。 |
+| `book_goal` | 全书终局说明、故事格局规模与 7 项全书目标维度（支持来源 `author_locked` / `ai_suggested` / `open`） | 走字段级 `before` 乐观校验与 `Novel.bookGoalJson` 并发保护；写入前将旧全书目标归档为受保护的 `DirectorNextArtifact`（`type = "book_goal_revision"`），兼容尚未设定目标的老书。 |
+| `book_roadmap` | 全书发展路线的舞台演进模式、全书长期格局与阶段路线（保留已写早期阶段，收束或重排未写阶段） | 走 `beforeFingerprint` 乐观校验与 `StoryMacroPlan.updatedAt` 并发锁，仅更新 `constraintEngineJson.roadmap` 并保留 `mechanics` 与既有约束；写入前将旧路线归档至 `DirectorNextArtifact`（`type = "book_roadmap_revision"`）。 |
+| `book_contract` | 书级阅读承诺、爽点节点、升级阶梯、关系主线、创作红线（含 `[whole_book]` / `[stage:<stageId>]` 范围标签） | 走字段级 `before` 乐观校验与 `BookContractService.upsert`，自动触发爽点台账同步事件。 |
 | `character` | 角色定位、性格、背景、目标、秘密、底线、口吻等档案字段 | 禁止在此改名（引导使用「修改姓名」安全流程）；走事务乐观锁、RAG 重建索引与 `character:changed` 事件。 |
-| `volume` | 分卷标题、摘要、主承诺、升级方式、成长、高潮、下卷钩子 | 走活动规划版本与 `VolumePlan` 乐观锁、`syncVolumeArc` 及派生大纲刷新。 |
+| `volume` | 分卷标题、摘要、主承诺、升级方式、成长、高潮、下卷钩子 | 走活动规划版本与 `VolumePlan` 乐观锁、`syncVolumeArc` 及派生大纲刷新；覆盖前自动保存一份 `status = "frozen"` 的旧版 `VolumePlanVersion` 快照以支持回看与恢复。 |
 | `chapter_plan` | 单章的标题、摘要、作用、任务单和避坑要求 | 已写章必须先展示正文影响。确认时核对预览对应的正文版本。采纳只写章纲，正文由作者另行审阅。 |
 | `world` | 作品绑定世界观（`NovelWorld`，若仅绑定共享库世界 `World` 则自动派生为本书独立的 `NovelWorld` 副本，不改动共享库世界）的名称、概述、世界定位、基调氛围、核心冲突、核心规则 | 走字段级乐观校验与内容快照条件更新（兼容历史 SQLite `CURRENT_TIMESTAMP` 档案并保留真实 409 冲突保护）；先解析 `structuredDataJson` 再同步更新 `bindingContractJson`；当修改 `summary`/`identity`/`coreConflict`/`rulesSummary` 时，同事务原子清空 `NovelWorld.storySliceJson`、`storySliceDigest` 与 `Novel.storyWorldSliceJson`，防止旧开篇切片范围残留。 |
 | `world_force` | 在作品世界观中新增（`action: add`）或调整（`action: update`）势力/组织条目 | 直接写入 `structuredDataJson.forces` 并同步更新 `storySliceJson.activeForces` 与 `bindingContractJson`，世界设定页、势力图谱与写章上下文立即可见。 |
@@ -54,7 +56,7 @@
 
 ### 服务端权威基线、安全边界排队与已写正文保护
 
-- Prompt 资产 `novel.director.book_edit_agent@v2` 只输出目标 ID、`after` 与 `reason`，并在快照包含全书目标时主动守卫作者已锁定条目；所有 `before` 值、实体名称与章节序号均由服务端基于实时快照（`loadBookEditSnapshot`）权威计算，过滤无效 ID 与无变化项。
+- Prompt 资产 `novel.director.book_edit_agent@v4` 只输出目标 ID、`after` 与 `reason`，并在快照包含全书目标时主动守卫作者已锁定条目；所有 `before` 值、实体名称与章节序号均由服务端基于实时快照（`loadBookEditSnapshot`）权威计算，过滤无效 ID 与无变化项。
 - 作者可从 `writtenChapterImpacts` 查看已写章节受哪些调整影响，并通过 `POST /book-edit-agent/prose-review` 进入逐段审阅。预览后新增、替换或修改了相关正文时，重新预览后才能采纳章纲变更。
 - 批量应用在同一事务核对所选基线、写入资料并保存采纳回执。章纲改动后，受影响的旧任务单和场景卡须重新准备。作者明确采纳过的任务单在重新准备时保留，场景卡按当前章纲更新。
 - 审阅已保存正文时，可以参考新版章纲。审阅仍核对原执行回执的任务单和场景卡。开始写作仍须校验执行资料与当前章纲是否一致。
@@ -63,7 +65,7 @@
 ### 跨阶段影响预览、归属分级与部分采纳重评估（Issue #415 阶段 2）
 
 - **操作级元数据**：`BookEditOperation` 扩展可选字段 `scopeClass`（`author_explicit` 作者明确要求 / `ai_provisional` AI 暂定衔接 / `opening_local` 开篇局部 / `book_boundary` 全书边界）、`impactBasis`、`dependsOn`、`recommendedAction`（`apply` / `optional` / `preserve` / `review_prose`）、`preservedItems` 与 `stageRefs`；方案级扩展 `stageScopeMode`、`preservedSummary` 与 `dependencyWarnings`。
-- **AI 语义判断 + 服务端权威校验**：由 `novel.director.book_edit_agent@v2` 结构化判断归属、依赖与保留项；`planImpactResolver.ts` 在服务端映射并去环 `dependsOn`、从 `StoryMacroPlan` 权威注入 `stageScopeMode`（保护 `fixed_stage` 不被擅自扩图、`expanding` 不把开篇误当全书禁令、`episodic` 保持核心主舞台稳定），并自动在 `preservedSummary` 显式列出已写正文默认保留与未触动的终局方向。
+- **AI 语义判断 + 服务端权威校验**：由 `novel.director.book_edit_agent@v4` 结构化判断归属、依赖与保留项；`planImpactResolver.ts` 在服务端映射并去环 `dependsOn`、从 `StoryMacroPlan` 权威注入 `stageScopeMode`（保护 `fixed_stage` 不被擅自扩图、`expanding` 不把开篇误当全书禁令、`episodic` 保持核心主舞台稳定），并自动在 `preservedSummary` 显式列出已写正文默认保留与未触动的终局方向。
 - **部分采纳重评估**：前端方案卡支持「采用推荐方案 / 全选 / 取消勾选」，实时检查勾选组合的缺失前置依赖并提供一键补选；服务端 `applyPlan.ts` 在部分采纳落盘后重新调用 `reevaluateBookEditPlanDependencies` 更新剩余操作的依赖状态（区分 `ready_after_partial_apply` 与 `missing_upstream`）。预览与取消操作不修改任何数据库资产。
 
 ### 持久纠偏指令注入点
@@ -84,7 +86,7 @@
 ## 相关模块
 
 - `shared/types/director/bookEditAgent.ts`：修改操作、方案、纠偏指令与接口契约。
-- `server/src/prompting/prompts/novel/director/bookEditAgent.prompt.ts`：`novel.director.book_edit_agent@v2` 结构化规划提示词。
+- `server/src/prompting/prompts/novel/director/bookEditAgent.prompt.ts`：`novel.director.book_edit_agent@v4` 结构化规划提示词。
 - `server/src/services/novel/steering/bookSteeringDirectives.ts`：持久创作纠偏指令的领域持久化与中英文 Prompt 格式化（由 `services/` 与 `app/` 单向依赖，避免反向耦合）。
 - `server/src/app/director/bookEditAgent/`：快照构建、方案校验、事务执行器、按需查证工具、安全边界队列与路由。
 - `server/src/app/director/productionKernel/composition/contexts.ts`、`server/src/services/novel/chapterWritingGraph.ts`、`server/src/services/novel/volume/generation/chapterPrompt.ts`：纠偏指令注入点。

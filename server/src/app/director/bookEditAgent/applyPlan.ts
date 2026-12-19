@@ -44,6 +44,13 @@ import {
   formatWorldForceBeforeSummary,
 } from "./snapshot";
 import {
+  applyBookGoalOps,
+  applyBookRoadmapOps,
+  archiveVolumePlanVersionBeforeBookEdit,
+  type BookGoalOp,
+  type BookRoadmapOp,
+} from "./executors/bookGoalExecutor";
+import {
   applyPayoffLedgerOps,
   applyResourceLedgerOps,
   type PayoffLedgerOp,
@@ -234,6 +241,7 @@ async function applyVolumeOps(
   await assertOutlineWorkspaceWriteForBookEdit(tx, novelId, document);
   snapshot.derivedOutline = document.derivedOutline;
   snapshot.derivedStructuredOutline = document.derivedStructuredOutline;
+  await archiveVolumePlanVersionBeforeBookEdit(novelId, version, tx);
   const saved = await tx.volumePlanVersion.updateMany({
     where: { id: version.id, novelId, status: "active", contentJson: version.contentJson },
     data: { contentJson: JSON.stringify(snapshot) },
@@ -979,6 +987,8 @@ async function applyOperationSet(params: {
       }
     }
 
+    await applyBookGoalOps(novelId, materials.filter((op): op is BookGoalOp => op.targetType === "book_goal"), tx);
+    await applyBookRoadmapOps(novelId, materials.filter((op): op is BookRoadmapOp => op.targetType === "book_roadmap"), tx);
     const contract = await applyBookContractOps(novelId, materials.filter((op): op is BookContractOp => op.targetType === "book_contract"), tx);
     const edited = await applyCharacterOps(novelId, materials.filter((op): op is CharacterOp => op.targetType === "character"), tx);
     const created = await applyCharacterCreateOps(novelId, materials.filter((op): op is CharacterCreateOp => op.targetType === "character_create"), tx);

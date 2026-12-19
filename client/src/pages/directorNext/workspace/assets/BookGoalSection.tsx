@@ -63,6 +63,8 @@ export function BookGoalSection({
   const queryClient = useQueryClient();
 
   const [editing, setEditing] = useState(false);
+  const [adjustingDirection, setAdjustingDirection] = useState(false);
+  const [directionInput, setDirectionInput] = useState("");
   const [confirmedGoal, setConfirmedGoal] = useState<BookGoal | null | undefined>(undefined);
   const effectiveBookGoal = confirmedGoal !== undefined ? confirmedGoal : bookGoal;
   const [draft, setDraft] = useState<BookGoal>(() => (
@@ -258,6 +260,45 @@ export function BookGoalSection({
     saveMutation.mutate(hasBookGoalContent(normalized) ? normalized : null);
   };
 
+  const buildDraftHandoffPrompt = (goalDraft: BookGoal): string => {
+    const lines: string[] = [];
+    if (goalDraft.authorStatement.trim()) {
+      lines.push(goalDraft.authorStatement.trim());
+    }
+    if (goalDraft.scaleLabel.trim()) {
+      lines.push(joinLabel(uiI18n.t("bookOverview.bookGoalScaleLabel", { ns: "directorNext" }), goalDraft.scaleLabel.trim(), writingLanguage));
+    }
+    for (const key of BOOK_GOAL_ITEM_KEYS) {
+      const item = goalDraft.items.find((entry) => entry.key === key);
+      if (item?.value.trim()) {
+        lines.push(joinLabel(
+          uiI18n.t(`bookOverview.bookGoalItem_${key}`, { ns: "directorNext" }),
+          item.value.trim(),
+          writingLanguage,
+        ));
+      }
+    }
+    const summary = lines.join("\n");
+    if (!summary) {
+      return uiI18n.t("bookOverview.adjustDirectionPrompt", { ns: "directorNext" });
+    }
+    return uiI18n.t("bookOverview.adjustDirectionPromptWithInput", {
+      ns: "directorNext",
+      input: summary,
+    });
+  };
+
+  const handleHandoffDirection = () => {
+    if (!onHandoffToBookEdit) return;
+    const trimmed = directionInput.trim();
+    const prompt = trimmed
+      ? uiI18n.t("bookOverview.adjustDirectionPromptWithInput", { ns: "directorNext", input: trimmed })
+      : uiI18n.t("bookOverview.adjustDirectionPrompt", { ns: "directorNext" });
+    setAdjustingDirection(false);
+    setDirectionInput("");
+    onHandoffToBookEdit(prompt);
+  };
+
   return (
     <section className="space-y-4 border-t border-border/50 pt-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -314,7 +355,13 @@ export function BookGoalSection({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => onHandoffToBookEdit(uiI18n.t("bookOverview.adjustDirectionPrompt", { ns: "directorNext" }))}
+                onClick={() => {
+                  if (editing) {
+                    onHandoffToBookEdit(buildDraftHandoffPrompt(draft));
+                  } else {
+                    setAdjustingDirection((prev) => !prev);
+                  }
+                }}
               >
                 <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
                 {uiI18n.t("bookOverview.adjustDirectionCta", { ns: "directorNext" })}
@@ -323,6 +370,72 @@ export function BookGoalSection({
           </div>
         ) : null}
       </div>
+
+      {adjustingDirection && !editing && !preview && onHandoffToBookEdit ? (
+        <div className="space-y-3 rounded-xl bg-muted/25 px-4 py-3.5">
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-foreground">
+              {uiI18n.t("bookOverview.adjustDirectionTitle", { ns: "directorNext" })}
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">
+              {uiI18n.t("bookOverview.adjustDirectionHint", { ns: "directorNext" })}
+            </p>
+          </div>
+          <textarea
+            rows={3}
+            value={directionInput}
+            onChange={(event) => setDirectionInput(event.target.value)}
+            placeholder={uiI18n.t("bookOverview.adjustDirectionInputPlaceholder", { ns: "directorNext" })}
+            className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm leading-6 text-foreground placeholder:text-muted-foreground"
+          />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={isMutating}
+              onClick={() => {
+                setAdjustingDirection(false);
+                setDirectionInput("");
+              }}
+            >
+              {uiI18n.t("bookOverview.cancelEdit", { ns: "directorNext" })}
+            </Button>
+            {directionInput.trim() ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={isMutating}
+                onClick={() => {
+                  const statement = directionInput.trim();
+                  const base = displayGoal ?? createEmptyBookGoal();
+                  setDraft({
+                    ...base,
+                    authorStatement: statement,
+                    authorStatementSource: "author_locked",
+                  });
+                  setStatementOrigin("author");
+                  setAdjustingDirection(false);
+                  setEditing(true);
+                }}
+              >
+                <Wand2 className="mr-1.5 size-3.5" aria-hidden="true" />
+                {uiI18n.t("bookOverview.bookGoalOrganizeCta", { ns: "directorNext" })}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              disabled={isMutating}
+              onClick={handleHandoffDirection}
+            >
+              <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
+              {uiI18n.t("bookOverview.adjustDirectionPreviewCta", { ns: "directorNext" })}
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {errorMessage ? (
         <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3.5 py-2.5 text-xs text-destructive">
@@ -534,6 +647,18 @@ export function BookGoalSection({
               >
                 {uiI18n.t("bookOverview.cancelEdit", { ns: "directorNext" })}
               </Button>
+              {onHandoffToBookEdit && hasBookGoalContent(draft) ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isMutating}
+                  onClick={() => onHandoffToBookEdit(buildDraftHandoffPrompt(draft))}
+                >
+                  <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
+                  {uiI18n.t("bookOverview.adjustDirectionDraftPreviewCta", { ns: "directorNext" })}
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 size="sm"
