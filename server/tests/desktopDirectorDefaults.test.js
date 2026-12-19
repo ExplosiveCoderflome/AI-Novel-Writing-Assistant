@@ -8,7 +8,7 @@ const ts = require("typescript-legacy");
 const source = fs.readFileSync(path.resolve(__dirname, "../../desktop/src/runtime/server.ts"), "utf8");
 const compiled = ts.transpileModule(source, {compilerOptions: {module: ts.ModuleKind.CommonJS}}).outputText;
 
-function launchEnvironment(mode, environment) {
+function launchEnvironment(mode, environment, lanAccessEnabled, clientDistDir) {
   let launched;
   const launch = (_entry, _args, options) => {
     launched = options.env;
@@ -30,7 +30,10 @@ function launchEnvironment(mode, environment) {
       return require(name);
     },
   };
-  vm.runInNewContext(`${compiled}\nstart${mode}ManagedServer(3210);`, sandbox);
+  const args = ["3210"];
+  if (lanAccessEnabled !== undefined || clientDistDir !== undefined) args.push(String(lanAccessEnabled === true));
+  if (clientDistDir !== undefined) args.push(JSON.stringify(clientDistDir));
+  vm.runInNewContext(`${compiled}\nstart${mode}ManagedServer(${args.join(", ")});`, sandbox);
   return launched;
 }
 
@@ -48,5 +51,12 @@ for (const mode of ["Workspace", "Packaged"]) {
     for (const flag of ["false", "0", "true", "1"]) {
       assert.equal(launchEnvironment(mode, {DIRECTOR_NEXT_ENABLED: flag}).DIRECTOR_NEXT_ENABLED, flag);
     }
+  });
+
+  test(`${mode} desktop opts into LAN binding and packaged Web client forwarding`, () => {
+    const env = launchEnvironment(mode, {}, true, "isolated-client-dist");
+    assert.equal(env.HOST, "0.0.0.0");
+    assert.equal(env.ALLOW_LAN, "true");
+    assert.equal(env.AI_NOVEL_CLIENT_DIST_DIR, "isolated-client-dist");
   });
 }

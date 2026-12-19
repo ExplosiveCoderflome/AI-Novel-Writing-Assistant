@@ -54,6 +54,8 @@ contextBridge.exposeInMainWorld("__AI_NOVEL_DESKTOP__", {
     ipcRenderer.send("desktop:app-shell-ready");
   },
   getUpdaterSnapshot: () => ipcRenderer.invoke("desktop:get-updater-snapshot"),
+  getLanAccessSnapshot: () => ipcRenderer.invoke("desktop:get-lan-access-snapshot"),
+  setLanAccessEnabled: (enabled: boolean) => ipcRenderer.invoke("desktop:set-lan-access-enabled", enabled),
   subscribeUpdaterStatus: (listener: (snapshot: unknown) => void) => {
     const wrappedListener = (_event: unknown, snapshot: unknown) => {
       listener(snapshot);

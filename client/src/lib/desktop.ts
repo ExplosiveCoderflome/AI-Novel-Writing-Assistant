@@ -83,6 +83,15 @@ export interface DesktopDataBackupImportResult {
   sourcePath?: string;
 }
 
+export interface DesktopLanAccessSnapshot {
+  supported: boolean;
+  enabled: boolean;
+  running: boolean;
+  restartRequired: boolean;
+  url: string | null;
+  accessToken: string | null;
+}
+
 const DEFAULT_BOOTSTRAP_SNAPSHOT: DesktopBootstrapSnapshot = {
   state: "launching",
   stage: "launching",
@@ -172,6 +181,14 @@ export async function importDesktopDataBackup(): Promise<DesktopDataBackupImport
 
 export async function openDesktopDataBackupDirectory(): Promise<void> {
   await getDesktopBridge()?.openDataBackupDirectory?.();
+}
+
+export async function getDesktopLanAccessSnapshot(): Promise<DesktopLanAccessSnapshot | null> {
+  return getDesktopBridge()?.getLanAccessSnapshot?.() ?? null;
+}
+
+export async function setDesktopLanAccessEnabled(enabled: boolean): Promise<DesktopLanAccessSnapshot | null> {
+  return getDesktopBridge()?.setLanAccessEnabled?.(enabled) ?? null;
 }
 
 export function useDesktopBootstrap(): DesktopBootstrapSnapshot {

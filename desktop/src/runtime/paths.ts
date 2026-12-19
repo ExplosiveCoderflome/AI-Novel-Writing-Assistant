@@ -104,6 +104,10 @@ export function resolveRendererIndexHtml(): string {
   return path.join(resolveDesktopResourcesDir(), "client", "dist", "index.html");
 }
 
+export function resolveRendererClientDistDir(): string {
+  return path.dirname(resolveRendererIndexHtml());
+}
+
 export function resolveDesktopWindowIcon(): string {
   if (process.env.AI_NOVEL_DESKTOP_ICON_PATH?.trim()) {
     return path.resolve(process.env.AI_NOVEL_DESKTOP_ICON_PATH.trim());

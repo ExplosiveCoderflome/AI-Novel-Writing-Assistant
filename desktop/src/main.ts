@@ -23,7 +23,7 @@ import {
   restoreDesktopDataBackupFromPath,
 } from "./runtime/dataBackup";
 import { appendDesktopLog, cleanupDesktopLogs, logDesktopError } from "./runtime/logging";
-import { resolveDesktopServerPort, startDesktopServer } from "./runtime/server";
+import { resolveDesktopServerPort, startDesktopServer, type DesktopServerHandle } from "./runtime/server";
 import { configureDesktopAccessToken } from "./runtime/access";
 import {
   isPortableDesktopRuntime,
@@ -32,6 +32,7 @@ import {
   resolveDesktopRuntimeConfig,
   resolveDesktopUpdateChannel,
   resolveDesktopWindowIcon,
+  resolveRendererClientDistDir,
   resolveRendererDevUrl,
   resolveRendererIndexHtml,
 } from "./runtime/paths";
@@ -50,6 +51,10 @@ import {
   MIN_WINDOW_WIDTH,
 } from "./runtime/preferences/windowState";
 import { createDesktopLocalePreference } from "./runtime/locale";
+import {
+  readDesktopLanAccessPreference,
+  writeDesktopLanAccessPreference,
+} from "./runtime/preferences/lanAccess";
 
 const APP_USER_MODEL_ID = "com.ai-novel.desktop";
 const LIGHT_WINDOW_BACKGROUND = "#ffffff";
@@ -85,6 +90,7 @@ function readActiveDisplayWorkAreas() {
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
 let stopServer: (() => Promise<void>) | null = null;
+let desktopServer: DesktopServerHandle | null = null;
 let updaterController: DesktopUpdaterController | null = null;
 let rendererReady = false;
 let appShellReady = false;
@@ -97,6 +103,19 @@ let initialUpdateCheckScheduled = false;
 function relaunchApp(extraArgs?: string[]): void {
   app.relaunch({ args: extraArgs ?? createSanitizedRelaunchArgs() });
   app.exit(0);
+}
+
+function getDesktopLanAccessSnapshot() {
+  const preference = readDesktopLanAccessPreference();
+  const running = desktopServer?.host === "0.0.0.0";
+  return {
+    supported: app.isPackaged,
+    enabled: preference.enabled,
+    running,
+    restartRequired: preference.enabled !== running,
+    url: running ? desktopServer?.lanUrl ?? null : null,
+    accessToken: running ? process.env.AI_NOVEL_ACCESS_TOKEN ?? null : null,
+  };
 }
 
 function appendBootstrapStage(stage: string, detail: string): void {
@@ -506,20 +525,36 @@ async function bootstrapDesktopApp(): Promise<void> {
     restoreDesktopDataBackupFromPath(pendingBackupRestorePath);
   }
 
-  const port = await resolveDesktopServerPort({ isPackaged: app.isPackaged });
+  const lanAccessPreference = readDesktopLanAccessPreference();
+  const port = await resolveDesktopServerPort({
+    isPackaged: app.isPackaged,
+    lanAccessEnabled: lanAccessPreference.enabled,
+  });
   mainWindow = createMainWindow(port);
   mainWindow.on("closed", () => {
     mainWindow = null;
     mainWindowShown = false;
   });
 
-  appendBootstrapStage("server-starting", `Starting desktop server on 127.0.0.1:${port}.`);
+  appendBootstrapStage(
+    "server-starting",
+    `Starting desktop server on ${lanAccessPreference.enabled ? "the local network" : "127.0.0.1"}:${port}.`,
+  );
   updateBootstrapProgress();
 
-  const server = await startDesktopServer({ isPackaged: app.isPackaged, port });
-  stopServer = server.stop;
+  const server = await startDesktopServer({
+    isPackaged: app.isPackaged,
+    port,
+    lanAccessEnabled: lanAccessPreference.enabled,
+    clientDistDir: resolveRendererClientDistDir(),
+  });
+  desktopServer = server;
+  stopServer = async () => {
+    await server.stop();
+    desktopServer = null;
+  };
   serverHealthy = true;
-  appendBootstrapStage("server-healthy", `Desktop server is healthy on 127.0.0.1:${server.port}.`);
+  appendBootstrapStage("server-healthy", `Desktop server is healthy on ${server.host}:${server.port}.`);
   updateBootstrapProgress();
 }
 
@@ -579,6 +614,14 @@ function registerDesktopIpcHandlers(): void {
   ipcMain.handle("desktop:get-updater-snapshot", () => desktopUpdaterStore.getSnapshot());
   ipcMain.handle("desktop:get-data-import-snapshot", () => getDesktopDataImportSnapshot());
   ipcMain.handle("desktop:get-data-backup-snapshot", () => getDesktopDataBackupSnapshot());
+  ipcMain.handle("desktop:get-lan-access-snapshot", () => getDesktopLanAccessSnapshot());
+  ipcMain.handle("desktop:set-lan-access-enabled", (_event, enabled: unknown) => {
+    if (typeof enabled !== "boolean") {
+      throw new Error("局域网访问开关无效。");
+    }
+    writeDesktopLanAccessPreference({ enabled });
+    return getDesktopLanAccessSnapshot();
+  });
   ipcMain.handle("desktop:open-data-backup-directory", () => {
     const dir = resolveDesktopFullBackupRoot();
     fs.mkdirSync(dir, { recursive: true });
