@@ -22,11 +22,12 @@ import zhValidation from "./locales/zh-CN/validation.ts";
 import enValidation from "./locales/en/validation.ts";
 import zhFeatures from "./locales/zh-CN/features/index.ts";
 import enFeatures from "./locales/en/features/index.ts";
+import type { UiLocale } from "./localeCatalog.ts";
 
 type TranslationShape<T> = { [K in keyof T]: T[K] extends string ? string : TranslationShape<T[K]> };
 
 const chinese = {authorFeedback: zhAuthorFeedback, serviceErrors: zhServiceErrors, interaction: zhInteraction, common: zhCommon, navigation: zhNavigation, settings: zhSettings, bootstrap: zhBootstrap, errors: zhErrors, desktop: zhDesktop, home: zhHome, validation: zhValidation, ...zhFeatures} as const;
 const english = {authorFeedback: enAuthorFeedback, serviceErrors: enServiceErrors, interaction: enInteraction, common: enCommon, navigation: enNavigation, settings: enSettings, bootstrap: enBootstrap, errors: enErrors, desktop: enDesktop, home: enHome, validation: enValidation, ...enFeatures} as const satisfies TranslationShape<typeof chinese>;
 
-export const resources = {"zh-CN": chinese, en: english} as const;
+export const resources = {"zh-CN": chinese, en: english} as const satisfies Record<UiLocale, TranslationShape<typeof chinese>>;
 export type UiNamespace = keyof typeof chinese;

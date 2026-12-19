@@ -1,11 +1,6 @@
 import { Languages } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getLocale, setLocale, SUPPORTED_LOCALES, useTranslation, type UiLocale } from "@/i18n";
-
-const LANGUAGE_LABELS: Record<UiLocale, string> = {
-  "zh-CN": "简体中文",
-  en: "English",
-};
+import { getLocale, getLocaleLabel, setLocale, SUPPORTED_LOCALES, useTranslation, type UiLocale } from "@/i18n";
 
 export default function LanguageSelect({compact = false}: {compact?: boolean}) {
   const {t} = useTranslation("settings");
@@ -22,12 +17,12 @@ export default function LanguageSelect({compact = false}: {compact?: boolean}) {
       >
         <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
           <Languages className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <SelectValue>{LANGUAGE_LABELS[currentLocale]}</SelectValue>
+          <SelectValue>{getLocaleLabel(currentLocale)}</SelectValue>
         </span>
       </SelectTrigger>
       <SelectContent align="end" className="min-w-[136px]">
         {SUPPORTED_LOCALES.map(locale => (
-          <SelectItem key={locale} value={locale} lang={locale}>{LANGUAGE_LABELS[locale]}</SelectItem>
+          <SelectItem key={locale} value={locale} lang={locale}>{getLocaleLabel(locale)}</SelectItem>
         ))}
       </SelectContent>
     </Select>

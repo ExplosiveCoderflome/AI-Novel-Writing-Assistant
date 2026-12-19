@@ -22,13 +22,13 @@ interface Window {
     appVersion?: string;
     isPortable?: boolean;
     updateChannel?: string;
-    uiLocale?: "zh-CN" | "en";
+    uiLocale?: import("./i18n/locale").UiLocale;
     uiFontSize?: import("./components/theme/uiFontSize").UiFontSize;
   };
   __AI_NOVEL_DESKTOP__?: {
     getDismissedOnboardingTips?: () => Promise<string[]>;
     dismissOnboardingTip?: (storageKey: string) => Promise<string[]>;
-    setUiLocale?: (locale: "zh-CN" | "en") => Promise<boolean>;
+    setUiLocale?: (locale: import("./i18n/locale").UiLocale) => Promise<boolean>;
     setUiFontSize?: (size: import("./components/theme/uiFontSize").UiFontSize) => Promise<boolean>;
     getBootstrapSnapshot?: () => Promise<{
       state: "launching" | "starting-server" | "loading-ui" | "ready" | "error";
