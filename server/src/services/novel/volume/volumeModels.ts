@@ -2,6 +2,7 @@ import type { VolumeChapterListProgress } from "@ai-novel/shared/types/volumePla
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ChapterTaskSheetQualityMode, ChapterTaskSheetQualityGateResult, AiChapterTaskSheetQualityAssessment } from "@ai-novel/shared/types/chapterTaskSheetQuality";
 import type { DirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
+import type { BookGoal } from "@ai-novel/shared/types/director/bookGoal";
 import type { CreativeCarryoverContract } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type {
   VolumeChapterListGenerationMode,
@@ -60,6 +61,7 @@ export interface VolumeWorkspace {
 export interface VolumeGenerationNovel {
   confirmedCast?: import("@ai-novel/shared/types/director/castReview/discussion").ConfirmedCastMember[];
   creativeCarryoverContract?: CreativeCarryoverContract | null;
+  bookGoal?: BookGoal | null;
   writingLanguage?: WritingLanguage;
   title: string;
   description: string | null;

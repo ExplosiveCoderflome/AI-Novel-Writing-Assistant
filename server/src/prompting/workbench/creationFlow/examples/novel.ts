@@ -104,7 +104,7 @@ export const novelExamples: Record<string, unknown> = {
     snapshotText: "〈本书现有进度与创作资料〉", history: [],
     requestText: "核对第一章藏起的钥匙是否与后面的情节一致。",
   },
-  "novel.director.book_edit_agent@v1": {
+  "novel.director.book_edit_agent@v2": {
     snapshotText: "〈本书现有进度与创作资料〉", researchContext: "〈核对后的章节事实〉", history: [],
     requestText: "把钥匙的伏笔安排进下一章，保留已经写完的正文。",
   },
@@ -214,7 +214,7 @@ export const novelExamples: Record<string, unknown> = {
     },
   },
   "novel.director.manual_edit_impact@v1": { editInventory: { changedChapters: [{ chapterId: "〈章节编号〉", relatedArtifactIds: ["〈关联产物编号〉"] }] } },
-  "novel.story_macro.field_regeneration@v1": {
+  "novel.story_macro.field_regeneration@v2": {
     field: "expanded_premise",
     storyInput: "〈故事输入〉",
     expansion: {

@@ -2,7 +2,10 @@ import { chapterInspection, type FinalFinding } from "@ai-novel/shared/types/dir
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
-import { finalInspectionPrompt } from "../../../prompting/prompts/novel/finalReview/inspection.prompt";
+import {
+  buildFinalInspectionContextBlocks,
+  finalInspectionPrompt,
+} from "../../../prompting/prompts/novel/finalReview/inspection.prompt";
 import type { RunContract } from "../../../modules/director";
 import { readFinalChapter } from "./manuscript";
 
@@ -28,9 +31,11 @@ export function anchorFinalFindings(findings: FinalFinding[], paragraphs: Record
 async function inspect(novelId: string, chapterId: string, sourceHash: string) {
   const chapter = await readFinalChapter(prisma, novelId, chapterId, sourceHash);
   if (chapter.findings) return chapter.findings;
+  const contextBlocks = buildFinalInspectionContextBlocks(chapter.book.bookGoalRaw, chapter.book.writingLanguage);
   const response = await runStructuredPrompt({
     asset: finalInspectionPrompt,
     promptInput: chapter.input,
+    ...(contextBlocks.length > 0 ? { contextBlocks } : {}),
     options: finalModelOptions(novelId, chapterId, chapter.book.contract),
   });
   const report = chapterInspection.parse(response.output);

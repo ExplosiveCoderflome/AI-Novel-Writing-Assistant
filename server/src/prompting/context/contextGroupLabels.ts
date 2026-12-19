@@ -32,6 +32,8 @@ const CONTEXT_GROUP_LABELS: Record<string, string> = {
   short_story_plan: "短篇计划",
   short_story_continuity: "短篇连续性",
   book_style: "本书写法",
+  book_goal: "全书目标",
+  whole_book_direction: "全书方向与路线",
   book_contract: "书级合约",
   chapter_boundary: "章节边界",
   chapter_mission: "章节任务",

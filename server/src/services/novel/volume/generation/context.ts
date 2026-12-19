@@ -4,6 +4,7 @@ import type {StoryMacroPlanService} from "../../storyMacro/StoryMacroPlanService
 import type {VolumeGenerationNovel,VolumeWorkspace} from "../volumeModels";
 import {buildStoryModePromptBlock,normalizeStoryModeOutput} from "../../../storyMode/storyModeProfile";
 import { buildDirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
+import { parseBookGoalJson } from "@ai-novel/shared/types/director/bookGoal";
 import { parseAdoptedAdaptationCarryoverContract } from "@ai-novel/shared/types/creativeCarryoverContract";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 type StoryMacroPlanResult=Awaited<ReturnType<StoryMacroPlanService["getPlan"]>>|null;
@@ -26,6 +27,7 @@ export async function loadGenerationContext(params: {
         writingLanguage: true,
         writingMode: true,
         creativeCarryoverContractJson: true,
+        bookGoalJson: true,
         description: true,
         targetAudience: true,
         bookSellingPoint: true,
@@ -84,12 +86,13 @@ export async function loadGenerationContext(params: {
     throw new Error("小说不存在。");
   }
 
-  const { writingMode, creativeCarryoverContractJson, ...novelFields } = rawNovel;
+  const { writingMode, creativeCarryoverContractJson, bookGoalJson, ...novelFields } = rawNovel;
   const novel: VolumeGenerationNovel = {
     ...novelFields,
     creativeCarryoverContract: writingMode === "continuation"
       ? null
       : parseAdoptedAdaptationCarryoverContract(creativeCarryoverContractJson),
+    bookGoal: parseBookGoalJson(bookGoalJson),
     writingLanguage: normalizeWritingLanguage(rawNovel.writingLanguage),
     completionProfile: buildDirectorCompletionProfile(rawNovel.estimatedChapterCount ?? 80),
     storyModePromptBlock: buildStoryModePromptBlock({

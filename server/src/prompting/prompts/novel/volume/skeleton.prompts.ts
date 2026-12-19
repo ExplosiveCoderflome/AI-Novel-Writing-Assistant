@@ -48,14 +48,14 @@ export function createVolumeSkeletonPrompt(
 > {
   return {
     id: "novel.volume.skeleton",
-    version: "v4",
+    version: "v5",
     taskType: "planner",
     mode: "structured",
     language: "zh",
     contextPolicy: {
       maxTokensBudget: NOVEL_PROMPT_BUDGETS.volumeSkeleton,
       requiredGroups: ["book_contract", "strategy_context", "chapter_budget"],
-      preferredGroups: ["macro_constraints", "existing_volume_window", "guidance"],
+      preferredGroups: ["book_goal", "whole_book_direction", "macro_constraints", "existing_volume_window", "guidance"],
     },
     outputSchema: createBookVolumeSkeletonSchema(targetVolumeCount),
     render: (_input, context) => [
@@ -88,6 +88,7 @@ export function createVolumeSkeletonPrompt(
         "6. 如果目标卷数为 3-4 卷，必须体现清晰三幕式或四段式结构，不能压成开局卷加结局卷。",
         "7. 如果目标卷数为 12 卷以上，必须体现卖点轮换、压力源轮换和阶段兑现密度，避免多卷只重复同一种升级。",
         "8. 当书级合约标注为紧凑全书时，最后一卷就是全书终局卷：必须解决主冲突、兑现核心回报并完成主题落点；nextVolumeHook 只能保留余味，不能开启必须续写的新主线。",
+        "9. 如果上下文包含全书目标（book_goal），全书分卷骨架的阶段递进必须服务作者已锁定（[author_locked]）的全书目标：最后 1-2 卷的 mainPromise、protagonistChange 与 climax 必须落实作者锁定的终局状态、核心对决、世界边界与必兑现看点，全书不得落入 avoid 明确不要走的方向；若作者锁定了固定舞台或克制规模，严禁擅自扩写新地图或强行登顶。[ai_suggested] 条目仅作可调整参考，未列出的留白维度不作为硬约束。",
         "",
         "【节奏要求】",
         "1. 第一卷必须承担强开书职能，快速建立主卖点、核心困境和追更理由。",

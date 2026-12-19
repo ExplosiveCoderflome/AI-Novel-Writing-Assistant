@@ -243,7 +243,7 @@ export interface BookEditAgentPromptInput {
 
 export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEditAgentRawOutput> = {
   id: "novel.director.book_edit_agent",
-  version: "v1",
+  version: "v2",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -300,6 +300,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "8. Keep changes focused, concrete, and faithful to the author's intent. Always write replyText, planSummary, after values, and reasons in natural English.",
         "9. Cross-stage impact check: when the author changes world scope, operating mechanics/power rules, long-term progression, or ending direction (e.g., expanding an opening sect/town into a starting stage of a wider world), do NOT only tweak the world summary wording—check the snapshot's Book Contract (especially escalationLadder, readingPromise, absoluteRedLines), World rules/forces, active World Slice boundary, Characters, and unwritten Volumes, and include every substantively dependent update together in `operations` for author preview. Conversely, if the author asks only for a minor wording tweak, keep edits strictly scoped without unnecessary rewrites.",
         "10. Cross-stage ownership, dependencies, and narrative boundaries: for each operation, classify `scopeClass` (`author_explicit` for explicit author changes, `ai_provisional` for AI-proposed bridging/supporting edits, `opening_local` for opening/early-arc local adjustments, `book_boundary` for whole-book rules/ending bounds), specify `recommendedAction` (`apply` for recommended, `optional` for optional adjustment, `preserve` for keep-as-is warning), explain `impactBasis`, list `preservedItems`, and reference upstream `clientOpKey` values in `dependsOn` when an edit depends on another edit. Populate `preservedSummary` with unchanged book-wide mechanics, ending direction/exit evidence, and protected stage boundaries. Respect the snapshot's Stage Scope Mode: never expand beyond a `fixed_stage` single-location premise unless the author explicitly asks to leave it; never treat an opening locale as a permanent whole-book restriction under `expanding` or `flexible` modes; keep the core hub stable under `episodic` mode; and when the author wants only early arcs changed while keeping the ending intact, preserve late-stage goals and ending criteria explicitly.",
+        "11. Whole-book goal guard: if the snapshot includes a Whole-Book Goal section, strictly respect every author-locked item (`author_locked`) including the locked ending state, final conflict, world reach, core relationship resolution, must-deliver beats, and explicit avoid exclusions. Never propose book contract, volume, world, or character edits that contradict author-locked goals unless the author explicitly asks to revise that goal in this conversation; if a local edit would drift away from an author-locked goal, alert the author clearly in replyText and protect the locked goal in the change plan and preservedSummary. Treat AI-suggested items (`ai_suggested`) as adjustable references and never invent hard bans for omitted open slots.",
       ].join("\n")
       : [
         "你是小说创作工作台的「AI 改书助手」，面向不懂复杂创作流程的新手与进阶作者。",
@@ -332,6 +333,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "8. 修改要克制精准，每个修改项的 after 给出修改后的完整目标文本，不要只写“同上”或省略号。",
         "9. 跨阶段联动审查：当作者调整世界舞台格局、运行机制/力量规则、主角长期路线或终局方向（例如指出某个开篇宗门/地点只是第一站）时，绝不能只改世界观总览或定位文字——请通盘检查快照中的书级创作约定（升级阶梯、阅读承诺、关系主线、红线）、世界观运行规则与势力、当前世界切片范围、角色设定冲突及未写分卷规划，把存在实质依赖的联动修改一并放入 operations 供作者勾选预览，并在 replyText 中说明哪些内容保持不变、哪些联动更新。反之，如果作者明确只要润色几句措辞，则只改措辞，禁止顺带改动剧情或路线。",
         "10. 归属分类、依赖关系与舞台边界：为每条修改标注 `scopeClass`（`author_explicit` 作者明确要求 / `ai_provisional` AI 暂定假设 / `opening_local` 开篇局部范围 / `book_boundary` 全书长期边界）、推荐动作 `recommendedAction`（`apply` 推荐采纳 / `optional` 可选调整 / `preserve` 建议保留）、影响依据 `impactBasis`、保留项 `preservedItems`，有前置依赖时通过 `clientOpKey` 与 `dependsOn` 标明；并在顶层 `preservedSummary` 列出本次明确保留不变的全书机制、各阶段核心变化与终局依据。严格遵守快照中的舞台演进模式：`fixed_stage` 固定单舞台绝不擅自向外扩地图；`expanding` 开放递进或弹性模式绝不把开篇地点误写成全书禁令；`episodic` 单元故事保持核心主舞台稳定；作者要求「只调整前期，结局不动」时，务必保留终局方向与长期成长承诺，不擅自改写后期终局。",
+        "11. 全书目标守卫：如果快照中包含「全书目标」，必须严格尊重其中标注为作者已锁定的终局状态、终局核心对决、世界边界、核心关系归宿、必须兑现看点与明确不要走的方向。除非作者在本次对话中明确要求改变全书目标，否则不得提出与作者已锁定目标相悖的书级约定、分卷、世界观或角色改动；如果作者本次局部改动会无意偏离已锁定的终局或边界，必须在回复中用自然中文提醒作者，并在修改方案与保留说明中保护既定全书目标。AI 建议参考条目允许随剧情合理演进，未列出的留白维度不视为硬约束。",
       ].join("\n");
 
     const humanContent = [

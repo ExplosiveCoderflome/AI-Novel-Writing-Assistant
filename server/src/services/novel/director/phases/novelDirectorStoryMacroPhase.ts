@@ -1,5 +1,8 @@
+import { parseBookGoalJson } from "@ai-novel/shared/types/director/bookGoal";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type { DirectorConfirmRequest } from "@ai-novel/shared/types/novelDirector";
 import type { StoryMacroPlan } from "@ai-novel/shared/types/storyMacro";
+import { prisma } from "../../../../db/prisma";
 import { BookContractGenerationService } from "../../bookContract";
 import { BookContractService } from "../../BookContractService";
 import { StoryMacroPlanService } from "../../storyMacro/StoryMacroPlanService";
@@ -93,6 +96,12 @@ export async function runDirectorBookContractPhase(input: {
     callbacks,
     run: async () => {
       const bookSpec = toBookSpec(request.candidate, request.idea, request.estimatedChapterCount);
+      const novelMeta = await prisma.novel.findUnique({
+        where: { id: novelId },
+        select: { bookGoalJson: true, writingLanguage: true },
+      });
+      const bookGoal = parseBookGoalJson(novelMeta?.bookGoalJson);
+      const writingLanguage = normalizeWritingLanguage(novelMeta?.writingLanguage ?? request.writingLanguage);
       return new BookContractGenerationService().generate({
         taskId,
         novelId,
@@ -105,6 +114,8 @@ export async function runDirectorBookContractPhase(input: {
           candidate: request.candidate,
           storyMacroPlan: hydratedStoryMacroPlan,
           targetChapterCount: request.estimatedChapterCount ?? bookSpec.targetChapterCount,
+          bookGoal,
+          writingLanguage,
         },
       });
     },
