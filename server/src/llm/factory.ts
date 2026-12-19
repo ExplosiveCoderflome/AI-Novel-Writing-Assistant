@@ -62,6 +62,7 @@ interface LLMOptions {
   timeoutMs?: number;
   reasoningEnabled?: boolean;
   reasoningEffort?: ReasoningEffort | null;
+  minimizeRequiredThinking?: boolean;
   executionMode?: StructuredExecutionMode;
   structuredStrategy?: StructuredOutputStrategy;
   requestProtocol?: ModelRouteRequestProtocol;
@@ -456,7 +457,7 @@ export async function resolveLLMClientOptions(
     model,
     reasoningEnabled,
     reasoningEffort: requestedReasoningEffort,
-    minimizeRequiredThinking: modernStructuredThinking && !reasoningEnabled,
+    minimizeRequiredThinking: !reasoningEnabled && (modernStructuredThinking || options.minimizeRequiredThinking === true),
     requestProtocol,
   });
   const officialStructuredDeepSeek = executionMode === "structured" && isOfficialDeepSeekThinkingModel({

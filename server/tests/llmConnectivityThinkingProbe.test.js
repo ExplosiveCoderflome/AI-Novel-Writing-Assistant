@@ -1,3 +1,4 @@
+require("./fixtures/compatibilitySettings.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const express = require("express");
@@ -41,6 +42,7 @@ test("plain connectivity accepts thinking models that need more than a 16-token 
       model: options.model,
       maxTokens: options.maxTokens,
       reasoningEnabled: options.reasoningEnabled,
+      minimizeRequiredThinking: options.minimizeRequiredThinking,
     });
     yield* thinkingBudgetStream(options);
   });
@@ -65,8 +67,57 @@ test("plain connectivity accepts thinking models that need more than a 16-token 
   assert.equal(seen.length, 3);
   for (const call of seen) {
     assert.equal(call.reasoningEnabled, false, `${call.model} probe should request thinking off`);
+    assert.equal(call.minimizeRequiredThinking, true, `${call.model} probe should reuse required-thinking minimization`);
     assert.ok(call.maxTokens >= 256, `${call.model} probe budget must leave room after thinking`);
   }
+});
+
+test("plain connectivity fails when the model only returns thinking and no visible body", async (t) => {
+  mockFactory(t, function* () {
+    yield {
+      content: "",
+      additional_kwargs: { reasoning_content: "先判断如何只回复 ok" },
+    };
+  });
+
+  const thinkingOnly = await llmConnectivityService.testConnection({
+    provider: "gemini",
+    model: "gemini-3.7-flash",
+    requestProtocol: "openai_compatible",
+    probeMode: "plain",
+  });
+  assert.equal(thinkingOnly.ok, false);
+  assert.match(thinkingOnly.error, /空正文/);
+  assert.match(thinkingOnly.error, /只收到思考内容/);
+});
+
+test("plain connectivity reuses Gemini required-thinking minimization instead of inventing kwargs", async (t) => {
+  factory.setProviderSecretCache("gemini", {
+    key: "fixture",
+    model: "gemini-3.7-flash",
+    baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+    reasoningEnabled: true,
+  });
+  t.after(() => factory.setProviderSecretCache("gemini", null));
+
+  const resolved = await factory.resolveLLMClientOptions("gemini", {
+    model: "gemini-3.7-flash",
+    baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+    maxTokens: 512,
+    reasoningEnabled: false,
+    minimizeRequiredThinking: true,
+    requestProtocol: "openai_compatible",
+  });
+  assert.equal(resolved.modelKwargs.reasoning_effort, "low");
+
+  const plainDefault = await factory.resolveLLMClientOptions("gemini", {
+    model: "gemini-3.7-flash",
+    baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+    maxTokens: 512,
+    reasoningEnabled: false,
+    requestProtocol: "openai_compatible",
+  });
+  assert.equal(plainDefault.modelKwargs?.reasoning_effort, undefined);
 });
 
 test("plain connectivity still fails when the channel returns no visible text or thinking", async (t) => {

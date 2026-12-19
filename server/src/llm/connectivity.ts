@@ -174,6 +174,9 @@ async function testPlainConnection(input: {
       // PR #455 kwargs. Models that cannot disable thinking still get the
       // larger budget so a visible "ok" can appear after reasoning.
       reasoningEnabled: false,
+      // Gemini 3/4 cannot fully disable thinking. Reuse the structured-path
+      // minimization so the probe asks for low effort instead of default thinking.
+      minimizeRequiredThinking: true,
       ...(input.reasoningEffort !== undefined ? { reasoningEffort: input.reasoningEffort } : {}),
     };
     const resolved = await resolveLLMClientOptions(input.provider, probeOptions);
