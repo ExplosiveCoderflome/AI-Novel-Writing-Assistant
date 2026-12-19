@@ -12,5 +12,6 @@ export default {
   reapplyOldDraft: "重新套用草稿",
   latestProseExcerpt: "当前最新正文",
   savedDraftExcerpt: "上次未提交草稿",
+  resolveBeforeConfirm: "解决冲突后才能确认或导出。",
   saveAndCloseButton: "保留草稿并关闭",
 } as const;

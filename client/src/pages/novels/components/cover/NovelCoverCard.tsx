@@ -1,12 +1,15 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Check, Copy } from "lucide-react";
 import { listImageAssets, resolveImageAssetUrl } from "@/api/images";
 import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/toast";
 import type { NovelBasicFormState } from "../../novelBasicInfo.shared";
 import type { StoryWorldSliceView } from "@ai-novel/shared/types/storyWorldSlice";
+import { copyCoverLocalPath, normalizeCoverLocalPath } from "./coverPathClipboard";
 import { NovelCoverDialog } from "./NovelCoverDialog";
 
 interface GenreOption {
@@ -39,6 +42,8 @@ interface NovelCoverCardProps {
 export function NovelCoverCard(props: NovelCoverCardProps) {
   useUiTranslation("novelCover");
   const [open, setOpen] = useState(false);
+  const [copiedPath, setCopiedPath] = useState(false);
+  const copyResetTimerRef = useRef<number | null>(null);
 
   const assetsQuery = useQuery({
     queryKey: queryKeys.images.assets("novel_cover", props.novelId),
@@ -54,6 +59,41 @@ export function NovelCoverCard(props: NovelCoverCardProps) {
     () => assets.find((item) => item.isPrimary) ?? assets[0] ?? null,
     [assets],
   );
+  const primaryLocalPath = normalizeCoverLocalPath(primaryAsset?.localPath);
+
+  useEffect(() => {
+    setCopiedPath(false);
+    if (copyResetTimerRef.current !== null) {
+      window.clearTimeout(copyResetTimerRef.current);
+      copyResetTimerRef.current = null;
+    }
+  }, [primaryLocalPath]);
+
+  useEffect(() => () => {
+    if (copyResetTimerRef.current !== null) {
+      window.clearTimeout(copyResetTimerRef.current);
+    }
+  }, []);
+
+  const handleCopyPrimaryPath = async () => {
+    if (!primaryLocalPath) {
+      return;
+    }
+    const copied = await copyCoverLocalPath(primaryLocalPath);
+    if (!copied) {
+      toast.error(uiI18n.t("presentation.couldNotCopyCoverPath", { ns: "novelCover" }));
+      return;
+    }
+    setCopiedPath(true);
+    toast.success(uiI18n.t("presentation.coverPathCopied", { ns: "novelCover" }));
+    if (copyResetTimerRef.current !== null) {
+      window.clearTimeout(copyResetTimerRef.current);
+    }
+    copyResetTimerRef.current = window.setTimeout(() => {
+      setCopiedPath(false);
+      copyResetTimerRef.current = null;
+    }, 1600);
+  };
 
   return (
     <>
@@ -96,6 +136,26 @@ export function NovelCoverCard(props: NovelCoverCardProps) {
               </div>
 
               <div className="text-sm leading-6 text-muted-foreground">{uiI18n.t("chooseAGeneratedImageAsTheMainCoverYou", {ns: "novelCover"})}</div>
+
+              {primaryLocalPath ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/35 px-3 py-2">
+                  <div className="min-w-0 flex-1 break-all text-xs leading-5 text-muted-foreground">
+                    <UiText namespace="novelCover" messageKey="localPathValue" values={{ localPath: primaryLocalPath }} />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    onClick={() => {
+                      void handleCopyPrimaryPath();
+                    }}
+                  >
+                    {copiedPath ? <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
+                    {copiedPath ? uiI18n.t("copiedPath", { ns: "novelCover" }) : uiI18n.t("copyPath", { ns: "novelCover" })}
+                  </Button>
+                </div>
+              ) : null}
 
               {assets.length > 1 ? (
                 <div className="grid grid-cols-4 gap-2 sm:grid-cols-5 lg:grid-cols-6">

@@ -36,6 +36,7 @@ import { NovelListPagination } from "./components/list/NovelListPagination";
 import { NovelListSkeleton } from "./components/list/NovelListSkeleton";
 import { NovelProjectCard } from "./components/list/NovelProjectCard";
 import { NovelContinueCard, NovelShelfCard } from "./components/list/NovelShelfCard";
+import { copyCoverLocalPath } from "./components/cover/coverPathClipboard";
 import { NovelCoverDialog } from "./components/cover/NovelCoverDialog";
 import { createDefaultNovelBasicFormState, type NovelBasicFormState } from "./novelBasicInfo.shared";
 import {
@@ -234,6 +235,15 @@ export default function NovelList() {
     deleteNovelMutation.mutate(novelId);
   };
 
+  const handleCopyCoverPath = async (localPath: string) => {
+    const copied = await copyCoverLocalPath(localPath);
+    if (!copied) {
+      toast.error(uiI18n.t("presentation.couldNotCopyCoverPath", { ns: "novelList" }));
+      return;
+    }
+    toast.success(uiI18n.t("presentation.coverPathCopied", { ns: "novelList" }));
+  };
+
   const openNovelEditor = (novelId: string) => {
     const novel = allNovels.find((item) => item.id === novelId);
     if (!novel) {
@@ -371,7 +381,14 @@ export default function NovelList() {
                   </div>
                   <div className="grid w-full grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
                     {continueNovels.map((novel) => (
-                      <NovelContinueCard key={`continue-${novel.id}`} novel={novel} onManageCover={demo ? undefined : setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
+                      <NovelContinueCard
+                        key={`continue-${novel.id}`}
+                        novel={novel}
+                        onManageCover={demo ? undefined : setCoverNovelId}
+                        onCopyCoverPath={demo ? undefined : (localPath) => { void handleCopyCoverPath(localPath); }}
+                        onDownload={setExportNovel}
+                        onDelete={handleDelete}
+                      />
                     ))}
                   </div>
                 </section>
@@ -380,7 +397,14 @@ export default function NovelList() {
                 <h2 className="text-base font-semibold tracking-tight">{uiI18n.t("myWorks", { ns: "novelList" })}</h2>
                 <div className="grid w-full grid-cols-[repeat(auto-fill,minmax(192px,1fr))] gap-5">
                   {novels.filter((novel) => !continueNovels.some((item) => item.id === novel.id)).map((novel) => (
-                    <NovelShelfCard key={novel.id} novel={novel} onManageCover={demo ? undefined : setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
+                    <NovelShelfCard
+                      key={novel.id}
+                      novel={novel}
+                      onManageCover={demo ? undefined : setCoverNovelId}
+                      onCopyCoverPath={demo ? undefined : (localPath) => { void handleCopyCoverPath(localPath); }}
+                      onDownload={setExportNovel}
+                      onDelete={handleDelete}
+                    />
                   ))}
                 </div>
               </section>

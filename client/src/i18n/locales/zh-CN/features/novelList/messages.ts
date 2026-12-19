@@ -65,6 +65,7 @@ export default {
   "writingProgress": "创作进度 {{progress}}%",
   "noManuscriptYet": "尚未开始正文",
   "manageCover": "管理封面",
+  "copyCoverPath": "复制封面路径",
   "couldNotLoadTheNovelList": "加载小说列表失败",
   "couldNotLoadTheProjectListPleaseTryAgain": "当前无法读取项目列表，可以重试一次。",
   "reload": "重新加载",

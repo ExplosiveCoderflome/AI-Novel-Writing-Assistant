@@ -6,6 +6,7 @@ import {
   mergeReviewDraftsForPersistence,
   reconcileSavedReviewDraft,
   saveReviewDraftToStorage,
+  clearReviewDraftFromStorage,
 } from "./reviewDraftStorage.ts";
 
 function createMemoryStorage() {
@@ -211,4 +212,42 @@ test("findingResolutions persist across reopen and drop stale resolutions when c
     assert.match(failedSave.copyableText, /问题处理状态/);
     assert.match(failedSave.copyableText, /保留原文/);
   }
+});
+
+test("stores changed fields only, restores positions and undo entries, and guards another tab's newer draft", () => {
+  const storage = createMemoryStorage();
+  const key = buildReviewDraftStorageKey("novel-cursor", "final_review");
+  const chapters = [{ id: "ch-1", order: 1, title: "第一章", sourceHash: "h1", fields: { p1: "原文一", p2: "原文二" } }];
+  const cursor = { raw: null };
+  const saved = saveReviewDraftToStorage(key, {
+    schemaVersion: 1, novelId: "novel-cursor", scope: "final_review",
+    savedAt: "2026-12-19T12:00:00.000Z", selectedChapterId: "ch-1", selectedFinding: 0,
+    chapterBaselines: { "ch-1": "h1" }, drafts: { "ch-1": { p1: "改后一段", p2: "原文二" } },
+    messages: {}, positions: { "ch-1": { paragraph: "p1", offset: 24 } },
+    undoStack: [{
+      id: "undo-1", chapterId: "ch-1", changedKeys: ["p1"], previousFields: { p1: "原文一" }, kind: "undo_paragraph",
+    }],
+  }, chapters, storage, cursor);
+  assert.equal(saved.ok, true);
+  const raw = JSON.parse(storage.getItem(key));
+  assert.deepEqual(raw.drafts, { "ch-1": { p1: "改后一段" } });
+  assert.deepEqual(raw.originalFields, { "ch-1": { p1: "原文一" } });
+  assert.deepEqual(loadReviewDraftFromStorage(key, storage, cursor).positions, { "ch-1": { paragraph: "p1", offset: 24 } });
+
+  storage.setItem(key, JSON.stringify({ ...raw, savedAt: "2026-12-19T12:01:00.000Z" }));
+  const blocked = saveReviewDraftToStorage(key, {
+    ...loadReviewDraftFromStorage(key, storage), drafts: { "ch-1": { p1: "第二窗口修改" } },
+  }, chapters, storage, cursor);
+  assert.equal(blocked.ok, false);
+  if (!blocked.ok) assert.equal(blocked.reason, "changed");
+  assert.equal(clearReviewDraftFromStorage(key, storage, cursor), false);
+  assert.ok(storage.getItem(key));
+
+  const reopened = reconcileSavedReviewDraft(
+    { ...raw, drafts: { "ch-1": { p1: "改后一段" } }, undoStack: raw.undoStack },
+    [{ ...chapters[0], sourceHash: "h2", fields: { p1: "后台更新", p2: "原文二" } }],
+  );
+  assert.equal(reopened.undoStack.length, 0);
+  assert.deepEqual(reopened.positions, {});
+  assert.equal(reopened.staleConflicts.length, 1);
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { formatNumber, getLocale, i18n as uiI18n, toUiText as uiTextValue, useTranslation as useUiTranslation } from "@/i18n";
-import { BookOpen, Clock3, Download, Eye, ImagePlus, MoreHorizontal, Trash2 } from "lucide-react";
+import { BookOpen, Clock3, Copy, Download, Eye, ImagePlus, MoreHorizontal, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ImageTaskStatus } from "@ai-novel/shared/types/image";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { resolveImageAssetUrl } from "@/api/images";
 import { getNovelWorkflowAttention } from "@/api/novel/shared";
 import { getDirectorWorkspaceHref, getNovelWorkspaceHref } from "@/lib/novelRoutes";
+import { normalizeCoverLocalPath } from "../cover/coverPathClipboard";
 import { getNovelWorkflowTask, isShortStoryCompleted, type NovelListItem } from "./novelListViewModel";
 
 interface CoverTheme {
@@ -225,6 +226,7 @@ function ShelfOverflowMenu(props: {
   previewHref: string | null;
   coverLabel?: string;
   onManageCover?: () => void;
+  onCopyCoverPath?: () => void;
   onDownload: () => void;
   onDelete: () => void;
   deleteTitle: string;
@@ -298,6 +300,20 @@ function ShelfOverflowMenu(props: {
               <span>{props.coverLabel ?? uiI18n.t("manageCover", { ns: "novelList" })}</span>
             </button>
           ) : null}
+          {props.onCopyCoverPath ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                props.onCopyCoverPath?.();
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted"
+            >
+              <Copy className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>{uiI18n.t("copyCoverPath", { ns: "novelList" })}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             role="menuitem"
@@ -334,6 +350,7 @@ function ShelfOverflowMenu(props: {
 export function NovelShelfCard(props: {
   novel: NovelListItem;
   onManageCover?: (novelId: string) => void;
+  onCopyCoverPath?: (localPath: string) => void;
   onDownload: (input: { novelId: string; novelTitle: string }) => void;
   onDelete: (novelId: string, title: string) => void;
 }) {
@@ -350,6 +367,7 @@ export function NovelShelfCard(props: {
   const coverUrl = novel.primaryCover?.url
     ? resolveImageAssetUrl(novel.primaryCover.url)
     : null;
+  const primaryCoverLocalPath = normalizeCoverLocalPath(novel.primaryCover?.localPath);
   const statusLabel = novel.status === "published"
     ? uiI18n.t("published", { ns: "novelList" })
     : uiI18n.t("statusDraft", { ns: "novelList" });
@@ -442,6 +460,7 @@ export function NovelShelfCard(props: {
               previewHref={getPreviewHref(novel)}
               coverLabel={coverStatusLabel(coverStatus)}
               onManageCover={props.onManageCover ? () => props.onManageCover?.(novel.id) : undefined}
+              onCopyCoverPath={props.onCopyCoverPath && primaryCoverLocalPath ? () => props.onCopyCoverPath?.(primaryCoverLocalPath) : undefined}
               onDownload={() => props.onDownload({ novelId: novel.id, novelTitle: novel.title })}
               onDelete={() => props.onDelete(novel.id, novel.title)}
               deleteTitle={uiI18n.t("deleteWork", { ns: "novelList" })}
@@ -456,6 +475,7 @@ export function NovelShelfCard(props: {
 export function NovelContinueCard(props: {
   novel: NovelListItem;
   onManageCover?: (novelId: string) => void;
+  onCopyCoverPath?: (localPath: string) => void;
   onDownload: (input: { novelId: string; novelTitle: string }) => void;
   onDelete: (novelId: string, title: string) => void;
 }) {
@@ -472,6 +492,7 @@ export function NovelContinueCard(props: {
   const coverUrl = novel.primaryCover?.url
     ? resolveImageAssetUrl(novel.primaryCover.url)
     : null;
+  const primaryCoverLocalPath = normalizeCoverLocalPath(novel.primaryCover?.localPath);
   const progressText = [
     getFormLabel(novel),
     chapterLabel,
@@ -542,6 +563,7 @@ export function NovelContinueCard(props: {
               previewHref={getPreviewHref(novel)}
               coverLabel={uiI18n.t("manageCover", { ns: "novelList" })}
               onManageCover={props.onManageCover ? () => props.onManageCover?.(novel.id) : undefined}
+              onCopyCoverPath={props.onCopyCoverPath && primaryCoverLocalPath ? () => props.onCopyCoverPath?.(primaryCoverLocalPath) : undefined}
               onDownload={() => props.onDownload({ novelId: novel.id, novelTitle: novel.title })}
               onDelete={() => props.onDelete(novel.id, novel.title)}
               deleteTitle={uiI18n.t("deleteWork", { ns: "novelList" })}

@@ -1,6 +1,6 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_NOVEL_COVER_NEGATIVE_PROMPT, DEFAULT_NOVEL_COVER_STYLE_PRESET, buildNovelCoverImagePrompt, buildNovelCoverNegativePrompt } from "@ai-novel/shared/imagePrompt";
 import {
   DEFAULT_NOVEL_COVER_IMAGE_COUNT,
@@ -8,6 +8,7 @@ import {
   type ImageAsset,
 } from "@ai-novel/shared/types/image";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, Copy } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import {
@@ -26,8 +27,10 @@ import { queryKeys } from "@/api/queryKeys";
 import { getAPIKeySettings } from "@/api/settings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { toast } from "@/components/ui/toast";
 import type { StoryWorldSliceView } from "@ai-novel/shared/types/storyWorldSlice";
 import type { NovelBasicFormState } from "../../novelBasicInfo.shared";
+import { copyCoverLocalPath, normalizeCoverLocalPath } from "./coverPathClipboard";
 import {
   buildNovelCoverDraftContext,
   buildNovelCoverDraftSourcePrompt,
@@ -84,6 +87,8 @@ export function NovelCoverDialog(props: NovelCoverDialogProps) {
   useUiTranslation("novelCover");
   const queryClient = useQueryClient();
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [copiedAssetId, setCopiedAssetId] = useState<string | null>(null);
+  const copyResetTimerRef = useRef<number | null>(null);
   const [sourcePrompt, setSourcePrompt] = useState("");
   const [promptMode, setPromptMode] = useState<NovelCoverPromptMode>("novel_cover_chain");
   const [directPrompt, setDirectPrompt] = useState("");
@@ -147,6 +152,11 @@ export function NovelCoverDialog(props: NovelCoverDialogProps) {
 
   useEffect(() => {
     if (!props.open) {
+      setCopiedAssetId(null);
+      if (copyResetTimerRef.current !== null) {
+        window.clearTimeout(copyResetTimerRef.current);
+        copyResetTimerRef.current = null;
+      }
       return;
     }
     setActiveTaskId(null);
@@ -315,6 +325,29 @@ export function NovelCoverDialog(props: NovelCoverDialogProps) {
   });
 
   const activeTask = activeTaskQuery.data?.data;
+
+  useEffect(() => () => {
+    if (copyResetTimerRef.current !== null) {
+      window.clearTimeout(copyResetTimerRef.current);
+    }
+  }, []);
+
+  const handleCopyAssetPath = async (assetId: string, localPath: string) => {
+    const copied = await copyCoverLocalPath(localPath);
+    if (!copied) {
+      toast.error(uiI18n.t("presentation.couldNotCopyCoverPath", { ns: "novelCover" }));
+      return;
+    }
+    setCopiedAssetId(assetId);
+    toast.success(uiI18n.t("presentation.coverPathCopied", { ns: "novelCover" }));
+    if (copyResetTimerRef.current !== null) {
+      window.clearTimeout(copyResetTimerRef.current);
+    }
+    copyResetTimerRef.current = window.setTimeout(() => {
+      setCopiedAssetId(null);
+      copyResetTimerRef.current = null;
+    }, 1600);
+  };
 
   const handleDeleteAsset = async (asset: ImageAsset) => {
     const confirmed = window.confirm(uiI18n.t("presentation.deleteThisCoverImageIfItIsTheMain", {ns: "novelCover"}));
@@ -563,7 +596,10 @@ export function NovelCoverDialog(props: NovelCoverDialogProps) {
 
             {assets.length > 0 ? (
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {assets.map((asset) => (
+                {assets.map((asset) => {
+                  const localPath = normalizeCoverLocalPath(asset.localPath);
+                  const isCopied = copiedAssetId === asset.id;
+                  return (
                   <div key={asset.id} className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
                     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
                       <div className="aspect-[2/3] w-full">
@@ -588,8 +624,8 @@ export function NovelCoverDialog(props: NovelCoverDialogProps) {
                       </span>
                     </div>
 
-                    {asset.localPath ? (
-                      <div className="text-[11px] leading-5 text-slate-500 break-all"><UiText namespace="novelCover" messageKey="localPathValue" values={{localPath: (asset.localPath)}} /></div>
+                    {localPath ? (
+                      <div className="text-[11px] leading-5 text-slate-500 break-all"><UiText namespace="novelCover" messageKey="localPathValue" values={{localPath}} /></div>
                     ) : null}
 
                     <div className="flex flex-wrap gap-2">
@@ -602,6 +638,19 @@ export function NovelCoverDialog(props: NovelCoverDialogProps) {
                       >
                         {asset.isPrimary ? uiI18n.t("currentMainCover", {ns: "novelCover"}) : uiI18n.t("setAsCurrentCover", {ns: "novelCover"})}
                       </Button>
+                      {localPath ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            void handleCopyAssetPath(asset.id, localPath);
+                          }}
+                        >
+                          {isCopied ? <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
+                          {isCopied ? uiI18n.t("copiedPath", { ns: "novelCover" }) : uiI18n.t("copyPath", { ns: "novelCover" })}
+                        </Button>
+                      ) : null}
                       <Button
                         type="button"
                         size="sm"
@@ -617,7 +666,8 @@ export function NovelCoverDialog(props: NovelCoverDialogProps) {
                       </Button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             ) : null}
           </section>
