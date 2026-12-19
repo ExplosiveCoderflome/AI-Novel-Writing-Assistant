@@ -11,7 +11,9 @@
 
 <p align="center">
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"><strong>⬇ Download the desktop app</strong></a> ·
+  <a href="https://demo.biznovelstudio.com"><strong>▶ Live demo</strong></a> ·
   <a href="https://biznovelstudio.com"><strong>🌐 Website &amp; docs</strong></a> ·
+  <a href="https://community.biznovelstudio.com"><strong>💬 Forum</strong></a> ·
   <a href="#quick-start"><strong>🚀 Quick start</strong></a> ·
   <a href="#run-from-source">Run from source</a> ·
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues">Report an issue</a>
@@ -39,6 +41,11 @@
 All you need to start is an idea. Director V2 connects your story direction, characters, world, and chapters, and keeps planning, writing chapter by chapter, reviewing, and saving within the range you authorize; short stories follow their own complete, self-contained workflow. It is built for people writing their first novel, and it also gives authors and developers who maintain long-running story material — or who research AI writing pipelines — finer-grained tools.
 
 **The desktop app is the fastest way to start writing; the source version is for development and self-hosting.** Models run on your own API configuration, and knowledge-base retrieval can be enabled as needed.
+
+![Chapter execution: read the prose and open generation and review actions](./images/write/章节执行.png)
+
+> [!TIP]
+> **Star this repo first so you can find it again.** Your star also helps more long-form authors discover it on GitHub. For new-release notifications, use Watch → Custom → Releases. Prefer not to install yet? Try the [live demo](https://demo.biznovelstudio.com), or join the [forum](https://community.biznovelstudio.com).
 
 [What's new](#whats-new) · [What it can do](#what-it-can-do-today) · [The author stays in control](#the-author-stays-in-control) · [How Director V2 works](#how-director-v2-works) · [Quick start](#quick-start) · [Feature preview](#feature-preview) · [Documentation](#documentation) · [Contributing](#contributing)
 
@@ -492,6 +499,12 @@ To talk about writing experience, the AI Director, or project development, scan 
 ### Writing in Codex: Ani Book Skill
 
 If you would rather advance a long-form novel inside Codex's local file workspace, check out the companion [Ani Book Skill](https://github.com/ExplosiveCoderflome/ani-book-skill), which plans, writes, and reviews through staged artifacts. This repository provides the visual studio; choose whichever entry point fits your habits.
+
+## Star history
+
+If this studio helps you, a ⭐ Star adds one more point to this curve.
+
+[![Star History Chart](https://api.star-history.com/svg?repos=ExplosiveCoderflome/AI-Novel-Writing-Assistant&type=Date)](https://star-history.com/#ExplosiveCoderflome/AI-Novel-Writing-Assistant&Date)
 
 ## License
 
