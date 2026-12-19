@@ -21,7 +21,17 @@ V2 创作工作台需要承载从几十章短长篇到两千章以上超长篇�
    - `chapterChangeReport.ts` 只读投影仅引用轻量契约 `server/src/services/novel/chapterEditor/synchronization/contracts.ts`，严禁引入同步执行服务；当正文更新或资料同步失败时显式标记 `evidenceFreshness.status = "stale"` 并隐藏旧回顾与失效原句。
    - 局部补做由独立写入口 `chapterSyncRetry.ts`（`POST /director-next/novels/:novelId/chapters/:chapterId/retry-sync`）承接，仅重排失败/过期步骤，已完成与整理中步骤幂等跳过，绝不改动已保存正文或导演运行状态。
    - `chapterContextDeliveryReceipt.ts` 在 `novel.chapter.writer` 执行完成时非阻塞记录实际选入与预算裁剪省略的上下文块，供上一章章末面板展示下一章实际送入材料核对。回执行状态使用 `confirmed`，并且不进入导演产物台账扫描。
+
+**批次审阅与完稿检查的本地恢复**
+
+完稿确认回执只证明对应正文已经确认。作者继续审阅后产生的本机草稿仍按章节原文基线核对，重新打开时有草稿则恢复核对，只有本次确认成功或作者明确放弃才清理对应修改。
+
+- 两处审阅共享同一套本机保存逻辑，按作品和审阅范围隔离。修改只保存与原稿不同的段落及其原值，兼容已有整章草稿。阅读位置、未发输入与最多 40 步撤回历史都属于本地会话，不作为正文提交或进入后续上下文。
+- 重开时按章节原稿指纹验证。失效的撤回历史不能重放。冲突章节逐段对照后由作者选择使用哪些修改，未处理前禁止确认整批或交付。重新套用只更新草稿，也可撤回。
+- 隐藏、离开或卸载时补存尚未写入的内容。保存和清理前比对上次读取或写入的本机记录，发现其他窗口改动时保留对方的记录，并提供当前修改的手动备份。此检查只降低同机覆盖风险，最终提交仍由服务端核对版本。
+
 6. **阶段复盘（批次体检）只读契约与原子防覆盖**：
+   - 复盘逐章结果必须覆盖本次实际纳入的已写章节。缺章的旧记录同样按部分完成处理，保留已核验结果并允许补查。正文或计划变化后按新版本重新检查，不能拼接旧证据。
    - 阶段复盘以 `DirectorNextArtifact` 存储配置（`director_batch_stage_summary_settings`，`autoRunOnBatchComplete` **默认关闭**）与结构化结果（`director_batch_stage_summary`），不直接修改正文、细纲、账本或 AI 改书助手对话历史。
    - `GET /director-next/novels/:novelId/batch-stage-summary` 严格只读：仅用元数据 SQL 探针计算可用章节范围，按需读取目标区间及上一章衔接片段的正文与规划（绝不扫描全书正文），并结合区间内正文/规划哈希与上一章结尾哈希实时推导 `freshness`（`fresh` / `stale` 与具体变动章节号）。
    - `POST /generate` 与批次关闭时的非阻塞自动触发共享进程内 `(novelId, scope, fingerprint)` 并发去重，严格过滤模型输出中越界/重复/虚构的章节、过渡及建议，并在持久化事务内原子复核实时指纹与 `runId` 所属小说归属（`persistBatchStageSummaryGuarded`），防止生成耗时期间正文或上一章结尾更新后旧复盘覆盖新版本；超过 20 章的自动批次按末尾 20 章窗口执行且绝不阻塞章节生产。

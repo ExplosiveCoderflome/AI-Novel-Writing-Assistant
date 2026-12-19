@@ -4,6 +4,9 @@ import { AlertTriangle, Check, Columns2, Loader2, Lock, Pencil, Sparkles, Unlock
 import { BookEndingComparisonDialog } from "../../openingAgent/BookEndingComparisonDialog";
 import {
   BOOK_GOAL_ITEM_KEYS,
+  BOOK_GOAL_LIMITS,
+  exceedsBookGoalLimits,
+  type SaveBookGoalInput,
   bookGoalStatementSource,
   buildOrganizeBookGoalRequest,
   createEmptyBookGoal,
@@ -52,6 +55,14 @@ function joinLabel(label: string, detail: string, writingLanguage: "zh-CN" | "en
   return writingLanguage === "en" ? `${label}: ${detail}` : `${label}：${detail}`;
 }
 
+function GoalLength({ value, limit }: { value: string; limit: number }) {
+  return (
+    <span className={value.length > limit ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+      {value.length} / {limit}
+    </span>
+  );
+}
+
 export function BookGoalSection({
   novelId,
   writingLanguage,
@@ -68,6 +79,7 @@ export function BookGoalSection({
   const [directionInput, setDirectionInput] = useState("");
   const [confirmedGoal, setConfirmedGoal] = useState<BookGoal | null | undefined>(undefined);
   const effectiveBookGoal = confirmedGoal !== undefined ? confirmedGoal : bookGoal;
+  const [editBase, setEditBase] = useState<BookGoal | null>(null);
   const [draft, setDraft] = useState<BookGoal>(() => (
     bookGoal ? normalizeBookGoal(bookGoal, bookGoal.updatedAt) : createEmptyBookGoal()
   ));
@@ -93,27 +105,28 @@ export function BookGoalSection({
   };
 
   const saveMutation = useMutation({
-    mutationFn: async (nextGoal: BookGoal | null) => {
-      const response = await saveDirectorBookGoal(novelId, nextGoal);
+    mutationFn: async (input: SaveBookGoalInput) => {
+      const response = await saveDirectorBookGoal(novelId, input);
       if (!response.success) {
         throw new Error(response.error || uiI18n.t("bookOverview.bookGoalSaveFailed", { ns: "directorNext" }));
       }
       return response.data?.bookGoal ?? null;
     },
-    onSuccess: async (saved, variables) => {
+    onSuccess: async (saved) => {
       setConfirmedGoal(saved);
       setErrorMessage(null);
       await invalidateWorkspace();
       if (editing) {
         setEditing(false);
         toast.success(uiI18n.t("bookOverview.bookGoalSaveSuccess", { ns: "directorNext" }));
-      } else if (variables) {
+      } else if (saved) {
         toast.success(uiI18n.t("bookOverview.bookGoalQuickToggleSuccess", { ns: "directorNext" }));
       } else {
         toast.success(uiI18n.t("bookOverview.bookGoalSaveSuccess", { ns: "directorNext" }));
       }
     },
     onError: (error) => {
+      void invalidateWorkspace();
       const msg = error instanceof Error
         ? error.message
         : uiI18n.t("bookOverview.bookGoalSaveFailed", { ns: "directorNext" });
@@ -140,6 +153,7 @@ export function BookGoalSection({
       setSelectedOptionId(null);
       if (!editing) {
         setDraft(effectiveBookGoal ? normalizeBookGoal(effectiveBookGoal, effectiveBookGoal.updatedAt) : createEmptyBookGoal());
+        setEditBase(effectiveBookGoal ?? null);
         setEditing(true);
       }
     },
@@ -192,6 +206,8 @@ export function BookGoalSection({
   const displayGoal = effectiveBookGoal ? normalizeBookGoal(effectiveBookGoal, effectiveBookGoal.updatedAt) : null;
   const isMutating = saveMutation.isPending || suggestMutation.isPending || organizeMutation.isPending;
 
+  const overLimit = exceedsBookGoalLimits(draft);
+
   const updateDraftItem = (key: BookGoalItemKey, patch: { value?: string; source?: GoalSource }) => {
     setDraft((prev) => ({
       ...prev,
@@ -214,21 +230,8 @@ export function BookGoalSection({
 
   const handleQuickSourceToggle = (key: BookGoalItemKey, nextSource: GoalSource) => {
     if (!displayGoal || preview) return;
-    const nextGoal = normalizeBookGoal({
-      ...displayGoal,
-      items: displayGoal.items.map((item) => {
-        if (item.key !== key) return item;
-        if (nextSource === "open") {
-          return { key: item.key, value: "", source: "open" };
-        }
-        return {
-          ...item,
-          source: item.value.trim() ? nextSource : "open",
-        };
-      }),
-      updatedAt: new Date().toISOString(),
-    });
-    saveMutation.mutate(hasBookGoalContent(nextGoal) ? nextGoal : null);
+    const expectedItem = displayGoal.items.find((item) => item.key === key);
+    if (expectedItem) saveMutation.mutate({ expectedItem, source: nextSource });
   };
 
   const handleSelectEndingOption = (option: BookEndingOption) => {
@@ -254,12 +257,13 @@ export function BookGoalSection({
   };
 
   const handleSave = () => {
+    if (overLimit || isMutating) return;
     const normalized = normalizeBookGoal({
       ...draft,
       authorStatementSource: bookGoalStatementSource(statementOrigin),
       updatedAt: new Date().toISOString(),
     });
-    saveMutation.mutate(hasBookGoalContent(normalized) ? normalized : null);
+    saveMutation.mutate({ expectedBookGoal: editBase, bookGoal: hasBookGoalContent(normalized) ? normalized : null });
   };
 
   const buildDraftHandoffPrompt = (goalDraft: BookGoal): string => {
@@ -342,6 +346,7 @@ export function BookGoalSection({
                   onClick={() => {
                     setErrorMessage(null);
                     setDraft(displayGoal ?? createEmptyBookGoal());
+                    setEditBase(effectiveBookGoal ?? null);
                     setEditing(true);
                   }}
                 >
@@ -357,6 +362,7 @@ export function BookGoalSection({
                 type="button"
                 size="sm"
                 variant="outline"
+                disabled={isMutating || (editing && overLimit)}
                 onClick={() => {
                   if (editing) {
                     onHandoffToBookEdit(buildDraftHandoffPrompt(draft));
@@ -419,6 +425,7 @@ export function BookGoalSection({
                   });
                   setStatementOrigin("author");
                   setAdjustingDirection(false);
+                  setEditBase(effectiveBookGoal ?? null);
                   setEditing(true);
                 }}
               >
@@ -446,7 +453,12 @@ export function BookGoalSection({
       ) : null}
 
       {editing ? (
-        <div className="space-y-5 rounded-xl bg-muted/20 p-4">
+        <fieldset disabled={isMutating} className="min-w-0 space-y-5 rounded-xl bg-muted/20 p-4">
+          {overLimit ? (
+            <p role="alert" className="text-sm text-destructive">
+              {uiI18n.t("bookOverview.bookGoalOverLimit", { ns: "directorNext" })}
+            </p>
+          ) : null}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-medium text-foreground">
@@ -457,7 +469,7 @@ export function BookGoalSection({
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={isMutating}
+                  disabled={isMutating || overLimit}
                   onClick={() => suggestMutation.mutate(draft.authorStatement)}
                 >
                   {suggestMutation.isPending ? (
@@ -473,7 +485,7 @@ export function BookGoalSection({
                   type="button"
                   size="sm"
                   variant="secondary"
-                  disabled={isMutating}
+                  disabled={isMutating || overLimit}
                   onClick={() => organizeMutation.mutate()}
                 >
                   {organizeMutation.isPending ? (
@@ -503,6 +515,7 @@ export function BookGoalSection({
               placeholder={uiI18n.t("bookOverview.bookGoalAuthorStatementPlaceholder", { ns: "directorNext" })}
               className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm leading-6 text-foreground placeholder:text-muted-foreground"
             />
+            <GoalLength value={draft.authorStatement} limit={BOOK_GOAL_LIMITS.authorStatement} />
           </div>
 
           {endingOptions.length > 0 ? (
@@ -609,6 +622,7 @@ export function BookGoalSection({
               placeholder={uiI18n.t("bookOverview.bookGoalScalePlaceholder", { ns: "directorNext" })}
               className="h-9 max-w-md bg-background text-sm"
             />
+            <GoalLength value={draft.scaleLabel} limit={BOOK_GOAL_LIMITS.scaleLabel} />
           </div>
 
           <div className="divide-y divide-border/50 border-t border-border/50">
@@ -643,6 +657,7 @@ export function BookGoalSection({
                     placeholder={uiI18n.t("bookOverview.bookGoalItemPlaceholder", { ns: "directorNext" })}
                     className="h-9 bg-background text-sm"
                   />
+                  <GoalLength value={item.value} limit={BOOK_GOAL_LIMITS.itemValue} />
                   {item.source === "ai_suggested" && item.reason ? (
                     <p className="text-[11px] leading-5 text-muted-foreground">
                       {uiI18n.t("bookOverview.bookGoalReasonPrefix", { ns: "directorNext" })}{item.reason}
@@ -690,7 +705,7 @@ export function BookGoalSection({
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={isMutating}
+                  disabled={isMutating || overLimit}
                   onClick={() => onHandoffToBookEdit(buildDraftHandoffPrompt(draft))}
                 >
                   <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
@@ -700,7 +715,7 @@ export function BookGoalSection({
               <Button
                 type="button"
                 size="sm"
-                disabled={isMutating}
+                disabled={isMutating || overLimit}
                 onClick={handleSave}
               >
                 {saveMutation.isPending ? (
@@ -714,7 +729,7 @@ export function BookGoalSection({
               </Button>
             </div>
           </div>
-        </div>
+        </fieldset>
       ) : !hasSavedGoal || !displayGoal ? (
         <div className="space-y-3 rounded-xl bg-muted/20 p-4">
           <div className="text-sm font-medium text-foreground">
@@ -792,7 +807,7 @@ export function BookGoalSection({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          disabled={saveMutation.isPending}
+                          disabled={isMutating}
                           onClick={() => handleQuickSourceToggle(key, "ai_suggested")}
                           className="h-7 px-2 text-xs text-muted-foreground"
                         >
@@ -804,7 +819,7 @@ export function BookGoalSection({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          disabled={saveMutation.isPending}
+                          disabled={isMutating}
                           onClick={() => handleQuickSourceToggle(key, "author_locked")}
                           className="h-7 px-2 text-xs text-primary"
                         >
@@ -816,7 +831,7 @@ export function BookGoalSection({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        disabled={saveMutation.isPending}
+                        disabled={isMutating}
                         onClick={() => handleQuickSourceToggle(key, "open")}
                         className="h-7 px-2 text-xs text-muted-foreground"
                       >

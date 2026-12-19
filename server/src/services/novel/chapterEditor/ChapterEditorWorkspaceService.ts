@@ -16,6 +16,7 @@ import {
   chapterEditorWorkspaceDiagnosisPrompt,
   type ChapterEditorWorkspaceDiagnosisPromptInput,
 } from "../../../prompting/prompts/novel/chapterEditor/workspaceDiagnosis.prompts";
+import { chapterRedLineTexts } from "../state/chapterRedLines";
 import { NovelCoreService } from "../NovelCoreService";
 import { NovelVolumeService } from "../volume/NovelVolumeService";
 import { readActiveManuscriptChapters } from "../../../modules/novel/manuscript/application/ManuscriptIsolation";
@@ -26,6 +27,7 @@ import {
   buildAnchorRangeFromParagraphBounds,
   buildCharacterStateSummary,
   buildMustKeepConstraints,
+  type BookContractLike,
   buildPaceDirective,
   buildStyleSummary,
   buildWorldConstraintSummary,
@@ -292,6 +294,18 @@ export class ChapterEditorWorkspaceService {
       || toRoleLabel(chapterPlan?.planRole)
       || chapterPlan?.phaseLabel?.trim()
       || "负责承接本章在卷内的推进职责。";
+    let contract: BookContractLike = novel.bookContract;
+    const rules = contract?.scopedAbsoluteRedLines;
+    if (contract && rules?.some((rule) => rule.scope !== "whole_book")) {
+      const macro = await prisma.storyMacroPlan.findUnique({
+        where: { novelId },
+        select: { constraintEngineJson: true },
+      });
+      contract = {
+        ...contract,
+        absoluteRedLines: chapterRedLineTexts(rules, macro?.constraintEngineJson, effectiveOrder, novel.estimatedChapterCount),
+      };
+    }
     const macroContext: ChapterEditorMacroContext = {
       chapterRoleInVolume,
       volumeTitle: location.volume?.title?.trim() || "未识别所属卷",
@@ -304,7 +318,7 @@ export class ChapterEditorWorkspaceService {
       activePlotThreads: activePlotThreads.length > 0 ? activePlotThreads : ["当前没有明确抽取出的主线提醒。"],
       characterStateSummary: buildCharacterStateSummary(latestStateSnapshot),
       worldConstraintSummary: buildWorldConstraintSummary(novel.world),
-      mustKeepConstraints: buildMustKeepConstraints(novel.bookContract, chapterPlan),
+      mustKeepConstraints: buildMustKeepConstraints(contract, chapterPlan),
     };
 
     return {

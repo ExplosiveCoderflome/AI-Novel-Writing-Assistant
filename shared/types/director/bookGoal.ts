@@ -41,6 +41,12 @@ export const BOOK_GOAL_LIMITS = {
   optionsNote: 280,
 } as const;
 
+export function exceedsBookGoalLimits(goal: BookGoal): boolean {
+  return goal.authorStatement.length > BOOK_GOAL_LIMITS.authorStatement
+    || goal.scaleLabel.length > BOOK_GOAL_LIMITS.scaleLabel
+    || goal.items.some((item) => item.value.length > BOOK_GOAL_LIMITS.itemValue);
+}
+
 export const bookGoalItemSchema = z.object({
   key: z.enum(BOOK_GOAL_ITEM_KEYS),
   value: z.string().trim().max(BOOK_GOAL_LIMITS.itemValue).default(""),
@@ -115,9 +121,16 @@ export const organizeBookGoalInputSchema = z.object({
 
 export type OrganizeBookGoalInput = z.infer<typeof organizeBookGoalInputSchema>;
 
-export const saveBookGoalInputSchema = z.object({
-  bookGoal: bookGoalSchema.nullable(),
-});
+export const saveBookGoalInputSchema = z.union([
+  z.object({
+    bookGoal: bookGoalSchema.nullable(),
+    expectedBookGoal: bookGoalSchema.nullable(),
+  }).strict(),
+  z.object({
+    expectedItem: bookGoalItemSchema,
+    source: z.enum(BOOK_GOAL_SOURCES),
+  }).strict(),
+]);
 
 export type SaveBookGoalInput = z.infer<typeof saveBookGoalInputSchema>;
 

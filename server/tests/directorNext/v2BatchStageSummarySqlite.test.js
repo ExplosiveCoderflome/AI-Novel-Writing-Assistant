@@ -20,6 +20,7 @@ const { errorHandler } = require("../../dist/middleware/errorHandler");
 const { createDirectorNextRouter } = require("../../dist/modules/director/http/routes");
 const { PrismaArtifactLedger } = require("../../dist/modules/director/infrastructure/prismaArtifactLedger");
 const {
+  getBatchStageSummaryCoverage,
   normalizeBatchStageSummaryRange,
 } = require("@ai-novel/shared/types/director/batchStageSummary");
 const {
@@ -911,4 +912,65 @@ test("Pullfrog P1: settings, completed, and failed stage summary artifacts stay 
       `Unexpected DirectorNextArtifact status: ${row.status}`,
     );
   }
+});
+
+test("partial recaps survive failures, upgrade historical records, and resume missing chapters only", async () => {
+  const { novel } = await seedWrittenNovel("partial-retry");
+  const input = { from: 1, to: 3, triggerMode: "auto" };
+  const run = (llmRunner, triggerMode = "auto") =>
+    generateDirectorBatchStageSummary(novel.id, { ...input, triggerMode }, { llmRunner });
+  const first = await run(async () => makeMockSummary([1, 1, 99]));
+  assert.equal(first.record.status, "partial");
+  assert.deepEqual(getBatchStageSummaryCoverage(first.record), {
+    total: 3, checked: 1, missingOrders: [2, 3], transitions: 0, totalTransitions: 2,
+  });
+  const artifact = await prisma.directorNextArtifact.findFirstOrThrow({
+    where: { novelId: novel.id, type: BATCH_STAGE_SUMMARY_ARTIFACT_TYPE },
+  });
+  assert.equal(artifact.status, "draft");
+  await prisma.directorNextArtifact.update({
+    where: { id: artifact.id },
+    data: { status: "confirmed", contentRef: JSON.stringify({ ...JSON.parse(artifact.contentRef), status: "completed" }) },
+  });
+  assert.equal((await readDirectorBatchStageSummary(novel.id)).latest.status, "partial");
+  const failed = await run(async () => { throw new Error("provider unavailable"); });
+  assert.equal(failed.record.id, first.record.id);
+  assert.equal(failed.skippedReason, "existing_partial_same_version");
+  const unchanged = await run(async () => makeMockSummary([1, 80]));
+  assert.ok(unchanged.error);
+  assert.equal(unchanged.record.id, first.record.id);
+  const second = await run(async ({ promptInput }) => {
+    assert.deepEqual(promptInput.chapters.map((c) => c.order), [2, 3]);
+    assert.deepEqual(promptInput.checkedChapters.map((c) => c.order), [1]);
+    return makeMockSummary([2]);
+  });
+  assert.equal(second.record.status, "partial");
+  const completed = await run(async ({ promptInput }) => {
+    assert.deepEqual(promptInput.chapters.map((c) => c.order), [3]);
+    return makeMockSummary([3]);
+  }, "manual");
+  assert.equal(completed.record.status, "completed");
+  assert.deepEqual(completed.record.summary.chapterChecks.map((c) => c.chapterOrder), [1, 2, 3]);
+  const cached = await run(async () => assert.fail("unexpected model call"));
+  assert.equal(cached.deduplicated, true);
+  assert.equal(cached.record.id, completed.record.id);
+  const regression = await run(async () => makeMockSummary([1]), "manual");
+  assert.equal(regression.record.id, completed.record.id);
+  assert.ok(regression.error);
+});
+
+test("editing a chapter invalidates partial recap progress and rechecks the current batch", async () => {
+  const { novel, chapters } = await seedWrittenNovel("partial-edited");
+  const input = { from: 1, to: 3, triggerMode: "auto" };
+  await generateDirectorBatchStageSummary(novel.id, input, { llmRunner: async () => makeMockSummary([1]) });
+  await prisma.chapter.update({ where: { id: chapters[0].id }, data: { content: "这章已经重写。" } });
+  const result = await generateDirectorBatchStageSummary(novel.id, input, {
+    llmRunner: async ({ promptInput }) => {
+      assert.deepEqual(promptInput.chapters.map((c) => c.order), [1, 2, 3]);
+      assert.equal(promptInput.checkedChapters, undefined);
+      return makeMockSummary([2, 3]);
+    },
+  });
+  assert.equal(result.record.status, "partial");
+  assert.deepEqual(getBatchStageSummaryCoverage(result.record).missingOrders, [1]);
 });

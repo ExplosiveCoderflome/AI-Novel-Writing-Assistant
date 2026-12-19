@@ -463,7 +463,7 @@ export async function getDirectorUsage(runId:string,params:{cursor?:string;limit
 export interface GenerateDirectorBatchStageSummaryResponse {
   record: import("@ai-novel/shared/types/director/batchStageSummary").BatchStageSummaryRecord | null;
   staleDiscarded: boolean;
-  skippedReason: "stale_version" | "existing_completed_same_version" | null;
+  skippedReason: "stale_version" | "existing_completed_same_version" | "existing_partial_same_version" | null;
   deduplicated: boolean;
   error: string | null;
 }
@@ -531,13 +531,13 @@ export async function getDirectorBookGoal(
 
 export async function saveDirectorBookGoal(
   novelId: string,
-  bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal | null,
+  input: import("@ai-novel/shared/types/director/bookGoal").SaveBookGoalInput,
 ): Promise<ApiResponse<{ bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal | null }>> {
   const { data } = await apiClient.put<
     ApiResponse<{ bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal | null }>
   >(
     `/director-next/novels/${encodeURIComponent(novelId)}/book-goal`,
-    { bookGoal },
+    input,
     { errorPresentation: "inline" },
   );
   return data;
@@ -596,6 +596,20 @@ export async function checkDirectorBookPlanningConsistency(
     `/director-next/novels/${encodeURIComponent(novelId)}/book-goal/check-planning`,
     input,
     { timeout: 120000, errorPresentation: "inline" },
+  );
+  return data;
+}
+
+export async function saveDirectorBookPeakMap(
+  novelId: string,
+  input: import("@ai-novel/shared/types/director/bookPeakMap").SaveBookPeakMapInput,
+): Promise<ApiResponse<import("@ai-novel/shared/types/director/bookPeakMap").SaveBookPeakMapResult>> {
+  const { data } = await apiClient.put<
+    ApiResponse<import("@ai-novel/shared/types/director/bookPeakMap").SaveBookPeakMapResult>
+  >(
+    `/director-next/novels/${encodeURIComponent(novelId)}/book-goal/peak-map`,
+    input,
+    { errorPresentation: "inline" },
   );
   return data;
 }

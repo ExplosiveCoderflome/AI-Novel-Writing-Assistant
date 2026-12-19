@@ -8,6 +8,7 @@ import {readableChapter, type WorkspaceBook} from "./model";
 import {ReadingDisplaySettings, readingTextStyle, type ReadingDisplayPreferences} from "./reading";
 import {OutlinePreparationReview} from "./OutlinePreparationReview";
 import {Button} from "@/components/ui/button";
+import {BookPeakMapSection} from "./assets/BookPeakMapSection";
 import {AssetSection, SavedFields} from "./assets/sections";
 
 function Field({label,value}:{label:string;value?:string|number|null}) {
@@ -54,6 +55,14 @@ export function ReviewDetail({book,review,readingDisplay,onReadingDisplayChange,
         {book.planning?.strategyPlan ? <AssetSection title={uiI18n.t("assetsBookProgression", {ns: "directorNext"})} open={!book.planning.volumes.length}>
           <SavedFields labelFor={assetFieldLabel} fields={[["readerPayoffProgression",book.planning.strategyPlan.readerRewardLadder],["conflictProgression",book.planning.strategyPlan.escalationLadder],["midSectionChanges",book.planning.strategyPlan.midpointShift],["planningNotes",book.planning.strategyPlan.notes]]}/>
         </AssetSection> : null}
+        {book.planning?.strategyPlan || book.planning?.volumes.length ? (
+          <BookPeakMapSection
+            novelId={book.novel.id}
+            strategyPlan={book.planning?.strategyPlan ?? null}
+            volumes={book.planning?.volumes}
+            compact
+          />
+        ) : null}
         {book.planning?.volumes.map(volume=><section key={volume.id} className="border-t border-border/40 py-4">
           <h3 className="mb-3 text-xl font-semibold">{volume.title}</h3>
           <SavedFields labelFor={assetFieldLabel} lead fields={[["discussionVolumeSummary",volume.summary,<VolumeSummaryText id={volume.id} text={volume.summary}/>],["discussionReaderPromise",volume.mainPromise],["primaryPressure",volume.primaryPressureSource]]}/>

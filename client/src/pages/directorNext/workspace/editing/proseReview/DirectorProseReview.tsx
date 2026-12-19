@@ -11,26 +11,15 @@ import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import type { WorkspaceChapter } from "../../model";
 import { applyReviewSuggestions } from "../discussion/draft";
 import { ReviewDiscussion } from "../discussion/ReviewDiscussion";
-import { scopedBrowserKey } from "@/lib/demoSession";
-import {
-  buildReviewDraftStorageKey,
-  clearReviewDraftFromStorage,
-  hasPendingReviewDraftContent,
-  loadReviewDraftFromStorage,
-  mergeReviewDraftsForPersistence,
-  reconcileSavedReviewDraft,
-  saveReviewDraftToStorage,
-  type StaleReviewDraftConflict,
-} from "../reviewDraftStorage";
+import { useReviewDraftSession } from "../useReviewDraftSession";
 import {
   applyReviewUndoEntry,
   countChapterUndoEntries,
   createReviewUndoEntry,
   popChapterUndoEntry,
   pushReviewUndoEntry,
-  type ReviewUndoEntry,
 } from "../reviewUndoHistory";
-import { ReviewDraftStatusBanner, type ReviewDraftSaveState } from "../ReviewDraftStatusBanner";
+import { ReviewDraftStatusBanner } from "../ReviewDraftStatusBanner";
 import DirectorCharacterCandidates, { useDirectorCharacterCandidates } from "@/components/directorNext/characters/DirectorCharacterCandidates";
 import {
   BatchStageSummaryCard,
@@ -49,7 +38,11 @@ interface Props {
   onConfirmed: () => void;
   onHandoffToBookEdit?: (prompt: string) => void;
 }
-export function DirectorProseReview({
+export function DirectorProseReview(props: Props) {
+  return <BatchReviewEditor key={JSON.stringify([props.novelId, props.runId])} {...props} />;
+}
+
+function BatchReviewEditor({
   novelId,
   runId,
   expectedVersion,
@@ -65,10 +58,6 @@ export function DirectorProseReview({
   const [opened] = useState(() =>
     chapters.map((chapter) => ({ chapter, hash: hashes[chapter.id], form: proseParagraphs(chapter.content!) })),
   );
-  const storageKey = useMemo(
-    () => scopedBrowserKey(buildReviewDraftStorageKey(novelId, `prose_review:${runId}`)),
-    [novelId, runId],
-  );
   const chapterBaselines = useMemo(
     () =>
       opened.map(({ chapter, hash, form }) => ({
@@ -80,32 +69,18 @@ export function DirectorProseReview({
       })),
     [opened],
   );
-  const initialReconciled = useMemo(() => {
-    const saved = loadReviewDraftFromStorage(storageKey);
-    return saved ? reconcileSavedReviewDraft(saved, chapterBaselines) : null;
-  }, [chapterBaselines, storageKey]);
+  const proseSectionRef = useRef<HTMLDivElement>(null);
+  const {
+    selected, setSelected, drafts, setDrafts, messages, setMessages, setRestoredChapterIds,
+    undoStack, setUndoStack, saveState, setSaveState, persistDraftNow, endSession,
+    pending, hasConflicts, chapterInConflict, banner,
+  } = useReviewDraftSession({
+    novelId, chapters: chapterBaselines, pane: proseSectionRef,
+    scope: `prose_review:${runId}`, firstChapterId: opened[0].chapter.id,
+  });
   const [next] = useState(nextRange);
-  const [selected, setSelected] = useState(() => initialReconciled?.selectedChapterId ?? opened[0].chapter.id);
-  const [drafts, setDrafts] = useState<Record<string, Record<string, string>>>(
-    () => initialReconciled?.compatibleDrafts ?? {},
-  );
-  const [messages, setMessages] = useState<Record<string, string>>(
-    () => initialReconciled?.messages ?? {},
-  );
-  const [staleConflicts, setStaleConflicts] = useState<StaleReviewDraftConflict[]>(
-    () => initialReconciled?.staleConflicts ?? [],
-  );
-  const [restoredChapterIds, setRestoredChapterIds] = useState<string[]>(
-    () => Object.keys(initialReconciled?.compatibleDrafts ?? {}),
-  );
-  const [saveState, setSaveState] = useState<ReviewDraftSaveState>(() =>
-    initialReconciled && (initialReconciled.restoredChapterCount > 0 || initialReconciled.staleConflicts.length > 0 || Object.values(initialReconciled.messages).some((t) => t.trim()))
-      ? { status: "saved", savedAt: initialReconciled.savedAt }
-      : { status: "idle" },
-  );
   const [discard, setDiscard] = useState(false);
   const [pendingHandoffPrompt, setPendingHandoffPrompt] = useState<string | null>(null);
-  const [undoStack, setUndoStack] = useState<ReviewUndoEntry[]>([]);
   const request = useRef({ body: "", key: "" });
   const current = opened.find((row) => row.chapter.id === selected)!;
   const draft = drafts[selected] ?? current.form.fields;
@@ -126,59 +101,9 @@ export function DirectorProseReview({
       return nextDrafts;
     });
   }
-  const pending =
-    opened.some(({ chapter, form }) => drafts[chapter.id] && form.render(drafts[chapter.id]) !== chapter.content) ||
-    Object.values(messages).some((text) => text.trim());
-  const baselineHashMap = useMemo(
-    () => Object.fromEntries(chapterBaselines.map((item) => [item.id, item.sourceHash])),
-    [chapterBaselines],
-  );
-  const persistDraftNow = () => {
-    const merged = mergeReviewDraftsForPersistence(drafts, staleConflicts, baselineHashMap);
-    return saveReviewDraftToStorage(
-      storageKey,
-      {
-        schemaVersion: 1,
-        novelId,
-        scope: `prose_review:${runId}`,
-        savedAt: new Date().toISOString(),
-        selectedChapterId: selected,
-        chapterBaselines: merged.chapterBaselines,
-        drafts: merged.drafts,
-        messages,
-      },
-      chapterBaselines,
-    );
-  };
-  useEffect(() => {
-    const hasContent = hasPendingReviewDraftContent(drafts, messages, chapterBaselines);
-    if (!hasContent && staleConflicts.length === 0) {
-      clearReviewDraftFromStorage(storageKey);
-      setSaveState({ status: "idle" });
-      return;
-    }
-    setSaveState({ status: "saving" });
-    const timer = window.setTimeout(() => {
-      const result = persistDraftNow();
-      if (result.ok) {
-        setSaveState({ status: "saved", savedAt: result.savedAt });
-      } else {
-        setSaveState({ status: "error", error: result.error, copyableText: result.copyableText });
-      }
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [baselineHashMap, chapterBaselines, drafts, messages, novelId, runId, selected, staleConflicts, storageKey]);
-  useEffect(() => {
-    if (!pending || saveState.status === "saved") return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [pending, saveState.status]);
   const mutation = useMutation({
     mutationFn: async (continueWriting: boolean) => {
+      if (hasConflicts) throw new Error(uiI18n.t("reviewDraft.resolveBeforeConfirm", { ns: "directorNext" }));
       const review: BatchProseReview = {
         chapters: opened.map(({ chapter, hash, form }) => {
           const content = form.render(drafts[chapter.id] ?? form.fields);
@@ -198,7 +123,7 @@ export function DirectorProseReview({
       });
     },
     onSuccess: async () => {
-      clearReviewDraftFromStorage(storageKey);
+      endSession();
       await Promise.all(
         [
           ["directorBookWorkspace", novelId],
@@ -223,7 +148,7 @@ export function DirectorProseReview({
     const decision = resolveProseReviewSafeClose({
       busy,
       hasUnsavedDraft: pending,
-      hasStaleConflicts: staleConflicts.length > 0,
+      hasStaleConflicts: hasConflicts,
       saveStatus: saveState.status,
       flushDraftNow: persistDraftNow,
     });
@@ -234,8 +159,7 @@ export function DirectorProseReview({
       } else {
         setSaveState({
           status: "error",
-          error: decision.persistedResult.error,
-          copyableText: decision.persistedResult.copyableText,
+          ...decision.persistedResult,
         });
       }
     }
@@ -274,7 +198,7 @@ export function DirectorProseReview({
               <Button variant="outline" onClick={() => {
                 const promptToHandoff = pendingHandoffPrompt;
                 setPendingHandoffPrompt(null);
-                clearReviewDraftFromStorage(storageKey);
+                endSession();
                 onClose();
                 if (promptToHandoff) onHandoffToBookEdit?.(promptToHandoff);
               }}>{uiI18n.t("finalReviewDiscardClose", {ns: "directorNext"})}</Button>
@@ -283,41 +207,17 @@ export function DirectorProseReview({
             <>
               <Button variant="ghost" disabled={busy} onClick={close}>{uiI18n.t("finalReviewBack", {ns: "directorNext"})}</Button>
               {next && (
-                <Button variant="outline" disabled={busy || needsCharacters} onClick={() => mutation.mutate(false)}>{uiI18n.t("proseConfirmThisBatchOnly", {ns: "directorNext"})}</Button>
+                <Button variant="outline" disabled={busy || needsCharacters || hasConflicts} onClick={() => mutation.mutate(false)}>{uiI18n.t("proseConfirmThisBatchOnly", {ns: "directorNext"})}</Button>
               )}
-              <Button disabled={busy || needsCharacters} onClick={() => mutation.mutate(Boolean(next))}>
+              <Button disabled={busy || needsCharacters || hasConflicts} onClick={() => mutation.mutate(Boolean(next))}>
                 {busy ? uiI18n.t("proseSavingAndSyncingTheManuscript", {ns: "directorNext"}) : nextLabel ? uiI18n.t("proseConfirmAndContinueWriting", {ns: "directorNext", nextLabel: uiTextValue((nextLabel), "template")}) : uiI18n.t("proseConfirmThisManuscriptBatch", {ns: "directorNext"})}
               </Button>
             </>
           )
         }
       >
-        <div className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-3">
-          <ReviewDraftStatusBanner
-            saveState={saveState}
-            restoredCount={restoredChapterIds.length}
-            staleConflicts={staleConflicts}
-            onKeepCurrentChapter={(chapterId) => {
-              setStaleConflicts((prev) => prev.filter((item) => item.chapterId !== chapterId));
-            }}
-            onReapplyStaleDraft={(conflict) => {
-              setRestoredChapterIds([]);
-              setDrafts((prev) => ({
-                ...prev,
-                [conflict.chapterId]: { ...conflict.currentFields, ...conflict.savedFields },
-              }));
-              setStaleConflicts((prev) => prev.filter((item) => item.chapterId !== conflict.chapterId));
-            }}
-            onClearRestoredDrafts={() => {
-              const targetIds = new Set(restoredChapterIds);
-              setDrafts((prev) => {
-                const nextDrafts = { ...prev };
-                for (const id of targetIds) delete nextDrafts[id];
-                return nextDrafts;
-              });
-              setRestoredChapterIds([]);
-            }}
-          />
+        <div ref={proseSectionRef} className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-3">
+          <ReviewDraftStatusBanner {...banner} disabled={busy || discard} />
           {opened.length > 0 ? (
             <BatchStageSummaryCard
               novelId={novelId}
@@ -388,7 +288,7 @@ export function DirectorProseReview({
             ) : null}
           </div>
           {Object.entries(draft).map(([key, value]) => (
-            <div key={key} className="space-y-1">
+            <div key={key} data-paragraph-key={key} className="space-y-1">
               <p className="whitespace-pre-wrap break-words leading-8">{value}</p>
               {value !== current.form.fields[key] && (
                 <Button
@@ -426,13 +326,14 @@ export function DirectorProseReview({
           fieldLabels={current.form.labels}
           base={current.form.fields}
           draft={draft}
-          disabled={busy || discard}
+          disabled={busy || discard || chapterInConflict}
           message={messages[selected] ?? ""}
           onMessage={(value) => {
             setRestoredChapterIds([]);
             setMessages((prev) => ({ ...prev, [selected]: value }));
           }}
           onAccept={(changes) => {
+            if (chapterInConflict) return;
             setRestoredChapterIds([]);
             const currentChapterDraft = drafts[selected] ?? current.form.fields;
             const nextChapterDraft = applyReviewSuggestions(currentChapterDraft, current.form.fields, changes);

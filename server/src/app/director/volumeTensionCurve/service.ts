@@ -63,13 +63,32 @@ export class DirectorVolumeTensionCurveService {
       seen.add(change.chapterPlanId);
     }
 
-    const novel = await prisma.novel.findUnique({ where: { id: novelId }, select: { id: true } });
+    const result = await prisma.$transaction(
+      (tx) => this.saveInTransaction(tx, novelId, volumeId, input),
+      { isolationLevel: "Serializable", timeout: 30_000 },
+    ).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+        throw curveConflict();
+      }
+      throw error;
+    });
+    const revision = await readDirectorWorkspaceStatus(novelId);
+    return { ...result, planningRevision: revision.planningRevision };
+  }
+
+  private async saveInTransaction(
+    tx: Prisma.TransactionClient,
+    novelId: string,
+    volumeId: string,
+    input: SaveVolumeTensionCurveInput,
+  ) {
+    const novel = await tx.novel.findUnique({ where: { id: novelId }, select: { id: true } });
     if (!novel) {
       throw tensionError("找不到这本小说。", 404, "TENSION_CURVE_NOVEL_NOT_FOUND", {
         key: "errors:tensionCurveNovelMissing",
       });
     }
-    const volume = await prisma.volumePlan.findFirst({
+    const volume = await tx.volumePlan.findFirst({
       where: { id: volumeId, novelId },
       select: { id: true, updatedAt: true },
     });
@@ -80,7 +99,7 @@ export class DirectorVolumeTensionCurveService {
     }
 
     const [plans, manuscript] = await Promise.all([
-      prisma.volumeChapterPlan.findMany({
+      tx.volumeChapterPlan.findMany({
         where: { volumeId },
         select: {
           id: true,
@@ -97,17 +116,17 @@ export class DirectorVolumeTensionCurveService {
           updatedAt: true,
         },
       }),
-      prisma.manuscriptProject.findUnique({
+      tx.manuscriptProject.findUnique({
         where: { novelId },
         select: { id: true },
       }),
     ]);
-    const proseById = await readRelevantChapterProse(novelId, plans);
+    const proseById = await readRelevantChapterProse(tx, novelId, plans);
     const proseByOrder = new Map([...proseById.values()].map((row) => [row.order, row]));
     const candidateChapterIds = [...proseById.keys()];
     const activeChapterIds = !manuscript
       ? null
-      : new Set(candidateChapterIds.length === 0 ? [] : (await prisma.manuscriptUnit.findMany({
+      : new Set(candidateChapterIds.length === 0 ? [] : (await tx.manuscriptUnit.findMany({
         where: {
           projectId: manuscript.id,
           status: "active",
@@ -128,6 +147,12 @@ export class DirectorVolumeTensionCurveService {
           "TENSION_CURVE_CHAPTER_NOT_IN_VOLUME",
           { key: "errors:tensionCurveChapterMismatch" },
         );
+      }
+      const { expected } = change;
+      if (plan.chapterOrder !== expected.chapterOrder
+        || normalizeConflictLevel(plan.conflictLevel) !== expected.conflictLevel
+        || normalizeConflictSource(plan.conflictLevelSource) !== expected.conflictLevelSource) {
+        throw curveConflict();
       }
       const written = planHasWrittenProse(plan, proseById, proseByOrder, activeChapterIds);
       const decision = decideConflictLevelUpdate({
@@ -168,91 +193,40 @@ export class DirectorVolumeTensionCurveService {
     }
 
     if (patches.length > 0) {
-      await prisma.$transaction(async (tx) => {
-        const freshPlans = await tx.volumeChapterPlan.findMany({
-          where: { volumeId },
-          select: {
-            id: true,
-            conflictLevel: true,
-            conflictLevelSource: true,
-            revealLevel: true,
-            updatedAt: true,
+      const touchedAt = laterStamp([volume.updatedAt, ...plans.map((plan) => plan.updatedAt)]);
+      for (const patch of patches) {
+        const current = planById.get(patch.chapterPlanId);
+        if (!current) throw curveConflict();
+        const updated = await tx.volumeChapterPlan.updateMany({
+          where: {
+            id: current.id,
+            volumeId,
+            chapterId: current.chapterId,
+            chapterOrder: current.chapterOrder,
+            conflictLevel: current.conflictLevel,
+            conflictLevelSource: current.conflictLevelSource,
+            revealLevel: current.revealLevel,
+          },
+          data: {
+            conflictLevel: patch.conflictLevel,
+            conflictLevelSource: patch.conflictLevelSource,
+            updatedAt: touchedAt,
           },
         });
-        const freshById = new Map(freshPlans.map((plan) => [plan.id, plan]));
-        const touchedAt = laterStamp([
-          volume.updatedAt,
-          ...freshPlans.map((plan) => plan.updatedAt),
-        ]);
-        for (const patch of patches) {
-          const current = freshById.get(patch.chapterPlanId);
-          const original = planById.get(patch.chapterPlanId);
-          if (!current || !original
-            || current.conflictLevel !== original.conflictLevel
-            || current.conflictLevelSource !== original.conflictLevelSource
-            || current.revealLevel !== original.revealLevel) {
-            throw tensionError(
-              "卷规划刚被更新，请重新打开曲线后再保存。",
-              409,
-              "TENSION_CURVE_CONFLICT",
-              { key: "errors:tensionCurveConflict" },
-            );
-          }
-          const updated = await tx.volumeChapterPlan.updateMany({
-            where: {
-              id: patch.chapterPlanId,
-              volumeId,
-              conflictLevel: current.conflictLevel,
-              conflictLevelSource: current.conflictLevelSource,
-              revealLevel: current.revealLevel,
-            },
-            data: {
-              conflictLevel: patch.conflictLevel,
-              conflictLevelSource: patch.conflictLevelSource,
-              updatedAt: touchedAt,
-            },
-          });
-          if (updated.count !== 1) {
-            throw tensionError(
-              "卷规划刚被更新，请重新打开曲线后再保存。",
-              409,
-              "TENSION_CURVE_CONFLICT",
-              { key: "errors:tensionCurveConflict" },
-            );
-          }
-        }
-        await tx.volumePlan.update({
-          where: { id: volumeId },
-          data: { updatedAt: touchedAt },
-        });
-        await patchActiveVersion(tx, novelId, patches, touchedAt);
-      });
+        if (updated.count !== 1) throw curveConflict();
+        current.conflictLevel = patch.conflictLevel;
+        current.conflictLevelSource = patch.conflictLevelSource;
+        current.updatedAt = touchedAt;
+      }
+      await tx.volumePlan.update({ where: { id: volumeId }, data: { updatedAt: touchedAt } });
+      await patchActiveVersion(tx, novelId, patches, touchedAt);
     }
 
-    const savedPlans = patches.length === 0
-      ? plans
-      : await prisma.volumeChapterPlan.findMany({
-        where: { volumeId },
-        select: {
-          id: true,
-          volumeId: true,
-          chapterId: true,
-          chapterOrder: true,
-          title: true,
-          summary: true,
-          conflictLevel: true,
-          conflictLevelSource: true,
-          revealLevel: true,
-          taskSheet: true,
-          sceneCards: true,
-          updatedAt: true,
-        },
-      });
-    const chaptersOut: VolumeTensionCurveChapterState[] = savedPlans
+    const chaptersOut: VolumeTensionCurveChapterState[] = plans
       .filter((plan) => changedIds.has(plan.id))
       .sort((left, right) => left.chapterOrder - right.chapterOrder)
       .map((plan) => toChapterState(plan));
-    const reviewItems = buildTensionCurveReviewItems(savedPlans.map((plan) => ({
+    const reviewItems = buildTensionCurveReviewItems(plans.map((plan) => ({
       id: plan.id,
       chapterId: plan.chapterId,
       chapterOrder: plan.chapterOrder,
@@ -261,14 +235,18 @@ export class DirectorVolumeTensionCurveService {
       hasWrittenProse: planHasWrittenProse(plan, proseById, proseByOrder, activeChapterIds),
       changed: changedIds.has(plan.id),
     })));
-    const revision = await readDirectorWorkspaceStatus(novelId);
     return {
       volumeId,
-      planningRevision: revision.planningRevision,
       chapters: chaptersOut,
       reviewItems,
     };
   }
+}
+
+function curveConflict(): AppError {
+  return tensionError("卷规划刚被更新，请重新打开曲线后再保存。", 409, "TENSION_CURVE_CONFLICT", {
+    key: "errors:tensionCurveConflict",
+  });
 }
 
 interface ChapterProseFlag {
@@ -279,6 +257,7 @@ interface ChapterProseFlag {
 
 /** Trimmed length is computed in SQL for this volume's linked chapters only. */
 async function readRelevantChapterProse(
+  tx: Prisma.TransactionClient,
   novelId: string,
   plans: Array<{ chapterId: string | null; chapterOrder: number }>,
 ): Promise<Map<string, ChapterProseFlag>> {
@@ -288,7 +267,7 @@ async function readRelevantChapterProse(
   const trimmed = buildSqlTrimmedLengthExpr(Prisma.raw(`"content"`));
   const idClause = ids.length ? Prisma.sql`"id" IN (${Prisma.join(ids)})` : Prisma.sql`0`;
   const orderClause = orders.length ? Prisma.sql`"order" IN (${Prisma.join(orders)})` : Prisma.sql`0`;
-  const rows = await prisma.$queryRaw<Array<{ id: string; order: number; trimmedLen: bigint | number | null }>>(Prisma.sql`
+  const rows = await tx.$queryRaw<Array<{ id: string; order: number; trimmedLen: bigint | number | null }>>(Prisma.sql`
     SELECT "id", "order", ${trimmed} AS "trimmedLen"
     FROM "Chapter"
     WHERE "novelId" = ${novelId}
@@ -352,12 +331,7 @@ async function patchActiveVersion(
     data: { contentJson, updatedAt: touchedAt },
   });
   if (updated.count !== 1) {
-    throw tensionError(
-      "卷规划刚被更新，请重新打开曲线后再保存。",
-      409,
-      "TENSION_CURVE_CONFLICT",
-      { key: "errors:tensionCurveConflict" },
-    );
+    throw curveConflict();
   }
 }
 

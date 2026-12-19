@@ -218,6 +218,7 @@ export const bookEditOperationSchema = z.discriminatedUnion("targetType", [
   z.object({
     id: opId,
     targetType: z.literal("book_goal"),
+    beforeSource: z.enum(BOOK_GOAL_SOURCES).optional(),
     field: z.enum(BOOK_EDIT_GOAL_FIELDS),
     label: shortText,
     before: fieldValue,

@@ -58,6 +58,7 @@ export function VolumeTensionCurveCard({
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [baseline, setBaseline] = useState<TensionCurvePoint[] | null>(null);
   const [draft, setDraft] = useState<TensionCurvePoint[] | null>(null);
   const [selectedChapterId, setSelectedChapterId] = useState<string | undefined>();
@@ -103,32 +104,40 @@ export function VolumeTensionCurveCard({
     setOpen(true);
   }
 
+  function closeEditor() {
+    setOpen(false);
+    setBaseline(null);
+    setDraft(null);
+    setSaveFailed(false);
+  }
+
+  function refreshPlanning() {
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.novels.volumeWorkspace(novelId) }),
+    ]);
+  }
+
   async function commitClose(): Promise<boolean> {
     if (saving) return false;
     const changes = baseline && draft ? buildVolumeTensionCurveChanges(baseline, draft) : [];
     if (changes.length === 0) {
-      setOpen(false);
-      setBaseline(null);
-      setDraft(null);
+      closeEditor();
       return true;
     }
     setSaving(true);
     try {
       const response = await saveDirectorVolumeTensionCurve(novelId, volume.id, { changes });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.novels.volumeWorkspace(novelId) }),
-      ]);
+      await refreshPlanning();
       const items = response.data?.reviewItems ?? [];
       onReviewItems(items.length > 0 ? items : null);
       if (items.length === 0) {
         toast.success(uiI18n.t("historyAndCurve.tensionSavedNoReview", { ns: "directorNext" }));
       }
-      setOpen(false);
-      setBaseline(null);
-      setDraft(null);
+      closeEditor();
       return true;
     } catch (error) {
+      setSaveFailed(true);
       toast.error(presentErrorMessage(error instanceof Error ? error : new Error(String(error))));
       return false;
     } finally {
@@ -280,6 +289,13 @@ export function VolumeTensionCurveCard({
           : pendingChangeCount > 0
             ? uiI18n.t("saveAndFinish", { ns: "tensionCurve" })
             : uiI18n.t("finishEditing", { ns: "tensionCurve" })}
+        discardAction={saveFailed ? {
+          label: uiI18n.t("historyAndCurve.discardTensionDraft", { ns: "directorNext" }),
+          onClick: () => {
+            closeEditor();
+            void refreshPlanning();
+          },
+        } : undefined}
         confirmPending={saving}
       />
     </section>

@@ -64,7 +64,7 @@ export const novelExamples: Record<string, unknown> = {
     authorStatement: "希望主角最终离开宗门走向更大世界，查清残魂来历并站上丹道巅峰，不要无脑后宫。",
     bookContextText: "〈书名、题材、预计章数与故事核心〉",
   },
-  "novel.director.book_ending_options@v2": {
+  "novel.director.book_ending_options@v3": {
     bookContextText: "〈书名、题材、预计章数、核心冲突与主角成长线〉",
     currentEndingIdea: "想看主角靠炼丹一步步翻身，但结局格局还没想好。",
   },
@@ -75,7 +75,7 @@ export const novelExamples: Record<string, unknown> = {
     targetWords: 450,
     scenePrompt: "〈指定试写场景〉",
   },
-  "novel.director.batch_stage_summary@v1": {
+  "novel.director.batch_stage_summary@v2": {
     book: {
       title: "〈书名〉",
       premise: "〈故事前提〉",
@@ -251,7 +251,7 @@ export const novelExamples: Record<string, unknown> = {
   "novel.character.dialogue.turn@v1": {},
   "novel.volume.chapter_purpose@v3": { detailMode: "purpose" },
   "novel.volume.chapter_boundary@v1": { detailMode: "purpose" },
-  "novel.volume.chapter_task_sheet@v4": { detailMode: "purpose" },
+  "novel.volume.chapter_task_sheet@v5": { detailMode: "purpose" },
   "novel.volume.rebalance.adjacent@v1": {},
   "novel.characterDynamics.chapterExtract@v1": {
     novelTitle: "〈书名〉",

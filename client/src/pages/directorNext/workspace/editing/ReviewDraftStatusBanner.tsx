@@ -23,6 +23,7 @@ export function ReviewDraftStatusBanner({
   onKeepCurrentChapter,
   onReapplyStaleDraft,
   onClearRestoredDrafts,
+  disabled = false,
 }: {
   saveState: ReviewDraftSaveState;
   restoredCount: number;
@@ -30,6 +31,7 @@ export function ReviewDraftStatusBanner({
   onKeepCurrentChapter: (chapterId: string) => void;
   onReapplyStaleDraft: (conflict: StaleReviewDraftConflict) => void;
   onClearRestoredDrafts?: () => void;
+  disabled?: boolean;
 }) {
   useUiTranslation("directorNext");
   const [copiedBackup, setCopiedBackup] = useState(false);
@@ -98,6 +100,7 @@ export function ReviewDraftStatusBanner({
                 size="sm"
                 variant="outline"
                 className="h-7 px-2 text-xs"
+                disabled={disabled}
                 onClick={() => void handleCopyBackup(saveState.copyableText)}
               >
                 {copiedBackup ? <Check className="mr-1 size-3" aria-hidden="true" /> : <Copy className="mr-1 size-3" aria-hidden="true" />}
@@ -111,6 +114,7 @@ export function ReviewDraftStatusBanner({
                 size="sm"
                 variant="ghost"
                 className="h-7 px-2 text-xs text-muted-foreground"
+                disabled={disabled}
                 onClick={onClearRestoredDrafts}
               >
                 <RotateCcw className="mr-1 size-3" aria-hidden="true" />
@@ -155,6 +159,7 @@ export function ReviewDraftStatusBanner({
                         size="sm"
                         variant="outline"
                         className="h-7 px-2 text-xs"
+                        disabled={disabled}
                         onClick={() => onKeepCurrentChapter(conflict.chapterId)}
                       >
                         {uiI18n.t("reviewDraft.keepLatestProse", { ns: "directorNext" })}
@@ -163,6 +168,7 @@ export function ReviewDraftStatusBanner({
                         size="sm"
                         variant="secondary"
                         className="h-7 px-2 text-xs"
+                        disabled={disabled}
                         onClick={() => onReapplyStaleDraft(conflict)}
                       >
                         {uiI18n.t("reviewDraft.reapplyOldDraft", { ns: "directorNext" })}

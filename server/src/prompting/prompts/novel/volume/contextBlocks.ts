@@ -3,6 +3,7 @@ import { createContextBlock } from "../../../core/contextBudget";
 import type { PromptContextBlock } from "../../../core/promptTypes";
 import { buildBookGoalContextBlock } from "../bookGoalContext";
 import {
+  buildAuthorLockedPeakAnchorsContext,
   buildBeatCard,
   buildBeatChapterRangeContext,
   buildBeatChapterSummary,
@@ -18,6 +19,7 @@ import {
   buildSoftFutureVolumeSummary,
   buildStoryMacroContext,
   buildStrategyContext,
+  buildTargetVolumePeakContext,
   buildWholeBookDirectionContext,
   buildWindowedVolumeContext,
   type VolumeBeatSheetPromptInput,
@@ -109,7 +111,10 @@ export function buildVolumeStrategyContextBlocks(input: VolumeStrategyPromptInpu
       id: "existing_volume_window",
       group: "existing_volume_window",
       priority: 88,
-      content: `Existing volume window:\n${buildWindowedVolumeContext(input.workspace.volumes)}`,
+      content: [
+        `Existing volume window:\n${buildWindowedVolumeContext(input.workspace.volumes)}`,
+        buildAuthorLockedPeakAnchorsContext(input.workspace.strategyPlan),
+      ].filter(Boolean).join("\n\n"),
     }),
     createContextBlock({
       id: "volume_count_guidance",
@@ -122,7 +127,19 @@ export function buildVolumeStrategyContextBlocks(input: VolumeStrategyPromptInpu
   ].filter((block): block is PromptContextBlock => Boolean(block));
 }
 
-export function buildVolumeStrategyCritiqueContextBlocks(input: VolumeStrategyCritiquePromptInput): PromptContextBlock[] {
+export function buildVolumeStrategyCritiqueContextBlocks(
+  input: VolumeStrategyCritiquePromptInput,
+  currentPlan?: { writtenEvidence: string; source: "saved_strategy" | "derived_from_volumes" },
+): PromptContextBlock[] {
+  const volumes = currentPlan ? [...input.workspace.volumes].sort((a, b) => a.sortOrder - b.sortOrder) : [];
+  const currentEvidence = currentPlan ? [
+    "当前实际分卷为检查对象，策略仅供对照。冲突时指出现行分卷的偏差，区分已写事实和未写计划。未提供的内容标明无法核实。",
+    `Strategy source: ${currentPlan.source}`,
+    ...volumes.map((volume, i) => i >= volumes.length - 2
+      ? buildCompactVolumeCard(volume)
+      : `#${volume.sortOrder} ${volume.title} | ${volume.summary?.slice(0, 160) ?? ""} | 高潮：${volume.climax?.slice(0, 120) ?? ""}`),
+    currentPlan.writtenEvidence,
+  ].filter(Boolean).join("\n") : "";
   return [
     createContextBlock({
       id: "book_contract",
@@ -151,7 +168,14 @@ export function buildVolumeStrategyCritiqueContextBlocks(input: VolumeStrategyCr
       required: true,
       content: `Strategy plan:\n${buildStrategyContext(input.strategyPlan)}`,
     }),
-    createContextBlock({
+    currentPlan ? createContextBlock({
+      id: "current_plan_evidence",
+      group: "existing_volume_window",
+      priority: 98,
+      required: true,
+      allowSummary: false,
+      content: currentEvidence,
+    }) : createContextBlock({
       id: "existing_volume_window",
       group: "existing_volume_window",
       priority: 84,
@@ -244,7 +268,10 @@ export function buildVolumeBeatSheetContextBlocks(input: VolumeBeatSheetPromptIn
       reuseScope: "volume",
       priority: 100,
       required: true,
-      content: `Target volume:\n${buildCompactVolumeCard(input.targetVolume)}`,
+      content: [
+        `Target volume:\n${buildCompactVolumeCard(input.targetVolume)}`,
+        buildTargetVolumePeakContext(input.strategyPlan, input.targetVolume),
+      ].filter(Boolean).join("\n\n"),
     }),
     createContextBlock({
       id: "target_chapter_count",
@@ -303,7 +330,10 @@ export function buildVolumeChapterListContextBlocks(input: VolumeChapterListProm
       reuseScope: "volume",
       priority: 100,
       required: true,
-      content: `Target volume:\n${buildCompactVolumeCard(input.targetVolume)}`,
+      content: [
+        `Target volume:\n${buildCompactVolumeCard(input.targetVolume)}`,
+        buildTargetVolumePeakContext(input.strategyPlan, input.targetVolume),
+      ].filter(Boolean).join("\n\n"),
     }),
     createContextBlock({
       id: "target_beat_contract",
@@ -389,7 +419,10 @@ export function buildVolumeChapterDetailContextBlocks(input: VolumeChapterDetail
       reuseScope: "volume",
       priority: 100,
       required: true,
-      content: `Target volume:\n${buildCompactVolumeCard(input.targetVolume)}`,
+      content: [
+        `Target volume:\n${buildCompactVolumeCard(input.targetVolume)}`,
+        buildTargetVolumePeakContext(input.strategyPlan, input.targetVolume),
+      ].filter(Boolean).join("\n\n"),
     }),
     createContextBlock({
       id: "target_beat_sheet",

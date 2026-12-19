@@ -19,11 +19,18 @@ import {
   type BookPlanningConsistencyReport,
   type CheckBookPlanningConsistencyInput,
   type OrganizeBookGoalInput,
+  type SaveBookGoalInput,
   type SuggestBookEndingOptionsInput,
 } from "@ai-novel/shared/types/director/bookGoal";
+import type {
+  SaveBookPeakMapInput,
+  SaveBookPeakMapResult,
+} from "@ai-novel/shared/types/director/bookPeakMap";
 import { runBookPlanningConsistencyCheck } from "./planningCheck";
+import { saveBookPeakMap as persistBookPeakMap } from "./peakMap";
 import { prisma } from "../../../db/prisma";
 import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
+import { readEndingEvidence } from "./endingEvidence";
 import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { bookGoalOrganizePrompt } from "../../../prompting/prompts/novel/director/bookGoalOrganize.prompt";
@@ -323,7 +330,6 @@ export async function loadNovelContextForBookGoal(db: PrismaClient, novelId: str
       volumePlans: {
         select: { sortOrder: true, title: true, summary: true },
         orderBy: { sortOrder: "asc" },
-        take: 12,
       },
     },
   });
@@ -385,7 +391,7 @@ export async function loadNovelContextForBookGoal(db: PrismaClient, novelId: str
     macroSummaryLine || null,
     ...roadmapLines,
     novel.volumePlans.length > 0
-      ? `${isEn ? "Existing Volumes" : "现有分卷概览"}: ${novel.volumePlans.map((v) => `V${v.sortOrder} ${v.title}`).join(" / ")}`
+      ? `${isEn ? "Existing Volumes" : "现有分卷概览"}: ${novel.volumePlans.map((v, i) => `V${v.sortOrder} ${v.title}${i >= novel.volumePlans.length - 2 && v.summary ? ` — ${v.summary.slice(0, 360)}` : ""}`).join(" / ")}`
       : null,
   ].filter(Boolean);
 
@@ -411,20 +417,42 @@ export class DirectorBookGoalService {
     return parseBookGoalJson(novel.bookGoalJson);
   }
 
-  async saveBookGoal(novelId: string, goal: BookGoal | null): Promise<BookGoal | null> {
+  async saveBookGoal(novelId: string, input: SaveBookGoalInput): Promise<BookGoal | null> {
     const existing = await this.db.novel.findUnique({
       where: { id: novelId },
-      select: { id: true },
+      select: { bookGoalJson: true },
     });
     if (!existing) {
       throw new AppError("小说不存在。", 404, { uiMessage: { key: "errors:bookGoalNovelMissing" } });
     }
-    const nowIso = new Date().toISOString();
-    const serialized = goal ? serializeBookGoal({ ...goal, updatedAt: nowIso }) : null;
-    await this.db.novel.update({
-      where: { id: novelId },
+    const conflict = () => new AppError("全书目标已更新，请核对最新内容后再保存。", 409, {
+      code: "BOOK_GOAL_CONFLICT",
+      uiMessage: { key: "errors:bookGoalConflict" },
+    });
+    const current = parseBookGoalJson(existing.bookGoalJson);
+    let goal: BookGoal | null;
+    if ("expectedItem" in input) {
+      const { expectedItem, source } = input;
+      const item = current?.items.find((entry) => entry.key === expectedItem.key);
+      if (!current || !item || item.source !== expectedItem.source || item.value !== expectedItem.value
+        || item.reason !== expectedItem.reason) throw conflict();
+      // Keep unrelated fields from the latest saved goal, even if another window changed them.
+      goal = {
+        ...current,
+        items: current.items.map((entry) => entry.key === item.key
+          ? { ...entry, source, value: source === "open" ? "" : entry.value }
+          : entry),
+      };
+    } else {
+      if (serializeBookGoal(current) !== serializeBookGoal(input.expectedBookGoal)) throw conflict();
+      goal = input.bookGoal;
+    }
+    const serialized = goal ? serializeBookGoal({ ...goal, updatedAt: new Date().toISOString() }) : null;
+    const result = await this.db.novel.updateMany({
+      where: { id: novelId, bookGoalJson: existing.bookGoalJson },
       data: { bookGoalJson: serialized },
     });
+    if (result.count !== 1) throw conflict();
     return parseBookGoalJson(serialized);
   }
 
@@ -448,14 +476,27 @@ export class DirectorBookGoalService {
     input: SuggestBookEndingOptionsInput,
   ): Promise<BookEndingOptionsResult> {
     const context = await loadNovelContextForBookGoal(this.db, novelId);
-    const savedStatement = context.existingBookGoal?.authorStatementSource === "ai_suggested"
+    const saved = context.existingBookGoal;
+    const supplied = input.currentEndingIdea?.trim();
+    const changed = supplied !== undefined && supplied !== saved?.authorStatement;
+    // A draft can replace or explicitly clear the old statement. Item locks still apply.
+    const goalContext = saved && changed ? { ...saved, authorStatement: "" } : saved;
+    const currentEndingIdea = !changed && saved?.authorStatementSource === "ai_suggested"
       ? undefined
-      : context.existingBookGoal?.authorStatement;
-    const currentEndingIdea = resolveSuppliedEndingIdea(input.currentEndingIdea, savedStatement);
+      : resolveSuppliedEndingIdea(supplied, saved?.authorStatement);
+    const writingLanguage = input.writingLanguage ?? context.writingLanguage;
+    const en = writingLanguage === "en";
+    const evidence = await readEndingEvidence(this.db, novelId, context.novel.estimatedChapterCount, en);
+    const goals = formatBookGoalForPrompt(goalContext, writingLanguage);
     return suggestBookEndingOptionsFromContext({
-      bookContextText: context.bookContextText,
+      bookContextText: [
+        context.bookContextText,
+        goals && (en ? "Saved goals (author_locked = mandatory, ai_suggested = tentative)" : "现有全书目标（author_locked 为作者锁定，ai_suggested 为暂定建议）"),
+        goals,
+        evidence,
+      ].filter(Boolean).join("\n"),
       currentEndingIdea,
-      writingLanguage: input.writingLanguage ?? context.writingLanguage,
+      writingLanguage,
       novelId,
       provider: input.provider,
       model: input.model,
@@ -467,6 +508,13 @@ export class DirectorBookGoalService {
     input: CheckBookPlanningConsistencyInput = {},
   ): Promise<BookPlanningConsistencyReport> {
     return runBookPlanningConsistencyCheck(novelId, input, this.db);
+  }
+
+  async saveBookPeakMap(
+    novelId: string,
+    input: SaveBookPeakMapInput,
+  ): Promise<SaveBookPeakMapResult> {
+    return persistBookPeakMap(novelId, input, this.db);
   }
 }
 

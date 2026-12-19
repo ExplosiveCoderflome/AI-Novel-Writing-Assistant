@@ -50,6 +50,7 @@ interface TensionCurveEditDialogProps {
   onPointChange: (seriesId: string, pointId: string, value: number) => void;
   onPointRelease: (seriesId: string, pointId: string, value: number) => void;
   onPointReleaseMany: (seriesId: string, points: Array<{ pointId: string; value: number }>) => void;
+  discardAction?: { label: string; onClick: () => void };
   confirmLabel?: string;
   confirmPending?: boolean;
 }
@@ -73,6 +74,7 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
     onPointChange,
     onPointRelease,
     onPointReleaseMany,
+    discardAction,
     confirmLabel,
     confirmPending = false,
   } = props;
@@ -143,6 +145,11 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
               ) : null}
               {selectedViewportKey !== "all" && selectedUserAnchorCount > 0 ? (
                 <Button type="button" size="sm" variant="outline" disabled={confirmPending} onClick={() => releaseScope("selected")}>{uiI18n.t("releaseCurrentBeatToAi", {ns: "tensionCurve"})}</Button>
+              ) : null}
+              {discardAction ? (
+                <Button type="button" size="sm" variant="ghost" disabled={confirmPending} onClick={discardAction.onClick}>
+                  {discardAction.label}
+                </Button>
               ) : null}
               <Button type="button" size="sm" variant="secondary" disabled={confirmPending} onClick={() => onOpenChange(false)}>
                 {confirmLabel ?? uiI18n.t("finishEditing", {ns: "tensionCurve"})}

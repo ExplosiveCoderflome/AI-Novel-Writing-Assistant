@@ -10,6 +10,7 @@ import type { ChapterQualityDebtDetails } from "./chapterQualityLoop.js";
 import type { ReasoningEffort } from "./llm.js";
 import type { NovelSnapshotMeta } from "./novelSnapshot.js";
 import type { WriteGuardSummary } from "./writeGuard.js";
+import type { BookPeakSource, BookPeakTier } from "./director/bookPeakMap.js";
 export type {
   BaseCharacter,
   Character,
@@ -981,6 +982,10 @@ export interface VolumeStrategyVolume {
   coreReward: string;
   escalationFocus: string;
   uncertaintyLevel: VolumeUncertaintyLevel;
+  peakTier?: BookPeakTier;
+  peakIntensity?: number;
+  peakClimaxEvent?: string;
+  peakSource?: BookPeakSource;
 }
 
 export interface VolumeUncertaintyMarker {
