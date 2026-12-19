@@ -529,7 +529,7 @@ router.get(
       if (!data || data.analysisId !== id || data.characterId !== characterId) {
         res.status(404).json({
           success: false,
-          error: "Book analysis character appearance scan job not found.",
+          error: "Book analysis character appearance scan job not found.", uiMessage: { key: "serviceErrors:routeAppearanceJobMissing" },
         } satisfies ApiResponse<null>);
         return;
       }

@@ -66,7 +66,7 @@ export function registerNovelProductionRoutes(input: RegisterNovelProductionRout
         if (!chapter) {
           res.status(404).json({
             success: false,
-            error: "Chapter not found.",
+            error: "Chapter not found.", uiMessage: { key: "serviceErrors:routeChapterMissing" },
           } satisfies ApiResponse<null>);
           return;
         }
@@ -141,7 +141,7 @@ export function registerNovelProductionRoutes(input: RegisterNovelProductionRout
         if (!data) {
           res.status(404).json({
             success: false,
-            error: "Pipeline job not found.",
+            error: "Pipeline job not found.", uiMessage: { key: "serviceErrors:routePipelineMissing" },
           } satisfies ApiResponse<null>);
           return;
         }

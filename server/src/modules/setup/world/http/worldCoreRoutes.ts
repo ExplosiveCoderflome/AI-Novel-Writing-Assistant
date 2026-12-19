@@ -64,7 +64,7 @@ export function registerCoreWorldRoutes(router: Router): void {
       if (!data) {
         res.status(404).json({
           success: false,
-          error: "World not found.",
+          error: "World not found.", uiMessage: { key: "serviceErrors:routeWorldMissing" },
         } satisfies ApiResponse<null>);
         return;
       }

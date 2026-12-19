@@ -438,9 +438,9 @@ export default function StoryModeManagementPage() {
 
   const selectedParentLabel = useMemo(() => {
     if (!defaultParentId) {
-      return "作为根推进模式创建";
+      return uiI18n.t("rootMode", { ns: "interaction" });
     }
-    return parentOptions.find((item) => item.id === defaultParentId)?.path ?? "作为根推进模式创建";
+    return parentOptions.find((item) => item.id === defaultParentId)?.path ?? uiI18n.t("rootMode", { ns: "interaction" });
   }, [defaultParentId, parentOptions, uiI18n.resolvedLanguage]);
 
   const editParentOptions = useMemo(

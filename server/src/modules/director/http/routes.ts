@@ -213,7 +213,7 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
   router.get("/novels/:novelId/generation-stream", (req, res) => {
     const id = nonEmpty.safeParse(req.params.novelId);
     if (!id.success) { sendValidationError(res, id.error); return; }
-    if (!deps.observeGeneration) { res.status(404).json({success:false,error:"正文预览入口未配置。"}); return; }
+    if (!deps.observeGeneration) { res.status(404).json({success:false,error:"正文预览入口未配置。", uiMessage: { key: "serviceErrors:routePreviewUnavailable" }}); return; }
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache, no-transform");
     res.setHeader("X-Accel-Buffering", "no");
@@ -252,10 +252,10 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     const query=workspaceProseQuerySchema.safeParse(req.query);
     if (!id.success) {sendValidationError(res,id.error);return;}
     if (!query.success) {sendValidationError(res,query.error);return;}
-    if (!deps.readWorkspace) {res.status(404).json({success:false,error:"小说内容入口未配置。"});return;}
+    if (!deps.readWorkspace) {res.status(404).json({success:false,error:"小说内容入口未配置。", uiMessage: { key: "serviceErrors:routeBookUnavailable" }});return;}
     const includeChapterIds = parseCommaIds(query.data.includeChapterIds);
     if (includeChapterIds && includeChapterIds.length > 20) {
-      res.status(400).json({success:false,error:"单次内联读取章节数超过上限。"});
+      res.status(400).json({success:false,error:"单次内联读取章节数超过上限。", uiMessage: { key: "serviceErrors:routeInlineLimit" }});
       return;
     }
     try {
@@ -269,7 +269,7 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
   router.get("/novels/:novelId/workspace/status",asyncRoute(async(req,res)=>{
     const id=nonEmpty.safeParse(req.params.novelId);
     if (!id.success) {sendValidationError(res,id.error);return;}
-    if (!deps.readWorkspaceStatus) {res.status(404).json({success:false,error:"工作台状态入口未配置。"});return;}
+    if (!deps.readWorkspaceStatus) {res.status(404).json({success:false,error:"工作台状态入口未配置。", uiMessage: { key: "serviceErrors:routeWorkspaceStatus" }});return;}
     try {
       res.json({success:true,data:await deps.readWorkspaceStatus(id.data)});
     } catch (error) { if (!sendKnownError(res,error)) throw error; }
@@ -281,10 +281,10 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     }).safeParse(req.query);
     if (!id.success) {sendValidationError(res,id.error);return;}
     if (!query.success) {sendValidationError(res,query.error);return;}
-    if (!deps.readWorkspaceDelta) {res.status(404).json({success:false,error:"工作台增量刷新入口未配置。"});return;}
+    if (!deps.readWorkspaceDelta) {res.status(404).json({success:false,error:"工作台增量刷新入口未配置。", uiMessage: { key: "serviceErrors:routeWorkspaceDelta" }});return;}
     const includeChapterIds = parseCommaIds(query.data.includeChapterIds);
     if (includeChapterIds && includeChapterIds.length > 20) {
-      res.status(400).json({success:false,error:"单次内联读取章节数超过上限。"});
+      res.status(400).json({success:false,error:"单次内联读取章节数超过上限。", uiMessage: { key: "serviceErrors:routeInlineLimit" }});
       return;
     }
     try {
@@ -305,23 +305,23 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     }).safeParse(req.query);
     if (!id.success) {sendValidationError(res,id.error);return;}
     if (!query.success) {sendValidationError(res,query.error);return;}
-    if (!deps.readWorkspaceChaptersBatch) {res.status(404).json({success:false,error:"批量章节正文读取入口未配置。"});return;}
+    if (!deps.readWorkspaceChaptersBatch) {res.status(404).json({success:false,error:"批量章节正文读取入口未配置。", uiMessage: { key: "serviceErrors:routeBatchRead" }});return;}
     const ids = parseCommaIds(query.data.ids);
     const hasRange = typeof query.data.from === "number" && typeof query.data.to === "number";
     if (!ids?.length && !hasRange) {
-      res.status(400).json({success:false,error:"请提供章节 ID 或章节范围。"});
+      res.status(400).json({success:false,error:"请提供章节 ID 或章节范围。", uiMessage: { key: "serviceErrors:routeSpecifyChapters" }});
       return;
     }
     if ((typeof query.data.from === "number") !== (typeof query.data.to === "number")) {
-      res.status(400).json({success:false,error:"章节范围参数不完整。"});
+      res.status(400).json({success:false,error:"章节范围参数不完整。", uiMessage: { key: "serviceErrors:routeIncompleteRange" }});
       return;
     }
     if (ids && ids.length > 50) {
-      res.status(400).json({success:false,error:"单次最多读取 50 章正文。"});
+      res.status(400).json({success:false,error:"单次最多读取 50 章正文。", uiMessage: { key: "serviceErrors:routeReadLimit" }});
       return;
     }
     if (hasRange && (query.data.to! < query.data.from! || query.data.to! - query.data.from! + 1 > 50)) {
-      res.status(400).json({success:false,error:"单次最多读取 50 章正文。"});
+      res.status(400).json({success:false,error:"单次最多读取 50 章正文。", uiMessage: { key: "serviceErrors:routeReadLimit" }});
       return;
     }
     try {
@@ -331,7 +331,7 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
   router.get("/novels/:novelId/workspace/chapters/:chapterId",asyncRoute(async(req,res)=>{
     const params=z.object({novelId:nonEmpty,chapterId:nonEmpty}).safeParse(req.params);
     if (!params.success) {sendValidationError(res,params.error);return;}
-    if (!deps.readWorkspaceChapter) {res.status(404).json({success:false,error:"单章正文读取入口未配置。"});return;}
+    if (!deps.readWorkspaceChapter) {res.status(404).json({success:false,error:"单章正文读取入口未配置。", uiMessage: { key: "serviceErrors:routeChapterRead" }});return;}
     try {
       res.json({success:true,data:await deps.readWorkspaceChapter(params.data.novelId,params.data.chapterId)});
     } catch (error) { if (!sendKnownError(res,error)) throw error; }
@@ -344,7 +344,7 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     }).safeParse(req.query);
     if (!id.success) {sendValidationError(res,id.error);return;}
     if (!query.success) {sendValidationError(res,query.error);return;}
-    if (!deps.readProductionFlow) {res.status(404).json({success:false,error:"创作流程图入口未配置。"});return;}
+    if (!deps.readProductionFlow) {res.status(404).json({success:false,error:"创作流程图入口未配置。", uiMessage: { key: "serviceErrors:routeFlowUnavailable" }});return;}
     const acceptLang = typeof req.headers["accept-language"] === "string" ? req.headers["accept-language"].toLowerCase() : "";
     const locale: "zh-CN" | "en" = query.data.lang ?? (acceptLang.startsWith("en") ? "en" : "zh-CN");
     try {
@@ -354,13 +354,13 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
   router.get("/novels/:novelId/chapters/:chapterId/contract-preview",asyncRoute(async(req,res)=>{
     const ids = z.object({novelId:nonEmpty,chapterId:nonEmpty}).safeParse(req.params);
     if (!ids.success) {sendValidationError(res,ids.error);return;}
-    if (!deps.readChapterContractPreview) {res.status(404).json({success:false,error:"写作合同预览不可用。"});return;}
+    if (!deps.readChapterContractPreview) {res.status(404).json({success:false,error:"写作合同预览不可用。", uiMessage: { key: "serviceErrors:routeContractPreview" }});return;}
     res.json({success:true,data:await deps.readChapterContractPreview(ids.data.novelId,ids.data.chapterId)});
   }));
   router.get("/novels/:novelId/chapters/:chapterId/change-report",asyncRoute(async(req,res)=>{
     const ids = z.object({novelId:nonEmpty,chapterId:nonEmpty}).safeParse(req.params);
     if (!ids.success) {sendValidationError(res,ids.error);return;}
-    if (!deps.readChapterChangeReport) {res.status(404).json({success:false,error:"章节变化报告暂不可用。"});return;}
+    if (!deps.readChapterChangeReport) {res.status(404).json({success:false,error:"章节变化报告暂不可用。", uiMessage: { key: "serviceErrors:routeChangeReport" }});return;}
     try {
       res.json({success:true,data:await deps.readChapterChangeReport(ids.data.novelId,ids.data.chapterId)});
     } catch (error) { if (!sendKnownError(res,error)) throw error; }
@@ -372,7 +372,7 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     }).safeParse(req.body ?? {});
     if (!ids.success) {sendValidationError(res,ids.error);return;}
     if (!body.success) {sendValidationError(res,body.error);return;}
-    if (!deps.retryChapterSync) {res.status(404).json({success:false,error:"章节资料补做入口暂不可用。"});return;}
+    if (!deps.retryChapterSync) {res.status(404).json({success:false,error:"章节资料补做入口暂不可用。", uiMessage: { key: "serviceErrors:routeResyncUnavailable" }});return;}
     try {
       res.json({success:true,data:await deps.retryChapterSync(ids.data.novelId,ids.data.chapterId,body.data)});
     } catch (error) { if (!sendKnownError(res,error)) throw error; }
@@ -382,19 +382,19 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     if (!id.success) {sendValidationError(res,id.error);return;}
     const input = z.object({volumeIds:z.array(nonEmpty).min(1).max(8)}).safeParse(req.body);
     if (!input.success) {sendValidationError(res,input.error);return;}
-    if (!deps.annotateVolumeSummaries) {res.status(404).json({success:false,error:"卷纲重点标注不可用。"});return;}
+    if (!deps.annotateVolumeSummaries) {res.status(404).json({success:false,error:"卷纲重点标注不可用。", uiMessage: { key: "serviceErrors:routeHighlightsUnavailable" }});return;}
     res.json({success:true,data:await deps.annotateVolumeSummaries(id.data, input.data.volumeIds)});
   }));
   router.get("/novels/:novelId/ledgers",asyncRoute(async(req,res)=>{
     const id=nonEmpty.safeParse(req.params.novelId);
     if (!id.success) {sendValidationError(res,id.error);return;}
-    if (!deps.readLedgers) {res.status(404).json({success:false,error:"本书伏笔与资源读取入口不可用。"});return;}
+    if (!deps.readLedgers) {res.status(404).json({success:false,error:"本书伏笔与资源读取入口不可用。", uiMessage: { key: "serviceErrors:routeAssetsUnavailable" }});return;}
     res.json({success:true,data:await deps.readLedgers(id.data)});
   }));
   router.get("/novels/:novelId/history",asyncRoute(async(req,res)=>{
     const id=nonEmpty.safeParse(req.params.novelId);
     if (!id.success) {sendValidationError(res,id.error);return;}
-    if (!deps.readBookHistory) {res.status(404).json({success:false,error:"作品创作历史暂不可读取。"});return;}
+    if (!deps.readBookHistory) {res.status(404).json({success:false,error:"作品创作历史暂不可读取。", uiMessage: { key: "serviceErrors:routeHistoryUnavailable" }});return;}
     try {
       res.json({success:true,data:await deps.readBookHistory(id.data)});
     } catch (error) { if (!sendKnownError(res,error)) throw error; }
@@ -408,14 +408,14 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     if (!id.success) {sendValidationError(res,id.error);return;}
     if (!query.success) {sendValidationError(res,query.error);return;}
     if ((typeof query.data.from === "number") !== (typeof query.data.to === "number")) {
-      res.status(400).json({success:false,error:"章节范围参数不完整。"});
+      res.status(400).json({success:false,error:"章节范围参数不完整。", uiMessage: { key: "serviceErrors:routeIncompleteRange" }});
       return;
     }
     if (typeof query.data.from === "number" && typeof query.data.to === "number" && query.data.to < query.data.from) {
-      res.status(400).json({success:false,error:"结束章节不能早于起始章节。"});
+      res.status(400).json({success:false,error:"结束章节不能早于起始章节。", uiMessage: { key: "serviceErrors:theLastChapterMustBeAtOrAfterTheFirst" }});
       return;
     }
-    if (!deps.readBatchStageSummary) {res.status(404).json({success:false,error:"阶段复盘读取入口暂不可用。"});return;}
+    if (!deps.readBatchStageSummary) {res.status(404).json({success:false,error:"阶段复盘读取入口暂不可用。", uiMessage: { key: "serviceErrors:routeRecapRead" }});return;}
     try {
       res.json({success:true,data:await deps.readBatchStageSummary(id.data,{from:query.data.from,to:query.data.to})});
     } catch (error) { if (!sendKnownError(res,error)) throw error; }
@@ -427,7 +427,7 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     }).safeParse(req.body);
     if (!id.success) {sendValidationError(res,id.error);return;}
     if (!body.success) {sendValidationError(res,body.error);return;}
-    if (!deps.updateBatchStageSummarySettings) {res.status(404).json({success:false,error:"阶段复盘设置入口暂不可用。"});return;}
+    if (!deps.updateBatchStageSummarySettings) {res.status(404).json({success:false,error:"阶段复盘设置入口暂不可用。", uiMessage: { key: "serviceErrors:routeRecapSettings" }});return;}
     try {
       res.json({success:true,data:await deps.updateBatchStageSummarySettings(id.data,body.data)});
     } catch (error) { if (!sendKnownError(res,error)) throw error; }
@@ -446,7 +446,7 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     }).safeParse(req.body);
     if (!id.success) {sendValidationError(res,id.error);return;}
     if (!body.success) {sendValidationError(res,body.error);return;}
-    if (!deps.generateBatchStageSummary) {res.status(404).json({success:false,error:"阶段复盘生成入口暂不可用。"});return;}
+    if (!deps.generateBatchStageSummary) {res.status(404).json({success:false,error:"阶段复盘生成入口暂不可用。", uiMessage: { key: "serviceErrors:routeRecapGenerate" }});return;}
     try {
       res.json({success:true,data:await deps.generateBatchStageSummary(id.data,body.data)});
     } catch (error) { if (!sendKnownError(res,error)) throw error; }
@@ -485,7 +485,7 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     const activeRunId = deps.readCurrentRunId ? await deps.readCurrentRunId(novelId.data) : await deps.runRepository.findActiveRunIdByNovel(novelId.data);
     const runId = deps.readCurrentRunId ? activeRunId : activeRunId ?? (await deps.runRepository.listRunIds({ novelId: novelId.data, limit: 1 }))[0];
     if (!runId) {
-      res.status(404).json({ success: false, error: "这本小说没有创作记录。" });
+      res.status(404).json({ success: false, error: "这本小说没有创作记录。", uiMessage: { key: "serviceErrors:routeNoBookHistory" } });
       return;
     }
     try {
@@ -503,7 +503,7 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
       : await deps.runRepository.findActiveRunIdByNovel(novelId.data);
     const runId = deps.readCurrentRunId ? current
       : current ?? (await deps.runRepository.listRunIds({novelId: novelId.data, limit: 1}))[0];
-    if (!runId) {res.status(404).json({success: false, error: "这本小说没有创作记录。"}); return;}
+    if (!runId) {res.status(404).json({success: false, error: "这本小说没有创作记录。", uiMessage: { key: "serviceErrors:routeNoBookHistory" }}); return;}
     try {res.json({success: true, data: await readDirectorRuntimeStatus(deps, runId, novelId.data)});}
     catch (error) {if (!sendKnownError(res, error)) throw error;}
   }));
@@ -519,7 +519,7 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     }).safeParse(req.query);
     if (!id.success) { sendValidationError(res, id.error); return; }
     if (!query.success) { sendValidationError(res, query.error); return; }
-    if (!deps.readNovelUsage) { res.status(503).json({success: false, error: "本书 AI 用量暂不可读取。"}); return; }
+    if (!deps.readNovelUsage) { res.status(503).json({success: false, error: "本书 AI 用量暂不可读取。", uiMessage: { key: "serviceErrors:routeUsageUnavailable" }}); return; }
     try {
       res.json({success: true, data: await deps.readNovelUsage(id.data, query.data)});
     } catch (error) { if (!sendKnownError(res, error)) throw error; }
@@ -528,7 +528,7 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
   router.get("/novels/:novelId/usage/:invocationId", asyncRoute(async (req, res) => {
     const params = z.object({ novelId: nonEmpty, invocationId: nonEmpty }).safeParse(req.params);
     if (!params.success) { sendValidationError(res, params.error); return; }
-    if (!deps.readNovelInvocation) { res.status(503).json({ success: false, error: "调用详情暂不可读取。" }); return; }
+    if (!deps.readNovelInvocation) { res.status(503).json({ success: false, error: "调用详情暂不可读取。", uiMessage: { key: "serviceErrors:routeCallUnavailable" } }); return; }
     try { res.json({ success: true, data: await deps.readNovelInvocation(params.data.novelId, params.data.invocationId) }); }
     catch (error) { if (!sendKnownError(res, error)) throw error; }
   }));
@@ -539,11 +539,11 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     if(!query.success){sendValidationError(res,query.error);return;}
     try{
       if(query.data.cursor) {
-        if (!deps.validateUsageCursor) {res.status(503).json({success:false,error:"调用用量分页暂不可读取。"}); return;}
+        if (!deps.validateUsageCursor) {res.status(503).json({success:false,error:"调用用量分页暂不可读取。", uiMessage: { key: "serviceErrors:routeUsagePages" }}); return;}
         deps.validateUsageCursor(runId, query.data.cursor);
       }
-      if(!await deps.runRepository.getContract(runId)){res.status(404).json({success:false,error:"找不到对应的创作记录。"});return;}
-      if(!deps.readUsage){res.status(503).json({success:false,error:"调用用量暂不可读取。"});return;}
+      if(!await deps.runRepository.getContract(runId)){res.status(404).json({success:false,error:"找不到对应的创作记录。", uiMessage: { key: "serviceErrors:noRun" }});return;}
+      if(!deps.readUsage){res.status(503).json({success:false,error:"调用用量暂不可读取。", uiMessage: { key: "serviceErrors:routeCallUsage" }});return;}
       res.json({success:true,data:await deps.readUsage(runId,query.data)});
     }catch(error){if(!sendKnownError(res,error))throw error;}
   }));

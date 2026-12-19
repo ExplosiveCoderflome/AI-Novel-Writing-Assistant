@@ -18,13 +18,13 @@ import { AUTO_DIRECTOR_MOBILE_CLASSES } from "@/mobile/autoDirector";
 function formatPermission(permission: BrowserNotificationPermissionState): string {
   switch (permission) {
     case "granted":
-      return "已允许";
+      return uiI18n.t("permissionYes", { ns: "interaction" });
     case "denied":
-      return "已阻止";
+      return uiI18n.t("permissionNo", { ns: "interaction" });
     case "default":
-      return "待授权";
+      return uiI18n.t("permissionAsk", { ns: "interaction" });
     case "unsupported":
-      return "不支持";
+      return uiI18n.t("permissionUnsupported", { ns: "interaction" });
   }
 }
 

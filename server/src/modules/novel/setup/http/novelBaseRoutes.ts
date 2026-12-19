@@ -287,7 +287,7 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
       if (!book) {
         res.status(404).json({
           success: false,
-          error: "小说不存在。",
+          error: "小说不存在。", uiMessage: { key: "serviceErrors:bookNotFound" },
         } satisfies ApiResponse<null>);
         return;
       }
@@ -382,7 +382,7 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
         },
       });
       if (!novel) {
-        res.status(404).json({ success: false, error: "小说不存在。" } satisfies ApiResponse<null>);
+        res.status(404).json({ success: false, error: "小说不存在。", uiMessage: { key: "serviceErrors:bookNotFound" } } satisfies ApiResponse<null>);
         return;
       }
       const currentTask = await resolveCurrentDirectorTask(id);
@@ -621,7 +621,7 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
         if (!current) {
           res.status(404).json({
             success: false,
-            error: "小说不存在。",
+            error: "小说不存在。", uiMessage: { key: "serviceErrors:bookNotFound" },
           } satisfies ApiResponse<null>);
           return;
         }

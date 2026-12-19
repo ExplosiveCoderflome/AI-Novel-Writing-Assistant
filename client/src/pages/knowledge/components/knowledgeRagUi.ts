@@ -1,23 +1,34 @@
-import type { RagJobSummary } from "@/api/knowledge";
+import { i18n as uiI18n, localizeMessage } from "../../../i18n/index.ts";
+import type { RagJobProgress, RagJobSummary } from "@/api/knowledge";
+
+export function progressLabel(progress: RagJobProgress): string {
+  return localizeMessage(progress.uiLabel ?? { key: "interaction:indexStage_" + progress.stage }, progress.label);
+}
+
+export function progressDetail(progress: RagJobProgress): string {
+  return localizeMessage(progress.uiDetail, progress.detail);
+}
 
 export function formatStatus(status: string): string {
   switch (status) {
     case "enabled":
-      return "已启用";
+      return uiI18n.t("ragEnabled", { ns: "interaction" });
     case "disabled":
-      return "已停用";
+      return uiI18n.t("ragDisabled", { ns: "interaction" });
     case "archived":
-      return "已归档";
+      return uiI18n.t("ragArchived", { ns: "interaction" });
     case "idle":
-      return "空闲";
+      return uiI18n.t("ragIdle", { ns: "interaction" });
     case "queued":
-      return "排队中";
+      return uiI18n.t("ragQueued", { ns: "interaction" });
     case "running":
-      return "执行中";
+      return uiI18n.t("ragRunning", { ns: "interaction" });
     case "succeeded":
-      return "成功";
+      return uiI18n.t("ragSucceeded", { ns: "interaction" });
+    case "cancelled":
+      return uiI18n.t("indexStage_cancelled", { ns: "interaction" });
     case "failed":
-      return "失败";
+      return uiI18n.t("ragFailed", { ns: "interaction" });
     default:
       return status;
   }
@@ -37,15 +48,15 @@ export function getRagJobProgressWidth(job: RagJobSummary): string {
 }
 
 export function formatRagJobMeta(job: RagJobSummary): string {
-  const parts = [job.jobType, `尝试 ${job.attempts}/${job.maxAttempts}`];
+  const parts = [job.jobType, uiI18n.t("ragAttempts", { ns: "interaction", current: job.attempts, limit: job.maxAttempts })];
   if (job.progress?.current !== undefined && job.progress?.total !== undefined && job.progress.total > 0) {
     parts.push(`${job.progress.current}/${job.progress.total}`);
   }
   if (job.progress?.chunks) {
-    parts.push(`${job.progress.chunks} 分块`);
+    parts.push(uiI18n.t("ragChunks", { ns: "interaction", total: job.progress.chunks }));
   }
   if (job.progress?.documents) {
-    parts.push(`${job.progress.documents} 文档`);
+    parts.push(uiI18n.t("ragDocuments", { ns: "interaction", total: job.progress.documents }));
   }
   return parts.join(" | ");
 }

@@ -110,7 +110,7 @@ router.get("/:id", validate({ params: idSchema }), async (req, res, next) => {
     if (!data) {
       res.status(404).json({
         success: false,
-        error: "角色不存在。",
+        error: "角色不存在。", uiMessage: { key: "serviceErrors:routeCharacterMissing" },
       } satisfies ApiResponse<null>);
       return;
     }

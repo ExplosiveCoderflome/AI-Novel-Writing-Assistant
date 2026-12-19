@@ -64,7 +64,7 @@ router.get("/scans/:id", validate({ params: idParamsSchema }), async (req, res, 
   try {
     const { id } = req.params as z.infer<typeof idParamsSchema>;
     const run = await marketRadarService.getScan(id);
-    if (!run) { res.status(404).json({ success: false, error: "扫榜任务不存在。" }); return; }
+    if (!run) { res.status(404).json({ success: false, error: "扫榜任务不存在。", uiMessage: { key: "serviceErrors:routeRadarMissing" } }); return; }
     res.json(ok(run));
   } catch (error) { next(error); }
 });
@@ -87,7 +87,7 @@ router.get("/briefs/:id", validate({ params: idParamsSchema }), async (req, res,
   try {
     const { id } = req.params as z.infer<typeof idParamsSchema>;
     const brief = await marketRadarService.getBrief(id);
-    if (!brief) { res.status(404).json({ success: false, error: "市场创作简报不存在。" }); return; }
+    if (!brief) { res.status(404).json({ success: false, error: "市场创作简报不存在。", uiMessage: { key: "serviceErrors:routeBriefMissing" } }); return; }
     res.json(ok(brief));
   } catch (error) { next(error); }
 });

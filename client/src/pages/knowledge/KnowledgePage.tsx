@@ -371,17 +371,17 @@ export default function KnowledgePage() {
   const failedJobs = (ragJobsQuery.data?.data ?? []).filter((item) => item.status === "failed").slice(0, 5);
   const selectedDocument = detailQuery.data?.data;
   const ragHealthNotice = ragHealthQuery.isError
-    ? (ragHealthQuery.error instanceof Error ? ragHealthQuery.error.message : "加载 RAG 健康状态失败。")
+    ? (ragHealthQuery.error instanceof Error ? ragHealthQuery.error.message : uiI18n.t("ragHealthLoad", { ns: "interaction" }))
     : (ragHealthQuery.data?.message && ragHealthQuery.data.message !== "RAG health check passed."
       ? (ragHealthQuery.data.message === "RAG health check failed."
-        ? "资料检索连接检查未通过。"
+        ? uiI18n.t("ragCheckFailed", { ns: "interaction" })
         : ragHealthQuery.data.message)
       : undefined);
   const recallErrorMessage = recallTestMutation.isError
-    ? (recallTestMutation.error instanceof Error ? recallTestMutation.error.message : "召回测试失败。")
+    ? (recallTestMutation.error instanceof Error ? recallTestMutation.error.message : uiI18n.t("recallFailed", { ns: "interaction" }))
     : null;
   const documentListErrorMessage = documentsQuery.isError
-    ? (documentsQuery.error instanceof Error ? documentsQuery.error.message : "知识资料加载失败。")
+    ? (documentsQuery.error instanceof Error ? documentsQuery.error.message : uiI18n.t("knowledgeLoad", { ns: "interaction" }))
     : undefined;
   const hasDocumentFilters = Boolean(keyword.trim() || status);
 

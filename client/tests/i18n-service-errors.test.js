@@ -16,10 +16,33 @@ test("fixed service errors and demo codes have bundled messages in both language
     for (const file of fs.readdirSync(sourceRoot, { recursive: true })) {
       if (!/\.(ts|cjs)$/.test(file) || /\.(test|d)\.ts$/.test(file)) continue;
       const source = fs.readFileSync(path.join(sourceRoot, file), "utf8");
-      if (!/AppError|serviceErrors:|GatewayError|problem\(/.test(source)) continue;
+      if (!/AppError|serviceErrors:|interaction:index|GatewayError|problem\(|error\s*:/.test(source)) continue;
       const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
       function check(node) {
         const report = label => missing.push(file + ":" + (ast.getLineAndCharacterOfPosition(node.getStart()).line + 1) + " " + label);
+        if (folder === "server/src" && ts.isObjectLiteralExpression(node)) {
+          const property = name => node.properties.find(p => p.name?.getText() === name)?.initializer;
+          const key = property("key");
+          if (key && ts.isStringLiteralLike(key) && /^(serviceErrors:|interaction:index)/.test(key.text)) {
+            const [namespace, name] = key.text.split(":");
+            const params = property("params");
+            for (const catalog of Object.values(resources)) {
+              const template = catalog[namespace]?.[name];
+              if (typeof template !== "string") {
+                report(key.text);
+                continue;
+              }
+              if (params && !ts.isObjectLiteralExpression(params)) continue;
+              const supplied = new Set(params?.properties.map(p => p.name?.getText()) ?? []);
+              for (const [, variable] of template.matchAll(/{{(\w+)}}/g)) {
+                if (!supplied.has(variable)) report(key.text + " missing " + variable);
+              }
+            }
+          }
+          const error = property("error");
+          if (property("success")?.kind === ts.SyntaxKind.FalseKeyword && error
+            && ts.isStringLiteralLike(error) && !property("uiMessage")) report("untranslated HTTP error");
+        }
         if (ts.isNewExpression(node) && node.expression.getText() === "AppError") {
           const [message, , ...details] = node.arguments ?? [];
           if (message && (ts.isStringLiteralLike(message) || ts.isTemplateExpression(message))

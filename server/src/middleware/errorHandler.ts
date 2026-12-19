@@ -103,7 +103,7 @@ export function errorHandler(
 
   if (process.env.AI_NOVEL_DEPLOYMENT === "demo-sandbox" && error instanceof Error
       && (("code" in error && error.code === "SQLITE_FULL") || error.message.includes("database or disk is full"))) {
-    res.status(507).json({success: false, code: "DEMO_STORAGE_LIMIT", error: "本次写入超出体验空间容量，请导出已保存的作品。"});
+    res.status(507).json({success: false, code: "DEMO_STORAGE_LIMIT", error: "本次写入超出体验空间容量，请导出已保存的作品。", uiMessage: { key: "serviceErrors:routeDemoFull" }});
     return;
   }
   if (error instanceof ZodError) {

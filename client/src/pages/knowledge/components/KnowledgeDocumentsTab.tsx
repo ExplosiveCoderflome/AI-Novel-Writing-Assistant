@@ -16,13 +16,15 @@ import { Input } from "@/components/ui/input";
 import type { RagJobSummary } from "@/api/knowledge";
 import {
   formatRagJobMeta,
+  progressDetail,
+  progressLabel,
   formatStatus,
   getRagJobProgressPercent,
   getRagJobProgressWidth,
 } from "./knowledgeRagUi";
 
 function formatDocumentKind(kind: KnowledgeDocumentSummary["kind"]): string {
-  return kind === "analysis_published" ? "拆书发布" : "上传文档";
+  return kind === "analysis_published" ? uiI18n.t("publishedAnalysis", { ns: "interaction" }) : uiI18n.t("uploadedFile", { ns: "interaction" });
 }
 
 interface KnowledgeDocumentsTabProps {
@@ -113,10 +115,10 @@ export default function KnowledgeDocumentsTab({
     if (!open) setSelectedFile(null);
   };
   const statusOptions = [
-    { value: "", label: "全部未归档" },
-    { value: "enabled", label: "仅启用" },
-    { value: "disabled", label: "仅停用" },
-    { value: "archived", label: "仅归档" },
+    { value: "", label: uiI18n.t("filterUnarchived", { ns: "interaction" }) },
+    { value: "enabled", label: uiI18n.t("filterEnabled", { ns: "interaction" }) },
+    { value: "disabled", label: uiI18n.t("filterDisabled", { ns: "interaction" }) },
+    { value: "archived", label: uiI18n.t("filterArchived", { ns: "interaction" }) },
   ] as const;
 
   const confirmArchiveDocument = (document: KnowledgeDocumentSummary) => {
@@ -175,7 +177,7 @@ export default function KnowledgeDocumentsTab({
             {documentJob?.progress && (documentJob.status === "queued" || documentJob.status === "running") ? (
               <div className="rounded-xl bg-info/5 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-medium">{documentJob.progress.label}</span>
+                  <span className="font-medium">{progressLabel(documentJob.progress)}</span>
                   <span>{getRagJobProgressPercent(documentJob)}%</span>
                 </div>
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
@@ -185,7 +187,7 @@ export default function KnowledgeDocumentsTab({
                   />
                 </div>
                 {documentJob.progress.detail ? (
-                  <div className="mt-2 text-xs text-muted-foreground">{documentJob.progress.detail}</div>
+                  <div className="mt-2 text-xs text-muted-foreground">{progressDetail(documentJob.progress)}</div>
                 ) : null}
                 <div className="mt-1 text-xs text-muted-foreground">{formatRagJobMeta(documentJob)}</div>
               </div>

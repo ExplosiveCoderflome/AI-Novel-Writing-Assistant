@@ -14,12 +14,12 @@ interface GenreTreeEditorProps {
 
 function getLevelLabel(depth: number): string {
   if (depth === 0) {
-    return "主类型";
+    return uiI18n.t("mainGenre", { ns: "interaction" });
   }
   if (depth === 1) {
-    return "子类型";
+    return uiI18n.t("subGenre", { ns: "interaction" });
   }
-  return "下级类型";
+  return uiI18n.t("childGenre", { ns: "interaction" });
 }
 
 export default function GenreTreeEditor({

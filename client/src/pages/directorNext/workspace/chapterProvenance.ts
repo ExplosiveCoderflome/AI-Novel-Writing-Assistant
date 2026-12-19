@@ -1,3 +1,4 @@
+import { i18n as uiI18n } from "../../../i18n/index.ts";
 import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
 import type { ChapterAuthorProvenance } from "@ai-novel/shared/types/novel";
 import type { WorkspaceChapter } from "./model";
@@ -15,15 +16,15 @@ export function resolveWorkspaceChapterProvenance(
 }
 
 export function provenanceLabel(provenance: ChapterAuthorProvenance | null): string | null {
-  if (provenance === "human_locked") return "人工锁定";
-  if (provenance === "human_edited") return "人工修订";
-  if (provenance === "ai_generated") return "AI 生成";
+  if (provenance === "human_locked") return uiI18n.t("lockedDraft", { ns: "interaction" });
+  if (provenance === "human_edited") return uiI18n.t("editedDraft", { ns: "interaction" });
+  if (provenance === "ai_generated") return uiI18n.t("generatedDraft", { ns: "interaction" });
   return null;
 }
 
 export function provenanceHint(provenance: ChapterAuthorProvenance | null): string | null {
-  if (provenance === "human_locked") return "已锁定定稿，自动创作不会改写本章；解除锁定后可继续编辑。";
-  if (provenance === "human_edited") return "已包含人工修改，自动创作会保留本章内容。";
-  if (provenance === "ai_generated") return "当前为 AI 生成版本，可直接修改或锁定定稿。";
+  if (provenance === "human_locked") return uiI18n.t("lockedHint", { ns: "interaction" });
+  if (provenance === "human_edited") return uiI18n.t("editedHint", { ns: "interaction" });
+  if (provenance === "ai_generated") return uiI18n.t("generatedHint", { ns: "interaction" });
   return null;
 }

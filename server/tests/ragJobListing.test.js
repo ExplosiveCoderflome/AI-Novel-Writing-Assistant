@@ -105,3 +105,12 @@ test("deleteFinishedJob keeps active job records", async () => {
     prisma.ragIndexJob.delete = originalDelete;
   }
 });
+
+test("job summaries retain both the stored progress and optional UI metadata", async () => {
+  const service = new RagIndexService({}, {});
+  const legacy = { stage: "queued", label: "等待执行", detail: "索引任务已进入队列。", percent: 0 };
+  const current = { ...legacy, uiDetail: { key: "interaction:indexDetail_queued" } };
+  service.listJobs = async () => [legacy, current].map(progress => ({ payloadJson: JSON.stringify({ progress }) }));
+  const jobs = await service.listJobSummaries();
+  assert.deepEqual(jobs.map(job => job.progress), [legacy, current]);
+});

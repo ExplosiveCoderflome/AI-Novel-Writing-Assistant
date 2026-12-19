@@ -160,7 +160,7 @@ router.get("/:id", validate({ params: analysisParamsSchema }), async (req, res, 
     if (!data) {
       res.status(404).json({
         success: false,
-        error: "Book analysis not found.",
+        error: "Book analysis not found.", uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" },
       } satisfies ApiResponse<null>);
       return;
     }

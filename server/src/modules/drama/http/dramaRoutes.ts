@@ -180,7 +180,7 @@ router.get("/projects/:id", validate({ params: idParamsSchema }), async (req, re
     const { id } = req.params as z.infer<typeof idParamsSchema>;
     const data = await dramaProjectService.getProject(id);
     if (!data) {
-      res.status(404).json({ success: false, error: "Drama project not found." } satisfies ApiResponse<null>);
+      res.status(404).json({ success: false, error: "Drama project not found.", uiMessage: { key: "serviceErrors:routeDramaMissing" } } satisfies ApiResponse<null>);
       return;
     }
     res.status(200).json({ success: true, data, message: "Drama project loaded." } satisfies ApiResponse<typeof data>);

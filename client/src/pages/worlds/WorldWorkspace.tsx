@@ -137,7 +137,7 @@ function WorldWorkspaceContent({ id }: { id: string }) {
   const consistencyIssues = useMemo(() => world?.consistencyIssues ?? [], [world?.consistencyIssues]);
   const consistencyReport = useMemo(
     () => parseConsistencyReport(world?.consistencyReport, consistencyIssues),
-    [consistencyIssues, world?.consistencyReport],
+    [consistencyIssues, world?.consistencyReport, uiI18n.resolvedLanguage],
   );
   const selectedLayerMeta = useMemo(
     () => LAYERS.find((item) => item.key === selectedLayer) ?? LAYERS[0],

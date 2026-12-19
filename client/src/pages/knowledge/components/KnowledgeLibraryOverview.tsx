@@ -50,71 +50,71 @@ function getRecommendation(props: KnowledgeLibraryOverviewProps): Recommendation
   if (props.isError) {
     return {
       action: "retry",
-      description: "资料列表暂时无法读取。重新加载不会修改已有资料或索引任务。",
+      description: uiI18n.t("libraryLoadFailed", { ns: "interaction" }),
       icon: CircleAlert,
-      title: "重新加载知识资料",
+      title: uiI18n.t("libraryReload", { ns: "interaction" }),
       tone: "danger",
     };
   }
   if (props.isLoading) {
     return {
       action: "open_documents",
-      description: "正在整理资料状态与索引结果，加载完成后会给出可执行的下一步。",
+      description: uiI18n.t("libraryLoading", { ns: "interaction" }),
       icon: LoaderCircle,
-      title: "正在读取知识资料",
+      title: uiI18n.t("libraryReading", { ns: "interaction" }),
       tone: "neutral",
     };
   }
   if (props.activeJobCount > 0) {
     return {
       action: "open_ops",
-      description: `${props.activeJobCount} 个索引任务正在执行，可查看进度；创作时优先选择已完成索引的资料。`,
+      description: uiI18n.t("libraryActive", { ns: "interaction", total: props.activeJobCount }),
       icon: RefreshCw,
-      title: "查看资料同步进度",
+      title: uiI18n.t("libraryProgress", { ns: "interaction" }),
       tone: "info",
     };
   }
   if (props.failedIndexDocumentCount > 0 || props.failedJobCount > 0) {
     return {
       action: "open_ops",
-      description: "部分资料尚未完成索引。先查看失败原因并重建索引，其他可用资料仍可继续参与创作。",
+      description: uiI18n.t("libraryIncomplete", { ns: "interaction" }),
       icon: CircleAlert,
-      title: "处理未完成的资料索引",
+      title: uiI18n.t("libraryFix", { ns: "interaction" }),
       tone: "warning",
     };
   }
   if (props.visibleDocumentCount === 0 && props.hasFilters) {
     return {
       action: "clear_filters",
-      description: "当前搜索或状态条件没有匹配结果，清除筛选即可返回完整资料列表。",
+      description: uiI18n.t("libraryEmptySearch", { ns: "interaction" }),
       icon: SearchCheck,
-      title: "查看其他知识资料",
+      title: uiI18n.t("libraryOther", { ns: "interaction" }),
       tone: "neutral",
     };
   }
   if (props.visibleDocumentCount === 0) {
     return {
       action: "upload",
-      description: "上传一份 TXT 资料，系统会建立索引，供拆书、规划和正文创作调用。",
+      description: uiI18n.t("libraryIntro", { ns: "interaction" }),
       icon: Upload,
-      title: "先添加一份创作资料",
+      title: uiI18n.t("libraryFirst", { ns: "interaction" }),
       tone: "info",
     };
   }
   if (props.searchableDocumentCount === 0) {
     return {
       action: "open_documents",
-      description: "列表中还没有已启用且完成索引的资料。选择一份资料启用或重建索引后即可用于创作。",
+      description: uiI18n.t("libraryEnable", { ns: "interaction" }),
       icon: Database,
-      title: "准备一份可检索资料",
+      title: uiI18n.t("libraryPrepare", { ns: "interaction" }),
       tone: "warning",
     };
   }
   return {
     action: "open_documents",
-    description: `${props.searchableDocumentCount} 份资料可以参与检索。可查看版本、测试召回，或选择资料继续创作。`,
+    description: uiI18n.t("libraryReady", { ns: "interaction", total: props.searchableDocumentCount }),
     icon: BookOpenCheck,
-    title: "选择资料继续创作",
+    title: uiI18n.t("libraryChoose", { ns: "interaction" }),
     tone: "success",
   };
 }
@@ -162,7 +162,7 @@ export default function KnowledgeLibraryOverview(props: KnowledgeLibraryOverview
     <>
       <AssetLibraryHeader
         icon={Database}
-        context="创作资产 · 知识与检索"
+        context={uiI18n.t("libraryContext", { ns: "interaction" })}
         title={uiI18n.t("knowledgeLibrary", {ns: "knowledge"})}
         description={uiI18n.t("knowledgeLibraryDescription", {ns: "knowledge"})}
         actions={(
@@ -180,10 +180,10 @@ export default function KnowledgeLibraryOverview(props: KnowledgeLibraryOverview
 
       <section aria-label={uiI18n.t("knowledgeMaterialStatus", {ns: "knowledge"})} className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl bg-muted/25 px-5 py-3">
         {[
-          { label: props.hasFilters ? "筛选结果" : "全部资料", value: documentStatusUnavailable ? "—" : props.visibleDocumentCount, dot: "bg-muted-foreground/45" },
-          { label: "已启用", value: documentStatusUnavailable ? "—" : props.enabledCount, dot: "bg-success" },
-          { label: "可检索", value: documentStatusUnavailable ? "—" : props.searchableDocumentCount, dot: "bg-success" },
-          { label: "同步中", value: props.activeJobCount, dot: props.failedJobCount > 0 ? "bg-destructive" : "bg-info" },
+          { label: props.hasFilters ? uiI18n.t("libraryResults", { ns: "interaction" }) : uiI18n.t("libraryAll", { ns: "interaction" }), value: documentStatusUnavailable ? "—" : props.visibleDocumentCount, dot: "bg-muted-foreground/45" },
+          { label: uiI18n.t("libraryEnabled", { ns: "interaction" }), value: documentStatusUnavailable ? "—" : props.enabledCount, dot: "bg-success" },
+          { label: uiI18n.t("librarySearchable", { ns: "interaction" }), value: documentStatusUnavailable ? "—" : props.searchableDocumentCount, dot: "bg-success" },
+          { label: uiI18n.t("librarySync", { ns: "interaction" }), value: props.activeJobCount, dot: props.failedJobCount > 0 ? "bg-destructive" : "bg-info" },
         ].map((item) => (
           <div key={item.label} className="flex items-center gap-2 text-sm">
             <span className={`h-2 w-2 rounded-full ${item.dot}`} aria-hidden="true" />
