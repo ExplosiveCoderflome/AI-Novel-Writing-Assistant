@@ -106,9 +106,9 @@ export class CreationStudioService {
     const idea = input.idea?.trim()
       || (input.reference ? `创作目标：${input.reference.goal.trim()}` : "");
     if (!idea) {
-      throw new AppError("请先写下你想创作的内容。", 400);
+      throw new AppError("请先写下你想创作的内容。", 400, { uiMessage: { key: "serviceErrors:describeWhatYoudLikeToWriteFirst" } });
     }
-    if (input.reference && input.preferredNarrativeForm !== "short_story") throw new AppError("参考短篇请从短篇创作入口开始。", 400);
+    if (input.reference && input.preferredNarrativeForm !== "short_story") throw new AppError("参考短篇请从短篇创作入口开始。", 400, { uiMessage: { key: "serviceErrors:startFromTheShortStoryWorkspaceToUseAShort" } });
     const task = await this.workflowService.bootstrapTask({
       lane: "creation_studio",
       title: "把想法写成作品",
@@ -139,7 +139,7 @@ export class CreationStudioService {
       },
     });
     if (!source || source.narrativeForm !== "short_story") {
-      throw new AppError("只能从短篇作品发展成长篇。", 400);
+      throw new AppError("只能从短篇作品发展成长篇。", 400, { uiMessage: { key: "serviceErrors:onlyShortStoriesCanBeExpandedIntoNovels" } });
     }
     const activeIntent = source.intentVersions[0];
     const storyDigest = source.shortStorySegments
@@ -168,13 +168,13 @@ export class CreationStudioService {
 
   async regenerate(taskId: string, input: CreationStudioRegenerateRequest): Promise<CreationStudioTaskProjection> {
     const task = await this.requireCreationTask(taskId);
-    if (!await canRetryStructuredTask(taskId)) throw new AppError("模型服务要求稍后再试，请等待后继续。", 429);
+    if (!await canRetryStructuredTask(taskId)) throw new AppError("模型服务要求稍后再试，请等待后继续。", 429, { uiMessage: { key: "serviceErrors:theModelServiceAskedYouToWaitTryAgainLater" } });
     const seed = parseSeedPayload<CreationStudioSeed>(task.seedPayloadJson);
     if (!seed?.idea) {
-      throw new AppError("当前创作任务缺少原始想法，请重新开始。", 409);
+      throw new AppError("当前创作任务缺少原始想法，请重新开始。", 409, { uiMessage: { key: "serviceErrors:theOriginalIdeaIsMissingRestartThisWritingTask" } });
     }
     if (task.novelId) {
-      throw new AppError("作品已开始生成，不能再替换确认前方向。", 409);
+      throw new AppError("作品已开始生成，不能再替换确认前方向。", 409, { uiMessage: { key: "serviceErrors:writingHasStartedTheInitialDirectionCanNoLongerBe" } });
     }
     return this.runInterpretation(task.id, {
       idea: seed.idea,
@@ -231,11 +231,11 @@ export class CreationStudioService {
     const existing = await prisma.creationStudioConfirmation.findUnique({ where: { workflowTaskId: task.id } });
     if (existing) {
       if (existing.idempotencyKey !== input.idempotencyKey) {
-        throw new AppError("该创作方向已确认，请继续原有作品。", 409);
+        throw new AppError("该创作方向已确认，请继续原有作品。", 409, { uiMessage: { key: "serviceErrors:thisDirectionIsConfirmedContinueWithTheExistingWork" } });
       }
       if (!existing.novelId || !existing.productionTaskId) {
         if (existing.status !== "failed") {
-          throw new AppError("确认请求正在处理中，请稍后重试。", 409);
+          throw new AppError("确认请求正在处理中，请稍后重试。", 409, { uiMessage: { key: "serviceErrors:confirmationIsBeingProcessedTryAgainLater" } });
         }
         await prisma.creationStudioConfirmation.update({
           where: { id: existing.id },
@@ -250,23 +250,23 @@ export class CreationStudioService {
     const intent = seed?.currentIntentVersionId
       ? await prisma.novelIntentVersion.findUnique({ where: { id: seed.currentIntentVersionId } })
       : null;
-    if (task.status !== "waiting_approval") throw new AppError("请先完成方向整理后再确认创作。", 409);
+    if (task.status !== "waiting_approval") throw new AppError("请先完成方向整理后再确认创作。", 409, { uiMessage: { key: "serviceErrors:finishDevelopingTheDirectionBeforeConfirming" } });
     if (!seed?.idea || !intent) {
-      throw new AppError("请先完成想法理解并选择一个方向。", 409);
+      throw new AppError("请先完成想法理解并选择一个方向。", 409, { uiMessage: { key: "serviceErrors:finishExploringTheIdeaAndChooseADirection" } });
     }
     const interpretation = parseInterpretation(intent.structuredIntentJson);
     const direction = interpretation.directions.find((item) => item.id === input.directionId);
     if (!direction) {
-      throw new AppError("所选方向已失效，请重新选择。", 400);
+      throw new AppError("所选方向已失效，请重新选择。", 400, { uiMessage: { key: "serviceErrors:thisDirectionExpiredChooseAgain" } });
     }
     if (seed.referenceSnapshot) {
-      if (input.narrativeForm !== "short_story") throw new AppError("参考短篇请保持短篇规模；长篇参考请从参考小说入口开始。", 400);
+      if (input.narrativeForm !== "short_story") throw new AppError("参考短篇请保持短篇规模；长篇参考请从参考小说入口开始。", 400, { uiMessage: { key: "serviceErrors:keepShortStoryReferencesAtShortStoryLengthUseThe" } });
       await shortStoryReferenceService.validate(seed.referenceSnapshot);
     }
     const resolvedWritingLanguage = normalizeWritingLanguage(input.writingLanguage ?? seed.writingLanguage);
     this.assertTarget(input.narrativeForm, input.targetWordCount, resolvedWritingLanguage);
     if (!supportsWritingPlatformForm(input.writingPlatform, input.narrativeForm)) {
-      throw new AppError("所选平台不支持当前作品规模，请重新选择。", 400);
+      throw new AppError("所选平台不支持当前作品规模，请重新选择。", 400, { uiMessage: { key: "serviceErrors:chooseAPlatformThatSupportsThisLength" } });
     }
 
     if (!existing) {
@@ -331,7 +331,7 @@ export class CreationStudioService {
           temperature: 0.7,
         },
       });
-      if (referenceSnapshot && generated.output.recommendedNarrativeForm !== "short_story") throw new AppError("参考方向未适配短篇规模，请重新生成。", 502);
+      if (referenceSnapshot && generated.output.recommendedNarrativeForm !== "short_story") throw new AppError("参考方向未适配短篇规模，请重新生成。", 502, { uiMessage: { key: "serviceErrors:thisReferenceDirectionDoesntFitAShortStoryRegenerateIt" } });
       const productionFoundation = await novelCreateResourceRecommendationService.resolveRequired({
         title: generated.output.directions[0].title,
         description: [
@@ -599,24 +599,25 @@ export class CreationStudioService {
   private async requireCreationTask(taskId: string) {
     const task = await this.workflowService.getTaskByIdWithoutHealing(taskId);
     if (!task || task.lane !== "creation_studio") {
-      throw new AppError("创作任务不存在。", 404);
+      throw new AppError("创作任务不存在。", 404, { uiMessage: { key: "serviceErrors:writingTaskUnavailable" } });
     }
     return task;
   }
 
   private assertTarget(form: NarrativeForm, targetWordCount: number, writingLanguage?: WritingLanguage): void {
     if (!Number.isInteger(targetWordCount)) {
-      throw new AppError("目标字数必须是整数。", 400);
+      throw new AppError("目标字数必须是整数。", 400, { uiMessage: { key: "serviceErrors:enterAWholeNumberForTheTargetLength" } });
     }
     const defaults = getWritingLanguageScaleDefaults(writingLanguage);
     if (form === "short_story" && (targetWordCount < defaults.shortStoryMinWords || targetWordCount > defaults.shortStoryMaxWords)) {
       throw new AppError(
         `短篇目标字数需在 ${defaults.shortStoryMinWords}～${defaults.shortStoryMaxWords} 字之间。`,
         400,
+        { uiMessage: { key: "serviceErrors:shortStoryLengthMustBeBetweenAnd", params: { value: String(defaults.shortStoryMinWords), second: String(defaults.shortStoryMaxWords) } } },
       );
     }
     if (form === "long_novel" && (targetWordCount < defaults.longNovelMinWords || targetWordCount > defaults.longNovelMaxWords)) {
-      throw new AppError(`长篇目标字数需高于 ${defaults.longNovelMinWords - 1} 字。`, 400);
+      throw new AppError(`长篇目标字数需高于 ${defaults.longNovelMinWords - 1} 字。`, 400, { uiMessage: { key: "serviceErrors:novelLengthMustExceed", params: { value: String(defaults.longNovelMinWords - 1) } } });
     }
   }
 

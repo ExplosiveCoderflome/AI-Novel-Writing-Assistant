@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../i18n/index.ts";
 import type {UiMessage} from "@ai-novel/shared/types/api";
 import type {PromptSlotPresentation} from "@ai-novel/shared/promptUi";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
@@ -127,7 +128,7 @@ export interface PromptPreviewMessage {
 export async function getCreationFlowTemplate(key: string) {
   type Template = { id: string; version: string; messages: PromptPreviewMessage[] };
   const { data } = await apiClient.get<ApiResponse<Template>>(`/prompt-workbench/creation-flow/templates/${encodeURIComponent(key)}`);
-  if (!data.data) throw new Error("未能读取此步骤的提示词。");
+  if (!data.data) throw createUiMessageError(authorFeedback("stepPrompt"));
   return data.data;
 }
 

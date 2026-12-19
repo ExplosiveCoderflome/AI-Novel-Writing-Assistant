@@ -5,7 +5,7 @@ import { assertNoCharacterRename, characterRenameBoundary } from "../../../modul
 export async function lockNovelForCharacterEdit(db: Prisma.TransactionClient, novelId: string, renameOperationId?: string) {
   // Director opening, retry and recovery acquire the same novel row.
   const acquired = await db.novel.updateMany({ where: { id: novelId }, data: { directorEpoch: { increment: 0 } } });
-  if (acquired.count !== 1) throw new AppError("找不到这本小说。", 404);
+  if (acquired.count !== 1) throw new AppError("找不到这本小说。", 404, { uiMessage: { key: "serviceErrors:couldntFindThisNovel" } });
   await assertNoCharacterRename(db, novelId, renameOperationId);
 }
 
@@ -30,7 +30,7 @@ export async function readCharacterEditBoundary(db: Prisma.TransactionClient, no
       where: { runId: run.runId, status: run.status, version: run.version, cursorStepId: null, OR: isIdle },
       data: { version: { increment: 0 } },
     });
-    if (result.count !== 1) throw new AppError("创作进度或角色资料有变化，请重新预览后保存。", 409);
+    if (result.count !== 1) throw new AppError("创作进度或角色资料有变化，请重新预览后保存。", 409, { uiMessage: { key: "serviceErrors:writingProgressOrCharacterDetailsChangedPreviewAgainBeforeSaving" } });
   }
   const otherJob = await db.generationJob.findFirst({
     where: { novelId, OR: [{ pendingManualRecovery: true }, { status: { in: ["queued", "running"] } }] },

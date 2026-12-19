@@ -18,13 +18,13 @@ export class OutlineRepository {
   }
   async archive(id: string) {
     const existing = await this.db.outlineProject.findUnique({ where: { id } });
-    if (!existing) throw new AppError("大纲项目不存在", 404);
+    if (!existing) throw new AppError("大纲项目不存在", 404, { uiMessage: { key: "serviceErrors:outlineProjectNotFound" } });
     if (existing.status === "archived") return existing;
     return this.db.outlineProject.update({ where: { id }, data: { status: "archived" } });
   }
   async restoreProject(id: string) {
     const existing = await this.db.outlineProject.findUnique({ where: { id } });
-    if (!existing) throw new AppError("大纲项目不存在", 404);
+    if (!existing) throw new AppError("大纲项目不存在", 404, { uiMessage: { key: "serviceErrors:outlineProjectNotFound" } });
     if (existing.status === "active") return existing;
     return this.db.outlineProject.update({ where: { id }, data: { status: "active" } });
   }
@@ -53,7 +53,7 @@ export class OutlineRepository {
   findProposal(projectId: string, id: string) { return this.db.outlineProposal.findFirst({ where: { id, projectId } }); }
   async updateProposalStatus(id: string, status: string) {
     const result = await this.db.outlineProposal.updateMany({where: {id, status: "pending"}, data: {status}});
-    if (!result.count) throw new AppError("这份提案已处理，请刷新建议。", 409);
+    if (!result.count) throw new AppError("这份提案已处理，请刷新建议。", 409, { uiMessage: { key: "serviceErrors:thisProposalWasProcessedRefreshTheSuggestions" } });
     return this.db.outlineProposal.findUniqueOrThrow({where: {id}});
   }
   createProposal(data: Parameters<PrismaClient["outlineProposal"]["create"]>[0]["data"]) { return this.db.outlineProposal.create({ data }); }
@@ -87,7 +87,7 @@ export class OutlineRepository {
       if (proposal.kind === "character_impact" || proposal.kind === "chapter_edit") {
         const written = new Set(await readWrittenChapterIds(tx, projectId));
         if (operations.some(op => selected.has(op.operationId) && op.nodeId && written.has(op.nodeId))) {
-          throw new AppError("所选章节已有正文，请保留该章或重新分析后续章节。", 409);
+          throw new AppError("所选章节已有正文，请保留该章或重新分析后续章节。", 409, { uiMessage: { key: "serviceErrors:theSelectedChapterAlreadyHasTextKeepItOrAnalyze" } });
         }
       }
       const doc = structuredClone(source) as any;
@@ -140,7 +140,7 @@ export class OutlineRepository {
       const revision = await tx.outlineRevision.create({ data: { id: randomUUID(), projectId, version: baseVersion+1, parentRevisionId: project.currentRevisionId, documentJson: JSON.stringify(document), sourceType: "initial_generation", sourceProposalId: proposalId } });
       const update = await tx.outlineProject.updateMany({ where: { id: projectId, status: "active", currentVersion: baseVersion }, data: { currentVersion: baseVersion+1, currentRevisionId: revision.id, title: document.story.title } });
       const decision = await tx.outlineProposal.updateMany({ where: { id: proposalId, projectId, status: "pending" }, data: { status: "applied" } });
-      if (!update.count || !decision.count) throw new AppError("大纲或提案已更新，请刷新后确认。", 409);
+      if (!update.count || !decision.count) throw new AppError("大纲或提案已更新，请刷新后确认。", 409, { uiMessage: { key: "serviceErrors:theOutlineOrProposalChangedRefreshBeforeConfirming" } });
       return { revision, document };
     });
   }

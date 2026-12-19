@@ -55,13 +55,13 @@ export class DirectorResourceConfirmationService {
       try {
         const assertExecutionOwnership = async (db: Prisma.TransactionClient = prisma) => {
           if (!await this.readAuthority(input, db)) {
-            throw new AppError("资源确认的创作任务归属或运行模式已变化，请返回本书工作台。", 409);
+            throw new AppError("资源确认的创作任务归属或运行模式已变化，请返回本书工作台。", 409, { uiMessage: { key: "serviceErrors:theTaskAssignmentOrWritingModeForResourceConfirmationChanged" } });
           }
           const protectedArtifact = await db.directorArtifact.findFirst({ where: {
             novelId: input.novelId, protectedUserContent: true,
             OR: [{ targetType: "chapter", targetId: chapter.id }, { contentTable: "Chapter", contentId: chapter.id }],
           }, select: { id: true } });
-          if (protectedArtifact) throw new AppError("本章包含受保护内容，请在本书工作台核对资源变动。", 409);
+          if (protectedArtifact) throw new AppError("本章包含受保护内容，请在本书工作台核对资源变动。", 409, { uiMessage: { key: "serviceErrors:thisChapterHasProtectedContentReviewResourceChangesInThe" } });
         };
         // Protected user content is never submitted to automatic confirmation.
         const protectedArtifact = await prisma.directorArtifact.findFirst({ where: {

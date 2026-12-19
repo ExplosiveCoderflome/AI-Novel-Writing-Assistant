@@ -30,7 +30,7 @@ export function parseShortStoryReference(raw: string | null, required = false): 
   try { snapshot = JSON.parse(raw ?? "null") as ShortStoryReferenceSnapshot; } catch { /* fail below */ }
   if (!snapshot || snapshot.schemaVersion !== 1 || !snapshot.analysisRevision || !snapshot.selection
     || !snapshot.structureLessons?.length || !snapshot.originalityConstraints?.length) {
-    throw new AppError("参考资料快照不完整，请检查作品保存的数据后继续。", 409);
+    throw new AppError("参考资料快照不完整，请检查作品保存的数据后继续。", 409, { uiMessage: { key: "serviceErrors:theReferenceSnapshotIsIncompleteCheckTheSavedBookData" } });
   }
   return snapshot;
 }
@@ -41,11 +41,11 @@ export class ShortStoryReferenceService {
       where: { id: selection.analysisId }, include: { document: true, documentVersion: true,
         sections: { orderBy: { sortOrder: "asc" } } },
     });
-    if (!analysis || analysis.documentId !== selection.documentId) throw new AppError("参考拆书与所选文档不匹配，请重新选择。", 404);
+    if (!analysis || analysis.documentId !== selection.documentId) throw new AppError("参考拆书与所选文档不匹配，请重新选择。", 404, { uiMessage: { key: "serviceErrors:theReferenceAnalysisDoesntMatchTheSelectedDocumentChooseAgain" } });
     // The application currently has workspace-wide access; disabled/archived documents are unavailable.
-    if (analysis.document.status !== "enabled") throw new AppError("参考文档不可访问，请选择可用的参考小说。", 403);
+    if (analysis.document.status !== "enabled") throw new AppError("参考文档不可访问，请选择可用的参考小说。", 403, { uiMessage: { key: "serviceErrors:chooseAnAccessibleReferenceNovel" } });
     if (analysis.status !== "succeeded" || analysis.documentVersion.documentId !== selection.documentId) {
-      throw new AppError("请先完成所选参考小说的拆书分析。", 409);
+      throw new AppError("请先完成所选参考小说的拆书分析。", 409, { uiMessage: { key: "serviceErrors:finishAnalyzingTheReferenceNovelFirst" } });
     }
     const keys = selection.sectionKeys ?? analysis.sections
       .filter((section) => (section.status === "succeeded" || section.frozen)
@@ -53,12 +53,12 @@ export class ShortStoryReferenceService {
       .map((section) => section.sectionKey);
     const supported = new Set(BOOK_ANALYSIS_SECTIONS.map((section) => section.key as string));
     if (!keys.length || new Set(keys).size !== keys.length || keys.some((key) => !supported.has(key))) {
-      throw new AppError("请选择有效的拆书结论。", 400);
+      throw new AppError("请选择有效的拆书结论。", 400, { uiMessage: { key: "serviceErrors:selectAValidAnalysisFinding" } });
     }
     const sections = keys.map((key) => analysis.sections.find((section) => section.sectionKey === key));
     if (sections.some((section) => !section || (section.status !== "succeeded" && !section.frozen)
       || isEmptySucceededBookAnalysisSection({ ...section, status: "succeeded", frozen: false }))) {
-      throw new AppError("所选拆书结论尚未完成或没有可用内容。", 409);
+      throw new AppError("所选拆书结论尚未完成或没有可用内容。", 409, { uiMessage: { key: "serviceErrors:theSelectedAnalysisIsIncompleteOrHasNoUsableContent" } });
     }
     const conclusions = sections.map((section) => ({
       sectionKey: section!.sectionKey, title: section!.title,
@@ -82,10 +82,10 @@ export class ShortStoryReferenceService {
 
   async create(selection: ShortStoryReferenceSelection, idea: string, taskId: string, writingLanguage?: WritingLanguage): Promise<ShortStoryReferenceSnapshot> {
     const goal = selection.goal.trim();
-    if (!goal || goal.length > 4000) throw new AppError("请说明你希望借鉴的内容，最多 4000 字。", 400);
+    if (!goal || goal.length > 4000) throw new AppError("请说明你希望借鉴的内容，最多 4000 字。", 400, { uiMessage: { key: "serviceErrors:describeWhatToDrawFromTheReferenceInUpTo" } });
     const source = await this.source(selection);
     if (JSON.stringify(source.conclusions).length > 100000) {
-      throw new AppError("所选拆书结论较长，请减少选择范围后继续；结论不会截取开头代替整篇。", 400);
+      throw new AppError("所选拆书结论较长，请减少选择范围后继续；结论不会截取开头代替整篇。", 400, { uiMessage: { key: "serviceErrors:selectFewerFindingsToFitTheAvailableSpaceFindingsMust" } });
     }
     const result = await runStructuredPrompt({
       asset: shortStoryReferenceExtractPrompt,
@@ -100,7 +100,7 @@ export class ShortStoryReferenceService {
         temperature: 0.3, maxTokens: 5000 },
     });
     const current = await this.source(selection);
-    if (current.revision !== source.revision) throw new AppError("参考结论在读取期间发生变化，请重新生成方向。", 409);
+    if (current.revision !== source.revision) throw new AppError("参考结论在读取期间发生变化，请重新生成方向。", 409, { uiMessage: { key: "serviceErrors:theFindingsChangedWhileLoadingRegenerateTheDirections" } });
     return { ...result.output, schemaVersion: 1, mode: "adaptation", sourceTitle: source.analysis.document.title,
       ...(selection.closenessMode ? {closenessMode: selection.closenessMode} : {}),
       goal, originalIdea: idea, analysisId: source.analysis.id, documentId: source.analysis.documentId,
@@ -110,7 +110,7 @@ export class ShortStoryReferenceService {
 
   async validate(snapshot: ShortStoryReferenceSnapshot): Promise<void> {
     const source = await this.source(snapshot.selection);
-    if (source.revision !== snapshot.analysisRevision) throw new AppError("参考拆书已更新，请重新生成并核对两个创作方向。", 409);
+    if (source.revision !== snapshot.analysisRevision) throw new AppError("参考拆书已更新，请重新生成并核对两个创作方向。", 409, { uiMessage: { key: "serviceErrors:theReferenceAnalysisChangedRegenerateAndReviewBothStoryDirections" } });
   }
 
   async view(snapshot: ShortStoryReferenceSnapshot | null): Promise<ShortStoryReferenceView | null> {

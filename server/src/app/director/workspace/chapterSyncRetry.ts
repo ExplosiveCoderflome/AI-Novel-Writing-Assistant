@@ -211,7 +211,7 @@ export async function retryChapterSyncSteps(
     select: { id: true, novelId: true, order: true, title: true, content: true, updatedAt: true },
   });
   if (!chapter) {
-    throw new AppError("章节不存在。", 404);
+    throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
   }
 
   const manuscriptProject = await prisma.manuscriptProject.findUnique({
@@ -228,13 +228,13 @@ export async function retryChapterSyncSteps(
       select: { id: true },
     });
     if (!activeUnit) {
-      throw new AppError("本章已停用。", 409);
+      throw new AppError("本章已停用。", 409, { uiMessage: { key: "serviceErrors:thisChapterIsDisabled" } });
     }
   }
 
   const trimmed = chapter.content?.trim() ?? "";
   if (!trimmed) {
-    throw new AppError("本章尚未保存正文，无需补做资料同步。", 400);
+    throw new AppError("本章尚未保存正文，无需补做资料同步。", 400, { uiMessage: { key: "serviceErrors:thisChapterHasNoSavedTextToSyncYet" } });
   }
 
   const contentHash = buildChapterArtifactContentHash(chapter.content!);

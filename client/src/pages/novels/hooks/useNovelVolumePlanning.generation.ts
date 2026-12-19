@@ -1,3 +1,4 @@
+import { authorText, authorFeedback, createUiMessageError, type UiFeedback } from "../../../i18n/index.ts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import type { VolumeChapterListProgress } from "@ai-novel/shared/types/volumePlanning";
@@ -53,8 +54,8 @@ interface UseVolumeGenerationMutationArgs {
   setCritiqueReport: Dispatch<SetStateAction<VolumeCritiqueReport | null>>;
   setBeatSheets: Dispatch<SetStateAction<VolumeBeatSheet[]>>;
   setRebalanceDecisions: Dispatch<SetStateAction<VolumeRebalanceDecision[]>>;
-  setVolumeGenerationMessage: (value: string) => void;
-  setStructuredMessage: (value: string) => void;
+  setVolumeGenerationMessage: (value: UiFeedback) => void;
+  setStructuredMessage: (value: UiFeedback) => void;
 }
 
 export interface GeneratedVolumeMutationResult {
@@ -219,12 +220,12 @@ export function useVolumeGenerationMutation({
       }, payload.scope === "chapter_list" || payload.scope === "volume" ? setChapterListProgress : undefined);
       let nextDocument = generatedResponse.data;
       if (!nextDocument) {
-        throw new Error("AI 没有返回卷工作区结果。");
+        throw createUiMessageError(authorFeedback("noVolumeResult"));
       }
       if (isSlimVolumeGenerationResponse(nextDocument)) {
         const latestWorkspaceResponse = await getNovelVolumeWorkspace(novelId);
         if (!latestWorkspaceResponse.data) {
-          throw new Error("AI 已完成生成，但暂时无法读取最新卷工作区，请刷新卷规划后继续。");
+          throw createUiMessageError(authorFeedback("reloadVolume"));
         }
         nextDocument = latestWorkspaceResponse.data;
         // 精简响应已由服务端保存，并在需要时连接章节执行；重读后不再二次保存。
@@ -248,7 +249,7 @@ export function useVolumeGenerationMutation({
           autoSyncedToChapterExecution,
         };
       } catch (error) {
-        const message = error instanceof Error ? error.message : "AI 生成已完成，但保存当前卷工作区失败。";
+        const message = error instanceof Error ? error.message : authorText("saveVolumeFailed");
         throw new VolumeGenerationAutoSaveError(message, nextDocument);
       }
     },
@@ -309,24 +310,24 @@ export function useVolumeGenerationMutation({
       }
 
       if (payload.scope === "strategy") {
-        const message = "卷战略建议已生成并自动保存。下一步请先审查，再确认卷骨架。";
+        const message = authorFeedback("strategyReady");
         setVolumeGenerationMessage(message);
         setStructuredMessage(message);
         return;
       }
       if (payload.scope === "strategy_critique") {
-        const message = "卷战略审稿已完成，问题和建议已写入右侧审稿区。";
+        const message = authorFeedback("critiqueReady");
         setVolumeGenerationMessage(message);
         return;
       }
       if (payload.scope === "skeleton" || payload.scope === "book") {
-        const message = "卷骨架已生成并自动保存。系统已清空旧节奏板，下一步请为当前卷生成节奏板。";
+        const message = authorFeedback("skeletonReady");
         setVolumeGenerationMessage(message);
         setStructuredMessage(message);
         return;
       }
       if (payload.scope === "beat_sheet") {
-        setStructuredMessage("当前卷节奏板已更新并自动保存。下一步可以继续拆当前卷章节列表。");
+        setStructuredMessage(authorFeedback("beatsReady"));
         return;
       }
       if (payload.scope === "chapter_list" || payload.scope === "volume") {
@@ -340,29 +341,25 @@ export function useVolumeGenerationMutation({
         return;
       }
       if (payload.scope === "rebalance") {
-        setStructuredMessage("相邻卷再平衡建议已更新。");
+        setStructuredMessage(authorFeedback("rebalanceReady"));
         return;
       }
 
       const label = detailModeLabel(payload.detailMode ?? "purpose");
       setStructuredMessage(
         result.autoSyncedToChapterExecution
-          ? `${label}已完成 AI 修正并自动保存，章节执行区也已自动同步最新内容。`
-          : `${label}已完成 AI 修正并自动保存。`,
+          ? authorFeedback("detailSynced", { label })
+          : authorFeedback("detailSaved", { label }),
       );
     },
     onError: async (error, payload, context) => {
       if (error instanceof VolumeGenerationAutoSaveError) {
         applyWorkspaceDocument(error.nextDocument);
       }
-      const fallbackMessage = error instanceof VolumeGenerationAutoSaveError
-        ? error.message
-        : error instanceof Error
-          ? error.message
-          : "卷级方案生成失败。";
+      const fallbackMessage = error instanceof Error ? error : authorFeedback("volumePlanFailed");
       const shouldTryRecoverPersistedWorkspace = !(error instanceof VolumeGenerationAutoSaveError)
         && shouldRequestSlimVolumeGenerationResponse(payload.scope);
-      let recoveredMessage: string | null = null;
+      let recoveredMessage: UiFeedback | null = null;
 
       if (shouldTryRecoverPersistedWorkspace) {
         try {
@@ -373,8 +370,8 @@ export function useVolumeGenerationMutation({
             if (persistedWorkspaceSnapshotAfter !== context?.persistedWorkspaceSnapshotBefore) {
               hydratePersistedWorkspace(latestWorkspace);
               recoveredMessage = payload.scope === "chapter_list" || payload.scope === "volume"
-                ? "已恢复到最近自动保存进度，可继续从未完成节奏段推进。"
-                : "已恢复到最近自动保存进度，可继续当前卷生成。";
+                ? authorFeedback("recoverBeat")
+                : authorFeedback("recoverVolume");
             }
           }
         } catch {

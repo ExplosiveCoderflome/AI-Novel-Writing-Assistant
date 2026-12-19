@@ -158,10 +158,10 @@ export class QualityDebtSettingsService {
 
   private assertAcknowledged(input: SaveQualityDebtAutoPromotionSettingsInput): void {
     if (input.acknowledgedRisks !== true) {
-      throw new AppError("开启待确认状态自动放行前，需要先确认风险说明。", 400);
+      throw new AppError("开启待确认状态自动放行前，需要先确认风险说明。", 400, { uiMessage: { key: "serviceErrors:acknowledgeTheRisksBeforeEnablingAutomaticApproval" } });
     }
     if (normalizeOptionalText(input.confirmationText ?? undefined) !== QUALITY_DEBT_AUTO_PROMOTION_ACK_TEXT) {
-      throw new AppError(`请输入确认文本：${QUALITY_DEBT_AUTO_PROMOTION_ACK_TEXT}`, 400);
+      throw new AppError(`请输入确认文本：${QUALITY_DEBT_AUTO_PROMOTION_ACK_TEXT}`, 400, { uiMessage: { key: "serviceErrors:enterThisConfirmationText", params: { value: String(QUALITY_DEBT_AUTO_PROMOTION_ACK_TEXT) } } });
     }
   }
 

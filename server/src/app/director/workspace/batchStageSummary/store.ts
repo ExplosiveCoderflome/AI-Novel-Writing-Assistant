@@ -155,7 +155,9 @@ export interface PersistBatchStageSummaryInput {
   planHashes: Record<string, string>;
   previousBoundary: import("@ai-novel/shared/types/director/batchStageSummary").BatchStageSummaryPreviousBoundary | null;
   coverageNote: string | null;
+  coverageDetails?: BatchStageSummaryStoredPayload["coverageDetails"];
   error: string | null;
+  errorUiMessage?: BatchStageSummaryStoredPayload["errorUiMessage"];
   summary: BatchStageSummaryModelOutput | null;
 }
 
@@ -251,7 +253,9 @@ export async function persistBatchStageSummaryGuarded(
         planHashes: input.planHashes,
         previousBoundary: input.previousBoundary,
         coverageNote: input.coverageNote,
+        coverageDetails: input.coverageDetails,
         error: input.error,
+        ...(input.errorUiMessage ? { errorUiMessage: input.errorUiMessage } : {}),
         summary: input.summary,
       };
 

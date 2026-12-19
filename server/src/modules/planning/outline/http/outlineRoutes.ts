@@ -93,7 +93,7 @@ router.post("/:id/revisions/:revisionId/restore", route(async req => outlineProj
 router.patch("/:id", route(async req => {
   const body = z.object({ title: z.string().min(1).max(200), expectedVersion: z.number().int() }).parse(req.body);
   const current = await outlineProjectService.get(id.parse(req.params.id));
-  if (!current) throw new AppError("大纲项目不存在", 404);
+  if (!current) throw new AppError("大纲项目不存在", 404, { uiMessage: { key: "serviceErrors:outlineProjectNotFound" } });
   if (current.currentVersion !== body.expectedVersion) throw new OutlineVersionConflict();
   if (!current.document) throw new Error("大纲内容不存在");
   const document = { ...current.document, story: { ...current.document.story, title: body.title } };

@@ -190,7 +190,7 @@ export class BookAnalysisCharacterAppearanceService {
       where: { id: characterId, analysisId },
     });
     if (!character) {
-      throw new AppError("Book analysis character not found.", 404);
+      throw new AppError("Book analysis character not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterNotFound" } });
     }
 
     const profile = normalizeProfile(parseJsonObject(character.profileJson) ?? {}, character.name, character.role);
@@ -283,7 +283,7 @@ export class BookAnalysisCharacterAppearanceService {
     await this.consolidateAppearance(context, characterId, profile, chapters.length, budgetGuard);
     const row = await this.getAppearance(analysisId, characterId);
     if (!row) {
-      throw new AppError("Book analysis character appearance not found after scan.", 500);
+      throw new AppError("Book analysis character appearance not found after scan.", 500, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterAppearanceNotFoundAfterScan" } });
     }
     return row;
   }
@@ -303,7 +303,7 @@ export class BookAnalysisCharacterAppearanceService {
       where: { id: characterId },
     });
     if (!character) {
-      throw new AppError("Book analysis character not found.", 404);
+      throw new AppError("Book analysis character not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterNotFound" } });
     }
     const snapshotsText = snapshots.map((snapshot) => [
       `第 ${snapshot.chapterIndex + 1} 章 ${snapshot.chapterTitle ?? ""}`,
@@ -517,10 +517,10 @@ export class BookAnalysisCharacterAppearanceService {
       include: { documentVersion: true },
     });
     if (!analysis) {
-      throw new AppError("Book analysis not found.", 404);
+      throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
     }
     if (analysis.status === "archived") {
-      throw new AppError("Archived book analysis cannot scan character appearance.", 400);
+      throw new AppError("Archived book analysis cannot scan character appearance.", 400, { uiMessage: { key: "serviceErrors:archivedBookAnalysisCannotScanCharacterAppearance" } });
     }
     const provider = (analysis.provider as LLMProvider | null) ?? "deepseek";
     const model = analysis.model ?? undefined;
@@ -602,10 +602,10 @@ export class BookAnalysisCharacterAppearanceService {
       select: { status: true },
     });
     if (!analysis) {
-      throw new AppError("Book analysis not found.", 404);
+      throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
     }
     if (analysis.status === "archived") {
-      throw new AppError("Archived book analysis cannot be edited.", 400);
+      throw new AppError("Archived book analysis cannot be edited.", 400, { uiMessage: { key: "serviceErrors:archivedBookAnalysisCannotBeEdited" } });
     }
   }
 
@@ -614,7 +614,7 @@ export class BookAnalysisCharacterAppearanceService {
       where: { id: characterId, analysisId },
     });
     if (!exists) {
-      throw new AppError("Book analysis character not found.", 404);
+      throw new AppError("Book analysis character not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterNotFound" } });
     }
   }
 }

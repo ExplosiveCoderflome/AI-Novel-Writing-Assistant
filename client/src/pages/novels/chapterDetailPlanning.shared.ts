@@ -1,3 +1,4 @@
+import { authorText } from "../../i18n/index.ts";
 import type { VolumePlan } from "@ai-novel/shared/types/novel";
 import { assessChapterExecutionContractShape } from "@ai-novel/shared/types/chapterTaskSheetQuality";
 
@@ -15,9 +16,7 @@ export interface ChapterDetailBatchSelection {
 export type ChapterDetailBundleRequest = string | ChapterDetailBatchSelection;
 
 export function detailModeLabel(mode: ChapterDetailMode): string {
-  if (mode === "purpose") return "章节目标";
-  if (mode === "boundary") return "执行边界";
-  return "任务单";
+  return authorText(mode);
 }
 
 export function hasChapterDetailDraft(

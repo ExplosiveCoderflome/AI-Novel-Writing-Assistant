@@ -271,7 +271,7 @@ export function createApp() {
   app.use((_req, res) => {
     const response: ApiResponse<null> = {
       success: false,
-      error: "接口不存在。",
+      error: "接口不存在。", uiMessage: { key: "serviceErrors:routeEndpointMissing" },
     };
     res.status(404).json(response);
   });

@@ -128,7 +128,7 @@ router.get("/projects/:id", validate({ params: idParams }), async (req, res, nex
     const { id } = req.params as z.infer<typeof idParams>;
     const data = await comicProjectService.getProject(id);
     if (!data) {
-      res.status(404).json({ success: false, error: "漫画项目不存在。" } satisfies ApiResponse<null>);
+      res.status(404).json({ success: false, error: "漫画项目不存在。", uiMessage: { key: "serviceErrors:routeComicMissing" } } satisfies ApiResponse<null>);
       return;
     }
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);
@@ -216,7 +216,7 @@ router.get("/episodes/:episodeId", validate({ params: episodeIdParams }), async 
     const { episodeId } = req.params as z.infer<typeof episodeIdParams>;
     const data = await comicEpisodePlanService.getEpisode(episodeId);
     if (!data) {
-      res.status(404).json({ success: false, error: "漫画话数不存在。" } satisfies ApiResponse<null>);
+      res.status(404).json({ success: false, error: "漫画话数不存在。", uiMessage: { key: "serviceErrors:routeEpisodeMissing" } } satisfies ApiResponse<null>);
       return;
     }
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);
@@ -307,7 +307,7 @@ router.get("/panels/:panelId", validate({ params: panelIdParams }), async (req, 
     const { panelId } = req.params as z.infer<typeof panelIdParams>;
     const data = await comicPanelScriptService.getPanel(panelId);
     if (!data) {
-      res.status(404).json({ success: false, error: "漫画格子不存在。" } satisfies ApiResponse<null>);
+      res.status(404).json({ success: false, error: "漫画格子不存在。", uiMessage: { key: "serviceErrors:routePanelMissing" } } satisfies ApiResponse<null>);
       return;
     }
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);
@@ -530,7 +530,7 @@ router.get("/character-images/:charId/sheet", validate({ params: charIdParams })
     const { charId } = req.params as z.infer<typeof charIdParams>;
     const file = await comicCharacterImageService.resolveSheetFile(charId);
     if (!file) {
-      res.status(404).json({ success: false, error: "设计稿尚未生成。" } satisfies ApiResponse<null>);
+      res.status(404).json({ success: false, error: "设计稿尚未生成。", uiMessage: { key: "serviceErrors:routeDesignPending" } } satisfies ApiResponse<null>);
       return;
     }
     res.setHeader("Content-Type", file.mimeType);
@@ -544,7 +544,7 @@ router.get("/character-images/:charId/expressions", validate({ params: charIdPar
     const { charId } = req.params as z.infer<typeof charIdParams>;
     const file = await comicCharacterImageService.resolveExpressionFile(charId);
     if (!file) {
-      res.status(404).json({ success: false, error: "表情设计稿尚未生成。" } satisfies ApiResponse<null>);
+      res.status(404).json({ success: false, error: "表情设计稿尚未生成。", uiMessage: { key: "serviceErrors:routeExpressionPending" } } satisfies ApiResponse<null>);
       return;
     }
     res.setHeader("Content-Type", file.mimeType);
@@ -558,7 +558,7 @@ router.get("/character-images/:charId/face", validate({ params: charIdParams }),
     const { charId } = req.params as z.infer<typeof charIdParams>;
     const file = await comicCharacterImageService.resolveFaceRegionFile(charId);
     if (!file) {
-      res.status(404).json({ success: false, error: "角色面部参考图尚未生成。" } satisfies ApiResponse<null>);
+      res.status(404).json({ success: false, error: "角色面部参考图尚未生成。", uiMessage: { key: "serviceErrors:routeFacePending" } } satisfies ApiResponse<null>);
       return;
     }
     res.setHeader("Content-Type", file.mimeType);
@@ -573,7 +573,7 @@ router.get("/character-images/:charId/sheet/v:version", validate({ params: charS
     const { charId, version } = parsed;
     const file = await comicCharacterImageService.resolveArchivedSheetFile(charId, version);
     if (!file) {
-      res.status(404).json({ success: false, error: "历史设计稿不存在。" } satisfies ApiResponse<null>);
+      res.status(404).json({ success: false, error: "历史设计稿不存在。", uiMessage: { key: "serviceErrors:routeOldDesignMissing" } } satisfies ApiResponse<null>);
       return;
     }
     res.setHeader("Content-Type", file.mimeType);
@@ -637,7 +637,7 @@ router.get("/panel-images/:panelId/panel", validate({ params: panelIdParams }), 
     const { panelId } = req.params as z.infer<typeof panelIdParams>;
     const file = await comicPanelImageService.getPanelImageFile(panelId);
     if (!file) {
-      res.status(404).json({ success: false, error: "图片尚未生成。" } satisfies ApiResponse<null>);
+      res.status(404).json({ success: false, error: "图片尚未生成。", uiMessage: { key: "serviceErrors:routeImagePending" } } satisfies ApiResponse<null>);
       return;
     }
     const mimeMap: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
@@ -653,7 +653,7 @@ router.get("/panel-images/:panelId/panel/v:version", validate({ params: panelIma
     const { panelId, version } = req.params as unknown as z.infer<typeof panelImageVersionParams>;
     const file = await comicPanelImageService.getPanelImageFile(panelId, version);
     if (!file) {
-      res.status(404).json({ success: false, error: "历史图片不存在。" });
+      res.status(404).json({ success: false, error: "历史图片不存在。", uiMessage: { key: "serviceErrors:routeOldImageMissing" } });
       return;
     }
     const mime = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
@@ -693,7 +693,7 @@ router.get("/panel-images/:panelId/lettered", validate({ params: panelIdParams }
     const { panelId } = req.params as z.infer<typeof panelIdParams>;
     const buf = await comicBubbleLayoutService.getLetteredImageFile(panelId);
     if (!buf) {
-      res.status(404).json({ success: false, error: "排版图尚未生成。" } satisfies ApiResponse<null>);
+      res.status(404).json({ success: false, error: "排版图尚未生成。", uiMessage: { key: "serviceErrors:routeLayoutPending" } } satisfies ApiResponse<null>);
       return;
     }
     res.setHeader("Content-Type", "image/png");
@@ -746,7 +746,7 @@ router.get("/export-jobs/:jobId", validate({ params: exportJobIdParams }), async
     const { jobId } = req.params as z.infer<typeof exportJobIdParams>;
     const data = await comicExportService.getExportJob(jobId);
     if (!data) {
-      res.status(404).json({ success: false, error: "导出任务不存在。" } satisfies ApiResponse<null>);
+      res.status(404).json({ success: false, error: "导出任务不存在。", uiMessage: { key: "serviceErrors:routeExportMissing" } } satisfies ApiResponse<null>);
       return;
     }
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);
@@ -758,7 +758,7 @@ router.get("/export-jobs/:jobId/archive", validate({ params: exportJobIdParams }
     const { jobId } = req.params as z.infer<typeof exportJobIdParams>;
     const archive = await comicExportService.openArtifactArchive(jobId);
     if (!archive) {
-      res.status(404).json({ success: false, error: "导出文件尚未就绪。" });
+      res.status(404).json({ success: false, error: "导出文件尚未就绪。", uiMessage: { key: "serviceErrors:routeExportPending" } });
       return;
     }
     res.attachment(`comic-${jobId}.zip`);
@@ -785,7 +785,7 @@ router.get(
       const { jobId, filename } = req.params as z.infer<typeof artifactParams>;
       const file = await comicExportService.getArtifactFile(jobId, filename);
       if (!file) {
-        res.status(404).json({ success: false, error: "产物文件不存在。" } satisfies ApiResponse<null>);
+        res.status(404).json({ success: false, error: "产物文件不存在。", uiMessage: { key: "serviceErrors:routeOutputMissing" } } satisfies ApiResponse<null>);
         return;
       }
       const mimeMap: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
@@ -852,7 +852,7 @@ router.get("/batch-jobs/:jobId", validate({ params: batchJobIdParams }), async (
     const { jobId } = req.params as z.infer<typeof batchJobIdParams>;
     const data = await comicBatchOrchestrator.getBatchJob(jobId);
     if (!data) {
-      res.status(404).json({ success: false, error: "批量任务不存在。" } satisfies ApiResponse<null>);
+      res.status(404).json({ success: false, error: "批量任务不存在。", uiMessage: { key: "serviceErrors:routeBatchMissing" } } satisfies ApiResponse<null>);
       return;
     }
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);

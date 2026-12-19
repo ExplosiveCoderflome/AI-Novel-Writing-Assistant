@@ -310,6 +310,7 @@ export interface LoadedBatchStageSummaryContext extends BatchStageFingerprintRes
   novelTitle: string;
   range: BatchStageSummaryRange;
   coverageNote: string | null;
+  coverageDetails: BatchStageSummaryStoredPayload["coverageDetails"];
   activeChaptersInRange: ActiveBatchChapterSnapshot[];
   previousChapterOrder: number | null;
   proseByOrder: Map<number, string>;
@@ -320,14 +321,14 @@ export interface LoadedBatchStageSummaryContext extends BatchStageFingerprintRes
 export async function loadBatchStageSummaryContext(
   novelId: string,
   range: BatchStageSummaryRange,
-  options?: { windowNotice?: string | null },
+  options?: { windowNotice?: string | null; originalSpan?: number },
   db: BatchStageSummaryDb = prisma,
 ): Promise<LoadedBatchStageSummaryContext> {
   if (range.to < range.from) {
-    throw new AppError("结束章节不能早于起始章节。", 400);
+    throw new AppError("结束章节不能早于起始章节。", 400, { uiMessage: { key: "serviceErrors:theLastChapterMustBeAtOrAfterTheFirst" } });
   }
   if (range.to - range.from + 1 > MAX_BATCH_STAGE_SUMMARY_SPAN) {
-    throw new AppError(`单次阶段复盘最多覆盖 ${MAX_BATCH_STAGE_SUMMARY_SPAN} 章，请缩小范围后重试。`, 400);
+    throw new AppError(`单次阶段复盘最多覆盖 ${MAX_BATCH_STAGE_SUMMARY_SPAN} 章，请缩小范围后重试。`, 400, { uiMessage: { key: "serviceErrors:reviewUpToChaptersPerBatchChooseASmallerRange", params: { value: String(MAX_BATCH_STAGE_SUMMARY_SPAN) } } });
   }
 
   const [novel, characters, scoped] = await Promise.all([
@@ -350,12 +351,12 @@ export async function loadBatchStageSummaryContext(
   ]);
 
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
 
   const activeChaptersInRange = scoped.chaptersInRange;
   if (activeChaptersInRange.length === 0) {
-    throw new AppError("所选章节范围内暂无已写正文，无法生成阶段复盘。", 400);
+    throw new AppError("所选章节范围内暂无已写正文，无法生成阶段复盘。", 400, { uiMessage: { key: "serviceErrors:theSelectedChaptersContainNoTextForAStageReview" } });
   }
 
   const previousChapter = scoped.previousChapter;
@@ -374,7 +375,7 @@ export async function loadBatchStageSummaryContext(
       prose = nextProse;
     } else if (trimmed.length > MAX_FULL_CHAPTER_CHARS) {
       prose = buildExcerpt(trimmed, 2500, 1500, 2500);
-      isExcerpted = true;
+      isExcerpted = prose !== trimmed;
     }
 
     if (isExcerpted) {
@@ -449,6 +450,11 @@ export async function loadBatchStageSummaryContext(
     novelTitle: novel.title,
     range,
     coverageNote: promptInput.coverageNote,
+    coverageDetails: {
+      originalSpan: options?.originalSpan,
+      excerpted: promptChapters.filter((chapter) => chapter.isExcerpted).length,
+      skipped: Math.max(0, skippedEmptyOrArchivedCount),
+    },
     activeChaptersInRange,
     previousChapterOrder: previousChapter?.order ?? null,
     proseByOrder,

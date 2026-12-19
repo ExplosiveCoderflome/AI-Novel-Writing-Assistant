@@ -231,7 +231,7 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
       const {manualWorkflowTaskId, ...createInput} = createNovelSchema.parse(req.body);
       const directorVersion = createInput.narrativeForm === "short_story" ? undefined
         : createInput.directorVersion ?? (directorV2Available() ? "v2" : "v1");
-      if (directorVersion === "v2" && !directorV2Available()) throw new AppError("导演 V2 未启用，请选择导演 V1。", 409);
+      if (directorVersion === "v2" && !directorV2Available()) throw new AppError("导演 V2 未启用，请选择导演 V1。", 409, { uiMessage: { key: "serviceErrors:directorV2IsDisabledSelectDirectorV1" } });
       const resolveInput = async () => {
         const foundation = await novelCreateResourceRecommendationService.resolveRequired(createInput);
         return {...createInput, directorVersion, genreId: foundation.genreId,
@@ -287,7 +287,7 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
       if (!book) {
         res.status(404).json({
           success: false,
-          error: "小说不存在。",
+          error: "小说不存在。", uiMessage: { key: "serviceErrors:bookNotFound" },
         } satisfies ApiResponse<null>);
         return;
       }
@@ -382,7 +382,7 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
         },
       });
       if (!novel) {
-        res.status(404).json({ success: false, error: "小说不存在。" } satisfies ApiResponse<null>);
+        res.status(404).json({ success: false, error: "小说不存在。", uiMessage: { key: "serviceErrors:bookNotFound" } } satisfies ApiResponse<null>);
         return;
       }
       const currentTask = await resolveCurrentDirectorTask(id);
@@ -621,7 +621,7 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
         if (!current) {
           res.status(404).json({
             success: false,
-            error: "小说不存在。",
+            error: "小说不存在。", uiMessage: { key: "serviceErrors:bookNotFound" },
           } satisfies ApiResponse<null>);
           return;
         }

@@ -234,10 +234,10 @@ export class StyleExtractionTaskService {
       where: { id: taskId },
     });
     if (!task) {
-      throw new AppError("Style extraction task not found.", 404);
+      throw new AppError("Style extraction task not found.", 404, { uiMessage: { key: "serviceErrors:styleExtractionTaskNotFound" } });
     }
     if (task.status !== "failed" && task.status !== "cancelled") {
-      throw new AppError("Only failed or cancelled style extraction tasks can be retried.", 400);
+      throw new AppError("Only failed or cancelled style extraction tasks can be retried.", 400, { uiMessage: { key: "serviceErrors:onlyFailedOrCancelledStyleExtractionTasksCanBeRetried" } });
     }
 
     await prisma.styleExtractionTask.update({
@@ -279,10 +279,10 @@ export class StyleExtractionTaskService {
       where: { id: taskId },
     });
     if (!task) {
-      throw new AppError("Style extraction task not found.", 404);
+      throw new AppError("Style extraction task not found.", 404, { uiMessage: { key: "serviceErrors:styleExtractionTaskNotFound" } });
     }
     if (task.status === "succeeded" || task.status === "failed" || task.status === "cancelled") {
-      throw new AppError("Only queued or running style extraction tasks can be cancelled.", 400);
+      throw new AppError("Only queued or running style extraction tasks can be cancelled.", 400, { uiMessage: { key: "serviceErrors:onlyQueuedOrRunningStyleExtractionTasksCanBeCancelled" } });
     }
 
     if (task.status === "queued") {
@@ -360,10 +360,10 @@ export class StyleExtractionTaskService {
       select: { status: true },
     });
     if (!task) {
-      throw new AppError("Style extraction task not found.", 404);
+      throw new AppError("Style extraction task not found.", 404, { uiMessage: { key: "serviceErrors:styleExtractionTaskNotFound" } });
     }
     if (task.status !== "queued" && task.status !== "running") {
-      throw new AppError("Only queued or running style extraction tasks can be resumed.", 400);
+      throw new AppError("Only queued or running style extraction tasks can be resumed.", 400, { uiMessage: { key: "serviceErrors:onlyQueuedOrRunningStyleExtractionTasksCanBeResumed" } });
     }
 
     await prisma.styleExtractionTask.update({
@@ -671,7 +671,7 @@ export class StyleExtractionTaskService {
       },
     });
     if (!task || task.status === "cancelled" || task.cancelRequestedAt) {
-      throw new AppError("STYLE_EXTRACTION_TASK_CANCELLED", 400);
+      throw new AppError("STYLE_EXTRACTION_TASK_CANCELLED", 400, { uiMessage: { key: "serviceErrors:styleExtractionTaskCancelled" } });
     }
   }
 

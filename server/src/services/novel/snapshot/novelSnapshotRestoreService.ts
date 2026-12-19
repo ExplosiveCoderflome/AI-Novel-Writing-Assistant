@@ -83,7 +83,7 @@ export async function previewRestoreFromSnapshot(
     where: { id: snapshotId, novelId },
   });
   if (!snapshot) {
-    throw new AppError("未找到目标版本快照。", 404);
+    throw new AppError("未找到目标版本快照。", 404, { uiMessage: { key: "serviceErrors:versionSnapshotNotFound" } });
   }
 
   const [novel, activeVersion, outlineBinding, preservedFields, mindSnapshots] = await Promise.all([
@@ -141,7 +141,7 @@ export async function previewRestoreFromSnapshot(
   ]);
 
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
 
   const { payload, meta } = parseStoredNovelSnapshot(snapshot.snapshotData, snapshot.triggerType, snapshot.label);
@@ -526,7 +526,7 @@ export async function executeGuardedSnapshotRestore(params: {
     where: { id: snapshotId, novelId },
   });
   if (!snapshot) {
-    throw new AppError("Snapshot not found.", 404);
+    throw new AppError("Snapshot not found.", 404, { uiMessage: { key: "serviceErrors:snapshotNotFound" } });
   }
 
   const novelExists = await prisma.novel.findUnique({
@@ -534,7 +534,7 @@ export async function executeGuardedSnapshotRestore(params: {
     select: { id: true },
   });
   if (!novelExists) {
-    throw new AppError("Novel not found.", 404);
+    throw new AppError("Novel not found.", 404, { uiMessage: { key: "serviceErrors:novelNotFound" } });
   }
 
   const { payload, meta } = parseStoredNovelSnapshot(snapshot.snapshotData, snapshot.triggerType, snapshot.label);
@@ -543,7 +543,7 @@ export async function executeGuardedSnapshotRestore(params: {
     throw new AppError(
       "恢复版本前必须先预览差异并提交确认清单，已阻止未经预览的直接覆盖。",
       409,
-      { code: "SNAPSHOT_RESTORE_MANIFEST_REQUIRED" },
+      { uiMessage: { key: "serviceErrors:previewTheChangesAndConfirmTheListBeforeRestoringA" }, code: "SNAPSHOT_RESTORE_MANIFEST_REQUIRED" },
     );
   }
   if (confirmationManifest) {
@@ -618,7 +618,7 @@ export async function executeGuardedSnapshotRestore(params: {
       : Promise.resolve(null),
   ]);
   if (!currentNovel) {
-    throw new AppError("Novel not found.", 404);
+    throw new AppError("Novel not found.", 404, { uiMessage: { key: "serviceErrors:novelNotFound" } });
   }
 
   const backedUpSnapshot = backupRow

@@ -125,7 +125,18 @@ export const batchStageSummaryStoredPayloadSchema = z.object({
   planHashes: z.record(z.string(), z.string()),
   previousBoundary: batchStageSummaryPreviousBoundarySchema.nullable().optional(),
   coverageNote: z.string().nullable().default(null),
+  coverageDetails: z.object({
+    originalSpan: z.number().int().positive().optional(),
+    excerpted: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+  }).optional(),
   error: z.string().nullable().default(null),
+  errorUiMessage: z.object({
+    key: z.string().min(1),
+    params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+    fallback: z.string().optional(),
+    fieldPath: z.array(z.union([z.string(), z.number()])).optional(),
+  }).optional(),
   summary: batchStageSummaryModelOutputSchema.nullable().default(null),
 });
 

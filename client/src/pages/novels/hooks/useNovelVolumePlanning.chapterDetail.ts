@@ -1,3 +1,4 @@
+import { authorText, authorFeedback, presentUiFeedback, type UiFeedback } from "../../../i18n/index.ts";
 import type { VolumePlan, VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import {
   CHAPTER_DETAIL_MODES,
@@ -51,14 +52,14 @@ interface RunChapterDetailBatchGenerationArgs {
   setCurrentChapterId: (value: string) => void;
   setCurrentMode: (value: ChapterDetailMode | "") => void;
   setFailure: (failure: ChapterDetailBatchFailure | null) => void;
-  setStructuredMessage: (value: string) => void;
+  setStructuredMessage: (value: UiFeedback) => void;
   generateChapterDetail: (
     payload: ChapterDetailMutationPayload,
   ) => Promise<ChapterDetailMutationResult>;
 }
 
 function describeChapterTarget(target: ChapterDetailTarget): string {
-  return `第${target.chapterOrder}章《${target.title || "未命名章节"}》`;
+  return authorText("chapterTarget", { order: target.chapterOrder, title: target.title || authorText("untitledChapter") });
 }
 
 function buildFallbackLabel(targets: ChapterDetailTarget[]): string {
@@ -68,9 +69,9 @@ function buildFallbackLabel(targets: ChapterDetailTarget[]): string {
   const first = targets[0];
   const last = targets[targets.length - 1];
   if (!first || !last) {
-    return "当前章节范围";
+    return authorText("currentRange");
   }
-  return `第${first.chapterOrder}-${last.chapterOrder}章（共 ${targets.length} 章）`;
+  return authorText("chapterRange", { first: first.chapterOrder, last: last.chapterOrder, total: targets.length });
 }
 
 function resolveMissingChapterDetailModes(
@@ -125,13 +126,13 @@ export function buildChapterDetailBatchConfirmationMessage(
 ): string {
   return [
     batch.targets.length === 1
-      ? `将基于当前内容为${batch.label} AI 补齐章节目标、执行边界和任务单。`
-      : `将基于当前内容为${batch.label}连续补齐章节目标、执行边界和任务单。`,
+      ? authorText("confirmSingle", { label: batch.label })
+      : authorText("confirmBatch", { label: batch.label }),
     batch.hasExistingDrafts
-      ? "会优先沿用各章已填写结果，只修正空缺、模糊和不够可执行的部分。"
-      : "当前这些章节还是空白，AI 会先补出首版，再按现有标题和摘要逐章收束。",
-    "不会改动章节标题和摘要。",
-    batch.missingCount > 0 ? `有 ${batch.missingCount} 章已不在当前卷草稿中，会自动跳过。` : "",
+      ? authorText("retainBatch")
+      : authorText("emptyBatch"),
+    authorText("retainTitles"),
+    batch.missingCount > 0 ? authorText("missingBatch", { total: batch.missingCount }) : "",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -153,7 +154,7 @@ export async function runChapterDetailBatchGeneration({
   setFailure(null);
   setCurrentMode("");
   setCurrentChapterId(targets[0]?.chapterId ?? "");
-  setStructuredMessage(`正在为${label}补齐缺失的章节目标、执行边界和任务单...`);
+  setStructuredMessage(authorFeedback("detailProgress", { label }));
 
   try {
     for (const [targetIndex, target] of targets.entries()) {
@@ -175,7 +176,7 @@ export async function runChapterDetailBatchGeneration({
           workingDraft = result.nextDocument.volumes;
           processedModeCount += 1;
         } catch (error) {
-          const message = error instanceof Error ? error.message : "AI 暂时没有完成这一项细化。";
+          const message = error instanceof Error ? error.message : authorText("detailFailed");
           setFailure({
             targetVolumeId,
             targets: targets.slice(targetIndex),
@@ -185,15 +186,15 @@ export async function runChapterDetailBatchGeneration({
             mode,
             message,
           });
-          setStructuredMessage(`第${target.chapterOrder}章的${mode === "purpose" ? "章节目标" : mode === "boundary" ? "执行边界" : "任务单"}暂未完成，可从这里继续细化。`);
+          setStructuredMessage(authorFeedback("detailIncomplete", { chapter: target.chapterOrder, field: presentUiFeedback(authorFeedback(mode)) }));
           return;
         }
       }
     }
     setStructuredMessage(
       processedModeCount > 0
-        ? `${label}的章节目标、执行边界和任务单已补齐并自动保存。`
-        : `${label}当前已经完整，无需重复生成章节细化。`,
+        ? authorFeedback("detailReady", { label })
+        : authorFeedback("detailComplete", { label }),
     );
   } finally {
     setIsGenerating(false);

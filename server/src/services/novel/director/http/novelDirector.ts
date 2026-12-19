@@ -410,7 +410,7 @@ async function appendDirectorCommand(req: Request, res: Response, next: NextFunc
       ? params.taskId
       : (await workflowService.resolveCurrentDirectorTask(params.novelId))?.id;
     if (!taskId) {
-      throw new AppError("Auto director task not found.", 404);
+      throw new AppError("Auto director task not found.", 404, { uiMessage: { key: "serviceErrors:autoDirectorTaskNotFound" } });
     }
     const body = req.body as z.infer<typeof appendCommandSchema>;
     let data: DirectorCommandAcceptedResponse;

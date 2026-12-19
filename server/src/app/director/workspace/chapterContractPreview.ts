@@ -14,9 +14,9 @@ import type { ChapterContractPreview } from "@ai-novel/shared/types/director/cha
 /** On-demand, saved inputs only: no planning writes, generation, RAG or LLM calls. */
 export async function readChapterContractPreview(novelId: string, chapterId: string): Promise<ChapterContractPreview> {
   const chapter = await prisma.chapter.findFirst({where: {novelId, id: chapterId}});
-  if (!chapter) throw new AppError("章节不存在。", 404);
+  if (!chapter) throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
   const active = await readActiveManuscriptChapters(prisma, novelId);
-  if (active && !active.some(item => item.id === chapterId)) throw new AppError("本章已停用。", 409);
+  if (active && !active.some(item => item.id === chapterId)) throw new AppError("本章已停用。", 409, { uiMessage: { key: "serviceErrors:thisChapterIsDisabled" } });
   const [source, plan, state, language, issues, conflicts] = await Promise.all([
     readPageChapterSource(prisma, novelId, chapterId),
     plannerService.getChapterPlan(novelId, chapterId),
@@ -37,7 +37,7 @@ export async function readChapterContractPreview(novelId: string, chapterId: str
     chapterStateGoal: state.chapterStateGoal, protectedSecrets: state.protectedSecrets,
   });
   const current = await prisma.volumePlanVersion.findFirst({where:{novelId,status:"active"},orderBy:{version:"desc"},select:{id:true,contentJson:true}});
-  if (source && (current?.id !== source.versionId || current.contentJson !== source.versionContent)) throw new AppError("章节规划已变化，请重新打开本章查看。",409);
+  if (source && (current?.id !== source.versionId || current.contentJson !== source.versionContent)) throw new AppError("章节规划已变化，请重新打开本章查看。",409, { uiMessage: { key: "serviceErrors:theChapterPlanChangedReopenTheChapter" } });
   const contractRevision = createHash("sha256").update(JSON.stringify([source?.versionId,source?.versionContent,chapter.updatedAt,plan?.updatedAt])).digest("hex");
   const taskSheetPresentation = presentSavedTaskSheet(source?.plan.taskSheet ?? chapter.taskSheet ?? "", {language:language ?? "zh-CN",issues,conflicts,sceneCards:source?.plan.sceneCards ?? chapter.sceneCards});
   return {chapterId, confirmed: Boolean(confirmedChapterContract), needsSync, chapterMission, chapterBoundary, contractRevision, taskSheetPresentation};

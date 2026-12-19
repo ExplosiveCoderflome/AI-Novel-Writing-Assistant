@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, RefreshCw, X } from "lucide-react";
 import type { WriteGuardItemOutcome, WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
 import { Button } from "@/components/ui/button";
-import { getLocale } from "@/i18n";
+import { i18n as uiI18n, useTranslation } from "@/i18n";
 
 interface WriteGuardSummaryNoticeProps {
   summary: WriteGuardSummary;
@@ -15,19 +15,18 @@ interface WriteGuardSummaryNoticeProps {
 
 function decisionLabel(
   decision: WriteGuardItemOutcome["decision"],
-  isEn: boolean,
   isPreview: boolean,
 ): string {
   if (decision === "apply") {
-    if (isPreview) return isEn ? "Will apply" : "将恢复/应用";
-    return isEn ? "Applied" : "已应用";
+    if (isPreview) return uiI18n.t("willApply", { ns: "interaction" });
+    return uiI18n.t("applied", { ns: "interaction" });
   }
   if (decision === "skip") {
-    if (isPreview) return isEn ? "Will keep" : "将保留现有";
-    return isEn ? "Kept existing" : "已跳过";
+    if (isPreview) return uiI18n.t("willKeep", { ns: "interaction" });
+    return uiI18n.t("kept", { ns: "interaction" });
   }
-  if (decision === "conflict") return isEn ? "Needs review" : "有新变动";
-  return isEn ? "Pending" : "待确认";
+  if (decision === "conflict") return uiI18n.t("review", { ns: "interaction" });
+  return uiI18n.t("pending", { ns: "interaction" });
 }
 
 function compactPreview(value: string | null | undefined, max = 90): string {
@@ -44,7 +43,7 @@ export function WriteGuardSummaryNotice({
   regenerateLabel,
   onDismiss,
 }: WriteGuardSummaryNoticeProps) {
-  const isEn = getLocale().startsWith("en");
+  useTranslation("interaction");
   const isPreview = mode === "preview";
   const attentionItems = summary.items.filter((item) => item.decision !== "apply");
   const regeneratableItems = attentionItems.filter((item) => item.canRegenerate);
@@ -59,22 +58,22 @@ export function WriteGuardSummaryNotice({
   if (summary.appliedCount > 0) {
     parts.push(
       isPreview
-        ? (isEn ? `Will apply ${summary.appliedCount}` : `将恢复 ${summary.appliedCount} 项`)
-        : (isEn ? `Applied ${summary.appliedCount}` : `已应用 ${summary.appliedCount} 项`),
+        ? (uiI18n.t("willApplyCount", { ns: "interaction", count: summary.appliedCount }))
+        : (uiI18n.t("appliedCount", { ns: "interaction", count: summary.appliedCount })),
     );
   }
   if (summary.skippedCount > 0) {
     parts.push(
       isPreview
-        ? (isEn ? `Will skip ${summary.skippedCount}` : `将保留跳过 ${summary.skippedCount} 项`)
-        : (isEn ? `Skipped ${summary.skippedCount}` : `已跳过 ${summary.skippedCount} 项`),
+        ? (uiI18n.t("willSkipCount", { ns: "interaction", count: summary.skippedCount }))
+        : (uiI18n.t("skippedCount", { ns: "interaction", count: summary.skippedCount })),
     );
   }
   if (summary.conflictCount > 0) {
-    parts.push(isEn ? `Needs update ${summary.conflictCount}` : `有新变动 ${summary.conflictCount} 项`);
+    parts.push(uiI18n.t("changedCount", { ns: "interaction", count: summary.conflictCount }));
   }
   if (summary.pendingCount > 0) {
-    parts.push(isEn ? `Pending ${summary.pendingCount}` : `待确认 ${summary.pendingCount} 项`);
+    parts.push(uiI18n.t("pendingCount", { ns: "interaction", count: summary.pendingCount }));
   }
 
   return (
@@ -106,7 +105,7 @@ export function WriteGuardSummaryNotice({
               onClick={() => onRegenerate(regeneratableItems)}
             >
               <RefreshCw className="mr-1 size-3" aria-hidden="true" />
-              {regenerateLabel ?? (isEn ? "Regenerate skipped" : "按最新内容重新生成")}
+              {regenerateLabel ?? (uiI18n.t("regenerateSkipped", { ns: "interaction" }))}
             </Button>
           ) : null}
           {attentionItems.length > 0 ? (
@@ -116,14 +115,14 @@ export function WriteGuardSummaryNotice({
               className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted-foreground hover:bg-background/60 hover:text-foreground"
             >
               {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-              <span>{expanded ? (isEn ? "Hide details" : "收起明细") : (isEn ? "View details" : "查看明细")}</span>
+              <span>{expanded ? (uiI18n.t("hideDetails", { ns: "interaction" })) : (uiI18n.t("viewDetails", { ns: "interaction" }))}</span>
             </button>
           ) : null}
           {onDismiss ? (
             <button
               type="button"
               onClick={onDismiss}
-              aria-label={isEn ? "Dismiss" : "关闭"}
+              aria-label={uiI18n.t("dismiss", { ns: "interaction" })}
               className="rounded-md p-1 text-muted-foreground hover:bg-background/60 hover:text-foreground"
             >
               <X className="size-3.5" />
@@ -143,18 +142,18 @@ export function WriteGuardSummaryNotice({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{item.label || `${item.targetType} · ${item.field}`}</span>
                   <span className="rounded bg-background/70 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                    {decisionLabel(item.decision, isEn, isPreview)}
+                    {decisionLabel(item.decision, isPreview)}
                   </span>
                 </div>
                 {item.message ? <div className="text-muted-foreground">{item.message}</div> : null}
                 {showDiff ? (
                   <div className="grid gap-1 rounded-lg bg-background/70 px-2.5 py-1.5 text-[11px] text-muted-foreground">
                     <div>
-                      <span className="font-medium text-foreground">{isEn ? "Current: " : "当前保留："}</span>
+                      <span className="font-medium text-foreground">{uiI18n.t("current", { ns: "interaction" })}</span>
                       {currentSnippet}
                     </div>
                     <div>
-                      <span className="font-medium text-foreground">{isEn ? "AI suggestion: " : "本次建议："}</span>
+                      <span className="font-medium text-foreground">{uiI18n.t("suggestion", { ns: "interaction" })}</span>
                       {proposedSnippet}
                     </div>
                   </div>
@@ -164,9 +163,7 @@ export function WriteGuardSummaryNotice({
           })}
           {attentionItems.length > 12 ? (
             <li className="text-muted-foreground">
-              {isEn
-                ? `...and ${attentionItems.length - 12} more items.`
-                : `……另有 ${attentionItems.length - 12} 项已保留现有内容。`}
+              {uiI18n.t("keptMore", { ns: "interaction", count: attentionItems.length - 12 })}
             </li>
           ) : null}
         </ul>

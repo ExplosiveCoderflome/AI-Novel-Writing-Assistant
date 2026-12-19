@@ -13,7 +13,7 @@ export type ReviewDraftSaveState =
 function formatSavedTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return date.toLocaleTimeString(uiI18n.resolvedLanguage, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 export function ReviewDraftStatusBanner({
@@ -152,7 +152,7 @@ export function ReviewDraftStatusBanner({
                 <li key={conflict.chapterId} className="space-y-2 rounded-lg bg-background/80 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium">
-                      第 {conflict.chapterOrder} 章 · {conflict.chapterTitle}（{conflict.changedKeys.length} 处修改）
+                      {uiI18n.t("chapterChanges", { ns: "interaction", order: conflict.chapterOrder, title: conflict.chapterTitle, count: conflict.changedKeys.length })}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       <Button

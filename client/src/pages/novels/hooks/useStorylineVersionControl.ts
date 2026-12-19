@@ -1,3 +1,4 @@
+import { actionFeedback, authorFeedback, createUiMessageError, useFeedbackState } from "../../../i18n/index.ts";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, type QueryClient } from "@tanstack/react-query";
 import type { StorylineDiff, StorylineVersion } from "@ai-novel/shared/types/novel";
@@ -41,7 +42,7 @@ export function useStorylineVersionControl({
   invalidateNovelDetail,
 }: UseStorylineVersionControlArgs) {
   const [selectedVersionId, setSelectedVersionId] = useState("");
-  const [storylineMessage, setStorylineMessage] = useState("");
+  const [storylineMessage, setStorylineMessage] = useFeedbackState();
   const [diffResult, setDiffResult] = useState<StorylineDiff | null>(null);
   const [impactResult, setImpactResult] = useState<StorylineImpactResult | null>(null);
 
@@ -77,7 +78,7 @@ export function useStorylineVersionControl({
       if (nextVersionId) {
         setSelectedVersionId(nextVersionId);
       }
-      setStorylineMessage(response.message ?? "主线草稿版本已创建。");
+      setStorylineMessage(actionFeedback(response, authorFeedback("storyDraft")));
       await invalidateVersionList();
     },
     onError: (error) => {
@@ -89,12 +90,12 @@ export function useStorylineVersionControl({
   const activateVersionMutation = useMutation({
     mutationFn: () => {
       if (!selectedVersionId) {
-        throw new Error("请先选择一个主线版本。");
+        throw createUiMessageError(authorFeedback("chooseStory"));
       }
       return activateStorylineVersion(novelId, selectedVersionId);
     },
     onSuccess: async (response) => {
-      setStorylineMessage(response.message ?? "已设为生效主线。");
+      setStorylineMessage(actionFeedback(response, authorFeedback("storyActive")));
       await invalidateVersionList();
       await invalidateNovelDetail();
     },
@@ -107,12 +108,12 @@ export function useStorylineVersionControl({
   const freezeVersionMutation = useMutation({
     mutationFn: () => {
       if (!selectedVersionId) {
-        throw new Error("请先选择一个主线版本。");
+        throw createUiMessageError(authorFeedback("chooseStory"));
       }
       return freezeStorylineVersion(novelId, selectedVersionId);
     },
     onSuccess: async (response) => {
-      setStorylineMessage(response.message ?? "主线版本已冻结。");
+      setStorylineMessage(actionFeedback(response, authorFeedback("storyFrozen")));
       await invalidateVersionList();
     },
     onError: (error) => {
@@ -124,13 +125,13 @@ export function useStorylineVersionControl({
   const diffMutation = useMutation({
     mutationFn: () => {
       if (!selectedVersionId) {
-        throw new Error("请先选择一个主线版本。");
+        throw createUiMessageError(authorFeedback("chooseStory"));
       }
       return getStorylineDiff(novelId, selectedVersionId);
     },
     onSuccess: (response) => {
       setDiffResult(response.data ?? null);
-      setStorylineMessage(response.message ?? "主线版本差异已更新。");
+      setStorylineMessage(actionFeedback(response, authorFeedback("storyDiff")));
     },
     onError: (error) => {
       const message = error instanceof Error ? error.message : "加载版本差异失败。";
@@ -142,7 +143,7 @@ export function useStorylineVersionControl({
     mutationFn: () => analyzeStorylineImpact(novelId, { content: draftText }),
     onSuccess: (response) => {
       setImpactResult(response.data ?? null);
-      setStorylineMessage(response.message ?? "草稿影响分析完成。");
+      setStorylineMessage(actionFeedback(response, authorFeedback("draftImpact")));
     },
     onError: (error) => {
       const message = error instanceof Error ? error.message : "草稿影响分析失败。";
@@ -153,13 +154,13 @@ export function useStorylineVersionControl({
   const analyzeVersionImpactMutation = useMutation({
     mutationFn: () => {
       if (!selectedVersionId) {
-        throw new Error("请先选择一个主线版本。");
+        throw createUiMessageError(authorFeedback("chooseStory"));
       }
       return analyzeStorylineImpact(novelId, { versionId: selectedVersionId });
     },
     onSuccess: (response) => {
       setImpactResult(response.data ?? null);
-      setStorylineMessage(response.message ?? "版本影响分析完成。");
+      setStorylineMessage(actionFeedback(response, authorFeedback("versionImpact")));
     },
     onError: (error) => {
       const message = error instanceof Error ? error.message : "版本影响分析失败。";
@@ -172,7 +173,7 @@ export function useStorylineVersionControl({
       return;
     }
     setDraftText(selectedVersion.content);
-    setStorylineMessage(`已加载 V${selectedVersion.version} 到当前草稿。`);
+    setStorylineMessage(authorFeedback("storyLoaded", { version: selectedVersion.version }));
   };
 
   return {

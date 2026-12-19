@@ -53,7 +53,7 @@ export class CandidateConversation {
     const prior = input.parentResultId ? await this.db.openingCandidateProposal.findFirst({
       where: { id: input.parentResultId, turn: { scopeKey } }, include: { turn: { select: { contextVersion: true } } },
     }) : null;
-    if (input.parentResultId && !prior) throw new AppError("请从这套方向的讨论中选择要追问的建议。", 409);
+    if (input.parentResultId && !prior) throw new AppError("请从这套方向的讨论中选择要追问的建议。", 409, { uiMessage: { key: "serviceErrors:chooseASuggestionFromThisDirectionsDiscussionToAskAbout" } });
     const contextVersion = String(input.revision);
     const previous = prior ? project(prior, prior.turn.contextVersion !== contextVersion) : null;
     return this.store.startReply({ ...input, scopeKey, contextVersion }, () => this.answer(address, resource, input, previous),
@@ -96,7 +96,7 @@ export class CandidateConversation {
       const source = await readCandidate(tx, address);
       const row = await tx.openingCandidateProposal.findFirst({ where: { id, turn: { scopeKey: scopeOf(address) } },
         include: { turn: { select: { contextVersion: true } } } });
-      if (!row) throw new AppError("找不到这套方向的建议。", 404);
+      if (!row) throw new AppError("找不到这套方向的建议。", 404, { uiMessage: { key: "serviceErrors:suggestionNotFoundForThisDirection" } });
       const proposal = project(row, String(source.revision) !== row.turn.contextVersion);
       if (proposal.status === "applied" && JSON.stringify(fields) === row.appliedFieldsJson) return source.candidate;
       if (proposal.status !== "pending") throw versionConflict();
@@ -121,7 +121,7 @@ export class CandidateConversation {
 
   async streamStatus(address: CandidateAddress, id: string) {
     const turn = await this.db.agentConversationTurn.findFirst({ where: { scopeKey: scopeOf(address), id }, select: { status: true } });
-    if (!turn) throw new AppError("找不到这套方向的讨论。", 404);
+    if (!turn) throw new AppError("找不到这套方向的讨论。", 404, { uiMessage: { key: "serviceErrors:discussionNotFoundForThisDirection" } });
     return turn.status;
   }
 }

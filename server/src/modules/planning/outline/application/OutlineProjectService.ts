@@ -73,11 +73,11 @@ export class OutlineProjectService {
       document = validateOutlineDocument(input);
     } catch (error) {
       if (error instanceof AppError || error instanceof ZodError) throw error;
-      throw new AppError(error instanceof Error ? error.message : "大纲内容无法保存，请检查后重试。", 400);
+      throw new AppError(error instanceof Error ? error.message : "大纲内容无法保存，请检查后重试。", 400, error instanceof Error ? undefined : { uiMessage: { key: "serviceErrors:outlineSaveFailed" } });
     }
     return this.repository.transaction(async tx => {
       const project = await tx.outlineProject.findUnique({ where: { id } });
-      if (!project) throw new AppError("大纲项目不存在", 404);
+      if (!project) throw new AppError("大纲项目不存在", 404, { uiMessage: { key: "serviceErrors:outlineProjectNotFound" } });
       if (project.currentVersion !== expectedVersion) throw new OutlineVersionConflict("大纲已被其他操作更新，请重新加载后再保存");
       const revision = await tx.outlineRevision.create({ data: { id: randomUUID(), projectId: id, version: expectedVersion + 1, parentRevisionId: project.currentRevisionId, documentJson: JSON.stringify(document), sourceType } });
       const result = await tx.outlineProject.updateMany({ where: { id, currentVersion: expectedVersion }, data: { currentVersion: expectedVersion + 1, currentRevisionId: revision.id, title: document.story.title } });

@@ -171,7 +171,7 @@ export function BookOpeningTrialDialog({
                 </Button>
               ) : null}
               <Button type="button" size="sm" variant="outline" onClick={() => onOpenChange(false)}>
-                {uiI18n.t("common.close", { ns: "directorNext", defaultValue: "关闭" })}
+                {uiI18n.t("close", { ns: "interaction" })}
               </Button>
             </div>
           </div>

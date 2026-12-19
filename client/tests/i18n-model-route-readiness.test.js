@@ -16,7 +16,7 @@ test("native route formatting and payload rules retain diagnostics, zero latency
   assert.equal(resolveConnectivityState({plain:{ok:true},structured:{ok:false}},false),"failed");assert.equal(resolveConnectivityState(undefined,true),"checking");
   assert.deepEqual([-2,0,2.9,9,NaN].map(value=>parseStructuredRetryCount(String(value))),[0,0,2,3,1]);
   const draft={provider:"deepseek",model:" 用户模型 ",temperature:"0.3",maxTokens:"9000.8",requestProtocol:"anthropic",structuredResponseFormat:"prompt_json"};
-  assert.deepEqual(buildRouteSavePayload("planner",draft),{taskType:"planner",provider:"deepseek",model:" 用户模型 ",temperature:0.3,maxTokens:9000,requestProtocol:"anthropic",structuredResponseFormat:"prompt_json"});
+  assert.deepEqual(buildRouteSavePayload("planner",draft),{taskType:"planner",provider:"deepseek",model:" 用户模型 ",temperature:0.3,maxTokens:9000,requestProtocol:"anthropic",structuredResponseFormat:"prompt_json",reasoningEffort:null});
   assert.equal(isSameRouteDraft(draft,{...buildRouteSavePayload("planner",draft),model:"用户模型"}),true);
 });
 
@@ -71,7 +71,7 @@ return{calls,selected,policy,flush,locale:value=>flush(()=>setLocale(value)),all
       assert.equal(h.calls.length,0);assert.deepEqual(h.keys(),keys);assert.ok(text().includes("用户中文服务商"));assert.ok(h.status().includes("外部中文连接诊断"));assert.ok(h.status().includes("Chat connection failed"));
       assert.equal([...planner.querySelectorAll("button")].some(node=>node.textContent===h.copy("routesUseRecommendation")),false,"changed drafts cannot apply a result from another configuration");
       await click(button(h.copy("saveRoute"),planner));const saved=h.calls.find(call=>call.method==="put");
-      assert.deepEqual(saved.body,{taskType:"planner",provider:"deepseek",model:" 用户中文模型 ",temperature:0.7,maxTokens:9999,requestProtocol:"anthropic",structuredResponseFormat:"prompt_json"});
+      assert.deepEqual(saved.body,{taskType:"planner",provider:"deepseek",model:" 用户中文模型 ",temperature:0.7,maxTokens:9999,requestProtocol:"anthropic",structuredResponseFormat:"prompt_json",reasoningEffort:null});
       assert.ok(text().includes("Saved. This task will use the new route."));const count=h.calls.length;await h.locale("zh-CN");assert.equal(h.calls.length,count);assert.ok(text().includes("保存完成，这个任务会使用新路由。"));
     });
     await run("bulk and fallback settings retain their scopes, null limits and retry clamps",async()=>{

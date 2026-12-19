@@ -53,3 +53,16 @@ test("describeWorkspaceFocus describes chapter, plan, and ledger selections accu
   const enLedgerFocus = describeWorkspaceFocus({ kind: "foreshadowing" }, sampleBook, null, "en");
   assert.equal(enLedgerFocus?.label, "Foreshadowing ledger");
 });
+
+test("untitled chapter and plan keep identical edit context across locales", () => {
+  const book = structuredClone(sampleBook);
+  book.chapters[0].title = "";
+  book.planning.volumes[0].chapters[0].title = " ";
+  for (const selection of [{kind:"chapter", id:"ch_3"}, {kind:"plan", id:"plan_6"}]) {
+    const zh = describeWorkspaceFocus(selection, book, null, "zh-CN");
+    const en = describeWorkspaceFocus(selection, book, null, "en");
+    assert.notEqual(zh.label, en.label);
+    assert.equal(zh.context, en.context);
+    assert.doesNotMatch(en.context, /Chapter|undefined|《/);
+  }
+});

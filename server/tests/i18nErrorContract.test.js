@@ -148,3 +148,18 @@ test('chapter-plan revision validation keeps the selected rule, chapter and fiel
   }
   assert.deepEqual(chapterPlanRevisionSchema.parse(batch([row])), batch([row]));
 });
+
+test('application errors retain localized details across HTTP and streaming without hiding provider diagnostics',()=>{
+  const {publicErrorMessage}=require('../dist/middleware/errorHandler');
+  const descriptor={key:'serviceErrors:bookNotFound'};
+  const issue=new AppError('小说不存在。',404,{uiMessage:descriptor,privateField:'internal'});
+  assert.deepEqual(publicErrorMessage(issue,'fallback','serviceErrors:streamFailed'),{error:issue.message,uiMessage:descriptor});
+  assert.deepEqual(publicErrorMessage(new Error('provider detail'),'fallback','serviceErrors:streamFailed'),{error:'provider detail'});
+  assert.deepEqual(publicErrorMessage(null,'fallback','serviceErrors:streamFailed'),{error:'fallback',uiMessage:{key:'serviceErrors:streamFailed'}});
+  const details=[{key:'serviceErrors:checkParameters'}];
+  const {body,status}=handle(new AppError('小说不存在。',409,'请检查请求参数后重试。',{uiMessage:descriptor,uiDetails:details}));
+  assert.equal(status,409);
+  assert.equal(body.message,'请检查请求参数后重试。');
+  assert.deepEqual(body.uiDetails,details);
+  assert.deepEqual(body.uiMessage,descriptor);
+});

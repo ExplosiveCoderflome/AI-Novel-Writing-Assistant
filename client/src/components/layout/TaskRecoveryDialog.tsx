@@ -12,18 +12,18 @@ import { useTaskRecovery } from "./TaskRecoveryContext";
 
 function formatTaskKind(kind: RecoverableTaskSummary["kind"]): string {
   if (kind === "novel_workflow") {
-    return "小说主流程";
+    return uiI18n.t("workflow", { ns: "interaction" });
   }
   if (kind === "novel_pipeline") {
-    return "章节流水线";
+    return uiI18n.t("pipeline", { ns: "interaction" });
   }
   if (kind === "book_analysis") {
-    return "拆书任务";
+    return uiI18n.t("analysis", { ns: "interaction" });
   }
   if (kind === "style_extraction") {
-    return "写法提取";
+    return uiI18n.t("style", { ns: "interaction" });
   }
-  return "图片任务";
+  return uiI18n.t("image", { ns: "interaction" });
 }
 
 export default function TaskRecoveryDialog() {

@@ -115,6 +115,7 @@ export class ManualChapterStore implements ManualChapterWrites {
         canRegenerate: false,
       });
       throw new AppError("本章已人工锁定，请先解除锁定后再修改正文。", 409, {
+        uiMessage: { key: "serviceErrors:thisChapterIsManuallyLockedUnlockItBeforeEditingThe" },
         writeGuardSummary: summarizeWriteGuardOutcomes("partial_rewrite", [outcome]),
       });
     }
@@ -135,6 +136,7 @@ export class ManualChapterStore implements ManualChapterWrites {
         normalizeWhitespace: false,
       });
       throw new AppError("本章保存版本已变化。请先查看新内容，再合并你的修改。", 409, {
+        uiMessage: { key: "serviceErrors:theSavedChapterChangedReviewTheNewTextBeforeMerging" },
         writeGuardSummary: summarizeWriteGuardOutcomes("partial_rewrite", [outcome]),
       });
     }
@@ -179,7 +181,7 @@ export class ManualChapterStore implements ManualChapterWrites {
       return saved;
     }).catch((error: unknown) => {
       if (error && typeof error === "object" && "code" in error && error.code === "P2025") {
-        throw new AppError("本章保存版本已变化。请先查看新内容，再合并你的修改。", 409);
+        throw new AppError("本章保存版本已变化。请先查看新内容，再合并你的修改。", 409, { uiMessage: { key: "serviceErrors:theSavedChapterChangedReviewTheNewTextBeforeMerging" } });
       }
       throw error;
     });
@@ -221,7 +223,7 @@ export class ManualChapterStore implements ManualChapterWrites {
       riskFlags: chapter.riskFlags,
     } });
     if (deleted.count === 0) {
-      throw new AppError("本章内容或状态已变化，请刷新后再操作。", 409);
+      throw new AppError("本章内容或状态已变化，请刷新后再操作。", 409, { uiMessage: { key: "serviceErrors:theChapterContentOrStatusChangedRefreshBeforeContinuing" } });
     }
   }
 
@@ -243,10 +245,10 @@ export class ManualChapterStore implements ManualChapterWrites {
       },
     });
     if (!exists) {
-      throw new AppError("章节不存在。", 404);
+      throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
     }
     if (input.expectedUpdatedAt && exists.updatedAt.getTime() !== new Date(input.expectedUpdatedAt).getTime()) {
-      throw new AppError("本章保存版本已变化。请先查看新内容，再调整锁定状态。", 409);
+      throw new AppError("本章保存版本已变化。请先查看新内容，再调整锁定状态。", 409, { uiMessage: { key: "serviceErrors:theSavedChapterChangedReviewTheNewTextBeforeChanging" } });
     }
     const nextProvenance = input.locked ? "human_locked" : nextProvenanceAfterUnlock(exists);
     if (exists.authorProvenance === nextProvenance) {
@@ -260,7 +262,7 @@ export class ManualChapterStore implements ManualChapterWrites {
       },
     });
     if (updated.count === 0) {
-      throw new AppError("本章保存版本已变化。请先查看新内容，再调整锁定状态。", 409);
+      throw new AppError("本章保存版本已变化。请先查看新内容，再调整锁定状态。", 409, { uiMessage: { key: "serviceErrors:theSavedChapterChangedReviewTheNewTextBeforeChanging" } });
     }
     return prisma.chapter.findUniqueOrThrow({ where: { id: chapterId } });
   }

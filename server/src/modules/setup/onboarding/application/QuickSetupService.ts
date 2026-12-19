@@ -206,7 +206,7 @@ async function resolveProviderInput(input: CompleteQuickSetupRequest): Promise<{
 }> {
   if (input.providerKind === "builtin") {
     if (!input.provider || !isBuiltInProvider(input.provider)) {
-      throw new AppError("请选择一个可用的内置模型厂商。", 400);
+      throw new AppError("请选择一个可用的内置模型厂商。", 400, { uiMessage: { key: "serviceErrors:chooseAnAvailableBuiltInModelProvider" } });
     }
     const existing = await secretStore.getProvider(input.provider);
     return {
@@ -217,7 +217,7 @@ async function resolveProviderInput(input: CompleteQuickSetupRequest): Promise<{
   }
   const displayName = normalizeOptionalText(input.customProviderName);
   if (!displayName) {
-    throw new AppError("请填写自定义厂商名称。", 400);
+    throw new AppError("请填写自定义厂商名称。", 400, { uiMessage: { key: "serviceErrors:enterACustomProviderName" } });
   }
   const provider = input.provider && !isBuiltInProvider(input.provider)
     ? input.provider
@@ -242,13 +242,13 @@ export async function completeQuickSetup(
     ?? resolvedInput.existingBaseURL
     ?? (isBuiltInProvider(provider) ? PROVIDERS[provider].baseURL : undefined);
   if (!model) {
-    throw new AppError("请选择或填写一个文本模型。", 400);
+    throw new AppError("请选择或填写一个文本模型。", 400, { uiMessage: { key: "serviceErrors:chooseOrEnterATextModel" } });
   }
   if (isBuiltInProvider(provider) && providerRequiresApiKey(provider) && !apiKey) {
-    throw new AppError("请填写 API Key。", 400);
+    throw new AppError("请填写 API Key。", 400, { uiMessage: { key: "serviceErrors:enterAnApiKey" } });
   }
   if (!baseURL) {
-    throw new AppError("请填写 API 地址。", 400);
+    throw new AppError("请填写 API 地址。", 400, { uiMessage: { key: "serviceErrors:enterAnApiEndpoint" } });
   }
 
   const probe = await llmConnectivityService.testConnection({
@@ -265,7 +265,7 @@ export async function completeQuickSetup(
       !plainReady ? `普通文本：${probe.plain?.error ?? probe.error ?? "连接失败"}` : "",
       !structuredReady ? `结构化输出：${probe.structured?.error ?? probe.error ?? "连接失败"}` : "",
     ].filter(Boolean).join("；");
-    throw new AppError(`模型检测未通过。${details}`, 400);
+    throw new AppError(`模型检测未通过。${details}`, 400, { uiMessage: { key: "serviceErrors:modelCheckFailed", params: { value: String(details) } } });
   }
 
   const record = await secretStore.upsertProvider(provider, {

@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -44,7 +45,7 @@ function LegacyTask({ novelId }: { novelId: string }) {
   const actions = [projection?.primaryAction, ...(projection?.secondaryActions ?? [])].filter((action): action is DirectorBookAutomationAction => !!action && ["continue", "auto_execute_range", "retry", "cancel"].includes(action.type));
   const mutation = useMutation({ mutationFn: async (action: DirectorBookAutomationAction) => {
     const taskId = action.commandPayload?.taskId ?? action.target.taskId ?? projection?.latestTask?.id;
-    if (!taskId) throw new Error("任务已变化，请重新读取后操作。");
+    if (!taskId) throw createUiMessageError(authorFeedback("reloadTask"));
     if (action.type === "cancel") await cancelTask("novel_workflow", taskId);
     else if (action.type === "retry") await retryTask("novel_workflow", taskId);
     else await continueNovelWorkflow(taskId, { continuationMode: getDirectorCockpitContinuationMode(action) });

@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../i18n/index.ts";
 import {presentDirectorField} from "@/lib/directorPresentation";
 import { presentNovelWorkspaceTabLabel } from "@/pages/novels/novelEditor/navigation/presentation";
 import UiText from "@/components/i18n/LocalizedText";
@@ -364,7 +365,7 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
   const continueDirectorMutation = useMutation({
     mutationFn: async () => {
       if (!activeTask?.id) {
-        throw new Error("当前没有可继续的自动导演任务。");
+        throw createUiMessageError(authorFeedback("nothingToResume"));
       }
       return continueNovelWorkflow(activeTask.id, {
         continuationMode: resolveDirectorContinueMode(activeTask),
@@ -389,7 +390,7 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
       toast.success(feedback.message);
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "继续自动导演失败。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("continueFailed", { ns: "interaction" }));
     },
   });
 

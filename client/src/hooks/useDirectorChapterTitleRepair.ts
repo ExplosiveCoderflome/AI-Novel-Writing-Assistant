@@ -1,3 +1,5 @@
+import { authorFeedback, createUiMessageError } from "../i18n/index.ts";
+import { i18n as uiI18n } from "@/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { UnifiedTaskDetail } from "@ai-novel/shared/types/task";
 import { useNavigate } from "react-router-dom";
@@ -22,7 +24,7 @@ export function useDirectorChapterTitleRepair(options: DirectorChapterTitleRepai
     mutationFn: async (task: UnifiedTaskDetail) => {
       const warning = resolveChapterTitleWarning(task);
       if (!warning) {
-        throw new Error("当前任务没有可直接 AI 修复的章节标题提醒。");
+        throw createUiMessageError(authorFeedback("noTitleRepairs"));
       }
       const response = await repairNovelWorkflowChapterTitles(task.id, {
         volumeId: warning.volumeId ?? undefined,
@@ -52,7 +54,7 @@ export function useDirectorChapterTitleRepair(options: DirectorChapterTitleRepai
           warning,
         })).catch(() => {});
       }
-      toast.success("已开始 AI 修复章节标题，系统正在重写当前卷拆章。");
+      toast.success(uiI18n.t("titleRepair", { ns: "interaction" }));
     },
     onError: (error) => {
       const message = error instanceof Error ? error.message : "AI 修复章节标题失败。";
@@ -63,7 +65,7 @@ export function useDirectorChapterTitleRepair(options: DirectorChapterTitleRepai
   return {
     startRepair: (task: UnifiedTaskDetail | null | undefined) => {
       if (!task) {
-        toast.error("当前没有可修复的自动导演任务。");
+        toast.error(uiI18n.t("noRepair", { ns: "interaction" }));
         return;
       }
       mutation.mutate(task);

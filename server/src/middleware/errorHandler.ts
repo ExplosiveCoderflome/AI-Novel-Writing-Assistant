@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import { ZodError } from "zod";
 import {randomUUID} from "node:crypto";
 import { validationUiMessage } from "./errors/validationUiMessage";
@@ -10,12 +10,26 @@ export class AppError extends Error {
   readonly statusCode: number;
   readonly details?: unknown;
 
-  constructor(message: string, statusCode = 500, details?: unknown) {
+  constructor(
+    message: string,
+    statusCode = 500,
+    details?: unknown,
+    readonly display?: { uiMessage: UiMessage; uiDetails?: UiMessage[] },
+  ) {
     super(message);
     this.name = "AppError";
     this.statusCode = statusCode;
     this.details = details;
   }
+}
+
+/** Keep raw provider diagnostics intact. Only application errors carry trusted UI descriptors. */
+export function publicErrorMessage(error: unknown, fallback: string, key: string) {
+  if (!(error instanceof Error)) return { error: fallback, uiMessage: { key } };
+  const uiMessage = error instanceof AppError
+    ? error.display?.uiMessage ?? structuredErrorDetails(error.details).uiMessage as UiMessage | undefined
+    : undefined;
+  return { error: error.message, ...(uiMessage ? { uiMessage } : {}) };
 }
 
 function joinErrorParts(parts: Array<string | undefined>): string {
@@ -89,7 +103,7 @@ export function errorHandler(
 
   if (process.env.AI_NOVEL_DEPLOYMENT === "demo-sandbox" && error instanceof Error
       && (("code" in error && error.code === "SQLITE_FULL") || error.message.includes("database or disk is full"))) {
-    res.status(507).json({success: false, code: "DEMO_STORAGE_LIMIT", error: "本次写入超出体验空间容量，请导出已保存的作品。"});
+    res.status(507).json({success: false, code: "DEMO_STORAGE_LIMIT", error: "本次写入超出体验空间容量，请导出已保存的作品。", uiMessage: { key: "serviceErrors:routeDemoFull" }});
     return;
   }
   if (error instanceof ZodError) {
@@ -129,6 +143,7 @@ export function errorHandler(
       message: detail,
       ...(errorCode ? { code: errorCode } : {}),
       ...structuredErrorDetails(error.details),
+      ...(error.display ? { uiMessage: error.display.uiMessage, uiDetails: error.display.uiDetails } : {}),
       requestId,
     });
     return;

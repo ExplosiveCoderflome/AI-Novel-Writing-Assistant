@@ -347,7 +347,7 @@ export class TaskCenterService {
     if (kind === "style_extraction") {
       return this.styleExtractionAdapter.retry(id);
     }
-    throw new AppError(`Unsupported task kind: ${kind}`, 400);
+    throw new AppError(`Unsupported task kind: ${kind}`, 400, { uiMessage: { key: "serviceErrors:unsupportedTaskKind", params: { value: String(kind) } } });
   }
 
   async cancelTask(kind: TaskKind, id: string): Promise<UnifiedTaskDetail> {
@@ -372,7 +372,7 @@ export class TaskCenterService {
     if (kind === "style_extraction") {
       return this.styleExtractionAdapter.cancel(id);
     }
-    throw new AppError(`Unsupported task kind: ${kind}`, 400);
+    throw new AppError(`Unsupported task kind: ${kind}`, 400, { uiMessage: { key: "serviceErrors:unsupportedTaskKind", params: { value: String(kind) } } });
   }
 
   async archiveTask(kind: TaskKind, id: string): Promise<UnifiedTaskDetail | null> {
@@ -397,7 +397,7 @@ export class TaskCenterService {
     if (kind === "style_extraction") {
       return this.styleExtractionAdapter.archive(id);
     }
-    throw new AppError(`Unsupported task kind: ${kind}`, 400);
+    throw new AppError(`Unsupported task kind: ${kind}`, 400, { uiMessage: { key: "serviceErrors:unsupportedTaskKind", params: { value: String(kind) } } });
   }
 
   async deleteRecord(kind: TaskKind, id: string): Promise<void> {
@@ -406,9 +406,9 @@ export class TaskCenterService {
       : kind === "novel_workflow"
         ? await prisma.novelWorkflowTask.findUnique({ where: { id }, select: { status: true } })
         : await this.getTaskDetail(kind, id);
-    if (!detail) throw new AppError("记录不存在或已删除。", 404);
+    if (!detail) throw new AppError("记录不存在或已删除。", 404, { uiMessage: { key: "serviceErrors:theRecordIsMissingOrHasAlreadyBeenDeleted" } });
     if (!["draft", "archived", "succeeded", "failed", "cancelled"].includes(detail.status)) {
-      throw new AppError("任务尚未结束，请先到来源页面停止任务，再删除记录。", 409);
+      throw new AppError("任务尚未结束，请先到来源页面停止任务，再删除记录。", 409, { uiMessage: { key: "serviceErrors:stopThisTaskOnItsSourcePageBeforeDeletingIts" } });
     }
     // Keep the resource graph intact: deletion is a durable list tombstone.
     await removeTaskRecord(kind, id);

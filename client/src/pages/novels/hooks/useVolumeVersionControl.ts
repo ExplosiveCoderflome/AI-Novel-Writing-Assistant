@@ -1,3 +1,4 @@
+import { actionFeedback, authorFeedback, createUiMessageError, useFeedbackState } from "../../../i18n/index.ts";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, type QueryClient } from "@tanstack/react-query";
 import type {
@@ -46,7 +47,7 @@ export function useVolumeVersionControl({
   invalidateNovelDetail,
 }: UseVolumeVersionControlArgs) {
   const [selectedVersionId, setSelectedVersionId] = useState("");
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useFeedbackState();
   const [diffResult, setDiffResult] = useState<VolumePlanDiff | null>(null);
   const [impactResult, setImpactResult] = useState<VolumeImpactResult | null>(null);
 
@@ -82,60 +83,60 @@ export function useVolumeVersionControl({
       if (nextVersionId) {
         setSelectedVersionId(nextVersionId);
       }
-      setMessage(response.message ?? "卷级草稿版本已创建。");
+      setMessage(actionFeedback(response, authorFeedback("volumeDraft")));
       await invalidateVersionList();
     },
     onError: (error) => {
-      setMessage(error instanceof Error ? error.message : "创建卷级草稿版本失败。");
+      setMessage(error instanceof Error ? error : authorFeedback("volumeDraftFailed"));
     },
   });
 
   const activateVersionMutation = useMutation({
     mutationFn: () => {
       if (!selectedVersionId) {
-        throw new Error("请先选择一个卷级版本。");
+        throw createUiMessageError(authorFeedback("chooseVolume"));
       }
       return activateVolumeVersion(novelId, selectedVersionId);
     },
     onSuccess: async (response) => {
-      setMessage(response.message ?? "已设为生效卷级版本。");
+      setMessage(actionFeedback(response, authorFeedback("volumeActive")));
       await invalidateVersionList();
       await invalidateNovelDetail();
     },
     onError: (error) => {
-      setMessage(error instanceof Error ? error.message : "设置生效版失败。");
+      setMessage(error instanceof Error ? error : authorFeedback("activateFailed"));
     },
   });
 
   const freezeVersionMutation = useMutation({
     mutationFn: () => {
       if (!selectedVersionId) {
-        throw new Error("请先选择一个卷级版本。");
+        throw createUiMessageError(authorFeedback("chooseVolume"));
       }
       return freezeVolumeVersion(novelId, selectedVersionId);
     },
     onSuccess: async (response) => {
-      setMessage(response.message ?? "卷级版本已冻结。");
+      setMessage(actionFeedback(response, authorFeedback("volumeFrozen")));
       await invalidateVersionList();
     },
     onError: (error) => {
-      setMessage(error instanceof Error ? error.message : "冻结卷级版本失败。");
+      setMessage(error instanceof Error ? error : authorFeedback("freezeFailed"));
     },
   });
 
   const diffMutation = useMutation({
     mutationFn: () => {
       if (!selectedVersionId) {
-        throw new Error("请先选择一个卷级版本。");
+        throw createUiMessageError(authorFeedback("chooseVolume"));
       }
       return getVolumeDiff(novelId, selectedVersionId);
     },
     onSuccess: (response) => {
       setDiffResult(response.data ?? null);
-      setMessage(response.message ?? "卷级版本差异已更新。");
+      setMessage(actionFeedback(response, authorFeedback("volumeDiff")));
     },
     onError: (error) => {
-      setMessage(error instanceof Error ? error.message : "加载卷级版本差异失败。");
+      setMessage(error instanceof Error ? error : authorFeedback("volumeDiffFailed"));
     },
   });
 
@@ -143,40 +144,40 @@ export function useVolumeVersionControl({
     mutationFn: () => analyzeVolumeImpact(novelId, { volumes: draftDocument.volumes }),
     onSuccess: (response) => {
       setImpactResult(response.data ?? null);
-      setMessage(response.message ?? "卷级草稿影响分析完成。");
+      setMessage(actionFeedback(response, authorFeedback("volumeDraftImpact")));
     },
     onError: (error) => {
-      setMessage(error instanceof Error ? error.message : "卷级草稿影响分析失败。");
+      setMessage(error instanceof Error ? error : authorFeedback("volumeDraftImpactFailed"));
     },
   });
 
   const analyzeVersionImpactMutation = useMutation({
     mutationFn: () => {
       if (!selectedVersionId) {
-        throw new Error("请先选择一个卷级版本。");
+        throw createUiMessageError(authorFeedback("chooseVolume"));
       }
       return analyzeVolumeImpact(novelId, { versionId: selectedVersionId });
     },
     onSuccess: (response) => {
       setImpactResult(response.data ?? null);
-      setMessage(response.message ?? "卷级版本影响分析完成。");
+      setMessage(actionFeedback(response, authorFeedback("volumeImpact")));
     },
     onError: (error) => {
-      setMessage(error instanceof Error ? error.message : "卷级版本影响分析失败。");
+      setMessage(error instanceof Error ? error : authorFeedback("volumeImpactFailed"));
     },
   });
 
   const loadSelectedVersionMutation = useMutation({
     mutationFn: () => {
       if (!selectedVersionId) {
-        throw new Error("请先选择一个卷级版本。");
+        throw createUiMessageError(authorFeedback("chooseVolume"));
       }
       return getVolumeVersion(novelId, selectedVersionId);
     },
     onSuccess: (response) => {
       const version = response.data;
       if (!version) {
-        setMessage("读取卷级版本内容失败。");
+        setMessage(authorFeedback("volumeLoadFailed"));
         return;
       }
       try {
@@ -186,13 +187,13 @@ export function useVolumeVersionControl({
         setCritiqueReport(parsed.critiqueReport ?? null);
         setBeatSheets(parsed.beatSheets ?? []);
         setRebalanceDecisions(parsed.rebalanceDecisions ?? []);
-        setMessage(`已加载 V${version.version} 到当前卷级草稿。`);
+        setMessage(authorFeedback("volumeLoaded", { version: version.version }));
       } catch {
-        setMessage("读取卷级版本内容失败。");
+        setMessage(authorFeedback("volumeLoadFailed"));
       }
     },
     onError: (error) => {
-      setMessage(error instanceof Error ? error.message : "读取卷级版本内容失败。");
+      setMessage(error instanceof Error ? error : authorFeedback("volumeLoadFailed"));
     },
   });
 

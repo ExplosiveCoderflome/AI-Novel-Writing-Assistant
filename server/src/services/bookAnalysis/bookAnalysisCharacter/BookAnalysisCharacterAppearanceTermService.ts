@@ -81,10 +81,10 @@ export class BookAnalysisCharacterAppearanceTermService {
       where: { id: termId, characterId },
     });
     if (!current) {
-      throw new AppError("Book analysis character appearance term not found.", 404);
+      throw new AppError("Book analysis character appearance term not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterAppearanceTermNotFound" } });
     }
     if (current.status === "merged") {
-      throw new AppError("Merged appearance terms cannot be edited.", 400);
+      throw new AppError("Merged appearance terms cannot be edited.", 400, { uiMessage: { key: "serviceErrors:mergedAppearanceTermsCannotBeEdited" } });
     }
     const row = await prisma.bookAnalysisCharacterAppearanceTerm.update({
       where: { id: termId },
@@ -101,7 +101,7 @@ export class BookAnalysisCharacterAppearanceTermService {
     await this.assertAnalysisWritable(analysisId);
     const selectedIds = Array.from(new Set(termIds.map((item) => item.trim()).filter(Boolean))).slice(0, 24);
     if (selectedIds.length === 0) {
-      throw new AppError("Select at least one appearance term to merge.", 400);
+      throw new AppError("Select at least one appearance term to merge.", 400, { uiMessage: { key: "serviceErrors:selectAtLeastOneAppearanceTermToMerge" } });
     }
 
     const context = await this.buildPromptContext(analysisId);
@@ -112,7 +112,7 @@ export class BookAnalysisCharacterAppearanceTermService {
       },
     });
     if (!character) {
-      throw new AppError("Book analysis character not found.", 404);
+      throw new AppError("Book analysis character not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterNotFound" } });
     }
 
     const terms = await prisma.bookAnalysisCharacterAppearanceTerm.findMany({
@@ -124,7 +124,7 @@ export class BookAnalysisCharacterAppearanceTermService {
       orderBy: [{ chapterIndex: "asc" }, { createdAt: "asc" }],
     });
     if (terms.length === 0) {
-      throw new AppError("No mergeable appearance terms were selected.", 400);
+      throw new AppError("No mergeable appearance terms were selected.", 400, { uiMessage: { key: "serviceErrors:noMergeableAppearanceTermsWereSelected" } });
     }
 
     const profile = normalizeProfile(parseJsonObject(character.profileJson) ?? {}, character.name, character.role);
@@ -164,7 +164,7 @@ export class BookAnalysisCharacterAppearanceTermService {
       ? acceptedIds
       : terms.map((term) => term.id).filter((id) => !ignoredIds.includes(id));
     if (mergedIds.length === 0) {
-      throw new AppError("The selected appearance terms were not suitable for merging.", 400);
+      throw new AppError("The selected appearance terms were not suitable for merging.", 400, { uiMessage: { key: "serviceErrors:theSelectedAppearanceTermsWereNotSuitableForMerging" } });
     }
 
     const mergedProfile = {
@@ -240,7 +240,7 @@ export class BookAnalysisCharacterAppearanceTermService {
     });
     const updatedTerms = await this.listTerms(analysisId, characterId);
     if (!updatedCharacter) {
-      throw new AppError("Book analysis character not found after appearance merge.", 500);
+      throw new AppError("Book analysis character not found after appearance merge.", 500, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterNotFoundAfterAppearanceMerge" } });
     }
     return {
       character: serializeCharacter(updatedCharacter),
@@ -267,7 +267,7 @@ export class BookAnalysisCharacterAppearanceTermService {
       },
     });
     if (!analysis) {
-      throw new AppError("Book analysis not found.", 404);
+      throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
     }
     return {
       provider: (analysis.provider as LLMProvider | null) ?? "deepseek",
@@ -283,10 +283,10 @@ export class BookAnalysisCharacterAppearanceTermService {
       select: { status: true },
     });
     if (!analysis) {
-      throw new AppError("Book analysis not found.", 404);
+      throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
     }
     if (analysis.status === "archived") {
-      throw new AppError("Archived book analysis cannot be edited.", 400);
+      throw new AppError("Archived book analysis cannot be edited.", 400, { uiMessage: { key: "serviceErrors:archivedBookAnalysisCannotBeEdited" } });
     }
   }
 
@@ -295,7 +295,7 @@ export class BookAnalysisCharacterAppearanceTermService {
       where: { id: characterId, analysisId },
     });
     if (!exists) {
-      throw new AppError("Book analysis character not found.", 404);
+      throw new AppError("Book analysis character not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterNotFound" } });
     }
   }
 }

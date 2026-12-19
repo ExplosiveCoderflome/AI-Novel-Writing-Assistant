@@ -248,21 +248,21 @@ export async function assertRestoreManifestPending(
     throw new AppError(
       "恢复确认清单不存在或已过期，请重新预览差异后再确认恢复。",
       409,
-      { code: "SNAPSHOT_RESTORE_MANIFEST_UNKNOWN" },
+      { uiMessage: { key: "serviceErrors:theRestoreChecklistIsMissingOrExpiredPreviewTheChanges" }, code: "SNAPSHOT_RESTORE_MANIFEST_UNKNOWN" },
     );
   }
   if (existing.contentHash !== manifest.manifestToken.slice(0, 24)) {
     throw new AppError(
       "恢复确认清单校验失败，请重新预览后再确认恢复。",
       409,
-      { code: "SNAPSHOT_RESTORE_MANIFEST_INVALID" },
+      { uiMessage: { key: "serviceErrors:theRestoreChecklistCouldntBeVerifiedPreviewAndConfirmAgain" }, code: "SNAPSHOT_RESTORE_MANIFEST_INVALID" },
     );
   }
   if (readManifestLifecycle(existing.status, existing.contentRef) !== "pending") {
     throw new AppError(
       "该恢复确认清单已提交过，已阻止重复回退；如需再次恢复，请重新预览当前差异。",
       409,
-      { code: "SNAPSHOT_RESTORE_MANIFEST_REPLAYED" },
+      { uiMessage: { key: "serviceErrors:thisRestoreChecklistHasAlreadyBeenUsedPreviewTheCurrent" }, code: "SNAPSHOT_RESTORE_MANIFEST_REPLAYED" },
     );
   }
 }
@@ -285,7 +285,7 @@ export async function consumeRestoreConfirmationManifest(
     throw new AppError(
       "该恢复确认清单已被其他请求提交，已阻止重复回退；如需再次恢复，请重新预览当前差异。",
       409,
-      { code: "SNAPSHOT_RESTORE_MANIFEST_REPLAYED" },
+      { uiMessage: { key: "serviceErrors:anotherRequestAlreadyUsedThisRestoreChecklistPreviewChangesAgain" }, code: "SNAPSHOT_RESTORE_MANIFEST_REPLAYED" },
     );
   }
   const claimed = await prisma.directorNextArtifact.updateMany({
@@ -303,7 +303,7 @@ export async function consumeRestoreConfirmationManifest(
     throw new AppError(
       "该恢复确认清单已被其他请求提交，已阻止重复回退；如需再次恢复，请重新预览当前差异。",
       409,
-      { code: "SNAPSHOT_RESTORE_MANIFEST_REPLAYED" },
+      { uiMessage: { key: "serviceErrors:anotherRequestAlreadyUsedThisRestoreChecklistPreviewChangesAgain" }, code: "SNAPSHOT_RESTORE_MANIFEST_REPLAYED" },
     );
   }
 }
@@ -555,7 +555,7 @@ export async function verifyAndConsumeLiveRestoreManifest<TPreview>(params: {
       : Promise.resolve(null),
   ]);
   if (!preBackupNovel) {
-    throw new AppError("Novel not found.", 404);
+    throw new AppError("Novel not found.", 404, { uiMessage: { key: "serviceErrors:novelNotFound" } });
   }
 
   const preChaptersById = new Map(preBackupNovel.chapters.map((chapter) => [chapter.id, chapter]));

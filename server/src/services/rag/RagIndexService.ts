@@ -1,3 +1,4 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { RagIndexJob } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { ragConfig } from "../../config/rag";
@@ -68,6 +69,8 @@ export interface RagJobProgressSnapshot {
     | "cancelled"
     | "failed";
   label: string;
+  uiLabel?: UiMessage;
+  uiDetail?: UiMessage;
   detail?: string;
   current?: number;
   total?: number;
@@ -661,6 +664,7 @@ export class RagIndexService {
         stage: "deleting_existing",
         label: "清理旧索引",
         detail: `正在删除 ${existing.length} 条旧分块。`,
+        uiDetail: { key: "interaction:indexDetail_deleting", params: { total: existing.length } },
         current: existing.length,
         total: existing.length,
         documents: 0,
@@ -687,6 +691,7 @@ export class RagIndexService {
       stage: "loading_source",
       label: "读取文档",
       detail: "正在读取知识库文档内容。",
+      uiDetail: { key: "interaction:indexDetail_reading" },
       documents: 0,
       chunks: 0,
       percent: 0.05,
@@ -702,6 +707,7 @@ export class RagIndexService {
         stage: "deleting_existing",
         label: "清理旧索引",
         detail: "当前没有可索引内容，正在清理旧索引。",
+        uiDetail: { key: "interaction:indexDetail_emptySource" },
         documents: 0,
         chunks: 0,
         percent: 0.3,
@@ -711,6 +717,7 @@ export class RagIndexService {
         stage: "completed",
         label: "索引完成",
         detail: "没有可索引内容，旧索引已清理。",
+        uiDetail: { key: "interaction:indexDetail_clearedSource" },
         documents: 0,
         chunks: 0,
         percent: 1,
@@ -744,6 +751,7 @@ export class RagIndexService {
       stage: "chunking",
       label: "切分分块",
       detail: `已读取 ${docs.length} 份文档，生成 ${candidates.length} 个分块。`,
+      uiDetail: { key: "interaction:indexDetail_split", params: { documents: docs.length, chunks: candidates.length } },
       current: candidates.length,
       total: candidates.length,
       documents: docs.length,
@@ -761,6 +769,7 @@ export class RagIndexService {
         stage: "embedding",
         label: "生成向量",
         detail: `已生成 ${processed}/${total} 个向量（${ragConfig.embeddingConcurrency} 并发）。`,
+        uiDetail: { key: "interaction:indexDetail_vectors", params: { current: processed, total, limit: ragConfig.embeddingConcurrency } },
         current: processed,
         total,
         documents: docs.length,
@@ -778,6 +787,7 @@ export class RagIndexService {
         stage: "deleting_existing",
         label: "清理旧索引",
         detail: "切分后没有可写入的分块，正在清理旧索引。",
+        uiDetail: { key: "interaction:indexDetail_emptyChunks" },
         documents: docs.length,
         chunks: 0,
         percent: 0.3,
@@ -787,6 +797,7 @@ export class RagIndexService {
         stage: "completed",
         label: "索引完成",
         detail: "切分后没有可写入的分块。",
+        uiDetail: { key: "interaction:indexDetail_noChunks" },
         documents: docs.length,
         chunks: 0,
         percent: 1,
@@ -802,6 +813,7 @@ export class RagIndexService {
       stage: "ensuring_collection",
       label: "校验集合",
       detail: `正在校验向量集合，目标维度 ${vectorSize}。`,
+      uiDetail: { key: "interaction:indexDetail_checking", params: { size: vectorSize } },
       current: candidates.length,
       total: candidates.length,
       documents: docs.length,
@@ -823,6 +835,7 @@ export class RagIndexService {
       stage: "upserting_vectors",
       label: "写入向量库",
       detail: `正在向 Qdrant 写入 ${candidates.length} 个分块（${ragConfig.qdrantUpsertConcurrency} 并发）。`,
+      uiDetail: { key: "interaction:indexDetail_write", params: { total: candidates.length, limit: ragConfig.qdrantUpsertConcurrency } },
       current: candidates.length,
       total: candidates.length,
       documents: docs.length,
@@ -870,6 +883,7 @@ export class RagIndexService {
         stage: "writing_metadata",
         label: "写入索引元数据",
         detail: `正在写入 ${candidates.length} 条本地索引记录。`,
+        uiDetail: { key: "interaction:indexDetail_metadata", params: { total: candidates.length } },
         current: candidates.length,
         total: candidates.length,
         documents: docs.length,
@@ -911,6 +925,7 @@ export class RagIndexService {
         stage: "deleting_existing",
         label: "清理旧索引",
         detail: `正在删除 ${oldIds.length} 条旧分块。`,
+        uiDetail: { key: "interaction:indexDetail_deleting", params: { total: oldIds.length } },
         current: oldIds.length,
         total: oldIds.length,
         documents: docs.length,
@@ -925,6 +940,7 @@ export class RagIndexService {
       stage: "completed",
       label: "索引完成",
       detail: `索引已完成，共 ${candidates.length} 个分块。`,
+      uiDetail: { key: "interaction:indexDetail_finished", params: { total: candidates.length } },
       current: candidates.length,
       total: candidates.length,
       documents: docs.length,
@@ -989,6 +1005,7 @@ export class RagIndexService {
             stage: "queued",
             label: "等待执行",
             detail: "索引任务已进入队列。",
+            uiDetail: { key: "interaction:indexDetail_queued" },
             percent: 0,
           }),
         } satisfies RagJobPayloadRecord),
@@ -1133,6 +1150,8 @@ export class RagIndexService {
         stage: "queued",
         label: payload.lastError ? "等待重试" : "等待执行",
         detail: payload.lastError ? `任务已重新排队：${payload.lastError}` : "索引任务已进入队列。",
+        uiLabel: payload.lastError ? { key: "interaction:indexRetry" } : undefined,
+        uiDetail: payload.lastError ? { key: "interaction:indexDetail_requeued", params: { reason: payload.lastError } } : { key: "interaction:indexDetail_queued" },
         percent: 0,
       });
     } else if (payload.status === "running") {
@@ -1140,6 +1159,8 @@ export class RagIndexService {
         stage: "loading_source",
         label: "开始处理",
         detail: "索引 worker 已开始处理任务。",
+        uiLabel: { key: "interaction:indexProcessing" },
+        uiDetail: { key: "interaction:indexDetail_started" },
         percent: 0.02,
       });
     } else if (payload.status === "succeeded") {
@@ -1147,6 +1168,7 @@ export class RagIndexService {
         stage: "completed",
         label: "索引完成",
         detail: "索引任务已完成。",
+        uiDetail: { key: "interaction:indexDetail_done" },
         percent: 1,
       });
     } else if (payload.status === "cancelled") {
@@ -1155,6 +1177,7 @@ export class RagIndexService {
         stage: "cancelled",
         label: "任务已取消",
         detail: payload.lastError ?? "索引任务已取消。",
+        uiDetail: payload.lastError == null ? { key: "interaction:indexDetail_aborted" } : undefined,
         current: progress?.current,
         total: progress?.total,
         documents: progress?.documents,
@@ -1166,6 +1189,7 @@ export class RagIndexService {
         stage: "failed",
         label: "索引失败",
         detail: payload.lastError ?? "索引任务失败。",
+        uiDetail: payload.lastError == null ? { key: "interaction:indexDetail_failed" } : undefined,
         percent: 1,
       });
     }
@@ -1202,6 +1226,7 @@ export class RagIndexService {
         stage: "deleting_existing",
         label: "清理旧索引",
         detail: "正在删除现有知识库索引。",
+        uiDetail: { key: "interaction:indexDetail_remove" },
         percent: 0.4,
       });
       const result = await this.deleteOwnerChunks(ownerType, job.ownerId, tenantId, job.id);
@@ -1209,6 +1234,7 @@ export class RagIndexService {
         stage: "completed",
         label: "索引完成",
         detail: result.deleted > 0 ? `已删除 ${result.deleted} 条旧分块。` : "没有需要删除的旧分块。",
+        uiDetail: result.deleted > 0 ? { key: "interaction:indexDetail_removed", params: { total: result.deleted } } : { key: "interaction:indexDetail_none" },
         current: result.deleted,
         total: result.deleted,
         chunks: result.deleted,

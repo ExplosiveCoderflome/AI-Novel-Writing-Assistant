@@ -155,7 +155,7 @@ export async function readDirectorBookHistory(novelId: string): Promise<Director
     select: { id: true },
   });
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
 
   const [currentChapters, snapshotRows, snapshotCount, volumePlanVersionCount, directorRunCount] = await Promise.all([

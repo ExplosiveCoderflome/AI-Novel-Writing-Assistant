@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -231,7 +232,7 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
     queryKey: ["chapter-contract-preview", book.novel.id, chapter?.id ?? "", chapterContractRevision],
     queryFn: async () => {
       const result = await getChapterContractPreview(book.novel.id, chapter!.id);
-      if (!result.data) throw new Error(result.error || "写作合同预览不可用。");
+      if (!result.data) throw (result.error ? new Error(result.error) : createUiMessageError(authorFeedback("contractPreview")));
       return result.data;
     },
     enabled: !preview && Boolean(chapter && canEditChapter),

@@ -22,12 +22,12 @@ import {readProductionBatchImplementation,readKernelUnitOutcome,resumeKernelProd
 /** Reads saved business assets in the same transaction as gate confirmation. */
 export async function readEditedArtifact(input: {contract: RunContract; type: string; contentRef: string; expectedVolumePlanVersionId?: string; proseReview?: import("@ai-novel/shared/types/director/proseReview/discussion").BatchProseReview; assetEdit?: ReviewAssetEdit; chapterPlanEdit?: import("@ai-novel/shared/types/director/revision").ChapterPlanRevision}, tx: Prisma.TransactionClient) {
   if (input.assetEdit) {
-    if (input.assetEdit.type !== input.type) throw new AppError("修改的内容与本次确认阶段不符。", 400);
+    if (input.assetEdit.type !== input.type) throw new AppError("修改的内容与本次确认阶段不符。", 400, { uiMessage: { key: "serviceErrors:theseEditsDontMatchTheStageAwaitingConfirmation" } });
     await saveReviewAssetEdit(input.contract.novelId, input.assetEdit, tx);
   }
   let approvedChapterFingerprint: string | undefined;
   if (input.chapterPlanEdit) {
-    if (input.type !== "chapter_task_sheet") throw new AppError("只能编辑当前章节任务与场景。", 400);
+    if (input.type !== "chapter_task_sheet") throw new AppError("只能编辑当前章节任务与场景。", 400, { uiMessage: { key: "serviceErrors:onlyTheCurrentChapterTasksAndScenesCanBeEdited" } });
     approvedChapterFingerprint = await saveChapterPlanEdit(input.contract, input.chapterPlanEdit, tx);
   }
   const novelId = input.contract.novelId;
@@ -40,7 +40,7 @@ export async function readEditedArtifact(input: {contract: RunContract; type: st
     case "volume_strategy": {
       const version = await tx.volumePlanVersion.findFirst({where: {novelId, status: "active"}, orderBy: {version: "desc"}});
       if (!version || (input.expectedVolumePlanVersionId && version.id !== input.expectedVolumePlanVersionId)) {
-        throw new AppError("卷纲版本有变化，请重新打开卷纲确认页。", 409);
+        throw new AppError("卷纲版本有变化，请重新打开卷纲确认页。", 409, { uiMessage: { key: "serviceErrors:theVolumeOutlineChangedReopenTheConfirmationPage" } });
       }
       content = JSON.parse(version.contentJson) as unknown;
       break;
@@ -49,10 +49,10 @@ export async function readEditedArtifact(input: {contract: RunContract; type: st
       const chapters = await readChapterReviewPlans(tx, input.contract);
       for (const chapter of chapters) {
         const missing = [!chapter.taskSheet?.trim() && "章节任务", !chapter.sceneCards?.trim() && "场景安排"].filter(Boolean);
-        if (missing.length) throw new AppError(`第 ${chapter.chapterOrder} 章缺少已保存的${missing.join("和")}，请先处理当前阶段。`, 409);
+        if (missing.length) throw new AppError(`第 ${chapter.chapterOrder} 章缺少已保存的${missing.join("和")}，请先处理当前阶段。`, 409, { uiMessage: { key: "serviceErrors:chapterIsMissingCompleteTheCurrentStageFirst", params: { value: String(chapter.chapterOrder), second: String(missing.join("和")) } } });
       }
       if (approvedChapterFingerprint && chapters.some(chapter => !chapterReviewForm(chapter).scenePlan)) {
-        throw new AppError("本批含有无法逐项核对的场景，请先重新生成章节任务与场景。", 409);
+        throw new AppError("本批含有无法逐项核对的场景，请先重新生成章节任务与场景。", 409, { uiMessage: { key: "serviceErrors:someScenesCantBeCheckedIndividuallyRegenerateTheChapterTasks" } });
       }
       content = chapters;
       break;
@@ -72,10 +72,10 @@ export async function readEditedArtifact(input: {contract: RunContract; type: st
       const kernel = await readProductionBatchImplementation(tx,input.contract) === "kernel";
       const closed = kernel ? (await Promise.all(chapters.map(chapter=>readKernelUnitOutcome(tx,input.contract,{...chapter,novelId},{allowSynchronizedRevision:true}))))
         .every(outcome=>outcome?.status === "completed") : chapters.every(isCurrentChapterProductionCompleted);
-      if (!closed) throw new AppError("正文修改尚未完成状态同步，请在章节页面完成收尾后再确认。", 400);
+      if (!closed) throw new AppError("正文修改尚未完成状态同步，请在章节页面完成收尾后再确认。", 400, { uiMessage: { key: "serviceErrors:finishSyncingTheManuscriptChangesOnTheChapterPageBefore" } });
       for (const chapter of chapters) {
         const locked = await tx.chapter.updateMany({where: {id: chapter.id, novelId, content: chapter.content}, data: {updatedAt: chapter.updatedAt}});
-        if (!locked.count) throw new AppError("正文在确认期间发生变化，请检查修订后再继续。", 409);
+        if (!locked.count) throw new AppError("正文在确认期间发生变化，请检查修订后再继续。", 409, { uiMessage: { key: "serviceErrors:theManuscriptChangedDuringConfirmationReviewTheChangesBeforeContinuing" } });
       }
       protectedUserContent = chapters.some(chapter => chapter.artifactSyncCheckpoints.some(row =>
         row.artifactType === MANUAL_CHAPTER_SYNC_TYPE && row.contentHash === buildChapterArtifactContentHash(chapter.content ?? "")));
@@ -90,12 +90,12 @@ export async function readEditedArtifact(input: {contract: RunContract; type: st
 export async function resumeBusiness(contract: RunContract, tx: Prisma.TransactionClient, chapterBudget?: DirectorChapterBudgetGrant, resolveUnknownClaims?: {chapterId: string}) {
   if (await readProductionBatchImplementation(tx,contract) === "kernel") return resumeKernelProduction(contract,tx,chapterBudget,resolveUnknownClaims);
   if ((await tx.directorNextRunControl.findUniqueOrThrow({where: {runId: contract.runId}})).status === "failed") {
-    throw new AppError("本次失败没有可恢复的正文步骤，请从本书内容核对创作范围。",400);
+    throw new AppError("本次失败没有可恢复的正文步骤，请从本书内容核对创作范围。",400, { uiMessage: { key: "serviceErrors:theresNoDraftingStepToResumeCheckTheWritingScope" } });
   }
-  if (resolveUnknownClaims) throw new AppError("本次创作没有可确认的未决步骤。",400);
+  if (resolveUnknownClaims) throw new AppError("本次创作没有可确认的未决步骤。",400, { uiMessage: { key: "serviceErrors:thereAreNoPendingStepsToConfirm" } });
   const event = await tx.directorNextEvent.findFirst({where: {runId: contract.runId, type: "chapter_batch_job"}, orderBy: {seq: "desc"}});
   if (!event) {
-    if (chapterBudget) throw new AppError("本次创作没有可调整的章节预算。",400);
+    if (chapterBudget) throw new AppError("本次创作没有可调整的章节预算。",400, { uiMessage: { key: "serviceErrors:theresNoChapterBudgetToAdjust" } });
     await revalidateSavedPlanning(contract,tx);return;
   }
   const binding = JSON.parse(event.payloadJson) as {jobId?: unknown};
@@ -104,22 +104,22 @@ export async function resumeBusiness(contract: RunContract, tx: Prisma.Transacti
   const payload = parsePipelinePayload(job.payload);
   if (job.novelId !== contract.novelId || payload.directorNext?.runId !== contract.runId) throw new Error("正文作业不属于本次运行。");
   if (chapterBudget && (!job.pendingManualRecovery || !["queued","running"].includes(job.status) || job.cancelRequestedAt)) {
-    throw new AppError("暂停状态发生变化，请刷新后重试。",400);
+    throw new AppError("暂停状态发生变化，请刷新后重试。",400, { uiMessage: { key: "serviceErrors:thePauseStatusChangedRefreshAndTryAgain" } });
   }
   if (job.pendingManualRecovery) {
     const pausedBudget = readPausedChapterBudget(payload.directorNext, job.id);
     if (chapterBudget) {
       const range = contract.chapterRange;
       const chapter = await tx.chapter.findFirst({where: {id: chapterBudget.chapterId, novelId: contract.novelId},select: {order: true}});
-      if (!range || !chapter || chapter.order < range.from || chapter.order > range.to) throw new AppError("预算授权不属于本次章节范围。",400);
+      if (!range || !chapter || chapter.order < range.from || chapter.order > range.to) throw new AppError("预算授权不属于本次章节范围。",400, { uiMessage: { key: "serviceErrors:thisBudgetApprovalDoesntCoverTheCurrentChapters" } });
       try {
         const usage = await readChapterUsageCounters(job.id,tx);
         observeChapterUsage(payload.directorNext,chapterBudget.chapterId,usage.job,usage.batch);
         authorizeChapterBudget(payload.directorNext, job.id, chapterBudget);
       }
-      catch (error) {throw new AppError(error instanceof Error ? error.message : "本章额度无效。",400);}
+      catch (error) {throw new AppError(error instanceof Error ? error.message : "本章额度无效。", 400, error instanceof Error ? undefined : { uiMessage: { key: "serviceErrors:invalidBudget" } });}
     } else if (pausedBudget) {
-      throw new AppError("请在导演台确认本章新额度，再从保存进度继续。",400);
+      throw new AppError("请在导演台确认本章新额度，再从保存进度继续。",400, { uiMessage: { key: "serviceErrors:confirmTheNewChapterBudgetInTheDirectorWorkspaceThen" } });
     }
     if (payload.directorNext.pendingCharacterReviewId) {
       await directorCharacterCandidates.assertResolved(contract.runId, payload.directorNext.pendingCharacterReviewId, tx);
@@ -132,7 +132,7 @@ export async function resumeBusiness(contract: RunContract, tx: Prisma.Transacti
     const data = {pendingManualRecovery: false, payload: stringifyPipelinePayload(payload)};
     if (chapterBudget || replan) {
       const changed = await tx.generationJob.updateMany({where: {id: job.id, pendingManualRecovery: true, payload: job.payload},data});
-      if (changed.count !== 1) throw new AppError("暂停状态发生变化，请刷新后重试。",409);
+      if (changed.count !== 1) throw new AppError("暂停状态发生变化，请刷新后重试。",409, { uiMessage: { key: "serviceErrors:thePauseStatusChangedRefreshAndTryAgain" } });
     } else await tx.generationJob.update({where: {id: job.id}, data});
   }
 }

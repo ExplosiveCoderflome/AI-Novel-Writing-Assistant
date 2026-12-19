@@ -44,19 +44,19 @@ type SavedRoute = NonNullable<Awaited<ReturnType<typeof readReplanRoute>>>;
 export async function lockReplanRouteVersion(db: RouteDb, version: SavedRoute["version"]) {
   const locked = await db.volumePlanVersion.updateMany({where: {id: version.id, novelId: version.novelId,
     status: "active", updatedAt: version.updatedAt, contentJson: version.contentJson}, data: {updatedAt: version.updatedAt}});
-  if (locked.count !== 1) throw new AppError("规划在保存期间发生变化，请刷新后重试。", 409);
+  if (locked.count !== 1) throw new AppError("规划在保存期间发生变化，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:thePlanChangedWhileSavingRefreshAndTryAgain" } });
 }
 
 function getReplanTarget(contract: RunContract, runs: UnitRun[]): UnitRun | null {
   const replans = runs.filter(run => run.progress.original?.verdict?.replan === "global_book");
   if (!replans.length) return null;
-  if (replans.length !== 1) throw new AppError("存在多个待重规划章节，请检查运行记录。", 409);
+  if (replans.length !== 1) throw new AppError("存在多个待重规划章节，请检查运行记录。", 409, { uiMessage: { key: "serviceErrors:multipleChaptersAreAwaitingReplanningCheckTheRunHistory" } });
   const [run] = replans;
   const { unit } = run.progress;
   const range = contract.chapterRange;
   if (!range || unit.novelId !== contract.novelId || unit.order < range.from || unit.order > range.to
     || run.activeStage || run.progress.completed.includes("commit") || run.progress.committedContentHash) {
-    throw new AppError("已保存正文或未确认的请求不能重新规划，请检查章节。", 409);
+    throw new AppError("已保存正文或未确认的请求不能重新规划，请检查章节。", 409, { uiMessage: { key: "serviceErrors:savedTextAndUnconfirmedRequestsCantBeReplannedCheckThe" } });
   }
   return run;
 }
@@ -122,20 +122,20 @@ export async function resetReplannedUnit(tx: Prisma.TransactionClient, contract:
   if (!run) return;
   const { unit } = run.progress;
   const target = await readReplanRoute(tx, unit);
-  if (!target || !await hasSavedTargetRoute(tx, contract, run, target)) throw new AppError(`请先保存第 ${unit.order} 章调整后的路线，再继续创作。`, 400);
+  if (!target || !await hasSavedTargetRoute(tx, contract, run, target)) throw new AppError(`请先保存第 ${unit.order} 章调整后的路线，再继续创作。`, 400, { uiMessage: { key: "serviceErrors:saveTheRevisedRouteForChapterBeforeContinuing", params: { value: String(unit.order) } } });
   const route = target.version;
   await lockReplanRouteVersion(tx, route);
   const baseline=(run.artifacts.prepared as unknown as PreparedChapter | undefined)?.baseline;
-  if(!baseline)throw new AppError("章节缺少可核对的原始正文，请检查运行记录。",409);
+  if(!baseline)throw new AppError("章节缺少可核对的原始正文，请检查运行记录。",409, { uiMessage: { key: "serviceErrors:theOriginalTextIsMissingCheckTheRunHistory" } });
   const chapter=await tx.chapter.findFirst({where:{id:unit.chapterId,novelId:unit.novelId,order:unit.order}});
-  if(!chapter||chapter.content!==baseline.content)throw new AppError("正文已被修改，请先从章节页面检查。",409);
+  if(!chapter||chapter.content!==baseline.content)throw new AppError("正文已被修改，请先从章节页面检查。",409, { uiMessage: { key: "serviceErrors:theManuscriptChangedCheckItOnTheChapterPageFirst" } });
   const lockedChapter=await tx.chapter.updateMany({where:{id:unit.chapterId,novelId:unit.novelId,
     content:chapter.content,updatedAt:chapter.updatedAt},data:{updatedAt:chapter.updatedAt}});
-  if(lockedChapter.count!==1)throw new AppError("正文在恢复期间发生变化。",409);
+  if(lockedChapter.count!==1)throw new AppError("正文在恢复期间发生变化。",409, { uiMessage: { key: "serviceErrors:theManuscriptChangedDuringRecovery" } });
   const changed=await tx.productionUnitRun.updateMany({where:{id:run.id,ownerKey:run.ownerKey,novelId:unit.novelId,
     chapterId:unit.chapterId,version:run.version,activeStage:null,activeRequestKey:null},data:{
     progressJson:canonicalProductionJson({unit,completed:[],repairAttemptsUsed:0}),stageArtifactsJson:canonicalProductionJson({receipts:{}}),version:{increment:1}}});
-  if(changed.count!==1)throw new AppError("重规划状态发生变化，请刷新后重试。",409);
+  if(changed.count!==1)throw new AppError("重规划状态发生变化，请刷新后重试。",409, { uiMessage: { key: "serviceErrors:theReplanningStatusChangedRefreshAndTryAgain" } });
   const latest=await tx.directorNextEvent.findFirst({where:{runId:contract.runId},orderBy:{seq:"desc"},select:{seq:true}});
   await tx.directorNextEvent.create({data:{id:`${contract.runId}:kernel-replan:${run.id}:${run.version}`,runId:contract.runId,
     seq:(latest?.seq??0)+1,type:"production_kernel_replan_reset",payloadJson:canonicalProductionJson({version:1,unitRunId:run.id,

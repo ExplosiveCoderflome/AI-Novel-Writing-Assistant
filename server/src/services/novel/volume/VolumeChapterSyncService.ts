@@ -241,7 +241,7 @@ export class VolumeChapterSyncService {
           continue;
         }
         if (resolveChapterAuthorProvenance(live) === "human_locked") {
-          throw new AppError("待删除章节已人工锁定，已中止本次同步以保护正文。", 409);
+          throw new AppError("待删除章节已人工锁定，已中止本次同步以保护正文。", 409, { uiMessage: { key: "serviceErrors:syncStoppedToProtectAManuallyLockedChapterMarkedFor" } });
         }
         const deleteWhere: Prisma.ChapterWhereInput = {
           id: item.chapterId,
@@ -259,6 +259,7 @@ export class VolumeChapterSyncService {
           throw new AppError(
             "待删除章节在同步期间已被修改或锁定，已中止本次同步以保护正文，请重新预览。",
             409,
+            { uiMessage: { key: "serviceErrors:aChapterMarkedForDeletionWasChangedOrLockedDuring" } },
           );
         }
         deletedChapterIds.add(item.chapterId);
@@ -474,7 +475,7 @@ export class VolumeChapterSyncService {
             throw new AppError(
               "待清空正文的章节在同步期间已被修改或锁定，已中止本次同步以保护正文，请重新预览。",
               409,
-              { code: "SYNC_CLEAR_CONTENT_CONFLICT" },
+              { uiMessage: { key: "serviceErrors:syncStoppedBecauseAChapterMarkedForClearingWasEdited" }, code: "SYNC_CLEAR_CONTENT_CONFLICT" },
             );
           }
           if (structuralRes.count > 0) {
@@ -529,7 +530,7 @@ export class VolumeChapterSyncService {
           select: { order: true },
         })).map((row) => row.order);
         if (new Set(finalOrders).size !== finalOrders.length) {
-          throw new AppError("章节顺序同步会造成重复章序，已自动中止以保护现有章节。", 409);
+          throw new AppError("章节顺序同步会造成重复章序，已自动中止以保护现有章节。", 409, { uiMessage: { key: "serviceErrors:syncStoppedToPreventDuplicateChapterNumbersAndProtectExisting" } });
         }
         plan.preview.moveCount = actualMoveCount;
         plan.preview.updateCount = actualUpdateCount;
@@ -742,7 +743,7 @@ export class VolumeChapterSyncService {
       throw new AppError(
         "删除章节或清空正文需要完整且无重复的确认清单，请重新预览并确认受影响章节。",
         409,
-        { code: "SYNC_PREVIEW_CONFIRMATION_REQUIRED" },
+        { uiMessage: { key: "serviceErrors:deletingChaptersOrClearingTextRequiresACompleteChecklistWithout" }, code: "SYNC_PREVIEW_CONFIRMATION_REQUIRED" },
       );
     }
 
@@ -766,7 +767,7 @@ export class VolumeChapterSyncService {
         throw new AppError(
           `${label}不在预览确认清单中，已中止同步以保护未确认内容，请重新预览。`,
           409,
-          { code: "SYNC_PREVIEW_SCOPE_MISMATCH" },
+          { uiMessage: { key: "serviceErrors:isntOnTheConfirmedListSyncStoppedToProtectUnconfirmed", params: { value: String(label) } }, code: "SYNC_PREVIEW_SCOPE_MISMATCH" },
         );
       }
       if (
@@ -778,21 +779,21 @@ export class VolumeChapterSyncService {
         throw new AppError(
           `${label}的预览确认清单缺少章节版本或正文摘要依据，已拒绝执行，请重新预览。`,
           409,
-          { code: "SYNC_PREVIEW_CONFIRMATION_INCOMPLETE" },
+          { uiMessage: { key: "serviceErrors:lacksAVersionOrTextDigestOnTheChecklistThe", params: { value: String(label) } }, code: "SYNC_PREVIEW_CONFIRMATION_INCOMPLETE" },
         );
       }
       if (resolveChapterAuthorProvenance(live) === "human_locked") {
         throw new AppError(
           `${label}已人工锁定，无法执行删除或清空，请先解锁或重新预览。`,
           409,
-          { code: "SYNC_PREVIEW_TARGET_LOCKED" },
+          { uiMessage: { key: "serviceErrors:isLockedAgainstDeletionOrClearingUnlockItOrPreview", params: { value: String(label) } }, code: "SYNC_PREVIEW_TARGET_LOCKED" },
         );
       }
       if (live.order !== expected.expectedOrder) {
         throw new AppError(
           `${label}的章序在预览后已变化，已中止同步，请重新预览。`,
           409,
-          { code: "SYNC_PREVIEW_TARGET_CHANGED" },
+          { uiMessage: { key: "serviceErrors:theOrderOfChangedAfterPreviewSyncStoppedPreviewAgain", params: { value: String(label) } }, code: "SYNC_PREVIEW_TARGET_CHANGED" },
         );
       }
       const liveHasContent = Boolean(live.content?.trim());
@@ -800,14 +801,14 @@ export class VolumeChapterSyncService {
         throw new AppError(
           `${label}在预览后已新增或修改正文，已中止同步以保护正文，请重新预览。`,
           409,
-          { code: "SYNC_PREVIEW_TARGET_CHANGED" },
+          { uiMessage: { key: "serviceErrors:textWasAddedToOrChangedInAfterPreviewSync", params: { value: String(label) } }, code: "SYNC_PREVIEW_TARGET_CHANGED" },
         );
       }
       if (computeChapterContentDigest(live.content) !== expected.expectedContentHash) {
         throw new AppError(
           `${label}的正文在预览后已更新，已中止同步以保护最新稿件，请重新预览。`,
           409,
-          { code: "SYNC_PREVIEW_TARGET_CHANGED" },
+          { uiMessage: { key: "serviceErrors:theTextOfChangedAfterPreviewSyncStoppedToProtect", params: { value: String(label) } }, code: "SYNC_PREVIEW_TARGET_CHANGED" },
         );
       }
       if (
@@ -819,7 +820,7 @@ export class VolumeChapterSyncService {
         throw new AppError(
           `${label}在预览后已有新改动，已中止同步，请重新预览。`,
           409,
-          { code: "SYNC_PREVIEW_TARGET_CHANGED" },
+          { uiMessage: { key: "serviceErrors:changedAfterPreviewSyncStoppedPreviewAgain", params: { value: String(label) } }, code: "SYNC_PREVIEW_TARGET_CHANGED" },
         );
       }
     };
@@ -828,7 +829,7 @@ export class VolumeChapterSyncService {
       throw new AppError(
         "待删除章节范围与预览确认清单不一致（可能新增或删除了章节），已中止同步，请重新预览。",
         409,
-        { code: "SYNC_PREVIEW_SCOPE_MISMATCH" },
+        { uiMessage: { key: "serviceErrors:theDeletionRangeNoLongerMatchesTheChecklistChaptersMay" }, code: "SYNC_PREVIEW_SCOPE_MISMATCH" },
       );
     }
     for (const chapterId of plannedDeleteIds) {
@@ -839,7 +840,7 @@ export class VolumeChapterSyncService {
       throw new AppError(
         "待清空正文范围与预览确认清单不一致，已中止同步，请重新预览。",
         409,
-        { code: "SYNC_PREVIEW_SCOPE_MISMATCH" },
+        { uiMessage: { key: "serviceErrors:theRangeToClearNoLongerMatchesTheChecklistSync" }, code: "SYNC_PREVIEW_SCOPE_MISMATCH" },
       );
     }
     for (const chapterId of plannedClearIds) {

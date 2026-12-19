@@ -63,7 +63,7 @@ export class BookAnalysisSectionWriter {
     const parsed = result.output;
     const markdown = typeof (parsed as any).markdown === "string" ? (parsed as any).markdown.trim() : "";
     if (!markdown) {
-      throw new AppError("AI 未返回可展示的拆书正文，请检查模型配置后重试。", 502);
+      throw new AppError("AI 未返回可展示的拆书正文，请检查模型配置后重试。", 502, { uiMessage: { key: "serviceErrors:aiReturnedNoReadableAnalysisCheckTheModelSettingsAnd" } });
     }
     const normalizedStructuredData =
       (parsed as any).structuredData && typeof (parsed as any).structuredData === "object"
@@ -121,7 +121,7 @@ export class BookAnalysisSectionWriter {
       ? (parsed as any).optimizedDraft.trim()
       : "";
     if (!optimizedDraft) {
-      throw new AppError("AI 未返回可用的优化草稿，请检查模型配置后重试。", 502);
+      throw new AppError("AI 未返回可用的优化草稿，请检查模型配置后重试。", 502, { uiMessage: { key: "serviceErrors:aiReturnedNoUsableRevisionDraftCheckTheModelSettings" } });
     }
     return optimizedDraft;
   }

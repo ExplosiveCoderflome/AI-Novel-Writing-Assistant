@@ -77,7 +77,7 @@ export async function startDirectorTaskForNovel(
 ) {
   const novelId = input.novelId.trim();
   if (!novelId) {
-    throw new AppError("小说编号不能为空。", 400);
+    throw new AppError("小说编号不能为空。", 400, { uiMessage: { key: "serviceErrors:enterABookId" } });
   }
 
   return withSqliteRetry(
@@ -101,6 +101,7 @@ export async function startDirectorTaskForNovel(
           "这本书已有进行中的 AI 任务，请先继续或取消当前任务。",
           409,
           {
+            uiMessage: { key: "serviceErrors:anAiTaskIsAlreadyActiveForThisBookResume" },
             code: "DIRECTOR_TASK_ALREADY_ACTIVE",
             activeTaskId: activeTasks[0]?.id,
           },
@@ -139,13 +140,13 @@ export async function startDirectorTaskForNovel(
           where: { id: input.existingTaskId },
         });
         if (!existingTask) {
-          throw new AppError("Workflow task not found.", 404);
+          throw new AppError("Workflow task not found.", 404, { uiMessage: { key: "serviceErrors:workflowTaskNotFound" } });
         }
         if (existingTask.lane !== "auto_director" || existingTask.directorVersion === "v2" || (existingTask.novelId && existingTask.novelId !== novelId)) {
-          throw new AppError("Only an unattached auto director task can be linked to this novel.", 409);
+          throw new AppError("Only an unattached auto director task can be linked to this novel.", 409, { uiMessage: { key: "serviceErrors:onlyAnUnattachedAutoDirectorTaskCanBeLinkedTo" } });
         }
         if (existingTask.novelId === novelId) {
-          if ((existingTask.directorEpoch ?? 0) !== identity.epoch || existingTask.directorVersion === "v2") throw new AppError("请在本书工作台开始新的创作任务。", 409);
+          if ((existingTask.directorEpoch ?? 0) !== identity.epoch || existingTask.directorVersion === "v2") throw new AppError("请在本书工作台开始新的创作任务。", 409, { uiMessage: { key: "serviceErrors:startANewWritingTaskFromThisBooksWorkspace" } });
           return existingTask;
         }
         return tx.novelWorkflowTask.update({

@@ -58,7 +58,7 @@ export default function DesktopLegacyDataImportCard({
       })
       .catch((error) => {
         if (!cancelled) {
-          toast.error(error instanceof Error ? error.message : "旧数据探测失败。");
+          toast.error(error instanceof Error ? error.message : uiI18n.t("legacyScan", { ns: "interaction" }));
         }
       })
       .finally(() => {
@@ -77,10 +77,8 @@ export default function DesktopLegacyDataImportCard({
   }
 
   const hasSuggestedSource = Boolean(snapshot?.suggestedSourcePath);
-  const title = hasSuggestedSource ? "检测到旧版本地数据库" : "导入旧版本地数据库";
-  const description = hasSuggestedSource
-    ? "桌面版检测到了你之前 web/开发版使用的本地数据库，可以一键导入并接管原有小说、API Key 和知识库数据。"
-    : "桌面版默认使用独立数据目录。如果你之前在 web/开发版里已经有本地数据，可以选择旧的 dev.db 导入到桌面版。";
+  const title = uiI18n.t(hasSuggestedSource ? "legacyDatabaseDetectedTitle" : "legacyDatabaseImportTitle", { ns: "layout" });
+  const description = uiI18n.t(hasSuggestedSource ? "legacyDatabaseDetectedDescription" : "legacyDatabaseImportDescription", { ns: "layout" });
 
   const importData = async (preferSuggested: boolean) => {
     try {
@@ -90,10 +88,10 @@ export default function DesktopLegacyDataImportCard({
         return;
       }
       if (result?.scheduled) {
-        toast("正在准备导入旧数据，应用会自动重启一次。");
+        toast(uiI18n.t("legacyImport", { ns: "interaction" }));
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "导入旧数据失败。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("legacyFailed", { ns: "interaction" }));
     } finally {
       setIsImporting(false);
     }
@@ -121,7 +119,7 @@ export default function DesktopLegacyDataImportCard({
         <div className="flex flex-wrap gap-3">
           {hasSuggestedSource ? (
             <Button onClick={() => void importData(true)} disabled={isImporting || isLoadingSnapshot}>
-              {isImporting ? "Preparing..." : uiI18n.t("importDetectedLegacyData", {ns: "layout"})}
+              {isImporting ? uiI18n.t("preparing", { ns: "layout" }) : uiI18n.t("importDetectedLegacyData", {ns: "layout"})}
             </Button>
           ) : null}
           <Button
@@ -129,7 +127,7 @@ export default function DesktopLegacyDataImportCard({
             onClick={() => void importData(false)}
             disabled={isImporting || isLoadingSnapshot}
           >
-            {isImporting ? "Preparing..." : hasSuggestedSource ? uiI18n.t("chooseOtherDevDb", {ns: "layout"}) : uiI18n.t("chooseLegacyDevDbImport", {ns: "layout"})}
+            {isImporting ? uiI18n.t("preparing", { ns: "layout" }) : hasSuggestedSource ? uiI18n.t("chooseOtherDevDb", {ns: "layout"}) : uiI18n.t("chooseLegacyDevDbImport", {ns: "layout"})}
           </Button>
         </div>
       </CardContent>

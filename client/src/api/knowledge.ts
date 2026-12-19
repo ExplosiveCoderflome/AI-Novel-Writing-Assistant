@@ -8,7 +8,7 @@ import type {
   KnowledgeDocumentStatus,
   KnowledgeDocumentSummary,
 } from "@ai-novel/shared/types/knowledge";
-import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import type {
   EmbeddingConnectionTestInput,
   QdrantConnectionTestInput,
@@ -30,6 +30,8 @@ export interface RagJobProgress {
     | "cancelled"
     | "failed";
   label: string;
+  uiLabel?: UiMessage;
+  uiDetail?: UiMessage;
   detail?: string;
   current?: number;
   total?: number;

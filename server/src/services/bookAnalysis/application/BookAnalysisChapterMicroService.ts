@@ -59,7 +59,7 @@ export class BookAnalysisChapterMicroService {
       select: { id: true, documentVersionId: true },
     });
     if (!analysis) {
-      throw new AppError("未找到对应的拆书分析。", 404);
+      throw new AppError("未找到对应的拆书分析。", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound" } });
     }
     const rows = await prisma.bookAnalysisSourceCache.findMany({
       where: {
@@ -92,10 +92,10 @@ export class BookAnalysisChapterMicroService {
       .filter((index) => Number.isInteger(index) && index >= 0)
       .sort((a, b) => a - b);
     if (uniqueIndices.length === 0) {
-      throw new AppError("请至少选择 1 个章节进行微距精拆。", 400);
+      throw new AppError("请至少选择 1 个章节进行微距精拆。", 400, { uiMessage: { key: "serviceErrors:selectAtLeastOneChapterForCloseAnalysis" } });
     }
     if (uniqueIndices.length > MAX_CHAPTERS_PER_BATCH) {
-      throw new AppError(`单次最多精拆 ${MAX_CHAPTERS_PER_BATCH} 个章节，以保证单章拆解深度。`, 400);
+      throw new AppError(`单次最多精拆 ${MAX_CHAPTERS_PER_BATCH} 个章节，以保证单章拆解深度。`, 400, { uiMessage: { key: "serviceErrors:selectUpToChaptersAtATimeForDetailedAnalysis", params: { value: String(MAX_CHAPTERS_PER_BATCH) } } });
     }
 
     const analysis = await prisma.bookAnalysis.findUnique({
@@ -110,10 +110,10 @@ export class BookAnalysisChapterMicroService {
       },
     });
     if (!analysis) {
-      throw new AppError("未找到对应的拆书分析。", 404);
+      throw new AppError("未找到对应的拆书分析。", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound" } });
     }
     if (analysis.status === "archived") {
-      throw new AppError("已归档的拆书不支持新增章节精拆。", 400);
+      throw new AppError("已归档的拆书不支持新增章节精拆。", 400, { uiMessage: { key: "serviceErrors:archivedAnalysesCantAcceptNewChapterBreakdowns" } });
     }
 
     const chapterPack = await this.documentChapterService.ensureChaptersForVersion(
@@ -124,7 +124,7 @@ export class BookAnalysisChapterMicroService {
     const targetChapters = uniqueIndices.map((index) => {
       const chapter = chapterByIndex.get(index);
       if (!chapter) {
-        throw new AppError(`第 ${index + 1} 章不存在或超出文档章节范围。`, 400);
+        throw new AppError(`第 ${index + 1} 章不存在或超出文档章节范围。`, 400, { uiMessage: { key: "serviceErrors:chapterIsMissingOrOutsideThisDocument", params: { value: String(index + 1) } } });
       }
       return chapter;
     });

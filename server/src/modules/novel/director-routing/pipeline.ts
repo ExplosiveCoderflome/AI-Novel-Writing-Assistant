@@ -16,14 +16,14 @@ export function sameDirectorPipelineOwner(left: DirectorPipelineOwner, right: Di
 }
 
 export async function assertDirectorPipelineOwner(novelId: string, payload: DirectorPipelineOwner): Promise<void> {
-  if (payload.directorNext && payload.workflowTaskId) throw new AppError("正文作业不能同时属于两个导演流程。", 409);
+  if (payload.directorNext && payload.workflowTaskId) throw new AppError("正文作业不能同时属于两个导演流程。", 409, { uiMessage: { key: "serviceErrors:aDraftingJobCantBelongToTwoDirectorWorkflows" } });
   if (payload.directorNext) {
     const run = await prisma.directorNextRun.findUnique({where: {id: payload.directorNext.runId}, select: {novelId: true}});
-    if (run?.novelId !== novelId) throw new AppError("正文作业与导演 V2 小说归属不一致。", 409);
+    if (run?.novelId !== novelId) throw new AppError("正文作业与导演 V2 小说归属不一致。", 409, { uiMessage: { key: "serviceErrors:theDraftingJobDoesntMatchThisDirectorV2Book" } });
     await assertV2RunExecution(payload.directorNext.runId);
   } else if (payload.workflowTaskId) {
     const task = await prisma.novelWorkflowTask.findUnique({where: {id: payload.workflowTaskId}, select: {novelId: true, lane: true}});
-    if (!task || task.novelId !== novelId) throw new AppError("正文作业与创作任务归属不一致。", 409);
+    if (!task || task.novelId !== novelId) throw new AppError("正文作业与创作任务归属不一致。", 409, { uiMessage: { key: "serviceErrors:theDraftingJobDoesntMatchTheWritingTask" } });
     if (task.lane === "auto_director") await assertLegacyTaskExecution(payload.workflowTaskId);
   }
 }

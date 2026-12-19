@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../i18n/index.ts";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { versionedAssetUrl } from "@/lib/constants";
 import { apiClient } from "./client";
@@ -423,7 +424,7 @@ export async function exportComicEpisode(
 
 export async function downloadComicExport(result: Awaited<ReturnType<typeof exportComicEpisode>>): Promise<{ blob: Blob; fileName: string }> {
   const first = result.artifacts[0];
-  if (!first) throw new Error("Export contains no files.");
+  if (!first) throw createUiMessageError(authorFeedback("emptyExport"));
   const multiple = result.artifacts.length > 1;
   const url = multiple ? `/comic/export-jobs/${result.jobId}/archive` : first.url.replace(/^\/api\//, "/");
   const response = await apiClient.get<Blob>(url, { responseType: "blob" });

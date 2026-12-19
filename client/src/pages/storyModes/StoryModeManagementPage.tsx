@@ -1,3 +1,4 @@
+import { authorText, authorFeedback, createUiMessageError } from "../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
@@ -216,7 +217,7 @@ export default function StoryModeManagementPage() {
     }),
     onSuccess: async () => {
       await invalidate();
-      toast.success("推进模式已创建。");
+      toast.success(uiI18n.t("modeCreated", { ns: "interaction" }));
       setCreateDialogOpen(false);
     },
   });
@@ -224,7 +225,7 @@ export default function StoryModeManagementPage() {
   const createSelectedChildrenMutation = useMutation({
     mutationFn: async () => {
       if (!defaultParentId) {
-        throw new Error("父级推进模式不存在。");
+        throw createUiMessageError(authorFeedback("parentMode"));
       }
 
       const drafts = selectedGeneratedChildIndexes
@@ -237,7 +238,7 @@ export default function StoryModeManagementPage() {
         }));
 
       if (drafts.length === 0) {
-        throw new Error("请至少选择一个子类候选。");
+        throw createUiMessageError(authorFeedback("chooseSubtype"));
       }
 
       return createStoryModeChildren({
@@ -248,7 +249,7 @@ export default function StoryModeManagementPage() {
     onSuccess: async (response) => {
       await invalidate();
       const savedCount = response.data?.length ?? selectedGeneratedChildIndexes.length;
-      toast.success(`已批量创建 ${savedCount} 个推进模式子类。`);
+      toast.success(uiI18n.t("modesCreated", { ns: "interaction", count: savedCount }));
       setCreateDialogOpen(false);
     },
   });
@@ -256,7 +257,7 @@ export default function StoryModeManagementPage() {
   const updateMutation = useMutation({
     mutationFn: () => {
       if (!editingStoryMode) {
-        throw new Error("推进模式不存在。");
+        throw createUiMessageError(authorFeedback("missingMode"));
       }
       return updateStoryMode(editingStoryMode.id, {
         name: editState.name.trim(),
@@ -267,7 +268,7 @@ export default function StoryModeManagementPage() {
     },
     onSuccess: async () => {
       await invalidate();
-      toast.success("推进模式已更新。");
+      toast.success(uiI18n.t("modeUpdated", { ns: "interaction" }));
       setEditingStoryModeId("");
     },
   });
@@ -276,7 +277,7 @@ export default function StoryModeManagementPage() {
     mutationFn: (id: string) => deleteStoryMode(id),
     onSuccess: async () => {
       await invalidate();
-      toast.success("推进模式已删除。");
+      toast.success(uiI18n.t("modeDeleted", { ns: "interaction" }));
     },
   });
 
@@ -296,7 +297,7 @@ export default function StoryModeManagementPage() {
     onSuccess: (drafts) => {
       setExpansionCandidates(drafts.map(cloneDraft));
       setSelectedExpansionIndexes(drafts.map((_draft, index) => index));
-      toast.success(`AI 已推荐 ${drafts.length} 个新的推进方向。`);
+      toast.success(uiI18n.t("modesRecommended", { ns: "interaction", count: drafts.length }));
     },
   });
 
@@ -306,7 +307,7 @@ export default function StoryModeManagementPage() {
         .map((index) => expansionCandidates[index])
         .filter((draft): draft is StoryModeTreeDraft => Boolean(draft))
         .map((draft) => ({ ...cloneDraft(draft), children: [], profile: normalizeProfileInput(draft.profile) }));
-      if (drafts.length === 0) throw new Error("请至少选择一个推进模式方向。");
+      if (drafts.length === 0) throw createUiMessageError(authorFeedback("chooseMode"));
       if (expansionParentId) {
         return createStoryModeChildren({ parentId: expansionParentId, drafts });
       }
@@ -326,7 +327,7 @@ export default function StoryModeManagementPage() {
     },
     onSuccess: async (response) => {
       await invalidate();
-      toast.success(`已加入 ${response.data?.length ?? selectedExpansionIndexes.length} 个新的推进模式。`);
+      toast.success(uiI18n.t("modesAdded", { ns: "interaction", count: response.data?.length ?? selectedExpansionIndexes.length }));
       setExpansionDialogOpen(false);
     },
   });
@@ -374,7 +375,7 @@ export default function StoryModeManagementPage() {
         setSelectedGeneratedChildIndexes(candidates.map((_item, index) => index));
         setActiveGeneratedChildIndex(0);
         setCreateDraft(cloneDraft(candidates[0]));
-        toast.success(`AI 已生成 ${candidates.length} 个推进模式子类草稿。`);
+        toast.success(uiI18n.t("modesDrafted", { ns: "interaction", count: candidates.length }));
         return;
       }
       setSelectedGeneratedChildIndexes([]);
@@ -384,7 +385,7 @@ export default function StoryModeManagementPage() {
       }
       setGeneratedChildCandidates([]);
       setCreateDraft(cloneDraft(result.draft));
-      toast.success("AI 推进模式树草稿已生成。");
+      toast.success(uiI18n.t("modeTree", { ns: "interaction" }));
     },
   });
 
@@ -426,8 +427,8 @@ export default function StoryModeManagementPage() {
   const handleDelete = (node: StoryModeTreeNode) => {
     const descendantCount = collectDescendantIds(node).length;
     const message = descendantCount > 0
-      ? `确认删除推进模式「${node.name}」吗？这会同时删除其下 ${descendantCount} 个子类，此操作不可恢复。`
-      : `确认删除推进模式「${node.name}」吗？此操作不可恢复。`;
+      ? authorText("deleteStoryModeTree", { name: node.name, total: descendantCount })
+      : authorText("deleteStoryMode", { name: node.name });
     const confirmed = window.confirm(message);
     if (!confirmed) {
       return;
@@ -437,9 +438,9 @@ export default function StoryModeManagementPage() {
 
   const selectedParentLabel = useMemo(() => {
     if (!defaultParentId) {
-      return "作为根推进模式创建";
+      return uiI18n.t("rootMode", { ns: "interaction" });
     }
-    return parentOptions.find((item) => item.id === defaultParentId)?.path ?? "作为根推进模式创建";
+    return parentOptions.find((item) => item.id === defaultParentId)?.path ?? uiI18n.t("rootMode", { ns: "interaction" });
   }, [defaultParentId, parentOptions, uiI18n.resolvedLanguage]);
 
   const editParentOptions = useMemo(

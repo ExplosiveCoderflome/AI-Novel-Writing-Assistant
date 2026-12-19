@@ -93,7 +93,7 @@ async function applyBookContractOps(novelId: string, ops: BookContractOp[], tx: 
   if (ops.length === 0) return null;
   const current = await bookContractService.getByNovelId(novelId, tx);
   if (!current) {
-    throw new AppError("当前作品尚未生成书级创作约定，无法应用书级约定修改。", 409);
+    throw new AppError("当前作品尚未生成书级创作约定，无法应用书级约定修改。", 409, { uiMessage: { key: "serviceErrors:generateABookContractBeforeApplyingChangesToIt" } });
   }
   const next = {
     readingPromise: current.readingPromise,
@@ -148,7 +148,7 @@ async function applyCharacterOps(
   for (const [characterId, charOps] of grouped.entries()) {
     const row = await tx.character.findFirst({ where: { id: characterId, novelId } });
     if (!row) {
-      throw new AppError(`找不到角色「${charOps[0].characterName}」，无法应用修改。`, 409);
+      throw new AppError(`找不到角色「${charOps[0].characterName}」，无法应用修改。`, 409, { uiMessage: { key: "serviceErrors:couldntApplyTheEditCharacterNotFound", params: { value: String(charOps[0].characterName) } } });
     }
     const data: Record<string, unknown> = {};
     for (const op of charOps) {
@@ -160,7 +160,7 @@ async function applyCharacterOps(
       });
       const nextVal = op.after.trim();
       if (op.field === "role" && !nextVal) {
-        throw new AppError(`角色「${op.characterName}」的角色定位不能为空，请重新生成方案后再应用。`, 400);
+        throw new AppError(`角色「${op.characterName}」的角色定位不能为空，请重新生成方案后再应用。`, 400, { uiMessage: { key: "serviceErrors:theRoleForCantBeEmptyRegenerateTheEditPlan", params: { value: String(op.characterName) } } });
       }
       data[op.field] = op.field === "role" ? nextVal : (nextVal || null);
       if (op.field === "currentGoal") {
@@ -172,7 +172,7 @@ async function applyCharacterOps(
       data,
     });
     if (updated.count !== 1) {
-      throw new AppError(`角色「${charOps[0].characterName}」保存冲突，请重试。`, 409);
+      throw new AppError(`角色「${charOps[0].characterName}」保存冲突，请重试。`, 409, { uiMessage: { key: "serviceErrors:conflictingChangesToTrySavingAgain", params: { value: String(charOps[0].characterName) } } });
     }
     touchedIds.add(characterId);
   }
@@ -198,7 +198,7 @@ async function applyVolumeOps(
   if (ops.length === 0) return;
   const version = await getActiveVersionRow(novelId, tx);
   if (!version) {
-    throw new AppError("当前作品尚未保存分卷规划，无法修改分卷大纲。", 409);
+    throw new AppError("当前作品尚未保存分卷规划，无法修改分卷大纲。", 409, { uiMessage: { key: "serviceErrors:saveAVolumePlanBeforeEditingTheVolumeOutline" } });
   }
   const snapshot = JSON.parse(version.contentJson) as VolumePlanDocument;
   const original = normalizeVolumeWorkspaceDocument(novelId, snapshot);
@@ -207,7 +207,7 @@ async function applyVolumeOps(
   for (const op of ops) {
     const matches = snapshot.volumes.filter(vol => vol.id === op.volumeId);
     if (matches.length !== 1) {
-      throw new AppError(`第 ${op.volumeOrder} 卷的「${op.label}」已变化，请重新生成方案后再应用。`, 409);
+      throw new AppError(`第 ${op.volumeOrder} 卷的「${op.label}」已变化，请重新生成方案后再应用。`, 409, { uiMessage: { key: "serviceErrors:inVolumeChangedRegenerateThePlanBeforeApplyingIt", params: { value: String(op.volumeOrder), second: String(op.label) } } });
     }
     assertBookEditFieldGuard({
       op,
@@ -225,14 +225,14 @@ async function applyVolumeOps(
         where: { id: op.volumeId, novelId, status: { in: [...DIRECTOR_PLANNED_VOLUME_STATUSES] } },
       });
       if (!row || (row[op.field]?.trim() ?? "") !== op.before.trim() || (row.sourceVersionId && row.sourceVersionId !== version.id)) {
-        throw new AppError(`第 ${op.volumeOrder} 卷的「${op.label}」已变化，请刷新后重试。`, 409);
+        throw new AppError(`第 ${op.volumeOrder} 卷的「${op.label}」已变化，请刷新后重试。`, 409, { uiMessage: { key: "serviceErrors:inVolumeChangedRefreshAndTryAgain", params: { value: String(op.volumeOrder), second: String(op.label) } } });
       }
       const saved = await tx.volumePlan.updateMany({
         where: { id: op.volumeId, novelId, updatedAt: row.updatedAt },
         data: { [op.field]: op.field === "title" ? nextVal : (nextVal || null) },
       });
       if (saved.count !== 1) {
-        throw new AppError(`第 ${op.volumeOrder} 卷保存冲突，请重试。`, 409);
+        throw new AppError(`第 ${op.volumeOrder} 卷保存冲突，请重试。`, 409, { uiMessage: { key: "serviceErrors:conflictingChangesToVolumeTrySavingAgain", params: { value: String(op.volumeOrder) } } });
       }
     }
   }
@@ -247,7 +247,7 @@ async function applyVolumeOps(
     data: { contentJson: JSON.stringify(snapshot) },
   });
   if (saved.count !== 1) {
-    throw new AppError("分卷规划版本保存冲突，请刷新后重试。", 409);
+    throw new AppError("分卷规划版本保存冲突，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:theSavedVolumePlanConflictsWithThisVersionRefreshAnd" } });
   }
   const ARC_SYNC_FIELDS = new Set<"summary" | "mainPromise" | "climax" | "nextVolumeHook">([
     "summary",
@@ -283,7 +283,7 @@ async function applyChapterPlanOps(
   if (ops.length === 0) return;
   const version = await getActiveVersionRow(novelId, tx);
   if (!version) {
-    throw new AppError("当前作品尚未保存分卷章节规划，无法修改章节大纲。", 409);
+    throw new AppError("当前作品尚未保存分卷章节规划，无法修改章节大纲。", 409, { uiMessage: { key: "serviceErrors:saveAChapterPlanForTheVolumesBeforeEditingChapter" } });
   }
   const snapshot = JSON.parse(version.contentJson) as VolumePlanDocument;
   const original = normalizeVolumeWorkspaceDocument(novelId, version.contentJson);
@@ -305,7 +305,7 @@ async function applyChapterPlanOps(
       .filter(v => v.id === first.volumeId)
       .flatMap(v => v.chapters.filter(ch => ch.id === planId && ch.chapterOrder === first.chapterOrder));
     if (matches.length !== 1) {
-      throw new AppError(`无法在当前规划版本中定位第 ${first.chapterOrder} 章，请刷新后重试。`, 409);
+      throw new AppError(`无法在当前规划版本中定位第 ${first.chapterOrder} 章，请刷新后重试。`, 409, { uiMessage: { key: "serviceErrors:chapterIsntInTheCurrentPlanRefreshAndTryAgain", params: { value: String(first.chapterOrder) } } });
     }
     const targetPlan = matches[0];
     const linkedId = targetPlan.chapterId ?? dbRow?.chapterId;
@@ -314,7 +314,7 @@ async function applyChapterPlanOps(
       select: { id: true, content: true, updatedAt: true },
     });
     if (linkedId && !linkedChapter) {
-      throw new AppError(`第 ${first.chapterOrder} 章与当前章纲的对应关系已变化，请刷新后重试。`, 409);
+      throw new AppError(`第 ${first.chapterOrder} 章与当前章纲的对应关系已变化，请刷新后重试。`, 409, { uiMessage: { key: "serviceErrors:theOutlineLinkedToChapterChangedRefreshAndTryAgain", params: { value: String(first.chapterOrder) } } });
     }
     const content = linkedChapter?.content;
     const hasWrittenProse = Boolean(content?.trim());
@@ -322,7 +322,7 @@ async function applyChapterPlanOps(
     if ((hasWrittenProse || impact?.proseFingerprint)
       && (!content?.trim() || !impact || impact.chapterId !== linkedChapter?.id
         || impact.proseFingerprint !== fingerprintBookEditProse(content))) {
-      throw new AppError(`第 ${first.chapterOrder} 章有正文变更，请重新预览章纲修改和可能受影响的正文。`, 409);
+      throw new AppError(`第 ${first.chapterOrder} 章有正文变更，请重新预览章纲修改和可能受影响的正文。`, 409, { uiMessage: { key: "serviceErrors:chapterHasNewTextPreviewTheOutlineEditsAndAffected", params: { value: String(first.chapterOrder) } } });
     }
     if (linkedChapter && !hasWrittenProse) unwrittenChapterIds.set(targetPlan.id, linkedChapter.id);
     const rowUpdate: Record<string, string | null> = {};
@@ -356,7 +356,7 @@ async function applyChapterPlanOps(
         data: rowUpdate,
       });
       if (updated.count !== 1) {
-        throw new AppError(`第 ${first.chapterOrder} 章计划保存冲突，请重试。`, 409);
+        throw new AppError(`第 ${first.chapterOrder} 章计划保存冲突，请重试。`, 409, { uiMessage: { key: "serviceErrors:conflictingChangesToThePlanForChapterTrySavingAgain", params: { value: String(first.chapterOrder) } } });
       }
     }
 
@@ -367,7 +367,7 @@ async function applyChapterPlanOps(
         where: { id: linkedChapter.id, novelId, content: linkedChapter.content, updatedAt: linkedChapter.updatedAt },
         data: updatesExecutionMirror ? chapterMirror : { updatedAt: linkedChapter.updatedAt },
       });
-      if (updated.count !== 1) throw new AppError("本章正文有新变化，请刷新后再应用章纲。", 409);
+      if (updated.count !== 1) throw new AppError("本章正文有新变化，请刷新后再应用章纲。", 409, { uiMessage: { key: "serviceErrors:theManuscriptChangedRefreshBeforeApplyingTheChapterOutline" } });
     }
   }
 
@@ -392,7 +392,7 @@ async function applyChapterPlanOps(
     data: { contentJson: JSON.stringify(snapshot) },
   });
   if (savedVersion.count !== 1) {
-    throw new AppError("卷规划版本在保存时发生变化，请刷新后重试。", 409);
+    throw new AppError("卷规划版本在保存时发生变化，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:theVolumePlanChangedWhileSavingRefreshAndTryAgain" } });
   }
   await tx.novel.updateMany({
     where: { id: novelId, OR: [{ outline: null }, { outline: original.derivedOutline }] },
@@ -427,7 +427,7 @@ async function applyCharacterCreateOps(
       select: { id: true },
     });
     if (existing) {
-      throw new AppError(`角色「${name}」已存在，无需重复新增。`, 409);
+      throw new AppError(`角色「${name}」已存在，无需重复新增。`, 409, { uiMessage: { key: "serviceErrors:isAlreadyInTheCast", params: { value: String(name) } } });
     }
     const created = await tx.character.create({
       data: {
@@ -488,6 +488,7 @@ async function applyCharacterRelationOps(
           throw new AppError(
             `角色关系「${op.sourceCharacterName} ↔ ${op.targetCharacterName}」在生成方案后已变化，请重新生成方案后再应用。`,
             409,
+            { uiMessage: { key: "serviceErrors:theRelationshipBetweenAndChangedRegenerateThePlanBeforeApplying", params: { value: String(op.sourceCharacterName), second: String(op.targetCharacterName) } } },
           );
         }
       }
@@ -503,7 +504,7 @@ async function applyCharacterRelationOps(
         },
       });
       if (updated.count !== 1) {
-        throw new AppError(`角色关系「${op.sourceCharacterName} ↔ ${op.targetCharacterName}」保存冲突，请重试。`, 409);
+        throw new AppError(`角色关系「${op.sourceCharacterName} ↔ ${op.targetCharacterName}」保存冲突，请重试。`, 409, { uiMessage: { key: "serviceErrors:conflictingChangesToTheRelationshipBetweenAndTryAgain", params: { value: String(op.sourceCharacterName), second: String(op.targetCharacterName) } } });
       }
       touchedCharacterIds.add(existing.sourceCharacterId);
       touchedCharacterIds.add(existing.targetCharacterId);
@@ -573,7 +574,7 @@ async function applyWorldMutations(
     : null;
 
   if (!localRow && !libraryRow) {
-    throw new AppError("当前作品尚未绑定世界观档案，无法应用世界观或势力修改。", 409);
+    throw new AppError("当前作品尚未绑定世界观档案，无法应用世界观或势力修改。", 409, { uiMessage: { key: "serviceErrors:linkAWorldBeforeApplyingChangesToWorldbuildingOrOrganizations" } });
   }
 
   const rawStructured = localRow ? localRow.structuredDataJson : libraryRow!.structureJson;
@@ -585,7 +586,7 @@ async function applyWorldMutations(
 
   for (const op of worldOps) {
     if (op.worldId !== targetWorldId) {
-      throw new AppError("世界观档案已切换，请重新生成修改方案后再应用。", 409);
+      throw new AppError("世界观档案已切换，请重新生成修改方案后再应用。", 409, { uiMessage: { key: "serviceErrors:theLinkedWorldChangedRegenerateTheEditPlanBeforeApplying" } });
     }
     const currentValue = (() => {
       switch (op.field) {
@@ -604,7 +605,7 @@ async function applyWorldMutations(
       }
     })();
     if (currentValue.trim() !== op.before.trim()) {
-      throw new AppError(`世界观「${op.label}」在生成方案后已变化，请重新生成方案后再应用。`, 409);
+      throw new AppError(`世界观「${op.label}」在生成方案后已变化，请重新生成方案后再应用。`, 409, { uiMessage: { key: "serviceErrors:theWorldChangedRegenerateThePlanBeforeApplyingIt", params: { value: String(op.label) } } });
     }
     const nextVal = op.after.trim();
     switch (op.field) {
@@ -633,12 +634,12 @@ async function applyWorldMutations(
   let nextStorySliceJson = localRow?.storySliceJson;
   for (const op of forceOps) {
     if (op.worldId !== targetWorldId) {
-      throw new AppError("世界观档案已切换，请重新生成修改方案后再应用。", 409);
+      throw new AppError("世界观档案已切换，请重新生成修改方案后再应用。", 409, { uiMessage: { key: "serviceErrors:theLinkedWorldChangedRegenerateTheEditPlanBeforeApplying" } });
     }
     if (op.action === "add") {
       const name = op.name.trim();
       if (structured.forces.some(item => item.name.trim() === name)) {
-        throw new AppError(`世界观中已存在势力「${name}」，无需重复新增。`, 409);
+        throw new AppError(`世界观中已存在势力「${name}」，无需重复新增。`, 409, { uiMessage: { key: "serviceErrors:theOrganizationAlreadyExistsInThisWorld", params: { value: String(name) } } });
       }
       const createdForce: WorldForce = {
         id: `force_${randomUUID().replace(/-/g, "").slice(0, 10)}`,
@@ -656,12 +657,12 @@ async function applyWorldMutations(
     } else {
       const target = op.forceId ? structured.forces.find(item => item.id === op.forceId) : null;
       if (!target) {
-        throw new AppError(`找不到势力「${op.name}」，请刷新后重试。`, 409);
+        throw new AppError(`找不到势力「${op.name}」，请刷新后重试。`, 409, { uiMessage: { key: "serviceErrors:organizationNotFoundRefreshAndTryAgain", params: { value: String(op.name) } } });
       }
       if (op.before !== undefined) {
         const currentBefore = formatWorldForceBeforeSummary(target);
         if (currentBefore.trim() !== op.before.trim()) {
-          throw new AppError(`势力「${target.name}」在生成方案后已变化，请重新生成方案后再应用。`, 409);
+          throw new AppError(`势力「${target.name}」在生成方案后已变化，请重新生成方案后再应用。`, 409, { uiMessage: { key: "serviceErrors:theOrganizationChangedRegenerateThePlanBeforeApplyingIt", params: { value: String(target.name) } } });
         }
       }
       target.name = op.name.trim() || target.name;
@@ -706,7 +707,7 @@ async function applyWorldMutations(
       },
     });
     if (updated.count !== 1) {
-      throw new AppError("世界观档案保存冲突，请重试。", 409);
+      throw new AppError("世界观档案保存冲突，请重试。", 409, { uiMessage: { key: "serviceErrors:theWorldProfileHasConflictingChangesTryAgain" } });
     }
     if (invalidateSlice) {
       await tx.novel.update({
@@ -718,7 +719,7 @@ async function applyWorldMutations(
     // Fork into a book-local NovelWorld copy instead of mutating a library World that may be shared across novels.
     const existingLocalForNovel = await tx.novelWorld.findUnique({ where: { novelId } });
     if (existingLocalForNovel) {
-      throw new AppError("本书已切换为独立世界观档案，请重新生成修改方案后再应用。", 409);
+      throw new AppError("本书已切换为独立世界观档案，请重新生成修改方案后再应用。", 409, { uiMessage: { key: "serviceErrors:thisBookNowHasItsOwnWorldRegenerateTheEdit" } });
     }
     await tx.novelWorld.create({
       data: {
@@ -815,7 +816,7 @@ async function applyOperationSet(params: {
     });
     const parsed = bookEditPlanSchema.safeParse(parseJsonSafe(turn?.resultPayloadJson));
     if (!parsed.success || !turn?.resultPayloadJson) {
-      throw new AppError("找不到可应用的修改方案，请重新生成方案。", 404);
+      throw new AppError("找不到可应用的修改方案，请重新生成方案。", 404, { uiMessage: { key: "serviceErrors:noApplicableEditPlanWasFoundGenerateANewOne" } });
     }
 
     const plan: BookEditPlan = parsed.data;
@@ -825,7 +826,7 @@ async function applyOperationSet(params: {
     const skippedIds: string[] = [];
     for (const opId of new Set(operationIds)) {
       const operation = plan.operations.find(item => item.id === opId);
-      if (!operation) throw new AppError(`找不到修改项 ${opId}。`, 400);
+      if (!operation) throw new AppError(`找不到修改项 ${opId}。`, 400, { uiMessage: { key: "serviceErrors:editNotFound", params: { value: String(opId) } } });
       if (alreadyApplied.has(opId)) {
         skippedIds.push(opId);
         skippedOps.push(operation);
@@ -839,7 +840,7 @@ async function applyOperationSet(params: {
       ? queuedBatches.find(item => item.id === queuedBatchId && item.status === "queued") ?? null
       : null;
     if (queuedBatchId && !currentQueuedBatch) {
-      throw new AppError("这批排队修改已处理，请查看最新结果。", 409);
+      throw new AppError("这批排队修改已处理，请查看最新结果。", 409, { uiMessage: { key: "serviceErrors:theseQueuedEditsHaveAlreadyBeenProcessedCheckTheLatest" } });
     }
 
     const missingWarningsAll = selected.length > 0
@@ -880,7 +881,7 @@ async function applyOperationSet(params: {
             ? `前置依赖修改尚未生效，已暂停应用本批后续修改：${unacknowledgedWarnings.map(item => item.message).join("；")}`
             : `所选修改项依赖尚未采纳的前置项：${unacknowledgedWarnings.map(item => item.message).join("；")} 请先补选前置项，或明确确认跳过前置依赖后再提交。`,
           409,
-          { dependencyWarnings: unacknowledgedWarnings },
+          { uiMessage: queuedBatchId ? { key: "serviceErrors:remainingEditsPausedBecausePrerequisitesHaventTakenEffect", params: { value: unacknowledgedWarnings.map(item => item.message).join("；") } } : { key: "serviceErrors:missingPrerequisitesIncludeThemOrConfirmYouWantToProceed", params: { value: unacknowledgedWarnings.map(item => item.message).join("；") } }, dependencyWarnings: unacknowledgedWarnings },
         );
       }
     }
@@ -906,7 +907,7 @@ async function applyOperationSet(params: {
         } else if (boundary.reason) {
           if (queuedBatchId) throw new RetryableBookEditBoundaryError(boundary.reason);
           if (mode !== "queue_if_busy") {
-            throw new AppError(`${boundary.reason}（可选择“加入安全边界队列”，或先单独应用后续创作要求。）`, 409);
+            throw new AppError(`${boundary.reason}（可选择“加入安全边界队列”，或先单独应用后续创作要求。）`, 409, { uiMessage: { key: "serviceErrors:youCanQueueTheEditsForASafeStoppingPoint", params: { value: String(boundary.reason) } } });
           }
           // Any steering_directive that transitively depends on queued material operations MUST be
           // queued in the same batch so it cannot go live before its prerequisite material changes.
@@ -982,7 +983,7 @@ async function applyOperationSet(params: {
         throw new AppError(
           "当前激活的分卷规划版本已切换，该改书方案基于旧版本生成，请重新预览后再应用。",
           409,
-          { writeGuardSummary: summarizeWriteGuardOutcomes("book_edit", [versionOutcome]) },
+          { uiMessage: { key: "serviceErrors:theActiveVolumePlanChangedPreviewTheEditsAgainstThe" }, writeGuardSummary: summarizeWriteGuardOutcomes("book_edit", [versionOutcome]) },
         );
       }
     }
@@ -1047,7 +1048,7 @@ async function applyOperationSet(params: {
         where: { id: turnId, scopeKey, status: "completed", resultPayloadJson: turn.resultPayloadJson },
         data: { resultPayloadJson: JSON.stringify(nextPlan) },
       });
-      if (written.count !== 1) throw new AppError("改稿确认遇到新修改，请刷新后重试。", 409);
+      if (written.count !== 1) throw new AppError("改稿确认遇到新修改，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:newEditsArrivedDuringConfirmationRefreshAndTryAgain" } });
     } else if (!queuedIds.length) {
       warnings.push("所选修改项此前已应用。");
     }

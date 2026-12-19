@@ -1,3 +1,5 @@
+import { authorText, authorFeedback, type UiFeedback } from "../../../i18n/index.ts";
+import { i18n as uiI18n } from "@/i18n";
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { buildVolumeCountGuidance, isInitializationPlaceholderVolumeWorkspace } from "@ai-novel/shared/types/volumePlanning";
@@ -79,8 +81,8 @@ interface UseNovelVolumePlanningArgs {
   setCritiqueReport: Dispatch<SetStateAction<VolumeCritiqueReport | null>>;
   setBeatSheets: Dispatch<SetStateAction<VolumeBeatSheet[]>>;
   setRebalanceDecisions: Dispatch<SetStateAction<VolumeRebalanceDecision[]>>;
-  setVolumeGenerationMessage: (value: string) => void;
-  setStructuredMessage: (value: string) => void;
+  setVolumeGenerationMessage: (value: UiFeedback) => void;
+  setStructuredMessage: (value: UiFeedback) => void;
 }
 
 export function useNovelVolumePlanning({
@@ -200,7 +202,7 @@ export function useNovelVolumePlanning({
     if (hasCharacters) {
       return true;
     }
-    return window.confirm("当前小说还没有角色。继续生成会降低后续一致性，是否继续？");
+    return window.confirm(uiI18n.t("noCharacters", { ns: "interaction" }));
   };
 
   const startStrategyGeneration = () => {
@@ -216,7 +218,7 @@ export function useNovelVolumePlanning({
 
   const startStrategyCritique = () => {
     if (!strategyPlan) {
-      setVolumeGenerationMessage("请先生成卷战略建议。");
+      setVolumeGenerationMessage(authorFeedback("strategyFirst"));
       return;
     }
     startStrategyCritiqueAction({
@@ -265,22 +267,22 @@ export function useNovelVolumePlanning({
     const targetVolume = normalizedVolumeDraft.find((volume) => volume.id === volumeId);
     const targetChapter = targetVolume?.chapters.find((chapter) => chapter.id === chapterId);
     if (!targetVolume || !targetChapter) {
-      setStructuredMessage("当前章节不存在，无法生成细化信息。");
+      setStructuredMessage(authorFeedback("chapterMissing"));
       return;
     }
     if (!findBeatSheet(beatSheets, volumeId)) {
-      setStructuredMessage("请先生成当前卷节奏板，再细化章节。");
+      setStructuredMessage(authorFeedback("beatsFirst"));
       return;
     }
     if (!ensureCharacterGuard()) {
       return;
     }
     const confirmed = window.confirm([
-      `将基于当前内容为第${targetChapter.chapterOrder}章《${targetChapter.title}》AI 修正${detailModeLabel(detailMode)}。`,
+      authorText("refineChapter", { chapter: targetChapter.chapterOrder, title: targetChapter.title, field: detailModeLabel(detailMode) }),
       hasChapterDetailDraft(targetChapter, detailMode)
-        ? "会优先沿用当前已填写结果，只修正空缺、模糊和不够可执行的部分。"
-        : "当前这块还是空白，AI 会先补出首版，再按现有标题和摘要收束。",
-      "不会改动本章标题和摘要，也不会影响其他章节。",
+        ? authorText("retainDetails")
+        : authorText("emptyDetails"),
+      authorText("retainTitle"),
     ].join("\n\n"));
     if (!confirmed) {
       return;
@@ -326,15 +328,15 @@ export function useNovelVolumePlanning({
     const targetVolume = normalizedVolumeDraft.find((volume) => volume.id === volumeId);
     const batch = resolveChapterDetailBatch(targetVolume, request);
     if (!targetVolume) {
-      setStructuredMessage("当前卷不存在，无法生成章节细化。");
+      setStructuredMessage(authorFeedback("volumeMissing"));
       return;
     }
     if (batch.targets.length === 0) {
-      setStructuredMessage(typeof request === "string" ? "当前章节不存在，无法整套生成章节细化。" : "当前范围内没有可细化章节。");
+      setStructuredMessage(typeof request === "string" ? authorFeedback("missingFullChapter") : authorFeedback("noTargets"));
       return;
     }
     if (!findBeatSheet(beatSheets, volumeId)) {
-      setStructuredMessage(batch.targets.length > 1 ? "请先生成当前卷节奏板，再做批量章节细化。" : "请先生成当前卷节奏板，再做单章整套细化。");
+      setStructuredMessage(batch.targets.length > 1 ? authorFeedback("beatsBeforeBatch") : authorFeedback("beatsBeforeFull"));
       return;
     }
     if (!ensureCharacterGuard()) {
@@ -354,7 +356,7 @@ export function useNovelVolumePlanning({
     }
     runChapterDetailBundleGeneration(
       chapterDetailFailure.targetVolumeId,
-      `从第${chapterDetailFailure.chapterOrder}章继续`,
+      authorText("resumeChapter", { order: chapterDetailFailure.chapterOrder }),
       chapterDetailFailure.targets,
     );
   };
@@ -448,12 +450,12 @@ export function useNovelVolumePlanning({
   const applyCustomVolumeCount = () => {
     const resolved = resolveCustomVolumeCountInput(customVolumeCountInput, volumeCountGuidance);
     if (!resolved.value) {
-      setVolumeGenerationMessage(resolved.message ?? "请先输入有效的固定卷数。");
+      setVolumeGenerationMessage(resolved.message ?? authorFeedback("invalidVolumes"));
       return;
     }
     setUserPreferredVolumeCount(resolved.value);
     setForceSystemRecommendedVolumeCount(false);
-    setVolumeGenerationMessage(`当前已固定为 ${resolved.value} 卷。下次生成卷战略时会严格采用这个卷数。`);
+    setVolumeGenerationMessage(authorFeedback("fixedVolumes", { total: resolved.value }));
   };
 
   const restoreSystemRecommendedVolumeCount = () => {
@@ -461,7 +463,7 @@ export function useNovelVolumePlanning({
     setCustomVolumeCountEnabled(false);
     setCustomVolumeCountInput(String(volumeCountGuidance.systemRecommendedVolumeCount));
     setForceSystemRecommendedVolumeCount(true);
-    setVolumeGenerationMessage(`已恢复系统建议卷数。下次生成卷战略时会优先采用系统建议 ${volumeCountGuidance.systemRecommendedVolumeCount} 卷。`);
+    setVolumeGenerationMessage(authorFeedback("autoVolumes", { total: volumeCountGuidance.systemRecommendedVolumeCount }));
   };
 
   const generationNotice = buildGenerationNotice(strategyPlan);

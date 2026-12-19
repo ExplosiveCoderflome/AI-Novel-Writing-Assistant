@@ -30,7 +30,7 @@ export async function resolveOpeningReferenceBrief(
 
   const meta = await novelReferenceService.getAnalysisSummaryMeta(analysisId);
   if (!meta) {
-    throw new AppError("所选参考拆书不可用，请选择已完成的拆书作品，或移除参考后继续。", 400);
+    throw new AppError("所选参考拆书不可用，请选择已完成的拆书作品，或移除参考后继续。", 400, { uiMessage: { key: "serviceErrors:chooseACompletedReferenceAnalysisOrRemoveTheUnavailableReference" } });
   }
   const closenessMode = input.referenceClosenessMode
     ?? brief.referenceClosenessMode

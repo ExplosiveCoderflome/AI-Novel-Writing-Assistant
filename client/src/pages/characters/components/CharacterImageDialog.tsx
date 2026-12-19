@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
@@ -189,7 +190,7 @@ export function CharacterImageDialog({
   const optimizeMutation = useMutation({
     mutationFn: async () => {
       if (!character) {
-        throw new Error("请先选择角色。");
+        throw createUiMessageError(authorFeedback("chooseCharacter"));
       }
       return optimizeCharacterImagePrompt({
         sceneType: "character",
@@ -207,10 +208,10 @@ export function CharacterImageDialog({
   const generateMutation = useMutation({
     mutationFn: async () => {
       if (!character) {
-        throw new Error("请先选择角色。");
+        throw createUiMessageError(authorFeedback("chooseCharacter"));
       }
       if (!imageForm.provider) {
-        throw new Error("请先在系统设置中为一个厂商填写图像模型。");
+        throw createUiMessageError(authorFeedback("imageProvider"));
       }
       return generateCharacterImages({
         sceneType: "character",

@@ -34,7 +34,7 @@ export class WorldMapLayoutEnrichmentService {
     input: { provider: LLMProvider; model: string },
   ): Promise<WorldMapLayoutEnrichmentResult> {
     if (enrichingBooks.has(novelId)) {
-      throw new AppError("本书正在规划世界地图布局，请稍候完成。", 409);
+      throw new AppError("本书正在规划世界地图布局，请稍候完成。", 409, { uiMessage: { key: "serviceErrors:theWorldMapLayoutIsBeingPlannedPleaseWait" } });
     }
     enrichingBooks.add(novelId);
     try {
@@ -67,7 +67,7 @@ export class WorldMapLayoutEnrichmentService {
       && (!terminalStatuses.includes(run.control.status)
         || (run.control.leaseExpiresAt && run.control.leaseExpiresAt > new Date()))
     ) {
-      throw new AppError("请先等待当前创作结束，再优化世界地图布局。", 409);
+      throw new AppError("请先等待当前创作结束，再优化世界地图布局。", 409, { uiMessage: { key: "serviceErrors:waitForWritingToFinishBeforeOptimizingTheMapLayout" } });
     }
 
     const libraryWorld = !novelWorld && novel.worldId
@@ -75,24 +75,24 @@ export class WorldMapLayoutEnrichmentService {
       : null;
 
     if (!novelWorld && !libraryWorld) {
-      throw new AppError("本书尚未保存世界设定，无法规划地图布局。", 409);
+      throw new AppError("本书尚未保存世界设定，无法规划地图布局。", 409, { uiMessage: { key: "serviceErrors:saveThisBooksWorldbuildingBeforePlanningAMap" } });
     }
 
     const rawStructure = novelWorld ? novelWorld.structuredDataJson : libraryWorld?.structureJson;
     if (!rawStructure?.trim()) {
-      throw new AppError("本书尚未保存结构化地点资料，请先完善世界设定。", 409);
+      throw new AppError("本书尚未保存结构化地点资料，请先完善世界设定。", 409, { uiMessage: { key: "serviceErrors:addStructuredLocationsToTheWorldBeforePlanningAMap" } });
     }
 
     let parsedRaw: unknown;
     try {
       parsedRaw = JSON.parse(rawStructure);
     } catch {
-      throw new AppError("世界结构资料读取失败，无法规划地图布局。", 422);
+      throw new AppError("世界结构资料读取失败，无法规划地图布局。", 422, { uiMessage: { key: "serviceErrors:couldntLoadTheWorldStructureToPlanTheMap" } });
     }
 
     const structure: WorldStructuredData = normalizeWorldStructuredData(parsedRaw);
     if (!structure.locations.length) {
-      throw new AppError("本书暂无可定位的地点资料。", 409);
+      throw new AppError("本书暂无可定位的地点资料。", 409, { uiMessage: { key: "serviceErrors:noLocationsCanBePlacedOnTheMapYet" } });
     }
 
     const forceNameById = new Map(structure.forces.map((force) => [force.id, force.name]));
@@ -233,7 +233,7 @@ export class WorldMapLayoutEnrichmentService {
             data: { structuredDataJson: serialized },
           });
           if (saved.count !== 1) {
-            throw new AppError("本书世界设定已被其他操作更新，请刷新后重试。", 409);
+            throw new AppError("本书世界设定已被其他操作更新，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:theBooksWorldbuildingChangedElsewhereRefreshAndTryAgain" } });
           }
         } else if (libraryWorld) {
           const saved = await tx.world.updateMany({
@@ -241,7 +241,7 @@ export class WorldMapLayoutEnrichmentService {
             data: { structureJson: serialized, version: { increment: 1 } },
           });
           if (saved.count !== 1) {
-            throw new AppError("关联世界设定已被其他操作更新，请刷新后重试。", 409);
+            throw new AppError("关联世界设定已被其他操作更新，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:theLinkedWorldChangedElsewhereRefreshAndTryAgain" } });
           }
         }
       }),

@@ -70,7 +70,7 @@ export class NovelCoreCharacterService {
 
       if (input.name !== undefined && input.name !== exists.name) {
         const book = await tx.novel.findUnique({where: {id: novelId}, select: {directorVersion: true}});
-        if (book?.directorVersion === "v2") throw new AppError("请在角色资料中通过「修改姓名」核对影响范围。", 409);
+        if (book?.directorVersion === "v2") throw new AppError("请在角色资料中通过「修改姓名」核对影响范围。", 409, { uiMessage: { key: "serviceErrors:useRenameInTheCharacterProfileToReviewWhatWill" } });
       }
       const hasStateChanged = typeof input.currentState === "string" && input.currentState !== exists.currentState;
       const hasGoalChanged = typeof input.currentGoal === "string" && input.currentGoal !== exists.currentGoal;

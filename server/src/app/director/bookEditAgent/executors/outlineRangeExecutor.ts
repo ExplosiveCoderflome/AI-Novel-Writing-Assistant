@@ -130,7 +130,7 @@ export async function applyOutlineStructureAndRangeOps(
 
   const version = await getActiveVersionRow(novelId, tx);
   if (!version) {
-    throw new AppError("当前作品尚未保存分卷章节规划，无法增删或重排章节大纲。", 409);
+    throw new AppError("当前作品尚未保存分卷章节规划，无法增删或重排章节大纲。", 409, { uiMessage: { key: "serviceErrors:saveAChapterPlanBeforeAddingRemovingOrReorderingChapter" } });
   }
 
   const [linkedChapters, preservedFieldsByPlan] = await Promise.all([
@@ -157,12 +157,13 @@ export async function applyOutlineStructureAndRangeOps(
   for (const op of rangeOps) {
     const volume = snapshot.volumes.find(v => v.id === op.volumeId);
     if (!volume) {
-      throw new AppError(`找不到第 ${op.volumeOrder} 卷，无法重排大纲。`, 409);
+      throw new AppError(`找不到第 ${op.volumeOrder} 卷，无法重排大纲。`, 409, { uiMessage: { key: "serviceErrors:cantReorderTheOutlineVolumeWasntFound", params: { value: String(op.volumeOrder) } } });
     }
     if (op.fromChapterOrder <= maxWrittenOrder || op.toChapterOrder < op.fromChapterOrder) {
       throw new AppError(
         `重排范围第 ${op.fromChapterOrder}–${op.toChapterOrder} 章包含已写正文保护区（前 ${maxWrittenOrder} 章），仅允许重排未写章节范围。`,
         409,
+        { uiMessage: { key: "serviceErrors:chaptersOverlapTheFirstProtectedChaptersOnlyUnwrittenChaptersCan", params: { value: String(op.fromChapterOrder), second: String(op.toChapterOrder), third: String(maxWrittenOrder) } } },
       );
     }
 
@@ -171,10 +172,10 @@ export async function applyOutlineStructureAndRangeOps(
       .sort((a, b) => a.chapterOrder - b.chapterOrder);
 
     if (rangeChapters.length === 0) {
-      throw new AppError(`第 ${op.volumeOrder} 卷中未找到第 ${op.fromChapterOrder}–${op.toChapterOrder} 章规划，请刷新后重试。`, 409);
+      throw new AppError(`第 ${op.volumeOrder} 卷中未找到第 ${op.fromChapterOrder}–${op.toChapterOrder} 章规划，请刷新后重试。`, 409, { uiMessage: { key: "serviceErrors:volumeHasNoPlanForChaptersRefreshAndTryAgain", params: { value: String(op.volumeOrder), second: String(op.fromChapterOrder), third: String(op.toChapterOrder) } } });
     }
     if (rangeChapters.some(ch => writtenOrders.has(ch.chapterOrder))) {
-      throw new AppError("目标重排范围内存在已写正文，受保护无法覆盖。", 409);
+      throw new AppError("目标重排范围内存在已写正文，受保护无法覆盖。", 409, { uiMessage: { key: "serviceErrors:theRangeContainsDraftedTextThatCantBeOverwritten" } });
     }
 
     const persistedPlans = await tx.volumeChapterPlan.findMany({
@@ -208,6 +209,7 @@ export async function applyOutlineStructureAndRangeOps(
       throw new AppError(
         `第 ${op.fromChapterOrder}–${op.toChapterOrder} 章大纲在生成方案后已变化，请重新生成方案后再应用。`,
         409,
+        { uiMessage: { key: "serviceErrors:theOutlineForChaptersChangedRegenerateThePlanBeforeApplying", params: { value: String(op.fromChapterOrder), second: String(op.toChapterOrder) } } },
       );
     }
 
@@ -218,7 +220,7 @@ export async function applyOutlineStructureAndRangeOps(
         const existing = rangeChapters[idx];
         const draft = op.chapters[idx];
         const locked = preservedFieldsByPlan.get(existing.id);
-        if (chapterWrites.has(existing.id)) throw new AppError(`第 ${existing.chapterOrder} 章有重复重排修改，请选择一份方案后再应用。`, 409);
+        if (chapterWrites.has(existing.id)) throw new AppError(`第 ${existing.chapterOrder} 章有重复重排修改，请选择一份方案后再应用。`, 409, { uiMessage: { key: "serviceErrors:multipleReorderEditsAffectChapterChooseOnePlan", params: { value: String(existing.chapterOrder) } } });
         const row = byPlanId.get(existing.id);
         const data: Partial<RangePlanFields> = {};
         if (!locked?.has("title")) data.title = draft.title.trim();
@@ -269,7 +271,7 @@ export async function applyOutlineStructureAndRangeOps(
   for (const op of orderedStructureOps) {
     const volume = snapshot.volumes.find(v => v.id === op.volumeId);
     if (!volume) {
-      throw new AppError(`找不到第 ${op.volumeOrder} 卷，无法调整章节结构。`, 409);
+      throw new AppError(`找不到第 ${op.volumeOrder} 卷，无法调整章节结构。`, 409, { uiMessage: { key: "serviceErrors:cantRestructureChaptersVolumeWasntFound", params: { value: String(op.volumeOrder) } } });
     }
 
     if (op.action === "insert") {
@@ -281,6 +283,7 @@ export async function applyOutlineStructureAndRangeOps(
         throw new AppError(
           `不能在第 ${op.chapterOrder} 章位置插入新章：前 ${maxWrittenOrder} 章已有已写正文，为保护已写章节顺序，仅允许在已写章节之后插入。`,
           409,
+          { uiMessage: { key: "serviceErrors:cantInsertAtChapterInsertOnlyAfterTheFirstChapters", params: { value: String(op.chapterOrder), second: String(maxWrittenOrder) } } },
         );
       }
       const insertIndex = volume.chapters.findIndex(ch => ch.chapterOrder >= adjustedOrder);
@@ -304,14 +307,14 @@ export async function applyOutlineStructureAndRangeOps(
         (op.planId ? ch.id === op.planId : ch.chapterOrder === op.chapterOrder),
       );
       if (targetIndex === -1) {
-        throw new AppError(`找不到待删除的第 ${op.chapterOrder} 章未写大纲，请刷新后重试。`, 409);
+        throw new AppError(`找不到待删除的第 ${op.chapterOrder} 章未写大纲，请刷新后重试。`, 409, { uiMessage: { key: "serviceErrors:theUnwrittenOutlineForChapterCantBeFoundForDeletion", params: { value: String(op.chapterOrder) } } });
       }
       const target = volume.chapters[targetIndex];
       if (target.chapterOrder <= maxWrittenOrder || writtenOrders.has(target.chapterOrder)) {
-        throw new AppError(`第 ${target.chapterOrder} 章已写出正文或位于已写章节之前，受保护无法删除。`, 409);
+        throw new AppError(`第 ${target.chapterOrder} 章已写出正文或位于已写章节之前，受保护无法删除。`, 409, { uiMessage: { key: "serviceErrors:chapterContainsTextOrPrecedesADraftedChapterAndCant", params: { value: String(target.chapterOrder) } } });
       }
       if (op.before !== undefined && target.title.trim() !== op.before.trim()) {
-        throw new AppError(`第 ${target.chapterOrder} 章大纲在生成方案后已变化，请重新生成方案后再应用。`, 409);
+        throw new AppError(`第 ${target.chapterOrder} 章大纲在生成方案后已变化，请重新生成方案后再应用。`, 409, { uiMessage: { key: "serviceErrors:theOutlineForChapterChangedRegenerateThePlanBeforeApplying", params: { value: String(target.chapterOrder) } } });
       }
       volume.chapters.splice(targetIndex, 1);
       renumberUnwrittenTail(snapshot, maxWrittenOrder);
@@ -347,7 +350,7 @@ export async function applyOutlineStructureAndRangeOps(
     data: { contentJson: JSON.stringify(snapshot) },
   });
   if (savedVersion.count !== 1) {
-    throw new AppError("分卷规划版本在保存时发生变化，请刷新后重试。", 409);
+    throw new AppError("分卷规划版本在保存时发生变化，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:theVolumePlanVersionChangedWhileSavingRefreshAndTry" } });
   }
 
   try {
@@ -361,7 +364,7 @@ export async function applyOutlineStructureAndRangeOps(
           where: { id, volumeId: row.volumeId, volume: { novelId }, ...expected },
           data,
         });
-        if (saved.count !== 1) throw new AppError(`第 ${row.chapterOrder} 章大纲在保存时有变化，请刷新后重试。`, 409);
+        if (saved.count !== 1) throw new AppError(`第 ${row.chapterOrder} 章大纲在保存时有变化，请刷新后重试。`, 409, { uiMessage: { key: "serviceErrors:theOutlineForChapterChangedWhileSavingRefreshAndTry", params: { value: String(row.chapterOrder) } } });
       }
     }
   } catch (error) {

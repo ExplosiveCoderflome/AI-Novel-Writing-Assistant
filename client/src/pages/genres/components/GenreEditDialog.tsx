@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../../i18n/index.ts";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -50,7 +51,7 @@ export default function GenreEditDialog({
   const updateMutation = useMutation({
     mutationFn: () => {
       if (!genre) {
-        throw new Error("题材基底不存在。");
+        throw createUiMessageError(authorFeedback("genreMissing"));
       }
       return updateGenre(genre.id, {
         name: name.trim(),
@@ -60,7 +61,7 @@ export default function GenreEditDialog({
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.genres.all });
-      toast.success("题材基底已更新。");
+      toast.success(uiI18n.t("genreUpdated", { ns: "interaction" }));
       onOpenChange(false);
     },
   });

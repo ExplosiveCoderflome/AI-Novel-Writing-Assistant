@@ -8,32 +8,32 @@ import type {
   BookEditSuggestedAction,
   BookEditWrittenChapterImpact,
 } from "@ai-novel/shared/types/director/bookEditAgent";
-import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { Button } from "@/components/ui/button";
 
-function scopeClassLabel(scopeClass: BookEditScopeClass, isEn: boolean): string {
+function scopeClassLabel(scopeClass: BookEditScopeClass): string {
   switch (scopeClass) {
     case "author_explicit":
-      return isEn ? "Your request" : "作者明确要求";
+      return uiI18n.t("yourRequest", { ns: "interaction" });
     case "ai_provisional":
-      return isEn ? "AI suggestion" : "AI 暂定衔接";
+      return uiI18n.t("aiSuggestion", { ns: "interaction" });
     case "opening_local":
-      return isEn ? "Opening / local" : "开篇局部";
+      return uiI18n.t("openingLocal", { ns: "interaction" });
     case "book_boundary":
-      return isEn ? "Book boundary" : "全书边界";
+      return uiI18n.t("bookBoundary", { ns: "interaction" });
   }
 }
 
-function recommendedActionLabel(action: BookEditRecommendedAction, isEn: boolean): string {
+function recommendedActionLabel(action: BookEditRecommendedAction): string {
   switch (action) {
     case "apply":
-      return isEn ? "Recommended" : "推荐采纳";
+      return uiI18n.t("recommendedAction", { ns: "interaction" });
     case "optional":
-      return isEn ? "Optional" : "可选调整";
+      return uiI18n.t("optional", { ns: "interaction" });
     case "preserve":
-      return isEn ? "Keep as is" : "建议保留";
+      return uiI18n.t("keepUnchanged", { ns: "interaction" });
     case "review_prose":
-      return isEn ? "Review prose" : "仅核对正文";
+      return uiI18n.t("reviewProse", { ns: "interaction" });
   }
 }
 
@@ -180,8 +180,7 @@ export function BookEditPlanCard({
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => void;
   canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
 }) {
-  useUiTranslation("directorNext");
-  const isEn = getLocale().startsWith("en");
+  useUiTranslation(["directorNext", "interaction"]);
   const appliedSet = useMemo(() => new Set(plan.appliedOperationIds), [plan.appliedOperationIds]);
   const operations = restrictToReplan && replanPlanId
     ? plan.operations.filter(op => op.targetType === "chapter_plan" && op.planId === replanPlanId)
@@ -307,13 +306,13 @@ export function BookEditPlanCard({
         <section className="space-y-2 rounded-lg bg-emerald-500/[0.06] px-4 py-3 text-xs">
           <div className="flex items-center gap-1.5 font-medium text-emerald-900 dark:text-emerald-200">
             <ShieldCheck className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-            <span>{isEn ? "Kept unchanged in this plan" : "本次保留不变的内容"}</span>
+            <span>{uiI18n.t("keptInPlan", { ns: "interaction" })}</span>
           </div>
           <ul className="space-y-1.5 text-muted-foreground">
             {preservedSummary.map((entry, idx) => (
               <li key={`${entry.scope}-${idx}`} className="leading-5">
                 <span className="font-medium text-foreground">{entry.scope}：</span>
-                <span>{entry.items.join(isEn ? "; " : "；")}</span>
+                <span>{entry.items.join(uiI18n.t("separator", { ns: "interaction" }))}</span>
                 {entry.basis ? <span className="ml-1 text-[11px] opacity-80">（{entry.basis}）</span> : null}
               </li>
             ))}
@@ -337,7 +336,7 @@ export function BookEditPlanCard({
                     onClick={() => replaceSelection(new Set(recommendedSelectableIds))}
                     className="rounded-md px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
                   >
-                    {isEn ? "Recommended" : "采用推荐方案"}
+                    {uiI18n.t("chooseRecommended", { ns: "interaction" })}
                   </button>
                   <button
                     type="button"
@@ -345,7 +344,7 @@ export function BookEditPlanCard({
                     onClick={() => replaceSelection(new Set(selectableOps.map(op => op.id)))}
                     className="rounded-md px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-background/70 hover:text-foreground"
                   >
-                    {isEn ? "Select all" : "全选"}
+                    {uiI18n.t("selectAll", { ns: "interaction" })}
                   </button>
                   <button
                     type="button"
@@ -353,7 +352,7 @@ export function BookEditPlanCard({
                     onClick={() => replaceSelection(new Set())}
                     className="rounded-md px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-background/70 hover:text-foreground"
                   >
-                    {isEn ? "Clear" : "取消勾选"}
+                    {uiI18n.t("clear", { ns: "interaction" })}
                   </button>
                 </>
               ) : null}
@@ -389,7 +388,7 @@ export function BookEditPlanCard({
                         <span className="font-medium text-foreground">{heading.title}</span>
                         {op.scopeClass ? (
                           <span className="rounded bg-background/80 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                            {scopeClassLabel(op.scopeClass, isEn)}
+                            {scopeClassLabel(op.scopeClass)}
                           </span>
                         ) : null}
                         {op.recommendedAction && !isApplied ? (
@@ -402,7 +401,7 @@ export function BookEditPlanCard({
                                   : "bg-background/80 text-muted-foreground"
                             }`}
                           >
-                            {recommendedActionLabel(op.recommendedAction, isEn)}
+                            {recommendedActionLabel(op.recommendedAction)}
                           </span>
                         ) : null}
                         {isApplied ? (
@@ -455,7 +454,7 @@ export function BookEditPlanCard({
                                       {idx + 1}. {stage.name}
                                       {stage.stageScope ? (
                                         <span className="ml-1.5 font-normal text-muted-foreground">
-                                          {isEn ? `(${stage.stageScope})` : `（${stage.stageScope}）`}
+                                          {uiI18n.t("stageScope", { ns: "interaction", scope: stage.stageScope })}
                                         </span>
                                       ) : null}
                                     </p>
@@ -617,27 +616,27 @@ export function BookEditPlanCard({
                         <div className="space-y-1 text-[11.5px] leading-5 text-muted-foreground">
                           {op.impactBasis ? (
                             <p>
-                              <span className="font-medium text-foreground/80">{isEn ? "Impact basis: " : "影响依据："}</span>
+                              <span className="font-medium text-foreground/80">{uiI18n.t("impactBasis", { ns: "interaction" })}</span>
                               {op.impactBasis}
                             </p>
                           ) : null}
                           {op.preservedItems && op.preservedItems.length > 0 ? (
                             <p>
-                              <span className="font-medium text-foreground/80">{isEn ? "Preserved: " : "保留项："}</span>
-                              {op.preservedItems.join(isEn ? "; " : "；")}
+                              <span className="font-medium text-foreground/80">{uiI18n.t("preserved", { ns: "interaction" })}</span>
+                              {op.preservedItems.join(uiI18n.t("separator", { ns: "interaction" }))}
                             </p>
                           ) : null}
                           {op.dependsOn && op.dependsOn.length > 0 ? (
                             <p className="flex flex-wrap items-center gap-1">
                               <Link2 className="size-3 shrink-0" aria-hidden="true" />
-                              <span className="font-medium text-foreground/80">{isEn ? "Depends on: " : "依赖前置："}</span>
+                              <span className="font-medium text-foreground/80">{uiI18n.t("depends", { ns: "interaction" })}</span>
                               <span>
                                 {op.dependsOn
                                   .map(depId => {
                                     const dep = opById.get(depId);
                                     return dep ? operationHeading(dep).title : depId;
                                   })
-                                  .join(isEn ? ", " : "、")}
+                                  .join(uiI18n.t("listSeparator", { ns: "interaction" }))}
                               </span>
                             </p>
                           ) : null}
@@ -654,7 +653,7 @@ export function BookEditPlanCard({
             <div className="space-y-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-950 dark:text-amber-100">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium">
-                  {isEn ? "Selected edits have missing upstream dependencies" : "当前勾选存在未选中的前置依赖"}
+                  {uiI18n.t("missingDependencies", { ns: "interaction" })}
                 </span>
                 <Button
                   type="button"
@@ -663,15 +662,13 @@ export function BookEditPlanCard({
                   className="h-6 px-2 text-[11px]"
                   onClick={includeMissingDependencies}
                 >
-                  {isEn ? "Include upstream edits" : "一并补选前置项"}
+                  {uiI18n.t("includeUpstream", { ns: "interaction" })}
                 </Button>
               </div>
               <ul className="space-y-1 text-[11.5px] leading-5">
                 {selectionDependencyGaps.map(({ op, missingOps }) => (
                   <li key={op.id}>
-                    {isEn
-                      ? `“${operationHeading(op).title}” relies on ${missingOps.map(m => operationHeading(m).title).join(", ")}.`
-                      : `「${operationHeading(op).title}」依赖未勾选的前置项：${missingOps.map(m => operationHeading(m).title).join("、")}。`}
+                    {uiI18n.t("dependencyNote", { ns: "interaction", title: operationHeading(op).title, items: missingOps.map(m => operationHeading(m).title).join(uiI18n.t("listSeparator", { ns: "interaction" })) })}
                   </li>
                 ))}
               </ul>
@@ -683,9 +680,7 @@ export function BookEditPlanCard({
                   className="rounded border-amber-500/50"
                 />
                 <span>
-                  {isEn
-                    ? "I understand upstream edits are excluded and still want to apply only the selected items."
-                    : "我已知晓缺少前置项，仍仅应用当前勾选项。"}
+                  {uiI18n.t("acknowledge", { ns: "interaction" })}
                 </span>
               </label>
             </div>
@@ -697,8 +692,8 @@ export function BookEditPlanCard({
                 <p key={`${warning.operationId}-${idx}`} className="leading-5">
                   <span className="font-medium text-foreground">
                     {warning.status === "ready_after_partial_apply"
-                      ? (isEn ? "Ready: " : "可继续应用：")
-                      : (isEn ? "Dependency note: " : "依赖提示：")}
+                      ? (uiI18n.t("ready", { ns: "interaction" }))
+                      : (uiI18n.t("dependency", { ns: "interaction" }))}
                   </span>
                   {warning.message}
                   {warning.suggestedFix ? ` ${warning.suggestedFix}` : ""}

@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../../../i18n/index.ts";
 import type { DirectorCommandResultResponse } from "@ai-novel/shared/types/directorRuntime";
 
 export async function waitForCandidateResult<T extends {batch: unknown}>(
@@ -20,22 +21,22 @@ export async function waitForCandidateResult<T extends {batch: unknown}>(
       continue;
     }
     signal.throwIfAborted();
-    if (!command) throw new Error("未找到这次开书操作，请重新打开开书页查看进度。");
+    if (!command) throw createUiMessageError(authorFeedback("openingMissing"));
     switch (command.status) {
       case "failed":
       case "cancelled":
       case "stale":
-        throw new Error(command.errorMessage || "这次开书操作已停止，请在开书页查看详情。");
+        throw (command.errorMessage ? new Error(command.errorMessage) : createUiMessageError(authorFeedback("openingStopped")));
       case "succeeded":
         if (command.result?.batch) return command.result;
-        throw new Error("开书操作已结束，未返回候选方案，请重新打开开书页查看结果。");
+        throw createUiMessageError(authorFeedback("openingEmpty"));
       case "queued":
       case "leased":
       case "running":
         await wait();
         break;
       default:
-        throw new Error("无法识别开书进度，请重新打开开书页。");
+        throw createUiMessageError(authorFeedback("openingUnknown"));
     }
   }
 }

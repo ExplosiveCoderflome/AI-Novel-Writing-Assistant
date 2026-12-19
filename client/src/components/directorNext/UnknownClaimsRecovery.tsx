@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {useState} from "react";
@@ -16,7 +17,7 @@ export default function UnknownClaimsRecovery({claims, runId, novelId, expectedV
   const [deferred, setDeferred] = useState(false);
   const queries = useQueryClient();
   const mutation = useMutation({mutationFn: () => {
-    if (!checked) throw new Error("请先打开本章检查正文，再确认重新执行。");
+    if (!checked) throw createUiMessageError(authorFeedback("checkChapter"));
     return submitDirectorCommand({type: "resume", runId, expectedVersion, idempotencyKey: commandKey,
       resolveUnknownClaims: {chapterId: claims.chapterId}});
   }, onSuccess: async () => {

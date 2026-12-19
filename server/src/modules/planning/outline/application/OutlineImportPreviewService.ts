@@ -43,19 +43,19 @@ function mapImportPromptFailure(error: unknown, chunkIndex: number, chunkCount: 
   const signals = `${chain.messages.join(" ")} ${chain.codes.join(" ")} ${chain.names.join(" ")}`;
 
   if (evidence?.failureReason === "timeout" || /timed?\s*out|timeout|ETIMEDOUT|ESOCKETTIMEDOUT/i.test(signals)) {
-    return new AppError(`大纲导入解析${part}等待模型响应超时，请重试或缩短文本后再试。`, 504);
+    return new AppError(`大纲导入解析${part}等待模型响应超时，请重试或缩短文本后再试。`, 504, { uiMessage: { key: "serviceErrors:outlineImportTimedOutWaitingForTheModelTryAgain", params: { value: String(part) } } });
   }
   if (category === "transport_error" || evidence?.failureReason === "network"
     || /connection|fetch failed|ECONNRESET|ENOTFOUND|EAI_AGAIN|socket hang up|tls|transport/i.test(signals)) {
-    return new AppError(`大纲导入解析${part}连接模型服务失败，请检查网络或稍后重试。`, 502);
+    return new AppError(`大纲导入解析${part}连接模型服务失败，请检查网络或稍后重试。`, 502, { uiMessage: { key: "serviceErrors:outlineImportCouldntConnectToTheModelCheckYourConnection", params: { value: String(part) } } });
   }
   if (category === "model_unavailable") {
-    return new AppError(`大纲导入解析${part}所用模型暂不可用或额度不足，请检查模型设置后重试。`, 502);
+    return new AppError(`大纲导入解析${part}所用模型暂不可用或额度不足，请检查模型设置后重试。`, 502, { uiMessage: { key: "serviceErrors:theModelForOutlineImportIsUnavailableOrOutOf", params: { value: String(part) } } });
   }
   if (category || /schema|json|parse|structured output|结构化输出|格式校验/i.test(signals)) {
-    return new AppError(`大纲导入解析${part}未能生成有效的结构化结果，请检查文本内容或更换模型后重试。`, 400);
+    return new AppError(`大纲导入解析${part}未能生成有效的结构化结果，请检查文本内容或更换模型后重试。`, 400, { uiMessage: { key: "serviceErrors:outlineImportReturnedInvalidStructuredDataCheckTheTextOr", params: { value: String(part) } } });
   }
-  return new AppError(`大纲导入解析${part}失败，请稍后重试。`, 500);
+  return new AppError(`大纲导入解析${part}失败，请稍后重试。`, 500, { uiMessage: { key: "serviceErrors:outlineImportFailedTryAgainLater", params: { value: String(part) } } });
 }
 
 interface ImportNode {
@@ -121,7 +121,7 @@ export class OutlineImportPreviewService {
       return await this.previewInternal(userId, title, text, format);
     } catch (error) {
       if (error instanceof AppError || isRequestBodyTooLarge(error)) throw error;
-      throw new AppError("大纲导入预览失败，请检查文本格式或稍后重试。", 500);
+      throw new AppError("大纲导入预览失败，请检查文本格式或稍后重试。", 500, { uiMessage: { key: "serviceErrors:couldntPreviewTheImportedOutlineCheckTheFormatOrTry" } });
     }
   }
 
@@ -211,7 +211,7 @@ export class OutlineImportPreviewService {
     try {
       validateOutlineDocument(document);
     } catch {
-      throw new AppError("导入解析结果未能组成有效的大纲文档，请调整原文的卷章层级后重试。", 400);
+      throw new AppError("导入解析结果未能组成有效的大纲文档，请调整原文的卷章层级后重试。", 400, { uiMessage: { key: "serviceErrors:theImportedOutlineIsInvalidCheckTheVolumeAndChapter" } });
     }
 
     const token = randomUUID();
@@ -230,7 +230,7 @@ export class OutlineImportPreviewService {
         return await this.repository.saveImport(target.projectId, target.expectedVersion, document, preview.sourceText);
       } catch (error) {
         if (error instanceof Error && error.message === "OUTLINE_VERSION_CONFLICT") {
-          throw new AppError("大纲已被其他操作更新，请重新加载后再保存", 409);
+          throw new AppError("大纲已被其他操作更新，请重新加载后再保存", 409, { uiMessage: { key: "serviceErrors:theOutlineChangedElsewhereReloadItBeforeSaving" } });
         }
         throw error;
       }

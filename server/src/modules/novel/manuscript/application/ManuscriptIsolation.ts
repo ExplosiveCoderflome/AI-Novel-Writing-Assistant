@@ -11,13 +11,13 @@ export async function isManuscriptNovel(db: ManuscriptIsolationDb, novelId: stri
 
 export async function rejectLegacyManuscriptWrite(db: ManuscriptIsolationDb, novelId: string): Promise<void> {
   if (await isManuscriptNovel(db, novelId)) {
-    throw new AppError("请在原稿修订工作区处理章节，旧创作入口不会覆盖导入正文。", 409);
+    throw new AppError("请在原稿修订工作区处理章节，旧创作入口不会覆盖导入正文。", 409, { uiMessage: { key: "serviceErrors:useTheRevisionWorkspaceForImportedChaptersThePreviousWriting" } });
   }
 }
 
 export async function rejectManuscriptDirectorEntry(db: ManuscriptIsolationDb, novelId: string): Promise<void> {
   if (await isManuscriptNovel(db, novelId)) {
-    throw new AppError("导入原稿请在原稿修订工作区中调整章节，导演创作不会改写导入正文。", 409);
+    throw new AppError("导入原稿请在原稿修订工作区中调整章节，导演创作不会改写导入正文。", 409, { uiMessage: { key: "serviceErrors:editImportedChaptersInTheRevisionWorkspaceTheDirectorWont" } });
   }
 }
 

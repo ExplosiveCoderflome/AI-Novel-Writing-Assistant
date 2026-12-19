@@ -13,15 +13,15 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { AUTO_DIRECTOR_MOBILE_CLASSES } from "@/mobile/autoDirector";
 
-function formatBaseline(value: string | null | undefined): string {
+function formatBaseline(value: string | null | undefined, emptyLabel: string): string {
   if (!value) {
-    return "未建立";
+    return emptyLabel;
   }
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return date.toLocaleString();
+  return date.toLocaleString(uiI18n.resolvedLanguage);
 }
 
 export function AutoDirectorPendingReviewAutoPromotionCard(props: {
@@ -43,8 +43,8 @@ export function AutoDirectorPendingReviewAutoPromotionCard(props: {
   const [acknowledgedRisks, setAcknowledgedRisks] = useState(false);
   const [confirmationText, setConfirmationText] = useState("");
   const enabled = Boolean(settings?.enabled);
-  const acknowledgementText = settings?.acknowledgementText ?? "我已了解自动放行风险";
-  const baselineLabel = useMemo(() => formatBaseline(settings?.baselineAt), [settings?.baselineAt, uiI18n.resolvedLanguage]);
+  const acknowledgementText = settings?.acknowledgementText ?? uiI18n.t("automaticAcceptanceAcknowledgementText", {ns: "settingsPages"});
+  const baselineLabel = useMemo(() => formatBaseline(settings?.baselineAt, uiI18n.t("notEstablished", {ns: "settingsPages"})), [settings?.baselineAt, uiI18n.resolvedLanguage]);
   const canConfirm = acknowledgedRisks && confirmationText.trim() === acknowledgementText && !isSaving;
 
   const resetDialog = () => {

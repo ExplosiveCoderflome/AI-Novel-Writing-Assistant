@@ -183,7 +183,7 @@ export class DramaCharacterImageService {
       where: { id: characterId },
     });
     if (!character) {
-      throw new AppError(`未找到短剧角色：${characterId}`, 404);
+      throw new AppError(`未找到短剧角色：${characterId}`, 404, { uiMessage: { key: "serviceErrors:dramaCharacterNotFound", params: { value: String(characterId) } } });
     }
 
     const prompt = buildCharacterSheetPrompt(character);
@@ -308,7 +308,7 @@ export class DramaCharacterImageService {
       select: { portraitData: true, threeViewData: true },
     });
     if (!character) {
-      throw new AppError(`未找到短剧角色：${characterId}`, 404);
+      throw new AppError(`未找到短剧角色：${characterId}`, 404, { uiMessage: { key: "serviceErrors:dramaCharacterNotFound", params: { value: String(characterId) } } });
     }
 
     const portrait: PortraitData = character.portraitData

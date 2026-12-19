@@ -1,3 +1,5 @@
+import { i18n, type UiLocale } from "../../../../i18n/index.ts";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import {
   MAX_BOOK_DEFAULT_CHAPTER_LENGTH,
   MIN_BOOK_DEFAULT_CHAPTER_LENGTH,
@@ -41,6 +43,7 @@ export function resolveBookOverviewIntegerPatch(
 }
 
 export interface BookOverviewHeaderInput {
+  writingLanguage?: WritingLanguage | null;
   genreName?: string | null;
   primaryStoryModeName?: string | null;
   secondaryStoryModeName?: string | null;
@@ -67,55 +70,46 @@ export function computeEstimatedTotalWords(
 
 export function formatEstimatedTotalWords(
   totalWords: number | null,
-  locale: "zh-CN" | "en",
+  locale: UiLocale,
+  writingLanguage?: WritingLanguage | null,
 ): string | null {
   if (totalWords == null || totalWords <= 0) return null;
-  if (locale === "zh-CN") {
-    if (totalWords >= 10_000) {
-      const wan = totalWords / 10_000;
-      const formatted = wan >= 100
-        ? String(Math.round(wan))
-        : (Number.isInteger(wan) ? String(wan) : wan.toFixed(1).replace(/\.0$/, ""));
-      return `约 ${formatted} 万字`;
-    }
-    return `约 ${totalWords.toLocaleString("zh-CN")} 字`;
+  const t = i18n.getFixedT(locale, "directorNext");
+  if (writingLanguage === "en") return t("lengthSummary.words", { count: totalWords });
+  if (locale === "zh-CN" && totalWords >= 10_000) {
+    const wan = totalWords / 10_000;
+    return t("lengthSummary.wan", { value: Number(wan.toFixed(wan >= 100 ? 0 : 1)) });
   }
-  return `~${totalWords.toLocaleString("en-US")} words`;
+  return t("lengthSummary.characters", { count: totalWords });
+}
+
+export function formatChapterTarget(count: number, locale: UiLocale, writingLanguage?: WritingLanguage | null) {
+  const t = i18n.getFixedT(locale, "directorNext");
+  return writingLanguage === "en"
+    ? t("lengthSummary.wordsPerChapter", { count })
+    : t("lengthSummary.charactersPerChapter", { count });
 }
 
 export function formatBookHeaderSummary(
   novel: BookOverviewHeaderInput | null | undefined,
-  locale: "zh-CN" | "en",
+  locale: UiLocale,
 ): string | null {
   if (!novel) return null;
   const parts: string[] = [];
-  if (novel.genreName?.trim()) {
-    parts.push(novel.genreName.trim());
-  }
+  if (novel.genreName?.trim()) parts.push(novel.genreName.trim());
   const modes = [novel.primaryStoryModeName?.trim(), novel.secondaryStoryModeName?.trim()].filter(Boolean);
-  if (modes.length > 0) {
-    parts.push(modes.join(" / "));
+  if (modes.length) parts.push(modes.join(" / "));
+  const { estimatedChapterCount, defaultChapterLength, writingLanguage } = novel;
+  if (estimatedChapterCount && estimatedChapterCount > 0) {
+    parts.push(i18n.t("lengthSummary.chapters", { ns: "directorNext", lng: locale, count: estimatedChapterCount }));
   }
-  if (typeof novel.estimatedChapterCount === "number" && novel.estimatedChapterCount > 0) {
-    parts.push(
-      locale === "en"
-        ? `${novel.estimatedChapterCount.toLocaleString("en-US")} chapters`
-        : `${novel.estimatedChapterCount.toLocaleString("zh-CN")} 章`,
-    );
+  if (defaultChapterLength && defaultChapterLength > 0) {
+    parts.push(formatChapterTarget(defaultChapterLength, locale, writingLanguage));
   }
-  if (typeof novel.defaultChapterLength === "number" && novel.defaultChapterLength > 0) {
-    parts.push(
-      locale === "en"
-        ? `~${novel.defaultChapterLength.toLocaleString("en-US")} words/ch`
-        : `每章约 ${novel.defaultChapterLength.toLocaleString("zh-CN")} 字`,
-    );
-  }
-  const totalWords = computeEstimatedTotalWords(novel.estimatedChapterCount, novel.defaultChapterLength);
-  const formattedTotal = formatEstimatedTotalWords(totalWords, locale);
-  if (formattedTotal) {
-    parts.push(formattedTotal);
-  }
-  return parts.length > 0 ? parts.join(" · ") : null;
+  const total = computeEstimatedTotalWords(estimatedChapterCount, defaultChapterLength);
+  const formatted = formatEstimatedTotalWords(total, locale, writingLanguage);
+  if (formatted) parts.push(formatted);
+  return parts.length ? parts.join(" · ") : null;
 }
 
 /**

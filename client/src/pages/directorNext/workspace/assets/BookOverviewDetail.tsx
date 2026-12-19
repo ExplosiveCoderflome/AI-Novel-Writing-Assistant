@@ -12,7 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
-import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
 import type { WorkspaceBook } from "../model";
 import {
@@ -20,6 +20,7 @@ import {
   BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS,
   computeEstimatedTotalWords,
   formatEstimatedTotalWords,
+  formatChapterTarget,
   resolveBookOverviewIntegerPatch,
   resolveCurrentRoadmapStageIndex,
 } from "./bookOverviewSummary";
@@ -151,7 +152,7 @@ export function BookOverviewDetail({
   );
   const volumeCount = novel.volumeCount ?? materials.volumeCount ?? book.planning?.volumes.length ?? 0;
   const totalWords = computeEstimatedTotalWords(novel.estimatedChapterCount, novel.defaultChapterLength);
-  const totalWordsText = formatEstimatedTotalWords(totalWords, locale);
+  const totalWordsText = formatEstimatedTotalWords(totalWords, locale, novel.writingLanguage);
   const roadmap = materials.roadmap ?? null;
   const currentStageIndex = resolveCurrentRoadmapStageIndex(roadmap, {
     writtenChapterCount,
@@ -443,17 +444,17 @@ export function BookOverviewDetail({
               <MetaCell
                 label={uiI18n.t("bookOverview.fieldEstimatedChapters", { ns: "directorNext" })}
                 value={novel.estimatedChapterCount
-                  ? uiI18n.t("bookOverview.chaptersUnit", { ns: "directorNext", count: novel.estimatedChapterCount })
+                  ? uiI18n.t("lengthSummary.chapters", { ns: "directorNext", count: novel.estimatedChapterCount })
                   : uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" })}
               />
               <MetaCell
                 label={uiI18n.t("bookOverview.fieldChapterLength", { ns: "directorNext" })}
                 value={novel.defaultChapterLength
-                  ? uiI18n.t("bookOverview.wordsPerChapter", { ns: "directorNext", words: formatNumber(novel.defaultChapterLength) })
+                  ? formatChapterTarget(novel.defaultChapterLength, locale, novel.writingLanguage)
                   : uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" })}
               />
               <MetaCell
-                label={uiI18n.t("bookOverview.fieldEstimatedTotalWords", { ns: "directorNext" })}
+                label={uiI18n.t("lengthSummary.total", { ns: "directorNext" })}
                 value={totalWordsText || uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" })}
               />
               <MetaCell

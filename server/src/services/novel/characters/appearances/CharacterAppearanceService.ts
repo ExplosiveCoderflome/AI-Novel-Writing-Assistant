@@ -51,19 +51,19 @@ export class CharacterAppearanceService {
         await writeCharacterAppearances(tx, input);
         return;
       }
-      if (!input.directorRunId) throw new AppError("角色出场回填缺少本次创作归属。", 409);
+      if (!input.directorRunId) throw new AppError("角色出场回填缺少本次创作归属。", 409, { uiMessage: { key: "serviceErrors:characterAppearancesLackALinkToThisRun" } });
       const run = await tx.directorNextRun.findFirst({where: {id: input.directorRunId, novelId: input.novelId}});
-      if (!run) throw new AppError("角色出场记录不属于本次创作。", 409);
+      if (!run) throw new AppError("角色出场记录不属于本次创作。", 409, { uiMessage: { key: "serviceErrors:theAppearanceRecordDoesntBelongToThisRun" } });
       const epoch = readRunExecutionEpoch(run.contractJson);
       const lock = await tx.novel.updateMany({where: {id: input.novelId, directorEpoch: epoch}, data: {directorEpoch: {increment: 0}}});
-      if (!lock.count) throw new AppError("本书创作归属已变化。", 409);
+      if (!lock.count) throw new AppError("本书创作归属已变化。", 409, { uiMessage: { key: "serviceErrors:theRunAssignmentForThisBookChanged" } });
       await assertNovelDirectorVersion(input.novelId, "v2", epoch, tx);
       const current = await tx.directorNextRun.findFirst({where: {novelId: input.novelId}, orderBy: [{createdAt:"desc"},{id:"desc"}], select:{id:true}});
-      if (current?.id !== run.id) throw new AppError("本次创作已被后续批次替换，不能回填角色出场记录。", 409);
+      if (current?.id !== run.id) throw new AppError("本次创作已被后续批次替换，不能回填角色出场记录。", 409, { uiMessage: { key: "serviceErrors:aLaterBatchReplacedThisRunCharacterAppearancesCantBe" } });
       const control = await tx.directorNextRunControl.findUnique({where: {runId: run.id}});
-      if (!control || !["queued", "running"].includes(control.status)) throw new AppError("本次创作已停止，不能回填角色出场记录。", 409);
+      if (!control || !["queued", "running"].includes(control.status)) throw new AppError("本次创作已停止，不能回填角色出场记录。", 409, { uiMessage: { key: "serviceErrors:thisRunStoppedCharacterAppearancesCantBeUpdated" } });
       const active = await tx.directorNextRunControl.updateMany({where: {runId: run.id, status: control.status, version: control.version}, data: {version: {increment: 0}}});
-      if (!active.count) throw new AppError("本次创作状态已变化。", 409);
+      if (!active.count) throw new AppError("本次创作状态已变化。", 409, { uiMessage: { key: "serviceErrors:theWritingRunStatusChanged" } });
       await writeCharacterAppearances(tx, input);
     }), {label: "director_v2.character_appearances"});
   }
@@ -71,7 +71,7 @@ export class CharacterAppearanceService {
   async read(novelId: string, characterId: string): Promise<DirectorCharacterAppearances> {
     await assertNovelDirectorVersion(novelId, "v2");
     const character = await prisma.character.findFirst({where: {id: characterId, novelId}, select: {id: true, name: true, aliasesJson: true}});
-    if (!character) throw new AppError("本书没有这个角色。", 404);
+    if (!character) throw new AppError("本书没有这个角色。", 404, { uiMessage: { key: "serviceErrors:thisCharacterIsntInTheBook" } });
     const chapters = await this.readChapters(novelId, [character]);
     return {novelId, characterId, chapters: chapters.map(({plannedCharacterIds, ...chapter}) => ({
       ...chapter, planned: plannedCharacterIds.includes(characterId),

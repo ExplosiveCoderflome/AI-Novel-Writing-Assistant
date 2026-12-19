@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "../middleware/errorHandler";
 import { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages";
@@ -146,7 +147,7 @@ router.post("/", validate({ body: chatSchema }), async (req, res, next) => {
       } catch (error) {
         writeSSEFrame(res, {
           type: "error",
-          error: error instanceof Error ? error.message : "Agent run failed.",
+          ...publicErrorMessage(error, "Agent run failed.", "serviceErrors:agentRun"),
         });
       } finally {
         disposeHeartbeat();
@@ -302,7 +303,7 @@ router.post("/", validate({ body: chatSchema }), async (req, res, next) => {
     } catch (error) {
       writeSSEFrame(res, {
         type: "error",
-        error: error instanceof Error ? error.message : "对话流式生成失败。",
+        ...publicErrorMessage(error, "对话流式生成失败。", "serviceErrors:chatStream"),
       });
     } finally {
       disposeHeartbeat();

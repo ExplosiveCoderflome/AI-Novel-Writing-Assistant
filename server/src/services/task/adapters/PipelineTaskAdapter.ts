@@ -217,27 +217,27 @@ export class PipelineTaskAdapter {
 
   async retry(id: string): Promise<UnifiedTaskDetail> {
     if (await isTaskArchived("novel_pipeline", id)) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
 
     const job = await this.novelService.retryPipelineJob(id);
     const detail = await this.detail(job.id);
     if (!detail) {
-      throw new AppError("Task not found after retry.", 404);
+      throw new AppError("Task not found after retry.", 404, { uiMessage: { key: "serviceErrors:taskNotFoundAfterRetry" } });
     }
     return detail;
   }
 
   async cancel(id: string): Promise<UnifiedTaskDetail> {
     if (await isTaskArchived("novel_pipeline", id)) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
 
     const job = await this.novelService.cancelPipelineJob(id);
     await this.cancelLinkedAutoDirectorTask(job.id, job.novelId).catch(() => null);
     const detail = await this.detail(job.id);
     if (!detail) {
-      throw new AppError("Task not found after cancellation.", 404);
+      throw new AppError("Task not found after cancellation.", 404, { uiMessage: { key: "serviceErrors:taskNotFoundAfterCancellation" } });
     }
     return detail;
   }
@@ -268,10 +268,10 @@ export class PipelineTaskAdapter {
       where: { id },
     });
     if (!job) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     if (!isArchivableTaskStatus(job.status as TaskStatus)) {
-      throw new AppError("Only completed, failed, or cancelled tasks can be archived.", 400);
+      throw new AppError("Only completed, failed, or cancelled tasks can be archived.", 400, { uiMessage: { key: "serviceErrors:onlyCompletedFailedOrCancelledTasksCanBeArchived" } });
     }
 
     await recordTaskArchive("novel_pipeline", id);

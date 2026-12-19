@@ -541,11 +541,11 @@ export class NovelWorkflowTaskAdapter {
   }): Promise<UnifiedTaskDetail> {
     const { id, llmOverride, resume, batchAlreadyStartedCount } = input;
     if (await isTaskArchived("novel_workflow", id)) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     const row = await this.workflowService.getTaskById(id);
     if (!row) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     const shouldResumeAutoDirector = row.lane === "auto_director" && (
       resume === true
@@ -567,18 +567,18 @@ export class NovelWorkflowTaskAdapter {
     }
     const detail = await this.detail(id);
     if (!detail) {
-      throw new AppError("Task not found after retry.", 404);
+      throw new AppError("Task not found after retry.", 404, { uiMessage: { key: "serviceErrors:taskNotFoundAfterRetry" } });
     }
     return detail;
   }
 
   async cancel(id: string): Promise<UnifiedTaskDetail> {
     if (await isTaskArchived("novel_workflow", id)) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     const row = await this.workflowService.getTaskById(id);
     if (!row) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     if (row.lane === "auto_director") {
       await this.directorCommandService.enqueueCancelCommand(id);
@@ -587,7 +587,7 @@ export class NovelWorkflowTaskAdapter {
     }
     const detail = await this.detail(id);
     if (!detail) {
-      throw new AppError("Task not found after cancellation.", 404);
+      throw new AppError("Task not found after cancellation.", 404, { uiMessage: { key: "serviceErrors:taskNotFoundAfterCancellation" } });
     }
     return detail;
   }
@@ -602,10 +602,10 @@ export class NovelWorkflowTaskAdapter {
       select: { status: true },
     });
     if (!row) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     if (!isArchivableTaskStatus(row.status as TaskStatus)) {
-      throw new AppError("Only completed, failed, or cancelled tasks can be archived.", 400);
+      throw new AppError("Only completed, failed, or cancelled tasks can be archived.", 400, { uiMessage: { key: "serviceErrors:onlyCompletedFailedOrCancelledTasksCanBeArchived" } });
     }
     await recordTaskArchive("novel_workflow", id);
     return null;

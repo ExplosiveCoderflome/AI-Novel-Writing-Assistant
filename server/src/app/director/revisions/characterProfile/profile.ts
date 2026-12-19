@@ -28,7 +28,7 @@ export async function readCharacterProfile(db: Prisma.TransactionClient, novelId
     readCharacterEditBoundary(db, novelId, lock),
     readRenameBoundary(db, novelId),
   ]);
-  if (!character) throw new AppError("本书没有这个角色。", 404);
+  if (!character) throw new AppError("本书没有这个角色。", 404, { uiMessage: { key: "serviceErrors:thisCharacterIsntInTheBook" } });
   const workspace: CharacterProfileWorkspace = {
     fields: characterProfileDraftSchema.parse(Object.fromEntries(characterProfileFields.map(field => [field, character[field] ?? ""]))),
     editBlockedReason: boundary.reason,
@@ -46,7 +46,7 @@ export async function saveCharacterProfile(novelId: string, characterId: string,
     if (nextName !== undefined) {
       if (workspace.renameBlockedReason) throw new AppError(workspace.renameBlockedReason, 409);
       const existing = await tx.character.findFirst({where: {novelId, name: nextName, id: {not: characterId}}, select: {id: true}});
-      if (existing) throw new AppError("本书已有同名角色，请换一个姓名。", 409);
+      if (existing) throw new AppError("本书已有同名角色，请换一个姓名。", 409, { uiMessage: { key: "serviceErrors:thisBookAlreadyHasACharacterWithThatNameChoose" } });
     }
     const data = Object.fromEntries(changes.map(({field, after}) => [field, after || null]));
     // Match original field values as well as the row timestamp, including two saves in the same millisecond.

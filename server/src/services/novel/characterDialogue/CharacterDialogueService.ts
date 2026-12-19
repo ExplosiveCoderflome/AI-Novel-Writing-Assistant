@@ -308,7 +308,7 @@ export class CharacterDialogueService {
       this.findCurrentMind(novelId, characterId),
     ]);
     if (!character) {
-      throw new AppError("当前小说中没有找到这个角色。", 404);
+      throw new AppError("当前小说中没有找到这个角色。", 404, { uiMessage: { key: "serviceErrors:characterNotFoundInThisBook" } });
     }
     const row = await prisma.$transaction(async (tx) => {
       await tx.characterDialogueSession.updateMany({
@@ -512,7 +512,7 @@ export class CharacterDialogueService {
           const alreadyCreated = await this.findExistingInfluenceForTurn(sessionId, characterTurnId, tx);
           if (alreadyCreated) {
             if (alreadyCreated.status !== "draft" && entrypoint === "dialogue_influence_eval_retry") {
-              throw new AppError("该轮对话已产生影响建议并已处理，无需重复评估。", 409);
+              throw new AppError("该轮对话已产生影响建议并已处理，无需重复评估。", 409, { uiMessage: { key: "serviceErrors:theSuggestionFromThisTurnWasAlreadyProcessedNoFurther" } });
             }
             const refreshed = await tx.characterDialogueSession.findUniqueOrThrow({
               where: { id: sessionId },
@@ -579,7 +579,7 @@ export class CharacterDialogueService {
       include: this.sessionInclude(),
     });
     if (!session) {
-      throw new AppError("没有找到可继续的角色对话，请重新开始一段谈话。", 404);
+      throw new AppError("没有找到可继续的角色对话，请重新开始一段谈话。", 404, { uiMessage: { key: "serviceErrors:noCharacterConversationIsAvailableToResumeStartANew" } });
     }
     const orderedTurns = sortDialogueTurnsChronologically(session.turns);
     let targetCharIdx = -1;
@@ -595,7 +595,7 @@ export class CharacterDialogueService {
       }
     }
     if (targetCharIdx < 0) {
-      throw new AppError("当前对话还没有可供评估的角色回复。", 400);
+      throw new AppError("当前对话还没有可供评估的角色回复。", 400, { uiMessage: { key: "serviceErrors:theresNoCharacterReplyToEvaluateYet" } });
     }
     const targetCharacterTurn = orderedTurns[targetCharIdx];
     let targetAuthorTurn = null as (typeof orderedTurns)[number] | null;
@@ -606,7 +606,7 @@ export class CharacterDialogueService {
       }
     }
     if (!targetAuthorTurn) {
-      throw new AppError("找不到对应的作者发言轮次，无法重试评估。", 400);
+      throw new AppError("找不到对应的作者发言轮次，无法重试评估。", 400, { uiMessage: { key: "serviceErrors:couldntFindTheAuthorsTurnToRetryTheEvaluation" } });
     }
 
     // Deduplicate across ALL statuses (draft/active/applied/dismissed/expired/superseded):
@@ -614,7 +614,7 @@ export class CharacterDialogueService {
     const existingForTurn = await this.findExistingInfluenceForTurn(sessionId, targetCharacterTurn.id);
     if (existingForTurn) {
       if (existingForTurn.status !== "draft") {
-        throw new AppError("该轮对话已产生影响建议并已处理，无需重复评估。", 409);
+        throw new AppError("该轮对话已产生影响建议并已处理，无需重复评估。", 409, { uiMessage: { key: "serviceErrors:theSuggestionFromThisTurnWasAlreadyProcessedNoFurther" } });
       }
       const pendingRows = await this.loadPendingInfluences(sessionId, session.influences as DialogueInfluenceRow[]);
       const serialized = serializeSession(session as DialogueSessionRow, pendingRows);
@@ -676,7 +676,7 @@ export class CharacterDialogueService {
     const start = input.targetStartChapterOrder ?? draft?.targetStartChapterOrder ?? fallbackWindow.start;
     const end = input.targetEndChapterOrder ?? draft?.targetEndChapterOrder ?? Math.max(start, fallbackWindow.end);
     if (start < 1 || end < start || end - start > 10) {
-      throw new AppError("生效章节范围需为正整数，且跨度不超过 10 章。", 400);
+      throw new AppError("生效章节范围需为正整数，且跨度不超过 10 章。", 400, { uiMessage: { key: "serviceErrors:usePositiveWholeChapterNumbersAndARangeOfUp" } });
     }
     return checkCharacterDialogueInfluenceScope({
       novelId,
@@ -705,25 +705,26 @@ export class CharacterDialogueService {
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         });
     if (!draft) {
-      throw new AppError("这段谈话没有等待确认的角色行动倾向。", 404);
+      throw new AppError("这段谈话没有等待确认的角色行动倾向。", 404, { uiMessage: { key: "serviceErrors:noCharacterActionInThisConversationIsAwaitingConfirmation" } });
     }
     if (draft.status !== "draft") {
-      throw new AppError("这条建议状态已变化，请刷新后查看最新状态。", 409);
+      throw new AppError("这条建议状态已变化，请刷新后查看最新状态。", 409, { uiMessage: { key: "serviceErrors:theSuggestionStatusChangedRefreshToSeeItsCurrentStatus" } });
     }
     const decodedMeta = decodeInfluenceEvidencePayload(draft.evidenceJson).meta;
     if (decodedMeta.impactTier === "long_term") {
       throw new AppError(
         "该建议涉及全书长期路线调整，请通过「转交 AI 改书」先预览跨阶段影响后再决定是否修改，不可直接作为短期章节提示激活。",
         409,
+        { uiMessage: { key: "serviceErrors:thisSuggestionAffectsTheLongTermStorylinePreviewItsImpact" } },
       );
     }
     if (input.expectedUpdatedAt && draft.updatedAt.toISOString() !== input.expectedUpdatedAt) {
-      throw new AppError("这条建议已在其他窗口更新，请刷新后再确认。", 409);
+      throw new AppError("这条建议已在其他窗口更新，请刷新后再确认。", 409, { uiMessage: { key: "serviceErrors:thisSuggestionChangedInAnotherWindowRefreshBeforeConfirming" } });
     }
     const start = input.targetStartChapterOrder ?? draft.targetStartChapterOrder;
     const end = input.targetEndChapterOrder ?? draft.targetEndChapterOrder;
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end - start > 10) {
-      throw new AppError("生效章节范围需为正整数，且跨度不超过 10 章。", 400);
+      throw new AppError("生效章节范围需为正整数，且跨度不超过 10 章。", 400, { uiMessage: { key: "serviceErrors:usePositiveWholeChapterNumbersAndARangeOfUp" } });
     }
     const scopeCheck = await checkCharacterDialogueInfluenceScope({
       novelId,
@@ -743,18 +744,19 @@ export class CharacterDialogueService {
         throw new AppError(
           `该范围与已生效的对话倾向重叠（${scopeCheck.conflictingInfluences[0].summary}），请确认替换后再应用。`,
           409,
+          { uiMessage: { key: "serviceErrors:thisRangeOverlapsAnActiveCharacterInfluenceConfirmReplacementBefore", params: { value: String(scopeCheck.conflictingInfluences[0].summary) } } },
         );
       }
       if (
         confirmedConflictSet
         && scopeCheck.conflictingInfluences.some((item) => !confirmedConflictSet.has(item.id))
       ) {
-        throw new AppError("目标范围的冲突建议已发生变化，请刷新核对后再确认替换。", 409);
+        throw new AppError("目标范围的冲突建议已发生变化，请刷新核对后再确认替换。", 409, { uiMessage: { key: "serviceErrors:conflictingSuggestionsInTheTargetRangeChangedRefreshAndReview" } });
       }
     }
     const expectedUpdatedAtDate = input.expectedUpdatedAt ? new Date(input.expectedUpdatedAt) : null;
     if (expectedUpdatedAtDate && Number.isNaN(expectedUpdatedAtDate.getTime())) {
-      throw new AppError("无效的建议版本时间，请刷新后再确认。", 400);
+      throw new AppError("无效的建议版本时间，请刷新后再确认。", 400, { uiMessage: { key: "serviceErrors:invalidSuggestionTimestampRefreshBeforeConfirming" } });
     }
     const row = await prisma.$transaction(async (tx) => {
       let conflictIdsToSupersede: string[] | null = null;
@@ -775,10 +777,11 @@ export class CharacterDialogueService {
             throw new AppError(
               `该范围与已生效的对话倾向重叠（${liveConflicts[0].summary}），请确认替换后再应用。`,
               409,
+              { uiMessage: { key: "serviceErrors:thisRangeOverlapsAnActiveCharacterInfluenceConfirmReplacementBefore", params: { value: String(liveConflicts[0].summary) } } },
             );
           }
           if (confirmedConflictSet && liveConflicts.some((item) => !confirmedConflictSet.has(item.id))) {
-            throw new AppError("目标范围的冲突建议已发生变化，请刷新核对后再确认替换。", 409);
+            throw new AppError("目标范围的冲突建议已发生变化，请刷新核对后再确认替换。", 409, { uiMessage: { key: "serviceErrors:conflictingSuggestionsInTheTargetRangeChangedRefreshAndReview" } });
           }
           conflictIdsToSupersede = confirmedConflictSet
             ? liveConflicts.map((item) => item.id).filter((id) => confirmedConflictSet.has(id))
@@ -804,7 +807,7 @@ export class CharacterDialogueService {
         },
       });
       if (claimed.count !== 1) {
-        throw new AppError("这条建议已在其他窗口更新或状态已变化，请刷新后再确认。", 409);
+        throw new AppError("这条建议已在其他窗口更新或状态已变化，请刷新后再确认。", 409, { uiMessage: { key: "serviceErrors:thisSuggestionOrItsStatusChangedElsewhereRefreshBeforeConfirming" } });
       }
       if (conflictIdsToSupersede === null || conflictIdsToSupersede.length > 0) {
         await tx.characterDialogueInfluence.updateMany({
@@ -825,7 +828,7 @@ export class CharacterDialogueService {
         where: { id: draft.id, novelId, characterId },
       });
       if (!updated) {
-        throw new AppError("这条建议不存在，请刷新后重试。", 404);
+        throw new AppError("这条建议不存在，请刷新后重试。", 404, { uiMessage: { key: "serviceErrors:suggestionNotFoundRefreshAndTryAgain" } });
       }
       return updated;
     });
@@ -848,17 +851,17 @@ export class CharacterDialogueService {
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         });
     if (!target) {
-      throw new AppError("这段谈话没有待确认的角色行动倾向。", 404);
+      throw new AppError("这段谈话没有待确认的角色行动倾向。", 404, { uiMessage: { key: "serviceErrors:thisConversationHasNoCharacterActionsAwaitingConfirmation" } });
     }
     if (target.status !== "draft") {
-      throw new AppError("只有待确认的建议可以忽略；已生效的影响请在历史记录中单独撤回。", 409);
+      throw new AppError("只有待确认的建议可以忽略；已生效的影响请在历史记录中单独撤回。", 409, { uiMessage: { key: "serviceErrors:onlyPendingSuggestionsCanBeDismissedWithdrawActiveChangesSeparately" } });
     }
     const expectedUpdatedAtDate = input.expectedUpdatedAt ? new Date(input.expectedUpdatedAt) : null;
     if (expectedUpdatedAtDate && Number.isNaN(expectedUpdatedAtDate.getTime())) {
-      throw new AppError("无效的建议版本时间，请刷新后再操作。", 400);
+      throw new AppError("无效的建议版本时间，请刷新后再操作。", 400, { uiMessage: { key: "serviceErrors:invalidSuggestionTimestampRefreshBeforeProceeding" } });
     }
     if (expectedUpdatedAtDate && target.updatedAt.getTime() !== expectedUpdatedAtDate.getTime()) {
-      throw new AppError("这条建议已在其他窗口更新，请刷新后再操作。", 409);
+      throw new AppError("这条建议已在其他窗口更新，请刷新后再操作。", 409, { uiMessage: { key: "serviceErrors:thisSuggestionChangedElsewhereRefreshBeforeProceeding" } });
     }
     const claimed = await prisma.characterDialogueInfluence.updateMany({
       where: {
@@ -872,13 +875,13 @@ export class CharacterDialogueService {
       data: { status: "dismissed" },
     });
     if (claimed.count !== 1) {
-      throw new AppError("这条建议已在其他窗口更新或状态已变化，请刷新后再操作。", 409);
+      throw new AppError("这条建议已在其他窗口更新或状态已变化，请刷新后再操作。", 409, { uiMessage: { key: "serviceErrors:thisSuggestionOrItsStatusChangedElsewhereRefreshBeforeProceeding" } });
     }
     const row = await prisma.characterDialogueInfluence.findFirst({
       where: { id: target.id, novelId, characterId },
     });
     if (!row) {
-      throw new AppError("没有找到对应的角色对话影响记录。", 404);
+      throw new AppError("没有找到对应的角色对话影响记录。", 404, { uiMessage: { key: "serviceErrors:characterDialogueImpactRecordNotFound" } });
     }
     return serializeInfluence(row as DialogueInfluenceRow);
   }
@@ -893,10 +896,10 @@ export class CharacterDialogueService {
       where: { id: influenceId, novelId, characterId },
     });
     if (!target) {
-      throw new AppError("没有找到对应的角色对话影响记录。", 404);
+      throw new AppError("没有找到对应的角色对话影响记录。", 404, { uiMessage: { key: "serviceErrors:characterDialogueImpactRecordNotFound" } });
     }
     if (target.status !== "draft" && target.status !== "active") {
-      throw new AppError("该条影响已体现或已结束，不能撤回；已写正文不会受影响，请查看对应章节变化报告。", 409);
+      throw new AppError("该条影响已体现或已结束，不能撤回；已写正文不会受影响，请查看对应章节变化报告。", 409, { uiMessage: { key: "serviceErrors:thisImpactHasAlreadyTakenEffectOrEndedAndCant" } });
     }
     const claimed = await prisma.characterDialogueInfluence.updateMany({
       where: {
@@ -908,13 +911,13 @@ export class CharacterDialogueService {
       data: { status: "dismissed" },
     });
     if (claimed.count !== 1) {
-      throw new AppError("该条影响已体现或已结束，不能撤回；已写正文不会受影响，请查看对应章节变化报告。", 409);
+      throw new AppError("该条影响已体现或已结束，不能撤回；已写正文不会受影响，请查看对应章节变化报告。", 409, { uiMessage: { key: "serviceErrors:thisImpactHasAlreadyTakenEffectOrEndedAndCant" } });
     }
     const row = await prisma.characterDialogueInfluence.findFirst({
       where: { id: target.id, novelId, characterId },
     });
     if (!row) {
-      throw new AppError("没有找到对应的角色对话影响记录。", 404);
+      throw new AppError("没有找到对应的角色对话影响记录。", 404, { uiMessage: { key: "serviceErrors:characterDialogueImpactRecordNotFound" } });
     }
     return serializeInfluence(row as DialogueInfluenceRow);
   }
@@ -1096,7 +1099,7 @@ export class CharacterDialogueService {
       this.styleBindingService.resolveForGeneration({ novelId }).catch(() => null),
     ]);
     if (!character || !novel) {
-      throw new AppError("当前小说中没有找到这个角色。", 404);
+      throw new AppError("当前小说中没有找到这个角色。", 404, { uiMessage: { key: "serviceErrors:characterNotFoundInThisBook" } });
     }
     const recentChapters = candidateChapters.slice(0, 2);
     const state = latestState?.characterStates[0];

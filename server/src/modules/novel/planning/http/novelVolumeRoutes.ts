@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "../../../../middleware/errorHandler";
 import { initSSE } from "../../../../llm/streaming";
 import type { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
@@ -221,7 +222,7 @@ export function registerNovelVolumeRoutes(input: RegisterNovelVolumeRoutesInput)
         }
       } catch (error) {
         if (streaming) {
-          res.end(`data: ${JSON.stringify({ type: "error", error: error instanceof Error ? error.message : "章节列表生成失败。" })}\n\n`);
+          res.end(`data: ${JSON.stringify({ type: "error", ...publicErrorMessage(error, "章节列表生成失败。", "serviceErrors:chapterList") })}\n\n`);
         } else {
           next(error);
         }

@@ -58,7 +58,7 @@ function readContrastPairsFromJson(languageRulesJson: string | null | undefined)
 function buildFeedbackPair(input: NovelHumanStyleFeedbackRequest): StyleContrastPair {
   const aiPattern = compactFeedbackText(input.excerpt);
   if (aiPattern.length < 2) {
-    throw new AppError("请先选中至少两个字的正文片段再标记反馈。", 400);
+    throw new AppError("请先选中至少两个字的正文片段再标记反馈。", 400, { uiMessage: { key: "serviceErrors:selectAtLeastTwoCharactersOfManuscriptTextBeforeGiving" } });
   }
   const tagLabels = resolveTagLabels(input.issueTags);
   const feedbackNote = input.feedbackNote?.trim() ?? "";
@@ -99,7 +99,7 @@ export class NovelHumanStyleFeedbackService {
       select: { id: true },
     });
     if (!novel) {
-      throw new AppError("小说不存在。", 404);
+      throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
     }
 
     const { bookBinding, fallbackBinding } = await this.findBindings(novelId);
@@ -132,10 +132,10 @@ export class NovelHumanStyleFeedbackService {
       prisma.chapter.findFirst({ where: { id: chapterId, novelId }, select: { id: true } }),
     ]);
     if (!novel) {
-      throw new AppError("小说不存在。", 404);
+      throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
     }
     if (!chapter) {
-      throw new AppError("章节不存在。", 404);
+      throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
     }
 
     const savedPair = buildFeedbackPair(input);
@@ -238,7 +238,7 @@ export class NovelHumanStyleFeedbackService {
     await ensureStyleEngineSeedData();
     const targetPattern = aiPattern.trim();
     if (!targetPattern) {
-      throw new AppError("缺少要移除的反例内容。", 400);
+      throw new AppError("缺少要移除的反例内容。", 400, { uiMessage: { key: "serviceErrors:specifyTheCounterexampleToRemove" } });
     }
 
     const { bookBinding } = await this.findBindings(novelId);

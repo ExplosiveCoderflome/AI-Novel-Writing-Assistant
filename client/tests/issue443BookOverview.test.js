@@ -41,6 +41,7 @@ test("#443 P0-1 formatBookHeaderSummary and resolveCurrentRoadmapStageIndex comp
   const enSummary = formatBookHeaderSummary(
     {
       genreName: "Fantasy",
+      writingLanguage: "en",
       primaryStoryModeName: "Progression",
       secondaryStoryModeName: "Rule Counterplay",
       estimatedChapterCount: 420,
@@ -209,4 +210,10 @@ export async function render(locale) {
   } finally {
     if (fs.existsSync(output)) fs.unlinkSync(output);
   }
+});
+
+test("summary formats the book's unit independently of UI language and handles a single chapter", () => {
+  const book = {estimatedChapterCount: 1, defaultChapterLength: 2800};
+  assert.equal(formatBookHeaderSummary(book, "en"), "1 chapter · ~2,800 characters/ch · ~2,800 characters");
+  assert.equal(formatBookHeaderSummary({...book, writingLanguage: "en"}, "zh-CN"), "1 章 · 每章约 2,800 词 · 约 2,800 词");
 });

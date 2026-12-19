@@ -272,8 +272,8 @@ export class ComicPanelImageService {
         },
       },
     });
-    if (!panel) throw new AppError(`未找到漫画格子：${panelId}`, 404);
-    if (!panel.visualPrompt) throw new AppError("该格子缺少 visualPrompt，无法生成图像。", 400);
+    if (!panel) throw new AppError(`未找到漫画格子：${panelId}`, 404, { uiMessage: { key: "serviceErrors:comicPanelNotFound", params: { value: String(panelId) } } });
+    if (!panel.visualPrompt) throw new AppError("该格子缺少 visualPrompt，无法生成图像。", 400, { uiMessage: { key: "serviceErrors:thisPanelNeedsAVisualPromptToGenerateAnImage" } });
 
     const project = panel.episode.project;
     const presetData = safeJsonParse<StylePresetData>(project.stylePreset, {});
@@ -484,7 +484,7 @@ export class ComicPanelImageService {
     return prisma.comicPanel
       .findUnique({ where: { id: panelId }, select: { imageData: true } })
       .then((p) => {
-        if (!p) throw new AppError(`未找到漫画格子：${panelId}`, 404);
+        if (!p) throw new AppError(`未找到漫画格子：${panelId}`, 404, { uiMessage: { key: "serviceErrors:comicPanelNotFound", params: { value: String(panelId) } } });
         return safeJsonParse<PanelImageData>(p.imageData, { status: "idle" });
       });
   }

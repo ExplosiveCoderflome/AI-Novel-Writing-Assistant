@@ -116,6 +116,7 @@ export class ChapterRouteWindowService {
         workspace = await this.volumeService.appendMissingRoutes(novelId, workspace);
         if (!workspace.beatSheets.some(sheet => sheet.volumeId === next.volumeId && sheet.beats.length)) {
           throw new AppError("未保存可用的节奏板，已保留原有规划，请从保存进度重试。", 422, {
+            uiMessage: { key: "serviceErrors:noUsableBeatSheetWasSavedThePreviousPlanIs" },
             code: DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
           });
         }
@@ -144,6 +145,7 @@ export class ChapterRouteWindowService {
       availableRouteCount = await this.countAvailableRoute(novelId, fromChapterOrder, workspace);
       if (availableRouteCount <= previousCount) {
         throw new AppError("未补出所需的连续章节路线，已保留原有规划，请从保存进度重试。", 422, {
+          uiMessage: { key: "serviceErrors:theChapterRoutesAreStillIncompleteThePreviousPlanIs" },
           code: DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
         });
       }
@@ -202,7 +204,7 @@ export class ChapterRouteWindowService {
       throw new AppError(
         `小说存在重复章序（${formatDuplicateChapterOrders(duplicateOrders)}），不能自动补齐路线。请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。`,
         422,
-        { code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE, duplicateOrders },
+        { uiMessage: { key: "serviceErrors:duplicateChapterNumbersPreventAutomaticPlanningResolveThemOnThe", params: { value: String(formatDuplicateChapterOrders(duplicateOrders)) } }, code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE, duplicateOrders },
       );
     }
     const orders = new Set(chapters.map(chapter => chapter.order));

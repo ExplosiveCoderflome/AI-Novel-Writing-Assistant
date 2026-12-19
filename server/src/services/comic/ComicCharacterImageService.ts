@@ -325,7 +325,7 @@ export class ComicCharacterImageService {
       where: { id: charId },
       include: { project: { select: { stylePreset: true } } },
     });
-    if (!character) throw new AppError(`未找到漫画角色：${charId}`, 404);
+    if (!character) throw new AppError(`未找到漫画角色：${charId}`, 404, { uiMessage: { key: "serviceErrors:comicCharacterNotFound", params: { value: String(charId) } } });
 
     const styleKeywords = resolveComicStyleKeywords(character.project.stylePreset);
     const prompt = options.prompt?.trim()
@@ -423,7 +423,7 @@ export class ComicCharacterImageService {
 
   async getSheetData(charId: string): Promise<CharacterSheetData> {
     const character = await prisma.comicCharacter.findUnique({ where: { id: charId }, select: { sheetData: true } });
-    if (!character) throw new AppError(`未找到漫画角色：${charId}`, 404);
+    if (!character) throw new AppError(`未找到漫画角色：${charId}`, 404, { uiMessage: { key: "serviceErrors:comicCharacterNotFound", params: { value: String(charId) } } });
     return safeJsonParse<CharacterSheetData>(character.sheetData, { status: "idle" });
   }
 
@@ -438,7 +438,7 @@ export class ComicCharacterImageService {
       where: { id: charId },
       include: { project: { select: { stylePreset: true } } },
     });
-    if (!character) throw new AppError(`未找到漫画角色：${charId}`, 404);
+    if (!character) throw new AppError(`未找到漫画角色：${charId}`, 404, { uiMessage: { key: "serviceErrors:comicCharacterNotFound", params: { value: String(charId) } } });
 
     const styleKeywords = resolveComicStyleKeywords(character.project.stylePreset);
     const prompt = buildExpressionPrompt(character, styleKeywords);
@@ -519,7 +519,7 @@ export class ComicCharacterImageService {
 
   async getExpressionData(charId: string): Promise<CharacterExpressionData> {
     const character = await prisma.comicCharacter.findUnique({ where: { id: charId }, select: { sheetData: true } });
-    if (!character) throw new AppError(`未找到漫画角色：${charId}`, 404);
+    if (!character) throw new AppError(`未找到漫画角色：${charId}`, 404, { uiMessage: { key: "serviceErrors:comicCharacterNotFound", params: { value: String(charId) } } });
     const data = safeJsonParse<CharacterSheetData>(character.sheetData, { status: "idle" });
     return data.assets?.expression ?? { status: "idle" };
   }

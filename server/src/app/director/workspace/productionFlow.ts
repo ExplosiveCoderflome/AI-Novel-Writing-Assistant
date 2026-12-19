@@ -1015,7 +1015,7 @@ export async function readDirectorProductionFlow(
       },
     },
   });
-  if (!novel) throw new AppError("小说不存在。", 404);
+  if (!novel) throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
 
   const [version, workflows, jobs, runs, finalCheckCount] = await Promise.all([
     prisma.volumePlanVersion.findFirst({ where: { novelId, status: "active" }, orderBy: { version: "desc" }, select: { contentJson: true } }),

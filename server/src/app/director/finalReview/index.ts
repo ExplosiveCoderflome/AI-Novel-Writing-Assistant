@@ -66,7 +66,7 @@ export function finalReviewRouter() {
       async (db, a) => {
         const { book, row, findings, input } = await readFinalChapter(db, a.novelId, a.chapterId, a.sourceHash);
         const finding = a.finding === "all" ? undefined : findings?.[a.finding];
-        if (!findings || (a.finding !== "all" && !finding)) throw new AppError("请从本章已完成的检查中选择问题。", 409);
+        if (!findings || (a.finding !== "all" && !finding)) throw new AppError("请从本章已完成的检查中选择问题。", 409, { uiMessage: { key: "serviceErrors:chooseAnIssueFromACompletedReviewOfThisChapter" } });
         const { order, title, taskSheet, mustAvoid } = row;
         return {
           resource: {

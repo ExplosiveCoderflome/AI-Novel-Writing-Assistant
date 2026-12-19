@@ -4,7 +4,15 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
-const { createDesktopLocalePreference } = require("../dist/runtime/locale");
+const { createDesktopLocalePreference, resolveDesktopLocale, resolveDesktopSystemLocale } = require("../dist/runtime/locale");
+
+test("desktop locale aliases follow the shared native contract", () => {
+  assert.equal(resolveDesktopLocale("EN_us.UTF-8"), "en");
+  assert.equal(resolveDesktopLocale("zh-Hant-TW"), "zh-CN");
+  assert.equal(resolveDesktopLocale("POSIX"), null);
+  assert.equal(resolveDesktopSystemLocale(["fr-FR"]), "en");
+  assert.equal(resolveDesktopSystemLocale(["C"]), "zh-CN");
+});
 
 function temporaryDirectory(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "novel-i18n-test-"));
@@ -66,6 +74,7 @@ test("preload reads current display preferences and exposes their setters", asyn
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../dist/preload.js"), "utf8"), {
     exports: {}, process: { env: { AI_NOVEL_DESKTOP_RUNTIME: JSON.stringify({ mode: "desktop", uiLocale: "zh-CN", appVersion: "0.8.7" }) } },
     require(name) {
+      if (name === "./runtime/locale/contract") return require("../dist/runtime/locale/contract");
       assert.equal(name, "electron");
       return {
         contextBridge: { exposeInMainWorld: (key, value) => exposed[key] = value },

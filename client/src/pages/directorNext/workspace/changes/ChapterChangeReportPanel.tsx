@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../../../i18n/index.ts";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronDown, ChevronUp, LocateFixed, MessageCircle, RefreshCw, Sparkles } from "lucide-react";
@@ -10,7 +11,7 @@ import type {
 } from "@ai-novel/shared/types/director/chapterChangeReport";
 import { getChapterChangeReport, retryChapterSync } from "@/api/directorNext";
 import { Button } from "@/components/ui/button";
-import { formatNumber, getLocale, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import {
   buildChapterSyncAttentionSummary,
   summarizeChapterSyncRetryOutcome,
@@ -48,7 +49,7 @@ export function ChapterChangeReportPanel({
   onLocateEvidence: (quotes: string[]) => void;
   onTalkToCharacter?: (characterId: string) => void;
 }) {
-  useUiTranslation("directorNext");
+  useUiTranslation(["directorNext", "interaction"]);
   const queryClient = useQueryClient();
   const [expanded, setExpanded] = useState(false);
   const [deliveryExpanded, setDeliveryExpanded] = useState(false);
@@ -60,7 +61,7 @@ export function ChapterChangeReportPanel({
     queryKey,
     queryFn: async () => {
       const response = await getChapterChangeReport(novelId, chapterId);
-      if (!response.data) throw new Error(response.error || "章节变化暂不可读取。");
+      if (!response.data) throw (response.error ? new Error(response.error) : createUiMessageError(authorFeedback("changesUnavailable")));
       return response.data;
     },
     enabled: novelId !== "preview" && Boolean(novelId && chapterId),
@@ -72,7 +73,7 @@ export function ChapterChangeReportPanel({
     mutationFn: async (steps?: ChapterChangeSyncStepKey[]) => {
       const response = await retryChapterSync(novelId, chapterId, steps);
       if (!response.data) {
-        throw new Error(response.error || "补做同步失败。");
+        throw (response.error ? new Error(response.error) : createUiMessageError(authorFeedback("syncFailed")));
       }
       return response.data;
     },
@@ -506,7 +507,7 @@ export function ChapterChangeReportPanel({
                       {item.sourceAuthorQuote ? (
                         <p className="text-[11px] leading-5 text-muted-foreground">
                           <span className="font-medium text-foreground/80">
-                            {getLocale().startsWith("en") ? "Dialogue source: " : "来源对话："}
+                            {uiI18n.t("dialogueSource", { ns: "interaction" })}
                           </span>
                           “{item.sourceAuthorQuote}”
                         </p>
@@ -514,7 +515,7 @@ export function ChapterChangeReportPanel({
                       {!item.appliedInThisChapter && item.unappliedReason ? (
                         <p className="text-[11px] leading-5 text-amber-700 dark:text-amber-300">
                           <span className="font-medium">
-                            {getLocale().startsWith("en") ? "Not reflected yet: " : "本章尚未体现原因："}
+                            {uiI18n.t("notReflected", { ns: "interaction" })}
                           </span>
                           {item.unappliedReason}
                         </p>

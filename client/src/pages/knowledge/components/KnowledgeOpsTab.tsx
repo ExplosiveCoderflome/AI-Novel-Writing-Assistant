@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import type { RagHealthStatus, RagJobSummary } from "@/api/knowledge";
 import {
   formatRagJobMeta,
+  progressDetail,
+  progressLabel,
   formatStatus,
   getRagJobProgressPercent,
   getRagJobProgressWidth,
@@ -28,24 +30,24 @@ interface KnowledgeOpsTabProps {
 
 const FINISHED_RAG_JOB_STATUSES = new Set<RagJobSummary["status"]>(["succeeded", "failed", "cancelled"]);
 
-const OWNER_LABELS: Record<string, string> = {
-  novel: "小说资料",
-  chapter: "章节正文",
-  world: "本书世界",
-  world_library_item: "世界样本",
-  character: "角色资料",
-  character_timeline: "角色经历",
-  bible: "创作设定",
-  chapter_summary: "章节摘要",
-  consistency_fact: "连续性资料",
-  knowledge_document: "知识资料",
-  chat_message: "创作对话",
+const OWNER_LABELS: Record<string, () => string> = {
+  novel: () => uiI18n.t("jobBook", { ns: "interaction" }),
+  chapter: () => uiI18n.t("jobChapter", { ns: "interaction" }),
+  world: () => uiI18n.t("jobWorld", { ns: "interaction" }),
+  world_library_item: () => uiI18n.t("jobWorldSample", { ns: "interaction" }),
+  character: () => uiI18n.t("jobCharacter", { ns: "interaction" }),
+  character_timeline: () => uiI18n.t("jobEvents", { ns: "interaction" }),
+  bible: () => uiI18n.t("jobBible", { ns: "interaction" }),
+  chapter_summary: () => uiI18n.t("jobSummary", { ns: "interaction" }),
+  consistency_fact: () => uiI18n.t("jobContinuity", { ns: "interaction" }),
+  knowledge_document: () => uiI18n.t("jobDocument", { ns: "interaction" }),
+  chat_message: () => uiI18n.t("jobChat", { ns: "interaction" }),
 };
 
-const JOB_TYPE_LABELS: Record<string, string> = {
-  upsert: "更新检索内容",
-  rebuild: "重新建立索引",
-  delete: "移除检索内容",
+const JOB_TYPE_LABELS: Record<string, () => string> = {
+  upsert: () => uiI18n.t("jobUpdate", { ns: "interaction" }),
+  rebuild: () => uiI18n.t("jobRebuild", { ns: "interaction" }),
+  delete: () => uiI18n.t("jobDelete", { ns: "interaction" }),
 };
 
 function canDeleteRagJob(job: RagJobSummary): boolean {
@@ -53,11 +55,11 @@ function canDeleteRagJob(job: RagJobSummary): boolean {
 }
 
 function formatOwnerLabel(ownerType: string): string {
-  return OWNER_LABELS[ownerType] ?? "创作资料";
+  return Object.hasOwn(OWNER_LABELS, ownerType) ? OWNER_LABELS[ownerType]() : uiI18n.t("jobAsset", { ns: "interaction" });
 }
 
 function formatJobType(jobType: string): string {
-  return JOB_TYPE_LABELS[jobType] ?? "同步检索内容";
+  return Object.hasOwn(JOB_TYPE_LABELS, jobType) ? JOB_TYPE_LABELS[jobType]() : uiI18n.t("jobSync", { ns: "interaction" });
 }
 
 export default function KnowledgeOpsTab({
@@ -196,7 +198,7 @@ export default function KnowledgeOpsTab({
                   {job.progress ? (
                     <div className="mt-4 space-y-2">
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span>{job.progress.label}</span>
+                        <span>{progressLabel(job.progress)}</span>
                         <span className="tabular-nums text-muted-foreground">{getRagJobProgressPercent(job)}%</span>
                       </div>
                       <div className="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -205,7 +207,7 @@ export default function KnowledgeOpsTab({
                           style={{ width: getRagJobProgressWidth(job) }}
                         />
                       </div>
-                      {job.progress.detail ? <div className="text-xs text-muted-foreground">{job.progress.detail}</div> : null}
+                      {job.progress.detail ? <div className="text-xs text-muted-foreground">{progressDetail(job.progress)}</div> : null}
                     </div>
                   ) : null}
 

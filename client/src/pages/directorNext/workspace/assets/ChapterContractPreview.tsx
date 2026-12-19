@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../../../i18n/index.ts";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { getChapterContractPreview } from "@/api/directorNext";
@@ -26,7 +27,7 @@ export function ChapterContractPreviewContent({preview}: {preview:Preview}) {
 export function ChapterContractPreview({novelId,chapterId,revision}: {novelId:string;chapterId:string;revision:string}) {
   useUiTranslation("directorNext");
   const query = useQuery({queryKey:["chapter-contract-preview",novelId,chapterId,revision],
-    queryFn:async()=>{const result=await getChapterContractPreview(novelId,chapterId);if(!result.data) throw new Error(result.error || "写作合同预览不可用。");return result.data;},
+    queryFn:async()=>{const result=await getChapterContractPreview(novelId,chapterId);if(!result.data) throw (result.error ? new Error(result.error) : createUiMessageError(authorFeedback("contractPreview")));return result.data;},
     staleTime:0});
   if (query.isPending) return <p className="py-3 text-xs text-muted-foreground">{uiI18n.t("chapterContractLoading", {ns: "directorNext"})}</p>;
   if (query.error) return <p role="status" className="py-3 text-sm text-muted-foreground">{uiI18n.t("chapterContractReadFailed", {ns: "directorNext"})}</p>;
@@ -36,7 +37,7 @@ export function ChapterContractPreview({novelId,chapterId,revision}: {novelId:st
 export function ChapterTaskDescription({novelId,chapterId,revision,text}: {novelId:string;chapterId:string;revision:string;text:string}) {
   useUiTranslation("directorNext");
   const query = useQuery({queryKey:["chapter-contract-preview",novelId,chapterId,revision],
-    queryFn:async()=>{const result=await getChapterContractPreview(novelId,chapterId);if(!result.data) throw new Error(result.error || "写作合同预览不可用。");return result.data;},staleTime:0});
+    queryFn:async()=>{const result=await getChapterContractPreview(novelId,chapterId);if(!result.data) throw (result.error ? new Error(result.error) : createUiMessageError(authorFeedback("contractPreview")));return result.data;},staleTime:0});
   const view=query.data?.taskSheetPresentation;
   const display=view?.originalText===text ? view.text : text;
   return <AssetSection title={uiI18n.t("taskDescription",{ns:"directorNext"})}>

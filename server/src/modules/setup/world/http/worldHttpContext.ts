@@ -16,7 +16,7 @@ export const requireWorldWizard: RequestHandler = (_req, res, next) => {
   }
   res.status(404).json({
     success: false,
-    error: "World wizard feature is disabled.",
+    error: "World wizard feature is disabled.", uiMessage: { key: "serviceErrors:routeWizardDisabled" },
   } satisfies ApiResponse<null>);
 };
 
@@ -27,7 +27,7 @@ export const requireWorldVisualization: RequestHandler = (_req, res, next) => {
   }
   res.status(404).json({
     success: false,
-    error: "World visualization feature is disabled.",
+    error: "World visualization feature is disabled.", uiMessage: { key: "serviceErrors:routeVisualizationDisabled" },
   } satisfies ApiResponse<null>);
 };
 

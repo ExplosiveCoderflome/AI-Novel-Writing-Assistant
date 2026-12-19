@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "../middleware/errorHandler";
 import type { Response } from "express";
 import type { BaseMessageChunk } from "@langchain/core/messages";
 import type { SSEFrame } from "@ai-novel/shared/types/api";
@@ -112,10 +113,11 @@ export async function streamToSSE(
     }
     writeSSEFrame(res, { type: "done", fullContent });
   } catch (error) {
+    const failure = publicErrorMessage(error, "流式输出失败。", "serviceErrors:streamFailed");
     writeSSEFrame(res, {
       type: "error",
-      error: formatModelError(error) ?? (error instanceof Error ? error.message : "流式输出失败。"),
-      uiMessage: explainModelError(error)?.uiMessage,
+      error: formatModelError(error) ?? failure.error,
+      uiMessage: explainModelError(error)?.uiMessage ?? failure.uiMessage,
     });
   } finally {
     disposeHeartbeat();

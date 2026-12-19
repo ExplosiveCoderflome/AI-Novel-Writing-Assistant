@@ -126,7 +126,7 @@ export class GenerationContextAssembler {
     }
     const activeManuscriptChapters = await readActiveManuscriptChapters(prisma as never, novelId);
     const manuscriptChapter = activeManuscriptChapters?.find(item => item.id === chapterId);
-    if (activeManuscriptChapters && !manuscriptChapter) throw new AppError("本章已停用，请从原稿修订工作区恢复后再操作。", 409);
+    if (activeManuscriptChapters && !manuscriptChapter) throw new AppError("本章已停用，请从原稿修订工作区恢复后再操作。", 409, { uiMessage: { key: "serviceErrors:restoreThisDisabledChapterInTheManuscriptRevisionWorkspaceFirst" } });
     const effectiveOrder = manuscriptChapter?.order ?? chapter.order;
     const confirmedChapterContract = await readConfirmedPageChapter(prisma, novelId, chapterId);
     // A changed outline can guide review of saved prose while the original execution receipt still protects its task and scenes.

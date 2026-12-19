@@ -48,7 +48,7 @@ export async function annotateVolumeSummaries(novelId: string, ids: string[]) {
     prisma.novel.findUnique({ where: { id: novelId }, select: { id: true, directorVersion: true, directorEpoch: true, narrativeForm: true } }),
     getActiveVersionRow(novelId),
   ]);
-  if (!novel) throw new AppError("小说不存在。", 404);
+  if (!novel) throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   const raw = version?.contentJson ?? { volumes: await prisma.volumePlan.findMany({
     where: { ...directorVolumeChapterPlanFilter(novelId), id: { in: ids } }, orderBy: { sortOrder: "asc" },
   }) };

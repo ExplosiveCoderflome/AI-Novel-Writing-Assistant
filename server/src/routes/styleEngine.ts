@@ -269,7 +269,7 @@ router.get("/style-profiles/:id", validate({ params: idSchema }), async (req, re
     if (!data) {
       res.status(404).json({
         success: false,
-        error: "写法资产不存在。",
+        error: "写法资产不存在。", uiMessage: { key: "serviceErrors:routeStyleMissing" },
       } satisfies ApiResponse<null>);
       return;
     }

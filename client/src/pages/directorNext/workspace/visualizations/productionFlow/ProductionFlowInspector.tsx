@@ -290,7 +290,7 @@ function InvocationsTab({
                     {formatDuration(item.durationMs)}
                     {item.totalTokens != null ? ` · ${formatNumber(item.totalTokens)} tokens` : ""}
                     {" · "}
-                    <time dateTime={item.startedAt}>{new Date(item.startedAt).toLocaleString()}</time>
+                    <time dateTime={item.startedAt}>{new Date(item.startedAt).toLocaleString(uiI18n.resolvedLanguage)}</time>
                   </p>
                 </div>
                 {!preview && item.hasPayload ? (

@@ -21,7 +21,7 @@ function VersionContentPreview({ content }: { content: string }) {
 
   const handleExpand = () => {
     if (!expanded && isLarge) {
-      if (!window.confirm(`文档共 ${content.length.toLocaleString()} 字符，展开全文可能导致页面卡顿，确认继续？`)) {
+      if (!window.confirm(uiI18n.t("expandDocument", { ns: "interaction", count: content.length }))) {
         return;
       }
     }
@@ -41,8 +41,8 @@ function VersionContentPreview({ content }: { content: string }) {
           onClick={handleExpand}
         >
           {expanded
-            ? uiI18n.t("collapseCharacterCount", {ns: "knowledge", value1: uiTextValue((content.length.toLocaleString()), "template")})
-            : uiI18n.t("expandFullTextHint", {ns: "knowledge", value1: uiTextValue((PREVIEW_CHAR_LIMIT.toLocaleString()), "template"), value2: uiTextValue((content.length.toLocaleString()), "template")})}
+            ? uiI18n.t("collapseCharacterCount", {ns: "knowledge", value1: uiTextValue((content.length.toLocaleString(uiI18n.resolvedLanguage)), "template")})
+            : uiI18n.t("expandFullTextHint", {ns: "knowledge", value1: uiTextValue((PREVIEW_CHAR_LIMIT.toLocaleString(uiI18n.resolvedLanguage)), "template"), value2: uiTextValue((content.length.toLocaleString(uiI18n.resolvedLanguage)), "template")})}
         </button>
       ) : null}
     </div>
@@ -201,7 +201,7 @@ export default function KnowledgeDocumentDetailDialog({
                       <div className="font-medium"><UiText namespace="knowledge" messageKey="versionLabel" values={{versionNumber: (version.versionNumber)}} /></div>
                       {version.isActive ? <Badge>{uiI18n.t("currentlyActive", {ns: "knowledge"})}</Badge> : null}
                     </div>
-                    <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="knowledge" messageKey="characterCountAndValue" values={{charCount: (version.charCount), value2: (new Date(version.createdAt).toLocaleString())}} /></div>
+                    <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="knowledge" messageKey="characterCountAndValue" values={{charCount: (version.charCount), value2: (new Date(version.createdAt).toLocaleString(uiI18n.resolvedLanguage))}} /></div>
                     {!version.isActive && !isArchived ? (
                       <div className="mt-2">
                         <Button

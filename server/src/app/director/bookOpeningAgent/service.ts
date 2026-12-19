@@ -185,7 +185,7 @@ export class BookOpeningAgentService {
     const provider = (input.provider ?? selection?.provider) as LLMProvider | undefined;
     const model = input.model ?? selection?.model;
     if (!provider || !model) {
-      throw new AppError("请先在模型设置中选择可用模型，再开始对话开书。", 400);
+      throw new AppError("请先在模型设置中选择可用模型，再开始对话开书。", 400, { uiMessage: { key: "serviceErrors:chooseAnAvailableModelInSettingsBeforeStartingABook" } });
     }
 
     const existingRows = await this.store.history(scopeKey);
@@ -193,7 +193,7 @@ export class BookOpeningAgentService {
     for (let i = existingRows.length - 1; i >= 0; i -= 1) {
       const payload = parseOpeningTurnPayload(existingRows[i].resultPayloadJson);
       if (payload?.launchedNovelId) {
-        throw new AppError("该开书方案已完成立项，请直接进入导演台或新建一场开书对话。", 409);
+        throw new AppError("该开书方案已完成立项，请直接进入导演台或新建一场开书对话。", 409, { uiMessage: { key: "serviceErrors:thisProposalAlreadyBecameABookOpenTheDirectorWorkspace" } });
       }
       if (!previousBrief && payload?.brief) {
         previousBrief = payload.brief;
@@ -328,7 +328,7 @@ export class BookOpeningAgentService {
       where: { scopeKey: bookOpeningScopeKey(sessionId), id: turnId },
       select: { status: true },
     });
-    if (!turn) throw new AppError("找不到这条开书对话记录。", 404);
+    if (!turn) throw new AppError("找不到这条开书对话记录。", 404, { uiMessage: { key: "serviceErrors:bookPlanningConversationNotFound" } });
     return z.enum(["running", "completed", "failed", "interrupted"]).parse(turn.status);
   }
 
@@ -353,10 +353,10 @@ export class BookOpeningAgentService {
       }
     }
     if (launchedNovelId) {
-      throw new AppError("该开书方案已完成立项，请在导演台或新开书会话中继续创作。", 409);
+      throw new AppError("该开书方案已完成立项，请在导演台或新开书会话中继续创作。", 409, { uiMessage: { key: "serviceErrors:thisProposalIsAlreadyAProjectContinueInTheDirector" } });
     }
     if (!latestBrief) {
-      throw new AppError("请先和 AI 聊出书名与故事核心，再试写关键场景。", 400);
+      throw new AppError("请先和 AI 聊出书名与故事核心，再试写关键场景。", 400, { uiMessage: { key: "serviceErrors:developATitleAndPremiseWithAiBeforeDraftingA" } });
     }
     return { brief: latestBrief, launchedNovelId };
   }
@@ -383,7 +383,7 @@ export class BookOpeningAgentService {
       where: { scopeKey: bookOpeningTrialScopeKey(sessionId), id: trialId },
       select: { status: true },
     });
-    if (!turn) throw new AppError("找不到这条试写记录。", 404);
+    if (!turn) throw new AppError("找不到这条试写记录。", 404, { uiMessage: { key: "serviceErrors:sampleSceneNotFound" } });
     return z.enum(["running", "completed", "failed", "interrupted"]).parse(turn.status);
   }
 
@@ -469,7 +469,7 @@ export class BookOpeningAgentService {
       }
     }
     if (!latestCompletedRow || !latestPayload) {
-      throw new AppError("还没有生成可开书的方案，请先和 AI 聊一轮你的故事想法。", 400);
+      throw new AppError("还没有生成可开书的方案，请先和 AI 聊一轮你的故事想法。", 400, { uiMessage: { key: "serviceErrors:discussYourIdeaWithAiToGetAProposalYou" } });
     }
 
     const conversationSummary = rows

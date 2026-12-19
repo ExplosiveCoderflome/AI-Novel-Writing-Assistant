@@ -398,7 +398,7 @@ export async function listPendingPostRestoreFollowUpItems(
     select: { id: true },
   });
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
   const records = await listPendingPostRestoreFollowUps(novelId, chapterIds);
   if (records.length === 0) {
@@ -447,7 +447,7 @@ export async function retryPostRestoreFollowUps(
     select: { id: true },
   });
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
 
   const pendingRecords = await listPendingPostRestoreFollowUps(novelId, chapterIds);

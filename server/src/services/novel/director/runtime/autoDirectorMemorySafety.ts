@@ -270,6 +270,7 @@ export async function assertHighMemoryDirectorStartAllowed(
         ? `已有自动导演任务正在处理同一范围，请先查看任务 ${conflictingTaskId} 的进度。`
         : "当前批量操作已启动一个高内存自动导演任务，其余任务请稍后继续。",
       409,
+      { uiMessage: conflictingTaskId ? { key: "serviceErrors:anotherDirectorTaskCoversThisRangeCheckTaskFirst", params: { value: conflictingTaskId } } : { key: "serviceErrors:aMemoryIntensiveDirectorTaskHasStartedContinueTheRest" } },
     );
   }
   const reservation = await acquireScopedHighMemoryReservation({
@@ -292,6 +293,7 @@ export async function assertHighMemoryDirectorStartAllowed(
         ? `已有自动导演任务正在处理同一范围，请先查看任务 ${reservation.ownerId} 的进度。`
         : "当前小说已有自动导演任务正在处理同一范围，请稍后再试。",
       409,
+      { uiMessage: reservation.ownerId ? { key: "serviceErrors:anotherDirectorTaskCoversThisRangeCheckTaskFirst", params: { value: reservation.ownerId } } : { key: "serviceErrors:aDirectorTaskIsWorkingOnThisRangeTryAgain" } },
     );
   }
   trackHighMemoryDirectorReservation(input.taskId, reservation.handle);

@@ -1,10 +1,11 @@
 import type { ApiResponse, SSEFrame, UiMessage } from "@ai-novel/shared/types/api";
 import { getLocale, i18n } from "./runtime.ts";
+import { DEFAULT_LOCALE } from "./locale.ts";
 import { resources } from "./resources.ts";
 import { explainModelError } from "@ai-novel/shared/errors";
 
-function isBundledNamespace(value: string): value is keyof (typeof resources)["zh-CN"] {
-  return Object.hasOwn(resources["zh-CN"], value);
+function isBundledNamespace(value: string): value is keyof (typeof resources)[typeof DEFAULT_LOCALE] {
+  return Object.hasOwn(resources[DEFAULT_LOCALE], value);
 }
 
 const LEGACY_MESSAGES: Readonly<Record<string, string>> = {

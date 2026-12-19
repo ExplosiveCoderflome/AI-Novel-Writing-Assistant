@@ -7,4 +7,5 @@ import reviewDraft from "./reviewDraft.ts";
 import editorSession from "./editorSession.ts";
 import batchStageSummary from "./batchStageSummary.ts";
 import bookOverview from "./bookOverview.ts";
-export default {...messages, presentation, recovery, dialogueAndChanges, historyAndCurve, reviewDraft, editorSession, batchStageSummary, bookOverview} as const;
+import workspace from "./workspace.ts";
+export default {...workspace, ...messages, presentation, recovery, dialogueAndChanges, historyAndCurve, reviewDraft, editorSession, batchStageSummary, bookOverview} as const;

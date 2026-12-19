@@ -94,6 +94,15 @@ export function localizeConsistencyIssue(issue: ConsistencyIssueDraft): Consiste
   const message = issue.message?.trim() || "";
   const detail = issue.detail?.trim();
 
+  if (issue.source === "llm") {
+    return {
+      ...issue,
+      code,
+      message: message || localization?.message || `${localizeConsistencyField(issue.targetField)}存在一致性风险。`,
+      detail,
+    };
+  }
+
   if (localization) {
     return {
       ...issue,

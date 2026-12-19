@@ -105,7 +105,7 @@ router.get("/:id", validate({ params: runIdParamsSchema }), async (req, res, nex
     if (!data) {
       res.status(404).json({
         success: false,
-        error: "Agent run not found.",
+        error: "Agent run not found.", uiMessage: { key: "serviceErrors:routeAgentMissing" },
       } satisfies ApiResponse<null>);
       return;
     }

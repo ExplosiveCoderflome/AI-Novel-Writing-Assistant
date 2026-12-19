@@ -1,12 +1,15 @@
-import { DEFAULT_LOCALE, LOCALE_STORAGE_KEY } from "./locale.ts";
-import chinese from "./locales/zh-CN/bootstrap.ts";
-import english from "./locales/en/bootstrap.ts";
+import { DEFAULT_LOCALE, LOCALE_STORAGE_KEY, LOCALE_CATALOG, SUPPORTED_LOCALES } from "./locale.ts";
+import { resources } from "./resources.ts";
 
 /** This small dictionary is inlined by Vite; startup never fetches translations. */
 export function createStartupLocaleScript(): string {
-  const bundled = JSON.stringify({"zh-CN": chinese, en: english}).replaceAll("<", "\\u003c");
+  const bundled = JSON.stringify(Object.fromEntries(Object.entries(resources).map(([locale, catalog]) => [locale, catalog.bootstrap]))).replaceAll("<", "\\u003c");
+  const supported = JSON.stringify(SUPPORTED_LOCALES);
+  const catalog = JSON.stringify(LOCALE_CATALOG.map(({ code, languageTags }) => ({ code, languageTags })));
   return `(() => {
     const resources = ${bundled};
+    const supportedLocales = ${supported};
+    const localeCatalog = ${catalog};
     const defaultLocale = ${JSON.stringify(DEFAULT_LOCALE)};
     const resolveSystem = (list) => {
       if (!Array.isArray(list) || !list.length) return defaultLocale;
@@ -15,8 +18,11 @@ export function createStartupLocaleScript(): string {
         if (typeof raw !== "string") continue;
         const tag = raw.trim().split(".")[0].split("@")[0].toLowerCase().replaceAll("_", "-");
         if (!tag || tag === "c" || tag === "posix") continue;
-        if (tag === "zh" || tag.startsWith("zh-")) return defaultLocale;
-        if (tag === "en" || tag.startsWith("en-")) return "en";
+        const matched = localeCatalog.find(item => item.languageTags.some(candidate => {
+          const normalized = candidate.toLowerCase();
+          return tag === normalized || tag.startsWith(normalized + "-");
+        }));
+        if (matched) return matched.code;
         if (/^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/.test(tag)) sawOther = true;
       }
       return sawOther ? "en" : defaultLocale;
@@ -26,7 +32,8 @@ export function createStartupLocaleScript(): string {
     try {
       if (typeof window !== "undefined" && window.__AI_NOVEL_RUNTIME__?.mode === "desktop") {
         isDesktop = true;
-        locale = window.__AI_NOVEL_RUNTIME__.uiLocale === "en" ? "en" : defaultLocale;
+        const native = window.__AI_NOVEL_RUNTIME__.uiLocale;
+        locale = typeof native === "string" && supportedLocales.includes(native) ? native : defaultLocale;
       }
     } catch {}
     if (!isDesktop) {
@@ -42,7 +49,7 @@ export function createStartupLocaleScript(): string {
     }
     try {
       const stored = localStorage.getItem(${JSON.stringify(LOCALE_STORAGE_KEY)});
-      if (stored != null) locale = stored === "en" ? "en" : defaultLocale;
+      if (stored != null) locale = supportedLocales.includes(stored) ? stored : defaultLocale;
     } catch {}
     const texts = resources[locale];
     document.documentElement.lang = locale;

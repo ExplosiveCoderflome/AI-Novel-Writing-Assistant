@@ -50,7 +50,7 @@ export function toImageTask(row: Awaited<{
   updatedAt: Date;
 } | null>): ImageGenerationTask {
   if (!row) {
-    throw new AppError("Image task not found.", 404);
+    throw new AppError("Image task not found.", 404, { uiMessage: { key: "serviceErrors:imageTaskNotFound" } });
   }
 
   const baseTask = {
@@ -113,7 +113,7 @@ export function toImageTask(row: Awaited<{
         novelId: null,
       };
     default:
-      throw new AppError(`Unsupported image task scene type: ${row.sceneType}`, 500);
+      throw new AppError(`Unsupported image task scene type: ${row.sceneType}`, 500, { uiMessage: { key: "serviceErrors:unsupportedImageTaskSceneType", params: { value: String(row.sceneType) } } });
   };
 }
 
@@ -139,7 +139,7 @@ export function toImageAsset(row: Awaited<{
   updatedAt: Date;
 } | null>): ImageAsset {
   if (!row) {
-    throw new AppError("Image asset not found.", 404);
+    throw new AppError("Image asset not found.", 404, { uiMessage: { key: "serviceErrors:imageAssetNotFound" } });
   }
   const metadata = parseImageAssetMetadata(row.metadata);
   const isStoredAsset = Boolean(
@@ -204,7 +204,7 @@ export function toImageAsset(row: Awaited<{
         novelId: null,
       };
     default:
-      throw new AppError(`Unsupported image asset scene type: ${row.sceneType}`, 500);
+      throw new AppError(`Unsupported image asset scene type: ${row.sceneType}`, 500, { uiMessage: { key: "serviceErrors:unsupportedImageAssetSceneType", params: { value: String(row.sceneType) } } });
   };
 }
 

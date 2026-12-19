@@ -100,7 +100,7 @@ router.get("/documents/:id", validate({ params: documentParamsSchema }), async (
     if (!data) {
       res.status(404).json({
         success: false,
-        error: "Knowledge document not found.",
+        error: "Knowledge document not found.", uiMessage: { key: "serviceErrors:routeDocumentMissing" },
       } satisfies ApiResponse<null>);
       return;
     }

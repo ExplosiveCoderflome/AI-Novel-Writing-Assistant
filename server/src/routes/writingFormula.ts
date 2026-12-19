@@ -61,7 +61,7 @@ router.get("/:id", validate({ params: idSchema }), async (req, res, next) => {
     if (!data) {
       res.status(404).json({
         success: false,
-        error: "写作公式不存在。",
+        error: "写作公式不存在。", uiMessage: { key: "serviceErrors:routeFormulaMissing" },
       } satisfies ApiResponse<null>);
       return;
     }

@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../i18n/index.ts";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type { CharacterRenamePage, CharacterRenamePreviewInput, CharacterRenameSelection, CharacterRenameStatus } from "@ai-novel/shared/types/characters/rename";
 import { apiClient } from "../client";
@@ -11,12 +12,12 @@ export async function listCharacterRenames(novelId: string, characterId: string)
 }
 
 async function allItems(novelId: string, characterId: string, first: CharacterRenamePage | undefined) {
-  if (!first) throw new Error("姓名修改记录读取失败，请重新打开。");
+  if (!first) throw createUiMessageError(authorFeedback("renameRecord"));
   const result = {...first, items: [...first.items]};
   let cursor = first.nextCursor;
   while (cursor) {
     const next = (await apiClient.get<ApiResponse<CharacterRenamePage>>(`${path(novelId, characterId)}/${first.operation.id}`, {...inline, params: {cursor}})).data.data;
-    if (!next) throw new Error("影响范围未读取完整，请重新读取记录。");
+    if (!next) throw createUiMessageError(authorFeedback("renameScope"));
     result.items.push(...next.items);
     cursor = next.nextCursor;
   }

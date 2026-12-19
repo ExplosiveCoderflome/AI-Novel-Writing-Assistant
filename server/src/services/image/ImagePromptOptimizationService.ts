@@ -35,7 +35,7 @@ export class ImagePromptOptimizationService {
       where: { id: input.baseCharacterId },
     });
     if (!character) {
-      throw new AppError("Base character not found.", 404);
+      throw new AppError("Base character not found.", 404, { uiMessage: { key: "serviceErrors:baseCharacterNotFound" } });
     }
 
     const result = await runTextPrompt({

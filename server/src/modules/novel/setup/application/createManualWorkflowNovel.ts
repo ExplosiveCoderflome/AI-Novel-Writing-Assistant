@@ -9,7 +9,7 @@ import { buildNovelEditResumeTarget, stringifyResumeTarget } from "../../../../s
 
 export async function createManualWorkflowNovel(taskId: string, resolveInput: () => Promise<CreateNovelInput>) {
   const task = await prisma.novelWorkflowTask.findUnique({where: {id: taskId}, include: {novel: true}});
-  if (!task || task.lane !== "manual_create") throw new AppError("找不到这次手动开书任务。", 404);
+  if (!task || task.lane !== "manual_create") throw new AppError("找不到这次手动开书任务。", 404, { uiMessage: { key: "serviceErrors:manualBookSetupTaskNotFound" } });
   if (task.novel) return normalizeNovelOutput(task.novel);
 
   // Resource recommendation can call a model. Keep it outside the write transaction.
@@ -20,7 +20,7 @@ export async function createManualWorkflowNovel(taskId: string, resolveInput: ()
     });
     if (!claim.count) {
       const linked = await tx.novelWorkflowTask.findUnique({where: {id: taskId}, include: {novel: true}});
-      if (!linked?.novel || linked.lane !== "manual_create") throw new AppError("无法恢复这次手动开书任务。", 409);
+      if (!linked?.novel || linked.lane !== "manual_create") throw new AppError("无法恢复这次手动开书任务。", 409, { uiMessage: { key: "serviceErrors:couldntResumeManualBookSetup" } });
       return {novel: normalizeNovelOutput(linked.novel), created: false};
     }
     const novel = await new NovelCoreCrudService().createNovel(input, tx);

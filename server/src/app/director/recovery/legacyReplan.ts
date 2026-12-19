@@ -55,8 +55,8 @@ export async function readLegacyPausedReplan(db: Prisma.TransactionClient, contr
 
 export async function assertLegacyReplanSaved(db: Prisma.TransactionClient, contract: RunContract, job: LegacyReplanJob) {
   const state = await readLegacyReplanRoute(db, contract, job);
-  if (!state) throw new AppError("本次暂停缺少可核对的受影响章节，请检查运行记录。", 409);
-  if (!state.route || !state.routeSaved) throw new AppError(`请先保存第 ${state.chapterOrder} 章调整后的路线，再继续创作。`, 400);
+  if (!state) throw new AppError("本次暂停缺少可核对的受影响章节，请检查运行记录。", 409, { uiMessage: { key: "serviceErrors:thePauseHasNoAffectedChaptersToVerifyCheckThe" } });
+  if (!state.route || !state.routeSaved) throw new AppError(`请先保存第 ${state.chapterOrder} 章调整后的路线，再继续创作。`, 400, { uiMessage: { key: "serviceErrors:saveTheRevisedRouteForChapterBeforeContinuing", params: { value: String(state.chapterOrder) } } });
   await lockReplanRouteVersion(db, state.route.version);
 }
 

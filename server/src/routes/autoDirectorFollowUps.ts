@@ -118,7 +118,7 @@ router.get("/:taskId", validate({ params: taskParamsSchema }), async (req, res, 
     if (!data) {
       res.status(404).json({
         success: false,
-        error: "Follow-up not found.",
+        error: "Follow-up not found.", uiMessage: { key: "serviceErrors:routeFollowUpMissing" },
       } satisfies ApiResponse<null>);
       return;
     }
@@ -141,7 +141,7 @@ router.get("/:taskId/revalidation", validate({ params: taskParamsSchema }), asyn
     if (!data) {
       res.status(404).json({
         success: false,
-        error: "Follow-up not found.",
+        error: "Follow-up not found.", uiMessage: { key: "serviceErrors:routeFollowUpMissing" },
       } satisfies ApiResponse<null>);
       return;
     }

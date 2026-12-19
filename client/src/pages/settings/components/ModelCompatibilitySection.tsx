@@ -1,3 +1,4 @@
+import { authorFeedback, useFeedbackState } from "../../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
@@ -16,7 +17,7 @@ interface CapabilityResult {
 export default function ModelCompatibilitySection({ provider }: { provider: APIKeyStatus }) {
   useUiTranslation("settingsPages");
   const queryClient = useQueryClient();
-  const [error, setError] = useState("");
+  const [error, setError] = useFeedbackState();
   const [mode, setMode] = useState("");
   const [control, setControl] = useState("");
   const [outputLimit, setOutputLimit] = useState<string | null>(null);
@@ -25,9 +26,9 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
   const query = useQuery({ queryKey: key, queryFn: async () => (await apiClient.get<{ data: CapabilityResult }>(url)).data.data,
     enabled: provider.isConfigured, refetchInterval: (query) => query.state.data?.status.state === "running" ? 1500 : false });
   const probe = useMutation({ mutationFn: () => apiClient.post(url + "/probe", { model: provider.currentModel, baseURL: provider.currentBaseURL, allowNetwork: true }),
-    onSuccess: () => { setError(""); void queryClient.invalidateQueries({ queryKey: key }); }, onError: () => setError("无法启动探测，请检查连接后重试。") });
+    onSuccess: () => { setError(""); void queryClient.invalidateQueries({ queryKey: key }); }, onError: () => setError(authorFeedback("probeStart")) });
   const consent = useMutation({ mutationFn: (autoProbe: boolean) => apiClient.put(url, { autoProbe }),
-    onSuccess: () => { setError(""); void queryClient.invalidateQueries({ queryKey: key }); }, onError: () => setError("探测设置保存失败，请重试。") });
+    onSuccess: () => { setError(""); void queryClient.invalidateQueries({ queryKey: key }); }, onError: () => setError(authorFeedback("probeSave")) });
   const override = useMutation({ mutationFn: () => {
     const profile = query.data!.profile;
     const selectedMode = mode || profile.structuredModes[0];
@@ -36,13 +37,18 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
     return apiClient.put(url, { override: { ...profile, source: "user_override", failedModes: [],
       structuredModes: ordered.slice(ordered.indexOf(selectedMode)),
       thinkingToggle: { ...profile.thinkingToggle, supported: selectedControl !== "none", control: selectedControl } } });
-  }, onSuccess: () => { setError(""); void queryClient.invalidateQueries({ queryKey: key }); }, onError: () => setError("指定能力保存失败，请重试。") });
+  }, onSuccess: () => { setError(""); void queryClient.invalidateQueries({ queryKey: key }); }, onError: () => setError(authorFeedback("capabilitySave")) });
   const data = query.data;
   const saveOutputLimit = useMutation({ mutationFn: () => apiClient.put(url, {
     override: { ...data!.profile, source: "user_override", maxOutputTokens: (outputLimit ?? data!.profile.maxOutputTokens ?? "") === "" ? undefined : Number(outputLimit ?? data!.profile.maxOutputTokens) },
   }), onSuccess: () => { setError(""); setOutputLimit(null); void queryClient.invalidateQueries({ queryKey: key }); },
-    onError: () => setError("输出上限保存失败，请重试。") });
-  const labels: Record<string, string> = { json_schema: "严格 JSON", json_object: "JSON", tool_calling: "工具调用", prompt_only: "提示约束 JSON" };
+    onError: () => setError(authorFeedback("limitSave")) });
+  const labels: Record<string, string> = {
+    json_schema: uiI18n.t("outputModeJsonSchema", {ns: "settingsPages"}),
+    json_object: uiI18n.t("outputModeJsonObject", {ns: "settingsPages"}),
+    tool_calling: uiI18n.t("outputModeToolCalling", {ns: "settingsPages"}),
+    prompt_only: uiI18n.t("outputModePromptOnly", {ns: "settingsPages"}),
+  };
   return <section className="space-y-2 border-t pt-3 text-sm">
     <div className="font-medium">{uiI18n.t("modelCompatibility", {ns: "settingsPages"})}</div>
     {data ? <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); saveOutputLimit.mutate(); }}>
@@ -56,9 +62,9 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
     <label className="flex items-center gap-2"><Switch checked={data?.autoProbe ?? false} disabled={!data || consent.isPending} onCheckedChange={(value) => consent.mutate(value)} />{uiI18n.t("probeAutomaticallyWhenSavingOrSwitchingModels", {ns: "settingsPages"})}</label>
     <Button size="sm" variant="outline" disabled={!provider.isConfigured || probe.isPending || data?.status.state === "running"} onClick={() => probe.mutate()}>{data?.status.state === "running" ? uiI18n.t("probing", {ns: "settingsPages"}) : uiI18n.t("probeAgain", {ns: "settingsPages"})}</Button>
     {data ? <div className="space-y-1 text-xs text-muted-foreground" role="status">
-      <div>{data.status.message ?? uiI18n.t("youCanProbeModelCompatibilityManually", {ns: "settingsPages"})} {data.status.checkedAt ? new Date(data.status.checkedAt).toLocaleString() : ""}</div>
+      <div>{data.status.message ?? uiI18n.t("youCanProbeModelCompatibilityManually", {ns: "settingsPages"})} {data.status.checkedAt ? new Date(data.status.checkedAt).toLocaleString(uiI18n.resolvedLanguage) : ""}</div>
       <div><UiText namespace="settingsPages" messageKey="outputMode" values={{value1: (data.profile.structuredModes.filter((mode) => !data.profile.failedModes.includes(mode)).map((mode) => labels[mode]).join(" → "))}} /></div>
-      <div><UiText namespace="settingsPages" messageKey="disableReasoning" values={{value1: (data.profile.thinkingToggle.supported ? uiI18n.t("supported", {ns: "settingsPages"}) : uiI18n.t("supportNotConfirmed", {ns: "settingsPages"})), value2: (data.profile.probedAt ? (" " + uiI18n.t("lastResult", {ns: "settingsPages", value1: uiTextValue((new Date(data.profile.probedAt).toLocaleString()), "template")})) : (" " + uiI18n.t("usingDefaultCapabilities", {ns: "settingsPages"})))}} /></div>
+      <div><UiText namespace="settingsPages" messageKey="disableReasoning" values={{value1: (data.profile.thinkingToggle.supported ? uiI18n.t("supported", {ns: "settingsPages"}) : uiI18n.t("supportNotConfirmed", {ns: "settingsPages"})), value2: (data.profile.probedAt ? (" " + uiI18n.t("lastResult", {ns: "settingsPages", value1: uiTextValue((new Date(data.profile.probedAt).toLocaleString(uiI18n.resolvedLanguage)), "template")})) : (" " + uiI18n.t("usingDefaultCapabilities", {ns: "settingsPages"})))}} /></div>
     </div> : null}
     {provider.kind === "custom" && data ? <details className="text-xs">
       <summary className="cursor-pointer">{uiI18n.t("overrideCustomServiceCapabilities", {ns: "settingsPages"})}</summary>

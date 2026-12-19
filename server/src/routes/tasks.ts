@@ -131,7 +131,7 @@ export function createTasksRouter(options: {
       if (!data) {
         res.status(404).json({
           success: false,
-          error: "Auto director follow-up not found.",
+          error: "Auto director follow-up not found.", uiMessage: { key: "serviceErrors:routeDirectorFollowUpMissing" },
         } satisfies ApiResponse<null>);
         return;
       }
@@ -197,7 +197,7 @@ export function createTasksRouter(options: {
       if (!data) {
         res.status(404).json({
           success: false,
-          error: "Task not found.",
+          error: "Task not found.", uiMessage: { key: "serviceErrors:routeTaskMissing" },
         } satisfies ApiResponse<null>);
         return;
       }

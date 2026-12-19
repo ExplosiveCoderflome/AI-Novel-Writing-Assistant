@@ -56,7 +56,7 @@ async function backfillOpeningCarryover(novel: Novel, contract: CreativeCarryove
 export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourceTaskId: string, source: "creation_studio" | "original_opening" = "creation_studio") {
   const selection = await getLLMSelectionSettings();
   const provider = input.provider ?? selection?.provider, model = input.model ?? selection?.model;
-  if (!provider || !model) throw new AppError("请先选择可用于创作的模型，再确认开书方向。",400);
+  if (!provider || !model) throw new AppError("请先选择可用于创作的模型，再确认开书方向。",400, { uiMessage: { key: "serviceErrors:selectAWritingModelBeforeConfirmingTheBookDirection" } });
   const confirmation = source === "creation_studio" ? await prisma.creationStudioConfirmation.findUniqueOrThrow({where:{workflowTaskId:sourceTaskId}}) : null;
   const reservedNovelId = confirmation ? confirmation.novelId ?? `director-book-${confirmation.id}` : `director-opening-book-${sourceTaskId}`;
   let existing = await prisma.novel.findUnique({where:{id:reservedNovelId}});

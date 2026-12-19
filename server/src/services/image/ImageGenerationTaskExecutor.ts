@@ -48,7 +48,7 @@ function resolveSceneType(sceneType: string): SupportedImageSceneType {
   if (sceneType === "character" || sceneType === "novel_cover" || sceneType === "book_analysis_character") {
     return sceneType;
   }
-  throw new AppError(`Scene type ${sceneType} is not supported for image generation yet.`, 400);
+  throw new AppError(`Scene type ${sceneType} is not supported for image generation yet.`, 400, { uiMessage: { key: "serviceErrors:sceneTypeIsNotSupportedForImageGenerationYet", params: { value: String(sceneType) } } });
 }
 
 function buildAssetOwnerWhere(input: {
@@ -59,7 +59,7 @@ function buildAssetOwnerWhere(input: {
 }): Record<string, unknown> {
   if (input.sceneType === "novel_cover") {
     if (!input.novelId) {
-      throw new AppError("Novel cover asset is missing novelId.", 400);
+      throw new AppError("Novel cover asset is missing novelId.", 400, { uiMessage: { key: "serviceErrors:novelCoverAssetIsMissingNovelid" } });
     }
     return {
       sceneType: "novel_cover",
@@ -69,7 +69,7 @@ function buildAssetOwnerWhere(input: {
 
   if (input.sceneType === "book_analysis_character") {
     if (!input.bookAnalysisCharacterId) {
-      throw new AppError("Book analysis character image asset is missing bookAnalysisCharacterId.", 400);
+      throw new AppError("Book analysis character image asset is missing bookAnalysisCharacterId.", 400, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterImageAssetIsMissingBookanalysischaracterid" } });
     }
     return {
       sceneType: "book_analysis_character",
@@ -78,7 +78,7 @@ function buildAssetOwnerWhere(input: {
   }
 
   if (!input.baseCharacterId) {
-    throw new AppError("Character image asset is missing baseCharacterId.", 400);
+    throw new AppError("Character image asset is missing baseCharacterId.", 400, { uiMessage: { key: "serviceErrors:characterImageAssetIsMissingBasecharacterid" } });
   }
   return {
     sceneType: "character",
@@ -184,7 +184,7 @@ async function ensureNotCancelled(taskId: string): Promise<void> {
     },
   });
   if (!task || task.status === "cancelled" || task.cancelRequestedAt) {
-    throw new AppError("IMAGE_TASK_CANCELLED", 400);
+    throw new AppError("IMAGE_TASK_CANCELLED", 400, { uiMessage: { key: "serviceErrors:imageTaskCancelled" } });
   }
 }
 

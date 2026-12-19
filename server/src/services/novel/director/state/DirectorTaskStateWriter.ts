@@ -91,11 +91,11 @@ function normalizeCandidateReferenceUpdate(state: DirectorTaskState): DirectorTa
   const raw = state.launch.creativeCarryoverContract;
   const contract = raw === null ? null : parseCreativeCarryoverContract(raw);
   if (raw !== null && !contract?.adopted) {
-    throw new AppError("请先生成并采用完整的创作承接方案。", 400);
+    throw new AppError("请先生成并采用完整的创作承接方案。", 400, { uiMessage: { key: "serviceErrors:generateAndAcceptACompleteAdaptationPlanFirst" } });
   }
   const closeness = contract?.mode === "adaptation" ? resolveCreativeCarryoverCloseness(contract) : undefined;
   if (state.launch.referenceClosenessMode !== undefined && state.launch.referenceClosenessMode !== closeness) {
-    throw new AppError("参考贴近方式与创作承接方案不一致，请重新采用匹配方案。", 400);
+    throw new AppError("参考贴近方式与创作承接方案不一致，请重新采用匹配方案。", 400, { uiMessage: { key: "serviceErrors:theReferenceApproachDoesntMatchTheAdaptationPlanAcceptA" } });
   }
   return {
     ...state,
@@ -123,7 +123,7 @@ function assertCurrentOpeningCandidates(current: DirectorTaskState, incoming: Di
       if (!isSelected && !submittedBatches?.length) continue;
       const submitted = isSelected ? confirm.candidate : submittedBatch?.candidates.find(item => item.id === candidate.id);
       if (submitted?.reviewRevision !== candidate.reviewRevision || candidateStoryFields.some(field => submitted[field] !== candidate[field])) {
-        throw new AppError("候选方向有新修改，请刷新后再继续。", 409);
+        throw new AppError("候选方向有新修改，请刷新后再继续。", 409, { uiMessage: { key: "serviceErrors:theCandidateDirectionChangedRefreshBeforeContinuing" } });
       }
     }
   }
@@ -172,14 +172,14 @@ export class DirectorTaskStateWriter {
     const workflowTaskId = input.workflowTaskId?.trim();
     if (options.updateCandidateReference && (!workflowTaskId || !directorState || !this.workflowService.getTaskById
       || input.lane !== "auto_director" || input.novelId?.trim())) {
-      throw new AppError("请从已有的开书候选任务中采用参考方案。", 400);
+      throw new AppError("请从已有的开书候选任务中采用参考方案。", 400, { uiMessage: { key: "serviceErrors:adoptTheReferencePlanFromAnExistingBookSetupTask" } });
     }
     let replacePersistedState = false;
     let expectedSeedPayload: string | null | undefined;
     if (workflowTaskId && directorState && this.workflowService.getTaskById) {
       const currentTask = await this.workflowService.getTaskById(workflowTaskId);
       if (options.updateCandidateReference && (currentTask?.lane !== "auto_director" || currentTask.novelId !== null)) {
-        throw new AppError("只有尚未确认立项的开书候选任务可以更换参考方案。", 409);
+        throw new AppError("只有尚未确认立项的开书候选任务可以更换参考方案。", 409, { uiMessage: { key: "serviceErrors:youCanChangeTheReferencePlanOnlyBeforeTheBook" } });
       }
       if (options.replaceLaunchContract === "candidate_confirmation"
         && (currentTask?.lane !== "auto_director" || currentTask.novelId !== null)) {
@@ -196,7 +196,7 @@ export class DirectorTaskStateWriter {
         }
         if (options.updateCandidateReference) {
           if (currentState.launch.directorInput || directorState.launch.directorInput) {
-            throw new AppError("开书方向已确认，请进入导演工作台调整创作要求。", 409);
+            throw new AppError("开书方向已确认，请进入导演工作台调整创作要求。", 409, { uiMessage: { key: "serviceErrors:theDirectionIsConfirmedAdjustWritingRequirementsInTheDirector" } });
           }
           directorState = normalizeCandidateReferenceUpdate(directorState);
           expectedSeedPayload = currentTask.seedPayloadJson;

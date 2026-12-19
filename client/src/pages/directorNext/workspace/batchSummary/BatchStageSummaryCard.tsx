@@ -26,7 +26,8 @@ import {
   updateDirectorBatchStageSummarySettings,
 } from "@/api/directorNext";
 import { Button } from "@/components/ui/button";
-import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import type { UiMessage } from "@ai-novel/shared/types/api";
+import { i18n as uiI18n, localizeMessage, presentErrorMessage, useTranslation as useUiTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
 import {
   buildFollowUpHandoffPrompt,
@@ -66,6 +67,24 @@ interface BatchStageSummaryCardProps {
   onQuickLocalRewrite?: (request: StageSummaryLocalRewriteRequest) => void;
   onHandoffToBookEdit?: (prompt: string) => void;
   onGenerated?: (record: BatchStageSummaryRecord | null) => void;
+}
+
+function coverageDescription(record: BatchStageSummaryRecord): string | null {
+  const details = record.coverageDetails;
+  if (!details) return record.coverageNote;
+  const notes: string[] = [];
+  if (details.originalSpan) {
+    notes.push(uiI18n.t("batchStageSummary.trailingRange", {
+      ns: "directorNext", total: details.originalSpan, from: record.range.from, to: record.range.to,
+    }));
+  }
+  if (details.excerpted) {
+    notes.push(uiI18n.t("batchStageSummary.excerpts", { ns: "directorNext", excerpted: details.excerpted }));
+  }
+  if (details.skipped) {
+    notes.push(uiI18n.t("batchStageSummary.excludedChapters", { ns: "directorNext", skipped: details.skipped }));
+  }
+  return notes.join(" ") || null;
 }
 
 function healthBadgeStyle(status: BatchStageSummaryHealthStatus): string {
@@ -132,7 +151,7 @@ export function BatchStageSummaryCard({
   const llm = useLLMStore();
   const [expanded, setExpanded] = useState(!compact);
   const [staleDiscardedNotice, setStaleDiscardedNotice] = useState(false);
-  const [lastGenerateError, setLastGenerateError] = useState<string | null>(null);
+  const [lastGenerateError, setLastGenerateError] = useState<{ text: string; descriptor?: UiMessage } | null>(null);
   const [triage, setTriage] = useState<StageSummaryTriageMap>({});
   const [hideHandled, setHideHandled] = useState(false);
 
@@ -206,7 +225,7 @@ export function BatchStageSummaryCard({
     onSuccess: async (response) => {
       const payload = response.data;
       setStaleDiscardedNotice(Boolean(payload?.staleDiscarded));
-      setLastGenerateError(payload?.error ?? null);
+      setLastGenerateError(payload?.error ? { text: payload.error, descriptor: payload.errorUiMessage } : null);
       if (payload?.record?.summary && !payload?.error) {
         setExpanded(true);
       }
@@ -219,6 +238,7 @@ export function BatchStageSummaryCard({
 
   const busy = generateMutation.isPending || serverInFlight;
   const coverage = record?.summary ? getBatchStageSummaryCoverage(record) : null;
+  const coverageNote = record ? coverageDescription(record) : null;
   const actionLabel = busy
     ? uiI18n.t("batchStageSummary.generating", { ns: "directorNext" })
     : record?.status === "failed"
@@ -323,7 +343,7 @@ export function BatchStageSummaryCard({
       {generateMutation.isError ? (
         <p role="alert" className="text-xs text-destructive">
           {generateMutation.error instanceof Error
-            ? generateMutation.error.message
+            ? presentErrorMessage(generateMutation.error)
             : uiI18n.t("batchStageSummary.failedUnknownError", { ns: "directorNext" })}
         </p>
       ) : null}
@@ -335,7 +355,7 @@ export function BatchStageSummaryCard({
         >
           {uiI18n.t("batchStageSummary.regenerateFailedKeepingPrevious", {
             ns: "directorNext",
-            error: lastGenerateError,
+            error: localizeMessage(lastGenerateError.descriptor, lastGenerateError.text),
           })}
         </div>
       ) : null}
@@ -393,7 +413,7 @@ export function BatchStageSummaryCard({
             {uiI18n.t("batchStageSummary.failedTitle", { ns: "directorNext" })}
           </p>
           <p className="text-muted-foreground">
-            {record.error || uiI18n.t("batchStageSummary.failedUnknownError", { ns: "directorNext" })}
+            {localizeMessage(record.errorUiMessage, record.error ?? "") || uiI18n.t("batchStageSummary.failedUnknownError", { ns: "directorNext" })}
           </p>
         </div>
       ) : null}
@@ -416,8 +436,8 @@ export function BatchStageSummaryCard({
               })}
             </p>
           ) : null}
-          {record.coverageNote ? (
-            <p className="text-xs text-muted-foreground">{record.coverageNote}</p>
+          {coverageNote ? (
+            <p className="text-xs text-muted-foreground">{coverageNote}</p>
           ) : null}
 
           <p className="leading-6 text-foreground">{record.summary.overallVerdict}</p>

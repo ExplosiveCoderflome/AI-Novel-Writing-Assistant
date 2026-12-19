@@ -1,3 +1,4 @@
+import { actionFeedback, authorFeedback, createUiMessageError, useFeedbackState } from "../../i18n/index.ts";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -53,7 +54,7 @@ export default function KnowledgePage() {
   const [versionBusy, setVersionBusy] = useState(false);
   const [recallQuery, setRecallQuery] = useState("");
   const [recallResult, setRecallResult] = useState<KnowledgeRecallTestResult | null>(null);
-  const [ragJobsActionMessage, setRagJobsActionMessage] = useState("");
+  const [ragJobsActionMessage, setRagJobsActionMessage] = useFeedbackState();
   const [ragForm, setRagForm] = useState<KnowledgeEmbeddingSettingsFormState>({
     embeddingProvider: "openai",
     embeddingModel: "text-embedding-3-small",
@@ -250,9 +251,9 @@ export default function KnowledgePage() {
 
   const reindexMutation = useMutation({
     mutationFn: (id: string) => reindexKnowledgeDocument(id),
-    onSuccess: async (response) => {
+    onSuccess: async () => {
       setRecallResult(null);
-      toast.success(response.message ?? "资料已加入切片与索引队列。");
+      toast.success(uiI18n.t("indexQueued", { ns: "interaction" }));
       await queryClient.invalidateQueries({ queryKey: documentListQueryKey });
       await queryClient.invalidateQueries({ queryKey: ragJobsQueryKey });
       if (selectedDocumentId) {
@@ -260,7 +261,7 @@ export default function KnowledgePage() {
       }
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "重建索引失败，请检查检索设置后重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("indexError", { ns: "interaction" }));
     },
   });
 
@@ -303,22 +304,27 @@ export default function KnowledgePage() {
   const clearFinishedRagJobsMutation = useMutation({
     mutationFn: clearFinishedRagJobs,
     onSuccess: async (response) => {
-      setRagJobsActionMessage(response.message ?? "已清理已结束任务。");
+      const feedback = !response.data
+        ? authorFeedback("jobsCleared")
+        : response.data.deletedCount > 0
+          ? authorFeedback("jobsCount", { total: response.data.deletedCount })
+          : authorFeedback("jobsEmpty");
+      setRagJobsActionMessage(actionFeedback(response, feedback));
       await queryClient.invalidateQueries({ queryKey: ragJobsQueryKey });
     },
     onError: (error) => {
-      setRagJobsActionMessage(error instanceof Error ? error.message : "清理任务失败。");
+      setRagJobsActionMessage(error instanceof Error ? error : authorFeedback("jobsClearFailed"));
     },
   });
 
   const deleteRagJobMutation = useMutation({
     mutationFn: (jobId: string) => deleteRagJob(jobId),
     onSuccess: async (response) => {
-      setRagJobsActionMessage(response.message ?? "任务记录已删除。");
+      setRagJobsActionMessage(actionFeedback(response, authorFeedback("jobDeleted")));
       await queryClient.invalidateQueries({ queryKey: ragJobsQueryKey });
     },
     onError: (error) => {
-      setRagJobsActionMessage(error instanceof Error ? error.message : "删除任务失败。");
+      setRagJobsActionMessage(error instanceof Error ? error : authorFeedback("jobDeleteFailed"));
     },
   });
 
@@ -365,17 +371,17 @@ export default function KnowledgePage() {
   const failedJobs = (ragJobsQuery.data?.data ?? []).filter((item) => item.status === "failed").slice(0, 5);
   const selectedDocument = detailQuery.data?.data;
   const ragHealthNotice = ragHealthQuery.isError
-    ? (ragHealthQuery.error instanceof Error ? ragHealthQuery.error.message : "加载 RAG 健康状态失败。")
+    ? (ragHealthQuery.error instanceof Error ? ragHealthQuery.error.message : uiI18n.t("ragHealthLoad", { ns: "interaction" }))
     : (ragHealthQuery.data?.message && ragHealthQuery.data.message !== "RAG health check passed."
       ? (ragHealthQuery.data.message === "RAG health check failed."
-        ? "资料检索连接检查未通过。"
+        ? uiI18n.t("ragCheckFailed", { ns: "interaction" })
         : ragHealthQuery.data.message)
       : undefined);
   const recallErrorMessage = recallTestMutation.isError
-    ? (recallTestMutation.error instanceof Error ? recallTestMutation.error.message : "召回测试失败。")
+    ? (recallTestMutation.error instanceof Error ? recallTestMutation.error.message : uiI18n.t("recallFailed", { ns: "interaction" }))
     : null;
   const documentListErrorMessage = documentsQuery.isError
-    ? (documentsQuery.error instanceof Error ? documentsQuery.error.message : "知识资料加载失败。")
+    ? (documentsQuery.error instanceof Error ? documentsQuery.error.message : uiI18n.t("knowledgeLoad", { ns: "interaction" }))
     : undefined;
   const hasDocumentFilters = Boolean(keyword.trim() || status);
 
@@ -403,11 +409,11 @@ export default function KnowledgePage() {
 
   const handleUpload = async (file: File) => {
     if (!isTxtFile(file)) {
-      throw new Error("仅支持 .txt 文件。");
+      throw createUiMessageError(authorFeedback("txtOnly"));
     }
     const content = await readTextFile(file);
     if (!content) {
-      throw new Error("文件内容为空，或编码格式暂不支持。");
+      throw createUiMessageError(authorFeedback("emptyFile"));
     }
     await createKnowledgeDocument({
       title: uploadTitle.trim() || undefined,
@@ -421,11 +427,11 @@ export default function KnowledgePage() {
       return;
     }
     if (!isTxtFile(file)) {
-      throw new Error("仅支持 .txt 文件。");
+      throw createUiMessageError(authorFeedback("txtOnly"));
     }
     const content = await readTextFile(file);
     if (!content) {
-      throw new Error("文件内容为空，或编码格式暂不支持。");
+      throw createUiMessageError(authorFeedback("emptyFile"));
     }
     await createKnowledgeDocumentVersion(selectedDocumentId, {
       fileName: file.name,
@@ -503,14 +509,14 @@ export default function KnowledgePage() {
   };
 
   const handleClearFinishedRagJobs = () => {
-    if (!window.confirm("清理已结束任务记录？排队中和执行中的任务会保留。")) {
+    if (!window.confirm(uiI18n.t("clearTasks", { ns: "interaction" }))) {
       return;
     }
     clearFinishedRagJobsMutation.mutate();
   };
 
   const handleDeleteRagJob = (jobId: string) => {
-    if (!window.confirm("删除这条任务记录？排队中和执行中的任务不能删除。")) {
+    if (!window.confirm(uiI18n.t("deleteTask", { ns: "interaction" }))) {
       return;
     }
     deleteRagJobMutation.mutate(jobId);

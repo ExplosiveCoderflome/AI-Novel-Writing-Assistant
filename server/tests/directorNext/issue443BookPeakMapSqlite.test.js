@@ -3,24 +3,14 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const { initializeTemporarySqliteDatabase } = require("../testInfrastructure/tempSqliteDatabase.cjs");
 
-const serverRoot = path.resolve(__dirname, "../..");
-const prismaCli = path.join(serverRoot, "node_modules/prisma/build/index.js");
-const sqliteSchema = path.join(serverRoot, "src/prisma/schema.sqlite.prisma");
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "issue443-peak-map-"));
-const dbPath = path.join(tempDir, "test.db");
 
 process.env.DB_PROVIDER = "sqlite";
-process.env.DATABASE_URL = `file:${dbPath.replace(/\\/g, "/")}`;
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(tempDir, "test.db");
 process.env.NODE_ENV = "test";
 process.env.AI_NOVEL_RUNTIME = "desktop";
-
-execFileSync(process.execPath, [prismaCli, "db", "push", "--schema", sqliteSchema, "--url", process.env.DATABASE_URL], {
-  cwd: serverRoot,
-  env: { ...process.env },
-  stdio: "pipe",
-});
 
 const { prisma } = require("../../dist/db/prisma");
 const {
@@ -312,7 +302,16 @@ test("#443 book peak map SQLite persistence updates active VolumePlanVersion, re
         { sortOrder: 9, peakTier: "final_climax", peakIntensity: 10, peakClimaxEvent: "不存在的卷", peakSource: "user" },
       ],
     }),
-    /不在当前分卷规划范围内/,
+    (error) => {
+      assert.match(error.message, /不在当前分卷规划范围内/);
+      assert.equal(error.statusCode, 400);
+      assert.equal(error.details.code, "BOOK_PEAK_MAP_UNKNOWN_VOLUME");
+      assert.deepEqual(error.details.uiMessage, {
+        key: "serviceErrors:volumeIsOutsideThePlanItsIntensityCantBeSaved",
+        params: { value: "9" },
+      });
+      return true;
+    },
   );
 });
 

@@ -135,20 +135,20 @@ export default function AntiAiRulesPage() {
     mutationFn: (payload: ReturnType<typeof buildPayload>) => createAntiAiRule(payload),
     onSuccess: async () => {
       await refreshRules();
-      toast.success("反 AI 规则已创建。");
+      toast.success(uiI18n.t("ruleCreated", { ns: "interaction" }));
       setDialogOpen(false);
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "创建规则失败。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("ruleCreateError", { ns: "interaction" })),
   });
 
   const updateMutation = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: Partial<ReturnType<typeof buildPayload>> }) => updateAntiAiRule(id, payload),
     onSuccess: async () => {
       await refreshRules();
-      toast.success("反 AI 规则已保存。");
+      toast.success(uiI18n.t("ruleSaved", { ns: "interaction" }));
       setDialogOpen(false);
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "保存规则失败。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("ruleSaveError", { ns: "interaction" })),
   });
 
   const aiDraftMutation = useMutation({
@@ -172,7 +172,7 @@ export default function AntiAiRulesPage() {
     onSuccess: (response) => {
       const result = response.data;
       if (!result) {
-        toast.error("AI 没有返回可用草稿。");
+        toast.error(uiI18n.t("noDraft", { ns: "interaction" }));
         return;
       }
       setForm({
@@ -188,9 +188,9 @@ export default function AntiAiRulesPage() {
         globalBaselineEnabled: result.draft.globalBaselineEnabled,
         autoRewrite: result.draft.autoRewrite,
       });
-      toast.success("草稿填入表单，请检查后保存。");
+      toast.success(uiI18n.t("draftReady", { ns: "interaction" }));
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "AI 生成草稿失败。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("draftFailed", { ns: "interaction" })),
   });
 
   const reviewScope = JSON.stringify([previewStyleProfileId, testPreviewRuleIds,
@@ -210,7 +210,7 @@ export default function AntiAiRulesPage() {
       return { ...response, sourceContent, sourceScope };
     },
     onSuccess: () => { setRewritePreview(""); rewriteMutation.reset(); },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "检测失败。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("checkFailed", { ns: "interaction" })),
   });
 
   const rewriteMutation = useMutation({
@@ -228,7 +228,7 @@ export default function AntiAiRulesPage() {
       return { ...response, sourceContent, sourceScope };
     },
     onSuccess: (response) => setRewritePreview(response.data?.content ?? ""),
-    onError: (error) => toast.error(error instanceof Error ? error.message : "修正失败。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("fixFailed", { ns: "interaction" })),
   });
 
   useEffect(() => {
@@ -260,7 +260,7 @@ export default function AntiAiRulesPage() {
     event.preventDefault();
     const payload = buildPayload(form);
     if (!payload.key || !payload.name || !payload.description) {
-      toast.error("请填写规则标识、名称和说明。");
+      toast.error(uiI18n.t("ruleFields", { ns: "interaction" }));
       return;
     }
     if (editingRule) {

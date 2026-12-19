@@ -1,4 +1,5 @@
-import { formatModelError } from "@ai-novel/shared/errors";
+import type { UiMessage } from "@ai-novel/shared/types/api";
+import { explainModelError } from "@ai-novel/shared/errors";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import {
   MAX_BATCH_STAGE_SUMMARY_SPAN,
@@ -12,7 +13,7 @@ import {
   type DirectorBatchStageSummaryProjection,
 } from "@ai-novel/shared/types/director/batchStageSummary";
 import { prisma } from "../../../../db/prisma";
-import { AppError } from "../../../../middleware/errorHandler";
+import { AppError, publicErrorMessage } from "../../../../middleware/errorHandler";
 import { PrismaRunRepository } from "../../../../modules/director";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
 import type { PromptExecutionOptions } from "../../../../prompting/core/promptTypes";
@@ -57,6 +58,7 @@ export interface GenerateBatchStageSummaryInput {
   model?: string;
   temperature?: number;
   windowNotice?: string | null;
+  originalSpan?: number;
 }
 
 export interface GenerateBatchStageSummaryResult {
@@ -65,6 +67,7 @@ export interface GenerateBatchStageSummaryResult {
   skippedReason: "stale_version" | "existing_completed_same_version" | "existing_partial_same_version" | null;
   deduplicated: boolean;
   error: string | null;
+  errorUiMessage?: UiMessage;
 }
 
 export interface TriggerBatchStageSummaryIfEnabledInput {
@@ -81,6 +84,7 @@ export interface TriggerBatchStageSummaryIfEnabledResult {
   reason: "disabled" | "triggered" | "failed_non_blocking";
   result?: GenerateBatchStageSummaryResult;
   error?: string;
+  errorUiMessage?: UiMessage;
 }
 
 const defaultLlmRunner: BatchStageSummaryLlmRunner = async ({ promptInput, options }) => {
@@ -168,23 +172,15 @@ async function resolveModelOptions(
   };
 }
 
-function formatStageSummaryError(error: unknown): string {
-  // Never pass domain validation / AppError through model error formatter.
-  if (error instanceof AppError && error.message.trim()) {
-    return error.message.trim();
+function stageSummaryFailure(error: unknown): { error: string; errorUiMessage?: UiMessage } {
+  if (!(error instanceof AppError)) {
+    const model = explainModelError(error);
+    if (model) return { error: `${model.title}。${model.description}`, errorUiMessage: model.uiMessage };
   }
-  try {
-    const formatted = formatModelError(error);
-    if (typeof formatted === "string" && formatted.trim()) {
-      return formatted.trim();
-    }
-  } catch {
-    // Fall through to generic Error message extraction.
-  }
-  if (error instanceof Error && error.message.trim()) {
-    return error.message.trim();
-  }
-  return "阶段复盘生成失败，请稍后重试。";
+  const { error: message, uiMessage } = publicErrorMessage(
+    error instanceof Error && !error.message.trim() ? undefined : error, "阶段复盘生成失败，请稍后重试。", "serviceErrors:batchRecapFailed",
+  );
+  return { error: message, ...(uiMessage ? { errorUiMessage: uiMessage } : {}) };
 }
 
 export async function readDirectorBatchStageSummary(
@@ -196,7 +192,7 @@ export async function readDirectorBatchStageSummary(
     select: { id: true },
   });
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
 
   const filterRange =
@@ -204,7 +200,7 @@ export async function readDirectorBatchStageSummary(
       ? { from: options.from, to: options.to }
       : undefined;
   if (filterRange && filterRange.to < filterRange.from) {
-    throw new AppError("结束章节不能早于起始章节。", 400);
+    throw new AppError("结束章节不能早于起始章节。", 400, { uiMessage: { key: "serviceErrors:theLastChapterMustBeAtOrAfterTheFirst" } });
   }
 
   // When filterRange is supplied, scope both stored lookup and prose freshness reads strictly to that range.
@@ -269,7 +265,7 @@ export async function updateDirectorBatchStageSummarySettings(
     select: { id: true },
   });
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
   const parsed = batchStageSummarySettingsSchema.parse(input);
   return writeBatchStageSummarySettings(novelId, parsed);
@@ -304,6 +300,7 @@ export async function generateDirectorBatchStageSummary(
   const triggerMode = input.triggerMode ?? "manual";
   const context = await loadBatchStageSummaryContext(novelId, range, {
     windowNotice: input.windowNotice ?? null,
+    originalSpan: input.originalSpan,
   });
 
   const existing = (await readStoredBatchStageSummaries(novelId, { range, limit: 1 }))[0] ?? null;
@@ -358,10 +355,13 @@ export async function generateDirectorBatchStageSummary(
         throw new AppError(
           `模型返回的阶段复盘未覆盖第 ${range.from}-${range.to} 章内的任何有效章节，已拦截无效结果，请重试。`,
           502,
+          { uiMessage: { key: "serviceErrors:theReviewCoveredNoValidChaptersInAndWasRejected", params: { value: String(range.from), second: String(range.to) } } },
         );
       }
       if (prior && verifiedOutput.chapterChecks.length <= prior.chapterChecks.length) {
-        throw new AppError("本次没有补查到缺少的章节，已保留原复盘。", 502);
+        throw new AppError("本次没有补查到缺少的章节，已保留原复盘。", 502, {
+          uiMessage: { key: "serviceErrors:batchRecapNoNewChecks" },
+        });
       }
       const persisted = await persistBatchStageSummaryGuarded({
         novelId,
@@ -375,6 +375,7 @@ export async function generateDirectorBatchStageSummary(
         planHashes: context.planHashes,
         previousBoundary: context.previousBoundary,
         coverageNote: context.coverageNote,
+        coverageDetails: context.coverageDetails,
         error: null,
         summary: verifiedOutput,
       });
@@ -399,8 +400,9 @@ export async function generateDirectorBatchStageSummary(
           staleDiscarded: persisted.skippedReason === "stale_version",
           skippedReason: persisted.skippedReason,
           deduplicated: false,
-          error: persisted.skippedReason === "existing_completed_same_version" || persisted.skippedReason === "existing_partial_same_version"
-            ? "本次复盘覆盖的章节不全，已保留原复盘。" : null,
+          ...(persisted.skippedReason === "existing_completed_same_version" || persisted.skippedReason === "existing_partial_same_version"
+            ? { error: "本次复盘覆盖的章节不全，已保留原复盘。", errorUiMessage: { key: "serviceErrors:batchRecapKeptPrevious" } }
+            : { error: null }),
         };
       }
 
@@ -419,7 +421,7 @@ export async function generateDirectorBatchStageSummary(
         error: null,
       };
     } catch (error) {
-      const errorMessage = formatStageSummaryError(error);
+      const failure = stageSummaryFailure(error);
       const persistedFailure = await persistBatchStageSummaryGuarded({
         novelId,
         runId: input.runId ?? null,
@@ -432,7 +434,8 @@ export async function generateDirectorBatchStageSummary(
         planHashes: context.planHashes,
         previousBoundary: context.previousBoundary,
         coverageNote: context.coverageNote,
-        error: errorMessage,
+        coverageDetails: context.coverageDetails,
+        ...failure,
         summary: null,
       }).catch(() => ({
         persisted: false,
@@ -458,7 +461,7 @@ export async function generateDirectorBatchStageSummary(
           staleDiscarded: false,
           skippedReason: null,
           deduplicated: false,
-          error: errorMessage,
+          ...failure,
         };
       }
 
@@ -477,7 +480,7 @@ export async function generateDirectorBatchStageSummary(
         staleDiscarded: persistedFailure.skippedReason === "stale_version",
         skippedReason: persistedFailure.skippedReason,
         deduplicated: false,
-        error: errorMessage,
+        ...failure,
       };
     }
   })();
@@ -527,6 +530,7 @@ export async function triggerBatchStageSummaryIfEnabled(
         model: input.model,
         temperature: input.temperature,
         windowNotice,
+        originalSpan: normalized.clamped ? totalSpan : undefined,
       },
       deps,
     );
@@ -536,14 +540,14 @@ export async function triggerBatchStageSummaryIfEnabled(
       result,
     };
   } catch (error) {
-    const message = formatStageSummaryError(error);
+    const failure = stageSummaryFailure(error);
     console.warn(
-      `[director.batch_stage_summary] non-blocking auto trigger skipped/failed novelId=${input.novelId} range=${input.range.from}-${input.range.to}: ${message}`,
+      `[director.batch_stage_summary] non-blocking auto trigger skipped/failed novelId=${input.novelId} range=${input.range.from}-${input.range.to}: ${failure.error}`,
     );
     return {
       triggered: false,
       reason: "failed_non_blocking",
-      error: message,
+      ...failure,
     };
   }
 }
