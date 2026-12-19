@@ -76,5 +76,7 @@ export default {
   "writtenChapters": "{{quantity}} chapters written",
   "writtenChapters_one": "{{quantity}} chapter written",
   "writtenChapters_other": "{{quantity}} chapters written",
-  "writtenWords": "{{quantity}} characters written"
+  "writtenWords": "{{quantity}} characters written",
+  "coverPathCopied": "Cover path copied.",
+  "couldNotCopyCoverPath": "Could not copy the cover path. Select and copy it manually."
 } as const;

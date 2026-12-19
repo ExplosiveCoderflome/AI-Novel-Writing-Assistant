@@ -52,6 +52,8 @@ export default {
   "candidateImage": "候选图",
   "sizeNotSpecified": "尺寸待定",
   "localPathValue": "本地路径：{{localPath}}",
+  "copyPath": "复制路径",
+  "copiedPath": "已复制",
   "setAsCurrentCover": "设为当前封面",
   "deletingStatus": "删除中...",
   "delete": "删除",

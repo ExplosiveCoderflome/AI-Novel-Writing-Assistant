@@ -52,6 +52,8 @@ export default {
   "candidateImage": "Candidate image",
   "sizeNotSpecified": "Size not specified",
   "localPathValue": "Local path: {{localPath}}",
+  "copyPath": "Copy path",
+  "copiedPath": "Copied",
   "setAsCurrentCover": "Set as current cover",
   "deletingStatus": "Deleting...",
   "delete": "Delete",

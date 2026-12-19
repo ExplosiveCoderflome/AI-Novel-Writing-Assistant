@@ -76,5 +76,7 @@ export default {
   "writtenChapters": "已写 {{quantity}} 章",
   "writtenChapters_one": "已写 {{quantity}} 章",
   "writtenChapters_other": "已写 {{quantity}} 章",
-  "writtenWords": "已写 {{quantity}} 字"
+  "writtenWords": "已写 {{quantity}} 字",
+  "coverPathCopied": "封面路径已复制。",
+  "couldNotCopyCoverPath": "复制封面路径失败，请手动选择路径复制。"
 } as const;

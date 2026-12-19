@@ -65,6 +65,7 @@ export default {
   "writingProgress": "Writing progress: {{progress}}%",
   "noManuscriptYet": "No manuscript yet",
   "manageCover": "Manage cover",
+  "copyCoverPath": "Copy cover path",
   "couldNotLoadTheNovelList": "Could not load the novel list",
   "couldNotLoadTheProjectListPleaseTryAgain": "Could not load the project list. Please try again.",
   "reload": "Reload",

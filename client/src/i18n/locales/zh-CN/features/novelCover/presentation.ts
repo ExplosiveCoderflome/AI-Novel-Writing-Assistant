@@ -11,5 +11,7 @@ export default {
   "deleteThisCoverImageIfItIsTheMain": "确认删除这张封面图？如果它是当前主封面，系统会自动补一张新的主图。",
   "aiRefinementFailedTryAgainLater": "AI 优化失败，请稍后重试。",
   "couldNotSubmitTheImageTaskTryAgainLater": "提交图片任务失败，请稍后重试。",
-  "couldNotDeleteTheCoverTryAgainLater": "删除封面失败，请稍后重试。"
+  "couldNotDeleteTheCoverTryAgainLater": "删除封面失败，请稍后重试。",
+  "coverPathCopied": "封面路径已复制。",
+  "couldNotCopyCoverPath": "复制封面路径失败，请手动选择路径复制。"
 } as const;
