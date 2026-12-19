@@ -26,7 +26,8 @@ export function createStartupLocaleScript(): string {
     try {
       if (typeof window !== "undefined" && window.__AI_NOVEL_RUNTIME__?.mode === "desktop") {
         isDesktop = true;
-        locale = window.__AI_NOVEL_RUNTIME__.uiLocale === "en" ? "en" : defaultLocale;
+        const native = window.__AI_NOVEL_RUNTIME__.uiLocale;
+        locale = typeof native === "string" && Object.hasOwn(resources, native) ? native : defaultLocale;
       }
     } catch {}
     if (!isDesktop) {
@@ -42,7 +43,7 @@ export function createStartupLocaleScript(): string {
     }
     try {
       const stored = localStorage.getItem(${JSON.stringify(LOCALE_STORAGE_KEY)});
-      if (stored != null) locale = stored === "en" ? "en" : defaultLocale;
+      if (stored != null) locale = Object.hasOwn(resources, stored) ? stored : defaultLocale;
     } catch {}
     const texts = resources[locale];
     document.documentElement.lang = locale;

@@ -34,16 +34,16 @@ export interface AITakeoverContainerProps {
 function modeLabel(mode: AITakeoverMode): string {
   switch (mode) {
     case "loading":
-      return "加载中";
+      return uiI18n.t("loading", { ns: "interaction" });
     case "running":
-      return "AI 接管中";
+      return uiI18n.t("takeover", { ns: "interaction" });
     case "waiting":
-      return "等待确认";
+      return uiI18n.t("waiting", { ns: "interaction" });
     case "action_required":
-      return "待处理";
+      return uiI18n.t("action", { ns: "interaction" });
     case "failed":
     default:
-      return "执行异常";
+      return uiI18n.t("error", { ns: "interaction" });
   }
 }
 
@@ -97,13 +97,13 @@ function progressTone(mode: AITakeoverMode): WorkflowProgressTone {
 function progressStatusLabel(mode: AITakeoverMode): string | null {
   switch (mode) {
     case "running":
-      return "实时推进中";
+      return uiI18n.t("live", { ns: "interaction" });
     case "waiting":
-      return "等待你确认";
+      return uiI18n.t("waitForYou", { ns: "interaction" });
     case "action_required":
-      return "需要你处理";
+      return uiI18n.t("needsYou", { ns: "interaction" });
     case "failed":
-      return "已中断";
+      return uiI18n.t("interrupted", { ns: "interaction" });
     default:
       return null;
   }

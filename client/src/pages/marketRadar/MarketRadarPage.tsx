@@ -130,17 +130,17 @@ export default function MarketRadarPage() {
       setSelectedIds(run.report ? recommendedSignalIds(run.report) : []);
       void queryClient.invalidateQueries({ queryKey: queryKeys.marketRadar.latest });
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "扫榜失败，请稍后重试。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("scanError", { ns: "interaction" })),
   });
   const saveTopicMutation = useMutation({
     mutationFn: (signalId: string) => saveMarketTopic(report!.id, signalId),
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: queryKeys.marketRadar.savedTopics }); toast.success("题材已收藏到热门题材列表。"); },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "收藏题材失败。"),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: queryKeys.marketRadar.savedTopics }); toast.success(uiI18n.t("topicSaved", { ns: "interaction" })); },
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("topicSaveError", { ns: "interaction" })),
   });
   const deleteTopicMutation = useMutation({
     mutationFn: deleteSavedMarketTopic,
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: queryKeys.marketRadar.savedTopics }); toast.success("已取消收藏题材。"); },
-    onError: () => toast.error("取消收藏失败。"),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: queryKeys.marketRadar.savedTopics }); toast.success(uiI18n.t("topicRemoved", { ns: "interaction" })); },
+    onError: () => toast.error(uiI18n.t("topicRemoveError", { ns: "interaction" })),
   });
   const analysisMutation = useMutation({
     mutationFn: () => startMarketRadarAnalysis(activeRun!.id, {
@@ -155,14 +155,14 @@ export default function MarketRadarPage() {
         setSelectedIds(recommendedSignalIds(run.report));
       }
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "AI分析失败，请稍后重试。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("analysisError", { ns: "interaction" })),
   });
   const briefMutation = useMutation({
     mutationFn: () => createMarketCreativeBrief({ reportId: report!.id, signalIds: selectedIds, influenceMode }),
     onSuccess: (response) => {
       if (response.data) navigate(`/novels/auto-director?marketBriefId=${encodeURIComponent(response.data.id)}`);
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "生成市场创作简报失败。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("marketBriefError", { ns: "interaction" })),
   });
   const savedTopicBriefMutation = useMutation({
     mutationFn: (topic: { reportId: string; signalId: string }) => createMarketCreativeBrief({
@@ -173,7 +173,7 @@ export default function MarketRadarPage() {
     onSuccess: (response) => {
       if (response.data) navigate(`/novels/auto-director?marketBriefId=${encodeURIComponent(response.data.id)}`);
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "准备开书方向失败。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("directionError", { ns: "interaction" })),
   });
   useEffect(() => {
     if (initialScanStarted.current || latestScanQuery.isPending) return;
@@ -257,7 +257,7 @@ export default function MarketRadarPage() {
   const toggleSignal = (id: string) => {
     setSelectedIds((current) => {
       if (current.includes(id)) return current.filter((item) => item !== id);
-      if (current.length >= 5) { toast.error("最多选择5项市场信号。"); return current; }
+      if (current.length >= 5) { toast.error(uiI18n.t("signalLimit", { ns: "interaction" })); return current; }
       return [...current, id];
     });
   };
@@ -382,7 +382,7 @@ export default function MarketRadarPage() {
       {viewTab === "analysis" && !analyzing && report ? (
         <div ref={analysisResultRef} className="space-y-6 scroll-mt-6">
           <Card>
-            <CardHeader><CardTitle className="text-xl">{uiI18n.t("currentPeriodJudgment", {ns: "marketRadar"})}</CardTitle><CardDescription><UiText namespace="marketRadar" messageKey="collectedAtEvidenceNote" values={{value1: (new Date(report.createdAt).toLocaleString())}} /></CardDescription></CardHeader>
+            <CardHeader><CardTitle className="text-xl">{uiI18n.t("currentPeriodJudgment", {ns: "marketRadar"})}</CardTitle><CardDescription><UiText namespace="marketRadar" messageKey="collectedAtEvidenceNote" values={{value1: (new Date(report.createdAt).toLocaleString(uiI18n.resolvedLanguage))}} /></CardDescription></CardHeader>
             <CardContent>
               <p className="leading-7">{report.summary}</p>
               <div className="mt-4 flex flex-wrap gap-2">{report.platformStatuses.map((status) => <Badge key={status.platform} variant={status.status === "failed" ? "destructive" : "outline"}><UiText namespace="marketRadar" messageKey="platformItemStatusSummary" values={{value1: (PLATFORM_LABELS[status.platform]), itemCount: (status.itemCount), value3: (status.status === "stale" ? (" " + uiI18n.t("suggestRefresh", {ns: "marketRadar"})) : "")}} /></Badge>)}</div>
@@ -416,7 +416,7 @@ export default function MarketRadarPage() {
       ) : null}
       {viewTab === "saved" ? <section className="space-y-3">
         <div className="flex items-center justify-between"><div><h2 className="text-base font-semibold">{uiI18n.t("hotTopicsListTitle", {ns: "marketRadar"})}</h2><p className="text-sm text-muted-foreground">{uiI18n.t("saveApprovedTopicsHint", {ns: "marketRadar"})}</p></div><Badge variant="secondary"><UiText namespace="marketRadar" messageKey="countWithUnit" values={{value1: (savedTopicsQuery.data?.data?.length ?? 0)}} /></Badge></div>
-        {(savedTopicsQuery.data?.data ?? []).length > 0 ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{savedTopicsQuery.data!.data!.map((topic) => <Card key={topic.id}><CardContent className="p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="font-medium">{topic.label}</div><p className="mt-1 text-sm leading-6 text-muted-foreground">{topic.summary}</p><div className="mt-2 text-xs text-muted-foreground"><UiText namespace="marketRadar" messageKey="heatAndCrowding" values={{heat: (topic.heat), crowding: (topic.crowding)}} /></div></div><Button type="button" variant="ghost" size="sm" aria-label={uiI18n.t("removeFromSavedLabel", {ns: "marketRadar", label: uiTextValue((topic.label), "template")})} onClick={() => deleteTopicMutation.mutate(topic.id)}><X className="h-3.5 w-3.5" /></Button></div><div className="mt-4 flex items-center justify-between gap-3"><span className="text-xs text-muted-foreground"><UiText namespace="marketRadar" messageKey="savedAt" values={{value1: (new Date(topic.createdAt).toLocaleString())}} /></span><Button type="button" size="sm" disabled={!topic.signalId || savedTopicBriefMutation.isPending} onClick={() => savedTopicBriefMutation.mutate(topic)}>{savedTopicBriefMutation.isPending && savedTopicBriefMutation.variables?.signalId === topic.signalId ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}{uiI18n.t("startBookWithThisTopic", {ns: "marketRadar"})}</Button></div></CardContent></Card>)}</div> : <div className="rounded-lg bg-muted/30 px-4 py-5 text-sm text-muted-foreground">{uiI18n.t("savedTopicsEmptyHint", {ns: "marketRadar"})}</div>}
+        {(savedTopicsQuery.data?.data ?? []).length > 0 ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{savedTopicsQuery.data!.data!.map((topic) => <Card key={topic.id}><CardContent className="p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="font-medium">{topic.label}</div><p className="mt-1 text-sm leading-6 text-muted-foreground">{topic.summary}</p><div className="mt-2 text-xs text-muted-foreground"><UiText namespace="marketRadar" messageKey="heatAndCrowding" values={{heat: (topic.heat), crowding: (topic.crowding)}} /></div></div><Button type="button" variant="ghost" size="sm" aria-label={uiI18n.t("removeFromSavedLabel", {ns: "marketRadar", label: uiTextValue((topic.label), "template")})} onClick={() => deleteTopicMutation.mutate(topic.id)}><X className="h-3.5 w-3.5" /></Button></div><div className="mt-4 flex items-center justify-between gap-3"><span className="text-xs text-muted-foreground"><UiText namespace="marketRadar" messageKey="savedAt" values={{value1: (new Date(topic.createdAt).toLocaleString(uiI18n.resolvedLanguage))}} /></span><Button type="button" size="sm" disabled={!topic.signalId || savedTopicBriefMutation.isPending} onClick={() => savedTopicBriefMutation.mutate(topic)}>{savedTopicBriefMutation.isPending && savedTopicBriefMutation.variables?.signalId === topic.signalId ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}{uiI18n.t("startBookWithThisTopic", {ns: "marketRadar"})}</Button></div></CardContent></Card>)}</div> : <div className="rounded-lg bg-muted/30 px-4 py-5 text-sm text-muted-foreground">{uiI18n.t("savedTopicsEmptyHint", {ns: "marketRadar"})}</div>}
       </section> : null}
     </div>
   );

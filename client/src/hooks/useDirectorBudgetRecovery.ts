@@ -1,3 +1,4 @@
+import { i18n as uiI18n } from "@/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_MODEL_OUTPUT_TOKENS, type LLMProvider } from "@ai-novel/shared/types/llm";
 import {
@@ -75,11 +76,11 @@ export function useDirectorBudgetRecovery(options: DirectorBudgetRecoveryOptions
     },
     onSuccess: ({ action, saved }) => {
       if (action === "disable_thinking") {
-        toast.success("关闭深度思考后重新生成。");
+        toast.success(uiI18n.t("thinkingDisabled", { ns: "interaction" }));
       } else if (saved) {
-        toast.success("提高输出上限后重新生成。");
+        toast.success(uiI18n.t("outputIncreased", { ns: "interaction" }));
       } else {
-        toast.success("输出上限没有可提高的空间，直接重新生成。");
+        toast.success(uiI18n.t("outputMaximum", { ns: "interaction" }));
       }
       options.onRetry?.();
     },

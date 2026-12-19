@@ -21,7 +21,7 @@ function formatTokenCount(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return "0";
   }
-  return new Intl.NumberFormat("zh-CN").format(Math.max(0, Math.round(value)));
+  return new Intl.NumberFormat(uiI18n.resolvedLanguage).format(Math.max(0, Math.round(value)));
 }
 
 function normalizeBudgetInput(value: string, allowUnlimited: boolean): number | null {

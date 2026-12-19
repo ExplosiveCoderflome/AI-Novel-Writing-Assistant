@@ -72,7 +72,7 @@ export default function GenreCreateDialog({
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.genres.all });
-      toast.success("题材基底树已创建。");
+      toast.success(uiI18n.t("genreTree", { ns: "interaction" }));
       onOpenChange(false);
     },
   });
@@ -90,7 +90,7 @@ export default function GenreCreateDialog({
         return;
       }
       setDraft(cloneGenreDraft(response.data));
-      toast.success("AI 题材基底树已生成。");
+      toast.success(uiI18n.t("genreTreeDraft", { ns: "interaction" }));
     },
   });
 

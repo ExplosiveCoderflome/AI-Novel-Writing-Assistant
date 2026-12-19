@@ -250,9 +250,9 @@ export default function KnowledgePage() {
 
   const reindexMutation = useMutation({
     mutationFn: (id: string) => reindexKnowledgeDocument(id),
-    onSuccess: async (response) => {
+    onSuccess: async () => {
       setRecallResult(null);
-      toast.success(response.message ?? "资料已加入切片与索引队列。");
+      toast.success(uiI18n.t("indexQueued", { ns: "interaction" }));
       await queryClient.invalidateQueries({ queryKey: documentListQueryKey });
       await queryClient.invalidateQueries({ queryKey: ragJobsQueryKey });
       if (selectedDocumentId) {
@@ -260,7 +260,7 @@ export default function KnowledgePage() {
       }
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "重建索引失败，请检查检索设置后重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("indexError", { ns: "interaction" }));
     },
   });
 
@@ -503,14 +503,14 @@ export default function KnowledgePage() {
   };
 
   const handleClearFinishedRagJobs = () => {
-    if (!window.confirm("清理已结束任务记录？排队中和执行中的任务会保留。")) {
+    if (!window.confirm(uiI18n.t("clearTasks", { ns: "interaction" }))) {
       return;
     }
     clearFinishedRagJobsMutation.mutate();
   };
 
   const handleDeleteRagJob = (jobId: string) => {
-    if (!window.confirm("删除这条任务记录？排队中和执行中的任务不能删除。")) {
+    if (!window.confirm(uiI18n.t("deleteTask", { ns: "interaction" }))) {
       return;
     }
     deleteRagJobMutation.mutate(jobId);

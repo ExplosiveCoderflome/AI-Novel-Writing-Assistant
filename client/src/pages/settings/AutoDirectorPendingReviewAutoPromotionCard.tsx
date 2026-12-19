@@ -21,7 +21,7 @@ function formatBaseline(value: string | null | undefined): string {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return date.toLocaleString();
+  return date.toLocaleString(uiI18n.resolvedLanguage);
 }
 
 export function AutoDirectorPendingReviewAutoPromotionCard(props: {

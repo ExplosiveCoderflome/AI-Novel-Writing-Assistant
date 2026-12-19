@@ -26,61 +26,63 @@ type ApprovalRequiredEvent = Extract<SSEFrame, { type: "approval_required" }>;
 type RunStatusEvent = Extract<SSEFrame, { type: "run_status" }>;
 
 function toRunStatusLabel(status: string): string {
-  if (status === "queued") return "排队中";
-  if (status === "running") return "运行中";
-  if (status === "waiting_approval") return "待审批";
-  if (status === "succeeded") return "已完成";
-  if (status === "failed") return "失败";
-  if (status === "cancelled") return "已取消";
+  if (status === "queued") return uiI18n.t("chat_queued", { ns: "interaction" });
+  if (status === "running") return uiI18n.t("chat_running", { ns: "interaction" });
+  if (status === "waiting_approval") return uiI18n.t("chat_approval", { ns: "interaction" });
+  if (status === "succeeded") return uiI18n.t("chat_done", { ns: "interaction" });
+  if (status === "failed") return uiI18n.t("chat_failed", { ns: "interaction" });
+  if (status === "cancelled") return uiI18n.t("chat_cancelled", { ns: "interaction" });
   return status;
 }
 
 function toApprovalActionLabel(action: string): string {
-  if (action === "approved") return "已通过";
-  if (action === "rejected") return "已拒绝";
+  if (action === "approved") return uiI18n.t("chat_approved", { ns: "interaction" });
+  if (action === "rejected") return uiI18n.t("chat_rejected", { ns: "interaction" });
   return action;
 }
 
 function toStepTypeLabel(stepType: string): string {
-  if (stepType === "planning") return "规划";
-  if (stepType === "tool_call") return "工具调用";
-  if (stepType === "tool_result") return "工具结果";
-  if (stepType === "approval") return "审批";
-  if (stepType === "completion") return "收尾";
-  if (stepType === "analysis") return "分析";
-  if (stepType === "review") return "审校";
-  if (stepType === "repair") return "修复";
-  if (stepType === "writing") return "写作";
-  if (stepType === "context") return "上下文";
+  if (stepType === "planning") return uiI18n.t("chat_planning", { ns: "interaction" });
+  if (stepType === "tool_call") return uiI18n.t("chat_call", { ns: "interaction" });
+  if (stepType === "tool_result") return uiI18n.t("chat_result", { ns: "interaction" });
+  if (stepType === "approval") return uiI18n.t("chat_reviewApproval", { ns: "interaction" });
+  if (stepType === "completion") return uiI18n.t("chat_completion", { ns: "interaction" });
+  if (stepType === "analysis") return uiI18n.t("chat_analyze", { ns: "interaction" });
+  if (stepType === "review") return uiI18n.t("chat_reviewing", { ns: "interaction" });
+  if (stepType === "repair") return uiI18n.t("chat_repair", { ns: "interaction" });
+  if (stepType === "writing") return uiI18n.t("chat_writing", { ns: "interaction" });
+  if (stepType === "context") return uiI18n.t("chat_context", { ns: "interaction" });
   return stepType;
 }
 
 function toAgentNameLabel(name: string): string {
   const normalized = name.toLowerCase();
-  if (normalized === "planner") return "规划器";
-  if (normalized === "writer") return "写作器";
-  if (normalized === "reviewer") return "审校器";
-  if (normalized === "continuity") return "连续性检查";
-  if (normalized === "repair") return "修复器";
+  if (normalized === "planner") return uiI18n.t("chat_planner", { ns: "interaction" });
+  if (normalized === "writer") return uiI18n.t("chat_writer", { ns: "interaction" });
+  if (normalized === "reviewer") return uiI18n.t("chat_reviewer", { ns: "interaction" });
+  if (normalized === "continuity") return uiI18n.t("chat_continuity", { ns: "interaction" });
+  if (normalized === "repair") return uiI18n.t("chat_repairer", { ns: "interaction" });
   return name;
 }
 
 function formatEvent(event: RuntimeEvent): string {
   if (event.type === "tool_call") {
-    return `调用工具 ${event.toolName}: ${event.inputSummary}`;
+    return uiI18n.t("chatTool", { ns: "interaction", name: event.toolName, input: event.inputSummary });
   }
   if (event.type === "tool_result") {
-    return `${event.toolName} ${event.success ? "成功" : "失败"}: ${event.outputSummary}`;
+    return event.success
+      ? uiI18n.t("toolSuccess", { ns: "interaction", name: event.toolName, output: event.outputSummary })
+      : uiI18n.t("toolFailed", { ns: "interaction", name: event.toolName, output: event.outputSummary });
   }
   if (event.type === "approval_required") {
-    return `等待审批: ${event.summary}`;
+    return uiI18n.t("approvalWait", { ns: "interaction", summary: event.summary });
   }
-  return `审批结果: ${toApprovalActionLabel(event.action)}${event.note ? ` (${event.note})` : ""}`;
+  return uiI18n.t("approvalResult", { ns: "interaction", action: toApprovalActionLabel(event.action), note: event.note ? ` (${event.note})` : "" });
 }
 
 function safePreview(json: string | null | undefined): string {
   if (!json?.trim()) {
-    return "无";
+    return uiI18n.t("chat_none", { ns: "interaction" });
   }
   try {
     const parsed = JSON.parse(json) as unknown;

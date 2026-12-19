@@ -27,7 +27,7 @@ function triggerLabel(triggerType: DirectorBookHistorySnapshot["triggerType"]): 
 function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString();
+  return date.toLocaleString(uiI18n.resolvedLanguage);
 }
 
 function formatHistoryScopeSummary(snapshot: DirectorBookHistorySnapshot): string | null {

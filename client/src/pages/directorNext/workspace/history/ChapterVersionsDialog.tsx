@@ -36,7 +36,7 @@ function triggerLabel(triggerType: NovelChapterSnapshotListItem["triggerType"]):
 function formatSnapshotTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString();
+  return date.toLocaleString(uiI18n.resolvedLanguage);
 }
 
 export function ChapterVersionsDialog({

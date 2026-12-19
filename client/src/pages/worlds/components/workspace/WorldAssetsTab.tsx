@@ -337,7 +337,7 @@ export default function WorldAssetsTab(props: WorldAssetsTabProps) {
           {snapshots.map((snapshot) => (
             <div key={snapshot.id} className="flex items-center justify-between rounded-2xl bg-muted/20 p-3 text-sm">
               <div>
-                {snapshot.label ?? snapshot.id.slice(0, 8)} / {new Date(snapshot.createdAt).toLocaleString()}
+                {snapshot.label ?? snapshot.id.slice(0, 8)} / {new Date(snapshot.createdAt).toLocaleString(uiI18n.resolvedLanguage)}
               </div>
               <Button size="sm" variant="outline" onClick={() => onRestoreSnapshot(snapshot.id)}>{uiI18n.t("recover", {ns: "worlds"})}</Button>
             </div>

@@ -58,7 +58,7 @@ export default function DesktopLegacyDataImportCard({
       })
       .catch((error) => {
         if (!cancelled) {
-          toast.error(error instanceof Error ? error.message : "旧数据探测失败。");
+          toast.error(error instanceof Error ? error.message : uiI18n.t("legacyScan", { ns: "interaction" }));
         }
       })
       .finally(() => {
@@ -90,10 +90,10 @@ export default function DesktopLegacyDataImportCard({
         return;
       }
       if (result?.scheduled) {
-        toast("正在准备导入旧数据，应用会自动重启一次。");
+        toast(uiI18n.t("legacyImport", { ns: "interaction" }));
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "导入旧数据失败。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("legacyFailed", { ns: "interaction" }));
     } finally {
       setIsImporting(false);
     }

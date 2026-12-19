@@ -112,8 +112,8 @@ export default function CharacterConversationWorkbench(props: CharacterConversat
       fullscreen={isFullscreen}
       onFullscreenChange={handleFullscreenChange}
       title={<span className="inline-flex items-center gap-2"><MessageCircle className="h-4 w-4 text-primary" />{displayName} {(" " + uiI18n.t("characterConversationSpace", {ns: "characterConversation"}))}</span>}
-      description={projection?.sourceDescription ?? sourceDescriptionForPolicy(policy)}
-      meta={<span className="text-xs font-medium text-muted-foreground">{projection?.sourceLabel ?? sourceLabelForPolicy(policy)} · {policyLabel(policy)}</span>}
+      description={sourceDescriptionForPolicy(policy, projection?.chapterAnchor)}
+      meta={<span className="text-xs font-medium text-muted-foreground">{sourceLabelForPolicy(policy)} · {policyLabel(policy)}</span>}
       actions={<>{props.headerActions}{props.chapterAnchorOptions?.length && typeof props.chapterAnchor === "number" && props.onChapterAnchorChange ? <ChapterAnchorSelect chapterAnchor={props.chapterAnchor} options={props.chapterAnchorOptions} disabled={Boolean(session)} onChange={props.onChapterAnchorChange} /> : null}{props.onClose ? <Button size="sm" variant="ghost" onClick={props.onClose}>{uiI18n.t("collapseConversation", {ns: "characterConversation"})}</Button> : null}</>}
       className="rounded-xl border-border/50 shadow-none"
       headerClassName="bg-background px-5 py-4 xl:px-6"
@@ -176,8 +176,8 @@ function ConversationContextPanel(props: { projection: CharacterSubjectProjectio
   return (
     <aside className="min-w-0 pb-6">
       <div className="flex items-center gap-2 text-sm font-semibold tracking-tight"><ShieldCheck className="h-4 w-4 text-primary" />{uiI18n.t("sceneAnalysis", {ns: "characterConversation"})}</div>
-      <p className="mt-1.5 text-xs leading-5 text-muted-foreground">{projection.sourceDescription}</p>
-      {projection.chapterAnchorLabel ? <div className="mt-4 text-xs font-medium text-primary">{projection.chapterAnchorLabel}</div> : null}
+      <p className="mt-1.5 text-xs leading-5 text-muted-foreground">{sourceDescriptionForPolicy(projection.interactionPolicy, projection.chapterAnchor)}</p>
+      {projection.chapterAnchorLabel ? <div className="mt-4 text-xs font-medium text-primary">{projection.chapterAnchor && projection.interactionPolicy === "evidence_interview" ? uiI18n.t("anchorLabel", { ns: "interaction", order: projection.chapterAnchor }) : projection.chapterAnchorLabel}</div> : null}
       <section className="mt-5 border-l-2 border-primary/45 pl-4">
         <div className="text-[11px] font-semibold tracking-[0.12em] text-primary">{uiI18n.t("characterBasics", {ns: "characterConversation"})}</div>
         <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-foreground/90">{projection.identity}</p>
@@ -199,17 +199,18 @@ function policyForSubject(kind: CharacterSubjectRef["kind"]): CharacterConversat
 }
 
 function policyLabel(policy: CharacterConversationPolicy) {
-  return policy === "novel_influence" ? "可带入创作" : policy === "evidence_interview" ? "证据访谈" : "只读访谈";
+  return policy === "novel_influence" ? uiI18n.t("influence", { ns: "interaction" }) : policy === "evidence_interview" ? uiI18n.t("interview", { ns: "interaction" }) : uiI18n.t("readOnly", { ns: "interaction" });
 }
 
 function sourceLabelForPolicy(policy: CharacterConversationPolicy) {
-  return policy === "novel_influence" ? "小说角色" : policy === "evidence_interview" ? "拆书角色档案" : "基础角色库";
+  return policy === "novel_influence" ? uiI18n.t("novelCharacter", { ns: "interaction" }) : policy === "evidence_interview" ? uiI18n.t("analysisCharacter", { ns: "interaction" }) : uiI18n.t("baseCharacter", { ns: "interaction" });
 }
 
-function sourceDescriptionForPolicy(policy: CharacterConversationPolicy) {
+function sourceDescriptionForPolicy(policy: CharacterConversationPolicy, order?: number | null) {
+  if (policy === "evidence_interview" && order) return uiI18n.t("evidenceThrough", { ns: "interaction", order });
   return policy === "novel_influence"
-    ? "角色会结合当前小说处境回应；只有你确认后，谈话倾向才会带入后续创作。"
+    ? uiI18n.t("influenceHelp", { ns: "interaction" })
     : policy === "evidence_interview"
-      ? "角色只依据选定章节范围内的原文证据回应，不会改写原文。"
-      : "角色依据角色库中的稳定设定回应；交流只用于理解人物，不会改写设定。";
+      ? uiI18n.t("evidenceHelp", { ns: "interaction" })
+      : uiI18n.t("baseHelp", { ns: "interaction" });
 }

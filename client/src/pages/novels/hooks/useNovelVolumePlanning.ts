@@ -1,3 +1,4 @@
+import { i18n as uiI18n } from "@/i18n";
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { buildVolumeCountGuidance, isInitializationPlaceholderVolumeWorkspace } from "@ai-novel/shared/types/volumePlanning";
@@ -200,7 +201,7 @@ export function useNovelVolumePlanning({
     if (hasCharacters) {
       return true;
     }
-    return window.confirm("当前小说还没有角色。继续生成会降低后续一致性，是否继续？");
+    return window.confirm(uiI18n.t("noCharacters", { ns: "interaction" }));
   };
 
   const startStrategyGeneration = () => {

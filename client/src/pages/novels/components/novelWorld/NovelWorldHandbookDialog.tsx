@@ -145,7 +145,7 @@ function formatSyncTime(value: string | null | undefined): string | null {
   if (Number.isNaN(date.getTime())) {
     return null;
   }
-  return date.toLocaleString("zh-CN", {
+  return date.toLocaleString(uiI18n.resolvedLanguage, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",

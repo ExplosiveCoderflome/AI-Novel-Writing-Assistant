@@ -1,3 +1,4 @@
+import { i18n as uiI18n } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {DirectorVersion} from "@ai-novel/shared/types/director/version";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -302,7 +303,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
       setIdeaInspirations(response.data?.ideas ?? []);
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "生成起始想法失败，请稍后重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("sparkFailed", { ns: "interaction" }));
     },
   });
 
@@ -312,7 +313,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
       setIdeaConstellationOptions(response.data?.options ?? []);
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "生成开书素材失败，请稍后重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("materialsFailed", { ns: "interaction" }));
     },
   });
 
@@ -322,7 +323,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
       selectedOptions,
     }),
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "整理故事想法失败，请稍后重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("organizeFailed", { ns: "interaction" }));
     },
   });
 
@@ -527,7 +528,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
       if (!command) {
         setDialogMode("execution_failed");
         setExecutionError("确认方案失败，未返回导演命令。");
-        toast.error("确认方案失败，未返回导演命令。");
+        toast.error(uiI18n.t("noCommand", { ns: "interaction" }));
         return;
       }
       if (nextWorkflowTaskId) {
@@ -543,7 +544,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
           queryKey: queryKeys.tasks.detail("novel_workflow", nextWorkflowTaskId),
         });
       }
-      toast.success("系统收到书级方向，会创建小说项目并继续推进规划。");
+      toast.success(uiI18n.t("directionAccepted", { ns: "interaction" }));
     },
     onError: async (error, payload) => {
       setDialogMode("execution_failed");
@@ -594,10 +595,10 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
       await Promise.allSettled(invalidations);
       setDialogMode("execution_progress");
       setExecutionError("");
-      toast.success("已确认，AI 会继续推进。");
+      toast.success(uiI18n.t("confirmed", { ns: "interaction" }));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "继续自动导演失败。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("continueFailed", { ns: "interaction" }));
     },
   });
 
@@ -633,7 +634,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
     const shouldInvalidateCandidates = batches.length > 0;
     if (
       shouldInvalidateCandidates
-      && !window.confirm("修改故事类型、推进方式或战力体系后，旧方向需要重新适配并重新生成。确认修改吗？")
+      && !window.confirm(uiI18n.t("resetDirection", { ns: "interaction" }))
     ) {
       return false;
     }
@@ -679,11 +680,11 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
         setDialogMode("candidate_selection");
         setExecutionRequested(false);
         setExecutionError("");
-        toast.success("创作偏好已更新，请按新选择重新生成方向。");
+        toast.success(uiI18n.t("preferencesSaved", { ns: "interaction" }));
       }
       return true;
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "更新创作偏好失败，请稍后重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("preferencesFailed", { ns: "interaction" }));
       return false;
     } finally {
       setIsUpdatingFoundation(false);

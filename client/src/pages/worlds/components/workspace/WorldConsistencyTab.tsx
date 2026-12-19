@@ -72,7 +72,7 @@ export default function WorldConsistencyTab(props: WorldConsistencyTabProps) {
               <span><strong className="font-semibold tabular-nums text-foreground">{errorCount}</strong> {(" " + uiI18n.t("critical", {ns: "worlds"}))}</span>
               <span><strong className="font-semibold tabular-nums text-foreground">{warnCount}</strong> {(" " + uiI18n.t("notices", {ns: "worlds"}))}</span>
               <span><strong className="font-semibold tabular-nums text-foreground">{resolvedCount + ignoredCount}</strong> {(" " + uiI18n.t("addressed", {ns: "worlds"}))}</span>
-              <span className="text-xs">{report.generatedAt ? new Date(report.generatedAt).toLocaleString() : uiI18n.t("reviewTimeUnknown", {ns: "worlds"})}</span>
+              <span className="text-xs">{report.generatedAt ? new Date(report.generatedAt).toLocaleString(uiI18n.resolvedLanguage) : uiI18n.t("reviewTimeUnknown", {ns: "worlds"})}</span>
             </div>
           </div>
         ) : (

@@ -259,7 +259,7 @@ function CreationStudioWorkspace() {
       {task?.status === "failed" || generationError ? <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm" role="status">
         <p>{task?.diagnostic?.message ?? task?.error ?? generationError?.message ?? uiI18n.t("directionGenerationIncomplete", {ns: "creationStudio"})}</p>
         {task?.diagnostic ? <p className="mt-2 text-xs text-muted-foreground"><UiText namespace="creationStudio" messageKey="diagnosticAttemptSummary" values={{id: (task.diagnostic.id), attempts: (task.diagnostic.attempts), value3: (task.diagnostic.model ?? uiI18n.t("modelUnknown", {ns: "creationStudio"}))}} /></p> : null}
-        {retryWaiting && retryAt ? <p className="mt-2 text-xs text-muted-foreground"><UiText namespace="creationStudio" messageKey="continueAfterTime" values={{value1: (new Date(retryAt).toLocaleTimeString())}} /></p> : null}
+        {retryWaiting && retryAt ? <p className="mt-2 text-xs text-muted-foreground"><UiText namespace="creationStudio" messageKey="continueAfterTime" values={{value1: (new Date(retryAt).toLocaleTimeString(uiI18n.resolvedLanguage))}} /></p> : null}
         {interpretation && task?.status === "failed" ? <Button className="mt-3" variant="outline" onClick={updateDirections} disabled={regenerateMutation.isPending || retryWaiting}>{uiI18n.t("regenerateDirections", {ns: "creationStudio"})}</Button> : null}
         <Button className="mt-3" variant="ghost" onClick={openModelSettings}>{uiI18n.t("checkModelSettings", {ns: "creationStudio"})}</Button>
       </div> : null}
@@ -301,7 +301,7 @@ function CreationStudioWorkspace() {
             </div>
             {idea ? (
               <span className="pt-1 text-xs tabular-nums text-muted-foreground">
-                {idea.length.toLocaleString()} / 12,000
+                {idea.length.toLocaleString(uiI18n.resolvedLanguage)} / 12,000
               </span>
             ) : null}
           </div>

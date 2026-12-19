@@ -60,7 +60,7 @@ export default function GenreEditDialog({
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.genres.all });
-      toast.success("题材基底已更新。");
+      toast.success(uiI18n.t("genreUpdated", { ns: "interaction" }));
       onOpenChange(false);
     },
   });

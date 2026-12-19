@@ -1,3 +1,5 @@
+import zhInteraction from "./locales/zh-CN/interaction.ts";
+import enInteraction from "./locales/en/interaction.ts";
 import zhCommon from "./locales/zh-CN/common.ts";
 import zhNavigation from "./locales/zh-CN/navigation.ts";
 import zhSettings from "./locales/zh-CN/settings.ts";
@@ -19,8 +21,8 @@ import enFeatures from "./locales/en/features/index.ts";
 
 type TranslationShape<T> = { [K in keyof T]: T[K] extends string ? string : TranslationShape<T[K]> };
 
-const chinese = {common: zhCommon, navigation: zhNavigation, settings: zhSettings, bootstrap: zhBootstrap, errors: zhErrors, desktop: zhDesktop, home: zhHome, validation: zhValidation, ...zhFeatures} as const;
-const english = {common: enCommon, navigation: enNavigation, settings: enSettings, bootstrap: enBootstrap, errors: enErrors, desktop: enDesktop, home: enHome, validation: enValidation, ...enFeatures} as const satisfies TranslationShape<typeof chinese>;
+const chinese = {interaction: zhInteraction, common: zhCommon, navigation: zhNavigation, settings: zhSettings, bootstrap: zhBootstrap, errors: zhErrors, desktop: zhDesktop, home: zhHome, validation: zhValidation, ...zhFeatures} as const;
+const english = {interaction: enInteraction, common: enCommon, navigation: enNavigation, settings: enSettings, bootstrap: enBootstrap, errors: enErrors, desktop: enDesktop, home: enHome, validation: enValidation, ...enFeatures} as const satisfies TranslationShape<typeof chinese>;
 
 export const resources = {"zh-CN": chinese, en: english} as const;
 export type UiNamespace = keyof typeof chinese;

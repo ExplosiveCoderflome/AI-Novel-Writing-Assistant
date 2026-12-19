@@ -216,7 +216,7 @@ export default function StoryModeManagementPage() {
     }),
     onSuccess: async () => {
       await invalidate();
-      toast.success("推进模式已创建。");
+      toast.success(uiI18n.t("modeCreated", { ns: "interaction" }));
       setCreateDialogOpen(false);
     },
   });
@@ -248,7 +248,7 @@ export default function StoryModeManagementPage() {
     onSuccess: async (response) => {
       await invalidate();
       const savedCount = response.data?.length ?? selectedGeneratedChildIndexes.length;
-      toast.success(`已批量创建 ${savedCount} 个推进模式子类。`);
+      toast.success(uiI18n.t("modesCreated", { ns: "interaction", count: savedCount }));
       setCreateDialogOpen(false);
     },
   });
@@ -267,7 +267,7 @@ export default function StoryModeManagementPage() {
     },
     onSuccess: async () => {
       await invalidate();
-      toast.success("推进模式已更新。");
+      toast.success(uiI18n.t("modeUpdated", { ns: "interaction" }));
       setEditingStoryModeId("");
     },
   });
@@ -276,7 +276,7 @@ export default function StoryModeManagementPage() {
     mutationFn: (id: string) => deleteStoryMode(id),
     onSuccess: async () => {
       await invalidate();
-      toast.success("推进模式已删除。");
+      toast.success(uiI18n.t("modeDeleted", { ns: "interaction" }));
     },
   });
 
@@ -296,7 +296,7 @@ export default function StoryModeManagementPage() {
     onSuccess: (drafts) => {
       setExpansionCandidates(drafts.map(cloneDraft));
       setSelectedExpansionIndexes(drafts.map((_draft, index) => index));
-      toast.success(`AI 已推荐 ${drafts.length} 个新的推进方向。`);
+      toast.success(uiI18n.t("modesRecommended", { ns: "interaction", count: drafts.length }));
     },
   });
 
@@ -326,7 +326,7 @@ export default function StoryModeManagementPage() {
     },
     onSuccess: async (response) => {
       await invalidate();
-      toast.success(`已加入 ${response.data?.length ?? selectedExpansionIndexes.length} 个新的推进模式。`);
+      toast.success(uiI18n.t("modesAdded", { ns: "interaction", count: response.data?.length ?? selectedExpansionIndexes.length }));
       setExpansionDialogOpen(false);
     },
   });
@@ -374,7 +374,7 @@ export default function StoryModeManagementPage() {
         setSelectedGeneratedChildIndexes(candidates.map((_item, index) => index));
         setActiveGeneratedChildIndex(0);
         setCreateDraft(cloneDraft(candidates[0]));
-        toast.success(`AI 已生成 ${candidates.length} 个推进模式子类草稿。`);
+        toast.success(uiI18n.t("modesDrafted", { ns: "interaction", count: candidates.length }));
         return;
       }
       setSelectedGeneratedChildIndexes([]);
@@ -384,7 +384,7 @@ export default function StoryModeManagementPage() {
       }
       setGeneratedChildCandidates([]);
       setCreateDraft(cloneDraft(result.draft));
-      toast.success("AI 推进模式树草稿已生成。");
+      toast.success(uiI18n.t("modeTree", { ns: "interaction" }));
     },
   });
 

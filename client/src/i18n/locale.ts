@@ -4,7 +4,7 @@ export const SUPPORTED_LOCALES = [DEFAULT_LOCALE, "en"] as const;
 export type UiLocale = (typeof SUPPORTED_LOCALES)[number];
 
 export function resolveLocale(value: unknown): UiLocale {
-  return value === "en" ? "en" : DEFAULT_LOCALE;
+  return SUPPORTED_LOCALES.find(locale => locale === value) ?? DEFAULT_LOCALE;
 }
 
 /**

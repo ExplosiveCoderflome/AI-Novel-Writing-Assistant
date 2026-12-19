@@ -27,13 +27,13 @@ interface DesktopUpdatePanelProps {
 
 function formatCheckedAt(value: string | null): string {
   if (!value) {
-    return "尚未检查";
+    return uiI18n.t("neverChecked", { ns: "interaction" });
   }
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) {
-    return "最近检查";
+    return uiI18n.t("recentlyChecked", { ns: "interaction" });
   }
-  return parsed.toLocaleString("zh-CN", { hour12: false });
+  return parsed.toLocaleString(uiI18n.resolvedLanguage, { hour12: false });
 }
 
 export default function DesktopUpdatePanel({ updater, showEnvironment = true }: DesktopUpdatePanelProps) {
@@ -52,7 +52,7 @@ export default function DesktopUpdatePanel({ updater, showEnvironment = true }: 
         await checkForDesktopUpdates();
       }
     } catch {
-      toast.error(action === "install" ? "未能重启安装，请稍后重试。" : "未能完成版本检查，请确认网络连接后重试。");
+      toast.error(action === "install" ? uiI18n.t("restartFailed", { ns: "interaction" }) : uiI18n.t("updateFailed", { ns: "interaction" }));
     } finally {
       setIsBusy(false);
     }
@@ -61,9 +61,9 @@ export default function DesktopUpdatePanel({ updater, showEnvironment = true }: 
   const exportLogs = async () => {
     try {
       const filePath = await bundleDesktopLogs();
-      if (filePath) toast.success("日志包已保存，可以发送给开发者。");
+      if (filePath) toast.success(uiI18n.t("logsSaved", { ns: "interaction" }));
     } catch {
-      toast.error("日志包保存失败，请稍后重试。");
+      toast.error(uiI18n.t("logsFailed", { ns: "interaction" }));
     }
   };
 

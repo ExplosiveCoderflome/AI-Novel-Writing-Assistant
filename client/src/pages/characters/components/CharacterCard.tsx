@@ -46,7 +46,7 @@ export function CharacterCard({
   const [previewAsset, setPreviewAsset] = useState<ImageAsset | null>(null);
 
   const handleDeleteAsset = async (asset: ImageAsset) => {
-    const confirmed = window.confirm("确认删除这张形象图？此操作不可恢复。");
+    const confirmed = window.confirm(uiI18n.t("deleteImage", { ns: "interaction" }));
     if (!confirmed) {
       return;
     }
@@ -54,7 +54,7 @@ export function CharacterCard({
       await onDeleteAsset(asset);
       setPreviewAsset((current) => (current?.id === asset.id ? null : current));
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "删除图片失败，请稍后重试。");
+      window.alert(error instanceof Error ? error.message : uiI18n.t("deleteImageError", { ns: "interaction" }));
     }
   };
 

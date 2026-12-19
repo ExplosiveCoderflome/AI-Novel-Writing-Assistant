@@ -19,7 +19,7 @@ interface KnowledgeDocumentPickerProps {
 }
 
 function formatDocumentKind(kind: "user_upload" | "analysis_published"): string {
-  return kind === "analysis_published" ? "拆书发布" : "上传文档";
+  return kind === "analysis_published" ? uiI18n.t("published", { ns: "interaction" }) : uiI18n.t("upload", { ns: "interaction" });
 }
 
 export default function KnowledgeDocumentPicker(props: KnowledgeDocumentPickerProps) {

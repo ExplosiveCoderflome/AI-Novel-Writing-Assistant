@@ -1,3 +1,4 @@
+import { i18n as uiI18n } from "@/i18n";
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -109,7 +110,7 @@ export function useNovelAutoDirectorCandidateMutations({
     },
     onSuccess: ({ batch, workflowTaskId: nextWorkflowTaskId }) => {
       if (!batch) {
-        toast.error("自动导演没有返回可用方案。");
+        toast.error(uiI18n.t("noOptions", { ns: "interaction" }));
         return;
       }
       if (nextWorkflowTaskId && nextWorkflowTaskId !== workflowTaskId) {
@@ -123,7 +124,7 @@ export function useNovelAutoDirectorCandidateMutations({
       setCandidateDialogOpen(true);
       setExecutionRequested(false);
       setExecutionError("");
-      toast.success(`${batch.roundLabel} 已生成 ${batch.candidates.length} 套方案。`);
+      toast.success(uiI18n.t("optionsReady", { ns: "interaction", round: batch.roundLabel, count: batch.candidates.length }));
     },
     onError: (error) => {
       if (error.name === "AbortError") return;
@@ -159,14 +160,14 @@ export function useNovelAutoDirectorCandidateMutations({
     },
     onSuccess: ({ batch, workflowTaskId: nextWorkflowTaskId, candidateId }) => {
       if (!batch) {
-        toast.error("标题组修正失败，未返回更新后的书名组。");
+        toast.error(uiI18n.t("titlesFailed", { ns: "interaction" }));
         return;
       }
       applyUpdatedBatch(batch, nextWorkflowTaskId);
       setTitlePatchFeedbacks((prev) => ({ ...prev, [candidateId]: "" }));
       setDialogMode("candidate_selection");
       setCandidateDialogOpen(true);
-      toast.success("已重做这套方案的标题组。");
+      toast.success(uiI18n.t("titlesReady", { ns: "interaction" }));
     },
     onError: (error) => {
       if (error.name === "AbortError") return;
