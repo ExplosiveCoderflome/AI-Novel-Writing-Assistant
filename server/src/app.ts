@@ -79,6 +79,7 @@ import { marketRadarService } from "./modules/marketRadar/application/MarketRada
 import { DirectorWorker } from "./workers/directorWorker";
 import { cleanupLogDirectory, resolveLogRetentionConfig } from "./platform/logging/logRetention";
 import { resolveLogsRoot } from "./runtime/appPaths";
+import { mountWebClient } from "./platform/deployment/webClient";
 
 getSharedNovelServices();
 registerNovelEventHandlers(novelEventBus);
@@ -267,6 +268,8 @@ export function createApp() {
     const { volumeTensionCurveRouter } = require("./app/director/volumeTensionCurve") as typeof import("./app/director/volumeTensionCurve");
     app.use("/api/director-next", volumeTensionCurveRouter());
   }
+
+  mountWebClient(app);
 
   app.use((_req, res) => {
     const response: ApiResponse<null> = {

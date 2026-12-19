@@ -76,6 +76,22 @@ interface Window {
       updatedAt: string;
       lastCheckedAt: string | null;
     }>;
+    getLanAccessSnapshot?: () => Promise<{
+      supported: boolean;
+      enabled: boolean;
+      running: boolean;
+      restartRequired: boolean;
+      url: string | null;
+      accessToken: string | null;
+    }>;
+    setLanAccessEnabled?: (enabled: boolean) => Promise<{
+      supported: boolean;
+      enabled: boolean;
+      running: boolean;
+      restartRequired: boolean;
+      url: string | null;
+      accessToken: string | null;
+    }>;
     subscribeUpdaterStatus?: (
       listener: (snapshot: {
         status: "disabled" | "idle" | "checking" | "update-available" | "downloading" | "downloaded" | "not-available" | "error";

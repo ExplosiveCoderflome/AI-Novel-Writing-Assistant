@@ -24,6 +24,7 @@ Wiki 不记录单次提交改了什么，也不替代 release notes。它只记�
 - [配置项归属与可见性规范](./architecture/configuration-conventions.md)
 - [界面语言与创作内容边界](./architecture/i18n-boundaries.md)
 - [API 访问令牌边界](./architecture/access-token-boundary.md)
+- [桌面端局域网 Web 运行契约](./architecture/desktop-lan-web-runtime.md)
 - [独立大纲工作台边界](./architecture/outline-workbench.md)
 - [Agent 入口归属与收口规则](./architecture/agent-entrypoints-ownership.md)
 

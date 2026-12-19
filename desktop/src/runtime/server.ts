@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import type { UtilityProcess } from "electron";
 import { utilityProcess } from "electron";
@@ -19,6 +20,8 @@ const DESKTOP_SQLITE_DATABASE_URL = "file:./dev.db";
 export interface DesktopServerHandle {
   mode: DesktopServerMode;
   port: number;
+  host: string;
+  lanUrl: string | null;
   stop: () => Promise<void>;
 }
 
@@ -47,7 +50,11 @@ function resolveExternalServerPort(): number {
   return resolveConfiguredPort() ?? 3000;
 }
 
-async function resolveManagedServerPort(): Promise<number> {
+function resolveDesktopServerHost(lanAccessEnabled: boolean): string {
+  return lanAccessEnabled ? "0.0.0.0" : "127.0.0.1";
+}
+
+async function resolveManagedServerPort(lanAccessEnabled: boolean): Promise<number> {
   const configuredPort = resolveConfiguredPort();
   if (configuredPort) {
     return configuredPort;
@@ -57,7 +64,7 @@ async function resolveManagedServerPort(): Promise<number> {
     const server = net.createServer();
     server.unref();
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(0, resolveDesktopServerHost(lanAccessEnabled), () => {
       const address = server.address();
       const port = typeof address === "object" && address ? address.port : null;
       server.close((error) => {
@@ -75,9 +82,9 @@ async function resolveManagedServerPort(): Promise<number> {
   });
 }
 
-export async function resolveDesktopServerPort(options: { isPackaged: boolean }): Promise<number> {
+export async function resolveDesktopServerPort(options: { isPackaged: boolean; lanAccessEnabled?: boolean }): Promise<number> {
   const mode = resolveServerMode(options.isPackaged);
-  return mode === "external" ? resolveExternalServerPort() : resolveManagedServerPort();
+  return mode === "external" ? resolveExternalServerPort() : resolveManagedServerPort(options.lanAccessEnabled === true);
 }
 
 const HEALTH_POLL_DELAYS_MS = [80, 100, 150, 250, 400] as const;
@@ -208,7 +215,7 @@ function appendProcessOutput(
   });
 }
 
-function startWorkspaceManagedServer(port: number): ManagedDesktopProcess {
+function startWorkspaceManagedServer(port: number, lanAccessEnabled = false, clientDistDir?: string): ManagedDesktopProcess {
   const appDataDir = resolveDesktopAppDataDir();
   const { command, args, cwd } = buildManagedServerCommand();
   const child = spawn(command, args, {
@@ -219,8 +226,9 @@ function startWorkspaceManagedServer(port: number): ManagedDesktopProcess {
       DIRECTOR_NEXT_ENABLED: process.env.DIRECTOR_NEXT_ENABLED ?? "true",
       AI_NOVEL_APP_DATA_DIR: appDataDir,
       PORT: String(port),
-      HOST: "127.0.0.1",
-      ALLOW_LAN: "false",
+      HOST: resolveDesktopServerHost(lanAccessEnabled),
+      ALLOW_LAN: String(lanAccessEnabled),
+      ...(clientDistDir ? { AI_NOVEL_CLIENT_DIST_DIR: clientDistDir } : {}),
     },
     stdio: "pipe",
     windowsHide: true,
@@ -245,7 +253,7 @@ function startWorkspaceManagedServer(port: number): ManagedDesktopProcess {
   };
 }
 
-function startPackagedManagedServer(port: number): ManagedDesktopProcess {
+function startPackagedManagedServer(port: number, lanAccessEnabled = false, clientDistDir?: string): ManagedDesktopProcess {
   const child = utilityProcess.fork(resolvePackagedServerEntry(), [], {
     cwd: resolveDesktopResourcesDir(),
     env: {
@@ -258,8 +266,9 @@ function startPackagedManagedServer(port: number): ManagedDesktopProcess {
       AI_NOVEL_DATABASE_MODE: "sqlite",
       DATABASE_URL: DESKTOP_SQLITE_DATABASE_URL,
       PORT: String(port),
-      HOST: "127.0.0.1",
-      ALLOW_LAN: "false",
+      HOST: resolveDesktopServerHost(lanAccessEnabled),
+      ALLOW_LAN: String(lanAccessEnabled),
+      ...(clientDistDir ? { AI_NOVEL_CLIENT_DIST_DIR: clientDistDir } : {}),
     },
     stdio: "pipe",
     serviceName: "AI Novel Local Server",
@@ -289,28 +298,54 @@ function startPackagedManagedServer(port: number): ManagedDesktopProcess {
   };
 }
 
-async function startManagedServer(port: number, isPackaged: boolean): Promise<DesktopServerHandle> {
+function getLanIp(): string | null {
+  const ifaces = os.networkInterfaces();
+  for (const list of Object.values(ifaces)) {
+    for (const address of list ?? []) {
+      if (address.family === "IPv4" && !address.internal && address.address) {
+        return address.address;
+      }
+    }
+  }
+  return null;
+}
+
+async function startManagedServer(
+  port: number,
+  isPackaged: boolean,
+  lanAccessEnabled = false,
+  clientDistDir?: string,
+): Promise<DesktopServerHandle> {
   const managedProcess = isPackaged
-    ? startPackagedManagedServer(port)
-    : startWorkspaceManagedServer(port);
+    ? startPackagedManagedServer(port, lanAccessEnabled, clientDistDir)
+    : startWorkspaceManagedServer(port, lanAccessEnabled, clientDistDir);
 
   try {
     await waitForServerHealthOrExit(port, managedProcess, 45_000);
-    appendDesktopLog("desktop.server.process", `Desktop server is healthy at http://127.0.0.1:${port}/api/health.`);
+    appendDesktopLog("desktop.server.process", `Desktop server is healthy at http://${resolveDesktopServerHost(lanAccessEnabled)}:${port}/api/health.`);
   } catch (error) {
     await managedProcess.stop();
     throw error;
   }
 
+  const lanIp = lanAccessEnabled ? getLanIp() : null;
   return {
     mode: "managed",
     port,
+    host: resolveDesktopServerHost(lanAccessEnabled),
+    lanUrl: lanIp ? `http://${lanIp}:${port}` : null,
     stop: async () => managedProcess.stop(),
   };
 }
 
-export async function startDesktopServer(options: { isPackaged: boolean; port?: number }): Promise<DesktopServerHandle> {
+export async function startDesktopServer(options: {
+  isPackaged: boolean;
+  port?: number;
+  lanAccessEnabled?: boolean;
+  clientDistDir?: string;
+}): Promise<DesktopServerHandle> {
   const mode = resolveServerMode(options.isPackaged);
+  const lanAccessEnabled = options.lanAccessEnabled === true;
 
   if (mode === "external") {
     const port = options.port ?? resolveExternalServerPort();
@@ -318,10 +353,12 @@ export async function startDesktopServer(options: { isPackaged: boolean; port?: 
     return {
       mode,
       port,
+      host: "127.0.0.1",
+      lanUrl: null,
       stop: async () => undefined,
     };
   }
 
-  const port = options.port ?? await resolveManagedServerPort();
-  return startManagedServer(port, options.isPackaged);
+  const port = options.port ?? await resolveManagedServerPort(lanAccessEnabled);
+  return startManagedServer(port, options.isPackaged, lanAccessEnabled, options.clientDistDir);
 }
