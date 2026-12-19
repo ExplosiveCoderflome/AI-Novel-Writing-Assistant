@@ -1,4 +1,3 @@
-import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUp, BookCopy, Brain, CheckCircle2, MessageSquarePlus, Sparkles, Square, X } from "lucide-react";
@@ -33,6 +32,7 @@ import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import { BookOpeningBriefPanel } from "./BookOpeningBriefPanel";
 import { BookOpeningTrialDialog } from "./BookOpeningTrialDialog";
 
@@ -105,7 +105,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   const refClosenessFromUrl = searchParams.get("closeness") === "structure_only"
     ? "structure_only"
     : "same_genre_skeleton";
-  const [initialWritingLanguage] = useState(() => normalizeWritingLanguage(getLocale()));
+  const [initialWritingLanguage] = useState<WritingLanguage>(() => getLocale() === "en" ? "en" : "zh-CN");
   const [draft, setDraft] = useState("");
   const [reasoningEnabled, setReasoningEnabled] = useState<boolean>(readSavedReasoningEnabled);
   const [referenceOverride, setReferenceOverride] = useState<{
