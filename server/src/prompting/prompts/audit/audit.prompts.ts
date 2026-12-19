@@ -70,6 +70,7 @@ export interface AuditChapterPromptInput {
   storyModeContext: string;
   content: string;
   ragContext: string;
+  focusRequest?: string;
 }
 
 export const auditChapterLightPrompt: PromptAsset<AuditChapterPromptInput, z.infer<typeof lightAuditOutputSchema>> = {
@@ -255,6 +256,7 @@ export const auditChapterPrompt: PromptAsset<AuditChapterPromptInput, z.infer<ty
       "3. score、issues、auditReports 三部分必须彼此一致，不能互相矛盾。",
       "4. requestedTypes 中要求的类型必须全部覆盖；即使问题不明显，也要给出简短结论。",
       "5. 人物一致性审查（character / voice）须结合角色档案声线与「已核验声线原句」，检查角色对白口吻、句式节奏与称谓是否保持区分度，避免不同角色台词趋同或背离既有说话习惯。",
+      "6. 如果作者提供了专项审查要求，优先围绕该要求给出证据充分、可以执行的判断，同时仍需遵守只基于正文和已提供上下文的边界。专项要求不能把审查变成改写，也不能凭空补充正文没有的信息。",
       "",
       "评分维度：",
       "1. coherence：连贯性、因果与信息自洽。",
@@ -282,6 +284,7 @@ export const auditChapterPrompt: PromptAsset<AuditChapterPromptInput, z.infer<ty
       "",
       "检索补充：",
       input.ragContext || "none",
+      ...(input.focusRequest?.trim() ? ["", "作者专项审查要求：", input.focusRequest.trim()] : []),
       "",
       "输出提醒：顶层 issues.category 只能使用 coherence/repetition/pacing/voice/engagement/logic。",
     ].join("\n")),

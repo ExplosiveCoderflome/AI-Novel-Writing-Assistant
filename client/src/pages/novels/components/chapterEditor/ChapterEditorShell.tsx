@@ -15,6 +15,7 @@ import type {
   ChapterEditorRevisionScope,
   ChapterEditorTargetRange,
   ChapterEditorWorkspaceResponse,
+  ReviewIssue,
 } from "@ai-novel/shared/types/novel";
 import type { HumanStyleIssueTag } from "@ai-novel/shared/types/styleEngine";
 import { useCandidateAcceptance, useCandidateReview } from "./review";
@@ -34,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { useLLMStore } from "@/store/llmStore";
 import ChapterEditorDirectorPanel from "./ChapterEditorDirectorPanel";
+import type { FocusedReviewResult } from "./assistant/FocusedReviewPanel";
 import ChapterEditorSidebar from "./ChapterEditorSidebar";
 import ChapterVersionDrawer from "./ChapterVersionDrawer";
 import ChapterTextEditor from "./ChapterTextEditor";
@@ -139,6 +141,9 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const [session, setSession] = useState<ChapterEditorSessionState>(EMPTY_SESSION);
   const [revisionScope, setRevisionScope] = useState<ChapterEditorRevisionScope>("selection");
   const [revisionInstruction, setRevisionInstruction] = useState("");
+  const [focusedReviewInstruction, setFocusedReviewInstruction] = useState("");
+  const [focusedReviewResult, setFocusedReviewResult] = useState<FocusedReviewResult | null>(null);
+  const [focusedReviewError, setFocusedReviewError] = useState<string | null>(null);
   const [selectedIssueTags, setSelectedIssueTags] = useState<HumanStyleIssueTag[]>([]);
   const [saveContrastOnAccept, setSaveContrastOnAccept] = useState(false);
   const [provenanceOverride, setProvenanceOverride] = useState<import("@ai-novel/shared/types/novel").ChapterAuthorProvenance | null>(null);
@@ -160,6 +165,9 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     setCursorOffset(null);
     setSession(EMPTY_SESSION);
     setRevisionInstruction("");
+    setFocusedReviewInstruction("");
+    setFocusedReviewResult(null);
+    setFocusedReviewError(null);
     setSelectedIssueTags([]);
     setSaveContrastOnAccept(false);
     setProvenanceOverride(null);
@@ -277,7 +285,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   });
 
   const reviewMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async ({ focusRequest }: { focusRequest?: string } = {}) => {
       if (!chapter) {
         throw createUiMessageError({ key: "chapterEditor:presentation.noChapterIsSelected" });
       }
@@ -289,16 +297,29 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         model: llm.model,
         temperature: 0.1,
         content: savedContent,
+        focusRequest,
       });
     },
-    onSuccess: async (response) => {
+    onSuccess: async (response, variables) => {
+      if (variables.focusRequest) {
+        setFocusedReviewResult({
+          score: response.data?.score ?? { coherence: 0, repetition: 0, pacing: 0, voice: 0, engagement: 0, overall: 0 },
+          issues: response.data?.issues ?? [],
+        });
+        setFocusedReviewError(null);
+        toast.success(uiI18n.t("focusedReviewComplete", { ns: "chapterEditor" }));
+      }
       await invalidateChapterQueries();
+      if (variables.focusRequest) return;
       const assessment = response.data?.qualityAssessment;
       toast.success(assessment?.recommendedAction === "continue"
         ? uiI18n.t("presentation.reviewPassedThisChapterSOutstandingQualityNoticesAre", {ns: "chapterEditor"})
         : uiI18n.t("presentation.reviewCompletedAiFoundIssuesThatStillNeedAttention", {ns: "chapterEditor"}));
     },
-    onError: (error) => {
+    onError: (error, variables) => {
+      if (variables?.focusRequest) {
+        setFocusedReviewError(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("focusedReviewFailed", { ns: "chapterEditor" }));
+      }
       toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.reviewFailedTryAgainLater", {ns: "chapterEditor"}));
     },
   });
@@ -892,6 +913,26 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     });
   };
 
+  const handleRunFocusedReview = () => {
+    const focusRequest = focusedReviewInstruction.trim();
+    if (!focusRequest) return;
+    if (isDirty || saveMutation.isPending) {
+      setFocusedReviewError(uiI18n.t("focusedReviewSaveFirst", { ns: "chapterEditor" }));
+      return;
+    }
+    setFocusedReviewResult(null);
+    setFocusedReviewError(null);
+    reviewMutation.mutate({ focusRequest });
+  };
+
+  const handleUseFocusedReviewSuggestion = (issue: ReviewIssue) => {
+    setRevisionScope("chapter");
+    setSelection(null);
+    setCursorOffset(null);
+    setSelectedDiagnosticId(null);
+    setRevisionInstruction(`${uiI18n.t("focusedReviewApplyPrefix", { ns: "chapterEditor" })}${issue.fixSuggestion}`);
+  };
+
   const handleQuickHumanFeedback = (input: {
     issueTags: HumanStyleIssueTag[];
     feedbackNote?: string;
@@ -1008,7 +1049,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         variant="outline"
         className="w-full border-amber-300 bg-white/70 hover:bg-white"
         disabled={isDirty || saveMutation.isPending || reviewMutation.isPending}
-        onClick={() => reviewMutation.mutate()}
+        onClick={() => reviewMutation.mutate({})}
       >
         {reviewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
         {uiI18n.t("reviewAgainToConfirm", {ns: "chapterEditor"})}</Button>
@@ -1284,6 +1325,13 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
               onRemoveFeedbackPair={(aiPattern) => removeFeedbackMutation.mutate(aiPattern)}
               onToggleIssueTag={(tag) => setSelectedIssueTags((prev) => (prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]))}
               onRecordHumanFeedback={handleRecordSelectionFeedback}
+              focusedReviewInstruction={focusedReviewInstruction}
+              onFocusedReviewInstructionChange={setFocusedReviewInstruction}
+              onRunFocusedReview={handleRunFocusedReview}
+              focusedReviewResult={focusedReviewResult}
+              focusedReviewError={focusedReviewError}
+              isFocusedReviewing={reviewMutation.isPending}
+              onUseFocusedReviewSuggestion={handleUseFocusedReviewSuggestion}
               session={session}
               activeCandidate={activeCandidate}
               diffChanges={review.changes}

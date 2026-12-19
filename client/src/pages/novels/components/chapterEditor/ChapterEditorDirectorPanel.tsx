@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { BookFeedbackRulesDrawer } from "@/pages/directorNext/workspace/editing/BookFeedbackRulesDrawer";
 import type { ChapterEditorSessionState } from "./chapterEditorTypes";
 import { ChapterEditorActions, type ChapterEditorActionsProps } from "./assistant";
+import FocusedReviewPanel, { type FocusedReviewResult } from "./assistant/FocusedReviewPanel";
 
 interface ChapterEditorDirectorPanelProps extends ChapterEditorActionsProps {
   workspace: ChapterEditorWorkspaceResponse | null;
@@ -25,6 +26,13 @@ interface ChapterEditorDirectorPanelProps extends ChapterEditorActionsProps {
   saveContrastOnAccept?: boolean;
   onSaveContrastOnAcceptChange?: (checked: boolean) => void;
   onRemoveFeedbackPair?: (aiPattern: string) => void;
+  focusedReviewInstruction: string;
+  onFocusedReviewInstructionChange: (value: string) => void;
+  onRunFocusedReview: () => void;
+  focusedReviewResult: FocusedReviewResult | null;
+  focusedReviewError?: string | null;
+  isFocusedReviewing: boolean;
+  onUseFocusedReviewSuggestion: (issue: import("@ai-novel/shared/types/novel").ReviewIssue) => void;
   onSelectCandidate: (candidateId: string) => void;
   onToggleDiffChange: (changeId: string) => void;
   onSelectAllChanges: (selected: boolean) => void;
@@ -39,7 +47,7 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
   const { t } = useUiTranslation(["chapterEditor", "directorNext"]);
   const { session, activeCandidate, diffChanges, selectedDiffChangeIds, reviewError, hasSelectedChanges, isApplying,
     humanFeedbackSummary, removingFeedbackPattern = null, saveContrastOnAccept = false, onSaveContrastOnAcceptChange, onRemoveFeedbackPair,
-    onSelectCandidate, onToggleDiffChange, onSelectAllChanges, onChangeViewMode, onAccept, onReject, onRegenerate } = props;
+    onSelectCandidate, onToggleDiffChange, onSelectAllChanges, onChangeViewMode, onAccept, onReject, onRegenerate, isGenerating } = props;
   const [showBookFeedback, setShowBookFeedback] = useState(false);
   const isIdle = session.status === "idle";
   const selectedDiffCount = diffChanges.filter(change => selectedDiffChangeIds.has(change.id)).length;
@@ -63,6 +71,16 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
         {isIdle ? <>
           {props.workspaceStatus === "loading" ? <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("analyzingChapterIssues", {ns: "chapterEditor"})}</p> : null}
           <ChapterEditorActions {...props} />
+          <FocusedReviewPanel
+            instruction={props.focusedReviewInstruction}
+            onInstructionChange={props.onFocusedReviewInstructionChange}
+            onRun={props.onRunFocusedReview}
+            isPending={props.isFocusedReviewing}
+            result={props.focusedReviewResult}
+            error={props.focusedReviewError}
+            disabled={isGenerating || !isIdle}
+            onUseSuggestion={props.onUseFocusedReviewSuggestion}
+          />
           {humanFeedbackSummary && humanFeedbackSummary.contrastPairs.length > 0 ? (
             <div className="space-y-2 border-t border-border/50 pt-3">
               <Button
