@@ -1,5 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import {
+  buildBookPeakMapViews,
+  samePeakValues,
   normalizeBookPeakClimaxEvent,
   saveBookPeakMapInputSchema,
   type BookPeakMapEntryInput,
@@ -112,6 +114,21 @@ export async function saveBookPeakMap(
     });
   }
 
+  const verifyBaseline = (current: ReturnType<typeof buildBookPeakMapViews>) => {
+    for (const order of entriesByOrder.keys()) {
+      const live = current.find((item) => item.sortOrder === order);
+      if (!live) continue; // Unknown volume orders are rejected by applyPeakEntriesToStrategyPlan.
+      const expected = input.expected.find((item) => item.sortOrder === order);
+      if (!expected || expected.title !== live.title || expected.isFallbackDisplay !== live.isFallbackDisplay
+          || !samePeakValues(expected, live)) {
+        throw new AppError("分卷规划刚被更新，请刷新后再保存全书峰谷图。", 409, {
+          uiMessage: { key: "serviceErrors:theVolumePlanChangedRefreshBeforeSavingTheIntensityChart" },
+          code: "BOOK_PEAK_MAP_CONFLICT",
+        });
+      }
+    }
+  };
+
   const saved = await db.$transaction(async (tx) => {
     const [activeVersion, volumeRows] = await Promise.all([
       getActiveVersionRow(novelId, tx),
@@ -133,6 +150,7 @@ export async function saveBookPeakMap(
         });
       }
 
+      verifyBaseline(buildBookPeakMapViews({ strategyPlan: parsed.strategyPlan, volumes: resolvedVolumes }));
       const { nextStrategyPlan, updatedCount } = applyPeakEntriesToStrategyPlan(baseStrategy, entriesByOrder);
       const nextDocument = buildVolumeWorkspaceDocument({
         novelId,
@@ -174,6 +192,7 @@ export async function saveBookPeakMap(
       });
     }
 
+    verifyBaseline(buildBookPeakMapViews({ volumes: volumeRows }));
     const latestVersion = await getLatestVersionRow(novelId, tx);
     const baseStrategy = buildDerivedStrategyPlanFromVolumes(volumeRows);
     const { nextStrategyPlan, updatedCount } = applyPeakEntriesToStrategyPlan(baseStrategy, entriesByOrder);

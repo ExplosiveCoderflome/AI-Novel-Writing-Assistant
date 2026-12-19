@@ -398,6 +398,18 @@ test("P1-1 SQLite: whole-book planning consistency check runs read-only with boo
   const volumeCountAfter = await prisma.volumePlan.count({ where: { novelId } });
   assert.equal(volumeCountAfter, 2);
 
+  const { planningCheckRevision } = require("@ai-novel/shared/types/director/bookGoal");
+  const { readDirectorWorkspaceStatus } = require("../../dist/app/director/workspace/workspaceStatus");
+  const baseline = await readDirectorWorkspaceStatus(novelId);
+  assert.ok(report.sourceRevision);
+  assert.equal(report.sourceRevision, planningCheckRevision(baseline));
+  for (const key of ["planningRevision", "chaptersRevision", "materialsRevision"]) {
+    assert.notEqual(report.sourceRevision, planningCheckRevision({ ...baseline, [key]: "new" }));
+  }
+  assert.equal(planningCheckRevision(undefined), null);
+  await prisma.novel.update({ where: { id: novelId }, data: { bookGoalJson: null } });
+  assert.notEqual(report.sourceRevision, planningCheckRevision(await readDirectorWorkspaceStatus(novelId)));
+
   // Novel without volumes returns 409 cleanly.
   await prisma.novel.create({
     data: { id: "novel-no-volumes", title: "空书", estimatedChapterCount: 100, directorVersion: "v2" },

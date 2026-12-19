@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { CheckCircle2, ClipboardCheck, Loader2, Sparkles } from "lucide-react";
 import type { BookPlanningConsistencyReport } from "@ai-novel/shared/types/director/bookGoal";
-import { checkDirectorBookPlanningConsistency } from "@/api/directorNext";
+import { planningCheckRevision } from "@ai-novel/shared/types/director/bookGoal";
+import type { DirectorWorkspaceRevisionSummary } from "@ai-novel/shared/types/director/workspaceStatus";
+import { checkDirectorBookPlanningConsistency, getDirectorWorkspaceStatus } from "@/api/directorNext";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
@@ -10,6 +12,7 @@ import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 interface BookPlanningConsistencyPanelProps {
   novelId: string;
   hasVolumes: boolean;
+  revision?: DirectorWorkspaceRevisionSummary;
   preview?: boolean;
   onHandoffToBookEdit?: (prompt: string) => void;
 }
@@ -50,6 +53,7 @@ function severityBadgeClass(severity: "low" | "medium" | "high"): string {
 export function BookPlanningConsistencyPanel({
   novelId,
   hasVolumes,
+  revision,
   preview = false,
   onHandoffToBookEdit,
 }: BookPlanningConsistencyPanelProps) {
@@ -57,6 +61,17 @@ export function BookPlanningConsistencyPanel({
   const locale = uiI18n.resolvedLanguage === "en" ? "en" : "zh-CN";
   const [report, setReport] = useState<BookPlanningConsistencyReport | null>(null);
   const [dismissed, setDismissed] = useState(false);
+
+  const [outdated, setOutdated] = useState(false);
+  const stale = outdated || !report?.sourceRevision || report.sourceRevision !== planningCheckRevision(revision);
+  const verify = useMutation({
+    mutationFn: async (checked: BookPlanningConsistencyReport) => {
+      const status = await getDirectorWorkspaceStatus(novelId);
+      if (!status.success || !status.data) throw new Error(uiI18n.t("bookOverview.planningCheckFailed", { ns: "directorNext" }));
+      return checked.sourceRevision === planningCheckRevision(status.data);
+    },
+    onError: (error) => toast.error(error.message),
+  });
 
   const checkMutation = useMutation({
     mutationFn: async () => {
@@ -68,6 +83,7 @@ export function BookPlanningConsistencyPanel({
     },
     onSuccess: (data) => {
       setReport(data);
+      setOutdated(false);
       setDismissed(false);
     },
     onError: (error) => {
@@ -95,7 +111,7 @@ export function BookPlanningConsistencyPanel({
           type="button"
           variant="outline"
           size="sm"
-          disabled={!hasVolumes || checkMutation.isPending}
+          disabled={!hasVolumes || checkMutation.isPending || verify.isPending}
           onClick={() => checkMutation.mutate()}
         >
           {checkMutation.isPending ? (
@@ -125,7 +141,13 @@ export function BookPlanningConsistencyPanel({
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => onHandoffToBookEdit(buildPlanningAdjustmentPrompt(report, locale))}
+                  disabled={stale || verify.isPending || checkMutation.isPending}
+                  onClick={() => verify.mutate(report, {
+                    onSuccess: (current) => {
+                      if (!current) setOutdated(true);
+                      else onHandoffToBookEdit(buildPlanningAdjustmentPrompt(report, locale));
+                    },
+                  })}
                 >
                   <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
                   {uiI18n.t("bookOverview.planningCheckAdjustCta", { ns: "directorNext" })}
@@ -142,6 +164,9 @@ export function BookPlanningConsistencyPanel({
             </div>
           </div>
 
+          {stale && <p role="status" className="text-sm text-warning">
+            {uiI18n.t("bookOverview.planningCheckStale", { ns: "directorNext" })}
+          </p>}
           {report.summary ? (
             <p className="text-xs leading-6 text-foreground/90">{report.summary}</p>
           ) : null}

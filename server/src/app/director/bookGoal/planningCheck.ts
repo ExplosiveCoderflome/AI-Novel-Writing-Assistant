@@ -5,6 +5,8 @@ import type {
   BookPlanningConsistencyReport,
   CheckBookPlanningConsistencyInput,
 } from "@ai-novel/shared/types/director/bookGoal";
+import { planningCheckRevision } from "@ai-novel/shared/types/director/bookGoal";
+import { readDirectorWorkspaceStatus } from "../workspace/workspaceStatus";
 import { prisma } from "../../../db/prisma";
 import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
 import { AppError } from "../../../middleware/errorHandler";
@@ -78,6 +80,7 @@ export async function runBookPlanningConsistencyCheck(
     throw new AppError("小说不存在。", 404, { uiMessage: { key: "errors:bookGoalNovelMissing" } });
   }
 
+  const sourceRevision = planningCheckRevision(await readDirectorWorkspaceStatus(novelId));
   const workspace = await readVolumeWorkspace(novelId);
   const hasStrategy = Boolean(workspace.strategyPlan && workspace.strategyPlan.volumes.length > 0);
   const hasRealVolumes = workspace.source === "volume" && workspace.volumes.length > 0;
@@ -132,6 +135,7 @@ export async function runBookPlanningConsistencyCheck(
   );
 
   return {
+    sourceRevision,
     overallRisk: response.output.overallRisk,
     summary: response.output.summary,
     issues: response.output.issues,

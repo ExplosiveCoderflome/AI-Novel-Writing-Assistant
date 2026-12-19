@@ -111,6 +111,7 @@ export default {
   roadmapTriggerAndDecision: "触发阻力与选择",
   roadmapCostAndConsequence: "代价与后果",
   roadmapExitEvidence: "阶段完成依据",
+  planningCheckStale: "这份检查结果可能已过期。请重新检查全书规划，再将建议带入改书助手。",
   planningCheckCta: "检查全书规划",
   planningChecking: "正在核查全书规划与终局一致性…",
   planningCheckHint: "对照你的全书目标，检查末卷是否抵达终点、开篇格局是否被无依据拉长，以及各卷是否持续递进（只读检查，不会自动改写任何内容）。",

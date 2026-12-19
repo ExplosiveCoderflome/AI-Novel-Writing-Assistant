@@ -72,3 +72,9 @@
 - `server/src/services/novel/storyWorldSlice/`（`NovelWorldSliceService.ts`、`storyWorldSlicePersistence.ts`、`storyWorldSliceFormatting.ts`）
 - `server/src/prompting/prompts/novel/characterPreparation.prompts.ts`、`characterPreparation.autoFallback.prompts.ts`、`characterPreparation.contextBlocks.ts`
 - `server/src/app/director/bookEditAgent/`（`snapshot.ts`、`applyPlan.ts`、`executors/worldCrossStageContext.ts`）
+
+### 编辑与检查的版本保护
+
+峰谷图保存仅提交变更卷。每卷必须同时携带开始编辑时的展示值、卷名和是否为参考曲线。服务端按同一规则生成当前视图，逐卷比对后再执行事务内的版本校验。不同卷可以独立提交，同卷原值、锁定来源或卷名发生变化时整批拒绝。旧客户端未携带基线时需要刷新页面。
+
+规划检查报告绑定生成前的作品、规划、资料和章节版本。任一版本变化或无法确认时保留报告供对照，重新检查后才能带入改书助手。检查结果仅用于建议，不代替改书方案采纳时的写入保护。
