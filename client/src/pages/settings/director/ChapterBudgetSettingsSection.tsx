@@ -1,3 +1,4 @@
+import { actionFeedback, authorFeedback, useFeedbackState } from "../../../i18n/index.ts";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {useState} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
@@ -11,7 +12,7 @@ export function ChapterBudgetSettingsSection() {
   useUiTranslation("settingsPages");
   const queries = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState("");
+  const [feedback, setFeedback] = useFeedbackState();
   const query = useQuery({queryKey: queryKeys.settings.directorChapterBudget, queryFn: getDirectorChapterBudgetSettings});
   const value = draft ?? String(query.data?.data?.tokenLimit ?? DEFAULT_DIRECTOR_CHAPTER_TOKEN_LIMIT);
   const valid = value.trim() !== "" && directorChapterTokenLimitSchema.safeParse(Number(value)).success;
@@ -19,9 +20,9 @@ export function ChapterBudgetSettingsSection() {
     onSuccess: async response => {
       queries.setQueryData(queryKeys.settings.directorChapterBudget, response);
       setDraft(null);
-      setFeedback(response.message ?? "单章 AI 用量上限已保存，将用于新任务。");
+      setFeedback(actionFeedback(response, authorFeedback("budgetSaved")));
       await queries.invalidateQueries({queryKey: queryKeys.settings.directorChapterBudget});
-    }, onError: error => setFeedback(error instanceof Error ? error.message : "保存失败，请重试。")});
+    }, onError: error => setFeedback(error instanceof Error ? error : authorFeedback("saveFailed"))});
   return <section className="space-y-3 py-4" aria-labelledby="chapter-budget-settings-title">
     <div className="space-y-1">
       <h2 id="chapter-budget-settings-title" className="text-base font-medium">{uiI18n.t("aiUsageLimitPerChapter", {ns: "settingsPages"})}</h2>

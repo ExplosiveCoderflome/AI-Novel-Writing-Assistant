@@ -1,5 +1,5 @@
+import { authorFeedback, createUiMessageError } from "../i18n/index.ts";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
-import { createUiMessageError } from "@/i18n";
 import { apiClient, type ApiHttpError } from "./client";
 import type {SimpleCreationShelfProjection,VolumePlanDocument} from "@ai-novel/shared/types/novel";
 import {getSimpleCreationShelf,getNovelVolumeWorkspace} from "./novel";
@@ -221,7 +221,7 @@ export async function annotateVolumeSummaries(novelId: string, volumeIds: string
   const { data } = await apiClient.post<ApiResponse<import("@ai-novel/shared/types/director/volumeEmphasis").AnchoredVolumeEmphasis[]>>(
     `/director-next/novels/${encodeURIComponent(novelId)}/volume-summary-emphasis`, {volumeIds}, {errorPresentation:"inline"},
   );
-  if (!data.data) throw new Error(data.error || "卷纲重点标注不可用。");
+  if (!data.data) throw (data.error ? new Error(data.error) : createUiMessageError(authorFeedback("volumeHighlights")));
   return data.data;
 }
 

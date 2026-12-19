@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../i18n/index.ts";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {useEffect, useState} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
@@ -18,7 +19,7 @@ export default function DirectorVersionControl({novelId, version}: {novelId: str
     if (version && identity && identity.version !== version) navigate(identity.sourceRoute, {replace: true});
   }, [version, identity, navigate]);
   const save = useMutation({mutationFn: () => {
-    if (!identity || !selected) throw new Error("请先读取本书导演设置。" );
+    if (!identity || !selected) throw createUiMessageError(authorFeedback("loadDirector"));
     return setNovelDirectorVersion(novelId, selected, identity.epoch);
   }, onSuccess: async result => {
     await client.invalidateQueries();

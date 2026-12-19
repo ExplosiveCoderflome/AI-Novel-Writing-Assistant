@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../i18n/index.ts";
 import type { LlmLiveStreamFrame } from "@ai-novel/shared/types/llmLive";
 
 export type LlmLiveConnectionState = "disconnected" | "connecting" | "connected" | "reconnecting";
@@ -66,9 +67,9 @@ export function subscribeLlmLiveStream(input: {
         if (stopped || attempt.signal.aborted) {
           void response.body?.cancel().catch(() => undefined);
           if (stopped) break;
-          throw new Error("实况连接已中断");
+          throw createUiMessageError(authorFeedback("liveInterrupted"));
         }
-        if (!response.ok || !response.body) throw new Error("实况连接失败");
+        if (!response.ok || !response.body) throw createUiMessageError(authorFeedback("liveFailed"));
         input.onConnectionState("connected");
         reader = response.body.getReader();
         const decoder = new TextDecoder();

@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../i18n/index.ts";
 import type { ApiResponse, CreativeHubStreamFrame } from "@ai-novel/shared/types/api";
 import type {
   CreativeHubMessage,
@@ -12,7 +13,7 @@ import { apiClient, type ApiHttpError } from "./client";
 function ensureThreadId(threadId: string): string {
   const normalized = threadId.trim();
   if (!normalized) {
-    throw new Error("创作中枢线程不存在，请先创建线程。");
+    throw createUiMessageError(authorFeedback("threadMissing"));
   }
   return normalized;
 }

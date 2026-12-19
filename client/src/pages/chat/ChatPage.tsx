@@ -1,3 +1,4 @@
+import { authorFeedback, useFeedbackState } from "../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
@@ -110,7 +111,7 @@ export default function ChatPage() {
   const [knowledgeDocumentIds, setKnowledgeDocumentIds] = useState<string[] | null>(null);
   const [novelId, setNovelId] = useState(novelIdFromUrl);
   const [approvalNote, setApprovalNote] = useState("");
-  const [localError, setLocalError] = useState("");
+  const [localError, setLocalError] = useFeedbackState();
   const [replayStepId, setReplayStepId] = useState("");
   const [runtimeEvents, setRuntimeEvents] = useState<RuntimeEvent[]>([]);
   const [runtimePendingApprovals, setRuntimePendingApprovals] = useState<ApprovalRequiredEvent[]>([]);
@@ -313,7 +314,7 @@ export default function ChatPage() {
         }
         : null);
     if (!runId || !pending) {
-      setLocalError("当前没有可处理的审批项。");
+      setLocalError(authorFeedback("nothingToApprove"));
       return;
     }
     setLocalError("");
@@ -355,7 +356,7 @@ export default function ChatPage() {
 
   const triggerReplay = async (mode: "continue" | "dry_run") => {
     if (!currentRunId || !effectiveReplayStepId) {
-      setLocalError("当前运行没有可重放的步骤。");
+      setLocalError(authorFeedback("noReplay"));
       return;
     }
     setLocalError("");
@@ -366,7 +367,7 @@ export default function ChatPage() {
       });
       const newRunId = response.data?.run.id;
       if (!newRunId) {
-        setLocalError(response.error ?? "重放失败。");
+        setLocalError(response.uiMessage ?? response.error ?? authorFeedback("replayFailed"));
         return;
       }
       if (chatStore.currentSessionId) {
@@ -378,12 +379,10 @@ export default function ChatPage() {
         return next;
       }, { replace: true });
     } catch (error) {
-      const message = error instanceof Error
-        ? error.message
-        : "重放失败。";
+      const message = error instanceof Error ? error : authorFeedback("replayFailed");
       setLocalError(
-        message === "No replayable tool steps after source step."
-          ? "所选步骤之后没有可重放的工具步骤，请选择更早的步骤。"
+        error instanceof Error && error.message === "No replayable tool steps after source step."
+          ? authorFeedback("earlierStep")
           : message,
       );
       return;

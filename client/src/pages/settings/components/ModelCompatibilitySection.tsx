@@ -1,3 +1,4 @@
+import { authorFeedback, useFeedbackState } from "../../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
@@ -16,7 +17,7 @@ interface CapabilityResult {
 export default function ModelCompatibilitySection({ provider }: { provider: APIKeyStatus }) {
   useUiTranslation("settingsPages");
   const queryClient = useQueryClient();
-  const [error, setError] = useState("");
+  const [error, setError] = useFeedbackState();
   const [mode, setMode] = useState("");
   const [control, setControl] = useState("");
   const [outputLimit, setOutputLimit] = useState<string | null>(null);
@@ -25,9 +26,9 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
   const query = useQuery({ queryKey: key, queryFn: async () => (await apiClient.get<{ data: CapabilityResult }>(url)).data.data,
     enabled: provider.isConfigured, refetchInterval: (query) => query.state.data?.status.state === "running" ? 1500 : false });
   const probe = useMutation({ mutationFn: () => apiClient.post(url + "/probe", { model: provider.currentModel, baseURL: provider.currentBaseURL, allowNetwork: true }),
-    onSuccess: () => { setError(""); void queryClient.invalidateQueries({ queryKey: key }); }, onError: () => setError("无法启动探测，请检查连接后重试。") });
+    onSuccess: () => { setError(""); void queryClient.invalidateQueries({ queryKey: key }); }, onError: () => setError(authorFeedback("probeStart")) });
   const consent = useMutation({ mutationFn: (autoProbe: boolean) => apiClient.put(url, { autoProbe }),
-    onSuccess: () => { setError(""); void queryClient.invalidateQueries({ queryKey: key }); }, onError: () => setError("探测设置保存失败，请重试。") });
+    onSuccess: () => { setError(""); void queryClient.invalidateQueries({ queryKey: key }); }, onError: () => setError(authorFeedback("probeSave")) });
   const override = useMutation({ mutationFn: () => {
     const profile = query.data!.profile;
     const selectedMode = mode || profile.structuredModes[0];
@@ -36,12 +37,12 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
     return apiClient.put(url, { override: { ...profile, source: "user_override", failedModes: [],
       structuredModes: ordered.slice(ordered.indexOf(selectedMode)),
       thinkingToggle: { ...profile.thinkingToggle, supported: selectedControl !== "none", control: selectedControl } } });
-  }, onSuccess: () => { setError(""); void queryClient.invalidateQueries({ queryKey: key }); }, onError: () => setError("指定能力保存失败，请重试。") });
+  }, onSuccess: () => { setError(""); void queryClient.invalidateQueries({ queryKey: key }); }, onError: () => setError(authorFeedback("capabilitySave")) });
   const data = query.data;
   const saveOutputLimit = useMutation({ mutationFn: () => apiClient.put(url, {
     override: { ...data!.profile, source: "user_override", maxOutputTokens: (outputLimit ?? data!.profile.maxOutputTokens ?? "") === "" ? undefined : Number(outputLimit ?? data!.profile.maxOutputTokens) },
   }), onSuccess: () => { setError(""); setOutputLimit(null); void queryClient.invalidateQueries({ queryKey: key }); },
-    onError: () => setError("输出上限保存失败，请重试。") });
+    onError: () => setError(authorFeedback("limitSave")) });
   const labels: Record<string, string> = { json_schema: "严格 JSON", json_object: "JSON", tool_calling: "工具调用", prompt_only: "提示约束 JSON" };
   return <section className="space-y-2 border-t pt-3 text-sm">
     <div className="font-medium">{uiI18n.t("modelCompatibility", {ns: "settingsPages"})}</div>

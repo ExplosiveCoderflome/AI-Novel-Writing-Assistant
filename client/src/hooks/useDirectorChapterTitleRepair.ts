@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../i18n/index.ts";
 import { i18n as uiI18n } from "@/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { UnifiedTaskDetail } from "@ai-novel/shared/types/task";
@@ -23,7 +24,7 @@ export function useDirectorChapterTitleRepair(options: DirectorChapterTitleRepai
     mutationFn: async (task: UnifiedTaskDetail) => {
       const warning = resolveChapterTitleWarning(task);
       if (!warning) {
-        throw new Error("当前任务没有可直接 AI 修复的章节标题提醒。");
+        throw createUiMessageError(authorFeedback("noTitleRepairs"));
       }
       const response = await repairNovelWorkflowChapterTitles(task.id, {
         volumeId: warning.volumeId ?? undefined,

@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError, type UiFeedback } from "../../../i18n/index.ts";
 import { i18n as uiI18n } from "@/i18n";
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -38,7 +39,7 @@ interface UseNovelAutoDirectorCandidateMutationsInput {
   setDialogMode: Dispatch<SetStateAction<DirectorExecutionViewMode>>;
   setCandidateDialogOpen: Dispatch<SetStateAction<boolean>>;
   setExecutionRequested: Dispatch<SetStateAction<boolean>>;
-  setExecutionError: Dispatch<SetStateAction<string>>;
+  setExecutionError: (value: UiFeedback) => void;
 }
 
 export function useNovelAutoDirectorCandidateMutations({
@@ -94,7 +95,7 @@ export function useNovelAutoDirectorCandidateMutations({
         });
       const command = response.data;
       if (!command?.commandId) {
-        throw new Error("Director candidate command was not accepted.");
+        throw createUiMessageError(authorFeedback("candidateRejected"));
       }
       if (command.taskId && command.taskId !== currentWorkflowTaskId) {
         setWorkflowTaskId(command.taskId);
@@ -129,7 +130,7 @@ export function useNovelAutoDirectorCandidateMutations({
     onError: (error) => {
       if (error.name === "AbortError") return;
       setDialogMode("execution_failed");
-      setExecutionError(error instanceof Error ? error.message : "导演候选方案生成失败。");
+      setExecutionError(error instanceof Error ? error : authorFeedback("candidatesFailed"));
     },
   });
 
@@ -147,7 +148,7 @@ export function useNovelAutoDirectorCandidateMutations({
       });
       const command = response.data;
       if (!command?.commandId) {
-        throw new Error("Director title refinement command was not accepted.");
+        throw createUiMessageError(authorFeedback("titlesRejected"));
       }
       const result = await waitForCandidateResult(
         () => getDirectorCommandResult<{ batch: DirectorCandidateBatch; candidate: DirectorCandidate; workflowTaskId?: string }>(command.commandId, signal), signal,
@@ -172,7 +173,7 @@ export function useNovelAutoDirectorCandidateMutations({
     onError: (error) => {
       if (error.name === "AbortError") return;
       setDialogMode("execution_failed");
-      setExecutionError(error instanceof Error ? error.message : "标题组修正失败。");
+      setExecutionError(error instanceof Error ? error : authorFeedback("titleGroupFailed"));
     },
   });
 

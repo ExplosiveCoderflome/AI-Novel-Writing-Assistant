@@ -1,3 +1,4 @@
+import { actionFeedback, authorFeedback, useFeedbackState } from "../../../i18n/index.ts";
 import { useEffect, useState } from "react";
 import type {
   StoryConflictLayers,
@@ -94,7 +95,7 @@ export function useNovelStoryMacro(input: UseNovelStoryMacroInput): {
   const [constraints, setConstraints] = useState<string[]>([]);
   const [lockedFields, setLockedFields] = useState<StoryMacroLocks>({});
   const [storyState, setStoryState] = useState<StoryMacroState>(EMPTY_STATE);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useFeedbackState();
   const [regeneratingField, setRegeneratingField] = useState<StoryMacroField | "">("");
 
   const planQuery = useQuery({
@@ -135,7 +136,7 @@ export function useNovelStoryMacro(input: UseNovelStoryMacroInput): {
       temperature: llm.temperature,
     }),
     onSuccess: async (response) => {
-      setMessage(response.message ?? "故事引擎原型已生成。");
+      setMessage(actionFeedback(response, authorFeedback("engineReady")));
       setExpansion(normalizeExpansion(response.data?.expansion));
       setDecomposition(response.data?.decomposition ?? EMPTY_DECOMPOSITION);
       setConstraints(response.data?.constraints ?? []);
@@ -158,7 +159,7 @@ export function useNovelStoryMacro(input: UseNovelStoryMacroInput): {
       temperature: llm.temperature,
     }),
     onSuccess: async (response) => {
-      setMessage(response.message ?? "约束引擎已构建。");
+      setMessage(actionFeedback(response, authorFeedback("constraintsReady")));
       await syncNovelWorkflowStageSilently({
         novelId,
         stage: "story_macro",
@@ -180,7 +181,7 @@ export function useNovelStoryMacro(input: UseNovelStoryMacroInput): {
       lockedFields,
     }),
     onSuccess: async (response) => {
-      setMessage(response.message ?? "故事宏观规划已保存。");
+      setMessage(actionFeedback(response, authorFeedback("macroSaved")));
       await syncNovelWorkflowStageSilently({
         novelId,
         stage: "story_macro",
@@ -194,7 +195,7 @@ export function useNovelStoryMacro(input: UseNovelStoryMacroInput): {
   const saveStateMutation = useMutation({
     mutationFn: () => updateNovelStoryMacroState(novelId, storyState),
     onSuccess: async () => {
-      setMessage("故事宏观状态已保存。");
+      setMessage(authorFeedback("macroStateSaved"));
       await invalidatePlan();
     },
   });
@@ -209,7 +210,7 @@ export function useNovelStoryMacro(input: UseNovelStoryMacroInput): {
       });
     },
     onSuccess: async (response) => {
-      setMessage(response.message ?? "字段已重生成。");
+      setMessage(actionFeedback(response, authorFeedback("fieldRefreshed")));
       await invalidatePlan();
     },
     onSettled: () => {

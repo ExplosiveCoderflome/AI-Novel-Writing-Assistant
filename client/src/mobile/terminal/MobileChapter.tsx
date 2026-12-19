@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError, useFeedbackState } from "../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
@@ -11,7 +12,7 @@ export function MobileChapter({ novelId, chapter }: { novelId: string; chapter: 
   useUiTranslation("mobile");
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useFeedbackState();
   const queryClient = useQueryClient();
   const draft = useChapterDraft({ novelId, chapter, busy: saving });
   async function save() {
@@ -19,11 +20,11 @@ export function MobileChapter({ novelId, chapter }: { novelId: string; chapter: 
     const content = draft.contentDraft;
     try {
       const response = await updateNovelChapter(novelId, chapter.id, { content, expectedUpdatedAt: draft.savedUpdatedAt, expectedContent: draft.savedContent });
-      if (!response.data) throw new Error("正文保存失败，请重试。");
+      if (!response.data) throw createUiMessageError(authorFeedback("proseSave"));
       draft.acknowledgeSave(content, response.data);
       await queryClient.invalidateQueries({ queryKey: ["mobileNovel", novelId] });
       setEditing(false);
-    } catch (error) { setError(error instanceof Error ? error.message : "正文保存失败，请重试。"); }
+    } catch (error) { setError(error instanceof Error ? error : authorFeedback("proseSave")); }
     finally { setSaving(false); }
   }
   return <article className="space-y-4 border-t pt-5">

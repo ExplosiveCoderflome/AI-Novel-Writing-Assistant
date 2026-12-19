@@ -1,3 +1,4 @@
+import { actionFeedback, authorFeedback, useFeedbackState } from "../../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useState } from "react";
@@ -23,7 +24,7 @@ export function WorldGenerationTimeoutSection() {
   useUiTranslation("settingsPages");
   const queryClient = useQueryClient();
   const [minutes, setMinutes] = useState("2");
-  const [feedback, setFeedback] = useState("");
+  const [feedback, setFeedback] = useFeedbackState();
   const settingsQuery = useQuery({
     queryKey: queryKeys.settings.worldGenerationTimeout,
     queryFn: getWorldGenerationTimeoutSettings,
@@ -47,11 +48,11 @@ export function WorldGenerationTimeoutSection() {
       timeoutMs: nextMinutes * MS_PER_MINUTE,
     }),
     onSuccess: async (response) => {
-      setFeedback(response.message ?? "世界观生成等待时间保存成功。");
+      setFeedback(actionFeedback(response, authorFeedback("timeoutSaved")));
       await queryClient.invalidateQueries({ queryKey: queryKeys.settings.worldGenerationTimeout });
     },
     onError: (error) => {
-      setFeedback(error instanceof Error ? error.message : "世界观生成等待时间保存失败。");
+      setFeedback(error instanceof Error ? error : authorFeedback("timeoutFailed"));
     },
   });
 

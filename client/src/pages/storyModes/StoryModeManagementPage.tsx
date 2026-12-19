@@ -1,3 +1,4 @@
+import { authorText, authorFeedback, createUiMessageError } from "../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
@@ -224,7 +225,7 @@ export default function StoryModeManagementPage() {
   const createSelectedChildrenMutation = useMutation({
     mutationFn: async () => {
       if (!defaultParentId) {
-        throw new Error("父级推进模式不存在。");
+        throw createUiMessageError(authorFeedback("parentMode"));
       }
 
       const drafts = selectedGeneratedChildIndexes
@@ -237,7 +238,7 @@ export default function StoryModeManagementPage() {
         }));
 
       if (drafts.length === 0) {
-        throw new Error("请至少选择一个子类候选。");
+        throw createUiMessageError(authorFeedback("chooseSubtype"));
       }
 
       return createStoryModeChildren({
@@ -256,7 +257,7 @@ export default function StoryModeManagementPage() {
   const updateMutation = useMutation({
     mutationFn: () => {
       if (!editingStoryMode) {
-        throw new Error("推进模式不存在。");
+        throw createUiMessageError(authorFeedback("missingMode"));
       }
       return updateStoryMode(editingStoryMode.id, {
         name: editState.name.trim(),
@@ -306,7 +307,7 @@ export default function StoryModeManagementPage() {
         .map((index) => expansionCandidates[index])
         .filter((draft): draft is StoryModeTreeDraft => Boolean(draft))
         .map((draft) => ({ ...cloneDraft(draft), children: [], profile: normalizeProfileInput(draft.profile) }));
-      if (drafts.length === 0) throw new Error("请至少选择一个推进模式方向。");
+      if (drafts.length === 0) throw createUiMessageError(authorFeedback("chooseMode"));
       if (expansionParentId) {
         return createStoryModeChildren({ parentId: expansionParentId, drafts });
       }
@@ -426,8 +427,8 @@ export default function StoryModeManagementPage() {
   const handleDelete = (node: StoryModeTreeNode) => {
     const descendantCount = collectDescendantIds(node).length;
     const message = descendantCount > 0
-      ? `确认删除推进模式「${node.name}」吗？这会同时删除其下 ${descendantCount} 个子类，此操作不可恢复。`
-      : `确认删除推进模式「${node.name}」吗？此操作不可恢复。`;
+      ? authorText("deleteStoryModeTree", { name: node.name, total: descendantCount })
+      : authorText("deleteStoryMode", { name: node.name });
     const confirmed = window.confirm(message);
     if (!confirmed) {
       return;

@@ -6,3 +6,4 @@ export { localizeMessage, localizeSystemText, localizeStreamFrame, presentApiErr
 export type { UiNamespace } from "./resources.ts";
 export { createUiFeedback, feedbackFromResponse, presentUiFeedback } from "./feedback.ts";
 export type { UiFeedback } from "./feedback.ts";
+export { actionFeedback, authorFeedback, authorText, useFeedbackState } from "./authorFeedback.ts";

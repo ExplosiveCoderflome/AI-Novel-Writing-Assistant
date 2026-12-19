@@ -1,3 +1,4 @@
+import { authorText } from "../../i18n/index.ts";
 import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -147,8 +148,8 @@ export default function GenreManagementPage() {
   const handleDelete = (genre: GenreTreeNode) => {
     const descendantCount = collectDescendantIds(genre).length;
     const message = descendantCount > 0
-      ? `确认删除题材基底「${genre.name}」？这会同时删除其下 ${descendantCount} 个子分类，此操作不可恢复。`
-      : `确认删除题材基底「${genre.name}」？此操作不可恢复。`;
+      ? authorText("deleteGenreTree", { name: genre.name, total: descendantCount })
+      : authorText("deleteGenre", { name: genre.name });
     const confirmed = window.confirm(message);
     if (!confirmed) {
       return;

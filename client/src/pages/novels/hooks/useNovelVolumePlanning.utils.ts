@@ -1,3 +1,4 @@
+import { authorText } from "../../../i18n/index.ts";
 import type {
   VolumeBeatSheet,
   VolumeCountGuidance,
@@ -102,7 +103,7 @@ export function resolveCustomVolumeCountInput(
   if (!Number.isFinite(parsed)) {
     return {
       value: null,
-      message: "请先输入有效的固定卷数。",
+      message: authorText("countInvalid"),
     };
   }
   if (
@@ -111,7 +112,7 @@ export function resolveCustomVolumeCountInput(
   ) {
     return {
       value: null,
-      message: `固定卷数必须落在 ${volumeCountGuidance.allowedVolumeCountRange.min}-${volumeCountGuidance.allowedVolumeCountRange.max} 卷之间。`,
+      message: authorText("countRange", { min: volumeCountGuidance.allowedVolumeCountRange.min, max: volumeCountGuidance.allowedVolumeCountRange.max }),
     };
   }
   return {
@@ -122,6 +123,6 @@ export function resolveCustomVolumeCountInput(
 
 export function buildGenerationNotice(strategyPlan: VolumeStrategyPlan | null): string {
   return strategyPlan
-    ? "当前工作区已进入二期链路：先审卷战略，再确认卷骨架，之后按卷生成节奏板和章节列表。"
-    : "先生成卷战略建议，让系统帮你决定卷数和硬/软规划，再进入卷骨架。";
+    ? authorText("generationSteps")
+    : authorText("generationStart");
 }

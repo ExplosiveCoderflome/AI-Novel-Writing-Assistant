@@ -29,7 +29,12 @@ test("notifications and native confirmations use the language catalog, including
   const missing = [];
   function checkText(node, source) {
     if (!node) return;
-    if (ts.isConditionalExpression(node)) {
+    if (ts.isArrayLiteralExpression(node)) {
+      for (const item of node.elements) checkText(item, source);
+    } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+      && ["join", "trim", "filter"].includes(node.expression.name.text)) {
+      checkText(node.expression.expression, source);
+    } else if (ts.isConditionalExpression(node)) {
       checkText(node.whenTrue, source);
       checkText(node.whenFalse, source);
     } else if (ts.isBinaryExpression(node)) {
@@ -47,11 +52,15 @@ test("notifications and native confirmations use the language catalog, including
   for (const file of fs.readdirSync(root, { recursive: true })) {
     if (!/\.tsx?$/.test(file)) continue;
     const text = fs.readFileSync(path.join(root, file), "utf8");
-    if (!/\b(?:toast|alert|confirm|prompt)\b/.test(text)) continue;
+    if (!/\b(?:toast|alert|confirm|prompt|set\w*(?:Message|Error|Feedback|Hint|Notice|Warning)|Error)\b/.test(text)) continue;
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     function visit(node) {
       if (ts.isCallExpression(node) && /^(?:toast(?:\.\w+)?|(?:window\.)?(?:alert|confirm|prompt))$/.test(node.expression.getText())) {
         checkText(node.arguments[0], source);
+      } else if (ts.isCallExpression(node) && /(?:^|\.)set\w*(?:Message|Error|Feedback|Hint|Notice|Warning)$/.test(node.expression.getText())) {
+        checkText(node.arguments[0], source);
+      } else if (ts.isNewExpression(node) && node.expression.getText() === "Error" && !file.endsWith("ThemeProvider.tsx")) {
+        checkText(node.arguments?.[0], source);
       }
       ts.forEachChild(node, visit);
     }

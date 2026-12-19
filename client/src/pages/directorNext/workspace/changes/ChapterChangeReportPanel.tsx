@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../../../i18n/index.ts";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronDown, ChevronUp, LocateFixed, MessageCircle, RefreshCw, Sparkles } from "lucide-react";
@@ -60,7 +61,7 @@ export function ChapterChangeReportPanel({
     queryKey,
     queryFn: async () => {
       const response = await getChapterChangeReport(novelId, chapterId);
-      if (!response.data) throw new Error(response.error || "章节变化暂不可读取。");
+      if (!response.data) throw (response.error ? new Error(response.error) : createUiMessageError(authorFeedback("changesUnavailable")));
       return response.data;
     },
     enabled: novelId !== "preview" && Boolean(novelId && chapterId),
@@ -72,7 +73,7 @@ export function ChapterChangeReportPanel({
     mutationFn: async (steps?: ChapterChangeSyncStepKey[]) => {
       const response = await retryChapterSync(novelId, chapterId, steps);
       if (!response.data) {
-        throw new Error(response.error || "补做同步失败。");
+        throw (response.error ? new Error(response.error) : createUiMessageError(authorFeedback("syncFailed")));
       }
       return response.data;
     },

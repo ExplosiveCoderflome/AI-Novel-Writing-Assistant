@@ -1,3 +1,4 @@
+import { useFeedbackState } from "../../../../i18n/index.ts";
 import { i18n as uiI18n } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -66,7 +67,7 @@ export function useNovelEditorContext() {
   const [volumeCritiqueReport, setVolumeCritiqueReport] = useState<VolumeCritiqueReport | null>(null);
   const [volumeBeatSheets, setVolumeBeatSheets] = useState<VolumeBeatSheet[]>([]);
   const [volumeRebalanceDecisions, setVolumeRebalanceDecisions] = useState<VolumeRebalanceDecision[]>([]);
-  const [volumeGenerationMessage, setVolumeGenerationMessage] = useState("");
+  const [volumeGenerationMessage, setVolumeGenerationMessage] = useFeedbackState();
   const [outlineOptimizeInstruction, setOutlineOptimizeInstruction] = useState("");
   const [outlineOptimizePreview, setOutlineOptimizePreview] = useState("");
   const [outlineOptimizeMode, setOutlineOptimizeMode] = useState<"full" | "selection">("full");
@@ -92,15 +93,15 @@ export function useNovelEditorContext() {
     repairMode: "light_repair" as PipelineRepairMode,
   });
   const [reviewResult, setReviewResult] = useState<ChapterReviewResult | null>(null);
-  const [pipelineMessage, setPipelineMessage] = useState("");
-  const [structuredMessage, setStructuredMessage] = useState("");
-  const [chapterOperationMessage, setChapterOperationMessage] = useState("");
+  const [pipelineMessage, setPipelineMessage] = useFeedbackState();
+  const [structuredMessage, setStructuredMessage] = useFeedbackState();
+  const [chapterOperationMessage, setChapterOperationMessage] = useFeedbackState();
   const [chapterStrategy, setChapterStrategy] = useState<ChapterExecutionStrategy>({ runMode: "fast", wordSize: "medium", conflictLevel: 60, pace: "balanced", aiFreedom: "medium" });
   const [activeChapterStream, setActiveChapterStream] = useState<{ chapterId: string; chapterLabel: string } | null>(null);
   const [activeRepairStream, setActiveRepairStream] = useState<{ chapterId: string; chapterLabel: string } | null>(null);
   const [isDirectorExitActionExpanded, setIsDirectorExitActionExpanded] = useState(false);
   const [dismissedTakeoverSignature, setDismissedTakeoverSignature] = useState("");
-  const [characterMessage, setCharacterMessage] = useState("");
+  const [characterMessage, setCharacterMessage] = useFeedbackState();
   const [repairBeforeContent, setRepairBeforeContent] = useState("");
   const [repairAfterContent, setRepairAfterContent] = useState("");
   const [selectedCharacterId, setSelectedCharacterId] = useState("");

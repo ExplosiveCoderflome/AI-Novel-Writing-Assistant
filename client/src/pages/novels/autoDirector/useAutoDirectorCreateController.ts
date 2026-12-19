@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError, useFeedbackState } from "../../../i18n/index.ts";
 import { i18n as uiI18n } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {DirectorVersion} from "@ai-novel/shared/types/director/version";
@@ -139,7 +140,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
   const [candidateDialogOpen, setCandidateDialogOpen] = useState(false);
   const [executionRequested, setExecutionRequested] = useState(false);
   const [pendingTitleHint, setPendingTitleHint] = useState("");
-  const [executionError, setExecutionError] = useState("");
+  const [executionError, setExecutionError] = useFeedbackState();
   const [runMode, setRunMode] = useState<DirectorRunMode>(initialDraft?.runMode ?? DEFAULT_VISIBLE_RUN_MODE);
   const [directorVersion, setDirectorVersion] = useState<DirectorVersion>(initialDraft?.directorVersion ?? "v2");
   const versionsQuery = useQuery({queryKey: ["director-versions"], queryFn: getDirectorVersions, retry: false});
@@ -400,7 +401,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
   const ensureWorkflowTask = async () => {
     const nextIdea = requestIdea;
     if (!nextIdea) {
-      throw new Error("请先补充起始想法，再继续生成或确认书级方向。");
+      throw createUiMessageError(authorFeedback("startingIdea"));
     }
     if (workflowTaskId) {
       return workflowTaskId;
@@ -453,7 +454,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
 
   const buildCandidateRequestPayload = (currentWorkflowTaskId: string) => {
     if (!requestIdea) {
-      throw new Error("请先补充起始想法，再继续生成或确认书级方向。");
+      throw createUiMessageError(authorFeedback("startingIdea"));
     }
     return {...buildAutoDirectorRequestPayload(
       directorBasicForm,
@@ -498,7 +499,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
     mutationFn: async (payload: { candidate: DirectorCandidate; batch: DirectorCandidateBatch; workflowTaskId?: string; mode: DirectorRunMode }) => {
       const currentWorkflowTaskId = payload.workflowTaskId || await ensureWorkflowTask();
       if (!requestIdea) {
-        throw new Error("请先补充起始想法，再继续生成或确认书级方向。");
+        throw createUiMessageError(authorFeedback("startingIdea"));
       }
       const autoExecutionPlan = buildAutoExecutionPlanForRunMode(payload.mode);
       const response = await confirmDirectorCandidate({
@@ -527,7 +528,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
     onSuccess: async ({ command, workflowTaskId: nextWorkflowTaskId }) => {
       if (!command) {
         setDialogMode("execution_failed");
-        setExecutionError("确认方案失败，未返回导演命令。");
+        setExecutionError(authorFeedback("noCommand"));
         toast.error(uiI18n.t("noCommand", { ns: "interaction" }));
         return;
       }
@@ -548,7 +549,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
     },
     onError: async (error, payload) => {
       setDialogMode("execution_failed");
-      setExecutionError(error instanceof Error ? error.message : "导演任务执行失败。");
+      setExecutionError(error instanceof Error ? error : authorFeedback("directorFailed"));
       setExecutionRequested(false);
       if (payload.workflowTaskId) {
         await queryClient.invalidateQueries({
@@ -565,7 +566,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
     mutationFn: async () => {
       const taskId = directorTask?.id || workflowTaskId;
       if (!taskId) {
-        throw new Error("当前没有可继续的自动导演任务。");
+        throw createUiMessageError(authorFeedback("nothingToResume"));
       }
       if (usesOpeningRetry(directorTask, directorVersion)) return retryOriginalDirectorOpening(taskId);
       return continueNovelWorkflow(taskId, { continuationMode: "resume" });

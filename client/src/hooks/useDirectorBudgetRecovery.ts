@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../i18n/index.ts";
 import { i18n as uiI18n } from "@/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DEFAULT_MODEL_OUTPUT_TOKENS, type LLMProvider } from "@ai-novel/shared/types/llm";
@@ -50,7 +51,7 @@ export function useDirectorBudgetRecovery(options: DirectorBudgetRecoveryOptions
     mutationFn: async (action: DirectorBudgetRecoveryAction) => {
       if (action === "disable_thinking") {
         if (!options.provider) {
-          throw new Error("当前任务没有记录使用的厂商。");
+          throw createUiMessageError(authorFeedback("providerMissing"));
         }
         await saveAPIKeySetting(options.provider, { reasoningEnabled: false });
         await queryClient.invalidateQueries({ queryKey: queryKeys.settings.apiKeys });

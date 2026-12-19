@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../../../i18n/index.ts";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo } from "react";
 import {
@@ -240,7 +241,7 @@ export default function AssistantChatPanel({
           });
 
           if (!response.ok || !response.body) {
-            throw new Error(`请求失败，状态码 ${response.status}`);
+            throw createUiMessageError(authorFeedback("requestStatus", { status: response.status }));
           }
 
           const reader = response.body.getReader();

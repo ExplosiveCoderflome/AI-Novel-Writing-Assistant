@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from "../i18n/index.ts";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type {
   DirectorBookAutomationProjectionResponse,
@@ -121,7 +122,7 @@ export async function composeDirectorIdeaConstellation(
 export async function refineDirectorCandidates(payload: DirectorRefinementRequest): Promise<ApiResponse<DirectorCommandAcceptedResponse>> {
   const taskId = payload.workflowTaskId?.trim();
   if (!taskId) {
-    throw new Error("Refine candidates requires an existing workflowTaskId.");
+    throw createUiMessageError(authorFeedback("refinePlan"));
   }
   const { data } = await apiClient.post<ApiResponse<DirectorCommandAcceptedResponse>>(`/novels/director/tasks/${taskId}/commands`, {
     commandType: "refine_candidates",
@@ -133,7 +134,7 @@ export async function refineDirectorCandidates(payload: DirectorRefinementReques
 export async function patchDirectorCandidate(payload: DirectorCandidatePatchRequest): Promise<ApiResponse<DirectorCommandAcceptedResponse>> {
   const taskId = payload.workflowTaskId?.trim();
   if (!taskId) {
-    throw new Error("Patch candidate requires an existing workflowTaskId.");
+    throw createUiMessageError(authorFeedback("patchPlan"));
   }
   const { data } = await apiClient.post<ApiResponse<DirectorCommandAcceptedResponse>>(`/novels/director/tasks/${taskId}/commands`, {
     commandType: "patch_candidate",
@@ -145,7 +146,7 @@ export async function patchDirectorCandidate(payload: DirectorCandidatePatchRequ
 export async function refineDirectorCandidateTitles(payload: DirectorCandidateTitleRefineRequest): Promise<ApiResponse<DirectorCommandAcceptedResponse>> {
   const taskId = payload.workflowTaskId?.trim();
   if (!taskId) {
-    throw new Error("Refine titles requires an existing workflowTaskId.");
+    throw createUiMessageError(authorFeedback("refineTitles"));
   }
   const { data } = await apiClient.post<ApiResponse<DirectorCommandAcceptedResponse>>(`/novels/director/tasks/${taskId}/commands`, {
     commandType: "refine_titles",
@@ -157,7 +158,7 @@ export async function refineDirectorCandidateTitles(payload: DirectorCandidateTi
 export async function confirmDirectorCandidate(payload: DirectorConfirmRequest) {
   const taskId = payload.workflowTaskId?.trim();
   if (!taskId) {
-    throw new Error("Confirm candidate requires an existing workflowTaskId.");
+    throw createUiMessageError(authorFeedback("confirmPlan"));
   }
   const { data } = await apiClient.post<ApiResponse<DirectorCommandAcceptedResponse>>(`/novels/director/tasks/${taskId}/commands`, {
     commandType: "confirm_candidate",

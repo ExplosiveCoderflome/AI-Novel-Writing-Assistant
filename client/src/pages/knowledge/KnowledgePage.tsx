@@ -1,3 +1,4 @@
+import { actionFeedback, authorFeedback, createUiMessageError, useFeedbackState } from "../../i18n/index.ts";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -53,7 +54,7 @@ export default function KnowledgePage() {
   const [versionBusy, setVersionBusy] = useState(false);
   const [recallQuery, setRecallQuery] = useState("");
   const [recallResult, setRecallResult] = useState<KnowledgeRecallTestResult | null>(null);
-  const [ragJobsActionMessage, setRagJobsActionMessage] = useState("");
+  const [ragJobsActionMessage, setRagJobsActionMessage] = useFeedbackState();
   const [ragForm, setRagForm] = useState<KnowledgeEmbeddingSettingsFormState>({
     embeddingProvider: "openai",
     embeddingModel: "text-embedding-3-small",
@@ -303,22 +304,27 @@ export default function KnowledgePage() {
   const clearFinishedRagJobsMutation = useMutation({
     mutationFn: clearFinishedRagJobs,
     onSuccess: async (response) => {
-      setRagJobsActionMessage(response.message ?? "已清理已结束任务。");
+      const feedback = !response.data
+        ? authorFeedback("jobsCleared")
+        : response.data.deletedCount > 0
+          ? authorFeedback("jobsCount", { total: response.data.deletedCount })
+          : authorFeedback("jobsEmpty");
+      setRagJobsActionMessage(actionFeedback(response, feedback));
       await queryClient.invalidateQueries({ queryKey: ragJobsQueryKey });
     },
     onError: (error) => {
-      setRagJobsActionMessage(error instanceof Error ? error.message : "清理任务失败。");
+      setRagJobsActionMessage(error instanceof Error ? error : authorFeedback("jobsClearFailed"));
     },
   });
 
   const deleteRagJobMutation = useMutation({
     mutationFn: (jobId: string) => deleteRagJob(jobId),
     onSuccess: async (response) => {
-      setRagJobsActionMessage(response.message ?? "任务记录已删除。");
+      setRagJobsActionMessage(actionFeedback(response, authorFeedback("jobDeleted")));
       await queryClient.invalidateQueries({ queryKey: ragJobsQueryKey });
     },
     onError: (error) => {
-      setRagJobsActionMessage(error instanceof Error ? error.message : "删除任务失败。");
+      setRagJobsActionMessage(error instanceof Error ? error : authorFeedback("jobDeleteFailed"));
     },
   });
 
@@ -403,11 +409,11 @@ export default function KnowledgePage() {
 
   const handleUpload = async (file: File) => {
     if (!isTxtFile(file)) {
-      throw new Error("仅支持 .txt 文件。");
+      throw createUiMessageError(authorFeedback("txtOnly"));
     }
     const content = await readTextFile(file);
     if (!content) {
-      throw new Error("文件内容为空，或编码格式暂不支持。");
+      throw createUiMessageError(authorFeedback("emptyFile"));
     }
     await createKnowledgeDocument({
       title: uploadTitle.trim() || undefined,
@@ -421,11 +427,11 @@ export default function KnowledgePage() {
       return;
     }
     if (!isTxtFile(file)) {
-      throw new Error("仅支持 .txt 文件。");
+      throw createUiMessageError(authorFeedback("txtOnly"));
     }
     const content = await readTextFile(file);
     if (!content) {
-      throw new Error("文件内容为空，或编码格式暂不支持。");
+      throw createUiMessageError(authorFeedback("emptyFile"));
     }
     await createKnowledgeDocumentVersion(selectedDocumentId, {
       fileName: file.name,
