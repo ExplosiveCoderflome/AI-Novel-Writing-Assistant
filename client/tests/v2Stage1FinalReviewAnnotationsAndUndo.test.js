@@ -351,7 +351,7 @@ export const AppDialogContent = ({ title, description, footer, children }) => (
 export async function readFinalReview() {
   return {
     version: "${"a".repeat(64)}",
-    confirmedVersion: null,
+    confirmedVersion: window.testConfirmedVersion ?? null,
     chapters: [
       {
         id: "ch-1",
@@ -534,6 +534,16 @@ export function ReviewDiscussion({ draft, onAccept }) {
       "open",
       "Reopening after single-paragraph undo must not revive stale accepted resolution",
     );
+    // Continuing after approval starts a new review, even if the original receipt still exists.
+    dom.window.testConfirmedVersion = "c".repeat(64);
+    await handle.remount();
+    await handle.flush(() => findButton("继续核对正文").click());
+    await handle.flush(() => doc.querySelector('[data-accept-round="1"]').click());
+    const accepted = doc.querySelector('[data-paragraph-key="2"]').textContent;
+    assert.ok(accepted.includes("林晚咬了咬牙"));
+    await handle.remount();
+    assert.ok(doc.querySelector('[data-paragraph-key="2"]').textContent.includes("林晚咬了咬牙"));
+    assert.ok(findButton("撤回第 2 段修改"));
   } finally {
     if (handle) await handle.cleanup();
     restore.reverse().forEach((reset) => reset());

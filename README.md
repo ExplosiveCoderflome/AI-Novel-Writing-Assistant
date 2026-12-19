@@ -67,6 +67,7 @@
 #### 修复
 
 - 修复思考模型在「测试连接」里被误判为普通连通失败的问题。Gemini Flash、DeepSeek Flash 等会先思考的模型，以前可能因为检查时没有拿到可见回复，就被提示渠道不可用。现在这类模型可以正常通过普通连通检查；渠道确实连不上或没有返回可用内容时，仍会失败并说明原因。没有测到耗时的时候，不再显示成 0 毫秒。
+- 完稿确认后继续核对正文，关闭再打开时会找回新保存的审阅草稿。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

@@ -106,10 +106,9 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
     [book],
   );
   const initialReconciled = useMemo(() => {
-    if (book.confirmedVersion) return null;
     const saved = loadReviewDraftFromStorage(storageKey);
     return saved ? reconcileSavedReviewDraft(saved, chapterBaselines) : null;
-  }, [book.confirmedVersion, chapterBaselines, storageKey]);
+  }, [chapterBaselines, storageKey]);
   const [reports, setReports] = useState<Record<string, FinalFinding[] | null>>(() =>
     Object.fromEntries(book.chapters.map((c) => [c.id, c.findings])),
   );
@@ -161,7 +160,8 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
       ? { status: "saved", savedAt: initialReconciled.savedAt }
       : { status: "idle" },
   );
-  const [confirmed, setConfirmed] = useState(book.confirmedVersion);
+  // An approval refers to the saved manuscript. A later local review can still be in progress.
+  const [confirmed, setConfirmed] = useState(() => initialReconciled ? null : book.confirmedVersion);
   const [discard, setDiscard] = useState(false);
   const [checking, setChecking] = useState<number | null>(null);
   const mounted = useRef(true);
@@ -209,11 +209,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
     );
   };
   useEffect(() => {
-    if (confirmed) {
-      clearReviewDraftFromStorage(storageKey);
-      setSaveState({ status: "idle" });
-      return;
-    }
+    if (confirmed) return;
     const hasContent = hasPendingReviewDraftContent(drafts, messages, chapterBaselines, findingResolutions);
     if (!hasContent && staleConflicts.length === 0) {
       clearReviewDraftFromStorage(storageKey);
