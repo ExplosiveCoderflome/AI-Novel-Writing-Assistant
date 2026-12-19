@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUp, BookCopy, Brain, CheckCircle2, MessageSquarePlus, Sparkles, Square, X } from "lucide-react";
@@ -104,6 +105,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   const refClosenessFromUrl = searchParams.get("closeness") === "structure_only"
     ? "structure_only"
     : "same_genre_skeleton";
+  const [initialWritingLanguage] = useState(() => normalizeWritingLanguage(getLocale()));
   const [draft, setDraft] = useState("");
   const [reasoningEnabled, setReasoningEnabled] = useState<boolean>(readSavedReasoningEnabled);
   const [referenceOverride, setReferenceOverride] = useState<{
@@ -225,7 +227,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
       const response = await sendBookOpeningMessage(sessionId, {
         requestId: randomId("turn"),
         requestText,
-        writingLanguage: state?.brief?.writingLanguage ?? getLocale(),
+        writingLanguage: state?.brief?.writingLanguage ?? initialWritingLanguage,
         reasoningEnabled,
         referenceBookAnalysisId: effectiveRefAnalysisId || null,
         referenceClosenessMode: effectiveRefAnalysisId ? referenceClosenessMode : undefined,

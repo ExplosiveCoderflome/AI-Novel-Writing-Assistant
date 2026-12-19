@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { WritingLanguageField } from "@/components/creation/WritingLanguageField";
 import { DEFAULT_WRITING_LANGUAGE } from "@ai-novel/shared/types/novel";
 import UiText from "@/components/i18n/LocalizedText";
@@ -26,7 +27,7 @@ function DesktopManuscriptImport() {
   const [params,setParams]=useSearchParams();
   const sessionId=params.get("sessionId")??"";
   const [title,setTitle]=useState("");
-  const [writingLanguage,setWritingLanguage]=useState(() => sessionId ? DEFAULT_WRITING_LANGUAGE : getLocale());
+  const [writingLanguage,setWritingLanguage]=useState(() => sessionId ? DEFAULT_WRITING_LANGUAGE : normalizeWritingLanguage(getLocale()));
   const [narrativeForm,setNarrativeForm]=useState<"long_novel"|"short_story">("long_novel");
   const [mode,setMode]=useState<"upload"|"paste">("upload");
   const [file,setFile]=useState<File|null>(null),[pastedText,setPastedText]=useState("");

@@ -165,7 +165,7 @@ function AutoDirectorCreatePage() {
       : null;
   }, [draftScopeKey, normalizedTaskId]);
   const [basicForm, setBasicForm] = useState(() => patchNovelBasicForm(
-    createDefaultNovelBasicFormState(initialDraft || normalizedTaskId ? undefined : getLocale()),
+    createDefaultNovelBasicFormState(initialDraft || normalizedTaskId ? undefined : normalizeWritingLanguage(getLocale())),
     initialDraft?.basicForm ?? {},
   ));
   const [referenceStartOpen, setReferenceStartOpen] = useState(searchParams.get("start") === "reference");
