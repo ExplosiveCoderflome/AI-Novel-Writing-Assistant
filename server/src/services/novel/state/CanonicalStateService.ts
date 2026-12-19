@@ -1,9 +1,7 @@
 import {characterAliases} from "@ai-novel/shared/characters";
 import {
   extractRedLineTexts,
-  filterRedLinesForStage,
   parseScopedRedLines,
-  resolveRoadmapStageIdForChapter,
 } from "@ai-novel/shared/types/bookContractRedLines";
 import type { Prisma } from "@prisma/client";
 import type {
@@ -14,7 +12,7 @@ import type { GenerationContextPackage } from "@ai-novel/shared/types/chapterRun
 import { prisma } from "../../../db/prisma";
 import { characterResourceLedgerService } from "../characterResource/CharacterResourceLedgerService";
 import { readChapterCharacterAdjustments } from "../characters/forwardAdjustments/chapterFields";
-import { extractBookRoadmapFromConstraintEngineJson } from "../storyMacro/storyMacroPlanSchema";
+import { chapterRedLineTexts } from "./chapterRedLines";
 
 function compactText(value: string | null | undefined, fallback = ""): string {
   return String(value ?? "").replace(/\s+/g, " ").trim() || fallback;
@@ -356,15 +354,13 @@ export class CanonicalStateService {
       }));
 
     const chapterGoal = compactText(currentChapter?.expectation) || compactText(latestSnapshot?.summary);
-    const roadmap = extractBookRoadmapFromConstraintEngineJson(novel.storyMacroPlan?.constraintEngineJson);
-    const resolvedStageId = typeof chapterOrder === "number"
-      ? resolveRoadmapStageIdForChapter(roadmap?.stages, chapterOrder, novel.estimatedChapterCount)
-      : null;
     const hardConstraintTexts = typeof chapterOrder === "number"
-      ? filterRedLinesForStage(
+      ? chapterRedLineTexts(
           parseScopedRedLines(novel.bookContract?.absoluteRedLinesJson, 20),
-          resolvedStageId,
-        ).map((item) => item.text)
+          novel.storyMacroPlan?.constraintEngineJson,
+          chapterOrder,
+          novel.estimatedChapterCount,
+        )
       : extractRedLineTexts(novel.bookContract?.absoluteRedLinesJson, 20);
 
     return {

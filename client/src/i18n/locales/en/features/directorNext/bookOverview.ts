@@ -50,6 +50,7 @@ export default {
   bookGoalRecommendUseCta: "Use & customize",
   bookGoalRecommendSelectedBadge: "Loaded into editor",
   bookGoalRecommendWhyFits: "Why it fits",
+  bookGoalOverLimit: "Shorten the highlighted text to fit the character limit before continuing.",
   bookGoalOrganizeCta: "Organize into structured goal",
   bookGoalOrganizing: "Organizing structured goal…",
   bookGoalOrganizeFailed: "Could not organize book goal. Check model settings and retry.",

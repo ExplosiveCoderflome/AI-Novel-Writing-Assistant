@@ -21,12 +21,13 @@ type WorldLike = {
   axioms?: string | null;
 } | null | undefined;
 
-type BookContractLike = {
+export type BookContractLike = {
   readingPromise?: string | null;
   protagonistFantasy?: string | null;
   coreSellingPoint?: string | null;
   escalationLadder?: string | null;
   absoluteRedLines?: string[] | null;
+  scopedAbsoluteRedLines?: import("@ai-novel/shared/types/bookContractRedLines").ScopedRedLine[];
 } | null | undefined;
 
 export interface ChapterEditorParagraph {

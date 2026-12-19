@@ -672,3 +672,46 @@ test("PR #459 P1 fix: book_roadmap writes into production { constraints, engine:
   assert.equal(archives.length, 1);
   assert.match(archives[0].contentRef, /fixed_stage/);
 });
+
+for (const mode of ["immediate", "queue_if_busy", "legacy"]) {
+  test("book edits respect a later source-only lock: " + mode, async () => {
+    const novelId = "lock-" + mode;
+    await seedExistingNovel(novelId);
+    const turnId = "turn-" + mode;
+    const scopeKey = bookEditScopeKey(novelId);
+    const snapshot = await loadBookEditSnapshot(novelId, prisma);
+    const plan = resolveRawOutputToBookEditPlan({
+      replyText: "修改终局", planSummary: "调整终局", preservedSummary: [],
+      operations: [{ targetType: "book_goal", field: "final_conflict", after: "师徒在山门比试", source: "ai_suggested", reason: "调整终局" }],
+      writtenChapterImpacts: [], suggestedActions: [],
+    }, snapshot, turnId, []);
+    const op = plan.operations[0];
+    assert.equal(op.beforeSource, "ai_suggested");
+    if (mode === "legacy") delete op.beforeSource;
+    await prisma.agentConversationTurn.create({
+      data: { id: turnId, scopeKey, contextVersion: "v1", requestText: "改终局", replyText: "预览", status: "completed", resultPayloadJson: JSON.stringify(plan) },
+    });
+    const request = { novelId, turnId, scopeKey, operationIds: [op.id] };
+    if (mode === "queue_if_busy") {
+      await prisma.generationJob.create({
+        data: { id: novelId, novelId, startOrder: 1, endOrder: 2, status: "running", payload: "{}" },
+      });
+      await executeBookEditOperations({ ...request, mode });
+    }
+    const { DirectorBookGoalService } = require("../../dist/app/director/bookGoal/service");
+    const service = new DirectorBookGoalService();
+    const item = (goal) => goal.items.find((entry) => entry.key === "final_conflict");
+    const stored = await service.saveBookGoal(novelId, {
+      expectedItem: item(await service.getBookGoal(novelId)), source: "author_locked",
+    });
+    if (mode === "queue_if_busy") {
+      await prisma.generationJob.update({ where: { id: novelId }, data: { status: "succeeded" } });
+      const { drainQueuedBookEdits } = require("../../dist/app/director/bookEditAgent/applyPlan");
+      const drained = await drainQueuedBookEdits(novelId);
+      assert.equal(drained.failedBatchIds.length, 1);
+    } else {
+      await assert.rejects(executeBookEditOperations(request), (err) => err.statusCode === 409);
+    }
+    assert.deepEqual(await service.getBookGoal(novelId), stored);
+  });
+}

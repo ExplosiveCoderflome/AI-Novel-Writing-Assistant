@@ -133,6 +133,11 @@ export function buildVolumeTensionCurveChanges(
     if (nextValue === previousValue && nextSource === previousSource) continue;
     changes.push({
       chapterPlanId: point.id,
+      expected: {
+        chapterOrder: previous.chapterOrder,
+        conflictLevel: previousValue,
+        conflictLevelSource: previousSource,
+      },
       conflictLevel: nextValue,
       conflictLevelSource: nextSource,
     });

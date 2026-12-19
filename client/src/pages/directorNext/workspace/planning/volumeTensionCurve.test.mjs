@@ -57,7 +57,7 @@ test("written chapters stay locked while missing conflict values stay null", asy
   assert.equal(released[0].source, "user");
   const changed = applyTensionCurvePointEdit(released, "open", 55);
   assert.deepEqual(buildVolumeTensionCurveChanges(conflict, changed), [
-    { chapterPlanId: "open", conflictLevel: 55, conflictLevelSource: "user" },
+    { chapterPlanId: "open", expected: { chapterOrder: 2, conflictLevel: null, conflictLevelSource: null }, conflictLevel: 55, conflictLevelSource: "user" },
   ]);
 });
 
@@ -88,7 +88,7 @@ test("handing dragged points back uses the saved baseline for one point, a beat,
   assert.equal(beat.find((point) => point.id === "later").value, 80);
   const beatChanges = buildVolumeTensionCurveChanges(baseline, beat);
   assert.deepEqual(beatChanges.find((change) => change.chapterPlanId === "anchored"), {
-    chapterPlanId: "anchored", conflictLevel: 55, conflictLevelSource: "ai",
+    chapterPlanId: "anchored", expected: { chapterOrder: 1, conflictLevel: 55, conflictLevelSource: "user" }, conflictLevel: 55, conflictLevelSource: "ai",
   });
   assert.equal(beatChanges.some((change) => change.chapterPlanId === "open"), false);
   assert.deepEqual(beatChanges.filter((change) => change.chapterPlanId !== "anchored").map((change) => change.chapterPlanId), ["empty", "later"]);
@@ -98,7 +98,7 @@ test("handing dragged points back uses the saved baseline for one point, a beat,
   assert.equal(volume.find((point) => point.id === "empty").source, null);
   assert.equal(volume.find((point) => point.id === "later").source, "ai");
   assert.deepEqual(buildVolumeTensionCurveChanges(baseline, volume), [
-    { chapterPlanId: "anchored", conflictLevel: 55, conflictLevelSource: "ai" },
-    { chapterPlanId: "later", conflictLevel: 25, conflictLevelSource: "ai" },
+    { chapterPlanId: "anchored", expected: { chapterOrder: 1, conflictLevel: 55, conflictLevelSource: "user" }, conflictLevel: 55, conflictLevelSource: "ai" },
+    { chapterPlanId: "later", expected: { chapterOrder: 4, conflictLevel: 25, conflictLevelSource: "user" }, conflictLevel: 25, conflictLevelSource: "ai" },
   ]);
 });

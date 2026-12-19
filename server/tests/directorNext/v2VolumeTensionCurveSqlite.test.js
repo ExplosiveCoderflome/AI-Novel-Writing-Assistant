@@ -4,26 +4,17 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { once } = require("node:events");
-const { execFileSync } = require("node:child_process");
+const { initializeTemporarySqliteDatabase } = require("../testInfrastructure/tempSqliteDatabase.cjs");
 const express = require("express");
 
-const serverRoot = path.resolve(__dirname, "../..");
-const prismaCli = path.join(serverRoot, "node_modules/prisma/build/index.js");
-const sqliteSchema = path.join(serverRoot, "src/prisma/schema.sqlite.prisma");
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "v2-tension-curve-"));
-const dbPath = path.join(tempDir, "test.db");
 
 process.env.DB_PROVIDER = "sqlite";
-process.env.DATABASE_URL = `file:${dbPath.replace(/\\/g, "/")}`;
+process.env.AI_NOVEL_APP_DATA_DIR = tempDir;
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(tempDir, "test.db");
 process.env.NODE_ENV = "test";
 process.env.AI_NOVEL_RUNTIME = "desktop";
 delete process.env.AI_NOVEL_ACCESS_TOKEN;
-
-execFileSync(process.execPath, [prismaCli, "db", "push", "--schema", sqliteSchema, "--url", process.env.DATABASE_URL], {
-  cwd: serverRoot,
-  env: { ...process.env },
-  stdio: "pipe",
-});
 
 const { prisma } = require("../../dist/db/prisma");
 const { errorHandler } = require("../../dist/middleware/errorHandler");
@@ -173,10 +164,18 @@ function createApp() {
 }
 
 async function putCurve(baseUrl, novelId, volumeId, body) {
+  const plans = await prisma.volumeChapterPlan.findMany({
+    where: { id: { in: body.changes.map((change) => change.chapterPlanId) } },
+    select: { id: true, chapterOrder: true, conflictLevel: true, conflictLevelSource: true },
+  });
+  const changes = body.changes.map((change) => ({
+    expected: plans.find((plan) => plan.id === change.chapterPlanId),
+    ...change,
+  }));
   const response = await fetch(`${baseUrl}/api/director-next/novels/${novelId}/volumes/${volumeId}/tension-curve`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ changes }),
   });
   const payload = await response.json();
   return { status: response.status, payload };
@@ -216,6 +215,17 @@ test("V2 tension curve save anchors, releases, preserves nulls, and refreshes pl
     const untouched = await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: "plan-2" } });
     assert.equal(untouched.conflictLevel, 40);
     assert.equal(untouched.conflictLevelSource, "ai");
+
+    const stale = await putCurve(baseUrl, seeded.novel.id, seeded.volumeId, {
+      changes: [
+        { chapterPlanId: "plan-3", conflictLevel: 80, conflictLevelSource: "user" },
+        { chapterPlanId: "plan-2", conflictLevel: 70, conflictLevelSource: "user",
+          expected: { chapterOrder: 2, conflictLevel: 35, conflictLevelSource: "ai" } },
+      ],
+    });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.payload.code, "TENSION_CURVE_CONFLICT");
+    assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: "plan-3" } })).conflictLevel, null);
 
     const releaseMismatch = await putCurve(baseUrl, seeded.novel.id, seeded.volumeId, {
       changes: [{ chapterPlanId: "plan-4", conflictLevel: 10, conflictLevelSource: "ai" }],
@@ -341,6 +351,33 @@ test("V2 tension curve save anchors, releases, preserves nulls, and refreshes pl
     assert.equal(wholeVolume.status, 200, JSON.stringify(wholeVolume.payload));
     for (const id of ["plan-2", "plan-3", "plan-5"]) {
       assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id } })).conflictLevelSource, "ai");
+    }
+    // The director commits prose just before the curve write transaction starts.
+    const versionBefore = await prisma.volumePlanVersion.findUniqueOrThrow({ where: { id: seeded.versionId } });
+    const transaction = prisma.$transaction;
+    let committed = false;
+    prisma.$transaction = async (...args) => {
+      if (!committed) {
+        committed = true;
+        await prisma.chapter.update({ where: { id: seeded.chapters[1].id }, data: { content: "第二章刚刚写完。" } });
+      }
+      return transaction.apply(prisma, args);
+    };
+    try {
+      const raced = await putCurve(baseUrl, seeded.novel.id, seeded.volumeId, {
+        changes: [
+          { chapterPlanId: "plan-3", conflictLevel: 35, conflictLevelSource: "user" },
+          { chapterPlanId: "plan-2", conflictLevel: 85, conflictLevelSource: "user" },
+        ],
+      });
+      assert.equal(committed, true);
+      assert.equal(raced.status, 409);
+      assert.equal(raced.payload.code, "TENSION_CURVE_WRITTEN_CHAPTER");
+      assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: "plan-2" } })).conflictLevel, 72);
+      assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: "plan-3" } })).conflictLevel, 15);
+      assert.equal((await prisma.volumePlanVersion.findUniqueOrThrow({ where: { id: seeded.versionId } })).contentJson, versionBefore.contentJson);
+    } finally {
+      prisma.$transaction = transaction;
     }
   } finally {
     server.close();

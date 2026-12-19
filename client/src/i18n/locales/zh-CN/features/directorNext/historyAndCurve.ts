@@ -5,6 +5,7 @@ export default {
   tensionReviewReward: "计划回报：{{rewardLevel}}",
   dismissTensionReview: "关闭提示",
   editPlannedCurveDescription: "拖动未写章节可固定计划冲突强度，也可以把单章、当前节奏段或整卷交还 AI。已写正文的章节保持锁定。保存不会改写章纲或正文。",
+  discardTensionDraft: "放弃本次修改并刷新",
   tensionSavedNoReview: "计划张力已保存。没有需要复核的未写章纲或读者体验。",
   openTensionReviewChapter: "查看这一章",
   tensionRewardSetup: "铺垫",
