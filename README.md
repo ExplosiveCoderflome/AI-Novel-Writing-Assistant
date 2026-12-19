@@ -75,6 +75,7 @@
 - 完稿确认后继续核对正文，关闭再打开时会找回新保存的审阅草稿。
 - 检查全书规划时会对照现行各卷与末卷高潮。为已有作品推荐结局时，AI 会参考锁定目标、剩余篇幅和最近三章的正文摘录。
 - 阶段复盘显示已查章节和衔接数量，漏查时可单独补查。正文或规划变化后会重新检查整批。
+- 正文审阅草稿会保存实际修改段落、未发送讨论、阅读位置和可恢复的撤回记录。重开时先核对原稿版本，冲突内容不会静默覆盖。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

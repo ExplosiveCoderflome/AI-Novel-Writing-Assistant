@@ -1,3 +1,10 @@
+import type { ReviewUndoEntry } from "./reviewUndoHistory";
+
+export interface ReviewReadingPosition {
+  paragraph: string;
+  offset: number;
+}
+
 export type ReviewFindingResolutionStatus = "accepted" | "kept" | "deferred";
 
 export interface SavedFindingResolution {
@@ -17,6 +24,9 @@ export interface SavedReviewDraftRecord {
   drafts: Record<string, Record<string, string>>;
   messages: Record<string, string>;
   findingResolutions?: Record<string, SavedFindingResolution>;
+  originalFields?: Record<string, Record<string, string>>;
+  undoStack?: ReviewUndoEntry[];
+  positions?: Record<string, ReviewReadingPosition>;
 }
 
 export interface ReviewChapterBaseline {
@@ -35,6 +45,7 @@ export interface StaleReviewDraftConflict {
   savedFields: Record<string, string>;
   currentFields: Record<string, string>;
   changedKeys: string[];
+  originalFields?: Record<string, string>;
 }
 
 export interface ReconciledReviewDraft {
@@ -46,11 +57,13 @@ export interface ReconciledReviewDraft {
   selectedFinding?: number | "all";
   savedAt: string;
   restoredChapterCount: number;
+  undoStack: ReviewUndoEntry[];
+  positions: Record<string, ReviewReadingPosition>;
 }
 
 export type SaveReviewDraftResult =
   | { ok: true; savedAt: string }
-  | { ok: false; error: string; copyableText: string };
+  | { ok: false; error: string; copyableText: string; reason?: "changed" | "storage" };
 
 export interface MinimalStorage {
   getItem(key: string): string | null;
@@ -126,6 +139,9 @@ export function formatCopyableReviewDraft(
     });
     sections.push(`# 问题处理状态\n${lines.join("\n")}`);
   }
+  for (const [chapterId, fields] of Object.entries(drafts)) {
+    if (!chapterById.has(chapterId)) sections.push([chapterId, ...Object.values(fields)].join("\n"));
+  }
   const unsent = Object.values(messages)
     .map((text) => text.trim())
     .filter(Boolean);
@@ -135,86 +151,114 @@ export function formatCopyableReviewDraft(
   return sections.join("\n\n");
 }
 
+/** One cursor per mounted review. Never clear a different tab's newer draft on close. */
+export interface ReviewDraftCursor {
+  raw: string | null;
+}
+
+function stringFields(value: unknown): value is Record<string, string> {
+  return !!value && typeof value === "object" && !Array.isArray(value)
+    && Object.values(value).every((item) => typeof item === "string");
+}
+
+function validResolution(value: SavedFindingResolution): boolean {
+  return !!value && ["accepted", "kept", "deferred"].includes(value.status)
+    && typeof value.sourceHash === "string" && typeof value.updatedAt === "string";
+}
+
 export function saveReviewDraftToStorage(
   key: string,
   record: SavedReviewDraftRecord,
-  chapters: Array<{ id: string; order: number; title: string; fields: Record<string, string> }>,
+  chapters: ReviewChapterBaseline[],
   storage: MinimalStorage | null = defaultStorage(),
+  cursor?: ReviewDraftCursor,
 ): SaveReviewDraftResult {
-  if (!storage) {
-    return {
-      ok: false,
-      error: "当前浏览器环境无法写入本地草稿存储。",
-      copyableText: formatCopyableReviewDraft(record.drafts, record.messages, chapters, record.findingResolutions),
-    };
-  }
+  const failure = (reason: "changed" | "storage", error: string): SaveReviewDraftResult => ({
+    ok: false, reason, error,
+    copyableText: formatCopyableReviewDraft(record.drafts, record.messages, chapters, record.findingResolutions),
+  });
+  if (!storage) return failure("storage", "当前浏览器环境无法写入本地草稿存储。");
   try {
-    storage.setItem(key, JSON.stringify(record));
+    const byId = new Map(chapters.map((row) => [row.id, row]));
+    const drafts: SavedReviewDraftRecord["drafts"] = {};
+    const originalFields = { ...record.originalFields };
+    for (const [id, fields] of Object.entries(record.drafts)) {
+      const base = byId.get(id);
+      if (!base || base.sourceHash !== record.chapterBaselines[id]) {
+        drafts[id] = fields; // Preserve unresolved conflicts against their original source.
+        continue;
+      }
+      const changes = Object.entries(fields).filter(([field, text]) =>
+        Object.hasOwn(base.fields, field) && text !== base.fields[field]);
+      if (!changes.length) continue;
+      drafts[id] = Object.fromEntries(changes);
+      originalFields[id] = Object.fromEntries(changes.map(([field]) => [field, base.fields[field]]));
+    }
+    const raw = JSON.stringify({ ...record, drafts, originalFields });
+    if (cursor && storage.getItem(key) !== cursor.raw) return failure("changed", "本机草稿已在其他窗口更改。");
+    storage.setItem(key, raw);
+    if (cursor) cursor.raw = raw;
     return { ok: true, savedAt: record.savedAt };
   } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : "草稿写入本地存储失败。",
-      copyableText: formatCopyableReviewDraft(record.drafts, record.messages, chapters, record.findingResolutions),
-    };
+    return failure("storage", error instanceof Error ? error.message : "草稿写入本地存储失败。");
   }
 }
 
 export function loadReviewDraftFromStorage(
   key: string,
   storage: MinimalStorage | null = defaultStorage(),
+  cursor?: ReviewDraftCursor,
 ): SavedReviewDraftRecord | null {
   if (!storage) return null;
   try {
     const raw = storage.getItem(key);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<SavedReviewDraftRecord>;
-    if (
-      !parsed
-      || parsed.schemaVersion !== 1
-      || typeof parsed.novelId !== "string"
-      || typeof parsed.scope !== "string"
-      || typeof parsed.savedAt !== "string"
-      || typeof parsed.drafts !== "object"
-      || !parsed.drafts
-    ) {
-      return null;
-    }
+    const parsed = JSON.parse(raw) as SavedReviewDraftRecord;
+    if (!parsed || parsed.schemaVersion !== 1 || typeof parsed.novelId !== "string"
+      || typeof parsed.scope !== "string" || typeof parsed.savedAt !== "string"
+      || !parsed.drafts || typeof parsed.drafts !== "object" || Array.isArray(parsed.drafts)
+      || !Object.values(parsed.drafts).every(stringFields)) return null;
+    if (cursor) cursor.raw = raw;
     return {
-      schemaVersion: 1,
-      novelId: parsed.novelId,
-      scope: parsed.scope,
-      savedAt: parsed.savedAt,
+      schemaVersion: 1, novelId: parsed.novelId, scope: parsed.scope, savedAt: parsed.savedAt,
       selectedChapterId: typeof parsed.selectedChapterId === "string" ? parsed.selectedChapterId : null,
-      selectedFinding:
-        parsed.selectedFinding === "all" || typeof parsed.selectedFinding === "number"
-          ? parsed.selectedFinding
-          : undefined,
-      chapterBaselines:
-        parsed.chapterBaselines && typeof parsed.chapterBaselines === "object"
-          ? parsed.chapterBaselines
-          : {},
+      selectedFinding: parsed.selectedFinding === "all" || Number.isSafeInteger(parsed.selectedFinding)
+        ? parsed.selectedFinding : undefined,
+      chapterBaselines: stringFields(parsed.chapterBaselines) ? parsed.chapterBaselines : {},
       drafts: parsed.drafts,
-      messages: parsed.messages && typeof parsed.messages === "object" ? parsed.messages : {},
-      ...(parsed.findingResolutions && typeof parsed.findingResolutions === "object"
-        ? { findingResolutions: parsed.findingResolutions }
-        : {}),
+      messages: stringFields(parsed.messages) ? parsed.messages : {},
+      findingResolutions: parsed.findingResolutions,
+      originalFields: parsed.originalFields,
+      positions: parsed.positions,
+      undoStack: Array.isArray(parsed.undoStack) ? parsed.undoStack : [],
     };
   } catch {
-    return null;
+    return null; // Leave unreadable data intact. A guarded save cannot replace it.
   }
 }
 
 export function clearReviewDraftFromStorage(
   key: string,
   storage: MinimalStorage | null = defaultStorage(),
-): void {
-  if (!storage) return;
+  cursor?: ReviewDraftCursor,
+): boolean {
+  if (!storage) return false;
   try {
+    if (cursor && storage.getItem(key) !== cursor.raw) return false;
     storage.removeItem(key);
+    if (cursor) cursor.raw = null;
+    return true;
   } catch {
-    // Ignore storage cleanup errors.
+    return false;
   }
+}
+
+function isCompatibleUndo(entry: ReviewUndoEntry, base: ReviewChapterBaseline): boolean {
+  if (typeof entry.id !== "string" || !Array.isArray(entry.changedKeys)
+    || !stringFields(entry.previousFields) || !entry.changedKeys.every((field) =>
+      typeof field === "string" && Object.hasOwn(base.fields, field) && Object.hasOwn(entry.previousFields, field))) return false;
+  return Object.entries(entry.previousFindingResolutions ?? {}).every(([key, value]) =>
+    key.startsWith(entry.chapterId + ":") && (value === null || (validResolution(value) && value.sourceHash === base.sourceHash)));
 }
 
 export function reconcileSavedReviewDraft(
@@ -227,24 +271,25 @@ export function reconcileSavedReviewDraft(
 
   for (const [chapterId, savedFields] of Object.entries(saved.drafts)) {
     const current = byId.get(chapterId);
-    if (!current || !savedFields || typeof savedFields !== "object") continue;
+    if (!stringFields(savedFields)) continue;
 
     const changedKeys = Object.keys(savedFields).filter(
-      (key) => typeof savedFields[key] === "string" && savedFields[key] !== current.fields[key],
+      (key) => savedFields[key] !== current?.fields[key],
     );
     if (changedKeys.length === 0) continue;
 
     const savedHash = saved.chapterBaselines[chapterId];
-    if (savedHash && savedHash === current.sourceHash) {
+    if (current && savedHash && savedHash === current.sourceHash && changedKeys.every((key) => Object.hasOwn(current.fields, key))) {
       compatibleDrafts[chapterId] = { ...current.fields, ...savedFields };
     } else {
       staleConflicts.push({
         chapterId,
-        chapterOrder: current.order,
-        chapterTitle: current.title,
+        chapterOrder: current?.order ?? 0,
+        chapterTitle: current?.title ?? "",
+        originalFields: stringFields(saved.originalFields?.[chapterId]) ? saved.originalFields?.[chapterId] : undefined,
         ...(savedHash ? { savedSourceHash: savedHash } : {}),
         savedFields,
-        currentFields: current.fields,
+        currentFields: current?.fields ?? {},
         changedKeys,
       });
     }
@@ -257,15 +302,7 @@ export function reconcileSavedReviewDraft(
   const compatibleResolutions: Record<string, SavedFindingResolution> = {};
   if (saved.findingResolutions && typeof saved.findingResolutions === "object") {
     for (const [key, entry] of Object.entries(saved.findingResolutions)) {
-      if (
-        !entry
-        || typeof entry !== "object"
-        || (entry.status !== "accepted" && entry.status !== "kept" && entry.status !== "deferred")
-        || typeof entry.sourceHash !== "string"
-        || typeof entry.updatedAt !== "string"
-      ) {
-        continue;
-      }
+      if (!validResolution(entry)) continue;
       const sep = key.lastIndexOf(":");
       const chapterId = sep > 0 ? key.slice(0, sep) : "";
       const current = byId.get(chapterId);
@@ -275,13 +312,29 @@ export function reconcileSavedReviewDraft(
     }
   }
 
+  const hasMatchingSource = (id: string) => {
+    const base = byId.get(id);
+    return base && base.sourceHash && base.sourceHash === saved.chapterBaselines[id] ? base : null;
+  };
+  const positions: Record<string, ReviewReadingPosition> = {};
+  for (const [id, position] of Object.entries(saved.positions ?? {})) {
+    const base = hasMatchingSource(id);
+    if (base && position && typeof position.paragraph === "string" && Object.hasOwn(base.fields, position.paragraph)
+      && Number.isFinite(position.offset)) positions[id] = position;
+  }
+  const undoStack = (saved.undoStack ?? []).slice(-40).filter((entry) => {
+    const base = entry && hasMatchingSource(entry.chapterId);
+    return base && isCompatibleUndo(entry, base);
+  });
   return {
+    undoStack,
+    positions,
     compatibleDrafts,
     staleConflicts,
     messages: saved.messages,
     findingResolutions: compatibleResolutions,
     selectedChapterId,
-    selectedFinding: saved.selectedFinding,
+    selectedFinding: selectedChapterId && hasMatchingSource(selectedChapterId) ? saved.selectedFinding : undefined,
     savedAt: saved.savedAt,
     restoredChapterCount: Object.keys(compatibleDrafts).length,
   };
