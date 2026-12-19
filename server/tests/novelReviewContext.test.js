@@ -7,6 +7,7 @@ const { auditService } = require("../dist/services/audit/AuditService.js");
 const { plannerService } = require("../dist/services/planner/PlannerService.js");
 const { GenerationContextAssembler } = require("../dist/services/novel/runtime/GenerationContextAssembler.js");
 const { NovelCoreReviewService } = require("../dist/services/novel/novelCoreReviewService.js");
+const { chapterQualityLoopService } = require("../dist/services/novel/quality/ChapterQualityLoopService.js");
 const { directorAutomationLedgerEventService } = require("../dist/services/novel/director/runtime/DirectorAutomationLedgerEventService.js");
 const novelCoreShared = require("../dist/services/novel/novelCoreShared.js");
 const { ragServices } = require("../dist/services/rag/index.js");
@@ -307,6 +308,76 @@ test("manual review and manual audit pass assembled chapter review context into 
     prisma.qualityReport.create = originalQualityReportCreate;
     plannerService.buildReplanRecommendation = originalBuildReplanRecommendation;
     plannerService.replan = originalReplan;
+    auditService.auditChapter = originalAuditChapter;
+    GenerationContextAssembler.prototype.assemble = originalAssemble;
+  }
+});
+
+test("focused review returns guidance without changing chapter quality state", async () => {
+  const originalChapterFindFirst = prisma.chapter.findFirst;
+  const originalChapterUpdate = prisma.chapter.update;
+  const originalQualityReportCreate = prisma.qualityReport.create;
+  const originalBuildReplanRecommendation = plannerService.buildReplanRecommendation;
+  const originalRecordAssessment = chapterQualityLoopService.recordAssessment;
+  const originalAuditChapter = auditService.auditChapter;
+  const originalAssemble = GenerationContextAssembler.prototype.assemble;
+
+  let chapterUpdateCount = 0;
+  let qualityReportCount = 0;
+  let replanCount = 0;
+  let assessmentCount = 0;
+  prisma.chapter.findFirst = async () => ({
+    id: "chapter-1",
+    title: "第1章",
+    order: 1,
+    content: "章节正文",
+    novel: { title: "测试小说" },
+  });
+  prisma.chapter.update = async () => {
+    chapterUpdateCount += 1;
+    return null;
+  };
+  prisma.qualityReport.create = async () => {
+    qualityReportCount += 1;
+    return null;
+  };
+  plannerService.buildReplanRecommendation = () => {
+    replanCount += 1;
+    return null;
+  };
+  chapterQualityLoopService.recordAssessment = async () => {
+    assessmentCount += 1;
+    return null;
+  };
+  GenerationContextAssembler.prototype.assemble = async () => ({
+    novel: { id: "novel-1", title: "测试小说" },
+    chapter: { id: "chapter-1", title: "第1章", order: 1, content: "章节正文", expectation: "推进冲突" },
+    contextPackage: createAssembledContextPackage(),
+  });
+  auditService.auditChapter = async () => ({
+    score: { coherence: 85, repetition: 88, pacing: 82, voice: 84, engagement: 86, overall: 85 },
+    issues: [],
+    auditReports: [],
+  });
+
+  try {
+    const service = new NovelCoreReviewService();
+    const result = await service.reviewChapter("novel-1", "chapter-1", {
+      focusRequest: "检查主要角色的说话方式是否过于相似",
+    });
+
+    assert.equal(result.qualityAssessment, null);
+    assert.equal(result.replanRecommendation, null);
+    assert.equal(chapterUpdateCount, 0);
+    assert.equal(qualityReportCount, 0);
+    assert.equal(replanCount, 0);
+    assert.equal(assessmentCount, 0);
+  } finally {
+    prisma.chapter.findFirst = originalChapterFindFirst;
+    prisma.chapter.update = originalChapterUpdate;
+    prisma.qualityReport.create = originalQualityReportCreate;
+    plannerService.buildReplanRecommendation = originalBuildReplanRecommendation;
+    chapterQualityLoopService.recordAssessment = originalRecordAssessment;
     auditService.auditChapter = originalAuditChapter;
     GenerationContextAssembler.prototype.assemble = originalAssemble;
   }

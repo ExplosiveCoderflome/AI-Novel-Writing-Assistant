@@ -26,6 +26,7 @@ interface AuditOptions {
   contextPackage?: GenerationContextPackage;
   lengthControl?: ChapterRuntimePackage["lengthControl"];
   skipPayoffLedgerSync?: boolean;
+  focusRequest?: string;
 }
 
 interface AuditIssueOutput {
@@ -355,6 +356,7 @@ export class AuditService {
           storyModeContext,
           content,
           ragContext,
+          focusRequest: options.focusRequest,
         },
         contextBlocks,
         options: {

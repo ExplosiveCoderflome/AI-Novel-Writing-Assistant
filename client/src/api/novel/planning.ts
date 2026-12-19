@@ -23,6 +23,7 @@ export async function reviewNovelChapter(
     model?: string;
     temperature?: number;
     content?: string;
+    focusRequest?: string;
   },
 ) {
   const { data } = await apiClient.post<
@@ -30,8 +31,8 @@ export async function reviewNovelChapter(
       score: QualityScore;
       issues: ReviewIssue[];
       auditReports?: AuditReport[];
-      qualityAssessment: ChapterQualityLoopAssessment;
-      replanRecommendation: ReplanRecommendation;
+      qualityAssessment: ChapterQualityLoopAssessment | null;
+      replanRecommendation: ReplanRecommendation | null;
     }>
   >(`/novels/${id}/chapters/${chapterId}/review`, payload ?? {});
   return data;

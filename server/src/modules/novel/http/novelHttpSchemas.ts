@@ -445,6 +445,7 @@ const reviewIssueSchema = z.object({
 
 export const reviewSchema = llmGenerateSchema.extend({
   content: z.string().optional(),
+  focusRequest: z.string().trim().max(800).optional(),
 });
 
 export const repairSchema = llmGenerateSchema.extend({

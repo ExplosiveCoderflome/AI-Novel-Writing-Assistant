@@ -611,6 +611,7 @@ export interface ReviewIssue {
   severity: "low" | "medium" | "high" | "critical";
   category: "coherence" | "repetition" | "pacing" | "voice" | "engagement" | "logic";
   evidence: string;
+  evidenceQuote?: string | null;
   fixSuggestion: string;
 }
 

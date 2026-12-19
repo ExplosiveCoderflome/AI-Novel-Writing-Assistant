@@ -9,7 +9,7 @@ export interface ChapterReviewResult {
   score: QualityScore;
   issues: ReviewIssue[];
   auditReports?: AuditReport[];
-  replanRecommendation?: ReplanRecommendation;
+  replanRecommendation?: ReplanRecommendation | null;
 }
 
 export function buildReplanRecommendationFromAuditReports(
