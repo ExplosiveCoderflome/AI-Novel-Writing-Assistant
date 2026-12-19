@@ -3,24 +3,15 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const { initializeTemporarySqliteDatabase } = require("../testInfrastructure/tempSqliteDatabase.cjs");
 
-const serverRoot = path.resolve(__dirname, "../..");
-const prismaCli = path.join(serverRoot, "node_modules/prisma/build/index.js");
-const sqliteSchema = path.join(serverRoot, "src/prisma/schema.sqlite.prisma");
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "issue443-book-goal-"));
-const dbPath = path.join(tempDir, "test.db");
 
 process.env.DB_PROVIDER = "sqlite";
-process.env.DATABASE_URL = `file:${dbPath.replace(/\\/g, "/")}`;
+process.env.AI_NOVEL_APP_DATA_DIR = tempDir;
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(tempDir, "test.db");
 process.env.NODE_ENV = "test";
 process.env.AI_NOVEL_RUNTIME = "desktop";
-
-execFileSync(process.execPath, [prismaCli, "db", "push", "--schema", sqliteSchema, "--url", process.env.DATABASE_URL], {
-  cwd: serverRoot,
-  env: { ...process.env },
-  stdio: "pipe",
-});
 
 const { prisma } = require("../../dist/db/prisma");
 const {
