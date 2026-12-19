@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const { prisma } = require("../dist/db/prisma.js");
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const { auditService } = require("../dist/services/audit/AuditService.js");
+const { openConflictService } = require("../dist/services/state/OpenConflictService.js");
+const { payoffLedgerSyncService } = require("../dist/services/payoff/PayoffLedgerSyncService.js");
 const { plannerService } = require("../dist/services/planner/PlannerService.js");
 const { GenerationContextAssembler } = require("../dist/services/novel/runtime/GenerationContextAssembler.js");
 const { NovelCoreReviewService } = require("../dist/services/novel/novelCoreReviewService.js");
@@ -313,32 +315,65 @@ test("manual review and manual audit pass assembled chapter review context into 
   }
 });
 
-test("focused review returns guidance without changing chapter quality state", async () => {
+test("focused review returns guidance without mutating audit reports, conflicts, payoff ledger, or quality state", async () => {
   const originalChapterFindFirst = prisma.chapter.findFirst;
   const originalChapterUpdate = prisma.chapter.update;
+  const originalNovelFindUnique = prisma.novel.findUnique;
   const originalQualityReportCreate = prisma.qualityReport.create;
+  const originalTransaction = prisma.$transaction;
+  const originalAuditReportDeleteMany = prisma.auditReport.deleteMany;
+  const originalAuditReportCreate = prisma.auditReport.create;
+  const originalStoryStateSnapshotFindFirst = prisma.storyStateSnapshot.findFirst;
   const originalBuildReplanRecommendation = plannerService.buildReplanRecommendation;
   const originalRecordAssessment = chapterQualityLoopService.recordAssessment;
-  const originalAuditChapter = auditService.auditChapter;
+  const originalSyncFromAuditReports = openConflictService.syncFromAuditReports;
+  const originalSyncLedger = payoffLedgerSyncService.syncLedger;
   const originalAssemble = GenerationContextAssembler.prototype.assemble;
+  const originalBuildContextBlock = ragServices.hybridRetrievalService.buildContextBlock;
+  const originalRunStructuredPrompt = promptRunner.runStructuredPrompt;
 
   let chapterUpdateCount = 0;
   let qualityReportCount = 0;
   let replanCount = 0;
   let assessmentCount = 0;
+  let transactionCount = 0;
+  let auditReportDeleteCount = 0;
+  let auditReportCreateCount = 0;
+  let snapshotLookupCount = 0;
+  let openConflictSyncCount = 0;
+  let payoffLedgerSyncCount = 0;
+  let capturedPromptInput = null;
+
   prisma.chapter.findFirst = async () => ({
     id: "chapter-1",
     title: "第1章",
     order: 1,
-    content: "章节正文",
+    content: "林默说：“这件事我们必须现在解决。”顾寒说：“这件事我们必须现在解决。”",
     novel: { title: "测试小说" },
   });
+  prisma.novel.findUnique = async () => null;
   prisma.chapter.update = async () => {
     chapterUpdateCount += 1;
     return null;
   };
   prisma.qualityReport.create = async () => {
     qualityReportCount += 1;
+    return null;
+  };
+  prisma.$transaction = async () => {
+    transactionCount += 1;
+    return null;
+  };
+  prisma.auditReport.deleteMany = async () => {
+    auditReportDeleteCount += 1;
+    return { count: 0 };
+  };
+  prisma.auditReport.create = async () => {
+    auditReportCreateCount += 1;
+    return null;
+  };
+  prisma.storyStateSnapshot.findFirst = async () => {
+    snapshotLookupCount += 1;
     return null;
   };
   plannerService.buildReplanRecommendation = () => {
@@ -349,16 +384,56 @@ test("focused review returns guidance without changing chapter quality state", a
     assessmentCount += 1;
     return null;
   };
+  openConflictService.syncFromAuditReports = async () => {
+    openConflictSyncCount += 1;
+    return null;
+  };
+  payoffLedgerSyncService.syncLedger = async () => {
+    payoffLedgerSyncCount += 1;
+    return null;
+  };
+  ragServices.hybridRetrievalService.buildContextBlock = async () => "";
   GenerationContextAssembler.prototype.assemble = async () => ({
     novel: { id: "novel-1", title: "测试小说" },
-    chapter: { id: "chapter-1", title: "第1章", order: 1, content: "章节正文", expectation: "推进冲突" },
-    contextPackage: createAssembledContextPackage(),
+    chapter: {
+      id: "chapter-1",
+      title: "第1章",
+      order: 1,
+      content: "林默说：“这件事我们必须现在解决。”顾寒说：“这件事我们必须现在解决。”",
+      expectation: "推进冲突",
+    },
+    contextPackage: {
+      ...createAssembledContextPackage(),
+      chapterReviewContext: null,
+    },
   });
-  auditService.auditChapter = async () => ({
-    score: { coherence: 85, repetition: 88, pacing: 82, voice: 84, engagement: 86, overall: 85 },
-    issues: [],
-    auditReports: [],
-  });
+  promptRunner.runStructuredPrompt = async ({ promptInput }) => {
+    capturedPromptInput = promptInput;
+    return {
+      output: {
+        score: { coherence: 85, repetition: 76, pacing: 82, voice: 70, engagement: 84, overall: 79 },
+        issues: [{
+          severity: "medium",
+          category: "voice",
+          evidence: "林默与顾寒对白句式完全一致，缺少说话习惯区分。",
+          evidenceQuote: "顾寒说：“这件事我们必须现在解决。”",
+          fixSuggestion: "将顾寒的台词改为更简短克制的反问或指令。",
+        }],
+        auditReports: [{
+          auditType: "character",
+          overallScore: 70,
+          summary: "两位角色对白趋同。",
+          issues: [{
+            severity: "medium",
+            code: "voice_overlap",
+            description: "林默与顾寒句式趋同",
+            evidence: "两句台词完全相同",
+            fixSuggestion: "拉开两人称谓与句式节奏。",
+          }],
+        }],
+      },
+    };
+  };
 
   try {
     const service = new NovelCoreReviewService();
@@ -366,20 +441,53 @@ test("focused review returns guidance without changing chapter quality state", a
       focusRequest: "检查主要角色的说话方式是否过于相似",
     });
 
+    assert.equal(capturedPromptInput.focusRequest, "检查主要角色的说话方式是否过于相似");
     assert.equal(result.qualityAssessment, null);
     assert.equal(result.replanRecommendation, null);
+    assert.equal(result.score.voice, 70);
+    assert.equal(result.issues.length, 1);
+    assert.equal(result.issues[0].evidenceQuote, "顾寒说：“这件事我们必须现在解决。”");
+    assert.equal(result.auditReports.length, 4);
+    assert.ok(result.auditReports.every((report) => report.id.startsWith("ephemeral:chapter-1:")));
     assert.equal(chapterUpdateCount, 0);
     assert.equal(qualityReportCount, 0);
     assert.equal(replanCount, 0);
     assert.equal(assessmentCount, 0);
+    assert.equal(transactionCount, 0);
+    assert.equal(auditReportDeleteCount, 0);
+    assert.equal(auditReportCreateCount, 0);
+    assert.equal(snapshotLookupCount, 0);
+    assert.equal(openConflictSyncCount, 0);
+    assert.equal(payoffLedgerSyncCount, 0);
+
+    // Direct read-only audit with empty content also stays in memory without touching persisted reports.
+    const emptyReadOnly = await auditService.auditChapter("novel-1", "chapter-1", "full", {
+      content: "   ",
+      persist: false,
+    });
+    assert.equal(emptyReadOnly.auditReports.length, 4);
+    assert.ok(emptyReadOnly.auditReports.every((report) => report.id.startsWith("ephemeral:chapter-1:")));
+    assert.equal(transactionCount, 0);
+    assert.equal(auditReportDeleteCount, 0);
+    assert.equal(auditReportCreateCount, 0);
+    assert.equal(openConflictSyncCount, 0);
+    assert.equal(payoffLedgerSyncCount, 0);
   } finally {
     prisma.chapter.findFirst = originalChapterFindFirst;
     prisma.chapter.update = originalChapterUpdate;
+    prisma.novel.findUnique = originalNovelFindUnique;
     prisma.qualityReport.create = originalQualityReportCreate;
+    prisma.$transaction = originalTransaction;
+    prisma.auditReport.deleteMany = originalAuditReportDeleteMany;
+    prisma.auditReport.create = originalAuditReportCreate;
+    prisma.storyStateSnapshot.findFirst = originalStoryStateSnapshotFindFirst;
     plannerService.buildReplanRecommendation = originalBuildReplanRecommendation;
     chapterQualityLoopService.recordAssessment = originalRecordAssessment;
-    auditService.auditChapter = originalAuditChapter;
+    openConflictService.syncFromAuditReports = originalSyncFromAuditReports;
+    payoffLedgerSyncService.syncLedger = originalSyncLedger;
     GenerationContextAssembler.prototype.assemble = originalAssemble;
+    ragServices.hybridRetrievalService.buildContextBlock = originalBuildContextBlock;
+    promptRunner.runStructuredPrompt = originalRunStructuredPrompt;
   }
 });
 
