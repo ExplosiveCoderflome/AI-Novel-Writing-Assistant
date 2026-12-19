@@ -448,14 +448,18 @@ export class DirectorBookGoalService {
     input: SuggestBookEndingOptionsInput,
   ): Promise<BookEndingOptionsResult> {
     const context = await loadNovelContextForBookGoal(this.db, novelId);
-    const savedStatement = context.existingBookGoal?.authorStatementSource === "ai_suggested"
+    const saved = context.existingBookGoal;
+    const supplied = input.currentEndingIdea?.trim();
+    const changed = supplied !== undefined && supplied !== saved?.authorStatement;
+    // A draft can replace or explicitly clear the old statement. Item locks still apply.
+    const goalContext = saved && changed ? { ...saved, authorStatement: "" } : saved;
+    const currentEndingIdea = !changed && saved?.authorStatementSource === "ai_suggested"
       ? undefined
-      : context.existingBookGoal?.authorStatement;
-    const currentEndingIdea = resolveSuppliedEndingIdea(input.currentEndingIdea, savedStatement);
+      : resolveSuppliedEndingIdea(supplied, saved?.authorStatement);
     const writingLanguage = input.writingLanguage ?? context.writingLanguage;
     const en = writingLanguage === "en";
     const evidence = await readEndingEvidence(this.db, novelId, context.novel.estimatedChapterCount, en);
-    const goals = formatBookGoalForPrompt(context.existingBookGoal, writingLanguage);
+    const goals = formatBookGoalForPrompt(goalContext, writingLanguage);
     return suggestBookEndingOptionsFromContext({
       bookContextText: [
         context.bookContextText,

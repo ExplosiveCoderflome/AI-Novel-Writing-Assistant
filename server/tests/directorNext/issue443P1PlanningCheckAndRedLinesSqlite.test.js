@@ -449,3 +449,45 @@ test("existing book checks use the current finale even with an older strategy, a
   for (const value of ["师父已经离世", "原稿第2章", "主角飞升", "禁止男主飞升", "师徒永不反目", "author_locked", "416"]) assert.ok(current.includes(value), value);
   assert.doesNotMatch(current, /原稿第1章|原稿第4章/);
 });
+
+test("ending recommendation messages distinguish open endings, locked exclusions, and changed mid-book drafts", async (t) => {
+  const { normalizeBookGoal } = require("@ai-novel/shared/types/director/bookGoal");
+  const service = new DirectorBookGoalService(prisma);
+  const model = { provider: "openai", model: "test" };
+  const messages = [];
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    messages.push(String(asset.render(promptInput, { writingLanguage: "zh-CN" })[1].content));
+    return { output: { options: [] } };
+  });
+  const samples = [
+    ["补天舟", 320, "学徒修复九重天航道，已取得残缺星图。", "", ""],
+    ["雾钟旅馆", 72, "暴雪夜，旅馆铜钟慢了七分钟。", "失踪案真相揭开", "全程只在旅馆内，不换地图。"],
+    ["一席素斋", 12, "师姐撕掉了加盟合同。", "要在十二章内写完百年兴衰", "只写小店，不开分店，不登顶。"],
+  ];
+  for (const [title, estimatedChapterCount, content, authorStatement, avoid] of samples) {
+    const goal = avoid ? normalizeBookGoal({
+      authorStatement, authorStatementSource: "author_locked",
+      items: [{ key: "avoid", value: avoid, source: "author_locked" }],
+    }) : null;
+    const novel = await prisma.novel.create({ data: {
+      title, estimatedChapterCount, directorVersion: "v2", bookGoalJson: serializeBookGoal(goal),
+      chapters: { create: [{ title: "转折", order: 1, content }] },
+    } });
+    await service.suggestEndingOptions(novel.id, model);
+    const text = messages.at(-1);
+    assert.ok(text.includes(content));
+    assert.ok(text.includes("预计剩余 " + (estimatedChapterCount - 1) + " 章"));
+    if (!goal) {
+      assert.doesNotMatch(text, /author_locked|作者当前的结局想法/);
+      continue;
+    }
+    assert.ok(text.includes(authorStatement) && text.includes(avoid));
+    for (const currentEndingIdea of ["", "留一个悬念"]) {
+      await service.suggestEndingOptions(novel.id, { ...model, currentEndingIdea });
+      const updated = messages.at(-1);
+      assert.ok(updated.includes(avoid) && !updated.includes(authorStatement));
+      if (currentEndingIdea) assert.ok(updated.includes(currentEndingIdea));
+      else assert.doesNotMatch(updated, /作者当前的结局想法/);
+    }
+  }
+});
