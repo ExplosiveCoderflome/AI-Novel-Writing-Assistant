@@ -58,7 +58,7 @@
 
 全书目标的原话和分项在预览时由服务端记录原文与来源。立即采纳和排队执行时均核对选中项的来源，文字未变但锁定状态已变也要重新预览。缺少来源基线的历史方案不能覆盖现有锁定项。未触及的其他条目按最新值保留。
 
-- Prompt 资产 `novel.director.book_edit_agent@v4` 只输出目标 ID、`after` 与 `reason`，并在快照包含全书目标时主动守卫作者已锁定条目；所有 `before` 值、实体名称与章节序号均由服务端基于实时快照（`loadBookEditSnapshot`）权威计算，过滤无效 ID 与无变化项。
+- Prompt 资产 `novel.director.book_edit_agent@v5` 只输出目标 ID、`after` 与 `reason`，并在快照包含全书目标时主动守卫作者已锁定条目；所有 `before` 值、实体名称与章节序号均由服务端基于实时快照（`loadBookEditSnapshot`）权威计算，过滤无效 ID 与无变化项。
 - 作者可从 `writtenChapterImpacts` 查看已写章节受哪些调整影响，并通过 `POST /book-edit-agent/prose-review` 进入逐段审阅与候选改写（按长句原文锚点优先定位目标段落，并兼容中英文单双引号差异；纯已写正文修订轮次会直接突出「进入逐段改写」主入口，共性文风/开篇问题同步建议添加 `steering_directive` 防止后续章节再犯）。预览后新增、替换或修改了相关正文时，重新预览后才能采纳章纲变更。
 - 批量应用在同一事务核对所选基线、写入资料并保存采纳回执。章纲改动后，受影响的旧任务单和场景卡须重新准备。作者明确采纳过的任务单在重新准备时保留，场景卡按当前章纲更新。
 - 审阅已保存正文时，可以参考新版章纲。审阅仍核对原执行回执的任务单和场景卡。开始写作仍须校验执行资料与当前章纲是否一致。
@@ -67,7 +67,7 @@
 ### 跨阶段影响预览、归属分级与部分采纳重评估（Issue #415 阶段 2）
 
 - **操作级元数据**：`BookEditOperation` 扩展可选字段 `scopeClass`（`author_explicit` 作者明确要求 / `ai_provisional` AI 暂定衔接 / `opening_local` 开篇局部 / `book_boundary` 全书边界）、`impactBasis`、`dependsOn`、`recommendedAction`（`apply` / `optional` / `preserve` / `review_prose`）、`preservedItems` 与 `stageRefs`；方案级扩展 `stageScopeMode`、`preservedSummary` 与 `dependencyWarnings`。
-- **AI 语义判断 + 服务端权威校验**：由 `novel.director.book_edit_agent@v4` 结构化判断归属、依赖与保留项；`planImpactResolver.ts` 在服务端映射并去环 `dependsOn`、从 `StoryMacroPlan` 权威注入 `stageScopeMode`（保护 `fixed_stage` 不被擅自扩图、`expanding` 不把开篇误当全书禁令、`episodic` 保持核心主舞台稳定），并自动在 `preservedSummary` 显式列出已写正文默认保留与未触动的终局方向。
+- **AI 语义判断 + 服务端权威校验**：由 `novel.director.book_edit_agent@v5` 结构化判断归属、依赖与保留项；`planImpactResolver.ts` 在服务端映射并去环 `dependsOn`、从 `StoryMacroPlan` 权威注入 `stageScopeMode`（保护 `fixed_stage` 不被擅自扩图、`expanding` 不把开篇误当全书禁令、`episodic` 保持核心主舞台稳定），并自动在 `preservedSummary` 显式列出已写正文默认保留与未触动的终局方向。
 - **部分采纳重评估**：前端方案卡支持「采用推荐方案 / 全选 / 取消勾选」，实时检查勾选组合的缺失前置依赖并提供一键补选；服务端 `applyPlan.ts` 在部分采纳落盘后重新调用 `reevaluateBookEditPlanDependencies` 更新剩余操作的依赖状态（区分 `ready_after_partial_apply` 与 `missing_upstream`）。预览与取消操作不修改任何数据库资产。
 
 ### 持久纠偏指令注入点
@@ -88,7 +88,7 @@
 ## 相关模块
 
 - `shared/types/director/bookEditAgent.ts`：修改操作、方案、纠偏指令与接口契约。
-- `server/src/prompting/prompts/novel/director/bookEditAgent.prompt.ts`：`novel.director.book_edit_agent@v4` 结构化规划提示词。
+- `server/src/prompting/prompts/novel/director/bookEditAgent.prompt.ts`：`novel.director.book_edit_agent@v5` 结构化规划提示词。
 - `server/src/services/novel/steering/bookSteeringDirectives.ts`：持久创作纠偏指令的领域持久化与中英文 Prompt 格式化（由 `services/` 与 `app/` 单向依赖，避免反向耦合）。
 - `server/src/app/director/bookEditAgent/`：快照构建、方案校验、事务执行器、按需查证工具、安全边界队列与路由。
 - `server/src/app/director/productionKernel/composition/contexts.ts`、`server/src/services/novel/chapterWritingGraph.ts`、`server/src/services/novel/volume/generation/chapterPrompt.ts`：纠偏指令注入点。
