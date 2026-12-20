@@ -262,12 +262,17 @@ test("four-segment repair raises only an automatic limit and keeps one diagnosti
   const audit = { decision: "patchable", issues: [{ code: "WORD_COUNT_OVER_TARGET", affectedSegmentOrders: orders }] };
   const calls = [];
   let succeedOnRetry = false;
+  let finishWithoutUsage;
   factory.createLLMFromResolvedOptions = options => ({ stream: async function* () {
     calls.push([options.taskType, options.maxTokens, options.budgetTrace.source]);
     const success = succeedOnRetry && calls.length === 2;
     const content = success ? JSON.stringify({
       patches: orders.map(segmentOrder => ({ segmentOrder, content: "乙".repeat(5000) })), residualQualityDebt: [],
     }) : '{"patches":[';
+    if (!success && finishWithoutUsage) {
+      yield { content, response_metadata: { finish_reason: finishWithoutUsage } };
+      return;
+    }
     yield { content, response_metadata: { finish_reason: success ? "stop" : "length" },
       usage_metadata: { input_tokens: 44203, output_tokens: options.maxTokens, total_tokens: 44203 + options.maxTokens } };
   } });
@@ -287,6 +292,14 @@ test("four-segment repair raises only an automatic limit and keeps one diagnosti
   const result = await run(task);
   assert.equal(result.patches.length, 4);
   assert.equal(await latestStructuredDiagnostic(task.id), null);
+  for (const reason of ["length", "max_tokens"]) {
+    calls.length = 0;
+    finishWithoutUsage = reason;
+    assert.equal((await run(task)).patches.length, 4);
+    assert.deepEqual(calls, [["repair", 34528, "automatic"], ["repair", 49152, "automatic"]]);
+    assert.equal(await latestStructuredDiagnostic(task.id), null);
+  }
+  finishWithoutUsage = undefined;
   calls.length = 0;
   await prisma.modelRouteConfig.update({ where: { taskType: "repair" }, data: { maxTokens: 24576 } });
   await assert.rejects(run(task), /24,576 Token.*章节修复路由设置/);

@@ -51,7 +51,8 @@ function retryBudget(response: StructuredResponseEvidence): number | undefined {
   if (trace?.source !== "automatic" || limit == null) return undefined;
 
   const used = response.tokenUsage?.completionTokens;
-  if (used == null ? response.finishReason !== "max_tokens" : used < limit) return undefined;
+  const truncated = response.finishReason === "length" || response.finishReason === "max_tokens";
+  if (used == null ? !truncated : used < limit) return undefined;
 
   const retryLimit = Math.min(limit * 2, AUTOMATIC_CEILING, trace.endpointMaxTokens ?? Infinity);
   if (retryLimit <= limit) return undefined;
