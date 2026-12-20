@@ -84,7 +84,8 @@ const book = {...previewBook, chapters:[...previewBook.chapters, imported],plann
   ]}],
   beatSheets:[{volumeId:'v',beats:[{key:'b',label:'开篇',title:'节奏标题',chapterSpanHint:'1-4章',summary:'节奏目标',mustDeliver:['兑现目标']}]}]
 }};
-export const overview = renderToStaticMarkup(<PlanningOverview book={book} onSelect={()=>{}}/>);
+const renderPlanning = node => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>);
+export const overview = renderPlanning(<PlanningOverview book={book} onSelect={()=>{}}/>);
 const cache = new QueryClient();
 const source = '队长刚签新人，首秀便遭挖角，只好重谈合同。';
 const markedBook = {...book, planning:{...book.planning, volumes:[{...book.planning.volumes[0],summary:source}]}};
@@ -93,9 +94,9 @@ cache.setQueryData(['director-volume-emphasis', book.novel.id, [['v',source]]],
 export const marked = renderToStaticMarkup(<QueryClientProvider client={cache}><VolumeEmphasisProvider book={markedBook}>
   <PlanningOverview book={markedBook}/><span aria-label="修改后的梗概"><VolumeSummaryText id="v" text={source+'后来。'}/></span>
 </VolumeEmphasisProvider></QueryClientProvider>);
-export const legacy = renderToStaticMarkup(<PlanningOverview book={{...previewBook,planning:undefined,materials:{...previewBook.materials,volumes:[{...previewBook.materials.volumes[0],summary:null,mainPromise:'仅有的本卷说明'}]}}}/>);
+export const legacy = renderPlanning(<PlanningOverview book={{...previewBook,planning:undefined,materials:{...previewBook.materials,volumes:[{...previewBook.materials.volumes[0],summary:null,mainPromise:'仅有的本卷说明'}]}}}/>);
 export const directoryFor = selected => renderToStaticMarkup(<ResourceDirectory book={book} selected={selected} onSelect={()=>{}}/>);
-export const planned = renderToStaticMarkup(<><ResourceDirectory book={book} selected={{kind:'beat',id:'b',volumeId:'v'}} onSelect={()=>{}}/><PlanningDetail book={book} selected={{kind:'beat',id:'b',volumeId:'v'}} onSelect={()=>{}}/></>);`, resolveDir: clientDir, loader: 'tsx' },
+export const planned = renderPlanning(<><ResourceDirectory book={book} selected={{kind:'beat',id:'b',volumeId:'v'}} onSelect={()=>{}}/><PlanningDetail book={book} selected={{kind:'beat',id:'b',volumeId:'v'}} onSelect={()=>{}}/></>);`, resolveDir: clientDir, loader: 'tsx' },
       bundle: true, platform: 'node', format: 'esm', packages: 'external',
       plugins: [nodeStyles],
       alias: { '@': path.join(clientDir, 'src') }, define: { 'import.meta.env': '{}' }, outfile: output,

@@ -156,7 +156,7 @@ test("world summary prefers story world slice over canonical world continuity re
     "星核枯竭的北境舞台。",
     "星核代价: 透支星核会损伤寿命。",
     "不要把星核写成普通灵石",
-    "前期限定在北境。",
+    "本书边界：前期限定在北境。",
   ]);
   assert.equal(worldSummary.some((item) => item.includes("capital pressure")), false);
 });

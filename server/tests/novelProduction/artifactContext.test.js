@@ -102,6 +102,8 @@ function extractionFixture() {
     '../characters/appearances': {
       characterAppearanceService: { applyFinalChapter: async () => {} },
     },
+    '../characterDialogue/influenceMetadata': require('../../dist/services/novel/characterDialogue/influenceMetadata'),
+    '../writeGuard': require('../../dist/services/novel/writeGuard'),
     '../characters/forwardAdjustments/chapterFields': {readChapterCharacterAdjustments: async () => adjustments},
   });
   return {service: new ChapterArtifactDeltaService(), calls,

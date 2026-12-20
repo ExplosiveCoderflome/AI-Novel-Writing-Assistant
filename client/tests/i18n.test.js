@@ -5,7 +5,8 @@ import vm from 'node:vm';
 test('locale preference defaults safely when saved data or storage is unavailable', async () => {
   const {readPreferredLocale} = await import('../src/i18n/locale.ts');
   assert.equal(readPreferredLocale({getItem: () => 'en'}), 'en');
-  for (const value of [null, '', 'fr', 'EN', '{broken}', 'zh-CN']) {
+  assert.equal(readPreferredLocale({getItem: () => 'EN'}), 'en');
+  for (const value of [null, '', 'fr', '{broken}', 'zh-CN']) {
     assert.equal(readPreferredLocale({getItem: () => value}), 'zh-CN');
   }
   assert.equal(readPreferredLocale({getItem() { throw new Error('blocked storage'); }}), 'zh-CN');

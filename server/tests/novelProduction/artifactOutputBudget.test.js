@@ -12,6 +12,8 @@ const {buildChapterArtifactLedgerContext} = require('../../dist/services/novel/r
 function extractionService() {
   const {ChapterArtifactDeltaService} = loadRuntimeSource('ChapterArtifactDeltaService.ts', {
     '@ai-novel/shared/characters': require('@ai-novel/shared/characters'),
+    '../characterDialogue/influenceMetadata': require('../../dist/services/novel/characterDialogue/influenceMetadata'),
+    '../writeGuard': require('../../dist/services/novel/writeGuard'),
     '../characters/forwardAdjustments/chapterFields': {},
     '../../../db/prisma': {prisma: {
       novel: {findUnique: async () => ({title: '药铺'})},
@@ -51,6 +53,9 @@ async function withRouteBudget(limit, verify) {
   const provider = 'custom_artifact_budget_test';
   const previousEnv = {provider: process.env.AI_NOVEL_TEXT_PROVIDER, model: process.env.AI_NOVEL_TEXT_MODEL};
   const originals = {
+    novel: prisma.novel.findUnique,
+    setting: prisma.appSetting.findUnique,
+    settings: prisma.appSetting.findMany,
     route: prisma.modelRouteConfig.findUnique,
     create: factory.createLLMFromResolvedOptions, get: factory.getLLM,
     fallback: fallback.getStructuredFallbackSettings,
@@ -59,6 +64,10 @@ async function withRouteBudget(limit, verify) {
   const calls = [];
   process.env.AI_NOVEL_TEXT_PROVIDER = provider;
   process.env.AI_NOVEL_TEXT_MODEL = 'qwen3.8-flash-next-iq3_s';
+  // The real runner reads book language, provider capabilities and reasoning overrides.
+  prisma.novel.findUnique = async () => ({ writingLanguage: 'zh-CN' });
+  prisma.appSetting.findUnique = async () => null;
+  prisma.appSetting.findMany = async () => [];
   factory.setProviderSecretCache(provider, {key: 'test-only', baseURL: 'http://127.0.0.1:1/v1', reasoningEnabled: false});
   prisma.modelRouteConfig.findUnique = async () => ({provider, model: 'qwen3.8-flash-next-iq3_s', temperature: .2,
     maxTokens: limit, requestProtocol: 'openai_compatible', structuredResponseFormat: 'prompt_json'});
@@ -80,6 +89,9 @@ async function withRouteBudget(limit, verify) {
   };
   try { await verify(extractionService(), calls); }
   finally {
+    prisma.novel.findUnique = originals.novel;
+    prisma.appSetting.findUnique = originals.setting;
+    prisma.appSetting.findMany = originals.settings;
     prisma.modelRouteConfig.findUnique = originals.route;
     factory.createLLMFromResolvedOptions = originals.create;
     factory.getLLM = originals.get;
