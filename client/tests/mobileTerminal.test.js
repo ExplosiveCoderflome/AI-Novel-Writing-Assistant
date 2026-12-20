@@ -161,10 +161,14 @@ export async function runInteractiveMobileTest(apiMock: {
     }
   };
 
-  const flush = async () => {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+  const waitForRender = async (text: string, expectFrame = false) => {
+    const deadline = Date.now() + 5000;
+    while (!rootEl.textContent?.includes(text) || (expectFrame && !frames.size)) {
+      if (Date.now() >= deadline) throw new Error("Mobile render did not settle for " + text);
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 5));
+      });
+    }
   };
 
   try {
@@ -177,7 +181,8 @@ export async function runInteractiveMobileTest(apiMock: {
         </QueryClientProvider></React.StrictMode>,
       );
     });
-    await flush();
+    await waitForRender(apiMock.chapters["ch-2"].content, true);
+    await waitForRender("正在推进第 3 章");
 
     runFrame();
     const initialScroll = currentScrollY;
@@ -192,7 +197,7 @@ export async function runInteractiveMobileTest(apiMock: {
     const prevButton = Array.from(rootEl.querySelectorAll("button")).find((btn) => btn.textContent?.includes("上一章"));
     assertButton(prevButton);
     await act(async () => { prevButton.click(); });
-    await flush();
+    await waitForRender(apiMock.chapters["ch-1"].content, true);
     const afterPrevText = rootEl.textContent ?? "";
     const savedCh2Scroll = sessionStorage.getItem("ai-novel:mobile-scroll:v1:long-book:ch-2");
 
@@ -200,7 +205,7 @@ export async function runInteractiveMobileTest(apiMock: {
     const nextButton = Array.from(rootEl.querySelectorAll("button")).find((btn) => btn.textContent?.includes("下一章"));
     assertButton(nextButton);
     await act(async () => { nextButton.click(); });
-    await flush();
+    await waitForRender(apiMock.chapters["ch-2"].content, true);
     runFrame();
     const restoredCh2Scroll = currentScrollY;
     const savedCh1Scroll = sessionStorage.getItem("ai-novel:mobile-scroll:v1:long-book:ch-1");
@@ -220,7 +225,7 @@ export async function runInteractiveMobileTest(apiMock: {
     const saveBtnFail = Array.from(rootEl.querySelectorAll("button")).find((btn) => btn.textContent?.includes("保存正文"));
     assertButton(saveBtnFail);
     await act(async () => { saveBtnFail.click(); });
-    await flush();
+    await waitForRender("保存冲突");
     const textAfterFailedSave = rootEl.textContent ?? "";
 
     // Now succeed save
@@ -228,7 +233,7 @@ export async function runInteractiveMobileTest(apiMock: {
     const saveBtnOk = Array.from(rootEl.querySelectorAll("button")).find((btn) => btn.textContent?.includes("保存正文"));
     assertButton(saveBtnOk);
     await act(async () => { saveBtnOk.click(); });
-    await flush();
+    await waitForRender("正文已保存");
     const textAfterSuccessSave = rootEl.textContent ?? "";
 
     // Offline / online notice
@@ -243,6 +248,7 @@ export async function runInteractiveMobileTest(apiMock: {
 
     return {
       initialCalls,
+      scrollHistory,
       initialScroll,
       savedCh1Scroll,
       initialBody,
@@ -312,6 +318,8 @@ export async function getNovelChapterCatalog(id: string) {
 }
 export async function getNovelChapter(id: string, chapterId: string) {
   mock().calls.push({ kind: "getNovelChapter", id, chapterId });
+  // Exercise rendering when the chapter arrives after the initial catalog update.
+  await new Promise(resolve => setTimeout(resolve, 45));
   return { success: true, data: { ...mock().chapters[chapterId] } };
 }
 export async function updateNovelChapter(id: string, chapterId: string, payload: any) {
@@ -406,6 +414,7 @@ export async function getDirectorSummary(novelId: string) {
     assert.equal(result.savedCh2Scroll, "420");
     // Returning to ch-2 restores saved scroll position 420
     assert.equal(result.restoredCh2Scroll, 420);
+    assert.deepEqual(result.scrollHistory, [235, 420]);
 
     // Failed save shows error and NEVER claims 正文已保存
     assert.match(result.textAfterFailedSave, /保存冲突/);
