@@ -12,6 +12,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { AUTO_DIRECTOR_MOBILE_CLASSES } from "@/mobile/autoDirector";
+import {
+  canConfirmPendingReviewAutoPromotion,
+  resolvePendingReviewAutoPromotionAckText,
+} from "./pendingReviewAutoPromotionUi";
 
 function formatBaseline(value: string | null | undefined, emptyLabel: string): string {
   if (!value) {
@@ -43,9 +47,14 @@ export function AutoDirectorPendingReviewAutoPromotionCard(props: {
   const [acknowledgedRisks, setAcknowledgedRisks] = useState(false);
   const [confirmationText, setConfirmationText] = useState("");
   const enabled = Boolean(settings?.enabled);
-  const acknowledgementText = settings?.acknowledgementText ?? uiI18n.t("automaticAcceptanceAcknowledgementText", {ns: "settingsPages"});
+  const acknowledgementText = resolvePendingReviewAutoPromotionAckText();
   const baselineLabel = useMemo(() => formatBaseline(settings?.baselineAt, uiI18n.t("notEstablished", {ns: "settingsPages"})), [settings?.baselineAt, uiI18n.resolvedLanguage]);
-  const canConfirm = acknowledgedRisks && confirmationText.trim() === acknowledgementText && !isSaving;
+  const canConfirm = canConfirmPendingReviewAutoPromotion({
+    acknowledgedRisks,
+    confirmationText,
+    acknowledgementText,
+    isSaving,
+  });
 
   const resetDialog = () => {
     setAcknowledgedRisks(false);

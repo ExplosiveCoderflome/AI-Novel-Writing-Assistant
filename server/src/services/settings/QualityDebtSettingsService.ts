@@ -1,3 +1,8 @@
+import {
+  DEFAULT_PENDING_REVIEW_AUTO_PROMOTION_ACK_TEXT,
+  PENDING_REVIEW_AUTO_PROMOTION_ACK_TEXTS,
+  isAcceptedPendingReviewAutoPromotionAckText,
+} from "@ai-novel/shared/types/pendingReviewAutoPromotion";
 import { prisma } from "../../db/prisma";
 import { AppError } from "../../middleware/errorHandler";
 import { isMissingTableError, normalizeOptionalText } from "./ragLegacyCompatibility";
@@ -7,7 +12,8 @@ import {
   QUALITY_DEBT_AUTO_PROMOTION_SETTING_KEYS,
 } from "./qualityDebtSettingKeys";
 
-export const QUALITY_DEBT_AUTO_PROMOTION_ACK_TEXT = "我已了解自动放行风险";
+export const QUALITY_DEBT_AUTO_PROMOTION_ACK_TEXT = DEFAULT_PENDING_REVIEW_AUTO_PROMOTION_ACK_TEXT;
+export const QUALITY_DEBT_AUTO_PROMOTION_ACK_TEXTS = PENDING_REVIEW_AUTO_PROMOTION_ACK_TEXTS;
 
 export interface QualityDebtAutoPromotionSettings {
   enabled: boolean;
@@ -160,8 +166,8 @@ export class QualityDebtSettingsService {
     if (input.acknowledgedRisks !== true) {
       throw new AppError("开启待确认状态自动放行前，需要先确认风险说明。", 400, { uiMessage: { key: "serviceErrors:acknowledgeTheRisksBeforeEnablingAutomaticApproval" } });
     }
-    if (normalizeOptionalText(input.confirmationText ?? undefined) !== QUALITY_DEBT_AUTO_PROMOTION_ACK_TEXT) {
-      throw new AppError(`请输入确认文本：${QUALITY_DEBT_AUTO_PROMOTION_ACK_TEXT}`, 400, { uiMessage: { key: "serviceErrors:enterThisConfirmationText", params: { value: String(QUALITY_DEBT_AUTO_PROMOTION_ACK_TEXT) } } });
+    if (!isAcceptedPendingReviewAutoPromotionAckText(normalizeOptionalText(input.confirmationText ?? undefined))) {
+      throw new AppError(`请输入确认文本：${QUALITY_DEBT_AUTO_PROMOTION_ACK_TEXT}`, 400, { uiMessage: { key: "serviceErrors:enterAutomaticAcceptanceConfirmationText" } });
     }
   }
 

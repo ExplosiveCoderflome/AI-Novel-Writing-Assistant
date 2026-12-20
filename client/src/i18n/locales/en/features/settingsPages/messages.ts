@@ -47,6 +47,8 @@ export default {
   "approvalPreferencesSaved": "Approval preferences saved.",
   "approvalPreferencesSaveFailed": "Could not save approval preferences.",
   "pendingReviewAutoPromotionSaved": "Pending-state automatic acceptance settings saved.",
+  "pendingReviewAutoPromotionEnabled": "Automatic acceptance of pending proposals is enabled.",
+  "pendingReviewAutoPromotionDisabled": "Automatic acceptance of pending proposals is disabled.",
   "pendingReviewAutoPromotionSaveFailed": "Could not save pending-state automatic acceptance settings.",
   "issueHandlingRulesSaved": "Issue handling rules saved.",
   "issueHandlingRulesSaveFailed": "Could not save issue handling rules.",

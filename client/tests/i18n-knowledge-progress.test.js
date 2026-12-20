@@ -34,10 +34,15 @@ test("world checks translate known rules and preserve model notes in both langua
   await setLocale("en");
   assert.equal(localizeConsistencyField("conflicts"), "Central conflict");
   assert.match(localizeConsistencyIssueMessage(rule), /central conflict/);
+  assert.match(localizeConsistencyIssueDetail(rule) ?? "", /conflict|trigger|escalation/i);
   assert.equal(localizeConsistencyIssueMessage(note), note.message);
+  assert.equal(localizeConsistencyIssueDetail(note), note.detail);
   assert.equal(parseConsistencyReport(report, [rule]).summary, "Warnings to review: 1.");
   await setLocale("zh-CN");
   assert.equal(localizeConsistencyField("conflicts"), "核心冲突");
+  assert.match(localizeConsistencyIssueMessage(rule), /核心冲突/);
+  assert.match(localizeConsistencyIssueDetail(rule) ?? "", /冲突双方/);
+  assert.equal(localizeConsistencyIssueMessage(note), note.message);
   assert.equal(localizeConsistencyIssueDetail(note), note.detail);
   assert.equal(parseConsistencyReport(report, [rule]).summary, JSON.parse(report).summary);
 });

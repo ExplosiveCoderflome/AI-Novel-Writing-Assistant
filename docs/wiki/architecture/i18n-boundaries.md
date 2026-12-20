@@ -260,6 +260,8 @@ LLM 实况的系统阶段通过共享合同 `LLM_LIVE_SYSTEM_MESSAGES` 提供显
 
 内置起步创作资产（题材基底、推进模式、写法模板、起步写法档案与反 AI 规则）按稳定 ID/key 前缀区分语言归属（英文内置项使用 `genre_en_*`、`story_mode_en_*`、`en-*` 与 `starter-style-profile:en-*`），所有用户自定义资产归属为空并在两种语言下始终可见。共享入口 `shared/types/writingLanguageDefaults.ts` 持有语言归属判断、树筛选与中英文默认篇幅口径（中文短篇默认 8,000 字 / 长篇 200,000 字 / 单章 2,800 字；英文短篇默认 4,500 words / 长篇 80,000 words / 单章 2,000 words）。服务端 `AntiAiPolicyResolver`、`StyleBindingService`、`StyleRuntimeResolver` 与 `NovelCreateResourceRecommendationService` 按作品 `writingLanguage` 隔离全局默认反 AI 基线与 AI 候选目录，避免英文作品被注入中文网文基线规则或中式题材。
 
+导演设置（通道、审批偏好、问题处理规则、待确认状态自动放行与浏览器暂停提醒）统一通过 `useFeedbackState` 持有消息描述符或原始 `Error`，保存响应携带 `uiMessage` 并由 `actionFeedback` 按开启/关闭状态选择本地译文，确保语言切换时即时更新且不被服务端固定 `message` 覆盖。待确认状态自动放行的风险确认短语由 `shared/types/pendingReviewAutoPromotion.ts` 维护确定性多语言短语表：界面始终展示当前语言短语而不被服务端兼容字段 `acknowledgementText` 覆盖，服务端接受短语表中任一规范短语并继续拒绝未勾选风险、空输入与不匹配文本，语言切换不得自动满足确认条件。
+
 - 客户端挂载：`client/src/main.tsx`、`client/index.html`。
 - 导航与手机入口：`client/src/components/layout/`、`client/src/mobile/terminal/`。
 - API 消息：`client/src/api/client.ts`、`shared/types/api.ts`、`server/src/middleware/errorHandler.ts`。
