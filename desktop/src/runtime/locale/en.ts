@@ -39,6 +39,8 @@ export default {
   restoringBackupDetail: "Backing up current data and restoring the database and generated assets from the selected backup archive.",
   saveDataBackupTitle: "Export full data backup",
   backupArchive: "Data backup archive",
+  backupFileLimit: "This backup exceeds the limit of 9,998 resource files. Keep the original data. Close the app before copying the entire data folder separately.",
+  backupSizeLimit: "This backup exceeds the 4 GiB size limit. Keep the original data. Close the app before copying the entire data folder separately.",
   selectDataBackupTitle: "Select full data backup archive",
   selectDataBackupButton: "Choose backup",
   restoreBackupTitle: "Restore full data backup",

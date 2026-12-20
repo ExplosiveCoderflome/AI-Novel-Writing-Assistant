@@ -160,6 +160,47 @@ test("full backup exports live WAL SQLite + images + data storage and restores s
   );
 });
 
+test("backup export honors restore limits and preserves the previous archive on failure", async t => {
+  const dir = makeTempDir(t);
+  seedAppDataDir(dir, { novelTitle: "书", outlineTitle: "大纲", imageText: "IMG", emphasisText: "EMP" });
+  const archive = path.join(dir, "backup.zip");
+  const images = path.join(dir, "storage", "generated-images");
+  // Simulate a large library without creating thousands of temporary files.
+  const { readdirSync, statSync, readFileSync } = fs;
+  let count = 9996; // plus two storage files, the manifest and the database
+  let size = 1;
+  let duplicate = false;
+  t.mock.method(fs, "readdirSync", (target, ...args) => target === images
+    ? Array.from({ length: count }, (_, i) => ({
+        name: duplicate ? ["cover.png", "Cover.png"][i] : i + ".png",
+        isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false,
+      }))
+    : readdirSync(target, ...args));
+  const isImage = target => typeof target === "string" && path.dirname(target) === images;
+  t.mock.method(fs, "statSync", (target, ...args) => isImage(target) ? { size } : statSync(target, ...args));
+  t.mock.method(fs, "readFileSync", (target, ...args) => isImage(target) ? Buffer.from("a") : readFileSync(target, ...args));
+  const save = () => exportDesktopDataBackup(archive, { appDataDir: dir });
+  await save();
+  assert.equal(inspectDesktopDataBackup(archive).imageFileCount, count);
+  const previous = fs.readFileSync(archive);
+  count++;
+  await assert.rejects(save(), /too many files/);
+  assert.deepEqual(fs.readFileSync(archive), previous);
+  count = 2;
+  size = 2 ** 31;
+  await assert.rejects(save(), /uncompressed size/);
+  assert.deepEqual(fs.readFileSync(archive), previous);
+  // Case-distinct files on one device can collide after transfer to another.
+  size = 1;
+  duplicate = true;
+  await assert.rejects(save(), /Duplicate file entry/);
+  assert.deepEqual(fs.readFileSync(archive), previous);
+  assert.equal(fs.readdirSync(dir).some(name => name.startsWith(".novel-backup-")), false);
+  duplicate = false;
+  await save();
+  assert.equal(inspectDesktopDataBackup(archive).imageFileCount, 2);
+});
+
 test("backup inspection rejects corrupted archives and Zip Slip paths", async (t) => {
   const dir = makeTempDir(t, "novel-backup-corrupt-");
   seedAppDataDir(dir, {

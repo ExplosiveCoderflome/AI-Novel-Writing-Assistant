@@ -14,6 +14,7 @@ import {
   resolveSuggestedLegacyDatabasePath,
 } from "./runtime/dataImport";
 import {
+  BackupLimitError,
   createBackupRestoreRelaunchArgs,
   exportDesktopDataBackup,
   extractPendingBackupRestorePath,
@@ -63,6 +64,15 @@ const BOOTSTRAP_CHANNEL = "desktop:bootstrap-state-changed";
 const UPDATER_CHANNEL = "desktop:updater-state-changed";
 const desktopLocale = createDesktopLocalePreference(resolveDesktopAppDataDir());
 const nativeText = desktopLocale.text;
+
+async function withBackupLimitMessage<T>(operation: () => T | Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (!(error instanceof BackupLimitError)) throw error;
+    throw new Error(nativeText(error.reason === "files" ? "backupFileLimit" : "backupSizeLimit"));
+  }
+}
 const windowStateStore = createWindowStateStore(
   path.join(resolveDesktopAppDataDir(), "preferences", "window-state.json"),
 );
@@ -638,9 +648,10 @@ function registerDesktopIpcHandlers(): void {
     if (result.canceled || !result.filePath) {
       return { cancelled: true };
     }
-    const exported = await exportDesktopDataBackup(result.filePath, {
+    const target = result.filePath;
+    const exported = await withBackupLimitMessage(() => exportDesktopDataBackup(target, {
       appVersion: app.getVersion(),
-    });
+    }));
     return {
       cancelled: false,
       ...exported,
@@ -661,7 +672,7 @@ function registerDesktopIpcHandlers(): void {
       return { scheduled: false, cancelled: true };
     }
     const [selectedPath] = dialogResult.filePaths;
-    const inspection = inspectDesktopDataBackup(selectedPath);
+    const inspection = await withBackupLimitMessage(() => inspectDesktopDataBackup(selectedPath));
     const backupDirectory = resolveDesktopFullBackupRoot();
     const confirmation = await dialog.showMessageBox({
       type: "warning",
