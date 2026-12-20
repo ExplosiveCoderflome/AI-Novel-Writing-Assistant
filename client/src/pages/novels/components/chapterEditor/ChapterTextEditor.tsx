@@ -324,6 +324,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const isUserEditingRef = useRef(false);
   const editorFocusedRef = useRef(false);
+  const lastScrolledFocusSignatureRef = useRef<string | null>(null);
   const isPointerSelectingRef = useRef(false);
   const selectionCommitTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
   const documentKeyRef = useRef(documentKey);
@@ -780,6 +781,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     const HighlightCtor = (globalThis as unknown as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
     if (!surface || preview) {
       registry?.delete("chapter-editor-selection");
+      lastScrolledFocusSignatureRef.current = null;
       return;
     }
     const paragraphNodes = getParagraphElements(surface);
@@ -788,6 +790,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     });
     registry?.delete("chapter-editor-selection");
     if (!focusRange || focusRange.to <= focusRange.from) {
+      lastScrolledFocusSignatureRef.current = null;
       return;
     }
     const isLiveSelection = focusSource === "selection" && focusRequestKey === 0;
@@ -828,11 +831,17 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
       }
     }
 
-    if (!isLiveSelection && paragraphIndices) {
-      paragraphNodes[paragraphIndices.startIndex]?.scrollIntoView({
-        block: "center",
-        behavior: focusRequestKey ? "instant" : "smooth",
-      });
+    if (isLiveSelection) {
+      lastScrolledFocusSignatureRef.current = null;
+    } else if (paragraphIndices) {
+      const scrollSignature = `${focusSource}:${focusRange.from}:${focusRange.to}:${focusRequestKey}`;
+      if (lastScrolledFocusSignatureRef.current !== scrollSignature) {
+        lastScrolledFocusSignatureRef.current = scrollSignature;
+        paragraphNodes[paragraphIndices.startIndex]?.scrollIntoView({
+          block: "center",
+          behavior: focusRequestKey ? "instant" : "smooth",
+        });
+      }
     }
 
     return () => {
