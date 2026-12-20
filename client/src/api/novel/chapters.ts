@@ -14,7 +14,18 @@ import type {
   ChapterEditorRewritePreviewResponse,
   ChapterStatus,
 } from "@ai-novel/shared/types/novel";
+import type { NovelChapterCatalog } from "@ai-novel/shared/types/novelChapterCatalog";
 import { apiClient } from "../client";
+
+export async function getNovelChapterCatalog(id: string) {
+  const { data } = await apiClient.get<ApiResponse<NovelChapterCatalog>>(`/novels/${id}/chapter-catalog`);
+  return data;
+}
+
+export async function getNovelChapter(id: string, chapterId: string) {
+  const { data } = await apiClient.get<ApiResponse<Chapter>>(`/novels/${id}/chapters/${chapterId}`);
+  return data;
+}
 
 export async function getNovelChapters(id: string) {
   const { data } = await apiClient.get<ApiResponse<Chapter[]>>(`/novels/${id}/chapters`);

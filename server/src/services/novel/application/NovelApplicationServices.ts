@@ -140,6 +140,14 @@ export class DefaultNovelApplicationServices {
     return this.core.listChapters(...args);
   }
 
+  getChapterCatalog(...args: Parameters<NovelCoreService["getChapterCatalog"]>) {
+    return this.core.getChapterCatalog(...args);
+  }
+
+  getChapterById(...args: Parameters<NovelCoreService["getChapterById"]>) {
+    return this.core.getChapterById(...args);
+  }
+
   createChapter(...args: Parameters<NovelCoreService["createChapter"]>) {
     return this.core.createChapter(...args);
   }

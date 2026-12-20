@@ -35,6 +35,7 @@ export default {
   collapse: "收起导航栏",
   comicBeta: "漫画工作台为 Beta 功能",
   mobileTitle: "小说快捷工作台",
+  mobileOfflineNotice: "当前设备处于离线状态，恢复网络后会自动更新。",
   mobileNovels: "小说",
   mobileNotifications: "通知",
   mobileNavigation: "手机导航",

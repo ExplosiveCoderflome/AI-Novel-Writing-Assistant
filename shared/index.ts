@@ -11,6 +11,7 @@ export * from "./types/characterSync.js";
 export * from "./types/llm.js";
 export * from "./types/knowledge.js";
 export * from "./types/novel.js";
+export * from "./types/novelChapterCatalog.js";
 export * from "./types/novelCharacter.js";
 export * from "./types/pagination.js";
 export * from "./types/agent.js";

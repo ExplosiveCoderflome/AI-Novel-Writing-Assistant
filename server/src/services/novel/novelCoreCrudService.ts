@@ -22,6 +22,7 @@ import {
 import { queueRagDelete, queueRagUpsert } from "./novelCoreSupport";
 import { novelEventBus } from "../../events/publisher";
 import { readActiveManuscriptChapters } from "../../modules/novel/manuscript/application/ManuscriptIsolation";
+import { getNovelChapterById, getNovelChapterCatalog } from "./novelChapterReadService";
 import * as novelDeletion from "./lifecycle";
 
 export class NovelCoreCrudService {
@@ -404,6 +405,14 @@ export class NovelCoreCrudService {
       orderBy: { order: "asc" },
       include: { chapterSummary: true },
     });
+  }
+
+  getChapterCatalog(novelId: string) {
+    return getNovelChapterCatalog(novelId);
+  }
+
+  getChapterById(novelId: string, chapterId: string) {
+    return getNovelChapterById(novelId, chapterId);
   }
 
   createChapter(novelId: string, input: ChapterInput) {

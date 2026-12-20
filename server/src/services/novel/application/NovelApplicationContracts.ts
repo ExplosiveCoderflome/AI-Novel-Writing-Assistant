@@ -14,6 +14,8 @@ export interface NovelApplicationServices {
   updateNovel: NovelApplicationMethod;
   deleteNovel: NovelApplicationMethod;
   listChapters: NovelApplicationMethod;
+  getChapterCatalog: NovelApplicationMethod;
+  getChapterById: NovelApplicationMethod;
   createChapter: NovelApplicationMethod;
   updateChapter: NovelApplicationMethod;
   deleteChapter: NovelApplicationMethod;
@@ -142,6 +144,8 @@ export const novelApplicationServiceMethodNames = [
   "updateNovel",
   "deleteNovel",
   "listChapters",
+  "getChapterCatalog",
+  "getChapterById",
   "createChapter",
   "updateChapter",
   "deleteChapter",

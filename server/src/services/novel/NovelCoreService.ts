@@ -83,6 +83,14 @@ export class NovelCoreService {
     return this.crudService.listChapters(novelId);
   }
 
+  async getChapterCatalog(novelId: string) {
+    return this.crudService.getChapterCatalog(novelId);
+  }
+
+  async getChapterById(novelId: string, chapterId: string) {
+    return this.crudService.getChapterById(novelId, chapterId);
+  }
+
   async createChapter(novelId: string, input: ChapterInput) {
     return this.crudService.createChapter(novelId, input);
   }
