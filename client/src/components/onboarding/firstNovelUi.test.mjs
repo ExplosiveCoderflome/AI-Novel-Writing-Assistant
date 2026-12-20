@@ -1,3 +1,4 @@
+import { LOCALE_STORAGE_KEY } from "../../i18n/locale.ts";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -14,6 +15,7 @@ let dom, ui;
 
 before(async () => {
   dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  dom.window.localStorage.setItem(LOCALE_STORAGE_KEY, "zh-CN");
   const globals = ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLFormElement",
     "HTMLSelectElement", "DocumentFragment", "Element", "Node", "NodeFilter", "Event", "CustomEvent",
     "MutationObserver", "getComputedStyle", "sessionStorage", "localStorage", "IS_REACT_ACT_ENVIRONMENT"];

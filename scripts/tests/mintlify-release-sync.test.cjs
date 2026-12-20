@@ -37,9 +37,7 @@ function releaseFor(releaseTag = tag) {
 
 function fixturePage(file, source) {
   if (file === "index.mdx" || file.endsWith("/index.mdx")) {
-    return source
-      .replace(/v\d+\.\d+\.\d+(?=\s*·\s*(?:开源|AGPL-3\.0))/g, baselineTag)
-      .replace(/(export const (?:EN_)?RELEASES\s*=\s*\[\s*\{\s*v:\s*(["']))v\d+\.\d+\.\d+(\2)/, `$1${baselineTag}$3`);
+    return source.replace(/v\d+\.\d+\.\d+(?=\s*·\s*(?:开源|AGPL-3\.0))/g, baselineTag);
   }
   if (file.endsWith("installation.mdx")) {
     return source
@@ -86,17 +84,14 @@ test("updates the real bilingual page layouts from an isolated baseline and prep
   const docs = setup(t);
   docs.writeSummary(summary);
   const oldHistory = ["changelog.mdx", "en/changelog.mdx"].map(docs.read);
+  const priorHomepages = ["index.mdx", "en/index.mdx"].map(docs.read);
   const release = releaseFor();
   const result = docs.run(release);
   assert.equal(result.status, 0, result.stderr);
   for (const [prefix, homepageLabels] of [["", 1], ["en/", 2]]) {
     const homepage = docs.read(prefix + "index.mdx");
-    if (/<RelVer\s*\/>/.test(homepage)) {
-      assert.match(homepage, /<RelVer\s*\/>\s*·\s*(?:开源|AGPL-3\.0)/);
-    } else {
-      assert.equal((homepage.match(/v0\.8\.10 · (?:开源|AGPL-3\.0)/g) || []).length, homepageLabels);
-      assert.doesNotMatch(homepage, /v0\.8\.[157] · (?:开源|AGPL-3\.0)/);
-    }
+    assert.equal((homepage.match(/v0\.8\.10 · (?:开源|AGPL-3\.0)/g) || []).length, homepageLabels);
+    assert.equal(fixturePage(prefix + "index.mdx", homepage), priorHomepages[prefix ? 1 : 0]);
     const installation = docs.read(prefix + "installation.mdx");
     assert.ok(installation.includes("**v0.8.10**"));
     const links = [...installation.matchAll(/href="([^"]+\/releases\/download\/[^"]+)"/g)].map((match) => match[1]);

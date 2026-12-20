@@ -37,6 +37,8 @@ export default {
   restoringBackupDetail: "正在备份当前数据并恢复所选备份包中的数据库与资源文件。",
   saveDataBackupTitle: "导出完整数据备份包",
   backupArchive: "数据备份压缩包",
+  backupFileLimit: "此备份包含的资源超过 9,998 个。请保留原数据，可在关闭应用后另行备份整个数据目录。",
+  backupSizeLimit: "此备份超过 4 GiB 容量限制。请保留原数据，可在关闭应用后另行备份整个数据目录。",
   selectDataBackupTitle: "选择完整数据备份包",
   selectDataBackupButton: "选择此备份包",
   restoreBackupTitle: "恢复完整数据备份",

@@ -2,6 +2,8 @@ export default {
   "chapterOrderWithTitle": "Chapter {{order}} · {{title}}",
   "characterCount": "Character count: {{length}}",
   "manuscriptPendingGeneration": "Manuscript pending generation",
+  "revisionReadOnly": "Imported manuscripts are read-only on mobile. Open Manuscript Revision on your computer to make changes.",
+  "revisionLocalDraft": "Show the unsaved draft on this device to copy it",
   "unsavedLocalDraftNotice": "There are unsaved manuscript changes on this device. Tap \"Quick Edit\" to continue editing.",
   "localDraftSaveFailed": "Failed to save the local draft. Keep this page open and save the manuscript.",
   "savedManuscriptChanged": "The saved manuscript has changed. Review your edits, then load the new manuscript.",

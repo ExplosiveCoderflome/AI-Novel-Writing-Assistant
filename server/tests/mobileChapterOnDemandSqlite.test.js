@@ -57,6 +57,22 @@ async function withChapterServer(run) {
   }
 }
 
+test("catalog infers legacy director ownership only for unassigned long novels", async () => {
+  const { id } = await prisma.novel.create({ data: { title: "旧书", directorVersion: null } });
+  await withChapterServer(async (baseUrl) => {
+    const version = async () => (await (await fetch(`${baseUrl}/${id}/chapter-catalog`)).json()).data.directorVersion;
+    assert.equal(await version(), "v1");
+    await prisma.directorNextRun.create({ data: {
+      id: "legacy-run", novelId: id, driver: "test", planVersion: "1", contractJson: "{}",
+    } });
+    assert.equal(await version(), "v2");
+    await prisma.novel.update({ where: { id }, data: { directorVersion: "v1" } });
+    assert.equal(await version(), "v1");
+    await prisma.novel.update({ where: { id }, data: { directorVersion: null, narrativeForm: "short_story" } });
+    assert.equal(await version(), null);
+  });
+});
+
 test("long-form chapter catalog omits all chapter prose and single-chapter read/save preserves optimistic baseline", async () => {
   const novel = await prisma.novel.create({
     data: {
@@ -92,6 +108,7 @@ test("long-form chapter catalog omits all chapter prose and single-chapter read/
     const catalogBody = JSON.parse(catalogText);
     assert.equal(catalogBody.success, true);
     assert.equal(catalogBody.data.id, novel.id);
+    assert.equal(catalogBody.data.canEditChapters, true);
     assert.equal(catalogBody.data.directorVersion, "v2");
     assert.equal(catalogBody.data.estimatedChapterCount, 25);
     assert.equal(catalogBody.data.writtenChapterCount, 20);
@@ -178,6 +195,7 @@ test("chapter catalog and single-chapter read respect active manuscript unit sco
     const catalogText = await catalogRes.text();
     assert.doesNotMatch(catalogText, /MANUSCRIPT_ALPHA_PROSE|MANUSCRIPT_BETA_PROSE|ARCHIVED_PROSE_SECRET/);
     const catalog = JSON.parse(catalogText).data;
+    assert.equal(catalog.canEditChapters, false);
     assert.deepEqual(
       catalog.chapters.map((item) => ({ id: item.id, order: item.order, hasContent: item.hasContent })),
       [

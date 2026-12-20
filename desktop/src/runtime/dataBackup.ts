@@ -19,6 +19,18 @@ const PRECOMPRESSED_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gi
 const MAX_ZIP_ENTRIES = 10_000;
 const MAX_ZIP_UNCOMPRESSED_BYTES = 4 * 1024 * 1024 * 1024; // 4 GiB
 
+export class BackupLimitError extends Error {
+  constructor(readonly reason: "files" | "size") {
+    super(reason === "files" ? "Backup archive contains too many files."
+      : "Backup archive exceeds the ZIP size or maximum allowed uncompressed size.");
+  }
+}
+
+function checkBackupLimits(entries: number, uncompressedBytes: number): void {
+  if (entries > MAX_ZIP_ENTRIES) throw new BackupLimitError("files");
+  if (uncompressedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) throw new BackupLimitError("size");
+}
+
 type DatabaseRow = Record<string, unknown>;
 
 interface SqliteStatement {
@@ -194,18 +206,21 @@ function writeZipArchive(targetPath: string, entries: ZipWriteEntry[]): void {
   const fd = fs.openSync(targetPath, "w");
   const centralRecords: Buffer[] = [];
   let offset = 0;
+  let totalUncompressed = 0;
 
   try {
     for (const entry of entries) {
       const normalizedName = normalizeArchivePath(entry.name);
       const nameBytes = Buffer.from(normalizedName, "utf8");
       const rawData = entry.data ?? fs.readFileSync(entry.sourcePath!);
+      totalUncompressed += rawData.length;
+      checkBackupLimits(entries.length, totalUncompressed);
       const crc = computeCrc32(rawData);
       const method = entry.compress ? 8 : 0;
       const payload = entry.compress ? zlib.deflateRawSync(rawData, { level: 6 }) : rawData;
 
-      if (offset > 0xffffffff || rawData.length > 0xffffffff || payload.length > 0xffffffff) {
-        throw new Error("Backup archive exceeds standard 4 GiB ZIP limit.");
+      if (offset + 30 + nameBytes.length + payload.length >= 0xffffffff || rawData.length >= 0xffffffff) {
+        throw new BackupLimitError("size");
       }
 
       const localHeader = Buffer.alloc(30 + nameBytes.length);
@@ -222,9 +237,9 @@ function writeZipArchive(targetPath: string, entries: ZipWriteEntry[]): void {
       localHeader.writeUInt16LE(0, 28);
       nameBytes.copy(localHeader, 30);
 
-      fs.writeSync(fd, localHeader);
+      fs.writeFileSync(fd, localHeader);
       if (payload.length > 0) {
-        fs.writeSync(fd, payload);
+        fs.writeFileSync(fd, payload);
       }
 
       const central = Buffer.alloc(46 + nameBytes.length);
@@ -263,9 +278,9 @@ function writeZipArchive(targetPath: string, entries: ZipWriteEntry[]): void {
     eocd.writeUInt16LE(0, 20);
 
     if (centralBuffer.length > 0) {
-      fs.writeSync(fd, centralBuffer);
+      fs.writeFileSync(fd, centralBuffer);
     }
-    fs.writeSync(fd, eocd);
+    fs.writeFileSync(fd, eocd);
   } finally {
     fs.closeSync(fd);
   }
@@ -303,9 +318,7 @@ function parseZipCentralDirectory(fd: number, fileSize: number): ParsedZipEntry[
   if (totalEntries === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) {
     throw new Error("Unsupported ZIP64 archive format.");
   }
-  if (totalEntries > MAX_ZIP_ENTRIES) {
-    throw new Error(`Backup archive contains too many files (${totalEntries}).`);
-  }
+  checkBackupLimits(totalEntries, 0);
   if (centralOffset + centralSize > fileSize) {
     throw new Error("Backup archive directory is truncated or corrupted.");
   }
@@ -350,9 +363,7 @@ function parseZipCentralDirectory(fd: number, fileSize: number): ParsedZipEntry[
     }
 
     totalUncompressed += uncompressedSize;
-    if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
-      throw new Error("Backup archive exceeds maximum allowed uncompressed size.");
-    }
+    checkBackupLimits(totalEntries, totalUncompressed);
 
     entries.push({
       name: normalizedName,
@@ -550,7 +561,6 @@ export async function exportDesktopDataBackup(
   const normalizedTarget = path.resolve(targetZipPath.trim());
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ai-novel-backup-export-"));
   const tempDbPath = path.join(tempDir, DESKTOP_DATABASE_FILE_NAME);
-  const tempZipPath = path.join(tempDir, "backup.zip");
 
   try {
     // Use SQLite Online Backup API so WAL-mode writes are safely captured in a single consistent snapshot.
@@ -567,9 +577,12 @@ export async function exportDesktopDataBackup(
     }
 
     const dbBytes = fs.statSync(tempDbPath).size;
-    const dbSha256 = computeFileSha256(tempDbPath);
     const imageFiles = collectDirectoryFiles(resolveDesktopGeneratedImagesDir(appDataDir), "storage/generated-images");
     const dataStorageFiles = collectDirectoryFiles(resolveDesktopDataStorageDir(appDataDir), "data/storage");
+    const assets = [...dataStorageFiles, ...imageFiles];
+    const bytesBeforeManifest = assets.reduce((sum, file) => sum + file.size, dbBytes);
+    checkBackupLimits(assets.length + 2, bytesBeforeManifest);
+    const dbSha256 = computeFileSha256(tempDbPath);
     const exportedAt = new Date().toISOString();
 
     const manifest: DesktopDataBackupManifest = {
@@ -591,10 +604,12 @@ export async function exportDesktopDataBackup(
       },
     };
 
+    const manifestData = Buffer.from(JSON.stringify(manifest, null, 2), "utf8");
+    checkBackupLimits(assets.length + 2, bytesBeforeManifest + manifestData.length);
     const zipEntries: ZipWriteEntry[] = [
       {
         name: "manifest.json",
-        data: Buffer.from(JSON.stringify(manifest, null, 2), "utf8"),
+        data: manifestData,
         compress: true,
       },
       {
@@ -602,26 +617,25 @@ export async function exportDesktopDataBackup(
         sourcePath: tempDbPath,
         compress: true,
       },
-      ...dataStorageFiles.map((file) => ({
-        name: file.archiveName,
-        sourcePath: file.absolutePath,
-        compress: !PRECOMPRESSED_EXTENSIONS.has(path.extname(file.absolutePath).toLowerCase()),
-      })),
-      ...imageFiles.map((file) => ({
+      ...assets.map((file) => ({
         name: file.archiveName,
         sourcePath: file.absolutePath,
         compress: !PRECOMPRESSED_EXTENSIONS.has(path.extname(file.absolutePath).toLowerCase()),
       })),
     ];
 
-    writeZipArchive(tempZipPath, zipEntries);
-
+    // Validate on the target filesystem before replacing any existing backup.
     fs.mkdirSync(path.dirname(normalizedTarget), { recursive: true });
-    fs.copyFileSync(tempZipPath, normalizedTarget);
-
-    const archiveBytes = fs.statSync(normalizedTarget).size;
-    if (archiveBytes <= 0) {
-      throw new Error("Backup archive file is empty after writing.");
+    const stagingDir = fs.mkdtempSync(path.join(path.dirname(normalizedTarget), ".novel-backup-"));
+    const tempZipPath = path.join(stagingDir, "backup.zip");
+    let archiveBytes: number;
+    try {
+      writeZipArchive(tempZipPath, zipEntries);
+      archiveBytes = inspectDesktopDataBackup(tempZipPath).archiveBytes;
+      fs.renameSync(tempZipPath, normalizedTarget);
+    } finally {
+      fs.rmSync(tempZipPath, { force: true });
+      fs.rmdirSync(stagingDir);
     }
 
     appendDesktopLog(

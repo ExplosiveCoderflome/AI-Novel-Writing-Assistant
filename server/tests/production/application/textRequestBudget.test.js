@@ -11,6 +11,7 @@ function fixture() {
     '../../platform/llm/diagnostics/StructuredDiagnosticStore': { recordStructuredBusinessFailure: async () => {}, finishStructuredDiagnostic: async () => {} },
     '../../platform/llm/diagnostics/structuredEvidence': {},
     '../../platform/llm/retries': budget,
+    '../../services/novel/runtime/chapterContextDeliveryReceipt': { recordChapterContextDeliveryReceipt: async () => {} },
     '@langchain/core/messages': { HumanMessage: class { constructor(content) { this.content = content; } } },
     '../../llm/factory': { getResolvedLLMClientOptionsFromInstance: () => ({provider:'openai',model:'fixture',maxTokens:6000}), getLLM: async () => { events.push('factory'); return { stream: async () => {
       events.push('stream'); return { async *[Symbol.asyncIterator]() { yield { content: '正文' }; } };

@@ -42,6 +42,8 @@ import {
   digestActiveVolumeVersionContent,
   hashSnapshotFieldValue,
   recordRestoreConfirmationManifest,
+  rejectRestoreDrift,
+  validateConfirmedRestoreTargets,
   verifyAndConsumeLiveRestoreManifest,
 } from "./snapshotRestoreManifest";
 
@@ -546,6 +548,13 @@ export async function executeGuardedSnapshotRestore(params: {
       { uiMessage: { key: "serviceErrors:previewTheChangesAndConfirmTheListBeforeRestoringA" }, code: "SNAPSHOT_RESTORE_MANIFEST_REQUIRED" },
     );
   }
+  const loadLatestPreview = () => previewRestoreFromSnapshot(novelId, snapshotId, {
+    preserveManualLocked,
+    restoreVolumePlan,
+    forceRestoreVolumePlan,
+    skipUnchanged,
+    selectedChapterIds: options.selectedChapterIds,
+  });
   if (confirmationManifest) {
     await verifyAndConsumeLiveRestoreManifest({
       manifest: confirmationManifest,
@@ -560,13 +569,7 @@ export async function executeGuardedSnapshotRestore(params: {
         skipUnchanged,
         selectedChapterIds: Array.isArray(options.selectedChapterIds) ? options.selectedChapterIds : null,
       },
-      loadLatestPreview: () => previewRestoreFromSnapshot(novelId, snapshotId, {
-        preserveManualLocked,
-        restoreVolumePlan,
-        forceRestoreVolumePlan,
-        skipUnchanged,
-        selectedChapterIds: options.selectedChapterIds,
-      }),
+      loadLatestPreview,
     });
   }
 
@@ -613,12 +616,26 @@ export async function executeGuardedSnapshotRestore(params: {
       ? prisma.volumePlanVersion.findFirst({
         where: { novelId, status: "active" },
         orderBy: [{ version: "desc" }],
-        select: { id: true, version: true },
+        select: { id: true, version: true, contentJson: true },
       })
       : Promise.resolve(null),
   ]);
   if (!currentNovel) {
     throw new AppError("Novel not found.", 404, { uiMessage: { key: "serviceErrors:novelNotFound" } });
+  }
+
+  if (confirmationManifest) {
+    await rejectRestoreDrift(validateConfirmedRestoreTargets({
+      manifest: confirmationManifest,
+      liveOutline: currentNovel.outline,
+      liveStructuredOutline: currentNovel.structuredOutline,
+      liveActiveVolumeVersionId: currentActiveVersion?.id ?? null,
+      liveVolumeContentDigest: digestActiveVolumeVersionContent(currentActiveVersion?.contentJson),
+      liveChapters: currentNovel.chapters.map((chapter) => ({
+        ...chapter,
+        provenance: resolveChapterAuthorProvenance(chapter),
+      })),
+    }), loadLatestPreview);
   }
 
   const backedUpSnapshot = backupRow

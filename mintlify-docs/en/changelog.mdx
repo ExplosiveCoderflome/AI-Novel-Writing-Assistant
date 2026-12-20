@@ -12,6 +12,13 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2026-12-13" description="v0.9.4">
+
+- Fixed an issue in Conversational Book Opening where long AI-generated reference carryover summaries, positioning notes, or quick-reply suggestions failed post-generation validation, discarded the completed brief, and kept burning tokens on retries: fields are now smoothly clamped to their schema limits before saving so the turn completes and persists reliably.
+- Improved error reporting for failed Conversational Book Opening turns by recording and displaying the concrete failure reason once in the conversation instead of showing a generic fallback twice.
+
+</Update>
+
 <Update label="2026-12-12" description="v0.9.3">
 
 - Upgraded the Book Analysis to Imitation / Continuation workflow with goal-oriented presets (Adaptation Prep and Continuation Prep), long-book chapter-range recommendations, one-click missing-section backfill inside the reference-book opening modal, source-coverage awareness, and structured carryover of source proper nouns, opening three-chapter structure, ending character states, and unresolved threads.

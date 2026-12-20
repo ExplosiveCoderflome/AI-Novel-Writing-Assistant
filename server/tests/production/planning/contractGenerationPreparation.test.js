@@ -7,7 +7,9 @@ function readyFixture(){const f=fixture();f.workspace.beatSheets=[{volumeId:'vol
 test('single chapter generation prepares full native input without invoking models or repairing workspace rows',async()=>{
  const f=readyFixture(),reads=[];
  const db={novel:{findUnique:async()=>({title:'测试',estimatedChapterCount:8,characters:[],primaryStoryMode:null,secondaryStoryMode:null})},
-   chapter:{findFirst:async()=>{reads.push('previous');return {id:'previous',order:1,title:'前章',content:'完整前文。纸条来自旧钟。'};}},
+   chapter:{findMany:async({where,orderBy})=>{
+     assert.equal(where.novelId,'novel-1');assert.deepEqual(where.order,{lt:2});assert.deepEqual(orderBy,{order:'desc'});
+     reads.push('previous');return [{id:'previous',order:1,title:'前章',content:'完整前文。纸条来自旧钟。'}];}},
    chapterSummary:{findFirst:async()=>({summary:'前章摘要'})},chapterArtifactSyncCheckpoint:{findFirst:async()=>null}};
  f.workspace.volumes[0].chapters[0].chapterOrder=2;
  const prepared=await api.prepareChapterContractGeneration({novelId:'novel-1',workspace:f.workspace,

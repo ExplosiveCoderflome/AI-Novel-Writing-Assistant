@@ -28,13 +28,77 @@ const { CHAPTER_ARTIFACT_BOUNDARY_TYPE } = require("../../dist/services/novel/ru
 const { filterFreshChapterSummaries } = require("../../dist/services/novel/runtime/artifactSync/chapterSummaryFreshness");
 const { findRecentNonEmptyChapters } = require("../../dist/services/novel/runtime/nonEmptyChapterQuery");
 const { listPendingPostRestoreFollowUps } = require("../../dist/services/novel/snapshot/snapshotPostRestoreFollowUp");
+const { rejectRestoreDrift } = require("../../dist/services/novel/snapshot/snapshotRestoreManifest");
 const { CharacterDialogueService } = require("../../dist/services/novel/characterDialogue/CharacterDialogueService");
 const { readChapterChangeReport, buildChapterChangeReport } = require("../../dist/app/director/workspace/chapterChangeReport");
 const { readDirectorBookHistory, buildDirectorBookHistory } = require("../../dist/app/director/workspace/bookHistory");
 const { seedBookWithVolumes } = require("./issue415VolumeFixture.cjs");
+const { NovelVolumeService } = require("../../dist/services/novel/volume/NovelVolumeService");
 
 test.after(async () => {
   await prisma.$disconnect();
+});
+
+test("restore rechecks confirmed targets after backup, before writing even an unrelated outline", async (t) => {
+  for (const field of ["content", "title", "lock", "outline", "structuredOutline", "volumes"]) {
+    await t.test(field, async () => {
+      const app = new DefaultNovelApplicationServices();
+      const { novel, chapters } = await seedBookWithVolumes("backup-race-" + field);
+      const novelId = novel.id;
+      const where = { id: chapters[0].id };
+      const volumes = new NovelVolumeService();
+      const readVolumes = () => volumes.getVolumes(novelId, { hydrateCanonical: false });
+      const snap = await app.createNovelSnapshot(novelId, "manual", "base");
+      const store = new ManualChapterStore();
+      await store.updateChapter(novelId, where.id, { content: "预览中的正文。" });
+      await prisma.novel.update({
+        where: { id: novelId }, data: { outline: "预览中的大纲", structuredOutline: "预览中的结构" },
+      });
+      const options = { preserveManualLocked: true, restoreVolumePlan: field === "volumes" };
+      const { confirmationManifest } = await app.previewRestoreFromSnapshot(novelId, snap.id, options);
+      assert.equal(confirmationManifest.targets[0].chapterId, where.id);
+      assert.equal(confirmationManifest.plannedVolumePlanApply, options.restoreVolumePlan);
+      const original = app.createNovelSnapshot.bind(app);
+      let backupId;
+      app.createNovelSnapshot = async (...args) => {
+        if (field === "volumes") {
+          const doc = await readVolumes();
+          doc.volumes[0].title = "并发修改卷名";
+          await volumes.updateVolumes(novelId, { volumes: doc.volumes, syncToChapterExecution: false });
+        } else if (field === "outline" || field === "structuredOutline") {
+          await prisma.novel.update({ where: { id: novelId }, data: { [field]: "另一个窗口的新大纲" } });
+        } else if (field === "lock") {
+          await prisma.chapter.update({ where, data: { authorProvenance: "human_locked" } });
+        } else {
+          await store.updateChapter(novelId, where.id, { [field]: "另一个窗口的新稿" });
+        }
+        const backup = await original(...args);
+        backupId = backup.id;
+        return backup;
+      };
+      const restore = () => app.restoreFromSnapshot(novelId, snap.id, {
+        ...options, requireConfirmationManifest: true, confirmationManifest,
+      });
+      await assert.rejects(restore, (error) => {
+        assert.equal(error.statusCode, 409);
+        assert.equal(error.details.code, "SNAPSHOT_RESTORE_PREVIEW_STALE");
+        assert.ok(error.details.driftDetails.length > 0);
+        assert.ok(error.details.latestPreview.confirmationManifest.previewId);
+        return true;
+      });
+      assert.ok(backupId);
+      const current = await prisma.chapter.findUniqueOrThrow({ where });
+      assert.equal(current.content, field === "content" ? "另一个窗口的新稿" : "预览中的正文。");
+      assert.equal((await app.getChapterSnapshot(novelId, where.id, backupId)).content, current.content);
+      if (field === "title") assert.equal(current.title, "另一个窗口的新稿");
+      if (field === "lock") assert.equal(current.authorProvenance, "human_locked");
+      const book = await prisma.novel.findUniqueOrThrow({ where: { id: novelId } });
+      assert.equal(book.outline, field === "outline" ? "另一个窗口的新大纲" : "预览中的大纲");
+      assert.equal(book.structuredOutline, field === "structuredOutline" ? "另一个窗口的新大纲" : "预览中的结构");
+      if (field === "volumes") assert.equal((await readVolumes()).volumes[0].title, "并发修改卷名");
+      await assert.rejects(restore, (error) => error.details?.code === "SNAPSHOT_RESTORE_MANIFEST_REPLAYED");
+    });
+  }
 });
 
 test("BUG-01: snapshot restore enforces preview confirmation manifest across all 5 timing scenarios, option drifts, and replays", async () => {
@@ -462,6 +526,48 @@ test("BUG-03: restored chapter suppresses stale recap during syncing/failure and
   assert.equal(freshAfterComplete.some((s) => s.summary === "林晚在茶馆平静核对账目。"), true);
 });
 
+test("dialogue progress, expiry and context share the active manuscript order and stop on read errors", async () => {
+  const { id: novelId } = await prisma.novel.create({ data: { title: "工作稿影响范围" } });
+  const project = await prisma.manuscriptProject.create({ data: { novelId, status: "active" } });
+  for (const [order, status] of [[-1, "inactive"], [6, "active"], [10, "archived"]]) {
+    const chapter = await prisma.chapter.create({ data: { novelId, order, title: status, content: "prose-" + status } });
+    await prisma.manuscriptUnit.create({ data: {
+      projectId: project.id, chapterId: chapter.id, originalTitle: status, displayOrder: order, status,
+    } });
+  }
+  const { id: characterId } = await prisma.character.create({ data: { novelId, name: "林晚", role: "主角" } });
+  const influence = await prisma.characterDialogueInfluence.create({ data: {
+    novelId, characterId, status: "active", summary: "试探", behaviorGuidance: "谨慎询问",
+    targetStartChapterOrder: 2, targetEndChapterOrder: 4,
+  } });
+  const service = new CharacterDialogueService();
+  const readStatus = async () => (await prisma.characterDialogueInfluence.findUniqueOrThrow({ where: { id: influence.id } })).status;
+  const list = () => service.listCharacterInfluences(novelId, characterId);
+  const context = () => service.loadPromptContext(novelId, characterId, []);
+  assert.equal((await list())[0].status, "active");
+  assert.equal(await readStatus(), "active");
+  const scope = await service.checkInfluenceScope(novelId, characterId, "new-session");
+  assert.equal(scope.latestCompletedChapterOrder, 1);
+  assert.equal(scope.targetStartChapterOrder, 2);
+  assert.equal(scope.targetEndChapterOrder, 4);
+  const { recentEvents } = await context();
+  assert.match(recentEvents, /第1章.*prose-active/);
+  assert.doesNotMatch(recentEvents, /inactive|archived/);
+
+  const original = prisma.manuscriptUnit.findMany;
+  prisma.manuscriptUnit.findMany = async () => { throw new Error("directory read failed"); };
+  try {
+    await assert.rejects(context, /directory read failed/);
+    await assert.rejects(list, /directory read failed/);
+    assert.equal(await readStatus(), "active");
+  } finally {
+    prisma.manuscriptUnit.findMany = original;
+  }
+  await prisma.manuscriptUnit.updateMany({ where: { projectId: project.id, status: "active" }, data: { status: "inactive" } });
+  assert.equal((await context()).recentEvents, "");
+  assert.equal((await list())[0].status, "active");
+});
+
 test("BUG-04: character dialogue and next-chapter queries ignore empty/whitespace/null and 100 trailing placeholder chapters", async () => {
   const { novel, chapters } = await seedBookWithVolumes("bug04-empty-trailing");
   await prisma.chapter.update({ where: { id: chapters[0].id }, data: { content: "第一章正文：初入山门。" } });
@@ -643,6 +749,37 @@ async function withSnapshotRoutesServer(novelService, run) {
     await once(server, "close");
   }
 }
+
+test("restore keeps the HTTP 409 conflict and its details when refreshing the preview fails", async (t) => {
+  const drift = {
+    code: "SNAPSHOT_RESTORE_PREVIEW_STALE",
+    reason: "书稿已变化，请重新预览。",
+    details: ["第一章的正文已修改。"],
+  };
+  const previewError = new Error("internal preview query failed");
+  const warn = t.mock.method(console, "warn", () => {});
+  const loadPreview = t.mock.fn(async () => { throw previewError; });
+  await rejectRestoreDrift(null, loadPreview);
+  assert.equal(loadPreview.mock.callCount(), 0);
+  await withSnapshotRoutesServer({
+    restoreFromSnapshot: () => rejectRestoreDrift(drift, loadPreview),
+  }, async (base) => {
+    const response = await fetch(`${base}/api/novels/book/snapshots/restore`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ snapshotId: "before-edit" }),
+    });
+    const body = await response.json();
+    assert.equal(response.status, 409);
+    assert.equal(body.success, false);
+    assert.equal(body.code, drift.code);
+    assert.deepEqual(body.driftDetails, drift.details);
+    assert.equal(Object.hasOwn(body, "latestPreview"), false);
+    assert.ok(!JSON.stringify(body).includes(previewError.message));
+  });
+  assert.equal(loadPreview.mock.callCount(), 1);
+  assert.ok(warn.mock.calls.some(({ arguments: args }) => args[1]?.error === previewError));
+});
 
 test("PR #420 review: HTTP 409 restore responses preserve code, driftDetails, and latestPreview, and pending follow-ups are queryable via HTTP & NovelService facade", async () => {
   const facade = new NovelService(new DefaultNovelApplicationServices());

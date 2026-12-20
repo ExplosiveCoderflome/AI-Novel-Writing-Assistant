@@ -26,6 +26,8 @@ test('V2 summary and fact writes consume AI deltas rather than rerunning legacy 
   }):{};
   const {ChapterArtifactDeltaService}=loadRuntimeSource('ChapterArtifactDeltaService.ts',{
     '@ai-novel/shared/characters':require('@ai-novel/shared/characters'),
+    '../characterDialogue/influenceMetadata': require('../../dist/services/novel/characterDialogue/influenceMetadata'),
+    '../writeGuard': require('../../dist/services/novel/writeGuard'),
     '../characters/forwardAdjustments/chapterFields':{},
     '../characters/appearances':{characterAppearanceService:{applyFinalChapter:async()=>{throw Error('fact writing must not write appearances');}}},
     '../../../db/prisma':{prisma},'../../../prompting/core/promptRunner':{},
@@ -94,6 +96,8 @@ test('notify failures do not block V2 summary and fact persistence',async()=>{
   });
   const {ChapterArtifactDeltaService}=loadRuntimeSource('ChapterArtifactDeltaService.ts',{
     '@ai-novel/shared/characters':require('@ai-novel/shared/characters'),
+    '../characterDialogue/influenceMetadata': require('../../dist/services/novel/characterDialogue/influenceMetadata'),
+    '../writeGuard': require('../../dist/services/novel/writeGuard'),
     '../characters/forwardAdjustments/chapterFields':{},
     '../characters/appearances':{characterAppearanceService:{applyFinalChapter:async()=>{throw Error('fact writing must not write appearances');}}},
     '../../../db/prisma':{prisma},'../../../prompting/core/promptRunner':{},

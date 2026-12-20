@@ -77,6 +77,12 @@ function modelReply({ asset, promptInput: input, contextBlocks, options }) {
         powerSystemMode: "none",
         powerSystemReason: "现实题材",
       };
+    case "novel.director.direction_contrast_audit":
+      return {
+        distinctEnough: true, mergeableIntoOneBook: false,
+        overlapSummary: "两案同在老街，一案离街追查旧表，一案留下保住街坊。",
+        mutualExclusionAxis: "离开追查与留下守店", regenerateTarget: "none", rewriteInstruction: "",
+      };
     case "novel.director.direction_pair":
       return {
         A: { choice: "追查旧表", engine: "沿着收据寻人" },

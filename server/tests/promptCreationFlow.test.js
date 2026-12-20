@@ -9,6 +9,12 @@ const { creationTemplateInputs } = require("../dist/prompting/workbench/creation
 
 test("every creative flow station resolves its connections and reads all official messages without a book", () => {
   assert.equal(stages.length, 5);
+  const opening = stages.find(stage => stage.id === "opening");
+  const auditIndex = opening.main.findIndex(step => step.id === "direction-audit");
+  assert.equal(opening.main[auditIndex - 1].id, "directions");
+  assert.equal(opening.main[auditIndex].templates[0][0], "novel.director.direction_contrast_audit");
+  assert.equal(opening.main[auditIndex + 1].id, "candidates");
+  assert.equal(opening.branches.find(branch => branch.steps.some(step => step.id === "new-directions")).join, "direction-audit");
   const steps = stages.flatMap(stageSteps);
   const ids = new Set(steps.map(step => step.id));
   assert.equal(ids.size, steps.length);

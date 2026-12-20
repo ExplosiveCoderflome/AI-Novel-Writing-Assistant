@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError, getLocale, setLocale } from "../src/i18n/index.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -10,6 +11,7 @@ function loadComicUrls(apiBaseUrl, apiClient = {}) {
   const exports = {};
   new Function("require", "exports", outputText)(name => {
     if (name === "@/lib/constants") return { versionedAssetUrl: (path, version) => versionedAssetUrl(path, version, apiBaseUrl) };
+    if (name === "../i18n/index.ts") return { authorFeedback, createUiMessageError };
     if (name === "./client") return { apiClient };
     throw new Error(`Unexpected comic dependency: ${name}`);
   }, exports);
@@ -36,17 +38,10 @@ test("every comic image builder respects the desktop API origin and web proxy", 
   }
 });
 
-test("comic exports download through the configured API and bundle multiple slices", async () => {
+test("comic exports download through the configured API and bundle multiple slices", async (t) => {
   const requests = [];
   const blob = new Blob(["image bytes"]);
-  const source = fs.readFileSync(new URL("../src/api/comic.ts", import.meta.url), "utf8");
-  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
-  const exports = {};
-  new Function("require", "exports", outputText)(name => {
-    if (name === "@/lib/constants") return { versionedAssetUrl };
-    if (name === "./client") return { apiClient: { get: async (...args) => { requests.push(args); return { data: blob }; } } };
-    throw new Error(`Unexpected dependency: ${name}`);
-  }, exports);
+  const exports = loadComicUrls("/api", { get: async (...args) => { requests.push(args); return { data: blob }; } });
   const single = await exports.downloadComicExport({ jobId: "job", artifacts: [{ url: "/api/comic/export-jobs/job/artifacts/episode-1.png" }] });
   assert.equal(single.blob, blob);
   assert.equal(single.fileName, "episode-1.png");
@@ -54,6 +49,11 @@ test("comic exports download through the configured API and bundle multiple slic
   const multiple = await exports.downloadComicExport({ jobId: "job", artifacts: [{ url: "slice-001.png" }, { url: "slice-002.png" }] });
   assert.equal(multiple.fileName, "comic-job.zip");
   assert.deepEqual(requests[1], ["/comic/export-jobs/job/archive", { responseType: "blob" }]);
+  const previous = getLocale();
+  t.after(() => setLocale(previous));
+  await setLocale("zh-CN");
+  await assert.rejects(exports.downloadComicExport({ jobId: "job", artifacts: [] }), /没有可导出的文件/);
+  await setLocale("en");
   await assert.rejects(exports.downloadComicExport({ jobId: "job", artifacts: [] }), /no files/);
 });
 

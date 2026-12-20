@@ -1,3 +1,4 @@
+import { authorFeedback, createUiMessageError } from '../src/i18n/index.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -70,6 +71,7 @@ function harness(initialFetchMode = 'stream') {
     }).outputText;
     const exports = {};
     const imports = {
+      '../../i18n/index.ts': { authorFeedback, createUiMessageError },
       react: {
         useEffect: fn => effects.push(fn), useMemo: fn => fn(), useRef: value => ({ current: value }),
         useState: value => {

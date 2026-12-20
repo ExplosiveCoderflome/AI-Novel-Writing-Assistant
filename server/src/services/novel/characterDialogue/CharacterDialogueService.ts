@@ -26,7 +26,7 @@ import {
   type StoredInfluenceEvidenceMetadata,
 } from "./influenceMetadata";
 import { findRecentNonEmptyChapters } from "../runtime/nonEmptyChapterQuery";
-import { checkCharacterDialogueInfluenceScope } from "./influenceScope";
+import { checkCharacterDialogueInfluenceScope, readInfluenceProgress } from "./influenceScope";
 import {
   buildCharacterVoiceContextBlock,
   extractAttributedVoiceQuotesFromEvidence,
@@ -663,7 +663,7 @@ export class CharacterDialogueService {
     sessionId: string,
     input: { influenceId?: string; targetStartChapterOrder?: number; targetEndChapterOrder?: number } = {},
   ): Promise<CharacterDialogueInfluenceScopeCheck> {
-    await this.expireEndedInfluences(novelId, characterId);
+    const progress = await this.expireEndedInfluences(novelId, characterId);
     const draft = input.influenceId
       ? await prisma.characterDialogueInfluence.findFirst({
           where: { id: input.influenceId, novelId, characterId, sessionId },
@@ -672,13 +672,14 @@ export class CharacterDialogueService {
           where: { novelId, characterId, sessionId, status: { in: ["draft", "active"] } },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         });
-    const fallbackWindow = await this.resolveInfluenceWindow(novelId);
+    const fallbackWindow = await this.resolveInfluenceWindow(novelId, progress);
     const start = input.targetStartChapterOrder ?? draft?.targetStartChapterOrder ?? fallbackWindow.start;
     const end = input.targetEndChapterOrder ?? draft?.targetEndChapterOrder ?? Math.max(start, fallbackWindow.end);
     if (start < 1 || end < start || end - start > 10) {
       throw new AppError("生效章节范围需为正整数，且跨度不超过 10 章。", 400, { uiMessage: { key: "serviceErrors:usePositiveWholeChapterNumbersAndARangeOfUp" } });
     }
     return checkCharacterDialogueInfluenceScope({
+      progress,
       novelId,
       characterId,
       targetStartChapterOrder: start,
@@ -695,7 +696,7 @@ export class CharacterDialogueService {
     sessionId: string,
     input: CharacterDialogueInfluenceActivateInput = {},
   ): Promise<CharacterDialogueInfluence> {
-    await this.expireEndedInfluences(novelId, characterId);
+    const progress = await this.expireEndedInfluences(novelId, characterId);
     const draft = input.influenceId
       ? await prisma.characterDialogueInfluence.findFirst({
           where: { id: input.influenceId, novelId, characterId, sessionId },
@@ -727,6 +728,7 @@ export class CharacterDialogueService {
       throw new AppError("生效章节范围需为正整数，且跨度不超过 10 章。", 400, { uiMessage: { key: "serviceErrors:usePositiveWholeChapterNumbersAndARangeOfUp" } });
     }
     const scopeCheck = await checkCharacterDialogueInfluenceScope({
+      progress,
       novelId,
       characterId,
       targetStartChapterOrder: start,
@@ -999,26 +1001,11 @@ export class CharacterDialogueService {
     });
   }
 
-  private async resolveLatestWrittenOrder(novelId: string): Promise<number> {
-    const chapters = await prisma.chapter.findMany({
-      where: { novelId },
-      orderBy: { order: "desc" },
-      select: { order: true, chapterStatus: true, generationState: true, content: true },
-    });
-    const latest = chapters.find(
-      (chapter) =>
-        chapter.chapterStatus === "completed"
-        || chapter.generationState === "approved"
-        || chapter.generationState === "published"
-        || Boolean(chapter.content?.trim()),
-    );
-    return latest?.order ?? 0;
-  }
-
-  private async expireEndedInfluences(novelId: string, characterId: string): Promise<void> {
-    const latestWrittenOrder = await this.resolveLatestWrittenOrder(novelId);
+  private async expireEndedInfluences(novelId: string, characterId: string) {
+    const progress = await readInfluenceProgress(novelId);
+    const { latestWrittenOrder } = progress;
     if (latestWrittenOrder <= 0) {
-      return;
+      return progress;
     }
     await prisma.characterDialogueInfluence.updateMany({
       where: {
@@ -1029,10 +1016,11 @@ export class CharacterDialogueService {
       },
       data: { status: "expired" },
     });
+    return progress;
   }
 
-  private async resolveInfluenceWindow(novelId: string): Promise<{ start: number; end: number }> {
-    const latestWrittenOrder = await this.resolveLatestWrittenOrder(novelId);
+  private async resolveInfluenceWindow(novelId: string, progress?: { latestWrittenOrder: number }) {
+    const { latestWrittenOrder } = progress ?? await readInfluenceProgress(novelId);
     const start = Math.max(latestWrittenOrder + 1, 1);
     return { start, end: start + 2 };
   }

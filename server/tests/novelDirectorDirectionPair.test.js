@@ -117,6 +117,17 @@ test("首轮和换一批先定方向，展开时按键对应并保留书名重�
       .map(message => message.content).join("\n");
   }
   const planningCall = t.mock.method(runner, "runStructuredPrompt", async call => {
+    const audit = getRegisteredPromptAsset("novel.director.direction_contrast_audit", "v1");
+    if (call.asset === audit) {
+      calls.push("audit");
+      const prompt = await render(call);
+      assert.ok(prompt.includes(directions.A.choice) && prompt.includes(directions.B.choice));
+      return { output: audit.outputSchema.parse({
+        distinctEnough: true, mergeableIntoOneBook: false,
+        overlapSummary: "一案冒名取证，另一案转移活人。", mutualExclusionAxis: "潜伏查账与公开救人",
+        regenerateTarget: "none", rewriteInstruction: "",
+      }) };
+    }
     calls.push("plan");
     assert.equal(call.asset, plan);
     const prompt = await render(call);
@@ -138,7 +149,7 @@ test("首轮和换一批先定方向，展开时按键对应并保留书名重�
   const service = new NovelDirectorCandidateStageService({});
   const first = await service.generateCandidates({ idea });
   const next = await service.refineCandidates({ idea, previousBatches: [first.batch], presets: ["stronger_conflict"], feedback });
-  assert.deepEqual(calls, ["plan", "expand", "plan", "expand"]);
+  assert.deepEqual(calls, ["plan", "audit", "expand", "plan", "audit", "expand"]);
   assert.equal(next.batch.round, 2);
   for (const batch of [first.batch, next.batch]) {
     assert.deepEqual(batch.candidates.map(c => [c.workingTitle, c.plannedDirection]), [

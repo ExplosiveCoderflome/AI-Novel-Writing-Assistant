@@ -3,6 +3,7 @@ import type { NovelChapterCatalog, NovelChapterCatalogItem } from "@ai-novel/sha
 import { prisma } from "../../db/prisma";
 import { buildSqlTrimmedLengthExpr } from "../../db/sqlWhitespace";
 import { AppError } from "../../middleware/errorHandler";
+import { resolveCatalogDirectorVersions } from "./catalog";
 
 function toIsoString(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : String(value);
@@ -40,6 +41,7 @@ export async function getNovelChapterCatalog(novelId: string): Promise<NovelChap
       id: true,
       title: true,
       directorVersion: true,
+      narrativeForm: true,
       estimatedChapterCount: true,
       manuscriptProject: { select: { id: true } },
     },
@@ -121,7 +123,8 @@ export async function getNovelChapterCatalog(novelId: string): Promise<NovelChap
   return {
     id: novel.id,
     title: novel.title,
-    directorVersion: novel.directorVersion === "v2" ? "v2" : "v1",
+    directorVersion: (await resolveCatalogDirectorVersions([novel])).get(novel.id) ?? null,
+    canEditChapters: !novel.manuscriptProject,
     estimatedChapterCount: novel.estimatedChapterCount ?? null,
     writtenChapterCount: chapters.filter((item) => item.hasContent).length,
     chapters,

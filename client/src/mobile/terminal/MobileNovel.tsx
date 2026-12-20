@@ -106,7 +106,11 @@ export function MobileNovel({ novelId, chapterId }: { novelId: string; chapterId
       {catalogQuery.isError || (chapterQuery.isError && Boolean(chapter)) ? (
         <p role="status" className="text-sm text-muted-foreground">{uiI18n.t("staleNovelNotice", { ns: "mobile" })}</p>
       ) : null}
-      <MobileTaskPanel novelId={novelId} version={catalog.directorVersion ?? "v1"} />
+      {!catalog.canEditChapters ? (
+        <p className="text-sm text-muted-foreground">{uiI18n.t("revisionReadOnly", { ns: "mobile" })}</p>
+      ) : catalog.directorVersion ? (
+        <MobileTaskPanel novelId={novelId} version={catalog.directorVersion} />
+      ) : null}
       <label className="block space-y-2 text-sm">
         <span>{uiI18n.t("chapterListAndStatus", { ns: "mobile" })}</span>
         <select
@@ -134,7 +138,7 @@ export function MobileNovel({ novelId, chapterId }: { novelId: string; chapterId
         <>
           {chapterNavigation}
           {chapter ? (
-            <MobileChapter key={chapter.id} novelId={novelId} chapter={chapter} />
+            <MobileChapter key={chapter.id} novelId={novelId} chapter={chapter} canEdit={catalog.canEditChapters} />
           ) : chapterQuery.isError ? (
             <div role="alert" className="space-y-2 border-t pt-5">
               <p>{uiI18n.t("chapterLoadFailed", { ns: "mobile" })}</p>

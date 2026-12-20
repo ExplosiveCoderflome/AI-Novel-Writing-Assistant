@@ -48,15 +48,28 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 ## What's new
 
-### 2026-12-15
+### 2026-12-20
+
+#### New
+
+- Characters without a custom portrait now have a default line drawing in the relationship graph.
+
+#### Improvements
+
+- The Prompt Workbench now shows how the Director compares the protagonist’s goals, the cost of each choice, and where the story leads, including when you request another pair of directions.
+- Confirm a batch of chapters directly in the Director workspace. Jump to a chapter, review the batch, or ask the editing assistant to revise a passage.
+- Read one chapter at a time on your phone. The current tab remembers your place in each chapter and shows when an edit has been saved.
+- The editing assistant can connect new characters to the existing cast and take you to the passage you want to rewrite.
 
 #### Fixes
 
-- Fixed version restore potentially exceeding the previewed scope: confirming a restore now strictly checks the chapter range, prose versions, lock states, outline, and volume options seen in the preview; if unconfirmed chapter content is added or changed after previewing, the restore is aborted and the latest differences are refreshed, and resubmitting the same confirmation can no longer cause a second rollback.
-- Fixed the page giving no indication when chapter-material organization or character-voice verification failed to register after a version restore: restore results now report prose restoration and follow-up organization separately, failures are shown directly on the version-history page, and a one-click safe retry is available without duplicate edits or duplicate billing.
-- Fixed "This chapter's changes" still presenting withdrawn plot as the current recap after prose was rolled back to an older version, and stale plot summaries potentially carrying into the next chapter: until the new version's material organization completes, the old recap and expired summaries are no longer reused.
-- Fixed "Chat with characters" and later chapter-writing context losing recently written prose when blank or placeholder chapters sit at the end of a work: sampling now automatically skips empty and whitespace-only placeholder chapters and keeps the most recently written content.
-- Fixed version snapshots counting blank chapters as written prose, and the snapshot list, creation history, and restore preview describing the saved scope inconsistently: chapter entry counts and chapters-with-prose counts are now distinguished uniformly, with volume planning, verification-only world-setting summaries, and excluded items labeled accurately.
+- Older books now show the correct Director tasks on mobile. You can read imported manuscripts and copy unsaved drafts on your phone. Use Manuscript Revision on your computer to edit the text.
+- Character suggestions now follow the active manuscript order. Archived and inactive chapters no longer cause suggestions to expire early or appear in dialogue when the chapter list fails to load.
+- If another window edits a chapter, outline, or volume plan during a restore, the app keeps the new work and warns you about the conflict. If the latest preview fails to load, you cannot confirm the restore using the old preview.
+- Desktop backups now check file counts and sizes and verify the archive before replacing an existing backup.
+- Long short-story revisions now use the amount of text being changed to set the output allowance. An automatic request can retry once with a higher limit when the model reports truncation.
+- Chapter updates now distinguish pending work from completed work. Confirming a character after a manual edit keeps a paused Director run paused.
+- Focused review now highlights only matching evidence. The workspace keeps your new selection when you move to another passage.
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
@@ -96,6 +109,8 @@ Thanks to the following sponsors for supporting this project:
 The **Creative Hub** also provides conversational creative guidance, planning, and tool calls to help you find your next step. Comics and short drama work best once the novel's main line, characters, and chapters are clear. [About the Creative Hub](./docs/public/modules/creative-hub.md)
 
 ## The author stays in control
+
+> The capabilities below have landed on the beta branch and will ship with the next stable release.
 
 However fast the AI writes, it does not get to decide for you. This release turns "author edits are never silently overwritten, and dangerous operations explain themselves first" into hard rules:
 
@@ -468,7 +483,7 @@ The V2 kernel lives in `server/src/modules/director/`, with business capabilitie
 
 ## Related projects
 
-- [Ani Book Skill](https://github.com/ExplosiveCoderflome/ani-book-skill): a long-form Chinese novel production Skill for Codex. If you prefer working inside a coding tool, you can hand book creation, book analysis, planning, prose, and revision to Codex following the Skill workflow, with artifacts saved as local Markdown / YAML files you can read, edit, and back up directly.
+- [Ani Book Skill](https://github.com/ExplosiveCoderflome/ani-book-skill): a portable Agent Skill for long-form fiction in English and Chinese (Codex, Claude Code, Gemini CLI and other Agent Skills clients). If you prefer working inside a coding tool, you can hand book creation, half-written manuscript takeover, book analysis, planning, prose, and revision to your assistant following the Skill workflow — tracing plot evidence against source lines and checking continuity while originals stay untouched — with artifacts saved as local Markdown / YAML files you can read, edit, and back up directly.
 
 ## Contributing
 
@@ -496,9 +511,9 @@ To talk about writing experience, the AI Director, or project development, scan 
 | --- | --- |
 | <img src="./images/群2.png" alt="QQ group QR code" width="240" /> | <img src="./images/c838dd8eb412d6fde536b2a43f53e95.jpg" alt="Alipay support QR code" width="240" /> |
 
-### Writing in Codex: Ani Book Skill
+### Writing in your agent tool: Ani Book Skill
 
-If you would rather advance a long-form novel inside Codex's local file workspace, check out the companion [Ani Book Skill](https://github.com/ExplosiveCoderflome/ani-book-skill), which plans, writes, and reviews through staged artifacts. This repository provides the visual studio; choose whichever entry point fits your habits.
+If you would rather advance a long-form novel inside the local file workspace of Codex, Claude Code or a similar tool — in English or Chinese, including taking over a half-written manuscript — check out the companion [Ani Book Skill](https://github.com/ExplosiveCoderflome/ani-book-skill), which plans, writes, and reviews through staged artifacts. This repository provides the visual studio; choose whichever entry point fits your habits.
 
 ## Star history
 

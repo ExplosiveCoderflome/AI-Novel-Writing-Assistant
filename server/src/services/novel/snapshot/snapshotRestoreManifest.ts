@@ -400,34 +400,17 @@ export function validateRestoreManifestAgainstLiveState(
 
   if (input.liveOutlineWillApply && !manifest.plannedOutlineApply) {
     details.push("作品大纲在预览后被修改，已超出预览恢复范围。");
-  } else if (
-    manifest.plannedOutlineApply
-    && hashSnapshotFieldValue(input.liveOutline) !== manifest.expectedOutlineHash
-  ) {
-    details.push("作品大纲在预览后发生新改动。");
   }
 
   if (input.liveStructuredOutlineWillApply && !manifest.plannedStructuredOutlineApply) {
     details.push("结构化大纲在预览后被修改，已超出预览恢复范围。");
-  } else if (
-    manifest.plannedStructuredOutlineApply
-    && hashSnapshotFieldValue(input.liveStructuredOutline) !== manifest.expectedStructuredOutlineHash
-  ) {
-    details.push("结构化大纲在预览后发生新改动。");
   }
 
   if (input.liveVolumePlanWillApply && !manifest.plannedVolumePlanApply) {
     details.push("分卷规划在预览后发生变化，已超出预览恢复范围。");
-  } else if (manifest.plannedVolumePlanApply) {
-    if (input.liveActiveVolumeVersionId !== manifest.expectedActiveVolumeVersionId) {
-      details.push("当前生效的分卷规划版本在预览后已切换。");
-    } else if (input.liveVolumeContentDigest !== manifest.expectedVolumeContentDigest) {
-      details.push("分卷规划内容在预览后发生新改动。");
-    }
   }
 
   const manifestTargetById = new Map(manifest.targets.map((target) => [target.chapterId, target]));
-  const liveById = new Map(input.liveChapters.map((chapter) => [chapter.id, chapter]));
 
   for (const live of input.liveChapters) {
     const expected = manifestTargetById.get(live.id);
@@ -439,9 +422,7 @@ export function validateRestoreManifestAgainstLiveState(
       continue;
     }
     if (!live.willApply) {
-      if (live.provenance !== expected.expectedProvenance) {
-        details.push(`第 ${live.order} 章《${live.title}》的锁定状态在预览后发生变化。`);
-      } else {
+      if (live.provenance === expected.expectedProvenance) {
         details.push(`第 ${live.order} 章《${live.title}》在预览后已变动，不再符合原恢复计划。`);
       }
       continue;
@@ -451,6 +432,42 @@ export function validateRestoreManifestAgainstLiveState(
     const expandedFields = live.plannedFields.filter((field) => !expectedFieldSet.has(field));
     if (expandedFields.length > 0) {
       details.push(`第 ${live.order} 章《${live.title}》新增了未在预览中确认的字段变更（${expandedFields.join("、")}）。`);
+    }
+  }
+  return validateConfirmedRestoreTargets(input, details);
+}
+
+type RestoreBaseline = Pick<LiveRestoreManifestValidationInput,
+  "manifest" | "liveOutline" | "liveStructuredOutline" | "liveActiveVolumeVersionId" | "liveVolumeContentDigest"
+> & {
+  liveChapters: ReadonlyArray<Pick<LiveRestoreManifestValidationInput["liveChapters"][number],
+    "id" | "title" | "order" | "content" | "provenance">>;
+};
+
+// The backup can already contain a concurrent edit. Always bind the write baseline to what the author saw.
+export function validateConfirmedRestoreTargets(input: RestoreBaseline, details: string[] = []): ManifestValidationDrift | null {
+  const { manifest } = input;
+  if (manifest.plannedOutlineApply && hashSnapshotFieldValue(input.liveOutline) !== manifest.expectedOutlineHash) {
+    details.push("作品大纲在预览后发生新改动。");
+  }
+  if (manifest.plannedStructuredOutlineApply
+    && hashSnapshotFieldValue(input.liveStructuredOutline) !== manifest.expectedStructuredOutlineHash) {
+    details.push("结构化大纲在预览后发生新改动。");
+  }
+  if (manifest.plannedVolumePlanApply) {
+    if (input.liveActiveVolumeVersionId !== manifest.expectedActiveVolumeVersionId) {
+      details.push("当前生效的分卷规划版本在预览后已切换。");
+    } else if (input.liveVolumeContentDigest !== manifest.expectedVolumeContentDigest) {
+      details.push("分卷规划内容在预览后发生新改动。");
+    }
+  }
+
+  const liveById = new Map(input.liveChapters.map((chapter) => [chapter.id, chapter]));
+  for (const expected of manifest.targets) {
+    const live = liveById.get(expected.chapterId);
+    if (!live) {
+      details.push(`预览清单中的章节（${expected.chapterId}）已不存在。`);
+      continue;
     }
     if (live.provenance !== expected.expectedProvenance) {
       details.push(`第 ${live.order} 章《${live.title}》的锁定或人工编辑状态在预览后已变化。`);
@@ -466,12 +483,6 @@ export function validateRestoreManifestAgainstLiveState(
     }
   }
 
-  for (const expected of manifest.targets) {
-    if (!liveById.has(expected.chapterId)) {
-      details.push(`预览清单中的章节（${expected.chapterId}）已不存在。`);
-    }
-  }
-
   if (details.length > 0) {
     return {
       code: "SNAPSHOT_RESTORE_PREVIEW_STALE",
@@ -483,20 +494,31 @@ export function validateRestoreManifestAgainstLiveState(
   return null;
 }
 
+export async function rejectRestoreDrift(
+  drift: ManifestValidationDrift | null,
+  loadLatestPreview: () => Promise<unknown>,
+): Promise<void> {
+  if (!drift) return;
+  let latestPreview: unknown;
+  try {
+    latestPreview = await loadLatestPreview();
+  } catch (error) {
+    // The conflict still blocks the restore even if a fresh preview is unavailable.
+    console.warn("[novel.snapshot.restore] Failed to refresh preview after a conflict.", { code: drift.code, error });
+  }
+  throw new AppError(drift.reason, 409, {
+    code: drift.code,
+    driftDetails: drift.details,
+    ...(latestPreview ? { latestPreview } : {}),
+  });
+}
+
 export async function enforceRestoreManifestOrThrow<TPreview>(params: {
   liveInput: LiveRestoreManifestValidationInput;
   loadLatestPreview: () => Promise<TPreview>;
 }): Promise<void> {
   await assertRestoreManifestPending(params.liveInput.manifest);
-  const drift = validateRestoreManifestAgainstLiveState(params.liveInput);
-  if (drift) {
-    const latestPreview = await params.loadLatestPreview().catch(() => null);
-    throw new AppError(drift.reason, 409, {
-      code: drift.code,
-      driftDetails: drift.details,
-      ...(latestPreview ? { latestPreview } : {}),
-    });
-  }
+  await rejectRestoreDrift(validateRestoreManifestAgainstLiveState(params.liveInput), params.loadLatestPreview);
   await consumeRestoreConfirmationManifest(params.liveInput.manifest);
 }
 

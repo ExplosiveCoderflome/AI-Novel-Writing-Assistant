@@ -343,6 +343,7 @@ test("one assisted book carries selected edits across planning, four writing bat
     Array.from({ length: 12 }, (_, i) => i + 1),
   );
   for (const id of [
+    "novel.director.direction_contrast_audit",
     "novel.character.castAuto",
     "novel.volume.chapter_execution_contract",
     "novel.chapter.artifact_delta.extract",

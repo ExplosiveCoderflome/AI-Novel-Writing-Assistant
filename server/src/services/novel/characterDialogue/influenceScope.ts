@@ -4,6 +4,7 @@ import type {
   CharacterDialogueInfluenceScopeCheck,
 } from "@ai-novel/shared/types/characterDialogue";
 import { prisma } from "../../../db/prisma";
+import { readActiveManuscriptChapters } from "../../../modules/novel/manuscript/application/ManuscriptIsolation";
 import { readChapterAppearancePlans } from "../characters/appearances/planning/chapterParticipation";
 
 export interface ChapterScheduleEntry {
@@ -138,7 +139,24 @@ export function evaluateDialogueInfluenceScope(
   };
 }
 
+export async function readInfluenceProgress(novelId: string) {
+  const active = await readActiveManuscriptChapters(prisma, novelId);
+  const chapters = active ?? await prisma.chapter.findMany({
+    where: { novelId },
+    select: { id: true, order: true, chapterStatus: true, generationState: true, content: true },
+  });
+  let latestWrittenOrder = 0;
+  for (const chapter of chapters) {
+    if (chapter.chapterStatus === "completed" || chapter.generationState === "approved"
+      || chapter.generationState === "published" || chapter.content?.trim()) {
+      latestWrittenOrder = Math.max(latestWrittenOrder, chapter.order);
+    }
+  }
+  return { latestWrittenOrder, chapters: chapters.map(({ id, order }) => ({ id, order })) };
+}
+
 export async function checkCharacterDialogueInfluenceScope(input: {
+  progress: Awaited<ReturnType<typeof readInfluenceProgress>>;
   novelId: string;
   characterId: string;
   targetStartChapterOrder: number;
@@ -148,7 +166,8 @@ export async function checkCharacterDialogueInfluenceScope(input: {
   behaviorGuidance?: string | null;
 }): Promise<CharacterDialogueInfluenceScopeCheck> {
   const { novelId, characterId, targetStartChapterOrder, targetEndChapterOrder } = input;
-  const [character, allCharacters, chapters, appearancePlans, overlappingActive] = await Promise.all([
+  const { chapters, latestWrittenOrder: latestCompletedChapterOrder } = input.progress;
+  const [character, allCharacters, appearancePlans, overlappingActive] = await Promise.all([
     prisma.character.findFirst({
       where: { id: characterId, novelId },
       select: { id: true, name: true, aliasesJson: true },
@@ -156,11 +175,6 @@ export async function checkCharacterDialogueInfluenceScope(input: {
     prisma.character.findMany({
       where: { novelId },
       select: { id: true, name: true, aliasesJson: true },
-    }),
-    prisma.chapter.findMany({
-      where: { novelId },
-      orderBy: { order: "asc" },
-      select: { id: true, order: true, chapterStatus: true, content: true },
     }),
     readChapterAppearancePlans(novelId, prisma),
     prisma.characterDialogueInfluence.findMany({
@@ -186,10 +200,6 @@ export async function checkCharacterDialogueInfluenceScope(input: {
     throw new Error("当前小说中没有找到这个角色。");
   }
 
-  const completedOrders = chapters
-    .filter((chapter) => chapter.chapterStatus === "completed" || Boolean(chapter.content?.trim()))
-    .map((chapter) => chapter.order);
-  const latestCompletedChapterOrder = completedOrders.length > 0 ? Math.max(...completedOrders) : 0;
   const nextUnwrittenChapterOrder = Math.max(latestCompletedChapterOrder + 1, 1);
 
   const nameIndex = createCharacterNameIndex(allCharacters);

@@ -43,7 +43,7 @@ export async function findRecentNonEmptyChapters(params: {
 
   let activeChapters = params.activeManuscriptChapters;
   if (activeChapters === undefined && typeof db.manuscriptProject?.findUnique === "function") {
-    activeChapters = await readActiveManuscriptChapters(db as never, novelId).catch(() => null);
+    activeChapters = await readActiveManuscriptChapters(db as never, novelId);
   }
 
   if (activeChapters) {

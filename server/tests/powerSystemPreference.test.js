@@ -75,9 +75,9 @@ test("world and character prompts preserve the three-mode contract", () => {
   const characterPrompt = fs.readFileSync(path.join(root, "src/prompting/prompts/novel/characterPreparation.prompts.ts"), "utf8");
   const planningRuntime = fs.readFileSync(path.join(root, "src/services/novel/director/workflowStepRuntime/directorPlanningStepModules.ts"), "utf8");
 
-  assert.match(worldPrompt, /none 不得生成境界、等级或升级线/);
-  assert.match(worldPrompt, /soft 只生成定性强弱、代价与克制/);
-  assert.match(worldPrompt, /ranked 才能生成有序等级及跨级边界/);
+  assert.match(worldPrompt, /明确为 none 时才可声明本书不设战力等级并改写社会.*若上游未明确指定 none，严禁擅自编造/);
+  assert.match(worldPrompt, /明确为 soft 时只写定性强弱、代价与克制且不命名等级/);
+  assert.match(worldPrompt, /明确为 ranked 时写出有序等级及跨级边界/);
   assert.match(characterPrompt, /不设战力体系时 powerLevel、realm 必须留空/);
   assert.match(planningRuntime, /buildPowerSystemConstraint/);
   assert.match(planningRuntime, /storyInput: \[input\.request\.idea, buildPowerSystemConstraint/);
