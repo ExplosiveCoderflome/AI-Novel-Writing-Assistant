@@ -225,7 +225,7 @@ export const BookEditPlanCard = memo(function BookEditPlanCard({
     && !hasImpacts
     && !hasSuggestedActions,
   );
-  const [appliedCardExpanded, setAppliedCardExpanded] = useState(!canDefaultCollapse);
+  const [appliedCardExpanded, setAppliedCardExpanded] = useState(false);
   const isGuidedProsePrimary = hasImpacts && (
     !hasOperations
     || operations.every(op => op.targetType === "steering_directive")

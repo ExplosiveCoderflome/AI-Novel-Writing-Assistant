@@ -191,6 +191,11 @@ export function BookEditAgentDrawer({
   const effectivePrefill = starterPrefill && (!prefillRequest || starterPrefill.nonce >= prefillRequest.nonce)
     ? starterPrefill
     : prefillRequest ?? null;
+  const [consumedNonce, setConsumedNonce] = useState<number | null>(null);
+  const prefillNonce = effectivePrefill?.nonce;
+  useEffect(() => {
+    if (open && prefillNonce !== undefined) setConsumedNonce(prefillNonce);
+  }, [open, prefillNonce]);
   const [directivesOpen, setDirectivesOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -965,7 +970,7 @@ export function BookEditAgentDrawer({
 
         {/* Composer */}
         <BookEditComposer
-          prefill={effectivePrefill}
+          prefill={prefillNonce === consumedNonce ? null : effectivePrefill}
           busy={busy}
           runningTurnId={runningTurn?.id}
           editBlockedReason={state?.editBlockedReason ?? null}

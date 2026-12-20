@@ -299,6 +299,7 @@ import { DirectorHeaderTools } from "./src/pages/directorNext/components/Directo
 import { ChapterReader } from "./src/pages/directorNext/workspace/ChapterReader";
 import { BatchStageSummaryDialog } from "./src/pages/directorNext/workspace/batchSummary/BatchStageSummaryDialog";
 import { BookEditAgentDrawer } from "./src/pages/directorNext/workspace/bookEditAgent/BookEditAgentDrawer";
+import { BookEditPlanCard } from "./src/pages/directorNext/workspace/bookEditAgent/BookEditPlanCard";
 
 function FontSyncProbe() {
   const a = useReadingDisplayPreferences();
@@ -322,8 +323,18 @@ function DrawerEscapeProbe({
   onCloseBookEdit: () => void;
 }) {
   const [suppressed, setSuppressed] = useState(true);
+  const [open, setOpen] = useState(true);
+  const [nonce, setNonce] = useState(1);
   return (
     <>
+      <button data-testid="toggle-edit" onClick={() => setOpen(v => !v)} />
+      <button data-testid="new-request" onClick={() => setNonce(v => v + 1)} />
+      <div data-testid="plan">
+        <BookEditPlanCard turnId="first" defaultCollapsedWhenApplied={nonce > 1}
+          plan={{ planId: "first", summary: "旧方案", writtenChapterImpacts: [], appliedOperationIds: ["op"],
+            operations: [{ id: "op", targetType: "book_contract", label: "阅读承诺", field: "readingPromise",
+              before: "旧承诺", after: "新承诺", reason: "完善" }] }} />
+      </div>
       <button type="button" data-testid="toggle-escape-guard" onClick={() => setSuppressed((v) => !v)}>
         toggle-escape-guard
       </button>
@@ -336,7 +347,8 @@ function DrawerEscapeProbe({
       />
       <BookEditAgentDrawer
         novelId=""
-        open={true}
+        open={open}
+        prefillRequest={{ text: "改稿" + nonce, nonce }}
         onClose={onCloseBookEdit}
         suppressEscapeClose={suppressed}
       />
@@ -452,6 +464,20 @@ export async function runUiRegressions() {
     const closeCountAfterUnsuppressed = stageSummaryCloseCount;
     const bookEditCloseAfterUnsuppressed = bookEditCloseCount;
 
+    const draft = () => document.querySelector("footer textarea")?.value;
+    const plan = document.querySelector("[data-testid='plan']");
+    const initialDraft = draft();
+    const latestExpanded = !plan.textContent.includes("展开详情");
+    const toggle = document.querySelector("[data-testid='toggle-edit']");
+    await act(async () => toggle.click());
+    await act(async () => toggle.click());
+    const reopenedDraft = draft();
+    await act(async () => document.querySelector("[data-testid='new-request']").click());
+    const freshDraft = draft();
+    const historyCollapsed = plan.textContent.includes("展开详情");
+    if (historyCollapsed) await act(async () => plan.querySelector("button").click());
+    const manuallyExpanded = plan.textContent.includes("收起详情");
+
     // 4. Reader selection must NOT pop up mid-drag; only after mouseup + 80ms delay
     const firstParagraph = document.querySelector("p[data-paragraph-index='0']");
     const textNode = firstParagraph.firstChild;
@@ -500,6 +526,7 @@ export async function runUiRegressions() {
       closeCountAfterUnsuppressed,
       bookEditCloseWhileSuppressed,
       bookEditCloseAfterUnsuppressed,
+      initialDraft, reopenedDraft, freshDraft, latestExpanded, historyCollapsed, manuallyExpanded,
       shownDuringDrag,
       shownImmediatelyAfterMouseUp,
       shownAfterDelay,
@@ -552,6 +579,8 @@ export async function runUiRegressions() {
     assert.equal(result.closeCountAfterUnsuppressed, 1);
     assert.equal(result.bookEditCloseWhileSuppressed, 0);
     assert.equal(result.bookEditCloseAfterUnsuppressed, 1);
+    assert.deepEqual([result.initialDraft, result.reopenedDraft, result.freshDraft], ["改稿1", "", "改稿2"]);
+    assert.deepEqual([result.latestExpanded, result.historyCollapsed, result.manuallyExpanded], [true, true, true]);
     assert.equal(result.shownDuringDrag, false);
     assert.equal(result.shownImmediatelyAfterMouseUp, false);
     assert.equal(result.shownAfterDelay, true);
