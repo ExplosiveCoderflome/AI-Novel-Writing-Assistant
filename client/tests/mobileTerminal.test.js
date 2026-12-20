@@ -8,10 +8,15 @@ import { resolveMobileTerminalRoute } from "../src/mobile/terminal/routePolicy.t
 
 const clientDir = fileURLToPath(new URL("../", import.meta.url));
 const output = path.join(clientDir, "tests", `.mobile-terminal-${process.pid}.mjs`);
+const interactiveOutput = path.join(clientDir, "tests", `.mobile-terminal-interactive-${process.pid}.mjs`);
 let render;
 before(async () => {
   const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
-  await build({ stdin: { resolveDir: clientDir, loader: "tsx", contents: `
+  await build({
+    stdin: {
+      resolveDir: clientDir,
+      loader: "tsx",
+      contents: `
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {MemoryRouter} from 'react-router-dom';
@@ -21,9 +26,11 @@ import {queryKeys} from './src/api/queryKeys';
 import {previewView} from './src/pages/directorNext/preview';
 export function render(path, mode='running', legacyProjection=null) {
  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
- const book={id:'book',title:'测试小说',directorVersion:legacyProjection?'v1':'v2',estimatedChapterCount:10,chapters:[{id:'chapter',order:1,title:'第一章',content:'已保存的正文。',updatedAt:'2026-11-09T00:00:00Z'}]};
- client.setQueryData(['mobileShelf',1,''],{data:{items:[{...book,_count:{chapters:1},bookProgress:{writtenChapters:1,targetChapters:10}}],total:1,totalPages:1}});
- client.setQueryData(['mobileNovel','book'],{data:book});
+ const chapter={id:'chapter',novelId:'book',order:1,title:'第一章',content:'已保存的正文。',updatedAt:'2026-11-09T00:00:00Z'};
+ const catalog={id:'book',title:'测试小说',directorVersion:legacyProjection?'v1':'v2',estimatedChapterCount:10,writtenChapterCount:1,chapters:[{id:'chapter',order:1,title:'第一章',hasContent:true,updatedAt:'2026-11-09T00:00:00Z'}]};
+ client.setQueryData(['mobileShelf',1,''],{data:{items:[{id:'book',title:'测试小说',directorVersion:catalog.directorVersion,estimatedChapterCount:10,_count:{chapters:1},bookProgress:{writtenChapters:1,targetChapters:10}}],total:1,totalPages:1}});
+ client.setQueryData(['mobileNovelCatalog','book'],{data:catalog});
+ client.setQueryData(['mobileChapter','book','chapter'],{data:chapter});
  client.setQueryData(queryKeys.directorNext.summary('book'),{data:{...previewView(mode),novelId:'book'}});
  if(legacyProjection)client.setQueryData(['mobileBookAutomation','book'],{data:{projection:legacyProjection}});
  client.setQueryData(queryKeys.tasks.detail('novel_pipeline','past'),{data:{id:'past',kind:'novel_pipeline',title:'第 86 条记录',status:'succeeded',progress:1,sourceRoute:'/novels/book/edit'}});
@@ -32,10 +39,22 @@ export function render(path, mode='running', legacyProjection=null) {
  try{return renderToStaticMarkup(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><MobileTerminal/></MemoryRouter></QueryClientProvider>);}
  finally{client.clear();}
 }
-` }, bundle: true, platform: "node", format: "esm", packages: "external", alias: { "@": path.join(clientDir, "src") }, define: { "import.meta.env": "{}" }, outfile: output });
+`,
+    },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    packages: "external",
+    alias: { "@": path.join(clientDir, "src") },
+    define: { "import.meta.env": "{}" },
+    outfile: output,
+  });
   ({ render } = await import(pathToFileURL(output).href));
 });
-after(() => { if (fs.existsSync(output)) fs.unlinkSync(output); });
+after(() => {
+  if (fs.existsSync(output)) fs.unlinkSync(output);
+  if (fs.existsSync(interactiveOutput)) fs.unlinkSync(interactiveOutput);
+});
 
 test("mobile route policy includes reading and task entrypoints while excluding large workbenches", () => {
   for (const route of ["/settings/models", "/settings/model-routes", "/settings/maintenance", "/worlds/a/workspace", "/base-characters", "/comic", "/drama", "/book-analysis", "/create", "/novels/book/ai-usage", "/novels/auto-director"]) {
@@ -46,12 +65,15 @@ test("mobile route policy includes reading and task entrypoints while excluding 
   assert.equal(resolveMobileTerminalRoute("/auto-director/follow-ups").kind, "notifications");
 });
 
-test("mobile shelf and chapter expose progress, reading and small edits without configuration controls", () => {
+test("mobile shelf and chapter expose progress, reading, navigation and small edits without configuration controls", () => {
   assert.match(render("/novels"), /已写 1 \/ 10 章/);
   const html = render("/novels/book/chapters/chapter");
   assert.match(html, /已保存的正文/);
   assert.match(html, /小改正文/);
   assert.match(html, /章节目录与状态/);
+  assert.match(html, /上一章/);
+  assert.match(html, /下一章/);
+  assert.match(html, /刷新内容/);
   assert.match(html, /暂停任务/);
   assert.doesNotMatch(html, /导出|批量拆章|配置连接|API Key|角色表单/);
   assert.match(render("/settings/models"), /请在电脑端打开此工具/);
@@ -93,4 +115,303 @@ test("mobile task links open the named historic record independently of the firs
   assert.match(html, /第 86 条记录/);
   assert.match(html, /查看全部运行记录/);
   assert.doesNotMatch(html, /章节任务/);
+});
+
+test("mobile novel loads lightweight catalog + single chapter on demand, remembers scroll per chapter, saves with baseline, and shows offline status", async () => {
+  const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
+  const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
+
+  await build({
+    stdin: {
+      resolveDir: clientDir,
+      loader: "tsx",
+      contents: `
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MobileTerminal } from "./src/mobile/terminal";
+
+export async function runInteractiveMobileTest(apiMock: {
+  calls: Array<{ kind: string; id?: string; chapterId?: string; payload?: unknown }>;
+  chapters: Record<string, { id: string; novelId: string; order: number; title: string; content: string; updatedAt: string }>;
+  failNextSave: boolean;
+}) {
+  (globalThis as Record<string, unknown>).__mobileApiMock = apiMock;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const rootEl = document.getElementById("root")!;
+  const root = createRoot(rootEl);
+  const scrollHistory: number[] = [];
+  let currentScrollY = 0;
+  Object.defineProperty(window, "scrollY", { configurable: true, get: () => currentScrollY });
+  window.scrollTo = (_x: number, y?: number) => {
+    currentScrollY = typeof y === "number" ? y : 0;
+    scrollHistory.push(currentScrollY);
+  };
+  window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+    cb(0);
+    return 1;
+  };
+  window.cancelAnimationFrame = () => {};
+
+  const flush = async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  };
+
+  try {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={["/novels/long-book/edit"]}>
+            <MobileTerminal />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await flush();
+
+    const initialCalls = apiMock.calls.map((c) => c.kind + (c.chapterId ? ":" + c.chapterId : ""));
+    const initialBody = rootEl.textContent ?? "";
+
+    // Scroll down on chapter 2, then flip to previous chapter (chapter 1)
+    currentScrollY = 420;
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    const prevButton = Array.from(rootEl.querySelectorAll("button")).find((btn) => btn.textContent?.includes("上一章"));
+    assertButton(prevButton);
+    await act(async () => { prevButton.click(); });
+    await flush();
+    const afterPrevText = rootEl.textContent ?? "";
+    const savedCh2Scroll = sessionStorage.getItem("ai-novel:mobile-scroll:v1:long-book:ch-2");
+
+    // Scroll chapter 1 to 180 and switch back to chapter 2 via 下一章 -> restores 420
+    currentScrollY = 180;
+    await act(async () => {
+      window.dispatchEvent(new Event("scroll"));
+    });
+    const nextButton = Array.from(rootEl.querySelectorAll("button")).find((btn) => btn.textContent?.includes("下一章"));
+    assertButton(nextButton);
+    await act(async () => { nextButton.click(); });
+    await flush();
+    const restoredCh2Scroll = currentScrollY;
+
+    // Edit and save chapter 2: first simulate a save failure (must NOT show 正文已保存)
+    const editBtn = Array.from(rootEl.querySelectorAll("button")).find((btn) => btn.textContent?.includes("小改正文"));
+    assertButton(editBtn);
+    await act(async () => { editBtn.click(); });
+    const textarea = rootEl.querySelector("textarea") as HTMLTextAreaElement;
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(async () => {
+      setter.call(textarea, "第二章已修改正文。");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    apiMock.failNextSave = true;
+    const saveBtnFail = Array.from(rootEl.querySelectorAll("button")).find((btn) => btn.textContent?.includes("保存正文"));
+    assertButton(saveBtnFail);
+    await act(async () => { saveBtnFail.click(); });
+    await flush();
+    const textAfterFailedSave = rootEl.textContent ?? "";
+
+    // Now succeed save
+    apiMock.failNextSave = false;
+    const saveBtnOk = Array.from(rootEl.querySelectorAll("button")).find((btn) => btn.textContent?.includes("保存正文"));
+    assertButton(saveBtnOk);
+    await act(async () => { saveBtnOk.click(); });
+    await flush();
+    const textAfterSuccessSave = rootEl.textContent ?? "";
+
+    // Offline / online notice
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    const textWhileOffline = rootEl.textContent ?? "";
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    const textBackOnline = rootEl.textContent ?? "";
+
+    return {
+      initialCalls,
+      initialBody,
+      afterPrevText,
+      savedCh2Scroll,
+      restoredCh2Scroll,
+      textAfterFailedSave,
+      textAfterSuccessSave,
+      textWhileOffline,
+      textBackOnline,
+      allCalls: apiMock.calls,
+    };
+  } finally {
+    await act(async () => { root.unmount(); });
+    client.clear();
+  }
+}
+
+function assertButton(button: HTMLButtonElement | undefined): asserts button is HTMLButtonElement {
+  if (!button) throw new Error("Expected button not found");
+}
+`,
+    },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    packages: "external",
+    alias: { "@": path.join(clientDir, "src") },
+    define: { "import.meta.env": "{}" },
+    outfile: interactiveOutput,
+    plugins: [
+      {
+        name: "stub-mobile-apis",
+        setup(b) {
+          b.onResolve({ filter: /^@\/api\/novel$/ }, () => ({ path: "mobile-novel-api", namespace: "mobile-stub" }));
+          b.onLoad({ filter: /^mobile-novel-api$/, namespace: "mobile-stub" }, () => ({
+            loader: "ts",
+            contents: `
+const mock = () => (globalThis as any).__mobileApiMock;
+export async function getNovelList() {
+  return { success: true, data: { items: [], total: 0, totalPages: 1 } };
+}
+export async function getNovelDetail(id: string) {
+  mock().calls.push({ kind: "getNovelDetail", id });
+  throw new Error("MobileNovel must not call full getNovelDetail");
+}
+export async function getNovelChapterCatalog(id: string) {
+  mock().calls.push({ kind: "getNovelChapterCatalog", id });
+  const chapters = Object.values(mock().chapters).map((ch: any) => ({
+    id: ch.id,
+    order: ch.order,
+    title: ch.title,
+    hasContent: Boolean(ch.content?.trim()),
+    updatedAt: ch.updatedAt,
+  }));
+  return {
+    success: true,
+    data: {
+      id,
+      title: "二十章长篇样书",
+      directorVersion: "v2",
+      estimatedChapterCount: 20,
+      writtenChapterCount: chapters.filter((c: any) => c.hasContent).length,
+      chapters,
+    },
+  };
+}
+export async function getNovelChapter(id: string, chapterId: string) {
+  mock().calls.push({ kind: "getNovelChapter", id, chapterId });
+  return { success: true, data: { ...mock().chapters[chapterId] } };
+}
+export async function updateNovelChapter(id: string, chapterId: string, payload: any) {
+  mock().calls.push({ kind: "updateNovelChapter", id, chapterId, payload });
+  if (mock().failNextSave) {
+    throw new Error("保存冲突，请重试");
+  }
+  const updated = {
+    ...mock().chapters[chapterId],
+    content: payload.content,
+    updatedAt: "2026-12-20T05:00:00.000Z",
+  };
+  mock().chapters[chapterId] = updated;
+  return { success: true, data: updated };
+}
+`,
+          }));
+          b.onResolve({ filter: /^@\/api\/directorNext$/ }, () => ({ path: "mobile-director-api", namespace: "mobile-stub" }));
+          b.onLoad({ filter: /^mobile-director-api$/, namespace: "mobile-stub" }, () => ({
+            loader: "ts",
+            contents: `
+export function createDirectorCommandKey() { return "cmd-key"; }
+export async function submitDirectorCommand() { return { success: true, data: {} }; }
+export async function getDirectorSummary(novelId: string) {
+  (globalThis as any).__mobileApiMock.calls.push({ kind: "getDirectorSummary", id: novelId });
+  return {
+    success: true,
+    data: {
+      novelId,
+      runId: "run-1",
+      mode: "running",
+      headline: "正在推进第 3 章",
+      detail: "独立轮询任务进度",
+      progress: { done: 2, total: 5 },
+      chapterProgress: { done: 2, total: 20 },
+      availableActions: [],
+      sourceTrace: { controlVersion: 1 },
+    },
+  };
+}
+`,
+          }));
+        },
+      },
+    ],
+  });
+
+  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
+  Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
+  Object.defineProperty(dom.window.navigator, "onLine", { configurable: true, value: true });
+  const restore = [];
+  for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLFormElement", "HTMLInputElement", "HTMLSelectElement", "HTMLButtonElement", "HTMLTextAreaElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "getComputedStyle", "localStorage", "sessionStorage"]) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+    restore.push(() => (descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]));
+    Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
+  }
+  const actDesc = Object.getOwnPropertyDescriptor(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  restore.push(() => (actDesc ? Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", actDesc) : delete globalThis.IS_REACT_ACT_ENVIRONMENT));
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+  const apiMock = {
+    calls: [],
+    failNextSave: false,
+    chapters: {
+      "ch-1": { id: "ch-1", novelId: "long-book", order: 1, title: "第一章", content: "第一章正文内容。", updatedAt: "2026-12-20T01:00:00.000Z" },
+      "ch-2": { id: "ch-2", novelId: "long-book", order: 2, title: "第二章", content: "第二章原始正文。", updatedAt: "2026-12-20T02:00:00.000Z" },
+      "ch-3": { id: "ch-3", novelId: "long-book", order: 3, title: "第三章", content: "", updatedAt: "2026-12-20T03:00:00.000Z" },
+    },
+  };
+
+  try {
+    const { runInteractiveMobileTest } = await import(pathToFileURL(interactiveOutput).href);
+    const result = await runInteractiveMobileTest(apiMock);
+
+    // First open fetches ONLY catalog + latest written chapter (ch-2) + independent task summary, NEVER full getNovelDetail or ch-1/ch-3
+    assert.equal(result.initialCalls.includes("getNovelDetail"), false);
+    assert.equal(result.initialCalls.includes("getNovelChapterCatalog"), true);
+    assert.equal(result.initialCalls.includes("getNovelChapter:ch-2"), true);
+    assert.equal(result.initialCalls.includes("getNovelChapter:ch-1"), false);
+    assert.equal(result.initialCalls.includes("getNovelChapter:ch-3"), false);
+    assert.equal(result.initialCalls.includes("getDirectorSummary"), true);
+    assert.match(result.initialBody, /第二章原始正文/);
+    assert.match(result.initialBody, /正在推进第 3 章/);
+
+    // Previous chapter loads ch-1 on demand and saves ch-2 scroll position
+    assert.match(result.afterPrevText, /第一章正文内容/);
+    assert.equal(result.savedCh2Scroll, "420");
+    // Returning to ch-2 restores saved scroll position 420
+    assert.equal(result.restoredCh2Scroll, 420);
+
+    // Failed save shows error and NEVER claims 正文已保存
+    assert.match(result.textAfterFailedSave, /保存冲突/);
+    assert.doesNotMatch(result.textAfterFailedSave, /正文已保存/);
+
+    // Successful save passes optimistic baseline and displays 正文已保存 without ever loading ch-3
+    const saveCall = result.allCalls.filter((c) => c.kind === "updateNovelChapter").at(-1);
+    assert.equal(saveCall.payload.expectedUpdatedAt, "2026-12-20T02:00:00.000Z");
+    assert.equal(saveCall.payload.expectedContent, "第二章原始正文。");
+    assert.match(result.textAfterSuccessSave, /正文已保存/);
+    assert.match(result.textAfterSuccessSave, /第二章已修改正文/);
+    assert.equal(result.allCalls.some((c) => c.chapterId === "ch-3"), false);
+    assert.equal(result.allCalls.some((c) => c.kind === "getNovelDetail"), false);
+
+    // Offline banner toggles cleanly
+    assert.match(result.textWhileOffline, /当前设备处于离线状态/);
+    assert.doesNotMatch(result.textBackOnline, /当前设备处于离线状态/);
+  } finally {
+    for (const reset of restore.reverse()) reset();
+    dom.window.close();
+  }
 });

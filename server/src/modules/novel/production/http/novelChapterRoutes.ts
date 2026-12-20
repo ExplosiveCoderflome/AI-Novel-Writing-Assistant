@@ -9,6 +9,8 @@ interface RegisterNovelChapterRoutesInput {
   router: Router;
   novelService: Pick<NovelApplicationServices,
     | "listChapters"
+    | "getChapterCatalog"
+    | "getChapterById"
     | "createChapter"
     | "updateChapter"
     | "deleteChapter"
@@ -37,6 +39,20 @@ export function registerNovelChapterRoutes(input: RegisterNovelChapterRoutesInpu
     chapterExecutionContractSchema,
   } = input;
 
+  router.get("/:id/chapter-catalog", validate({ params: idParamsSchema }), async (req, res, next) => {
+    try {
+      const { id } = req.params as z.infer<typeof idParamsSchema>;
+      const data = await novelService.getChapterCatalog(id);
+      res.status(200).json({
+        success: true,
+        data,
+        message: "Chapter catalog loaded.",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/:id/chapters", validate({ params: idParamsSchema }), async (req, res, next) => {
     try {
       const { id } = req.params as z.infer<typeof idParamsSchema>;
@@ -45,6 +61,20 @@ export function registerNovelChapterRoutes(input: RegisterNovelChapterRoutesInpu
         success: true,
         data,
         message: "Chapters loaded.",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:id/chapters/:chapterId", validate({ params: chapterParamsSchema }), async (req, res, next) => {
+    try {
+      const { id, chapterId } = req.params as z.infer<typeof chapterParamsSchema>;
+      const data = await novelService.getChapterById(id, chapterId);
+      res.status(200).json({
+        success: true,
+        data,
+        message: "Chapter loaded.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);

@@ -35,6 +35,7 @@ export default {
   collapse: "Collapse navigation",
   comicBeta: "The comic workspace is a Beta feature",
   mobileTitle: "Mobile writing workspace",
+  mobileOfflineNotice: "This device is offline. Content will update when the connection returns.",
   mobileNovels: "Novels",
   mobileNotifications: "Notifications",
   mobileNavigation: "Mobile navigation",
