@@ -66,6 +66,8 @@
 
 ## Failure Modes
 
+发布清单的额外文件和链接文件要分别测试。验证链接时保留预期文件数与安装包后缀，确保实际执行文件类型检查。Windows 仅在创建文件符号链接遇到 `EPERM` 时改用临时目录联接，并验证它确实是链接。Linux 仍使用文件符号链接。桌面启动测试的模块表应同步维护局域网偏好和前端资源目录，避免误读本机配置。
+
 缺少 PG proof、缺少 checks 证明、失败状态、错误 head／run／attempt／version／os／arch／hash、缺更新文件、路径逃逸或符号链接，都必须拒绝上传。`workflow_dispatch` 不得进入上传。`publish-artifacts.cjs --dry-run` 可验证计划但不上传。非发布 pack verify 在摘要／双架构／所需包名失败时同样 fail-closed，且不得开启上传开关。
 
 ### Windows Prisma 子进程

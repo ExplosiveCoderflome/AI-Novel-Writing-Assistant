@@ -123,15 +123,23 @@ function loadMain(directory, systemLocaleOptions = {}) {
   const modules = {
     "electron":electron,
     "./runtime/locale":require("../dist/runtime/locale"),
+    "./runtime/preferences/lanAccess":{readDesktopLanAccessPreference:()=>({enabled:false})},
     "./runtime/preferences/onboardingTips":require("../dist/runtime/preferences/onboardingTips"),
     "./runtime/preferences/windowState":require("../dist/runtime/preferences/windowState"),
     "./runtime/state":require("../dist/runtime/state"),
-    "./runtime/paths":{resolveDesktopAppDataDir:()=>directory,resolveDesktopLogsDir:()=>directory,resolveDesktopWindowIcon:()=>"icon.ico",resolveDesktopUpdateChannel:()=>"beta",isPortableDesktopRuntime:()=>false,resolveRendererIndexHtml:()=>"index.html",resolveDesktopRuntimeConfig:()=>({mode:"desktop"})},
+    "./runtime/paths":{resolveDesktopAppDataDir:()=>directory,resolveDesktopLogsDir:()=>directory,resolveDesktopWindowIcon:()=>"icon.ico",resolveDesktopUpdateChannel:()=>"beta",isPortableDesktopRuntime:()=>false,resolveRendererClientDistDir:()=>directory,resolveRendererIndexHtml:()=>"index.html",resolveDesktopRuntimeConfig:()=>({mode:"desktop"})},
     "./runtime/access":{configureDesktopAccessToken:()=>undefined},
     "./runtime/logging":{appendDesktopLog(){},cleanupDesktopLogs(){},logDesktopError:()=>path.join(directory,"中文诊断.log")},
     "./runtime/logBundle":{},
     "./runtime/updater":{initializeDesktopUpdater:()=>({scheduleInitialCheck(){updateSchedules++;}})},
-    "./runtime/server":{resolveDesktopServerPort:async()=>4012,startDesktopServer:async()=>({port:4012,stop:async()=>{}})},
+    "./runtime/server":{
+      resolveDesktopServerPort:async()=>4012,
+      startDesktopServer:async({lanAccessEnabled,clientDistDir})=>{
+        assert.equal(lanAccessEnabled,false);
+        assert.equal(clientDistDir,directory);
+        return {host:"127.0.0.1",port:4012,stop:async()=>{}};
+      },
+    },
     "./runtime/dataImport":{extractPendingDatabaseImportPath:()=>null,resolveSuggestedLegacyDatabasePath:()=>null,getDesktopDataImportSnapshot:()=>({currentDatabasePath:databasePath,backupDirectory}),importLegacyDatabaseFromPath(){throw Error("Unexpected database import");}},
     "./runtime/dataBackup":{extractPendingBackupRestorePath:()=>null,getDesktopDataBackupSnapshot:()=>({appDataDir:directory,databasePath,databaseExists:false,databaseBytes:0,novelCount:0,outlineCount:0,imageFileCount:0,imageBytes:0,dataStorageFileCount:0,backupDirectory}),resolveDesktopFullBackupRoot:()=>backupDirectory,exportDesktopDataBackup(){throw Error("Unexpected backup export");},inspectDesktopDataBackup(){throw Error("Unexpected backup inspect");},createBackupRestoreRelaunchArgs(){throw Error("Unexpected backup relaunch");},restoreDesktopDataBackupFromPath(){throw Error("Unexpected backup restore");}},
   };

@@ -441,11 +441,28 @@ test("build manifest negative matrix rejects identity, digest, update-file and p
 
   assert.throws(() => assertSafeArtifactName("../escape.exe"), /unsafe/);
   assert.throws(() => assertSafeArtifactName("sub/dir.exe"), /unsafe/);
-  fs.symlinkSync(setup, path.join(winDir, "link-setup.exe"));
   const mutated = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   mutated.files.push({ name: "link-setup.exe", size: 1, sha256: "x", sha512: "y" });
   fs.writeFileSync(manifestPath, JSON.stringify(mutated));
-  assert.throws(() => assertBuildManifest(root, ci, "tested-head", "1.2.3", "win-x64", winDir), /regular file|unexpected file/);
+  assert.throws(() => assertBuildManifest(root, ci, "tested-head", "1.2.3", "win-x64", winDir), /unexpected file/);
+
+  // Keep the expected entry count and suffix so the check reaches the filesystem.
+  mutated.files.pop();
+  const linkedSetup = "link-setup-x64.exe";
+  const linkPath = path.join(winDir, linkedSetup);
+  try {
+    fs.symlinkSync(setup, linkPath);
+  } catch (error) {
+    if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+    // Windows without file symlink privileges still supports real directory junctions.
+    const target = path.join(root, "junction-target");
+    fs.mkdirSync(target);
+    fs.symlinkSync(target, linkPath, "junction");
+  }
+  assert.ok(fs.lstatSync(linkPath).isSymbolicLink());
+  mutated.files.find(file => file.name === path.basename(setup)).name = linkedSetup;
+  fs.writeFileSync(manifestPath, JSON.stringify(mutated));
+  assert.throws(() => assertBuildManifest(root, ci, "tested-head", "1.2.3", "win-x64", winDir), /must be a regular file/);
 });
 
 test("publish artifact planner merges both mac arches, packages before metadata, and never rebuilds", t => {
