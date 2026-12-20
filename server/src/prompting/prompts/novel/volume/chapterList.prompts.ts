@@ -12,6 +12,8 @@ import {
   isBlockingChapterTitleQualityIssue,
   isChapterTitleDuplicateIssue,
   isChapterTitleDiversityIssue,
+  normalizeChapterTitle,
+  type ReservedChapterTitleEntry,
 } from "../../../../services/novel/volume/chapterTitleDiversity";
 
 function safeJsonStringify(value: unknown): string {
@@ -37,6 +39,9 @@ function buildRetryDirective(reason?: string | null): string {
 }
 
 function classifyChapterListRetryIssue(reason: string): string {
+  if (isChapterTitleDuplicateIssue(reason)) {
+    return "标题重复：必须重写所有与本卷已有章节或本段内其他章节重名的标题，严禁复用任何已用章名。";
+  }
   if (isChapterTitleDiversityIssue(reason)) {
     return "标题结构：重排整组标题骨架，混用动作推进型、冲突压迫型、异常发现型、结果兑现型、决断转向型和问题钩子型。";
   }
@@ -55,6 +60,45 @@ function classifyChapterListRetryIssue(reason: string): string {
   return "综合质量：按失败原因重排标题、章节功能和摘要推进，保证每章都有新增变化。";
 }
 
+function formatReservedChapterTitleGuidance(
+  entries: ReservedChapterTitleEntry[],
+  writingLanguage?: WritingLanguage,
+  maxItems = 80,
+): string | null {
+  if (entries.length === 0) {
+    return null;
+  }
+  const seen = new Set<string>();
+  const normalizedItems: Array<{ title: string; chapterOrder?: number }> = [];
+  for (const item of entries) {
+    const rawTitle = typeof item === "string" ? item : item.title;
+    const chapterOrder = typeof item === "string" ? undefined : item.chapterOrder;
+    const title = normalizeChapterTitle(rawTitle, writingLanguage);
+    const key = title.toLowerCase();
+    if (!title || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    normalizedItems.push({ title, chapterOrder });
+  }
+  if (normalizedItems.length === 0) {
+    return null;
+  }
+  const recent = normalizedItems.slice(-maxItems);
+  const isEnglish = writingLanguage === "en";
+  const formatted = recent
+    .map((item) => {
+      if (isEnglish) {
+        return item.chapterOrder != null ? `Ch.${item.chapterOrder} "${item.title}"` : `"${item.title}"`;
+      }
+      return item.chapterOrder != null ? `第${item.chapterOrder}章《${item.title}》` : `《${item.title}》`;
+    })
+    .join(isEnglish ? ", " : "、");
+  return isEnglish
+    ? `Already used chapter titles in this volume (NEVER reuse or duplicate any of these): ${formatted}`
+    : `本卷已使用的章节标题（严禁重复或仅改标点复述）：${formatted}`;
+}
+
 function resolvePromptConfig(
   input:
     | number
@@ -63,7 +107,7 @@ function resolvePromptConfig(
       targetBeatKey?: string;
       targetBeatLabel?: string | null;
       isBookFinale?: boolean;
-      reservedChapterTitles?: string[];
+      reservedChapterTitles?: ReservedChapterTitleEntry[];
       characterIds?: string[];
       },
 ): {
@@ -71,7 +115,7 @@ function resolvePromptConfig(
   targetBeatKey: string;
   targetBeatLabel: string;
   isBookFinale: boolean;
-  reservedChapterTitles: string[];
+  reservedChapterTitles: ReservedChapterTitleEntry[];
   characterIds?: string[];
 } {
   if (typeof input === "number") {
@@ -299,7 +343,7 @@ export function createVolumeChapterListPrompt(
         targetBeatKey?: string;
         targetBeatLabel?: string | null;
         isBookFinale?: boolean;
-        reservedChapterTitles?: string[];
+        reservedChapterTitles?: ReservedChapterTitleEntry[];
         characterIds?: string[];
       },
 ): PromptAsset<
@@ -344,6 +388,9 @@ export function createVolumeChapterListPrompt(
         const isEnglish = context?.writingLanguage === "en";
         const normalizedValidationError = validationError?.trim() || "未通过章节列表业务校验。";
         const retryIssueClass = classifyChapterListRetryIssue(normalizedValidationError);
+        const reservedTitleReminder = isChapterTitleDuplicateIssue(normalizedValidationError)
+          ? formatReservedChapterTitleGuidance(reservedChapterTitles, context?.writingLanguage)
+          : null;
         return [
           ...baseMessages,
           new HumanMessage(
@@ -351,6 +398,7 @@ export function createVolumeChapterListPrompt(
               `上一次章节块通过了 JSON 结构校验，但没有通过业务校验。这是第 ${attempt} 次语义重试。`,
               `失败原因：${normalizedValidationError}`,
               `失败类型：${retryIssueClass}`,
+              ...(reservedTitleReminder ? [reservedTitleReminder] : []),
               "",
               "重写要求：",
               "1. 只重写当前节奏段的章节列表，不得越界生成其他节奏段章节。",
@@ -422,6 +470,10 @@ export function createVolumeChapterListPrompt(
           "13. 生成前先自检一遍：是否出现第一人称标题、标题过长、过多“的字结构”、过多逗号并列结构、或连续多章同骨架；若出现，先改再输出。",
         ];
 
+      const reservedTitleGuidance = formatReservedChapterTitleGuidance(
+        reservedChapterTitles,
+        context?.writingLanguage,
+      );
       return [
       new SystemMessage(
         [
@@ -523,6 +575,7 @@ export function createVolumeChapterListPrompt(
           isEnglish
             ? "- Write every chapter title and summary in natural English (never Chinese). Keep titles concise and objective (2-7 words, max 8 words), avoiding first-person slogans and full synopsis sentences."
             : "- 标题必须短促客观，不使用第一人称，不写成长句或剧情梗概",
+          ...(reservedTitleGuidance ? ["", reservedTitleGuidance] : []),
           "",
           "当前卷拆章上下文：",
           renderSelectedContextBlocks(context),
