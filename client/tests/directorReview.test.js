@@ -169,7 +169,8 @@ export const assistedPage=renderToStaticMarkup(<MemoryRouter initialEntries={[ta
     assert.ok(m.outline.includes('本次目标卷') && m.outline.includes('本次卷纲内容'));
     assert.ok(m.castGate.includes('编辑角色阵容'));
     assert.ok(m.volumeGate.includes('与 AI 讨论或编辑卷纲'));
-    assert.ok(m.proseGate.includes('与 AI 讨论并确认本批正文'));
+    assert.ok(m.proseGate.includes('确认本批正文'));
+    assert.ok(!m.proseGate.includes('与 AI 讨论并确认本批正文'));
     assert.doesNotMatch(m.proseGate,/确认已保存的修改|确认结果并继续/);
     for (const html of [m.castGate, m.volumeGate]) assert.ok(!html.includes('确认已保存的修改'));
     assert.ok(m.page.includes('目标场景证据') && m.page.includes('确认结果并继续'));

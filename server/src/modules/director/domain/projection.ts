@@ -180,7 +180,7 @@ export function project(input: ProjectionInput): DashboardView {
       const types = control.gate?.artifactTypes ?? [];
       headline = `请确认「${types.map((type) => infoOf(type).label).join("、")}」后继续`;
       nextActionGuidance = types.includes("chapter_batch_closed")
-        ? "打开本批正文，选一章阅读或与 AI 讨论，核对采纳的段落后确认本批。"
+        ? "核对本批次正文；如需微调，可直接编辑对应章节或使用 AI 改书助手，确认无误后放行。"
         : "打开本阶段结果，核对后点击“确认结果并继续”。AI 会继续推进本次授权范围。";
       if (types.some(type => {
         const artifact = latestArtifact(facts, type, contract.scope);
