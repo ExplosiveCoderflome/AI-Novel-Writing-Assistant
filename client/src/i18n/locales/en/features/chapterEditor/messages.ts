@@ -64,6 +64,8 @@ export default {
   "collapseRightPanel": "Collapse right panel",
   "analyzingChapterIssues": "AI is analyzing this chapter's issues. You can keep selecting passages or enter revision requirements.",
   "generatingCandidatesWithContext": "AI is generating 2 to 3 candidate versions based on the chapter's macro positioning and your revision requirements.",
+  "generatingCandidatesTitle": "Generating candidates",
+  "generatingCandidatesElapsed": "{{seconds}}s elapsed",
   "aiContinuationDirection": "AI Continuation Direction",
   "aiUnderstoodRevisionGoal": "AI-Understood Revision Goal",
   "aPassageOfWillBeInsertedAtTheCursor": "Continuation at the cursor: {{value1}}. Compare candidates before deciding whether to insert one.",

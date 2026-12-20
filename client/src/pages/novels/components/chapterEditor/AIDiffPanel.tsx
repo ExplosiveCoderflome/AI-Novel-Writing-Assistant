@@ -3,6 +3,7 @@ import type { ChapterEditorCandidate } from "@ai-novel/shared/types/novel";
 import { Button } from "@/components/ui/button";
 import { CHAPTER_EDITOR_CURSOR_OPERATION_LABELS, CHAPTER_EDITOR_OPERATION_LABELS } from "./document";
 import type { ChapterEditorSessionState } from "./chapterEditorTypes";
+import { CandidateLoadingState } from "./CandidateLoadingState";
 
 interface AIDiffPanelProps {
   session: ChapterEditorSessionState;
@@ -103,7 +104,7 @@ export default function AIDiffPanel(props: AIDiffPanelProps) {
         ) : null}
 
         {session.status === "loading" ? (
-          <div className="rounded-2xl border border-dashed border-border/70 bg-muted/10 p-4 text-sm text-muted-foreground">{uiI18n.t("generatingCandidates", {ns: "chapterEditor"})}</div>
+          <CandidateLoadingState description={uiI18n.t("generatingCandidates", {ns: "chapterEditor"})} />
         ) : null}
 
         {session.status === "error" ? (

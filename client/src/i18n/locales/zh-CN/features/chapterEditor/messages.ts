@@ -64,6 +64,8 @@ export default {
   "collapseRightPanel": "收起右栏",
   "analyzingChapterIssues": "AI 正在分析本章问题，你可以继续选段或填写修改要求。",
   "generatingCandidatesWithContext": "AI 正在结合章节宏观定位和你的修改要求生成 2 到 3 个候选版本。",
+  "generatingCandidatesTitle": "正在生成候选版本",
+  "generatingCandidatesElapsed": "已用时 {{seconds}} 秒",
   "aiContinuationDirection": "AI 续写方向",
   "aiUnderstoodRevisionGoal": "AI 理解到的修改目标",
   "aPassageOfWillBeInsertedAtTheCursor": "光标处将插入一段“{{value1}}”。你可以先比较候选，再决定是否写回正文。",
