@@ -90,21 +90,31 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     stageSummary: readSavedStageSummaryDrawerWidth(),
   });
   const workspaceContainerRef = useRef<HTMLDivElement>(null);
+  const drawerVerticalBoundsRef = useRef({ topOffset: 0, bottomOffset: 0 });
   const drawerElementsRef = useRef<{
     bookEditEl: HTMLElement | null;
     stageSummaryEl: HTMLElement | null;
   }>({ bookEditEl: null, stageSummaryEl: null });
+  const measureDrawerVerticalBounds = useCallback(() => {
+    const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 900;
+    const workspaceRect = workspaceContainerRef.current?.getBoundingClientRect();
+    const nextTop = workspaceRect
+      ? Math.min(Math.max(0, Math.round(workspaceRect.top)), Math.max(0, viewportHeight - 320))
+      : 0;
+    const nextBottom = workspaceRect
+      ? Math.max(0, Math.round(viewportHeight - workspaceRect.bottom))
+      : 0;
+    const prev = drawerVerticalBoundsRef.current;
+    if (prev.topOffset === nextTop && prev.bottomOffset === nextBottom) {
+      return false;
+    }
+    drawerVerticalBoundsRef.current = { topOffset: nextTop, bottomOffset: nextBottom };
+    return true;
+  }, []);
   const syncDrawerElementStyles = useCallback(
     (nextBookEditOpen: boolean, nextStageSummaryOpen: boolean) => {
       const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1440;
-      const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 900;
-      const workspaceRect = workspaceContainerRef.current?.getBoundingClientRect();
-      const topOffset = workspaceRect
-        ? Math.min(Math.max(0, Math.round(workspaceRect.top)), Math.max(0, viewportHeight - 320))
-        : 0;
-      const bottomOffset = workspaceRect
-        ? Math.max(0, Math.round(viewportHeight - workspaceRect.bottom))
-        : 0;
+      const { topOffset, bottomOffset } = drawerVerticalBoundsRef.current;
       const geometry = {
         ...computeSideBySideDrawerGeometry({
           viewportWidth,
@@ -122,35 +132,45 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     [],
   );
   useEffect(() => {
+    if (!bookEditOpen && !stageSummaryOpen) return;
+    measureDrawerVerticalBounds();
     syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
-    const onResize = () => syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+    const onResize = () => {
+      measureDrawerVerticalBounds();
+      syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+    };
     window.addEventListener("resize", onResize);
     const workspaceEl = workspaceContainerRef.current;
     const resizeObserver = typeof ResizeObserver !== "undefined" && workspaceEl
-      ? new ResizeObserver(() => syncDrawerElementStyles(bookEditOpen, stageSummaryOpen))
+      ? new ResizeObserver(() => {
+          if (measureDrawerVerticalBounds()) {
+            syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+          }
+        })
       : null;
     if (resizeObserver && workspaceEl) {
       resizeObserver.observe(workspaceEl);
-      if (workspaceEl.parentElement) resizeObserver.observe(workspaceEl.parentElement);
     }
     return () => {
       window.removeEventListener("resize", onResize);
       resizeObserver?.disconnect();
     };
-  }, [bookEditOpen, stageSummaryOpen, syncDrawerElementStyles]);
+  }, [bookEditOpen, stageSummaryOpen, measureDrawerVerticalBounds, syncDrawerElementStyles]);
   const handleBookEditElementChange = useCallback(
     (element: HTMLElement | null) => {
       drawerElementsRef.current.bookEditEl = element;
+      if (element) measureDrawerVerticalBounds();
       syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
     },
-    [bookEditOpen, stageSummaryOpen, syncDrawerElementStyles],
+    [bookEditOpen, stageSummaryOpen, measureDrawerVerticalBounds, syncDrawerElementStyles],
   );
   const handleStageSummaryElementChange = useCallback(
     (element: HTMLElement | null) => {
       drawerElementsRef.current.stageSummaryEl = element;
+      if (element) measureDrawerVerticalBounds();
       syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
     },
-    [bookEditOpen, stageSummaryOpen, syncDrawerElementStyles],
+    [bookEditOpen, stageSummaryOpen, measureDrawerVerticalBounds, syncDrawerElementStyles],
   );
   const handleBookEditLiveWidth = useCallback(
     (nextWidth: number) => {
