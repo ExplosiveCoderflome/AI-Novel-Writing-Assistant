@@ -917,9 +917,12 @@ export function resolveRawOutputToBookEditPlan(
       if (action === "update" && !existing) continue;
       if (hasPendingEndpoint) {
         const currentMeta = rawMetaByOpId.get(id) ?? {};
-        const mergedDeps = new Set<string>(currentMeta.dependsOn ?? []);
+        const mergedDeps = new Set<string>();
         if (sourceChar.pendingOpId) mergedDeps.add(sourceChar.pendingOpId);
         if (targetChar.pendingOpId) mergedDeps.add(targetChar.pendingOpId);
+        for (const dep of currentMeta.dependsOn ?? []) {
+          mergedDeps.add(dep);
+        }
         rawMetaByOpId.set(id, { ...currentMeta, dependsOn: [...mergedDeps] });
       }
       const beforeParts = existing

@@ -272,7 +272,7 @@ test('V2 sends each beat its opening directions and saves cast schedules in the 
   let calls=0;
   promptRunner.runStructuredPrompt=async({asset,promptInput,contextBlocks})=>{
     calls++;
-    assert.equal(asset.version,'v10');
+    assert.equal(asset.version,'v12');
     const carryover = contextBlocks.find(block => block.id === "adaptation_carryover").content;
     if (promptInput.targetBeat.key === "open_hook") {
       assert.match(carryover, /第1章[^\n]+\n第2章/);

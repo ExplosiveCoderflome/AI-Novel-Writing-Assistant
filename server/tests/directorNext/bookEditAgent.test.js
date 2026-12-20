@@ -215,7 +215,7 @@ function sampleSnapshot() {
 }
 
 test("bookEditAgentPrompt is registered and renders zh-CN and en instructions cleanly", () => {
-  const asset = getRegisteredPromptAsset("novel.director.book_edit_agent", "v4");
+  const asset = getRegisteredPromptAsset("novel.director.book_edit_agent", "v5");
   assert.ok(asset);
   const snapshotText = renderBookEditSnapshotText(sampleSnapshot());
   assert.match(snapshotText, /char-1/);
@@ -1268,4 +1268,68 @@ test("extractProseReviewItemsFromChapters prioritizes long specific anchor quote
   assert.equal(items.length, 1);
   assert.equal(items[0].paragraph, 1);
   assert.match(items[0].before, /何雨柱是被一声/);
+});
+
+test("resolveBookEditPlan caps merged dependsOn at schema max(10) while preserving same-turn character_create dependencies", () => {
+  const { bookEditPlanSchema } = require("@ai-novel/shared/types/director/bookEditAgent");
+  const extraDirectives = Array.from({ length: 10 }, (_, idx) => ({
+    clientOpKey: `dir_${idx + 1}`,
+    targetType: "steering_directive",
+    action: "add",
+    scope: "style",
+    title: `规则 ${idx + 1}`,
+    content: `长期规则 ${idx + 1}`,
+    reason: `补充规则 ${idx + 1}`,
+  }));
+  const plan = resolveRawOutputToBookEditPlan(
+    {
+      replyText: "已同时新增两位角色、补充关系并追加规则。",
+      planSummary: "新增角色、关系与规则",
+      operations: [
+        ...extraDirectives,
+        {
+          clientOpKey: "new_char_a",
+          targetType: "character_create",
+          name: "周账房",
+          role: "账房先生",
+          castRole: "pressure_source",
+          gender: "male",
+          reason: "补齐账房线。",
+        },
+        {
+          clientOpKey: "new_char_b",
+          targetType: "character_create",
+          name: "赵掌柜",
+          role: "饭庄掌柜",
+          castRole: "mentor",
+          gender: "male",
+          reason: "补齐饭庄主线。",
+        },
+        {
+          clientOpKey: "rel_ab",
+          targetType: "character_relation",
+          action: "add",
+          sourceCharacterId: "new_char_a",
+          targetCharacterId: "new_char_b",
+          surfaceRelation: "旧相识",
+          dependsOn: extraDirectives.map((item) => item.clientOpKey),
+          reason: "把两位新角色连起来。",
+        },
+      ],
+      writtenChapterImpacts: [],
+      suggestedActions: [],
+    },
+    sampleSnapshot(),
+    "plan-max-deps",
+  );
+  assert.ok(plan);
+  const createA = plan.operations.find((op) => op.targetType === "character_create" && op.name === "周账房");
+  const createB = plan.operations.find((op) => op.targetType === "character_create" && op.name === "赵掌柜");
+  const rel = plan.operations.find((op) => op.targetType === "character_relation");
+  assert.ok(createA && createB && rel);
+  assert.ok(Array.isArray(rel.dependsOn));
+  assert.equal(rel.dependsOn.length, 10);
+  assert.ok(rel.dependsOn.includes(createA.id));
+  assert.ok(rel.dependsOn.includes(createB.id));
+  assert.doesNotThrow(() => bookEditPlanSchema.parse(plan));
 });

@@ -218,6 +218,11 @@ export function BookEditPlanCard({
   if (!hasOperations && !hasImpacts && !hasSources && !hasSuggestedActions && !hasPreserved) return null;
 
   const selectableOps = operations.filter(op => !appliedSet.has(op.id));
+  const isGuidedProsePrimary = hasImpacts && (
+    !hasOperations
+    || operations.every(op => op.targetType === "steering_directive")
+    || selectableOps.length === 0
+  );
   const checkedOps = selectableOps.filter(op => selectedIds.has(op.id));
   const opById = useMemo(() => new Map(operations.map(op => [op.id, op])), [operations]);
   const selectionDependencyGaps = useMemo(() => {
@@ -765,14 +770,14 @@ export function BookEditPlanCard({
                 <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                 <span>
                   {uiI18n.t(
-                    hasOperations ? "bookEditWrittenImpactTitle" : "bookEditWrittenProseRevisionTitle",
+                    isGuidedProsePrimary ? "bookEditWrittenProseRevisionTitle" : "bookEditWrittenImpactTitle",
                     { ns: "directorNext" },
                   )}
                 </span>
               </div>
               <p className="leading-5 text-amber-900/75 dark:text-amber-200/80">
                 {uiI18n.t(
-                  hasOperations ? "bookEditWrittenImpactDesc" : "bookEditWrittenProseRevisionDesc",
+                  isGuidedProsePrimary ? "bookEditWrittenProseRevisionDesc" : "bookEditWrittenImpactDesc",
                   { ns: "directorNext" },
                 )}
               </p>
@@ -781,24 +786,24 @@ export function BookEditPlanCard({
               <Button
                 type="button"
                 size="sm"
-                variant={hasOperations ? "outline" : "default"}
+                variant={isGuidedProsePrimary ? "default" : "outline"}
                 disabled={Boolean(preparingProseReview)}
                 className={
-                  hasOperations
-                    ? "h-7 shrink-0 border-amber-500/40 bg-background/80 px-2.5 text-xs text-foreground hover:bg-amber-500/15"
-                    : "h-8 shrink-0 px-3 text-xs"
+                  isGuidedProsePrimary
+                    ? "h-8 shrink-0 px-3 text-xs"
+                    : "h-7 shrink-0 border-amber-500/40 bg-background/80 px-2.5 text-xs text-foreground hover:bg-amber-500/15"
                 }
                 onClick={() => onStartProseReview(plan.writtenChapterImpacts)}
               >
                 <FileEdit className="mr-1.5 size-3 shrink-0" aria-hidden="true" />
                 {preparingProseReview
                   ? uiI18n.t("bookEditPreparingProseReview", { ns: "directorNext" })
-                  : hasOperations
-                    ? uiI18n.t("bookEditStartProseReview", { ns: "directorNext" })
-                    : uiI18n.t("bookEditStartGuidedRewrite", {
+                  : isGuidedProsePrimary
+                    ? uiI18n.t("bookEditStartGuidedRewrite", {
                       ns: "directorNext",
                       count: plan.writtenChapterImpacts.length,
-                    })}
+                    })
+                    : uiI18n.t("bookEditStartProseReview", { ns: "directorNext" })}
               </Button>
             ) : null}
           </div>

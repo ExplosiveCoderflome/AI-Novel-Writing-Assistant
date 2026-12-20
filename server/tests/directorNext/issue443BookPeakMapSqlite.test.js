@@ -438,7 +438,7 @@ test("#443 book peak map flows into strategy, critique, skeleton, beat sheet, an
   assert.ok(getRegisteredPromptAsset("novel.volume.strategy.critique", "v5"));
   assert.ok(getRegisteredPromptAsset("novel.volume.skeleton", "v6"));
   assert.ok(getRegisteredPromptAsset("novel.volume.beat_sheet", "v4"));
-  assert.ok(getRegisteredPromptAsset("novel.volume.chapter_task_sheet", "v5"));
+  assert.ok(getRegisteredPromptAsset("novel.volume.chapter_task_sheet", "v6"));
   assert.ok(getRegisteredPromptAsset("novel.volume.chapter_execution_contract", "v6"));
 
   const strategyPlan = makeBaseStrategyPlan();

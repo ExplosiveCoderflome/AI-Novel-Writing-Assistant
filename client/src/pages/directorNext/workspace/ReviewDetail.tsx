@@ -29,7 +29,7 @@ function splitGuardrailItems(text?: string | null): string[] {
   const lines = trimmed
     .split(/\r?\n/g)
     .flatMap((line) => line.split(/[；;]+/g))
-    .map((item) => item.replace(/^[\s•·\-*0-9.、]+/, "").trim())
+    .map((item) => item.replace(/^\s*(?:[•·\-*]+|\d+[.、)）])\s*/, "").trim())
     .filter(Boolean);
   return lines.length > 1 ? lines : [trimmed];
 }
@@ -88,11 +88,13 @@ function Scenes({
               className="flex min-w-0 flex-col gap-3 rounded-xl bg-muted/25 p-4"
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 items-start gap-2">
                   <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md bg-primary/10 px-1.5 text-xs font-semibold tabular-nums text-primary">
                     {String(index + 1).padStart(2, "0")}
                   </span>
-                  <h4 className="truncate text-sm font-semibold text-foreground">{scene.title}</h4>
+                  <h4 title={scene.title} className="min-w-0 break-words text-sm font-semibold leading-6 text-foreground">
+                    {scene.title}
+                  </h4>
                 </div>
                 {scene.targetWordCount ? (
                   <span className="shrink-0 rounded-full bg-background/80 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">

@@ -356,7 +356,7 @@ export function createVolumeChapterListPrompt(
 
   return {
     id: "novel.volume.chapter_list",
-    version: withSchedule ? "v10" : "v9",
+    version: withSchedule ? "v12" : "v11",
     taskType: "planner",
     mode: "structured",
     language: "zh",
