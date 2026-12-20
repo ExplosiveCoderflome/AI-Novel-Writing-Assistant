@@ -525,6 +525,48 @@ test("BUG-03: restored chapter suppresses stale recap during syncing/failure and
   assert.equal(freshAfterComplete.some((s) => s.summary === "林晚在茶馆平静核对账目。"), true);
 });
 
+test("dialogue progress, expiry and context share the active manuscript order and stop on read errors", async () => {
+  const { id: novelId } = await prisma.novel.create({ data: { title: "工作稿影响范围" } });
+  const project = await prisma.manuscriptProject.create({ data: { novelId, status: "active" } });
+  for (const [order, status] of [[-1, "inactive"], [6, "active"], [10, "archived"]]) {
+    const chapter = await prisma.chapter.create({ data: { novelId, order, title: status, content: "prose-" + status } });
+    await prisma.manuscriptUnit.create({ data: {
+      projectId: project.id, chapterId: chapter.id, originalTitle: status, displayOrder: order, status,
+    } });
+  }
+  const { id: characterId } = await prisma.character.create({ data: { novelId, name: "林晚", role: "主角" } });
+  const influence = await prisma.characterDialogueInfluence.create({ data: {
+    novelId, characterId, status: "active", summary: "试探", behaviorGuidance: "谨慎询问",
+    targetStartChapterOrder: 2, targetEndChapterOrder: 4,
+  } });
+  const service = new CharacterDialogueService();
+  const readStatus = async () => (await prisma.characterDialogueInfluence.findUniqueOrThrow({ where: { id: influence.id } })).status;
+  const list = () => service.listCharacterInfluences(novelId, characterId);
+  const context = () => service.loadPromptContext(novelId, characterId, []);
+  assert.equal((await list())[0].status, "active");
+  assert.equal(await readStatus(), "active");
+  const scope = await service.checkInfluenceScope(novelId, characterId, "new-session");
+  assert.equal(scope.latestCompletedChapterOrder, 1);
+  assert.equal(scope.targetStartChapterOrder, 2);
+  assert.equal(scope.targetEndChapterOrder, 4);
+  const { recentEvents } = await context();
+  assert.match(recentEvents, /第1章.*prose-active/);
+  assert.doesNotMatch(recentEvents, /inactive|archived/);
+
+  const original = prisma.manuscriptUnit.findMany;
+  prisma.manuscriptUnit.findMany = async () => { throw new Error("directory read failed"); };
+  try {
+    await assert.rejects(context, /directory read failed/);
+    await assert.rejects(list, /directory read failed/);
+    assert.equal(await readStatus(), "active");
+  } finally {
+    prisma.manuscriptUnit.findMany = original;
+  }
+  await prisma.manuscriptUnit.updateMany({ where: { projectId: project.id, status: "active" }, data: { status: "inactive" } });
+  assert.equal((await context()).recentEvents, "");
+  assert.equal((await list())[0].status, "active");
+});
+
 test("BUG-04: character dialogue and next-chapter queries ignore empty/whitespace/null and 100 trailing placeholder chapters", async () => {
   const { novel, chapters } = await seedBookWithVolumes("bug04-empty-trailing");
   await prisma.chapter.update({ where: { id: chapters[0].id }, data: { content: "第一章正文：初入山门。" } });
