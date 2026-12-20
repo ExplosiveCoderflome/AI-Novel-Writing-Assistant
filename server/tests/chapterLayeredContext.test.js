@@ -1286,3 +1286,36 @@ test("chapter context only supplies mind and active dialogue guidance to actual 
   assert.doesNotMatch(guidanceBlock.content, /暂时避开冲突/);
   assert.ok(writeContext.characterHardFacts.some((fact) => fact.characterId === "char-1"));
 });
+
+test("opening_constraints stays required and survives tight writer budgets when recent chapter openings exist", () => {
+  const { selectContextBlocks } = require("../dist/prompting/core/contextSelection");
+  const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts");
+  const { RUNTIME_PROMPT_BUDGET_PROFILES } = require("../dist/prompting/prompts/novel/promptBudgetProfiles");
+
+  assert.ok(!(chapterWriterPrompt.contextPolicy.dropOrder ?? []).includes("opening_constraints"));
+  const runtimeProfile = RUNTIME_PROMPT_BUDGET_PROFILES.find((item) => item.promptId === "novel.chapter.writer");
+  assert.ok(runtimeProfile);
+  assert.ok(!runtimeProfile.dropOrder.includes("opening_constraints"));
+  assert.ok(runtimeProfile.preferredGroups.includes("opening_constraints"));
+
+  const pkg = createContextPackage();
+  pkg.openingHint = "近期章节开头与表达惯性：\n- 第 1 章《碗底压着借条》开头：何雨柱是被一声“柱子兄弟”叫醒的。";
+  const write = buildChapterWriteContext({ bookContract: pkg.bookContract, contextPackage: pkg });
+  const blocks = buildChapterWriterContextBlocks(write);
+  const openingBlock = blocks.find((block) => block.group === "opening_constraints");
+  assert.ok(openingBlock);
+  assert.equal(openingBlock.required, true);
+  assert.equal(openingBlock.allowSummary, false);
+  const selected = selectContextBlocks(blocks, {
+    maxTokensBudget: 120,
+    dropOrder: chapterWriterPrompt.contextPolicy.dropOrder,
+  });
+  assert.ok(selected.selectedBlocks.some((block) => block.group === "opening_constraints"));
+  assert.ok(!selected.droppedBlockIds.includes("opening_constraints"));
+
+  // Empty placeholder opening hint should not create an unnecessary mandatory block
+  pkg.openingHint = "Recent openings: none.";
+  const emptyWrite = buildChapterWriteContext({ bookContract: pkg.bookContract, contextPackage: pkg });
+  const emptyOpeningBlock = buildChapterWriterContextBlocks(emptyWrite).find((block) => block.group === "opening_constraints");
+  assert.equal(emptyOpeningBlock, undefined);
+});

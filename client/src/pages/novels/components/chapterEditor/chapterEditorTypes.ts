@@ -60,6 +60,9 @@ export interface ChapterEditorShellProps {
     paragraph: number;
     before: string;
     instruction: string;
+    source?: "book_edit" | "character_impact";
+    reason?: string;
+    queueRemaining?: number;
   } | null;
   initialRevisionFocus?: {
     key: string;

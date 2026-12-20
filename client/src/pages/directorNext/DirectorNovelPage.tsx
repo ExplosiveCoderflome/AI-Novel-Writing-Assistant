@@ -469,8 +469,11 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           key: proseImpactQueue[0].key,
           paragraph: proseImpactQueue[0].paragraph,
           before: proseImpactQueue[0].before,
+          source: proseImpactQueue[0].key.startsWith("book-edit:") ? "book_edit" : "character_impact",
+          reason: proseImpactQueue[0].reason,
+          queueRemaining: proseImpactQueue.length,
           instruction: proseImpactQueue[0].key.startsWith("book-edit:")
-            ? `请核对改书设定调整对本段正文的影响。${proseImpactQueue[0].reason}。只处理第 ${proseImpactQueue[0].paragraph} 段，保留未涉及事实、叙事顺序和其他段落。`
+            ? `按改书建议修订第 ${proseImpactQueue[0].paragraph} 段正文：${proseImpactQueue[0].reason}。仅修改本段，保留未涉及的剧情事实、人物关系与上下文衔接。`
             : `请核对角色资料变化对本段正文的影响。${proseImpactQueue[0].reason}。只处理第 ${proseImpactQueue[0].paragraph} 段，保留未涉及事实、叙事顺序和其他段落。`,
         } : null}
         initialRevisionFocus={proseImpactQueue[0] ? null : editorRevisionFocus}

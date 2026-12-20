@@ -1242,3 +1242,30 @@ test("character_create preserves castRole/gender/relationToProtagonist and links
   assert.equal(editCastRole.field, "castRole");
   assert.equal(editCastRole.after, "ally");
 });
+
+test("extractProseReviewItemsFromChapters prioritizes long specific anchor quotes over short recurring phrases", () => {
+  const chapters = [
+    {
+      id: "ch-open-1",
+      order: 1,
+      title: "碗底压着借条",
+      content: [
+        "何雨柱是被一声“柱子兄弟”叫醒的。",
+        "窗外院里传来水壶烧开的动静。",
+        "“柱子兄弟，又得麻烦你，先匀两斤棒子面。”",
+        "“柱子兄弟，街坊邻里互相帮衬嘛。”",
+      ].join("\n\n"),
+    },
+  ];
+  const items = extractProseReviewItemsFromChapters([
+    {
+      chapterId: "ch-open-1",
+      chapterOrder: 1,
+      chapterTitle: "碗底压着借条",
+      reason: "第1章开篇第一句由“何雨柱是被一声‘柱子兄弟’叫醒的”改为从秦淮如那声“柱子兄弟”和粥味先切入，避免连续以主角名起手。",
+    },
+  ], chapters);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].paragraph, 1);
+  assert.match(items[0].before, /何雨柱是被一声/);
+});

@@ -763,25 +763,42 @@ export function BookEditPlanCard({
             <div className="space-y-0.5">
               <div className="flex items-center gap-1.5 text-[13px] font-medium">
                 <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                <span>{uiI18n.t("bookEditWrittenImpactTitle", { ns: "directorNext" })}</span>
+                <span>
+                  {uiI18n.t(
+                    hasOperations ? "bookEditWrittenImpactTitle" : "bookEditWrittenProseRevisionTitle",
+                    { ns: "directorNext" },
+                  )}
+                </span>
               </div>
               <p className="leading-5 text-amber-900/75 dark:text-amber-200/80">
-                {uiI18n.t("bookEditWrittenImpactDesc", { ns: "directorNext" })}
+                {uiI18n.t(
+                  hasOperations ? "bookEditWrittenImpactDesc" : "bookEditWrittenProseRevisionDesc",
+                  { ns: "directorNext" },
+                )}
               </p>
             </div>
             {onStartProseReview ? (
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant={hasOperations ? "outline" : "default"}
                 disabled={Boolean(preparingProseReview)}
-                className="h-7 shrink-0 border-amber-500/40 bg-background/80 px-2.5 text-xs text-foreground hover:bg-amber-500/15"
+                className={
+                  hasOperations
+                    ? "h-7 shrink-0 border-amber-500/40 bg-background/80 px-2.5 text-xs text-foreground hover:bg-amber-500/15"
+                    : "h-8 shrink-0 px-3 text-xs"
+                }
                 onClick={() => onStartProseReview(plan.writtenChapterImpacts)}
               >
                 <FileEdit className="mr-1.5 size-3 shrink-0" aria-hidden="true" />
                 {preparingProseReview
                   ? uiI18n.t("bookEditPreparingProseReview", { ns: "directorNext" })
-                  : uiI18n.t("bookEditStartProseReview", { ns: "directorNext" })}
+                  : hasOperations
+                    ? uiI18n.t("bookEditStartProseReview", { ns: "directorNext" })
+                    : uiI18n.t("bookEditStartGuidedRewrite", {
+                      ns: "directorNext",
+                      count: plan.writtenChapterImpacts.length,
+                    })}
               </Button>
             ) : null}
           </div>

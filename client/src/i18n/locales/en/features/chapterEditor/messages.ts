@@ -5,6 +5,8 @@ export default {
   removeExampleSuccess: "Example removed from this book’s writing preferences.",
   removeExampleFailed: "Couldn’t remove the example. Try again later.",
   reviewCharacterImpact: "Reviewing how the character changes affect this passage",
+  reviewBookEditImpact: "Revising passage from Book Edit guidance",
+  impactQueueRemaining: "{{count, number}} passages left in queue",
   impactParagraph: "Paragraph {{paragraph, number}} · Accept a revision to apply it to the manuscript",
   recheckCharacterImpact: "This passage has changed. Check the impact of the character changes again before revising it.",
   saveBeforeLockChange: "Save your edits before changing the lock.",

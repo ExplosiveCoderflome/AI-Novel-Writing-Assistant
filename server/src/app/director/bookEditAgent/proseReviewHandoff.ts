@@ -17,7 +17,7 @@ const MAX_PARAGRAPHS_PER_CHAPTER = 3;
 
 function extractQuotedTerms(reason: string): string[] {
   const terms = new Set<string>();
-  const patterns = [/「([^「」]{2,20})」/g, /『([^『』]{2,20})』/g, /“([^“”]{2,20})”/g, /"([^"]{2,20})"/g];
+  const patterns = [/「([^「」]{2,40})」/g, /『([^『』]{2,40})』/g, /“([^“”]{2,40})”/g, /"([^"]{2,40})"/g];
   for (const pattern of patterns) {
     let match: RegExpExecArray | null = pattern.exec(reason);
     while (match) {
@@ -28,7 +28,49 @@ function extractQuotedTerms(reason: string): string[] {
       match = pattern.exec(reason);
     }
   }
-  return [...terms];
+  return [...terms].sort((a, b) => b.length - a.length);
+}
+
+function normalizeForQuoteMatch(text: string): string {
+  return text.replace(/[‘’“”"'「」『』]/g, "\"").replace(/\s+/g, " ").trim();
+}
+
+function selectTargetParagraphs<T extends { index: number; text: string }>(
+  paragraphs: readonly T[],
+  terms: readonly string[],
+): T[] {
+  if (terms.length === 0) {
+    return paragraphs.slice(0, MAX_PARAGRAPHS_PER_CHAPTER);
+  }
+  const normalizedTerms = terms.map((term) => ({ raw: term, normalized: normalizeForQuoteMatch(term) }));
+  const scored = paragraphs
+    .map((paragraph) => {
+      const normalizedPara = normalizeForQuoteMatch(paragraph.text);
+      let bestTermLen = 0;
+      let totalLen = 0;
+      for (const term of normalizedTerms) {
+        if (paragraph.text.includes(term.raw) || (term.normalized.length >= 2 && normalizedPara.includes(term.normalized))) {
+          bestTermLen = Math.max(bestTermLen, term.raw.length);
+          totalLen += term.raw.length;
+        }
+      }
+      return { paragraph, bestTermLen, totalLen };
+    })
+    .filter((entry) => entry.totalLen > 0);
+  if (scored.length === 0) {
+    return paragraphs.slice(0, MAX_PARAGRAPHS_PER_CHAPTER);
+  }
+  const maxBestTermLen = scored.reduce((max, entry) => Math.max(max, entry.bestTermLen), 0);
+  // When a specific longer quote (>= 8 chars) matches, keep only paragraphs hitting that specificity tier
+  // so short recurring names or greetings in the same reason do not dilute the review queue.
+  const filtered = maxBestTermLen >= 8
+    ? scored.filter((entry) => entry.bestTermLen >= 8)
+    : scored;
+  return filtered
+    .sort((a, b) => b.bestTermLen - a.bestTermLen || b.totalLen - a.totalLen || a.paragraph.index - b.paragraph.index)
+    .slice(0, MAX_PARAGRAPHS_PER_CHAPTER)
+    .map((entry) => entry.paragraph)
+    .sort((a, b) => a.index - b.index);
 }
 
 export function extractProseReviewItemsFromChapters(
@@ -46,10 +88,7 @@ export function extractProseReviewItemsFromChapters(
     if (paragraphs.length === 0) continue;
 
     const terms = extractQuotedTerms(impact.reason);
-    const matched = terms.length > 0
-      ? paragraphs.filter(p => terms.some(term => p.text.includes(term)))
-      : [];
-    const selected = (matched.length > 0 ? matched : paragraphs).slice(0, MAX_PARAGRAPHS_PER_CHAPTER);
+    const selected = selectTargetParagraphs(paragraphs, terms);
 
     for (const para of selected) {
       const key = `book-edit:${chapter.id}:${para.index}`;
