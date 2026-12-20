@@ -996,6 +996,22 @@ test("beta audit P2: explicit retry skips non-retryable skipped timeline and com
   assert.equal(timelineJobs, 0);
 });
 
+test("interrupted kernel writes remain retryable for the current manuscript", async () => {
+  const { hashProductionContent } = require("../../dist/modules/production");
+  const { novel, chapters: [chapter] } = await seedBookWithVolumes("kernel-incomplete");
+  await prisma.chapterArtifactSyncCheckpoint.createMany({
+    data: ["summary_facts", "timeline_extraction"].map(step => ({
+      novelId: novel.id, chapterId: chapter.id, contentHash: hashProductionContent(chapter.content),
+      artifactType: "production_kernel@1:" + step, syncMode: "kernel-" + step, status: "succeeded",
+      sourceType: "production_kernel", sourceStage: "reconcile",
+    })),
+  });
+  const report = await readChapterChangeReport(novel.id, chapter.id);
+  assert.deepEqual(report.retrySync.retryableSteps, ["artifact_sync", "timeline_sync"]);
+  const retry = await retryChapterSyncSteps(novel.id, chapter.id);
+  assert.deepEqual(retry.steps.map(step => step.outcome), ["queued", "queued"]);
+});
+
 test("kernel receipts only requeue the failed timeline and leave written chapter assets alone", async () => {
   const { hashProductionContent, ARTIFACT_CONSUMERS } = require("../../dist/modules/production");
   const { novel, chapters: [chapter] } = await seedBookWithVolumes("kernel-retry-timeline");

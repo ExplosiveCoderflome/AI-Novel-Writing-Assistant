@@ -14,6 +14,7 @@ export const TIMELINE_FINALIZATION_ARTIFACT_TYPE = "timeline_finalization";
 export const TIMELINE_MANUAL_SYNC_MODE = "manual_pending";
 export const DIRECTOR_CHARACTER_CANDIDATES_PREFIX = "director_v2_character_candidates:";
 
+const KERNEL_WRITES = ARTIFACT_CONSUMERS.map(step => `production_kernel@1:${step}`);
 const CHAPTER_ARTIFACT_SYNC_EXACT_TYPES = new Set<string>([
   MANUAL_CHAPTER_SYNC_TYPE,
   "manual_chapter_sync@1",
@@ -25,7 +26,7 @@ const CHAPTER_ARTIFACT_SYNC_EXACT_TYPES = new Set<string>([
   "character_location_projection:v1",
   "director_v2_character_appearances:v1",
   "payoff_ledger_full_reconcile",
-  ...ARTIFACT_CONSUMERS.map(step => `production_kernel@1:${step}`),
+  ...KERNEL_WRITES,
   "production_kernel@1:extraction",
   "production_kernel@1:payoff_full_reconcile",
   "production_kernel@1:payoff_full_commit",
@@ -50,16 +51,33 @@ export function projectSyncCheckpoints<T extends ArtifactCheckpointStateInput & 
 ) {
   const artifacts: T[] = [];
   const timeline: T[] = [];
+  const writesByVersion = new Map<string, Set<string>>();
   for (const row of rows) {
     const kernel = row.artifactType.startsWith("production_kernel@1:");
     if (kernel && row.contentHash.length !== kernelHash.length) continue;
     if (row.artifactType === TIMELINE_FINALIZATION_ARTIFACT_TYPE) {
       timeline.push(row);
     } else if (KERNEL_TIMELINE_TYPES.includes(row.artifactType)) {
-      if (row.artifactType === "production_kernel@1:timeline_extraction" && row.status === "succeeded") continue;
-      timeline.push(row.contentHash === kernelHash ? { ...row, contentHash: timelineHash } : row);
+      const extracted = row.artifactType === "production_kernel@1:timeline_extraction" && row.status === "succeeded";
+      timeline.push({ ...row, contentHash: row.contentHash === kernelHash ? timelineHash : row.contentHash,
+        status: extracted ? "incomplete" : row.status });
     } else if (isChapterArtifactSyncCheckpointType(row.artifactType)) {
-      artifacts.push(kernel && row.contentHash === kernelHash ? { ...row, contentHash: artifactHash } : row);
+      const projected = kernel && row.contentHash === kernelHash ? { ...row, contentHash: artifactHash } : row;
+      artifacts.push(projected);
+      if (kernel && row.status === "succeeded") {
+        const writes = writesByVersion.get(projected.contentHash) ?? new Set<string>();
+        writes.add(row.artifactType);
+        writesByVersion.set(projected.contentHash, writes);
+      }
+    }
+  }
+  // A crash between consumers leaves no running or failed receipt for the next step.
+  for (const [index, row] of artifacts.entries()) {
+    if (!row.artifactType.startsWith("production_kernel@1:") || !isSuccessfulArtifactWrite(row)) continue;
+    const writes = writesByVersion.get(row.contentHash)!;
+    if (!KERNEL_WRITES.every(type => writes.has(type))
+      || (writes.has("production_kernel@1:payoff_full_reconcile") && !writes.has("production_kernel@1:payoff_full_commit"))) {
+      artifacts[index] = { ...row, status: "incomplete" };
     }
   }
   return { artifacts, timeline };

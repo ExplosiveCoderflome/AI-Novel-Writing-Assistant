@@ -443,6 +443,7 @@ function buildSyncSteps(input: {
   const currentTimeline = input.timelineCheckpoints.filter((cp) => cp.contentHash === input.timelineContentHash);
   const manualTimeline = succeededCurrentTimeline
     ?? currentTimeline.find((cp) => cp.syncMode === TIMELINE_MANUAL_SYNC_MODE)
+    ?? currentTimeline.find((cp) => cp.status !== "incomplete")
     ?? currentTimeline[0];
   let timelineStep: ChapterChangeSyncStep;
   if (manualTimeline) {
@@ -466,6 +467,16 @@ function buildSyncSteps(input: {
         reason: extractCheckpointReason(manualTimeline.metadataJson)
           || compact(input.timelineSyncJob?.lastError)
           || "事件与时间线整理失败，可仅补做本项。",
+        retryable: true,
+        contentHash: manualTimeline.contentHash,
+        updatedAt: timelineUpdatedAt,
+      };
+    } else if (manualTimeline.status === "incomplete" && !input.isDirectorRunActive) {
+      timelineStep = {
+        key: "timeline_sync",
+        label: "事件与时间线整理",
+        status: "stale",
+        reason: "事件与时间线尚未保存，可单独补做本项。",
         retryable: true,
         contentHash: manualTimeline.contentHash,
         updatedAt: timelineUpdatedAt,
@@ -661,6 +672,10 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   } else if (artifactStep.status === "stale" || (!hasSucceededCurrent && !input.snapshot && !input.summaryText)) {
     syncStatus = "partial";
     syncStatusMessage = "正文已保存，等待同步章节变化记录。";
+  } else if (timelineCheckpoints.some(cp => cp.contentHash === timelineContentHash && cp.status === "incomplete")
+    && syncSteps.some(step => step.key === "timeline_sync" && step.status === "stale")) {
+    syncStatus = "partial";
+    syncStatusMessage = "正文已保存，事件与时间线尚未整理完成，可单独补做。";
   }
 
   const artifactEvidenceInvalidated =

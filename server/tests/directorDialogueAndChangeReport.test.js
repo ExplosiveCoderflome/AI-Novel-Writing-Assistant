@@ -102,7 +102,7 @@ test("buildChapterChangeReport projects applied dialogue influences and honestly
       foreshadowStates: [],
     },
     checkpoints: [
-      { contentHash: hashProductionContent(content), artifactType: "production_kernel@1:state_snapshot", status: "succeeded", sourceStage: "reconcile" },
+      ...ARTIFACT_CONSUMERS.map(step => ({ contentHash: hashProductionContent(content), artifactType: "production_kernel@1:" + step, status: "succeeded", sourceStage: "reconcile" })),
     ],
     payoffItems: [
       {
@@ -162,7 +162,7 @@ test("buildChapterChangeReport projects applied dialogue influences and honestly
       foreshadowStates: [],
     },
     checkpoints: [
-      { contentHash: hashProductionContent(content), artifactType: "production_kernel@1:state_snapshot", status: "succeeded", sourceStage: "reconcile" },
+      ...ARTIFACT_CONSUMERS.map(step => ({ contentHash: hashProductionContent(content), artifactType: "production_kernel@1:" + step, status: "succeeded", sourceStage: "reconcile" })),
     ],
     payoffItems: [],
     resourceItems: [],
@@ -199,6 +199,14 @@ test("kernel sync checks exact prose and separates extraction, writes and timeli
     summaryText: null, snapshot: null, checkpoints, payoffItems: [], resourceItems: [], dialogueInfluences: [],
   });
   const writes = ARTIFACT_CONSUMERS.map(step => row(step));
+  assert.equal(report(row("summary_facts")).syncStatus, "partial");
+  assert.equal(report(...writes.slice(1), row("summary_facts", "succeeded", "旧稿")).syncStatus, "partial");
+  assert.equal(report(...writes, row("payoff_full_reconcile")).syncStatus, "partial");
+  assert.equal(report(...writes, row("payoff_full_reconcile"), row("payoff_full_commit")).syncStatus, "complete");
+  const missingTimeline = report(...writes, row("timeline_extraction"));
+  assert.equal(missingTimeline.syncStatus, "partial");
+  assert.deepEqual(missingTimeline.retrySync.retryableSteps, ["timeline_sync"]);
+  assert.equal(report(...writes, row("timeline_extraction"), row("timeline_boundary")).syncStatus, "complete");
   const synced = report(...writes, row("timeline_boundary"), row("prepare:model:ignored", "running"));
   assert.equal(synced.syncStatus, "complete");
   assert.equal(synced.evidenceFreshness.syncedContentHash, buildChapterArtifactContentHash(content));
