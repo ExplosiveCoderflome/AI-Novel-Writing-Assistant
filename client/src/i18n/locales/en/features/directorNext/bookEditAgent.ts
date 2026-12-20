@@ -145,4 +145,9 @@ export default {
   "bookEditQueueCancelFailed": "Failed to cancel queued edit batch.",
   "bookEditFocusLabel": "Focused: {{label}}",
   "bookEditClearFocus": "Clear current workspace focus",
+  "bookEditLoadEarlierTurns": "Show earlier turns ({{count}} more)",
+  "bookEditScrollToBottom": "Jump to latest",
+  "bookEditAppliedPlanCollapsedSummary": "Applied {{count}} edit(s)",
+  "bookEditExpandPlanDetails": "Show details",
+  "bookEditCollapsePlanDetails": "Hide details",
 } as const;

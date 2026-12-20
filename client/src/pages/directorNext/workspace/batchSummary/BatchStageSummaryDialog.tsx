@@ -235,15 +235,15 @@ export function BatchStageSummaryDialog({
         />
       </div>
 
-      <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border/60 px-5 py-3.5">
-        <div className="min-w-0 space-y-0.5">
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-5 py-3">
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
             <ClipboardCheck className="size-4 shrink-0 text-primary" aria-hidden="true" />
             <h2 className="truncate text-base font-semibold">
               {uiI18n.t("batchStageSummary.title", { ns: "directorNext" })}
             </h2>
           </div>
-          <p className="text-xs leading-5 text-muted-foreground">
+          <p className="truncate text-xs text-muted-foreground">
             {uiI18n.t("batchStageSummary.dialogDescription", { ns: "directorNext" })}
           </p>
         </div>
@@ -258,16 +258,16 @@ export function BatchStageSummaryDialog({
         </Button>
       </header>
 
-      <div ref={scrollBodyRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
+      <div ref={scrollBodyRef} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-4">
         {writtenOrders.length === 0 ? (
           <p className="py-6 text-sm text-muted-foreground">
             {uiI18n.t("batchStageSummary.noWrittenChapters", { ns: "directorNext" })}
           </p>
         ) : (
           <>
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div className="flex flex-wrap items-end gap-2">
-                <label className="grid gap-1 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/35 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <label className="flex items-center gap-1.5">
                   <span>{uiI18n.t("batchStageSummary.rangeFromLabel", { ns: "directorNext" })}</span>
                   <input
                     type="number"
@@ -275,11 +275,11 @@ export function BatchStageSummaryDialog({
                     max={writtenOrders[writtenOrders.length - 1]}
                     value={fromInput}
                     onChange={(event) => setFromInput(Number(event.target.value) || 1)}
-                    className="h-8 w-20 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                    className="h-7 w-16 rounded-md border border-input bg-background px-2 text-xs tabular-nums text-foreground"
                   />
                 </label>
-                <span className="pb-1.5 text-xs text-muted-foreground">–</span>
-                <label className="grid gap-1 text-xs text-muted-foreground">
+                <span>–</span>
+                <label className="flex items-center gap-1.5">
                   <span>{uiI18n.t("batchStageSummary.rangeToLabel", { ns: "directorNext" })}</span>
                   <input
                     type="number"
@@ -287,16 +287,16 @@ export function BatchStageSummaryDialog({
                     max={writtenOrders[writtenOrders.length - 1]}
                     value={toInput}
                     onChange={(event) => setToInput(Number(event.target.value) || 1)}
-                    className="h-8 w-20 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                    className="h-7 w-16 rounded-md border border-input bg-background px-2 text-xs tabular-nums text-foreground"
                   />
                 </label>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1">
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-8 text-xs"
+                  className="h-7 px-2 text-xs"
                   onClick={() => {
                     const next = resolveDefaultStageSummaryRange(writtenOrders, 3);
                     if (next) {
@@ -311,7 +311,7 @@ export function BatchStageSummaryDialog({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-8 text-xs"
+                  className="h-7 px-2 text-xs"
                   onClick={() => {
                     const next = resolveDefaultStageSummaryRange(writtenOrders, 5);
                     if (next) {
@@ -334,6 +334,7 @@ export function BatchStageSummaryDialog({
                 novelId={novelId}
                 runId={runId}
                 range={{ from: fromInput, to: toInput }}
+                frameless
                 onSelectChapterOrder={
                   onSelectChapterId
                     ? (order) => {

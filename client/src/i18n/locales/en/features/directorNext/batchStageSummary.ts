@@ -92,6 +92,9 @@ const batchStageSummary = {
   categoryPacingHook: "Pacing & Hook",
   loadFailed: "Could not load stage recap. Please try again.",
   settingsSaveFailed: "Could not save auto-run setting. Please try again.",
+  tabFollowUps: "Action Items ({{count}})",
+  tabChapterDetails: "Chapter Checks ({{count}})",
+  moreTriageOptions: "More triage options",
 } as const;
 
 export default batchStageSummary;
