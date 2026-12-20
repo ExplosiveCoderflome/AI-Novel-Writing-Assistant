@@ -58,6 +58,9 @@ test("a failed check stops the release sequence and all test writes use isolated
     assert.notEqual(options.env.DATABASE_URL, "file:/production.db");
     assert.match(options.env.DATABASE_URL, /anw-release-check-/);
     assert.match(options.env.AI_NOVEL_APP_DATA_DIR, /anw-release-check-/);
+    const database = path.resolve(options.env.DATABASE_URL.slice("file:".length));
+    assert.equal(database, path.join(path.dirname(options.env.AI_NOVEL_APP_DATA_DIR), "tests.sqlite"));
+    assert.equal(fs.statSync(database).size, 0);
   }
 });
 

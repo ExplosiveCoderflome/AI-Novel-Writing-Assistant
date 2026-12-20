@@ -39,6 +39,8 @@
 
 发版 guard 与普通 runner 的职责不同：`scripts/desktop-release/guard.cjs` 创建隔离目录，向检查命令统一传入 SQLite URL，并在 `test:all` 前执行 `prisma:deploy`；普通 runner 的每个测试进程仍必须获得自己的新库，不能把 guard 的迁移当作并发隔离。测试初始化通过短生命周期 desktop 子进程复用运行时迁移，测试进程本身保留原有 runtime 模式；禁止为测试需要而修改 `createApp()` 或 web 启动的迁移策略。
 
+Windows 上若发布检查的 SQLite 文件尚不存在，Prisma 可能在迁移第一步只报告 `Schema engine error`。发布检查在每次新建的临时目录内以独占创建模式准备空文件，再由 Prisma 执行全部迁移。不得预填表结构、复用开发库或忽略部署错误。
+
 公共初始化解决的是普通套件的 schema 前置条件，不证明所有失败都是缺表。维护者应同时保留进程私有 schema、显式空库 fixture、继承 URL 不变和原业务断言的证据。`autoDirectorFollowUpActionExecutor.test.js` 与 `directorRunCommandService.test.js` 在相同编译产物、原测试代码下可用于比较空库与公共初始化环境；全量性能和 routes 超时仍需独立验收。
 
 测试运行器的回归应执行真实脚本，在临时目录创建受控测试文件，验证快速模式不执行数据库场景、集成模式仍执行这些场景，以及文件间全局状态不泄漏。只搜索脚本中的名单或参数不能证明执行行为。

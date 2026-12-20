@@ -120,9 +120,12 @@ function writeTrustedReleaseChecks(repoRoot, env, head, version) {
 /** Portable checks only. PG live proof is asserted at upload / verify-proof / CI checkRevision. */
 function runReleaseChecks(repoRoot, { run = runPnpm, env = process.env } = {}) {
   const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), "anw-release-check-"));
+  const testDatabase = path.join(testRoot, "tests.sqlite");
+  // On Windows the Prisma schema engine may fail to create a missing SQLite file.
+  fs.writeFileSync(testDatabase, "", { flag: "wx" });
   const options = { cwd: repoRoot, env: { ...env, NODE_ENV: "test", AI_NOVEL_RUNTIME: "web", AI_NOVEL_ACCESS_TOKEN: "",
     AI_NOVEL_DATABASE_MODE: "sqlite", AI_NOVEL_APP_DATA_DIR: path.join(testRoot, "app"),
-    DATABASE_URL: `file:${path.join(testRoot, "tests.sqlite").replace(/\\/g, "/")}` } };
+    DATABASE_URL: `file:${testDatabase.replace(/\\/g, "/")}` } };
   console.log(`[desktop-release] isolated tests: ${testRoot}`);
   for (const args of [
     ["typecheck"],
