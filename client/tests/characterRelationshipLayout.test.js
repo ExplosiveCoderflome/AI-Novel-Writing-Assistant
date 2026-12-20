@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { CARD_HEIGHT, CARD_WIDTH, COLUMN_STEP, ROW_STEP } from "../src/pages/novels/components/characterWorkspace/relationshipGraph/orderedLayout.ts";
 import { relationshipRoute, gutterPath } from "../src/pages/novels/components/characterWorkspace/relationshipGraph/edgeRouting.ts";
+import { selectSketchAvatarVariant, SKETCH_AVATAR_VARIANT_COUNTS } from "../src/pages/novels/components/characterWorkspace/relationshipGraph/sketchAvatarVariant.ts";
 
 const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
 const modelEntry = new URL("../src/pages/novels/components/characterWorkspace/characterRelationshipGraphModel.ts", import.meta.url);
@@ -76,4 +77,37 @@ test("arrows face the destination and longer links turn outside intervening card
   const from = {x:CARD_WIDTH/2, y:0};
   const to = {x:2*COLUMN_STEP, y:2*ROW_STEP-CARD_HEIGHT/2};
   assert.equal(gutterPath(from,to,distant)[0], `M ${from.x},0 H ${COLUMN_STEP/2} V ${1.5*ROW_STEP} H ${to.x} V ${to.y}`);
+});
+
+test("relationship graph model preserves character gender and sketch avatar variant selection is deterministic", () => {
+  const model = buildRelationshipGraphModel({
+    characters: [
+      { id: "c-male", name: "何雨柱", castRole: "protagonist", gender: "male" },
+      { id: "c-female", name: "娄晓娥", castRole: "love_interest", gender: "female" },
+      { id: "c-unknown", name: "神秘人", castRole: "catalyst" },
+    ],
+    staticRelations: [],
+    dynamicRelations: [],
+    mode: "all",
+    selectedCharacterId: "",
+  });
+  assert.equal(model.nodes.find(n => n.id === "c-male").character.gender, "male");
+  assert.equal(model.nodes.find(n => n.id === "c-female").character.gender, "female");
+  assert.equal(model.nodes.find(n => n.id === "c-unknown").character.gender, undefined);
+
+  const m1 = selectSketchAvatarVariant("c-male", "male");
+  const m2 = selectSketchAvatarVariant("c-male", "male");
+  assert.deepEqual(m1, m2);
+  assert.equal(m1.group, "male");
+  assert.ok(m1.variantIndex >= 0 && m1.variantIndex < SKETCH_AVATAR_VARIANT_COUNTS.male);
+
+  const f1 = selectSketchAvatarVariant("c-female", "female");
+  assert.equal(f1.group, "female");
+  assert.ok(f1.variantIndex >= 0 && f1.variantIndex < SKETCH_AVATAR_VARIANT_COUNTS.female);
+
+  const u1 = selectSketchAvatarVariant("c-unknown", "unknown");
+  const u2 = selectSketchAvatarVariant("c-unknown", null);
+  assert.deepEqual(u1, u2);
+  assert.equal(u1.group, "neutral");
+  assert.ok(u1.variantIndex >= 0 && u1.variantIndex < SKETCH_AVATAR_VARIANT_COUNTS.neutral);
 });

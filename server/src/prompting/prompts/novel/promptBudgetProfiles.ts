@@ -78,6 +78,7 @@ export const RUNTIME_PROMPT_BUDGET_PROFILES: PromptBudgetProfile[] = [
       "payoff_directives",
       "style_contract",
       "volume_window",
+      "opening_constraints",
       "participant_subset",
       "local_state",
       "open_conflicts",
@@ -87,7 +88,6 @@ export const RUNTIME_PROMPT_BUDGET_PROFILES: PromptBudgetProfile[] = [
       "rag_facts",
       "world_rules",
       "continuation_constraints",
-      "opening_constraints",
     ],
   },
   {

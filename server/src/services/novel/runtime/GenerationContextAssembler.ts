@@ -753,7 +753,7 @@ export class GenerationContextAssembler {
 
     const expressionEchoHint = buildRollingExpressionEchoHint(recentChapters);
     return [
-      "近期章节开头与表达惯性（避免复用相同起手结构、句首或收尾余韵）：",
+      "近期章节开头与表达惯性（硬避重：严禁连续多章以同一主角姓名作为首句主语起手，也禁止复用相同的开场动作、地点或收尾余韵；请轮换对话先声、环境动静、配角行动、物件特写或冲突中段切入等不同起笔方式）：",
       ...openingList.map((item) => `- 第 ${item.order} 章《${item.title}》开头：${item.opening}`),
       ...(expressionEchoHint ? ["", expressionEchoHint] : []),
     ].join("\n");

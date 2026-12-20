@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import ChapterEditorShell from "@/pages/novels/components/chapterEditor/ChapterEditorShell";
+import type { ChapterEditorShellProps } from "@/pages/novels/components/chapterEditor/chapterEditorTypes";
 import {
   resolveDirectorEditorLeaveAction,
   toEditorChapterFromWorkspaceProse,
@@ -27,7 +28,7 @@ export function DirectorChapterEditor({
   chapterId: string;
   onClose: () => void;
   onSaved: () => Promise<void>;
-  initialImpact?: { key: string; paragraph: number; before: string; instruction: string } | null;
+  initialImpact?: ChapterEditorShellProps["initialImpact"];
   initialRevisionFocus?: DirectorEditorRevisionFocus | null;
   onImpactApplied?: () => void | Promise<void>;
 }) {

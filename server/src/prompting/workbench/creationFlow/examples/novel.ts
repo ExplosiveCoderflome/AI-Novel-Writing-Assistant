@@ -104,7 +104,7 @@ export const novelExamples: Record<string, unknown> = {
     snapshotText: "〈本书现有进度与创作资料〉", history: [],
     requestText: "核对第一章藏起的钥匙是否与后面的情节一致。",
   },
-  "novel.director.book_edit_agent@v4": {
+  "novel.director.book_edit_agent@v5": {
     snapshotText: "〈本书现有进度与创作资料〉", researchContext: "〈核对后的章节事实〉", history: [],
     requestText: "把钥匙的伏笔安排进下一章，保留已经写完的正文。",
   },
@@ -251,7 +251,7 @@ export const novelExamples: Record<string, unknown> = {
   "novel.character.dialogue.turn@v1": {},
   "novel.volume.chapter_purpose@v3": { detailMode: "purpose" },
   "novel.volume.chapter_boundary@v1": { detailMode: "purpose" },
-  "novel.volume.chapter_task_sheet@v5": { detailMode: "purpose" },
+  "novel.volume.chapter_task_sheet@v6": { detailMode: "purpose" },
   "novel.volume.rebalance.adjacent@v1": {},
   "novel.characterDynamics.chapterExtract@v1": {
     novelTitle: "〈书名〉",

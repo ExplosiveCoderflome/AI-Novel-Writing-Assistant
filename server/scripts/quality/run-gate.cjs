@@ -139,6 +139,7 @@ const tests = [
   "tests/directorNext/issue443P1BookEditGoalOperationSqlite.test.js",
   "tests/directorNext/issue443BookPeakMapSqlite.test.js",
   "tests/directorNext/bookPlanningUnifiedMechanicsRoadmap.test.js",
+  "tests/directorNext/bookEditAgent.test.js",
   "tests/directorNext/bookEditAtomicRevisionSqlite.test.js",
   "tests/directorNext/issue414BetaIntegrationSqlite.test.js",
   "tests/writeGuardDomain.test.js",
@@ -166,6 +167,8 @@ const tests = [
   "tests/novelProduction/resourceContinuity.test.js",
   "tests/novelProduction/resourceReview.test.js",
   "tests/chapterTitlePolish.test.js",
+  "tests/volumeChapterListChunking.test.js",
+  "tests/volumeChapterTitleDiversity.test.js",
   "tests/prismaMigrationCompleteness.test.js",
 ];
 

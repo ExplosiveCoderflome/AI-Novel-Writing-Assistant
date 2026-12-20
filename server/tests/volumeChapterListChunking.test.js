@@ -272,7 +272,7 @@ test('V2 sends each beat its opening directions and saves cast schedules in the 
   let calls=0;
   promptRunner.runStructuredPrompt=async({asset,promptInput,contextBlocks})=>{
     calls++;
-    assert.equal(asset.version,'v10');
+    assert.equal(asset.version,'v12');
     const carryover = contextBlocks.find(block => block.id === "adaptation_carryover").content;
     if (promptInput.targetBeat.key === "open_hook") {
       assert.match(carryover, /第1章[^\n]+\n第2章/);
@@ -1096,6 +1096,100 @@ test("generateBeatChunkedChapterList emits a resumable intermediate document aft
     assert.equal(intermediateEvents[2].isFinal, true);
     assert.equal(intermediateEvents[2].targetBeatKey, "midpoint_turn");
     assert.deepEqual(intermediateEvents[2].document.volumes[0].chapters, result.mergedDocument.volumes[0].chapters);
+  } finally {
+    promptRunner.runStructuredPrompt = originalRunStructuredPrompt;
+  }
+});
+
+test("full-volume multi-beat generation carries earlier same-run beat titles into later beats' prompt and collision guard", async () => {
+  const document = createDocument();
+  document.volumes[0].chapters = [];
+  const originalRunStructuredPrompt = promptRunner.runStructuredPrompt;
+  const beatPrompts = [];
+
+  promptRunner.runStructuredPrompt = async ({ asset, promptInput }) => {
+    const rendered = asset.render(promptInput, {
+      blocks: [],
+      selectedBlockIds: [],
+      droppedBlockIds: ["previous_beat_chapters"],
+      summarizedBlockIds: [],
+      estimatedInputTokens: 0,
+      writingLanguage: "zh-CN",
+    });
+    const renderedText = rendered.map((message) => String(message.content)).join("\n");
+    beatPrompts.push({ beatKey: promptInput.targetBeat.key, asset, renderedText });
+
+    if (promptInput.targetBeat.key === "open_hook") {
+      return {
+        output: {
+          beatKey: "open_hook",
+          beatLabel: "开卷抓手",
+          chapterCount: 2,
+          chapters: [
+            { beatKey: "open_hook", title: "碗底借条", summary: "主角当场拿出旧借条反制试探，立住底线。" },
+            { beatKey: "open_hook", title: "院里重新掂量", summary: "主角用实事压住闲话，迫使院里人重新判断他的分量。" },
+          ],
+        },
+      };
+    }
+
+    // Verify postValidate catches a title copied from the earlier beat generated in this same run
+    assert.throws(() => asset.postValidate({
+      beatKey: "midpoint_turn",
+      beatLabel: "中段转向",
+      chapterCount: 2,
+      chapters: [
+        { beatKey: "midpoint_turn", title: "灶前立规", summary: "主角主动改菜序试探对手底牌，逼出后厨暗手。" },
+        { beatKey: "midpoint_turn", title: "院里重新掂量", summary: "主角借当场反转稳住口碑，但故意撞了第 2 章章名。" },
+      ],
+    }, promptInput, { writingLanguage: "zh-CN" }), /章节标题出现重复：院里重新掂量（与第 2 章重复）/);
+
+    return {
+      output: {
+        beatKey: "midpoint_turn",
+        beatLabel: "中段转向",
+        chapterCount: 2,
+        chapters: [
+          { beatKey: "midpoint_turn", title: "灶前立规", summary: "主角主动改菜序试探对手底牌，逼出后厨暗手。" },
+          { beatKey: "midpoint_turn", title: "全院改口风", summary: "主角借当场反转立住口碑，让对手无从下手。" },
+        ],
+      },
+    };
+  };
+
+  try {
+    const result = await generateBeatChunkedChapterList({
+      document,
+      novel: {
+        title: "测试小说",
+        description: null,
+        targetAudience: null,
+        bookSellingPoint: null,
+        competingFeel: null,
+        first30ChapterPromise: null,
+        commercialTagsJson: null,
+        estimatedChapterCount: 4,
+        narrativePov: null,
+        pacePreference: null,
+        emotionIntensity: null,
+        storyModePromptBlock: null,
+        genre: null,
+        characters: [],
+      },
+      workspace: { ...document, workspaceVersion: "v2", readiness: {} },
+      storyMacroPlan: null,
+      options: { targetVolumeId: "volume-1", generationMode: "full_volume" },
+      notifyPhase: async () => {},
+    });
+
+    assert.equal(beatPrompts.length, 2);
+    // Even when previous_beat_chapters was dropped from context, Beat 2 still receives Beat 1's titles in the HumanMessage
+    assert.match(beatPrompts[1].renderedText, /本卷已使用的章节标题/);
+    assert.match(beatPrompts[1].renderedText, /第2章《院里重新掂量》/);
+    assert.deepEqual(
+      result.mergedDocument.volumes[0].chapters.map((chapter) => chapter.title),
+      ["碗底借条", "院里重新掂量", "灶前立规", "全院改口风"],
+    );
   } finally {
     promptRunner.runStructuredPrompt = originalRunStructuredPrompt;
   }

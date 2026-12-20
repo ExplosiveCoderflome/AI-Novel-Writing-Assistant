@@ -36,8 +36,28 @@ export const BOOK_EDIT_CONTRACT_FIELDS = [
 
 export type BookEditContractField = (typeof BOOK_EDIT_CONTRACT_FIELDS)[number];
 
+export const BOOK_EDIT_CHARACTER_CAST_ROLES = [
+  "protagonist",
+  "antagonist",
+  "ally",
+  "foil",
+  "mentor",
+  "love_interest",
+  "pressure_source",
+  "catalyst",
+] as const;
+
+export type BookEditCharacterCastRole = (typeof BOOK_EDIT_CHARACTER_CAST_ROLES)[number];
+
+export const BOOK_EDIT_CHARACTER_GENDERS = ["male", "female", "other", "unknown"] as const;
+
+export type BookEditCharacterGender = (typeof BOOK_EDIT_CHARACTER_GENDERS)[number];
+
 export const BOOK_EDIT_CHARACTER_FIELDS = [
   "role",
+  "castRole",
+  "gender",
+  "relationToProtagonist",
   "storyFunction",
   "personality",
   "background",
@@ -323,6 +343,9 @@ export const bookEditOperationSchema = z.discriminatedUnion("targetType", [
     targetType: z.literal("character_create"),
     name: z.string().trim().min(1).max(80),
     role: z.string().trim().min(1).max(80),
+    castRole: z.enum(BOOK_EDIT_CHARACTER_CAST_ROLES).optional(),
+    gender: z.enum(BOOK_EDIT_CHARACTER_GENDERS).optional(),
+    relationToProtagonist: z.string().trim().max(400).default(""),
     storyFunction: z.string().trim().max(400).default(""),
     personality: z.string().trim().max(1000).default(""),
     background: z.string().trim().max(2000).default(""),

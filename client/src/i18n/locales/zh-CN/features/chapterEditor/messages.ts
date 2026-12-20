@@ -5,6 +5,8 @@ export default {
   removeExampleSuccess: "已从本书反例库移除该条记录。",
   removeExampleFailed: "移除反例记录失败，请稍后重试。",
   reviewCharacterImpact: "正在核对角色资料影响",
+  reviewBookEditImpact: "正在按改书建议修订正文",
+  impactQueueRemaining: "剩余 {{count, number}} 处待修订",
   impactParagraph: "第 {{paragraph, number}} 段 · 确认候选后写入正文",
   recheckCharacterImpact: "这段正文已有变化，请重新检查角色资料影响后再修订。",
   saveBeforeLockChange: "请先保存正文后再调整锁定状态",

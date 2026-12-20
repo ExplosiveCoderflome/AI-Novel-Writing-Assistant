@@ -42,7 +42,10 @@ import {
   fingerprintBookEditProse,
   formatCharacterRelationBeforeSummary,
   formatWorldForceBeforeSummary,
-} from "./snapshot";
+  isValidBookEditCastRole,
+  isValidBookEditGender,
+  parsePendingCharacterOpId,
+} from "./snapshotFormatters";
 import {
   applyBookGoalOps,
   applyBookRoadmapOps,
@@ -162,7 +165,17 @@ async function applyCharacterOps(
       if (op.field === "role" && !nextVal) {
         throw new AppError(`角色「${op.characterName}」的角色定位不能为空，请重新生成方案后再应用。`, 400, { uiMessage: { key: "serviceErrors:theRoleForCantBeEmptyRegenerateTheEditPlan", params: { value: String(op.characterName) } } });
       }
-      data[op.field] = op.field === "role" ? nextVal : (nextVal || null);
+      if (op.field === "castRole" && nextVal && !isValidBookEditCastRole(nextVal)) {
+        throw new AppError(`角色「${op.characterName}」的角色分类无效，请重新生成方案后再应用。`, 400, { uiMessage: { key: "serviceErrors:invalidCharacterCastRoleRegenerateTheEditPlan", params: { value: String(op.characterName) } } });
+      }
+      if (op.field === "gender" && nextVal && !isValidBookEditGender(nextVal)) {
+        throw new AppError(`角色「${op.characterName}」的性别设置无效，请重新生成方案后再应用。`, 400, { uiMessage: { key: "serviceErrors:invalidCharacterGenderRegenerateTheEditPlan", params: { value: String(op.characterName) } } });
+      }
+      data[op.field] = op.field === "role"
+        ? nextVal
+        : op.field === "gender"
+          ? (nextVal || "unknown")
+          : (nextVal || null);
       if (op.field === "currentGoal") {
         data.lastEvolvedAt = new Date();
       }
@@ -413,13 +426,21 @@ function parseJsonSafe(raw: string | null | undefined): unknown {
   }
 }
 
+interface CreatedCharacterLookup {
+  createdIds: string[];
+  createdByOpId: Map<string, string>;
+  createdByName: Map<string, string>;
+}
+
 async function applyCharacterCreateOps(
   novelId: string,
   ops: CharacterCreateOp[],
   tx: Prisma.TransactionClient,
-): Promise<string[]> {
-  if (ops.length === 0) return [];
+): Promise<CreatedCharacterLookup> {
   const createdIds: string[] = [];
+  const createdByOpId = new Map<string, string>();
+  const createdByName = new Map<string, string>();
+  if (ops.length === 0) return { createdIds, createdByOpId, createdByName };
   for (const op of ops) {
     const name = op.name.trim();
     const existing = await tx.character.findFirst({
@@ -434,6 +455,9 @@ async function applyCharacterCreateOps(
         novelId,
         name,
         role: op.role.trim() || "配角",
+        castRole: op.castRole ?? null,
+        gender: op.gender ?? "unknown",
+        relationToProtagonist: op.relationToProtagonist?.trim() || null,
         storyFunction: op.storyFunction.trim() || null,
         personality: op.personality.trim() || null,
         background: op.background.trim() || null,
@@ -446,6 +470,8 @@ async function applyCharacterCreateOps(
       select: { id: true },
     });
     createdIds.push(created.id);
+    createdByOpId.set(op.id, created.id);
+    createdByName.set(name, created.id);
   }
   if (ragConfig.enabled && createdIds.length > 0) {
     await tx.ragIndexJob.createMany({
@@ -458,25 +484,79 @@ async function applyCharacterCreateOps(
       })),
     });
   }
-  return createdIds;
+  return { createdIds, createdByOpId, createdByName };
+}
+
+async function resolveRelationCharacterId(
+  novelId: string,
+  refId: string,
+  refName: string,
+  createdLookup: CreatedCharacterLookup,
+  tx: Prisma.TransactionClient,
+): Promise<string> {
+  const pendingOpId = parsePendingCharacterOpId(refId);
+  if (pendingOpId) {
+    const fromBatch = createdLookup.createdByOpId.get(pendingOpId)
+      ?? createdLookup.createdByName.get(refName.trim());
+    if (fromBatch) return fromBatch;
+    const fromDb = await tx.character.findFirst({
+      where: { novelId, name: refName.trim() },
+      select: { id: true },
+    });
+    if (fromDb) return fromDb.id;
+    throw new AppError(
+      `角色「${refName}」尚未创建，请先勾选并应用对应的新增角色项后再建立关系。`,
+      409,
+      { uiMessage: { key: "serviceErrors:createCharacterBeforeApplyingRelation", params: { value: String(refName) } } },
+    );
+  }
+  const existing = await tx.character.findFirst({
+    where: { id: refId, novelId },
+    select: { id: true },
+  });
+  if (!existing) {
+    throw new AppError(
+      `找不到角色「${refName}」，无法应用修改。`,
+      409,
+      { uiMessage: { key: "serviceErrors:couldntApplyTheEditCharacterNotFound", params: { value: String(refName) } } },
+    );
+  }
+  return existing.id;
 }
 
 async function applyCharacterRelationOps(
   novelId: string,
   ops: CharacterRelationOp[],
+  createdLookup: CreatedCharacterLookup,
   tx: Prisma.TransactionClient,
 ): Promise<string[]> {
   if (ops.length === 0) return [];
   const touchedCharacterIds = new Set<string>();
   for (const op of ops) {
+    const sourceCharacterId = await resolveRelationCharacterId(
+      novelId,
+      op.sourceCharacterId,
+      op.sourceCharacterName,
+      createdLookup,
+      tx,
+    );
+    const targetCharacterId = await resolveRelationCharacterId(
+      novelId,
+      op.targetCharacterId,
+      op.targetCharacterName,
+      createdLookup,
+      tx,
+    );
+    if (sourceCharacterId === targetCharacterId) continue;
+
     const existing = op.relationId
       ? await tx.characterRelation.findFirst({ where: { id: op.relationId, novelId } })
       : await tx.characterRelation.findFirst({
         where: {
           novelId,
           OR: [
-            { sourceCharacterId: op.sourceCharacterId, targetCharacterId: op.targetCharacterId },
-            { sourceCharacterId: op.targetCharacterId, targetCharacterId: op.sourceCharacterId },
+            { sourceCharacterId, targetCharacterId },
+            { sourceCharacterId: targetCharacterId, targetCharacterId: sourceCharacterId },
           ],
         },
       });
@@ -512,8 +592,8 @@ async function applyCharacterRelationOps(
       await tx.characterRelation.create({
         data: {
           novelId,
-          sourceCharacterId: op.sourceCharacterId,
-          targetCharacterId: op.targetCharacterId,
+          sourceCharacterId,
+          targetCharacterId,
           surfaceRelation: op.surfaceRelation.trim() || "关联人物",
           hiddenTension: op.hiddenTension.trim() || null,
           conflictSource: op.conflictSource.trim() || null,
@@ -522,8 +602,8 @@ async function applyCharacterRelationOps(
           nextTurnPoint: op.nextTurnPoint.trim() || null,
         },
       });
-      touchedCharacterIds.add(op.sourceCharacterId);
-      touchedCharacterIds.add(op.targetCharacterId);
+      touchedCharacterIds.add(sourceCharacterId);
+      touchedCharacterIds.add(targetCharacterId);
     }
   }
   return [...touchedCharacterIds];
@@ -993,7 +1073,7 @@ async function applyOperationSet(params: {
     const contract = await applyBookContractOps(novelId, materials.filter((op): op is BookContractOp => op.targetType === "book_contract"), tx);
     const edited = await applyCharacterOps(novelId, materials.filter((op): op is CharacterOp => op.targetType === "character"), tx);
     const created = await applyCharacterCreateOps(novelId, materials.filter((op): op is CharacterCreateOp => op.targetType === "character_create"), tx);
-    const related = await applyCharacterRelationOps(novelId, materials.filter((op): op is CharacterRelationOp => op.targetType === "character_relation"), tx);
+    const related = await applyCharacterRelationOps(novelId, materials.filter((op): op is CharacterRelationOp => op.targetType === "character_relation"), created, tx);
     await applyVolumeOps(novelId, materials.filter((op): op is VolumeOp => op.targetType === "volume"), tx);
     await applyChapterPlanOps(novelId, materials.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan"),
       plan.writtenChapterImpacts, tx);
@@ -1059,7 +1139,7 @@ async function applyOperationSet(params: {
     }
     return {
       contract,
-      characterIds: Array.from(new Set([...edited, ...created, ...related])),
+      characterIds: Array.from(new Set([...edited, ...created.createdIds, ...related])),
       result: {
         appliedIds,
         skippedIds,

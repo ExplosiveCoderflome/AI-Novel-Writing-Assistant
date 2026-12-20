@@ -43,6 +43,7 @@ import { isSettledMove, syncCanvasNodes, type RelationshipFlowNode } from "./rel
 import { useRelationshipLayout } from "./relationshipGraph/useRelationshipLayout";
 import { gutterPath, relationshipRoute, type EdgeRoute } from "./relationshipGraph/edgeRouting";
 import { RelationshipDetailPanel } from "./relationshipGraph/RelationshipDetailPanel";
+import { CharacterSketchAvatar } from "./relationshipGraph/CharacterSketchAvatar";
 
 interface CharacterRelationshipGraphPanelProps {
   novelId: string | null;
@@ -164,10 +165,16 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
     const changedCharacter = previousCharacter.current !== selectedCharacterId;
     previousCharacter.current = selectedCharacterId;
     setSelection((current) => {
-      if (!changedCharacter && current && (current.type === "node" ? model.nodes : model.edges).some((item) => item.id === current.id)) return current;
-      if (model.nodes.some((node) => node.id === selectedCharacterId)) return { type: "node", id: selectedCharacterId };
-      if (model.edges[0]) return { type: "edge", id: model.edges[0].id };
-      return model.nodes[0] ? { type: "node", id: model.nodes[0].id } : null;
+      if (changedCharacter) {
+        if (selectedCharacterId && model.nodes.some((node) => node.id === selectedCharacterId)) {
+          return { type: "node", id: selectedCharacterId };
+        }
+        return null;
+      }
+      if (!current) return null;
+      return (current.type === "node" ? model.nodes : model.edges).some((item) => item.id === current.id)
+        ? current
+        : null;
     });
   }, [model.edges, model.nodes, selectedCharacterId]);
 
@@ -312,6 +319,12 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
   const selectedEdge = selection?.type === "edge"
     ? model.edges.find((edge) => edge.id === selection.id) ?? null
     : null;
+  const hasDetailSelection = Boolean(selectedNode || selectedEdge);
+
+  const clearSelection = useCallback(() => {
+    setSelection(null);
+    setUserFocused(false);
+  }, []);
 
   const focusNodeAndPan = useCallback((id: string) => {
     setSelection({ type: "node", id });
@@ -402,11 +415,20 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
       exitLabel={uiI18n.t("presentation.exitFullScreen", {ns: "novelCharacterWorkspace"})}
       className="overflow-hidden rounded-3xl border border-border/35 shadow-none"
       headerClassName="bg-none px-4 py-3 sm:px-5"
-      columns={{ layoutId: "character-graph", gap: 0, right: { label: t("presentation.resizeGraphDetails"), initial: "var(--graph-details-width, 320px)", min: 200 } }}
+      columns={{
+        layoutId: "character-graph",
+        gap: 0,
+        right: hasDetailSelection
+          ? { label: t("presentation.resizeGraphDetails"), initial: "var(--graph-details-width, 320px)", min: 200 }
+          : undefined,
+      }}
       bodyClassName="grid h-auto min-h-[420px] gap-0 xl:h-[clamp(440px,calc(100dvh-16.5rem),820px)] xl:workspace-split"
       fullscreenBodyClassName="h-full min-h-0 workspace-split [--graph-details-width:340px]"
     >
-      <div className="flex h-full min-h-[380px] min-w-0 flex-col border-b border-border/40 bg-[radial-gradient(circle_at_35%_30%,hsl(var(--background))_0%,hsl(var(--muted)/0.32)_100%)] xl:border-b-0 xl:border-r">
+      <div className={cn(
+        "flex h-full min-h-[380px] min-w-0 flex-col bg-[radial-gradient(circle_at_35%_30%,hsl(var(--background))_0%,hsl(var(--muted)/0.32)_100%)]",
+        hasDetailSelection && "border-b border-border/40 xl:border-b-0 xl:border-r",
+      )}>
         <div className="relative min-h-[340px] flex-1">
           {isLoading ? (
             <div className="flex h-full min-h-[340px] items-center justify-center text-sm text-muted-foreground">{uiI18n.t("loadingCharacterRelationships", {ns: "novelCharacterWorkspace"})}</div>
@@ -421,8 +443,8 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
               onNodeMouseEnter={(_, node) => setHoveredNodeId(node.id)}
               onNodeMouseLeave={() => setHoveredNodeId(null)}
               onNodesChange={handleNodesChange}
-              onPaneClick={() => { setSelection(null); setUserFocused(false); }}
-              onKeyDown={(event) => { if (event.key === "Escape") { setSelection(null); setUserFocused(false); } }}
+              onPaneClick={clearSelection}
+              onKeyDown={(event) => { if (event.key === "Escape") clearSelection(); }}
               onEdgeClick={handleEdgeClick}
               onEdgeMouseEnter={(_, edge) => setHoveredEdge(edge.id)}
               onEdgeMouseLeave={() => setHoveredEdge(null)}
@@ -495,14 +517,17 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
         </div>
       </div>
 
-      <RelationshipDetailPanel
-        selectedNode={selectedNode}
-        selectedEdge={selectedEdge}
-        allEdges={model.edges}
-        onFocusNode={focusNodeAndPan}
-        onFocusEdge={selectEdgeById}
-        onOpenCharacter={onOpenCharacter}
-      />
+      {hasDetailSelection ? (
+        <RelationshipDetailPanel
+          selectedNode={selectedNode}
+          selectedEdge={selectedEdge}
+          allEdges={model.edges}
+          onFocusNode={focusNodeAndPan}
+          onFocusEdge={selectEdgeById}
+          onOpenCharacter={onOpenCharacter}
+          onClose={clearSelection}
+        />
+      ) : null}
     </FullscreenView>
   );
 }
@@ -513,7 +538,6 @@ function CharacterRelationshipNode(props: NodeProps<RelationshipFlowNode>) {
   const character = graphNode.character;
   const isProtagonist = isProtagonistCharacter(character);
   const tone = getNodeTone(character);
-  const shortName = character.name.trim().slice(0, 2) || uiI18n.t("presentation.unknownAvatar", {ns: "novelCharacterWorkspace"});
 
   return (
     <div
@@ -522,7 +546,7 @@ function CharacterRelationshipNode(props: NodeProps<RelationshipFlowNode>) {
         isProtagonist
           ? "border-emerald-500/35 bg-emerald-500/[0.06] dark:bg-emerald-500/[0.11]"
           : "border-border/60 bg-background/95",
-        (graphNode.isSelected || highlighted) && (isProtagonist
+        (props.selected || highlighted) && (isProtagonist
           ? "border-emerald-500/60 shadow-md ring-2 ring-emerald-500/20"
           : "border-primary/60 shadow-md ring-2 ring-primary/15"),
         dimmed && "opacity-30",
@@ -537,10 +561,10 @@ function CharacterRelationshipNode(props: NodeProps<RelationshipFlowNode>) {
       )}
       <div className="flex items-start gap-2.5 pl-1">
         <div className={cn(
-          "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold",
+          "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
           tone.avatar,
         )}>
-          {shortName}
+          <CharacterSketchAvatar seed={character.id || character.name} gender={character.gender} />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
