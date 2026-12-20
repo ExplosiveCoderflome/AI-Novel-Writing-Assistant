@@ -32,7 +32,7 @@ keywords:
 
       <div className="inn-actions">
         <div><a className="inn-start" href="/quickstart">跟着教程写第一章</a><a className="inn-read" href="https://demo.biznovelstudio.com">在线体验 Demo</a><a className="inn-read" href="/showcase/xianxia">读仙侠样章</a></div>
-        <p><a href="/installation">下载桌面版</a> · <RelVer /> · AGPL-3.0<br />写作前需自行配置模型 API。在线 Demo 内置中英文示例作品，无需 API Key 即可阅读和导出。</p>
+        <p><a href="/installation">下载桌面版</a> · v0.9.4 · AGPL-3.0<br />写作前需自行配置模型 API。在线 Demo 内置中英文示例作品，无需 API Key 即可阅读和导出。</p>
       </div>
     </div>
 
@@ -127,8 +127,6 @@ export const RELEASES = [
   { v: "v0.9.1", d: "2026-12-09", s: "模型路由新增「使用服务商默认上限」；参考创作的承接方案贯穿分卷、章纲和正文。" },
   { v: "v0.9.0", d: "2026-12-05", s: "单章 Token 消耗约减半，世界地图重制，在线 Demo 与模型代理。" },
 ];
-
-export const RelVer = () => <>{RELEASES[0].v}</>;
 
 export const HmStyle = () => (
   <style>{`
@@ -322,11 +320,11 @@ export const HomeNews = ({ paper = false }) => {
       <HmStyle />
       <div className="hm-in">
         <div className="hm-k">{paper ? "二 · 新刻" : "WHAT'S NEW"}</div>
-        <h2 className="hm-h" id={paper ? "hm-news-p" : "hm-news-i"}>最新更新</h2>
-        <p className="hm-p">项目持续发版。下面是最近几个版本的重点，完整内容见更新日志。</p>
+        <h2 className="hm-h" id={paper ? "hm-news-p" : "hm-news-i"}>版本回顾</h2>
+        <p className="hm-p">这里精选了部分版本的功能。最新变化请查看<a href="/changelog">更新日志</a>。</p>
         <div className="hm-rel">
           <div className="hm-main">
-            <div className="hm-ver"><b>{cur.v}</b><span>{cur.d}</span><i className="hm-tag" style={{ fontStyle: "normal" }}>最新版</i></div>
+            <div className="hm-ver"><b>{cur.v}</b><span>{cur.d}</span><i className="hm-tag" style={{ fontStyle: "normal" }}>精选</i></div>
             <ul className="hm-hl">
               {cur.items.map((it) => (
                 <li key={it.t}>

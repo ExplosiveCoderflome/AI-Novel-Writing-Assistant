@@ -289,11 +289,11 @@ export const EnNews = ({ theme }) => {
       <EmStyle />
       <div className="em-in">
         <div className="em-k">{ac ? "WHAT'S NEW · THE DAILY PROPHET" : "WHAT'S NEW · PATCH NOTES"}</div>
-        <h2 className="em-h" id={"em-news-" + theme}>Latest updates</h2>
-        <p className="em-p">New releases ship regularly. Here are the highlights of the last few versions; the changelog has everything.</p>
+        <h2 className="em-h" id={"em-news-" + theme}>Release highlights</h2>
+        <p className="em-p">Explore selected releases below or see the <a href="/en/changelog">changelog</a> for the latest updates.</p>
         <div className="em-rel">
           <div className="em-box">
-            <div className="em-ver"><b>{cur.v}</b><span>{cur.d}</span><i className="em-tag">LATEST</i></div>
+            <div className="em-ver"><b>{cur.v}</b><span>{cur.d}</span><i className="em-tag">FEATURED</i></div>
             <ul className="em-hl">
               {cur.items.map((it) => (
                 <li key={it.t}><a href={it.h}><b>{it.t}</b><span>{it.d}</span></a></li>
