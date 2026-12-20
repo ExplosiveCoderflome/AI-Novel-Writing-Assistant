@@ -38,7 +38,7 @@ export default {
   "previewBadgeHumanEdited": "Edited",
   "previewBadgeWillRestore": "Will restore",
   "previewBadgeWillKeep": "Will keep current",
-  "previewStaleRefreshed": "Your manuscript or restore scope changed after previewing. The latest differences have been reloaded for confirmation.",
+  "previewNeedsConfirmation": "The preview is no longer valid, so the restore stopped. Review the latest changes before confirming again.",
   "restoreCompletedWithFollowUpWarning": "Prose restored, but {{count}} post-restore sync or voice check step(s) failed to queue. Retry them below.",
   "followUpFailureTitle": "Prose restored; follow-up sync steps need retry",
   "followUpTaskSync": "Chapter metadata sync",

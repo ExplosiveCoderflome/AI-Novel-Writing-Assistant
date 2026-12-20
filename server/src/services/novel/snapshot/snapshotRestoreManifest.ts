@@ -498,14 +498,19 @@ export async function rejectRestoreDrift(
   drift: ManifestValidationDrift | null,
   loadLatestPreview: () => Promise<unknown>,
 ): Promise<void> {
-  if (drift) {
-    const latestPreview = await loadLatestPreview();
-    throw new AppError(drift.reason, 409, {
-      code: drift.code,
-      driftDetails: drift.details,
-      ...(latestPreview ? { latestPreview } : {}),
-    });
+  if (!drift) return;
+  let latestPreview: unknown;
+  try {
+    latestPreview = await loadLatestPreview();
+  } catch (error) {
+    // The conflict still blocks the restore even if a fresh preview is unavailable.
+    console.warn("[novel.snapshot.restore] Failed to refresh preview after a conflict.", { code: drift.code, error });
   }
+  throw new AppError(drift.reason, 409, {
+    code: drift.code,
+    driftDetails: drift.details,
+    ...(latestPreview ? { latestPreview } : {}),
+  });
 }
 
 export async function enforceRestoreManifestOrThrow<TPreview>(params: {

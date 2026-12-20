@@ -232,7 +232,7 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
         : undefined;
       const errorCode = httpError.code ?? payload?.code;
       if (httpError.status === 409 && errorCode && RESTORE_REFRESH_ERROR_CODES.has(errorCode)) {
-        toast.warning(uiI18n.t("previewStaleRefreshed", { ns: "novelVersionHistoryTab" }));
+        toast.warning(uiI18n.t("previewNeedsConfirmation", { ns: "novelVersionHistoryTab" }));
         if (payload?.latestPreview && previewSnapshotId) {
           queryClient.setQueryData<ApiResponse<NovelSnapshotRestorePreview>>(previewQueryKey, {
             success: true,
@@ -279,6 +279,9 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
 
   const snapshots = snapshotsQuery.data?.data ?? [];
   const preview = previewQuery.data?.data ?? null;
+  // A failed refetch can leave the previous confirmation in the query cache.
+  const canConfirmRestore = previewQuery.isSuccess && previewQuery.fetchStatus === "idle"
+    && Boolean(preview?.confirmationManifest) && !restoreMutation.isPending;
   const changedChapterCount = preview?.chapterImpacts.filter((item) => item.changed && item.defaultAction === "restore").length ?? 0;
   const unchangedChapterCount = preview?.chapterImpacts.filter((item) => !item.changed).length ?? 0;
   const lockedChapterCount = preview?.chapterImpacts.filter((item) => item.manualLocked).length ?? 0;
@@ -443,9 +446,9 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
               </Button>
               <Button
                 size="sm"
-                disabled={!preview || previewQuery.isLoading || restoreMutation.isPending}
+                disabled={!canConfirmRestore}
                 onClick={() => {
-                  if (previewSnapshotId) {
+                  if (canConfirmRestore && previewSnapshotId) {
                     restoreMutation.mutate(previewSnapshotId);
                   }
                 }}

@@ -38,7 +38,7 @@ export default {
   "previewBadgeHumanEdited": "含手改记录",
   "previewBadgeWillRestore": "将恢复",
   "previewBadgeWillKeep": "将保留现有",
-  "previewStaleRefreshed": "预览后书稿或恢复范围已变化，已为你刷新最新差异，请重新确认。",
+  "previewNeedsConfirmation": "原预览已失效，本次恢复已停止。请核对最新差异后重新确认。",
   "restoreCompletedWithFollowUpWarning": "正文已恢复，但有 {{count}} 项后续资料整理或声线核验未能登记，请在下方补做。",
   "followUpFailureTitle": "正文已恢复，以下后续整理步骤需要补做",
   "followUpTaskSync": "章节资料整理登记",

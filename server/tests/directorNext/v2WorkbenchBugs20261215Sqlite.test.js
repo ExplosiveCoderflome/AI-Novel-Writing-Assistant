@@ -28,6 +28,7 @@ const { CHAPTER_ARTIFACT_BOUNDARY_TYPE } = require("../../dist/services/novel/ru
 const { filterFreshChapterSummaries } = require("../../dist/services/novel/runtime/artifactSync/chapterSummaryFreshness");
 const { findRecentNonEmptyChapters } = require("../../dist/services/novel/runtime/nonEmptyChapterQuery");
 const { listPendingPostRestoreFollowUps } = require("../../dist/services/novel/snapshot/snapshotPostRestoreFollowUp");
+const { rejectRestoreDrift } = require("../../dist/services/novel/snapshot/snapshotRestoreManifest");
 const { CharacterDialogueService } = require("../../dist/services/novel/characterDialogue/CharacterDialogueService");
 const { readChapterChangeReport, buildChapterChangeReport } = require("../../dist/app/director/workspace/chapterChangeReport");
 const { readDirectorBookHistory, buildDirectorBookHistory } = require("../../dist/app/director/workspace/bookHistory");
@@ -748,6 +749,37 @@ async function withSnapshotRoutesServer(novelService, run) {
     await once(server, "close");
   }
 }
+
+test("restore keeps the HTTP 409 conflict and its details when refreshing the preview fails", async (t) => {
+  const drift = {
+    code: "SNAPSHOT_RESTORE_PREVIEW_STALE",
+    reason: "书稿已变化，请重新预览。",
+    details: ["第一章的正文已修改。"],
+  };
+  const previewError = new Error("internal preview query failed");
+  const warn = t.mock.method(console, "warn", () => {});
+  const loadPreview = t.mock.fn(async () => { throw previewError; });
+  await rejectRestoreDrift(null, loadPreview);
+  assert.equal(loadPreview.mock.callCount(), 0);
+  await withSnapshotRoutesServer({
+    restoreFromSnapshot: () => rejectRestoreDrift(drift, loadPreview),
+  }, async (base) => {
+    const response = await fetch(`${base}/api/novels/book/snapshots/restore`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ snapshotId: "before-edit" }),
+    });
+    const body = await response.json();
+    assert.equal(response.status, 409);
+    assert.equal(body.success, false);
+    assert.equal(body.code, drift.code);
+    assert.deepEqual(body.driftDetails, drift.details);
+    assert.equal(Object.hasOwn(body, "latestPreview"), false);
+    assert.ok(!JSON.stringify(body).includes(previewError.message));
+  });
+  assert.equal(loadPreview.mock.callCount(), 1);
+  assert.ok(warn.mock.calls.some(({ arguments: args }) => args[1]?.error === previewError));
+});
 
 test("PR #420 review: HTTP 409 restore responses preserve code, driftDetails, and latestPreview, and pending follow-ups are queryable via HTTP & NovelService facade", async () => {
   const facade = new NovelService(new DefaultNovelApplicationServices());
