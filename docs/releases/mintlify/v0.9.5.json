@@ -2,20 +2,22 @@
   "zh": [
     "正式建书前可以试写同一场戏的不同版本，比较视角、语气和节奏。选中的写法会带入开书，试写内容不会占用第一章。",
     "在导演 V2 中设定全书目标，比较不同结局的阶段路线，查看各卷的张力变化，并检查已有规划与目标是否一致。",
-    "与角色对话后可以选择采纳哪些建议，再到后续章节核对它们在正文中的体现。专项审查也能定位到对应原句。",
+    "与角色对话后可以选择采纳哪些建议，再到后续章节核对它们在正文中的体现。导入原稿时，归档和停用的章节不会让建议提前过期。",
     "桌面版支持完整备份与换机恢复。导出时检查文件数量、容量和备份包，校验通过后才替换已有备份。",
-    "在桌面版开启局域网访问并重启后，可以用同一网络下的手机浏览器阅读和小改正文。翻章时按需加载，当前标签页会记住每章的阅读位置。",
-    "在导演台直接确认本批正文，查看阶段复盘，或从改书建议跳到目标段落。恢复历史版本前可以预览影响范围，已锁定的章节会跳过。",
+    "桌面版开启局域网访问并重启后，同一网络下的手机可以按章阅读、小改正文或查看旧书的导演任务。当前标签页会记住每章的阅读位置。导入的原稿在手机上只读，可复制已有草稿。",
+    "在导演台直接确认本批正文，查看阶段复盘，或从改书建议和专项审查跳到对应原文。提示词工作台也能查看 AI 如何比较两条开书方向。",
+    "恢复历史版本前可以预览影响范围，默认跳过锁定章节。若另一窗口刚改过要恢复的章节、大纲或分卷规划，系统会保留新稿并请你重新核对差异。",
     "修复部分旧书在正文生成后无法读取导演进度的问题。暂停期间手动修改正文并确认人物后，章节资料可以继续整理，导演保持暂停。",
     "修复较长短篇修整时反复截断的问题。系统会按修改范围分配输出额度，保留手动设置，自动额度用尽且仍有余量时最多提额重试一次。"
   ],
   "en": [
     "Try several versions of a scene before creating a book. Compare viewpoints, tone, and pace, then carry your preferred style into the book without using the trial scene as chapter one.",
     "Set goals for the whole book in Director V2, compare the story paths leading to different endings, track tension across volumes, and check existing plans against your goals.",
-    "Choose which suggestions to keep from a character conversation and see where they appear in later chapters. Focused reviews can also take you to the original sentences.",
+    "Choose which suggestions to keep from a character conversation and see where they appear in later chapters. Archived and inactive chapters in imported manuscripts no longer cause suggestions to expire early.",
     "Back up your desktop workspace and restore it on another computer. The app checks file counts, size, and the archive before replacing an existing backup.",
-    "Enable local network access and restart the desktop app to read and edit chapters on a phone on the same network. Chapters load on demand, and the current tab remembers your place in each one.",
-    "Confirm a batch of chapters in the Director workspace, review the batch, or jump from an editing suggestion to the relevant passage. Preview the scope of a restore before applying it. Locked chapters are skipped.",
+    "Enable local network access and restart the desktop app to read and edit chapters or check Director tasks for older books on a phone on the same network. The current tab remembers your place in each chapter. Imported manuscripts are read-only on mobile, and you can copy existing drafts.",
+    "Confirm and review batches in the Director workspace or jump from an editing suggestion or focused review to the relevant passage. The Prompt Workbench shows how the AI compares two directions for a new book.",
+    "Preview what a restore will change. Locked chapters are skipped by default. If another window has just edited a chapter, outline, or volume plan you want to restore, the app keeps the new work and asks you to review the differences again.",
     "Fixed a problem that prevented some older books from showing Director progress after writing. When you edit a chapter and confirm a character during a pause, chapter records can update while the Director stays paused.",
     "Longer short stories now use an output allowance based on the passages being revised. Manual limits are respected. If the automatic allowance runs out and the model permits more, the app can retry once with a higher limit."
   ]
