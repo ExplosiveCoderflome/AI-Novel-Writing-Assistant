@@ -214,7 +214,7 @@ test("accepted bounded quality recovery clears the failed diagnostic instead of 
 });
 
 test("short story planning records both real resolved allowances under one diagnostic", async (t) => {
-  const { runShortStoryPlan } = require("../dist/modules/novel/short-story/application/shortStoryPlanCall");
+  const { runShortStoryPlan } = require("../dist/modules/novel/short-story/application/shortStoryOutputBudget");
   const { latestStructuredDiagnostic } = require("../dist/platform/llm/diagnostics/StructuredDiagnosticStore");
   const task = await prisma.novelWorkflowTask.create({ data: { lane: "creation_studio", title: "短篇预算诊断" } });
   const provider = "deepseek";
@@ -242,4 +242,53 @@ test("short story planning records both real resolved allowances under one diagn
   assert.match(latest.message, /32,768 Token.*大纲策划/);
   const attempts = await prisma.structuredInvocationDiagnostic.findMany({ where: { taskId: task.id }, orderBy: { attempt: "asc" } });
   assert.deepEqual(attempts.map(row => JSON.parse(row.detailsJson).budgetTrace.finalMaxTokens), [16384, 32768]);
+});
+
+test("four-segment repair raises only an automatic limit and keeps one diagnostic group", async t => {
+  const { ShortStoryProductionService } = require("../dist/modules/novel/short-story/application/ShortStoryProductionService");
+  const { latestStructuredDiagnostic } = require("../dist/platform/llm/diagnostics/StructuredDiagnosticStore");
+  const novel = await prisma.novel.create({ data: { title: "短篇修整测试", narrativeForm: "short_story" } });
+  const provider = "deepseek", model = "deepseek-flash";
+  factory.setProviderSecretCache(provider, { key: "offline-key", model });
+  t.after(() => factory.setProviderSecretCache(provider, null));
+  factory.resolveLLMClientOptions = originalResolve;
+  settings.getStructuredFallbackSettings = async () => ({ enabled: false, provider, model: "", retryCount: 0 });
+  await prisma.modelRouteConfig.create({ data: { taskType: "repair", provider, model, temperature: 0.45,
+    maxTokens: null, requestProtocol: "openai_compatible", structuredResponseFormat: "json_object" } });
+  const service = new ShortStoryProductionService();
+  const segments = [5400, 5400, 5453, 5400].map((length, index) => ({ order: index + 1, content: "甲".repeat(length) }));
+  const plan = { contract: { targetWordCount: 20000, segments: segments.map(({ order }) => ({ order, targetWordCount: 5000 })) } };
+  const orders = [1, 2, 3, 4];
+  const audit = { decision: "patchable", issues: [{ code: "WORD_COUNT_OVER_TARGET", affectedSegmentOrders: orders }] };
+  const calls = [];
+  let succeedOnRetry = false;
+  factory.createLLMFromResolvedOptions = options => ({ stream: async function* () {
+    calls.push([options.taskType, options.maxTokens, options.budgetTrace.source]);
+    const success = succeedOnRetry && calls.length === 2;
+    const content = success ? JSON.stringify({
+      patches: orders.map(segmentOrder => ({ segmentOrder, content: "乙".repeat(5000) })), residualQualityDebt: [],
+    }) : '{"patches":[';
+    yield { content, response_metadata: { finish_reason: success ? "stop" : "length" },
+      usage_metadata: { input_tokens: 44203, output_tokens: options.maxTokens, total_tokens: 44203 + options.maxTokens } };
+  } });
+  async function run(task) {
+    return service.generateSingleRepair({ task, novel, intent: { direction: {} }, platform: null },
+      plan, segments, audit, segments.map(s => s.content).join("\n\n"), orders);
+  }
+  const task = await prisma.novelWorkflowTask.create({ data: { lane: "creation_studio", status: "running", title: "四段全修" } });
+  await assert.rejects(run(task), /49,152 Token.*自动分配.*章节修复/);
+  assert.deepEqual(calls, [["repair", 34528, "automatic"], ["repair", 49152, "automatic"]]);
+  const failure = await latestStructuredDiagnostic(task.id);
+  assert.equal(failure.attempts, 2);
+  assert.match(failure.message, /49,152 Token.*章节修复/);
+
+  calls.length = 0;
+  succeedOnRetry = true;
+  const result = await run(task);
+  assert.equal(result.patches.length, 4);
+  assert.equal(await latestStructuredDiagnostic(task.id), null);
+  calls.length = 0;
+  await prisma.modelRouteConfig.update({ where: { taskType: "repair" }, data: { maxTokens: 24576 } });
+  await assert.rejects(run(task), /24,576 Token.*章节修复路由设置/);
+  assert.deepEqual(calls, [["repair", 24576, "route"]]);
 });

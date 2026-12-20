@@ -11,13 +11,14 @@ async function fixture(t,options={}){
  const f=await setup(t),task=await f.db.novelWorkflowTask.create({data:{novelId:'novel-1',lane:'creation_studio',title:'短篇测试',status:'running'}});
  const intent=await f.db.novelIntentVersion.create({data:{novelId:'novel-1',workflowTaskId:task.id,version:1,originalExpression:'测试',structuredIntentJson:'{}'}});
  const row=await f.db.shortStoryPlan.create({data:{novelId:'novel-1',intentVersionId:intent.id,targetWordCount:3000,endingPromise:'兑现结局',structureJson:'{}',segments:{create:[1,2].map(order=>({novelId:'novel-1',order,targetWordCount:1500,content:`原稿${order}`,status:'completed',version:5}))}},include:{segments:{orderBy:{order:'asc'}}}});
- const state={audits:0,calls:[],checkpoints:[],onReview:options.onReview};
+ const state={audits:0,calls:[],checkpoints:[],onReview:options.onReview,patchOptions:[]};
  class Workflow{async markTaskRunning(){}async recordCheckpoint(_id,value){state.checkpoints.push(value);}}
  const invoke=async request=>{
   await requests.claimModelRequest({configuration:{provider:'openai',model:'fixture-model',maxTokens:request.options.maxTokens??8192,modelKwargs:options.modelKwargs},
    input:request.asset.render(request.promptInput,{}),options:{response_format:{type:'json_object'}}});
   state.calls.push(request.asset.id);
   if(request.asset===assets.shortStoryPatchRepairPrompt){
+   state.patchOptions.push(request.options);
    state.allowedSegmentOrders=request.promptInput.allowedSegmentOrders;
    if(options.patchError)throw options.patchError;
    return{output:{patches:[{segmentOrder:options.patchOrder??1,content:options.patch??'通过复验的候选稿'}],residualQualityDebt:[]}};
@@ -27,9 +28,11 @@ async function fixture(t,options={}){
   return{output:audit(state.audits===1?'patchable':options.review??'accepted',options.issue)};
  };
  const target=require.resolve('../../dist/modules/novel/short-story/application/ShortStoryProductionService'),original=Module._load;
+ const budget=require.resolve('../../dist/modules/novel/short-story/application/shortStoryOutputBudget');
+ delete require.cache[budget];
  delete require.cache[target];
  Module._load=function(id,parent,...rest){
-  if(parent?.filename===target){
+  if(parent?.filename===target||parent?.filename===budget){
    if(id.endsWith('db/prisma'))return{prisma:f.db};
    if(id.endsWith('core/promptRunner'))return{runStructuredPrompt:invoke};
    if(id.endsWith('workflow/NovelWorkflowService'))return{NovelWorkflowService:Workflow};
@@ -71,6 +74,8 @@ test('a rejected candidate retains the original audit debt instead of escalating
 });
 test('the default short-story path reviews a repair before publishing it',async t=>{
  const f=await fixture(t,{enabled:false,window:null});await f.run();assert.equal(f.state.audits,2);assert.equal(f.state.calls.length,3);assert.equal((await f.rows())[0].content,'通过复验的候选稿');
+ assert.equal(f.state.patchOptions[0].maxTokens,undefined);
+ assert.equal(f.state.patchOptions[0].automaticMaxTokens,16384);
 });
 test('the default path preserves original prose when a length repair still fails review',async t=>{
  const f=await fixture(t,{enabled:false,review:'patchable'});await f.run();assert.equal(f.state.audits,2);assert.equal((await f.rows())[0].content,'原稿1');

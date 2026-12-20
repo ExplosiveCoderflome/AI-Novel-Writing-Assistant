@@ -6,9 +6,10 @@ import { prisma } from "../../../../db/prisma";
 import { AppError } from "../../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
 import {
-  shortStoryPatchRepairPrompt, shortStorySegmentWritePrompt,
+  shortStorySegmentWritePrompt,
   shortStoryLengthAssessment,
 } from "../../../../prompting/prompts/shortStory/shortStory.prompts";
+import { runShortStoryPatch } from "./shortStoryOutputBudget";
 import {
   appendSnapshot, parseJson, revisionCheckpoint, revisionVersionsMatch, type RevisionBaseline, type RevisionPreviewData,
 } from "../domain/revisionState";
@@ -253,8 +254,8 @@ export class ShortStoryRevisionService {
             where: { id: task.id, shortStoryOperationId: jobId, status: "running", cancelRequestedAt: null },
             data: { progress: 0.35, currentItemLabel: "正在按意见定向修改受影响段落", heartbeatAt: new Date() },
           });
-          const repaired = await runStructuredPrompt({
-            asset: shortStoryPatchRepairPrompt,
+          const repaired = await runShortStoryPatch({
+            beforeRetry: () => this.assertRunnable(jobId, token),
             promptInput: {
               originalIdea: preview.originalIdea, understanding: interpretation.understanding, direction,
               plan: context.plan, content: context.segments.map((segment) => segment.content).join("\n\n"),
@@ -272,7 +273,7 @@ export class ShortStoryRevisionService {
               productionFoundation: context.productionFoundation, reference: context.reference,
             },
             options: { novelId: job.novelId, writingLanguage, taskId: task.id, stage: "short_story_review", itemKey: "revision_apply",
-              entrypoint: "short_story_studio", temperature: 0.5, maxTokens: 12000 },
+              entrypoint: "short_story_studio", temperature: 0.5 },
           });
           const patches = repaired.output.patches;
           if (patches.length !== affected.length || new Set(patches.map((patch) => patch.segmentOrder)).size !== affected.length

@@ -8,10 +8,9 @@ import type {
 } from "@ai-novel/shared/types/creationStudio";
 import { prisma } from "../../../../db/prisma";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
-import { runShortStoryPlan } from "./shortStoryPlanCall";
+import { runShortStoryPatch, runShortStoryPlan } from "./shortStoryOutputBudget";
 import {
   shortStoryFullAuditPrompt,
-  shortStoryPatchRepairPrompt,
   shortStorySegmentWritePrompt,
 } from "../../../../prompting/prompts/shortStory/shortStory.prompts";
 import { ProductionVersionConflictError } from "../../../production/common";
@@ -541,8 +540,8 @@ export class ShortStoryProductionService {
     content: string,
     allowedSegmentOrders: number[],
   ) {
-    const repaired = await runStructuredPrompt({
-      asset: shortStoryPatchRepairPrompt,
+    const repaired = await runShortStoryPatch({
+      beforeRetry: () => this.assertRunnable(context.task.id),
       promptInput: {
         originalIdea: context.intent.originalIdea,
         understanding: context.intent.understanding,
@@ -568,7 +567,6 @@ export class ShortStoryProductionService {
         itemKey: "single_patch",
         entrypoint: "creation_studio",
         temperature: 0.45,
-        maxTokens: 12000,
       },
     });
     return repaired.output;
