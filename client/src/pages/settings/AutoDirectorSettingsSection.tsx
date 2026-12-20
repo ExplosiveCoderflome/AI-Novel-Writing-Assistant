@@ -1,4 +1,4 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { actionFeedback, i18n as uiI18n, type UiFeedback, useTranslation as useUiTranslation } from "@/i18n";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -22,10 +22,11 @@ import {
   type AutoDirectorChannelDraft,
 } from "./autoDirectorEventOptions";
 
-import {ChapterBudgetSettingsSection} from "./director/ChapterBudgetSettingsSection";
+import { ChapterBudgetSettingsSection } from "./director/ChapterBudgetSettingsSection";
+import { buildPendingReviewAutoPromotionFeedback } from "./pendingReviewAutoPromotionUi";
 
 export default function AutoDirectorSettingsSection(props: {
-  onActionResult: (message: string) => void;
+  onActionResult: (message: UiFeedback) => void;
   collapseAdvanced?: boolean;
 }) {
   useUiTranslation("settingsPages");
@@ -60,49 +61,49 @@ export default function AutoDirectorSettingsSection(props: {
   const saveAutoDirectorChannelsMutation = useMutation({
     mutationFn: saveAutoDirectorChannelSettings,
     onSuccess: async (response) => {
-      onActionResult(response.message ?? uiI18n.t("directorNotificationChannelsSaved", {ns: "settingsPages"}));
+      onActionResult(actionFeedback(response, { key: "settingsPages:directorNotificationChannelsSaved" }));
       if (response.data) {
         setAutoDirectorChannelDraft(buildAutoDirectorChannelDraft(response.data));
       }
       await queryClient.invalidateQueries({ queryKey: queryKeys.settings.autoDirectorChannels });
     },
     onError: (error) => {
-      onActionResult(error instanceof Error ? error.message : uiI18n.t("directorNotificationChannelsSaveFailed", {ns: "settingsPages"}));
+      onActionResult(error instanceof Error ? error : { key: "settingsPages:directorNotificationChannelsSaveFailed" });
     },
   });
 
   const saveApprovalPreferenceMutation = useMutation({
     mutationFn: saveAutoDirectorApprovalPreferenceSettings,
     onSuccess: async (response) => {
-      onActionResult(response.message ?? uiI18n.t("approvalPreferencesSaved", {ns: "settingsPages"}));
+      onActionResult(actionFeedback(response, { key: "settingsPages:approvalPreferencesSaved" }));
       if (response.data) {
         setApprovalPreferenceDraft(response.data.approvalPointCodes);
       }
       await queryClient.invalidateQueries({ queryKey: queryKeys.settings.autoDirectorApprovalPreferences });
     },
     onError: (error) => {
-      onActionResult(error instanceof Error ? error.message : uiI18n.t("approvalPreferencesSaveFailed", {ns: "settingsPages"}));
+      onActionResult(error instanceof Error ? error : { key: "settingsPages:approvalPreferencesSaveFailed" });
     },
   });
 
   const savePendingReviewAutoPromotionMutation = useMutation({
     mutationFn: savePendingReviewAutoPromotionSettings,
     onSuccess: async (response) => {
-      onActionResult(response.message ?? uiI18n.t("pendingReviewAutoPromotionSaved", {ns: "settingsPages"}));
+      onActionResult(buildPendingReviewAutoPromotionFeedback(response));
       await queryClient.invalidateQueries({ queryKey: queryKeys.settings.pendingReviewAutoPromotion });
     },
     onError: (error) => {
-      onActionResult(error instanceof Error ? error.message : uiI18n.t("pendingReviewAutoPromotionSaveFailed", {ns: "settingsPages"}));
+      onActionResult(error instanceof Error ? error : { key: "settingsPages:pendingReviewAutoPromotionSaveFailed" });
     },
   });
   const saveIssuePolicyMutation = useMutation({
     mutationFn: saveAutoDirectorIssuePolicy,
     onSuccess: async (response) => {
-      onActionResult(response.message ?? uiI18n.t("issueHandlingRulesSaved", {ns: "settingsPages"}));
+      onActionResult(actionFeedback(response, { key: "settingsPages:issueHandlingRulesSaved" }));
       await queryClient.invalidateQueries({ queryKey: queryKeys.settings.autoDirectorIssuePolicy });
     },
     onError: (error) => {
-      onActionResult(error instanceof Error ? error.message : uiI18n.t("issueHandlingRulesSaveFailed", {ns: "settingsPages"}));
+      onActionResult(error instanceof Error ? error : { key: "settingsPages:issueHandlingRulesSaveFailed" });
     },
   });
 
@@ -121,6 +122,30 @@ export default function AutoDirectorSettingsSection(props: {
       };
     });
   };
+
+  const advancedControls = (
+    <>
+      <AutoDirectorPendingReviewAutoPromotionCard
+        settings={pendingReviewAutoPromotion}
+        isLoading={pendingReviewAutoPromotionQuery.isLoading}
+        isSaving={savePendingReviewAutoPromotionMutation.isPending}
+        onEnable={(payload) => savePendingReviewAutoPromotionMutation.mutate({ enabled: true, acknowledgedRisks: payload.acknowledgedRisks, confirmationText: payload.confirmationText })}
+        onDisable={() => savePendingReviewAutoPromotionMutation.mutate({ enabled: false })}
+      />
+      <AutoDirectorChannelSettingsCard
+        channelDraft={channelDraft}
+        onBaseUrlChange={(value) => setAutoDirectorChannelDraft((prev) => ({ ...(prev ?? channelDraft), baseUrl: value }))}
+        onPatchChannelDraft={patchChannelDraft}
+        onSave={() => saveAutoDirectorChannelsMutation.mutate({
+          baseUrl: channelDraft.baseUrl.trim(),
+          feishu: channelDraft.feishu,
+          dingtalk: { secret: channelDraft.dingtalk.secret.trim(), webhookUrl: channelDraft.dingtalk.webhookUrl.trim(), callbackToken: channelDraft.dingtalk.callbackToken.trim(), operatorMapJson: channelDraft.dingtalk.operatorMapJson.trim(), eventTypes: channelDraft.dingtalk.eventTypes },
+          wecom: { webhookUrl: channelDraft.wecom.webhookUrl.trim(), callbackToken: channelDraft.wecom.callbackToken.trim(), operatorMapJson: channelDraft.wecom.operatorMapJson.trim(), eventTypes: channelDraft.wecom.eventTypes },
+        })}
+        isSaving={saveAutoDirectorChannelsMutation.isPending}
+      />
+    </>
+  );
 
   return (
     <>
@@ -148,35 +173,10 @@ export default function AutoDirectorSettingsSection(props: {
         <details className="rounded-md border bg-muted/20 p-4">
           <summary className="cursor-pointer text-sm font-medium">{uiI18n.t("advancedControls", {ns: "settingsPages"})}</summary>
           <div className="mt-4 space-y-4">
-            <AdvancedControls />
+            {advancedControls}
           </div>
         </details>
-      ) : <AdvancedControls />}
+      ) : advancedControls}
     </>
   );
-
-  function AdvancedControls() {
-  useUiTranslation("settingsPages");
-    return <>
-      <AutoDirectorPendingReviewAutoPromotionCard
-        settings={pendingReviewAutoPromotion}
-        isLoading={pendingReviewAutoPromotionQuery.isLoading}
-        isSaving={savePendingReviewAutoPromotionMutation.isPending}
-        onEnable={(payload) => savePendingReviewAutoPromotionMutation.mutate({ enabled: true, acknowledgedRisks: payload.acknowledgedRisks, confirmationText: payload.confirmationText })}
-        onDisable={() => savePendingReviewAutoPromotionMutation.mutate({ enabled: false })}
-      />
-      <AutoDirectorChannelSettingsCard
-        channelDraft={channelDraft}
-        onBaseUrlChange={(value) => setAutoDirectorChannelDraft((prev) => ({ ...(prev ?? channelDraft), baseUrl: value }))}
-        onPatchChannelDraft={patchChannelDraft}
-        onSave={() => saveAutoDirectorChannelsMutation.mutate({
-          baseUrl: channelDraft.baseUrl.trim(),
-          feishu: channelDraft.feishu,
-          dingtalk: { secret: channelDraft.dingtalk.secret.trim(), webhookUrl: channelDraft.dingtalk.webhookUrl.trim(), callbackToken: channelDraft.dingtalk.callbackToken.trim(), operatorMapJson: channelDraft.dingtalk.operatorMapJson.trim(), eventTypes: channelDraft.dingtalk.eventTypes },
-          wecom: { webhookUrl: channelDraft.wecom.webhookUrl.trim(), callbackToken: channelDraft.wecom.callbackToken.trim(), operatorMapJson: channelDraft.wecom.operatorMapJson.trim(), eventTypes: channelDraft.wecom.eventTypes },
-        })}
-        isSaving={saveAutoDirectorChannelsMutation.isPending}
-      />
-    </>;
-  }
 }

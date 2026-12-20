@@ -47,6 +47,8 @@ export default {
   "approvalPreferencesSaved": "审批授权偏好已保存。",
   "approvalPreferencesSaveFailed": "保存审批授权偏好失败。",
   "pendingReviewAutoPromotionSaved": "待确认状态自动放行设置已保存。",
+  "pendingReviewAutoPromotionEnabled": "待确认状态自动放行已开启。",
+  "pendingReviewAutoPromotionDisabled": "待确认状态自动放行已关闭。",
   "pendingReviewAutoPromotionSaveFailed": "保存待确认状态自动放行设置失败。",
   "issueHandlingRulesSaved": "问题处理规则已保存。",
   "issueHandlingRulesSaveFailed": "保存问题处理规则失败。",

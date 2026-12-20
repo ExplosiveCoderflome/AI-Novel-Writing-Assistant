@@ -236,6 +236,7 @@ export default {
   "enterAnApiEndpoint": "Enter an API endpoint.",
   "enterAnApiKey": "Enter an API key.",
   "enterAnHttpHttpsOrSocks5ProxyAddressWithoutCredentials": "Enter an HTTP, HTTPS or SOCKS5 proxy address without credentials or a path.",
+  "enterAutomaticAcceptanceConfirmationText": "Enter this confirmation text: I understand the risk of automatic acceptance",
   "enterThisConfirmationText": "Enter this confirmation text: {{value}}",
   "episodeLinkedToTheDramaBatchNotFound": "Episode linked to the drama batch not found: {{value}}",
   "episodeNeedsAStoryboardBeforeABatchCanBeCreated": "Episode {{value}} needs a storyboard before a batch can be created.",

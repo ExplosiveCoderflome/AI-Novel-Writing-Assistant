@@ -23,6 +23,8 @@ const tests = [
   "tests/shortStoryWorkflowContracts.test.js",
   "tests/shortStoryRevisionRecovery.test.js",
   "tests/i18nErrorContract.test.js",
+  "tests/worldConsistency.test.js",
+  "tests/qualityDebtSettingsService.test.js",
   "tests/serverDependencyBoundaries.test.js",
   "tests/timelineFinalizationClaims.test.js",
   "tests/novelReadModels.test.js",

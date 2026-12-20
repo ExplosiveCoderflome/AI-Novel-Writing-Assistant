@@ -236,6 +236,7 @@ export default {
   "enterAnApiEndpoint": "请填写 API 地址。",
   "enterAnApiKey": "请填写 API Key。",
   "enterAnHttpHttpsOrSocks5ProxyAddressWithoutCredentials": "请输入不含账号、密码和路径的 HTTP、HTTPS 或 SOCKS5 代理地址。",
+  "enterAutomaticAcceptanceConfirmationText": "请输入确认文本：我已了解自动放行风险",
   "enterThisConfirmationText": "请输入确认文本：{{value}}",
   "episodeLinkedToTheDramaBatchNotFound": "未找到短剧批量任务关联的集数：{{value}}",
   "episodeNeedsAStoryboardBeforeABatchCanBeCreated": "第 {{value}} 集还没有分镜，不能创建批量任务。",

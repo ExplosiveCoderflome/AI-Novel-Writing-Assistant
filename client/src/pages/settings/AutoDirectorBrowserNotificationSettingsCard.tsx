@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, type UiFeedback, useTranslation as useUiTranslation } from "@/i18n";
 import { useEffect, useState } from "react";
 import { BellRing } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,7 @@ function formatPermission(permission: BrowserNotificationPermissionState): strin
 }
 
 export function AutoDirectorBrowserNotificationSettingsCard(props: {
-  onActionResult: (message: string) => void;
+  onActionResult: (message: UiFeedback) => void;
 }) {
   useUiTranslation("settingsPages");
   const { onActionResult } = props;
@@ -56,7 +56,7 @@ export function AutoDirectorBrowserNotificationSettingsCard(props: {
     if (nextPermission === "unsupported") {
       setAutoDirectorPauseNotificationEnabled(false);
       refreshState();
-      onActionResult(uiI18n.t("browserNotificationsUnsupported", {ns: "settingsPages"}));
+      onActionResult({ key: "settingsPages:browserNotificationsUnsupported" });
       return;
     }
     if (nextPermission === "default") {
@@ -65,19 +65,19 @@ export function AutoDirectorBrowserNotificationSettingsCard(props: {
     if (nextPermission !== "granted") {
       setAutoDirectorPauseNotificationEnabled(false);
       refreshState();
-      onActionResult(uiI18n.t("browserNotificationsDenied", {ns: "settingsPages"}));
+      onActionResult({ key: "settingsPages:browserNotificationsDenied" });
       return;
     }
     setAutoDirectorPauseNotificationEnabled(true);
     refreshState();
-    onActionResult(uiI18n.t("aiDirectorPauseNotificationsEnabled", {ns: "settingsPages"}));
+    onActionResult({ key: "settingsPages:aiDirectorPauseNotificationsEnabled" });
   };
 
   const handleToggle = (checked: boolean) => {
     if (!checked) {
       setAutoDirectorPauseNotificationEnabled(false);
       refreshState();
-      onActionResult(uiI18n.t("aiDirectorPauseNotificationsDisabled", {ns: "settingsPages"}));
+      onActionResult({ key: "settingsPages:aiDirectorPauseNotificationsDisabled" });
       return;
     }
     void handleEnable();

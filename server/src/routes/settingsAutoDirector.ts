@@ -81,6 +81,7 @@ router.put(
         success: true,
         data,
         message: "自动导演问题处理规则已保存。",
+        uiMessage: { key: "settingsPages:issueHandlingRulesSaved" },
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);
@@ -112,6 +113,7 @@ router.put(
         success: true,
         data,
         message: "Auto director channel settings saved.",
+        uiMessage: { key: "settingsPages:directorNotificationChannelsSaved" },
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);
@@ -143,6 +145,7 @@ router.put(
         success: true,
         data,
         message: "Auto director approval preferences saved.",
+        uiMessage: { key: "settingsPages:approvalPreferencesSaved" },
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);
@@ -174,6 +177,11 @@ router.put(
         success: true,
         data,
         message: data.enabled ? "待确认状态自动放行已开启。" : "待确认状态自动放行已关闭。",
+        uiMessage: {
+          key: data.enabled
+            ? "settingsPages:pendingReviewAutoPromotionEnabled"
+            : "settingsPages:pendingReviewAutoPromotionDisabled",
+        },
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);
