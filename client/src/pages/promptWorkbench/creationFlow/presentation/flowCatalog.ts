@@ -36,6 +36,12 @@ const stepKeys:Record<string,Record<"title"|"artifact"|"input"|"output",string>>
     "input": "flowTheStoryIdeaAndTheDetailsTheAuthor",
     "output": "flowTwoChoicesThatLeadTheNovelInDifferent"
   },
+  "direction-audit": {
+    "title": "flowAuditDirectionContrast",
+    "artifact": "flowDirectionComparison",
+    "input": "flowDirectionAuditInput",
+    "output": "flowDirectionAuditOutput"
+  },
   "candidates": {
     "title": "flowDevelopCandidateStories",
     "artifact": "flowTwoCompleteCandidates",
@@ -250,6 +256,9 @@ const stepKeys:Record<string,Record<"title"|"artifact"|"input"|"output",string>>
 const templateKeys:Record<string,Record<string,string>>={
   "directions": {
     "novel.director.direction_pair": "flowExploreTwoDirections"
+  },
+  "direction-audit": {
+    "novel.director.direction_contrast_audit": "flowAuditDirectionContrast"
   },
   "candidates": {
     "novel.director.candidates": "flowDevelopCandidateStories"

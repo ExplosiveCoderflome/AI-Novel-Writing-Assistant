@@ -56,6 +56,7 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 #### Improvements
 
+- The Prompt Workbench now shows how the Director compares the protagonist’s goals, the cost of each choice, and where the story leads, including when you request another pair of directions.
 - Confirm a batch of chapters directly in the Director workspace. Jump to a chapter, review the batch, or ask the editing assistant to revise a passage.
 - Read one chapter at a time on your phone. The current tab remembers your place in each chapter and shows when an edit has been saved.
 - The editing assistant can connect new characters to the existing cast and take you to the passage you want to rewrite.

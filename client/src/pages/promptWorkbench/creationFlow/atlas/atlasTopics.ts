@@ -24,7 +24,7 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.director.idea_constellation_compose", "组合元素成故事"],
           ["novel.framing.suggest", "拟定作品定位", ["idea"]],
         ] },
-      { id: "pitches", title: "比较与打磨开书方案", description: "从两条路线展开候选，给方案起名，讨论并采纳修改。", steps: ["directions", "new-directions", "candidates", "titles", "discuss", "retitle", "choose"],
+      { id: "pitches", title: "比较与打磨开书方案", description: "从两条路线展开候选，给方案起名，讨论并采纳修改。", steps: ["directions", "new-directions", "direction-audit", "candidates", "titles", "discuss", "retitle", "choose"],
         prompts: [
           ["novel.director.direction_pair", "构思两条方向"],
           ["novel.director.direction_contrast_audit", "复核两条方向差异", ["directions", "new-directions"]],

@@ -36,6 +36,7 @@ export const stages: FlowStage[] = [
     main: [
       { id: "idea", title: "输入故事想法", artifact: "一句开书灵感", kind: "author", input: "想写的题材、人物，或一个挥之不去的场景。", output: "作为两套候选方向共同起点的开书想法。" },
       ai("directions", "构思两条方向", "两条可比较的路线", "故事想法与作者希望保留的设定。", "两种会改变整本书走向的选择，各有自己的推进方式。", "novel.director.direction_pair"),
+      ai("direction-audit", "复核两条方向差异", "方向对比结果", "开书想法和本轮构思的两条路线。", "比较主角的目标、代价和故事走向。两条路线太相似时，先调整方向再展开方案。", "novel.director.direction_contrast_audit"),
       ai("candidates", "展开候选方案", "两套完整方案", "两条选定的故事路线。", "每套方案的主角、核心冲突、开篇和后续推进方式。", "novel.director.candidates"),
       ai("titles", "为候选拟书名", "备选书名与推荐理由", "本套方案的故事细节，以及同轮另一套的方向。", "一组备选书名、取名理由和推荐书名。重做书名也使用这份提示词。", "novel.director.candidate_titles"),
       { id: "choose", title: "选定开书方案", artifact: "选定的开书方案", kind: "author", input: "本轮候选及已采纳的修改。", output: "作者选定的一套故事方案，作为新书的起点。" },
@@ -45,7 +46,7 @@ export const stages: FlowStage[] = [
         { id: "inspiration", title: "寻找故事灵感", artifact: "可带回的故事种子", kind: "ai", input: "题材偏好或选中的故事元素。", output: "可带回开书输入的一句话灵感。",
           templates: [["novel.director.idea_inspiration", "直接生成灵感"], ["novel.director.idea_constellation_options", "寻找故事元素"], ["novel.director.idea_constellation_compose", "组合选中元素"]] },
       ] },
-      { from: "candidates", label: "两套都不合适", join: "candidates", steps: [
+      { from: "candidates", label: "两套都不合适", join: "direction-audit", steps: [
         ai("new-directions", "重新构思方向", "新一轮故事路线", "上一轮方案与本轮希望改变的内容。", "新一轮的两条方向，供再次展开候选方案。", "next-direction-pair", "novel.director.direction_pair"),
       ] },
       { from: "titles", label: "想打磨其中一套", join: "choose", steps: [
