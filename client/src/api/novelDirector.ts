@@ -33,8 +33,8 @@ import type {
 import { apiClient } from "./client";
 import type { DirectorIssuePolicy, DirectorIssuePolicyOverride } from "@ai-novel/shared/types/directorIssue";
 
-export async function retryOriginalDirectorOpening(taskId: string) {
-  const {data} = await apiClient.post<ApiResponse<DirectorCommandAcceptedResponse>>(`/novels/director/tasks/${encodeURIComponent(taskId)}/opening-retry`, {}, {silentErrorStatuses:[404]});
+export async function retryOriginalDirectorOpening(taskId: string, modelOverride?: { provider: string; model: string }) {
+  const {data} = await apiClient.post<ApiResponse<DirectorCommandAcceptedResponse>>(`/novels/director/tasks/${encodeURIComponent(taskId)}/opening-retry`, { modelOverride }, {silentErrorStatuses:[404]});
   return data;
 }
 

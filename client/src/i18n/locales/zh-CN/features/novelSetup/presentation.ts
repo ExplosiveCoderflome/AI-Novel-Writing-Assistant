@@ -1,4 +1,11 @@
 export default {
+  "reloadRetryProviders": "加载供应商失败，点击重新加载",
+  "chooseRetryModel": "请在下方选择可用模型，或在顶部切换模型后重试。开书想法和设置会保留。",
+  "retryModel": {
+    "current": "使用所选模型重试",
+    "planner": "按规划路由重试",
+    "saved": "使用上次模型重试"
+  },
   writingLanguage: "作品创作语言",
   writingChinese: "简体中文",
   writingEnglish: "英语",

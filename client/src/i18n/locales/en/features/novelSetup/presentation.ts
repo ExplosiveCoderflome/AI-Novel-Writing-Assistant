@@ -1,4 +1,11 @@
 export default {
+  "reloadRetryProviders": "Could not load providers. Try again",
+  "chooseRetryModel": "Choose an available model below or change the model in the top bar. Your book setup will be kept.",
+  "retryModel": {
+    "current": "Retry with selected model",
+    "planner": "Retry with planning route",
+    "saved": "Retry with previous model"
+  },
   writingLanguage: "Writing language",
   writingChinese: "Simplified Chinese",
   writingEnglish: "English",

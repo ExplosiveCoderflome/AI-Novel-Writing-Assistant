@@ -1,4 +1,6 @@
 export default {
+  "openingProviderUnavailable": "This provider is disabled or missing. Choose a different model to retry.",
+  "invalidOpeningSeed": "Could not read the saved book setup. Check the task details.",
   "noModelConnection": "No model connection is configured.",
   "connectionTestFailed": "The model connection test failed.",
   "invalidBudget": "The budget for this chapter is invalid.",

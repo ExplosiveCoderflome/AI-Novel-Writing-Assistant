@@ -93,6 +93,7 @@ export default {
     "details": "查看详情",
     "progress": "查看推进详情",
     "retrySaved": "按任务模型重试",
+    "openingRetry": "回开书页选择模型重试",
     "retryRoute": "按路由模型重试",
     "checkpoint": "从最近检查点恢复",
     "direction": "去确认书级方向",

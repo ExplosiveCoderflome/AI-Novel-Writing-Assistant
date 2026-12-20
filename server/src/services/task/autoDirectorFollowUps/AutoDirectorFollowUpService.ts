@@ -158,7 +158,20 @@ export class AutoDirectorFollowUpService {
     }
 
     const originDetailUrl = `/tasks?kind=novel_workflow&id=${taskId}`;
-    const candidateSelectionUrl = item.availableActions.some((action) => action.code === "go_candidate_selection")
+    // A failed V2 opening has no novel yet. Only the opening page can replay
+    // the candidate command with the author's chosen model.
+    const openingRecovery = !row.novelId && task.meta?.directorVersion === "v2"
+      && item.reason === "manual_recovery_required" && task.status === "failed";
+    const actions = item.availableActions.map((action) => {
+      if (!openingRecovery || action.code !== "continue_generic") return action;
+      return {
+        code: "go_candidate_selection" as const, kind: "navigation" as const,
+        label: "回开书页选择模型重试",
+        labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.openingRetry" },
+        riskLevel: "low" as const, requiresConfirm: false,
+      };
+    });
+    const candidateSelectionUrl = actions.some((action) => action.code === "go_candidate_selection")
       ? task.sourceRoute
       : null;
     const replanUrl = item.availableActions.some((action) => action.code === "go_replan")
@@ -173,7 +186,7 @@ export class AutoDirectorFollowUpService {
       followUpSummary: item.followUpSummary,
       checkpointSummary: row.checkpointSummary,
       blockingReason: item.blockingReason,
-      nextStepSuggestion: task.nextActionLabel ?? task.resumeAction ?? item.availableActions[0]?.label ?? null,
+      nextStepSuggestion: openingRecovery ? null : task.nextActionLabel ?? task.resumeAction ?? item.availableActions[0]?.label ?? null,
       validationSummary: item.validationSummary ?? null,
       currentModel: item.currentModel,
       riskNote: null,
@@ -181,7 +194,7 @@ export class AutoDirectorFollowUpService {
       replanUrl,
       candidateSelectionUrl,
       availableActions: decorateDetailActions({
-        actions: item.availableActions,
+        actions,
         originDetailUrl,
         candidateSelectionUrl,
         replanUrl,

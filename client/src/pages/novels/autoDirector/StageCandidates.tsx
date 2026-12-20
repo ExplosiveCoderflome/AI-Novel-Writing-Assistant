@@ -2,6 +2,12 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import NovelAutoDirectorCandidateBatches from "../components/NovelAutoDirectorCandidateBatches";
 import NovelAutoDirectorProgressPanel from "../components/NovelAutoDirectorProgressPanel";
 import { Button } from "@/components/ui/button";
+import { useQuery } from "@tanstack/react-query";
+import { getAPIKeySettings, getModelRoutes } from "@/api/settings";
+import { queryKeys } from "@/api/queryKeys";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
+import { useLLMStore } from "@/store/llmStore";
+import { openingRetryChoices, usesOpeningRetry } from "./recovery";
 import type { useAutoDirectorCreateController } from "./useAutoDirectorCreateController";
 import NovelProductionExperienceHandoff from "../components/NovelProductionExperienceHandoff";
 import type { CandidateSelection } from "./candidateReview/useCandidateSelection";
@@ -24,6 +30,25 @@ export default function StageCandidates({
 }: StageCandidatesProps) {
   const { t } = useUiTranslation("novelSetup");
   const directorTask = controller.directorTask;
+  const demo = useDemoSession();
+  const current = useLLMStore();
+  const retryOpening = !demo && !!directorTask
+    && (controller.dialogMode === "execution_failed" || directorTask.pendingManualRecovery === true)
+    && usesOpeningRetry(directorTask, controller.directorVersion);
+  const providers = useQuery({
+    queryKey: queryKeys.settings.apiKeys, queryFn: getAPIKeySettings, enabled: retryOpening,
+  });
+  const routes = useQuery({
+    queryKey: queryKeys.settings.modelRoutes, queryFn: getModelRoutes, enabled: retryOpening,
+  });
+  const available = new Set<string>((providers.data?.data ?? [])
+    .filter(item => item.isConfigured && item.isActive).map(item => item.provider));
+  const choices = openingRetryChoices({
+    current,
+    planner: routes.data?.data?.routes.find(route => route.taskType === "planner"),
+    saved: directorTask,
+  }, available);
+  const savedDisabled = directorTask?.provider && !available.has(directorTask.provider);
   const openingMode = controller.directorVersion === "v2" && (controller.runMode === "stage_review" || controller.runMode === "auto_to_ready")
     ? controller.runMode : undefined;
   if (
@@ -43,15 +68,40 @@ export default function StageCandidates({
   if (controller.dialogMode !== "candidate_selection") {
     return (
       <section className="space-y-4">
+        {retryOpening && (
+          <div className="space-y-2">
+            {providers.isError ? (
+              <Button type="button" variant="outline" onClick={() => void providers.refetch()}>
+                {t("presentation.reloadRetryProviders")}
+              </Button>
+            ) : !providers.isPending && (savedDisabled || !choices.length) ? (
+              <p className="text-sm text-muted-foreground" role="status">{t("presentation.chooseRetryModel")}</p>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              {choices.map(({ source, provider, model }, index) => (
+                <Button
+                  key={source}
+                  type="button"
+                  variant={index === 0 ? "default" : "outline"}
+                  className="h-auto max-w-full whitespace-normal break-all"
+                  disabled={controller.continueMutation.isPending}
+                  onClick={() => controller.continueMutation.mutate({ provider, model })}
+                >
+                  {t(`presentation.retryModel.${source}`)} · {provider} / {model}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
         <NovelAutoDirectorProgressPanel
           mode={controller.dialogMode}
           task={controller.directorTask}
           taskId={controller.workflowTaskId}
           titleHint={controller.pendingTitleHint}
           fallbackError={controller.executionError}
-          onConfirmAndContinue={() => controller.continueMutation.mutate()}
+          onConfirmAndContinue={retryOpening && savedDisabled ? undefined : () => controller.continueMutation.mutate(undefined)}
           isConfirmingAndContinuing={controller.continueMutation.isPending}
-          quickRetryLabel={uiI18n.t("presentation.quickRetry", {ns: "novelSetup"})}
+          quickRetryLabel={retryOpening ? undefined : uiI18n.t("presentation.quickRetry", {ns: "novelSetup"})}
         />
       </section>
     );

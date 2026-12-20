@@ -93,6 +93,7 @@ export default {
     "details": "View details",
     "progress": "View progress details",
     "retrySaved": "Retry with the saved model",
+    "openingRetry": "Choose a model and retry in book setup",
     "retryRoute": "Retry with the current model route",
     "checkpoint": "Resume from the latest checkpoint",
     "direction": "Confirm book direction",

@@ -563,12 +563,12 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
   });
 
   const continueMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (modelOverride?: { provider: string; model: string }) => {
       const taskId = directorTask?.id || workflowTaskId;
       if (!taskId) {
         throw createUiMessageError(authorFeedback("nothingToResume"));
       }
-      if (usesOpeningRetry(directorTask, directorVersion)) return retryOriginalDirectorOpening(taskId);
+      if (usesOpeningRetry(directorTask, directorVersion)) return retryOriginalDirectorOpening(taskId, modelOverride);
       return continueNovelWorkflow(taskId, { continuationMode: "resume" });
     },
     onSuccess: async (response) => {

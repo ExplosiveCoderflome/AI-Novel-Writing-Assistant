@@ -1,4 +1,6 @@
 export default {
+  "openingProviderUnavailable": "该供应商已停用或移除，请选择其他模型重试。",
+  "invalidOpeningSeed": "开书设置无法读取，请检查任务记录。",
   "noModelConnection": "未配置可用的模型连接。",
   "connectionTestFailed": "模型连通性测试失败。",
   "invalidBudget": "本章额度无效。",
