@@ -789,3 +789,248 @@ export function PlateContent(props: any) {
     if (fs.existsSync(bundlePath)) fs.unlinkSync(bundlePath);
   }
 });
+
+test("ChapterTextEditor scrolls once on focused-review locate and never pulls cursor back after manual focus or click", async () => {
+  const clientDir = fileURLToPath(new URL("../", import.meta.url));
+  const bundlePath = path.join(clientDir, "tests", `.v2-chapter-text-editor-focus-stay-${process.pid}.mjs`);
+  const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
+  const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
+
+  await build({
+    stdin: {
+      resolveDir: clientDir,
+      loader: "tsx",
+      contents: `
+import React, { act, useState } from "react";
+import { createRoot } from "react-dom/client";
+import ChapterTextEditor from "./src/pages/novels/components/chapterEditor/ChapterTextEditor";
+import {
+  advanceFocusedReviewFocus,
+  EMPTY_FOCUSED_REVIEW_FOCUS,
+  locateFocusedReviewIssues,
+  resolveChapterEditorFocus,
+  resolveFocusedReviewRange,
+} from "./src/pages/novels/components/chapterEditor/assistant/focusedReviewEvidence";
+
+const CONTENT = "顾沉推开门，雨声压过了街道。\\n\\n中段过渡描写。\\n\\n林晚收起铜钥，低声道：‘我会回来的。’";
+
+export async function runFocusedReviewScrollStay(scrollLog: Array<{ text: string; behavior?: string }>) {
+  const rootEl = document.getElementById("root");
+  const root = createRoot(rootEl);
+  const locations = locateFocusedReviewIssues(CONTENT, [{
+    severity: "medium",
+    category: "pacing",
+    evidence: "证据",
+    evidenceQuote: "林晚收起铜钥，低声道：‘我会回来的。’",
+    fixSuggestion: "建议",
+  }]);
+
+  let controls: {
+    locate: () => void;
+  } | null = null;
+
+  function Harness() {
+    const [selection, setSelection] = useState<{ from: number; to: number; text: string } | null>(null);
+    const [cursorOffset, setCursorOffset] = useState<number | null>(null);
+    const [focusState, setFocusState] = useState(EMPTY_FOCUSED_REVIEW_FOCUS);
+    const [focusRequestKey, setFocusRequestKey] = useState(0);
+
+    controls = {
+      locate: () => {
+        const next = advanceFocusedReviewFocus(focusState, locations, 0);
+        if (!next) return;
+        setSelection(null);
+        setCursorOffset(null);
+        setFocusState(next);
+        setFocusRequestKey((value) => value + 1);
+      },
+    };
+
+    const focusedReviewRange = resolveFocusedReviewRange({
+      stale: false,
+      locations,
+      focus: focusState,
+      hasManualCursorOrSelection: Boolean(selection) || cursorOffset !== null,
+      hasDiagnosticFocus: false,
+    });
+    const editorFocus = resolveChapterEditorFocus({
+      isIdle: true,
+      selection,
+      cursorOffset,
+      diagnosticRange: null,
+      focusedReviewRange,
+    });
+
+    return (
+      <ChapterTextEditor
+        value={CONTENT}
+        onChange={() => {}}
+        onSelectionChange={(next) => {
+          setSelection(next);
+          if (next) {
+            setCursorOffset(null);
+            setFocusState(EMPTY_FOCUSED_REVIEW_FOCUS);
+            setFocusRequestKey(0);
+          }
+        }}
+        onCursorChange={(offset) => {
+          setCursorOffset(offset);
+          if (offset !== null) {
+            (globalThis as Record<string, ((value: number) => void) | undefined>).__onTestCursorChange?.(offset);
+            setSelection(null);
+            setFocusState(EMPTY_FOCUSED_REVIEW_FOCUS);
+            setFocusRequestKey(0);
+          }
+        }}
+        onQuickOperation={() => {}}
+        focusRequestKey={focusRequestKey}
+        focusSource={editorFocus.focusSource}
+        focusRange={editorFocus.focusRange}
+      />
+    );
+  }
+
+  try {
+    await act(async () => {
+      root.render(<Harness />);
+    });
+
+    // 1. Clicking locate scrolls once to paragraph 2
+    await act(async () => {
+      controls?.locate();
+    });
+    const scrollsAfterLocate = scrollLog.length;
+    const firstScrollTarget = scrollLog[0]?.text ?? null;
+
+    // 2. Focusing the editor surface before cursor change must NOT scroll back
+    const plateContent = document.querySelector("[data-testid='plate-content']") as HTMLElement;
+    await act(async () => {
+      plateContent.focus();
+    });
+    const scrollsAfterSurfaceFocus = scrollLog.length;
+
+    // 3. Clicking into paragraph 0 fires real Plate collapsed selection -> ChapterTextEditor onCursorChange
+    const cursorOffsets: number[] = [];
+    (globalThis as Record<string, unknown>).__onTestCursorChange = (offset: number) => cursorOffsets.push(offset);
+    (globalThis as Record<string, unknown>).__testFocusStayEditor.selection = {
+      anchor: { path: [0, 0], offset: 3 },
+      focus: { path: [0, 0], offset: 3 },
+    };
+    await act(async () => {
+      (globalThis as Record<string, () => void>).__fireFocusStaySelectionChange?.();
+    });
+    const scrollsAfterManualClick = scrollLog.length;
+    const observedCursorOffset = cursorOffsets.at(-1) ?? null;
+
+    // 4. Clicking locate again jumps back cleanly once
+    await act(async () => {
+      controls?.locate();
+    });
+    const scrollsAfterSecondLocate = scrollLog.length;
+
+    return {
+      scrollsAfterLocate,
+      firstScrollTarget,
+      scrollsAfterSurfaceFocus,
+      scrollsAfterManualClick,
+      observedCursorOffset,
+      scrollsAfterSecondLocate,
+    };
+  } finally {
+    await act(async () => { root.unmount(); });
+  }
+}
+      `,
+    },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    packages: "external",
+    alias: { "@": path.join(clientDir, "src") },
+    define: { "import.meta.env": "{}" },
+    outfile: bundlePath,
+    plugins: [
+      {
+        name: "stub-platejs-focus-stay",
+        setup(b) {
+          b.onResolve({ filter: /^platejs(\/.*)?$/ }, () => ({ path: "platejs-stub", namespace: "platejs-stub" }));
+          b.onLoad({ filter: /.*/, namespace: "platejs-stub" }, () => ({
+            loader: "tsx",
+            resolveDir: clientDir,
+            contents: `
+import React, { createContext, useContext, useRef } from "react";
+export const ParagraphPlugin = {};
+const PlateCtx = createContext<any>(null);
+export function usePlateEditor(opts: any) {
+  const ref = useRef<any>(null);
+  if (!ref.current) {
+    ref.current = {
+      children: opts?.value ?? [],
+      selection: null,
+      tf: { setValue(v: any) { ref.current.children = v; } },
+      api: { nodes() { return []; } },
+    };
+  }
+  (globalThis as Record<string, unknown>).__testFocusStayEditor = ref.current;
+  return ref.current;
+}
+export function Plate({ editor, onSelectionChange, children }: any) {
+  (globalThis as Record<string, unknown>).__fireFocusStaySelectionChange = () => onSelectionChange?.({ editor, value: editor.children });
+  return <PlateCtx.Provider value={{ editor }}>{children}</PlateCtx.Provider>;
+}
+export function PlateContent(props: any) {
+  const { editor } = useContext(PlateCtx);
+  return (
+    <div contentEditable={true} suppressContentEditableWarning tabIndex={0} data-testid="plate-content" {...props}>
+      {(editor?.children ?? []).map((node: any, idx: number) => (
+        <p key={idx} data-slate-node="element">
+          {(node.children ?? []).map((leaf: any) => leaf.text).join("")}
+        </p>
+      ))}
+    </div>
+  );
+}
+            `,
+          }));
+        },
+      },
+    ],
+  });
+
+  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
+  Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
+  const scrollLog = [];
+  dom.window.HTMLElement.prototype.scrollIntoView = function (options) {
+    scrollLog.push({ text: this.textContent ?? "", behavior: options?.behavior });
+  };
+  const restore = [];
+  for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "Element", "Node", "NodeFilter", "Event", "MouseEvent", "KeyboardEvent", "getComputedStyle", "localStorage", "sessionStorage"]) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+    restore.push(() => (descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]));
+    Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
+  }
+  for (const [name, value] of Object.entries({
+    IS_REACT_ACT_ENVIRONMENT: true,
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  })) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+    restore.push(() => (descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]));
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+  }
+
+  try {
+    const { runFocusedReviewScrollStay } = await import(pathToFileURL(bundlePath).href);
+    const result = await runFocusedReviewScrollStay(scrollLog);
+    assert.equal(result.scrollsAfterLocate, 1);
+    assert.equal(result.firstScrollTarget, "林晚收起铜钥，低声道：‘我会回来的。’");
+    assert.equal(result.scrollsAfterSurfaceFocus, 1);
+    assert.equal(result.scrollsAfterManualClick, 1);
+    assert.equal(result.observedCursorOffset, 3);
+    assert.equal(result.scrollsAfterSecondLocate, 2);
+  } finally {
+    for (const reset of restore.reverse()) reset();
+    dom.window.close();
+    if (fs.existsSync(bundlePath)) fs.unlinkSync(bundlePath);
+  }
+});

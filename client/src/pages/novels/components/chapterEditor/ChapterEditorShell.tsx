@@ -36,7 +36,13 @@ import { toast } from "@/components/ui/toast";
 import { useLLMStore } from "@/store/llmStore";
 import ChapterEditorDirectorPanel from "./ChapterEditorDirectorPanel";
 import type { FocusedReviewResult } from "./assistant/FocusedReviewPanel";
-import { locateFocusedReviewIssues } from "./assistant/focusedReviewEvidence";
+import {
+  advanceFocusedReviewFocus,
+  EMPTY_FOCUSED_REVIEW_FOCUS,
+  locateFocusedReviewIssues,
+  resolveChapterEditorFocus,
+  resolveFocusedReviewRange,
+} from "./assistant/focusedReviewEvidence";
 import ChapterEditorSidebar from "./ChapterEditorSidebar";
 import ChapterVersionDrawer from "./ChapterVersionDrawer";
 import ChapterTextEditor from "./ChapterTextEditor";
@@ -219,17 +225,36 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   );
   const assistantDiagnosticCard = selectedDiagnosticCard
     ?? (!selection && cursorOffset === null && revisionScope === "selection" ? primaryDiagnosticCard : null);
-  const focusedReviewRange = useMemo(() => {
-    if (focusedReviewStale || focusedReviewIssueIndex === null || !focusedReviewResult) {
-      return null;
-    }
-    const location = focusedReviewResult.locations[focusedReviewIssueIndex];
-    if (!location || location.candidateRanges.length === 0) {
-      return null;
-    }
-    const cursor = Math.min(focusedReviewCandidateCursor, location.candidateRanges.length - 1);
-    return location.candidateRanges[cursor] ?? null;
-  }, [focusedReviewCandidateCursor, focusedReviewIssueIndex, focusedReviewResult, focusedReviewStale]);
+  const clearFocusedReviewFocus = () => {
+    setFocusedReviewIssueIndex(EMPTY_FOCUSED_REVIEW_FOCUS.issueIndex);
+    setFocusedReviewCandidateCursor(EMPTY_FOCUSED_REVIEW_FOCUS.candidateCursor);
+  };
+
+  const focusedReviewRange = useMemo(
+    () => resolveFocusedReviewRange({
+      stale: focusedReviewStale,
+      locations: focusedReviewResult?.locations,
+      focus: { issueIndex: focusedReviewIssueIndex, candidateCursor: focusedReviewCandidateCursor },
+      hasManualCursorOrSelection: Boolean(selection) || cursorOffset !== null,
+      hasDiagnosticFocus: Boolean(selectedDiagnosticCard?.anchorRange),
+    }),
+    [
+      cursorOffset,
+      focusedReviewCandidateCursor,
+      focusedReviewIssueIndex,
+      focusedReviewResult,
+      focusedReviewStale,
+      selectedDiagnosticCard?.anchorRange,
+      selection,
+    ],
+  );
+  const editorFocus = resolveChapterEditorFocus({
+    isIdle: session.status === "idle",
+    selection: selection ? { from: selection.from, to: selection.to } : null,
+    cursorOffset,
+    diagnosticRange: selectedDiagnosticCard?.anchorRange ?? null,
+    focusedReviewRange,
+  });
   const actionContext = assistantDiagnosticCard ? "diagnostic" : selection ? "selection" : cursorOffset !== null ? "cursor" : "chapter";
   const selectedDiagnosticSelection = useMemo(
     () => toSelectionFromRange(contentDraft, selectedDiagnosticCard?.anchorRange ?? null),
@@ -880,11 +905,13 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     setSelection(null);
     setCursorOffset(null);
     setSelectedDiagnosticId(null);
+    clearFocusedReviewFocus();
   };
 
   const handleFocusDiagnostic = (card: ChapterEditorDiagnosticCard) => {
     if (isBusy || session.status !== "idle") return;
     setFocusRequestKey(0);
+    clearFocusedReviewFocus();
     if (selectedDiagnosticId === card.id) {
       setSelectedDiagnosticId(null);
       return;
@@ -908,6 +935,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     }
     flushSync(() => {
       setSelectedDiagnosticId(card.id);
+      clearFocusedReviewFocus();
       setSelection(target ?? toSelectionFromRange(contentDraft, { from: 0, to: contentDraft.length }));
       setCursorOffset(null);
       setRevisionScope(card.recommendedScope);
@@ -952,22 +980,24 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       return;
     }
     setFocusedReviewResult(null);
+    clearFocusedReviewFocus();
     setFocusedReviewError(null);
     reviewMutation.mutate({ focusRequest });
   };
 
   const handleLocateFocusedReviewIssue = (issueIndex: number) => {
     if (focusedReviewStale || !focusedReviewResult) return;
-    const location = focusedReviewResult.locations[issueIndex];
-    if (!location || location.candidateRanges.length === 0) return;
-    const nextCursor = focusedReviewIssueIndex === issueIndex
-      ? (focusedReviewCandidateCursor + 1) % location.candidateRanges.length
-      : 0;
+    const nextFocus = advanceFocusedReviewFocus(
+      { issueIndex: focusedReviewIssueIndex, candidateCursor: focusedReviewCandidateCursor },
+      focusedReviewResult.locations,
+      issueIndex,
+    );
+    if (!nextFocus) return;
     setSelection(null);
     setCursorOffset(null);
     setSelectedDiagnosticId(null);
-    setFocusedReviewIssueIndex(issueIndex);
-    setFocusedReviewCandidateCursor(nextCursor);
+    setFocusedReviewIssueIndex(nextFocus.issueIndex);
+    setFocusedReviewCandidateCursor(nextFocus.candidateCursor);
     setFocusRequestKey((current) => current + 1);
   };
 
@@ -976,6 +1006,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     setSelection(null);
     setCursorOffset(null);
     setSelectedDiagnosticId(null);
+    clearFocusedReviewFocus();
     setRevisionInstruction(`${uiI18n.t("focusedReviewApplyPrefix", { ns: "chapterEditor" })}${issue.fixSuggestion}`);
   };
 
@@ -1326,6 +1357,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
                 setFocusRequestKey(0);
                 setCursorOffset(null);
                 setSelectedDiagnosticId(null);
+                clearFocusedReviewFocus();
               }
             }}
             onCursorChange={(offset) => {
@@ -1335,16 +1367,13 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
                 setFocusRequestKey(0);
                 setSelection(null);
                 setSelectedDiagnosticId(null);
+                clearFocusedReviewFocus();
               }
             }}
             preview={previewPayload}
             focusRequestKey={focusRequestKey}
-            focusSource={selection ? "selection" : selectedDiagnosticCard?.anchorRange ? "diagnostic" : focusedReviewRange ? "focused-review" : "selection"}
-            focusRange={session.status === "idle"
-              ? selection
-                ? { from: selection.from, to: selection.to }
-                : selectedDiagnosticCard?.anchorRange ?? focusedReviewRange
-              : null}
+            focusSource={editorFocus.focusSource}
+            focusRange={editorFocus.focusRange}
           />
         </div>
 
