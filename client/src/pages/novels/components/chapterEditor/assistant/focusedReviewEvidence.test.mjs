@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import ts from "typescript-legacy";
 import {
   advanceFocusedReviewFocus,
   EMPTY_FOCUSED_REVIEW_FOCUS,
@@ -27,7 +29,7 @@ test("focused review evidence resolves an exact source range", () => {
   assert.equal(content.slice(result.candidateRanges[0].from, result.candidateRanges[0].to), "林晚收起铜钥，低声道：‘我会回来的。’");
 });
 
-test("focused review evidence matches full quote across punctuation/whitespace differences without falling back to the whole paragraph", () => {
+test("focused review evidence matches full quote across punctuation/whitespace differences and preserves boundary punctuation without falling back to the whole paragraph", () => {
   const content = "前文铺垫。\n\n林晚收起铜钥，低声道：‘我会回来的。’ 门外风声骤紧。";
   const result = locateFocusedReviewEvidence(content, issue("林晚收起铜钥，低声道: '我会回来的。'"));
 
@@ -35,11 +37,16 @@ test("focused review evidence matches full quote across punctuation/whitespace d
   assert.equal(result.matchMode, "normalized");
   assert.deepEqual(result.candidateParagraphIndices, [1]);
   const matchedSpan = content.slice(result.candidateRanges[0].from, result.candidateRanges[0].to);
-  assert.equal(matchedSpan, "林晚收起铜钥，低声道：‘我会回来的");
+  assert.equal(matchedSpan, "林晚收起铜钥，低声道：‘我会回来的。’");
   assert.equal(matchedSpan.includes("门外风声骤紧"), false);
+
+  const wrappedResult = locateFocusedReviewEvidence(content, issue("'我会回来的。'"));
+  assert.equal(wrappedResult.status, "located");
+  assert.equal(wrappedResult.matchMode, "normalized");
+  assert.equal(content.slice(wrappedResult.candidateRanges[0].from, wrappedResult.candidateRanges[0].to), "‘我会回来的。’");
 });
 
-test("focused review evidence keeps repeated source sentences ambiguous across and within paragraphs", () => {
+test("focused review evidence keeps repeated and self-overlapping source sentences ambiguous", () => {
   const crossParagraph = "顾沉说：我会回来的。\n\n雨停了。\n\n林晚说：我会回来的。";
   const crossResult = locateFocusedReviewEvidence(crossParagraph, issue("我会回来的。"));
 
@@ -54,6 +61,30 @@ test("focused review evidence keeps repeated source sentences ambiguous across a
   assert.equal(sameResult.candidateRanges.length, 2);
   assert.equal(sameParagraph.slice(sameResult.candidateRanges[0].from, sameResult.candidateRanges[0].to), "我会回来的");
   assert.equal(sameParagraph.slice(sameResult.candidateRanges[1].from, sameResult.candidateRanges[1].to), "我会回来的");
+
+  const exactOverlap = "哈哈哈哈哈";
+  const exactOverlapResult = locateFocusedReviewEvidence(exactOverlap, issue("哈哈哈哈"));
+  assert.equal(exactOverlapResult.status, "ambiguous");
+  assert.equal(exactOverlapResult.matchMode, "exact");
+  assert.deepEqual(exactOverlapResult.candidateRanges, [
+    { from: 0, to: 4 },
+    { from: 1, to: 5 },
+  ]);
+
+  const normalizedOverlap = "哈，哈，哈，哈，哈";
+  const normalizedOverlapResult = locateFocusedReviewEvidence(normalizedOverlap, issue("哈哈哈哈"));
+  assert.equal(normalizedOverlapResult.status, "ambiguous");
+  assert.equal(normalizedOverlapResult.matchMode, "normalized");
+  assert.equal(normalizedOverlapResult.candidateRanges.length, 2);
+  assert.equal(
+    normalizedOverlap.slice(normalizedOverlapResult.candidateRanges[0].from, normalizedOverlapResult.candidateRanges[0].to),
+    "哈，哈，哈，哈",
+  );
+  assert.equal(
+    normalizedOverlap.slice(normalizedOverlapResult.candidateRanges[1].from, normalizedOverlapResult.candidateRanges[1].to),
+    "哈，哈，哈，哈",
+  );
+  assert.notEqual(normalizedOverlapResult.candidateRanges[0].from, normalizedOverlapResult.candidateRanges[1].from);
 });
 
 test("focused review evidence rejects paraphrased, clause-only, stitched, and fuzzy quotes", () => {
@@ -163,4 +194,54 @@ test("focused review focus clears cleanly on manual cursor, selection, diagnosti
     }),
     null,
   );
+});
+
+test("ChapterEditorShell clears focused review focus in onSelectionChange, onCursorChange, and handleFocusDiagnostic", () => {
+  const shellPath = new URL("../ChapterEditorShell.tsx", import.meta.url);
+  const source = fs.readFileSync(shellPath, "utf8");
+  const ast = ts.createSourceFile("ChapterEditorShell.tsx", source, ts.ScriptTarget.Latest, true);
+
+  const handlerTexts = new Map();
+  let hasClearHelper = false;
+  let editorFocusSourceProp = null;
+  let editorFocusRangeProp = null;
+
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      if (node.name.text === "clearFocusedReviewFocus" && node.initializer) {
+        const text = node.initializer.getText(ast);
+        hasClearHelper = text.includes("setFocusedReviewIssueIndex") && text.includes("setFocusedReviewCandidateCursor");
+      }
+      if (node.name.text === "handleFocusDiagnostic" && node.initializer) {
+        handlerTexts.set("handleFocusDiagnostic", node.initializer.getText(ast));
+      }
+    }
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      if (node.tagName.getText(ast) === "ChapterTextEditor") {
+        for (const prop of node.attributes.properties) {
+          if (!ts.isJsxAttribute(prop) || !prop.initializer) continue;
+          const propName = prop.name.getText(ast);
+          const propText = prop.initializer.getText(ast);
+          if (propName === "onSelectionChange" || propName === "onCursorChange") {
+            handlerTexts.set(propName, propText);
+          } else if (propName === "focusSource") {
+            editorFocusSourceProp = propText;
+          } else if (propName === "focusRange") {
+            editorFocusRangeProp = propText;
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+
+  assert.equal(hasClearHelper, true, "ChapterEditorShell must define clearFocusedReviewFocus resetting issueIndex and candidateCursor");
+  for (const name of ["onSelectionChange", "onCursorChange", "handleFocusDiagnostic"]) {
+    const body = handlerTexts.get(name);
+    assert.ok(body, `Expected ${name} in ChapterEditorShell.tsx`);
+    assert.match(body, /clearFocusedReviewFocus\(\)/, `${name} must call clearFocusedReviewFocus()`);
+  }
+  assert.equal(editorFocusSourceProp, "{editorFocus.focusSource}");
+  assert.equal(editorFocusRangeProp, "{editorFocus.focusRange}");
 });

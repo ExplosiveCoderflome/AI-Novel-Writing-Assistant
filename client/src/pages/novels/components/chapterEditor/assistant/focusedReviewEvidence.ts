@@ -26,6 +26,8 @@ export const EMPTY_FOCUSED_REVIEW_FOCUS: FocusedReviewFocusState = {
   candidateCursor: 0,
 };
 
+const PUNCTUATION_CHAR_RE = /[“”"'‘’`·，。！？、；：（）()【】[\]《》「」『』…—\-,.!?;:]/;
+const WHITESPACE_CHAR_RE = /[\s\u3000]/;
 const NORMALIZED_IGNORED_CHAR_RE = /[\s\u3000“”"'‘’`·，。！？、；：（）()【】[\]《》「」『』…—\-,.!?;:]/;
 const MIN_NORMALIZED_QUOTE_LENGTH = 4;
 
@@ -44,6 +46,59 @@ function buildNormalizedIndexMap(text: string): { normalized: string; origIndice
     }
   }
   return { normalized, origIndices };
+}
+
+function countBoundaryPunctuation(quote: string): { leading: number; trailing: number } {
+  let leading = 0;
+  for (let index = 0; index < quote.length; index += 1) {
+    const ch = quote[index]!;
+    if (WHITESPACE_CHAR_RE.test(ch)) {
+      continue;
+    }
+    if (PUNCTUATION_CHAR_RE.test(ch)) {
+      leading += 1;
+      continue;
+    }
+    break;
+  }
+
+  let trailing = 0;
+  for (let index = quote.length - 1; index >= 0; index -= 1) {
+    const ch = quote[index]!;
+    if (WHITESPACE_CHAR_RE.test(ch)) {
+      continue;
+    }
+    if (PUNCTUATION_CHAR_RE.test(ch)) {
+      trailing += 1;
+      continue;
+    }
+    break;
+  }
+
+  return { leading, trailing };
+}
+
+function expandNormalizedRangeWithBoundaryPunctuation(
+  paragraphText: string,
+  rawFrom: number,
+  rawEndChar: number,
+  boundaryPunctuation: { leading: number; trailing: number },
+): { from: number; to: number } {
+  let from = rawFrom;
+  let remainingLeading = boundaryPunctuation.leading;
+  while (remainingLeading > 0 && from > 0 && PUNCTUATION_CHAR_RE.test(paragraphText[from - 1]!)) {
+    from -= 1;
+    remainingLeading -= 1;
+  }
+
+  let to = rawEndChar + 1;
+  let remainingTrailing = boundaryPunctuation.trailing;
+  while (remainingTrailing > 0 && to < paragraphText.length && PUNCTUATION_CHAR_RE.test(paragraphText[to]!)) {
+    to += 1;
+    remainingTrailing -= 1;
+  }
+
+  return { from, to };
 }
 
 function findExactOccurrences(
@@ -66,7 +121,7 @@ function findExactOccurrences(
         from: paragraph.from + offset,
         to: paragraph.from + offset + quote.length,
       });
-      searchFrom = offset + quote.length;
+      searchFrom = offset + 1;
     }
     if (matchedInParagraph) {
       paragraphIndices.push(paragraphIndex);
@@ -83,6 +138,7 @@ function findNormalizedFullQuoteOccurrences(
   if (normalizedQuote.length < MIN_NORMALIZED_QUOTE_LENGTH) {
     return { paragraphIndices: [], ranges: [] };
   }
+  const boundaryPunctuation = countBoundaryPunctuation(quote);
 
   const paragraphIndices: number[] = [];
   const ranges: FocusedReviewEvidenceRange[] = [];
@@ -102,13 +158,19 @@ function findNormalizedFullQuoteOccurrences(
       const rawFrom = origIndices[offset];
       const rawEndChar = origIndices[offset + normalizedQuote.length - 1];
       if (rawFrom !== undefined && rawEndChar !== undefined) {
+        const expanded = expandNormalizedRangeWithBoundaryPunctuation(
+          paragraph.text,
+          rawFrom,
+          rawEndChar,
+          boundaryPunctuation,
+        );
         matchedInParagraph = true;
         ranges.push({
-          from: paragraph.from + rawFrom,
-          to: paragraph.from + rawEndChar + 1,
+          from: paragraph.from + expanded.from,
+          to: paragraph.from + expanded.to,
         });
       }
-      searchFrom = offset + normalizedQuote.length;
+      searchFrom = offset + 1;
     }
     if (matchedInParagraph) {
       paragraphIndices.push(paragraphIndex);

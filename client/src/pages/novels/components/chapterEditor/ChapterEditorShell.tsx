@@ -225,6 +225,11 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   );
   const assistantDiagnosticCard = selectedDiagnosticCard
     ?? (!selection && cursorOffset === null && revisionScope === "selection" ? primaryDiagnosticCard : null);
+  const clearFocusedReviewFocus = () => {
+    setFocusedReviewIssueIndex(EMPTY_FOCUSED_REVIEW_FOCUS.issueIndex);
+    setFocusedReviewCandidateCursor(EMPTY_FOCUSED_REVIEW_FOCUS.candidateCursor);
+  };
+
   const focusedReviewRange = useMemo(
     () => resolveFocusedReviewRange({
       stale: focusedReviewStale,
@@ -900,15 +905,13 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     setSelection(null);
     setCursorOffset(null);
     setSelectedDiagnosticId(null);
-    setFocusedReviewIssueIndex(EMPTY_FOCUSED_REVIEW_FOCUS.issueIndex);
-    setFocusedReviewCandidateCursor(EMPTY_FOCUSED_REVIEW_FOCUS.candidateCursor);
+    clearFocusedReviewFocus();
   };
 
   const handleFocusDiagnostic = (card: ChapterEditorDiagnosticCard) => {
     if (isBusy || session.status !== "idle") return;
     setFocusRequestKey(0);
-    setFocusedReviewIssueIndex(EMPTY_FOCUSED_REVIEW_FOCUS.issueIndex);
-    setFocusedReviewCandidateCursor(EMPTY_FOCUSED_REVIEW_FOCUS.candidateCursor);
+    clearFocusedReviewFocus();
     if (selectedDiagnosticId === card.id) {
       setSelectedDiagnosticId(null);
       return;
@@ -932,8 +935,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     }
     flushSync(() => {
       setSelectedDiagnosticId(card.id);
-      setFocusedReviewIssueIndex(EMPTY_FOCUSED_REVIEW_FOCUS.issueIndex);
-      setFocusedReviewCandidateCursor(EMPTY_FOCUSED_REVIEW_FOCUS.candidateCursor);
+      clearFocusedReviewFocus();
       setSelection(target ?? toSelectionFromRange(contentDraft, { from: 0, to: contentDraft.length }));
       setCursorOffset(null);
       setRevisionScope(card.recommendedScope);
@@ -978,8 +980,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       return;
     }
     setFocusedReviewResult(null);
-    setFocusedReviewIssueIndex(EMPTY_FOCUSED_REVIEW_FOCUS.issueIndex);
-    setFocusedReviewCandidateCursor(EMPTY_FOCUSED_REVIEW_FOCUS.candidateCursor);
+    clearFocusedReviewFocus();
     setFocusedReviewError(null);
     reviewMutation.mutate({ focusRequest });
   };
@@ -1005,8 +1006,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     setSelection(null);
     setCursorOffset(null);
     setSelectedDiagnosticId(null);
-    setFocusedReviewIssueIndex(EMPTY_FOCUSED_REVIEW_FOCUS.issueIndex);
-    setFocusedReviewCandidateCursor(EMPTY_FOCUSED_REVIEW_FOCUS.candidateCursor);
+    clearFocusedReviewFocus();
     setRevisionInstruction(`${uiI18n.t("focusedReviewApplyPrefix", { ns: "chapterEditor" })}${issue.fixSuggestion}`);
   };
 
@@ -1357,8 +1357,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
                 setFocusRequestKey(0);
                 setCursorOffset(null);
                 setSelectedDiagnosticId(null);
-                setFocusedReviewIssueIndex(EMPTY_FOCUSED_REVIEW_FOCUS.issueIndex);
-                setFocusedReviewCandidateCursor(EMPTY_FOCUSED_REVIEW_FOCUS.candidateCursor);
+                clearFocusedReviewFocus();
               }
             }}
             onCursorChange={(offset) => {
@@ -1368,8 +1367,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
                 setFocusRequestKey(0);
                 setSelection(null);
                 setSelectedDiagnosticId(null);
-                setFocusedReviewIssueIndex(EMPTY_FOCUSED_REVIEW_FOCUS.issueIndex);
-                setFocusedReviewCandidateCursor(EMPTY_FOCUSED_REVIEW_FOCUS.candidateCursor);
+                clearFocusedReviewFocus();
               }
             }}
             preview={previewPayload}

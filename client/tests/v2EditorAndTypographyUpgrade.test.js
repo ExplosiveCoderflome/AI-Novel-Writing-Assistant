@@ -827,7 +827,6 @@ export async function runFocusedReviewScrollStay(scrollLog: Array<{ text: string
 
   let controls: {
     locate: () => void;
-    clearByManualCursor: (offset: number) => void;
   } | null = null;
 
   function Harness() {
@@ -844,12 +843,6 @@ export async function runFocusedReviewScrollStay(scrollLog: Array<{ text: string
         setCursorOffset(null);
         setFocusState(next);
         setFocusRequestKey((value) => value + 1);
-      },
-      clearByManualCursor: (offset: number) => {
-        setCursorOffset(offset);
-        setSelection(null);
-        setFocusState(EMPTY_FOCUSED_REVIEW_FOCUS);
-        setFocusRequestKey(0);
       },
     };
 
@@ -883,6 +876,7 @@ export async function runFocusedReviewScrollStay(scrollLog: Array<{ text: string
         onCursorChange={(offset) => {
           setCursorOffset(offset);
           if (offset !== null) {
+            (globalThis as Record<string, ((value: number) => void) | undefined>).__onTestCursorChange?.(offset);
             setSelection(null);
             setFocusState(EMPTY_FOCUSED_REVIEW_FOCUS);
             setFocusRequestKey(0);
@@ -915,11 +909,18 @@ export async function runFocusedReviewScrollStay(scrollLog: Array<{ text: string
     });
     const scrollsAfterSurfaceFocus = scrollLog.length;
 
-    // 3. Clicking into paragraph 0 moves cursor and clears focused review without scrolling back
+    // 3. Clicking into paragraph 0 fires real Plate collapsed selection -> ChapterTextEditor onCursorChange
+    const cursorOffsets: number[] = [];
+    (globalThis as Record<string, unknown>).__onTestCursorChange = (offset: number) => cursorOffsets.push(offset);
+    (globalThis as Record<string, unknown>).__testFocusStayEditor.selection = {
+      anchor: { path: [0, 0], offset: 3 },
+      focus: { path: [0, 0], offset: 3 },
+    };
     await act(async () => {
-      controls?.clearByManualCursor(3);
+      (globalThis as Record<string, () => void>).__fireFocusStaySelectionChange?.();
     });
     const scrollsAfterManualClick = scrollLog.length;
+    const observedCursorOffset = cursorOffsets.at(-1) ?? null;
 
     // 4. Clicking locate again jumps back cleanly once
     await act(async () => {
@@ -932,6 +933,7 @@ export async function runFocusedReviewScrollStay(scrollLog: Array<{ text: string
       firstScrollTarget,
       scrollsAfterSurfaceFocus,
       scrollsAfterManualClick,
+      observedCursorOffset,
       scrollsAfterSecondLocate,
     };
   } finally {
@@ -969,9 +971,11 @@ export function usePlateEditor(opts: any) {
       api: { nodes() { return []; } },
     };
   }
+  (globalThis as Record<string, unknown>).__testFocusStayEditor = ref.current;
   return ref.current;
 }
-export function Plate({ editor, children }: any) {
+export function Plate({ editor, onSelectionChange, children }: any) {
+  (globalThis as Record<string, unknown>).__fireFocusStaySelectionChange = () => onSelectionChange?.({ editor, value: editor.children });
   return <PlateCtx.Provider value={{ editor }}>{children}</PlateCtx.Provider>;
 }
 export function PlateContent(props: any) {
@@ -1022,6 +1026,7 @@ export function PlateContent(props: any) {
     assert.equal(result.firstScrollTarget, "林晚收起铜钥，低声道：‘我会回来的。’");
     assert.equal(result.scrollsAfterSurfaceFocus, 1);
     assert.equal(result.scrollsAfterManualClick, 1);
+    assert.equal(result.observedCursorOffset, 3);
     assert.equal(result.scrollsAfterSecondLocate, 2);
   } finally {
     for (const reset of restore.reverse()) reset();
