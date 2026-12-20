@@ -27,23 +27,28 @@ export function MobileChapter({ novelId, chapter }: { novelId: string; chapter: 
     } catch {
       savedScroll = 0;
     }
+    let frame: number | null = null;
+    let position = 0;
+    const persistScroll = () => {
+      frame = null;
+      try { sessionStorage.setItem(scrollStorageKey, String(position)); } catch { /* best effort */ }
+    };
+    const rememberScroll = () => {
+      position = Math.round(window.scrollY);
+      if (frame === null) frame = window.requestAnimationFrame(persistScroll);
+    };
     const restoreFrame = window.requestAnimationFrame(() => {
       window.scrollTo?.(0, Number.isFinite(savedScroll) ? savedScroll : 0);
+      window.addEventListener("scroll", rememberScroll, { passive: true });
     });
-    let frame: number | null = null;
-    const rememberScroll = () => {
-      if (frame !== null) return;
-      frame = window.requestAnimationFrame(() => {
-        try { sessionStorage.setItem(scrollStorageKey, String(Math.round(window.scrollY))); } catch { /* best effort */ }
-        frame = null;
-      });
-    };
-    window.addEventListener("scroll", rememberScroll, { passive: true });
     return () => {
       window.cancelAnimationFrame(restoreFrame);
-      if (frame !== null) window.cancelAnimationFrame(frame);
-      try { sessionStorage.setItem(scrollStorageKey, String(Math.round(window.scrollY))); } catch { /* best effort */ }
       window.removeEventListener("scroll", rememberScroll);
+      // The next chapter may already have changed the viewport during unmount.
+      if (frame !== null) {
+        window.cancelAnimationFrame(frame);
+        persistScroll();
+      }
     };
   }, [scrollStorageKey]);
 

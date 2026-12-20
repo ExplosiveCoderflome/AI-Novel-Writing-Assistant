@@ -148,11 +148,18 @@ export async function runInteractiveMobileTest(apiMock: {
     currentScrollY = typeof y === "number" ? y : 0;
     scrollHistory.push(currentScrollY);
   };
+  const frames = new Map<number, FrameRequestCallback>();
+  let frameId = 0;
   window.requestAnimationFrame = (cb: FrameRequestCallback) => {
-    cb(0);
-    return 1;
+    frames.set(++frameId, cb);
+    return frameId;
   };
-  window.cancelAnimationFrame = () => {};
+  window.cancelAnimationFrame = (id) => { frames.delete(id); };
+  const runFrame = () => {
+    for (const [id, cb] of [...frames]) {
+      if (frames.delete(id)) cb(0);
+    }
+  };
 
   const flush = async () => {
     await act(async () => {
@@ -163,15 +170,17 @@ export async function runInteractiveMobileTest(apiMock: {
   try {
     await act(async () => {
       root.render(
-        <QueryClientProvider client={client}>
+        <React.StrictMode><QueryClientProvider client={client}>
           <MemoryRouter initialEntries={["/novels/long-book/edit"]}>
             <MobileTerminal />
           </MemoryRouter>
-        </QueryClientProvider>,
+        </QueryClientProvider></React.StrictMode>,
       );
     });
     await flush();
 
+    runFrame();
+    const initialScroll = currentScrollY;
     const initialCalls = apiMock.calls.map((c) => c.kind + (c.chapterId ? ":" + c.chapterId : ""));
     const initialBody = rootEl.textContent ?? "";
 
@@ -187,16 +196,14 @@ export async function runInteractiveMobileTest(apiMock: {
     const afterPrevText = rootEl.textContent ?? "";
     const savedCh2Scroll = sessionStorage.getItem("ai-novel:mobile-scroll:v1:long-book:ch-2");
 
-    // Scroll chapter 1 to 180 and switch back to chapter 2 via 下一章 -> restores 420
-    currentScrollY = 180;
-    await act(async () => {
-      window.dispatchEvent(new Event("scroll"));
-    });
+    // Return before chapter 1's restoration frame. Its old position must survive.
     const nextButton = Array.from(rootEl.querySelectorAll("button")).find((btn) => btn.textContent?.includes("下一章"));
     assertButton(nextButton);
     await act(async () => { nextButton.click(); });
     await flush();
+    runFrame();
     const restoredCh2Scroll = currentScrollY;
+    const savedCh1Scroll = sessionStorage.getItem("ai-novel:mobile-scroll:v1:long-book:ch-1");
 
     // Edit and save chapter 2: first simulate a save failure (must NOT show 正文已保存)
     const editBtn = Array.from(rootEl.querySelectorAll("button")).find((btn) => btn.textContent?.includes("小改正文"));
@@ -236,6 +243,8 @@ export async function runInteractiveMobileTest(apiMock: {
 
     return {
       initialCalls,
+      initialScroll,
+      savedCh1Scroll,
       initialBody,
       afterPrevText,
       savedCh2Scroll,
@@ -376,7 +385,11 @@ export async function getDirectorSummary(novelId: string) {
 
   try {
     const { runInteractiveMobileTest } = await import(pathToFileURL(interactiveOutput).href);
+    sessionStorage.setItem("ai-novel:mobile-scroll:v1:long-book:ch-1", "180");
+    sessionStorage.setItem("ai-novel:mobile-scroll:v1:long-book:ch-2", "235");
     const result = await runInteractiveMobileTest(apiMock);
+    assert.equal(result.initialScroll, 235);
+    assert.equal(result.savedCh1Scroll, "180");
 
     // First open fetches ONLY catalog + latest written chapter (ch-2) + independent task summary, NEVER full getNovelDetail or ch-1/ch-3
     assert.equal(result.initialCalls.includes("getNovelDetail"), false);
