@@ -43,7 +43,10 @@ test("dragging keeps anchors stable and restores each book and view until its la
   const root = createRoot(document.getElementById("root"));
   let store;
   function Probe() { store = useStoreApi(); return null; }
-  const characters = [{ id: "a", name: "陈默", castRole: "protagonist" }, { id: "b", name: "周海" }];
+  const characters = [
+    { id: "a", name: "陈默", castRole: "protagonist", gender: "male" },
+    { id: "b", name: "周海", gender: "female" },
+  ];
   const input = { characters, mode: "all", selectedCharacterId: "",
     staticRelations: [{ sourceCharacterId: "a", targetCharacterId: "b", surfaceRelation: "同盟" }], dynamicRelations: [] };
   const render = (model, props = {}) => act(() => root.render(h(ReactFlowProvider, {}, h(Probe), h(Panel, {
@@ -51,6 +54,11 @@ test("dragging keeps anchors stable and restores each book and view until its la
   }))));
   try {
     await render(buildRelationshipGraphModel(input));
+    // Auto-collapse detail sidebar when nothing is focused, and render deterministic sketch avatars
+    assert.equal(document.querySelector('[data-testid="relationship-detail-panel"]'), null);
+    assert.equal(document.querySelector('[role="separator"]'), null);
+    assert.ok(document.querySelector('[data-avatar-group="male"]'));
+    assert.ok(document.querySelector('[data-avatar-group="female"]'));
     const updates = new Map();
     for (const element of document.querySelectorAll(".react-flow__node")) {
       Object.defineProperties(element, { offsetWidth: { value: CARD_WIDTH }, offsetHeight: { value: CARD_HEIGHT } });
@@ -89,7 +97,7 @@ test("dragging keeps anchors stable and restores each book and view until its la
     const localLayout = Object.entries(window.localStorage).filter(([key]) => key !== "ai-novel.ui.locale");
     await act(() => setLocale("en"));
     assert.equal(document.querySelector('[aria-label="Restore automatic layout"]'), reset);
-    assert.ok(document.querySelector('[role="separator"][aria-label="Resize relationship details"]'));
+    assert.equal(document.querySelector('[role="separator"]'), null);
     assert.ok(document.querySelector('[aria-label="Fit graph to view"]'));
     assert.equal(store.getState().edges[0].ariaLabel, "陈默 → 周海: 同盟");
     assert.equal(store.getState().edges[0].data, edge.data);
@@ -122,9 +130,21 @@ test("dragging keeps anchors stable and restores each book and view until its la
       return render(buildRelationshipGraphModel({ ...input, ...props }), props);
     };
     await focus("a");
+    assert.ok(document.querySelector('[data-testid="relationship-detail-panel"]'));
+    assert.ok(document.querySelector('[role="separator"][aria-label="调整人物关系详情宽度"]'));
+    await act(() => setLocale("en"));
+    assert.ok(document.querySelector('[role="separator"][aria-label="Resize relationship details"]'));
+    await act(() => setLocale("zh-CN"));
     const treeStart = node("a").position;
     await move(secondLanding, false);
+    const collapseBtn = document.querySelector('[aria-label="收起详情"]');
+    assert.ok(collapseBtn);
+    await act(() => collapseBtn.click());
+    assert.equal(document.querySelector('[data-testid="relationship-detail-panel"]'), null);
+    assert.equal(document.querySelector('[role="separator"]'), null);
+    assert.deepEqual(node("a").position, secondLanding);
     await focus("b");
+    assert.ok(document.querySelector('[data-testid="relationship-detail-panel"]'));
     assert.notDeepEqual(node("a").position, secondLanding);
     await focus("a");
     assert.deepEqual(node("a").position, secondLanding);

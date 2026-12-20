@@ -645,3 +645,150 @@ test("a chapter-plan preview cannot apply after new prose or a different revised
   assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: "prose-plan" } })).summary, "等信");
   assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: chapterId } })).content, "又保存了一次正文修订");
 });
+
+test("same-turn character_create and character_relation persist castRole, gender, and real relations atomically", async () => {
+  const { loadBookEditSnapshot, resolveRawOutputToBookEditPlan } = require("../../dist/app/director/bookEditAgent/snapshot");
+  const { bookEditAgentOutputSchema } = require("../../dist/prompting/prompts/novel/director/bookEditAgent.prompt");
+  const novelId = "char-create-relations-atomic";
+  const leadId = "lead-character-1";
+  await prisma.novel.create({ data: { id: novelId, title: "四合院风波", directorVersion: "v2" } });
+  await prisma.character.create({
+    data: { id: leadId, novelId, name: "何雨柱", role: "主角", castRole: "protagonist", gender: "male" },
+  });
+
+  const snapshot = await loadBookEditSnapshot(novelId, prisma);
+  const raw = bookEditAgentOutputSchema.parse({
+    replyText: "已新增两大人物并补齐关系连线。",
+    planSummary: "新增一大爷与贾张氏并建立关系",
+    operations: [
+      {
+        targetType: "character_create",
+        clientOpKey: "new_yi",
+        name: "一大爷",
+        role: "院里管事大爷",
+        castRole: "pressure_source",
+        gender: "male",
+        relationToProtagonist: "用人情和规矩拿捏主角",
+        storyFunction: "道德施压源",
+        reason: "新增关键施压角色",
+      },
+      {
+        targetType: "character_create",
+        clientOpKey: "new_jia",
+        name: "贾张氏",
+        role: "邻里泼辣老太",
+        castRole: "foil",
+        gender: "female",
+        relationToProtagonist: "经常找茬占便宜",
+        storyFunction: "日常冲突源",
+        reason: "新增邻里摩擦角色",
+      },
+      {
+        targetType: "character_relation",
+        action: "add",
+        sourceCharacterId: leadId,
+        targetCharacterId: "new_yi",
+        surfaceRelation: "邻里长辈与小辈",
+        hiddenTension: "养老算计与暗中防备",
+        dynamicLabel: "表面礼敬暗里提防",
+        reason: "建立主角与一大爷的关系线",
+      },
+      {
+        targetType: "character_relation",
+        action: "add",
+        sourceCharacterId: "new_yi",
+        targetCharacterId: "new_jia",
+        surfaceRelation: "同院照应",
+        hiddenTension: "互相借势维系院内权威",
+        dynamicLabel: "利益同盟",
+        reason: "建立两位新角色之间的关系线",
+      },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  });
+
+  const plan = resolveRawOutputToBookEditPlan(raw, snapshot, "turn-char-rel-atomic");
+  assert.ok(plan);
+  assert.equal(plan.operations.length, 4);
+  const [opYi, opJia, opRelLeadYi, opRelYiJia] = plan.operations;
+
+  const seeded = await seedOperations(novelId, plan.operations, [], "-char-rel");
+
+  // 1) Trying to apply a relation without its prerequisite character_create is rejected cleanly with 409 (no raw FK crash)
+  await assert.rejects(
+    executeBookEditOperations({ ...seeded, operationIds: [opRelLeadYi.id] }),
+    error => error.statusCode === 409,
+  );
+  await assert.rejects(
+    executeBookEditOperations({ ...seeded, operationIds: [opRelLeadYi.id], allowMissingDependencies: true }),
+    error => error.statusCode === 409 && error.details?.uiMessage?.key === "serviceErrors:createCharacterBeforeApplyingRelation",
+  );
+
+  // 2) Apply first character + existing↔new relation in one transaction
+  const firstApply = await executeBookEditOperations({
+    ...seeded,
+    operationIds: [opYi.id, opRelLeadYi.id],
+  });
+  assert.deepEqual(firstApply.appliedIds, [opYi.id, opRelLeadYi.id]);
+
+  const savedYi = await prisma.character.findFirstOrThrow({ where: { novelId, name: "一大爷" } });
+  assert.equal(savedYi.castRole, "pressure_source");
+  assert.equal(savedYi.gender, "male");
+  assert.equal(savedYi.relationToProtagonist, "用人情和规矩拿捏主角");
+
+  const leadYiRel = await prisma.characterRelation.findFirstOrThrow({
+    where: { novelId, sourceCharacterId: leadId, targetCharacterId: savedYi.id },
+  });
+  assert.equal(leadYiRel.surfaceRelation, "邻里长辈与小辈");
+
+  // 3) Partial apply second character + new↔new relation (first character already created in DB)
+  const secondApply = await executeBookEditOperations({
+    ...seeded,
+    operationIds: [opJia.id, opRelYiJia.id],
+  });
+  assert.deepEqual(secondApply.appliedIds, [opJia.id, opRelYiJia.id]);
+
+  const savedJia = await prisma.character.findFirstOrThrow({ where: { novelId, name: "贾张氏" } });
+  assert.equal(savedJia.castRole, "foil");
+  assert.equal(savedJia.gender, "female");
+
+  const yiJiaRel = await prisma.characterRelation.findFirstOrThrow({
+    where: { novelId, sourceCharacterId: savedYi.id, targetCharacterId: savedJia.id },
+  });
+  assert.equal(yiJiaRel.dynamicLabel, "利益同盟");
+
+  // 4) Existing unclassified character can have castRole and gender updated via character op
+  const unclassified = await prisma.character.create({
+    data: { id: "unclassified-char", novelId, name: "刘海中", role: "二大爷" },
+  });
+  const fixPlan = await seedOperations(novelId, [
+    {
+      id: "fix-role",
+      targetType: "character",
+      characterId: unclassified.id,
+      characterName: "刘海中",
+      field: "castRole",
+      label: "角色分类",
+      before: "",
+      after: "pressure_source",
+      reason: "补全角色分类",
+    },
+    {
+      id: "fix-gender",
+      targetType: "character",
+      characterId: unclassified.id,
+      characterName: "刘海中",
+      field: "gender",
+      label: "性别",
+      before: "unknown",
+      after: "male",
+      reason: "补全性别",
+    },
+  ], [], "-fix-existing");
+  const fixed = await executeBookEditOperations(fixPlan);
+  assert.deepEqual(fixed.appliedIds, ["fix-role", "fix-gender"]);
+  const updatedLiu = await prisma.character.findUniqueOrThrow({ where: { id: unclassified.id } });
+  assert.equal(updatedLiu.castRole, "pressure_source");
+  assert.equal(updatedLiu.gender, "male");
+});

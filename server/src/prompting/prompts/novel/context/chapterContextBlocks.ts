@@ -541,20 +541,34 @@ export function buildChapterWriterContextBlocks(
       })
       : null,
     mode === "full"
-      ? createContextBlock({
-        id: "opening_constraints",
-        group: "opening_constraints",
-        priority: 80,
-        content: [
-          `Opening anti-repeat hint:\n${writeContext.openingAntiRepeatHint}`,
-          writeContext.recentScenePatterns.length > 0
-            ? toListBlock(
-              "Scene pattern blacklist — do NOT repeat these exact time+location+action combinations",
-              writeContext.recentScenePatterns.slice(0, 6),
-            )
-            : "",
-        ].filter(Boolean).join("\n\n"),
-      })
+      ? (() => {
+        const openingHint = writeContext.openingAntiRepeatHint?.trim() ?? "";
+        const hasRealOpeningHint = Boolean(
+          openingHint
+          && openingHint !== "Recent openings: none."
+          && openingHint !== "No recent opening guidance.",
+        );
+        const hasBlacklist = writeContext.recentScenePatterns.length > 0;
+        if (!hasRealOpeningHint && !hasBlacklist) {
+          return null;
+        }
+        return createContextBlock({
+          id: "opening_constraints",
+          group: "opening_constraints",
+          priority: 95,
+          required: true,
+          allowSummary: false,
+          content: [
+            hasRealOpeningHint ? `Opening anti-repeat hint:\n${openingHint}` : "",
+            hasBlacklist
+              ? toListBlock(
+                "Scene pattern blacklist — do NOT repeat these exact time+location+action combinations",
+                writeContext.recentScenePatterns.slice(0, 6),
+              )
+              : "",
+          ].filter(Boolean).join("\n\n"),
+        });
+      })()
       : null,
     includeStyleContract
       ? createContextBlock({

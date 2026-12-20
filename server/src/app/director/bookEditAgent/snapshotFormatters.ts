@@ -1,11 +1,92 @@
 import { createHash } from "node:crypto";
-import type {
-  BookEditChapterPlanField,
-  BookEditCharacterField,
-  BookEditContractField,
-  BookEditVolumeField,
-  BookEditWorldField,
+import {
+  BOOK_EDIT_CHARACTER_CAST_ROLES,
+  BOOK_EDIT_CHARACTER_GENDERS,
+  type BookEditChapterPlanField,
+  type BookEditCharacterCastRole,
+  type BookEditCharacterField,
+  type BookEditCharacterGender,
+  type BookEditContractField,
+  type BookEditVolumeField,
+  type BookEditWorldField,
 } from "@ai-novel/shared/types/director/bookEditAgent";
+
+export const PENDING_CHARACTER_ID_PREFIX = "pending_char:";
+
+export function buildPendingCharacterId(opId: string): string {
+  return `${PENDING_CHARACTER_ID_PREFIX}${opId}`;
+}
+
+export function parsePendingCharacterOpId(refId: string): string | null {
+  if (!refId.startsWith(PENDING_CHARACTER_ID_PREFIX)) return null;
+  const opId = refId.slice(PENDING_CHARACTER_ID_PREFIX.length).trim();
+  return opId || null;
+}
+
+const VALID_CAST_ROLES = new Set<string>(BOOK_EDIT_CHARACTER_CAST_ROLES);
+const VALID_GENDERS = new Set<string>(BOOK_EDIT_CHARACTER_GENDERS);
+
+export function isValidBookEditCastRole(value: string): value is BookEditCharacterCastRole {
+  return VALID_CAST_ROLES.has(value);
+}
+
+export function isValidBookEditGender(value: string): value is BookEditCharacterGender {
+  return VALID_GENDERS.has(value);
+}
+
+export interface PendingCharacterIndex {
+  acceptedOpIds: Set<string>;
+  resolveEndpoint: (
+    rawId: string,
+    charById: ReadonlyMap<string, { id: string; name: string }>,
+  ) => { id: string; name: string; pendingOpId: string | null } | null;
+}
+
+export function buildPendingCharacterIndex(
+  rawOperations: ReadonlyArray<{ targetType: string; name?: string | null; clientOpKey?: string | null }>,
+  existingCharacters: ReadonlyArray<{ name: string }>,
+): PendingCharacterIndex {
+  const existingNames = new Set(existingCharacters.map(c => c.name.trim()));
+  const acceptedOpIds = new Set<string>();
+  const byRef = new Map<string, { opId: string; pendingId: string; name: string }>();
+  const byName = new Map<string, { opId: string; pendingId: string; name: string }>();
+
+  for (let index = 0; index < rawOperations.length; index += 1) {
+    const candidate = rawOperations[index];
+    if (candidate.targetType !== "character_create") continue;
+    const name = (candidate.name ?? "").trim();
+    if (!name || existingNames.has(name) || byName.has(name)) continue;
+    const opId = `op_${index + 1}`;
+    const entry = { opId, pendingId: buildPendingCharacterId(opId), name };
+    acceptedOpIds.add(opId);
+    byName.set(name, entry);
+    byRef.set(opId, entry);
+    byRef.set(entry.pendingId, entry);
+    byRef.set(name, entry);
+    byRef.set(`new:${name}`, entry);
+    byRef.set(`pending:${name}`, entry);
+    const clientKey = (candidate.clientOpKey ?? "").trim();
+    if (clientKey && !byRef.has(clientKey)) {
+      byRef.set(clientKey, entry);
+    }
+  }
+
+  return {
+    acceptedOpIds,
+    resolveEndpoint(rawId, charById) {
+      const trimmed = (rawId ?? "").trim();
+      if (!trimmed) return null;
+      const existing = charById.get(trimmed);
+      if (existing) return { id: existing.id, name: existing.name, pendingOpId: null };
+      const directPending = byRef.get(trimmed);
+      if (directPending) return { id: directPending.pendingId, name: directPending.name, pendingOpId: directPending.opId };
+      const stripped = trimmed.replace(/^(?:new|pending|pending_char):/i, "").trim();
+      const namedPending = stripped ? byName.get(stripped) : undefined;
+      if (namedPending) return { id: namedPending.pendingId, name: namedPending.name, pendingOpId: namedPending.opId };
+      return null;
+    },
+  };
+}
 
 export const CONTRACT_FIELD_LABELS: Record<BookEditContractField, string> = {
   readingPromise: "阅读承诺",
@@ -21,6 +102,9 @@ export const CONTRACT_FIELD_LABELS: Record<BookEditContractField, string> = {
 
 export const CHARACTER_FIELD_LABELS: Record<BookEditCharacterField, string> = {
   role: "角色定位",
+  castRole: "角色分类",
+  gender: "性别",
+  relationToProtagonist: "与主角关系",
   storyFunction: "剧情职能",
   personality: "性格特征",
   background: "背景经历",

@@ -10,6 +10,16 @@ import type {
 } from "@ai-novel/shared/types/director/bookEditAgent";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { Button } from "@/components/ui/button";
+import { castRoleLabel, genderLabel } from "@/pages/novels/components/characterWorkspace/presentation/labels.ts";
+import type { CharacterCastRole, CharacterGender } from "@ai-novel/shared/types/novel";
+
+function formatCharacterFieldPreviewValue(field: string, value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (field === "castRole") return castRoleLabel(trimmed as CharacterCastRole);
+  if (field === "gender") return genderLabel(trimmed as CharacterGender);
+  return value;
+}
 
 function scopeClassLabel(scopeClass: BookEditScopeClass): string {
   switch (scopeClass) {
@@ -180,7 +190,7 @@ export function BookEditPlanCard({
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => void;
   canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
 }) {
-  useUiTranslation(["directorNext", "interaction"]);
+  useUiTranslation(["directorNext", "interaction", "novelCharacterWorkspace"]);
   const appliedSet = useMemo(() => new Set(plan.appliedOperationIds), [plan.appliedOperationIds]);
   const operations = restrictToReplan && replanPlanId
     ? plan.operations.filter(op => op.targetType === "chapter_plan" && op.planId === replanPlanId)
@@ -208,6 +218,11 @@ export function BookEditPlanCard({
   if (!hasOperations && !hasImpacts && !hasSources && !hasSuggestedActions && !hasPreserved) return null;
 
   const selectableOps = operations.filter(op => !appliedSet.has(op.id));
+  const isGuidedProsePrimary = hasImpacts && (
+    !hasOperations
+    || operations.every(op => op.targetType === "steering_directive")
+    || selectableOps.length === 0
+  );
   const checkedOps = selectableOps.filter(op => selectedIds.has(op.id));
   const opById = useMemo(() => new Map(operations.map(op => [op.id, op])), [operations]);
   const selectionDependencyGaps = useMemo(() => {
@@ -491,6 +506,9 @@ export function BookEditPlanCard({
                         </div>
                       ) : op.targetType === "character_create" ? (
                         <div className="space-y-0.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5 text-foreground">
+                          {op.castRole ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldCastRole", { ns: "directorNext" })}</span>{castRoleLabel(op.castRole)}</p> : null}
+                          {op.gender ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldGender", { ns: "directorNext" })}</span>{genderLabel(op.gender)}</p> : null}
+                          {op.relationToProtagonist ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldRelationToProtagonist", { ns: "directorNext" })}</span>{op.relationToProtagonist}</p> : null}
                           {op.storyFunction ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldStoryFunction", { ns: "directorNext" })}</span>{op.storyFunction}</p> : null}
                           {op.personality ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldPersonality", { ns: "directorNext" })}</span>{op.personality}</p> : null}
                           {op.background ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldBackground", { ns: "directorNext" })}</span>{op.background}</p> : null}
@@ -603,11 +621,13 @@ export function BookEditPlanCard({
                         <div className="space-y-1.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">
                           {"before" in op && op.before ? (
                             <p className="whitespace-pre-wrap text-muted-foreground line-through decoration-muted-foreground/50">
-                              {op.before}
+                              {op.targetType === "character" ? formatCharacterFieldPreviewValue(op.field, op.before) : op.before}
                             </p>
                           ) : null}
                           {"after" in op && op.after ? (
-                            <p className="whitespace-pre-wrap text-foreground">{op.after}</p>
+                            <p className="whitespace-pre-wrap text-foreground">
+                              {op.targetType === "character" ? formatCharacterFieldPreviewValue(op.field, op.after) : op.after}
+                            </p>
                           ) : null}
                         </div>
                       )}
@@ -748,25 +768,42 @@ export function BookEditPlanCard({
             <div className="space-y-0.5">
               <div className="flex items-center gap-1.5 text-[13px] font-medium">
                 <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                <span>{uiI18n.t("bookEditWrittenImpactTitle", { ns: "directorNext" })}</span>
+                <span>
+                  {uiI18n.t(
+                    isGuidedProsePrimary ? "bookEditWrittenProseRevisionTitle" : "bookEditWrittenImpactTitle",
+                    { ns: "directorNext" },
+                  )}
+                </span>
               </div>
               <p className="leading-5 text-amber-900/75 dark:text-amber-200/80">
-                {uiI18n.t("bookEditWrittenImpactDesc", { ns: "directorNext" })}
+                {uiI18n.t(
+                  isGuidedProsePrimary ? "bookEditWrittenProseRevisionDesc" : "bookEditWrittenImpactDesc",
+                  { ns: "directorNext" },
+                )}
               </p>
             </div>
             {onStartProseReview ? (
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant={isGuidedProsePrimary ? "default" : "outline"}
                 disabled={Boolean(preparingProseReview)}
-                className="h-7 shrink-0 border-amber-500/40 bg-background/80 px-2.5 text-xs text-foreground hover:bg-amber-500/15"
+                className={
+                  isGuidedProsePrimary
+                    ? "h-8 shrink-0 px-3 text-xs"
+                    : "h-7 shrink-0 border-amber-500/40 bg-background/80 px-2.5 text-xs text-foreground hover:bg-amber-500/15"
+                }
                 onClick={() => onStartProseReview(plan.writtenChapterImpacts)}
               >
                 <FileEdit className="mr-1.5 size-3 shrink-0" aria-hidden="true" />
                 {preparingProseReview
                   ? uiI18n.t("bookEditPreparingProseReview", { ns: "directorNext" })
-                  : uiI18n.t("bookEditStartProseReview", { ns: "directorNext" })}
+                  : isGuidedProsePrimary
+                    ? uiI18n.t("bookEditStartGuidedRewrite", {
+                      ns: "directorNext",
+                      count: plan.writtenChapterImpacts.length,
+                    })
+                    : uiI18n.t("bookEditStartProseReview", { ns: "directorNext" })}
               </Button>
             ) : null}
           </div>

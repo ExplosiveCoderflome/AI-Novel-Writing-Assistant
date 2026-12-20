@@ -109,9 +109,11 @@ export function attachOperationImpactMetadata(params: {
     }
     return false;
   };
+  const MAX_OPERATION_DEPENDS_ON = 10;
   for (const op of operations) {
     const kept: string[] = [];
     for (const dep of resolvedDepsByOpId.get(op.id) ?? []) {
+      if (kept.length >= MAX_OPERATION_DEPENDS_ON) break;
       if (!reaches(dep, op.id)) {
         kept.push(dep);
       }

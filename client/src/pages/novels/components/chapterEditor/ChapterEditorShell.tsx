@@ -782,6 +782,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     setCursorOffset(null);
     setSelectedDiagnosticId(null);
     setRevisionScope("selection");
+    setRevisionInstruction(impact.instruction);
     setFocusRequestKey((current) => current + 1);
     runRevision("freeform", "selection", {
       instruction: impact.instruction,
@@ -1278,9 +1279,21 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         <div className={`relative order-3 flex min-h-0 flex-col overflow-hidden border-x border-border/40 bg-background xl:order-none ${effectiveLayout === "immersive" ? "mx-auto w-full max-w-[56rem] border-x-0" : ""}`}>
           {props.initialImpact ? (
             <div className="shrink-0 px-4 pt-3">
-              <div role="status" className="mx-auto flex max-w-[50rem] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border-l-2 border-primary/70 bg-primary/5 px-3.5 py-2 text-xs">
-                <span className="font-medium text-foreground">{t("reviewCharacterImpact")}</span>
-                <span className="text-muted-foreground">{t("impactParagraph", { paragraph: props.initialImpact.paragraph })}</span>
+              <div role="status" className="mx-auto flex max-w-[50rem] flex-col gap-1 rounded-lg border-l-2 border-primary/70 bg-primary/5 px-3.5 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-medium text-foreground">
+                    {props.initialImpact.source === "book_edit" ? t("reviewBookEditImpact") : t("reviewCharacterImpact")}
+                  </span>
+                  <span className="text-muted-foreground">{t("impactParagraph", { paragraph: props.initialImpact.paragraph })}</span>
+                  {props.initialImpact.queueRemaining && props.initialImpact.queueRemaining > 1 ? (
+                    <span className="text-muted-foreground">
+                      {t("impactQueueRemaining", { count: props.initialImpact.queueRemaining })}
+                    </span>
+                  ) : null}
+                </div>
+                {props.initialImpact.reason ? (
+                  <p className="line-clamp-2 leading-5 text-muted-foreground">{props.initialImpact.reason}</p>
+                ) : null}
               </div>
             </div>
           ) : showRevisionFocusBanner && props.initialRevisionFocus ? (

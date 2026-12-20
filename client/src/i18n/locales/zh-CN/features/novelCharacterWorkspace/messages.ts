@@ -170,4 +170,7 @@ export default {
   "graphChapterTag": "第 {{order}} 章",
   "graphViewFullProfile": "查看完整档案",
   "graphClickHint": "点击角色或连线查看关系细节，支持拖动画布与角色排布",
+  "graphCollapseDetails": "收起详情",
+  "graphNoDirectRelationsTip": "可在「AI 改书助手」或角色关系设置中说明这位角色与主角或其他人物的关系，系统会补齐对应连线。",
+  "graphUnclassifiedRoleTip": "该角色尚未设置角色分类，可在角色档案或「AI 改书助手」中补充定位分类。",
 } as const;

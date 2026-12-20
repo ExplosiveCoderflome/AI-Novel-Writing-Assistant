@@ -23,7 +23,7 @@ function reverseNameMessages(messages:RelationshipGraphMessages|undefined):Relat
 
 // The visualization consumes a saved profile, without requiring persistence metadata.
 export type RelationshipGraphCharacter = Pick<Character,
-  "id" | "name" | "role" | "castRole" | "storyFunction" | "relationToProtagonist" | "currentState" | "currentGoal">;
+  "id" | "name" | "role" | "gender" | "castRole" | "storyFunction" | "relationToProtagonist" | "currentState" | "currentGoal">;
 
 export interface RelationshipGraphNode {
   id: string;

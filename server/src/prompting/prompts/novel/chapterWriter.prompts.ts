@@ -22,7 +22,7 @@ export interface ChapterWriterPromptInput {
 
 export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, string> = {
   id: "novel.chapter.writer",
-  version: "v10",
+  version: "v11",
   cacheBoundary: {messageIndex:0,contentBlockIndex:0},
   taskType: "writer",
   mode: "text",
@@ -51,7 +51,6 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
     dropOrder: [
       "rag_context",
       "continuation_constraints",
-      "opening_constraints",
     ],
   },
   contextRequirements: [
@@ -64,11 +63,11 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
     { group: "payoff_directives", priority: 98 },
     { group: "story_macro", priority: 98 },
     { group: "volume_window", required: true, priority: 96 },
+    { group: "opening_constraints", priority: 95 },
     { group: "participant_subset", required: true, priority: 92 },
     { group: "local_state", required: true, priority: 89 },
     { group: "open_conflicts", priority: 88 },
     { group: "recent_chapters", priority: 86 },
-    { group: "opening_constraints", priority: 80 },
     { group: "style_contract", required: true, priority: 74 },
     { group: "adaptation_carryover", priority: 74 },
     { group: "continuation_constraints", priority: 72 },
@@ -233,7 +232,7 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
     // 因此所有系统指令合并到单个 SystemMessage，禁止出现第二个 SystemMessage。
     const modeConstraintBlock = [lengthBlock, mode === "continue"
       ? "当前是补写模式，不得重写章节开头；只允许从现有正文尾部自然续接。"
-      : "章节开头必须与 recent_chapters 明显区分，禁止复用相同开场模式（如重复描写环境、回忆开头等）。", continuationBlock].filter(Boolean).join("\n\n");
+      : "章节开头必须与 opening_constraints 及 recent_chapters 明显区分：严禁连续多章以同一主角姓名作为首句主语起手，也禁止复用相同的开场动作、地点或回忆/环境套路；请在对话先声、环境动静、配角行动、物件特写或冲突中段切入之间主动轮换。", continuationBlock].filter(Boolean).join("\n\n");
 
     return [
       new SystemMessage([

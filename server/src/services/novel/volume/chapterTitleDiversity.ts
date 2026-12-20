@@ -47,20 +47,33 @@ function countEnglishWords(title: string): number {
   return trimmed.split(/\s+/).filter(Boolean).length;
 }
 
+export type ReservedChapterTitleEntry = string | {
+  title: string;
+  chapterOrder?: number;
+};
+
 export function getChapterTitleCollisionIssue(
-  reservedTitles: string[],
+  reservedTitles: ReservedChapterTitleEntry[],
   candidateTitles: string[],
   writingLanguage?: WritingLanguage,
 ): string | null {
-  const reserved = new Set(
-    reservedTitles
-      .map((item) => normalizeChapterTitle(item, writingLanguage).toLowerCase())
-      .filter(Boolean),
-  );
+  const reserved = new Map<string, { title: string; chapterOrder?: number }>();
+  for (const item of reservedTitles) {
+    const rawTitle = typeof item === "string" ? item : item.title;
+    const chapterOrder = typeof item === "string" ? undefined : item.chapterOrder;
+    const normalized = normalizeChapterTitle(rawTitle, writingLanguage);
+    const key = normalized.toLowerCase();
+    if (normalized && !reserved.has(key)) {
+      reserved.set(key, { title: normalized, chapterOrder });
+    }
+  }
   for (const title of candidateTitles) {
     const normalized = normalizeChapterTitle(title, writingLanguage);
-    if (normalized && reserved.has(normalized.toLowerCase())) {
-      return `章节标题出现重复：${normalized}。请确保每章标题唯一。`;
+    const match = normalized ? reserved.get(normalized.toLowerCase()) : undefined;
+    if (normalized && match) {
+      return match.chapterOrder != null
+        ? `章节标题出现重复：${normalized}（与第 ${match.chapterOrder} 章重复）。请确保每章标题唯一。`
+        : `章节标题出现重复：${normalized}。请确保每章标题唯一。`;
     }
   }
   return null;
@@ -222,12 +235,17 @@ export interface ChapterTitleDiversityAssessment {
 export function assessChapterTitleDiversity(
   titles: string[],
   writingLanguage?: WritingLanguage,
+  chapterOrders?: number[],
 ): ChapterTitleDiversityAssessment | null {
   if (!ENABLE_CHAPTER_TITLE_DIVERSITY_VALIDATION) {
     return null;
   }
   const entries = titles
-    .map((raw) => ({ raw, normalized: normalizeChapterTitle(raw, writingLanguage) }))
+    .map((raw, index) => ({
+      raw,
+      normalized: normalizeChapterTitle(raw, writingLanguage),
+      chapterOrder: chapterOrders?.[index],
+    }))
     .filter((entry) => entry.normalized.length > 0);
   const normalizedTitles = entries.map((entry) => entry.normalized);
   for (const entry of entries) {
@@ -241,7 +259,7 @@ export function assessChapterTitleDiversity(
     return null;
   }
 
-  const seenTitles = new Set<string>();
+  const seenTitles = new Map<string, number | undefined>();
   const ofPhraseExamples: string[] = [];
   const frameCounts = new Map<ChapterTitleSurfaceFrame, number>();
   const frameExamples = new Map<ChapterTitleSurfaceFrame, string[]>();
@@ -255,13 +273,18 @@ export function assessChapterTitleDiversity(
     const title = entry.normalized;
     const dedupeKey = title.toLowerCase();
     if (seenTitles.has(dedupeKey)) {
+      const firstOrder = seenTitles.get(dedupeKey);
+      const currentOrder = entry.chapterOrder;
+      const issue = firstOrder != null && currentOrder != null
+        ? `章节标题出现重复：${title}（第 ${firstOrder} 章与第 ${currentOrder} 章重复）。请确保每章标题唯一。`
+        : `章节标题出现重复：${title}。请确保每章标题唯一。`;
       return {
-        issue: `章节标题出现重复：${title}。请确保每章标题唯一。`,
+        issue,
         severity: "blocking",
         offendingTitles: [entry.raw],
       };
     }
-    seenTitles.add(dedupeKey);
+    seenTitles.set(dedupeKey, entry.chapterOrder);
 
     const frame = detectChapterTitleSurfaceFrame(title, writingLanguage);
     frameCounts.set(frame, (frameCounts.get(frame) ?? 0) + 1);

@@ -704,3 +704,31 @@ test("resuming a full saved partial list repairs only the flagged unbound titles
     setPromptRunnerStructuredInvokerForTests();
   }
 });
+
+test("duplicate chapter title reports colliding chapter orders and retry prompt classifies duplicate title clearly", () => {
+  const assessment = assessChapterTitleDiversity(
+    ["碗底借条", "院里重新掂量", "灶前立规", "院里重新掂量"],
+    "zh-CN",
+    [1, 28, 39, 45],
+  );
+  assert.ok(assessment);
+  assert.equal(assessment.severity, "blocking");
+  assert.match(assessment.issue, /章节标题出现重复：院里重新掂量（第 28 章与第 45 章重复）/);
+
+  const asset = createVolumeChapterListPrompt({
+    targetChapterCount: 2,
+    targetBeatKey: "climax",
+    targetBeatLabel: "卷高潮",
+    reservedChapterTitles: [{ chapterOrder: 28, title: "院里重新掂量" }],
+  });
+  const retryMessages = asset.semanticRetryPolicy.buildMessages({
+    attempt: 1,
+    baseMessages: [],
+    parsedOutput: { beatKey: "climax", beatLabel: "卷高潮", chapterCount: 2, chapters: [] },
+    validationError: "章节标题出现重复：院里重新掂量（与第 28 章重复）。请确保每章标题唯一。",
+    context: { writingLanguage: "zh-CN" },
+  });
+  const retryText = String(retryMessages[retryMessages.length - 1].content);
+  assert.match(retryText, /失败类型：标题重复/);
+  assert.match(retryText, /第28章《院里重新掂量》/);
+});
