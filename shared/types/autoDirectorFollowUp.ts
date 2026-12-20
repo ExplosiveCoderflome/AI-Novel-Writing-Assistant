@@ -99,6 +99,8 @@ export interface AutoDirectorFollowUpValidationSummary {
 }
 
 export interface AutoDirectorFollowUpItem {
+  /** Pre-book V2 recovery uses the opening command endpoint, never a production retry. */
+  openingRetry?: boolean;
   itemType: "task" | "auto_approval_record";
   directorTaskId: string;
   /** @deprecated Use directorTaskId for auto director follow-up state. */
@@ -138,6 +140,7 @@ export interface AutoDirectorFollowUpMilestone {
 }
 
 export interface AutoDirectorFollowUpDetail {
+  openingRetry?: boolean;
   directorTaskId: string;
   /** @deprecated Use directorTaskId for auto director follow-up state. */
   taskId: string;

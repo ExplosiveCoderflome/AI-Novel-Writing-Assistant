@@ -176,6 +176,7 @@ export class AutoDirectorFollowUpService {
       nextStepSuggestion: task.nextActionLabel ?? task.resumeAction ?? item.availableActions[0]?.label ?? null,
       validationSummary: item.validationSummary ?? null,
       currentModel: item.currentModel,
+      openingRetry: item.openingRetry,
       riskNote: null,
       originDetailUrl,
       replanUrl,
@@ -258,6 +259,7 @@ export class AutoDirectorFollowUpService {
       select: {
         id: true,
         novelId: true,
+        directorVersion: true,
         lane: true,
         title: true,
         status: true,

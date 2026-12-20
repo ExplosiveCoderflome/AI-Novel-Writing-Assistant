@@ -477,6 +477,8 @@ export default {
   "theBookPlanChangedResumeFromSavedProgressToComplete": "本书规划已更新，请从保存进度继续，按最新规划补齐卷战略。",
   "theBookRoadmapChangedWhileSavingRefreshAndTryAgain": "全书发展路线在保存期间发生并发修改，请刷新后重试。",
   "theBookSetupStatusChangedRefreshAndTryAgain": "开书操作状态已更新，请刷新后重试。",
+  "openingRetryChanged": "开书任务或模型设置已变更，请刷新后重新选择。",
+  "openingRetryUnavailable": "所选供应商已停用或配置不完整，请重新选择模型。",
   "theBookStatusChangedWaitForWritingToFinishBefore": "本书创作状态已变化，请等待创作结束再补齐。",
   "theBooksWorldbuildingChangedElsewhereRefreshAndTryAgain": "本书世界设定已被其他操作更新，请刷新后重试。",
   "theBudgetUnitChangedRefreshAndTryAgain": "预算计量口径发生变化，请刷新后重试。",

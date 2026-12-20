@@ -34,7 +34,7 @@ import {
 } from "@/lib/directorTaskNotice";
 import { extractWorkflowActivityTags } from "@/lib/novelWorkflowActivityTags";
 import { useDirectorChapterTitleRepair } from "@/hooks/useDirectorChapterTitleRepair";
-import { useDirectorBudgetRecovery } from "@/hooks/useDirectorBudgetRecovery";
+import { isDirectorBudgetExhausted, useDirectorBudgetRecovery } from "@/hooks/useDirectorBudgetRecovery";
 import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { useDemoModel } from "@/components/layout/demo/useDemoModelConnection";
 import NovelDirectorPreparationJourney, {
@@ -389,7 +389,7 @@ export default function NovelAutoDirectorProgressPanel({
     || fallbackError?.trim()
     || uiI18n.t("presentation.directorExecutionFailedWithoutARecordedError", {ns: "novelAutoDirectorProgressPanel"});
   const isHighMemoryConflict = /高内存卷规划生成正在处理同一范围|高内存.*同一范围|已有自动导演任务正在处理同一范围/.test(failureMessage);
-  const isBudgetExhaustedFailure = /\[STRUCTURED_OUTPUT:(reasoning_budget_exhausted|output_budget_exhausted)\]/i.test(failureMessage);
+  const isBudgetExhaustedFailure = isDirectorBudgetExhausted(failureMessage);
   const demoSession = useDemoSession();
   const demoModel = useDemoModel();
   const seedPayload = extractDirectorTaskSeedPayloadFromMeta(task?.meta) as {

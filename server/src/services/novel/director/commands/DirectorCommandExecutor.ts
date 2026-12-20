@@ -66,6 +66,8 @@ export class DirectorCommandExecutor {
       summary: "导演任务已进入单轨执行管线。",
     });
 
+    // The V2 opening adapter checks the lease before persisting failures.
+    const failureOwner = options.openingOnly ? "opening_command" : "workflow";
     switch (pipelineCommand.intent) {
       case "cancel":
         await new DirectorTaskStateWriter(this.workflowService).markCancelled(pipelineCommand.taskId);
@@ -78,7 +80,7 @@ export class DirectorCommandExecutor {
         const result = await this.directorService.generateCandidates({
           ...request,
           workflowTaskId: pipelineCommand.taskId,
-        });
+        }, failureOwner);
         await this.recordCommandResult(pipelineCommand.taskId, pipelineCommand.id, result, {
           batches: [result.batch],
           candidateStage: null,
@@ -93,7 +95,7 @@ export class DirectorCommandExecutor {
         const result = await this.directorService.refineCandidates({
           ...request,
           workflowTaskId: pipelineCommand.taskId,
-        });
+        }, failureOwner);
         await this.recordCommandResult(pipelineCommand.taskId, pipelineCommand.id, result, {
           batches: request.previousBatches.concat(result.batch),
           candidateStage: null,
@@ -108,7 +110,7 @@ export class DirectorCommandExecutor {
         const result = await this.directorService.patchCandidate({
           ...request,
           workflowTaskId: pipelineCommand.taskId,
-        });
+        }, failureOwner);
         const nextBatches = request.previousBatches.some((batch) => batch.id === result.batch.id)
           ? request.previousBatches.map((batch) => (batch.id === result.batch.id ? result.batch : batch))
           : request.previousBatches.concat(result.batch);
@@ -126,7 +128,7 @@ export class DirectorCommandExecutor {
         const result = await this.directorService.refineCandidateTitleOptions({
           ...request,
           workflowTaskId: pipelineCommand.taskId,
-        });
+        }, failureOwner);
         const nextBatches = request.previousBatches.some((batch) => batch.id === result.batch.id)
           ? request.previousBatches.map((batch) => (batch.id === result.batch.id ? result.batch : batch))
           : request.previousBatches.concat(result.batch);

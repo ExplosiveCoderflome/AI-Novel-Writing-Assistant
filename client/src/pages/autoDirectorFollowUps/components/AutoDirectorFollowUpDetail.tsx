@@ -7,6 +7,7 @@ import type {
   AutoDirectorFollowUpItem,
 } from "@ai-novel/shared/types/autoDirectorFollowUp";
 import { Button } from "@/components/ui/button";
+import { OpeningRetryPanel } from "@/components/autoDirector/OpeningRetryPanel";
 import {
   TaskQueueActionRow,
   TaskQueueImpactNotice,
@@ -117,12 +118,14 @@ export function AutoDirectorFollowUpDetailPanel({
             ) : null}
 
             <div className={`grid gap-2 text-sm text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
-              <div><UiText namespace="autoDirectorFollowUps" messageKey="suggestedNextStepSummary" values={{value1: (detail.nextStepSuggestion ?? uiI18n.t("viewTaskDetailsHint", {ns: "autoDirectorFollowUps"}))}} /></div>
+              <div><UiText namespace="autoDirectorFollowUps" messageKey="suggestedNextStepSummary" values={{value1: detail.openingRetry
+                ? uiI18n.t("retryOpeningTitle", { ns: "novelSetup" })
+                : (detail.nextStepSuggestion ?? uiI18n.t("viewTaskDetailsHint", {ns: "autoDirectorFollowUps"}))}} /></div>
               <div><UiText namespace="autoDirectorFollowUps" messageKey="checkpointSummaryLabel" values={{value1: (detail.checkpointSummary ?? uiI18n.t("none", {ns: "autoDirectorFollowUps"}))}} /></div>
               <div><UiText namespace="autoDirectorFollowUps" messageKey="currentModelSummary" values={{value1: (detail.currentModel ?? uiI18n.t("none", {ns: "autoDirectorFollowUps"}))}} /></div>
             </div>
 
-            {selectedItem.section === "needs_validation" ? (
+            {!detail.openingRetry && selectedItem.section === "needs_validation" ? (
               <div className={`space-y-3 rounded-md border border-warning/25 bg-warning/5 p-3 text-sm text-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -171,6 +174,9 @@ export function AutoDirectorFollowUpDetailPanel({
 
             <div className="space-y-2">
               <div className="text-sm font-medium">{uiI18n.t("availableActions", {ns: "autoDirectorFollowUps"})}</div>
+              {detail.openingRetry && detail.directorTaskId === selectedItem.directorTaskId ? (
+                <OpeningRetryPanel key={detail.directorTaskId + detail.task.updatedAt} taskId={detail.directorTaskId} />
+              ) : null}
               {detail.availableActions.map((action) => (
                 <TaskQueueActionRow
                   key={action.code}

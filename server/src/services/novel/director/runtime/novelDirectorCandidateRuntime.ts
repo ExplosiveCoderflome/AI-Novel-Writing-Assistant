@@ -22,6 +22,8 @@ import {
 } from "./novelDirectorRuntimeOrchestrator";
 import { getDirectorCandidateStepModule } from "../workflowStepRuntime/directorWorkflowStepModules";
 
+export type CandidateFailureOwner = "workflow" | "opening_command";
+
 type WorkflowTaskFailurePort = Pick<NovelWorkflowService, "markTaskFailed">;
 
 function readText(value: unknown): string | undefined {
@@ -119,6 +121,7 @@ export class NovelDirectorCandidateRuntime {
     workflowTaskId: string | null | undefined,
     runner: () => Promise<T>,
     runtimeNode?: DirectorCandidateStageNode,
+    failureOwner: CandidateFailureOwner = "workflow",
   ): Promise<T> {
     const taskId = workflowTaskId?.trim() || null;
     const module = runtimeNode ? getDirectorCandidateStepModule(runtimeNode) : null;
@@ -142,7 +145,7 @@ export class NovelDirectorCandidateRuntime {
       }
       return await this.deps.withWorkflowTaskUsage(workflowTaskId, runner);
     } catch (error) {
-      if (taskId && !isDirectorRuntimeGateError(error)) {
+      if (taskId && failureOwner === "workflow" && !isDirectorRuntimeGateError(error)) {
         const message = error instanceof Error ? error.message : "自动导演候选阶段执行失败。";
         await new DirectorTaskStateWriter(this.deps.workflowService).markFailed(taskId, message);
       }

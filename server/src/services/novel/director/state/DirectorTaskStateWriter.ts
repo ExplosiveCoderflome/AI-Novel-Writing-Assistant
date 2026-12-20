@@ -207,6 +207,21 @@ export class DirectorTaskStateWriter {
         }
         const mayReplaceLaunchContract = options.replaceLaunchContract === "takeover"
           || (options.replaceLaunchContract === "candidate_confirmation" && currentTask.novelId === null);
+        // Candidate services echo their effective model when persisting progress. Keep the
+        // original launch fields intact, including when the author starts another round.
+        const override = currentState.run.llmOverride;
+        if (!mayReplaceLaunchContract && currentTask.directorVersion === "v2" && !currentTask.novelId && override) {
+          expectedSeedPayload = currentTask.seedPayloadJson;
+          const { provider, model, temperature, ...launch } = directorState.launch;
+          if (options.prepareOpeningCommand && provider && model) {
+            directorState = { launch, run: { ...directorState.run, llmOverride: { provider, model, temperature: temperature ?? undefined } } };
+          } else if ((provider && provider !== override.provider) || (model && model !== override.model)
+            || (temperature != null && temperature !== override.temperature)) {
+            throw new AppError("开书模型已变化，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:openingRetryChanged" } });
+          } else {
+            directorState = { ...directorState, launch };
+          }
+        }
         const launchConflict = mayReplaceLaunchContract
           ? null
           : findLaunchContractConflict(currentState, directorState, currentTask.novelId === null, options.updateCandidateReference);
@@ -219,6 +234,9 @@ export class DirectorTaskStateWriter {
             : mergeLaunchState(currentState.launch, directorState.launch),
           run: { ...currentState.run, ...directorState.run },
         };
+        if (options.replaceLaunchContract === "candidate_confirmation" && currentTask.directorVersion === "v2") {
+          delete directorState.run.llmOverride;
+        }
         replacePersistedState = mayReplaceLaunchContract || Boolean(options.updateCandidateReference);
       }
     }

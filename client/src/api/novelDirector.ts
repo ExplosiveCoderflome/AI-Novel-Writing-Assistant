@@ -32,9 +32,17 @@ import type {
 } from "@ai-novel/shared/types/novelDirector";
 import { apiClient } from "./client";
 import type { DirectorIssuePolicy, DirectorIssuePolicyOverride } from "@ai-novel/shared/types/directorIssue";
+import type { OpeningRetryPreview, OpeningRetryRequest } from "@ai-novel/shared/types/director/openingRetry";
 
-export async function retryOriginalDirectorOpening(taskId: string) {
-  const {data} = await apiClient.post<ApiResponse<DirectorCommandAcceptedResponse>>(`/novels/director/tasks/${encodeURIComponent(taskId)}/opening-retry`, {}, {silentErrorStatuses:[404]});
+const openingRetryPath = (taskId: string) => `/novels/director/tasks/${encodeURIComponent(taskId)}/opening-retry`;
+
+export async function getDirectorOpeningRetry(taskId: string) {
+  const { data } = await apiClient.get<ApiResponse<OpeningRetryPreview>>(openingRetryPath(taskId), { silentErrorStatuses: [404, 409] });
+  return data.data ?? null;
+}
+
+export async function retryOriginalDirectorOpening(taskId: string, request: OpeningRetryRequest) {
+  const { data } = await apiClient.post<ApiResponse<DirectorCommandAcceptedResponse>>(openingRetryPath(taskId), request, { silentErrorStatuses: [404, 409] });
   return data;
 }
 

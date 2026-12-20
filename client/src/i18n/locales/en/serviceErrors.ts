@@ -477,6 +477,8 @@ export default {
   "theBookPlanChangedResumeFromSavedProgressToComplete": "The book plan changed. Resume from saved progress to complete the volume strategy with the latest plan.",
   "theBookRoadmapChangedWhileSavingRefreshAndTryAgain": "The book roadmap changed while saving. Refresh and try again.",
   "theBookSetupStatusChangedRefreshAndTryAgain": "The book setup status changed. Refresh and try again.",
+  "openingRetryChanged": "The task or model settings changed. Refresh and select a model again.",
+  "openingRetryUnavailable": "This provider is disabled or its setup is incomplete. Choose another model.",
   "theBookStatusChangedWaitForWritingToFinishBefore": "The book status changed. Wait for writing to finish before completing the schedule.",
   "theBooksWorldbuildingChangedElsewhereRefreshAndTryAgain": "The book’s worldbuilding changed elsewhere. Refresh and try again.",
   "theBudgetUnitChangedRefreshAndTryAgain": "The budget unit changed. Refresh and try again.",

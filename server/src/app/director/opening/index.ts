@@ -2,7 +2,8 @@ import { Router } from "express";
 import { candidateConversationRouter } from "../../../modules/novel/setup/candidateReview";
 import { prisma } from "../../../db/prisma";
 import { scheduleOpeningCommand } from "./execution";
-import { prepareOpeningRetry } from "./recovery";
+import { getOpeningRetryPreview, prepareOpeningRetry } from "./recovery";
+import { retryRequestSchema } from "./retryModels";
 import {readOpeningVersion} from "../../../modules/novel/director-routing";
 export { executeOpeningCommand } from "./execution";
 export { prepareOpeningRetry } from "./recovery";
@@ -15,9 +16,16 @@ export function createOriginalOpeningEntry(deps: {
 } = {readTask: id => prisma.novelWorkflowTask.findUnique({where:{id},select:{novelId:true}}), schedule: scheduleOpeningCommand}) {
   const router = Router();
   router.use(candidateConversationRouter());
+  router.get("/tasks/:taskId/opening-retry", async (req, res, next) => {
+    try {
+      const preview = await getOpeningRetryPreview(String(req.params.taskId));
+      res.set("Cache-Control", "no-store").json({ success: true, data: preview });
+    } catch (error) { next(error); }
+  });
   router.post("/tasks/:taskId/opening-retry", async (req,res,next) => {
     try {
-      const command = await prepareOpeningRetry(String(req.params.taskId));
+      const request = retryRequestSchema.parse(req.body ?? {});
+      const command = await prepareOpeningRetry(String(req.params.taskId), request);
       res.status(202).json({success:true,data:command});
       deps.schedule(command.commandId);
     } catch(error) {next(error);}

@@ -2,6 +2,7 @@ import {prisma} from "../../../db/prisma";
 import {DirectorCommandExecutor} from "../../../services/novel/director/commands/DirectorCommandExecutor";
 import {DirectorCommandService} from "../../../services/novel/director/commands/DirectorCommandService";
 import {launchNewDirectorBook} from "../newBook";
+import { describeOpeningModel, openingRequest, requireAvailable } from "./retryModels";
 
 const commands = new Set(["generate_candidates","refine_candidates","patch_candidate","refine_titles","confirm_candidate"]);
 const active = new Set<string>();
@@ -29,6 +30,14 @@ export async function executeOpeningCommand(commandId: string): Promise<void> {
   renewal.unref();
   try {
     await service.markCommandRunning(commandId,owner,leaseMs);
+    if (command.idempotencyKey.startsWith("opening-retry:")) {
+      const { input } = openingRequest(command);
+      if (input.provider && input.model) {
+        requireAvailable(await describeOpeningModel(prisma, {
+          source: "original", provider: input.provider, model: input.model,
+        }));
+      }
+    }
     if (command.commandType === "confirm_candidate") {
       const input = service.parseCommandPayload(command).confirmRequest;
       if (!input) throw new Error("开书确认缺少选定方向。");
@@ -43,8 +52,24 @@ export async function executeOpeningCommand(commandId: string): Promise<void> {
     }
     await service.markCommandSucceeded(commandId,owner);
   } catch(error) {
-    await service.markCommandFailed(commandId,owner,error);
-    await prisma.novelWorkflowTask.updateMany({where:{id:task.id,novelId:null,cancelRequestedAt:null,status:{not:"cancelled"}},data:{status:"failed",pendingManualRecovery:true,lastError:error instanceof Error ? error.message : "开书操作失败，请重试。"}});
+    // A late error from an expired worker must not lock its replacement or undo cancellation.
+    const message = error instanceof Error ? error.message : String(error);
+    const finishedAt = new Date();
+    await prisma.$transaction(async tx => {
+      const failed = await tx.directorRunCommand.updateMany({
+        where: { id: commandId, leaseOwner: owner, status: { in: ["leased", "running"] } },
+        data: { status: "failed", leaseExpiresAt: null, finishedAt, errorMessage: message },
+      });
+      if (!failed.count) return;
+      const paused = await tx.novelWorkflowTask.updateMany({
+        where: { id: task.id, directorVersion: "v2", directorEpoch: task.directorEpoch,
+          novelId: null, cancelRequestedAt: null, status: { notIn: ["cancelled", "succeeded"] } },
+        data: { status: "failed", pendingManualRecovery: true, lastError: message, heartbeatAt: null },
+      });
+      if (paused.count) await tx.directorStepRun.updateMany({
+        where: { taskId: task.id, status: "running" }, data: { status: "failed", finishedAt, error: message },
+      });
+    });
     throw error;
   } finally {clearInterval(renewal);}
 }

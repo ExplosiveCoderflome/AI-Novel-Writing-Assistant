@@ -6,6 +6,7 @@ import type { useAutoDirectorCreateController } from "./useAutoDirectorCreateCon
 import NovelProductionExperienceHandoff from "../components/NovelProductionExperienceHandoff";
 import type { CandidateSelection } from "./candidateReview/useCandidateSelection";
 import { isProductionExperienceChoicePending } from "@/lib/novelRoutes";
+import { OpeningRetryPanel } from "@/components/autoDirector/OpeningRetryPanel";
 
 type AutoDirectorCreateController = ReturnType<typeof useAutoDirectorCreateController>;
 
@@ -43,13 +44,17 @@ export default function StageCandidates({
   if (controller.dialogMode !== "candidate_selection") {
     return (
       <section className="space-y-4">
+        {controller.needsOpeningRetry && directorTask ? (
+          <OpeningRetryPanel key={directorTask.id + directorTask.updatedAt} taskId={directorTask.id}
+            lastError={directorTask.lastError ?? directorTask.failureDetails} />
+        ) : null}
         <NovelAutoDirectorProgressPanel
           mode={controller.dialogMode}
           task={controller.directorTask}
           taskId={controller.workflowTaskId}
           titleHint={controller.pendingTitleHint}
           fallbackError={controller.executionError}
-          onConfirmAndContinue={() => controller.continueMutation.mutate()}
+          onConfirmAndContinue={controller.isV2Opening ? undefined : () => controller.continueMutation.mutate()}
           isConfirmingAndContinuing={controller.continueMutation.isPending}
           quickRetryLabel={uiI18n.t("presentation.quickRetry", {ns: "novelSetup"})}
         />
