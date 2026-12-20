@@ -60,6 +60,7 @@ function resolveAutoApprovalRecordReason(checkpointType: string | null | undefin
 }
 
 export interface RawFollowUpWorkflowRow {
+  directorVersion?: string | null;
   id: string;
   novelId: string | null;
   lane: string;
@@ -84,6 +85,7 @@ export interface RawFollowUpWorkflowRow {
 }
 
 export interface FollowUpWorkflowRow {
+  directorVersion?: string | null;
   id: string;
   novelId: string | null;
   lane: "auto_director";
@@ -318,6 +320,17 @@ export function projectFollowUpItem(
     validationResult,
   });
   const batchActionCodes = filterBatchActionCodes(section, resolved);
+  const openingRecovery = !row.novelId && row.directorVersion === "v2"
+    && row.status === "failed" && resolved.reason === "manual_recovery_required";
+  const availableActions = resolved.availableActions.map((action): AutoDirectorAction => {
+    if (!openingRecovery || action.code !== "continue_generic") return action;
+    return {
+      code: "go_candidate_selection", kind: "navigation",
+      label: "回开书页选择模型重试",
+      labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.openingRetry" },
+      riskLevel: "low", requiresConfirm: false,
+    };
+  });
 
   return {
     itemType: "task",
@@ -340,7 +353,7 @@ export function projectFollowUpItem(
     validationSummary,
     executionScope: executionScopeLabel,
     currentModel: getCurrentModel(row.seedPayloadJson),
-    availableActions: resolved.availableActions,
+    availableActions,
     batchActionCodes,
     supportsBatch: batchActionCodes.length > 0,
     channelCapabilities: {

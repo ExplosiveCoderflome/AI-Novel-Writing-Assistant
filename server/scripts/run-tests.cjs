@@ -24,6 +24,7 @@ const integrationTests = new Set([
   "i18nHttpSqlite.test.js",
   "outlineCharacterImpact.test.js",
   "directorLegacyPauseSqlite.test.js",
+  "openingRetryModelSqlite.test.js",
   "directorVolumeStrategyFreshBookSqlite.test.js",
   "characterForwardAdjustmentSqlite.test.js",
   "shortStoryReviewSqlite.test.js",

@@ -52,7 +52,7 @@
 
 #### 修复
 
-- 自动导演 V2 开书失败后，可从「导演跟进」返回开书页，选择可用的供应商和模型重试。切换模型时保留开书想法、设置和反馈，避免反复请求已停用的供应商。
+- 自动导演 V2 开书失败或进程中断后，可从「导演跟进」返回开书页，选择可用的供应商和模型重试。切换模型时保留开书想法、设置和反馈，避免反复请求已停用的供应商。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

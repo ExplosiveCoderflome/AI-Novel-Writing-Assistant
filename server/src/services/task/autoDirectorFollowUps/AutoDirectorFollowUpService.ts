@@ -11,7 +11,7 @@ import {
 } from "@ai-novel/shared/types/autoDirectorFollowUp";
 import { prisma } from "../../../db/prisma";
 import { NovelWorkflowService } from "../../novel/workflow/NovelWorkflowService";
-import { NovelWorkflowTaskAdapter } from "../adapters/NovelWorkflowTaskAdapter";
+import { NovelWorkflowTaskAdapter, projectInterruptedOpenings } from "../adapters/NovelWorkflowTaskAdapter";
 import {
   getArchivedTaskIds,
   isTaskArchived,
@@ -145,11 +145,6 @@ export class AutoDirectorFollowUpService {
         knownTaskIds.add(replacement.id);
       }
     }
-    const item = projectFollowUpItem(row, knownTaskIds, await getAutoDirectorChannelSettings());
-    if (!item) {
-      return null;
-    }
-
     const task = await this.workflowTaskAdapter.detail(taskId, {
       heal: options.heal,
     });
@@ -157,21 +152,24 @@ export class AutoDirectorFollowUpService {
       return null;
     }
 
+    // A lease can expire while the persisted row still says queued/running.
+    // Resolve the reason and actions together from the read-only task view.
+    const isV2Opening = !row.novelId && task.meta?.directorVersion === "v2";
+    const detailRow = isV2Opening ? {
+      ...row,
+      directorVersion: "v2",
+      status: task.status,
+      pendingManualRecovery: task.pendingManualRecovery === true,
+      lastError: task.lastError ?? null,
+    } : row;
+    const item = projectFollowUpItem(detailRow, knownTaskIds, await getAutoDirectorChannelSettings());
+    if (!item) {
+      return null;
+    }
+
     const originDetailUrl = `/tasks?kind=novel_workflow&id=${taskId}`;
-    // A failed V2 opening has no novel yet. Only the opening page can replay
-    // the candidate command with the author's chosen model.
-    const openingRecovery = !row.novelId && task.meta?.directorVersion === "v2"
-      && item.reason === "manual_recovery_required" && task.status === "failed";
-    const actions = item.availableActions.map((action) => {
-      if (!openingRecovery || action.code !== "continue_generic") return action;
-      return {
-        code: "go_candidate_selection" as const, kind: "navigation" as const,
-        label: "回开书页选择模型重试",
-        labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.openingRetry" },
-        riskLevel: "low" as const, requiresConfirm: false,
-      };
-    });
-    const candidateSelectionUrl = actions.some((action) => action.code === "go_candidate_selection")
+    const openingRecovery = isV2Opening && item.reason === "manual_recovery_required" && item.status === "failed";
+    const candidateSelectionUrl = item.availableActions.some((action) => action.code === "go_candidate_selection")
       ? task.sourceRoute
       : null;
     const replanUrl = item.availableActions.some((action) => action.code === "go_replan")
@@ -194,12 +192,12 @@ export class AutoDirectorFollowUpService {
       replanUrl,
       candidateSelectionUrl,
       availableActions: decorateDetailActions({
-        actions,
+        actions: item.availableActions,
         originDetailUrl,
         candidateSelectionUrl,
         replanUrl,
       }),
-      milestones: buildMilestones(row),
+      milestones: buildMilestones(detailRow),
       channelDeliveries: await this.getRecentChannelDeliveries(taskId),
       task,
     };
@@ -271,6 +269,7 @@ export class AutoDirectorFollowUpService {
       select: {
         id: true,
         novelId: true,
+        directorVersion: true,
         lane: true,
         title: true,
         status: true,
@@ -296,7 +295,7 @@ export class AutoDirectorFollowUpService {
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     }) as RawFollowUpWorkflowRow[];
 
-    return rawRows
+    return (await projectInterruptedOpenings(rawRows))
       .map((row) => normalizeWorkflowRow(row))
       .filter((row): row is FollowUpWorkflowRow => Boolean(row));
   }

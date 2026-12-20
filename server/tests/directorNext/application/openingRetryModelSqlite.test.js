@@ -64,6 +64,54 @@ test("V2 opening retry rebinds only the selected model and preserves failed comm
     assert.deepEqual(JSON.parse(updated.seedPayloadJson), { ...seed, ...selected });
   }
 
+  await t.test("follow-ups expose interrupted openings without claiming or rewriting them", async () => {
+    const service = new AutoDirectorFollowUpService();
+    const cases = [
+      ["running", "running", 60000, false],
+      ["queued", "leased", null, false],
+      ["queued", "leased", -60000, true],
+      ["running", "running", -60000, true],
+    ];
+    for (const [status, commandStatus, offset, interrupted] of cases) {
+      const taskId = "lease-" + status + "-" + offset;
+      const task = await prisma.novelWorkflowTask.create({ data: {
+        id: taskId, directorVersion: "v2", lane: "auto_director", title: "开书", status,
+        currentItemKey: "candidate_direction_batch", seedPayloadJson: JSON.stringify(original),
+      } });
+      const data = {
+        taskId, commandType: "generate_candidates", leaseOwner: "worker", status: commandStatus,
+        payloadJson: JSON.stringify({ candidatesRequest: { ...original, workflowTaskId: taskId } }),
+      };
+      // An older expired command must not hide a newer live or undated lease.
+      await prisma.directorRunCommand.create({ data: {
+        ...data, idempotencyKey: "older", createdAt: new Date(0), leaseExpiresAt: new Date(1),
+      } });
+      const latest = await prisma.directorRunCommand.create({ data: {
+        ...data, idempotencyKey: "latest", leaseExpiresAt: offset === null ? null : new Date(Date.now() + offset),
+      } });
+      const detail = await service.getDetail(taskId, { heal: false });
+      const action = detail.availableActions.find(item => item.code === "go_candidate_selection");
+      assert.equal(Boolean(action), interrupted);
+      assert.equal(detail.candidateSelectionUrl, interrupted ? detail.task.sourceRoute : null);
+      assert.ok(!detail.availableActions.some(item => item.code === "continue_generic"));
+      const item = (await service.list()).items.find(entry => entry.taskId === taskId);
+      assert.equal(item.reason, interrupted ? "manual_recovery_required" : "auto_progress_running");
+      assert.equal(item.status, detail.task.status);
+      assert.equal(item.reasonLabel, detail.reasonLabel);
+      assert.equal(item.availableActions.some(entry => entry.code === "go_candidate_selection"), interrupted);
+      assert.equal((await service.getOverview()).countersByReason.manual_recovery_required, interrupted ? 1 : 0);
+      assert.deepEqual(await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: taskId } }), task);
+      assert.deepEqual(await prisma.directorRunCommand.findUniqueOrThrow({ where: { id: latest.id } }), latest);
+      if (interrupted) {
+        assert.equal(action.targetUrl, detail.task.sourceRoute);
+        const retry = await prepareOpeningRetry(taskId, selected);
+        const next = await prisma.directorRunCommand.findUniqueOrThrow({ where: { id: retry.commandId } });
+        assert.equal(JSON.parse(next.payloadJson).candidatesRequest.provider, selected.provider);
+        assert.equal((await prisma.directorRunCommand.findUniqueOrThrow({ where: { id: latest.id } })).status, "stale");
+      }
+    }
+  });
+
   // Clients that send an empty body retain the exact original payload.
   const taskId = "opening-legacy";
   const seedPayloadJson = JSON.stringify({ ...selected, idea: "原始想法" });
