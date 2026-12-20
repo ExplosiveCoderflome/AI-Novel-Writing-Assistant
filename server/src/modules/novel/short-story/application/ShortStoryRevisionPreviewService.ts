@@ -4,7 +4,7 @@ import { canRetryStructuredTask } from "../../../../platform/llm/diagnostics/Str
 import { prisma } from "../../../../db/prisma";
 import { AppError } from "../../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
-import { runShortStoryPlan } from "./shortStoryPlanCall";
+import { runShortStoryPlan } from "./shortStoryOutputBudget";
 import { shortStoryRevisionImpactPrompt } from "../../../../prompting/prompts/shortStory/shortStory.prompts";
 import { affectedSegmentIds, parseJson, projectRevisionPreview, type RevisionPreviewData } from "../domain/revisionState";
 import { loadRevisionContext, captureBaseline } from "./ShortStoryContext";

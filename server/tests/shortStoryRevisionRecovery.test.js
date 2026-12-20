@@ -969,6 +969,77 @@ function planBudgetError(budget, used, overrides = {}) {
   });
 }
 
+test("automatic repair protects edited segments and budgets only the affected replacement text", async () => {
+  const f = await fixture({ status: "queued", checkpointType: null });
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[0].id },
+    data: { content: "甲".repeat(18000), userEditedAt: new Date() } });
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[2].id }, data: { content: "丙".repeat(12000) } });
+  const budgets = [];
+  const h = harness(input => {
+    if (input.asset.id === "shortStoryFullAuditPrompt" && !budgets.length) {
+      return { decision: "patchable", summary: "调整线索",
+        issues: [{ code: "clue", description: "调整线索", affectedSegmentOrders: [1, 2] }] };
+    }
+    if (input.asset.id === "shortStoryPatchRepairPrompt") {
+      assert.deepEqual([...input.promptInput.allowedSegmentOrders], [2]);
+      budgets.push(input.options.automaticMaxTokens);
+      if (budgets.length === 1) throw planBudgetError(16384, 16384);
+      return { patches: [{ segmentOrder: 2, content: "修订正文2" }], residualQualityDebt: [] };
+    }
+    return output(input);
+  });
+  await h.production.run(f.task.id);
+  assert.deepEqual(budgets, [16384, 32768]);
+  assert.deepEqual((await contents(f.novel.id)).map(row => row.content), ["甲".repeat(18000), "修订正文2", "丙".repeat(12000)]);
+});
+
+test("directed patch sizes only confirmed segments and retries within the endpoint limit", async () => {
+  const f = await fixture();
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[0].id }, data: { content: "甲".repeat(24000) } });
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[1].id }, data: { content: "乙".repeat(12000) } });
+  const budgets = [];
+  const h = harness(input => {
+    if (input.asset.id === "shortStoryPatchRepairPrompt") {
+      assert.equal(input.options.maxTokens, undefined);
+      assert.deepEqual([...input.promptInput.requiredSegmentOrders], [2]);
+      const limit = input.options.automaticMaxTokens;
+      budgets.push(limit);
+      if (budgets.length === 1) throw planBudgetError(limit, limit, { endpointMaxTokens: 24576 });
+    }
+    return output(input);
+  });
+  const preview = await h.studio.previewRevision(f.novel.id, "修改第二段");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  assert.deepEqual(budgets, [20048, 24576]);
+  assert.deepEqual((await contents(f.novel.id)).map(row => row.content), ["甲".repeat(24000), "修订正文2", "原文3"]);
+});
+
+test("cancelled or capped patch requests do not replay or publish truncated prose", async () => {
+  for (const scenario of ["cancel", "endpoint", "under-limit", "fallback"]) {
+    const f = await fixture();
+    let attempts = 0;
+    const h = harness(async input => {
+      if (input.asset.id !== "shortStoryPatchRepairPrompt") return output(input);
+      attempts++;
+      if (scenario === "cancel") {
+        await prisma.novelWorkflowTask.update({ where: { id: f.task.id }, data: { cancelRequestedAt: new Date() } });
+      }
+      const budget = input.options.automaticMaxTokens;
+      const error = planBudgetError(budget, scenario === "under-limit" ? 8192 : budget,
+        scenario === "endpoint" ? { endpointMaxTokens: budget } : {});
+      error.diagnostics.fallbackUsed = scenario === "fallback";
+      throw error;
+    });
+    const preview = await h.studio.previewRevision(f.novel.id, "修改第二段");
+    await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+    await assert.rejects(h.production.run(f.task.id), scenario === "cancel" ? /修改已停止/
+      : scenario === "fallback" ? /章节修复/ : /模型兼容性/);
+    assert.equal(attempts, 1);
+    assert.deepEqual((await contents(f.novel.id)).map(row => row.content), ["原文1", "原文2", "原文3"]);
+  }
+});
+
 test("initial short story planning raises the automatic allowance once before saving its first plan", async () => {
   const f = await fixture({ status: "queued", checkpointType: null }, false);
   const requested = [];
