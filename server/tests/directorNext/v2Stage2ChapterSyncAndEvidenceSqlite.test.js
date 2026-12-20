@@ -995,3 +995,124 @@ test("beta audit P2: explicit retry skips non-retryable skipped timeline and com
   });
   assert.equal(timelineJobs, 0);
 });
+
+test("fresh AI chapter with non-sync pipeline checkpoints and blocking character review never shows manual-edit stale warning or queues retry", async () => {
+  const { novel, chapters } = await seedBookWithVolumes("fresh-ai-chapter-character-review");
+  const ch = chapters[0];
+  const contentHash = buildChapterArtifactContentHash(ch.content);
+
+  const run = await prisma.directorNextRun.create({
+    data: {
+      id: `run-fresh-ch-review-${Date.now()}`,
+      novelId: novel.id,
+      driver: "assisted",
+      planVersion: "v2",
+      contractJson: JSON.stringify({ driver: "assisted", executionEpoch: 0 }),
+      control: {
+        create: { novelId: novel.id, status: "running" },
+      },
+    },
+  });
+
+  await prisma.chapterArtifactSyncCheckpoint.createMany({
+    data: [
+      {
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash: "planning-hash-1",
+        artifactType: "chapter_page_contract",
+        syncMode: "planning",
+        status: "succeeded",
+        sourceType: "planning",
+      },
+      {
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash: "draft-hash-1",
+        artifactType: "chapter_pipeline_draft_cache:v1",
+        syncMode: `director_v2:${run.id}`,
+        status: "succeeded",
+        sourceType: "pipeline",
+      },
+      {
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        artifactType: "chapter_pipeline_finalization:v1",
+        syncMode: `director_v2:${run.id}`,
+        status: "succeeded",
+        sourceType: "pipeline",
+      },
+    ],
+  });
+
+  // While auto-director run is active, fresh chapter must appear as "syncing", not stale manual edit.
+  const syncingReport = await readChapterChangeReport(novel.id, ch.id);
+  assert.equal(syncingReport.syncStatus, "syncing");
+  assert.equal(syncingReport.evidenceFreshness.status, "syncing");
+  assert.equal(syncingReport.retrySync.canRetry, false);
+  assert.equal(syncingReport.syncSteps.find((s) => s.key === "artifact_sync").retryable, false);
+
+  // When auto-director pauses for blocking character candidate review:
+  await prisma.directorNextRunControl.update({
+    where: { runId: run.id },
+    data: { status: "waiting_gate" },
+  });
+  await prisma.chapterArtifactSyncCheckpoint.createMany({
+    data: [
+      {
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        artifactType: "artifact_delta_extraction:v1",
+        syncMode: "adaptive",
+        status: "succeeded",
+        sourceType: "chapter_execution",
+      },
+      {
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        artifactType: `director_v2_character_candidates:${run.id}`,
+        syncMode: "identity",
+        status: "succeeded",
+        sourceType: "director_v2_character_candidates",
+        metadataJson: JSON.stringify({
+          schemaVersion: 1,
+          id: "review-ch1",
+          blocking: true,
+          items: [
+            { id: "c1", name: "小赵", status: "pending" },
+            { id: "c2", name: "老孙头", status: "pending" },
+          ],
+        }),
+      },
+      {
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        artifactType: "artifact_delta_recoverable:v1",
+        syncMode: "adaptive",
+        status: "failed",
+        sourceType: "chapter_execution",
+        metadataJson: JSON.stringify({ reason: "本章正文已保存，请确认本章人物后继续；可选择新增、关联已有角色或忽略。" }),
+      },
+    ],
+  });
+
+  const waitingReport = await readChapterChangeReport(novel.id, ch.id);
+  const artifactStep = waitingReport.syncSteps.find((s) => s.key === "artifact_sync");
+  assert.equal(waitingReport.syncStatus, "partial");
+  assert.match(waitingReport.syncStatusMessage, /右侧导演台.*小赵、老孙头/);
+  assert.equal(artifactStep.retryable, false);
+  assert.equal(waitingReport.retrySync.canRetry, false);
+
+  // Calling retryChapterSyncSteps must safely skip artifact_sync instead of enqueueing a futile job.
+  const retryResult = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["artifact_sync"] });
+  assert.equal(retryResult.steps[0].outcome, "skipped");
+  assert.match(retryResult.steps[0].reason, /右侧导演台/);
+  const manualJobs = await prisma.novelSideEffectJob.count({
+    where: { novelId: novel.id, jobType: "chapter.manualSync" },
+  });
+  assert.equal(manualJobs, 0);
+});

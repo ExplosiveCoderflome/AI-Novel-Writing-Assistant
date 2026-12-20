@@ -6,8 +6,104 @@ import { createHash } from "node:crypto";
  * here instead of `./index` so read paths never pull in sync execution services or LLM pipelines.
  */
 export const MANUAL_CHAPTER_SYNC_TYPE = "manual_chapter_sync:v1";
+export const ARTIFACT_DELTA_EXTRACTION_TYPE = "artifact_delta_extraction:v1";
 export const TIMELINE_FINALIZATION_ARTIFACT_TYPE = "timeline_finalization";
 export const TIMELINE_MANUAL_SYNC_MODE = "manual_pending";
+export const DIRECTOR_CHARACTER_CANDIDATES_PREFIX = "director_v2_character_candidates:";
+
+const CHAPTER_ARTIFACT_SYNC_EXACT_TYPES = new Set<string>([
+  MANUAL_CHAPTER_SYNC_TYPE,
+  "manual_chapter_sync@1",
+  "artifact_sync_boundary:v1",
+  "artifact_delta_recoverable:v1",
+  ARTIFACT_DELTA_EXTRACTION_TYPE,
+  "artifact_delta",
+  "character_location",
+  "character_location_projection:v1",
+  "director_v2_character_appearances:v1",
+  "payoff_ledger_full_reconcile",
+  "production_kernel@1:reconcile",
+  "production_kernel@1:extraction",
+  "production_kernel@1:payoff_full_reconcile",
+]);
+
+const CHAPTER_ARTIFACT_SYNC_PREFIXES = [
+  "artifact_delta_apply:v1:",
+] as const;
+
+/**
+ * Distinguishes real chapter artifact synchronization checkpoints (whose `contentHash` tracks
+ * prose artifact sync) from operational/planning/pipeline/budget/lease rows stored in the same
+ * `ChapterArtifactSyncCheckpoint` table.
+ */
+export function isChapterArtifactSyncCheckpointType(artifactType: string): boolean {
+  if (CHAPTER_ARTIFACT_SYNC_EXACT_TYPES.has(artifactType)) {
+    return true;
+  }
+  return CHAPTER_ARTIFACT_SYNC_PREFIXES.some((prefix) => artifactType.startsWith(prefix));
+}
+
+export function isDirectorCharacterCandidateCheckpointType(artifactType: string): boolean {
+  return artifactType.startsWith(DIRECTOR_CHARACTER_CANDIDATES_PREFIX);
+}
+
+export interface PendingBlockingCharacterReviewInfo {
+  reviewId: string | null;
+  pendingCount: number;
+  pendingNames: string[];
+}
+
+export interface CharacterCandidateCheckpointInput {
+  contentHash: string;
+  artifactType: string;
+  metadataJson?: string | null;
+  updatedAt?: Date | null;
+}
+
+/**
+ * Detects an unresolved blocking character candidate review for the chapter's current prose hash.
+ * When `activeRunId` is known, only that run's candidate review checkpoint is considered so stale
+ * checkpoints from earlier runs cannot mask the current sync state.
+ */
+export function findPendingBlockingCharacterReview(
+  checkpoints: readonly CharacterCandidateCheckpointInput[],
+  contentHash: string,
+  activeRunId?: string | null,
+): PendingBlockingCharacterReviewInfo | null {
+  const expectedType = activeRunId ? `${DIRECTOR_CHARACTER_CANDIDATES_PREFIX}${activeRunId}` : null;
+  const matching = checkpoints
+    .filter((cp) => {
+      if (cp.contentHash !== contentHash) return false;
+      if (expectedType) return cp.artifactType === expectedType;
+      return isDirectorCharacterCandidateCheckpointType(cp.artifactType);
+    })
+    .sort((left, right) => (right.updatedAt?.getTime() ?? 0) - (left.updatedAt?.getTime() ?? 0));
+
+  for (const cp of matching) {
+    if (!cp.metadataJson?.trim()) continue;
+    try {
+      const parsed = JSON.parse(cp.metadataJson) as {
+        id?: unknown;
+        blocking?: unknown;
+        items?: Array<{ name?: unknown; status?: unknown }>;
+      };
+      if (parsed?.blocking !== true || !Array.isArray(parsed.items)) continue;
+      const pendingItems = parsed.items.filter((item) => item?.status === "pending");
+      if (pendingItems.length === 0) continue;
+      const pendingNames = pendingItems
+        .map((item) => (typeof item?.name === "string" ? item.name.trim() : ""))
+        .filter(Boolean);
+      return {
+        reviewId: typeof parsed.id === "string" && parsed.id.trim() ? parsed.id.trim() : null,
+        pendingCount: pendingItems.length,
+        pendingNames,
+      };
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
 
 export interface ManualChapterSyncPayload {
   novelId: string;
@@ -45,15 +141,16 @@ export interface EvaluatedArtifactCheckpoints {
 export function evaluateCurrentArtifactCheckpoints<T extends ArtifactCheckpointStateInput>(
   checkpoints: readonly T[],
 ): EvaluatedArtifactCheckpoints & { latestUnresolvedFailed: T | null } {
-  const hasRunning = checkpoints.some(
+  const syncCheckpoints = checkpoints.filter((cp) => isChapterArtifactSyncCheckpointType(cp.artifactType));
+  const hasRunning = syncCheckpoints.some(
     (cp) => cp.status === "running" || cp.status === "ready" || cp.status === "pending",
   );
-  const manualSucceeded = checkpoints.find(
+  const manualSucceeded = syncCheckpoints.find(
     (cp) => cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE && cp.status === "succeeded",
   ) ?? null;
   const manualSucceededMs = manualSucceeded?.updatedAt ? manualSucceeded.updatedAt.getTime() : null;
 
-  const unresolvedFailed = checkpoints.filter((cp) => {
+  const unresolvedFailed = syncCheckpoints.filter((cp) => {
     if (cp.status !== "failed") return false;
     if (cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE) return true;
     if (!manualSucceeded) return true;
@@ -68,7 +165,9 @@ export function evaluateCurrentArtifactCheckpoints<T extends ArtifactCheckpointS
   return {
     hasRunning,
     hasUnresolvedFailed: unresolvedFailed.length > 0,
-    hasSucceeded: checkpoints.some((cp) => cp.status === "succeeded"),
+    hasSucceeded: syncCheckpoints.some(
+      (cp) => cp.status === "succeeded" && cp.artifactType !== ARTIFACT_DELTA_EXTRACTION_TYPE,
+    ),
     manualSucceededAt: manualSucceeded?.updatedAt ?? null,
     latestUnresolvedFailed: unresolvedFailed[0] ?? null,
   };

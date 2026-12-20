@@ -184,7 +184,11 @@ export function ChapterChangeReportPanel({
         ) : null}
 
         {syncAttention.showSyncSection ? (
-          <div className="space-y-2.5 rounded-lg bg-warning/[0.08] px-3.5 py-3 text-xs">
+          <div
+            className={`space-y-2.5 rounded-lg px-3.5 py-3 text-xs ${
+              report.syncStatus === "syncing" ? "bg-muted/45" : "bg-warning/[0.08]"
+            }`}
+          >
             {syncAttention.staleBannerVisible ? (
               <div className="flex items-start gap-2 text-foreground/90">
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
