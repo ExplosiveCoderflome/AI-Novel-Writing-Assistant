@@ -1,75 +1,529 @@
-import {assetFieldLabel} from "./presentation";
+import { useState, type ReactNode } from "react";
+import { AlertTriangle, ChevronRight } from "lucide-react";
+import { parseChapterScenePlan } from "@ai-novel/shared/types/chapterLengthControl";
+import { formatNumber, i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, localizeMessage } from "@/i18n";
-import {VolumeSummaryText} from "./reading/VolumeSummaryEmphasis";
-import {parseChapterScenePlan} from "@ai-novel/shared/types/chapterLengthControl";
-import type {SavedReview} from "./review";
-import {readableChapter, type WorkspaceBook} from "./model";
-import {ReadingDisplaySettings, readingTextStyle, type ReadingDisplayPreferences} from "./reading";
-import {OutlinePreparationReview} from "./OutlinePreparationReview";
-import {Button} from "@/components/ui/button";
-import {BookPeakMapSection} from "./assets/BookPeakMapSection";
-import {AssetSection, SavedFields} from "./assets/sections";
+import { Button } from "@/components/ui/button";
+import { assetFieldLabel } from "./presentation";
+import { VolumeSummaryText } from "./reading/VolumeSummaryEmphasis";
+import type { SavedReview } from "./review";
+import { readableChapter, type WorkspaceBook } from "./model";
+import { ReadingDisplaySettings, readingTextStyle, type ReadingDisplayPreferences } from "./reading";
+import { OutlinePreparationReview } from "./OutlinePreparationReview";
+import { BookPeakMapSection } from "./assets/BookPeakMapSection";
+import { AssetSection, SavedFields } from "./assets/sections";
 
-function Field({label,value}:{label:string;value?:string|number|null}) {
+function Field({ label, value }: { label: string; value?: string | number | null }) {
   useUiTranslation("directorNext");
-  return value != null && value !== "" ? <section className="py-2"><h3 className="mb-1 text-sm font-semibold">{label}</h3><p className="whitespace-pre-wrap break-words text-sm leading-7 text-foreground/80">{value}</p></section> : null;
-}
-function Scenes({value,targetWordCount}:{value?:string|null;targetWordCount?:number|null}) {
-  useUiTranslation("directorNext");
-  const plan=parseChapterScenePlan(value,{targetWordCount});
-  if (!plan) return <Field label={uiI18n.t("sceneArrangement", {ns: "directorNext"})} value={value}/>;
-  return <section className="py-3"><h3 className="text-sm font-medium"><UiText namespace="directorNext" messageKey="sceneArrangementCount" values={{length: (plan.scenes.length)}} /></h3>{plan.scenes.map((scene,index)=><section key={scene.key} className="mt-4 border-t border-border/40 pt-4">
-    <h4 className="font-medium">{index+1}. {scene.title}</h4>
-    <Field label={uiI18n.t("sceneGoalLabel", {ns: "directorNext"})} value={scene.purpose}/><Field label={uiI18n.t("mustAdvance", {ns: "directorNext"})} value={scene.mustAdvance.join("\n")}/><Field label={uiI18n.t("preserveContent", {ns: "directorNext"})} value={scene.mustPreserve.join("\n")}/>
-    <Field label={uiI18n.t("entryStateLabel", {ns: "directorNext"})} value={scene.entryState}/><Field label={uiI18n.t("exitStateLabel", {ns: "directorNext"})} value={scene.exitState}/><Field label={uiI18n.t("resistanceLabel", {ns: "directorNext"})} value={scene.resistance}/><Field label={uiI18n.t("turnLabel", {ns: "directorNext"})} value={scene.turn}/><Field label={uiI18n.t("emotionalShift", {ns: "directorNext"})} value={scene.emotionalShift}/><Field label={uiI18n.t("readerTakeaway", {ns: "directorNext"})} value={scene.readerValue}/><Field label={uiI18n.t("avoidExpansion", {ns: "directorNext"})} value={scene.forbiddenExpansion.join("\n")}/><Field label={uiI18n.t("targetWordCountLabel", {ns: "directorNext"})} value={scene.targetWordCount}/>
-  </section>)}</section>;
+  return value != null && value !== "" ? (
+    <section className="py-2">
+      <h3 className="mb-1 text-xs font-medium text-muted-foreground">{label}</h3>
+      <p className="whitespace-pre-wrap break-words text-sm leading-7 text-foreground/85">{value}</p>
+    </section>
+  ) : null;
 }
 
-export function ReviewDetail({book,review,readingDisplay,onReadingDisplayChange,onOpenChapter,onEditChapter}:{book:WorkspaceBook;review:SavedReview;readingDisplay:ReadingDisplayPreferences;onReadingDisplayChange:(next:ReadingDisplayPreferences)=>void;onOpenChapter?:(chapterId:string)=>void;onEditChapter?:(chapterId:string)=>void}) {
+function splitGuardrailItems(text?: string | null): string[] {
+  const trimmed = text?.trim();
+  if (!trimmed) return [];
+  const lines = trimmed
+    .split(/\r?\n/g)
+    .flatMap((line) => line.split(/[；;]+/g))
+    .map((item) => item.replace(/^[\s•·\-*0-9.、]+/, "").trim())
+    .filter(Boolean);
+  return lines.length > 1 ? lines : [trimmed];
+}
+
+function Scenes({
+  value,
+  targetWordCount,
+}: {
+  value?: string | null;
+  targetWordCount?: number | null;
+}) {
+  useUiTranslation("directorNext");
+  const [expandAllDetails, setExpandAllDetails] = useState(false);
+  const plan = parseChapterScenePlan(value, { targetWordCount });
+  if (!plan) {
+    return <Field label={uiI18n.t("sceneArrangement", { ns: "directorNext" })} value={value} />;
+  }
+
+  const sceneExtraGroups = plan.scenes.map((scene) => {
+    const items: Array<{ label: string; value: string }> = [
+      { label: uiI18n.t("preserveContent", { ns: "directorNext" }), value: scene.mustPreserve.join("\n") },
+      { label: uiI18n.t("resistanceLabel", { ns: "directorNext" }), value: scene.resistance },
+      { label: uiI18n.t("turnLabel", { ns: "directorNext" }), value: scene.turn },
+      { label: uiI18n.t("emotionalShift", { ns: "directorNext" }), value: scene.emotionalShift },
+      { label: uiI18n.t("readerTakeaway", { ns: "directorNext" }), value: scene.readerValue },
+      { label: uiI18n.t("avoidExpansion", { ns: "directorNext" }), value: scene.forbiddenExpansion.join("\n") },
+    ].filter((item) => Boolean(item.value?.trim()));
+    return items;
+  });
+  const hasAnyExtraDetails = sceneExtraGroups.some((items) => items.length > 0);
+
+  return (
+    <section className="space-y-3 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-foreground">
+          <UiText namespace="directorNext" messageKey="sceneArrangementCount" values={{ length: plan.scenes.length }} />
+        </h3>
+        {hasAnyExtraDetails ? (
+          <button
+            type="button"
+            onClick={() => setExpandAllDetails((prev) => !prev)}
+            className="rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {uiI18n.t(expandAllDetails ? "reviewCollapseAllScenes" : "reviewExpandAllScenes", { ns: "directorNext" })}
+          </button>
+        ) : null}
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 [@container_(min-width:52rem)]:grid-cols-2">
+        {plan.scenes.map((scene, index) => {
+          const extraItems = sceneExtraGroups[index] ?? [];
+          const hasStateShift = Boolean(scene.entryState?.trim() || scene.exitState?.trim());
+          return (
+            <section
+              key={scene.key}
+              className="flex min-w-0 flex-col gap-3 rounded-xl bg-muted/25 p-4"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md bg-primary/10 px-1.5 text-xs font-semibold tabular-nums text-primary">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <h4 className="truncate text-sm font-semibold text-foreground">{scene.title}</h4>
+                </div>
+                {scene.targetWordCount ? (
+                  <span className="shrink-0 rounded-full bg-background/80 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+                    {uiI18n.t("reviewSceneWordCount", {
+                      ns: "directorNext",
+                      value: formatNumber(scene.targetWordCount),
+                    })}
+                  </span>
+                ) : null}
+              </div>
+
+              {scene.purpose ? (
+                <p className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground/90">
+                  {scene.purpose}
+                </p>
+              ) : null}
+
+              {scene.mustAdvance.length > 0 ? (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-medium text-muted-foreground">
+                    {uiI18n.t("mustAdvance", { ns: "directorNext" })}
+                  </div>
+                  <ul className="space-y-1 text-xs leading-5 text-foreground/85">
+                    {scene.mustAdvance.map((item, itemIndex) => (
+                      <li key={itemIndex} className="flex items-start gap-2">
+                        <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" aria-hidden="true" />
+                        <span className="min-w-0 break-words">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {hasStateShift ? (
+                <div className="grid grid-cols-1 gap-2 rounded-lg bg-background/70 px-3 py-2.5 text-xs leading-5 sm:grid-cols-2">
+                  {scene.entryState ? (
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-medium text-muted-foreground">
+                        {uiI18n.t("entryStateLabel", { ns: "directorNext" })}
+                      </div>
+                      <p className="mt-0.5 break-words text-foreground/85">{scene.entryState}</p>
+                    </div>
+                  ) : null}
+                  {scene.exitState ? (
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-medium text-muted-foreground">
+                        {uiI18n.t("exitStateLabel", { ns: "directorNext" })}
+                      </div>
+                      <p className="mt-0.5 break-words text-foreground/85">{scene.exitState}</p>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {extraItems.length > 0 ? (
+                <details
+                  key={`${scene.key}-${expandAllDetails ? "open" : "closed"}`}
+                  open={expandAllDetails}
+                  className="group/scene mt-auto border-t border-border/35 pt-2.5"
+                >
+                  <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 transition-transform duration-150 group-open/scene:rotate-90"
+                    />
+                    <span>
+                      {uiI18n.t("reviewSceneDetailsToggle", {
+                        ns: "directorNext",
+                        count: extraItems.length,
+                      })}
+                    </span>
+                  </summary>
+                  <dl className="mt-2.5 space-y-2 text-xs leading-5">
+                    {extraItems.map((item) => (
+                      <div key={item.label} className="min-w-0">
+                        <dt className="font-medium text-muted-foreground">{item.label}</dt>
+                        <dd className="mt-0.5 whitespace-pre-wrap break-words text-foreground/85">{item.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
+              ) : null}
+            </section>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function ChapterTaskReviewBlock({
+  heading,
+  defaultOpen,
+  purpose,
+  summary,
+  exclusiveEvent,
+  endingState,
+  taskSheet,
+  targetWordCount,
+  mustAvoid,
+  sceneCards,
+  styleContract,
+}: {
+  heading: ReactNode;
+  defaultOpen: boolean;
+  purpose?: string | null;
+  summary?: string | null;
+  exclusiveEvent?: string | null;
+  endingState?: string | null;
+  taskSheet?: string | null;
+  targetWordCount?: number | null;
+  mustAvoid?: string | null;
+  sceneCards?: string | null;
+  styleContract?: string | null;
+}) {
+  useUiTranslation("directorNext");
+  const parsedScenes = parseChapterScenePlan(sceneCards, { targetWordCount });
+  const sceneCount = parsedScenes?.scenes.length ?? 0;
+  const avoidItems = splitGuardrailItems(mustAvoid);
+  const hasGoalBlock = Boolean(purpose?.trim() || summary?.trim() || exclusiveEvent?.trim() || endingState?.trim());
+  const hasRightRail = avoidItems.length > 0 || Boolean(styleContract?.trim());
+
+  return (
+    <details open={defaultOpen} className="group border-t border-border/45 py-4 first:border-t-0 first:pt-1">
+      <summary className="flex -mx-2 cursor-pointer list-none flex-wrap items-center gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90"
+        />
+        <span className="text-lg font-semibold text-foreground">{heading}</span>
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {targetWordCount ? (
+            <span className="inline-flex items-center rounded-full bg-muted/65 px-2.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
+              {uiI18n.t("reviewTargetWordCountBadge", {
+                ns: "directorNext",
+                value: formatNumber(targetWordCount),
+              })}
+            </span>
+          ) : null}
+          {sceneCount > 0 ? (
+            <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium tabular-nums text-primary">
+              {uiI18n.t("reviewSceneCountBadge", {
+                ns: "directorNext",
+                value: formatNumber(sceneCount),
+              })}
+            </span>
+          ) : null}
+        </div>
+      </summary>
+
+      <div className="mt-4 space-y-5">
+        {hasGoalBlock ? (
+          <SavedFields
+            labelFor={assetFieldLabel}
+            lead
+            fields={[
+              ["plotGoal", purpose],
+              ["chapterSummary", summary],
+              ["coreEvent", exclusiveEvent],
+              ["endingStateLabel", endingState],
+            ]}
+          />
+        ) : null}
+
+        {taskSheet?.trim() || hasRightRail ? (
+          <div
+            className={
+              taskSheet?.trim() && hasRightRail
+                ? "grid grid-cols-1 gap-3 [@container_(min-width:48rem)]:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]"
+                : "space-y-3"
+            }
+          >
+            {taskSheet?.trim() ? (
+              <section className="min-w-0 rounded-xl bg-muted/25 p-4">
+                <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">
+                  {uiI18n.t("chapterTaskLabel", { ns: "directorNext" })}
+                </h3>
+                <p className="whitespace-pre-wrap break-words text-sm leading-7 text-foreground/90">
+                  {taskSheet}
+                </p>
+              </section>
+            ) : null}
+
+            {hasRightRail ? (
+              <div className="min-w-0 space-y-3">
+                {avoidItems.length > 0 ? (
+                  <section className="rounded-xl bg-amber-500/[0.08] p-4">
+                    <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200">
+                      <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span>{uiI18n.t("avoidLabel", { ns: "directorNext" })}</span>
+                    </h3>
+                    {avoidItems.length > 1 ? (
+                      <ul className="space-y-1.5 text-sm leading-6 text-foreground/85">
+                        {avoidItems.map((item, idx) => (
+                          <li key={idx} className="flex items-start gap-2">
+                            <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500/75" aria-hidden="true" />
+                            <span className="min-w-0 break-words">{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground/85">
+                        {avoidItems[0]}
+                      </p>
+                    )}
+                  </section>
+                ) : null}
+
+                {styleContract?.trim() ? (
+                  <section className="rounded-xl bg-muted/20 p-4">
+                    <h3 className="mb-1.5 text-xs font-semibold text-muted-foreground">
+                      {uiI18n.t("writingConventions", { ns: "directorNext" })}
+                    </h3>
+                    <p className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground/85">
+                      {styleContract}
+                    </p>
+                  </section>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        <Scenes value={sceneCards} targetWordCount={targetWordCount} />
+      </div>
+    </details>
+  );
+}
+
+export function ReviewDetail({
+  book,
+  review,
+  readingDisplay,
+  onReadingDisplayChange,
+  onOpenChapter,
+  onEditChapter,
+}: {
+  book: WorkspaceBook;
+  review: SavedReview;
+  readingDisplay: ReadingDisplayPreferences;
+  onReadingDisplayChange: (next: ReadingDisplayPreferences) => void;
+  onOpenChapter?: (chapterId: string) => void;
+  onEditChapter?: (chapterId: string) => void;
+}) {
   useUiTranslation("directorNext");
   const reviewPlans = review.plans ?? (review.plan ? [review.plan] : []);
   const latest = onOpenChapter && !review.chapters?.length
-    ? book.chapters.filter(readableChapter).sort((a,b)=>b.order-a.order)[0] : undefined;
-  return <article className="mx-auto max-w-[42rem] px-2 pb-8 sm:px-6" aria-label={uiI18n.t("stageCreationResult", {ns: "directorNext"})}>
-    <p className="mb-3 text-xs text-muted-foreground">{uiI18n.t("viewStageResults", {ns: "directorNext"})}</p>
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-2xl font-semibold">{localizeMessage(review.labelUiMessage,review.label)}</h2>
-      {latest ? <Button size="sm" variant="outline" onClick={()=>onOpenChapter?.(latest.id)}><UiText namespace="directorNext" messageKey="assetsReadTheLatestManuscriptChapter" values={{order: (latest.order)}} /></Button> : null}
-      {review.chapters?.length ? <ReadingDisplaySettings preferences={readingDisplay} onChange={onReadingDisplayChange} previewText={review.chapters[0].content}/> : null}
-    </div>
-    {review.error ? <p role="alert" className="text-sm text-destructive">{localizeMessage(review.errorUiMessage,review.error)}</p> : review.notice ? <p role="status" className="text-sm leading-6 text-muted-foreground">{localizeMessage(review.noticeUiMessage,review.notice)}</p> : <>
-      <OutlinePreparationReview book={book} review={review}/>
-      {reviewPlans.map((chapter,index) => <details open={index===0} key={chapter.id} className="border-t border-border/40 py-3">
-        <summary className="cursor-pointer text-lg font-medium"><UiText namespace="directorNext" messageKey="chapterPlanHeading" values={{chapterOrder: (chapter.chapterOrder), title: (chapter.title)}} /></summary>
-        <div className="py-4"><SavedFields labelFor={assetFieldLabel} lead fields={[["plotGoal",chapter.purpose],["chapterSummary",chapter.summary],["coreEvent",chapter.exclusiveEvent],["endingStateLabel",chapter.endingState]]}/></div>
-        <Field label={uiI18n.t("chapterTaskLabel", {ns: "directorNext"})} value={chapter.taskSheet}/><Field label={uiI18n.t("targetWordCountLabel", {ns: "directorNext"})} value={chapter.targetWordCount}/><Field label={uiI18n.t("avoidLabel", {ns: "directorNext"})} value={chapter.mustAvoid}/>
-        <Scenes value={chapter.sceneCards} targetWordCount={chapter.targetWordCount}/><Field label={uiI18n.t("writingConventions", {ns: "directorNext"})} value={chapter.styleContract}/>
-      </details>)}
-      {review.executions?.map((execution,index) => <details open={index===0} key={execution.id} className="border-t border-border/40 py-3">
-        <summary className="cursor-pointer text-lg font-medium"><UiText namespace="directorNext" messageKey="chapterHeading" values={{order: (execution.order), title: (execution.title)}} /></summary>
-        <Field label={uiI18n.t("chapterTaskLabel", {ns: "directorNext"})} value={execution.taskSheet}/><Field label={uiI18n.t("targetWordCountLabel", {ns: "directorNext"})} value={execution.targetWordCount}/><Field label={uiI18n.t("avoidLabel", {ns: "directorNext"})} value={execution.mustAvoid}/><Scenes value={execution.sceneCards} targetWordCount={execution.targetWordCount}/>
-      </details>)}
-      {review.type === "character_cast" ? book.materials.characters.map(person=><section key={person.id} className="border-t border-border/40 py-4"><h3 className="text-lg font-medium">{person.name}</h3><Field label={uiI18n.t("characterIdentity", {ns: "directorNext"})} value={person.role}/><Field label={uiI18n.t("personalityTraits", {ns: "directorNext"})} value={person.personality}/><Field label={uiI18n.t("storyFunctionLabel", {ns: "directorNext"})} value={person.storyFunction}/><Field label={uiI18n.t("actionGoals", {ns: "directorNext"})} value={person.currentGoal}/></section>) : null}
-      {review.type === "volume_strategy" ? <>
-        {book.planning?.strategyPlan ? <AssetSection title={uiI18n.t("assetsBookProgression", {ns: "directorNext"})} open={!book.planning.volumes.length}>
-          <SavedFields labelFor={assetFieldLabel} fields={[["readerPayoffProgression",book.planning.strategyPlan.readerRewardLadder],["conflictProgression",book.planning.strategyPlan.escalationLadder],["midSectionChanges",book.planning.strategyPlan.midpointShift],["planningNotes",book.planning.strategyPlan.notes]]}/>
-        </AssetSection> : null}
-        {book.planning?.strategyPlan || book.planning?.volumes.length ? (
-          <BookPeakMapSection
-            novelId={book.novel.id}
-            strategyPlan={book.planning?.strategyPlan ?? null}
-            volumes={book.planning?.volumes}
-            compact
+    ? book.chapters.filter(readableChapter).sort((a, b) => b.order - a.order)[0]
+    : undefined;
+  const isProseReview = Boolean(review.chapters?.length);
+
+  return (
+    <article
+      className={
+        isProseReview
+          ? "mx-auto max-w-[48rem] px-2 pb-10 sm:px-6"
+          : "min-w-0 px-2 pb-10 [container-type:inline-size] sm:px-6"
+      }
+      aria-label={uiI18n.t("stageCreationResult", { ns: "directorNext" })}
+    >
+      <p className="mb-2 text-xs text-muted-foreground">
+        {uiI18n.t("viewStageResults", { ns: "directorNext" })}
+      </p>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-2xl font-semibold">{localizeMessage(review.labelUiMessage, review.label)}</h2>
+        {latest ? (
+          <Button size="sm" variant="outline" onClick={() => onOpenChapter?.(latest.id)}>
+            <UiText namespace="directorNext" messageKey="assetsReadTheLatestManuscriptChapter" values={{ order: latest.order }} />
+          </Button>
+        ) : null}
+        {review.chapters?.length ? (
+          <ReadingDisplaySettings
+            preferences={readingDisplay}
+            onChange={onReadingDisplayChange}
+            previewText={review.chapters[0].content}
           />
         ) : null}
-        {book.planning?.volumes.map(volume=><section key={volume.id} className="border-t border-border/40 py-4">
-          <h3 className="mb-3 text-xl font-semibold">{volume.title}</h3>
-          <SavedFields labelFor={assetFieldLabel} lead fields={[["discussionVolumeSummary",volume.summary,<VolumeSummaryText id={volume.id} text={volume.summary}/>],["discussionReaderPromise",volume.mainPromise],["primaryPressure",volume.primaryPressureSource]]}/>
-          <AssetSection title={uiI18n.t("assetsVolumeProgressionAndResolution", {ns: "directorNext"})}><SavedFields labelFor={assetFieldLabel} fields={[["openingHook",volume.openingHook],["volumeHighlights",volume.coreSellingPoint],["progressionMethod",volume.escalationMode],["protagonistChange",volume.protagonistChange],["midSectionRisks",volume.midVolumeRisk],["discussionVolumeClimax",volume.climax],["volumePayoff",volume.payoffType],["discussionNextVolumeHook",volume.nextVolumeHook],["freshStart",volume.resetPoint],["pendingPayoffs",volume.openPayoffs?.join("\n")]]}/></AssetSection>
-        </section>)}
-      </> : null}
-      {review.chapters?.map(row=><section key={row.id} className="border-t border-border/40 py-5"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-medium"><UiText namespace="directorNext" messageKey="chapterHeading" values={{order: (row.order), title: (row.title)}} /></h3>{onEditChapter ? <Button size="sm" variant="outline" onClick={()=>onEditChapter(row.id)}>{uiI18n.t("editManuscript", {ns: "directorNext"})}</Button> : null}</div><p className="whitespace-pre-wrap break-words leading-[2.15] tracking-wide text-foreground/90" style={readingTextStyle(readingDisplay)}>{row.content}</p></section>)}
-    </>}
-  </article>;
+      </div>
+
+      {review.error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {localizeMessage(review.errorUiMessage, review.error)}
+        </p>
+      ) : review.notice ? (
+        <p role="status" className="text-sm leading-6 text-muted-foreground">
+          {localizeMessage(review.noticeUiMessage, review.notice)}
+        </p>
+      ) : (
+        <>
+          <OutlinePreparationReview book={book} review={review} />
+
+          {reviewPlans.map((chapter, index) => (
+            <ChapterTaskReviewBlock
+              key={chapter.id}
+              defaultOpen={index === 0}
+              heading={
+                <UiText
+                  namespace="directorNext"
+                  messageKey="chapterPlanHeading"
+                  values={{ chapterOrder: chapter.chapterOrder, title: chapter.title }}
+                />
+              }
+              purpose={chapter.purpose}
+              summary={chapter.summary}
+              exclusiveEvent={chapter.exclusiveEvent}
+              endingState={chapter.endingState}
+              taskSheet={chapter.taskSheet}
+              targetWordCount={chapter.targetWordCount}
+              mustAvoid={chapter.mustAvoid}
+              sceneCards={chapter.sceneCards}
+              styleContract={chapter.styleContract}
+            />
+          ))}
+
+          {review.executions?.map((execution, index) => (
+            <ChapterTaskReviewBlock
+              key={execution.id}
+              defaultOpen={index === 0}
+              heading={
+                <UiText
+                  namespace="directorNext"
+                  messageKey="chapterHeading"
+                  values={{ order: execution.order, title: execution.title }}
+                />
+              }
+              taskSheet={execution.taskSheet}
+              targetWordCount={execution.targetWordCount}
+              mustAvoid={execution.mustAvoid}
+              sceneCards={execution.sceneCards}
+            />
+          ))}
+
+          {review.type === "character_cast" ? (
+            <div className="grid grid-cols-1 gap-3 [@container_(min-width:52rem)]:grid-cols-2">
+              {book.materials.characters.map((person) => (
+                <section key={person.id} className="rounded-xl bg-muted/25 p-4">
+                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-base font-semibold text-foreground">{person.name}</h3>
+                    {person.role ? (
+                      <span className="rounded-full bg-background/80 px-2.5 py-0.5 text-xs text-muted-foreground">
+                        {person.role}
+                      </span>
+                    ) : null}
+                  </div>
+                  <Field label={uiI18n.t("personalityTraits", { ns: "directorNext" })} value={person.personality} />
+                  <Field label={uiI18n.t("storyFunctionLabel", { ns: "directorNext" })} value={person.storyFunction} />
+                  <Field label={uiI18n.t("actionGoals", { ns: "directorNext" })} value={person.currentGoal} />
+                </section>
+              ))}
+            </div>
+          ) : null}
+
+          {review.type === "volume_strategy" ? (
+            <>
+              {book.planning?.strategyPlan ? (
+                <AssetSection title={uiI18n.t("assetsBookProgression", { ns: "directorNext" })} open={!book.planning.volumes.length}>
+                  <SavedFields
+                    labelFor={assetFieldLabel}
+                    fields={[
+                      ["readerPayoffProgression", book.planning.strategyPlan.readerRewardLadder],
+                      ["conflictProgression", book.planning.strategyPlan.escalationLadder],
+                      ["midSectionChanges", book.planning.strategyPlan.midpointShift],
+                      ["planningNotes", book.planning.strategyPlan.notes],
+                    ]}
+                  />
+                </AssetSection>
+              ) : null}
+              {book.planning?.strategyPlan || book.planning?.volumes.length ? (
+                <BookPeakMapSection
+                  novelId={book.novel.id}
+                  strategyPlan={book.planning?.strategyPlan ?? null}
+                  volumes={book.planning?.volumes}
+                  compact
+                />
+              ) : null}
+              {book.planning?.volumes.map((volume) => (
+                <section key={volume.id} className="border-t border-border/40 py-4">
+                  <h3 className="mb-3 text-xl font-semibold">{volume.title}</h3>
+                  <SavedFields
+                    labelFor={assetFieldLabel}
+                    lead
+                    fields={[
+                      ["discussionVolumeSummary", volume.summary, <VolumeSummaryText id={volume.id} text={volume.summary} />],
+                      ["discussionReaderPromise", volume.mainPromise],
+                      ["primaryPressure", volume.primaryPressureSource],
+                    ]}
+                  />
+                  <AssetSection title={uiI18n.t("assetsVolumeProgressionAndResolution", { ns: "directorNext" })}>
+                    <SavedFields
+                      labelFor={assetFieldLabel}
+                      fields={[
+                        ["openingHook", volume.openingHook],
+                        ["volumeHighlights", volume.coreSellingPoint],
+                        ["progressionMethod", volume.escalationMode],
+                        ["protagonistChange", volume.protagonistChange],
+                        ["midSectionRisks", volume.midVolumeRisk],
+                        ["discussionVolumeClimax", volume.climax],
+                        ["volumePayoff", volume.payoffType],
+                        ["discussionNextVolumeHook", volume.nextVolumeHook],
+                        ["freshStart", volume.resetPoint],
+                        ["pendingPayoffs", volume.openPayoffs?.join("\n")],
+                      ]}
+                    />
+                  </AssetSection>
+                </section>
+              ))}
+            </>
+          ) : null}
+
+          {review.chapters?.map((row) => (
+            <section key={row.id} className="border-t border-border/40 py-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h3 className="text-lg font-medium">
+                  <UiText namespace="directorNext" messageKey="chapterHeading" values={{ order: row.order, title: row.title }} />
+                </h3>
+                {onEditChapter ? (
+                  <Button size="sm" variant="outline" onClick={() => onEditChapter(row.id)}>
+                    {uiI18n.t("editManuscript", { ns: "directorNext" })}
+                  </Button>
+                ) : null}
+              </div>
+              <p
+                className="whitespace-pre-wrap break-words leading-[2.15] tracking-wide text-foreground/90"
+                style={readingTextStyle(readingDisplay)}
+              >
+                {row.content}
+              </p>
+            </section>
+          ))}
+        </>
+      )}
+    </article>
+  );
 }
