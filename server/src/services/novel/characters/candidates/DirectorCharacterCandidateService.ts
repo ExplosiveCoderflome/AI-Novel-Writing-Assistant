@@ -28,6 +28,14 @@ function readReview(value: string | null): StoredReview {
 }
 
 /** Owns only V2 chapter identity application. No LLM calls, V1 mutations or full-cast rebuilds. */
+export interface ResolvedDirectorCharacterCandidates {
+  novelId: string;
+  chapterId: string;
+  contentHash: string;
+  reviewId: string;
+  controlStatus: string;
+}
+
 export class DirectorCharacterCandidateService {
   constructor(private readonly db = prisma) {}
 
@@ -155,8 +163,8 @@ export class DirectorCharacterCandidateService {
     return {reviews: currentReviews, characters, editable: !!control && ["paused", "waiting_gate", "completed"].includes(control.status) && !busy};
   }
 
-  async resolve(runId: string, input: ResolveDirectorCharacterCandidates): Promise<void> {
-    await withSqliteRetry(() => this.db.$transaction(async tx => {
+  async resolve(runId: string, input: ResolveDirectorCharacterCandidates): Promise<ResolvedDirectorCharacterCandidates> {
+    return withSqliteRetry(() => this.db.$transaction(async tx => {
       const run = await this.owner(runId, tx);
       const control = await tx.directorNextRunControl.findUnique({where: {runId}});
       const busy = await tx.generationJob.findFirst({where: {novelId: run.novelId, executionLeaseExpiresAt: {gt: new Date()}}});
@@ -195,6 +203,13 @@ export class DirectorCharacterCandidateService {
             contentHash: review.contentHash, appearances: mapped.characterAppearances});
         }
       }
+      return {
+        novelId: run.novelId,
+        chapterId: review.chapterId,
+        contentHash: review.contentHash,
+        reviewId: row.id,
+        controlStatus: control.status,
+      };
     }), {label: "director_v2.confirm_character_candidates"});
   }
 

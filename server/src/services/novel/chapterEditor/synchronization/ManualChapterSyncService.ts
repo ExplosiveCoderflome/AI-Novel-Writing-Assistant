@@ -9,7 +9,7 @@ import { chapterArtifactBackgroundSyncService } from "../../runtime/ChapterArtif
 import { buildChapterArtifactContentHash } from "../../runtime/artifactSync/ChapterArtifactContentVersion";
 import { CHAPTER_ARTIFACT_BOUNDARY_TYPE, hasCurrentChapterArtifactSyncBoundary } from "../../runtime/artifactSync/ChapterArtifactSyncBoundary";
 import { ChapterArtifactSyncBoundaryError, type ChapterArtifactSyncResult } from "../../runtime/artifactSync/ChapterArtifactSyncResult";
-import { MANUAL_CHAPTER_SYNC_TYPE, queueManualChapterSync, readManualChapterSync, type ManualChapterSyncPayload } from "./ManualChapterSyncStore";
+import { MANUAL_CHAPTER_SYNC_TYPE, queueManualChapterSync, readManualChapterSync, resumeManualChapterSyncAfterCharacterReview, type ManualChapterSyncPayload } from "./ManualChapterSyncStore";
 import { isCurrentSyncMarker, readActiveManuscriptChapters } from "../../../../modules/novel/manuscript/application/ManuscriptIsolation";
 
 const RUNNING_STALE_MS = 15 * 60 * 1000;
@@ -120,6 +120,20 @@ export class ManualChapterSyncService {
       }
       return settled.count ? result : { ...empty, status: "completed", reason: "旧修订已被新正文替代。" };
     } finally { await release(); }
+  }
+
+  async resumeAfterCharacterReview(input: {
+    novelId: string;
+    chapterId: string;
+    contentHash: string;
+    reviewId: string;
+  }): Promise<ChapterArtifactSyncResult | null> {
+    const resumed = await resumeManualChapterSyncAfterCharacterReview(input);
+    if (!resumed) return null;
+    if (!resumed.hasCachedExtraction) {
+      return { status: "pending", contentHash: input.contentHash, completedArtifacts: [] };
+    }
+    return this.run(resumed.payload);
   }
 
   /** Called only by a write/continue command or its worker, never by a read projection. */

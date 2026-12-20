@@ -22,6 +22,12 @@ export default function DirectorGate({runId, novelId, expectedVersion, reviewTyp
   const batchReview = reviewType === "chapter_batch_closed" && Boolean(renderPlanEditor);
   const confirmSaved = reviewType === "chapter_execution_contract" || reviewType === "chapter_batch_closed";
   const canGenerate=reviewType==="chapter_task_sheet" || reviewType==="volume_strategy";
+  const hasSecondaryActions = Boolean(
+    (canConfirm && editLabel && renderPlanEditor)
+    || (canConfirm && !batchReview && confirmSaved)
+    || canGenerate
+    || reviewType === "chapter_execution_contract",
+  );
   const chapterApproval = reviewType === "chapter_task_sheet" ? proseApproval : undefined;
   const mutation=useMutation({
     mutationFn:(decision:"confirm"|"confirm_after_edit"|"regenerate")=>submitDirectorCommand({type:"resolve_gate",runId,decision,expectedVersion,idempotencyKey:createDirectorCommandKey(),
@@ -32,18 +38,18 @@ export default function DirectorGate({runId, novelId, expectedVersion, reviewTyp
       await Promise.all([queries.invalidateQueries({queryKey:queryKeys.directorNext.summary(novelId)}),queries.invalidateQueries({queryKey:queryKeys.directorNext.detail(novelId)}),queries.invalidateQueries({queryKey:["directorBookWorkspace",novelId]})]);
     },
   });
-  return <section className="space-y-3 border-t border-border/50 py-4">
+  return <section className="space-y-3 border-t border-border/50 pt-4 pb-1">
     {canConfirm ? <>
       {batchReview ? <Button onClick={()=>setEditing(true)}>{uiI18n.t("navigationDiscussAndConfirmThisManuscriptBatchWithAi", {ns: "directorNext"})}</Button> : <>
       <p className="text-xs leading-5 text-muted-foreground">{editLabel && renderPlanEditor ? canGenerate ? uiI18n.t("navigationReviewTheResultOnTheLeftThenConfirm5277a2", {ns:"directorNext"}) : uiI18n.t("navigationReviewTheResultOnTheLeftThenConfirme57f5c", {ns:"directorNext"}) : canGenerate ? uiI18n.t("navigationReviewTheResultOnTheLeftThenConfirm8477a4", {ns:"directorNext"}) : uiI18n.t("navigationReviewTheResultOnTheLeftThenConfirmbe6b86", {ns:"directorNext"})}</p>
       <Button disabled={mutation.isPending} onClick={()=>mutation.mutate("confirm")}>{chapterApproval ? uiI18n.t("proseConfirmThisChapterBatchAndContinueWriting", {ns: "directorNext"}) : uiI18n.t("confirmAndContinue", {ns: "directorNext"})}</Button></>}
     </> : null}
-    <div className="flex flex-wrap gap-2">
+    {hasSecondaryActions ? <div className="flex flex-wrap gap-2">
       {canConfirm && editLabel && renderPlanEditor ? <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={()=>setEditing(true)}>{editLabel}</Button> : null}
       {canConfirm && !batchReview && confirmSaved ? <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={()=>mutation.mutate("confirm_after_edit")}>{uiI18n.t("confirmSavedChanges", {ns: "directorNext"})}</Button> : null}
       {canGenerate ? <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={()=>{mutation.reset();setRegenerating(true);}}>{uiI18n.t("regenerateThisStage", {ns: "directorNext"})}</Button>
         : reviewType==="chapter_execution_contract" ? <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={()=>mutation.mutate("regenerate")}>{uiI18n.t("resyncExecutionPlan", {ns: "directorNext"})}</Button> : null}
-    </div>
+    </div> : null}
     {mutation.isError && !regenerating ? <p role="alert" className="text-xs text-destructive">{mutation.error.message}</p>:null}
     <Dialog open={regenerating} onOpenChange={open=>{if(!mutation.isPending)setRegenerating(open);}}>
       <AppDialogContent title={uiI18n.t("regenerateThisStage", {ns: "directorNext"})} description={uiI18n.t("regenerationGuidanceHint", {ns: "directorNext"})}
