@@ -20,13 +20,13 @@
 | `book_goal` | 全书终局说明、故事格局规模与 7 项全书目标维度（支持来源 `author_locked` / `ai_suggested` / `open`） | 走字段级 `before` 乐观校验与 `Novel.bookGoalJson` 并发保护；写入前将旧全书目标归档为受保护的 `DirectorNextArtifact`（`type = "book_goal_revision"`），兼容尚未设定目标的老书。 |
 | `book_roadmap` | 全书发展路线的舞台演进模式、全书长期格局与阶段路线（保留已写早期阶段，收束或重排未写阶段） | 走 `beforeFingerprint` 乐观校验与 `StoryMacroPlan.updatedAt` 并发锁，仅更新 `constraintEngineJson.roadmap` 并保留 `mechanics` 与既有约束；写入前将旧路线归档至 `DirectorNextArtifact`（`type = "book_roadmap_revision"`）。 |
 | `book_contract` | 书级阅读承诺、爽点节点、升级阶梯、关系主线、创作红线（含 `[whole_book]` / `[stage:<stageId>]` 范围标签） | 走字段级 `before` 乐观校验与 `BookContractService.upsert`，自动触发爽点台账同步事件。 |
-| `character` | 角色定位、性格、背景、目标、秘密、底线、口吻等档案字段 | 禁止在此改名（引导使用「修改姓名」安全流程）；走事务乐观锁、RAG 重建索引与 `character:changed` 事件。 |
+| `character` | 角色定位、角色分类（`castRole`）、性别（`gender`）、与主角关系、性格、背景、目标、秘密、底线、口吻等档案字段 | 禁止在此改名（引导使用「修改姓名」安全流程）；`castRole`/`gender` 走枚举校验、事务乐观锁、RAG 重建索引与 `character:changed` 事件。 |
 | `volume` | 分卷标题、摘要、主承诺、升级方式、成长、高潮、下卷钩子 | 走活动规划版本与 `VolumePlan` 乐观锁、`syncVolumeArc` 及派生大纲刷新；覆盖前自动保存一份 `status = "frozen"` 的旧版 `VolumePlanVersion` 快照以支持回看与恢复。 |
 | `chapter_plan` | 单章的标题、摘要、作用、任务单和避坑要求 | 已写章必须先展示正文影响。确认时核对预览对应的正文版本。采纳只写章纲，正文由作者另行审阅。 |
 | `world` | 作品绑定世界观（`NovelWorld`，若仅绑定共享库世界 `World` 则自动派生为本书独立的 `NovelWorld` 副本，不改动共享库世界）的名称、概述、世界定位、基调氛围、核心冲突、核心规则 | 走字段级乐观校验与内容快照条件更新（兼容历史 SQLite `CURRENT_TIMESTAMP` 档案并保留真实 409 冲突保护）；先解析 `structuredDataJson` 再同步更新 `bindingContractJson`；当修改 `summary`/`identity`/`coreConflict`/`rulesSummary` 时，同事务原子清空 `NovelWorld.storySliceJson`、`storySliceDigest` 与 `Novel.storyWorldSliceJson`，防止旧开篇切片范围残留。 |
 | `world_force` | 在作品世界观中新增（`action: add`）或调整（`action: update`）势力/组织条目 | 直接写入 `structuredDataJson.forces` 并同步更新 `storySliceJson.activeForces` 与 `bindingContractJson`，世界设定页、势力图谱与写章上下文立即可见。 |
-| `character_create` | 新增角色档案（含姓名、定位、职能、性格、背景、目标、秘密、口吻） | 走同名冲突校验、事务落库、RAG 重建索引与 `character:changed` 事件，支持即时生效与安全边界排队。 |
-| `character_relation` | 新增（`action: add`）或调整（`action: update`）两位已有角色间的关系（表面关系、暗流张力、冲突根源、信息差、关系定位、下个转折） | 走双向配对查重与 `CharacterRelation` 乐观锁更新，落盘后触发角色变更事件，关系图谱与后续写章立即可见。 |
+| `character_create` | 新增角色档案（含姓名、定位、角色分类 `castRole`、性别 `gender`、与主角关系、职能、性格、背景、目标、秘密、口吻） | 走同名冲突校验、事务落库、RAG 重建索引与 `character:changed` 事件，支持即时生效与安全边界排队；提示词要求同时配套产出 `character_relation` 连线。 |
+| `character_relation` | 新增（`action: add`）或调整（`action: update`）两位角色间的关系（支持引用已有角色，或引用同一方案内 `character_create` 刚新增的角色） | 服务端在快照解析阶段将同轮新角色映射为 `pending_char:<opId>` 并自动补齐 `dependsOn` 前置依赖；落盘时在同一事务内先建角色再解析真实 ID 写入关系（亦支持先建角再补连线的分步采纳），未建角即强行应用时返回 409 引导提示而非外键报错。 |
 | `payoff_ledger` | 新增或更新伏笔与回收台账（标题、摘要、作用域、状态 `setup/hinted/pending_payoff/paid_off/failed/overdue`、计划回收窗口与状态说明） | 走 `executors/ledgerExecutors.ts` 字段基线 `before` 与 `updatedAt` 乐观锁更新，前端同时刷新 `directorWorkspaceLedgers`。 |
 | `resource_ledger` | 新增或更新关键道具/线索/资源台账（名称、摘要、类型、叙事作用、状态、持有角色及知晓状态） | 走 `executors/ledgerExecutors.ts` 基线校验、角色归属核验与乐观锁落盘，解决正文与台账状态脱节问题。 |
 | `chapter_plan_structure` | 在指定分卷中插入（`insert`）或删除（`remove`）单章未写章纲 | 强安全守卫（`executors/outlineRangeExecutor.ts`）：仅允许操作严格大于 `maxWrittenOrder` 的未写章节，绝不改动或顺移任何已写正文章号；顺排后续未写章号并通过 `persistActiveVolumeWorkspace` 原子持久化。 |

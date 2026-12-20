@@ -1,6 +1,6 @@
 import { formatNumber, i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation } from "@/i18n";
 import type { ReactNode } from "react";
-import { AlertTriangle, ArrowRight, ExternalLink, GitBranch, Sparkles, UsersRound } from "lucide-react";
+import { AlertTriangle, ArrowRight, ExternalLink, GitBranch, Sparkles, UsersRound, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { castRoleLabel } from "../presentation/labels.ts";
 import { isProtagonistCharacter } from "../domain/identity";
@@ -8,6 +8,7 @@ import type {
   RelationshipGraphEdge,
   RelationshipGraphNode,
 } from "../characterRelationshipGraphModel";
+import { CharacterSketchAvatar } from "./CharacterSketchAvatar";
 
 export interface RelationshipDetailPanelProps {
   selectedNode: RelationshipGraphNode | null;
@@ -16,6 +17,7 @@ export interface RelationshipDetailPanelProps {
   onFocusNode: (id: string) => void;
   onFocusEdge: (id: string) => void;
   onOpenCharacter?: (id: string) => void;
+  onClose?: () => void;
 }
 
 function edgeToneColor(edge: RelationshipGraphEdge): string {
@@ -31,13 +33,17 @@ export function RelationshipDetailPanel({
   onFocusNode,
   onFocusEdge,
   onOpenCharacter,
+  onClose,
 }: RelationshipDetailPanelProps) {
   useUiTranslation("novelCharacterWorkspace");
 
   return (
-    <aside className="max-h-[44dvh] min-h-0 overflow-y-auto bg-background p-4 xl:h-full xl:max-h-none">
+    <aside
+      data-testid="relationship-detail-panel"
+      className="max-h-[44dvh] min-h-0 overflow-y-auto bg-background p-4 xl:h-full xl:max-h-none"
+    >
       {selectedEdge ? (
-        <EdgeDetail edge={selectedEdge} onFocusNode={onFocusNode} />
+        <EdgeDetail edge={selectedEdge} onFocusNode={onFocusNode} onClose={onClose} />
       ) : selectedNode ? (
         <NodeDetail
           node={selectedNode}
@@ -45,6 +51,7 @@ export function RelationshipDetailPanel({
           onFocusNode={onFocusNode}
           onFocusEdge={onFocusEdge}
           onOpenCharacter={onOpenCharacter}
+          onClose={onClose}
         />
       ) : (
         <div className="flex h-full min-h-[240px] items-center justify-center rounded-2xl bg-muted/20 p-6 text-center text-sm text-muted-foreground">
@@ -55,18 +62,44 @@ export function RelationshipDetailPanel({
   );
 }
 
+function CloseDetailButton({ onClose }: { onClose?: () => void }) {
+  if (!onClose) return null;
+  const label = uiI18n.t("graphCollapseDetails", { ns: "novelCharacterWorkspace" });
+  return (
+    <button
+      type="button"
+      onClick={onClose}
+      title={label}
+      aria-label={label}
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <X className="h-3.5 w-3.5" aria-hidden="true" />
+    </button>
+  );
+}
+
+function detailAvatarTone(character: RelationshipGraphNode["character"]): string {
+  if (isProtagonistCharacter(character)) return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300";
+  if (character.castRole === "antagonist" || character.castRole === "pressure_source") return "bg-orange-500/15 text-orange-700 dark:text-orange-300";
+  if (character.castRole === "ally" || character.castRole === "mentor") return "bg-sky-500/15 text-sky-700 dark:text-sky-300";
+  if (character.castRole === "love_interest") return "bg-rose-500/15 text-rose-700 dark:text-rose-300";
+  return "bg-background/80 text-foreground/80";
+}
+
 function NodeDetail({
   node,
   allEdges,
   onFocusNode,
   onFocusEdge,
   onOpenCharacter,
+  onClose,
 }: {
   node: RelationshipGraphNode;
   allEdges: RelationshipGraphEdge[];
   onFocusNode: (id: string) => void;
   onFocusEdge: (id: string) => void;
   onOpenCharacter?: (id: string) => void;
+  onClose?: () => void;
 }) {
   useUiTranslation("novelCharacterWorkspace");
   const { character } = node;
@@ -79,20 +112,36 @@ function NodeDetail({
         "space-y-2.5 rounded-2xl p-4",
         isProtagonist ? "bg-emerald-500/10" : "bg-muted/30",
       )}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <div className="break-words text-base font-semibold text-foreground">{character.name}</div>
-            <span className="inline-flex items-center rounded-full bg-background/80 px-2.5 py-0.5 text-[11px] font-medium text-foreground/85">
-              {castRoleLabel(character.castRole)}
-            </span>
-            {isProtagonist ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                <Sparkles className="h-3 w-3" />
-                {uiI18n.t("narrativeCore", { ns: "novelCharacterWorkspace" })}
-              </span>
-            ) : null}
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <div className={cn(
+              "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+              detailAvatarTone(character),
+            )}>
+              <CharacterSketchAvatar seed={character.id || character.name} gender={character.gender} className="h-8 w-8" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="break-words text-base font-semibold text-foreground">{character.name}</div>
+                <span className="inline-flex items-center rounded-full bg-background/80 px-2.5 py-0.5 text-[11px] font-medium text-foreground/85">
+                  {castRoleLabel(character.castRole)}
+                </span>
+                {isProtagonist ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                    <Sparkles className="h-3 w-3" />
+                    {uiI18n.t("narrativeCore", { ns: "novelCharacterWorkspace" })}
+                  </span>
+                ) : null}
+              </div>
+              {character.role ? (
+                <div className="text-xs leading-5 text-muted-foreground">{character.role}</div>
+              ) : null}
+            </div>
           </div>
-          {onOpenCharacter ? (
+          <CloseDetailButton onClose={onClose} />
+        </div>
+        {onOpenCharacter ? (
+          <div>
             <button
               type="button"
               onClick={() => onOpenCharacter(character.id)}
@@ -101,16 +150,19 @@ function NodeDetail({
               <span>{uiI18n.t("graphViewFullProfile", { ns: "novelCharacterWorkspace" })}</span>
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </button>
-          ) : null}
-        </div>
-        {character.role ? (
-          <div className="text-xs leading-5 text-muted-foreground">{character.role}</div>
+          </div>
         ) : null}
         <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
           <MiniStat icon={<UsersRound className="h-3.5 w-3.5" />} label={uiI18n.t("relationshipCount", { ns: "novelCharacterWorkspace" })} value={formatNumber(node.relationCount)} />
           <MiniStat icon={<GitBranch className="h-3.5 w-3.5" />} label={uiI18n.t("dynamicStages", { ns: "novelCharacterWorkspace" })} value={formatNumber(node.dynamicCount)} />
         </div>
       </div>
+
+      {!character.castRole ? (
+        <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-800 dark:text-amber-200">
+          {uiI18n.t("graphUnclassifiedRoleTip", { ns: "novelCharacterWorkspace" })}
+        </p>
+      ) : null}
 
       <div className="space-y-3">
         <DetailBlock title={uiI18n.t("currentGoal", { ns: "novelCharacterWorkspace" })} value={character.currentGoal} />
@@ -154,7 +206,12 @@ function NodeDetail({
             })}
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">{uiI18n.t("graphNoDirectRelations", { ns: "novelCharacterWorkspace" })}</p>
+          <div className="space-y-1.5">
+            <p className="text-xs text-muted-foreground">{uiI18n.t("graphNoDirectRelations", { ns: "novelCharacterWorkspace" })}</p>
+            <p className="rounded-xl bg-muted/30 px-3 py-2 text-xs leading-5 text-muted-foreground">
+              {uiI18n.t("graphNoDirectRelationsTip", { ns: "novelCharacterWorkspace" })}
+            </p>
+          </div>
         )}
       </div>
     </div>
@@ -164,9 +221,11 @@ function NodeDetail({
 function EdgeDetail({
   edge,
   onFocusNode,
+  onClose,
 }: {
   edge: RelationshipGraphEdge;
   onFocusNode: (id: string) => void;
+  onClose?: () => void;
 }) {
   useUiTranslation("novelCharacterWorkspace");
   const relation = edge.staticRelation;
@@ -178,14 +237,17 @@ function EdgeDetail({
   return (
     <div className="space-y-4">
       <div className="space-y-2.5 rounded-2xl bg-muted/30 p-4">
-        <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-foreground">
-          <button type="button" onClick={() => onFocusNode(edge.source)} className="rounded-md hover:text-primary hover:underline">
-            {sourceLabel}
-          </button>
-          <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-          <button type="button" onClick={() => onFocusNode(edge.target)} className="rounded-md hover:text-primary hover:underline">
-            {targetLabel}
-          </button>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-foreground">
+            <button type="button" onClick={() => onFocusNode(edge.source)} className="rounded-md hover:text-primary hover:underline">
+              {sourceLabel}
+            </button>
+            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+            <button type="button" onClick={() => onFocusNode(edge.target)} className="rounded-md hover:text-primary hover:underline">
+              {targetLabel}
+            </button>
+          </div>
+          <CloseDetailButton onClose={onClose} />
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">

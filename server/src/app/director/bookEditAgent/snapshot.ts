@@ -43,9 +43,12 @@ import {
   CONTRACT_FIELD_LABELS,
   VOLUME_FIELD_LABELS,
   WORLD_FIELD_LABELS,
+  buildPendingCharacterIndex,
   fingerprintBookEditProse,
   formatCharacterRelationBeforeSummary,
   formatWorldForceBeforeSummary,
+  isValidBookEditCastRole,
+  isValidBookEditGender,
 } from "./snapshotFormatters";
 
 export {
@@ -255,6 +258,9 @@ export async function loadBookEditSnapshot(
     name: character.name,
     fields: {
       role: character.role ?? "",
+      castRole: character.castRole ?? "",
+      gender: character.gender ?? "",
+      relationToProtagonist: character.relationToProtagonist ?? "",
       storyFunction: character.storyFunction ?? "",
       personality: character.personality ?? "",
       background: character.background ?? "",
@@ -521,7 +527,7 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
       isEn ? "Characters:" : "角色档案：",
       ...snapshot.characters.slice(0, 24).map(c => {
         const details = (Object.entries(c.fields) as Array<[BookEditCharacterField, string]>)
-          .filter(([k, v]) => Boolean(v.trim()) && ["role", "storyFunction", "personality", "outerGoal", "currentGoal", "secret", "moralLine", "voiceTexture"].includes(k))
+          .filter(([k, v]) => Boolean(v.trim()) && ["role", "castRole", "gender", "relationToProtagonist", "storyFunction", "personality", "outerGoal", "currentGoal", "secret", "moralLine", "voiceTexture"].includes(k))
           .map(([k, v]) => (isEn ? `${k}=${clip(v, 80)}` : `${CHARACTER_FIELD_LABELS[k]}：${clip(v, 80)}`))
           .join("｜");
         return `- [characterId=${c.id}] ${c.name}：${details}`;
@@ -658,6 +664,7 @@ export function resolveRawOutputToBookEditPlan(
   const operations: BookEditOperation[] = [];
   const rawMetaByOpId = new Map<string, RawOperationImpactMeta>();
   const impactMap = new Map<string, BookEditWrittenChapterImpact>();
+  const pendingCharacters = buildPendingCharacterIndex(raw.operations, snapshot.characters);
 
   for (const rawImpact of raw.writtenChapterImpacts) {
     const written = writtenById.get(rawImpact.chapterId);
@@ -725,6 +732,8 @@ export function resolveRawOutputToBookEditPlan(
       if (!target) continue;
       const before = target.fields[op.field] ?? "";
       const after = op.after.trim();
+      if (op.field === "castRole" && after && !isValidBookEditCastRole(after)) continue;
+      if (op.field === "gender" && after && !isValidBookEditGender(after)) continue;
       if (before.trim() === after) continue;
       operations.push({
         id,
@@ -867,14 +876,18 @@ export function resolveRawOutputToBookEditPlan(
     }
 
     if (op.targetType === "character_create") {
+      if (!pendingCharacters.acceptedOpIds.has(id)) continue;
       const name = cleanStr(op.name);
-      if (!name) continue;
-      if (snapshot.characters.some(c => c.name.trim() === name)) continue;
+      const castRole = op.castRole && isValidBookEditCastRole(op.castRole) ? op.castRole : undefined;
+      const gender = op.gender && isValidBookEditGender(op.gender) ? op.gender : undefined;
       operations.push({
         id,
         targetType: "character_create",
         name,
         role: cleanStr(op.role) || "配角",
+        ...(castRole ? { castRole } : {}),
+        ...(gender ? { gender } : {}),
+        relationToProtagonist: cleanStr(op.relationToProtagonist),
         storyFunction: cleanStr(op.storyFunction),
         personality: cleanStr(op.personality),
         background: cleanStr(op.background),
@@ -888,17 +901,27 @@ export function resolveRawOutputToBookEditPlan(
     }
 
     if (op.targetType === "character_relation") {
-      const sourceChar = charById.get(op.sourceCharacterId);
-      const targetChar = charById.get(op.targetCharacterId);
+      const sourceChar = pendingCharacters.resolveEndpoint(op.sourceCharacterId, charById);
+      const targetChar = pendingCharacters.resolveEndpoint(op.targetCharacterId, charById);
       if (!sourceChar || !targetChar || sourceChar.id === targetChar.id) continue;
-      const existingById = op.relationId ? relationById.get(op.relationId) : undefined;
-      const existingByPair = (snapshot.characterRelations ?? []).find(rel =>
-        (rel.sourceCharacterId === sourceChar.id && rel.targetCharacterId === targetChar.id)
-        || (rel.sourceCharacterId === targetChar.id && rel.targetCharacterId === sourceChar.id),
-      );
+      const hasPendingEndpoint = Boolean(sourceChar.pendingOpId || targetChar.pendingOpId);
+      const existingById = !hasPendingEndpoint && op.relationId ? relationById.get(op.relationId) : undefined;
+      const existingByPair = !hasPendingEndpoint
+        ? (snapshot.characterRelations ?? []).find(rel =>
+          (rel.sourceCharacterId === sourceChar.id && rel.targetCharacterId === targetChar.id)
+          || (rel.sourceCharacterId === targetChar.id && rel.targetCharacterId === sourceChar.id),
+        )
+        : undefined;
       const existing = existingById ?? existingByPair;
-      const action: "add" | "update" = existing ? "update" : op.action;
+      const action: "add" | "update" = hasPendingEndpoint ? "add" : (existing ? "update" : op.action);
       if (action === "update" && !existing) continue;
+      if (hasPendingEndpoint) {
+        const currentMeta = rawMetaByOpId.get(id) ?? {};
+        const mergedDeps = new Set<string>(currentMeta.dependsOn ?? []);
+        if (sourceChar.pendingOpId) mergedDeps.add(sourceChar.pendingOpId);
+        if (targetChar.pendingOpId) mergedDeps.add(targetChar.pendingOpId);
+        rawMetaByOpId.set(id, { ...currentMeta, dependsOn: [...mergedDeps] });
+      }
       const beforeParts = existing
         ? formatCharacterRelationBeforeSummary(existing)
         : undefined;

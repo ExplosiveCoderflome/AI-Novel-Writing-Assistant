@@ -10,6 +10,16 @@ import type {
 } from "@ai-novel/shared/types/director/bookEditAgent";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { Button } from "@/components/ui/button";
+import { castRoleLabel, genderLabel } from "@/pages/novels/components/characterWorkspace/presentation/labels.ts";
+import type { CharacterCastRole, CharacterGender } from "@ai-novel/shared/types/novel";
+
+function formatCharacterFieldPreviewValue(field: string, value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (field === "castRole") return castRoleLabel(trimmed as CharacterCastRole);
+  if (field === "gender") return genderLabel(trimmed as CharacterGender);
+  return value;
+}
 
 function scopeClassLabel(scopeClass: BookEditScopeClass): string {
   switch (scopeClass) {
@@ -180,7 +190,7 @@ export function BookEditPlanCard({
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => void;
   canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
 }) {
-  useUiTranslation(["directorNext", "interaction"]);
+  useUiTranslation(["directorNext", "interaction", "novelCharacterWorkspace"]);
   const appliedSet = useMemo(() => new Set(plan.appliedOperationIds), [plan.appliedOperationIds]);
   const operations = restrictToReplan && replanPlanId
     ? plan.operations.filter(op => op.targetType === "chapter_plan" && op.planId === replanPlanId)
@@ -491,6 +501,9 @@ export function BookEditPlanCard({
                         </div>
                       ) : op.targetType === "character_create" ? (
                         <div className="space-y-0.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5 text-foreground">
+                          {op.castRole ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldCastRole", { ns: "directorNext" })}</span>{castRoleLabel(op.castRole)}</p> : null}
+                          {op.gender ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldGender", { ns: "directorNext" })}</span>{genderLabel(op.gender)}</p> : null}
+                          {op.relationToProtagonist ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldRelationToProtagonist", { ns: "directorNext" })}</span>{op.relationToProtagonist}</p> : null}
                           {op.storyFunction ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldStoryFunction", { ns: "directorNext" })}</span>{op.storyFunction}</p> : null}
                           {op.personality ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldPersonality", { ns: "directorNext" })}</span>{op.personality}</p> : null}
                           {op.background ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldBackground", { ns: "directorNext" })}</span>{op.background}</p> : null}
@@ -603,11 +616,13 @@ export function BookEditPlanCard({
                         <div className="space-y-1.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">
                           {"before" in op && op.before ? (
                             <p className="whitespace-pre-wrap text-muted-foreground line-through decoration-muted-foreground/50">
-                              {op.before}
+                              {op.targetType === "character" ? formatCharacterFieldPreviewValue(op.field, op.before) : op.before}
                             </p>
                           ) : null}
                           {"after" in op && op.after ? (
-                            <p className="whitespace-pre-wrap text-foreground">{op.after}</p>
+                            <p className="whitespace-pre-wrap text-foreground">
+                              {op.targetType === "character" ? formatCharacterFieldPreviewValue(op.field, op.after) : op.after}
+                            </p>
                           ) : null}
                         </div>
                       )}

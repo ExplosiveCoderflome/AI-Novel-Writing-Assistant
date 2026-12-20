@@ -170,4 +170,7 @@ export default {
   "graphChapterTag": "Ch. {{order}}",
   "graphViewFullProfile": "View full profile",
   "graphClickHint": "Click any character or link to inspect details; drag cards to arrange",
+  "graphCollapseDetails": "Collapse details",
+  "graphNoDirectRelationsTip": "Describe how this character connects to the protagonist or other cast members in the Book Edit Assistant to add relationship links.",
+  "graphUnclassifiedRoleTip": "This character has no role category yet. Set it in their character profile or ask the Book Edit Assistant to classify them.",
 } as const;

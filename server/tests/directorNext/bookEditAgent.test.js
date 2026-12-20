@@ -1137,3 +1137,108 @@ test("an outline-bound book suggests only its next eligible chapter", () => {
   assert.equal(plan.suggestedActions[0].toChapter, 2);
   assert.equal(plan.suggestedActions[0].driver, "assisted");
 });
+
+test("character_create preserves castRole/gender/relationToProtagonist and links same-turn character_relation ops with dependsOn", () => {
+  const snapshot = sampleSnapshot();
+  const parsed = bookEditAgentOutputSchema.parse({
+    replyText: "已为新登场的易中海与贾张氏补充角色档案与核心关系线。",
+    planSummary: "新增两位角色并建立关系连线",
+    operations: [
+      {
+        targetType: "character_create",
+        clientOpKey: "new_yidaye",
+        name: "易中海",
+        role: "四合院一大爷",
+        castRole: "pressure_source",
+        gender: "male",
+        relationToProtagonist: "道德施压与利益绑定",
+        storyFunction: "用规矩和养老算计牵制主角",
+        personality: "表面公道，实则精于算计",
+        reason: "补齐四合院权力核心人物",
+      },
+      {
+        targetType: "character_create",
+        clientOpKey: "new_jiazhangshi",
+        name: "贾张氏",
+        role: "贾家老太太",
+        castRole: "foil",
+        gender: "female",
+        relationToProtagonist: "反复占便宜的邻里矛盾源",
+        storyFunction: "不断制造院内摩擦与道德绑架",
+        reason: "补齐院内日常冲突制造者",
+      },
+      {
+        targetType: "character_relation",
+        action: "add",
+        sourceCharacterId: "char-1",
+        targetCharacterId: "new_yidaye",
+        surfaceRelation: "院里长辈与小辈",
+        hiddenTension: "表面照顾，暗里算计养老",
+        dynamicLabel: "礼敬暗防",
+        reason: "建立主角与新角色的核心关系线",
+      },
+      {
+        targetType: "character_relation",
+        action: "add",
+        sourceCharacterId: "new:易中海",
+        targetCharacterId: "new_jiazhangshi",
+        surfaceRelation: "邻里照应",
+        hiddenTension: "互相利用维系院内话语权",
+        dynamicLabel: "利益默契",
+        reason: "建立两位新角色之间的联动关系",
+      },
+      {
+        targetType: "character",
+        characterId: "char-2",
+        field: "castRole",
+        after: "ally",
+        reason: "补充既有角色分类",
+      },
+      {
+        // Invalid enum value must be dropped cleanly
+        targetType: "character",
+        characterId: "char-2",
+        field: "castRole",
+        after: "invalid_role_value",
+        reason: "非法分类应被过滤",
+      },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  });
+
+  const plan = resolveRawOutputToBookEditPlan(parsed, snapshot, "turn-new-chars-rel");
+  assert.ok(plan);
+  assert.equal(plan.operations.length, 5);
+
+  const create1 = plan.operations[0];
+  assert.equal(create1.targetType, "character_create");
+  assert.equal(create1.castRole, "pressure_source");
+  assert.equal(create1.gender, "male");
+  assert.equal(create1.relationToProtagonist, "道德施压与利益绑定");
+
+  const create2 = plan.operations[1];
+  assert.equal(create2.targetType, "character_create");
+  assert.equal(create2.castRole, "foil");
+  assert.equal(create2.gender, "female");
+
+  const relExistingToNew = plan.operations[2];
+  assert.equal(relExistingToNew.targetType, "character_relation");
+  assert.equal(relExistingToNew.action, "add");
+  assert.equal(relExistingToNew.sourceCharacterId, "char-1");
+  assert.equal(relExistingToNew.targetCharacterId, `pending_char:${create1.id}`);
+  assert.equal(relExistingToNew.targetCharacterName, "易中海");
+  assert.deepEqual(relExistingToNew.dependsOn, [create1.id]);
+
+  const relNewToNew = plan.operations[3];
+  assert.equal(relNewToNew.targetType, "character_relation");
+  assert.equal(relNewToNew.action, "add");
+  assert.equal(relNewToNew.sourceCharacterId, `pending_char:${create1.id}`);
+  assert.equal(relNewToNew.targetCharacterId, `pending_char:${create2.id}`);
+  assert.deepEqual(relNewToNew.dependsOn, [create1.id, create2.id]);
+
+  const editCastRole = plan.operations[4];
+  assert.equal(editCastRole.targetType, "character");
+  assert.equal(editCastRole.field, "castRole");
+  assert.equal(editCastRole.after, "ally");
+});
