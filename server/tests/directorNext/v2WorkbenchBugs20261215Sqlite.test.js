@@ -32,9 +32,72 @@ const { CharacterDialogueService } = require("../../dist/services/novel/characte
 const { readChapterChangeReport, buildChapterChangeReport } = require("../../dist/app/director/workspace/chapterChangeReport");
 const { readDirectorBookHistory, buildDirectorBookHistory } = require("../../dist/app/director/workspace/bookHistory");
 const { seedBookWithVolumes } = require("./issue415VolumeFixture.cjs");
+const { NovelVolumeService } = require("../../dist/services/novel/volume/NovelVolumeService");
 
 test.after(async () => {
   await prisma.$disconnect();
+});
+
+test("restore rechecks confirmed targets after backup, before writing even an unrelated outline", async (t) => {
+  for (const field of ["content", "title", "lock", "outline", "structuredOutline", "volumes"]) {
+    await t.test(field, async () => {
+      const app = new DefaultNovelApplicationServices();
+      const { novel, chapters } = await seedBookWithVolumes("backup-race-" + field);
+      const novelId = novel.id;
+      const where = { id: chapters[0].id };
+      const volumes = new NovelVolumeService();
+      const readVolumes = () => volumes.getVolumes(novelId, { hydrateCanonical: false });
+      const snap = await app.createNovelSnapshot(novelId, "manual", "base");
+      const store = new ManualChapterStore();
+      await store.updateChapter(novelId, where.id, { content: "预览中的正文。" });
+      await prisma.novel.update({
+        where: { id: novelId }, data: { outline: "预览中的大纲", structuredOutline: "预览中的结构" },
+      });
+      const options = { preserveManualLocked: true, restoreVolumePlan: field === "volumes" };
+      const { confirmationManifest } = await app.previewRestoreFromSnapshot(novelId, snap.id, options);
+      assert.equal(confirmationManifest.targets[0].chapterId, where.id);
+      assert.equal(confirmationManifest.plannedVolumePlanApply, options.restoreVolumePlan);
+      const original = app.createNovelSnapshot.bind(app);
+      let backupId;
+      app.createNovelSnapshot = async (...args) => {
+        if (field === "volumes") {
+          const doc = await readVolumes();
+          doc.volumes[0].title = "并发修改卷名";
+          await volumes.updateVolumes(novelId, { volumes: doc.volumes, syncToChapterExecution: false });
+        } else if (field === "outline" || field === "structuredOutline") {
+          await prisma.novel.update({ where: { id: novelId }, data: { [field]: "另一个窗口的新大纲" } });
+        } else if (field === "lock") {
+          await prisma.chapter.update({ where, data: { authorProvenance: "human_locked" } });
+        } else {
+          await store.updateChapter(novelId, where.id, { [field]: "另一个窗口的新稿" });
+        }
+        const backup = await original(...args);
+        backupId = backup.id;
+        return backup;
+      };
+      const restore = () => app.restoreFromSnapshot(novelId, snap.id, {
+        ...options, requireConfirmationManifest: true, confirmationManifest,
+      });
+      await assert.rejects(restore, (error) => {
+        assert.equal(error.statusCode, 409);
+        assert.equal(error.details.code, "SNAPSHOT_RESTORE_PREVIEW_STALE");
+        assert.ok(error.details.driftDetails.length > 0);
+        assert.ok(error.details.latestPreview.confirmationManifest.previewId);
+        return true;
+      });
+      assert.ok(backupId);
+      const current = await prisma.chapter.findUniqueOrThrow({ where });
+      assert.equal(current.content, field === "content" ? "另一个窗口的新稿" : "预览中的正文。");
+      assert.equal((await app.getChapterSnapshot(novelId, where.id, backupId)).content, current.content);
+      if (field === "title") assert.equal(current.title, "另一个窗口的新稿");
+      if (field === "lock") assert.equal(current.authorProvenance, "human_locked");
+      const book = await prisma.novel.findUniqueOrThrow({ where: { id: novelId } });
+      assert.equal(book.outline, field === "outline" ? "另一个窗口的新大纲" : "预览中的大纲");
+      assert.equal(book.structuredOutline, field === "structuredOutline" ? "另一个窗口的新大纲" : "预览中的结构");
+      if (field === "volumes") assert.equal((await readVolumes()).volumes[0].title, "并发修改卷名");
+      await assert.rejects(restore, (error) => error.details?.code === "SNAPSHOT_RESTORE_MANIFEST_REPLAYED");
+    });
+  }
 });
 
 test("BUG-01: snapshot restore enforces preview confirmation manifest across all 5 timing scenarios, option drifts, and replays", async () => {

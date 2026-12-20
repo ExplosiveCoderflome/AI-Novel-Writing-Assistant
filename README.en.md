@@ -62,6 +62,7 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 #### Fixes
 
+- If another window saves changes to a chapter, outline, or volume plan while you restore a version, the new work is kept and you can review the differences again.
 - Desktop backups now check file counts and sizes and verify the archive before replacing an existing backup.
 - Long short-story revisions now use the amount of text being changed to set the output allowance. An automatic request can retry once with a higher limit when the model reports truncation.
 - Chapter updates now distinguish pending work from completed work. Confirming a character after a manual edit keeps a paused Director run paused.
