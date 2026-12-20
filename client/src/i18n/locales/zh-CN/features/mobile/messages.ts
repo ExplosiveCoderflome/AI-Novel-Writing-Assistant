@@ -2,6 +2,8 @@ export default {
   "chapterOrderWithTitle": "第 {{order}} 章 · {{title}}",
   "characterCount": "{{length}} 字",
   "manuscriptPendingGeneration": "正文待生成",
+  "revisionReadOnly": "导入的原稿在手机上只读。请在电脑端打开「原稿修订」修改正文。",
+  "revisionLocalDraft": "展开本机未保存的草稿，可复制到原稿修订工作区",
   "unsavedLocalDraftNotice": "本机有未保存的正文修改，可点“小改正文”继续编辑。",
   "localDraftSaveFailed": "本机草稿保存失败，请保持页面打开并保存正文。",
   "savedManuscriptChanged": "已保存正文发生变化，请核对修改后载入新正文。",

@@ -62,6 +62,7 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 #### Fixes
 
+- Older books now show the correct Director tasks on mobile. You can read imported manuscripts and copy unsaved drafts on your phone. Use Manuscript Revision on your computer to edit the text.
 - Character suggestions now follow the active manuscript order. Archived and inactive chapters no longer cause suggestions to expire early or appear in dialogue when the chapter list fails to load.
 - If another window saves changes to a chapter, outline, or volume plan while you restore a version, the new work is kept and you can review the differences again.
 - Desktop backups now check file counts and sizes and verify the archive before replacing an existing backup.

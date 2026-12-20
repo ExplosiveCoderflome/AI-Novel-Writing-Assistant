@@ -14,6 +14,7 @@ import type {
   NovelWritingMode,
 } from "@ai-novel/shared/types/novel";
 import { prisma } from "../../../../db/prisma";
+import { resolveCatalogDirectorVersions } from "./resolveCatalogDirectorVersions";
 import { directorSourceRoute } from "../../../../modules/novel/director-routing";
 import { toImageAsset } from "../../../image/imageGenerationMappers";
 import { readNovelBookProgress } from "./NovelBookProgressQuery";
@@ -144,11 +145,7 @@ export async function readNovelHomeOverview(): Promise<HomeOverviewResponse> {
   }
 
   const allIds = rows.map((row) => row.id);
-  const unresolvedDirectorIds = rows
-    .filter((row) => row.narrativeForm !== "short_story" && !row.directorVersion)
-    .map((row) => row.id);
-
-  const [manuscriptProjects, inferredV2Runs] = await Promise.all([
+  const [manuscriptProjects, directorVersions] = await Promise.all([
     prisma.manuscriptProject.findMany({
       where: { novelId: { in: allIds } },
       select: {
@@ -156,30 +153,15 @@ export async function readNovelHomeOverview(): Promise<HomeOverviewResponse> {
         _count: { select: { units: { where: { status: "active" } } } },
       },
     }),
-    unresolvedDirectorIds.length > 0
-      ? prisma.directorNextRun.findMany({
-        where: { novelId: { in: unresolvedDirectorIds } },
-        distinct: ["novelId"],
-        select: { novelId: true },
-      })
-      : Promise.resolve([]),
+    resolveCatalogDirectorVersions(rows),
   ]);
 
   const manuscriptByNovelId = new Map(manuscriptProjects.map((project) => [project.novelId, project._count.units]));
-  const inferredV2Set = new Set(inferredV2Runs.map((run) => run.novelId));
 
   const resolvedMeta = rows.map((row) => {
     const hasManuscript = manuscriptByNovelId.has(row.id);
     const isShortStory = row.narrativeForm === "short_story";
-    const resolvedDirectorVersion: "v1" | "v2" | undefined = isShortStory
-      ? undefined
-      : row.directorVersion === "v2"
-        ? "v2"
-        : row.directorVersion === "v1"
-          ? "v1"
-          : inferredV2Set.has(row.id)
-            ? "v2"
-            : "v1";
+    const resolvedDirectorVersion = directorVersions.get(row.id);
     const workspaceSourceRoute = hasManuscript
       ? `/novels/${encodeURIComponent(row.id)}/revision`
       : isShortStory

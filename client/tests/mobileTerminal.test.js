@@ -24,10 +24,10 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {MobileTerminal} from './src/mobile/terminal';
 import {queryKeys} from './src/api/queryKeys';
 import {previewView} from './src/pages/directorNext/preview';
-export function render(path, mode='running', legacyProjection=null) {
+export function render(path, mode='running', legacyProjection=null,canEditChapters=true) {
  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
  const chapter={id:'chapter',novelId:'book',order:1,title:'第一章',content:'已保存的正文。',updatedAt:'2026-11-09T00:00:00Z'};
- const catalog={id:'book',title:'测试小说',directorVersion:legacyProjection?'v1':'v2',estimatedChapterCount:10,writtenChapterCount:1,chapters:[{id:'chapter',order:1,title:'第一章',hasContent:true,updatedAt:'2026-11-09T00:00:00Z'}]};
+ const catalog={canEditChapters,id:'book',title:'测试小说',directorVersion:legacyProjection?'v1':'v2',estimatedChapterCount:10,writtenChapterCount:1,chapters:[{id:'chapter',order:1,title:'第一章',hasContent:true,updatedAt:'2026-11-09T00:00:00Z'}]};
  client.setQueryData(['mobileShelf',1,''],{data:{items:[{id:'book',title:'测试小说',directorVersion:catalog.directorVersion,estimatedChapterCount:10,_count:{chapters:1},bookProgress:{writtenChapters:1,targetChapters:10}}],total:1,totalPages:1}});
  client.setQueryData(['mobileNovelCatalog','book'],{data:catalog});
  client.setQueryData(['mobileChapter','book','chapter'],{data:chapter});
@@ -77,6 +77,13 @@ test("mobile shelf and chapter expose progress, reading, navigation and small ed
   assert.match(html, /暂停任务/);
   assert.doesNotMatch(html, /导出|批量拆章|配置连接|API Key|角色表单/);
   assert.match(render("/settings/models"), /请在电脑端打开此工具/);
+});
+
+test("imported manuscripts remain readable without editing or director controls", () => {
+  const html = render("/novels/book/edit", "running", null, false);
+  assert.match(html, /已保存的正文/);
+  assert.match(html, /只读.*电脑端.*原稿修订/);
+  assert.doesNotMatch(html, /小改正文|本书任务|暂停任务/);
 });
 
 test("mobile recovery stays on the novel and running records only navigate", () => {
@@ -228,6 +235,16 @@ export async function runInteractiveMobileTest(apiMock: {
     await waitForRender("保存冲突");
     const textAfterFailedSave = rootEl.textContent ?? "";
 
+    const catalogKey = ["mobileNovelCatalog", "long-book"];
+    const editable = client.getQueryData(catalogKey) as any;
+    await act(async () => {
+      client.setQueryData(catalogKey, { ...editable, data: { ...editable.data, canEditChapters: false } });
+    });
+    await waitForRender("展开本机未保存的草稿");
+    const readOnlyText = rootEl.textContent ?? "";
+    await act(async () => { client.setQueryData(catalogKey, editable); });
+    await waitForRender("保存正文");
+
     // Now succeed save
     apiMock.failNextSave = false;
     const saveBtnOk = Array.from(rootEl.querySelectorAll("button")).find((btn) => btn.textContent?.includes("保存正文"));
@@ -255,6 +272,7 @@ export async function runInteractiveMobileTest(apiMock: {
       afterPrevText,
       savedCh2Scroll,
       restoredCh2Scroll,
+      readOnlyText,
       textAfterFailedSave,
       textAfterSuccessSave,
       textWhileOffline,
@@ -309,6 +327,7 @@ export async function getNovelChapterCatalog(id: string) {
     data: {
       id,
       title: "二十章长篇样书",
+      canEditChapters: true,
       directorVersion: "v2",
       estimatedChapterCount: 20,
       writtenChapterCount: chapters.filter((c: any) => c.hasContent).length,
@@ -419,6 +438,9 @@ export async function getDirectorSummary(novelId: string) {
     // Failed save shows error and NEVER claims 正文已保存
     assert.match(result.textAfterFailedSave, /保存冲突/);
     assert.doesNotMatch(result.textAfterFailedSave, /正文已保存/);
+
+    assert.match(result.readOnlyText, /第二章已修改正文/);
+    assert.doesNotMatch(result.readOnlyText, /小改正文|保存正文|本书任务/);
 
     // Successful save passes optimistic baseline and displays 正文已保存 without ever loading ch-3
     const saveCall = result.allCalls.filter((c) => c.kind === "updateNovelChapter").at(-1);
