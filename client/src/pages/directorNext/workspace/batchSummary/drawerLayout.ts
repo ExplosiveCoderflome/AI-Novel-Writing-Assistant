@@ -92,6 +92,8 @@ export interface SideBySideDrawerGeometry {
   bookEditWidth: number;
   stageSummaryWidth: number;
   stageSummaryRightOffset: number;
+  topOffset?: number;
+  bottomOffset?: number;
 }
 
 export interface MutableDrawerElementLike {
@@ -99,6 +101,8 @@ export interface MutableDrawerElementLike {
     width: string;
     transform: string;
     transition: string;
+    top?: string;
+    bottom?: string;
   };
 }
 
@@ -161,10 +165,22 @@ export function applySideBySideDrawerElementStyles(
     stageSummaryEl?: MutableDrawerElementLike | null;
   },
 ): void {
+  const nextTop = typeof geometry.topOffset === "number"
+    ? `${Math.max(0, Math.round(geometry.topOffset))}px`
+    : null;
+  const nextBottom = typeof geometry.bottomOffset === "number"
+    ? `${Math.max(0, Math.round(geometry.bottomOffset))}px`
+    : null;
   if (elements.bookEditEl) {
     const nextWidth = `min(100vw, ${geometry.bookEditWidth}px)`;
     if (elements.bookEditEl.style.width !== nextWidth) {
       elements.bookEditEl.style.width = nextWidth;
+    }
+    if (nextTop !== null && elements.bookEditEl.style.top !== nextTop) {
+      elements.bookEditEl.style.top = nextTop;
+    }
+    if (nextBottom !== null && elements.bookEditEl.style.bottom !== nextBottom) {
+      elements.bookEditEl.style.bottom = nextBottom;
     }
   }
   if (elements.stageSummaryEl) {
@@ -177,6 +193,12 @@ export function applySideBySideDrawerElementStyles(
     }
     if (elements.stageSummaryEl.style.transform !== nextTransform) {
       elements.stageSummaryEl.style.transform = nextTransform;
+    }
+    if (nextTop !== null && elements.stageSummaryEl.style.top !== nextTop) {
+      elements.stageSummaryEl.style.top = nextTop;
+    }
+    if (nextBottom !== null && elements.stageSummaryEl.style.bottom !== nextBottom) {
+      elements.stageSummaryEl.style.bottom = nextBottom;
     }
   }
 }

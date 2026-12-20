@@ -15,7 +15,7 @@
 
 `ChapterArtifactRecoveryService` → 本模块 → 角色持久层；确认接口由 `app/director/services` 组合到 V2 HTTP 依赖端口。本模块不依赖 V2 内核的命令、调度或投影，领域层不引入数据库依赖。
 
-半自动等待以 `CharacterCandidateReviewRequiredError` 返回，资源同步保留 `characterReviewId`；正文作业设置 `pendingManualRecovery` 与 `pendingCharacterReviewId`。确认接口只保存选择，`resumeBusiness` 核验已确认和正文哈希后才允许显式恢复。后台轮询不得清除等待状态。
+半自动等待以 `CharacterCandidateReviewRequiredError` 返回，资源同步保留 `characterReviewId`。正文作业设置 `pendingManualRecovery` 与 `pendingCharacterReviewId`，由 `resumeBusiness` 核验已确认和正文哈希后才允许显式恢复。后台轮询不得清除等待状态。运行处于 `paused`、`waiting_gate` 或 `completed` 时，确认提交后只可续跑因同一评审挂起、仍匹配当前正文的手动改稿任务 `chapter.manualSync`。复用原修订与缓存抽取，不恢复导演或重新生成正文。
 
 ## 不变量
 

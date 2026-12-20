@@ -29,6 +29,7 @@ interface DirectorPanelProps {
   reviewVersion?:number;
   renderPlanEditor?: PanelPlanEditorRenderer;
   proseApproval?:import("./DirectorGate").ChapterProseApproval;
+  batchProseApproval?:Omit<import("./DirectorGate").BatchProseApproval, "nextRange" | "blockedByCharacters">;
 }
 
 function formatEvent(event: DirectorTimelineEvent): string {
@@ -61,7 +62,7 @@ export function resolveReplanNavigation(view: DashboardView | null | undefined, 
   };
 }
 
-export default function DirectorPanel({ view, novelId, timeline = [], preview = false, startForm, reviewTarget, reviewReady = false, reviewCanRegenerate = false, reviewRunId, reviewVersion, renderPlanEditor, proseApproval, outlineBound = false }: DirectorPanelProps) {
+export default function DirectorPanel({ view, novelId, timeline = [], preview = false, startForm, reviewTarget, reviewReady = false, reviewCanRegenerate = false, reviewRunId, reviewVersion, renderPlanEditor, proseApproval, batchProseApproval, outlineBound = false }: DirectorPanelProps) {
   useUiTranslation("directorNext");
   const candidates = useDirectorCharacterCandidates(view.runId, !preview);
   const candidatePage = candidates.data?.data;
@@ -122,6 +123,7 @@ export default function DirectorPanel({ view, novelId, timeline = [], preview = 
         {view.mode === "paused" && view.unknownClaims && <UnknownClaimsRecovery key={`${view.runId}:${view.sourceTrace.controlVersion}:${view.unknownClaims.chapterId}`}
           claims={view.unknownClaims} runId={view.runId} novelId={novelId} expectedVersion={view.sourceTrace.controlVersion} disabled={preview || reviewingCharacters}/>}
         {!preview && view.mode === "waiting_gate" && (reviewingCurrentGate || recoveringReview) && <DirectorGate key={`${view.runId}:${view.sourceTrace.controlVersion}`} runId={view.runId} novelId={novelId} expectedVersion={view.sourceTrace.controlVersion} reviewType={reviewAction?.id.slice("review:".length)} canConfirm={Boolean(reviewingCurrentGate)} proseApproval={proseApproval}
+          batchProseApproval={batchProseApproval ? {...batchProseApproval, nextRange: view.nextLaunchRange, blockedByCharacters: reviewingCharacters} : undefined}
           renderPlanEditor={renderPlanEditor && (input => renderPlanEditor(input, view.nextLaunchRange))}/>}
         {!outlineBound && driveSwitch?.toDriver && <DirectorDriveSwitch runId={view.runId} novelId={novelId} expectedVersion={view.sourceTrace.controlVersion} toDriver={driveSwitch.toDriver} label={driveSwitch.label} disabled={preview}/>}
         {launchForm}

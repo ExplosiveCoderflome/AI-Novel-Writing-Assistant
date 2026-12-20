@@ -4,12 +4,13 @@ import { useState } from "react";
 import type { ChapterEditorCandidate, ChapterEditorWorkspaceResponse } from "@ai-novel/shared/types/novel";
 import type { ChapterEditorDiffChange } from "@ai-novel/shared/types/chapterEditor/document";
 import type { NovelHumanStyleFeedbackSummary } from "@ai-novel/shared/types/styleEngine";
-import { BookMarked, PanelRightClose } from "lucide-react";
+import { BookMarked, Loader2, PanelRightClose } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BookFeedbackRulesDrawer } from "@/pages/directorNext/workspace/editing/BookFeedbackRulesDrawer";
 import type { ChapterEditorSessionState } from "./chapterEditorTypes";
 import { ChapterEditorActions, type ChapterEditorActionsProps } from "./assistant";
 import FocusedReviewPanel, { type FocusedReviewResult } from "./assistant/FocusedReviewPanel";
+import { CandidateLoadingState } from "./CandidateLoadingState";
 
 interface ChapterEditorDirectorPanelProps extends ChapterEditorActionsProps {
   workspace: ChapterEditorWorkspaceResponse | null;
@@ -56,11 +57,16 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
   return (
     <div className="flex min-h-0 flex-col overflow-hidden bg-muted/10 xl:h-full">
       <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/50 px-3.5">
-        <div className="text-xs font-medium text-foreground">{uiI18n.t("aiRevisionAndContinuation", {ns: "chapterEditor"})}</div>
+        <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+          <span>{uiI18n.t("aiRevisionAndContinuation", {ns: "chapterEditor"})}</span>
+          {session.status === "loading" ? (
+            <Loader2 className="size-3.5 text-primary motion-safe:animate-spin" aria-hidden="true" />
+          ) : null}
+        </div>
         <div className="flex items-center gap-1.5">
           {!isIdle ? <>
-            <Button size="sm" variant={session.viewMode === "block" ? "secondary" : "ghost"} className="h-7 px-2 text-xs" onClick={() => onChangeViewMode("block")}>{uiI18n.t("paragraphComparison", {ns: "chapterEditor"})}</Button>
-            <Button size="sm" variant={session.viewMode === "inline" ? "secondary" : "ghost"} className="h-7 px-2 text-xs" onClick={() => onChangeViewMode("inline")}>{uiI18n.t("detailMarkers", {ns: "chapterEditor"})}</Button>
+            <Button size="sm" variant={session.viewMode === "block" ? "secondary" : "ghost"} className="h-7 px-2 text-xs" disabled={session.status === "loading"} onClick={() => onChangeViewMode("block")}>{uiI18n.t("paragraphComparison", {ns: "chapterEditor"})}</Button>
+            <Button size="sm" variant={session.viewMode === "inline" ? "secondary" : "ghost"} className="h-7 px-2 text-xs" disabled={session.status === "loading"} onClick={() => onChangeViewMode("inline")}>{uiI18n.t("detailMarkers", {ns: "chapterEditor"})}</Button>
           </> : null}
           {props.onCollapse ? (
             <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-foreground" title={uiI18n.t("collapseRightPanel", {ns: "chapterEditor"})} onClick={props.onCollapse}>
@@ -107,7 +113,7 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
           ) : null}
         </> : null}
         {session.status === "loading" ? (
-          <div className="rounded-2xl border border-dashed border-border/70 bg-muted/10 p-4 text-sm text-muted-foreground">{uiI18n.t("generatingCandidatesWithContext", {ns: "chapterEditor"})}</div>
+          <CandidateLoadingState description={uiI18n.t("generatingCandidatesWithContext", {ns: "chapterEditor"})} />
         ) : null}
 
         {session.status === "error" ? (

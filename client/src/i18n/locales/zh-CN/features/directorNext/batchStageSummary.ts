@@ -92,6 +92,9 @@ const batchStageSummary = {
   categoryPacingHook: "节奏与钩子",
   loadFailed: "读取阶段复盘失败，请稍后重试。",
   settingsSaveFailed: "保存自动复盘开关失败，请重试。",
+  tabFollowUps: "待处理建议 ({{count}})",
+  tabChapterDetails: "逐章核对 ({{count}})",
+  moreTriageOptions: "更多处理状态",
 } as const;
 
 export default batchStageSummary;

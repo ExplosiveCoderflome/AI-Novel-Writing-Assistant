@@ -145,4 +145,9 @@ export default {
   "bookEditQueueCancelFailed": "取消排队失败，请重试。",
   "bookEditFocusLabel": "当前聚焦：{{label}}",
   "bookEditClearFocus": "取消当前聚焦上下文",
+  "bookEditLoadEarlierTurns": "显示更早的对话（还有 {{count}} 轮）",
+  "bookEditScrollToBottom": "回到底部",
+  "bookEditAppliedPlanCollapsedSummary": "已应用 {{count}} 项修改",
+  "bookEditExpandPlanDetails": "展开详情",
+  "bookEditCollapsePlanDetails": "收起详情",
 } as const;

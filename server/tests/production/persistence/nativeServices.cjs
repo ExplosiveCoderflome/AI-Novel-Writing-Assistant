@@ -28,6 +28,8 @@ function resources() {
   });
   const canonical = native('services/novel/state/CanonicalStateService.ts', {
     '@ai-novel/shared/characters': fromServer('@ai-novel/shared/characters'),
+    '@ai-novel/shared/types/bookContractRedLines': fromServer('@ai-novel/shared/types/bookContractRedLines'),
+    './chapterRedLines': fromServer('./dist/services/novel/state/chapterRedLines'),
     '../../../db/prisma': { prisma: {} }, '../characterResource/CharacterResourceLedgerService': ledger,
     '../characters/forwardAdjustments/chapterFields': fromServer('./dist/services/novel/characters/forwardAdjustments/chapterFields'),
   });

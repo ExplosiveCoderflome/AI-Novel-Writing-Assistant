@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Clock, Compass, ExternalLink, FileEdit, Link2, Pause, Play, ShieldCheck, UserPen } from "lucide-react";
 import type {
   BookEditOperation,
@@ -156,12 +156,13 @@ function operationHeading(op: BookEditOperation): { badge: string; title: string
   }
 }
 
-export function BookEditPlanCard({
+export const BookEditPlanCard = memo(function BookEditPlanCard({
   turnId,
   plan,
   editBlockedReason,
   replanPlanId,
   restrictToReplan,
+  defaultCollapsedWhenApplied = false,
   applying,
   preparingProseReview,
   runningSuggestedAction,
@@ -176,6 +177,7 @@ export function BookEditPlanCard({
   editBlockedReason: string | null;
   replanPlanId?: string;
   restrictToReplan?: boolean;
+  defaultCollapsedWhenApplied?: boolean;
   applying: boolean;
   preparingProseReview?: boolean;
   runningSuggestedAction?: boolean;
@@ -215,9 +217,15 @@ export function BookEditPlanCard({
   const hasSources = inspectedSources.length > 0;
   const hasPreserved = preservedSummary.length > 0;
   const hasSuggestedActions = suggestedActions.length > 0;
-  if (!hasOperations && !hasImpacts && !hasSources && !hasSuggestedActions && !hasPreserved) return null;
-
   const selectableOps = operations.filter(op => !appliedSet.has(op.id));
+  const canDefaultCollapse = Boolean(
+    defaultCollapsedWhenApplied
+    && hasOperations
+    && selectableOps.length === 0
+    && !hasImpacts
+    && !hasSuggestedActions,
+  );
+  const [appliedCardExpanded, setAppliedCardExpanded] = useState(false);
   const isGuidedProsePrimary = hasImpacts && (
     !hasOperations
     || operations.every(op => op.targetType === "steering_directive")
@@ -245,6 +253,7 @@ export function BookEditPlanCard({
       .sort()
       .join("|");
   }, [selectionDependencyGaps]);
+  if (!hasOperations && !hasImpacts && !hasSources && !hasSuggestedActions && !hasPreserved) return null;
   const confirmMissingDeps = Boolean(currentGapSignature) && confirmedGapSignature === currentGapSignature;
   const hasBlockedStructuralSelection = Boolean(editBlockedReason) && checkedOps.some(op =>
     op.targetType !== "steering_directive" && (op.targetType !== "chapter_plan" || op.planId !== replanPlanId),
@@ -278,8 +287,44 @@ export function BookEditPlanCard({
     });
   }
 
+  if (canDefaultCollapse && !appliedCardExpanded) {
+    return (
+      <div className="mt-2.5">
+        <button
+          type="button"
+          onClick={() => setAppliedCardExpanded(true)}
+          className="flex w-full items-center justify-between gap-2 rounded-lg bg-muted/35 px-3.5 py-2 text-left text-xs transition-colors hover:bg-muted/55"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+              <Check className="size-3" aria-hidden="true" />
+              {uiI18n.t("bookEditAppliedPlanCollapsedSummary", { ns: "directorNext", count: operations.length })}
+            </span>
+            <span className="truncate text-muted-foreground">{plan.summary}</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-muted-foreground">
+            {uiI18n.t("bookEditExpandPlanDetails", { ns: "directorNext" })}
+            <ChevronRight className="size-3.5" aria-hidden="true" />
+          </span>
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="mt-3 space-y-3">
+      {canDefaultCollapse ? (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setAppliedCardExpanded(false)}
+            className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          >
+            <ChevronDown className="size-3.5" aria-hidden="true" />
+            {uiI18n.t("bookEditCollapsePlanDetails", { ns: "directorNext" })}
+          </button>
+        </div>
+      ) : null}
       {hasSources ? (
         <section className="rounded-lg bg-muted/30 px-3.5 py-2 text-xs">
           <button
@@ -872,4 +917,4 @@ export function BookEditPlanCard({
       ) : null}
     </div>
   );
-}
+});

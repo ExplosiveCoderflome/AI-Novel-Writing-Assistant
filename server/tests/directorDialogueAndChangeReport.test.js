@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { hashProductionContent, ARTIFACT_CONSUMERS } = require("../dist/modules/production");
 
 const {
   evaluateDialogueInfluenceScope,
@@ -76,7 +77,6 @@ test("evaluateDialogueInfluenceScope rejects passed chapter window and reports o
 
 test("buildChapterChangeReport projects applied dialogue influences and honestly marks stale manual edits", () => {
   const content = "林晚把茶盏轻轻放回桌面，没有当场拆穿他的谎言，只顺口问起了城东旧宅的钥匙。";
-  const contentHash = buildChapterArtifactContentHash(content);
   const now = new Date("2026-12-12T10:00:00.000Z");
 
   const synced = buildChapterChangeReport({
@@ -102,7 +102,7 @@ test("buildChapterChangeReport projects applied dialogue influences and honestly
       foreshadowStates: [],
     },
     checkpoints: [
-      { contentHash, artifactType: "production_kernel@1:reconcile", status: "succeeded", sourceStage: "reconcile" },
+      ...ARTIFACT_CONSUMERS.map(step => ({ contentHash: hashProductionContent(content), artifactType: "production_kernel@1:" + step, status: "succeeded", sourceStage: "reconcile" })),
     ],
     payoffItems: [
       {
@@ -162,7 +162,7 @@ test("buildChapterChangeReport projects applied dialogue influences and honestly
       foreshadowStates: [],
     },
     checkpoints: [
-      { contentHash, artifactType: "production_kernel@1:reconcile", status: "succeeded", sourceStage: "reconcile" },
+      ...ARTIFACT_CONSUMERS.map(step => ({ contentHash: hashProductionContent(content), artifactType: "production_kernel@1:" + step, status: "succeeded", sourceStage: "reconcile" })),
     ],
     payoffItems: [],
     resourceItems: [],
@@ -187,6 +187,39 @@ test("buildChapterChangeReport projects applied dialogue influences and honestly
   assert.equal(staleAfterManualEdit.syncStatus, "partial");
   assert.equal(staleAfterManualEdit.dialogueInfluences[0].appliedInThisChapter, false);
   assert.deepEqual(staleAfterManualEdit.dialogueInfluences[0].evidenceQuotes, []);
+});
+
+test("kernel sync checks exact prose and separates extraction, writes and timeline failures", () => {
+  const content = "  旧巷里，\n灯还亮着。";
+  const row = (step, status = "succeeded", prose = content) => ({
+    contentHash: hashProductionContent(prose), artifactType: "production_kernel@1:" + step, status, sourceStage: "reconcile",
+  });
+  const report = (...checkpoints) => buildChapterChangeReport({
+    novelId: "novel-1", chapter: { id: "ch", order: 1, title: "旧巷", content, updatedAt: new Date() },
+    summaryText: null, snapshot: null, checkpoints, payoffItems: [], resourceItems: [], dialogueInfluences: [],
+  });
+  const writes = ARTIFACT_CONSUMERS.map(step => row(step));
+  assert.equal(report(row("summary_facts")).syncStatus, "partial");
+  assert.equal(report(...writes.slice(1), row("summary_facts", "succeeded", "旧稿")).syncStatus, "partial");
+  assert.equal(report(...writes, row("payoff_full_reconcile")).syncStatus, "partial");
+  assert.equal(report(...writes, row("payoff_full_reconcile"), row("payoff_full_commit")).syncStatus, "complete");
+  const missingTimeline = report(...writes, row("timeline_extraction"));
+  assert.equal(missingTimeline.syncStatus, "partial");
+  assert.deepEqual(missingTimeline.retrySync.retryableSteps, ["timeline_sync"]);
+  assert.equal(report(...writes, row("timeline_extraction"), row("timeline_boundary")).syncStatus, "complete");
+  const synced = report(...writes, row("timeline_boundary"), row("prepare:model:ignored", "running"));
+  assert.equal(synced.syncStatus, "complete");
+  assert.equal(synced.evidenceFreshness.syncedContentHash, buildChapterArtifactContentHash(content));
+  assert.equal(report(row("extraction"), row("payoff_full_reconcile")).syncStatus, "partial");
+  assert.equal(report(row("summary_facts", "succeeded", content.trim())).syncStatus, "partial");
+  assert.equal(report(row("state_snapshot", "running")).syncStatus, "syncing");
+  for (const step of [...ARTIFACT_CONSUMERS, "payoff_full_commit"]) {
+    const failure = report(row(step, "failed"));
+    assert.deepEqual(failure.retrySync.retryableSteps, ["artifact_sync"]);
+    assert.equal(failure.syncSteps.find(s => s.key === "artifact_sync").status, "failed");
+  }
+  assert.equal(report(...writes, row("timeline_extraction", "running")).syncStatus, "syncing");
+  assert.deepEqual(report(...writes, row("timeline_extraction"), row("timeline_boundary", "failed")).retrySync.retryableSteps, ["timeline_sync"]);
 });
 
 test("buildChapterChangeReport handles pending/superseded checkpoints and cross-chapter setup foreshadows", () => {
@@ -214,7 +247,7 @@ test("buildChapterChangeReport handles pending/superseded checkpoints and cross-
     summaryText: "翻查旧账",
     snapshot: null,
     checkpoints: [
-      { contentHash, artifactType: "production_kernel@1:reconcile", status: "superseded", sourceStage: "reconcile" },
+      { contentHash: hashProductionContent(content), artifactType: "production_kernel@1:state_snapshot", status: "superseded", sourceStage: "reconcile" },
     ],
     payoffItems: [
       {
@@ -253,4 +286,119 @@ test("buildChapterChangeReport handles pending/superseded checkpoints and cross-
   assert.equal(supersededReport.foreshadowChanges.length, 1);
   assert.equal(supersededReport.foreshadowChanges[0].kind, "updated");
   assert.equal(supersededReport.counts.newForeshadows, 0);
+});
+
+test("buildChapterChangeReport ignores non-sync pipeline checkpoints and accurately reports active sync & pending character confirmation", () => {
+  const now = new Date("2026-12-20T10:49:40.000Z");
+  const content = "那袋面压在肩上，勒得锁骨生疼。何雨柱把面袋顺着案板腿滑下去。";
+  const contentHash = buildChapterArtifactContentHash(content);
+
+  const nonSyncCheckpoints = [
+    { contentHash: "6c1ca724335ea92d", artifactType: "chapter_page_contract", syncMode: "planning", status: "succeeded", sourceStage: null, updatedAt: now },
+    { contentHash: "59a52e284911988f", artifactType: "chapter_execution_continuity:v1", syncMode: "planning", status: "succeeded", sourceStage: null, updatedAt: now },
+    { contentHash: "e3b0c44298fc1c14", artifactType: "chapter_pipeline_draft_cache:v1", syncMode: "director_v2:run-1", status: "succeeded", sourceStage: "chapter_draft_cache", updatedAt: now },
+    { contentHash: "0d3ce80f423c66ab", artifactType: "quality_gate_acceptance", syncMode: "request_v2_abc", status: "succeeded", sourceStage: "acceptance", updatedAt: now },
+    { contentHash: "c068ede96fd64cc2", artifactType: "chapter_pipeline_acceptance_cache:v1", syncMode: "director_v2:run-1", status: "succeeded", sourceStage: "chapter_acceptance_cache", updatedAt: now },
+    { contentHash, artifactType: "chapter_pipeline_finalization:v1", syncMode: "director_v2:run-1", status: "succeeded", sourceStage: "chapter_finalization", updatedAt: now },
+    { contentHash: "chapter", artifactType: "manual_chapter_sync_lease:v1", syncMode: "manual", status: "idle", sourceStage: null, updatedAt: now },
+  ];
+
+  // Case 1: Active auto-director run has just saved draft/repaired prose and not started artifact sync yet.
+  const activeRunReport = buildChapterChangeReport({
+    novelId: "novel-1",
+    chapter: { id: "ch-5", order: 5, title: "后厨报到", content, humanEditedAt: null, updatedAt: now },
+    summaryText: null,
+    snapshot: null,
+    checkpoints: nonSyncCheckpoints,
+    activeDirectorRunId: "run-1",
+    isDirectorRunActive: true,
+    payoffItems: [],
+    resourceItems: [],
+    dialogueInfluences: [],
+  });
+
+  const activeArtifactStep = activeRunReport.syncSteps.find((s) => s.key === "artifact_sync");
+  assert.equal(activeRunReport.syncStatus, "syncing");
+  assert.equal(activeRunReport.evidenceFreshness.status, "syncing");
+  assert.equal(activeArtifactStep.status, "syncing");
+  assert.equal(activeArtifactStep.retryable, false);
+  assert.equal(activeRunReport.retrySync.canRetry, false);
+  assert.doesNotMatch(activeArtifactStep.reason ?? "", /手动更新|已过期/);
+  assert.doesNotMatch(activeRunReport.evidenceFreshness.reason ?? "", /不一致|已失效/);
+
+  // Case 2: No active director run and never synced yet -> must NOT falsely claim manual edit or stale old version.
+  const neverSyncedIdleReport = buildChapterChangeReport({
+    novelId: "novel-1",
+    chapter: { id: "ch-5", order: 5, title: "后厨报到", content, humanEditedAt: null, updatedAt: now },
+    summaryText: null,
+    snapshot: null,
+    checkpoints: nonSyncCheckpoints,
+    activeDirectorRunId: "run-1",
+    isDirectorRunActive: false,
+    payoffItems: [],
+    resourceItems: [],
+    dialogueInfluences: [],
+  });
+
+  const idleArtifactStep = neverSyncedIdleReport.syncSteps.find((s) => s.key === "artifact_sync");
+  assert.equal(neverSyncedIdleReport.syncStatus, "partial");
+  assert.equal(idleArtifactStep.status, "stale");
+  assert.equal(idleArtifactStep.retryable, true);
+  assert.doesNotMatch(idleArtifactStep.reason ?? "", /手动更新|旧版/);
+  assert.doesNotMatch(neverSyncedIdleReport.evidenceFreshness.reason ?? "", /不一致|旧版/);
+  assert.doesNotMatch(neverSyncedIdleReport.nextChapterBasis.predictedItems[0].detail, /正文已修改/);
+
+  // Case 3: Paused waiting for author to confirm newly discovered characters in assisted mode.
+  const pendingReviewReport = buildChapterChangeReport({
+    novelId: "novel-1",
+    chapter: { id: "ch-5", order: 5, title: "后厨报到", content, humanEditedAt: null, updatedAt: now },
+    summaryText: null,
+    snapshot: null,
+    checkpoints: [
+      ...nonSyncCheckpoints,
+      { contentHash, artifactType: "artifact_delta_extraction:v1", syncMode: "adaptive", status: "succeeded", sourceStage: "chapter_execution", updatedAt: now },
+      {
+        contentHash,
+        artifactType: "director_v2_character_candidates:run-1",
+        syncMode: "identity",
+        status: "succeeded",
+        sourceStage: "0",
+        metadataJson: JSON.stringify({
+          schemaVersion: 1,
+          id: "rev-ch5",
+          blocking: true,
+          items: [
+            { id: "cand-1", name: "小赵", status: "pending" },
+            { id: "cand-2", name: "老孙头", status: "pending" },
+            { id: "cand-3", name: "老周", status: "pending" },
+          ],
+        }),
+        updatedAt: now,
+      },
+      {
+        contentHash,
+        artifactType: "artifact_delta_recoverable:v1",
+        syncMode: "adaptive",
+        status: "failed",
+        sourceStage: "chapter_execution",
+        metadataJson: JSON.stringify({ reason: "本章正文已保存，请确认本章人物后继续；可选择新增、关联已有角色或忽略。" }),
+        updatedAt: now,
+      },
+    ],
+    activeDirectorRunId: "run-1",
+    isDirectorRunActive: false,
+    payoffItems: [],
+    resourceItems: [],
+    dialogueInfluences: [],
+  });
+
+  const pendingArtifactStep = pendingReviewReport.syncSteps.find((s) => s.key === "artifact_sync");
+  assert.equal(pendingReviewReport.syncStatus, "partial");
+  assert.match(pendingReviewReport.syncStatusMessage, /右侧导演台.*小赵、老孙头、老周/);
+  assert.equal(pendingArtifactStep.status, "stale");
+  assert.equal(pendingArtifactStep.retryable, false);
+  assert.match(pendingArtifactStep.reason ?? "", /小赵、老孙头、老周/);
+  assert.equal(pendingReviewReport.retrySync.canRetry, false);
+  assert.match(pendingReviewReport.evidenceFreshness.reason ?? "", /右侧导演台确认/);
+  assert.match(pendingReviewReport.nextChapterBasis.predictedItems[0].title, /待确认人物/);
 });

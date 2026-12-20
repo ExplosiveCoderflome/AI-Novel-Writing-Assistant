@@ -331,6 +331,8 @@ export function ReviewDetail({
   onReadingDisplayChange,
   onOpenChapter,
   onEditChapter,
+  onOpenStageSummary,
+  onOpenBookEdit,
 }: {
   book: WorkspaceBook;
   review: SavedReview;
@@ -338,6 +340,8 @@ export function ReviewDetail({
   onReadingDisplayChange: (next: ReadingDisplayPreferences) => void;
   onOpenChapter?: (chapterId: string) => void;
   onEditChapter?: (chapterId: string) => void;
+  onOpenStageSummary?: () => void;
+  onOpenBookEdit?: () => void;
 }) {
   useUiTranslation("directorNext");
   const reviewPlans = review.plans ?? (review.plan ? [review.plan] : []);
@@ -366,13 +370,48 @@ export function ReviewDetail({
           </Button>
         ) : null}
         {review.chapters?.length ? (
-          <ReadingDisplaySettings
-            preferences={readingDisplay}
-            onChange={onReadingDisplayChange}
-            previewText={review.chapters[0].content}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenStageSummary ? (
+              <Button size="sm" variant="ghost" onClick={onOpenStageSummary}>
+                {uiI18n.t("batchStageSummary.headerButton", { ns: "directorNext" })}
+              </Button>
+            ) : null}
+            {onOpenBookEdit ? (
+              <Button size="sm" variant="ghost" onClick={onOpenBookEdit}>
+                {uiI18n.t("bookEditAgentButton", { ns: "directorNext" })}
+              </Button>
+            ) : null}
+            <ReadingDisplaySettings
+              preferences={readingDisplay}
+              onChange={onReadingDisplayChange}
+              previewText={review.chapters[0].content}
+            />
+          </div>
         ) : null}
       </div>
+
+      {review.chapters && review.chapters.length > 1 ? (
+        <nav
+          aria-label={uiI18n.t("reviewBatchChapterJumpNav", { ns: "directorNext" })}
+          className="mb-4 flex flex-wrap items-center gap-2"
+        >
+          {review.chapters.map((row) => (
+            <button
+              key={row.id}
+              type="button"
+              onClick={() => {
+                document.getElementById(`review-batch-chapter-${row.id}`)?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "start",
+                });
+              }}
+              className="rounded-full bg-muted/50 px-3 py-1 text-xs font-medium text-foreground/85 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <UiText namespace="directorNext" messageKey="chapterHeading" values={{ order: row.order, title: row.title }} />
+            </button>
+          ))}
+        </nav>
+      ) : null}
 
       {review.error ? (
         <p role="alert" className="text-sm text-destructive">
@@ -505,7 +544,11 @@ export function ReviewDetail({
           ) : null}
 
           {review.chapters?.map((row) => (
-            <section key={row.id} className="border-t border-border/40 py-5">
+            <section
+              key={row.id}
+              id={`review-batch-chapter-${row.id}`}
+              className="scroll-mt-4 border-t border-border/40 py-5"
+            >
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <h3 className="text-lg font-medium">
                   <UiText namespace="directorNext" messageKey="chapterHeading" values={{ order: row.order, title: row.title }} />

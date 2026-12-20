@@ -30,6 +30,7 @@ function Review({review, page, runId, novelId, proseReview, onResolved}: Candida
       queryClient.invalidateQueries({queryKey: queryKeys.directorNext.detail(novelId)}),
       queryClient.invalidateQueries({queryKey: ["directorBookWorkspace", novelId]}),
       queryClient.invalidateQueries({queryKey: ["director-character-appearances", novelId]}),
+      queryClient.invalidateQueries({queryKey: ["director-chapter-change-report", novelId]}),
     ]);
     onResolved?.();
   }});
