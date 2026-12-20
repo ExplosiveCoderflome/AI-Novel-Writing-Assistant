@@ -89,6 +89,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     bookEdit: readSavedBookEditDrawerWidth(),
     stageSummary: readSavedStageSummaryDrawerWidth(),
   });
+  const workspaceContainerRef = useRef<HTMLDivElement>(null);
   const drawerElementsRef = useRef<{
     bookEditEl: HTMLElement | null;
     stageSummaryEl: HTMLElement | null;
@@ -96,13 +97,25 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const syncDrawerElementStyles = useCallback(
     (nextBookEditOpen: boolean, nextStageSummaryOpen: boolean) => {
       const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1440;
-      const geometry = computeSideBySideDrawerGeometry({
-        viewportWidth,
-        bookEditOpen: nextBookEditOpen,
-        bookEditWidth: drawerWidthsRef.current.bookEdit,
-        stageSummaryOpen: nextStageSummaryOpen,
-        stageSummaryWidth: drawerWidthsRef.current.stageSummary,
-      });
+      const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 900;
+      const workspaceRect = workspaceContainerRef.current?.getBoundingClientRect();
+      const topOffset = workspaceRect
+        ? Math.min(Math.max(0, Math.round(workspaceRect.top)), Math.max(0, viewportHeight - 320))
+        : 0;
+      const bottomOffset = workspaceRect
+        ? Math.max(0, Math.round(viewportHeight - workspaceRect.bottom))
+        : 0;
+      const geometry = {
+        ...computeSideBySideDrawerGeometry({
+          viewportWidth,
+          bookEditOpen: nextBookEditOpen,
+          bookEditWidth: drawerWidthsRef.current.bookEdit,
+          stageSummaryOpen: nextStageSummaryOpen,
+          stageSummaryWidth: drawerWidthsRef.current.stageSummary,
+        }),
+        topOffset,
+        bottomOffset,
+      };
       applySideBySideDrawerElementStyles(geometry, drawerElementsRef.current);
       return geometry;
     },
@@ -112,7 +125,18 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
     const onResize = () => syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    const workspaceEl = workspaceContainerRef.current;
+    const resizeObserver = typeof ResizeObserver !== "undefined" && workspaceEl
+      ? new ResizeObserver(() => syncDrawerElementStyles(bookEditOpen, stageSummaryOpen))
+      : null;
+    if (resizeObserver && workspaceEl) {
+      resizeObserver.observe(workspaceEl);
+      if (workspaceEl.parentElement) resizeObserver.observe(workspaceEl.parentElement);
+    }
+    return () => {
+      window.removeEventListener("resize", onResize);
+      resizeObserver?.disconnect();
+    };
   }, [bookEditOpen, stageSummaryOpen, syncDrawerElementStyles]);
   const handleBookEditElementChange = useCallback(
     (element: HTMLElement | null) => {
@@ -460,6 +484,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         </div>
       ) : null}
       {preview ? <details className="rounded-md bg-muted/30 px-4 py-3"><summary className="cursor-pointer text-xs text-muted-foreground">{uiI18n.t("samplePreviewToggleDirectorState", {ns: "directorNext"})}</summary><p className="mt-3 text-xs text-muted-foreground">{uiI18n.t("sampleContentCommandsDisabled", {ns: "directorNext"})}</p><div className="mt-3 flex flex-wrap gap-2">{previewStates.map((state) => <Button key={state.id} size="sm" variant={(params.get("state") ?? "running") === state.id ? "default" : "ghost"} onClick={() => setParams({ state: state.id })}>{state.label}</Button>)}</div></details> : null}
+      <div ref={workspaceContainerRef} className="flex min-h-0 flex-1 flex-col">
       <ResizableWorkspace id="director-novel-layout" className="min-h-0 flex-1" label={uiI18n.t("resizeManuscriptDirectorWidth", {ns: "directorNext"})} defaultLeft={78} minLeft={580} minRight={280} breakpoint={920} left={<div className="flex h-full min-h-0 min-w-0 flex-col">
           {!preview && bookQuery.isError ? <div role="alert" className="mb-4 space-y-2 rounded-md bg-destructive/5 p-4"><p className="text-sm text-destructive"><UiText namespace="directorNext" messageKey="bookLoadFailureWithCache" values={{value1: (book ? uiI18n.t("canStillViewLastContent", {ns: "directorNext"}) : "")}} /></p><Button variant="outline" size="sm" onClick={() => void bookQuery.refetch()}>{uiI18n.t("reloadThisBook", {ns: "directorNext"})}</Button></div> : null}
           {book ? <NovelWorkspace key={novelId} book={book} preview={preview} review={params} initialChapterId={params.get("chapterId")} returnOrigin={returnOrigin} onLeaveReview={()=>setParams({})} onOpenChapterReview={preview ? undefined : ()=>setParams({review:"chapter_task_sheet"})} replanTarget={replanTarget} followGeneration={follow.enabled && !replanTarget && !editingChapterId && !inlineEditingChapter} generation={follow.snapshot} activity={view?.workspaceActivity} onEditChapter={preview ? undefined : openChapterEditor} onOpenStageSummary={preview ? undefined : () => setStageSummaryOpen(true)} onOpenBookEdit={preview ? undefined : () => setBookEditOpen(true)} onInlineChapterSaved={preview ? undefined : refreshSavedChapter} onInlineEditingChange={setInlineEditingChapter} onActiveChapterChange={(chapterId) => { activeChapterIdRef.current = chapterId; }} onOpenProseReview={preview ? undefined : openProseImpactReview} editedChapter={editedChapter} onAdjustingCharacter={setAdjustingCharacter} openCharacterRequest={openCharacterRequest} onFocusContextChange={setWorkspaceFocus} onHandoffToBookEdit={preview ? undefined : (prompt) => { setBookEditPrefill({ text: prompt, nonce: Date.now() }); setBookEditOpen(true); }} /> : <p className="py-12 text-sm text-muted-foreground">{bookQuery.isLoading ? uiI18n.t("loadingBookContent", {ns: "directorNext"}) : uiI18n.t("noContentToDisplay", {ns: "directorNext"})}</p>}
@@ -475,6 +500,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
               : <p className="py-4 text-sm text-muted-foreground">{summaryQuery.isLoading || detailQuery.isLoading ? uiI18n.t("loadingDirectorInfo", {ns: "directorNext"}) : uiI18n.t("selectCreationScope", {ns: "directorNext"})}</p>}
           {!error && !view ? startForm?.(null):null}
         </aside> : null}/>
+      </div>
       {!preview && editingChapterId ? <DirectorChapterEditor key={`${novelId}:${editingChapterId}`} novelId={novelId} chapterId={editingChapterId}
         initialImpact={proseImpactQueue[0] ? {
           key: proseImpactQueue[0].key,

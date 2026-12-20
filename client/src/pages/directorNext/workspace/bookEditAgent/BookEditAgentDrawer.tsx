@@ -468,7 +468,7 @@ export function BookEditAgentDrawer({
       role="complementary"
       aria-label={uiI18n.t("bookEditAgentTitle", { ns: "directorNext" })}
       style={{ width: `min(100vw, ${initialWidth}px)` }}
-      className="fixed inset-y-0 right-0 z-[45] flex max-w-full flex-col border-l border-border/70 bg-background shadow-lg [contain:strict]"
+      className="fixed top-0 bottom-0 right-0 z-[45] flex max-w-full flex-col border-t border-l border-border/70 bg-background shadow-lg [contain:strict]"
     >
         {/* Left-edge drag handle to resize drawer width */}
         <div

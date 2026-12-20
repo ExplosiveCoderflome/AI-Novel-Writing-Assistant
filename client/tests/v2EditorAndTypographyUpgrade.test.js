@@ -228,12 +228,16 @@ test("side-by-side drawer geometry shifts stage recap left when AI Book Edit ope
   assert.equal(clampStageSummaryDrawerWidth(120, 1440, 0), MIN_STAGE_SUMMARY_DRAWER_WIDTH);
 
   // 5. Element-local style writer updates only the two drawer elements (GPU translate3d, never documentElement)
-  const bookEditEl = { style: { width: "", transform: "", transition: "" } };
-  const stageSummaryEl = { style: { width: "", transform: "", transition: "" } };
-  applySideBySideDrawerElementStyles(dual, { bookEditEl, stageSummaryEl });
+  const bookEditEl = { style: { width: "", transform: "", transition: "", top: "", bottom: "" } };
+  const stageSummaryEl = { style: { width: "", transform: "", transition: "", top: "", bottom: "" } };
+  applySideBySideDrawerElementStyles({ ...dual, topOffset: 112, bottomOffset: 8 }, { bookEditEl, stageSummaryEl });
   assert.equal(bookEditEl.style.width, "min(100vw, 640px)");
+  assert.equal(bookEditEl.style.top, "112px");
+  assert.equal(bookEditEl.style.bottom, "8px");
   assert.equal(stageSummaryEl.style.width, "min(100vw, 500px)");
   assert.equal(stageSummaryEl.style.transform, "translate3d(-640px, 0, 0)");
+  assert.equal(stageSummaryEl.style.top, "112px");
+  assert.equal(stageSummaryEl.style.bottom, "8px");
   setDrawerElementsResizing(true, { bookEditEl, stageSummaryEl });
   assert.equal(stageSummaryEl.style.transition, "none");
   setDrawerElementsResizing(false, { bookEditEl, stageSummaryEl });

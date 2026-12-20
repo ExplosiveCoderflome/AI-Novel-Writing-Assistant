@@ -217,7 +217,7 @@ export function BatchStageSummaryDialog({
         width: `min(100vw, ${initialWidth}px)`,
         transform: "translate3d(0px, 0, 0)",
       }}
-      className="fixed inset-y-0 right-0 z-[44] flex max-w-full flex-col border-l border-border/70 bg-background shadow-lg transition-transform duration-200 ease-out will-change-transform [contain:strict]"
+      className="fixed top-0 bottom-0 right-0 z-[44] flex max-w-full flex-col border-t border-l border-border/70 bg-background shadow-lg transition-transform duration-200 ease-out will-change-transform [contain:strict]"
     >
       {/* Left-edge drag handle to resize drawer width */}
       <div
