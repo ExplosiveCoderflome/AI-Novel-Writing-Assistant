@@ -18,12 +18,14 @@ import type {
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import {
-  ARTIFACT_DELTA_EXTRACTION_TYPE,
+  hashProductionContent,
   buildTimelineSyncContentHash,
   evaluateCurrentArtifactCheckpoints,
   findPendingBlockingCharacterReview,
-  isChapterArtifactSyncCheckpointType,
+  isSuccessfulArtifactWrite,
+  projectSyncCheckpoints,
   MANUAL_CHAPTER_SYNC_TYPE,
+  manualSyncJobKey,
   TIMELINE_FINALIZATION_ARTIFACT_TYPE,
   TIMELINE_MANUAL_SYNC_MODE,
   type ManualChapterSyncPayload,
@@ -226,11 +228,11 @@ function formatPendingCharacterNames(info: PendingBlockingCharacterReviewInfo): 
 }
 
 function formatPendingCharacterReviewStepReason(info: PendingBlockingCharacterReviewInfo): string {
-  return `本章新发现${formatPendingCharacterNames(info)}待确认，请先在右侧导演台处理，确认后会自动完成资料整理。`;
+  return `本章新发现${formatPendingCharacterNames(info)}待确认，请先在右侧导演台处理。若导演已暂停，确认后仍需手动恢复创作。`;
 }
 
 function formatPendingCharacterReviewStatusMessage(info: PendingBlockingCharacterReviewInfo): string {
-  return `正文已保存，请先在右侧导演台确认本章新发现的人物（${formatPendingCharacterNames(info)}），确认后会自动继续整理本章资料。`;
+  return `正文已保存，请先在右侧导演台确认本章新发现的人物（${formatPendingCharacterNames(info)}）。确认后会继续整理手动改稿的资料，已暂停的导演仍需手动恢复。`;
 }
 
 function buildSyncSteps(input: {
@@ -341,9 +343,7 @@ function buildSyncSteps(input: {
   } else {
     const runningCurrent = currentArtifact.find((cp) => cp.status === "running" || cp.status === "ready" || cp.status === "pending");
     const failedCurrent = currentArtifact.find((cp) => cp.status === "failed");
-    const succeededCurrent = currentArtifact.find(
-      (cp) => cp.status === "succeeded" && cp.artifactType !== ARTIFACT_DELTA_EXTRACTION_TYPE,
-    );
+    const succeededCurrent = currentArtifact.find(isSuccessfulArtifactWrite);
     if (runningCurrent) {
       artifactStep = {
         key: "artifact_sync",
@@ -404,7 +404,7 @@ function buildSyncSteps(input: {
         contentHash: input.proseContentHash,
         updatedAt: null,
       };
-    } else if (input.hasSnapshotOrSummary) {
+    } else if (input.hasSnapshotOrSummary && currentArtifact.length === 0) {
       artifactStep = {
         key: "artifact_sync",
         label: "章节资料与伏笔整理",
@@ -586,11 +586,8 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   }
 
   const timelineContentHash = buildTimelineSyncContentHash(input.chapter.content!);
-  const artifactCheckpoints = input.checkpoints.filter(
-    (cp) => isChapterArtifactSyncCheckpointType(cp.artifactType),
-  );
-  const timelineCheckpoints = input.checkpoints.filter(
-    (cp) => cp.artifactType === TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+  const { artifacts: artifactCheckpoints, timeline: timelineCheckpoints } = projectSyncCheckpoints(
+    input.checkpoints, hashProductionContent(input.chapter.content!), contentHash, timelineContentHash,
   );
 
   const currentCheckpoints = artifactCheckpoints.filter((cp) => cp.contentHash === contentHash);
@@ -661,7 +658,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     syncStatusMessage = manualEditedAfterSync
       ? "正文已手动更新，部分章节资料待重新核对。"
       : "正文已保存，部分资料待核对。";
-  } else if (!hasSucceededCurrent && !input.snapshot && !input.summaryText) {
+  } else if (artifactStep.status === "stale" || (!hasSucceededCurrent && !input.snapshot && !input.summaryText)) {
     syncStatus = "partial";
     syncStatusMessage = "正文已保存，等待同步章节变化记录。";
   }
@@ -683,7 +680,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     || (!hasSucceededCurrent && artifactCheckpoints.length > 0);
 
   const lastSucceededCheckpoint = [...artifactCheckpoints]
-    .filter((cp) => cp.status === "succeeded" && cp.artifactType !== ARTIFACT_DELTA_EXTRACTION_TYPE)
+    .filter(isSuccessfulArtifactWrite)
     .sort((left, right) => (right.updatedAt?.getTime() ?? 0) - (left.updatedAt?.getTime() ?? 0))[0] ?? null;
 
   const evidenceFreshnessReason = !staleEvidence
@@ -693,7 +690,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
         ? "正文已更新，正在按当前版本重新整理回顾与原句证据。"
         : "正在自动整理本章剧情回顾与原句证据，完成后自动更新。")
       : pendingCharacterReview
-        ? "请先在右侧导演台确认本章新发现的人物，确认后会自动完成本章回顾与原句核对。"
+        ? "请先在右侧导演台确认本章新发现的人物。资料整理完成后，本章回顾与原句核对结果会自动更新。"
         : (manualEditedAfterSync || hasStaleVersionMismatch)
           ? "当前正文版本与已同步资料不一致，旧版回顾与原句证据已失效，请补做同步后核对。"
           : failedSteps.length > 0
@@ -1309,7 +1306,7 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
       (cp) => cp.contentHash === currentContentHash && cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE,
     )
     : null;
-  const manualRevision = (parseJsonRecord(manualMarker?.metadataJson) as Partial<ManualChapterSyncPayload> | null)?.revision;
+  const manualPayload = parseJsonRecord(manualMarker?.metadataJson) as Partial<ManualChapterSyncPayload> | null;
 
   const timelineMarker = currentTimelineHash
     ? checkpoints.find(
@@ -1321,9 +1318,9 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
   const timelineJobKey = parseJsonRecord(timelineMarker?.metadataJson)?.jobKey;
 
   const [manualSyncJob, timelineSyncJob, nextChapterDeliveryReceipt] = await Promise.all([
-    manualRevision && typeof prisma.novelSideEffectJob?.findUnique === "function"
+    manualPayload?.revision && typeof prisma.novelSideEffectJob?.findUnique === "function"
       ? prisma.novelSideEffectJob.findUnique({
-        where: { idempotencyKey: `chapter.manualSync:${chapterId}:${manualRevision}` },
+        where: { idempotencyKey: manualSyncJobKey(chapterId, manualPayload.revision, manualPayload.resumedReviewId) },
         select: { status: true, lastError: true, updatedAt: true },
       }).catch(() => null)
       : Promise.resolve(null),

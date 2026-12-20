@@ -279,7 +279,13 @@ test('ordinary chapter confirmation validates synchronization and protects only 
   assert.equal(rows[0].status, 'user_edited');
 });
 
-test('confirming character candidates in waiting_gate resumes suspended manual chapter sync without re-extracting', async t => {
+for (const status of ['waiting_gate', 'paused', 'completed']) {
+  test(`confirming characters in ${status} resumes only manual sync without re-extracting`, async t => {
+    await verifyCharacterSync(t, status);
+  });
+}
+
+async function verifyCharacterSync(t, status) {
   const { directorCharacterCandidates } = require('../../dist/services/novel/characters/candidates');
   const { isCurrentV2ChapterProductionCompleted } = require('../../dist/services/novel/production/completion');
   const b = await book({ content: '旧版正文' });
@@ -289,7 +295,7 @@ test('confirming character candidates in waiting_gate resumes suspended manual c
   });
   await prisma.directorNextRunControl.update({
     where: { runId: b.contract.runId },
-    data: { status: 'waiting_gate' },
+    data: { status },
   });
 
   const calls = { extract: 0, apply: [] };
@@ -334,22 +340,40 @@ test('confirming character candidates in waiting_gate resumes suspended manual c
   const candidatePage = await directorCharacterCandidates.read(b.contract.runId);
   assert.equal(candidatePage.reviews.length, 1);
   const review = candidatePage.reviews[0];
-  const resolved = await directorCharacterCandidates.resolve(b.contract.runId, {
+  const decision = {
     reviewId: review.id,
     revision: review.revision,
     contentHash: review.contentHash,
     decisions: [{ candidateId: review.items[0].id, action: 'ignore' }],
-  });
-  assert.equal(resolved.controlStatus, 'waiting_gate');
+  };
+  const resolved = { novelId: b.novelId, chapterId: b.chapter.id, reviewId: review.id, contentHash: review.contentHash };
 
   // Wrong reviewId or stale contentHash must be ignored safely.
   assert.equal(await syncService.resumeAfterCharacterReview({ ...resolved, reviewId: 'unrelated-review' }), null);
   assert.equal(await syncService.resumeAfterCharacterReview({ ...resolved, contentHash: 'stale-hash' }), null);
 
   // Matching reviewId resumes manual sync from the cached extraction without another model call.
-  const resumed = await syncService.resumeAfterCharacterReview(resolved);
-  assert.ok(resumed);
-  assert.equal(resumed.status, 'completed');
+  const { getDirectorProductionServices } = require('../../dist/app/director/services');
+  const control = () => prisma.directorNextRunControl.findUniqueOrThrow({ where: { runId: b.contract.runId } });
+  const before = await control();
+  const { manualChapterSyncService } = require('../../dist/services/novel/chapterEditor/synchronization');
+  if (status === 'completed') {
+    // The worker finished the original job at the review boundary. Defer the new job.
+    await prisma.novelSideEffectJob.updateMany({
+      where: { novelId: b.novelId, jobType: 'chapter.manualSync' }, data: { status: 'succeeded' },
+    });
+    t.mock.method(manualChapterSyncService, 'run', async () => ({ status: 'pending' }), { times: 1 });
+  }
+  await getDirectorProductionServices().http.resolveCharacterCandidates(b.contract.runId, decision);
+  const after = await control();
+  assert.equal(after.status, status);
+  assert.equal(after.version, before.version);
+  assert.equal(after.pauseJson, before.pauseJson);
+  if (status === 'completed') {
+    const { readManualChapterSyncState } = require('../../dist/services/novel/chapterEditor/synchronization/ManualChapterSyncStore');
+    assert.equal(await readManualChapterSyncState(b.novelId, b.chapter.id, editedText), 'pending');
+    await syncService.run(await payload(b));
+  }
   assert.equal(calls.extract, 1, 'must reuse cached extraction instead of calling model again');
   assert.equal((await marker(b)).status, 'succeeded');
 
@@ -358,4 +382,4 @@ test('confirming character candidates in waiting_gate resumes suspended manual c
     include: { artifactSyncCheckpoints: { where: { artifactType: boundaryType, status: 'succeeded' } } },
   });
   assert.equal(isCurrentV2ChapterProductionCompleted(updatedChapter), true);
-});
+}

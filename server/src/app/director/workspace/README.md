@@ -14,6 +14,7 @@
 - 新增 `GET /director-next/novels/:novelId/workspace/chapters/:chapterId`（单章正文与执行计划）与 `GET /director-next/novels/:novelId/workspace/chapters`（按 `ids` 或 `from..to` 批量读取，单次上限 50 章），严格遵守 `ManuscriptProject` 活跃单元隔离与跨书 404 校验。
 
 `chapterChangeReport.ts` 与 `chapterSyncRetry.ts` 严格分离只读投影与失败补做动作（T09）：
+- 历史生产内核的检查点按原始正文完整哈希核对，匹配后才按资料或时间线归入当前版本。报告与补做事务共用同一规则。抽取成功不代表写入成功，准备、规划与租约记录不能作为同步证据。
 - `chapterChangeReport.ts` 仅依赖轻量同步契约入口 `chapterEditor/synchronization/contracts.ts`，绝不引入同步执行服务或全书正文读取；分项投影 `artifact_sync`、`timeline_sync`、`voice_reverification` 状态与失败原因、版本过期标记（`evidenceFreshness`）、最多 3 条带来源类型（`confirmed_fact` / `planned` / `pending_check`）的下一章预计依据，以及读取 `chapterContextDeliveryReceipt.ts` 记录的下一章实际送入与省略材料。
 - `chapterSyncRetry.ts` 对应 `POST /director-next/novels/:novelId/chapters/:chapterId/retry-sync`，只补做当前正文版本失败或过期的步骤，跳过已完成或整理中步骤，绝不改写正文、来源标记或导演暂停状态。
 

@@ -12,6 +12,9 @@ import { reverifyChapterVoiceSamples } from "../../../services/novel/characterDi
 import {
   buildTimelineSyncContentHash,
   evaluateCurrentArtifactCheckpoints,
+  hashProductionContent,
+  KERNEL_TIMELINE_TYPES,
+  projectSyncCheckpoints,
   TIMELINE_FINALIZATION_ARTIFACT_TYPE,
 } from "../../../services/novel/chapterEditor/synchronization/contracts";
 import {
@@ -126,16 +129,18 @@ async function resolveLiveArtifactSyncStateInTx(
     return "retryable";
   }
 
-  const currentCheckpoints = await tx.chapterArtifactSyncCheckpoint.findMany({
+  const kernelHash = hashProductionContent(content);
+  const rows = await tx.chapterArtifactSyncCheckpoint.findMany({
     where: {
       novelId,
       chapterId,
-      contentHash,
+      contentHash: { in: [contentHash, kernelHash] },
       artifactType: { not: TIMELINE_FINALIZATION_ARTIFACT_TYPE },
     },
-    select: { artifactType: true, status: true, updatedAt: true },
+    select: { contentHash: true, artifactType: true, status: true, updatedAt: true },
   });
-  const evaluated = evaluateCurrentArtifactCheckpoints(currentCheckpoints);
+  const { artifacts } = projectSyncCheckpoints(rows, kernelHash, contentHash, buildTimelineSyncContentHash(content));
+  const evaluated = evaluateCurrentArtifactCheckpoints(artifacts.filter(cp => cp.contentHash === contentHash));
   if (evaluated.hasRunning) {
     return "pending";
   }
@@ -164,15 +169,21 @@ async function resolveLiveTimelineSyncStateInTx(
 
   // Check ALL syncModes for this contentHash (auto/pipeline/manual) so an already-succeeded
   // or actively syncing timeline is never superseded or re-queued by an explicit retry request.
-  const timelineCheckpoints = await tx.chapterArtifactSyncCheckpoint.findMany({
+  const content = chapter.content ?? "";
+  const kernelHash = hashProductionContent(content);
+  const rows = await tx.chapterArtifactSyncCheckpoint.findMany({
     where: {
       novelId,
       chapterId: chapter.id,
-      contentHash: timelineContentHash,
-      artifactType: TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+      OR: [
+        { contentHash: timelineContentHash, artifactType: TIMELINE_FINALIZATION_ARTIFACT_TYPE },
+        { contentHash: kernelHash, artifactType: { in: KERNEL_TIMELINE_TYPES } },
+      ],
     },
-    select: { status: true, metadataJson: true },
+    select: { contentHash: true, artifactType: true, status: true, metadataJson: true },
   });
+  const { timeline } = projectSyncCheckpoints(rows, kernelHash, buildChapterArtifactContentHash(content), timelineContentHash);
+  const timelineCheckpoints = timeline.filter(cp => cp.contentHash === timelineContentHash);
   if (timelineCheckpoints.some((cp) => cp.status === "succeeded")) {
     return "complete";
   }

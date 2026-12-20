@@ -996,6 +996,25 @@ test("beta audit P2: explicit retry skips non-retryable skipped timeline and com
   assert.equal(timelineJobs, 0);
 });
 
+test("kernel receipts only requeue the failed timeline and leave written chapter assets alone", async () => {
+  const { hashProductionContent, ARTIFACT_CONSUMERS } = require("../../dist/modules/production");
+  const { novel, chapters: [chapter] } = await seedBookWithVolumes("kernel-retry-timeline");
+  const receipt = (step, status) => ({
+    novelId: novel.id, chapterId: chapter.id, contentHash: hashProductionContent(chapter.content),
+    artifactType: "production_kernel@1:" + step, syncMode: "kernel-" + step, status,
+    sourceType: "production_kernel", sourceStage: "reconcile",
+  });
+  await prisma.chapterArtifactSyncCheckpoint.createMany({
+    data: [...ARTIFACT_CONSUMERS.map(step => receipt(step, "succeeded")),
+      receipt("timeline_extraction", "succeeded"), receipt("timeline_boundary", "failed")],
+  });
+  const report = await readChapterChangeReport(novel.id, chapter.id);
+  assert.deepEqual(report.retrySync.retryableSteps, ["timeline_sync"]);
+  const retry = await retryChapterSyncSteps(novel.id, chapter.id, { steps: ["artifact_sync", "timeline_sync"] });
+  assert.deepEqual(retry.steps.map(step => step.outcome), ["skipped", "queued"]);
+  assert.equal(await prisma.novelSideEffectJob.count({ where: { novelId: novel.id, jobType: "chapter.manualSync" } }), 0);
+});
+
 test("fresh AI chapter with non-sync pipeline checkpoints and blocking character review never shows manual-edit stale warning or queues retry", async () => {
   const { novel, chapters } = await seedBookWithVolumes("fresh-ai-chapter-character-review");
   const ch = chapters[0];

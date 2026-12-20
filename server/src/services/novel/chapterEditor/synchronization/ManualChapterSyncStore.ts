@@ -5,7 +5,7 @@ import { withSqliteRetry } from "../../../../db/sqliteRetry";
 import { NovelSideEffectJobService } from "../../../../events/sideEffects/queue";
 import { buildChapterArtifactContentHash } from "../../runtime/artifactSync/ChapterArtifactContentVersion";
 import { CHAPTER_ARTIFACT_BOUNDARY_TYPE } from "../../runtime/artifactSync/ChapterArtifactSyncBoundary";
-import { MANUAL_CHAPTER_SYNC_TYPE, type ManualChapterSyncPayload } from "./contracts";
+import { MANUAL_CHAPTER_SYNC_TYPE, manualSyncJobKey, type ManualChapterSyncPayload } from "./contracts";
 
 export { MANUAL_CHAPTER_SYNC_TYPE, type ManualChapterSyncPayload };
 
@@ -30,7 +30,7 @@ export async function queueManualChapterSync(tx: Prisma.TransactionClient, chapt
   });
   await new NovelSideEffectJobService({ db: tx }).enqueueJob({
     novelId: payload.novelId, jobType: "chapter.manualSync", payload,
-    idempotencyKey: `chapter.manualSync:${payload.chapterId}:${payload.revision}`,
+    idempotencyKey: manualSyncJobKey(payload.chapterId, payload.revision),
   });
   return payload;
 }
@@ -50,10 +50,10 @@ export async function readManualChapterSyncState(novelId: string, chapterId: str
   if (marker.status === "succeeded") return "complete" as const;
   if (marker.status === "superseded") return "needs_refresh" as const;
   if (marker.status === "failed") return "failed" as const;
-  const revision = (JSON.parse(marker.metadataJson ?? "null") as Partial<ManualChapterSyncPayload> | null)?.revision;
-  if (!revision) return "failed" as const;
+  const payload = JSON.parse(marker.metadataJson ?? "null") as Partial<ManualChapterSyncPayload> | null;
+  if (!payload?.revision) return "failed" as const;
   const job = await db.novelSideEffectJob.findUnique({
-    where: { idempotencyKey: `chapter.manualSync:${chapterId}:${revision}` }, select: { status: true },
+    where: { idempotencyKey: manualSyncJobKey(chapterId, payload.revision, payload.resumedReviewId) }, select: { status: true },
   });
   return job?.status === "pending" || job?.status === "running" ? "pending" as const : "failed" as const;
 }
@@ -87,6 +87,7 @@ export async function resumeManualChapterSyncAfterCharacterReview(
       chapterId: chapter.id,
       contentHash: input.contentHash,
       revision: parsed.revision,
+      resumedReviewId: input.reviewId,
       ...(parsed.renameOperationId ? { renameOperationId: parsed.renameOperationId } : {}),
     };
     const extraction = await tx.chapterArtifactSyncCheckpoint.findFirst({
@@ -109,7 +110,7 @@ export async function resumeManualChapterSyncAfterCharacterReview(
       novelId: payload.novelId,
       jobType: "chapter.manualSync",
       payload,
-      idempotencyKey: `chapter.manualSync:${payload.chapterId}:${payload.revision}:review:${input.reviewId}`,
+      idempotencyKey: manualSyncJobKey(payload.chapterId, payload.revision, input.reviewId),
     });
     return { payload, hasCachedExtraction: Boolean(extraction) };
   }), { label: "manual_chapter_sync.resume_after_character_review" });

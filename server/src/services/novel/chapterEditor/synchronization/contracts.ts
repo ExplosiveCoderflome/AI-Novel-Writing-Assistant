@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { ARTIFACT_CONSUMERS, hashProductionContent } from "../../../../modules/production/checkpointContracts";
+
+export { hashProductionContent };
 
 /**
  * Lightweight public contracts for chapter manual synchronization.
@@ -22,10 +25,45 @@ const CHAPTER_ARTIFACT_SYNC_EXACT_TYPES = new Set<string>([
   "character_location_projection:v1",
   "director_v2_character_appearances:v1",
   "payoff_ledger_full_reconcile",
-  "production_kernel@1:reconcile",
+  ...ARTIFACT_CONSUMERS.map(step => `production_kernel@1:${step}`),
+  "production_kernel@1:extraction",
+  "production_kernel@1:payoff_full_reconcile",
+  "production_kernel@1:payoff_full_commit",
+]);
+
+const EXTRACTION_TYPES = new Set([
+  ARTIFACT_DELTA_EXTRACTION_TYPE,
   "production_kernel@1:extraction",
   "production_kernel@1:payoff_full_reconcile",
 ]);
+
+export function isSuccessfulArtifactWrite(cp: ArtifactCheckpointStateInput): boolean {
+  return cp.status === "succeeded" && !EXTRACTION_TYPES.has(cp.artifactType);
+}
+
+export const KERNEL_TIMELINE_TYPES = ["production_kernel@1:timeline_extraction", "production_kernel@1:timeline_boundary"];
+
+// Only translate a verified raw-text receipt into the report's version space.
+// Older receipts keep their original identity for stale-version detection.
+export function projectSyncCheckpoints<T extends ArtifactCheckpointStateInput & { contentHash: string }>(
+  rows: readonly T[], kernelHash: string, artifactHash: string, timelineHash: string,
+) {
+  const artifacts: T[] = [];
+  const timeline: T[] = [];
+  for (const row of rows) {
+    const kernel = row.artifactType.startsWith("production_kernel@1:");
+    if (kernel && row.contentHash.length !== kernelHash.length) continue;
+    if (row.artifactType === TIMELINE_FINALIZATION_ARTIFACT_TYPE) {
+      timeline.push(row);
+    } else if (KERNEL_TIMELINE_TYPES.includes(row.artifactType)) {
+      if (row.artifactType === "production_kernel@1:timeline_extraction" && row.status === "succeeded") continue;
+      timeline.push(row.contentHash === kernelHash ? { ...row, contentHash: timelineHash } : row);
+    } else if (isChapterArtifactSyncCheckpointType(row.artifactType)) {
+      artifacts.push(kernel && row.contentHash === kernelHash ? { ...row, contentHash: artifactHash } : row);
+    }
+  }
+  return { artifacts, timeline };
+}
 
 const CHAPTER_ARTIFACT_SYNC_PREFIXES = [
   "artifact_delta_apply:v1:",
@@ -110,7 +148,13 @@ export interface ManualChapterSyncPayload {
   chapterId: string;
   contentHash: string;
   revision: string;
+  resumedReviewId?: string;
   renameOperationId?: string;
+}
+
+export function manualSyncJobKey(chapterId: string, revision: string, resumedReviewId?: string): string {
+  const base = `chapter.manualSync:${chapterId}:${revision}`;
+  return resumedReviewId ? `${base}:review:${resumedReviewId}` : base;
 }
 
 export function buildTimelineSyncContentHash(content: string): string {
@@ -165,9 +209,7 @@ export function evaluateCurrentArtifactCheckpoints<T extends ArtifactCheckpointS
   return {
     hasRunning,
     hasUnresolvedFailed: unresolvedFailed.length > 0,
-    hasSucceeded: syncCheckpoints.some(
-      (cp) => cp.status === "succeeded" && cp.artifactType !== ARTIFACT_DELTA_EXTRACTION_TYPE,
-    ),
+    hasSucceeded: syncCheckpoints.some(isSuccessfulArtifactWrite),
     manualSucceededAt: manualSucceeded?.updatedAt ?? null,
     latestUnresolvedFailed: unresolvedFailed[0] ?? null,
   };

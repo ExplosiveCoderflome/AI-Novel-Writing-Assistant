@@ -75,7 +75,7 @@ export function getDirectorProductionServices(): DirectorNextServices {
     services.http.readCharacterCandidates = runId => directorCharacterCandidates.read(runId);
     services.http.resolveCharacterCandidates = async (runId, input) => {
       const resolved = await directorCharacterCandidates.resolve(runId, input);
-      if (resolved.controlStatus === "waiting_gate" || resolved.controlStatus === "completed") {
+      if (["paused", "waiting_gate", "completed"].includes(resolved.controlStatus)) {
         await manualChapterSyncService.resumeAfterCharacterReview(resolved).catch(error => {
           console.warn("[director] failed to resume manual chapter sync after character review:", error);
         });

@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { hashProductionContent, ARTIFACT_CONSUMERS } = require("../dist/modules/production");
 
 const {
   evaluateDialogueInfluenceScope,
@@ -76,7 +77,6 @@ test("evaluateDialogueInfluenceScope rejects passed chapter window and reports o
 
 test("buildChapterChangeReport projects applied dialogue influences and honestly marks stale manual edits", () => {
   const content = "林晚把茶盏轻轻放回桌面，没有当场拆穿他的谎言，只顺口问起了城东旧宅的钥匙。";
-  const contentHash = buildChapterArtifactContentHash(content);
   const now = new Date("2026-12-12T10:00:00.000Z");
 
   const synced = buildChapterChangeReport({
@@ -102,7 +102,7 @@ test("buildChapterChangeReport projects applied dialogue influences and honestly
       foreshadowStates: [],
     },
     checkpoints: [
-      { contentHash, artifactType: "production_kernel@1:reconcile", status: "succeeded", sourceStage: "reconcile" },
+      { contentHash: hashProductionContent(content), artifactType: "production_kernel@1:state_snapshot", status: "succeeded", sourceStage: "reconcile" },
     ],
     payoffItems: [
       {
@@ -162,7 +162,7 @@ test("buildChapterChangeReport projects applied dialogue influences and honestly
       foreshadowStates: [],
     },
     checkpoints: [
-      { contentHash, artifactType: "production_kernel@1:reconcile", status: "succeeded", sourceStage: "reconcile" },
+      { contentHash: hashProductionContent(content), artifactType: "production_kernel@1:state_snapshot", status: "succeeded", sourceStage: "reconcile" },
     ],
     payoffItems: [],
     resourceItems: [],
@@ -187,6 +187,31 @@ test("buildChapterChangeReport projects applied dialogue influences and honestly
   assert.equal(staleAfterManualEdit.syncStatus, "partial");
   assert.equal(staleAfterManualEdit.dialogueInfluences[0].appliedInThisChapter, false);
   assert.deepEqual(staleAfterManualEdit.dialogueInfluences[0].evidenceQuotes, []);
+});
+
+test("kernel sync checks exact prose and separates extraction, writes and timeline failures", () => {
+  const content = "  旧巷里，\n灯还亮着。";
+  const row = (step, status = "succeeded", prose = content) => ({
+    contentHash: hashProductionContent(prose), artifactType: "production_kernel@1:" + step, status, sourceStage: "reconcile",
+  });
+  const report = (...checkpoints) => buildChapterChangeReport({
+    novelId: "novel-1", chapter: { id: "ch", order: 1, title: "旧巷", content, updatedAt: new Date() },
+    summaryText: null, snapshot: null, checkpoints, payoffItems: [], resourceItems: [], dialogueInfluences: [],
+  });
+  const writes = ARTIFACT_CONSUMERS.map(step => row(step));
+  const synced = report(...writes, row("timeline_boundary"), row("prepare:model:ignored", "running"));
+  assert.equal(synced.syncStatus, "complete");
+  assert.equal(synced.evidenceFreshness.syncedContentHash, buildChapterArtifactContentHash(content));
+  assert.equal(report(row("extraction"), row("payoff_full_reconcile")).syncStatus, "partial");
+  assert.equal(report(row("summary_facts", "succeeded", content.trim())).syncStatus, "partial");
+  assert.equal(report(row("state_snapshot", "running")).syncStatus, "syncing");
+  for (const step of [...ARTIFACT_CONSUMERS, "payoff_full_commit"]) {
+    const failure = report(row(step, "failed"));
+    assert.deepEqual(failure.retrySync.retryableSteps, ["artifact_sync"]);
+    assert.equal(failure.syncSteps.find(s => s.key === "artifact_sync").status, "failed");
+  }
+  assert.equal(report(...writes, row("timeline_extraction", "running")).syncStatus, "syncing");
+  assert.deepEqual(report(...writes, row("timeline_extraction"), row("timeline_boundary", "failed")).retrySync.retryableSteps, ["timeline_sync"]);
 });
 
 test("buildChapterChangeReport handles pending/superseded checkpoints and cross-chapter setup foreshadows", () => {
@@ -214,7 +239,7 @@ test("buildChapterChangeReport handles pending/superseded checkpoints and cross-
     summaryText: "翻查旧账",
     snapshot: null,
     checkpoints: [
-      { contentHash, artifactType: "production_kernel@1:reconcile", status: "superseded", sourceStage: "reconcile" },
+      { contentHash: hashProductionContent(content), artifactType: "production_kernel@1:state_snapshot", status: "superseded", sourceStage: "reconcile" },
     ],
     payoffItems: [
       {
