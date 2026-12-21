@@ -7,6 +7,7 @@ const repoRoot = path.resolve(desktopDir, "..");
 const electronBuilderPackageJson = require.resolve("electron-builder/package.json", { paths: [desktopDir] });
 const electronBuilderRequire = createRequire(electronBuilderPackageJson);
 const asar = electronBuilderRequire("@electron/asar");
+const { verifyPackagedPreloads } = require("./packaging/verify-preload-sandbox.cjs");
 const buildDir = path.join(desktopDir, "build");
 const appDir = path.join(buildDir, "app");
 const unpackedDir = path.join(buildDir, "dist", "win-unpacked");
@@ -142,8 +143,9 @@ function main() {
     /^node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?@prisma\/client\/default\.js$/,
     "packaged Prisma client entrypoint inside app.asar",
   );
+  verifyPackagedPreloads(unpackedAppArchive, ["dist/preload.js", "dist/recoveryPreload.js"]);
 
-  console.log("[verify:desktop-package] staged package layout looks valid.");
+  console.log("[verify:desktop-package] staged package layout and sandboxed preload look valid.");
   console.log(`[verify:desktop-package] unpacked app inspected at ${unpackedDir}`);
 }
 

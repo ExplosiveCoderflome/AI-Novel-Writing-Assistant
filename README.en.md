@@ -49,14 +49,20 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 ### 2026-12-21
 
+#### Added
+
+- If the workspace fails to open, recovery checks immediately. Stable builds check for a new release every 30 seconds for the first 30 minutes. You can approve a download, open your data folder, export logs or restart. On Windows, open Biz Novel Studio Repair from Start to download and verify an installer in your browser.
+
+#### Improved
+
+- Desktop update checks now run independently during startup instead of waiting for the main workspace to finish loading, and release builds strictly follow the release update channel.
+- A slow startup now returns to your workspace as soon as it is ready. Recovery links match your system and installation type. During a staged rollout, recovery recommends a new version only when it reaches you. If a release is withdrawn, wait for a newer version before installing.
+- Debounced session draft persistence and asynchronous paragraph marker measurement to avoid synchronous whole-chapter serialization and forced layout reflows on every keystroke in very long chapters.
+
 #### Fixed
 
 - Locking a chapter after background sync no longer reports a false conflict. If another window saved different text, you can load that version from the director editor while keeping your draft until you choose.
 - Chapter editing and deletion now explain what to do when a chapter is missing, empty, or protected. Large edits keep the last recoverable draft if the new text exceeds the local backup limit.
-
-#### Improved
-
-- Debounced session draft persistence and asynchronous paragraph marker measurement to avoid synchronous whole-chapter serialization and forced layout reflows on every keystroke in very long chapters.
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

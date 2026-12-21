@@ -101,7 +101,7 @@ async function waitForServerHealth(port: number, timeoutMs = 30_000): Promise<vo
 
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(healthUrl);
+      const response = await fetch(healthUrl, { signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) });
       if (response.ok) {
         return;
       }
@@ -131,7 +131,7 @@ async function waitForServerHealthOrExit(
     }
 
     try {
-      const response = await fetch(healthUrl);
+      const response = await fetch(healthUrl, { signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) });
       if (response.ok) {
         return;
       }
@@ -315,13 +315,14 @@ async function startManagedServer(
   isPackaged: boolean,
   lanAccessEnabled = false,
   clientDistDir?: string,
+  healthTimeoutMs = 45_000,
 ): Promise<DesktopServerHandle> {
   const managedProcess = isPackaged
     ? startPackagedManagedServer(port, lanAccessEnabled, clientDistDir)
     : startWorkspaceManagedServer(port, lanAccessEnabled, clientDistDir);
 
   try {
-    await waitForServerHealthOrExit(port, managedProcess, 45_000);
+    await waitForServerHealthOrExit(port, managedProcess, healthTimeoutMs);
     appendDesktopLog("desktop.server.process", `Desktop server is healthy at http://${resolveDesktopServerHost(lanAccessEnabled)}:${port}/api/health.`);
   } catch (error) {
     await managedProcess.stop();
@@ -343,6 +344,7 @@ export async function startDesktopServer(options: {
   port?: number;
   lanAccessEnabled?: boolean;
   clientDistDir?: string;
+  healthTimeoutMs?: number;
 }): Promise<DesktopServerHandle> {
   const mode = resolveServerMode(options.isPackaged);
   const lanAccessEnabled = options.lanAccessEnabled === true;
@@ -360,5 +362,5 @@ export async function startDesktopServer(options: {
   }
 
   const port = options.port ?? await resolveManagedServerPort(lanAccessEnabled);
-  return startManagedServer(port, options.isPackaged, lanAccessEnabled, options.clientDistDir);
+  return startManagedServer(port, options.isPackaged, lanAccessEnabled, options.clientDistDir, options.healthTimeoutMs);
 }

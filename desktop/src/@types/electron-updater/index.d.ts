@@ -1,6 +1,7 @@
 declare module "electron-updater" {
   export interface UpdateInfo {
     version: string;
+    stagingPercentage?: number;
     releaseName?: string | null;
     releaseNotes?: string | null;
   }
@@ -17,6 +18,7 @@ declare module "electron-updater" {
     autoInstallOnAppQuit: boolean;
     allowDowngrade: boolean;
     allowPrerelease: boolean;
+    isUserWithinRollout: (info: UpdateInfo) => boolean | Promise<boolean>;
     on(event: "checking-for-update", listener: () => void): this;
     on(event: "update-available", listener: (info: UpdateInfo) => void): this;
     on(event: "update-not-available", listener: () => void): this;

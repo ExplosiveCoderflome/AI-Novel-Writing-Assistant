@@ -135,8 +135,8 @@ export function notifyDesktopAppShellReady(): void {
   getDesktopBridge()?.notifyAppShellReady?.();
 }
 
-export async function checkForDesktopUpdates(): Promise<void> {
-  await getDesktopBridge()?.checkForUpdates?.();
+export async function checkForDesktopUpdates(approvedVersion?: string | null): Promise<void> {
+  await getDesktopBridge()?.checkForUpdates?.(approvedVersion);
 }
 
 export async function quitAndInstallDesktopUpdate(): Promise<void> {

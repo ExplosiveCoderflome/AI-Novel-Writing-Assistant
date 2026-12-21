@@ -1,0 +1,34 @@
+name: P0 · 桌面版无法启动或书稿异常 / Desktop emergency
+description: 更新后无法启动、书稿丢失或无法保存 / Startup blocked or manuscripts at risk
+title: "[P0][Desktop] "
+labels: ["bug"]
+assignees: ["ExplosiveCoderflome"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请保留数据目录，不要降级安装。Windows 安装版可以在开始菜单里查找 Biz Novel Studio Repair。请勿上传书稿、密钥、个人路径或完整日志。
+        Keep the data folder and avoid downgrading. Windows users can look for Biz Novel Studio Repair in Start. Do not post manuscripts, credentials, personal paths or full logs.
+  - type: dropdown
+    id: symptom
+    attributes:
+      label: 影响 / Impact
+      options:
+        - 更新后无法启动 / Cannot launch after updating
+        - 无法保存 / Cannot save
+        - 书稿缺失 / Missing manuscript
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 桌面版本和操作系统 / Version and operating system
+      placeholder: v0.9.5 · Windows 11 · x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 发生前的操作和屏幕提示 / Last actions and visible errors
+    validations:
+      required: true

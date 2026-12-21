@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://api.github.com; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Biz Novel Studio Repair</title>
+<style>
+body{font:17px/1.7 system-ui,sans-serif;background:#f7f6f1;color:#22342f;max-width:38rem;margin:10vh auto;padding:1.5rem}h1{line-height:1.25;font-size:1.7rem}small{color:#46665b}button,a{font:inherit;color:#135d4e}button,#download{border:0;background:#155d4d;color:white;cursor:pointer;padding:.55rem 1rem;border-radius:.45rem;text-decoration:none;margin:0 .65rem .65rem 0}button:disabled{opacity:.6}#status{min-height:3.4em}#result{font-weight:600}input{display:block;margin-top:.5rem;font:inherit;max-width:100%}
+</style>
+<main>
+<small>Biz Novel Studio · v<span id="version">__VERSION__</span></small>
+<h1 id="heading">修复桌面版</h1>
+<p id="hint">这里不会读取书稿。请先退出主程序。只安装更高版本，无需卸载，也不要删除数据目录。</p>
+<p id="status" role="status"></p>
+<a id="download" hidden>下载修复版</a><button id="check">重新检查</button>
+<a id="official" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest" target="_blank" rel="noopener noreferrer">官方下载页</a>
+<p id="verify" hidden><label><span id="select">下载完成后，在这里选择安装包进行校验。</span><input id="file" type="file" accept=".exe"></label></p>
+<p id="result" role="status"></p>
+</main>
+<script>
+'use strict';
+const repo = 'ExplosiveCoderflome/AI-Novel-Writing-Assistant';
+const el = id => document.getElementById(id);
+const zh = navigator.language.toLowerCase().startsWith('zh');
+const text = (cn,en) => zh ? cn : en;
+if (!zh) {
+  document.documentElement.lang = 'en';
+  el('heading').textContent = 'Repair the desktop app';
+  el('hint').textContent = 'This page cannot read your books. Quit the app first. Install only a newer version. Keep the existing installation and data folder.';
+  el('check').textContent = 'Check again'; el('official').textContent = 'Official downloads';
+  el('select').textContent = 'Select the downloaded installer to verify it.';
+}
+function candidate(release, installed) {
+  if (release.draft !== false || release.prerelease !== false || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) throw Error();
+  const version = release.tag_name.slice(1);
+  const local = installed.split('.').map(Number);
+  const delta = version.split('.').map((part,i) => Number(part) - local[i]).find(n => n !== 0);
+  if (!(delta > 0)) return null;
+  const name = `Biz-Novel-Studio-${version}-setup-x64.exe`;
+  const url = `https://github.com/${repo}/releases/download/v${version}/${name}`;
+  const asset = release.assets.find(a => a.name === name && a.browser_download_url === url);
+  if (!asset || asset.state !== 'uploaded' || !(asset.size > 0) || !/^sha256:[0-9a-f]{64}$/.test(asset.digest)) throw Error();
+  return { name, version, url, digest: asset.digest, size: asset.size };
+}
+async function latest() {
+  const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(12000) });
+  if (!response.ok) throw Error();
+  return candidate(await response.json(), el('version').textContent);
+}
+let current;
+async function check() {
+  current = null;
+  el('download').hidden = el('verify').hidden = el('check').disabled = true;
+  el('result').textContent = ''; el('file').value = '';
+  el('status').textContent = text('正在查找官方修复版…','Checking official releases…');
+  try {
+    current = await latest();
+    if (!current) {
+      el('status').textContent = text('还没有更高版本，请稍后重新检查。','No newer version is available. Check again later.');
+      return;
+    }
+    el('status').textContent = current.name;
+    el('download').href = current.url;
+    el('download').textContent = text('下载修复版 v','Download v') + current.version;
+    el('download').hidden = el('verify').hidden = false;
+  } catch {
+    el('status').textContent = text('暂时无法核对版本。请稍后重试，或打开官方下载页。','Could not verify the release. Retry or open official downloads.');
+  } finally { el('check').disabled = false; }
+}
+el('file').onchange = async () => {
+  const file = el('file').files[0];
+  el('result').textContent = '';
+  if (!file || !current) return;
+  el('check').disabled = el('file').disabled = true;
+  el('result').textContent = text('正在校验安装包和发布状态…','Verifying the installer and release status…');
+  try {
+    if (file.size !== current.size || file.name !== current.name) throw Error();
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+    const digest = 'sha256:' + Array.from(hash,b => b.toString(16).padStart(2,'0')).join('');
+    const confirmed = await latest();
+    if (!confirmed || confirmed.url !== current.url || digest !== confirmed.digest || digest !== current.digest || file.size !== confirmed.size) throw Error();
+    el('result').textContent = text('校验通过。请打开刚才选择的安装包，按提示覆盖安装。','Verified. Open the selected installer and follow the prompts to upgrade.');
+  } catch {
+    el('result').textContent = text('无法确认安装包或发布状态。请勿安装，请重新检查。','Could not verify this file or release. Do not install it. Check again.');
+  } finally { el('check').disabled = el('file').disabled = false; }
+};
+el('check').onclick = check;
+void check();
+</script>
+</html>

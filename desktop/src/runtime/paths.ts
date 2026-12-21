@@ -69,9 +69,64 @@ export function resolveDesktopMainLogFile(): string {
   return path.join(resolveDesktopLogsDir(), "desktop-main.log");
 }
 
+export interface DesktopUpdateFeedConfig {
+  owner: string;
+  repo: string;
+  channel: string;
+  releaseType: "release" | "prerelease";
+}
+
+const DEFAULT_UPDATE_OWNER = "ExplosiveCoderflome";
+const DEFAULT_UPDATE_REPO = "AI-Novel-Writing-Assistant";
+
+function parseSimpleYamlScalar(content: string, key: string): string | null {
+  const match = new RegExp(`^\\s*${key}\\s*:\\s*(.+?)\\s*$`, "m").exec(content);
+  if (!match) {
+    return null;
+  }
+  const raw = match[1].trim();
+  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+    return raw.slice(1, -1).trim() || null;
+  }
+  return raw || null;
+}
+
+export function readDesktopUpdateFeedConfig(resourcesDir = resolveDesktopResourcesDir()): DesktopUpdateFeedConfig {
+  const envChannel = process.env.AI_NOVEL_UPDATE_CHANNEL?.trim().toLowerCase() || "";
+  const envOwner = process.env.AI_NOVEL_GITHUB_OWNER?.trim() || "";
+  const envRepo = process.env.AI_NOVEL_GITHUB_REPO?.trim() || "";
+  let fileContent = "";
+  try {
+    const configPath = path.join(resourcesDir, "app-update.yml");
+    if (fs.existsSync(configPath)) {
+      fileContent = fs.readFileSync(configPath, "utf8");
+    }
+  } catch {
+    // Missing or unreadable app-update.yml falls back safely to defaults.
+  }
+
+  const fileChannel = parseSimpleYamlScalar(fileContent, "channel")?.toLowerCase() || "";
+  const fileReleaseType = parseSimpleYamlScalar(fileContent, "releaseType")?.toLowerCase() || "";
+  const fileOwner = parseSimpleYamlScalar(fileContent, "owner") || "";
+  const fileRepo = parseSimpleYamlScalar(fileContent, "repo") || "";
+
+  const channel = envChannel
+    || fileChannel
+    || (fileReleaseType === "release" ? "release" : "beta");
+  const releaseType: "release" | "prerelease" = channel === "beta" || fileReleaseType === "prerelease"
+    ? (channel === "release" ? "release" : "prerelease")
+    : "release";
+
+  return {
+    owner: envOwner || fileOwner || DEFAULT_UPDATE_OWNER,
+    repo: envRepo || fileRepo || DEFAULT_UPDATE_REPO,
+    channel,
+    releaseType,
+  };
+}
+
 export function resolveDesktopUpdateChannel(): string {
-  const configuredChannel = process.env.AI_NOVEL_UPDATE_CHANNEL?.trim();
-  return configuredChannel || "beta";
+  return readDesktopUpdateFeedConfig().channel;
 }
 
 export function resolveDesktopRuntimeConfig(options: {

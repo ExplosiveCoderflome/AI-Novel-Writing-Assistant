@@ -38,6 +38,7 @@ declare module "electron" {
       preload?: string;
       contextIsolation?: boolean;
       nodeIntegration?: boolean;
+      sandbox?: boolean;
     };
   }
 
@@ -50,6 +51,15 @@ declare module "electron" {
     send(channel: string, ...args: unknown[]): void;
     once(event: "did-finish-load", listener: () => void): this;
     on(event: "did-finish-load", listener: () => void): this;
+    on(event: "preload-error", listener: (_event: unknown, preloadPath: string, error: Error) => void): this;
+    on(
+      event: "did-fail-load",
+      listener: (_event: unknown, errorCode: number, errorDescription: string, validatedURL: string, isMainFrame: boolean) => void,
+    ): this;
+    on(
+      event: "render-process-gone",
+      listener: (_event: unknown, details: { reason: string; exitCode: number }) => void,
+    ): this;
   }
 
   interface BrowserWindow {
@@ -65,6 +75,7 @@ declare module "electron" {
     maximize?(): void;
     isDestroyed(): boolean;
     isMinimized(): boolean;
+    isVisible(): boolean;
     isMaximized?(): boolean;
     getBounds?(): Rectangle;
     getNormalBounds?(): Rectangle;
@@ -77,6 +88,7 @@ declare module "electron" {
   }
 
   interface App {
+    readonly runningUnderARM64Translation: boolean;
     isPackaged: boolean;
     quit(): void;
     exit(code?: number): void;
@@ -129,6 +141,7 @@ declare module "electron" {
 
   interface Shell {
     openPath(path: string): Promise<string>;
+    openExternal(url: string): Promise<void>;
   }
 
   interface Clipboard {

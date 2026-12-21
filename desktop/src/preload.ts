@@ -67,7 +67,7 @@ contextBridge.exposeInMainWorld("__AI_NOVEL_DESKTOP__", {
       ipcRenderer.removeListener(UPDATER_CHANNEL, wrappedListener);
     };
   },
-  checkForUpdates: () => ipcRenderer.invoke("desktop:check-for-updates"),
+  checkForUpdates: (approvedVersion?: string | null) => ipcRenderer.invoke("desktop:check-for-updates", approvedVersion),
   quitAndInstall: () => ipcRenderer.invoke("desktop:quit-and-install"),
   openLogsDirectory: () => ipcRenderer.invoke("desktop:open-logs-directory"),
   copyLogPath: () => ipcRenderer.invoke("desktop:copy-log-path"),

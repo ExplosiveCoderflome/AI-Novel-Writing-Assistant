@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   pack-windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 60
     permissions:
       contents: read
@@ -34,8 +34,6 @@ jobs:
       AI_NOVEL_ALLOW_UNSIGNED_RELEASE: "true"
       AI_NOVEL_DATABASE_MODE: sqlite
       DATABASE_URL: file:./dev.db
-      CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
-      CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -52,10 +50,22 @@ jobs:
           python-version: "3.11"
       - run: pnpm install --frozen-lockfile
       - run: pnpm stage:desktop
+      - name: Verify packaging contracts
+        run: node --test desktop/tests/*.test.cjs
       - name: Pack Windows installers without uploading
         run: node desktop/scripts/run-electron-builder.cjs --win --x64 --publish never
       - name: Verify packaged desktop layout
         run: node desktop/scripts/verify-desktop-package.cjs
+      - name: Verify packaged Windows launch smoke
+        run: node desktop/scripts/verify-desktop-launch.cjs --platform win-x64
+      - name: Verify NSIS upgrade from v0.9.4 and reinstall with test data
+        run: |
+          node desktop/scripts/verify-desktop-installer.cjs
+          if ($LASTEXITCODE -ne 0) {
+            Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=(Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue |
+              Where-Object { $_.Message -match 'Biz-Novel-Studio|Biz Novel Studio' } | Select-Object -ExpandProperty Message
+            exit 1
+          }
       - name: Write Windows build manifest
         run: node scripts/desktop-release/write-build-manifest.cjs --platform win-x64 --dist desktop/build/dist
       - uses: actions/upload-artifact@v6
@@ -70,7 +80,7 @@ jobs:
           if-no-files-found: error
 
   pack-mac:
-    runs-on: macos-latest
+    runs-on: ${{ matrix.arch == 'x64' && 'macos-26-intel' || 'macos-15' }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -100,7 +110,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm stage:desktop
       - name: Pack macOS DMG without uploading
+        # electron-builder skips even ad hoc signing on PRs. No signing secrets here.
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
         run: node desktop/scripts/run-electron-builder.cjs --mac dmg --${{ matrix.arch }} --publish never
+      - name: Verify macOS bundle code signature
+        run: node desktop/scripts/packaging/verify-mac-signature.cjs --dist desktop/build/dist --arch ${{ matrix.arch }}
+      - name: Verify packaged macOS launch smoke
+        run: node desktop/scripts/verify-desktop-launch.cjs --platform mac-${{ matrix.arch }}
       - name: Write macOS build manifest
         run: node scripts/desktop-release/write-build-manifest.cjs --platform mac-${{ matrix.arch }} --dist desktop/build/dist
       - uses: actions/upload-artifact@v6
@@ -140,6 +157,16 @@ jobs:
       - run: pnpm stage:desktop
       - name: Pack Linux AppImage without uploading
         run: node desktop/scripts/run-electron-builder.cjs --linux AppImage --x64 --publish never
+      - name: Verify packaged Linux launch smoke
+        run: |
+          # Allow Chromium's namespace sandbox for this executable only.
+          sudo apparmor_parser -r <<EOF
+          abi <abi/4.0>,
+          profile desktop-smoke "$PWD/desktop/build/dist/linux-unpacked/biz-novel-studio" flags=(unconfined) {
+            userns,
+          }
+          EOF
+          xvfb-run -a node desktop/scripts/verify-desktop-launch.cjs --platform linux-x64
       - name: Write Linux build manifest
         run: node scripts/desktop-release/write-build-manifest.cjs --platform linux-x64 --dist desktop/build/dist
       - uses: actions/upload-artifact@v6

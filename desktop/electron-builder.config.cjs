@@ -95,6 +95,7 @@ module.exports = {
   electronUpdaterCompatibility: ">=2.16",
   generateUpdatesFilesForAllChannels: false,
   win: {
+    extraResources: [{ from: "build/resources/repair.html", to: "repair.html" }],
     icon: builderIconPath,
     // Keep EXE resource editing enabled for unsigned builds so Windows uses the app icon and metadata.
     signAndEditExecutable: true,
@@ -122,6 +123,7 @@ module.exports = {
     category: "public.app-category.productivity",
   },
   linux: {
+    executableName: "biz-novel-studio",
     icon: "builder/app-icon.png",
     target: [{ target: "AppImage", arch: ["x64"] }],
     // The ELF loader follows Sharp's RPATH on disk, not inside app.asar.
@@ -130,6 +132,7 @@ module.exports = {
     category: "Office",
   },
   nsis: {
+    include: "builder/repair.nsh",
     artifactName: `${artifactBasename}-\${version}-setup-\${arch}.\${ext}`,
     oneClick: false,
     perMachine: false,

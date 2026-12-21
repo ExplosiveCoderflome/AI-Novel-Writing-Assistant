@@ -21,7 +21,7 @@ export async function present(locale) {
  const section={id:'s1',aiContent:'原有 AI 正文',editedContent:'用户保存的正文',notes:'我的笔记',focusInstruction:'继续中文创作',frozen:true};
  const draft=syncDrafts({sections:[section]}).s1;
  const updater={status:'downloaded',isSupported:true,isPackaged:true,isPortable:false,availableVersion:'0.8.8',progressPercent:42};
- return {director:directorStatusLabel(view.mode),driver:directorDriverLabel(view.driver),analysis:formatStatus('succeeded'),stage:formatStage('generating_sections'),badge:getDesktopUpdateBadgeLabel(updater,'v0.8.7'),download:getDesktopUpdateBadgeLabel({...updater,status:'update-available'},'v0.8.7'),progress:getDesktopUpdateBadgeLabel({...updater,status:'downloading'},'v0.8.7'),hint:getDesktopUpdaterHint(updater),channel:getDesktopChannelLabel('beta'),unknownChannel:getDesktopChannelLabel('internal'),draft,update:buildSectionUpdate(draft,draft),view};
+ return {director:directorStatusLabel(view.mode),driver:directorDriverLabel(view.driver),analysis:formatStatus('succeeded'),stage:formatStage('generating_sections'),badge:getDesktopUpdateBadgeLabel(updater,'v0.8.7'),download:getDesktopUpdateBadgeLabel({...updater,status:'update-available'},'v0.8.7'),progress:getDesktopUpdateBadgeLabel({...updater,status:'downloading'},'v0.8.7'),hint:getDesktopUpdaterHint(updater),channel:getDesktopChannelLabel('beta'),stable:getDesktopChannelLabel('latest'),release:getDesktopChannelLabel('release'),unknownChannel:getDesktopChannelLabel('internal'),draft,update:buildSectionUpdate(draft,draft),view};
 }`},bundle:true,platform:'node',format:'esm',packages:'external',jsx:'automatic',alias:{'@':path.join(root,'src')},define:{'import.meta.env':'{}'},outfile:output,logLevel:'silent'});
     const {present}=await import(pathToFileURL(output).href);
     const chinese=await present('zh-CN');
@@ -37,6 +37,8 @@ export async function present(locale) {
     assert.match(english.progress,/42%/);
     assert.match(english.hint,/Save/);
     assert.equal(english.channel,'Beta channel');
+    assert.equal(english.release,english.stable);
+    assert.equal(chinese.release,chinese.stable);
     assert.equal(english.unknownChannel,'internal channel');
     assert.deepEqual(english.draft,chinese.draft);
     assert.equal(english.draft.editedContent,'用户保存的正文');

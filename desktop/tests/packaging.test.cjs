@@ -14,6 +14,7 @@ const asar = builderRequire("@electron/asar");
 const config = require("../electron-builder.config.cjs");
 const verifyNative = require("../scripts/packaging/verify-native-runtime.cjs");
 const verifyMacSignature = require("../scripts/packaging/verify-mac-signature.cjs");
+const { assertSandboxedPreloadSource, verifyPackagedPreloads } = require("../scripts/packaging/verify-preload-sandbox.cjs");
 const { normalizeBuildEnvironment } = require("../scripts/run-electron-builder.cjs");
 const { stagedRebuildOptions } = require("../scripts/packaging/rebuild-native.cjs");
 
@@ -25,6 +26,7 @@ test("builder schema accepts DMG/AppImage and preserves Windows targets", async 
   assert.equal(config.mac.hardenedRuntime, false);
   assert.equal(config.mac.timestamp, "none");
   assert.deepEqual(config.linux.target, [{ target: "AppImage", arch: ["x64"] }]);
+  assert.equal(config.linux.executableName, "biz-novel-studio");
   assert.equal(config.npmRebuild, false);
   assert.match(config.beforePack, /rebuild-native/);
   for (const extension of ["ico", "icns", "png"]) assert.ok(fs.statSync(path.join(__dirname, `../builder/app-icon.${extension}`)).size > 0);
@@ -65,6 +67,8 @@ function nativeFixture(t, platform, arch) {
   });
   const fixture = {
     [sqliteFile]: binary(platform, arch),
+    "dist/preload.js": 'const { contextBridge, ipcRenderer } = require("electron");\n',
+    "dist/recoveryPreload.js": 'const { contextBridge, ipcRenderer } = require("electron");\n',
     "node_modules/@prisma/client/generated-client/default.js": "module.exports = {};",
     [schemaFile]: 'datasource db { provider = "sqlite" }',
     ...(platform === "linux" ? { [sharpFile]: binary(platform, arch), [libvipsFile]: binary(platform, arch) } : {}),
@@ -203,4 +207,68 @@ test("macOS signature verification contract rejects linker-only signatures and r
   fs.mkdirSync(path.join(appPath, "Contents", "_CodeSignature"), { recursive: true });
   fs.writeFileSync(path.join(appPath, "Contents", "_CodeSignature", "CodeResources"), "<plist/>");
   assert.ok(verifyMacSignature.assertCodeResourcesSeal(appPath).endsWith("CodeResources"));
+});
+
+test("sandboxed preload verifier rejects local, non-sandbox, and dynamic requires", async t => {
+  assert.deepEqual(
+    assertSandboxedPreloadSource('const { contextBridge } = require("electron"); const url = require("url");', "preload.js"),
+    ["electron", "url"],
+  );
+  assert.throws(
+    () => assertSandboxedPreloadSource('const c = require("./runtime/locale/contract");', "preload.js"),
+    /disallowed module "\.\/runtime\/locale\/contract"/,
+  );
+  assert.throws(
+    () => assertSandboxedPreloadSource('const fs = require("node:fs");', "preload.js"),
+    /disallowed module "node:fs"/,
+  );
+  assert.throws(
+    () => assertSandboxedPreloadSource("const mod = require(target);", "preload.js"),
+    /non-literal require/,
+  );
+
+  const { context, input, pack } = nativeFixture(t, "win32", "x64");
+  await pack();
+  const archivePath = path.join(context.appOutDir, "resources", "app.asar");
+  assert.equal(verifyPackagedPreloads(archivePath, ["dist/preload.js", "dist/recoveryPreload.js"]).length, 2);
+
+  fs.writeFileSync(
+    path.join(input, "dist/preload.js"),
+    'const { contextBridge } = require("electron");\nconst contract = require("./runtime/locale/contract");\n',
+  );
+  await pack();
+  await assert.rejects(verifyNative(context), /disallowed module "\.\/runtime\/locale\/contract"/);
+});
+
+test("desktop update channel reads packaged app-update.yml before falling back to beta", t => {
+  const resourcesDir = fs.mkdtempSync(path.join(os.tmpdir(), "anw-update-channel-"));
+  t.after(() => fs.rmSync(resourcesDir, { recursive: true, force: true }));
+  const loadPaths = (env = {}) => {
+    const exports = {};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../dist/runtime/paths.js"), "utf8"), {
+      exports, require, __dirname: path.resolve(__dirname, "../dist/runtime"),
+      process: { platform: "win32", env, resourcesPath: resourcesDir },
+    });
+    return exports;
+  };
+
+  assert.equal(loadPaths({}).resolveDesktopUpdateChannel(), "beta");
+
+  fs.writeFileSync(
+    path.join(resourcesDir, "app-update.yml"),
+    "provider: github\nowner: CustomOwner\nrepo: CustomRepo\nchannel: release\nreleaseType: release\n",
+    "utf8",
+  );
+  const fromFile = loadPaths({});
+  assert.equal(fromFile.resolveDesktopUpdateChannel(), "release");
+  assert.deepEqual({ ...fromFile.readDesktopUpdateFeedConfig() }, {
+    owner: "CustomOwner",
+    repo: "CustomRepo",
+    channel: "release",
+    releaseType: "release",
+  });
+
+  const fromEnv = loadPaths({ AI_NOVEL_UPDATE_CHANNEL: "beta" });
+  assert.equal(fromEnv.resolveDesktopUpdateChannel(), "beta");
+  assert.equal(fromEnv.readDesktopUpdateFeedConfig().releaseType, "prerelease");
 });

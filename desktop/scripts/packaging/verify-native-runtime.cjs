@@ -4,6 +4,7 @@ const { createRequire } = require("node:module");
 const builderRequire = createRequire(require.resolve("electron-builder/package.json", { paths: [path.resolve(__dirname, "../..")] }));
 const { Arch } = builderRequire("builder-util");
 const asar = builderRequire("@electron/asar");
+const { verifyPackagedPreloads } = require("./verify-preload-sandbox.cjs");
 const elfMagic = Buffer.from([0x7f, 0x45, 0x4c, 0x46]);
 
 function binaryArchitecture(bytes) {
@@ -68,17 +69,19 @@ async function verifyNativeRuntime(context) {
     const actual = binaryArchitecture(fs.readFileSync(filename));
     if (actual !== expected) throw new Error(`SQLite architecture ${actual} does not match target ${expected}: ${filename}`);
   }
-  const entries = asar.listPackage(path.join(resources, "app.asar")).map(entry => entry.replace(/\\/g, "/"));
+  const archivePath = path.join(resources, "app.asar");
+  const entries = asar.listPackage(archivePath).map(entry => entry.replace(/\\/g, "/"));
   if (!entries.some(entry => /@prisma\/client\/generated-client\/default\.js$/.test(entry))) {
     throw new Error("Packaged generated Prisma client is missing");
   }
   const schemaEntry = entries.find(entry => /@prisma\/client\/generated-client\/schema\.prisma$/.test(entry));
-  if (!schemaEntry || !/provider\s*=\s*"sqlite"/.test(asar.extractFile(path.join(resources, "app.asar"), schemaEntry.replace(/^\//, "").split("/").join(path.sep)).toString())) {
+  if (!schemaEntry || !/provider\s*=\s*"sqlite"/.test(asar.extractFile(archivePath, schemaEntry.replace(/^\//, "").split("/").join(path.sep)).toString())) {
     throw new Error("Desktop Prisma client must be generated for SQLite");
   }
+  verifyPackagedPreloads(archivePath, ["dist/preload.js", "dist/recoveryPreload.js"]);
   const isLinux = context.electronPlatformName === "linux";
   if (isLinux) verifyLinuxSharpRuntime(unpacked, entries, expected);
-  console.log(`[desktop-native] verified SQLite ${expected} and Prisma runtime${isLinux ? ", plus Linux Sharp and libvips" : ""}`);
+  console.log(`[desktop-native] verified SQLite ${expected}, Prisma runtime, and sandboxed preload${isLinux ? ", plus Linux Sharp and libvips" : ""}`);
 }
 
 module.exports = verifyNativeRuntime;
