@@ -336,6 +336,11 @@ export function ChapterReader({
     viewport.scrollTop += Math.max(0, tail.current.getBoundingClientRect().bottom - viewport.getBoundingClientRect().bottom);
   }, [live?.executionId, live?.revision]);
 
+  const refreshOnConflict = (error: unknown) => {
+    const failure = error as { status?: number; response?: { status?: number } } | null;
+    if ((failure?.response?.status ?? failure?.status) === 409) return onInlineSaved?.(edition.id);
+  };
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       const trimmedTitle = draftTitle.trim();
@@ -372,6 +377,7 @@ export function ChapterReader({
     },
     onError: (error) => {
       setSaveError(error instanceof Error ? error : createUiFeedback("directorNext:proseTheChapterCouldNotBeSavedTryAgain", "保存章节失败，请稍后重试。"));
+      return refreshOnConflict(error);
     },
   });
 
@@ -394,6 +400,7 @@ export function ChapterReader({
     },
     onError: (error) => {
       setLockError(error instanceof Error ? error : createUiFeedback("directorNext:proseTheLockStatusCouldNotBeChangedRefresh", "调整锁定状态失败，请刷新后重试。"));
+      return refreshOnConflict(error);
     },
   });
 
@@ -511,6 +518,7 @@ export function ChapterReader({
     },
     onError: (error) => {
       setSelectionError(error instanceof Error ? error : createUiFeedback("directorNext:proseTheRewriteCouldNotBeAppliedRefreshAnd", "应用改写失败，请刷新后重试。"));
+      return refreshOnConflict(error);
     },
   });
 

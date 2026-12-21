@@ -149,6 +149,41 @@ const { ProtectedProductionContentError } = require("./dist/modules/production/c
   assert.equal(afterFactSync.expectation, "后台同步生成的摘要");
   assert.equal(afterFactSync.updatedAt.getTime(), savedUpdatedAtBeforeSync.getTime());
 
+  // Simulate an author saving while a real SQLite summary request is awaiting its model.
+  const runner = require("./dist/prompting/core/promptRunner");
+  const { NovelChapterSummaryService } = require("./dist/services/novel/NovelChapterSummaryService");
+  const summaries = new NovelChapterSummaryService();
+  summaries.queueRagUpsert = () => {};
+  const originalPrompt = runner.runStructuredPrompt;
+  const where = { id: "ch-2" };
+  const readChapter = () => prisma.chapter.findUniqueOrThrow({ where });
+  const readSummary = () => prisma.chapterSummary.findUniqueOrThrow({ where: { chapterId: "ch-2" } });
+  try {
+    runner.runStructuredPrompt = async () => ({ output: { summary: "有效摘要", concreteFacts: [] } });
+    const before = await readChapter();
+    await summaries.generateChapterSummary("book-1", "ch-2");
+    assert.equal((await readChapter()).updatedAt.getTime(), before.updatedAt.getTime());
+    assert.equal((await readChapter()).expectation, "有效摘要");
+    assert.equal((await readSummary()).summary, "有效摘要");
+    for (const change of [{ updatedAt: new Date(before.updatedAt.getTime() + 5000) }, { content: "保存后的新正文" }]) {
+      const prior = await readChapter();
+      const next = { updatedAt: prior.updatedAt, ...change };
+      runner.runStructuredPrompt = async () => {
+        await prisma.chapter.update({ where, data: next });
+        return { output: { summary: "过期摘要", concreteFacts: [] } };
+      };
+      await assert.rejects(summaries.generateChapterSummary("book-1", "ch-2"), error =>
+        error.statusCode === 409 && error.details?.uiMessage?.key === "serviceErrors:chapterSummaryVersionChanged");
+      const current = await readChapter();
+      assert.equal(current.content, next.content ?? prior.content);
+      assert.equal(current.updatedAt.getTime(), next.updatedAt.getTime());
+      assert.equal(current.expectation, "有效摘要");
+      assert.equal((await readSummary()).summary, "有效摘要");
+    }
+  } finally {
+    runner.runStructuredPrompt = originalPrompt;
+  }
+
   // Even if another metadata writer bumps updatedAt, locking with matching expectedContent succeeds.
   const drifted = await prisma.chapter.update({
     where: { id: "ch-1" },

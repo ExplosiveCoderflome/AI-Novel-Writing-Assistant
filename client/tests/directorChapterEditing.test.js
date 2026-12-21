@@ -120,7 +120,7 @@ export async function run(scenario) {
       data=chapter;
     }
     else if(config.method==='put' && config.url==='/novels/book/chapters/c1') {
-      if(scenario==='save-conflict') {
+      if(scenario==='save-conflict' || scenario==='reader-conflict') {
         chapter={...chapter,content:'另一窗口保存的正文',updatedAt:'2026-10-11T00:01:00.000Z'};
         throw Object.assign(new Error('保存冲突'),{config,response:{status:409,data:{success:false,error:'保存冲突'}}});
       }
@@ -195,6 +195,15 @@ export async function run(scenario) {
       const afterClosingEditor=heading();
       await publishFocus(4,'world_skeleton');
       return {peerActions,drawerWhileFollowing,afterClosingDetails,directEditor,dialogCount,afterClosingEditor,afterNextFocus:heading()};
+    }
+    if(scenario==='reader-conflict') {
+      await click('直接编辑');
+      const input=[...document.querySelectorAll('textarea')].find(field=>field.value===chapter.content);
+      if(!input) throw Error('Missing inline editor: '+document.body.textContent);
+      const setter=Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set;
+      await act(async()=>{setter.call(input,'尚未保存的草稿');input.dispatchEvent(new Event('input',{bubbles:true}));});
+      await click('保存修改');await flush();
+      return {requests,retained:input.value,changed:document.body.textContent.includes('后台保存了新版本')};
     }
     const before=document.querySelector('article').textContent;
     await click(scenario==='review' ? '编辑正文' : '深入精修');
@@ -540,4 +549,12 @@ test('an oversized edit keeps the last restorable draft, including a pending aut
   const result=await run('large-draft');
   assert.ok(result.length>500000);
   assert.equal(result.backup,'alpha\n\nbeta末');
+});
+
+test('inline reader refreshes the conflicting chapter without discarding typed prose',async()=>{
+  const result=await run('reader-conflict');
+  const save=result.requests.findIndex(row=>row.method==='put');
+  assert.ok(save>=0 && result.requests.slice(save+1).some(row=>row.url==='/director-next/novels/book/workspace/chapters/c1'));
+  assert.equal(result.retained,'尚未保存的草稿');
+  assert.ok(result.changed);
 });
