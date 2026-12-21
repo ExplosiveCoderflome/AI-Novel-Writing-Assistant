@@ -13,7 +13,6 @@
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"><strong>⬇ 下载桌面版</strong></a> ·
   <a href="https://demo.biznovelstudio.com"><strong>▶ 在线体验</strong></a> ·
   <a href="https://biznovelstudio.com"><strong>🌐 官网与文档</strong></a> ·
-  <a href="https://community.biznovelstudio.com"><strong>💬 论坛</strong></a> ·
   <a href="#快速开始"><strong>🚀 快速开始</strong></a> ·
   <a href="#源码运行">源码运行</a> ·
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues">问题反馈</a>
