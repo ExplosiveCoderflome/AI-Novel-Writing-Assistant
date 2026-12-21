@@ -123,23 +123,31 @@ Logs are in the `logs` folder under the data directory. Uninstalling the Windows
 | Windows Portable | Does not support in-app updates. Download the new portable package to replace the old program, keeping the `-data` folder |
 | macOS | Does not support in-app updates. Download the new `.dmg` and overwrite the installation; data is unaffected |
 
+To see the release notes and community credits again, reopen the announcement under **Version and updates** on desktop or click the version number at the top of the web app.
+
 ## Backup and Migration
 
-Long-form creation data is important; regular backups are recommended:
+Use a **full backup** to move your desktop workspace to another computer. For important books, you can also export a separate copy of the prose to read outside the app.
 
-1. Fully quit the app (confirm no generation tasks are running).
-2. Copy the entire data directory to a safe location.
-3. For important works, additionally export a copy of the body text.
+1. Export a full backup in the desktop app on your original computer. The app checks the file count, size, and archive itself before replacing an existing backup.
+2. Once the export finishes, copy the archive to the new computer. In the desktop app there, select the archive to restore your workspace.
+3. Open a recent book and check the latest chapters and plans before removing any data from your original computer.
 
-When migrating to a new computer, install the same or a newer version on the new computer, and place the backed-up data directory in the corresponding location before first launch.
+To **back up manually**, make sure no generation tasks are running, quit the app completely, and copy the [entire data directory](#where-data-is-saved) to a safe location. To migrate manually, install the same or a newer version on the new computer and put the directory in the corresponding location before the first launch.
 
 <Warning>
-  Do not copy or replace the database while the app is running, and do not delete the data directory without a backup.
+  Never manually copy or replace the database while the app is running. Back up your data before deleting the data directory.
 </Warning>
 
 ## Mobile
 
-There is currently no mobile app; you will not find an official installer in mobile app stores. If you want to use it on your phone, you can access your self-hosted Web interface in a browser from your computer or server. For serious writing, the desktop version is still recommended, with a better screen and controls.
+You can read books from your computer in a phone browser without hosting a separate web app. There is no native mobile app.
+
+1. Enable local network access in the desktop app. **Restart the desktop app** and leave it running.
+2. Connect your phone and computer to the same local network, such as your home Wi-Fi.
+3. Open the desktop app’s local network address in your phone browser and choose a book and chapter. Return to the same browser tab to pick up where you left off in each chapter.
+
+You can make small edits to the prose or check Director tasks for older books. **Imported manuscripts are read-only on mobile**, but you can copy existing drafts. If you already host the web app, you can also open it directly in your phone browser.
 
 ## Source Code Run (Developers)
 
