@@ -12,6 +12,16 @@ keywords:
 
 以下汇总近期桌面版本的用户可见更新。如需查看完整历史，可前往源仓库的 [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) 或 GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) 页面。
 
+<Update label="2026-12-21" description="v0.9.7">
+
+- 新增桌面版启动恢复窗口：主界面未能正常打开时会立即检查新版，确认后可自动修复，也支持打开数据目录、导出日志或重启；Windows 安装版新增开始菜单入口「Biz Novel Studio Repair」，可在浏览器中下载并校验安装包。
+- 桌面版启动后将独立检查版本更新并准确跟随正式更新通道；启动较慢时工作区就绪即可自动打开，分批更新与版本撤回提示也更清晰。
+- 优化了超长章节编辑时的输入流畅度与本地草稿保护，降低超长文本输入时的卡顿。
+- 修复了后台资料同步后锁定定稿误报冲突的问题，另一窗口保存新正文时可保留当前草稿并按需加载已保存版本。
+- 优化了章节不存在、正文为空或受保护时的编辑与删除提示；粘贴超长正文超过本地草稿上限时保留上一次可恢复草稿。
+
+</Update>
+
 <Update label="2026-12-21" description="v0.9.6">
 
 - 修复了桌面版 v0.9.5 启动后应用已在后台运行、主窗口却一直不显示的问题。
