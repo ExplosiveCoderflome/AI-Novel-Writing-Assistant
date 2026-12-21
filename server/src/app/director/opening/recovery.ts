@@ -5,6 +5,7 @@ import { AppError } from "../../../middleware/errorHandler";
 import { directorV2Available } from "../../../modules/novel/director-routing";
 import { toAcceptedResponse } from "../../../services/novel/director/commands/DirectorCommandServiceHelpers";
 import { DirectorTaskStateWriter } from "../../../services/novel/director/state/DirectorTaskStateWriter";
+import { parseSeedPayload } from "../../../services/novel/workflow/novelWorkflow.shared";
 import { readDirectorTaskState, serializeDirectorTaskState } from "../../../services/novel/director/state/DirectorStateReader";
 import { confirmedModel, openingRequest, openingRequestKey, previewRetryModels, retryChanged } from "./retryModels";
 
@@ -15,6 +16,15 @@ async function readOpening(db: Prisma.TransactionClient, taskId: string) {
   if (task.directorVersion !== "v2") throw new AppError("请从导演 V1 开书页面恢复这项任务。", 409, { uiMessage: { key: "serviceErrors:resumeThisTaskFromTheDirectorV1BookSetupPage" } });
   if (!directorV2Available()) throw new AppError("导演 V2 未启用。", 409, { uiMessage: { key: "serviceErrors:directorV2IsDisabled" } });
   if (task.cancelRequestedAt || task.status === "cancelled" || task.status === "succeeded") throw retryChanged();
+  // Legacy tasks can have no snapshot. Never turn a damaged snapshot into an empty launch.
+  if (task.seedPayloadJson !== null) {
+    const seed = parseSeedPayload<unknown>(task.seedPayloadJson);
+    if (!seed || typeof seed !== "object" || Array.isArray(seed)) {
+      throw new AppError("无法读取已保存的开书设置。请返回开书页核对设置。", 409, {
+        uiMessage: { key: "serviceErrors:invalidOpeningSeed" },
+      });
+    }
+  }
   const command = await db.directorRunCommand.findFirst({
     where: { taskId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });

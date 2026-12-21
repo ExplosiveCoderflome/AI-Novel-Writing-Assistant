@@ -73,6 +73,7 @@ const integrationTests = new Set([
   "gateProcessRecoverySqlite.test.js",
   "gateService.test.js",
   "openRunSwitchSqlite.test.js",
+  "openingRetryModelsSqlite.test.js",
   "planningInventorySqlite.test.js",
   "missingVolumeStrategySqlite.test.js",
   "processRecoverySqlite.test.js",

@@ -215,6 +215,130 @@ test("a successful retry reaches candidate selection without overwriting the ori
   assert.deepEqual(await commandById(failed.id), failed);
   assert.equal((await commandById(commandId)).status, "succeeded");
   await assert.rejects(getOpeningRetryPreview(id), { statusCode: 409 });
+
+  const { DirectorCommandService } = require("../../../dist/services/novel/director/commands/DirectorCommandService");
+  const next = await new DirectorCommandService().enqueueRefineCandidatesCommand({
+    workflowTaskId: id, directorVersion: "v2", idea: "保留想法", feedback: "再生成一次",
+    runMode: "auto_to_ready", previousBatches: [batch], ...current,
+  });
+  const refinement = JSON.parse((await commandById(next.commandId)).payloadJson).refinementRequest;
+  assert.equal(refinement.provider, current.provider);
+  assert.deepEqual(refinement.previousBatches, [batch]);
+  assert.equal(JSON.parse((await taskById(id)).seedPayloadJson).provider, original.provider);
+});
+
+test("late success cannot overwrite completed replacement candidates, even on the same model", async t => {
+  const { NovelDirectorCandidateStageService } = require("../../../dist/services/novel/director/phases/novelDirectorCandidateStage");
+  const id = "late-success";
+  await seed(id);
+  const first = await prepareOpeningRetry(id, selection(await getOpeningRetryPreview(id), "current"));
+  const batch = { id: "replacement", round: 1, roundLabel: "第 1 轮", candidates: [{ id: "a" }, { id: "b" }] };
+  let replacement, completed;
+  t.mock.method(novelCreateResourceRecommendationService, "resolveRequired", async () =>
+    ({ genreId: "genre", primaryStoryModeId: "mode", recommendation: {}, promptBlock: "fixture" }));
+  t.mock.method(NovelDirectorCandidateStageService.prototype, "generateBatch", async () => {
+    if (replacement) return { batch };
+    await prisma.directorRunCommand.update({ where: { id: first.commandId }, data: { leaseExpiresAt: new Date(0) } });
+    replacement = await prepareOpeningRetry(id, selection(await getOpeningRetryPreview(id), "original"));
+    await executeOpeningCommand(replacement.commandId);
+    completed = await taskById(id);
+    return { batch: { ...batch, id: "expired" } };
+  });
+  await assert.rejects(executeOpeningCommand(first.commandId), { statusCode: 409 });
+  assert.equal((await commandById(first.commandId)).status, "stale");
+  assert.equal((await commandById(replacement.commandId)).status, "succeeded");
+  assert.deepEqual(await taskById(id), completed);
+  const state = JSON.parse(completed.seedPayloadJson);
+  assert.deepEqual(state.batches, [batch]);
+  assert.equal(state.directorCommandResults[first.commandId], undefined);
+  assert.deepEqual(state.directorCommandResults[replacement.commandId].result.batch, batch);
+});
+
+test("a superseded confirmation cannot attach its book or complete the replacement task", async t => {
+  const id = "late-confirm";
+  await seed(id, "confirm_candidate", "confirmRequest");
+  const first = await prepareOpeningRetry(id, selection(await getOpeningRetryPreview(id), "current"));
+  let replacement, queued;
+  t.mock.method(require("../../../dist/app/director/newBook"), "launchNewDirectorBook", async (_, taskId, source, checkOwner) => {
+    assert.equal(taskId, id);
+    assert.equal(source, "original_opening");
+    await checkOwner();
+    await prisma.directorRunCommand.update({ where: { id: first.commandId }, data: { leaseExpiresAt: new Date(0) } });
+    replacement = await prepareOpeningRetry(id, selection(await getOpeningRetryPreview(id), "route"));
+    queued = await taskById(id);
+    await assert.rejects(checkOwner(), { statusCode: 409 });
+    return { novel: { id: "director-opening-book-" + id } };
+  });
+  await assert.rejects(executeOpeningCommand(first.commandId), { statusCode: 409 });
+  assert.equal((await commandById(first.commandId)).status, "stale");
+  assert.equal((await commandById(replacement.commandId)).status, "queued");
+  assert.deepEqual(await taskById(id), queued);
+  assert.equal(queued.novelId, null);
+});
+
+test("a cancellation after preview cannot be undone by a stale submit", async () => {
+  const id = "cancel-after-preview";
+  await seed(id);
+  const request = selection(await getOpeningRetryPreview(id), "route");
+  const cancelled = await prisma.novelWorkflowTask.update({ where: { id }, data: {
+    status: "cancelled", cancelRequestedAt: new Date(), pendingManualRecovery: false,
+  } });
+  await assert.rejects(prepareOpeningRetry(id, request), { statusCode: 409 });
+  assert.deepEqual(await taskById(id), cancelled);
+  assert.equal(await prisma.directorRunCommand.count({ where: { taskId: id } }), 1);
+});
+
+test("malformed settings reject preview and submission without changing data or releasing recovery", async () => {
+  for (const [index, invalid] of ['{"idea":"old",', "[]", "null", "42", ""].entries()) {
+    const id = "bad-seed-" + index;
+    const failed = await seed(id);
+    const choice = selection(await getOpeningRetryPreview(id), "current");
+    const before = await prisma.novelWorkflowTask.update({ where: { id }, data: { seedPayloadJson: invalid } });
+    await assert.rejects(getOpeningRetryPreview(id), { statusCode: 409 });
+    await assert.rejects(prepareOpeningRetry(id, choice), { statusCode: 409 });
+    assert.deepEqual(await taskById(id), before);
+    assert.deepEqual(await commandById(failed.id), failed);
+    assert.equal(await prisma.directorRunCommand.count({ where: { taskId: id } }), 1);
+  }
+});
+
+test("follow-up list, counts and detail use only the latest opening lease without mutating it", async () => {
+  const svc = new AutoDirectorFollowUpService();
+  const before = (await svc.getOverview()).countersByReason.manual_recovery_required;
+  for (const [status, lease, offset, interrupted] of [
+    ["running", "running", 60000, false], ["queued", "leased", null, false],
+    ["queued", "leased", -60000, true], ["running", "running", -60000, true],
+  ]) {
+    const id = "lease-" + status + "-" + offset;
+    const old = await seed(id, undefined, undefined, { status, pendingManualRecovery: false, lastError: null });
+    const task = await taskById(id);
+    await prisma.directorRunCommand.update({ where: { id: old.id }, data: {
+      createdAt: new Date(0), status: "running", leaseOwner: "old", leaseExpiresAt: new Date(1),
+    } });
+    const latest = await prisma.directorRunCommand.create({ data: {
+      taskId: id, commandType: old.commandType, payloadJson: old.payloadJson, idempotencyKey: "latest",
+      leaseOwner: "current", status: lease, leaseExpiresAt: offset === null ? null : new Date(Date.now() + offset),
+    } });
+    const detail = await svc.getDetail(id, { heal: false });
+    const item = (await svc.list({ pageSize: 100 })).items.find(entry => entry.taskId === id);
+    assert.equal(item.reason, interrupted ? "manual_recovery_required" : "auto_progress_running");
+    assert.equal(item.status, detail.task.status);
+    assert.equal(item.reasonLabel, detail.reasonLabel);
+    assert.equal(Boolean(detail.openingRetry), interrupted);
+    assert.equal(Boolean(item.openingRetry), interrupted);
+    assert.equal((await svc.getOverview()).countersByReason.manual_recovery_required, before + Number(interrupted));
+    assert.deepEqual(await taskById(id), task);
+    assert.deepEqual(await commandById(latest.id), latest);
+    if (interrupted) {
+      assert.equal(item.supportsBatch, false);
+      assert.deepEqual(detail.availableActions.map(a => a.code), ["open_detail"]);
+      await prepareOpeningRetry(id, selection(await getOpeningRetryPreview(id), "current"));
+      assert.equal((await commandById(latest.id)).status, "stale");
+      assert.equal((await svc.getDetail(id)).openingRetry, undefined);
+    } else {
+      await assert.rejects(getOpeningRetryPreview(id), { statusCode: 409 });
+    }
+  }
 });
 
 test("all pre-book command shapes preserve their original input and apply only the chosen model", async () => {
@@ -250,6 +374,7 @@ test("stale settings and supplier disabled after enqueue stop retries without lo
 test("V1, cancelled, non-opening and invalid requests are never unlocked", async () => {
   for (const [id, changes, type, key] of [
     ["v1", { directorVersion: "v1" }], ["cancelled", { status: "cancelled" }], ["finished", { status: "succeeded" }],
+    ["cancelling", { cancelRequestedAt: new Date() }],
     ["production", {}, "continue"], ["invalid", {}, "generate_candidates", "wrongKey"],
   ]) {
     await seed(id, type, key, changes);

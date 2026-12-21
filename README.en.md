@@ -53,6 +53,7 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 #### Fixed
 
 - If Director V2 stops during book setup, you can review the provider and model in book setup or Director Follow-up. Retry with the original settings, your current model, or the planning route. Disabled providers are marked and unavailable. Your choice is respected even when providers share a model name, and your idea and settings are preserved.
+- After an unexpected exit, Director Follow-up offers a retry once it detects that book setup has stopped. Late results from an earlier request can no longer replace your new story directions. If saved settings cannot be read, the app keeps the original record and asks you to review it.
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

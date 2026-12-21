@@ -53,6 +53,7 @@
 #### 修复
 
 - 自动导演 V2 开书中断后，可在开书页或「导演跟进」核对供应商和模型，选择原配置、当前模型或规划路由重试。已停用的供应商会标明并禁用。即使新旧供应商的模型同名，也会按你的选择重试，并保留开书想法和设置。
+- 开书时意外退出，确认任务已中断后，「导演跟进」会提示重试。旧请求晚到的结果不会覆盖新方向。已保存的开书设置无法读取时，会保留原记录并提示你核对。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

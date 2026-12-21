@@ -11,7 +11,7 @@ import {
 } from "@ai-novel/shared/types/autoDirectorFollowUp";
 import { prisma } from "../../../db/prisma";
 import { NovelWorkflowService } from "../../novel/workflow/NovelWorkflowService";
-import { NovelWorkflowTaskAdapter } from "../adapters/NovelWorkflowTaskAdapter";
+import { NovelWorkflowTaskAdapter, projectInterruptedOpenings } from "../adapters/NovelWorkflowTaskAdapter";
 import {
   getArchivedTaskIds,
   isTaskArchived,
@@ -145,17 +145,22 @@ export class AutoDirectorFollowUpService {
         knownTaskIds.add(replacement.id);
       }
     }
-    const item = projectFollowUpItem(row, knownTaskIds, await getAutoDirectorChannelSettings());
-    if (!item) {
-      return null;
-    }
-
     const task = await this.workflowTaskAdapter.detail(taskId, {
       heal: options.heal,
     });
     if (!task) {
       return null;
     }
+
+    // The task adapter has already checked the latest lease. Use that same snapshot for actions.
+    const detailRow = row.directorVersion === "v2" && !row.novelId ? {
+      ...row,
+      status: task.status,
+      pendingManualRecovery: task.pendingManualRecovery === true,
+      lastError: task.lastError ?? null,
+    } : row;
+    const item = projectFollowUpItem(detailRow, knownTaskIds, await getAutoDirectorChannelSettings());
+    if (!item) return null;
 
     const originDetailUrl = `/tasks?kind=novel_workflow&id=${taskId}`;
     const candidateSelectionUrl = item.availableActions.some((action) => action.code === "go_candidate_selection")
@@ -187,7 +192,7 @@ export class AutoDirectorFollowUpService {
         candidateSelectionUrl,
         replanUrl,
       }),
-      milestones: buildMilestones(row),
+      milestones: buildMilestones(detailRow),
       channelDeliveries: await this.getRecentChannelDeliveries(taskId),
       task,
     };
@@ -260,6 +265,7 @@ export class AutoDirectorFollowUpService {
         id: true,
         novelId: true,
         directorVersion: true,
+        cancelRequestedAt: true,
         lane: true,
         title: true,
         status: true,
@@ -285,7 +291,7 @@ export class AutoDirectorFollowUpService {
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     }) as RawFollowUpWorkflowRow[];
 
-    return rawRows
+    return (await projectInterruptedOpenings(rawRows))
       .map((row) => normalizeWorkflowRow(row))
       .filter((row): row is FollowUpWorkflowRow => Boolean(row));
   }

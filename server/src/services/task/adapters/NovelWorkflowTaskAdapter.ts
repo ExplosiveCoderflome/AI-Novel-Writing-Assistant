@@ -373,6 +373,34 @@ function mapSummary(row: {
   };
 }
 
+// Read only the latest command for each active pre-book task. Filtering expired
+// leases first would incorrectly revive older attempts after a retry.
+export async function projectInterruptedOpenings<T extends {
+  id: string; directorVersion?: string | null; lane: string; novelId: string | null; status: string;
+  cancelRequestedAt?: Date | null;
+}>(rows: T[]): Promise<T[]> {
+  const ids = rows.filter(row => row.directorVersion === "v2" && row.lane === "auto_director"
+    && !row.novelId && !row.cancelRequestedAt && (row.status === "queued" || row.status === "running")).map(row => row.id);
+  if (!ids.length) return rows;
+
+  const latest = await prisma.directorRunCommand.findMany({
+    where: { taskId: { in: ids } },
+    orderBy: [{ taskId: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+    distinct: ids.length > 1 ? ["taskId"] : undefined,
+    take: ids.length === 1 ? 1 : undefined,
+    select: { taskId: true, novelId: true, commandType: true, status: true, leaseExpiresAt: true },
+  });
+  const now = new Date();
+  const interrupted = new Set(latest.filter(command =>
+    !command.novelId && ["generate_candidates", "refine_candidates", "patch_candidate", "refine_titles", "confirm_candidate"].includes(command.commandType)
+    && (command.status === "leased" || command.status === "running")
+    && command.leaseExpiresAt && command.leaseExpiresAt <= now
+  ).map(command => command.taskId));
+  return rows.map(row => interrupted.has(row.id)
+    ? { ...row, status: "failed", pendingManualRecovery: true, lastError: "开书操作中断，请重试。" }
+    : row);
+}
+
 export class NovelWorkflowTaskAdapter {
   private readonly workflowService = new NovelWorkflowService();
   private readonly directorCommandService = new DirectorCommandService(this.workflowService);
@@ -448,7 +476,7 @@ export class NovelWorkflowTaskAdapter {
     if (await isTaskArchived("novel_workflow", id)) {
       return null;
     }
-    let row = await prisma.novelWorkflowTask.findUnique({
+    const rawRow = await prisma.novelWorkflowTask.findUnique({
       where: { id },
       include: {
         novel: {
@@ -458,19 +486,10 @@ export class NovelWorkflowTaskAdapter {
         },
       },
     });
-    if (!row) {
+    if (!rawRow) {
       return null;
     }
-
-    // Expose an explicit recovery action without mutating a stale opening during polling.
-    if (row.directorVersion === "v2" && row.lane === "auto_director" && !row.novelId
-      && ["queued","running"].includes(row.status)) {
-      const command = await prisma.directorRunCommand.findFirst({where:{taskId:id},orderBy:[{createdAt:"desc"},{id:"desc"}]});
-      if (command && ["generate_candidates","refine_candidates","patch_candidate","refine_titles","confirm_candidate"].includes(command.commandType)
-        && ["leased","running"].includes(command.status) && command.leaseExpiresAt && command.leaseExpiresAt <= new Date()) {
-        row = {...row,status:"failed",pendingManualRecovery:true,lastError:"开书操作中断，请重试。"};
-      }
-    }
+    const [row] = await projectInterruptedOpenings([rawRow]);
 
     const summary = mapSummary(row);
     const resumeTarget = normalizeWorkflowResumeTargetForCandidateSelection({

@@ -2,6 +2,7 @@ import { AppError } from "../../../../middleware/errorHandler";
 import {assertLegacyTaskExecution} from "../../../../modules/novel/director-routing";
 import { prisma } from "../../../../db/prisma";
 import { NovelWorkflowService } from "../../workflow/NovelWorkflowService";
+import type { TaskWriteGuard } from "../../workflow/NovelWorkflowStoreService";
 import { DirectorCommandInterpreter } from "./DirectorCommandInterpreter";
 import { DirectorCommandService } from "./DirectorCommandService";
 import type { DirectorCommandPayload } from "./DirectorCommandServiceHelpers";
@@ -29,9 +30,10 @@ export class DirectorCommandExecutor {
     commandService?: DirectorCommandService;
     interpreter?: DirectorCommandInterpreter;
     stateStore?: DirectorStateStore;
+    taskWriteGuard?: TaskWriteGuard;
   } = {}) {
-    this.directorService = deps.directorService ?? new NovelDirectorService();
-    this.workflowService = deps.workflowService ?? new NovelWorkflowService();
+    this.directorService = deps.directorService ?? new NovelDirectorService({ taskWriteGuard: deps.taskWriteGuard });
+    this.workflowService = deps.workflowService ?? new NovelWorkflowService(deps.taskWriteGuard);
     this.commandService = deps.commandService ?? new DirectorCommandService(this.workflowService);
     this.interpreter = deps.interpreter ?? new DirectorCommandInterpreter();
     this.stateStore = deps.stateStore ?? new DirectorStateStore();
@@ -256,7 +258,7 @@ export class DirectorCommandExecutor {
     statePatch: Partial<DirectorTaskRunState> = {},
     candidateSelectionReady = false,
   ): Promise<void> {
-    const currentState = await new DirectorStateReader().readTaskStateById(taskId).catch(() => null);
+    const currentState = await new DirectorStateReader().readTaskStateById(taskId);
     if (!currentState) {
       return;
     }
@@ -284,6 +286,6 @@ export class DirectorCommandExecutor {
           }
           : {}),
         heartbeatAt: new Date(),
-    }).catch(() => null);
+    });
   }
 }
