@@ -853,5 +853,6 @@ export default {
   "routePipelineMissing": "Pipeline job not found.",
   "routeWorldMissing": "World not found.",
   "routeWizardDisabled": "World wizard feature is disabled.",
-  "routeVisualizationDisabled": "World visualization feature is disabled."
+  "routeVisualizationDisabled": "World visualization feature is disabled.",
+  "onlyBlankManualChaptersCanBeRemoved": "Only blank manual chapters that have not entered writing or planning can be removed."
 } as const;

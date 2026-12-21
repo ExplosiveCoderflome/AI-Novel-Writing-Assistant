@@ -119,9 +119,16 @@ export class NovelChapterSummaryService {
     const characterStates = joinFacts(facts.filter((item) => item.category === "character").map((item) => item.content), 3);
 
     await prisma.$transaction(async (tx) => {
+      const current = await tx.chapter.findUnique({
+        where: { id: chapterId },
+        select: { updatedAt: true },
+      });
       await tx.chapter.update({
         where: { id: chapterId },
-        data: { expectation: summary },
+        data: {
+          expectation: summary,
+          ...(current ? { updatedAt: current.updatedAt } : {}),
+        },
       });
       await tx.chapterSummary.upsert({
         where: { chapterId },

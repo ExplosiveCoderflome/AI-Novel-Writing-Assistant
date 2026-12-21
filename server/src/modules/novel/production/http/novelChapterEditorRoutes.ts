@@ -53,11 +53,17 @@ export function registerNovelChapterEditorRoutes(input: RegisterNovelChapterEdit
           message: "Chapter editor workspace loaded.",
         } satisfies ApiResponse<typeof data>);
       } catch (error) {
+        if (error instanceof AppError) {
+          next(error);
+          return;
+        }
         if (forwardBusinessError(error, next)) {
           return;
         }
         if (error instanceof Error && ["小说不存在。", "章节不存在。"].includes(error.message)) {
-          next(new AppError(error.message, 400));
+          next(new AppError(error.message, 404, {
+            uiMessage: { key: error.message === "小说不存在。" ? "serviceErrors:bookNotFound" : "serviceErrors:chapterNotFound" },
+          }));
           return;
         }
         next(error);
@@ -78,14 +84,22 @@ export function registerNovelChapterEditorRoutes(input: RegisterNovelChapterEdit
           message: "Chapter editor cursor continuation preview generated.",
         } satisfies ApiResponse<typeof data>);
       } catch (error) {
+        if (error instanceof AppError) {
+          next(error);
+          return;
+        }
         if (forwardBusinessError(error, next)) {
+          return;
+        }
+        if (error instanceof Error && ["小说不存在。", "章节不存在。"].includes(error.message)) {
+          next(new AppError(error.message, 404, {
+            uiMessage: { key: error.message === "小说不存在。" ? "serviceErrors:bookNotFound" : "serviceErrors:chapterNotFound" },
+          }));
           return;
         }
         if (
           error instanceof Error
           && [
-            "小说不存在。",
-            "章节不存在。",
             "当前章节正文为空，无法发起 AI 续写。请先写下至少一段正文。",
             "正文光标位置已变化，请重新定位光标后再试。",
             "AI 未返回足够的续写候选版本，请重试。",
@@ -112,14 +126,22 @@ export function registerNovelChapterEditorRoutes(input: RegisterNovelChapterEdit
           message: "Chapter editor AI revision preview generated.",
         } satisfies ApiResponse<typeof data>);
       } catch (error) {
+        if (error instanceof AppError) {
+          next(error);
+          return;
+        }
         if (forwardBusinessError(error, next)) {
+          return;
+        }
+        if (error instanceof Error && ["小说不存在。", "章节不存在。"].includes(error.message)) {
+          next(new AppError(error.message, 404, {
+            uiMessage: { key: error.message === "小说不存在。" ? "serviceErrors:bookNotFound" : "serviceErrors:chapterNotFound" },
+          }));
           return;
         }
         if (
           error instanceof Error
           && [
-            "小说不存在。",
-            "章节不存在。",
             "当前章节正文为空，无法发起 AI 修正。",
             "片段修正需要先选中正文内容。",
             "选区范围无效，请重新选择后再试。",
@@ -151,15 +173,25 @@ export function registerNovelChapterEditorRoutes(input: RegisterNovelChapterEdit
           message: "Chapter editor rewrite preview generated.",
         } satisfies ApiResponse<typeof data>);
       } catch (error) {
+        if (error instanceof AppError) {
+          next(error);
+          return;
+        }
         if (forwardBusinessError(error, next)) {
+          return;
+        }
+        if (error instanceof Error && ["小说不存在。", "章节不存在。"].includes(error.message)) {
+          next(new AppError(error.message, 404, {
+            uiMessage: { key: error.message === "小说不存在。" ? "serviceErrors:bookNotFound" : "serviceErrors:chapterNotFound" },
+          }));
           return;
         }
         if (
           error instanceof Error
           && [
-            "小说不存在。",
-            "章节不存在。",
             "当前章节正文为空，无法发起局部改写。",
+            "当前章节正文为空，无法发起 AI 修正。",
+            "片段修正需要先选中正文内容。",
             "选区范围无效，请重新选择后再试。",
             "选中文本不能为空。",
             "选中文本已发生变化，请重新选择后再试。",

@@ -325,6 +325,11 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     },
     onError: (error) => {
       setSaveStatus("error");
+      const status = (error as { response?: { status?: number }; status?: number } | null)?.response?.status
+        ?? (error as { status?: number } | null)?.status;
+      if (status === 409) {
+        void invalidateChapterQueries();
+      }
       toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.unableToSaveTheChapter", {ns: "chapterEditor"}));
     },
   });
@@ -567,6 +572,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       return setNovelChapterProvenance(novelId, chapter.id, {
         locked,
         expectedUpdatedAt: draft.savedUpdatedAt,
+        expectedContent: draft.savedContent,
       });
     },
     onSuccess: async (response, locked) => {

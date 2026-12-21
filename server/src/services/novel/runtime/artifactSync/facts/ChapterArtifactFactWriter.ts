@@ -28,11 +28,13 @@ export class ChapterArtifactFactWriter {
       ? input.output.stateDeltas.characterStates.map(state => state.summary)
       : legacy.filter(fact => fact.category === "character").map(fact => fact.content));
     await prisma.$transaction(async tx => {
-      const current = await tx.chapter.findFirst({where: {id: input.chapterId, novelId: input.novelId}, select: {content: true}});
+      const current = await tx.chapter.findFirst({where: {id: input.chapterId, novelId: input.novelId}, select: {content: true, updatedAt: true}});
       if (!current || buildChapterArtifactContentHash(current.content ?? "") !== input.expectedContentHash) {
         throw new ChapterArtifactContentVersionError("章节正文版本已变化，已拒绝写入过期摘要与事实。");
       }
-      await tx.chapter.update({where: {id: input.chapterId}, data: {expectation: summary}});
+      // Preserve Chapter.updatedAt when writing derived summary metadata so
+      // background artifact sync never invalidates an open editor's version baseline.
+      await tx.chapter.update({where: {id: input.chapterId}, data: {expectation: summary, updatedAt: current.updatedAt}});
       await tx.chapterSummary.upsert({where: {chapterId: input.chapterId},
         update: {summary, keyEvents, characterStates},
         create: {novelId: input.novelId, chapterId: input.chapterId, summary, keyEvents, characterStates},

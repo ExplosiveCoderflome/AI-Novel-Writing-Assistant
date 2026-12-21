@@ -877,23 +877,20 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     const containerRect = (wrapRef.current ?? surface).getBoundingClientRect();
     const paragraphNodes = getParagraphElements(surface);
     const fallbackLineHeight = typography.fontSize * typography.lineHeight;
-    const nextOffsets = paragraphNodes.map((node, index) => {
-      const rect = node.getBoundingClientRect();
-      const computed = globalThis.getComputedStyle?.(node);
-      const paddingTop = computed ? Number.parseFloat(computed.paddingTop) || 0 : 0;
-      const parsedLineHeight = computed ? Number.parseFloat(computed.lineHeight) : Number.NaN;
-      const parsedFontSize = computed ? Number.parseFloat(computed.fontSize) : Number.NaN;
-      const firstLineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight > 0
-        ? parsedLineHeight
-        : Number.isFinite(parsedFontSize) && parsedFontSize > 0
-          ? parsedFontSize * typography.lineHeight
-          : fallbackLineHeight;
-      return {
-        index,
-        top: rect.top - containerRect.top + paddingTop,
-        lineHeight: firstLineHeight,
-      };
-    });
+    const firstComputed = paragraphNodes[0] ? globalThis.getComputedStyle?.(paragraphNodes[0]) : null;
+    const sharedPaddingTop = firstComputed ? Number.parseFloat(firstComputed.paddingTop) || 0 : 0;
+    const parsedLineHeight = firstComputed ? Number.parseFloat(firstComputed.lineHeight) : Number.NaN;
+    const parsedFontSize = firstComputed ? Number.parseFloat(firstComputed.fontSize) : Number.NaN;
+    const sharedLineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight > 0
+      ? parsedLineHeight
+      : Number.isFinite(parsedFontSize) && parsedFontSize > 0
+        ? parsedFontSize * typography.lineHeight
+        : fallbackLineHeight;
+    const nextOffsets = paragraphNodes.map((node, index) => ({
+      index,
+      top: node.getBoundingClientRect().top - containerRect.top + sharedPaddingTop,
+      lineHeight: sharedLineHeight,
+    }));
 
     setParagraphMarkerOffsets((current) => {
       if (
@@ -910,26 +907,40 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     });
   }, [typography.fontSize, typography.lineHeight]);
 
-  useLayoutEffect(() => {
-    updateParagraphMarkers();
-
+  useEffect(() => {
     const surface = surfaceRef.current;
-    if (!surface) {
+    if (!surface || typeof ResizeObserver === "undefined") {
       return;
     }
-
-    // Only the surface needs observing: paragraph heights flow into the
-    // surface's own size, so per-paragraph observers are redundant cost on
-    // long chapters.
-    const resizeObserver = new ResizeObserver(() => {
-      updateParagraphMarkers();
-    });
-
+    let scheduledId: number | ReturnType<typeof globalThis.setTimeout> | null = null;
+    const useRaf = typeof globalThis.requestAnimationFrame === "function";
+    const schedule = () => {
+      if (scheduledId !== null) return;
+      const run = () => {
+        scheduledId = null;
+        updateParagraphMarkers();
+      };
+      scheduledId = useRaf ? globalThis.requestAnimationFrame(run) : globalThis.setTimeout(run, 0);
+    };
+    const resizeObserver = new ResizeObserver(schedule);
     resizeObserver.observe(surface);
-
     return () => {
       resizeObserver.disconnect();
+      if (scheduledId !== null) {
+        if (useRaf) globalThis.cancelAnimationFrame(scheduledId as number);
+        else globalThis.clearTimeout(scheduledId as ReturnType<typeof globalThis.setTimeout>);
+      }
     };
+  }, [preview, readOnly, updateParagraphMarkers]);
+
+  useEffect(() => {
+    if (internalText.length > 50_000 || typeof globalThis.requestAnimationFrame !== "function") {
+      const delay = internalText.length > 50_000 ? 120 : 0;
+      const timer = globalThis.setTimeout(updateParagraphMarkers, delay);
+      return () => globalThis.clearTimeout(timer);
+    }
+    const frameId = globalThis.requestAnimationFrame(updateParagraphMarkers);
+    return () => globalThis.cancelAnimationFrame(frameId);
   }, [internalText, normalizedContent, preview, readOnly, sharedFontFamily, typography.fontSize, typography.lineHeight, updateParagraphMarkers]);
 
   const paragraphMarkers = paragraphMarkerOffsets.length > 0 ? (

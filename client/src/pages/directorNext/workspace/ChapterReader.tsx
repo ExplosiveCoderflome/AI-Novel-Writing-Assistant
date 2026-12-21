@@ -379,6 +379,7 @@ export function ChapterReader({
     mutationFn: (locked: boolean) => setNovelChapterProvenance(novelId, edition.id, {
       locked,
       expectedUpdatedAt: edition.updatedAt,
+      expectedContent: edition.content ?? "",
     }),
     onSuccess: async (response, locked) => {
       const updated = response.data;

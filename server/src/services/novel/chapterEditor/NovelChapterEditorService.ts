@@ -14,6 +14,7 @@ import type {
   ChapterEditorTargetRange,
 } from "@ai-novel/shared/types/novel";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
+import { AppError } from "../../../middleware/errorHandler";
 import {
   chapterEditorRewriteCandidatesPrompt,
   type ChapterEditorRewriteCandidatesPromptInput,
@@ -100,7 +101,7 @@ function buildIntentSummary(intent: ChapterEditorAiRevisionIntent): string {
 
 function resolveSelectionTargetRange(content: string, targetRange?: ChapterEditorTargetRange, preserveExact=false): ChapterEditorTargetRange {
   if (!targetRange) {
-    throw new Error("片段修正需要先选中正文内容。");
+    throw new AppError("片段修正需要先选中正文内容。", 400);
   }
   if (
     typeof targetRange.from !== "number"
@@ -109,14 +110,14 @@ function resolveSelectionTargetRange(content: string, targetRange?: ChapterEdito
     || targetRange.to <= targetRange.from
     || targetRange.to > content.length
   ) {
-    throw new Error("选区范围无效，请重新选择后再试。");
+    throw new AppError("选区范围无效，请重新选择后再试。", 400);
   }
   const selectedText = content.slice(targetRange.from, targetRange.to);
   if (!selectedText.trim()) {
-    throw new Error("选中文本不能为空。");
+    throw new AppError("选中文本不能为空。", 400);
   }
   if ((preserveExact ? targetRange.text : normalizeEditorText(targetRange.text)) !== selectedText) {
-    throw new Error("选中文本已发生变化，请重新选择后再试。");
+    throw new AppError("选中文本已发生变化，请重新选择后再试。", 400);
   }
   return {
     from: targetRange.from,
@@ -141,11 +142,11 @@ export class NovelChapterEditorService {
     const rawContent = input.contentSnapshot ?? context.chapter.content ?? "";
     const content = manuscriptContext ? rawContent : normalizeChapterContent(rawContent);
     if (!content.trim()) {
-      throw new Error("当前章节正文为空，无法发起 AI 修正。");
+      throw new AppError("当前章节正文为空，无法发起 AI 修正。", 400);
     }
 
     if (input.scope === "chapter" && countEditorWords(content) > FULL_CHAPTER_REVISION_LIMIT) {
-      throw new Error(`整章修正当前限制为 ${FULL_CHAPTER_REVISION_LIMIT} 个非空白字符以内，请改为片段修正。`);
+      throw new AppError(`整章修正当前限制为 ${FULL_CHAPTER_REVISION_LIMIT} 个非空白字符以内，请改为片段修正。`, 400);
     }
 
     const targetRange = input.scope === "chapter"
@@ -199,7 +200,7 @@ export class NovelChapterEditorService {
     );
 
     if (candidates.length < 2) {
-      throw new Error("AI 未返回足够的候选版本，请重试。");
+      throw new AppError("AI 未返回足够的候选版本，请重试。", 400);
     }
 
     const persistedChapter = context.chapter as typeof context.chapter & {
@@ -265,10 +266,10 @@ export class NovelChapterEditorService {
     const context = await this.workspaceService.loadContext(novelId, chapterId);
     const content = normalizeChapterContent(input.contentSnapshot ?? context.chapter.content ?? "");
     if (!content.trim()) {
-      throw new Error("当前章节正文为空，无法发起 AI 续写。请先写下至少一段正文。");
+      throw new AppError("当前章节正文为空，无法发起 AI 续写。请先写下至少一段正文。", 400);
     }
     if (!Number.isInteger(input.cursorOffset) || input.cursorOffset < 0 || input.cursorOffset > content.length) {
-      throw new Error("正文光标位置已变化，请重新定位光标后再试。");
+      throw new AppError("正文光标位置已变化，请重新定位光标后再试。", 400);
     }
 
     const result = await this.promptRunner({
@@ -312,7 +313,7 @@ export class NovelChapterEditorService {
     );
 
     if (candidates.length < 2) {
-      throw new Error("AI 未返回足够的续写候选版本，请重试。");
+      throw new AppError("AI 未返回足够的续写候选版本，请重试。", 400);
     }
 
     const persistedChapter = context.chapter as typeof context.chapter & {
@@ -360,7 +361,7 @@ export class NovelChapterEditorService {
     }
 
     if (!input.instruction?.trim()) {
-      throw new Error("请先写下你希望 AI 如何修改。");
+      throw new AppError("请先写下你希望 AI 如何修改。", 400);
     }
 
     const result = await this.promptRunner({

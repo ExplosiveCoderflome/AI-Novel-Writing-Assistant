@@ -853,5 +853,6 @@ export default {
   "routePipelineMissing": "找不到章节流水线任务。",
   "routeWorldMissing": "找不到世界。",
   "routeWizardDisabled": "世界向导已停用。",
-  "routeVisualizationDisabled": "世界可视化已停用。"
+  "routeVisualizationDisabled": "世界可视化已停用。",
+  "onlyBlankManualChaptersCanBeRemoved": "只能移除尚未进入写作或规划流程的空白手动章节。"
 } as const;

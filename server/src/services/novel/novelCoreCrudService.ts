@@ -6,7 +6,7 @@ import { NovelWorkflowService } from "./workflow/NovelWorkflowService";
 import { NovelContinuationService } from "./NovelContinuationService";
 import { NovelVolumeService } from "./volume/NovelVolumeService";
 import { STORY_WORLD_SLICE_SCHEMA_VERSION } from "./storyWorldSlice/storyWorldSlicePersistence";
-import { createManualChapterService } from "./chapterEditor";
+import { createManualChapterService, type ChapterLockInput } from "./chapterEditor";
 import { listNovels } from "./catalog";
 import {
   ChapterInput,
@@ -427,7 +427,7 @@ export class NovelCoreCrudService {
     return this.manualChapters.deleteChapter(novelId, chapterId);
   }
 
-  setChapterProvenance(novelId: string, chapterId: string, input: { locked: boolean; expectedUpdatedAt?: string }) {
+  setChapterProvenance(novelId: string, chapterId: string, input: ChapterLockInput) {
     return this.manualChapters.setChapterProvenance(novelId, chapterId, input);
   }
 }
