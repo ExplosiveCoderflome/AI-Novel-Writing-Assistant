@@ -88,6 +88,7 @@ declare module "electron" {
   }
 
   interface App {
+    readonly runningUnderARM64Translation: boolean;
     isPackaged: boolean;
     quit(): void;
     exit(code?: number): void;

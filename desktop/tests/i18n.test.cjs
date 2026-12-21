@@ -126,10 +126,11 @@ test("sandboxed preload can signal readiness and show the hidden main window", a
 function loadMain(directory, systemLocaleOptions = {}) {
   const handles = new Map(), listeners = new Map(), messages = [], pickers = [], saves = [], windows = [];
   let bootstrap, failure;let updateSchedules = 0;let pickerCancelled = true;
-  const processFixture = {env:{},argv:["desktop.exe"],platform:process.platform,arch:process.arch};
+  const processFixture = {env:{},argv:["desktop.exe"],platform:systemLocaleOptions.translated ? "darwin" : process.platform,arch:process.arch};
   const databasePath = path.join(directory, "中文桌面.db"), sourcePath = path.join(directory, "中文来源.db"), backupDirectory = path.join(directory, "中文备份");
   const electron = {
     app: {
+      runningUnderARM64Translation: systemLocaleOptions.translated ?? false,
       isPackaged:true,
       getPath:()=>directory,
       setPath(){},
@@ -160,13 +161,16 @@ function loadMain(directory, systemLocaleOptions = {}) {
       show(){this.shown=true;}isVisible(){return this.shown;}hide(){this.hidden=true;this.shown=false;}focus(){}close(){}
     },
   };
+  // Each simulated main process needs its own stores and listeners.
+  const stateModule = require.resolve("../dist/runtime/state");
+  delete require.cache[stateModule];
   const modules = {
     "electron":electron,
     "./runtime/locale":require("../dist/runtime/locale"),
     "./runtime/preferences/lanAccess":{readDesktopLanAccessPreference:()=>({enabled:false})},
     "./runtime/preferences/onboardingTips":require("../dist/runtime/preferences/onboardingTips"),
     "./runtime/preferences/windowState":require("../dist/runtime/preferences/windowState"),
-    "./runtime/state":require("../dist/runtime/state"),
+    "./runtime/state":require(stateModule),
     "./runtime/paths":{resolveDesktopAppDataDir:()=>directory,resolveDesktopLogsDir:()=>directory,resolveDesktopMainLogFile:()=>path.join(directory,"desktop-main.log"),resolveDesktopWindowIcon:()=>"icon.ico",resolveDesktopUpdateChannel:()=>"beta",readDesktopUpdateFeedConfig:()=>({owner:"ExplosiveCoderflome",repo:"AI-Novel-Writing-Assistant",channel:"beta",releaseType:"prerelease"}),isPortableDesktopRuntime:()=>false,resolveRendererClientDistDir:()=>directory,resolveRendererIndexHtml:()=>"index.html",resolveDesktopRuntimeConfig:()=>({mode:"desktop"})},
     "./runtime/access":{configureDesktopAccessToken:()=>undefined},
     "./runtime/logging":{appendDesktopLog(){},cleanupDesktopLogs(){},logDesktopError:()=>path.join(directory,"中文诊断.log")},
@@ -175,7 +179,8 @@ function loadMain(directory, systemLocaleOptions = {}) {
     "./runtime/startupRecovery":require("../dist/runtime/startupRecovery"),
     "./runtime/server":{
       resolveDesktopServerPort:async()=>4012,
-      startDesktopServer:async({lanAccessEnabled,clientDistDir})=>{
+      startDesktopServer:async({lanAccessEnabled,clientDistDir,healthTimeoutMs})=>{
+        assert.equal(healthTimeoutMs, systemLocaleOptions.translated ? 120_000 : 45_000);
         assert.equal(lanAccessEnabled,false);
         assert.equal(clientDistDir,directory);
         return {host:"127.0.0.1",port:4012,stop:async()=>{}};
@@ -323,4 +328,9 @@ test("first-launch desktop startup follows OS language while keeping Chinese OS 
   const posixMain = loadMain(posixDir, { preferredLanguages: ["C"], locale: "POSIX" });
   await posixMain.bootstrap();
   assert.equal(JSON.parse(posixMain.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiLocale, "zh-CN");
+});
+
+test("translated Intel builds give the local service time to finish starting", async t => {
+  const main = loadMain(temporaryDirectory(t), { translated: true });
+  await main.bootstrap();
 });

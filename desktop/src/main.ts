@@ -115,6 +115,7 @@ let initialUpdateCheckScheduled = false;
 
 function relaunchApp(extraArgs?: string[]): void {
   app.relaunch({ args: (extraArgs ?? createSanitizedRelaunchArgs()).filter(arg => arg !== "--startup-recovery") });
+  startupRecovery.dispose();
   app.exit(0);
 }
 
@@ -182,7 +183,10 @@ function initializeDesktopUpdaterController(): void {
   });
 }
 
+// The Intel build can spend over 45 seconds translating the server on Apple Silicon.
+const translatedMac = process.platform === "darwin" && app.runningUnderARM64Translation;
 const startupRecovery = createStartupRecoveryController({
+  timeoutMs: translatedMac && !process.env.AI_NOVEL_STARTUP_TIMEOUT_MS ? 150_000 : undefined,
   BrowserWindowCtor: BrowserWindow,
   preloadPath: path.join(__dirname, "recoveryPreload.js"),
   windowIcon: resolveDesktopWindowIcon(),
@@ -623,6 +627,7 @@ async function bootstrapDesktopApp(): Promise<void> {
     port,
     lanAccessEnabled: lanAccessPreference.enabled,
     clientDistDir: resolveRendererClientDistDir(),
+    healthTimeoutMs: translatedMac ? 120_000 : 45_000,
   });
   desktopServer = server;
   stopServer = async () => {
@@ -895,7 +900,7 @@ function registerDesktopIpcHandlers(): void {
   ));
   ipcMain.handle("desktop:recovery-open-data-directory", () => shell.openPath(resolveDesktopAppDataDir()));
   ipcMain.handle("desktop:recovery-exit-app", () => {
-    app.exit(0);
+    app.quit();
     return true;
   });
 

@@ -357,6 +357,7 @@ export function createRecoveryHtml(initialState: StartupRecoveryState): string {
           primaryActions.textContent = "";
           progressTrack.classList.remove("visible");
 
+          document.getElementById("reasonBanner").textContent = t.reasonSummary;
           const targetVersion = updater.availableVersion || (probe && probe.availableVersion) || "";
           const percent = typeof updater.progressPercent === "number"
             ? Math.max(0, Math.min(100, Math.round(updater.progressPercent)))
@@ -535,6 +536,14 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
     }
   }
 
+  function recoverySnapshot(): DesktopUpdaterSnapshot {
+    const current = deps.getUpdaterSnapshot();
+    if (manualProbe && current.status === "downloaded") {
+      return { ...current, status: "not-available", canInstall: false, availableVersion: null };
+    }
+    return current;
+  }
+
   function buildState(): StartupRecoveryState {
     const version = deps.getAppVersion();
     const feed = deps.getUpdateFeed();
@@ -548,13 +557,13 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
       detail: activeDetail,
       stage: deps.getBootstrapStage(),
       ...deps.getPaths(),
-      updater: deps.getUpdaterSnapshot(),
+      updater: recoverySnapshot(),
       manualProbe,
       downloadPageUrl,
       autoInstallAfterDownload,
       texts: {
         title: deps.translate("recoveryTitle"),
-        subtitle: deps.translate("recoverySubtitle", { version }),
+        subtitle: reason === "manual" ? `v${version}` : deps.translate("recoverySubtitle", { version }),
         dataSafe: deps.translate("recoveryDataSafe"),
         reasonSummary: resolveReasonSummary(reason),
         checkingUpdate: deps.translate("recoveryCheckingUpdate"),
@@ -644,6 +653,15 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
 
   async function refresh(window: BrowserWindow): Promise<StartupRecoveryState> {
     const controller = deps.getUpdaterController();
+    if (controller && deps.getUpdaterSnapshot().status === "downloaded") {
+      const latest = await controller.probeManualUpdate();
+      if (window === recoveryWindow) {
+        manualProbe = latest.status === "available" && latest.availableVersion === deps.getUpdaterSnapshot().availableVersion
+          ? null : latest;
+        broadcastState();
+      }
+      return buildState();
+    }
     manualProbe = null;
     if (controller) {
       if (deps.getUpdaterSnapshot().isSupported) {
@@ -688,7 +706,7 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
         return;
       }
       const snapshot = deps.getUpdaterSnapshot();
-      if (snapshot.status === "downloading" || snapshot.status === "downloaded") {
+      if (snapshot.status === "downloading" || installing) {
         return;
       }
       backgroundCheck();
@@ -721,11 +739,15 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
   }
 
   async function openRecoveryWindow(): Promise<void> {
-    deps.appendLog("desktop.main.startup-recovery", `Opening recovery window (${activeReason}): ${activeDetail}`);
+    const scope = activeReason === "manual" ? "desktop.main.manual-recovery" : "desktop.main.startup-recovery";
+    deps.appendLog(scope, `Opening recovery window (${activeReason}): ${activeDetail}`);
     deps.onBeforeOpenRecoveryWindow();
     deps.ensureUpdaterInitialized();
     unsubscribeUpdater = deps.subscribeUpdater(snapshot => {
-      if (snapshot.status === "error") autoInstallAfterDownload = false;
+      if (snapshot.status === "error") {
+        autoInstallAfterDownload = false;
+        installing = false;
+      }
       broadcastState();
     });
     const initialState = buildState();
@@ -773,16 +795,22 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
   function markRecoveryReady(sender: unknown): void {
     if (!recoveryWindow || sender !== recoveryWindow.webContents || !bridgeTimer) return;
     clearBridgeTimer();
-    recoveryWindow.show();
-    recoveryWindow.focus();
-    broadcastState();
+    try {
+      recoveryWindow.show();
+      recoveryWindow.focus();
+      if (!recoveryWindow.isVisible()) throw new Error("Recovery window failed to become visible");
+      deps.appendLog("desktop.recovery.ready", `Recovery window visible (${activeReason}).`);
+      broadcastState();
+    } catch (error) {
+      void showFallback(error);
+    }
   }
 
   async function downloadAndInstallUpdate(version: unknown): Promise<StartupRecoveryState> {
     const window = recoveryWindow;
     const controller = deps.getUpdaterController();
     const snapshot = deps.getUpdaterSnapshot();
-    if (!window || !controller || installing || autoInstallAfterDownload) return buildState();
+    if (!window || !controller || installing || autoInstallAfterDownload || checking) return buildState();
     if (!snapshot.isSupported) {
       await openDownloadPage(manualProbe?.downloadUrl);
       return buildState();
@@ -796,8 +824,16 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
       const downloaded = deps.getUpdaterSnapshot();
       if (window === recoveryWindow && autoInstallAfterDownload && downloaded.status === "downloaded"
           && downloaded.canInstall && downloaded.availableVersion === version) {
-        installing = true;
-        controller.quitAndInstall();
+        // A release can be withdrawn during a long download. Only install the approved version.
+        const latest = await controller.probeManualUpdate();
+        if (window !== recoveryWindow || !autoInstallAfterDownload) return buildState();
+        if (latest.status !== "available" || latest.availableVersion !== version) {
+          manualProbe = latest;
+          deps.appendLog("desktop.recovery.install", `Skipped stale or unconfirmed update ${version}: ${latest.status}`);
+        } else {
+          installing = true;
+          controller.quitAndInstall();
+        }
       }
     } catch (error) {
       installing = false;

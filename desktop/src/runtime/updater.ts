@@ -236,13 +236,19 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
         ? "此安装包未配置版本更新通道。"
         : "桌面版更新已被运行环境关闭。";
 
-  const probeManualUpdate = () => probeGithubReleaseUpdate({
-    currentVersion: options.currentVersion,
-    updateChannel: options.updateChannel,
-    isPortable: options.isPortable,
-    githubOwner: options.githubOwner,
-    githubRepo: options.githubRepo,
-  });
+  const probeManualUpdate = async (): Promise<ManualUpdateProbeResult> => {
+    if (process.env.AI_NOVEL_DESKTOP_DISABLE_UPDATER?.trim() === "true") {
+      const releaseUrl = buildGithubReleasesUrl(options.githubOwner, options.githubRepo);
+      return { status: "error", currentVersion: options.currentVersion, availableVersion: null, downloadUrl: releaseUrl, releaseUrl };
+    }
+    return probeGithubReleaseUpdate({
+      currentVersion: options.currentVersion,
+      updateChannel: options.updateChannel,
+      isPortable: options.isPortable,
+      githubOwner: options.githubOwner,
+      githubRepo: options.githubRepo,
+    });
+  };
 
   markUpdaterSnapshot(createUpdaterSnapshot({
     status: supported && hasFeedConfig ? "idle" : "disabled",
@@ -354,7 +360,7 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
     }));
   });
 
-  autoUpdater.on("error", (error) => {
+  const markError = (error: unknown) => {
     installing = false;
     logDesktopError("desktop.updater", error);
     markUpdaterSnapshot(createUpdaterSnapshot({
@@ -367,8 +373,10 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
       bytesPerSecond: null,
       lastCheckedAt: new Date().toISOString(),
     }));
-  });
+  };
+  autoUpdater.on("error", markError);
 
+  let checking: Promise<void> | null = null;
   const downloadUpdate = async (): Promise<void> => {
     const snapshot = desktopUpdaterStore.getSnapshot();
     if (checking || snapshot.status !== "update-available" || !snapshot.availableVersion) return;
@@ -382,16 +390,23 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
       bytesPerSecond: null,
       lastCheckedAt: new Date().toISOString(),
     }));
-    await autoUpdater.downloadUpdate();
+    try {
+      await autoUpdater.downloadUpdate();
+    } catch (error) {
+      if (desktopUpdaterStore.getSnapshot().status === "downloading") markError(error);
+      throw error;
+    }
   };
 
-  let checking: Promise<void> | null = null;
   const checkForUpdates = (): Promise<void> => {
     if (checking) return checking;
     const { status } = desktopUpdaterStore.getSnapshot();
     if (status === "downloading" || status === "downloaded") return Promise.resolve();
     checking = Promise.resolve().then(async () => {
       await autoUpdater.checkForUpdates();
+    }).catch(error => {
+      if (desktopUpdaterStore.getSnapshot().status !== "error") markError(error);
+      throw error;
     }).finally(() => { checking = null; });
     return checking;
   };

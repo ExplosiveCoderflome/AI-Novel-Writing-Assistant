@@ -209,6 +209,7 @@ function createFakeWindowHarness() {
     focus() { this.focused = true; }
     close() { this.destroyed = true; this.events.get("closed")?.(); }
     isDestroyed() { return this.destroyed; }
+    isVisible() { return this.shown; }
   }
   return { FakeBrowserWindow, created };
 }
@@ -390,3 +391,151 @@ test("recovery window probes manual release download when auto-updater is disabl
   await controller.downloadAndInstallUpdate("0.9.6");
   assert.deepEqual(externalUrls, [macUrl]);
 });
+
+test("manual recovery rejects wrong architectures, install types, repositories and withdrawn builds", async () => {
+  const root = "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases";
+  const asset = suffix => {
+    const name = `Biz-Novel-Studio-0.9.6-${suffix}`;
+    return { name, browser_download_url: `${root}/download/v0.9.6/${name}` };
+  };
+  const options = { platform: "win32", arch: "x64", version: "0.9.6", isPortable: false };
+  const setup = asset("setup-x64.exe");
+  assert.equal(pickPlatformReleaseAsset([setup], { ...options, isPortable: true }), null);
+  assert.equal(pickPlatformReleaseAsset([setup], { ...options, version: "0.9.7" }), null);
+  assert.equal(pickPlatformReleaseAsset([asset("mac-arm64.dmg")], { ...options, platform: "darwin" }), null);
+  assert.equal(pickPlatformReleaseAsset([asset("linux-x86_64.AppImage")], { ...options, platform: "linux", arch: "arm64" }), null);
+  assert.equal(pickPlatformReleaseAsset([{ ...setup, browser_download_url: setup.browser_download_url.replace("ExplosiveCoderflome", "other") }], options), null);
+  for (const suffix of ["evil", "/download/v0.9.5/" + setup.name, "/latest?evil", "/latest/../latest"]) {
+    assert.equal(isTrustedDownloadUrl(root + suffix, "ExplosiveCoderflome", "AI-Novel-Writing-Assistant"), false);
+  }
+  const probe = data => probeGithubReleaseUpdate({ ...options, currentVersion: "0.9.5", updateChannel: "release",
+    fetchImpl: async () => ({ ok: true, json: async () => data }) });
+  assert.equal((await probe({ tag_name: "v0.9.4" })).status, "withdrawn");
+  assert.equal((await probe({ tag_name: "v0.9.6", draft: true })).status, "error");
+  assert.equal((await probe({ tag_name: "v0.9.6", prerelease: true })).status, "error");
+  assert.equal((await probe({ tag_name: "v0.9.6", html_url: "https://github.com/other/repo", assets: [] })).downloadUrl, `${root}/tag/v0.9.6`);
+});
+
+test("scheduled checks never approve downloads and overlapping checks share one request", async () => {
+  const updater = new (require("node:events").EventEmitter)();
+  let checks = 0, downloads = 0, installs = 0, scheduled;
+  updater.checkForUpdates = async () => {
+    checks++;
+    updater.emit("checking-for-update");
+    updater.emit("update-available", { version: "0.9.6" });
+  };
+  updater.downloadUpdate = async () => { downloads++; updater.emit("update-downloaded", { version: "0.9.6" }); };
+  updater.quitAndInstall = () => { installs++; };
+  const exports = {};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../dist/runtime/updater.js"), "utf8"), {
+    exports, process: { platform: "win32", env: {}, resourcesPath: "fixture" },
+    setTimeout(fn) { scheduled = fn; return { unref() {} }; },
+    require(name) {
+      if (name === "electron-updater") return { autoUpdater: updater };
+      if (name === "node:fs") return { existsSync: () => true };
+      if (name === "./state") return { desktopUpdaterStore, createUpdaterSnapshot };
+      if (name === "./logging") return { appendDesktopLog() {}, logDesktopError() {} };
+      return require(name);
+    },
+  });
+  const controller = exports.initializeDesktopUpdater({ currentVersion: "0.9.5", isPackaged: true, isPortable: false, updateChannel: "release" });
+  controller.scheduleInitialCheck(1500);
+  await Promise.all([controller.checkForUpdates(), controller.checkForUpdates()]);
+  assert.equal(checks, 1);
+  scheduled();
+  await controller.checkForUpdates();
+  assert.equal(checks, 2);
+  assert.equal(downloads, 0);
+  controller.quitAndInstall();
+  assert.equal(installs, 0);
+  await Promise.all([controller.downloadUpdate(), controller.downloadUpdate()]);
+  controller.quitAndInstall();
+  controller.quitAndInstall();
+  assert.equal(downloads, 1);
+  assert.equal(installs, 1);
+});
+
+function recoveryHarness(t, options = {}) {
+  const { FakeBrowserWindow } = createFakeWindowHarness();
+  const calls = { fallback: 0, closed: 0, restored: 0, subscriptions: 0, installed: 0 };
+  let snapshot = { currentVersion: "0.9.5", isSupported: true, status: "update-available", availableVersion: "0.9.6" };
+  let notify;
+  const publish = state => { snapshot = { ...snapshot, ...state }; notify?.(snapshot); };
+  const updater = {
+    async checkForUpdates() {},
+    async downloadUpdate() { publish({ status: "downloaded", canInstall: true }); },
+    async probeManualUpdate() { return { status: "withdrawn", availableVersion: null }; },
+    quitAndInstall() { calls.installed++; },
+  };
+  const controller = createStartupRecoveryController({
+    BrowserWindowCtor: FakeBrowserWindow, preloadPath: "recoveryPreload.js", windowIcon: "icon.ico",
+    isDarkAppearance: () => false, getLocale: () => "en", translate: key => key,
+    getAppVersion: () => "0.9.5", getBootstrapStage: () => "server-starting",
+    getUpdaterSnapshot: () => snapshot, getUpdaterController: () => updater,
+    subscribeUpdater(listener) { calls.subscriptions++; notify = listener; return () => { calls.subscriptions--; notify = null; }; },
+    ensureUpdaterInitialized() {}, getPaths: () => ({ dataDir: "test", logDir: "test", logFile: "test.log" }),
+    getUpdateFeed: () => ({ owner: "owner", repo: "repo" }), onBeforeOpenRecoveryWindow() {},
+    onFallback: async () => { calls.fallback++; }, onClosed: () => { calls.closed++; }, onRecovered: () => { calls.restored++; },
+    appendLog() {}, logError() {}, ...options,
+  });
+  t.after(() => controller.dispose());
+  return { controller, calls, publish, updater };
+}
+
+test("late startup restores workspace and clears subscriptions and install intent", async t => {
+  const { controller, calls, updater, publish } = recoveryHarness(t);
+  await controller.triggerRecovery("startup-timeout", "slow server");
+  const recovery = controller.getRecoveryWindow();
+  controller.markRecoveryReady({});
+  assert.equal(recovery.shown, false);
+  controller.markRecoveryReady(recovery.webContents);
+  assert.equal(recovery.shown, true);
+  const download = Promise.withResolvers();
+  updater.downloadUpdate = () => download.promise;
+  const approved = controller.downloadAndInstallUpdate("0.9.6");
+  controller.markRendererReady();
+  assert.equal(controller.isRecoveryActive(), true);
+  controller.markAppShellReady();
+  publish({ status: "downloaded", canInstall: true });
+  download.resolve();
+  await approved;
+  assert.equal(controller.isRecoveryActive(), false);
+  assert.equal(recovery.destroyed, true);
+  assert.equal(controller.getState().autoInstallAfterDownload, false);
+  assert.deepEqual(calls, { fallback: 0, closed: 0, restored: 1, subscriptions: 0, installed: 0 });
+});
+
+test("withdrawn downloads, failed downloads and stale approvals cannot restart the app", async t => {
+  const { controller, calls, updater, publish } = recoveryHarness(t);
+  await controller.triggerRecovery("preload-error", "broken");
+  await controller.downloadAndInstallUpdate("0.9.7");
+  assert.equal(controller.getState().updater.status, "update-available");
+  await controller.downloadAndInstallUpdate("0.9.6");
+  assert.equal(controller.getState().manualProbe.status, "withdrawn");
+  assert.equal(controller.getState().updater.canInstall, false);
+  publish({ status: "update-available", canInstall: false });
+  updater.downloadUpdate = async () => { throw Error("offline"); };
+  await controller.downloadAndInstallUpdate("0.9.6");
+  publish({ status: "downloaded", canInstall: true });
+  assert.equal(calls.installed, 0);
+  controller.getRecoveryWindow().close();
+  assert.equal(calls.closed, 1);
+  assert.equal(calls.subscriptions, 0);
+});
+
+for (const reason of ["preload-error", "did-fail-load", "render-process-gone", "load-rejection", "bridge-timeout"]) {
+  test(`recovery ${reason} leads to a single system fallback`, async t => {
+    const { FakeBrowserWindow } = createFakeWindowHarness();
+    if (reason === "load-rejection") FakeBrowserWindow.prototype.loadURL = async () => { throw Error("broken page"); };
+    const { controller, calls } = recoveryHarness(t, { BrowserWindowCtor: FakeBrowserWindow, bridgeTimeoutMs: 10 });
+    await controller.triggerRecovery("preload-error", "broken");
+    const window = controller.getRecoveryWindow();
+    if (reason === "bridge-timeout") await new Promise(resolve => setTimeout(resolve, 30));
+    else if (window) window.webEvents.get(reason)(null, { reason: "crashed" }, Error("broken"), "", true);
+    await controller.triggerRecovery("bootstrap-error", "duplicate");
+    assert.equal(calls.fallback, 1);
+    assert.equal(calls.closed, 1);
+    assert.equal(calls.subscriptions, 0);
+    assert.equal(controller.getRecoveryWindow(), null);
+  });
+}

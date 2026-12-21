@@ -28,6 +28,8 @@ const FATAL_LOG_MARKERS = [
   "[desktop.main.renderer-load-failed]",
   "[desktop.main.renderer-gone]",
   "[desktop.main.startup-recovery]",
+  "[desktop.main.startup-recovery-fallback]",
+  "[desktop.main.startup-timeout]",
   "[desktop.main.bootstrap]",
 ];
 
@@ -102,13 +104,16 @@ function buildLaunchArgs() {
   return ["--enable-logging"];
 }
 
-async function waitForHealthyLaunch({ executablePath, dataDir, timeoutMs, legacy = false }) {
+async function waitForHealthyLaunch({ executablePath, dataDir, timeoutMs, legacy = false, recovery = false }) {
   const logPath = path.join(dataDir, "logs", "desktop-main.log");
   const args = buildLaunchArgs();
+  if (recovery) args.push("--startup-recovery");
   const env = { ...process.env, AI_NOVEL_APP_DATA_DIR: dataDir, AI_NOVEL_DESKTOP_DISABLE_UPDATER: "true" };
   delete env.AI_NOVEL_STARTUP_TIMEOUT_MS;
   delete env.NODE_OPTIONS;
-  const missingSignals = text => findMissingMilestones(text).filter(key => !legacy || key !== "app-shell-ready:");
+  const missingSignals = text => recovery
+    ? ["[desktop.recovery.ready] Recovery window visible (manual)."].filter(key => !text.includes(key))
+    : findMissingMilestones(text).filter(key => !legacy || key !== "app-shell-ready:");
   let stderrBuffer = "";
   let exited = false;
   let exitCode = null;
@@ -149,7 +154,11 @@ async function waitForHealthyLaunch({ executablePath, dataDir, timeoutMs, legacy
       }
 
       const missing = missingSignals(logText);
-      if (missing.length === 0) {
+      if (recovery && (logText.includes("server-starting:") || fs.existsSync(path.join(dataDir, "data", "dev.db")))) {
+        throw new Error("Recovery mode must not start the server or initialize the writing database");
+      }
+      if (missing.length === 0 && !exited) {
+        if (recovery) return { logPath, logText };
         const healthUrl = extractHealthyServerUrl(logText);
         if (!healthUrl) {
           throw new Error(`Healthy startup milestones found, but could not parse health URL from ${logPath}.`);
@@ -294,6 +303,10 @@ async function main() {
       verifyManuscriptSentinel(dataDir, sentinel);
       console.log(`[verify:desktop:launch] relaunch + manuscript/preference retention passed (${second.healthUrl}).`);
     }
+    const recoveryDir = path.join(smokeRoot, "recovery");
+    fs.mkdirSync(recoveryDir);
+    await waitForHealthyLaunch({ executablePath, dataDir: recoveryDir, timeoutMs: options.timeoutMs, recovery: true });
+    console.log("[verify:desktop:launch] isolated recovery window visible and bridge ready without starting the server.");
   } finally {
     fs.rmSync(smokeRoot, { recursive: true, force: true });
   }

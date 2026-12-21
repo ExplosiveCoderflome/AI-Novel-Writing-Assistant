@@ -22,10 +22,15 @@ function formatLogLine(level: DesktopLogLevel, source: string, message: string):
 }
 
 export function appendDesktopLog(source: string, message: string, level: DesktopLogLevel = "info"): string {
-  ensureDesktopLogsDir();
   const targetPath = resolveDesktopMainLogFile();
-  rotateDesktopLogFileIfNeeded(targetPath, resolveDesktopLogRetentionConfig());
-  fs.appendFileSync(targetPath, formatLogLine(level, source, message), "utf8");
+  try {
+    ensureDesktopLogsDir();
+    rotateDesktopLogFileIfNeeded(targetPath, resolveDesktopLogRetentionConfig());
+    fs.appendFileSync(targetPath, formatLogLine(level, source, message), "utf8");
+  } catch (error) {
+    // The recovery path must still be usable when disk space or log permissions fail.
+    console.error(`[${source}] Unable to write ${targetPath}`, error, message);
+  }
   return targetPath;
 }
 
