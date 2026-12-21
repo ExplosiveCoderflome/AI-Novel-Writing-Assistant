@@ -121,7 +121,8 @@ async function waitForHealthyLaunch({ executablePath, dataDir, timeoutMs, legacy
   const child = spawn(executablePath, args, {
     cwd: path.dirname(executablePath),
     detached: process.platform !== "win32",
-    windowsHide: true,
+    // SW_HIDE can suppress the first ShowWindow call (the recovery window has no splash).
+    windowsHide: false,
     stdio: ["ignore", "ignore", "pipe"],
     env,
   });

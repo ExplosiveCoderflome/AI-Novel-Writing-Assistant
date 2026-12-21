@@ -495,6 +495,7 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
   let recheckTimer: ReturnType<typeof setInterval> | null = null;
   let unsubscribeUpdater: (() => void) | null = null;
   let bridgeTimer: ReturnType<typeof setTimeout> | null = null;
+  let visibilityRetry: ReturnType<typeof setTimeout> | null = null;
   let fallbackActive = false;
   let disposed = false;
   let checking: Promise<StartupRecoveryState> | null = null;
@@ -616,6 +617,8 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
 
   function releaseWindow(): void {
     clearBridgeTimer();
+    if (visibilityRetry) clearTimeout(visibilityRetry);
+    visibilityRetry = null;
     stopRecheckTimer();
     unsubscribeUpdater?.();
     unsubscribeUpdater = null;
@@ -795,10 +798,20 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
   function markRecoveryReady(sender: unknown): void {
     if (!recoveryWindow || sender !== recoveryWindow.webContents || !bridgeTimer) return;
     clearBridgeTimer();
+    showRecoveryWindow(recoveryWindow, true);
+  }
+
+  function showRecoveryWindow(window: BrowserWindow, retry: boolean): void {
+    if (window !== recoveryWindow || window.isDestroyed()) return;
     try {
-      recoveryWindow.show();
-      recoveryWindow.focus();
-      if (!recoveryWindow.isVisible()) throw new Error("Recovery window failed to become visible");
+      window.show();
+      if (!window.isVisible()) {
+        // Windows may honor the launcher's initial show state on the first call only.
+        if (!retry) throw new Error("Recovery window failed to become visible");
+        visibilityRetry = setTimeout(() => showRecoveryWindow(window, false), 250);
+        return;
+      }
+      window.focus();
       deps.appendLog("desktop.recovery.ready", `Recovery window visible (${activeReason}).`);
       broadcastState();
     } catch (error) {

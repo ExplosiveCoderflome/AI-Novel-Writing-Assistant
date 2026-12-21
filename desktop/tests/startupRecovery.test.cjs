@@ -539,3 +539,19 @@ for (const reason of ["preload-error", "did-fail-load", "render-process-gone", "
     assert.equal(controller.getRecoveryWindow(), null);
   });
 }
+
+
+test("a launcher hiding the first window gets one retry and only a visible recovery page passes", async t => {
+  const logs = [];
+  const { controller, calls } = recoveryHarness(t, { appendLog: scope => logs.push(scope) });
+  await controller.triggerRecovery("manual", "--startup-recovery");
+  const recovery = controller.getRecoveryWindow();
+  let attempts = 0;
+  recovery.show = () => { recovery.shown = ++attempts > 1; };
+  controller.markRecoveryReady(recovery.webContents);
+  assert.equal(logs.includes("desktop.recovery.ready"), false);
+  await new Promise(resolve => setTimeout(resolve, 320));
+  assert.equal(attempts, 2);
+  assert.equal(logs.includes("desktop.recovery.ready"), true);
+  assert.equal(calls.fallback, 0);
+});
