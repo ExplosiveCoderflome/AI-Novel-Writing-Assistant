@@ -124,6 +124,101 @@ const { ProtectedProductionContentError } = require("./dist/modules/production/c
   const adopted = await prisma.$transaction(tx => saveManualChapterContent(tx, protectedRow, "确认采用的修改"));
   assert.equal(adopted.content, "确认采用的修改");
   assert.equal(adopted.authorProvenance, "human_locked");
+
+  // #490: background metadata sync writing expectation must not break locking
+  // when the chapter body content baseline still matches, and fact writer preserves updatedAt.
+  const unlockedForSync = await service.setChapterProvenance("book-1", "ch-1", {
+    locked: false,
+    expectedContent: "确认采用的修改",
+  });
+  assert.equal(unlockedForSync.authorProvenance, "human_edited");
+  const savedUpdatedAtBeforeSync = unlockedForSync.updatedAt;
+  const { ChapterArtifactFactWriter } = require("./dist/services/novel/runtime/artifactSync/facts/ChapterArtifactFactWriter");
+  const { buildChapterArtifactContentHash } = require("./dist/services/novel/runtime/artifactSync/ChapterArtifactContentVersion");
+  const writer = new ChapterArtifactFactWriter(() => {});
+  await writer.persist({
+    novelId: "book-1",
+    chapterId: "ch-1",
+    chapterOrder: 1,
+    content: "确认采用的修改",
+    expectedContentHash: buildChapterArtifactContentHash("确认采用的修改"),
+    artifactSyncPolicy: "director_v2",
+    output: { summary: "后台同步生成的摘要", concreteFacts: [], stateDeltas: { characterStates: [] } },
+  });
+  const afterFactSync = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-1" } });
+  assert.equal(afterFactSync.expectation, "后台同步生成的摘要");
+  assert.equal(afterFactSync.updatedAt.getTime(), savedUpdatedAtBeforeSync.getTime());
+
+  // Simulate an author saving while a real SQLite summary request is awaiting its model.
+  const runner = require("./dist/prompting/core/promptRunner");
+  const { NovelChapterSummaryService } = require("./dist/services/novel/NovelChapterSummaryService");
+  const summaries = new NovelChapterSummaryService();
+  summaries.queueRagUpsert = () => {};
+  const originalPrompt = runner.runStructuredPrompt;
+  const where = { id: "ch-2" };
+  const readChapter = () => prisma.chapter.findUniqueOrThrow({ where });
+  const readSummary = () => prisma.chapterSummary.findUniqueOrThrow({ where: { chapterId: "ch-2" } });
+  try {
+    runner.runStructuredPrompt = async () => ({ output: { summary: "有效摘要", concreteFacts: [] } });
+    const before = await readChapter();
+    await summaries.generateChapterSummary("book-1", "ch-2");
+    assert.equal((await readChapter()).updatedAt.getTime(), before.updatedAt.getTime());
+    assert.equal((await readChapter()).expectation, "有效摘要");
+    assert.equal((await readSummary()).summary, "有效摘要");
+    for (const change of [{ updatedAt: new Date(before.updatedAt.getTime() + 5000) }, { content: "保存后的新正文" }]) {
+      const prior = await readChapter();
+      const next = { updatedAt: prior.updatedAt, ...change };
+      runner.runStructuredPrompt = async () => {
+        await prisma.chapter.update({ where, data: next });
+        return { output: { summary: "过期摘要", concreteFacts: [] } };
+      };
+      await assert.rejects(summaries.generateChapterSummary("book-1", "ch-2"), error =>
+        error.statusCode === 409 && error.details?.uiMessage?.key === "serviceErrors:chapterSummaryVersionChanged");
+      const current = await readChapter();
+      assert.equal(current.content, next.content ?? prior.content);
+      assert.equal(current.updatedAt.getTime(), next.updatedAt.getTime());
+      assert.equal(current.expectation, "有效摘要");
+      assert.equal((await readSummary()).summary, "有效摘要");
+    }
+  } finally {
+    runner.runStructuredPrompt = originalPrompt;
+  }
+
+  // Even if another metadata writer bumps updatedAt, locking with matching expectedContent succeeds.
+  const drifted = await prisma.chapter.update({
+    where: { id: "ch-1" },
+    data: { expectation: "其他元数据变更", updatedAt: new Date(savedUpdatedAtBeforeSync.getTime() + 5000) },
+  });
+  assert.notEqual(drifted.updatedAt.getTime(), savedUpdatedAtBeforeSync.getTime());
+  const lockedAfterDrift = await service.setChapterProvenance("book-1", "ch-1", {
+    locked: true,
+    expectedUpdatedAt: savedUpdatedAtBeforeSync.toISOString(),
+    expectedContent: "确认采用的修改",
+  });
+  assert.equal(lockedAfterDrift.authorProvenance, "human_locked");
+
+  // If the actual body changed, locking with stale expectedContent still rejects with 409.
+  await assert.rejects(
+    () => service.setChapterProvenance("book-1", "ch-1", {
+      locked: false,
+      expectedContent: "旧正文内容",
+    }),
+    (error) => error && error.statusCode === 409,
+  );
+
+  // #491: deleteChapter & updateChapter return typed 404/409 AppErrors instead of bare 500 Errors.
+  await assert.rejects(
+    () => service.updateChapter("book-1", "missing-chapter", { content: "x" }),
+    (error) => error && error.statusCode === 404,
+  );
+  await assert.rejects(
+    () => service.deleteChapter("book-1", "missing-chapter"),
+    (error) => error && error.statusCode === 404,
+  );
+  await assert.rejects(
+    () => service.deleteChapter("book-1", "ch-1"),
+    (error) => error && error.statusCode === 409 && /空白手动章节/.test(error.message),
+  );
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

@@ -21,6 +21,7 @@ import { NovelCoreService } from "../NovelCoreService";
 import { NovelVolumeService } from "../volume/NovelVolumeService";
 import { readActiveManuscriptChapters } from "../../../modules/novel/manuscript/application/ManuscriptIsolation";
 import { prisma } from "../../../db/prisma";
+import { AppError } from "../../../middleware/errorHandler";
 import { StyleBindingService } from "../../styleEngine/StyleBindingService";
 import { buildWriterStyleContractText } from "../../styleEngine/styleContractText";
 import {
@@ -246,7 +247,7 @@ export class ChapterEditorWorkspaceService {
     ]);
 
     if (!novel) {
-      throw new Error("小说不存在。");
+      throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
     }
 
     const activeChapters = await readActiveManuscriptChapters(prisma as never, novelId);
@@ -255,7 +256,7 @@ export class ChapterEditorWorkspaceService {
       : novel.chapters;
     const chapter = effectiveChapters.find((item) => item.id === chapterId);
     if (!chapter) {
-      throw new Error("章节不存在。");
+      throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
     }
 
     const latestStateSnapshot = normalizeSnapshotDates(latestStateSnapshotRaw);

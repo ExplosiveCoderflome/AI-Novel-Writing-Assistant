@@ -47,17 +47,16 @@
 
 ## 最新更新
 
-### 2026-12-21 · v0.9.6
-
-如果 v0.9.5 无法打开，请先退出后台运行的 Biz Novel Studio，再从 GitHub Releases 手动下载并安装 v0.9.6。
+### 2026-12-21
 
 #### 修复
 
-- 修复了桌面版 v0.9.5 启动后应用已在后台运行、主窗口却一直不显示的问题。
+- 修复了后台资料同步后锁定定稿误报冲突的问题。另一窗口保存了新正文时，导演工作台会保留当前草稿，可选择加载新保存版本。
+- 编辑或删除章节遇到正文为空、章节不存在或受保护时，会提示如何处理。粘贴的正文超过本地草稿上限时，保留上一次可恢复的草稿。
 
-#### 致谢
+#### 优化
 
-- 感谢 @juhuakaipingagier 在 #489 中提供启动日志、定位原因并验证修复方法。
+- 优化了超长章节编辑时的本地草稿缓存与段落标记计算，降低超长文本输入时的卡顿。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

@@ -6,7 +6,7 @@ import { rejectLegacyManuscriptWrite } from "../../../../modules/novel/manuscrip
 import { AppError } from "../../../../middleware/errorHandler";
 import { queueManualChapterTimeline } from "../../../../modules/timeline";
 import type { ChapterInput } from "../../novelCoreShared";
-import type { ManualChapterWrites } from "../application/ManualChapterService";
+import type { ChapterLockInput, ManualChapterWrites } from "../application/ManualChapterService";
 import { canRemoveManualChapter, planManualChapterUpdate } from "../domain/manualChapterPolicy";
 import { nextProvenanceAfterUnlock } from "../domain/chapterProvenance";
 import { buildChapterArtifactContentHash } from "../../runtime/artifactSync/ChapterArtifactContentVersion";
@@ -97,7 +97,7 @@ export class ManualChapterStore implements ManualChapterWrites {
     await assertNoCharacterRename(prisma, novelId);
     const exists = await prisma.chapter.findFirst({ where: { id: chapterId, novelId }, select: { id: true, novelId:true, content: true, updatedAt: true, authorProvenance: true } });
     if (!exists) {
-      throw new Error("章节不存在");
+      throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
     }
     const currentContentHash = buildChapterArtifactContentHash(exists.content ?? "");
     const plan = planManualChapterUpdate({ ...exists, contentHash: currentContentHash }, input);
@@ -205,10 +205,12 @@ export class ManualChapterStore implements ManualChapterWrites {
       },
     });
     if (!chapter) {
-      throw new Error("章节不存在");
+      throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
     }
     if (!canRemoveManualChapter(chapter)) {
-      throw new Error("只能移除尚未进入写作或规划流程的空白手动章节");
+      throw new AppError("只能移除尚未进入写作或规划流程的空白手动章节。", 409, {
+        uiMessage: { key: "serviceErrors:onlyBlankManualChaptersCanBeRemoved" },
+      });
     }
     const deleted = await prisma.chapter.deleteMany({ where: {
       id: chapterId,
@@ -227,7 +229,7 @@ export class ManualChapterStore implements ManualChapterWrites {
     }
   }
 
-  async setChapterProvenance(novelId: string, chapterId: string, input: { locked: boolean; expectedUpdatedAt?: string }) {
+  async setChapterProvenance(novelId: string, chapterId: string, input: ChapterLockInput) {
     await rejectLegacyManuscriptWrite(prisma, novelId);
     const exists = await prisma.chapter.findFirst({
       where: { id: chapterId, novelId },
@@ -247,7 +249,19 @@ export class ManualChapterStore implements ManualChapterWrites {
     if (!exists) {
       throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
     }
-    if (input.expectedUpdatedAt && exists.updatedAt.getTime() !== new Date(input.expectedUpdatedAt).getTime()) {
+    const expectedHash = input.expectedContentHash?.trim() || "";
+    const hasContentBaseline = Boolean(expectedHash) || input.expectedContent !== undefined;
+    if (hasContentBaseline) {
+      if (expectedHash && expectedHash !== buildChapterArtifactContentHash(exists.content ?? "")) {
+        throw new AppError("本章保存版本已变化。请先查看新内容，再调整锁定状态。", 409, { uiMessage: { key: "serviceErrors:theSavedChapterChangedReviewTheNewTextBeforeChanging" } });
+      }
+      if (input.expectedContent !== undefined) {
+        const normalize = (text: string | null) => (text ?? "").replace(/\r\n?/g, "\n");
+        if (normalize(exists.content) !== normalize(input.expectedContent)) {
+          throw new AppError("本章保存版本已变化。请先查看新内容，再调整锁定状态。", 409, { uiMessage: { key: "serviceErrors:theSavedChapterChangedReviewTheNewTextBeforeChanging" } });
+        }
+      }
+    } else if (input.expectedUpdatedAt && exists.updatedAt.getTime() !== new Date(input.expectedUpdatedAt).getTime()) {
       throw new AppError("本章保存版本已变化。请先查看新内容，再调整锁定状态。", 409, { uiMessage: { key: "serviceErrors:theSavedChapterChangedReviewTheNewTextBeforeChanging" } });
     }
     const nextProvenance = input.locked ? "human_locked" : nextProvenanceAfterUnlock(exists);
@@ -255,7 +269,9 @@ export class ManualChapterStore implements ManualChapterWrites {
       return prisma.chapter.findUniqueOrThrow({ where: { id: chapterId } });
     }
     const updated = await prisma.chapter.updateMany({
-      where: { id: chapterId, novelId, updatedAt: exists.updatedAt },
+      where: hasContentBaseline
+        ? { id: chapterId, novelId, content: exists.content, authorProvenance: exists.authorProvenance }
+        : { id: chapterId, novelId, updatedAt: exists.updatedAt },
       data: {
         authorProvenance: nextProvenance,
         updatedAt: new Date(Math.max(Date.now(), exists.updatedAt.getTime() + 1)),

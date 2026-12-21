@@ -31,6 +31,7 @@ import { getNovelHumanStyleFeedback, recordNovelHumanStyleFeedback, removeNovelH
 import { buildHumanFeedbackInstruction, buildHumanFeedbackRepairBrief } from "@/pages/directorNext/workspace/selectionRange";
 import { resolveRevisionFocusParagraph } from "@/pages/directorNext/workspace/editing/directorChapterAdapter";
 import { queryKeys } from "@/api/queryKeys";
+import { invalidateEditorQueries, refreshConflictingChapter } from "./document/editorQueries";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { useLLMStore } from "@/store/llmStore";
@@ -265,24 +266,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     [contentDraft, workspace?.recommendedTask?.anchorRange],
   );
 
-  const invalidateChapterQueries = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.novels.detail(novelId) }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.novels.simpleShelf(novelId) }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.novels.qualityReport(novelId) }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.novels.snapshots(novelId) }),
-      chapter?.id
-        ? queryClient.invalidateQueries({ queryKey: queryKeys.novels.chapterPlan(novelId, chapter.id) })
-        : Promise.resolve(),
-      chapter?.id
-        ? queryClient.invalidateQueries({ queryKey: queryKeys.novels.chapterSnapshots(novelId, chapter.id) })
-        : Promise.resolve(),
-      chapter?.id
-        ? queryClient.invalidateQueries({ queryKey: queryKeys.novels.chapterAuditReports(novelId, chapter.id) })
-        : Promise.resolve(),
-      queryClient.invalidateQueries({ queryKey: queryKeys.novels.latestStateSnapshot(novelId) }),
-    ]);
-  };
+  const invalidateChapterQueries = () => invalidateEditorQueries(queryClient, novelId, chapter?.id);
 
   const leaveEditor = (action?: () => void) => {
     if (props.externalLeaveGuard) {
@@ -325,6 +309,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     },
     onError: (error) => {
       setSaveStatus("error");
+      void refreshConflictingChapter(error, queryClient, novelId, chapter?.id);
       toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.unableToSaveTheChapter", {ns: "chapterEditor"}));
     },
   });
@@ -567,6 +552,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       return setNovelChapterProvenance(novelId, chapter.id, {
         locked,
         expectedUpdatedAt: draft.savedUpdatedAt,
+        expectedContent: draft.savedContent,
       });
     },
     onSuccess: async (response, locked) => {
@@ -582,6 +568,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       toast.success(uiI18n.t(locked ? "proseThisChapterIsFinalizedAndLockedAutomaticWriting" : "proseChapterUnlockedYouCanContinueEditingTheManuscript", { ns: "directorNext" }));
     },
     onError: (error) => {
+      void refreshConflictingChapter(error, queryClient, novelId, chapter?.id);
       toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("proseTheLockStatusCouldNotBeChangedRefresh", { ns: "directorNext" }));
     },
   });

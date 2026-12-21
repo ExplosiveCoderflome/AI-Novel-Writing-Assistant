@@ -113,6 +113,18 @@ export default {
   "chapterIsMissingCompleteTheCurrentStageFirst": "第 {{value}} 章缺少已保存的{{second}}，请先处理当前阶段。",
   "chapterIsMissingOrOutsideThisDocument": "第 {{value}} 章不存在或超出文档章节范围。",
   "chapterIsntInTheCurrentPlanRefreshAndTryAgain": "无法在当前规划版本中定位第 {{value}} 章，请刷新后重试。",
+  "selectRevisionText": "片段修正需要先选中正文内容。",
+  "invalidRevisionRange": "选区范围无效，请重新选择后再试。",
+  "emptyRevisionText": "选中文本不能为空。",
+  "revisionSelectionChanged": "选中文本已发生变化，请重新选择后再试。",
+  "emptyChapterRevision": "当前章节正文为空，无法发起 AI 修正。",
+  "chapterRevisionLimit": "整章修正当前限制为 {{limit}} 个非空白字符以内，请改为片段修正。",
+  "insufficientRevisionCandidates": "AI 未返回足够的候选版本，请重试。",
+  "emptyChapterContinuation": "当前章节正文为空，无法发起 AI 续写。请先写下至少一段正文。",
+  "continuationCursorChanged": "正文光标位置已变化，请重新定位光标后再试。",
+  "insufficientContinuationCandidates": "AI 未返回足够的续写候选版本，请重试。",
+  "missingRevisionInstructions": "请先写下你希望 AI 如何修改。",
+  "chapterSummaryVersionChanged": "章节版本已变化，请重新生成摘要。",
   "chapterNotFound": "章节不存在。",
   "chapterNotFoundInTheCurrentOutline": "当前大纲中找不到这章。",
   "chapterRecoveryStatusChangedRefreshAndTryAgain": "章节恢复状态发生变化，请刷新后重试。",
@@ -853,5 +865,6 @@ export default {
   "routePipelineMissing": "找不到章节流水线任务。",
   "routeWorldMissing": "找不到世界。",
   "routeWizardDisabled": "世界向导已停用。",
-  "routeVisualizationDisabled": "世界可视化已停用。"
+  "routeVisualizationDisabled": "世界可视化已停用。",
+  "onlyBlankManualChaptersCanBeRemoved": "只能移除尚未进入写作或规划流程的空白手动章节。"
 } as const;
