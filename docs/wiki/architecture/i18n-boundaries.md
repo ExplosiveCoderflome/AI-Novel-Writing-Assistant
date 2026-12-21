@@ -32,6 +32,8 @@ AI 内容遵循独立的作品创作语言合同。新书表单可按界面语�
 
 ### 语言包扩展前置条件
 
+- Electron 沙箱中的 `desktop/src/preload.ts` 只在运行时加载 `electron`。本地模块仅可通过 `import type` 引用。预加载脚本用 `Record<DesktopUiLocale, true>` 校验语言清单，新增语言时按类型检查提示同步清单。主进程继续用生成的语言登记校验并保存偏好。
+- 桌面版启动停在 `server-healthy` 时，检查预加载脚本是否在发送 `desktop:renderer-ready` 前加载失败。#489 的回归测试直接执行编译后的 `dist/preload.js`，只提供 `electron`，并检查主窗口显示与更新检查。不要在测试中给本地模块开例外，也不要关闭沙箱。
 - `client/src/i18n/localeCatalog.ts` 是客户端界面语言的唯一运行时登记入口。它同时驱动支持列表、显示名称、系统语言别名、启动脚本和 UI 类型，业务模块不得继续维护自己的语言联合类型或回退分支。
 - 语言包登记由 `client/scripts/i18n/generate-locale-registry.mjs` 在构建前完成。新增界面语言时，新增 `client/src/i18n/locales/<locale>/`、其中的 `locale.json` 和同名的 `desktop/src/runtime/locale/<locale>.ts`，然后运行 `pnpm --filter @ai-novel/client prepare:i18n`。生成的客户端和 Electron 登记文件不应手工编辑。
 - 生成器会检查客户端资源目录（含嵌套错误词库）、桌面原生词库、语言代码和系统语言标签是否一一对应，并拒绝跨语言包的系统语言标签重叠。`pnpm --filter @ai-novel/client check:i18n` 只检查生成文件是否最新，适合放入 CI。资源键与插值参数仍由资源类型和契约测试校验，Vite、Electron、启动页、选择器和持久化会从生成登记中自动获得新语言。

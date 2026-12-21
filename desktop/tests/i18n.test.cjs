@@ -70,25 +70,57 @@ test("native dictionaries have matching interpolation names", () => {
   for (const key of Object.keys(chinese)) assert.deepEqual(params(english[key]), params(chinese[key]), key);
 });
 
-test("preload reads current display preferences and exposes their setters", async () => {
+function loadSandboxedPreload(uiLocale, send) {
   const exposed = {}, calls = [];
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../dist/preload.js"), "utf8"), {
     exports: {}, process: { env: { AI_NOVEL_DESKTOP_RUNTIME: JSON.stringify({ mode: "desktop", uiLocale: "zh-CN", appVersion: "0.8.7" }) } },
     require(name) {
-      if (name === "./runtime/locale/contract") return require("../dist/runtime/locale/contract");
-      assert.equal(name, "electron");
+      assert.equal(name, "electron", `Sandboxed preload cannot load ${name}`);
       return {
         contextBridge: { exposeInMainWorld: (key, value) => exposed[key] = value },
-        ipcRenderer: { sendSync: channel => ({"desktop:get-ui-locale": "en", "desktop:get-ui-font-size": "large"})[channel], invoke: async (...args) => { calls.push(args);return true; } },
+        ipcRenderer: {
+          send,
+          sendSync: channel => ({"desktop:get-ui-locale": uiLocale, "desktop:get-ui-font-size": "large"})[channel],
+          invoke: async (...args) => { calls.push(args); return true; },
+        },
       };
     },
   });
+  return { exposed, calls };
+}
+
+test("preload reads current display preferences and exposes their setters", async () => {
+  const { exposed, calls } = loadSandboxedPreload("en");
   assert.equal(exposed.__AI_NOVEL_RUNTIME__.uiLocale, "en");
   assert.equal(exposed.__AI_NOVEL_RUNTIME__.appVersion, "0.8.7");
   assert.equal(await exposed.__AI_NOVEL_DESKTOP__.setUiLocale("zh-CN"), true);
   assert.equal(exposed.__AI_NOVEL_RUNTIME__.uiFontSize, "large");
   assert.equal(await exposed.__AI_NOVEL_DESKTOP__.setUiFontSize("small"), true);
   assert.deepEqual(calls, [["desktop:set-ui-locale", "zh-CN"], ["desktop:set-ui-font-size", "small"]]);
+});
+
+test("sandboxed preload keeps the initial language on invalid IPC data", () => {
+  for (const value of ["invalid", "constructor", null, {}]) {
+    const { exposed } = loadSandboxedPreload(value);
+    assert.equal(exposed.__AI_NOVEL_RUNTIME__.uiLocale, "zh-CN");
+    assert.equal(exposed.__AI_NOVEL_RUNTIME__.uiFontSize, "large");
+  }
+});
+
+test("sandboxed preload can signal readiness and show the hidden main window", async t => {
+  const main = loadMain(temporaryDirectory(t));
+  await main.bootstrap();
+  const window = main.windows.find(item => item.options.webPreferences?.preload);
+  assert.equal(window.options.show, false);
+  assert.notEqual(window.options.webPreferences.sandbox, false);
+  assert.equal(window.options.webPreferences.nodeIntegration, false);
+  assert.equal(window.options.webPreferences.contextIsolation, true);
+  const { exposed } = loadSandboxedPreload("zh-CN", channel => main.listeners.get(channel)());
+  assert.equal(window.shown, undefined);
+  exposed.__AI_NOVEL_DESKTOP__.notifyRendererReady();
+  assert.equal(window.shown, true);
+  exposed.__AI_NOVEL_DESKTOP__.notifyAppShellReady();
+  assert.equal(main.updateSchedules(), 1);
 });
 
 function loadMain(directory, systemLocaleOptions = {}) {
@@ -118,7 +150,7 @@ function loadMain(directory, systemLocaleOptions = {}) {
     BrowserWindow: class {
       constructor(options){this.options=options;this.webContents={on(){},send(){},session:{webRequest:{onBeforeSendHeaders(){}}}};windows.push(this);}
       async loadURL(url){this.url=url;}async loadFile(file){this.file=file;}on(){}isDestroyed(){return false;}
-      show(){}focus(){}close(){}
+      show(){this.shown=true;}focus(){}close(){}
     },
   };
   const modules = {

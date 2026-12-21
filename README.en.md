@@ -48,45 +48,21 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 ## What's new
 
-### 2026-12-21 · v0.9.5
+### 2026-12-21 · v0.9.6
 
-Try a scene before planning your book, review each batch of chapters in context, and take your manuscript and notes to another device.
-
-#### Added
-
-- Compare perspectives and voices in trial scenes. Carry the style you like into a new book without using the trial as chapter one.
-- Set book goals and chapter length targets in Director V2, compare paths to different endings, and adjust tension across volumes. Choose which character suggestions to use and track them in later chapters.
-- Back up and restore a desktop workspace. Enable local network access and restart to read and edit chapters on your phone. Imported manuscripts stay read-only on mobile.
-- Reopen the announcement under Version and updates on desktop or click the version number on the web to see changes and credits.
-
-#### Improved
-
-- Confirm batches in Director, jump to passages from reviews, and compare or recover earlier drafts. Preview the scope of a restore before applying it.
-- Polish chapter titles, archive and restore outlines, copy cover paths, and adjust interface text size.
-- OpenAI-compatible providers support the Responses API and reasoning effort settings per route.
+If v0.9.5 won't open, quit Biz Novel Studio if it is running in the background, then download and install v0.9.6 manually from GitHub Releases.
 
 #### Fixed
 
-- Switch providers and models when retrying interrupted book setup. Your original idea and settings stay intact, and late replies cannot replace newer directions.
-- Fixed missing progress for older books, truncated short story revisions, and false connection failures on reasoning models.
-- Saving and restoring now check for edits and chapter locks in other windows. Backup exports are validated before they replace an existing file.
+- Fixed a startup issue in desktop v0.9.5 that left the app running in the background without showing the main window.
 
 #### Acknowledgements
 
-Thank you to everyone who proposed ideas, reproduced problems, and contributed fixes!
-
-- @ZeratulZh reported retries using a disabled provider (#485). PR #487 incorporates your recovery and settings safeguards from PR #486.
-- @timeIsMemory protected locked chapters and added save and restart tests in PR #452.
-- @wnagchi protected review drafts and tension edits and fixed focused reviews and local network refreshes in PR #474.
-- @baixiaomo suggested copying cover paths in one click (#278), and @525300887039 implemented it in PR #463.
-- @adminckfjadkfja suggested chapter title polishing and batch reviews (#409, #419) and reported a DeepSeek setup issue (#454).
-- @juhuakaipingagier documented short story truncation and misleading route checks (#480, #483). @zzqzzzq shared connection test screenshots (#456).
-- @xyus23333 suggested the Responses API and reasoning controls (#404). @Aotola asked for chapter length targets per book (#425).
-- @baining089 requested outline deletion and transfer between devices (#437). @TKCN1984 suggested adjustable interface text in Discussion #402.
+- Thanks to @juhuakaipingagier for sharing startup logs, identifying the cause and testing a fix in #489.
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
-Check GitHub Releases for **v0.9.5** availability on each platform. Before a new build ships, download the current stable release from [GitHub Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest). `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
+Check GitHub Releases for **v0.9.6** availability on each platform. `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
 
 ## Sponsors and support
 
