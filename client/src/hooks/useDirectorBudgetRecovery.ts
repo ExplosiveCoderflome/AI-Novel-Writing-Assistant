@@ -12,6 +12,10 @@ import { toast } from "@/components/ui/toast";
 
 export type DirectorBudgetRecoveryAction = "disable_thinking" | "raise_budget";
 
+export function isDirectorBudgetExhausted(message?: string | null): boolean {
+  return /\[STRUCTURED_OUTPUT:(reasoning_budget_exhausted|output_budget_exhausted)\]/i.test(message ?? "");
+}
+
 // The one-click recovery raises the planner budget to the same ceiling the
 // automatic budget retry uses, so the manual step always goes further than
 // the retry the system already attempted on its own.

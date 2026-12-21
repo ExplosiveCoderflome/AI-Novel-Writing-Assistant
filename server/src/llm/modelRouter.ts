@@ -260,6 +260,18 @@ function normalizeTaskType(taskType: TaskType): ModelRouteTaskType | "default" {
   return "default";
 }
 
+/** Read the planner identity in the retry transaction. A failed read must not select a different provider. */
+export async function readPlannerModel(db: Pick<typeof prisma, "modelRouteConfig">) {
+  const base = DEFAULT_ROUTES.planner;
+  if (isDemoSandbox()) return { ...demoModel(), temperature: base.temperature };
+  const row = await db.modelRouteConfig.findUnique({
+    where: { taskType: "planner" },
+    select: { provider: true, model: true, temperature: true },
+  });
+  const { provider, model, temperature } = row ?? base;
+  return { provider: normalizeProviderId(provider), model: model.trim(), temperature };
+}
+
 export async function resolveModel(
   taskType: TaskType,
   userOverride?: {

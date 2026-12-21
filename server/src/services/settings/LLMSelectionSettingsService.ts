@@ -69,9 +69,9 @@ function serializeSelection(input: LLMSelectionSettings): string {
   });
 }
 
-export async function getLLMSelectionSettings(): Promise<LLMSelectionSettings | null> {
+export async function getLLMSelectionSettings(db: Pick<typeof prisma, "appSetting"> = prisma): Promise<LLMSelectionSettings | null> {
   if (isDemoSandbox()) return {...demoModel(), temperature: 0.7};
-  const record = await prisma.appSetting.findUnique({
+  const record = await db.appSetting.findUnique({
     where: { key: LLM_SELECTION_SETTING_KEY },
   });
   return record ? parseSelectionPayload(record.value) : null;

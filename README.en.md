@@ -48,28 +48,12 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 ## What's new
 
-### 2026-12-20
+### 2026-12-21
 
-#### New
+#### Fixed
 
-- Characters without a custom portrait now have a default line drawing in the relationship graph.
-
-#### Improvements
-
-- The Prompt Workbench now shows how the Director compares the protagonist’s goals, the cost of each choice, and where the story leads, including when you request another pair of directions.
-- Confirm a batch of chapters directly in the Director workspace. Jump to a chapter, review the batch, or ask the editing assistant to revise a passage.
-- Read one chapter at a time on your phone. The current tab remembers your place in each chapter and shows when an edit has been saved.
-- The editing assistant can connect new characters to the existing cast and take you to the passage you want to rewrite.
-
-#### Fixes
-
-- Older books now show the correct Director tasks on mobile. You can read imported manuscripts and copy unsaved drafts on your phone. Use Manuscript Revision on your computer to edit the text.
-- Character suggestions now follow the active manuscript order. Archived and inactive chapters no longer cause suggestions to expire early or appear in dialogue when the chapter list fails to load.
-- If another window edits a chapter, outline, or volume plan during a restore, the app keeps the new work and warns you about the conflict. If the latest preview fails to load, you cannot confirm the restore using the old preview.
-- Desktop backups now check file counts and sizes and verify the archive before replacing an existing backup.
-- Long short-story revisions now use the amount of text being changed to set the output allowance. An automatic request can retry once with a higher limit when the model reports truncation.
-- Chapter updates now distinguish pending work from completed work. Confirming a character after a manual edit keeps a paused Director run paused.
-- Focused review now highlights only matching evidence. The workspace keeps your new selection when you move to another passage.
+- If Director V2 stops during book setup, you can review the provider and model in book setup or Director Follow-up. Retry with the original settings, your current model, or the planning route. Disabled providers are marked and unavailable. Your choice is respected even when providers share a model name, and your idea and settings are preserved.
+- After an unexpected exit, Director Follow-up offers a retry once it detects that book setup has stopped. Late results from an earlier request can no longer replace your new story directions. If saved settings cannot be read, the app keeps the original record and asks you to review it.
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

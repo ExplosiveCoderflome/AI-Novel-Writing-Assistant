@@ -27,7 +27,6 @@ import {
   confirmDirectorCandidate,
   generateDirectorIdeaInspirations,
   generateDirectorIdeaConstellationOptions,
-  retryOriginalDirectorOpening,
 } from "@/api/novelDirector";
 import { queryKeys } from "@/api/queryKeys";
 import {getDirectorVersions} from "@/api/novel/directorVersion";
@@ -367,9 +366,18 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
     && DIRECTOR_CANDIDATE_SETUP_STEP_KEYS.has(directorTask.currentItemKey ?? ""),
   );
   const hasActiveDirectorTask = Boolean(directorTask && ACTIVE_DIRECTOR_TASK_STATUSES.has(directorTask.status));
+  const isV2Opening = usesOpeningRetry(directorTask, directorVersion);
+  const needsOpeningRetry = Boolean(isV2Opening && directorTask && directorTask.status !== "cancelled"
+    && (directorTask.status === "failed" || directorTask.pendingManualRecovery));
 
   useEffect(() => {
     if (!directorTask) {
+      return;
+    }
+    if (needsOpeningRetry) {
+      setDialogMode("execution_failed");
+      setExecutionRequested(false);
+      setExecutionError(directorTask.lastError ?? "");
       return;
     }
     const hasChapterTitleWarning = isChapterTitleDiversitySummary(
@@ -396,7 +404,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
         setExecutionRequested(false);
       }
     }
-  }, [directorTask, executionRequested]);
+  }, [directorTask, executionRequested, needsOpeningRetry]);
 
   const ensureWorkflowTask = async () => {
     const nextIdea = requestIdea;
@@ -565,10 +573,9 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
   const continueMutation = useMutation({
     mutationFn: async () => {
       const taskId = directorTask?.id || workflowTaskId;
-      if (!taskId) {
+      if (!taskId || isV2Opening) {
         throw createUiMessageError(authorFeedback("nothingToResume"));
       }
-      if (usesOpeningRetry(directorTask, directorVersion)) return retryOriginalDirectorOpening(taskId);
       return continueNovelWorkflow(taskId, { continuationMode: "resume" });
     },
     onSuccess: async (response) => {
@@ -755,6 +762,8 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
     selectedStyleSummary,
     workflowTaskId,
     directorTask,
+    isV2Opening,
+    needsOpeningRetry,
     hasActiveDirectorTask,
     candidateSetupInProgress,
     dialogMode,

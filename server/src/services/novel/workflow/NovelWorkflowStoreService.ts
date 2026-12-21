@@ -29,32 +29,40 @@ import { isStaleAutoDirectorRunningTask } from "./autoDirectorStaleTaskRecovery"
 
 export type NovelWorkflowTaskUpdateArgs = Parameters<typeof prisma.novelWorkflowTask.update>[0];
 export type NovelWorkflowTaskUpdateManyArgs = Parameters<typeof prisma.novelWorkflowTask.updateMany>[0];
+export type TaskWriteGuard = () => Prisma.NovelWorkflowTaskWhereInput | undefined;
 
 const ACTIVE_STATUSES = ["queued", "running", "waiting_approval"] as const;
 
 export class NovelWorkflowStoreService {
+  constructor(private readonly taskWriteGuard?: TaskWriteGuard) {}
+
+  // Re-evaluate expiring conditions on each SQLite retry, in the write itself.
+  private guardedWhere(where: Prisma.NovelWorkflowTaskWhereUniqueInput): Prisma.NovelWorkflowTaskWhereUniqueInput {
+    const guard = this.taskWriteGuard?.();
+    if (!guard) return where;
+    const and = where.AND ?? [];
+    return { ...where, AND: [...(Array.isArray(and) ? and : [and]), guard] };
+  }
+
   public readonly volumeService = new NovelVolumeService();
 
   public readonly autoDirectorFollowUpNotificationService = new AutoDirectorFollowUpNotificationService();
 
   public updateTaskWithRetry(args: NovelWorkflowTaskUpdateArgs, transaction?: Prisma.TransactionClient) {
-    if (transaction) {
-      return transaction.novelWorkflowTask.update(args);
-    }
-    return withSqliteRetry(
-      () => prisma.novelWorkflowTask.update(args),
-      { label: "novelWorkflowTask.update" },
-    );
+    const write = () => (transaction ?? prisma).novelWorkflowTask.update({
+      ...args, where: this.guardedWhere(args.where),
+    });
+    return transaction ? write() : withSqliteRetry(write, { label: "novelWorkflowTask.update" });
   }
 
   public updateTaskManyWithRetry(args: NovelWorkflowTaskUpdateManyArgs, transaction?: Prisma.TransactionClient) {
-    if (transaction) {
-      return transaction.novelWorkflowTask.updateMany(args);
-    }
-    return withSqliteRetry(
-      () => prisma.novelWorkflowTask.updateMany(args),
-      { label: "novelWorkflowTask.updateMany" },
-    );
+    const write = () => {
+      const guard = this.taskWriteGuard?.();
+      return (transaction ?? prisma).novelWorkflowTask.updateMany(guard
+        ? { ...args, where: { AND: [args.where ?? {}, guard] } }
+        : args);
+    };
+    return transaction ? write() : withSqliteRetry(write, { label: "novelWorkflowTask.updateMany" });
   }
 
   private toAutoDirectorEventSnapshot(row: {
@@ -156,7 +164,7 @@ export class NovelWorkflowStoreService {
   }): Promise<T> {
     const next = await withSqliteRetry(
       () => prisma.novelWorkflowTask.update({
-        where: { id: input.before.id },
+        where: this.guardedWhere({ id: input.before.id }),
         data: input.data,
         include: {
           novel: {

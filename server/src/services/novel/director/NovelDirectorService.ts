@@ -41,6 +41,7 @@ import { novelFramingSuggestionService } from "../NovelFramingSuggestionService"
 import { StoryMacroPlanService } from "../storyMacro/StoryMacroPlanService";
 import { NovelVolumeService } from "../volume/NovelVolumeService";
 import { NovelWorkflowService } from "../workflow/NovelWorkflowService";
+import type { TaskWriteGuard } from "../workflow/NovelWorkflowStoreService";
 import { NovelDirectorCandidateStageService } from "./phases/novelDirectorCandidateStage";
 import { resolveDirectorBookFraming } from "./runtime/novelDirectorFraming";
 import {
@@ -85,7 +86,7 @@ import {
   isDirectorRuntimeGateError,
   NovelDirectorRuntimeOrchestrator,
 } from "./runtime/novelDirectorRuntimeOrchestrator";
-import { NovelDirectorCandidateRuntime } from "./runtime/novelDirectorCandidateRuntime";
+import { NovelDirectorCandidateRuntime, type CandidateFailureOwner } from "./runtime/novelDirectorCandidateRuntime";
 import { NovelDirectorPipelineRuntime } from "./novelDirectorPipelineRuntime";
 import { NovelDirectorConfirmRuntime } from "./runtime/novelDirectorConfirmRuntime";
 import { NovelDirectorChapterTitleRepairRuntime } from "./phases/novelDirectorChapterTitleRepairRuntime";
@@ -127,7 +128,7 @@ export class NovelDirectorService {
   private readonly novelService = getSharedNovelServices();
   private readonly characterDynamicsService = new CharacterDynamicsService();
   private readonly volumeService = new NovelVolumeService();
-  private readonly workflowService = new NovelWorkflowService();
+  private readonly workflowService = new NovelWorkflowService(() => this.options?.taskWriteGuard?.());
   private readonly directorRuntime = new DirectorRuntimeService();
   private readonly directorEventProjectionService = new DirectorEventProjectionService();
   private readonly styleProfileService = new StyleProfileService();
@@ -223,7 +224,7 @@ export class NovelDirectorService {
     scheduleBackgroundRun: (taskId, runner) => this.scheduleBackgroundRun(taskId, runner),
   });
 
-  constructor(_options?: Record<string, never>) {}
+  constructor(private readonly options?: { taskWriteGuard?: TaskWriteGuard }) {}
 
   private async autoPromotePendingReviewProposals(input: {
     novelId: string;
@@ -785,37 +786,42 @@ export class NovelDirectorService {
     return response;
   }
 
-  async generateCandidates(input: DirectorCandidatesRequest): Promise<DirectorCandidatesResponse> {
+  async generateCandidates(input: DirectorCandidatesRequest, failureOwner?: CandidateFailureOwner): Promise<DirectorCandidatesResponse> {
     return this.candidateRuntime.runWithFailureHandling(
       input.workflowTaskId,
       async () => this.candidateStageService.generateCandidates(await this.enrichDirectorStyleContext(input)),
       "candidate_generation",
+      failureOwner,
     );
   }
 
-  async refineCandidates(input: DirectorRefinementRequest): Promise<DirectorRefineResponse> {
+  async refineCandidates(input: DirectorRefinementRequest, failureOwner?: CandidateFailureOwner): Promise<DirectorRefineResponse> {
     return this.candidateRuntime.runWithFailureHandling(
       input.workflowTaskId,
       async () => this.candidateStageService.refineCandidates(await this.enrichDirectorStyleContext(input)),
       "candidate_refine",
+      failureOwner,
     );
   }
 
-  async patchCandidate(input: DirectorCandidatePatchRequest): Promise<DirectorCandidatePatchResponse> {
+  async patchCandidate(input: DirectorCandidatePatchRequest, failureOwner?: CandidateFailureOwner): Promise<DirectorCandidatePatchResponse> {
     return this.candidateRuntime.runWithFailureHandling(
       input.workflowTaskId,
       async () => this.candidateStageService.patchCandidate(await this.enrichDirectorStyleContext(input)),
       "candidate_patch",
+      failureOwner,
     );
   }
 
   async refineCandidateTitleOptions(
     input: DirectorCandidateTitleRefineRequest,
+    failureOwner?: CandidateFailureOwner,
   ): Promise<DirectorCandidateTitleRefineResponse> {
     return this.candidateRuntime.runWithFailureHandling(
       input.workflowTaskId,
       async () => this.candidateStageService.refineCandidateTitleOptions(await this.enrichDirectorStyleContext(input)),
       "candidate_title_refine",
+      failureOwner,
     );
   }
 

@@ -2,6 +2,7 @@ import { AppError } from "../../../../middleware/errorHandler";
 import {assertLegacyTaskExecution} from "../../../../modules/novel/director-routing";
 import { prisma } from "../../../../db/prisma";
 import { NovelWorkflowService } from "../../workflow/NovelWorkflowService";
+import type { TaskWriteGuard } from "../../workflow/NovelWorkflowStoreService";
 import { DirectorCommandInterpreter } from "./DirectorCommandInterpreter";
 import { DirectorCommandService } from "./DirectorCommandService";
 import type { DirectorCommandPayload } from "./DirectorCommandServiceHelpers";
@@ -29,9 +30,10 @@ export class DirectorCommandExecutor {
     commandService?: DirectorCommandService;
     interpreter?: DirectorCommandInterpreter;
     stateStore?: DirectorStateStore;
+    taskWriteGuard?: TaskWriteGuard;
   } = {}) {
-    this.directorService = deps.directorService ?? new NovelDirectorService();
-    this.workflowService = deps.workflowService ?? new NovelWorkflowService();
+    this.directorService = deps.directorService ?? new NovelDirectorService({ taskWriteGuard: deps.taskWriteGuard });
+    this.workflowService = deps.workflowService ?? new NovelWorkflowService(deps.taskWriteGuard);
     this.commandService = deps.commandService ?? new DirectorCommandService(this.workflowService);
     this.interpreter = deps.interpreter ?? new DirectorCommandInterpreter();
     this.stateStore = deps.stateStore ?? new DirectorStateStore();
@@ -66,6 +68,8 @@ export class DirectorCommandExecutor {
       summary: "导演任务已进入单轨执行管线。",
     });
 
+    // The V2 opening adapter checks the lease before persisting failures.
+    const failureOwner = options.openingOnly ? "opening_command" : "workflow";
     switch (pipelineCommand.intent) {
       case "cancel":
         await new DirectorTaskStateWriter(this.workflowService).markCancelled(pipelineCommand.taskId);
@@ -78,7 +82,7 @@ export class DirectorCommandExecutor {
         const result = await this.directorService.generateCandidates({
           ...request,
           workflowTaskId: pipelineCommand.taskId,
-        });
+        }, failureOwner);
         await this.recordCommandResult(pipelineCommand.taskId, pipelineCommand.id, result, {
           batches: [result.batch],
           candidateStage: null,
@@ -93,7 +97,7 @@ export class DirectorCommandExecutor {
         const result = await this.directorService.refineCandidates({
           ...request,
           workflowTaskId: pipelineCommand.taskId,
-        });
+        }, failureOwner);
         await this.recordCommandResult(pipelineCommand.taskId, pipelineCommand.id, result, {
           batches: request.previousBatches.concat(result.batch),
           candidateStage: null,
@@ -108,7 +112,7 @@ export class DirectorCommandExecutor {
         const result = await this.directorService.patchCandidate({
           ...request,
           workflowTaskId: pipelineCommand.taskId,
-        });
+        }, failureOwner);
         const nextBatches = request.previousBatches.some((batch) => batch.id === result.batch.id)
           ? request.previousBatches.map((batch) => (batch.id === result.batch.id ? result.batch : batch))
           : request.previousBatches.concat(result.batch);
@@ -126,7 +130,7 @@ export class DirectorCommandExecutor {
         const result = await this.directorService.refineCandidateTitleOptions({
           ...request,
           workflowTaskId: pipelineCommand.taskId,
-        });
+        }, failureOwner);
         const nextBatches = request.previousBatches.some((batch) => batch.id === result.batch.id)
           ? request.previousBatches.map((batch) => (batch.id === result.batch.id ? result.batch : batch))
           : request.previousBatches.concat(result.batch);
@@ -254,7 +258,7 @@ export class DirectorCommandExecutor {
     statePatch: Partial<DirectorTaskRunState> = {},
     candidateSelectionReady = false,
   ): Promise<void> {
-    const currentState = await new DirectorStateReader().readTaskStateById(taskId).catch(() => null);
+    const currentState = await new DirectorStateReader().readTaskStateById(taskId);
     if (!currentState) {
       return;
     }
@@ -282,6 +286,6 @@ export class DirectorCommandExecutor {
           }
           : {}),
         heartbeatAt: new Date(),
-    }).catch(() => null);
+    });
   }
 }

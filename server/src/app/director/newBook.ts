@@ -53,7 +53,11 @@ async function backfillOpeningCarryover(novel: Novel, contract: CreativeCarryove
 }
 
 /** New-book handoff is an entry adapter; it creates no legacy director task. */
-export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourceTaskId: string, source: "creation_studio" | "original_opening" = "creation_studio") {
+export async function launchNewDirectorBook(
+  input: DirectorConfirmRequest, sourceTaskId: string,
+  source: "creation_studio" | "original_opening" = "creation_studio",
+  assertOpeningOwner?: () => Promise<void>,
+) {
   const selection = await getLLMSelectionSettings();
   const provider = input.provider ?? selection?.provider, model = input.model ?? selection?.model;
   if (!provider || !model) throw new AppError("请先选择可用于创作的模型，再确认开书方向。",400, { uiMessage: { key: "serviceErrors:selectAWritingModelBeforeConfirmingTheBookDirection" } });
@@ -69,6 +73,7 @@ export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourc
   const requestedCarryover = input.creativeCarryoverContract?.adopted === true ? input.creativeCarryoverContract : null;
   const isOriginalOpening = source === "original_opening"
     && input.writingMode !== "continuation" && existing?.writingMode !== "continuation";
+  await assertOpeningOwner?.();
   if (existing && isOriginalOpening && existing.creativeCarryoverContractJson === null && requestedCarryover
     && existing.referenceBookAnalysisId === input.referenceBookAnalysisId
     && matchesCreativeCarryoverSource(requestedCarryover, "adaptation", existing.referenceBookAnalysisId, input.referenceClosenessMode)) {
@@ -136,6 +141,7 @@ export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourc
       : input.referenceClosenessMode ?? null,
   });
   const storyInput = referenceBlock ? `${baseStoryInput}\n\n${referenceBlock}` : baseStoryInput;
+  await assertOpeningOwner?.();
   const result = await getDirectorProductionServices().http.commandService.execute({type:"open_run",novelId:novel.id,driver:source === "original_opening" && input.runMode !== "stage_review" ? "auto" : "assisted",stepIdsInScope:null,
     idempotencyKey:`${source === "creation_studio" ? "creation-studio" : source}:${sourceTaskId}:director`,launchInput:{storyInput,estimatedChapterCount:chapterCount,userPreferredVolumeCount:input.userPreferredVolumeCount,
       ...(typeof input.defaultChapterLength === "number" ? {defaultChapterLength: input.defaultChapterLength} : {}),

@@ -74,6 +74,7 @@ const tests = [
   "tests/directorNext/application/rangedPlanningRecoverySqlite.test.js",
   "tests/directorNext/application/gateProcessRecoverySqlite.test.js",
   "tests/directorNext/application/confirmationRoutesSqlite.test.js",
+  "tests/directorNext/application/openingRetryModelsSqlite.test.js",
   "tests/directorNext/application/confirmation/finalReviewSqlite.test.js",
   "tests/directorNext/steps/chapterUsagePipeline.test.js",
   "tests/directorNext/steps/chapterUsageBudget.test.js",
