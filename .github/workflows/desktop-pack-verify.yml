@@ -19,7 +19,6 @@ on:
   push:
     branches:
       - cursor/desktop-release-parallel-pack-54f3
-      - feat/desktop-startup-recovery-and-release-gates
 
 permissions:
   contents: read
@@ -35,8 +34,6 @@ jobs:
       AI_NOVEL_ALLOW_UNSIGNED_RELEASE: "true"
       AI_NOVEL_DATABASE_MODE: sqlite
       DATABASE_URL: file:./dev.db
-      CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
-      CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -113,6 +110,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm stage:desktop
       - name: Pack macOS DMG without uploading
+        # electron-builder skips even ad hoc signing on PRs. No signing secrets here.
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
         run: node desktop/scripts/run-electron-builder.cjs --mac dmg --${{ matrix.arch }} --publish never
       - name: Verify macOS bundle code signature
         run: node desktop/scripts/packaging/verify-mac-signature.cjs --dist desktop/build/dist --arch ${{ matrix.arch }}

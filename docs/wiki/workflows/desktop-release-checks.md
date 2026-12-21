@@ -79,6 +79,8 @@
 
 ### 非发布三平台打包验收
 
+PR 验证不注入任何签名密钥。electron-builder 默认在 PR 中连本地临时签名也会跳过，因此只有 macOS 的 DMG 打包步骤设置 `CSC_FOR_PULL_REQUEST=true`，使用 `identity: "-"` 完成临时签名。两种架构都要通过封签校验和真实启动测试。Windows 在该流程中验证无签名安装包，正式发布的签名策略保持不变。
+
 `Desktop Pack Verify`（`.github/workflows/desktop-pack-verify.yml`）在 PR／指定分支上以 `contents: read` 真实打包 Win setup+portable、Mac x64／arm64 DMG、Linux AppImage（一律 `--publish never`），再由 `verify-pack-artifacts.cjs` 重算摘要、绑定 `latest*.yml`，并合并双架构 `latest-mac.yml`。该路径：
 
 - 不创建 tag、不上传 GitHub Release、不提供发布用 `GH_TOKEN`；

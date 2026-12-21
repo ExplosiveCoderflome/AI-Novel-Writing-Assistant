@@ -552,6 +552,12 @@ test("non-publish desktop pack verify builds three platforms without Release upl
   const req = createRequire(require.resolve("electron-builder/package.json", { paths: [path.join(root, "desktop")] }));
   const pack = req("js-yaml").load(fs.readFileSync(path.join(root, ".github/workflows/desktop-pack-verify.yml"), "utf8"));
   assert.equal(pack.permissions.contents, "read");
+  assert.doesNotMatch(JSON.stringify(pack.jobs), /\bsecrets\b/);
+  const macSteps = pack.jobs["pack-mac"].steps;
+  const dmg = macSteps.findIndex(step => step.run?.includes("--mac dmg"));
+  assert.ok(dmg >= 0);
+  assert.equal(macSteps[dmg].env?.CSC_FOR_PULL_REQUEST, "true");
+  assert.ok(macSteps.findIndex(step => step.run?.includes("verify-mac-signature.cjs")) > dmg);
   assert.ok(!pack.on.workflow_dispatch);
   for (const name of ["pack-windows", "pack-mac", "pack-linux", "verify-pack-contracts"]) {
     assert.equal(pack.jobs[name].permissions?.contents, "read");
