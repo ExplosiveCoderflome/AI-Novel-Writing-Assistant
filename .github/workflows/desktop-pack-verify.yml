@@ -19,6 +19,7 @@ on:
   push:
     branches:
       - cursor/desktop-release-parallel-pack-54f3
+      - feat/desktop-startup-recovery-and-release-gates
 
 permissions:
   contents: read
@@ -60,6 +61,8 @@ jobs:
         run: node desktop/scripts/verify-desktop-package.cjs
       - name: Verify packaged Windows launch smoke
         run: node desktop/scripts/verify-desktop-launch.cjs --platform win-x64
+      - name: Verify NSIS upgrade from v0.9.4 and reinstall with test data
+        run: node desktop/scripts/verify-desktop-installer.cjs
       - name: Write Windows build manifest
         run: node scripts/desktop-release/write-build-manifest.cjs --platform win-x64 --dist desktop/build/dist
       - uses: actions/upload-artifact@v6
@@ -105,9 +108,10 @@ jobs:
       - run: pnpm stage:desktop
       - name: Pack macOS DMG without uploading
         run: node desktop/scripts/run-electron-builder.cjs --mac dmg --${{ matrix.arch }} --publish never
-      - name: Verify packaged macOS arm64 launch smoke
-        if: ${{ matrix.arch == 'arm64' }}
-        run: node desktop/scripts/verify-desktop-launch.cjs --platform mac-arm64
+      - name: Verify macOS bundle code signature
+        run: node desktop/scripts/packaging/verify-mac-signature.cjs --dist desktop/build/dist --arch ${{ matrix.arch }}
+      - name: Verify packaged macOS launch smoke
+        run: node desktop/scripts/verify-desktop-launch.cjs --platform mac-${{ matrix.arch }}
       - name: Write macOS build manifest
         run: node scripts/desktop-release/write-build-manifest.cjs --platform mac-${{ matrix.arch }} --dist desktop/build/dist
       - uses: actions/upload-artifact@v6

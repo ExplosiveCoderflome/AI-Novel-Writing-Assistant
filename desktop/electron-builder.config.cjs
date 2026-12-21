@@ -122,6 +122,7 @@ module.exports = {
     category: "public.app-category.productivity",
   },
   linux: {
+    executableName: "biz-novel-studio",
     icon: "builder/app-icon.png",
     target: [{ target: "AppImage", arch: ["x64"] }],
     // The ELF loader follows Sharp's RPATH on disk, not inside app.asar.

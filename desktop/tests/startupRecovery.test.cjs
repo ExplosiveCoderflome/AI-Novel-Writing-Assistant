@@ -81,11 +81,11 @@ test("semver comparison, platform asset picker, and GitHub release probe work fo
     { name: "Biz-Novel-Studio-0.9.6-mac-x64.dmg", browser_download_url: "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.6/Biz-Novel-Studio-0.9.6-mac-x64.dmg" },
     { name: "Biz-Novel-Studio-0.9.6-linux-x86_64.AppImage", browser_download_url: "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.6/Biz-Novel-Studio-0.9.6-linux-x86_64.AppImage" },
   ];
-  assert.match(pickPlatformReleaseAsset(assets, { platform: "win32", arch: "x64", isPortable: false }), /setup-x64\.exe$/);
-  assert.match(pickPlatformReleaseAsset(assets, { platform: "win32", arch: "x64", isPortable: true }), /portable-x64\.exe$/);
-  assert.match(pickPlatformReleaseAsset(assets, { platform: "darwin", arch: "arm64", isPortable: false }), /mac-arm64\.dmg$/);
-  assert.match(pickPlatformReleaseAsset(assets, { platform: "darwin", arch: "x64", isPortable: false }), /mac-x64\.dmg$/);
-  assert.match(pickPlatformReleaseAsset(assets, { platform: "linux", arch: "x64", isPortable: false }), /\.AppImage$/);
+  assert.match(pickPlatformReleaseAsset(assets, { version: "0.9.6", platform: "win32", arch: "x64", isPortable: false }), /setup-x64\.exe$/);
+  assert.match(pickPlatformReleaseAsset(assets, { version: "0.9.6", platform: "win32", arch: "x64", isPortable: true }), /portable-x64\.exe$/);
+  assert.match(pickPlatformReleaseAsset(assets, { version: "0.9.6", platform: "darwin", arch: "arm64", isPortable: false }), /mac-arm64\.dmg$/);
+  assert.match(pickPlatformReleaseAsset(assets, { version: "0.9.6", platform: "darwin", arch: "x64", isPortable: false }), /mac-x64\.dmg$/);
+  assert.match(pickPlatformReleaseAsset(assets, { version: "0.9.6", platform: "linux", arch: "x64", isPortable: false }), /\.AppImage$/);
 
   const probe = await probeGithubReleaseUpdate({
     currentVersion: "0.9.5",
@@ -139,7 +139,7 @@ test("download URL validator allows only official GitHub release hosts", () => {
   );
   assert.equal(
     isTrustedDownloadUrl("https://objects.githubusercontent.com/some-release-asset", "ExplosiveCoderflome", "AI-Novel-Writing-Assistant"),
-    true,
+    false,
   );
   assert.equal(
     isTrustedDownloadUrl("https://evil.example.com/Biz-Novel-Studio.exe", "ExplosiveCoderflome", "AI-Novel-Writing-Assistant"),
@@ -153,7 +153,7 @@ test("download URL validator allows only official GitHub release hosts", () => {
 
 test("startup watchdog fires on timeout unless both renderer and app shell become ready", () => {
   assert.equal(resolveStartupTimeoutMs({ AI_NOVEL_STARTUP_TIMEOUT_MS: "5000" }), 5000);
-  assert.equal(resolveStartupTimeoutMs({ AI_NOVEL_STARTUP_TIMEOUT_MS: "10" }), 25000);
+  assert.equal(resolveStartupTimeoutMs({ AI_NOVEL_STARTUP_TIMEOUT_MS: "10" }), 60000);
 
   let callback = null;
   let cleared = false;
@@ -306,7 +306,7 @@ test("preload-error immediately opens sandboxed recovery window and completes on
   assert.match(decodeURIComponent(recoveryWindow.url), /软件启动遇到问题/);
   assert.match(decodeURIComponent(recoveryWindow.url), /v0\.9\.5/);
 
-  await controller.downloadAndInstallUpdate();
+  await controller.downloadAndInstallUpdate("0.9.6");
   assert.equal(downloadCalls, 1);
   assert.equal(quitAndInstallCalls, 1);
 
@@ -385,8 +385,8 @@ test("recovery window probes manual release download when auto-updater is disabl
   assert.equal(state.downloadPageUrl, macUrl);
   const html = createRecoveryHtml(state);
   assert.match(html, /Startup encountered a problem/);
-  assert.match(html, /preserves your manuscripts/);
+  assert.match(html, /Back up your manuscripts/);
 
-  await controller.downloadAndInstallUpdate();
+  await controller.downloadAndInstallUpdate("0.9.6");
   assert.deepEqual(externalUrls, [macUrl]);
 });

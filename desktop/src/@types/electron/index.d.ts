@@ -75,6 +75,7 @@ declare module "electron" {
     maximize?(): void;
     isDestroyed(): boolean;
     isMinimized(): boolean;
+    isVisible(): boolean;
     isMaximized?(): boolean;
     getBounds?(): Rectangle;
     getNormalBounds?(): Rectangle;

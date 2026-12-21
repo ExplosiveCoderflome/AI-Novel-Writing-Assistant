@@ -45,16 +45,8 @@ function resolvePackagedExecutable(distDir, platformKey) {
       return path.join(distDir, "mac", "Biz Novel Studio.app", "Contents", "MacOS", "Biz Novel Studio");
     case "mac-arm64":
       return path.join(distDir, "mac-arm64", "Biz Novel Studio.app", "Contents", "MacOS", "Biz Novel Studio");
-    case "linux-x64": {
-      const unpackedDir = path.join(distDir, "linux-unpacked");
-      if (fs.existsSync(unpackedDir)) {
-        for (const candidate of ["biz-novel-studio", "Biz Novel Studio"]) {
-          const full = path.join(unpackedDir, candidate);
-          if (fs.existsSync(full)) return full;
-        }
-      }
-      return path.join(unpackedDir, "biz-novel-studio");
-    }
+    case "linux-x64":
+      return path.join(distDir, "linux-unpacked", "biz-novel-studio");
     default:
       throw new Error(`Unsupported platform key for launch smoke: ${platformKey}`);
   }
@@ -106,17 +98,16 @@ async function killProcessTree(pid, platform = process.platform) {
   }
 }
 
-function buildLaunchArgs(platformKey, env = process.env) {
-  const args = ["--enable-logging"];
-  if (platformKey === "linux-x64" && env.CI === "true") {
-    args.push("--no-sandbox", "--disable-gpu");
-  }
-  return args;
+function buildLaunchArgs() {
+  return ["--enable-logging"];
 }
 
-async function waitForHealthyLaunch({ executablePath, platformKey, dataDir, timeoutMs }) {
+async function waitForHealthyLaunch({ executablePath, dataDir, timeoutMs, legacy = false }) {
   const logPath = path.join(dataDir, "logs", "desktop-main.log");
-  const args = buildLaunchArgs(platformKey, process.env);
+  const args = buildLaunchArgs();
+  const env = { ...process.env, AI_NOVEL_APP_DATA_DIR: dataDir, AI_NOVEL_DESKTOP_DISABLE_UPDATER: "true" };
+  delete env.AI_NOVEL_STARTUP_TIMEOUT_MS;
+  const missingSignals = text => findMissingMilestones(text).filter(key => !legacy || key !== "app-shell-ready:");
   let stderrBuffer = "";
   let exited = false;
   let exitCode = null;
@@ -125,13 +116,8 @@ async function waitForHealthyLaunch({ executablePath, platformKey, dataDir, time
     cwd: path.dirname(executablePath),
     detached: process.platform !== "win32",
     windowsHide: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: {
-      ...process.env,
-      AI_NOVEL_APP_DATA_DIR: dataDir,
-      AI_NOVEL_DESKTOP_DISABLE_UPDATER: "true",
-      AI_NOVEL_STARTUP_TIMEOUT_MS: String(Math.max(timeoutMs, 30_000)),
-    },
+    stdio: ["ignore", "ignore", "pipe"],
+    env,
   });
 
   child.stderr?.on("data", (chunk) => {
@@ -161,7 +147,7 @@ async function waitForHealthyLaunch({ executablePath, platformKey, dataDir, time
         );
       }
 
-      const missing = findMissingMilestones(logText);
+      const missing = missingSignals(logText);
       if (missing.length === 0) {
         const healthUrl = extractHealthyServerUrl(logText);
         if (!healthUrl) {
@@ -171,6 +157,7 @@ async function waitForHealthyLaunch({ executablePath, platformKey, dataDir, time
         if (!response.ok) {
           throw new Error(`Desktop server health check at ${healthUrl} returned HTTP ${response.status}.`);
         }
+        if (exited) throw new Error(`Desktop app exited during health check (${exitCode}).`);
         return { logPath, healthUrl, logText };
       }
 
@@ -184,65 +171,64 @@ async function waitForHealthyLaunch({ executablePath, platformKey, dataDir, time
     }
 
     const finalLog = fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "(log file not created)";
-    const missing = findMissingMilestones(finalLog);
+    const missing = missingSignals(finalLog);
     throw new Error(
       `Timed out after ${timeoutMs}ms waiting for startup milestones: ${missing.join(", ")}.\n--- desktop-main.log ---\n${finalLog.slice(-4000)}\n--- stderr ---\n${stderrBuffer.slice(-2000)}`,
     );
   } finally {
-    await killProcessTree(child.pid, process.platform);
+    if (!exited) await killProcessTree(child.pid, process.platform);
   }
 }
 
-function loadBetterSqlite3() {
-  const desktopNodeModules = path.join(repoRoot, "desktop");
-  const resolved = require.resolve("better-sqlite3", { paths: [desktopNodeModules, repoRoot] });
-  return require(resolved);
-}
+const { DatabaseSync } = require("node:sqlite");
 
 function seedManuscriptSentinel(dataDir) {
   const dbPath = path.join(dataDir, "data", "dev.db");
-  if (!fs.existsSync(dbPath)) {
-    throw new Error(`Expected initialized desktop SQLite database at ${dbPath}`);
-  }
-  const BetterSqlite3 = loadBetterSqlite3();
-  const db = new BetterSqlite3(dbPath);
+  if (!fs.existsSync(dbPath)) throw new Error(`Expected initialized desktop SQLite database at ${dbPath}`);
+  const db = new DatabaseSync(dbPath);
   const sentinelId = "launch-smoke-sentinel-novel";
   const sentinelTitle = "Launch Smoke Sentinel Novel";
+  const content = "第一章\n阿岚打开了旧信。";
+  const now = new Date().toISOString();
   try {
-    const columns = db.prepare("PRAGMA table_info('Novel')").all();
-    const columnNames = new Set(columns.map((col) => col.name));
-    if (!columnNames.has("id") || !columnNames.has("title")) {
-      throw new Error("Desktop SQLite database is missing expected Novel table schema.");
-    }
-    const now = new Date().toISOString();
-    const insertCols = ["id", "title"];
-    const insertVals = [sentinelId, sentinelTitle];
-    if (columnNames.has("createdAt")) { insertCols.push("createdAt"); insertVals.push(now); }
-    if (columnNames.has("updatedAt")) { insertCols.push("updatedAt"); insertVals.push(now); }
-    const placeholders = insertCols.map(() => "?").join(", ");
-    db.prepare(`INSERT OR REPLACE INTO "Novel" (${insertCols.map((c) => `"${c}"`).join(", ")}) VALUES (${placeholders})`).run(...insertVals);
+    db.exec("BEGIN");
+    db.prepare('INSERT INTO Novel (id,title,createdAt,updatedAt) VALUES (?,?,?,?)').run(sentinelId, sentinelTitle, now, now);
+    db.prepare('INSERT INTO Chapter (id,novelId,title,"order",content,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?)')
+      .run("chapter-1", sentinelId, "旧信", 1, content, now, now);
+    db.prepare('INSERT INTO Character (id,novelId,name,role,createdAt,updatedAt) VALUES (?,?,?,?,?,?)')
+      .run("character-1", sentinelId, "阿岚", "主角", now, now);
+    db.exec("COMMIT");
   } finally {
     db.close();
   }
-
   const localePrefPath = path.join(dataDir, "ui-locale.json");
-  fs.writeFileSync(localePrefPath, `${JSON.stringify({ uiLocale: "zh-CN", uiFontSize: "large" })}\n`, "utf8");
-  return { dbPath, sentinelId, sentinelTitle, localePrefPath };
+  fs.writeFileSync(localePrefPath, JSON.stringify({ uiLocale: "en", uiFontSize: "large" }));
+  return { dbPath, sentinelId, sentinelTitle, content, localePrefPath };
 }
 
 function verifyManuscriptSentinel(dataDir, sentinel) {
-  const BetterSqlite3 = loadBetterSqlite3();
-  const db = new BetterSqlite3(sentinel.dbPath, { readonly: true, fileMustExist: true });
+  const dbPath = path.join(dataDir, "data", "dev.db");
+  if (!fs.existsSync(dbPath) || dbPath !== sentinel.dbPath) throw new Error("Missing test database");
+  const db = new DatabaseSync(dbPath);
   try {
-    const row = db.prepare('SELECT id, title FROM "Novel" WHERE id = ?').get(sentinel.sentinelId);
-    if (!row || row.title !== sentinel.sentinelTitle) {
+    const row = db.prepare(`SELECT n.title, c.title AS chapter, c.content, p.name, p.role FROM Novel n
+      JOIN Chapter c ON c.novelId=n.id JOIN Character p ON p.novelId=n.id
+      WHERE n.id=? AND c.id='chapter-1' AND c."order"=1 AND p.id='character-1'`).get(sentinel.sentinelId);
+    if (row?.title !== sentinel.sentinelTitle || row.chapter !== "旧信" || row.content !== sentinel.content
+        || row.name !== "阿岚" || row.role !== "主角") {
       throw new Error(`Manuscript sentinel was lost or altered after relaunch: ${JSON.stringify(row)}`);
     }
+    const next = sentinel.content + "\n她接着写下回信。";
+    db.prepare("UPDATE Chapter SET content=? WHERE id='chapter-1'").run(next);
+    if (db.prepare("SELECT content FROM Chapter WHERE id='chapter-1'").get()?.content !== next) {
+      throw new Error("Cannot continue editing after upgrade");
+    }
+    sentinel.content = next;
   } finally {
     db.close();
   }
   const savedPref = JSON.parse(fs.readFileSync(sentinel.localePrefPath, "utf8"));
-  if (savedPref.uiLocale !== "zh-CN" || savedPref.uiFontSize !== "large") {
+  if (savedPref.uiLocale !== "en" || savedPref.uiFontSize !== "large") {
     throw new Error(`User display preference was lost after relaunch: ${JSON.stringify(savedPref)}`);
   }
 }
@@ -319,6 +305,7 @@ module.exports = {
   extractHealthyServerUrl,
   buildLaunchArgs,
   parseCli,
+  waitForHealthyLaunch,
   seedManuscriptSentinel,
   verifyManuscriptSentinel,
 };

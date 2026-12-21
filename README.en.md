@@ -52,12 +52,12 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 #### Added
 
-- Added an independent desktop startup recovery window: if the main workspace fails to load or stops responding during startup, a native recovery window opens automatically so you can check and install a fixed version in one click, auto-recheck every 3 minutes, open your local writing data folder, export diagnostic logs, or restart. macOS and portable builds also detect newer releases and open the official download link directly.
+- If the workspace fails to open, the recovery window checks for updates every three minutes. You can approve a download, open your data folder, export logs or restart. If recovery also fails, a system dialog links to official downloads.
 
 #### Improved
 
 - Desktop update checks now run independently during startup instead of waiting for the main workspace to finish loading, and release builds strictly follow the release update channel.
-- Desktop releases now verify real packaged launch startup and manuscript retention across platforms, reuse verified same-commit preflight checks, and support staged rollout percentages and fast release rollback.
+- A slow startup now returns to your workspace as soon as it is ready. Recovery links match your system and installation type. If a release is withdrawn, wait for a newer version before installing.
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

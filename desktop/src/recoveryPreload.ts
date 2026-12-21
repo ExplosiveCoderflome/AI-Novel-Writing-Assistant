@@ -5,6 +5,7 @@ import { contextBridge, ipcRenderer } from "electron";
 const RECOVERY_STATE_CHANNEL = "desktop:recovery-state-changed";
 
 contextBridge.exposeInMainWorld("__AI_NOVEL_RECOVERY__", {
+  ready: () => ipcRenderer.send("desktop:recovery-ready"),
   getState: () => ipcRenderer.invoke("desktop:recovery-get-state"),
   subscribe: (listener: (state: unknown) => void) => {
     const wrapped = (_event: unknown, state: unknown) => {
@@ -16,7 +17,7 @@ contextBridge.exposeInMainWorld("__AI_NOVEL_RECOVERY__", {
     };
   },
   checkForUpdates: () => ipcRenderer.invoke("desktop:recovery-check-updates"),
-  downloadAndInstallUpdate: () => ipcRenderer.invoke("desktop:recovery-download-and-install"),
+  downloadAndInstallUpdate: (version: string) => ipcRenderer.invoke("desktop:recovery-download-and-install", version),
   openDownloadPage: (url?: string) => ipcRenderer.invoke("desktop:recovery-open-download-page", url),
   restartApp: () => ipcRenderer.invoke("desktop:restart-app"),
   openDataDirectory: () => ipcRenderer.invoke("desktop:recovery-open-data-directory"),

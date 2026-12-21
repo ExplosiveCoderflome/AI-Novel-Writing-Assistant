@@ -109,7 +109,7 @@ interface Window {
         lastCheckedAt: string | null;
       }) => void,
     ) => (() => void) | void;
-    checkForUpdates?: () => Promise<unknown>;
+    checkForUpdates?: (approvedVersion?: string | null) => Promise<unknown>;
     quitAndInstall?: () => Promise<unknown>;
     openLogsDirectory?: () => Promise<unknown>;
     copyLogPath?: () => Promise<string | undefined>;

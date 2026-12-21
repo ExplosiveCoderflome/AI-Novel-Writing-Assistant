@@ -157,7 +157,7 @@ function loadMain(directory, systemLocaleOptions = {}) {
         windows.push(this);
       }
       async loadURL(url){this.url=url;}async loadFile(file){this.file=file;}on(){}isDestroyed(){return false;}
-      show(){this.shown=true;}hide(){this.hidden=true;}focus(){}close(){}
+      show(){this.shown=true;}isVisible(){return this.shown;}hide(){this.hidden=true;this.shown=false;}focus(){}close(){}
     },
   };
   const modules = {
@@ -289,7 +289,8 @@ test("real native startup and dialogs follow the chosen language without changin
   await fallbackMain.failure(new Error("中文原始诊断"));
   assert.equal(fallbackMain.messages.at(-1).title,"AI 小说创作工作台启动失败");
   assert.ok(fallbackMain.messages.at(-1).detail.includes("中文原始诊断"));
-  assert.equal(fallbackMain.messages.at(-1).cancelId,2);
+  assert.equal(fallbackMain.messages.at(-1).cancelId,4);
+  assert.match(fallbackMain.messages.at(-1).buttons.join(" "),/手动打开下载页.*打开数据目录/);
 });
 
 test("first-launch desktop startup follows OS language while keeping Chinese OS and saved preferences unaffected", async t => {

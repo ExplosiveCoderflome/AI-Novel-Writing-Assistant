@@ -6,7 +6,7 @@ import type { DesktopUpdaterController, ManualUpdateProbeResult } from "./update
 import { buildGithubReleasesUrl } from "./updater";
 
 export const RECOVERY_STATE_CHANNEL = "desktop:recovery-state-changed";
-export const DEFAULT_STARTUP_TIMEOUT_MS = 25_000;
+export const DEFAULT_STARTUP_TIMEOUT_MS = 60_000;
 export const RECOVERY_RECHECK_INTERVAL_MS = 180_000;
 
 export type StartupFailureReason =
@@ -14,6 +14,7 @@ export type StartupFailureReason =
   | "renderer-load-failed"
   | "renderer-gone"
   | "startup-timeout"
+  | "manual"
   | "bootstrap-error";
 
 export interface StartupRecoveryTexts {
@@ -26,6 +27,7 @@ export interface StartupRecoveryTexts {
   updateFoundManual: string;
   downloading: string;
   downloaded: string;
+  withdrawn: string;
   noUpdateYet: string;
   updateError: string;
   manualHint: string;
@@ -73,23 +75,9 @@ export function resolveStartupTimeoutMs(env: NodeJS.ProcessEnv = process.env): n
 }
 
 export function isTrustedDownloadUrl(url: string, owner: string, repo: string): boolean {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "https:") {
-      return false;
-    }
-    const normalizedOwner = owner.toLowerCase();
-    const normalizedRepo = repo.toLowerCase();
-    if (parsed.hostname.toLowerCase() === "github.com") {
-      return parsed.pathname.toLowerCase().startsWith(`/${normalizedOwner}/${normalizedRepo}/releases`);
-    }
-    if (parsed.hostname.toLowerCase() === "objects.githubusercontent.com") {
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
+  const root = `https://github.com/${owner}/${repo}/releases/`;
+  if (!url.startsWith(root)) return false;
+  return /^(?:latest|tag\/v\d+\.\d+\.\d+(?:-[\w.-]+)?|download\/v(\d+\.\d+\.\d+(?:-[\w.-]+)?)\/Biz-Novel-Studio-\1-(?:(?:setup|portable)-x64\.exe|mac-(?:arm64|x64)\.dmg|linux-x86_64\.AppImage))$/.test(url.slice(root.length));
 }
 
 export function createStartupWatchdog(options: {
@@ -379,7 +367,7 @@ export function createRecoveryHtml(initialState: StartupRecoveryState): string {
             progressTrack.classList.add("visible");
             progressFill.style.width = "100%";
             primaryActions.appendChild(createButton(t.btnInstallFix, true, function () {
-              api && api.downloadAndInstallUpdate();
+              api && api.downloadAndInstallUpdate(targetVersion);
             }));
           } else if (updater.status === "downloading") {
             statusEl.textContent = format(t.downloading, { targetVersion: targetVersion || state.appVersion, percent: percent });
@@ -389,7 +377,7 @@ export function createRecoveryHtml(initialState: StartupRecoveryState): string {
           } else if (updater.isSupported && updater.status === "update-available" && targetVersion) {
             statusEl.textContent = format(t.updateFoundAuto, { targetVersion: targetVersion });
             primaryActions.appendChild(createButton(t.btnDownloadFix, true, function () {
-              api && api.downloadAndInstallUpdate();
+              api && api.downloadAndInstallUpdate(targetVersion);
             }));
             primaryActions.appendChild(createButton(t.btnManualDownload, false, function () {
               api && api.openDownloadPage(state.downloadPageUrl);
@@ -408,6 +396,9 @@ export function createRecoveryHtml(initialState: StartupRecoveryState): string {
             primaryActions.appendChild(createButton(t.btnManualDownload, false, function () {
               api && api.openDownloadPage(state.downloadPageUrl);
             }));
+          } else if (probe && probe.status === "withdrawn") {
+            statusEl.textContent = t.withdrawn;
+            primaryActions.appendChild(createButton(t.btnRecheck, true, function () { api.checkForUpdates(); }));
           } else if (updater.status === "error" || (probe && probe.status === "error")) {
             statusEl.textContent = t.updateError;
             primaryActions.appendChild(createButton(t.btnManualDownload, true, function () {
@@ -416,7 +407,7 @@ export function createRecoveryHtml(initialState: StartupRecoveryState): string {
             primaryActions.appendChild(createButton(t.btnRecheck, false, function () {
               api && api.checkForUpdates();
             }));
-          } else if (!updater.isSupported) {
+          } else if (!updater.isSupported && !probe) {
             statusEl.textContent = t.manualHint;
             primaryActions.appendChild(createButton(t.btnManualDownload, true, function () {
               api && api.openDownloadPage(state.downloadPageUrl);
@@ -459,7 +450,7 @@ export function createRecoveryHtml(initialState: StartupRecoveryState): string {
         render(currentState);
         if (api) {
           api.subscribe(render);
-          api.getState().then(function (latest) { if (latest) render(latest); }).catch(function () {});
+          api.getState().then(function (latest) { render(latest); api.ready(); }).catch(console.error);
         }
       })();
     </script>
@@ -484,6 +475,10 @@ export interface StartupRecoveryDeps {
   getUpdateFeed: () => { owner: string; repo: string };
   openExternalUrl: (url: string) => Promise<void>;
   onBeforeOpenRecoveryWindow: () => void;
+  onRecovered: () => void;
+  onClosed: () => void;
+  onFallback: (error: Error) => Promise<void>;
+  bridgeTimeoutMs?: number;
   appendLog: (scope: string, message: string) => void;
   logError: (scope: string, error: unknown) => string;
   timeoutMs?: number;
@@ -498,6 +493,11 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
   let autoInstallAfterDownload = false;
   let recheckTimer: ReturnType<typeof setInterval> | null = null;
   let unsubscribeUpdater: (() => void) | null = null;
+  let bridgeTimer: ReturnType<typeof setTimeout> | null = null;
+  let fallbackActive = false;
+  let disposed = false;
+  let checking: Promise<StartupRecoveryState> | null = null;
+  let installing = false;
   let rendererReady = false;
   let appShellReady = false;
 
@@ -520,6 +520,8 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
 
   function resolveReasonSummary(reason: StartupFailureReason): string {
     switch (reason) {
+      case "manual":
+        return deps.translate("recoveryManualStart");
       case "preload-error":
         return deps.translate("recoveryReasonPreload");
       case "renderer-load-failed":
@@ -560,6 +562,7 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
         updateFoundManual: deps.translate("recoveryUpdateFoundManual", { targetVersion: "{{targetVersion}}" }),
         downloading: deps.translate("recoveryDownloading", { targetVersion: "{{targetVersion}}", percent: "{{percent}}" }),
         downloaded: deps.translate("recoveryDownloaded", { targetVersion: "{{targetVersion}}" }),
+        withdrawn: deps.translate("recoveryWithdrawn"),
         noUpdateYet: deps.translate("recoveryNoUpdateYet", { version }),
         updateError: deps.translate("recoveryUpdateError"),
         manualHint: deps.translate("recoveryManualHint"),
@@ -583,7 +586,11 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
     if (!recoveryWindow || recoveryWindow.isDestroyed()) {
       return;
     }
-    recoveryWindow.webContents.send(RECOVERY_STATE_CHANNEL, buildState());
+    try {
+      recoveryWindow.webContents.send(RECOVERY_STATE_CHANNEL, buildState());
+    } catch (error) {
+      void showFallback(error);
+    }
   }
 
   function stopRecheckTimer(): void {
@@ -593,25 +600,81 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
     }
   }
 
-  async function checkForUpdates(): Promise<StartupRecoveryState> {
-    deps.ensureUpdaterInitialized();
+  function clearBridgeTimer(): void {
+    if (bridgeTimer) clearTimeout(bridgeTimer);
+    bridgeTimer = null;
+  }
+
+  function releaseWindow(): void {
+    clearBridgeTimer();
+    stopRecheckTimer();
+    unsubscribeUpdater?.();
+    unsubscribeUpdater = null;
+    autoInstallAfterDownload = false;
+    checking = null;
+    manualProbe = null;
+    const window = recoveryWindow;
+    recoveryWindow = null;
+    if (window && !window.isDestroyed()) window.close();
+  }
+
+  async function showFallback(error: unknown): Promise<void> {
+    if (disposed || fallbackActive || !activeReason) return;
+    fallbackActive = true;
+    deps.logError("desktop.main.startup-recovery-fallback", error);
+    releaseWindow();
+    try {
+      await deps.onFallback(new Error(`${activeDetail}\n${String(error)}`));
+    } catch (dialogError) {
+      deps.logError("desktop.main.recovery-dialog", dialogError);
+    } finally {
+      if (!disposed && activeReason) deps.onClosed();
+    }
+  }
+
+  function finishStartup(): void {
+    if (!rendererReady || !appShellReady || disposed) return;
+    watchdog.disarm();
+    if (activeReason !== "startup-timeout") return;
+    activeReason = null;
+    activeDetail = "";
+    releaseWindow();
+    deps.onRecovered();
+  }
+
+  async function refresh(window: BrowserWindow): Promise<StartupRecoveryState> {
     const controller = deps.getUpdaterController();
-    const updaterSnapshot = deps.getUpdaterSnapshot();
-    if (controller && updaterSnapshot.isSupported) {
-      try {
-        await controller.checkForUpdates();
-      } catch (error) {
-        deps.logError("desktop.recovery.check-updates", error);
+    manualProbe = null;
+    if (controller) {
+      if (deps.getUpdaterSnapshot().isSupported) {
+        try {
+          await controller.checkForUpdates();
+        } catch (error) {
+          deps.logError("desktop.recovery.check-updates", error);
+        }
       }
-      const afterAuto = deps.getUpdaterSnapshot();
-      if (afterAuto.status === "error") {
-        manualProbe = await controller.probeManualUpdate();
+      const snapshot = deps.getUpdaterSnapshot();
+      if (window === recoveryWindow && (!snapshot.isSupported || ["error", "not-available", "idle"].includes(snapshot.status))) {
+        const result = await controller.probeManualUpdate();
+        if (window === recoveryWindow) manualProbe = result;
       }
-    } else if (controller) {
-      manualProbe = await controller.probeManualUpdate();
     }
     broadcastState();
     return buildState();
+  }
+
+  function checkForUpdates(): Promise<StartupRecoveryState> {
+    if (checking) return checking;
+    const window = recoveryWindow;
+    if (!window || autoInstallAfterDownload) return Promise.resolve(buildState());
+    checking = refresh(window).finally(() => {
+      if (recoveryWindow === window) checking = null;
+    });
+    return checking;
+  }
+
+  function backgroundCheck(): void {
+    void checkForUpdates().catch(error => deps.logError("desktop.recovery.refresh", error));
   }
 
   function startRecheckTimer(): void {
@@ -628,55 +691,50 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
       if (snapshot.status === "downloading" || snapshot.status === "downloaded") {
         return;
       }
-      if (snapshot.status === "update-available" || manualProbe?.status === "available") {
-        return;
-      }
-      void checkForUpdates();
+      backgroundCheck();
     }, intervalMs);
     if (typeof recheckTimer.unref === "function") {
       recheckTimer.unref();
     }
   }
 
-  function ensureUpdaterSubscription(): void {
-    if (unsubscribeUpdater) {
-      return;
-    }
-    unsubscribeUpdater = deps.subscribeUpdater((snapshot) => {
-      broadcastState();
-      if (autoInstallAfterDownload && snapshot.status === "downloaded" && snapshot.canInstall) {
-        autoInstallAfterDownload = false;
-        stopRecheckTimer();
-        deps.getUpdaterController()?.quitAndInstall();
-      }
-    });
-  }
-
   async function triggerRecovery(reason: StartupFailureReason, detail: string): Promise<boolean> {
-    watchdog.disarm();
-    if (!activeReason) {
-      activeReason = reason;
-      activeDetail = detail;
-    }
-    deps.appendLog("desktop.main.startup-recovery", `Opening native recovery window (${activeReason}): ${activeDetail}`);
-    deps.ensureUpdaterInitialized();
-    ensureUpdaterSubscription();
-    deps.onBeforeOpenRecoveryWindow();
-
-    if (recoveryWindow && !recoveryWindow.isDestroyed()) {
-      recoveryWindow.show();
-      recoveryWindow.focus();
-      broadcastState();
+    if (disposed || fallbackActive) return false;
+    if (activeReason) {
+      if (activeReason === "startup-timeout" && reason !== "startup-timeout") {
+        activeReason = reason;
+        activeDetail = detail;
+        broadcastState();
+      }
       return true;
     }
+    watchdog.disarm();
+    activeReason = reason;
+    activeDetail = detail;
+    try {
+      await openRecoveryWindow();
+      return !fallbackActive && !!recoveryWindow;
+    } catch (error) {
+      await showFallback(error);
+      return false;
+    }
+  }
 
+  async function openRecoveryWindow(): Promise<void> {
+    deps.appendLog("desktop.main.startup-recovery", `Opening recovery window (${activeReason}): ${activeDetail}`);
+    deps.onBeforeOpenRecoveryWindow();
+    deps.ensureUpdaterInitialized();
+    unsubscribeUpdater = deps.subscribeUpdater(snapshot => {
+      if (snapshot.status === "error") autoInstallAfterDownload = false;
+      broadcastState();
+    });
     const initialState = buildState();
     const window = new deps.BrowserWindowCtor({
       width: 640,
       height: 580,
       minWidth: 520,
       minHeight: 460,
-      show: true,
+      show: false,
       autoHideMenuBar: true,
       title: initialState.texts.title,
       backgroundColor: initialState.isDark ? "#0f172a" : "#f8fafc",
@@ -690,59 +748,73 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
     });
     recoveryWindow = window;
     window.on("closed", () => {
+      if (window !== recoveryWindow) return;
       recoveryWindow = null;
-      stopRecheckTimer();
+      releaseWindow();
+      if (!disposed && !installing) deps.onClosed();
     });
-    window.webContents.on("did-finish-load", () => {
-      broadcastState();
+    const failed = (error: unknown) => {
+      if (window === recoveryWindow) void showFallback(error);
+    };
+    window.webContents.on("preload-error", (_event, _file, error) => failed(error));
+    window.webContents.on("did-fail-load", (_event, code, description, _url, mainFrame) => {
+      if (mainFrame) failed(new Error(`${code}: ${description}`));
     });
+    window.webContents.on("render-process-gone", (_event, details) => failed(new Error(details.reason)));
+    bridgeTimer = setTimeout(() => failed(new Error("Recovery page did not respond")), deps.bridgeTimeoutMs ?? 10_000);
+    bridgeTimer.unref();
     const htmlUrl = `data:text/html;charset=UTF-8,${encodeURIComponent(createRecoveryHtml(initialState))}`;
     await window.loadURL(htmlUrl);
-    window.show();
-    window.focus();
-
+    if (window !== recoveryWindow) return;
     startRecheckTimer();
-    void checkForUpdates();
-    return true;
+    backgroundCheck();
   }
 
-  async function downloadAndInstallUpdate(): Promise<StartupRecoveryState> {
-    deps.ensureUpdaterInitialized();
-    ensureUpdaterSubscription();
+  function markRecoveryReady(sender: unknown): void {
+    if (!recoveryWindow || sender !== recoveryWindow.webContents || !bridgeTimer) return;
+    clearBridgeTimer();
+    recoveryWindow.show();
+    recoveryWindow.focus();
+    broadcastState();
+  }
+
+  async function downloadAndInstallUpdate(version: unknown): Promise<StartupRecoveryState> {
+    const window = recoveryWindow;
     const controller = deps.getUpdaterController();
     const snapshot = deps.getUpdaterSnapshot();
-    if (!controller) {
-      return buildState();
-    }
-    if (snapshot.status === "downloaded" && snapshot.canInstall) {
-      stopRecheckTimer();
-      controller.quitAndInstall();
-      return buildState();
-    }
+    if (!window || !controller || installing || autoInstallAfterDownload) return buildState();
     if (!snapshot.isSupported) {
       await openDownloadPage(manualProbe?.downloadUrl);
       return buildState();
     }
-    autoInstallAfterDownload = true;
-    broadcastState();
-    try {
-      await controller.downloadUpdate();
-    } catch (error) {
-      autoInstallAfterDownload = false;
-      deps.logError("desktop.recovery.download-update", error);
+    if (!version || version !== snapshot.availableVersion || !["update-available", "downloaded"].includes(snapshot.status)) {
+      return buildState();
     }
-    broadcastState();
+    autoInstallAfterDownload = true;
+    try {
+      if (snapshot.status === "update-available") await controller.downloadUpdate();
+      const downloaded = deps.getUpdaterSnapshot();
+      if (window === recoveryWindow && autoInstallAfterDownload && downloaded.status === "downloaded"
+          && downloaded.canInstall && downloaded.availableVersion === version) {
+        installing = true;
+        controller.quitAndInstall();
+      }
+    } catch (error) {
+      installing = false;
+      deps.logError("desktop.recovery.download-update", error);
+    } finally {
+      autoInstallAfterDownload = false;
+      broadcastState();
+    }
     return buildState();
   }
 
   async function openDownloadPage(requestedUrl?: string): Promise<string> {
     const feed = deps.getUpdateFeed();
     const fallbackUrl = buildGithubReleasesUrl(feed.owner, feed.repo);
-    const candidate = typeof requestedUrl === "string" && isTrustedDownloadUrl(requestedUrl, feed.owner, feed.repo)
-      ? requestedUrl
-      : manualProbe?.downloadUrl && isTrustedDownloadUrl(manualProbe.downloadUrl, feed.owner, feed.repo)
-        ? manualProbe.downloadUrl
-        : fallbackUrl;
+    const candidate = requestedUrl && requestedUrl === manualProbe?.downloadUrl
+      && manualProbe.status === "available" && isTrustedDownloadUrl(requestedUrl, feed.owner, feed.repo)
+      ? requestedUrl : fallbackUrl;
     await deps.openExternalUrl(candidate);
     return candidate;
   }
@@ -781,16 +853,13 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
     },
     markRendererReady() {
       rendererReady = true;
-      if (rendererReady && appShellReady) {
-        watchdog.disarm();
-      }
+      finishStartup();
     },
     markAppShellReady() {
       appShellReady = true;
-      if (rendererReady && appShellReady) {
-        watchdog.disarm();
-      }
+      finishStartup();
     },
+    markRecoveryReady,
     triggerRecovery,
     getState: buildState,
     checkForUpdates,
@@ -799,12 +868,10 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
     isRecoveryActive: () => activeReason !== null,
     getRecoveryWindow: () => recoveryWindow,
     dispose() {
+      disposed = true;
+      activeReason = null;
       watchdog.disarm();
-      stopRecheckTimer();
-      if (unsubscribeUpdater) {
-        unsubscribeUpdater();
-        unsubscribeUpdater = null;
-      }
+      releaseWindow();
     },
   };
 }

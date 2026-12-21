@@ -49,7 +49,7 @@ export default function DesktopUpdatePanel({ updater, showEnvironment = true }: 
       if (action === "install") {
         await quitAndInstallDesktopUpdate();
       } else {
-        await checkForDesktopUpdates();
+        await checkForDesktopUpdates(updater.status === "update-available" ? updater.availableVersion : null);
       }
     } catch {
       toast.error(action === "install" ? uiI18n.t("restartFailed", { ns: "interaction" }) : uiI18n.t("updateFailed", { ns: "interaction" }));

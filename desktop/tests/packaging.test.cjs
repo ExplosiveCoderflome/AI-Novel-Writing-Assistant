@@ -26,6 +26,7 @@ test("builder schema accepts DMG/AppImage and preserves Windows targets", async 
   assert.equal(config.mac.hardenedRuntime, false);
   assert.equal(config.mac.timestamp, "none");
   assert.deepEqual(config.linux.target, [{ target: "AppImage", arch: ["x64"] }]);
+  assert.equal(config.linux.executableName, "biz-novel-studio");
   assert.equal(config.npmRebuild, false);
   assert.match(config.beforePack, /rebuild-native/);
   for (const extension of ["ico", "icns", "png"]) assert.ok(fs.statSync(path.join(__dirname, `../builder/app-icon.${extension}`)).size > 0);

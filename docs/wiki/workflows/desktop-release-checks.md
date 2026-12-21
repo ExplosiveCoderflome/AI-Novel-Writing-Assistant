@@ -57,14 +57,17 @@
 
 - Windows：真实 Prisma 生产 probe（`windows-publish-path-verify`）、`desktop/tests/*.test.cjs` 契约单测、PE／布局与沙箱 preload 验证（`verify-desktop-package`）、真实打包启动冒烟（`verify-desktop-launch --platform win-x64`）、NSIS／portable 打包与构建期签名。
 - 已在 Ubuntu `test:all`／`test:quality` 覆盖的迁移与 quality 门禁不在 Windows 发布路径重复执行。
-- macOS／Linux：本平台打包契约、原生构建检查与真实启动冒烟（macOS `arm64` 原生 runner、Linux `xvfb-run`）保留在对应 `build-*` 与 `pack-*` job。
+- macOS／Linux：本平台打包契约、原生构建检查与真实启动冒烟（macOS 双架构分别启动、Linux `xvfb-run`）保留在对应 `build-*` 与 `pack-*` job。
 - 启动自救与更新通道契约：
   - `resolveDesktopUpdateChannel()`（`desktop/src/runtime/paths.ts`）优先读取 `AI_NOVEL_UPDATE_CHANNEL`，其次读取打包进 `resources/app-update.yml` 的 `channel`/`releaseType`，最后才回退 `beta`，避免正式安装包把 `allowPrerelease` 误设为 `true`。
   - 自动更新检查在启动阶段独立调度，不再依赖主界面 `appShellReady`。
-  - 主进程同时监听 `preload-error`、`did-fail-load`、`render-process-gone` 并启用启动看门狗超时（默认 25s，`AI_NOVEL_STARTUP_TIMEOUT_MS` 可调）；任一触发均关闭 splash、隐藏异常主窗口并弹出独立沙箱原生恢复窗口（`desktop/src/recoveryPreload.ts` + `desktop/src/runtime/startupRecovery.ts`），支持一键检查/下载修复版、每 3 分钟自动重试、Mac/便携版直达官方下载页、打开数据目录与导出诊断日志。
+  - 主进程同时监听 `preload-error`、`did-fail-load`、`render-process-gone` 并启用启动看门狗超时（默认 60s，覆盖后端 45s 健康等待，`AI_NOVEL_STARTUP_TIMEOUT_MS` 可调）；任一触发均关闭 splash、隐藏异常主窗口并弹出独立沙箱恢复窗口（`desktop/src/recoveryPreload.ts` + `desktop/src/runtime/startupRecovery.ts`），支持一键检查/下载修复版、每 3 分钟自动重试、Mac/便携版直达官方下载页、打开数据目录与导出诊断日志。
+  - 退出应用后可用 `--startup-recovery` 直接打开恢复页，跳过主工作区、本地服务和数据导入。启动检查与恢复轮询只查询，用户确认后才下载。超时后主界面就绪则收起恢复窗并取消安装意图。恢复页自身加载失败或 10 秒内未完成通信时，改用系统对话框提供官方下载与数据、日志目录。
+  - Windows 临时 runner 用固定摘要的健康版 v0.9.4 实装，跳过 v0.9.5，再覆盖安装候选包。旧版本只缺少 `app-shell-ready` 记录，候选包每次都要重新验证四个信号和健康接口。隔离目录中核对章节正文、角色、偏好和续写。更换基线时同时核对版本、摘要和启动契约。Linux 使用实际配置的程序名，保留 Chromium 沙箱和生产启动时限。
+  - 仅复用同仓库 `beta` 手动预检的成功结果，精确匹配工作流、提交、版本、运行次数及 6 小时时限。复用后快速检查失败必须阻断。
 - 分批推送与紧急止血：
   - 发布时可配置仓库变量 `AI_NOVEL_STAGING_PERCENTAGE`（如 `15`）先小流量推送自动更新，确认稳定后执行 `pnpm run release:desktop:rollout -- --action promote --tag vX.Y.Z --percentage 100` 放量。
-  - 若线上版本出现启动阻断，执行 `pnpm run release:desktop:rollout -- --action halt --bad-tag vX.Y.Z --fallback-tag vX.Y.W`（可先加 `--dry-run` 预览），将故障版降为 prerelease 并恢复上一健康版本为 `Latest`。
+  - 若线上版本出现启动阻断，执行 `pnpm run release:desktop:rollout -- --action halt --bad-tag vX.Y.Z --fallback-tag vX.Y.W`（可先加 `--dry-run` 预览），将故障版降为 prerelease 并恢复上一健康版本为 `Latest`。这只停止后续分发。已安装用户保留原数据并等待更高版本，禁止用旧程序自动打开新版数据库。灰度元数据按原文件名上传，变更前核对三份清单。
 - macOS 代码签名与封签守卫：`desktop/electron-builder.config.cjs` 在未提供 Apple Developer ID 证书（`CSC_LINK` / `MAC_CSC_LINK`）时必须显式设置 `mac.identity: "-"`、`hardenedRuntime: false`、`timestamp: "none"`，不得改回 `identity: null`；否则产物缺少 `Contents/_CodeSignature/CodeResources` 完整封签，仅剩编译期 `linker-signed` 半签名，会在 Apple Silicon（arm64）上触发「已损坏」或直接 `SIGKILL`。`build-mac` 与 `verify-mac-package` 在打包后、写 `build-manifest.json` 之前必须运行 `desktop/scripts/packaging/verify-mac-signature.cjs`，校验 `CodeResources` 非空、`codesign --verify --deep --strict` 通过，并显式拒绝 `linker-signed` 与 `Sealed Resources=none`。
 - Linux AppImage：Sharp 的 `.node` 和同架构 `libvips-cpp.so.*` 必须按原有相邻依赖结构部署在 `app.asar.unpacked`。ELF loader 按 Sharp 的相对 RPATH 从磁盘加载共享库，无法读取 ASAR 内的文件。`afterPack` 必须校验两者的磁盘路径和 ELF 架构，不能只看归档文件清单。
 

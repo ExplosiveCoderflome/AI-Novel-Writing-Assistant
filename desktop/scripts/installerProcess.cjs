@@ -9,7 +9,7 @@ function buildPowerShellStartProcessScript(command, args, cwd) {
   const workingDirectory = cwd ? ` -WorkingDirectory ${quotePowerShellArgument(cwd)}` : "";
   return [
     "$ErrorActionPreference = 'Stop'",
-    `$process = Start-Process -FilePath ${quotePowerShellArgument(command)} -ArgumentList @(${argumentList})${workingDirectory} -Wait -PassThru`,
+    `$process = Start-Process -WindowStyle Hidden -FilePath ${quotePowerShellArgument(command)} -ArgumentList @(${argumentList})${workingDirectory} -Wait -PassThru`,
     "exit $process.ExitCode",
   ].join("\n");
 }

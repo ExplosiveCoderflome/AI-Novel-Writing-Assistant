@@ -142,7 +142,7 @@ function DesktopBootstrapUpdatePanel({ snapshot }: { snapshot: DesktopBootstrapS
       if (action === "install") {
         await quitAndInstallDesktopUpdate();
       } else {
-        await checkForDesktopUpdates();
+        await checkForDesktopUpdates(updater.status === "update-available" ? updater.availableVersion : null);
       }
     } catch (error) {
       console.error("[desktop] updater action failed.", error);

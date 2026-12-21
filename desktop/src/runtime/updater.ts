@@ -8,7 +8,7 @@ const DEFAULT_GITHUB_OWNER = "ExplosiveCoderflome";
 const DEFAULT_GITHUB_REPO = "AI-Novel-Writing-Assistant";
 
 export interface ManualUpdateProbeResult {
-  status: "available" | "not-available" | "error";
+  status: "available" | "not-available" | "withdrawn" | "error";
   currentVersion: string;
   availableVersion: string | null;
   downloadUrl: string;
@@ -80,28 +80,23 @@ export function buildGithubReleasesUrl(owner = DEFAULT_GITHUB_OWNER, repo = DEFA
 
 export function pickPlatformReleaseAsset(
   assets: readonly GithubReleaseAsset[],
-  options: { platform: string; arch: string; isPortable: boolean },
+  options: { platform: string; arch: string; isPortable: boolean; version: string; owner?: string; repo?: string },
 ): string | null {
-  const names = assets.filter((asset) => typeof asset.name === "string" && typeof asset.browser_download_url === "string");
-  const findByPattern = (pattern: RegExp): string | null => {
-    const matched = names.find((asset) => pattern.test(asset.name!));
-    return matched?.browser_download_url ?? null;
-  };
-
-  if (options.platform === "win32") {
-    if (options.isPortable) {
-      return findByPattern(/-portable-x64\.exe$/i) ?? findByPattern(/-setup-x64\.exe$/i);
-    }
-    return findByPattern(/-setup-x64\.exe$/i) ?? findByPattern(/\.exe$/i);
+  const { platform, arch, version, isPortable, owner = DEFAULT_GITHUB_OWNER, repo = DEFAULT_GITHUB_REPO } = options;
+  if (!parseSemver(version) || version.startsWith("v")) return null;
+  let suffix: string;
+  if (platform === "win32" && arch === "x64") {
+    suffix = isPortable ? "portable-x64.exe" : "setup-x64.exe";
+  } else if (platform === "darwin" && !isPortable && (arch === "x64" || arch === "arm64")) {
+    suffix = `mac-${arch}.dmg`;
+  } else if (platform === "linux" && !isPortable && arch === "x64") {
+    suffix = "linux-x86_64.AppImage";
+  } else {
+    return null;
   }
-  if (options.platform === "darwin") {
-    const archSuffix = options.arch === "arm64" ? "arm64" : "x64";
-    return findByPattern(new RegExp(`-mac-${archSuffix}\\.dmg$`, "i")) ?? findByPattern(/\.dmg$/i);
-  }
-  if (options.platform === "linux") {
-    return findByPattern(/\.AppImage$/i);
-  }
-  return null;
+  const name = `Biz-Novel-Studio-${version}-${suffix}`;
+  const url = `https://github.com/${owner}/${repo}/releases/download/v${version}/${name}`;
+  return assets.some(asset => asset?.name === name && asset.browser_download_url === url) ? url : null;
 }
 
 export async function probeGithubReleaseUpdate(options: {
@@ -155,7 +150,9 @@ export async function probeGithubReleaseUpdate(options: {
     let bestVersion: string | null = null;
     for (const candidate of candidates) {
       const rawTag = typeof candidate.tag_name === "string" ? candidate.tag_name.trim() : "";
-      if (!rawTag || !parseSemver(rawTag)) {
+      if (candidate.draft || !rawTag.startsWith("v") || !parseSemver(rawTag)
+        || (!allowPrerelease && (candidate.prerelease || rawTag.includes("-")))
+        || (candidate.prerelease && !rawTag.includes("-"))) {
         continue;
       }
       const normalized = rawTag.replace(/^v/i, "");
@@ -167,7 +164,8 @@ export async function probeGithubReleaseUpdate(options: {
 
     if (!bestRelease || !bestVersion || compareSemver(bestVersion, options.currentVersion) <= 0) {
       return {
-        status: "not-available",
+        status: !bestVersion ? "error" : !allowPrerelease && compareSemver(bestVersion, options.currentVersion) < 0
+          ? "withdrawn" : "not-available",
         currentVersion: options.currentVersion,
         availableVersion: null,
         downloadUrl: fallbackReleaseUrl,
@@ -175,11 +173,10 @@ export async function probeGithubReleaseUpdate(options: {
       };
     }
 
-    const releaseUrl = typeof bestRelease.html_url === "string" && bestRelease.html_url.startsWith("https://github.com/")
-      ? bestRelease.html_url
-      : fallbackReleaseUrl;
+    const releaseUrl = `https://github.com/${owner}/${repo}/releases/tag/v${bestVersion}`;
     const assetUrl = Array.isArray(bestRelease.assets)
       ? pickPlatformReleaseAsset(bestRelease.assets, {
+        owner, repo, version: bestVersion,
         platform: options.platform ?? process.platform,
         arch: options.arch ?? process.arch,
         isPortable: options.isPortable,
@@ -284,6 +281,7 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
     };
   }
 
+  let installing = false;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowDowngrade = false;
@@ -294,6 +292,7 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
     markUpdaterSnapshot(createUpdaterSnapshot({
       ...desktopUpdaterStore.getSnapshot(),
       status: "checking",
+      availableVersion: null,
       message: "正在检查桌面版更新。",
       canInstall: false,
       lastCheckedAt: new Date().toISOString(),
@@ -356,10 +355,12 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
   });
 
   autoUpdater.on("error", (error) => {
+    installing = false;
     logDesktopError("desktop.updater", error);
     markUpdaterSnapshot(createUpdaterSnapshot({
       ...desktopUpdaterStore.getSnapshot(),
       status: "error",
+      availableVersion: null,
       message: "未能完成版本检查，请确认网络连接后重试。",
       canInstall: false,
       progressPercent: null,
@@ -370,19 +371,10 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
 
   const downloadUpdate = async (): Promise<void> => {
     const snapshot = desktopUpdaterStore.getSnapshot();
-    if (snapshot.status === "downloading" || snapshot.status === "downloaded") {
-      return;
-    }
-    if (snapshot.status !== "update-available") {
-      await autoUpdater.checkForUpdates();
-    }
-    const afterCheck = desktopUpdaterStore.getSnapshot();
-    if (afterCheck.status !== "update-available") {
-      return;
-    }
-    appendDesktopLog("desktop.updater", `Downloading approved update ${afterCheck.availableVersion ?? "unknown"}.`);
+    if (checking || snapshot.status !== "update-available" || !snapshot.availableVersion) return;
+    appendDesktopLog("desktop.updater", `Downloading approved update ${snapshot.availableVersion ?? "unknown"}.`);
     markUpdaterSnapshot(createUpdaterSnapshot({
-      ...afterCheck,
+      ...snapshot,
       status: "downloading",
       message: "正在下载桌面版更新。",
       canInstall: false,
@@ -393,23 +385,15 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
     await autoUpdater.downloadUpdate();
   };
 
-  const checkForUpdates = async (): Promise<void> => {
-    try {
-      const snapshot = desktopUpdaterStore.getSnapshot();
-      if (snapshot.status === "checking" || snapshot.status === "downloading" || snapshot.status === "downloaded") {
-        return;
-      }
-
-      if (snapshot.status === "update-available") {
-        await downloadUpdate();
-        return;
-      }
-
+  let checking: Promise<void> | null = null;
+  const checkForUpdates = (): Promise<void> => {
+    if (checking) return checking;
+    const { status } = desktopUpdaterStore.getSnapshot();
+    if (status === "downloading" || status === "downloaded") return Promise.resolve();
+    checking = Promise.resolve().then(async () => {
       await autoUpdater.checkForUpdates();
-    } catch (error) {
-      logDesktopError("desktop.updater", error);
-      throw error;
-    }
+    }).finally(() => { checking = null; });
+    return checking;
   };
 
   const scheduleInitialCheck = (delayMs = 1_000): void => {
@@ -426,8 +410,16 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
     downloadUpdate,
     probeManualUpdate,
     quitAndInstall() {
+      const snapshot = desktopUpdaterStore.getSnapshot();
+      if (installing || !snapshot.canInstall || snapshot.status !== "downloaded") return;
+      installing = true;
       appendDesktopLog("desktop.updater", "Restarting app to apply downloaded update.");
-      autoUpdater.quitAndInstall(false, true);
+      try {
+        autoUpdater.quitAndInstall(false, true);
+      } catch (error) {
+        installing = false;
+        throw error;
+      }
     },
     scheduleInitialCheck,
   };

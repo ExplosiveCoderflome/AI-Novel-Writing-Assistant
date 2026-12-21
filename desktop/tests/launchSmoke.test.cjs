@@ -39,7 +39,7 @@ test("launch smoke resolves executables across Windows, macOS, and Linux", (t) =
     resolvePackagedExecutable(distDir, "linux-x64"),
     path.join(distDir, "linux-unpacked", "biz-novel-studio"),
   );
-  assert.deepEqual(buildLaunchArgs("linux-x64", { CI: "true" }), ["--enable-logging", "--no-sandbox", "--disable-gpu"]);
+  assert.deepEqual(buildLaunchArgs("linux-x64", { CI: "true" }), ["--enable-logging"]);
   assert.deepEqual(buildLaunchArgs("win-x64", { CI: "true" }), ["--enable-logging"]);
 });
 
@@ -84,17 +84,20 @@ test("launch smoke sentinel seeds and verifies existing manuscript and user pref
   fs.mkdirSync(dbDir, { recursive: true });
   const dbPath = path.join(dbDir, "dev.db");
 
-  const BetterSqlite3 = require(require.resolve("better-sqlite3", { paths: [path.join(__dirname, "..")] }));
-  const db = new BetterSqlite3(dbPath);
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(dbPath);
   db.exec('CREATE TABLE "Novel" ("id" TEXT PRIMARY KEY, "title" TEXT NOT NULL, "createdAt" TEXT, "updatedAt" TEXT);');
+  db.exec(`CREATE TABLE Chapter (id TEXT PRIMARY KEY, novelId TEXT, title TEXT, "order" INTEGER, content TEXT, createdAt TEXT, updatedAt TEXT);
+    CREATE TABLE Character (id TEXT PRIMARY KEY, novelId TEXT, name TEXT, role TEXT, createdAt TEXT, updatedAt TEXT);`);
   db.close();
 
   const sentinel = seedManuscriptSentinel(dataDir);
   verifyManuscriptSentinel(dataDir, sentinel);
 
-  // Tampering with sentinel row must fail verification.
-  const tampered = new BetterSqlite3(dbPath);
-  tampered.prepare('DELETE FROM "Novel" WHERE id = ?').run(sentinel.sentinelId);
+  assert.match(sentinel.content, /回信/);
+  verifyManuscriptSentinel(dataDir, sentinel);
+  const tampered = new DatabaseSync(dbPath);
+  tampered.prepare('UPDATE Chapter SET content = NULL WHERE novelId = ?').run(sentinel.sentinelId);
   tampered.close();
   assert.throws(() => verifyManuscriptSentinel(dataDir, sentinel), /Manuscript sentinel was lost/);
 });

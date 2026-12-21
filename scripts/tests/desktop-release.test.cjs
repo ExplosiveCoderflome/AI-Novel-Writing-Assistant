@@ -582,7 +582,7 @@ test("release and pack workflows enforce real packaged desktop launch smoke befo
   const release = load("desktop-release");
   assert.ok(release.jobs["build-windows"].steps.some(step => step.run === "node --test desktop/tests/*.test.cjs"));
   assert.ok(release.jobs["build-windows"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform win-x64")));
-  assert.ok(release.jobs["build-mac"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform mac-arm64")));
+  assert.ok(release.jobs["build-mac"].steps.some(step => !step.if && step.run?.includes("verify-desktop-launch.cjs --platform mac-${{ matrix.arch }}")));
   assert.ok(release.jobs["build-linux"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform linux-x64")));
   assert.ok(release.jobs["verify-windows-package"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform win-x64")));
   assert.ok(release.jobs["verify-mac-package"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform mac-arm64")));
@@ -590,8 +590,12 @@ test("release and pack workflows enforce real packaged desktop launch smoke befo
   const pack = load("desktop-pack-verify");
   assert.ok(pack.jobs["pack-windows"].steps.some(step => step.run === "node --test desktop/tests/*.test.cjs"));
   assert.ok(pack.jobs["pack-windows"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform win-x64")));
-  assert.ok(pack.jobs["pack-mac"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform mac-arm64")));
+  assert.ok(pack.jobs["pack-mac"].steps.some(step => !step.if && step.run?.includes("verify-desktop-launch.cjs --platform mac-${{ matrix.arch }}")));
   assert.ok(pack.jobs["pack-linux"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform linux-x64")));
+  for (const job of [pack.jobs["pack-windows"], release.jobs["build-windows"]]) {
+    const upgrade = job.steps.findIndex(step => step.run?.includes("verify-desktop-installer.cjs"));
+    assert.ok(upgrade > 0 && upgrade < job.steps.findIndex(step => step.run?.includes("write-build-manifest.cjs")));
+  }
 });
 
 test("same-SHA preflight reuse is strictly fail-closed on event, repo, SHA, version, and freshness", () => {
