@@ -48,17 +48,16 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 ## What's new
 
-### 2026-12-21 · v0.9.6
+### 2026-12-21
 
-If v0.9.5 won't open, quit Biz Novel Studio if it is running in the background, then download and install v0.9.6 manually from GitHub Releases.
+#### Added
 
-#### Fixed
+- Added an independent desktop startup recovery window: if the main workspace fails to load or stops responding during startup, a native recovery window opens automatically so you can check and install a fixed version in one click, auto-recheck every 3 minutes, open your local writing data folder, export diagnostic logs, or restart. macOS and portable builds also detect newer releases and open the official download link directly.
 
-- Fixed a startup issue in desktop v0.9.5 that left the app running in the background without showing the main window.
+#### Improved
 
-#### Acknowledgements
-
-- Thanks to @juhuakaipingagier for sharing startup logs, identifying the cause and testing a fix in #489.
+- Desktop update checks now run independently during startup instead of waiting for the main workspace to finish loading, and release builds strictly follow the release update channel.
+- Desktop releases now verify real packaged launch startup and manuscript retention across platforms, reuse verified same-commit preflight checks, and support staged rollout percentages and fast release rollback.
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

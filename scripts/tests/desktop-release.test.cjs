@@ -11,6 +11,8 @@ const {
 } = require("../desktop-release/guard.cjs");
 const { resolvePublishMode, normalizeBuildEnvironment } = require("../../desktop/scripts/run-electron-builder.cjs");
 const { mergeMacLatestYml, collectUploadPlan } = require("../desktop-release/publish-artifacts.cjs");
+const { evaluatePreflightCandidate } = require("../desktop-release/reuse-verified-checks.cjs");
+const { applyStagingPercentageToYaml, parseStagingPercentage, planRolloutAction } = require("../desktop-release/rollout-control.cjs");
 
 function fixture(t, version = "1.2.3") {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "anw-release-guard-test-"));
@@ -570,4 +572,89 @@ test("non-publish desktop pack verify builds three platforms without Release upl
   assert.match(verifySource, /AI_NOVEL_PACK_VERIFY_ALLOW_UPLOAD/);
   assert.ok(!verifySource.includes("gh release"));
   assert.ok(!verifySource.includes("publish always"));
+});
+
+test("release and pack workflows enforce real packaged desktop launch smoke before manifests", () => {
+  const root = path.resolve(__dirname, "../..");
+  const req = createRequire(require.resolve("electron-builder/package.json", { paths: [path.join(root, "desktop")] }));
+  const load = name => req("js-yaml").load(fs.readFileSync(path.join(root, `.github/workflows/${name}.yml`), "utf8"));
+
+  const release = load("desktop-release");
+  assert.ok(release.jobs["build-windows"].steps.some(step => step.run === "node --test desktop/tests/*.test.cjs"));
+  assert.ok(release.jobs["build-windows"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform win-x64")));
+  assert.ok(release.jobs["build-mac"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform mac-arm64")));
+  assert.ok(release.jobs["build-linux"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform linux-x64")));
+  assert.ok(release.jobs["verify-windows-package"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform win-x64")));
+  assert.ok(release.jobs["verify-mac-package"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform mac-arm64")));
+
+  const pack = load("desktop-pack-verify");
+  assert.ok(pack.jobs["pack-windows"].steps.some(step => step.run === "node --test desktop/tests/*.test.cjs"));
+  assert.ok(pack.jobs["pack-windows"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform win-x64")));
+  assert.ok(pack.jobs["pack-mac"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform mac-arm64")));
+  assert.ok(pack.jobs["pack-linux"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform linux-x64")));
+});
+
+test("same-SHA preflight reuse is strictly fail-closed on event, repo, SHA, version, and freshness", () => {
+  const nowMs = Date.parse("2026-12-21T07:00:00.000Z");
+  const validRun = {
+    id: 12345,
+    event: "workflow_dispatch",
+    status: "completed",
+    conclusion: "success",
+    head_sha: "abc123",
+    updated_at: "2026-12-21T06:30:00.000Z",
+    repository: { full_name: "ExplosiveCoderflome/AI-Novel-Writing-Assistant" },
+  };
+  const validMarker = {
+    schema: 2,
+    status: "passed",
+    head: "abc123",
+    desktopVersion: "0.9.6",
+    passedAt: "2026-12-21T06:30:00.000Z",
+  };
+  const baseArgs = {
+    run: validRun,
+    marker: validMarker,
+    expectedHead: "abc123",
+    expectedVersion: "0.9.6",
+    expectedRepo: "ExplosiveCoderflome/AI-Novel-Writing-Assistant",
+    nowMs,
+  };
+  assert.equal(evaluatePreflightCandidate(baseArgs).eligible, true);
+  assert.equal(evaluatePreflightCandidate({ ...baseArgs, run: { ...validRun, event: "pull_request" } }).eligible, false);
+  assert.equal(evaluatePreflightCandidate({ ...baseArgs, run: { ...validRun, conclusion: "failure" } }).eligible, false);
+  assert.equal(evaluatePreflightCandidate({ ...baseArgs, run: { ...validRun, head_sha: "other" } }).eligible, false);
+  assert.equal(evaluatePreflightCandidate({ ...baseArgs, run: { ...validRun, updated_at: "2026-12-20T00:00:00.000Z" } }).eligible, false);
+  assert.equal(evaluatePreflightCandidate({ ...baseArgs, marker: { ...validMarker, desktopVersion: "0.9.5" } }).eligible, false);
+  assert.equal(evaluatePreflightCandidate({ ...baseArgs, marker: { ...validMarker, schema: 1 } }).eligible, false);
+});
+
+test("staged rollout metadata injection and emergency halt controls validate inputs strictly", t => {
+  assert.equal(parseStagingPercentage(""), null);
+  assert.equal(parseStagingPercentage("15"), 15);
+  assert.equal(parseStagingPercentage("100"), 100);
+  for (const invalid of ["0", "-5", "101", "12.5", "abc"]) {
+    assert.throws(() => parseStagingPercentage(invalid), /integer between 1 and 100/);
+  }
+
+  const root = fixture(t);
+  const buildsRoot = writeFakeBuildTree(root);
+  const manifests = assertAllBuildManifests(root, ci, "tested-head", "1.2.3", buildsRoot);
+  const stagedPlan = collectUploadPlan(buildsRoot, manifests, { stagingPercentage: 20 });
+  const metadataItems = stagedPlan.filter((item) => item.name.endsWith(".yml"));
+  assert.equal(metadataItems.length, 3);
+  for (const item of metadataItems) {
+    const content = fs.readFileSync(item.source, "utf8");
+    assert.match(content, /stagingPercentage:\s*20/);
+  }
+  const promotedYaml = applyStagingPercentageToYaml(fs.readFileSync(metadataItems[0].source, "utf8"), 100);
+  assert.ok(!promotedYaml.includes("stagingPercentage"));
+
+  const promotePlan = planRolloutAction({ action: "promote", tag: "v0.9.6", percentage: "50", dryRun: true });
+  assert.equal(promotePlan.percentage, 50);
+  const haltPlan = planRolloutAction({ action: "halt", badTag: "v0.9.5", fallbackTag: "v0.9.4", dryRun: true });
+  assert.equal(haltPlan.commands.length, 2);
+  assert.deepEqual(haltPlan.commands[0], ["gh", "release", "edit", "v0.9.5", "--prerelease", "--latest=false"]);
+  assert.deepEqual(haltPlan.commands[1], ["gh", "release", "edit", "v0.9.4", "--prerelease=false", "--latest"]);
+  assert.throws(() => planRolloutAction({ action: "halt", badTag: "v0.9.5", fallbackTag: "v0.9.5" }), /different releases/);
 });

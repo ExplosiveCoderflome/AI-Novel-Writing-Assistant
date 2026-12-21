@@ -146,11 +146,18 @@ function loadMain(directory, systemLocaleOptions = {}) {
     },
     ipcMain: {handle:(name,handler)=>handles.set(name,handler),on:(name,handler)=>listeners.set(name,handler)},
     dialog: {showOpenDialog:async options=>{pickers.push(options);return {canceled:pickerCancelled,filePaths:pickerCancelled?[]:[sourcePath]};},showMessageBox:async options=>{messages.push(options);return {response:1};},showSaveDialog:async options=>{saves.push(options);return {canceled:true};}},
-    clipboard: {writeText(){}},shell:{openPath:async()=>""},
+    clipboard: {writeText(){}},shell:{openPath:async()=>"",openExternal:async()=>{}},
     BrowserWindow: class {
-      constructor(options){this.options=options;this.webContents={on(){},send(){},session:{webRequest:{onBeforeSendHeaders(){}}}};windows.push(this);}
+      constructor(options){
+        if (systemLocaleOptions.failRecoveryWindow && String(options?.webPreferences?.preload || "").includes("recoveryPreload")) {
+          throw new Error("Recovery window unavailable");
+        }
+        this.options=options;
+        this.webContents={on(){},send(){},session:{webRequest:{onBeforeSendHeaders(){}}}};
+        windows.push(this);
+      }
       async loadURL(url){this.url=url;}async loadFile(file){this.file=file;}on(){}isDestroyed(){return false;}
-      show(){this.shown=true;}focus(){}close(){}
+      show(){this.shown=true;}hide(){this.hidden=true;}focus(){}close(){}
     },
   };
   const modules = {
@@ -160,11 +167,12 @@ function loadMain(directory, systemLocaleOptions = {}) {
     "./runtime/preferences/onboardingTips":require("../dist/runtime/preferences/onboardingTips"),
     "./runtime/preferences/windowState":require("../dist/runtime/preferences/windowState"),
     "./runtime/state":require("../dist/runtime/state"),
-    "./runtime/paths":{resolveDesktopAppDataDir:()=>directory,resolveDesktopLogsDir:()=>directory,resolveDesktopWindowIcon:()=>"icon.ico",resolveDesktopUpdateChannel:()=>"beta",isPortableDesktopRuntime:()=>false,resolveRendererClientDistDir:()=>directory,resolveRendererIndexHtml:()=>"index.html",resolveDesktopRuntimeConfig:()=>({mode:"desktop"})},
+    "./runtime/paths":{resolveDesktopAppDataDir:()=>directory,resolveDesktopLogsDir:()=>directory,resolveDesktopMainLogFile:()=>path.join(directory,"desktop-main.log"),resolveDesktopWindowIcon:()=>"icon.ico",resolveDesktopUpdateChannel:()=>"beta",readDesktopUpdateFeedConfig:()=>({owner:"ExplosiveCoderflome",repo:"AI-Novel-Writing-Assistant",channel:"beta",releaseType:"prerelease"}),isPortableDesktopRuntime:()=>false,resolveRendererClientDistDir:()=>directory,resolveRendererIndexHtml:()=>"index.html",resolveDesktopRuntimeConfig:()=>({mode:"desktop"})},
     "./runtime/access":{configureDesktopAccessToken:()=>undefined},
     "./runtime/logging":{appendDesktopLog(){},cleanupDesktopLogs(){},logDesktopError:()=>path.join(directory,"中文诊断.log")},
     "./runtime/logBundle":{},
-    "./runtime/updater":{initializeDesktopUpdater:()=>({scheduleInitialCheck(){updateSchedules++;}})},
+    "./runtime/updater":{initializeDesktopUpdater:()=>({scheduleInitialCheck(){updateSchedules++;},checkForUpdates:async()=>{},downloadUpdate:async()=>{},probeManualUpdate:async()=>({status:"not-available",currentVersion:"0.8.7",availableVersion:null,downloadUrl:"https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest",releaseUrl:"https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"}),quitAndInstall(){}})},
+    "./runtime/startupRecovery":require("../dist/runtime/startupRecovery"),
     "./runtime/server":{
       resolveDesktopServerPort:async()=>4012,
       startDesktopServer:async({lanAccessEnabled,clientDistDir})=>{
@@ -270,9 +278,18 @@ test("real native startup and dialogs follow the chosen language without changin
   await main.handles.get("desktop:import-legacy-database")(null,{});assert.equal(main.messages.at(-1).buttons.join("|"),"导入并重启|取消");
   assert.equal(main.updateSchedules(),schedules);
   await main.failure(new Error("中文原始诊断"));
-  assert.equal(main.messages.at(-1).title,"AI 小说创作工作台启动失败");
-  assert.ok(main.messages.at(-1).detail.includes("中文原始诊断"));
-  assert.equal(main.messages.at(-1).cancelId,2);
+  const recoveryWindow = main.windows.find(item => String(item.options.webPreferences?.preload || "").includes("recoveryPreload"));
+  assert.ok(recoveryWindow, "Bootstrap failure should open the localized native recovery window");
+  assert.equal(recoveryWindow.options.webPreferences.sandbox, true);
+  assert.match(decodeURIComponent(recoveryWindow.url), /<html lang="zh-CN">/);
+  assert.match(decodeURIComponent(recoveryWindow.url), /软件启动遇到问题/);
+  assert.match(decodeURIComponent(recoveryWindow.url), /中文原始诊断/);
+
+  const fallbackMain = loadMain(directory, { failRecoveryWindow: true });
+  await fallbackMain.failure(new Error("中文原始诊断"));
+  assert.equal(fallbackMain.messages.at(-1).title,"AI 小说创作工作台启动失败");
+  assert.ok(fallbackMain.messages.at(-1).detail.includes("中文原始诊断"));
+  assert.equal(fallbackMain.messages.at(-1).cancelId,2);
 });
 
 test("first-launch desktop startup follows OS language while keeping Chinese OS and saved preferences unaffected", async t => {

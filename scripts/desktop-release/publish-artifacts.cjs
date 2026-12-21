@@ -14,6 +14,10 @@ const {
   readVersion,
   resolveArtifactFile,
 } = require("./guard.cjs");
+const {
+  applyStagingPercentageToYaml,
+  parseStagingPercentage,
+} = require("./rollout-control.cjs");
 
 const repoRoot = path.resolve(__dirname, "../..");
 const defaultBuildsRoot = path.join(repoRoot, ".tmp", "desktop-builds");
@@ -80,7 +84,8 @@ function mergeMacLatestYml(macX64Dir, macArm64Dir, manifests = null) {
   }, { lineWidth: -1 }).trim()}\n`;
 }
 
-function collectUploadPlan(buildsRoot, manifests) {
+function collectUploadPlan(buildsRoot, manifests, options = {}) {
+  const stagingPercentage = parseStagingPercentage(options.stagingPercentage);
   const packagePlan = [];
   const metadataPlan = [];
   for (const [platformKey, manifest] of Object.entries(manifests)) {
@@ -90,8 +95,14 @@ function collectUploadPlan(buildsRoot, manifests) {
         continue;
       }
       const { target } = resolveArtifactFile(distDir, file.name);
+      let uploadSource = target;
+      if (file.name.endsWith(".yml") && stagingPercentage !== null && stagingPercentage < 100) {
+        const stagedPath = path.join(buildsRoot, `staged-${platformKey}-${file.name}`);
+        fs.writeFileSync(stagedPath, applyStagingPercentageToYaml(fs.readFileSync(target, "utf8"), stagingPercentage), "utf8");
+        uploadSource = stagedPath;
+      }
       const item = {
-        source: target,
+        source: uploadSource,
         name: file.name,
         platformKey,
         sha256: file.sha256,
@@ -100,11 +111,14 @@ function collectUploadPlan(buildsRoot, manifests) {
       else packagePlan.push(item);
     }
   }
-  const mergedMacYml = mergeMacLatestYml(
+  const mergedMacYmlRaw = mergeMacLatestYml(
     path.join(buildsRoot, "mac-x64"),
     path.join(buildsRoot, "mac-arm64"),
     manifests,
   );
+  const mergedMacYml = stagingPercentage !== null && stagingPercentage < 100
+    ? applyStagingPercentageToYaml(mergedMacYmlRaw, stagingPercentage)
+    : mergedMacYmlRaw;
   const mergedPath = path.join(buildsRoot, "latest-mac.yml");
   fs.writeFileSync(mergedPath, mergedMacYml, "utf8");
   metadataPlan.push({
@@ -169,8 +183,11 @@ function main() {
   const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
   const version = readVersion(repoRoot);
   const manifests = assertAllBuildManifests(repoRoot, env, head, version, options.buildsRoot);
-  const plan = collectUploadPlan(options.buildsRoot, manifests);
-  console.log(`[desktop-release] verified ${plan.length} release assets for ${tag}`);
+  const stagingPercentage = parseStagingPercentage(env.AI_NOVEL_STAGING_PERCENTAGE);
+  const plan = collectUploadPlan(options.buildsRoot, manifests, { stagingPercentage });
+  console.log(
+    `[desktop-release] verified ${plan.length} release assets for ${tag}${stagingPercentage !== null && stagingPercentage < 100 ? ` (staged rollout: ${stagingPercentage}%)` : ""}`,
+  );
   ensureRelease(tag, options.dryRun);
   uploadAssets(tag, plan, options.dryRun);
   console.log(`[desktop-release] ${options.dryRun ? "dry-run verified" : "uploaded"} artifacts for ${tag}`);

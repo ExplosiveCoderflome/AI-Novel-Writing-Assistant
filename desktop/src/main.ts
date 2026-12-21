@@ -28,8 +28,10 @@ import { resolveDesktopServerPort, startDesktopServer, type DesktopServerHandle 
 import { configureDesktopAccessToken } from "./runtime/access";
 import {
   isPortableDesktopRuntime,
+  readDesktopUpdateFeedConfig,
   resolveDesktopAppDataDir,
   resolveDesktopLogsDir,
+  resolveDesktopMainLogFile,
   resolveDesktopRuntimeConfig,
   resolveDesktopUpdateChannel,
   resolveDesktopWindowIcon,
@@ -43,6 +45,7 @@ import {
   desktopUpdaterStore,
 } from "./runtime/state";
 import { initializeDesktopUpdater, type DesktopUpdaterController } from "./runtime/updater";
+import { createStartupRecoveryController } from "./runtime/startupRecovery";
 import { createDesktopLogBundle } from "./runtime/logBundle";
 import { createOnboardingTipStore } from "./runtime/preferences/onboardingTips";
 import {
@@ -166,13 +169,58 @@ function initializeDesktopUpdaterController(): void {
     return;
   }
 
+  const updateFeed = typeof readDesktopUpdateFeedConfig === "function"
+    ? readDesktopUpdateFeedConfig()
+    : { owner: "ExplosiveCoderflome", repo: "AI-Novel-Writing-Assistant", channel: resolveDesktopUpdateChannel(), releaseType: "release" as const };
   updaterController = initializeDesktopUpdater({
     currentVersion: app.getVersion(),
-    updateChannel: resolveDesktopUpdateChannel(),
+    updateChannel: updateFeed.channel,
     isPackaged: app.isPackaged,
     isPortable: isPortableDesktopRuntime(),
+    githubOwner: updateFeed.owner,
+    githubRepo: updateFeed.repo,
   });
 }
+
+const startupRecovery = createStartupRecoveryController({
+  BrowserWindowCtor: BrowserWindow,
+  preloadPath: path.join(__dirname, "recoveryPreload.js"),
+  windowIcon: resolveDesktopWindowIcon(),
+  isDarkAppearance: isDarkSystemAppearance,
+  getLocale: () => desktopLocale.get(),
+  translate: (key, params) => nativeText(key as Parameters<typeof nativeText>[0], params),
+  getAppVersion: () => app.getVersion(),
+  getBootstrapStage: () => desktopBootstrapStore.getSnapshot().stage,
+  getUpdaterSnapshot: () => desktopUpdaterStore.getSnapshot(),
+  subscribeUpdater: (listener) => desktopUpdaterStore.subscribe(listener),
+  getUpdaterController: () => updaterController,
+  ensureUpdaterInitialized: () => initializeDesktopUpdaterController(),
+  getPaths: () => ({
+    dataDir: resolveDesktopAppDataDir(),
+    logDir: resolveDesktopLogsDir(),
+    logFile: typeof resolveDesktopMainLogFile === "function"
+      ? resolveDesktopMainLogFile()
+      : desktopBootstrapStore.getSnapshot().logFile,
+  }),
+  getUpdateFeed: () => (
+    typeof readDesktopUpdateFeedConfig === "function"
+      ? readDesktopUpdateFeedConfig()
+      : { owner: "ExplosiveCoderflome", repo: "AI-Novel-Writing-Assistant" }
+  ),
+  openExternalUrl: async (url) => {
+    if (typeof shell.openExternal === "function") {
+      await shell.openExternal(url);
+    }
+  },
+  onBeforeOpenRecoveryWindow: () => {
+    closeSplashWindow();
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindowShown) {
+      mainWindow.hide?.();
+    }
+  },
+  appendLog: appendDesktopLog,
+  logError: logDesktopError,
+});
 
 function maybeScheduleUpdateCheck(delayMs?: number): void {
   if (initialUpdateCheckScheduled || !updaterController) {
@@ -293,8 +341,12 @@ function createMainWindow(port: number): BrowserWindow {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
+
+  startupRecovery.attachMainWindowWatchers(window);
+  startupRecovery.startWatchdog();
 
   const windowStateSaver = createDebouncedWindowStateSaver(() => persistMainWindowState(window), 250);
   window.on("resize", () => windowStateSaver.schedule());
@@ -508,6 +560,7 @@ async function bootstrapDesktopApp(): Promise<void> {
     canRetry: false,
   }));
   initializeDesktopUpdaterController();
+  maybeScheduleUpdateCheck(1_500);
 
   const pendingImportPath = extractPendingDatabaseImportPath(process.argv);
   if (pendingImportPath) {
@@ -569,7 +622,7 @@ async function bootstrapDesktopApp(): Promise<void> {
 }
 
 function focusExistingWindow(): void {
-  const targetWindow = mainWindow ?? splashWindow;
+  const targetWindow = startupRecovery.getRecoveryWindow() ?? mainWindow ?? splashWindow;
   if (!targetWindow || targetWindow.isDestroyed()) {
     return;
   }
@@ -814,11 +867,24 @@ function registerDesktopIpcHandlers(): void {
     };
   });
 
+  ipcMain.handle("desktop:recovery-get-state", () => startupRecovery.getState());
+  ipcMain.handle("desktop:recovery-check-updates", () => startupRecovery.checkForUpdates());
+  ipcMain.handle("desktop:recovery-download-and-install", () => startupRecovery.downloadAndInstallUpdate());
+  ipcMain.handle("desktop:recovery-open-download-page", (_event, url?: unknown) => (
+    startupRecovery.openDownloadPage(typeof url === "string" ? url : undefined)
+  ));
+  ipcMain.handle("desktop:recovery-open-data-directory", () => shell.openPath(resolveDesktopAppDataDir()));
+  ipcMain.handle("desktop:recovery-exit-app", () => {
+    app.exit(0);
+    return true;
+  });
+
   ipcMain.on("desktop:renderer-ready", () => {
     if (rendererReady) {
       return;
     }
     rendererReady = true;
+    startupRecovery.markRendererReady();
     appendBootstrapStage("renderer-ready", "Renderer bootstrap shell is ready.");
     showMainWindowIfReady();
     updateBootstrapProgress();
@@ -829,6 +895,8 @@ function registerDesktopIpcHandlers(): void {
       return;
     }
     appShellReady = true;
+    startupRecovery.markAppShellReady();
+    appendBootstrapStage("app-shell-ready", "Renderer application shell is ready.");
     updateBootstrapProgress();
   });
 }
@@ -845,6 +913,7 @@ function registerStoreBroadcasts(): void {
 async function handleBootstrapFailure(error: unknown): Promise<void> {
   bootstrapFailed = true;
   initializeDesktopUpdaterController();
+  maybeScheduleUpdateCheck(1_500);
   maybeScheduleUpdateCheck(0);
   const errorMessage = error instanceof Error ? error.message : String(error);
   setBootstrapSnapshot(createBootstrapSnapshot({
@@ -858,6 +927,14 @@ async function handleBootstrapFailure(error: unknown): Promise<void> {
     showMainWindowIfReady();
     closeSplashWindow();
     return;
+  }
+
+  logDesktopError("desktop.main.bootstrap", error);
+  try {
+    await startupRecovery.triggerRecovery("bootstrap-error", errorMessage);
+    return;
+  } catch (recoveryError) {
+    logDesktopError("desktop.main.startup-recovery-fallback", recoveryError);
   }
 
   closeSplashWindow();
@@ -885,6 +962,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  startupRecovery.dispose();
   if (stopServer) {
     void stopServer();
   }

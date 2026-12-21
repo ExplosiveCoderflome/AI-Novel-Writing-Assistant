@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { runWindowsProcessAndWait } = require("./installerProcess.cjs");
+const { findFatalLogMarker } = require("./verify-desktop-launch.cjs");
 
 const repoRoot = path.resolve(__dirname, "..", "..");
 const distDir = path.join(repoRoot, "desktop", "build", "dist");
@@ -81,6 +82,10 @@ async function waitForLogSubstring(logPath, expectedSubstring, timeoutMs) {
   while (Date.now() < deadline) {
     if (fs.existsSync(logPath)) {
       const contents = fs.readFileSync(logPath, "utf8");
+      const fatal = findFatalLogMarker(contents);
+      if (fatal) {
+        throw new Error(`Fatal desktop startup marker "${fatal}" detected in ${logPath}.`);
+      }
       if (contents.includes(expectedSubstring)) {
         return contents;
       }
@@ -195,7 +200,9 @@ async function main() {
   }
 
   const firstRun = await launchInstalledApp(installedExePath);
+  await waitForLogSubstring(logPath, "renderer-ready:", 90_000);
   await waitForLogSubstring(logPath, "main-window-shown", 90_000);
+  await waitForLogSubstring(logPath, "app-shell-ready:", 90_000);
   await waitForLogSubstring(logPath, "Desktop server is healthy", 90_000);
   await killProcessTree(firstRun.pid);
 
@@ -211,8 +218,11 @@ async function main() {
     throw new Error("Reinstall did not preserve the existing user data directory.");
   }
 
+  fs.rmSync(logPath, { force: true });
   const secondRun = await launchInstalledApp(installedExePath);
+  await waitForLogSubstring(logPath, "renderer-ready:", 90_000);
   await waitForLogSubstring(logPath, "main-window-shown", 90_000);
+  await waitForLogSubstring(logPath, "app-shell-ready:", 90_000);
   await killProcessTree(secondRun.pid);
 
   console.log(`[verify:desktop:installer] desktop shortcut: ${desktopShortcut}`);

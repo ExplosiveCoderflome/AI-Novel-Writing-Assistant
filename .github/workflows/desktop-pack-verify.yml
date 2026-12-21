@@ -52,10 +52,14 @@ jobs:
           python-version: "3.11"
       - run: pnpm install --frozen-lockfile
       - run: pnpm stage:desktop
+      - name: Verify packaging contracts
+        run: node --test desktop/tests/*.test.cjs
       - name: Pack Windows installers without uploading
         run: node desktop/scripts/run-electron-builder.cjs --win --x64 --publish never
       - name: Verify packaged desktop layout
         run: node desktop/scripts/verify-desktop-package.cjs
+      - name: Verify packaged Windows launch smoke
+        run: node desktop/scripts/verify-desktop-launch.cjs --platform win-x64
       - name: Write Windows build manifest
         run: node scripts/desktop-release/write-build-manifest.cjs --platform win-x64 --dist desktop/build/dist
       - uses: actions/upload-artifact@v6
@@ -101,6 +105,9 @@ jobs:
       - run: pnpm stage:desktop
       - name: Pack macOS DMG without uploading
         run: node desktop/scripts/run-electron-builder.cjs --mac dmg --${{ matrix.arch }} --publish never
+      - name: Verify packaged macOS arm64 launch smoke
+        if: ${{ matrix.arch == 'arm64' }}
+        run: node desktop/scripts/verify-desktop-launch.cjs --platform mac-arm64
       - name: Write macOS build manifest
         run: node scripts/desktop-release/write-build-manifest.cjs --platform mac-${{ matrix.arch }} --dist desktop/build/dist
       - uses: actions/upload-artifact@v6
@@ -140,6 +147,8 @@ jobs:
       - run: pnpm stage:desktop
       - name: Pack Linux AppImage without uploading
         run: node desktop/scripts/run-electron-builder.cjs --linux AppImage --x64 --publish never
+      - name: Verify packaged Linux launch smoke
+        run: xvfb-run -a node desktop/scripts/verify-desktop-launch.cjs --platform linux-x64
       - name: Write Linux build manifest
         run: node scripts/desktop-release/write-build-manifest.cjs --platform linux-x64 --dist desktop/build/dist
       - uses: actions/upload-artifact@v6

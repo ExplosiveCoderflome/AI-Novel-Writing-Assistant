@@ -7,9 +7,10 @@
 ## Decision
 
 - `pg-live-gate`、`release-checks`、各 OS／arch `build-*` 尽可能并行。
-- `release-checks` 只产出可移植证明，不依赖、不下载 PG proof。
+- `release-checks` 只产出可移植证明，不依赖、不下载 PG proof。当同一仓库、同一 `HEAD` SHA、同一桌面版本在最近 6 小时内已有维护者手动触发并通过的 `workflow_dispatch` 预检产物（`desktop-preflight-<SHA>-*`）时，`scripts/desktop-release/run.cjs` 可复用该预检结果并仍在本轮强制执行 `desktop build` 与 `test:release-guards`；任意字段不匹配、过期或缺失即自动回退跑完整可移植检查。
 - 每个平台只 stage／pack 一次（`--publish never`）；Windows 签名在构建阶段完成。
-- 唯一上传入口 `publish-release` 在全部所需检查成功后，校验双证明 + 构建清单摘要，再上传既有产物与更新元数据；不再次 stage 或 electron-builder 重建。
+- 所有平台构建在写入 `build-manifest.json` 之前必须通过沙箱 preload 静态校验（`afterPack` 与 `verify-desktop-package.cjs` 均检查 `app.asar` 内 `dist/preload.js` 与 `dist/recoveryPreload.js` 仅加载 Electron 沙箱允许模块）和真实打包产物启动冒烟（`desktop/scripts/verify-desktop-launch.cjs`，验证 `server-healthy`、`renderer-ready`、`main-window-shown`、`app-shell-ready`、`/api/health` 200、零 preload/渲染致命日志，以及二次启动后书稿与偏好保留）。
+- 唯一上传入口 `publish-release` 在全部所需检查成功后，校验双证明 + 构建清单摘要，再上传既有产物与更新元数据；不再次 stage 或 electron-builder 重建。支持通过 `AI_NOVEL_STAGING_PERCENTAGE`（1~100 整数）在上传 `latest*.yml` 时写入灰度比例，并通过 `scripts/desktop-release/rollout-control.cjs` 提升灰度或紧急止血回指上一健康版本。
 - Mac 双架构的 `latest-mac.yml` 在上传前集中合并，避免竞态丢架构。
 
 ## Current Rule
@@ -54,9 +55,16 @@
 
 ### 平台专属保留
 
-- Windows：真实 Prisma 生产 probe（`windows-publish-path-verify`）、PE／布局验证（`verify-desktop-package`）、NSIS／portable 打包与构建期签名。
+- Windows：真实 Prisma 生产 probe（`windows-publish-path-verify`）、`desktop/tests/*.test.cjs` 契约单测、PE／布局与沙箱 preload 验证（`verify-desktop-package`）、真实打包启动冒烟（`verify-desktop-launch --platform win-x64`）、NSIS／portable 打包与构建期签名。
 - 已在 Ubuntu `test:all`／`test:quality` 覆盖的迁移与 quality 门禁不在 Windows 发布路径重复执行。
-- macOS／Linux：本平台打包契约与原生构建检查保留在对应 `build-*` job。
+- macOS／Linux：本平台打包契约、原生构建检查与真实启动冒烟（macOS `arm64` 原生 runner、Linux `xvfb-run`）保留在对应 `build-*` 与 `pack-*` job。
+- 启动自救与更新通道契约：
+  - `resolveDesktopUpdateChannel()`（`desktop/src/runtime/paths.ts`）优先读取 `AI_NOVEL_UPDATE_CHANNEL`，其次读取打包进 `resources/app-update.yml` 的 `channel`/`releaseType`，最后才回退 `beta`，避免正式安装包把 `allowPrerelease` 误设为 `true`。
+  - 自动更新检查在启动阶段独立调度，不再依赖主界面 `appShellReady`。
+  - 主进程同时监听 `preload-error`、`did-fail-load`、`render-process-gone` 并启用启动看门狗超时（默认 25s，`AI_NOVEL_STARTUP_TIMEOUT_MS` 可调）；任一触发均关闭 splash、隐藏异常主窗口并弹出独立沙箱原生恢复窗口（`desktop/src/recoveryPreload.ts` + `desktop/src/runtime/startupRecovery.ts`），支持一键检查/下载修复版、每 3 分钟自动重试、Mac/便携版直达官方下载页、打开数据目录与导出诊断日志。
+- 分批推送与紧急止血：
+  - 发布时可配置仓库变量 `AI_NOVEL_STAGING_PERCENTAGE`（如 `15`）先小流量推送自动更新，确认稳定后执行 `pnpm run release:desktop:rollout -- --action promote --tag vX.Y.Z --percentage 100` 放量。
+  - 若线上版本出现启动阻断，执行 `pnpm run release:desktop:rollout -- --action halt --bad-tag vX.Y.Z --fallback-tag vX.Y.W`（可先加 `--dry-run` 预览），将故障版降为 prerelease 并恢复上一健康版本为 `Latest`。
 - macOS 代码签名与封签守卫：`desktop/electron-builder.config.cjs` 在未提供 Apple Developer ID 证书（`CSC_LINK` / `MAC_CSC_LINK`）时必须显式设置 `mac.identity: "-"`、`hardenedRuntime: false`、`timestamp: "none"`，不得改回 `identity: null`；否则产物缺少 `Contents/_CodeSignature/CodeResources` 完整封签，仅剩编译期 `linker-signed` 半签名，会在 Apple Silicon（arm64）上触发「已损坏」或直接 `SIGKILL`。`build-mac` 与 `verify-mac-package` 在打包后、写 `build-manifest.json` 之前必须运行 `desktop/scripts/packaging/verify-mac-signature.cjs`，校验 `CodeResources` 非空、`codesign --verify --deep --strict` 通过，并显式拒绝 `linker-signed` 与 `Sealed Resources=none`。
 - Linux AppImage：Sharp 的 `.node` 和同架构 `libvips-cpp.so.*` 必须按原有相邻依赖结构部署在 `app.asar.unpacked`。ELF loader 按 Sharp 的相对 RPATH 从磁盘加载共享库，无法读取 ASAR 内的文件。`afterPack` 必须校验两者的磁盘路径和 ELF 架构，不能只看归档文件清单。
 
@@ -101,8 +109,14 @@ Windows 的 `.cmd` 批处理入口不能通过 `spawnSync(..., { shell: false })
 - `.github/workflows/windows-publish-path-verify.yml`
 - `desktop/electron-builder.config.cjs`
 - `desktop/scripts/packaging/verify-mac-signature.cjs`
+- `desktop/scripts/packaging/verify-preload-sandbox.cjs`
+- `desktop/scripts/verify-desktop-launch.cjs`
+- `desktop/src/recoveryPreload.ts`
+- `desktop/src/runtime/startupRecovery.ts`
 - `scripts/desktop-release/guard.cjs`
 - `scripts/desktop-release/run.cjs`
+- `scripts/desktop-release/reuse-verified-checks.cjs`
+- `scripts/desktop-release/rollout-control.cjs`
 - `scripts/desktop-release/verify-proof.cjs`
 - `scripts/desktop-release/write-build-manifest.cjs`
 - `scripts/desktop-release/verify-pack-artifacts.cjs`

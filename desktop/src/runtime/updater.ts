@@ -4,8 +4,22 @@ import { autoUpdater } from "electron-updater";
 import { appendDesktopLog, logDesktopError } from "./logging";
 import { createUpdaterSnapshot, desktopUpdaterStore } from "./state";
 
+const DEFAULT_GITHUB_OWNER = "ExplosiveCoderflome";
+const DEFAULT_GITHUB_REPO = "AI-Novel-Writing-Assistant";
+
+export interface ManualUpdateProbeResult {
+  status: "available" | "not-available" | "error";
+  currentVersion: string;
+  availableVersion: string | null;
+  downloadUrl: string;
+  releaseUrl: string;
+  errorMessage?: string;
+}
+
 export interface DesktopUpdaterController {
   checkForUpdates: () => Promise<void>;
+  downloadUpdate: () => Promise<void>;
+  probeManualUpdate: () => Promise<ManualUpdateProbeResult>;
   quitAndInstall: () => void;
   scheduleInitialCheck: (delayMs?: number) => void;
 }
@@ -15,6 +29,180 @@ interface DesktopUpdaterOptions {
   updateChannel: string;
   isPackaged: boolean;
   isPortable: boolean;
+  githubOwner?: string;
+  githubRepo?: string;
+}
+
+interface GithubReleaseAsset {
+  name?: string;
+  browser_download_url?: string;
+}
+
+interface GithubReleasePayload {
+  tag_name?: string;
+  html_url?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+  assets?: GithubReleaseAsset[];
+}
+
+function parseSemver(raw: string): [number, number, number, string] | null {
+  const cleaned = raw.trim().replace(/^v/i, "");
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(cleaned);
+  if (!match) {
+    return null;
+  }
+  return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] || ""];
+}
+
+export function compareSemver(left: string, right: string): number {
+  const parsedLeft = parseSemver(left);
+  const parsedRight = parseSemver(right);
+  if (!parsedLeft || !parsedRight) {
+    return left.localeCompare(right);
+  }
+  for (let index = 0; index < 3; index += 1) {
+    if (parsedLeft[index] !== parsedRight[index]) {
+      return parsedLeft[index] > parsedRight[index] ? 1 : -1;
+    }
+  }
+  if (parsedLeft[3] === parsedRight[3]) {
+    return 0;
+  }
+  if (!parsedLeft[3]) return 1;
+  if (!parsedRight[3]) return -1;
+  return parsedLeft[3].localeCompare(parsedRight[3]);
+}
+
+export function buildGithubReleasesUrl(owner = DEFAULT_GITHUB_OWNER, repo = DEFAULT_GITHUB_REPO): string {
+  return `https://github.com/${owner}/${repo}/releases/latest`;
+}
+
+export function pickPlatformReleaseAsset(
+  assets: readonly GithubReleaseAsset[],
+  options: { platform: string; arch: string; isPortable: boolean },
+): string | null {
+  const names = assets.filter((asset) => typeof asset.name === "string" && typeof asset.browser_download_url === "string");
+  const findByPattern = (pattern: RegExp): string | null => {
+    const matched = names.find((asset) => pattern.test(asset.name!));
+    return matched?.browser_download_url ?? null;
+  };
+
+  if (options.platform === "win32") {
+    if (options.isPortable) {
+      return findByPattern(/-portable-x64\.exe$/i) ?? findByPattern(/-setup-x64\.exe$/i);
+    }
+    return findByPattern(/-setup-x64\.exe$/i) ?? findByPattern(/\.exe$/i);
+  }
+  if (options.platform === "darwin") {
+    const archSuffix = options.arch === "arm64" ? "arm64" : "x64";
+    return findByPattern(new RegExp(`-mac-${archSuffix}\\.dmg$`, "i")) ?? findByPattern(/\.dmg$/i);
+  }
+  if (options.platform === "linux") {
+    return findByPattern(/\.AppImage$/i);
+  }
+  return null;
+}
+
+export async function probeGithubReleaseUpdate(options: {
+  currentVersion: string;
+  updateChannel: string;
+  isPortable: boolean;
+  githubOwner?: string;
+  githubRepo?: string;
+  platform?: string;
+  arch?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<ManualUpdateProbeResult> {
+  const owner = options.githubOwner?.trim() || DEFAULT_GITHUB_OWNER;
+  const repo = options.githubRepo?.trim() || DEFAULT_GITHUB_REPO;
+  const fallbackReleaseUrl = buildGithubReleasesUrl(owner, repo);
+  const fetchFn = options.fetchImpl ?? globalThis.fetch;
+  const allowPrerelease = options.updateChannel === "beta";
+  const apiUrl = allowPrerelease
+    ? `https://api.github.com/repos/${owner}/${repo}/releases?per_page=8`
+    : `https://api.github.com/repos/${owner}/${repo}/releases/latest`;
+
+  try {
+    const response = await fetchFn(apiUrl, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "Biz-Novel-Studio-Desktop-Recovery",
+      },
+      signal: typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+        ? AbortSignal.timeout(10_000)
+        : undefined,
+    });
+    if (!response.ok) {
+      return {
+        status: "error",
+        currentVersion: options.currentVersion,
+        availableVersion: null,
+        downloadUrl: fallbackReleaseUrl,
+        releaseUrl: fallbackReleaseUrl,
+        errorMessage: `HTTP ${response.status}`,
+      };
+    }
+
+    const payload: unknown = await response.json();
+    const candidates: GithubReleasePayload[] = Array.isArray(payload)
+      ? (payload as GithubReleasePayload[]).filter((item) => item && !item.draft && (allowPrerelease || !item.prerelease))
+      : payload && typeof payload === "object"
+        ? [payload as GithubReleasePayload]
+        : [];
+
+    let bestRelease: GithubReleasePayload | null = null;
+    let bestVersion: string | null = null;
+    for (const candidate of candidates) {
+      const rawTag = typeof candidate.tag_name === "string" ? candidate.tag_name.trim() : "";
+      if (!rawTag || !parseSemver(rawTag)) {
+        continue;
+      }
+      const normalized = rawTag.replace(/^v/i, "");
+      if (!bestVersion || compareSemver(normalized, bestVersion) > 0) {
+        bestVersion = normalized;
+        bestRelease = candidate;
+      }
+    }
+
+    if (!bestRelease || !bestVersion || compareSemver(bestVersion, options.currentVersion) <= 0) {
+      return {
+        status: "not-available",
+        currentVersion: options.currentVersion,
+        availableVersion: null,
+        downloadUrl: fallbackReleaseUrl,
+        releaseUrl: fallbackReleaseUrl,
+      };
+    }
+
+    const releaseUrl = typeof bestRelease.html_url === "string" && bestRelease.html_url.startsWith("https://github.com/")
+      ? bestRelease.html_url
+      : fallbackReleaseUrl;
+    const assetUrl = Array.isArray(bestRelease.assets)
+      ? pickPlatformReleaseAsset(bestRelease.assets, {
+        platform: options.platform ?? process.platform,
+        arch: options.arch ?? process.arch,
+        isPortable: options.isPortable,
+      })
+      : null;
+
+    return {
+      status: "available",
+      currentVersion: options.currentVersion,
+      availableVersion: bestVersion,
+      downloadUrl: assetUrl ?? releaseUrl,
+      releaseUrl,
+    };
+  } catch (error) {
+    return {
+      status: "error",
+      currentVersion: options.currentVersion,
+      availableVersion: null,
+      downloadUrl: fallbackReleaseUrl,
+      releaseUrl: fallbackReleaseUrl,
+      errorMessage: error instanceof Error ? error.message : String(error),
+    };
+  }
 }
 
 function markUpdaterSnapshot(snapshot: ReturnType<typeof createUpdaterSnapshot>): void {
@@ -51,6 +239,14 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
         ? "此安装包未配置版本更新通道。"
         : "桌面版更新已被运行环境关闭。";
 
+  const probeManualUpdate = () => probeGithubReleaseUpdate({
+    currentVersion: options.currentVersion,
+    updateChannel: options.updateChannel,
+    isPortable: options.isPortable,
+    githubOwner: options.githubOwner,
+    githubRepo: options.githubRepo,
+  });
+
   markUpdaterSnapshot(createUpdaterSnapshot({
     status: supported && hasFeedConfig ? "idle" : "disabled",
     message: supported
@@ -75,6 +271,10 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
       async checkForUpdates() {
         return undefined;
       },
+      async downloadUpdate() {
+        return undefined;
+      },
+      probeManualUpdate,
       quitAndInstall() {
         return undefined;
       },
@@ -168,6 +368,31 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
     }));
   });
 
+  const downloadUpdate = async (): Promise<void> => {
+    const snapshot = desktopUpdaterStore.getSnapshot();
+    if (snapshot.status === "downloading" || snapshot.status === "downloaded") {
+      return;
+    }
+    if (snapshot.status !== "update-available") {
+      await autoUpdater.checkForUpdates();
+    }
+    const afterCheck = desktopUpdaterStore.getSnapshot();
+    if (afterCheck.status !== "update-available") {
+      return;
+    }
+    appendDesktopLog("desktop.updater", `Downloading approved update ${afterCheck.availableVersion ?? "unknown"}.`);
+    markUpdaterSnapshot(createUpdaterSnapshot({
+      ...afterCheck,
+      status: "downloading",
+      message: "正在下载桌面版更新。",
+      canInstall: false,
+      progressPercent: 0,
+      bytesPerSecond: null,
+      lastCheckedAt: new Date().toISOString(),
+    }));
+    await autoUpdater.downloadUpdate();
+  };
+
   const checkForUpdates = async (): Promise<void> => {
     try {
       const snapshot = desktopUpdaterStore.getSnapshot();
@@ -176,17 +401,7 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
       }
 
       if (snapshot.status === "update-available") {
-        appendDesktopLog("desktop.updater", `Downloading approved update ${snapshot.availableVersion ?? "unknown"}.`);
-        markUpdaterSnapshot(createUpdaterSnapshot({
-          ...snapshot,
-          status: "downloading",
-          message: "正在下载桌面版更新。",
-          canInstall: false,
-          progressPercent: 0,
-          bytesPerSecond: null,
-          lastCheckedAt: new Date().toISOString(),
-        }));
-        await autoUpdater.downloadUpdate();
+        await downloadUpdate();
         return;
       }
 
@@ -208,6 +423,8 @@ export function initializeDesktopUpdater(options: DesktopUpdaterOptions): Deskto
 
   return {
     checkForUpdates,
+    downloadUpdate,
+    probeManualUpdate,
     quitAndInstall() {
       appendDesktopLog("desktop.updater", "Restarting app to apply downloaded update.");
       autoUpdater.quitAndInstall(false, true);
