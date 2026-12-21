@@ -57,13 +57,13 @@
 
 - Windows：真实 Prisma 生产 probe（`windows-publish-path-verify`）、`desktop/tests/*.test.cjs` 契约单测、PE／布局与沙箱 preload 验证（`verify-desktop-package`）、真实打包启动冒烟（`verify-desktop-launch --platform win-x64`）、NSIS／portable 打包与构建期签名。
 - 已在 Ubuntu `test:all`／`test:quality` 覆盖的迁移与 quality 门禁不在 Windows 发布路径重复执行。
-- macOS／Linux：本平台打包契约、原生构建检查与真实启动冒烟（macOS 双架构分别启动、Linux `xvfb-run`）保留在对应 `build-*` 与 `pack-*` job。
+- macOS／Linux：本平台打包契约、原生构建检查与真实启动冒烟（macOS 双架构分别在原生机器启动，避免把 Rosetta 首次转译时间计入后端启动、Linux `xvfb-run`）保留在对应 `build-*` 与 `pack-*` job。
 - 启动自救与更新通道契约：
   - `resolveDesktopUpdateChannel()`（`desktop/src/runtime/paths.ts`）优先读取 `AI_NOVEL_UPDATE_CHANNEL`，其次读取打包进 `resources/app-update.yml` 的 `channel`/`releaseType`，最后才回退 `beta`，避免正式安装包把 `allowPrerelease` 误设为 `true`。
   - 自动更新检查在启动阶段独立调度，不再依赖主界面 `appShellReady`。
   - 主进程同时监听 `preload-error`、`did-fail-load`、`render-process-gone` 并启用启动看门狗超时（默认 60s，覆盖后端 45s 健康等待，`AI_NOVEL_STARTUP_TIMEOUT_MS` 可调）；任一触发均关闭 splash、隐藏异常主窗口并弹出独立沙箱恢复窗口（`desktop/src/recoveryPreload.ts` + `desktop/src/runtime/startupRecovery.ts`），支持一键检查/下载修复版、每 3 分钟自动重试、Mac/便携版直达官方下载页、打开数据目录与导出诊断日志。
   - 退出应用后可用 `--startup-recovery` 直接打开恢复页，跳过主工作区、本地服务和数据导入。启动检查与恢复轮询只查询，用户确认后才下载。超时后主界面就绪则收起恢复窗并取消安装意图。恢复页自身加载失败或 10 秒内未完成通信时，改用系统对话框提供官方下载与数据、日志目录。
-  - Windows 临时 runner 用固定摘要的健康版 v0.9.4 实装，跳过 v0.9.5，再覆盖安装候选包。旧版本只缺少 `app-shell-ready` 记录，候选包每次都要重新验证四个信号和健康接口。隔离目录中核对章节正文、角色、偏好和续写。更换基线时同时核对版本、摘要和启动契约。Linux 使用实际配置的程序名，保留 Chromium 沙箱和生产启动时限。
+  - Windows Server 2022 临时 runner 用全机模式和固定摘要的健康版 v0.9.4 实装，跳过 v0.9.5，再覆盖安装候选包。旧版本只缺少 `app-shell-ready` 记录，候选包每次都要重新验证四个信号和健康接口。隔离目录中核对章节正文、角色、偏好和续写。更换基线时同时核对版本、摘要和启动契约。Linux 使用实际配置的程序名，保留 Chromium 沙箱和生产启动时限。
   - 仅复用同仓库 `beta` 手动预检的成功结果，精确匹配工作流、提交、版本、运行次数及 6 小时时限。复用后快速检查失败必须阻断。
 - 分批推送与紧急止血：
   - 发布时可配置仓库变量 `AI_NOVEL_STAGING_PERCENTAGE`（如 `15`）先小流量推送自动更新，确认稳定后执行 `pnpm run release:desktop:rollout -- --action promote --tag vX.Y.Z --percentage 100` 放量。

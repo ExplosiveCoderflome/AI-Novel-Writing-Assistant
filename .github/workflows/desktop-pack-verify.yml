@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   pack-windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 60
     permissions:
       contents: read
@@ -83,7 +83,7 @@ jobs:
           if-no-files-found: error
 
   pack-mac:
-    runs-on: macos-latest
+    runs-on: ${{ matrix.arch == 'x64' && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 60
     permissions:
       contents: read

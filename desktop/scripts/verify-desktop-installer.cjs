@@ -7,13 +7,13 @@ const { waitForHealthyLaunch, seedManuscriptSentinel, verifyManuscriptSentinel }
 const repoRoot = path.resolve(__dirname, "..", "..");
 const distDir = path.join(repoRoot, "desktop", "build", "dist");
 const smokeRoot = path.join(process.env.RUNNER_TEMP || require("node:os").tmpdir(), "anw-installer-smoke");
-const installDir = path.join(process.env.LOCALAPPDATA || smokeRoot, "Programs", "BizNovelSmoke");
+const installDir = path.join(smokeRoot, "install");
 const dataDir = path.join(smokeRoot, "data");
 const markerFile = path.join(dataDir, "retained-marker.txt");
 const expectedExeName = "Biz Novel Studio.exe";
-const desktopShortcutDir = path.join(process.env.USERPROFILE || "", "Desktop");
+const desktopShortcutDir = path.join(process.env.PUBLIC || "", "Desktop");
 const startMenuProgramsDir = path.join(
-  process.env.APPDATA || "",
+  process.env.ProgramData || "",
   "Microsoft",
   "Windows",
   "Start Menu",
@@ -79,7 +79,7 @@ function findShortcut(directory, nameFragment) {
 
 async function installSilently(installerPath) {
   // NSIS must see the previous installation and perform the upgrade itself.
-  await runWindowsProcessAndWait(installerPath, ["/S", "/currentuser", `/D=${installDir}`], {
+  await runWindowsProcessAndWait(installerPath, ["/S", "/allusers", `/D=${installDir}`], {
     cwd: smokeRoot,
     env: { ...process.env, AI_NOVEL_APP_DATA_DIR: dataDir, AI_NOVEL_DESKTOP_DISABLE_UPDATER: "true" },
   });

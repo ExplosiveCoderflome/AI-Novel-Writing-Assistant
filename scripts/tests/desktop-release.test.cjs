@@ -12,7 +12,7 @@ const {
 const { resolvePublishMode, normalizeBuildEnvironment } = require("../../desktop/scripts/run-electron-builder.cjs");
 const { mergeMacLatestYml, collectUploadPlan, uploadAssets } = require("../desktop-release/publish-artifacts.cjs");
 const { evaluatePreflightCandidate } = require("../desktop-release/reuse-verified-checks.cjs");
-const { applyStagingPercentageToYaml, parseStagingPercentage, planRolloutAction } = require("../desktop-release/rollout-control.cjs");
+const { applyStagingPercentageToYaml, parseStagingPercentage, planRolloutAction, executePromote, executeHalt } = require("../desktop-release/rollout-control.cjs");
 
 function fixture(t, version = "1.2.3") {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "anw-release-guard-test-"));
@@ -680,4 +680,37 @@ test("staged rollout metadata injection and emergency halt controls validate inp
   assert.deepEqual(haltPlan.commands[0], ["gh", "release", "edit", "v0.9.5", "--prerelease", "--latest=false"]);
   assert.deepEqual(haltPlan.commands[1], ["gh", "release", "edit", "v0.9.4", "--prerelease=false", "--latest"]);
   assert.throws(() => planRolloutAction({ action: "halt", badTag: "v0.9.5", fallbackTag: "v0.9.5" }), /different releases/);
+});
+
+
+test("rollout refuses incomplete releases, validates all metadata first and restores failed uploads", t => {
+  const root = fixture(t);
+  const buildsRoot = writeFakeBuildTree(root);
+  const manifests = assertAllBuildManifests(root, ci, "tested-head", "1.2.3", buildsRoot);
+  const files = collectUploadPlan(buildsRoot, manifests, { stagingPercentage: 15 });
+  const stable = {
+    tagName: "v1.2.3", isDraft: false, isPrerelease: false,
+    assets: files.map(file => ({ name: file.name, state: "uploaded", size: fs.statSync(file.source).size, digest: `sha256:${file.sha256}` })),
+  };
+  const promote = planRolloutAction({ action: "promote", tag: "v1.2.3", percentage: 50 });
+  const halt = planRolloutAction({ action: "halt", badTag: "v1.2.4", fallbackTag: "v1.2.3" });
+  const invalid = () => JSON.stringify({ ...stable, assets: stable.assets.slice(1) });
+  assert.throws(() => executeHalt(halt, invalid), /incomplete/);
+  assert.throws(() => executePromote(promote, invalid), /incomplete/);
+  assert.throws(() => executeHalt(halt, () => JSON.stringify({ ...stable, isPrerelease: true })), /stable release/);
+  const writes = [];
+  const fake = args => {
+    if (args[1] === "view") return JSON.stringify(stable);
+    if (args[1] === "download") return fs.copyFileSync(files.find(item => item.name === args[4]).source, path.join(args[6], args[4]));
+    assert.equal(args[1], "upload");
+    writes.push([path.basename(args[3]), fs.readFileSync(args[3], "utf8").includes("stagingPercentage: 50")]);
+    if (writes.length === 2) throw Error("upload failed");
+  };
+  assert.throws(() => executePromote(promote, args => {
+    if (args[4] === "latest-linux.yml") throw Error("missing download");
+    return fake(args);
+  }), /missing download/);
+  assert.equal(writes.length, 0);
+  assert.throws(() => executePromote(promote, fake), /upload failed/);
+  assert.deepEqual(writes, [["latest.yml", true], ["latest-mac.yml", true], ["latest-mac.yml", false], ["latest.yml", false]]);
 });

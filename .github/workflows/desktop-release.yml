@@ -45,7 +45,7 @@ jobs:
 
   build-windows:
     if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-') }}
-    runs-on: windows-latest
+    runs-on: windows-2022
     permissions:
       contents: read
     env:
@@ -102,7 +102,7 @@ jobs:
 
   build-mac:
     if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-') }}
-    runs-on: macos-latest
+    runs-on: ${{ matrix.arch == 'x64' && 'macos-26-intel' || 'macos-latest' }}
     permissions:
       contents: read
     strategy:

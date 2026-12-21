@@ -12,6 +12,8 @@ const { execFileSync } = require("node:child_process");
 const { createRequire } = require("node:module");
 const { parseArgs } = require("node:util");
 
+const { platformBuildRequirements, sha2File } = require("./guard.cjs");
+
 const repoRoot = path.resolve(__dirname, "../..");
 const UPDATE_METADATA_FILES = ["latest.yml", "latest-mac.yml", "latest-linux.yml"];
 
@@ -76,6 +78,9 @@ function planRolloutAction(options) {
     if (badTag === fallbackTag) {
       throw new Error("--bad-tag and --fallback-tag must be different releases.");
     }
+    if (fallbackTag.localeCompare(badTag, "en", { numeric: true }) >= 0) {
+      throw new Error("Fallback must be an earlier stable release.");
+    }
     return {
       action: "halt",
       badTag,
@@ -90,53 +95,105 @@ function planRolloutAction(options) {
   throw new Error(`Unsupported rollout action "${String(options.action)}". Expected "promote" or "halt".`);
 }
 
-function executePromote(plan) {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "anw-rollout-promote-"));
+function github(args) {
+  return execFileSync("gh", args, { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+}
+
+function readStableRelease(tag, execute, latest = false) {
+  const release = JSON.parse(execute(["release", "view", ...(latest ? [] : [tag]), "--json", "tagName,isDraft,isPrerelease,assets"]));
+  if (release.tagName !== tag || release.isDraft !== false || release.isPrerelease !== false) {
+    throw new Error(`Expected ${latest ? "current Latest" : "stable release"} ${tag}.`);
+  }
+  return release;
+}
+
+function verifyReleaseMetadata(tag, directory, execute, latest = false) {
+  const release = readStableRelease(tag, execute, latest);
+  const assets = new Map(release.assets.map(asset => [asset.name, asset]));
+  const prefix = `Biz-Novel-Studio-${tag.slice(1)}`;
+  const required = Object.values(platformBuildRequirements);
+  for (const name of [...UPDATE_METADATA_FILES, ...required.flatMap(item => item.requiredSuffixes.map(suffix => prefix + suffix))]) {
+    const asset = assets.get(name);
+    if (asset?.state !== "uploaded" || !(asset.size > 0) || !/^sha256:[a-f0-9]{64}$/.test(asset.digest)) {
+      throw new Error(`Missing or incomplete asset ${name} on ${tag}.`);
+    }
+  }
+  for (const name of UPDATE_METADATA_FILES) {
+    execute(["release", "download", tag, "--pattern", name, "--dir", directory]);
+    const file = path.join(directory, name);
+    const doc = loadYaml().load(fs.readFileSync(file, "utf8"));
+    const packages = required.filter(item => item.updateFile === name).map(item => prefix + item.requiredSuffixes[0]);
+    if (`sha256:${sha2File(file, "sha256")}` !== assets.get(name).digest || doc?.version !== tag.slice(1)
+      || !Array.isArray(doc.files) || !packages.includes(doc.path) || !doc.sha512
+      || doc.files.find(entry => entry.url === doc.path)?.sha512 !== doc.sha512
+      || !packages.every(pkg => doc.files.some(entry => entry.url === pkg))
+      || !doc.files.every(entry => packages.includes(entry.url) && entry.size === assets.get(entry.url).size
+        && typeof entry.sha512 === "string" && Buffer.from(entry.sha512, "base64").length === 64)) {
+      throw new Error(`Invalid update metadata ${name} on ${tag}.`);
+    }
+  }
+  return assets;
+}
+
+function executePromote(plan, execute = github) {
+  const original = fs.mkdtempSync(path.join(os.tmpdir(), "anw-rollout-"));
+  const staged = path.join(original, "staged");
+  fs.mkdirSync(staged);
+  const attempted = [];
+  let keepBackup = false;
   try {
-    let updatedCount = 0;
-    for (const fileName of plan.metadataFiles) {
-      if (plan.dryRun) {
-        console.log(`[desktop-rollout] dry-run: would update ${fileName} on ${plan.tag} to stagingPercentage=${plan.percentage}`);
-        continue;
+    const assets = verifyReleaseMetadata(plan.tag, original, execute, true);
+    for (const name of plan.metadataFiles) {
+      const input = fs.readFileSync(path.join(original, name), "utf8");
+      const current = parseStagingPercentage(loadYaml().load(input).stagingPercentage) ?? 100;
+      if (plan.percentage < current) throw new Error(`Cannot promote ${name} from ${current}% to ${plan.percentage}%.`);
+      fs.writeFileSync(path.join(staged, name), applyStagingPercentageToYaml(input, plan.percentage));
+    }
+    if (!plan.dryRun) {
+      const current = readStableRelease(plan.tag, execute, true);
+      if (plan.metadataFiles.some(name => current.assets.find(asset => asset.name === name)?.digest !== assets.get(name).digest)) {
+        throw new Error("Release changed during validation. Check it again before promoting.");
       }
+      for (const name of plan.metadataFiles) {
+        attempted.push(name);
+        execute(["release", "upload", plan.tag, path.join(staged, name), "--clobber"]);
+      }
+      const updated = readStableRelease(plan.tag, execute, true);
+      for (const name of plan.metadataFiles) {
+        if (updated.assets.find(asset => asset.name === name)?.digest !== `sha256:${sha2File(path.join(staged, name), "sha256")}`) {
+          throw new Error(`Failed to verify updated ${name}.`);
+        }
+      }
+    }
+    console.log(`[desktop-rollout] ${plan.dryRun ? "dry-run verified" : "updated"} ${plan.tag} (${plan.percentage}%).`);
+  } catch (error) {
+    for (const name of attempted.reverse()) {
       try {
-        execFileSync("gh", ["release", "download", plan.tag, "--pattern", fileName, "--dir", tempDir, "--clobber"], {
-          cwd: repoRoot,
-          stdio: ["ignore", "pipe", "pipe"],
-        });
-      } catch {
-        continue;
+        execute(["release", "upload", plan.tag, path.join(original, name), "--clobber"]);
+      } catch (restoreError) {
+        keepBackup = true;
+        console.error(`Failed to restore ${name}. Original metadata retained at ${original}`, restoreError);
       }
-      const target = path.join(tempDir, fileName);
-      if (!fs.existsSync(target)) {
-        continue;
-      }
-      const updated = applyStagingPercentageToYaml(fs.readFileSync(target, "utf8"), plan.percentage);
-      fs.writeFileSync(target, updated, "utf8");
-      execFileSync("gh", ["release", "upload", plan.tag, `${target}#${fileName}`, "--clobber"], {
-        cwd: repoRoot,
-        stdio: "inherit",
-      });
-      updatedCount += 1;
     }
-    if (!plan.dryRun && updatedCount === 0) {
-      throw new Error(`No latest*.yml update metadata assets were found on release ${plan.tag}.`);
-    }
-    console.log(`[desktop-rollout] ${plan.dryRun ? "dry-run planned" : `updated ${updatedCount} metadata files for`} ${plan.tag} (${plan.percentage}%).`);
+    throw error;
   } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
+    if (!keepBackup) fs.rmSync(original, { recursive: true, force: true });
   }
 }
 
-function executeHalt(plan) {
-  for (const [cmd, ...args] of plan.commands) {
-    if (plan.dryRun) {
-      console.log(`[desktop-rollout] dry-run: ${cmd} ${args.join(" ")}`);
-      continue;
+function executeHalt(plan, execute = github) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "anw-halt-"));
+  try {
+    verifyReleaseMetadata(plan.fallbackTag, directory, execute);
+    readStableRelease(plan.badTag, execute, true);
+    for (const [cmd, ...args] of plan.commands) {
+      if (plan.dryRun) console.log(`[desktop-rollout] dry-run: ${cmd} ${args.join(" ")}`);
+      else execute(args);
     }
-    execFileSync(cmd, args, { cwd: repoRoot, stdio: "inherit" });
+    if (!plan.dryRun) readStableRelease(plan.fallbackTag, execute, true);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
   }
-  console.log(`[desktop-rollout] ${plan.dryRun ? "dry-run planned" : "completed"} emergency halt: demoted ${plan.badTag}, restored ${plan.fallbackTag} as Latest.`);
 }
 
 function parseCli(argv) {
@@ -176,6 +233,8 @@ module.exports = {
   parseStagingPercentage,
   applyStagingPercentageToYaml,
   planRolloutAction,
+  executePromote,
+  executeHalt,
   parseCli,
 };
 
