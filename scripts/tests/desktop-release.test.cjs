@@ -729,6 +729,7 @@ test("candidate requires every isolated suite receipt for this exact revision an
   const root = fixture(t);
   const env = { ...ci, GITHUB_SHA: "tested-head" };
   const verify = () => validateReceipts(root, env, env.GITHUB_SHA, "1.2.3");
+  assert.deepEqual(suites.client, [["--filter", "@ai-novel/server", "build"], ["--filter", "@ai-novel/client", "test"]]);
   for (const group of Object.keys(suites)) {
     assert.throws(verify);
     const result = receipt(group, env, env.GITHUB_SHA, "1.2.3");

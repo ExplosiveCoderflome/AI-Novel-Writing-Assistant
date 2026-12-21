@@ -11,7 +11,8 @@ const platforms = Object.keys(platformBuildRequirements);
 const suites = {
   fast: [['--filter', '@ai-novel/server', 'test']],
   integration: [['--filter', '@ai-novel/server', 'test:integration']],
-  client: [['--filter', '@ai-novel/client', 'test']],
+  // Director and workflow rendering tests consume the compiled server projections.
+  client: [['--filter', '@ai-novel/server', 'build'], ['--filter', '@ai-novel/client', 'test']],
   quality: [['--filter', '@ai-novel/server', 'build'], ['--filter', '@ai-novel/server', 'test:quality']],
   desktop: [['--filter', '@ai-novel/desktop', 'build'], ['test:release-guards']],
 };
