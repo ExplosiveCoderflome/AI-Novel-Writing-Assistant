@@ -17,6 +17,7 @@ import {
   type AutoDirectorFollowUpSection,
 } from "@ai-novel/shared/types/autoDirectorValidation";
 import type { NovelWorkflowCheckpoint } from "@ai-novel/shared/types/novelWorkflow";
+import { shouldOfferOpeningRetry } from "../novelWorkflowTaskSummary";
 import type { TaskStatus } from "@ai-novel/shared/types/task";
 import { readDirectorReplacementTaskId, readDirectorTaskState, toDirectorTaskDataView } from "../../novel/director/state/DirectorStateReader";
 import {
@@ -319,7 +320,7 @@ export function projectFollowUpItem(
     replacementTaskId,
     validationResult,
   });
-  const openingRetry = row.directorVersion === "v2" && !row.novelId && row.status !== "cancelled" && row.status !== "succeeded"
+  const openingRetry = shouldOfferOpeningRetry(row)
     && (resolved.reason === "manual_recovery_required" || resolved.reason === "runtime_failed");
   const batchActionCodes = openingRetry ? [] : filterBatchActionCodes(section, resolved);
 

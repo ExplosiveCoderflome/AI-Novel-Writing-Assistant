@@ -24,7 +24,8 @@ test("book setup and follow-up share the model picker and isolate generic workfl
   assert.match(stage, /controller.needsOpeningRetry[\s\S]*?<OpeningRetryPanel/);
   assert.match(stage, /onConfirmAndContinue=\{controller.isV2Opening \? undefined/);
   assert.match(controller, /if \(!taskId \|\| isV2Opening\)[\s\S]*?return continueNovelWorkflow/);
-  assert.doesNotMatch(controller, /retryOriginalDirectorOpening/);
+  assert.match(controller, /needsOpeningRetry = isV2Opening && directorTask\?\.meta\?\.openingRetry === true/);
+  assert.doesNotMatch(controller, /pendingManualRecovery|retryOriginalDirectorOpening/);
   assert.match(detail, /detail.openingRetry && detail.directorTaskId === selectedItem.directorTaskId[\s\S]*?<OpeningRetryPanel/);
 });
 

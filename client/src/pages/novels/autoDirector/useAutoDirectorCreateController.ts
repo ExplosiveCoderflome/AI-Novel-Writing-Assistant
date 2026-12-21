@@ -367,8 +367,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
   );
   const hasActiveDirectorTask = Boolean(directorTask && ACTIVE_DIRECTOR_TASK_STATUSES.has(directorTask.status));
   const isV2Opening = usesOpeningRetry(directorTask, directorVersion);
-  const needsOpeningRetry = Boolean(isV2Opening && directorTask && directorTask.status !== "cancelled"
-    && (directorTask.status === "failed" || directorTask.pendingManualRecovery));
+  const needsOpeningRetry = isV2Opening && directorTask?.meta?.openingRetry === true;
 
   useEffect(() => {
     if (!directorTask) {

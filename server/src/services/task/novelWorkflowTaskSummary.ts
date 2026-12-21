@@ -6,6 +6,20 @@ import { buildWorkflowExplainability, buildWorkflowResumeAction } from "./novelW
 import type { DirectorWorkflowSeedPayload } from "../novel/director/runtime/novelDirectorHelpers";
 import { parseSeedPayload } from "../novel/workflow/novelWorkflow.shared";
 
+/** Only the server decides when to offer the pre-book model picker. */
+export function shouldOfferOpeningRetry(row: {
+  lane: string;
+  directorVersion?: string | null;
+  novelId: string | null;
+  cancelRequestedAt?: Date | null;
+  status: string;
+  pendingManualRecovery?: boolean | null;
+}): boolean {
+  return row.lane === "auto_director" && row.directorVersion === "v2" && !row.novelId
+    && !row.cancelRequestedAt && row.status !== "cancelled" && row.status !== "succeeded"
+    && (row.status === "failed" || row.pendingManualRecovery === true);
+}
+
 export function buildNovelWorkflowNextActionLabel(
   status: TaskStatus,
   checkpointType: NovelWorkflowCheckpoint | null,

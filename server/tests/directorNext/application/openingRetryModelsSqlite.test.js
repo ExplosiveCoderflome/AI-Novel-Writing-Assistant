@@ -302,6 +302,26 @@ test("malformed settings reject preview and submission without changing data or 
   }
 });
 
+test("task detail only offers model selection for recoverable V2 openings", async () => {
+  const { NovelWorkflowTaskAdapter } = require("../../../dist/services/task/adapters/NovelWorkflowTaskAdapter");
+  const adapter = new NovelWorkflowTaskAdapter();
+  for (const [key, changes, expected] of [
+    ["paused", { status: "queued" }, true],
+    ["failed", { pendingManualRecovery: false }, true],
+    ["legacy", { directorVersion: "v1" }, false],
+    ["cancelling", { cancelRequestedAt: new Date() }, false],
+    ["cancelled", { status: "cancelled" }, false],
+    ["done", { status: "succeeded" }, false],
+  ]) {
+    const id = "picker-" + key;
+    await seed(id, undefined, undefined, changes);
+    const before = await taskById(id);
+    assert.equal(Boolean((await adapter.detail(id)).meta.openingRetry), expected, key);
+    assert.equal(Boolean((await adapter.detailCompact(id)).meta.openingRetry), expected, key);
+    assert.deepEqual(await taskById(id), before);
+  }
+});
+
 test("follow-up list, counts and detail use only the latest opening lease without mutating it", async () => {
   const svc = new AutoDirectorFollowUpService();
   const before = (await svc.getOverview()).countersByReason.manual_recovery_required;
@@ -324,6 +344,7 @@ test("follow-up list, counts and detail use only the latest opening lease withou
     assert.equal(item.reason, interrupted ? "manual_recovery_required" : "auto_progress_running");
     assert.equal(item.status, detail.task.status);
     assert.equal(item.reasonLabel, detail.reasonLabel);
+    assert.equal(Boolean(detail.task.meta.openingRetry), interrupted);
     assert.equal(Boolean(detail.openingRetry), interrupted);
     assert.equal(Boolean(item.openingRetry), interrupted);
     assert.equal((await svc.getOverview()).countersByReason.manual_recovery_required, before + Number(interrupted));

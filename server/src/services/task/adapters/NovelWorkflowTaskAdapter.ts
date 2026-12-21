@@ -47,7 +47,7 @@ import {
 } from "../taskArchive";
 import { buildNovelWorkflowDetailSteps } from "../novelWorkflowDetailSteps";
 import { buildWorkflowExplainability } from "../novelWorkflowExplainability";
-import { buildNovelWorkflowNextActionLabel } from "../novelWorkflowTaskSummary";
+import { buildNovelWorkflowNextActionLabel, shouldOfferOpeningRetry } from "../novelWorkflowTaskSummary";
 
 function buildOwnerLabel(row: {
   novel?: { title: string } | null;
@@ -513,6 +513,7 @@ export class NovelWorkflowTaskAdapter {
       finishedAt: row.finishedAt?.toISOString() ?? null,
       retryCountLabel: `${row.attemptCount}/${row.maxAttempts}`,
       meta: {
+        ...(shouldOfferOpeningRetry(row) ? { openingRetry: true } : {}),
         directorVersion: row.directorVersion ?? "v1",
         directorEpoch: row.directorEpoch ?? 0,
         lane: row.lane,
