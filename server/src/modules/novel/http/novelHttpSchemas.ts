@@ -254,6 +254,8 @@ export const updateChapterSchema = z.object({
 export const chapterProvenanceSchema = z.object({
   locked: z.boolean(),
   expectedUpdatedAt: z.iso.datetime().optional(),
+  expectedContent: z.string().nullable().optional(),
+  expectedContentHash: z.string().trim().min(8).max(128).nullable().optional(),
 });
 
 export const characterSchema = z.object({

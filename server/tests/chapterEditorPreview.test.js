@@ -711,3 +711,80 @@ test("workspace diagnosis uses the configured writer route without a fixed provi
   assert.deepEqual(workspace.diagnosticCards, []);
   assert.match(workspace.refreshReason, /实时生成/);
 });
+
+test("chapter editor routes map missing resources to 404 and empty rewrite-preview to 400 (#491)", async () => {
+  const { createApp } = require("../dist/app.js");
+  const { DefaultNovelApplicationServices } = require("../dist/services/novel/application/NovelApplicationServices.js");
+  const { AppError } = require("../dist/middleware/errorHandler.js");
+
+  const originalWorkspace = DefaultNovelApplicationServices.prototype.getChapterEditorWorkspace;
+  const originalRewrite = DefaultNovelApplicationServices.prototype.previewChapterRewrite;
+  const originalDelete = DefaultNovelApplicationServices.prototype.deleteChapter;
+
+  DefaultNovelApplicationServices.prototype.getChapterEditorWorkspace = async (novelId, chapterId) => {
+    if (novelId === "missing-novel") {
+      throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
+    }
+    throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
+  };
+  DefaultNovelApplicationServices.prototype.previewChapterRewrite = async (novelId, chapterId, body) => {
+    const editorService = new NovelChapterEditorService({
+      loadContext: async () => createWorkspaceContext({ content: "" }),
+    });
+    return editorService.previewRewrite(novelId, chapterId, body);
+  };
+  DefaultNovelApplicationServices.prototype.deleteChapter = async (_novelId, chapterId) => {
+    if (chapterId === "missing") {
+      throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
+    }
+    throw new AppError("只能移除尚未进入写作或规划流程的空白手动章节。", 409, {
+      uiMessage: { key: "serviceErrors:onlyBlankManualChaptersCanBeRemoved" },
+    });
+  };
+
+  const app = createApp();
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  const { port } = server.address();
+
+  try {
+    const missingNovelRes = await fetch(`http://127.0.0.1:${port}/api/novels/missing-novel/chapters/ch-1/editor/workspace`);
+    assert.equal(missingNovelRes.status, 404);
+    const missingNovelBody = await missingNovelRes.json();
+    assert.equal(missingNovelBody.error, "小说不存在。");
+
+    const missingChapterRes = await fetch(`http://127.0.0.1:${port}/api/novels/novel-1/chapters/missing-ch/editor/workspace`);
+    assert.equal(missingChapterRes.status, 404);
+    const missingChapterBody = await missingChapterRes.json();
+    assert.equal(missingChapterBody.error, "章节不存在。");
+
+    const emptyRewriteRes = await fetch(`http://127.0.0.1:${port}/api/novels/novel-1/chapters/ch-empty/editor/rewrite-preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        operation: "polish",
+        contentSnapshot: "",
+        targetRange: { from: 0, to: 1, text: "测" },
+        context: { beforeParagraphs: [], afterParagraphs: [] },
+        chapterContext: {},
+        constraints: { keepFacts: true, keepPov: true, noUnauthorizedSetting: true, preserveCoreInfo: true },
+      }),
+    });
+    assert.equal(emptyRewriteRes.status, 400);
+    const emptyRewriteBody = await emptyRewriteRes.json();
+    assert.match(emptyRewriteBody.error, /当前章节正文为空/);
+
+    const deleteMissingRes = await fetch(`http://127.0.0.1:${port}/api/novels/novel-1/chapters/missing`, { method: "DELETE" });
+    assert.equal(deleteMissingRes.status, 404);
+
+    const deleteRejectedRes = await fetch(`http://127.0.0.1:${port}/api/novels/novel-1/chapters/non-empty`, { method: "DELETE" });
+    assert.equal(deleteRejectedRes.status, 409);
+    const deleteRejectedBody = await deleteRejectedRes.json();
+    assert.match(deleteRejectedBody.error, /空白手动章节/);
+  } finally {
+    DefaultNovelApplicationServices.prototype.getChapterEditorWorkspace = originalWorkspace;
+    DefaultNovelApplicationServices.prototype.previewChapterRewrite = originalRewrite;
+    DefaultNovelApplicationServices.prototype.deleteChapter = originalDelete;
+    await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  }
+});

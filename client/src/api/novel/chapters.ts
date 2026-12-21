@@ -95,7 +95,7 @@ export async function deleteNovelChapter(id: string, chapterId: string) {
 export async function setNovelChapterProvenance(
   id: string,
   chapterId: string,
-  payload: { locked: boolean; expectedUpdatedAt?: string },
+  payload: { locked: boolean; expectedUpdatedAt?: string; expectedContent?: string | null; expectedContentHash?: string | null },
 ) {
   const { data } = await apiClient.patch<ApiResponse<Chapter>>(`/novels/${id}/chapters/${chapterId}/provenance`, payload);
   return data;

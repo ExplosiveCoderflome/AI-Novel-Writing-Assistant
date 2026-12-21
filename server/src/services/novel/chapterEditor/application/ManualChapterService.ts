@@ -1,7 +1,12 @@
 import type { Chapter } from "@prisma/client";
 import type { ChapterInput } from "../../novelCoreShared";
 
-type ChapterLockInput = { locked: boolean; expectedUpdatedAt?: string };
+export type ChapterLockInput = {
+  locked: boolean;
+  expectedUpdatedAt?: string;
+  expectedContent?: string | null;
+  expectedContentHash?: string | null;
+};
 type ChapterMirror = Pick<Chapter,
   "id" | "order" | "title" | "expectation" | "targetWordCount" | "conflictLevel" | "revealLevel" | "mustAvoid" | "taskSheet" | "sceneCards"
 >;

@@ -13,7 +13,6 @@
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"><strong>⬇ 下载桌面版</strong></a> ·
   <a href="https://demo.biznovelstudio.com"><strong>▶ 在线体验</strong></a> ·
   <a href="https://biznovelstudio.com"><strong>🌐 官网与文档</strong></a> ·
-  <a href="https://community.biznovelstudio.com"><strong>💬 论坛</strong></a> ·
   <a href="#快速开始"><strong>🚀 快速开始</strong></a> ·
   <a href="#源码运行">源码运行</a> ·
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues">问题反馈</a>
@@ -58,6 +57,12 @@
 
 - 桌面版启动后将独立检查版本更新，不再等待主界面完全打开；正式安装包现在准确跟随正式更新通道。
 - 启动较慢时，工作区准备好就会自动打开。恢复窗口按系统和安装方式匹配下载包。遇到版本撤回时，请等待更高版本，避免降级影响书稿。
+- 优化了超长章节编辑时的本地草稿缓存与段落标记计算，降低超长文本输入时的卡顿。
+
+#### 修复
+
+- 修复了后台资料同步后锁定定稿误报冲突的问题。另一窗口保存了新正文时，导演工作台会保留当前草稿，可选择加载新保存版本。
+- 编辑或删除章节遇到正文为空、章节不存在或受保护时，会提示如何处理。粘贴的正文超过本地草稿上限时，保留上一次可恢复的草稿。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

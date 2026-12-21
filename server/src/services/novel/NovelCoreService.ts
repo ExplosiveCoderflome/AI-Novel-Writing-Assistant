@@ -103,7 +103,7 @@ export class NovelCoreService {
     return this.crudService.deleteChapter(novelId, chapterId);
   }
 
-  async setChapterProvenance(novelId: string, chapterId: string, input: { locked: boolean; expectedUpdatedAt?: string }) {
+  async setChapterProvenance(novelId: string, chapterId: string, input: Parameters<NovelCoreCrudService["setChapterProvenance"]>[2]) {
     return this.crudService.setChapterProvenance(novelId, chapterId, input);
   }
 

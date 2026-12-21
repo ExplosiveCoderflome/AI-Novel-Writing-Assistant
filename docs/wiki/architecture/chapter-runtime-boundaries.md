@@ -22,6 +22,10 @@ Phase 5 后，`ChapterRuntimeCoordinator` 只保留稳定门面和 3 个公开�
 - 共享 Schema 子模块只允许包含 Zod 合同和推导类型。跨域 `chapterRuntimePackageSchema` 继续留在门面中负责装配，避免子模块反向依赖门面形成初始化循环。
 - `ChapterRepairStreamRuntime` 仍是修复流实现边界，暂不在 Phase 5 拆分；门面只继续委托它。
 
+## 人工保存与派生摘要的并发边界
+
+后台摘要写回只更新同一本书、同一章、同一正文和读取时版本仍匹配的记录，保留原 `updatedAt`。条件写入未命中时拒绝旧摘要，不能把并发保存后的时间戳改回去。锁定与解锁携带上次保存的正文基线，旧客户端仍按版本时间检查。导演工作台从单章查询读取正文，发生保存冲突时应刷新单章与编辑资料，保留本地草稿，由作者选择是否加载新版本。
+
 ## 修复的无改动结果
 
 “计划合法”与“正文发生变化”是两个独立结论。补丁服务先校验并规范化计划；只有 `strategy=patch_first`、`requiresFullRewrite=false`、`patches` 为空且没有非空 `escalationReason`，才能返回 `noChange` 和模型的 summary。非空补丁的未命中、歧义、重叠、无效替换，以及要求整章重写或保护检查拦截，仍属于失败；不得通过放宽 `success=false && failures=[]` 掩盖真实错误。
