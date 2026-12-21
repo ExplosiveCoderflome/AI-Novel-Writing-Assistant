@@ -141,6 +141,11 @@ async function main() {
   await launch();
   verifyManuscriptSentinel(dataDir, sentinel);
   console.log("[verify:desktop:installer] upgrade, manuscript retention and continued editing passed.");
+  const repair = path.join(installDir, "resources", "repair.html");
+  const repairLink = path.join(startMenuProgramsDir, "Biz Novel Studio Repair.lnk");
+  if (!fs.readFileSync(repair, "utf8").includes(`<span id="version">${version}</span>`) || !fs.existsSync(repairLink)) {
+    throw new Error("Standalone repair page or Start menu entry is missing");
+  }
   const desktopShortcut = findShortcut(desktopShortcutDir, "Biz Novel Studio");
   const startMenuShortcut = findShortcut(startMenuProgramsDir, "Biz Novel Studio");
 
@@ -153,6 +158,7 @@ async function main() {
 
   await uninstallSilently();
 
+  if (fs.existsSync(repairLink)) throw new Error("Repair shortcut remained after uninstall");
   if (!fs.existsSync(markerFile)) {
     throw new Error("Uninstall unexpectedly removed the retained user data directory.");
   }

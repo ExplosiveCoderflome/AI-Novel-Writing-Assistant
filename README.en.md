@@ -52,7 +52,7 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 #### Added
 
-- If the workspace fails to open, the recovery window checks for updates every three minutes. You can approve a download, open your data folder, export logs or restart. If recovery also fails, a system dialog links to official downloads.
+- If the workspace fails to open, recovery checks immediately. Stable builds check for a new release every 30 seconds for the first 30 minutes. You can approve a download, open your data folder, export logs or restart. On Windows, open Biz Novel Studio Repair from Start to download and verify an installer in your browser.
 
 #### Improved
 

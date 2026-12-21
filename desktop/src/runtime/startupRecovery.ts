@@ -4,10 +4,11 @@ import type { DesktopUiLocale } from "./locale/contract";
 import type { DesktopUpdaterSnapshot } from "./state";
 import type { DesktopUpdaterController, ManualUpdateProbeResult } from "./updater";
 import { buildGithubReleasesUrl } from "./updater";
+import { recoveryDelay, recoverySignal, RECOVERY_FULL_CHECK_MS } from "./recoverySignal";
 
 export const RECOVERY_STATE_CHANNEL = "desktop:recovery-state-changed";
 export const DEFAULT_STARTUP_TIMEOUT_MS = 60_000;
-export const RECOVERY_RECHECK_INTERVAL_MS = 180_000;
+export const RECOVERY_RECHECK_INTERVAL_MS = RECOVERY_FULL_CHECK_MS;
 
 export type StartupFailureReason =
   | "preload-error"
@@ -492,7 +493,10 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
   let activeDetail = "";
   let manualProbe: ManualUpdateProbeResult | null = null;
   let autoInstallAfterDownload = false;
-  let recheckTimer: ReturnType<typeof setInterval> | null = null;
+  let recheckTimer: ReturnType<typeof setTimeout> | null = null;
+  let openedAt = 0;
+  let lastFullCheck = 0;
+  let signalFailures = 0;
   let unsubscribeUpdater: (() => void) | null = null;
   let bridgeTimer: ReturnType<typeof setTimeout> | null = null;
   let visibilityRetry: ReturnType<typeof setTimeout> | null = null;
@@ -605,7 +609,7 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
 
   function stopRecheckTimer(): void {
     if (recheckTimer) {
-      clearInterval(recheckTimer);
+      clearTimeout(recheckTimer);
       recheckTimer = null;
     }
   }
@@ -688,6 +692,7 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
     if (checking) return checking;
     const window = recoveryWindow;
     if (!window || autoInstallAfterDownload) return Promise.resolve(buildState());
+    lastFullCheck = Date.now();
     checking = refresh(window).finally(() => {
       if (recoveryWindow === window) checking = null;
     });
@@ -699,24 +704,34 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
   }
 
   function startRecheckTimer(): void {
-    if (recheckTimer) {
-      return;
-    }
-    const intervalMs = deps.recheckIntervalMs ?? RECOVERY_RECHECK_INTERVAL_MS;
-    recheckTimer = setInterval(() => {
-      if (!recoveryWindow || recoveryWindow.isDestroyed()) {
-        stopRecheckTimer();
-        return;
+    const window = recoveryWindow;
+    if (!window || recheckTimer || window.isDestroyed()) return;
+    const snapshot = deps.getUpdaterSnapshot();
+    const now = Date.now();
+    const fast = snapshot.channel === "release" && snapshot.isPackaged && !snapshot.availableVersion
+      && manualProbe?.status !== "available" && process.env.AI_NOVEL_DESKTOP_DISABLE_UPDATER !== "true";
+    const delay = deps.recheckIntervalMs ?? recoveryDelay(now - openedAt, now - lastFullCheck, signalFailures, fast);
+    recheckTimer = setTimeout(async () => {
+      recheckTimer = null;
+      if (window !== recoveryWindow || window.isDestroyed()) return;
+      try {
+        if (checking || installing || autoInstallAfterDownload || deps.getUpdaterSnapshot().status === "downloading") return;
+        if (deps.recheckIntervalMs || Date.now() - lastFullCheck >= RECOVERY_FULL_CHECK_MS) {
+          await checkForUpdates();
+        } else if (fast) {
+          const priorCheck = lastFullCheck;
+          const signal = await recoverySignal(deps.getUpdateFeed(), deps.getAppVersion());
+          if (window !== recoveryWindow || lastFullCheck !== priorCheck) return;
+          signalFailures = signal === "unavailable" ? signalFailures + 1 : 0;
+          if (signal === "newer") await checkForUpdates();
+        }
+      } catch (error) {
+        deps.logError("desktop.recovery.refresh", error);
+      } finally {
+        if (window === recoveryWindow) startRecheckTimer();
       }
-      const snapshot = deps.getUpdaterSnapshot();
-      if (snapshot.status === "downloading" || installing) {
-        return;
-      }
-      backgroundCheck();
-    }, intervalMs);
-    if (typeof recheckTimer.unref === "function") {
-      recheckTimer.unref();
-    }
+    }, Math.max(1_000, delay));
+    recheckTimer.unref();
   }
 
   async function triggerRecovery(reason: StartupFailureReason, detail: string): Promise<boolean> {
@@ -791,8 +806,10 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
     const htmlUrl = `data:text/html;charset=UTF-8,${encodeURIComponent(createRecoveryHtml(initialState))}`;
     await window.loadURL(htmlUrl);
     if (window !== recoveryWindow) return;
-    startRecheckTimer();
+    openedAt = Date.now();
+    signalFailures = 0;
     backgroundCheck();
+    startRecheckTimer();
   }
 
   function markRecoveryReady(sender: unknown): void {

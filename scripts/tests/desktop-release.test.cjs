@@ -10,7 +10,7 @@ const {
   assertUpdateMetadataMatchesManifest,
 } = require("../desktop-release/guard.cjs");
 const { resolvePublishMode, normalizeBuildEnvironment } = require("../../desktop/scripts/run-electron-builder.cjs");
-const { mergeMacLatestYml, collectUploadPlan, uploadAssets } = require("../desktop-release/publish-artifacts.cjs");
+const { mergeMacLatestYml, collectUploadPlan, uploadAssets, publishDraft } = require("../desktop-release/publish-artifacts.cjs");
 const { evaluatePreflightCandidate } = require("../desktop-release/reuse-verified-checks.cjs");
 const { applyStagingPercentageToYaml, parseStagingPercentage, planRolloutAction, executePromote, executeHalt } = require("../desktop-release/rollout-control.cjs");
 
@@ -190,7 +190,7 @@ test("workflow publishes only on pushed version tags and manual dispatch is veri
     assert.ok(!Object.keys(workflow.jobs[name].env || {}).includes("GH_TOKEN"));
   }
   const publish = workflow.jobs["publish-release"];
-  assert.deepEqual(publish.needs, ["pg-live-gate", "release-checks", "build-windows", "build-mac", "build-linux"]);
+  assert.deepEqual(publish.needs, ["pg-live-gate", "release-checks", "build-source", "build-windows", "build-mac", "build-linux"]);
   assert.equal(publish.permissions.contents, "write");
   assert.ok(publish.steps.some(step => step.run === "node scripts/desktop-release/publish-artifacts.cjs"));
   assert.ok(!publish.steps.some(step => step.run?.includes("stage:desktop")));
@@ -198,7 +198,13 @@ test("workflow publishes only on pushed version tags and manual dispatch is veri
   assert.ok(!publish.steps.some(step => step.run?.includes("publish:desktop:release")));
   assert.match(workflow.jobs["verify-only"].if, /workflow_dispatch/);
   assert.ok(!workflow.jobs["verify-only"].steps.some(step => step.run?.includes("--publish always")));
-  assert.equal(workflow.jobs["verify-only"].needs, "pg-live-gate");
+  assert.deepEqual(workflow.jobs["verify-only"].needs, ["pg-live-gate", "preflight-tests", "build-windows", "build-mac", "build-linux"]);
+  assert.match(publish.if, /needs.pg-live-gate.result == 'success'/);
+  assert.match(publish.if, /needs.release-checks.result == 'success'/);
+  assert.match(publish.if, /needs.build-source.outputs.reuse == 'true'/);
+  assert.equal(publish.steps.filter(step => step.with?.["run-id"] === "${{ needs.build-source.outputs.id }}").length, 4);
+  assert.deepEqual(workflow.jobs["preflight-tests"].strategy.matrix.suite, Object.keys(require("../desktop-release/candidate.cjs").suites));
+  assert.equal(workflow.jobs["preflight-tests"].needs, undefined);
 });
 
 test("PG gate proof rejects missing, stale, failed and other-run evidence", t => {
@@ -287,7 +293,7 @@ test("every desktop workflow requires provisioned PG and fail-closed upload proo
   assert.ok(publish.steps.some(step => step.uses?.startsWith("actions/download-artifact") && step.with.name === releaseUpload.with.name));
   assert.ok(publish.steps.some(step => step.run === "node scripts/desktop-release/publish-artifacts.cjs"));
   assert.ok(!publish.steps.some(step => step.run === "pnpm typecheck"));
-  assert.equal(release.jobs["verify-only"].needs, "pg-live-gate");
+  assert.ok(release.jobs["verify-only"].needs.includes("pg-live-gate"));
   assert.ok(release.jobs["verify-only"].steps.some(step => step.uses?.startsWith("actions/download-artifact") && step.with.name === upload.with.name));
 
   const beta = load("desktop-beta-release");
@@ -514,14 +520,14 @@ test("local trigger/check keep PG gate and Windows probe remains outside removed
   const req = createRequire(require.resolve("electron-builder/package.json", { paths: [path.join(root, "desktop")] }));
   const release = req("js-yaml").load(fs.readFileSync(path.join(root, ".github/workflows/desktop-release.yml"), "utf8"));
   const verifyOnly = release.jobs["verify-only"];
-  assert.equal(verifyOnly.needs, "pg-live-gate");
+  assert.ok(verifyOnly.needs.includes("pg-live-gate"));
   assert.equal(verifyOnly["runs-on"], "ubuntu-latest");
-  const packageCheck = release.jobs["verify-windows-package"];
-  assert.equal(packageCheck["runs-on"], "windows-latest");
+  const packageCheck = release.jobs["build-windows"];
+  assert.equal(packageCheck["runs-on"], "windows-2022");
   assert.match(packageCheck.if, /workflow_dispatch/);
-  assert.ok(packageCheck.steps.some(step => step.run?.includes("--dir --win --x64 --publish never")));
+  assert.ok(packageCheck.steps.some(step => step.run?.includes("--win --x64 --publish never")));
   assert.ok(packageCheck.steps.some(step => step.run === "node desktop/scripts/verify-desktop-package.cjs"));
-  assert.ok(verifyOnly.steps.some(step => step.run === "node scripts/desktop-release/check.cjs"));
+  assert.ok(verifyOnly.steps.some(step => step.run === "node scripts/desktop-release/candidate.cjs verify"));
   assert.ok(!verifyOnly.steps.some(step => step.run?.includes("--publish always")));
   const win = release.jobs["build-windows"];
   const winSteps = win.steps.map(step => step.run || step.uses || step.name).join("\n");
@@ -584,8 +590,8 @@ test("release and pack workflows enforce real packaged desktop launch smoke befo
   assert.ok(release.jobs["build-windows"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform win-x64")));
   assert.ok(release.jobs["build-mac"].steps.some(step => !step.if && step.run?.includes("verify-desktop-launch.cjs --platform mac-${{ matrix.arch }}")));
   assert.ok(release.jobs["build-linux"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform linux-x64")));
-  assert.ok(release.jobs["verify-windows-package"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform win-x64")));
-  assert.ok(release.jobs["verify-mac-package"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform mac-arm64")));
+  assert.ok(release.jobs["build-windows"].steps.some(step => step.run?.includes("verify-desktop-launch.cjs --platform win-x64")));
+  assert.match(release.jobs["build-mac"].if, /workflow_dispatch/);
 
   const pack = load("desktop-pack-verify");
   assert.ok(pack.jobs["pack-windows"].steps.some(step => step.run === "node --test desktop/tests/*.test.cjs"));
@@ -662,7 +668,9 @@ test("staged rollout metadata injection and emergency halt controls validate inp
   assert.equal(metadataItems.length, 3);
   const uploads = [];
   uploadAssets("v1.2.3", stagedPlan, false, (command, args) => uploads.push([command, ...args]));
-  assert.deepEqual(uploads.slice(-3).map(args => path.basename(args[4])).sort(), ["latest-linux.yml", "latest-mac.yml", "latest.yml"]);
+  assert.equal(uploads.length, 2);
+  assert.ok(uploads[0].slice(4).every(name => !name.endsWith(".yml")));
+  assert.deepEqual(uploads[1].slice(4).map(name => path.basename(name)).sort(), ["latest-linux.yml", "latest-mac.yml", "latest.yml"]);
   assert.ok(uploads.every(args => args[0] === "gh" && args[2] === "upload" && !args[4].includes("#")));
   assert.throws(() => uploadAssets("v1.2.3", [{ ...metadataItems[0], name: "other.yml" }], true), /basename/);
   assert.throws(() => uploadAssets("v1.2.3", [{ ...metadataItems[0], sha256: "changed" }], true), /digest/);
@@ -713,4 +721,66 @@ test("rollout refuses incomplete releases, validates all metadata first and rest
   assert.equal(writes.length, 0);
   assert.throws(() => executePromote(promote, fake), /upload failed/);
   assert.deepEqual(writes, [["latest.yml", true], ["latest-mac.yml", true], ["latest-mac.yml", false], ["latest.yml", false]]);
+});
+
+
+test("candidate requires every isolated suite receipt for this exact revision and attempt", t => {
+  const { suites, receipt, validateReceipts } = require("../desktop-release/candidate.cjs");
+  const root = fixture(t);
+  const env = { ...ci, GITHUB_SHA: "tested-head" };
+  const verify = () => validateReceipts(root, env, env.GITHUB_SHA, "1.2.3");
+  for (const group of Object.keys(suites)) {
+    assert.throws(verify);
+    const result = receipt(group, env, env.GITHUB_SHA, "1.2.3");
+    assert.deepEqual(result.commands[0], ["typecheck"]);
+    assert.equal(result.commands[1].at(-1), "prisma:deploy");
+    fs.writeFileSync(path.join(root, `${group}.json`), JSON.stringify(result));
+  }
+  assert.doesNotThrow(verify);
+  assert.throws(() => validateReceipts(root, { ...env, GITHUB_RUN_ATTEMPT: "2" }, env.GITHUB_SHA, "1.2.3"));
+  assert.throws(() => validateReceipts(root, env, env.GITHUB_SHA, "1.2.4"));
+  fs.writeFileSync(path.join(root, "desktop.json"), "{}");
+  assert.throws(verify, /receipt/);
+});
+
+test("beta build source is revalidated against the original manifests before promotion", t => {
+  const { manifestDigests, selectSource, buildEvidence } = require("../desktop-release/candidate.cjs");
+  const root = fixture(t);
+  const buildsRoot = writeFakeBuildTree(root);
+  const candidateBuilds = manifestDigests(buildsRoot);
+  const artifacts = Object.keys(candidateBuilds).map(key => ({ name: `desktop-build-${key}-123-2`, expired: false, size_in_bytes: 400 }));
+  const candidate = { run: { id: 123, run_attempt: 2 }, marker: { candidateBuilds }, artifacts };
+  assert.equal(selectSource({ ...candidate, artifacts: artifacts.slice(1) }), null);
+  assert.equal(selectSource({ ...candidate, artifacts: [...artifacts, artifacts[0]] }), null);
+  assert.equal(selectSource({ ...candidate, marker: {} }), null);
+  const env = { ...ci, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/tags/v1.2.3", DESKTOP_BUILD_RUN_ID: "123", DESKTOP_BUILD_RUN_ATTEMPT: "2" };
+  const verify = (overrides = {}, lookup = () => candidate) => buildEvidence({ ...env, ...overrides }, "tested-head", "1.2.3", buildsRoot, lookup);
+  assert.equal(verify().GITHUB_RUN_ID, "123");
+  assert.equal(verify().GITHUB_RUN_ATTEMPT, "2");
+  assert.equal(env.GITHUB_RUN_ID, ci.GITHUB_RUN_ID);
+  assert.throws(() => verify({ GITHUB_EVENT_NAME: "workflow_dispatch" }), /Invalid/);
+  assert.throws(() => verify({ DESKTOP_BUILD_RUN_ATTEMPT: "1" }), /Unverified/);
+  assert.throws(() => verify({}, () => null), /Unverified/);
+  fs.appendFileSync(path.join(buildsRoot, "win-x64", "build-manifest.json"), " ");
+  assert.throws(() => verify(), /manifest changed/);
+});
+
+test("publish verifies all remote draft assets and never replaces an existing public release", t => {
+  const root = fixture(t);
+  const buildsRoot = writeFakeBuildTree(root);
+  const plan = collectUploadPlan(buildsRoot, assertAllBuildManifests(root, ci, "tested-head", "1.2.3", buildsRoot));
+  const assets = plan.map(item => ({ name: item.name, size: fs.statSync(item.source).size, state: "uploaded", digest: `sha256:${item.sha256}` }));
+  const calls = [];
+  const execute = (command, args) => {
+    calls.push(args);
+    if (args[1] === "view") return JSON.stringify({ tagName: "v1.2.3", isDraft: true, isPrerelease: false, assets });
+  };
+  publishDraft("v1.2.3", plan, execute);
+  assert.deepEqual(calls.map(args => args[1]), ["create", "upload", "upload", "view", "edit"]);
+  assert.ok(calls[0].includes("--draft") && calls[0].includes("--verify-tag"));
+  assert.ok(calls.every(args => !args.includes("--clobber")));
+  calls.length = 0;
+  assets[0].digest = "stale";
+  assert.throws(() => publishDraft("v1.2.3", plan, execute), /Draft verification failed/);
+  assert.ok(!calls.some(args => args[1] === "edit"));
 });

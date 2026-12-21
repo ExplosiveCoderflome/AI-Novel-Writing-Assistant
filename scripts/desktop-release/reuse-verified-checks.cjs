@@ -85,7 +85,7 @@ function runFastDesktopGuards(root) {
   }
 }
 
-function lookupPreflight(root, env, head, version) {
+function lookupPreflight(root, env, head, version, requiredRunId) {
   if (env.AI_NOVEL_FORCE_RELEASE_CHECKS === "true") {
     console.log("[desktop-release] AI_NOVEL_FORCE_RELEASE_CHECKS=true; running full release checks.");
     return false;
@@ -110,6 +110,9 @@ function lookupPreflight(root, env, head, version) {
     );
 
     for (const run of candidateRuns) {
+      if (run.head_branch !== "beta" || run.path !== ".github/workflows/desktop-release.yml"
+        || (requiredRunId && String(run.id) !== requiredRunId) || !Number.isSafeInteger(run.id)
+        || !Number.isSafeInteger(run.run_attempt)) continue;
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "anw-preflight-reuse-"));
       try {
         const artifactName = `desktop-preflight-${head}-${run.run_attempt}`;
@@ -118,7 +121,8 @@ function lookupPreflight(root, env, head, version) {
           ["api", `repos/${env.GITHUB_REPOSITORY}/actions/runs/${run.id}/artifacts`],
           { cwd: root, encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] },
         );
-        const artifacts = (JSON.parse(rawArtifacts).artifacts || []).filter(
+        const allArtifacts = JSON.parse(rawArtifacts).artifacts || [];
+        const artifacts = allArtifacts.filter(
           (item) => item.expired === false && item.name === artifactName,
         );
         if (artifacts.length !== 1) {
@@ -145,8 +149,8 @@ function lookupPreflight(root, env, head, version) {
           console.log(`[desktop-release] skipping preflight run ${run.id}: ${verdict.reason}`);
           continue;
         }
-        console.log(`[desktop-release] reusing verified same-SHA preflight (${verdict.reason}); running fast desktop guards...`);
-        return true;
+        console.log(`[desktop-release] verified same-SHA preflight (${verdict.reason}).`);
+        return { run, marker, artifacts: allArtifacts };
       } finally {
         fs.rmSync(tempDir, { recursive: true, force: true });
       }
@@ -179,6 +183,7 @@ module.exports = {
   MAX_PREFLIGHT_REUSE_AGE_MS,
   EXPECTED_PREFLIGHT_SCHEMA,
   evaluatePreflightCandidate,
+  lookupPreflight,
   tryReuseCiPreflight,
 };
 

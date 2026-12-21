@@ -555,3 +555,26 @@ test("a launcher hiding the first window gets one retry and only a visible recov
   assert.equal(logs.includes("desktop.recovery.ready"), true);
   assert.equal(calls.fallback, 0);
 });
+
+
+test("stable recovery follows official version hints only and backs off without losing full checks", async () => {
+  const { recoveryDelay, recoverySignal } = require("../dist/runtime/recoverySignal");
+  const feed = { owner: "example", repo: "app" };
+  const probe = (location, status = 302) => recoverySignal(feed, "1.2.3", async (url, init) => {
+    assert.equal(url, "https://github.com/example/app/releases/latest");
+    assert.equal(init.method, "HEAD");
+    assert.equal(init.redirect, "manual");
+    return new Response(null, { status, headers: { location } });
+  });
+  assert.equal(await probe("/example/app/releases/tag/v1.2.4"), "newer");
+  assert.equal(await probe("/example/app/releases/tag/v1.2.2"), "unchanged");
+  assert.equal(await probe("/other/app/releases/tag/v9.9.9"), "unavailable");
+  assert.equal(await probe("https://example.org/example/app/releases/tag/v9.9.9"), "unavailable");
+  assert.equal(await probe("/example/app/releases/tag/v1.2.4-beta.1"), "unavailable");
+  assert.equal(await probe("/example/app/releases/tag/v1.2.4", 429), "unavailable");
+  assert.equal(recoveryDelay(0, 0, 0, true), 30000);
+  assert.equal(recoveryDelay(30000, 30000, 1, true), 60000);
+  assert.equal(recoveryDelay(90000, 90000, 2, true), 90000);
+  assert.equal(recoveryDelay(1800000, 0, 0, true), 180000);
+  assert.equal(recoveryDelay(0, 0, 0, false), 180000);
+});

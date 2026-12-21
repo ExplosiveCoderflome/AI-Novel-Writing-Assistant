@@ -117,8 +117,7 @@ function writeTrustedReleaseChecks(repoRoot, env, head, version) {
   return artifactPath;
 }
 
-/** Portable checks only. PG live proof is asserted at upload / verify-proof / CI checkRevision. */
-function runReleaseChecks(repoRoot, { run = runPnpm, env = process.env } = {}) {
+function createIsolatedTestOptions(repoRoot, env) {
   const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), "anw-release-check-"));
   const testDatabase = path.join(testRoot, "tests.sqlite");
   // On Windows the Prisma schema engine may fail to create a missing SQLite file.
@@ -127,6 +126,12 @@ function runReleaseChecks(repoRoot, { run = runPnpm, env = process.env } = {}) {
     AI_NOVEL_DATABASE_MODE: "sqlite", AI_NOVEL_APP_DATA_DIR: path.join(testRoot, "app"),
     DATABASE_URL: `file:${testDatabase.replace(/\\/g, "/")}` } };
   console.log(`[desktop-release] isolated tests: ${testRoot}`);
+  return options;
+}
+
+/** Portable checks only. PG live proof is asserted at upload / verify-proof / CI checkRevision. */
+function runReleaseChecks(repoRoot, { run = runPnpm, env = process.env } = {}) {
+  const options = createIsolatedTestOptions(repoRoot, env);
   for (const args of [
     ["typecheck"],
     ["--filter", "@ai-novel/server", "prisma:deploy"],
@@ -163,7 +168,7 @@ function hasPassingReleaseCheck(repoRoot, head, version) {
   }
 }
 
-function recordPassingReleaseCheck(repoRoot, head, version, env) {
+function recordPassingReleaseCheck(repoRoot, head, version, env, candidateBuilds) {
   const markerPath = releaseCheckMarkerPath(repoRoot, head);
   fs.mkdirSync(path.dirname(markerPath), { recursive: true });
   fs.writeFileSync(markerPath, `${JSON.stringify({
@@ -172,6 +177,7 @@ function recordPassingReleaseCheck(repoRoot, head, version, env) {
     runAttempt: env.GITHUB_RUN_ATTEMPT,
     repository: env.GITHUB_REPOSITORY,
     branch: env.GITHUB_REF_NAME,
+    candidateBuilds,
     status: "passed",
     head,
     desktopVersion: version,
@@ -185,6 +191,7 @@ function checkRevision(repoRoot, {
   runChecks = () => runReleaseChecks(repoRoot),
   forceTests = false,
   recordMarker = true,
+  candidateBuilds,
   env = process.env,
 } = {}) {
   if (git(["status", "--porcelain"])) throw new Error("Working tree must be clean before release checks.");
@@ -205,7 +212,7 @@ function checkRevision(repoRoot, {
   if (env.GITHUB_ACTIONS === "true") {
     assertPgLiveProof(repoRoot, env, head);
   }
-  if (!reusePassingCheck && recordMarker) recordPassingReleaseCheck(repoRoot, head, version, env);
+  if (!reusePassingCheck && recordMarker) recordPassingReleaseCheck(repoRoot, head, version, env, candidateBuilds);
   return { head, version };
 }
 
@@ -380,7 +387,7 @@ function assertUpdateMetadataMatchesManifest(distDir, manifest) {
 function assertBuildManifest(repoRoot, env, head, version, platformKey, distDir) {
   const manifestPath = path.join(distDir, "build-manifest.json");
   let manifest;
-  try { manifest = readBuildManifest(manifestPath); }
+  try { resolveArtifactFile(distDir, "build-manifest.json"); manifest = readBuildManifest(manifestPath); }
   catch { throw new Error(`Trusted build manifest is missing for ${platformKey}; no publication is allowed.`); }
   const requirement = platformBuildRequirements[platformKey];
   if (manifest.schema !== buildManifestSchema
@@ -437,7 +444,7 @@ function assertAllBuildManifests(repoRoot, env, head, version, buildsRoot) {
 }
 
 module.exports = {
-  readVersion, assertReleaseTag, runReleaseChecks, checkRevision, verifyUpload,
+  readVersion, assertReleaseTag, runReleaseChecks, checkRevision, verifyUpload, createIsolatedTestOptions, runPnpm,
   assertPgLiveProof, assertTrustedReleaseChecks, writeTrustedReleaseChecks,
   releaseChecks, releaseChecksArtifactPath,
   buildManifestSchema, platformBuildRequirements,

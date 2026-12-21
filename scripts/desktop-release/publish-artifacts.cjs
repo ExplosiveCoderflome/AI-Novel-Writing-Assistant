@@ -141,23 +141,18 @@ function collectUploadPlan(buildsRoot, manifests, options = {}) {
   return plan;
 }
 
-function ensureRelease(tag, dryRun) {
-  if (dryRun) {
-    console.log(`[desktop-release] dry-run: would ensure GitHub release ${tag}`);
-    return;
+function publishDraft(tag, plan, execute = execFileSync) {
+  // A public tag is immutable here. Only a fresh draft may receive a new set of files.
+  const gh = (...args) => execute("gh", ["release", ...args], { cwd: repoRoot, encoding: "utf8" });
+  gh("create", tag, "--verify-tag", "--draft", "--title", tag, "--notes", "");
+  uploadAssets(tag, plan, false, execute);
+  const draft = JSON.parse(gh("view", tag, "--json", "tagName,isDraft,isPrerelease,assets"));
+  if (!draft.isDraft || draft.isPrerelease || draft.tagName !== tag || draft.assets.length !== plan.length
+      || plan.some(item => !draft.assets.some(asset => asset.name === item.name && asset.state === "uploaded"
+        && asset.digest === `sha256:${item.sha256}` && asset.size === fs.statSync(item.source).size))) {
+    throw new Error("Draft verification failed. No public release was made.");
   }
-  try {
-    execFileSync("gh", ["release", "view", tag, "--json", "tagName"], {
-      cwd: repoRoot,
-      stdio: ["ignore", "pipe", "pipe"],
-      encoding: "utf8",
-    });
-  } catch {
-    execFileSync("gh", ["release", "create", tag, "--title", tag, "--notes", ""], {
-      cwd: repoRoot,
-      stdio: "inherit",
-    });
-  }
+  gh("edit", tag, "--draft=false", "--latest");
 }
 
 function uploadAssets(tag, plan, dryRun, execute = execFileSync) {
@@ -172,11 +167,9 @@ function uploadAssets(tag, plan, dryRun, execute = execFileSync) {
     }
     return;
   }
-  for (const item of plan) {
-    execute("gh", ["release", "upload", tag, item.source, "--clobber"], {
-      cwd: repoRoot,
-      stdio: "inherit",
-    });
+  for (const metadata of [false, true]) {
+    const files = plan.filter(item => item.name.endsWith(".yml") === metadata).map(item => item.source);
+    if (files.length) execute("gh", ["release", "upload", tag, ...files], { cwd: repoRoot, stdio: "inherit" });
   }
 }
 
@@ -189,14 +182,16 @@ function main() {
   const tag = verifyUpload(repoRoot, { env, runChecks: () => {}, forceTests: false });
   const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
   const version = readVersion(repoRoot);
-  const manifests = assertAllBuildManifests(repoRoot, env, head, version, options.buildsRoot);
+  const { buildEvidence } = require("./candidate.cjs");
+  const evidence = buildEvidence(env, head, version, options.buildsRoot);
+  const manifests = assertAllBuildManifests(repoRoot, evidence, head, version, options.buildsRoot);
   const stagingPercentage = parseStagingPercentage(env.AI_NOVEL_STAGING_PERCENTAGE);
   const plan = collectUploadPlan(options.buildsRoot, manifests, { stagingPercentage });
   console.log(
     `[desktop-release] verified ${plan.length} release assets for ${tag}${stagingPercentage !== null && stagingPercentage < 100 ? ` (staged rollout: ${stagingPercentage}%)` : ""}`,
   );
-  ensureRelease(tag, options.dryRun);
-  uploadAssets(tag, plan, options.dryRun);
+  if (options.dryRun) uploadAssets(tag, plan, true);
+  else publishDraft(tag, plan);
   console.log(`[desktop-release] ${options.dryRun ? "dry-run verified" : "uploaded"} artifacts for ${tag}`);
 }
 
@@ -204,6 +199,7 @@ module.exports = {
   mergeMacLatestYml,
   collectUploadPlan,
   uploadAssets,
+  publishDraft,
   parseCli,
 };
 

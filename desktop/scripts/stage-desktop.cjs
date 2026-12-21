@@ -72,6 +72,10 @@ function writeDesktopUpdaterConfig() {
     "",
   ].join("\n");
   fs.writeFileSync(appUpdateConfigPath, config, "utf8");
+  const version = require("../package.json").version;
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid desktop repair version");
+  const repair = fs.readFileSync(path.join(__dirname, "../builder/repair.html"), "utf8");
+  fs.writeFileSync(path.join(path.dirname(appUpdateConfigPath), "repair.html"), repair.replace("__VERSION__", version), "utf8");
 }
 
 function resolveWorkspacePrismaGeneratedDir() {
