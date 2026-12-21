@@ -48,33 +48,23 @@ async function waitForPath(targetPath, timeoutMs) {
   throw new Error(`Timed out waiting for path ${targetPath}.`);
 }
 
-function findShortcut(directory, nameFragment) {
-  if (!directory || !fs.existsSync(directory)) {
-    return null;
-  }
-
-  const queue = [directory];
-  while (queue.length > 0) {
-    const currentDir = queue.shift();
-    if (!currentDir) {
-      continue;
+function verifyShortcuts() {
+  const targets = [
+    [path.join(desktopShortcutDir, "Biz Novel Studio.lnk"), path.join(installDir, expectedExeName)],
+    [path.join(startMenuProgramsDir, "Biz Novel Studio.lnk"), path.join(installDir, expectedExeName)],
+    [path.join(startMenuProgramsDir, "Biz Novel Studio Repair.lnk"), path.join(installDir, "resources", "repair.html")],
+  ];
+  for (const [shortcut, target] of targets) {
+    if (!fs.existsSync(shortcut) || !fs.existsSync(target)) throw new Error(`Missing shortcut or target: ${shortcut}`);
+    const actual = require("node:child_process").execFileSync("powershell.exe", [
+      "-NoProfile", "-NonInteractive", "-Command",
+      "$ErrorActionPreference='Stop'; (New-Object -ComObject WScript.Shell).CreateShortcut($env:DESKTOP_TEST_SHORTCUT).TargetPath",
+    ], { env: { ...process.env, DESKTOP_TEST_SHORTCUT: shortcut }, windowsHide: true, encoding: "utf8" }).trim();
+    if (!actual || path.resolve(actual).toLowerCase() !== path.resolve(target).toLowerCase()) {
+      throw new Error(`Unexpected shortcut target: ${shortcut} -> ${actual}`);
     }
-
-    const entries = fs.readdirSync(currentDir, { withFileTypes: true });
-    for (const entry of entries) {
-      const entryPath = path.join(currentDir, entry.name);
-      if (entry.isDirectory()) {
-        queue.push(entryPath);
-        continue;
-      }
-
-      if (entry.name.toLowerCase().includes(nameFragment.toLowerCase()) && entry.name.toLowerCase().endsWith(".lnk")) {
-        return entryPath;
-      }
-    }
+    console.log(`[verify:desktop:installer] ${shortcut} -> ${actual}`);
   }
-
-  return null;
 }
 
 async function installSilently(installerPath) {
@@ -146,16 +136,7 @@ async function main() {
   if (!fs.readFileSync(repair, "utf8").includes(`<span id="version">${version}</span>`) || !fs.existsSync(repairLink)) {
     throw new Error("Standalone repair page or Start menu entry is missing");
   }
-  const desktopShortcut = findShortcut(desktopShortcutDir, "Biz Novel Studio");
-  const startMenuShortcut = findShortcut(startMenuProgramsDir, "Biz Novel Studio");
-
-  if (!desktopShortcut) {
-    throw new Error("Desktop shortcut was not created by the NSIS installer.");
-  }
-  if (!startMenuShortcut) {
-    throw new Error("Start menu shortcut was not created by the NSIS installer.");
-  }
-
+  verifyShortcuts();
   await uninstallSilently();
 
   if (fs.existsSync(repairLink)) throw new Error("Repair shortcut remained after uninstall");
@@ -170,8 +151,7 @@ async function main() {
 
   await launch();
   verifyManuscriptSentinel(dataDir, sentinel);
-  console.log(`[verify:desktop:installer] desktop shortcut: ${desktopShortcut}`);
-  console.log(`[verify:desktop:installer] start menu shortcut: ${startMenuShortcut}`);
+  verifyShortcuts();
   console.log(`[verify:desktop:installer] retained data directory: ${dataDir}`);
   console.log("[verify:desktop:installer] silent install/uninstall/reinstall verification passed.");
 }
