@@ -1,46 +1,58 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useEffect, useState } from "react";
-import { Sparkles } from "lucide-react";
-import { AppDialogContent, Dialog } from "@/components/ui/dialog";
+import { useEffect, useState, type ReactElement } from "react";
+import { useTranslation } from "@/i18n";
+import { AppDialogContent, Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { APP_RUNTIME } from "@/lib/constants";
-import { CURRENT_DESKTOP_RELEASE_NOTES } from "./desktopReleaseNotes";
+import { CURRENT_DESKTOP_RELEASE_NOTES as notes } from "./desktopReleaseNotes";
+import { formatDesktopVersion } from "./desktopUpdaterPresentation";
 
 const SEEN_PREFIX = "ai-novel.desktop.release-notes.seen.";
 
-function getSeenKey(version: string): string {
-  return `${SEEN_PREFIX}${version}`;
+export function ReleaseNotesContent() {
+  const { t } = useTranslation("layout");
+  return (
+    <div className="space-y-4 break-words text-sm leading-6">
+      <p className="font-medium text-foreground">{notes.summary}</p>
+      <ul className="list-disc space-y-2 pl-5 text-muted-foreground marker:text-primary">
+        {notes.items.map(item => <li key={item}>{item}</li>)}
+      </ul>
+      {notes.credits.length > 0 && (
+        <section className="space-y-2 border-t pt-4">
+          <h3 className="font-semibold text-foreground">{t("presentation.release.credits")}</h3>
+          {notes.creditIntro && <p>{notes.creditIntro}</p>}
+          <ul className="space-y-2 text-muted-foreground">
+            {notes.credits.map(credit => <li key={credit}>{credit}</li>)}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
 }
 
-export default function DesktopReleaseNotesDialog() {
-  useUiTranslation("layout");
+export default function DesktopReleaseNotesDialog({ trigger }: { trigger?: ReactElement }) {
+  const { t } = useTranslation("layout");
   const [open, setOpen] = useState(false);
-
+  const autoShow = APP_RUNTIME === "desktop" && !trigger && notes.version !== "0.0.0";
   useEffect(() => {
-    if (APP_RUNTIME !== "desktop" || CURRENT_DESKTOP_RELEASE_NOTES.version === "0.0.0") return;
-    const key = getSeenKey(CURRENT_DESKTOP_RELEASE_NOTES.version);
+    if (!autoShow) return;
+    const key = SEEN_PREFIX + notes.version;
     if (window.localStorage.getItem(key) === "true") return;
     window.localStorage.setItem(key, "true");
     setOpen(true);
-  }, []);
+  }, [autoShow]);
 
-  if (APP_RUNTIME !== "desktop") return null;
-
+  if (!trigger && !autoShow) return null;
+  const versionLabel = formatDesktopVersion(notes.version);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
+      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <AppDialogContent
         className="max-w-xl"
-        title={CURRENT_DESKTOP_RELEASE_NOTES.title}
-        description={uiI18n.t("desktopVersionReady", {ns: "layout", value1: uiTextValue((CURRENT_DESKTOP_RELEASE_NOTES.version.startsWith("v") ? CURRENT_DESKTOP_RELEASE_NOTES.version : `v${CURRENT_DESKTOP_RELEASE_NOTES.version}`), "template")})}
+        title={notes.title}
+        description={APP_RUNTIME === "desktop"
+          ? t("desktopVersionReady", { value1: versionLabel })
+          : t("currentVersionLabel", { versionLabel })}
       >
-        <div className="space-y-5">
-          <div className="flex items-start gap-3 rounded-xl border border-primary/25 bg-primary/10 p-4">
-            <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-            <p className="text-sm leading-6 text-foreground">{CURRENT_DESKTOP_RELEASE_NOTES.summary}</p>
-          </div>
-          <ul className="space-y-3 text-sm leading-6 text-muted-foreground">
-            {CURRENT_DESKTOP_RELEASE_NOTES.items.map((item) => <li key={item} className="flex gap-2"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />{item}</li>)}
-          </ul>
-        </div>
+        <ReleaseNotesContent />
       </AppDialogContent>
     </Dialog>
   );

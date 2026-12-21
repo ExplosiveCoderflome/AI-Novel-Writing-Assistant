@@ -14,6 +14,7 @@ test("desktop updates retain version facts and localize actions and release head
   assert.match(notesDialog, /localStorage/);
   assert.match(notesDialog, /SEEN_PREFIX/);
   assert.match(navbar, /DesktopReleaseNotesDialog/);
+  const version=JSON.parse(read('../desktop/package.json')).version;
   const root=fileURLToPath(new URL('..',import.meta.url));
   const output=path.join(root,'tests',`.desktop-i18n-${process.pid}-${Date.now()}.mjs`);
   const {build}=createRequire(import.meta.resolve('vite'))('esbuild');
@@ -21,10 +22,15 @@ test("desktop updates retain version facts and localize actions and release head
     await build({stdin:{resolveDir:root,loader:'ts',contents:`
 import {setLocale} from './src/i18n';
 import {getDesktopUpdateBadgeLabel} from './src/components/layout/desktopUpdaterPresentation';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import AppVersionBadge from './src/components/layout/AppVersionBadge';
+import {ReleaseNotesContent} from './src/components/layout/DesktopReleaseNotesDialog';
+export {currentRelease} from './src/components/layout/desktopReleaseNotes';
 import {CURRENT_DESKTOP_RELEASE_NOTES as notes} from './src/components/layout/desktopReleaseNotes';
-export async function present(locale){await setLocale(locale);return {available:getDesktopUpdateBadgeLabel({status:'update-available'},'v0.8.7'),downloaded:getDesktopUpdateBadgeLabel({status:'downloaded'},'v0.8.7'),title:notes.title,summary:notes.summary,items:notes.items,version:notes.version};}
-`},bundle:true,platform:'node',format:'esm',packages:'external',alias:{'@':path.join(root,'src')},define:{'import.meta.env':'{}'},loader:{'.md':'text'},outfile:output,logLevel:'silent'});
-    const {present}=await import(pathToFileURL(output).href);
+export async function present(locale){await setLocale(locale);return {badge:renderToStaticMarkup(createElement(AppVersionBadge)),content:renderToStaticMarkup(createElement(ReleaseNotesContent)),credits:notes.credits,available:getDesktopUpdateBadgeLabel({status:'update-available'},'v0.8.7'),downloaded:getDesktopUpdateBadgeLabel({status:'downloaded'},'v0.8.7'),title:notes.title,summary:notes.summary,items:notes.items,version:notes.version};}
+`},bundle:true,jsx:'automatic',platform:'node',format:'esm',packages:'external',alias:{'@':path.join(root,'src')},define:{'import.meta.env':JSON.stringify({VITE_APP_VERSION:version})},loader:{'.md':'text'},outfile:output,logLevel:'silent'});
+    const {present,currentRelease}=await import(pathToFileURL(output).href);
     const chinese=await present('zh-CN');
     const english=await present('en');
     assert.equal(chinese.available,'立即更新');
@@ -33,7 +39,33 @@ export async function present(locale){await setLocale(locale);return {available:
     assert.equal(english.downloaded,'Restart and install');
     assert.equal(chinese.title,'本次更新介绍');
     assert.equal(english.title,'About this update');
+    assert.equal(chinese.version,version);
     assert.equal(english.version,chinese.version);
+    assert.match(chinese.badge,/aria-haspopup="dialog"/);
+    assert.ok(chinese.badge.includes('本次更新介绍 v'+version));
+    assert.ok(!chinese.badge.includes('桌面版'));
+    assert.match(read('src/components/layout/DesktopUpdateDialog.tsx'),/<ReleaseNotesContent \/>/);
+    const sample = ['### 2026-01-01 · v1.0.0','First','#### 致谢','- [@old](https://github.com/old)',
+      '### 2026-01-01 · v1.0.1','Second','#### 新增','- change','#### 致谢','- @new PR #42',
+      '#### 修复','- fix','### 2026-01-02','- unrelated'].join('\r\n');
+    const result=currentRelease(sample,'1.0.1');
+    assert.deepEqual(result.items,['change','fix']);
+    assert.equal(result.summary,'Second');
+    assert.deepEqual(result.credits,['@new PR #42']);
+    assert.deepEqual(currentRelease(sample,'1.0.0').credits,['@old']);
+    assert.deepEqual(currentRelease(sample,'1.0.2').credits,[]);
+    if (version === '0.9.5') {
+      assert.match(chinese.content, /感谢每一位/);
+      assert.match(chinese.content, /@ZeratulZh.*#485.*#486/);
+    }
+    if (chinese.credits.length) {
+      assert.match(chinese.content,/>致谢</);
+      assert.match(english.content,/>Acknowledgements</);
+      for (const credit of chinese.credits) {
+        assert.ok(chinese.content.includes(credit.match(/@[a-zA-Z0-9-]+/)?.[0] ?? credit));
+        assert.ok(!chinese.items.includes(credit));
+      }
+    }
     assert.deepEqual(english.items,chinese.items);
   }finally{if(fs.existsSync(output))fs.unlinkSync(output);}
 });

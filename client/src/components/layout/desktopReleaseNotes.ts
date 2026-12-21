@@ -7,35 +7,38 @@ export interface DesktopReleaseNotes {
   title: string;
   summary: string;
   items: string[];
+  credits: string[];
+  creditIntro?: string;
 }
 
-/**
- * In-app desktop update popup. Bound to the current package version via APP_VERSION
- * (from desktop/package.json at build time) and the matching
- * `### YYYY-MM-DD · vX.Y.Z` block in docs/releases/release-notes.md.
- * For v0.8.8 that block covers outline chapter-confirm open-to-saved-prose,
- * multi-chapter director prose start, and automatic output-budget defaults with
- * usage detail (ceiling / source / finish reason / structure check).
- */
-function currentRelease(markdown: string): DesktopReleaseNotes {
-  const version = APP_VERSION;
-  const heading = new RegExp(`^###\\s+\\d{4}-\\d{2}-\\d{2}\\s+·\\s+v${version.replaceAll(".", "\\.")}\\s*$`, "m");
-  const match = heading.exec(markdown);
-  if (!match) return describeRelease(version);
-  const block = markdown.slice(match.index + match[0].length).split(/^###\s/m, 1)[0];
-  const content = block.split(/\r?\n/).map(line => line.trim());
-  const summary = content.find(line => line && !line.startsWith("#") && !line.startsWith("-"));
-  const items = content.filter(line => line.startsWith("- ")).map(line => line.slice(2));
-  return describeRelease(version,summary,items);
-}
-
-function describeRelease(version:string, summary?:string, items:string[]=[]):DesktopReleaseNotes {
-  return {version,items,
-    get title(){return i18n.t("presentation.release.title",{ns:"layout"});},
-    // Published release prose remains the original document; only UI fallback
-    // and heading follow the interface language.
-    get summary(){return summary??i18n.t("presentation.release.fallback",{ns:"layout"});},
+// The web and desktop announcements share the same versioned release history.
+export function currentRelease(markdown: string, version = APP_VERSION): DesktopReleaseNotes {
+  const block = markdown.split(/^### +/m).slice(1).find(section =>
+    section.split(/\r?\n/, 1)[0].trim().match(/^\d{4}-\d{2}-\d{2}\s+·\s+v(\d+\.\d+\.\d+)$/)?.[1] === version,
+  );
+  const items: string[] = [];
+  const credits: string[] = [];
+  let summary: string | undefined;
+  let creditIntro: string | undefined;
+  let section = "";
+  for (const raw of block?.split(/\r?\n/).slice(1) ?? []) {
+    const line = raw.trim();
+    if (line.startsWith("#### ")) {
+      section = line.slice(5).trim();
+    } else if (line.startsWith("- ")) {
+      const list = section === "致谢" ? credits : items;
+      list.push(line.slice(2).replace(/\[([^\]]+)\]\(https:\/\/github\.com\/[^)]+\)/g, "$1"));
+    } else if (line && section === "致谢") {
+      creditIntro ??= line;
+    } else if (line && !section && !line.startsWith("#")) {
+      summary ??= line;
+    }
+  }
+  return {
+    version, items, credits, creditIntro,
+    get title() { return i18n.t("presentation.release.title", { ns: "layout" }); },
+    get summary() { return summary ?? i18n.t("presentation.release.fallback", { ns: "layout" }); },
   };
 }
 
-export const CURRENT_DESKTOP_RELEASE_NOTES: DesktopReleaseNotes = currentRelease(releaseNotes);
+export const CURRENT_DESKTOP_RELEASE_NOTES = currentRelease(releaseNotes);

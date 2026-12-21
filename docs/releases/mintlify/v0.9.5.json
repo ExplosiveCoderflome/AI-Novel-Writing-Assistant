@@ -5,10 +5,21 @@
     "与角色对话后可以选择采纳哪些建议，再到后续章节核对它们在正文中的体现。导入原稿时，归档和停用的章节不会让建议提前过期。",
     "桌面版支持完整备份与换机恢复。导出时检查文件数量、容量和备份包，校验通过后才替换已有备份。",
     "桌面版开启局域网访问并重启后，同一网络下的手机可以按章阅读、小改正文或查看旧书的导演任务。当前标签页会记住每章的阅读位置。导入的原稿在手机上只读，可复制已有草稿。",
+    "在桌面端的“版本与更新”中重看公告，或在网页版点击顶部版本号，查看本版更新和社区致谢。",
     "在导演台直接确认本批正文，查看阶段复盘，或从改书建议和专项审查跳到对应原文。提示词工作台也能查看 AI 如何比较两条开书方向。",
     "恢复历史版本前可以预览影响范围，默认跳过锁定章节。若另一窗口刚改过要恢复的章节、大纲或分卷规划，系统会保留新稿并请你重新核对差异。",
     "修复部分旧书在正文生成后无法读取导演进度的问题。暂停期间手动修改正文并确认人物后，章节资料可以继续整理，导演保持暂停。",
-    "修复较长短篇修整时反复截断的问题。系统会按修改范围分配输出额度，保留手动设置，自动额度用尽且仍有余量时最多提额重试一次。"
+    "修复较长短篇修整时反复截断的问题。系统会按修改范围分配输出额度，保留手动设置，自动额度用尽且仍有余量时最多提额重试一次。",
+    "开书中断后可以切换供应商和模型重试，保留原有想法与设置。迟到的旧结果不会覆盖新方向。",
+    "**感谢社区贡献者**",
+    "@ZeratulZh 反馈了开书重试仍会选中停用供应商的问题（#485）。我们通过 PR #487 采纳了你在 PR #486 中对中断恢复和开书设置保护的改进。",
+    "@timeIsMemory 在 PR #452 中保护了已锁定的章节，补充了保存和重启后的验证。",
+    "@wnagchi 在 PR #474 中保护了审阅草稿和峰谷图修改，修复了专项审查与局域网刷新问题。",
+    "@baixiaomo 建议一键复制封面路径（#278），@525300887039 在 PR #463 中实现了这个功能。",
+    "@adminckfjadkfja 提出了章节标题润色和阶段复盘的建议（#409、#419），还反馈了 DeepSeek 开书异常（#454）。",
+    "@juhuakaipingagier 详细记录了短篇修改被截断和模型路由误报的复现步骤（#480、#483），@zzqzzzq 提供了连接测试异常的截图（#456）。",
+    "@xyus23333 建议支持 Responses API 和思考深度设置（#404），@Aotola 建议按作品设置每章字数（#425）。",
+    "@baining089 提出了删除大纲和跨设备迁移的需求（#437），@TKCN1984 在讨论 #402 中建议让界面字号可调。"
   ],
   "en": [
     "Try several versions of a scene before creating a book. Compare viewpoints, tone, and pace, then carry your preferred style into the book without using the trial scene as chapter one.",
@@ -16,9 +27,20 @@
     "Choose which suggestions to keep from a character conversation and see where they appear in later chapters. Archived and inactive chapters in imported manuscripts no longer cause suggestions to expire early.",
     "Back up your desktop workspace and restore it on another computer. The app checks file counts, size, and the archive before replacing an existing backup.",
     "Enable local network access and restart the desktop app to read and edit chapters or check Director tasks for older books on a phone on the same network. The current tab remembers your place in each chapter. Imported manuscripts are read-only on mobile, and you can copy existing drafts.",
+    "Reopen the announcement in Version and updates on desktop, or click the version number on the web to see changes and community credits.",
     "Confirm and review batches in the Director workspace or jump from an editing suggestion or focused review to the relevant passage. The Prompt Workbench shows how the AI compares two directions for a new book.",
     "Preview what a restore will change. Locked chapters are skipped by default. If another window has just edited a chapter, outline, or volume plan you want to restore, the app keeps the new work and asks you to review the differences again.",
     "Fixed a problem that prevented some older books from showing Director progress after writing. When you edit a chapter and confirm a character during a pause, chapter records can update while the Director stays paused.",
-    "Longer short stories now use an output allowance based on the passages being revised. Manual limits are respected. If the automatic allowance runs out and the model permits more, the app can retry once with a higher limit."
+    "Longer short stories now use an output allowance based on the passages being revised. Manual limits are respected. If the automatic allowance runs out and the model permits more, the app can retry once with a higher limit.",
+    "Switch providers and models after an interrupted book setup. Your idea and settings are preserved, and late responses cannot replace new directions.",
+    "**Thank you to our contributors**",
+    "@ZeratulZh reported retries using a disabled provider (#485). PR #487 incorporates your recovery and settings safeguards from PR #486.",
+    "@timeIsMemory protected locked chapters and added save and restart tests in PR #452.",
+    "@wnagchi protected review drafts and tension edits and fixed focused reviews and local network refreshes in PR #474.",
+    "@baixiaomo suggested copying cover paths in one click (#278), and @525300887039 implemented it in PR #463.",
+    "@adminckfjadkfja suggested chapter title polishing and batch reviews (#409, #419) and reported a DeepSeek setup issue (#454).",
+    "@juhuakaipingagier documented short story truncation and misleading route checks (#480, #483). @zzqzzzq shared connection test screenshots (#456).",
+    "@xyus23333 suggested the Responses API and reasoning controls (#404). @Aotola asked for chapter length targets per book (#425).",
+    "@baining089 requested outline deletion and transfer between devices (#437). @TKCN1984 suggested adjustable interface text in Discussion #402."
   ]
 }

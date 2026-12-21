@@ -72,11 +72,11 @@ export default function MobileSiteShell({ children }: MobileSiteShellProps) {
               <div className="min-w-0 leading-tight">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="min-w-0 truncate text-sm font-semibold">{uiI18n.t("aiNovelWritingWorkbench", {ns: "layout"})}</span>
-                  <AppVersionBadge />
                 </div>
                 <div className="truncate text-[11px] text-muted-foreground">{pageTitle}</div>
               </div>
             </Link>
+            <AppVersionBadge />
             <ProjectHomepageLink />
           </div>
           <div className="flex items-center gap-2">

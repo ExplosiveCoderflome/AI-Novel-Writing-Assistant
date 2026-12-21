@@ -23,7 +23,7 @@ export default {
   installModes:{portable:"Portable edition",development:"Development",installed:"Installed edition"},
   channels:{beta:"Beta channel",latest:"Stable channel",other:"{{channel}} channel"},
   badge:{restart:"Restart and install",available:"Update now",downloading:"Updating {{percent}}%",checking:"Check for updates"},
-  release:{title:"About this update",fallback:"View the full release notes."},
+  release:{credits:"Acknowledgements",title:"About this update",fallback:"View the full release notes."},
   "openProjectHomepage": "Open project homepage",
   "projectHomepage": "Project homepage",
   "expandDetails": "Show details",

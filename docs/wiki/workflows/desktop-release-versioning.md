@@ -9,6 +9,7 @@
 - `desktop/package.json` 的 `version` 是桌面客户端唯一版本源。
 - `docs/releases/release-notes.md` 是完整更新历史的唯一内容源；应用内说明按当前 package version 读取同版本日期条目。发版说明测试要求版本号有对应条目，版本升级不能只改 package version。
 - 日常更新合并到当天的 `### YYYY-MM-DD`。正式桌面版使用 `### YYYY-MM-DD · vX.Y.Z`，同日多次发版各保留独立条目，便于客户端按版本读取。后续日常更新不能混入已发布的版本。尚未正式发布的候选版须明确标注，不能宣称可下载。
+- 应用内公告从当版日期块读取摘要和列表。用独立的 `#### 致谢` 和单行列表记录已核实的贡献者、Issue / PR 编号及帮助。桌面端首次打开新版本时展示公告，之后可在“版本与更新”展开查看。网页版点击顶部版本号查看，不自动弹出。两端共用同一份版本正文，切换语言只翻译界面标题。GitHub Release 从同一日期块生成，中英文文档站摘要需同步致谢。
 - 前端网页开发态从 Vite 注入的 `VITE_APP_VERSION` 读取该版本，桌面运行态优先读取 Electron runtime 提供的 `appVersion`。
 - 正式发布 tag 必须是 `vX.Y.Z`，并且 `X.Y.Z` 必须等于 `desktop/package.json` 的 `version`。
 - 不在 UI、README 或发布脚本中硬编码另一个客户端版本号。

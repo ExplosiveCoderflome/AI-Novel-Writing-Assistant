@@ -3,6 +3,7 @@ import { Download, RefreshCw, RotateCw } from "lucide-react";
 import { APP_RUNTIME, APP_VERSION } from "@/lib/constants";
 import { useDesktopUpdater } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
+import DesktopReleaseNotesDialog from "./DesktopReleaseNotesDialog";
 import DesktopUpdateDialog from "./DesktopUpdateDialog";
 import { formatDesktopVersion, getDesktopUpdateBadgeLabel } from "./desktopUpdaterPresentation";
 
@@ -49,16 +50,20 @@ export default function AppVersionBadge({ className }: AppVersionBadgeProps) {
     );
   }
 
+  const title = uiI18n.t("presentation.release.title", { ns: "layout" });
   return (
-    <span
-      className={cn(
-        "shrink-0 rounded-md border border-border/70 bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground",
-        className,
-      )}
-      title={uiI18n.t("currentVersionLabel", {ns: "layout", versionLabel: uiTextValue((versionLabel), "template")})}
-      aria-label={uiI18n.t("currentVersionLabel", {ns: "layout", versionLabel: uiTextValue((versionLabel), "template")})}
-    >
-      {versionLabel}
-    </span>
+    <DesktopReleaseNotesDialog trigger={(
+      <button
+        type="button"
+        className={cn(
+          "shrink-0 rounded-md border border-border/70 bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          className,
+        )}
+        title={title}
+        aria-label={`${title} ${versionLabel}`}
+      >
+        {versionLabel}
+      </button>
+    )} />
   );
 }

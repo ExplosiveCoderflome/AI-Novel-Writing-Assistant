@@ -23,7 +23,7 @@ export default {
   installModes:{portable:"便携版",development:"开发环境",installed:"安装版"},
   channels:{beta:"测试通道",latest:"稳定通道",other:"{{channel}} 通道"},
   badge:{restart:"重启安装",available:"立即更新",downloading:"更新 {{percent}}%",checking:"检查更新"},
-  release:{title:"本次更新介绍",fallback:"查看完整更新说明。"},
+  release:{credits:"致谢",title:"本次更新介绍",fallback:"查看完整更新说明。"},
   "openProjectHomepage": "打开项目首页",
   "projectHomepage": "项目首页",
   "expandDetails": "展开查看",

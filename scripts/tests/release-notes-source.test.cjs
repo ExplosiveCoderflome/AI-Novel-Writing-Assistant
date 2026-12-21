@@ -23,3 +23,20 @@ test("desktop release notes are sourced from the full history and current packag
   );
   assert.match(read("README.md"), /v0\.8\.3.*无安装包/s);
 });
+
+test("v0.9.5 credits include adopted work and match both public summaries", () => {
+  const sections = read("docs/releases/release-notes.md").split(/^### /m).slice(1);
+  const block = sections.find(section => /^\d{4}-\d{2}-\d{2} · v0\.9\.5\s*$/m.test(section));
+  assert.ok(block);
+  const credits = block.split("#### 致谢")[1];
+  assert.match(credits, /@ZeratulZh.*#485.*#487.*#486/);
+  const accounts = text => [...new Set(text.match(/@[a-zA-Z0-9-]+/g))].sort();
+  const summary = JSON.parse(read("docs/releases/mintlify/v0.9.5.json"));
+  for (const language of ["zh", "en"]) {
+    assert.deepEqual(accounts(summary[language].join("\n")), accounts(credits));
+  }
+  if (sections[0] === block) {
+    assert.ok(read("README.md").includes(block.trim()));
+    assert.ok(read("README.en.md").includes("@ZeratulZh"));
+  }
+});
