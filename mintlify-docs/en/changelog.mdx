@@ -12,6 +12,31 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2026-12-21" description="v0.9.5">
+
+- Try several versions of a scene before creating a book. Compare viewpoints, tone, and pace, then carry your preferred style into the book without using the trial scene as chapter one.
+- Set goals for the whole book in Director V2, compare the story paths leading to different endings, track tension across volumes, and check existing plans against your goals.
+- Choose which suggestions to keep from a character conversation and see where they appear in later chapters. Archived and inactive chapters in imported manuscripts no longer cause suggestions to expire early.
+- Back up your desktop workspace and restore it on another computer. The app checks file counts, size, and the archive before replacing an existing backup.
+- Enable local network access and restart the desktop app to read and edit chapters or check Director tasks for older books on a phone on the same network. The current tab remembers your place in each chapter. Imported manuscripts are read-only on mobile, and you can copy existing drafts.
+- Reopen the announcement in Version and updates on desktop, or click the version number on the web to see changes and community credits.
+- Confirm and review batches in the Director workspace or jump from an editing suggestion or focused review to the relevant passage. The Prompt Workbench shows how the AI compares two directions for a new book.
+- Preview what a restore will change. Locked chapters are skipped by default. If another window has just edited a chapter, outline, or volume plan you want to restore, the app keeps the new work and asks you to review the differences again.
+- Fixed a problem that prevented some older books from showing Director progress after writing. When you edit a chapter and confirm a character during a pause, chapter records can update while the Director stays paused.
+- Longer short stories now use an output allowance based on the passages being revised. Manual limits are respected. If the automatic allowance runs out and the model permits more, the app can retry once with a higher limit.
+- Switch providers and models after an interrupted book setup. Your idea and settings are preserved, and late responses cannot replace new directions.
+- **Thank you to our contributors**
+- @ZeratulZh reported retries using a disabled provider (#485). PR #487 incorporates your recovery and settings safeguards from PR #486.
+- @timeIsMemory protected locked chapters and added save and restart tests in PR #452.
+- @wnagchi protected review drafts and tension edits and fixed focused reviews and local network refreshes in PR #474.
+- @baixiaomo suggested copying cover paths in one click (#278), and @525300887039 implemented it in PR #463.
+- @adminckfjadkfja suggested chapter title polishing and batch reviews (#409, #419) and reported a DeepSeek setup issue (#454).
+- @juhuakaipingagier documented short story truncation and misleading route checks (#480, #483). @zzqzzzq shared connection test screenshots (#456).
+- @xyus23333 suggested the Responses API and reasoning controls (#404). @Aotola asked for chapter length targets per book (#425).
+- @baining089 requested outline deletion and transfer between devices (#437). @TKCN1984 suggested adjustable interface text in Discussion #402.
+
+</Update>
+
 <Update label="2026-12-13" description="v0.9.4">
 
 - Fixed an issue in Conversational Book Opening where long AI-generated reference carryover summaries, positioning notes, or quick-reply suggestions failed post-generation validation, discarded the completed brief, and kept burning tokens on retries: fields are now smoothly clamped to their schema limits before saving so the turn completes and persists reliably.
