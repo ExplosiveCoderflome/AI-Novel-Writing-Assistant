@@ -32,7 +32,7 @@ keywords:
 
       <div className="inn-actions">
         <div><a className="inn-start" href="/quickstart">跟着教程写第一章</a><a className="inn-read" href="https://demo.biznovelstudio.com">在线体验 Demo</a><a className="inn-read" href="/showcase/xianxia">读仙侠样章</a></div>
-        <p><a href="/installation">下载桌面版</a> · v0.9.5 · AGPL-3.0<br />写作前需自行配置模型 API。在线 Demo 内置中英文示例作品，无需 API Key 即可阅读和导出。</p>
+        <p><a href="/installation">下载桌面版</a> · v0.9.6 · AGPL-3.0<br />写作前需自行配置模型 API。在线 Demo 内置中英文示例作品，无需 API Key 即可阅读和导出。</p>
       </div>
     </div>
 
@@ -114,18 +114,16 @@ keywords:
 
 export const RELEASES = [
   {
-    v: "v0.9.5",
+    v: "v0.9.6",
     d: "2026-12-21",
     items: [
-      { t: "开书前试写", d: "同一场戏换个视角、语气或节奏，选好写法再建书。试写稿不占用第一章。", h: "/features/novels#开书前试写" },
-      { t: "导演 V2 全书目标", d: "比较通往不同结局的路线，看看哪一卷张力最强，再核对规划是否符合你的目标。", h: "/features/auto-director#全书目标与结局路线" },
-      { t: "手机接着读", d: "在同一局域网内，用手机读章节、改几句话，或查看旧书的导演任务。", h: "/installation#手机端" },
-      { t: "完整备份与换机", d: "把桌面版数据打包带到新电脑。新备份通过校验后才会替换旧备份。", h: "/installation#备份与迁移" },
+      { t: "下载 v0.9.6，修复启动问题", d: "v0.9.5 在后台运行却不显示主窗口？先完全退出 Biz Novel Studio，再手动下载并安装新版。", h: "/installation" },
+      { t: "更新后仍然打不开？", d: "查看在哪里找启动日志，以及启动页提示「启动受阻」时该怎么处理。", h: "/troubleshooting#安装与启动" },
     ],
   },
+  { v: "v0.9.5", d: "2026-12-21", s: <>支持<a href="/features/novels#开书前试写">开书前试写</a>、在<a href="/features/auto-director#全书目标与结局路线">导演 V2 中比较结局路线</a>、<a href="/installation#手机端">手机阅读</a>和<a href="/installation#备份与迁移">完整备份</a>。</> },
   { v: "v0.9.4", d: "2026-12-13", s: "AI 对话开书时，过长的方案不再导致整轮结果丢失。失败原因只显示一次。" },
   { v: "v0.9.3", d: "2026-12-12", s: "按仿写或续写目标拆书，精拆关键章，查看节奏曲线与伏笔账本。修复 macOS 安装包问题。" },
-  { v: "v0.9.2", d: "2026-12-12", s: "写章、修章统一使用主线正文流程，生成期间你改过的正文不会被覆盖；体验空间支持可选的内置免费体验模型。" },
 ];
 
 export const HmStyle = () => (

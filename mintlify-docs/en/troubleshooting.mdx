@@ -33,6 +33,16 @@ flowchart TD
 ## Installation and Startup
 
 <AccordionGroup>
+  <Accordion title="v0.9.5 runs in the background but the main window never appears">
+    Version 0.9.6 fixes this issue. You can update manually without opening the old app:
+
+    1. Quit Biz Novel Studio completely, including any instance running in the background.
+    2. [Download v0.9.6 for your operating system](/en/installation) and install it. For Windows Portable, replace only the executable and keep the existing `-data` folder.
+    3. Open the new version and check that the main window appears.
+
+    If the window still doesn’t appear, look for startup logs in the `logs` folder in your [data directory](/en/installation#where-data-is-saved). Report your operating system and app version on [GitHub Issues](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues). Remove sensitive information from the logs before attaching them.
+  </Accordion>
+
   <Accordion title="Mac shows Cannot open or Damaged">
     The current Mac package is not signed or notarized by Apple. Go to **System Settings → Privacy & Security** (系统设置 → 隐私与安全性) and click "Open Anyway." If you see "Damaged," run this in Terminal:
 
