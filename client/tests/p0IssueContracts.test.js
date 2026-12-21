@@ -78,9 +78,11 @@ test("正文编辑器提供本章版本预览和安全载入入口", async () =>
 
 test("正文编辑器提供快捷保存并刷新本章版本列表", async () => {
   const shell = await read("src/pages/novels/components/chapterEditor/ChapterEditorShell.tsx");
+  const queries = await read("src/pages/novels/components/chapterEditor/document/editorQueries.ts");
   const sidebar = await read("src/pages/novels/components/chapterEditor/ChapterEditorSidebar.tsx");
   assert.match(shell, /handleSaveShortcut/);
-  assert.match(shell, /chapterSnapshots\(novelId, chapter\.id\)/);
+  assert.match(shell, /invalidateEditorQueries\(queryClient, novelId, chapter\?\.id\)/);
+  assert.match(queries, /chapterSnapshots\(novelId, chapterId\)/);
   assert.match(sidebar, /"saveManuscriptCtrlCmdS"/);
 });
 
