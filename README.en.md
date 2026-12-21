@@ -47,7 +47,7 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 ## What's new
 
-### 2026-12-21
+### 2026-12-21 · v0.9.7
 
 #### Added
 
@@ -57,7 +57,7 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 - Desktop update checks now run independently during startup instead of waiting for the main workspace to finish loading, and release builds strictly follow the release update channel.
 - A slow startup now returns to your workspace as soon as it is ready. Recovery links match your system and installation type. During a staged rollout, recovery recommends a new version only when it reaches you. If a release is withdrawn, wait for a newer version before installing.
-- Debounced session draft persistence and asynchronous paragraph marker measurement to avoid synchronous whole-chapter serialization and forced layout reflows on every keystroke in very long chapters.
+- Improved typing responsiveness and draft saving in very long chapters to reduce lag while editing.
 
 #### Fixed
 
@@ -66,7 +66,7 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
-Check GitHub Releases for **v0.9.6** availability on each platform. `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
+Check GitHub Releases for **v0.9.7** availability on each platform. `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
 
 ## Sponsors and support
 

@@ -128,7 +128,7 @@ test("a missing release summary is reported and downloads advance while history 
   const result = docs.run();
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /docs\/releases\/mintlify\/v0\.8\.10\.json/);
-  assert.match(docs.read("en/installation.mdx"), /download \*\*v0\.8\.10\*\*/);
+  assert.match(docs.read("en/installation.mdx"), /(?:download \*\*v0\.8\.10\*\*|Choose the \*\*v0\.8\.10\*\* download)/);
   assert.equal(docs.read("changelog.mdx"), before[2]);
   assert.equal(docs.read("en/changelog.mdx"), before[5]);
   docs.writeSummary(summary);

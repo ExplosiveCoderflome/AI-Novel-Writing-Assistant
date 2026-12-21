@@ -6,8 +6,8 @@ const repository = "AI-Novel-Writing-Assistant";
 const releaseBase = `https://github.com/${owner}/${repository}/releases/download`;
 const platforms = ["setup-x64.exe", "portable-x64.exe", "mac-arm64.dmg", "mac-x64.dmg", "linux-x86_64.AppImage"];
 const languages = [
-  { prefix: "mintlify-docs", summaryKey: "zh", homepageLabels: 1, downloadCopy: /(?<=下载 \*\*)v\d+\.\d+\.\d+(?=\*\*)/g },
-  { prefix: "mintlify-docs/en", summaryKey: "en", homepageLabels: 2, downloadCopy: /(?<=download \*\*)v\d+\.\d+\.\d+(?=\*\*)/g },
+  { prefix: "mintlify-docs", summaryKey: "zh", homepageLabels: 1, downloadCopy: /(?<=(?:下载|选择) \*\*)v\d+\.\d+\.\d+(?=\*\*)/g },
+  { prefix: "mintlify-docs/en", summaryKey: "en", homepageLabels: 2, downloadCopy: /(?<=(?:download|Choose the) \*\*)v\d+\.\d+\.\d+(?=\*\*)/g },
 ];
 const homepageBadge = /v\d+\.\d+\.\d+(?=\s*·\s*(?:开源|AGPL-3\.0))/g;
 

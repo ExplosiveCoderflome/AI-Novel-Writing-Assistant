@@ -1,0 +1,16 @@
+{
+  "zh": [
+    "新增桌面版启动恢复窗口：主界面未能正常打开时会立即检查新版，确认后可自动修复，也支持打开数据目录、导出日志或重启；Windows 安装版新增开始菜单入口「Biz Novel Studio Repair」，可在浏览器中下载并校验安装包。",
+    "桌面版启动后将独立检查版本更新并准确跟随正式更新通道；启动较慢时工作区就绪即可自动打开，分批更新与版本撤回提示也更清晰。",
+    "优化了超长章节编辑时的输入流畅度与本地草稿保护，降低超长文本输入时的卡顿。",
+    "修复了后台资料同步后锁定定稿误报冲突的问题，另一窗口保存新正文时可保留当前草稿并按需加载已保存版本。",
+    "优化了章节不存在、正文为空或受保护时的编辑与删除提示；粘贴超长正文超过本地草稿上限时保留上一次可恢复草稿。"
+  ],
+  "en": [
+    "Added a desktop startup recovery window that checks for a fixed release when the main workspace fails to open, lets you approve an update, open your data folder, export logs, or restart, and adds a Windows Start menu entry (Biz Novel Studio Repair) to download and verify an installer in your browser.",
+    "Desktop update checks now run independently during startup and strictly follow the release update channel; slow startups open the workspace as soon as it is ready, with clearer staged rollout and withdrawn-release handling.",
+    "Improved typing responsiveness and draft saving in very long chapters to reduce lag while editing.",
+    "Fixed false conflict errors when locking a chapter after background sync, while preserving your local draft when another window saves newer text.",
+    "Clarified chapter editing and deletion messages when a chapter is missing, empty, or protected, and preserved the last recoverable local draft when large edits exceed the local backup limit."
+  ]
+}
