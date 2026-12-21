@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { autoUpdater } from "electron-updater";
+import { parse } from "yaml";
 import { appendDesktopLog, logDesktopError } from "./logging";
 import { createUpdaterSnapshot, desktopUpdaterStore } from "./state";
 
@@ -99,6 +100,30 @@ export function pickPlatformReleaseAsset(
   return assets.some(asset => asset?.name === name && asset.browser_download_url === url) ? url : null;
 }
 
+// Use the installed updater's persistent cohort even on manual-only platforms.
+async function withinRollout(
+  fetchFn: typeof fetch, base: string, platform: string, version: string, release: GithubReleasePayload,
+  matches: typeof autoUpdater.isUserWithinRollout,
+): Promise<boolean> {
+  const suffix = platform === "darwin" ? "-mac" : platform === "linux" ? "-linux" : "";
+  const names = release.prerelease ? ["beta", "latest"] : ["latest"];
+  const name = names.map(channel => `${channel}${suffix}.yml`)
+    .find(file => release.assets?.some(asset => asset.name === file));
+  if (!name) throw new Error("Missing platform update metadata");
+  const response = await fetchFn(`${base}/download/v${version}/${name}`, {
+    cache: "no-store", signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`Update metadata HTTP ${response.status}`);
+  const info = parse(await response.text(), { maxAliasCount: 0 });
+  if (info?.version !== version) throw new Error("Update metadata version mismatch");
+  const percentage = info.stagingPercentage;
+  if (percentage === undefined) return true;
+  if (!Number.isInteger(percentage) || percentage < 1 || percentage > 100) {
+    throw new Error("Invalid update rollout percentage");
+  }
+  return percentage === 100 || matches(info);
+}
+
 export async function probeGithubReleaseUpdate(options: {
   currentVersion: string;
   updateChannel: string;
@@ -108,6 +133,7 @@ export async function probeGithubReleaseUpdate(options: {
   platform?: string;
   arch?: string;
   fetchImpl?: typeof fetch;
+  matchesRollout?: typeof autoUpdater.isUserWithinRollout;
 }): Promise<ManualUpdateProbeResult> {
   const owner = options.githubOwner?.trim() || DEFAULT_GITHUB_OWNER;
   const repo = options.githubRepo?.trim() || DEFAULT_GITHUB_REPO;
@@ -151,8 +177,7 @@ export async function probeGithubReleaseUpdate(options: {
     for (const candidate of candidates) {
       const rawTag = typeof candidate.tag_name === "string" ? candidate.tag_name.trim() : "";
       if (candidate.draft || !rawTag.startsWith("v") || !parseSemver(rawTag)
-        || (!allowPrerelease && (candidate.prerelease || rawTag.includes("-")))
-        || (candidate.prerelease && !rawTag.includes("-"))) {
+        || (!allowPrerelease && (candidate.prerelease || rawTag.includes("-")))) {
         continue;
       }
       const normalized = rawTag.replace(/^v/i, "");
@@ -173,7 +198,15 @@ export async function probeGithubReleaseUpdate(options: {
       };
     }
 
-    const releaseUrl = `https://github.com/${owner}/${repo}/releases/tag/v${bestVersion}`;
+    const base = `https://github.com/${owner}/${repo}/releases`;
+    if (!await withinRollout(fetchFn, base, options.platform ?? process.platform, bestVersion, bestRelease,
+      options.matchesRollout ?? (info => autoUpdater.isUserWithinRollout(info)))) {
+      return {
+        status: "not-available", currentVersion: options.currentVersion, availableVersion: null,
+        downloadUrl: fallbackReleaseUrl, releaseUrl: fallbackReleaseUrl,
+      };
+    }
+    const releaseUrl = `${base}/tag/v${bestVersion}`;
     const assetUrl = Array.isArray(bestRelease.assets)
       ? pickPlatformReleaseAsset(bestRelease.assets, {
         owner, repo, version: bestVersion,

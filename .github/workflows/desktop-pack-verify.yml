@@ -80,7 +80,7 @@ jobs:
           if-no-files-found: error
 
   pack-mac:
-    runs-on: ${{ matrix.arch == 'x64' && 'macos-26-intel' || 'macos-latest' }}
+    runs-on: ${{ matrix.arch == 'x64' && 'macos-26-intel' || 'macos-15' }}
     timeout-minutes: 60
     permissions:
       contents: read

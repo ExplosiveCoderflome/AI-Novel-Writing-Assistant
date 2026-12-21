@@ -56,7 +56,7 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 #### Improved
 
 - Desktop update checks now run independently during startup instead of waiting for the main workspace to finish loading, and release builds strictly follow the release update channel.
-- A slow startup now returns to your workspace as soon as it is ready. Recovery links match your system and installation type. If a release is withdrawn, wait for a newer version before installing.
+- A slow startup now returns to your workspace as soon as it is ready. Recovery links match your system and installation type. During a staged rollout, recovery recommends a new version only when it reaches you. If a release is withdrawn, wait for a newer version before installing.
 - Debounced session draft persistence and asynchronous paragraph marker measurement to avoid synchronous whole-chapter serialization and forced layout reflows on every keystroke in very long chapters.
 
 #### Fixed

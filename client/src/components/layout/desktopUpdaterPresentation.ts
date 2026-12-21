@@ -74,7 +74,9 @@ export function getDesktopInstallModeLabel(updater: DesktopUpdaterSnapshot): str
 }
 
 export function getDesktopChannelLabel(channel: string): string {
-  return channel === "beta" ? i18n.t("presentation.channels.beta", {ns:"layout"}) : channel === "latest" ? i18n.t("presentation.channels.latest", {ns:"layout"}) : i18n.t("presentation.channels.other", {ns:"layout",channel});
+  if (channel === "beta") return i18n.t("presentation.channels.beta", { ns: "layout" });
+  if (channel === "latest" || channel === "release") return i18n.t("presentation.channels.latest", { ns: "layout" });
+  return i18n.t("presentation.channels.other", { ns: "layout", channel });
 }
 
 export function getDesktopUpdateBadgeLabel(updater: DesktopUpdaterSnapshot, currentVersion: string): string {

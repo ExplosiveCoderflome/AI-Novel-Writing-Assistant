@@ -681,7 +681,10 @@ export function createStartupRecoveryController(deps: StartupRecoveryDeps) {
       const snapshot = deps.getUpdaterSnapshot();
       if (window === recoveryWindow && (!snapshot.isSupported || ["error", "not-available", "idle"].includes(snapshot.status))) {
         const result = await controller.probeManualUpdate();
-        if (window === recoveryWindow) manualProbe = result;
+        // A manual probe may explain a withdrawal, but must not override the native rollout decision.
+        if (window === recoveryWindow && (snapshot.status !== "not-available" || !snapshot.isSupported || result.status === "withdrawn")) {
+          manualProbe = result;
+        }
       }
     }
     broadcastState();

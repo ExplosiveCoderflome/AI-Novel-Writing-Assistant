@@ -2,7 +2,7 @@
 /**
  * Staged rollout percentage & emergency release rollback controls.
  * - promote: updates stagingPercentage (1..100) in latest*.yml on an existing GitHub Release.
- * - halt: demotes a faulty release to prerelease and restores the previous healthy tag as Latest.
+ * - halt: unpublishes a faulty release and restores the previous healthy tag as Latest.
  * Always supports --dry-run to preview changes without mutating GitHub Releases.
  */
 const fs = require("node:fs");
@@ -86,7 +86,7 @@ function planRolloutAction(options) {
       badTag,
       fallbackTag,
       commands: [
-        ["gh", "release", "edit", badTag, "--prerelease", "--latest=false"],
+        ["gh", "release", "edit", badTag, "--draft"],
         ["gh", "release", "edit", fallbackTag, "--prerelease=false", "--latest"],
       ],
       dryRun: options.dryRun === true,
@@ -190,7 +190,11 @@ function executeHalt(plan, execute = github) {
       if (plan.dryRun) console.log(`[desktop-rollout] dry-run: ${cmd} ${args.join(" ")}`);
       else execute(args);
     }
-    if (!plan.dryRun) readStableRelease(plan.fallbackTag, execute, true);
+    if (!plan.dryRun) {
+      readStableRelease(plan.fallbackTag, execute, true);
+      const bad = JSON.parse(execute(["release", "view", plan.badTag, "--json", "tagName,isDraft"]));
+      if (bad.tagName !== plan.badTag || bad.isDraft !== true) throw new Error("Faulty release is still public");
+    }
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

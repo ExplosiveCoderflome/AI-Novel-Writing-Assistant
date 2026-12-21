@@ -93,12 +93,12 @@ test("semver comparison, platform asset picker, and GitHub release probe work fo
     isPortable: false,
     platform: "darwin",
     arch: "arm64",
-    fetchImpl: async () => ({
+    fetchImpl: async url => url.endsWith("/latest-mac.yml") ? { ok: true, text: async () => "version: 0.9.6" } : ({
       ok: true,
       json: async () => ({
         tag_name: "v0.9.6",
         html_url: "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/tag/v0.9.6",
-        assets,
+        assets: [...assets, { name: "latest-mac.yml" }],
       }),
     }),
   });
@@ -413,7 +413,27 @@ test("manual recovery rejects wrong architectures, install types, repositories a
   assert.equal((await probe({ tag_name: "v0.9.4" })).status, "withdrawn");
   assert.equal((await probe({ tag_name: "v0.9.6", draft: true })).status, "error");
   assert.equal((await probe({ tag_name: "v0.9.6", prerelease: true })).status, "error");
-  assert.equal((await probe({ tag_name: "v0.9.6", html_url: "https://github.com/other/repo", assets: [] })).downloadUrl, `${root}/tag/v0.9.6`);
+  assert.equal((await probe({ tag_name: "v0.9.6", html_url: "https://github.com/other/repo", assets: [] })).downloadUrl, `${root}/latest`);
+});
+
+test("manual recovery follows channel, draft visibility and the native rollout cohort", async () => {
+  const probe = (channel, eligible, yaml, prerelease = true) => probeGithubReleaseUpdate({
+    currentVersion: "0.9.5", updateChannel: channel, platform: "win32", isPortable: true,
+    matchesRollout: async info => eligible && info.stagingPercentage === 20,
+    fetchImpl: async url => url.startsWith("https://api.github.com/") ? {
+      ok: true, json: async () => [
+        { tag_name: "v0.9.7", draft: true },
+        { tag_name: "v0.9.6", prerelease, assets: [{ name: "latest.yml" }] },
+      ],
+    } : { ok: url.endsWith("/download/v0.9.6/latest.yml"), text: async () => yaml },
+  });
+  const staged = "version: 0.9.6\nstagingPercentage: 20";
+  assert.equal((await probe("beta", true, staged)).availableVersion, "0.9.6");
+  assert.equal((await probe("release", true, staged)).status, "error");
+  assert.equal((await probe("release", false, staged, false)).status, "not-available");
+  assert.equal((await probe("beta", false, staged)).availableVersion, null);
+  assert.equal((await probe("beta", true, "version: 0.9.7")).status, "error");
+  assert.equal((await probe("beta", true, "version: 0.9.6\nstagingPercentage: bad")).status, "error");
 });
 
 test("scheduled checks never approve downloads and overlapping checks share one request", async () => {
@@ -481,6 +501,18 @@ function recoveryHarness(t, options = {}) {
   t.after(() => controller.dispose());
   return { controller, calls, publish, updater };
 }
+
+test("manual fallback cannot override a negative native check but can explain a withdrawal", async t => {
+  const { controller, updater, publish } = recoveryHarness(t);
+  publish({ status: "not-available", availableVersion: null });
+  updater.probeManualUpdate = async () => ({ status: "available", availableVersion: "0.9.6" });
+  await controller.triggerRecovery("startup-timeout", "slow server");
+  await controller.checkForUpdates();
+  assert.equal(controller.getState().manualProbe, null);
+  updater.probeManualUpdate = async () => ({ status: "withdrawn", availableVersion: null });
+  await controller.checkForUpdates();
+  assert.equal(controller.getState().manualProbe.status, "withdrawn");
+});
 
 test("late startup restores workspace and clears subscriptions and install intent", async t => {
   const { controller, calls, updater, publish } = recoveryHarness(t);

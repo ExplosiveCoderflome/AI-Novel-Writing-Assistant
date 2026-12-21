@@ -691,7 +691,7 @@ test("staged rollout metadata injection and emergency halt controls validate inp
   assert.equal(promotePlan.percentage, 50);
   const haltPlan = planRolloutAction({ action: "halt", badTag: "v0.9.5", fallbackTag: "v0.9.4", dryRun: true });
   assert.equal(haltPlan.commands.length, 2);
-  assert.deepEqual(haltPlan.commands[0], ["gh", "release", "edit", "v0.9.5", "--prerelease", "--latest=false"]);
+  assert.deepEqual(haltPlan.commands[0], ["gh", "release", "edit", "v0.9.5", "--draft"]);
   assert.deepEqual(haltPlan.commands[1], ["gh", "release", "edit", "v0.9.4", "--prerelease=false", "--latest"]);
   assert.throws(() => planRolloutAction({ action: "halt", badTag: "v0.9.5", fallbackTag: "v0.9.5" }), /different releases/);
 });
@@ -720,6 +720,20 @@ test("rollout refuses incomplete releases, validates all metadata first and rest
     writes.push([path.basename(args[3]), fs.readFileSync(args[3], "utf8").includes("stagingPercentage: 50")]);
     if (writes.length === 2) throw Error("upload failed");
   };
+  const simulateHalt = hidden => {
+    let latest = halt.badTag;
+    return executeHalt(halt, args => {
+      if (args[1] === "download") return fake(args);
+      if (args[1] === "edit") {
+        if (args.includes("--latest")) latest = args[2];
+        return;
+      }
+      if (args[2] === halt.badTag) return JSON.stringify({ tagName: halt.badTag, isDraft: hidden });
+      return JSON.stringify({ ...stable, tagName: args[2] === "--json" ? latest : args[2] });
+    });
+  };
+  assert.throws(() => simulateHalt(false), /still public/);
+  simulateHalt(true);
   assert.throws(() => executePromote(promote, args => {
     if (args[4] === "latest-linux.yml") throw Error("missing download");
     return fake(args);

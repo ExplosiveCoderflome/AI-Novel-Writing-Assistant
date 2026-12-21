@@ -72,8 +72,9 @@
   - Windows Server 2022 临时 runner 用全机模式和固定摘要的健康版 v0.9.4 实装，跳过 v0.9.5，再覆盖安装候选包。旧版本只缺少 `app-shell-ready` 记录，候选包每次都要重新验证四个信号和健康接口。隔离目录中核对章节正文、角色、偏好和续写。更换基线时同时核对版本、摘要和启动契约。Linux 使用实际配置的程序名，保留 Chromium 沙箱和生产启动时限。
   - 仅复用同仓库 `beta` 手动预检的成功结果，精确匹配工作流、提交、版本、运行次数及 6 小时时限。复用后快速检查失败必须阻断。
 - 分批推送与紧急止血：
+  - 恢复窗口按 GitHub 的 prerelease 标记识别 beta 包，跳过草稿。手动推荐前核对平台清单和版本，按 electron-updater 的设备分组判断灰度资格。自动检查明确无更新时，手动探测仅能补充撤回提示。公开下载页和 Windows 独立修复页仍允许用户自行下载，灰度控制只限制客户端推荐。
   - 发布时可配置仓库变量 `AI_NOVEL_STAGING_PERCENTAGE`（如 `15`）先小流量推送自动更新，确认稳定后执行 `pnpm run release:desktop:rollout -- --action promote --tag vX.Y.Z --percentage 100` 放量。
-  - 若线上版本出现启动阻断，执行 `pnpm run release:desktop:rollout -- --action halt --bad-tag vX.Y.Z --fallback-tag vX.Y.W`（可先加 `--dry-run` 预览），将故障版降为 prerelease 并恢复上一健康版本为 `Latest`。这只停止后续分发。已安装用户保留原数据并等待更高版本，禁止用旧程序自动打开新版数据库。灰度元数据按原文件名上传，变更前核对三份清单。
+  - 若线上版本出现启动阻断，执行 `pnpm run release:desktop:rollout -- --action halt --bad-tag vX.Y.Z --fallback-tag vX.Y.W`（可先加 `--dry-run` 预览），将故障版转为草稿并恢复上一健康版本为 `Latest`，随后回读确认两项状态。只标为 prerelease 仍会向 beta 用户分发。若仓库禁止撤回已发布版本，命令会报错，应立即核对发布状态并准备更高版本。这只停止后续分发。已安装用户保留原数据并等待更高版本，禁止用旧程序自动打开新版数据库。灰度元数据按原文件名上传，变更前核对三份清单。
 - macOS 代码签名与封签守卫：`desktop/electron-builder.config.cjs` 在未提供 Apple Developer ID 证书（`CSC_LINK` / `MAC_CSC_LINK`）时必须显式设置 `mac.identity: "-"`、`hardenedRuntime: false`、`timestamp: "none"`，不得改回 `identity: null`；否则产物缺少 `Contents/_CodeSignature/CodeResources` 完整封签，仅剩编译期 `linker-signed` 半签名，会在 Apple Silicon（arm64）上触发「已损坏」或直接 `SIGKILL`。`build-mac` 与 `pack-mac` 在打包后、写 `build-manifest.json` 之前必须运行 `desktop/scripts/packaging/verify-mac-signature.cjs`，校验 `CodeResources` 非空、`codesign --verify --deep --strict` 通过，并显式拒绝 `linker-signed` 与 `Sealed Resources=none`。
 - Linux AppImage：Sharp 的 `.node` 和同架构 `libvips-cpp.so.*` 必须按原有相邻依赖结构部署在 `app.asar.unpacked`。ELF loader 按 Sharp 的相对 RPATH 从磁盘加载共享库，无法读取 ASAR 内的文件。`afterPack` 必须校验两者的磁盘路径和 ELF 架构，不能只看归档文件清单。
 
