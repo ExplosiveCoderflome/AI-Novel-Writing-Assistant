@@ -10,7 +10,7 @@ const {
   assertUpdateMetadataMatchesManifest,
 } = require("../desktop-release/guard.cjs");
 const { resolvePublishMode, normalizeBuildEnvironment } = require("../../desktop/scripts/run-electron-builder.cjs");
-const { mergeMacLatestYml, collectUploadPlan } = require("../desktop-release/publish-artifacts.cjs");
+const { mergeMacLatestYml, collectUploadPlan, uploadAssets } = require("../desktop-release/publish-artifacts.cjs");
 const { evaluatePreflightCandidate } = require("../desktop-release/reuse-verified-checks.cjs");
 const { applyStagingPercentageToYaml, parseStagingPercentage, planRolloutAction } = require("../desktop-release/rollout-control.cjs");
 
@@ -481,7 +481,7 @@ test("publish artifact planner merges both mac arches, packages before metadata,
   assert.ok(firstMetadataIndex > 0);
   assert.ok(plan.slice(0, firstMetadataIndex).every((item) => !item.name.endsWith(".yml")));
   assert.ok(plan.slice(firstMetadataIndex).every((item) => item.name.endsWith(".yml")));
-  const merged = fs.readFileSync(path.join(buildsRoot, "latest-mac.yml"), "utf8");
+  const merged = fs.readFileSync(plan.find(item => item.name === "latest-mac.yml").source, "utf8");
   assert.match(merged, /mac-x64\.dmg/);
   assert.match(merged, /mac-arm64\.dmg/);
   assert.equal(plan.some((item) => item.source.includes("electron-builder")), false);
@@ -602,6 +602,11 @@ test("same-SHA preflight reuse is strictly fail-closed on event, repo, SHA, vers
   const nowMs = Date.parse("2026-12-21T07:00:00.000Z");
   const validRun = {
     id: 12345,
+    run_attempt: 2,
+    run_started_at: "2026-12-21T06:10:00.000Z",
+    head_branch: "beta",
+    head_repository: { full_name: "ExplosiveCoderflome/AI-Novel-Writing-Assistant" },
+    path: ".github/workflows/desktop-release.yml",
     event: "workflow_dispatch",
     status: "completed",
     conclusion: "success",
@@ -610,6 +615,7 @@ test("same-SHA preflight reuse is strictly fail-closed on event, repo, SHA, vers
     repository: { full_name: "ExplosiveCoderflome/AI-Novel-Writing-Assistant" },
   };
   const validMarker = {
+    repository: validRun.repository.full_name, branch: "beta", runId: "12345", runAttempt: "2",
     schema: 2,
     status: "passed",
     head: "abc123",
@@ -625,6 +631,13 @@ test("same-SHA preflight reuse is strictly fail-closed on event, repo, SHA, vers
     nowMs,
   };
   assert.equal(evaluatePreflightCandidate(baseArgs).eligible, true);
+  for (const changes of [{ head_branch: "feat/test" }, { repository: null }, { head_repository: null },
+    { run_attempt: 1 }, { run_attempt: undefined }, { path: "another.yml" }, { updated_at: "2026-12-21T07:00:01Z" }]) {
+    assert.equal(evaluatePreflightCandidate({ ...baseArgs, run: { ...validRun, ...changes } }).eligible, false);
+  }
+  for (const changes of [{ runId: "1" }, { runAttempt: "2-fake" }, { passedAt: "2026-12-21T07:00:01Z" }]) {
+    assert.equal(evaluatePreflightCandidate({ ...baseArgs, marker: { ...validMarker, ...changes } }).eligible, false);
+  }
   assert.equal(evaluatePreflightCandidate({ ...baseArgs, run: { ...validRun, event: "pull_request" } }).eligible, false);
   assert.equal(evaluatePreflightCandidate({ ...baseArgs, run: { ...validRun, conclusion: "failure" } }).eligible, false);
   assert.equal(evaluatePreflightCandidate({ ...baseArgs, run: { ...validRun, head_sha: "other" } }).eligible, false);
@@ -647,6 +660,12 @@ test("staged rollout metadata injection and emergency halt controls validate inp
   const stagedPlan = collectUploadPlan(buildsRoot, manifests, { stagingPercentage: 20 });
   const metadataItems = stagedPlan.filter((item) => item.name.endsWith(".yml"));
   assert.equal(metadataItems.length, 3);
+  const uploads = [];
+  uploadAssets("v1.2.3", stagedPlan, false, (command, args) => uploads.push([command, ...args]));
+  assert.deepEqual(uploads.slice(-3).map(args => path.basename(args[4])).sort(), ["latest-linux.yml", "latest-mac.yml", "latest.yml"]);
+  assert.ok(uploads.every(args => args[0] === "gh" && args[2] === "upload" && !args[4].includes("#")));
+  assert.throws(() => uploadAssets("v1.2.3", [{ ...metadataItems[0], name: "other.yml" }], true), /basename/);
+  assert.throws(() => uploadAssets("v1.2.3", [{ ...metadataItems[0], sha256: "changed" }], true), /digest/);
   for (const item of metadataItems) {
     const content = fs.readFileSync(item.source, "utf8");
     assert.match(content, /stagingPercentage:\s*20/);

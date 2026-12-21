@@ -13,6 +13,7 @@ const {
   assertAllBuildManifests,
   readVersion,
   resolveArtifactFile,
+  sha2File,
 } = require("./guard.cjs");
 const {
   applyStagingPercentageToYaml,
@@ -86,6 +87,7 @@ function mergeMacLatestYml(macX64Dir, macArm64Dir, manifests = null) {
 
 function collectUploadPlan(buildsRoot, manifests, options = {}) {
   const stagingPercentage = parseStagingPercentage(options.stagingPercentage);
+  const metadataDir = fs.mkdtempSync(path.join(buildsRoot, ".upload-"));
   const packagePlan = [];
   const metadataPlan = [];
   for (const [platformKey, manifest] of Object.entries(manifests)) {
@@ -97,7 +99,7 @@ function collectUploadPlan(buildsRoot, manifests, options = {}) {
       const { target } = resolveArtifactFile(distDir, file.name);
       let uploadSource = target;
       if (file.name.endsWith(".yml") && stagingPercentage !== null && stagingPercentage < 100) {
-        const stagedPath = path.join(buildsRoot, `staged-${platformKey}-${file.name}`);
+        const stagedPath = path.join(metadataDir, file.name);
         fs.writeFileSync(stagedPath, applyStagingPercentageToYaml(fs.readFileSync(target, "utf8"), stagingPercentage), "utf8");
         uploadSource = stagedPath;
       }
@@ -105,7 +107,7 @@ function collectUploadPlan(buildsRoot, manifests, options = {}) {
         source: uploadSource,
         name: file.name,
         platformKey,
-        sha256: file.sha256,
+        sha256: uploadSource === target ? file.sha256 : sha2File(uploadSource, "sha256"),
       };
       if (file.name.endsWith(".yml")) metadataPlan.push(item);
       else packagePlan.push(item);
@@ -119,13 +121,13 @@ function collectUploadPlan(buildsRoot, manifests, options = {}) {
   const mergedMacYml = stagingPercentage !== null && stagingPercentage < 100
     ? applyStagingPercentageToYaml(mergedMacYmlRaw, stagingPercentage)
     : mergedMacYmlRaw;
-  const mergedPath = path.join(buildsRoot, "latest-mac.yml");
+  const mergedPath = path.join(metadataDir, "latest-mac.yml");
   fs.writeFileSync(mergedPath, mergedMacYml, "utf8");
   metadataPlan.push({
     source: mergedPath,
     name: "latest-mac.yml",
     platformKey: "mac-merged",
-    sha256: null,
+    sha256: sha2File(mergedPath, "sha256"),
   });
   // Packages first, then update metadata, so published yml never precedes its bytes.
   const plan = [...packagePlan, ...metadataPlan];
@@ -158,7 +160,12 @@ function ensureRelease(tag, dryRun) {
   }
 }
 
-function uploadAssets(tag, plan, dryRun) {
+function uploadAssets(tag, plan, dryRun, execute = execFileSync) {
+  for (const item of plan) {
+    if (path.basename(item.source) !== item.name || item.source.includes("#") || sha2File(item.source, "sha256") !== item.sha256) {
+      throw new Error(`Upload basename or digest mismatch: ${item.name}`);
+    }
+  }
   if (dryRun) {
     for (const item of plan) {
       console.log(`[desktop-release] dry-run: would upload ${item.name} from ${item.source}`);
@@ -166,7 +173,7 @@ function uploadAssets(tag, plan, dryRun) {
     return;
   }
   for (const item of plan) {
-    execFileSync("gh", ["release", "upload", tag, `${item.source}#${item.name}`, "--clobber"], {
+    execute("gh", ["release", "upload", tag, item.source, "--clobber"], {
       cwd: repoRoot,
       stdio: "inherit",
     });
@@ -196,6 +203,7 @@ function main() {
 module.exports = {
   mergeMacLatestYml,
   collectUploadPlan,
+  uploadAssets,
   parseCli,
 };
 

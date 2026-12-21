@@ -11,7 +11,7 @@ const {
   assertAllBuildManifests,
   readVersion,
 } = require("./guard.cjs");
-const { collectUploadPlan } = require("./publish-artifacts.cjs");
+const { collectUploadPlan, uploadAssets } = require("./publish-artifacts.cjs");
 
 const repoRoot = path.resolve(__dirname, "../..");
 const defaultBuildsRoot = path.join(repoRoot, ".tmp", "desktop-builds");
@@ -49,7 +49,8 @@ function main(argv = process.argv.slice(2), env = process.env) {
   const version = readVersion(repoRoot);
   const manifests = assertAllBuildManifests(repoRoot, env, head, version, options.buildsRoot);
   const plan = collectUploadPlan(options.buildsRoot, manifests);
-  const mergedMac = fs.readFileSync(path.join(options.buildsRoot, "latest-mac.yml"), "utf8");
+  uploadAssets(`v${version}`, plan, true);
+  const mergedMac = fs.readFileSync(plan.find(item => item.name === "latest-mac.yml").source, "utf8");
   if (!/mac-x64\.dmg/.test(mergedMac) || !/mac-arm64\.dmg/.test(mergedMac)) {
     throw new Error("Merged latest-mac.yml must include both macOS architecture package names.");
   }

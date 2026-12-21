@@ -163,11 +163,15 @@ function hasPassingReleaseCheck(repoRoot, head, version) {
   }
 }
 
-function recordPassingReleaseCheck(repoRoot, head, version) {
+function recordPassingReleaseCheck(repoRoot, head, version, env) {
   const markerPath = releaseCheckMarkerPath(repoRoot, head);
   fs.mkdirSync(path.dirname(markerPath), { recursive: true });
   fs.writeFileSync(markerPath, `${JSON.stringify({
     schema: releaseCheckMarkerSchema,
+    runId: env.GITHUB_RUN_ID,
+    runAttempt: env.GITHUB_RUN_ATTEMPT,
+    repository: env.GITHUB_REPOSITORY,
+    branch: env.GITHUB_REF_NAME,
     status: "passed",
     head,
     desktopVersion: version,
@@ -186,7 +190,7 @@ function checkRevision(repoRoot, {
   if (git(["status", "--porcelain"])) throw new Error("Working tree must be clean before release checks.");
   const head = git(["rev-parse", "HEAD"]);
   const version = readVersion(repoRoot);
-  const reusePassingCheck = !forceTests && hasPassingReleaseCheck(repoRoot, head, version);
+  const reusePassingCheck = env.GITHUB_ACTIONS !== "true" && !forceTests && hasPassingReleaseCheck(repoRoot, head, version);
   if (reusePassingCheck) {
     console.log(`[desktop-release] reusing passed checks for ${head}; working tree is clean.`);
   } else {
@@ -201,7 +205,7 @@ function checkRevision(repoRoot, {
   if (env.GITHUB_ACTIONS === "true") {
     assertPgLiveProof(repoRoot, env, head);
   }
-  if (!reusePassingCheck && recordMarker) recordPassingReleaseCheck(repoRoot, head, version);
+  if (!reusePassingCheck && recordMarker) recordPassingReleaseCheck(repoRoot, head, version, env);
   return { head, version };
 }
 

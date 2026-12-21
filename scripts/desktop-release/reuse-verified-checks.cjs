@@ -28,6 +28,10 @@ function evaluatePreflightCandidate({
   if (!run || typeof run !== "object") {
     return { eligible: false, reason: "missing workflow run metadata" };
   }
+  if (run.head_branch !== "beta" || run.path !== ".github/workflows/desktop-release.yml"
+    || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1 || !Number.isSafeInteger(run.id) || run.id < 1) {
+    return { eligible: false, reason: "unexpected preflight workflow, branch or attempt" };
+  }
   if (run.event !== "workflow_dispatch") {
     return { eligible: false, reason: `unexpected event ${String(run.event)}` };
   }
@@ -37,11 +41,13 @@ function evaluatePreflightCandidate({
   if (run.head_sha !== expectedHead) {
     return { eligible: false, reason: "head_sha mismatch" };
   }
-  if (expectedRepo && run.repository?.full_name && run.repository.full_name.toLowerCase() !== expectedRepo.toLowerCase()) {
+  if (!expectedRepo || [run.repository, run.head_repository].some(repo =>
+    repo?.full_name?.toLowerCase() !== expectedRepo.toLowerCase())) {
     return { eligible: false, reason: "repository mismatch" };
   }
-  const completedAtMs = Date.parse(run.updated_at || run.created_at || "");
-  if (!Number.isFinite(completedAtMs) || nowMs - completedAtMs > maxAgeMs || completedAtMs > nowMs + 60_000) {
+  const completedAtMs = Date.parse(run.updated_at || "");
+  const startedAtMs = Date.parse(run.run_started_at || "");
+  if (!Number.isFinite(completedAtMs) || nowMs - completedAtMs > maxAgeMs || completedAtMs > nowMs || !Number.isFinite(startedAtMs)) {
     return { eligible: false, reason: "preflight run is outside the freshness window" };
   }
   if (!marker || typeof marker !== "object") {
@@ -50,13 +56,15 @@ function evaluatePreflightCandidate({
   if (
     marker.schema !== EXPECTED_PREFLIGHT_SCHEMA
     || marker.status !== "passed"
+    || marker.repository !== expectedRepo || marker.branch !== "beta"
+    || marker.runId !== String(run.id) || marker.runAttempt !== String(run.run_attempt)
     || marker.head !== expectedHead
     || marker.desktopVersion !== expectedVersion
   ) {
     return { eligible: false, reason: "preflight marker identity/version mismatch" };
   }
   const passedAtMs = Date.parse(marker.passedAt || "");
-  if (!Number.isFinite(passedAtMs) || nowMs - passedAtMs > maxAgeMs) {
+  if (!Number.isFinite(passedAtMs) || nowMs - passedAtMs > maxAgeMs || passedAtMs > completedAtMs || passedAtMs < startedAtMs) {
     return { eligible: false, reason: "preflight marker timestamp expired" };
   }
   return { eligible: true, reason: `matched workflow_dispatch run ${run.id}` };
@@ -77,7 +85,7 @@ function runFastDesktopGuards(root) {
   }
 }
 
-function tryReuseCiPreflight(root, env, head, version) {
+function lookupPreflight(root, env, head, version) {
   if (env.AI_NOVEL_FORCE_RELEASE_CHECKS === "true") {
     console.log("[desktop-release] AI_NOVEL_FORCE_RELEASE_CHECKS=true; running full release checks.");
     return false;
@@ -104,16 +112,16 @@ function tryReuseCiPreflight(root, env, head, version) {
     for (const run of candidateRuns) {
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "anw-preflight-reuse-"));
       try {
-        const artifactPrefix = `desktop-preflight-${head}-`;
+        const artifactName = `desktop-preflight-${head}-${run.run_attempt}`;
         const rawArtifacts = execFileSync(
           "gh",
           ["api", `repos/${env.GITHUB_REPOSITORY}/actions/runs/${run.id}/artifacts`],
           { cwd: root, encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] },
         );
         const artifacts = (JSON.parse(rawArtifacts).artifacts || []).filter(
-          (item) => !item.expired && typeof item.name === "string" && item.name.startsWith(artifactPrefix),
+          (item) => item.expired === false && item.name === artifactName,
         );
-        if (artifacts.length === 0) {
+        if (artifacts.length !== 1) {
           continue;
         }
         execFileSync(
@@ -138,7 +146,6 @@ function tryReuseCiPreflight(root, env, head, version) {
           continue;
         }
         console.log(`[desktop-release] reusing verified same-SHA preflight (${verdict.reason}); running fast desktop guards...`);
-        runFastDesktopGuards(root);
         return true;
       } finally {
         fs.rmSync(tempDir, { recursive: true, force: true });
@@ -148,6 +155,13 @@ function tryReuseCiPreflight(root, env, head, version) {
     console.log(`[desktop-release] same-SHA preflight lookup unavailable (${error instanceof Error ? error.message : String(error)}); running full checks.`);
   }
   return false;
+}
+
+function tryReuseCiPreflight(root, env, head, version) {
+  if (!lookupPreflight(root, env, head, version)) return false;
+  // Lookup failures may fall back. A failing guard is always a release failure.
+  runFastDesktopGuards(root);
+  return true;
 }
 
 function main() {

@@ -107,6 +107,7 @@ async function waitForHealthyLaunch({ executablePath, dataDir, timeoutMs, legacy
   const args = buildLaunchArgs();
   const env = { ...process.env, AI_NOVEL_APP_DATA_DIR: dataDir, AI_NOVEL_DESKTOP_DISABLE_UPDATER: "true" };
   delete env.AI_NOVEL_STARTUP_TIMEOUT_MS;
+  delete env.NODE_OPTIONS;
   const missingSignals = text => findMissingMilestones(text).filter(key => !legacy || key !== "app-shell-ready:");
   let stderrBuffer = "";
   let exited = false;
@@ -239,12 +240,15 @@ function parseCli(argv) {
     options: {
       platform: { type: "string", default: detectDefaultPlatformKey() },
       dist: { type: "string", default: defaultDistDir },
-      "timeout-ms": { type: "string", default: "90000" },
+      "timeout-ms": { type: "string" },
       "skip-upgrade-fixture": { type: "boolean", default: false },
     },
     strict: true,
   });
-  const timeoutMs = Number(values["timeout-ms"]);
+  // Rosetta may translate Electron for over a minute before the app gets control.
+  // This host deadline does not change either production startup timeout.
+  const translated = process.arch === "arm64" && values.platform === "mac-x64";
+  const timeoutMs = Number(values["timeout-ms"] ?? (translated ? 240_000 : 90_000));
   if (!Number.isFinite(timeoutMs) || timeoutMs < 5_000) {
     throw new Error(`Invalid --timeout-ms value: ${values["timeout-ms"]}`);
   }
