@@ -52,8 +52,8 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 #### Fixed
 
-- Fixed a false version-conflict error when locking a chapter after background chapter metadata sync finished; save conflicts now refresh the latest saved chapter immediately so the reload action appears without a manual page refresh.
-- Fixed chapter editor and chapter deletion APIs returning 500 server errors on missing resources, empty rewrite previews, or business-rule rejections instead of clear 4xx responses.
+- Locking a chapter after background sync no longer reports a false conflict. If another window saved different text, you can load that version from the director editor while keeping your draft until you choose.
+- Chapter editing and deletion now explain what to do when a chapter is missing, empty, or protected. Large edits keep the last recoverable draft if the new text exceeds the local backup limit.
 
 #### Improved
 

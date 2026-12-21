@@ -11,7 +11,7 @@ test('V2 summary and fact writes consume AI deltas rather than rerunning legacy 
   const facts=[];
   const queued=[];
   const content='甲交了三百两，肩伤加重。';
-  const prisma={chapter:{findFirst:async()=>({id:'c',order:2,content}),update:async()=>{}},
+  const prisma={chapter:{findFirst:async()=>({id:'c',order:2,content}),updateMany:async()=>({count:1})},
     chapterSummary:{upsert:async request=>{summaries.push(request.create);}},
     $transaction:async callback=>callback(prisma)};
   const p0={extractFacts:()=>{legacyExtractions++;return [{category:'plot',content:'旧关键词摘要'}];}};
@@ -81,7 +81,7 @@ test('notify failures do not block V2 summary and fact persistence',async()=>{
   const facts=[];
   const queued=[];
   const content='甲交了三百两，肩伤加重。';
-  const prisma={chapter:{findFirst:async()=>({id:'c',order:2,content}),update:async()=>{}},
+  const prisma={chapter:{findFirst:async()=>({id:'c',order:2,content}),updateMany:async()=>({count:1})},
     chapterSummary:{upsert:async request=>{summaries.push(request.create);}},
     $transaction:async callback=>callback(prisma)};
   const p0={extractFacts:()=>[{category:'plot',content:'旧关键词摘要'}]};
@@ -119,4 +119,28 @@ test('notify failures do not block V2 summary and fact persistence',async()=>{
   assert.deepEqual(facts,[{text:'甲已支付三百两。',category:'completed',source:'auto'}]);
   assert.equal(result.concreteFactCount,1);
   assert.deepEqual(queued,[['chapter','c'],['chapter_summary','c']]);
+});
+
+test('a concurrent author save prevents stale metadata and timestamp writes',async()=>{
+  const content='原正文';
+  const updatedAt=new Date('2026-12-21T00:00:00Z');
+  let attempted=false;
+  const prisma={chapter:{findFirst:async()=>({content,updatedAt}),updateMany:async({where,data})=>{
+    assert.equal(where.content,content);
+    assert.equal(where.updatedAt,updatedAt);
+    assert.equal(data.updatedAt,updatedAt);
+    attempted=true;
+    return {count:0};
+  }},$transaction:async callback=>callback(prisma)};
+  class VersionConflict extends Error {}
+  const {ChapterArtifactFactWriter}=loadRuntimeSource('artifactSync/facts/ChapterArtifactFactWriter.ts',{
+    '../../../../../db/prisma':{prisma},'../../../../../modules/planning/outline/feedback':{},
+    '../../../characterResource/characterResourceShared':{compactText:value=>value},
+    '../../../fact/NovelFactService':{},'../../../novelP0Utils':{},
+    '../ChapterArtifactSyncResult':{ChapterArtifactContentVersionError:VersionConflict},'../ChapterArtifactContentVersion':version,
+  });
+  await assert.rejects(new ChapterArtifactFactWriter(()=>assert.fail()).persist({novelId:'n',chapterId:'c',content,
+    expectedContentHash:version.buildChapterArtifactContentHash(content),artifactSyncPolicy:'director_v2',
+    output:{summary:'旧摘要',concreteFacts:[],stateDeltas:{characterStates:[]}}}),VersionConflict);
+  assert.ok(attempted);
 });

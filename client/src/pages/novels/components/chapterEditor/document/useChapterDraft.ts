@@ -3,7 +3,7 @@ import { normalizeChapterText } from "@ai-novel/shared/types/chapterEditor/docum
 import { scopedBrowserKey } from "@/lib/demoSession";
 import { acknowledgeChapterSave, receiveChapter, restoreChapterDraft, type ChapterDraft } from "./draftState";
 
-/** Avoid burning hundreds of milliseconds in JSON.stringify on guaranteed-over-quota drafts. */
+/** Limit synchronous serialization, keeping the last usable backup on oversized edits. */
 export const MAX_SESSION_DRAFT_CHARS = 500_000;
 const DRAFT_PERSIST_DEBOUNCE_MS = 400;
 
@@ -35,7 +35,6 @@ export function useChapterDraft(input: {
         return;
       }
       if (next.content.length > MAX_SESSION_DRAFT_CHARS) {
-        sessionStorage.removeItem(key);
         setStorageError(true);
         return;
       }
@@ -72,9 +71,8 @@ export function useChapterDraft(input: {
       return;
     }
     if (next.content.length > MAX_SESSION_DRAFT_CHARS) {
-      clearPersistTimer();
-      pendingPersistRef.current = null;
-      writeDraftToSession(storageKey, next);
+      flushPendingPersist();
+      setStorageError(true);
       return;
     }
     pendingPersistRef.current = { key: storageKey, draft: next };
@@ -87,7 +85,7 @@ export function useChapterDraft(input: {
         writeDraftToSession(latest.key, latest.draft);
       }
     }, DRAFT_PERSIST_DEBOUNCE_MS);
-  }, [clearPersistTimer, storageKey, writeDraftToSession]);
+  }, [clearPersistTimer, flushPendingPersist, storageKey, writeDraftToSession]);
 
   const identityRef = useRef(storageKey);
   useEffect(() => {

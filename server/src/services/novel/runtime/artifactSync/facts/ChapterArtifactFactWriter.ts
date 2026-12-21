@@ -34,7 +34,13 @@ export class ChapterArtifactFactWriter {
       }
       // Preserve Chapter.updatedAt when writing derived summary metadata so
       // background artifact sync never invalidates an open editor's version baseline.
-      await tx.chapter.update({where: {id: input.chapterId}, data: {expectation: summary, updatedAt: current.updatedAt}});
+      const write = await tx.chapter.updateMany({
+        where: { id: input.chapterId, novelId: input.novelId, updatedAt: current.updatedAt, content: current.content },
+        data: { expectation: summary, updatedAt: current.updatedAt },
+      });
+      if (write.count !== 1) {
+        throw new ChapterArtifactContentVersionError("章节正文版本已变化，已拒绝写入过期摘要与事实。");
+      }
       await tx.chapterSummary.upsert({where: {chapterId: input.chapterId},
         update: {summary, keyEvents, characterStates},
         create: {novelId: input.novelId, chapterId: input.chapterId, summary, keyEvents, characterStates},

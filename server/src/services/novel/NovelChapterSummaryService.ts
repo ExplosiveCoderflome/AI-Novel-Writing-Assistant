@@ -1,3 +1,4 @@
+import { AppError } from "../../middleware/errorHandler";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { outlineFeedbackService } from "../../modules/planning/outline/feedback";
 import { prisma } from "../../db/prisma";
@@ -119,17 +120,13 @@ export class NovelChapterSummaryService {
     const characterStates = joinFacts(facts.filter((item) => item.category === "character").map((item) => item.content), 3);
 
     await prisma.$transaction(async (tx) => {
-      const current = await tx.chapter.findUnique({
-        where: { id: chapterId },
-        select: { updatedAt: true },
+      const write = await tx.chapter.updateMany({
+        where: { id: chapterId, novelId, content: chapter.content, updatedAt: chapter.updatedAt },
+        data: { expectation: summary, updatedAt: chapter.updatedAt },
       });
-      await tx.chapter.update({
-        where: { id: chapterId },
-        data: {
-          expectation: summary,
-          ...(current ? { updatedAt: current.updatedAt } : {}),
-        },
-      });
+      if (write.count !== 1) {
+        throw new AppError("章节版本已变化，请重新生成摘要。", 409, { uiMessage: { key: "serviceErrors:chapterSummaryVersionChanged" } });
+      }
       await tx.chapterSummary.upsert({
         where: { chapterId },
         update: {

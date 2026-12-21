@@ -115,7 +115,15 @@ export async function run(scenario) {
       data={id:'audit-1',status:'resolved'};
     }
     else if(config.method==='post' && config.url==='/novels/book/snapshots') data={id:'snapshot'};
+    else if(config.method==='patch' && config.url==='/novels/book/chapters/c1/provenance') {
+      chapter={...chapter,authorProvenance:body.locked?'human_locked':'human_edited',updatedAt:body.locked?'2026-10-11T00:01:00.000Z':'2026-10-11T00:02:00.000Z'};
+      data=chapter;
+    }
     else if(config.method==='put' && config.url==='/novels/book/chapters/c1') {
+      if(scenario==='save-conflict') {
+        chapter={...chapter,content:'另一窗口保存的正文',updatedAt:'2026-10-11T00:01:00.000Z'};
+        throw Object.assign(new Error('保存冲突'),{config,response:{status:409,data:{success:false,error:'保存冲突'}}});
+      }
       if(scenario==='cursor-save-pending') await new Promise(resolve=>{finishPendingSave=resolve;});
       if(scenario==='conflict' || scenario==='diagnostic-conflict') throw new Error('正文已被其他操作更新，请加载新保存版本。');
       chapter={...chapter,content:body.content,updatedAt:'2026-10-11T00:01:00.000Z'};data=chapter;
@@ -194,6 +202,27 @@ export async function run(scenario) {
     const pausedFollow=follow.disabled && follow.checked;
     const dialog=document.querySelector('[role=dialog]');
     if(!dialog) throw new Error('V2 editor did not open');
+    if(scenario==='save-conflict') {
+      await click('测试输入正文');await click('保存 · Ctrl/Cmd+S');await flush();
+      const retained=dialog.querySelector('[data-testid=editor-prose]').textContent;
+      const reload=[...dialog.querySelectorAll('button')].find(item=>item.textContent.trim()==='加载新保存版本');
+      if(reload){await act(async()=>reload.click());await flush();}
+      return {requests,retained,reloaded:dialog.querySelector('[data-testid=editor-prose]').textContent,canReload:!!reload};
+    }
+    if(scenario==='large-draft') {
+      await click('测试输入正文');await click('测试粘贴超长正文');
+      const key=Object.keys(sessionStorage).find(name=>name.includes('chapter-draft:'));
+      const backup=key?JSON.parse(sessionStorage.getItem(key)):null;
+      return {backup:backup?.content,length:dialog.querySelector('[data-testid=editor-prose]').textContent.length};
+    }
+    if(scenario==='lock-baseline') {
+      for(const label of ['锁定定稿','解除锁定']) {
+        const button=[...dialog.querySelectorAll('button')].find(item=>item.textContent.trim()===label);
+        if(!button) throw Error('Missing lock control: '+label);
+        await act(async()=>button.click());await flush();
+      }
+      return {requests};
+    }
     const enterInstruction=async()=>{
       const input=dialog.querySelector('textarea');
       const setter=Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set;
@@ -290,6 +319,7 @@ export default function Editor(props) {
   <button onClick={()=>props.onCursorChange(5)}>测试放置光标</button>
   <button onClick={()=>props.onSelectionChange({from:0,to:5,text:'alpha'})}>测试选择片段</button>
   <button onClick={()=>props.onChange(props.value+'末')}>测试输入正文</button>
+  <button onClick={()=>props.onChange(props.value+'长'.repeat(500001))}>测试粘贴超长正文</button>
 </div>;}` }));
     }}]});
   ({run}=await import(pathToFileURL(output).href));
@@ -487,4 +517,27 @@ test('character details open either drawer directly and closing keeps the role w
   assert.equal(result.dialogCount,1);
   assert.equal(result.afterClosingEditor,'林渡');
   assert.equal(result.afterNextFocus,'雾原与移动之城');
+});
+
+test('director editor refreshes only the conflicting chapter and preserves unsaved prose until reload',async()=>{
+  const result=await run('save-conflict');
+  const afterSave=result.requests.slice(result.requests.findIndex(row=>row.method==='put')+1);
+  assert.ok(afterSave.some(row=>row.method==='get' && row.url==='/director-next/novels/book/workspace/chapters/c1'));
+  assert.equal(result.retained,'alpha\n\nbeta末');
+  assert.equal(result.canReload,true);
+  assert.equal(result.reloaded,'另一窗口保存的正文');
+});
+
+test('director editor lock and unlock send the last saved text and updated version',async()=>{
+  const {requests}=await run('lock-baseline');
+  assert.deepEqual(requests.filter(row=>row.url.endsWith('/provenance')).map(row=>row.body),[
+    {locked:true,expectedUpdatedAt:'2026-10-11T00:00:00.000Z',expectedContent:'alpha\n\nbeta'},
+    {locked:false,expectedUpdatedAt:'2026-10-11T00:01:00.000Z',expectedContent:'alpha\n\nbeta'},
+  ]);
+});
+
+test('an oversized edit keeps the last restorable draft, including a pending autosave',async()=>{
+  const result=await run('large-draft');
+  assert.ok(result.length>500000);
+  assert.equal(result.backup,'alpha\n\nbeta末');
 });
