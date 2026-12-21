@@ -114,15 +114,17 @@ keywords:
 
 export const RELEASES = [
   {
-    v: "v0.9.3",
-    d: "2026-12-12",
+    v: "v0.9.5",
+    d: "2026-12-21",
     items: [
-      { t: "拆书目标预设", d: "新增「仿写准备」「续写准备」，按开书目的选好所需小节；照着一本书开书时缺的小节，可在弹窗里一键补齐。", h: "/features/book-analysis#选择拆书类型" },
-      { t: "关键章精拆", d: "任选 1 至 3 个关键章节，拆解前 300 字开篇、冲突回合、对白潜台词和章末钩子。", h: "/features/book-analysis#关键章精拆" },
-      { t: "节奏曲线与伏笔账本", d: "「剧情结构」新增节奏情绪曲线和伏笔账本，未回收的伏笔会自动带进续写。", h: "/features/book-analysis#节奏情绪曲线与伏笔账本" },
-      { t: "打开更顺，macOS 安装包修复", d: "网页与桌面版统一启动画面，桌面版记住窗口位置；修复 macOS 安装后提示「已损坏」的问题。", h: "/installation" },
+      { t: "开书前试写", d: "同一场戏换个视角、语气或节奏，选好写法再建书。试写稿不占用第一章。", h: "/features/novels#开书前试写" },
+      { t: "导演 V2 全书目标", d: "比较通往不同结局的路线，看看哪一卷张力最强，再核对规划是否符合你的目标。", h: "/features/auto-director#全书目标与结局路线" },
+      { t: "手机接着读", d: "在同一局域网内，用手机读章节、改几句话，或查看旧书的导演任务。", h: "/installation#手机端" },
+      { t: "完整备份与换机", d: "把桌面版数据打包带到新电脑。新备份通过校验后才会替换旧备份。", h: "/installation#备份与迁移" },
     ],
   },
+  { v: "v0.9.4", d: "2026-12-13", s: "AI 对话开书时，过长的方案不再导致整轮结果丢失。失败原因只显示一次。" },
+  { v: "v0.9.3", d: "2026-12-12", s: "按仿写或续写目标拆书，精拆关键章，查看节奏曲线与伏笔账本。修复 macOS 安装包问题。" },
   { v: "v0.9.2", d: "2026-12-12", s: "写章、修章统一使用主线正文流程，生成期间你改过的正文不会被覆盖；体验空间支持可选的内置免费体验模型。" },
   { v: "v0.9.1", d: "2026-12-09", s: "模型路由新增「使用服务商默认上限」；参考创作的承接方案贯穿分卷、章纲和正文。" },
   { v: "v0.9.0", d: "2026-12-05", s: "单章 Token 消耗约减半，世界地图重制，在线 Demo 与模型代理。" },
@@ -321,7 +323,7 @@ export const HomeNews = ({ paper = false }) => {
       <div className="hm-in">
         <div className="hm-k">{paper ? "二 · 新刻" : "WHAT'S NEW"}</div>
         <h2 className="hm-h" id={paper ? "hm-news-p" : "hm-news-i"}>版本回顾</h2>
-        <p className="hm-p">这里精选了部分版本的功能。最新变化请查看<a href="/changelog">更新日志</a>。</p>
+        <p className="hm-p">查看<a href="/whats-new">最近更新</a>，了解新功能的用法和修复的问题。</p>
         <div className="hm-rel">
           <div className="hm-main">
             <div className="hm-ver"><b>{cur.v}</b><span>{cur.d}</span><i className="hm-tag" style={{ fontStyle: "normal" }}>精选</i></div>
