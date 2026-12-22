@@ -169,14 +169,13 @@ function prioritizeRepairDirectives(
   directives: AcceptanceRepairDirective[],
   issues: AcceptanceIssue[],
 ): AcceptanceRepairDirective[] {
-  const MAX_DIRECTIVES = 4;
-  if (directives.length <= MAX_DIRECTIVES) {
-    return directives;
-  }
+  const MAX_STORY_DIRECTIVES = 4;
 
   // Strictly match directives to issues via structured issueCode; legacy directives
   // without issueCode keep neutral priority in their original AI order instead of
   // guessing correspondence via text similarity or category heuristics.
+  // Mandatory hard-length directives get 1 dedicated slot so they never crowd out
+  // story/continuity directives (whether coded or uncoded).
   const severityByCode = new Map<string, number>();
   const mandatoryLengthByCode = new Map<string, boolean>();
   for (const issue of issues) {
@@ -208,25 +207,25 @@ function prioritizeRepairDirectives(
       directive,
       index,
       severityRank,
-      lengthRank: lengthDir ? 1 : 0,
+      lengthDir,
       mandatoryLength,
     };
-  }).sort((left, right) => (
-    left.severityRank - right.severityRank
-    || left.lengthRank - right.lengthRank
-    || left.index - right.index
-  ));
+  });
 
-  let selected = scored.slice(0, MAX_DIRECTIVES);
-  const mandatoryLengthDir = scored.find((entry) => entry.mandatoryLength);
-  if (
-    mandatoryLengthDir
-    && !selected.includes(mandatoryLengthDir)
-    && selected.filter((entry) => entry.severityRank === 0).length < MAX_DIRECTIVES
-  ) {
-    selected = [...selected.slice(0, MAX_DIRECTIVES - 1), mandatoryLengthDir];
-  }
-  return selected.map((entry) => entry.directive);
+  const mandatoryLengthEntry = scored.find((entry) => entry.mandatoryLength);
+  const storyDirectives = scored
+    .filter((entry) => !entry.mandatoryLength)
+    .sort((left, right) => (
+      left.severityRank - right.severityRank
+      || (left.lengthDir ? 1 : 0) - (right.lengthDir ? 1 : 0)
+      || left.index - right.index
+    ))
+    .slice(0, MAX_STORY_DIRECTIVES)
+    .map((entry) => entry.directive);
+
+  return mandatoryLengthEntry
+    ? [...storyDirectives, mandatoryLengthEntry.directive]
+    : storyDirectives;
 }
 
 function isLengthDirective(directive: AcceptanceRepairDirective): boolean {

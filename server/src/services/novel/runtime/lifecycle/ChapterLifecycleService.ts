@@ -64,6 +64,8 @@ export interface SaveWorkingContentInput {
   expectedContentHash?: string | null;
   /** Optional baseline updatedAt timestamp; rejects concurrent edits when set. */
   expectedUpdatedAt?: Date | string | null;
+  /** Optional execution ownership fence checked before and inside the persistence transaction. */
+  assertExecutionOwnership?: () => Promise<void>;
 }
 
 export class ChapterLifecycleService {
@@ -73,11 +75,13 @@ export class ChapterLifecycleService {
       chapterId: input.chapterId,
       source: "chapter_lifecycle_save",
     });
+    await input.assertExecutionOwnership?.();
     const hasFence = input.expectedContentHash !== undefined || input.expectedUpdatedAt !== undefined;
     try {
       if (hasFence) {
         await withSqliteRetry(
           () => prisma.$transaction(async (tx) => {
+            await input.assertExecutionOwnership?.();
             const current = await tx.chapter.findFirst({
               where: { id: input.chapterId, novelId: input.novelId },
               select: { content: true, updatedAt: true },
@@ -97,6 +101,7 @@ export class ChapterLifecycleService {
                 throw new ChapterContentVersionConflictError(input.chapterId);
               }
             }
+            await input.assertExecutionOwnership?.();
             const updated = await tx.chapter.updateMany({
               where: {
                 id: input.chapterId,
@@ -117,19 +122,26 @@ export class ChapterLifecycleService {
         );
       } else {
         await withSqliteRetry(
-          () => prisma.chapter.update({
-            where: { id: input.chapterId },
-            data: {
-              content,
-              generationState: input.generationState,
-              chapterStatus: "generating",
-            },
-          }),
+          async () => {
+            await input.assertExecutionOwnership?.();
+            await prisma.chapter.update({
+              where: { id: input.chapterId },
+              data: {
+                content,
+                generationState: input.generationState,
+                chapterStatus: "generating",
+              },
+            });
+          },
           { label: "chapterLifecycle.saveWorkingContent" },
         );
       }
     } catch (error) {
-      if (isChapterContentPersistenceFailure(error) || isChapterContentVersionConflict(error)) {
+      if (
+        isChapterContentPersistenceFailure(error)
+        || isChapterContentVersionConflict(error)
+        || (error instanceof Error && (error.name === "AbortError" || (error as { code?: string }).code === "CHAPTER_STREAM_SUPERSEDED"))
+      ) {
         throw error;
       }
       const detail = error instanceof Error ? error.message : String(error);

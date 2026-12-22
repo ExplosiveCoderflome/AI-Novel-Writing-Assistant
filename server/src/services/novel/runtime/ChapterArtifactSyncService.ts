@@ -35,6 +35,7 @@ export interface ChapterArtifactSyncOptions {
   contentProvenance?: ContentProvenance;
   expectedContentHash?: string | null;
   expectedUpdatedAt?: Date | string | null;
+  assertExecutionOwnership?: () => Promise<void>;
 }
 
 export class ChapterArtifactSyncService {
@@ -56,6 +57,7 @@ export class ChapterArtifactSyncService {
       generationState,
       ...(options.expectedContentHash !== undefined ? { expectedContentHash: options.expectedContentHash } : {}),
       ...(options.expectedUpdatedAt !== undefined ? { expectedUpdatedAt: options.expectedUpdatedAt } : {}),
+      ...(options.assertExecutionOwnership ? { assertExecutionOwnership: options.assertExecutionOwnership } : {}),
     });
     if (options.syncArtifacts === false) {
       return;

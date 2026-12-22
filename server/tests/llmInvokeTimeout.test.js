@@ -1343,6 +1343,289 @@ test("superseded concurrent chapter generation emits SSE error instead of false 
   assert.doesNotMatch(frames1.join("\n"), /"type":"done"/, "superseded unsaved request must NEVER emit false done");
 });
 
+test("superseded attempt cannot persist draft inside ChapterWritingGraph.onDone while newer attempt saves cleanly (#509 P1-1)", async () => {
+  const { EventEmitter } = require("node:events");
+  const { ChapterStreamGenerationOrchestrator } = require("../dist/services/novel/runtime/ChapterStreamGenerationOrchestrator.js");
+  const { ChapterWritingGraph } = require("../dist/services/novel/chapterWritingGraph.js");
+
+  const chapterId = "c-superseded-write";
+  let persistedContent = "";
+  let persistCalls = 0;
+  let attemptIdx = 0;
+  let resolveOldInContinuity;
+  const oldInContinuity = new Promise((resolve) => { resolveOldInContinuity = resolve; });
+  let releaseOldContinuity;
+  const oldContinuityGate = new Promise((resolve) => { releaseOldContinuity = resolve; });
+  const frames1 = [];
+  const frames2 = [];
+
+  const graph = new ChapterWritingGraph({
+    enforceOpeningDiversity: async (_n, _o, _t, content) => {
+      if (content === "draft-1") {
+        resolveOldInContinuity();
+        await oldContinuityGate;
+      }
+      return { content, rewritten: false, maxSimilarity: 0 };
+    },
+    saveDraftAndArtifacts: async (_n, _c, content, _state, saveOpts) => {
+      await saveOpts?.assertExecutionOwnership?.();
+      persistCalls += 1;
+      persistedContent = content;
+    },
+    logInfo: () => undefined,
+    logWarn: () => undefined,
+  });
+
+  const writerClient = {
+    async stream() {
+      attemptIdx += 1;
+      const idx = attemptIdx;
+      return (async function* () {
+        yield { content: `draft-${idx}` };
+      })();
+    },
+    async invoke() { return { content: "ok" }; },
+    async batch() { return []; },
+  };
+
+  const orchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: chapterId, order: 1, title: "第一章", content: persistedContent, status: "pending_generation" },
+        contextPackage: {
+          chapter: { id: chapterId, order: 1, title: "第一章", content: persistedContent, targetWordCount: null },
+          continuation: { enabled: false, sourceTitle: "", segments: [] },
+          chapterWriteContext: createMinimalChapterWriteContext(),
+        },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-write-fence" },
+    contentFinalizationService: {
+      markChapterStatus: async () => undefined,
+      finalizeChapterContent: async (input) => {
+        await input.assertExecutionOwnership?.();
+        return { finalContent: input.content, runtimePackage: { audit: { hasBlockingIssues: false } } };
+      },
+    },
+    chapterWritingGraph: graph,
+  });
+
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => writerClient);
+  try {
+    const res1 = Object.assign(new EventEmitter(), {
+      writableEnded: false, destroyed: false, closed: false,
+      setHeader() {}, flushHeaders() {},
+      write(raw) { frames1.push(String(raw)); },
+      end() { this.writableEnded = true; },
+    });
+    const abort1 = createResponseAbortController(res1);
+    const run1 = (async () => {
+      const { stream, onDone } = await runWithRequestAbortSignal(abort1.signal, () => (
+        orchestrator.createChapterStream("n1", chapterId, {})
+      ));
+      await streamToSSE(res1, stream, onDone, abort1.signal);
+    })();
+    await oldInContinuity;
+
+    // Start attempt 2 while attempt 1 is paused inside continuityNode before saving
+    const res2 = Object.assign(new EventEmitter(), {
+      writableEnded: false, destroyed: false, closed: false,
+      setHeader() {}, flushHeaders() {},
+      write(raw) { frames2.push(String(raw)); },
+      end() { this.writableEnded = true; },
+    });
+    const abort2 = createResponseAbortController(res2);
+    const run2 = (async () => {
+      const { stream, onDone } = await runWithRequestAbortSignal(abort2.signal, () => (
+        orchestrator.createChapterStream("n1", chapterId, {})
+      ));
+      await streamToSSE(res2, stream, onDone, abort2.signal);
+    })();
+
+    // Unblock attempt 1 while attempt 2 is active — attempt 1 MUST NOT save draft-1!
+    releaseOldContinuity();
+    await Promise.all([run1, run2]);
+    abort1.dispose();
+    abort2.dispose();
+
+    assert.equal(persistCalls, 1, "only attempt 2 may persist draft content");
+    assert.equal(persistedContent, "draft-2", "superseded attempt 1 must never write draft-1 to DB");
+    assert.match(frames1.join("\n"), /"type":"error"/);
+    assert.match(frames2.join("\n"), /"type":"done"/);
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+  }
+});
+
+test("empty-content retry respects attempt ownership and post-save acceptance stop restores pending_review (#509 P1-2 & P2-1)", async () => {
+  const { EventEmitter } = require("node:events");
+  const { ChapterStreamGenerationOrchestrator } = require("../dist/services/novel/runtime/ChapterStreamGenerationOrchestrator.js");
+
+  // Case A (P1-2): stale empty-content retry failing must NOT overwrite attempt 2's generating status
+  const retryChapterId = "c-empty-retry-race";
+  const retryStatuses = [];
+  let retryAttempt = 0;
+  let resolveRetryInFlight;
+  const retryInFlight = new Promise((resolve) => { resolveRetryInFlight = resolve; });
+  let releaseRetry;
+  const retryGate = new Promise((resolve) => { releaseRetry = resolve; });
+  let releaseAttempt2;
+  const attempt2Gate = new Promise((resolve) => { releaseAttempt2 = resolve; });
+
+  const retryOrchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: retryChapterId, order: 1, title: "第一章", content: "", status: "pending_generation" },
+        contextPackage: { chapterWriteContext: {} },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-retry" },
+    contentFinalizationService: {
+      markChapterStatus: async (_cid, status) => { retryStatuses.push(status); },
+      finalizeChapterContent: async (input) => {
+        await input.assertExecutionOwnership?.();
+        return { finalContent: input.content, runtimePackage: { audit: { hasBlockingIssues: false } } };
+      },
+    },
+    chapterWritingGraph: {
+      createChapterStream: async (input) => {
+        retryAttempt += 1;
+        const idx = retryAttempt;
+        return {
+          stream: (async function* () {
+            if (idx === 1) {
+              yield { content: "" };
+            } else if (idx === 2) {
+              // Empty retry of attempt 1
+              resolveRetryInFlight();
+              await retryGate;
+              yield { content: "" };
+            } else {
+              // Attempt 2
+              await attempt2Gate;
+              yield { content: "attempt-2-prose" };
+            }
+          })(),
+          onDone: async (content, doneOpts) => {
+            await doneOpts?.assertExecutionOwnership?.();
+            await input.options?.assertExecutionOwnership?.();
+            return { finalContent: content };
+          },
+        };
+      },
+    },
+  });
+
+  const r1 = Object.assign(new EventEmitter(), {
+    writableEnded: false, destroyed: false, closed: false,
+    setHeader() {}, flushHeaders() {}, write() {}, end() { this.writableEnded = true; },
+  });
+  const a1 = createResponseAbortController(r1);
+  const run1 = (async () => {
+    const { stream, onDone } = await runWithRequestAbortSignal(a1.signal, () => (
+      retryOrchestrator.createChapterStream("n1", retryChapterId, {})
+    ));
+    await streamToSSE(r1, stream, onDone, a1.signal);
+  })();
+  await retryInFlight;
+
+  const r2 = Object.assign(new EventEmitter(), {
+    writableEnded: false, destroyed: false, closed: false,
+    setHeader() {}, flushHeaders() {}, write() {}, end() { this.writableEnded = true; },
+  });
+  const a2 = createResponseAbortController(r2);
+  const run2 = (async () => {
+    const { stream, onDone } = await runWithRequestAbortSignal(a2.signal, () => (
+      retryOrchestrator.createChapterStream("n1", retryChapterId, {})
+    ));
+    await streamToSSE(r2, stream, onDone, a2.signal);
+  })();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(retryStatuses.at(-1), "generating");
+
+  // Unblock stale empty retry — it must NOT reset status to pending_generation while attempt 2 is generating
+  releaseRetry();
+  await run1;
+  a1.dispose();
+  assert.equal(retryStatuses.at(-1), "generating", "stale empty retry failure must not overwrite attempt 2's generating status");
+
+  releaseAttempt2();
+  await run2;
+  a2.dispose();
+
+  // Case B (P2-1): blank chapter saves draft, then user stops during acceptance -> recovers to pending_review (NOT pending_generation)
+  const postSaveStatuses = [];
+  let resolveInAcceptance;
+  const inAcceptance = new Promise((resolve) => { resolveInAcceptance = resolve; });
+  let releaseAcceptance;
+  const acceptanceGate = new Promise((resolve) => { releaseAcceptance = resolve; });
+
+  const postSaveOrchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: "c-post-save-stop", order: 1, title: "第一章", content: "", status: "pending_generation" },
+        contextPackage: { chapterWriteContext: {} },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-ps" },
+    contentFinalizationService: {
+      markChapterStatus: async (_cid, status) => { postSaveStatuses.push(status); },
+      finalizeChapterContent: async (input) => {
+        resolveInAcceptance();
+        await acceptanceGate;
+        await input.assertExecutionOwnership?.();
+        return { finalContent: input.content, runtimePackage: { audit: { hasBlockingIssues: false } } };
+      },
+    },
+    chapterWritingGraph: {
+      createChapterStream: async () => ({
+        stream: (async function* () { yield { content: "已落库的新草稿正文" }; })(),
+        onDone: async (content) => ({ finalContent: content }),
+      }),
+    },
+  });
+
+  const r3 = Object.assign(new EventEmitter(), {
+    writableEnded: false, destroyed: false, closed: false,
+    setHeader() {}, flushHeaders() {}, write() {}, end() { this.writableEnded = true; },
+  });
+  const a3 = createResponseAbortController(r3);
+  const run3 = (async () => {
+    const { stream, onDone } = await runWithRequestAbortSignal(a3.signal, () => (
+      postSaveOrchestrator.createChapterStream("n1", "c-post-save-stop", {})
+    ));
+    await streamToSSE(r3, stream, onDone, a3.signal);
+  })();
+  await inAcceptance;
+  r3.destroyed = true;
+  r3.closed = true;
+  r3.emit("close");
+  releaseAcceptance();
+  await run3;
+  a3.dispose();
+
+  assert.deepEqual(
+    postSaveStatuses,
+    ["generating", "pending_review"],
+    "stopping after draft is already persisted must recover to pending_review instead of pending_generation",
+  );
+});
+
 test("streamTextPrompt connection-setup timeout releases concurrency-1 limiter permit and closes late stream", async () => {
   let startedCalls = 0;
   let resolveHungConnect;

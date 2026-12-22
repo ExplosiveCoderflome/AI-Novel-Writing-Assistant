@@ -69,9 +69,10 @@ export class ChapterStreamGenerationOrchestrator {
   }> {
     const requestSignal = config.signal ?? getCurrentRequestAbortSignal?.();
     const { request, assembled } = await this.prepareRuntimeChapter(novelId, chapterId, options);
-    const abortRecoveryStatus: "pending_generation" | "pending_review" = assembled.chapter.content?.trim()
-      ? "pending_review"
-      : "pending_generation";
+    let hasPersistedUsableDraft = Boolean(assembled.chapter.content?.trim());
+    const resolveAbortRecoveryStatus = (): "pending_generation" | "pending_review" => (
+      hasPersistedUsableDraft ? "pending_review" : "pending_generation"
+    );
     if (requestSignal?.aborted) {
       const error = new Error("章节生成在开始前已取消。");
       error.name = "AbortError";
@@ -111,10 +112,10 @@ export class ChapterStreamGenerationOrchestrator {
       return recoveryPromise;
     };
     const recoverAbortedOnce = () => recoverOnce(
-      () => this.markChapterStatusQuietly(chapterId, abortRecoveryStatus),
+      () => this.markChapterStatusQuietly(chapterId, resolveAbortRecoveryStatus()),
     );
     const recoverFailureOnce = (error: unknown, stage: string) => recoverOnce(
-      () => this.markRecoverableWriterFailure(chapterId, error, stage),
+      () => this.markRecoverableWriterFailure(chapterId, error, stage, hasPersistedUsableDraft),
     );
 
     await this.markChapterStatus(chapterId, "generating");
@@ -193,9 +194,17 @@ export class ChapterStreamGenerationOrchestrator {
             request,
             assembled,
             expectedContentHash: baselineContentHash,
-            writerDone: () => writerResult.onDone(fullContent, effectiveSignal ? { signal: effectiveSignal } : undefined),
+            signal: effectiveSignal,
+            assertExecutionOwnership,
+            writerDone: () => writerResult.onDone(fullContent, {
+              ...(effectiveSignal ? { signal: effectiveSignal } : {}),
+              assertExecutionOwnership,
+            }),
             fallbackContent: fullContent,
           });
+          if (normalized.finalContent.trim()) {
+            hasPersistedUsableDraft = true;
+          }
           await assertExecutionOwnership();
           const generatedContent = normalized.finalContent;
           this.emitRunStatus(helpers, {
@@ -313,10 +322,16 @@ export class ChapterStreamGenerationOrchestrator {
     return error instanceof ChapterContentVersionConflictError;
   }
 
-  private async markRecoverableWriterFailure(chapterId: string, error: unknown, stage: string): Promise<void> {
-    if (error instanceof ChapterContentVersionConflictError) {
-      // The author's newer text won the race, so the chapter holds usable content
-      // and must leave the transient "generating" status for review instead.
+  private async markRecoverableWriterFailure(
+    chapterId: string,
+    error: unknown,
+    stage: string,
+    hasPersistedUsableDraft = false,
+  ): Promise<void> {
+    if (error instanceof ChapterContentVersionConflictError || hasPersistedUsableDraft) {
+      // Either the author's newer text won the race or this run already persisted
+      // a usable draft before failing later, so the chapter leaves "generating"
+      // for review instead of guiding the author to regenerate from scratch.
       await this.markChapterStatusQuietly(chapterId, "pending_review");
       return;
     }
@@ -367,6 +382,8 @@ export class ChapterStreamGenerationOrchestrator {
     request: ChapterRuntimeRequestInput;
     assembled: AssembledRuntimeChapter;
     expectedContentHash?: string | null;
+    signal?: AbortSignal;
+    assertExecutionOwnership?: () => Promise<void>;
     onDraftProgress?: (content: string, state: "writing" | "checking") => void;
   }): Promise<{
     content: string;
@@ -374,6 +391,7 @@ export class ChapterStreamGenerationOrchestrator {
     artifactsAlreadySynced?: boolean;
     backgroundSyncDeferred?: boolean;
   }> {
+    await input.assertExecutionOwnership?.();
     const writerResult = await this.deps.chapterWritingGraph.createChapterStream({
       novelId: input.novelId,
       novelTitle: input.assembled.novel.title,
@@ -386,6 +404,8 @@ export class ChapterStreamGenerationOrchestrator {
         ...(input.expectedContentHash !== undefined
           ? { expectedContentHash: input.expectedContentHash }
           : {}),
+        ...(input.signal ? { signal: input.signal } : {}),
+        ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
       },
     });
 
@@ -394,8 +414,12 @@ export class ChapterStreamGenerationOrchestrator {
       fullContent += toText(chunk.content);
       input.onDraftProgress?.(fullContent, "writing");
     }
+    await input.assertExecutionOwnership?.();
     input.onDraftProgress?.(fullContent, "checking");
-    const normalized = await writerResult.onDone(fullContent);
+    const normalized = await writerResult.onDone(fullContent, {
+      ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
+    });
     const content = assertChapterContentNotEmpty(normalized?.finalContent ?? fullContent, {
       novelId: input.novelId,
       chapterId: input.chapterId,
@@ -449,6 +473,8 @@ export class ChapterStreamGenerationOrchestrator {
     assembled: AssembledRuntimeChapter;
     /** Baseline hash captured before the first attempt; the retry writer must not overwrite newer author text. */
     expectedContentHash?: string | null;
+    signal?: AbortSignal;
+    assertExecutionOwnership?: () => Promise<void>;
     writerDone: () => Promise<{
       finalContent: string;
       lengthControl?: ChapterRuntimePackage["lengthControl"];
@@ -477,9 +503,10 @@ export class ChapterStreamGenerationOrchestrator {
         finalContent,
       };
     } catch (error) {
-      if (!isChapterEmptyContentError(error) || getCurrentRequestAbortSignal()?.aborted) {
+      if (!isChapterEmptyContentError(error) || input.signal?.aborted || getCurrentRequestAbortSignal?.()?.aborted) {
         throw error;
       }
+      await input.assertExecutionOwnership?.();
       this.logEmptyChapterContent({
         error,
         novelId: input.novelId,
@@ -492,6 +519,7 @@ export class ChapterStreamGenerationOrchestrator {
     }
 
     try {
+      await input.assertExecutionOwnership?.();
       const retryDraft = await this.generateDraftFromWriter({
         novelId: input.novelId,
         chapterId: input.chapterId,
@@ -500,6 +528,8 @@ export class ChapterStreamGenerationOrchestrator {
         ...(input.expectedContentHash !== undefined
           ? { expectedContentHash: input.expectedContentHash }
           : {}),
+        ...(input.signal ? { signal: input.signal } : {}),
+        ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
       });
       return {
         finalContent: retryDraft.content,
@@ -518,7 +548,6 @@ export class ChapterStreamGenerationOrchestrator {
           willRetry: false,
           attempt: 2,
         });
-        await this.markChapterStatus(input.chapterId, "pending_generation");
       }
       throw error;
     }

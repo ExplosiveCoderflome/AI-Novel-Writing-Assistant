@@ -197,11 +197,23 @@ function normalizeMissingObligation(value: unknown): unknown {
   };
 }
 
-const repairDirectiveModelSchema = z.object({
+const repairDirectiveSchema = z.object({
   mode: z.preprocess(normalizeRepairMode, z.enum(["patch", "rewrite", "manual"])),
   target: z.preprocess(normalizeRepairTarget, z.enum(["continuity", "character", "plot", "ending", "voice"])),
   instruction: z.string().trim().min(1),
   issueCode: z.string().trim().min(1).optional(),
+});
+
+const repairDirectiveModelSchema = z.object({
+  mode: z.preprocess(normalizeRepairMode, z.enum(["patch", "rewrite", "manual"])),
+  target: z.preprocess(normalizeRepairTarget, z.enum(["continuity", "character", "plot", "ending", "voice"])),
+  instruction: z.string().trim().min(1),
+  // Keep deterministic adaptation leak code reserved for code-side checks while allowing
+  // all other structured issueCode associations from the model.
+  issueCode: z.preprocess(
+    (value) => (value === ADAPTATION_SOURCE_PROPER_NOUN_LEAK ? undefined : value),
+    z.string().trim().min(1).optional(),
+  ),
 });
 
 export const chapterAcceptanceAssessmentSchema = z.object({
@@ -229,7 +241,7 @@ export const chapterAcceptanceAssessmentSchema = z.object({
     currentEvidence: z.string().trim().min(1).max(600).optional(),
     fixSuggestion: z.string().trim().min(1),
   }))).default([]),
-  repairDirectives: z.array(repairDirectiveModelSchema).default([]),
+  repairDirectives: z.array(repairDirectiveSchema).default([]),
   missingObligations: z.array(z.preprocess(normalizeMissingObligation, z.object({
     kind: z.preprocess(normalizeMissingObligationKind, z.enum([
       "must_hit_now",

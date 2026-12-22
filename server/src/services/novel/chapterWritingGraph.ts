@@ -73,6 +73,8 @@ export interface ChapterGraphGenerateOptions extends ChapterGraphLLMOptions {
   deferArtifactBackgroundSync?: boolean;
   /** Optional SHA-256 of baseline chapter content to fence concurrent edits during draft generation. */
   expectedContentHash?: string | null;
+  /** Optional execution ownership fence checked before saving generated draft content. */
+  assertExecutionOwnership?: () => Promise<void>;
 }
 
 interface ChapterRef {
@@ -103,6 +105,7 @@ interface ChapterGraphDeps {
       scheduleBackgroundSync?: boolean;
       syncArtifacts?: boolean;
       expectedContentHash?: string | null;
+      assertExecutionOwnership?: () => Promise<void>;
     },
   ) => Promise<void>;
   logInfo: (message: string, meta?: Record<string, unknown>) => void;
@@ -434,7 +437,10 @@ export class ChapterWritingGraph {
     stream: AsyncIterable<BaseMessageChunk>;
     onDone: (
       fullContent: string,
-      doneOptions?: { signal?: AbortSignal },
+      doneOptions?: {
+        signal?: AbortSignal;
+        assertExecutionOwnership?: () => Promise<void>;
+      },
     ) => Promise<{
       finalContent: string;
       lengthControl?: ChapterRuntimePackage["lengthControl"];
@@ -444,6 +450,7 @@ export class ChapterWritingGraph {
   }> {
     const activeSignal = input.options.signal ?? getCurrentRequestAbortSignal?.();
     assertGraphNotAborted(activeSignal);
+    await input.options.assertExecutionOwnership?.();
     const continuationPack = (input.contextPackage?.continuation as ContinuationPack | undefined)
       ?? await continuationService.buildChapterContextPack(input.novelId);
     const chapterWriteContext = input.contextPackage?.chapterWriteContext;
@@ -550,16 +557,27 @@ export class ChapterWritingGraph {
 
     return {
       stream: guardedStream as AsyncIterable<BaseMessageChunk>,
-      onDone: async (fullContent: string, doneOptions?: { signal?: AbortSignal }) => {
+      onDone: async (
+        fullContent: string,
+        doneOptions?: {
+          signal?: AbortSignal;
+          assertExecutionOwnership?: () => Promise<void>;
+        },
+      ) => {
         const doneSignal = doneOptions?.signal ?? activeSignal ?? getCurrentRequestAbortSignal?.();
+        const doneAssertOwnership = doneOptions?.assertExecutionOwnership ?? input.options.assertExecutionOwnership;
+        const assertCanProceed = async () => {
+          assertGraphNotAborted(doneSignal);
+          await doneAssertOwnership?.();
+        };
         const doneGraphOptions = doneSignal
           ? { ...input.options, signal: doneSignal }
           : input.options;
-        assertGraphNotAborted(doneSignal);
+        await assertCanProceed();
         const completed = await completion;
         if (completionError) throw completionError;
         if (!completed) throw new Error("章节初稿流未能完成。");
-        assertGraphNotAborted(doneSignal);
+        await assertCanProceed();
         const rawContent = completed.output ?? fullContent;
         assertChapterContentNotEmpty(rawContent, {
           novelId: input.novelId,
@@ -574,7 +592,7 @@ export class ChapterWritingGraph {
           doneGraphOptions,
           continuationPack,
         );
-        assertGraphNotAborted(doneSignal);
+        await assertCanProceed();
         const lengthAdjusted = await this.enforceTargetLength({
           novelId: input.novelId,
           novelTitle: input.novelTitle,
@@ -584,14 +602,14 @@ export class ChapterWritingGraph {
           options: doneGraphOptions,
           onDraftProgress: input.onDraftProgress,
         });
-        assertGraphNotAborted(doneSignal);
+        await assertCanProceed();
         const safeContent = assertChapterContentNotEmpty(lengthAdjusted, {
           novelId: input.novelId,
           chapterId: input.chapter.id,
           chapterOrder: input.chapter.order,
           source: "chapter_writer",
         });
-        assertGraphNotAborted(doneSignal);
+        await assertCanProceed();
         await this.deps.saveDraftAndArtifacts(
           input.novelId,
           input.chapter.id,
@@ -603,6 +621,7 @@ export class ChapterWritingGraph {
             ...(input.options.expectedContentHash !== undefined
               ? { expectedContentHash: input.options.expectedContentHash }
               : {}),
+            ...(doneAssertOwnership ? { assertExecutionOwnership: doneAssertOwnership } : {}),
           },
         );
         return {
