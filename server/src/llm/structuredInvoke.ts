@@ -1,4 +1,4 @@
-import { LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
+import { createLlmLiveRetryMessage, LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import { implicatesStructuredMode, recordFailedMode, runWithInvocationChain, observeInvocationParse } from "./compatibility";
 import { ProductionBudgetExceededError } from "../modules/production/common";
 import { formatModelError } from "@ai-novel/shared/errors";
@@ -652,7 +652,11 @@ async function tryStructuredStrategiesWithTransportRetries<T>(input: {
       retryLiveSession.phase(
         "requesting",
         `请求超时或连接异常，${waitSeconds} 秒后自动重试（第 ${retryAttempt + 1}/${input.retryCount + 1} 次）`,
-        LLM_LIVE_SYSTEM_MESSAGES.connecting,
+        createLlmLiveRetryMessage({
+          seconds: waitSeconds,
+          attempt: retryAttempt + 1,
+          maxAttempts: input.retryCount + 1,
+        }),
       );
       try {
         await waitForTransportRetry(input.baseInput.signal, retryAttempt, structuredError.diagnostics.response?.retryAfterMs);

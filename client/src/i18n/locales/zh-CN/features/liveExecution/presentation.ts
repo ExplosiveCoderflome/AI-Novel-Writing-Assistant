@@ -17,6 +17,7 @@ export default {
   "counting": "统计中",
   "notProvided": "未提供",
   "systemConnecting": "正在连接模型",
+  "systemRetrying": "请求超时或连接异常，{{seconds}} 秒后自动重试（第 {{attempt}}/{{maxAttempts}} 次）",
   "systemReceivingContent": "模型正在返回内容",
   "systemThinking": "模型正在思考",
   "systemReceivingStructured": "模型正在返回结构化结果",

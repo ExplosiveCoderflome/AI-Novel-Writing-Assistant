@@ -163,9 +163,7 @@ export class ChapterPipelineRuntimeAdapter {
               deferArtifactBackgroundSync: true,
               scheduleDeferredArtifactBackgroundSync: false,
               deferTimelineFinalization: true,
-              evaluation: {
-                ...input.evaluation,
-              },
+              evaluation: input.evaluation,
               assertExecutionOwnership: hooks.onCheckCancelled,
             });
             if (preview) chapterGenerationFeed.update(preview, "saved", input.evaluation.finalContent);

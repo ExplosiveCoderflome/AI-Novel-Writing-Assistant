@@ -15,6 +15,7 @@ async function runScenario(mode) {
   let finalized = 0;
   const streamError = new Error('synthetic provider stream failure');
   const {ChapterWritingGraph} = loadRuntimeSource('../chapterWritingGraph.ts', {
+    '../../llm/streaming': {getCurrentRequestAbortSignal: () => undefined},
     '../../prompting/core/contextBudget': {createContextBlock: value => value},
     '../../prompting/core/promptRunner': {
       runTextPrompt: async () => ({output: ''}),
@@ -81,12 +82,14 @@ async function runScenario(mode) {
       continuation: {}, nextAction: 'write', pendingReviewProposalCount: 0, openAuditIssues: [],
     },
   };
+  const attemptGuardModule = loadRuntimeSource('lifecycle/ChapterGenerationAttemptGuard.ts', {});
   const {ChapterStreamGenerationOrchestrator} = loadRuntimeSource('ChapterStreamGenerationOrchestrator.ts', {
-    '../../../llm/streaming': {},
+    '../../../llm/streaming': {getCurrentRequestAbortSignal: () => undefined},
     '../novelP0Utils': {toText: value => typeof value === 'string' ? value : ''},
     './lifecycle': {
       ChapterContentVersionConflictError: class extends Error {},
       hashChapterContent: value => 'hash:' + (value ?? ''),
+      ...attemptGuardModule,
     },
     './chapterEmptyContentError': {
       assertChapterContentNotEmpty(content) {
@@ -148,12 +151,14 @@ async function runConflictScenario() {
       this.name = 'ChapterContentVersionConflictError';
     }
   }
+  const attemptGuardModule = loadRuntimeSource('lifecycle/ChapterGenerationAttemptGuard.ts', {});
   const {ChapterStreamGenerationOrchestrator} = loadRuntimeSource('ChapterStreamGenerationOrchestrator.ts', {
-    '../../../llm/streaming': {},
+    '../../../llm/streaming': {getCurrentRequestAbortSignal: () => undefined},
     '../novelP0Utils': {toText: value => typeof value === 'string' ? value : ''},
     './lifecycle': {
       ChapterContentVersionConflictError: ConflictError,
       hashChapterContent: value => 'hash:' + (value ?? ''),
+      ...attemptGuardModule,
     },
     './chapterEmptyContentError': {
       assertChapterContentNotEmpty: content => content,
@@ -190,6 +195,7 @@ async function runConflictScenario() {
 async function runTruncatedDiagnosticsScenario(resolvedModel) {
   const warnings = [];
   const {ChapterWritingGraph} = loadRuntimeSource('../chapterWritingGraph.ts', {
+    '../../llm/streaming': {getCurrentRequestAbortSignal: () => undefined},
     '../../prompting/core/contextBudget': {createContextBlock: value => value},
     '../../prompting/core/promptRunner': {
       runTextPrompt: async () => ({output: ''}),

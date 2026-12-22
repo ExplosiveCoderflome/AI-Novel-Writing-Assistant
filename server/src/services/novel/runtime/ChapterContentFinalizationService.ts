@@ -19,7 +19,16 @@ import {
   buildProseQualityAuditReport,
   detectProseQuality,
 } from "./proseQuality/ProseQualityDetector";
-import type { ChapterLifecycleService } from "./lifecycle";
+import type { ChapterLifecycleService, ChapterProseBaseline, MarkChapterStatusOptions } from "./lifecycle";
+
+function hashChapterContentSha256(content: string | null | undefined): string {
+  return createHash("sha256").update(content ?? "").digest("hex");
+}
+
+function isExecutionOwnershipError(error: unknown): boolean {
+  return error instanceof Error
+    && (error.name === "AbortError" || (error as { code?: string }).code === "CHAPTER_STREAM_SUPERSEDED");
+}
 
 export interface ChapterContentFinalizationAgentRuntime {
   finishChapterGenRun: (runId: string, summary: string, durationMs: number) => Promise<void>;
@@ -32,7 +41,8 @@ export interface ChapterContentFinalizationServiceDeps {
   plannerService: ChapterRuntimePlannerPort;
   agentRuntime: ChapterContentFinalizationAgentRuntime;
   timelineFinalizer: Pick<ChapterTimelineFinalizationService, "finalizeCurrentContent">;
-  lifecycleService: Pick<ChapterLifecycleService, "markChapterStatus">;
+  lifecycleService: Pick<ChapterLifecycleService, "markChapterStatus">
+    & Partial<Pick<ChapterLifecycleService, "readChapterProseBaseline">>;
 }
 
 export interface FinalizeChapterContentInput {
@@ -50,6 +60,8 @@ export interface FinalizeChapterContentInput {
   scheduleDeferredArtifactBackgroundSync?: boolean;
   deferTerminalCommit?: boolean;
   assertExecutionOwnership?: () => Promise<void>;
+  runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
+  onTerminalStatusCommitted?: () => void;
 }
 
 export interface FinalizeChapterContentResult {
@@ -73,8 +85,11 @@ export interface CommitFinalizedChapterContentInput {
   /** When true, timeline finalization runs inside the immediately following artifact delta sync instead of a separate LLM call. */
   deferTimelineFinalization?: boolean;
   evaluation: Pick<FinalizeChapterContentResult, "finalContent" | "runtimePackage" | "needsRepair">
-    & Partial<Pick<FinalizeChapterContentResult, "acceptanceResult" | "acceptancePersistenceDeferred">>;
+    & Partial<Pick<FinalizeChapterContentResult, "styleReview" | "acceptanceResult" | "acceptancePersistenceDeferred">>;
+  lengthControl?: ChapterRuntimePackage["lengthControl"];
   assertExecutionOwnership?: () => Promise<void>;
+  runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
+  onTerminalStatusCommitted?: () => void;
 }
 
 export class ChapterContentFinalizationService {
@@ -84,7 +99,8 @@ export class ChapterContentFinalizationService {
   private readonly plannerService: ChapterRuntimePlannerPort;
   private readonly agentRuntime: ChapterContentFinalizationAgentRuntime;
   private readonly timelineFinalizer: Pick<ChapterTimelineFinalizationService, "finalizeCurrentContent">;
-  private readonly lifecycleService: Pick<ChapterLifecycleService, "markChapterStatus">;
+  private readonly lifecycleService: Pick<ChapterLifecycleService, "markChapterStatus">
+    & Partial<Pick<ChapterLifecycleService, "readChapterProseBaseline">>;
 
   constructor(deps: ChapterContentFinalizationServiceDeps) {
     this.qualityGateService = deps.qualityGateService;
@@ -117,42 +133,51 @@ export class ChapterContentFinalizationService {
     })) ?? null;
   }
 
-  async finalizeChapterContent(input: FinalizeChapterContentInput): Promise<FinalizeChapterContentResult> {
-    const finalContent = input.content;
-    await input.assertExecutionOwnership?.();
-    const acceptance = await this.qualityGateService.runAcceptanceGate({
-      novelId: input.novelId,
-      chapterId: input.chapterId,
-      contextPackage: input.contextPackage,
-      content: finalContent,
-      request: input.request,
-      persistAssessment: !input.deferTerminalCommit,
-      repairReviewBaseline: input.repairReviewBaseline,
-      styleRewriteBaseline: input.styleRewriteBaseline,
-    });
-    await input.assertExecutionOwnership?.();
-    const proseQualityReport = detectProseQuality(finalContent);
+  async readChapterProseBaseline(novelId: string, chapterId: string): Promise<ChapterProseBaseline | null> {
+    return (await this.lifecycleService.readChapterProseBaseline?.(novelId, chapterId)) ?? null;
+  }
+
+  private async assembleRuntimePackage(input: {
+    novelId: string;
+    chapterId: string;
+    request: ChapterRuntimeRequestInput;
+    contextPackage: GenerationContextPackage;
+    finalContent: string;
+    lengthControl?: ChapterRuntimePackage["lengthControl"];
+    runId: string | null;
+    acceptance: ChapterAcceptanceAssessmentResult;
+    preservedStyleReview?: {
+      autoRewritten?: boolean;
+      originalContent?: string | null;
+      rewriteGuard?: NonNullable<ChapterRuntimePackage["styleReview"]>["rewriteGuard"];
+    };
+  }): Promise<{
+    runtimePackage: ChapterRuntimePackage;
+    styleReview: StyleReviewResult;
+    needsRepair: boolean;
+  }> {
+    const proseQualityReport = detectProseQuality(input.finalContent);
     const proseQualityAuditReport = buildProseQualityAuditReport({
       novelId: input.novelId,
       chapterId: input.chapterId,
       report: proseQualityReport,
     });
-    const acceptanceHasProseReport = acceptance.auditReports.some((report) => (
+    const acceptanceHasProseReport = input.acceptance.auditReports.some((report) => (
       report.issues?.some((issue) => issue.code.startsWith("prose_"))
     ));
     const auditResult = {
-      score: acceptance.score,
-      issues: acceptance.issues,
+      score: input.acceptance.score,
+      issues: input.acceptance.issues,
       auditReports: proseQualityAuditReport && !acceptanceHasProseReport
-        ? [...acceptance.auditReports, proseQualityAuditReport]
-        : acceptance.auditReports,
+        ? [...input.acceptance.auditReports, proseQualityAuditReport]
+        : input.acceptance.auditReports,
     };
     const styleReview: StyleReviewResult = {
-      report: acceptance.styleReviewReport ?? null,
-      signalScan: acceptance.styleSignalScan,
-      autoRewritten: false,
-      originalContent: null,
-      finalContent,
+      report: input.acceptance.styleReviewReport ?? null,
+      signalScan: input.acceptance.styleSignalScan,
+      autoRewritten: input.preservedStyleReview?.autoRewritten ?? false,
+      originalContent: input.preservedStyleReview?.originalContent ?? null,
+      finalContent: input.finalContent,
     };
     const activeOpenConflicts = await openConflictService.listOpenConflicts(input.novelId, {
       beforeChapterOrder: input.contextPackage.chapter.order,
@@ -164,25 +189,81 @@ export class ChapterContentFinalizationService {
       chapterId: input.chapterId,
       request: input.request,
       contextPackage: input.contextPackage,
-      finalContent,
+      finalContent: input.finalContent,
       lengthControl: input.lengthControl,
       auditResult,
       activeOpenConflicts,
       styleReview,
-      acceptance: acceptance.assessment,
+      acceptance: input.acceptance.assessment,
       runId: input.runId,
       plannerService: this.plannerService,
     });
-    const needsRepair = acceptance.assessment.status === "repairable"
-      || acceptance.assessment.status === "needs_manual_review"
+    if (input.preservedStyleReview?.rewriteGuard !== undefined && runtimePackage.styleReview) {
+      runtimePackage.styleReview = {
+        ...runtimePackage.styleReview,
+        rewriteGuard: input.preservedStyleReview.rewriteGuard,
+      };
+    }
+    const needsRepair = input.acceptance.assessment.status === "repairable"
+      || input.acceptance.assessment.status === "needs_manual_review"
       || runtimePackage.audit.hasBlockingIssues;
-    const result = {
+    return { runtimePackage, styleReview, needsRepair };
+  }
+
+  async finalizeChapterContent(input: FinalizeChapterContentInput): Promise<FinalizeChapterContentResult> {
+    const finalContent = input.content;
+    await input.assertExecutionOwnership?.();
+    const deferAcceptancePersistence = Boolean(
+      input.deferTerminalCommit
+      || (input.assertExecutionOwnership && this.qualityGateService.persistAcceptanceResult),
+    );
+    const acceptance = await this.qualityGateService.runAcceptanceGate({
+      novelId: input.novelId,
+      chapterId: input.chapterId,
+      contextPackage: input.contextPackage,
+      content: finalContent,
+      request: input.request,
+      persistAssessment: !deferAcceptancePersistence,
+      repairReviewBaseline: input.repairReviewBaseline,
+      styleRewriteBaseline: input.styleRewriteBaseline,
+    });
+    await input.assertExecutionOwnership?.();
+    let effectiveAcceptance = acceptance;
+    let remainingDeferred = deferAcceptancePersistence;
+    if (!input.deferTerminalCommit && deferAcceptancePersistence && this.qualityGateService.persistAcceptanceResult) {
+      const persistedAcceptance = await this.qualityGateService.persistAcceptanceResult({
+        novelId: input.novelId,
+        chapterId: input.chapterId,
+        contextPackage: input.contextPackage,
+        content: finalContent,
+        request: input.request,
+        ...(input.assertExecutionOwnership || input.runSerializedWrite
+          ? { expectedContentHash: hashChapterContentSha256(finalContent) }
+          : {}),
+        ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
+        ...(input.runSerializedWrite ? { runSerializedWrite: input.runSerializedWrite } : {}),
+      }, acceptance);
+      await input.assertExecutionOwnership?.();
+      effectiveAcceptance = persistedAcceptance ?? acceptance;
+      remainingDeferred = false;
+    }
+    const assembled = await this.assembleRuntimePackage({
+      novelId: input.novelId,
+      chapterId: input.chapterId,
+      request: input.request,
+      contextPackage: input.contextPackage,
       finalContent,
-      runtimePackage,
-      styleReview,
-      needsRepair,
-      acceptanceResult: acceptance,
-      acceptancePersistenceDeferred: Boolean(input.deferTerminalCommit),
+      lengthControl: input.lengthControl,
+      runId: input.runId,
+      acceptance: effectiveAcceptance,
+    });
+    const result: FinalizeChapterContentResult = {
+      finalContent,
+      runtimePackage: assembled.runtimePackage,
+      styleReview: assembled.styleReview,
+      needsRepair: assembled.needsRepair,
+      acceptanceResult: effectiveAcceptance,
+      acceptancePersistenceDeferred: remainingDeferred,
     };
     if (!input.deferTerminalCommit) {
       await this.commitFinalizedChapterContent({
@@ -194,18 +275,58 @@ export class ChapterContentFinalizationService {
   }
 
   async commitFinalizedChapterContent(input: CommitFinalizedChapterContentInput): Promise<void> {
-    const { finalContent, runtimePackage, needsRepair } = input.evaluation;
+    const { finalContent } = input.evaluation;
     await input.assertExecutionOwnership?.();
     if (input.evaluation.acceptancePersistenceDeferred && input.evaluation.acceptanceResult) {
-      await this.qualityGateService.persistAcceptanceResult?.({
+      const persistedAcceptance = await this.qualityGateService.persistAcceptanceResult?.({
         novelId: input.novelId,
         chapterId: input.chapterId,
         contextPackage: input.contextPackage,
         content: finalContent,
         request: input.request,
+        ...(input.assertExecutionOwnership || input.runSerializedWrite
+          ? { expectedContentHash: hashChapterContentSha256(finalContent) }
+          : {}),
+        ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
+        ...(input.runSerializedWrite ? { runSerializedWrite: input.runSerializedWrite } : {}),
       }, input.evaluation.acceptanceResult);
       await input.assertExecutionOwnership?.();
+      if (persistedAcceptance) {
+        input.evaluation.acceptanceResult = persistedAcceptance;
+        input.evaluation.acceptancePersistenceDeferred = false;
+        const existingStyleReview = input.evaluation.runtimePackage.styleReview;
+        const preservedStyleReview = existingStyleReview
+          ? {
+              autoRewritten: existingStyleReview.autoRewritten,
+              originalContent: existingStyleReview.originalContent,
+              ...(existingStyleReview.rewriteGuard !== undefined
+                ? { rewriteGuard: existingStyleReview.rewriteGuard }
+                : {}),
+            }
+          : input.evaluation.styleReview
+            ? {
+                autoRewritten: input.evaluation.styleReview.autoRewritten,
+                originalContent: input.evaluation.styleReview.originalContent,
+              }
+            : undefined;
+        const refreshed = await this.assembleRuntimePackage({
+          novelId: input.novelId,
+          chapterId: input.chapterId,
+          request: input.request,
+          contextPackage: input.contextPackage,
+          finalContent,
+          lengthControl: input.lengthControl ?? input.evaluation.runtimePackage.lengthControl,
+          runId: input.runId,
+          acceptance: persistedAcceptance,
+          preservedStyleReview,
+        });
+        input.evaluation.runtimePackage = refreshed.runtimePackage;
+        input.evaluation.styleReview = refreshed.styleReview;
+        input.evaluation.needsRepair = refreshed.needsRepair;
+      }
+      await input.assertExecutionOwnership?.();
     }
+    const { runtimePackage, needsRepair } = input.evaluation;
     if (!input.deferTimelineFinalization) {
       const timelineFinalization = await this.timelineFinalizer.finalizeCurrentContent({
         novelId: input.novelId,
@@ -222,11 +343,25 @@ export class ChapterContentFinalizationService {
       }
     }
     await input.assertExecutionOwnership?.();
-    await this.markChapterStatus(input.chapterId, needsRepair ? "needs_repair" : "pending_review");
+    const statusOptions: MarkChapterStatusOptions | undefined = (
+      input.assertExecutionOwnership || input.runSerializedWrite
+        ? {
+            expectedContentHash: hashChapterContentSha256(finalContent),
+            ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
+            ...(input.runSerializedWrite ? { runSerializedWrite: input.runSerializedWrite } : {}),
+          }
+        : undefined
+    );
+    await this.markChapterStatus(
+      input.chapterId,
+      needsRepair ? "needs_repair" : "pending_review",
+      statusOptions,
+    );
+    input.onTerminalStatusCommitted?.();
     if (!needsRepair) {
       // 保证义务账本在下一章 JIT 上下文组装前完成；失败只告警，不阻断定稿返回。
+      await input.assertExecutionOwnership?.();
       try {
-        await input.assertExecutionOwnership?.();
         await this.writeAcceptedFacts(
           input.novelId,
           input.chapterId,
@@ -235,6 +370,9 @@ export class ChapterContentFinalizationService {
           runtimePackage,
         );
       } catch (error) {
+        if (isExecutionOwnershipError(error)) {
+          throw error;
+        }
         console.warn("[chapter-runtime] fact ledger write failed", {
           novelId: input.novelId,
           chapterId: input.chapterId,
@@ -257,6 +395,8 @@ export class ChapterContentFinalizationService {
           skipLegacySummaryAndFacts: true,
           provider: input.request.provider,
           model: input.request.model,
+          ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
+          ...(input.runSerializedWrite ? { runSerializedWrite: input.runSerializedWrite } : {}),
         },
       );
       await input.assertExecutionOwnership?.();
@@ -296,8 +436,9 @@ export class ChapterContentFinalizationService {
   async markChapterStatus(
     chapterId: string,
     chapterStatus: "pending_generation" | "generating" | "pending_review" | "needs_repair",
+    options?: MarkChapterStatusOptions,
   ): Promise<void> {
-    await this.lifecycleService.markChapterStatus(chapterId, chapterStatus);
+    await this.lifecycleService.markChapterStatus(chapterId, chapterStatus, options);
   }
 
   /**

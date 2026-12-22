@@ -93,15 +93,15 @@ export function useChapterEditorSession(input: {
     title: string;
     content: string;
     edition: WorkspaceChapter;
-  }, options?: { allowOverwriteOtherTab?: boolean }) => {
+  }, options?: { allowOverwriteOtherTab?: boolean }): { ok: true } | { ok: false; error: string; copyableText: string } => {
     const state = latestStateRef.current;
-    if (state.isPreview || !state.novelId) return;
+    if (state.isPreview || !state.novelId) return { ok: true };
     const currentEdition = snapshot?.edition ?? state.edition;
-    if (isChapterContentUnloaded(currentEdition)) return;
+    if (isChapterContentUnloaded(currentEdition)) return { ok: true };
     const nextTitle = snapshot?.title ?? state.draftTitle;
     const nextContent = snapshot?.content ?? state.draftContent;
     const isDirtyNow = nextTitle.trim() !== currentEdition.title.trim() || nextContent !== (currentEdition.content ?? "");
-    if (!isDirtyNow) return;
+    if (!isDirtyNow) return { ok: true };
 
     const now = new Date().toISOString();
     const record: SavedChapterDraftRecord = {
@@ -141,11 +141,17 @@ export function useChapterEditorSession(input: {
           draft: result.conflictFromOtherTab,
         });
       }
+      return { ok: true };
     } else {
       setStorageError({
         error: result.error,
         copyableText: result.copyableText,
       });
+      return {
+        ok: false,
+        error: result.error,
+        copyableText: result.copyableText,
+      };
     }
   }, [identity]);
 
