@@ -1104,6 +1104,245 @@ test("model-internal AbortError during onDone without user disconnect emits SSE 
   assert.deepEqual(statusHistory, ["generating", "pending_generation"]);
 });
 
+test("stopping during acceptance and regenerating blocks stale acceptance from persisting or setting needs_repair (#509 P1-1)", async () => {
+  const { EventEmitter } = require("node:events");
+  const { ChapterStreamGenerationOrchestrator } = require("../dist/services/novel/runtime/ChapterStreamGenerationOrchestrator.js");
+  const { ChapterContentFinalizationService } = require("../dist/services/novel/runtime/ChapterContentFinalizationService.js");
+  const { openConflictService } = require("../dist/services/state/OpenConflictService.js");
+
+  const chapterId = "c-accept-race";
+  const statusHistory = [];
+  let persistedAcceptanceCalls = 0;
+  let acceptanceRunCount = 0;
+  let resolveOldAcceptanceEntered;
+  const oldAcceptanceEntered = new Promise((resolve) => { resolveOldAcceptanceEntered = resolve; });
+  let releaseOldAcceptance;
+  const oldAcceptanceGate = new Promise((resolve) => { releaseOldAcceptance = resolve; });
+  let releaseAttempt2Stream;
+  const attempt2StreamGate = new Promise((resolve) => { releaseAttempt2Stream = resolve; });
+
+  const originalListOpenConflicts = openConflictService.listOpenConflicts;
+  openConflictService.listOpenConflicts = async () => [];
+
+  const finalizationService = new ChapterContentFinalizationService({
+    qualityGateService: {
+      runAcceptanceGate: async (input) => {
+        acceptanceRunCount += 1;
+        assert.equal(input.persistAssessment, false, "ownership-guarded acceptance must defer persistence until ownership re-check");
+        if (acceptanceRunCount === 1) {
+          resolveOldAcceptanceEntered();
+          await oldAcceptanceGate;
+        }
+        return {
+          assessment: {
+            status: "repairable",
+            score: { coherence: 60, repetition: 80, pacing: 70, voice: 80, engagement: 70, overall: 70 },
+            summary: "needs repair",
+            blockingIssues: [{ severity: "high", category: "plot", code: "plot_gap", evidence: "x", fixSuggestion: "y" }],
+            repairDirectives: [],
+            riskTags: [],
+            assetSyncRecommendation: { priority: "normal", reason: "r", requiresFullPayoffReconcile: false },
+            continuePolicy: "repair_once",
+          },
+          score: { coherence: 60, repetition: 80, pacing: 70, voice: 80, engagement: 70, overall: 70 },
+          issues: [{ severity: "high", category: "pacing", evidence: "x", fixSuggestion: "y" }],
+          auditReports: [],
+        };
+      },
+      persistAcceptanceResult: async () => {
+        persistedAcceptanceCalls += 1;
+      },
+    },
+    artifactSyncService: { syncChapterArtifacts: async () => undefined },
+    plannerService: { buildNextChapterPlan: async () => null },
+    agentRuntime: { finishChapterGenRun: async () => undefined },
+    timelineFinalizer: { finalizeCurrentContent: async () => ({ checkpointWritten: true }) },
+    lifecycleService: {
+      markChapterStatus: async (_cid, status) => { statusHistory.push(status); },
+    },
+  });
+
+  let streamCount = 0;
+  const orchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: chapterId, order: 1, title: "第一章", content: "", status: "pending_generation" },
+        contextPackage: {
+          chapter: { id: chapterId, order: 1, title: "第一章", content: "" },
+          openAuditIssues: [],
+          pendingReviewProposalCount: 0,
+          nextAction: "generate",
+          chapterWriteContext: {},
+        },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-acc" },
+    contentFinalizationService: finalizationService,
+    chapterWritingGraph: {
+      createChapterStream: async () => {
+        streamCount += 1;
+        const current = streamCount;
+        return {
+          stream: (async function* () {
+            if (current === 2) {
+              await attempt2StreamGate;
+            }
+            yield { content: `draft-${current}` };
+          })(),
+          onDone: async (content) => ({ finalContent: content }),
+        };
+      },
+    },
+  });
+
+  try {
+    // 1) Start attempt 1 and wait until it is inside runAcceptanceGate
+    const res1 = Object.assign(new EventEmitter(), {
+      writableEnded: false, destroyed: false, closed: false,
+      setHeader() {}, flushHeaders() {}, write() {}, end() { this.writableEnded = true; },
+    });
+    const abort1 = createResponseAbortController(res1);
+    const attempt1 = (async () => {
+      const { stream, onDone } = await runWithRequestAbortSignal(abort1.signal, () => (
+        orchestrator.createChapterStream("n1", chapterId, {})
+      ));
+      await streamToSSE(res1, stream, onDone, abort1.signal);
+    })();
+    await oldAcceptanceEntered;
+
+    // 2) User stops attempt 1, then immediately starts attempt 2 (stays in "generating")
+    res1.destroyed = true;
+    res1.closed = true;
+    res1.emit("close");
+
+    const res2 = Object.assign(new EventEmitter(), {
+      writableEnded: false, destroyed: false, closed: false,
+      setHeader() {}, flushHeaders() {}, write() {}, end() { this.writableEnded = true; },
+    });
+    const abort2 = createResponseAbortController(res2);
+    const attempt2 = (async () => {
+      const { stream, onDone } = await runWithRequestAbortSignal(abort2.signal, () => (
+        orchestrator.createChapterStream("n1", chapterId, {})
+      ));
+      await streamToSSE(res2, stream, onDone, abort2.signal);
+    })();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(statusHistory.at(-1), "generating");
+
+    // 3) Old attempt 1's acceptance finally resolves — MUST NOT persist or set needs_repair!
+    releaseOldAcceptance();
+    await attempt1;
+    abort1.dispose();
+
+    assert.equal(persistedAcceptanceCalls, 0, "stale attempt 1 must not persist acceptance result");
+    assert.equal(statusHistory.at(-1), "generating", "attempt 2's generating status must NOT be overwritten by stale attempt 1");
+    assert.equal(statusHistory.includes("needs_repair"), false);
+
+    // Cleanup attempt 2
+    releaseAttempt2Stream();
+    await attempt2;
+    abort2.dispose();
+  } finally {
+    openConflictService.listOpenConflicts = originalListOpenConflicts;
+  }
+});
+
+test("superseded concurrent chapter generation emits SSE error instead of false done (#509 P1-2)", async () => {
+  const { EventEmitter } = require("node:events");
+  const { ChapterStreamGenerationOrchestrator } = require("../dist/services/novel/runtime/ChapterStreamGenerationOrchestrator.js");
+
+  const chapterId = "c-concurrent-sse";
+  const frames1 = [];
+  const frames2 = [];
+  const finalizedContents = [];
+  let releaseDraft1;
+  const draft1Gate = new Promise((resolve) => { releaseDraft1 = resolve; });
+  let streamIndex = 0;
+
+  const orchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: chapterId, order: 1, title: "第一章", content: "", status: "pending_generation" },
+        contextPackage: { chapterWriteContext: {} },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-conc" },
+    contentFinalizationService: {
+      markChapterStatus: async () => undefined,
+      finalizeChapterContent: async (input) => {
+        await input.assertExecutionOwnership?.();
+        finalizedContents.push(input.content);
+        return { finalContent: input.content, runtimePackage: { audit: { hasBlockingIssues: false } } };
+      },
+    },
+    chapterWritingGraph: {
+      createChapterStream: async () => {
+        streamIndex += 1;
+        const idx = streamIndex;
+        return {
+          stream: (async function* () {
+            if (idx === 1) {
+              await draft1Gate;
+            }
+            yield { content: `draft ${idx}` };
+          })(),
+          onDone: async (content) => ({ finalContent: content }),
+        };
+      },
+    },
+  });
+
+  const res1 = Object.assign(new EventEmitter(), {
+    writableEnded: false, destroyed: false, closed: false,
+    setHeader() {}, flushHeaders() {},
+    write(raw) { frames1.push(String(raw)); },
+    end() { this.writableEnded = true; },
+  });
+  const res2 = Object.assign(new EventEmitter(), {
+    writableEnded: false, destroyed: false, closed: false,
+    setHeader() {}, flushHeaders() {},
+    write(raw) { frames2.push(String(raw)); },
+    end() { this.writableEnded = true; },
+  });
+
+  const abort1 = createResponseAbortController(res1);
+  const run1 = (async () => {
+    const { stream, onDone } = await runWithRequestAbortSignal(abort1.signal, () => (
+      orchestrator.createChapterStream("n1", chapterId, {})
+    ));
+    await streamToSSE(res1, stream, onDone, abort1.signal);
+  })();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // Second concurrent generation starts and finishes while first is still connected
+  const abort2 = createResponseAbortController(res2);
+  const { stream: s2, onDone: d2 } = await runWithRequestAbortSignal(abort2.signal, () => (
+    orchestrator.createChapterStream("n1", chapterId, {})
+  ));
+  await streamToSSE(res2, s2, d2, abort2.signal);
+  abort2.dispose();
+
+  // First generation finishes streaming while its client is still connected
+  releaseDraft1();
+  await run1;
+  abort1.dispose();
+
+  assert.deepEqual(finalizedContents, ["draft 2"]);
+  assert.match(frames2.join("\n"), /"type":"done"/);
+  assert.match(frames1.join("\n"), /"type":"error"/, "superseded request must emit SSE error");
+  assert.doesNotMatch(frames1.join("\n"), /"type":"done"/, "superseded unsaved request must NEVER emit false done");
+});
+
 test("streamTextPrompt connection-setup timeout releases concurrency-1 limiter permit and closes late stream", async () => {
   let startedCalls = 0;
   let resolveHungConnect;

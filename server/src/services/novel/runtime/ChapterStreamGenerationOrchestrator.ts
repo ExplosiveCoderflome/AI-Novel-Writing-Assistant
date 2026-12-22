@@ -44,6 +44,12 @@ export interface PreparedRuntimeChapter {
   assembled: AssembledRuntimeChapter;
 }
 
+function createSupersededGenerationError(): Error & { code: string } {
+  const error = new Error("当前章节已启动新的生成任务，本次生成结果已放弃保存。") as Error & { code: string };
+  error.code = "CHAPTER_STREAM_SUPERSEDED";
+  return error;
+}
+
 export class ChapterStreamGenerationOrchestrator {
   private static readonly activeAttemptByChapterId = new Map<string, symbol>();
   private readonly deps: ChapterStreamGenerationOrchestratorDeps;
@@ -161,11 +167,18 @@ export class ChapterStreamGenerationOrchestrator {
       ),
       onDone: async (fullContent: string, helpers: StreamDoneHelpers) => {
         const effectiveSignal = helpers.signal ?? requestSignal ?? getCurrentRequestAbortSignal?.();
-        try {
-          if (effectiveSignal?.aborted || !isCurrentAttempt()) {
-            await recoverAbortedOnce();
-            return;
+        const assertExecutionOwnership = async () => {
+          if (effectiveSignal?.aborted) {
+            const abortError = new Error("章节生成已取消。");
+            abortError.name = "AbortError";
+            throw abortError;
           }
+          if (!isCurrentAttempt()) {
+            throw createSupersededGenerationError();
+          }
+        };
+        try {
+          await assertExecutionOwnership();
           const runStatusId = traceRunId ?? `chapter-runtime:${chapterId}`;
           this.emitRunStatus(helpers, {
             type: "run_status",
@@ -183,10 +196,7 @@ export class ChapterStreamGenerationOrchestrator {
             writerDone: () => writerResult.onDone(fullContent, effectiveSignal ? { signal: effectiveSignal } : undefined),
             fallbackContent: fullContent,
           });
-          if (effectiveSignal?.aborted || !isCurrentAttempt()) {
-            await recoverAbortedOnce();
-            return;
-          }
+          await assertExecutionOwnership();
           const generatedContent = normalized.finalContent;
           this.emitRunStatus(helpers, {
             type: "run_status",
@@ -205,7 +215,9 @@ export class ChapterStreamGenerationOrchestrator {
             runId: traceRunId,
             startMs,
             deferArtifactBackgroundSync: true,
+            assertExecutionOwnership,
           });
+          await assertExecutionOwnership();
           statusSettled = true;
           releaseAttemptIfCurrent();
           this.emitRunStatus(helpers, {

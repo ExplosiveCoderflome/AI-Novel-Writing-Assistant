@@ -120,13 +120,17 @@ export class ChapterContentFinalizationService {
   async finalizeChapterContent(input: FinalizeChapterContentInput): Promise<FinalizeChapterContentResult> {
     const finalContent = input.content;
     await input.assertExecutionOwnership?.();
+    const deferAcceptancePersistence = Boolean(
+      input.deferTerminalCommit
+      || (input.assertExecutionOwnership && this.qualityGateService.persistAcceptanceResult),
+    );
     const acceptance = await this.qualityGateService.runAcceptanceGate({
       novelId: input.novelId,
       chapterId: input.chapterId,
       contextPackage: input.contextPackage,
       content: finalContent,
       request: input.request,
-      persistAssessment: !input.deferTerminalCommit,
+      persistAssessment: !deferAcceptancePersistence,
       repairReviewBaseline: input.repairReviewBaseline,
       styleRewriteBaseline: input.styleRewriteBaseline,
     });
@@ -182,7 +186,7 @@ export class ChapterContentFinalizationService {
       styleReview,
       needsRepair,
       acceptanceResult: acceptance,
-      acceptancePersistenceDeferred: Boolean(input.deferTerminalCommit),
+      acceptancePersistenceDeferred: deferAcceptancePersistence,
     };
     if (!input.deferTerminalCommit) {
       await this.commitFinalizedChapterContent({

@@ -53,10 +53,12 @@ test("normalizeAssessment drops stale under-length issue when actual content sat
     repairDirectives: [{
       mode: "rewrite",
       target: "plot",
+      issueCode: "length_insufficient",
       instruction: "扩写正文到目标长度。",
     }, {
       mode: "patch",
       target: "plot",
+      issueCode: "payoff_missing_progress",
       instruction: "补充赵明微笑暗示的真正游戏。",
     }],
     riskTags: ["length_insufficient", "payoff_missing_progress"],
@@ -263,10 +265,10 @@ test("normalizeAssessment prioritizes critical continuity conflict and its direc
       },
     ],
     repairDirectives: [
-      { mode: "patch", target: "plot", instruction: "收紧中段节奏。" },
-      { mode: "patch", target: "plot", instruction: "精简支线过渡。" },
-      { mode: "patch", target: "plot", instruction: "合并重复台词。" },
-      { mode: "patch", target: "continuity", instruction: "修改第四次施法，遵守每日次数限制。" },
+      { mode: "patch", target: "plot", issueCode: "pacing_1", instruction: "收紧中段节奏。" },
+      { mode: "patch", target: "plot", issueCode: "pacing_2", instruction: "精简支线过渡。" },
+      { mode: "patch", target: "plot", issueCode: "pacing_3", instruction: "合并重复台词。" },
+      { mode: "patch", target: "continuity", issueCode: "magic_daily_limit_conflict", instruction: "修改第四次施法，遵守每日次数限制。" },
     ],
     riskTags: ["magic_daily_limit_conflict"],
   }), "字".repeat(2700), 2000);
@@ -315,10 +317,10 @@ test("normalizeAssessment retains hard-length issue/directive alongside critical
       },
     ],
     repairDirectives: [
-      { mode: "patch", target: "plot", instruction: "修补剧情漏洞一。" },
-      { mode: "patch", target: "plot", instruction: "修补剧情漏洞二。" },
-      { mode: "patch", target: "character", instruction: "补足人物动机。" },
-      { mode: "patch", target: "continuity", instruction: "修改第四次施法，遵守每日次数限制。" },
+      { mode: "patch", target: "plot", issueCode: "plot_h1", instruction: "修补剧情漏洞一。" },
+      { mode: "patch", target: "plot", issueCode: "plot_h2", instruction: "修补剧情漏洞二。" },
+      { mode: "patch", target: "character", issueCode: "char_h3", instruction: "补足人物动机。" },
+      { mode: "patch", target: "continuity", issueCode: "magic_daily_limit_conflict", instruction: "修改第四次施法，遵守每日次数限制。" },
     ],
     riskTags: ["magic_daily_limit_conflict"],
   }), "字".repeat(2700), 2000);
@@ -347,11 +349,11 @@ test("normalizeAssessment retains hard-length issue/directive alongside critical
       },
     ],
     repairDirectives: [
-      { mode: "patch", target: "continuity", instruction: "统一上午与午后时间。" },
-      { mode: "patch", target: "continuity", instruction: "统一左手持剑细节。" },
-      { mode: "patch", target: "continuity", instruction: "保持细雨设定。" },
-      { mode: "patch", target: "continuity", instruction: "补一句推门动作。" },
-      { mode: "patch", target: "continuity", instruction: "修改第四次施法，遵守每日次数限制。" },
+      { mode: "patch", target: "continuity", issueCode: "cont_1", instruction: "统一上午与午后时间。" },
+      { mode: "patch", target: "continuity", issueCode: "cont_2", instruction: "统一左手持剑细节。" },
+      { mode: "patch", target: "continuity", issueCode: "cont_3", instruction: "保持细雨设定。" },
+      { mode: "patch", target: "continuity", issueCode: "cont_4", instruction: "补一句推门动作。" },
+      { mode: "patch", target: "continuity", issueCode: "magic_daily_limit_conflict", instruction: "修改第四次施法，遵守每日次数限制。" },
     ],
     riskTags: ["magic_daily_limit_conflict"],
   }), "字".repeat(2700), 2000);
@@ -457,4 +459,69 @@ test("normalizeAssessment never overwrites untagged plot directives mentioning �
   assert.equal(assessment.repairDirectives.some((d) => d.issueCode === "length_over_soft_max"), false);
   assert.equal(assessment.riskTags.includes("length_over_hard_max"), true);
   assert.equal(assessment.riskTags.includes("length_over_soft_max"), false);
+});
+
+test("normalizeAssessment never drops untagged plot directive mentioning 目标字数 when dropping stale length issue (#509 P2-1)", () => {
+  const normalized = normalizeAssessment(createAssessment({
+    status: "repairable",
+    blockingIssues: [
+      {
+        severity: "high",
+        category: "plot",
+        code: "length_insufficient",
+        evidence: "正文估算字数偏短。",
+        fixSuggestion: "扩写正文。",
+      },
+      {
+        severity: "high",
+        category: "plot",
+        code: "witness_testimony_missing",
+        evidence: "缺少第二个目击者的证词。",
+        fixSuggestion: "补回第二个目击者的证词。",
+      },
+    ],
+    repairDirectives: [
+      {
+        mode: "patch",
+        target: "plot",
+        instruction: "保留第二个目击者的证词，不要为了目标字数删掉它。",
+      },
+    ],
+    riskTags: ["length_insufficient", "witness_testimony_missing"],
+    continuePolicy: "repair_once",
+  }), "字".repeat(6025), 6000);
+
+  assert.deepEqual(normalized.blockingIssues.map((i) => i.code), ["witness_testimony_missing"]);
+  assert.deepEqual(
+    normalized.repairDirectives.map((d) => d.instruction),
+    ["保留第二个目击者的证词，不要为了目标字数删掉它。"],
+  );
+});
+
+test("normalizeAssessment preserves untagged directive order conservatively without text-similarity misranking (#509 P2-2)", () => {
+  const assessment = normalizeAssessment(createAssessment({
+    status: "repairable",
+    continuePolicy: "repair_once",
+    repairability: "patchable_obligation_gap",
+    blockingIssues: [
+      { severity: "critical", category: "plot", code: "timeline_conflict", evidence: "时间线矛盾。", fixSuggestion: "修正时间顺序。" },
+      { severity: "medium", category: "plot", code: "token_return", evidence: "缺少归还信物。", fixSuggestion: "补写归还信物。" },
+      { severity: "medium", category: "plot", code: "letter_detail", evidence: "未交代来信。", fixSuggestion: "交代来信内容。" },
+      { severity: "low", category: "plot", code: "small_talk", evidence: "开场略突兀。", fixSuggestion: "增加一句寒暄。" },
+    ],
+    repairDirectives: [
+      { mode: "patch", target: "plot", instruction: "修复严重时间线矛盾" },
+      { mode: "patch", target: "plot", instruction: "归还信物" },
+      { mode: "patch", target: "plot", instruction: "交代来信" },
+      { mode: "patch", target: "plot", instruction: "增加一句寒暄" },
+    ],
+    riskTags: ["timeline_conflict"],
+  }), "字".repeat(2700), 2000);
+
+  const instructions = assessment.repairDirectives.map((d) => d.instruction);
+  assert.equal(instructions.includes("修复严重时间线矛盾"), true, "first untagged directive must never be displaced by text-similarity guessing");
+  assert.equal(instructions.includes("归还信物"), true);
+  assert.equal(instructions.includes("交代来信"), true);
+  assert.equal(instructions.includes("增加一句寒暄"), false, "last untagged directive should be trimmed when adding hard-max compression");
+  assert.equal(assessment.repairDirectives.some((d) => d.issueCode === "length_over_hard_max"), true);
 });
