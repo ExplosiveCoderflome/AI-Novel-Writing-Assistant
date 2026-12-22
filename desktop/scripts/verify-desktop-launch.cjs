@@ -309,7 +309,7 @@ async function main() {
     await waitForHealthyLaunch({ executablePath, dataDir: recoveryDir, timeoutMs: options.timeoutMs, recovery: true });
     console.log("[verify:desktop:launch] isolated recovery window visible and bridge ready without starting the server.");
   } finally {
-    fs.rmSync(smokeRoot, { recursive: true, force: true });
+    fs.rmSync(smokeRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 
