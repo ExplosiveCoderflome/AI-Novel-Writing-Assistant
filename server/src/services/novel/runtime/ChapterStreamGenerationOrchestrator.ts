@@ -1,5 +1,10 @@
 import type { BaseMessageChunk } from "@langchain/core/messages";
-import type { StreamDoneHelpers, StreamDonePayload, WritableSSEFrame } from "../../../llm/streaming";
+import {
+  getCurrentRequestAbortSignal,
+  type StreamDoneHelpers,
+  type StreamDonePayload,
+  type WritableSSEFrame,
+} from "../../../llm/streaming";
 import type { ChapterRuntimePackage, GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
 import { ChapterWritingGraph } from "../chapterWritingGraph";
 import { toText } from "../novelP0Utils";
@@ -50,15 +55,21 @@ export class ChapterStreamGenerationOrchestrator {
     novelId: string,
     chapterId: string,
     options: ChapterRuntimeRequestInput = {},
-    config: { includeRuntimePackage: boolean } = { includeRuntimePackage: false },
+    config: { includeRuntimePackage: boolean; signal?: AbortSignal } = { includeRuntimePackage: false },
   ): Promise<{
     stream: AsyncIterable<BaseMessageChunk>;
     onDone: (fullContent: string, helpers: StreamDoneHelpers) => Promise<void | StreamDonePayload>;
   }> {
+    const requestSignal = config.signal ?? getCurrentRequestAbortSignal();
     const { request, assembled } = await this.prepareRuntimeChapter(novelId, chapterId, options);
     const abortRecoveryStatus: "pending_generation" | "pending_review" = assembled.chapter.content?.trim()
       ? "pending_review"
       : "pending_generation";
+    if (requestSignal?.aborted) {
+      const error = new Error("章节生成在开始前已取消。");
+      error.name = "AbortError";
+      throw error;
+    }
     await this.markChapterStatus(chapterId, "generating");
 
     let traceRunId: string | null = null;
@@ -80,18 +91,32 @@ export class ChapterStreamGenerationOrchestrator {
         options: {
           ...request,
           expectedContentHash: baselineContentHash,
+          ...(requestSignal ? { signal: requestSignal } : {}),
         },
       });
     } catch (error) {
+      if (requestSignal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+        await this.markChapterStatusQuietly(chapterId, abortRecoveryStatus);
+        throw error;
+      }
       await this.markRecoverableWriterFailure(chapterId, error, "create");
+      throw error;
+    }
+
+    if (requestSignal?.aborted) {
+      await writerResult.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
+      await this.markChapterStatusQuietly(chapterId, abortRecoveryStatus);
+      const error = new Error("章节生成已取消。");
+      error.name = "AbortError";
       throw error;
     }
 
     return {
       stream: this.guardWriterStream(chapterId, writerResult.stream, abortRecoveryStatus),
       onDone: async (fullContent: string, helpers: StreamDoneHelpers) => {
+        const effectiveSignal = helpers.signal ?? requestSignal ?? getCurrentRequestAbortSignal();
         try {
-          if (helpers.signal?.aborted) {
+          if (effectiveSignal?.aborted) {
             await this.markChapterStatusQuietly(chapterId, abortRecoveryStatus);
             return;
           }
@@ -109,10 +134,10 @@ export class ChapterStreamGenerationOrchestrator {
             request,
             assembled,
             expectedContentHash: baselineContentHash,
-            writerDone: () => writerResult.onDone(fullContent),
+            writerDone: () => writerResult.onDone(fullContent, effectiveSignal ? { signal: effectiveSignal } : undefined),
             fallbackContent: fullContent,
           });
-          if (helpers.signal?.aborted) {
+          if (effectiveSignal?.aborted) {
             await this.markChapterStatusQuietly(chapterId, abortRecoveryStatus);
             return;
           }
@@ -152,6 +177,10 @@ export class ChapterStreamGenerationOrchestrator {
               : [],
           };
         } catch (error) {
+          if (effectiveSignal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+            await this.markChapterStatusQuietly(chapterId, abortRecoveryStatus);
+            return;
+          }
           await this.markRecoverableWriterFailure(chapterId, error, "finalize");
           throw error;
         }
@@ -389,7 +418,7 @@ export class ChapterStreamGenerationOrchestrator {
         finalContent,
       };
     } catch (error) {
-      if (!isChapterEmptyContentError(error)) {
+      if (!isChapterEmptyContentError(error) || getCurrentRequestAbortSignal()?.aborted) {
         throw error;
       }
       this.logEmptyChapterContent({

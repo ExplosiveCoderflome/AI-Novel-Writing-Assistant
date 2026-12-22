@@ -10,7 +10,11 @@ const {
   runWithEnforcedTimeout,
 } = require("../dist/llm/invokeTimeout.js");
 const { attachLLMRequestLimiter } = require("../dist/llm/requestLimiter.js");
-const { streamToSSE } = require("../dist/llm/streaming.js");
+const {
+  createResponseAbortController,
+  runWithRequestAbortSignal,
+  streamToSSE,
+} = require("../dist/llm/streaming.js");
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
 const { genreTreePrompt } = require("../dist/prompting/prompts/genre/genre.prompts.js");
@@ -489,6 +493,303 @@ test("streamToSSE aborts on real HTTP client disconnect (destroyed/closed with w
   } finally {
     releaseHttpChunk2?.();
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+function createMinimalChapterWriteContext() {
+  return {
+    bookContract: {
+      title: "测试书",
+      genre: "悬疑",
+      targetAudience: "大众",
+      sellingPoint: "反转",
+      first30ChapterPromise: "查清真相",
+      narrativeTone: "冷峻",
+      narrativePov: "third_person",
+      pacePreference: "balanced",
+      emotionIntensity: "medium",
+      aiFreedom: "medium",
+      coreConflict: "追查失踪案",
+      hardRules: [],
+      taboos: [],
+      stagePayoffs: [],
+    },
+    volumeWindow: null,
+    chapterMission: {
+      order: 1,
+      title: "第一章",
+      objective: "主角调查线索",
+      expectation: "发现第一条线索",
+      planRole: "setup",
+      targetWordCount: null,
+      mustAdvance: [],
+      mustPreserve: [],
+      riskNotes: [],
+      forbiddenExpansion: [],
+      hookTarget: "发现异样",
+      sceneGoals: [],
+    },
+    nextAction: "generate",
+    chapterBoundary: null,
+    chapterStateGoal: null,
+    readerExperience: null,
+    participants: [],
+    characterHardFacts: [],
+    characterDynamicStates: [],
+    worldRules: [],
+    openConflictSummaries: [],
+    pendingPayoffs: [],
+    payoffDirectives: [],
+    continuationConstraints: [],
+    characterGuidance: [],
+    characterBehaviorGuides: [],
+    activeRelationStages: [],
+    pendingCandidateGuards: [],
+    ledgerUrgentItems: [],
+    ledgerOverdueItems: [],
+    ledgerPendingItems: [],
+    completedMilestones: [],
+    relationStages: [],
+    pendingCharacterCandidates: [],
+    chapterReviewNotes: [],
+    recentChapterSummaries: [],
+    previousChapterContent: "",
+    nextChapterPreview: "",
+    activeSteeringDirectives: [],
+    styleGuide: "",
+    antiAiRules: [],
+    forbiddenPatterns: [],
+    openingConstraints: [],
+    savedReferenceSummary: "",
+    ragContext: "",
+  };
+}
+
+test("route-level createResponseAbortController cancels in-flight model HTTP connection during connect phase and restores chapter status immediately", async () => {
+  const http = require("node:http");
+  const { ChapterStreamGenerationOrchestrator } = require("../dist/services/novel/runtime/ChapterStreamGenerationOrchestrator.js");
+  const { ChapterWritingGraph } = require("../dist/services/novel/chapterWritingGraph.js");
+
+  // Local mock LLM HTTP server that holds the first connection open until client aborts it
+  let modelReqCount = 0;
+  let firstModelReqClosed = false;
+  let resolveFirstModelReqConnected;
+  const firstModelReqConnected = new Promise((resolve) => { resolveFirstModelReqConnected = resolve; });
+  const modelServer = http.createServer((req, res) => {
+    modelReqCount += 1;
+    if (modelReqCount === 1) {
+      req.on("close", () => { firstModelReqClosed = true; });
+      resolveFirstModelReqConnected();
+      // Never send headers on request 1 (simulates slow/hanging connect phase)
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("second-model-ok");
+  });
+  await new Promise((resolve) => modelServer.listen(0, "127.0.0.1", resolve));
+  const modelPort = modelServer.address().port;
+
+  const rawClient = {
+    async stream(_messages, options) {
+      const resp = await fetch(`http://127.0.0.1:${modelPort}/v1/chat/completions`, {
+        method: "POST",
+        signal: options?.signal,
+      });
+      const text = await resp.text();
+      return (async function* () { yield { content: text }; })();
+    },
+    async invoke() { return { content: "ok" }; },
+    async batch() { return []; },
+  };
+  const limitedClient = attachLLMRequestLimiter(rawClient, {
+    provider: "openai",
+    model: `connect-abort-route-${Date.now()}`,
+    concurrencyLimit: 1,
+  });
+
+  const statusHistory = [];
+  const graph = new ChapterWritingGraph({
+    enforceOpeningDiversity: async (_n, _o, _t, content) => ({ content, rewritten: false, maxSimilarity: 0 }),
+    saveDraftAndArtifacts: async () => undefined,
+    logInfo: () => undefined,
+    logWarn: () => undefined,
+  });
+  const orchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: "c1", order: 1, title: "第一章", content: "", status: "pending_generation" },
+        contextPackage: {
+          chapter: { id: "c1", order: 1, title: "第一章", content: "", targetWordCount: null },
+          continuation: { enabled: false, sourceTitle: "", segments: [] },
+          chapterWriteContext: createMinimalChapterWriteContext(),
+        },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-connect" },
+    contentFinalizationService: {
+      markChapterStatus: async (_chapterId, status) => { statusHistory.push(status); },
+      finalizeChapterContent: async () => { throw new Error("must not finalize"); },
+    },
+    chapterWritingGraph: graph,
+  });
+
+  const appServer = http.createServer(async (_req, res) => {
+    const requestAbort = createResponseAbortController(res);
+    try {
+      const { stream, onDone } = await runWithRequestAbortSignal(requestAbort.signal, () => (
+        orchestrator.createChapterStream("n1", "c1", {})
+      ));
+      if (requestAbort.isClosed()) {
+        await stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
+        return;
+      }
+      await streamToSSE(res, stream, onDone, requestAbort.signal);
+    } catch {
+      // expected on client abort
+    } finally {
+      requestAbort.dispose();
+    }
+  });
+  await new Promise((resolve) => appServer.listen(0, "127.0.0.1", resolve));
+  const appPort = appServer.address().port;
+
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => limitedClient);
+  try {
+    const ac = new AbortController();
+    const reqPromise = fetch(`http://127.0.0.1:${appPort}/generate`, {
+      method: "POST",
+      signal: ac.signal,
+    }).catch(() => undefined);
+
+    await firstModelReqConnected;
+    const abortStart = Date.now();
+    ac.abort();
+    await reqPromise;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    assert.equal(firstModelReqClosed, true, "underlying model HTTP connection must close immediately on client stop");
+    assert.deepEqual(statusHistory, ["generating", "pending_generation"], "chapter must leave generating state immediately without waiting for idle timeout");
+    assert.ok(Date.now() - abortStart < 1000);
+
+    // Concurrency-1 permit must already be free for a subsequent request
+    const nextRun = await promptRunner.streamTextPrompt({
+      asset: chapterWriterPrompt,
+      promptInput: { novelTitle: "测试书", chapterOrder: 2, chapterTitle: "第二章" },
+    });
+    const chunks = [];
+    for await (const chunk of nextRun.stream) chunks.push(chunk.content);
+    assert.deepEqual(chunks, ["second-model-ok"]);
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+    appServer.closeAllConnections?.();
+    modelServer.closeAllConnections?.();
+    await new Promise((resolve) => appServer.close(resolve));
+    await new Promise((resolve) => modelServer.close(resolve));
+  }
+});
+
+test("stopping during continuityNode inside writerResult.onDone never overwrites original chapter prose", async () => {
+  const { EventEmitter } = require("node:events");
+  const { ChapterStreamGenerationOrchestrator } = require("../dist/services/novel/runtime/ChapterStreamGenerationOrchestrator.js");
+  const { ChapterWritingGraph } = require("../dist/services/novel/chapterWritingGraph.js");
+
+  let resolveContinuityEntered;
+  const continuityEntered = new Promise((resolve) => { resolveContinuityEntered = resolve; });
+  let releaseContinuity;
+  const continuityGate = new Promise((resolve) => { releaseContinuity = resolve; });
+  const savedDrafts = [];
+  const statusHistory = [];
+  let finalizeCalls = 0;
+
+  const graph = new ChapterWritingGraph({
+    enforceOpeningDiversity: async (_n, _o, _t, content) => {
+      resolveContinuityEntered();
+      await continuityGate;
+      return { content, rewritten: false, maxSimilarity: 0 };
+    },
+    saveDraftAndArtifacts: async (_n, _c, content) => {
+      savedDrafts.push(content);
+    },
+    logInfo: () => undefined,
+    logWarn: () => undefined,
+  });
+
+  const writerClient = {
+    async stream() {
+      return (async function* () {
+        yield { content: "新生成的章节正文内容" };
+      })();
+    },
+    async invoke() { return { content: "ok" }; },
+    async batch() { return []; },
+  };
+
+  const orchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: "c1", order: 1, title: "第一章", content: "ORIGINAL", status: "pending_review" },
+        contextPackage: {
+          chapter: { id: "c1", order: 1, title: "第一章", content: "", targetWordCount: null },
+          continuation: { enabled: false, sourceTitle: "", segments: [] },
+          chapterWriteContext: createMinimalChapterWriteContext(),
+        },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-post" },
+    contentFinalizationService: {
+      markChapterStatus: async (_chapterId, status) => { statusHistory.push(status); },
+      finalizeChapterContent: async () => {
+        finalizeCalls += 1;
+        return { finalContent: "bad", runtimePackage: { audit: { hasBlockingIssues: false } } };
+      },
+    },
+    chapterWritingGraph: graph,
+  });
+
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => writerClient);
+  try {
+    const fakeRes = Object.assign(new EventEmitter(), {
+      writableEnded: false,
+      destroyed: false,
+      closed: false,
+      setHeader() {},
+      flushHeaders() {},
+      write() {},
+      end() { this.writableEnded = true; },
+    });
+    const requestAbort = createResponseAbortController(fakeRes);
+    const ssePromise = (async () => {
+      const { stream, onDone } = await runWithRequestAbortSignal(requestAbort.signal, () => (
+        orchestrator.createChapterStream("n1", "c1", {})
+      ));
+      await streamToSSE(fakeRes, stream, onDone, requestAbort.signal);
+    })();
+
+    // Wait until streaming has finished and continuityNode is running inside writerResult.onDone
+    await continuityEntered;
+    // Simulate client clicking Stop during post-stream draft organization
+    fakeRes.destroyed = true;
+    fakeRes.closed = true;
+    fakeRes.emit("close");
+    releaseContinuity();
+    await ssePromise;
+    requestAbort.dispose();
+
+    assert.equal(savedDrafts.length, 0, "saveDraftAndArtifacts must NOT overwrite ORIGINAL after stop during continuityNode");
+    assert.equal(finalizeCalls, 0, "finalizeChapterContent must NOT execute after stop");
+    assert.deepEqual(statusHistory, ["generating", "pending_review"], "chapter status must restore to pending_review while keeping ORIGINAL");
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
   }
 });
 

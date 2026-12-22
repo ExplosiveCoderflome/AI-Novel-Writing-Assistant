@@ -401,16 +401,18 @@ function reconcileLengthAssessment(
       const existingOverIndex = blockingIssues.findIndex((issue) => isOverLengthIssue(issue));
       const hardEvidence = `正文实际约 ${actualWordCount} 字，已超过字数硬上限 ${budget.hardMaxWordCount} 字（目标 ${budget.targetWordCount} 字，可接受区间 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字）。`;
       const hardFixSuggestion = `保留全部核心事件、人物动作与章末落点，精简冗余铺陈、重复描写与越界延展，将篇幅压缩至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字。`;
+      const hardDirectiveInstruction = `正文实际约 ${actualWordCount} 字，超出硬上限 ${budget.hardMaxWordCount} 字。请在保留本章必达剧情、关键冲突和章末状态的前提下精简冗余描写与过渡，压缩至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字以内。`;
       if (existingOverIndex >= 0) {
         const existing = blockingIssues[existingOverIndex]!;
+        const wasSoftOnlyCode = normalizeIssueCode(existing.code) === "length_over_soft_max";
         blockingIssues = blockingIssues.map((issue, index) => (
           index === existingOverIndex
             ? {
                 ...issue,
                 severity: issue.severity === "critical" ? "critical" : "high",
-                code: issue.code || "length_over_hard_max",
-                evidence: existing.evidence.trim() ? existing.evidence : hardEvidence,
-                fixSuggestion: existing.fixSuggestion.trim() ? existing.fixSuggestion : hardFixSuggestion,
+                code: "length_over_hard_max",
+                evidence: existing.evidence.trim() && !wasSoftOnlyCode ? existing.evidence : hardEvidence,
+                fixSuggestion: existing.fixSuggestion.trim() && !wasSoftOnlyCode ? existing.fixSuggestion : hardFixSuggestion,
               }
             : issue
         ));
@@ -426,17 +428,33 @@ function reconcileLengthAssessment(
           ...blockingIssues,
         ];
       }
-      if (!repairDirectives.some((directive) => isLengthDirective(directive) && directive.mode === "patch")) {
+      const existingPatchLengthIndex = repairDirectives.findIndex(
+        (directive) => isLengthDirective(directive) && directive.mode === "patch",
+      );
+      if (existingPatchLengthIndex >= 0) {
+        repairDirectives = repairDirectives.map((directive, index) => {
+          if (index !== existingPatchLengthIndex) {
+            return directive;
+          }
+          const wasHardCode = normalizeIssueCode(directive.issueCode) === "length_over_hard_max";
+          return {
+            ...directive,
+            issueCode: "length_over_hard_max",
+            instruction: wasHardCode && directive.instruction.trim() ? directive.instruction : hardDirectiveInstruction,
+          };
+        });
+      } else {
         repairDirectives = [
           {
             mode: "patch",
             target: "plot",
             issueCode: "length_over_hard_max",
-            instruction: `正文实际约 ${actualWordCount} 字，超出硬上限 ${budget.hardMaxWordCount} 字。请在保留本章必达剧情、关键冲突和章末状态的前提下精简冗余描写与过渡，压缩至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字以内。`,
+            instruction: hardDirectiveInstruction,
           },
           ...repairDirectives,
         ];
       }
+      riskTags = riskTags.filter((tag) => normalizeIssueCode(tag) !== "length_over_soft_max");
       if (!riskTags.includes("length_over_hard_max")) {
         riskTags = [...riskTags, "length_over_hard_max"];
       }
@@ -452,7 +470,7 @@ function reconcileLengthAssessment(
             ? {
                 ...issue,
                 severity: "low" as const,
-                code: issue.code || "length_over_soft_max",
+                code: "length_over_soft_max",
               }
             : issue
         ));
@@ -477,6 +495,7 @@ function reconcileLengthAssessment(
       ) {
         repairability = "none";
       }
+      riskTags = riskTags.filter((tag) => normalizeIssueCode(tag) !== "length_over_hard_max");
       if (!riskTags.includes("length_over_soft_max")) {
         riskTags = [...riskTags, "length_over_soft_max"];
       }
@@ -562,6 +581,7 @@ export function normalizeAssessment(
   const score = normalizeScore(reconciled.score);
   const missingObligations = reconciled.missingObligations ?? [];
   const hasHighRisk = reconciled.blockingIssues.some((issue) => issue.severity === "high" || issue.severity === "critical");
+  const hasMandatoryLength = reconciled.blockingIssues.some((issue) => isMandatoryLengthIssue(issue));
   const hasActionableBlockingIssue = reconciled.blockingIssues.some((issue) => issue.severity !== "low");
   const hasActionableRepairWork = hasActionableBlockingIssue
     || reconciled.repairDirectives.length > 0
@@ -569,7 +589,10 @@ export function normalizeAssessment(
     || reconciled.repairability === "patchable_obligation_gap"
     || reconciled.repairability === "rewrite_needed";
   let status: ChapterAcceptanceAssessmentOutput["status"] = reconciled.status;
-  if (status === "accepted" && (hasHighRisk || hasActionableRepairWork)) {
+  if (
+    (status === "accepted" && (hasHighRisk || hasActionableRepairWork))
+    || (status === "continue_with_risk" && hasMandatoryLength)
+  ) {
     status = "repairable";
   } else if (status === "accepted" && reconciled.blockingIssues.length > 0) {
     status = "continue_with_risk";

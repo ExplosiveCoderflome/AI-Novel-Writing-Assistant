@@ -8,6 +8,7 @@ import type { TaskType } from "../../llm/modelRouter";
 import { createContextBlock } from "../../prompting/core/contextBudget";
 import type { PromptStreamModelSummary } from "../../prompting/core/promptTypes";
 import { runTextPrompt, streamTextPrompt } from "../../prompting/core/promptRunner";
+import { getCurrentRequestAbortSignal } from "../../llm/streaming";
 import { resolvePromptContextBlocksForAsset } from "../../prompting/context/promptContextResolution";
 import {
   buildChapterWriterContextBlocks,
@@ -55,6 +56,16 @@ export interface ChapterGraphLLMOptions {
   model?: string;
   temperature?: number;
   taskType?: TaskType;
+  signal?: AbortSignal;
+}
+
+function assertGraphNotAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) {
+    return;
+  }
+  const error = new Error("章节生成已取消。");
+  error.name = "AbortError";
+  throw error;
 }
 
 export interface ChapterGraphGenerateOptions extends ChapterGraphLLMOptions {
@@ -238,6 +249,7 @@ export class ChapterWritingGraph {
         maxSimilarity: Number(openingGuard.maxSimilarity.toFixed(4)),
       });
     }
+    assertGraphNotAborted(options.signal);
 
     const continuationGuard = await continuationService.rewriteIfTooSimilar({
       novelId,
@@ -353,8 +365,10 @@ export class ChapterWritingGraph {
         chapterId: input.chapter.id,
         stage: "writer_extend",
         triggerReason: "length_recovery",
+        ...(input.options.signal ? { signal: input.options.signal } : {}),
       },
     };
+    assertGraphNotAborted(input.options.signal);
     let output: string;
     if (input.onDraftProgress) {
       const streamed = await streamTextPrompt(promptRequest);
@@ -417,13 +431,18 @@ export class ChapterWritingGraph {
 
   async createChapterStream(input: ChapterStreamInput): Promise<{
     stream: AsyncIterable<BaseMessageChunk>;
-    onDone: (fullContent: string) => Promise<{
+    onDone: (
+      fullContent: string,
+      doneOptions?: { signal?: AbortSignal },
+    ) => Promise<{
       finalContent: string;
       lengthControl?: ChapterRuntimePackage["lengthControl"];
       artifactsAlreadySynced?: boolean;
       backgroundSyncDeferred?: boolean;
     } | void>;
   }> {
+    const activeSignal = input.options.signal ?? getCurrentRequestAbortSignal();
+    assertGraphNotAborted(activeSignal);
     const continuationPack = (input.contextPackage?.continuation as ContinuationPack | undefined)
       ?? await continuationService.buildChapterContextPack(input.novelId);
     const chapterWriteContext = input.contextPackage?.chapterWriteContext;
@@ -476,6 +495,7 @@ export class ChapterWritingGraph {
         chapterId: input.chapter.id,
         stage: "writer_draft",
         triggerReason: "chapter_initial_draft",
+        ...(activeSignal ? { signal: activeSignal } : {}),
       },
     });
     let completionError: unknown;
@@ -529,10 +549,16 @@ export class ChapterWritingGraph {
 
     return {
       stream: guardedStream as AsyncIterable<BaseMessageChunk>,
-      onDone: async (fullContent: string) => {
+      onDone: async (fullContent: string, doneOptions?: { signal?: AbortSignal }) => {
+        const doneSignal = doneOptions?.signal ?? activeSignal ?? getCurrentRequestAbortSignal();
+        const doneGraphOptions = doneSignal
+          ? { ...input.options, signal: doneSignal }
+          : input.options;
+        assertGraphNotAborted(doneSignal);
         const completed = await completion;
         if (completionError) throw completionError;
         if (!completed) throw new Error("章节初稿流未能完成。");
+        assertGraphNotAborted(doneSignal);
         const rawContent = completed.output ?? fullContent;
         assertChapterContentNotEmpty(rawContent, {
           novelId: input.novelId,
@@ -544,24 +570,27 @@ export class ChapterWritingGraph {
           input.novelId,
           input.chapter,
           rawContent,
-          input.options,
+          doneGraphOptions,
           continuationPack,
         );
+        assertGraphNotAborted(doneSignal);
         const lengthAdjusted = await this.enforceTargetLength({
           novelId: input.novelId,
           novelTitle: input.novelTitle,
           chapter: input.chapter,
           content: normalized,
           contextPackage,
-          options: input.options,
+          options: doneGraphOptions,
           onDraftProgress: input.onDraftProgress,
         });
+        assertGraphNotAborted(doneSignal);
         const safeContent = assertChapterContentNotEmpty(lengthAdjusted, {
           novelId: input.novelId,
           chapterId: input.chapter.id,
           chapterOrder: input.chapter.order,
           source: "chapter_writer",
         });
+        assertGraphNotAborted(doneSignal);
         await this.deps.saveDraftAndArtifacts(
           input.novelId,
           input.chapter.id,

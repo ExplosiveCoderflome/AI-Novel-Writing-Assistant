@@ -1,8 +1,19 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { publicErrorMessage } from "../middleware/errorHandler";
 import type { Response } from "express";
 import type { BaseMessageChunk } from "@langchain/core/messages";
 import type { SSEFrame } from "@ai-novel/shared/types/api";
 import { explainModelError, formatModelError } from "@ai-novel/shared/errors";
+
+const requestAbortStorage = new AsyncLocalStorage<AbortSignal>();
+
+export function runWithRequestAbortSignal<T>(signal: AbortSignal, fn: () => T): T {
+  return requestAbortStorage.run(signal, fn);
+}
+
+export function getCurrentRequestAbortSignal(): AbortSignal | undefined {
+  return requestAbortStorage.getStore();
+}
 
 export type WritableSSEFrame = Extract<
   SSEFrame,
@@ -40,6 +51,51 @@ function isResponseClosed(res: Response): boolean {
     || response.closed
     || response.writableFinished,
   );
+}
+
+export interface ResponseAbortControllerHandle {
+  controller: AbortController;
+  signal: AbortSignal;
+  isClosed: () => boolean;
+  dispose: () => void;
+}
+
+export function createResponseAbortController(res: Response): ResponseAbortControllerHandle {
+  const controller = new AbortController();
+  const responseEvents = res as Response & {
+    closed?: boolean;
+    writableFinished?: boolean;
+    on?: (event: string, listener: () => void) => void;
+    off?: (event: string, listener: () => void) => void;
+    removeListener?: (event: string, listener: () => void) => void;
+  };
+  const onClose = () => {
+    if (responseEvents.writableEnded || responseEvents.writableFinished) {
+      return;
+    }
+    if (!controller.signal.aborted) {
+      controller.abort(new Error("SSE client disconnected."));
+    }
+  };
+  if (isResponseClosed(res) && !responseEvents.writableEnded && !responseEvents.writableFinished) {
+    controller.abort(new Error("SSE client disconnected."));
+  }
+  responseEvents.on?.("close", onClose);
+  responseEvents.on?.("error", onClose);
+  return {
+    controller,
+    signal: controller.signal,
+    isClosed: () => controller.signal.aborted || isResponseClosed(res),
+    dispose: () => {
+      if (typeof responseEvents.off === "function") {
+        responseEvents.off("close", onClose);
+        responseEvents.off("error", onClose);
+      } else if (typeof responseEvents.removeListener === "function") {
+        responseEvents.removeListener("close", onClose);
+        responseEvents.removeListener("error", onClose);
+      }
+    },
+  };
 }
 
 export function writeSSEFrame(res: Response, payload: WritableSSEFrame): void {
@@ -94,12 +150,14 @@ export async function streamToSSE(
     fullContent: string,
     helpers: StreamDoneHelpers,
   ) => void | StreamDonePayload | Promise<void | StreamDonePayload>,
+  externalSignal?: AbortSignal,
 ): Promise<void> {
   const disposeHeartbeat = initSSE(res);
   let fullContent = "";
   let endedEarly = false;
   let serverEnding = false;
-  let clientClosed = isResponseClosed(res);
+  const effectiveExternalSignal = externalSignal ?? getCurrentRequestAbortSignal();
+  let clientClosed = Boolean(effectiveExternalSignal?.aborted || isResponseClosed(res));
   const abortController = new AbortController();
   let resolveAbort!: () => void;
   const abortPromise = new Promise<void>((resolve) => {
@@ -111,12 +169,12 @@ export async function streamToSSE(
     }
     clientClosed = true;
     if (!abortController.signal.aborted) {
-      abortController.abort(new Error("SSE client disconnected."));
+      abortController.abort(effectiveExternalSignal?.reason ?? new Error("SSE client disconnected."));
     }
     resolveAbort();
   };
   if (clientClosed) {
-    abortController.abort(new Error("SSE client disconnected."));
+    abortController.abort(effectiveExternalSignal?.reason ?? new Error("SSE client disconnected."));
     resolveAbort();
   }
   const responseEvents = res as Response & {
@@ -126,6 +184,7 @@ export async function streamToSSE(
   };
   responseEvents.on?.("close", markClientClosed);
   responseEvents.on?.("error", markClientClosed);
+  effectiveExternalSignal?.addEventListener("abort", markClientClosed, { once: true });
 
   const iterator = stream[Symbol.asyncIterator]();
   let iteratorDone = false;
@@ -176,10 +235,10 @@ export async function streamToSSE(
       return;
     }
 
-    const donePayload = await onDone?.(fullContent, {
+    const donePayload = await runWithRequestAbortSignal(abortController.signal, () => onDone?.(fullContent, {
       writeFrame: (payload) => writeSSEFrame(res, payload),
       signal: abortController.signal,
-    });
+    }));
     if (clientClosed || isResponseClosed(res)) {
       return;
     }
@@ -204,6 +263,7 @@ export async function streamToSSE(
     }
   } finally {
     serverEnding = true;
+    effectiveExternalSignal?.removeEventListener("abort", markClientClosed);
     if (typeof responseEvents.off === "function") {
       responseEvents.off("close", markClientClosed);
       responseEvents.off("error", markClientClosed);

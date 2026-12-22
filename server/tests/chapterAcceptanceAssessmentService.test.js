@@ -361,3 +361,41 @@ test("normalizeAssessment retains hard-length issue/directive alongside critical
   assert.equal(fiveContinuity.repairDirectives.some((d) => d.instruction.includes("第四次施法")), true, "critical continuity directive must not be crowded out by medium same-category directives");
   assert.equal(fiveContinuity.repairDirectives.some((d) => d.issueCode === "length_over_hard_max"), true, "mandatory hard-length directive must be retained");
 });
+
+test("normalizeAssessment upgrades model soft-max code, directive, and riskTag to length_over_hard_max when exceeding hardMaxWordCount", () => {
+  // Target 2000 -> softMax 2300, hardMax 2600. Actual 2700 exceeds hardMax.
+  const assessment = normalizeAssessment(createAssessment({
+    status: "continue_with_risk",
+    continuePolicy: "continue",
+    repairability: "none",
+    blockingIssues: [{
+      severity: "low",
+      category: "plot",
+      code: "length_over_soft_max",
+      evidence: "正文略超过软上限。",
+      fixSuggestion: "可适度精简。",
+    }],
+    repairDirectives: [{
+      mode: "patch",
+      target: "plot",
+      issueCode: "length_over_soft_max",
+      instruction: "略微精简软上限超出部分。",
+    }],
+    riskTags: ["length_over_soft_max"],
+  }), "字".repeat(2700), 2000);
+
+  assert.equal(assessment.status, "repairable");
+  assert.equal(assessment.continuePolicy, "repair_once");
+  const lengthIssue = assessment.blockingIssues.find((issue) => issue.code === "length_over_hard_max");
+  assert.ok(lengthIssue, "soft-max code must be upgraded to length_over_hard_max");
+  assert.equal(lengthIssue.severity, "high");
+  assert.equal(assessment.blockingIssues.some((issue) => issue.code === "length_over_soft_max"), false);
+
+  const lengthDirective = assessment.repairDirectives.find((directive) => directive.issueCode === "length_over_hard_max");
+  assert.ok(lengthDirective, "soft-max repair directive must be upgraded to length_over_hard_max");
+  assert.match(lengthDirective.instruction, /硬上限/);
+  assert.equal(assessment.repairDirectives.some((directive) => directive.issueCode === "length_over_soft_max"), false);
+
+  assert.equal(assessment.riskTags.includes("length_over_hard_max"), true);
+  assert.equal(assessment.riskTags.includes("length_over_soft_max"), false);
+});
