@@ -27,6 +27,7 @@ const {
 const { ChapterArtifactSyncService } = require("./dist/services/novel/runtime/ChapterArtifactSyncService");
 const { ChapterContentFinalizationService } = require("./dist/services/novel/runtime/ChapterContentFinalizationService");
 const { ChapterStreamGenerationOrchestrator } = require("./dist/services/novel/runtime/ChapterStreamGenerationOrchestrator");
+const { ManualChapterStore } = require("./dist/services/novel/chapterEditor/persistence/ManualChapterStore");
 
 function createDeferred() {
   let resolve;
@@ -199,6 +200,9 @@ function createHarness(hooks = {}) {
               scheduleBackgroundSync: false,
               syncArtifacts: false,
               expectedContentHash: input.options.expectedContentHash,
+              ...(input.options.expectedHumanEditedAtIso !== undefined
+                ? { expectedHumanEditedAtIso: input.options.expectedHumanEditedAtIso }
+                : {}),
               assertExecutionOwnership: doneOptions?.assertExecutionOwnership ?? input.options.assertExecutionOwnership,
               runSerializedWrite: doneOptions?.runSerializedWrite ?? input.options.runSerializedWrite,
             });
@@ -519,6 +523,9 @@ test("A04/A05/A06: stale acceptance, stale empty retry, and concurrent author ed
               scheduleBackgroundSync: false,
               syncArtifacts: false,
               expectedContentHash: input.options.expectedContentHash,
+              ...(input.options.expectedHumanEditedAtIso !== undefined
+                ? { expectedHumanEditedAtIso: input.options.expectedHumanEditedAtIso }
+                : {}),
               assertExecutionOwnership: doneOptions?.assertExecutionOwnership ?? input.options.assertExecutionOwnership,
               runSerializedWrite: doneOptions?.runSerializedWrite ?? input.options.runSerializedWrite,
             });
@@ -746,5 +753,121 @@ test("A07/A08/A09/A10: failed prepare never cancels A, stale finally never relea
   const rowA13 = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-a13" } });
   assert.equal(rowA13.content, "正文-B13");
   assert.equal(rowA13.chapterStatus, "pending_review");
+  `);
+});
+
+test("A14/A15/A16 (P1-01 & P2-01): author saves during prepare/assemble are protected, metadata updates do not false-positive, and disconnect/failure with author prose recovers to pending_review", () => {
+  runSqliteScenario("a14-a15-a16", String.raw`
+  const manualStore = new ManualChapterStore();
+
+  // A14a (P1-01): Empty chapter + author saves via ManualChapterStore during prepare -> AI MUST NOT overwrite
+  await prisma.chapter.create({ data: { id: "ch-a14-empty", novelId: "novel-1", order: 1, title: "第一章", content: "", chapterStatus: "pending_generation" } });
+  const h14a = createHarness({
+    onPrepare: async ({ chapterId }) => {
+      await manualStore.updateChapter("novel-1", chapterId, { content: "作者在准备阶段写好的正文" });
+    },
+  });
+  const rA14a = await h14a.runStreamRequest("novel-1", "ch-a14-empty", "A");
+  assert.ok(
+    (rA14a.error && rA14a.error.name === "ChapterContentVersionConflictError")
+    || rA14a.res.frames.some((f) => f.type === "error"),
+    "A14a: prepare-phase author save must reject AI overwrite",
+  );
+  assert.equal(rA14a.res.frames.some((f) => f.type === "done"), false, "A14a: must NOT emit done after author edit");
+  const rowA14a = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-a14-empty" } });
+  assert.equal(rowA14a.content, "作者在准备阶段写好的正文", "A14a: author prose must survive prepare-phase race");
+  assert.equal(rowA14a.authorProvenance, "human_edited");
+
+  // A14b (P1-01): Existing-prose chapter + author edits during prepare -> AI MUST NOT overwrite
+  await prisma.chapter.create({ data: { id: "ch-a14-exist", novelId: "novel-1", order: 2, title: "第二章", content: "原始旧稿", chapterStatus: "pending_review" } });
+  const h14b = createHarness({
+    onPrepare: async ({ chapterId }) => {
+      await manualStore.updateChapter("novel-1", chapterId, { content: "作者改写后的新正文" });
+    },
+  });
+  const rA14b = await h14b.runStreamRequest("novel-1", "ch-a14-exist", "A");
+  assert.ok(
+    (rA14b.error && rA14b.error.name === "ChapterContentVersionConflictError")
+    || rA14b.res.frames.some((f) => f.type === "error"),
+    "A14b: prepare-phase author edit on existing draft must reject AI overwrite",
+  );
+  assert.equal(rA14b.res.frames.some((f) => f.type === "done"), false);
+  const rowA14b = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-a14-exist" } });
+  assert.equal(rowA14b.content, "作者改写后的新正文");
+
+  // A15a (P1-01): Author saves during assemble BEFORE chapter row is read -> AI MUST NOT overwrite
+  await prisma.chapter.create({ data: { id: "ch-a15-assemble", novelId: "novel-1", order: 3, title: "第三章", content: "", chapterStatus: "pending_generation" } });
+  const h15a = createHarness({
+    onAssemble: async ({ chapterId }) => {
+      await manualStore.updateChapter("novel-1", chapterId, { content: "作者在组装阶段写好的正文" });
+    },
+  });
+  const rA15a = await h15a.runStreamRequest("novel-1", "ch-a15-assemble", "A");
+  assert.ok(
+    (rA15a.error && rA15a.error.name === "ChapterContentVersionConflictError")
+    || rA15a.res.frames.some((f) => f.type === "error"),
+    "A15a: assemble-phase author save must reject AI overwrite",
+  );
+  assert.equal(rA15a.res.frames.some((f) => f.type === "done"), false);
+  const rowA15a = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-a15-assemble" } });
+  assert.equal(rowA15a.content, "作者在组装阶段写好的正文");
+
+  // A15b (P1-01): Ordinary metadata update (expectation/taskSheet) during prepare MUST NOT false-positive
+  await prisma.chapter.create({ data: { id: "ch-a15-meta", novelId: "novel-1", order: 4, title: "第四章", content: "", chapterStatus: "pending_generation" } });
+  const h15b = createHarness({
+    onPrepare: async ({ chapterId }) => {
+      await prisma.chapter.update({
+        where: { id: chapterId },
+        data: { expectation: "准备阶段更新的章节预期", taskSheet: "准备阶段生成的任务单" },
+      });
+    },
+  });
+  const rA15b = await h15b.runStreamRequest("novel-1", "ch-a15-meta", "META");
+  assert.equal(rA15b.error, null, "A15b: ordinary metadata update during prepare must not trigger version conflict");
+  assert.equal(rA15b.res.frames.some((f) => f.type === "done"), true);
+  const rowA15b = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-a15-meta" } });
+  assert.equal(rowA15b.content, "正文-META");
+  assert.equal(rowA15b.chapterStatus, "pending_review");
+
+  // A16a (P2-01): Empty chapter starts generating -> author saves mid-stream -> client disconnects -> status MUST recover to pending_review
+  await prisma.chapter.create({ data: { id: "ch-a16-disc", novelId: "novel-1", order: 5, title: "第五章", content: "", chapterStatus: "pending_generation" } });
+  const a16Streaming = createDeferred();
+  const a16Hold = createDeferred();
+  const h16a = createHarness({
+    resolveContent: async ({ tag }) => {
+      a16Streaming.resolve();
+      await a16Hold.promise;
+      return "AI-" + tag;
+    },
+  });
+  const resA16a = createMockSseResponse();
+  const pA16a = h16a.runStreamRequest("novel-1", "ch-a16-disc", "A", resA16a);
+  await a16Streaming.promise;
+  await manualStore.updateChapter("novel-1", "ch-a16-disc", { content: "作者断连前保存的正文" });
+  resA16a.disconnect();
+  a16Hold.resolve();
+  await pA16a;
+  const rowA16a = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-a16-disc" } });
+  assert.equal(rowA16a.content, "作者断连前保存的正文");
+  assert.equal(rowA16a.authorProvenance, "human_edited");
+  assert.equal(rowA16a.chapterStatus, "pending_review", "A16a: disconnect after mid-stream author save must recover to pending_review, not pending_generation");
+
+  // A16b (P2-01): Empty chapter starts generating -> author saves mid-stream -> model stream throws error -> status MUST recover to pending_review
+  await prisma.chapter.create({ data: { id: "ch-a16-err", novelId: "novel-1", order: 6, title: "第六章", content: "", chapterStatus: "pending_generation" } });
+  const h16b = createHarness({
+    onCreateWriterStream: async () => ({
+      stream: (async function* () {
+        yield { content: "半截" };
+        await manualStore.updateChapter("novel-1", "ch-a16-err", { content: "作者流异常前保存的正文" });
+        throw new Error("simulated provider mid-stream crash");
+      })(),
+      onDone: async () => ({ finalContent: "" }),
+    }),
+  });
+  await h16b.runStreamRequest("novel-1", "ch-a16-err", "A");
+  const rowA16b = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-a16-err" } });
+  assert.equal(rowA16b.content, "作者流异常前保存的正文");
+  assert.equal(rowA16b.authorProvenance, "human_edited");
+  assert.equal(rowA16b.chapterStatus, "pending_review", "A16b: writer stream failure after mid-stream author save must recover to pending_review, not pending_generation");
   `);
 });

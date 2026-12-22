@@ -841,20 +841,81 @@ export class ChapterAcceptanceAssessmentService {
       grouped.set("mode_fit", []);
     }
     const auditTypes = Array.from(grouped.keys());
+    const contentHash = hashChapterContent(input.content);
+    const overallScore = assessment.riskTags.includes("acceptance_gate_unavailable") ? null : score.overall;
+    const legacyScoreJson = JSON.stringify({
+      ...(assessment.riskTags.includes("acceptance_gate_unavailable") ? {scoreAvailable: false} : {...score, scoreAvailable: true}),
+      contentHash,
+      acceptanceStatus: assessment.status,
+      continuePolicy: assessment.continuePolicy,
+      riskTags: assessment.riskTags,
+      assetSyncRecommendation: assessment.assetSyncRecommendation,
+      repairDirectives: assessment.repairDirectives,
+    });
     const runPersistTx = () => prisma.$transaction(async (tx) => {
       await input.assertExecutionOwnership?.();
       const expectedHash = input.expectedContentHash;
+      const currentChapter = await tx.chapter.findFirst({
+        where: { id: input.chapterId, novelId: input.novelId },
+        select: { content: true },
+      });
+      const currentChapterHash = currentChapter ? hashChapterContent(currentChapter.content) : null;
       if (expectedHash !== undefined && expectedHash !== null) {
-        const currentChapter = await tx.chapter.findFirst({
-          where: { id: input.chapterId, novelId: input.novelId },
-          select: { content: true },
-        });
-        if (!currentChapter || hashChapterContent(currentChapter.content) !== expectedHash) {
+        if (!currentChapter || currentChapterHash !== expectedHash) {
           await input.assertExecutionOwnership?.();
           throw new ChapterContentVersionConflictError(
             input.chapterId,
             "章节正文版本已变化，已拒绝写入过期验收报告。",
           );
+        }
+      }
+      if (currentChapter && currentChapterHash === contentHash) {
+        const existingReports = await tx.auditReport.findMany({
+          where: {
+            novelId: input.novelId,
+            chapterId: input.chapterId,
+            auditType: { in: auditTypes },
+          },
+          include: {
+            issues: {
+              orderBy: { createdAt: "asc" },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+        });
+        if (existingReports.length === auditTypes.length) {
+          const existingByType = new Map(existingReports.map((report) => [report.auditType, report]));
+          const allMatch = auditTypes.every((auditType) => {
+            const existing = existingByType.get(auditType);
+            if (!existing) return false;
+            if (
+              existing.overallScore !== overallScore
+              || existing.summary !== assessment.summary
+              || existing.legacyScoreJson !== legacyScoreJson
+            ) {
+              return false;
+            }
+            const expectedIssues = grouped.get(auditType) ?? [];
+            if (existing.issues.length !== expectedIssues.length) {
+              return false;
+            }
+            return expectedIssues.every((issue, index) => {
+              const currentIssue = existing.issues[index];
+              const expectedCode = issue.code || `acceptance_${index + 1}`;
+              return Boolean(
+                currentIssue
+                && currentIssue.status === "open"
+                && currentIssue.severity === issue.severity
+                && currentIssue.code === expectedCode
+                && currentIssue.description === issue.evidence
+                && currentIssue.evidence === issue.evidence
+                && currentIssue.fixSuggestion === issue.fixSuggestion,
+              );
+            });
+          });
+          if (allMatch) {
+            return existingReports as unknown as AuditReport[];
+          }
         }
       }
       await tx.auditReport.deleteMany({
@@ -872,16 +933,9 @@ export class ChapterAcceptanceAssessmentService {
             novelId: input.novelId,
             chapterId: input.chapterId,
             auditType,
-            overallScore: assessment.riskTags.includes("acceptance_gate_unavailable") ? null : score.overall,
+            overallScore,
             summary: assessment.summary,
-            legacyScoreJson: JSON.stringify({
-              ...(assessment.riskTags.includes("acceptance_gate_unavailable") ? {scoreAvailable: false} : {...score, scoreAvailable: true}),
-              acceptanceStatus: assessment.status,
-              continuePolicy: assessment.continuePolicy,
-              riskTags: assessment.riskTags,
-              assetSyncRecommendation: assessment.assetSyncRecommendation,
-              repairDirectives: assessment.repairDirectives,
-            }),
+            legacyScoreJson,
             issues: {
               create: issues.map((issue, index) => ({
                 auditType,

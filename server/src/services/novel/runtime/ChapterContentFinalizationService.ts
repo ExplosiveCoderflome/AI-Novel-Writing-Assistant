@@ -19,7 +19,7 @@ import {
   buildProseQualityAuditReport,
   detectProseQuality,
 } from "./proseQuality/ProseQualityDetector";
-import type { ChapterLifecycleService, MarkChapterStatusOptions } from "./lifecycle";
+import type { ChapterLifecycleService, ChapterProseBaseline, MarkChapterStatusOptions } from "./lifecycle";
 
 function hashChapterContentSha256(content: string | null | undefined): string {
   return createHash("sha256").update(content ?? "").digest("hex");
@@ -41,7 +41,8 @@ export interface ChapterContentFinalizationServiceDeps {
   plannerService: ChapterRuntimePlannerPort;
   agentRuntime: ChapterContentFinalizationAgentRuntime;
   timelineFinalizer: Pick<ChapterTimelineFinalizationService, "finalizeCurrentContent">;
-  lifecycleService: Pick<ChapterLifecycleService, "markChapterStatus">;
+  lifecycleService: Pick<ChapterLifecycleService, "markChapterStatus">
+    & Partial<Pick<ChapterLifecycleService, "readChapterProseBaseline">>;
 }
 
 export interface FinalizeChapterContentInput {
@@ -98,7 +99,8 @@ export class ChapterContentFinalizationService {
   private readonly plannerService: ChapterRuntimePlannerPort;
   private readonly agentRuntime: ChapterContentFinalizationAgentRuntime;
   private readonly timelineFinalizer: Pick<ChapterTimelineFinalizationService, "finalizeCurrentContent">;
-  private readonly lifecycleService: Pick<ChapterLifecycleService, "markChapterStatus">;
+  private readonly lifecycleService: Pick<ChapterLifecycleService, "markChapterStatus">
+    & Partial<Pick<ChapterLifecycleService, "readChapterProseBaseline">>;
 
   constructor(deps: ChapterContentFinalizationServiceDeps) {
     this.qualityGateService = deps.qualityGateService;
@@ -131,6 +133,10 @@ export class ChapterContentFinalizationService {
     })) ?? null;
   }
 
+  async readChapterProseBaseline(novelId: string, chapterId: string): Promise<ChapterProseBaseline | null> {
+    return (await this.lifecycleService.readChapterProseBaseline?.(novelId, chapterId)) ?? null;
+  }
+
   private async assembleRuntimePackage(input: {
     novelId: string;
     chapterId: string;
@@ -140,6 +146,11 @@ export class ChapterContentFinalizationService {
     lengthControl?: ChapterRuntimePackage["lengthControl"];
     runId: string | null;
     acceptance: ChapterAcceptanceAssessmentResult;
+    preservedStyleReview?: {
+      autoRewritten?: boolean;
+      originalContent?: string | null;
+      rewriteGuard?: NonNullable<ChapterRuntimePackage["styleReview"]>["rewriteGuard"];
+    };
   }): Promise<{
     runtimePackage: ChapterRuntimePackage;
     styleReview: StyleReviewResult;
@@ -164,8 +175,8 @@ export class ChapterContentFinalizationService {
     const styleReview: StyleReviewResult = {
       report: input.acceptance.styleReviewReport ?? null,
       signalScan: input.acceptance.styleSignalScan,
-      autoRewritten: false,
-      originalContent: null,
+      autoRewritten: input.preservedStyleReview?.autoRewritten ?? false,
+      originalContent: input.preservedStyleReview?.originalContent ?? null,
       finalContent: input.finalContent,
     };
     const activeOpenConflicts = await openConflictService.listOpenConflicts(input.novelId, {
@@ -187,6 +198,12 @@ export class ChapterContentFinalizationService {
       runId: input.runId,
       plannerService: this.plannerService,
     });
+    if (input.preservedStyleReview?.rewriteGuard !== undefined && runtimePackage.styleReview) {
+      runtimePackage.styleReview = {
+        ...runtimePackage.styleReview,
+        rewriteGuard: input.preservedStyleReview.rewriteGuard,
+      };
+    }
     const needsRepair = input.acceptance.assessment.status === "repairable"
       || input.acceptance.assessment.status === "needs_manual_review"
       || runtimePackage.audit.hasBlockingIssues;
@@ -277,6 +294,21 @@ export class ChapterContentFinalizationService {
       if (persistedAcceptance) {
         input.evaluation.acceptanceResult = persistedAcceptance;
         input.evaluation.acceptancePersistenceDeferred = false;
+        const existingStyleReview = input.evaluation.runtimePackage.styleReview;
+        const preservedStyleReview = existingStyleReview
+          ? {
+              autoRewritten: existingStyleReview.autoRewritten,
+              originalContent: existingStyleReview.originalContent,
+              ...(existingStyleReview.rewriteGuard !== undefined
+                ? { rewriteGuard: existingStyleReview.rewriteGuard }
+                : {}),
+            }
+          : input.evaluation.styleReview
+            ? {
+                autoRewritten: input.evaluation.styleReview.autoRewritten,
+                originalContent: input.evaluation.styleReview.originalContent,
+              }
+            : undefined;
         const refreshed = await this.assembleRuntimePackage({
           novelId: input.novelId,
           chapterId: input.chapterId,
@@ -286,6 +318,7 @@ export class ChapterContentFinalizationService {
           lengthControl: input.lengthControl ?? input.evaluation.runtimePackage.lengthControl,
           runId: input.runId,
           acceptance: persistedAcceptance,
+          preservedStyleReview,
         });
         input.evaluation.runtimePackage = refreshed.runtimePackage;
         input.evaluation.styleReview = refreshed.styleReview;

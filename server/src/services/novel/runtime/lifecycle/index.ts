@@ -6,6 +6,7 @@ export {
   isChapterContentVersionConflict,
   ChapterLifecycleService,
   chapterLifecycleService,
+  type ChapterProseBaseline,
   type SaveWorkingContentInput,
   type MarkChapterStatusOptions,
 } from "./ChapterLifecycleService";

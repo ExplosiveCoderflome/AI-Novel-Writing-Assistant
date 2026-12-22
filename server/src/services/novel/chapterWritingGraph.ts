@@ -73,6 +73,8 @@ export interface ChapterGraphGenerateOptions extends ChapterGraphLLMOptions {
   deferArtifactBackgroundSync?: boolean;
   /** Optional SHA-256 of baseline chapter content to fence concurrent edits during draft generation. */
   expectedContentHash?: string | null;
+  /** Optional ISO timestamp of baseline human edit to fence concurrent author saves. */
+  expectedHumanEditedAtIso?: string | null;
   /** Optional execution ownership fence checked before saving generated draft content. */
   assertExecutionOwnership?: () => Promise<void>;
   /** Optional per-chapter serialized write wrapper to prevent out-of-order in-flight writes. */
@@ -107,6 +109,7 @@ interface ChapterGraphDeps {
       scheduleBackgroundSync?: boolean;
       syncArtifacts?: boolean;
       expectedContentHash?: string | null;
+      expectedHumanEditedAtIso?: string | null;
       assertExecutionOwnership?: () => Promise<void>;
       runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
     },
@@ -626,6 +629,9 @@ export class ChapterWritingGraph {
             syncArtifacts: false,
             ...(input.options.expectedContentHash !== undefined
               ? { expectedContentHash: input.options.expectedContentHash }
+              : {}),
+            ...(input.options.expectedHumanEditedAtIso !== undefined
+              ? { expectedHumanEditedAtIso: input.options.expectedHumanEditedAtIso }
               : {}),
             ...(doneAssertOwnership ? { assertExecutionOwnership: doneAssertOwnership } : {}),
             ...(doneRunSerializedWrite ? { runSerializedWrite: doneRunSerializedWrite } : {}),

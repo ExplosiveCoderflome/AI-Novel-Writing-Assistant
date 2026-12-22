@@ -40,7 +40,8 @@ interface ChapterRuntimeCoordinatorDeps {
   validateRequest?: (input: ChapterRuntimeRequestInput) => ChapterRuntimeRequestInput;
   resolveAuditIssues?: (novelId: string, issueIds: string[]) => Promise<unknown>;
   timelineFinalizer?: Pick<ChapterTimelineFinalizationService, "finalizeCurrentContent">;
-  lifecycleService?: Pick<ChapterLifecycleService, "saveWorkingContent" | "markChapterStatus" | "markGenerationState">;
+  lifecycleService?: Pick<ChapterLifecycleService, "saveWorkingContent" | "markChapterStatus" | "markGenerationState">
+    & Partial<Pick<ChapterLifecycleService, "readChapterProseBaseline">>;
 }
 
 export class ChapterRuntimeCoordinator {

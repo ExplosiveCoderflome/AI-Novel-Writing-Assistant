@@ -338,7 +338,9 @@ export function applyDeterministicOverdueStatus<
   return {
     ...item,
     currentStatus: "overdue",
-    statusReason: item.statusReason?.trim() || overdueReason,
+    statusReason: item.currentStatus === "overdue"
+      ? (item.statusReason?.trim() || overdueReason)
+      : overdueReason,
   };
 }
 

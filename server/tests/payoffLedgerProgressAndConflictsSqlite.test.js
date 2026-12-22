@@ -264,5 +264,82 @@ test("Payoff Phase 4: zero-progress healing, blank high-order chapter skipping, 
   } finally {
     promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
   }
+
+  // 8 (P2-03a): Concurrent update to paid_off while zero-progress reconciliation is waiting on outline read
+  // MUST NOT be overwritten back to pending_payoff.
+  await prisma.novel.create({ data: { id: "novel-concurrent-paid", title: "并发兑现测试书" } });
+  await prisma.chapter.create({
+    data: { id: "cp-1", novelId: "novel-concurrent-paid", order: 1, title: "第一章", content: "" },
+  });
+  await prisma.payoffLedgerItem.create({
+    data: {
+      id: "cp-p1",
+      novelId: "novel-concurrent-paid",
+      ledgerKey: "cp_payoff_1",
+      title: "并发兑现伏笔",
+      summary: "第3章目标",
+      scopeType: "book",
+      currentStatus: "overdue",
+      targetStartChapterOrder: 1,
+      targetEndChapterOrder: 3,
+      statusReason: "旧误标逾期",
+      sourceRefsJson: "[]",
+      evidenceJson: "[]",
+      riskSignalsJson: "[]",
+    },
+  });
+  const concurrentService = new PayoffLedgerSyncService(async () => {
+    // Simulate another writer marking this payoff as paid_off while syncLedger awaits outline read
+    await prisma.payoffLedgerItem.update({
+      where: { id: "cp-p1" },
+      data: { currentStatus: "paid_off", statusReason: "已在并发同步中兑现" },
+    });
+    return {
+      source: "outline",
+      plans: [{ title: "计划伏笔", chapterOrder: 3 }],
+    };
+  });
+  const concurrentResp = await concurrentService.syncLedger("novel-concurrent-paid", {});
+  const cpRowAfter = await prisma.payoffLedgerItem.findUniqueOrThrow({ where: { id: "cp-p1" } });
+  assert.equal(cpRowAfter.currentStatus, "paid_off", "P2-03a: zero-progress reconciliation must not overwrite concurrent paid_off status");
+  assert.equal(concurrentResp.items[0].currentStatus, "paid_off");
+
+  // 9 (P2-03b): After zero-progress heal sets '当前尚未写出正文' reason, resuming writing to chapter 8
+  // for a targetEndChapterOrder=5 payoff must show overdue AND refresh statusReason to match chapter 8.
+  await prisma.novel.create({ data: { id: "novel-resume-write", title: "恢复写作原因刷新测试书" } });
+  await prisma.chapter.create({
+    data: { id: "rw-1", novelId: "novel-resume-write", order: 1, title: "第一章", content: "" },
+  });
+  await prisma.payoffLedgerItem.create({
+    data: {
+      id: "rw-p1",
+      novelId: "novel-resume-write",
+      ledgerKey: "rw_payoff_ch5",
+      title: "第五章兑现伏笔",
+      summary: "第5章兑现",
+      scopeType: "book",
+      currentStatus: "overdue",
+      targetStartChapterOrder: 1,
+      targetEndChapterOrder: 5,
+      statusReason: "历史误标逾期",
+      sourceRefsJson: "[]",
+      evidenceJson: "[]",
+      riskSignalsJson: "[]",
+    },
+  });
+  await outlineService.syncLedger("novel-resume-write", {});
+  const rwHealed = await prisma.payoffLedgerItem.findUniqueOrThrow({ where: { id: "rw-p1" } });
+  assert.equal(rwHealed.currentStatus, "pending_payoff");
+  assert.match(rwHealed.statusReason ?? "", /尚未写出正文/);
+
+  // Now author writes up to chapter 8
+  await prisma.chapter.create({
+    data: { id: "rw-8", novelId: "novel-resume-write", order: 8, title: "第八章", content: "第八章完整正文内容" },
+  });
+  const rwResumed = await plainService.getPayoffLedger("novel-resume-write", { syncIfMissing: false });
+  assert.equal(rwResumed.summary.overdueCount, 1);
+  assert.equal(rwResumed.items[0].currentStatus, "overdue");
+  assert.doesNotMatch(rwResumed.items[0].statusReason ?? "", /尚未写出正文/, "P2-03b: statusReason must not keep stale zero-progress message after writing resumes");
+  assert.match(rwResumed.items[0].statusReason ?? "", /第 8 章/, "P2-03b: statusReason must reflect actual chapter 8 progress");
   `);
 });

@@ -83,7 +83,8 @@ export interface ChapterStreamGenerationOrchestratorDeps {
   preparationService: Pick<ChapterExecutionPreparationService, "prepare">;
   chapterWritingGraph: Pick<ChapterWritingGraph, "createChapterStream">;
   readinessService: Pick<ChapterRuntimeReadinessService, "assertReady">;
-  contentFinalizationService: Pick<ChapterContentFinalizationService, "finalizeChapterContent" | "markChapterStatus">;
+  contentFinalizationService: Pick<ChapterContentFinalizationService, "finalizeChapterContent" | "markChapterStatus">
+    & Partial<Pick<ChapterContentFinalizationService, "readChapterProseBaseline">>;
   agentRuntime: ChapterStreamGenerationAgentRuntime;
   validateRequest: (input: ChapterRuntimeRequestInput) => ChapterRuntimeRequestInput;
   ensureNovelCharacters: (novelId: string, actionName: string, minCount?: number) => Promise<void>;
@@ -117,13 +118,41 @@ export class ChapterStreamGenerationOrchestrator {
     const attempt = this.attemptGuard.register(chapterId);
     let request: ChapterRuntimeRequestInput;
     let assembled: AssembledRuntimeChapter;
+    let entryBaseline: Awaited<ReturnType<ChapterContentFinalizationService["readChapterProseBaseline"]>> = null;
     try {
       if (requestSignal?.aborted) {
         throw createAbortedGenerationError("章节生成在开始前已取消。");
       }
+      entryBaseline = (await this.deps.contentFinalizationService.readChapterProseBaseline?.(novelId, chapterId)) ?? null;
+      if (entryBaseline?.authorProvenance === "human_locked") {
+        throw new ChapterContentVersionConflictError(chapterId, "章节已人工锁定，已保留当前正文并取消生成。");
+      }
       const prepared = await this.prepareRuntimeChapter(novelId, chapterId, options);
       request = prepared.request;
       assembled = prepared.assembled;
+      if (requestSignal?.aborted) {
+        throw createAbortedGenerationError("章节生成在开始前已取消。");
+      }
+      if (attempt.isSuperseded()) {
+        throw createSupersededGenerationError();
+      }
+      if (entryBaseline) {
+        const postPrepareBaseline = (await this.deps.contentFinalizationService.readChapterProseBaseline?.(novelId, chapterId)) ?? null;
+        const assembledHash = hashChapterContent(assembled.chapter.content);
+        if (
+          postPrepareBaseline?.authorProvenance === "human_locked"
+          || assembledHash !== entryBaseline.contentHash
+          || (
+            postPrepareBaseline !== null
+            && (
+              postPrepareBaseline.contentHash !== entryBaseline.contentHash
+              || postPrepareBaseline.humanEditedAtIso !== entryBaseline.humanEditedAtIso
+            )
+          )
+        ) {
+          throw new ChapterContentVersionConflictError(chapterId);
+        }
+      }
       attempt.activate(requestSignal);
     } catch (error) {
       attempt.dispose();
@@ -144,6 +173,7 @@ export class ChapterStreamGenerationOrchestrator {
     });
     const buildRecoveryStatusOptions = (): MarkChapterStatusOptions => ({
       expectedCurrentStatus: "generating",
+      preserveUsableContentAsReview: true,
       assertExecutionOwnership: () => attempt.assertOwnership(),
       runSerializedWrite: (operation) => attempt.runSerializedWrite(operation),
     });
@@ -198,7 +228,10 @@ export class ChapterStreamGenerationOrchestrator {
       await this.markChapterStatus(
         chapterId,
         "generating",
-        buildOwnershipStatusOptions(requestSignal),
+        buildOwnershipStatusOptions(
+          requestSignal,
+          entryBaseline ? { expectedContentHash: entryBaseline.contentHash } : undefined,
+        ),
       );
     } catch (error) {
       disposeAttempt();
@@ -213,7 +246,8 @@ export class ChapterStreamGenerationOrchestrator {
     }
 
     const startMs = Date.now();
-    const baselineContentHash = hashChapterContent(assembled.chapter.content);
+    const baselineContentHash = entryBaseline ? entryBaseline.contentHash : hashChapterContent(assembled.chapter.content);
+    const baselineHumanEditedAtIso = entryBaseline ? entryBaseline.humanEditedAtIso : undefined;
     let writerResult: Awaited<ReturnType<ChapterWritingGraph["createChapterStream"]>>;
     try {
       writerResult = await this.deps.chapterWritingGraph.createChapterStream({
@@ -224,6 +258,7 @@ export class ChapterStreamGenerationOrchestrator {
         options: {
           ...request,
           expectedContentHash: baselineContentHash,
+          ...(baselineHumanEditedAtIso !== undefined ? { expectedHumanEditedAtIso: baselineHumanEditedAtIso } : {}),
           assertExecutionOwnership: () => attempt.assertOwnership(requestSignal),
           runSerializedWrite: (operation) => attempt.runSerializedWrite(operation, { signal: requestSignal }),
           ...(writerAbort.signal ? { signal: writerAbort.signal } : {}),
@@ -285,6 +320,7 @@ export class ChapterStreamGenerationOrchestrator {
             request,
             assembled,
             expectedContentHash: baselineContentHash,
+            ...(baselineHumanEditedAtIso !== undefined ? { expectedHumanEditedAtIso: baselineHumanEditedAtIso } : {}),
             signal: retryAbort.signal,
             assertExecutionOwnership,
             runSerializedWrite,
@@ -550,6 +586,7 @@ export class ChapterStreamGenerationOrchestrator {
     request: ChapterRuntimeRequestInput;
     assembled: AssembledRuntimeChapter;
     expectedContentHash?: string | null;
+    expectedHumanEditedAtIso?: string | null;
     signal?: AbortSignal;
     assertExecutionOwnership?: () => Promise<void>;
     runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
@@ -572,6 +609,9 @@ export class ChapterStreamGenerationOrchestrator {
         deferArtifactBackgroundSync: true,
         ...(input.expectedContentHash !== undefined
           ? { expectedContentHash: input.expectedContentHash }
+          : {}),
+        ...(input.expectedHumanEditedAtIso !== undefined
+          ? { expectedHumanEditedAtIso: input.expectedHumanEditedAtIso }
           : {}),
         ...(input.signal ? { signal: input.signal } : {}),
         ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
@@ -645,6 +685,7 @@ export class ChapterStreamGenerationOrchestrator {
     assembled: AssembledRuntimeChapter;
     /** Baseline hash captured before the first attempt; the retry writer must not overwrite newer author text. */
     expectedContentHash?: string | null;
+    expectedHumanEditedAtIso?: string | null;
     signal?: AbortSignal;
     assertExecutionOwnership?: () => Promise<void>;
     runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
@@ -700,6 +741,9 @@ export class ChapterStreamGenerationOrchestrator {
         assembled: input.assembled,
         ...(input.expectedContentHash !== undefined
           ? { expectedContentHash: input.expectedContentHash }
+          : {}),
+        ...(input.expectedHumanEditedAtIso !== undefined
+          ? { expectedHumanEditedAtIso: input.expectedHumanEditedAtIso }
           : {}),
         ...(input.signal ? { signal: input.signal } : {}),
         ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),

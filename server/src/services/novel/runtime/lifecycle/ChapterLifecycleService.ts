@@ -56,6 +56,12 @@ export function isChapterContentPersistenceFailure(error: unknown): boolean {
   return error instanceof ChapterContentPersistenceError;
 }
 
+export interface ChapterProseBaseline {
+  contentHash: string;
+  authorProvenance: string | null;
+  humanEditedAtIso: string | null;
+}
+
 export interface SaveWorkingContentInput {
   novelId: string;
   chapterId: string;
@@ -63,6 +69,8 @@ export interface SaveWorkingContentInput {
   generationState: "drafted" | "repaired";
   /** Optional SHA-256 hash of expected baseline content; rejects stale overwrites when set. */
   expectedContentHash?: string | null;
+  /** Optional baseline humanEditedAt ISO timestamp; rejects concurrent manual edits when set. */
+  expectedHumanEditedAtIso?: string | null;
   /** Optional baseline updatedAt timestamp; rejects concurrent edits when set. */
   expectedUpdatedAt?: Date | string | null;
   /** Optional execution ownership fence checked before and inside each persistence transaction retry. */
@@ -76,6 +84,12 @@ export interface MarkChapterStatusOptions {
   expectedCurrentStatus?: OperationalChapterStatus | OperationalChapterStatus[];
   /** Only allow updating when the chapter's current DB content hash still matches. */
   expectedContentHash?: string | null;
+  /**
+   * When true and transitioning to `pending_generation` (e.g. abort/failure recovery),
+   * re-checks current DB prose inside the transaction and upgrades to `pending_review`
+   * if usable prose is already present.
+   */
+  preserveUsableContentAsReview?: boolean;
   /** Execution ownership check re-verified on every SQLite retry and inside the transaction. */
   assertExecutionOwnership?: () => Promise<void>;
   /** Per-chapter serialized write wrapper to prevent out-of-order in-flight status writes. */
@@ -84,6 +98,21 @@ export interface MarkChapterStatusOptions {
 }
 
 export class ChapterLifecycleService {
+  async readChapterProseBaseline(novelId: string, chapterId: string): Promise<ChapterProseBaseline | null> {
+    const row = await prisma.chapter.findFirst({
+      where: { id: chapterId, novelId },
+      select: { content: true, authorProvenance: true, humanEditedAt: true },
+    });
+    if (!row) {
+      return null;
+    }
+    return {
+      contentHash: hashChapterContent(row.content),
+      authorProvenance: row.authorProvenance ?? null,
+      humanEditedAtIso: row.humanEditedAt ? row.humanEditedAt.toISOString() : null,
+    };
+  }
+
   async saveWorkingContent(input: SaveWorkingContentInput): Promise<string> {
     const content = assertChapterContentNotEmpty(input.content, {
       novelId: input.novelId,
@@ -94,7 +123,9 @@ export class ChapterLifecycleService {
     const runAttempt = <T>(operation: () => Promise<T>): Promise<T> => (
       input.runSerializedWrite ? input.runSerializedWrite(operation) : operation()
     );
-    const hasFence = input.expectedContentHash !== undefined || input.expectedUpdatedAt !== undefined;
+    const hasFence = input.expectedContentHash !== undefined
+      || input.expectedHumanEditedAtIso !== undefined
+      || input.expectedUpdatedAt !== undefined;
     try {
       if (hasFence) {
         await withSqliteRetry(
@@ -102,7 +133,7 @@ export class ChapterLifecycleService {
             await input.assertExecutionOwnership?.();
             const current = await tx.chapter.findFirst({
               where: { id: input.chapterId, novelId: input.novelId },
-              select: { content: true, updatedAt: true, authorProvenance: true },
+              select: { content: true, updatedAt: true, authorProvenance: true, humanEditedAt: true },
             });
             if (!current) {
               throw new ChapterContentPersistenceError(input.chapterId, "目标章节不存在，无法保存正文。");
@@ -113,6 +144,12 @@ export class ChapterLifecycleService {
             if (input.expectedContentHash !== undefined && input.expectedContentHash !== null) {
               const currentHash = hashChapterContent(current.content);
               if (currentHash !== input.expectedContentHash) {
+                throw new ChapterContentVersionConflictError(input.chapterId);
+              }
+            }
+            if (input.expectedHumanEditedAtIso !== undefined) {
+              const currentHumanEditedAtIso = current.humanEditedAt ? current.humanEditedAt.toISOString() : null;
+              if (currentHumanEditedAtIso !== input.expectedHumanEditedAtIso) {
                 throw new ChapterContentVersionConflictError(input.chapterId);
               }
             }
@@ -181,7 +218,8 @@ export class ChapterLifecycleService {
       options?.runSerializedWrite ? options.runSerializedWrite(operation) : operation()
     );
     const hasCondition = options?.expectedCurrentStatus !== undefined
-      || (options?.expectedContentHash !== undefined && options?.expectedContentHash !== null);
+      || (options?.expectedContentHash !== undefined && options?.expectedContentHash !== null)
+      || Boolean(options?.preserveUsableContentAsReview);
     const allowedStatuses = options?.expectedCurrentStatus === undefined
       ? null
       : (Array.isArray(options.expectedCurrentStatus)
@@ -227,13 +265,20 @@ export class ChapterLifecycleService {
             }
           }
           await options?.assertExecutionOwnership?.();
+          const effectiveStatus: OperationalChapterStatus = (
+            options?.preserveUsableContentAsReview
+            && chapterStatus === "pending_generation"
+            && Boolean(current.content?.trim())
+          )
+            ? "pending_review"
+            : chapterStatus;
           const updated = await tx.chapter.updateMany({
             where: {
               id: chapterId,
               updatedAt: current.updatedAt,
               ...(current.chapterStatus !== null ? { chapterStatus: current.chapterStatus } : {}),
             },
-            data: { chapterStatus },
+            data: { chapterStatus: effectiveStatus },
           });
           if (updated.count !== 1) {
             await options?.assertExecutionOwnership?.();

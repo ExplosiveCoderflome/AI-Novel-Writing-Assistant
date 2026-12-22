@@ -366,5 +366,130 @@ test("B01/B02/B03: delayed acceptance persistence returns real DB report/issue I
     true,
     "B04: persisting cached acceptance must also sync open conflicts",
   );
+
+  // B04b (P2-04): Repeating persistAssessment=true for the same prose & acceptance must be idempotent
+  // and keep the first call's report/issue IDs valid in DB.
+  const firstReportId4 = persistedFromCache.auditReports[0].id;
+  const firstIssueId4 = persistedFromCache.auditReports[0].issues[0].id;
+  const persistedSecondTime = await s4.qualityGateService.runAcceptanceGate({
+    novelId: "novel-1",
+    chapterId: ch4.id,
+    contextPackage: createContextPackage(ch4),
+    content: ch4.content,
+    request: {},
+    persistAssessment: true,
+  });
+  assert.equal(s4.getAssessCalls(), 1, "B04b: second persisted call must still hit cache without re-invoking model");
+  assert.equal(persistedSecondTime.auditReports[0].id, firstReportId4, "B04b: repeated persisted call must keep report ID stable");
+  assert.equal(persistedSecondTime.auditReports[0].issues[0].id, firstIssueId4, "B04b: repeated persisted call must keep issue ID stable");
+  assert.ok(
+    await prisma.auditIssue.findUnique({ where: { id: firstIssueId4 } }),
+    "B04b: issue ID returned by first persisted call must remain valid in DB",
+  );
+
+  // B05 (P2-02): Delayed acceptance commit must preserve styleReview rewrite decision & originalContent
+  // across all 3 paths: adopt candidate, reject candidate (keep original), and repair failure.
+  // B05a: Adopt candidate
+  const ch5a = await prisma.chapter.create({
+    data: { id: "ch-b05a", novelId: "novel-1", order: 5, title: "第五章", content: "修文后候选正文", chapterStatus: "generating" },
+  });
+  const s5a = createServices(() => createStubAssessmentOutput());
+  const eval5a = await s5a.finalizer.finalizeChapterContent({
+    novelId: "novel-1",
+    chapterId: ch5a.id,
+    request: {},
+    contextPackage: createContextPackage(ch5a),
+    content: ch5a.content,
+    runId: null,
+    startMs: null,
+    deferTerminalCommit: true,
+  });
+  const passedGuard = { status: "passed", summary: "修文校验通过", attempts: 1, originalRiskScore: 70, finalRiskScore: 20 };
+  eval5a.runtimePackage.styleReview = {
+    ...eval5a.runtimePackage.styleReview,
+    autoRewritten: true,
+    originalContent: "修文前的原始正文",
+    rewriteGuard: passedGuard,
+  };
+  await s5a.finalizer.commitFinalizedChapterContent({
+    novelId: "novel-1",
+    chapterId: ch5a.id,
+    request: {},
+    contextPackage: createContextPackage(ch5a),
+    runId: null,
+    startMs: null,
+    evaluation: eval5a,
+  });
+  const dbReports5a = await prisma.auditReport.findMany({ where: { chapterId: ch5a.id }, include: { issues: true } });
+  assert.equal(eval5a.runtimePackage.audit.reports[0].id, dbReports5a[0].id, "B05a: real DB report ID refreshed");
+  assert.equal(eval5a.runtimePackage.styleReview.autoRewritten, true, "B05a: autoRewritten must be preserved after commit");
+  assert.equal(eval5a.runtimePackage.styleReview.originalContent, "修文前的原始正文", "B05a: originalContent must be preserved after commit");
+  assert.deepEqual(eval5a.runtimePackage.styleReview.rewriteGuard, passedGuard, "B05a: rewriteGuard must be preserved after commit");
+  assert.equal(eval5a.runtimePackage.draft.generationState, "repaired", "B05a: draft generationState should remain repaired");
+
+  // B05b: Reject candidate (keep original with rejected rewriteGuard)
+  const ch5b = await prisma.chapter.create({
+    data: { id: "ch-b05b", novelId: "novel-1", order: 6, title: "第六章", content: "保留的原稿正文", chapterStatus: "generating" },
+  });
+  const s5b = createServices(() => createStubAssessmentOutput());
+  const eval5b = await s5b.finalizer.finalizeChapterContent({
+    novelId: "novel-1",
+    chapterId: ch5b.id,
+    request: {},
+    contextPackage: createContextPackage(ch5b),
+    content: ch5b.content,
+    runId: null,
+    startMs: null,
+    deferTerminalCommit: true,
+  });
+  const rejectedGuard = { status: "rejected", summary: "候选稿引入新问题，已回退保留原稿", attempts: 1, originalRiskScore: 55, finalRiskScore: 68 };
+  eval5b.runtimePackage.styleReview = {
+    ...eval5b.runtimePackage.styleReview,
+    rewriteGuard: rejectedGuard,
+  };
+  await s5b.finalizer.commitFinalizedChapterContent({
+    novelId: "novel-1",
+    chapterId: ch5b.id,
+    request: {},
+    contextPackage: createContextPackage(ch5b),
+    runId: null,
+    startMs: null,
+    evaluation: eval5b,
+  });
+  assert.equal(eval5b.runtimePackage.styleReview.autoRewritten, false);
+  assert.equal(eval5b.runtimePackage.styleReview.originalContent, null);
+  assert.deepEqual(eval5b.runtimePackage.styleReview.rewriteGuard, rejectedGuard, "B05b: rejected rewriteGuard must be preserved after commit");
+
+  // B05c: Repair failure (no autoRewrite, failure rewriteGuard preserved if attached)
+  const ch5c = await prisma.chapter.create({
+    data: { id: "ch-b05c", novelId: "novel-1", order: 7, title: "第七章", content: "修文失败后保留的原稿", chapterStatus: "generating" },
+  });
+  const s5c = createServices(() => createStubAssessmentOutput());
+  const eval5c = await s5c.finalizer.finalizeChapterContent({
+    novelId: "novel-1",
+    chapterId: ch5c.id,
+    request: {},
+    contextPackage: createContextPackage(ch5c),
+    content: ch5c.content,
+    runId: null,
+    startMs: null,
+    deferTerminalCommit: true,
+  });
+  const failedGuard = { status: "failed", summary: "修文执行失败，保留原稿继续流程", attempts: 1 };
+  eval5c.runtimePackage.styleReview = {
+    ...eval5c.runtimePackage.styleReview,
+    rewriteGuard: failedGuard,
+  };
+  await s5c.finalizer.commitFinalizedChapterContent({
+    novelId: "novel-1",
+    chapterId: ch5c.id,
+    request: {},
+    contextPackage: createContextPackage(ch5c),
+    runId: null,
+    startMs: null,
+    evaluation: eval5c,
+  });
+  assert.equal(eval5c.runtimePackage.styleReview.autoRewritten, false);
+  assert.deepEqual(eval5c.runtimePackage.styleReview.rewriteGuard, failedGuard, "B05c: failed rewriteGuard must be preserved after commit");
   `);
 });

@@ -34,6 +34,7 @@ export interface ChapterArtifactSyncOptions {
   temperature?: number;
   contentProvenance?: ContentProvenance;
   expectedContentHash?: string | null;
+  expectedHumanEditedAtIso?: string | null;
   expectedUpdatedAt?: Date | string | null;
   assertExecutionOwnership?: () => Promise<void>;
   runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
@@ -57,6 +58,7 @@ export class ChapterArtifactSyncService {
       content,
       generationState,
       ...(options.expectedContentHash !== undefined ? { expectedContentHash: options.expectedContentHash } : {}),
+      ...(options.expectedHumanEditedAtIso !== undefined ? { expectedHumanEditedAtIso: options.expectedHumanEditedAtIso } : {}),
       ...(options.expectedUpdatedAt !== undefined ? { expectedUpdatedAt: options.expectedUpdatedAt } : {}),
       ...(options.assertExecutionOwnership ? { assertExecutionOwnership: options.assertExecutionOwnership } : {}),
       ...(options.runSerializedWrite ? { runSerializedWrite: options.runSerializedWrite } : {}),

@@ -375,66 +375,67 @@ export class PayoffLedgerSyncService {
       return [];
     }
     const now = new Date();
-    const rowsToHeal: Array<{
-      id: string;
-      currentStatus: PayoffLedgerStatus;
-      statusReason: string | null;
-    }> = [];
-    const nonOverdueConflictKeys: string[] = [];
-
-    for (const row of existingRows) {
-      if (row.currentStatus === "paid_off" || row.currentStatus === "failed") {
-        continue;
+    const refreshedRows = await prisma.$transaction(async (tx) => {
+      const latestRows = await tx.payoffLedgerItem.findMany({
+        where: { novelId },
+        orderBy: [{ updatedAt: "desc" }],
+      });
+      if (latestRows.length === 0) {
+        return latestRows;
       }
-      const reconciled = applyDeterministicOverdueStatus({
-        currentStatus: row.currentStatus as PayoffLedgerStatus,
-        targetEndChapterOrder: row.targetEndChapterOrder,
-        statusReason: row.statusReason,
-      }, 0);
-      if (reconciled.currentStatus !== row.currentStatus) {
-        rowsToHeal.push({
-          id: row.id,
-          currentStatus: reconciled.currentStatus,
-          statusReason: reconciled.statusReason ?? null,
-        });
-      }
-      if (reconciled.currentStatus !== "overdue") {
-        nonOverdueConflictKeys.push(`payoff:${row.ledgerKey}:payoff_overdue`);
-      }
-    }
-
-    if (rowsToHeal.length > 0 || nonOverdueConflictKeys.length > 0) {
-      await prisma.$transaction(async (tx) => {
-        for (const updateRow of rowsToHeal) {
-          await tx.payoffLedgerItem.update({
-            where: { id: updateRow.id },
+      const nonOverdueConflictKeys: string[] = [];
+      for (const row of latestRows) {
+        if (row.currentStatus === "paid_off" || row.currentStatus === "failed") {
+          continue;
+        }
+        const reconciled = applyDeterministicOverdueStatus({
+          currentStatus: row.currentStatus as PayoffLedgerStatus,
+          targetEndChapterOrder: row.targetEndChapterOrder,
+          statusReason: row.statusReason,
+        }, 0);
+        if (reconciled.currentStatus !== row.currentStatus) {
+          const updated = await tx.payoffLedgerItem.updateMany({
+            where: {
+              id: row.id,
+              novelId,
+              currentStatus: row.currentStatus,
+              updatedAt: row.updatedAt,
+            },
             data: {
-              currentStatus: updateRow.currentStatus,
-              statusReason: updateRow.statusReason,
+              currentStatus: reconciled.currentStatus,
+              statusReason: reconciled.statusReason ?? null,
               updatedAt: now,
             },
           });
+          if (updated.count === 1 && reconciled.currentStatus !== "overdue") {
+            nonOverdueConflictKeys.push(`payoff:${row.ledgerKey}:payoff_overdue`);
+          }
+        } else if (reconciled.currentStatus !== "overdue") {
+          nonOverdueConflictKeys.push(`payoff:${row.ledgerKey}:payoff_overdue`);
         }
-        if (nonOverdueConflictKeys.length > 0) {
-          await tx.openConflict.updateMany({
-            where: {
-              novelId,
-              sourceType: "payoff_ledger",
-              conflictType: "payoff_overdue",
-              status: "open",
-              conflictKey: {
-                in: nonOverdueConflictKeys,
-              },
+      }
+      if (nonOverdueConflictKeys.length > 0) {
+        await tx.openConflict.updateMany({
+          where: {
+            novelId,
+            sourceType: "payoff_ledger",
+            conflictType: "payoff_overdue",
+            status: "open",
+            conflictKey: {
+              in: nonOverdueConflictKeys,
             },
-            data: {
-              status: "resolved",
-            },
-          });
-        }
+          },
+          data: {
+            status: "resolved",
+          },
+        });
+      }
+      return tx.payoffLedgerItem.findMany({
+        where: { novelId },
+        orderBy: [{ updatedAt: "desc" }],
       });
-    }
+    });
 
-    const refreshedRows = await this.loadLedgerRows(novelId);
     return refreshedRows.map(mapPayoffLedgerRow);
   }
 
