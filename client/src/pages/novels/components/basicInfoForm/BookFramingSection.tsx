@@ -30,11 +30,16 @@ export function BookFramingSection(props: BookFramingSectionProps) {
           <FieldLabel htmlFor="basic-pen-name" hint={BASIC_INFO_FIELD_HINTS.penName}>{uiI18n.t("authorPenName", {ns: "novelBasicInfoForm"})}</FieldLabel>
           <Input
             id="basic-pen-name"
+            aria-invalid={basicForm.penName.trim().length > 40}
+            aria-describedby="pen-name-limit"
             className={controlClassName}
             value={basicForm.penName}
             placeholder={uiI18n.t("eGNightWalkerLeaveBlankToShowOnly", {ns: "novelBasicInfoForm"})}
             onChange={(event) => onFormChange({ penName: event.target.value })}
           />
+          <p id="pen-name-limit" className={basicForm.penName.trim().length > 40 ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>
+            {uiI18n.t("penNameLimit", {ns: "novelBasicInfoForm"})} {basicForm.penName.trim().length}/40
+          </p>
         </div>
 
         <div className="space-y-2">

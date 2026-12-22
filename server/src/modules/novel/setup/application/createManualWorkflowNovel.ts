@@ -26,7 +26,7 @@ export async function createManualWorkflowNovel(taskId: string, resolveInput: ()
     const novel = await new NovelCoreCrudService().createNovel(input, tx);
     const resumeTarget = buildNovelEditResumeTarget({novelId: novel.id, taskId, lane: "manual_create", stage: "basic"});
     await tx.novelWorkflowTask.update({where: {id: taskId}, data: {
-      novelId: novel.id, title: novel.title, progress: Math.max(task.progress, defaultProgressForStage("project_setup")),
+      status: "waiting_approval", novelId: novel.id, title: novel.title, progress: Math.max(task.progress, defaultProgressForStage("project_setup")),
       currentStage: stageLabel("project_setup"), currentItemKey: "project_setup", currentItemLabel: "小说项目已创建",
       resumeTargetJson: stringifyResumeTarget(resumeTarget),
     }});

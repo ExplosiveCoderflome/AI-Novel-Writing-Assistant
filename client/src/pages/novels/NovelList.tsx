@@ -131,14 +131,13 @@ export default function NovelList() {
     },
   });
 
+  const [deleteTarget, setDeleteTarget] = useState<{id: string; title: string} | null>(null);
   const deleteNovelMutation = useMutation({
-    mutationFn: (id: string) => deleteNovel(id),
+    mutationFn: (id: string) => deleteNovel(id, "inline"),
     onSuccess: async () => {
+      setDeleteTarget(null);
       await queryClient.invalidateQueries({ queryKey: queryKeys.novels.all });
       toast.success(uiI18n.t("presentation.novelDeleted", {ns: "novelList"}));
-    },
-    onError: (error) => {
-      toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotDeleteTheNovel", {ns: "novelList"}));
     },
   });
 
@@ -228,11 +227,8 @@ export default function NovelList() {
   }, [page, totalPages]);
 
   const handleDelete = (novelId: string, title: string) => {
-    const confirmed = window.confirm(uiI18n.t("presentation.deleteNovelConfirmation", {ns:"novelList",title}));
-    if (!confirmed) {
-      return;
-    }
-    deleteNovelMutation.mutate(novelId);
+    deleteNovelMutation.reset();
+    setDeleteTarget({ id: novelId, title });
   };
 
   const handleCopyCoverPath = async (localPath: string) => {
@@ -439,6 +435,34 @@ export default function NovelList() {
           />
         </>
       )}
+
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={open => {
+        if (!open && !deleteNovelMutation.isPending) setDeleteTarget(null);
+      }}>
+        <AppDialogContent
+          title={uiI18n.t("deleteWork", {ns: "novelList"})}
+          description={uiI18n.t("deleteWarning", {ns: "novelList"})}
+          className="max-w-md"
+          footerClassName="gap-2"
+          footer={<>
+            <Button variant="outline" disabled={deleteNovelMutation.isPending} onClick={() => setDeleteTarget(null)}>
+              {uiI18n.t("cancelDelete", {ns: "novelList"})}
+            </Button>
+            <Button variant="destructive" disabled={!deleteTarget || deleteNovelMutation.isPending}
+              onClick={() => deleteTarget && deleteNovelMutation.mutate(deleteTarget.id)}>
+              {uiI18n.t("deleteWork", {ns: "novelList"})}
+            </Button>
+          </>}
+        >
+          <p className="break-words font-medium">{deleteTarget?.title}</p>
+          <ul className="mt-3 list-disc space-y-2 pl-5 text-sm">
+            <li>{uiI18n.t("deleteContent", {ns: "novelList"})}</li>
+            <li>{uiI18n.t("deleteHistory", {ns: "novelList"})}</li>
+          </ul>
+          <p className="mt-3 text-sm text-muted-foreground">{uiI18n.t("deleteKeep", {ns: "novelList"})}</p>
+          {deleteNovelMutation.isError && <p role="alert" className="mt-3 text-sm text-destructive">{deleteNovelMutation.error.message}</p>}
+        </AppDialogContent>
+      </Dialog>
 
       <Dialog open={Boolean(exportNovel)} onOpenChange={(open) => { if (!open) setExportNovel(null); }}>
         <AppDialogContent title={uiI18n.t("exportWork", {ns: "novelList"})} description={uiI18n.t("chooseADownloadFormatFor", {ns: "novelList", value1: uiTextValue((exportNovel?.novelTitle ?? ""), "template")})} className="max-w-md">

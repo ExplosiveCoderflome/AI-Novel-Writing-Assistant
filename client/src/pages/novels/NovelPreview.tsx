@@ -162,13 +162,19 @@ export default function NovelPreview() {
   const isLoading = novelQuery.isPending || chaptersQuery.isPending;
   const isError = novelQuery.isError || chaptersQuery.isError;
 
+  const backToShelf = (
+    <Button asChild variant="ghost">
+      <Link to="/novels"><ArrowLeft className="h-4 w-4" />{uiI18n.t("backToShelf", {ns: "novelReader"})}</Link>
+    </Button>
+  );
   if (isLoading) {
-    return <div className="flex min-h-full items-center justify-center text-sm text-muted-foreground">{uiI18n.t("openingBook", {ns: "novelReader"})}</div>;
+    return <div className="flex min-h-full items-center justify-center text-sm text-muted-foreground">{uiI18n.t("openingBook", {ns: "novelReader"})}{backToShelf}</div>;
   }
   if (isError) {
     return (
       <div className="flex min-h-full flex-col items-center justify-center gap-4 text-center">
         <p className="text-sm text-muted-foreground">{uiI18n.t("bookUnavailable", {ns: "novelReader"})}</p>
+        {backToShelf}
         <Button onClick={() => { void novelQuery.refetch(); void chaptersQuery.refetch(); }}>{uiI18n.t("reloadBook", {ns: "novelReader"})}</Button>
       </div>
     );
@@ -178,6 +184,7 @@ export default function NovelPreview() {
       <div className="flex min-h-full flex-col items-center justify-center gap-4 text-center">
         <BookOpen className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
         <p className="text-sm text-muted-foreground">{uiI18n.t("noReadableChapters", {ns: "novelReader"})}</p>
+        {backToShelf}
         <Button asChild><Link to={workspaceHref}>{directorHref ? uiI18n.t("openDirector", {ns: "novelReader"}) : uiI18n.t("enterWorkspace", {ns: "novelReader"})}</Link></Button>
       </div>
     );

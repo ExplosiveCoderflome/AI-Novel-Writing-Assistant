@@ -1,4 +1,6 @@
 export default {
+  "chapterLengthRange": "Enter a whole number between 500 and 10,000 for chapter length.",
+  "penNameLimit": "Use up to 40 characters for your pen name.",
   "recommended": "Recommended",
   "fillingIn": "Filling in…",
   "helpMeFillThisIn": "Help me fill this in",

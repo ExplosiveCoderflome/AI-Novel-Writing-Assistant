@@ -1,4 +1,6 @@
 export default {
+  "chapterLengthRange": "每章字数请输入 500 到 10,000 之间的整数。",
+  "penNameLimit": "笔名最多 40 个字符。",
   "recommended": "推荐",
   "fillingIn": "填写中...",
   "helpMeFillThisIn": "帮我填写",

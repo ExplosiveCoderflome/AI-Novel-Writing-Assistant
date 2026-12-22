@@ -1,4 +1,9 @@
 export default {
+  "cancelDelete": "取消",
+  "deleteWarning": "删除后无法恢复。",
+  "deleteContent": "删除本书正文、章节、角色资料、任务和归档记录。",
+  "deleteHistory": "删除本书 AI 调用和回答历史、诊断及检索记录，以及非共享的生成图片和封面。",
+  "deleteKeep": "保留共享文件、独立大纲项目、导入原稿、衍生作品、续写作品和全局素材。",
   "noNovelsMatchTheseFilters": "没有符合筛选条件的小说",
   "noNovelProjectsYet": "还没有小说项目",
   "changeTheFiltersAboveOrCreateANewNovel": "可以切换上方筛选条件，或者创建一个新的小说项目。",

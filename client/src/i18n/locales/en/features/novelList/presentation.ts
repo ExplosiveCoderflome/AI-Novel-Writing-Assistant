@@ -63,7 +63,6 @@ export default {
   "pagePosition": "Page {{page}} of {{total}}",
   "formAndDirector": "{{form}} · Director {{version}}",
   "continueRange": "Continue automatic execution: {{scope}}",
-  "deleteNovelConfirmation": "Delete “{{title}}”? This removes its manuscript, chapters, characters, tasks and archives, AI call and response history, diagnostics, retrieval records, and generated images and covers (shared files are kept). This cannot be undone. Independent outline projects, imported manuscripts, derived or continuation novels, and global assets are kept.",
   "bookCount": "{{quantity}} books",
   "bookCount_one": "{{quantity}} book",
   "bookCount_other": "{{quantity}} books",

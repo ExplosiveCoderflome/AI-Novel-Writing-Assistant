@@ -1,7 +1,7 @@
 import { WritingLanguageField } from "@/components/creation/WritingLanguageField";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -105,6 +105,10 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
     coverSection,
   } = props;
 
+  const [lengthCleared, setLengthCleared] = useState(false);
+  const invalidLength = lengthCleared || !Number.isInteger(basicForm.defaultChapterLength)
+    || basicForm.defaultChapterLength < 500 || basicForm.defaultChapterLength > 10000;
+  const invalidPenName = basicForm.penName.trim().length > 40;
   const continuationSourceMissing = basicForm.writingMode === "continuation"
     && (
       (basicForm.continuationSourceType === "novel" && !basicForm.sourceNovelId)
@@ -179,9 +183,18 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
               type="number"
               min={500}
               max={10000}
-              value={basicForm.defaultChapterLength}
-              onChange={(event) => onFormChange({ defaultChapterLength: Number(event.target.value || 0) || 2800 })}
+              value={lengthCleared ? "" : basicForm.defaultChapterLength}
+              aria-invalid={invalidLength}
+              aria-describedby={invalidLength ? "chapter-length-error" : undefined}
+              onChange={(event) => {
+                const length = event.target.valueAsNumber;
+                setLengthCleared(!Number.isFinite(length));
+                if (Number.isFinite(length)) onFormChange({ defaultChapterLength: length });
+              }}
             />
+            {invalidLength && <p id="chapter-length-error" role="alert" className="text-sm text-destructive">
+              {uiI18n.t("chapterLengthRange", {ns: "novelBasicInfoForm"})}
+            </p>}
             <div className="text-xs text-muted-foreground">{uiI18n.t("startWithCharactersAndAdjustIndividualChaptersLater", {ns: "novelBasicInfoForm"})}</div>
           </div>
 
@@ -558,7 +571,7 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
       <div className="flex justify-end">
         <Button
           onClick={onSubmit}
-          disabled={isSubmitting || continuationSourceMissing || continuationAnalysisSectionMissing || !basicForm.title.trim()}
+          disabled={isSubmitting || invalidLength || invalidPenName || continuationSourceMissing || continuationAnalysisSectionMissing || !basicForm.title.trim()}
         >
           {isSubmitting ? uiI18n.t("submitting", {ns: "novelBasicInfoForm"}) : submitLabel}
         </Button>

@@ -100,8 +100,8 @@ export async function createNovel(payload: {
   continuationBookAnalysisSections?: BookAnalysisSectionKey[];
   referenceBookAnalysisId?: string;
   referenceBookAnalysisSections?: BookAnalysisSectionKey[];
-}) {
-  const { data } = await apiClient.post<ApiResponse<Novel & NovelWorkspaceEntry>>("/novels", payload);
+}, errorPresentation?: "inline") {
+  const { data } = await apiClient.post<ApiResponse<Novel & NovelWorkspaceEntry>>("/novels", payload, {errorPresentation});
   return data;
 }
 
@@ -191,8 +191,8 @@ export async function updateNovel(
   return data;
 }
 
-export async function deleteNovel(id: string) {
-  const { data } = await apiClient.delete<ApiResponse<null>>(`/novels/${id}`);
+export async function deleteNovel(id: string, errorPresentation?: "inline") {
+  const { data } = await apiClient.delete<ApiResponse<null>>(`/novels/${id}`, {errorPresentation});
   return data;
 }
 

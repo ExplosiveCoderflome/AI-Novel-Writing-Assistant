@@ -1,4 +1,9 @@
 export default {
+  "cancelDelete": "Cancel",
+  "deleteWarning": "This cannot be undone.",
+  "deleteContent": "Removes the manuscript, chapters, characters, tasks and archives.",
+  "deleteHistory": "Removes AI calls and responses, diagnostics, retrieval history, generated images and covers unique to this book.",
+  "deleteKeep": "Keeps shared files, separate outlines, imported manuscripts, related works, sequels and global assets.",
   "noNovelsMatchTheseFilters": "No novels match these filters",
   "noNovelProjectsYet": "No novel projects yet",
   "changeTheFiltersAboveOrCreateANewNovel": "Change the filters above, or create a new novel project.",
