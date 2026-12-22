@@ -83,6 +83,7 @@ const tests = [
   "tests/directorNext/steps/chapterUsageBudget.test.js",
   "tests/candidateStructuredBudgets.test.js",
   "tests/llmStructuredMaxTokensRoute.test.js",
+  "tests/modelOutputLimit.test.js",
   "tests/directorNext/http/directorNextHttp.test.js",
   "tests/directorNext/application/chapterBudgetRecoverySqlite.test.js",
   "tests/production/productionKernelBudgetSqlite.test.js",
