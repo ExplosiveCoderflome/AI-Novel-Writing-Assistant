@@ -267,6 +267,28 @@ export async function deleteNovelCharacter(id: string, charId: string) {
   return data;
 }
 
+export async function importBaseCharacterToNovel(
+  id: string,
+  payload: {
+    baseCharacterId: string;
+    mode?: "prototype" | "linked";
+    overrides?: {
+      name?: string;
+      role?: string;
+      storyFunction?: string;
+      relationToProtagonist?: string;
+      currentState?: string;
+      currentGoal?: string;
+    };
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<Character>>(
+    `/novels/${id}/characters/import-base-character`,
+    payload,
+  );
+  return data;
+}
+
 export async function getCharacterTimeline(id: string, charId: string) {
   const { data } = await apiClient.get<ApiResponse<CharacterTimeline[]>>(`/novels/${id}/characters/${charId}/timeline`);
   return data;

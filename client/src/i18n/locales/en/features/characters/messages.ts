@@ -1,6 +1,6 @@
 export default {
   "basicCharacterLibrary": "Basic Character Library",
-  "characterLibraryDescription": "Turn common character archetypes, core motivations, and visual profiles into reusable assets. When creating a novel or refining characters, let AI read these character foundations directly.",
+  "characterLibraryDescription": "Turn common character archetypes, core motivations, and visual profiles into reusable assets. Reference them in Creative Hub chats or import them on demand into a novel's cast and Director character review.",
   "continueWithCharacterLibrary": "Continue with Character Library",
   "organizingCharacterAssets": "Organizing character assets",
   "reloadCharacterLibrary": "Reload the character library first",

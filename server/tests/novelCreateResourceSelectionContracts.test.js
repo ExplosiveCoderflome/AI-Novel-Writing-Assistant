@@ -47,7 +47,7 @@ test("resource recommendation records user and AI selection sources", () => {
 test("AI secondary mode cannot duplicate the resolved primary mode", () => {
   const service = read("src/services/novel/NovelCreateResourceRecommendationService.ts");
 
-  assert.match(service, /selectedGenre && selectedPrimary && selectedSecondary/);
+  assert.match(service, /selectedGenre && selectedPrimary && secondaryDecided/);
   assert.match(service, /item\.id !== primary\?\.id/);
 });
 
@@ -332,4 +332,78 @@ test("the registered constellation prompt returns either a usable idea or an act
   assert.equal(asset.outputSchema.safeParse({ ...conflict, idea: ready.idea }).success, false);
   assert.equal(asset.outputSchema.safeParse({ ...conflict, conflictReason: "" }).success, false);
   assert.equal(asset.outputSchema.safeParse({ ...ready, idea: "" }).success, false);
+});
+
+test("resolveRequired honors explicit secondaryStoryModeId=null and skips AI call when manual selections are complete (#498)", async () => {
+  const { NovelCreateResourceRecommendationService } = require("../dist/services/novel/NovelCreateResourceRecommendationService.js");
+  const service = new NovelCreateResourceRecommendationService();
+  let recommendCalls = 0;
+  const fullProfile = {
+    coreDrive: "解谜",
+    readerReward: "反转",
+    chapterUnit: "线索推进",
+    volumeReward: "真相揭晓",
+    allowedConflictForms: ["智斗"],
+    forbiddenConflictForms: ["纯灌水"],
+    conflictCeiling: "high",
+    resolutionStyle: "推理破局",
+    mandatorySignals: ["悬念"],
+    antiSignals: ["无聊"],
+    progressionUnits: ["线索"],
+  };
+  service.loadOptions = async () => ({
+    genres: [{ id: "g1", name: "悬疑惊悚", path: "悬疑惊悚" }],
+    allGenres: [{ id: "g1", name: "悬疑惊悚", path: "悬疑惊悚" }],
+    storyModes: [
+      { id: "m1", name: "悬念博弈", path: "悬念博弈", profile: fullProfile },
+      { id: "m2", name: "小店日常", path: "小店日常", profile: fullProfile },
+    ],
+    allStoryModes: [
+      { id: "m1", name: "悬念博弈", path: "悬念博弈", profile: fullProfile },
+      { id: "m2", name: "小店日常", path: "小店日常", profile: fullProfile },
+    ],
+  });
+  service.recommendFromOptions = async () => {
+    recommendCalls += 1;
+    return {
+      summary: "AI 推荐结果",
+      genre: { id: "g1", name: "悬疑惊悚", path: "悬疑惊悚", reason: "匹配" },
+      primaryStoryMode: { id: "m1", name: "悬念博弈", path: "悬念博弈", reason: "匹配" },
+      secondaryStoryMode: { id: "m2", name: "小店日常", path: "小店日常", reason: "补充日常" },
+      powerSystem: { mode: "none", reason: "无需", source: "ai_recommended" },
+      caution: null,
+      recommendedAt: new Date().toISOString(),
+    };
+  };
+
+  // Manual create with genre + primary + explicit null secondary + powerSystemPreference=none -> 0 LLM calls
+  const manualResult = await service.resolveRequired({
+    title: "零点修表铺",
+    genreId: "g1",
+    primaryStoryModeId: "m1",
+    secondaryStoryModeId: null,
+    powerSystemPreference: "none",
+  });
+  assert.equal(recommendCalls, 0);
+  assert.equal(manualResult.genreId, "g1");
+  assert.equal(manualResult.primaryStoryModeId, "m1");
+  assert.equal(manualResult.secondaryStoryModeId, undefined);
+
+  // Even when missing genre triggers AI recommendation, explicit null secondary must NOT be overwritten
+  const partialResult = await service.resolveRequired({
+    title: "零点修表铺",
+    primaryStoryModeId: "m1",
+    secondaryStoryModeId: null,
+    powerSystemPreference: "none",
+  });
+  assert.equal(recommendCalls, 1);
+  assert.equal(partialResult.secondaryStoryModeId, undefined);
+
+  // Omitted secondaryStoryModeId (undefined) preserves backward-compatible AI recommendation
+  const autoResult = await service.resolveRequired({
+    title: "零点修表铺",
+    primaryStoryModeId: "m1",
+  });
+  assert.equal(recommendCalls, 2);
+  assert.equal(autoResult.secondaryStoryModeId, "m2");
 });

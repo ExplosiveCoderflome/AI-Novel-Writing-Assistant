@@ -52,7 +52,7 @@ export async function deleteBaseCharacter(id: string) {
 
 export async function generateBaseCharacter(payload: {
   description: string;
-  category: string;
+  category?: string;
   genre?: string;
   knowledgeDocumentIds?: string[];
   bookAnalysisIds?: string[];

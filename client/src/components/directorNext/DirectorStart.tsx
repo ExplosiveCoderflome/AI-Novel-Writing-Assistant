@@ -1,5 +1,5 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber, createUiMessageError } from "@/i18n";
-import {useId, useState, type ReactNode} from "react";
+import {useEffect, useId, useState, type ReactNode} from "react";
 import {ArrowRight, BookOpenText, ListTree, Settings2} from "lucide-react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {directorChapterTokenLimitSchema, MAX_DIRECTOR_CHAPTER_TOKEN_LIMIT} from "@ai-novel/shared/types/director/chapterBudget";
@@ -9,6 +9,8 @@ import {
   resolveLengthBudgetContract,
 } from "@ai-novel/shared/types/chapterLengthControl";
 import {getDirectorChapterBudgetSettings} from "@/api/settings";
+import {getWorldList} from "@/api/world";
+import {importNovelWorldFromLibrary} from "@/api/novelWorldSlice";
 import LLMSelector from "@/components/common/LLMSelector";
 import {useLLMStore} from "@/store/llmStore";
 import {Button} from "@/components/ui/button";
@@ -45,8 +47,34 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
   const scopeId = useId();
   const [issuePolicyMode, setIssuePolicyMode] = useState<"inherit" | "quality_first" | "completion_first">("inherit");
   const [polishChapterTitles, setPolishChapterTitles] = useState(false);
-  const [world,setWorld] = useState<"skip"|"reuse"|"generate">(worldId ? "reuse" : "skip");
+  const [importedWorldId, setImportedWorldId] = useState<string | null>(null);
+  const effectiveWorldId = importedWorldId ?? worldId ?? null;
+  const [world,setWorld] = useState<"skip"|"reuse"|"generate">(effectiveWorldId ? "reuse" : "skip");
+  const [selectedTemplateWorldId, setSelectedTemplateWorldId] = useState("");
+  const [confirmOverwriteWorldId, setConfirmOverwriteWorldId] = useState<string | null>(null);
+  useEffect(() => {
+    if (worldId) {
+      setImportedWorldId(null);
+      setWorld((prev) => (prev === "skip" ? "reuse" : prev));
+    }
+  }, [worldId]);
   const model = useLLMStore(), queries = useQueryClient();
+  const worldsQuery = useQuery({queryKey: queryKeys.worlds.all, queryFn: getWorldList});
+  const worldTemplates = worldsQuery.data?.data ?? [];
+  const importWorldMutation = useMutation({
+    mutationFn: async (sourceWorldId: string) => importNovelWorldFromLibrary(novelId, { worldId: sourceWorldId }),
+    onSuccess: async (_result, sourceWorldId) => {
+      setImportedWorldId(sourceWorldId);
+      setWorld("reuse");
+      setSelectedTemplateWorldId("");
+      setConfirmOverwriteWorldId(null);
+      await Promise.all([
+        queries.invalidateQueries({queryKey: ["directorBookWorkspace", novelId]}),
+        queries.invalidateQueries({queryKey: queryKeys.directorNext.summary(novelId)}),
+        queries.invalidateQueries({queryKey: queryKeys.directorNext.detail(novelId)}),
+      ]);
+    },
+  });
   const [chapterBudget, setChapterBudget] = useState("");
   const [volumeCount, setVolumeCount] = useState("");
   const validVolumeCount = !volumeCount || (Number.isInteger(Number(volumeCount)) && Number(volumeCount) >= 1 && Number(volumeCount) <= 24);
@@ -165,11 +193,91 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="skip">{uiI18n.t("noSeparateStoryWorld", {ns: "directorNext"})}</SelectItem>
-                  {worldId ? <SelectItem value="reuse">{uiI18n.t("useLinkedStoryWorld", {ns: "directorNext"})}</SelectItem> : null}
+                  {effectiveWorldId ? <SelectItem value="reuse">{uiI18n.t("useLinkedStoryWorld", {ns: "directorNext"})}</SelectItem> : null}
                   <SelectItem value="generate">{uiI18n.t("aiPrepareStoryWorld", {ns: "directorNext"})}</SelectItem>
                 </SelectContent>
               </Select>
             </StartField>
+            {worldTemplates.length > 0 ? (
+              <div className="grid min-w-0 gap-2">
+                <div className="text-xs font-medium text-muted-foreground">
+                  {uiI18n.t("importWorldTemplateLabel", {ns: "directorNext"})}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-[180px] flex-1">
+                    <Select
+                      value={selectedTemplateWorldId}
+                      onValueChange={(value) => {
+                        setSelectedTemplateWorldId(value);
+                        setConfirmOverwriteWorldId(null);
+                      }}
+                    >
+                      <SelectTrigger className="director-start-control" aria-label={uiI18n.t("importWorldTemplateLabel", {ns: "directorNext"})}>
+                        <SelectValue placeholder={uiI18n.t("importWorldTemplatePlaceholder", {ns: "directorNext"})} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {worldTemplates.map((item) => (
+                          <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!selectedTemplateWorldId || importWorldMutation.isPending}
+                    onClick={() => {
+                      if (!selectedTemplateWorldId) return;
+                      if (effectiveWorldId) {
+                        setConfirmOverwriteWorldId(selectedTemplateWorldId);
+                        return;
+                      }
+                      importWorldMutation.mutate(selectedTemplateWorldId);
+                    }}
+                  >
+                    {importWorldMutation.isPending
+                      ? uiI18n.t("importingWorldTemplate", {ns: "directorNext"})
+                      : uiI18n.t("importWorldTemplateAction", {ns: "directorNext"})}
+                  </Button>
+                </div>
+                {confirmOverwriteWorldId ? (
+                  <div role="alert" className="space-y-2 rounded-lg border border-amber-300/70 bg-amber-50/70 px-3 py-2.5 text-xs text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-100">
+                    <p>{uiI18n.t("importWorldOverwriteWarning", {ns: "directorNext"})}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={importWorldMutation.isPending}
+                        onClick={() => importWorldMutation.mutate(confirmOverwriteWorldId)}
+                      >
+                        {importWorldMutation.isPending
+                          ? uiI18n.t("importingWorldTemplate", {ns: "directorNext"})
+                          : uiI18n.t("importWorldOverwriteConfirm", {ns: "directorNext"})}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={importWorldMutation.isPending}
+                        onClick={() => setConfirmOverwriteWorldId(null)}
+                      >
+                        {uiI18n.t("importWorldOverwriteCancel", {ns: "directorNext"})}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+                <p className="director-start-hint">
+                  {uiI18n.t("importWorldTemplateHint", {ns: "directorNext"})}
+                </p>
+                {importWorldMutation.isError ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {importWorldMutation.error instanceof Error ? importWorldMutation.error.message : String(importWorldMutation.error)}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </section>
           <section className="grid min-w-0 gap-4 border-t border-border pt-5">
             <h3 className="text-base font-semibold leading-6">{uiI18n.t("navigationGenerationOptions", {ns: "directorNext"})}</h3>

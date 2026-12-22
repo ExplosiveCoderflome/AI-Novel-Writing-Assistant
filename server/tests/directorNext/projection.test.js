@@ -269,7 +269,15 @@ test("quality debt is summarised without changing the mode", () => {
       ],
     }),
   });
-  assert.deepEqual(indebted.debts, { count: 3, chapterOrders: [2, 5] });
+  assert.deepEqual(indebted.debts, {
+    count: 3,
+    chapterOrders: [2, 5],
+    items: [
+      { chapterOrder: 2, code: "b" },
+      { chapterOrder: 5, code: "a" },
+      { chapterOrder: 5, code: "c" },
+    ],
+  });
   assert.equal(indebted.mode, "running");
 });
 

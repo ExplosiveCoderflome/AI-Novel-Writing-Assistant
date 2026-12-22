@@ -1,6 +1,6 @@
 export default {
   "basicCharacterLibrary": "基础角色库",
-  "characterLibraryDescription": "把常用角色原型、核心动机和形象资料沉淀为可复用资产。创建小说或完善人物时，可以让 AI 直接读取这些角色基础。",
+  "characterLibraryDescription": "把常用角色原型、核心动机和形象资料沉淀为可复用资产。可在创作对话中调用，或在小说角色与导演角色确认页中按需导入本书。",
   "continueWithCharacterLibrary": "带着角色库继续创作",
   "organizingCharacterAssets": "正在整理角色资产",
   "reloadCharacterLibrary": "先重新加载角色库",

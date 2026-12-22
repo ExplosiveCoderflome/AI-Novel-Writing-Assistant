@@ -54,7 +54,11 @@ export interface DashboardView {
   replanTarget?: DirectorReplanTarget;
   workspaceActivity: WorkspaceActivity;
   progress: { done: number; total: number; source: "artifact_ledger" };
-  debts: { count: number; chapterOrders: number[] };
+  debts: {
+    count: number;
+    chapterOrders: number[];
+    items?: Array<{ chapterOrder: number; code: string }>;
+  };
   availableActions: ActionDescriptor[];
   sourceRoute: string;
   sourceTrace: {
@@ -147,6 +151,13 @@ export function project(input: ProjectionInput): DashboardView {
     (left, right) => left - right,
   );
 
+  const debtItems = facts.debts
+    .slice()
+    .sort((left, right) => left.chapterOrder - right.chapterOrder || left.code.localeCompare(right.code))
+    .map((debt) => ({
+      chapterOrder: debt.chapterOrder,
+      code: debt.code,
+    }));
   const infoOf = (type: ArtifactType): ArtifactTypeInfo =>
     artifactTypes[type] ?? { label: type, reviewRoute: sourceRoute };
 
@@ -371,7 +382,7 @@ export function project(input: ProjectionInput): DashboardView {
     ...(control.status === "paused" && control.pause?.kind === "replan" && input.production?.replanTarget ? {replanTarget: input.production.replanTarget} : {}),
     workspaceActivity: projectWorkspaceActivity(input),
     progress: { done, total: inScope.length, source: "artifact_ledger" },
-    debts: { count: facts.debts.length, chapterOrders },
+    debts: { count: facts.debts.length, chapterOrders, items: debtItems },
     availableActions,
     sourceRoute,
     sourceTrace: {

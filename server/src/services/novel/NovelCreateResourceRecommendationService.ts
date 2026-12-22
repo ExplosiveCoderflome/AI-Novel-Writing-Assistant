@@ -35,7 +35,7 @@ interface RecommendNovelCreateResourcesInput {
   commercialTags?: string[];
   genreId?: string;
   primaryStoryModeId?: string;
-  secondaryStoryModeId?: string;
+  secondaryStoryModeId?: string | null;
   writingMode?: NovelWritingMode;
   projectMode?: ProjectMode;
   narrativePov?: NarrativePov;
@@ -326,8 +326,10 @@ export class NovelCreateResourceRecommendationService {
     const selectedPrimary = input.primaryStoryModeId?.trim()
       ? options.allStoryModes.find((item) => item.id === input.primaryStoryModeId?.trim())
       : null;
-    const selectedSecondary = input.secondaryStoryModeId?.trim()
-      ? options.allStoryModes.find((item) => item.id === input.secondaryStoryModeId?.trim())
+    const secondaryExplicitlyDisabled = input.secondaryStoryModeId === null;
+    const rawSecondaryId = typeof input.secondaryStoryModeId === "string" ? input.secondaryStoryModeId.trim() : "";
+    const selectedSecondary = rawSecondaryId
+      ? options.allStoryModes.find((item) => item.id === rawSecondaryId)
       : null;
 
     if (input.genreId?.trim() && !selectedGenre) {
@@ -336,7 +338,7 @@ export class NovelCreateResourceRecommendationService {
     if (input.primaryStoryModeId?.trim() && !selectedPrimary) {
       throw new Error("当前选择的主推进模式已不可用，请重新选择或让 AI 推荐。");
     }
-    if (input.secondaryStoryModeId?.trim() && !selectedSecondary) {
+    if (rawSecondaryId && !selectedSecondary) {
       throw new Error("当前选择的副推进模式已不可用，请重新选择。");
     }
     if (selectedPrimary && selectedSecondary && selectedPrimary.id === selectedSecondary.id) {
@@ -344,7 +346,8 @@ export class NovelCreateResourceRecommendationService {
     }
 
     const powerSystemPreference = input.powerSystemPreference ?? "ai_recommend";
-    const aiRecommendation = selectedGenre && selectedPrimary && selectedSecondary && powerSystemPreference !== "ai_recommend"
+    const secondaryDecided = Boolean(selectedSecondary) || secondaryExplicitlyDisabled;
+    const aiRecommendation = selectedGenre && selectedPrimary && secondaryDecided && powerSystemPreference !== "ai_recommend"
       ? null
       : await this.recommendFromOptions(input, options);
     const genre = selectedGenre
@@ -352,7 +355,7 @@ export class NovelCreateResourceRecommendationService {
     const primary = selectedPrimary
       ?? options.storyModes.find((item) => item.id === aiRecommendation?.primaryStoryMode.id);
     const secondary = selectedSecondary
-      ?? (!input.secondaryStoryModeId && aiRecommendation?.secondaryStoryMode
+      ?? (!secondaryExplicitlyDisabled && !rawSecondaryId && aiRecommendation?.secondaryStoryMode
         ? options.storyModes.find((item) => (
           item.id === aiRecommendation.secondaryStoryMode?.id
           && item.id !== primary?.id
