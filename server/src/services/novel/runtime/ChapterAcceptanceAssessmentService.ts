@@ -26,6 +26,7 @@ import {
 import { openConflictService } from "../../state/OpenConflictService";
 import { normalizeScore } from "../novelP0Utils";
 import { detectProseQuality } from "./proseQuality/ProseQualityDetector";
+import { ChapterContentVersionConflictError, hashChapterContent } from "./lifecycle";
 import { buildAcceptanceCacheIdentity, isAcceptanceStyleReviewEnabled, applyAcceptanceStyleContext, buildAcceptanceStyleReport,
   getAcceptanceStyleRuleIds, applyAcceptanceStyleRepairPolicy, buildAcceptanceStyleSignals, getAcceptanceNarrativePov, describeAcceptanceFailure,
   currentChapterReviewRetryBudget, createTransientChapterReviewRetryBudget, ReviewRetryPersistenceError } from "./acceptance";
@@ -46,6 +47,12 @@ export interface ChapterAcceptanceAssessmentInput {
   temperature?: number;
   /** Candidate evaluations must not overwrite the selected chapter's reports. */
   persist?: boolean;
+  /** Optional content hash fence checked before persisting acceptance reports. */
+  expectedContentHash?: string | null;
+  /** Optional execution ownership check re-verified inside persistence transaction. */
+  assertExecutionOwnership?: () => Promise<void>;
+  /** Optional per-chapter serialized write wrapper for persistence. */
+  runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
 export interface ChapterAcceptanceAssessmentResult {
@@ -707,7 +714,22 @@ export class ChapterAcceptanceAssessmentService {
       grouped.set("mode_fit", []);
     }
     const auditTypes = Array.from(grouped.keys());
-    await prisma.$transaction(async (tx) => {
+    const runPersistTx = () => prisma.$transaction(async (tx) => {
+      await input.assertExecutionOwnership?.();
+      const expectedHash = input.expectedContentHash;
+      if (expectedHash !== undefined && expectedHash !== null) {
+        const currentChapter = await tx.chapter.findFirst({
+          where: { id: input.chapterId, novelId: input.novelId },
+          select: { content: true },
+        });
+        if (!currentChapter || hashChapterContent(currentChapter.content) !== expectedHash) {
+          await input.assertExecutionOwnership?.();
+          throw new ChapterContentVersionConflictError(
+            input.chapterId,
+            "章节正文版本已变化，已拒绝写入过期验收报告。",
+          );
+        }
+      }
       await tx.auditReport.deleteMany({
         where: {
           novelId: input.novelId,
@@ -746,6 +768,11 @@ export class ChapterAcceptanceAssessmentService {
         });
       }
     });
+    if (input.runSerializedWrite) {
+      await input.runSerializedWrite(runPersistTx);
+    } else {
+      await runPersistTx();
+    }
     return prisma.auditReport.findMany({
       where: {
         novelId: input.novelId,

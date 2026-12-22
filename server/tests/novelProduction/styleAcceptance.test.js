@@ -38,6 +38,10 @@ function service(result, writingLanguage) {
     '../../state/OpenConflictService': { openConflictService: {} },
     '../novelP0Utils': { normalizeScore: score => score, ruleScore: () => output().score },
     './proseQuality/ProseQualityDetector': { detectProseQuality: () => ({ findings: [] }) },
+    './lifecycle': {
+      ChapterContentVersionConflictError: class extends Error {},
+      hashChapterContent: value => 'hash:' + (value ?? ''),
+    },
     './acceptance': acceptance,
   });
   return { instance: new ChapterAcceptanceAssessmentService(), requests };

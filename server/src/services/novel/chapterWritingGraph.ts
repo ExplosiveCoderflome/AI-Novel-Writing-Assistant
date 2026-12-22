@@ -75,6 +75,8 @@ export interface ChapterGraphGenerateOptions extends ChapterGraphLLMOptions {
   expectedContentHash?: string | null;
   /** Optional execution ownership fence checked before saving generated draft content. */
   assertExecutionOwnership?: () => Promise<void>;
+  /** Optional per-chapter serialized write wrapper to prevent out-of-order in-flight writes. */
+  runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
 interface ChapterRef {
@@ -106,6 +108,7 @@ interface ChapterGraphDeps {
       syncArtifacts?: boolean;
       expectedContentHash?: string | null;
       assertExecutionOwnership?: () => Promise<void>;
+      runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
     },
   ) => Promise<void>;
   logInfo: (message: string, meta?: Record<string, unknown>) => void;
@@ -440,6 +443,7 @@ export class ChapterWritingGraph {
       doneOptions?: {
         signal?: AbortSignal;
         assertExecutionOwnership?: () => Promise<void>;
+        runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
       },
     ) => Promise<{
       finalContent: string;
@@ -562,10 +566,12 @@ export class ChapterWritingGraph {
         doneOptions?: {
           signal?: AbortSignal;
           assertExecutionOwnership?: () => Promise<void>;
+          runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
         },
       ) => {
         const doneSignal = doneOptions?.signal ?? activeSignal ?? getCurrentRequestAbortSignal?.();
         const doneAssertOwnership = doneOptions?.assertExecutionOwnership ?? input.options.assertExecutionOwnership;
+        const doneRunSerializedWrite = doneOptions?.runSerializedWrite ?? input.options.runSerializedWrite;
         const assertCanProceed = async () => {
           assertGraphNotAborted(doneSignal);
           await doneAssertOwnership?.();
@@ -622,6 +628,7 @@ export class ChapterWritingGraph {
               ? { expectedContentHash: input.options.expectedContentHash }
               : {}),
             ...(doneAssertOwnership ? { assertExecutionOwnership: doneAssertOwnership } : {}),
+            ...(doneRunSerializedWrite ? { runSerializedWrite: doneRunSerializedWrite } : {}),
           },
         );
         return {

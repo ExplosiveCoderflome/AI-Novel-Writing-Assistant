@@ -82,12 +82,14 @@ async function runScenario(mode) {
       continuation: {}, nextAction: 'write', pendingReviewProposalCount: 0, openAuditIssues: [],
     },
   };
+  const attemptGuardModule = loadRuntimeSource('lifecycle/ChapterGenerationAttemptGuard.ts', {});
   const {ChapterStreamGenerationOrchestrator} = loadRuntimeSource('ChapterStreamGenerationOrchestrator.ts', {
     '../../../llm/streaming': {getCurrentRequestAbortSignal: () => undefined},
     '../novelP0Utils': {toText: value => typeof value === 'string' ? value : ''},
     './lifecycle': {
       ChapterContentVersionConflictError: class extends Error {},
       hashChapterContent: value => 'hash:' + (value ?? ''),
+      ...attemptGuardModule,
     },
     './chapterEmptyContentError': {
       assertChapterContentNotEmpty(content) {
@@ -149,12 +151,14 @@ async function runConflictScenario() {
       this.name = 'ChapterContentVersionConflictError';
     }
   }
+  const attemptGuardModule = loadRuntimeSource('lifecycle/ChapterGenerationAttemptGuard.ts', {});
   const {ChapterStreamGenerationOrchestrator} = loadRuntimeSource('ChapterStreamGenerationOrchestrator.ts', {
     '../../../llm/streaming': {getCurrentRequestAbortSignal: () => undefined},
     '../novelP0Utils': {toText: value => typeof value === 'string' ? value : ''},
     './lifecycle': {
       ChapterContentVersionConflictError: ConflictError,
       hashChapterContent: value => 'hash:' + (value ?? ''),
+      ...attemptGuardModule,
     },
     './chapterEmptyContentError': {
       assertChapterContentNotEmpty: content => content,

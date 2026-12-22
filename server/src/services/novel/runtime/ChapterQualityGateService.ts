@@ -24,6 +24,9 @@ export interface RunChapterQualityGatesInput {
   persistAssessment?: boolean;
   repairReviewBaseline?: ChapterAcceptanceAssessmentInput["repairReviewBaseline"];
   styleRewriteBaseline?: ChapterAcceptanceAssessmentInput["styleRewriteBaseline"];
+  expectedContentHash?: string | null;
+  assertExecutionOwnership?: () => Promise<void>;
+  runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
 interface CacheIdentity {
@@ -108,6 +111,9 @@ export class ChapterQualityGateService {
       model: input.request.model,
       temperature: input.request.temperature,
       persist: true,
+      ...(input.expectedContentHash !== undefined ? { expectedContentHash: input.expectedContentHash } : {}),
+      ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
+      ...(input.runSerializedWrite ? { runSerializedWrite: input.runSerializedWrite } : {}),
     };
     return this.service.persistAssessmentResult(assessmentInput, result);
   }
