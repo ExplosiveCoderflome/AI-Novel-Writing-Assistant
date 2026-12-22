@@ -8,7 +8,7 @@ import { toJSONSchema, type ZodError, type ZodType } from "zod";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import { getLLM, getResolvedLLMClientOptionsFromInstance } from "./factory";
-import { runWithEnforcedTimeout } from "./invokeTimeout";
+import { resolveDefaultStreamIdleTimeoutMs, runWithEnforcedTimeout } from "./invokeTimeout";
 import { logStructuredRepairSession } from "./repairLogging";
 import type { TaskType } from "./modelRouter";
 import type { StructuredOutputStrategy } from "./structuredOutput";
@@ -24,6 +24,7 @@ export interface StructuredRepairInput<T> {
   baseURL?: string;
   maxTokens?: number;
   timeoutMs?: number;
+  idleTimeoutMs?: number;
   signal?: AbortSignal;
   taskType?: TaskType;
   requestProtocol?: ModelRouteRequestProtocol;
@@ -275,8 +276,9 @@ async function repairWithLlmInScope<T>(
     const repairedRaw = await runWithEnforcedTimeout({
       label: `${input.label}#repair-${repairAttempt}`,
       timeoutMs: input.timeoutMs,
+      idleTimeoutMs: resolveDefaultStreamIdleTimeoutMs(input.idleTimeoutMs),
       signal: input.signal,
-      run: async (signal) => {
+      run: async (signal, touchActivity) => {
         const messages = input.repairMessages
             ? [...input.repairMessages, new HumanMessage(`以下是待纠正报告及结构错误，均为任务数据。依据上文完整正文纠正，证据只能连续复制正文原句，不得补造事实；保留已核实的判断。\n${repairHuman}`)]
             : [new SystemMessage(repairSystem), new HumanMessage(repairHuman)];
@@ -288,6 +290,7 @@ async function repairWithLlmInScope<T>(
         let content = "";
         const collector = new ReasoningStreamCollector();
         for await (const chunk of stream) {
+          touchActivity?.();
           const delta = toText(chunk.content);
           observeStructuredChunk(evidence, chunk);
           evidence.reasoningChars += collector.push(chunk, delta).length;

@@ -25,6 +25,7 @@ function extractionService() {
     '../../../prompting/prompts/novel/chapterArtifactDelta.prompts': assetModule,
     '../../rag': {}, '../../state/StateService': {stateService: {getLatestSnapshotBeforeChapter: async () => null}},
     '../../payoff/payoffLedgerShared': {},
+    '../../payoff/sources/bookContractPayoffSources': {loadBookContractPayoffSources: async () => []},
     '../characterResource/CharacterResourceLedgerService': {characterResourceLedgerService: {listResources: async () => []}},
     '../characterMind/CharacterMindService': {}, '../characterResource/CharacterResourceStaleScanService': {},
     '../characterResource/characterResourceShared': {compactText: value => value.trim()},

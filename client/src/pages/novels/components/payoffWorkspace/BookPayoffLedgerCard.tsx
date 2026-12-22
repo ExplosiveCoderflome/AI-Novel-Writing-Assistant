@@ -154,6 +154,11 @@ export default function BookPayoffLedgerCard(props: BookPayoffLedgerCardProps) {
                         <Badge variant="outline">{formatWindow(item)}</Badge>
                       </div>
                       <div className="mt-2 text-xs text-muted-foreground">{item.summary}</div>
+                      {item.statusReason ? (
+                        <div className="mt-1.5 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs text-foreground/80">
+                          {item.statusReason}
+                        </div>
+                      ) : null}
                       <div className="mt-2 grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">
                         <div><UiText namespace="novelBookPayoffLedgerCard" messageKey="lastAddressedValue1" values={{value1: (typeof item.lastTouchedChapterOrder === "number"
                             ? uiI18n.t("chapterLasttouchedchapterorderNumber", {ns: "novelBookPayoffLedgerCard", lastTouchedChapterOrder: uiTextValue((item.lastTouchedChapterOrder), "template")})

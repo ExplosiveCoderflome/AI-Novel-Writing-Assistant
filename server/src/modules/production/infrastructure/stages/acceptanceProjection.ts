@@ -28,11 +28,18 @@ export function projectAcceptance(input: {
   for (const code of ["acceptance_gate_unavailable", "style_review_unavailable"]) {
     if (assessment.riskTags.includes(code) && !issues.some(issue => issue.code === code)) issues.push({ code, severity: "medium", patchable: false });
   }
+  const hasCriticalContinuityConflict = assessment.blockingIssues.some(
+    (issue) => issue.category === "continuity" && issue.severity === "critical",
+  ) || (assessment.continuityChecks ?? []).some((check) => check.verdict === "conflict" && check.issueCode
+    && assessment.blockingIssues.some((issue) => issue.code === check.issueCode && (issue.severity === "critical" || issue.severity === "high")));
+  const derivedReplan: AcceptanceVerdict["replan"] = assessment.repairability === "plan_misalignment" || hasCriticalContinuityConflict
+    ? "local_window"
+    : "none";
   const verdict: AcceptanceVerdict = { contentHash: hashProductionContent(input.content),
     gateAvailable: !unavailable && (input.stage !== "verify" || !partial), issues,
     ...(partial || unavailable ? { reviewIncomplete: true } : {}),
     missingObligations: assessment.missingObligations.map(item => ({ kind: item.kind, summary: item.summary, repairability: assessment.repairability })),
-    replan: input.replan ?? (assessment.repairability === "plan_misalignment" ? "local_window" : "none"),
+    replan: input.replan ?? derivedReplan,
     ...(input.proseRegression === undefined ? {} : { proseRegression: input.proseRegression }) };
   if (input.stage === "verify") {
     const verification = assessment.repairVerification;

@@ -30,6 +30,36 @@ interface DirectorPanelProps {
   renderPlanEditor?: PanelPlanEditorRenderer;
   proseApproval?:import("./DirectorGate").ChapterProseApproval;
   batchProseApproval?:Omit<import("./DirectorGate").BatchProseApproval, "nextRange" | "blockedByCharacters">;
+  onSelectChapterOrder?: (chapterOrder: number) => void;
+}
+
+function formatDebtCodeLabel(code: string): string {
+  const normalized = code.trim().toLowerCase();
+  const directKey = {
+    length_over_hard_max: "debtCodeLengthOverHardMax",
+    length_over_soft_max: "debtCodeLengthOverSoftMax",
+    length_under_soft_min: "debtCodeLengthUnderSoftMin",
+    local_window_replan: "debtCodeLocalWindowReplan",
+    local_gap: "debtCodeLocalGap",
+    local_patch_plan: "debtCodeLocalPatchPlan",
+    chapter_title_diversity: "debtCodeChapterTitleDiversity",
+    review_unavailable: "debtCodeReviewUnavailable",
+    acceptance_gate_unavailable: "debtCodeAcceptanceGateUnavailable",
+    style_review_unavailable: "debtCodeStyleReviewUnavailable",
+  } as const;
+  if (normalized in directKey) {
+    return uiI18n.t(directKey[normalized as keyof typeof directKey], { ns: "directorNext" });
+  }
+  if (normalized.startsWith("obligation:")) {
+    return uiI18n.t("debtCodeObligationUnmet", { ns: "directorNext" });
+  }
+  if (normalized.startsWith("repair_failure:")) {
+    return uiI18n.t("debtCodeRepairIncomplete", { ns: "directorNext" });
+  }
+  if (normalized.startsWith("continuity")) {
+    return uiI18n.t("debtCodeContinuityConflict", { ns: "directorNext" });
+  }
+  return uiI18n.t("debtCodeGenericReminder", { ns: "directorNext" });
 }
 
 function formatEvent(event: DirectorTimelineEvent): string {
@@ -62,7 +92,7 @@ export function resolveReplanNavigation(view: DashboardView | null | undefined, 
   };
 }
 
-export default function DirectorPanel({ view, novelId, timeline = [], preview = false, startForm, reviewTarget, reviewReady = false, reviewCanRegenerate = false, reviewRunId, reviewVersion, renderPlanEditor, proseApproval, batchProseApproval, outlineBound = false }: DirectorPanelProps) {
+export default function DirectorPanel({ view, novelId, timeline = [], preview = false, startForm, reviewTarget, reviewReady = false, reviewCanRegenerate = false, reviewRunId, reviewVersion, renderPlanEditor, proseApproval, batchProseApproval, outlineBound = false, onSelectChapterOrder }: DirectorPanelProps) {
   useUiTranslation("directorNext");
   const candidates = useDirectorCharacterCandidates(view.runId, !preview);
   const candidatePage = candidates.data?.data;
@@ -132,7 +162,32 @@ export default function DirectorPanel({ view, novelId, timeline = [], preview = 
       <section className="border-y border-border/60 py-3" aria-label={uiI18n.t("qualityAlerts", {ns: "directorNext"})}>
         {view.debts.count > 0 ? <>
           <p className="flex items-center gap-2.5 text-sm font-semibold"><ShieldAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />{uiI18n.t("navigationQualityReminders401d9f", {ns:"directorNext", count:view.debts.count})}</p>
-          {view.debts.chapterOrders.length > 0 && <p className="mt-1 pl-7 text-sm leading-6 text-muted-foreground"><UiText namespace="directorNext" messageKey="navigationOpenChaptersFromTheDirectoryOnTheLeft" values={{value1: (view.debts.chapterOrders.join(uiI18n.t("profileListSeparator", {ns:"directorNext"})))}} /></p>}
+          {view.debts.items && view.debts.items.length > 0 ? (
+            <ul className="mt-2 space-y-1.5 pl-6 text-xs">
+              {view.debts.items.map((debt, index) => (
+                <li key={`${debt.chapterOrder}:${debt.code}:${index}`} className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5">
+                  <div className="min-w-0">
+                    <span className="font-medium text-foreground">
+                      {uiI18n.t("debtItemChapterLabel", { ns: "directorNext", order: debt.chapterOrder })}
+                    </span>
+                    <span className="mx-1.5 text-muted-foreground">·</span>
+                    <span className="break-words text-muted-foreground">{formatDebtCodeLabel(debt.code)}</span>
+                  </div>
+                  {onSelectChapterOrder ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectChapterOrder(debt.chapterOrder)}
+                      className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {uiI18n.t("debtOpenChapterAction", { ns: "directorNext" })}
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : view.debts.chapterOrders.length > 0 ? (
+            <p className="mt-1 pl-7 text-sm leading-6 text-muted-foreground"><UiText namespace="directorNext" messageKey="navigationOpenChaptersFromTheDirectoryOnTheLeft" values={{value1: (view.debts.chapterOrders.join(uiI18n.t("profileListSeparator", {ns:"directorNext"})))}} /></p>
+          ) : null}
         </> : <p className="flex items-center gap-2.5 text-sm text-muted-foreground"><ShieldCheck className="size-4 shrink-0" aria-hidden="true" />{uiI18n.t("navigationNoQualityRemindersForThisRun", {ns: "directorNext"})}</p>}
       </section>
 

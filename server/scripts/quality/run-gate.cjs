@@ -68,6 +68,9 @@ const tests = [
   "tests/directorNext/application/workerRecoverySqlite.test.js",
   "tests/directorNext/application/processRecoverySqlite.test.js",
   "tests/directorNext/application/directorNextReadOnlySqlite.test.js",
+  "tests/directorNext/application/readProjection.test.js",
+  "tests/novelCreateResourceSelectionContracts.test.js",
+  "tests/baseCharacterCategorySemantics.test.js",
   "tests/directorNext/application/gateService.test.js",
   "tests/directorNext/application/runExecutor.test.js",
   "tests/directorNext/application/protectedContentRecoverySqlite.test.js",
@@ -183,6 +186,9 @@ const tests = [
   "tests/chapterTitlePolish.test.js",
   "tests/volumeChapterListChunking.test.js",
   "tests/volumeChapterTitleDiversity.test.js",
+  "tests/contextReservedBudgetAndContinuity.test.js",
+  "tests/llmInvokeTimeout.test.js",
+  "tests/payoffLedgerShared.test.js",
   "tests/prismaMigrationCompleteness.test.js",
 ];
 

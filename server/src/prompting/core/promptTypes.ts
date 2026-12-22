@@ -28,6 +28,8 @@ export interface ContextPolicy {
   maxTokensBudget: number;
   requiredGroups?: string[];
   preferredGroups?: string[];
+  /** Per-group reserved token budgets guaranteed even when required blocks consume maxTokensBudget. */
+  reservedGroupBudgets?: Record<string, number>;
   /** For equal optional priority, listed groups are discarded in this order. */
   dropOrder?: string[];
 }
@@ -39,6 +41,7 @@ export interface PromptContextRequirement {
   required?: boolean;
   priority: number;
   maxTokens?: number;
+  reservedTokens?: number;
   freshness?: PromptContextFreshnessMode;
   sourceHint?: string;
 }
@@ -138,6 +141,7 @@ export interface PromptExecutionOptions {
   structuredDiagnosticContext?: StructuredDiagnosticContext;
   structuredTransportRetryCount?: number;
   timeoutMs?: number;
+  idleTimeoutMs?: number;
   signal?: AbortSignal;
   novelId?: string;
   chapterId?: string;

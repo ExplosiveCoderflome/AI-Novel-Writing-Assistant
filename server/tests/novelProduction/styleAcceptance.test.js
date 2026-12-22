@@ -24,6 +24,7 @@ function output(overrides = {}) {
 function service(result, writingLanguage) {
   const requests = [];
   const { ChapterAcceptanceAssessmentService } = loadRuntimeSource('ChapterAcceptanceAssessmentService.ts', {
+    '@ai-novel/shared/types/chapterLengthControl': require('../../../shared/dist/types/chapterLengthControl'),
     '@ai-novel/shared/types/directorIssue': require('../../../shared/dist/types/directorIssue'),
     '../../../db/prisma': { prisma: {} },
     '../director/issues/DirectorIssuePolicyService': { directorIssuePolicyService: { getNovelPolicy: async () => ({ effectivePolicy: { maxAutomaticRetries: 1, issueActions: {} } }) } },

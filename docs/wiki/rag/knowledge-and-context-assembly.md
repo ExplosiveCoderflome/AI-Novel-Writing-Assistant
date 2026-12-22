@@ -39,6 +39,8 @@
 - RAG 质量改动必须有固定评测集做前后对比。评测至少覆盖角色事实、世界规则、章节连续性、风格设定和知识文档五类查询，输出 Hit@K、MRR、Context Precision、Context Recall 和 reranker 平均耗时。
 - Prompt 模板只声明需要哪些上下文；Context Broker / Resolver 负责读取、预算、过滤、摘要和组装。
 - RAG 与上下文组装的失败要在 preview 或 trace 中可解释，不能静默丢 required context。
+- `ContextPolicy.reservedGroupBudgets` 与 `PromptContextRequirement.reservedTokens` 为关键上下文组（如写作的 `rag_context`、拆章的 `previous_beat_chapters` 与 `recent_execution_contracts`）提供独立保底预算：即使 `required` 块已超出主预算，这些组有内容时仍按保底额度保留或安全截断，不再被挤成 0；无内容时占 0 tokens。
+- `HybridRetrievalService.vectorSearch` 与 `GenerationContextAssembler` 不得静默吞掉检索异常；检索失败必须记录结构化警告，并通过 `buildContextBlockWithStatus` 区分 `disabled / injected / empty / degraded_error` 写入上下文门控决策与诊断。
 
 ## 知识库入口的产品表达
 

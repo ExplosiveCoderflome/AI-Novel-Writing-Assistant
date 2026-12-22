@@ -58,5 +58,5 @@ export async function annotateVolumeSummaries(novelId: string, ids: string[]) {
   const director = await readNovelBookDirector(novel);
   const contract = director ? await new PrismaRunRepository().getContract(director.runId) : null;
   return annotateBatch(sources, { novelId, entrypoint: "director_next", stage: "volume_summary_emphasis",
-    provider: contract?.modelConfig?.route, model: contract?.modelConfig?.model, temperature: 0.1 });
+    provider: contract?.modelConfig?.route, model: contract?.modelConfig?.model, temperature: 0.1, timeoutMs: 60_000 });
 }

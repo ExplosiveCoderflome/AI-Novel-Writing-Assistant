@@ -25,6 +25,9 @@ function loadSource(name) {
     if (id === "../services/settings/modelProxy") {
       return { modelFetch: (...args) => global.fetch(...args) };
     }
+    if (id === "./invokeTimeout") {
+      return loadSource("invokeTimeout");
+    }
     return originalRequire(id);
   };
   loaded._compile(ts.transpileModule(fs.readFileSync(filename, "utf8"), {

@@ -16,6 +16,7 @@ function fixture() {
     '../../llm/factory': { getResolvedLLMClientOptionsFromInstance: () => ({provider:'openai',model:'fixture',maxTokens:6000}), getLLM: async () => { events.push('factory'); return { stream: async () => {
       events.push('stream'); return { async *[Symbol.asyncIterator]() { yield { content: '正文' }; } };
     } }; } },
+    '../../llm/invokeTimeout': require('../../../dist/llm/invokeTimeout'),
     // promptRunner imports createInvocationParseScope for structured parse ownership;
     // text budget tests only need a pass-through scope so the isolation harness can load.
     '../../llm/compatibility': {

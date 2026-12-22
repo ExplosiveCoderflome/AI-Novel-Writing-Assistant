@@ -187,17 +187,44 @@ function resolveFullVolumeResumeState(params: {
   };
 }
 
-function summarizeBeatBlocks(blocks: GeneratedVolumeChapterBlock[]): string {
-  if (blocks.length === 0) {
-    return "none";
+function compactChapterPlanSummary(summary: string | null | undefined, maxChars = 110): string {
+  const normalized = String(summary ?? "").replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return "";
   }
-  return blocks
-    .map((block) => (
-      `${block.beatLabel} (${block.beatKey}) | ${block.chapterCount}章 | ${
-        block.chapters.map((chapter, index) => `第${index + 1}章 ${chapter.title}`).join(" / ")
-      }`
-    ))
-    .join("\n");
+  return normalized.length > maxChars ? `${normalized.slice(0, maxChars - 1)}…` : normalized;
+}
+
+function summarizeBeatBlocks(
+  blocks: GeneratedVolumeChapterBlock[],
+  chapterOrderOffset = 0,
+  previousVolumeTailChapters: Array<{ chapterOrder: number; title: string; summary?: string | null }> = [],
+): string {
+  const sections: string[] = [];
+  if (previousVolumeTailChapters.length > 0) {
+    const tailLines = previousVolumeTailChapters.map((chapter) => {
+      const summary = compactChapterPlanSummary(chapter.summary);
+      return summary
+        ? `第${chapter.chapterOrder}章《${chapter.title}》：${summary}`
+        : `第${chapter.chapterOrder}章《${chapter.title}》`;
+    });
+    sections.push(`上一卷收束章节事实：\n${tailLines.join("\n")}`);
+  }
+  let cursorOrder = chapterOrderOffset;
+  for (const block of blocks) {
+    if (block.chapters.length === 0) {
+      continue;
+    }
+    const chapterLines = block.chapters.map((chapter) => {
+      cursorOrder += 1;
+      const summary = compactChapterPlanSummary(chapter.summary);
+      return summary
+        ? `第${cursorOrder}章《${chapter.title}》：${summary}`
+        : `第${cursorOrder}章《${chapter.title}》`;
+    });
+    sections.push(`${block.beatLabel} (${block.beatKey}，${block.chapterCount}章)：\n${chapterLines.join("\n")}`);
+  }
+  return sections.length > 0 ? sections.join("\n\n") : "none";
 }
 
 function buildExistingBeatBlocks(params: {
@@ -235,20 +262,37 @@ function buildPreviousBeatSummary(params: {
   existingBeatBlocks: GeneratedVolumeChapterBlock[];
   preservedBeatBlocks?: GeneratedVolumeChapterBlock[];
   targetBeatIndex: number;
+  chapterOrderOffset?: number;
+  previousVolumeTailChapters?: Array<{ chapterOrder: number; title: string; summary?: string | null }>;
 }): string {
   if (params.generationMode === "full_volume") {
-    return summarizeBeatBlocks([...(params.preservedBeatBlocks ?? []), ...params.generatedBlocks]);
+    return summarizeBeatBlocks(
+      [...(params.preservedBeatBlocks ?? []), ...params.generatedBlocks],
+      params.chapterOrderOffset ?? 0,
+      params.previousVolumeTailChapters ?? [],
+    );
   }
-  return summarizeBeatBlocks(params.existingBeatBlocks.slice(0, params.targetBeatIndex));
+  return summarizeBeatBlocks(
+    params.existingBeatBlocks.slice(0, params.targetBeatIndex),
+    params.chapterOrderOffset ?? 0,
+    params.previousVolumeTailChapters ?? [],
+  );
 }
 
 function buildPreservedBeatSummary(params: {
   existingBeatBlocks: GeneratedVolumeChapterBlock[];
   targetBeatIndex: number;
+  chapterOrderOffset?: number;
 }): string {
-  return summarizeBeatBlocks(params.existingBeatBlocks
-    .slice(params.targetBeatIndex + 1)
-    .filter((block) => block.chapters.length > 0));
+  const skippedCount = params.existingBeatBlocks
+    .slice(0, params.targetBeatIndex + 1)
+    .reduce((sum, block) => sum + block.chapters.length, 0);
+  return summarizeBeatBlocks(
+    params.existingBeatBlocks
+      .slice(params.targetBeatIndex + 1)
+      .filter((block) => block.chapters.length > 0),
+    (params.chapterOrderOffset ?? 0) + skippedCount,
+  );
 }
 
 function assertMergedVolumeChapterList(params: {
@@ -647,6 +691,17 @@ export async function generateBeatChunkedChapterList(params: {
     targetIndex,
     chapterBudgets,
   });
+  const previousVolumeTailChapters = targetIndex > 0
+    ? (document.volumes[targetIndex - 1]?.chapters ?? [])
+      .slice()
+      .sort((left, right) => left.chapterOrder - right.chapterOrder)
+      .slice(-3)
+      .map((chapter) => ({
+        chapterOrder: chapter.chapterOrder,
+        title: chapter.title,
+        summary: chapter.summary,
+      }))
+    : [];
   for (const beatPlan of plansToRun) {
     await notifyChapterProgress(
       generationMode === "single_beat"
@@ -682,11 +737,14 @@ export async function generateBeatChunkedChapterList(params: {
         existingBeatBlocks,
         preservedBeatBlocks: fullVolumeResumeState?.preservedBeatBlocks,
         targetBeatIndex: currentBeatIndex,
+        chapterOrderOffset,
+        previousVolumeTailChapters,
       }),
       preservedBeatChapterSummary: generationMode === "single_beat"
         ? buildPreservedBeatSummary({
           existingBeatBlocks,
           targetBeatIndex: currentBeatIndex,
+          chapterOrderOffset,
         })
         : null,
       reservedChapterTitles,

@@ -75,7 +75,8 @@ export async function createNovel(payload: {
   commercialTags?: string[];
   genreId?: string;
   primaryStoryModeId?: string;
-  secondaryStoryModeId?: string;
+  secondaryStoryModeId?: string | null;
+  powerSystemPreference?: "ai_recommend" | "none" | "soft" | "ranked";
   worldId?: string;
   writingLanguage?: WritingLanguage;
   writingMode?: "original" | "continuation";

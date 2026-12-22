@@ -72,7 +72,8 @@ import {
 } from "./context/chapterSourceText";
 import { buildRollingExpressionEchoHint } from "./context/rollingExpressionEchoes";
 import { resolveChapterResourceCharacterIds } from "./context/chapterParticipantSelection";
-import { evaluateChapterContextProviderContracts } from "./context/chapterContextProviderContracts";
+import { NOVEL_PROMPT_BUDGETS } from "../../../prompting/prompts/novel/promptBudgetProfiles";
+import { evaluateChapterContextProviderContracts, type RagRetrievalContextDiagnostic } from "./context/chapterContextProviderContracts";
 import { characterLocationService } from "../characters/locations";
 import { readActiveManuscriptChapters } from "../../../modules/novel/manuscript/application/ManuscriptIsolation";
 import { readConfirmedPageChapter, assertPageContractSynchronized } from "../volume/pageContract";
@@ -676,18 +677,43 @@ export class GenerationContextAssembler {
       structuredOutline: novel.structuredOutline ?? null,
     });
     let ragText = "";
+    let ragDiagnostic: RagRetrievalContextDiagnostic = { status: "empty", hitCount: 0 };
     try {
       const adjustedCharacterIds = canonicalState.characters.filter(item => item.forwardAdjustment).map(item => item.characterId).sort();
       const visibleChapters = adjustedCharacterIds.length ? await prisma.chapter.findMany({
         where: { novelId, order: { lte: chapter.order } }, select: { id: true }, orderBy: { order: "asc" },
       }) : null;
-      ragText = await ragServices.hybridRetrievalService.buildContextBlock(ragQuery, {
+      const ragResult = await ragServices.hybridRetrievalService.buildContextBlockWithStatus(ragQuery, {
         novelId,
         currentChapterOrder: chapter.order,
         ...(visibleChapters ? { chapterCharacterScope: { adjustedCharacterIds, visibleChapterIds: visibleChapters.map(item => item.id) } } : {}),
       });
-    } catch {
+      ragText = ragResult.text;
+      ragDiagnostic = {
+        status: ragResult.status,
+        hitCount: ragResult.hitCount,
+        ...(ragResult.vectorError ? { errorMessage: ragResult.vectorError } : {}),
+      };
+      if (ragResult.status === "degraded_error") {
+        console.warn("[context-assembler] rag retrieval degraded with vector error", {
+          novelId,
+          chapterOrder: chapter.order,
+          error: ragResult.vectorError,
+        });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn("[context-assembler] rag retrieval failed, continuing without rag_context", {
+        novelId,
+        chapterOrder: chapter.order,
+        error: message,
+      });
       ragText = "";
+      ragDiagnostic = {
+        status: "degraded_error",
+        hitCount: 0,
+        errorMessage: message,
+      };
     }
 
     // Phase 2 缺陷6：用 sharedFields 展开，只补充派生字段，消除两遍手抄
@@ -703,10 +729,11 @@ export class GenerationContextAssembler {
       stage: "write",
       chapterOrder: chapter.order,
       contextPackage,
+      ragDiagnostic,
     });
     const compressionLog = buildCompressionLog(
       contextPackage.chapterWriteContext ? getAllContextBlocks(contextPackage) : [],
-      2600,
+      NOVEL_PROMPT_BUDGETS.chapterWriter,
     );
     console.debug("[ctx-budget]", compressionLog);
 
