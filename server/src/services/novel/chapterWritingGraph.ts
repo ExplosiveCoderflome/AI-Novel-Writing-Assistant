@@ -8,6 +8,7 @@ import type { TaskType } from "../../llm/modelRouter";
 import { createContextBlock } from "../../prompting/core/contextBudget";
 import type { PromptStreamModelSummary } from "../../prompting/core/promptTypes";
 import { runTextPrompt, streamTextPrompt } from "../../prompting/core/promptRunner";
+import { getCurrentRequestAbortSignal } from "../../llm/streaming";
 import { resolvePromptContextBlocksForAsset } from "../../prompting/context/promptContextResolution";
 import {
   buildChapterWriterContextBlocks,
@@ -55,6 +56,16 @@ export interface ChapterGraphLLMOptions {
   model?: string;
   temperature?: number;
   taskType?: TaskType;
+  signal?: AbortSignal;
+}
+
+function assertGraphNotAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) {
+    return;
+  }
+  const error = new Error("章节生成已取消。");
+  error.name = "AbortError";
+  throw error;
 }
 
 export interface ChapterGraphGenerateOptions extends ChapterGraphLLMOptions {
@@ -62,6 +73,12 @@ export interface ChapterGraphGenerateOptions extends ChapterGraphLLMOptions {
   deferArtifactBackgroundSync?: boolean;
   /** Optional SHA-256 of baseline chapter content to fence concurrent edits during draft generation. */
   expectedContentHash?: string | null;
+  /** Optional ISO timestamp of baseline human edit to fence concurrent author saves. */
+  expectedHumanEditedAtIso?: string | null;
+  /** Optional execution ownership fence checked before saving generated draft content. */
+  assertExecutionOwnership?: () => Promise<void>;
+  /** Optional per-chapter serialized write wrapper to prevent out-of-order in-flight writes. */
+  runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
 interface ChapterRef {
@@ -92,6 +109,9 @@ interface ChapterGraphDeps {
       scheduleBackgroundSync?: boolean;
       syncArtifacts?: boolean;
       expectedContentHash?: string | null;
+      expectedHumanEditedAtIso?: string | null;
+      assertExecutionOwnership?: () => Promise<void>;
+      runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
     },
   ) => Promise<void>;
   logInfo: (message: string, meta?: Record<string, unknown>) => void;
@@ -238,6 +258,7 @@ export class ChapterWritingGraph {
         maxSimilarity: Number(openingGuard.maxSimilarity.toFixed(4)),
       });
     }
+    assertGraphNotAborted(options.signal);
 
     const continuationGuard = await continuationService.rewriteIfTooSimilar({
       novelId,
@@ -247,6 +268,7 @@ export class ChapterWritingGraph {
       provider: options.provider,
       model: options.model,
       temperature: options.temperature,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
     if (continuationGuard.rewritten) {
       this.deps.logInfo("Continuation anti-copy rewrite applied", {
@@ -353,8 +375,10 @@ export class ChapterWritingGraph {
         chapterId: input.chapter.id,
         stage: "writer_extend",
         triggerReason: "length_recovery",
+        ...(input.options.signal ? { signal: input.options.signal } : {}),
       },
     };
+    assertGraphNotAborted(input.options.signal);
     let output: string;
     if (input.onDraftProgress) {
       const streamed = await streamTextPrompt(promptRequest);
@@ -417,13 +441,23 @@ export class ChapterWritingGraph {
 
   async createChapterStream(input: ChapterStreamInput): Promise<{
     stream: AsyncIterable<BaseMessageChunk>;
-    onDone: (fullContent: string) => Promise<{
+    onDone: (
+      fullContent: string,
+      doneOptions?: {
+        signal?: AbortSignal;
+        assertExecutionOwnership?: () => Promise<void>;
+        runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
+      },
+    ) => Promise<{
       finalContent: string;
       lengthControl?: ChapterRuntimePackage["lengthControl"];
       artifactsAlreadySynced?: boolean;
       backgroundSyncDeferred?: boolean;
     } | void>;
   }> {
+    const activeSignal = input.options.signal ?? getCurrentRequestAbortSignal?.();
+    assertGraphNotAborted(activeSignal);
+    await input.options.assertExecutionOwnership?.();
     const continuationPack = (input.contextPackage?.continuation as ContinuationPack | undefined)
       ?? await continuationService.buildChapterContextPack(input.novelId);
     const chapterWriteContext = input.contextPackage?.chapterWriteContext;
@@ -476,6 +510,7 @@ export class ChapterWritingGraph {
         chapterId: input.chapter.id,
         stage: "writer_draft",
         triggerReason: "chapter_initial_draft",
+        ...(activeSignal ? { signal: activeSignal } : {}),
       },
     });
     let completionError: unknown;
@@ -486,31 +521,72 @@ export class ChapterWritingGraph {
 
     const logWarn = this.deps.logWarn;
     const chapterOrder = input.chapter.order;
-    const guardedStream = (async function* () {
-      for await (const chunk of streamed.stream) {
-        yield chunk;
-        const finishReason = readTruncationFinishReason(chunk as BaseMessageChunk);
-        if (finishReason) {
-          logWarn("Chapter initial draft output truncated", {
-            chapterOrder,
-            stage: "writer_draft",
-            finishReason,
-            provider: streamed.resolvedModel?.provider,
-            model: streamed.resolvedModel?.model,
-            maxTokens: streamed.resolvedModel?.budgetTrace?.finalMaxTokens ?? streamed.resolvedModel?.maxTokens,
-            budgetSource: streamed.resolvedModel?.budgetTrace?.source,
-          });
-          throw outputTruncatedError({ resolvedModel: streamed.resolvedModel, stage: "writer_draft" });
-        }
-      }
-    })();
+    const guardedStream: AsyncIterable<BaseMessageChunk> = {
+      [Symbol.asyncIterator]() {
+        const inner = streamed.stream[Symbol.asyncIterator]();
+        return {
+          async next() {
+            const step = await inner.next();
+            if (step.done) {
+              return step;
+            }
+            const chunk = step.value as BaseMessageChunk;
+            const finishReason = readTruncationFinishReason(chunk);
+            if (finishReason) {
+              logWarn("Chapter initial draft output truncated", {
+                chapterOrder,
+                stage: "writer_draft",
+                finishReason,
+                provider: streamed.resolvedModel?.provider,
+                model: streamed.resolvedModel?.model,
+                maxTokens: streamed.resolvedModel?.budgetTrace?.finalMaxTokens ?? streamed.resolvedModel?.maxTokens,
+                budgetSource: streamed.resolvedModel?.budgetTrace?.source,
+              });
+              await inner.return?.().catch(() => undefined);
+              throw outputTruncatedError({ resolvedModel: streamed.resolvedModel, stage: "writer_draft" });
+            }
+            return { done: false as const, value: chunk };
+          },
+          async return(value?: unknown) {
+            await inner.return?.(value).catch(() => undefined);
+            return { done: true as const, value };
+          },
+          async throw(error?: unknown) {
+            if (typeof inner.throw === "function") {
+              return inner.throw(error);
+            }
+            await inner.return?.().catch(() => undefined);
+            throw error;
+          },
+        };
+      },
+    };
 
     return {
       stream: guardedStream as AsyncIterable<BaseMessageChunk>,
-      onDone: async (fullContent: string) => {
+      onDone: async (
+        fullContent: string,
+        doneOptions?: {
+          signal?: AbortSignal;
+          assertExecutionOwnership?: () => Promise<void>;
+          runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
+        },
+      ) => {
+        const doneSignal = doneOptions?.signal ?? activeSignal ?? getCurrentRequestAbortSignal?.();
+        const doneAssertOwnership = doneOptions?.assertExecutionOwnership ?? input.options.assertExecutionOwnership;
+        const doneRunSerializedWrite = doneOptions?.runSerializedWrite ?? input.options.runSerializedWrite;
+        const assertCanProceed = async () => {
+          assertGraphNotAborted(doneSignal);
+          await doneAssertOwnership?.();
+        };
+        const doneGraphOptions = doneSignal
+          ? { ...input.options, signal: doneSignal }
+          : input.options;
+        await assertCanProceed();
         const completed = await completion;
         if (completionError) throw completionError;
         if (!completed) throw new Error("章节初稿流未能完成。");
+        await assertCanProceed();
         const rawContent = completed.output ?? fullContent;
         assertChapterContentNotEmpty(rawContent, {
           novelId: input.novelId,
@@ -522,24 +598,27 @@ export class ChapterWritingGraph {
           input.novelId,
           input.chapter,
           rawContent,
-          input.options,
+          doneGraphOptions,
           continuationPack,
         );
+        await assertCanProceed();
         const lengthAdjusted = await this.enforceTargetLength({
           novelId: input.novelId,
           novelTitle: input.novelTitle,
           chapter: input.chapter,
           content: normalized,
           contextPackage,
-          options: input.options,
+          options: doneGraphOptions,
           onDraftProgress: input.onDraftProgress,
         });
+        await assertCanProceed();
         const safeContent = assertChapterContentNotEmpty(lengthAdjusted, {
           novelId: input.novelId,
           chapterId: input.chapter.id,
           chapterOrder: input.chapter.order,
           source: "chapter_writer",
         });
+        await assertCanProceed();
         await this.deps.saveDraftAndArtifacts(
           input.novelId,
           input.chapter.id,
@@ -551,6 +630,11 @@ export class ChapterWritingGraph {
             ...(input.options.expectedContentHash !== undefined
               ? { expectedContentHash: input.options.expectedContentHash }
               : {}),
+            ...(input.options.expectedHumanEditedAtIso !== undefined
+              ? { expectedHumanEditedAtIso: input.options.expectedHumanEditedAtIso }
+              : {}),
+            ...(doneAssertOwnership ? { assertExecutionOwnership: doneAssertOwnership } : {}),
+            ...(doneRunSerializedWrite ? { runSerializedWrite: doneRunSerializedWrite } : {}),
           },
         );
         return {

@@ -218,3 +218,82 @@ test("deep virtual editor remaps selection and syncs parent on external partial 
     await act(async () => root.unmount());
   }
 });
+
+test("deep virtual editor preserves undo history across entering and cancelling AI preview", async t => {
+  const { require, document, components, dom } = await mountEnvironment(t, "http://localhost/", [
+    "export { default as ChapterTextEditor } from './pages/novels/components/chapterEditor/ChapterTextEditor';",
+  ], { visual: true });
+  for (const name of ["Document", "Window", "ShadowRoot"]) {
+    globalThis[name] = dom.window[name];
+    t.after(() => { delete globalThis[name]; });
+  }
+  dom.window.Range.prototype.getClientRects = () => [];
+  dom.window.Range.prototype.getBoundingClientRect = () => new dom.window.DOMRect();
+  const { act, createElement, useState } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const root = createRoot(document.getElementById("root"));
+
+  let draft = prose;
+  let setPreviewState;
+  function Host() {
+    const [value, setValue] = useState(prose);
+    const [preview, setPreview] = useState(null);
+    setPreviewState = setPreview;
+    return createElement(components.ChapterTextEditor, {
+      documentKey: "chapter-undo-preview",
+      value,
+      preview,
+      onChange: next => {
+        draft = next;
+        setValue(next);
+      },
+      onSelectionChange() {},
+      onCursorChange() {},
+    });
+  }
+
+  try {
+    await act(async () => root.render(createElement(Host)));
+    const surface = document.querySelector('[contenteditable="true"]');
+    assert.ok(surface);
+    const { EditorView } = require("@codemirror/view");
+    const view = EditorView.findFromDOM(surface);
+
+    // 1. Make a manual edit
+    await act(async () => {
+      view.focus();
+      view.dispatch({ changes: { from: 0, insert: "手动新增句。" } });
+    });
+    assert.ok(draft.startsWith("手动新增句。"));
+
+    // 2. Enter AI inline preview
+    await act(async () => {
+      setPreviewState({
+        mode: "inline",
+        from: 0,
+        to: 6,
+        originalText: "手动新增句。",
+        candidateText: "AI 建议句。",
+        diffChunks: [
+          { id: "c1", type: "delete", text: "手动新增句。" },
+          { id: "c2", type: "insert", text: "AI 建议句。" },
+        ],
+        selectedChangeIds: new Set(["c1", "c2"]),
+      });
+    });
+
+    // 3. Cancel preview and press Ctrl+Z (undo)
+    await act(async () => {
+      setPreviewState(null);
+    });
+    const surfaceAfter = document.querySelector('[contenteditable="true"]');
+    const viewAfter = EditorView.findFromDOM(surfaceAfter);
+    assert.equal(viewAfter, view, "VirtualChapterEditor must remain mounted across AI preview");
+    await act(async () => {
+      require("@codemirror/commands").undo(viewAfter);
+    });
+    assert.equal(draft, prose, "undo history must survive entering and cancelling AI preview");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

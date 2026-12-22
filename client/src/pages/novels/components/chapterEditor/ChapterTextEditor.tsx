@@ -1055,9 +1055,11 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
             renderLoadingPreview(preview, previewContent, surfaceRef)
           ) : preview?.mode === "block" && previewContent ? (
             renderBlockPreview(preview, previewContent, surfaceRef)
-          ) : virtual ? (
+          ) : null}
+          {virtual ? (
             <div
-              className="min-h-full"
+              className={preview ? "hidden" : "min-h-full"}
+              aria-hidden={Boolean(preview)}
               onFocus={() => {
                 editorFocusedRef.current = true;
                 setHandoff(null);
@@ -1071,15 +1073,15 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                 label={uiI18n.t("manuscript", { ns: "chapterEditor" })}
                 className={READONLY_BODY_CLASS_NAME + " min-h-full text-foreground/90"}
                 value={normalizedContent}
-                autoFocus={Boolean(handoff)}
-                readOnly={readOnly}
+                autoFocus={Boolean(handoff) && !preview}
+                readOnly={readOnly || Boolean(preview)}
                 focusMode={typography.focusMode}
-                target={handoff ?? (focusSource === "selection" && !focusRequestKey ? null : focusRange)}
+                target={preview ? null : (handoff ?? (focusSource === "selection" && !focusRequestKey ? null : focusRange))}
                 targetKey={focusRequestKey}
-                highlightRange={focusRange && focusRange.to > focusRange.from && !(focusSource === "selection" && focusRequestKey === 0) ? focusRange : null}
+                highlightRange={preview ? null : (focusRange && focusRange.to > focusRange.from && !(focusSource === "selection" && focusRequestKey === 0) ? focusRange : null)}
                 onChange={onChange}
                 onSelectionChange={(from, to, text) => {
-                  if (readOnly) return;
+                  if (readOnly || preview) return;
                   const cursor = from === to ? from : null;
                   setCaretOffset(cursor);
                   onCursorChange(cursor);
@@ -1094,14 +1096,14 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                 }}
               />
             </div>
-          ) : readOnly ? (
+          ) : !preview && readOnly ? (
             <div
               ref={surfaceRef}
               className={`min-h-full py-2 pr-4 text-foreground/90 ${SURFACE_INNER_PADDING_CLASS_NAME}`}
             >
               <TextBlock text={normalizedContent} />
             </div>
-          ) : editor ? (
+          ) : !preview && editor ? (
             <Plate editor={editor} onSelectionChange={handlePlateSelectionChange} onValueChange={handleValueChange}>
               <div ref={surfaceRef} className="min-h-full">
                 <PlateContent

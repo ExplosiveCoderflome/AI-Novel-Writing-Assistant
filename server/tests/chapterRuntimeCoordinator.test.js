@@ -1,3 +1,4 @@
+require("../scripts/testing/sqlite-preload.cjs");
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
@@ -1022,7 +1023,10 @@ test("createChapterStream lets full_book_autopilot continue past pending state p
   });
 
   assert.equal(writerCalls.length, 1);
-  assert.deepEqual(statusCalls, [["chapter-1", "generating"]]);
+  assert.equal(statusCalls.length, 1);
+  assert.deepEqual(statusCalls[0].slice(0, 2), ["chapter-1", "generating"]);
+  assert.equal(typeof statusCalls[0][2]?.assertExecutionOwnership, "function");
+  assert.equal(typeof statusCalls[0][2]?.runSerializedWrite, "function");
 });
 
 test("createChapterStream retries once before failing empty generated content", async () => {
@@ -1071,7 +1075,10 @@ test("createChapterStream retries once before failing empty generated content", 
   const done = await result.onDone("", { writeFrame: () => undefined });
 
   assert.equal(writerCalls.length, 2);
-  assert.deepEqual(statusCalls, [["chapter-1", "generating"]]);
+  assert.equal(statusCalls.length, 1);
+  assert.deepEqual(statusCalls[0].slice(0, 2), ["chapter-1", "generating"]);
+  assert.equal(typeof statusCalls[0][2]?.assertExecutionOwnership, "function");
+  assert.equal(typeof statusCalls[0][2]?.runSerializedWrite, "function");
   assert.deepEqual(finalized, ["重试后的正文"]);
   assert.equal(done.fullContent, "重试后的正文");
 });

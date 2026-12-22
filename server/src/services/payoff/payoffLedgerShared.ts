@@ -319,15 +319,28 @@ export function applyDeterministicOverdueStatus<
     chapterOrder == null
     || !isUnfinishedPayoffStatus(item.currentStatus)
     || typeof item.targetEndChapterOrder !== "number"
-    || item.targetEndChapterOrder >= chapterOrder
   ) {
     return item;
+  }
+  if (item.targetEndChapterOrder >= chapterOrder) {
+    if (item.currentStatus !== "overdue") {
+      return item;
+    }
+    return {
+      ...item,
+      currentStatus: "pending_payoff",
+      statusReason: chapterOrder <= 0
+        ? `目标兑现窗口截止第 ${item.targetEndChapterOrder} 章，当前尚未写出正文，仍处于待兑现阶段。`
+        : `目标兑现窗口截止第 ${item.targetEndChapterOrder} 章，当前已推进至第 ${chapterOrder} 章，仍处于待兑现阶段。`,
+    };
   }
   const overdueReason = `目标兑现窗口截止第 ${item.targetEndChapterOrder} 章，当前已推进至第 ${chapterOrder} 章，仍未兑现。`;
   return {
     ...item,
     currentStatus: "overdue",
-    statusReason: item.statusReason?.trim() || overdueReason,
+    statusReason: item.currentStatus === "overdue"
+      ? (item.statusReason?.trim() || overdueReason)
+      : overdueReason,
   };
 }
 
@@ -390,8 +403,8 @@ export function classifyPayoffLedgerItems(
   // replan before the promised chapter has actually completed.
   const overdueItems = items.filter((item) => isPayoffOverdueAtChapter(item, chapterOrder));
   const pendingItems = items.filter((item) => (
-    isPendingLike(item.currentStatus)
-    || (item.currentStatus === "overdue" && !isPayoffOverdueAtChapter(item, chapterOrder))
+    !isPayoffOverdueAtChapter(item, chapterOrder)
+    && (isPendingLike(item.currentStatus) || item.currentStatus === "overdue")
   ));
   const urgentItems = pendingItems.filter((item) => isUrgent(item, chapterOrder));
   const paidOffItems = items.filter((item) => item.currentStatus === "paid_off");
@@ -429,10 +442,7 @@ export function projectPayoffLedgerItemForChapter(
   item: PayoffLedgerItem,
   chapterOrder?: number | null,
 ): PayoffLedgerItem {
-  if (isPayoffOverdueAtChapter(item, chapterOrder)) {
-    return applyDeterministicOverdueStatus(item, chapterOrder);
-  }
-  return item;
+  return applyDeterministicOverdueStatus(item, chapterOrder);
 }
 
 export function buildPayoffLedgerSummary(
@@ -511,6 +521,8 @@ export function buildSyntheticPayoffIssues(
     }
   }
 
+  const overdueLedgerKeys = new Set(classified.overdueItems.map((item) => item.ledgerKey));
+
   for (const item of items) {
     for (const signal of item.riskSignals) {
       if (
@@ -518,6 +530,9 @@ export function buildSyntheticPayoffIssues(
         && signal.code !== "payoff_regressed"
         && signal.code !== "payoff_missing_progress"
       ) {
+        continue;
+      }
+      if (signal.code === "payoff_missing_progress" && overdueLedgerKeys.has(item.ledgerKey)) {
         continue;
       }
       issues.push({

@@ -34,7 +34,10 @@ export interface ChapterArtifactSyncOptions {
   temperature?: number;
   contentProvenance?: ContentProvenance;
   expectedContentHash?: string | null;
+  expectedHumanEditedAtIso?: string | null;
   expectedUpdatedAt?: Date | string | null;
+  assertExecutionOwnership?: () => Promise<void>;
+  runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
 export class ChapterArtifactSyncService {
@@ -55,7 +58,10 @@ export class ChapterArtifactSyncService {
       content,
       generationState,
       ...(options.expectedContentHash !== undefined ? { expectedContentHash: options.expectedContentHash } : {}),
+      ...(options.expectedHumanEditedAtIso !== undefined ? { expectedHumanEditedAtIso: options.expectedHumanEditedAtIso } : {}),
       ...(options.expectedUpdatedAt !== undefined ? { expectedUpdatedAt: options.expectedUpdatedAt } : {}),
+      ...(options.assertExecutionOwnership ? { assertExecutionOwnership: options.assertExecutionOwnership } : {}),
+      ...(options.runSerializedWrite ? { runSerializedWrite: options.runSerializedWrite } : {}),
     });
     if (options.syncArtifacts === false) {
       return;
@@ -69,6 +75,7 @@ export class ChapterArtifactSyncService {
     content: string,
     options: ChapterArtifactSyncOptions = {},
   ): Promise<ChapterArtifactSyncResult> {
+    await options.assertExecutionOwnership?.();
     const contentHash = buildContentHash(content);
     const completedArtifacts: string[] = [];
     if (!options.skipLegacySummaryAndFacts) {
@@ -77,6 +84,7 @@ export class ChapterArtifactSyncService {
 
       await withSqliteRetry(
         () => prisma.$transaction(async (tx) => {
+          await options.assertExecutionOwnership?.();
           const current = await tx.chapter.findFirst({
             where: { id: chapterId, novelId },
             select: { content: true },

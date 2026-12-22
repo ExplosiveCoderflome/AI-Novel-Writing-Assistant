@@ -226,7 +226,7 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={!selectedTemplateWorldId || importWorldMutation.isPending}
+                    disabled={!selectedTemplateWorldId || importWorldMutation.isPending || mutation.isPending}
                     onClick={() => {
                       if (!selectedTemplateWorldId) return;
                       if (effectiveWorldId) {
@@ -249,7 +249,7 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
                         type="button"
                         size="sm"
                         variant="destructive"
-                        disabled={importWorldMutation.isPending}
+                        disabled={importWorldMutation.isPending || mutation.isPending}
                         onClick={() => importWorldMutation.mutate(confirmOverwriteWorldId)}
                       >
                         {importWorldMutation.isPending
@@ -325,7 +325,7 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
         </div>
       </PanelDisclosure>
     </div>
-    <Button className="h-auto min-h-11 w-full gap-2 whitespace-normal rounded-lg font-semibold" disabled={mutation.isPending || !validBudget || !validVolumeCount || !validChapterLength} onClick={()=>mutation.mutate()}>
+    <Button className="h-auto min-h-11 w-full gap-2 whitespace-normal rounded-lg font-semibold" disabled={mutation.isPending || importWorldMutation.isPending || !validBudget || !validVolumeCount || !validChapterLength} onClick={() => { if (!importWorldMutation.isPending) mutation.mutate(); }}>
       {mutation.isPending ? uiI18n.t("submitting_189310", {ns: "directorNext"}) : production ? uiI18n.t("submitAndGenerateChapters", {ns: "directorNext", from: uiTextValue((from), "template"), to: uiTextValue((to), "template")}) : uiI18n.t("submitAndCompletePlanning", {ns: "directorNext"})}
       {!mutation.isPending && <ArrowRight className="size-4 shrink-0" aria-hidden="true" />}
     </Button>

@@ -175,13 +175,9 @@ export function useNovelEditorContext() {
     queryFn: () => getChapterStateSnapshot(id, selectedChapterId),
     enabled: Boolean(id && selectedChapterId),
   });
-  const payoffLedgerChapterOrder = useMemo(() => {
-    const orders = novelDetailQuery.data?.data?.chapters?.map((chapter) => chapter.order) ?? [];
-    return orders.length > 0 ? Math.max(...orders) : undefined;
-  }, [novelDetailQuery.data?.data?.chapters]);
   const payoffLedgerQuery = useQuery({
-    queryKey: queryKeys.novels.payoffLedger(id, payoffLedgerChapterOrder),
-    queryFn: () => getNovelPayoffLedger(id, payoffLedgerChapterOrder),
+    queryKey: queryKeys.novels.payoffLedger(id),
+    queryFn: () => getNovelPayoffLedger(id),
     enabled: Boolean(id && shouldLoadPayoffLedger),
   });
   const characterResourcesQuery = useQuery({
@@ -781,7 +777,6 @@ export function useNovelEditorContext() {
     switchToSimpleMutation,
     qualityReportQuery,
     volumeWorkspaceQuery,
-    payoffLedgerChapterOrder,
     chapterResourceContextQuery,
     chapterTimelineQuery,
     worldListQuery,

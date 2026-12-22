@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { ADAPTATION_SOURCE_PROPER_NOUN_LEAK } from "../creativeCarryoverContract.js";
 import { styleRiskLayerSchema, styleRewriteGuardSchema, styleSignalScanSchema } from "../styleEngine.js";
 
 const auditTypeSchema = z.enum(["continuity", "character", "plot", "mode_fit"]);
@@ -33,13 +32,24 @@ export const runtimeQualityScoreSchema = z.object({
   overall: z.number(),
 });
 
+function normalizeOptionalIssueCode(value: unknown): unknown {
+  if (value == null) {
+    return undefined;
+  }
+  if (typeof value !== "string") {
+    return value;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export const chapterAcceptanceStatusSchema = z.enum(["accepted", "repairable", "needs_manual_review", "continue_with_risk"]);
 export const chapterAcceptanceContinuePolicySchema = z.enum(["continue", "repair_once", "pause"]);
 export const chapterAcceptanceRepairDirectiveSchema = z.object({
   mode: z.enum(["patch", "rewrite", "manual"]),
   target: z.enum(["continuity", "character", "plot", "ending", "voice"]),
   instruction: z.string(),
-  issueCode: z.literal(ADAPTATION_SOURCE_PROPER_NOUN_LEAK).optional(),
+  issueCode: z.preprocess(normalizeOptionalIssueCode, z.string().trim().min(1).optional()),
 });
 export const chapterAcceptanceRepairabilitySchema = z.enum([
   "none",

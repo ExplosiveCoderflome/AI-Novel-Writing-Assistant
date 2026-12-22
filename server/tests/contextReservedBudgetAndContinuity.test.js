@@ -61,6 +61,44 @@ test("selectContextBlocks truncates oversized rag_context into its reserved budg
   assert.ok(keptRag.estimatedTokens <= 2000);
 });
 
+test("selectContextBlocks uses reserved budget monotonically when main budget has small remaining tokens (e.g. 100)", () => {
+  // Construct required block leaving ~100 tokens in main budget (8000 total)
+  const requiredAlmostFull = createContextBlock({
+    id: "chapter_mission",
+    group: "chapter_mission",
+    priority: 100,
+    required: true,
+    allowSummary: false,
+    content: "必达主线合同与场景约束。".repeat(400),
+  });
+  // Adjust maxTokensBudget so remaining is exactly 100 tokens
+  const policy = {
+    ...chapterWriterPrompt.contextPolicy,
+    maxTokensBudget: requiredAlmostFull.estimatedTokens + 100,
+  };
+  const ragBlock = createContextBlock({
+    id: "rag_context",
+    group: "rag_context",
+    priority: 80,
+    required: false,
+    content: [
+      "[RAG-1] 零点修表铺设定标题",
+      "铜座钟摆在修表铺后堂的八仙桌上，高约一尺半，背面刻‘守拙’，三年前停在十二点整，每逢暴雨夜游丝会轻微颤动，似乎与旧城钟楼地下的机械机关共振。",
+      "阿萤（林萤）：二十四岁，市第三人民医院急诊科护士，曾在暴雨夜送来半块表盖，右手虎口有旧烫伤，对沈默父亲失踪当夜的救护记录始终存疑。",
+      "老周（周德海）：南城旧货市场的钟表摊主，掌握着二十年前修表行失踪案的关键线索，铺子里藏着一本记录十二位老主顾手迹的牛皮账簿。",
+      "黑匣钥匙：藏在铜座钟暗格中的三齿黄铜钥匙，只能开启钟楼二层档案柜，切忌在第二卷之前提前交到反派手中。",
+    ].join("\n"),
+  });
+  assert.ok(ragBlock.estimatedTokens > 100 && ragBlock.estimatedTokens < 2000);
+
+  const selection = selectContextBlocks([requiredAlmostFull, ragBlock], policy);
+  const keptRag = selection.selectedBlocks.find((block) => block.id === "rag_context");
+  assert.ok(keptRag, "rag_context must be kept using its reserved budget");
+  assert.match(keptRag.content, /铜座钟摆在修表铺后堂/);
+  assert.match(keptRag.content, /老周（周德海）/);
+  assert.equal(selection.summarizedBlockIds.includes("rag_context"), false);
+});
+
 test("evaluateChapterContextProviderContracts distinguishes rag disabled, degraded_error, empty, and injected (#496)", () => {
   const basePackage = {
     characterRoster: [],
