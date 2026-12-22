@@ -95,6 +95,37 @@ for (const scope of ["beat_sheet", "skeleton"]) {
   });
 }
 
+test("chapter acceptance, recheck and patch honor route limits and reserve automatic thinking tokens", async t => {
+  const { buildKernelAcceptancePromptRequest, buildKernelPatchPromptRequest } = require("../dist/modules/production");
+  const { input, patchInput } = require("./production/prompts/nativeFixture.cjs");
+  const provider = "custom_chapter_budget", model = "deepseek-v4.1-flash-1214";
+  const identity = { provider, model, baseURL: "https://thinking.invalid/v1" };
+  setProviderSecretCache(provider, { ...identity, key: "fixture" });
+  t.after(() => setProviderSecretCache(provider, null));
+  await saveCapability(identity, { ...builtinCapability(identity), source: "user_override",
+    reasoningRequired: true, maxOutputTokens: 65536 });
+  let routeMaxTokens;
+  t.mock.method(router, "resolveModel", async task => ({ provider, model, routeKey: task,
+    routeMaxTokens, maxTokens: routeMaxTokens ?? 16384 }));
+  const context = async request => ({ blocks: request.fallbackBlocks });
+  const chapter = { ...input(), provider, model };
+  const repairReviewBaseline = { blockingIssues: [], repairDirectives: [], missingObligations: [] };
+  for (const { asset, options } of [
+    await buildKernelAcceptancePromptRequest(chapter, context),
+    await buildKernelAcceptancePromptRequest({ ...chapter, repairReviewBaseline }, context),
+    buildKernelPatchPromptRequest({ ...patchInput(), provider, model }),
+  ]) {
+    for (routeMaxTokens of [32768, undefined, 2048]) {
+      const resolved = await resolveLLMClientOptions(options.provider, {
+        ...options, taskType: asset.taskType, executionMode: "structured",
+      });
+      assert.equal(resolved.maxTokens, routeMaxTokens ?? 24576);
+      assert.equal(resolved.budgetTrace.source, routeMaxTokens ? "route" : "automatic");
+      assert.equal(resolved.budgetTrace.requestedMaxTokens, null);
+    }
+  }
+});
+
 test("writer output inherits route and automatic budgets while explicit limits remain exact", async t => {
   const provider = "custom_writer_budget_fixture";
   const model = "fixture-reasoning-writer";

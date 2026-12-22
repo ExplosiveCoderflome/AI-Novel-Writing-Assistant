@@ -24,6 +24,8 @@ runner.runStructuredPrompt=async input=>{
   calls++; if(hook) await hook();
   assert.equal(input.options.novelId,'book');
   assert.equal(input.options.taskId,'run');
+  assert.equal(input.options.maxTokens,undefined);
+  assert.equal(input.options.automaticMaxTokens,Math.min(4800,600+input.promptInput.chapters.length*170));
   return {output:input.asset.outputSchema.parse({chapters:input.promptInput.chapters.map(c=>({planId:c.id,plannedCharacterIds:c.chapterOrder===2?[]:['qing']}))})};
 };
 const service=new InitialCharacterScheduleService();

@@ -10,7 +10,7 @@ function fixture(t){
  assert.equal(typeof api.createKernelPromptPreparer,'function','caller composition needs complete native preflight and execution fences');
  const state={window:1000000,endpoint:base.baseURL,append:'完整覆盖内容',fallback:false};const old=slots.resolveForRuntime;
  slots.resolveForRuntime=async()=>({appendBlocks:[{id:'custom_slot:fixture',group:'custom_slot',priority:999,required:true,estimatedTokens:10,content:state.append}]});t.after(()=>{slots.resolveForRuntime=old});
- const resolveModel=async(provider,options)=>({...base,provider,model:options.model,temperature:options.temperature??0.35,maxTokens:options.maxTokens,
+  const resolveModel=async(provider,options)=>({...base,provider,model:options.model,temperature:options.temperature??0.35,maxTokens:options.maxTokens??options.automaticMaxTokens,
   baseURL:state.endpoint,modelKwargs:state.kwargs,executionMode:options.executionMode??'plain',structuredStrategy:options.structuredStrategy??null,timeoutMs:options.timeoutMs,taskType:options.taskType});
  const preparer=api.createKernelPromptPreparer({resolveModel,contextWindowFor:async()=>state.window,
   readFallback:async()=>({enabled:state.fallback,provider:'openai',model:'fallback-model',temperature:0.2,maxTokens:3000,retryCount:1})});
