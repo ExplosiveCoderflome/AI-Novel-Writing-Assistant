@@ -54,6 +54,7 @@ const integrationTests = new Set([
   "chapterCommitFenceSqlite.test.js",
   "chapterDelayedAcceptanceConsistencySqlite.test.js",
   "chapterGenerationOwnershipSqlite.test.js",
+  "payoffLedgerProgressAndConflictsSqlite.test.js",
   "chapterStageCheckpointSqlite.test.js",
   "chapterAuthorProvenanceSqlite.test.js",
   "humanStyleFeedbackSqlite.test.js",

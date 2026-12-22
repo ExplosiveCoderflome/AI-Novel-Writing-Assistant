@@ -42,6 +42,21 @@ interface PayoffLedgerReadOptions extends PayoffLedgerSyncOptions {
   syncIfMissing?: boolean;
 }
 
+export type ResolvedPayoffProgress =
+  | { kind: "known"; chapterOrder: number }
+  | { kind: "zero" }
+  | { kind: "unknown" };
+
+function toProjectionChapterOrder(progress: ResolvedPayoffProgress): number | null {
+  if (progress.kind === "known") {
+    return progress.chapterOrder;
+  }
+  if (progress.kind === "zero") {
+    return 0;
+  }
+  return null;
+}
+
 function compactText(value: string | null | undefined, fallback = "无"): string {
   const normalized = String(value ?? "").replace(/\s+/g, " ").trim();
   return normalized || fallback;
@@ -300,12 +315,14 @@ export class PayoffLedgerSyncService {
     };
   }
 
-  private async resolveEffectiveChapterOrderForRead(
+  private async resolveEffectiveProgressForRead(
     novelId: string,
     explicitChapterOrder?: number | null,
-  ): Promise<number | null> {
+  ): Promise<ResolvedPayoffProgress> {
     if (typeof explicitChapterOrder === "number" && Number.isFinite(explicitChapterOrder)) {
-      return explicitChapterOrder;
+      return explicitChapterOrder <= 0
+        ? { kind: "zero" }
+        : { kind: "known", chapterOrder: explicitChapterOrder };
     }
     const batchSize = 20;
     let cursorOrder: number | null = null;
@@ -328,18 +345,97 @@ export class PayoffLedgerSyncService {
         },
       });
       if (batch.length === 0) {
-        return null;
+        return { kind: "zero" };
       }
       const latestWritten = batch.find((row) => Boolean(row.content?.trim()));
       if (latestWritten) {
-        return latestWritten.order;
+        return { kind: "known", chapterOrder: latestWritten.order };
       }
       const lastOrder = batch[batch.length - 1]!.order;
       if (cursorOrder !== null && lastOrder >= cursorOrder) {
-        return null;
+        return { kind: "zero" };
       }
       cursorOrder = lastOrder;
     }
+  }
+
+  private async resolveEffectiveChapterOrderForRead(
+    novelId: string,
+    explicitChapterOrder?: number | null,
+  ): Promise<number | null> {
+    const progress = await this.resolveEffectiveProgressForRead(novelId, explicitChapterOrder);
+    return progress.kind === "known" ? progress.chapterOrder : null;
+  }
+
+  private async reconcileZeroProgressLedgerAndConflicts(
+    novelId: string,
+    existingRows: Awaited<ReturnType<PayoffLedgerSyncService["loadLedgerRows"]>>,
+  ): Promise<PayoffLedgerItem[]> {
+    if (existingRows.length === 0) {
+      return [];
+    }
+    const now = new Date();
+    const rowsToHeal: Array<{
+      id: string;
+      currentStatus: PayoffLedgerStatus;
+      statusReason: string | null;
+    }> = [];
+    const nonOverdueConflictKeys: string[] = [];
+
+    for (const row of existingRows) {
+      if (row.currentStatus === "paid_off" || row.currentStatus === "failed") {
+        continue;
+      }
+      const reconciled = applyDeterministicOverdueStatus({
+        currentStatus: row.currentStatus as PayoffLedgerStatus,
+        targetEndChapterOrder: row.targetEndChapterOrder,
+        statusReason: row.statusReason,
+      }, 0);
+      if (reconciled.currentStatus !== row.currentStatus) {
+        rowsToHeal.push({
+          id: row.id,
+          currentStatus: reconciled.currentStatus,
+          statusReason: reconciled.statusReason ?? null,
+        });
+      }
+      if (reconciled.currentStatus !== "overdue") {
+        nonOverdueConflictKeys.push(`payoff:${row.ledgerKey}:payoff_overdue`);
+      }
+    }
+
+    if (rowsToHeal.length > 0 || nonOverdueConflictKeys.length > 0) {
+      await prisma.$transaction(async (tx) => {
+        for (const updateRow of rowsToHeal) {
+          await tx.payoffLedgerItem.update({
+            where: { id: updateRow.id },
+            data: {
+              currentStatus: updateRow.currentStatus,
+              statusReason: updateRow.statusReason,
+              updatedAt: now,
+            },
+          });
+        }
+        if (nonOverdueConflictKeys.length > 0) {
+          await tx.openConflict.updateMany({
+            where: {
+              novelId,
+              sourceType: "payoff_ledger",
+              conflictType: "payoff_overdue",
+              status: "open",
+              conflictKey: {
+                in: nonOverdueConflictKeys,
+              },
+            },
+            data: {
+              status: "resolved",
+            },
+          });
+        }
+      });
+    }
+
+    const refreshedRows = await this.loadLedgerRows(novelId);
+    return refreshedRows.map(mapPayoffLedgerRow);
   }
 
   private async syncLedgerOpenConflicts(
@@ -415,25 +511,30 @@ export class PayoffLedgerSyncService {
         rows = await this.loadLedgerRows(novelId);
       }
     }
-    const effectiveChapterOrder = await this.resolveEffectiveChapterOrderForRead(novelId, options.chapterOrder);
-    return {...buildPayoffLedgerResponse(rows.map(mapPayoffLedgerRow), effectiveChapterOrder ?? 0), ...(outline ? {plans: outline.plans} : {})};
+    const progress = await this.resolveEffectiveProgressForRead(novelId, options.chapterOrder);
+    return {...buildPayoffLedgerResponse(rows.map(mapPayoffLedgerRow), toProjectionChapterOrder(progress)), ...(outline ? {plans: outline.plans} : {})};
   }
 
   async syncLedger(novelId: string, options: PayoffLedgerSyncOptions = {}): Promise<PayoffLedgerResponse> {
     const existingRows = await this.loadLedgerRows(novelId);
-    let resolvedProgressChapterOrder: number | null = (
+    let resolvedProgress: ResolvedPayoffProgress = (
       typeof options.chapterOrder === "number" && Number.isFinite(options.chapterOrder)
-        ? options.chapterOrder
-        : null
+        ? (options.chapterOrder <= 0 ? { kind: "zero" } : { kind: "known", chapterOrder: options.chapterOrder })
+        : { kind: "unknown" }
     );
     try {
       const { promptInput: basePromptInput, chapterOrder, latestSnapshotId } = await this.buildSyncPromptInput(novelId, options);
-      const progressChapterOrder = chapterOrder ?? 0;
-      resolvedProgressChapterOrder = progressChapterOrder;
+      resolvedProgress = chapterOrder == null || chapterOrder <= 0
+        ? { kind: "zero" }
+        : { kind: "known", chapterOrder };
+      const progressChapterOrder = toProjectionChapterOrder(resolvedProgress);
       const outline = await this.readOutlinePlans(novelId);
       const promptInput = {...basePromptInput, ...(outline ? {outlinePlans: outline.plans, writtenChapterEvidence: [] as Array<{id: string; order: number; content: string | null}>} : {})};
       const writtenChapters = outline ? await prisma.chapter.findMany({where: {novelId, content: {not: ""}}, select: {id: true, order: true, content: true}}) : [];
-      if (outline && !writtenChapters.some(c => c.content?.trim())) return {...buildPayoffLedgerResponse(existingRows.map(mapPayoffLedgerRow), progressChapterOrder), plans: outline.plans};
+      if (outline && !writtenChapters.some(c => c.content?.trim())) {
+        const reconciledItems = await this.reconcileZeroProgressLedgerAndConflicts(novelId, existingRows);
+        return {...buildPayoffLedgerResponse(reconciledItems, 0), plans: outline.plans};
+      }
       if (outline) promptInput.writtenChapterEvidence = writtenChapters.filter(c => chapterOrder == null || c.order <= chapterOrder).sort((a,b) => b.order-a.order).slice(0,2);
       const result = await runStructuredPrompt({
         asset: outline ? outlinePayoffLedgerSyncPrompt : payoffLedgerSyncPrompt,
@@ -657,10 +758,11 @@ export class PayoffLedgerSyncService {
             });
           }
         }).catch(() => null);
-        const fallbackChapterOrder = resolvedProgressChapterOrder
-          ?? await this.resolveEffectiveChapterOrderForRead(novelId, options.chapterOrder).catch(() => null)
-          ?? 0;
-        return buildPayoffLedgerResponse(existingRows.map(mapPayoffLedgerRow), fallbackChapterOrder);
+        const fallbackProgress: ResolvedPayoffProgress = resolvedProgress.kind !== "unknown"
+          ? resolvedProgress
+          : await this.resolveEffectiveProgressForRead(novelId, options.chapterOrder)
+              .catch((): ResolvedPayoffProgress => ({ kind: "unknown" }));
+        return buildPayoffLedgerResponse(existingRows.map(mapPayoffLedgerRow), toProjectionChapterOrder(fallbackProgress));
       }
       throw error;
     }
