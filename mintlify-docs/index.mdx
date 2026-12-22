@@ -28,36 +28,40 @@ keywords:
   <div className="inn-open">
     <div className="inn-head">
       <h1 id="inn-title"><span>从一句灵感，</span><span>写成一本小说</span></h1>
-      <p className="inn-intro">Biz Novel Studio 是开源的 AI 小说创作工作台。先定人物和大纲，再动笔写正文。写到下一章，还能翻回去查谁欠了房钱、谁留下了线索。</p>
+      <p className="inn-intro">Biz Novel Studio 是一款开源的 AI 小说创作工作台。你来定故事走向，和 AI 一起排卷纲、写正文、改稿。写到半卷，谁欠了房钱、哪条伏笔还没收，都能翻回去查。</p>
 
       <div className="inn-actions">
-        <div><a className="inn-start" href="/quickstart">跟着教程写第一章</a><a className="inn-read" href="https://demo.biznovelstudio.com">在线体验 Demo</a><a className="inn-read" href="/showcase/xianxia">读仙侠样章</a></div>
-        <p><a href="/installation">下载桌面版</a> · v0.9.7 · AGPL-3.0<br />写作前需自行配置模型 API。在线 Demo 内置中英文示例作品，无需 API Key 即可阅读和导出。</p>
+        <div>
+          <a className="inn-start" href="/installation">下载桌面版</a>
+          <a className="inn-read" href="https://demo.biznovelstudio.com" style={{display:"inline-flex",alignItems:"center",minHeight:"44px",padding:"9px 19px",border:"1px solid currentColor",borderRadius:"8px",fontWeight:700,textDecoration:"none"}}>在线体验</a>
+          <a className="inn-read" href="#studio-tour">看工作台实景</a>
+        </div>
+
+        <p>Windows · macOS · Linux · <a href="/whats-new">v0.9.7</a> · AGPL-3.0</p>
+        <p style={{marginTop:"8px",maxWidth:"30em"}}>在线示例无需 API Key 即可阅读和导出。用 AI 写作时，请<a href="/model-configuration">接入自己的模型或本地 Ollama</a>。</p>
+        <p><a href="/quickstart">跟着教程写第一章</a></p>
       </div>
     </div>
 
     <div className="inn-sample" role="region" aria-labelledby="inn-chapter">
-      <h2 id="inn-chapter"><span>第三章</span>雷劫券</h2>
+      <h2 id="inn-chapter"><span>仙侠样章</span>雷劫券</h2>
 
       <div className="inn-passage">
         <p>第九千级的风很硬。客栈门口的队伍排进了云里，看不见尾。</p>
         <p>一位化神大能把一张紫金色的券拍在柜台上：雷劫券，九道天雷，可转让。</p>
         <p>“抵三十年房钱。”</p>
         <p>林砚翻开账簿，又合上。</p>
+        <p style={{color:"var(--io-accent)",fontWeight:700}}>不收。</p>
+        <p>“您欠的是一百年。”他把券推回去，“而且天门不开，这张券，三百年内都用不上。”</p>
       </div>
 
-      <p className="inn-question">这张雷劫券，你收不收？</p>
-      <p className="inn-caption">选一个方向读下去。两段续文都是预写示例，不调用模型。</p>
-
-      <details className="inn-branch" name="inn-ending">
-        <summary>收下，但加个条件</summary>
-        <p>林砚把券压在砚台下。“三十年房钱，剩下七十年，您替我守夜。”那人刚要点头，门外排队的客人齐齐往后退了一步。</p>
+      <details className="inn-branch" style={{marginTop:"18px"}}>
+        <summary>翻看创作手记：为什么只写两个字？</summary>
+        <p>客人先亮修为和宝物，掌柜只看账簿。把“不收”单独放一行，读者先替这个凡人捏一把汗，再听他算账。</p>
+        <p>最后那句顺手交代了天门的规矩。至于券背上那枚守将的私印，先不点破。</p>
       </details>
 
-      <details className="inn-branch" name="inn-ending">
-        <summary>退回去，追问来历</summary>
-        <p>林砚把券翻了个面。“天门三百年没开过。守将的私印，你从哪儿弄的？”客人伸手来取，那枚朱印还没干，在他指腹上留下了半个‘门’字。</p>
-      </details>
+      <a className="inn-read" href="/showcase/xianxia" style={{display:"inline-block",fontSize:".94rem",color:"var(--io-accent)",textDecoration:"underline",textUnderlineOffset:"4px"}}>走进仙侠展厅，亲手搭起这间客栈</a>
     </div>
   </div>
 </section>
@@ -67,9 +71,9 @@ keywords:
 <HomeFx>
   <BnHome>
     <div>
-      <HomeIntro />
+      <StudioFolio />
 
-      <HomeNews />
+      <HomeIntro />
 
       <HomeWhy />
 
@@ -83,15 +87,17 @@ keywords:
 
       <BnFeatures />
 
+      <HomeNews />
+
       <RepoPulse theme="ink" />
 
       <BnCta />
     </div>
 
     <div>
-      <HomeIntro paper={true} />
+      <StudioFolio paper={true} />
 
-      <HomeNews paper={true} />
+      <HomeIntro paper={true} />
 
       <HomeWhy paper={true} />
 
@@ -104,6 +110,8 @@ keywords:
       <XzWeb />
 
       <XzFeatures />
+
+      <HomeNews paper={true} />
 
       <RepoPulse theme="paper" />
 
