@@ -233,6 +233,27 @@ test("caller abort during a blocked read unwinds Anthropic and limiter permits",
   assert.equal(getEventListeners(caller.signal, "abort").length, 0);
 });
 
+test("limiter releases permit in bounded time when underlying iterator.return() stalls on abort", async () => {
+  const caller = new AbortController();
+  const client = limited({
+    invoke: async () => "second-request-ok",
+    async stream() {
+      return {
+        [Symbol.asyncIterator]() { return this; },
+        next: () => new Promise(() => {}),
+        return: () => new Promise(() => {}),
+      };
+    },
+  });
+  const stream = await client.stream("stalled", { signal: caller.signal });
+  const startedAt = Date.now();
+  const queued = client.invoke("next");
+  caller.abort(new Error("timeout abort"));
+  assert.equal(await queued, "second-request-ok");
+  assert.ok(Date.now() - startedAt < 500, "limiter permit must release within bounded grace window");
+  await assert.rejects(stream.next(), /timeout abort/);
+});
+
 test("Anthropic timeout cleans up an unconsumed response and malformed JSON clears the timer", async (t) => {
   let requestSignal;
   let cancelled = 0;

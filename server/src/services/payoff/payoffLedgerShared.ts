@@ -511,6 +511,8 @@ export function buildSyntheticPayoffIssues(
     }
   }
 
+  const overdueLedgerKeys = new Set(classified.overdueItems.map((item) => item.ledgerKey));
+
   for (const item of items) {
     for (const signal of item.riskSignals) {
       if (
@@ -518,6 +520,9 @@ export function buildSyntheticPayoffIssues(
         && signal.code !== "payoff_regressed"
         && signal.code !== "payoff_missing_progress"
       ) {
+        continue;
+      }
+      if (signal.code === "payoff_missing_progress" && overdueLedgerKeys.has(item.ledgerKey)) {
         continue;
       }
       issues.push({

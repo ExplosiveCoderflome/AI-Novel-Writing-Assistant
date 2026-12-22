@@ -35,7 +35,6 @@ export function useNovelEditorDirectorCommands(context: NovelEditorContext) {
     activeAutoDirectorTask,
     navigate,
     queryClient,
-    payoffLedgerChapterOrder,
     selectedChapterId,
     activeTab,
     visibleDirectorTask,
@@ -134,13 +133,13 @@ export function useNovelEditorDirectorCommands(context: NovelEditorContext) {
       invalidations.push(queryClient.invalidateQueries({ queryKey: queryKeys.novels.volumeWorkspace(id) }));
     }
     if (targetTabs.has("structured")) {
-      invalidations.push(queryClient.invalidateQueries({ queryKey: queryKeys.novels.payoffLedger(id, payoffLedgerChapterOrder) }));
+      invalidations.push(queryClient.invalidateQueries({ queryKey: queryKeys.novels.payoffLedger(id) }));
     }
     if (targetTabs.has("chapter")) {
       invalidations.push(
         queryClient.invalidateQueries({ queryKey: queryKeys.novels.detail(id) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.novels.latestStateSnapshot(id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.novels.payoffLedger(id, payoffLedgerChapterOrder) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.novels.payoffLedger(id) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.novels.characterResources(id) }),
       );
       if (selectedChapterId) {
@@ -156,7 +155,7 @@ export function useNovelEditorDirectorCommands(context: NovelEditorContext) {
       invalidations.push(
         queryClient.invalidateQueries({ queryKey: queryKeys.novels.qualityReport(id) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.novels.latestStateSnapshot(id) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.novels.payoffLedger(id, payoffLedgerChapterOrder) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.novels.payoffLedger(id) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.novels.characterResources(id) }),
       );
     }

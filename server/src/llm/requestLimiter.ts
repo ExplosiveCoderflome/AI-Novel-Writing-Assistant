@@ -148,6 +148,34 @@ function getSharedProviderModelLimiter(options: ProviderModelLimitOptions): Prov
   return created;
 }
 
+const STREAM_ITERATOR_CLOSE_TIMEOUT_MS = 50;
+
+async function closeIteratorBounded(
+  iterator: AsyncIterator<unknown> | undefined,
+  timeoutMs: number = STREAM_ITERATOR_CLOSE_TIMEOUT_MS,
+): Promise<void> {
+  if (!iterator || typeof iterator.return !== "function") {
+    return;
+  }
+  const returnPromise = Promise.resolve()
+    .then(() => iterator.return?.())
+    .catch(() => undefined);
+  let timer: NodeJS.Timeout | null = null;
+  try {
+    await Promise.race([
+      returnPromise,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 export function attachLLMRequestLimiter(llm: ChatOpenAI, options: ProviderModelLimitOptions): ChatOpenAI {
   const concurrencyLimit = normalizeNonNegativeInteger(options.concurrencyLimit);
   const requestIntervalMs = normalizeNonNegativeInteger(options.requestIntervalMs);
@@ -181,19 +209,25 @@ export function attachLLMRequestLimiter(llm: ChatOpenAI, options: ProviderModelL
     let iterator: AsyncIterator<unknown> | undefined;
     let outputController: ReadableStreamDefaultController<unknown> | undefined;
     let finished = false;
+    let closePromise: Promise<void> | undefined;
     const finish = () => {
       if (finished) return;
       finished = true;
       signal?.removeEventListener("abort", onAbort);
       release();
     };
-    const close = async (reason?: unknown) => {
+    const close = (reason?: unknown) => {
       controller.abort(reason);
-      try {
-        await iterator?.return?.();
-      } finally {
-        finish();
+      if (!closePromise) {
+        closePromise = (async () => {
+          try {
+            await closeIteratorBounded(iterator);
+          } finally {
+            finish();
+          }
+        })();
       }
+      return closePromise;
     };
     const onAbort = () => {
       controller.abort(signal?.reason);

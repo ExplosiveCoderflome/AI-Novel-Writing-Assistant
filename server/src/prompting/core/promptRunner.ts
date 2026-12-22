@@ -338,6 +338,12 @@ function recordPromptFailure(input: {
 
 const STREAM_CLEANUP_TIMEOUT_MS = 50;
 
+function createStreamAbortedError(): Error {
+  const error = new Error("模型流式输出在完成前已中断。");
+  error.name = "AbortError";
+  return error;
+}
+
 async function closeStreamIteratorBounded(
   iterator: AsyncIterator<unknown> | null | undefined,
   timeoutMs = STREAM_CLEANUP_TIMEOUT_MS,
@@ -458,17 +464,10 @@ function captureStreamOutput(
         throw error;
       } finally {
         timeoutGuard?.dispose();
-        await closeOnce();
         if (!settled) {
-          const tail = reasoningCollector.flush();
-          onReasoning?.(tail);
-          const text = chunks.join("");
-          if (evidence) {
-            evidence.reasoningChars += tail.length;
-            evidence.contentChars = text.trim().length;
-          }
-          settleSuccess(text, usage);
+          settleFailure(createStreamAbortedError());
         }
+        await closeOnce();
       }
     },
   };

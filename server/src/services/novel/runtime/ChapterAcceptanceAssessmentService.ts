@@ -73,6 +73,12 @@ const EXPLICIT_LENGTH_DIRECTIVE_TERMS = [
   "word count",
   "target length",
 ];
+const ISSUE_SEVERITY_RANK: Record<AcceptanceIssue["severity"], number> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+};
 
 function categoryToAuditType(category: AcceptanceIssue["category"]): AuditType {
   if (category === "continuity") return "continuity";
@@ -120,8 +126,88 @@ function isOverLengthIssue(issue: AcceptanceIssue): boolean {
   return OVER_LENGTH_CODE_SET.has(normalizeIssueCode(issue.code));
 }
 
+function isLengthIssue(issue: AcceptanceIssue): boolean {
+  return ALL_LENGTH_CODE_SET.has(normalizeIssueCode(issue.code));
+}
+
 function isLengthRiskTag(tag: string): boolean {
   return ALL_LENGTH_CODE_SET.has(normalizeIssueCode(tag));
+}
+
+function directiveMatchesIssueCategory(
+  directive: AcceptanceRepairDirective,
+  issue: AcceptanceIssue,
+): boolean {
+  if (directive.target === "continuity") return issue.category === "continuity";
+  if (directive.target === "character") return issue.category === "character";
+  if (directive.target === "voice") return issue.category === "voice";
+  return issue.category === "plot" || issue.category === "mode_fit";
+}
+
+function prioritizeBlockingIssues(issues: AcceptanceIssue[]): AcceptanceIssue[] {
+  const regular = issues
+    .filter((issue) => issue.code !== "style_review_unavailable")
+    .map((issue, index) => ({
+      issue,
+      index,
+      severityRank: ISSUE_SEVERITY_RANK[issue.severity] ?? 3,
+      lengthRank: isLengthIssue(issue) ? 1 : 0,
+    }))
+    .sort((left, right) => (
+      left.severityRank - right.severityRank
+      || left.lengthRank - right.lengthRank
+      || left.index - right.index
+    ))
+    .slice(0, 5)
+    .map((entry) => entry.issue);
+  const styleUnavailable = issues
+    .filter((issue) => issue.code === "style_review_unavailable")
+    .slice(0, 1);
+  return [...regular, ...styleUnavailable];
+}
+
+function prioritizeRepairDirectives(
+  directives: AcceptanceRepairDirective[],
+  issues: AcceptanceIssue[],
+): AcceptanceRepairDirective[] {
+  if (directives.length <= 4) {
+    return directives;
+  }
+  const scored = directives.map((directive, index) => {
+    const lengthDir = isLengthDirective(directive);
+    const normalizedCode = normalizeIssueCode(directive.issueCode);
+    let severityRank = 2;
+    if (normalizedCode) {
+      const matchedByCode = issues.filter((issue) => normalizeIssueCode(issue.code) === normalizedCode);
+      if (matchedByCode.length > 0) {
+        severityRank = Math.min(...matchedByCode.map((issue) => ISSUE_SEVERITY_RANK[issue.severity] ?? 3));
+      }
+    } else if (lengthDir) {
+      const lengthIssues = issues.filter((issue) => isLengthIssue(issue));
+      if (lengthIssues.length > 0) {
+        severityRank = Math.min(...lengthIssues.map((issue) => ISSUE_SEVERITY_RANK[issue.severity] ?? 3));
+      }
+    } else {
+      const matchedByTarget = issues.filter((issue) => !isLengthIssue(issue) && directiveMatchesIssueCategory(directive, issue));
+      if (matchedByTarget.length > 0) {
+        severityRank = Math.min(...matchedByTarget.map((issue) => ISSUE_SEVERITY_RANK[issue.severity] ?? 3));
+      }
+    }
+    return {
+      directive,
+      index,
+      severityRank,
+      lengthRank: lengthDir ? 1 : 0,
+    };
+  });
+  return scored
+    .sort((left, right) => (
+      left.severityRank - right.severityRank
+      || left.lengthRank - right.lengthRank
+      || left.index - right.index
+    ))
+    .slice(0, 4)
+    .map((entry) => entry.directive);
 }
 
 function isLengthDirective(directive: AcceptanceRepairDirective): boolean {
@@ -373,17 +459,19 @@ export function normalizeAssessment(
       : status === "continue_with_risk" && (reconciled.continuePolicy === "pause" || !hasActionableRepairWork)
         ? "continue"
         : reconciled.continuePolicy;
+  const prioritizedBlockingIssues = prioritizeBlockingIssues(reconciled.blockingIssues);
+  const prioritizedRepairDirectives = prioritizeRepairDirectives(
+    reconciled.repairDirectives,
+    prioritizedBlockingIssues,
+  );
   return {
     ...reconciled,
     status,
     score,
     continuePolicy,
     riskTags: Array.from(new Set(reconciled.riskTags.map((item) => item.trim()).filter(Boolean))),
-    blockingIssues: [
-      ...reconciled.blockingIssues.filter(issue => issue.code !== "style_review_unavailable").slice(0, 5),
-      ...reconciled.blockingIssues.filter(issue => issue.code === "style_review_unavailable").slice(0, 1),
-    ],
-    repairDirectives: reconciled.repairDirectives.slice(0, 4),
+    blockingIssues: prioritizedBlockingIssues,
+    repairDirectives: prioritizedRepairDirectives,
     missingObligations: missingObligations.slice(0, 8),
   };
 }

@@ -242,3 +242,55 @@ test("reconcileLengthAssessment never downgrades or drops continuity issues cont
   });
   assert.equal(verdict.replan, "local_window");
 });
+
+test("normalizeAssessment prioritizes critical continuity conflict and its directive ahead of synthetic length cap at 2700 words", () => {
+  // Target 2000 -> hardMax 2600. Actual 2700 injects length_over_hard_max and length repair directive.
+  const assessment = normalizeAssessment(createAssessment({
+    status: "repairable",
+    continuePolicy: "repair_once",
+    repairability: "patchable_obligation_gap",
+    blockingIssues: [
+      { severity: "medium", category: "plot", code: "pacing_1", evidence: "中段节奏略松。", fixSuggestion: "收紧中段。" },
+      { severity: "medium", category: "plot", code: "pacing_2", evidence: "支线过渡偏多。", fixSuggestion: "精简过渡。" },
+      { severity: "medium", category: "plot", code: "pacing_3", evidence: "对话略有重复。", fixSuggestion: "合并重复台词。" },
+      { severity: "medium", category: "plot", code: "pacing_4", evidence: "结尾铺垫稍长。", fixSuggestion: "加快收束。" },
+      {
+        severity: "critical",
+        category: "continuity",
+        code: "magic_daily_limit_conflict",
+        evidence: "前文说法术每天不能超过三次，本章使用了第四次。",
+        fixSuggestion: "修改第四次施法，遵守每日次数限制。",
+      },
+    ],
+    repairDirectives: [
+      { mode: "patch", target: "plot", instruction: "收紧中段节奏。" },
+      { mode: "patch", target: "plot", instruction: "精简支线过渡。" },
+      { mode: "patch", target: "plot", instruction: "合并重复台词。" },
+      { mode: "patch", target: "continuity", instruction: "修改第四次施法，遵守每日次数限制。" },
+    ],
+    riskTags: ["magic_daily_limit_conflict"],
+  }), "字".repeat(2700), 2000);
+
+  assert.equal(assessment.blockingIssues.length, 5);
+  assert.equal(
+    assessment.blockingIssues.some((issue) => issue.code === "magic_daily_limit_conflict" && issue.severity === "critical"),
+    true,
+    "critical continuity conflict must never be sliced off by synthetic length issue",
+  );
+  assert.equal(
+    assessment.blockingIssues.some((issue) => issue.code === "length_over_hard_max" && issue.severity === "high"),
+    true,
+  );
+  assert.equal(
+    assessment.repairDirectives.some((d) => d.instruction.includes("第四次施法")),
+    true,
+    "repair directive for critical continuity conflict must be retained",
+  );
+
+  const verdict = projectAcceptance({
+    content: "字".repeat(2700),
+    stage: "accept",
+    assessment,
+  });
+  assert.equal(verdict.replan, "local_window");
+});

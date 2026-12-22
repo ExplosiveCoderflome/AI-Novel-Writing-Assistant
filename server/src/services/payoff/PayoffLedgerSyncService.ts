@@ -307,23 +307,39 @@ export class PayoffLedgerSyncService {
     if (typeof explicitChapterOrder === "number" && Number.isFinite(explicitChapterOrder)) {
       return explicitChapterOrder;
     }
-    const writtenCandidates = await prisma.chapter.findMany({
-      where: {
-        novelId,
-        content: {
-          not: "",
+    const batchSize = 20;
+    let cursorOrder: number | null = null;
+    while (true) {
+      const batch: Array<{ order: number; content: string | null }> = await prisma.chapter.findMany({
+        where: {
+          novelId,
+          content: {
+            not: "",
+          },
+          ...(cursorOrder !== null ? { order: { lt: cursorOrder } } : {}),
         },
-      },
-      orderBy: {
-        order: "desc",
-      },
-      select: {
-        order: true,
-        content: true,
-      },
-    });
-    const latestWritten = writtenCandidates.find((row) => Boolean(row.content?.trim()));
-    return latestWritten?.order ?? null;
+        orderBy: {
+          order: "desc",
+        },
+        take: cursorOrder === null ? 1 : batchSize,
+        select: {
+          order: true,
+          content: true,
+        },
+      });
+      if (batch.length === 0) {
+        return null;
+      }
+      const latestWritten = batch.find((row) => Boolean(row.content?.trim()));
+      if (latestWritten) {
+        return latestWritten.order;
+      }
+      const lastOrder = batch[batch.length - 1]!.order;
+      if (cursorOrder !== null && lastOrder >= cursorOrder) {
+        return null;
+      }
+      cursorOrder = lastOrder;
+    }
   }
 
   private async syncLedgerOpenConflicts(

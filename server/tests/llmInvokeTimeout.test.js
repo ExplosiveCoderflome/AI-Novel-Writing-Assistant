@@ -10,8 +10,10 @@ const {
   runWithEnforcedTimeout,
 } = require("../dist/llm/invokeTimeout.js");
 const { attachLLMRequestLimiter } = require("../dist/llm/requestLimiter.js");
+const { streamToSSE } = require("../dist/llm/streaming.js");
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
+const { genreTreePrompt } = require("../dist/prompting/prompts/genre/genre.prompts.js");
 const { createLlmLiveRetryMessage } = require("@ai-novel/shared/types/llmLive");
 
 test("default LLM request and stream idle timeouts provide safe non-empty defaults and honor explicit overrides (#500)", () => {
@@ -127,6 +129,14 @@ test("streamTextPrompt closes underlying iterator on early break and releases co
       assert.equal(chunk.content, "chunk-1-1");
       break;
     }
+    await assert.rejects(
+      first.complete,
+      (error) => {
+        assert.equal(error.name, "AbortError");
+        return true;
+      },
+      "early break must reject complete instead of settling partial prose as success",
+    );
     assert.equal(closedCount, 1, "early break must close underlying iterator and release limiter permit");
 
     const second = await promptRunner.streamTextPrompt({ asset: chapterWriterPrompt, promptInput: writerInput });
@@ -188,6 +198,127 @@ test("streamTextPrompt timeout does not hang on stalled iterator.return() and em
   } finally {
     promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
     process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("streamToSSE does not invoke onDone when response ends mid-stream and streamStructuredPrompt does not invoke fallback on early break", async () => {
+  const writerClient = {
+    async stream() {
+      return (async function* () {
+        yield { content: "第一段" };
+        yield { content: "第二段" };
+        yield { content: "第三段" };
+      })();
+    },
+    async invoke() { return { content: "" }; },
+    async batch() { return []; },
+  };
+  let fallbackCalled = 0;
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => writerClient);
+  promptRunner.setPromptRunnerStructuredInvokerForTests(async () => {
+    fallbackCalled += 1;
+    throw new Error("fallback should not be called on early break");
+  });
+  try {
+    const textRun = await promptRunner.streamTextPrompt({
+      asset: chapterWriterPrompt,
+      promptInput: { novelTitle: "测试书", chapterOrder: 1, chapterTitle: "测试章" },
+    });
+    let onDoneCalls = 0;
+    let writes = 0;
+    const fakeRes = {
+      writableEnded: false,
+      setHeader() {},
+      flushHeaders() {},
+      write() {
+        writes += 1;
+        if (writes === 1) {
+          this.writableEnded = true;
+        }
+      },
+      end() { this.writableEnded = true; },
+    };
+    await streamToSSE(fakeRes, textRun.stream, async () => {
+      onDoneCalls += 1;
+    });
+    assert.equal(onDoneCalls, 0, "onDone must never save truncated content after early SSE termination");
+    await assert.rejects(textRun.complete, (error) => error.name === "AbortError");
+
+    const structuredRun = await promptRunner.streamStructuredPrompt({
+      asset: genreTreePrompt,
+      promptInput: {
+        prompt: "都市异能",
+        retry: false,
+        forceJson: true,
+      },
+    });
+    for await (const _chunk of structuredRun.stream) {
+      break;
+    }
+    await assert.rejects(structuredRun.complete, (error) => error.name === "AbortError");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(fallbackCalled, 0, "early structured stream exit must not trigger fallback LLM request");
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+  }
+});
+
+test("streamTextPrompt timeout releases concurrency-1 limiter permit even when underlying iterator.return() stalls forever", async () => {
+  let callIndex = 0;
+  const rawClient = {
+    async stream() {
+      callIndex += 1;
+      if (callIndex === 1) {
+        return {
+          [Symbol.asyncIterator]() {
+            return {
+              next: () => new Promise(() => {}),
+              return: () => new Promise(() => {}),
+            };
+          },
+        };
+      }
+      return (async function* () {
+        yield { content: "second-ok" };
+      })();
+    },
+    async invoke() { return { content: "ok" }; },
+    async batch() { return []; },
+  };
+  const limitedClient = attachLLMRequestLimiter(rawClient, {
+    provider: "openai",
+    model: `stalled-timeout-release-${Date.now()}`,
+    concurrencyLimit: 1,
+  });
+  const writerInput = { novelTitle: "测试书", chapterOrder: 1, chapterTitle: "测试章" };
+
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => limitedClient);
+  try {
+    const first = await promptRunner.streamTextPrompt({
+      asset: chapterWriterPrompt,
+      promptInput: writerInput,
+      options: { idleTimeoutMs: 30 },
+    });
+    await assert.rejects(async () => {
+      for await (const _chunk of first.stream) {
+        // never yields
+      }
+    }, (error) => error.name === "TimeoutError");
+
+    const startedSecond = Date.now();
+    const second = await promptRunner.streamTextPrompt({
+      asset: chapterWriterPrompt,
+      promptInput: writerInput,
+    });
+    const chunks = [];
+    for await (const chunk of second.stream) {
+      chunks.push(chunk.content);
+    }
+    assert.deepEqual(chunks, ["second-ok"]);
+    assert.ok(Date.now() - startedSecond < 500, "second request must acquire permit promptly after stalled first timeout");
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
   }
 });
 

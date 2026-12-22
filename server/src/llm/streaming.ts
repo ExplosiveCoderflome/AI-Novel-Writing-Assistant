@@ -86,10 +86,12 @@ export async function streamToSSE(
 ): Promise<void> {
   const disposeHeartbeat = initSSE(res);
   let fullContent = "";
+  let endedEarly = false;
 
   try {
     for await (const chunk of stream) {
       if (res.writableEnded) {
+        endedEarly = true;
         break;
       }
       const text = normalizeChunkContent(chunk.content);
@@ -98,6 +100,10 @@ export async function streamToSSE(
       }
       fullContent += text;
       writeSSEFrame(res, { type: "chunk", content: text });
+    }
+
+    if (endedEarly || res.writableEnded) {
+      return;
     }
 
     const donePayload = await onDone?.(fullContent, {

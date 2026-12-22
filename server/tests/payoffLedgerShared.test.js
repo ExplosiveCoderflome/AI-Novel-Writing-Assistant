@@ -445,27 +445,48 @@ test("deterministic overdue projection flags past-window pending items and popul
   );
   assert.equal(paidOff.currentStatus, "paid_off");
 
-  // Past-window pending_payoff item must NOT be double-counted into pending/urgent AND overdue
-  const classified = classifyPayoffLedgerItems([pastWindowPending], 6);
+  // Past-window pending_payoff item must NOT be double-counted into pending/urgent AND overdue,
+  // even when the model also attached a payoff_missing_progress riskSignal.
+  const pastWindowWithMissingProgressSignal = createLedgerItem({
+    ...pastWindowPending,
+    riskSignals: [{
+      code: "payoff_missing_progress",
+      severity: "medium",
+      summary: "近两章未推进该伏笔",
+    }],
+  });
+  const classified = classifyPayoffLedgerItems([pastWindowWithMissingProgressSignal], 6);
   assert.equal(classified.overdueItems.length, 1);
   assert.equal(classified.pendingItems.length, 0);
   assert.equal(classified.urgentItems.length, 0);
-  const syntheticIssues = buildSyntheticPayoffIssues([pastWindowPending], 6);
+  const syntheticIssues = buildSyntheticPayoffIssues([pastWindowWithMissingProgressSignal], 6);
   assert.equal(syntheticIssues.length, 1);
   assert.equal(syntheticIssues[0].code, "payoff_overdue");
 });
 
-test("PayoffLedgerSyncService resolves chapter order from latest written chapter, not empty planned shells", async () => {
+test("PayoffLedgerSyncService resolves chapter order from latest written chapter in descending cursor batches", async () => {
   const originalFindMany = prisma.chapter.findMany;
-  prisma.chapter.findMany = async () => [
+  const rows = [
     { order: 10, content: "   " },
     { order: 2, content: "第二章正文内容" },
     { order: 1, content: "第一章正文内容" },
   ];
+  const calls = [];
+  prisma.chapter.findMany = async (args) => {
+    calls.push({ take: args?.take, lt: args?.where?.order?.lt ?? null });
+    const filtered = rows
+      .filter((row) => (args?.where?.order?.lt != null ? row.order < args.where.order.lt : true))
+      .sort((a, b) => b.order - a.order);
+    return typeof args?.take === "number" ? filtered.slice(0, args.take) : filtered;
+  };
   try {
     const service = new PayoffLedgerSyncService();
     const resolvedOrder = await service.getResolvedChapterOrder("novel-1", {});
     assert.equal(resolvedOrder, 2);
+    assert.deepEqual(calls, [
+      { take: 1, lt: null },
+      { take: 20, lt: 10 },
+    ]);
   } finally {
     prisma.chapter.findMany = originalFindMany;
   }
