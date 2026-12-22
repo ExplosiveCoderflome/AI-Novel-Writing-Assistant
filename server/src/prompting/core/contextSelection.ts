@@ -1,6 +1,38 @@
-import { summarizeContextBlock } from "./contextBudget";
+import { estimateTextTokens, summarizeContextBlock } from "./contextBudget";
 import type { ContextPolicy, PromptContextBlock } from "./promptTypes";
 
+function truncateBlockToReservedBudget(
+  block: PromptContextBlock,
+  maxTokens: number,
+): PromptContextBlock | null {
+  const candidate = summarizeContextBlock(
+    block.allowSummary === false ? { ...block, allowSummary: true } : block,
+    maxTokens,
+  );
+  if (candidate && candidate.estimatedTokens <= maxTokens) {
+    return candidate;
+  }
+  const suffix = "[context summarized]";
+  const suffixTokens = estimateTextTokens(suffix);
+  const budgetForText = Math.max(1, maxTokens - suffixTokens);
+  const text = block.content.trim();
+  if (!text) {
+    return null;
+  }
+  let maxChars = Math.max(16, Math.floor(budgetForText * 1.2));
+  let content = `${text.slice(0, maxChars).trim()}\n${suffix}`;
+  let estimated = estimateTextTokens(content);
+  while (estimated > maxTokens && maxChars > 8) {
+    maxChars = Math.max(8, Math.floor(maxChars * 0.75));
+    content = `${text.slice(0, maxChars).trim()}\n${suffix}`;
+    estimated = estimateTextTokens(content);
+  }
+  return {
+    ...block,
+    content,
+    estimatedTokens: Math.min(maxTokens, estimated),
+  };
+}
 export interface ContextSelectionResult {
   selectedBlocks: PromptContextBlock[];
   droppedBlockIds: string[];
@@ -119,6 +151,13 @@ export function selectContextBlocks(blocks: PromptContextBlock[], policy: Contex
     addBlock(block);
   }
 
+  const reservedRemainingByGroup = new Map<string, number>();
+  for (const [group, budget] of Object.entries(policy.reservedGroupBudgets ?? {})) {
+    if (typeof budget === "number" && Number.isFinite(budget) && budget > 0) {
+      reservedRemainingByGroup.set(group, Math.floor(budget));
+    }
+  }
+
   for (const block of optionalBlocks) {
     if (usedTokens + block.estimatedTokens <= policy.maxTokensBudget) {
       addBlock(block);
@@ -133,6 +172,24 @@ export function selectContextBlocks(blocks: PromptContextBlock[], policy: Contex
       }
       addBlock(summarized);
       continue;
+    }
+
+    const reservedRemaining = reservedRemainingByGroup.get(block.group) ?? 0;
+    if (reservedRemaining > 0) {
+      if (block.estimatedTokens <= reservedRemaining) {
+        reservedRemainingByGroup.set(block.group, reservedRemaining - block.estimatedTokens);
+        addBlock(block);
+        continue;
+      }
+      const reservedSummary = truncateBlockToReservedBudget(block, reservedRemaining);
+      if (reservedSummary && reservedSummary.estimatedTokens <= reservedRemaining) {
+        if (reservedSummary !== block && !summarizedBlockIds.includes(block.id)) {
+          summarizedBlockIds.push(block.id);
+        }
+        reservedRemainingByGroup.set(block.group, reservedRemaining - reservedSummary.estimatedTokens);
+        addBlock(reservedSummary);
+        continue;
+      }
     }
 
     droppedBlockIds.push(block.id);

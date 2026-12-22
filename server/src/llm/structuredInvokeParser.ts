@@ -44,6 +44,7 @@ export interface StructuredInvokeRawParseInput<T> {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
+  idleTimeoutMs?: number;
   signal?: AbortSignal;
   taskType?: TaskType;
   requestProtocol?: ModelRouteRequestProtocol;

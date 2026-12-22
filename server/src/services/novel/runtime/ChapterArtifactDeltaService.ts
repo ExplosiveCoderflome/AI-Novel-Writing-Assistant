@@ -26,10 +26,16 @@ import {
   stateService,
 } from "../../state/StateService";
 import {
+  applyDeterministicOverdueStatus,
   clearStaleRiskSignal,
   dedupeRiskSignals,
+  mapPayoffLedgerRow,
+  mergePreservedBookContractSourceRefs,
+  resolveEffectivePayoffWindow,
+  sanitizePayoffLedgerSyncItem,
   serializeLedgerJson,
 } from "../../payoff/payoffLedgerShared";
+import { buildBookContractPayoffSources } from "../../payoff/sources/bookContractPayoffSources";
 import { characterResourceLedgerService } from "../characterResource/CharacterResourceLedgerService";
 import { characterMindService } from "../characterMind/CharacterMindService";
 import { characterResourceStaleScanService } from "../characterResource/CharacterResourceStaleScanService";
@@ -924,8 +930,9 @@ export class ChapterArtifactDeltaService {
     const now = new Date();
     await prisma.$transaction(async (tx) => {
       await this.assertExpectedChapterContentInTransaction(tx, input);
-      for (const item of input.output.payoffDeltas) {
-        const ledgerKey = normalizeLedgerKey(item.ledgerKey, normalizeLedgerKey(item.title, `chapter_${input.chapterOrder}_payoff`));
+      const bookContractPayoffs = buildBookContractPayoffSources(await tx.bookContract.findUnique({ where: { novelId: input.novelId } }));
+      for (const rawItem of input.output.payoffDeltas) {
+        const ledgerKey = normalizeLedgerKey(rawItem.ledgerKey, normalizeLedgerKey(rawItem.title, `chapter_${input.chapterOrder}_payoff`));
         const previous = await tx.payoffLedgerItem.findUnique({
           where: {
             novelId_ledgerKey: {
@@ -934,6 +941,46 @@ export class ChapterArtifactDeltaService {
             },
           },
         });
+        const previousMapped = previous ? mapPayoffLedgerRow(previous) : null;
+        const lastTouchedChapterId = this.resolveChapterReference({
+          value: rawItem.lastTouchedChapterOrder,
+          chapters: input.chapters,
+          currentChapterId: input.chapterId,
+          fallbackToCurrentChapter: true,
+        }) ?? input.chapterId;
+        const baseSourceRefs = rawItem.sourceRefs.length > 0
+          ? rawItem.sourceRefs.map((ref) => ({
+            ...ref,
+            chapterId: ref.chapterId ?? lastTouchedChapterId,
+            chapterOrder: ref.chapterOrder ?? input.chapterOrder,
+          }))
+          : (previousMapped?.sourceRefs.length
+            ? previousMapped.sourceRefs
+            : [{
+              kind: "chapter_payoff_ref" as const,
+              refId: null,
+              refLabel: `第${input.chapterOrder}章《${input.chapterTitle}》`,
+              chapterId: input.chapterId,
+              chapterOrder: input.chapterOrder,
+              volumeId: null,
+              volumeSortOrder: null,
+            }]);
+        const sourceRefs = mergePreservedBookContractSourceRefs(baseSourceRefs, previousMapped?.sourceRefs ?? [], bookContractPayoffs);
+        const effectiveWindow = resolveEffectivePayoffWindow({
+          targetStartChapterOrder: rawItem.targetStartChapterOrder,
+          targetEndChapterOrder: rawItem.targetEndChapterOrder,
+          sourceRefs,
+          bookContractPayoffs,
+          previous,
+        });
+        const item = applyDeterministicOverdueStatus(
+          sanitizePayoffLedgerSyncItem({
+            ...rawItem,
+            targetStartChapterOrder: effectiveWindow.targetStartChapterOrder,
+            targetEndChapterOrder: effectiveWindow.targetEndChapterOrder,
+          }),
+          input.chapterOrder,
+        );
         const setupChapterId = this.resolveChapterReference({
           value: item.setupChapterId ?? item.setupChapterOrder ?? item.firstSeenChapterOrder,
           chapters: input.chapters,
@@ -946,27 +993,6 @@ export class ChapterArtifactDeltaService {
           currentChapterId: input.chapterId,
           fallbackToCurrentChapter: item.currentStatus === "paid_off",
         }) ?? previous?.payoffChapterId ?? null;
-        const lastTouchedChapterId = this.resolveChapterReference({
-          value: item.lastTouchedChapterOrder,
-          chapters: input.chapters,
-          currentChapterId: input.chapterId,
-          fallbackToCurrentChapter: true,
-        }) ?? input.chapterId;
-        const sourceRefs = item.sourceRefs.length > 0
-          ? item.sourceRefs.map((ref) => ({
-            ...ref,
-            chapterId: ref.chapterId ?? lastTouchedChapterId,
-            chapterOrder: ref.chapterOrder ?? input.chapterOrder,
-          }))
-          : [{
-            kind: "chapter_payoff_ref" as const,
-            refId: null,
-            refLabel: `第${input.chapterOrder}章《${input.chapterTitle}》`,
-            chapterId: input.chapterId,
-            chapterOrder: input.chapterOrder,
-            volumeId: null,
-            volumeSortOrder: null,
-          }];
         const evidence = item.evidence.length > 0
           ? item.evidence.map((evidenceItem) => ({
             ...evidenceItem,

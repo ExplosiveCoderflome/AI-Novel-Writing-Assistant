@@ -9,6 +9,7 @@ import type {
 } from "@ai-novel/shared/types/worldWizard";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { worldPropertyOptionsPrompt } from "../../prompting/prompts/world/world.prompts";
+import { getWorldGenerationTimeoutMs } from "../settings/worldGeneration/timeoutSettings";
 
 interface GenerateWorldPropertyOptionsInput {
   provider?: LLMProvider;
@@ -191,6 +192,7 @@ export async function generateWorldPropertyOptions(
 ): Promise<WorldPropertyOption[]> {
   const refinementLevel = input.refinementLevel ?? "standard";
   const optionsCount = clampOptionsCount(input.optionsCount ?? resolveDefaultCount(refinementLevel));
+  const timeoutMs = await getWorldGenerationTimeoutMs();
 
   for (const retryStrict of [false, true]) {
     const result = await runStructuredPrompt({
@@ -219,6 +221,7 @@ export async function generateWorldPropertyOptions(
         provider: input.provider ?? "deepseek",
         model: input.model,
         temperature: retryStrict ? 0.25 : 0.4,
+        timeoutMs,
       },
     });
     const options = normalizeOptions((result.output as { options?: unknown[] }).options ?? [], optionsCount);

@@ -186,6 +186,9 @@ const tests = [
   "tests/chapterTitlePolish.test.js",
   "tests/volumeChapterListChunking.test.js",
   "tests/volumeChapterTitleDiversity.test.js",
+  "tests/contextReservedBudgetAndContinuity.test.js",
+  "tests/llmInvokeTimeout.test.js",
+  "tests/payoffLedgerShared.test.js",
   "tests/prismaMigrationCompleteness.test.js",
 ];
 

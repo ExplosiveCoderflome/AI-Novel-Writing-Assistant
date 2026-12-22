@@ -307,6 +307,10 @@ const baseContextPolicy = {
   maxTokensBudget: NOVEL_PROMPT_BUDGETS.volumeChapterDetail,
   requiredGroups: ["book_contract", "target_volume", "chapter_neighbors", "chapter_detail_draft"],
   preferredGroups: ["adaptation_carryover", "recent_execution_contracts", "macro_constraints", "target_beat_sheet", "volume_window"],
+  reservedGroupBudgets: {
+    recent_execution_contracts: 1800,
+    target_beat_sheet: 600,
+  },
   dropOrder: ["volume_window"],
 };
 

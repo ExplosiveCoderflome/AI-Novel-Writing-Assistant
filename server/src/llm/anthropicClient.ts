@@ -2,6 +2,7 @@ import {applyCacheRequestPolicy,getPromptCacheBoundary,resolveCacheCapability} f
 import { IterableReadableStream } from "@langchain/core/utils/stream";
 import { modelFetch } from "../services/settings/modelProxy";
 import { DEFAULT_MODEL_OUTPUT_TOKENS } from "@ai-novel/shared/types/llm";
+import { resolveDefaultLlmRequestTimeoutMs } from "./invokeTimeout";
 import {
   AIMessage,
   AIMessageChunk,
@@ -159,11 +160,14 @@ export function createAnthropicLLM(options: AnthropicLLMOptions): {
       controller.abort(signal?.reason);
       cleanup();
     };
-    const timeout = options.timeoutMs
+    const effectiveTimeoutMs = stream
+      ? options.timeoutMs
+      : resolveDefaultLlmRequestTimeoutMs(options.timeoutMs);
+    const timeout = effectiveTimeoutMs
       ? setTimeout(() => {
         controller.abort(new Error("Anthropic request timed out."));
         cleanup();
-      }, options.timeoutMs)
+      }, effectiveTimeoutMs)
       : null;
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) onAbort();

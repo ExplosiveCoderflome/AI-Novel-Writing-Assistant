@@ -6,7 +6,7 @@ export default {
   "noLongerActive": "No longer active",
   "overdue": "Overdue",
   "unknown": "Unknown",
-  "noLimit": "No limit",
+  "noLimit": "No payoff window set",
   "wholeBook": "Whole book",
   "volume": "Volume",
   "chapter": "Chapter",

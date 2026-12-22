@@ -367,12 +367,17 @@ export function createVolumeChapterListPrompt(
       preferredGroups: [
         "adaptation_carryover",
         "macro_constraints",
-        "beat_context_window",
         "previous_beat_chapters",
+        "beat_context_window",
         "preserved_beat_chapters",
         "adjacent_volumes",
         "soft_future_summary",
       ],
+      reservedGroupBudgets: {
+        previous_beat_chapters: 2400,
+        beat_context_window: 600,
+        preserved_beat_chapters: 800,
+      },
       dropOrder: ["soft_future_summary"],
     },
 
@@ -540,6 +545,7 @@ export function createVolumeChapterListPrompt(
           "八、beat 承接要求",
           "1. 本次只覆盖当前目标 beat，不得为相邻 beats 生成章节。",
           "2. 开头章节要承接前序已生成章节状态，不能把已经发生的推进重新起一遍。",
+          "2a. 严格遵守跨章事实一致性：必须核对前序章节摘要中已确立的人物会面、行踪、存活状态、物品交付与时间线，禁止后续章节推翻前文已发生事实（例如前章已找到并当面交接的人物，后章不得写成查无此人、早已搬离或重新寻找）。",
           "3. 中段章节要围绕当前 beat 的核心矛盾持续加压、试探、转折或兑现。",
           withSchedule ? "4. 全书终章完成结局合同，其余节奏段留下阅读牵引但不得偷跑下一 beat。" : isBookFinale
             ? "4. 全书终章必须完成结局合同，不再要求下一阶段牵引。"

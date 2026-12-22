@@ -66,6 +66,13 @@ function buildFacetWhere(facets?: RagChunkFacets) {
   };
 }
 
+export interface RagContextBlockResult {
+  text: string;
+  status: "disabled" | "injected" | "empty" | "degraded_error";
+  hitCount: number;
+  vectorError?: string;
+}
+
 export class HybridRetrievalService {
   constructor(
     private readonly embeddingService: EmbeddingService,
@@ -185,7 +192,11 @@ export class HybridRetrievalService {
     }));
   }
 
-  private async vectorSearch(query: string, options: SearchScopeOptions): Promise<RetrievedChunk[]> {
+  private async vectorSearch(
+    query: string,
+    options: SearchScopeOptions,
+    onError?: (error: unknown) => void,
+  ): Promise<RetrievedChunk[]> {
     try {
       const embedding = await this.embeddingService.embedTexts([query]);
       const queryVector = embedding.vectors[0];
@@ -216,7 +227,15 @@ export class HybridRetrievalService {
         source: "vector" as const,
         retrievalSource: "vector" as const,
       }));
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn("[rag] vectorSearch failed, falling back to keyword search", {
+        novelId: options.novelId,
+        worldId: options.worldId,
+        ownerTypes: options.ownerTypes,
+        error: message,
+      });
+      onError?.(error);
       return [] as RetrievedChunk[];
     }
   }
@@ -225,7 +244,11 @@ export class HybridRetrievalService {
     return scopedRagRetrieve(query, options, () => this.retrieveCurrent(query, options));
   }
 
-  private async retrieveCurrent(query: string, options: RagSearchOptions): Promise<RetrievedChunk[]> {
+  private async retrieveCurrent(
+    query: string,
+    options: RagSearchOptions,
+    diagnostics?: { vectorErrors: string[] },
+  ): Promise<RetrievedChunk[]> {
     if (!ragConfig.enabled) {
       return [];
     }
@@ -308,15 +331,22 @@ export class HybridRetrievalService {
         });
         return rows;
       };
+      const recordVectorError = (error: unknown) => {
+        if (!diagnostics) return;
+        const message = error instanceof Error ? error.message : String(error);
+        if (message && !diagnostics.vectorErrors.includes(message)) {
+          diagnostics.vectorErrors.push(message);
+        }
+      };
       const [
         baseVectorRows,
         baseKeywordRows,
         knowledgeVectorRows,
         knowledgeKeywordRows,
       ] = await Promise.all([
-        scopes.baseScope ? traceSearch("vector", () => this.vectorSearch(normalizedQuery, scopes.baseScope!)) : Promise.resolve([] as RetrievedChunk[]),
+        scopes.baseScope ? traceSearch("vector", () => this.vectorSearch(normalizedQuery, scopes.baseScope!, recordVectorError)) : Promise.resolve([] as RetrievedChunk[]),
         scopes.baseScope ? traceSearch("keyword", () => this.keywordSearch(normalizedQuery, scopes.baseScope!)) : Promise.resolve([] as RetrievedChunk[]),
-        scopes.knowledgeScope ? traceSearch("vector", () => this.vectorSearch(normalizedQuery, scopes.knowledgeScope!)) : Promise.resolve([] as RetrievedChunk[]),
+        scopes.knowledgeScope ? traceSearch("vector", () => this.vectorSearch(normalizedQuery, scopes.knowledgeScope!, recordVectorError)) : Promise.resolve([] as RetrievedChunk[]),
         scopes.knowledgeScope ? traceSearch("keyword", () => this.keywordSearch(normalizedQuery, scopes.knowledgeScope!)) : Promise.resolve([] as RetrievedChunk[]),
       ]);
       const fusionStartedAt = Date.now();
@@ -415,12 +445,22 @@ export class HybridRetrievalService {
     });
   }
 
-  async buildContextBlock(query: string, options: RagSearchOptions = {}): Promise<string> {
-    const rows = await this.retrieve(query, options);
-    if (rows.length === 0) {
-      return "";
+  async buildContextBlockWithStatus(query: string, options: RagSearchOptions = {}): Promise<RagContextBlockResult> {
+    if (!ragConfig.enabled) {
+      return { text: "", status: "disabled", hitCount: 0 };
     }
-    return rows
+    const diagnostics = { vectorErrors: [] as string[] };
+    const rows = await scopedRagRetrieve(query, options, () => this.retrieveCurrent(query, options, diagnostics));
+    const vectorError = diagnostics.vectorErrors.length > 0 ? diagnostics.vectorErrors.join("；") : undefined;
+    if (rows.length === 0) {
+      return {
+        text: "",
+        status: vectorError ? "degraded_error" : "empty",
+        hitCount: 0,
+        ...(vectorError ? { vectorError } : {}),
+      };
+    }
+    const text = rows
       .map((item, index) => {
         const sourceLabel = item.source === "reranked" ? "reranked" : item.source === "vector" ? "vector" : "keyword";
         const title = item.title?.trim() ? ` | ${item.title.trim()}` : "";
@@ -428,5 +468,16 @@ export class HybridRetrievalService {
         return `[RAG-${index + 1}] (${sourceLabel}) ${item.ownerType}:${item.ownerId}${title}\n${contextPrefix}${compactSnippet(item.chunkText)}`;
       })
       .join("\n\n");
+    return {
+      text,
+      status: "injected",
+      hitCount: rows.length,
+      ...(vectorError ? { vectorError } : {}),
+    };
+  }
+
+  async buildContextBlock(query: string, options: RagSearchOptions = {}): Promise<string> {
+    const result = await this.buildContextBlockWithStatus(query, options);
+    return result.text;
   }
 }
