@@ -525,3 +525,57 @@ test("normalizeAssessment keeps all 4 untagged story directives (even critical a
   assert.equal(instructions.includes("增加一句寒暄"), true);
   assert.equal(assessment.repairDirectives.some((d) => d.issueCode === "length_over_hard_max"), true);
 });
+
+test("chapterAcceptanceModelSchema tolerates null/blank repairDirective issueCode and strips reserved adaptation leak code case-insensitively (#509 review)", () => {
+  const basePayload = {
+    status: "repairable",
+    styleReview: null,
+    score: { coherence: 75, pacing: 78, repetition: 82, engagement: 79, voice: 80, overall: 78 },
+    summary: "存在局部问题需修复。",
+    blockingIssues: [{
+      severity: "high",
+      category: "continuity",
+      code: "timeline_conflict",
+      evidence: "上一章刚入夜，本章突然正午。",
+      fixSuggestion: "修正时间衔接。",
+    }],
+    repairDirectives: [
+      { mode: "patch", target: "continuity", instruction: "修正时间衔接。", issueCode: null },
+      { mode: "patch", target: "plot", instruction: "补齐过渡句。", issueCode: "   " },
+      { mode: "patch", target: "character", instruction: "保留专名限制。", issueCode: " adaptation_source_proper_noun_leak " },
+      { mode: "patch", target: "continuity", instruction: "对齐人物称呼。", issueCode: " timeline_conflict " },
+    ],
+    missingObligations: [],
+    repairability: "patchable_obligation_gap",
+    decisionReason: "可局部修补。",
+    riskTags: [],
+    assetSyncRecommendation: { priority: "normal", reason: "sync", requiresFullPayoffReconcile: false },
+    continuePolicy: "repair_once",
+  };
+
+  const parsed = chapterAcceptanceAssessmentPrompt.outputSchema.parse(basePayload);
+  assert.equal(parsed.repairDirectives[0].issueCode, undefined);
+  assert.equal(parsed.repairDirectives[1].issueCode, undefined);
+  assert.equal(parsed.repairDirectives[2].issueCode, undefined);
+  assert.equal(parsed.repairDirectives[3].issueCode, "timeline_conflict");
+});
+
+test("normalizeAssessment drops contradictory under-length directive when content exceeds hard max so hard-length compression slot is preserved (#509 review)", () => {
+  const assessment = normalizeAssessment(createAssessment({
+    status: "repairable",
+    continuePolicy: "repair_once",
+    repairability: "patchable_obligation_gap",
+    blockingIssues: [
+      { severity: "critical", category: "continuity", code: "timeline_conflict", evidence: "时间线矛盾。", fixSuggestion: "修正时间线。" },
+    ],
+    repairDirectives: [
+      { mode: "patch", target: "plot", issueCode: "length_under_soft_min", instruction: "错误的扩写指令" },
+      { mode: "patch", target: "continuity", issueCode: "timeline_conflict", instruction: "修正时间线。" },
+    ],
+    riskTags: ["timeline_conflict"],
+  }), "字".repeat(2700), 2000);
+
+  assert.equal(assessment.repairDirectives.some((d) => d.issueCode === "length_under_soft_min"), false);
+  assert.equal(assessment.repairDirectives.some((d) => d.issueCode === "length_over_hard_max"), true);
+  assert.equal(assessment.repairDirectives.some((d) => d.issueCode === "timeline_conflict"), true);
+});

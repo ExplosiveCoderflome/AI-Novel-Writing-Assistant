@@ -513,3 +513,45 @@ test("PayoffLedgerSyncService resolves chapter order from latest written chapter
     prisma.chapter.findMany = originalFindMany;
   }
 });
+
+test("PayoffLedgerSyncService heals historically overdue rows when novel has zero written chapters (#509 review)", async () => {
+  const originalChapterFindMany = prisma.chapter.findMany;
+  const originalLedgerFindMany = prisma.payoffLedgerItem.findMany;
+  const now = new Date("2026-12-22T00:00:00.000Z");
+  prisma.chapter.findMany = async () => [];
+  prisma.payoffLedgerItem.findMany = async () => [{
+    id: "row-premature",
+    novelId: "novel-unwritten",
+    ledgerKey: "book_contract_ch3",
+    title: "第三章阶段回报",
+    summary: "第三章兑现第一次反压",
+    scopeType: "book",
+    currentStatus: "overdue",
+    targetStartChapterOrder: 1,
+    targetEndChapterOrder: 3,
+    firstSeenChapterOrder: null,
+    lastTouchedChapterOrder: null,
+    lastTouchedChapterId: null,
+    setupChapterId: null,
+    payoffChapterId: null,
+    lastSnapshotId: null,
+    sourceRefsJson: "[]",
+    evidenceJson: "[]",
+    riskSignalsJson: "[]",
+    statusReason: "历史错误写入的逾期状态",
+    confidence: 0.9,
+    createdAt: now,
+    updatedAt: now,
+  }];
+  try {
+    const service = new PayoffLedgerSyncService(async () => null);
+    const response = await service.getPayoffLedger("novel-unwritten", { syncIfMissing: false });
+    assert.equal(response.summary.overdueCount, 0);
+    assert.equal(response.summary.pendingCount, 1);
+    assert.equal(response.items[0].currentStatus, "pending_payoff");
+    assert.match(response.items[0].statusReason ?? "", /尚未写出正文/);
+  } finally {
+    prisma.chapter.findMany = originalChapterFindMany;
+    prisma.payoffLedgerItem.findMany = originalLedgerFindMany;
+  }
+});

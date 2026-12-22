@@ -34,6 +34,7 @@ test("NovelWorkspace blocks chapter jump when inline draft cannot be saved to lo
 
   const leaveGuardRef = { current: null };
   let triggerOpenChapter;
+  let triggerReplanTarget;
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -44,7 +45,9 @@ test("NovelWorkspace blocks chapter jump when inline draft cannot be saved to lo
 
   function Host() {
     const [openChapterRequest, setOpenChapterRequest] = useState(null);
+    const [replanTarget, setReplanTarget] = useState(undefined);
     triggerOpenChapter = (chapterId) => setOpenChapterRequest({ chapterId, nonce: Date.now() });
+    triggerReplanTarget = (target) => setReplanTarget(target);
     return createElement(
       QueryClientProvider,
       { client: queryClient },
@@ -53,6 +56,7 @@ test("NovelWorkspace blocks chapter jump when inline draft cannot be saved to lo
         initialChapterId: "ch-1",
         leaveGuardRef,
         openChapterRequest,
+        replanTarget,
       }),
     );
   }
@@ -100,6 +104,7 @@ test("NovelWorkspace blocks chapter jump when inline draft cannot be saved to lo
     });
     assert.equal(allowLeave, false, "leaveGuardRef must reject leaving when localStorage save fails");
     await act(async () => { triggerOpenChapter("ch-2"); });
+    await act(async () => { triggerReplanTarget({ chapterId: "ch-2", planId: null }); });
 
     // Chapter 1 editor and unsaved prose must remain intact (not destroyed!)
     const remainingTextarea = document.querySelector("#inline-chapter-body");
@@ -130,6 +135,8 @@ test("DirectorStart disables launch submission while world template import is pe
   components.useLLMStore.setState({ provider: "openai", model: "gpt-test", temperature: 0.4 });
 
   let resolveImport;
+  let markImportStarted;
+  const importStarted = new Promise((resolve) => { markImportStarted = resolve; });
   let capturedCommandPayload = null;
   const originalAdapter = components.apiClient.defaults.adapter;
   components.apiClient.defaults.adapter = async (config) => {
@@ -143,7 +150,10 @@ test("DirectorStart disables launch submission while world template import is pe
       };
     }
     if (config.url?.includes("/novel-world/import")) {
-      await new Promise((resolve) => { resolveImport = resolve; });
+      await new Promise((resolve) => {
+        resolveImport = resolve;
+        markImportStarted?.();
+      });
       return {
         config,
         status: 200,
@@ -229,7 +239,14 @@ test("DirectorStart disables launch submission while world template import is pe
     // Click import (stays pending until resolveImport is called)
     const importBtn = [...document.querySelectorAll("button")].find((el) => el.textContent?.trim() === "导入为本书世界");
     assert.ok(importBtn);
-    await act(async () => { importBtn.click(); });
+    await act(async () => {
+      importBtn.click();
+      await Promise.race([
+        importStarted,
+        new Promise((resolve) => setTimeout(resolve, 200)),
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
 
     const submitBtn = document.querySelector("#director-start > button");
     assert.ok(submitBtn, "director start submit button should render");
@@ -247,6 +264,7 @@ test("DirectorStart disables launch submission while world template import is pe
     });
     assert.equal(capturedCommandPayload?.launchInput?.worldMode, "reuse");
   } finally {
+    resolveImport?.();
     components.apiClient.defaults.adapter = originalAdapter;
     await act(async () => root.unmount());
     queryClient.clear();

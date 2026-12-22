@@ -416,17 +416,24 @@ export class PayoffLedgerSyncService {
       }
     }
     const effectiveChapterOrder = await this.resolveEffectiveChapterOrderForRead(novelId, options.chapterOrder);
-    return {...buildPayoffLedgerResponse(rows.map(mapPayoffLedgerRow), effectiveChapterOrder), ...(outline ? {plans: outline.plans} : {})};
+    return {...buildPayoffLedgerResponse(rows.map(mapPayoffLedgerRow), effectiveChapterOrder ?? 0), ...(outline ? {plans: outline.plans} : {})};
   }
 
   async syncLedger(novelId: string, options: PayoffLedgerSyncOptions = {}): Promise<PayoffLedgerResponse> {
     const existingRows = await this.loadLedgerRows(novelId);
+    let resolvedProgressChapterOrder: number | null = (
+      typeof options.chapterOrder === "number" && Number.isFinite(options.chapterOrder)
+        ? options.chapterOrder
+        : null
+    );
     try {
       const { promptInput: basePromptInput, chapterOrder, latestSnapshotId } = await this.buildSyncPromptInput(novelId, options);
+      const progressChapterOrder = chapterOrder ?? 0;
+      resolvedProgressChapterOrder = progressChapterOrder;
       const outline = await this.readOutlinePlans(novelId);
       const promptInput = {...basePromptInput, ...(outline ? {outlinePlans: outline.plans, writtenChapterEvidence: [] as Array<{id: string; order: number; content: string | null}>} : {})};
       const writtenChapters = outline ? await prisma.chapter.findMany({where: {novelId, content: {not: ""}}, select: {id: true, order: true, content: true}}) : [];
-      if (outline && !writtenChapters.some(c => c.content?.trim())) return {...buildPayoffLedgerResponse(existingRows.map(mapPayoffLedgerRow), chapterOrder), plans: outline.plans};
+      if (outline && !writtenChapters.some(c => c.content?.trim())) return {...buildPayoffLedgerResponse(existingRows.map(mapPayoffLedgerRow), progressChapterOrder), plans: outline.plans};
       if (outline) promptInput.writtenChapterEvidence = writtenChapters.filter(c => chapterOrder == null || c.order <= chapterOrder).sort((a,b) => b.order-a.order).slice(0,2);
       const result = await runStructuredPrompt({
         asset: outline ? outlinePayoffLedgerSyncPrompt : payoffLedgerSyncPrompt,
@@ -466,7 +473,7 @@ export class PayoffLedgerSyncService {
             targetStartChapterOrder: effectiveWindow.targetStartChapterOrder,
             targetEndChapterOrder: effectiveWindow.targetEndChapterOrder,
           }),
-          chapterOrder,
+          progressChapterOrder,
         );
         resolvedItemsByKey.set(ledgerKey, {
           ...sanitizedItem,
@@ -612,7 +619,7 @@ export class PayoffLedgerSyncService {
             currentStatus: row.currentStatus as PayoffLedgerStatus,
             targetEndChapterOrder: row.targetEndChapterOrder,
             statusReason: row.statusReason,
-          }, chapterOrder);
+          }, progressChapterOrder);
           await tx.payoffLedgerItem.update({
             where: { id: row.id },
             data: {
@@ -631,8 +638,8 @@ export class PayoffLedgerSyncService {
 
       const rows = await this.loadLedgerRows(novelId);
       const items = rows.map(mapPayoffLedgerRow);
-      await this.syncLedgerOpenConflicts(novelId, items, chapterOrder);
-      return {...buildPayoffLedgerResponse(items, chapterOrder), ...(outline ? {plans: (await readOutlinePayoffPlans(prisma, novelId))!.plans} : {})};
+      await this.syncLedgerOpenConflicts(novelId, items, progressChapterOrder);
+      return {...buildPayoffLedgerResponse(items, progressChapterOrder), ...(outline ? {plans: (await readOutlinePayoffPlans(prisma, novelId))!.plans} : {})};
     } catch (error) {
       console.warn("[payoff-ledger.sync] rejected", {novelId, code: error && typeof error === "object" && "code" in error ? error.code : "PAYOFF_SYNC_FAILED", errorName: error instanceof Error ? error.name : "unknown"});
       if (existingRows.length > 0) {
@@ -650,7 +657,10 @@ export class PayoffLedgerSyncService {
             });
           }
         }).catch(() => null);
-        return buildPayoffLedgerResponse(existingRows.map(mapPayoffLedgerRow), options.chapterOrder);
+        const fallbackChapterOrder = resolvedProgressChapterOrder
+          ?? await this.resolveEffectiveChapterOrderForRead(novelId, options.chapterOrder).catch(() => null)
+          ?? 0;
+        return buildPayoffLedgerResponse(existingRows.map(mapPayoffLedgerRow), fallbackChapterOrder);
       }
       throw error;
     }

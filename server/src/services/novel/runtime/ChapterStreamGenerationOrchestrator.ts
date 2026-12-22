@@ -118,7 +118,12 @@ export class ChapterStreamGenerationOrchestrator {
       () => this.markRecoverableWriterFailure(chapterId, error, stage, hasPersistedUsableDraft),
     );
 
-    await this.markChapterStatus(chapterId, "generating");
+    try {
+      await this.markChapterStatus(chapterId, "generating");
+    } catch (error) {
+      releaseAttemptIfCurrent();
+      throw error;
+    }
 
     let traceRunId: string | null = null;
     try {
@@ -178,6 +183,7 @@ export class ChapterStreamGenerationOrchestrator {
             throw createSupersededGenerationError();
           }
         };
+        let terminalStatusCommitted = false;
         try {
           await assertExecutionOwnership();
           const runStatusId = traceRunId ?? `chapter-runtime:${chapterId}`;
@@ -225,6 +231,10 @@ export class ChapterStreamGenerationOrchestrator {
             startMs,
             deferArtifactBackgroundSync: true,
             assertExecutionOwnership,
+            onTerminalStatusCommitted: () => {
+              terminalStatusCommitted = true;
+              statusSettled = true;
+            },
           });
           await assertExecutionOwnership();
           statusSettled = true;
@@ -246,6 +256,13 @@ export class ChapterStreamGenerationOrchestrator {
               : [],
           };
         } catch (error) {
+          if (terminalStatusCommitted) {
+            releaseAttemptIfCurrent();
+            if (effectiveSignal?.aborted) {
+              return;
+            }
+            throw error;
+          }
           if (effectiveSignal?.aborted) {
             await recoverAbortedOnce();
             return;
@@ -266,16 +283,11 @@ export class ChapterStreamGenerationOrchestrator {
     return {
       [Symbol.asyncIterator]() {
         const inner = stream[Symbol.asyncIterator]();
-        let completed = false;
         let returning = false;
         return {
           async next() {
             try {
-              const step = await inner.next();
-              if (step.done) {
-                completed = true;
-              }
-              return step;
+              return await inner.next();
             } catch (error) {
               if (returning || requestSignal?.aborted) {
                 await recoverAbortedOnce();
@@ -290,9 +302,7 @@ export class ChapterStreamGenerationOrchestrator {
             try {
               await inner.return?.(value);
             } finally {
-              if (!completed) {
-                await recoverAbortedOnce();
-              }
+              await recoverAbortedOnce();
             }
             return { done: true as const, value };
           },

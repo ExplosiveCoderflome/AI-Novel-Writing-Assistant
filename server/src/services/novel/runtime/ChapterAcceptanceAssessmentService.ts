@@ -192,17 +192,20 @@ function prioritizeRepairDirectives(
       mandatoryLengthByCode.set(code, true);
     }
   }
-  const hasMandatoryLengthIssue = issues.some((issue) => isMandatoryLengthIssue(issue));
+  const hasMandatoryOverLength = issues.some((issue) => isMandatoryLengthIssue(issue) && isOverLengthIssue(issue));
+  const hasMandatoryUnderLength = issues.some((issue) => isMandatoryLengthIssue(issue) && isUnderLengthIssue(issue));
 
   const scored = directives.map((directive, index) => {
     const lengthDir = isLengthDirective(directive);
     const normalizedCode = normalizeIssueCode(directive.issueCode);
     const matchedRank = normalizedCode ? severityByCode.get(normalizedCode) : undefined;
+    const matchesMandatoryDirection = (isOverLengthDirective(directive) && hasMandatoryOverLength)
+      || (isUnderLengthDirective(directive) && hasMandatoryUnderLength);
+    const mandatoryLength = lengthDir
+      && Boolean((normalizedCode && mandatoryLengthByCode.get(normalizedCode)) || matchesMandatoryDirection);
     const severityRank = matchedRank !== undefined
       ? matchedRank
-      : (lengthDir && hasMandatoryLengthIssue ? 1 : 2);
-    const mandatoryLength = lengthDir
-      && Boolean((normalizedCode && mandatoryLengthByCode.get(normalizedCode)) || hasMandatoryLengthIssue);
+      : (mandatoryLength ? 1 : 2);
     return {
       directive,
       index,
@@ -323,10 +326,10 @@ function reconcileLengthAssessment(
           ...nonOverIssues,
         ];
       }
-      // Only upgrade/deduplicate directives explicitly tagged with an over-length issueCode;
-      // never rewrite untagged plot directives that merely mention words like "篇幅".
+      // Only upgrade/deduplicate directives explicitly tagged with a length issueCode;
+      // drop contradictory under-length directives while never touching untagged plot directives.
       const existingOverDirectives = repairDirectives.filter((directive) => isOverLengthDirective(directive));
-      const nonOverDirectives = repairDirectives.filter((directive) => !isOverLengthDirective(directive));
+      const nonLengthDirectives = repairDirectives.filter((directive) => !isLengthDirective(directive));
       const existingHardPatch = existingOverDirectives.find(
         (directive) => directive.mode === "patch" && normalizeIssueCode(directive.issueCode) === "length_over_hard_max",
       );
@@ -342,7 +345,7 @@ function reconcileLengthAssessment(
             issueCode: "length_over_hard_max",
             instruction: hardDirectiveInstruction,
           };
-      repairDirectives = [canonicalHardDirective, ...nonOverDirectives];
+      repairDirectives = [canonicalHardDirective, ...nonLengthDirectives];
       riskTags = riskTags.filter((tag) => normalizeIssueCode(tag) !== "length_over_soft_max");
       if (!riskTags.includes("length_over_hard_max")) {
         riskTags = [...riskTags, "length_over_hard_max"];
@@ -379,7 +382,7 @@ function reconcileLengthAssessment(
       }
       repairDirectives = hadOnlyOverLengthIssues && (output.missingObligations ?? []).length === 0
         ? []
-        : repairDirectives.filter((directive) => !isOverLengthDirective(directive));
+        : repairDirectives.filter((directive) => !isLengthDirective(directive));
       if (
         (repairability === "patchable_obligation_gap" || repairability === "rewrite_needed")
         && !blockingIssues.some((issue) => issue.severity !== "low")
@@ -424,6 +427,7 @@ function reconcileLengthAssessment(
         ];
       }
       if (severelyShort) {
+        repairDirectives = repairDirectives.filter((directive) => !isOverLengthDirective(directive));
         if (!repairDirectives.some((directive) => isUnderLengthDirective(directive))) {
           repairDirectives = [
             {
@@ -441,7 +445,7 @@ function reconcileLengthAssessment(
       } else {
         repairDirectives = hadOnlyUnderLengthIssues && (output.missingObligations ?? []).length === 0
           ? []
-          : repairDirectives.filter((directive) => !isUnderLengthDirective(directive));
+          : repairDirectives.filter((directive) => !isLengthDirective(directive));
         if (
           (repairability === "patchable_obligation_gap" || repairability === "rewrite_needed")
           && !blockingIssues.some((issue) => issue.severity !== "low")

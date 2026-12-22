@@ -1701,3 +1701,207 @@ test("createLlmLiveRetryMessage preserves retry countdown and attempt parameters
     },
   );
 });
+
+test("stream disconnect right after step.done recovers chapter status instead of leaving generating stuck (#509 review)", async () => {
+  const { EventEmitter } = require("node:events");
+  const { ChapterStreamGenerationOrchestrator } = require("../dist/services/novel/runtime/ChapterStreamGenerationOrchestrator.js");
+
+  const statuses = [];
+  let onDoneCalled = false;
+  const res = Object.assign(new EventEmitter(), {
+    writableEnded: false,
+    destroyed: false,
+    closed: false,
+    setHeader() {},
+    flushHeaders() {},
+    write() {},
+    end() { this.writableEnded = true; },
+  });
+  const abortHandle = createResponseAbortController(res);
+
+  const orchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: "c-done-disconnect", order: 1, title: "第一章", content: "", status: "pending_generation" },
+        contextPackage: { chapterWriteContext: {} },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-done-disconnect" },
+    contentFinalizationService: {
+      markChapterStatus: async (_cid, status) => { statuses.push(status); },
+      finalizeChapterContent: async () => {
+        onDoneCalled = true;
+        return { finalContent: "ok", runtimePackage: { audit: { hasBlockingIssues: false } } };
+      },
+    },
+    chapterWritingGraph: {
+      createChapterStream: async () => ({
+        stream: {
+          [Symbol.asyncIterator]() {
+            let emitted = false;
+            return {
+              async next() {
+                if (!emitted) {
+                  emitted = true;
+                  return { done: false, value: { content: "一段正文" } };
+                }
+                // Simulate client closing in the exact window where step.done resolves before onDone starts
+                res.destroyed = true;
+                res.closed = true;
+                res.emit("close");
+                return { done: true, value: undefined };
+              },
+              async return() {
+                return { done: true, value: undefined };
+              },
+            };
+          },
+        },
+        onDone: async () => {
+          onDoneCalled = true;
+          return { finalContent: "一段正文" };
+        },
+      }),
+    },
+  });
+
+  try {
+    const { stream, onDone } = await runWithRequestAbortSignal(abortHandle.signal, () => (
+      orchestrator.createChapterStream("n1", "c-done-disconnect", {})
+    ));
+    await streamToSSE(res, stream, onDone, abortHandle.signal);
+  } finally {
+    abortHandle.dispose();
+  }
+
+  assert.equal(onDoneCalled, false, "onDone must not run after client disconnect");
+  assert.deepEqual(
+    statuses,
+    ["generating", "pending_generation"],
+    "disconnecting right as step.done arrives must still recover status out of generating",
+  );
+});
+
+test("disconnect after needs_repair commit preserves needs_repair and writeAcceptedFacts does not swallow ownership errors (#509 review)", async () => {
+  const { EventEmitter } = require("node:events");
+  const { ChapterStreamGenerationOrchestrator } = require("../dist/services/novel/runtime/ChapterStreamGenerationOrchestrator.js");
+  const { ChapterContentFinalizationService } = require("../dist/services/novel/runtime/ChapterContentFinalizationService.js");
+  const { novelEventBus } = require("../dist/events/publisher.js");
+
+  // Part A: once needs_repair is committed, subsequent client disconnect must NOT overwrite it to pending_review
+  const statuses = [];
+  const res = Object.assign(new EventEmitter(), {
+    writableEnded: false,
+    destroyed: false,
+    closed: false,
+    setHeader() {},
+    flushHeaders() {},
+    write() {},
+    end() { this.writableEnded = true; },
+  });
+  const abortHandle = createResponseAbortController(res);
+
+  const orchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: "c-needs-repair-disconnect", order: 1, title: "第一章", content: "", status: "pending_generation" },
+        contextPackage: { chapterWriteContext: {} },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-needs-repair" },
+    contentFinalizationService: {
+      markChapterStatus: async (_cid, status) => { statuses.push(status); },
+      finalizeChapterContent: async (input) => {
+        statuses.push("needs_repair");
+        input.onTerminalStatusCommitted?.();
+        // Client disconnects right after needs_repair has been persisted
+        res.destroyed = true;
+        res.closed = true;
+        res.emit("close");
+        return { finalContent: input.content, runtimePackage: { audit: { hasBlockingIssues: true } } };
+      },
+    },
+    chapterWritingGraph: {
+      createChapterStream: async () => ({
+        stream: (async function* () { yield { content: "有缺口的草稿正文" }; })(),
+        onDone: async (content) => ({ finalContent: content }),
+      }),
+    },
+  });
+
+  try {
+    const { stream, onDone } = await runWithRequestAbortSignal(abortHandle.signal, () => (
+      orchestrator.createChapterStream("n1", "c-needs-repair-disconnect", {})
+    ));
+    await streamToSSE(res, stream, onDone, abortHandle.signal);
+  } finally {
+    abortHandle.dispose();
+  }
+
+  assert.deepEqual(
+    statuses,
+    ["generating", "needs_repair"],
+    "disconnecting after needs_repair terminal commit must not revert status to pending_review",
+  );
+
+  // Part B: ownership error before writeAcceptedFacts must propagate instead of being swallowed and emitting chapter:finalized
+  let ownershipCalls = 0;
+  let finalizedEmitted = false;
+  const originalEmit = novelEventBus.emit.bind(novelEventBus);
+  novelEventBus.emit = async (event) => {
+    if (event?.type === "chapter:finalized" && event?.payload?.chapterId === "c-fact-ownership") {
+      finalizedEmitted = true;
+    }
+    return originalEmit(event);
+  };
+  try {
+    const finalizer = new ChapterContentFinalizationService({
+      qualityGateService: { runAcceptanceGate: async () => { throw new Error("unused"); } },
+      artifactSyncService: { syncChapterArtifacts: async () => ({ status: "completed", contentHash: "h", completedArtifacts: [] }) },
+      plannerService: {},
+      agentRuntime: { finishChapterGenRun: async () => undefined },
+      timelineFinalizer: { finalizeCurrentContent: async () => ({ checkpointWritten: true }) },
+      lifecycleService: { markChapterStatus: async () => undefined },
+    });
+
+    await assert.rejects(
+      () => finalizer.commitFinalizedChapterContent({
+        novelId: "n1",
+        chapterId: "c-fact-ownership",
+        request: {},
+        contextPackage: { chapter: { order: 1 }, chapterWriteContext: { obligationContract: { mustHitNow: ["义务1"] } } },
+        runId: null,
+        startMs: null,
+        deferTimelineFinalization: true,
+        deferArtifactBackgroundSync: false,
+        evaluation: {
+          finalContent: "正文",
+          needsRepair: false,
+          runtimePackage: { audit: { hasBlockingIssues: false }, obligationCoverage: { status: "satisfied", missing: [], summary: "ok" } },
+        },
+        assertExecutionOwnership: async () => {
+          ownershipCalls += 1;
+          if (ownershipCalls >= 3) {
+            const err = new Error("superseded");
+            err.code = "CHAPTER_STREAM_SUPERSEDED";
+            throw err;
+          }
+        },
+      }),
+      (error) => error?.code === "CHAPTER_STREAM_SUPERSEDED",
+    );
+    assert.equal(finalizedEmitted, false, "superseded commit must not emit chapter:finalized");
+  } finally {
+    novelEventBus.emit = originalEmit;
+  }
+});

@@ -329,7 +329,9 @@ export function applyDeterministicOverdueStatus<
     return {
       ...item,
       currentStatus: "pending_payoff",
-      statusReason: `目标兑现窗口截止第 ${item.targetEndChapterOrder} 章，当前已推进至第 ${chapterOrder} 章，仍处于待兑现阶段。`,
+      statusReason: chapterOrder <= 0
+        ? `目标兑现窗口截止第 ${item.targetEndChapterOrder} 章，当前尚未写出正文，仍处于待兑现阶段。`
+        : `目标兑现窗口截止第 ${item.targetEndChapterOrder} 章，当前已推进至第 ${chapterOrder} 章，仍处于待兑现阶段。`,
     };
   }
   const overdueReason = `目标兑现窗口截止第 ${item.targetEndChapterOrder} 章，当前已推进至第 ${chapterOrder} 章，仍未兑现。`;

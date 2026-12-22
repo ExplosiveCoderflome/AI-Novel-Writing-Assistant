@@ -197,11 +197,37 @@ function normalizeMissingObligation(value: unknown): unknown {
   };
 }
 
+function normalizeOptionalRepairDirectiveIssueCode(
+  value: unknown,
+  options?: { stripReservedAdaptationLeak?: boolean },
+): unknown {
+  if (value == null) {
+    return undefined;
+  }
+  if (typeof value !== "string") {
+    return value;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (
+    options?.stripReservedAdaptationLeak
+    && trimmed.toLowerCase() === ADAPTATION_SOURCE_PROPER_NOUN_LEAK.toLowerCase()
+  ) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 const repairDirectiveSchema = z.object({
   mode: z.preprocess(normalizeRepairMode, z.enum(["patch", "rewrite", "manual"])),
   target: z.preprocess(normalizeRepairTarget, z.enum(["continuity", "character", "plot", "ending", "voice"])),
   instruction: z.string().trim().min(1),
-  issueCode: z.string().trim().min(1).optional(),
+  issueCode: z.preprocess(
+    (value) => normalizeOptionalRepairDirectiveIssueCode(value),
+    z.string().trim().min(1).optional(),
+  ),
 });
 
 const repairDirectiveModelSchema = z.object({
@@ -209,9 +235,9 @@ const repairDirectiveModelSchema = z.object({
   target: z.preprocess(normalizeRepairTarget, z.enum(["continuity", "character", "plot", "ending", "voice"])),
   instruction: z.string().trim().min(1),
   // Keep deterministic adaptation leak code reserved for code-side checks while allowing
-  // all other structured issueCode associations from the model.
+  // all other structured issueCode associations from the model (tolerating null/blank values).
   issueCode: z.preprocess(
-    (value) => (value === ADAPTATION_SOURCE_PROPER_NOUN_LEAK ? undefined : value),
+    (value) => normalizeOptionalRepairDirectiveIssueCode(value, { stripReservedAdaptationLeak: true }),
     z.string().trim().min(1).optional(),
   ),
 });

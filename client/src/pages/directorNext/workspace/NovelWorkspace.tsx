@@ -81,11 +81,6 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
       followSelection: followTarget?.selection ?? null,
     }),
   );
-  useEffect(() => {
-    if (!replanTarget) return;
-    setSelection(replanTarget.planId ? {kind: "plan", id: replanTarget.planId} : {kind: "chapter", id: replanTarget.chapterId});
-    setCharacterId(null);
-  }, [replanTarget?.chapterId, replanTarget?.planId]);
   const chapterLeaveGuardRef = useRef<(() => boolean) | null>(null);
   const registerChapterLeaveGuard = useCallback((guard: (() => boolean) | null) => {
     chapterLeaveGuardRef.current = guard;
@@ -96,6 +91,19 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
   const canLeaveCurrentChapter = useCallback(() => {
     return chapterLeaveGuardRef.current ? chapterLeaveGuardRef.current() : true;
   }, []);
+  useEffect(() => {
+    if (!replanTarget) return;
+    const nextSelection: Selection = replanTarget.planId
+      ? { kind: "plan", id: replanTarget.planId }
+      : { kind: "chapter", id: replanTarget.chapterId };
+    if (selection?.kind === nextSelection.kind && "id" in selection && selection.id === nextSelection.id) {
+      setCharacterId(null);
+      return;
+    }
+    if (!canLeaveCurrentChapter()) return;
+    setSelection(nextSelection);
+    setCharacterId(null);
+  }, [canLeaveCurrentChapter, replanTarget?.chapterId, replanTarget?.planId]);
   useEffect(() => {
     if (!openChapterRequest?.chapterId) return;
     if (selection?.kind === "chapter" && selection.id === openChapterRequest.chapterId) {

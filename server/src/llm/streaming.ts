@@ -187,12 +187,12 @@ export async function streamToSSE(
   effectiveExternalSignal?.addEventListener("abort", markClientClosed, { once: true });
 
   const iterator = stream[Symbol.asyncIterator]();
-  let iteratorDone = false;
+  let iteratorClosed = false;
   const closeIteratorOnce = async () => {
-    if (iteratorDone) {
+    if (iteratorClosed) {
       return;
     }
-    iteratorDone = true;
+    iteratorClosed = true;
     try {
       await iterator.return?.();
     } catch {
@@ -219,7 +219,6 @@ export async function streamToSSE(
         break;
       }
       if (raceResult.step.done) {
-        iteratorDone = true;
         break;
       }
       const text = normalizeChunkContent(raceResult.step.value.content);

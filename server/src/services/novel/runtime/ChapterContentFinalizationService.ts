@@ -50,6 +50,7 @@ export interface FinalizeChapterContentInput {
   scheduleDeferredArtifactBackgroundSync?: boolean;
   deferTerminalCommit?: boolean;
   assertExecutionOwnership?: () => Promise<void>;
+  onTerminalStatusCommitted?: () => void;
 }
 
 export interface FinalizeChapterContentResult {
@@ -75,6 +76,12 @@ export interface CommitFinalizedChapterContentInput {
   evaluation: Pick<FinalizeChapterContentResult, "finalContent" | "runtimePackage" | "needsRepair">
     & Partial<Pick<FinalizeChapterContentResult, "acceptanceResult" | "acceptancePersistenceDeferred">>;
   assertExecutionOwnership?: () => Promise<void>;
+  onTerminalStatusCommitted?: () => void;
+}
+
+function isExecutionOwnershipError(error: unknown): boolean {
+  return error instanceof Error
+    && (error.name === "AbortError" || (error as { code?: string }).code === "CHAPTER_STREAM_SUPERSEDED");
 }
 
 export class ChapterContentFinalizationService {
@@ -227,10 +234,11 @@ export class ChapterContentFinalizationService {
     }
     await input.assertExecutionOwnership?.();
     await this.markChapterStatus(input.chapterId, needsRepair ? "needs_repair" : "pending_review");
+    input.onTerminalStatusCommitted?.();
     if (!needsRepair) {
       // 保证义务账本在下一章 JIT 上下文组装前完成；失败只告警，不阻断定稿返回。
+      await input.assertExecutionOwnership?.();
       try {
-        await input.assertExecutionOwnership?.();
         await this.writeAcceptedFacts(
           input.novelId,
           input.chapterId,
@@ -239,6 +247,9 @@ export class ChapterContentFinalizationService {
           runtimePackage,
         );
       } catch (error) {
+        if (isExecutionOwnershipError(error)) {
+          throw error;
+        }
         console.warn("[chapter-runtime] fact ledger write failed", {
           novelId: input.novelId,
           chapterId: input.chapterId,
