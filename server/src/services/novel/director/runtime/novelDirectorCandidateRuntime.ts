@@ -193,6 +193,9 @@ export class NovelDirectorCandidateRuntime {
     taskId: string,
     directorTaskData: DirectorWorkflowSeedPayload,
   ): DirectorCandidatesRequest | null {
+    const form = directorTaskData.basicForm;
+    const savedScore = form && typeof form === "object" && "resourceReadyScore" in form
+      ? form.resourceReadyScore : undefined;
     const idea = readText(directorTaskData.idea);
     if (!idea) {
       return null;
@@ -304,7 +307,7 @@ export class NovelDirectorCandidateRuntime {
         : undefined,
       resourceReadyScore: typeof directorTaskData.resourceReadyScore === "number"
         ? directorTaskData.resourceReadyScore
-        : undefined,
+        : typeof savedScore === "number" ? savedScore : undefined,
       sourceNovelId: readText(directorTaskData.sourceNovelId),
       sourceKnowledgeDocumentId: readText(directorTaskData.sourceKnowledgeDocumentId),
       continuationBookAnalysisId: readText(directorTaskData.continuationBookAnalysisId),

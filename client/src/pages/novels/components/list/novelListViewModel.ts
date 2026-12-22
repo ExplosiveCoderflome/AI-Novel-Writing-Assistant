@@ -100,9 +100,8 @@ export function formatProgressStatus(status?: ProjectProgressStatus | null): str
 }
 
 export function formatTokenCount(value?: number | null): string {
-  const normalized = typeof value === "number" && Number.isFinite(value)
-    ? Math.max(0, Math.round(value))
-    : 0;
+  if (value == null || !Number.isFinite(value)) return "—";
+  const normalized = Math.max(0, Math.round(value));
   return new Intl.NumberFormat(getLocale()).format(normalized);
 }
 
@@ -239,8 +238,8 @@ export function getProjectAssetRows(novel: NovelListItem): Array<{
     },
     {
       label: uiI18n.t("presentation.resources", {ns: "novelList"}),
-      value: `${novel.resourceReadyScore ?? 0}/100`,
-      tone: (novel.resourceReadyScore ?? 0) >= 60 ? "success" : "warning",
+      value: novel.resourceReadyScore == null ? uiI18n.t("resourceNotAssessed", {ns: "novelList"}) : `${novel.resourceReadyScore}/100`,
+      tone: "neutral",
     },
   ];
 }

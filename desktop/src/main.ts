@@ -3,6 +3,7 @@
 // Additional terms under AGPL-3.0 section 7 apply. See NOTICE.
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, screen, shell } from "electron";
 import fs from "node:fs";
+import { saveNovelExport } from "./runtime/saveNovelExport";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -709,6 +710,8 @@ function registerDesktopIpcHandlers(): void {
     fs.mkdirSync(dir, { recursive: true });
     return shell.openPath(dir);
   });
+  ipcMain.handle("desktop:save-export-file", (_event, input: unknown) =>
+    saveNovelExport(input, app.getPath("downloads"), options => dialog.showSaveDialog(options)));
   ipcMain.handle("desktop:export-data-backup", async () => {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     const suggestedName = `Biz-Novel-Studio-backup-${stamp}.zip`;

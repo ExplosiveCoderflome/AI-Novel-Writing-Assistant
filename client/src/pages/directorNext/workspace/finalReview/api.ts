@@ -1,3 +1,4 @@
+import { saveNovelExport } from "@/lib/novelExport";
 import { apiClient } from "@/api/client";
 import { extractFileName } from "@/api/novel/shared";
 import type {
@@ -25,12 +26,8 @@ export async function approveManuscript(id: string, input: FinalApproval) {
 }
 export async function downloadFinalManuscript(id: string, version: string) {
   const response = await apiClient.get<string>(path(id) + "/exports/" + version, inline);
-  const url = URL.createObjectURL(new Blob([response.data], { type: "text/plain;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = extractFileName(response.headers["content-disposition"], "全书确认稿.txt");
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return saveNovelExport({
+    blob: new Blob([response.data], { type: "text/plain;charset=utf-8" }),
+    fileName: extractFileName(response.headers["content-disposition"], "全书确认稿.txt"),
+  });
 }

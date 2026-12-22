@@ -93,7 +93,7 @@ export function buildAutoDirectorRequestPayload(
     projectStatus: basicForm.projectStatus,
     storylineStatus: basicForm.storylineStatus,
     outlineStatus: basicForm.outlineStatus,
-    resourceReadyScore: basicForm.resourceReadyScore,
+    resourceReadyScore: basicForm.resourceReadyScore ?? undefined,
     sourceNovelId: basicForm.sourceNovelId || undefined,
     sourceKnowledgeDocumentId: basicForm.sourceKnowledgeDocumentId || undefined,
     continuationBookAnalysisId: basicForm.continuationBookAnalysisId || undefined,

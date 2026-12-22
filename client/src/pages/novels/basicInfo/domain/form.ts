@@ -37,7 +37,7 @@ export interface NovelBasicFormState {
   projectStatus: "not_started" | "in_progress" | "completed" | "rework" | "blocked";
   storylineStatus: "not_started" | "in_progress" | "completed" | "rework" | "blocked";
   outlineStatus: "not_started" | "in_progress" | "completed" | "rework" | "blocked";
-  resourceReadyScore: number;
+  resourceReadyScore: number | null;
   continuationSourceType: "novel" | "knowledge_document";
   sourceNovelId: string;
   sourceKnowledgeDocumentId: string;
@@ -84,7 +84,7 @@ export function createDefaultNovelBasicFormState(writingLanguage: WritingLanguag
     projectStatus: "not_started",
     storylineStatus: "not_started",
     outlineStatus: "not_started",
-    resourceReadyScore: 0,
+    resourceReadyScore: null,
     continuationSourceType: "novel",
     sourceNovelId: "",
     sourceKnowledgeDocumentId: "",

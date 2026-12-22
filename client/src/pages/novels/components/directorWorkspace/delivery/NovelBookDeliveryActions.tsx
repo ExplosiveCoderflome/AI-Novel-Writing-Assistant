@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { BookOpen, Download } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { NovelBookCompletion } from "@ai-novel/shared/types/director/bookProgress";
+import { saveNovelExport } from "@/lib/novelExport";
 import { downloadNovelExport } from "@/api/novel";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -25,17 +26,7 @@ export default function NovelBookDeliveryActions({
 }: NovelBookDeliveryActionsProps) {
   useUiTranslation("novelBookDeliveryActions");
   const download = useMutation({
-    mutationFn: () => downloadNovelExport(novelId, "txt", "full", title),
-    onSuccess: ({ blob, fileName }) => {
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = fileName;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
-    },
+    mutationFn: () => downloadNovelExport(novelId, "txt", "full", title).then(saveNovelExport),
     onError: () => toast.error(uiI18n.t("presentation.exportFailedPleaseTryAgainLater", {ns: "novelBookDeliveryActions"})),
   });
   const firstChapterId = completion?.status === "completed" ? completion.firstChapterId : null;

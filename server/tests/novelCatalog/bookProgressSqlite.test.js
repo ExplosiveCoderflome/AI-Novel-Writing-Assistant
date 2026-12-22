@@ -22,6 +22,16 @@ test('catalog separates saved prose and current V2 run from a successful opening
   const control = await prisma.directorNextRunControl.create({data: {runId: 'run', novelId: 'book', status: 'completed'}});
   const read = async () => (await listNovels({page: 1, limit: 12})).items.find(book => book.id === 'book');
   const book = await read();
+  await prisma.llmInvocationUsageRecord.create({data:{
+    id:"ledger-linked-director", novelId:null, workflowTaskId:opening.id,
+    requestProtocol:"chat_completions", status:"succeeded", startedAt:new Date("2026-12-22T01:00:00Z"),
+    finishedAt:new Date("2026-12-22T01:00:01Z"), promptTokens:40, completionTokens:60, totalTokens:100,
+    cacheUsageStatus:"not_reported",
+  }});
+  const total = (await listNovels({page:1,limit:12})).items.find(item=>item.id==="book").tokenUsage;
+  assert.deepEqual({input:total.promptTokens,output:total.completionTokens,total:total.totalTokens,calls:total.llmCallCount},
+    {input:40,output:60,total:100,calls:1}, "usage attached before novelId is established follows its workflowTaskId");
+  assert.equal(total.lastRecordedAt, "2026-12-22T01:00:00.000Z");
   assert.equal(book._count.chapters, 90);
   assert.equal(book.latestAutoDirectorTask, null);
   assert.deepEqual(book.bookProgress, {writtenChapters: 1, targetChapters: 90, director: {runId: 'run', status: 'completed'}});
@@ -56,4 +66,72 @@ test('short-story catalog progress follows saved prose through a failed revision
   await prisma.shortStorySegment.update({where: {id: plan.segments[0].id}, data: {content: ' \n\t'}});
   assert.equal((await read()).bookProgress.shortStoryCompleted, false);
   assert.equal((await read()).bookProgress.writtenWords, 0);
+});
+
+test('literal wildcard searches and completion order are applied before paging', async () => {
+  const data = [
+    {id:'empty', title:'排序 A', description:'原文 10!% 尾', estimatedChapterCount:1},
+    {id:'half', title:'排序 B_1', estimatedChapterCount:2},
+    {id:'done', title:'排序 C', narrativeForm:'short_story', updatedAt:new Date(0)},
+    {id:'partial', title:'排序 D', narrativeForm:'short_story'},
+  ];
+  await prisma.novel.createMany({data});
+  await prisma.chapter.createMany({data:[
+    {novelId:'half', title:'一', order:1, content:'正文'},
+    {novelId:'empty', title:'空', order:1, content:' \n　'},
+  ]});
+  for (const id of ['partial','done']) {
+    await prisma.shortStoryPlan.create({data:{novelId:id, status:id==='done'?'completed':'draft',
+      targetWordCount:4, endingPromise:'结尾', structureJson:'{}',
+      segments:{create:{novelId:id,order:1,targetWordCount:4,content:'字'}}}});
+  }
+  const read = async (args={}) => listNovels({page:1, limit:2, sort:'progress', search:'排序', ...args});
+  for (const [args, expected] of [
+    [{}, ['done','half']], [{page:2},['partial','empty']],
+    [{narrativeForm:'long_novel'},['half','empty']], [{search:'%'},['empty']],
+    [{search:'10!%',sort:'updated'},['empty']], [{search:'_'},['half']], [{search:'%_'},[]],
+  ]) {
+    const result = await read(args);
+    assert.deepEqual(result.items.map(book=>book.id),expected);
+    for (const item of result.items) assert.equal(item.completionRatio, {done:1, half:0.5, partial:0.25, empty:0}[item.id]);
+    assert.equal(result.total,args.search || args.narrativeForm ? expected.length : 4);
+  }
+});
+
+test('catalog and AI usage agree on explicit, linked, duplicate and unreported invocations', async () => {
+  const { NovelInvocationUsageQueryService } = require('../../dist/platform/llm/usage');
+  const novels = [
+    { id: 'ledger-long', title: '台账长篇' },
+    { id: 'ledger-short', title: '台账短篇', narrativeForm: 'short_story' },
+    { id: 'ledger-unknown', title: '台账缺失' },
+  ];
+  await prisma.novel.createMany({ data: novels });
+  const workflow = await prisma.novelWorkflowTask.create({ data: {
+    novelId: novels[0].id, lane: 'manual_create', title: '手动开书',
+  } });
+  const job = await prisma.generationJob.create({ data: {
+    novelId: novels[0].id, startOrder: 1, endOrder: 1,
+  } });
+  const call = { requestProtocol: 'chat_completions', status: 'succeeded', startedAt: new Date(),
+    finishedAt: new Date(), cacheUsageStatus: 'not_reported' };
+  await prisma.llmInvocationUsageRecord.createMany({ data: [
+    { ...call, id: 'both', workflowTaskId: workflow.id, generationJobId: job.id, totalTokens: 12 },
+    { ...call, id: 'job-only', generationJobId: job.id, totalTokens: 15 },
+    { ...call, id: 'direct', novelId: novels[0].id, totalTokens: 20 },
+    { ...call, id: 'short', novelId: novels[1].id, workflowTaskId: workflow.id, totalTokens: 30 },
+    { ...call, id: 'unknown', novelId: novels[2].id },
+  ] });
+  const query = new NovelInvocationUsageQueryService(prisma.llmInvocationUsageRecord, async id => ({
+    novel: novels.find(item => item.id === id), chapters: [],
+    workflowTaskIds: id === novels[0].id ? [workflow.id] : [],
+    generationJobIds: id === novels[0].id ? [job.id] : [],
+  }));
+  const { items } = await listNovels({ page: 1, limit: 12, search: '台账' });
+  assert.equal(items.length, 3);
+  for (const item of items) {
+    const { summary } = await query.getNovelUsage(item.id, {});
+    assert.equal(summary.totalTokens, { 'ledger-long': 47, 'ledger-short': 30, 'ledger-unknown': null }[item.id]);
+    assert.equal(item.tokenUsage?.totalTokens ?? null, summary.totalTokens);
+    if (item.tokenUsage) assert.equal(item.tokenUsage.llmCallCount, summary.recordedCallCount);
+  }
 });

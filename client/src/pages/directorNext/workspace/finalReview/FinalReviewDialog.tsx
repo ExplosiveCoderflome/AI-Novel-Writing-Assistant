@@ -166,9 +166,9 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
         endSession();
         void cache.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
       }
-      await downloadFinalManuscript(novelId, version);
+      return downloadFinalManuscript(novelId, version);
     },
-    onSuccess: onClose,
+    onSuccess: result => { if (result !== "cancelled") onClose(); },
   });
   const busy = download.isPending;
   function close() {

@@ -1,3 +1,5 @@
+import { saveNovelExport } from "@/lib/novelExport";
+import { toast } from "@/components/ui/toast";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { ReactNode } from "react";
@@ -155,7 +157,7 @@ export default function PipelineTab(props: PipelineTabProps) {
     .slice(0, 12);
   const pendingRepairCount = chapterReports.filter((item) => item.chapterId && item.overall < pipelineForm.qualityThreshold).length;
 
-  const exportPipelineReport = () => {
+  const exportPipelineReport = async () => {
     const report = {
       generatedAt: new Date().toISOString(),
       pipelineForm,
@@ -165,12 +167,11 @@ export default function PipelineTab(props: PipelineTabProps) {
       lowScoreThreshold: pipelineForm.qualityThreshold,
     };
     const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `pipeline-report-${Date.now()}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
+    try {
+      await saveNovelExport({ blob, fileName: `pipeline-report-${Date.now()}.json` });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotExportTheNovel", {ns: "novelList"}));
+    }
   };
 
   return (

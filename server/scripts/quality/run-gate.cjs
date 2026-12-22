@@ -103,6 +103,7 @@ const tests = [
   "tests/novelProduction/manualChapterSaveSqlite.test.js",
   "tests/novelProduction/manualChapterSyncSqlite.test.js",
   "tests/novelProduction/manualChapterConsumersSqlite.test.js",
+  "tests/manualOpeningRetrySqlite.test.js",
   "tests/novelCatalog/bookProgressSqlite.test.js",
   "tests/directorNext/application/bookDeliverySqlite.test.js",
   "tests/simpleShelfCurrentDirectorTask.test.js",

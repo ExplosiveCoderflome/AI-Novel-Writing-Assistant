@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld("__AI_NOVEL_DESKTOP__", {
   importLegacyDatabase: (options?: { preferSuggested?: boolean }) =>
     ipcRenderer.invoke("desktop:import-legacy-database", options),
   getDataBackupSnapshot: () => ipcRenderer.invoke("desktop:get-data-backup-snapshot"),
+  saveExportFile: (input: { content: Uint8Array; fileName: string }) => ipcRenderer.invoke("desktop:save-export-file", input),
   exportDataBackup: () => ipcRenderer.invoke("desktop:export-data-backup"),
   importDataBackup: () => ipcRenderer.invoke("desktop:import-data-backup"),
   openDataBackupDirectory: () => ipcRenderer.invoke("desktop:open-data-backup-directory"),

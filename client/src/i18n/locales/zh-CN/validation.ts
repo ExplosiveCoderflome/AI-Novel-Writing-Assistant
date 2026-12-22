@@ -40,6 +40,8 @@ export default {
     sceneTotal: "场景字数有修改，请核对各场景字数之和与章节目标字数。",
   },
   fields: {
+    search: "搜索关键词", penName: "笔名", defaultChapterLength: "每章字数",
+    estimatedChapterCount: "预计章节数", resourceReadyScore: "资源自评",
     writingLanguage: "创作语言",
     chapterPlanEdit: "章节计划", chapters: "章节", edit: "修改", sceneCards: "场景",
     taskSheet: "章节任务", targetWordCount: "目标字数", mustAvoid: "需要避免",

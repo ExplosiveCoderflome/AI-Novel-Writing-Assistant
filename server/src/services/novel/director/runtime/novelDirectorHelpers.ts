@@ -536,7 +536,7 @@ export function buildWorkflowSeedPayload(
     projectStatus: input.projectStatus ?? "not_started",
     storylineStatus: input.storylineStatus ?? "not_started",
     outlineStatus: input.outlineStatus ?? "not_started",
-    resourceReadyScore: input.resourceReadyScore ?? 0,
+    resourceReadyScore: input.resourceReadyScore ?? null,
     sourceNovelId: input.sourceNovelId ?? "",
     sourceKnowledgeDocumentId: input.sourceKnowledgeDocumentId ?? "",
     continuationBookAnalysisId: input.continuationBookAnalysisId ?? "",

@@ -155,9 +155,9 @@ export default function NovelCreate() {
       }
       const task = await bootstrapNovelWorkflow({
         workflowTaskId: taskId, lane: "manual_create", title: basicForm.title, seedPayload: {basicForm},
-      });
+      }, "inline");
       if (!task.data?.id) throw createUiMessageError({ key: "novelSetup:presentation.taskSaveFailed" });
-      return createNovel({...buildNovelCreatePayload(basicForm), manualWorkflowTaskId: task.data.id});
+      return createNovel({...buildNovelCreatePayload(basicForm), manualWorkflowTaskId: task.data.id}, "inline");
     },
     onSuccess: async (response) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.novels.all });
@@ -193,6 +193,7 @@ export default function NovelCreate() {
           </div>
         </div>
         <NovelBasicInfoForm
+          key={restoreWorkflowMutation.data?.data?.id}
           basicForm={basicForm}
           genreOptions={genreOptions}
           storyModeOptions={storyModeOptions}
@@ -202,7 +203,10 @@ export default function NovelCreate() {
           sourceNovelBookAnalysisOptions={sourceNovelBookAnalysisOptions}
           isLoadingSourceNovelBookAnalyses={sourceBookAnalysesQuery.isLoading}
           availableBookAnalysisSections={[...BOOK_ANALYSIS_SECTIONS]}
-          onFormChange={(patch) => setBasicForm((prev) => patchNovelBasicForm(prev, patch))}
+          onFormChange={(patch) => {
+            if (createNovelMutation.isError) createNovelMutation.reset();
+            setBasicForm((prev) => patchNovelBasicForm(prev, patch));
+          }}
           onSubmit={() => createNovelMutation.mutate()}
           isSubmitting={createNovelMutation.isPending}
           submitLabel={t("presentation.createAndOpen")}
@@ -227,6 +231,7 @@ export default function NovelCreate() {
             />
           )}
         />
+        {createNovelMutation.isError && <p role="alert" className="text-sm text-destructive">{createNovelMutation.error.message}</p>}
       </section>
     </div>
   );

@@ -244,6 +244,10 @@ function verifyManuscriptSentinel(dataDir, sentinel) {
   }
 }
 
+function cleanupSmokeRoot(smokeRoot, rmSync = fs.rmSync) {
+  rmSync(smokeRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
 function parseCli(argv) {
   const { values } = parseArgs({
     args: argv,
@@ -309,7 +313,7 @@ async function main() {
     await waitForHealthyLaunch({ executablePath, dataDir: recoveryDir, timeoutMs: options.timeoutMs, recovery: true });
     console.log("[verify:desktop:launch] isolated recovery window visible and bridge ready without starting the server.");
   } finally {
-    fs.rmSync(smokeRoot, { recursive: true, force: true });
+    cleanupSmokeRoot(smokeRoot);
   }
 }
 
@@ -326,6 +330,7 @@ module.exports = {
   waitForHealthyLaunch,
   seedManuscriptSentinel,
   verifyManuscriptSentinel,
+  cleanupSmokeRoot,
 };
 
 if (require.main === module) {

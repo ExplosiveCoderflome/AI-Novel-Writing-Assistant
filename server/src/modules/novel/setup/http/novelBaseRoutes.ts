@@ -214,7 +214,7 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
     try {
       const query = paginationSchema.parse(req.query);
       const listed = await novelService.listNovels(query);
-      const data = {...listed, items: await Promise.all(listed.items.map((book: {id: string; narrativeForm?: string | null} & Record<string, unknown>) =>
+      const data = {...listed, aiUsageAvailable: res.locals.directorNextEnabled !== false, items: await Promise.all(listed.items.map((book: {id: string; narrativeForm?: string | null} & Record<string, unknown>) =>
         withWorkspaceSource(book, readIdentity)))};
       const response: ApiResponse<typeof data> = {
         success: true,

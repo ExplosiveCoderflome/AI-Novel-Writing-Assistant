@@ -40,6 +40,8 @@ export default {
     sceneTotal: "Add up the revised scene counts and make sure the total matches the chapter target.",
   },
   fields: {
+    search: "Search term", penName: "Pen name", defaultChapterLength: "Chapter length",
+    estimatedChapterCount: "Estimated chapter count", resourceReadyScore: "Resource self-assessment",
     writingLanguage: "Writing language",
     chapterPlanEdit: "Chapter plan", chapters: "Chapters", edit: "Edit", sceneCards: "Scenes",
     taskSheet: "Chapter task", targetWordCount: "Target character count", mustAvoid: "What to avoid",
