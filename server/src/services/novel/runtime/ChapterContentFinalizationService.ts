@@ -237,9 +237,7 @@ export class ChapterContentFinalizationService {
         contextPackage: input.contextPackage,
         content: finalContent,
         request: input.request,
-        ...(input.assertExecutionOwnership || input.runSerializedWrite
-          ? { expectedContentHash: hashChapterContentSha256(finalContent) }
-          : {}),
+        expectedContentHash: hashChapterContentSha256(finalContent),
         ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
         ...(input.runSerializedWrite ? { runSerializedWrite: input.runSerializedWrite } : {}),
       }, acceptance);
@@ -284,9 +282,7 @@ export class ChapterContentFinalizationService {
         contextPackage: input.contextPackage,
         content: finalContent,
         request: input.request,
-        ...(input.assertExecutionOwnership || input.runSerializedWrite
-          ? { expectedContentHash: hashChapterContentSha256(finalContent) }
-          : {}),
+        expectedContentHash: hashChapterContentSha256(finalContent),
         ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
         ...(input.runSerializedWrite ? { runSerializedWrite: input.runSerializedWrite } : {}),
       }, input.evaluation.acceptanceResult);
@@ -343,15 +339,11 @@ export class ChapterContentFinalizationService {
       }
     }
     await input.assertExecutionOwnership?.();
-    const statusOptions: MarkChapterStatusOptions | undefined = (
-      input.assertExecutionOwnership || input.runSerializedWrite
-        ? {
-            expectedContentHash: hashChapterContentSha256(finalContent),
-            ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
-            ...(input.runSerializedWrite ? { runSerializedWrite: input.runSerializedWrite } : {}),
-          }
-        : undefined
-    );
+    const statusOptions: MarkChapterStatusOptions = {
+      expectedContentHash: hashChapterContentSha256(finalContent),
+      ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
+      ...(input.runSerializedWrite ? { runSerializedWrite: input.runSerializedWrite } : {}),
+    };
     await this.markChapterStatus(
       input.chapterId,
       needsRepair ? "needs_repair" : "pending_review",

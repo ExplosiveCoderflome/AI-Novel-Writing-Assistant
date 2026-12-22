@@ -871,3 +871,91 @@ test("A14/A15/A16 (P1-01 & P2-01): author saves during prepare/assemble are prot
   assert.equal(rowA16b.chapterStatus, "pending_review", "A16b: writer stream failure after mid-stream author save must recover to pending_review, not pending_generation");
   `);
 });
+
+test("A17: failed takeover and author clearing prose recover from the current database row", () => {
+  runSqliteScenario("handoff-recovery", String.raw`
+  const editor = new ManualChapterStore();
+  const n = "novel-1";
+  for (const [index, scenario] of ["author", "abort", "cleared", "cleared-failure", "terminal"].entries()) {
+    const id = "handoff-" + scenario;
+    const clear = scenario.startsWith("cleared");
+    await prisma.chapter.create({ data: { id, novelId: n, order: index + 1, title: id,
+      content: clear ? "旧正文" : "", chapterStatus: clear ? "pending_review" : "pending_generation" } });
+    const started = createDeferred();
+    const release = createDeferred();
+    const a = createHarness({ resolveContent: async () => {
+      started.resolve();
+      await release.promise;
+      if (scenario === "cleared-failure") throw new Error("provider failure");
+      return "旧请求正文";
+    } });
+    const response = createMockSseResponse();
+    const pending = a.runStreamRequest(n, id, "A", response);
+    await started.promise;
+    try {
+      if (clear) {
+        await editor.updateChapter(n, id, { expectedContent: "旧正文", content: "" });
+        if (scenario === "cleared") response.disconnect();
+      } else {
+        const b = createHarness();
+        const resB = createMockSseResponse();
+        const mark = b.lifecycle.markChapterStatus.bind(b.lifecycle);
+        b.lifecycle.markChapterStatus = async (...args) => {
+          if (args[1] === "generating") {
+            if (scenario === "author") await editor.updateChapter(n, id, { content: "作者新稿" });
+            else {
+              if (scenario === "terminal") await mark(id, "needs_repair");
+              resB.disconnect();
+            }
+          }
+          return mark(...args);
+        };
+        const result = await b.runStreamRequest(n, id, "B", resB);
+        assert.equal(result.error?.name, scenario === "author" ? "ChapterContentVersionConflictError" : "AbortError");
+      }
+    } finally {
+      release.resolve();
+      await pending;
+    }
+    const row = await prisma.chapter.findUniqueOrThrow({ where: { id } });
+    assert.equal(row.content, scenario === "author" ? "作者新稿" : "", scenario);
+    assert.equal(row.chapterStatus, scenario === "terminal" ? "needs_repair"
+      : scenario === "author" ? "pending_review" : "pending_generation", scenario);
+    assert.equal(chapterGenerationAttemptGuard.getTrackedChapterCount(), 0);
+  }
+  `);
+});
+
+test("A18: overlapping prepares can follow a known earlier AI save but never a manual edit", () => {
+  runSqliteScenario("overlapping-prepares", String.raw`
+  const editor = new ManualChapterStore();
+  const n = "novel-1";
+  for (const [index, order] of ["ABC", "ACB", "BAC", "BCA", "CAB", "CBA", "edited"].entries()) {
+    const id = "order-" + order;
+    await prisma.chapter.create({ data: { id, novelId: n, order: index + 1, title: id, content: "" } });
+    const gates = {};
+    const h = createHarness({ onPrepare: async ({ options }) => {
+      gates[options.model].entered.resolve();
+      await gates[options.model].leave.promise;
+    } });
+    for (const tag of "ABC") {
+      const g = gates[tag] = { entered: createDeferred(), leave: createDeferred() };
+      g.pending = h.runStreamRequest(n, id, tag);
+      await g.entered.promise;
+    }
+    for (const tag of order === "edited" ? "ABC" : order) {
+      gates[tag].leave.resolve();
+      const result = await gates[tag].pending;
+      if (order === "edited" && tag === "A") {
+        await editor.updateChapter(n, id, { content: "作者保留" });
+        await editor.updateChapter(n, id, { content: "正文-A" });
+      }
+      if (tag === "C" && order === "edited") assert.equal(result.error?.name, "ChapterContentVersionConflictError");
+      if (tag === "C" && order !== "edited") assert.ok(result.res.frames.some(f => f.type === "done"), order);
+    }
+    const row = await prisma.chapter.findUniqueOrThrow({ where: { id } });
+    assert.equal(row.content, order === "edited" ? "正文-A" : "正文-C", order);
+    assert.equal(row.chapterStatus, "pending_review");
+  }
+  `);
+});

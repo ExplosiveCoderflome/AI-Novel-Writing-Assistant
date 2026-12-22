@@ -860,64 +860,62 @@ export class ChapterAcceptanceAssessmentService {
         select: { content: true },
       });
       const currentChapterHash = currentChapter ? hashChapterContent(currentChapter.content) : null;
-      if (expectedHash !== undefined && expectedHash !== null) {
-        if (!currentChapter || currentChapterHash !== expectedHash) {
-          await input.assertExecutionOwnership?.();
-          throw new ChapterContentVersionConflictError(
-            input.chapterId,
-            "章节正文版本已变化，已拒绝写入过期验收报告。",
-          );
-        }
+      if (!currentChapter || currentChapterHash !== contentHash
+        || (expectedHash != null && currentChapterHash !== expectedHash)) {
+        await input.assertExecutionOwnership?.();
+        throw new ChapterContentVersionConflictError(
+          input.chapterId,
+          "章节正文版本已变化，已拒绝写入过期验收报告。",
+        );
       }
-      if (currentChapter && currentChapterHash === contentHash) {
-        const existingReports = await tx.auditReport.findMany({
-          where: {
-            novelId: input.novelId,
-            chapterId: input.chapterId,
-            auditType: { in: auditTypes },
+      const existingReports = await tx.auditReport.findMany({
+        where: {
+          novelId: input.novelId,
+          chapterId: input.chapterId,
+          auditType: { in: auditTypes },
+        },
+        include: {
+          issues: {
+            orderBy: { createdAt: "asc" },
           },
-          include: {
-            issues: {
-              orderBy: { createdAt: "asc" },
-            },
-          },
-          orderBy: { createdAt: "desc" },
-        });
-        if (existingReports.length === auditTypes.length) {
-          const existingByType = new Map(existingReports.map((report) => [report.auditType, report]));
-          const allMatch = auditTypes.every((auditType) => {
-            const existing = existingByType.get(auditType);
-            if (!existing) return false;
-            if (
-              existing.overallScore !== overallScore
-              || existing.summary !== assessment.summary
-              || existing.legacyScoreJson !== legacyScoreJson
-            ) {
-              return false;
-            }
-            const expectedIssues = grouped.get(auditType) ?? [];
-            if (existing.issues.length !== expectedIssues.length) {
-              return false;
-            }
-            return expectedIssues.every((issue, index) => {
-              const currentIssue = existing.issues[index];
-              const expectedCode = issue.code || `acceptance_${index + 1}`;
-              return Boolean(
-                currentIssue
-                && currentIssue.status === "open"
-                && currentIssue.severity === issue.severity
-                && currentIssue.code === expectedCode
-                && currentIssue.description === issue.evidence
-                && currentIssue.evidence === issue.evidence
-                && currentIssue.fixSuggestion === issue.fixSuggestion,
-              );
-            });
-          });
-          if (allMatch) {
-            return existingReports as unknown as AuditReport[];
+        },
+        orderBy: { createdAt: "desc" },
+      });
+      if (existingReports.length === auditTypes.length) {
+        const existingByType = new Map(existingReports.map((report) => [report.auditType, report]));
+        const allMatch = auditTypes.every((auditType) => {
+          const existing = existingByType.get(auditType);
+          if (!existing) return false;
+          if (
+            existing.overallScore !== overallScore
+            || existing.summary !== assessment.summary
+            || existing.legacyScoreJson !== legacyScoreJson
+          ) {
+            return false;
           }
+          const expectedIssues = grouped.get(auditType) ?? [];
+          if (existing.issues.length !== expectedIssues.length) {
+            return false;
+          }
+          return expectedIssues.every((issue, index) => {
+            const currentIssue = existing.issues[index];
+            const expectedCode = issue.code || `acceptance_${index + 1}`;
+            return Boolean(
+              currentIssue
+              && currentIssue.status === "open"
+              && currentIssue.severity === issue.severity
+              && currentIssue.code === expectedCode
+              && currentIssue.description === issue.evidence
+              && currentIssue.evidence === issue.evidence
+              && currentIssue.fixSuggestion === issue.fixSuggestion,
+            );
+          });
+        });
+        if (allMatch) {
+          return existingReports as unknown as AuditReport[];
         }
       }
+      await input.assertExecutionOwnership?.();
       await tx.auditReport.deleteMany({
         where: {
           novelId: input.novelId,

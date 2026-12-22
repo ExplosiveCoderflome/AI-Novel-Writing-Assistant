@@ -84,12 +84,8 @@ export interface MarkChapterStatusOptions {
   expectedCurrentStatus?: OperationalChapterStatus | OperationalChapterStatus[];
   /** Only allow updating when the chapter's current DB content hash still matches. */
   expectedContentHash?: string | null;
-  /**
-   * When true and transitioning to `pending_generation` (e.g. abort/failure recovery),
-   * re-checks current DB prose inside the transaction and upgrades to `pending_review`
-   * if usable prose is already present.
-   */
-  preserveUsableContentAsReview?: boolean;
+  /** For recovery only, derive either pending state from the same row as the conditional update. */
+  recoverFromCurrentContent?: boolean;
   /** Execution ownership check re-verified on every SQLite retry and inside the transaction. */
   assertExecutionOwnership?: () => Promise<void>;
   /** Per-chapter serialized write wrapper to prevent out-of-order in-flight status writes. */
@@ -219,7 +215,7 @@ export class ChapterLifecycleService {
     );
     const hasCondition = options?.expectedCurrentStatus !== undefined
       || (options?.expectedContentHash !== undefined && options?.expectedContentHash !== null)
-      || Boolean(options?.preserveUsableContentAsReview);
+      || Boolean(options?.recoverFromCurrentContent);
     const allowedStatuses = options?.expectedCurrentStatus === undefined
       ? null
       : (Array.isArray(options.expectedCurrentStatus)
@@ -265,12 +261,8 @@ export class ChapterLifecycleService {
             }
           }
           await options?.assertExecutionOwnership?.();
-          const effectiveStatus: OperationalChapterStatus = (
-            options?.preserveUsableContentAsReview
-            && chapterStatus === "pending_generation"
-            && Boolean(current.content?.trim())
-          )
-            ? "pending_review"
+          const effectiveStatus: OperationalChapterStatus = options?.recoverFromCurrentContent
+            ? (current.content?.trim() ? "pending_review" : "pending_generation")
             : chapterStatus;
           const updated = await tx.chapter.updateMany({
             where: {
@@ -296,12 +288,23 @@ export class ChapterLifecycleService {
     );
   }
 
-  async markGenerationState(chapterId: string, generationState: PipelineGenerationState): Promise<void> {
+  async markGenerationState(
+    chapterId: string,
+    generationState: PipelineGenerationState,
+    expected?: { content: string; chapterStatus: OperationalChapterStatus },
+  ): Promise<void> {
+    const data = mergeChapterPatchForGenerationStateBump({}, generationState);
     await withSqliteRetry(
-      () => prisma.chapter.update({
-        where: { id: chapterId },
-        data: mergeChapterPatchForGenerationStateBump({}, generationState),
-      }),
+      async () => {
+        if (!expected) {
+          await prisma.chapter.update({ where: { id: chapterId }, data });
+          return;
+        }
+        const updated = await prisma.chapter.updateMany({ where: { id: chapterId, ...expected }, data });
+        if (updated.count !== 1) {
+          throw new ChapterContentVersionConflictError(chapterId, "章节已变化，已取消自动确认修复稿。");
+        }
+      },
       { label: "chapterLifecycle.markGenerationState" },
     );
   }

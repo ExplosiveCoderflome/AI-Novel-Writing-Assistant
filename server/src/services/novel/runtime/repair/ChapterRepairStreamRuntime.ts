@@ -12,11 +12,17 @@ import {
   type RepairOptions,
 } from "../../novelCoreShared";
 import { evaluateChapterAcceptance } from "../decision";
-import { hashChapterContent } from "../lifecycle";
+import {
+  chapterGenerationAttemptGuard,
+  createSupersededGenerationError,
+  hashChapterContent,
+  isChapterContentVersionConflict,
+  isSupersededGenerationError,
+  type ChapterLifecycleService,
+} from "../lifecycle";
 import type { ChapterArtifactSyncService } from "../ChapterArtifactSyncService";
 import type { ChapterContentFinalizationService } from "../ChapterContentFinalizationService";
 import type { GenerationContextAssembler } from "../GenerationContextAssembler";
-import type { ChapterLifecycleService } from "../lifecycle";
 import { ChapterArtifactSyncBoundaryError } from "../artifactSync/ChapterArtifactSyncResult";
 import {
   ChapterContextAssemblyError,
@@ -32,7 +38,7 @@ export interface ChapterRepairStreamRuntimeDeps {
   auditService: Pick<typeof auditService, "auditChapter">;
   artifactSyncService: Pick<ChapterArtifactSyncService, "syncChapterArtifacts">;
   contentFinalizationService: Pick<ChapterContentFinalizationService, "finalizeChapterContent">;
-  lifecycleService: Pick<ChapterLifecycleService, "saveWorkingContent" | "markGenerationState">;
+  lifecycleService: Pick<ChapterLifecycleService, "saveWorkingContent" | "markChapterStatus" | "markGenerationState">;
   resolveAuditIssues?: (novelId: string, issueIds: string[]) => Promise<unknown>;
 }
 
@@ -117,7 +123,10 @@ export class ChapterRepairStreamRuntime {
       };
     }
 
-    const baselineContentHash = hashChapterContent(chapter.content ?? "");
+    const baseline = {
+      expectedContentHash: hashChapterContent(chapter.content),
+      expectedHumanEditedAtIso: chapter.humanEditedAt?.toISOString() ?? null,
+    };
     if (prepared.kind === "patched") {
       return {
         stream: createSingleChunkStream(prepared.content),
@@ -127,7 +136,7 @@ export class ChapterRepairStreamRuntime {
             chapterId,
             options,
             content: prepared.content.trim() || fullContent,
-            expectedContentHash: baselineContentHash,
+            ...baseline,
             contextPackage: assembledContextPackage,
             helpers,
           });
@@ -145,7 +154,7 @@ export class ChapterRepairStreamRuntime {
           chapterId,
           options,
           content: completed.output.trim() || fullContent,
-          expectedContentHash: baselineContentHash,
+          ...baseline,
           contextPackage: assembledContextPackage,
           helpers,
         });
@@ -198,7 +207,8 @@ export class ChapterRepairStreamRuntime {
     chapterId: string;
     options: RepairOptions;
     content: string;
-    expectedContentHash?: string;
+    expectedContentHash: string;
+    expectedHumanEditedAtIso?: string | null;
     contextPackage: GenerationContextPackage;
     helpers: StreamDoneHelpers;
   }): Promise<void> {
@@ -216,69 +226,112 @@ export class ChapterRepairStreamRuntime {
       throw new ChapterPatchRepairFailedError("修复结果为空，未保存章节正文。");
     }
 
-    await this.deps.lifecycleService.saveWorkingContent({
-      novelId: input.novelId,
-      chapterId: input.chapterId,
-      content: repairedContent,
-      generationState: "repaired",
-      ...(input.expectedContentHash !== undefined ? { expectedContentHash: input.expectedContentHash } : {}),
-    });
-    const finalized = await this.deps.contentFinalizationService.finalizeChapterContent({
-      novelId: input.novelId,
-      chapterId: input.chapterId,
-      request: {
-        provider: input.options.provider,
-        model: input.options.model,
-        temperature: input.options.temperature,
-      },
-      contextPackage: input.contextPackage,
-      content: repairedContent,
-      runId: null,
-      startMs: null,
-      deferArtifactBackgroundSync: true,
-      scheduleDeferredArtifactBackgroundSync: false,
-    });
-    const evaluation = evaluateChapterAcceptance({
-      content: repairedContent,
-      runtimePackage: finalized.runtimePackage,
-      qualityThreshold: 75,
-    });
-    const pass = !finalized.needsRepair && evaluation.pass;
-    const artifactSyncResult = await this.deps.artifactSyncService.syncChapterArtifacts(
-      input.novelId,
-      input.chapterId,
-      repairedContent,
-      {
-        scheduleBackgroundSync: true,
-        awaitArtifactDelta: true,
-        skipLegacySummaryAndFacts: true,
-        contentProvenance: pass ? "confirmed" : "debt",
-        provider: input.options.provider,
-        model: input.options.model,
-      },
-    );
-    if (artifactSyncResult.status !== "completed" && artifactSyncResult.status !== "degraded") {
-      throw new ChapterArtifactSyncBoundaryError(artifactSyncResult);
+    // A repair stream can finish after a new generation has already started.
+    // Never let its late callback take ownership away from that request.
+    if (chapterGenerationAttemptGuard.hasTrackedChapter(input.chapterId)) {
+      throw createSupersededGenerationError("本章已有生成或修文任务，已取消保存本次修复稿。");
     }
-
-    if (pass) {
-      await this.deps.lifecycleService.markGenerationState(input.chapterId, "approved");
-      if (input.options.auditIssueIds?.length) {
-        const resolveAuditIssues = this.deps.resolveAuditIssues
-          ?? ((novelId: string, issueIds: string[]) => auditService.resolveIssues(novelId, issueIds));
-        await resolveAuditIssues(input.novelId, input.options.auditIssueIds).catch(() => null);
+    const attempt = chapterGenerationAttemptGuard.register(input.chapterId);
+    const ownership = {
+      assertExecutionOwnership: () => attempt.assertOwnership(),
+      runSerializedWrite: <T>(operation: () => Promise<T>) => attempt.runSerializedWrite(operation),
+    };
+    let saved = false;
+    try {
+      attempt.activate();
+      await this.deps.lifecycleService.saveWorkingContent({
+        novelId: input.novelId,
+        chapterId: input.chapterId,
+        content: repairedContent,
+        generationState: "repaired",
+        expectedContentHash: input.expectedContentHash,
+        expectedHumanEditedAtIso: input.expectedHumanEditedAtIso,
+        ...ownership,
+      });
+      saved = true;
+      const finalized = await this.deps.contentFinalizationService.finalizeChapterContent({
+        novelId: input.novelId,
+        chapterId: input.chapterId,
+        request: {
+          provider: input.options.provider,
+          model: input.options.model,
+          temperature: input.options.temperature,
+        },
+        contextPackage: input.contextPackage,
+        content: repairedContent,
+        runId: null,
+        startMs: null,
+        deferArtifactBackgroundSync: true,
+        scheduleDeferredArtifactBackgroundSync: false,
+        ...ownership,
+        onTerminalStatusCommitted: attempt.markTerminalStatusCommitted,
+      });
+      const evaluation = evaluateChapterAcceptance({
+        content: repairedContent,
+        runtimePackage: finalized.runtimePackage,
+        qualityThreshold: 75,
+      });
+      const pass = !finalized.needsRepair && evaluation.pass;
+      const artifactSyncResult = await this.deps.artifactSyncService.syncChapterArtifacts(
+        input.novelId,
+        input.chapterId,
+        repairedContent,
+        {
+          scheduleBackgroundSync: true,
+          ...ownership,
+          awaitArtifactDelta: true,
+          skipLegacySummaryAndFacts: true,
+          contentProvenance: pass ? "confirmed" : "debt",
+          provider: input.options.provider,
+          model: input.options.model,
+        },
+      );
+      await attempt.assertOwnership();
+      if (artifactSyncResult.status !== "completed" && artifactSyncResult.status !== "degraded") {
+        throw new ChapterArtifactSyncBoundaryError(artifactSyncResult);
       }
-    }
 
-    input.helpers.writeFrame({
-      type: "run_status",
-      runId,
-      status: "succeeded",
-      phase: "completed",
-      message: pass
-        ? "章节修复已完成，本章已达到可继续推进状态。"
-        : "修复稿已保存，但仍有问题待继续处理。",
-    });
+      if (pass) {
+        await attempt.runSerializedWrite(() => this.deps.lifecycleService.markGenerationState(input.chapterId, "approved", {
+          content: repairedContent,
+          chapterStatus: "pending_review",
+        }));
+        await attempt.assertOwnership();
+        if (input.options.auditIssueIds?.length) {
+          const resolveAuditIssues = this.deps.resolveAuditIssues
+            ?? ((novelId: string, issueIds: string[]) => auditService.resolveIssues(novelId, issueIds));
+          await resolveAuditIssues(input.novelId, input.options.auditIssueIds).catch(() => null);
+        }
+      }
+
+      await attempt.assertOwnership();
+      input.helpers.writeFrame({
+        type: "run_status",
+        runId,
+        status: "succeeded",
+        phase: "completed",
+        message: pass
+          ? "章节修复已完成，本章已达到可继续推进状态。"
+          : "修复稿已保存，但仍有问题待继续处理。",
+      });
+    } catch (error) {
+      if (saved && attempt.isCurrent() && !attempt.isTerminalStatusCommitted()) {
+        try {
+          await this.deps.lifecycleService.markChapterStatus(input.chapterId, "pending_review", {
+            expectedCurrentStatus: "generating",
+            recoverFromCurrentContent: true,
+            ...ownership,
+          });
+        } catch (recoveryError) {
+          if (!isChapterContentVersionConflict(recoveryError) && !isSupersededGenerationError(recoveryError)) {
+            throw new AggregateError([error, recoveryError], "修文中断，章节状态恢复失败。");
+          }
+        }
+      }
+      throw error;
+    } finally {
+      attempt.dispose();
+    }
   }
 }
 
