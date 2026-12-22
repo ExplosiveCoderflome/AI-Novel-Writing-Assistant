@@ -462,6 +462,28 @@ test("deterministic overdue projection flags past-window pending items and popul
   const syntheticIssues = buildSyntheticPayoffIssues([pastWindowWithMissingProgressSignal], 6);
   assert.equal(syntheticIssues.length, 1);
   assert.equal(syntheticIssues[0].code, "payoff_overdue");
+
+  // Historical/erroneous overdue row whose targetEndChapterOrder (3) has NOT been passed yet at chapter 2
+  // must project consistently as pending_payoff in both summary and item detail, and heal on sync.
+  const prematureOverdueItem = createLedgerItem({
+    ledgerKey: "historical_premature_overdue",
+    title: "第3章才到期的伏笔",
+    currentStatus: "overdue",
+    targetStartChapterOrder: 1,
+    targetEndChapterOrder: 3,
+    statusReason: "历史错误写入的逾期状态",
+  });
+  const ch2Response = buildPayoffLedgerResponse([prematureOverdueItem], 2);
+  assert.equal(ch2Response.summary.overdueCount, 0);
+  assert.equal(ch2Response.summary.pendingCount, 1);
+  assert.equal(ch2Response.items[0].currentStatus, "pending_payoff");
+  assert.equal(buildSyntheticPayoffIssues([prematureOverdueItem], 2).some((i) => i.code === "payoff_overdue"), false);
+
+  const healedOnSync = applyDeterministicOverdueStatus(
+    { currentStatus: "overdue", targetEndChapterOrder: 3, statusReason: "旧逾期说明" },
+    2,
+  );
+  assert.equal(healedOnSync.currentStatus, "pending_payoff");
 });
 
 test("PayoffLedgerSyncService resolves chapter order from latest written chapter in descending cursor batches", async () => {

@@ -294,3 +294,70 @@ test("normalizeAssessment prioritizes critical continuity conflict and its direc
   });
   assert.equal(verdict.replan, "local_window");
 });
+
+test("normalizeAssessment retains hard-length issue/directive alongside critical continuity across 4 high issues and 5 same-category continuity issues", () => {
+  // Case A: 4 high story issues + 1 critical continuity issue + 2700 words (target 2000, hardMax 2600)
+  const fourHigh = normalizeAssessment(createAssessment({
+    status: "repairable",
+    continuePolicy: "repair_once",
+    repairability: "patchable_obligation_gap",
+    blockingIssues: [
+      { severity: "high", category: "plot", code: "plot_h1", evidence: "高风险剧情漏洞一。", fixSuggestion: "修补剧情漏洞一。" },
+      { severity: "high", category: "plot", code: "plot_h2", evidence: "高风险剧情漏洞二。", fixSuggestion: "修补剧情漏洞二。" },
+      { severity: "high", category: "character", code: "char_h3", evidence: "高风险人物动机断裂。", fixSuggestion: "补足人物动机。" },
+      { severity: "high", category: "voice", code: "voice_h4", evidence: "高风险视角漂移。", fixSuggestion: "统一叙事视角。" },
+      {
+        severity: "critical",
+        category: "continuity",
+        code: "magic_daily_limit_conflict",
+        evidence: "前文说法术每天不能超过三次，本章使用了第四次。",
+        fixSuggestion: "修改第四次施法，遵守每日次数限制。",
+      },
+    ],
+    repairDirectives: [
+      { mode: "patch", target: "plot", instruction: "修补剧情漏洞一。" },
+      { mode: "patch", target: "plot", instruction: "修补剧情漏洞二。" },
+      { mode: "patch", target: "character", instruction: "补足人物动机。" },
+      { mode: "patch", target: "continuity", instruction: "修改第四次施法，遵守每日次数限制。" },
+    ],
+    riskTags: ["magic_daily_limit_conflict"],
+  }), "字".repeat(2700), 2000);
+
+  assert.equal(fourHigh.blockingIssues.some((i) => i.code === "magic_daily_limit_conflict" && i.severity === "critical"), true);
+  assert.equal(fourHigh.blockingIssues.some((i) => i.code === "length_over_hard_max" && i.severity === "high"), true);
+  assert.equal(fourHigh.repairDirectives.some((d) => d.instruction.includes("第四次施法")), true);
+  assert.equal(fourHigh.repairDirectives.some((d) => d.issueCode === "length_over_hard_max"), true);
+
+  // Case B: 5 same-category continuity issues (4 medium + 1 critical at the end), directives lack issueCode
+  const fiveContinuity = normalizeAssessment(createAssessment({
+    status: "repairable",
+    continuePolicy: "repair_once",
+    repairability: "patchable_obligation_gap",
+    blockingIssues: [
+      { severity: "medium", category: "continuity", code: "cont_1", evidence: "时间线轻微前后不一。", fixSuggestion: "统一上午与午后时间。" },
+      { severity: "medium", category: "continuity", code: "cont_2", evidence: "道具握持左右手互换。", fixSuggestion: "统一左手持剑细节。" },
+      { severity: "medium", category: "continuity", code: "cont_3", evidence: "天气描写前后矛盾。", fixSuggestion: "保持细雨设定。" },
+      { severity: "medium", category: "continuity", code: "cont_4", evidence: "门扉开关状态衔接不清。", fixSuggestion: "补一句推门动作。" },
+      {
+        severity: "critical",
+        category: "continuity",
+        code: "magic_daily_limit_conflict",
+        evidence: "前文说法术每天不能超过三次，本章使用了第四次。",
+        fixSuggestion: "修改第四次施法，遵守每日次数限制。",
+      },
+    ],
+    repairDirectives: [
+      { mode: "patch", target: "continuity", instruction: "统一上午与午后时间。" },
+      { mode: "patch", target: "continuity", instruction: "统一左手持剑细节。" },
+      { mode: "patch", target: "continuity", instruction: "保持细雨设定。" },
+      { mode: "patch", target: "continuity", instruction: "补一句推门动作。" },
+      { mode: "patch", target: "continuity", instruction: "修改第四次施法，遵守每日次数限制。" },
+    ],
+    riskTags: ["magic_daily_limit_conflict"],
+  }), "字".repeat(2700), 2000);
+
+  assert.equal(fiveContinuity.blockingIssues.some((i) => i.code === "magic_daily_limit_conflict" && i.severity === "critical"), true);
+  assert.equal(fiveContinuity.blockingIssues.some((i) => i.code === "length_over_hard_max" && i.severity === "high"), true);
+  assert.equal(fiveContinuity.repairDirectives.some((d) => d.instruction.includes("第四次施法")), true, "critical continuity directive must not be crowded out by medium same-category directives");
+  assert.equal(fiveContinuity.repairDirectives.some((d) => d.issueCode === "length_over_hard_max"), true, "mandatory hard-length directive must be retained");
+});

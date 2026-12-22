@@ -322,6 +322,242 @@ test("streamTextPrompt timeout releases concurrency-1 limiter permit even when u
   }
 });
 
+test("streamToSSE aborts on real HTTP client disconnect (destroyed/closed with writableEnded=false) without running onDone and recovers chapter status", async () => {
+  const { EventEmitter } = require("node:events");
+  const { ChapterStreamGenerationOrchestrator } = require("../dist/services/novel/runtime/ChapterStreamGenerationOrchestrator.js");
+
+  const statusHistory = [];
+  const savedContents = [];
+  let releaseSecondChunk;
+  const secondChunkGate = new Promise((resolve) => { releaseSecondChunk = resolve; });
+  let streamClosed = 0;
+
+  const orchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: "c1", order: 1, title: "第一章", content: "原有正文", status: "pending_review" },
+        contextPackage: { chapterWriteContext: {} },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-1" },
+    contentFinalizationService: {
+      markChapterStatus: async (_chapterId, status) => { statusHistory.push(status); },
+      finalizeChapterContent: async ({ content }) => {
+        savedContents.push(content);
+        return { finalContent: content, runtimePackage: { audit: { hasBlockingIssues: false } } };
+      },
+    },
+    chapterWritingGraph: {
+      createChapterStream: async () => ({
+        stream: {
+          [Symbol.asyncIterator]() {
+            let step = 0;
+            return {
+              async next() {
+                step += 1;
+                if (step === 1) return { done: false, value: { content: "第一段" } };
+                await secondChunkGate;
+                if (step === 2) return { done: false, value: { content: "第二段" } };
+                return { done: true, value: undefined };
+              },
+              async return() {
+                streamClosed += 1;
+                releaseSecondChunk();
+                return { done: true, value: undefined };
+              },
+            };
+          },
+        },
+        onDone: async (fullContent) => {
+          savedContents.push(fullContent);
+          return { finalContent: fullContent };
+        },
+      }),
+    },
+  });
+
+  const { stream, onDone } = await orchestrator.createChapterStream("n1", "c1", {});
+  assert.deepEqual(statusHistory, ["generating"]);
+
+  const fakeRes = Object.assign(new EventEmitter(), {
+    writableEnded: false,
+    destroyed: false,
+    closed: false,
+    setHeader() {},
+    flushHeaders() {},
+    write() {
+      // Simulate real HTTP client AbortController.abort() right after chunk 1:
+      // writableEnded remains false while destroyed/closed become true and "close" fires.
+      this.destroyed = true;
+      this.closed = true;
+      this.emit("close");
+    },
+    end() { this.writableEnded = true; },
+  });
+
+  await streamToSSE(fakeRes, stream, onDone);
+  assert.equal(streamClosed, 1, "underlying chapter stream must close immediately on client disconnect");
+  assert.equal(savedContents.length, 0, "original chapter content must never be overwritten after stop");
+  assert.deepEqual(statusHistory, ["generating", "pending_review"], "chapter must leave generating state on abort");
+
+  // Also test fresh empty chapter recovers to pending_generation when response ends early
+  const emptyStatusHistory = [];
+  const emptyOrchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: "c2", order: 2, title: "第二章", content: "", status: "pending_generation" },
+        contextPackage: { chapterWriteContext: {} },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-2" },
+    contentFinalizationService: {
+      markChapterStatus: async (_chapterId, status) => { emptyStatusHistory.push(status); },
+      finalizeChapterContent: async () => { throw new Error("must not finalize"); },
+    },
+    chapterWritingGraph: {
+      createChapterStream: async () => ({
+        stream: (async function* () {
+          yield { content: "一段" };
+          yield { content: "二段" };
+        })(),
+        onDone: async () => { throw new Error("must not call onDone"); },
+      }),
+    },
+  });
+  const emptyRun = await emptyOrchestrator.createChapterStream("n1", "c2", {});
+  const endedRes = {
+    writableEnded: false,
+    setHeader() {},
+    flushHeaders() {},
+    write() { this.writableEnded = true; },
+    end() { this.writableEnded = true; },
+  };
+  await streamToSSE(endedRes, emptyRun.stream, emptyRun.onDone);
+  assert.deepEqual(emptyStatusHistory, ["generating", "pending_generation"]);
+
+  // Real local HTTP server + fetch AbortController.abort() verification
+  const http = require("node:http");
+  let httpOnDoneCalls = 0;
+  let httpClosedCount = 0;
+  let releaseHttpChunk2;
+  const httpChunk2Gate = new Promise((resolve) => { releaseHttpChunk2 = resolve; });
+  const server = http.createServer(async (_req, res) => {
+    const httpStream = {
+      [Symbol.asyncIterator]() {
+        let step = 0;
+        return {
+          async next() {
+            step += 1;
+            if (step === 1) return { done: false, value: { content: "真实HTTP第一段" } };
+            await httpChunk2Gate;
+            if (step === 2) return { done: false, value: { content: "真实HTTP第二段" } };
+            return { done: true, value: undefined };
+          },
+          async return() {
+            httpClosedCount += 1;
+            releaseHttpChunk2();
+            return { done: true, value: undefined };
+          },
+        };
+      },
+    };
+    await streamToSSE(res, httpStream, async () => { httpOnDoneCalls += 1; });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address();
+    const ac = new AbortController();
+    const resp = await fetch(`http://127.0.0.1:${port}/sse`, { method: "POST", signal: ac.signal });
+    const reader = resp.body.getReader();
+    const firstRead = await reader.read();
+    const decoded = new TextDecoder().decode(firstRead.value);
+    assert.match(decoded, /真实HTTP第一段/);
+    ac.abort();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(httpClosedCount, 1, "real HTTP client abort must close underlying stream");
+    assert.equal(httpOnDoneCalls, 0, "real HTTP client abort must never run onDone");
+  } finally {
+    releaseHttpChunk2?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("streamTextPrompt connection-setup timeout releases concurrency-1 limiter permit and closes late stream", async () => {
+  let startedCalls = 0;
+  let resolveHungConnect;
+  let lateIteratorClosed = 0;
+  const rawClient = {
+    async stream() {
+      startedCalls += 1;
+      if (startedCalls === 1) {
+        // Ignore signal and hang during connection setup until manually unblocked later
+        return await new Promise((resolve) => { resolveHungConnect = resolve; });
+      }
+      return (async function* () {
+        yield { content: `ok-${startedCalls}` };
+      })();
+    },
+    async invoke() { return { content: "ok" }; },
+    async batch() { return []; },
+  };
+  const limitedClient = attachLLMRequestLimiter(rawClient, {
+    provider: "openai",
+    model: `connect-hang-release-${Date.now()}`,
+    concurrencyLimit: 1,
+  });
+  const writerInput = { novelTitle: "测试书", chapterOrder: 1, chapterTitle: "测试章" };
+
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => limitedClient);
+  try {
+    await assert.rejects(
+      () => promptRunner.streamTextPrompt({
+        asset: chapterWriterPrompt,
+        promptInput: writerInput,
+        options: { idleTimeoutMs: 30 },
+      }),
+      (error) => error.name === "TimeoutError",
+    );
+
+    // 2nd and 3rd requests must acquire permit and succeed even while 1st connection is still hung
+    for (const expected of ["ok-2", "ok-3"]) {
+      const run = await promptRunner.streamTextPrompt({
+        asset: chapterWriterPrompt,
+        promptInput: writerInput,
+      });
+      const chunks = [];
+      for await (const chunk of run.stream) {
+        chunks.push(chunk.content);
+      }
+      assert.deepEqual(chunks, [expected]);
+    }
+    assert.equal(startedCalls, 3);
+
+    // Unblock late connection from request 1 and confirm it is cleaned up automatically
+    resolveHungConnect({
+      [Symbol.asyncIterator]() {
+        return {
+          next: async () => ({ done: true, value: undefined }),
+          return: async () => { lateIteratorClosed += 1; return { done: true, value: undefined }; },
+        };
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(lateIteratorClosed, 1, "late connection stream must be closed automatically");
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+  }
+});
+
 test("createLlmLiveRetryMessage preserves retry countdown and attempt parameters for i18n (#506)", () => {
   assert.deepEqual(
     createLlmLiveRetryMessage({ seconds: 2, attempt: 2, maxAttempts: 3 }),

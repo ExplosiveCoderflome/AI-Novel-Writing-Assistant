@@ -319,9 +319,18 @@ export function applyDeterministicOverdueStatus<
     chapterOrder == null
     || !isUnfinishedPayoffStatus(item.currentStatus)
     || typeof item.targetEndChapterOrder !== "number"
-    || item.targetEndChapterOrder >= chapterOrder
   ) {
     return item;
+  }
+  if (item.targetEndChapterOrder >= chapterOrder) {
+    if (item.currentStatus !== "overdue") {
+      return item;
+    }
+    return {
+      ...item,
+      currentStatus: "pending_payoff",
+      statusReason: `目标兑现窗口截止第 ${item.targetEndChapterOrder} 章，当前已推进至第 ${chapterOrder} 章，仍处于待兑现阶段。`,
+    };
   }
   const overdueReason = `目标兑现窗口截止第 ${item.targetEndChapterOrder} 章，当前已推进至第 ${chapterOrder} 章，仍未兑现。`;
   return {
@@ -429,10 +438,7 @@ export function projectPayoffLedgerItemForChapter(
   item: PayoffLedgerItem,
   chapterOrder?: number | null,
 ): PayoffLedgerItem {
-  if (isPayoffOverdueAtChapter(item, chapterOrder)) {
-    return applyDeterministicOverdueStatus(item, chapterOrder);
-  }
-  return item;
+  return applyDeterministicOverdueStatus(item, chapterOrder);
 }
 
 export function buildPayoffLedgerSummary(

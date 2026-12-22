@@ -254,6 +254,39 @@ test("limiter releases permit in bounded time when underlying iterator.return() 
   await assert.rejects(stream.next(), /timeout abort/);
 });
 
+test("limiter releases permit immediately when connection setup hangs and ignores abort signal", async () => {
+  const caller = new AbortController();
+  let resolveHung;
+  let lateClosed = 0;
+  let streamCalls = 0;
+  const client = limited({
+    invoke: async () => "next-ok",
+    async stream() {
+      streamCalls += 1;
+      if (streamCalls === 1) {
+        return await new Promise((resolve) => { resolveHung = resolve; });
+      }
+      return (async function* () { yield "second"; })();
+    },
+  });
+  const firstPending = client.stream("hung", { signal: caller.signal });
+  await tick();
+  caller.abort(new Error("connect timeout"));
+  await assert.rejects(firstPending, /connect timeout/);
+  assert.equal(await client.invoke("after"), "next-ok");
+  assert.deepEqual(await Array.fromAsync(await client.stream("second")), ["second"]);
+  resolveHung({
+    [Symbol.asyncIterator]() {
+      return {
+        next: async () => ({ done: true, value: undefined }),
+        return: async () => { lateClosed += 1; return { done: true, value: undefined }; },
+      };
+    },
+  });
+  await tick();
+  assert.equal(lateClosed, 1);
+});
+
 test("Anthropic timeout cleans up an unconsumed response and malformed JSON clears the timer", async (t) => {
   let requestSignal;
   let cancelled = 0;

@@ -56,6 +56,9 @@ export class ChapterStreamGenerationOrchestrator {
     onDone: (fullContent: string, helpers: StreamDoneHelpers) => Promise<void | StreamDonePayload>;
   }> {
     const { request, assembled } = await this.prepareRuntimeChapter(novelId, chapterId, options);
+    const abortRecoveryStatus: "pending_generation" | "pending_review" = assembled.chapter.content?.trim()
+      ? "pending_review"
+      : "pending_generation";
     await this.markChapterStatus(chapterId, "generating");
 
     let traceRunId: string | null = null;
@@ -85,9 +88,13 @@ export class ChapterStreamGenerationOrchestrator {
     }
 
     return {
-      stream: this.guardWriterStream(chapterId, writerResult.stream),
+      stream: this.guardWriterStream(chapterId, writerResult.stream, abortRecoveryStatus),
       onDone: async (fullContent: string, helpers: StreamDoneHelpers) => {
         try {
+          if (helpers.signal?.aborted) {
+            await this.markChapterStatusQuietly(chapterId, abortRecoveryStatus);
+            return;
+          }
           const runStatusId = traceRunId ?? `chapter-runtime:${chapterId}`;
           this.emitRunStatus(helpers, {
             type: "run_status",
@@ -105,6 +112,10 @@ export class ChapterStreamGenerationOrchestrator {
             writerDone: () => writerResult.onDone(fullContent),
             fallbackContent: fullContent,
           });
+          if (helpers.signal?.aborted) {
+            await this.markChapterStatusQuietly(chapterId, abortRecoveryStatus);
+            return;
+          }
           const generatedContent = normalized.finalContent;
           this.emitRunStatus(helpers, {
             type: "run_status",
@@ -148,16 +159,65 @@ export class ChapterStreamGenerationOrchestrator {
     };
   }
 
-  private async *guardWriterStream(
+  private guardWriterStream(
     chapterId: string,
     stream: AsyncIterable<BaseMessageChunk>,
+    recoveryStatus: "pending_generation" | "pending_review",
   ): AsyncIterable<BaseMessageChunk> {
-    try {
-      for await (const chunk of stream) yield chunk;
-    } catch (error) {
-      await this.markRecoverableWriterFailure(chapterId, error, "stream");
-      throw error;
-    }
+    const orchestrator = this;
+    return {
+      [Symbol.asyncIterator]() {
+        const inner = stream[Symbol.asyncIterator]();
+        let settled = false;
+        let completed = false;
+        let recoveryPromise: Promise<void> | undefined;
+        const recoverAbort = () => {
+          if (settled || completed) {
+            return Promise.resolve();
+          }
+          settled = true;
+          recoveryPromise ??= orchestrator.markChapterStatusQuietly(chapterId, recoveryStatus);
+          return recoveryPromise;
+        };
+        return {
+          async next() {
+            try {
+              const step = await inner.next();
+              if (step.done) {
+                completed = true;
+                settled = true;
+              }
+              return step;
+            } catch (error) {
+              settled = true;
+              await orchestrator.markRecoverableWriterFailure(chapterId, error, "stream");
+              throw error;
+            }
+          },
+          async return(value?: unknown) {
+            try {
+              await inner.return?.(value);
+            } finally {
+              await recoverAbort();
+            }
+            return { done: true as const, value };
+          },
+          async throw(error?: unknown) {
+            settled = true;
+            try {
+              if (typeof inner.throw === "function") {
+                return await inner.throw(error);
+              }
+              await inner.return?.();
+              throw error;
+            } catch (caught) {
+              await orchestrator.markRecoverableWriterFailure(chapterId, caught, "stream");
+              throw caught;
+            }
+          },
+        };
+      },
+    };
   }
 
   /** A rejected fenced save means the author's newer text is already on disk. */

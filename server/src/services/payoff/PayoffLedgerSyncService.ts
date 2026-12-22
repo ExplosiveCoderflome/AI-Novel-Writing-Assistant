@@ -4,7 +4,7 @@ import { assertOutlineReference } from "../../modules/planning/outline/constrain
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import {payoffLedgerReadOnly} from "./readScope";
 import type { AuditReport, OpenConflict, PayoffLedgerResponse } from "@ai-novel/shared/types/novel";
-import type { PayoffLedgerItem } from "@ai-novel/shared/types/payoffLedger";
+import type { PayoffLedgerItem, PayoffLedgerStatus } from "@ai-novel/shared/types/payoffLedger";
 import { prisma } from "../../db/prisma";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { payoffLedgerSyncPrompt, outlinePayoffLedgerSyncPrompt } from "../../prompting/prompts/payoff/payoffLedgerSync.prompts";
@@ -426,7 +426,7 @@ export class PayoffLedgerSyncService {
       const outline = await this.readOutlinePlans(novelId);
       const promptInput = {...basePromptInput, ...(outline ? {outlinePlans: outline.plans, writtenChapterEvidence: [] as Array<{id: string; order: number; content: string | null}>} : {})};
       const writtenChapters = outline ? await prisma.chapter.findMany({where: {novelId, content: {not: ""}}, select: {id: true, order: true, content: true}}) : [];
-      if (outline && !writtenChapters.some(c => c.content?.trim())) return {...buildPayoffLedgerResponse(existingRows.map(mapPayoffLedgerRow), options.chapterOrder), plans: outline.plans};
+      if (outline && !writtenChapters.some(c => c.content?.trim())) return {...buildPayoffLedgerResponse(existingRows.map(mapPayoffLedgerRow), chapterOrder), plans: outline.plans};
       if (outline) promptInput.writtenChapterEvidence = writtenChapters.filter(c => chapterOrder == null || c.order <= chapterOrder).sort((a,b) => b.order-a.order).slice(0,2);
       const result = await runStructuredPrompt({
         asset: outline ? outlinePayoffLedgerSyncPrompt : payoffLedgerSyncPrompt,
@@ -608,9 +608,20 @@ export class PayoffLedgerSyncService {
             safeParseJson(row.riskSignalsJson, [] as Array<{ code: string; severity: "low" | "medium" | "high" | "critical"; summary: string; stale?: boolean }>),
             "本轮 AI 对账没有再次命中这条伏笔，已保留旧账本并标记为 stale，等待下一次同步确认。",
           );
+          const reconciledExisting = applyDeterministicOverdueStatus({
+            currentStatus: row.currentStatus as PayoffLedgerStatus,
+            targetEndChapterOrder: row.targetEndChapterOrder,
+            statusReason: row.statusReason,
+          }, chapterOrder);
           await tx.payoffLedgerItem.update({
             where: { id: row.id },
             data: {
+              ...(reconciledExisting.currentStatus !== row.currentStatus
+                ? {
+                    currentStatus: reconciledExisting.currentStatus,
+                    statusReason: reconciledExisting.statusReason,
+                  }
+                : {}),
               riskSignalsJson: serializeLedgerJson(staleSignals),
               updatedAt: now,
             },

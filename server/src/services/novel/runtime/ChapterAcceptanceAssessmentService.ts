@@ -144,22 +144,62 @@ function directiveMatchesIssueCategory(
   return issue.category === "plot" || issue.category === "mode_fit";
 }
 
+function isMandatoryLengthIssue(issue: AcceptanceIssue): boolean {
+  return isLengthIssue(issue) && (issue.severity === "high" || issue.severity === "critical");
+}
+
+function buildCharBigrams(text: string): Set<string> {
+  const normalized = text.replace(/\s+/g, "").toLowerCase();
+  const grams = new Set<string>();
+  for (let i = 0; i < normalized.length - 1; i += 1) {
+    grams.add(normalized.slice(i, i + 2));
+  }
+  return grams;
+}
+
+function computeBigramOverlap(left: string, right: string): number {
+  const leftGrams = buildCharBigrams(left);
+  const rightGrams = buildCharBigrams(right);
+  if (leftGrams.size === 0 || rightGrams.size === 0) {
+    return 0;
+  }
+  let shared = 0;
+  for (const gram of leftGrams) {
+    if (rightGrams.has(gram)) {
+      shared += 1;
+    }
+  }
+  return shared / Math.min(leftGrams.size, rightGrams.size);
+}
+
 function prioritizeBlockingIssues(issues: AcceptanceIssue[]): AcceptanceIssue[] {
-  const regular = issues
+  const MAX_REGULAR_ISSUES = 5;
+  const entries = issues
     .filter((issue) => issue.code !== "style_review_unavailable")
     .map((issue, index) => ({
       issue,
       index,
       severityRank: ISSUE_SEVERITY_RANK[issue.severity] ?? 3,
       lengthRank: isLengthIssue(issue) ? 1 : 0,
+      mandatoryLength: isMandatoryLengthIssue(issue),
     }))
     .sort((left, right) => (
       left.severityRank - right.severityRank
       || left.lengthRank - right.lengthRank
       || left.index - right.index
-    ))
-    .slice(0, 5)
-    .map((entry) => entry.issue);
+    ));
+
+  let selected = entries.slice(0, MAX_REGULAR_ISSUES);
+  const mandatoryLength = entries.find((entry) => entry.mandatoryLength);
+  if (
+    mandatoryLength
+    && !selected.includes(mandatoryLength)
+    && selected.filter((entry) => entry.severityRank === 0).length < MAX_REGULAR_ISSUES
+  ) {
+    // Preserve mandatory hard-length enforcement without displacing any critical issue.
+    selected = [...selected.slice(0, MAX_REGULAR_ISSUES - 1), mandatoryLength];
+  }
+  const regular = selected.map((entry) => entry.issue);
   const styleUnavailable = issues
     .filter((issue) => issue.code === "style_review_unavailable")
     .slice(0, 1);
@@ -170,44 +210,135 @@ function prioritizeRepairDirectives(
   directives: AcceptanceRepairDirective[],
   issues: AcceptanceIssue[],
 ): AcceptanceRepairDirective[] {
-  if (directives.length <= 4) {
+  const MAX_DIRECTIVES = 4;
+  if (directives.length <= MAX_DIRECTIVES) {
     return directives;
   }
-  const scored = directives.map((directive, index) => {
-    const lengthDir = isLengthDirective(directive);
+
+  const issuePool = issues.map((issue, index) => ({
+    issue,
+    index,
+    severityRank: ISSUE_SEVERITY_RANK[issue.severity] ?? 3,
+    isLength: isLengthIssue(issue),
+    mandatoryLength: isMandatoryLengthIssue(issue),
+  }));
+  const matchedIssueIndices = new Set<number>();
+  const directiveMatchedIssue = new Map<number, typeof issuePool[number]>();
+
+  // Pass 1: exact structured issueCode match (1-to-1).
+  directives.forEach((directive, dirIndex) => {
     const normalizedCode = normalizeIssueCode(directive.issueCode);
-    let severityRank = 2;
-    if (normalizedCode) {
-      const matchedByCode = issues.filter((issue) => normalizeIssueCode(issue.code) === normalizedCode);
-      if (matchedByCode.length > 0) {
-        severityRank = Math.min(...matchedByCode.map((issue) => ISSUE_SEVERITY_RANK[issue.severity] ?? 3));
-      }
-    } else if (lengthDir) {
-      const lengthIssues = issues.filter((issue) => isLengthIssue(issue));
-      if (lengthIssues.length > 0) {
-        severityRank = Math.min(...lengthIssues.map((issue) => ISSUE_SEVERITY_RANK[issue.severity] ?? 3));
-      }
-    } else {
-      const matchedByTarget = issues.filter((issue) => !isLengthIssue(issue) && directiveMatchesIssueCategory(directive, issue));
-      if (matchedByTarget.length > 0) {
-        severityRank = Math.min(...matchedByTarget.map((issue) => ISSUE_SEVERITY_RANK[issue.severity] ?? 3));
+    if (!normalizedCode) {
+      return;
+    }
+    const match = issuePool.find(
+      (entry) => !matchedIssueIndices.has(entry.index) && normalizeIssueCode(entry.issue.code) === normalizedCode,
+    );
+    if (match) {
+      matchedIssueIndices.add(match.index);
+      directiveMatchedIssue.set(dirIndex, match);
+    }
+  });
+
+  // Pass 2: match remaining length directives to remaining length issues.
+  directives.forEach((directive, dirIndex) => {
+    if (directiveMatchedIssue.has(dirIndex) || !isLengthDirective(directive)) {
+      return;
+    }
+    const match = issuePool.find((entry) => !matchedIssueIndices.has(entry.index) && entry.isLength);
+    if (match) {
+      matchedIssueIndices.add(match.index);
+      directiveMatchedIssue.set(dirIndex, match);
+    }
+  });
+
+  // Pass 3: pair remaining non-length directives to same-category issues 1-to-1
+  // using text overlap between directive.instruction and issue evidence/fixSuggestion,
+  // falling back to positional order within the same category so medium directives
+  // never inherit a sibling critical issue's priority.
+  const unmatchedByCategory = new Map<string, number[]>();
+  directives.forEach((directive, dirIndex) => {
+    if (directiveMatchedIssue.has(dirIndex) || isLengthDirective(directive)) {
+      return;
+    }
+    const bucket = directive.target;
+    const list = unmatchedByCategory.get(bucket) ?? [];
+    list.push(dirIndex);
+    unmatchedByCategory.set(bucket, list);
+  });
+
+  for (const dirIndices of unmatchedByCategory.values()) {
+    const sampleDirective = directives[dirIndices[0]!]!;
+    const candidates = issuePool.filter(
+      (entry) => !matchedIssueIndices.has(entry.index)
+        && !entry.isLength
+        && directiveMatchesIssueCategory(sampleDirective, entry.issue),
+    );
+    // Greedy best overlap first (threshold >= 0.15) to align directive <-> its own issue.
+    const scoredPairs: Array<{ dirIndex: number; entry: typeof issuePool[number]; overlap: number }> = [];
+    for (const dirIndex of dirIndices) {
+      const instruction = directives[dirIndex]!.instruction;
+      for (const entry of candidates) {
+        const overlap = Math.max(
+          computeBigramOverlap(instruction, entry.issue.fixSuggestion),
+          computeBigramOverlap(instruction, entry.issue.evidence),
+        );
+        if (overlap >= 0.15) {
+          scoredPairs.push({ dirIndex, entry, overlap });
+        }
       }
     }
+    scoredPairs.sort((left, right) => right.overlap - left.overlap || left.dirIndex - right.dirIndex);
+    for (const pair of scoredPairs) {
+      if (directiveMatchedIssue.has(pair.dirIndex) || matchedIssueIndices.has(pair.entry.index)) {
+        continue;
+      }
+      matchedIssueIndices.add(pair.entry.index);
+      directiveMatchedIssue.set(pair.dirIndex, pair.entry);
+    }
+
+    // Positional 1-to-1 fallback for still-unmatched directives in this category.
+    const remainingDirs = dirIndices.filter((dirIndex) => !directiveMatchedIssue.has(dirIndex));
+    const remainingCandidates = candidates.filter((entry) => !matchedIssueIndices.has(entry.index));
+    for (let i = 0; i < Math.min(remainingDirs.length, remainingCandidates.length); i += 1) {
+      const dirIndex = remainingDirs[i]!;
+      const entry = remainingCandidates[i]!;
+      matchedIssueIndices.add(entry.index);
+      directiveMatchedIssue.set(dirIndex, entry);
+    }
+  }
+
+  const hasMandatoryLengthIssue = issuePool.some((entry) => entry.mandatoryLength);
+  const scored = directives.map((directive, index) => {
+    const lengthDir = isLengthDirective(directive);
+    const matched = directiveMatchedIssue.get(index);
+    const severityRank = matched
+      ? matched.severityRank
+      : (lengthDir && hasMandatoryLengthIssue ? 1 : 2);
+    const mandatoryLength = lengthDir && (matched?.mandatoryLength || hasMandatoryLengthIssue);
     return {
       directive,
       index,
       severityRank,
       lengthRank: lengthDir ? 1 : 0,
+      mandatoryLength,
     };
-  });
-  return scored
-    .sort((left, right) => (
-      left.severityRank - right.severityRank
-      || left.lengthRank - right.lengthRank
-      || left.index - right.index
-    ))
-    .slice(0, 4)
-    .map((entry) => entry.directive);
+  }).sort((left, right) => (
+    left.severityRank - right.severityRank
+    || left.lengthRank - right.lengthRank
+    || left.index - right.index
+  ));
+
+  let selected = scored.slice(0, MAX_DIRECTIVES);
+  const mandatoryLengthDir = scored.find((entry) => entry.mandatoryLength);
+  if (
+    mandatoryLengthDir
+    && !selected.includes(mandatoryLengthDir)
+    && selected.filter((entry) => entry.severityRank === 0).length < MAX_DIRECTIVES
+  ) {
+    selected = [...selected.slice(0, MAX_DIRECTIVES - 1), mandatoryLengthDir];
+  }
+  return selected.map((entry) => entry.directive);
 }
 
 function isLengthDirective(directive: AcceptanceRepairDirective): boolean {
@@ -462,7 +593,7 @@ export function normalizeAssessment(
   const prioritizedBlockingIssues = prioritizeBlockingIssues(reconciled.blockingIssues);
   const prioritizedRepairDirectives = prioritizeRepairDirectives(
     reconciled.repairDirectives,
-    prioritizedBlockingIssues,
+    reconciled.blockingIssues,
   );
   return {
     ...reconciled,

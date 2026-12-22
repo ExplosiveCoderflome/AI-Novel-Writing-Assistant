@@ -486,24 +486,46 @@ export class ChapterWritingGraph {
 
     const logWarn = this.deps.logWarn;
     const chapterOrder = input.chapter.order;
-    const guardedStream = (async function* () {
-      for await (const chunk of streamed.stream) {
-        yield chunk;
-        const finishReason = readTruncationFinishReason(chunk as BaseMessageChunk);
-        if (finishReason) {
-          logWarn("Chapter initial draft output truncated", {
-            chapterOrder,
-            stage: "writer_draft",
-            finishReason,
-            provider: streamed.resolvedModel?.provider,
-            model: streamed.resolvedModel?.model,
-            maxTokens: streamed.resolvedModel?.budgetTrace?.finalMaxTokens ?? streamed.resolvedModel?.maxTokens,
-            budgetSource: streamed.resolvedModel?.budgetTrace?.source,
-          });
-          throw outputTruncatedError({ resolvedModel: streamed.resolvedModel, stage: "writer_draft" });
-        }
-      }
-    })();
+    const guardedStream: AsyncIterable<BaseMessageChunk> = {
+      [Symbol.asyncIterator]() {
+        const inner = streamed.stream[Symbol.asyncIterator]();
+        return {
+          async next() {
+            const step = await inner.next();
+            if (step.done) {
+              return step;
+            }
+            const chunk = step.value as BaseMessageChunk;
+            const finishReason = readTruncationFinishReason(chunk);
+            if (finishReason) {
+              logWarn("Chapter initial draft output truncated", {
+                chapterOrder,
+                stage: "writer_draft",
+                finishReason,
+                provider: streamed.resolvedModel?.provider,
+                model: streamed.resolvedModel?.model,
+                maxTokens: streamed.resolvedModel?.budgetTrace?.finalMaxTokens ?? streamed.resolvedModel?.maxTokens,
+                budgetSource: streamed.resolvedModel?.budgetTrace?.source,
+              });
+              await inner.return?.().catch(() => undefined);
+              throw outputTruncatedError({ resolvedModel: streamed.resolvedModel, stage: "writer_draft" });
+            }
+            return { done: false as const, value: chunk };
+          },
+          async return(value?: unknown) {
+            await inner.return?.(value).catch(() => undefined);
+            return { done: true as const, value };
+          },
+          async throw(error?: unknown) {
+            if (typeof inner.throw === "function") {
+              return inner.throw(error);
+            }
+            await inner.return?.().catch(() => undefined);
+            throw error;
+          },
+        };
+      },
+    };
 
     return {
       stream: guardedStream as AsyncIterable<BaseMessageChunk>,

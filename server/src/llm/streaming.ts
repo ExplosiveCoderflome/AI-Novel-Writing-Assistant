@@ -29,10 +29,21 @@ export interface StreamDonePayload {
 
 export interface StreamDoneHelpers {
   writeFrame: (payload: WritableSSEFrame) => void;
+  signal?: AbortSignal;
+}
+
+function isResponseClosed(res: Response): boolean {
+  const response = res as Response & { closed?: boolean; writableFinished?: boolean };
+  return Boolean(
+    response.writableEnded
+    || response.destroyed
+    || response.closed
+    || response.writableFinished,
+  );
 }
 
 export function writeSSEFrame(res: Response, payload: WritableSSEFrame): void {
-  if (res.writableEnded) {
+  if (isResponseClosed(res)) {
     return;
   }
   const modelError = payload.type === "error" ? explainModelError(payload.error) : null;
@@ -87,14 +98,72 @@ export async function streamToSSE(
   const disposeHeartbeat = initSSE(res);
   let fullContent = "";
   let endedEarly = false;
+  let serverEnding = false;
+  let clientClosed = isResponseClosed(res);
+  const abortController = new AbortController();
+  let resolveAbort!: () => void;
+  const abortPromise = new Promise<void>((resolve) => {
+    resolveAbort = resolve;
+  });
+  const markClientClosed = () => {
+    if (serverEnding || clientClosed) {
+      return;
+    }
+    clientClosed = true;
+    if (!abortController.signal.aborted) {
+      abortController.abort(new Error("SSE client disconnected."));
+    }
+    resolveAbort();
+  };
+  if (clientClosed) {
+    abortController.abort(new Error("SSE client disconnected."));
+    resolveAbort();
+  }
+  const responseEvents = res as Response & {
+    on?: (event: string, listener: () => void) => void;
+    off?: (event: string, listener: () => void) => void;
+    removeListener?: (event: string, listener: () => void) => void;
+  };
+  responseEvents.on?.("close", markClientClosed);
+  responseEvents.on?.("error", markClientClosed);
+
+  const iterator = stream[Symbol.asyncIterator]();
+  let iteratorDone = false;
+  const closeIteratorOnce = async () => {
+    if (iteratorDone) {
+      return;
+    }
+    iteratorDone = true;
+    try {
+      await iterator.return?.();
+    } catch {
+      // Ignore cleanup errors after client disconnect or failure.
+    }
+  };
 
   try {
-    for await (const chunk of stream) {
-      if (res.writableEnded) {
+    while (true) {
+      if (clientClosed || isResponseClosed(res)) {
         endedEarly = true;
+        markClientClosed();
         break;
       }
-      const text = normalizeChunkContent(chunk.content);
+      const nextPromise = iterator.next();
+      const raceResult = await Promise.race([
+        nextPromise.then((step) => ({ aborted: false as const, step })),
+        abortPromise.then(() => ({ aborted: true as const })),
+      ]);
+      if (raceResult.aborted || clientClosed || isResponseClosed(res)) {
+        nextPromise.catch(() => undefined);
+        endedEarly = true;
+        markClientClosed();
+        break;
+      }
+      if (raceResult.step.done) {
+        iteratorDone = true;
+        break;
+      }
+      const text = normalizeChunkContent(raceResult.step.value.content);
       if (!text) {
         continue;
       }
@@ -102,13 +171,18 @@ export async function streamToSSE(
       writeSSEFrame(res, { type: "chunk", content: text });
     }
 
-    if (endedEarly || res.writableEnded) {
+    if (endedEarly || clientClosed || isResponseClosed(res)) {
+      await closeIteratorOnce();
       return;
     }
 
     const donePayload = await onDone?.(fullContent, {
       writeFrame: (payload) => writeSSEFrame(res, payload),
+      signal: abortController.signal,
     });
+    if (clientClosed || isResponseClosed(res)) {
+      return;
+    }
     if (donePayload?.frames?.length) {
       for (const frame of donePayload.frames) {
         writeSSEFrame(res, frame);
@@ -119,15 +193,26 @@ export async function streamToSSE(
     }
     writeSSEFrame(res, { type: "done", fullContent });
   } catch (error) {
-    const failure = publicErrorMessage(error, "流式输出失败。", "serviceErrors:streamFailed");
-    writeSSEFrame(res, {
-      type: "error",
-      error: formatModelError(error) ?? failure.error,
-      uiMessage: explainModelError(error)?.uiMessage ?? failure.uiMessage,
-    });
+    await closeIteratorOnce();
+    if (!clientClosed && !isResponseClosed(res)) {
+      const failure = publicErrorMessage(error, "流式输出失败。", "serviceErrors:streamFailed");
+      writeSSEFrame(res, {
+        type: "error",
+        error: formatModelError(error) ?? failure.error,
+        uiMessage: explainModelError(error)?.uiMessage ?? failure.uiMessage,
+      });
+    }
   } finally {
+    serverEnding = true;
+    if (typeof responseEvents.off === "function") {
+      responseEvents.off("close", markClientClosed);
+      responseEvents.off("error", markClientClosed);
+    } else if (typeof responseEvents.removeListener === "function") {
+      responseEvents.removeListener("close", markClientClosed);
+      responseEvents.removeListener("error", markClientClosed);
+    }
     disposeHeartbeat();
-    if (!res.writableEnded) {
+    if (!isResponseClosed(res)) {
       res.end();
     }
   }

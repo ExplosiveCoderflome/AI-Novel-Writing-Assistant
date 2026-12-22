@@ -176,6 +176,45 @@ async function closeIteratorBounded(
   }
 }
 
+function createLimiterAbortError(reason?: unknown): unknown {
+  if (reason !== undefined) {
+    return reason;
+  }
+  const error = new Error("LLM request was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+async function raceWithAbortSignal<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  if (signal.aborted) {
+    promise.catch(() => undefined);
+    throw createLimiterAbortError(signal.reason);
+  }
+  let onAbort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        onAbort = () => {
+          promise.catch(() => undefined);
+          reject(createLimiterAbortError(signal.reason));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    if (onAbort) {
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
 export function attachLLMRequestLimiter(llm: ChatOpenAI, options: ProviderModelLimitOptions): ChatOpenAI {
   const concurrencyLimit = normalizeNonNegativeInteger(options.concurrencyLimit);
   const requestIntervalMs = normalizeNonNegativeInteger(options.requestIntervalMs);
@@ -199,7 +238,12 @@ export function attachLLMRequestLimiter(llm: ChatOpenAI, options: ProviderModelL
   patchable.invoke = (async (...args: Parameters<ChatOpenAI["invoke"]>) => {
     const signal = args[1]?.signal;
     const release = await limiter.acquire(signal);
-    try {signal?.throwIfAborted(); return await originalInvoke(...args);} finally {release();}
+    try {
+      signal?.throwIfAborted();
+      return await raceWithAbortSignal(Promise.resolve().then(() => originalInvoke(...args)), signal);
+    } finally {
+      release();
+    }
   }) as ChatOpenAI["invoke"];
 
   patchable.stream = (async (...args: Parameters<ChatOpenAI["stream"]>) => {
@@ -232,12 +276,25 @@ export function attachLLMRequestLimiter(llm: ChatOpenAI, options: ProviderModelL
     const onAbort = () => {
       controller.abort(signal?.reason);
       outputController?.error(controller.signal.reason);
-      if (iterator) void close(signal?.reason).catch(() => undefined);
+      if (iterator) {
+        void close(signal?.reason).catch(() => undefined);
+      } else {
+        finish();
+      }
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
       signal?.throwIfAborted();
-      const source = await originalStream(args[0], { ...args[1], signal: controller.signal });
+      const sourcePromise = Promise.resolve().then(() => originalStream(args[0], { ...args[1], signal: controller.signal }));
+      // If connection setup resolves after abort/timeout already released the permit,
+      // close the late stream immediately so no underlying connection leaks.
+      sourcePromise.then((lateSource) => {
+        if ((finished || controller.signal.aborted) && !iterator) {
+          const lateIterator = lateSource?.[Symbol.asyncIterator]?.();
+          void closeIteratorBounded(lateIterator);
+        }
+      }, () => undefined);
+      const source = await raceWithAbortSignal(sourcePromise, controller.signal);
       iterator = source[Symbol.asyncIterator]();
       if (controller.signal.aborted) {
         await close(controller.signal.reason);

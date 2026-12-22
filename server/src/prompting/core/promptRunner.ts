@@ -412,8 +412,8 @@ function captureStreamOutput(
     rejectUsage(error);
   };
 
-  const stream = {
-    async *[Symbol.asyncIterator]() {
+  const stream: AsyncIterable<BaseMessageChunk> = {
+    [Symbol.asyncIterator]() {
       const chunks: string[] = [];
       let usage: LlmTokenUsageSnapshot | null = null;
       const reasoningCollector = new ReasoningStreamCollector();
@@ -424,51 +424,62 @@ function captureStreamOutput(
         iteratorClosed = true;
         return closeStreamIteratorBounded(iterator);
       };
-      try {
-        while (true) {
-          const step = timeoutGuard
-            ? await timeoutGuard.raceWithTimeout(iterator.next())
-            : await iterator.next();
-          if (step.done) {
-            iteratorClosed = true;
-            break;
+      return {
+        async next() {
+          try {
+            const step = timeoutGuard
+              ? await timeoutGuard.raceWithTimeout(iterator.next())
+              : await iterator.next();
+            if (step.done) {
+              iteratorClosed = true;
+              timeoutGuard?.dispose();
+              const tail = reasoningCollector.flush();
+              onReasoning?.(tail);
+              const text = chunks.join("");
+              if (evidence) {
+                evidence.reasoningChars += tail.length;
+                evidence.contentChars = text.trim().length;
+              }
+              settleSuccess(text, usage);
+              return { done: true as const, value: undefined };
+            }
+            timeoutGuard?.touchActivity();
+            const chunk = step.value;
+            const content = toText(chunk.content);
+            chunks.push(content);
+            onChunk?.(content);
+            const reasoning = reasoningCollector.push(chunk, content);
+            onReasoning?.(reasoning);
+            if (evidence) {
+              observeStructuredChunk(evidence, chunk);
+              evidence.reasoningChars += reasoning.length;
+              usage = evidence.tokenUsage;
+            } else {
+              usage = mergeStreamTokenUsage(usage, extractLlmTokenUsage(chunk));
+            }
+            return { done: false as const, value: chunk };
+          } catch (error) {
+            timeoutGuard?.dispose();
+            settleFailure(error);
+            await closeOnce();
+            throw error;
           }
-          timeoutGuard?.touchActivity();
-          const chunk = step.value;
-          const content = toText(chunk.content);
-          chunks.push(content);
-          onChunk?.(content);
-          const reasoning = reasoningCollector.push(chunk, content);
-          onReasoning?.(reasoning);
-          if (evidence) {
-            observeStructuredChunk(evidence, chunk);
-            evidence.reasoningChars += reasoning.length;
-            usage = evidence.tokenUsage;
-          } else {
-            usage = mergeStreamTokenUsage(usage, extractLlmTokenUsage(chunk));
+        },
+        async return(value?: unknown) {
+          timeoutGuard?.dispose();
+          if (!settled) {
+            settleFailure(createStreamAbortedError());
           }
-          yield chunk;
-        }
-        const tail = reasoningCollector.flush();
-        onReasoning?.(tail);
-        const text = chunks.join("");
-        if (evidence) {
-          evidence.reasoningChars += tail.length;
-          evidence.contentChars = text.trim().length;
-        }
-        settleSuccess(text, usage);
-      } catch (error) {
-        timeoutGuard?.dispose();
-        settleFailure(error);
-        await closeOnce();
-        throw error;
-      } finally {
-        timeoutGuard?.dispose();
-        if (!settled) {
-          settleFailure(createStreamAbortedError());
-        }
-        await closeOnce();
-      }
+          await closeOnce();
+          return { done: true as const, value };
+        },
+        async throw(error?: unknown) {
+          timeoutGuard?.dispose();
+          settleFailure(error);
+          await closeOnce();
+          throw error;
+        },
+      };
     },
   };
 
