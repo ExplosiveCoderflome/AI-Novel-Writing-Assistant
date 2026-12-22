@@ -259,6 +259,7 @@ export class ChapterWritingGraph {
       provider: options.provider,
       model: options.model,
       temperature: options.temperature,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
     if (continuationGuard.rewritten) {
       this.deps.logInfo("Continuation anti-copy rewrite applied", {
@@ -441,7 +442,7 @@ export class ChapterWritingGraph {
       backgroundSyncDeferred?: boolean;
     } | void>;
   }> {
-    const activeSignal = input.options.signal ?? getCurrentRequestAbortSignal();
+    const activeSignal = input.options.signal ?? getCurrentRequestAbortSignal?.();
     assertGraphNotAborted(activeSignal);
     const continuationPack = (input.contextPackage?.continuation as ContinuationPack | undefined)
       ?? await continuationService.buildChapterContextPack(input.novelId);
@@ -550,7 +551,7 @@ export class ChapterWritingGraph {
     return {
       stream: guardedStream as AsyncIterable<BaseMessageChunk>,
       onDone: async (fullContent: string, doneOptions?: { signal?: AbortSignal }) => {
-        const doneSignal = doneOptions?.signal ?? activeSignal ?? getCurrentRequestAbortSignal();
+        const doneSignal = doneOptions?.signal ?? activeSignal ?? getCurrentRequestAbortSignal?.();
         const doneGraphOptions = doneSignal
           ? { ...input.options, signal: doneSignal }
           : input.options;

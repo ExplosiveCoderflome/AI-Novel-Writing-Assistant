@@ -45,6 +45,7 @@ export interface PreparedRuntimeChapter {
 }
 
 export class ChapterStreamGenerationOrchestrator {
+  private static readonly activeAttemptByChapterId = new Map<string, symbol>();
   private readonly deps: ChapterStreamGenerationOrchestratorDeps;
 
   constructor(deps: ChapterStreamGenerationOrchestratorDeps) {
@@ -60,7 +61,7 @@ export class ChapterStreamGenerationOrchestrator {
     stream: AsyncIterable<BaseMessageChunk>;
     onDone: (fullContent: string, helpers: StreamDoneHelpers) => Promise<void | StreamDonePayload>;
   }> {
-    const requestSignal = config.signal ?? getCurrentRequestAbortSignal();
+    const requestSignal = config.signal ?? getCurrentRequestAbortSignal?.();
     const { request, assembled } = await this.prepareRuntimeChapter(novelId, chapterId, options);
     const abortRecoveryStatus: "pending_generation" | "pending_review" = assembled.chapter.content?.trim()
       ? "pending_review"
@@ -70,6 +71,46 @@ export class ChapterStreamGenerationOrchestrator {
       error.name = "AbortError";
       throw error;
     }
+
+    const attemptToken = Symbol("chapter-stream-attempt");
+    ChapterStreamGenerationOrchestrator.activeAttemptByChapterId.set(chapterId, attemptToken);
+    const isCurrentAttempt = () => (
+      ChapterStreamGenerationOrchestrator.activeAttemptByChapterId.get(chapterId) === attemptToken
+    );
+    const releaseAttemptIfCurrent = () => {
+      if (isCurrentAttempt()) {
+        ChapterStreamGenerationOrchestrator.activeAttemptByChapterId.delete(chapterId);
+      }
+    };
+    let statusSettled = false;
+    let recoveryPromise: Promise<void> | undefined;
+    const recoverOnce = (action: () => Promise<void>): Promise<void> => {
+      if (statusSettled) {
+        return recoveryPromise ?? Promise.resolve();
+      }
+      statusSettled = true;
+      if (!isCurrentAttempt()) {
+        return Promise.resolve();
+      }
+      recoveryPromise = (async () => {
+        try {
+          if (!isCurrentAttempt()) {
+            return;
+          }
+          await action();
+        } finally {
+          releaseAttemptIfCurrent();
+        }
+      })();
+      return recoveryPromise;
+    };
+    const recoverAbortedOnce = () => recoverOnce(
+      () => this.markChapterStatusQuietly(chapterId, abortRecoveryStatus),
+    );
+    const recoverFailureOnce = (error: unknown, stage: string) => recoverOnce(
+      () => this.markRecoverableWriterFailure(chapterId, error, stage),
+    );
+
     await this.markChapterStatus(chapterId, "generating");
 
     let traceRunId: string | null = null;
@@ -95,29 +136,34 @@ export class ChapterStreamGenerationOrchestrator {
         },
       });
     } catch (error) {
-      if (requestSignal?.aborted || (error instanceof Error && error.name === "AbortError")) {
-        await this.markChapterStatusQuietly(chapterId, abortRecoveryStatus);
+      if (requestSignal?.aborted) {
+        await recoverAbortedOnce();
         throw error;
       }
-      await this.markRecoverableWriterFailure(chapterId, error, "create");
+      await recoverFailureOnce(error, "create");
       throw error;
     }
 
     if (requestSignal?.aborted) {
       await writerResult.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
-      await this.markChapterStatusQuietly(chapterId, abortRecoveryStatus);
+      await recoverAbortedOnce();
       const error = new Error("章节生成已取消。");
       error.name = "AbortError";
       throw error;
     }
 
     return {
-      stream: this.guardWriterStream(chapterId, writerResult.stream, abortRecoveryStatus),
+      stream: this.guardWriterStream(
+        writerResult.stream,
+        requestSignal,
+        recoverAbortedOnce,
+        (error) => recoverFailureOnce(error, "stream"),
+      ),
       onDone: async (fullContent: string, helpers: StreamDoneHelpers) => {
-        const effectiveSignal = helpers.signal ?? requestSignal ?? getCurrentRequestAbortSignal();
+        const effectiveSignal = helpers.signal ?? requestSignal ?? getCurrentRequestAbortSignal?.();
         try {
-          if (effectiveSignal?.aborted) {
-            await this.markChapterStatusQuietly(chapterId, abortRecoveryStatus);
+          if (effectiveSignal?.aborted || !isCurrentAttempt()) {
+            await recoverAbortedOnce();
             return;
           }
           const runStatusId = traceRunId ?? `chapter-runtime:${chapterId}`;
@@ -137,8 +183,8 @@ export class ChapterStreamGenerationOrchestrator {
             writerDone: () => writerResult.onDone(fullContent, effectiveSignal ? { signal: effectiveSignal } : undefined),
             fallbackContent: fullContent,
           });
-          if (effectiveSignal?.aborted) {
-            await this.markChapterStatusQuietly(chapterId, abortRecoveryStatus);
+          if (effectiveSignal?.aborted || !isCurrentAttempt()) {
+            await recoverAbortedOnce();
             return;
           }
           const generatedContent = normalized.finalContent;
@@ -160,6 +206,8 @@ export class ChapterStreamGenerationOrchestrator {
             startMs,
             deferArtifactBackgroundSync: true,
           });
+          statusSettled = true;
+          releaseAttemptIfCurrent();
           this.emitRunStatus(helpers, {
             type: "run_status",
             runId: runStatusId,
@@ -177,11 +225,11 @@ export class ChapterStreamGenerationOrchestrator {
               : [],
           };
         } catch (error) {
-          if (effectiveSignal?.aborted || (error instanceof Error && error.name === "AbortError")) {
-            await this.markChapterStatusQuietly(chapterId, abortRecoveryStatus);
+          if (effectiveSignal?.aborted) {
+            await recoverAbortedOnce();
             return;
           }
-          await this.markRecoverableWriterFailure(chapterId, error, "finalize");
+          await recoverFailureOnce(error, "finalize");
           throw error;
         }
       },
@@ -189,50 +237,45 @@ export class ChapterStreamGenerationOrchestrator {
   }
 
   private guardWriterStream(
-    chapterId: string,
     stream: AsyncIterable<BaseMessageChunk>,
-    recoveryStatus: "pending_generation" | "pending_review",
+    requestSignal: AbortSignal | undefined,
+    recoverAbortedOnce: () => Promise<void>,
+    recoverFailureOnce: (error: unknown) => Promise<void>,
   ): AsyncIterable<BaseMessageChunk> {
-    const orchestrator = this;
     return {
       [Symbol.asyncIterator]() {
         const inner = stream[Symbol.asyncIterator]();
-        let settled = false;
         let completed = false;
-        let recoveryPromise: Promise<void> | undefined;
-        const recoverAbort = () => {
-          if (settled || completed) {
-            return Promise.resolve();
-          }
-          settled = true;
-          recoveryPromise ??= orchestrator.markChapterStatusQuietly(chapterId, recoveryStatus);
-          return recoveryPromise;
-        };
+        let returning = false;
         return {
           async next() {
             try {
               const step = await inner.next();
               if (step.done) {
                 completed = true;
-                settled = true;
               }
               return step;
             } catch (error) {
-              settled = true;
-              await orchestrator.markRecoverableWriterFailure(chapterId, error, "stream");
+              if (returning || requestSignal?.aborted) {
+                await recoverAbortedOnce();
+              } else {
+                await recoverFailureOnce(error);
+              }
               throw error;
             }
           },
           async return(value?: unknown) {
+            returning = true;
             try {
               await inner.return?.(value);
             } finally {
-              await recoverAbort();
+              if (!completed) {
+                await recoverAbortedOnce();
+              }
             }
             return { done: true as const, value };
           },
           async throw(error?: unknown) {
-            settled = true;
             try {
               if (typeof inner.throw === "function") {
                 return await inner.throw(error);
@@ -240,7 +283,11 @@ export class ChapterStreamGenerationOrchestrator {
               await inner.return?.();
               throw error;
             } catch (caught) {
-              await orchestrator.markRecoverableWriterFailure(chapterId, caught, "stream");
+              if (returning || requestSignal?.aborted) {
+                await recoverAbortedOnce();
+              } else {
+                await recoverFailureOnce(caught);
+              }
               throw caught;
             }
           },

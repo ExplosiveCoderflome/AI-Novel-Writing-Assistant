@@ -66,13 +66,6 @@ const ALL_LENGTH_CODE_SET = new Set<string>([
   ...CHAPTER_UNDER_LENGTH_ISSUE_CODES,
   ...CHAPTER_OVER_LENGTH_ISSUE_CODES,
 ]);
-const EXPLICIT_LENGTH_DIRECTIVE_TERMS = [
-  "字数",
-  "目标长度",
-  "篇幅",
-  "word count",
-  "target length",
-];
 const ISSUE_SEVERITY_RANK: Record<AcceptanceIssue["severity"], number> = {
   critical: 0,
   high: 1,
@@ -342,14 +335,36 @@ function prioritizeRepairDirectives(
 }
 
 function isLengthDirective(directive: AcceptanceRepairDirective): boolean {
-  if (directive.issueCode) {
-    return ALL_LENGTH_CODE_SET.has(normalizeIssueCode(directive.issueCode));
+  return Boolean(directive.issueCode && ALL_LENGTH_CODE_SET.has(normalizeIssueCode(directive.issueCode)));
+}
+
+function isOverLengthDirective(directive: AcceptanceRepairDirective): boolean {
+  return Boolean(directive.issueCode && OVER_LENGTH_CODE_SET.has(normalizeIssueCode(directive.issueCode)));
+}
+
+function isUnderLengthDirective(directive: AcceptanceRepairDirective): boolean {
+  return Boolean(directive.issueCode && UNDER_LENGTH_CODE_SET.has(normalizeIssueCode(directive.issueCode)));
+}
+
+const STALE_UNTAGGED_LENGTH_DROP_TERMS = [
+  "目标字数",
+  "目标长度",
+  "字数不足",
+  "字数偏短",
+  "字数超",
+  "word count",
+  "target length",
+];
+
+function shouldDropStaleLengthDirective(directive: AcceptanceRepairDirective): boolean {
+  if (isLengthDirective(directive)) {
+    return true;
   }
-  if (directive.target !== "plot") {
+  if (directive.issueCode || directive.target !== "plot") {
     return false;
   }
   const normalized = directive.instruction.toLowerCase();
-  return EXPLICIT_LENGTH_DIRECTIVE_TERMS.some((term) => normalized.includes(term));
+  return STALE_UNTAGGED_LENGTH_DROP_TERMS.some((term) => normalized.includes(term));
 }
 
 function shouldDropLengthIssue(input: {
@@ -387,7 +402,7 @@ function reconcileLengthAssessment(
   const droppedStaleLength = filteredBlockingIssues.length !== output.blockingIssues.length;
   let blockingIssues = filteredBlockingIssues;
   let repairDirectives = droppedStaleLength
-    ? output.repairDirectives.filter((directive) => !isLengthDirective(directive))
+    ? output.repairDirectives.filter((directive) => !shouldDropStaleLengthDirective(directive))
     : [...output.repairDirectives];
   let riskTags = droppedStaleLength
     ? output.riskTags.filter((tag) => !isLengthRiskTag(tag))
@@ -398,24 +413,27 @@ function reconcileLengthAssessment(
   if (budget && !output.riskTags.includes("acceptance_gate_unavailable")) {
     if (actualWordCount > budget.hardMaxWordCount) {
       changed = true;
-      const existingOverIndex = blockingIssues.findIndex((issue) => isOverLengthIssue(issue));
+      const existingOverIssues = blockingIssues.filter((issue) => isOverLengthIssue(issue));
+      const nonOverIssues = blockingIssues.filter((issue) => !isOverLengthIssue(issue));
       const hardEvidence = `正文实际约 ${actualWordCount} 字，已超过字数硬上限 ${budget.hardMaxWordCount} 字（目标 ${budget.targetWordCount} 字，可接受区间 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字）。`;
       const hardFixSuggestion = `保留全部核心事件、人物动作与章末落点，精简冗余铺陈、重复描写与越界延展，将篇幅压缩至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字。`;
       const hardDirectiveInstruction = `正文实际约 ${actualWordCount} 字，超出硬上限 ${budget.hardMaxWordCount} 字。请在保留本章必达剧情、关键冲突和章末状态的前提下精简冗余描写与过渡，压缩至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字以内。`;
-      if (existingOverIndex >= 0) {
-        const existing = blockingIssues[existingOverIndex]!;
-        const wasSoftOnlyCode = normalizeIssueCode(existing.code) === "length_over_soft_max";
-        blockingIssues = blockingIssues.map((issue, index) => (
-          index === existingOverIndex
-            ? {
-                ...issue,
-                severity: issue.severity === "critical" ? "critical" : "high",
-                code: "length_over_hard_max",
-                evidence: existing.evidence.trim() && !wasSoftOnlyCode ? existing.evidence : hardEvidence,
-                fixSuggestion: existing.fixSuggestion.trim() && !wasSoftOnlyCode ? existing.fixSuggestion : hardFixSuggestion,
-              }
-            : issue
-        ));
+      if (existingOverIssues.length > 0) {
+        const primaryHardIssue = existingOverIssues.find((issue) => normalizeIssueCode(issue.code) === "length_over_hard_max")
+          ?? existingOverIssues[0]!;
+        const wasHardCode = normalizeIssueCode(primaryHardIssue.code) === "length_over_hard_max";
+        const hasCriticalOver = existingOverIssues.some((issue) => issue.severity === "critical");
+        const firstOverIndex = blockingIssues.findIndex((issue) => isOverLengthIssue(issue));
+        const canonicalHardIssue: AcceptanceIssue = {
+          ...primaryHardIssue,
+          severity: hasCriticalOver ? "critical" : "high",
+          code: "length_over_hard_max",
+          evidence: wasHardCode && primaryHardIssue.evidence.trim() ? primaryHardIssue.evidence : hardEvidence,
+          fixSuggestion: wasHardCode && primaryHardIssue.fixSuggestion.trim() ? primaryHardIssue.fixSuggestion : hardFixSuggestion,
+        };
+        const mergedIssues = [...nonOverIssues];
+        mergedIssues.splice(Math.min(firstOverIndex, mergedIssues.length), 0, canonicalHardIssue);
+        blockingIssues = mergedIssues;
       } else {
         blockingIssues = [
           {
@@ -425,35 +443,29 @@ function reconcileLengthAssessment(
             evidence: hardEvidence,
             fixSuggestion: hardFixSuggestion,
           },
-          ...blockingIssues,
+          ...nonOverIssues,
         ];
       }
-      const existingPatchLengthIndex = repairDirectives.findIndex(
-        (directive) => isLengthDirective(directive) && directive.mode === "patch",
+      // Only upgrade/deduplicate directives explicitly tagged with an over-length issueCode;
+      // never rewrite untagged plot directives that merely mention words like "篇幅".
+      const existingOverDirectives = repairDirectives.filter((directive) => isOverLengthDirective(directive));
+      const nonOverDirectives = repairDirectives.filter((directive) => !isOverLengthDirective(directive));
+      const existingHardPatch = existingOverDirectives.find(
+        (directive) => directive.mode === "patch" && normalizeIssueCode(directive.issueCode) === "length_over_hard_max",
       );
-      if (existingPatchLengthIndex >= 0) {
-        repairDirectives = repairDirectives.map((directive, index) => {
-          if (index !== existingPatchLengthIndex) {
-            return directive;
-          }
-          const wasHardCode = normalizeIssueCode(directive.issueCode) === "length_over_hard_max";
-          return {
-            ...directive,
+      const canonicalHardDirective: AcceptanceRepairDirective = existingHardPatch
+        ? {
+            ...existingHardPatch,
             issueCode: "length_over_hard_max",
-            instruction: wasHardCode && directive.instruction.trim() ? directive.instruction : hardDirectiveInstruction,
-          };
-        });
-      } else {
-        repairDirectives = [
-          {
+            instruction: existingHardPatch.instruction.trim() ? existingHardPatch.instruction : hardDirectiveInstruction,
+          }
+        : {
             mode: "patch",
             target: "plot",
             issueCode: "length_over_hard_max",
             instruction: hardDirectiveInstruction,
-          },
-          ...repairDirectives,
-        ];
-      }
+          };
+      repairDirectives = [canonicalHardDirective, ...nonOverDirectives];
       riskTags = riskTags.filter((tag) => normalizeIssueCode(tag) !== "length_over_soft_max");
       if (!riskTags.includes("length_over_hard_max")) {
         riskTags = [...riskTags, "length_over_hard_max"];
@@ -463,20 +475,22 @@ function reconcileLengthAssessment(
       }
     } else if (actualWordCount > budget.softMaxWordCount) {
       changed = true;
-      const existingOver = blockingIssues.some((issue) => isOverLengthIssue(issue));
-      if (existingOver) {
-        blockingIssues = blockingIssues.map((issue) => (
-          isOverLengthIssue(issue)
-            ? {
-                ...issue,
-                severity: "low" as const,
-                code: "length_over_soft_max",
-              }
-            : issue
-        ));
+      const existingOverIssues = blockingIssues.filter((issue) => isOverLengthIssue(issue));
+      const nonOverIssues = blockingIssues.filter((issue) => !isOverLengthIssue(issue));
+      const hadOnlyOverLengthIssues = existingOverIssues.length > 0 && nonOverIssues.length === 0;
+      if (existingOverIssues.length > 0) {
+        const primarySoft = existingOverIssues[0]!;
+        blockingIssues = [
+          ...nonOverIssues,
+          {
+            ...primarySoft,
+            severity: "low" as const,
+            code: "length_over_soft_max",
+          },
+        ];
       } else {
         blockingIssues = [
-          ...blockingIssues,
+          ...nonOverIssues,
           {
             severity: "low",
             category: "plot",
@@ -486,7 +500,9 @@ function reconcileLengthAssessment(
           },
         ];
       }
-      repairDirectives = repairDirectives.filter((directive) => !isLengthDirective(directive));
+      repairDirectives = hadOnlyOverLengthIssues && (output.missingObligations ?? []).length === 0
+        ? []
+        : repairDirectives.filter((directive) => !isOverLengthDirective(directive));
       if (
         (repairability === "patchable_obligation_gap" || repairability === "rewrite_needed")
         && !blockingIssues.some((issue) => issue.severity !== "low")
@@ -502,20 +518,22 @@ function reconcileLengthAssessment(
     } else if (actualWordCount < budget.softMinWordCount) {
       changed = true;
       const severelyShort = actualWordCount < Math.floor(budget.targetWordCount * 0.7);
-      const existingUnderIndex = blockingIssues.findIndex((issue) => isUnderLengthIssue(issue));
+      const existingUnderIssues = blockingIssues.filter((issue) => isUnderLengthIssue(issue));
+      const nonUnderIssues = blockingIssues.filter((issue) => !isUnderLengthIssue(issue));
+      const hadOnlyUnderLengthIssues = existingUnderIssues.length > 0 && nonUnderIssues.length === 0;
       const underEvidence = `正文实际约 ${actualWordCount} 字，低于可接受字数下限 ${budget.softMinWordCount} 字（目标 ${budget.targetWordCount} 字）。`;
       const underFixSuggestion = `围绕本章已有场景与冲突展开必要动作、感官与对手戏细节，将篇幅补足至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字。`;
-      if (existingUnderIndex >= 0) {
-        blockingIssues = blockingIssues.map((issue, index) => {
-          if (severelyShort) {
-            return index === existingUnderIndex && issue.severity !== "critical"
-              ? { ...issue, severity: "high" as const }
-              : issue;
-          }
-          return isUnderLengthIssue(issue)
-            ? { ...issue, severity: "low" as const, code: issue.code || "length_under_soft_min" }
-            : issue;
-        });
+      if (existingUnderIssues.length > 0) {
+        const primaryUnder = existingUnderIssues[0]!;
+        const hasCriticalUnder = existingUnderIssues.some((issue) => issue.severity === "critical");
+        blockingIssues = [
+          {
+            ...primaryUnder,
+            severity: severelyShort ? (hasCriticalUnder ? "critical" : "high") : "low",
+            code: primaryUnder.code || "length_under_soft_min",
+          },
+          ...nonUnderIssues,
+        ];
       } else {
         blockingIssues = [
           {
@@ -525,11 +543,11 @@ function reconcileLengthAssessment(
             evidence: underEvidence,
             fixSuggestion: underFixSuggestion,
           },
-          ...blockingIssues,
+          ...nonUnderIssues,
         ];
       }
       if (severelyShort) {
-        if (!repairDirectives.some((directive) => isLengthDirective(directive))) {
+        if (!repairDirectives.some((directive) => isUnderLengthDirective(directive))) {
           repairDirectives = [
             {
               mode: "patch",
@@ -544,7 +562,9 @@ function reconcileLengthAssessment(
           repairability = "patchable_obligation_gap";
         }
       } else {
-        repairDirectives = repairDirectives.filter((directive) => !isLengthDirective(directive));
+        repairDirectives = hadOnlyUnderLengthIssues && (output.missingObligations ?? []).length === 0
+          ? []
+          : repairDirectives.filter((directive) => !isUnderLengthDirective(directive));
         if (
           (repairability === "patchable_obligation_gap" || repairability === "rewrite_needed")
           && !blockingIssues.some((issue) => issue.severity !== "low")

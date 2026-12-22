@@ -399,3 +399,62 @@ test("normalizeAssessment upgrades model soft-max code, directive, and riskTag t
   assert.equal(assessment.riskTags.includes("length_over_hard_max"), true);
   assert.equal(assessment.riskTags.includes("length_over_soft_max"), false);
 });
+
+test("normalizeAssessment never overwrites untagged plot directives mentioning 篇幅 and collapses duplicate/non-patch soft-max entries at 2700 words", () => {
+  const assessment = normalizeAssessment(createAssessment({
+    status: "repairable",
+    continuePolicy: "repair_once",
+    repairability: "patchable_obligation_gap",
+    blockingIssues: [
+      {
+        severity: "high",
+        category: "plot",
+        code: "cipher_solution_missing",
+        evidence: "本章缺少暗号解法的交代。",
+        fixSuggestion: "补回暗号解法。",
+      },
+      {
+        severity: "low",
+        category: "plot",
+        code: "length_over_soft_max",
+        evidence: "字数超过软上限（其一）。",
+        fixSuggestion: "适当精简。",
+      },
+      {
+        severity: "medium",
+        category: "plot",
+        code: "length_over_soft_max",
+        evidence: "字数超过软上限（其二）。",
+        fixSuggestion: "再次精简。",
+      },
+    ],
+    repairDirectives: [
+      {
+        mode: "patch",
+        target: "plot",
+        instruction: "用一两句补回暗号的解法，无需增加篇幅。",
+      },
+      {
+        mode: "rewrite",
+        target: "plot",
+        issueCode: "length_over_soft_max",
+        instruction: "重写删减软上限超出内容。",
+      },
+    ],
+    riskTags: ["cipher_solution_missing", "length_over_soft_max"],
+  }), "字".repeat(2700), 2000);
+
+  // Critical/plot directive mentioning "篇幅" must remain completely intact
+  assert.equal(
+    assessment.repairDirectives.some((d) => d.instruction.includes("补回暗号的解法")),
+    true,
+    "untagged plot directive mentioning 篇幅 must not be overwritten",
+  );
+  // Duplicate soft-max issues and non-patch soft-max directives must collapse into one length_over_hard_max
+  assert.equal(assessment.blockingIssues.filter((i) => i.code === "length_over_hard_max").length, 1);
+  assert.equal(assessment.blockingIssues.some((i) => i.code === "length_over_soft_max"), false);
+  assert.equal(assessment.repairDirectives.filter((d) => d.issueCode === "length_over_hard_max" && d.mode === "patch").length, 1);
+  assert.equal(assessment.repairDirectives.some((d) => d.issueCode === "length_over_soft_max"), false);
+  assert.equal(assessment.riskTags.includes("length_over_hard_max"), true);
+  assert.equal(assessment.riskTags.includes("length_over_soft_max"), false);
+});

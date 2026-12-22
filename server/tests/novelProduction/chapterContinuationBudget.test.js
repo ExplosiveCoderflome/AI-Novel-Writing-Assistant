@@ -29,6 +29,7 @@ test('long continuation allowance grows with the remaining chapter range', () =>
 function graphFixture(output, streaming = false) {
   const calls = [], warnings = [], progress = [];
   const { ChapterWritingGraph } = loadRuntimeSource('../chapterWritingGraph.ts', {
+    '../../llm/streaming': { getCurrentRequestAbortSignal: () => undefined },
     '../../prompting/core/contextBudget': { createContextBlock: value => value },
     '../../prompting/core/promptRunner': {
       runTextPrompt: async request => { calls.push(request); return { output }; },

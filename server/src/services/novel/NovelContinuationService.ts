@@ -284,6 +284,7 @@ interface RewriteOptions {
   provider?: LLMProvider;
   model?: string;
   temperature?: number;
+  signal?: AbortSignal;
 }
 
 function disabledPack(): ContinuationContextPack {
@@ -674,6 +675,12 @@ ${summaryBlock || "暂无"}`;
       return { content, rewritten: false, maxSimilarity };
     }
 
+    if (input.signal?.aborted) {
+      const error = new Error("续写防重复改写已取消。");
+      error.name = "AbortError";
+      throw error;
+    }
+
     try {
       // Prompt context providers can consume continuation services during startup.
       const { runTextPrompt } = await import("../../prompting/core/promptRunner.js");
@@ -689,6 +696,7 @@ ${summaryBlock || "暂无"}`;
           provider: input.provider ?? "deepseek",
           model: input.model,
           temperature: input.temperature ?? 0.7,
+          ...(input.signal ? { signal: input.signal } : {}),
         },
       });
 
@@ -707,7 +715,10 @@ ${summaryBlock || "暂无"}`;
       }
 
       return { content: rewrittenText, rewritten: true, maxSimilarity: rewrittenSimilarity };
-    } catch {
+    } catch (error) {
+      if (input.signal?.aborted) {
+        throw error;
+      }
       return { content, rewritten: false, maxSimilarity };
     }
   }

@@ -793,6 +793,317 @@ test("stopping during continuityNode inside writerResult.onDone never overwrites
   }
 });
 
+test("mid-stream stop on existing chapter never overwrites pending_review with pending_generation when inner next() rejects on abort", async () => {
+  const { EventEmitter } = require("node:events");
+  const { ChapterStreamGenerationOrchestrator } = require("../dist/services/novel/runtime/ChapterStreamGenerationOrchestrator.js");
+  const { ChapterWritingGraph } = require("../dist/services/novel/chapterWritingGraph.js");
+
+  const statusHistory = [];
+  const savedDrafts = [];
+  let resolveChunk1Sent;
+  const chunk1Sent = new Promise((resolve) => { resolveChunk1Sent = resolve; });
+
+  const abortAwareClient = {
+    async stream(_messages, options) {
+      return {
+        [Symbol.asyncIterator]() {
+          let i = 0;
+          return {
+            async next() {
+              i += 1;
+              if (i === 1) return { done: false, value: { content: "第一段" } };
+              return await new Promise((_resolve, reject) => {
+                const err = new Error("aborted by client");
+                err.name = "AbortError";
+                if (options?.signal?.aborted) {
+                  reject(err);
+                  return;
+                }
+                options?.signal?.addEventListener("abort", () => reject(err), { once: true });
+              });
+            },
+            async return() { return { done: true, value: undefined }; },
+          };
+        },
+      };
+    },
+    async invoke() { return { content: "ok" }; },
+    async batch() { return []; },
+  };
+
+  const graph = new ChapterWritingGraph({
+    enforceOpeningDiversity: async (_n, _o, _t, content) => ({ content, rewritten: false, maxSimilarity: 0 }),
+    saveDraftAndArtifacts: async (_n, _c, content) => { savedDrafts.push(content); },
+    logInfo: () => undefined,
+    logWarn: () => undefined,
+  });
+  const orchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: "c-mid-stop", order: 1, title: "第一章", content: "ORIGINAL", status: "pending_review" },
+        contextPackage: {
+          chapter: { id: "c-mid-stop", order: 1, title: "第一章", content: "ORIGINAL", targetWordCount: null },
+          continuation: { enabled: false, sourceTitle: "", segments: [] },
+          chapterWriteContext: createMinimalChapterWriteContext(),
+        },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-mid" },
+    contentFinalizationService: {
+      markChapterStatus: async (_chapterId, status) => { statusHistory.push(status); },
+      finalizeChapterContent: async () => { throw new Error("must not finalize"); },
+    },
+    chapterWritingGraph: graph,
+  });
+
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => abortAwareClient);
+  try {
+    const fakeRes = Object.assign(new EventEmitter(), {
+      writableEnded: false,
+      destroyed: false,
+      closed: false,
+      setHeader() {},
+      flushHeaders() {},
+      write(chunk) {
+        if (String(chunk).includes("第一段")) {
+          resolveChunk1Sent();
+        }
+      },
+      end() { this.writableEnded = true; },
+    });
+    const requestAbort = createResponseAbortController(fakeRes);
+    const runPromise = (async () => {
+      const { stream, onDone } = await runWithRequestAbortSignal(requestAbort.signal, () => (
+        orchestrator.createChapterStream("n1", "c-mid-stop", {})
+      ));
+      await streamToSSE(fakeRes, stream, onDone, requestAbort.signal);
+    })();
+
+    await chunk1Sent;
+    fakeRes.destroyed = true;
+    fakeRes.closed = true;
+    fakeRes.emit("close");
+    await runPromise;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    requestAbort.dispose();
+
+    assert.equal(savedDrafts.length, 0);
+    assert.deepEqual(statusHistory, ["generating", "pending_review"], "status must stay pending_review and never flip to pending_generation");
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+  }
+});
+
+test("stop-then-regenerate fences stale attempt status recovery and propagates abort to rewriteIfTooSimilar", async () => {
+  const { EventEmitter } = require("node:events");
+  const { ChapterStreamGenerationOrchestrator } = require("../dist/services/novel/runtime/ChapterStreamGenerationOrchestrator.js");
+  const { ChapterWritingGraph } = require("../dist/services/novel/chapterWritingGraph.js");
+
+  const chapterId = "c-race-regen";
+  let currentStatus = "pending_generation";
+  const statusLog = [];
+  let rewriteSignalObserved = null;
+  let resolveOldDiversity;
+  const oldDiversityGate = new Promise((resolve) => { resolveOldDiversity = resolve; });
+  let resolveOldEntered;
+  const oldEntered = new Promise((resolve) => { resolveOldEntered = resolve; });
+  let attemptCount = 0;
+
+  const graph = new ChapterWritingGraph({
+    enforceOpeningDiversity: async (_n, _o, _t, content) => {
+      if (attemptCount === 1) {
+        resolveOldEntered();
+        await oldDiversityGate;
+      }
+      return { content, rewritten: false, maxSimilarity: 0 };
+    },
+    saveDraftAndArtifacts: async () => undefined,
+    logInfo: () => undefined,
+    logWarn: () => undefined,
+  });
+
+  const sharedSnippet = "这是一个用于触发防重复改写检测的超长测试句段，确保相似度明显超过阈值。".repeat(3);
+  const writerClient = {
+    async stream(_messages, options) {
+      attemptCount += 1;
+      const idx = attemptCount;
+      if (idx > 2) {
+        rewriteSignalObserved = options?.signal ?? null;
+        return (async function* () {
+          yield { content: "完全不同且不重复的改写后全新段落内容，已经脱离原模板句式。" };
+        })();
+      }
+      return (async function* () {
+        yield { content: idx === 1 ? sharedSnippet : "全新生成的第二轮章节正文内容" };
+      })();
+    },
+    async invoke(_messages, options) {
+      rewriteSignalObserved = options?.signal ?? null;
+      return { content: "改写后的正文" };
+    },
+    async batch() { return []; },
+  };
+
+  const orchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: chapterId, order: 1, title: "第一章", content: "", status: currentStatus },
+        contextPackage: {
+          chapter: { id: chapterId, order: 1, title: "第一章", content: "", targetWordCount: null },
+          continuation: { enabled: false, sourceTitle: "", segments: [], antiCopyCorpus: [] },
+          chapterWriteContext: createMinimalChapterWriteContext(),
+        },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-race" },
+    contentFinalizationService: {
+      markChapterStatus: async (_cid, status) => {
+        currentStatus = status;
+        statusLog.push(status);
+      },
+      finalizeChapterContent: async ({ content }) => {
+        currentStatus = "pending_review";
+        statusLog.push("pending_review");
+        return { finalContent: content, runtimePackage: { audit: { hasBlockingIssues: false } } };
+      },
+    },
+    chapterWritingGraph: graph,
+  });
+
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => writerClient);
+  try {
+    // 1) Start attempt 1 and wait until it enters post-stream continuityNode
+    const res1 = Object.assign(new EventEmitter(), {
+      writableEnded: false, destroyed: false, closed: false,
+      setHeader() {}, flushHeaders() {}, write() {}, end() { this.writableEnded = true; },
+    });
+    const abort1 = createResponseAbortController(res1);
+    const attempt1Promise = (async () => {
+      const { stream, onDone } = await runWithRequestAbortSignal(abort1.signal, () => (
+        orchestrator.createChapterStream("n1", chapterId, {})
+      ));
+      await streamToSSE(res1, stream, onDone, abort1.signal);
+    })();
+
+    await oldEntered;
+    // User stops attempt 1 while oldDiversityGate is still pending
+    res1.destroyed = true;
+    res1.closed = true;
+    res1.emit("close");
+
+    // 2) User immediately starts attempt 2, which completes cleanly -> pending_review
+    const res2 = Object.assign(new EventEmitter(), {
+      writableEnded: false, destroyed: false, closed: false,
+      setHeader() {}, flushHeaders() {}, write() {}, end() { this.writableEnded = true; },
+    });
+    const abort2 = createResponseAbortController(res2);
+    const { stream: stream2, onDone: onDone2 } = await runWithRequestAbortSignal(abort2.signal, () => (
+      orchestrator.createChapterStream("n1", chapterId, {})
+    ));
+    await streamToSSE(res2, stream2, onDone2, abort2.signal);
+    abort2.dispose();
+    assert.equal(currentStatus, "pending_review");
+
+    // 3) Now attempt 1 finally finishes unwinding — it MUST NOT overwrite attempt 2's pending_review!
+    resolveOldDiversity();
+    await attempt1Promise;
+    abort1.dispose();
+    assert.equal(currentStatus, "pending_review", "stale aborted attempt must never overwrite newer attempt's pending_review status");
+
+    // 4) Also directly verify NovelContinuationService.rewriteIfTooSimilar propagates AbortSignal
+    const { NovelContinuationService } = require("../dist/services/novel/NovelContinuationService.js");
+    const contService = new NovelContinuationService();
+    const contAc = new AbortController();
+    const rewriteResult = await contService.rewriteIfTooSimilar({
+      novelId: "n1",
+      chapterTitle: "第一章",
+      content: sharedSnippet,
+      continuationPack: { enabled: true, antiCopyCorpus: [sharedSnippet] },
+      signal: contAc.signal,
+    });
+    assert.ok(rewriteSignalObserved, "rewriteIfTooSimilar must pass AbortSignal into runTextPrompt");
+    assert.equal(rewriteResult.rewritten, true);
+
+    contAc.abort(new Error("user stopped"));
+    await assert.rejects(
+      () => contService.rewriteIfTooSimilar({
+        novelId: "n1",
+        chapterTitle: "第一章",
+        content: sharedSnippet,
+        continuationPack: { enabled: true, antiCopyCorpus: [sharedSnippet] },
+        signal: contAc.signal,
+      }),
+      (error) => error.name === "AbortError",
+    );
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+  }
+});
+
+test("model-internal AbortError during onDone without user disconnect emits SSE error instead of false done", async () => {
+  const { EventEmitter } = require("node:events");
+  const { ChapterStreamGenerationOrchestrator } = require("../dist/services/novel/runtime/ChapterStreamGenerationOrchestrator.js");
+
+  const frames = [];
+  const statusHistory = [];
+  const orchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {
+      assemble: async () => ({
+        novel: { id: "n1", title: "测试书" },
+        chapter: { id: "c-internal-abort", order: 1, title: "第一章", content: "", status: "pending_generation" },
+        contextPackage: { chapterWriteContext: {} },
+      }),
+    },
+    preparationService: { prepare: async () => undefined },
+    readinessService: { assertReady: () => undefined },
+    validateRequest: (input) => input,
+    ensureNovelCharacters: async () => undefined,
+    agentRuntime: { createChapterGenRun: async () => "run-int" },
+    contentFinalizationService: {
+      markChapterStatus: async (_cid, status) => { statusHistory.push(status); },
+      finalizeChapterContent: async () => { throw new Error("must not finalize"); },
+    },
+    chapterWritingGraph: {
+      createChapterStream: async () => ({
+        stream: (async function* () { yield { content: "初稿" }; })(),
+        onDone: async () => {
+          const err = new Error("internal length-extension model aborted");
+          err.name = "AbortError";
+          throw err;
+        },
+      }),
+    },
+  });
+
+  const fakeRes = Object.assign(new EventEmitter(), {
+    writableEnded: false, destroyed: false, closed: false,
+    setHeader() {}, flushHeaders() {},
+    write(raw) { frames.push(String(raw)); },
+    end() { this.writableEnded = true; },
+  });
+  const requestAbort = createResponseAbortController(fakeRes);
+  const { stream, onDone } = await runWithRequestAbortSignal(requestAbort.signal, () => (
+    orchestrator.createChapterStream("n1", "c-internal-abort", {})
+  ));
+  await streamToSSE(fakeRes, stream, onDone, requestAbort.signal);
+  requestAbort.dispose();
+
+  const joined = frames.join("\n");
+  assert.match(joined, /"type":"error"/, "internal model AbortError must emit an SSE error frame");
+  assert.doesNotMatch(joined, /"type":"done"/, "internal model AbortError must never emit false done frame");
+  assert.deepEqual(statusHistory, ["generating", "pending_generation"]);
+});
+
 test("streamTextPrompt connection-setup timeout releases concurrency-1 limiter permit and closes late stream", async () => {
   let startedCalls = 0;
   let resolveHungConnect;
