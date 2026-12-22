@@ -9,11 +9,13 @@ Phase 5 后，`ChapterRuntimeCoordinator` 只保留稳定门面和 3 个公开�
 ## 当前规则
 
 - 外部入口只能依赖 `ChapterRuntimeCoordinator` 的 `createChapterStream`、`createRepairStream`、`runPipelineChapter`。
-- `ChapterStreamGenerationOrchestrator` 拥有手动生成流、空稿重试、SSE 状态和运行前事实门禁。
+- `ChapterStreamGenerationOrchestrator` 拥有手动生成流、空稿重试、SSE 状态和运行前事实门禁；同一章节并发请求归属统一交由 `runtime/lifecycle/ChapterGenerationAttemptGuard` 管理。请求在进入时分配单调递增序号（不依赖异步准备完成顺序），只有激活成功才取得执行权，更新请求激活后旧请求永久失效（即使新请求已完成并释放执行权，慢准备的旧请求也不得再激活）；新请求准备失败或取消不干扰活跃旧任务，清理严格按归属释放并在该章无挂起/写队列时自动回收记录。
+- `ChapterGenerationAttemptGuard` 负责单进程内的请求定序与按章串行写互斥（确保旧请求已在途的状态/正文写入先落盘，新请求再写入）；跨进程竞争、作者并发手动编辑/锁定与 SQLite `SQLITE_BUSY` 重试竞争由 `ChapterLifecycleService` 的数据库条件更新（`updatedAt`、正文哈希、`authorProvenance=human_locked`、`chapterStatus`）和每次重试内的归属复查兜底。终态提交后断连不再回滚章节状态。
 - `ChapterQualityGateService` 拥有 acceptance 与 timeline 双门禁、cache key 和门禁 trace。
-- `ChapterAcceptanceAssessmentService.normalizeAssessment` 对章节字数执行确定性双向核对：正文落在软区间内时剔除模型误报；超出 `hardMaxWordCount` 时强制注入高优先级长度问题与 `patch` 压缩指令，阻止直接标为 `accepted`；超出 `softMaxWordCount` 时降为风险提醒；严重低于 `softMinWordCount` 时触发扩写修复。同时在运行包中落地填充 `lengthControl` 实际统计。
+- `ChapterAcceptanceAssessmentService.normalizeAssessment` 对章节字数执行四步结构化双向归一化（客观字数状态计算 → 结构化字数问题/指令/标签清理 → 区间归一化 → 修复决策一致性校准）且保持幂等：正文落在软区间内时仅通过结构化 `code`/`issueCode` 剔除矛盾字数项并归位 `repairability`/`status`/`continuePolicy`，绝不因字数问题是唯一阻断问题就清空独立剧情指令或无 `issueCode` 历史指令，绝不覆盖 `plan_misalignment` 或独立人工审核决策；超出 `hardMaxWordCount` 时为唯一硬上限压缩指令保留独立槽位（不挤掉最多 4 条剧情指令）；超出 `softMaxWordCount` 或轻微低于 `softMinWordCount` 时降为低风险提醒；严重低于 `softMinWordCount` 时触发扩写修复。同时在运行包中落地填充 `lengthControl` 实际统计。
 - 验收发现 `critical` 跨章连续性冲突时，V2 投影为 `local_window`（不触发全书阻断 `global_book`），且 `decideNext` 仍允许先执行本章自动修复；修复未能消除时保留质量债与局部重规划信号，避免旧计划继续污染后续未写章节。
-- `ChapterContentFinalizationService` 拥有终稿定稿、runtime package 组装、章节状态推进、timeline finalization 和延迟资产同步。
+- `ChapterContentFinalizationService` 拥有终稿定稿、runtime package 组装、章节状态推进、timeline finalization 和延迟资产同步。带归属校验或 `deferTerminalCommit` 的延迟验收持久化在 `commitFinalizedChapterContent` 落库前校验归属与正文哈希；持久化完成后必须使用 `persistAcceptanceResult` 返回的真实数据库报告/问题 ID 并刷新有效 `OpenConflict` 列表，重新组装最终 `runtimePackage`（程序生成的 `prose-quality:` 诊断项作为非持久化报告独立保留），避免客户端拿到无法定向修复的内存临时 ID；候选稿评估（`deferTerminalCommit: true`）仍不得提前写库。
+- `PayoffLedgerSyncService` 显式区分 `known`（已写正文章进度）、`zero`（确认全书无有效正文）与 `unknown`（进度查询异常）三种状态：严禁把查询失败降级为第 0 章，查询失败时保留上次可信状态并记录 stale 信号；确认零正文时在单事务内执行不依赖模型的确定性对账，纠偏历史误标 `overdue` 项并仅关闭对应的错误 `payoff_overdue` 开放冲突，保留其他来源/类型冲突以及 `paid_off`/`failed` 终态。
 - `ChapterContentFinalizationService` 必须先完成当前正文版本的 timeline finalization，再推进章节状态或发出 `chapter:finalized`。正文通过接收闸门时提交 `stable`；正文可用但仍有局部质量债时提交 `degraded`，后续修复稿以新的 content hash 再升级为 `stable`。
 - Timeline 抽取不参与正文接收裁决。`acceptance` 先给出正文质量结论，timeline finalization 再对最终正文做幂等提交；抽取或稳定提交失败时由 Timeline 服务内部降级，只有检查点本身无法落盘这类数据完整性问题才阻止章节状态继续推进。
 - `runtime/lifecycle/ChapterLifecycleService` 是章节生产链中 `content`、`generationState` 和 `chapterStatus` 的唯一持久化写入口。生成、审校、修复和资产服务只决定业务状态并委托它落库，不得各自直接更新 Chapter 生命周期字段。
