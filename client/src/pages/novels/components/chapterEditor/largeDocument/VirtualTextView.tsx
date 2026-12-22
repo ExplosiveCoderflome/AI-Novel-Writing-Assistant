@@ -1,7 +1,8 @@
 import { history, historyKeymap, standardKeymap } from "@codemirror/commands";
-import { Annotation, Compartment, EditorState } from "@codemirror/state";
-import { EditorView, highlightActiveLine, keymap } from "@codemirror/view";
+import { Annotation, Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView, highlightActiveLine, keymap } from "@codemirror/view";
 import { useImperativeHandle, useLayoutEffect, useRef, type CSSProperties, type Ref } from "react";
+import { computeMinimalTextChange, mapSelectionAcrossChange } from "./externalSync";
 
 export interface VirtualTextHandle {
   select: (from: number, to: number) => void;
@@ -19,17 +20,56 @@ interface VirtualTextProps {
   focusMode?: boolean;
   target?: { from: number; to: number } | null;
   targetKey?: number;
+  highlightRange?: { from: number; to: number } | null;
   onChange: (value: string) => void;
   onSelectionChange?: (from: number, to: number, text: string) => void;
 }
 
 const external = Annotation.define<boolean>();
 const options = new Compartment();
+const setFocusHighlight = StateEffect.define<{ from: number; to: number } | null>();
+const focusHighlightMark = Decoration.mark({
+  class: "cm-focus-highlight",
+  attributes: { "data-focus-highlight": "true" },
+});
+
+function buildFocusHighlight(docLength: number, range: { from: number; to: number } | null | undefined): DecorationSet {
+  if (!range || docLength <= 0) {
+    return Decoration.none;
+  }
+  const from = Math.max(0, Math.min(range.from, docLength));
+  const to = Math.max(from, Math.min(range.to, docLength));
+  if (to <= from) {
+    return Decoration.none;
+  }
+  return Decoration.set([focusHighlightMark.range(from, to)]);
+}
+
+const focusHighlightField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none;
+  },
+  update(decorations, tr) {
+    let next = tr.docChanged ? decorations.map(tr.changes) : decorations;
+    for (const effect of tr.effects) {
+      if (effect.is(setFocusHighlight)) {
+        next = buildFocusHighlight(tr.state.doc.length, effect.value);
+      }
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
 const proseTheme = EditorView.theme({
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit" },
   ".cm-content": { caretColor: "currentColor" },
   ".cm-activeLine": { backgroundColor: "transparent" },
+  ".cm-focus-highlight": {
+    backgroundColor: "hsl(var(--primary) / 0.16)",
+    borderRadius: "0.25rem",
+  },
 });
 
 function editorOptions({ id, label, readOnly }: VirtualTextProps) {
@@ -59,6 +99,7 @@ export default function VirtualTextView(props: VirtualTextProps) {
         history(),
         keymap.of([...historyKeymap, ...standardKeymap]),
         highlightActiveLine(),
+        focusHighlightField,
         options.of(editorOptions(latest.current)),
         EditorView.updateListener.of(update => {
           if (update.transactions.some(tr => tr.annotation(external))) return;
@@ -74,6 +115,12 @@ export default function VirtualTextView(props: VirtualTextProps) {
       ],
     });
     viewRef.current = view;
+    if (latest.current.highlightRange) {
+      view.dispatch({
+        effects: setFocusHighlight.of(latest.current.highlightRange),
+        annotations: external.of(true),
+      });
+    }
     return () => {
       viewRef.current = null;
       view.destroy();
@@ -85,16 +132,38 @@ export default function VirtualTextView(props: VirtualTextProps) {
   }, [props.id, props.label, props.readOnly]);
 
   // Parent echoes are already in the document. Version loads and replacements
-  // enter history once, without reporting a second edit to the draft owner.
+  // patch only the minimal diff inside one undo entry, remap/restore selection
+  // without leaving stale offsets in the parent, and avoid echoing back onChange.
   useLayoutEffect(() => {
     const view = viewRef.current;
     if (!view || props.value === published.current) return;
+    const prevDoc = view.state.sliceDoc();
     published.current = props.value;
+    const change = computeMinimalTextChange(prevDoc, props.value);
+    if (!change) return;
+    const { anchor, head } = view.state.selection.main;
+    const mapped = mapSelectionAcrossChange(anchor, head, change, props.value.length);
     view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: props.value },
+      changes: change,
+      selection: mapped,
       annotations: external.of(true),
     });
+    const nextSel = view.state.selection.main;
+    latest.current.onSelectionChange?.(
+      nextSel.from,
+      nextSel.to,
+      nextSel.from === nextSel.to ? "" : view.state.sliceDoc(nextSel.from, nextSel.to),
+    );
   }, [props.value]);
+
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: setFocusHighlight.of(props.highlightRange ?? null),
+      annotations: external.of(true),
+    });
+  }, [props.highlightRange?.from, props.highlightRange?.to, props.value]);
 
   useLayoutEffect(() => {
     const view = viewRef.current;

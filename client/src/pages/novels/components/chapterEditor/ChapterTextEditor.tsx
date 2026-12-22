@@ -421,7 +421,10 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
       onSelectionChange(null);
       onCursorChange(null);
       setQuickBar(null);
-      if (!editor) return;
+      if (!editor) {
+        setInternalText(nextText);
+        return;
+      }
       editor.tf.setValue(toPlateValue(nextText));
       const history = (editor as unknown as { history?: { undos: unknown[]; redos: unknown[] } }).history;
       if (history) {
@@ -431,7 +434,11 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
       setInternalText(nextText);
       return;
     }
-    if (!editor) return;
+    if (!editor) {
+      setInternalText(nextText);
+      setQuickBar(null);
+      return;
+    }
     const currentValue = editor.children as Value;
     const currentText = toPlainText(currentValue);
     if (currentText === nextText) {
@@ -1069,6 +1076,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                 focusMode={typography.focusMode}
                 target={handoff ?? (focusSource === "selection" && !focusRequestKey ? null : focusRange)}
                 targetKey={focusRequestKey}
+                highlightRange={focusRange && focusRange.to > focusRange.from && !(focusSource === "selection" && focusRequestKey === 0) ? focusRange : null}
                 onChange={onChange}
                 onSelectionChange={(from, to, text) => {
                   if (readOnly) return;

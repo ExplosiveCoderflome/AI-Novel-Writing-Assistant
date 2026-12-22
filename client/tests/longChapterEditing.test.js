@@ -63,3 +63,110 @@ for (const mode of ["inline", "deep"]) {
     }
   });
 }
+
+test("deep virtual editor remaps selection and syncs parent on external partial replacement with single undo, and renders focus highlight", async t => {
+  const { require, document, components, dom } = await mountEnvironment(t, "http://localhost/", [
+    "export { default as ChapterTextEditor } from './pages/novels/components/chapterEditor/ChapterTextEditor';",
+  ], { visual: true });
+  for (const name of ["Document", "Window", "ShadowRoot"]) {
+    globalThis[name] = dom.window[name];
+    t.after(() => { delete globalThis[name]; });
+  }
+  dom.window.Range.prototype.getClientRects = () => [];
+  dom.window.Range.prototype.getBoundingClientRect = () => new dom.window.DOMRect();
+  const { act, createElement, useState } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const root = createRoot(document.getElementById("root"));
+
+  const replaceFrom = 200;
+  const replaceTo = 240;
+  const replacementText = "【改写后的新段落内容，比原句更长一些】";
+  let draft = prose;
+  let selection = { from: 999, to: 1000, text: "stale" };
+  let cursor = null;
+  let setExternalValue;
+  let setFocus;
+
+  function Host() {
+    const [value, setValue] = useState(prose);
+    const [focusRange, setFocusRange] = useState(null);
+    const [focusRequestKey, setFocusRequestKey] = useState(0);
+    setExternalValue = next => {
+      draft = next;
+      setValue(next);
+    };
+    setFocus = (range) => {
+      setFocusRange(range);
+      setFocusRequestKey(k => k + 1);
+    };
+    return createElement(components.ChapterTextEditor, {
+      value,
+      focusRange,
+      focusSource: "diagnostic",
+      focusRequestKey,
+      onChange: next => {
+        draft = next;
+        setValue(next);
+      },
+      onSelectionChange: next => { selection = next; },
+      onCursorChange: next => { cursor = next; },
+    });
+  }
+
+  try {
+    await act(async () => root.render(createElement(Host)));
+    const surface = document.querySelector('[contenteditable="true"]');
+    assert.ok(surface);
+    const { EditorView } = require("@codemirror/view");
+    const view = EditorView.findFromDOM(surface);
+
+    // 1. Select the target range, then apply an external partial candidate replacement
+    await act(async () => {
+      view.focus();
+      view.dispatch({ selection: { anchor: replaceFrom, head: replaceTo } });
+    });
+    assert.deepEqual(selection, {
+      from: replaceFrom,
+      to: replaceTo,
+      text: prose.slice(replaceFrom, replaceTo),
+    });
+
+    const updated = prose.slice(0, replaceFrom) + replacementText + prose.slice(replaceTo);
+    await act(async () => {
+      setExternalValue(updated);
+    });
+    const expectedCaret = replaceFrom + replacementText.length;
+    assert.equal(view.state.selection.main.from, expectedCaret);
+    assert.equal(view.state.selection.main.to, expectedCaret);
+    assert.equal(selection, null, "stale selection should be cleared after external replacement");
+    assert.equal(cursor, expectedCaret, "cursor should sync to end of inserted candidate");
+
+    // Single undo step restores original document
+    await act(async () => {
+      require("@codemirror/commands").undo(view);
+    });
+    assert.equal(draft, prose);
+
+    // 2. Caret strictly after an external replacement shifts by exact UTF-16 delta
+    const caretAfter = 600;
+    await act(async () => {
+      view.dispatch({ selection: { anchor: caretAfter, head: caretAfter } });
+    });
+    await act(async () => {
+      setExternalValue(updated);
+    });
+    const delta = replacementText.length - (replaceTo - replaceFrom);
+    assert.equal(view.state.selection.main.from, caretAfter + delta);
+    assert.equal(cursor, caretAfter + delta);
+
+    // 3. Locating a diagnostic focusRange renders a visible mark decoration even when unfocused
+    await act(async () => {
+      setFocus({ from: 0, to: 12 });
+    });
+    const highlightEl = document.querySelector('[data-focus-highlight="true"]');
+    assert.ok(highlightEl, "virtual editor should render visible focus highlight decoration");
+    assert.equal(highlightEl.textContent, updated.slice(0, 12));
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
