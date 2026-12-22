@@ -2,16 +2,21 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+  applyDeterministicOverdueStatus,
   buildPayoffLedgerResponse,
   buildSyntheticPayoffIssues,
   classifyPayoffLedgerItems,
+  mergePreservedBookContractSourceRefs,
   normalizePayoffLedgerIdentity,
+  projectPayoffLedgerItemForChapter,
+  resolveEffectivePayoffWindow,
   resolvePayoffLedgerSyncLedgerKey,
   sanitizePayoffLedgerSyncItem,
 } = require("../dist/services/payoff/payoffLedgerShared.js");
 const {
   buildBookContractPayoffSources,
   hasBookContractPayoffChanges,
+  resolveBookContractPayoffWindow,
 } = require("../dist/services/payoff/sources/bookContractPayoffSources.js");
 
 function createLedgerItem(overrides = {}) {
@@ -46,7 +51,7 @@ function createLedgerItem(overrides = {}) {
       chapterOrder: 4,
     }],
     riskSignals: overrides.riskSignals ?? [],
-    statusReason: overrides.statusReason ?? "需要在第5-6章把情报转化为反压动作。",
+    statusReason: overrides.statusReason !== undefined ? overrides.statusReason : "需要在第5-6章把情报转化为反压动作。",
     confidence: overrides.confidence ?? 0.91,
     createdAt: overrides.createdAt ?? "2026-04-05T10:00:00.000Z",
     updatedAt: overrides.updatedAt ?? "2026-04-05T10:00:00.000Z",
@@ -326,4 +331,99 @@ test("book contract payoff change detection ignores formatting-only edits", () =
     chapter10Payoff: "",
     chapter30Payoff: "",
   }), false);
+});
+
+test("resolveEffectivePayoffWindow backfills book contract windows and preserves previous windows on delta updates (#497)", () => {
+  const bookContractPayoffs = buildBookContractPayoffSources({
+    chapter3Payoff: "前三章完成第一只表的完整闭环",
+    chapter10Payoff: "前十章揭示修表铺暗线",
+    chapter30Payoff: "收表人第一次强行改命",
+  });
+
+  // Model omits window on book_contract.chapter3Payoff -> deterministically backfilled to 1-3
+  const backfilled = resolveEffectivePayoffWindow({
+    targetStartChapterOrder: null,
+    targetEndChapterOrder: null,
+    sourceRefs: [{ refId: "book_contract.chapter3Payoff" }],
+    bookContractPayoffs,
+  });
+  assert.deepEqual(backfilled, { targetStartChapterOrder: 1, targetEndChapterOrder: 3 });
+
+  // Model loosens deadline beyond contract -> tightened back to contract ceiling
+  const tightened = resolveEffectivePayoffWindow({
+    targetStartChapterOrder: 2,
+    targetEndChapterOrder: 8,
+    sourceRefs: [{ refId: "book_contract.chapter3Payoff" }],
+    bookContractPayoffs,
+  });
+  assert.deepEqual(tightened, { targetStartChapterOrder: 2, targetEndChapterOrder: 3 });
+
+  // Delta update omits window on non-contract item -> preserves previous window instead of wiping to null
+  const preserved = resolveEffectivePayoffWindow({
+    targetStartChapterOrder: null,
+    targetEndChapterOrder: null,
+    sourceRefs: [{ refId: "chapter-2" }],
+    bookContractPayoffs,
+    previous: { targetStartChapterOrder: 4, targetEndChapterOrder: 10 },
+  });
+  assert.deepEqual(preserved, { targetStartChapterOrder: 4, targetEndChapterOrder: 10 });
+
+  // Multi-source contract match picks earliest deadline
+  const earliest = resolveBookContractPayoffWindow({
+    sourceRefs: [
+      { refId: "book_contract.chapter10Payoff" },
+      { refId: "book_contract.chapter3Payoff" },
+    ],
+    bookContractPayoffs,
+  });
+  assert.deepEqual(earliest, { targetStartChapterOrder: 1, targetEndChapterOrder: 3 });
+
+  // Preserves bound book_contract source refs when chapter delta omits them
+  const mergedRefs = mergePreservedBookContractSourceRefs(
+    [{ kind: "chapter_payoff_ref", refId: null, refLabel: "第6章" }],
+    [{ kind: "major_payoff", refId: "book_contract.chapter3Payoff", refLabel: "Book Contract 第 3 章阶段回报" }],
+    bookContractPayoffs,
+  );
+  assert.equal(mergedRefs.some((ref) => ref.refId === "book_contract.chapter3Payoff"), true);
+});
+
+test("deterministic overdue projection flags past-window pending items and populates fallback statusReason (#497)", () => {
+  const downgraded = sanitizePayoffLedgerSyncItem({
+    ledgerKey: "no_window_item",
+    title: "无窗口伏笔",
+    scopeType: "book",
+    currentStatus: "overdue",
+    targetStartChapterOrder: null,
+    targetEndChapterOrder: null,
+    riskSignals: [],
+    statusReason: "",
+  });
+  assert.equal(downgraded.currentStatus, "pending_payoff");
+  assert.match(downgraded.statusReason, /缺少明确目标窗口/);
+
+  const pastWindowPending = createLedgerItem({
+    ledgerKey: "book_contract_chapter3_payoff",
+    title: "前三章完成第一只表的完整闭环",
+    currentStatus: "pending_payoff",
+    targetStartChapterOrder: 1,
+    targetEndChapterOrder: 3,
+    statusReason: null,
+  });
+
+  // At chapter 6, window 1-3 is deterministically overdue even if model left status as pending_payoff
+  const response = buildPayoffLedgerResponse([pastWindowPending], 6);
+  assert.equal(response.summary.overdueCount, 1);
+  assert.equal(response.items[0].currentStatus, "overdue");
+  assert.match(response.items[0].statusReason, /截止第 3 章/);
+
+  // At chapter 3 (still within window), item stays pending
+  const inWindow = projectPayoffLedgerItemForChapter(pastWindowPending, 3);
+  assert.equal(inWindow.currentStatus, "pending_payoff");
+
+  // applyDeterministicOverdueStatus upgrades unfinished past-window items but never overrides paid_off
+  const paidOff = applyDeterministicOverdueStatus(
+    { currentStatus: "paid_off", targetEndChapterOrder: 3, statusReason: null },
+    6,
+  );
+  assert.equal(paidOff.currentStatus, "paid_off");
 });

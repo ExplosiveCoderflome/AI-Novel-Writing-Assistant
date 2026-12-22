@@ -13,6 +13,7 @@ import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { resolveNovelWritingLanguage } from "../../../prompting/execution/writingLanguage";
 import { resolvePromptContextBlocksForAsset } from "../../../prompting/context/promptContextResolution";
 import { buildChapterReviewContextBlocks } from "../../../prompting/prompts/novel/chapterLayeredContext";
+import { resolveLengthBudgetContract } from "@ai-novel/shared/types/chapterLengthControl";
 import { resolveTargetWordRange } from "../../../prompting/prompts/novel/chapterLayeredContextShared";
 import {
   chapterAcceptanceAssessmentPrompt,
@@ -158,25 +159,147 @@ function reconcileLengthAssessment(
   content: string,
   targetWordCount?: number | null,
 ): ChapterAcceptanceAssessmentOutput {
+  const budget = resolveLengthBudgetContract(targetWordCount);
   const range = resolveTargetWordRange(targetWordCount);
   if (range.minWordCount == null && range.maxWordCount == null) {
     return output;
   }
   const actualWordCount = countChapterCharacters(content);
-  const blockingIssues = output.blockingIssues.filter((issue) => !shouldDropLengthIssue({
+  const filteredBlockingIssues = output.blockingIssues.filter((issue) => !shouldDropLengthIssue({
     issue,
     actualWordCount,
     minWordCount: range.minWordCount,
     maxWordCount: range.maxWordCount,
   }));
-  if (blockingIssues.length === output.blockingIssues.length) {
+  const droppedStaleLength = filteredBlockingIssues.length !== output.blockingIssues.length;
+  let blockingIssues = filteredBlockingIssues;
+  let repairDirectives = droppedStaleLength
+    ? output.repairDirectives.filter((directive) => !isLengthDirective(directive))
+    : [...output.repairDirectives];
+  let riskTags = droppedStaleLength
+    ? output.riskTags.filter((tag) => !includesAnyMarker(tag, [...UNDER_LENGTH_MARKERS, ...OVER_LENGTH_MARKERS]))
+    : [...output.riskTags];
+  let repairability = output.repairability;
+  let changed = droppedStaleLength;
+
+  if (budget && !output.riskTags.includes("acceptance_gate_unavailable")) {
+    if (actualWordCount > budget.hardMaxWordCount) {
+      changed = true;
+      const existingOverIndex = blockingIssues.findIndex((issue) => isOverLengthIssue(issue));
+      const hardEvidence = `正文实际约 ${actualWordCount} 字，已超过字数硬上限 ${budget.hardMaxWordCount} 字（目标 ${budget.targetWordCount} 字，可接受区间 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字）。`;
+      const hardFixSuggestion = `保留全部核心事件、人物动作与章末落点，精简冗余铺陈、重复描写与越界延展，将篇幅压缩至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字。`;
+      if (existingOverIndex >= 0) {
+        const existing = blockingIssues[existingOverIndex]!;
+        blockingIssues = blockingIssues.map((issue, index) => (
+          index === existingOverIndex
+            ? {
+                ...issue,
+                severity: issue.severity === "critical" ? "critical" : "high",
+                code: issue.code || "length_over_hard_max",
+                evidence: existing.evidence.trim() ? existing.evidence : hardEvidence,
+                fixSuggestion: existing.fixSuggestion.trim() ? existing.fixSuggestion : hardFixSuggestion,
+              }
+            : issue
+        ));
+      } else {
+        blockingIssues = [
+          {
+            severity: "high",
+            category: "plot",
+            code: "length_over_hard_max",
+            evidence: hardEvidence,
+            fixSuggestion: hardFixSuggestion,
+          },
+          ...blockingIssues,
+        ];
+      }
+      if (!repairDirectives.some((directive) => isLengthDirective(directive) && directive.mode === "patch")) {
+        repairDirectives = [
+          {
+            mode: "patch",
+            target: "plot",
+            instruction: `正文实际约 ${actualWordCount} 字，超出硬上限 ${budget.hardMaxWordCount} 字。请在保留本章必达剧情、关键冲突和章末状态的前提下精简冗余描写与过渡，压缩至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字以内。`,
+          },
+          ...repairDirectives,
+        ];
+      }
+      if (!riskTags.includes("length_over_hard_max")) {
+        riskTags = [...riskTags, "length_over_hard_max"];
+      }
+      if (repairability === "none") {
+        repairability = "patchable_obligation_gap";
+      }
+    } else if (actualWordCount > budget.softMaxWordCount) {
+      changed = true;
+      if (!blockingIssues.some((issue) => isOverLengthIssue(issue))) {
+        blockingIssues = [
+          ...blockingIssues,
+          {
+            severity: "low",
+            category: "plot",
+            code: "length_over_soft_max",
+            evidence: `正文实际约 ${actualWordCount} 字，已超过软上限 ${budget.softMaxWordCount} 字（目标 ${budget.targetWordCount} 字，硬上限 ${budget.hardMaxWordCount} 字）。`,
+            fixSuggestion: `适度收紧冗余描写与对话过渡，使篇幅尽量回到 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字区间。`,
+          },
+        ];
+      }
+      if (!riskTags.includes("length_over_soft_max")) {
+        riskTags = [...riskTags, "length_over_soft_max"];
+      }
+    } else if (actualWordCount < budget.softMinWordCount) {
+      changed = true;
+      const severelyShort = actualWordCount < Math.floor(budget.targetWordCount * 0.7);
+      const existingUnderIndex = blockingIssues.findIndex((issue) => isUnderLengthIssue(issue));
+      const underEvidence = `正文实际约 ${actualWordCount} 字，低于可接受字数下限 ${budget.softMinWordCount} 字（目标 ${budget.targetWordCount} 字）。`;
+      const underFixSuggestion = `围绕本章已有场景与冲突展开必要动作、感官与对手戏细节，将篇幅补足至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字。`;
+      if (existingUnderIndex >= 0) {
+        if (severelyShort) {
+          blockingIssues = blockingIssues.map((issue, index) => (
+            index === existingUnderIndex && issue.severity !== "critical"
+              ? { ...issue, severity: "high" }
+              : issue
+          ));
+        }
+      } else {
+        blockingIssues = [
+          {
+            severity: severelyShort ? "high" : "medium",
+            category: "plot",
+            code: "length_under_soft_min",
+            evidence: underEvidence,
+            fixSuggestion: underFixSuggestion,
+          },
+          ...blockingIssues,
+        ];
+      }
+      if (severelyShort && !repairDirectives.some((directive) => isLengthDirective(directive))) {
+        repairDirectives = [
+          {
+            mode: "patch",
+            target: "plot",
+            instruction: `正文实际约 ${actualWordCount} 字，显著低于目标下限 ${budget.softMinWordCount} 字。请围绕既有场景补足行动过程、阻力交锋与关键细节，扩充至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字。`,
+          },
+          ...repairDirectives,
+        ];
+      }
+      if (!riskTags.includes("length_under_soft_min")) {
+        riskTags = [...riskTags, "length_under_soft_min"];
+      }
+      if (severelyShort && repairability === "none") {
+        repairability = "patchable_obligation_gap";
+      }
+    }
+  }
+
+  if (!changed) {
     return output;
   }
   return {
     ...output,
     blockingIssues,
-    repairDirectives: output.repairDirectives.filter((directive) => !isLengthDirective(directive)),
-    riskTags: output.riskTags.filter((tag) => !includesAnyMarker(tag, [...UNDER_LENGTH_MARKERS, ...OVER_LENGTH_MARKERS])),
+    repairDirectives,
+    riskTags,
+    repairability,
   };
 }
 

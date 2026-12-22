@@ -585,7 +585,7 @@ export function getAllContextBlocks(contextPackage: GenerationContextPackage): P
     blocks.push(createContextBlock({
       id: "rag_context",
       group: "rag_context",
-      priority: 60,
+      priority: 80,
       content: contextPackage.ragContext,
     }));
   }

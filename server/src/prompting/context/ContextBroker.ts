@@ -39,6 +39,9 @@ function mergeRequirement(
     maxTokens: current.maxTokens && next.maxTokens
       ? Math.min(current.maxTokens, next.maxTokens)
       : current.maxTokens ?? next.maxTokens,
+    reservedTokens: current.reservedTokens && next.reservedTokens
+      ? Math.max(current.reservedTokens, next.reservedTokens)
+      : current.reservedTokens ?? next.reservedTokens,
     freshness: next.freshness ?? current.freshness,
     sourceHint: next.sourceHint ?? current.sourceHint,
   };
@@ -70,6 +73,12 @@ function buildSelectionPolicy(input: {
   maxTokensBudget?: number;
 }): ContextPolicy {
   const totalTokens = input.rawBlocks.reduce((sum, block) => sum + block.estimatedTokens, 0);
+  const reservedGroupBudgets: Record<string, number> = {};
+  for (const requirement of input.requirements) {
+    if (typeof requirement.reservedTokens === "number" && requirement.reservedTokens > 0) {
+      reservedGroupBudgets[requirement.group] = Math.floor(requirement.reservedTokens);
+    }
+  }
   return {
     maxTokensBudget: input.maxTokensBudget ?? totalTokens,
     requiredGroups: input.requirements
@@ -78,6 +87,7 @@ function buildSelectionPolicy(input: {
     preferredGroups: input.requirements
       .filter((requirement) => !requirement.required)
       .map((requirement) => requirement.group),
+    ...(Object.keys(reservedGroupBudgets).length > 0 ? { reservedGroupBudgets } : {}),
   };
 }
 

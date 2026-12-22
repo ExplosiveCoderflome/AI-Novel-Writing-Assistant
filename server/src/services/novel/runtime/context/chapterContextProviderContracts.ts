@@ -18,13 +18,20 @@ export const CHAPTER_CONTEXT_PROVIDER_CONTRACTS: readonly ChapterContextProvider
   { id: "previous_chapter_result", stages: ["write", "review", "repair"], inputDependencies: ["chapterOrder", "previousChapterTail", "previousChaptersSummary"], priority: 115, tier: "hard_required", required: true, tokenBudget: 700, failureSemantics: "block" },
   { id: "chapter_obligations", stages: ["write", "review", "repair"], inputDependencies: ["plan", "chapterMission"], priority: 125, tier: "hard_required", required: true, tokenBudget: 800, failureSemantics: "block" },
   { id: "world_context", stages: ["write", "review", "repair", "preview"], inputDependencies: ["novelId", "storyWorldSlice"], priority: 90, tier: "situational", required: false, tokenBudget: 700, failureSemantics: "degrade" },
-  { id: "rag_context", stages: ["write", "review", "repair", "preview"], inputDependencies: ["chapterMission", "novelId"], priority: 60, tier: "optional", required: false, tokenBudget: 900, failureSemantics: "omit" },
+  { id: "rag_context", stages: ["write", "review", "repair", "preview"], inputDependencies: ["chapterMission", "novelId"], priority: 80, tier: "situational", required: false, tokenBudget: 2000, failureSemantics: "degrade" },
 ] as const;
+
+export interface RagRetrievalContextDiagnostic {
+  status: "disabled" | "injected" | "empty" | "degraded_error";
+  hitCount?: number;
+  errorMessage?: string;
+}
 
 export function evaluateChapterContextProviderContracts(input: {
   stage: ChapterContextProviderStage;
   chapterOrder: number;
   contextPackage: Pick<GenerationContextPackage, "characterRoster" | "characterHardFacts" | "plan" | "chapterMission" | "previousChapterTail" | "previousChaptersSummary" | "storyWorldSlice" | "ragContext">;
+  ragDiagnostic?: RagRetrievalContextDiagnostic;
 }): ContextGatingDecision[] {
   const decisions: ContextGatingDecision[] = [];
   for (const contract of CHAPTER_CONTEXT_PROVIDER_CONTRACTS) {
@@ -48,7 +55,17 @@ export function evaluateChapterContextProviderContracts(input: {
       reason = available ? "世界上下文已提供" : "没有可用世界切片，按降级语义继续";
     } else if (contract.id === "rag_context") {
       available = Boolean(input.contextPackage.ragContext?.trim());
-      reason = available ? "知识库上下文已提供" : "知识库未返回匹配内容，按可选语义跳过";
+      if (available) {
+        const hitInfo = input.ragDiagnostic?.hitCount ? `（命中 ${input.ragDiagnostic.hitCount} 条）` : "";
+        const vectorWarn = input.ragDiagnostic?.errorMessage ? `；向量检索降级：${input.ragDiagnostic.errorMessage}` : "";
+        reason = `知识库上下文已提供${hitInfo}${vectorWarn}`;
+      } else if (input.ragDiagnostic?.status === "disabled") {
+        reason = "知识库检索当前未启用，按降级语义继续";
+      } else if (input.ragDiagnostic?.status === "degraded_error") {
+        reason = `知识库检索失败，已降级继续：${input.ragDiagnostic.errorMessage || "向量或检索服务不可用"}`;
+      } else {
+        reason = "知识库未返回匹配内容，按降级语义继续";
+      }
     }
     if (applicable) decisions.push({ blockId: contract.id, tier: contract.tier, included: available, reason });
   }

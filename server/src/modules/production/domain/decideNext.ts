@@ -30,7 +30,7 @@ export function decideNext(input: {profile: ProductionProfile; policy: IssuePoli
   if (!unit.selected) {
     const canRepair = !has("repair") && unit.repairAttemptsUsed < profile.repair.maxAttempts
       && profile.repair.mode !== "detect_only" && isStageEnabled(profile,"repair")
-      && original?.gateAvailable && original.replan === "none" && hasRepairableRisk(original);
+      && original?.gateAvailable && hasRepairableRisk(original);
     if (canRepair) return {kind:"run_stage",stage:"repair"};
     return {kind:"select_final",selected:"original",contentHash:unit.original.contentHash,
       reasonCode:original?.gateAvailable && !hasBlockingRisk(original) && !original.issues.length

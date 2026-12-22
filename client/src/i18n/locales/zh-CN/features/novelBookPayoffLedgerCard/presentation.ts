@@ -6,7 +6,7 @@ export default {
   "noLongerActive": "已失效",
   "overdue": "已逾期",
   "unknown": "未知",
-  "noLimit": "未限定",
+  "noLimit": "未设置兑现窗口",
   "wholeBook": "全书",
   "volume": "卷级",
   "chapter": "章节",

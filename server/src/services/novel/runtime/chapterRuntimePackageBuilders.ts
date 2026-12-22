@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { resolveLengthBudgetContract } from "@ai-novel/shared/types/chapterLengthControl";
 import type {
   ChapterExecutionMissingObligation,
   ChapterRuntimePackage,
@@ -415,6 +416,37 @@ export function buildRuntimePackage(input: BuildRuntimePackageInput): ChapterRun
     missingObligations: input.acceptance.missingObligations,
   });
 
+  const finalWordCount = countChapterCharacters(input.finalContent);
+  const lengthBudget = resolveLengthBudgetContract(
+    input.contextPackage.chapterWriteContext?.chapterMission.targetWordCount
+    ?? input.contextPackage.chapter.targetWordCount
+    ?? null,
+  );
+  const derivedLengthControl: ChapterRuntimePackage["lengthControl"] = input.lengthControl ?? (
+    lengthBudget
+      ? {
+          targetWordCount: lengthBudget.targetWordCount,
+          softMinWordCount: lengthBudget.softMinWordCount,
+          softMaxWordCount: lengthBudget.softMaxWordCount,
+          hardMaxWordCount: lengthBudget.hardMaxWordCount,
+          finalWordCount,
+          variance: Number(((finalWordCount - lengthBudget.targetWordCount) / lengthBudget.targetWordCount).toFixed(3)),
+          wordControlMode: "balanced",
+          plannedSceneCount: input.contextPackage.chapterWriteContext?.scenePlan?.scenes.length ?? 0,
+          generatedSceneCount: input.contextPackage.chapterWriteContext?.scenePlan?.scenes.length ?? 0,
+          sceneResults: [],
+          closingPhaseTriggered: false,
+          hardStopsTriggered: finalWordCount > lengthBudget.hardMaxWordCount ? 1 : 0,
+          lengthRepairPath: [
+            ...(input.acceptance.riskTags.includes("length_over_hard_max") ? ["over_hard_max"] : []),
+            ...(input.acceptance.riskTags.includes("length_over_soft_max") ? ["over_soft_max"] : []),
+            ...(input.acceptance.riskTags.includes("length_under_soft_min") ? ["under_soft_min"] : []),
+          ],
+          overlengthRepairApplied: false,
+        }
+      : undefined
+  );
+
   return {
     novelId: input.novelId,
     chapterId: input.chapterId,
@@ -424,7 +456,7 @@ export function buildRuntimePackage(input: BuildRuntimePackageInput): ChapterRun
     },
     draft: {
       content: input.finalContent,
-      wordCount: countChapterCharacters(input.finalContent),
+      wordCount: finalWordCount,
       generationState: input.styleReview.autoRewritten ? "repaired" : "drafted",
     },
     audit: {
@@ -468,7 +500,7 @@ export function buildRuntimePackage(input: BuildRuntimePackageInput): ChapterRun
     obligationCoverage,
     failureClassification,
     replanRecommendation,
-    lengthControl: input.lengthControl,
+    lengthControl: derivedLengthControl,
     styleReview: {
       report: input.styleReview.report,
       signalScan: input.styleReview.signalScan,

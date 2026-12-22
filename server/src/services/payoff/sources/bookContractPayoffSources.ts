@@ -71,3 +71,29 @@ export function hasBookContractPayoffChanges(
     normalizePayoff(previous[window.field]) !== normalizePayoff(next[window.field])
   ));
 }
+
+export function resolveBookContractPayoffWindow(input: {
+  sourceRefs?: ReadonlyArray<{ refId?: string | null }> | null;
+  bookContractPayoffs?: ReadonlyArray<BookContractPayoffSource> | null;
+}): { targetStartChapterOrder: number; targetEndChapterOrder: number } | null {
+  const refIds = new Set(
+    (input.sourceRefs ?? [])
+      .map((source) => source.refId?.trim())
+      .filter((refId): refId is string => Boolean(refId)),
+  );
+  if (refIds.size === 0) {
+    return null;
+  }
+  const matched = (input.bookContractPayoffs ?? []).filter((source) => refIds.has(source.refId));
+  if (matched.length === 0) {
+    return null;
+  }
+  const earliest = matched.slice().sort((left, right) => (
+    left.targetEndChapterOrder - right.targetEndChapterOrder
+    || left.targetStartChapterOrder - right.targetStartChapterOrder
+  ))[0]!;
+  return {
+    targetStartChapterOrder: earliest.targetStartChapterOrder,
+    targetEndChapterOrder: earliest.targetEndChapterOrder,
+  };
+}

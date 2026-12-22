@@ -36,7 +36,7 @@ import {
 } from "./structuredOutput";
 import { getStructuredFallbackSettings } from "./structuredFallbackSettings";
 import { extractLlmTokenUsage, mergeStreamTokenUsage } from "./usageTracking";
-import { runWithEnforcedTimeout } from "./invokeTimeout";
+import { resolveDefaultStreamIdleTimeoutMs, runWithEnforcedTimeout } from "./invokeTimeout";
 import { beginLlmLiveSession } from "../platform/llm/live/llmLiveSession";
 import {
   buildStructuredError,
@@ -74,7 +74,14 @@ export interface StructuredInvokeInput<T> {
   maxTokens?: number;
   automaticMaxTokens?: number;
   timeoutMs?: number;
+  idleTimeoutMs?: number;
   transportRetryCount?: number;
+  onTransportRetry?: (info: {
+    attempt: number;
+    maxRetries: number;
+    delayMs: number;
+    reason: string;
+  }) => void;
   signal?: AbortSignal;
   taskType?: TaskType;
   requestProtocol?: ModelRouteRequestProtocol;
@@ -113,11 +120,15 @@ function normalizeTransportRetryCount(value: number | undefined): number {
   return Math.min(MAX_TRANSPORT_RETRY_COUNT, Math.max(0, Math.floor(value!)));
 }
 
+function computeTransportRetryDelayMs(retryAttempt: number, retryAfterMs?: number | null): number {
+  return retryAfterMs ?? Math.min(2_000, 500 * 2 ** (retryAttempt - 1));
+}
+
 function waitForTransportRetry(signal: AbortSignal | undefined, retryAttempt: number, retryAfterMs?: number | null): Promise<void> {
   if (signal?.aborted) {
     return Promise.reject(signal.reason ?? new Error("请求已取消。"));
   }
-  const delayMs = retryAfterMs ?? Math.min(2_000, 500 * 2 ** (retryAttempt - 1));
+  const delayMs = computeTransportRetryDelayMs(retryAttempt, retryAfterMs);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
@@ -309,8 +320,9 @@ async function invokeStructuredAttempt<T>(input: {
     const collected = await runWithEnforcedTimeout({
       label: input.baseInput.label,
       timeoutMs: input.baseInput.timeoutMs,
+      idleTimeoutMs: input.baseInput.idleTimeoutMs ?? resolveDefaultStreamIdleTimeoutMs(input.baseInput.timeoutMs),
       signal: input.baseInput.signal,
-      run: async (signal) => {
+      run: async (signal, touchActivity) => {
         await claimModelRequest({configuration:resolved,input:messages,options:invokeOptions});
         const stream = await llm.stream(
           messages,
@@ -320,6 +332,7 @@ async function invokeStructuredAttempt<T>(input: {
         let tokenUsage = null;
         const reasoningCollector = new ReasoningStreamCollector();
         for await (const chunk of stream) {
+          touchActivity?.();
           const toolChunk = chunk as typeof chunk & { tool_call_chunks?: Array<{ args?: string }> };
           const content = input.strategy === "tool_calling"
             ? (toolChunk.tool_call_chunks ?? []).map((call) => call.args ?? "").join("")
@@ -609,6 +622,8 @@ async function tryStructuredStrategiesWithTransportRetries<T>(input: {
         throw error;
       }
       retryAttempt += 1;
+      const delayMs = computeTransportRetryDelayMs(retryAttempt, structuredError.diagnostics.response?.retryAfterMs);
+      const retryReason = structuredError.message || "模型请求超时或网络连接中断";
       logStructuredInvokeEvent({
         event: "transport_retry",
         label: input.baseInput.label,
@@ -618,7 +633,33 @@ async function tryStructuredStrategiesWithTransportRetries<T>(input: {
         errorCategory: structuredError.category,
         fallbackUsed: input.fallbackUsed,
       });
-      await waitForTransportRetry(input.baseInput.signal, retryAttempt, structuredError.diagnostics.response?.retryAfterMs);
+      input.baseInput.onTransportRetry?.({
+        attempt: retryAttempt,
+        maxRetries: input.retryCount,
+        delayMs,
+        reason: retryReason,
+      });
+      const retryLiveSession = beginLlmLiveSession({
+        label: input.baseInput.label,
+        mode: "structured",
+        promptMeta: input.baseInput.promptMeta,
+        provider: input.target.provider,
+        model: input.target.model,
+        reasoningEnabled: Boolean(input.target.reasoningEnabled),
+      });
+      const waitSeconds = Math.max(1, Math.ceil(delayMs / 1000));
+      retryLiveSession.phase(
+        "requesting",
+        `请求超时或连接异常，${waitSeconds} 秒后自动重试（第 ${retryAttempt + 1}/${input.retryCount + 1} 次）`,
+        LLM_LIVE_SYSTEM_MESSAGES.connecting,
+      );
+      try {
+        await waitForTransportRetry(input.baseInput.signal, retryAttempt, structuredError.diagnostics.response?.retryAfterMs);
+        retryLiveSession.complete();
+      } catch (waitError) {
+        retryLiveSession.fail(waitError);
+        throw waitError;
+      }
     }
   }
 }
