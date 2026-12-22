@@ -93,6 +93,7 @@ function getFormLabel(novel: NovelListItem): string {
 }
 
 function getProgress(novel: NovelListItem): number {
+  if (novel.completionRatio != null) return Math.floor(novel.completionRatio * 100);
   if (isShortStoryCompleted(novel)) return 100;
   const task = novel.narrativeForm === "short_story" ? novel.latestCreationStudioTask : novel.latestAutoDirectorTask;
   if (task) return Math.max(0, Math.min(100, Math.round(task.progress * 100)));

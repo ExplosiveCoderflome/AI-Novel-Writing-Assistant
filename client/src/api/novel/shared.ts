@@ -74,6 +74,7 @@ export type NovelListItem = Pick<
   | "createdAt"
   | "updatedAt"
 > & NovelWorkspaceEntry & {
+  completionRatio?: number;
   bookProgress?: import("@ai-novel/shared/types/director/bookProgress").NovelBookProgress;
   primaryCover?: ImageAsset | null;
   coverGeneration?: {

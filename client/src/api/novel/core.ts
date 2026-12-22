@@ -39,8 +39,9 @@ export async function getNovelList(params?: {
   narrativeForm?: "all" | "short_story" | "long_novel";
   writingMode?: "all" | "original" | "continuation";
   sort?: "updated" | "created" | "progress";
-}) {
+}, errorPresentation?: "inline") {
   const { data } = await apiClient.get<ApiResponse<NovelListResponse>>("/novels", {
+    errorPresentation,
     params: {
       page: params?.page ?? 1,
       limit: normalizeNovelListLimit(params?.limit),

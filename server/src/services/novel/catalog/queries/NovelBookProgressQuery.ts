@@ -111,7 +111,7 @@ async function readBatchNovelBookDirectors(books: Book[]): Promise<Map<string, B
 /** Indexed catalog reads only; never execute a workflow or infer completion from task success. */
 export async function readNovelBookProgress(
   books: Book[],
-  options?: { includeLatestWrittenChapter?: boolean },
+  options?: { includeLatestWrittenChapter?: boolean; skipDirector?: boolean },
 ): Promise<Map<string, NovelBookProgress>> {
   if (!books.length) return new Map();
   const includeLatestWrittenChapter = Boolean(options?.includeLatestWrittenChapter);
@@ -176,7 +176,7 @@ export async function readNovelBookProgress(
         select: { novelId: true, status: true, segments: { select: { content: true } } },
       })
       : Promise.resolve([]),
-    readBatchNovelBookDirectors(books),
+    options?.skipDirector ? new Map<string, BookDirector>() : readBatchNovelBookDirectors(books),
   ]);
 
   const shortStoryProgress = new Map(shortStories.map((plan) => {

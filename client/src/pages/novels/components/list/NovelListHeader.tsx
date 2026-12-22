@@ -20,7 +20,8 @@ import { toneTextClass } from "./novelListTone";
 export function NovelListHeader(props: {
   page: number;
   totalPages: number;
-  totalNovels: number;
+  totalNovels?: number;
+  filtered?: boolean;
   recoveryCandidateCount: number;
   summary: NovelListSummaryItem[];
   onOpenRecovery: () => void;
@@ -145,9 +146,10 @@ export function NovelListHeader(props: {
 
       {props.view === "workbench" ? (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-border/60 py-2.5 text-sm">
+          {props.totalNovels !== undefined && <>
           <HeaderMetric label={uiI18n.t("current", { ns: "novelList" })} value={uiI18n.t("presentation.pagePosition", { ns: "novelList", page: formatNumber(props.page), total: formatNumber(props.totalPages) })} />
-          <HeaderMetric label={uiI18n.t("total", { ns: "novelList" })} value={uiI18n.t("presentation.bookCount", { ns: "novelList", count: props.totalNovels, quantity: formatNumber(props.totalNovels) })} />
-          {props.summary.map((item) => (
+          <HeaderMetric label={uiI18n.t(props.filtered ? "matchingBooks" : "total", { ns: "novelList" })} value={uiI18n.t("presentation.bookCount", { ns: "novelList", count: props.totalNovels, quantity: formatNumber(props.totalNovels) })} />
+          {!props.filtered && props.summary.map((item) => (
             <HeaderMetric
               key={item.id}
               label={item.label}
@@ -155,6 +157,7 @@ export function NovelListHeader(props: {
               valueClassName={toneTextClass(item.tone)}
             />
           ))}
+          </>}
           {props.recoveryCandidateCount > 0 ? (
             <Button type="button" size="sm" variant="ghost" className="h-8 px-2 text-amber-700 hover:text-amber-800 dark:text-amber-300" onClick={props.onOpenRecovery}>
               <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />

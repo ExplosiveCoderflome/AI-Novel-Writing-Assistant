@@ -1,6 +1,6 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { NovelExportFormat } from "@ai-novel/shared/types/novelExport";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DirectorContinuationMode } from "@ai-novel/shared/types/novelDirector";
 import type {
   DirectorBookAutomationAction,
@@ -30,6 +30,7 @@ import {
 import { useTaskRecovery } from "@/components/layout/TaskRecoveryContext";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { NovelListEmptyState } from "./components/list/NovelListEmptyState";
+import { readListFilters, updateListFilters, type ListFilters } from "./components/list/novelListFilters";
 import { NovelListFilterBar } from "./components/list/NovelListFilterBar";
 import { NovelListHeader } from "./components/list/NovelListHeader";
 import { NovelListPagination } from "./components/list/NovelListPagination";
@@ -44,20 +45,9 @@ import {
   getNovelWorkflowTask,
   isNovelInContinueSection,
   NOVEL_LIST_PAGE_SIZE,
-  type StatusFilter,
-  type WritingModeFilter,
 } from "./components/list/novelListViewModel";
 
-function createDownload(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
+import { saveNovelExport } from "@/lib/novelExport";
 
 export default function NovelList() {
   useUiTranslation("novelList");
@@ -67,35 +57,34 @@ export default function NovelList() {
   const queryClient = useQueryClient();
   const [exportNovel, setExportNovel] = useState<{ novelId: string; novelTitle: string } | null>(null);
   const storedView = typeof window !== "undefined" ? window.localStorage.getItem("novel-list-view") : null;
-  const initialView = searchParams.get("view") === "workbench" || searchParams.get("view") === "shelf"
-    ? searchParams.get("view") as "shelf" | "workbench"
-    : storedView === "workbench" ? "workbench" : "shelf";
-  const [view, setView] = useState<"shelf" | "workbench">(initialView);
-  const [status, setStatus] = useState<StatusFilter>("all");
-  const [writingMode, setWritingMode] = useState<WritingModeFilter>("all");
-  const [narrativeForm, setNarrativeForm] = useState<"all" | "short_story" | "long_novel">("all");
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<"updated" | "created" | "progress">("updated");
+  const {view, status, writingMode, narrativeForm, sort, page, search} = readListFilters(searchParams, storedView);
+  const filtered = Boolean(search) || status !== "all" || writingMode !== "all" || narrativeForm !== "all";
+  const updateFilters = useCallback((patch: Partial<ListFilters>) => {
+    setSearchParams(current => updateListFilters(current, { view, ...patch }), {replace: true});
+  }, [setSearchParams, view]);
+  const [searchDraft, setSearchDraft] = useState<string | null>(null);
+  const searchInput = searchDraft ?? search;
+  useEffect(() => {
+    if (searchDraft === null || searchDraft.trim() === search) return;
+    const timer = window.setTimeout(() => {
+      updateFilters({search: searchDraft.trim()});
+      setSearchDraft(null);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchDraft, search, updateFilters]);
   const [cockpitNovelId, setCockpitNovelId] = useState<string | null>(null);
   const [coverNovelId, setCoverNovelId] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
   const { candidateCount: recoveryCandidateCount, openDialog: openRecoveryDialog } = useTaskRecovery();
-  const effectiveSearch = view === "shelf" ? search : "";
-  const effectiveNarrativeForm = view === "shelf" ? narrativeForm : "all";
-  const effectiveSort = view === "shelf" ? sort : "updated";
 
   const novelListQuery = useQuery({
-    queryKey: [...queryKeys.novels.list(page, NOVEL_LIST_PAGE_SIZE), view, effectiveSearch, status, writingMode, effectiveNarrativeForm, effectiveSort],
+    queryKey: [...queryKeys.novels.list(page, NOVEL_LIST_PAGE_SIZE), search, status, writingMode, narrativeForm, sort],
     queryFn: () => getNovelList({
-      page,
-      limit: NOVEL_LIST_PAGE_SIZE,
-      search: effectiveSearch,
-      status,
-      writingMode,
-      narrativeForm: effectiveNarrativeForm,
-      sort: effectiveSort,
-    }),
+      page, limit: NOVEL_LIST_PAGE_SIZE, search, status, writingMode, narrativeForm, sort,
+    }, "inline"),
+    retry: (count, error) => {
+      const statusCode = (error as {status?: number}).status;
+      return count < 1 && (!statusCode || statusCode >= 500);
+    },
     staleTime: 30_000,
     refetchInterval: (query) => {
       const items = query.state.data?.data?.items ?? [];
@@ -109,15 +98,6 @@ export default function NovelList() {
         : false;
     },
   });
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 250);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [view, search, status, writingMode, narrativeForm, sort]);
 
   const cockpitProjectionQuery = useQuery({
     queryKey: cockpitNovelId
@@ -147,10 +127,10 @@ export default function NovelList() {
       input.format,
       "full",
       input.novelTitle,
-    ),
-    onSuccess: ({ blob, fileName }) => {
-      createDownload(blob, fileName);
-      toast.success(uiI18n.t("presentation.exportStarted", {ns: "novelList"}));
+    ).then(saveNovelExport),
+    onSuccess: (result) => {
+      if (result === "cancelled") return;
+      toast.success(uiI18n.t(result === "started" ? "presentation.exportStarted" : "presentation.exportSaved", {ns: "novelList"}));
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotExportTheNovel", {ns: "novelList"}));
@@ -158,10 +138,10 @@ export default function NovelList() {
   });
 
   const downloadDraftMutation = useMutation({
-    mutationFn: (input: { novelId: string; novelTitle: string }) => downloadNovelSavedDraft(input.novelId, input.novelTitle),
-    onSuccess: ({ blob, fileName }) => {
-      createDownload(blob, fileName);
-      toast.success(uiI18n.t("draftDownloadStarted", {ns: "novelList"}));
+    mutationFn: (input: { novelId: string; novelTitle: string }) => downloadNovelSavedDraft(input.novelId, input.novelTitle).then(saveNovelExport),
+    onSuccess: (result) => {
+      if (result === "cancelled") return;
+      toast.success(uiI18n.t(result === "started" ? "draftDownloadStarted" : "presentation.exportSaved", {ns: "novelList"}));
     },
     onError: (error) => toast.error(error.message || uiI18n.t("draftDownloadFailed", {ns: "novelList"})),
   });
@@ -204,27 +184,25 @@ export default function NovelList() {
 
   const allNovels = novelListQuery.data?.data?.items ?? [];
   const totalPages = novelListQuery.data?.data?.totalPages ?? 1;
-  const totalNovels = novelListQuery.data?.data?.total ?? 0;
+  const totalNovels = novelListQuery.isSuccess ? novelListQuery.data.data?.total : undefined;
   const selectedCockpitNovel = allNovels.find((item) => item.id === cockpitNovelId) ?? null;
   const cockpitProjection = cockpitProjectionQuery.data?.data?.projection ?? null;
 
   const currentLocale = uiI18n.resolvedLanguage === "en" ? "en" : "zh-CN";
   const novels = useMemo(() => {
-    if (!demo) return allNovels;
+    if (!demo || sort !== "updated") return allNovels;
     const preferredSampleId = currentLocale === "en" ? "demo-sample-novel-en" : "demo-sample-novel-zh";
     const rank = (id: string) => {
       if (!id.startsWith("demo-sample-novel-")) return 0;
       return id === preferredSampleId ? 1 : 2;
     };
     return allNovels.slice().sort((left, right) => rank(left.id) - rank(right.id));
-  }, [allNovels, currentLocale, demo]);
+  }, [allNovels, currentLocale, demo, sort]);
   const summary = useMemo(() => buildNovelListSummary(allNovels), [allNovels]);
 
   useEffect(() => {
-    if (page > totalPages) {
-      setPage(totalPages);
-    }
-  }, [page, totalPages]);
+    if (totalNovels !== undefined && page > totalPages) updateFilters({page: totalPages});
+  }, [page, totalPages, totalNovels, updateFilters]);
 
   const handleDelete = (novelId: string, title: string) => {
     deleteNovelMutation.reset();
@@ -250,19 +228,14 @@ export default function NovelList() {
   };
 
   const handleViewChange = (nextView: "shelf" | "workbench") => {
-    setView(nextView);
     window.localStorage.setItem("novel-list-view", nextView);
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      next.set("view", nextView);
-      return next;
-    }, { replace: true });
+    updateFilters({view: nextView});
   };
 
   const coverNovel = coverNovelId ? allNovels.find((item) => item.id === coverNovelId) ?? null : null;
   const continueNovels = useMemo(
-    () => novels.filter(isNovelInContinueSection).slice(0, 3),
-    [novels],
+    () => sort === "updated" ? novels.filter(isNovelInContinueSection).slice(0, 3) : [],
+    [novels, sort],
   );
   const coverBasicForm = useMemo<NovelBasicFormState | null>(() => {
     if (!coverNovel) return null;
@@ -318,6 +291,7 @@ export default function NovelList() {
         totalPages={totalPages}
         totalNovels={totalNovels}
         recoveryCandidateCount={recoveryCandidateCount}
+        filtered={filtered}
         summary={summary}
         onOpenRecovery={openRecoveryDialog}
         view={view}
@@ -328,19 +302,19 @@ export default function NovelList() {
       <NovelListFilterBar
         status={status}
         writingMode={writingMode}
-        onStatusChange={setStatus}
-        onWritingModeChange={setWritingMode}
+        onStatusChange={status => updateFilters({status})}
+        onWritingModeChange={writingMode => updateFilters({writingMode})}
         view={view}
         onViewChange={handleViewChange}
         totalNovels={totalNovels}
         recoveryCandidateCount={recoveryCandidateCount}
         onOpenRecovery={openRecoveryDialog}
         search={searchInput}
-        onSearchChange={setSearchInput}
+        onSearchChange={setSearchDraft}
         narrativeForm={narrativeForm}
-        onNarrativeFormChange={setNarrativeForm}
+        onNarrativeFormChange={narrativeForm => updateFilters({narrativeForm})}
         sort={sort}
-        onSortChange={setSort}
+        onSortChange={sort => updateFilters({sort})}
       />
 
       {novelListQuery.isPending ? (
@@ -357,13 +331,10 @@ export default function NovelList() {
         </Card>
       ) : novels.length === 0 ? (
         <NovelListEmptyState
-          filtered={Boolean(effectiveSearch) || status !== "all" || writingMode !== "all" || effectiveNarrativeForm !== "all"}
+          filtered={filtered}
           onClearFilters={() => {
-            setSearchInput("");
-            setSearch("");
-            setStatus("all");
-            setWritingMode("all");
-            setNarrativeForm("all");
+            setSearchDraft(null);
+            updateFilters({search: "", status: "all", writingMode: "all", narrativeForm: "all"});
           }}
         />
       ) : (
@@ -431,7 +402,7 @@ export default function NovelList() {
             page={page}
             totalPages={totalPages}
             isFetching={novelListQuery.isFetching}
-            onPageChange={setPage}
+            onPageChange={page => updateFilters({page})}
           />
         </>
       )}

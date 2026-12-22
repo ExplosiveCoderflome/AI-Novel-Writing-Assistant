@@ -31,7 +31,7 @@ export function buildNovelCreatePayload(basicForm: NovelBasicFormState) {
     projectStatus: basicForm.projectStatus,
     storylineStatus: basicForm.storylineStatus,
     outlineStatus: basicForm.outlineStatus,
-    resourceReadyScore: basicForm.resourceReadyScore,
+    resourceReadyScore: basicForm.resourceReadyScore ?? undefined,
     sourceNovelId: basicForm.writingMode === "continuation" && basicForm.continuationSourceType === "novel"
       ? (basicForm.sourceNovelId || undefined)
       : undefined,

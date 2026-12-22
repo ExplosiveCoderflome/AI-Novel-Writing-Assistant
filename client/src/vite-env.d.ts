@@ -132,6 +132,7 @@ interface Window {
       dataStorageFileCount: number;
       backupDirectory: string;
     }>;
+    saveExportFile?: (input: { content: Uint8Array; fileName: string }) => Promise<{ cancelled: boolean }>;
     exportDataBackup?: () => Promise<{
       cancelled: boolean;
       filePath?: string;

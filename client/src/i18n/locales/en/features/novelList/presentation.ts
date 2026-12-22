@@ -1,4 +1,5 @@
 export default {
+  "exportSaved": "File saved.",
   "shortStory": "Short story",
   "recentlyEdited": "Recently edited",
   "original": "Original",
@@ -59,7 +60,7 @@ export default {
   "characters": "Characters",
   "world": "World",
   "notLinked": "Not linked",
-  "resources": "Resources",
+  "resources": "Self-rating",
   "pagePosition": "Page {{page}} of {{total}}",
   "formAndDirector": "{{form}} · Director {{version}}",
   "continueRange": "Continue automatic execution: {{scope}}",

@@ -1,4 +1,8 @@
 export default {
+  "resourceNotAssessed": "Not assessed",
+  "matchingBooks": "Matches",
+  "searchLimit": "Search is limited to 120 characters.",
+  "allModes": "All types",
   "cancelDelete": "Cancel",
   "deleteWarning": "This cannot be undone.",
   "deleteContent": "Removes the manuscript, chapters, characters, tasks and archives.",
@@ -89,7 +93,7 @@ export default {
   "savedDraftNoAi": "Back up saved prose as a TXT file at any time. No AI request is needed.",
   "emptyShelfTitle": "Your works will appear here",
   "emptyFilterHelp": "Try another search term or clear the filters to see all works.",
-  "emptyShelfHelp": "Choose a novel, short story, or manual creation above. Return here to continue writing, read, and export your prose.",
+  "emptyShelfHelp": "Create your first work to continue writing, read or export it here.",
   "clearShelfFilters": "Clear filters",
   "draftDownloadStarted": "Your prose backup download has started.",
   "draftDownloadFailed": "Unable to download your prose backup. Try again.",

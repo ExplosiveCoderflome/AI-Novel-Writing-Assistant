@@ -127,6 +127,13 @@ function getDesktopBridge() {
   return window.__AI_NOVEL_DESKTOP__ ?? null;
 }
 
+export async function saveDesktopExportFile(blob: Blob, fileName: string) {
+  const bridge = getDesktopBridge();
+  if (!bridge?.saveExportFile) return null;
+  const content = new Uint8Array(await blob.arrayBuffer());
+  return bridge.saveExportFile({ content, fileName });
+}
+
 export function notifyDesktopRendererReady(): void {
   getDesktopBridge()?.notifyRendererReady?.();
 }

@@ -1,4 +1,5 @@
 export default {
+  "exportSaved": "文件已保存。",
   "shortStory": "短篇",
   "recentlyEdited": "最近编辑",
   "original": "原创",
@@ -59,7 +60,7 @@ export default {
   "characters": "角色",
   "world": "世界观",
   "notLinked": "未绑定",
-  "resources": "资源",
+  "resources": "资源自评",
   "pagePosition": "第 {{page}} / {{total}} 页",
   "formAndDirector": "{{form}} · 导演 {{version}}",
   "continueRange": "继续自动执行{{scope}}",

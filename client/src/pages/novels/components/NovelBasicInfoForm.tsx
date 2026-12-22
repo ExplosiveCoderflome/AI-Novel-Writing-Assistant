@@ -432,9 +432,9 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
                   type="number"
                   min={0}
                   max={100}
-                  value={basicForm.resourceReadyScore}
+                  value={basicForm.resourceReadyScore ?? ""}
                   onChange={(event) => onFormChange({
-                    resourceReadyScore: Math.max(0, Math.min(100, Number(event.target.value || 0))),
+                    resourceReadyScore: event.target.value === "" ? null : Math.max(0, Math.min(100, Number(event.target.value))),
                   })}
                 />
                 <div className="text-xs text-muted-foreground">{uiI18n.t("meansJustStartingMeansTheSettingCharactersAndPlans", {ns: "novelBasicInfoForm"})}</div>

@@ -1,4 +1,8 @@
 export default {
+  "resourceNotAssessed": "未评估",
+  "matchingBooks": "符合条件",
+  "searchLimit": "搜索词最多 120 个字符。",
+  "allModes": "全部类型",
   "cancelDelete": "取消",
   "deleteWarning": "删除后无法恢复。",
   "deleteContent": "删除本书正文、章节、角色资料、任务和归档记录。",
@@ -89,7 +93,7 @@ export default {
   "savedDraftNoAi": "可随时将已保存的正文备份为 TXT，无需调用 AI。",
   "emptyShelfTitle": "你的作品会出现在这里",
   "emptyFilterHelp": "可以换一个搜索词，或清除筛选查看全部作品。",
-  "emptyShelfHelp": "从上方选择长篇、短篇或手动创建。开始写作后，就能在这里接着写、阅读和导出正文。",
+  "emptyShelfHelp": "创建第一本作品后，就能在这里继续写作、阅读和导出正文。",
   "clearShelfFilters": "清除筛选",
   "draftDownloadStarted": "已开始下载正文备份。",
   "draftDownloadFailed": "下载正文备份失败，请重试。",

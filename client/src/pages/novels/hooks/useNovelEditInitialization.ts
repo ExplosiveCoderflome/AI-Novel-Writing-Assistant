@@ -135,7 +135,7 @@ export function useNovelEditInitialization({
       projectStatus: detail.projectStatus ?? "not_started",
       storylineStatus: detail.storylineStatus ?? "not_started",
       outlineStatus: detail.outlineStatus ?? "not_started",
-      resourceReadyScore: detail.resourceReadyScore ?? 0,
+      resourceReadyScore: detail.resourceReadyScore ?? null,
       continuationSourceType: detail.sourceKnowledgeDocumentId ? "knowledge_document" : "novel",
       sourceNovelId: detail.sourceNovelId ?? "",
       sourceKnowledgeDocumentId: detail.sourceKnowledgeDocumentId ?? "",
