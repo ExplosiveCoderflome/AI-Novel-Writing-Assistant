@@ -23,6 +23,7 @@ interface VirtualTextProps {
   highlightRange?: { from: number; to: number } | null;
   onChange: (value: string) => void;
   onSelectionChange?: (from: number, to: number, text: string) => void;
+  onExternalSelectionCleared?: () => void;
 }
 
 const external = Annotation.define<boolean>();
@@ -148,12 +149,16 @@ export default function VirtualTextView(props: VirtualTextProps) {
       selection: mapped,
       annotations: external.of(true),
     });
-    const nextSel = view.state.selection.main;
-    latest.current.onSelectionChange?.(
-      nextSel.from,
-      nextSel.to,
-      nextSel.from === nextSel.to ? "" : view.state.sliceDoc(nextSel.from, nextSel.to),
-    );
+    if (view.hasFocus) {
+      const nextSel = view.state.selection.main;
+      latest.current.onSelectionChange?.(
+        nextSel.from,
+        nextSel.to,
+        nextSel.from === nextSel.to ? "" : view.state.sliceDoc(nextSel.from, nextSel.to),
+      );
+    } else {
+      latest.current.onExternalSelectionCleared?.();
+    }
   }, [props.value]);
 
   useLayoutEffect(() => {

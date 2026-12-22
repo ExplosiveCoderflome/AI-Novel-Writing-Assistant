@@ -65,6 +65,8 @@ export function mapSelectionAcrossChange(
   if (selFrom >= change.to) {
     return { anchor: clamp(anchor + delta), head: clamp(head + delta) };
   }
-  const end = clamp(change.from + change.insert.length);
+  const end = selTo > change.to
+    ? clamp(selTo + delta)
+    : clamp(change.from + change.insert.length);
   return { anchor: end, head: end };
 }

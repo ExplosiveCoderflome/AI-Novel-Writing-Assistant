@@ -1086,6 +1086,12 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                   onSelectionChange(text.trim() ? { from, to, text } : null);
                   updateQuickBar();
                 }}
+                onExternalSelectionCleared={() => {
+                  setCaretOffset(null);
+                  onCursorChange(null);
+                  onSelectionChange(null);
+                  setQuickBar(null);
+                }}
               />
             </div>
           ) : readOnly ? (

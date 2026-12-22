@@ -121,6 +121,7 @@ export function InlineChapterBodyEditor({
             target={handoff ?? (initialSelection && { from: initialSelection.start, to: initialSelection.end })}
             onChange={onContentChange}
             onSelectionChange={onSelectionChange}
+            onExternalSelectionCleared={() => onSelectionChange?.(null, null)}
             style={readingStyle}
             className="h-[60vh] min-h-[420px] w-full resize-y overflow-y-auto rounded-md border border-border/60 bg-background/60 px-3 py-2 antialiased tracking-[0.01em] text-foreground/90 focus-within:border-primary/70"
           />

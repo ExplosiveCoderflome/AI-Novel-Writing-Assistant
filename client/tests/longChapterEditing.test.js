@@ -147,25 +147,73 @@ test("deep virtual editor remaps selection and syncs parent on external partial 
     });
     assert.equal(draft, prose);
 
-    // 2. Caret strictly after an external replacement shifts by exact UTF-16 delta
+    // 2. Shared prefix/suffix rewrite maps overlapping selection to sentence end (selTo + delta), not mid-sentence
+    const sharedDoc = "他慢慢地走进房间。\n\n" + prose;
+    await act(async () => {
+      view.focus();
+      setExternalValue(sharedDoc);
+    });
+    await act(async () => {
+      view.focus();
+      view.dispatch({ selection: { anchor: 0, head: 8 } }); // "他慢慢地走进房间"
+    });
+    const sharedRewriteSameLen = "他缓缓地走进房间。\n\n" + prose;
+    await act(async () => {
+      view.focus();
+      setExternalValue(sharedRewriteSameLen);
+    });
+    assert.equal(view.state.selection.main.from, 8, "same-length shared-suffix rewrite should land at sentence end");
+    assert.equal(view.state.selection.main.to, 8);
+    assert.equal(selection, null);
+    assert.equal(cursor, 8);
+
+    await act(async () => {
+      view.focus();
+      view.dispatch({ selection: { anchor: 0, head: 8 } }); // "他缓缓地走进房间"
+    });
+    const sharedRewriteLonger = "他非常缓缓地走进房间。\n\n" + prose;
+    await act(async () => {
+      view.focus();
+      setExternalValue(sharedRewriteLonger);
+    });
+    assert.equal(view.state.selection.main.from, 10, "longer shared-suffix rewrite should land at selTo + delta");
+    assert.equal(view.state.selection.main.to, 10);
+    assert.equal(selection, null);
+    assert.equal(cursor, 10);
+
+    // 3. Caret strictly after an external replacement shifts by exact UTF-16 delta
+    await act(async () => {
+      view.focus();
+      setExternalValue(prose);
+    });
     const caretAfter = 600;
     await act(async () => {
+      view.focus();
       view.dispatch({ selection: { anchor: caretAfter, head: caretAfter } });
     });
     await act(async () => {
+      view.focus();
       setExternalValue(updated);
     });
     const delta = replacementText.length - (replaceTo - replaceFrom);
     assert.equal(view.state.selection.main.from, caretAfter + delta);
     assert.equal(cursor, caretAfter + delta);
 
-    // 3. Locating a diagnostic focusRange renders a visible mark decoration even when unfocused
+    // 4. Unfocused external replacement clears parent selection/cursor instead of reporting cursor 0
     await act(async () => {
-      setFocus({ from: 0, to: 12 });
+      view.contentDOM.blur();
+      setExternalValue("外部快照正文\n\n" + prose);
+    });
+    assert.equal(selection, null, "unfocused external update must clear stale selection");
+    assert.equal(cursor, null, "unfocused external update must not report cursor 0 to parent");
+
+    // 5. Locating a diagnostic focusRange renders a visible mark decoration even when unfocused
+    await act(async () => {
+      setFocus({ from: 0, to: 6 });
     });
     const highlightEl = document.querySelector('[data-focus-highlight="true"]');
     assert.ok(highlightEl, "virtual editor should render visible focus highlight decoration");
-    assert.equal(highlightEl.textContent, updated.slice(0, 12));
+    assert.equal(highlightEl.textContent, "外部快照正文");
   } finally {
     await act(async () => root.unmount());
   }
