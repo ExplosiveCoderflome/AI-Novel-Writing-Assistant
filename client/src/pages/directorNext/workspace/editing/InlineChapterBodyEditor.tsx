@@ -1,5 +1,6 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useRef, type CSSProperties } from "react";
+import { LARGE_CHAPTER_CHARS, useVirtualChapter, VirtualChapterEditor } from "@/pages/novels/components/chapterEditor/largeDocument";
 import { Button } from "@/components/ui/button";
 
 export function InlineChapterBodyEditor({
@@ -36,6 +37,7 @@ export function InlineChapterBodyEditor({
   onContinueEditing: () => void;
 }) {
   useUiTranslation("directorNext");
+  const { virtual, handoff, setHandoff } = useVirtualChapter(content);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -52,6 +54,7 @@ export function InlineChapterBodyEditor({
   }, []);
 
   useEffect(() => {
+    setHandoff(null);
     const element = textareaRef.current;
     if (!element || !initialSelection) return;
     const max = element.value.length;
@@ -63,7 +66,7 @@ export function InlineChapterBodyEditor({
     } catch {
       // Ignore selection errors in non-DOM environments.
     }
-  }, [initialSelection]);
+  }, [initialSelection, setHandoff]);
 
   return (
     <div
@@ -108,28 +111,48 @@ export function InlineChapterBodyEditor({
       ) : null}
 
       <div className="space-y-2">
-        <label htmlFor="inline-chapter-body" className="sr-only">{uiI18n.t("chapterManuscript", {ns: "directorNext"})}</label>
-        <textarea
-          ref={textareaRef}
-          id="inline-chapter-body"
-          value={content}
-          disabled={saving}
-          onChange={(event) => {
-            onContentChange(event.target.value);
-            onSelectionChange?.(event.target.selectionStart ?? null, event.target.selectionEnd ?? null);
-          }}
-          onSelect={(event) => {
-            const target = event.currentTarget;
-            onSelectionChange?.(target.selectionStart ?? null, target.selectionEnd ?? null);
-          }}
-          onKeyUp={(event) => {
-            const target = event.currentTarget;
-            onSelectionChange?.(target.selectionStart ?? null, target.selectionEnd ?? null);
-          }}
-          placeholder={uiI18n.t("proseWriteOrEditThisChapterHere", {ns: "directorNext"})}
-          style={readingStyle}
-          className="min-h-[420px] w-full resize-y rounded-md border border-border/60 bg-background/60 px-4 py-3 antialiased tracking-[0.01em] text-foreground/90 focus:border-primary/70 focus:outline-none"
-        />
+        {virtual ? (
+          <VirtualChapterEditor
+            id="inline-chapter-body"
+            label={uiI18n.t("chapterManuscript", { ns: "directorNext" })}
+            value={content}
+            autoFocus
+            readOnly={saving}
+            target={handoff ?? (initialSelection && { from: initialSelection.start, to: initialSelection.end })}
+            onChange={onContentChange}
+            onSelectionChange={onSelectionChange}
+            style={readingStyle}
+            className="h-[60vh] min-h-[420px] w-full resize-y overflow-y-auto rounded-md border border-border/60 bg-background/60 px-3 py-2 antialiased tracking-[0.01em] text-foreground/90 focus-within:border-primary/70"
+          />
+        ) : (
+          <>
+            <label htmlFor="inline-chapter-body" className="sr-only">{uiI18n.t("chapterManuscript", {ns: "directorNext"})}</label>
+            <textarea
+              ref={textareaRef}
+              id="inline-chapter-body"
+              value={content}
+              disabled={saving}
+              onChange={(event) => {
+                if (event.target.value.length > LARGE_CHAPTER_CHARS) {
+                  setHandoff({ from: event.target.selectionStart, to: event.target.selectionEnd });
+                }
+                onContentChange(event.target.value);
+                onSelectionChange?.(event.target.selectionStart ?? null, event.target.selectionEnd ?? null);
+              }}
+              onSelect={(event) => {
+                const target = event.currentTarget;
+                onSelectionChange?.(target.selectionStart ?? null, target.selectionEnd ?? null);
+              }}
+              onKeyUp={(event) => {
+                const target = event.currentTarget;
+                onSelectionChange?.(target.selectionStart ?? null, target.selectionEnd ?? null);
+              }}
+              placeholder={uiI18n.t("proseWriteOrEditThisChapterHere", {ns: "directorNext"})}
+              style={readingStyle}
+              className="min-h-[420px] w-full resize-y rounded-md border border-border/60 bg-background/60 px-4 py-3 antialiased tracking-[0.01em] text-foreground/90 focus:border-primary/70 focus:outline-none"
+            />
+          </>
+        )}
         <p className="text-xs text-muted-foreground">{uiI18n.t("prosePressCtrlSCmdSOnMacTo", {ns: "directorNext"})}</p>
       </div>
     </div>

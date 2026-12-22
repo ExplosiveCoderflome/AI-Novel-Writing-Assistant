@@ -4,6 +4,7 @@ import {
   computeParagraphSpan,
   getCursorOffsetFromValue,
   getPointFromAbsoluteOffset,
+  getParagraphIndicesForRange,
   getParagraphSelection,
   toPlateValue,
 } from "./editorDocument.ts";
@@ -31,6 +32,17 @@ test("paragraph span replaces everything when no paragraph matches", () => {
 test("impact review locates the exact authored paragraph", () => {
   assert.deepEqual(getParagraphSelection("第一段\n\n第二段", 2), { from: 5, to: 8, text: "第二段" });
   assert.equal(getParagraphSelection("第一段\n\n第二段", 3), null);
+});
+
+test("cursor and marker indices preserve UTF-16 offsets, empty paragraphs and separator boundaries", () => {
+  const text = "月🌙\r\n\r\n\n\n桥\n影";
+  const locate = (from, to = from) => getParagraphIndicesForRange(text, { from, to });
+  assert.deepEqual(locate(3), { startIndex: 0, endIndex: 0 });
+  assert.deepEqual(locate(4), { startIndex: 1, endIndex: 1 });
+  assert.deepEqual(locate(5), { startIndex: 1, endIndex: 1 });
+  assert.deepEqual(locate(1, 6), { startIndex: 0, endIndex: 0 });
+  assert.deepEqual(locate(1, 10), { startIndex: 0, endIndex: 2 });
+  assert.equal(locate(11), null);
 });
 
 test("applying the span to old paragraphs yields the new paragraphs", () => {

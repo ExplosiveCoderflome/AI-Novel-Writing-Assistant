@@ -322,33 +322,22 @@ export function insertChapterContinuation(content: string, offset: number, inser
 }
 
 export function getParagraphIndicesForRange(content: string, selection: Pick<ChapterEditorSelectionRange, "from" | "to">) {
-  const paragraphs = splitParagraphs(content);
-  const paragraphRanges: Array<{ start: number; end: number }> = [];
-  let cursor = 0;
-
-  for (const text of paragraphs) {
-    const start = cursor;
-    const end = start + text.length;
-    paragraphRanges.push({ start, end });
-    cursor = end + 2;
+  // Same non-overlapping separators as chapterParagraphs. The cursor label
+  // needs only the prefix through the target, never an array of every paragraph.
+  const text = normalizeChapterText(content);
+  let startIndex = -1;
+  let endIndex = -1;
+  let start = 0;
+  for (let index = 0; ; index += 1) {
+    const separator = text.indexOf("\n\n", start);
+    const end = separator < 0 ? text.length : separator;
+    if (startIndex < 0 && selection.from <= end) startIndex = index;
+    if (selection.to >= start && selection.to <= end) endIndex = index;
+    if (separator < 0 || (startIndex >= 0 && selection.to <= end)) break;
+    start = separator + 2;
   }
-
-  if (paragraphRanges.length === 0) {
-    return null;
-  }
-
-  const startIndex = paragraphRanges.findIndex((paragraph) => selection.from >= paragraph.start && selection.from <= paragraph.end);
-  const endIndex = paragraphRanges.findIndex((paragraph) => selection.to >= paragraph.start && selection.to <= paragraph.end);
-  const resolvedStart = startIndex >= 0 ? startIndex : paragraphRanges.findIndex((paragraph) => paragraph.end >= selection.from);
-  const resolvedEnd = endIndex >= 0 ? endIndex : resolvedStart;
-  if (resolvedStart < 0 || resolvedEnd < 0) {
-    return null;
-  }
-
-  return {
-    startIndex: resolvedStart,
-    endIndex: resolvedEnd,
-  };
+  if (startIndex < 0) return null;
+  return { startIndex, endIndex: endIndex < 0 ? startIndex : endIndex };
 }
 
 export function getParagraphSelection(content: string, paragraphIndex: number): ChapterEditorSelectionRange | null {
