@@ -270,7 +270,7 @@ async function generateSkeleton(params: {
       provider: options.provider,
       model: options.model,
       temperature: options.temperature ?? 0.35,
-      maxTokens: Math.min(6_000, 800 + targetVolumeCount * 520),
+      automaticMaxTokens: Math.min(6_000, 800 + targetVolumeCount * 520),
       novelId: document.novelId,
       taskId: options.taskId,
       stage: "volume_strategy",

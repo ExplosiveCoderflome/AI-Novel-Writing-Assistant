@@ -191,6 +191,7 @@ const tests = [
   "tests/llmInvokeTimeout.test.js",
   "tests/payoffLedgerShared.test.js",
   "tests/prismaMigrationCompleteness.test.js",
+  "tests/modelOutputLimit.test.js",
 ];
 
 for (const args of [

@@ -137,12 +137,6 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
   const completeMutation = useMutation({
     mutationFn: (payload: CompleteQuickSetupRequest) => completeQuickSetup(payload),
     onSuccess: async (response) => {
-      if (response.data) {
-        llmStore.setSelection({
-          provider: response.data.provider,
-          model: response.data.model,
-        });
-      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.quickSetup }),
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.apiKeys }),
@@ -151,6 +145,12 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRouteConnectivity }),
         queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.firstNovel }),
       ]);
+      if (response.data) {
+        llmStore.setSelection({
+          provider: response.data.provider,
+          model: response.data.model,
+        });
+      }
     },
   });
 

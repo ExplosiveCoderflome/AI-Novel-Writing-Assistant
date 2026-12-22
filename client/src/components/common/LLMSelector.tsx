@@ -154,18 +154,19 @@ export default function LLMSelector({
     return providerOptions[0] ?? currentValue.provider;
   }, [currentValue.provider, providerOptions]);
 
+  const selectedModel = effectiveProvider === currentValue.provider ? currentValue.model : "";
   const models = useMemo(() => {
     const providerModels = providerModelsMap[effectiveProvider] ?? [];
-    const currentModel = currentValue.model.trim();
+    const currentModel = selectedModel.trim();
     if (!currentModel || providerModels.includes(currentModel)) {
       return providerModels;
     }
     return [currentModel, ...providerModels];
-  }, [currentValue.model, effectiveProvider, providerModelsMap]);
+  }, [selectedModel, effectiveProvider, providerModelsMap]);
 
   const resolvedModel = useMemo(
-    () => resolveModel(currentValue.model, models),
-    [currentValue.model, models],
+    () => resolveModel(selectedModel, models),
+    [selectedModel, models],
   );
   const providerSelectValue = hasRunnableProviders ? effectiveProvider : NO_PROVIDER_VALUE;
   const shouldWaitForGlobalHydration = !value && !onChange && !store.hasHydratedSelection;
@@ -203,7 +204,8 @@ export default function LLMSelector({
   }, [onChange, providerModelsMap, saveSelectionMutation, store]);
 
   useEffect(() => {
-    if (shouldWaitForGlobalHydration) {
+    // QuickSetup can select a new provider before the cached list has refreshed.
+    if (shouldWaitForGlobalHydration || !apiKeySettingsQuery.isSuccess || apiKeySettingsQuery.isFetching) {
       return;
     }
     if (!hasRunnableProviders) {
@@ -219,6 +221,8 @@ export default function LLMSelector({
       maxTokens: resolvedMaxTokens,
     });
   }, [
+    apiKeySettingsQuery.isFetching,
+    apiKeySettingsQuery.isSuccess,
     currentValue.model,
     currentValue.provider,
     effectiveProvider,
