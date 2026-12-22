@@ -28,7 +28,7 @@ keywords:
   <div className="inn-open">
     <div className="inn-head">
       <h1 id="inn-title"><span>从一句灵感，</span><span>写成一本小说</span></h1>
-      <p className="inn-intro">Biz Novel Studio 是一款开源的 AI 小说创作工作台。你来定故事走向，和 AI 一起排卷纲、写正文、改稿。写到半卷，谁欠了房钱、哪条伏笔还没收，都能翻回去查。</p>
+      <p className="inn-intro">Biz Novel Studio 是一款开源的 AI 小说创作工作台。你定故事走向，AI 帮你排卷纲、写正文、改稿。写到半卷，谁欠了多少房钱、哪条伏笔还没收，都能翻回去查。</p>
 
       <div className="inn-actions">
         <div>
@@ -273,21 +273,30 @@ export const StudioFolio = ({ paper = false }) => {
   ];
   const [selected, setSelected] = useState(0);
   const [zoomed, setZoomed] = useState(false);
-  const [broken, setBroken] = useState(false);
+  const [status, setStatus] = useState("loading");
   const [attempt, setAttempt] = useState(0);
   const viewport = useRef(null);
+  const zoomButton = useRef(null);
   const target = useRef([0.5,0.5]);
   const view = views[selected];
   const pick = (i) => {
+    if (i === selected) return;
     setSelected(i);
     setZoomed(false);
-    setBroken(false);
+    setStatus("loading");
     setAttempt(0);
   };
   const zoom = (event) => {
+    if (status !== "ready") return;
     if (!zoomed) {
-      const rect = event.currentTarget.getBoundingClientRect();
-      target.current = event.detail && event.currentTarget.tagName === "IMG" ? [(event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height] : [0.5,0.5];
+      const image = event.currentTarget;
+      target.current = [0.5,0.5];
+      if (image.tagName === "IMG" && event.detail) {
+        const rect = image.getBoundingClientRect();
+        const scale = Math.min(rect.width/image.naturalWidth,rect.height/image.naturalHeight);
+        const fraction = (delta, size) => Math.max(0,Math.min(1,0.5 + delta/(size*scale)));
+        target.current = [fraction(event.clientX-rect.left-rect.width/2,image.naturalWidth), fraction(event.clientY-rect.top-rect.height/2,image.naturalHeight)];
+      }
     }
     setZoomed(!zoomed);
   };
@@ -342,23 +351,30 @@ export const StudioFolio = ({ paper = false }) => {
         @media(prefers-reduced-motion:reduce){.sf-tour .sf-photo img{animation:none}.sf-tour .sf-toc button{transition:none}}
       `}</style>
       <div className="hm-in">
-        <div className="sf-heading"><h2 className="hm-h" id="sf-title">打开一本正在写的书</h2><span className="hm-k">{paper ? "一 · 识卷" : "WORKSPACE"}</span></div>
-        <p className="hm-p">从导演台看起，或选一个你常用的写作环节，放大实景截图看细节。</p>
+        <div className="sf-heading"><h2 className="hm-h" id="sf-title">打开一本正在写的书</h2><span className="hm-k">{paper ? "一 · 实景" : "WORKSPACE"}</span></div>
+        <p className="hm-p">选一个写作环节，看看工作台的实际界面。点一下截图，就能放大那一处。</p>
         <div className="sf-desk">
           <div className="sf-toc" role="group" aria-label="浏览工作台实景">
             {views.map((entry,i) => <button type="button" key={entry.label} aria-pressed={selected===i} onClick={() => pick(i)}><small aria-hidden="true">{paper ? "壹贰叁肆伍陆柒捌"[i] : String(i+1).padStart(2,"0")}</small>{entry.label}</button>)}
           </div>
           <figure className="sf-leaf">
-            <div ref={viewport} className="sf-photo" role="region" aria-label={view.label+"截图"} data-zoom={zoomed} tabIndex={zoomed ? 0 : -1} onKeyDown={e => {if (e.key === "Escape") setZoomed(false);}}>
-              {broken ? <div className="sf-fail">截图未能加载。<button type="button" onClick={() => {setBroken(false);setAttempt(attempt+1);}}>重新加载</button></div> : <img key={view.file+attempt} src={view.file} alt={view.alt} loading="lazy" decoding="async" onClick={zoom} onError={() => {setZoomed(false);setBroken(true);}} />}
+            <div ref={viewport} className="sf-photo" role="region" aria-label={view.label+"截图"} aria-busy={status === "loading"} data-zoom={zoomed} tabIndex={zoomed ? 0 : -1} onKeyDown={e => {if (zoomed && e.key === "Escape") {setZoomed(false);zoomButton.current?.focus({preventScroll:true});}}}>
+              {status === "error" ? (
+                <div className="sf-fail" role="alert">{view.label}截图未能加载。<button type="button" onClick={() => {setStatus("loading");setAttempt(n => n+1);}}>重新加载</button></div>
+              ) : (
+                <>
+                  {status === "loading" && <span className="sf-loading" role="status">正在加载{view.label}截图…</span>}
+                  <img key={view.file+attempt} src={view.file} alt={view.alt} loading="lazy" decoding="async" onLoad={() => setStatus("ready")} onClick={zoom} onError={() => {setZoomed(false);setStatus("error");}} />
+                </>
+              )}
             </div>
             <figcaption className="sf-caption">
               <div aria-live="polite" aria-atomic="true">
                 <div className="sf-line"><h3>{view.title}</h3><a href={view.href}>{view.guide}</a></div>
                 <p>{view.detail}</p>
               </div>
-              {!broken && <div className="sf-adjust">
-                <button type="button" onClick={zoom} aria-pressed={zoomed}>
+              {status !== "error" && <div className="sf-adjust">
+                <button ref={zoomButton} type="button" onClick={zoom} disabled={status !== "ready"}>
                   <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10" cy="10" r="7" /><path d="M15 15l6 6M7 10h6" />{!zoomed && <path d="M10 7v6" />}</svg>
                   {zoomed ? "还原全图" : "放大截图"}
                 </button>
@@ -386,9 +402,9 @@ export const HomeIntro = ({ paper = false }) => {
     <section className={"not-prose hm " + (paper ? "xz-hm" : "bn-hm")} aria-labelledby={paper ? "hm-intro-p" : "hm-intro-i"}>
       <HmStyle />
       <div className="hm-in">
-        <div className="hm-k">{paper ? "一 · 识卷" : "WHAT IT IS"}</div>
-        <h2 className="hm-h" id={paper ? "hm-intro-p" : "hm-intro-i"}>开源的 AI 小说创作工作台</h2>
-        <p className="hm-p">从一句灵感出发，把方向、世界、角色、大纲和正文放进同一个工作台，一直写到能导出的完整长篇或短篇。</p>
+        <div className="hm-k">{paper ? "二 · 入门" : "GETTING STARTED"}</div>
+        <h2 className="hm-h" id={paper ? "hm-intro-p" : "hm-intro-i"}>第一本书，从哪里开始？</h2>
+        <p className="hm-p">想写长篇，跟着<a href="/guides/first-novel-walkthrough" style={{textDecoration:"underline",textUnderlineOffset:"4px",color:paper ? "#942f24" : "#90ecb1"}}>第一本小说实战</a>定方向、搭世界、排卷纲。想先写完一个故事，直接去<a href="/features/short-story" style={{textDecoration:"underline",textUnderlineOffset:"4px",color:paper ? "#942f24" : "#90ecb1"}}>短篇工作室</a>，不用分卷。</p>
         <div className="hm-cols">
           <div className="hm-col">
             <h3>适合谁</h3>
@@ -415,7 +431,7 @@ export const HomeIntro = ({ paper = false }) => {
             </ul>
           </div>
         </div>
-        <p className="hm-sub">一本书在工作台里怎么走完</p>
+        <p className="hm-sub">从灵感到导出，写长篇的六个步骤</p>
         <ol className="hm-flow">
           {FLOW.map((f, i) => (
             <li key={f.t}>
@@ -438,7 +454,7 @@ export const HomeNews = ({ paper = false }) => {
     <section className={"not-prose hm " + (paper ? "xz-hm alt" : "bn-hm")} aria-labelledby={paper ? "hm-news-p" : "hm-news-i"}>
       <HmStyle />
       <div className="hm-in">
-        <div className="hm-k">{paper ? "二 · 新刻" : "WHAT'S NEW"}</div>
+        <div className="hm-k">{paper ? "九 · 新刻" : "WHAT'S NEW"}</div>
         <h2 className="hm-h" id={paper ? "hm-news-p" : "hm-news-i"}>版本回顾</h2>
         <p className="hm-p">查看<a href="/whats-new">最近更新</a>，了解新功能的用法和修复的问题。</p>
         <div className="hm-rel">
@@ -652,17 +668,13 @@ export const InnNotes = ({ paper = false }) => {
   return (
     <section className={"not-prose inn-notes" + (paper ? " inn-paper" : "")}>
       <style>{`
-        .inn-notes{background:#05080a;color:#e7f5ec;padding:40px 24px}.inn-notes.inn-paper{background:#f3ede1;color:#271f19;font-family:'Songti SC','STSong',serif}.inn-notes-inner{max-width:1080px;margin:auto}.inn-notes summary{width:fit-content;cursor:pointer;padding:8px 0;font-weight:600}.inn-notes summary:focus-visible{outline:2px solid currentColor;outline-offset:3px}.inn-notes h2{display:inline;margin:0;color:inherit;font-size:clamp(20px,3vw,30px)}.inn-notes dl{max-width:50rem;margin:12px 0 24px}.inn-notes dt{font-weight:700;margin-top:14px}.inn-notes dd{margin:3px 0 0;line-height:1.7}.inn-notes .inn-process{margin-top:8px}.inn-notes .inn-process summary{text-decoration:underline;text-underline-offset:4px}
+        .inn-notes{background:#05080a;color:#e7f5ec;padding:40px 24px}.inn-notes.inn-paper{background:#f3ede1;color:#271f19;font-family:'Songti SC','STSong',serif}.inn-notes-inner{max-width:1080px;margin:auto}.inn-notes summary{width:fit-content;cursor:pointer;padding:10px 0;font-weight:600;line-height:1.55;list-style:revert}.inn-notes summary:focus-visible{outline:2px solid currentColor;outline-offset:3px}.inn-notes h2{display:inline;margin:0;color:inherit;font-size:clamp(20px,3vw,30px);text-wrap:balance}.inn-notes summary:hover h2{text-decoration:underline;text-underline-offset:5px}
       `}</style>
       <div className="inn-notes-inner">
-        <details><summary><h2>写到下一章，还要记住什么？</h2></summary>
-          <dl>
-            <dt>人物：客人欠了一百年房钱</dt><dd>哪怕掌柜收下这张抵三十年的券，账上也该剩七十年。写下一次讨债前，先核对这笔账。</dd>
-            <dt>世界规则：天门还没开</dt><dd>天梯已经堵了三百年。若有人在下一章飞升，先交代天门为什么会开。</dd>
-            <dt>伏笔：这张券暂时用不上</dt><dd>券背面却盖着天门守将的私印。先把印记留下，等守将出场时再揭来历。</dd>
-          </dl>
+        <details onToggle={(event) => setShow(event.currentTarget.open)}>
+          <summary>{paper && <span style={{color:"#942f24",letterSpacing:".15em",fontSize:".94rem",marginRight:"1em",whiteSpace:"nowrap"}}>四 · 展卷</span>}<h2>《雷劫券》这场戏是怎么写出来的？</h2></summary>
+          {show && (paper ? <XzScroll /> : <BnTyping />)}
         </details>
-        <details className="inn-process" onToggle={(event) => setShow(event.currentTarget.open)}><summary>看创作过程</summary>{show && (paper ? <XzScroll /> : <BnTyping />)}</details>
       </div>
     </section>
   );
@@ -997,8 +1009,7 @@ export const BnTyping = () => {
       `}</style>
       <div className="bn-tin">
         <div>
-          <div className="bn-tk">FROM IDEA TO NOVEL</div>
-          <h2 className="bn-th">一句灵感，一路展开成正文</h2>
+          <h3 className="bn-th">从天梯上的客栈，到柜台前的对话</h3>
           <div className="bn-tp">这段演示把《雷劫券》拆开来看：先定天门的规矩，再给掌柜一笔收不回的账。等客人把券拍到柜台上，两个人就有话可说了。</div>
         </div>
         <div className="bn-win" aria-live="polite">
@@ -2002,8 +2013,7 @@ export const XzScroll = () => {
       <div className="xz-si">
         <div className="xz-hd">
           <div>
-            <div className="xz-hk">四 · 展卷</div>
-            <h2 className="xz-hh">一句灵感，徐徐展开成书</h2>
+            <h3 className="xz-hh">从天梯上的客栈，到柜台前的对话</h3>
           </div>
           <div className="xz-hp">这段演示把《雷劫券》拆开来看：先定天门的规矩，再给掌柜一笔收不回的账。等客人把券拍到柜台上，两个人就有话可说了。</div>
         </div>
@@ -2337,7 +2347,7 @@ export const XzCta = () => (
       .xz-small{position:relative;margin-top:22px;font-size:13px;color:rgba(28,26,23,.45);letter-spacing:.2em}
       @keyframes xzSlow{to{transform:rotate(380deg)}}
     `}</style>
-    <div className="xz-ck">十 · 落款</div>
+    <div className="xz-ck">十一 · 落款</div>
     <h2 className="xz-ch">现在开始写你的第一本书</h2>
     <p className="xz-cp">桌面版适合直接开始写作，源码版适合开发和自行部署。模型使用你自己的 API 配置。</p>
     <div className="xz-os"><span>Windows</span><span>macOS · Intel</span><span>macOS · Apple Silicon</span><span>Linux</span></div>
@@ -2410,7 +2420,7 @@ export const RepoPulse = ({ theme }) => {
         @media (max-width:520px){.cm-acts{grid-template-columns:1fr}}
       `}</style>
       <div className="cm-in">
-        <div className="cm-k">{ink ? "COMMUNITY" : "九 · 同道"}</div>
+        <div className="cm-k">{ink ? "COMMUNITY" : "十 · 同道"}</div>
         <div className="cm-h">{ink ? "项目动态与快速反馈" : "星火相传，有问必答"}</div>
         <div className="cm-p">Star 数和趋势实时来自 GitHub。遇到问题或有想法，直接在下面提交 Issue；附上使用版本、所选导演与模式、操作步骤和相关日志，会更容易定位问题。</div>
         <div className="cm-badges">
