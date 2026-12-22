@@ -94,6 +94,9 @@ export default defineConfig({
           if (id.includes("platejs") || id.includes("@platejs")) {
             return "plate-editor";
           }
+          if (id.includes("@codemirror") || id.includes("@lezer")) {
+            return "chapter-text-view";
+          }
           if (
             id.includes("react-markdown")
             || id.includes("rehype-")

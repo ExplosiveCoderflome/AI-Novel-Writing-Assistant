@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { ChapterEditorLayoutMode, ChapterEditorSelectionRange } from "./chapterEditorTypes";
 import { QuickHumanFeedbackBar } from "./assistant/QuickHumanFeedbackBar";
+import { getParagraphElements, ParagraphMarkers } from "./document/ParagraphMarkers";
+import { LARGE_CHAPTER_CHARS, useVirtualChapter, VirtualChapterEditor, type VirtualTextHandle } from "./largeDocument";
 import { buildDomRangeForAbsoluteOffsets } from "./document/selectionHighlight";
 import {
   READING_FONT_OPTIONS,
@@ -160,16 +162,6 @@ function TextBlock(props: { text: string; className?: string }) {
   );
 }
 
-function getParagraphElements(surface: HTMLDivElement): HTMLElement[] {
-  const richTextRoot = surface.querySelector('[contenteditable="true"]') as HTMLDivElement | null;
-  const searchRoot = richTextRoot ?? surface;
-  const candidates = Array.from(
-    searchRoot.querySelectorAll<HTMLElement>('[data-slate-node="element"], p'),
-  );
-
-  return candidates.filter((node) => node.textContent?.trim());
-}
-
 function renderDiffChunk(chunk: ChapterEditorDiffChunk, change: ChapterEditorDiffChange | undefined, selected: boolean) {
   if (chunk.type === "equal") {
     return <span key={chunk.id}>{chunk.text}</span>;
@@ -257,8 +249,11 @@ function renderBlockPreview(
 export default function ChapterTextEditor(props: ChapterTextEditorProps) {
   useUiTranslation("chapterEditor");
   const { value, readOnly = false, onChange, onSelectionChange, onCursorChange, preview, focusRange = null, focusSource = "selection", focusRequestKey = 0, documentKey, onQuickOperation, onQuickInstruction, onQuickHumanFeedback, recordingHumanFeedback = false, onGhostSuggest, ghostSuspended = false, layoutMode, onLayoutModeChange, headerExtra, diagnosticRanges } = props;
-  const [initialText] = useState(() => normalizeChapterContent(value));
-  const [internalText, setInternalText] = useState(initialText);
+  const { virtual, handoff, setHandoff } = useVirtualChapter(value, documentKey);
+  const virtualRef = useRef<VirtualTextHandle>(null);
+  const normalizedContent = useMemo(() => normalizeChapterContent(value), [value]);
+  const [plateText, setInternalText] = useState(normalizedContent);
+  const internalText = virtual ? normalizedContent : plateText;
   const [typography, setTypography] = useState(loadTypography);
   const { preferences: readingDisplay, updatePreferences: setReadingDisplay } = useReadingDisplayPreferences();
   const sharedFontFamily = readingTextStyle(readingDisplay).fontFamily;
@@ -309,7 +304,6 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
       return { ...current, [key]: steps[nextIndex] };
     });
   }, []);
-  const [paragraphMarkerOffsets, setParagraphMarkerOffsets] = useState<Array<{ index: number; top: number; lineHeight: number }>>([]);
   const [editorFocused, setEditorFocused] = useState(false);
   const [quickBar, setQuickBar] = useState<{ top: number; left: number; maxWidth: number } | null>(null);
   const [quickPromptOpen, setQuickPromptOpen] = useState(false);
@@ -328,13 +322,15 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
   const isPointerSelectingRef = useRef(false);
   const selectionCommitTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
   const documentKeyRef = useRef(documentKey);
-  const internalTextRef = useRef(initialText);
+  const internalTextRef = useRef(internalText);
   internalTextRef.current = internalText;
 
+  const [initialValue] = useState(() => virtual ? undefined : toPlateValue(normalizedContent));
   const editor = usePlateEditor(
     {
       plugins: [ParagraphPlugin],
-      value: toPlateValue(initialText),
+      enabled: !virtual,
+      value: initialValue,
     },
     [],
   );
@@ -364,13 +360,17 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
   }, [findOpen]);
 
   const navigateToMatch = useCallback((index: number) => {
-    if (!editor || findMatches.length === 0 || !findQuery) {
+    if (findMatches.length === 0 || !findQuery) {
       return;
     }
     const clamped = Math.min(Math.max(index, 0), findMatches.length - 1);
     setMatchIndex(clamped);
     const from = findMatches[clamped];
     const to = from + findQuery.length;
+    if (!editor) {
+      virtualRef.current?.select(from, to);
+      return;
+    }
     const value = editor.children as Value;
     const anchor = getPointFromAbsoluteOffset(value, from);
     const focus = getPointFromAbsoluteOffset(value, to);
@@ -417,10 +417,14 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
   // documentKey change means a wholesale document switch: replace everything
   // and drop history so undo can never restore another chapter's text.
   const applyExternalText = useCallback((nextText: string, wholesale: boolean) => {
-    if (!editor) {
-      return;
-    }
     if (wholesale) {
+      onSelectionChange(null);
+      onCursorChange(null);
+      setQuickBar(null);
+      if (!editor) {
+        setInternalText(nextText);
+        return;
+      }
       editor.tf.setValue(toPlateValue(nextText));
       const history = (editor as unknown as { history?: { undos: unknown[]; redos: unknown[] } }).history;
       if (history) {
@@ -428,8 +432,10 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
         history.redos = [];
       }
       setInternalText(nextText);
-      onSelectionChange(null);
-      onCursorChange(null);
+      return;
+    }
+    if (!editor) {
+      setInternalText(nextText);
       setQuickBar(null);
       return;
     }
@@ -472,7 +478,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
   }, [editor, onCursorChange, onSelectionChange]);
 
   useEffect(() => {
-    const nextText = normalizeChapterContent(value);
+    const nextText = normalizedContent;
     const wholesale = documentKey !== undefined && documentKeyRef.current !== documentKey;
     if (wholesale) {
       documentKeyRef.current = documentKey;
@@ -481,7 +487,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
       return;
     }
     applyExternalText(nextText, wholesale);
-  }, [applyExternalText, documentKey, value]);
+  }, [applyExternalText, documentKey, normalizedContent]);
 
   useEffect(() => {
     if (preview || readOnly) {
@@ -714,17 +720,34 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     onChange(text.slice(0, ghost.offset) + ghost.text + text.slice(ghost.offset));
   }, [ghost, onChange]);
 
+  const handleGhostKey = (event: React.KeyboardEvent) => {
+    if (!ghost) {
+      return;
+    }
+    if (event.key === "Tab") {
+      event.preventDefault();
+      acceptGhost();
+      return;
+    }
+    if (event.key !== "Shift" && event.key !== "Control" && event.key !== "Alt" && event.key !== "Meta") {
+      setGhost(null);
+    }
+  };
+
   const handleValueChange = useCallback((payload: unknown) => {
-    const nextText = normalizeEditorText(toPlainText(normalizeValuePayload(payload)));
+    const nodes = normalizeValuePayload(payload);
+    const nextText = normalizeEditorText(toPlainText(nodes));
     if (!isUserEditingRef.current || nextText === internalText) {
       return;
     }
     setGhost(null);
+    if (nextText.length > LARGE_CHAPTER_CHARS) {
+      const cursor = getCursorOffsetFromValue(nodes, editor?.selection?.focus) ?? nextText.length;
+      setHandoff({ from: cursor, to: cursor });
+    }
     setInternalText(nextText);
     onChange(nextText);
-  }, [internalText, onChange]);
-
-  const normalizedContent = useMemo(() => normalizeChapterContent(value), [value]);
+  }, [editor, internalText, onChange, setHandoff]);
 
   const previewChangeByChunkId = useMemo(() => {
     if (!preview || preview.mode === "loading") {
@@ -746,25 +769,6 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     };
   }, [normalizedContent, preview]);
 
-  const highlightedParagraphRange = useMemo(
-    () => (focusRange ? getParagraphIndicesForRange(normalizedContent, focusRange) : null),
-    [focusRange, normalizedContent],
-  );
-
-  const diagnosticParagraphs = useMemo(() => {
-    const indices = new Set<number>();
-    for (const range of diagnosticRanges ?? []) {
-      const paragraphIndices = getParagraphIndicesForRange(normalizedContent, range);
-      if (!paragraphIndices) {
-        continue;
-      }
-      for (let index = paragraphIndices.startIndex; index <= paragraphIndices.endIndex; index += 1) {
-        indices.add(index);
-      }
-    }
-    return indices;
-  }, [diagnosticRanges, normalizedContent]);
-
   const helperText = preview?.mode === "inline"
     ? uiI18n.t("presentation.detailedChangeMarksHelpYouReviewSpecificAdditionsAnd", {ns: "chapterEditor"})
     : preview?.mode === "loading"
@@ -779,7 +783,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     const surface = surfaceRef.current;
     const registry = (globalThis as unknown as { CSS?: { highlights?: { set(name: string, h: unknown): void; delete(name: string): void } } }).CSS?.highlights;
     const HighlightCtor = (globalThis as unknown as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
-    if (!surface || preview) {
+    if (virtual || !surface || preview) {
       registry?.delete("chapter-editor-selection");
       lastScrolledFocusSignatureRef.current = null;
       return;
@@ -847,13 +851,13 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     return () => {
       registry?.delete("chapter-editor-selection");
     };
-  }, [editorFocused, focusRange, focusRequestKey, focusSource, normalizedContent, preview]);
+  }, [editorFocused, focusRange, focusRequestKey, focusSource, normalizedContent, preview, virtual]);
 
   // Focus mode: dim every paragraph except the one holding the caret, and
   // keep the caret paragraph centered while typing (typewriter scrolling).
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
-    if (!surface || preview) {
+    if (virtual || !surface || preview) {
       return;
     }
     const paragraphNodes = getParagraphElements(surface);
@@ -865,111 +869,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     if (typography.focusMode && keyboardNavRef.current && activeParagraphIndex !== null) {
       paragraphNodes[activeParagraphIndex]?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }, [activeParagraphIndex, internalText, preview, typography.focusMode]);
-
-  const updateParagraphMarkers = useCallback(() => {
-    const surface = surfaceRef.current;
-    if (!surface) {
-      setParagraphMarkerOffsets([]);
-      return;
-    }
-
-    const containerRect = (wrapRef.current ?? surface).getBoundingClientRect();
-    const paragraphNodes = getParagraphElements(surface);
-    const fallbackLineHeight = typography.fontSize * typography.lineHeight;
-    const firstComputed = paragraphNodes[0] ? globalThis.getComputedStyle?.(paragraphNodes[0]) : null;
-    const sharedPaddingTop = firstComputed ? Number.parseFloat(firstComputed.paddingTop) || 0 : 0;
-    const parsedLineHeight = firstComputed ? Number.parseFloat(firstComputed.lineHeight) : Number.NaN;
-    const parsedFontSize = firstComputed ? Number.parseFloat(firstComputed.fontSize) : Number.NaN;
-    const sharedLineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight > 0
-      ? parsedLineHeight
-      : Number.isFinite(parsedFontSize) && parsedFontSize > 0
-        ? parsedFontSize * typography.lineHeight
-        : fallbackLineHeight;
-    const nextOffsets = paragraphNodes.map((node, index) => ({
-      index,
-      top: node.getBoundingClientRect().top - containerRect.top + sharedPaddingTop,
-      lineHeight: sharedLineHeight,
-    }));
-
-    setParagraphMarkerOffsets((current) => {
-      if (
-        current.length === nextOffsets.length
-        && current.every((item, index) => (
-          item.index === nextOffsets[index]?.index
-          && Math.abs(item.top - nextOffsets[index]!.top) < 1
-          && Math.abs(item.lineHeight - nextOffsets[index]!.lineHeight) < 1
-        ))
-      ) {
-        return current;
-      }
-      return nextOffsets;
-    });
-  }, [typography.fontSize, typography.lineHeight]);
-
-  useEffect(() => {
-    const surface = surfaceRef.current;
-    if (!surface || typeof ResizeObserver === "undefined") {
-      return;
-    }
-    let scheduledId: number | ReturnType<typeof globalThis.setTimeout> | null = null;
-    const useRaf = typeof globalThis.requestAnimationFrame === "function";
-    const schedule = () => {
-      if (scheduledId !== null) return;
-      const run = () => {
-        scheduledId = null;
-        updateParagraphMarkers();
-      };
-      scheduledId = useRaf ? globalThis.requestAnimationFrame(run) : globalThis.setTimeout(run, 0);
-    };
-    const resizeObserver = new ResizeObserver(schedule);
-    resizeObserver.observe(surface);
-    return () => {
-      resizeObserver.disconnect();
-      if (scheduledId !== null) {
-        if (useRaf) globalThis.cancelAnimationFrame(scheduledId as number);
-        else globalThis.clearTimeout(scheduledId as ReturnType<typeof globalThis.setTimeout>);
-      }
-    };
-  }, [preview, readOnly, updateParagraphMarkers]);
-
-  useEffect(() => {
-    if (internalText.length > 50_000 || typeof globalThis.requestAnimationFrame !== "function") {
-      const delay = internalText.length > 50_000 ? 120 : 0;
-      const timer = globalThis.setTimeout(updateParagraphMarkers, delay);
-      return () => globalThis.clearTimeout(timer);
-    }
-    const frameId = globalThis.requestAnimationFrame(updateParagraphMarkers);
-    return () => globalThis.cancelAnimationFrame(frameId);
-  }, [internalText, normalizedContent, preview, readOnly, sharedFontFamily, typography.fontSize, typography.lineHeight, updateParagraphMarkers]);
-
-  const paragraphMarkers = paragraphMarkerOffsets.length > 0 ? (
-    <div className="pointer-events-none absolute inset-y-0 left-0 top-0 z-10 w-12">
-      {paragraphMarkerOffsets.map((marker) => {
-        const isHighlighted = highlightedParagraphRange
-          ? marker.index >= highlightedParagraphRange.startIndex && marker.index <= highlightedParagraphRange.endIndex
-          : false;
-        const hasDiagnostic = diagnosticParagraphs.has(marker.index);
-        return (
-          <div
-            key={`marker:${marker.index}`}
-            className={`absolute left-0 flex w-11 items-center justify-end pr-2.5 text-[11px] leading-none tabular-nums transition-colors ${
-              isHighlighted
-                ? "font-medium text-primary"
-                : hasDiagnostic
-                  ? "font-medium text-amber-600"
-                  : "font-normal text-muted-foreground/40"
-            }`}
-            style={{ top: `${marker.top}px`, height: `${marker.lineHeight}px` }}
-            title={hasDiagnostic ? uiI18n.t("thisPassageHasAnIssueToReviewSeeThe", {ns: "chapterEditor"}) : undefined}
-          >
-            {hasDiagnostic ? <span className="mr-1 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" /> : null}
-            P{marker.index + 1}
-          </div>
-        );
-      })}
-    </div>
-  ) : null;
+  }, [activeParagraphIndex, internalText, preview, typography.focusMode, virtual]);
 
   return (
     <div
@@ -1155,6 +1055,45 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
             renderLoadingPreview(preview, previewContent, surfaceRef)
           ) : preview?.mode === "block" && previewContent ? (
             renderBlockPreview(preview, previewContent, surfaceRef)
+          ) : virtual ? (
+            <div
+              className="min-h-full"
+              onFocus={() => {
+                editorFocusedRef.current = true;
+                setHandoff(null);
+              }}
+              onBlur={() => { editorFocusedRef.current = false; }}
+              onKeyDown={handleGhostKey}
+            >
+              <VirtualChapterEditor
+                key={documentKey}
+                ref={virtualRef}
+                label={uiI18n.t("manuscript", { ns: "chapterEditor" })}
+                className={READONLY_BODY_CLASS_NAME + " min-h-full text-foreground/90"}
+                value={normalizedContent}
+                autoFocus={Boolean(handoff)}
+                readOnly={readOnly}
+                focusMode={typography.focusMode}
+                target={handoff ?? (focusSource === "selection" && !focusRequestKey ? null : focusRange)}
+                targetKey={focusRequestKey}
+                highlightRange={focusRange && focusRange.to > focusRange.from && !(focusSource === "selection" && focusRequestKey === 0) ? focusRange : null}
+                onChange={onChange}
+                onSelectionChange={(from, to, text) => {
+                  if (readOnly) return;
+                  const cursor = from === to ? from : null;
+                  setCaretOffset(cursor);
+                  onCursorChange(cursor);
+                  onSelectionChange(text.trim() ? { from, to, text } : null);
+                  updateQuickBar();
+                }}
+                onExternalSelectionCleared={() => {
+                  setCaretOffset(null);
+                  onCursorChange(null);
+                  onSelectionChange(null);
+                  setQuickBar(null);
+                }}
+              />
+            </div>
           ) : readOnly ? (
             <div
               ref={surfaceRef}
@@ -1188,25 +1127,25 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                     keyboardNavRef.current = true;
                     handlePlateSelectionChange();
                   }}
-                  onKeyDown={(event) => {
-                    if (!ghost) {
-                      return;
-                    }
-                    if (event.key === "Tab") {
-                      event.preventDefault();
-                      acceptGhost();
-                      return;
-                    }
-                    if (event.key !== "Shift" && event.key !== "Control" && event.key !== "Alt" && event.key !== "Meta") {
-                      setGhost(null);
-                    }
-                  }}
+                  onKeyDown={handleGhostKey}
                 />
               </div>
             </Plate>
           ) : null}
 
-          {paragraphMarkers}
+          {!virtual ? (
+            <ParagraphMarkers
+              surfaceRef={surfaceRef}
+              wrapRef={wrapRef}
+              internalText={internalText}
+              normalizedContent={normalizedContent}
+              typography={typography}
+              sharedFontFamily={sharedFontFamily}
+              mode={preview?.mode ?? (readOnly ? "readOnly" : "editing")}
+              focusRange={focusRange}
+              diagnosticRanges={diagnosticRanges}
+            />
+          ) : null}
 
           {ghost && !preview ? (
             <span

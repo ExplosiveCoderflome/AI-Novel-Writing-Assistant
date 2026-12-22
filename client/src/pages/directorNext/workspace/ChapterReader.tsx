@@ -24,6 +24,7 @@ import { beatSelection } from "./planning";
 import type { DirectorGenerationSnapshot } from "@ai-novel/shared/types/director/generation";
 import { ReadingDisplaySettings, readingTextStyle, type ReadingDisplayPreferences } from "./reading";
 import { InlineChapterBodyEditor } from "./editing/InlineChapterBodyEditor";
+import { useDraftWordCount } from "@/pages/novels/components/chapterEditor/largeDocument";
 import { SelectionFeedbackPanel } from "./editing/SelectionFeedbackPanel";
 import { BookFeedbackRulesDrawer } from "./editing/BookFeedbackRulesDrawer";
 import { ChapterVersionsDialog } from "./history/ChapterVersionsDialog";
@@ -643,8 +644,9 @@ export function ChapterReader({
     setIsEditing(false);
   }
 
+  const draftWordCount = useDraftWordCount(isEditing ? draftContent : "", edition.content ?? "");
   const displayWordCount = isEditing
-    ? draftContent.replace(/\s/g, "").length
+    ? draftWordCount
     : live
       ? live.content.replace(/\s/g, "").length
       : edition.wordCount;

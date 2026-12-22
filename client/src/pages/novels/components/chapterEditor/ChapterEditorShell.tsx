@@ -47,6 +47,7 @@ import {
 import ChapterEditorSidebar from "./ChapterEditorSidebar";
 import ChapterVersionDrawer from "./ChapterVersionDrawer";
 import ChapterTextEditor from "./ChapterTextEditor";
+import { useDraftWordCount } from "./largeDocument";
 import type {
   ChapterEditorSelectionRange,
   ChapterEditorSessionState,
@@ -211,7 +212,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     }
   }, [selectedDiagnosticId, workspace]);
 
-  const wordCount = useMemo(() => countEditorWords(contentDraft), [contentDraft]);
+  const wordCount = useDraftWordCount(contentDraft, savedContent);
   const activeCandidate = useMemo(
     () => session.candidates?.find((candidate) => candidate.id === session.activeCandidateId) ?? session.candidates?.[0] ?? null,
     [session.activeCandidateId, session.candidates],
