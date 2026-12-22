@@ -260,6 +260,118 @@ export const HmStyle = () => (
   `}</style>
 );
 
+export const StudioFolio = ({ paper = false }) => {
+  const views = [
+    {label:"导演台", title:"对着章节规划写正文", detail:"在左侧目录选一章，中间改正文，右侧看进度。要查一件道具的来历，展开「伏笔与背包」即可。", file:"/images/42-lab-director-novel-19eb70.png", alt:"本书导演台的故事目录、章节规划、正文编辑区和创作状态面板", guide:"查看导演台用法", href:"/features/auto-director#导演台阅读"},
+    {label:"开书", title:"先试写同一场戏，再选方向", detail:"写下一句灵感，比较两条故事路线。拿不准开篇用谁的视角？先试写两版，试稿不会变成正式的第一章。", file:"/images/07-auto-director-179931.png", alt:"创作工作室中输入开书想法的界面", guide:"了解开书前试写", href:"/features/novels#开书前试写"},
+    {label:"大纲", title:"改卷纲，先看改了哪一处", detail:"左侧选中一卷，中间写下转折。让 AI 在右侧给出修改建议，决定采纳哪些，再保存为新版本。", file:"/images/33b-outline-feedback-08f596.png", alt:"大纲工作台的卷章目录树、内容编辑区和 AI 修改建议", guide:"查看大纲修订方法", href:"/features/outline-workbench#编辑与-ai-修改建议"},
+    {label:"人物", title:"理清一整本书的人物关系", detail:"在角色准备页核对本书的出场阵容。写群像戏之前，先翻一遍人物资料，确认谁和谁有旧交。", file:"/images/45-novel-edit-character-09dbcd.png", alt:"小说工作台中本书的角色准备与阵容管理页面", guide:"查看角色库", href:"/features/character-library"},
+    {label:"世界观", title:"给故事定下不能打破的规矩", detail:"把地点、势力和规则写进本书的世界设定。比如天门三百年没开过，就要想清楚，飞升的人现在住在哪儿？", file:"/images/46-novel-edit-world-2fc5a2.png", alt:"小说工作台中维护本书世界设定的页面", guide:"查看世界库", href:"/features/world-library"},
+    {label:"审稿", title:"从第一章开始，通读整本书", detail:"切换到阅读视图，连着读几章。V2 长篇完稿后，可以对照原句逐条检查衔接问题，确认交付稿再导出。", file:"/images/37-novel-preview-49cca9.png", alt:"小说预览阅读视图中的章节正文", guide:"了解完稿检查", href:"/features/auto-director#全书完稿检查"},
+    {label:"AI 用量", title:"这一章的用量花在哪儿？", detail:"按章节筛选调用记录，再看规划、正文和审阅各用了多少 Token。实际费用以模型供应商的账单为准。", file:"/images/38-novel-ai-usage-758e30.png", alt:"全书 AI 用量、缓存命中和调用日志列表", guide:"读懂用量明细", href:"/features/token-usage"},
+    {label:"短篇", title:"在一个界面里写完一个故事", detail:"短篇不用先排卷纲。选好方向和篇幅，读完连续的正文，再回到想改的段落。", file:"/images/40-short-story-43c12b.png", alt:"短篇工作室中《面馆》的完整成稿与修改区域", guide:"打开短篇教程", href:"/features/short-story"}
+  ];
+  const [selected, setSelected] = useState(0);
+  const [zoomed, setZoomed] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const viewport = useRef(null);
+  const target = useRef([0.5,0.5]);
+  const view = views[selected];
+  const pick = (i) => {
+    setSelected(i);
+    setZoomed(false);
+    setBroken(false);
+    setAttempt(0);
+  };
+  const zoom = (event) => {
+    if (!zoomed) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      target.current = event.detail && event.currentTarget.tagName === "IMG" ? [(event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height] : [0.5,0.5];
+    }
+    setZoomed(!zoomed);
+  };
+  useEffect(() => {
+    const box = viewport.current;
+    if (!box) return;
+    box.scrollLeft = zoomed ? box.scrollWidth*target.current[0]-box.clientWidth/2 : 0;
+    box.scrollTop = zoomed ? box.scrollHeight*target.current[1]-box.clientHeight/2 : 0;
+    if (zoomed) box.focus({preventScroll:true});
+  }, [selected,zoomed]);
+  return (
+    <section className={"not-prose hm sf-tour " + (paper ? "xz-hm" : "bn-hm")} id="studio-tour" aria-labelledby="sf-title">
+      <HmStyle />
+      <style>{`
+        .sf-tour{--sf-a:#9a3024;--sf-b:#faf6ec;--sf-c:#564d3f;--sf-l:#c8bda8;--sf-t:#f3ede1;--sf-ink:#251f19;scroll-margin-top:82px}
+        .sf-tour.bn-hm{--sf-a:#90ecb1;--sf-b:#0e1b17;--sf-c:#bfd3c5;--sf-l:#334e40;--sf-t:#152920;--sf-ink:#e7f5ec}
+        .sf-tour .sf-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 22px}
+        .sf-tour .sf-heading .hm-h{margin:0}
+        .sf-tour .sf-heading .hm-k{color:var(--sf-a);margin:0;letter-spacing:.14em}
+        .sf-tour .hm-p{margin-top:12px;color:var(--sf-c)}
+        .sf-tour .sf-desk{display:grid;grid-template-columns:minmax(170px,19%) minmax(0,1fr);gap:clamp(22px,3vw,38px);margin-top:32px;align-items:start}
+        .sf-tour button{font:inherit;cursor:pointer;text-align:inherit;background:none;border:0;padding:0;color:inherit}
+        .sf-tour :is(a,button,[tabindex]):focus-visible{outline:2px solid var(--sf-a);outline-offset:3px}
+        .sf-tour .sf-toc{display:grid;gap:0;border-block:1px solid var(--sf-ink);padding:5px 0}
+        .sf-tour .sf-toc button{display:flex;align-items:center;gap:14px;position:relative;min-height:clamp(52px,4.7vw,65px);padding:8px 12px;line-height:1.45;text-align:left;font-size:17px;color:var(--sf-ink);transition:background .18s,color .18s}
+        .sf-tour .sf-toc button+button{border-top:1px solid var(--sf-l)}
+        .sf-tour .sf-toc small{display:grid;place-items:center;flex:none;height:27px;width:27px;line-height:1;color:var(--sf-c);font-size:14px;font-variant-numeric:tabular-nums}
+        .sf-tour .sf-toc button:hover,.sf-tour .sf-toc button[aria-pressed=true]{background:var(--sf-b);color:var(--sf-a)}
+        .sf-tour .sf-toc button[aria-pressed=true]{font-weight:700}
+        .sf-tour .sf-toc button[aria-pressed=true] small{background:var(--sf-a);color:var(--sf-b);border-radius:3px}
+        .sf-tour.xz-hm .sf-toc button[aria-pressed=true] small{transform:rotate(-5deg);font:700 16px/1 'Songti SC','STSong',serif;outline:1px solid var(--sf-b);outline-offset:-3px}
+        .sf-tour .sf-toc button[aria-pressed=true]::after{content:'';position:absolute;right:16px;width:8px;height:8px;border-top:1px solid currentColor;border-right:1px solid currentColor;transform:rotate(45deg)}
+        .sf-tour .sf-leaf{margin:0;min-width:0;overflow:hidden;border-radius:3px 10px 10px 3px;background:var(--sf-b);color:var(--sf-ink);box-shadow:0 25px 48px -32px rgba(48,34,18,.38)}
+        .sf-tour.bn-hm .sf-leaf{border:1px solid var(--sf-l);border-radius:14px;box-shadow:none}
+        .sf-tour .sf-photo{width:100%;aspect-ratio:16/9;overflow:auto;scrollbar-color:var(--sf-c) var(--sf-t);scrollbar-width:thin;background:var(--sf-t)}
+        .sf-tour .sf-photo:focus-visible{outline-offset:-3px}
+        .sf-tour .sf-photo img{display:block;width:100%;height:100%;max-width:none!important;object-fit:contain;cursor:zoom-in;margin:0!important;border-radius:0;animation:page-sf-open .22s cubic-bezier(.19,1,.22,1)}
+        .sf-tour .sf-photo[data-zoom=true] img{width:max(185%,1040px);height:auto;cursor:zoom-out}
+        @keyframes page-sf-open{from{opacity:.72;transform:translateY(5px)}to{opacity:1;transform:none}}
+        .sf-tour .sf-caption{padding:clamp(16px,2.5vw,28px);text-align:left;font-style:normal;margin:0;border-top:1px solid var(--sf-l)}
+        .sf-tour .sf-line{display:flex;align-items:baseline;justify-content:space-between;gap:4px 18px;flex-wrap:wrap}
+        .sf-tour .sf-caption h3{font-size:clamp(19px,1.85vw,23px);font-weight:700;line-height:1.5;color:var(--sf-ink);margin:0}
+        .sf-tour .sf-caption p,.sf-tour .sf-fail{font-size:15px;line-height:1.85;color:var(--sf-c);margin:8px 0 0}
+        .sf-tour .sf-caption a,.sf-tour .sf-fail button{color:var(--sf-a);text-underline-offset:4px;text-decoration:underline;font-weight:600;white-space:nowrap}
+        .sf-tour .sf-adjust{display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px;margin-top:12px}
+        .sf-tour .sf-adjust span{font-size:14px;color:var(--sf-c)}
+        .sf-tour .sf-adjust button{font-size:14px;min-height:40px;display:inline-flex;align-items:center;gap:7px;color:var(--sf-a);font-weight:600}
+        .sf-tour .sf-adjust button:hover{text-decoration:underline;text-underline-offset:4px}
+        .sf-tour .sf-fail{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;height:100%;padding:12px;margin:0}
+        @media(max-width:900px){.sf-tour .sf-desk{grid-template-columns:minmax(0,1fr);gap:16px;margin-top:22px}.sf-tour .sf-toc{grid-template-columns:repeat(4,minmax(0,1fr))}.sf-tour .sf-toc button+button{border:0}.sf-tour .sf-toc button{justify-content:center;min-height:46px;gap:6px;padding:7px 2px;font-size:15px}.sf-tour .sf-toc button[aria-pressed=true]::after{display:none}.sf-tour .sf-toc button[aria-pressed=true]{box-shadow:inset 0 -2px var(--sf-a)}}
+        @media(max-width:580px){.sf-tour .sf-toc small{display:none}.sf-tour .sf-caption p{font-size:15px}.sf-tour .sf-adjust span{font-size:13px}.sf-tour .sf-adjust{gap:0 10px}.sf-tour .sf-heading .hm-k{display:none}}
+        @media(prefers-reduced-motion:reduce){.sf-tour .sf-photo img{animation:none}.sf-tour .sf-toc button{transition:none}}
+      `}</style>
+      <div className="hm-in">
+        <div className="sf-heading"><h2 className="hm-h" id="sf-title">打开一本正在写的书</h2><span className="hm-k">{paper ? "一 · 识卷" : "WORKSPACE"}</span></div>
+        <p className="hm-p">从导演台看起，或选一个你常用的写作环节，放大实景截图看细节。</p>
+        <div className="sf-desk">
+          <div className="sf-toc" role="group" aria-label="浏览工作台实景">
+            {views.map((entry,i) => <button type="button" key={entry.label} aria-pressed={selected===i} onClick={() => pick(i)}><small aria-hidden="true">{paper ? "壹贰叁肆伍陆柒捌"[i] : String(i+1).padStart(2,"0")}</small>{entry.label}</button>)}
+          </div>
+          <figure className="sf-leaf">
+            <div ref={viewport} className="sf-photo" role="region" aria-label={view.label+"截图"} data-zoom={zoomed} tabIndex={zoomed ? 0 : -1} onKeyDown={e => {if (e.key === "Escape") setZoomed(false);}}>
+              {broken ? <div className="sf-fail">截图未能加载。<button type="button" onClick={() => {setBroken(false);setAttempt(attempt+1);}}>重新加载</button></div> : <img key={view.file+attempt} src={view.file} alt={view.alt} loading="lazy" decoding="async" onClick={zoom} onError={() => {setZoomed(false);setBroken(true);}} />}
+            </div>
+            <figcaption className="sf-caption">
+              <div aria-live="polite" aria-atomic="true">
+                <div className="sf-line"><h3>{view.title}</h3><a href={view.href}>{view.guide}</a></div>
+                <p>{view.detail}</p>
+              </div>
+              {!broken && <div className="sf-adjust">
+                <button type="button" onClick={zoom} aria-pressed={zoomed}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10" cy="10" r="7" /><path d="M15 15l6 6M7 10h6" />{!zoomed && <path d="M10 7v6" />}</svg>
+                  {zoomed ? "还原全图" : "放大截图"}
+                </button>
+                {zoomed && <span>在图内滚动或滑动，按 Esc 还原。</span>}
+              </div>}
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+  );
+};
+
 export const HomeIntro = ({ paper = false }) => {
   const FLOW = [
     { t: "故事星图", h: "/features/auto-director" },
