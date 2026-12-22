@@ -179,6 +179,7 @@ test("normalizeAssessment enforces hardMaxWordCount and prevents accepted status
     repairDirectives: [{
       mode: "rewrite",
       target: "plot",
+      issueCode: "length_over_limit",
       instruction: "压缩正文至目标字数。",
     }],
   }), "字".repeat(3100), 2600);
@@ -578,4 +579,180 @@ test("normalizeAssessment drops contradictory under-length directive when conten
   assert.equal(assessment.repairDirectives.some((d) => d.issueCode === "length_under_soft_min"), false);
   assert.equal(assessment.repairDirectives.some((d) => d.issueCode === "length_over_hard_max"), true);
   assert.equal(assessment.repairDirectives.some((d) => d.issueCode === "timeline_conflict"), true);
+});
+
+test("Phase 3.1: when actual length satisfies range and model only false-reported under-length, status/repairability settle cleanly without pointless repair", () => {
+  const normalized = normalizeAssessment(createAssessment({
+    status: "repairable",
+    repairability: "patchable_obligation_gap",
+    continuePolicy: "repair_once",
+    blockingIssues: [{
+      severity: "high",
+      category: "plot",
+      code: "length_insufficient",
+      evidence: "误判正文偏短。",
+      fixSuggestion: "扩写正文。",
+    }],
+    repairDirectives: [{
+      mode: "patch",
+      target: "plot",
+      issueCode: "length_insufficient",
+      instruction: "扩写到6000字。",
+    }],
+    riskTags: ["length_insufficient"],
+  }), "字".repeat(6025), 6000);
+
+  assert.deepEqual(normalized.blockingIssues, []);
+  assert.deepEqual(normalized.repairDirectives, []);
+  assert.deepEqual(normalized.riskTags, []);
+  assert.equal(normalized.repairability, "none");
+  assert.equal(normalized.status, "accepted");
+  assert.equal(normalized.continuePolicy, "continue");
+});
+
+test("Phase 3.2: dropping the sole length blockingIssue must NOT wipe out an independent plot repairDirective", () => {
+  const normalized = normalizeAssessment(createAssessment({
+    status: "repairable",
+    repairability: "patchable_obligation_gap",
+    continuePolicy: "repair_once",
+    blockingIssues: [{
+      severity: "high",
+      category: "plot",
+      code: "length_insufficient",
+      evidence: "误判字数不足。",
+      fixSuggestion: "扩写。",
+    }],
+    repairDirectives: [
+      { mode: "patch", target: "plot", issueCode: "length_insufficient", instruction: "扩写字数。" },
+      { mode: "patch", target: "continuity", instruction: "补全反派交出密信的动作承接。" },
+    ],
+    riskTags: ["length_insufficient"],
+  }), "字".repeat(6025), 6000);
+
+  assert.deepEqual(normalized.blockingIssues, []);
+  assert.deepEqual(
+    normalized.repairDirectives.map((d) => d.instruction),
+    ["补全反派交出密信的动作承接。"],
+  );
+  assert.equal(normalized.status, "repairable");
+  assert.equal(normalized.continuePolicy, "repair_once");
+});
+
+test("Phase 3.3: stale length directive and riskTag are removed even when blockingIssues has no length issue", () => {
+  const normalized = normalizeAssessment(createAssessment({
+    status: "repairable",
+    repairability: "patchable_obligation_gap",
+    continuePolicy: "repair_once",
+    blockingIssues: [],
+    repairDirectives: [
+      { mode: "patch", target: "plot", issueCode: "length_over_hard_max", instruction: "压缩篇幅。" },
+    ],
+    riskTags: ["length_over_hard_max"],
+  }), "字".repeat(2050), 2000);
+
+  assert.deepEqual(normalized.repairDirectives, []);
+  assert.deepEqual(normalized.riskTags, []);
+  assert.equal(normalized.repairability, "none");
+  assert.equal(normalized.status, "accepted");
+  assert.equal(normalized.continuePolicy, "continue");
+});
+
+test("Phase 3.4: real plan_misalignment decision is preserved after stale length issue is removed", () => {
+  const normalized = normalizeAssessment(createAssessment({
+    status: "needs_manual_review",
+    repairability: "plan_misalignment",
+    continuePolicy: "pause",
+    blockingIssues: [{
+      severity: "high",
+      category: "plot",
+      code: "length_insufficient",
+      evidence: "误判字数不足。",
+      fixSuggestion: "扩写。",
+    }],
+    repairDirectives: [{
+      mode: "manual",
+      target: "plot",
+      issueCode: "length_insufficient",
+      instruction: "扩写字数。",
+    }],
+    riskTags: ["length_insufficient", "plan_misalignment"],
+  }), "字".repeat(6025), 6000);
+
+  assert.equal(normalized.repairability, "plan_misalignment");
+  assert.equal(normalized.status, "needs_manual_review");
+  assert.equal(normalized.continuePolicy, "pause");
+  assert.deepEqual(normalized.riskTags, ["plan_misalignment"]);
+});
+
+test("Phase 3.5: over hard max with multiple high/critical continuity issues preserves story directives plus dedicated hard-length compression slot", () => {
+  const normalized = normalizeAssessment(createAssessment({
+    status: "repairable",
+    repairability: "patchable_obligation_gap",
+    continuePolicy: "repair_once",
+    blockingIssues: [
+      { severity: "critical", category: "continuity", code: "c1", evidence: "冲突1", fixSuggestion: "修1" },
+      { severity: "high", category: "continuity", code: "c2", evidence: "冲突2", fixSuggestion: "修2" },
+      { severity: "high", category: "character", code: "c3", evidence: "冲突3", fixSuggestion: "修3" },
+      { severity: "high", category: "plot", code: "c4", evidence: "冲突4", fixSuggestion: "修4" },
+    ],
+    repairDirectives: [
+      { mode: "patch", target: "continuity", issueCode: "c1", instruction: "修1" },
+      { mode: "patch", target: "continuity", issueCode: "c2", instruction: "修2" },
+      { mode: "patch", target: "character", issueCode: "c3", instruction: "修3" },
+      { mode: "patch", target: "plot", issueCode: "c4", instruction: "修4" },
+    ],
+    riskTags: ["c1"],
+  }), "字".repeat(2750), 2000);
+
+  assert.equal(normalized.blockingIssues.some((i) => i.code === "length_over_hard_max"), true);
+  assert.equal(normalized.blockingIssues.some((i) => i.code === "c1"), true);
+  assert.equal(normalized.repairDirectives.length, 5);
+  assert.deepEqual(
+    normalized.repairDirectives.slice(0, 4).map((d) => d.issueCode),
+    ["c1", "c2", "c3", "c4"],
+  );
+  assert.equal(normalized.repairDirectives[4].issueCode, "length_over_hard_max");
+});
+
+test("Phase 3.6: missing, blank, and legacy issueCodes remain compatible across qualitySchemas and normalizeAssessment", () => {
+  const { chapterAcceptanceRepairDirectiveSchema } = require("@ai-novel/shared/types/chapterRuntime");
+  assert.equal(chapterAcceptanceRepairDirectiveSchema.parse({
+    mode: "patch", target: "plot", instruction: "保留旧指令", issueCode: undefined,
+  }).issueCode, undefined);
+  assert.equal(chapterAcceptanceRepairDirectiveSchema.parse({
+    mode: "patch", target: "plot", instruction: "保留空串兼容", issueCode: "   ",
+  }).issueCode, undefined);
+  assert.equal(chapterAcceptanceRepairDirectiveSchema.parse({
+    mode: "patch", target: "plot", instruction: "保留null兼容", issueCode: null,
+  }).issueCode, undefined);
+  assert.equal(chapterAcceptanceRepairDirectiveSchema.parse({
+    mode: "patch", target: "plot", instruction: "保留历史code", issueCode: "word_count_too_long",
+  }).issueCode, "word_count_too_long");
+});
+
+test("Phase 3.7: running normalizeAssessment twice is strictly idempotent without duplicating directives or tags", () => {
+  const scenarios = [
+    { content: "字".repeat(2750), target: 2000 },
+    { content: "字".repeat(2400), target: 2000 },
+    { content: "字".repeat(2020), target: 2000 },
+    { content: "字".repeat(1550), target: 2000 },
+    { content: "字".repeat(1100), target: 2000 },
+  ];
+  for (const { content, target } of scenarios) {
+    const raw = createAssessment({
+      status: "repairable",
+      repairability: "patchable_obligation_gap",
+      continuePolicy: "repair_once",
+      blockingIssues: [
+        { severity: "high", category: "continuity", code: "c1", evidence: "证据", fixSuggestion: "修复" },
+      ],
+      repairDirectives: [
+        { mode: "patch", target: "continuity", issueCode: "c1", instruction: "修复连续性。" },
+      ],
+      riskTags: ["c1"],
+    });
+    const once = normalizeAssessment(raw, content, target);
+    const twice = normalizeAssessment(once, content, target);
+    assert.deepEqual(twice, once, `normalizeAssessment must be idempotent for length=${content.length}, target=${target}`);
+  }
 });
