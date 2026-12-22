@@ -11,6 +11,8 @@ Phase 5 后，`ChapterRuntimeCoordinator` 只保留稳定门面和 3 个公开�
 - 外部入口只能依赖 `ChapterRuntimeCoordinator` 的 `createChapterStream`、`createRepairStream`、`runPipelineChapter`。
 - `ChapterStreamGenerationOrchestrator` 拥有手动生成流、空稿重试、SSE 状态和运行前事实门禁。
 - `ChapterQualityGateService` 拥有 acceptance 与 timeline 双门禁、cache key 和门禁 trace。
+- `ChapterAcceptanceAssessmentService.normalizeAssessment` 对章节字数执行确定性双向核对：正文落在软区间内时剔除模型误报；超出 `hardMaxWordCount` 时强制注入高优先级长度问题与 `patch` 压缩指令，阻止直接标为 `accepted`；超出 `softMaxWordCount` 时降为风险提醒；严重低于 `softMinWordCount` 时触发扩写修复。同时在运行包中落地填充 `lengthControl` 实际统计。
+- 验收发现 `critical` 跨章连续性冲突时，V2 投影为 `local_window`（不触发全书阻断 `global_book`），且 `decideNext` 仍允许先执行本章自动修复；修复未能消除时保留质量债与局部重规划信号，避免旧计划继续污染后续未写章节。
 - `ChapterContentFinalizationService` 拥有终稿定稿、runtime package 组装、章节状态推进、timeline finalization 和延迟资产同步。
 - `ChapterContentFinalizationService` 必须先完成当前正文版本的 timeline finalization，再推进章节状态或发出 `chapter:finalized`。正文通过接收闸门时提交 `stable`；正文可用但仍有局部质量债时提交 `degraded`，后续修复稿以新的 content hash 再升级为 `stable`。
 - Timeline 抽取不参与正文接收裁决。`acceptance` 先给出正文质量结论，timeline finalization 再对最终正文做幂等提交；抽取或稳定提交失败时由 Timeline 服务内部降级，只有检查点本身无法落盘这类数据完整性问题才阻止章节状态继续推进。

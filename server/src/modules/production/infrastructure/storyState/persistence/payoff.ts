@@ -1,5 +1,15 @@
-import { clearStaleRiskSignal, dedupeRiskSignals, appendStaleRiskSignal, mapPayoffLedgerRow, buildSyntheticPayoffIssues,
-  resolvePayoffLedgerSyncLedgerKey, sanitizePayoffLedgerSyncItem } from "../../../../../services/payoff/payoffLedgerShared";
+import {
+  appendStaleRiskSignal,
+  applyDeterministicOverdueStatus,
+  buildSyntheticPayoffIssues,
+  clearStaleRiskSignal,
+  dedupeRiskSignals,
+  mapPayoffLedgerRow,
+  mergePreservedBookContractSourceRefs,
+  resolveEffectivePayoffWindow,
+  resolvePayoffLedgerSyncLedgerKey,
+  sanitizePayoffLedgerSyncItem,
+} from "../../../../../services/payoff/payoffLedgerShared";
 import { createNovelChapterReferenceLookup, normalizePayoffLedgerPromptChapterRefs } from "../../../../../services/payoff/payoffLedgerChapterRefs";
 import { resolveSupersededBookContractLedgerKeys } from "../../../../../services/payoff/domain/payoffLedgerSourceLifecycle";
 import { buildBookContractPayoffSources } from "../../../../../services/payoff/sources/bookContractPayoffSources";
@@ -13,14 +23,40 @@ import { type ConsumerWriter } from "./types";
 export const writePayoff: ConsumerWriter = async ({ tx, context, output, previous }) => {
   if (output.syncPlan.payoffLedger === "skip") return { payoffDeltaCount: 0 };
   const { novelId, chapterId, order } = context.run.progress.unit;
-  const chapters = await tx.chapter.findMany({ where: { novelId }, select: { id: true, order: true, title: true } });
+  const [chapters, bookContract] = await Promise.all([
+    tx.chapter.findMany({ where: { novelId }, select: { id: true, order: true, title: true } }),
+    tx.bookContract.findUnique({ where: { novelId } }),
+  ]);
+  const bookContractPayoffs = buildBookContractPayoffSources(bookContract);
   const reference = (value: string | number | null | undefined, fallback: string | null) => value == null ? fallback
     : chapters.find(chapter => chapter.id === String(value) || String(chapter.order) === String(value))?.id ?? null;
   const snapshotId = (previous.state_snapshot as { stateSnapshotId?: string } | undefined)?.stateSnapshotId ?? null;
-  for (const item of output.payoffDeltas) {
-    const ledgerKey = item.ledgerKey.trim();
+  for (const rawItem of output.payoffDeltas) {
+    const ledgerKey = rawItem.ledgerKey.trim();
     const existing = await tx.payoffLedgerItem.findUnique({ where: { novelId_ledgerKey: { novelId, ledgerKey } } });
-    const lastTouchedChapterId = reference(item.lastTouchedChapterOrder, chapterId) ?? chapterId;
+    const existingMapped = existing ? mapPayoffLedgerRow(existing) : null;
+    const lastTouchedChapterId = reference(rawItem.lastTouchedChapterOrder, chapterId) ?? chapterId;
+    const baseSourceRefs = rawItem.sourceRefs.length
+      ? rawItem.sourceRefs.map(ref => ({ ...ref, chapterId: ref.chapterId ?? lastTouchedChapterId, chapterOrder: ref.chapterOrder ?? order }))
+      : (existingMapped?.sourceRefs.length
+        ? existingMapped.sourceRefs
+        : [{ kind: "chapter_payoff_ref" as const, refId: null, refLabel: `第${order}章`, chapterId, chapterOrder: order, volumeId: null, volumeSortOrder: null }]);
+    const sourceRefs = mergePreservedBookContractSourceRefs(baseSourceRefs, existingMapped?.sourceRefs ?? [], bookContractPayoffs);
+    const effectiveWindow = resolveEffectivePayoffWindow({
+      targetStartChapterOrder: rawItem.targetStartChapterOrder,
+      targetEndChapterOrder: rawItem.targetEndChapterOrder,
+      sourceRefs,
+      bookContractPayoffs,
+      previous: existing,
+    });
+    const item = applyDeterministicOverdueStatus(
+      sanitizePayoffLedgerSyncItem({
+        ...rawItem,
+        targetStartChapterOrder: effectiveWindow.targetStartChapterOrder,
+        targetEndChapterOrder: effectiveWindow.targetEndChapterOrder,
+      }),
+      order,
+    );
     const data = { title: item.title, summary: item.summary, scopeType: item.scopeType, currentStatus: item.currentStatus,
       targetStartChapterOrder: item.targetStartChapterOrder ?? null, targetEndChapterOrder: item.targetEndChapterOrder ?? null,
       firstSeenChapterOrder: existing?.firstSeenChapterOrder ?? item.firstSeenChapterOrder ?? order,
@@ -29,8 +65,7 @@ export const writePayoff: ConsumerWriter = async ({ tx, context, output, previou
         item.currentStatus === "setup" || item.currentStatus === "hinted" ? chapterId : null) ?? existing?.setupChapterId ?? null,
       payoffChapterId: reference(item.payoffChapterId ?? item.payoffChapterOrder, item.currentStatus === "paid_off" ? chapterId : null) ?? existing?.payoffChapterId ?? null,
       lastSnapshotId: snapshotId ?? existing?.lastSnapshotId ?? null,
-      sourceRefsJson: JSON.stringify(item.sourceRefs.length ? item.sourceRefs.map(ref => ({ ...ref, chapterId: ref.chapterId ?? lastTouchedChapterId,
-        chapterOrder: ref.chapterOrder ?? order })) : [{ kind: "chapter_payoff_ref", refId: null, refLabel: `第${order}章`, chapterId, chapterOrder: order, volumeId: null, volumeSortOrder: null }]),
+      sourceRefsJson: JSON.stringify(sourceRefs),
       evidenceJson: JSON.stringify(item.evidence.length ? item.evidence.map(ref => ({ ...ref, chapterId: ref.chapterId ?? chapterId, chapterOrder: ref.chapterOrder ?? order }))
         : [{ summary: item.summary, chapterId, chapterOrder: order }]),
       riskSignalsJson: JSON.stringify(clearStaleRiskSignal(dedupeRiskSignals(item.riskSignals))), statusReason: item.statusReason?.trim() || null, confidence: item.confidence ?? null };
@@ -54,9 +89,26 @@ export function createFullPayoffConsumer(deps: { checkpoints: Pick<PrismaArtifac
       const lookup = createNovelChapterReferenceLookup(await tx.chapter.findMany({ where: { novelId }, select: { id: true, order: true } }));
       const resolved = new Map<string, typeof output.items[number]>();
       for (const raw of output.items) {
-        const item = sanitizePayoffLedgerSyncItem(raw);
-        const ledgerKey = resolvePayoffLedgerSyncLedgerKey(item, existing.map(row => ({ ...row,
+        const ledgerKey = resolvePayoffLedgerSyncLedgerKey(raw, existing.map(row => ({ ...row,
           targetEndChapterOrder: row.targetEndChapterOrder ?? null, lastTouchedChapterOrder: row.lastTouchedChapterOrder ?? null })));
+        const previousItem = existing.find(row => row.ledgerKey === ledgerKey);
+        const mergedSourceRefs = mergePreservedBookContractSourceRefs(raw.sourceRefs, previousItem?.sourceRefs ?? [], bookContractPayoffs);
+        const effectiveWindow = resolveEffectivePayoffWindow({
+          targetStartChapterOrder: raw.targetStartChapterOrder,
+          targetEndChapterOrder: raw.targetEndChapterOrder,
+          sourceRefs: mergedSourceRefs,
+          bookContractPayoffs,
+          previous: previousItem,
+        });
+        const item = applyDeterministicOverdueStatus(
+          sanitizePayoffLedgerSyncItem({
+            ...raw,
+            sourceRefs: mergedSourceRefs,
+            targetStartChapterOrder: effectiveWindow.targetStartChapterOrder,
+            targetEndChapterOrder: effectiveWindow.targetEndChapterOrder,
+          }),
+          order,
+        );
         resolved.set(ledgerKey, { ...item, ledgerKey });
       }
       const superseded = resolveSupersededBookContractLedgerKeys({ activeBookContractRefIds: bookContractPayoffs.map(source => source.refId),
@@ -84,7 +136,7 @@ export function createFullPayoffConsumer(deps: { checkpoints: Pick<PrismaArtifac
         }
       }
       const items = (await tx.payoffLedgerItem.findMany({ where: { novelId } })).map(mapPayoffLedgerRow);
-      const issues = buildSyntheticPayoffIssues(items);
+      const issues = buildSyntheticPayoffIssues(items, order);
       const active = issues.map(issue => `payoff:${issue.ledgerKey}:${issue.code}`);
       await tx.openConflict.updateMany({ where: { novelId, sourceType: "payoff_ledger", status: "open", conflictKey: { notIn: active } }, data: { status: "resolved" } });
       for (const issue of issues) {

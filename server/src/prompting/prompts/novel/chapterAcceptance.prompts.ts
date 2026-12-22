@@ -7,6 +7,7 @@ import type { PromptAsset } from "../../core/promptTypes";
 import {renderCacheContextSections} from "../../core/cache";
 import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
 import { CHAPTER_PROSE_QUALITY_AUDIT_RULES } from "@ai-novel/shared/types/chapterProseContract";
+import { resolveLengthBudgetContract } from "@ai-novel/shared/types/chapterLengthControl";
 import { repairVerificationSchema, buildRepairReviewChecklist, validateRepairReview, acceptanceStyleReviewSchema, acceptanceStyleReviewModelSchema, validateAcceptanceStyleReview, recoverAcceptanceStyleReview } from "./acceptance";
 export { ChapterRepairVerificationError } from "./acceptance";
 import { continuityCheckSchema, validateContinuityReview } from "./acceptance";
@@ -422,7 +423,13 @@ export const chapterAcceptanceAssessmentPrompt: PromptAsset<
       input.styleReviewEnabled && input.expectedNarrativePov
         ? `【叙述人称核对】本书设定=${input.expectedNarrativePov}。styleReview 必须含 perspectiveCheck:{observed:first_person/third_person/mixed/uncertain,evidence:当前叙述正文的连续短原句}。不照抄设定作为观察结论；单个对话或内心引语的我不改变叙述人称。固定人称不符时在 observations 记录 code=narrative_pov_mismatch、layer=narrative；无法确认用 narrative_pov_uncertain。只报告建议，不自动转换整章人称。` : "",
       `章节：第 ${input.chapterOrder} 章 ${input.chapterTitle}`,
-      typeof input.targetWordCount === "number" ? `目标长度：约 ${input.targetWordCount} 字` : "目标长度：未指定",
+      (() => {
+        const lengthBudget = resolveLengthBudgetContract(input.targetWordCount);
+        if (!lengthBudget) {
+          return "目标长度：未指定";
+        }
+        return `目标长度：约 ${lengthBudget.targetWordCount} 字（可接受软区间 ${lengthBudget.softMinWordCount}-${lengthBudget.softMaxWordCount} 字，硬上限 ${lengthBudget.hardMaxWordCount} 字；超出硬上限必须标记篇幅过长并给出压缩建议）`;
+      })(),
       "",
       "分层上下文：",
       renderCacheContextSections(context).dynamic,

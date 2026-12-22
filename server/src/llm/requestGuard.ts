@@ -2,12 +2,14 @@ import type { ChatOpenAI } from "@langchain/openai";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { TaskType } from "./modelRouter";
 import type { PromptInvocationMeta } from "../prompting/core/promptTypes";
+import { resolveDefaultLlmRequestTimeoutMs, runWithEnforcedTimeout } from "./invokeTimeout";
 
 const LLM_REQUEST_GUARD_PATCHED = Symbol("LLM_REQUEST_GUARD_PATCHED");
 
 interface LLMRequestGuardMeta {
   provider: LLMProvider;
   model: string;
+  timeoutMs?: number;
   taskType?: TaskType;
   promptMeta?: Partial<PromptInvocationMeta>;
 }
@@ -134,7 +136,19 @@ export function attachLLMRequestGuard(llm: ChatOpenAI, meta: LLMRequestGuardMeta
 
   patchable.invoke = (async (...args: Parameters<ChatOpenAI["invoke"]>) => {
     assertNonEmptyLLMInput("invoke", args[0], meta);
-    return originalInvoke(...args);
+    const callOptions = args[1] && typeof args[1] === "object"
+      ? args[1] as Record<string, unknown> & { signal?: AbortSignal }
+      : undefined;
+    const effectiveTimeoutMs = resolveDefaultLlmRequestTimeoutMs(meta.timeoutMs);
+    return runWithEnforcedTimeout({
+      label: meta.promptMeta?.promptId ?? `${meta.provider}/${meta.model}`,
+      timeoutMs: effectiveTimeoutMs,
+      signal: callOptions?.signal,
+      run: (signal) => originalInvoke(
+        args[0],
+        (signal ? { ...(callOptions ?? {}), signal } : args[1]) as Parameters<ChatOpenAI["invoke"]>[1],
+      ),
+    });
   }) as ChatOpenAI["invoke"];
 
   patchable.stream = (async (...args: Parameters<ChatOpenAI["stream"]>) => {

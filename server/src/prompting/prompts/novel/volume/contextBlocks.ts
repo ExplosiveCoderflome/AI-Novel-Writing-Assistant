@@ -363,8 +363,8 @@ export function buildVolumeChapterListContextBlocks(input: VolumeChapterListProm
     createContextBlock({
       id: "previous_beat_chapters",
       group: "previous_beat_chapters",
-      priority: 86,
-      content: `Previous generated beat summary:\n${buildBeatChapterSummary(input.previousBeatChapterSummary)}`,
+      priority: 95,
+      content: `Previous generated chapters (established facts & progression; subsequent chapters MUST remain consistent with these facts):\n${buildBeatChapterSummary(input.previousBeatChapterSummary)}`,
     }),
     createContextBlock({
       id: "preserved_beat_chapters",
