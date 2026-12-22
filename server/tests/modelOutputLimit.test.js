@@ -59,6 +59,42 @@ test("structure defaults to thinking off and leaves room for mandatory reasoning
   assert.equal((await resolveLLMClientOptions(provider, { ...structured, maxTokens: 16384 })).maxTokens, 16384);
 });
 
+for (const scope of ["beat_sheet", "skeleton"]) {
+  test(`volume ${scope} honors planner limits and reserves automatic thinking tokens`, async t => {
+    const { generateVolumePlanDocument } = require("../dist/services/novel/volume/volumeGenerationOrchestrator");
+    const context = require("../dist/services/novel/volume/generation/context");
+    const runner = require("../dist/prompting/core/promptRunner");
+    const provider = "custom_kuaipao_deepseek", model = "deepseek-v4.1-flash-1214";
+    const identity = { provider, model, baseURL: "https://thinking.invalid/v1" };
+    setProviderSecretCache(provider, { ...identity, key: "fixture" });
+    t.after(() => setProviderSecretCache(provider, null));
+    await saveCapability(identity, { ...builtinCapability(identity), source: "user_override",
+      reasoningRequired: true, maxOutputTokens: 65536 });
+    t.mock.method(context, "loadGenerationContext", async () => ({
+      novel: { title: "Budget", estimatedChapterCount: 30, characters: [] }, storyMacroPlan: null,
+    }));
+    const volume = { id: "v1", sortOrder: 1, title: "Volume", chapters: [], openPayoffs: [] };
+    const workspace = { novelId: "novel", volumes: [volume], beatSheets: [],
+      strategyPlan: { recommendedVolumeCount: 1, volumes: [volume], uncertainties: [] } };
+    const prompt = t.mock.method(runner, "runStructuredPrompt", async () => ({ output: { beats: [], volumes: [volume] } }));
+    await generateVolumePlanDocument({ novelId: workspace.novelId, workspace,
+      options: { scope, provider, model, targetVolumeId: volume.id } });
+    const [{ asset, options }] = prompt.mock.calls[0].arguments;
+    assert.equal(asset.taskType, "planner");
+    let routeMaxTokens;
+    t.mock.method(router, "resolveModel", async () => ({ provider, model, routeKey: "planner",
+      routeMaxTokens, maxTokens: routeMaxTokens ?? 16384 }));
+    for (routeMaxTokens of [32768, undefined, 4096]) {
+      const resolved = await resolveLLMClientOptions(options.provider, {
+        ...options, taskType: asset.taskType, executionMode: "structured",
+      });
+      assert.equal(resolved.maxTokens, routeMaxTokens ?? 24576);
+      assert.equal(resolved.budgetTrace.source, routeMaxTokens ? "route" : "automatic");
+      assert.equal(resolved.budgetTrace.requestedMaxTokens, null);
+    }
+  });
+}
+
 test("writer output inherits route and automatic budgets while explicit limits remain exact", async t => {
   const provider = "custom_writer_budget_fixture";
   const model = "fixture-reasoning-writer";
