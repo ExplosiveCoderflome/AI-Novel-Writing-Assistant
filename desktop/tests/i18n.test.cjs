@@ -166,6 +166,7 @@ function loadMain(directory, systemLocaleOptions = {}) {
   delete require.cache[stateModule];
   const modules = {
     "electron":electron,
+    "./runtime/saveNovelExport":require("../dist/runtime/saveNovelExport"),
     "./runtime/locale":require("../dist/runtime/locale"),
     "./runtime/preferences/lanAccess":{readDesktopLanAccessPreference:()=>({enabled:false})},
     "./runtime/preferences/onboardingTips":require("../dist/runtime/preferences/onboardingTips"),
