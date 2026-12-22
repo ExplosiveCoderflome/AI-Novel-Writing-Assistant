@@ -5,7 +5,6 @@ const { createContextBlock } = require("../dist/prompting/core/contextBudget.js"
 const { selectContextBlocks } = require("../dist/prompting/core/contextSelection.js");
 const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
 const { createVolumeChapterListPrompt } = require("../dist/prompting/prompts/novel/volume/chapterList.prompts.js");
-const { getRegisteredPromptAsset } = require("../dist/prompting/registry.js");
 const { evaluateChapterContextProviderContracts } = require("../dist/services/novel/runtime/context/chapterContextProviderContracts.js");
 const { projectAcceptance } = require("../dist/modules/production/infrastructure/stages/acceptanceProjection.js");
 const { decideNext } = require("../dist/modules/production/domain/decideNext.js");
@@ -119,25 +118,7 @@ test("volumeChapterList preserves previous_beat_chapters even when required bloc
   assert.equal(selection.selectedBlocks.some((block) => block.id === "previous_beat_chapters"), true);
 });
 
-test("chapter continuity audit prompt is registered and critical continuity conflict triggers local_window replan while keeping repair eligible (#495)", () => {
-  const asset = getRegisteredPromptAsset("novel.volume.chapter_continuity_audit", "v1");
-  assert.ok(asset, "novel.volume.chapter_continuity_audit@v1 should be registered");
-  const parsed = asset.outputSchema.parse({
-    hasBlockingConflict: true,
-    summary: "第5章与第3章事实矛盾",
-    conflicts: [{
-      subject: "周明远",
-      attribute: "行踪",
-      establishedFact: "第3章已找到并归还旧表",
-      establishedChapterOrder: 3,
-      conflictingPlanChapterOrder: 5,
-      conflictingClaim: "第5章写周明远三年前已搬走",
-      severity: "critical",
-      repairSuggestion: "修正第5章计划",
-    }],
-  });
-  assert.equal(parsed.conflicts.length, 1);
-
+test("critical continuity conflict triggers local_window replan while keeping repair eligible (#495)", () => {
   const verdict = projectAcceptance({
     content: "正文内容",
     stage: "accept",

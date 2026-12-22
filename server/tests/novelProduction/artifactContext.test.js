@@ -78,6 +78,7 @@ function extractionFixture() {
     },
     '../../rag': {}, '../../state/StateService': {stateService: {getLatestSnapshotBeforeChapter: async () => null}},
     '../../payoff/payoffLedgerShared': {},
+    '../../payoff/sources/bookContractPayoffSources': {loadBookContractPayoffSources: async () => []},
     '../characterResource/CharacterResourceLedgerService': {characterResourceLedgerService: {listResources: async () => {
       if (resourceError) throw resourceError;
       return currentResources;

@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const {
   DEFAULT_LLM_REQUEST_TIMEOUT_MS,
   DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS,
+  createStreamTimeoutController,
   resolveDefaultLlmRequestTimeoutMs,
   resolveDefaultStreamIdleTimeoutMs,
   runWithEnforcedTimeout,
@@ -51,4 +52,38 @@ test("runWithEnforcedTimeout keeps active streams alive when touchActivity reset
     },
   });
   assert.equal(result, "completed");
+});
+
+test("createStreamTimeoutController aborts stalled stream reads and keeps active streams alive (#500)", async () => {
+  const stalled = createStreamTimeoutController({
+    label: "test.stream_stalled",
+    idleTimeoutMs: 35,
+  });
+  try {
+    await assert.rejects(
+      () => stalled.raceWithTimeout(new Promise(() => {})),
+      (error) => {
+        assert.equal(error.name, "TimeoutError");
+        assert.match(error.message, /stalled with no response/);
+        return true;
+      },
+    );
+    assert.equal(stalled.signal.aborted, true);
+  } finally {
+    stalled.dispose();
+  }
+
+  const active = createStreamTimeoutController({
+    label: "test.stream_active",
+    idleTimeoutMs: 60,
+  });
+  try {
+    for (let i = 0; i < 4; i += 1) {
+      await active.raceWithTimeout(new Promise((resolve) => setTimeout(resolve, 25)));
+      active.touchActivity();
+    }
+    assert.equal(active.signal.aborted, false);
+  } finally {
+    active.dispose();
+  }
 });

@@ -141,6 +141,7 @@ export interface PromptExecutionOptions {
   structuredDiagnosticContext?: StructuredDiagnosticContext;
   structuredTransportRetryCount?: number;
   timeoutMs?: number;
+  idleTimeoutMs?: number;
   signal?: AbortSignal;
   novelId?: string;
   chapterId?: string;

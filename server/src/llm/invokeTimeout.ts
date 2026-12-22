@@ -46,6 +46,131 @@ function createAbortError(reason?: unknown): Error {
   return error;
 }
 
+export interface StreamTimeoutController {
+  signal: AbortSignal | undefined;
+  touchActivity: () => void;
+  dispose: () => void;
+  raceWithTimeout: <T>(promise: Promise<T>) => Promise<T>;
+}
+
+export function createStreamTimeoutController(input: {
+  label?: string;
+  timeoutMs?: number;
+  idleTimeoutMs?: number;
+  signal?: AbortSignal;
+}): StreamTimeoutController {
+  const timeoutMs = typeof input.timeoutMs === "number" && Number.isFinite(input.timeoutMs) && input.timeoutMs > 0
+    ? Math.floor(input.timeoutMs)
+    : null;
+  const idleTimeoutMs = typeof input.idleTimeoutMs === "number" && Number.isFinite(input.idleTimeoutMs) && input.idleTimeoutMs > 0
+    ? Math.floor(input.idleTimeoutMs)
+    : null;
+
+  if (!timeoutMs && !idleTimeoutMs && !input.signal) {
+    return {
+      signal: undefined,
+      touchActivity: () => undefined,
+      dispose: () => undefined,
+      raceWithTimeout: <T>(promise: Promise<T>) => promise,
+    };
+  }
+
+  const controller = new AbortController();
+  const upstreamSignal = input.signal;
+  let timeoutHandle: NodeJS.Timeout | null = null;
+  let idleTimeoutHandle: NodeJS.Timeout | null = null;
+  let removeAbortListener: (() => void) | null = null;
+  let terminalError: Error | null = null;
+  let finished = false;
+  let rejectTerminal!: (error: Error) => void;
+
+  const terminalPromise = new Promise<never>((_resolve, reject) => {
+    rejectTerminal = reject;
+  });
+  // Prevent unhandled rejection when timeout fires between awaits.
+  terminalPromise.catch(() => undefined);
+
+  const fail = (error: Error) => {
+    if (finished || terminalError) {
+      return;
+    }
+    terminalError = error;
+    controller.abort(error);
+    rejectTerminal(error);
+    dispose();
+  };
+
+  const armIdleTimer = () => {
+    if (!idleTimeoutMs || finished || terminalError) {
+      return;
+    }
+    if (idleTimeoutHandle) {
+      clearTimeout(idleTimeoutHandle);
+    }
+    idleTimeoutHandle = setTimeout(() => {
+      fail(createTimeoutError(idleTimeoutMs, input.label, "idle"));
+    }, idleTimeoutMs);
+  };
+
+  const dispose = () => {
+    if (finished) {
+      return;
+    }
+    finished = true;
+    if (timeoutHandle) {
+      clearTimeout(timeoutHandle);
+      timeoutHandle = null;
+    }
+    if (idleTimeoutHandle) {
+      clearTimeout(idleTimeoutHandle);
+      idleTimeoutHandle = null;
+    }
+    if (removeAbortListener) {
+      removeAbortListener();
+      removeAbortListener = null;
+    }
+  };
+
+  if (timeoutMs) {
+    timeoutHandle = setTimeout(() => {
+      fail(createTimeoutError(timeoutMs, input.label, "total"));
+    }, timeoutMs);
+  }
+
+  if (idleTimeoutMs) {
+    armIdleTimer();
+  }
+
+  if (upstreamSignal) {
+    const onAbort = () => {
+      fail(createAbortError(upstreamSignal.reason));
+    };
+    if (upstreamSignal.aborted) {
+      onAbort();
+    } else {
+      upstreamSignal.addEventListener("abort", onAbort, { once: true });
+      removeAbortListener = () => {
+        upstreamSignal.removeEventListener("abort", onAbort);
+      };
+    }
+  }
+
+  return {
+    signal: controller.signal,
+    touchActivity: () => {
+      armIdleTimer();
+    },
+    dispose,
+    raceWithTimeout: <T>(promise: Promise<T>): Promise<T> => {
+      if (terminalError) {
+        promise.catch(() => undefined);
+        return Promise.reject(terminalError);
+      }
+      return Promise.race([promise, terminalPromise]);
+    },
+  };
+}
+
 export async function runWithEnforcedTimeout<T>(input: {
   label?: string;
   timeoutMs?: number;

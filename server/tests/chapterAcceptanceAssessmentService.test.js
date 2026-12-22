@@ -162,6 +162,40 @@ test("normalizeAssessment enforces hardMaxWordCount and prevents accepted status
   assert.equal(severelyShort.continuePolicy, "repair_once");
   assert.equal(severelyShort.blockingIssues.some((issue) => issue.code === "length_under_soft_min" && issue.severity === "high"), true);
 
+  const overSoftWithModelHigh = normalizeAssessment(createAssessment({
+    status: "repairable",
+    continuePolicy: "repair_once",
+    repairability: "patchable_obligation_gap",
+    blockingIssues: [{
+      severity: "high",
+      category: "plot",
+      code: "length_over_limit",
+      evidence: "字数偏长，超过软上限。",
+      fixSuggestion: "压缩字数。",
+    }],
+    repairDirectives: [{
+      mode: "rewrite",
+      target: "plot",
+      instruction: "压缩正文至目标字数。",
+    }],
+  }), "字".repeat(3100), 2600);
+
+  assert.equal(overSoftWithModelHigh.status, "continue_with_risk");
+  assert.equal(overSoftWithModelHigh.continuePolicy, "continue");
+  assert.equal(overSoftWithModelHigh.blockingIssues.every((issue) => issue.severity === "low"), true);
+  assert.equal(overSoftWithModelHigh.repairDirectives.length, 0);
+
+  const mildlyShort = normalizeAssessment(createAssessment({
+    status: "accepted",
+    continuePolicy: "continue",
+    repairability: "none",
+  }), "字".repeat(2000), 2600);
+
+  assert.equal(mildlyShort.status, "continue_with_risk");
+  assert.equal(mildlyShort.continuePolicy, "continue");
+  assert.equal(mildlyShort.blockingIssues.some((issue) => issue.code === "length_under_soft_min" && issue.severity === "low"), true);
+  assert.equal(mildlyShort.repairDirectives.length, 0);
+
   const withinBudget = normalizeAssessment(createAssessment({
     status: "accepted",
     continuePolicy: "continue",

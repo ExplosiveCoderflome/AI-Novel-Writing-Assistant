@@ -28,7 +28,6 @@ import { createAnthropicLLM } from "./anthropicClient";
 import { attachLLMDebugLogging } from "./debugLogging";
 import { attachLLMRequestLimiter } from "./requestLimiter";
 import { attachLLMRequestGuard } from "./requestGuard";
-import { resolveDefaultLlmRequestTimeoutMs } from "./invokeTimeout";
 import {
   isDeepSeekThinkingModeProvider,
   normalizeOptionalReasoningEffort,
@@ -388,7 +387,7 @@ export async function resolveLLMClientOptions(
 
   const capability = await loadCapability({ provider: capabilityProvider, model, baseURL: capabilityBaseURL });
   const temperature = resolveModelTemperature(capabilityProvider, model, resolvedTemperature);
-  const timeoutMs = normalizeOptionalTimeoutMs(options.timeoutMs) ?? resolveDefaultLlmRequestTimeoutMs();
+  const timeoutMs = normalizeOptionalTimeoutMs(options.timeoutMs);
   const concurrencyLimit = normalizeLimitValue(dbSecret?.concurrencyLimit);
   const requestIntervalMs = normalizeLimitValue(dbSecret?.requestIntervalMs);
   const providerDefaultProtocol: ProviderRequestProtocol = dbSecret?.requestProtocol

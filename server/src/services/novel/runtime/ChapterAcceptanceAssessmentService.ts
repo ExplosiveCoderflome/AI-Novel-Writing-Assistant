@@ -231,7 +231,18 @@ function reconcileLengthAssessment(
       }
     } else if (actualWordCount > budget.softMaxWordCount) {
       changed = true;
-      if (!blockingIssues.some((issue) => isOverLengthIssue(issue))) {
+      const existingOver = blockingIssues.some((issue) => isOverLengthIssue(issue));
+      if (existingOver) {
+        blockingIssues = blockingIssues.map((issue) => (
+          isOverLengthIssue(issue)
+            ? {
+                ...issue,
+                severity: "low" as const,
+                code: issue.code || "length_over_soft_max",
+              }
+            : issue
+        ));
+      } else {
         blockingIssues = [
           ...blockingIssues,
           {
@@ -243,6 +254,15 @@ function reconcileLengthAssessment(
           },
         ];
       }
+      repairDirectives = repairDirectives.filter((directive) => !isLengthDirective(directive));
+      if (
+        (repairability === "patchable_obligation_gap" || repairability === "rewrite_needed")
+        && !blockingIssues.some((issue) => issue.severity !== "low")
+        && repairDirectives.length === 0
+        && (output.missingObligations ?? []).length === 0
+      ) {
+        repairability = "none";
+      }
       if (!riskTags.includes("length_over_soft_max")) {
         riskTags = [...riskTags, "length_over_soft_max"];
       }
@@ -253,17 +273,20 @@ function reconcileLengthAssessment(
       const underEvidence = `正文实际约 ${actualWordCount} 字，低于可接受字数下限 ${budget.softMinWordCount} 字（目标 ${budget.targetWordCount} 字）。`;
       const underFixSuggestion = `围绕本章已有场景与冲突展开必要动作、感官与对手戏细节，将篇幅补足至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字。`;
       if (existingUnderIndex >= 0) {
-        if (severelyShort) {
-          blockingIssues = blockingIssues.map((issue, index) => (
-            index === existingUnderIndex && issue.severity !== "critical"
-              ? { ...issue, severity: "high" }
-              : issue
-          ));
-        }
+        blockingIssues = blockingIssues.map((issue, index) => {
+          if (severelyShort) {
+            return index === existingUnderIndex && issue.severity !== "critical"
+              ? { ...issue, severity: "high" as const }
+              : issue;
+          }
+          return isUnderLengthIssue(issue)
+            ? { ...issue, severity: "low" as const, code: issue.code || "length_under_soft_min" }
+            : issue;
+        });
       } else {
         blockingIssues = [
           {
-            severity: severelyShort ? "high" : "medium",
+            severity: severelyShort ? "high" : "low",
             category: "plot",
             code: "length_under_soft_min",
             evidence: underEvidence,
@@ -272,21 +295,33 @@ function reconcileLengthAssessment(
           ...blockingIssues,
         ];
       }
-      if (severelyShort && !repairDirectives.some((directive) => isLengthDirective(directive))) {
-        repairDirectives = [
-          {
-            mode: "patch",
-            target: "plot",
-            instruction: `正文实际约 ${actualWordCount} 字，显著低于目标下限 ${budget.softMinWordCount} 字。请围绕既有场景补足行动过程、阻力交锋与关键细节，扩充至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字。`,
-          },
-          ...repairDirectives,
-        ];
+      if (severelyShort) {
+        if (!repairDirectives.some((directive) => isLengthDirective(directive))) {
+          repairDirectives = [
+            {
+              mode: "patch",
+              target: "plot",
+              instruction: `正文实际约 ${actualWordCount} 字，显著低于目标下限 ${budget.softMinWordCount} 字。请围绕既有场景补足行动过程、阻力交锋与关键细节，扩充至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字。`,
+            },
+            ...repairDirectives,
+          ];
+        }
+        if (repairability === "none") {
+          repairability = "patchable_obligation_gap";
+        }
+      } else {
+        repairDirectives = repairDirectives.filter((directive) => !isLengthDirective(directive));
+        if (
+          (repairability === "patchable_obligation_gap" || repairability === "rewrite_needed")
+          && !blockingIssues.some((issue) => issue.severity !== "low")
+          && repairDirectives.length === 0
+          && (output.missingObligations ?? []).length === 0
+        ) {
+          repairability = "none";
+        }
       }
       if (!riskTags.includes("length_under_soft_min")) {
         riskTags = [...riskTags, "length_under_soft_min"];
-      }
-      if (severelyShort && repairability === "none") {
-        repairability = "patchable_obligation_gap";
       }
     }
   }

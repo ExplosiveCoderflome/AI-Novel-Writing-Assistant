@@ -185,9 +185,11 @@ export function mergePreservedBookContractSourceRefs<
 >(
   nextSourceRefs: readonly T[],
   previousSourceRefs: readonly T[] = [],
-  bookContractPayoffs: ReadonlyArray<BookContractPayoffSource> = [],
+  bookContractPayoffs?: ReadonlyArray<BookContractPayoffSource> | null,
 ): T[] {
-  const activeContractRefIds = new Set(bookContractPayoffs.map((source) => source.refId));
+  const activeContractRefIds = Array.isArray(bookContractPayoffs)
+    ? new Set(bookContractPayoffs.map((source) => source.refId))
+    : null;
   const nextRefIds = new Set(
     nextSourceRefs
       .map((source) => source.refId?.trim())
@@ -198,7 +200,7 @@ export function mergePreservedBookContractSourceRefs<
     if (!refId || nextRefIds.has(refId)) {
       return false;
     }
-    if (activeContractRefIds.size > 0) {
+    if (activeContractRefIds) {
       return activeContractRefIds.has(refId);
     }
     return refId.startsWith("book_contract.");

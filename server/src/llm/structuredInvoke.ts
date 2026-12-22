@@ -320,7 +320,7 @@ async function invokeStructuredAttempt<T>(input: {
     const collected = await runWithEnforcedTimeout({
       label: input.baseInput.label,
       timeoutMs: input.baseInput.timeoutMs,
-      idleTimeoutMs: input.baseInput.idleTimeoutMs ?? resolveDefaultStreamIdleTimeoutMs(input.baseInput.timeoutMs),
+      idleTimeoutMs: resolveDefaultStreamIdleTimeoutMs(input.baseInput.idleTimeoutMs),
       signal: input.baseInput.signal,
       run: async (signal, touchActivity) => {
         await claimModelRequest({configuration:resolved,input:messages,options:invokeOptions});
@@ -395,6 +395,7 @@ async function invokeStructuredAttempt<T>(input: {
       temperature: resolved.temperature,
       maxTokens: resolved.maxTokens,
       timeoutMs: input.baseInput.timeoutMs,
+      idleTimeoutMs: input.baseInput.idleTimeoutMs,
       signal: input.baseInput.signal,
       taskType: input.baseInput.taskType,
       requestProtocol: resolved.requestProtocol,

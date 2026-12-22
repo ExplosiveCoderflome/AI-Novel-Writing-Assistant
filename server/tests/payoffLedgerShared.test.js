@@ -385,6 +385,22 @@ test("resolveEffectivePayoffWindow backfills book contract windows and preserves
     bookContractPayoffs,
   );
   assert.equal(mergedRefs.some((ref) => ref.refId === "book_contract.chapter3Payoff"), true);
+
+  // Explicit empty contract payoff list drops removed book_contract refs instead of falling back
+  const clearedContractRefs = mergePreservedBookContractSourceRefs(
+    [{ kind: "chapter_payoff_ref", refId: null, refLabel: "第6章" }],
+    [{ kind: "major_payoff", refId: "book_contract.chapter3Payoff", refLabel: "Book Contract 第 3 章阶段回报" }],
+    [],
+  );
+  assert.equal(clearedContractRefs.some((ref) => ref.refId === "book_contract.chapter3Payoff"), false);
+
+  // Undefined contract payoff list preserves book_contract refs as fallback
+  const fallbackContractRefs = mergePreservedBookContractSourceRefs(
+    [{ kind: "chapter_payoff_ref", refId: null, refLabel: "第6章" }],
+    [{ kind: "major_payoff", refId: "book_contract.chapter3Payoff", refLabel: "Book Contract 第 3 章阶段回报" }],
+    undefined,
+  );
+  assert.equal(fallbackContractRefs.some((ref) => ref.refId === "book_contract.chapter3Payoff"), true);
 });
 
 test("deterministic overdue projection flags past-window pending items and populates fallback statusReason (#497)", () => {
