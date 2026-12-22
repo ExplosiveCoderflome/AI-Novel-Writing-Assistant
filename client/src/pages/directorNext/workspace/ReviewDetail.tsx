@@ -378,7 +378,11 @@ function BaseCharacterImportStrip({ book }: { book: WorkspaceBook }) {
   if (baseCharactersQuery.isLoading || baseCharacters.length === 0) {
     return null;
   }
-  const existingNames = new Set(book.materials.characters.map((person) => person.name.trim()));
+  const importedBaseIds = new Set(
+    book.materials.characters
+      .map((person) => person.baseCharacterId)
+      .filter((id): id is string => Boolean(id)),
+  );
 
   return (
     <section className="mt-5 space-y-3 border-t border-border/45 pt-5">
@@ -392,7 +396,7 @@ function BaseCharacterImportStrip({ book }: { book: WorkspaceBook }) {
       </div>
       <div className="grid grid-cols-1 gap-2.5 [@container_(min-width:52rem)]:grid-cols-2">
         {baseCharacters.map((item) => {
-          const alreadyInBook = existingNames.has(item.name.trim());
+          const alreadyInBook = importedBaseIds.has(item.id);
           const isImporting = importingId === item.id && importMutation.isPending;
           return (
             <div key={item.id} className="flex items-start justify-between gap-3 rounded-xl bg-muted/20 p-3.5">

@@ -34,24 +34,32 @@ interface DirectorPanelProps {
 }
 
 function formatDebtCodeLabel(code: string): string {
-  const isEn = uiI18n.resolvedLanguage === "en";
-  if (code === "length_over_hard_max") return isEn ? "Exceeds hard word-count ceiling" : "超出章节字数硬上限";
-  if (code === "length_over_soft_max") return isEn ? "Exceeds soft word-count upper bound" : "超出章节字数软上限";
-  if (code === "length_under_soft_min") return isEn ? "Below minimum chapter word count" : "低于章节字数下限";
-  if (code === "local_window_replan") return isEn ? "Subsequent chapter plan needs local refresh" : "后续章节计划需局部核对/刷新";
-  if (code === "review_unavailable") return isEn ? "Acceptance check unavailable (retained for review)" : "审校服务暂不可用（保留待复查）";
-  if (code === "acceptance_gate_unavailable") return isEn ? "Acceptance gate unavailable" : "接收验收暂不可用";
-  if (code === "style_review_unavailable") return isEn ? "Style review unavailable" : "写法检测暂不可用";
-  if (code.startsWith("obligation:")) {
-    const kind = code.slice("obligation:".length);
-    return isEn ? `Unmet chapter obligation (${kind})` : `章节执行义务未完全兑现（${kind}）`;
+  const normalized = code.trim().toLowerCase();
+  const directKey = {
+    length_over_hard_max: "debtCodeLengthOverHardMax",
+    length_over_soft_max: "debtCodeLengthOverSoftMax",
+    length_under_soft_min: "debtCodeLengthUnderSoftMin",
+    local_window_replan: "debtCodeLocalWindowReplan",
+    local_gap: "debtCodeLocalGap",
+    local_patch_plan: "debtCodeLocalPatchPlan",
+    chapter_title_diversity: "debtCodeChapterTitleDiversity",
+    review_unavailable: "debtCodeReviewUnavailable",
+    acceptance_gate_unavailable: "debtCodeAcceptanceGateUnavailable",
+    style_review_unavailable: "debtCodeStyleReviewUnavailable",
+  } as const;
+  if (normalized in directKey) {
+    return uiI18n.t(directKey[normalized as keyof typeof directKey], { ns: "directorNext" });
   }
-  if (code.startsWith("repair_failure:")) {
-    const reason = code.slice("repair_failure:".length);
-    return isEn ? `Auto-repair did not complete (${reason})` : `自动修文未完成（${reason}）`;
+  if (normalized.startsWith("obligation:")) {
+    return uiI18n.t("debtCodeObligationUnmet", { ns: "directorNext" });
   }
-  if (code.startsWith("continuity")) return isEn ? `Continuity issue (${code})` : `跨章连续性冲突（${code}）`;
-  return code;
+  if (normalized.startsWith("repair_failure:")) {
+    return uiI18n.t("debtCodeRepairIncomplete", { ns: "directorNext" });
+  }
+  if (normalized.startsWith("continuity")) {
+    return uiI18n.t("debtCodeContinuityConflict", { ns: "directorNext" });
+  }
+  return uiI18n.t("debtCodeGenericReminder", { ns: "directorNext" });
 }
 
 function formatEvent(event: DirectorTimelineEvent): string {

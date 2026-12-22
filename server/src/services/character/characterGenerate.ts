@@ -314,7 +314,18 @@ function buildFallbackFinalPayload(
   };
 }
 
-function mergeFinalPayload(
+export function resolveGeneratedCharacterCategory(input: {
+  explicitCategory?: string | null;
+  constraintStoryFunction?: string | null;
+  resolvedRole: string;
+}): string {
+  return input.explicitCategory?.trim()
+    || input.constraintStoryFunction?.trim()
+    || input.resolvedRole.trim()
+    || "配角";
+}
+
+export function mergeFinalCharacterPayload(
   generated: Record<string, unknown> | null,
   fallback: FinalCharacterPayload,
   constraints: CharacterGenerateConstraints | null,
@@ -332,10 +343,16 @@ function mergeFinalPayload(
     interests: toTrimmedText(generated?.interests) || fallback.interests,
     keyEvents: toTrimmedText(generated?.keyEvents) || fallback.keyEvents,
     tags: toTrimmedText(generated?.tags) || fallback.tags,
-    category: explicitCategory?.trim() || constraints?.storyFunction || resolvedRole,
+    category: resolveGeneratedCharacterCategory({
+      explicitCategory,
+      constraintStoryFunction: constraints?.storyFunction,
+      resolvedRole,
+    }),
   };
   return merged;
 }
+
+const mergeFinalPayload = mergeFinalCharacterPayload;
 
 export async function generateBaseCharacterFromAI(input: CharacterGenerateInput): Promise<GenerateBaseCharacterResult> {
   const constraints = normalizeConstraints(input.constraints);

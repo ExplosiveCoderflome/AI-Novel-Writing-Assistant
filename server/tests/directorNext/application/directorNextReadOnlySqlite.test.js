@@ -52,7 +52,11 @@ function snapshot() {
     assert.equal(view.mode, "paused");
     assert.equal(view.sourceRoute, "/lab/director/novel-1");
     assert.deepEqual(view.progress, { done: 1, total: 4, source: "artifact_ledger" });
-    assert.deepEqual(view.debts, { count: 1, chapterOrders: [1] });
+    assert.deepEqual(view.debts, {
+      count: 1,
+      chapterOrders: [1],
+      items: [{ chapterOrder: 1, code: "local_gap" }],
+    });
     assert.deepEqual(view.availableActions.map((action) => action.command), ["resume", "cancel"]);
     assert.equal((await factsLoader.load("run-1")).facts.stopSignal.kind, "manual_recovery");
   }

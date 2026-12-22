@@ -51,6 +51,7 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
   const effectiveWorldId = importedWorldId ?? worldId ?? null;
   const [world,setWorld] = useState<"skip"|"reuse"|"generate">(effectiveWorldId ? "reuse" : "skip");
   const [selectedTemplateWorldId, setSelectedTemplateWorldId] = useState("");
+  const [confirmOverwriteWorldId, setConfirmOverwriteWorldId] = useState<string | null>(null);
   useEffect(() => {
     if (worldId) {
       setImportedWorldId(null);
@@ -66,6 +67,7 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
       setImportedWorldId(sourceWorldId);
       setWorld("reuse");
       setSelectedTemplateWorldId("");
+      setConfirmOverwriteWorldId(null);
       await Promise.all([
         queries.invalidateQueries({queryKey: ["directorBookWorkspace", novelId]}),
         queries.invalidateQueries({queryKey: queryKeys.directorNext.summary(novelId)}),
@@ -203,7 +205,13 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-[180px] flex-1">
-                    <Select value={selectedTemplateWorldId} onValueChange={setSelectedTemplateWorldId}>
+                    <Select
+                      value={selectedTemplateWorldId}
+                      onValueChange={(value) => {
+                        setSelectedTemplateWorldId(value);
+                        setConfirmOverwriteWorldId(null);
+                      }}
+                    >
                       <SelectTrigger className="director-start-control" aria-label={uiI18n.t("importWorldTemplateLabel", {ns: "directorNext"})}>
                         <SelectValue placeholder={uiI18n.t("importWorldTemplatePlaceholder", {ns: "directorNext"})} />
                       </SelectTrigger>
@@ -219,13 +227,47 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
                     size="sm"
                     variant="outline"
                     disabled={!selectedTemplateWorldId || importWorldMutation.isPending}
-                    onClick={() => selectedTemplateWorldId && importWorldMutation.mutate(selectedTemplateWorldId)}
+                    onClick={() => {
+                      if (!selectedTemplateWorldId) return;
+                      if (effectiveWorldId) {
+                        setConfirmOverwriteWorldId(selectedTemplateWorldId);
+                        return;
+                      }
+                      importWorldMutation.mutate(selectedTemplateWorldId);
+                    }}
                   >
                     {importWorldMutation.isPending
                       ? uiI18n.t("importingWorldTemplate", {ns: "directorNext"})
                       : uiI18n.t("importWorldTemplateAction", {ns: "directorNext"})}
                   </Button>
                 </div>
+                {confirmOverwriteWorldId ? (
+                  <div role="alert" className="space-y-2 rounded-lg border border-amber-300/70 bg-amber-50/70 px-3 py-2.5 text-xs text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-100">
+                    <p>{uiI18n.t("importWorldOverwriteWarning", {ns: "directorNext"})}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={importWorldMutation.isPending}
+                        onClick={() => importWorldMutation.mutate(confirmOverwriteWorldId)}
+                      >
+                        {importWorldMutation.isPending
+                          ? uiI18n.t("importingWorldTemplate", {ns: "directorNext"})
+                          : uiI18n.t("importWorldOverwriteConfirm", {ns: "directorNext"})}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={importWorldMutation.isPending}
+                        onClick={() => setConfirmOverwriteWorldId(null)}
+                      >
+                        {uiI18n.t("importWorldOverwriteCancel", {ns: "directorNext"})}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
                 <p className="director-start-hint">
                   {uiI18n.t("importWorldTemplateHint", {ns: "directorNext"})}
                 </p>

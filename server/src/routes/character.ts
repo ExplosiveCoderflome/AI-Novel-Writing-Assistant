@@ -20,7 +20,7 @@ const idSchema = z.object({
   id: z.string().trim().min(1),
 });
 
-const baseCharacterSchema = z.object({
+export const baseCharacterSchema = z.object({
   name: z.string().trim().min(1),
   role: z.string().trim().min(1),
   personality: z.string().trim().min(1),
@@ -31,12 +31,12 @@ const baseCharacterSchema = z.object({
   interests: z.string().optional(),
   keyEvents: z.string().optional(),
   tags: z.string().optional(),
-  category: z.string().trim().min(1),
+  category: z.string().trim().min(1).optional(),
 });
 
 const updateBaseCharacterSchema = baseCharacterSchema.partial();
 
-const generateSchema = z.object({
+export const generateBaseCharacterSchema = z.object({
   description: z.string().trim().min(1),
   category: z.string().trim().min(1).optional(),
   genre: z.string().trim().optional(),
@@ -84,10 +84,12 @@ router.get("/", validate({ query: listQuerySchema }), async (req, res, next) => 
 
 router.post("/", validate({ body: baseCharacterSchema }), async (req, res, next) => {
   try {
+    const body = req.body as z.infer<typeof baseCharacterSchema>;
     const data = await prisma.baseCharacter.create({
       data: {
-        ...req.body,
-        tags: req.body.tags ?? "",
+        ...body,
+        category: body.category?.trim() || body.role,
+        tags: body.tags ?? "",
       },
     });
     await characterLibrarySyncService.createBaseRevision(data.id, "创建角色库角色。", "manual_base_character_create");
@@ -164,9 +166,9 @@ router.delete("/:id", validate({ params: idSchema }), async (req, res, next) => 
   }
 });
 
-router.post("/generate", validate({ body: generateSchema }), async (req, res, next) => {
+router.post("/generate", validate({ body: generateBaseCharacterSchema }), async (req, res, next) => {
   try {
-    const body = req.body as z.infer<typeof generateSchema>;
+    const body = req.body as z.infer<typeof generateBaseCharacterSchema>;
     const result = await generateBaseCharacterFromAI(body);
 
     res.status(200).json({
