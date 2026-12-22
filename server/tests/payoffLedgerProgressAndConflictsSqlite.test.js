@@ -242,6 +242,11 @@ test("Payoff Phase 4: zero-progress healing, blank high-order chapter skipping, 
     const unknownFallback = await plainService.syncLedger("novel-unknown", {});
     assert.equal(unknownFallback.summary.overdueCount, 1, "unknown progress on query failure must preserve real overdue status instead of coercing to chapter 0");
     assert.equal(unknownFallback.items[0].currentStatus, "overdue");
+    assert.equal(
+      unknownFallback.items[0].riskSignals.some((signal) => signal.code === "sync_stale"),
+      true,
+      "immediate fallback response must already include sync_stale risk signal",
+    );
     const dbRowAfterFail = await prisma.payoffLedgerItem.findUniqueOrThrow({ where: { id: "uk-p1" } });
     assert.match(dbRowAfterFail.riskSignalsJson ?? "", /sync_stale/, "sync failure must record stale signal");
   } finally {

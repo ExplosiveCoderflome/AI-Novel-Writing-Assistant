@@ -671,5 +671,80 @@ test("A07/A08/A09/A10: failed prepare never cancels A, stale finally never relea
   assert.equal(row1.chapterStatus, "pending_review");
   assert.equal(row2.content, "正文-CH5");
   assert.equal(row2.chapterStatus, "pending_review");
+
+  // A13 (P3-1): When B activates while A is actively streaming from upstream LLM,
+  // A's upstream signal aborts immediately, A's SSE receives a superseded error frame, and B succeeds cleanly.
+  await prisma.chapter.create({ data: { id: "ch-a13", novelId: "novel-1", order: 6, title: "第六章", content: "", chapterStatus: "pending_generation" } });
+  const a13Started = createDeferred();
+  let a13UpstreamSignalAborted = false;
+  const a13UpstreamAbortedDeferred = createDeferred();
+  const h13 = createHarness({
+    onCreateWriterStream: async ({ input, tag, artifactSync }) => {
+      if (tag === "A") {
+        const signal = input.options.signal;
+        if (signal) {
+          if (signal.aborted) {
+            a13UpstreamSignalAborted = true;
+            a13UpstreamAbortedDeferred.resolve();
+          } else {
+            signal.addEventListener("abort", () => {
+              a13UpstreamSignalAborted = true;
+              a13UpstreamAbortedDeferred.resolve();
+            }, { once: true });
+          }
+        }
+        return {
+          stream: (async function* () {
+            yield { content: "A部分草稿" };
+            a13Started.resolve();
+            // Intentionally wait forever unless aborted / closed
+            await new Promise((resolve) => {
+              signal?.addEventListener("abort", resolve, { once: true });
+            });
+            if (signal?.aborted) {
+              const err = new Error("upstream aborted");
+              err.name = "AbortError";
+              throw err;
+            }
+            yield { content: "永不应到达的尾段" };
+          })(),
+          onDone: async (fullContent, doneOptions) => {
+            await doneOptions?.assertExecutionOwnership?.();
+            return { finalContent: fullContent };
+          },
+        };
+      }
+      return {
+        stream: (async function* () { yield { content: "正文-B13" }; })(),
+        onDone: async (fullContent, doneOptions) => {
+          await doneOptions?.assertExecutionOwnership?.();
+          await artifactSync.saveDraftAndArtifacts(input.novelId, input.chapter.id, fullContent, "drafted", {
+            scheduleBackgroundSync: false,
+            syncArtifacts: false,
+            expectedContentHash: input.options.expectedContentHash,
+            assertExecutionOwnership: doneOptions?.assertExecutionOwnership ?? input.options.assertExecutionOwnership,
+            runSerializedWrite: doneOptions?.runSerializedWrite ?? input.options.runSerializedWrite,
+          });
+          return { finalContent: fullContent };
+        },
+      };
+    },
+  });
+  const pA13 = h13.runStreamRequest("novel-1", "ch-a13", "A");
+  await a13Started.promise;
+  const rB13 = await h13.runStreamRequest("novel-1", "ch-a13", "B");
+  assert.equal(rB13.error, null, "A13: B must succeed cleanly");
+  await Promise.race([
+    a13UpstreamAbortedDeferred.promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error("A13: A's upstream signal was not aborted when B activated")), 2000)),
+  ]);
+  assert.equal(a13UpstreamSignalAborted, true, "A13: superseded attempt A must receive proactive upstream abort signal");
+  const rA13 = await pA13;
+  const a13ErrorFrame = rA13.res.frames.find((f) => f.type === "error");
+  assert.ok(a13ErrorFrame, "A13: connected client A must still receive a superseded error frame");
+  assert.match(a13ErrorFrame.error, /新的生成任务/, "A13: error frame must explain generation was superseded");
+  const rowA13 = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-a13" } });
+  assert.equal(rowA13.content, "正文-B13");
+  assert.equal(rowA13.chapterStatus, "pending_review");
   `);
 });

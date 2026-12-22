@@ -67,9 +67,16 @@ export class ChapterQualityGateService {
     const contentHash = hashContent(input.content);
     try {
       const requestKey = await this.resolveIdentity(assessmentInput);
-      const result = requestKey
+      const loaded = requestKey
         ? await this.loadAssessment(assessmentInput, { contentHash, requestKey })
         : await this.service.assess(assessmentInput);
+      const result = (
+        assessmentInput.persist !== false
+        && this.service.persistAssessmentResult
+        && this.hasSyntheticAcceptanceReports(loaded)
+      )
+        ? await this.persistAcceptanceResult(input, loaded)
+        : loaded;
       console.info("[chapter-runtime-trace]", {
         novelId: input.novelId, chapterId: input.chapterId, chapterOrder: assessmentInput.chapterOrder,
         stage: "acceptance", blocking: true, attemptNo: 1, retryReason: null,
@@ -157,6 +164,11 @@ export class ChapterQualityGateService {
       && !result.assessment.riskTags.includes("acceptance_gate_unavailable")
       && !result.assessment.riskTags.includes("style_review_unavailable")
       && !result.assessment.blockingIssues.some((issue) => issue.code === "acceptance_gate_unavailable");
+  }
+
+  private hasSyntheticAcceptanceReports(result: ChapterAcceptanceAssessmentResult): boolean {
+    return Array.isArray(result.auditReports)
+      && result.auditReports.some((report) => typeof report.id === "string" && report.id.startsWith("acceptance:"));
   }
 
   private async loadAssessment(input: ChapterAcceptanceAssessmentInput, identity: CacheIdentity) {

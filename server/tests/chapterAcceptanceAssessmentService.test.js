@@ -756,3 +756,40 @@ test("Phase 3.7: running normalizeAssessment twice is strictly idempotent withou
     assert.deepEqual(twice, once, `normalizeAssessment must be idempotent for length=${content.length}, target=${target}`);
   }
 });
+
+test("normalizeAssessment preserves needs_manual_review and pause when a remaining independent directive requires manual mode (#509 P2-2)", () => {
+  const normalized = normalizeAssessment(createAssessment({
+    status: "needs_manual_review",
+    repairability: "patchable_obligation_gap",
+    continuePolicy: "pause",
+    blockingIssues: [{
+      severity: "high",
+      category: "plot",
+      code: "length_insufficient",
+      evidence: "误判正文偏短。",
+      fixSuggestion: "扩写正文。",
+    }],
+    repairDirectives: [
+      {
+        mode: "patch",
+        target: "plot",
+        issueCode: "length_insufficient",
+        instruction: "扩写正文。",
+      },
+      {
+        mode: "manual",
+        target: "character",
+        instruction: "主角关键动机转折涉及后续主线，需作者人工确认后再继续。",
+      },
+    ],
+    riskTags: ["length_insufficient", "character_arc_review"],
+  }), "字".repeat(6025), 6000);
+
+  assert.equal(normalized.blockingIssues.length, 0);
+  assert.deepEqual(
+    normalized.repairDirectives.map((d) => ({ mode: d.mode, instruction: d.instruction })),
+    [{ mode: "manual", instruction: "主角关键动机转折涉及后续主线，需作者人工确认后再继续。" }],
+  );
+  assert.equal(normalized.status, "needs_manual_review");
+  assert.equal(normalized.continuePolicy, "pause");
+});

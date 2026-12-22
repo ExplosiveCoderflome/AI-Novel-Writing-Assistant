@@ -27,6 +27,7 @@ export function isExecutionOwnershipError(error: unknown): boolean {
 interface ChapterAttemptState {
   highestActivatedSeq: number;
   activeSeq: number | null;
+  activeAbortController: AbortController | null;
   pendingSeqs: Set<number>;
   writeTail: Promise<void>;
   writeQueueDepth: number;
@@ -40,6 +41,7 @@ export interface SerializedWriteOptions {
 export interface ChapterGenerationAttemptHandle {
   readonly chapterId: string;
   readonly sequence: number;
+  readonly supersededSignal: AbortSignal;
   activate(signal?: AbortSignal): void;
   isCurrent(): boolean;
   isSuperseded(): boolean;
@@ -79,6 +81,7 @@ export class ChapterGenerationAttemptGuard {
     let activated = false;
     let disposed = false;
     let terminalStatusCommitted = false;
+    const supersededController = new AbortController();
 
     const isSuperseded = (): boolean => {
       if (disposed) {
@@ -120,6 +123,7 @@ export class ChapterGenerationAttemptGuard {
       disposed = true;
       if (state.activeSeq === sequence) {
         state.activeSeq = null;
+        state.activeAbortController = null;
       }
       state.pendingSeqs.delete(sequence);
       this.cleanupIfIdle(chapterId, state);
@@ -134,9 +138,14 @@ export class ChapterGenerationAttemptGuard {
         dispose();
         throw createSupersededGenerationError();
       }
+      const previousController = state.activeAbortController;
       activated = true;
       state.highestActivatedSeq = sequence;
       state.activeSeq = sequence;
+      state.activeAbortController = supersededController;
+      if (previousController && previousController !== supersededController && !previousController.signal.aborted) {
+        previousController.abort(createSupersededGenerationError());
+      }
     };
 
     const runSerializedWrite = async <T>(
@@ -169,6 +178,7 @@ export class ChapterGenerationAttemptGuard {
     return {
       chapterId,
       sequence,
+      supersededSignal: supersededController.signal,
       activate,
       isCurrent,
       isSuperseded,
@@ -197,6 +207,7 @@ export class ChapterGenerationAttemptGuard {
       existing = {
         highestActivatedSeq: 0,
         activeSeq: null,
+        activeAbortController: null,
         pendingSeqs: new Set<number>(),
         writeTail: Promise.resolve(),
         writeQueueDepth: 0,

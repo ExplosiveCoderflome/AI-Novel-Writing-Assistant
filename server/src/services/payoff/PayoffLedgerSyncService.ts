@@ -744,16 +744,22 @@ export class PayoffLedgerSyncService {
     } catch (error) {
       console.warn("[payoff-ledger.sync] rejected", {novelId, code: error && typeof error === "object" && "code" in error ? error.code : "PAYOFF_SYNC_FAILED", errorName: error instanceof Error ? error.name : "unknown"});
       if (existingRows.length > 0) {
+        const updatedRows = existingRows.map((row) => {
+          const staleSignals = appendStaleRiskSignal(
+            safeParseJson(row.riskSignalsJson, [] as Array<{ code: string; severity: "low" | "medium" | "high" | "critical"; summary: string; stale?: boolean }>),
+            "伏笔账本同步失败，已保留上次成功结果。",
+          );
+          return {
+            ...row,
+            riskSignalsJson: serializeLedgerJson(staleSignals),
+          };
+        });
         await prisma.$transaction(async (tx) => {
-          for (const row of existingRows) {
-            const staleSignals = appendStaleRiskSignal(
-              safeParseJson(row.riskSignalsJson, [] as Array<{ code: string; severity: "low" | "medium" | "high" | "critical"; summary: string; stale?: boolean }>),
-              "伏笔账本同步失败，已保留上次成功结果。",
-            );
+          for (const row of updatedRows) {
             await tx.payoffLedgerItem.update({
               where: { id: row.id },
               data: {
-                riskSignalsJson: serializeLedgerJson(staleSignals),
+                riskSignalsJson: row.riskSignalsJson,
               },
             });
           }
@@ -762,7 +768,7 @@ export class PayoffLedgerSyncService {
           ? resolvedProgress
           : await this.resolveEffectiveProgressForRead(novelId, options.chapterOrder)
               .catch((): ResolvedPayoffProgress => ({ kind: "unknown" }));
-        return buildPayoffLedgerResponse(existingRows.map(mapPayoffLedgerRow), toProjectionChapterOrder(fallbackProgress));
+        return buildPayoffLedgerResponse(updatedRows.map(mapPayoffLedgerRow), toProjectionChapterOrder(fallbackProgress));
       }
       throw error;
     }

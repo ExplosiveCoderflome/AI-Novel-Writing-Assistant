@@ -16,6 +16,7 @@ const { ChapterAcceptanceAssessmentService } = require("./dist/services/novel/ru
 const { ChapterQualityGateService } = require("./dist/services/novel/runtime/ChapterQualityGateService");
 const { ChapterContentFinalizationService } = require("./dist/services/novel/runtime/ChapterContentFinalizationService");
 const { ChapterLifecycleService } = require("./dist/services/novel/runtime/lifecycle");
+const { openConflictService } = require("./dist/services/state/OpenConflictService");
 
 function createStubAssessmentOutput(overrides = {}) {
   return {
@@ -45,10 +46,11 @@ function createStubAssessmentOutput(overrides = {}) {
   };
 }
 
-function createServices(assessOutputFactory) {
+function createServices(assessOutputFactory, options = {}) {
   let assessCalls = 0;
+  let buildReplanCalls = 0;
   const acceptanceService = new ChapterAcceptanceAssessmentService();
-  acceptanceService.getCacheIdentity = async () => null;
+  acceptanceService.getCacheIdentity = async () => options.cacheIdentity ?? null;
   acceptanceService.invokeAssessment = async (input) => {
     assessCalls += 1;
     return assessOutputFactory(input, assessCalls);
@@ -64,7 +66,10 @@ function createServices(assessOutputFactory) {
     },
     plannerService: {
       shouldTriggerReplanFromAudit: () => false,
-      buildReplanRecommendation: () => ({ recommended: false, reason: "", blockingIssueIds: [], affectedChapterOrders: [] }),
+      buildReplanRecommendation: () => {
+        buildReplanCalls += 1;
+        return { recommended: false, reason: "", blockingIssueIds: [], affectedChapterOrders: [] };
+      },
     },
     agentRuntime: { finishChapterGenRun: async () => undefined },
     timelineFinalizer: { finalizeCurrentContent: async () => ({ checkpointWritten: true }) },
@@ -72,7 +77,9 @@ function createServices(assessOutputFactory) {
   });
   return {
     finalizer,
+    qualityGateService,
     getAssessCalls: () => assessCalls,
+    getBuildReplanCalls: () => buildReplanCalls,
   };
 }
 
@@ -136,16 +143,37 @@ test("B01/B02/B03: delayed acceptance persistence returns real DB report/issue I
     },
   });
   const s1 = createServices(() => createStubAssessmentOutput());
-  const res1 = await s1.finalizer.finalizeChapterContent({
-    novelId: "novel-1",
-    chapterId: ch1.id,
-    request: {},
-    contextPackage: createContextPackage(ch1),
-    content: ch1.content,
-    runId: null,
-    startMs: null,
-    assertExecutionOwnership: async () => undefined,
-  });
+  let listOpenConflictsCalls = 0;
+  let outerReportFindManyCalls = 0;
+  const origListOpenConflicts = openConflictService.listOpenConflicts.bind(openConflictService);
+  const origAuditReportFindMany = prisma.auditReport.findMany.bind(prisma.auditReport);
+  openConflictService.listOpenConflicts = async (...args) => {
+    listOpenConflictsCalls += 1;
+    return origListOpenConflicts(...args);
+  };
+  prisma.auditReport.findMany = async (...args) => {
+    outerReportFindManyCalls += 1;
+    return origAuditReportFindMany(...args);
+  };
+  let res1;
+  try {
+    res1 = await s1.finalizer.finalizeChapterContent({
+      novelId: "novel-1",
+      chapterId: ch1.id,
+      request: {},
+      contextPackage: createContextPackage(ch1),
+      content: ch1.content,
+      runId: null,
+      startMs: null,
+      assertExecutionOwnership: async () => undefined,
+    });
+  } finally {
+    openConflictService.listOpenConflicts = origListOpenConflicts;
+    prisma.auditReport.findMany = origAuditReportFindMany;
+  }
+  assert.equal(s1.getBuildReplanCalls(), 1, "B01/P2-3: manual stream finalizeChapterContent must assemble runtimePackage only once");
+  assert.equal(listOpenConflictsCalls, 2, "B01/P2-3: openConflicts should only be read once by syncFromAuditReports and once by the single runtimePackage assembly");
+  assert.equal(outerReportFindManyCalls, 0, "B01/P2-3: persistAcceptanceReports must return transaction-created reports directly without an outer findMany");
   assert.equal(s1.getAssessCalls(), 1, "B01: acceptance model must only be called once");
   const dbReports1 = await prisma.auditReport.findMany({
     where: { novelId: "novel-1", chapterId: ch1.id },
@@ -290,5 +318,53 @@ test("B01/B02/B03: delayed acceptance persistence returns real DB report/issue I
   const dbReports3 = await prisma.auditReport.findMany({ where: { chapterId: ch3.id } });
   assert.equal(dbReports3.length, 1);
   assert.equal(dbReports3[0].summary, "验收:新正文版本B", "B03: stale commit must not overwrite fresh report");
+
+  // B04 (P2-1): A cached result produced with persistAssessment=false (synthetic acceptance: IDs)
+  // must be persisted to DB and return real DB report/issue IDs when a subsequent call requests persistAssessment=true,
+  // without re-invoking the acceptance model.
+  const ch4 = await prisma.chapter.create({
+    data: {
+      id: "ch-b04",
+      novelId: "novel-1",
+      order: 4,
+      title: "第四章",
+      content: "缓存命中后需要落库的正文版本。",
+      chapterStatus: "generating",
+    },
+  });
+  const s4 = createServices(() => createStubAssessmentOutput(), { cacheIdentity: "stable-identity-b04" });
+  const unpersisted = await s4.qualityGateService.runAcceptanceGate({
+    novelId: "novel-1",
+    chapterId: ch4.id,
+    contextPackage: createContextPackage(ch4),
+    content: ch4.content,
+    request: {},
+    persistAssessment: false,
+  });
+  assert.equal(s4.getAssessCalls(), 1);
+  assert.equal(await prisma.auditReport.count({ where: { chapterId: ch4.id } }), 0, "B04: persistAssessment=false must not write DB");
+  assert.match(unpersisted.auditReports[0].id, /^acceptance:/, "B04: unpersisted report uses synthetic ID");
+
+  const persistedFromCache = await s4.qualityGateService.runAcceptanceGate({
+    novelId: "novel-1",
+    chapterId: ch4.id,
+    contextPackage: createContextPackage(ch4),
+    content: ch4.content,
+    request: {},
+    persistAssessment: true,
+  });
+  assert.equal(s4.getAssessCalls(), 1, "B04: cache hit must NOT re-invoke acceptance model");
+  const dbReports4 = await prisma.auditReport.findMany({
+    where: { chapterId: ch4.id },
+    include: { issues: { orderBy: { createdAt: "asc" } } },
+  });
+  assert.equal(dbReports4.length, 1, "B04: persistAssessment=true after unpersisted cache hit must persist report to DB");
+  assert.equal(persistedFromCache.auditReports[0].id, dbReports4[0].id, "B04: returned report ID must be real DB ID, not synthetic");
+  assert.equal(persistedFromCache.auditReports[0].issues[0].id, dbReports4[0].issues[0].id, "B04: returned issue ID must be real DB ID");
+  assert.equal(
+    await prisma.openConflict.count({ where: { novelId: "novel-1", chapterId: ch4.id, status: "open" } }) >= 1,
+    true,
+    "B04: persisting cached acceptance must also sync open conflicts",
+  );
   `);
 });

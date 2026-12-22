@@ -608,6 +608,7 @@ export function normalizeAssessment(
   const hasHighRisk = reconciled.blockingIssues.some((issue) => issue.severity === "high" || issue.severity === "critical");
   const hasMandatoryLength = reconciled.blockingIssues.some((issue) => isMandatoryLengthIssue(issue));
   const hasActionableBlockingIssue = reconciled.blockingIssues.some((issue) => issue.severity !== "low");
+  const hasManualDirective = reconciled.repairDirectives.some((directive) => directive.mode === "manual");
   const hasActionableRepairWork = hasActionableBlockingIssue
     || reconciled.repairDirectives.length > 0
     || missingObligations.length > 0
@@ -622,7 +623,7 @@ export function normalizeAssessment(
   } else if (status === "accepted" && reconciled.blockingIssues.length > 0) {
     status = "continue_with_risk";
   }
-  if (status === "needs_manual_review" && lengthAdjusted && !hasHighRisk && hasActionableRepairWork) {
+  if (status === "needs_manual_review" && lengthAdjusted && !hasHighRisk && !hasManualDirective && hasActionableRepairWork) {
     status = "repairable";
   } else if (
     status === "needs_manual_review"
@@ -863,9 +864,10 @@ export class ChapterAcceptanceAssessmentService {
           auditType: { in: auditTypes },
         },
       });
+      const createdReports: AuditReport[] = [];
       for (const auditType of auditTypes) {
         const issues = grouped.get(auditType) ?? [];
-        await tx.auditReport.create({
+        const created = await tx.auditReport.create({
           data: {
             novelId: input.novelId,
             chapterId: input.chapterId,
@@ -891,27 +893,20 @@ export class ChapterAcceptanceAssessmentService {
               })),
             },
           },
+          include: {
+            issues: {
+              orderBy: { createdAt: "asc" },
+            },
+          },
         });
+        createdReports.push(created as unknown as AuditReport);
       }
+      return createdReports.reverse();
     });
     if (input.runSerializedWrite) {
-      await input.runSerializedWrite(runPersistTx);
-    } else {
-      await runPersistTx();
+      return input.runSerializedWrite(runPersistTx);
     }
-    return prisma.auditReport.findMany({
-      where: {
-        novelId: input.novelId,
-        chapterId: input.chapterId,
-        auditType: { in: auditTypes },
-      },
-      include: {
-        issues: {
-          orderBy: { createdAt: "asc" },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    }) as unknown as Promise<AuditReport[]>;
+    return runPersistTx();
   }
 
   private buildAcceptanceReports(

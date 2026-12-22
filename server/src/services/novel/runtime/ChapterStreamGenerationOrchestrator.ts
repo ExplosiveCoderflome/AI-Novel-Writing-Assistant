@@ -26,11 +26,53 @@ import {
   ChapterContentVersionConflictError,
   chapterGenerationAttemptGuard,
   createAbortedGenerationError,
+  createSupersededGenerationError,
   hashChapterContent,
   isExecutionOwnershipError,
+  isSupersededGenerationError,
   type ChapterGenerationAttemptGuard,
   type MarkChapterStatusOptions,
 } from "./lifecycle";
+
+function linkAbortSignals(
+  primary?: AbortSignal,
+  secondary?: AbortSignal,
+): { signal: AbortSignal | undefined; dispose: () => void } {
+  if (!primary && !secondary) {
+    return { signal: undefined, dispose: () => undefined };
+  }
+  if (!primary) {
+    return { signal: secondary, dispose: () => undefined };
+  }
+  if (!secondary) {
+    return { signal: primary, dispose: () => undefined };
+  }
+  const controller = new AbortController();
+  const abortFrom = (source: AbortSignal) => {
+    if (!controller.signal.aborted) {
+      controller.abort(source.reason);
+    }
+  };
+  if (primary.aborted) {
+    abortFrom(primary);
+    return { signal: controller.signal, dispose: () => undefined };
+  }
+  if (secondary.aborted) {
+    abortFrom(secondary);
+    return { signal: controller.signal, dispose: () => undefined };
+  }
+  const onPrimaryAbort = () => abortFrom(primary);
+  const onSecondaryAbort = () => abortFrom(secondary);
+  primary.addEventListener("abort", onPrimaryAbort, { once: true });
+  secondary.addEventListener("abort", onSecondaryAbort, { once: true });
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      primary.removeEventListener("abort", onPrimaryAbort);
+      secondary.removeEventListener("abort", onSecondaryAbort);
+    },
+  };
+}
 
 export interface ChapterStreamGenerationAgentRuntime {
   createChapterGenRun: (novelId: string, chapterId: string, chapterOrder: number) => Promise<string>;
@@ -108,14 +150,19 @@ export class ChapterStreamGenerationOrchestrator {
 
     let statusSettled = false;
     let recoveryPromise: Promise<void> | undefined;
+    const writerAbort = linkAbortSignals(requestSignal, attempt.supersededSignal);
+    const disposeAttempt = () => {
+      writerAbort.dispose();
+      attempt.dispose();
+    };
     const recoverOnce = (action: () => Promise<void>): Promise<void> => {
       if (statusSettled || attempt.isTerminalStatusCommitted()) {
-        attempt.dispose();
+        disposeAttempt();
         return recoveryPromise ?? Promise.resolve();
       }
       statusSettled = true;
       if (!attempt.isCurrent()) {
-        attempt.dispose();
+        disposeAttempt();
         return Promise.resolve();
       }
       recoveryPromise = (async () => {
@@ -125,7 +172,7 @@ export class ChapterStreamGenerationOrchestrator {
           }
           await action();
         } finally {
-          attempt.dispose();
+          disposeAttempt();
         }
       })();
       return recoveryPromise;
@@ -154,7 +201,7 @@ export class ChapterStreamGenerationOrchestrator {
         buildOwnershipStatusOptions(requestSignal),
       );
     } catch (error) {
-      attempt.dispose();
+      disposeAttempt();
       throw error;
     }
 
@@ -179,10 +226,14 @@ export class ChapterStreamGenerationOrchestrator {
           expectedContentHash: baselineContentHash,
           assertExecutionOwnership: () => attempt.assertOwnership(requestSignal),
           runSerializedWrite: (operation) => attempt.runSerializedWrite(operation, { signal: requestSignal }),
-          ...(requestSignal ? { signal: requestSignal } : {}),
+          ...(writerAbort.signal ? { signal: writerAbort.signal } : {}),
         },
       });
     } catch (error) {
+      if (!requestSignal?.aborted && attempt.isSuperseded()) {
+        await recoverAbortedOnce();
+        throw isSupersededGenerationError(error) ? error : createSupersededGenerationError();
+      }
       if (requestSignal?.aborted) {
         await recoverAbortedOnce();
         throw error;
@@ -191,6 +242,11 @@ export class ChapterStreamGenerationOrchestrator {
       throw error;
     }
 
+    if (!requestSignal?.aborted && attempt.isSuperseded()) {
+      await writerResult.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
+      await recoverAbortedOnce();
+      throw createSupersededGenerationError();
+    }
     if (requestSignal?.aborted) {
       await writerResult.stream[Symbol.asyncIterator]().return?.().catch(() => undefined);
       await recoverAbortedOnce();
@@ -201,11 +257,14 @@ export class ChapterStreamGenerationOrchestrator {
       stream: this.guardWriterStream(
         writerResult.stream,
         requestSignal,
+        attempt.supersededSignal,
+        () => attempt.isSuperseded(),
         recoverAbortedOnce,
         (error) => recoverFailureOnce(error, "stream"),
       ),
       onDone: async (fullContent: string, helpers: StreamDoneHelpers) => {
         const effectiveSignal = helpers.signal ?? requestSignal ?? getCurrentRequestAbortSignal?.();
+        const retryAbort = linkAbortSignals(effectiveSignal, attempt.supersededSignal);
         const assertExecutionOwnership = () => attempt.assertOwnership(effectiveSignal);
         const runSerializedWrite = <T>(operation: () => Promise<T>) => (
           attempt.runSerializedWrite(operation, { signal: effectiveSignal })
@@ -226,11 +285,11 @@ export class ChapterStreamGenerationOrchestrator {
             request,
             assembled,
             expectedContentHash: baselineContentHash,
-            signal: effectiveSignal,
+            signal: retryAbort.signal,
             assertExecutionOwnership,
             runSerializedWrite,
             writerDone: () => writerResult.onDone(fullContent, {
-              ...(effectiveSignal ? { signal: effectiveSignal } : {}),
+              ...(retryAbort.signal ? { signal: retryAbort.signal } : {}),
               assertExecutionOwnership,
               runSerializedWrite,
             }),
@@ -267,7 +326,7 @@ export class ChapterStreamGenerationOrchestrator {
           });
           await assertExecutionOwnership();
           statusSettled = true;
-          attempt.dispose();
+          disposeAttempt();
           this.emitRunStatus(helpers, {
             type: "run_status",
             runId: runStatusId,
@@ -286,11 +345,15 @@ export class ChapterStreamGenerationOrchestrator {
           };
         } catch (error) {
           if (attempt.isTerminalStatusCommitted()) {
-            attempt.dispose();
+            disposeAttempt();
             if (effectiveSignal?.aborted) {
               return;
             }
             throw error;
+          }
+          if (!effectiveSignal?.aborted && attempt.isSuperseded()) {
+            await recoverAbortedOnce();
+            throw isSupersededGenerationError(error) ? error : createSupersededGenerationError();
           }
           if (effectiveSignal?.aborted) {
             await recoverAbortedOnce();
@@ -298,6 +361,8 @@ export class ChapterStreamGenerationOrchestrator {
           }
           await recoverFailureOnce(error, "finalize");
           throw error;
+        } finally {
+          retryAbort.dispose();
         }
       },
     };
@@ -306,6 +371,8 @@ export class ChapterStreamGenerationOrchestrator {
   private guardWriterStream(
     stream: AsyncIterable<BaseMessageChunk>,
     requestSignal: AbortSignal | undefined,
+    supersededSignal: AbortSignal | undefined,
+    isSuperseded: () => boolean,
     recoverAbortedOnce: () => Promise<void>,
     recoverFailureOnce: (error: unknown) => Promise<void>,
   ): AsyncIterable<BaseMessageChunk> {
@@ -313,11 +380,62 @@ export class ChapterStreamGenerationOrchestrator {
       [Symbol.asyncIterator]() {
         const inner = stream[Symbol.asyncIterator]();
         let returning = false;
+        let onSuperseded: (() => void) | undefined;
+        const supersededPromise = supersededSignal
+          ? new Promise<"superseded">((resolve) => {
+              if (supersededSignal.aborted) {
+                resolve("superseded");
+                return;
+              }
+              onSuperseded = () => resolve("superseded");
+              supersededSignal.addEventListener("abort", onSuperseded, { once: true });
+            })
+          : null;
+        const detachSuperseded = () => {
+          if (supersededSignal && onSuperseded) {
+            supersededSignal.removeEventListener("abort", onSuperseded);
+            onSuperseded = undefined;
+          }
+        };
+        const abortSuperseded = async () => {
+          detachSuperseded();
+          await inner.return?.().catch(() => undefined);
+          await recoverAbortedOnce();
+          throw createSupersededGenerationError();
+        };
         return {
           async next() {
+            if (!requestSignal?.aborted && isSuperseded()) {
+              return abortSuperseded();
+            }
             try {
-              return await inner.next();
+              const nextPromise = inner.next();
+              if (!supersededPromise) {
+                const step = await nextPromise;
+                if (step.done) {
+                  detachSuperseded();
+                }
+                return step;
+              }
+              const raced = await Promise.race([
+                nextPromise.then((step) => ({ superseded: false as const, step })),
+                supersededPromise.then(() => ({ superseded: true as const })),
+              ]);
+              if (raced.superseded && !requestSignal?.aborted) {
+                nextPromise.catch(() => undefined);
+                return abortSuperseded();
+              }
+              const step = raced.superseded ? await nextPromise : raced.step;
+              if (step.done) {
+                detachSuperseded();
+              }
+              return step;
             } catch (error) {
+              detachSuperseded();
+              if (!requestSignal?.aborted && isSuperseded()) {
+                await recoverAbortedOnce();
+                throw isSupersededGenerationError(error) ? error : createSupersededGenerationError();
+              }
               if (returning || requestSignal?.aborted) {
                 await recoverAbortedOnce();
               } else {
@@ -328,6 +446,7 @@ export class ChapterStreamGenerationOrchestrator {
           },
           async return(value?: unknown) {
             returning = true;
+            detachSuperseded();
             try {
               await inner.return?.(value);
             } finally {
@@ -336,6 +455,7 @@ export class ChapterStreamGenerationOrchestrator {
             return { done: true as const, value };
           },
           async throw(error?: unknown) {
+            detachSuperseded();
             try {
               if (typeof inner.throw === "function") {
                 return await inner.throw(error);
@@ -343,6 +463,10 @@ export class ChapterStreamGenerationOrchestrator {
               await inner.return?.();
               throw error;
             } catch (caught) {
+              if (!requestSignal?.aborted && isSuperseded()) {
+                await recoverAbortedOnce();
+                throw isSupersededGenerationError(caught) ? caught : createSupersededGenerationError();
+              }
               if (returning || requestSignal?.aborted) {
                 await recoverAbortedOnce();
               } else {

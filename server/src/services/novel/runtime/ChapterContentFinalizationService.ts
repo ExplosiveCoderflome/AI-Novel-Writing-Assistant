@@ -211,6 +211,25 @@ export class ChapterContentFinalizationService {
       styleRewriteBaseline: input.styleRewriteBaseline,
     });
     await input.assertExecutionOwnership?.();
+    let effectiveAcceptance = acceptance;
+    let remainingDeferred = deferAcceptancePersistence;
+    if (!input.deferTerminalCommit && deferAcceptancePersistence && this.qualityGateService.persistAcceptanceResult) {
+      const persistedAcceptance = await this.qualityGateService.persistAcceptanceResult({
+        novelId: input.novelId,
+        chapterId: input.chapterId,
+        contextPackage: input.contextPackage,
+        content: finalContent,
+        request: input.request,
+        ...(input.assertExecutionOwnership || input.runSerializedWrite
+          ? { expectedContentHash: hashChapterContentSha256(finalContent) }
+          : {}),
+        ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
+        ...(input.runSerializedWrite ? { runSerializedWrite: input.runSerializedWrite } : {}),
+      }, acceptance);
+      await input.assertExecutionOwnership?.();
+      effectiveAcceptance = persistedAcceptance ?? acceptance;
+      remainingDeferred = false;
+    }
     const assembled = await this.assembleRuntimePackage({
       novelId: input.novelId,
       chapterId: input.chapterId,
@@ -219,15 +238,15 @@ export class ChapterContentFinalizationService {
       finalContent,
       lengthControl: input.lengthControl,
       runId: input.runId,
-      acceptance,
+      acceptance: effectiveAcceptance,
     });
     const result: FinalizeChapterContentResult = {
       finalContent,
       runtimePackage: assembled.runtimePackage,
       styleReview: assembled.styleReview,
       needsRepair: assembled.needsRepair,
-      acceptanceResult: acceptance,
-      acceptancePersistenceDeferred: deferAcceptancePersistence,
+      acceptanceResult: effectiveAcceptance,
+      acceptancePersistenceDeferred: remainingDeferred,
     };
     if (!input.deferTerminalCommit) {
       await this.commitFinalizedChapterContent({
