@@ -81,7 +81,7 @@ export default {
   "chooseHowYouAndAiShareTheWorkAnd": "这部分定义你和 AI 如何分工，以及系统后续可以自动推进到什么程度。",
   "projectMode": "项目模式",
   "aiFreedom": "AI 自由度",
-  "resourceReadiness": "资源完备度",
+  "resourceReadiness": "资源自评",
   "meansJustStartingMeansTheSettingCharactersAndPlans": "0 表示刚起步，100 表示设定、角色和规划都比较完备。",
   "reviewAndReduceAiToneAfterDrafting": "正文后去 AI 检测与修正",
   "reviewEachChapterForStyleAndAiToneRisks": "开启后，章节检查会核对写法与 AI 味风险；需要修正的问题按本次创作策略局部修文，普通建议保留为质量提醒。",

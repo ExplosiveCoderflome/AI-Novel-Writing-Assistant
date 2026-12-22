@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readListFilters, updateListFilters } from "./novelListFilters.ts";
+import { activeSearchDraft, readListFilters, updateListFilters } from "./novelListFilters.ts";
 
 test("switching views retains page and filters, a new search resets page in the same URL", () => {
   const params = new URLSearchParams("page=2&status=draft&sort=progress&writingMode=original&narrativeForm=long_novel&extra=1");
@@ -23,4 +23,11 @@ test("malformed links keep valid defaults and cap searches at the API limit", ()
   assert.equal(filters.page, 1);
   assert.equal(filters.status, "all");
   assert.equal(filters.search.length, 120);
+});
+
+test("a draft with trailing spaces only belongs to the current search", () => {
+  const draft = { base: "first", value: "first " };
+  assert.equal(activeSearchDraft(draft, "first"), "first ");
+  assert.equal(activeSearchDraft(draft, "other"), null);
+  assert.equal(activeSearchDraft({ ...draft, value: "first word" }, "first"), "first word");
 });

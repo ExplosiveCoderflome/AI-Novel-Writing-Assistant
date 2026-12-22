@@ -1,5 +1,9 @@
 export const SEARCH_LIMIT = 120;
 
+export function activeSearchDraft(draft: { base: string; value: string } | null, search: string) {
+  return draft?.base === search ? draft.value : null;
+}
+
 function option<T extends string>(value: string | null, options: readonly T[], fallback: T): T {
   return options.find(item => item === value) ?? fallback;
 }

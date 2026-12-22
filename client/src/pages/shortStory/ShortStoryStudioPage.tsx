@@ -1,3 +1,4 @@
+import { saveNovelExport } from "@/lib/novelExport";
 import { formatDateTime, formatNumber, i18n as uiI18n, presentErrorMessage, useTranslation as useUiTranslation } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
 import { ShortStoryReferenceSummary } from "@/components/creation/ShortStoryReferenceSummary";
@@ -35,17 +36,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
-
-function createDownload(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
 
 export default function ShortStoryStudioPage() {
   const novelId = useParams<{ id: string }>().id ?? "";
@@ -188,10 +178,10 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
   });
 
   const exportMutation = useMutation({
-    mutationFn: () => downloadNovelExport(novelId, "txt", "full", story?.novel.title),
-    onSuccess: ({ blob, fileName }) => {
-      createDownload(blob, fileName);
-      toast.success(uiI18n.t("presentation.exportStarted", {ns: "shortStory"}));
+    mutationFn: () => downloadNovelExport(novelId, "txt", "full", story?.novel.title).then(saveNovelExport),
+    onSuccess: (result) => {
+      if (result === "cancelled") return;
+      toast.success(uiI18n.t(result === "started" ? "presentation.exportStarted" : "presentation.exportSaved", {ns: "novelList"}));
     },
     onError: (error) => toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.exportFailed", {ns: "shortStory"})),
   });

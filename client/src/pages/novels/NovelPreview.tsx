@@ -167,7 +167,7 @@ export default function NovelPreview() {
     </Button>
   );
   if (isLoading) {
-    return <div className="flex min-h-full items-center justify-center text-sm text-muted-foreground">{uiI18n.t("openingBook", {ns: "novelReader"})}{backToShelf}</div>;
+    return <div className="flex min-h-full flex-col items-center justify-center gap-4 text-center text-sm text-muted-foreground">{uiI18n.t("openingBook", {ns: "novelReader"})}{backToShelf}</div>;
   }
   if (isError) {
     return (

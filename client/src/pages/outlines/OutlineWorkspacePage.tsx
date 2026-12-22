@@ -1,3 +1,4 @@
+import { saveNovelExport } from "@/lib/novelExport";
 import { getOutlineNodeTitle } from "./presentation/index";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
@@ -115,12 +116,10 @@ function OutlineWorkspace({ id }: { id: string }) {
   const download = useMutation({
     mutationFn: async (format: "json" | "markdown") => {
       const value = await exportOutline(id, format);
-      const url = URL.createObjectURL(new Blob([typeof value === "string" ? value : JSON.stringify(value, null, 2)], { type: "text/plain;charset=utf-8" }));
-      const anchor = window.document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${query.data?.title}.${format === "json" ? "json" : "md"}`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      return saveNovelExport({
+        blob: new Blob([typeof value === "string" ? value : JSON.stringify(value, null, 2)], { type: "text/plain;charset=utf-8" }),
+        fileName: `${query.data?.title}.${format === "json" ? "json" : "md"}`,
+      });
     },
   });
   const removeOutline = useMutation({

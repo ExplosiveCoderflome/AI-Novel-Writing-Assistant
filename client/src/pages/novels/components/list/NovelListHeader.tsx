@@ -144,7 +144,7 @@ export function NovelListHeader(props: {
         </div>
       </div>
 
-      {props.view === "workbench" ? (
+      {props.view === "workbench" && (props.totalNovels !== undefined || props.recoveryCandidateCount > 0) ? (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-border/60 py-2.5 text-sm">
           {props.totalNovels !== undefined && <>
           <HeaderMetric label={uiI18n.t("current", { ns: "novelList" })} value={uiI18n.t("presentation.pagePosition", { ns: "novelList", page: formatNumber(props.page), total: formatNumber(props.totalPages) })} />

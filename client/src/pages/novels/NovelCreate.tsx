@@ -193,6 +193,7 @@ export default function NovelCreate() {
           </div>
         </div>
         <NovelBasicInfoForm
+          key={restoreWorkflowMutation.data?.data?.id}
           basicForm={basicForm}
           genreOptions={genreOptions}
           storyModeOptions={storyModeOptions}

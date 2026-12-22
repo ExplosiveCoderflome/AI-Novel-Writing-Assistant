@@ -30,7 +30,7 @@ import {
 import { useTaskRecovery } from "@/components/layout/TaskRecoveryContext";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { NovelListEmptyState } from "./components/list/NovelListEmptyState";
-import { readListFilters, updateListFilters, type ListFilters } from "./components/list/novelListFilters";
+import { activeSearchDraft, readListFilters, updateListFilters, type ListFilters } from "./components/list/novelListFilters";
 import { NovelListFilterBar } from "./components/list/NovelListFilterBar";
 import { NovelListHeader } from "./components/list/NovelListHeader";
 import { NovelListPagination } from "./components/list/NovelListPagination";
@@ -62,7 +62,11 @@ export default function NovelList() {
   const updateFilters = useCallback((patch: Partial<ListFilters>) => {
     setSearchParams(current => updateListFilters(current, { view, ...patch }), {replace: true});
   }, [setSearchParams, view]);
-  const [searchDraft, setSearchDraft] = useState<string | null>(null);
+  const [draft, setSearchDraft] = useState<{ base: string; value: string } | null>(null);
+  const searchDraft = activeSearchDraft(draft, search);
+  useEffect(() => {
+    if (draft && draft.base !== search) setSearchDraft(null);
+  }, [draft, search]);
   const searchInput = searchDraft ?? search;
   useEffect(() => {
     if (searchDraft === null || searchDraft.trim() === search) return;
@@ -310,7 +314,7 @@ export default function NovelList() {
         recoveryCandidateCount={recoveryCandidateCount}
         onOpenRecovery={openRecoveryDialog}
         search={searchInput}
-        onSearchChange={setSearchDraft}
+        onSearchChange={value => setSearchDraft({ base: search, value })}
         narrativeForm={narrativeForm}
         onNarrativeFormChange={narrativeForm => updateFilters({narrativeForm})}
         sort={sort}
@@ -380,6 +384,7 @@ export default function NovelList() {
             <div className="grid gap-4 md:grid-cols-2">
               {novels.map((novel) => (
                 <NovelProjectCard
+                  aiUsageAvailable={novelListQuery.data?.data?.aiUsageAvailable}
                   key={novel.id}
                   novel={novel}
                   continuePendingTaskId={continueWorkflowMutation.isPending

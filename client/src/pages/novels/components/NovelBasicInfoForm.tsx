@@ -1,7 +1,7 @@
 import { WritingLanguageField } from "@/components/creation/WritingLanguageField";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -106,6 +106,9 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
   } = props;
 
   const [lengthCleared, setLengthCleared] = useState(false);
+  useEffect(() => setLengthCleared(false), [basicForm.defaultChapterLength]);
+  const invalidCount = !Number.isInteger(basicForm.estimatedChapterCount);
+  const invalidScore = basicForm.resourceReadyScore != null && !Number.isInteger(basicForm.resourceReadyScore);
   const invalidLength = lengthCleared || !Number.isInteger(basicForm.defaultChapterLength)
     || basicForm.defaultChapterLength < 500 || basicForm.defaultChapterLength > 10000;
   const invalidPenName = basicForm.penName.trim().length > 40;
@@ -202,6 +205,8 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
             <FieldLabel htmlFor="basic-estimated-chapters" hint={BASIC_INFO_FIELD_HINTS.estimatedChapterCount}>{uiI18n.t("estimatedChapterCount", {ns: "novelBasicInfoForm"})}</FieldLabel>
             <Input
               id="basic-estimated-chapters"
+              aria-invalid={invalidCount}
+              aria-describedby={invalidCount ? "estimated-chapters-error" : undefined}
               type="number"
               min={1}
               max={2000}
@@ -213,6 +218,9 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
                 ),
               })}
             />
+            {invalidCount && <p role="alert" id="estimated-chapters-error" className="text-sm text-destructive">
+              {uiI18n.t("integer", {ns: "validation"})}
+            </p>}
             <div className="text-xs text-muted-foreground">{uiI18n.t("thisGuidesTheOutlineBeatsAndDefaultProductionRange", {ns: "novelBasicInfoForm"})}</div>
           </div>
         </div>
@@ -429,6 +437,8 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
                 <FieldLabel htmlFor="basic-resource-score" hint={BASIC_INFO_FIELD_HINTS.resourceReadyScore}>{uiI18n.t("resourceReadiness", {ns: "novelBasicInfoForm"})}</FieldLabel>
                 <Input
                   id="basic-resource-score"
+                  aria-invalid={invalidScore}
+                  aria-describedby={invalidScore ? "resource-score-error" : undefined}
                   type="number"
                   min={0}
                   max={100}
@@ -437,6 +447,9 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
                     resourceReadyScore: event.target.value === "" ? null : Math.max(0, Math.min(100, Number(event.target.value))),
                   })}
                 />
+                {invalidScore && <p role="alert" id="resource-score-error" className="text-sm text-destructive">
+                  {uiI18n.t("integer", {ns: "validation"})}
+                </p>}
                 <div className="text-xs text-muted-foreground">{uiI18n.t("meansJustStartingMeansTheSettingCharactersAndPlans", {ns: "novelBasicInfoForm"})}</div>
               </div>
             </div>
@@ -571,7 +584,7 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
       <div className="flex justify-end">
         <Button
           onClick={onSubmit}
-          disabled={isSubmitting || invalidLength || invalidPenName || continuationSourceMissing || continuationAnalysisSectionMissing || !basicForm.title.trim()}
+          disabled={isSubmitting || invalidLength || invalidCount || invalidScore || invalidPenName || continuationSourceMissing || continuationAnalysisSectionMissing || !basicForm.title.trim()}
         >
           {isSubmitting ? uiI18n.t("submitting", {ns: "novelBasicInfoForm"}) : submitLabel}
         </Button>

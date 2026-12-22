@@ -117,3 +117,19 @@ test("reference selection and an adopted carryover survive persisted seed restor
   assert.equal(restored.creativeCarryoverContract.adopted, true);
   assert.equal(restored.creativeCarryoverContract.closenessMode, "structure_only");
 });
+
+test("candidate snapshots distinguish an unset self-rating from zero through recovery", () => {
+  const runtime = new NovelDirectorCandidateRuntime({});
+  for (const score of [undefined, 0, 60, 100]) {
+    const seed = buildWorkflowSeedPayload({ idea: "A story", resourceReadyScore: score });
+    const view = toDirectorTaskDataView(readDirectorTaskState({ seedPayloadJson: JSON.stringify(seed) }));
+    assert.equal(view.basicForm.resourceReadyScore, score ?? null);
+    const request = runtime.buildCandidateStageBaseRequest("task", view);
+    assert.equal(request.resourceReadyScore, score);
+    assert.equal(buildWorkflowSeedPayload(request).basicForm.resourceReadyScore, score ?? null);
+  }
+  const legacy = runtime.buildCandidateStageBaseRequest("task", {
+    idea: "A story", resourceReadyScore: 0, basicForm: { resourceReadyScore: 70 },
+  });
+  assert.equal(legacy.resourceReadyScore, 0);
+});

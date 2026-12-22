@@ -81,7 +81,7 @@ export default {
   "chooseHowYouAndAiShareTheWorkAnd": "Choose how you and AI share the work and how far the system can proceed automatically.",
   "projectMode": "Project mode",
   "aiFreedom": "AI freedom",
-  "resourceReadiness": "Resource readiness",
+  "resourceReadiness": "Resource self-assessment",
   "meansJustStartingMeansTheSettingCharactersAndPlans": "0 means just starting; 100 means the setting, characters and plans are well prepared.",
   "reviewAndReduceAiToneAfterDrafting": "Review and reduce AI tone after drafting",
   "reviewEachChapterForStyleAndAiToneRisks": "Review each chapter for style and AI-tone risks. Issues needing changes receive local revisions under this novel’s policy; ordinary suggestions remain quality reminders.",

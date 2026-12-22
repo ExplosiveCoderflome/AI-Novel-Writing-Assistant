@@ -7,7 +7,7 @@ const {once} = require("node:events");
 
 test("manual opening retries an interrupted attachment and replays concurrent requests as one book", async t => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "manual-opening-"));
-  Object.assign(process.env, {AI_NOVEL_RUNTIME: "desktop", AI_NOVEL_APP_DATA_DIR: dir,
+  Object.assign(process.env, {DIRECTOR_NEXT_ENABLED: "true", AI_NOVEL_RUNTIME: "desktop", AI_NOVEL_APP_DATA_DIR: dir,
     DATABASE_URL: "file:" + path.join(dir, "test.db").replaceAll("\\", "/")});
   const {ensureRuntimeDatabaseReady} = require("../dist/db/runtimeMigrations");
   const {prisma} = require("../dist/db/prisma");
@@ -20,6 +20,18 @@ test("manual opening retries an interrupted attachment and replays concurrent re
     await new Promise(resolve => {server.closeAllConnections(); server.close(resolve);});
     await prisma.$disconnect();
   });
+  const list = await fetch("http://127.0.0.1:" + server.address().port + "/api/novels");
+  assert.equal((await list.json()).data.aiUsageAvailable, true);
+  process.env.DIRECTOR_NEXT_ENABLED = "false";
+  const disabled = require("../dist/app").createApp().listen(0, "127.0.0.1");
+  try {
+    await once(disabled, "listening");
+    const response = await fetch("http://127.0.0.1:" + disabled.address().port + "/api/novels");
+    assert.equal((await response.json()).data.aiUsageAvailable, false);
+  } finally {
+    disabled.close();
+    process.env.DIRECTOR_NEXT_ENABLED = "true";
+  }
   const post = async (route, body) => {
     const response = await fetch("http://127.0.0.1:" + server.address().port + "/api/" + route,
       {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -32,8 +44,10 @@ test("manual opening retries an interrupted attachment and replays concurrent re
     assert.equal(result.body.data.id, taskId);
   }
   const draft = () => prisma.novelWorkflowTask.findUniqueOrThrow({where: {id: taskId}});
-  for (const invalid of [{defaultChapterLength: 100}, {penName: "字".repeat(41)}]) {
-    assert.equal((await post("novels", {title: "原稿", manualWorkflowTaskId: taskId, ...invalid})).status, 400);
+  for (const invalid of [{defaultChapterLength: 100}, {penName: "字".repeat(41)}, {estimatedChapterCount: 12.5}, {resourceReadyScore: 50.5}]) {
+    const response = await post("novels", {title: "原稿", manualWorkflowTaskId: taskId, ...invalid});
+    assert.equal(response.status, 400);
+    assert.doesNotMatch(response.body.message, /defaultChapterLength|penName|estimatedChapterCount|resourceReadyScore/);
     const row = await draft();
     assert.equal(row.status, "waiting_approval");
     assert.equal(row.novelId, null);

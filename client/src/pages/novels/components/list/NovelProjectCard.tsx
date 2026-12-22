@@ -32,6 +32,7 @@ import {
 
 export function NovelProjectCard(props: {
   novel: NovelListItem;
+  aiUsageAvailable?: boolean;
   continuePendingTaskId?: string | null;
   downloadPendingNovelId?: string | null;
   deletePendingNovelId?: string | null;
@@ -178,9 +179,11 @@ export function NovelProjectCard(props: {
             ) : null}
           </div>
           <div className="flex items-center gap-1 opacity-70 transition group-hover:opacity-100 focus-within:opacity-100">
-            <Button asChild size="sm" variant="ghost" className="h-8 px-2" title={uiI18n.t("viewAiUsageAndCallLogsForThisNovel", {ns: "novelList"})}>
-              <Link to={`/novels/${encodeURIComponent(props.novel.id)}/ai-usage`} onClick={stopCardClick}>{uiI18n.t("aiUsage", {ns: "novelList"})}</Link>
-            </Button>
+            {props.aiUsageAvailable !== false && (
+              <Button asChild size="sm" variant="ghost" className="h-8 px-2" title={uiI18n.t("viewAiUsageAndCallLogsForThisNovel", {ns: "novelList"})}>
+                <Link to={`/novels/${encodeURIComponent(props.novel.id)}/ai-usage`} onClick={stopCardClick}>{uiI18n.t("aiUsage", {ns: "novelList"})}</Link>
+              </Button>
+            )}
             {task && props.novel.narrativeForm !== "short_story" ? (
               <Button asChild size="sm" variant="ghost" className="h-8 w-8 px-0" title={uiI18n.t("viewExecutionDetails", {ns: "novelList"})} aria-label={uiI18n.t("viewExecutionDetails", {ns: "novelList"})}>
                 <Link to={getNovelEditHref(props.novel.id, { taskPanel: true })} onClick={stopCardClick}>
