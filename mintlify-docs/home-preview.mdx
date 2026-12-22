@@ -1,0 +1,313 @@
+---
+title: "Biz Novel Studio 首页预览"
+sidebarTitle: "新版首页预览"
+description: "浏览 AI 小说创作工作台实景，试写《雷劫券》的两种走向，看看人物、欠账和伏笔怎样影响下一章。"
+mode: "custom"
+hidden: true
+noindex: true
+keywords: ["Biz Novel Studio", "AI 小说创作工作台", "自动导演", "小说续写"]
+---
+
+<StudioEdition>
+  <header className="bnp-opening" id="studio-desk">
+    <div className="bnp-width bnp-split">
+      <div className="bnp-copy">
+        <h1>从一句灵感，<br /><span>写成一本小说</span></h1>
+        <p className="bnp-lead">Biz Novel Studio 是一款开源的 AI 小说创作工作台。你定故事走向，AI 帮你列大纲、写初稿。续写时，它会参考人物近况和前文埋下的伏笔。</p>
+
+        <div className="bnp-actions">
+          <a className="bnp-main" href="/installation">下载桌面版</a>
+          <a className="bnp-demo" href="https://demo.biznovelstudio.com">在线体验</a>
+        </div>
+
+        <p className="bnp-note">Windows · macOS · Linux<br />在线示例可直接阅读。用 AI 写作需自备 API Key 或接入本地模型。</p>
+        <div className="bnp-sub"><a href="/quickstart">跟着教程开书</a><a href="#studio-story">试读《雷劫券》</a></div>
+      </div>
+
+      <StudioPlates />
+    </div>
+
+    <div className="bnp-lines" aria-hidden="true">
+      <EditionLines />
+    </div>
+  </header>
+
+  <section className="bnp-width bnp-chapter" id="studio-story" aria-labelledby="story-title">
+    <h2 id="story-title">第三章的选择，第四章还记得吗？</h2>
+    <p className="bnp-intro">替掌柜林砚做一次决定。看看账簿上改了哪一笔，再读下一章的开头。两条分支都是预写示例，不调用模型。</p>
+
+    <InnManuscript />
+
+    <div className="bnp-after">
+      <div><h3>一笔房钱，为什么会影响后文？</h3><p>在工作台里，AI 写每章前会参考章节任务、人物状态和世界规则。写完再审核，把变化记回书里。下次续写时，你可以核对谁欠了钱，哪条伏笔还没收。</p><a href="/guides/chapter-execution">看章节如何衔接</a></div>
+      <div><h3>想在第三章停笔，也由你决定</h3><p>开书时先比较几个方向，还可以试写同一幕。选定方向后，让自动导演分阶段等你确认，或只授权写前三章。写完第三章，它会停下，等你决定是否继续。</p><a href="/features/auto-director">了解自动导演</a></div>
+    </div>
+  </section>
+
+  <section className="bnp-library" id="studio-books" aria-labelledby="books-title">
+    <div className="bnp-width">
+      <div className="bnp-heading"><h2 id="books-title">换个题材，翻开另一本</h2><a href="/features/genre-library">探索题材库</a></div>
+
+      <div className="bnp-books">
+        <a href="/showcase/xianxia"><b>仙侠修真</b><span>飞升天梯堵了三百年，凡人掌柜在第九千级开了家客栈。</span></a>
+        <a href="/showcase/wasteland"><b>末世求生</b><span>午夜，全城的影子都离开了主人。只有你的没走。</span></a>
+        <a href="/showcase/mystery"><b>悬疑推理</b><span>书店店主发现自己是小说角色。作者删稿前，他留下一面线索墙。</span></a>
+        <a href="/showcase/romance"><b>穿书女频</b><span>照剧本，你会在第三十六章喝下毒酒。好在你手里有支红笔。</span></a>
+        <a href="/showcase/urban"><b>都市异能</b><span>骑手陆川接到一张新订单，要送的是别人没发出去的消息。</span></a>
+      </div>
+    </div>
+  </section>
+
+  <section className="bnp-width bnp-index" id="studio-tools" aria-labelledby="tools-title">
+    <div><h2 id="tools-title">你写到哪一步了？</h2><p className="bnp-intro">从眼下最难下笔的地方开始。</p><a href="/guides/first-novel-walkthrough">从头写第一本小说</a></div>
+
+    <dl className="bnp-list">
+      <div><dt>只有一个点子</dt><dd><a href="/features/title-workshop">试几个书名</a><a href="/features/outline-workbench">把情节排成大纲</a></dd></div>
+      <div><dt>人物越来越多</dt><dd><a href="/features/character-library">整理角色关系</a><a href="/features/world-library">核对世界设定</a></dd></div>
+      <div><dt>写出来不像自己</dt><dd><a href="/features/style-engine">调整文风</a><a href="/features/anti-ai-rules">约束惯用句式</a></dd></div>
+      <div><dt>想控制模型开销</dt><dd><a href="/model-configuration">按任务选模型</a><a href="/features/token-usage">查看全书用量</a></dd></div>
+      <div><dt>想换种形式来写</dt><dd><a href="/features/short-story">写一篇短篇</a><a href="/features/comic-workspace">做漫画</a><a href="/features/short-drama-workspace">写短剧</a></dd></div>
+    </dl>
+  </section>
+
+  <div className="bnp-release">
+    <div className="bnp-width bnp-log">
+      <p><a href="/whats-new">v0.9.7 更新</a>　新增启动恢复窗口。两个窗口同时改同一章时，可以先保留手头的草稿。</p>
+      <div className="bnp-sub"><a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant">GitHub 源码</a><a href="/developers/contributing">参与贡献</a></div>
+    </div>
+  </div>
+
+  <section className="bnp-width bnp-index" aria-labelledby="faq-title">
+    <div><h2 id="faq-title">动笔之前</h2><a href="/faq">查看全部常见问题</a></div>
+
+    <div className="bnp-faq">
+      <details><summary>没有 API Key，能先试用吗？</summary><p>可以。<a href="https://demo.biznovelstudio.com">在线体验</a>内置中英文示例作品，可以直接阅读和导出。软件不附带模型额度。要生成新内容，请<a href="/model-configuration">配置模型</a>，也可以接入 Ollama 等本地服务。</p></details>
+      <details><summary>安装桌面版，需要先搭建开发环境吗？</summary><p>不需要。选择适合电脑的<a href="/installation">桌面安装包</a>，安装后直接启动。首次使用时按引导配置文本模型即可。</p></details>
+      <details><summary>只想写个短故事，也要规划整本书吗？</summary><p>不用。选择<a href="/features/short-story">创作短篇</a>，就可以按独立的短篇流程完成 3,000 到 30,000 字的稿件。</p></details>
+      <details><summary>换电脑时，怎么把作品一起带走？</summary><p>在原电脑的桌面版里导出完整备份，到新电脑上恢复。也可以在完全退出应用后复制数据目录。<a href="/system-settings">查看系统设置</a></p></details>
+    </div>
+  </section>
+
+  <footer className="bnp-close">
+    <div className="bnp-width">
+      <h2>你的故事，第一句是什么？</h2>
+      <div className="bnp-actions"><a className="bnp-main" href="/installation">下载桌面版</a><a className="bnp-demo" href="https://demo.biznovelstudio.com">在线体验</a></div>
+      <div className="bnp-sub"><a href="/quickstart">快速开始</a><a href="/video-tutorials">视频教程</a><a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues">反馈问题</a></div>
+    </div>
+  </footer>
+</StudioEdition>
+
+export const StudioEdition = ({ children }) => {
+  const [night, setNight] = useState(false);
+  return (
+    <div className="not-prose bnh bnp-edition" data-bn-theme={night ? "ink" : "paper"}>
+      <style>{`
+        .bnp-edition{--paper:#f3ede1;--page:#fffbf2;--ink:#241e18;--quiet:#615747;--red:#982f22;--on-red:#fffbf3;--line:#d4c8b3;--faint:#eae2d2;--wash:#263e34;--shade:rgba(59,39,14,.14);--song:'Noto Serif SC','Source Han Serif SC','Songti SC','STSong','SimSun',serif;background:var(--paper);color:var(--ink);font:400 16px/1.8 'PingFang SC','Microsoft YaHei',sans-serif;overflow-wrap:anywhere;isolation:isolate;min-width:0;color-scheme:light}
+        .bnp-edition[data-bn-theme='ink']{--paper:#091410;--page:#11221c;--ink:#eff6eb;--quiet:#bacbbf;--red:#a3e4bc;--on-red:#0d2619;--line:#374e43;--faint:#162b22;--wash:#85b49a;--shade:rgba(0,0,0,.26);color-scheme:dark}
+        .bnp-edition *{box-sizing:border-box;min-width:0}
+        .bnp-edition :is(h1,h2,h3,p,figure,dl,dt,dd){margin:0;padding:0;color:inherit}
+        .bnp-edition :is(h1,h2,h3){font-family:var(--song);font-weight:700;line-height:1.35;letter-spacing:-.02em;text-wrap:balance}
+        .bnp-edition h2{font-size:clamp(26px,3.2vw,40px)}
+        .bnp-edition h3{font-size:clamp(20px,2vw,24px)}
+        .bnp-edition a{color:var(--red);font-size:15px;font-weight:550;text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px;text-decoration-color:color-mix(in srgb,var(--red) 43%,transparent)}
+        .bnp-edition a:hover{text-decoration-color:currentColor}
+        .bnp-edition button{font:inherit;color:inherit;border:0;cursor:pointer;background:none;padding:0}
+        .bnp-edition :is(a,button,summary,[tabindex]):focus-visible{outline:3px solid var(--red);outline-offset:3px}
+        .bnp-edition ::selection{background:var(--red);color:var(--on-red)}
+        .bnp-edition :is(section,header){scroll-margin-top:110px}
+        .bnp-edition .bnp-width{width:min(1200px,91%);margin-inline:auto}
+        .bnp-edition .bnp-nav{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);padding:12px 0}
+        .bnp-nav nav,.bnp-edition .bnp-sub{display:flex;gap:8px 24px;align-items:center;flex-wrap:wrap}
+        .bnp-nav nav a{font-family:var(--song);font-size:15px;letter-spacing:.05em;text-decoration:none;color:var(--ink);padding:6px 0}
+        .bnp-nav nav a:hover{color:var(--red);text-decoration:underline}
+        .bnp-nav .bnp-theme{white-space:nowrap;display:inline-flex;align-items:center;gap:9px;font-size:14px;min-height:40px;color:var(--quiet)}
+        .bnp-theme::before{content:'';display:block;width:15px;height:15px;border:1px solid currentColor;border-radius:50%;background:linear-gradient(90deg,currentColor 50%,transparent 50%);transform:rotate(30deg)}
+        .bnp-nav .bnp-theme:hover{color:var(--red)}
+        .bnp-opening{position:relative;isolation:isolate}
+        .bnp-split{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.3fr);gap:clamp(32px,4vw,60px);align-items:center;padding:clamp(48px,6vw,88px) 0 clamp(78px,9vw,128px)}
+        .bnp-copy h1{font-size:clamp(42px,4.95vw,70px);line-height:1.23;letter-spacing:-.025em}
+        .bnp-copy h1 span{color:var(--red)}
+        .bnp-copy .bnp-lead{font-size:clamp(16px,1.26vw,18px);max-width:25em;margin-top:23px;line-height:1.92}
+        .bnp-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:28px 0 16px}
+        .bnp-actions a{display:inline-flex;justify-content:center;align-items:center;min-height:48px;padding:10px clamp(19px,2.2vw,34px);font-size:16px;font-weight:650;line-height:1.6;text-decoration:none;border-radius:6px;transition:background-color .18s,color .18s}
+        .bnp-actions .bnp-main{background:var(--red);color:var(--on-red)}
+        .bnp-actions .bnp-main:hover{background:var(--ink);color:var(--page)}
+        .bnp-actions .bnp-demo{box-shadow:inset 0 0 0 1px var(--red);color:var(--red)}
+        .bnp-actions .bnp-demo:hover{background:var(--page)}
+        .bnp-copy .bnp-note{color:var(--quiet);font-size:14px;line-height:1.85;max-width:28em;margin-bottom:15px}
+        .bnp-lines{position:absolute;inset:auto 0 0;z-index:-1;pointer-events:none;color:var(--wash);overflow:hidden}
+        .bnp-lines svg{width:100%;height:clamp(66px,9vw,130px);display:block}
+        .bnp-chapter{padding:clamp(38px,5vw,74px) 0 clamp(56px,7vw,92px)}
+        .bnp-edition .bnp-intro{margin-top:14px;color:var(--quiet);max-width:46em}
+        .bnp-after{display:grid;grid-template-columns:1fr 1fr;gap:clamp(28px,6vw,90px);margin-top:44px}
+        .bnp-after p{margin:12px 0;color:var(--quiet)}
+        .bnp-library,.bnp-close{--red:#efd7a9;--paper:#10261f;--page:#18352b;--ink:#fff9ee;--on-red:#1a291f;--line:#577165;color:var(--ink);background:var(--paper);padding:clamp(48px,6vw,84px) 0}
+        .bnp-heading,.bnp-log{display:flex;gap:16px;flex-wrap:wrap;align-items:baseline;justify-content:space-between}
+        .bnp-books{display:grid;gap:clamp(14px,2vw,28px);grid-template-columns:repeat(5,minmax(0,1fr));margin-top:40px}
+        .bnp-books a{--cover:#465f50;position:relative;display:flex;min-height:clamp(255px,22vw,305px);flex-direction:column;justify-content:space-between;gap:18px;padding:22px 18px 20px 26px;text-decoration:none;background:var(--cover);border-radius:2px 5px 5px 2px;color:#fff8e7;box-shadow:0 14px 20px -12px rgba(0,0,0,.5);transition:transform .2s ease-out}
+        .bnp-books a:nth-child(2){--cover:#5b5140}.bnp-books a:nth-child(3){--cover:#374958}.bnp-books a:nth-child(4){--cover:#7c403a}.bnp-books a:nth-child(5){--cover:#295b5f}
+        .bnp-books a::before{content:'';position:absolute;inset:0 auto 0 8px;width:4px;border-inline:1px solid #fff4ce42}
+        .bnp-books b{font:700 23px/1.2 var(--song);writing-mode:vertical-rl;align-self:flex-end;letter-spacing:.16em;padding:8px 5px 5px;background:#f0e6cf;color:#27261f}
+        .bnp-books a span{font:400 15px/1.75 var(--song)}
+        .bnp-books a:hover,.bnp-books a:focus-visible{transform:translateY(-6px)}
+        .bnp-index{display:grid;grid-template-columns:.8fr 1.45fr;gap:clamp(26px,5vw,74px);padding:clamp(54px,7vw,92px) 0}
+        .bnp-index>div:first-child>a{display:inline-block;margin-top:14px}
+        .bnp-list,.bnp-faq{border-top:1px solid var(--line)}
+        .bnp-list>div,.bnp-faq details{border-bottom:1px solid var(--line)}
+        .bnp-list>div{display:grid;grid-template-columns:minmax(9em,.83fr) 1.6fr;gap:10px 20px;padding:17px 0;align-items:baseline}
+        .bnp-list dt,.bnp-faq summary{font-weight:650;font-size:17px}
+        .bnp-list dd{display:flex;flex-wrap:wrap;gap:5px 22px}
+        .bnp-release{background:var(--faint);padding:23px 0}
+        .bnp-log{font-size:15px;align-items:center}
+        .bnp-faq summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:18px 0}
+        .bnp-faq summary::-webkit-details-marker{display:none}
+        .bnp-faq summary::after{content:'';flex:none;width:9px;height:9px;border-bottom:1.5px solid currentColor;border-right:1.5px solid currentColor;transform:rotate(45deg);margin-right:6px}
+        .bnp-faq details[open] summary::after{transform:rotate(225deg)}
+        .bnp-faq summary:hover,.bnp-faq details[open] summary{color:var(--red)}
+        .bnp-faq p{padding:0 18px 22px 0;color:var(--quiet)}
+        .bnp-close{text-align:center}.bnp-close .bnp-actions,.bnp-close .bnp-sub{justify-content:center}
+        .bnp-close .bnp-main:hover{background:#fff9ee;color:#162b22}
+        .bnp-close .bnp-sub{margin-top:26px}
+        @media(max-width:960px){.bnp-split{grid-template-columns:minmax(0,1fr);gap:32px}.bnp-copy .bnp-lead,.bnp-copy .bnp-note{max-width:36em}.bnp-copy h1{font-size:clamp(36px,7.5vw,56px)}.bnp-books{grid-template-columns:repeat(3,minmax(0,1fr))}.bnp-index{grid-template-columns:1fr}.bnp-edition .bnp-width{width:min(90%,720px)}}
+        @media(max-width:650px){.bnp-edition .bnp-width{width:calc(100% - 36px)}.bnp-edition .bnp-nav{padding:6px 0;gap:9px}.bnp-nav nav{gap:10px}.bnp-nav nav a,.bnp-nav .bnp-theme{font-size:14px;letter-spacing:0}.bnp-nav nav a:last-child{display:none}.bnp-split{padding-top:36px;gap:22px}.bnp-copy h1{font-size:clamp(33px,10.1vw,50px)}.bnp-copy .bnp-lead{margin-top:15px}.bnp-actions{margin-top:20px;gap:10px}.bnp-actions a{font-size:15px;padding-inline:18px}.bnp-after{grid-template-columns:1fr;margin-top:32px}.bnp-books{grid-template-columns:1fr;gap:14px;margin-top:24px}.bnp-books a{min-height:0;flex-direction:row;align-items:center;gap:22px;padding:14px 18px 14px 27px}.bnp-books b{font-size:18px;flex:none}.bnp-books a span{flex:1;font-size:16px}.bnp-list>div{grid-template-columns:1fr;gap:5px}.bnp-list dd{gap:6px 16px}.bnp-faq summary{font-size:16px}.bnp-heading{gap:8px}}
+        @media(max-width:370px){.bnp-nav nav a:first-child{display:none}.bnp-actions a{padding-inline:14px}}
+        @media(prefers-reduced-motion:reduce){.bnp-edition *{transition:none!important;animation:none!important}.bnp-books a:hover,.bnp-books a:focus-visible{transform:none}}
+      `}</style>
+      <div className="bnp-width bnp-nav">
+        <nav aria-label="本页目录"><a href="#studio-desk">工作台</a><a href="#studio-story">互动样章</a><a href="#studio-books">题材书架</a><a href="#studio-tools">创作工具</a></nav>
+        <button type="button" className="bnp-theme" onClick={() => setNight(!night)} aria-label={night ? "切换到宣纸主题" : "切换到墨夜主题"}>{night ? "切换宣纸" : "切换墨夜"}</button>
+      </div>
+      {children}
+    </div>
+  );
+};
+
+export const EditionLines = () => {
+  return (
+    <svg viewBox="0 0 1440 128" preserveAspectRatio="none" width="100%" fill="none" aria-hidden="true">
+      {Array.from({length:23},(_,i) => <path key={i} d={`M-10 ${23+i*4.2} C 203 ${-5+i*5}, 304 ${156-i*2.7}, 595 ${84+i*1.7} S 984 ${-19+i*6}, 1188 ${56+i*2} S 1390 ${81+i*1.7}, 1450 ${30+i*4}`} stroke="currentColor" opacity={0.045+i*.005} strokeWidth="1" />)}
+    </svg>
+  );
+};
+
+export const StudioPlates = () => {
+  const plates = [
+    ["导演台","/images/42-lab-director-novel-19eb70.png","在同一页对照章节规划、编辑正文，查看创作状态。","导演工作台的故事目录、章节规划、正文和右侧创作状态面板"],
+    ["开书","/images/07-auto-director-179931.png","写下一句灵感，比较不同的故事走向，再选一个开写。","创作工作室的一句话开书页面"],
+    ["人物","/images/45-novel-edit-character-09dbcd.png","整理这本书的角色阵容，核对谁已经登场。","小说工作台的角色准备页面与角色阵容"],
+    ["世界观","/images/46-novel-edit-world-2fc5a2.png","把故事里的地点、势力和规则整理成本书的世界设定。","小说工作台的世界观准备页面"],
+    ["AI 用量","/images/38-novel-ai-usage-758e30.png","查看全书累计用量，逐条核对模型调用记录。","全书 AI 用量、缓存命中与调用日志列表"]
+  ];
+  const [page,setPage] = useState(0);
+  const [zoom,setZoom] = useState(false);
+  const [failed,setFailed] = useState(false);
+  const plate = plates[page];
+  const choose = (i) => { if (i !== page) { setPage(i); setZoom(false); setFailed(false); } };
+  return (
+    <figure className="not-prose bnp-plates" aria-label="工作台界面实景">
+      <style>{`
+        .bnp-plates{width:100%;min-width:0;color:inherit}
+        .bnp-plates .bnp-modes{display:flex;align-items:center;gap:0 clamp(16px,2.1vw,30px);flex-wrap:wrap;margin-bottom:12px}
+        .bnp-plates .bnp-modes button{font-size:15px;line-height:1.5;min-height:42px;font-weight:550;color:var(--quiet);border-bottom:2px solid transparent}
+        .bnp-plates .bnp-modes button:hover,.bnp-plates .bnp-modes button[aria-pressed=true]{color:var(--red)}
+        .bnp-plates .bnp-modes button[aria-pressed=true]{border-color:currentColor;font-weight:700}
+        .bnp-plates .bnp-image{position:relative;aspect-ratio:1.68;overflow:auto;background:var(--page);box-shadow:0 18px 42px -17px var(--shade);border-radius:9px;scrollbar-color:var(--quiet) var(--faint);scrollbar-width:thin}
+        .bnp-plates .bnp-image img{display:block;margin:0;width:100%;max-width:none!important;height:100%;object-fit:contain;border-radius:0}
+        .bnp-plates .bnp-image[data-zoom=true] img{width:max(180%,1080px);height:auto;object-fit:initial}
+        .bnp-plates .bnp-error{display:grid;place-content:center;height:100%;padding:22px}
+        .bnp-plates figcaption{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--quiet);margin:13px 0 0;text-align:left;font-style:normal;line-height:1.75}
+        .bnp-plates figcaption button{font-size:14px;min-height:38px;color:var(--red);text-decoration:underline;text-underline-offset:4px}
+        @media(max-width:620px){.bnp-plates .bnp-modes{gap:0 14px;margin-bottom:8px}.bnp-plates .bnp-modes button{font-size:14px}.bnp-plates figcaption{margin-top:12px;gap:0}}
+      `}</style>
+      <div className="bnp-modes" role="group" aria-label="切换软件截图">{plates.map((p,i) => <button type="button" key={p[0]} aria-pressed={page===i} onClick={() => choose(i)}>{p[0]}</button>)}</div>
+      <div key={page+":"+zoom} className="bnp-image" data-zoom={zoom} role="region" aria-label={plate[3]} tabIndex={zoom ? 0 : -1}>
+        {failed ? <p className="bnp-error">截图暂时无法显示，请切换到其他界面。</p> : <img src={plate[1]} alt={plate[3]} onError={() => setFailed(true)} />}
+      </div>
+      <figcaption><span aria-live="polite">{zoom ? "在图内滚动，查看界面细节。" : plate[2]}</span>{!failed && <button type="button" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom ? "还原截图" : "放大截图"}</button>}</figcaption>
+    </figure>
+  );
+};
+
+export const InnManuscript = () => {
+  const [scene,setScene] = useState(3);
+  const [choice,setChoice] = useState(0);
+  const steps = ["一句灵感","人物与世界","章节大纲","第三章","第四章"];
+  const drafts = [
+    {title:"在飞升路上开家客栈",body:["飞升天梯堵了三百年，一个凡人却在第九千级开了家客栈。","神仙都不缺时间。可要是有位客人住满一百年，还付不出房钱呢？"],note:"先给掌柜出道难题：客人想拿一张用不了的券，抵掉三十年房钱。"},
+    {title:"客栈里，谁说了算？",body:["林砚是个凡人，也是客栈掌柜。他不看修为，只认账簿。","化神大能住了一百年，带来一张可以转让的雷劫券。","天门已经三百年没开。没人渡劫，九道天雷也就无处可用。"],note:"冲突在这里：一张暂时用不上的券，背面却有天门守将的私印。"},
+    {title:"把这笔账拆成三章",body:["第一章　天梯尽头，林砚挂出客栈招牌。","第二章　翻开账簿，住得最久的客人欠了一百年房钱。","第三章　那位客人掏出雷劫券，要抵掉三十年。林砚认出了券背的私印。"],note:"第三章留个选择：收下券换个守夜人，还是追查这枚私印的来历？"},
+    {title:"雷劫券",body:["第九千级的风很硬。客栈门口的队伍排进了云里，看不见尾。","一位化神大能把一张紫金色的券拍在柜台上：雷劫券，九道天雷，可转让。","“抵三十年房钱。”","林砚翻开账簿，又合上。"],note:""}
+  ];
+  const branches = [
+    {debt:"一百年",guest:"欠租的住客",item:"雷劫券还在客人手中",clue:"券背盖着天门守将的私印。"},
+    {debt:"七十年",guest:"留下守夜，抵余下房钱",item:"林砚收下一张雷劫券",clue:"券背的守将私印，守夜人认得吗？",ending:"林砚把券压在砚台下。“三十年房钱，剩下七十年，您替我守夜。”那人刚要点头，门外排队的客人齐齐往后退了一步。",next:"第一夜",body:["子时刚过，新来的守夜人敲了三下柜台。","“掌柜的，那七十年，我怕是还不清了。”","砚台底下，那枚天门守将的私印正一点点亮起来。门外的人一齐喊了声：“将军。”"]},
+    {debt:"一百年",guest:"取回券，没能抵账",item:"林砚手里没有雷劫券",clue:"客人指腹留下半个“门”字，朱印未干。",ending:"林砚把券翻了个面。“天门三百年没开过。守将的私印，你从哪儿弄的？”客人伸手来取，那枚朱印还没干，在他指腹上留下了半个‘门’字。",next:"半扇门",body:["林砚没再讨那一百年的房钱。他在柜台上铺了张白纸，请客人按个手印。","半个“门”字落了下来。","纸背传来一声轻响。有人从另一头，叩了叩门。"]}
+  ];
+  const branch = branches[choice];
+  const current = scene===4 ? {title:branch.next,body:branch.body} : drafts[scene];
+  const notes = [["尚欠房钱",branch.debt],["化神大能",branch.guest],["物件去向",branch.item],["未解伏笔",branch.clue]];
+  const passage = useRef(null);
+  const turnPage = (next) => {
+    setScene(next);
+    if (passage.current) {
+      passage.current.focus({preventScroll:true});
+      passage.current.scrollIntoView({block:"start",behavior:"instant"});
+    }
+  };
+  const reset = () => { setChoice(0);turnPage(3); };
+  const labels = ["收下，让他守夜","退回，追问来历"];
+  return (
+    <div className="not-prose bnl-draft">
+      <style>{`
+        .bnl-draft{margin-top:30px;color:inherit}
+        .bnl-draft .bnl-steps{display:flex;align-items:center;flex-wrap:wrap;gap:2px 24px;margin-bottom:13px}
+        .bnl-draft .bnl-steps button{color:var(--quiet);font-size:15px;min-height:44px;border-bottom:2px solid transparent}
+        .bnl-draft .bnl-steps button[aria-pressed=true]{border-color:var(--red);color:var(--red);font-weight:700}
+        .bnl-draft .bnl-steps button:not(:disabled):hover{color:var(--red)}
+        .bnl-draft .bnl-steps button:disabled{opacity:.55;cursor:not-allowed}
+        .bnl-draft .bnl-spread{display:grid;grid-template-columns:1.55fr 1fr;background:var(--page);box-shadow:0 18px 42px -22px var(--shade);border-radius:3px 10px 10px 3px;overflow:hidden}
+        .bnl-spread article,.bnl-spread aside{padding:clamp(26px,3.5vw,50px)}
+        .bnl-spread aside{background:var(--faint);border-inline-start:1px solid var(--line)}
+        .bnl-draft .bnl-title{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+        .bnl-draft .bnl-title h3{font-size:clamp(22px,2.3vw,30px)}
+        .bnl-draft .bnl-stamp{display:inline-block;flex:none;padding:5px 6px;border:1px solid currentColor;color:var(--red);font:700 15px/1.1 var(--song);letter-spacing:.08em;transform:rotate(-4deg);border-radius:4px}
+        .bnl-draft .bnl-passage p{font:500 clamp(17px,1.4vw,19px)/1.95 var(--song);margin-top:7px;letter-spacing:.012em}
+        .bnl-draft .bnl-passage .bnl-new{color:var(--red);margin-top:12px;animation:page-bnl-ink .2s ease-out}
+        @keyframes page-bnl-ink{from{opacity:.4;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+        .bnl-draft .bnl-choose{margin-top:22px;display:flex;flex-wrap:wrap;gap:10px}
+        .bnl-draft .bnl-choose button,.bnl-draft .bnl-advance{padding:10px 16px;border:1px solid var(--red);border-radius:5px;font-size:15px;min-height:44px;color:var(--red);font-weight:600}
+        .bnl-draft .bnl-choose button:hover,.bnl-draft .bnl-advance:hover{text-decoration:underline;text-underline-offset:4px}
+        .bnl-draft .bnl-choose button[aria-pressed=true],.bnl-draft .bnl-advance{background:var(--red);color:var(--on-red)}
+        .bnl-draft .bnl-advance{margin-top:20px}
+        .bnl-draft .bnl-asidehead{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-bottom:18px}
+        .bnl-draft .bnl-asidehead button{font-size:14px;text-decoration:underline;text-underline-offset:5px;color:var(--red);min-height:36px}
+        .bnl-draft dl>div{display:grid;grid-template-columns:5em 1fr;align-items:baseline;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+        .bnl-draft dt{font-size:14px;color:var(--quiet)}.bnl-draft dd{font-size:16px;line-height:1.7}
+        .bnl-draft dd strong{font-family:var(--song);font-size:23px;color:var(--red)}
+        .bnl-draft .bnl-note{font-size:15px;color:var(--quiet);margin-top:18px}
+        .bnl-draft .bnl-pencil{font:500 18px/2 var(--song)}
+        @media(max-width:860px){.bnl-draft .bnl-spread{grid-template-columns:1fr}.bnl-spread aside{border-inline-start:0;border-top:1px solid var(--line)}.bnl-draft .bnl-steps{gap:2px 16px}.bnl-draft .bnl-steps button{font-size:14px}}
+        @media(max-width:550px){.bnl-spread article,.bnl-spread aside{padding:22px 18px}.bnl-draft .bnl-steps{gap:2px 14px}.bnl-draft .bnl-choose{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr))}.bnl-draft .bnl-choose button{font-size:14px;padding:9px 5px}.bnl-draft .bnl-stamp{font-size:13px}.bnl-draft .bnl-title{gap:8px}}
+      `}</style>
+      <div className="bnl-steps" role="group" aria-label="查看这本书的创作过程">{steps.map((s,i) => <button type="button" key={s} disabled={i===4 && !choice} aria-pressed={scene===i} onClick={() => setScene(i)}>{s}</button>)}</div>
+      <div className="bnl-spread">
+        <article>
+          <div className="bnl-passage" ref={passage} tabIndex={-1} style={{scrollMarginTop:"13rem"}} aria-live="polite" aria-atomic="true">
+            <div className="bnl-title"><h3>{current.title}</h3><span className="bnl-stamp">{scene<3 ? "手记" : steps[scene]}</span></div>
+            {current.body.map((p,i) => <p key={i}>{p}</p>)}
+            {scene===3 && choice!==0 && <p key={choice} className="bnl-new">{branch.ending}</p>}
+          </div>
+          {scene===3 ? <div role="group" aria-label="这张雷劫券，你收不收？" className="bnl-choose">{labels.map((text,i) => <button key={text} type="button" aria-pressed={choice===i+1} onClick={() => setChoice(i+1)}>{text}</button>)}</div> : <button className="bnl-advance" type="button" onClick={() => turnPage(scene===4 ? 3 : scene+1)}>{scene===4 ? "回第三章，换个走向" : "接着看"+steps[scene+1]}</button>}
+        </article>
+        <aside>
+          {scene<3 ? <div><div className="bnl-asidehead"><h3>写作思路</h3></div><p className="bnl-pencil">{current.note}</p></div> : <div>
+            <div className="bnl-asidehead"><h3>客栈账簿</h3>{choice!==0 && <button type="button" onClick={reset}>重选分支</button>}</div>
+            <dl aria-live="polite" aria-atomic="true">{notes.map(([key,value],i) => <div key={key}><dt>{key}</dt><dd>{i===0 ? <strong>{value}</strong> : value}</dd></div>)}</dl>
+            {scene===3 && (choice ? <button type="button" className="bnl-advance" onClick={() => turnPage(4)}>读第四章《{branch.next}》</button> : <p className="bnl-note">收下还是退回？选定后，账簿会跟着改，第四章也有了不同的开头。</p>)}
+            {scene===4 && <p className="bnl-note">这是第三章结束时留下的记录。对照正文，看看哪笔账、哪枚印又出现了。</p>}
+          </div>}
+        </aside>
+      </div>
+    </div>
+  );
+};
