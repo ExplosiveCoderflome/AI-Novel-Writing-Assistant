@@ -79,7 +79,11 @@ test("projection uses the saved plan version and the book source route", async (
   assert.equal(view.mode, "running");
   assert.deepEqual(view.progress, { done: 1, total: 4, source: "artifact_ledger" });
   assert.equal(view.sourceRoute, "/lab/director/novel-1");
-  assert.deepEqual(view.debts, { count: 1, chapterOrders: [2] });
+  assert.deepEqual(view.debts, {
+    count: 1,
+    chapterOrders: [2],
+    items: [{ chapterOrder: 2, code: "local_gap" }],
+  });
   assert.equal("contract" in view, false);
 });
 

@@ -29,7 +29,7 @@ export type CharacterGenerateConstraints = z.infer<typeof characterGenerateConst
 
 export interface CharacterGenerateInput {
   description: string;
-  category: string;
+  category?: string;
   genre?: string;
   provider?: LLMProvider;
   model?: string;
@@ -100,8 +100,8 @@ function normalizeConstraints(input: CharacterGenerateConstraints | undefined): 
   return Object.values(normalized).some(Boolean) ? normalized : null;
 }
 
-function assertConstraintConsistency(category: string, constraints: CharacterGenerateConstraints | null): void {
-  if (!constraints?.storyFunction) {
+function assertConstraintConsistency(category: string | undefined, constraints: CharacterGenerateConstraints | null): void {
+  if (!constraints?.storyFunction || !category?.trim()) {
     return;
   }
   const normalizedCategory = category.trim();
@@ -191,7 +191,7 @@ function buildFallbackSkeleton(input: CharacterGenerateInput, constraints: Chara
   const growthStart = constraints?.growthStage ?? "start";
   return {
     nameSuggestion: description.slice(0, 12) || "Unnamed Character",
-    role: constraints?.storyFunction || input.category.trim(),
+    role: constraints?.storyFunction || input.category?.trim() || "配角",
     corePersona: constraints?.toneStyle || "rational and restrained with hidden emotional tension",
     surfaceTemperament: constraints?.toneStyle || "calm on the surface, intense underneath",
     coreDrive: constraints?.internalNeed || "needs recognition and emotional safety",
@@ -241,7 +241,7 @@ function buildFallbackFinalPayload(
   constraints: CharacterGenerateConstraints | null,
   skeleton: Record<string, unknown>,
 ): FinalCharacterPayload {
-  const role = constraints?.storyFunction || toTrimmedText(skeleton.role) || input.category.trim();
+  const role = constraints?.storyFunction || toTrimmedText(skeleton.role) || input.category?.trim() || "配角";
   const behaviorPatterns = toStringList(skeleton.behaviorPatterns, 4);
   const triggerPoints = toStringList(skeleton.triggerPoints, 3);
   const relationHooks = toStringList(skeleton.relationshipNetwork, 3);
@@ -310,7 +310,7 @@ function buildFallbackFinalPayload(
     interests: interests || "maintains stability through repeated daily rituals",
     keyEvents: keyEvents.join("; ") || "trigger event; breakthrough event; resolution event",
     tags: Array.from(tagSet).slice(0, 10).join(","),
-    category: input.category.trim(),
+    category: input.category?.trim() || constraints?.storyFunction || role,
   };
 }
 
@@ -318,10 +318,12 @@ function mergeFinalPayload(
   generated: Record<string, unknown> | null,
   fallback: FinalCharacterPayload,
   constraints: CharacterGenerateConstraints | null,
+  explicitCategory?: string,
 ): FinalCharacterPayload {
+  const resolvedRole = constraints?.storyFunction || toTrimmedText(generated?.role) || fallback.role;
   const merged: FinalCharacterPayload = {
     name: toTrimmedText(generated?.name) || fallback.name,
-    role: constraints?.storyFunction || toTrimmedText(generated?.role) || fallback.role,
+    role: resolvedRole,
     personality: toTrimmedText(generated?.personality) || fallback.personality,
     background: toTrimmedText(generated?.background) || fallback.background,
     development: toTrimmedText(generated?.development) || fallback.development,
@@ -330,7 +332,7 @@ function mergeFinalPayload(
     interests: toTrimmedText(generated?.interests) || fallback.interests,
     keyEvents: toTrimmedText(generated?.keyEvents) || fallback.keyEvents,
     tags: toTrimmedText(generated?.tags) || fallback.tags,
-    category: fallback.category,
+    category: explicitCategory?.trim() || constraints?.storyFunction || resolvedRole,
   };
   return merged;
 }
@@ -357,9 +359,10 @@ export async function generateBaseCharacterFromAI(input: CharacterGenerateInput)
   const temperature = 0.6;
 
   const constraintsText = buildConstraintsText(constraints);
+  const promptCategory = input.category?.trim() || constraints?.storyFunction || "待模型根据描述确定";
   const stageOne = await invokeJsonWithRetry(provider, model, temperature, {
     description: input.description,
-    category: input.category,
+    category: promptCategory,
     genre: input.genre ?? "general",
     constraintsText,
     referenceContext,
@@ -387,7 +390,7 @@ export async function generateBaseCharacterFromAI(input: CharacterGenerateInput)
   }
 
   const fallbackPayload = buildFallbackFinalPayload(input, constraints, skeleton);
-  const finalPayload = mergeFinalPayload(stageTwo.parsed, fallbackPayload, constraints);
+  const finalPayload = mergeFinalPayload(stageTwo.parsed, fallbackPayload, constraints, input.category);
   const outputAnomaly = !stageOne.parsed || !stageTwo.parsed;
 
   if (outputAnomaly) {

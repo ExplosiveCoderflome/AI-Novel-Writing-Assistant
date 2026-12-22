@@ -257,7 +257,11 @@ export interface DashboardView {
   replanTarget?: {chapterId: string; chapterOrder: number; planId: string | null; routeSaved: boolean};
   workspaceActivity?: import("@ai-novel/shared/types/director/generation").DirectorWorkspaceActivity;
   progress: { done: number; total: number; source: "artifact_ledger" };
-  debts: { count: number; chapterOrders: number[] };
+  debts: {
+    count: number;
+    chapterOrders: number[];
+    items?: Array<{ chapterOrder: number; code: string }>;
+  };
   availableActions: DirectorAction[];
   sourceRoute: string;
   sourceTrace: {

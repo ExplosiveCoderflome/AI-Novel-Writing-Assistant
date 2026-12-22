@@ -38,7 +38,7 @@ const updateBaseCharacterSchema = baseCharacterSchema.partial();
 
 const generateSchema = z.object({
   description: z.string().trim().min(1),
-  category: z.string().trim().min(1),
+  category: z.string().trim().min(1).optional(),
   genre: z.string().trim().optional(),
   provider: llmProviderSchema.optional(),
   model: z.string().optional(),

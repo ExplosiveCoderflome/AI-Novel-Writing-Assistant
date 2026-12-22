@@ -516,7 +516,13 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
                 proseApproval={reviewType === "chapter_task_sheet" && book?.planning?.activeVersionId && book.chapterReviewFingerprint
                   ? {planVersionId:book.planning.activeVersionId, approveForProse:book.chapterReviewFingerprint} : undefined}
                 batchProseApproval={batchProseApproval}
-                renderPlanEditor={renderReviewEditor}/>
+                renderPlanEditor={renderReviewEditor}
+                onSelectChapterOrder={preview || !book ? undefined : (chapterOrder) => {
+                  const target = book.chapters.find((chapter) => chapter.order === chapterOrder);
+                  if (target) {
+                    setParams({ chapterId: target.id });
+                  }
+                }}/>
               : <p className="py-4 text-sm text-muted-foreground">{summaryQuery.isLoading || detailQuery.isLoading ? uiI18n.t("loadingDirectorInfo", {ns: "directorNext"}) : uiI18n.t("selectCreationScope", {ns: "directorNext"})}</p>}
           {!error && !view ? startForm?.(null):null}
         </aside> : null}/>

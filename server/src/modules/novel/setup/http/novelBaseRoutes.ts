@@ -78,7 +78,8 @@ const createNovelSchema = z.object({
   commercialTags: z.array(z.string().trim().min(1).max(20)).max(6).optional(),
   genreId: z.string().trim().optional(),
   primaryStoryModeId: z.string().trim().optional(),
-  secondaryStoryModeId: z.string().trim().optional(),
+  secondaryStoryModeId: z.string().trim().nullable().optional(),
+  powerSystemPreference: z.enum(["ai_recommend", "none", "soft", "ranked"]).optional(),
   worldId: z.string().trim().optional(),
   writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   writingMode: z.enum(["original", "continuation"]).optional(),
@@ -228,12 +229,15 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
 
   router.post("/", validate({ body: createNovelSchema }), async (req, res, next) => {
     try {
-      const {manualWorkflowTaskId, ...createInput} = createNovelSchema.parse(req.body);
+      const {manualWorkflowTaskId, powerSystemPreference, ...createInput} = createNovelSchema.parse(req.body);
       const directorVersion = createInput.narrativeForm === "short_story" ? undefined
         : createInput.directorVersion ?? (directorV2Available() ? "v2" : "v1");
       if (directorVersion === "v2" && !directorV2Available()) throw new AppError("导演 V2 未启用，请选择导演 V1。", 409, { uiMessage: { key: "serviceErrors:directorV2IsDisabledSelectDirectorV1" } });
       const resolveInput = async () => {
-        const foundation = await novelCreateResourceRecommendationService.resolveRequired(createInput);
+        const foundation = await novelCreateResourceRecommendationService.resolveRequired({
+          ...createInput,
+          powerSystemPreference,
+        });
         return {...createInput, directorVersion, genreId: foundation.genreId,
           primaryStoryModeId: foundation.primaryStoryModeId, secondaryStoryModeId: foundation.secondaryStoryModeId};
       };

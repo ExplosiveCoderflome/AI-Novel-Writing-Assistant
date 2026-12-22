@@ -41,7 +41,6 @@ export function CharacterCreateDialog({ onCreated }: CharacterCreateDialogProps)
     personality: "",
     background: "",
     development: "",
-    category: "主角",
   });
   const [aiDescription, setAIDescription] = useState("");
   const [constraints, setConstraints] = useState<CharacterGenerateConstraints>(createDefaultConstraints());
@@ -58,15 +57,19 @@ export function CharacterCreateDialog({ onCreated }: CharacterCreateDialogProps)
   });
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      createBaseCharacter({
+    mutationFn: () => {
+      const normalizedRole = form.role.trim() || "主角";
+      return createBaseCharacter({
         ...form,
+        role: normalizedRole,
+        category: normalizedRole,
         tags: "",
         appearance: "",
         weaknesses: "",
         interests: "",
         keyEvents: "",
-      }),
+      });
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.baseCharacters.all });
       onCreated?.();
@@ -78,7 +81,7 @@ export function CharacterCreateDialog({ onCreated }: CharacterCreateDialogProps)
     mutationFn: () =>
       generateBaseCharacter({
         description: aiDescription,
-        category: constraints.storyFunction ?? form.category,
+        ...(constraints.storyFunction ? { category: constraints.storyFunction } : {}),
         knowledgeDocumentIds: selectedKnowledgeDocumentIds.length > 0 ? selectedKnowledgeDocumentIds : undefined,
         bookAnalysisIds: selectedBookAnalysisIds.length > 0 ? selectedBookAnalysisIds : undefined,
         constraints: Object.values(constraints).some(Boolean) ? constraints : undefined,

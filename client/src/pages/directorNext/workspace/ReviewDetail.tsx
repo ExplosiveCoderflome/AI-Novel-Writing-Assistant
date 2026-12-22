@@ -1,6 +1,10 @@
 import { useState, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronRight } from "lucide-react";
 import { parseChapterScenePlan } from "@ai-novel/shared/types/chapterLengthControl";
+import { getBaseCharacterList } from "@/api/character";
+import { importBaseCharacterToNovel } from "@/api/novel/characters";
+import { queryKeys } from "@/api/queryKeys";
 import { formatNumber, i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
 import { Button } from "@/components/ui/button";
@@ -42,7 +46,7 @@ function Scenes({
   targetWordCount?: number | null;
 }) {
   useUiTranslation("directorNext");
-  const [expandAllDetails, setExpandAllDetails] = useState(false);
+  const [openSceneKeys, setOpenSceneKeys] = useState<Record<string, boolean>>({});
   const plan = parseChapterScenePlan(value, { targetWordCount });
   if (!plan) {
     return <Field label={uiI18n.t("sceneArrangement", { ns: "directorNext" })} value={value} />;
@@ -59,7 +63,11 @@ function Scenes({
     ].filter((item) => Boolean(item.value?.trim()));
     return items;
   });
-  const hasAnyExtraDetails = sceneExtraGroups.some((items) => items.length > 0);
+  const extraSceneKeys = plan.scenes
+    .filter((_, index) => (sceneExtraGroups[index]?.length ?? 0) > 0)
+    .map((scene) => scene.key);
+  const hasAnyExtraDetails = extraSceneKeys.length > 0;
+  const allDetailsOpen = hasAnyExtraDetails && extraSceneKeys.every((key) => Boolean(openSceneKeys[key]));
 
   return (
     <section className="space-y-3 pt-2">
@@ -70,10 +78,17 @@ function Scenes({
         {hasAnyExtraDetails ? (
           <button
             type="button"
-            onClick={() => setExpandAllDetails((prev) => !prev)}
+            onClick={() => {
+              const nextOpen = !allDetailsOpen;
+              const nextState: Record<string, boolean> = {};
+              for (const key of extraSceneKeys) {
+                nextState[key] = nextOpen;
+              }
+              setOpenSceneKeys(nextState);
+            }}
             className="rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {uiI18n.t(expandAllDetails ? "reviewCollapseAllScenes" : "reviewExpandAllScenes", { ns: "directorNext" })}
+            {uiI18n.t(allDetailsOpen ? "reviewCollapseAllScenes" : "reviewExpandAllScenes", { ns: "directorNext" })}
           </button>
         ) : null}
       </div>
@@ -151,8 +166,11 @@ function Scenes({
 
               {extraItems.length > 0 ? (
                 <details
-                  key={`${scene.key}-${expandAllDetails ? "open" : "closed"}`}
-                  open={expandAllDetails}
+                  open={Boolean(openSceneKeys[scene.key])}
+                  onToggle={(event) => {
+                    const isOpen = event.currentTarget.open;
+                    setOpenSceneKeys((prev) => (prev[scene.key] === isOpen ? prev : { ...prev, [scene.key]: isOpen }));
+                  }}
                   className="group/scene mt-auto border-t border-border/35 pt-2.5"
                 >
                   <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
@@ -187,7 +205,8 @@ function Scenes({
 
 function ChapterTaskReviewBlock({
   heading,
-  defaultOpen,
+  open,
+  onToggle,
   purpose,
   summary,
   exclusiveEvent,
@@ -199,7 +218,8 @@ function ChapterTaskReviewBlock({
   styleContract,
 }: {
   heading: ReactNode;
-  defaultOpen: boolean;
+  open: boolean;
+  onToggle: (nextOpen: boolean) => void;
   purpose?: string | null;
   summary?: string | null;
   exclusiveEvent?: string | null;
@@ -218,7 +238,16 @@ function ChapterTaskReviewBlock({
   const hasRightRail = avoidItems.length > 0 || Boolean(styleContract?.trim());
 
   return (
-    <details open={defaultOpen} className="group border-t border-border/45 py-4 first:border-t-0 first:pt-1">
+    <details
+      open={open}
+      onToggle={(event) => {
+        const nextOpen = event.currentTarget.open;
+        if (nextOpen !== open) {
+          onToggle(nextOpen);
+        }
+      }}
+      className="group border-t border-border/45 py-4 first:border-t-0 first:pt-1"
+    >
       <summary className="flex -mx-2 cursor-pointer list-none flex-wrap items-center gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight
           aria-hidden="true"
@@ -324,6 +353,92 @@ function ChapterTaskReviewBlock({
   );
 }
 
+function BaseCharacterImportStrip({ book }: { book: WorkspaceBook }) {
+  useUiTranslation("directorNext");
+  const queryClient = useQueryClient();
+  const [importingId, setImportingId] = useState<string | null>(null);
+  const baseCharactersQuery = useQuery({
+    queryKey: queryKeys.baseCharacters.all,
+    queryFn: () => getBaseCharacterList(),
+  });
+  const baseCharacters = baseCharactersQuery.data?.data ?? [];
+  const importMutation = useMutation({
+    mutationFn: async (baseCharacterId: string) => {
+      setImportingId(baseCharacterId);
+      return importBaseCharacterToNovel(book.novel.id, { baseCharacterId, mode: "prototype", overrides: {} });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", book.novel.id] });
+    },
+    onSettled: () => {
+      setImportingId(null);
+    },
+  });
+
+  if (baseCharactersQuery.isLoading || baseCharacters.length === 0) {
+    return null;
+  }
+  const existingNames = new Set(book.materials.characters.map((person) => person.name.trim()));
+
+  return (
+    <section className="mt-5 space-y-3 border-t border-border/45 pt-5">
+      <div>
+        <h3 className="text-sm font-semibold text-foreground">
+          {uiI18n.t("importBaseCharacterSectionTitle", { ns: "directorNext" })}
+        </h3>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          {uiI18n.t("importBaseCharacterSectionHint", { ns: "directorNext" })}
+        </p>
+      </div>
+      <div className="grid grid-cols-1 gap-2.5 [@container_(min-width:52rem)]:grid-cols-2">
+        {baseCharacters.map((item) => {
+          const alreadyInBook = existingNames.has(item.name.trim());
+          const isImporting = importingId === item.id && importMutation.isPending;
+          return (
+            <div key={item.id} className="flex items-start justify-between gap-3 rounded-xl bg-muted/20 p-3.5">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium text-foreground">{item.name}</span>
+                  {item.role ? (
+                    <span className="rounded-full bg-background/80 px-2 py-0.5 text-[11px] text-muted-foreground">
+                      {item.role}
+                    </span>
+                  ) : null}
+                </div>
+                {item.personality ? (
+                  <p className="line-clamp-2 text-xs leading-5 text-muted-foreground">{item.personality}</p>
+                ) : null}
+              </div>
+              {alreadyInBook ? (
+                <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
+                  {uiI18n.t("baseCharacterAlreadyInBook", { ns: "directorNext" })}
+                </span>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={importMutation.isPending}
+                  onClick={() => importMutation.mutate(item.id)}
+                >
+                  {isImporting
+                    ? uiI18n.t("importingBaseCharacter", { ns: "directorNext" })
+                    : uiI18n.t("importBaseCharacterAction", { ns: "directorNext" })}
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {importMutation.isError ? (
+        <p role="alert" className="text-xs text-destructive">
+          {importMutation.error instanceof Error ? importMutation.error.message : String(importMutation.error)}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export function ReviewDetail({
   book,
   review,
@@ -345,6 +460,13 @@ export function ReviewDetail({
 }) {
   useUiTranslation("directorNext");
   const reviewPlans = review.plans ?? (review.plan ? [review.plan] : []);
+  const reviewChapterBlockIds = [
+    ...reviewPlans.map((chapter) => chapter.id),
+    ...(review.executions ?? []).map((execution) => execution.id),
+  ];
+  const [collapsedChapterIds, setCollapsedChapterIds] = useState<Record<string, boolean>>({});
+  const allChaptersOpen = reviewChapterBlockIds.length > 0
+    && reviewChapterBlockIds.every((id) => !collapsedChapterIds[id]);
   const latest = onOpenChapter && !review.chapters?.length
     ? book.chapters.filter(readableChapter).sort((a, b) => b.order - a.order)[0]
     : undefined;
@@ -364,11 +486,33 @@ export function ReviewDetail({
       </p>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-semibold">{localizeMessage(review.labelUiMessage, review.label)}</h2>
-        {latest ? (
-          <Button size="sm" variant="outline" onClick={() => onOpenChapter?.(latest.id)}>
-            <UiText namespace="directorNext" messageKey="assetsReadTheLatestManuscriptChapter" values={{ order: latest.order }} />
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {reviewChapterBlockIds.length > 1 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                if (allChaptersOpen) {
+                  const next: Record<string, boolean> = {};
+                  for (const id of reviewChapterBlockIds) {
+                    next[id] = true;
+                  }
+                  setCollapsedChapterIds(next);
+                } else {
+                  setCollapsedChapterIds({});
+                }
+              }}
+            >
+              {uiI18n.t(allChaptersOpen ? "reviewCollapseAllChapters" : "reviewExpandAllChapters", { ns: "directorNext" })}
+            </Button>
+          ) : null}
+          {latest ? (
+            <Button size="sm" variant="outline" onClick={() => onOpenChapter?.(latest.id)}>
+              <UiText namespace="directorNext" messageKey="assetsReadTheLatestManuscriptChapter" values={{ order: latest.order }} />
+            </Button>
+          ) : null}
+        </div>
         {review.chapters?.length ? (
           <div className="flex flex-wrap items-center gap-2">
             {onOpenStageSummary ? (
@@ -425,10 +569,11 @@ export function ReviewDetail({
         <>
           <OutlinePreparationReview book={book} review={review} />
 
-          {reviewPlans.map((chapter, index) => (
+          {reviewPlans.map((chapter) => (
             <ChapterTaskReviewBlock
               key={chapter.id}
-              defaultOpen={index === 0}
+              open={!collapsedChapterIds[chapter.id]}
+              onToggle={(nextOpen) => setCollapsedChapterIds((prev) => ({ ...prev, [chapter.id]: !nextOpen }))}
               heading={
                 <UiText
                   namespace="directorNext"
@@ -448,10 +593,11 @@ export function ReviewDetail({
             />
           ))}
 
-          {review.executions?.map((execution, index) => (
+          {review.executions?.map((execution) => (
             <ChapterTaskReviewBlock
               key={execution.id}
-              defaultOpen={index === 0}
+              open={!collapsedChapterIds[execution.id]}
+              onToggle={(nextOpen) => setCollapsedChapterIds((prev) => ({ ...prev, [execution.id]: !nextOpen }))}
               heading={
                 <UiText
                   namespace="directorNext"
@@ -467,23 +613,26 @@ export function ReviewDetail({
           ))}
 
           {review.type === "character_cast" ? (
-            <div className="grid grid-cols-1 gap-3 [@container_(min-width:52rem)]:grid-cols-2">
-              {book.materials.characters.map((person) => (
-                <section key={person.id} className="rounded-xl bg-muted/25 p-4">
-                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="text-base font-semibold text-foreground">{person.name}</h3>
-                    {person.role ? (
-                      <span className="rounded-full bg-background/80 px-2.5 py-0.5 text-xs text-muted-foreground">
-                        {person.role}
-                      </span>
-                    ) : null}
-                  </div>
-                  <Field label={uiI18n.t("personalityTraits", { ns: "directorNext" })} value={person.personality} />
-                  <Field label={uiI18n.t("storyFunctionLabel", { ns: "directorNext" })} value={person.storyFunction} />
-                  <Field label={uiI18n.t("actionGoals", { ns: "directorNext" })} value={person.currentGoal} />
-                </section>
-              ))}
-            </div>
+            <>
+              <div className="grid grid-cols-1 gap-3 [@container_(min-width:52rem)]:grid-cols-2">
+                {book.materials.characters.map((person) => (
+                  <section key={person.id} className="rounded-xl bg-muted/25 p-4">
+                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                      <h3 className="text-base font-semibold text-foreground">{person.name}</h3>
+                      {person.role ? (
+                        <span className="rounded-full bg-background/80 px-2.5 py-0.5 text-xs text-muted-foreground">
+                          {person.role}
+                        </span>
+                      ) : null}
+                    </div>
+                    <Field label={uiI18n.t("personalityTraits", { ns: "directorNext" })} value={person.personality} />
+                    <Field label={uiI18n.t("storyFunctionLabel", { ns: "directorNext" })} value={person.storyFunction} />
+                    <Field label={uiI18n.t("actionGoals", { ns: "directorNext" })} value={person.currentGoal} />
+                  </section>
+                ))}
+              </div>
+              <BaseCharacterImportStrip book={book} />
+            </>
           ) : null}
 
           {review.type === "volume_strategy" ? (
