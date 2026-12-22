@@ -18,6 +18,8 @@ const {
   hasBookContractPayoffChanges,
   resolveBookContractPayoffWindow,
 } = require("../dist/services/payoff/sources/bookContractPayoffSources.js");
+const { PayoffLedgerSyncService } = require("../dist/services/payoff/PayoffLedgerSyncService.js");
+const { prisma } = require("../dist/db/prisma.js");
 
 function createLedgerItem(overrides = {}) {
   return {
@@ -442,4 +444,29 @@ test("deterministic overdue projection flags past-window pending items and popul
     6,
   );
   assert.equal(paidOff.currentStatus, "paid_off");
+
+  // Past-window pending_payoff item must NOT be double-counted into pending/urgent AND overdue
+  const classified = classifyPayoffLedgerItems([pastWindowPending], 6);
+  assert.equal(classified.overdueItems.length, 1);
+  assert.equal(classified.pendingItems.length, 0);
+  assert.equal(classified.urgentItems.length, 0);
+  const syntheticIssues = buildSyntheticPayoffIssues([pastWindowPending], 6);
+  assert.equal(syntheticIssues.length, 1);
+  assert.equal(syntheticIssues[0].code, "payoff_overdue");
+});
+
+test("PayoffLedgerSyncService resolves chapter order from latest written chapter, not empty planned shells", async () => {
+  const originalFindMany = prisma.chapter.findMany;
+  prisma.chapter.findMany = async () => [
+    { order: 10, content: "   " },
+    { order: 2, content: "第二章正文内容" },
+    { order: 1, content: "第一章正文内容" },
+  ];
+  try {
+    const service = new PayoffLedgerSyncService();
+    const resolvedOrder = await service.getResolvedChapterOrder("novel-1", {});
+    assert.equal(resolvedOrder, 2);
+  } finally {
+    prisma.chapter.findMany = originalFindMany;
+  }
 });

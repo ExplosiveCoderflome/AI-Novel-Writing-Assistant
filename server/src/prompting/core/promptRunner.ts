@@ -336,6 +336,34 @@ function recordPromptFailure(input: {
   });
 }
 
+const STREAM_CLEANUP_TIMEOUT_MS = 50;
+
+async function closeStreamIteratorBounded(
+  iterator: AsyncIterator<unknown> | null | undefined,
+  timeoutMs = STREAM_CLEANUP_TIMEOUT_MS,
+): Promise<void> {
+  if (!iterator || typeof iterator.return !== "function") {
+    return;
+  }
+  const returnPromise = Promise.resolve()
+    .then(() => iterator.return!())
+    .catch(() => undefined);
+  let timer: NodeJS.Timeout | null = null;
+  try {
+    await Promise.race([
+      returnPromise,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 function captureStreamOutput(
   rawStream: AsyncIterable<BaseMessageChunk>,
   onChunk?: (content: string) => void,
@@ -351,6 +379,7 @@ function captureStreamOutput(
   let rejectText!: (reason?: unknown) => void;
   let resolveUsage!: (value: LlmTokenUsageSnapshot | null) => void;
   let rejectUsage!: (reason?: unknown) => void;
+  let settled = false;
   const completedText = new Promise<string>((resolve, reject) => {
     resolveText = resolve;
     rejectText = reject;
@@ -359,6 +388,23 @@ function captureStreamOutput(
     resolveUsage = resolve;
     rejectUsage = reject;
   });
+  // Attach quiet rejection observers so callers catching stream errors without
+  // awaiting completedText/completedUsage never trigger unhandledRejection.
+  completedText.catch(() => undefined);
+  completedUsage.catch(() => undefined);
+
+  const settleSuccess = (text: string, usage: LlmTokenUsageSnapshot | null) => {
+    if (settled) return;
+    settled = true;
+    resolveText(text);
+    resolveUsage(usage);
+  };
+  const settleFailure = (error: unknown) => {
+    if (settled) return;
+    settled = true;
+    rejectText(error);
+    rejectUsage(error);
+  };
 
   const stream = {
     async *[Symbol.asyncIterator]() {
@@ -366,12 +412,19 @@ function captureStreamOutput(
       let usage: LlmTokenUsageSnapshot | null = null;
       const reasoningCollector = new ReasoningStreamCollector();
       const iterator = rawStream[Symbol.asyncIterator]();
+      let iteratorClosed = false;
+      const closeOnce = () => {
+        if (iteratorClosed) return Promise.resolve();
+        iteratorClosed = true;
+        return closeStreamIteratorBounded(iterator);
+      };
       try {
         while (true) {
           const step = timeoutGuard
             ? await timeoutGuard.raceWithTimeout(iterator.next())
             : await iterator.next();
           if (step.done) {
+            iteratorClosed = true;
             break;
           }
           timeoutGuard?.touchActivity();
@@ -397,15 +450,25 @@ function captureStreamOutput(
           evidence.reasoningChars += tail.length;
           evidence.contentChars = text.trim().length;
         }
-        resolveText(text);
-        resolveUsage(usage);
+        settleSuccess(text, usage);
       } catch (error) {
-        await iterator.return?.().catch(() => undefined);
-        rejectText(error);
-        rejectUsage(error);
+        timeoutGuard?.dispose();
+        settleFailure(error);
+        await closeOnce();
         throw error;
       } finally {
         timeoutGuard?.dispose();
+        await closeOnce();
+        if (!settled) {
+          const tail = reasoningCollector.flush();
+          onReasoning?.(tail);
+          const text = chunks.join("");
+          if (evidence) {
+            evidence.reasoningChars += tail.length;
+            evidence.contentChars = text.trim().length;
+          }
+          settleSuccess(text, usage);
+        }
       }
     },
   };
@@ -966,9 +1029,7 @@ export async function streamTextPrompt<I>(input: {
     throw error;
   }
 
-  return {
-    stream: captured.stream,
-    complete: captured.completedText.then(async (content) => {
+  const complete = captured.completedText.then(async (content) => {
       liveSession.phase("validating", "正在整理生成结果", LLM_LIVE_SYSTEM_MESSAGES.organizing);
       const output = applyPromptPostValidate({
         asset: input.asset,
@@ -1015,7 +1076,12 @@ export async function streamTextPrompt<I>(input: {
         error,
       });
       throw error;
-    }),
+    });
+  complete.catch(() => undefined);
+
+  return {
+    stream: captured.stream,
+    complete,
     context: prepared.context,
     invocation: prepared.invocation,
     resolvedModel: toPromptStreamModelSummary(resolvedLLM),
@@ -1134,9 +1200,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
     throw error;
   }
 
-  return {
-    stream: captured.stream,
-    complete: captured.completedText.then((rawContent) => liveSession.observe(() => parseScope.run(async () => {
+  const complete = captured.completedText.then((rawContent) => liveSession.observe(() => parseScope.run(async () => {
       liveSession.phase("validating", "正在检查生成结果", LLM_LIVE_SYSTEM_MESSAGES.checking);
       let repairStarted = false;
       const hasContent = Boolean(rawContent.trim());
@@ -1233,7 +1297,12 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
         error,
       });
       throw error;
-    }),
+    });
+  complete.catch(() => undefined);
+
+  return {
+    stream: captured.stream,
+    complete,
     context: prepared.context,
     invocation: prepared.invocation,
     resolvedModel: toPromptStreamModelSummary(resolvedLLM),

@@ -13,6 +13,17 @@ export const LLM_LIVE_SYSTEM_MESSAGES = {
   ready: {key:"liveExecution:presentation.systemReady"},
   failed: {key:"liveExecution:presentation.systemFailed"},
 } as const satisfies Record<string, UiMessage>;
+
+export function createLlmLiveRetryMessage(params: {
+  seconds: number;
+  attempt: number;
+  maxAttempts: number;
+}): UiMessage {
+  return {
+    key: "liveExecution:presentation.systemRetrying",
+    params,
+  };
+}
 export const LLM_LIVE_PHASES = [
   "requesting",
   "streaming",

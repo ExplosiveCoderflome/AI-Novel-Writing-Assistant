@@ -113,23 +113,19 @@ function formatMajorPayoffs(rawPlanJson: string | null | undefined): string {
 export class PayoffLedgerSyncService {
   constructor(private readonly readOutlinePlans = (novelId: string) => readOutlinePayoffPlans(prisma, novelId)) {}
   private async getResolvedChapterOrder(novelId: string, options: PayoffLedgerSyncOptions): Promise<number | null> {
-    if (typeof options.chapterOrder === "number") {
+    if (typeof options.chapterOrder === "number" && Number.isFinite(options.chapterOrder)) {
       return options.chapterOrder;
     }
-    const [sourceChapter, latestChapter] = await Promise.all([
-      options.sourceChapterId
-        ? prisma.chapter.findFirst({
-            where: { id: options.sourceChapterId, novelId },
-            select: { order: true },
-          })
-        : Promise.resolve(null),
-      prisma.chapter.findFirst({
-        where: { novelId },
-        orderBy: { order: "desc" },
+    if (options.sourceChapterId) {
+      const sourceChapter = await prisma.chapter.findFirst({
+        where: { id: options.sourceChapterId, novelId },
         select: { order: true },
-      }),
-    ]);
-    return sourceChapter?.order ?? latestChapter?.order ?? null;
+      });
+      if (sourceChapter) {
+        return sourceChapter.order;
+      }
+    }
+    return this.resolveEffectiveChapterOrderForRead(novelId, null);
   }
 
   private async loadLedgerRows(novelId: string) {
@@ -311,7 +307,7 @@ export class PayoffLedgerSyncService {
     if (typeof explicitChapterOrder === "number" && Number.isFinite(explicitChapterOrder)) {
       return explicitChapterOrder;
     }
-    const latestWrittenChapter = await prisma.chapter.findFirst({
+    const writtenCandidates = await prisma.chapter.findMany({
       where: {
         novelId,
         content: {
@@ -326,10 +322,8 @@ export class PayoffLedgerSyncService {
         content: true,
       },
     });
-    if (latestWrittenChapter?.content?.trim()) {
-      return latestWrittenChapter.order;
-    }
-    return null;
+    const latestWritten = writtenCandidates.find((row) => Boolean(row.content?.trim()));
+    return latestWritten?.order ?? null;
   }
 
   private async syncLedgerOpenConflicts(

@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const {
   normalizeAssessment,
 } = require("../dist/services/novel/runtime/ChapterAcceptanceAssessmentService.js");
+const { projectAcceptance } = require("../dist/modules/production/infrastructure/stages/acceptanceProjection.js");
 const { chapterAcceptanceAssessmentPrompt } = require("../dist/prompting/prompts/novel/chapterAcceptance.prompts.js");
 const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
 
@@ -204,4 +205,40 @@ test("normalizeAssessment enforces hardMaxWordCount and prevents accepted status
 
   assert.equal(withinBudget.status, "accepted");
   assert.equal(withinBudget.blockingIssues.length, 0);
+});
+
+test("reconcileLengthAssessment never downgrades or drops continuity issues containing words like 超过/不足", () => {
+  // Target 2000 -> softMax 2300, hardMax 2600. Actual 2400 is between softMax and hardMax.
+  const assessment = normalizeAssessment(createAssessment({
+    status: "repairable",
+    continuePolicy: "repair_once",
+    repairability: "patchable_obligation_gap",
+    blockingIssues: [{
+      severity: "critical",
+      category: "continuity",
+      code: "magic_daily_limit_conflict",
+      evidence: "前文说法术每天不能超过三次，本章使用了第四次。",
+      fixSuggestion: "修改第四次施法，遵守每日次数限制。",
+    }],
+    repairDirectives: [{
+      mode: "patch",
+      target: "continuity",
+      instruction: "修改第四次施法，遵守前文每日不能超过三次的设定。",
+    }],
+    riskTags: ["magic_daily_limit_conflict"],
+  }), "字".repeat(2400), 2000);
+
+  const continuityIssue = assessment.blockingIssues.find((issue) => issue.code === "magic_daily_limit_conflict");
+  assert.ok(continuityIssue, "critical continuity issue must not be dropped or overwritten");
+  assert.equal(continuityIssue.severity, "critical");
+  assert.equal(assessment.repairDirectives.some((d) => d.instruction.includes("第四次施法")), true);
+  assert.equal(assessment.status, "repairable");
+  assert.equal(assessment.continuePolicy, "repair_once");
+
+  const verdict = projectAcceptance({
+    content: "字".repeat(2400),
+    stage: "accept",
+    assessment,
+  });
+  assert.equal(verdict.replan, "local_window");
 });

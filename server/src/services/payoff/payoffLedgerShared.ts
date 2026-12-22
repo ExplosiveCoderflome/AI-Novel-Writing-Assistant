@@ -390,8 +390,8 @@ export function classifyPayoffLedgerItems(
   // replan before the promised chapter has actually completed.
   const overdueItems = items.filter((item) => isPayoffOverdueAtChapter(item, chapterOrder));
   const pendingItems = items.filter((item) => (
-    isPendingLike(item.currentStatus)
-    || (item.currentStatus === "overdue" && !isPayoffOverdueAtChapter(item, chapterOrder))
+    !isPayoffOverdueAtChapter(item, chapterOrder)
+    && (isPendingLike(item.currentStatus) || item.currentStatus === "overdue")
   ));
   const urgentItems = pendingItems.filter((item) => isUrgent(item, chapterOrder));
   const paidOffItems = items.filter((item) => item.currentStatus === "paid_off");

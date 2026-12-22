@@ -12,6 +12,21 @@ import { repairVerificationSchema, buildRepairReviewChecklist, validateRepairRev
 export { ChapterRepairVerificationError } from "./acceptance";
 import { continuityCheckSchema, validateContinuityReview } from "./acceptance";
 
+export const CHAPTER_UNDER_LENGTH_ISSUE_CODES = [
+  "length_under_soft_min",
+  "length_insufficient",
+  "word_count_insufficient",
+  "word_count_too_short",
+] as const;
+
+export const CHAPTER_OVER_LENGTH_ISSUE_CODES = [
+  "length_over_hard_max",
+  "length_over_soft_max",
+  "length_over_limit",
+  "word_count_over_limit",
+  "word_count_too_long",
+] as const;
+
 export const chapterAcceptanceIssueCategorySchema = z.enum([
   "continuity",
   "character",
@@ -186,6 +201,7 @@ const repairDirectiveModelSchema = z.object({
   mode: z.preprocess(normalizeRepairMode, z.enum(["patch", "rewrite", "manual"])),
   target: z.preprocess(normalizeRepairTarget, z.enum(["continuity", "character", "plot", "ending", "voice"])),
   instruction: z.string().trim().min(1),
+  issueCode: z.string().trim().min(1).optional(),
 });
 
 export const chapterAcceptanceAssessmentSchema = z.object({
@@ -213,9 +229,7 @@ export const chapterAcceptanceAssessmentSchema = z.object({
     currentEvidence: z.string().trim().min(1).max(600).optional(),
     fixSuggestion: z.string().trim().min(1),
   }))).default([]),
-  repairDirectives: z.array(repairDirectiveModelSchema.extend({
-    issueCode: z.literal(ADAPTATION_SOURCE_PROPER_NOUN_LEAK).optional(),
-  })).default([]),
+  repairDirectives: z.array(repairDirectiveModelSchema).default([]),
   missingObligations: z.array(z.preprocess(normalizeMissingObligation, z.object({
     kind: z.preprocess(normalizeMissingObligationKind, z.enum([
       "must_hit_now",
@@ -411,6 +425,7 @@ export const chapterAcceptanceAssessmentPrompt: PromptAsset<
       "叙事层、低风险及禁止自动修文风险只进 observations（最多3条，code/styleRuleId/layer/severity/evidence/reason/fixSuggestion），不安排修文、不重复证据。observations 只记录有原文依据的风险，不写符合规则的表扬，无风险返回 []；鼓励性规则未出现不违规。关闭时 styleReview 为 null。",
       "25. 写法 voice 项必须用 styleRuleId 引用规则目录中的真实 ID；普通写法合同问题用 null。layer 只用于 voice 项且仅取 surface/discourse/narrative；其他 category 不填写 layer/styleRuleId/canAutoRewrite。autoRewrite=false 的规则只记录风险提醒，不安排修文。专项表达问题不能单独升级为整章重写、人工暂停或 plan_misalignment；事实、保密与章节义务冲突仍按对应合同判断。",
       "26. 本书设置与章节硬合同优先于参考写法。人称依据叙述正文而非对话、参考书标签或限知范围；第三人称限知仍是第三人称。禁止在总结中未经核对称其为第一人称。",
+      "27. 字数或篇幅问题必须使用结构化 code（不足用 length_under_soft_min，超出软上限用 length_over_soft_max，超出硬上限用 length_over_hard_max），对应修文指令须填写相同的 issueCode；剧情/连续性/设定冲突绝不使用上述字数 code。",
       ...(input.styleReviewEnabled ? STYLE_DIAGNOSTIC_RULES : []),
       "正文退化检测边界：",
       "角色位置连续性：若上下文携带正文位置来源，逐角色核对最后确认位置与本章实际出场、移动经过、囚禁/伤势及合理时空衔接。视角切换不搬动未出场角色；回忆、梦境、计划和转述不当作当下出场，地点上下级细化不等于瞬移。明确位置冲突使用 continuity 问题并同时引用来源与当前原句，给出保留情节的现有局部修复指令；不能擅自新增逃脱场景或把局部错位升级为全局重规划。位置未知或没有出场本身不构成缺口。",

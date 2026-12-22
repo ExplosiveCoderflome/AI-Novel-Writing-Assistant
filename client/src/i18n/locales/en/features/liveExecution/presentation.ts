@@ -17,6 +17,7 @@ export default {
   "counting": "Counting",
   "notProvided": "Not provided",
   "systemConnecting": "Connecting to the model",
+  "systemRetrying": "Request timed out or disconnected; retrying in {{seconds}}s (attempt {{attempt}}/{{maxAttempts}})",
   "systemReceivingContent": "The model is returning content",
   "systemThinking": "The model is thinking",
   "systemReceivingStructured": "The model is returning a structured result",

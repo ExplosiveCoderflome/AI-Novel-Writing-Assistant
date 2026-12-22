@@ -165,6 +165,27 @@ export function selectContextBlocks(blocks: PromptContextBlock[], policy: Contex
     }
 
     const remaining = Math.max(0, policy.maxTokensBudget - usedTokens);
+    const reservedRemaining = reservedRemainingByGroup.get(block.group) ?? 0;
+
+    if (reservedRemaining > remaining) {
+      if (block.estimatedTokens <= reservedRemaining) {
+        const reservedUsed = Math.max(0, block.estimatedTokens - remaining);
+        reservedRemainingByGroup.set(block.group, Math.max(0, reservedRemaining - reservedUsed));
+        addBlock(block);
+        continue;
+      }
+      const reservedSummary = truncateBlockToReservedBudget(block, reservedRemaining);
+      if (reservedSummary && reservedSummary.estimatedTokens <= reservedRemaining) {
+        if (reservedSummary !== block && !summarizedBlockIds.includes(block.id)) {
+          summarizedBlockIds.push(block.id);
+        }
+        const reservedUsed = Math.max(0, reservedSummary.estimatedTokens - remaining);
+        reservedRemainingByGroup.set(block.group, Math.max(0, reservedRemaining - reservedUsed));
+        addBlock(reservedSummary);
+        continue;
+      }
+    }
+
     const summarized = summarizeContextBlock(block, remaining);
     if (summarized && usedTokens + summarized.estimatedTokens <= policy.maxTokensBudget) {
       if (summarized !== block && !summarizedBlockIds.includes(block.id)) {
@@ -174,7 +195,6 @@ export function selectContextBlocks(blocks: PromptContextBlock[], policy: Contex
       continue;
     }
 
-    const reservedRemaining = reservedRemainingByGroup.get(block.group) ?? 0;
     if (reservedRemaining > 0) {
       if (block.estimatedTokens <= reservedRemaining) {
         reservedRemainingByGroup.set(block.group, reservedRemaining - block.estimatedTokens);

@@ -16,6 +16,8 @@ import { buildChapterReviewContextBlocks } from "../../../prompting/prompts/nove
 import { resolveLengthBudgetContract } from "@ai-novel/shared/types/chapterLengthControl";
 import { resolveTargetWordRange } from "../../../prompting/prompts/novel/chapterLayeredContextShared";
 import {
+  CHAPTER_OVER_LENGTH_ISSUE_CODES,
+  CHAPTER_UNDER_LENGTH_ISSUE_CODES,
   chapterAcceptanceAssessmentPrompt,
   type ChapterAcceptanceAssessmentOutput,
   type ChapterAcceptancePromptInput,
@@ -58,32 +60,18 @@ export interface ChapterAcceptanceAssessmentResult {
 type AcceptanceIssue = ChapterAcceptanceAssessmentOutput["blockingIssues"][number];
 type AcceptanceRepairDirective = ChapterAcceptanceAssessmentOutput["repairDirectives"][number];
 
-const UNDER_LENGTH_MARKERS = [
-  "length_insufficient",
-  "length_under",
-  "under_soft",
-  "too short",
-  "insufficient length",
-  "word count",
-  "正文估算",
-  "目标长度",
+const UNDER_LENGTH_CODE_SET = new Set<string>(CHAPTER_UNDER_LENGTH_ISSUE_CODES);
+const OVER_LENGTH_CODE_SET = new Set<string>(CHAPTER_OVER_LENGTH_ISSUE_CODES);
+const ALL_LENGTH_CODE_SET = new Set<string>([
+  ...CHAPTER_UNDER_LENGTH_ISSUE_CODES,
+  ...CHAPTER_OVER_LENGTH_ISSUE_CODES,
+]);
+const EXPLICIT_LENGTH_DIRECTIVE_TERMS = [
   "字数",
-  "低于",
-  "不足",
-  "过短",
-  "未达",
-];
-
-const OVER_LENGTH_MARKERS = [
-  "length_over",
-  "over_soft",
-  "over_hard",
-  "too long",
-  "exceeds",
-  "超出",
-  "超过",
-  "过长",
-  "冗长",
+  "目标长度",
+  "篇幅",
+  "word count",
+  "target length",
 ];
 
 function categoryToAuditType(category: AcceptanceIssue["category"]): AuditType {
@@ -120,23 +108,31 @@ function countChapterCharacters(content: string): number {
   return content.replace(/\s+/g, "").trim().length;
 }
 
-function includesAnyMarker(text: string, markers: string[]): boolean {
-  const normalized = text.toLowerCase();
-  return markers.some((marker) => normalized.includes(marker));
+function normalizeIssueCode(code: string | null | undefined): string {
+  return String(code ?? "").trim().toLowerCase();
 }
 
 function isUnderLengthIssue(issue: AcceptanceIssue): boolean {
-  const text = [issue.code, issue.evidence, issue.fixSuggestion].join("\n");
-  return includesAnyMarker(text, UNDER_LENGTH_MARKERS) && !includesAnyMarker(text, OVER_LENGTH_MARKERS);
+  return UNDER_LENGTH_CODE_SET.has(normalizeIssueCode(issue.code));
 }
 
 function isOverLengthIssue(issue: AcceptanceIssue): boolean {
-  const text = [issue.code, issue.evidence, issue.fixSuggestion].join("\n");
-  return includesAnyMarker(text, OVER_LENGTH_MARKERS);
+  return OVER_LENGTH_CODE_SET.has(normalizeIssueCode(issue.code));
+}
+
+function isLengthRiskTag(tag: string): boolean {
+  return ALL_LENGTH_CODE_SET.has(normalizeIssueCode(tag));
 }
 
 function isLengthDirective(directive: AcceptanceRepairDirective): boolean {
-  return includesAnyMarker(directive.instruction, [...UNDER_LENGTH_MARKERS, ...OVER_LENGTH_MARKERS]);
+  if (directive.issueCode) {
+    return ALL_LENGTH_CODE_SET.has(normalizeIssueCode(directive.issueCode));
+  }
+  if (directive.target !== "plot") {
+    return false;
+  }
+  const normalized = directive.instruction.toLowerCase();
+  return EXPLICIT_LENGTH_DIRECTIVE_TERMS.some((term) => normalized.includes(term));
 }
 
 function shouldDropLengthIssue(input: {
@@ -177,7 +173,7 @@ function reconcileLengthAssessment(
     ? output.repairDirectives.filter((directive) => !isLengthDirective(directive))
     : [...output.repairDirectives];
   let riskTags = droppedStaleLength
-    ? output.riskTags.filter((tag) => !includesAnyMarker(tag, [...UNDER_LENGTH_MARKERS, ...OVER_LENGTH_MARKERS]))
+    ? output.riskTags.filter((tag) => !isLengthRiskTag(tag))
     : [...output.riskTags];
   let repairability = output.repairability;
   let changed = droppedStaleLength;
@@ -218,6 +214,7 @@ function reconcileLengthAssessment(
           {
             mode: "patch",
             target: "plot",
+            issueCode: "length_over_hard_max",
             instruction: `正文实际约 ${actualWordCount} 字，超出硬上限 ${budget.hardMaxWordCount} 字。请在保留本章必达剧情、关键冲突和章末状态的前提下精简冗余描写与过渡，压缩至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字以内。`,
           },
           ...repairDirectives,
@@ -301,6 +298,7 @@ function reconcileLengthAssessment(
             {
               mode: "patch",
               target: "plot",
+              issueCode: "length_under_soft_min",
               instruction: `正文实际约 ${actualWordCount} 字，显著低于目标下限 ${budget.softMinWordCount} 字。请围绕既有场景补足行动过程、阻力交锋与关键细节，扩充至 ${budget.softMinWordCount}-${budget.softMaxWordCount} 字。`,
             },
             ...repairDirectives,

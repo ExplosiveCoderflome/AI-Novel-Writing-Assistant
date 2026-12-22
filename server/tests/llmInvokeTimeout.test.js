@@ -9,6 +9,10 @@ const {
   resolveDefaultStreamIdleTimeoutMs,
   runWithEnforcedTimeout,
 } = require("../dist/llm/invokeTimeout.js");
+const { attachLLMRequestLimiter } = require("../dist/llm/requestLimiter.js");
+const promptRunner = require("../dist/prompting/core/promptRunner.js");
+const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
+const { createLlmLiveRetryMessage } = require("@ai-novel/shared/types/llmLive");
 
 test("default LLM request and stream idle timeouts provide safe non-empty defaults and honor explicit overrides (#500)", () => {
   assert.equal(resolveDefaultLlmRequestTimeoutMs(undefined), DEFAULT_LLM_REQUEST_TIMEOUT_MS);
@@ -86,4 +90,113 @@ test("createStreamTimeoutController aborts stalled stream reads and keeps active
   } finally {
     active.dispose();
   }
+});
+
+test("streamTextPrompt closes underlying iterator on early break and releases concurrency-1 limiter permit", async () => {
+  let closedCount = 0;
+  let callCount = 0;
+  const baseClient = {
+    async stream() {
+      callCount += 1;
+      const myCall = callCount;
+      return {
+        async *[Symbol.asyncIterator]() {
+          try {
+            yield { content: `chunk-${myCall}-1` };
+            yield { content: `chunk-${myCall}-2` };
+          } finally {
+            closedCount += 1;
+          }
+        },
+      };
+    },
+    async invoke() { return { content: "" }; },
+    async batch() { return []; },
+  };
+  const limitedClient = attachLLMRequestLimiter(baseClient, {
+    provider: "openai",
+    model: "beta-early-break-test",
+    concurrencyLimit: 1,
+  });
+  const writerInput = { novelTitle: "测试书", chapterOrder: 1, chapterTitle: "测试章" };
+
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => limitedClient);
+  try {
+    const first = await promptRunner.streamTextPrompt({ asset: chapterWriterPrompt, promptInput: writerInput });
+    for await (const chunk of first.stream) {
+      assert.equal(chunk.content, "chunk-1-1");
+      break;
+    }
+    assert.equal(closedCount, 1, "early break must close underlying iterator and release limiter permit");
+
+    const second = await promptRunner.streamTextPrompt({ asset: chapterWriterPrompt, promptInput: writerInput });
+    const collected = [];
+    for await (const chunk of second.stream) {
+      collected.push(chunk.content);
+    }
+    assert.deepEqual(collected, ["chunk-2-1", "chunk-2-2"]);
+    assert.equal(closedCount, 2);
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+  }
+});
+
+test("streamTextPrompt timeout does not hang on stalled iterator.return() and emits zero unhandledRejection", async () => {
+  const unhandled = [];
+  const onUnhandled = (reason) => { unhandled.push(reason); };
+  process.on("unhandledRejection", onUnhandled);
+
+  const stalledClient = {
+    async stream() {
+      return {
+        [Symbol.asyncIterator]() {
+          return {
+            next: () => new Promise(() => {}),
+            return: () => new Promise(() => {}),
+          };
+        },
+      };
+    },
+    async invoke() { return { content: "" }; },
+    async batch() { return []; },
+  };
+  const writerInput = { novelTitle: "测试书", chapterOrder: 1, chapterTitle: "测试章" };
+
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => stalledClient);
+  try {
+    const startedAt = Date.now();
+    const run = await promptRunner.streamTextPrompt({
+      asset: chapterWriterPrompt,
+      promptInput: writerInput,
+      options: { idleTimeoutMs: 30 },
+    });
+    await assert.rejects(
+      async () => {
+        for await (const _chunk of run.stream) {
+          // never yields
+        }
+      },
+      (error) => {
+        assert.equal(error.name, "TimeoutError");
+        return true;
+      },
+    );
+    const elapsedMs = Date.now() - startedAt;
+    assert.ok(elapsedMs < 500, `timeout cleanup should be bounded, took ${elapsedMs}ms`);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(unhandled.length, 0, "must not emit unhandledRejection when caller only catches stream error");
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("createLlmLiveRetryMessage preserves retry countdown and attempt parameters for i18n (#506)", () => {
+  assert.deepEqual(
+    createLlmLiveRetryMessage({ seconds: 2, attempt: 2, maxAttempts: 3 }),
+    {
+      key: "liveExecution:presentation.systemRetrying",
+      params: { seconds: 2, attempt: 2, maxAttempts: 3 },
+    },
+  );
 });
