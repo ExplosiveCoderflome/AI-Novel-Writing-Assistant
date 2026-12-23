@@ -20,6 +20,7 @@ test('V2 adapter resumes finalized assets before context assembly, generation or
     streamOrchestrator: {prepareRuntimeChapter: async () => {throw Error('must not rebuild paid context');}},
     artifactSyncService: {syncChapterArtifacts: async (novel, chapter, content, options) => {
       assert.equal(options.directorRunId, 'run-1');
+      assert.equal(options.resumeFailedArtifacts, true);
       events.push(['sync', novel, chapter, content, options.artifactSyncPolicy]);
       return {status: 'completed', contentHash: 'hash', completedArtifacts: ['artifact_delta']};
     }},

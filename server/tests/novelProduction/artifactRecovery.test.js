@@ -171,3 +171,63 @@ test("V2 recovery awaits location application and resumes it without another ext
   await service.syncChapterArtifacts({...input,novelId:"v1",artifactSyncPolicy:undefined});
   assert.deepEqual(applied,["summary_facts","payoff","knowledge"]);
 });
+
+test("failed extraction and consumer checkpoints stay bounded until a saved V2 draft resumes (#528)", async () => {
+  const rows = new Map();
+  const checkpoint = {
+    async create({data}) {
+      if (rows.has(data.artifactType)) throw Error("duplicate");
+      rows.set(data.artifactType, {...data, updatedAt: new Date()});
+    },
+    async findUnique({where}) {
+      return rows.get(where.novelId_chapterId_contentHash_artifactType_syncMode.artifactType);
+    },
+    async updateMany({where, data}) {
+      const row = rows.get(where.artifactType);
+      if (!row || (where.status && where.status !== row.status)
+        || (where.metadataJson !== undefined && where.metadataJson !== row.metadataJson)) return {count: 0};
+      Object.assign(row, data);
+      return {count: 1};
+    },
+    async upsert({update, create}) { Object.assign(rows.get(create.artifactType), update); },
+  };
+  const Store = loadRuntimeSource("artifactSync/ChapterArtifactCheckpointStore.ts", {
+    "../../../../db/prisma": {prisma: {chapterArtifactSyncCheckpoint: checkpoint}},
+  }).ChapterArtifactCheckpointStore;
+  const checkpoints = new Store();
+  const Recovery = loadRecoveryService();
+  const input = { novelId: "n", chapterId: "c", content: "draft", artifactSyncMode: "adaptive", artifactSyncPolicy: "director_v2" };
+  let extractions = 0, writes = 0;
+  const run = (resumeFailedArtifacts = false) => new Recovery({
+    checkpoints, readCurrentContent: async () => "draft",
+    deltaService: {
+      async extractChapterArtifacts() {
+        if (++extractions <= 2) throw Error("extraction unavailable");
+        return {contentHash: "draft", output: {}};
+      },
+      async applyChapterArtifactConsumer({consumer}) {
+        if (consumer === "payoff" && ++writes <= 2) throw Error("consumer unavailable");
+        return {};
+      },
+      toSyncResult: extraction => extraction,
+    },
+  }).syncChapterArtifacts({...input, resumeFailedArtifacts});
+
+  await assert.rejects(run(), /extraction unavailable/);
+  await assert.rejects(run(), /extraction unavailable/);
+  const failed = rows.get("artifact_delta_extraction:v1");
+  const recordedAttempts = JSON.parse(failed.metadataJson).attemptCount;
+  // Older versions counted a claim as a second failure.
+  failed.metadataJson = JSON.stringify({attemptCount: 3, reason: "extraction unavailable"});
+  await assert.rejects(run(), /重试次数/);
+  assert.equal(recordedAttempts, 2);
+  assert.equal(extractions, 2);
+  await assert.rejects(run(true), /consumer unavailable/);
+  await assert.rejects(run(), /consumer unavailable/);
+  await assert.rejects(run(), /重试次数/);
+  await run(true);
+  await run(true);
+  assert.equal(extractions, 3);
+  assert.equal(writes, 3);
+  assert.ok([...rows.values()].every(row => row.status === "succeeded"));
+});

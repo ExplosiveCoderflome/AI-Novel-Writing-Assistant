@@ -114,6 +114,7 @@ const tests = [
   "tests/novelProduction/chapterExecutionPreparationService.test.js",
   "tests/novelProduction/pipelineExecutionLease.test.js",
   "tests/novelProduction/pipelineExecutorRecovery.test.js",
+  "tests/novelProduction/artifactRecovery.test.js",
   "tests/novelProduction/finalizedArtifactResume.test.js",
   "tests/novelProduction/chapterProductionCompletionPolicy.test.js",
   "tests/novelProduction/v2CompletionBoundary.test.js",

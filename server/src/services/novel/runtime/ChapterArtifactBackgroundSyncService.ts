@@ -33,6 +33,7 @@ interface ChapterBackgroundSyncContext {
 
 interface ChapterArtifactBackgroundSyncOptions {
   artifactSyncPolicy?: "director_v2";
+  resumeFailedArtifacts?: boolean;
   checkpointScope?: string;
   manualRevision?: string;
   revisionGuard?: {id: string; metadataJson: string | null; novel?: {directorEpoch: number; directorVersion: string | null}};
@@ -223,6 +224,7 @@ export class ChapterArtifactBackgroundSyncService {
           artifactSyncPolicy: options.artifactSyncPolicy,
           checkpointScope: options.checkpointScope, manualRevision: options.manualRevision, revisionGuard: options.revisionGuard,
           directorRunId: options.directorRunId,
+          resumeFailedArtifacts: options.resumeFailedArtifacts,
           sourceType: "chapter_background_sync",
           sourceStage: "chapter_execution",
           provider: options.provider,

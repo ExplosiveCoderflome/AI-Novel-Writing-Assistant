@@ -21,6 +21,7 @@ import { ensureTimelineFinalizedAfterArtifactSync } from "./artifactSync/timelin
 
 export interface ChapterArtifactSyncOptions {
   artifactSyncPolicy?: "director_v2";
+  resumeFailedArtifacts?: boolean;
   directorRunId?: string;
   scheduleBackgroundSync?: boolean;
   artifactSyncMode?: ArtifactSyncMode;
@@ -148,6 +149,7 @@ export class ChapterArtifactSyncService {
           artifactSyncMode,
           artifactSyncPolicy: options.artifactSyncPolicy,
           directorRunId: options.directorRunId,
+          resumeFailedArtifacts: options.resumeFailedArtifacts,
           provider: options.provider,
           model: options.model,
           temperature: options.temperature,
