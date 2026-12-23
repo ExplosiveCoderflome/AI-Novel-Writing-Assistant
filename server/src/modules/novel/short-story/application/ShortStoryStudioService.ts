@@ -207,6 +207,13 @@ export class ShortStoryStudioService {
     if (!content) {
       throw new AppError("正文不能为空。", 400, { uiMessage: { key: "serviceErrors:theManuscriptCantBeEmpty" } });
     }
+    const parsedQuality = parseJson<unknown>(segment.qualityResultJson, {});
+    const oldQuality: Record<string, unknown> = parsedQuality && typeof parsedQuality === "object" && !Array.isArray(parsedQuality)
+      ? parsedQuality as Record<string, unknown> : {};
+    const { continuitySummary: _staleSummary, ...restQuality } = oldQuality;
+    const nextQuality = content === segment.content
+      ? segment.qualityResultJson
+      : JSON.stringify({ ...restQuality, wordCount: wordCount(content) });
     const updated = await prisma.shortStorySegment.updateMany({
       where: { id: segment.id, version: input.expectedVersion },
       data: {
@@ -215,6 +222,7 @@ export class ShortStoryStudioService {
         status: "completed",
         humanSnapshotJson: appendSnapshot(segment.humanSnapshotJson, segment.content, segment.version),
         userEditedAt: new Date(),
+        qualityResultJson: nextQuality,
       },
     });
     if (updated.count === 0) {

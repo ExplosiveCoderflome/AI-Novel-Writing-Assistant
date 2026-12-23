@@ -364,6 +364,138 @@ test('downstream rewriting uses per-segment candidates and resumes without touch
   assert.equal(resumed.calls.find(c=>c.asset==='shortStorySegmentWritePrompt').input.revisionInstruction,'从第二段开始按字数精简');
 });
 
+test("#536 downstream rewriting never carries an earlier summary across a missing segment summary", async () => {
+  const f = await fixture();
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[0].id }, data: {
+    qualityResultJson: JSON.stringify({ continuitySummary: "第一段摘要：主角发现了被藏起的账本。" }),
+  } });
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[1].id }, data: {
+    content: "修整后的第二段正文", qualityResultJson: JSON.stringify({ repairedFromAudit: true }),
+  } });
+  const h = harness(input => input.asset.id === "shortStoryRevisionImpactPrompt"
+    ? { ...output(input, "rewrite_downstream"), affectedSegmentOrders: [3] } : output(input, "rewrite_downstream"));
+  const preview = await h.studio.previewRevision(f.novel.id, "从第三段起调整结尾");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  const call = h.calls.find(item => item.asset === "shortStorySegmentWritePrompt");
+  assert.notEqual(call.input.previousContinuity, "第一段摘要：主角发现了被藏起的账本。");
+  assert.equal(call.input.previousContinuity, "");
+  assert.equal(call.input.previousContentTail, "修整后的第二段正文");
+});
+
+test("#536 local patch invalidates stale continuitySummary and recomputes wordCount when patch omits summary", async () => {
+  const f = await fixture();
+  const originalMeta = {
+    continuitySummary: "主角把原始证据留在了案发现场，尚未带离。",
+    wordCount: 900,
+    custom: "保留字段",
+  };
+  await prisma.shortStorySegment.update({
+    where: { id: f.saved.segments[1].id },
+    data: { qualityResultJson: JSON.stringify(originalMeta) },
+  });
+  const newProse = "主角已带走证据并彻底封存现场线索。".repeat(20);
+  const h = harness((input) => {
+    if (input.asset.id === "shortStoryPatchRepairPrompt") {
+      const payload = { patches: [{ segmentOrder: 2, content: newProse }], residualQualityDebt: [] };
+      require("../dist/prompting/prompts/shortStory/shortStory.prompts").shortStoryPatchRepairPrompt.outputSchema.parse(payload);
+      return payload;
+    }
+    return output(input);
+  });
+  const preview = await h.studio.previewRevision(f.novel.id, "改为带走证据");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  const metadata = JSON.parse((await contents(f.novel.id))[1].qualityResultJson);
+  assert.equal("continuitySummary" in metadata, false, "stale continuitySummary must be invalidated when prose changes without a new summary");
+  assert.equal(metadata.wordCount, newProse.replace(/\s+/g, "").length);
+  assert.equal(metadata.custom, "保留字段");
+  assert.equal(metadata.revised, true);
+});
+
+test("#536 local patch saves schema-valid new continuitySummary and recomputes wordCount", async () => {
+  const f = await fixture();
+  await prisma.shortStorySegment.update({
+    where: { id: f.saved.segments[1].id },
+    data: { qualityResultJson: JSON.stringify({ continuitySummary: "主角把原始证据留在了案发现场。", wordCount: 900, custom: "保留字段" }) },
+  });
+  const newProse = "主角已将原始证据带离案发现场并交给证人保管。".repeat(15);
+  const freshSummary = "主角已带走原始证据并转交证人，现场不再留有原件。";
+  const h = harness((input) => {
+    if (input.asset.id === "shortStoryPatchRepairPrompt") {
+      const payload = { patches: [{ segmentOrder: 2, content: newProse, continuitySummary: freshSummary }], residualQualityDebt: [] };
+      require("../dist/prompting/prompts/shortStory/shortStory.prompts").shortStoryPatchRepairPrompt.outputSchema.parse(payload);
+      return payload;
+    }
+    return output(input);
+  });
+  const preview = await h.studio.previewRevision(f.novel.id, "改为带走证据");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  const metadata = JSON.parse((await contents(f.novel.id))[1].qualityResultJson);
+  assert.equal(metadata.continuitySummary, freshSummary);
+  assert.equal(metadata.wordCount, newProse.replace(/\s+/g, "").length);
+  assert.equal(metadata.custom, "保留字段");
+  assert.equal(metadata.revised, true);
+});
+
+test("#536 initial production recovery clears continuity after a completed segment without a summary", async () => {
+  const f = await fixture({ status: "failed", checkpointType: "direction_confirmed" });
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[0].id }, data: {
+    qualityResultJson: JSON.stringify({ continuitySummary: "第一段摘要：主角发现旧钥匙。" }),
+  } });
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[1].id }, data: {
+    qualityResultJson: JSON.stringify({ repairedFromAudit: true }),
+  } });
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[2].id }, data: { status: "failed", content: "" } });
+  const h = harness(output);
+  await h.studio.retryProduction(f.novel.id);
+  await h.production.run(f.task.id);
+  const generated = h.calls.find(call => call.asset === "shortStorySegmentWritePrompt");
+  assert.notEqual(generated.input.previousContinuity, "第一段摘要：主角发现旧钥匙。");
+  assert.equal(generated.input.previousContinuity, "");
+  assert.equal(generated.input.previousContentTail, "原文2");
+});
+
+test("#536 accepted automatic repair saves fresh schema-valid summary or invalidates stale summary and updates wordCount", async () => {
+  for (const provideSummary of [true, false]) {
+    const f = await fixture({ status: "queued", checkpointType: "direction_confirmed" });
+    await prisma.shortStorySegment.updateMany({ where: { planId: f.saved.id }, data: { content: "原文".repeat(700) } });
+    await prisma.shortStorySegment.update({ where: { id: f.saved.segments[0].id }, data: {
+      qualityResultJson: JSON.stringify({ continuitySummary: "修整前摘要：主角把原始证据留在现场。", wordCount: 900, custom: "保留字段" }),
+    } });
+    const repairedText = "修整后正文".repeat(100);
+    const freshSummary = "修整后新摘要：主角已经带走原始证据并锁定了内鬼身份。";
+    const h = harness(input => {
+      if (input.asset.id === "shortStoryFullAuditPrompt") return {
+        decision: h.calls.some(c => c.asset === "shortStoryPatchRepairPrompt") ? "accepted" : "patchable",
+        summary: "局部调整",
+        issues: [{ code: "repair", severity: "standard", description: "调整第一段内容", affectedSegmentOrders: [1], repairInstruction: "调整事实" }],
+      };
+      if (input.asset.id === "shortStoryPatchRepairPrompt") {
+        const patch = provideSummary
+          ? { segmentOrder: 1, content: repairedText, continuitySummary: freshSummary }
+          : { segmentOrder: 1, content: repairedText };
+        const payload = { patches: [patch], residualQualityDebt: [] };
+        require("../dist/prompting/prompts/shortStory/shortStory.prompts").shortStoryPatchRepairPrompt.outputSchema.parse(payload);
+        return payload;
+      }
+      return output(input);
+    });
+    await h.production.run(f.task.id);
+    const segment = (await contents(f.novel.id))[0];
+    const metadata = JSON.parse(segment.qualityResultJson);
+    if (provideSummary) {
+      assert.equal(metadata.continuitySummary, freshSummary);
+    } else {
+      assert.equal("continuitySummary" in metadata, false);
+    }
+    assert.equal(metadata.wordCount, repairedText.replace(/\s+/g, "").length);
+    assert.equal(metadata.repairedFromAudit, true);
+    assert.equal(metadata.custom, "保留字段");
+  }
+});
+
 test('revision publishes usable prose with measured length debt when bounded correction cannot meet the target', async () => {
   const f = await fixture();
   const h = harness(input => input.asset.id === 'shortStorySegmentWritePrompt'

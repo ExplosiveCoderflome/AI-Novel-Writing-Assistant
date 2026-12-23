@@ -375,7 +375,7 @@ export class ShortStoryProductionService {
       }
       if (row.status === "completed" && row.content.trim()) {
         previousContentTail = row.content.slice(-1800);
-        previousContinuity = parseJson<{ continuitySummary?: string }>(row.qualityResultJson, {}).continuitySummary ?? previousContinuity;
+        previousContinuity = parseJson<{ continuitySummary?: string }>(row.qualityResultJson, {}).continuitySummary?.trim() ?? "";
         continue;
       }
       const segmentPlan = plan.contract.segments.find((item) => item.order === row.order);
@@ -538,16 +538,20 @@ export class ShortStoryProductionService {
       itemLabel: "正在完成必要修整",
       progress: 0.95,
     });
-    let candidate: typeof segments;
+    let candidate: Array<typeof segments[number] & { continuitySummary?: string }>;
     let reviewed: Awaited<ReturnType<ShortStoryProductionService["auditManuscript"]>>;
     try {
       const repaired = await this.generateSingleRepair(context, plan, segments, audit, content, allowedSegmentOrders);
-      candidate = segments.map(segment => ({
-        ...segment,
-        content: allowedSegmentOrders.includes(segment.order)
-          ? repaired.patches.find(patch => patch.segmentOrder === segment.order)?.content.trim() ?? segment.content
-          : segment.content,
-      }));
+      candidate = segments.map(segment => {
+        const matchedPatch = allowedSegmentOrders.includes(segment.order)
+          ? repaired.patches.find(patch => patch.segmentOrder === segment.order)
+          : undefined;
+        return {
+          ...segment,
+          content: matchedPatch?.content.trim() ?? segment.content,
+          continuitySummary: matchedPatch?.continuitySummary,
+        };
+      });
       if (candidate.every((segment, index) => segment.content === segments[index].content)) return qualityDebt;
       await this.assertRunnable(context.task.id);
       const candidateContent = candidate.map(segment => segment.content.trim()).join("\n\n");
@@ -573,9 +577,24 @@ export class ShortStoryProductionService {
       }
       for (const [index, segment] of candidate.entries()) {
         if (segment.content === segments[index].content) continue;
+        const parsedQuality = parseJson<unknown>(segments[index].qualityResultJson, {});
+        const oldQuality: Record<string, unknown> = parsedQuality && typeof parsedQuality === "object" && !Array.isArray(parsedQuality)
+          ? parsedQuality as Record<string, unknown> : {};
+        const { continuitySummary: _staleSummary, ...restQuality } = oldQuality;
+        const freshSummary = segment.continuitySummary?.trim();
         const saved = await tx.shortStorySegment.updateMany({
           where: { id: segment.id, version: segment.version, userEditedAt: null },
-          data: { content: segment.content, version: { increment: 1 }, generatedAt: new Date(), qualityResultJson: JSON.stringify({ repairedFromAudit: true }) },
+          data: {
+            content: segment.content,
+            version: { increment: 1 },
+            generatedAt: new Date(),
+            qualityResultJson: JSON.stringify({
+              ...restQuality,
+              ...(freshSummary ? { continuitySummary: freshSummary } : {}),
+              wordCount: countWords(segment.content),
+              repairedFromAudit: true,
+            }),
+          },
         });
         if (saved.count !== 1) throw new ProductionVersionConflictError();
       }
