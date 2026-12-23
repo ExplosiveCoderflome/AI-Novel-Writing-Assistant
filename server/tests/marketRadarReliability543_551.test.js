@@ -942,3 +942,80 @@ test("#551: match the full platform set before limiting history, and coordinate 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(scheduled, 1);
 });
+
+test("#545 heartbeat: lease renewal keeps foundationStatus pending and clears stale warning while retry runs", async () => {
+  const { resolveBriefFoundation } = require("../dist/modules/marketRadar/application/briefFoundationLease");
+  const { MarketRadarService } = require("../dist/modules/marketRadar/application/MarketRadarService");
+  const { genre, storyMode } = await seedGenreAndStoryMode();
+
+  const scan = await prisma.marketScanRun.create({
+    data: {
+      id: "scan-545-heartbeat",
+      status: "succeeded",
+      progress: 1,
+      requestedPlatformsJson: JSON.stringify(["fanqie"]),
+      reports: {
+        create: {
+          id: "report-545-heartbeat",
+          summary: "心跳续租测试",
+          structuredDataJson: JSON.stringify({ signals: [], productionFoundationSync: {} }),
+        },
+      },
+    },
+  });
+  const briefRow = await prisma.marketCreativeBrief.create({
+    data: {
+      id: "brief-545-heartbeat",
+      reportId: "report-545-heartbeat",
+      influenceMode: "differentiate",
+      selectedSignalsJson: JSON.stringify({
+        signals: [{ id: "s1", kind: "opportunity", label: "信号", summary: "摘要", direction: "current", heat: 80, crowding: 30, recommended: true }],
+        creativeSeed: { openingIdea: "开局", coreAdvantage: "优势", bookSellingPoint: "卖点", first30ChapterPromise: "承诺" },
+        productionFoundation: null,
+        foundationStatus: "failed",
+        foundationWarning: "上次失败报错",
+      }),
+      summary: "简报摘要",
+      promptBlock: "Prompt块",
+    },
+  });
+
+  const service = new MarketRadarService();
+  let initialLeaseExpiresAt = 0;
+  let observedRenewedLease = false;
+  const resolved = await resolveBriefFoundation(briefRow, async () => {
+    const claimed = await prisma.marketCreativeBrief.findUniqueOrThrow({ where: { id: briefRow.id } });
+    initialLeaseExpiresAt = JSON.parse(claimed.selectedSignalsJson).foundationLease.expiresAt;
+    // Wait until at least one heartbeat renewal writes back
+    for (let i = 0; i < 20; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const midRow = await prisma.marketCreativeBrief.findUniqueOrThrow({ where: { id: briefRow.id } });
+      const midParsed = JSON.parse(midRow.selectedSignalsJson);
+      if (midParsed.foundationLease?.expiresAt > initialLeaseExpiresAt) {
+        observedRenewedLease = true;
+        assert.equal(midParsed.foundationStatus, "pending");
+        assert.equal(midParsed.foundationWarning, null);
+        const projected = await service.getBrief(briefRow.id);
+        assert.equal(projected?.foundationStatus, "pending");
+        assert.equal(projected?.foundationWarning, null);
+        break;
+      }
+    }
+    return {
+      summary: "推荐都市脑洞",
+      genre: { id: genre.id, name: genre.name, path: genre.name, source: "market_recommended", reason: "匹配" },
+      primaryStoryMode: { id: storyMode.id, name: storyMode.name, path: storyMode.name, source: "market_recommended", reason: "匹配" },
+      secondaryStoryMode: null,
+      powerSystem: { mode: "none", reason: "无", source: "ai_recommended" },
+      caution: null,
+      recommendedAt: new Date().toISOString(),
+    };
+  }, { leaseMs: 90, pollMs: 10 });
+
+  assert.equal(observedRenewedLease, true, "Expected lease heartbeat to renew expiresAt during slow recommendation");
+  const finalParsed = JSON.parse(resolved.selectedSignalsJson);
+  assert.equal(finalParsed.foundationStatus, "resolved");
+  assert.equal(finalParsed.foundationWarning, null);
+  assert.equal(finalParsed.productionFoundation?.genre.id, genre.id);
+  assert.ok(scan.id);
+});

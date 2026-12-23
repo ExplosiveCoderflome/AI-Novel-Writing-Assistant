@@ -16,9 +16,13 @@ type Selection = {
 };
 
 function readSelection(row: MarketCreativeBrief): Selection {
-  const stored = JSON.parse(row.selectedSignalsJson);
-  // Legacy briefs stored just the signal array.
-  return Array.isArray(stored) ? { signals: stored } : stored;
+  try {
+    const stored = JSON.parse(row.selectedSignalsJson);
+    // Legacy briefs stored just the signal array.
+    return Array.isArray(stored) ? { signals: stored } : stored ?? { signals: [] };
+  } catch {
+    return { signals: [] };
+  }
 }
 
 async function readBrief(id: string) {
@@ -42,6 +46,7 @@ async function resolveClaim(
   selection: Selection,
   lease: FoundationLease,
   recommend: () => Promise<NovelCreateResourceRecommendation>,
+  timing: { leaseMs: number; pollMs: number },
 ) {
   let snapshot = row.selectedSignalsJson;
   let renewal: Promise<void> | undefined;
@@ -49,7 +54,9 @@ async function resolveClaim(
     if (renewal) return;
     const next = JSON.stringify({
       ...selection,
-      foundationLease: { token: lease.token, expiresAt: Date.now() + LEASE_MS },
+      foundationStatus: "pending",
+      foundationWarning: null,
+      foundationLease: { token: lease.token, expiresAt: Date.now() + timing.leaseMs },
     });
     renewal = replaceSelection(row.id, snapshot, next).then(renewed => {
       if (renewed) snapshot = next;
@@ -57,7 +64,7 @@ async function resolveClaim(
     }).catch(error => {
       console.error("[market-radar] brief lease renewal failed", { briefId: row.id, error });
     }).finally(() => { renewal = undefined; });
-  }, LEASE_MS / 3);
+  }, Math.max(10, Math.floor(timing.leaseMs / 3)));
   heartbeat.unref();
 
   let productionFoundation: NovelCreateResourceRecommendation | null = null;
@@ -89,7 +96,7 @@ async function resolveClaim(
   // A new owner can still be running when the old request completes. Wait for its outcome.
   let latest = await readBrief(row.id);
   while ((readSelection(latest).foundationLease?.expiresAt ?? 0) > Date.now()) {
-    await delay(POLL_MS);
+    await delay(timing.pollMs);
     latest = await readBrief(row.id);
   }
   return latest;
@@ -98,19 +105,24 @@ async function resolveClaim(
 export async function resolveBriefFoundation(
   initial: MarketCreativeBrief,
   recommend: () => Promise<NovelCreateResourceRecommendation>,
+  options?: { leaseMs?: number; pollMs?: number },
 ): Promise<MarketCreativeBrief> {
+  const timing = {
+    leaseMs: options?.leaseMs ?? LEASE_MS,
+    pollMs: options?.pollMs ?? POLL_MS,
+  };
   let row = initial;
   for (;;) {
     const selection = readSelection(row);
     if (selection.productionFoundation) return row;
     const current = selection.foundationLease;
     if (current && current.expiresAt > Date.now()) {
-      await delay(POLL_MS);
+      await delay(timing.pollMs);
     } else {
-      const lease = { token: randomUUID(), expiresAt: Date.now() + LEASE_MS };
+      const lease = { token: randomUUID(), expiresAt: Date.now() + timing.leaseMs };
       const claimed = JSON.stringify({ ...selection, foundationStatus: "pending", foundationWarning: null, foundationLease: lease });
       if (await replaceSelection(row.id, row.selectedSignalsJson, claimed)) {
-        return resolveClaim({ ...row, selectedSignalsJson: claimed }, selection, lease, recommend);
+        return resolveClaim({ ...row, selectedSignalsJson: claimed }, selection, lease, recommend, timing);
       }
     }
     row = await readBrief(row.id);
