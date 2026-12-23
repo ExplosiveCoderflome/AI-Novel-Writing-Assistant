@@ -103,6 +103,7 @@ const integrationTests = new Set([
   "prompting.test.js",
   "promptWorkbench.test.js",
   "ragCompatibilityBootstrap.test.js",
+  "knowledgeCrossBookIsolation496.test.js",
   "runtimeMigrations.test.js",
   "issue414BetaIntegrationSqlite.test.js",
   "issue450ArtifactStatusSqlite.test.js",

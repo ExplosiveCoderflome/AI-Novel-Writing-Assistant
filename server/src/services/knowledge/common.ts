@@ -82,6 +82,45 @@ export async function resolveKnowledgeDocumentIds(input: {
     if (bindings.length > 0) {
       return uniqueIds(bindings.map((item) => item.documentId));
     }
+
+    // For a novel target, the novel's persisted worldId in DB is the sole authority;
+    // never trust a caller-supplied worldId that could cross into another world's private documents.
+    if (input.targetType === "novel" && typeof prisma.novel?.findUnique === "function") {
+      const novel = await prisma.novel.findUnique({
+        where: { id: input.targetId },
+        select: { worldId: true },
+      });
+      const resolvedWorldId = novel?.worldId?.trim() || undefined;
+      if (resolvedWorldId) {
+        const worldBindings = await prisma.knowledgeBinding.findMany({
+          where: {
+            targetType: "world",
+            targetId: resolvedWorldId,
+            document: {
+              status: "enabled",
+            },
+          },
+          select: { documentId: true },
+        });
+        if (worldBindings.length > 0) {
+          return uniqueIds(worldBindings.map((item) => item.documentId));
+        }
+      }
+    }
+
+    // Scoped target with no direct or associated-world bindings:
+    // fall back only to workspace-shared enabled documents that are not bound to any other novel or world.
+    const sharedDocuments = await prisma.knowledgeDocument.findMany({
+      where: {
+        status: "enabled",
+        bindings: {
+          none: {},
+        },
+      },
+      select: { id: true },
+      orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+    });
+    return sharedDocuments.map((item) => item.id);
   }
 
   const documents = await prisma.knowledgeDocument.findMany({
