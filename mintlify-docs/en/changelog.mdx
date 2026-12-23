@@ -12,10 +12,20 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2026-12-21" description="v0.9.7">
+
+- Added a startup recovery window that checks for a fix when the desktop workspace fails to open. You can approve an update, open your data folder, export logs, or restart. The Windows Installer build also adds Biz Novel Studio Repair to the Start menu so you can download and verify an installer in your browser.
+- Desktop update checks now run independently during startup and strictly follow the release update channel; slow startups open the workspace as soon as it is ready, with clearer staged rollout and withdrawn-release handling.
+- Improved typing responsiveness and draft saving in very long chapters to reduce lag while editing.
+- Fixed false conflict errors when locking a chapter after background sync, while preserving your local draft when another window saves newer text.
+- Clarified chapter editing and deletion messages when a chapter is missing, empty, or protected, and preserved the last recoverable local draft when large edits exceed the local backup limit.
+
+</Update>
+
 <Update label="2026-12-21" description="v0.9.6">
 
 - Fixed a startup issue in desktop v0.9.5 that left the app running in the background without showing the main window.
-- If v0.9.5 won’t open, quit Biz Novel Studio if it’s running in the background, then [download and install v0.9.6 manually](/en/installation).
+- If v0.9.5 won’t open, quit Biz Novel Studio if it’s running in the background, then [download and install the latest version manually](/en/installation).
 - **Acknowledgements**
 - Thanks to @juhuakaipingagier for sharing startup logs, identifying the cause and testing a fix in #489.
 

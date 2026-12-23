@@ -13,30 +13,30 @@ keywords:
 
 ## Desktop Version (Recommended)
 
-Choose the **v0.9.6** download for your operating system. The desktop app doesn’t require you to install Node.js or pnpm, or start a server manually.
+Choose the **v0.9.7** download for your operating system. The desktop app doesn’t require you to install Node.js or pnpm, or start a server manually.
 
 <Note>
-  **Is v0.9.5 running in the background without a window?** Quit Biz Novel Studio completely, then use the links below to download and install v0.9.6 manually. This fixes the issue without opening the old app to check for updates. For Windows Portable, replace only the executable and keep the existing `-data` folder.
+  **Is v0.9.5 running in the background without a window?** Quit Biz Novel Studio completely, then use the links below to download and install the latest version manually. You don’t need to open the old app to check for updates. For Windows Portable, replace only the executable and keep the existing `-data` folder.
 </Note>
 
 <CardGroup cols={2}>
-  <Card title="Windows Installer (Recommended)" icon="windows" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.6/Biz-Novel-Studio-0.9.6-setup-x64.exe">
+  <Card title="Windows Installer (Recommended)" icon="windows" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.7/Biz-Novel-Studio-0.9.7-setup-x64.exe">
     Approx. 141 MB · Best for long-term use, supports in-app updates
   </Card>
 
-  <Card title="Windows Portable" icon="windows" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.6/Biz-Novel-Studio-0.9.6-portable-x64.exe">
+  <Card title="Windows Portable" icon="windows" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.7/Biz-Novel-Studio-0.9.7-portable-x64.exe">
     Approx. 141 MB · No installation, data follows the program directory
   </Card>
 
-  <Card title="macOS (Apple Silicon)" icon="apple" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.6/Biz-Novel-Studio-0.9.6-mac-arm64.dmg">
+  <Card title="macOS (Apple Silicon)" icon="apple" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.7/Biz-Novel-Studio-0.9.7-mac-arm64.dmg">
     Approx. 189 MB · M series chips
   </Card>
 
-  <Card title="macOS (Intel)" icon="apple" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.6/Biz-Novel-Studio-0.9.6-mac-x64.dmg">
+  <Card title="macOS (Intel)" icon="apple" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.7/Biz-Novel-Studio-0.9.7-mac-x64.dmg">
     Approx. 193 MB · Intel chips
   </Card>
 
-  <Card title="Linux (AppImage)" icon="linux" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.6/Biz-Novel-Studio-0.9.6-linux-x86_64.AppImage">
+  <Card title="Linux (AppImage)" icon="linux" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.7/Biz-Novel-Studio-0.9.7-linux-x86_64.AppImage">
     Approx. 214 MB · x86_64, run directly after granting execute permission
   </Card>
 
@@ -98,12 +98,12 @@ Choose the **v0.9.6** download for your operating system. The desktop app doesn�
 
 ## First Launch
 
-The desktop version starts a local service first, then enters the workbench. The launch screen shows "Starting local engine → Loading workspace → Ready", usually taking a few seconds to a dozen seconds.
+The desktop app starts a local service before opening the workbench. The launch screen shows "Starting local engine → Loading workspace → Ready". This usually takes a few seconds. If startup takes longer, the workspace opens as soon as it’s ready, without waiting for the update check to finish.
 
-After entering the workbench, if no text model is available, **Quick Setup** will pop up automatically. Fill in the API Key, address, and model, and pass the test to start creating. For detailed steps, see [Onboarding](/en/onboarding).
+If you haven’t configured a text model, **Quick Setup** opens automatically. Enter your API key, address, and model, then run the connection test. For detailed steps, see [Onboarding](/en/onboarding).
 
 <Warning>
-  When the launch screen stops at "Startup blocked", first click the log entry on the page to check the reason. Common causes are antivirus software blocking the local service, or the previous process not fully exiting. Fully quit the app and reopen; if it still fails, save the log bundle to [Issues](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues) for feedback.
+  If the main window fails to open, the **startup recovery window** in v0.9.7 checks for updates. You can approve a fix, restart the app, or export logs. If the launch screen says "Startup blocked", open the log there and follow the [startup troubleshooting steps](/en/troubleshooting#installation-and-startup).
 </Warning>
 
 ## Where Data Is Saved
@@ -121,11 +121,14 @@ Logs are in the `logs` folder under the data directory. Uninstalling the Windows
 
 ## Updates
 
+The desktop app checks the release channel for updates independently during startup. Follow the app’s prompts if a release is rolling out in stages or has been withdrawn. **Only the Windows Installer build supports in-app updates.**
+
 | Version | How to Update |
 | --- | --- |
-| Windows Installer | Automatically checks for new versions on startup. Click the version number in the top bar to open **Version and updates** (版本与更新). Select **Check for updates**, then **Restart to install** once the download finishes |
-| Windows Portable | Does not support in-app updates. Download the new portable package to replace the old program, keeping the `-data` folder |
-| macOS | Does not support in-app updates. Download the new `.dmg` and overwrite the installation; data is unaffected |
+| Windows Installer | Click the version number in the top bar to open **Version and updates** (版本与更新). Select **Check for updates**, then **Restart to install** once the download finishes. |
+| Windows Portable | Download the new portable package. Replace only the executable and keep the existing `-data` folder. |
+| macOS | Download the new `.dmg` and install it over the old version. Your data stays in place. |
+| Linux | Download the new `.AppImage`, make it executable, and run the new file. |
 
 To see the release notes and community credits again, reopen the announcement under **Version and updates** on desktop or click the version number at the top of the web app.
 

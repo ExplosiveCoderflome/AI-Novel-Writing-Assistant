@@ -82,13 +82,14 @@ keywords:
 
 export const EN_RELEASES = [
   {
-    v: "v0.9.6",
+    v: "v0.9.7",
     d: "2026-12-21",
     items: [
-      { t: "Download v0.9.6 to fix startup", d: "Is v0.9.5 running in the background without a window? Quit Biz Novel Studio completely, then download and install the new version manually.", h: "/en/installation" },
-      { t: "Still no window after updating?", d: "Find your startup logs or check what to do if the app shows a startup error.", h: "/en/troubleshooting#installation-and-startup" },
+      { t: "What if the main window won’t open?", d: "Use the startup recovery window to check for a fix, approve an update, or export logs.", h: "/en/troubleshooting#installation-and-startup" },
+      { t: "Editing one chapter in two windows?", d: "If another window saves new text, keep your draft before deciding whether to load the saved version.", h: "/en/features/novels#protect-your-chapter-draft" },
     ],
   },
+  { v: "v0.9.6", d: "2026-12-21", s: <>Fixed a startup issue in v0.9.5. If the app runs in the background without a window, quit it completely and <a href="/en/installation">install the latest version manually</a>.</> },
   { v: "v0.9.5", d: "2026-12-21", s: <><a href="/en/features/novels#try-a-scene-before-creating-a-book">Try a scene</a> before creating a book, <a href="/en/features/auto-director#book-goals-and-alternative-endings">compare endings in Director V2</a>, <a href="/en/installation#mobile">read on your phone</a>, or <a href="/en/installation#backup-and-migration">export a full backup</a>.</> },
   { v: "v0.9.4", d: "2026-12-13", s: "Long replies no longer discard a whole turn during conversational book setup. Errors appear only once." },
   { v: "v0.9.3", d: "2026-12-12", s: "Prepare for adaptation or continuation, analyze key chapters, and track pacing and foreshadowing. This release also fixed a macOS installer issue." },
@@ -694,7 +695,7 @@ export const AcHero = () => (
     <div className="ac-frame" />
     <div className="ac-wrap">
       <div className="ac-copy">
-        <span className="ac-tag">ADMISSIONS OPEN · v0.9.6 · AGPL-3.0</span>
+        <span className="ac-tag">ADMISSIONS OPEN · v0.9.7 · AGPL-3.0</span>
         <h1 className="ac-h1">Welcome to the<br /><span className="ac-foil">Academy of Story</span></h1>
         <p className="ac-sub">Biz Novel Studio is an open-source AI novel writing workbench. Enrol with a single spark of inspiration, and graduate with a complete long novel or short story.</p>
         <div className="ac-btns">
@@ -1329,7 +1330,7 @@ export const XnHero = () => (
     </div>
     <div className="xn-wrap">
       <div className="xn-copy">
-        <span className="xn-tag"><i>◆</i>THE SECT OF STORY · v0.9.6 · AGPL-3.0</span>
+        <span className="xn-tag"><i>◆</i>THE SECT OF STORY · v0.9.7 · AGPL-3.0</span>
         <h1 className="xn-h1">Every Story Has<br /><span className="xn-gold">a Spirit Root</span></h1>
         <p className="xn-sub">Biz Novel Studio is an open-source AI novel writing workbench. Bring one spark of inspiration, and cultivate it realm by realm into a complete long novel or short story.</p>
         <div className="xn-xp" aria-hidden="true">
