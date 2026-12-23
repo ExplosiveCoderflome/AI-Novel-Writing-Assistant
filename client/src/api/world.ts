@@ -201,6 +201,8 @@ export async function getWorldTemplates() {
 }
 
 export async function analyzeWorldInspiration(payload: {
+  genreId?: string;
+  genreDescription?: string;
   input?: string;
   mode?: "free" | "reference" | "random";
   worldType?: string;
@@ -221,6 +223,8 @@ export async function analyzeWorldInspiration(payload: {
 }
 
 export async function generateWorldSkeleton(payload: {
+  genreId?: string;
+  genreDescription?: string;
   idea: string;
   worldType?: string;
   template?: string;

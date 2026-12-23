@@ -1,3 +1,4 @@
+import { requirementConflictsSchema } from "../shared/creativeRequirements";
 import { z } from "zod";
 import { worldStructuredDataSchema } from "../../../services/world/worldSchemas";
 
@@ -31,6 +32,7 @@ const worldPropertyOptionSchema = z.object({
 }).passthrough();
 
 export const worldPropertyOptionsPayloadSchema = z.object({
+  requirementConflicts: requirementConflictsSchema,
   options: z.array(worldPropertyOptionSchema),
 }).passthrough();
 

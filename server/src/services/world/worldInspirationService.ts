@@ -1,3 +1,5 @@
+import { resolveGenreRequirements } from "../genre/genreRequirements";
+import { buildCreativeRequirements } from "../../prompting/context/creativeRequirements";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import {
   createEmptyWorldReferenceSeedBundle,
@@ -18,6 +20,8 @@ export interface InspirationInput {
   input?: string;
   mode?: "free" | "reference" | "random";
   worldType?: string;
+  genreId?: string;
+  genreDescription?: string;
   knowledgeDocumentIds?: string[];
   referenceMode?: WorldReferenceMode;
   preserveElements?: string[];
@@ -314,12 +318,14 @@ export async function analyzeWorldInspiration(
   onProgress?: (message: string) => void,
 ) {
   onProgress?.(input.mode === "reference" ? "正在整理参考材料" : "正在整理灵感输入");
+  const genre = await resolveGenreRequirements(input.genreId, input.genreDescription);
+  const requirements = buildCreativeRequirements({ ...input, genreDescription: genre.description });
   let nextInput = input;
   let seededConceptCard: InspirationConceptCard | null = null;
   let inspirationSource = nextInput.input?.trim() || "一个模糊的世界观想法。";
   let seededPreparedSource: PreparedInspirationSource | null = null;
 
-  if (nextInput.mode === "random") {
+  if (nextInput.mode === "random" && !nextInput.worldType?.trim() && !requirements) {
     const randomTemplate = WORLD_TEMPLATES[Math.floor(Math.random() * WORLD_TEMPLATES.length)];
     const randomPool = [
       "浮空群岛",
@@ -375,6 +381,7 @@ export async function analyzeWorldInspiration(
   if (nextInput.mode === "reference") {
     onProgress?.("正在提取原作世界锚点");
     const referenceAnalysis = await generateReferenceInspirationAnalysis({
+      requirements,
       sourceText: normalizedSource.promptText,
       worldTypeHint: nextInput.worldType,
       referenceMode: nextInput.referenceMode ?? "adapt_world",
@@ -395,6 +402,7 @@ export async function analyzeWorldInspiration(
     const conceptResult = await runStructuredPrompt({
       asset: worldInspirationConceptCardPrompt,
       promptInput: {
+        requirements,
         mode: nextInput.mode ?? "free",
         worldTypeHint: nextInput.worldType ?? "无",
         promptText: normalizedSource.promptText,
@@ -440,7 +448,8 @@ export async function analyzeWorldInspiration(
     generatedPropertyOptions = await generateWorldPropertyOptions({
       provider: nextInput.provider,
       model: nextInput.model,
-      worldType: resolvedConceptCard.worldType || nextInput.worldType || resolvedTemplate.worldType,
+      requirements,
+      worldType: nextInput.worldType?.trim() || resolvedConceptCard.worldType || resolvedTemplate.worldType,
       templateName: resolvedTemplate.name,
       templateDescription: resolvedTemplate.description,
       classicElements: resolvedTemplate.classicElements,

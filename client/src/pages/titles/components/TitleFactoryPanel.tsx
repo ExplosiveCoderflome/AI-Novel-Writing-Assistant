@@ -1,3 +1,4 @@
+import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { formatNumber } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
 import { createUiMessageError, presentErrorMessage } from "@/i18n";
@@ -7,7 +8,7 @@ import type { TitleFactorySuggestion } from "@ai-novel/shared/types/title";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Settings2, Sparkles } from "lucide-react";
 import { flattenGenreTreeOptions, type GenreTreeNode } from "@/api/genre";
-import { generateNovelTitles, type NovelListResponse } from "@/api/novel";
+import { generateNovelTitles, updateNovel, type NovelListResponse } from "@/api/novel";
 import { createTitleLibraryEntry } from "@/api/title";
 import { queryKeys } from "@/api/queryKeys";
 import { generateTitleIdeas } from "@/api/title";
@@ -51,7 +52,7 @@ function sortSuggestions<T extends { clickRate: number }>(items: T[]): T[] {
 }
 
 export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPanelProps) {
-  useUiTranslation("titles");
+  const { t } = useUiTranslation("titles");
   const llm = useLLMStore();
   const queryClient = useQueryClient();
   const genreOptions = useMemo(() => flattenGenreTreeOptions(genreTree), [genreTree]);
@@ -62,7 +63,10 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
   const [genreId, setGenreId] = useState("");
   const [count, setCount] = useState(10);
   const [selectedTitle, setSelectedTitle] = useState("");
-  const [suggestions, setSuggestions] = useState<TitleFactorySuggestion[]>([]);
+  const [titleStyle, setTitleStyle] = useState("");
+  const [titleAvoid, setTitleAvoid] = useState("");
+  const [rename, setRename] = useState<{ id: string; previous: string; title: string } | null>(null);
+  const scope = JSON.stringify([mode, mode === "novel" ? selectedNovelId : null]);
   const [showModelSettings, setShowModelSettings] = useState(false);
 
   const selectedNovel = useMemo(
@@ -72,43 +76,6 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
 
   const generateMutation = useMutation({
     mutationFn: async () => {
-      if (mode === "novel") {
-        if (!selectedNovelId) {
-          throw createUiMessageError({key: "titles:presentation.selectNovelFirst"});
-        }
-        const response = await generateNovelTitles(selectedNovelId, {
-          provider: llm.provider,
-          model: llm.model,
-          temperature: llm.temperature,
-          count,
-          maxTokens: llm.maxTokens,
-        });
-        return response.data?.titles ?? [];
-      }
-
-      const response = await generateTitleIdeas({
-        mode,
-        brief,
-        referenceTitle,
-        genreId: genreId || null,
-        count,
-        provider: llm.provider,
-        model: llm.model,
-        temperature: llm.temperature,
-        maxTokens: llm.maxTokens,
-      });
-      return response.data?.titles ?? [];
-    },
-    onSuccess: (rows) => {
-      const next = sortSuggestions(rows);
-      setSuggestions(next);
-      setSelectedTitle(next[0]?.title ?? "");
-      toast.success(uiI18n.t("presentation.generatedCount",{ns:"titles",count:next.length,quantity:formatNumber(next.length)}));
-    },
-  });
-
-  const saveMutation = useMutation({
-    mutationFn: (suggestion: TitleFactorySuggestion) => {
       const resolvedGenreId = mode === "novel" ? selectedNovel?.genre?.id ?? null : genreId || null;
       const description = mode === "novel"
         ? `来源项目：${selectedNovel?.title ?? "未命名项目"}`
@@ -120,12 +87,68 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
         : mode === "adapt"
           ? `改编灵感 / ${referenceTitle.trim()}`
           : brief.trim().slice(0, 160);
+      const source = { description: description || null, keywords, genreId: resolvedGenreId };
+      const preferences = { titleStyle: titleStyle.trim() || undefined, titleAvoid: titleAvoid.trim() || undefined };
+      if (mode === "novel") {
+        if (!selectedNovelId) {
+          throw createUiMessageError({key: "titles:presentation.selectNovelFirst"});
+        }
+        const response = await generateNovelTitles(selectedNovelId, {
+          ...preferences,
+          provider: llm.provider,
+          model: llm.model,
+          temperature: llm.temperature,
+          count,
+          maxTokens: llm.maxTokens,
+        });
+        return { scope, source, rows: sortSuggestions(response.data?.titles ?? []) };
+      }
+
+      const response = await generateTitleIdeas({
+        ...preferences,
+        mode,
+        brief,
+        referenceTitle,
+        genreId: genreId || null,
+        count,
+        provider: llm.provider,
+        model: llm.model,
+        temperature: llm.temperature,
+        maxTokens: llm.maxTokens,
+      });
+      return { scope, source, rows: sortSuggestions(response.data?.titles ?? []) };
+    },
+  });
+
+  // Per-request callbacks detach on reset, including when switching away and back.
+  const handleGenerate = () => generateMutation.mutate(undefined, {
+    onSuccess: ({ scope: requestScope, rows: next }) => {
+      if (requestScope !== scope) return;
+      setSelectedTitle(next[0]?.title ?? "");
+      toast.success(uiI18n.t("presentation.generatedCount",{ns:"titles",count:next.length,quantity:formatNumber(next.length)}));
+    },
+  });
+
+  // A response arriving after a switch must never be adopted for another book.
+  const suggestions = generateMutation.data?.scope === scope ? generateMutation.data.rows : [];
+  const renameMutation = useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string }) => updateNovel(id, { title }),
+    onSuccess: async (_, target) => {
+      setSelectedTitle(target.title);
+      setRename(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.novels.all });
+      toast.success(t("renamed"));
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: (suggestion: TitleFactorySuggestion) => {
+      const source = generateMutation.data?.source;
+      if (!source) throw new Error("Missing title generation source");
       return createTitleLibraryEntry({
         title: suggestion.title,
         clickRate: suggestion.clickRate,
-        description: description || null,
-        keywords,
-        genreId: resolvedGenreId,
+        ...source,
       });
     },
     onSuccess: async () => {
@@ -140,15 +163,24 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
     toast.success(uiI18n.t("presentation.titleCopiedToTheClipboard", {ns: "titles"}));
   };
 
-  const handlePrimaryAction = async (suggestion: TitleFactorySuggestion) => {
-    await handleCopy(suggestion);
+  const handlePrimaryAction = (suggestion: TitleFactorySuggestion) => {
+    if (mode !== "novel") return void handleCopy(suggestion);
+    if (!selectedNovel) return;
+    renameMutation.reset();
+    setRename({ id: selectedNovel.id, previous: selectedNovel.title, title: suggestion.title });
   };
 
   const modeCopy = MODE_COPY[mode];
 
   return (
     <div className="space-y-6">
-      <Tabs value={mode} onValueChange={(value) => setMode(value as FactoryMode)}>
+      <Tabs value={mode} onValueChange={(value) => {
+        generateMutation.reset();
+        setSelectedTitle("");
+        setMode(value as FactoryMode);
+        setTitleStyle("");
+        setTitleAvoid("");
+      }}>
         <section className="rounded-3xl bg-muted/[0.18] p-4 sm:p-6">
           <div className="mx-auto max-w-3xl">
             <TabsList className="grid h-11 w-full grid-cols-3 rounded-full bg-background/70 p-1 shadow-sm">
@@ -167,7 +199,13 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
                   id="title-factory-novel"
                   className={controlClassName}
                   value={selectedNovelId}
-                  onChange={(event) => setSelectedNovelId(event.target.value)}
+                  onChange={(event) => {
+                    generateMutation.reset();
+                    setSelectedTitle("");
+                    setSelectedNovelId(event.target.value);
+                    setTitleStyle("");
+                    setTitleAvoid("");
+                  }}
                 >
                   <option value="">{uiI18n.t("chooseAProject", {ns: "titles"})}</option>
                   {novels.map((novel) => (
@@ -252,6 +290,19 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
             </TabsContent>
           </div>
 
+          <div className="mx-auto mt-4 grid max-w-4xl gap-4 sm:grid-cols-2">
+            <label className="space-y-2 text-sm">
+              <span>{t("titleStyle")}</span>
+              <Input value={titleStyle} maxLength={300} placeholder={t("styleHint")}
+                onChange={event => setTitleStyle(event.target.value)} />
+            </label>
+            <label className="space-y-2 text-sm">
+              <span>{t("titleAvoid")}</span>
+              <Input value={titleAvoid} maxLength={500} placeholder={t("avoidHint")}
+                onChange={event => setTitleAvoid(event.target.value)} />
+            </label>
+          </div>
+
           <div className="mx-auto mt-6 flex max-w-4xl flex-col gap-3 border-t border-border/40 pt-4 lg:flex-row lg:items-center lg:justify-between">
             <button
               type="button"
@@ -278,7 +329,7 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
               <Button
                 type="button"
                 className="h-10 gap-2 rounded-full px-6"
-                onClick={() => generateMutation.mutate()}
+                onClick={handleGenerate}
                 disabled={generateMutation.isPending}
               >
                 <Sparkles className="h-4 w-4" />
@@ -311,7 +362,8 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
           layout="grid"
           suggestions={suggestions}
           selectedTitle={selectedTitle}
-          primaryActionLabel={uiI18n.t("presentation.copyTitle", {ns: "titles"})}
+          primaryActionLabel={mode === "novel" ? t("applyTitle") : t("presentation.copyTitle")}
+          primaryActionKind={mode === "novel" ? "custom" : "copy"}
           onPrimaryAction={handlePrimaryAction}
           onCopy={handleCopy}
           onSave={(suggestion) => saveMutation.mutate(suggestion)}
@@ -319,6 +371,23 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
           emptyMessage={uiI18n.t("presentation.readyToGenerate",{ns:"titles",mode:modeCopy.title})}
         />
       </section>
+      <Dialog open={Boolean(rename)} onOpenChange={open => {
+        if (!open && !renameMutation.isPending) setRename(null);
+      }}>
+        <AppDialogContent title={t("confirmRename")} className="max-w-md"
+          description={t("renameScope")}
+          footer={<>
+            <Button variant="outline" disabled={renameMutation.isPending} onClick={() => setRename(null)}>
+              {t("cancelRename")}
+            </Button>
+            <Button disabled={!rename || renameMutation.isPending} onClick={() => rename && renameMutation.mutate(rename)}>
+              {t("applyTitle")}
+            </Button>
+          </>}>
+          {rename && <p className="break-words">{t("renameChange", { previous: rename.previous, title: rename.title })}</p>}
+          {renameMutation.error && <p role="alert" className="text-destructive">{presentErrorMessage(renameMutation.error)}</p>}
+        </AppDialogContent>
+      </Dialog>
     </div>
   );
 }

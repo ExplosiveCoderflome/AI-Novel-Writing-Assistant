@@ -200,6 +200,8 @@ export interface GenerateBeatOptions extends LLMGenerateOptions {
 }
 
 export interface TitleGenerateOptions extends LLMGenerateOptions {
+  titleStyle?: string;
+  titleAvoid?: string;
   count?: number;
 }
 

@@ -1,3 +1,4 @@
+import type { CreativeRequirements } from "../../prompting/context/creativeRequirements";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { WorldLayerKey } from "@ai-novel/shared/types/world";
 import type {
@@ -8,10 +9,12 @@ import type {
   WorldReferenceMode,
 } from "@ai-novel/shared/types/worldWizard";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
+import { CreativeCheckError } from "../../prompting/prompts/shared/creativeRequirements";
 import { worldPropertyOptionsPrompt } from "../../prompting/prompts/world/world.prompts";
 import { getWorldGenerationTimeoutMs } from "../settings/worldGeneration/timeoutSettings";
 
 interface GenerateWorldPropertyOptionsInput {
+  requirements?: CreativeRequirements;
   provider?: LLMProvider;
   model?: string;
   worldType: string;
@@ -160,33 +163,6 @@ function normalizeOptions(raw: unknown, limit: number): WorldPropertyOption[] {
   return Array.from(new Map(items.map((item) => [item.id, item])).values()).slice(0, limit);
 }
 
-function buildPrompt(input: GenerateWorldPropertyOptionsInput, optionsCount: number): string {
-  return [
-    `世界类型：${input.worldType}`,
-    `模板：${input.templateName}`,
-    `模板说明：${input.templateDescription}`,
-    input.classicElements.length > 0 ? `可参考的经典元素：${input.classicElements.join("、")}` : "",
-    input.pitfalls.length > 0 ? `需要避开的常见坑点：${input.pitfalls.join("、")}` : "",
-    `世界概念摘要：${input.conceptSummary}`,
-    input.coreImagery.length > 0 ? `核心意象：${input.coreImagery.join("、")}` : "",
-    input.keywords.length > 0 ? `关键词：${input.keywords.join("、")}` : "",
-    input.tone.trim() ? `整体基调：${input.tone.trim()}` : "",
-    input.sourcePrompt.trim() ? `用户原始灵感：${input.sourcePrompt.trim()}` : "",
-    input.ragContext?.trim() ? `可参考素材：${input.ragContext.trim()}` : "",
-    `请生成 ${optionsCount} 个“适合在正式生成世界前先做决定”的关键世界属性选项。`,
-    "这些选项需要延续旧版 V2 世界生成器里“先选属性、再补细节”的思路。",
-    "要求：",
-    "1. 每个属性都必须是具体、可选择、会影响后续世界构建方向的前置决策。",
-    "2. 属性之间尽量独立，但组合起来能形成连贯世界。",
-    "3. 优先覆盖真正重要的分歧点，而不是世界名称、世界简介这类宽泛项。",
-    "4. 属性描述要明确，让用户一眼知道自己在决定什么。",
-    "5. 尽量兼顾基础层、力量层、社会层、文化层、历史层、冲突层，不要全部挤在同一层。",
-    "6. 可以参考经典网文世界搭建逻辑，但不要陈词滥调，要有辨识度。",
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
-
 export async function generateWorldPropertyOptions(
   input: GenerateWorldPropertyOptionsInput,
 ): Promise<WorldPropertyOption[]> {
@@ -198,6 +174,7 @@ export async function generateWorldPropertyOptions(
     const result = await runStructuredPrompt({
       asset: worldPropertyOptionsPrompt,
       promptInput: {
+        requirements: input.requirements,
         retryStrict,
         referenceMode: input.referenceMode,
         optionsCount,
@@ -223,7 +200,12 @@ export async function generateWorldPropertyOptions(
         temperature: retryStrict ? 0.25 : 0.4,
         timeoutMs,
       },
+    }).catch((error: unknown) => {
+      // A failed creative check shares the single strict retry with insufficient options.
+      if (!retryStrict && error instanceof CreativeCheckError) return null;
+      throw error;
     });
+    if (!result) continue;
     const options = normalizeOptions((result.output as { options?: unknown[] }).options ?? [], optionsCount);
     if (options.length >= Math.min(4, optionsCount)) {
       return options;

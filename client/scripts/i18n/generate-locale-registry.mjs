@@ -149,7 +149,8 @@ function writeOrCheck(file, content) {
     } catch {
       fail(`${path.relative(repoRoot, file)} is missing or unreadable. Run pnpm run prepare:i18n.`);
     }
-    if (existing !== content) {
+    // Windows Git checkouts may use CRLF for the same generated source.
+    if (existing.replaceAll("\r\n", "\n") !== content) {
       fail(`${path.relative(repoRoot, file)} is out of date. Run pnpm run prepare:i18n.`);
     }
     return;

@@ -72,6 +72,8 @@ export async function markTitleLibraryUsed(id: string) {
 }
 
 export async function generateTitleIdeas(payload: {
+  titleStyle?: string;
+  titleAvoid?: string;
   writingLanguage?: WritingLanguage;
   mode: TitleFactoryMode;
   brief?: string;
