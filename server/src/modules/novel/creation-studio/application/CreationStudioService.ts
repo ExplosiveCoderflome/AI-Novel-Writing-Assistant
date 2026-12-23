@@ -103,7 +103,7 @@ export class CreationStudioService {
   private readonly workflowService = new NovelWorkflowService();
   private readonly directorService = new NovelDirectorService();
   private readonly claimLeaseMs: number;
-  private longNovelLauncher?: (input: DirectorConfirmRequest, sourceTaskId: string) => Promise<{novel: {id: string}; workflowTaskId: string}>;
+  private longNovelLauncher?: (input: DirectorConfirmRequest, sourceTaskId: string, owner: { claimToken: string }) => Promise<{novel: {id: string}; workflowTaskId: string}>;
   constructor(deps: { claimLeaseMs?: number } = {}) {
     this.claimLeaseMs = deps.claimLeaseMs ?? CONFIRMATION_CLAIM_LEASE_MS;
   }
@@ -237,7 +237,7 @@ export class CreationStudioService {
     const task = await this.requireCreationTask(taskId);
     const existing = await prisma.creationStudioConfirmation.findUnique({ where: { workflowTaskId: task.id } });
     if (existing) {
-      if (existing.idempotencyKey !== input.idempotencyKey) {
+      if (existing.idempotencyKey !== input.idempotencyKey || existing.narrativeForm !== input.narrativeForm) {
         throw new AppError("该创作方向已确认，请继续原有作品。", 409, { uiMessage: { key: "serviceErrors:thisDirectionIsConfirmedContinueWithTheExistingWork" } });
       }
       if (existing.novelId && existing.productionTaskId) {
@@ -290,7 +290,8 @@ export class CreationStudioService {
       const reclaimed = await prisma.creationStudioConfirmation.updateMany({
         where: {
           id: existing.id,
-          novelId: null,
+          narrativeForm: input.narrativeForm,
+          novelId: input.narrativeForm === "long_novel" && this.longNovelLauncher ? existing.novelId : null,
           productionTaskId: null,
           OR: [
             { status: "failed" },
@@ -649,22 +650,32 @@ export class CreationStudioService {
         creativeCarryoverContract: seed.creativeCarryoverContract ?? null,
       };
       const stillOwned = await prisma.creationStudioConfirmation.findFirst({
-        where: { workflowTaskId: taskId, status: "claimed", leaseToken: claimToken, novelId: null },
-        select: { id: true },
+        where: {
+          workflowTaskId: taskId, status: "claimed", leaseToken: claimToken,
+          narrativeForm: "long_novel", productionTaskId: null,
+          ...(!this.longNovelLauncher ? { novelId: null } : {}),
+        },
+        select: { novelId: true },
       });
       if (!stillOwned) {
         throw new AppError("确认请求正在处理中，请稍后重试。", 409, {
           uiMessage: { key: "serviceErrors:confirmationIsBeingProcessedTryAgainLater" },
         });
       }
-      const result = this.longNovelLauncher ? await this.longNovelLauncher(confirmInput,taskId) : await this.directorService.confirmCandidate(confirmInput);
+      const result = this.longNovelLauncher
+        ? await this.longNovelLauncher(confirmInput, taskId, { claimToken })
+        : await this.directorService.confirmCandidate(confirmInput);
       const productionTaskId = result.workflowTaskId;
       if (!productionTaskId) {
         throw new Error("长篇自动导演未返回生产任务。");
       }
       await prisma.$transaction(async (tx) => {
         const finalized = await tx.creationStudioConfirmation.updateMany({
-          where: { workflowTaskId: taskId, status: "claimed", leaseToken: claimToken, novelId: null },
+          where: {
+            workflowTaskId: taskId, status: "claimed", leaseToken: claimToken,
+            narrativeForm: "long_novel", productionTaskId: null,
+            OR: [{ novelId: null }, { novelId: result.novel.id }],
+          },
           data: {
             novelId: result.novel.id,
             productionTaskId,
@@ -724,7 +735,7 @@ export class CreationStudioService {
       );
     } catch (error) {
       await prisma.creationStudioConfirmation.updateMany({
-        where: { workflowTaskId: taskId, status: "claimed", leaseToken: claimToken, novelId: null },
+        where: { workflowTaskId: taskId, status: "claimed", leaseToken: claimToken, productionTaskId: null },
         data: { status: "failed", leaseToken: null, leaseExpiresAt: null },
       });
       throw error;

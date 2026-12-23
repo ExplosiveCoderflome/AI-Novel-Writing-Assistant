@@ -55,13 +55,22 @@ async function backfillOpeningCarryover(novel: Novel, contract: CreativeCarryove
 /** New-book handoff is an entry adapter; it creates no legacy director task. */
 export async function launchNewDirectorBook(
   input: DirectorConfirmRequest, sourceTaskId: string,
-  source: "creation_studio" | "original_opening" = "creation_studio",
+  origin: "creation_studio" | "original_opening" | { claimToken: string } = "creation_studio",
   assertOpeningOwner?: () => Promise<void>,
 ) {
+  const source = typeof origin === "string" ? origin : "creation_studio";
+  const claimToken = typeof origin === "string" ? null : origin.claimToken;
   const selection = await getLLMSelectionSettings();
   const provider = input.provider ?? selection?.provider, model = input.model ?? selection?.model;
   if (!provider || !model) throw new AppError("请先选择可用于创作的模型，再确认开书方向。",400, { uiMessage: { key: "serviceErrors:selectAWritingModelBeforeConfirmingTheBookDirection" } });
   const confirmation = source === "creation_studio" ? await prisma.creationStudioConfirmation.findUniqueOrThrow({where:{workflowTaskId:sourceTaskId}}) : null;
+  const lostClaim = () => new AppError("确认请求正在处理中，请稍后重试。", 409, {
+    uiMessage: { key: "serviceErrors:confirmationIsBeingProcessedTryAgainLater" },
+  });
+  if (confirmation && (confirmation.leaseToken !== claimToken || confirmation.narrativeForm !== "long_novel"
+    || (claimToken && confirmation.novelId && confirmation.novelId !== `director-book-${confirmation.id}`))) {
+    throw lostClaim();
+  }
   const reservedNovelId = confirmation ? confirmation.novelId ?? `director-book-${confirmation.id}` : `director-opening-book-${sourceTaskId}`;
   let existing = await prisma.novel.findUnique({where:{id:reservedNovelId}});
   if (existing?.directorVersion) await assertNovelDirectorVersion(existing.id, "v2", 0);
@@ -120,7 +129,13 @@ export async function launchNewDirectorBook(
       provider, model,
     });
   }
-  if (confirmation && !confirmation.novelId) await prisma.creationStudioConfirmation.update({where:{workflowTaskId:sourceTaskId},data:{novelId:novel.id}});
+  if (confirmation && !confirmation.novelId) {
+    const bound = await prisma.creationStudioConfirmation.updateMany({
+      where: { id: confirmation.id, status: "claimed", leaseToken: claimToken, novelId: null, productionTaskId: null },
+      data: { novelId: novel.id },
+    });
+    if (!bound.count) throw lostClaim();
+  }
   const end = input.autoExecutionPlan?.endOrder ?? (input.runMode === "full_book_autopilot" ? chapterCount : undefined);
   const executionRange = source === "original_opening" && ["full_book_autopilot","auto_to_execution"].includes(input.runMode ?? "") && end
     ? {from:input.autoExecutionPlan?.startOrder ?? 1,to:end} : undefined;
@@ -142,6 +157,10 @@ export async function launchNewDirectorBook(
   });
   const storyInput = referenceBlock ? `${baseStoryInput}\n\n${referenceBlock}` : baseStoryInput;
   await assertOpeningOwner?.();
+  if (confirmation && claimToken && !await prisma.creationStudioConfirmation.findFirst({
+    where: { id: confirmation.id, status: "claimed", leaseToken: claimToken, novelId: novel.id, productionTaskId: null },
+    select: { id: true },
+  })) throw lostClaim();
   const result = await getDirectorProductionServices().http.commandService.execute({type:"open_run",novelId:novel.id,driver:source === "original_opening" && input.runMode !== "stage_review" ? "auto" : "assisted",stepIdsInScope:null,
     idempotencyKey:`${source === "creation_studio" ? "creation-studio" : source}:${sourceTaskId}:director`,launchInput:{storyInput,estimatedChapterCount:chapterCount,userPreferredVolumeCount:input.userPreferredVolumeCount,
       ...(typeof input.defaultChapterLength === "number" ? {defaultChapterLength: input.defaultChapterLength} : {}),

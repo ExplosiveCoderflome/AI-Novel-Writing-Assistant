@@ -414,3 +414,45 @@ test("#529 stale confirmation request failing after B reclaims cannot mark B's l
     production.schedule = originalSchedule;
   }
 });
+
+test("V2 long novel handoff finalizes the reserved book and replays a partially bound run once", async () => {
+  const { launchNewDirectorBook } = require("../dist/app/director/newBook");
+  await require("../dist/services/settings/LLMSelectionSettingsService").saveLLMSelectionSettings({
+    provider: "openai", model: "test-no-invocation",
+  });
+  for (const interrupted of [false, true]) {
+    const task = await fixture();
+    const studio = new CreationStudioService();
+    const input = request("handoff-" + task.id, { narrativeForm: "long_novel", targetWordCount: 100000 });
+    const where = { workflowTaskId: task.id };
+    const before = await prisma.novel.count();
+    let launched;
+    if (interrupted) {
+      studio.configureLongNovelLauncher(async (...args) => {
+        launched = await launchNewDirectorBook(...args);
+        throw new Error("interrupted after opening run");
+      });
+      await assert.rejects(studio.confirm(task.id, input), /interrupted after opening run/);
+      const partial = await prisma.creationStudioConfirmation.findUniqueOrThrow({ where });
+      assert.equal(partial.novelId, launched.novel.id);
+      assert.equal(partial.productionTaskId, null);
+      assert.equal(partial.status, "failed");
+      // Simulate the same binding left by a process that crashed before cleanup.
+      await prisma.creationStudioConfirmation.update({ where, data: {
+        status: "claimed", leaseToken: "expired", leaseExpiresAt: new Date(0),
+      } });
+    }
+    studio.configureLongNovelLauncher(launchNewDirectorBook);
+    const result = await studio.confirm(task.id, input);
+    if (interrupted) assert.equal(result.productionTaskId, launched.workflowTaskId);
+    assert.deepEqual(await studio.confirm(task.id, input), result);
+    assert.equal(await prisma.novel.count(), before + 1);
+    assert.equal(await prisma.directorNextRun.count({ where: { novelId: result.novelId } }), 1);
+    const confirmation = await prisma.creationStudioConfirmation.findUniqueOrThrow({ where });
+    assert.equal(confirmation.status, "handed_off");
+    assert.equal(confirmation.novelId, result.novelId);
+    assert.equal(confirmation.productionTaskId, result.productionTaskId);
+    assert.equal(confirmation.leaseToken, null);
+    assert.equal((await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: task.id } })).status, "succeeded");
+  }
+});
