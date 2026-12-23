@@ -284,6 +284,7 @@ export class HybridRetrievalService {
       ? await resolveKnowledgeDocumentIds({
         targetType: options.novelId ? "novel" : options.worldId ? "world" : undefined,
         targetId: options.novelId ?? options.worldId,
+        worldId: options.worldId,
         knowledgeDocumentIds: options.knowledgeDocumentIds,
       })
       : [];
@@ -426,7 +427,7 @@ export class HybridRetrievalService {
     const owners = (options.ownerTypes ?? NON_KNOWLEDGE_OWNER_TYPES).filter(type => type !== "knowledge_document");
     const documents = Array.isArray(options.knowledgeDocumentIds) || !options.ownerTypes || options.ownerTypes.includes("knowledge_document")
       ? await resolveKnowledgeDocumentIds({targetType: options.novelId ? "novel" : options.worldId ? "world" : undefined,
-        targetId: options.novelId ?? options.worldId, knowledgeDocumentIds: options.knowledgeDocumentIds}) : [];
+        targetId: options.novelId ?? options.worldId, worldId: options.worldId, knowledgeDocumentIds: options.knowledgeDocumentIds}) : [];
     const scopes = [
       ...(owners.length ? [{novelId: options.novelId, worldId: options.worldId, ownerType: {in: owners}}] : []),
       ...(documents.length ? [{ownerType: {in: ["knowledge_document" as const]}, ownerId: {in: documents}}] : []),

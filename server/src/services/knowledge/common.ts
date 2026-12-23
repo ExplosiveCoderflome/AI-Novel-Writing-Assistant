@@ -51,6 +51,7 @@ export function buildKnowledgeContentHash(content: string): string {
 export async function resolveKnowledgeDocumentIds(input: {
   targetType?: KnowledgeBindingTargetType;
   targetId?: string;
+  worldId?: string;
   knowledgeDocumentIds?: string[];
 }): Promise<string[]> {
   const explicitIds = input.knowledgeDocumentIds;
@@ -82,6 +83,46 @@ export async function resolveKnowledgeDocumentIds(input: {
     if (bindings.length > 0) {
       return uniqueIds(bindings.map((item) => item.documentId));
     }
+
+    if (input.targetType === "novel") {
+      let resolvedWorldId = input.worldId?.trim();
+      if (!resolvedWorldId && typeof prisma.novel?.findUnique === "function") {
+        const novel = await prisma.novel.findUnique({
+          where: { id: input.targetId },
+          select: { worldId: true },
+        });
+        resolvedWorldId = novel?.worldId?.trim() || undefined;
+      }
+      if (resolvedWorldId) {
+        const worldBindings = await prisma.knowledgeBinding.findMany({
+          where: {
+            targetType: "world",
+            targetId: resolvedWorldId,
+            document: {
+              status: "enabled",
+            },
+          },
+          select: { documentId: true },
+        });
+        if (worldBindings.length > 0) {
+          return uniqueIds(worldBindings.map((item) => item.documentId));
+        }
+      }
+    }
+
+    // Scoped target with no direct or associated-world bindings:
+    // fall back only to workspace-shared enabled documents that are not bound to any other novel or world.
+    const sharedDocuments = await prisma.knowledgeDocument.findMany({
+      where: {
+        status: "enabled",
+        bindings: {
+          none: {},
+        },
+      },
+      select: { id: true },
+      orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+    });
+    return sharedDocuments.map((item) => item.id);
   }
 
   const documents = await prisma.knowledgeDocument.findMany({
