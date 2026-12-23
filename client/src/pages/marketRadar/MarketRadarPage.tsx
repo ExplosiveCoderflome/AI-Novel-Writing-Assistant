@@ -81,6 +81,7 @@ export default function MarketRadarPage() {
   const [viewTab, setViewTab] = useState<"rankings" | "analysis" | "saved">("rankings");
   const savedTopicsQuery = useQuery({ queryKey: queryKeys.marketRadar.savedTopics, queryFn: getSavedMarketTopics });
   const [influenceMode, setInfluenceMode] = useState<MarketInfluenceMode>("differentiate");
+  const [reusedScanAt, setReusedScanAt] = useState<string | null>(null);
   const initialScanStarted = useRef(false);
   const analysisResultRef = useRef<HTMLDivElement | null>(null);
   const selectedSignalReportIdRef = useRef("");
@@ -118,11 +119,12 @@ export default function MarketRadarPage() {
   }, [report?.id]);
 
   const scanMutation = useMutation({
-    mutationFn: () => startMarketRadarScan(platforms),
+    mutationFn: (options?: { force?: boolean }) => startMarketRadarScan(platforms, options),
     onSuccess: (response) => {
       const run = response.data;
       if (!run) return;
       setActiveRunId(run.id);
+      setReusedScanAt(run.reused ? (run.finishedAt ?? run.createdAt) : null);
       queryClient.setQueryData(queryKeys.marketRadar.scan(run.id), response);
       setShowAnalysis(false);
       setSelectedAnalysisItemIds([]);
@@ -160,7 +162,12 @@ export default function MarketRadarPage() {
   const briefMutation = useMutation({
     mutationFn: () => createMarketCreativeBrief({ reportId: report!.id, signalIds: selectedIds, influenceMode }),
     onSuccess: (response) => {
-      if (response.data) navigate(`/novels/auto-director?marketBriefId=${encodeURIComponent(response.data.id)}`);
+      if (response.data) {
+        if (response.data.foundationStatus === "failed") {
+          toast.info(uiI18n.t("briefSavedWithoutFoundationNotice", { ns: "marketRadar" }));
+        }
+        navigate(`/novels/auto-director?marketBriefId=${encodeURIComponent(response.data.id)}`);
+      }
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("marketBriefError", { ns: "interaction" })),
   });
@@ -171,14 +178,19 @@ export default function MarketRadarPage() {
       influenceMode: "differentiate",
     }),
     onSuccess: (response) => {
-      if (response.data) navigate(`/novels/auto-director?marketBriefId=${encodeURIComponent(response.data.id)}`);
+      if (response.data) {
+        if (response.data.foundationStatus === "failed") {
+          toast.info(uiI18n.t("briefSavedWithoutFoundationNotice", { ns: "marketRadar" }));
+        }
+        navigate(`/novels/auto-director?marketBriefId=${encodeURIComponent(response.data.id)}`);
+      }
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("directionError", { ns: "interaction" })),
   });
   useEffect(() => {
     if (initialScanStarted.current || latestScanQuery.isPending) return;
     initialScanStarted.current = true;
-    if (!latestRun) scanMutation.mutate();
+    if (!latestRun) scanMutation.mutate({});
   }, [latestScanQuery.isPending, latestRun?.id]);
 
   const switchingToNewRun = Boolean(activeRunId && activeRunId !== latestRun?.id);
@@ -290,7 +302,7 @@ export default function MarketRadarPage() {
           {Object.entries(PLATFORM_LABELS).map(([key, label]) => (
             <button key={key} type="button" onClick={() => togglePlatform(key as MarketRadarPlatform)} className={cn("rounded-full border px-3 py-1.5 text-sm transition", platforms.includes(key as MarketRadarPlatform) ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground")}>{label}</button>
           ))}
-          <Button onClick={() => scanMutation.mutate()} disabled={scanMutation.isPending || scanning || sourcesQuery.isPending} variant="outline">
+          <Button onClick={() => scanMutation.mutate({})} disabled={scanMutation.isPending || scanning || sourcesQuery.isPending} variant="outline">
             {scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             {scanning ? uiI18n.t("fetchingRankingsProgress", {ns: "marketRadar", scanningProgress: uiTextValue((scanningProgress), "template")}) : uiI18n.t("rescanRankings", {ns: "marketRadar"})}
           </Button>
@@ -304,6 +316,29 @@ export default function MarketRadarPage() {
           <TabsTrigger value="saved"><UiText namespace="marketRadar" messageKey="hotTopicsListWithCount" values={{value1: (savedTopicsQuery.data?.data?.length ? ` · ${savedTopicsQuery.data.data.length}` : "")}} /></TabsTrigger>
         </TabsList>
       </Tabs>
+
+      {reusedScanAt && !scanning ? (
+        <div className="flex flex-col gap-3 rounded-lg bg-muted/40 px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <span>
+            <UiText
+              namespace="marketRadar"
+              messageKey="reusedRecentScanNotice"
+              values={{ value1: new Date(reusedScanAt).toLocaleString(uiI18n.resolvedLanguage) }}
+            />
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={scanMutation.isPending || scanning || analyzing}
+            onClick={() => scanMutation.mutate({ force: true })}
+            className="shrink-0"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            {uiI18n.t("forceRescanRankings", { ns: "marketRadar" })}
+          </Button>
+        </div>
+      ) : null}
 
       {displayingPreviousRun ? (
         <Card className="border-primary/25 bg-primary/[0.035]">
@@ -382,7 +417,23 @@ export default function MarketRadarPage() {
       {viewTab === "analysis" && !analyzing && report ? (
         <div ref={analysisResultRef} className="space-y-6 scroll-mt-6">
           <Card>
-            <CardHeader><CardTitle className="text-xl">{uiI18n.t("currentPeriodJudgment", {ns: "marketRadar"})}</CardTitle><CardDescription><UiText namespace="marketRadar" messageKey="collectedAtEvidenceNote" values={{value1: (new Date(report.createdAt).toLocaleString(uiI18n.resolvedLanguage))}} /></CardDescription></CardHeader>
+            <CardHeader>
+              <CardTitle className="text-xl">{uiI18n.t("currentPeriodJudgment", {ns: "marketRadar"})}</CardTitle>
+              <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span><UiText namespace="marketRadar" messageKey="collectedAtEvidenceNote" values={{value1: (new Date(report.createdAt).toLocaleString(uiI18n.resolvedLanguage))}} /></span>
+                {activeRun?.model ? (
+                  <span>
+                    <UiText
+                      namespace="marketRadar"
+                      messageKey="analysisModelInfo"
+                      values={{
+                        model: activeRun.provider ? `${activeRun.provider} / ${activeRun.model}` : activeRun.model,
+                      }}
+                    />
+                  </span>
+                ) : null}
+              </CardDescription>
+            </CardHeader>
             <CardContent>
               <p className="leading-7">{report.summary}</p>
               <div className="mt-4 flex flex-wrap gap-2">{report.platformStatuses.map((status) => <Badge key={status.platform} variant={status.status === "failed" ? "destructive" : "outline"}><UiText namespace="marketRadar" messageKey="platformItemStatusSummary" values={{value1: (PLATFORM_LABELS[status.platform]), itemCount: (status.itemCount), value3: (status.status === "stale" ? (" " + uiI18n.t("suggestRefresh", {ns: "marketRadar"})) : "")}} /></Badge>)}</div>

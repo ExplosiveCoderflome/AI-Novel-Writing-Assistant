@@ -424,6 +424,7 @@ async function invokeStructuredAttempt<T>(input: {
     evidence.durationMs = Date.now() - startedAt;
     evidence.failureReason = null;
     parsed.diagnostics.response = evidence;
+    parsed.diagnostics.target = { provider: resolved.provider, model: resolved.model };
     parsed.diagnostics.attemptId = diagnosticId;
     await finishStructuredDiagnostic(diagnosticId, "succeeded", evidence);
     liveSession.complete();

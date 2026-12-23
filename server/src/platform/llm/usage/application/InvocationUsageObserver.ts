@@ -15,6 +15,7 @@ export interface InvocationUsageRecord {
     model: string | null;
     requestProtocol: UsageProtocol;
     runId: string | null;
+    marketScanRunId?: string | null;
     generationJobId: string | null;
     workflowTaskId: string | null;
     novelId: string | null;

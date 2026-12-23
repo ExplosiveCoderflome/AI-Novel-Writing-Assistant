@@ -4297,6 +4297,7 @@ model MarketScanRun {
   requestedPlatformsJson String
   provider           String?
   model              String?
+  analysisToken      String?
   lastError          String?
   startedAt          DateTime?
   finishedAt         DateTime?
@@ -4517,6 +4518,7 @@ model LlmInvocationUsageRecord {
   structureStatus String?
   payload LlmInvocationPayload?
   runId String?
+  marketScanRunId String?
   generationJobId String?
   workflowTaskId String?
   novelId String?
@@ -4540,6 +4542,7 @@ model LlmInvocationUsageRecord {
   cacheDiagnostic String?
   @@index([chainId, attemptNumber])
   @@index([runId, startedAt, id])
+  @@index([marketScanRunId, startedAt, id])
   @@index([generationJobId, startedAt, id])
   @@index([novelId, chapterId, startedAt, id])
 }

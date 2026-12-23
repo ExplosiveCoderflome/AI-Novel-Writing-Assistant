@@ -160,6 +160,9 @@ export interface PromptExecutionOptions {
 export interface PromptExecutionMeta {
   provider?: LLMProvider;
   model?: string;
+  resolvedProvider?: LLMProvider;
+  resolvedModel?: string;
+  fallbackUsed?: boolean;
   latencyMs: number;
   invocation: PromptInvocationMeta;
   tokenUsage?: LlmTokenUsageSnapshot | null;

@@ -16,8 +16,11 @@ export async function getMarketRadarSources() {
   return data;
 }
 
-export async function startMarketRadarScan(platforms: MarketRadarPlatform[]) {
-  const { data } = await apiClient.post<ApiResponse<MarketScanRun>>("/market-radar/scans", { platforms });
+export async function startMarketRadarScan(platforms: MarketRadarPlatform[], options?: { force?: boolean }) {
+  const { data } = await apiClient.post<ApiResponse<MarketScanRun>>("/market-radar/scans", {
+    platforms,
+    ...(options?.force ? { force: true } : {}),
+  });
   return data;
 }
 
@@ -57,5 +60,10 @@ export async function createMarketCreativeBrief(payload: CreateMarketCreativeBri
 
 export async function getMarketCreativeBrief(id: string) {
   const { data } = await apiClient.get<ApiResponse<MarketCreativeBrief>>(`/market-radar/briefs/${id}`);
+  return data;
+}
+
+export async function retryMarketCreativeBriefFoundation(id: string) {
+  const { data } = await apiClient.post<ApiResponse<MarketCreativeBrief>>(`/market-radar/briefs/${encodeURIComponent(id)}/retry-foundation`);
   return data;
 }

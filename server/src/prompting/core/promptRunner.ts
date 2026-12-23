@@ -45,6 +45,7 @@ import {
 import type {
   PromptAsset,
   PromptContextBlock,
+  PromptExecutionMeta,
   PromptExecutionOptions,
   PromptInvocationMeta,
   PromptRenderContext,
@@ -496,15 +497,21 @@ function buildPromptRunResult<T>(input: {
   context: PromptRenderContext;
   provider?: LLMProvider;
   model?: string;
+  resolvedProvider?: LLMProvider;
+  resolvedModel?: string;
+  fallbackUsed?: boolean;
   latencyMs: number;
   invocation: PromptInvocationMeta;
   renderedPromptChars?: number;
   tokenUsage?: LlmTokenUsageSnapshot | null;
   postValidateFailureRecovered?: boolean;
 }): PromptRunResult<T> {
-  const meta = {
+  const meta: PromptExecutionMeta = {
     provider: input.provider,
     model: input.model,
+    ...(input.resolvedProvider ? { resolvedProvider: input.resolvedProvider } : {}),
+    ...(input.resolvedModel ? { resolvedModel: input.resolvedModel } : {}),
+    ...(typeof input.fallbackUsed === "boolean" ? { fallbackUsed: input.fallbackUsed } : {}),
     latencyMs: input.latencyMs,
     invocation: input.invocation,
     tokenUsage: input.tokenUsage ?? null,
@@ -557,6 +564,7 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
   output: O;
   invocation: PromptInvocationMeta;
   postValidateFailureRecovered: boolean;
+  finalResult: StructuredInvokeResult<R>;
 }> {
   const asset = input.asset as PromptAsset<unknown, unknown, unknown>;
   let currentMessages = input.baseMessages;
@@ -588,6 +596,7 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
           input.options,
         ),
         postValidateFailureRecovered: false,
+        finalResult: currentResult,
       };
     } catch (error) {
       await recordStructuredBusinessFailure(currentResult.diagnostics?.attemptId);
@@ -643,6 +652,7 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
               input.options,
             ),
             postValidateFailureRecovered: true,
+            finalResult: currentResult,
           };
         }
         throw markPromptQualityFailure(error, "post_validate_failed");
@@ -829,16 +839,20 @@ export async function runStructuredPrompt<I, O, R = O>(input: {
       model: input.options?.model,
       renderedPromptChars,
     });
+    const finalDiagnostics = resolved.finalResult.diagnostics;
     return buildPromptRunResult({
       asset: input.asset as PromptAsset<unknown, unknown, unknown>,
       output: resolved.output,
       context: prepared.context,
       provider: input.options?.provider,
       model: input.options?.model,
+      resolvedProvider: finalDiagnostics?.target?.provider,
+      resolvedModel: finalDiagnostics?.target?.model,
+      fallbackUsed: finalDiagnostics?.fallbackUsed,
       latencyMs: Date.now() - startedAt,
       invocation: resolved.invocation,
       renderedPromptChars,
-      tokenUsage: result.tokenUsage,
+      tokenUsage: resolved.finalResult.tokenUsage ?? result.tokenUsage,
       postValidateFailureRecovered: resolved.postValidateFailureRecovered,
     });
   } catch (error) {
