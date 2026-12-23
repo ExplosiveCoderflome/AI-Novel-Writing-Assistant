@@ -75,17 +75,7 @@ keywords:
 
       <HomeIntro />
 
-      <HomeWhy />
-
-      <InnNotes />
-
       <BnShelf />
-
-      <BnDirector />
-
-      <BnStarMap />
-
-      <BnFeatures />
 
       <HomeNews />
 
@@ -99,17 +89,7 @@ keywords:
 
       <HomeIntro paper={true} />
 
-      <HomeWhy paper={true} />
-
-      <InnNotes paper={true} />
-
       <XzShelf />
-
-      <XzDirector />
-
-      <XzWeb />
-
-      <XzFeatures />
 
       <HomeNews paper={true} />
 
@@ -279,14 +259,36 @@ export const StudioFolio = ({ paper = false }) => {
   const viewport = useRef(null);
   const zoomButton = useRef(null);
   const target = useRef([0.5,0.5]);
+  const loaded = useRef(new Set());
+  const tabs = useRef([]);
   const view = views[selected];
+  const total = views.length;
   const pick = (i) => {
     if (i === selected) return;
     setSelected(i);
     setZoomed(false);
-    setStatus("loading");
+    setStatus(loaded.current.has(views[i].file) ? "ready" : "loading");
     setAttempt(0);
   };
+  const step = (d, focus) => {
+    const i = (selected + d + total) % total;
+    pick(i);
+    if (focus) tabs.current[i]?.focus();
+  };
+  const onTocKey = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); step(1, true); }
+    if (e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); step(-1, true); }
+  };
+  useEffect(() => {
+    const t = setTimeout(() => {
+      views.forEach((v) => {
+        const im = new Image();
+        im.onload = () => loaded.current.add(v.file);
+        im.src = v.file;
+      });
+    }, 1200);
+    return () => clearTimeout(t);
+  }, []);
   const zoom = (event) => {
     if (status !== "ready") return;
     if (!zoomed) {
@@ -349,6 +351,9 @@ export const StudioFolio = ({ paper = false }) => {
         .sf-tour .sf-adjust button{font-size:14px;display:inline-flex;align-items:center;gap:7px;color:var(--sf-a);font-weight:600}
         .sf-tour .sf-adjust button,.sf-tour .sf-fail button{min-height:44px}
         .sf-tour .sf-adjust button:disabled{cursor:wait;color:var(--sf-c)}
+        .sf-tour .sf-step{display:flex;align-items:center;gap:14px;margin-left:auto}
+        .sf-tour .sf-step span{font-variant-numeric:tabular-nums;letter-spacing:.08em}
+        .sf-tour .sf-step button{padding:0 4px}
         .sf-tour .sf-adjust button:enabled:hover{text-decoration:underline;text-underline-offset:4px}
         .sf-tour .sf-caption a{display:inline-flex;align-items:center;min-height:44px;margin-block:-6px}
         .sf-tour .sf-caption a:hover,.sf-tour .sf-fail button:hover{text-decoration-thickness:2px}
@@ -361,8 +366,8 @@ export const StudioFolio = ({ paper = false }) => {
         <div className="sf-heading"><h2 className="hm-h" id="sf-title">打开一本正在写的书</h2><span className="hm-k">{paper ? "一 · 实景" : "WORKSPACE"}</span></div>
         <p className="hm-p">选一个写作环节，看看工作台的实际界面。点一下截图，就能放大那一处。</p>
         <div className="sf-desk">
-          <div className="sf-toc" role="group" aria-label="浏览工作台实景">
-            {views.map((entry,i) => <button type="button" key={entry.label} aria-pressed={selected===i} onClick={() => pick(i)}><small aria-hidden="true">{paper ? "壹贰叁肆伍陆柒捌"[i] : String(i+1).padStart(2,"0")}</small>{entry.label}</button>)}
+          <div className="sf-toc" role="group" aria-label="浏览工作台实景" onKeyDown={onTocKey}>
+            {views.map((entry,i) => <button type="button" key={entry.label} ref={el => {tabs.current[i] = el;}} aria-pressed={selected===i} onClick={() => pick(i)}><small aria-hidden="true">{paper ? "壹贰叁肆伍陆柒捌"[i] : String(i+1).padStart(2,"0")}</small>{entry.label}</button>)}
           </div>
           <figure className="sf-leaf">
             <div ref={viewport} className="sf-photo" role="region" aria-label={view.label+"截图"} aria-busy={status === "loading"} data-zoom={zoomed} tabIndex={zoomed ? 0 : -1} onKeyDown={e => {if (zoomed && e.key === "Escape") {setZoomed(false);zoomButton.current?.focus({preventScroll:true});}}}>
@@ -371,7 +376,7 @@ export const StudioFolio = ({ paper = false }) => {
               ) : (
                 <>
                   {status === "loading" && <span className="sf-loading" role="status">正在加载{view.label}截图…</span>}
-                  <img key={view.file+attempt} src={view.file} alt={view.alt} loading="lazy" decoding="async" onLoad={() => setStatus("ready")} onClick={zoom} onError={() => {setZoomed(false);setStatus("error");}} />
+                  <img key={view.file+attempt} src={view.file} alt={view.alt} loading="lazy" decoding="async" onLoad={() => {loaded.current.add(view.file);setStatus("ready");}} onClick={zoom} onError={() => {setZoomed(false);setStatus("error");}} />
                 </>
               )}
             </div>
@@ -386,6 +391,11 @@ export const StudioFolio = ({ paper = false }) => {
                   {zoomed ? "还原全图" : "放大截图"}
                 </button>
                 {zoomed && <span>在图内滚动或滑动，按 Esc 还原。</span>}
+                <div className="sf-step">
+                  <button type="button" onClick={() => step(-1)} aria-label="上一个环节">‹ 上一个</button>
+                  <span aria-hidden="true">{selected + 1} / {total}</span>
+                  <button type="button" onClick={() => step(1)} aria-label="下一个环节">下一个 ›</button>
+                </div>
               </div>}
             </figcaption>
           </figure>
@@ -461,7 +471,7 @@ export const HomeNews = ({ paper = false }) => {
     <section className={"not-prose hm " + (paper ? "xz-hm alt" : "bn-hm")} aria-labelledby={paper ? "hm-news-p" : "hm-news-i"}>
       <HmStyle />
       <div className="hm-in">
-        <div className="hm-k">{paper ? "九 · 新刻" : "WHAT'S NEW"}</div>
+        <div className="hm-k">{paper ? "四 · 新刻" : "WHAT'S NEW"}</div>
         <h2 className="hm-h" id={paper ? "hm-news-p" : "hm-news-i"}>版本回顾</h2>
         <p className="hm-p">查看<a href="/whats-new">最近更新</a>，了解新功能的用法和修复的问题。</p>
         <div className="hm-rel">
@@ -1864,26 +1874,6 @@ export const XzHero = () => {
     dx: Math.round((Math.random() * 2 - 1) * 180),
     tone: i % 4 === 0 ? "r" : "",
   })), []);
-  useEffect(() => {
-    const el = heroRef.current;
-    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let raf = 0;
-    const update = () => {
-      raf = 0;
-      const r = el.getBoundingClientRect();
-      if (r.bottom < -50 || r.top > window.innerHeight) return;
-      el.style.setProperty("--sy", Math.max(0, -r.top).toFixed(1));
-    };
-    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
-    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
-    window.addEventListener("resize", onScroll);
-    update();
-    return () => {
-      window.removeEventListener("scroll", onScroll, { capture: true });
-      window.removeEventListener("resize", onScroll);
-      if (raf) cancelAnimationFrame(raf);
-    };
-  }, []);
   const onDrop = (e) => {
     if (e.target.closest('button,a') || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const r = e.currentTarget.getBoundingClientRect();
@@ -1933,15 +1923,6 @@ export const XzHero = () => {
         @keyframes xzDrift{to{transform:translateX(-50%)}}
         @keyframes xzMist{50%{transform:translateX(4%);opacity:.6}}
         @keyframes xzSun{50%{transform:translateY(10px);opacity:.85}}
-        .xz-sun{translate:0 calc(var(--sy,0) * .55px)}
-        .xz-bloom{translate:0 calc(var(--sy,0) * .38px)}
-        .xz-m1{translate:0 calc(var(--sy,0) * .46px)}
-        .xz-m2{translate:0 calc(var(--sy,0) * .28px)}
-        .xz-mist{translate:0 calc(var(--sy,0) * .2px)}
-        .xz-m3{translate:0 calc(var(--sy,0) * .08px)}
-        .xz-title{translate:0 calc(var(--sy,0) * .2px)}
-        .xz-left{translate:0 calc(var(--sy,0) * .08px)}
-        .xz-wrap{opacity:calc(1 - var(--sy,0) / 900)}
         .xz-petal{position:absolute;top:-30px;z-index:1;pointer-events:none;border-radius:70% 0 70% 0;background:radial-gradient(circle at 30% 30%,#fbe3dc,#e7a196 55%,#d07a6c);box-shadow:0 0 1px rgba(120,40,30,.3);opacity:0;animation-name:xzPetal;animation-timing-function:linear;animation-iteration-count:infinite}
         .xz-petal.r{background:radial-gradient(circle at 30% 30%,#f2b3a8,#c9584a 55%,#b4382a)}
         @keyframes xzPetal{0%{transform:translate3d(0,0,0) rotate(0deg) rotateY(0deg);opacity:0}8%{opacity:.9}35%{transform:translate3d(calc(var(--dx) * .25 + 30px),38vh,0) rotate(160deg) rotateY(160deg)}65%{transform:translate3d(calc(var(--dx) * .6 - 30px),70vh,0) rotate(320deg) rotateY(300deg)}90%{opacity:.85}100%{transform:translate3d(var(--dx),108vh,0) rotate(520deg) rotateY(480deg);opacity:0}}
@@ -2306,7 +2287,7 @@ export const XzShelf = () => {
       `}</style>
       <div className="xz-shin">
         <div>
-          <div className="xz-shk">五 · 书架</div>
+          <div className="xz-shk">三 · 书架</div>
           <h2 className="xz-shh">按题材，抽一卷来读</h2>
           <div className="xz-shp">每个题材一间展厅：一句灵感、推进方式、山河星图与章节样张，一卷读尽这一类小说怎样写成。已开五卷：仙侠修真、末世求生、悬疑推理、穿书女频、都市异能。</div>
           <div className="xz-shgos">
@@ -2357,7 +2338,7 @@ export const XzCta = () => (
       .xz-small{position:relative;margin-top:22px;font-size:13px;color:rgba(28,26,23,.45);letter-spacing:.2em}
       @keyframes xzSlow{to{transform:rotate(380deg)}}
     `}</style>
-    <div className="xz-ck">十一 · 落款</div>
+    <div className="xz-ck">六 · 落款</div>
     <h2 className="xz-ch">现在开始写你的第一本书</h2>
     <p className="xz-cp">桌面版适合直接开始写作，源码版适合开发和自行部署。模型使用你自己的 API 配置。</p>
     <div className="xz-os"><span>Windows</span><span>macOS · Intel</span><span>macOS · Apple Silicon</span><span>Linux</span></div>
@@ -2428,9 +2409,23 @@ export const RepoPulse = ({ theme }) => {
         .cm-at{font-size:17px;font-weight:700}
         .cm-ad{font-size:13.5px;line-height:1.7;opacity:.65}
         @media (max-width:520px){.cm-acts{grid-template-columns:1fr}}
+        .cm-sp{margin-top:64px;padding:36px clamp(20px,3vw,40px) 34px;border:1px solid;border-radius:18px}
+        .bn-cm .cm-sp{border-color:rgba(134,239,172,.16);background:linear-gradient(180deg,rgba(22,163,74,.08),rgba(255,255,255,.01))}
+        .xz-cm .cm-sp{border-color:rgba(28,26,23,.2);border-top:3px solid #1c1a17;border-radius:2px;background:#faf6ec}
+        .cm-sph{font-size:clamp(22px,2.6vw,28px);font-weight:700;margin:0;color:inherit}
+        .xz-cm .cm-sph{font-weight:800;letter-spacing:.08em}
+        .cm-spl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px;margin-top:24px}
+        .cm-spl a{display:flex;align-items:center;justify-content:center;gap:12px;height:112px;padding:0 24px;border-radius:14px;background:#fff;color:#0b1d3a;text-decoration:none;font-weight:800;font-size:28px;letter-spacing:-.01em;transition:transform .25s,box-shadow .25s}
+        .xz-cm .cm-spl a{border-radius:3px;border:1px solid rgba(28,26,23,.15)}
+        .cm-spl a:hover,.cm-spl a:focus-visible{transform:translateY(-3px);box-shadow:0 18px 34px -18px rgba(0,0,0,.55)}
+        .cm-spl img{height:64px;max-width:100%;width:auto;object-fit:contain;display:block}
+        .cm-spl svg{width:48px;height:48px;flex:none}
+        .cm-spn{font-size:15.5px;line-height:1.85;margin:22px 0 0;opacity:.78}
+        .cm-spn a{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+        @media (max-width:520px){.cm-spl a{height:92px}.cm-spl img{height:52px}}
       `}</style>
       <div className="cm-in">
-        <div className="cm-k">{ink ? "COMMUNITY" : "十 · 同道"}</div>
+        <div className="cm-k">{ink ? "COMMUNITY" : "五 · 同道"}</div>
         <div className="cm-h">{ink ? "项目动态与快速反馈" : "星火相传，有问必答"}</div>
         <div className="cm-p">Star 数和趋势实时来自 GitHub。遇到问题或有想法，直接在下面提交 Issue；附上使用版本、所选导演与模式、操作步骤和相关日志，会更容易定位问题。</div>
         <div className="cm-badges">
@@ -2453,6 +2448,19 @@ export const RepoPulse = ({ theme }) => {
             ))}
           </div>
         </div>
+        <div className="cm-sp">
+          <h3 className="cm-sph">赞助与支持</h3>
+          <p className="cm-spn" style={{marginTop:"6px"}}>感谢以下赞助商对本项目的支持：</p>
+          <div className="cm-spl">
+            <a href="https://www.blacksmith.sh/" target="_blank" rel="noopener noreferrer"><img src="https://raw.githubusercontent.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/main/assets/sponsors/blacksmith-powered.png" alt="CI powered by Blacksmith" loading="lazy" /></a>
+            <a href="https://dartnode.com" target="_blank" rel="noopener noreferrer"><img src="https://raw.githubusercontent.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/main/assets/sponsors/dartnode-powered.png" alt="Powered by DartNode" loading="lazy" /></a>
+            <a href="https://www.vultr.com/" target="_blank" rel="noopener noreferrer" aria-label="Powered by Vultr">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="32" height="32" fill="#007BFC"><path d="M8.36 2.172A1.194 1.194 0 007.348 1.6H1.2A1.2 1.2 0 000 2.8a1.211 1.211 0 00.182.64l11.6 18.4a1.206 1.206 0 002.035 0l3.075-4.874a1.229 1.229 0 00.182-.64 1.211 1.211 0 00-.182-.642zm10.349 8.68a1.206 1.206 0 002.035 0L21.8 9.178l2.017-3.2a1.211 1.211 0 00.183-.64 1.229 1.229 0 00-.183-.64l-1.6-2.526a1.206 1.206 0 00-1.016-.571h-6.148a1.2 1.2 0 00-1.201 1.2 1.143 1.143 0 00.188.64z" /></svg>
+              <span>Vultr</span>
+            </a>
+          </div>
+          <p className="cm-spn">This project is tested with <a href="https://www.browserstack.com/" target="_blank" rel="noopener noreferrer">BrowserStack</a>. Documentation powered by <a href="https://mintlify.com" target="_blank" rel="noopener noreferrer">Mintlify</a>. Hosting sponsored by <a href="https://www.simafri.com/en/managed-vps/" rel="sponsored">Simafri</a> (managed VPS).</p>
+        </div>
       </div>
     </div>
   );
@@ -2467,7 +2475,7 @@ export const HomeFx = ({ children }) => {
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = true;
     const INK_R = ".bn-k,.bn-h2,.bn-p,.bn-track,.bn-grid,.bn-detail,.bn-tk,.bn-th,.bn-tp,.bn-win,.bn-smk,.bn-smh,.bn-smp,.bn-svg,.bn-fk,.bn-fh,.bn-aur,.bn-shk,.bn-shh,.bn-shp,.bn-shelf,.bn-ch2,.bn-cp,.bn-os,.bn-cb,.bn-cm .cm-k,.bn-cm .cm-h,.bn-cm .cm-p,.bn-cm .cm-badges,.bn-cm .cm-chart,.bn-cm .cm-a,.bn-hm .hm-k,.bn-hm .hm-h,.bn-hm .hm-p,.bn-hm .hm-col,.bn-hm .hm-sub,.bn-hm .hm-flow,.bn-hm .hm-main,.bn-hm .hm-past,.bn-hm .hm-links,.bn-hm .hm-wc,.bn-hm .hm-mxh,.bn-hm .hm-mxp,.bn-hm .hm-grp";
     const PAPER_R = ".xz-hk,.xz-hh,.xz-hp,.xz-roll,.xz-dk,.xz-dh,.xz-dp,.xz-grid,.xz-note,.xz-wk,.xz-wh,.xz-wp,.xz-svg,.xz-fk,.xz-fh,.xz-card,.xz-shk,.xz-shh,.xz-shp,.xz-shelf,.xz-ck,.xz-cp,.xz-os,.xz-go,.xz-small,.xz-cm .cm-k,.xz-cm .cm-h,.xz-cm .cm-p,.xz-cm .cm-badges,.xz-cm .cm-chart,.xz-cm .cm-a,.xz-hm .hm-k,.xz-hm .hm-h,.xz-hm .hm-p,.xz-hm .hm-col,.xz-hm .hm-sub,.xz-hm .hm-flow,.xz-hm .hm-main,.xz-hm .hm-past,.xz-hm .hm-links,.xz-hm .hm-wc,.xz-hm .hm-mxh,.xz-hm .hm-mxp,.xz-hm .hm-grp";
     const DECODE = ".bn-k,.bn-h2,.bn-tk,.bn-th,.bn-smk,.bn-smh,.bn-fk,.bn-fh,.bn-ch2,.bn-cm .cm-k,.bn-cm .cm-h,.bn-hm .hm-k,.bn-hm .hm-h";
