@@ -1,4 +1,5 @@
 import type { ShortStoryReferenceContract } from "@ai-novel/shared/types/shortStoryReference";
+import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { StyleContract } from "@ai-novel/shared/types/styleEngine";
 import type { PromptContextBlock } from "../../../../prompting/core/promptTypes";
 import type { WritingPlatformSnapshot } from "@ai-novel/shared/types/writingPlatform";
@@ -81,14 +82,19 @@ export function buildShortStoryWriterContextBlocks(input: {
   bookStyle?: string | null;
   styleContract?: string | null;
   productionFoundation: string;
+  writingLanguage?: WritingLanguage;
 }): PromptContextBlock[] {
   const block = (id: string, group: string, content: string, priority: number): PromptContextBlock => ({
     id, group, content, priority, required: true, estimatedTokens: Math.max(1, Math.ceil(content.length / 2)),
   });
+  const isEnglish = normalizeWritingLanguage(input.writingLanguage) === "en";
+  const lengthHeader = isEnglish
+    ? `[Segment Length Budget] Write only segment ${input.segment.order}, targeting about ${input.segment.targetWordCount} English words (full story target: ${input.plan.targetWordCount} words). ${shortStoryProseBudget(input.segment.targetWordCount, input.writingLanguage)} Word count is measured by English words in content only, excluding JSON and continuitySummary.`
+    : `【本次篇幅】只写第${input.segment.order}段，目标约${input.segment.targetWordCount}字；全篇${input.plan.targetWordCount}字。${shortStoryProseBudget(input.segment.targetWordCount, input.writingLanguage)}字数统计正文去空白、含标点，不含JSON与连续性摘要。`;
   return [
     ...(input.reference ? [block("short-story:reference", "creation_reference", JSON.stringify(input.reference), 101)] : []),
     block("short-story:intent", "creation_intent", JSON.stringify({ originalIdea: input.originalIdea, understanding: input.understanding, direction: input.direction, revisionInstruction: input.revisionInstruction }, null, 2), 100),
-    block("short-story:plan", "short_story_plan", `【本次篇幅】只写第${input.segment.order}段，目标约${input.segment.targetWordCount}字；全篇${input.plan.targetWordCount}字。${shortStoryProseBudget(input.segment.targetWordCount)}字数统计正文去空白、含标点，不含JSON与连续性摘要。\n${JSON.stringify({ plan: input.plan, currentSegment: input.segment }, null, 2)}`, 100),
+    block("short-story:plan", "short_story_plan", `${lengthHeader}\n${JSON.stringify({ plan: input.plan, currentSegment: input.segment }, null, 2)}`, 100),
     block("short-story:continuity", "short_story_continuity", JSON.stringify({ previousContinuity: input.previousContinuity, previousContentTail: input.previousContentTail }, null, 2), 96),
     block("short-story:platform", "writing_platform", shortStoryPlatformText(input.platform, "drafting"), 104),
     block("short-story:production-foundation", "production_foundation", input.productionFoundation, 103),

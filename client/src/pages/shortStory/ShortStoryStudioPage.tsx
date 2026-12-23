@@ -18,6 +18,8 @@ import {
   WandSparkles,
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
+import { countShortStoryWords } from "@ai-novel/shared/types/writingLanguageDefaults";
 import type { ShortStoryProjection, ShortStoryRevisionImpact } from "@ai-novel/shared/types/creationStudio";
 import {
   applyShortStoryRevision,
@@ -95,7 +97,8 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
   const editing = drafts !== null;
   const changedSegments = drafts?.filter((draft) => draft.content !== draft.originalContent) ?? [];
   const revisionImpact = story?.pendingRevision?.intentVersionId === hiddenRevisionId ? null : story?.pendingRevision ?? null;
-  const characterCount = story?.continuousContent.replace(/\s+/g, "").length ?? 0;
+  const writingLanguage = normalizeWritingLanguage(story?.novel.writingLanguage);
+  const manuscriptLength = story ? countShortStoryWords(story.continuousContent, writingLanguage) : 0;
   const isProducing = story?.production.status === "queued" || story?.production.status === "running";
 
   const saveMutation = useMutation({
@@ -306,10 +309,15 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
               <div className="font-medium text-destructive">
                 {story.production.recoveryAction === "preview_replan" ? uiI18n.t("confirmTheNewStoryDirection", {ns: "shortStory"})
                   : story.production.recoveryAction === "preview_revision" ? uiI18n.t("reviewTheRevisionScopeAgain", {ns: "shortStory"})
-                  : story.production.recoveryAction === "retry_revision" ? uiI18n.t("revisionInterrupted", {ns: "shortStory"}) : uiI18n.t("generationInterrupted", {ns: "shortStory"})}
+                  : story.production.recoveryAction === "retry_revision" ? uiI18n.t("revisionInterrupted", {ns: "shortStory"})
+                  : story.production.checkpointType === "step_review_required" ? uiI18n.t("reviewNeedsModelAdjustment", {ns: "shortStory"})
+                  : uiI18n.t("generationInterrupted", {ns: "shortStory"})}
               </div>
               <p className="mt-1 break-words text-muted-foreground">
-                {story.production.checkpointSummary ?? story.production.diagnostic?.message ?? story.production.error ?? uiI18n.t("continueFromTheSavedContent", {ns: "shortStory"})}
+                {story.production.checkpointSummary
+                  ?? (story.production.checkpointType === "step_review_required"
+                    ? uiI18n.t("reviewModelBudgetGuidance", {ns: "shortStory"})
+                    : (story.production.diagnostic?.message ?? story.production.error ?? uiI18n.t("continueFromTheSavedContent", {ns: "shortStory"})))}
               </p>
               {story.production.recoveryAction === "preview_replan" ? (
                 <Button className="mt-3" size="sm" onClick={() => replanPreviewMutation.mutate()}
@@ -350,7 +358,7 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
                 </span>
                 <div>
                   <div className="text-sm font-medium">{editing ? uiI18n.t("editManuscript", {ns: "shortStory"}) : uiI18n.t("completeDraft", {ns: "shortStory"})}</div>
-                  <div className="mt-0.5 text-xs tabular-nums text-muted-foreground"><UiText namespace="shortStory" messageKey="presentation.manuscriptStats" values={{characters:uiI18n.t("presentation.characterCount",{ns:"shortStory",count:characterCount,quantity:formatNumber(characterCount)}),changes:editing&&changedSegments.length>0 ? " "+uiI18n.t("presentation.unsavedCount",{ns:"shortStory",count:changedSegments.length,quantity:formatNumber(changedSegments.length)}):""}} /></div>
+                  <div className="mt-0.5 text-xs tabular-nums text-muted-foreground"><UiText namespace="shortStory" messageKey="presentation.manuscriptStats" values={{characters:uiI18n.t(writingLanguage === "en" ? "presentation.wordCount" : "presentation.characterCount",{ns:"shortStory",count:manuscriptLength,quantity:formatNumber(manuscriptLength)}),changes:editing&&changedSegments.length>0 ? " "+uiI18n.t("presentation.unsavedCount",{ns:"shortStory",count:changedSegments.length,quantity:formatNumber(changedSegments.length)}):""}} /></div>
                 </div>
               </div>
               <div className="flex gap-2">

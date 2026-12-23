@@ -14,6 +14,8 @@ export default {
   "reviewTheRevisionScopeAgain": "Review the revision scope again",
   "revisionInterrupted": "Revision interrupted",
   "generationInterrupted": "Generation interrupted",
+  "reviewNeedsModelAdjustment": "Adjust model settings to continue full review",
+  "reviewModelBudgetGuidance": "The current model cannot review the entire manuscript in one pass. Switch to a model with a registered larger context window, check the review output limit, or ask your maintainer to register the model's context capability, then click Continue generation.",
   "continueFromTheSavedContent": "Continue from the saved content.",
   "preparingTheAdjustmentPlan": "Preparing the adjustment plan…",
   "reviewTheAdjustmentPlan": "Review the adjustment plan",

@@ -1,4 +1,5 @@
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
+import { countShortStoryWords } from "@ai-novel/shared/types/writingLanguageDefaults";
 import { shortStoryReferenceService, parseShortStoryReference } from "../../creation-studio/reference";
 import { latestStructuredDiagnostic, canRetryStructuredTask } from "../../../../platform/llm/diagnostics/StructuredDiagnosticStore";
 import type {
@@ -21,8 +22,8 @@ import { shortStoryRevisionService } from "./ShortStoryRevisionService";
 import { previewShortStoryRevision } from "./ShortStoryRevisionPreviewService";
 import { availableRevisionUndo, discardShortStoryRevision, undoShortStoryRevision } from "./ShortStoryRevisionHistory";
 
-function wordCount(content: string): number {
-  return content.replace(/\s+/g, "").length;
+function wordCount(content: string, writingLanguage?: unknown): number {
+  return countShortStoryWords(content, writingLanguage);
 }
 
 export class ShortStoryStudioService {
@@ -87,8 +88,10 @@ export class ShortStoryStudioService {
     const legacyRevision = Boolean(task && !job && isLegacyRevision(task, intentRow?.source));
     const recoveryAction = task?.checkpointType === "replan_required" ? "preview_replan"
       : (job?.status === "conflict" || (legacyRevision && task?.status !== "succeeded")) ? "preview_revision"
+      : task?.status === "waiting_approval" && task.checkpointType === "step_review_required" && !job && !legacyRevision ? "retry_generation"
       : task?.status === "failed" || task?.status === "cancelled" ? (job ? "retry_revision" : "retry_generation")
       : null;
+    const writingLanguage = normalizeWritingLanguage(novel.writingLanguage);
     return {
       reference: await shortStoryReferenceService.view(parseShortStoryReference(novel.shortStoryReferenceJson, Boolean(novel.referenceBookAnalysisId))),
       pendingRevision,
@@ -101,7 +104,7 @@ export class ShortStoryStudioService {
         narrativeForm: novel.narrativeForm,
         targetWordCount: novel.targetWordCount ?? plan?.targetWordCount ?? 0,
         derivedFromNovelId: novel.derivedFromNovelId,
-        writingLanguage: normalizeWritingLanguage(novel.writingLanguage),
+        writingLanguage,
         writingPlatform: novel.writingPlatform as ShortStoryProjection["novel"]["writingPlatform"],
         writingPlatformProfileVersion: novel.writingPlatformProfileVersion,
       },
@@ -129,7 +132,7 @@ export class ShortStoryStudioService {
         status: segment.status as "pending" | "generating" | "completed" | "failed",
         version: segment.version,
         targetWordCount: segment.targetWordCount,
-        wordCount: wordCount(segment.content),
+        wordCount: wordCount(segment.content, writingLanguage),
         humanEdited: Boolean(segment.userEditedAt),
         qualityResult: parseJson(segment.qualityResultJson, null),
         updatedAt: segment.updatedAt.toISOString(),
@@ -176,7 +179,8 @@ export class ShortStoryStudioService {
     }
     const active = await prisma.novelIntentVersion.findFirst({ where: { workflowTaskId: task.id, status: "active" }, orderBy: { version: "desc" } });
     if (isLegacyRevision(task, active?.source)) throw new AppError("请重新预览并确认修改，已保存的正文和快照会保留。", 409, { uiMessage: { key: "serviceErrors:previewAndConfirmTheEditsAgainSavedTextAndSnapshots" } });
-    if (task.status !== "failed" && task.status !== "cancelled") {
+    const canResumeReview = task.status === "waiting_approval" && task.checkpointType === "step_review_required";
+    if (task.status !== "failed" && task.status !== "cancelled" && !canResumeReview) {
       throw new AppError("当前生成任务不需要重试。", 409, { uiMessage: { key: "serviceErrors:thisGenerationTaskDoesntNeedARetry" } });
     }
     await prisma.novelWorkflowTask.updateMany({
@@ -197,6 +201,7 @@ export class ShortStoryStudioService {
     if(await prisma.manuscriptProject.findUnique({where:{novelId},select:{narrativeForm:true}}).then(value=>value?.narrativeForm==="short_story"))throw new AppError("请在原稿修订工作区保存当前分节，保留来源对照与版本保护。",409, { uiMessage: { key: "serviceErrors:saveThisSectionInTheRevisionWorkspaceToKeepSource" } });
     const segment = await prisma.shortStorySegment.findFirst({
       where: { id: segmentId, novelId },
+      include: { novel: { select: { writingLanguage: true } } },
     });
     if (!segment) {
       throw new AppError("要保存的正文片段不存在。", 404, { uiMessage: { key: "serviceErrors:thePassageToSaveCouldntBeFound" } });
@@ -205,14 +210,24 @@ export class ShortStoryStudioService {
     if (!content) {
       throw new AppError("正文不能为空。", 400, { uiMessage: { key: "serviceErrors:theManuscriptCantBeEmpty" } });
     }
+    const parsedQuality = parseJson<unknown>(segment.qualityResultJson, {});
+    const oldQuality: Record<string, unknown> = parsedQuality && typeof parsedQuality === "object" && !Array.isArray(parsedQuality)
+      ? parsedQuality as Record<string, unknown> : {};
+    const { continuitySummary: _staleSummary, ...restQuality } = oldQuality;
+    const nextQuality = content === segment.content
+      ? segment.qualityResultJson
+      : JSON.stringify({ ...restQuality, wordCount: wordCount(content, segment.novel?.writingLanguage) });
     const updated = await prisma.shortStorySegment.updateMany({
       where: { id: segment.id, version: input.expectedVersion },
       data: {
         content,
         version: { increment: 1 },
         status: "completed",
+        leaseToken: null,
+        leaseExpiresAt: null,
         humanSnapshotJson: appendSnapshot(segment.humanSnapshotJson, segment.content, segment.version),
         userEditedAt: new Date(),
+        qualityResultJson: nextQuality,
       },
     });
     if (updated.count === 0) {

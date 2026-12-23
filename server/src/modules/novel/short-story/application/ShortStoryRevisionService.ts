@@ -1,4 +1,5 @@
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
+import { countShortStoryWords } from "@ai-novel/shared/types/writingLanguageDefaults";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { CreationIntentInterpretation, ShortStoryPlanContract } from "@ai-novel/shared/types/creationStudio";
@@ -202,7 +203,7 @@ export class ShortStoryRevisionService {
         for (const segment of context.segments) {
           if (!baseline.affectedIds.includes(segment.id)) {
             previousContentTail = segment.content.slice(-1800);
-            previousContinuity = parseJson<{ continuitySummary?: string }>(segment.qualityResultJson, {}).continuitySummary ?? previousContinuity;
+            previousContinuity = parseJson<{ continuitySummary?: string }>(segment.qualityResultJson, {}).continuitySummary?.trim() ?? "";
             continue;
           }
           await this.assertRunnable(jobId, token);
@@ -229,7 +230,7 @@ export class ShortStoryRevisionService {
             };
             const generated = await runStructuredPrompt({
               asset: shortStorySegmentWritePrompt, promptInput: input,
-              contextBlocks: buildShortStoryWriterContextBlocks({ ...input, platform }),
+              contextBlocks: buildShortStoryWriterContextBlocks({ ...input, platform, writingLanguage }),
               options: {
                 novelId: job.novelId, writingLanguage, taskId: task.id, stage: "short_story_draft",
                 itemKey: `revision_segment:${segment.order}`, entrypoint: "short_story_studio", temperature: 0.75,
@@ -292,7 +293,8 @@ export class ShortStoryRevisionService {
               await tx.shortStoryRevisionCandidate.upsert({
                 where: { jobId_segmentId: { jobId, segmentId: segment.id } }, update: {},
                 create: { jobId, segmentId: segment.id, order: segment.order,
-                  content: patch.content.trim(), targetWordCount: segment.targetWordCount },
+                  content: patch.content.trim(), targetWordCount: segment.targetWordCount,
+                  continuitySummary: patch.continuitySummary?.trim() || null },
               });
             }
           });
@@ -381,23 +383,38 @@ export class ShortStoryRevisionService {
           currentItemLabel: "修改已完成", lastError: null, finishedAt: new Date(), heartbeatAt: new Date() },
       });
       if (!task.count) throw new AppError("任务状态已变化，正文保持已保存的内容。", 409, { uiMessage: { key: "serviceErrors:theTaskStatusChangedTheSavedManuscriptIsUnchanged" } });
+      const writingLanguage = normalizeWritingLanguage(baseline.writingLanguage);
       for (const candidate of changedCandidates) {
         const segment = originals.find((item) => item.id === candidate.segmentId)!;
+        const parsedQuality = parseJson<unknown>(segment.qualityResultJson, {});
+        const oldQuality: Record<string, unknown> = parsedQuality && typeof parsedQuality === "object" && !Array.isArray(parsedQuality)
+          ? parsedQuality as Record<string, unknown> : {};
+        const { continuitySummary: _staleSummary, ...restQuality } = oldQuality;
+        const freshSummary = candidate.continuitySummary?.trim();
         const updated = await tx.shortStorySegment.updateMany({
           where: { id: segment.id, version: baseline.segments.find((item) => item.id === segment.id)!.version },
           data: { content: candidate.content, version: { increment: 1 }, targetWordCount: candidate.targetWordCount,
             humanSnapshotJson: appendSnapshot(segment.humanSnapshotJson, segment.content, segment.version),
             userEditedAt: null, generatedAt: new Date(), status: "completed",
-            qualityResultJson: JSON.stringify({ continuitySummary: candidate.continuitySummary, revised: true }) },
+            qualityResultJson: JSON.stringify({
+              ...restQuality,
+              ...(freshSummary ? { continuitySummary: freshSummary } : {}),
+              wordCount: countShortStoryWords(candidate.content, writingLanguage),
+              revised: true,
+            }) },
         });
         if (!updated.count) throw new RevisionConflict();
       }
       const preview = parseJson<RevisionPreviewData>(job.intentVersion.impactScopeJson, null!);
       const plan = parseJson<ShortStoryPlanContract | null>(job.candidatePlanJson, null);
       const finalContent = originals.map(segment => changedCandidates.find(candidate => candidate.segmentId === segment.id)?.content ?? segment.content).join("\n\n");
-      const measured = shortStoryLengthAssessment(finalContent, preview.revision.recommendedTargetWordCount);
+      const measured = shortStoryLengthAssessment(finalContent, preview.revision.recommendedTargetWordCount, writingLanguage);
       const qualityDebt = parseJson<string[]>(job.qualityDebtJson, []);
-      if (!measured.withinRange) qualityDebt.push(`修改后正文实测${measured.actualWordCount}字，目标${measured.targetWordCount}字，约定范围${measured.minWordCount}～${measured.maxWordCount}字，篇幅仍需调整。`);
+      if (!measured.withinRange) {
+        qualityDebt.push(writingLanguage === "en"
+          ? `Revised manuscript measured ${measured.actualWordCount} words against a target of ${measured.targetWordCount} words (allowed range ${measured.minWordCount}-${measured.maxWordCount} words).`
+          : `修改后正文实测${measured.actualWordCount}字，目标${measured.targetWordCount}字，约定范围${measured.minWordCount}～${measured.maxWordCount}字，篇幅仍需调整。`);
+      }
       const appliedPlan = await tx.shortStoryPlan.update({
         where: { id: baseline.planId }, data: {
           intentVersionId: job.intentVersionId, status: "completed", auditResultJson: null,

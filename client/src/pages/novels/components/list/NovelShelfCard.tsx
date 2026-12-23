@@ -104,7 +104,9 @@ function getProgress(novel: NovelListItem): number {
 function getChapterCountLabel(novel: NovelListItem): string | null {
   if (novel.narrativeForm === "short_story") {
     const words = novel.bookProgress?.writtenWords ?? 0;
-    return words > 0 ? uiI18n.t("presentation.writtenWords", {ns: "novelList", quantity: formatNumber(words)}) : null;
+    if (words <= 0) return null;
+    const key = novel.writingLanguage === "en" ? "presentation.writtenEnglishWords" : "presentation.writtenWords";
+    return uiI18n.t(key, { ns: "novelList", count: words, quantity: formatNumber(words) });
   }
   const chapters = novel.bookProgress?.writtenChapters ?? 0;
   if (chapters <= 0) return null;
