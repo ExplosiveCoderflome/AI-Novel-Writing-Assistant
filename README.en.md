@@ -47,17 +47,44 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 ## What's new
 
-### 2026-12-23
+### 2026-12-23 · v0.9.8
 
-#### Fixes
+This release improves Director V2 planning continuity, chapter generation and review reliability, long-chapter editing responsiveness, and the bookshelf, usage tracking, and desktop export experience.
 
+#### Improved
+
+- Director V2 chapter breakdown and detailing now preserve earlier chapter summaries and key progression instead of dropping them under tight budgets, and add cross-chapter fact consistency checks with targeted refresh to reduce later contradictions.
+- Chapter drafting now reserves dedicated context budget for enabled knowledge-base material so it is not crowded out by other settings, and surfaces clear degradation reasons if retrieval fails instead of silently ignoring errors.
+- Model requests now include default idle-timeout protection so stalled calls do not hang indefinitely while active long outputs continue uninterrupted; automatic retries display wait time and retry counts in the UI, and world attribute generation follows the configured world-generation timeout.
+- The Director V2 chapter-task confirmation view now expands all chapters in the current batch by default with a page-wide expand/collapse toggle and clearer per-chapter scene toggles; batch-end quality reminders list each chapter and issue summary with one-click jump.
+- The Director V2 setup page lets you pick and import an existing world sample directly and links it to the book automatically, with an overwrite confirmation when the book already has a world.
+- The Director V2 cast confirmation page adds an on-demand import entry for reusable base characters, with aligned copy on the base character library page.
+
+#### Fixed
+
+- Director V2 can resume a finalized chapter after repeated failures while syncing its details. It retries failed steps and keeps the saved text and completed work.
 - World generation and the title workshop now use both parent and subgenre descriptions. You can remove suggested properties or add details before generating the world skeleton. If the model skips the requirements check or reports a conflict, the world generator retries once.
 - Title suggestions take your novel's positioning and goals into account. Keep the current suggestions visible while editing style preferences and exclusions, then confirm before renaming the book. Switching books silences notifications from earlier title requests.
 - Chapter continuation keeps the end of the draft in view and removes clear repetitions of the last sentence. Chapter review also checks whether the ending repeats the same action or decision in different words.
+- Volume skeletons, beat sheets, chapter acceptance, post-repair rechecks, local patch repairs, and character appearance scheduling now follow model-route output limits and reserve headroom automatically when unset, reducing premature truncation on reasoning models.
+- After quick-configuring a third-party provider, the top selector and settings overview immediately show and persist the chosen provider and model across refreshes.
+- Fixed slow opening and typing lag in very long chapters across direct editing and deep revision; chapters over 100,000 characters hide paragraph numbers in deep revision while keeping search, selection, and saving intact.
+- Fixed concurrent retries or mid-generation stops on the same chapter where stale runs could overwrite newer prose, roll back final status, or leave chapters stuck generating; saved review findings and conflicts now stay consistent for targeted repair, and false word-count flags no longer drop unrelated plot repair or replan instructions.
+- Fixed chapter word-count targets being enforced only in prompts: prose exceeding the hard ceiling now triggers compression repair and recheck, while soft-ceiling overages retain reminders and accurate compliance metrics.
+- Fixed contract payoff windows (chapters 3/10/30) being dropped during sync and planned-only foreshadowing being falsely marked overdue; unfulfilled payoffs past their window now report overdue status accurately, unscheduled items clearly indicate no window set, and temporary lookup errors preserve the last trusted state.
+- Fixed selecting "No secondary pacing mode" when creating a novel still triggering an unintended AI call and writing a secondary mode, and fixed newly created non-protagonist base characters showing an extra "Protagonist" tag with undercounted role totals.
+- Fixed losing unsaved inline edits when switching chapters after a local draft save failure, losing undo history when cancelling AI preview in very long chapters, world-import race conditions when launching Director immediately, and retry wait messages being overwritten by generic connection text.
+- Desktop exports for novels, short stories, confirmed manuscripts, outlines, and quality reports now confirm file name, format, and save path via Save As, and cancelling no longer reports success.
+- The workbench marks resource readiness as self-assessed ("Not assessed" when empty) and preserves empty values when restoring candidates; long-form and short-story token totals now match the per-book AI Usage page, with direct usage details for short stories.
+- Bookshelf and workbench filters persist across switches and refreshes; completion sorting works across pages based on saved prose, search matches `%` and `_` literally, and load errors no longer show zero books.
+- Manual novel creation validates chapter word count, pen name, planned chapters, and self-assessment before submission and keeps drafts on failure; novel deletion lists affected scope before confirming, and empty or failed reading previews offer a clear return to the bookshelf.
 
-#### Thanks
+#### Acknowledgments
 
-- Thanks to @juhuakaipingagier for providing steps to reproduce the world generation, repeated ending, and title workshop issues (#510–#512).
+Thanks to the community for detailed reproductions and feedback!
+
+- @juhuakaipingagier provided thorough bug reports and reproduction steps covering ultra-long chapter editing lag (#492), Director V2 cross-chapter continuity, knowledge-base context, payoff windows, word-count enforcement, model timeout visibility, asset import, and batch confirmation (#495–#504), world generation, repeated endings, and title suggestions (#510–#512), as well as desktop exports, AI usage alignment, bookshelf filtering/sorting, and manual creation workflows (#513–#521).
+- Thanks to @baymax-zero for reporting the Director V2 resume failure and providing a screenshot (#528).
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
