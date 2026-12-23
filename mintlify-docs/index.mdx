@@ -1864,26 +1864,6 @@ export const XzHero = () => {
     dx: Math.round((Math.random() * 2 - 1) * 180),
     tone: i % 4 === 0 ? "r" : "",
   })), []);
-  useEffect(() => {
-    const el = heroRef.current;
-    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let raf = 0;
-    const update = () => {
-      raf = 0;
-      const r = el.getBoundingClientRect();
-      if (r.bottom < -50 || r.top > window.innerHeight) return;
-      el.style.setProperty("--sy", Math.max(0, -r.top).toFixed(1));
-    };
-    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
-    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
-    window.addEventListener("resize", onScroll);
-    update();
-    return () => {
-      window.removeEventListener("scroll", onScroll, { capture: true });
-      window.removeEventListener("resize", onScroll);
-      if (raf) cancelAnimationFrame(raf);
-    };
-  }, []);
   const onDrop = (e) => {
     if (e.target.closest('button,a') || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const r = e.currentTarget.getBoundingClientRect();
@@ -1933,15 +1913,6 @@ export const XzHero = () => {
         @keyframes xzDrift{to{transform:translateX(-50%)}}
         @keyframes xzMist{50%{transform:translateX(4%);opacity:.6}}
         @keyframes xzSun{50%{transform:translateY(10px);opacity:.85}}
-        .xz-sun{translate:0 calc(var(--sy,0) * .55px)}
-        .xz-bloom{translate:0 calc(var(--sy,0) * .38px)}
-        .xz-m1{translate:0 calc(var(--sy,0) * .46px)}
-        .xz-m2{translate:0 calc(var(--sy,0) * .28px)}
-        .xz-mist{translate:0 calc(var(--sy,0) * .2px)}
-        .xz-m3{translate:0 calc(var(--sy,0) * .08px)}
-        .xz-title{translate:0 calc(var(--sy,0) * .2px)}
-        .xz-left{translate:0 calc(var(--sy,0) * .08px)}
-        .xz-wrap{opacity:calc(1 - var(--sy,0) / 900)}
         .xz-petal{position:absolute;top:-30px;z-index:1;pointer-events:none;border-radius:70% 0 70% 0;background:radial-gradient(circle at 30% 30%,#fbe3dc,#e7a196 55%,#d07a6c);box-shadow:0 0 1px rgba(120,40,30,.3);opacity:0;animation-name:xzPetal;animation-timing-function:linear;animation-iteration-count:infinite}
         .xz-petal.r{background:radial-gradient(circle at 30% 30%,#f2b3a8,#c9584a 55%,#b4382a)}
         @keyframes xzPetal{0%{transform:translate3d(0,0,0) rotate(0deg) rotateY(0deg);opacity:0}8%{opacity:.9}35%{transform:translate3d(calc(var(--dx) * .25 + 30px),38vh,0) rotate(160deg) rotateY(160deg)}65%{transform:translate3d(calc(var(--dx) * .6 - 30px),70vh,0) rotate(320deg) rotateY(300deg)}90%{opacity:.85}100%{transform:translate3d(var(--dx),108vh,0) rotate(520deg) rotateY(480deg);opacity:0}}
