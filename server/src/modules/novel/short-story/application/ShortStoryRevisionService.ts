@@ -202,7 +202,7 @@ export class ShortStoryRevisionService {
         for (const segment of context.segments) {
           if (!baseline.affectedIds.includes(segment.id)) {
             previousContentTail = segment.content.slice(-1800);
-            previousContinuity = parseJson<{ continuitySummary?: string }>(segment.qualityResultJson, {}).continuitySummary ?? previousContinuity;
+            previousContinuity = parseJson<{ continuitySummary?: string }>(segment.qualityResultJson, {}).continuitySummary ?? "";
             continue;
           }
           await this.assertRunnable(jobId, token);
@@ -292,7 +292,8 @@ export class ShortStoryRevisionService {
               await tx.shortStoryRevisionCandidate.upsert({
                 where: { jobId_segmentId: { jobId, segmentId: segment.id } }, update: {},
                 create: { jobId, segmentId: segment.id, order: segment.order,
-                  content: patch.content.trim(), targetWordCount: segment.targetWordCount },
+                  content: patch.content.trim(), targetWordCount: segment.targetWordCount,
+                  continuitySummary: patch.continuitySummary ?? null },
               });
             }
           });
@@ -383,12 +384,17 @@ export class ShortStoryRevisionService {
       if (!task.count) throw new AppError("任务状态已变化，正文保持已保存的内容。", 409, { uiMessage: { key: "serviceErrors:theTaskStatusChangedTheSavedManuscriptIsUnchanged" } });
       for (const candidate of changedCandidates) {
         const segment = originals.find((item) => item.id === candidate.segmentId)!;
+        const parsedQuality = parseJson<unknown>(segment.qualityResultJson, {});
+        const oldQuality: Record<string, unknown> = parsedQuality && typeof parsedQuality === "object" && !Array.isArray(parsedQuality)
+          ? parsedQuality as Record<string, unknown> : {};
+        const continuitySummary = candidate.continuitySummary?.trim() || oldQuality.continuitySummary;
         const updated = await tx.shortStorySegment.updateMany({
           where: { id: segment.id, version: baseline.segments.find((item) => item.id === segment.id)!.version },
           data: { content: candidate.content, version: { increment: 1 }, targetWordCount: candidate.targetWordCount,
             humanSnapshotJson: appendSnapshot(segment.humanSnapshotJson, segment.content, segment.version),
             userEditedAt: null, generatedAt: new Date(), status: "completed",
-            qualityResultJson: JSON.stringify({ continuitySummary: candidate.continuitySummary, revised: true }) },
+            qualityResultJson: JSON.stringify({ ...oldQuality,
+              ...(continuitySummary ? { continuitySummary } : {}), revised: true }) },
         });
         if (!updated.count) throw new RevisionConflict();
       }
