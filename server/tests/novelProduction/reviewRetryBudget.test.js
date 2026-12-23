@@ -78,16 +78,20 @@ for (const maxRetries of [0, 1, 3, 5]) {
 test('semantic correction and candidate verification share the same chapter allowance', async t => {
   const calls = models(t, () => '{"value":"wrong"}');
   const budget = createTransientChapterReviewRetryBudget({ maxRetries: 2, onExhausted: 'pause_for_manual' });
-  const asset = { id: 'novel.chapter.acceptance_assessment', version: 'v24', taskType: 'review', mode: 'structured',
+  const { chapterAcceptanceAssessmentPrompt } = require('../../dist/prompting/prompts/novel/chapterAcceptance.prompts');
+  const { id, version, taskType, mode } = chapterAcceptanceAssessmentPrompt;
+  const asset = { id, version, taskType, mode,
     contextPolicy: { maxTokensBudget: 100 }, outputSchema: z.object({ value: z.string() }),
     render: () => [new HumanMessage('offline evidence fixture')], semanticRetryPolicy: { maxAttempts: 1, sharedCorrectionBudget: 1 },
     postValidate: () => { throw new Error('evidence is not from the candidate'); } };
   const options = { provider: 'deepseek', model: 'offline-model' };
-  await assert.rejects(budget.runCheck('initial', () => runStructuredPrompt({ asset, promptInput: {}, options })));
+  await assert.rejects(budget.runCheck('initial', () => runStructuredPrompt({ asset, promptInput: {}, options })),
+    /evidence is not from the candidate/);
   assert.equal(calls.length, 3);
   assert.equal(budget.summary().used, 2);
   // A repaired candidate has one normal first verification, but no new correction allowance.
-  await assert.rejects(budget.runCheck('candidate', () => runStructuredPrompt({ asset, promptInput: {}, options })));
+  await assert.rejects(budget.runCheck('candidate', () => runStructuredPrompt({ asset, promptInput: {}, options })),
+    /evidence is not from the candidate/);
   assert.equal(calls.length, 4);
   assert.equal(budget.summary().used, 2);
 });

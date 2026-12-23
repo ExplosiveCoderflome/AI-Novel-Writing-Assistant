@@ -9,6 +9,7 @@ import type {
   WorldReferenceMode,
 } from "@ai-novel/shared/types/worldWizard";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
+import { CreativeCheckError } from "../../prompting/prompts/shared/creativeRequirements";
 import { worldPropertyOptionsPrompt } from "../../prompting/prompts/world/world.prompts";
 import { getWorldGenerationTimeoutMs } from "../settings/worldGeneration/timeoutSettings";
 
@@ -199,7 +200,12 @@ export async function generateWorldPropertyOptions(
         temperature: retryStrict ? 0.25 : 0.4,
         timeoutMs,
       },
+    }).catch((error: unknown) => {
+      // A failed creative check shares the single strict retry with insufficient options.
+      if (!retryStrict && error instanceof CreativeCheckError) return null;
+      throw error;
     });
+    if (!result) continue;
     const options = normalizeOptions((result.output as { options?: unknown[] }).options ?? [], optionsCount);
     if (options.length >= Math.min(4, optionsCount)) {
       return options;

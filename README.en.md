@@ -51,7 +51,7 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 #### Fixes
 
-- World generation and the title workshop now use both parent and subgenre descriptions. You can remove suggested properties or add details before generating the world skeleton.
+- World generation and the title workshop now use both parent and subgenre descriptions. You can remove suggested properties or add details before generating the world skeleton. If the model skips the requirements check or reports a conflict, the world generator retries once.
 - Title suggestions take your novel's positioning and goals into account. Keep the current suggestions visible while editing style preferences and exclusions, then confirm before renaming the book. Switching books silences notifications from earlier title requests.
 - Chapter continuation keeps the end of the draft in view and removes clear repetitions of the last sentence. Chapter review also checks whether the ending repeats the same action or decision in different words.
 

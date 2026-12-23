@@ -1,11 +1,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+// The quality gate runs this file directly, without the integration runner's preload.
+if (process.env.ANW_TEST_SKIP_SQLITE_PRELOAD === "1") throw new Error("Creative requirements tests need isolated SQLite");
+require("../scripts/testing/sqlite-preload.cjs");
 const { prisma } = require("../dist/db/prisma");
+test.after(() => prisma.$disconnect());
 const runner = require("../dist/prompting/core/promptRunner");
 const { buildCreativeRequirements } = require("../dist/prompting/context/creativeRequirements");
 const { inspirationSchema, worldSkeletonGenerateSchema } = require("../dist/modules/setup/world/http/worldHttpContext");
 const { titleGenerateSchema } = require("../dist/modules/novel/http/novelHttpSchemas");
 const { analyzeWorldInspiration } = require("../dist/services/world/worldInspirationService");
+const { generateWorldPropertyOptions } = require("../dist/services/world/worldPropertyOptions");
 const { generateWorldSkeleton } = require("../dist/services/world/worldSkeletonGeneration");
 const { titleGenerationService } = require("../dist/services/title/TitleGenerationService");
 const { titleGenerationPrompt } = require("../dist/prompting/prompts/helper/titleGeneration.prompt");
@@ -149,6 +154,43 @@ test("world skeleton retries only a missing or conflicting creative check, at mo
     await assert.rejects(generateWorldSkeleton({ idea: "梅雨中的信箱", genreDescription }), error);
     assert.equal(messages.length, expectedCalls);
     assert.match(messages[0], /assessment, requirementConflicts/);
+    for (const message of messages) assert.ok(message.includes(genreDescription));
+  }
+});
+
+test("world properties share one strict retry for missing checks, conflicts and too few options", async t => {
+  t.mock.method(require("../dist/llm/factory"), "resolveLLMClientOptions", async () => ({}));
+  t.after(() => runner.setPromptRunnerStructuredInvokerForTests());
+  const input = {
+    requirements: buildCreativeRequirements({ genreDescription }), optionsCount: 4,
+    worldType: "都市", templateName: "旧城", templateDescription: "邻里故事", classicElements: [], pitfalls: [],
+    conceptSummary: "邮局", coreImagery: ["信封"], keywords: ["邮筒"], tone: "温情", sourcePrompt: "旧信重逢",
+  };
+  const options = Array.from({ length: 4 }, (_, i) => ({
+    id: String(i), name: "邮路" + i, description: "投递范围", targetLayer: "society",
+  }));
+  const valid = { options, requirementConflicts: [] };
+  const conflict = { options, requirementConflicts: ["不可出现魔法"] };
+  for (const [first, second, expectedError] of [
+    [{ options }, valid],
+    [conflict, valid],
+    [conflict, { options }, /缺少创作要求/],
+    [{ options: [], requirementConflicts: [] }, conflict, /不可出现魔法/],
+    [new Error("transport failure"), null, /transport failure/],
+  ]) {
+    const messages = [];
+    runner.setPromptRunnerStructuredInvokerForTests(async request => {
+      const data = messages.length ? second : first;
+      messages.push(request.messages.map(m => m.content).join("\n"));
+      if (data instanceof Error) throw data;
+      return { data, rawContent: JSON.stringify(data), repairUsed: false, repairAttempts: 0, tokenUsage: null };
+    });
+    const result = generateWorldPropertyOptions(input);
+    if (expectedError) await assert.rejects(result, expectedError);
+    else assert.equal((await result).length, 4);
+    assert.equal(messages.length, second ? 2 : 1);
+    assert.doesNotMatch(messages[0], /本次必须严格返回 JSON/);
+    if (second) assert.match(messages[1], /本次必须严格返回 JSON/);
     for (const message of messages) assert.ok(message.includes(genreDescription));
   }
 });
