@@ -91,6 +91,7 @@ export class ShortStoryProductionService {
           lane: "creation_studio",
           cancelRequestedAt: null,
           pendingManualRecovery: false,
+          checkpointType: null,
           OR: [{ novelId: null }, { status: "waiting_approval" }],
         },
       },
@@ -100,23 +101,27 @@ export class ShortStoryProductionService {
     });
     for (const confirmation of confirmations) {
       if (!confirmation.novelId || !confirmation.productionTaskId) continue;
-      const [task, novel] = await Promise.all([
-        prisma.novelWorkflowTask.findUnique({ where: { id: confirmation.productionTaskId } }),
-        prisma.novel.findUnique({ where: { id: confirmation.novelId }, select: { id: true, narrativeForm: true } }),
-      ]);
-      if (!task || !novel || task.lane !== "creation_studio" || novel.narrativeForm !== "short_story"
-        || task.checkpointType === "replan_required" || task.cancelRequestedAt || task.pendingManualRecovery
-        || (task.novelId && task.novelId !== novel.id)) continue;
-      if (!task.novelId) await this.workflowService.attachNovelToTask(task.id, novel.id, "short_story_plan");
-      if (task.status === "waiting_approval") {
-        await this.workflowService.markTaskRunning(task.id, {
-          stage: "short_story_plan", itemKey: "short_story_plan", itemLabel: "正在规划完整短篇", progress: 0.16,
-        });
-      }
-      const current = await prisma.novelWorkflowTask.findUnique({ where: { id: task.id }, select: { status: true } });
-      if (current?.status === "queued" || current?.status === "running") {
-        scheduledIds.add(task.id);
-        this.schedule(task.id);
+      try {
+        const [task, novel] = await Promise.all([
+          prisma.novelWorkflowTask.findUnique({ where: { id: confirmation.productionTaskId } }),
+          prisma.novel.findUnique({ where: { id: confirmation.novelId }, select: { id: true, narrativeForm: true } }),
+        ]);
+        if (!task || !novel || task.lane !== "creation_studio" || novel.narrativeForm !== "short_story"
+          || task.checkpointType || task.cancelRequestedAt || task.pendingManualRecovery
+          || (task.novelId && task.novelId !== novel.id)) continue;
+        if (!task.novelId) await this.workflowService.attachNovelToTask(task.id, novel.id, "short_story_plan");
+        if (task.status === "waiting_approval") {
+          await this.workflowService.markTaskRunning(task.id, {
+            stage: "short_story_plan", itemKey: "short_story_plan", itemLabel: "正在规划完整短篇", progress: 0.16,
+          });
+        }
+        const current = await prisma.novelWorkflowTask.findUnique({ where: { id: task.id }, select: { status: true } });
+        if (current?.status === "queued" || current?.status === "running") {
+          scheduledIds.add(task.id);
+          this.schedule(task.id);
+        }
+      } catch (error) {
+        console.error(`[short-story] failed to recover confirmation taskId=${confirmation.productionTaskId}`, error);
       }
     }
     const tasks = await prisma.novelWorkflowTask.findMany({

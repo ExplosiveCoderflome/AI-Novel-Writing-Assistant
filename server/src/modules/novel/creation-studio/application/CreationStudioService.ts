@@ -249,59 +249,61 @@ export class CreationStudioService {
       }
     }
 
-    const seed = parseSeedPayload<CreationStudioSeed>(task.seedPayloadJson);
-    const intent = seed?.currentIntentVersionId
-      ? await prisma.novelIntentVersion.findUnique({ where: { id: seed.currentIntentVersionId } })
-      : null;
-    if (task.status !== "waiting_approval") throw new AppError("请先完成方向整理后再确认创作。", 409, { uiMessage: { key: "serviceErrors:finishDevelopingTheDirectionBeforeConfirming" } });
-    if (!seed?.idea || !intent) {
-      throw new AppError("请先完成想法理解并选择一个方向。", 409, { uiMessage: { key: "serviceErrors:finishExploringTheIdeaAndChooseADirection" } });
-    }
-    const interpretation = parseInterpretation(intent.structuredIntentJson);
-    const direction = interpretation.directions.find((item) => item.id === input.directionId);
-    if (!direction) {
-      throw new AppError("所选方向已失效，请重新选择。", 400, { uiMessage: { key: "serviceErrors:thisDirectionExpiredChooseAgain" } });
-    }
-    if (seed.referenceSnapshot) {
-      if (input.narrativeForm !== "short_story") throw new AppError("参考短篇请保持短篇规模；长篇参考请从参考小说入口开始。", 400, { uiMessage: { key: "serviceErrors:keepShortStoryReferencesAtShortStoryLengthUseThe" } });
-      await shortStoryReferenceService.validate(seed.referenceSnapshot);
-    }
-    const resolvedWritingLanguage = normalizeWritingLanguage(input.writingLanguage ?? seed.writingLanguage);
-    this.assertTarget(input.narrativeForm, input.targetWordCount, resolvedWritingLanguage);
-    if (!supportsWritingPlatformForm(input.writingPlatform, input.narrativeForm)) {
-      throw new AppError("所选平台不支持当前作品规模，请重新选择。", 400, { uiMessage: { key: "serviceErrors:chooseAPlatformThatSupportsThisLength" } });
-    }
-
-    if (!existing) {
-      try {
-        await prisma.creationStudioConfirmation.create({
-          data: {
-            workflowTaskId: task.id,
-            idempotencyKey: input.idempotencyKey,
-            narrativeForm: input.narrativeForm,
-          },
-        });
-      } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-          return this.confirm(taskId, input);
-        }
-        throw error;
+    try {
+      const seed = parseSeedPayload<CreationStudioSeed>(task.seedPayloadJson);
+      const intent = seed?.currentIntentVersionId
+        ? await prisma.novelIntentVersion.findUnique({ where: { id: seed.currentIntentVersionId } })
+        : null;
+      if (task.status !== "waiting_approval") throw new AppError("请先完成方向整理后再确认创作。", 409, { uiMessage: { key: "serviceErrors:finishDevelopingTheDirectionBeforeConfirming" } });
+      if (!seed?.idea || !intent) {
+        throw new AppError("请先完成想法理解并选择一个方向。", 409, { uiMessage: { key: "serviceErrors:finishExploringTheIdeaAndChooseADirection" } });
       }
-    }
+      const interpretation = parseInterpretation(intent.structuredIntentJson);
+      const direction = interpretation.directions.find((item) => item.id === input.directionId);
+      if (!direction) {
+        throw new AppError("所选方向已失效，请重新选择。", 400, { uiMessage: { key: "serviceErrors:thisDirectionExpiredChooseAgain" } });
+      }
+      if (seed.referenceSnapshot) {
+        if (input.narrativeForm !== "short_story") throw new AppError("参考短篇请保持短篇规模；长篇参考请从参考小说入口开始。", 400, { uiMessage: { key: "serviceErrors:keepShortStoryReferencesAtShortStoryLengthUseThe" } });
+        await shortStoryReferenceService.validate(seed.referenceSnapshot);
+      }
+      const resolvedWritingLanguage = normalizeWritingLanguage(input.writingLanguage ?? seed.writingLanguage);
+      this.assertTarget(input.narrativeForm, input.targetWordCount, resolvedWritingLanguage);
+      if (!supportsWritingPlatformForm(input.writingPlatform, input.narrativeForm)) {
+        throw new AppError("所选平台不支持当前作品规模，请重新选择。", 400, { uiMessage: { key: "serviceErrors:chooseAPlatformThatSupportsThisLength" } });
+      }
 
-    const confirmedInput = { ...input, writingLanguage: normalizeWritingLanguage(input.writingLanguage ?? seed.writingLanguage) };
-    if (input.narrativeForm === "short_story") {
-      try {
+      if (!existing) {
+        try {
+          await prisma.creationStudioConfirmation.create({
+            data: {
+              workflowTaskId: task.id,
+              idempotencyKey: input.idempotencyKey,
+              narrativeForm: input.narrativeForm,
+            },
+          });
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+            return this.confirm(taskId, input);
+          }
+          throw error;
+        }
+      }
+
+      const confirmedInput = { ...input, writingLanguage: normalizeWritingLanguage(input.writingLanguage ?? seed.writingLanguage) };
+      if (input.narrativeForm === "short_story") {
         return await this.confirmShortStory(task.id, seed, intent.id, direction, confirmedInput);
-      } catch (error) {
+      }
+      return this.confirmLongNovel(task.id, seed, intent.id, direction, confirmedInput);
+    } catch (error) {
+      if (input.narrativeForm === "short_story") {
         await prisma.creationStudioConfirmation.updateMany({
           where: { workflowTaskId: task.id, status: "claimed", novelId: null },
           data: { status: "failed" },
         });
-        throw error;
       }
+      throw error;
     }
-    return this.confirmLongNovel(task.id, seed, intent.id, direction, confirmedInput);
   }
 
   private async runInterpretation(taskId: string, input: {
@@ -493,7 +495,7 @@ export class CreationStudioService {
       prisma.novel.findUnique({ where: { id: novelId }, select: { id: true, narrativeForm: true } }),
     ]);
     if (!task || !novel || task.lane !== "creation_studio" || novel.narrativeForm !== "short_story"
-      || task.checkpointType === "replan_required" || task.cancelRequestedAt || task.pendingManualRecovery
+      || task.checkpointType || task.cancelRequestedAt || task.pendingManualRecovery
       || (task.novelId && task.novelId !== novelId)) return;
     if (!task.novelId) await this.workflowService.attachNovelToTask(productionTaskId, novelId, "short_story_plan");
     if (task.status !== "waiting_approval") return;

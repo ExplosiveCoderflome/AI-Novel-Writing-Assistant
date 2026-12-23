@@ -158,6 +158,26 @@ test("post-transaction markTaskRunning failure preserves confirmed record; repla
   } finally { production.schedule = originalSchedule; }
 });
 
+test("failed short-story confirmation stays retryable when a later validation error happens", async () => {
+  const task = await fixture();
+  const studio = service();
+  const production = require("../dist/modules/novel/short-story/application/ShortStoryProductionService").shortStoryProductionService;
+  const originalSchedule = production.schedule;
+  production.schedule = () => {};
+  const { writingPlatformProfileService } = require("../dist/modules/novel/writing-platform");
+  const original = writingPlatformProfileService.snapshot;
+  writingPlatformProfileService.snapshot = async () => { throw Error("snapshot interrupted"); };
+  try {
+    await assert.rejects(studio.confirm(task.id, request("retry-validate")), /snapshot interrupted/);
+    assert.equal((await prisma.creationStudioConfirmation.findUnique({ where: { workflowTaskId: task.id } })).status, "failed");
+    await assert.rejects(studio.confirm(task.id, { ...request("retry-validate"), directionId: "missing" }), /所选方向已失效/);
+    assert.equal((await prisma.creationStudioConfirmation.findUnique({ where: { workflowTaskId: task.id } })).status, "failed");
+    writingPlatformProfileService.snapshot = original;
+    const result = await studio.confirm(task.id, request("retry-validate"));
+    assert.equal(await prisma.novel.count({ where: { id: result.novelId } }), 1);
+  } finally { writingPlatformProfileService.snapshot = original; production.schedule = originalSchedule; }
+});
+
 test("recovery skips cancelled or manual-recovery tasks and is not starved by historical completed confirmations", async () => {
   for (let i = 0; i < 21; i++) {
     const doneNovel = await prisma.novel.create({ data: { title: `历史完成-${i}`, narrativeForm: "short_story" } });
@@ -179,4 +199,40 @@ test("recovery skips cancelled or manual-recovery tasks and is not starved by hi
   await production.recoverPending();
   assert.ok(scheduled.includes(pendingTask.id));
   assert.equal(scheduled.includes(cancelledTask.id), false);
+});
+
+test("recovery does not resume short stories paused for step review or replan", async () => {
+  const pausedNovel = await prisma.novel.create({ data: { title: "待检查", narrativeForm: "short_story" } });
+  const pausedTask = await prisma.novelWorkflowTask.create({ data: {
+    novelId: pausedNovel.id, lane: "creation_studio", title: "待检查", status: "waiting_approval",
+    checkpointType: "step_review_required",
+  } });
+  await prisma.creationStudioConfirmation.create({ data: {
+    workflowTaskId: pausedTask.id, idempotencyKey: "paused-review", narrativeForm: "short_story",
+    novelId: pausedNovel.id, productionTaskId: pausedTask.id, status: "confirmed",
+  } });
+  for (let i = 0; i < 21; i++) {
+    const blockedNovel = await prisma.novel.create({ data: { title: `待重规划-${i}`, narrativeForm: "short_story" } });
+    const blockedTask = await prisma.novelWorkflowTask.create({ data: {
+      novelId: blockedNovel.id, lane: "creation_studio", title: `replan-${i}`, status: "waiting_approval",
+      checkpointType: "replan_required",
+    } });
+    await prisma.creationStudioConfirmation.create({ data: {
+      workflowTaskId: blockedTask.id, idempotencyKey: `replan-${i}`, narrativeForm: "short_story",
+      novelId: blockedNovel.id, productionTaskId: blockedTask.id, status: "confirmed",
+    } });
+  }
+  const pendingNovel = await prisma.novel.create({ data: { title: "检查点后仍待启动", narrativeForm: "short_story" } });
+  const pendingTask = await prisma.novelWorkflowTask.create({ data: { lane: "creation_studio", title: "仍待启动", status: "waiting_approval" } });
+  await prisma.creationStudioConfirmation.create({ data: {
+    workflowTaskId: pendingTask.id, idempotencyKey: "pending-after-checkpoints", narrativeForm: "short_story",
+    novelId: pendingNovel.id, productionTaskId: pendingTask.id, status: "confirmed",
+  } });
+  const production = new ShortStoryProductionService();
+  const scheduled = [];
+  production.schedule = (id) => scheduled.push(id);
+  await production.recoverPending();
+  assert.equal(scheduled.includes(pausedTask.id), false);
+  assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: pausedTask.id } })).status, "waiting_approval");
+  assert.ok(scheduled.includes(pendingTask.id));
 });
