@@ -68,6 +68,7 @@ export function createKernelPromptPreparer(deps: KernelPromptPreparerDependencie
     }
     const primary=await resolve(options.provider,{fallbackProvider:"deepseek",model:options.model,
       temperature:options.temperature ?? (request.asset.mode === "structured" ? 0.3 : undefined),maxTokens:options.maxTokens,
+      automaticMaxTokens:options.automaticMaxTokens,
       ...(request.asset.mode === "text" ? {reasoningEnabled:options.reasoningEnabled,timeoutMs:options.timeoutMs} : {}),
       taskType:request.asset.taskType,executionMode:"plain"});
     if(request.asset.mode === "text")await add(primary);

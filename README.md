@@ -52,6 +52,7 @@
 #### 修复
 
 - 生成卷骨架和节奏板时会遵循模型路由中设置的输出上限，未设置时自动分配额度，减少推理模型因额度不足而中断的情况。
+- 章节验收、修后复验、局部修文和补齐角色出场安排也会遵循模型路由的输出上限，减少结果被截断的情况。
 - 快速配置第三方模型后，顶部选择器和设置总览会显示所选厂商与模型，刷新页面后也会保留选择。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
