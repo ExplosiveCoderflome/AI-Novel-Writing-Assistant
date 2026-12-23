@@ -71,3 +71,7 @@ Phase 5 后，`ChapterRuntimeCoordinator` 只保留稳定门面和 3 个公开�
 - `server/src/services/novel/runtime/chapterRuntimePackageBuilders.ts`
 - `shared/types/chapterRuntime.ts`
 - `shared/types/chapterRuntime/README.md`
+
+## 自动续写的拼接边界
+
+续写上下文的初稿片段使用 `summaryStrategy: "tail"`，预算不足时从开头裁剪，保留真实结尾。共用写作链在拼接前只处理可验证的原文重叠，先去重再核算新增字数。完全重复或超出额度时保留初稿。换词复述、同一决定二次收尾和有意呼应由结构化章节验收区分，局部重复沿用原有修文与质量债流程。

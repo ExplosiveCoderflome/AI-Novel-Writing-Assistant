@@ -100,6 +100,8 @@ export const worldGenerateSchema = z.object({
 });
 
 export const inspirationSchema = z.object({
+  genreId: z.string().trim().min(1).optional(),
+  genreDescription: z.string().trim().max(2000).optional(),
   input: z.string().max(2_000_000).optional(),
   mode: z.enum(["free", "reference", "random"]).optional(),
   worldType: z.string().optional(),
@@ -117,6 +119,8 @@ export const inspirationSchema = z.object({
 const skeletonPresetSchema = z.enum(["light", "standard", "epic"]);
 
 export const worldSkeletonGenerateSchema = z.object({
+  genreId: z.string().trim().min(1).optional(),
+  genreDescription: z.string().trim().max(2000).optional(),
   idea: z.string().trim().min(1).max(20_000),
   worldType: z.string().trim().optional(),
   template: z.string().trim().optional(),

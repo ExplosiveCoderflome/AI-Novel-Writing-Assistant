@@ -591,8 +591,10 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
       };
     } catch (error) {
       await recordStructuredBusinessFailure(currentResult.diagnostics?.attemptId);
-      if (semanticRetryAttempts >= maxSemanticRetryAttempts || requestBudget?.remaining() === 0 || (sharedCorrectionBudget !== undefined
-        && totalRepairAttempts + semanticRetryAttempts >= sharedCorrectionBudget)) {
+      if (semanticRetryAttempts >= maxSemanticRetryAttempts
+        || requestBudget?.remaining() === 0
+        || (sharedCorrectionBudget !== undefined && totalRepairAttempts + semanticRetryAttempts >= sharedCorrectionBudget)
+        || asset.semanticRetryPolicy?.shouldRetry?.(error, semanticRetryAttempts) === false) {
         if (input.asset.postValidateFailureRecovery) {
           const recoveredOutput = input.asset.postValidateFailureRecovery({
             promptInput: input.promptInput,

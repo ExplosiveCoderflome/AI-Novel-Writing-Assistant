@@ -34,6 +34,8 @@ const createTitleSchema = z.object({
 });
 
 const generateTitleSchema = z.object({
+  titleStyle: z.string().trim().max(300).optional(),
+  titleAvoid: z.string().trim().max(500).optional(),
   writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   mode: z.enum(["brief", "adapt"]),
   brief: z.string().trim().max(2000).optional(),

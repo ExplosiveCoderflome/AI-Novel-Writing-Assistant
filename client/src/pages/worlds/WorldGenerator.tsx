@@ -33,6 +33,7 @@ import { queryKeys } from "@/api/queryKeys";
 import { useSSE } from "@/hooks/useSSE";
 import { useLLMStore } from "@/store/llmStore";
 import WorldGeneratorStepOne from "./components/generator/WorldGeneratorStepOne";
+import WorldPropertyOptionSelector from "./components/generator/WorldPropertyOptionSelector";
 import WorldGeneratorStepTwo from "./components/generator/WorldGeneratorStepTwo";
 import WorldGeneratorStepThree from "./components/generator/WorldGeneratorStepThree";
 import {
@@ -171,6 +172,7 @@ export default function WorldGenerator() {
     void analyzeStream.start(WORLD_INSPIRATION_ANALYZE_STREAM_PATH, {
       input: inspirationText,
       mode: inspirationMode,
+      genreId: selectedGenre?.id,
       worldType: worldTypeAnalysisHint || undefined,
       knowledgeDocumentIds: effectiveKnowledgeDocumentIds,
       referenceMode: isReferenceMode ? referenceMode : undefined,
@@ -234,6 +236,7 @@ export default function WorldGenerator() {
           inspirationText.trim(),
           concept?.summary ? `概念卡：${concept.summary}` : "",
         ].filter(Boolean).join("\n\n") || "生成一个可用于小说创作的世界样本。",
+        genreId: selectedGenre?.id,
         worldType: selectedGenre?.path || concept?.worldType || matchedTemplateWorldType || selectedTemplate?.worldType || "自定义",
         template: selectedTemplate?.name ?? "自定义",
         referenceContext: buildReferenceContext(),
@@ -376,14 +379,30 @@ export default function WorldGenerator() {
           ) : null}
 
           {step === 2 ? (
-            <WorldGeneratorStepTwo
-              preset={skeletonPreset}
-              counts={skeletonCounts}
-              generating={generateSkeletonMutation.isPending}
-              onPresetChange={handlePresetChange}
-              onCountChange={handleCountChange}
-              onGenerateSkeleton={() => generateSkeletonMutation.mutate()}
-            />
+            <>
+              {propertyOptions.length > 0 ? (
+                <fieldset className="space-y-3" disabled={generateSkeletonMutation.isPending}>
+                  <legend className="font-medium">{uiI18n.t("chooseSkeletonProperties", { ns: "worlds" })}</legend>
+                  <WorldPropertyOptionSelector
+                    options={propertyOptions}
+                    selectedIds={selectedPropertyIds}
+                    selectedChoiceIds={selectedPropertyChoices}
+                    details={propertyDetails}
+                    onToggle={(id, checked) => setSelectedPropertyIds((prev) => checked ? [...prev, id] : prev.filter((item) => item !== id))}
+                    onChoiceSelect={(id, choice) => setSelectedPropertyChoices((prev) => ({ ...prev, [id]: choice }))}
+                    onDetailChange={(id, detail) => setPropertyDetails((prev) => ({ ...prev, [id]: detail }))}
+                  />
+                </fieldset>
+              ) : null}
+              <WorldGeneratorStepTwo
+                preset={skeletonPreset}
+                counts={skeletonCounts}
+                generating={generateSkeletonMutation.isPending}
+                onPresetChange={handlePresetChange}
+                onCountChange={handleCountChange}
+                onGenerateSkeleton={() => generateSkeletonMutation.mutate()}
+              />
+            </>
           ) : null}
 
           {(step === 3 || step === 4) && skeleton ? (

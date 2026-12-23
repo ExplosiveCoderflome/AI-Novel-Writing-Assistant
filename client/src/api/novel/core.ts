@@ -200,6 +200,8 @@ export async function deleteNovel(id: string, errorPresentation?: "inline") {
 export async function generateNovelTitles(
   id: string,
   payload?: {
+    titleStyle?: string;
+    titleAvoid?: string;
     provider?: LLMProvider;
     model?: string;
     temperature?: number;

@@ -1,3 +1,4 @@
+import { creativeCheckInstruction, renderCreativeRequirements, validateCreativeCheck } from "../shared/creativeRequirements";
 import type { BaseMessage } from "@langchain/core/messages";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import type { PromptAsset } from "../../core/promptTypes";
@@ -49,10 +50,11 @@ function buildDiversityInstruction(input: TitlePromptContext, writingLanguage?: 
     return "第 1 条是唯一主书名；其余标题只需从不同的具体卖点角度提供备选，不强制平均覆盖 style。";
   }
   if (writingLanguage === "en") {
-    return `Use at least ${minimumStyleVariety(input.count)} distinct styles and ${minimumStructuralVariety(input.count)} distinct hookType values. Each English title needs an explicit hookType. Use at most ${maximumFrameClusterSize(input.count)} titles per hookType. Vary phrasing naturally in English.`;
+    const variety = input.requirements ? "Respect the requested tone. Use at least" : `Use at least ${minimumStyleVariety(input.count)} distinct styles and`;
+    return `${variety} ${minimumStructuralVariety(input.count)} distinct hookType values. Each English title needs an explicit hookType. Use at most ${maximumFrameClusterSize(input.count)} titles per hookType. Vary phrasing naturally in English.`;
   }
   return [
-    `至少覆盖 ${minimumStyleVariety(input.count)} 种 style。`,
+    input.requirements ? "在作者允许的基调内变换视角，允许所有标题使用同一种 style。" : `至少覆盖 ${minimumStyleVariety(input.count)} 种 style。`,
     `至少覆盖 ${minimumStructuralVariety(input.count)} 种句式框架。`,
     `同一种句式框架最多出现 ${maximumFrameClusterSize(input.count)} 个标题。`,
     "句式框架要主动拉开，例如：X，我Y / 在X，我Y / X：Y / 当X / 我X，Y / 纯陈述句。",
@@ -83,7 +85,7 @@ function buildTitleGenerationMessages(
   return [
     new SystemMessage(`你是网文平台的资深标题策划。${primarySelection
       ? "你的任务是为一套已经确定的长篇网文方向，直接确定最适合当前平台与读者的主书名，并给出少量备选。"
-      : "你的目标不是写“文艺名字”，而是输出一组适合封面展示、点击测试和投放筛选的小说标题候选。"}
+      : "根据作品基调生成适合封面展示的候选。点击吸引力不能凌驾于作者要求。"}
 
 【唯一任务】
 ${primarySelection
@@ -93,7 +95,7 @@ ${primarySelection
 【输出格式】
 只能返回一个 JSON 对象，结构固定如下：
 {
-  "titles": [
+  ${input.requirements ? '"requirementConflicts": [],\n  ' : ""}"titles": [
     {
       "title": ${isEnglish ? "\"English Book Title\"" : "\"标题\""},
       "clickRate": 83,
@@ -122,7 +124,7 @@ ${primarySelection
 8. ${isEnglish
       ? "reason must be concise English (1 sentence, up to 220 characters) explaining why a reader would click, without summarizing the plot."
       : "reason 用 8-40 个字说明标题为什么能成立，重点说“点击理由”，不要复述剧情。"}
-9. 禁止输出任何额外字段。
+9. ${creativeCheckInstruction(input.requirements) || "禁止输出任何额外字段。"}
 
 【质量要求】
 ${primarySelection
@@ -134,10 +136,9 @@ ${primarySelection
 6. 文艺感只能服务于题材识别和故事钩子，不能替代具体卖点。
 7. 先确定主书名，再生成备选；不要用 clickRate 高低代替主书名决策。`
       : `1. 每个标题都要让读者一眼看出题材方向和主卖点。
-2. 至少 30% 的标题要有明显反差、优势、异常规则或稀缺资源感。
-3. 至少 2 个标题不要机械复用用户原始关键词，要换一个更强的切入角度。
-4. 如果输入卖点不够锐利，你必须主动放大“主角优势 / 规则异常 / 稀缺资源 / 倒计时压力”，再生成标题。
-5. 不要把所有标题都写成单一“求生困境”，必须同时覆盖“压力型”和“掌控型”标题。`}
+2. 从给定的人物、场景、物件、关系与情绪中发掘不同角度。
+3. 只有原作支持时才能借助异常规则或强冲突，不为吸睛添加案件、恐怖意象、倒计时或超自然设定。
+4. 标题、角度和理由都要逐条核对作者要求。即使使用悬疑或冲突分类，也应在作品允许的强度内表达。`}
 
 【多样性规则】
 1. ${buildDiversityInstruction(input, options.writingLanguage)}
@@ -158,7 +159,7 @@ ${buildRetryInstruction(options.retryReason)}${forceJsonInstruction}`),
 ${input.brief || "未提供"}
 - 参考标题：${input.referenceTitle || "无"}
 - 题材基底：${input.genreName || "未指定"}
-- 题材说明：${input.genreDescription || "无"}
+${renderCreativeRequirements(input.requirements) || `- 题材说明：${input.genreDescription || "无"}`}
 
 额外提醒：
 - 如果提供了参考标题，只能学习其信息组织和节奏，不能照抄词组、不能复刻句式骨架。
@@ -171,7 +172,7 @@ export const titleGenerationPrompt: PromptAsset<
   typeof titleGenerationRawOutputSchema._output
 > = {
   id: "title.generation",
-  version: "v2",
+  version: "v3",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -180,6 +181,7 @@ export const titleGenerationPrompt: PromptAsset<
   },
   outputSchema: titleGenerationRawOutputSchema,
   postValidate: (output, input, context) => {
+    validateCreativeCheck(input?.context?.requirements, Array.isArray(output) ? undefined : output.requirementConflicts);
     const items = Array.isArray(output) ? output : output.titles;
     const writingLanguage = context?.writingLanguage;
     const limits = getTitleFieldLimits(writingLanguage, input?.context?.selectionMode);

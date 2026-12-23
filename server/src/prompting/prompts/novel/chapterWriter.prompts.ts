@@ -22,7 +22,7 @@ export interface ChapterWriterPromptInput {
 
 export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, string> = {
   id: "novel.chapter.writer",
-  version: "v11",
+  version: "v12",
   cacheBoundary: {messageIndex:0,contentBlockIndex:0},
   taskType: "writer",
   mode: "text",
@@ -59,6 +59,7 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
     { group: "writing_platform", required: true, priority: 105 },
     { group: "book_contract", required: true, priority: 104 },
     { group: "chapter_mission", required: true, priority: 100 },
+    { group: "current_draft_excerpt", priority: 99 },
     { group: "reader_experience", required: true, priority: 100 },
     { group: "character_hard_facts", required: true, priority: 99 },
     { group: "obligation_contract", required: true, priority: 99 },
@@ -181,9 +182,12 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
     },
   ],
   render: (input, context) => {
-    const {stable,dynamic}=renderCacheContextSections(context);
-    const slots = context.slots;
     const mode = input.mode ?? "draft";
+    const excerpt = mode === "continue" ? context.blocks.find(block => block.group === "current_draft_excerpt") : undefined;
+    const { stable, dynamic } = renderCacheContextSections(excerpt
+      ? { ...context, blocks: context.blocks.filter(block => block !== excerpt) }
+      : context);
+    const slots = context.slots;
 
     // Resolve slot values (fall back to defaults if no override)
     const tonePreference = slots?.text("writer.tonePreference")
@@ -224,6 +228,7 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
           "当前任务不是从头重写，而是在已有正文基础上继续补写。",
           "必须无缝衔接现有结尾，延续同一叙事视角、时空位置、事件链和人物状态。",
           "禁止重写开头，禁止重复已经写出的事件，禁止把已有剧情换一种说法再说一遍。",
+          "以已写正文末段为准。从最后一句之后直接续写，只写新的动作或后果。不要复述已有决定或重复完成同一收束动作，不另起场景，不加第二次结尾或总结。",
           !input.continuationBudget && typeof input.missingWordGap === "number" && input.missingWordGap > 0
             ? `本次追加目标约 ${input.missingWordGap} 字的有效正文，补足后自然收束。`
             : "",
@@ -266,7 +271,7 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
         "1. 开头必须迅速进入当前情境，不得长时间铺垫背景或复述上一章。",
         "2. 中段必须出现推进、变化或对抗，不能平铺直叙维持同一状态。",
         "3. 本章至少出现一次明确的「状态变化」（信息反转、局面升级、关系变化、风险上升或计划转向）。",
-        "4. " + endingHook,
+        mode === "continue" ? "4. 已有结尾钩子只需承接，不再追加新钩子。" : "4. " + endingHook,
         "",
         "【篇幅要求】",
         "必须遵守当前任务给出的篇幅要求。",
@@ -306,7 +311,7 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
         "",
         "【输出前自查】",
         "在生成正文前，先内部确认以下三点：",
-        "(1) 结尾是否形成了新的悬念或钩子？",
+        mode === "continue" ? "(1) 是否紧接末句、避免重复已有收束？" : "(1) 结尾是否形成了新的悬念或钩子？",
         "(2) obligation contract 的所有必达项是否已在正文中可见兑现？",
         "(3) 是否违反了任何禁止规则（新角色、场景模式重复、未铺垫转折）？",
         "(4) 读者是否实际获得了 promisedReward，并能看见 keyTurn、netChange 和旧钩子承接？",
@@ -323,6 +328,7 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
         "",
         "【写作上下文】",
         dynamic,
+        ...(excerpt ? ["", "【已写正文末段】", excerpt.content, "【末段结束】只续写最后一句之后的新内容。"] : []),
         "",
         "只输出章节正文。",
       ].join("\n")),

@@ -1,3 +1,5 @@
+import { genreRequirementFields, resolveGenreRequirements } from "../genre/genreRequirements";
+import { buildCreativeRequirements } from "../../prompting/context/creativeRequirements";
 import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { TitleFactorySuggestion } from "@ai-novel/shared/types/title";
@@ -30,6 +32,8 @@ export interface TitleGenerationLLMOptions {
 }
 
 export interface GenerateTitleIdeasInput extends TitleGenerationLLMOptions {
+  titleStyle?: string;
+  titleAvoid?: string;
   mode: "brief" | "adapt";
   selectionMode?: "pool" | "primary";
   brief?: string;
@@ -39,6 +43,8 @@ export interface GenerateTitleIdeasInput extends TitleGenerationLLMOptions {
 }
 
 export interface GenerateNovelTitlesInput extends TitleGenerationLLMOptions {
+  titleStyle?: string;
+  titleAvoid?: string;
   count?: number;
 }
 
@@ -103,11 +109,16 @@ function batchScore(titles: TitleFactorySuggestion[], hookGroups?: ReadonlyMap<s
   return titles.length * 1000 + styleCount * 100 + frameCount * 100 + totalClickRate;
 }
 
-function ensureGenerationQuality(titles: TitleFactorySuggestion[], targetCount: number, hookGroups?: ReadonlyMap<string, string>): void {
+function ensureGenerationQuality(
+  titles: TitleFactorySuggestion[],
+  targetCount: number,
+  requireStyleVariety: boolean,
+  hookGroups?: ReadonlyMap<string, string>,
+): void {
   if (titles.length < targetCount) {
     throw new Error(`标题数量不足，目标 ${targetCount} 个，实际仅有 ${titles.length} 个可用标题。`);
   }
-  if (!hasEnoughStyleVariety(titles, targetCount)) {
+  if (requireStyleVariety && !hasEnoughStyleVariety(titles, targetCount)) {
     throw new Error("标题风格分布过窄，未达到最低风格覆盖要求。");
   }
   if (!hasEnoughStructuralVariety(titles, targetCount, hookGroups)) {
@@ -129,12 +140,7 @@ export class TitleGenerationService {
       throw new Error("参考标题改写模式需要提供参考标题。");
     }
 
-    const genre = input.genreId
-      ? await prisma.novelGenre.findUnique({
-        where: { id: input.genreId },
-        select: { id: true, name: true, description: true },
-      })
-      : null;
+    const genre = await resolveGenreRequirements(input.genreId);
 
     return this.runGeneration({
       mode,
@@ -144,8 +150,9 @@ export class TitleGenerationService {
       referenceTitle,
       novelTitle: "",
       currentTitle: "",
-      genreName: genre?.name ?? "",
-      genreDescription: genre?.description ?? "",
+      genreName: genre.name,
+      genreDescription: genre.description,
+      requirements: buildCreativeRequirements({ genreDescription: genre.description, titleStyle: input.titleStyle, titleAvoid: input.titleAvoid }),
     }, {
       writingLanguage: input.writingLanguage,
       taskId: input.taskId,
@@ -167,13 +174,12 @@ export class TitleGenerationService {
         writingLanguage: true,
         title: true,
         description: true,
-        genre: {
-          select: {
-            id: true,
-            name: true,
-            description: true,
-          },
-        },
+        styleTone: true,
+        competingFeel: true,
+        bookSellingPoint: true,
+        first30ChapterPromise: true,
+        bookGoalJson: true,
+        genre: { select: genreRequirementFields },
       },
     });
 
@@ -181,7 +187,8 @@ export class TitleGenerationService {
       throw new Error("小说不存在。");
     }
 
-    const brief = buildNovelBrief(novel);
+    const genre = await resolveGenreRequirements(novel.genre);
+    const brief = buildNovelBrief({ ...novel, genre });
 
     return this.runGeneration({
       mode: "novel",
@@ -191,8 +198,11 @@ export class TitleGenerationService {
       referenceTitle: "",
       novelTitle: novel.title,
       currentTitle: novel.title,
-      genreName: novel.genre?.name ?? "",
-      genreDescription: novel.genre?.description ?? "",
+      genreName: genre.name,
+      genreDescription: genre.description,
+      requirements: buildCreativeRequirements({
+        ...novel, genreDescription: genre.description, titleStyle: input.titleStyle, titleAvoid: input.titleAvoid,
+      }),
     }, { ...input, writingLanguage: normalizeWritingLanguage(novel.writingLanguage) }, novel.title ? [novel.title] : []);
   }
 
@@ -204,6 +214,7 @@ export class TitleGenerationService {
     const provider = llmOptions.provider ?? "deepseek";
     const count = normalizeRequestedCount(promptContext.count, DEFAULT_TITLE_COUNT);
     const primarySelection = promptContext.selectionMode === "primary";
+    const requireStyleVariety = !promptContext.requirements;
     const writingLanguage = llmOptions.writingLanguage ?? await resolveNovelWritingLanguage({ taskId: llmOptions.taskId });
     const forceJson = !primarySelection && await shouldForceTitleJsonOutput(llmOptions);
 
@@ -256,7 +267,7 @@ export class TitleGenerationService {
             throw new Error(`标题数量不足，目标 ${count} 个，实际仅有 ${titles.length} 个可用标题。`);
           }
         } else {
-          ensureGenerationQuality(titles, count, hookGroups);
+          ensureGenerationQuality(titles, count, requireStyleVariety, hookGroups);
         }
         return { titles };
       } catch (error) {
@@ -268,7 +279,7 @@ export class TitleGenerationService {
     const minimumAcceptableCount = Math.max(5, Math.floor(count * 0.8));
     if (
       bestEffortTitles.length >= minimumAcceptableCount
-      && hasEnoughStyleVariety(bestEffortTitles, bestEffortTitles.length)
+      && (!requireStyleVariety || hasEnoughStyleVariety(bestEffortTitles, bestEffortTitles.length))
       && hasEnoughStructuralVariety(bestEffortTitles, bestEffortTitles.length, bestHookGroups)
     ) {
       return { titles: bestEffortTitles };

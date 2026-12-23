@@ -24,7 +24,7 @@ import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type { WritingPlatformSnapshot } from "@ai-novel/shared/types/writingPlatform";
 import { formatActiveSteeringDirectivesForPrompt, readBookSteeringDirectives } from "./steering/bookSteeringDirectives";
 import { toText } from "./novelP0Utils";
-import { buildContinuationBudget, type ContinuationBudget } from "./runtime/writing";
+import { buildContinuationBudget, continuationAfterOverlap, draftTail } from "./runtime/writing";
 
 async function loadWritingPlatformBlock(novelId: string) {
   const [novel, directives] = await Promise.all([
@@ -223,18 +223,6 @@ function buildLengthInstruction(targetWordCount?: number | null): {
   };
 }
 
-function buildDraftContinuationBlock(content: string, budget: ContinuationBudget): string {
-  const trimmed = content.trim();
-  const excerpt = trimmed.length > 1400 ? trimmed.slice(-1400) : trimmed;
-  return [
-    `Current saved draft length: ${countChapterCharacters(trimmed)} non-whitespace characters.`,
-    `Append only ${budget.minAdditionalCharacters}-${budget.maxAdditionalCharacters} non-whitespace characters; aim for ${budget.targetAdditionalCharacters}. These are additional characters, not a new whole chapter.`,
-    "Continue from the existing ending. Do not restart the chapter. Do not repeat already written events.",
-    "Current draft tail (continue after this):",
-    excerpt || "none",
-  ].join("\n");
-}
-
 export class ChapterWritingGraph {
   constructor(private readonly deps: ChapterGraphDeps) {}
 
@@ -323,10 +311,8 @@ export class ChapterWritingGraph {
         group: "current_draft_excerpt",
         priority: 99,
         required: true,
-        content: buildDraftContinuationBlock(
-          input.content,
-          boundedContinuationBudget,
-        ),
+        summaryStrategy: "tail",
+        content: draftTail(input.content),
       }),
       ...builtBlocks,
     ]);
@@ -412,7 +398,7 @@ export class ChapterWritingGraph {
     } else {
       output = (await runTextPrompt(promptRequest)).output;
     }
-    const appended = output.trim();
+    const appended = continuationAfterOverlap(input.content, output);
     if (!appended) {
       input.onDraftProgress?.(input.content, "checking");
       return input.content;

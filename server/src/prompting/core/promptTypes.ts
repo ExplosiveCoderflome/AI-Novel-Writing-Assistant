@@ -22,6 +22,7 @@ export interface PromptContextBlock {
   conflictGroup?: string;
   freshness?: number;
   allowSummary?: boolean;
+  summaryStrategy?: "head" | "tail";
 }
 
 export interface ContextPolicy {
@@ -205,6 +206,7 @@ export interface PromptSemanticRetryBuildInput<I, R> {
 
 export interface PromptSemanticRetryPolicy<I, R> {
   maxAttempts: number;
+  shouldRetry?: (error: unknown, attempts: number) => boolean;
   /** Optional shared allowance for structural repairs and semantic correction. */
   sharedCorrectionBudget?: number;
   buildMessages?: (input: PromptSemanticRetryBuildInput<I, R>) => BaseMessage[];

@@ -1,4 +1,5 @@
 export default {
+  "chooseSkeletonProperties": "选择要带入世界骨架的属性",
   "whatIsThisWorldCalled": "这个世界先叫什么？",
   "youCanLeaveTheNameBlankAndOrganizeThe": "名称可以留空，系统会先创建一份可继续整理的世界样本。",
   "eGVioletRealmAshenDynastyOldRainlaneCity": "例如：紫霞界、灰烬王朝、雨巷旧城",

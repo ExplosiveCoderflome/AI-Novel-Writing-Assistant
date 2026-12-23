@@ -468,6 +468,8 @@ export const hookGenerateSchema = llmGenerateSchema.extend({
 });
 
 export const titleGenerateSchema = llmGenerateSchema.extend({
+  titleStyle: z.string().trim().max(300).optional(),
+  titleAvoid: z.string().trim().max(500).optional(),
   count: z.number().int().min(3).max(24).optional(),
   maxTokens: z.number().int().min(256).max(32768).optional(),
 });

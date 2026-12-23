@@ -1,3 +1,4 @@
+import { requirementConflictsSchema } from "../shared/creativeRequirements";
 import { z } from "zod";
 
 export const titleSuggestionStyleSchema = z.enum([
@@ -57,6 +58,7 @@ export const rawTitleSuggestionSchema = z
 export const titleGenerationRawOutputSchema = z.union([
   z.array(rawTitleSuggestionSchema),
   z.object({
+    requirementConflicts: requirementConflictsSchema,
     titles: z.array(rawTitleSuggestionSchema),
   }),
 ]);

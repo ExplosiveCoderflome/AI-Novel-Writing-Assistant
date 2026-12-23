@@ -171,7 +171,7 @@ test("prompt registry exposes versioned planning assets", () => {
     "novel.volume.strategy@v5",
     "novel.volume.strategy.critique@v5",
     "novel.volume.skeleton@v6",
-    "title.generation@v2",
+    "title.generation@v3",
     "audit.chapter.full@v3",
     "bookAnalysis.source.note@v1",
     "character.base.skeleton@v1",
@@ -200,15 +200,15 @@ test("prompt registry exposes versioned planning assets", () => {
     "world.draft.generate@v1",
     "world.draft.refine@v1",
     "world.draft.refine_alternatives@v1",
-    "world.inspiration.concept_card@v1",
+    "world.inspiration.concept_card@v2",
     "world.inspiration.localize_concept_card@v1",
-    "world.property_options.generate@v1",
+    "world.property_options.generate@v2",
     "world.deepening.questions@v1",
     "world.consistency.check@v1",
     "world.layer.generate@v1",
     "world.layer.localize@v1",
     "world.import.extract@v1",
-    "world.reference.inspiration@v1",
+    "world.reference.inspiration@v2",
     "world.structure.generate@v1",
   ];
 
@@ -1425,9 +1425,10 @@ test("world skeleton prompt keeps large world output within a recoverable one-sh
     estimatedInputTokens: 0,
   });
 
-  assert.equal(worldSkeletonGenerationPrompt.version, "v2");
+  assert.equal(worldSkeletonGenerationPrompt.version, "v3");
   assert.equal(worldSkeletonGenerationPrompt.repairPolicy.maxAttempts, 0);
-  assert.equal(worldSkeletonGenerationPrompt.semanticRetryPolicy.maxAttempts, 0);
+  assert.equal(worldSkeletonGenerationPrompt.semanticRetryPolicy.maxAttempts, 1);
+  assert.equal(worldSkeletonGenerationPrompt.semanticRetryPolicy.shouldRetry(new Error("invalid count"), 0), false);
   assert.match(String(messages[0].content), /输出容量硬约束/);
   assert.match(String(messages[0].content), /3,200 个汉字以内/);
 });

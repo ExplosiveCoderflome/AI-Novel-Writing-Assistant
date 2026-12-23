@@ -1,3 +1,5 @@
+import { CreativeCheckError, requirementConflictsSchema, creativeCheckInstruction, renderCreativeRequirements, validateCreativeCheck } from "../shared/creativeRequirements";
+import type { CreativeRequirements } from "../../context/creativeRequirements";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import type { PromptAsset } from "../../core/promptTypes";
@@ -53,6 +55,7 @@ export interface WorldDraftRefineAlternativesPromptInput extends WorldDraftRefin
 const stringListSchema = z.array(z.string().trim().min(1)).default([]);
 
 const worldSkeletonSchema = z.object({
+  requirementConflicts: requirementConflictsSchema,
   concept: z.object({
     name: z.string().trim().min(1),
     oneSentence: z.string().trim().min(1),
@@ -187,6 +190,7 @@ const worldSkeletonSchema = z.object({
 }).strict();
 
 export interface WorldSkeletonGenerationPromptInput {
+  requirements?: CreativeRequirements;
   idea: string;
   worldType?: string;
   template?: string;
@@ -270,7 +274,7 @@ export const worldSkeletonGenerationPrompt: PromptAsset<
   z.infer<typeof worldSkeletonSchema>
 > = {
   id: "world.skeleton.generate",
-  version: "v2",
+  version: "v3",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -283,7 +287,8 @@ export const worldSkeletonGenerationPrompt: PromptAsset<
     maxAttempts: 0,
   },
   semanticRetryPolicy: {
-    maxAttempts: 0,
+    maxAttempts: 1,
+    shouldRetry: (error, attempts) => attempts === 0 && error instanceof CreativeCheckError,
   },
   outputSchema: worldSkeletonSchema,
   render: (input) => {
@@ -295,7 +300,9 @@ export const worldSkeletonGenerationPrompt: PromptAsset<
         "",
         "只输出一个合法 JSON 对象，不要输出 Markdown、解释、注释、代码块或额外文本。",
         "",
-        "输出对象必须包含且只能包含：concept, structuredData, bindingSupport, storyEntrySuggestions, assessment。",
+        `输出对象必须包含：concept, structuredData, bindingSupport, storyEntrySuggestions, assessment${input.requirements ? ", requirementConflicts" : ""}。`,
+        creativeCheckInstruction(input.requirements),
+        "核对规则、力量来源、势力、地点和故事入口。若作者排除超自然，只允许现实可解释的机制，舍弃相冲突的模板或蓝图元素。",
         "",
         "输出容量硬约束：",
         "1. 这是世界骨架，不是世界设定正文。先完成可引用的卡片，再在保存后的世界手册中逐层扩写。",
@@ -342,6 +349,7 @@ export const worldSkeletonGenerationPrompt: PromptAsset<
         "3. missingParts 只列真正缺口；如果无明显缺口，输出空数组。",
       ].join("\n")),
       new HumanMessage([
+        renderCreativeRequirements(input.requirements),
         `世界意图：${input.idea}`,
         `世界类型：${input.worldType || "自定义"}`,
         `模板：${input.template || "自定义"}`,
@@ -358,6 +366,7 @@ export const worldSkeletonGenerationPrompt: PromptAsset<
     ];
   },
   postValidate: (output, input) => {
+    validateCreativeCheck(input.requirements, output.requirementConflicts);
     const counts = input.options.counts;
     if (output.structuredData.rules.axioms.length !== counts.rules) {
       throw new Error(`世界骨架生成结果的核心规则数量不符合要求，期望 ${counts.rules} 条。`);
