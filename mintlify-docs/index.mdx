@@ -75,17 +75,7 @@ keywords:
 
       <HomeIntro />
 
-      <HomeWhy />
-
-      <InnNotes />
-
       <BnShelf />
-
-      <BnDirector />
-
-      <BnStarMap />
-
-      <BnFeatures />
 
       <HomeNews />
 
@@ -99,17 +89,7 @@ keywords:
 
       <HomeIntro paper={true} />
 
-      <HomeWhy paper={true} />
-
-      <InnNotes paper={true} />
-
       <XzShelf />
-
-      <XzDirector />
-
-      <XzWeb />
-
-      <XzFeatures />
 
       <HomeNews paper={true} />
 
@@ -461,7 +441,7 @@ export const HomeNews = ({ paper = false }) => {
     <section className={"not-prose hm " + (paper ? "xz-hm alt" : "bn-hm")} aria-labelledby={paper ? "hm-news-p" : "hm-news-i"}>
       <HmStyle />
       <div className="hm-in">
-        <div className="hm-k">{paper ? "九 · 新刻" : "WHAT'S NEW"}</div>
+        <div className="hm-k">{paper ? "四 · 新刻" : "WHAT'S NEW"}</div>
         <h2 className="hm-h" id={paper ? "hm-news-p" : "hm-news-i"}>版本回顾</h2>
         <p className="hm-p">查看<a href="/whats-new">最近更新</a>，了解新功能的用法和修复的问题。</p>
         <div className="hm-rel">
@@ -2277,7 +2257,7 @@ export const XzShelf = () => {
       `}</style>
       <div className="xz-shin">
         <div>
-          <div className="xz-shk">五 · 书架</div>
+          <div className="xz-shk">三 · 书架</div>
           <h2 className="xz-shh">按题材，抽一卷来读</h2>
           <div className="xz-shp">每个题材一间展厅：一句灵感、推进方式、山河星图与章节样张，一卷读尽这一类小说怎样写成。已开五卷：仙侠修真、末世求生、悬疑推理、穿书女频、都市异能。</div>
           <div className="xz-shgos">
@@ -2328,7 +2308,7 @@ export const XzCta = () => (
       .xz-small{position:relative;margin-top:22px;font-size:13px;color:rgba(28,26,23,.45);letter-spacing:.2em}
       @keyframes xzSlow{to{transform:rotate(380deg)}}
     `}</style>
-    <div className="xz-ck">十一 · 落款</div>
+    <div className="xz-ck">六 · 落款</div>
     <h2 className="xz-ch">现在开始写你的第一本书</h2>
     <p className="xz-cp">桌面版适合直接开始写作，源码版适合开发和自行部署。模型使用你自己的 API 配置。</p>
     <div className="xz-os"><span>Windows</span><span>macOS · Intel</span><span>macOS · Apple Silicon</span><span>Linux</span></div>
@@ -2412,7 +2392,7 @@ export const RepoPulse = ({ theme }) => {
         .cm-spn a{color:inherit;text-decoration:underline;text-underline-offset:3px}
       `}</style>
       <div className="cm-in">
-        <div className="cm-k">{ink ? "COMMUNITY" : "十 · 同道"}</div>
+        <div className="cm-k">{ink ? "COMMUNITY" : "五 · 同道"}</div>
         <div className="cm-h">{ink ? "项目动态与快速反馈" : "星火相传，有问必答"}</div>
         <div className="cm-p">Star 数和趋势实时来自 GitHub。遇到问题或有想法，直接在下面提交 Issue；附上使用版本、所选导演与模式、操作步骤和相关日志，会更容易定位问题。</div>
         <div className="cm-badges">
@@ -2462,7 +2442,8 @@ export const HomeFx = ({ children }) => {
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // 全局滚动显现、文字解码、墨迹、按钮磁吸、卡片倾斜和点击溅墨已关闭，只保留阅读进度条。
+    const reduce = true;
     const INK_R = ".bn-k,.bn-h2,.bn-p,.bn-track,.bn-grid,.bn-detail,.bn-tk,.bn-th,.bn-tp,.bn-win,.bn-smk,.bn-smh,.bn-smp,.bn-svg,.bn-fk,.bn-fh,.bn-aur,.bn-shk,.bn-shh,.bn-shp,.bn-shelf,.bn-ch2,.bn-cp,.bn-os,.bn-cb,.bn-cm .cm-k,.bn-cm .cm-h,.bn-cm .cm-p,.bn-cm .cm-badges,.bn-cm .cm-chart,.bn-cm .cm-a,.bn-hm .hm-k,.bn-hm .hm-h,.bn-hm .hm-p,.bn-hm .hm-col,.bn-hm .hm-sub,.bn-hm .hm-flow,.bn-hm .hm-main,.bn-hm .hm-past,.bn-hm .hm-links,.bn-hm .hm-wc,.bn-hm .hm-mxh,.bn-hm .hm-mxp,.bn-hm .hm-grp";
     const PAPER_R = ".xz-hk,.xz-hh,.xz-hp,.xz-roll,.xz-dk,.xz-dh,.xz-dp,.xz-grid,.xz-note,.xz-wk,.xz-wh,.xz-wp,.xz-svg,.xz-fk,.xz-fh,.xz-card,.xz-shk,.xz-shh,.xz-shp,.xz-shelf,.xz-ck,.xz-cp,.xz-os,.xz-go,.xz-small,.xz-cm .cm-k,.xz-cm .cm-h,.xz-cm .cm-p,.xz-cm .cm-badges,.xz-cm .cm-chart,.xz-cm .cm-a,.xz-hm .hm-k,.xz-hm .hm-h,.xz-hm .hm-p,.xz-hm .hm-col,.xz-hm .hm-sub,.xz-hm .hm-flow,.xz-hm .hm-main,.xz-hm .hm-past,.xz-hm .hm-links,.xz-hm .hm-wc,.xz-hm .hm-mxh,.xz-hm .hm-mxp,.xz-hm .hm-grp";
     const DECODE = ".bn-k,.bn-h2,.bn-tk,.bn-th,.bn-smk,.bn-smh,.bn-fk,.bn-fh,.bn-ch2,.bn-cm .cm-k,.bn-cm .cm-h,.bn-hm .hm-k,.bn-hm .hm-h";
