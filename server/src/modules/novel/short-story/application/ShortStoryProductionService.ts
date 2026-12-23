@@ -350,8 +350,8 @@ export class ShortStoryProductionService {
           previousContentTail = generated.output.content.slice(-1800);
         }
       } catch (error) {
-        await prisma.shortStorySegment.update({
-          where: { id: row.id },
+        await prisma.shortStorySegment.updateMany({
+          where: { id: row.id, status: "generating", userEditedAt: null },
           data: { status: "failed" },
         });
         throw error;
