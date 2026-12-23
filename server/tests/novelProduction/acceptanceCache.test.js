@@ -105,12 +105,13 @@ test("legacy cache schema is ignored without deleting historical rows", async ()
 });
 
 test("cache identity renders effective context, overrides and model without volatile package metadata", async () => {
-  const state = { context: "original", slot: "default", template: "official", model: "model-a", version: "v1" };
+  const state = { context: "original", slot: "default", template: "official", model: "model-a", version: "v1", maxTokens: 16384 };
+  let resolvedOptions;
   const asset = { id: "acceptance", get version() { return state.version; }, slots: [{}], taskType: "review" };
   const { buildAcceptanceCacheIdentity } = loadRuntimeSource("acceptance/cacheIdentity.ts", {
     "./styleReview": require("../../dist/services/novel/runtime/acceptance/styleReview"),
     "node:crypto": crypto,
-    "../../../../llm/factory": { resolveLLMClientOptions: async () => ({ provider: "p", model: state.model, apiKey: "secret", baseURL: "local" }) },
+    "../../../../llm/factory": { resolveLLMClientOptions: async (_provider, options) => { resolvedOptions = options; return { provider: "p", model: state.model, maxTokens: state.maxTokens, apiKey: "secret", baseURL: "local" }; } },
     "../../../../prompting/execution": { prepareEffectivePromptExecution: async ({ promptInput, contextBlocks }) => ({ messages: [
       { getType: () => "human", content: JSON.stringify({ promptInput, contextBlocks, slot: state.slot }) },
       { getType: () => "system", content: state.template },
@@ -122,9 +123,14 @@ test("cache identity renders effective context, overrides and model without vola
   });
   const input = { novelId: "n", chapterId: "c", novelTitle: "N", chapterTitle: "C", chapterOrder: 1, content: "draft", contextPackage: { generatedAt: "old" } };
   const original = await buildAcceptanceCacheIdentity(input);
+  assert.equal(resolvedOptions.automaticMaxTokens, require('../../dist/prompting/prompts/novel/chapterAcceptance.prompts').resolveChapterAcceptanceOutputTokens(input));
+  assert.equal(Object.hasOwn(resolvedOptions, 'maxTokens'), false);
+  state.maxTokens = 32768;
+  assert.notEqual(await buildAcceptanceCacheIdentity(input), original, 'resolved route output limit is part of cache identity');
+  state.maxTokens = 16384;
   assert.match(original, /^[a-f0-9]{64}$/);
   assert.equal(await buildAcceptanceCacheIdentity({ ...input, contextPackage: { generatedAt: "new" } }), original);
-  for (const key of Object.keys(state)) {
+  for (const key of ['context', 'slot', 'template', 'model', 'version']) {
     const previous = state[key]; state[key] = "changed";
     assert.notEqual(await buildAcceptanceCacheIdentity(input), original, key);
     state[key] = previous;

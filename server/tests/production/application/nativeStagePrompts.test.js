@@ -50,3 +50,24 @@ test('non-model preparation descriptors fence execution without inventing physic
  assert.equal(call.callsModel,false);assert.equal(await f.stages.scoped(f.run,{...call,requestKey:'request-1'},async()=>'ready'),'ready');
  assert.equal(f.state.reservations,0);assert.ok(f.state.fences>=2);
 });
+
+test('withKernelTaskOutputStages clamps resumed stage output allowance to frozen profile even when legacyStructuredThinking is false',async()=>{
+ const {withKernelTaskOutputStages}=require('../../../dist/app/director/productionKernel/modelPolicy/outputBudgets');
+ const {resolveScopedTaskOutputTokens}=require('../../../dist/platform/llm/execution');
+ const stages=withKernelTaskOutputStages(
+  {
+   accept:{describe:async()=>resolveScopedTaskOutputTokens('openai','gpt-test','review',32768)},
+   verify:{describe:async()=>resolveScopedTaskOutputTokens('openai','gpt-test','review',32768)},
+   repair:{describe:async()=>resolveScopedTaskOutputTokens('openai','gpt-test','repair',32768)},
+  },
+  [
+   {provider:'openai',model:'gpt-test',taskType:'review',maxTokens:32768},
+   {provider:'openai',model:'gpt-test',taskType:'repair',maxTokens:32768},
+  ],
+  false,
+ );
+ const legacyRun={snapshots:{profile:{outputBudgets:{draft:6000,accept:4096,repair:4200,verify:6144}}}};
+ assert.equal(await stages.accept.describe(legacyRun),4096);
+ assert.equal(await stages.verify.describe(legacyRun),6144);
+ assert.equal(await stages.repair.describe(legacyRun),4200);
+});

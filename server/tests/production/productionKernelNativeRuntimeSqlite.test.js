@@ -83,7 +83,13 @@ test('resume retains a previously saved output profile instead of adopting new d
  };
  const resumed=await f.api.createNativeKernelRuntime(f.db,f.context,{modelSources:f.sources});
  assert.deepEqual(resumed.request(unit).profile.outputBudgets,saved.profile.outputBudgets);
- const after=await resumed.ports(unit).store.loadOrCreate(resumed.request(unit));
- assert.equal(after.id,before.id);assert.deepEqual(after.snapshots,before.snapshots);
- await resumed.ports(unit).fence(after,'loaded');
+  const after=await resumed.ports(unit).store.loadOrCreate(resumed.request(unit));
+  assert.equal(after.id,before.id);assert.deepEqual(after.snapshots,before.snapshots);
+  const {withKernelTaskOutputStages}=require('../../dist/app/director/productionKernel/modelPolicy/outputBudgets');
+  const {resolveScopedTaskOutputTokens}=require('../../dist/platform/llm/execution');
+  const stage=withKernelTaskOutputStages({accept:{describe:async()=>resolveScopedTaskOutputTokens('test','test','review',16384)}},
+    [{provider:'test',model:'test',taskType:'review',maxTokens:16384}]);
+  const budgets=await stage.accept.describe({...after,snapshots:{...after.snapshots,profile:saved.profile}});
+  assert.ok(budgets<=4096,`resumed acceptance allowance was ${budgets}`);
+  await resumed.ports(unit).fence(after,'loaded');
 });
