@@ -87,6 +87,7 @@ export class ShortStoryStudioService {
     const legacyRevision = Boolean(task && !job && isLegacyRevision(task, intentRow?.source));
     const recoveryAction = task?.checkpointType === "replan_required" ? "preview_replan"
       : (job?.status === "conflict" || (legacyRevision && task?.status !== "succeeded")) ? "preview_revision"
+      : task?.status === "waiting_approval" && task.checkpointType === "step_review_required" && !job && !legacyRevision ? "retry_generation"
       : task?.status === "failed" || task?.status === "cancelled" ? (job ? "retry_revision" : "retry_generation")
       : null;
     return {
@@ -171,7 +172,8 @@ export class ShortStoryStudioService {
     }
     const active = await prisma.novelIntentVersion.findFirst({ where: { workflowTaskId: task.id, status: "active" }, orderBy: { version: "desc" } });
     if (isLegacyRevision(task, active?.source)) throw new AppError("请重新预览并确认修改，已保存的正文和快照会保留。", 409, { uiMessage: { key: "serviceErrors:previewAndConfirmTheEditsAgainSavedTextAndSnapshots" } });
-    if (task.status !== "failed" && task.status !== "cancelled") {
+    const canResumeReview = task.status === "waiting_approval" && task.checkpointType === "step_review_required";
+    if (task.status !== "failed" && task.status !== "cancelled" && !canResumeReview) {
       throw new AppError("当前生成任务不需要重试。", 409, { uiMessage: { key: "serviceErrors:thisGenerationTaskDoesntNeedARetry" } });
     }
     await prisma.novelWorkflowTask.updateMany({

@@ -525,7 +525,8 @@ export class ShortStoryProductionService {
     } catch (error) {
       if (!(error instanceof ShortStoryAuditBudgetError) || expressionOnly) throw error;
       await this.workflowService.recordCheckpoint(context.task.id, {
-        stage: "short_story_review", checkpointType: "step_review_required", checkpointSummary: error.message,
+        stage: "short_story_review", checkpointType: "step_review_required",
+        checkpointSummary: `${error.message} 请配置 PRODUCTION_KERNEL_MODEL_WINDOWS，或换用上下文更大的模型后点击“继续生成”。`,
         itemLabel: "请检查模型的上下文范围", progress: 0.9,
       });
       return null;
