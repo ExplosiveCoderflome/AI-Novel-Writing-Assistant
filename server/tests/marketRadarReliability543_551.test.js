@@ -657,34 +657,52 @@ test("#545 boundary: concurrent retryBriefFoundation deduplicates LLM calls and 
     assert.equal(r1.productionFoundation?.genre.id, genre.id);
     assert.equal(r2.productionFoundation?.genre.id, genre.id);
 
-    // 2. Cross-instance race: Instance 1 succeeds first, Instance 2 fails later -> resolved foundation MUST remain intact
-    await createPendingBrief("brief-545-cross-race");
-    let callIndex = 0;
-    let releaseLateFailure;
-    const lateFailureGate = new Promise((resolve) => { releaseLateFailure = resolve; });
-    novelCreateResourceRecommendationService.resolveRequired = async () => {
-      const idx = ++callIndex;
-      if (idx === 1) {
-        return makeFoundation();
-      }
-      await lateFailureGate;
-      throw new Error("迟到的推荐失败");
-    };
+    // Different service instances cannot rely on sharing an in-memory promise.
     const inst1 = new MarketRadarService();
     const inst2 = new MarketRadarService();
-    const p1 = inst1.retryBriefFoundation("brief-545-cross-race");
-    const p2 = inst2.retryBriefFoundation("brief-545-cross-race");
-    const okResult = await p1;
-    assert.equal(okResult.foundationStatus, "resolved");
-    assert.equal(okResult.productionFoundation?.genre.id, genre.id);
+    await createPendingBrief("brief-545-cross-race");
+    singleFlightCalls = 0;
+    const results = await Promise.all([inst1, inst2].map(service => service.retryBriefFoundation("brief-545-cross-race")));
+    assert.equal(singleFlightCalls, 1);
+    assert.ok(results.every(result => result.productionFoundation?.genre.id === genre.id));
 
-    // Now release the late failure on instance 2
-    releaseLateFailure();
-    const lateResult = await p2;
-    assert.equal(lateResult.foundationStatus, "resolved");
-    assert.equal(lateResult.productionFoundation?.genre.id, genre.id);
+    // Concurrent failure is shared. A subsequent explicit retry can claim the same brief.
+    const failedId = "brief-545-failed-shared";
+    await createPendingBrief(failedId);
+    let failedCalls = 0;
+    novelCreateResourceRecommendationService.resolveRequired = async () => {
+      failedCalls += 1;
+      await new Promise(resolve => setTimeout(resolve, 40));
+      throw new Error("上次失败");
+    };
+    const failures = await Promise.allSettled([inst1, inst2].map(service => service.retryBriefFoundation(failedId)));
+    assert.equal(failedCalls, 1);
+    assert.ok(failures.every(item => item.status === "rejected" && item.reason.message.includes("上次失败")));
+    novelCreateResourceRecommendationService.resolveRequired = async () => makeFoundation();
+    assert.equal((await inst2.retryBriefFoundation(failedId)).foundationStatus, "resolved");
 
-    const dbRow = await inst1.getBrief("brief-545-cross-race");
+    // A recovered owner finishes before a stale worker returns an error.
+    const staleId = "brief-545-expired";
+    await createPendingBrief(staleId);
+    let calls = 0;
+    novelCreateResourceRecommendationService.resolveRequired = async () => {
+      if (++calls > 1) return makeFoundation();
+      const row = await prisma.marketCreativeBrief.findUniqueOrThrow({ where: { id: staleId } });
+      const selection = JSON.parse(row.selectedSignalsJson);
+      selection.foundationLease.expiresAt = Date.now() - 1;
+      await prisma.marketCreativeBrief.update({
+        where: { id: staleId },
+        data: { selectedSignalsJson: JSON.stringify(selection) },
+      });
+      assert.equal((await inst2.getBrief(staleId)).foundationStatus, "failed");
+      const recovered = await inst2.retryBriefFoundation(staleId);
+      assert.equal(recovered.foundationStatus, "resolved");
+      throw new Error("迟到的推荐失败");
+    };
+    const late = await inst1.retryBriefFoundation(staleId);
+    assert.equal(calls, 2);
+    assert.equal(late.foundationStatus, "resolved");
+    const dbRow = await inst1.getBrief(staleId);
     assert.equal(dbRow?.foundationStatus, "resolved");
     assert.equal(dbRow?.productionFoundation?.genre.id, genre.id);
     assert.equal(dbRow?.foundationWarning, null);
@@ -887,4 +905,40 @@ test("#551 boundary: concurrent force scans create only one run and active scans
   } finally {
     global.setImmediate = oldImmediate;
   }
+});
+
+test("#551: match the full platform set before limiting history, and coordinate force across instances", async () => {
+  const { MarketRadarService } = require("../dist/modules/marketRadar/application/MarketRadarService");
+  const left = new MarketRadarService();
+  const right = new MarketRadarService();
+  let scheduled = 0;
+  left.collectRankings = right.collectRankings = async () => { scheduled += 1; };
+  const requested = ["fanqie", "qidian", "jinjiang"];
+  const saved = JSON.stringify(["jinjiang", "fanqie", "qidian"]);
+  const now = Date.now();
+  const id = "scan-551-match";
+  await prisma.marketScanRun.create({
+    data: { id, requestedPlatformsJson: saved, status: "ready", progress: 1, createdAt: new Date(now - 300000) },
+  });
+  await prisma.marketScanRun.createMany({
+    data: Array.from({ length: 21 }, (_, index) => ({
+      id: "scan-551-other-" + index, requestedPlatformsJson: '["fanqie"]',
+      status: "running", createdAt: new Date(now - index * 1000),
+    })),
+  });
+  const snapshot = await left.startScan(requested);
+  assert.equal(snapshot.id, id);
+  assert.equal(snapshot.reused, true);
+  await prisma.marketScanRun.update({ where: { id }, data: { status: "analyzing" } });
+  assert.equal((await right.startScan(requested, { force: true })).id, id);
+  await prisma.marketScanRun.update({ where: { id }, data: { status: "failed" } });
+  const [a, b] = await Promise.all([
+    left.startScan(requested, { force: true }),
+    right.startScan([...requested].reverse(), { force: true }),
+  ]);
+  assert.notEqual(a.id, id);
+  assert.equal(a.id, b.id);
+  assert.notEqual(a.reused, b.reused);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(scheduled, 1);
 });

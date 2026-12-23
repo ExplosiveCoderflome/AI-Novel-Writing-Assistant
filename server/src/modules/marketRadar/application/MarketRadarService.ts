@@ -1,3 +1,4 @@
+import type { MarketCreativeBrief as BriefRow } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import type {
   CreateMarketCreativeBriefRequest,
@@ -37,11 +38,11 @@ import { novelCreateResourceRecommendationService } from "../../../services/nove
 import { StoryModeService, type StoryModeTreeNode } from "../../../services/storyMode/StoryModeService";
 import {
   collectMarketSource,
-  hasPrivateUseCharacters,
   MARKET_RADAR_SOURCES,
 } from "../infrastructure/marketRadarSources";
+import { resolveBriefFoundation } from "./briefFoundationLease";
+import { claimMarketScan } from "./claimMarketScan";
 
-const REFRESH_GUARD_MS = 30 * 60 * 1000;
 const FRESH_REPORT_MS = 24 * 60 * 60 * 1000;
 
 interface MarketFoundationCatalogOption {
@@ -62,6 +63,7 @@ interface StoredMarketBriefSelection {
   productionFoundation?: NovelCreateResourceRecommendation | null;
   foundationStatus?: "resolved" | "pending" | "failed";
   foundationWarning?: string | null;
+  foundationLease?: { token: string; expiresAt: number };
 }
 
 class MarketRadarAnalysisStageError extends Error {
@@ -139,11 +141,6 @@ function normalizePlatforms(platforms?: MarketRadarPlatform[]): MarketRadarPlatf
     MARKET_RADAR_PLATFORMS.includes(platform) && list.indexOf(platform) === index
   ));
   return requested?.length ? requested : [...MARKET_RADAR_PLATFORMS];
-}
-
-function samePlatforms(left: string, right: MarketRadarPlatform[]): boolean {
-  const saved = parseJson<MarketRadarPlatform[]>(left, []).sort();
-  return JSON.stringify(saved) === JSON.stringify([...right].sort());
 }
 
 function toRankingItem(row: {
@@ -293,7 +290,11 @@ export function parseStoredMarketBriefSelection(value: string): StoredMarketBrie
       signals: Array.isArray(parsed.signals) ? parsed.signals : [],
       creativeSeed: parsed.creativeSeed ?? null,
       productionFoundation: parsed.productionFoundation ?? null,
-      ...(parsed.foundationStatus ? { foundationStatus: parsed.foundationStatus } : {}),
+      ...(parsed.foundationStatus ? {
+        foundationStatus: parsed.foundationStatus === "pending" && parsed.foundationLease && parsed.foundationLease.expiresAt <= Date.now()
+          ? "failed"
+          : parsed.foundationStatus,
+      } : {}),
       ...(parsed.foundationWarning !== undefined ? { foundationWarning: parsed.foundationWarning } : {}),
     };
 }
@@ -504,7 +505,7 @@ export class MarketRadarService {
 
   private readonly activeAnalysisAttempts = new Map<string, { token: string; controller: AbortController }>();
 
-  private readonly pendingBriefFoundation = new Map<string, Promise<{ brief: MarketCreativeBrief; errorMessage: string | null }>>();
+  private readonly pendingBriefFoundation = new Map<string, Promise<MarketCreativeBrief>>();
 
   listSources() {
     return MARKET_RADAR_SOURCES;
@@ -541,52 +542,20 @@ export class MarketRadarService {
     const requestedPlatforms = normalizePlatforms(platforms);
     const platformKey = [...requestedPlatforms].sort().join(",");
     return this.enqueueStartScan(platformKey, async () => {
-      // Layer 1: Active-run dedupe without 30-minute cutoff (always reuse in-progress scans/analyses)
-      const activeRuns = await prisma.marketScanRun.findMany({
-        where: { status: { in: ["queued", "running", "analyzing"] } },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 20,
-      });
-      const activeSamePlatform = activeRuns.find((item) => samePlatforms(item.requestedPlatformsJson, requestedPlatforms));
-      if (activeSamePlatform) {
-        const active = await this.getScan(activeSamePlatform.id);
-        if (active) return { ...active, reused: true };
+      const run = await claimMarketScan(requestedPlatforms, options.force === true);
+      if (!run.reused) {
+        setImmediate(() => void this.collectRankings(run.id).catch(async (error) => {
+          const message = error instanceof Error ? error.message : "扫榜失败";
+          console.error("[market-radar] scan failed", error);
+          await prisma.marketScanRun.updateMany({
+            where: { id: run.id, status: { in: ["queued", "running"] } },
+            data: { status: "failed", progress: 1, lastError: message, finishedAt: new Date() },
+          });
+        }));
       }
-
-      // Layer 2: 30-minute completed-snapshot reuse (checks latest run including failed/interrupted)
-      if (!options.force) {
-        const recentRuns = await prisma.marketScanRun.findMany({
-          where: { createdAt: { gte: new Date(Date.now() - REFRESH_GUARD_MS) } },
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          take: 20,
-          include: { snapshots: { include: { items: true } } },
-        });
-        const latestSamePlatform = recentRuns.find((item) => samePlatforms(item.requestedPlatformsJson, requestedPlatforms));
-        if (latestSamePlatform) {
-          const isReusableCompletedStatus = ["ready", "succeeded", "partial"].includes(latestSamePlatform.status);
-          const hasObfuscatedFanqieData = latestSamePlatform.snapshots.some((snapshot) => snapshot.platform === "fanqie"
-            && snapshot.items.some((item) => hasPrivateUseCharacters(item.title) || hasPrivateUseCharacters(item.author)));
-          const hasLegacyCompletedProgress = isReusableCompletedStatus && latestSamePlatform.progress < 1;
-          if (isReusableCompletedStatus && !hasObfuscatedFanqieData && !hasLegacyCompletedProgress) {
-            const reused = await this.getScan(latestSamePlatform.id);
-            if (reused) return { ...reused, reused: true };
-          }
-        }
-      }
-
-      const run = await prisma.marketScanRun.create({
-        data: { requestedPlatformsJson: JSON.stringify(requestedPlatforms) },
-      });
-      setImmediate(() => void this.collectRankings(run.id).catch(async (error) => {
-        const message = error instanceof Error ? error.message : "扫榜失败";
-        console.error("[market-radar] scan failed", error);
-        await prisma.marketScanRun.updateMany({
-          where: { id: run.id, status: { in: ["queued", "running"] } },
-          data: { status: "failed", progress: 1, lastError: message, finishedAt: new Date() },
-        });
-      }));
-      const created = await this.getScan(run.id);
-      return { ...(created as MarketScanRun), reused: false };
+      const scan = await this.getScan(run.id);
+      if (!scan) throw new Error("扫榜任务不存在。");
+      return { ...scan, reused: run.reused };
     });
   }
 
@@ -754,8 +723,7 @@ export class MarketRadarService {
           promptBlock: runtimePromptBlock,
         },
       });
-      const outcome = await this.resolveBriefFoundationSingleFlight(savedRow.id, report);
-      return outcome.brief;
+      return this.resolveBriefFoundationSingleFlight(savedRow, report);
     });
   }
 
@@ -767,43 +735,22 @@ export class MarketRadarService {
       return this.serializeBrief(row);
     }
     const report = await this.getReport(row.reportId);
-    const outcome = await this.resolveBriefFoundationSingleFlight(row.id, report);
-    if (outcome.brief.productionFoundation) {
-      return outcome.brief;
-    }
-    throw new Error(`补全题材与推进推荐失败：${outcome.errorMessage || "题材与推进推荐暂未生成。"}`);
+    const brief = await this.resolveBriefFoundationSingleFlight(row, report);
+    if (brief.productionFoundation) return brief;
+    throw new Error(`补全题材与推进推荐失败：${brief.foundationWarning || "题材与推进推荐暂未生成。"}`);
   }
 
   private resolveBriefFoundationSingleFlight(
-    briefId: string,
+    row: BriefRow,
     report: MarketTrendReport | null,
-  ): Promise<{ brief: MarketCreativeBrief; errorMessage: string | null }> {
-    const existing = this.pendingBriefFoundation.get(briefId);
-    if (existing) {
-      return existing;
-    }
-    const task = this.executeBriefFoundationResolution(briefId, report).finally(() => {
-      if (this.pendingBriefFoundation.get(briefId) === task) {
-        this.pendingBriefFoundation.delete(briefId);
-      }
-    });
-    this.pendingBriefFoundation.set(briefId, task);
-    return task;
-  }
+  ): Promise<MarketCreativeBrief> {
+    const existing = this.pendingBriefFoundation.get(row.id);
+    if (existing) return existing;
 
-  private async executeBriefFoundationResolution(
-    briefId: string,
-    report: MarketTrendReport | null,
-  ): Promise<{ brief: MarketCreativeBrief; errorMessage: string | null }> {
-    const row = await prisma.marketCreativeBrief.findUnique({ where: { id: briefId } });
-    if (!row) throw new Error("市场创作简报不存在。");
-    const selection = parseStoredMarketBriefSelection(row.selectedSignalsJson);
-    if (selection.productionFoundation) {
-      return { brief: this.serializeBrief(row), errorMessage: null };
-    }
     const scanRunId = report?.scanRunId ?? null;
-    return runWithLlmUsageTracking({ marketScanRunId: scanRunId, stage: "market_radar" }, async () => {
-      try {
+    const task = resolveBriefFoundation(row, () =>
+      runWithLlmUsageTracking({ marketScanRunId: scanRunId, stage: "market_radar" }, async () => {
+        const selection = parseStoredMarketBriefSelection(row.selectedSignalsJson);
         const foundation = await novelCreateResourceRecommendationService.resolveRequired({
           marketBriefPrompt: row.promptBlock,
           genreId: report?.productionFoundationSync?.genre?.id,
@@ -818,57 +765,13 @@ export class MarketRadarService {
           itemKey: "brief_resource_recommendation",
           entrypoint: "market_radar",
         });
-        const productionFoundation = markMarketRecommended(foundation.recommendation);
-        const persisted = await this.persistBriefFoundationMonotonic(briefId, {
-          productionFoundation,
-          foundationStatus: "resolved",
-          foundationWarning: null,
-        });
-        return { brief: this.serializeBrief(persisted), errorMessage: null };
-      } catch (error) {
-        const warning = error instanceof Error ? error.message : "题材与推进推荐暂未生成。";
-        console.error("[market-radar] brief resource recommendation failed", {
-          briefId,
-          reportId: row.reportId,
-          scanRunId,
-          message: warning,
-        });
-        const persisted = await this.persistBriefFoundationMonotonic(briefId, {
-          productionFoundation: null,
-          foundationStatus: "failed",
-          foundationWarning: warning,
-        });
-        const serialized = this.serializeBrief(persisted);
-        return {
-          brief: serialized,
-          errorMessage: serialized.productionFoundation ? null : warning,
-        };
-      }
+        return markMarketRecommended(foundation.recommendation);
+      }),
+    ).then(saved => this.serializeBrief(saved)).finally(() => {
+      this.pendingBriefFoundation.delete(row.id);
     });
-  }
-
-  private async persistBriefFoundationMonotonic(
-    briefId: string,
-    patch: Pick<StoredMarketBriefSelection, "productionFoundation" | "foundationStatus" | "foundationWarning">,
-  ) {
-    return prisma.$transaction(async (tx) => {
-      const latest = await tx.marketCreativeBrief.findUnique({ where: { id: briefId } });
-      if (!latest) throw new Error("市场创作简报不存在。");
-      const latestSelection = parseStoredMarketBriefSelection(latest.selectedSignalsJson);
-      // Monotonic terminal invariant: once productionFoundation is resolved, never overwrite it with null/failed.
-      if (latestSelection.productionFoundation) {
-        return latest;
-      }
-      return tx.marketCreativeBrief.update({
-        where: { id: briefId },
-        data: {
-          selectedSignalsJson: JSON.stringify({
-            ...latestSelection,
-            ...patch,
-          } satisfies StoredMarketBriefSelection),
-        },
-      });
-    });
+    this.pendingBriefFoundation.set(row.id, task);
+    return task;
   }
 
   async getBrief(id: string): Promise<MarketCreativeBrief | null> {
