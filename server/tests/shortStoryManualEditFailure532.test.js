@@ -99,7 +99,12 @@ function harness(generate) {
       if (id === "./shortStoryAuditPolicy") return require("../dist/modules/novel/short-story/application/shortStoryAuditPolicy");
       if (id.endsWith("/middleware/errorHandler")) return { AppError };
       if (id.endsWith("/core/promptRunner")) return { runStructuredPrompt: async (input) => {
-        calls.push({ asset: input.asset.id, order: input.promptInput.segment?.order });
+        calls.push({
+          asset: input.asset.id,
+          order: input.promptInput.segment?.order,
+          previousContentTail: input.promptInput.previousContentTail,
+          previousContinuity: input.promptInput.previousContinuity,
+        });
         return { output: await generate(input) };
       } };
       if (id.endsWith("/shortStory/shortStory.prompts")) return assets;
@@ -213,4 +218,41 @@ test("an unedited generating segment is marked failed after a writer error", asy
   const rows = await rowsFor(f.novel.id);
   assert.equal(rows[0].status, "failed");
   assert.equal(rows[0].userEditedAt, null);
+});
+
+test("#532 when manual save intercepts a succeeding writer on segment 2, segment 3 receives the author-saved segment 2 prose", async () => {
+  const f = await fixture();
+  await prisma.shortStorySegment.update({
+    where: { id: f.saved.segments[0].id },
+    data: { status: "completed", content: "第一段已完成正文", qualityResultJson: JSON.stringify({ continuitySummary: "第一段摘要：旧线索。" }) },
+  });
+  let savedDuringSeg2 = false;
+  const h = harness(async (input) => {
+    if (input.asset.id === "shortStorySegmentWritePrompt" && input.promptInput.segment.order === 2 && !savedDuringSeg2) {
+      savedDuringSeg2 = true;
+      await h.studio.updateSegment(f.novel.id, f.saved.segments[1].id, {
+        expectedVersion: f.saved.segments[1].version,
+        content: "作者在第二段生成中保存的新正文",
+      });
+      return { content: "后台生成的旧第二段", continuitySummary: "后台旧第二段摘要内容。" };
+    }
+    if (input.asset.id === "shortStoryFullAuditPrompt") {
+      return { decision: "accepted", summary: "完成", issues: [] };
+    }
+    return { content: "第三段续写正文", continuitySummary: "第三段完整摘要内容。" };
+  });
+  await h.studio.retryProduction(f.novel.id);
+  await h.production.run(f.task.id);
+
+  const rows = await rowsFor(f.novel.id);
+  assert.deepEqual(rows.map((row) => row.content), [
+    "第一段已完成正文",
+    "作者在第二段生成中保存的新正文",
+    "第三段续写正文",
+  ]);
+  const seg3Call = h.calls.find((call) => call.asset === "shortStorySegmentWritePrompt" && call.order === 3);
+  assert.ok(seg3Call, "segment 3 should be generated");
+  assert.equal(seg3Call.previousContentTail, "作者在第二段生成中保存的新正文");
+  assert.equal(seg3Call.previousContinuity, "", "stale segment 1 continuity must not leak across manually saved segment 2");
+  assert.equal((await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } })).status, "succeeded");
 });

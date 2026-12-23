@@ -309,3 +309,108 @@ test("#529 startup recovery paginates beyond 20 confirmations and 20 queued task
   assert.equal(scheduled.includes(pausedTask.id), false);
   assert.equal(scheduled.includes(cancelledTask.id), false);
 });
+
+test("#529 stale confirmation request resuming after lease expiry is fenced and cannot create a second novel or overwrite confirmation", async () => {
+  const task = await fixture();
+  const studio = service({ claimLeaseMs: 60 });
+  const production = require("../dist/modules/novel/short-story/application/ShortStoryProductionService").shortStoryProductionService;
+  const originalSchedule = production.schedule;
+  production.schedule = () => {};
+  const { writingPlatformProfileService } = require("../dist/modules/novel/writing-platform");
+  const original = writingPlatformProfileService.snapshot;
+
+  let releaseStaleA;
+  let staleAEntered;
+  const staleAEnteredPromise = new Promise((resolve) => { staleAEntered = resolve; });
+  const staleAGate = new Promise((resolve) => { releaseStaleA = resolve; });
+  let callIndex = 0;
+  writingPlatformProfileService.snapshot = async () => {
+    const current = ++callIndex;
+    if (current === 1) {
+      staleAEntered();
+      await staleAGate;
+    }
+    return { profileVersion: 1 };
+  };
+
+  try {
+    const beforeCount = await prisma.novel.count({ where: { narrativeForm: "short_story" } });
+    // 1. Request A claims and blocks inside snapshot
+    const promiseA = studio.confirm(task.id, request("stale-fence-key"));
+    await staleAEnteredPromise;
+
+    // 2. Wait until A's lease expires, then Request B reclaims and succeeds
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const resultB = await studio.confirm(task.id, request("stale-fence-key"));
+
+    // 3. Unblock stale Request A; it must be fenced before creating a second novel
+    releaseStaleA();
+    await assert.rejects(promiseA, (error) => error.statusCode === 409);
+
+    const afterCount = await prisma.novel.count({ where: { narrativeForm: "short_story" } });
+    assert.equal(afterCount - beforeCount, 1, "expired request A must never create a second novel");
+    const savedTask = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: task.id } });
+    const savedConfirmation = await prisma.creationStudioConfirmation.findUniqueOrThrow({ where: { workflowTaskId: task.id } });
+    assert.equal(savedTask.novelId, resultB.novelId);
+    assert.equal(savedConfirmation.novelId, resultB.novelId);
+    assert.equal(savedConfirmation.status, "confirmed");
+    assert.equal(savedConfirmation.leaseToken, null);
+  } finally {
+    writingPlatformProfileService.snapshot = original;
+    production.schedule = originalSchedule;
+  }
+});
+
+test("#529 stale confirmation request failing after B reclaims cannot mark B's live claim failed", async () => {
+  const task = await fixture();
+  const studio = service({ claimLeaseMs: 60 });
+  const production = require("../dist/modules/novel/short-story/application/ShortStoryProductionService").shortStoryProductionService;
+  const originalSchedule = production.schedule;
+  production.schedule = () => {};
+  const { writingPlatformProfileService } = require("../dist/modules/novel/writing-platform");
+  const original = writingPlatformProfileService.snapshot;
+
+  let failA;
+  let aEntered;
+  let bEntered;
+  let releaseB;
+  const aEnteredPromise = new Promise((resolve) => { aEntered = resolve; });
+  const bEnteredPromise = new Promise((resolve) => { bEntered = resolve; });
+  const aGate = new Promise((_resolve, reject) => { failA = reject; });
+  const bGate = new Promise((resolve) => { releaseB = resolve; });
+  let callIndex = 0;
+  writingPlatformProfileService.snapshot = async () => {
+    const current = ++callIndex;
+    if (current === 1) {
+      aEntered();
+      await aGate;
+    }
+    bEntered();
+    await bGate;
+    return { profileVersion: 1 };
+  };
+
+  try {
+    const promiseA = studio.confirm(task.id, request("stale-fail-key"));
+    await aEnteredPromise;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const promiseB = studio.confirm(task.id, request("stale-fail-key"));
+    await bEnteredPromise;
+
+    failA(new Error("stale A network timeout"));
+    await assert.rejects(promiseA, /stale A network timeout/);
+
+    const duringB = await prisma.creationStudioConfirmation.findUniqueOrThrow({ where: { workflowTaskId: task.id } });
+    assert.equal(duringB.status, "claimed", "stale A's catch must not flip B's active claim to failed");
+    assert.ok(duringB.leaseToken);
+
+    releaseB();
+    const resultB = await promiseB;
+    const finalConfirmation = await prisma.creationStudioConfirmation.findUniqueOrThrow({ where: { workflowTaskId: task.id } });
+    assert.equal(finalConfirmation.status, "confirmed");
+    assert.equal(finalConfirmation.novelId, resultB.novelId);
+  } finally {
+    writingPlatformProfileService.snapshot = original;
+    production.schedule = originalSchedule;
+  }
+});

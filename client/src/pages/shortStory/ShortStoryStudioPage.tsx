@@ -314,9 +314,10 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
                   : uiI18n.t("generationInterrupted", {ns: "shortStory"})}
               </div>
               <p className="mt-1 break-words text-muted-foreground">
-                {story.production.checkpointType === "step_review_required"
-                  ? uiI18n.t("reviewModelBudgetGuidance", {ns: "shortStory"})
-                  : (story.production.checkpointSummary ?? story.production.diagnostic?.message ?? story.production.error ?? uiI18n.t("continueFromTheSavedContent", {ns: "shortStory"}))}
+                {story.production.checkpointSummary
+                  ?? (story.production.checkpointType === "step_review_required"
+                    ? uiI18n.t("reviewModelBudgetGuidance", {ns: "shortStory"})
+                    : (story.production.diagnostic?.message ?? story.production.error ?? uiI18n.t("continueFromTheSavedContent", {ns: "shortStory"})))}
               </p>
               {story.production.recoveryAction === "preview_replan" ? (
                 <Button className="mt-3" size="sm" onClick={() => replanPreviewMutation.mutate()}

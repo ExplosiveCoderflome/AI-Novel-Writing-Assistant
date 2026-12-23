@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { countShortStoryWords } from "@ai-novel/shared/types/writingLanguageDefaults";
 import { referenceContract, parseShortStoryReference } from "../../creation-studio/reference";
@@ -64,6 +65,13 @@ type ShortStorySegmentRows = Awaited<ReturnType<typeof prisma.shortStorySegment.
 type WriteSegmentsResult =
   | { status: "completed"; segments: ShortStorySegmentRows }
   | { status: "waiting_lease"; resumeAt: number; segmentOrder: number };
+
+class ProductionLeaseLostError extends Error {
+  constructor() {
+    super("SHORT_STORY_SEGMENT_LEASE_LOST");
+    this.name = "ProductionLeaseLostError";
+  }
+}
 
 export class ShortStoryProductionService {
   private readonly running = new Set<string>();
@@ -203,7 +211,7 @@ export class ShortStoryProductionService {
                 select: {
                   segments: {
                     orderBy: { order: "asc" },
-                    select: { order: true, status: true, content: true, userEditedAt: true, updatedAt: true },
+                    select: { order: true, status: true, content: true, userEditedAt: true, updatedAt: true, leaseExpiresAt: true },
                   },
                 },
               },
@@ -225,7 +233,9 @@ export class ShortStoryProductionService {
           && !(segment.status === "failed" && segment.userEditedAt && segment.content.trim())
         ));
         if (firstUnfinished?.status === "generating" && !firstUnfinished.userEditedAt) {
-          const remainingMs = firstUnfinished.updatedAt.getTime() + this.segmentLeaseMs - now;
+          const leaseExpiryMs = firstUnfinished.leaseExpiresAt?.getTime()
+            ?? (firstUnfinished.updatedAt.getTime() + this.segmentLeaseMs);
+          const remainingMs = leaseExpiryMs - now;
           if (remainingMs > 0) {
             this.scheduleDelayed(task.id, remainingMs + SHORT_STORY_LEASE_WAIT_BUFFER_MS);
             continue;
@@ -278,11 +288,13 @@ export class ShortStoryProductionService {
       }
       await this.auditAndRepair(context, plan, writeResult.segments);
     } catch (error) {
+      if (error instanceof ProductionLeaseLostError) return;
       const task = await prisma.novelWorkflowTask.findUnique({ where: { id: taskId } });
-      if (!task?.shortStoryOperationId && task?.checkpointType !== "replan_required" && task?.status !== "cancelled" && !task?.cancelRequestedAt) {
+      if (task && !task.shortStoryOperationId && task.checkpointType !== "replan_required"
+        && (task.status === "queued" || task.status === "running") && !task.cancelRequestedAt) {
         const message = error instanceof Error ? error.message : "短篇生成未完成。";
         await this.workflowService.markTaskFailed(taskId, message, {
-          stage: this.resolveFailureStage(task?.currentItemKey),
+          stage: this.resolveFailureStage(task.currentItemKey),
           itemLabel: "生成暂时中断，可从当前位置继续",
         });
       }
@@ -422,14 +434,19 @@ export class ShortStoryProductionService {
       where: { id: plan.row.id },
       data: { status: "writing" },
     });
+    const now = new Date();
+    const legacyCutoff = new Date(now.getTime() - this.segmentLeaseMs);
     await prisma.shortStorySegment.updateMany({
       where: {
         planId: plan.row.id,
         status: "generating",
         userEditedAt: null,
-        updatedAt: { lt: new Date(Date.now() - this.segmentLeaseMs) },
+        OR: [
+          { leaseExpiresAt: { lte: now } },
+          { leaseExpiresAt: null, updatedAt: { lt: legacyCutoff } },
+        ],
       },
-      data: { status: "failed" },
+      data: { status: "failed", leaseToken: null, leaseExpiresAt: null },
     });
     let previousContinuity = "";
     let previousContentTail = "";
@@ -442,7 +459,7 @@ export class ShortStoryProductionService {
       if (row.status === "failed" && row.userEditedAt && row.content.trim()) {
         await prisma.shortStorySegment.updateMany({
           where: { id: row.id, version: row.version, status: "failed", userEditedAt: { not: null } },
-          data: { status: "completed" },
+          data: { status: "completed", leaseToken: null, leaseExpiresAt: null },
         });
         previousContentTail = row.content.slice(-1800);
         previousContinuity = parseJson<{ continuitySummary?: string }>(row.qualityResultJson, {}).continuitySummary?.trim() ?? "";
@@ -454,9 +471,10 @@ export class ShortStoryProductionService {
         continue;
       }
       if (row.status === "generating" && !row.userEditedAt) {
+        const leaseExpiryMs = row.leaseExpiresAt?.getTime() ?? (row.updatedAt.getTime() + this.segmentLeaseMs);
         return {
           status: "waiting_lease",
-          resumeAt: row.updatedAt.getTime() + this.segmentLeaseMs + SHORT_STORY_LEASE_WAIT_BUFFER_MS,
+          resumeAt: leaseExpiryMs + SHORT_STORY_LEASE_WAIT_BUFFER_MS,
           segmentOrder: row.order,
         };
       }
@@ -464,6 +482,8 @@ export class ShortStoryProductionService {
       if (!segmentPlan) {
         throw new Error(`短篇计划缺少第 ${row.order} 个内部片段。`);
       }
+      const leaseToken = randomUUID();
+      const claimNow = new Date();
       const claimed = await prisma.shortStorySegment.updateMany({
         where: {
           id: row.id,
@@ -471,7 +491,12 @@ export class ShortStoryProductionService {
           userEditedAt: null,
           status: { in: ["pending", "failed"] },
         },
-        data: { status: "generating", updatedAt: new Date() },
+        data: {
+          status: "generating",
+          leaseToken,
+          leaseExpiresAt: new Date(claimNow.getTime() + this.segmentLeaseMs),
+          updatedAt: claimNow,
+        },
       });
       if (claimed.count === 0) {
         const latest = await prisma.shortStorySegment.findUnique({ where: { id: row.id } });
@@ -481,13 +506,14 @@ export class ShortStoryProductionService {
           continue;
         }
         if (latest?.status === "generating" && !latest.userEditedAt) {
+          const leaseExpiryMs = latest.leaseExpiresAt?.getTime() ?? (latest.updatedAt.getTime() + this.segmentLeaseMs);
           return {
             status: "waiting_lease",
-            resumeAt: latest.updatedAt.getTime() + this.segmentLeaseMs + SHORT_STORY_LEASE_WAIT_BUFFER_MS,
+            resumeAt: leaseExpiryMs + SHORT_STORY_LEASE_WAIT_BUFFER_MS,
             segmentOrder: row.order,
           };
         }
-        continue;
+        throw new ProductionLeaseLostError();
       }
       await this.workflowService.markTaskRunning(context.task.id, {
         stage: "short_story_draft",
@@ -496,15 +522,25 @@ export class ShortStoryProductionService {
         progress: 0.24 + (row.order - 1) / rows.length * 0.58,
       });
       const heartbeat = setInterval(() => {
-        const now = new Date();
+        const tick = new Date();
         void prisma.shortStorySegment.updateMany({
-          where: { id: row.id, version: row.version, status: "generating", userEditedAt: null },
-          data: { updatedAt: now },
+          where: {
+            id: row.id,
+            version: row.version,
+            status: "generating",
+            userEditedAt: null,
+            leaseToken,
+            leaseExpiresAt: { gt: tick },
+          },
+          data: {
+            leaseExpiresAt: new Date(tick.getTime() + this.segmentLeaseMs),
+            updatedAt: tick,
+          },
         }).then(async ({ count }) => {
           if (count > 0) {
             await prisma.novelWorkflowTask.updateMany({
               where: { id: context.task.id, status: "running", cancelRequestedAt: null },
-              data: { heartbeatAt: now },
+              data: { heartbeatAt: tick },
             });
           }
         }).catch((error) => console.error(`[short-story] segment heartbeat failed segmentId=${row.id}`, error));
@@ -543,12 +579,20 @@ export class ShortStoryProductionService {
           },
         });
         const saved = await prisma.shortStorySegment.updateMany({
-          where: { id: row.id, userEditedAt: null },
+          where: {
+            id: row.id,
+            version: row.version,
+            status: "generating",
+            userEditedAt: null,
+            leaseToken,
+          },
           data: {
             content: generated.output.content.trim(),
             status: "completed",
             version: { increment: 1 },
             generatedAt: new Date(),
+            leaseToken: null,
+            leaseExpiresAt: null,
             qualityResultJson: JSON.stringify({
               continuitySummary: generated.output.continuitySummary,
               wordCount: countWords(generated.output.content, context.writingLanguage),
@@ -558,12 +602,27 @@ export class ShortStoryProductionService {
         if (saved.count > 0) {
           previousContinuity = generated.output.continuitySummary;
           previousContentTail = generated.output.content.slice(-1800);
+        } else {
+          const latest = await prisma.shortStorySegment.findUnique({ where: { id: row.id } });
+          if (latest?.userEditedAt && latest.status === "completed" && latest.content.trim()) {
+            previousContentTail = latest.content.slice(-1800);
+            previousContinuity = parseJson<{ continuitySummary?: string }>(latest.qualityResultJson, {}).continuitySummary?.trim() ?? "";
+          } else {
+            throw new ProductionLeaseLostError();
+          }
         }
       } catch (error) {
-        await prisma.shortStorySegment.updateMany({
-          where: { id: row.id, status: "generating", userEditedAt: null },
-          data: { status: "failed" },
+        if (error instanceof ProductionLeaseLostError) throw error;
+        const marked = await prisma.shortStorySegment.updateMany({
+          where: { id: row.id, version: row.version, status: "generating", userEditedAt: null, leaseToken },
+          data: { status: "failed", leaseToken: null, leaseExpiresAt: null },
         });
+        if (marked.count === 0) {
+          const latest = await prisma.shortStorySegment.findUnique({ where: { id: row.id } });
+          if (!latest?.userEditedAt) {
+            throw new ProductionLeaseLostError();
+          }
+        }
         throw error;
       } finally {
         clearInterval(heartbeat);
@@ -762,9 +821,18 @@ export class ShortStoryProductionService {
         : runStructuredPrompt(request));
     } catch (error) {
       if (!(error instanceof ShortStoryAuditBudgetError) || expressionOnly) throw error;
-      const checkpointSummary = context.writingLanguage === "en"
-        ? "The current model cannot review the entire manuscript in one pass. Check the model's context and output settings under Models & Providers, or switch to a model with a larger context window, then click Continue generation."
-        : `${error.message} 请在“模型与厂商”中检查当前模型的上下文与输出设置，或换用上下文更大的模型后点击“继续生成”。`;
+      const isEnglish = context.writingLanguage === "en";
+      const checkpointSummary = error.reason === "context_budget_exceeded"
+        ? (isEnglish
+          ? "This manuscript exceeds what the current model can review in one pass. Switch to a model with a larger context window (or lower the route's max output limit) under Models & Providers, then click Continue generation."
+          : "这篇成稿超过当前模型一次能读完的范围。请在“模型与厂商”中换用上下文更大的模型（或适当调低审校路由的输出上限）后点击“继续生成”。")
+        : error.reason === "invalid_output_limit"
+          ? (isEnglish
+            ? "Full review requires a valid max output limit. Set a valid output token limit for the review route under Models & Providers, then click Continue generation."
+            : "全篇检查缺少有效的单次输出上限。请在“模型与厂商”中为审校路由设置有效的输出上限后点击“继续生成”。")
+          : (isEnglish
+            ? "The selected model does not have a registered context window size yet, so full review cannot run. Switch to a model with a registered context window or ask your maintainer to add this model's context capability, then click Continue generation."
+            : "当前所选模型尚未登记上下文窗口信息，暂无法执行全篇检查。请换用已登记上下文窗口的模型，或联系维护人员补齐模型能力信息后再点击“继续生成”。");
       await this.workflowService.recordCheckpoint(context.task.id, {
         stage: "short_story_review", checkpointType: "step_review_required", checkpointSummary,
         itemLabel: "请检查模型的上下文范围", progress: 0.9,

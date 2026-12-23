@@ -719,7 +719,8 @@ for (const repairReview of [false, true]) {
       const stuck = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
       assert.equal(stuck.status, "waiting_approval");
       assert.equal(stuck.checkpointType, "step_review_required");
-      assert.match(stuck.checkpointSummary, /模型与厂商/);
+      assert.match(stuck.checkpointSummary, /尚未登记上下文窗口信息/);
+      assert.doesNotMatch(stuck.checkpointSummary, /模型与厂商/);
       assert.doesNotMatch(stuck.checkpointSummary, /PRODUCTION_KERNEL_MODEL_WINDOWS/);
       const projection = await h.studio.getProjection(f.novel.id);
       assert.equal(projection.production.recoveryAction, "retry_generation");
@@ -742,26 +743,36 @@ for (const repairReview of [false, true]) {
   });
 }
 
-test("#531 English short story budget checkpoint records English author-friendly guidance without env vars", async () => {
+test("#531 V2 budget checkpoints distinguish unknown window, exceeded budget, and invalid output limit in zh-CN and en", async () => {
   const previous = process.env.SHORT_STORY_ON_V2;
   process.env.SHORT_STORY_ON_V2 = "true";
   try {
-    const f = await fixture({ status: "running", checkpointType: null, checkpointSummary: null });
-    await prisma.novelWorkflowTask.update({
-      where: { id: f.task.id },
-      data: { seedPayloadJson: JSON.stringify({ writingLanguage: "en" }) },
-    });
-    const h = harness((input) => {
-      if (input.asset.id === "shortStoryFullAuditPrompt") {
-        throw new h.policy.ShortStoryAuditBudgetError("当前模型的上下文大小尚未配置。");
-      }
-      return output(input);
-    });
-    await h.production.run(f.task.id);
-    const stuck = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
-    assert.equal(stuck.checkpointType, "step_review_required");
-    assert.match(stuck.checkpointSummary, /Models & Providers/);
-    assert.doesNotMatch(stuck.checkpointSummary, /PRODUCTION_KERNEL_MODEL_WINDOWS/);
+    const cases = [
+      { lang: "zh-CN", reason: "unknown_context_window", match: /尚未登记上下文窗口信息.*维护人员/, forbid: /模型与厂商|PRODUCTION_KERNEL_MODEL_WINDOWS/ },
+      { lang: "zh-CN", reason: "context_budget_exceeded", match: /模型与厂商.*换用上下文更大的模型/, forbid: /PRODUCTION_KERNEL_MODEL_WINDOWS/ },
+      { lang: "zh-CN", reason: "invalid_output_limit", match: /模型与厂商.*输出上限/, forbid: /PRODUCTION_KERNEL_MODEL_WINDOWS/ },
+      { lang: "en", reason: "unknown_context_window", match: /registered context window.*maintainer/i, forbid: /Models & Providers|PRODUCTION_KERNEL_MODEL_WINDOWS/ },
+      { lang: "en", reason: "context_budget_exceeded", match: /larger context window.*Models & Providers/i, forbid: /PRODUCTION_KERNEL_MODEL_WINDOWS/ },
+      { lang: "en", reason: "invalid_output_limit", match: /output.*Models & Providers/i, forbid: /PRODUCTION_KERNEL_MODEL_WINDOWS/ },
+    ];
+    for (const item of cases) {
+      const f = await fixture({ status: "running", checkpointType: null, checkpointSummary: null });
+      await prisma.novelWorkflowTask.update({
+        where: { id: f.task.id },
+        data: { seedPayloadJson: JSON.stringify({ writingLanguage: item.lang }) },
+      });
+      const h = harness((input) => {
+        if (input.asset.id === "shortStoryFullAuditPrompt") {
+          throw new h.policy.ShortStoryAuditBudgetError("budget error", item.reason);
+        }
+        return output(input);
+      });
+      await h.production.run(f.task.id);
+      const stuck = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+      assert.equal(stuck.checkpointType, "step_review_required");
+      assert.match(stuck.checkpointSummary, item.match);
+      assert.doesNotMatch(stuck.checkpointSummary, item.forbid);
+    }
   } finally {
     if (previous === undefined) delete process.env.SHORT_STORY_ON_V2; else process.env.SHORT_STORY_ON_V2 = previous;
   }

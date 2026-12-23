@@ -15,7 +15,7 @@ export default {
   "revisionInterrupted": "修改暂时中断",
   "generationInterrupted": "生成暂时中断",
   "reviewNeedsModelAdjustment": "需要调整模型设置后继续全篇检查",
-  "reviewModelBudgetGuidance": "当前模型暂时无法一次完成全篇检查。请在“模型与厂商”中检查模型上下文与输出设置，或切换上下文更大的模型后点击“继续生成”。",
+  "reviewModelBudgetGuidance": "当前模型暂时无法一次完成全篇检查。请换用支持更大上下文的模型、核对审校输出上限，或联系维护人员补齐模型能力信息后点击“继续生成”。",
   "continueFromTheSavedContent": "可以从已保存的内容继续。",
   "preparingTheAdjustmentPlan": "正在准备调整方案…",
   "reviewTheAdjustmentPlan": "查看调整方案",

@@ -219,3 +219,109 @@ test("#533 expired generating segment is still immediately reclaimed and finishe
   const done = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
   assert.equal(done.status, "succeeded");
 });
+
+test("#533 stale worker returning success or error after B reclaims and completes cannot overwrite prose or fail task", async () => {
+  for (const staleFails of [false, true]) {
+    const f = await fixture({ status: "pending" });
+    let releaseStaleA;
+    let staleAEntered;
+    const staleAEnteredPromise = new Promise((resolve) => { staleAEntered = resolve; });
+    const staleAGate = new Promise((resolve, reject) => {
+      releaseStaleA = staleFails ? () => reject(new Error("stale worker A timeout")) : () => resolve();
+    });
+
+    // Worker A has heartbeat disabled (longer than lease) to simulate a stalled process whose lease expires
+    const workerA = harness(async (input) => {
+      if (input.asset.id === "shortStorySegmentWritePrompt" && input.promptInput.segment.order === 2) {
+        staleAEntered();
+        await staleAGate;
+        return { content: "过期旧请求A的正文", continuitySummary: "过期旧请求A的摘要内容。" };
+      }
+      if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "通过", issues: [] };
+      return { content: `旧A第${input.promptInput.segment.order}段`, continuitySummary: "旧A后续摘要内容。" };
+    }, { segmentLeaseMs: 80, segmentHeartbeatMs: 60_000 });
+
+    const workerB = harness(async (input) => {
+      if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "B全篇通过", issues: [] };
+      return { content: `新任务B第${input.promptInput.segment.order}段`, continuitySummary: `新任务B第${input.promptInput.segment.order}段摘要内容。` };
+    }, { segmentLeaseMs: 80, segmentHeartbeatMs: 30 });
+
+    const runA = workerA.production.run(f.task.id);
+    await staleAEnteredPromise;
+
+    // Wait for A's lease to expire, then Worker B reclaims segment 2 and completes the story
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await workerB.production.run(f.task.id);
+
+    const afterBTask = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+    assert.equal(afterBTask.status, "succeeded");
+
+    // Now unblock stale Worker A (either returning stale prose or throwing error)
+    releaseStaleA();
+    await runA;
+
+    const finalTask = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+    assert.equal(finalTask.status, "succeeded", `stale worker (fails=${staleFails}) must never flip succeeded task to failed`);
+    const rows = await prisma.shortStorySegment.findMany({ where: { planId: f.saved.id }, orderBy: { order: "asc" } });
+    assert.deepEqual(rows.map((r) => r.content), ["第一段已完成正文", "新任务B第2段", "新任务B第3段"]);
+    assert.deepEqual(rows.map((r) => r.status), ["completed", "completed", "completed"]);
+    assert.equal(workerA.calls.filter((c) => c.order === 3).length, 0, "fenced worker A must stop and never generate segment 3");
+  }
+});
+
+test("#533 stale worker returning while B is still actively generating cannot steal or fail B's segment", async () => {
+  for (const staleFails of [false, true]) {
+    const f = await fixture({ status: "pending" });
+    let staleAEntered;
+    let releaseStaleA;
+    let bEntered;
+    let releaseB;
+    const staleAEnteredPromise = new Promise((resolve) => { staleAEntered = resolve; });
+    const bEnteredPromise = new Promise((resolve) => { bEntered = resolve; });
+    const staleAGate = new Promise((resolve, reject) => {
+      releaseStaleA = staleFails ? () => reject(new Error("stale A error during B")) : () => resolve();
+    });
+    const bGate = new Promise((resolve) => { releaseB = resolve; });
+
+    const workerA = harness(async (input) => {
+      if (input.asset.id === "shortStorySegmentWritePrompt" && input.promptInput.segment.order === 2) {
+        staleAEntered();
+        await staleAGate;
+        return { content: "过期A抢写正文", continuitySummary: "过期A抢写摘要内容。" };
+      }
+      return { content: "不应执行", continuitySummary: "不应执行摘要内容。" };
+    }, { segmentLeaseMs: 80, segmentHeartbeatMs: 60_000 });
+
+    const workerB = harness(async (input) => {
+      if (input.asset.id === "shortStorySegmentWritePrompt" && input.promptInput.segment.order === 2) {
+        bEntered();
+        await bGate;
+        return { content: "B正常完成第二段", continuitySummary: "B第二段完整摘要内容。" };
+      }
+      if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "通过", issues: [] };
+      return { content: "B正常完成第三段", continuitySummary: "B第三段完整摘要内容。" };
+    }, { segmentLeaseMs: 200, segmentHeartbeatMs: 50 });
+
+    const runA = workerA.production.run(f.task.id);
+    await staleAEnteredPromise;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    const runB = workerB.production.run(f.task.id);
+    await bEnteredPromise;
+
+    // Stale A resolves/rejects while B is still mid-generation on segment 2
+    releaseStaleA();
+    await runA;
+
+    const midSeg2 = await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } });
+    assert.equal(midSeg2.status, "generating", "stale A must not overwrite or fail B's active generating segment");
+    assert.ok(midSeg2.leaseToken);
+
+    releaseB();
+    await runB;
+
+    const rows = await prisma.shortStorySegment.findMany({ where: { planId: f.saved.id }, orderBy: { order: "asc" } });
+    assert.deepEqual(rows.map((r) => r.content), ["第一段已完成正文", "B正常完成第二段", "B正常完成第三段"]);
+    assert.equal((await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } })).status, "succeeded");
+  }
+});

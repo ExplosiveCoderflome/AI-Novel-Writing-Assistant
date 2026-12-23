@@ -223,6 +223,8 @@ export class ShortStoryStudioService {
         content,
         version: { increment: 1 },
         status: "completed",
+        leaseToken: null,
+        leaseExpiresAt: null,
         humanSnapshotJson: appendSnapshot(segment.humanSnapshotJson, segment.content, segment.version),
         userEditedAt: new Date(),
         qualityResultJson: nextQuality,

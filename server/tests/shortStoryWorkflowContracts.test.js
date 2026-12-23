@@ -257,6 +257,7 @@ test("short story migrations exist for both database providers", () => {
     "20260730121000_creation_studio_confirmation",
     "20261021090000_short_story_revision_recovery",
     "20261021130000_short_story_reference_diagnostics",
+    "20261223211500_short_story_lease_fencing",
   ];
   for (const migrationName of migrationNames) {
     assert.ok(fs.existsSync(path.join(PRISMA_ROOT, "migrations", migrationName, "migration.sql")));

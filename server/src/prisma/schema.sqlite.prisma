@@ -505,6 +505,8 @@ model CreationStudioConfirmation {
   novelId           String?
   productionTaskId  String?
   status            String   @default("claimed")
+  leaseToken        String?
+  leaseExpiresAt    DateTime?
   workflowTask      NovelWorkflowTask @relation(fields: [workflowTaskId], references: [id], onDelete: Cascade)
   novel             Novel?   @relation(fields: [novelId], references: [id], onDelete: SetNull)
   createdAt         DateTime @default(now())
@@ -549,6 +551,8 @@ model ShortStorySegment {
   humanSnapshotJson String?
   userEditedAt      DateTime?
   generatedAt       DateTime?
+  leaseToken        String?
+  leaseExpiresAt    DateTime?
   plan              ShortStoryPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
   novel             Novel    @relation(fields: [novelId], references: [id], onDelete: Cascade)
   createdAt         DateTime @default(now())
