@@ -20,6 +20,7 @@ sqlite.exec(`
     "requestedPlatformsJson" TEXT NOT NULL,
     "provider" TEXT,
     "model" TEXT,
+    "analysisToken" TEXT,
     "lastError" TEXT,
     "startedAt" DATETIME,
     "finishedAt" DATETIME,

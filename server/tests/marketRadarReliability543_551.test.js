@@ -580,3 +580,311 @@ test("#546: LLM usage tracking persists marketScanRunId without overloading work
     fs.rmSync(migDir, { recursive: true, force: true });
   }
 });
+
+test("#545 boundary: concurrent retryBriefFoundation deduplicates LLM calls and late failure never overwrites resolved foundation", async () => {
+  const { MarketRadarService } = require("../dist/modules/marketRadar/application/MarketRadarService");
+  const { novelCreateResourceRecommendationService } = require("../dist/services/novel/NovelCreateResourceRecommendationService");
+  const { genre, storyMode } = await seedGenreAndStoryMode();
+
+  const scan = await prisma.marketScanRun.create({
+    data: {
+      id: "scan-545-race",
+      status: "succeeded",
+      progress: 1,
+      requestedPlatformsJson: JSON.stringify(["fanqie"]),
+      reports: {
+        create: {
+          id: "report-545-race",
+          summary: "并发简报测试",
+          structuredDataJson: JSON.stringify({ signals: [], productionFoundationSync: {} }),
+        },
+      },
+    },
+  });
+  const createPendingBrief = (id) => prisma.marketCreativeBrief.create({
+    data: {
+      id,
+      reportId: "report-545-race",
+      influenceMode: "differentiate",
+      selectedSignalsJson: JSON.stringify({
+        signals: [{ id: "s1", kind: "opportunity", label: "信号", summary: "摘要", direction: "current", heat: 80, crowding: 30, recommended: true }],
+        creativeSeed: {
+          openingIdea: "开局思路",
+          coreAdvantage: "核心优势",
+          bookSellingPoint: "卖点",
+          first30ChapterPromise: "承诺",
+        },
+        productionFoundation: null,
+        foundationStatus: "failed",
+        foundationWarning: "上次失败",
+      }),
+      summary: "简报摘要",
+      promptBlock: "Prompt块",
+    },
+  });
+
+  const makeFoundation = () => ({
+    genreId: genre.id,
+    primaryStoryModeId: storyMode.id,
+    recommendation: {
+      summary: "推荐都市脑洞",
+      genre: { id: genre.id, name: genre.name, path: genre.name, source: "ai_recommended", reason: "匹配" },
+      primaryStoryMode: { id: storyMode.id, name: storyMode.name, path: storyMode.name, source: "ai_recommended", reason: "匹配" },
+      secondaryStoryMode: null,
+      powerSystem: { mode: "none", reason: "无", source: "ai_recommended" },
+      caution: null,
+      recommendedAt: new Date().toISOString(),
+    },
+    promptBlock: "题材基底：都市脑洞",
+  });
+
+  const originalResolveRequired = novelCreateResourceRecommendationService.resolveRequired;
+  try {
+    // 1. Same-instance concurrent retries coalesce onto a single LLM call
+    await createPendingBrief("brief-545-singleflight");
+    let singleFlightCalls = 0;
+    novelCreateResourceRecommendationService.resolveRequired = async () => {
+      singleFlightCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return makeFoundation();
+    };
+    const serviceA = new MarketRadarService();
+    const [r1, r2] = await Promise.all([
+      serviceA.retryBriefFoundation("brief-545-singleflight"),
+      serviceA.retryBriefFoundation("brief-545-singleflight"),
+    ]);
+    assert.equal(singleFlightCalls, 1);
+    assert.equal(r1.productionFoundation?.genre.id, genre.id);
+    assert.equal(r2.productionFoundation?.genre.id, genre.id);
+
+    // 2. Cross-instance race: Instance 1 succeeds first, Instance 2 fails later -> resolved foundation MUST remain intact
+    await createPendingBrief("brief-545-cross-race");
+    let callIndex = 0;
+    let releaseLateFailure;
+    const lateFailureGate = new Promise((resolve) => { releaseLateFailure = resolve; });
+    novelCreateResourceRecommendationService.resolveRequired = async () => {
+      const idx = ++callIndex;
+      if (idx === 1) {
+        return makeFoundation();
+      }
+      await lateFailureGate;
+      throw new Error("迟到的推荐失败");
+    };
+    const inst1 = new MarketRadarService();
+    const inst2 = new MarketRadarService();
+    const p1 = inst1.retryBriefFoundation("brief-545-cross-race");
+    const p2 = inst2.retryBriefFoundation("brief-545-cross-race");
+    const okResult = await p1;
+    assert.equal(okResult.foundationStatus, "resolved");
+    assert.equal(okResult.productionFoundation?.genre.id, genre.id);
+
+    // Now release the late failure on instance 2
+    releaseLateFailure();
+    const lateResult = await p2;
+    assert.equal(lateResult.foundationStatus, "resolved");
+    assert.equal(lateResult.productionFoundation?.genre.id, genre.id);
+
+    const dbRow = await inst1.getBrief("brief-545-cross-race");
+    assert.equal(dbRow?.foundationStatus, "resolved");
+    assert.equal(dbRow?.productionFoundation?.genre.id, genre.id);
+    assert.equal(dbRow?.foundationWarning, null);
+    assert.ok(scan.id);
+  } finally {
+    novelCreateResourceRecommendationService.resolveRequired = originalResolveRequired;
+  }
+});
+
+test("#544 boundary: late digest from failed round 1 cannot advance progress of retried round 2 (analysisToken fence + AbortSignal)", async () => {
+  const promptRunner = require("../dist/prompting/core/promptRunner");
+  const { MarketRadarService } = require("../dist/modules/marketRadar/application/MarketRadarService");
+  const service = new MarketRadarService();
+
+  await prisma.marketScanRun.create({
+    data: {
+      id: "scan-544-fence",
+      status: "ready",
+      progress: 1,
+      requestedPlatformsJson: JSON.stringify(["fanqie", "qidian"]),
+      snapshots: {
+        create: [
+          {
+            id: "snap-544-f-fq",
+            platform: "fanqie",
+            listKey: "new_book",
+            listLabel: "新书榜",
+            channel: "general",
+            sourceUrl: "https://example.com/fq",
+            items: { create: { id: "item-544-f-fq", rank: 1, title: "书A", sourceUrl: "https://example.com/a" } },
+          },
+          {
+            id: "snap-544-f-qd",
+            platform: "qidian",
+            listKey: "new_book",
+            listLabel: "新书榜",
+            channel: "general",
+            sourceUrl: "https://example.com/qd",
+            items: { create: { id: "item-544-f-qd", rank: 1, title: "书B", sourceUrl: "https://example.com/b" } },
+          },
+        ],
+      },
+    },
+  });
+
+  let round = 1;
+  let round1FanqieSignal = null;
+  let releaseRound1Fanqie;
+  const round1FanqieGate = new Promise((resolve) => { releaseRound1Fanqie = resolve; });
+  let releaseRound2;
+  const round2Gate = new Promise((resolve) => { releaseRound2 = resolve; });
+  const scheduled = [];
+  const oldImmediate = global.setImmediate;
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  global.setImmediate = (fn) => { scheduled.push(fn); return {}; };
+
+  promptRunner.setPromptRunnerStructuredInvokerForTests(async (input) => {
+    if (round === 1) {
+      if (input.promptMeta?.itemKey === "digest_qidian") {
+        throw new Error("第一轮起点摘要失败");
+      }
+      if (input.promptMeta?.itemKey === "digest_fanqie") {
+        round1FanqieSignal = input.signal;
+        // Intentionally wait even after abort to verify DB analysisToken fence too
+        await round1FanqieGate;
+        return {
+          data: {
+            platformSummary: "第一轮迟到番茄摘要",
+            signals: [{ kind: "genre", label: "玄幻", summary: "旧结果", heat: 70, crowding: 30 }],
+          },
+          repairUsed: false,
+          repairAttempts: 0,
+          tokenUsage: null,
+          diagnostics: {
+            target: { provider: "deepseek", model: "deepseek-chat" },
+            strategy: "json_schema",
+            profile: "standard",
+            reasoningForcedOff: false,
+            fallbackAvailable: false,
+            fallbackUsed: false,
+            errorCategory: null,
+          },
+        };
+      }
+    }
+    // Round 2 stays paused while Round 1 late digest finishes
+    await round2Gate;
+    throw new Error("第二轮测试结束");
+  });
+
+  try {
+    await service.startAnalysis("scan-544-fence", { selectedItemIds: ["item-544-f-fq", "item-544-f-qd"] });
+    scheduled[0]();
+
+    // Wait for Round 1 to fail and revert status to ready
+    let afterR1 = await service.getScan("scan-544-fence");
+    for (let i = 0; i < 40 && afterR1?.status === "analyzing"; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      afterR1 = await service.getScan("scan-544-fence");
+    }
+    assert.equal(afterR1.status, "ready");
+    assert.equal(round1FanqieSignal?.aborted, true, "Expected Round 1 sibling digest AbortSignal to be aborted on failure");
+
+    // Start Round 2 immediately
+    round = 2;
+    const startedR2 = await service.startAnalysis("scan-544-fence", { selectedItemIds: ["item-544-f-fq", "item-544-f-qd"] });
+    assert.equal(startedR2.status, "analyzing");
+    assert.equal(startedR2.progress, 0.05);
+    scheduled[1]();
+
+    // Release Round 1's late digest and verify it CANNOT touch Round 2's progress (0.05)
+    releaseRound1Fanqie();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const duringR2 = await service.getScan("scan-544-fence");
+    assert.equal(duringR2.status, "analyzing");
+    assert.equal(duringR2.progress, 0.05, `Late Round 1 digest corrupted Round 2 progress to ${duringR2.progress}`);
+
+    // Clean up Round 2
+    releaseRound2();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  } finally {
+    console.error = originalConsoleError;
+    global.setImmediate = oldImmediate;
+    promptRunner.setPromptRunnerStructuredInvokerForTests();
+  }
+});
+
+test("#551 boundary: concurrent force scans create only one run and active scans older than 30 min are still reused", async () => {
+  const { MarketRadarService } = require("../dist/modules/marketRadar/application/MarketRadarService");
+  const service = new MarketRadarService();
+  await prisma.marketScanRun.deleteMany({});
+  const oldImmediate = global.setImmediate;
+  let scheduledCollects = 0;
+  global.setImmediate = () => {
+    scheduledCollects += 1;
+    return {};
+  };
+
+  try {
+    // 1. Two concurrent force=true scans for the same platform set must create ONLY ONE MarketScanRun
+    const [scanA, scanB] = await Promise.all([
+      service.startScan(["jinjiang"], { force: true }),
+      service.startScan(["jinjiang"], { force: true }),
+    ]);
+    assert.equal(scanA.id, scanB.id);
+    assert.deepEqual([scanA.reused, scanB.reused].sort(), [false, true]);
+    assert.equal(scheduledCollects, 1);
+    const jjCount = await prisma.marketScanRun.count({
+      where: { requestedPlatformsJson: JSON.stringify(["jinjiang"]) },
+    });
+    assert.equal(jjCount, 1);
+
+    // 2. Active scan older than 30 minutes (45 min old, status=running) must still be reused even with force=true
+    const oldRunning = await prisma.marketScanRun.create({
+      data: {
+        id: "scan-551-old-running",
+        status: "running",
+        progress: 0.4,
+        requestedPlatformsJson: JSON.stringify(["qidian"]),
+        createdAt: new Date(Date.now() - 45 * 60 * 1000),
+      },
+    });
+    const reusedNormal = await service.startScan(["qidian"]);
+    const reusedForce = await service.startScan(["qidian"], { force: true });
+    assert.equal(reusedNormal.id, oldRunning.id);
+    assert.equal(reusedNormal.reused, true);
+    assert.equal(reusedForce.id, oldRunning.id);
+    assert.equal(reusedForce.reused, true);
+    assert.equal(scheduledCollects, 1);
+
+    // 3. Verify SQLite incremental migration for analysisToken cleanly alters legacy MarketScanRun
+    const migDir = fs.mkdtempSync(path.join(os.tmpdir(), "market-scan-token-mig-"));
+    try {
+      const db = new Database(path.join(migDir, "legacy.db"));
+      db.exec(`
+        CREATE TABLE "MarketScanRun" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "status" TEXT NOT NULL DEFAULT 'queued',
+          "progress" REAL NOT NULL DEFAULT 0,
+          "requestedPlatformsJson" TEXT NOT NULL
+        );
+        INSERT INTO "MarketScanRun" ("id", "requestedPlatformsJson") VALUES ('legacy-scan', '["fanqie"]');
+      `);
+      const sql = fs.readFileSync(
+        path.resolve(__dirname, "../src/prisma/migrations.sqlite/20261223235000_market_scan_analysis_token/migration.sql"),
+        "utf8",
+      );
+      db.exec(sql);
+      db.prepare('UPDATE "MarketScanRun" SET "analysisToken" = ? WHERE "id" = ?').run("tok-1", "legacy-scan");
+      const row = db.prepare('SELECT "id", "analysisToken" FROM "MarketScanRun" WHERE "id" = ?').get("legacy-scan");
+      assert.deepEqual(row, { id: "legacy-scan", analysisToken: "tok-1" });
+      db.close();
+    } finally {
+      assert.equal(fs.realpathSync(path.dirname(migDir)), fs.realpathSync(os.tmpdir()));
+      assert.ok(path.basename(migDir).startsWith("market-scan-token-mig-"));
+      fs.rmSync(migDir, { recursive: true, force: true });
+    }
+  } finally {
+    global.setImmediate = oldImmediate;
+  }
+});

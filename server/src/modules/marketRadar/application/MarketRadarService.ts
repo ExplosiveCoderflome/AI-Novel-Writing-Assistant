@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type {
   CreateMarketCreativeBriefRequest,
   MarketCreativeBrief,
@@ -499,14 +500,37 @@ export class MarketRadarService {
 
   private readonly storyModeService = new StoryModeService();
 
+  private readonly startScanChains = new Map<string, Promise<unknown>>();
+
+  private readonly activeAnalysisAttempts = new Map<string, { token: string; controller: AbortController }>();
+
+  private readonly pendingBriefFoundation = new Map<string, Promise<{ brief: MarketCreativeBrief; errorMessage: string | null }>>();
+
   listSources() {
     return MARKET_RADAR_SOURCES;
   }
 
+  private enqueueStartScan<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.startScanChains.get(key) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(work);
+    const tail = next.then(() => undefined, () => undefined);
+    const cleanup = tail.finally(() => {
+      if (this.startScanChains.get(key) === cleanup) {
+        this.startScanChains.delete(key);
+      }
+    });
+    this.startScanChains.set(key, cleanup);
+    return next;
+  }
+
   async recoverInterruptedRuns(): Promise<void> {
+    for (const attempt of this.activeAnalysisAttempts.values()) {
+      attempt.controller.abort();
+    }
+    this.activeAnalysisAttempts.clear();
     await prisma.marketScanRun.updateMany({
       where: { status: { in: ["queued", "running", "analyzing"] } },
-      data: { status: "interrupted", lastError: "任务因应用重启而中断，请重新扫榜或分析。", finishedAt: new Date() },
+      data: { status: "interrupted", analysisToken: null, lastError: "任务因应用重启而中断，请重新扫榜或分析。", finishedAt: new Date() },
     });
   }
 
@@ -515,41 +539,55 @@ export class MarketRadarService {
     options: { force?: boolean } = {},
   ): Promise<MarketScanRun> {
     const requestedPlatforms = normalizePlatforms(platforms);
-    const recentRuns = await prisma.marketScanRun.findMany({
-      where: { createdAt: { gte: new Date(Date.now() - REFRESH_GUARD_MS) } },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 20,
-      include: { snapshots: { include: { items: true } } },
-    });
-    const latestSamePlatform = recentRuns.find((item) => samePlatforms(item.requestedPlatformsJson, requestedPlatforms));
-    if (latestSamePlatform) {
-      if (["queued", "running", "analyzing"].includes(latestSamePlatform.status)) {
-        const active = await this.getScan(latestSamePlatform.id);
+    const platformKey = [...requestedPlatforms].sort().join(",");
+    return this.enqueueStartScan(platformKey, async () => {
+      // Layer 1: Active-run dedupe without 30-minute cutoff (always reuse in-progress scans/analyses)
+      const activeRuns = await prisma.marketScanRun.findMany({
+        where: { status: { in: ["queued", "running", "analyzing"] } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 20,
+      });
+      const activeSamePlatform = activeRuns.find((item) => samePlatforms(item.requestedPlatformsJson, requestedPlatforms));
+      if (activeSamePlatform) {
+        const active = await this.getScan(activeSamePlatform.id);
         if (active) return { ...active, reused: true };
       }
-      const isReusableCompletedStatus = ["ready", "succeeded", "partial"].includes(latestSamePlatform.status);
-      const hasObfuscatedFanqieData = latestSamePlatform.snapshots.some((snapshot) => snapshot.platform === "fanqie"
-        && snapshot.items.some((item) => hasPrivateUseCharacters(item.title) || hasPrivateUseCharacters(item.author)));
-      const hasLegacyCompletedProgress = isReusableCompletedStatus && latestSamePlatform.progress < 1;
-      if (!options.force && isReusableCompletedStatus && !hasObfuscatedFanqieData && !hasLegacyCompletedProgress) {
-        const reused = await this.getScan(latestSamePlatform.id);
-        if (reused) return { ...reused, reused: true };
-      }
-    }
 
-    const run = await prisma.marketScanRun.create({
-      data: { requestedPlatformsJson: JSON.stringify(requestedPlatforms) },
-    });
-    setImmediate(() => void this.collectRankings(run.id).catch(async (error) => {
-      const message = error instanceof Error ? error.message : "扫榜失败";
-      console.error("[market-radar] scan failed", error);
-      await prisma.marketScanRun.updateMany({
-        where: { id: run.id, status: { in: ["queued", "running"] } },
-        data: { status: "failed", progress: 1, lastError: message, finishedAt: new Date() },
+      // Layer 2: 30-minute completed-snapshot reuse (checks latest run including failed/interrupted)
+      if (!options.force) {
+        const recentRuns = await prisma.marketScanRun.findMany({
+          where: { createdAt: { gte: new Date(Date.now() - REFRESH_GUARD_MS) } },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 20,
+          include: { snapshots: { include: { items: true } } },
+        });
+        const latestSamePlatform = recentRuns.find((item) => samePlatforms(item.requestedPlatformsJson, requestedPlatforms));
+        if (latestSamePlatform) {
+          const isReusableCompletedStatus = ["ready", "succeeded", "partial"].includes(latestSamePlatform.status);
+          const hasObfuscatedFanqieData = latestSamePlatform.snapshots.some((snapshot) => snapshot.platform === "fanqie"
+            && snapshot.items.some((item) => hasPrivateUseCharacters(item.title) || hasPrivateUseCharacters(item.author)));
+          const hasLegacyCompletedProgress = isReusableCompletedStatus && latestSamePlatform.progress < 1;
+          if (isReusableCompletedStatus && !hasObfuscatedFanqieData && !hasLegacyCompletedProgress) {
+            const reused = await this.getScan(latestSamePlatform.id);
+            if (reused) return { ...reused, reused: true };
+          }
+        }
+      }
+
+      const run = await prisma.marketScanRun.create({
+        data: { requestedPlatformsJson: JSON.stringify(requestedPlatforms) },
       });
-    }));
-    const created = await this.getScan(run.id);
-    return { ...(created as MarketScanRun), reused: false };
+      setImmediate(() => void this.collectRankings(run.id).catch(async (error) => {
+        const message = error instanceof Error ? error.message : "扫榜失败";
+        console.error("[market-radar] scan failed", error);
+        await prisma.marketScanRun.updateMany({
+          where: { id: run.id, status: { in: ["queued", "running"] } },
+          data: { status: "failed", progress: 1, lastError: message, finishedAt: new Date() },
+        });
+      }));
+      const created = await this.getScan(run.id);
+      return { ...(created as MarketScanRun), reused: false };
+    });
   }
 
   async startAnalysis(
@@ -584,25 +622,37 @@ export class MarketRadarService {
     const selectedSnapshots = selectMarketAnalysisSnapshots(successful, uniqueSelections);
     if (selectedSnapshots.length !== uniqueSelections.length) throw new Error("选择中包含未成功获取的榜单，请重新选择。");
 
+    const analysisToken = randomUUID();
     const claimed = await prisma.marketScanRun.updateMany({
       where: { id: runId, status: { in: [...MARKET_RADAR_ANALYSIS_STARTABLE_STATUSES] } },
-      data: { status: "analyzing", progress: 0.05, lastError: null, finishedAt: null },
+      data: { status: "analyzing", analysisToken, progress: 0.05, lastError: null, finishedAt: null },
     });
     if (claimed.count > 0) {
-      setImmediate(() => void this.analyzeRankings(runId, uniqueSelections, requestedItemIds).catch(async (error) => {
-        const failure = formatMarketRadarAnalysisFailure(error);
-        console.error("[market-radar] analysis failed", { runId, ...failure.diagnostics });
-        const snapshots = await prisma.marketRankingSnapshot.findMany({ where: { runId }, include: { items: true } });
-        const hasFailures = snapshots.some((snapshot) => snapshot.status === "failed");
-        await prisma.marketScanRun.updateMany({
-          where: { id: runId, status: "analyzing" },
-          data: {
-            status: hasFailures ? "partial" : "ready",
-            lastError: failure.userMessage,
-            finishedAt: new Date(),
-          },
-        });
-      }));
+      this.activeAnalysisAttempts.get(runId)?.controller.abort();
+      const controller = new AbortController();
+      this.activeAnalysisAttempts.set(runId, { token: analysisToken, controller });
+      setImmediate(() => void this.analyzeRankings(runId, analysisToken, controller, uniqueSelections, requestedItemIds)
+        .catch(async (error) => {
+          controller.abort();
+          const failure = formatMarketRadarAnalysisFailure(error);
+          console.error("[market-radar] analysis failed", { runId, analysisToken, ...failure.diagnostics });
+          const snapshots = await prisma.marketRankingSnapshot.findMany({ where: { runId }, include: { items: true } });
+          const hasFailures = snapshots.some((snapshot) => snapshot.status === "failed");
+          await prisma.marketScanRun.updateMany({
+            where: { id: runId, status: "analyzing", analysisToken },
+            data: {
+              status: hasFailures ? "partial" : "ready",
+              analysisToken: null,
+              lastError: failure.userMessage,
+              finishedAt: new Date(),
+            },
+          });
+        })
+        .finally(() => {
+          if (this.activeAnalysisAttempts.get(runId)?.token === analysisToken) {
+            this.activeAnalysisAttempts.delete(runId);
+          }
+        }));
     }
     return this.getScan(runId) as Promise<MarketScanRun>;
   }
@@ -704,55 +754,8 @@ export class MarketRadarService {
           promptBlock: runtimePromptBlock,
         },
       });
-      try {
-        const foundation = await novelCreateResourceRecommendationService.resolveRequired({
-          marketBriefPrompt: runtimePromptBlock,
-          genreId: report.productionFoundationSync?.genre?.id,
-          primaryStoryModeId: report.productionFoundationSync?.storyModes?.primaryStoryMode.id,
-          secondaryStoryModeId: report.productionFoundationSync?.storyModes?.secondaryStoryMode?.id,
-          description: result.output.creativeSeed.openingIdea,
-          bookSellingPoint: result.output.creativeSeed.bookSellingPoint,
-          first30ChapterPromise: result.output.creativeSeed.first30ChapterPromise,
-          reasoningEnabled: false,
-          taskId: report.scanRunId,
-          stage: "market_radar",
-          itemKey: "brief_resource_recommendation",
-          entrypoint: "market_radar",
-        });
-        const productionFoundation = markMarketRecommended(foundation.recommendation);
-        const updated = await prisma.marketCreativeBrief.update({
-          where: { id: savedRow.id },
-          data: {
-            selectedSignalsJson: JSON.stringify({
-              ...baseSelection,
-              productionFoundation,
-              foundationStatus: "resolved",
-              foundationWarning: null,
-            } satisfies StoredMarketBriefSelection),
-          },
-        });
-        return this.serializeBrief(updated);
-      } catch (error) {
-        const warning = error instanceof Error ? error.message : "题材与推进推荐暂未生成。";
-        console.error("[market-radar] brief resource recommendation failed", {
-          briefId: savedRow.id,
-          reportId: report.id,
-          scanRunId: report.scanRunId,
-          message: warning,
-        });
-        const updated = await prisma.marketCreativeBrief.update({
-          where: { id: savedRow.id },
-          data: {
-            selectedSignalsJson: JSON.stringify({
-              ...baseSelection,
-              productionFoundation: null,
-              foundationStatus: "failed",
-              foundationWarning: warning,
-            } satisfies StoredMarketBriefSelection),
-          },
-        });
-        return this.serializeBrief(updated);
-      }
+      const outcome = await this.resolveBriefFoundationSingleFlight(savedRow.id, report);
+      return outcome.brief;
     });
   }
 
@@ -764,6 +767,40 @@ export class MarketRadarService {
       return this.serializeBrief(row);
     }
     const report = await this.getReport(row.reportId);
+    const outcome = await this.resolveBriefFoundationSingleFlight(row.id, report);
+    if (outcome.brief.productionFoundation) {
+      return outcome.brief;
+    }
+    throw new Error(`补全题材与推进推荐失败：${outcome.errorMessage || "题材与推进推荐暂未生成。"}`);
+  }
+
+  private resolveBriefFoundationSingleFlight(
+    briefId: string,
+    report: MarketTrendReport | null,
+  ): Promise<{ brief: MarketCreativeBrief; errorMessage: string | null }> {
+    const existing = this.pendingBriefFoundation.get(briefId);
+    if (existing) {
+      return existing;
+    }
+    const task = this.executeBriefFoundationResolution(briefId, report).finally(() => {
+      if (this.pendingBriefFoundation.get(briefId) === task) {
+        this.pendingBriefFoundation.delete(briefId);
+      }
+    });
+    this.pendingBriefFoundation.set(briefId, task);
+    return task;
+  }
+
+  private async executeBriefFoundationResolution(
+    briefId: string,
+    report: MarketTrendReport | null,
+  ): Promise<{ brief: MarketCreativeBrief; errorMessage: string | null }> {
+    const row = await prisma.marketCreativeBrief.findUnique({ where: { id: briefId } });
+    if (!row) throw new Error("市场创作简报不存在。");
+    const selection = parseStoredMarketBriefSelection(row.selectedSignalsJson);
+    if (selection.productionFoundation) {
+      return { brief: this.serializeBrief(row), errorMessage: null };
+    }
     const scanRunId = report?.scanRunId ?? null;
     return runWithLlmUsageTracking({ marketScanRunId: scanRunId, stage: "market_radar" }, async () => {
       try {
@@ -782,39 +819,55 @@ export class MarketRadarService {
           entrypoint: "market_radar",
         });
         const productionFoundation = markMarketRecommended(foundation.recommendation);
-        const updated = await prisma.marketCreativeBrief.update({
-          where: { id: row.id },
-          data: {
-            selectedSignalsJson: JSON.stringify({
-              ...selection,
-              productionFoundation,
-              foundationStatus: "resolved",
-              foundationWarning: null,
-            } satisfies StoredMarketBriefSelection),
-          },
+        const persisted = await this.persistBriefFoundationMonotonic(briefId, {
+          productionFoundation,
+          foundationStatus: "resolved",
+          foundationWarning: null,
         });
-        return this.serializeBrief(updated);
+        return { brief: this.serializeBrief(persisted), errorMessage: null };
       } catch (error) {
         const warning = error instanceof Error ? error.message : "题材与推进推荐暂未生成。";
-        console.error("[market-radar] brief resource recommendation retry failed", {
-          briefId: row.id,
+        console.error("[market-radar] brief resource recommendation failed", {
+          briefId,
           reportId: row.reportId,
           scanRunId,
           message: warning,
         });
-        await prisma.marketCreativeBrief.update({
-          where: { id: row.id },
-          data: {
-            selectedSignalsJson: JSON.stringify({
-              ...selection,
-              productionFoundation: null,
-              foundationStatus: "failed",
-              foundationWarning: warning,
-            } satisfies StoredMarketBriefSelection),
-          },
+        const persisted = await this.persistBriefFoundationMonotonic(briefId, {
+          productionFoundation: null,
+          foundationStatus: "failed",
+          foundationWarning: warning,
         });
-        throw new Error(`补全题材与推进推荐失败：${warning}`);
+        const serialized = this.serializeBrief(persisted);
+        return {
+          brief: serialized,
+          errorMessage: serialized.productionFoundation ? null : warning,
+        };
       }
+    });
+  }
+
+  private async persistBriefFoundationMonotonic(
+    briefId: string,
+    patch: Pick<StoredMarketBriefSelection, "productionFoundation" | "foundationStatus" | "foundationWarning">,
+  ) {
+    return prisma.$transaction(async (tx) => {
+      const latest = await tx.marketCreativeBrief.findUnique({ where: { id: briefId } });
+      if (!latest) throw new Error("市场创作简报不存在。");
+      const latestSelection = parseStoredMarketBriefSelection(latest.selectedSignalsJson);
+      // Monotonic terminal invariant: once productionFoundation is resolved, never overwrite it with null/failed.
+      if (latestSelection.productionFoundation) {
+        return latest;
+      }
+      return tx.marketCreativeBrief.update({
+        where: { id: briefId },
+        data: {
+          selectedSignalsJson: JSON.stringify({
+            ...latestSelection,
+            ...patch,
+          } satisfies StoredMarketBriefSelection),
+        },
+      });
     });
   }
 
@@ -943,6 +996,8 @@ export class MarketRadarService {
 
   private async analyzeRankings(
     runId: string,
+    analysisToken: string,
+    controller: AbortController,
     selectedLists: MarketRadarAnalysisListSelection[],
     selectedItemIds?: string[],
   ): Promise<void> {
@@ -967,27 +1022,38 @@ export class MarketRadarService {
               temperature: 0.2,
               maxTokens: 3_000,
               reasoningEnabled: false,
+              signal: controller.signal,
               taskId: runId,
               stage: "market_radar",
               itemKey: `digest_${platform}`,
               entrypoint: "market_radar",
             },
           });
+          if (controller.signal.aborted) {
+            return null;
+          }
           completedDigests += 1;
           const progress = Math.min(0.75, Number((0.05 + (completedDigests / Math.max(activePlatforms.length, 1)) * 0.7).toFixed(2)));
           await prisma.marketScanRun.updateMany({
-            where: { id: runId, status: "analyzing" },
+            where: { id: runId, status: "analyzing", analysisToken },
             data: { progress },
           });
           return { platform, ...result.output };
         } catch (error) {
+          controller.abort();
           throw new MarketRadarAnalysisStageError("platform_digest", platform, error);
         }
       }));
-      await prisma.marketScanRun.updateMany({
-        where: { id: runId, status: "analyzing" },
+      if (controller.signal.aborted) {
+        return;
+      }
+      const reachedSynthesis = await prisma.marketScanRun.updateMany({
+        where: { id: runId, status: "analyzing", analysisToken },
         data: { progress: 0.75 },
       });
+      if (reachedSynthesis.count === 0) {
+        return;
+      }
 
       await ensureSystemResourceStarterData();
       const [genreTree, storyModeTree, history] = await Promise.all([
@@ -1014,6 +1080,7 @@ export class MarketRadarService {
             temperature: 0.2,
             maxTokens: 6_000,
             reasoningEnabled: false,
+            signal: controller.signal,
             taskId: runId,
             stage: "market_radar",
             itemKey: "cross_platform_synthesis",
@@ -1024,35 +1091,36 @@ export class MarketRadarService {
         throw new MarketRadarAnalysisStageError("cross_platform_synthesis", undefined, error);
       }
 
-      const activeRun = await prisma.marketScanRun.findUnique({ where: { id: runId }, select: { status: true } });
-      if (activeRun?.status !== "analyzing") {
-        return;
-      }
-
       const { productionFoundation: productionFoundationDraft, ...reportOutput } = synthesis.output;
-      await prisma.marketTrendReport.create({
-        data: {
-          runId,
-          summary: synthesis.output.summary,
-          structuredDataJson: JSON.stringify({
-            ...reportOutput,
-            productionFoundationDraft,
-            productionFoundationSync: {},
-            analyzedLists: selectedLists,
-            analyzedItemIds: selectedItemIds,
-          }),
-        },
-      });
       const hasFailures = snapshots.some((snapshot) => snapshot.status === "failed");
-      await prisma.marketScanRun.updateMany({
-        where: { id: runId, status: "analyzing" },
-        data: {
-          status: hasFailures ? "partial" : "succeeded",
-          progress: 1,
-          provider: synthesis.meta.resolvedProvider ?? synthesis.meta.provider ?? null,
-          model: synthesis.meta.resolvedModel ?? synthesis.meta.model ?? null,
-          finishedAt: new Date(),
-        },
+      await prisma.$transaction(async (tx) => {
+        const finalized = await tx.marketScanRun.updateMany({
+          where: { id: runId, status: "analyzing", analysisToken },
+          data: {
+            status: hasFailures ? "partial" : "succeeded",
+            analysisToken: null,
+            progress: 1,
+            provider: synthesis.meta.resolvedProvider ?? synthesis.meta.provider ?? null,
+            model: synthesis.meta.resolvedModel ?? synthesis.meta.model ?? null,
+            finishedAt: new Date(),
+          },
+        });
+        if (finalized.count === 0) {
+          return;
+        }
+        await tx.marketTrendReport.create({
+          data: {
+            runId,
+            summary: synthesis.output.summary,
+            structuredDataJson: JSON.stringify({
+              ...reportOutput,
+              productionFoundationDraft,
+              productionFoundationSync: {},
+              analyzedLists: selectedLists,
+              analyzedItemIds: selectedItemIds,
+            }),
+          },
+        });
       });
     });
   }

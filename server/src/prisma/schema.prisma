@@ -4385,6 +4385,7 @@ model MarketScanRun {
   requestedPlatformsJson String
   provider           String?
   model              String?
+  analysisToken      String?
   lastError          String?
   startedAt          DateTime?
   finishedAt         DateTime?
