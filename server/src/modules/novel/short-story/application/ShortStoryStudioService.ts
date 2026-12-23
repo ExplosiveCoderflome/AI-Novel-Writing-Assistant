@@ -164,10 +164,13 @@ export class ShortStoryStudioService {
       throw new AppError("这篇作品需要先确认新的创作方向。", 409, { uiMessage: { key: "serviceErrors:confirmANewDirectionForThisStoryFirst" } });
     }
     if (!await canRetryStructuredTask(task.id)) throw new AppError("模型服务要求稍后再试，请等待后继续。", 429, { uiMessage: { key: "serviceErrors:theModelServiceAskedYouToWaitTryAgainLater" } });
-    if (task.shortStoryOperationId) {
+    if (task.shortStoryOperationId && (task.status === "failed" || task.status === "cancelled")) {
       await shortStoryRevisionService.retry(task.shortStoryOperationId);
       shortStoryProductionService.schedule(task.id);
       return { taskId: task.id };
+    }
+    if (task.shortStoryOperationId) {
+      throw new AppError("当前生成任务不需要重试。", 409, { uiMessage: { key: "serviceErrors:thisGenerationTaskDoesntNeedARetry" } });
     }
     const active = await prisma.novelIntentVersion.findFirst({ where: { workflowTaskId: task.id, status: "active" }, orderBy: { version: "desc" } });
     if (isLegacyRevision(task, active?.source)) throw new AppError("请重新预览并确认修改，已保存的正文和快照会保留。", 409, { uiMessage: { key: "serviceErrors:previewAndConfirmTheEditsAgainSavedTextAndSnapshots" } });

@@ -101,7 +101,7 @@ export class ShortStoryRevisionService {
     try {
       await prisma.$transaction(async (tx) => {
         const job = await tx.shortStoryRevisionJob.findUniqueOrThrow({ where: { id: jobId } });
-        if (job.status === "completed") return;
+        if (job.status === "completed") throw new AppError("当前修改不需要重试。", 409, { uiMessage: { key: "serviceErrors:thisRevisionDoesntNeedARetry" } });
         if (job.status === "conflict") throw new RevisionConflict();
         const task = await tx.novelWorkflowTask.findUniqueOrThrow({ where: { id: job.workflowTaskId } });
         if (task.shortStoryOperationId !== job.id || task.checkpointType === "replan_required") throw new RevisionConflict();

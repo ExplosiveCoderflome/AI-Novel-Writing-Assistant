@@ -566,6 +566,83 @@ test("initial production retry preserves completed human text and only generates
   assert.deepEqual((await contents(f.novel.id)).map((segment) => segment.content), ["原文1", "原文2", "新正文3"]);
 });
 
+test("completed published revision cannot be retried through the studio or revision service", async () => {
+  const f = await fixture();
+  const h = harness(output);
+  const preview = await h.studio.previewRevision(f.novel.id, "调整第二段");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  const beforeTask = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  const beforeJob = await prisma.shortStoryRevisionJob.findUniqueOrThrow({ where: { id: preview.intentVersionId } });
+  assert.equal(beforeTask.status, "succeeded");
+  assert.equal(beforeJob.status, "completed");
+
+  const retryHarness = harness(output);
+  await assert.rejects(retryHarness.studio.retryProduction(f.novel.id), (error) =>
+    error.statusCode === 409 && error.message === "当前生成任务不需要重试。");
+  await assert.rejects(retryHarness.revision.retry(preview.intentVersionId), (error) =>
+    error.statusCode === 409 && error.message === "当前修改不需要重试。");
+  const afterTask = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  const afterJob = await prisma.shortStoryRevisionJob.findUniqueOrThrow({ where: { id: preview.intentVersionId } });
+  assert.equal(afterTask.status, beforeTask.status);
+  assert.equal(afterTask.shortStoryOperationId, preview.intentVersionId);
+  assert.equal(afterTask.updatedAt.getTime(), beforeTask.updatedAt.getTime());
+  assert.equal(afterJob.status, "completed");
+  assert.equal(afterJob.updatedAt.getTime(), beforeJob.updatedAt.getTime());
+  assert.equal(retryHarness.scheduled.length, 0);
+  assert.equal((await retryHarness.studio.getProjection(f.novel.id)).production.revisionJob.status, "completed");
+});
+
+test("completed revision retry HTTP route returns 409 and unmodified success without operation id also returns 409", async () => {
+  const f = await fixture();
+  const h = harness(output);
+  const preview = await h.studio.previewRevision(f.novel.id, "调整第二段");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  const app = require("express")();
+  app.use(require("express").json());
+  const router = require("express").Router(); h.mount(router); app.use("/novels", router);
+  app.use((error, _req, res, _next) => res.status(error.statusCode ?? 500).json({ error: error.message }));
+  const server = await new Promise((resolve) => { const opened = app.listen(0, "127.0.0.1", () => resolve(opened)); });
+  try {
+    const response = await fetch("http://127.0.0.1:" + server.address().port + "/novels/" + f.novel.id + "/short-story/retry", { method: "POST" });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, "当前生成任务不需要重试。");
+  } finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
+
+  const plain = await fixture({ status: "succeeded", checkpointType: "workflow_completed" });
+  const plainHarness = harness(output);
+  await assert.rejects(plainHarness.studio.retryProduction(plain.novel.id), (error) =>
+    error.statusCode === 409 && error.message === "当前生成任务不需要重试。");
+  assert.equal(plainHarness.scheduled.length, 0);
+});
+
+test("cancelled revision can still be retried and resumed through the revision branch", async () => {
+  const f = await fixture();
+  const h = harness(async (input) => {
+    if (input.asset.id === "shortStorySegmentWritePrompt" && input.promptInput.segment.order === 2) {
+      await prisma.novelWorkflowTask.update({ where: { id: f.task.id }, data: { status: "cancelled", cancelRequestedAt: new Date() } });
+    }
+    return output(input, "full_replan");
+  });
+  const preview = await h.studio.previewRevision(f.novel.id, "全篇改写");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await assert.rejects(h.production.run(f.task.id), /修改已停止/);
+  assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } })).status, "cancelled");
+  assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } })).shortStoryOperationId, preview.intentVersionId);
+
+  const restarted = harness((input) => output(input, "full_replan"));
+  assert.equal((await restarted.studio.retryProduction(f.novel.id)).taskId, f.task.id);
+  const queued = await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } });
+  assert.equal(queued.status, "queued");
+  assert.equal(queued.cancelRequestedAt, null);
+  assert.equal(restarted.scheduled.length, 1);
+  await restarted.production.run(f.task.id);
+  assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } })).status, "succeeded");
+  assert.equal((await prisma.shortStoryRevisionJob.findUnique({ where: { id: preview.intentVersionId } })).status, "completed");
+  assert.deepEqual((await contents(f.novel.id)).map((segment) => segment.content), ["新正文1", "新正文2", "新正文3"]);
+});
+
 test("HTTP requires explicit replan confirmation and rejects ordinary retry and unconfirmed apply", async () => {
   const express = require("express");
   const f = await fixture({ status: "waiting_approval", checkpointType: "replan_required", checkpointSummary: "结构需要调整" });
