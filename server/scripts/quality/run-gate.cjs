@@ -22,6 +22,7 @@ const tests = [
   "tests/shortStoryLengthContext.test.js",
   "tests/shortStoryWorkflowContracts.test.js",
   "tests/shortStoryRevisionRecovery.test.js",
+  "tests/shortStoryManualEditFailure532.test.js",
   "tests/shortStoryStructuredDiagnostics.test.js",
   "tests/i18nErrorContract.test.js",
   "tests/worldConsistency.test.js",
