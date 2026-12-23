@@ -2442,7 +2442,6 @@ export const HomeFx = ({ children }) => {
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    // 全局滚动显现、文字解码、墨迹、按钮磁吸、卡片倾斜和点击溅墨已关闭，只保留阅读进度条。
     const reduce = true;
     const INK_R = ".bn-k,.bn-h2,.bn-p,.bn-track,.bn-grid,.bn-detail,.bn-tk,.bn-th,.bn-tp,.bn-win,.bn-smk,.bn-smh,.bn-smp,.bn-svg,.bn-fk,.bn-fh,.bn-aur,.bn-shk,.bn-shh,.bn-shp,.bn-shelf,.bn-ch2,.bn-cp,.bn-os,.bn-cb,.bn-cm .cm-k,.bn-cm .cm-h,.bn-cm .cm-p,.bn-cm .cm-badges,.bn-cm .cm-chart,.bn-cm .cm-a,.bn-hm .hm-k,.bn-hm .hm-h,.bn-hm .hm-p,.bn-hm .hm-col,.bn-hm .hm-sub,.bn-hm .hm-flow,.bn-hm .hm-main,.bn-hm .hm-past,.bn-hm .hm-links,.bn-hm .hm-wc,.bn-hm .hm-mxh,.bn-hm .hm-mxp,.bn-hm .hm-grp";
     const PAPER_R = ".xz-hk,.xz-hh,.xz-hp,.xz-roll,.xz-dk,.xz-dh,.xz-dp,.xz-grid,.xz-note,.xz-wk,.xz-wh,.xz-wp,.xz-svg,.xz-fk,.xz-fh,.xz-card,.xz-shk,.xz-shh,.xz-shp,.xz-shelf,.xz-ck,.xz-cp,.xz-os,.xz-go,.xz-small,.xz-cm .cm-k,.xz-cm .cm-h,.xz-cm .cm-p,.xz-cm .cm-badges,.xz-cm .cm-chart,.xz-cm .cm-a,.xz-hm .hm-k,.xz-hm .hm-h,.xz-hm .hm-p,.xz-hm .hm-col,.xz-hm .hm-sub,.xz-hm .hm-flow,.xz-hm .hm-main,.xz-hm .hm-past,.xz-hm .hm-links,.xz-hm .hm-wc,.xz-hm .hm-mxh,.xz-hm .hm-mxp,.xz-hm .hm-grp";
