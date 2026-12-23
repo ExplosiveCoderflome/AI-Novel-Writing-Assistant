@@ -539,7 +539,6 @@ If you would rather advance a long-form novel inside the local file workspace of
 This project is licensed by default under [GNU AGPL-3.0-only](./LICENSE), with additional terms (attribution, modified-version identification, trademarks) in [NOTICE](./NOTICE).
 
 - Comply with AGPL-3.0 and you may use it for free, including commercially. If you offer a modified version as a network service, you must publish the modified source to its users and keep the attribution NOTICE requires.
-- If you cannot or do not wish to meet those obligations, a commercial license is available; see [COMMERCIAL.md](./COMMERCIAL.md).
-- New contributions are submitted under [CLA.md](./CLA.md) by default and may be distributed with the project under AGPL-3.0-only, or included in commercial licenses the maintainer offers separately.
+- New contributions are submitted under [CLA.md](./CLA.md) by default and distributed with the project under AGPL-3.0-only.
 
 [Contributing and licensing](./CONTRIBUTING.md)
