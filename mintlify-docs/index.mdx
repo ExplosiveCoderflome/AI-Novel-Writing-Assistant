@@ -2428,6 +2428,17 @@ export const RepoPulse = ({ theme }) => {
         .cm-at{font-size:17px;font-weight:700}
         .cm-ad{font-size:13.5px;line-height:1.7;opacity:.65}
         @media (max-width:520px){.cm-acts{grid-template-columns:1fr}}
+        .cm-sp{margin-top:48px;padding-top:28px;border-top:1px solid}
+        .bn-cm .cm-sp{border-color:rgba(134,239,172,.12)}
+        .xz-cm .cm-sp{border-color:rgba(28,26,23,.2)}
+        .cm-sph{font-size:17px;font-weight:700;margin:0}
+        .cm-spl{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:18px}
+        .cm-spl a{display:flex;align-items:center;justify-content:center;gap:8px;height:64px;padding:0 16px;border-radius:10px;background:#fff;color:#0b1d3a;text-decoration:none;font-weight:700;font-size:16px;transition:transform .25s,box-shadow .25s}
+        .xz-cm .cm-spl a{border-radius:3px;border:1px solid rgba(28,26,23,.15)}
+        .cm-spl a:hover,.cm-spl a:focus-visible{transform:translateY(-2px);box-shadow:0 10px 24px -14px rgba(0,0,0,.6)}
+        .cm-spl img{height:44px;width:auto;display:block}
+        .cm-spn{font-size:13.5px;line-height:1.8;margin-top:16px;opacity:.7}
+        .cm-spn a{color:inherit;text-decoration:underline;text-underline-offset:3px}
       `}</style>
       <div className="cm-in">
         <div className="cm-k">{ink ? "COMMUNITY" : "十 · 同道"}</div>
@@ -2452,6 +2463,19 @@ export const RepoPulse = ({ theme }) => {
               </a>
             ))}
           </div>
+        </div>
+        <div className="cm-sp">
+          <h3 className="cm-sph">赞助与支持</h3>
+          <p className="cm-spn" style={{marginTop:"6px"}}>感谢以下赞助商对本项目的支持：</p>
+          <div className="cm-spl">
+            <a href="https://www.blacksmith.sh/" target="_blank" rel="noopener noreferrer"><img src="https://raw.githubusercontent.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/main/assets/sponsors/blacksmith-powered.png" alt="CI powered by Blacksmith" loading="lazy" /></a>
+            <a href="https://dartnode.com" target="_blank" rel="noopener noreferrer"><img src="https://raw.githubusercontent.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/main/assets/sponsors/dartnode-powered.png" alt="Powered by DartNode" loading="lazy" /></a>
+            <a href="https://www.vultr.com/" target="_blank" rel="noopener noreferrer" aria-label="Powered by Vultr">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="32" height="32" fill="#007BFC"><path d="M8.36 2.172A1.194 1.194 0 007.348 1.6H1.2A1.2 1.2 0 000 2.8a1.211 1.211 0 00.182.64l11.6 18.4a1.206 1.206 0 002.035 0l3.075-4.874a1.229 1.229 0 00.182-.64 1.211 1.211 0 00-.182-.642zm10.349 8.68a1.206 1.206 0 002.035 0L21.8 9.178l2.017-3.2a1.211 1.211 0 00.183-.64 1.229 1.229 0 00-.183-.64l-1.6-2.526a1.206 1.206 0 00-1.016-.571h-6.148a1.2 1.2 0 00-1.201 1.2 1.143 1.143 0 00.188.64z" /></svg>
+              <span>Vultr</span>
+            </a>
+          </div>
+          <p className="cm-spn">本项目使用 <a href="https://www.browserstack.com/" target="_blank" rel="noopener noreferrer">BrowserStack</a> 测试，文档由 <a href="https://mintlify.com" target="_blank" rel="noopener noreferrer">Mintlify</a> 提供支持，托管由 <a href="https://www.simafri.com/en/managed-vps/" target="_blank" rel="noopener noreferrer">Simafri</a>（托管 VPS）赞助。</p>
         </div>
       </div>
     </div>
