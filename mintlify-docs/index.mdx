@@ -259,14 +259,36 @@ export const StudioFolio = ({ paper = false }) => {
   const viewport = useRef(null);
   const zoomButton = useRef(null);
   const target = useRef([0.5,0.5]);
+  const loaded = useRef(new Set());
+  const tabs = useRef([]);
   const view = views[selected];
+  const total = views.length;
   const pick = (i) => {
     if (i === selected) return;
     setSelected(i);
     setZoomed(false);
-    setStatus("loading");
+    setStatus(loaded.current.has(views[i].file) ? "ready" : "loading");
     setAttempt(0);
   };
+  const step = (d, focus) => {
+    const i = (selected + d + total) % total;
+    pick(i);
+    if (focus) tabs.current[i]?.focus();
+  };
+  const onTocKey = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); step(1, true); }
+    if (e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); step(-1, true); }
+  };
+  useEffect(() => {
+    const t = setTimeout(() => {
+      views.forEach((v) => {
+        const im = new Image();
+        im.onload = () => loaded.current.add(v.file);
+        im.src = v.file;
+      });
+    }, 1200);
+    return () => clearTimeout(t);
+  }, []);
   const zoom = (event) => {
     if (status !== "ready") return;
     if (!zoomed) {
@@ -329,6 +351,9 @@ export const StudioFolio = ({ paper = false }) => {
         .sf-tour .sf-adjust button{font-size:14px;display:inline-flex;align-items:center;gap:7px;color:var(--sf-a);font-weight:600}
         .sf-tour .sf-adjust button,.sf-tour .sf-fail button{min-height:44px}
         .sf-tour .sf-adjust button:disabled{cursor:wait;color:var(--sf-c)}
+        .sf-tour .sf-step{display:flex;align-items:center;gap:14px;margin-left:auto}
+        .sf-tour .sf-step span{font-variant-numeric:tabular-nums;letter-spacing:.08em}
+        .sf-tour .sf-step button{padding:0 4px}
         .sf-tour .sf-adjust button:enabled:hover{text-decoration:underline;text-underline-offset:4px}
         .sf-tour .sf-caption a{display:inline-flex;align-items:center;min-height:44px;margin-block:-6px}
         .sf-tour .sf-caption a:hover,.sf-tour .sf-fail button:hover{text-decoration-thickness:2px}
@@ -341,8 +366,8 @@ export const StudioFolio = ({ paper = false }) => {
         <div className="sf-heading"><h2 className="hm-h" id="sf-title">打开一本正在写的书</h2><span className="hm-k">{paper ? "一 · 实景" : "WORKSPACE"}</span></div>
         <p className="hm-p">选一个写作环节，看看工作台的实际界面。点一下截图，就能放大那一处。</p>
         <div className="sf-desk">
-          <div className="sf-toc" role="group" aria-label="浏览工作台实景">
-            {views.map((entry,i) => <button type="button" key={entry.label} aria-pressed={selected===i} onClick={() => pick(i)}><small aria-hidden="true">{paper ? "壹贰叁肆伍陆柒捌"[i] : String(i+1).padStart(2,"0")}</small>{entry.label}</button>)}
+          <div className="sf-toc" role="group" aria-label="浏览工作台实景" onKeyDown={onTocKey}>
+            {views.map((entry,i) => <button type="button" key={entry.label} ref={el => {tabs.current[i] = el;}} aria-pressed={selected===i} onClick={() => pick(i)}><small aria-hidden="true">{paper ? "壹贰叁肆伍陆柒捌"[i] : String(i+1).padStart(2,"0")}</small>{entry.label}</button>)}
           </div>
           <figure className="sf-leaf">
             <div ref={viewport} className="sf-photo" role="region" aria-label={view.label+"截图"} aria-busy={status === "loading"} data-zoom={zoomed} tabIndex={zoomed ? 0 : -1} onKeyDown={e => {if (zoomed && e.key === "Escape") {setZoomed(false);zoomButton.current?.focus({preventScroll:true});}}}>
@@ -351,7 +376,7 @@ export const StudioFolio = ({ paper = false }) => {
               ) : (
                 <>
                   {status === "loading" && <span className="sf-loading" role="status">正在加载{view.label}截图…</span>}
-                  <img key={view.file+attempt} src={view.file} alt={view.alt} loading="lazy" decoding="async" onLoad={() => setStatus("ready")} onClick={zoom} onError={() => {setZoomed(false);setStatus("error");}} />
+                  <img key={view.file+attempt} src={view.file} alt={view.alt} loading="lazy" decoding="async" onLoad={() => {loaded.current.add(view.file);setStatus("ready");}} onClick={zoom} onError={() => {setZoomed(false);setStatus("error");}} />
                 </>
               )}
             </div>
@@ -366,6 +391,11 @@ export const StudioFolio = ({ paper = false }) => {
                   {zoomed ? "还原全图" : "放大截图"}
                 </button>
                 {zoomed && <span>在图内滚动或滑动，按 Esc 还原。</span>}
+                <div className="sf-step">
+                  <button type="button" onClick={() => step(-1)} aria-label="上一个环节">‹ 上一个</button>
+                  <span aria-hidden="true">{selected + 1} / {total}</span>
+                  <button type="button" onClick={() => step(1)} aria-label="下一个环节">下一个 ›</button>
+                </div>
               </div>}
             </figcaption>
           </figure>
@@ -2379,17 +2409,20 @@ export const RepoPulse = ({ theme }) => {
         .cm-at{font-size:17px;font-weight:700}
         .cm-ad{font-size:13.5px;line-height:1.7;opacity:.65}
         @media (max-width:520px){.cm-acts{grid-template-columns:1fr}}
-        .cm-sp{margin-top:48px;padding-top:28px;border-top:1px solid}
-        .bn-cm .cm-sp{border-color:rgba(134,239,172,.12)}
-        .xz-cm .cm-sp{border-color:rgba(28,26,23,.2)}
-        .cm-sph{font-size:17px;font-weight:700;margin:0}
-        .cm-spl{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:18px}
-        .cm-spl a{display:flex;align-items:center;justify-content:center;gap:8px;height:64px;padding:0 16px;border-radius:10px;background:#fff;color:#0b1d3a;text-decoration:none;font-weight:700;font-size:16px;transition:transform .25s,box-shadow .25s}
+        .cm-sp{margin-top:64px;padding:36px clamp(20px,3vw,40px) 34px;border:1px solid;border-radius:18px}
+        .bn-cm .cm-sp{border-color:rgba(134,239,172,.16);background:linear-gradient(180deg,rgba(22,163,74,.08),rgba(255,255,255,.01))}
+        .xz-cm .cm-sp{border-color:rgba(28,26,23,.2);border-top:3px solid #1c1a17;border-radius:2px;background:#faf6ec}
+        .cm-sph{font-size:clamp(22px,2.6vw,28px);font-weight:700;margin:0;color:inherit}
+        .xz-cm .cm-sph{font-weight:800;letter-spacing:.08em}
+        .cm-spl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px;margin-top:24px}
+        .cm-spl a{display:flex;align-items:center;justify-content:center;gap:12px;height:112px;padding:0 24px;border-radius:14px;background:#fff;color:#0b1d3a;text-decoration:none;font-weight:800;font-size:28px;letter-spacing:-.01em;transition:transform .25s,box-shadow .25s}
         .xz-cm .cm-spl a{border-radius:3px;border:1px solid rgba(28,26,23,.15)}
-        .cm-spl a:hover,.cm-spl a:focus-visible{transform:translateY(-2px);box-shadow:0 10px 24px -14px rgba(0,0,0,.6)}
-        .cm-spl img{height:44px;width:auto;display:block}
-        .cm-spn{font-size:13.5px;line-height:1.8;margin-top:16px;opacity:.7}
-        .cm-spn a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+        .cm-spl a:hover,.cm-spl a:focus-visible{transform:translateY(-3px);box-shadow:0 18px 34px -18px rgba(0,0,0,.55)}
+        .cm-spl img{height:64px;max-width:100%;width:auto;object-fit:contain;display:block}
+        .cm-spl svg{width:48px;height:48px;flex:none}
+        .cm-spn{font-size:15.5px;line-height:1.85;margin:22px 0 0;opacity:.78}
+        .cm-spn a{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+        @media (max-width:520px){.cm-spl a{height:92px}.cm-spl img{height:52px}}
       `}</style>
       <div className="cm-in">
         <div className="cm-k">{ink ? "COMMUNITY" : "五 · 同道"}</div>
