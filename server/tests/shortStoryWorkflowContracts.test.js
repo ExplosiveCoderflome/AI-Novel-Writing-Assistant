@@ -55,8 +55,8 @@ test("all creation and short story prompts are registered structured assets", ()
     "creation.intent.interpret@v4",
     "creation.short_story.reference.extract@v3",
     "novel.short_story.plan@v5",
-    "novel.short_story.segment.write@v7",
-    "novel.short_story.full.audit@v6",
+    "novel.short_story.segment.write@v8",
+    "novel.short_story.full.audit@v7",
     "novel.short_story.patch.repair@v10",
     "novel.short_story.revision.impact@v4",
   ];
@@ -67,7 +67,7 @@ test("all creation and short story prompts are registered structured assets", ()
     assert.equal(asset.mode, "structured");
     assert.ok(asset.outputSchema, `${key} must declare outputSchema`);
   }
-  const writer = assets.get("novel.short_story.segment.write@v7");
+  const writer = assets.get("novel.short_story.segment.write@v8");
   assert.equal(writer.management?.proseGeneration, true);
   assert.ok(writer.management?.editModes.includes("advanced_template"));
   assert.ok(writer.slots?.length >= 7);

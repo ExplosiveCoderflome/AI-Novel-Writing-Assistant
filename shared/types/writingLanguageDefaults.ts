@@ -51,6 +51,21 @@ export function getWritingLanguageScaleDefaults(language?: unknown): WritingLang
   return SCALE_DEFAULTS[normalizeWritingLanguage(language)];
 }
 
+const ENGLISH_WORD_TOKEN_PATTERN = /[\p{L}\p{N}]+(?:(?:['’\-]|\.(?=\p{N})|,(?=\p{N}))[\p{L}\p{N}]+)*/gu;
+
+/**
+ * Counts short-story manuscript length using the language's native unit:
+ * - zh-CN: non-whitespace characters (including punctuation)
+ * - en: English words (contractions, hyphenated compounds, and formatted numbers count as one word)
+ */
+export function countShortStoryWords(content: string, writingLanguage?: unknown): number {
+  if (!content) return 0;
+  if (normalizeWritingLanguage(writingLanguage) === "en") {
+    return content.match(ENGLISH_WORD_TOKEN_PATTERN)?.length ?? 0;
+  }
+  return content.replace(/\s+/g, "").length;
+}
+
 export const BUILT_IN_ZH_STYLE_TEMPLATE_KEYS = new Set<string>([
   "bottom-loop-reality",
   "power-up-escalation",

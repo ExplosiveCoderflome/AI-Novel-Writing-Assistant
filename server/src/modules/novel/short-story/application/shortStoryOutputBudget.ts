@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { DEFAULT_MODEL_OUTPUT_TOKENS } from "@ai-novel/shared/types/llm";
 import type { StructuredResponseEvidence } from "@ai-novel/shared/types/structuredDiagnostics";
 import { runWithInvocationChain } from "../../../../llm/compatibility";
@@ -33,10 +34,11 @@ export function runShortStoryPlan(input: StoryCall<ShortStoryPlanPromptInput>) {
 export function runShortStoryPatch(input: StoryCall<ShortStoryPatchPromptInput> & { beforeRetry: () => Promise<void> }) {
   const { segments, plan, requiredSegmentOrders, allowedSegmentOrders } = input.promptInput;
   const scope = new Set(requiredSegmentOrders ?? allowedSegmentOrders);
+  const charsPerUnit = normalizeWritingLanguage(input.options.writingLanguage) === "en" ? 6 : 1;
   let characters = 0;
   for (const segment of segments) {
     if (segment.humanEdited || !scope.has(segment.order)) continue;
-    const target = plan.segments.find(item => item.order === segment.order)?.targetWordCount ?? 0;
+    const target = (plan.segments.find(item => item.order === segment.order)?.targetWordCount ?? 0) * charsPerUnit;
     characters += Math.max(segment.content.length, target);
   }
   // Every patch returns a whole replacement. Leave room for JSON and residual review notes.

@@ -118,3 +118,119 @@ test('an unchanged confirmed revision gets one semantic correction and cannot by
     assert.equal(attempts, 2, 'unchanged output must stop after the single correction');
   } finally { setPromptRunnerStructuredInvokerForTests(); }
 });
+
+test('#530 English short stories count English words across assessment, writing, audit, and repair', async () => {
+  const { countShortStoryWords } = require('@ai-novel/shared/types/writingLanguageDefaults');
+  const { shortStoryLengthAssessment } = require('../dist/prompting/prompts/shortStory/shortStory.prompts');
+
+  assert.equal(countShortStoryWords("Don't stop—she's running twenty-one 3.5 miles!", 'en'), 7);
+  assert.equal(countShortStoryWords('word '.repeat(500), 'en'), 500);
+  assert.equal(countShortStoryWords('word '.repeat(500), 'zh-CN'), 2000);
+
+  const segAssessment = shortStoryLengthAssessment('alpha '.repeat(500), 500, 'en');
+  assert.deepEqual(segAssessment, {
+    actualWordCount: 500,
+    targetWordCount: 500,
+    minWordCount: 400,
+    maxWordCount: 600,
+    withinRange: true,
+  });
+
+  const englishSegment = 'story '.repeat(500).trim();
+  const englishFull = [englishSegment, englishSegment, englishSegment].join('\n\n');
+  const englishInput = {
+    originalIdea: 'A night clerk receives tomorrow receipt',
+    understanding: 'Tight suspense loop',
+    direction: {},
+    plan: {
+      targetWordCount: 1500,
+      segments: [
+        { order: 1, targetWordCount: 500 },
+        { order: 2, targetWordCount: 500 },
+        { order: 3, targetWordCount: 500 },
+      ],
+    },
+    content: englishFull,
+  };
+
+  // Writing segment: 500 English words (~3000 chars) passes on first attempt without semantic retry
+  let writeCalls = 0;
+  setPromptRunnerStructuredInvokerForTests(async () => {
+    writeCalls++;
+    return {
+      data: {
+        content: englishSegment,
+        continuitySummary: 'The clerk verified the receipt timestamp and locked the back storeroom.',
+      },
+      repairUsed: false,
+      repairAttempts: 0,
+    };
+  });
+  try {
+    const written = await runStructuredPrompt({
+      asset: { ...shortStorySegmentWritePrompt, slots: undefined },
+      promptInput: { ...englishInput, segment: { order: 1, targetWordCount: 500 } },
+      options: { writingLanguage: 'en' },
+    });
+    assert.equal(writeCalls, 1);
+    assert.equal(written.meta.invocation.semanticRetryAttempts, 0);
+  } finally { setPromptRunnerStructuredInvokerForTests(); }
+
+  // Full audit render & postValidate: 1500 English words accepted without measured_length
+  const auditMessages = shortStoryFullAuditPrompt.render(englishInput, { writingLanguage: 'en' });
+  const auditPayload = JSON.parse(auditMessages[1].content);
+  assert.deepEqual(auditPayload.wordCountAssessment, { actualWordCount: 1500, targetWordCount: 1500 });
+  assert.match(auditMessages[0].content, /English word count/i);
+
+  const audited = shortStoryFullAuditPrompt.postValidate(
+    { decision: 'accepted', summary: 'Complete and tight English short story.', issues: [] },
+    englishInput,
+    { writingLanguage: 'en' },
+  );
+  assert.equal(audited.decision, 'accepted');
+  assert.equal(audited.issues.length, 0);
+
+  // Too-short English draft (< 70%) is properly caught
+  assert.throws(
+    () => shortStoryFullAuditPrompt.postValidate(
+      { decision: 'accepted', summary: 'Looks fine.', issues: [] },
+      { ...englishInput, content: 'short '.repeat(800) },
+      { writingLanguage: 'en' },
+    ),
+    /800 words/,
+  );
+
+  // Patch repair render & postValidate: 500 English words accepted without forcing compression to 400-600 chars
+  const patchSegments = [
+    { order: 1, content: englishSegment, humanEdited: false },
+    { order: 2, content: englishSegment, humanEdited: false },
+    { order: 3, content: englishSegment, humanEdited: false },
+  ];
+  const patchMessages = shortStoryPatchRepairPrompt.render(
+    { ...englishInput, segments: patchSegments, audit: { decision: 'patchable', issues: [] } },
+    { writingLanguage: 'en' },
+  );
+  const patchPayload = JSON.parse(patchMessages[1].content);
+  assert.deepEqual(patchPayload.wordCountAssessment, {
+    actualWordCount: 1500,
+    targetWordCount: 1500,
+    segments: [
+      { order: 1, actualWordCount: 500, targetWordCount: 500 },
+      { order: 2, actualWordCount: 500, targetWordCount: 500 },
+      { order: 3, actualWordCount: 500, targetWordCount: 500 },
+    ],
+  });
+  assert.doesNotThrow(() => shortStoryPatchRepairPrompt.postValidate(
+    { patches: [{ segmentOrder: 1, content: 'revised '.repeat(500).trim() }], residualQualityDebt: [] },
+    { ...englishInput, segments: patchSegments },
+    { writingLanguage: 'en' },
+  ));
+  assert.throws(
+    () => shortStoryPatchRepairPrompt.postValidate(
+      { patches: [{ segmentOrder: 1, content: 'tiny '.repeat(120).trim() }], residualQualityDebt: [] },
+      { ...englishInput, segments: patchSegments },
+      { writingLanguage: 'en' },
+    ),
+    /Segment 1 measured 120 words/,
+  );
+});

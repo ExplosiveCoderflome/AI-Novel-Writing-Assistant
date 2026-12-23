@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { NovelBookProgress } from "@ai-novel/shared/types/director/bookProgress";
+import { countShortStoryWords } from "@ai-novel/shared/types/writingLanguageDefaults";
 import { prisma } from "../../../../db/prisma";
 import { buildSqlHasNonWhitespaceExpr } from "../../../../db/sqlWhitespace";
 import { readRunExecutionEpoch } from "../../../../modules/novel/director-routing";
@@ -173,14 +174,23 @@ export async function readNovelBookProgress(
     shortStoryIds.length
       ? prisma.shortStoryPlan.findMany({
         where: { novelId: { in: shortStoryIds } },
-        select: { novelId: true, status: true, segments: { select: { content: true } } },
+        select: {
+          novelId: true,
+          status: true,
+          novel: { select: { writingLanguage: true } },
+          segments: { select: { content: true } },
+        },
       })
       : Promise.resolve([]),
     options?.skipDirector ? new Map<string, BookDirector>() : readBatchNovelBookDirectors(books),
   ]);
 
   const shortStoryProgress = new Map(shortStories.map((plan) => {
-    const writtenWords = plan.segments.reduce((total, segment) => total + (segment.content ?? "").replace(/\s/g, "").length, 0);
+    const writingLanguage = plan.novel?.writingLanguage;
+    const writtenWords = plan.segments.reduce(
+      (total, segment) => total + countShortStoryWords(segment.content ?? "", writingLanguage),
+      0,
+    );
     return [plan.novelId, { writtenWords, shortStoryCompleted: plan.status === "completed" && writtenWords > 0 }];
   }));
 

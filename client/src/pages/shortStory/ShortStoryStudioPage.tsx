@@ -18,6 +18,8 @@ import {
   WandSparkles,
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
+import { countShortStoryWords } from "@ai-novel/shared/types/writingLanguageDefaults";
 import type { ShortStoryProjection, ShortStoryRevisionImpact } from "@ai-novel/shared/types/creationStudio";
 import {
   applyShortStoryRevision,
@@ -95,7 +97,8 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
   const editing = drafts !== null;
   const changedSegments = drafts?.filter((draft) => draft.content !== draft.originalContent) ?? [];
   const revisionImpact = story?.pendingRevision?.intentVersionId === hiddenRevisionId ? null : story?.pendingRevision ?? null;
-  const characterCount = story?.continuousContent.replace(/\s+/g, "").length ?? 0;
+  const writingLanguage = normalizeWritingLanguage(story?.novel.writingLanguage);
+  const manuscriptLength = story ? countShortStoryWords(story.continuousContent, writingLanguage) : 0;
   const isProducing = story?.production.status === "queued" || story?.production.status === "running";
 
   const saveMutation = useMutation({
@@ -354,7 +357,7 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
                 </span>
                 <div>
                   <div className="text-sm font-medium">{editing ? uiI18n.t("editManuscript", {ns: "shortStory"}) : uiI18n.t("completeDraft", {ns: "shortStory"})}</div>
-                  <div className="mt-0.5 text-xs tabular-nums text-muted-foreground"><UiText namespace="shortStory" messageKey="presentation.manuscriptStats" values={{characters:uiI18n.t("presentation.characterCount",{ns:"shortStory",count:characterCount,quantity:formatNumber(characterCount)}),changes:editing&&changedSegments.length>0 ? " "+uiI18n.t("presentation.unsavedCount",{ns:"shortStory",count:changedSegments.length,quantity:formatNumber(changedSegments.length)}):""}} /></div>
+                  <div className="mt-0.5 text-xs tabular-nums text-muted-foreground"><UiText namespace="shortStory" messageKey="presentation.manuscriptStats" values={{characters:uiI18n.t(writingLanguage === "en" ? "presentation.wordCount" : "presentation.characterCount",{ns:"shortStory",count:manuscriptLength,quantity:formatNumber(manuscriptLength)}),changes:editing&&changedSegments.length>0 ? " "+uiI18n.t("presentation.unsavedCount",{ns:"shortStory",count:changedSegments.length,quantity:formatNumber(changedSegments.length)}):""}} /></div>
                 </div>
               </div>
               <div className="flex gap-2">

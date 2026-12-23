@@ -151,7 +151,7 @@ export const novelExamples: Record<string, unknown> = {
     direction: novelShortStoryPlanExampleDirection,
     targetWordCount: 3000,
   },
-  "novel.short_story.segment.write@v7": {
+  "novel.short_story.segment.write@v8": {
     originalIdea: "〈原始想法〉",
     understanding: "〈理解结果〉",
     direction: novelShortStoryPlanExampleDirection,
@@ -160,7 +160,7 @@ export const novelExamples: Record<string, unknown> = {
     previousContinuity: "〈前文连续性〉",
     previousContentTail: "〈前文结尾〉",
   },
-  "novel.short_story.full.audit@v6": {
+  "novel.short_story.full.audit@v7": {
     originalIdea: "〈原始想法〉",
     understanding: "〈理解结果〉",
     direction: novelShortStoryPlanExampleDirection,

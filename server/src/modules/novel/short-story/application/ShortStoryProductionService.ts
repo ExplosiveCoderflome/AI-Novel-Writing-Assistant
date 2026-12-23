@@ -1,4 +1,5 @@
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
+import { countShortStoryWords } from "@ai-novel/shared/types/writingLanguageDefaults";
 import { referenceContract, parseShortStoryReference } from "../../creation-studio/reference";
 import type {
   CreationDirection,
@@ -46,8 +47,8 @@ function parseJson<T>(value: string | null | undefined, fallback: T): T {
   }
 }
 
-function countWords(content: string): number {
-  return content.replace(/\s+/g, "").length;
+function countWords(content: string, writingLanguage?: unknown): number {
+  return countShortStoryWords(content, writingLanguage);
 }
 
 import { shortStoryRevisionService } from "./ShortStoryRevisionService";
@@ -417,7 +418,11 @@ export class ShortStoryProductionService {
         const generated = await runStructuredPrompt({
           asset: shortStorySegmentWritePrompt,
           promptInput: writerInput,
-          contextBlocks: buildShortStoryWriterContextBlocks({ ...writerInput, platform: context.platform }),
+          contextBlocks: buildShortStoryWriterContextBlocks({
+            ...writerInput,
+            platform: context.platform,
+            writingLanguage: context.writingLanguage,
+          }),
           options: {
             taskId: context.task.id,
             writingLanguage: context.writingLanguage,
@@ -437,7 +442,7 @@ export class ShortStoryProductionService {
             generatedAt: new Date(),
             qualityResultJson: JSON.stringify({
               continuitySummary: generated.output.continuitySummary,
-              wordCount: countWords(generated.output.content),
+              wordCount: countWords(generated.output.content, context.writingLanguage),
             }),
           },
         });
@@ -557,8 +562,12 @@ export class ShortStoryProductionService {
       const candidateContent = candidate.map(segment => segment.content.trim()).join("\n\n");
       reviewed = await this.auditManuscript(context, plan, candidateContent, "repair_review", expressionOnly);
       if (reviewed) {
-        console.info("[short-story.review]", { taskId: context.task.id, originalWordCount: countWords(content),
-          candidateWordCount: countWords(candidateContent), decision: reviewed.output.decision });
+        console.info("[short-story.review]", {
+          taskId: context.task.id,
+          originalWordCount: countWords(content, context.writingLanguage),
+          candidateWordCount: countWords(candidateContent, context.writingLanguage),
+          decision: reviewed.output.decision,
+        });
       }
     } catch (error) {
       if (!expressionOnly) throw error;
@@ -591,7 +600,7 @@ export class ShortStoryProductionService {
             qualityResultJson: JSON.stringify({
               ...restQuality,
               ...(freshSummary ? { continuitySummary: freshSummary } : {}),
-              wordCount: countWords(segment.content),
+              wordCount: countWords(segment.content, context.writingLanguage),
               repairedFromAudit: true,
             }),
           },

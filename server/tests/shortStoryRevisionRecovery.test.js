@@ -496,6 +496,82 @@ test("#536 accepted automatic repair saves fresh schema-valid summary or invalid
   }
 });
 
+test("#530 English short story studio, revision publish, and bookshelf progress all count English words", async () => {
+  const f = await fixture();
+  await prisma.novel.update({
+    where: { id: f.novel.id },
+    data: { writingLanguage: "en", targetWordCount: 1500 },
+  });
+  await prisma.novelWorkflowTask.update({
+    where: { id: f.task.id },
+    data: { seedPayloadJson: JSON.stringify({ writingLanguage: "en" }) },
+  });
+  const segText = "midnight ".repeat(500).trim();
+  const revisedSegText = "lantern ".repeat(500).trim();
+  await prisma.shortStoryPlan.update({
+    where: { id: f.saved.id },
+    data: {
+      targetWordCount: 1500,
+      structureJson: JSON.stringify({
+        ...plan,
+        targetWordCount: 1500,
+        segments: [1, 2, 3].map((order) => ({ order, targetWordCount: 500, purpose: "Beat " + order })),
+      }),
+    },
+  });
+  for (const segment of f.saved.segments) {
+    await prisma.shortStorySegment.update({
+      where: { id: segment.id },
+      data: { content: segText, targetWordCount: 500 },
+    });
+  }
+
+  const h = harness((input) => {
+    if (input.asset.id === "shortStoryRevisionImpactPrompt") {
+      return {
+        understoodGoal: "Adjust the clue reveal in segment 2.",
+        affectedSegmentOrders: [2],
+        changesEnding: false,
+        changesScale: false,
+        changesCoreIntent: false,
+        recommendedTargetWordCount: 1500,
+        recommendedStrategy: "local_patch",
+        summary: "Keep 1500 words and tighten the reveal.",
+        revisedDirection: { ...direction, title: "The Midnight Receipt" },
+      };
+    }
+    if (input.asset.id === "shortStoryPatchRepairPrompt") {
+      return {
+        patches: [{
+          segmentOrder: 2,
+          content: revisedSegText,
+          continuitySummary: "The clerk hides the receipt inside the lantern before midnight.",
+        }],
+        residualQualityDebt: [],
+      };
+    }
+    return output(input);
+  });
+
+  const beforeProjection = await h.studio.getProjection(f.novel.id);
+  assert.equal(beforeProjection.novel.writingLanguage, "en");
+  assert.deepEqual(beforeProjection.segments.map((segment) => segment.wordCount), [500, 500, 500]);
+
+  const preview = await h.studio.previewRevision(f.novel.id, "Tighten the clue reveal in segment 2");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+
+  const afterPlan = await prisma.shortStoryPlan.findUniqueOrThrow({ where: { id: f.saved.id } });
+  assert.deepEqual(JSON.parse(afterPlan.qualityDebtJson), [], "1500-word English revision must not produce false length debt");
+  const afterSegments = await contents(f.novel.id);
+  assert.equal(JSON.parse(afterSegments[1].qualityResultJson).wordCount, 500);
+
+  const { readNovelBookProgress } = require("../dist/services/novel/catalog/queries/NovelBookProgressQuery");
+  const progress = await readNovelBookProgress([{ id: f.novel.id, narrativeForm: "short_story" }], { skipDirector: true });
+  assert.equal(progress.get(f.novel.id)?.writtenWords, 1500);
+  assert.equal(progress.get(f.novel.id)?.shortStoryCompleted, true);
+});
+
 test('revision publishes usable prose with measured length debt when bounded correction cannot meet the target', async () => {
   const f = await fixture();
   const h = harness(input => input.asset.id === 'shortStorySegmentWritePrompt'
