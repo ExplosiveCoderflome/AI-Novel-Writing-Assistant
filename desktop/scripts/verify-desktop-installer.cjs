@@ -96,6 +96,20 @@ function digest(file) {
   return createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 }
 
+async function fetchBaselineInstaller(url, request = fetch, wait = require("node:timers/promises").setTimeout) {
+  const transient = new Set([408, 429, 500, 502, 503, 504]);
+  for (let attempt = 1; ; attempt++) {
+    const response = await request(url, { signal: AbortSignal.timeout(180_000) });
+    if (response.ok) return response;
+    await response.body?.cancel();
+    if (attempt >= 3 || !transient.has(response.status)) {
+      throw new Error(`Baseline installer download failed: HTTP ${response.status}`);
+    }
+    console.warn(`[verify:desktop:installer] HTTP ${response.status}, retrying baseline download (${attempt}/2)`);
+    await wait(attempt * 5000);
+  }
+}
+
 async function main() {
   if (process.platform !== "win32" || process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") {
     throw new Error("Only run NSIS upgrade checks on a disposable GitHub-hosted Windows runner.");
@@ -107,9 +121,9 @@ async function main() {
   const installerPath = path.join(distDir, `Biz-Novel-Studio-${version}-setup-x64.exe`);
   const baselineName = "Biz-Novel-Studio-0.9.4-setup-x64.exe";
   const baseline = path.join(smokeRoot, baselineName);
-  const response = await fetch(`https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.4/${baselineName}`,
-    { signal: AbortSignal.timeout(180_000) });
-  if (!response.ok) throw new Error(`Baseline installer download failed: HTTP ${response.status}`);
+  const response = await fetchBaselineInstaller(
+    `https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.4/${baselineName}`,
+  );
   await fs.promises.writeFile(baseline, response.body);
   if (digest(baseline) !== "24480cee61d4ba70a11aafbfb9c9108a759672381ec8baabaed4d7c5673a934d") {
     throw new Error("Unexpected baseline installer checksum");
@@ -156,7 +170,9 @@ async function main() {
   console.log("[verify:desktop:installer] silent install/uninstall/reinstall verification passed.");
 }
 
-main().catch((error) => {
+module.exports = { fetchBaselineInstaller };
+
+if (require.main === module) main().catch((error) => {
   console.error("[verify:desktop:installer] failed.", error);
   process.exit(1);
 });
