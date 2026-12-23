@@ -306,10 +306,14 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
               <div className="font-medium text-destructive">
                 {story.production.recoveryAction === "preview_replan" ? uiI18n.t("confirmTheNewStoryDirection", {ns: "shortStory"})
                   : story.production.recoveryAction === "preview_revision" ? uiI18n.t("reviewTheRevisionScopeAgain", {ns: "shortStory"})
-                  : story.production.recoveryAction === "retry_revision" ? uiI18n.t("revisionInterrupted", {ns: "shortStory"}) : uiI18n.t("generationInterrupted", {ns: "shortStory"})}
+                  : story.production.recoveryAction === "retry_revision" ? uiI18n.t("revisionInterrupted", {ns: "shortStory"})
+                  : story.production.checkpointType === "step_review_required" ? uiI18n.t("reviewNeedsModelAdjustment", {ns: "shortStory"})
+                  : uiI18n.t("generationInterrupted", {ns: "shortStory"})}
               </div>
               <p className="mt-1 break-words text-muted-foreground">
-                {story.production.checkpointSummary ?? story.production.diagnostic?.message ?? story.production.error ?? uiI18n.t("continueFromTheSavedContent", {ns: "shortStory"})}
+                {story.production.checkpointType === "step_review_required"
+                  ? uiI18n.t("reviewModelBudgetGuidance", {ns: "shortStory"})
+                  : (story.production.checkpointSummary ?? story.production.diagnostic?.message ?? story.production.error ?? uiI18n.t("continueFromTheSavedContent", {ns: "shortStory"}))}
               </p>
               {story.production.recoveryAction === "preview_replan" ? (
                 <Button className="mt-3" size="sm" onClick={() => replanPreviewMutation.mutate()}

@@ -147,13 +147,14 @@ function harness(generate) {
       throw new Error("Unexpected dependency: " + id);
     };
     vm.runInNewContext(code, { module, exports: module.exports, require: requireStub, console, Date,
-      setImmediate: (callback) => scheduled.push(callback), setInterval, clearInterval, setTimeout }, { filename: file });
+      setImmediate: (callback) => scheduled.push(callback), setInterval, clearInterval, setTimeout, clearTimeout }, { filename: file });
     return module.exports;
   }
   return {
     studio: new (load(path.join(moduleRoot, "application/ShortStoryStudioService.ts")).ShortStoryStudioService)(),
     production: new (load(path.join(moduleRoot, "application/ShortStoryProductionService.ts")).ShortStoryProductionService)(),
     revision: new (load(path.join(moduleRoot, "application/ShortStoryRevisionService.ts")).ShortStoryRevisionService)(),
+    policy: require("../dist/modules/novel/short-story/application/shortStoryAuditPolicy"),
     calls, scheduled,
     creation: new (load(path.resolve(moduleRoot, "../creation-studio/application/CreationStudioService.ts")).CreationStudioService)(),
     mount(router) { load(path.join(moduleRoot, "http/shortStoryRoutes.ts")).registerShortStoryRoutes(router); },
@@ -463,6 +464,99 @@ test("replan checkpoint exposes an actionable preview without writing official t
   assert.equal(task.checkpointType, null);
   await h.production.run(f.task.id);
   assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } })).status, "succeeded");
+});
+
+test("step-review budget checkpoint can resume generation while other approval checkpoints remain blocked", async () => {
+  const f = await fixture({ status: "waiting_approval", checkpointType: "step_review_required",
+    checkpointSummary: "当前模型上下文不足", pendingManualRecovery: false });
+  const h = harness(output);
+  assert.equal((await h.studio.getProjection(f.novel.id)).production.recoveryAction, "retry_generation");
+  await h.studio.retryProduction(f.novel.id);
+  const queued = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  assert.equal(queued.status, "queued");
+  assert.equal(queued.checkpointType, null);
+  assert.equal(queued.checkpointSummary, null);
+  await h.production.run(f.task.id);
+  assert.equal((await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } })).status, "succeeded");
+  assert.equal(h.calls.filter((call) => call.asset === "shortStoryFullAuditPrompt").length, 1);
+
+  const replan = await fixture({ status: "waiting_approval", checkpointType: "replan_required" });
+  const replanHarness = harness(output);
+  assert.equal((await replanHarness.studio.getProjection(replan.novel.id)).production.recoveryAction, "preview_replan");
+  await assert.rejects(replanHarness.studio.retryProduction(replan.novel.id), (error) => error.statusCode === 409);
+  const approval = await fixture({ status: "waiting_approval", checkpointType: "other_approval" });
+  await assert.rejects(harness(output).studio.retryProduction(approval.novel.id), (error) => error.statusCode === 409);
+});
+
+for (const repairReview of [false, true]) {
+  test(`#531 V2 ${repairReview ? "repair review" : "full audit"} budget failure is recoverable with author-friendly guidance`, async () => {
+    const previous = process.env.SHORT_STORY_ON_V2;
+    process.env.SHORT_STORY_ON_V2 = "true";
+    try {
+      const f = await fixture({ status: "running", checkpointType: null, checkpointSummary: null });
+      const state = { budgetFails: true };
+      const generate = (input) => {
+        if (input.asset.id === "shortStoryFullAuditPrompt" && state.budgetFails
+          && (!repairReview || input.promptInput.content.includes("修订正文"))) {
+          throw new h.policy.ShortStoryAuditBudgetError("当前模型的上下文大小尚未配置，请联系维护人员补齐模型能力信息后继续全篇检查。");
+        }
+        if (repairReview && input.asset.id === "shortStoryFullAuditPrompt" && !input.promptInput.content.includes("修订正文")) {
+          return { decision: "patchable", summary: "局部推进略慢", issues: [
+            { code: "local_pacing", severity: "standard", description: "原稿局部推进略慢", affectedSegmentOrders: [1] }] };
+        }
+        return output(input);
+      };
+      const h = harness(generate);
+      await h.production.run(f.task.id);
+      const stuck = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+      assert.equal(stuck.status, "waiting_approval");
+      assert.equal(stuck.checkpointType, "step_review_required");
+      assert.match(stuck.checkpointSummary, /模型与厂商/);
+      assert.doesNotMatch(stuck.checkpointSummary, /PRODUCTION_KERNEL_MODEL_WINDOWS/);
+      const projection = await h.studio.getProjection(f.novel.id);
+      assert.equal(projection.production.recoveryAction, "retry_generation");
+      await assert.doesNotReject(h.studio.retryProduction(f.novel.id));
+      const queued = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+      assert.equal(queued.status, "queued");
+      assert.equal(queued.checkpointType, null);
+      assert.equal(queued.checkpointSummary, null);
+      state.budgetFails = false;
+      await h.production.run(f.task.id);
+      const done = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+      assert.equal(done.status, "succeeded");
+      assert.equal(done.checkpointType, "workflow_completed");
+      assert.equal((await prisma.shortStoryPlan.findUniqueOrThrow({ where: { id: f.saved.id } })).status, "completed");
+      assert.deepEqual((await contents(f.novel.id)).map((segment) => segment.content),
+        repairReview ? ["修订正文1", "原文2", "原文3"] : ["原文1", "原文2", "原文3"]);
+    } finally {
+      if (previous === undefined) delete process.env.SHORT_STORY_ON_V2; else process.env.SHORT_STORY_ON_V2 = previous;
+    }
+  });
+}
+
+test("#531 English short story budget checkpoint records English author-friendly guidance without env vars", async () => {
+  const previous = process.env.SHORT_STORY_ON_V2;
+  process.env.SHORT_STORY_ON_V2 = "true";
+  try {
+    const f = await fixture({ status: "running", checkpointType: null, checkpointSummary: null });
+    await prisma.novelWorkflowTask.update({
+      where: { id: f.task.id },
+      data: { seedPayloadJson: JSON.stringify({ writingLanguage: "en" }) },
+    });
+    const h = harness((input) => {
+      if (input.asset.id === "shortStoryFullAuditPrompt") {
+        throw new h.policy.ShortStoryAuditBudgetError("当前模型的上下文大小尚未配置。");
+      }
+      return output(input);
+    });
+    await h.production.run(f.task.id);
+    const stuck = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+    assert.equal(stuck.checkpointType, "step_review_required");
+    assert.match(stuck.checkpointSummary, /Models & Providers/);
+    assert.doesNotMatch(stuck.checkpointSummary, /PRODUCTION_KERNEL_MODEL_WINDOWS/);
+  } finally {
+    if (previous === undefined) delete process.env.SHORT_STORY_ON_V2; else process.env.SHORT_STORY_ON_V2 = previous;
+  }
 });
 
 test("a stale preview cannot clear a replan checkpoint or overwrite saved edits", async () => {

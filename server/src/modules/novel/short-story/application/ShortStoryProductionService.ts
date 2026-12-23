@@ -277,6 +277,15 @@ export class ShortStoryProductionService {
     });
     for (const row of rows) {
       await this.assertRunnable(context.task.id);
+      if (row.status === "failed" && row.userEditedAt && row.content.trim()) {
+        await prisma.shortStorySegment.updateMany({
+          where: { id: row.id, version: row.version, status: "failed", userEditedAt: { not: null } },
+          data: { status: "completed" },
+        });
+        previousContentTail = row.content.slice(-1800);
+        previousContinuity = parseJson<{ continuitySummary?: string }>(row.qualityResultJson, {}).continuitySummary?.trim() ?? "";
+        continue;
+      }
       if (row.status === "completed" && row.content.trim()) {
         previousContentTail = row.content.slice(-1800);
         previousContinuity = parseJson<{ continuitySummary?: string }>(row.qualityResultJson, {}).continuitySummary ?? previousContinuity;
@@ -350,8 +359,8 @@ export class ShortStoryProductionService {
           previousContentTail = generated.output.content.slice(-1800);
         }
       } catch (error) {
-        await prisma.shortStorySegment.update({
-          where: { id: row.id },
+        await prisma.shortStorySegment.updateMany({
+          where: { id: row.id, status: "generating", userEditedAt: null },
           data: { status: "failed" },
         });
         throw error;
@@ -524,8 +533,11 @@ export class ShortStoryProductionService {
         : runStructuredPrompt(request));
     } catch (error) {
       if (!(error instanceof ShortStoryAuditBudgetError) || expressionOnly) throw error;
+      const checkpointSummary = context.writingLanguage === "en"
+        ? "The current model cannot review the entire manuscript in one pass. Check the model's context and output settings under Models & Providers, or switch to a model with a larger context window, then click Continue generation."
+        : `${error.message} 请在“模型与厂商”中检查当前模型的上下文与输出设置，或换用上下文更大的模型后点击“继续生成”。`;
       await this.workflowService.recordCheckpoint(context.task.id, {
-        stage: "short_story_review", checkpointType: "step_review_required", checkpointSummary: error.message,
+        stage: "short_story_review", checkpointType: "step_review_required", checkpointSummary,
         itemLabel: "请检查模型的上下文范围", progress: 0.9,
       });
       return null;
