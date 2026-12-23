@@ -1,0 +1,221 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const vm = require("node:vm");
+const ts = require("typescript-legacy");
+const { PrismaClient } = require("@prisma/client");
+const { PrismaBetterSqlite3 } = require("@prisma/adapter-better-sqlite3");
+const { initializeTemporarySqliteDatabase } = require("./testInfrastructure/tempSqliteDatabase.cjs");
+
+const moduleRoot = path.resolve(__dirname, "../src/modules/novel/short-story");
+const direction = {
+  id: "d1", title: "租约恢复测试", premise: "调查失踪档案", coreExperience: "追查真相",
+  protagonist: "林明", centralConflict: "线索被篡改", endingPromise: "找回原始档案", styleKeywords: ["紧凑"],
+};
+const storyPlan = {
+  title: "租约恢复测试", targetWordCount: 3000, endingPromise: "找回原始档案",
+  segments: [1, 2, 3].map((order) => ({ order, targetWordCount: 1000, purpose: "推进" + order })),
+  causalContract: { fixedFacts: ["原始档案藏在地下室"] },
+};
+let prisma;
+let tempDir;
+let sequence = 0;
+
+test.before(async () => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "short-story-533-"));
+  const url = initializeTemporarySqliteDatabase(tempDir, "fixture.db");
+  prisma = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url }) });
+  await prisma.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "AppSetting" ("key" TEXT NOT NULL PRIMARY KEY, "value" TEXT NOT NULL, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL)');
+  require("../dist/db/prisma").prisma = prisma;
+});
+test.after(async () => {
+  await prisma?.$disconnect();
+  if (tempDir) {
+    assert.equal(fs.realpathSync(path.dirname(tempDir)), fs.realpathSync(os.tmpdir()));
+    assert.ok(path.basename(tempDir).startsWith("short-story-533-"));
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+async function fixture(segment2State = {}) {
+  const id = "issue-533-" + ++sequence;
+  const novel = await prisma.novel.create({ data: { title: id, narrativeForm: "short_story", targetWordCount: 3000 } });
+  const task = await prisma.novelWorkflowTask.create({
+    data: { novelId: novel.id, lane: "creation_studio", title: id, status: "running" },
+  });
+  const intent = await prisma.novelIntentVersion.create({
+    data: {
+      novelId: novel.id, workflowTaskId: task.id, version: 1, status: "active", source: "initial",
+      originalExpression: "原始想法",
+      structuredIntentJson: JSON.stringify({ understanding: "追查真相", recommendedTargetWordCount: 3000, directions: [direction] }),
+      impactScopeJson: JSON.stringify({ selectedDirectionId: "d1" }),
+    },
+  });
+  const saved = await prisma.shortStoryPlan.create({
+    data: {
+      novelId: novel.id, intentVersionId: intent.id, status: "writing", targetWordCount: 3000,
+      endingPromise: storyPlan.endingPromise, structureJson: JSON.stringify(storyPlan),
+      segments: {
+        create: [
+          { novelId: novel.id, order: 1, targetWordCount: 1000, status: "completed", content: "第一段已完成正文", qualityResultJson: JSON.stringify({ continuitySummary: "第一段摘要：主角拿到钥匙。" }) },
+          { novelId: novel.id, order: 2, targetWordCount: 1000, status: "generating", content: "", ...segment2State },
+          { novelId: novel.id, order: 3, targetWordCount: 1000, status: "pending", content: "" },
+        ],
+      },
+    },
+    include: { segments: { orderBy: { order: "asc" } } },
+  });
+  return { novel, task, saved };
+}
+
+function harness(generate, deps = {}) {
+  const calls = [];
+  const cache = new Map();
+  const scheduled = [];
+  const delayed = [];
+  class AppError extends Error { constructor(message, statusCode) { super(message); this.statusCode = statusCode; } }
+  class Workflow {
+    async markTaskRunning(id, input) {
+      return prisma.novelWorkflowTask.update({ where: { id }, data: { status: "running", currentItemKey: input.itemKey, currentItemLabel: input.itemLabel } });
+    }
+    async markTaskFailed(id, message, input) {
+      return prisma.novelWorkflowTask.update({ where: { id }, data: { status: "failed", lastError: message, currentItemKey: input.itemKey, currentItemLabel: input.itemLabel } });
+    }
+    async recordCheckpoint(id, input) {
+      return prisma.novelWorkflowTask.update({
+        where: { id },
+        data: {
+          status: input.checkpointType === "workflow_completed" ? "succeeded" : "waiting_approval",
+          checkpointType: input.checkpointType, checkpointSummary: input.checkpointSummary, currentItemLabel: input.itemLabel,
+        },
+      });
+    }
+  }
+  const prompts = require("../dist/prompting/prompts/shortStory/shortStory.prompts");
+  const assets = Object.fromEntries(["shortStoryPlanPrompt", "shortStorySegmentWritePrompt", "shortStoryFullAuditPrompt", "shortStoryPatchRepairPrompt"].map((name) => [name, { id: name }]));
+  assets.shortStoryProseBudget = prompts.shortStoryProseBudget;
+  assets.shortStoryLengthAssessment = prompts.shortStoryLengthAssessment;
+  function load(file) {
+    file = path.resolve(file);
+    if (cache.has(file)) return cache.get(file).exports;
+    const module = { exports: {} }; cache.set(file, module);
+    const code = ts.transpileModule(fs.readFileSync(file, "utf8"), { fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    const requireStub = (id) => {
+      if (id.endsWith("/diagnostics/StructuredDiagnosticStore")) return { ...require("../dist/platform/llm/diagnostics/StructuredDiagnosticStore"), latestStructuredDiagnostic: async () => null, canRetryStructuredTask: async () => true };
+      if (id.endsWith("/llm/compatibility")) return require("../dist/llm/compatibility");
+      if (id.endsWith("/llm/structuredOutput")) return require("../dist/llm/structuredOutput");
+      if (id === "@prisma/client" || id.startsWith("@ai-novel/shared/")) return require(id);
+      if (id.endsWith("/director/NovelDirectorService")) return { NovelDirectorService: class {} };
+      if (id.endsWith("/NovelCreateResourceRecommendationService")) return { novelCreateResourceRecommendationService: { resolveRequired: async () => ({ genreId: null, primaryStoryModeId: null }) } };
+      if (id.endsWith("/workflow/novelWorkflow.shared")) return { parseSeedPayload: (raw) => JSON.parse(raw ?? "{}"), resumeTargetToRoute: () => "/create" };
+      if (id.endsWith("/creation/creationIntent.prompts")) return { creationIntentInterpretPrompt: { id: "creationIntentInterpretPrompt" } };
+      if (id.endsWith("/creation/shortStoryReference.prompts")) return { shortStoryReferenceExtractPrompt: { id: "shortStoryReferenceExtractPrompt" } };
+      if (id === "../../writing-platform") return { supportsWritingPlatformForm: () => true, writingPlatformProfileService: { snapshot: async (platform) => ({ platform, profileVersion: 1, label: "测试平台", guidance: {} }) } };
+      if (id === "node:crypto" || id === "zod") return require(id);
+      if (id.endsWith("/bookAnalysis/shared/bookAnalysis.status")) return require("../dist/services/bookAnalysis/shared/bookAnalysis.status");
+      if (id.endsWith("/db/prisma")) return { prisma };
+      if (id.endsWith("/production/common")) return require("../dist/modules/production/common");
+      if (id === "./shortStoryAuditPolicy") return require("../dist/modules/novel/short-story/application/shortStoryAuditPolicy");
+      if (id.endsWith("/middleware/errorHandler")) return { AppError };
+      if (id.endsWith("/core/promptRunner")) return {
+        runStructuredPrompt: async (input) => {
+          calls.push({ asset: input.asset.id, order: input.promptInput.segment?.order, previousContinuity: input.promptInput.previousContinuity });
+          return { output: await generate(input) };
+        },
+      };
+      if (id.endsWith("/shortStory/shortStory.prompts")) return assets;
+      if (id.endsWith("/workflow/NovelWorkflowService")) return { NovelWorkflowService: Workflow };
+      if (id.endsWith("/storyMode/storyModeProfile")) return { buildStoryModePromptBlock: () => "", parseStoryModeProfileJson: () => null };
+      if (id.endsWith("/services/styleEngine/StyleRuntimeResolver")) return { StyleRuntimeResolver: class { async resolve() { return { context: { compiledBlocks: { contract: null } } }; } } };
+      if (id.startsWith(".")) {
+        let resolved = path.resolve(path.dirname(file), id + ".ts");
+        if (!fs.existsSync(resolved)) resolved = path.resolve(path.dirname(file), id, "index.ts");
+        return load(resolved);
+      }
+      throw new Error("Unexpected dependency: " + id);
+    };
+    vm.runInNewContext(code, { module, exports: module.exports, require: requireStub, console, Date,
+      setImmediate: (cb) => scheduled.push(cb), setInterval, clearInterval, setTimeout, clearTimeout }, { filename: file });
+    return module.exports;
+  }
+  const Production = load(path.join(moduleRoot, "application/ShortStoryProductionService.ts")).ShortStoryProductionService;
+  const production = new Production(deps);
+  if (deps.captureSchedule) {
+    production.schedule = (id) => scheduled.push(id);
+    production.scheduleDelayed = (id, delayMs) => delayed.push({ id, delayMs });
+  }
+  return { production, calls, scheduled, delayed };
+}
+
+test("#533 unexpired generating segment waits for lease without skipping to segment 3 or failing task, then finishes after lease expires", async () => {
+  const h = harness(async (input) => {
+    if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "全篇通过", issues: [] };
+    return { content: `第${input.promptInput.segment.order}段正文`, continuitySummary: `第${input.promptInput.segment.order}段摘要：核心线索已推进。` };
+  }, { segmentLeaseMs: 300, segmentHeartbeatMs: 100, captureSchedule: true });
+  const f = await fixture();
+
+  // Startup recovery delays instead of immediately scheduling while segment 2 lease is active
+  await h.production.recoverPending();
+  assert.equal(h.scheduled.includes(f.task.id), false);
+  assert.ok(h.delayed.some((item) => item.id === f.task.id && item.delayMs > 0));
+
+  // Direct run within lease also stops before segment 3, never fails task, and schedules delayed wake-up
+  h.delayed.length = 0;
+  await h.production.run(f.task.id);
+  assert.equal(h.calls.length, 0, "must not call writer on segment 3 or full audit while segment 2 is still leased");
+  const waitingTask = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  assert.equal(waitingTask.status, "queued");
+  assert.equal(waitingTask.lastError, null);
+  assert.ok(h.delayed.some((item) => item.id === f.task.id));
+
+  // Once the lease expires, running resumes segment 2 then segment 3 in order and succeeds
+  await new Promise((resolve) => setTimeout(resolve, 360));
+  await h.production.run(f.task.id);
+  assert.deepEqual(h.calls.map((c) => `${c.asset}:${c.order ?? ""}`), [
+    "shortStorySegmentWritePrompt:2",
+    "shortStorySegmentWritePrompt:3",
+    "shortStoryFullAuditPrompt:",
+  ]);
+  assert.equal(h.calls[1].previousContinuity, "第2段摘要：核心线索已推进。");
+  const done = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  assert.equal(done.status, "succeeded");
+});
+
+test("#533 long-running segment generation renews its lease heartbeat so another worker does not reclaim it prematurely", async () => {
+  const f = await fixture({ status: "pending" });
+  const h = harness(async (input) => {
+    if (input.asset.id === "shortStorySegmentWritePrompt" && input.promptInput.segment.order === 2) {
+      const before = (await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } })).updatedAt;
+      await new Promise((resolve) => setTimeout(resolve, 160));
+      const during = (await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } })).updatedAt;
+      assert.ok(during.getTime() > before.getTime(), "heartbeat must renew generating segment updatedAt during long model calls");
+      return { content: "长耗时生成的第二段正文", continuitySummary: "第二段摘要：主角在地下室找到档案。" };
+    }
+    if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "通过", issues: [] };
+    return { content: "第三段正文", continuitySummary: "第三段摘要：真相大白并圆满收束。" };
+  }, { segmentLeaseMs: 120, segmentHeartbeatMs: 35 });
+
+  await h.production.run(f.task.id);
+  const done = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  assert.equal(done.status, "succeeded");
+  const rows = await prisma.shortStorySegment.findMany({ where: { planId: f.saved.id }, orderBy: { order: "asc" } });
+  assert.deepEqual(rows.map((r) => r.content), ["第一段已完成正文", "长耗时生成的第二段正文", "第三段正文"]);
+});
+
+test("#533 expired generating segment is still immediately reclaimed and finished on recovery", async () => {
+  const f = await fixture({ updatedAt: new Date(Date.now() - 10 * 60 * 1000) });
+  const h = harness(async (input) => {
+    if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "通过", issues: [] };
+    return { content: `回收后第${input.promptInput.segment.order}段`, continuitySummary: `第${input.promptInput.segment.order}段摘要：回收并续写完成。` };
+  }, { segmentLeaseMs: 5 * 60 * 1000, captureSchedule: true });
+
+  await h.production.recoverPending();
+  assert.ok(h.scheduled.includes(f.task.id));
+  assert.equal(h.delayed.some((item) => item.id === f.task.id), false);
+
+  await h.production.run(f.task.id);
+  const done = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  assert.equal(done.status, "succeeded");
+});

@@ -24,6 +24,7 @@ const tests = [
   "tests/shortStoryRevisionRecovery.test.js",
   "tests/shortStoryManualEditFailure532.test.js",
   "tests/shortStoryConfirmCompensation.test.js",
+  "tests/shortStoryLeaseRecovery533.test.js",
   "tests/shortStoryStructuredDiagnostics.test.js",
   "tests/i18nErrorContract.test.js",
   "tests/worldConsistency.test.js",

@@ -56,19 +56,35 @@ import { isLegacyRevision } from "../domain/revisionState";
 import { hasOnlyExpressionIssues } from "../domain/shortStoryQuality";
 import { StyleRuntimeResolver } from "../../../../services/styleEngine/StyleRuntimeResolver";
 
+export const SHORT_STORY_SEGMENT_LEASE_MS = 5 * 60 * 1000;
+export const SHORT_STORY_SEGMENT_HEARTBEAT_MS = 60 * 1000;
+const SHORT_STORY_LEASE_WAIT_BUFFER_MS = 100;
+
+type ShortStorySegmentRows = Awaited<ReturnType<typeof prisma.shortStorySegment.findMany>>;
+type WriteSegmentsResult =
+  | { status: "completed"; segments: ShortStorySegmentRows }
+  | { status: "waiting_lease"; resumeAt: number; segmentOrder: number };
+
 export class ShortStoryProductionService {
   private readonly running = new Set<string>();
+  private readonly delayedTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly workflowService = new NovelWorkflowService();
   private readonly v2Enabled: () => boolean;
   private readonly readAuditContextWindow: (provider: string, model: string) => Promise<number | null>;
+  private readonly segmentLeaseMs: number;
+  private readonly segmentHeartbeatMs: number;
   private readonly styleRuntimeResolver = new StyleRuntimeResolver();
 
   constructor(deps: {
     v2Enabled?: () => boolean;
     readAuditContextWindow?: (provider: string, model: string) => Promise<number | null>;
+    segmentLeaseMs?: number;
+    segmentHeartbeatMs?: number;
   } = {}) {
     this.v2Enabled = deps.v2Enabled ?? (() => shortStoryOnV2Enabled());
     this.readAuditContextWindow = deps.readAuditContextWindow ?? (async (provider, model) => contextWindowForConfiguredModel(provider, model));
+    this.segmentLeaseMs = deps.segmentLeaseMs ?? SHORT_STORY_SEGMENT_LEASE_MS;
+    this.segmentHeartbeatMs = deps.segmentHeartbeatMs ?? SHORT_STORY_SEGMENT_HEARTBEAT_MS;
   }
 
   schedule(taskId: string): void {
@@ -77,6 +93,18 @@ export class ShortStoryProductionService {
         console.error(`[short-story] task failed taskId=${taskId}`, error);
       });
     });
+  }
+
+  scheduleDelayed(taskId: string, delayMs: number): void {
+    const existing = this.delayedTimers.get(taskId);
+    if (existing) clearTimeout(existing);
+    const waitMs = Math.max(20, delayMs);
+    const timer = setTimeout(() => {
+      this.delayedTimers.delete(taskId);
+      this.schedule(taskId);
+    }, waitMs);
+    timer.unref();
+    this.delayedTimers.set(taskId, timer);
   }
 
   async recoverPending(): Promise<void> {
@@ -166,17 +194,44 @@ export class ShortStoryProductionService {
           pendingManualRecovery: false,
           novel: { narrativeForm: "short_story" },
         },
-        select: { id: true },
+        select: {
+          id: true,
+          shortStoryOperationId: true,
+          novel: {
+            select: {
+              shortStoryPlan: {
+                select: {
+                  segments: {
+                    orderBy: { order: "asc" },
+                    select: { order: true, status: true, content: true, userEditedAt: true, updatedAt: true },
+                  },
+                },
+              },
+            },
+          },
+        },
         orderBy: { id: "asc" },
         take: RECOVERY_BATCH_SIZE,
       });
       if (tasks.length === 0) break;
       lastTaskId = tasks[tasks.length - 1].id;
+      const now = Date.now();
       for (const task of tasks) {
-        if (!scheduledIds.has(task.id)) {
-          scheduledIds.add(task.id);
-          this.schedule(task.id);
+        if (scheduledIds.has(task.id)) continue;
+        scheduledIds.add(task.id);
+        const segments = !task.shortStoryOperationId ? (task.novel?.shortStoryPlan?.segments ?? []) : [];
+        const firstUnfinished = segments.find((segment) => (
+          !(segment.status === "completed" && segment.content.trim())
+          && !(segment.status === "failed" && segment.userEditedAt && segment.content.trim())
+        ));
+        if (firstUnfinished?.status === "generating" && !firstUnfinished.userEditedAt) {
+          const remainingMs = firstUnfinished.updatedAt.getTime() + this.segmentLeaseMs - now;
+          if (remainingMs > 0) {
+            this.scheduleDelayed(task.id, remainingMs + SHORT_STORY_LEASE_WAIT_BUFFER_MS);
+            continue;
+          }
         }
+        this.schedule(task.id);
       }
       if (tasks.length < RECOVERY_BATCH_SIZE) break;
     }
@@ -184,6 +239,11 @@ export class ShortStoryProductionService {
 
   async run(taskId: string): Promise<void> {
     if (this.running.has(taskId)) return;
+    const pendingTimer = this.delayedTimers.get(taskId);
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      this.delayedTimers.delete(taskId);
+    }
     this.running.add(taskId);
     try {
       const taskState = await prisma.novelWorkflowTask.findUnique({ where: { id: taskId } });
@@ -201,8 +261,22 @@ export class ShortStoryProductionService {
         return;
       }
       const plan = await this.ensurePlan(context);
-      const completedSegments = await this.writePendingSegments(context, plan);
-      await this.auditAndRepair(context, plan, completedSegments);
+      const writeResult = await this.writePendingSegments(context, plan);
+      if (writeResult.status === "waiting_lease") {
+        await prisma.novelWorkflowTask.updateMany({
+          where: { id: context.task.id, status: { in: ["queued", "running"] }, cancelRequestedAt: null },
+          data: {
+            status: "queued",
+            currentItemKey: `segment:${writeResult.segmentOrder}`,
+            currentItemLabel: "正在等待前序片段释放后自动继续",
+            lastError: null,
+            heartbeatAt: new Date(),
+          },
+        });
+        this.scheduleDelayed(context.task.id, writeResult.resumeAt - Date.now());
+        return;
+      }
+      await this.auditAndRepair(context, plan, writeResult.segments);
     } catch (error) {
       const task = await prisma.novelWorkflowTask.findUnique({ where: { id: taskId } });
       if (!task?.shortStoryOperationId && task?.checkpointType !== "replan_required" && task?.status !== "cancelled" && !task?.cancelRequestedAt) {
@@ -343,7 +417,7 @@ export class ShortStoryProductionService {
   private async writePendingSegments(
     context: Awaited<ReturnType<ShortStoryProductionService["loadContext"]>>,
     plan: Awaited<ReturnType<ShortStoryProductionService["ensurePlan"]>>,
-  ) {
+  ): Promise<WriteSegmentsResult> {
     await prisma.shortStoryPlan.update({
       where: { id: plan.row.id },
       data: { status: "writing" },
@@ -353,7 +427,7 @@ export class ShortStoryProductionService {
         planId: plan.row.id,
         status: "generating",
         userEditedAt: null,
-        updatedAt: { lt: new Date(Date.now() - 5 * 60 * 1000) },
+        updatedAt: { lt: new Date(Date.now() - this.segmentLeaseMs) },
       },
       data: { status: "failed" },
     });
@@ -379,16 +453,17 @@ export class ShortStoryProductionService {
         previousContinuity = parseJson<{ continuitySummary?: string }>(row.qualityResultJson, {}).continuitySummary?.trim() ?? "";
         continue;
       }
+      if (row.status === "generating" && !row.userEditedAt) {
+        return {
+          status: "waiting_lease",
+          resumeAt: row.updatedAt.getTime() + this.segmentLeaseMs + SHORT_STORY_LEASE_WAIT_BUFFER_MS,
+          segmentOrder: row.order,
+        };
+      }
       const segmentPlan = plan.contract.segments.find((item) => item.order === row.order);
       if (!segmentPlan) {
         throw new Error(`短篇计划缺少第 ${row.order} 个内部片段。`);
       }
-      await this.workflowService.markTaskRunning(context.task.id, {
-        stage: "short_story_draft",
-        itemKey: `segment:${row.order}`,
-        itemLabel: `正在续写完整作品（${row.order}/${rows.length}）`,
-        progress: 0.24 + (row.order - 1) / rows.length * 0.58,
-      });
       const claimed = await prisma.shortStorySegment.updateMany({
         where: {
           id: row.id,
@@ -396,11 +471,45 @@ export class ShortStoryProductionService {
           userEditedAt: null,
           status: { in: ["pending", "failed"] },
         },
-        data: { status: "generating" },
+        data: { status: "generating", updatedAt: new Date() },
       });
       if (claimed.count === 0) {
+        const latest = await prisma.shortStorySegment.findUnique({ where: { id: row.id } });
+        if (latest?.status === "completed" && latest.content.trim()) {
+          previousContentTail = latest.content.slice(-1800);
+          previousContinuity = parseJson<{ continuitySummary?: string }>(latest.qualityResultJson, {}).continuitySummary?.trim() ?? "";
+          continue;
+        }
+        if (latest?.status === "generating" && !latest.userEditedAt) {
+          return {
+            status: "waiting_lease",
+            resumeAt: latest.updatedAt.getTime() + this.segmentLeaseMs + SHORT_STORY_LEASE_WAIT_BUFFER_MS,
+            segmentOrder: row.order,
+          };
+        }
         continue;
       }
+      await this.workflowService.markTaskRunning(context.task.id, {
+        stage: "short_story_draft",
+        itemKey: `segment:${row.order}`,
+        itemLabel: `正在续写完整作品（${row.order}/${rows.length}）`,
+        progress: 0.24 + (row.order - 1) / rows.length * 0.58,
+      });
+      const heartbeat = setInterval(() => {
+        const now = new Date();
+        void prisma.shortStorySegment.updateMany({
+          where: { id: row.id, version: row.version, status: "generating", userEditedAt: null },
+          data: { updatedAt: now },
+        }).then(async ({ count }) => {
+          if (count > 0) {
+            await prisma.novelWorkflowTask.updateMany({
+              where: { id: context.task.id, status: "running", cancelRequestedAt: null },
+              data: { heartbeatAt: now },
+            });
+          }
+        }).catch((error) => console.error(`[short-story] segment heartbeat failed segmentId=${row.id}`, error));
+      }, this.segmentHeartbeatMs);
+      heartbeat.unref();
       try {
         const writerInput = {
           originalIdea: context.intent.originalIdea,
@@ -456,18 +565,23 @@ export class ShortStoryProductionService {
           data: { status: "failed" },
         });
         throw error;
+      } finally {
+        clearInterval(heartbeat);
       }
     }
-    return prisma.shortStorySegment.findMany({
-      where: { planId: plan.row.id },
-      orderBy: { order: "asc" },
-    });
+    return {
+      status: "completed",
+      segments: await prisma.shortStorySegment.findMany({
+        where: { planId: plan.row.id },
+        orderBy: { order: "asc" },
+      }),
+    };
   }
 
   private async auditAndRepair(
     context: Awaited<ReturnType<ShortStoryProductionService["loadContext"]>>,
     plan: Awaited<ReturnType<ShortStoryProductionService["ensurePlan"]>>,
-    segments: Awaited<ReturnType<ShortStoryProductionService["writePendingSegments"]>>,
+    segments: ShortStorySegmentRows,
   ): Promise<void> {
     await this.assertRunnable(context.task.id);
     if (segments.some((segment) => segment.status !== "completed" || !segment.content.trim())) {
@@ -525,7 +639,7 @@ export class ShortStoryProductionService {
   private async repairAuditedManuscript(
     context: Awaited<ReturnType<ShortStoryProductionService["loadContext"]>>,
     plan: Awaited<ReturnType<ShortStoryProductionService["ensurePlan"]>>,
-    segments: Awaited<ReturnType<ShortStoryProductionService["writePendingSegments"]>>,
+    segments: ShortStorySegmentRows,
     audit: ShortStoryQualityResult,
     content: string,
   ): Promise<string[] | null> {
@@ -662,7 +776,7 @@ export class ShortStoryProductionService {
   private async generateSingleRepair(
     context: Awaited<ReturnType<ShortStoryProductionService["loadContext"]>>,
     plan: Awaited<ReturnType<ShortStoryProductionService["ensurePlan"]>>,
-    segments: Awaited<ReturnType<ShortStoryProductionService["writePendingSegments"]>>,
+    segments: ShortStorySegmentRows,
     audit: ShortStoryQualityResult,
     content: string,
     allowedSegmentOrders: number[],
