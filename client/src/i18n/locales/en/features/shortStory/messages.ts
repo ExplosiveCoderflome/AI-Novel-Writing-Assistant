@@ -52,6 +52,7 @@ export default {
   "affectedScope": "Affected scope",
   "ending": "Ending",
   "coreIntent": "Core intent",
+  "revisionFields": { "title": "Title", "description": "Description", "coreExperience": "Core selling point", "targetWordCount": "Target word count", "empty": "(empty)", "unavailable": "Current value unavailable", "willChange": "Will change", "unchanged": "Unchanged" },
   "endingPlan": "Ending plan: ",
   "storyFactsToPreserve": "Story facts to preserve",
   "confirmToGenerateTheRevisionTheManuscriptUpdatesWhen": "Confirm to generate the revision. The manuscript updates when all changes are ready. Choose Keep the current text to discard this proposal.",

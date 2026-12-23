@@ -216,6 +216,7 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
   const revisionPreview = revisionImpact ? (
     <RevisionPreview
       impact={revisionImpact}
+      novel={story?.novel}
       disabled={blockRevisionActions}
       applying={applyingRevision}
       onCancel={() => revisionMutation.mutate({ action: "discard", intentVersionId: revisionImpact.intentVersionId })}
@@ -563,8 +564,9 @@ function ShortStoryStyleReviewPanel(props: { story: ShortStoryProjection; isProd
   );
 }
 
-function RevisionPreview(props: {
+export function RevisionPreview(props: {
   impact: ShortStoryRevisionImpact;
+  novel?: ShortStoryProjection["novel"];
   disabled: boolean;
   applying: boolean;
   onCancel: () => void;
@@ -588,7 +590,12 @@ function RevisionPreview(props: {
         <PreviewFact label={uiI18n.t("coreIntent", {ns: "shortStory"})} value={impact.changesCoreIntent ? uiI18n.t("presentation.willChange", {ns: "shortStory"}) : uiI18n.t("presentation.preserved", {ns: "shortStory"})} />
       </div>
       <p className="mt-4 text-sm leading-6 text-muted-foreground">{impact.summary}</p>
-      {impact.direction ? <div className="mt-4 text-sm leading-6"><strong>{impact.direction.title}</strong><p>{impact.direction.premise}</p></div> : null}
+      {impact.direction ? <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <RevisionField label={uiI18n.t("revisionFields.title", {ns: "shortStory"})} current={props.novel?.title} proposed={impact.direction.title} />
+        <RevisionField label={uiI18n.t("revisionFields.description", {ns: "shortStory"})} current={props.novel?.description} proposed={impact.direction.premise} />
+        <RevisionField label={uiI18n.t("revisionFields.coreExperience", {ns: "shortStory"})} current={props.novel?.bookSellingPoint} proposed={impact.direction.coreExperience} />
+        <RevisionField label={uiI18n.t("revisionFields.targetWordCount", {ns: "shortStory"})} current={props.novel ? formatNumber(props.novel.targetWordCount) : undefined} proposed={formatNumber(impact.recommendedTargetWordCount)} />
+      </div> : null}
       {impact.endingPromise ? <p className="mt-3 text-sm leading-6"><strong>{uiI18n.t("endingPlan", {ns: "shortStory"})}</strong>{impact.endingPromise}</p> : null}
       {impact.preservedFacts?.length ? <div className="mt-3 text-sm leading-6"><strong>{uiI18n.t("storyFactsToPreserve", {ns: "shortStory"})}</strong><ul className="list-disc pl-5">{impact.preservedFacts.map((fact) => <li key={fact}>{fact}</li>)}</ul></div> : null}
       {impact.segmentPurposes?.length ? <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm leading-6">{impact.segmentPurposes.map((segment) => <li key={segment.order}>{segment.purpose}</li>)}</ol> : null}
@@ -602,6 +609,20 @@ function RevisionPreview(props: {
       </div>
     </div>
   );
+}
+
+function RevisionField(props: { label: string; current?: string | null; proposed: string }) {
+  // current === undefined 表示当前投影未提供该字段（旧服务端），此时无法判断是否变化。
+  const known = props.current !== undefined;
+  const current = props.current?.trim() ? props.current : known ? uiI18n.t("revisionFields.empty", {ns: "shortStory"}) : uiI18n.t("revisionFields.unavailable", {ns: "shortStory"});
+  const changed = known && (props.current ?? "") !== props.proposed;
+  return <div data-revision-field={changed ? "changed" : known ? "unchanged" : "unknown"} className={changed ? "rounded-lg bg-primary/10 px-3 py-2 text-sm" : "rounded-lg bg-background px-3 py-2 text-sm"}>
+    <div className="text-xs text-muted-foreground">{props.label}</div>
+    <div className="mt-1 whitespace-pre-wrap break-words">{current} <span className="text-muted-foreground">→</span> {props.proposed}</div>
+    {known ? <div className={changed ? "mt-1 text-xs font-medium text-primary" : "mt-1 text-xs text-muted-foreground"}>
+      {changed ? uiI18n.t("revisionFields.willChange", {ns: "shortStory"}) : uiI18n.t("revisionFields.unchanged", {ns: "shortStory"})}
+    </div> : null}
+  </div>;
 }
 
 function PreviewFact(props: { label: string; value: string }) {
