@@ -53,6 +53,7 @@ const integrationTests = new Set([
   "productionKernelBatchExecutionSqlite.test.js",
   "shortStoryRevisionRecovery.test.js",
   "shortStoryManualEditFailure532.test.js",
+  "shortStoryConfirmCompensation.test.js",
   "shortStoryStructuredDiagnostics.test.js",
   "manualChapterSaveSqlite.test.js",
   "chapterCommitFenceSqlite.test.js",

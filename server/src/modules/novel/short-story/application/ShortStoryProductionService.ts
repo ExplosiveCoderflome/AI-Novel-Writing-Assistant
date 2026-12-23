@@ -79,20 +79,105 @@ export class ShortStoryProductionService {
   }
 
   async recoverPending(): Promise<void> {
-    const tasks = await prisma.novelWorkflowTask.findMany({
-      where: {
-        lane: "creation_studio",
-        novelId: { not: null },
-        status: { in: ["queued", "running"] },
-        pendingManualRecovery: false,
-        novel: { narrativeForm: "short_story" },
-      },
-      select: { id: true },
-      orderBy: { updatedAt: "asc" },
-      take: 20,
-    });
-    for (const task of tasks) {
-      this.schedule(task.id);
+    const RECOVERY_BATCH_SIZE = 50;
+    const scheduledIds = new Set<string>();
+    let lastConfirmationId: string | undefined;
+    for (;;) {
+      const confirmations = await prisma.creationStudioConfirmation.findMany({
+        where: {
+          ...(lastConfirmationId ? { id: { gt: lastConfirmationId } } : {}),
+          status: "confirmed",
+          narrativeForm: "short_story",
+          novelId: { not: null },
+          productionTaskId: { not: null },
+          novel: { is: { narrativeForm: "short_story" } },
+          workflowTask: {
+            lane: "creation_studio",
+            cancelRequestedAt: null,
+            pendingManualRecovery: false,
+            checkpointType: null,
+            OR: [{ novelId: null }, { status: "waiting_approval" }],
+          },
+        },
+        select: { id: true, novelId: true, productionTaskId: true },
+        orderBy: { id: "asc" },
+        take: RECOVERY_BATCH_SIZE,
+      });
+      if (confirmations.length === 0) break;
+      lastConfirmationId = confirmations[confirmations.length - 1].id;
+      for (const confirmation of confirmations) {
+        if (!confirmation.novelId || !confirmation.productionTaskId) continue;
+        try {
+          const [task, novel, activeIntent] = await Promise.all([
+            prisma.novelWorkflowTask.findUnique({ where: { id: confirmation.productionTaskId } }),
+            prisma.novel.findUnique({
+              where: { id: confirmation.novelId },
+              select: { id: true, narrativeForm: true, writingLanguage: true, writingPlatform: true },
+            }),
+            prisma.novelIntentVersion.findFirst({
+              where: { workflowTaskId: confirmation.productionTaskId, status: "active" },
+              orderBy: { version: "desc" },
+              select: { impactScopeJson: true },
+            }),
+          ]);
+          if (!task || !novel || task.lane !== "creation_studio" || novel.narrativeForm !== "short_story"
+            || task.checkpointType || task.cancelRequestedAt || task.pendingManualRecovery
+            || (task.novelId && task.novelId !== novel.id)) continue;
+          if (!task.novelId) await this.workflowService.attachNovelToTask(task.id, novel.id, "short_story_plan");
+          if (task.status === "waiting_approval") {
+            const existingSeed = parseJson<Record<string, unknown>>(task.seedPayloadJson, {});
+            const impact = parseJson<{ selectedDirectionId?: string }>(activeIntent?.impactScopeJson, {});
+            await this.workflowService.markTaskRunning(task.id, {
+              stage: "short_story_plan",
+              itemKey: "short_story_plan",
+              itemLabel: "正在规划完整短篇",
+              progress: 0.16,
+              seedPayload: {
+                ...existingSeed,
+                ...(impact.selectedDirectionId ? { selectedDirectionId: impact.selectedDirectionId } : {}),
+                productionTaskId: task.id,
+                confirmedNarrativeForm: "short_story",
+                ...(novel.writingPlatform ? { confirmedWritingPlatform: novel.writingPlatform } : {}),
+                writingLanguage: normalizeWritingLanguage(novel.writingLanguage ?? existingSeed.writingLanguage),
+              },
+            });
+          }
+          const current = await prisma.novelWorkflowTask.findUnique({ where: { id: task.id }, select: { status: true } });
+          if (current?.status === "queued" || current?.status === "running") {
+            scheduledIds.add(task.id);
+            this.schedule(task.id);
+          }
+        } catch (error) {
+          console.error(`[short-story] failed to recover confirmation taskId=${confirmation.productionTaskId}`, error);
+        }
+      }
+      if (confirmations.length < RECOVERY_BATCH_SIZE) break;
+    }
+
+    let lastTaskId: string | undefined;
+    for (;;) {
+      const tasks = await prisma.novelWorkflowTask.findMany({
+        where: {
+          ...(lastTaskId ? { id: { gt: lastTaskId } } : {}),
+          lane: "creation_studio",
+          novelId: { not: null },
+          status: { in: ["queued", "running"] },
+          pendingManualRecovery: false,
+          novel: { narrativeForm: "short_story" },
+        },
+        select: { id: true },
+        orderBy: { id: "asc" },
+        take: RECOVERY_BATCH_SIZE,
+      });
+      if (tasks.length === 0) break;
+      lastTaskId = tasks[tasks.length - 1].id;
+      for (const task of tasks) {
+        if (!scheduledIds.has(task.id)) {
+          scheduledIds.add(task.id);
+          this.schedule(task.id);
+        }
+      }
+      if (tasks.length < RECOVERY_BATCH_SIZE) break;
     }
   }
 
@@ -172,7 +257,9 @@ export class ShortStoryProductionService {
     }
     return {
       task,
-      writingLanguage: normalizeWritingLanguage(parseJson<{ writingLanguage?: unknown }>(task.seedPayloadJson, {})?.writingLanguage),
+      writingLanguage: normalizeWritingLanguage(
+        parseJson<{ writingLanguage?: unknown }>(task.seedPayloadJson, {})?.writingLanguage ?? task.novel.writingLanguage,
+      ),
       novel: task.novel,
       intentRow,
       intent: {

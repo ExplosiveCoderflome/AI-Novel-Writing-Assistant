@@ -96,10 +96,16 @@ function toDirectorCandidate(
   };
 }
 
+export const CONFIRMATION_CLAIM_LEASE_MS = 2 * 60 * 1000;
+
 export class CreationStudioService {
   private readonly workflowService = new NovelWorkflowService();
   private readonly directorService = new NovelDirectorService();
+  private readonly claimLeaseMs: number;
   private longNovelLauncher?: (input: DirectorConfirmRequest, sourceTaskId: string) => Promise<{novel: {id: string}; workflowTaskId: string}>;
+  constructor(deps: { claimLeaseMs?: number } = {}) {
+    this.claimLeaseMs = deps.claimLeaseMs ?? CONFIRMATION_CLAIM_LEASE_MS;
+  }
   configureLongNovelLauncher(launcher?: NonNullable<CreationStudioService["longNovelLauncher"]>): void {this.longNovelLauncher = launcher;}
 
   async interpret(input: CreationStudioInterpretRequest): Promise<CreationStudioTaskProjection> {
@@ -233,16 +239,17 @@ export class CreationStudioService {
       if (existing.idempotencyKey !== input.idempotencyKey) {
         throw new AppError("该创作方向已确认，请继续原有作品。", 409, { uiMessage: { key: "serviceErrors:thisDirectionIsConfirmedContinueWithTheExistingWork" } });
       }
-      if (!existing.novelId || !existing.productionTaskId) {
-        if (existing.status !== "failed") {
-          throw new AppError("确认请求正在处理中，请稍后重试。", 409, { uiMessage: { key: "serviceErrors:confirmationIsBeingProcessedTryAgainLater" } });
+      if (existing.novelId && existing.productionTaskId) {
+        if (existing.narrativeForm === "short_story") {
+          await this.completeShortStoryConfirmation(task.id, existing.novelId, existing.productionTaskId);
         }
-        await prisma.creationStudioConfirmation.update({
-          where: { id: existing.id },
-          data: { status: "claimed" },
-        });
-      } else {
         return this.buildConfirmationResult(task.id, existing.narrativeForm, existing.novelId, existing.productionTaskId);
+      }
+      const staleBefore = new Date(Date.now() - this.claimLeaseMs);
+      const reclaimable = existing.status === "failed"
+        || (existing.status === "claimed" && existing.updatedAt <= staleBefore);
+      if (!reclaimable) {
+        throw new AppError("确认请求正在处理中，请稍后重试。", 409, { uiMessage: { key: "serviceErrors:confirmationIsBeingProcessedTryAgainLater" } });
       }
     }
 
@@ -269,7 +276,26 @@ export class CreationStudioService {
       throw new AppError("所选平台不支持当前作品规模，请重新选择。", 400, { uiMessage: { key: "serviceErrors:chooseAPlatformThatSupportsThisLength" } });
     }
 
-    if (!existing) {
+    let ownsClaim = false;
+    if (existing) {
+      const staleBefore = new Date(Date.now() - this.claimLeaseMs);
+      const reclaimed = await prisma.creationStudioConfirmation.updateMany({
+        where: {
+          id: existing.id,
+          novelId: null,
+          productionTaskId: null,
+          OR: [
+            { status: "failed" },
+            { status: "claimed", updatedAt: { lte: staleBefore } },
+          ],
+        },
+        data: { status: "claimed", updatedAt: new Date() },
+      });
+      if (reclaimed.count !== 1) {
+        throw new AppError("确认请求正在处理中，请稍后重试。", 409, { uiMessage: { key: "serviceErrors:confirmationIsBeingProcessedTryAgainLater" } });
+      }
+      ownsClaim = true;
+    } else {
       try {
         await prisma.creationStudioConfirmation.create({
           data: {
@@ -278,6 +304,7 @@ export class CreationStudioService {
             narrativeForm: input.narrativeForm,
           },
         });
+        ownsClaim = true;
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
           return this.confirm(taskId, input);
@@ -286,11 +313,21 @@ export class CreationStudioService {
       }
     }
 
-    const confirmedInput = { ...input, writingLanguage: normalizeWritingLanguage(input.writingLanguage ?? seed.writingLanguage) };
-    if (input.narrativeForm === "short_story") {
-      return this.confirmShortStory(task.id, seed, intent.id, direction, confirmedInput);
+    try {
+      const confirmedInput = { ...input, writingLanguage: resolvedWritingLanguage };
+      if (input.narrativeForm === "short_story") {
+        return await this.confirmShortStory(task.id, seed, intent.id, direction, confirmedInput);
+      }
+      return await this.confirmLongNovel(task.id, seed, intent.id, direction, confirmedInput);
+    } catch (error) {
+      if (ownsClaim && input.narrativeForm === "short_story") {
+        await prisma.creationStudioConfirmation.updateMany({
+          where: { workflowTaskId: task.id, status: "claimed", novelId: null },
+          data: { status: "failed" },
+        });
+      }
+      throw error;
     }
-    return this.confirmLongNovel(task.id, seed, intent.id, direction, confirmedInput);
   }
 
   private async runInterpretation(taskId: string, input: {
@@ -465,23 +502,71 @@ export class CreationStudioService {
       });
       return created;
     });
-    await this.workflowService.attachNovelToTask(taskId, novel.id, "short_story_plan");
-    await this.workflowService.markTaskRunning(taskId, {
+    await this.completeShortStoryConfirmation(taskId, novel.id, taskId, {
+      ...seed,
+      selectedDirectionId: direction.id,
+      productionTaskId: taskId,
+      confirmedNarrativeForm: "short_story",
+      confirmedWritingPlatform: input.writingPlatform,
+      writingLanguage: input.writingLanguage,
+    });
+    return this.buildConfirmationResult(taskId, "short_story", novel.id, taskId);
+  }
+
+  async completeShortStoryConfirmation(
+    taskId: string,
+    novelId: string,
+    productionTaskId: string,
+    seedPayload?: CreationStudioSeed,
+  ): Promise<void> {
+    const [task, novel, activeIntent] = await Promise.all([
+      prisma.novelWorkflowTask.findUnique({ where: { id: productionTaskId } }),
+      prisma.novel.findUnique({
+        where: { id: novelId },
+        select: { id: true, narrativeForm: true, writingLanguage: true, writingPlatform: true },
+      }),
+      seedPayload
+        ? Promise.resolve(null)
+        : prisma.novelIntentVersion.findFirst({
+          where: { workflowTaskId: productionTaskId, status: "active" },
+          orderBy: { version: "desc" },
+          select: { impactScopeJson: true },
+        }),
+    ]);
+    if (!task || !novel || task.lane !== "creation_studio" || novel.narrativeForm !== "short_story"
+      || task.checkpointType || task.cancelRequestedAt || task.pendingManualRecovery
+      || (task.novelId && task.novelId !== novelId)) return;
+    if (!task.novelId) await this.workflowService.attachNovelToTask(productionTaskId, novelId, "short_story_plan");
+    if (task.status !== "waiting_approval") return;
+    let resolvedSeed = seedPayload;
+    if (!resolvedSeed) {
+      const existingSeed = parseSeedPayload<CreationStudioSeed>(task.seedPayloadJson) ?? { idea: "" };
+      let selectedDirectionId = existingSeed.selectedDirectionId;
+      if (activeIntent?.impactScopeJson) {
+        try {
+          const parsedImpact = JSON.parse(activeIntent.impactScopeJson) as { selectedDirectionId?: string };
+          if (parsedImpact.selectedDirectionId) selectedDirectionId = parsedImpact.selectedDirectionId;
+        } catch {
+          // Keep existing seed direction if impact JSON is malformed.
+        }
+      }
+      resolvedSeed = {
+        ...existingSeed,
+        ...(selectedDirectionId ? { selectedDirectionId } : {}),
+        productionTaskId,
+        confirmedNarrativeForm: "short_story",
+        ...(novel.writingPlatform ? { confirmedWritingPlatform: novel.writingPlatform as WritingPlatform } : {}),
+        writingLanguage: normalizeWritingLanguage(novel.writingLanguage ?? existingSeed.writingLanguage),
+      };
+    }
+    await this.workflowService.markTaskRunning(productionTaskId, {
       stage: "short_story_plan",
       itemKey: "short_story_plan",
       itemLabel: "正在规划完整短篇",
       progress: 0.16,
-      seedPayload: {
-        ...seed,
-        selectedDirectionId: direction.id,
-        productionTaskId: taskId,
-        confirmedNarrativeForm: "short_story",
-        confirmedWritingPlatform: input.writingPlatform,
-        writingLanguage: input.writingLanguage,
-      },
+      seedPayload: resolvedSeed as unknown as Record<string, unknown>,
     });
-    shortStoryProductionService.schedule(taskId);
-    return this.buildConfirmationResult(taskId, "short_story", novel.id, taskId);
+    shortStoryProductionService.schedule(productionTaskId);
   }
 
   private async confirmLongNovel(
@@ -588,8 +673,8 @@ export class CreationStudioService {
         productionTaskId,
       );
     } catch (error) {
-      await prisma.creationStudioConfirmation.update({
-        where: { workflowTaskId: taskId },
+      await prisma.creationStudioConfirmation.updateMany({
+        where: { workflowTaskId: taskId, status: "claimed", novelId: null },
         data: { status: "failed" },
       });
       throw error;
