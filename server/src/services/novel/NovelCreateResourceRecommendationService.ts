@@ -47,6 +47,11 @@ interface RecommendNovelCreateResourcesInput {
   provider?: LLMProvider;
   model?: string;
   temperature?: number;
+  reasoningEnabled?: boolean;
+  taskId?: string;
+  stage?: string;
+  itemKey?: string;
+  entrypoint?: string;
 }
 
 export interface ResolvedNovelProductionFoundation {
@@ -261,6 +266,11 @@ export class NovelCreateResourceRecommendationService {
         provider: input.provider,
         model: input.model,
         temperature: Math.min(input.temperature ?? 0.3, 0.5),
+        ...(typeof input.reasoningEnabled === "boolean" ? { reasoningEnabled: input.reasoningEnabled } : {}),
+        ...(input.taskId ? { taskId: input.taskId } : {}),
+        ...(input.stage ? { stage: input.stage } : {}),
+        ...(input.itemKey ? { itemKey: input.itemKey } : {}),
+        ...(input.entrypoint ? { entrypoint: input.entrypoint } : {}),
       },
     });
 

@@ -21,6 +21,8 @@ import type {
   NovelResourceRecommendationOption,
 } from "@ai-novel/shared/types/novelResourceRecommendation";
 import { prisma } from "../../../db/prisma";
+import { StructuredOutputError } from "../../../llm/structuredOutput";
+import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import {
   marketCreativeBriefPrompt,
@@ -57,6 +59,59 @@ interface StoredMarketBriefSelection {
   signals: MarketTrendReport["signals"];
   creativeSeed?: MarketCreativeSeed | null;
   productionFoundation?: NovelCreateResourceRecommendation | null;
+  foundationStatus?: "resolved" | "pending" | "failed";
+  foundationWarning?: string | null;
+}
+
+class MarketRadarAnalysisStageError extends Error {
+  readonly stage: "platform_digest" | "cross_platform_synthesis";
+  readonly platform?: MarketRadarPlatform;
+  readonly causeError: unknown;
+
+  constructor(stage: "platform_digest" | "cross_platform_synthesis", platform: MarketRadarPlatform | undefined, causeError: unknown) {
+    super(causeError instanceof Error ? causeError.message : String(causeError));
+    this.name = "MarketRadarAnalysisStageError";
+    this.stage = stage;
+    this.platform = platform;
+    this.causeError = causeError;
+  }
+}
+
+function formatMarketRadarAnalysisFailure(error: unknown): {
+  stage: "platform_digest" | "cross_platform_synthesis" | "unknown";
+  platform: MarketRadarPlatform | null;
+  userMessage: string;
+  diagnostics: Record<string, unknown>;
+} {
+  const stageError = error instanceof MarketRadarAnalysisStageError ? error : null;
+  const stage = stageError?.stage ?? "unknown";
+  const platform = stageError?.platform ?? null;
+  const rootError = stageError ? stageError.causeError : error;
+  const rawMessage = rootError instanceof Error ? rootError.message : String(rootError || "未知错误");
+  const structured = rootError instanceof StructuredOutputError ? rootError : null;
+  const stageLabel = stage === "platform_digest" && platform
+    ? `${platformLabel(platform)}分榜摘要`
+    : stage === "cross_platform_synthesis"
+      ? "跨平台综合分析"
+      : null;
+  const userMessage = stageLabel
+    ? `AI分析失败（${stageLabel}）：${rawMessage}`
+    : `AI分析失败：${rawMessage}`;
+  return {
+    stage,
+    platform,
+    userMessage,
+    diagnostics: {
+      stage,
+      platform,
+      errorCategory: structured?.category ?? null,
+      provider: structured?.diagnostics?.target?.provider ?? null,
+      model: structured?.diagnostics?.target?.model ?? null,
+      failureReason: structured?.diagnostics?.response?.failureReason ?? null,
+      httpStatus: structured?.diagnostics?.response?.httpStatus ?? null,
+      message: rawMessage,
+    },
+  };
 }
 
 interface StoredMarketReportData {
@@ -237,6 +292,8 @@ export function parseStoredMarketBriefSelection(value: string): StoredMarketBrie
       signals: Array.isArray(parsed.signals) ? parsed.signals : [],
       creativeSeed: parsed.creativeSeed ?? null,
       productionFoundation: parsed.productionFoundation ?? null,
+      ...(parsed.foundationStatus ? { foundationStatus: parsed.foundationStatus } : {}),
+      ...(parsed.foundationWarning !== undefined ? { foundationWarning: parsed.foundationWarning } : {}),
     };
 }
 
@@ -453,18 +510,31 @@ export class MarketRadarService {
     });
   }
 
-  async startScan(platforms?: MarketRadarPlatform[]): Promise<MarketScanRun> {
+  async startScan(
+    platforms?: MarketRadarPlatform[],
+    options: { force?: boolean } = {},
+  ): Promise<MarketScanRun> {
     const requestedPlatforms = normalizePlatforms(platforms);
-    const recent = await prisma.marketScanRun.findFirst({
-      where: { createdAt: { gte: new Date(Date.now() - REFRESH_GUARD_MS) }, status: { in: ["queued", "running", "ready", "analyzing", "succeeded", "partial"] } },
-      orderBy: { createdAt: "desc" },
+    const recentRuns = await prisma.marketScanRun.findMany({
+      where: { createdAt: { gte: new Date(Date.now() - REFRESH_GUARD_MS) } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 20,
       include: { snapshots: { include: { items: true } } },
     });
-    const hasObfuscatedFanqieData = recent?.snapshots.some((snapshot) => snapshot.platform === "fanqie"
-      && snapshot.items.some((item) => hasPrivateUseCharacters(item.title) || hasPrivateUseCharacters(item.author)));
-    const hasLegacyCompletedProgress = recent && ["ready", "partial", "succeeded"].includes(recent.status) && recent.progress < 1;
-    if (recent && samePlatforms(recent.requestedPlatformsJson, requestedPlatforms) && !hasObfuscatedFanqieData && !hasLegacyCompletedProgress) {
-      return this.getScan(recent.id) as Promise<MarketScanRun>;
+    const latestSamePlatform = recentRuns.find((item) => samePlatforms(item.requestedPlatformsJson, requestedPlatforms));
+    if (latestSamePlatform) {
+      if (["queued", "running", "analyzing"].includes(latestSamePlatform.status)) {
+        const active = await this.getScan(latestSamePlatform.id);
+        if (active) return { ...active, reused: true };
+      }
+      const isReusableCompletedStatus = ["ready", "succeeded", "partial"].includes(latestSamePlatform.status);
+      const hasObfuscatedFanqieData = latestSamePlatform.snapshots.some((snapshot) => snapshot.platform === "fanqie"
+        && snapshot.items.some((item) => hasPrivateUseCharacters(item.title) || hasPrivateUseCharacters(item.author)));
+      const hasLegacyCompletedProgress = isReusableCompletedStatus && latestSamePlatform.progress < 1;
+      if (!options.force && isReusableCompletedStatus && !hasObfuscatedFanqieData && !hasLegacyCompletedProgress) {
+        const reused = await this.getScan(latestSamePlatform.id);
+        if (reused) return { ...reused, reused: true };
+      }
     }
 
     const run = await prisma.marketScanRun.create({
@@ -478,7 +548,8 @@ export class MarketRadarService {
         data: { status: "failed", progress: 1, lastError: message, finishedAt: new Date() },
       });
     }));
-    return this.getScan(run.id) as Promise<MarketScanRun>;
+    const created = await this.getScan(run.id);
+    return { ...(created as MarketScanRun), reused: false };
   }
 
   async startAnalysis(
@@ -519,14 +590,15 @@ export class MarketRadarService {
     });
     if (claimed.count > 0) {
       setImmediate(() => void this.analyzeRankings(runId, uniqueSelections, requestedItemIds).catch(async (error) => {
+        const failure = formatMarketRadarAnalysisFailure(error);
+        console.error("[market-radar] analysis failed", { runId, ...failure.diagnostics });
         const snapshots = await prisma.marketRankingSnapshot.findMany({ where: { runId }, include: { items: true } });
         const hasFailures = snapshots.some((snapshot) => snapshot.status === "failed");
-        await prisma.marketScanRun.update({
-          where: { id: runId },
+        await prisma.marketScanRun.updateMany({
+          where: { id: runId, status: "analyzing" },
           data: {
             status: hasFailures ? "partial" : "ready",
-            progress: 1,
-            lastError: error instanceof Error ? `AI分析失败：${error.message}` : "AI分析失败，请重试。",
+            lastError: failure.userMessage,
             finishedAt: new Date(),
           },
         });
@@ -570,6 +642,8 @@ export class MarketRadarService {
       platformStatuses: buildPlatformStatuses(run.snapshots),
       rankingItems: run.snapshots.flatMap((snapshot) => snapshot.items.map((item) => toRankingItem({ ...item, snapshot }))),
       report,
+      provider: run.provider ?? null,
+      model: run.model ?? null,
       lastError: run.lastError,
       createdAt: run.createdAt.toISOString(),
       startedAt: run.startedAt?.toISOString() ?? null,
@@ -592,43 +666,156 @@ export class MarketRadarService {
     if (uniqueIds.length < 1 || uniqueIds.length > 5) throw new Error("请选择1至5项市场信号。");
     const selectedSignals = uniqueIds.map((id) => report.signals.find((signal) => signal.id === id)).filter(Boolean) as MarketTrendReport["signals"];
     if (selectedSignals.length !== uniqueIds.length) throw new Error("选择中包含不属于当前报告的市场信号。");
-    const result = await runStructuredPrompt({
-      asset: marketCreativeBriefPrompt,
-      promptInput: {
-        influenceMode: input.influenceMode,
-        selectedSignalsText: selectedSignals.map((signal) => `${signal.kind}｜${signal.label}｜${signal.summary}`).join("\n"),
-      },
-      options: { temperature: 0.25, maxTokens: 2_800, stage: "market_radar", itemKey: "creative_brief", entrypoint: "market_radar" },
+    return runWithLlmUsageTracking({ marketScanRunId: report.scanRunId, stage: "market_radar" }, async () => {
+      const result = await runStructuredPrompt({
+        asset: marketCreativeBriefPrompt,
+        promptInput: {
+          influenceMode: input.influenceMode,
+          selectedSignalsText: selectedSignals.map((signal) => `${signal.kind}｜${signal.label}｜${signal.summary}`).join("\n"),
+        },
+        options: {
+          temperature: 0.25,
+          maxTokens: 2_800,
+          reasoningEnabled: false,
+          taskId: report.scanRunId,
+          stage: "market_radar",
+          itemKey: "creative_brief",
+          entrypoint: "market_radar",
+        },
+      });
+      const runtimePromptBlock = buildMarketBriefRuntimePromptBlock(
+        result.output.promptBlock,
+        result.output.creativeSeed,
+        selectedSignals,
+      );
+      const baseSelection: StoredMarketBriefSelection = {
+        signals: selectedSignals,
+        creativeSeed: result.output.creativeSeed,
+        productionFoundation: null,
+        foundationStatus: "pending",
+        foundationWarning: null,
+      };
+      const savedRow = await prisma.marketCreativeBrief.create({
+        data: {
+          reportId: report.id,
+          influenceMode: input.influenceMode,
+          selectedSignalsJson: JSON.stringify(baseSelection),
+          summary: result.output.summary,
+          promptBlock: runtimePromptBlock,
+        },
+      });
+      try {
+        const foundation = await novelCreateResourceRecommendationService.resolveRequired({
+          marketBriefPrompt: runtimePromptBlock,
+          genreId: report.productionFoundationSync?.genre?.id,
+          primaryStoryModeId: report.productionFoundationSync?.storyModes?.primaryStoryMode.id,
+          secondaryStoryModeId: report.productionFoundationSync?.storyModes?.secondaryStoryMode?.id,
+          description: result.output.creativeSeed.openingIdea,
+          bookSellingPoint: result.output.creativeSeed.bookSellingPoint,
+          first30ChapterPromise: result.output.creativeSeed.first30ChapterPromise,
+          reasoningEnabled: false,
+          taskId: report.scanRunId,
+          stage: "market_radar",
+          itemKey: "brief_resource_recommendation",
+          entrypoint: "market_radar",
+        });
+        const productionFoundation = markMarketRecommended(foundation.recommendation);
+        const updated = await prisma.marketCreativeBrief.update({
+          where: { id: savedRow.id },
+          data: {
+            selectedSignalsJson: JSON.stringify({
+              ...baseSelection,
+              productionFoundation,
+              foundationStatus: "resolved",
+              foundationWarning: null,
+            } satisfies StoredMarketBriefSelection),
+          },
+        });
+        return this.serializeBrief(updated);
+      } catch (error) {
+        const warning = error instanceof Error ? error.message : "题材与推进推荐暂未生成。";
+        console.error("[market-radar] brief resource recommendation failed", {
+          briefId: savedRow.id,
+          reportId: report.id,
+          scanRunId: report.scanRunId,
+          message: warning,
+        });
+        const updated = await prisma.marketCreativeBrief.update({
+          where: { id: savedRow.id },
+          data: {
+            selectedSignalsJson: JSON.stringify({
+              ...baseSelection,
+              productionFoundation: null,
+              foundationStatus: "failed",
+              foundationWarning: warning,
+            } satisfies StoredMarketBriefSelection),
+          },
+        });
+        return this.serializeBrief(updated);
+      }
     });
-    const runtimePromptBlock = buildMarketBriefRuntimePromptBlock(
-      result.output.promptBlock,
-      result.output.creativeSeed,
-      selectedSignals,
-    );
-    const foundation = await novelCreateResourceRecommendationService.resolveRequired({
-      marketBriefPrompt: runtimePromptBlock,
-      genreId: report.productionFoundationSync?.genre?.id,
-      primaryStoryModeId: report.productionFoundationSync?.storyModes?.primaryStoryMode.id,
-      secondaryStoryModeId: report.productionFoundationSync?.storyModes?.secondaryStoryMode?.id,
-      description: result.output.creativeSeed.openingIdea,
-      bookSellingPoint: result.output.creativeSeed.bookSellingPoint,
-      first30ChapterPromise: result.output.creativeSeed.first30ChapterPromise,
+  }
+
+  async retryBriefFoundation(id: string): Promise<MarketCreativeBrief> {
+    const row = await prisma.marketCreativeBrief.findUnique({ where: { id } });
+    if (!row) throw new Error("市场创作简报不存在。");
+    const selection = parseStoredMarketBriefSelection(row.selectedSignalsJson);
+    if (selection.productionFoundation) {
+      return this.serializeBrief(row);
+    }
+    const report = await this.getReport(row.reportId);
+    const scanRunId = report?.scanRunId ?? null;
+    return runWithLlmUsageTracking({ marketScanRunId: scanRunId, stage: "market_radar" }, async () => {
+      try {
+        const foundation = await novelCreateResourceRecommendationService.resolveRequired({
+          marketBriefPrompt: row.promptBlock,
+          genreId: report?.productionFoundationSync?.genre?.id,
+          primaryStoryModeId: report?.productionFoundationSync?.storyModes?.primaryStoryMode.id,
+          secondaryStoryModeId: report?.productionFoundationSync?.storyModes?.secondaryStoryMode?.id,
+          description: selection.creativeSeed?.openingIdea,
+          bookSellingPoint: selection.creativeSeed?.bookSellingPoint,
+          first30ChapterPromise: selection.creativeSeed?.first30ChapterPromise,
+          reasoningEnabled: false,
+          taskId: scanRunId ?? undefined,
+          stage: "market_radar",
+          itemKey: "brief_resource_recommendation",
+          entrypoint: "market_radar",
+        });
+        const productionFoundation = markMarketRecommended(foundation.recommendation);
+        const updated = await prisma.marketCreativeBrief.update({
+          where: { id: row.id },
+          data: {
+            selectedSignalsJson: JSON.stringify({
+              ...selection,
+              productionFoundation,
+              foundationStatus: "resolved",
+              foundationWarning: null,
+            } satisfies StoredMarketBriefSelection),
+          },
+        });
+        return this.serializeBrief(updated);
+      } catch (error) {
+        const warning = error instanceof Error ? error.message : "题材与推进推荐暂未生成。";
+        console.error("[market-radar] brief resource recommendation retry failed", {
+          briefId: row.id,
+          reportId: row.reportId,
+          scanRunId,
+          message: warning,
+        });
+        await prisma.marketCreativeBrief.update({
+          where: { id: row.id },
+          data: {
+            selectedSignalsJson: JSON.stringify({
+              ...selection,
+              productionFoundation: null,
+              foundationStatus: "failed",
+              foundationWarning: warning,
+            } satisfies StoredMarketBriefSelection),
+          },
+        });
+        throw new Error(`补全题材与推进推荐失败：${warning}`);
+      }
     });
-    const productionFoundation = markMarketRecommended(foundation.recommendation);
-    const row = await prisma.marketCreativeBrief.create({
-      data: {
-        reportId: report.id,
-        influenceMode: input.influenceMode,
-        selectedSignalsJson: JSON.stringify({
-          signals: selectedSignals,
-          creativeSeed: result.output.creativeSeed,
-          productionFoundation,
-        }),
-        summary: result.output.summary,
-        promptBlock: runtimePromptBlock,
-      },
-    });
-    return this.serializeBrief(row);
   }
 
   async getBrief(id: string): Promise<MarketCreativeBrief | null> {
@@ -759,71 +946,114 @@ export class MarketRadarService {
     selectedLists: MarketRadarAnalysisListSelection[],
     selectedItemIds?: string[],
   ): Promise<void> {
-    const snapshots = await prisma.marketRankingSnapshot.findMany({ where: { runId }, include: { items: true } });
-    const successful = snapshots.filter((snapshot) => snapshot.status === "succeeded" && snapshot.items.length > 0);
-    const analysisSnapshots = selectMarketAnalysisSnapshots(successful, selectedLists)
-      .map((snapshot) => ({ ...snapshot, items: selectMarketAnalysisItems(snapshot.items, selectedItemIds) }))
-      .filter((snapshot) => snapshot.items.length > 0);
-    const requested = [...new Set(snapshots.map((snapshot) => snapshot.platform as MarketRadarPlatform))];
-    const allRows = analysisSnapshots.flatMap((snapshot) => snapshot.items.map((item) => ({ ...item, snapshot })));
-    const allItems = allRows.map(toRankingItem);
-    const platformDigests = await Promise.all(requested.map(async (platform) => {
-      const items = allItems.filter((item) => item.platform === platform);
-      if (items.length === 0) return null;
-      const result = await runStructuredPrompt({
-        asset: marketPlatformDigestPrompt,
-        promptInput: { platformLabel: platformLabel(platform), rankingText: formatRankingItems(items) },
-        options: { temperature: 0.2, maxTokens: 3_000, taskId: runId, stage: "market_radar", itemKey: `digest_${platform}`, entrypoint: "market_radar" },
+    return runWithLlmUsageTracking({ marketScanRunId: runId, stage: "market_radar" }, async () => {
+      const snapshots = await prisma.marketRankingSnapshot.findMany({ where: { runId }, include: { items: true } });
+      const successful = snapshots.filter((snapshot) => snapshot.status === "succeeded" && snapshot.items.length > 0);
+      const analysisSnapshots = selectMarketAnalysisSnapshots(successful, selectedLists)
+        .map((snapshot) => ({ ...snapshot, items: selectMarketAnalysisItems(snapshot.items, selectedItemIds) }))
+        .filter((snapshot) => snapshot.items.length > 0);
+      const requested = [...new Set(snapshots.map((snapshot) => snapshot.platform as MarketRadarPlatform))];
+      const allRows = analysisSnapshots.flatMap((snapshot) => snapshot.items.map((item) => ({ ...item, snapshot })));
+      const allItems = allRows.map(toRankingItem);
+      const activePlatforms = requested.filter((platform) => allItems.some((item) => item.platform === platform));
+      let completedDigests = 0;
+      const platformDigests = await Promise.all(activePlatforms.map(async (platform) => {
+        const items = allItems.filter((item) => item.platform === platform);
+        try {
+          const result = await runStructuredPrompt({
+            asset: marketPlatformDigestPrompt,
+            promptInput: { platformLabel: platformLabel(platform), rankingText: formatRankingItems(items) },
+            options: {
+              temperature: 0.2,
+              maxTokens: 3_000,
+              reasoningEnabled: false,
+              taskId: runId,
+              stage: "market_radar",
+              itemKey: `digest_${platform}`,
+              entrypoint: "market_radar",
+            },
+          });
+          completedDigests += 1;
+          const progress = Math.min(0.75, Number((0.05 + (completedDigests / Math.max(activePlatforms.length, 1)) * 0.7).toFixed(2)));
+          await prisma.marketScanRun.updateMany({
+            where: { id: runId, status: "analyzing" },
+            data: { progress },
+          });
+          return { platform, ...result.output };
+        } catch (error) {
+          throw new MarketRadarAnalysisStageError("platform_digest", platform, error);
+        }
+      }));
+      await prisma.marketScanRun.updateMany({
+        where: { id: runId, status: "analyzing" },
+        data: { progress: 0.75 },
       });
-      return { platform, ...result.output };
-    }));
-    await prisma.marketScanRun.update({ where: { id: runId }, data: { progress: 0.75 } });
 
-    await ensureSystemResourceStarterData();
-    const [genreTree, storyModeTree, history] = await Promise.all([
-      this.genreService.listGenreTree(),
-      this.storyModeService.listStoryModeTree(),
-      this.buildHistorySummary(analysisSnapshots),
-    ]);
-    const genreCatalog = flattenGenreCatalog(genreTree);
-    const storyModeCatalog = flattenStoryModeCatalog(storyModeTree);
-    const synthesis = await runStructuredPrompt({
-      asset: marketTrendSynthesisPrompt,
-      promptInput: {
-        platformDigestsText: platformDigests.filter(Boolean).map((digest) => `${platformLabel(digest!.platform)}\n${digest!.platformSummary}\n${JSON.stringify(digest!.signals)}`).join("\n\n"),
-        historyText: history.text,
-        genreCatalogText: formatFoundationCatalog(genreCatalog),
-        storyModeCatalogText: formatStoryModeCatalog(storyModeCatalog),
-        allowedGenreIds: genreCatalog.map((item) => item.id),
-        allowedStoryModeIds: storyModeCatalog.map((item) => item.id),
-        hasComparableHistory: history.hasComparableHistory,
-      },
-      options: { temperature: 0.2, maxTokens: 6_000, taskId: runId, stage: "market_radar", itemKey: "cross_platform_synthesis", entrypoint: "market_radar" },
-    });
-    const { productionFoundation: productionFoundationDraft, ...reportOutput } = synthesis.output;
-    await prisma.marketTrendReport.create({
-      data: {
-        runId,
-        summary: synthesis.output.summary,
-        structuredDataJson: JSON.stringify({
-          ...reportOutput,
-          productionFoundationDraft,
-          productionFoundationSync: {},
-          analyzedLists: selectedLists,
-          analyzedItemIds: selectedItemIds,
-        }),
-      },
-    });
-    const hasFailures = snapshots.some((snapshot) => snapshot.status === "failed");
-    await prisma.marketScanRun.update({
-      where: { id: runId },
-      data: {
-        status: hasFailures ? "partial" : "succeeded",
-        progress: 1,
-        provider: synthesis.meta.provider,
-        model: synthesis.meta.model,
-        finishedAt: new Date(),
-      },
+      await ensureSystemResourceStarterData();
+      const [genreTree, storyModeTree, history] = await Promise.all([
+        this.genreService.listGenreTree(),
+        this.storyModeService.listStoryModeTree(),
+        this.buildHistorySummary(analysisSnapshots),
+      ]);
+      const genreCatalog = flattenGenreCatalog(genreTree);
+      const storyModeCatalog = flattenStoryModeCatalog(storyModeTree);
+      let synthesis;
+      try {
+        synthesis = await runStructuredPrompt({
+          asset: marketTrendSynthesisPrompt,
+          promptInput: {
+            platformDigestsText: platformDigests.filter(Boolean).map((digest) => `${platformLabel(digest!.platform)}\n${digest!.platformSummary}\n${JSON.stringify(digest!.signals)}`).join("\n\n"),
+            historyText: history.text,
+            genreCatalogText: formatFoundationCatalog(genreCatalog),
+            storyModeCatalogText: formatStoryModeCatalog(storyModeCatalog),
+            allowedGenreIds: genreCatalog.map((item) => item.id),
+            allowedStoryModeIds: storyModeCatalog.map((item) => item.id),
+            hasComparableHistory: history.hasComparableHistory,
+          },
+          options: {
+            temperature: 0.2,
+            maxTokens: 6_000,
+            reasoningEnabled: false,
+            taskId: runId,
+            stage: "market_radar",
+            itemKey: "cross_platform_synthesis",
+            entrypoint: "market_radar",
+          },
+        });
+      } catch (error) {
+        throw new MarketRadarAnalysisStageError("cross_platform_synthesis", undefined, error);
+      }
+
+      const activeRun = await prisma.marketScanRun.findUnique({ where: { id: runId }, select: { status: true } });
+      if (activeRun?.status !== "analyzing") {
+        return;
+      }
+
+      const { productionFoundation: productionFoundationDraft, ...reportOutput } = synthesis.output;
+      await prisma.marketTrendReport.create({
+        data: {
+          runId,
+          summary: synthesis.output.summary,
+          structuredDataJson: JSON.stringify({
+            ...reportOutput,
+            productionFoundationDraft,
+            productionFoundationSync: {},
+            analyzedLists: selectedLists,
+            analyzedItemIds: selectedItemIds,
+          }),
+        },
+      });
+      const hasFailures = snapshots.some((snapshot) => snapshot.status === "failed");
+      await prisma.marketScanRun.updateMany({
+        where: { id: runId, status: "analyzing" },
+        data: {
+          status: hasFailures ? "partial" : "succeeded",
+          progress: 1,
+          provider: synthesis.meta.resolvedProvider ?? synthesis.meta.provider ?? null,
+          model: synthesis.meta.resolvedModel ?? synthesis.meta.model ?? null,
+          finishedAt: new Date(),
+        },
+      });
     });
   }
 
@@ -873,11 +1103,20 @@ export class MarketRadarService {
 
   private serializeBrief(row: { id: string; reportId: string; influenceMode: string; selectedSignalsJson: string; summary: string; promptBlock: string; createdAt: Date }): MarketCreativeBrief {
     const selection = parseStoredMarketBriefSelection(row.selectedSignalsJson);
+    const foundationStatus = selection.productionFoundation
+      ? "resolved"
+      : selection.foundationStatus === "failed"
+        ? "failed"
+        : selection.foundationStatus === "pending"
+          ? "pending"
+          : "legacy";
     return {
       id: row.id, reportId: row.reportId, influenceMode: row.influenceMode as MarketCreativeBrief["influenceMode"],
       selectedSignals: selection.signals, summary: row.summary, promptBlock: row.promptBlock,
       creativeSeed: selection.creativeSeed ?? null,
       productionFoundation: selection.productionFoundation ?? null,
+      foundationStatus,
+      foundationWarning: selection.foundationWarning ?? null,
       createdAt: row.createdAt.toISOString(),
     };
   }

@@ -99,6 +99,7 @@ const integrationTests = new Set([
   "novelWorkflowRuntime.test.js",
   "p0bRealPrismaChain.test.js",
   "marketRadarRepeatAnalysis.test.js",
+  "marketRadarReliability543_551.test.js",
   "prompting-governance.test.js",
   "prompting.test.js",
   "promptWorkbench.test.js",

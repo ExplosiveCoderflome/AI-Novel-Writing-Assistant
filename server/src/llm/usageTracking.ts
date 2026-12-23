@@ -13,6 +13,7 @@ export interface LlmUsageTrackingContext {
     novelId?: string | null;
     directorRunId?: string | null;
     directorNextRunId?: string | null;
+    marketScanRunId?: string | null;
     stage?: string | null;
     directorStepIdempotencyKey?: string | null;
     directorNodeKey?: string | null;
@@ -74,6 +75,7 @@ export function runWithLlmUsageTracking<T>(context: LlmUsageTrackingContext, run
         novelId: mergeContextValue(current?.novelId, context.novelId),
         directorRunId: mergeContextValue(current?.directorRunId, context.directorRunId),
         directorNextRunId: mergeContextValue(current?.directorNextRunId, context.directorNextRunId),
+        marketScanRunId: mergeContextValue(current?.marketScanRunId, context.marketScanRunId),
         stage: mergeContextValue(current?.stage, context.stage),
         directorStepIdempotencyKey: mergeContextValue(current?.directorStepIdempotencyKey, context.directorStepIdempotencyKey),
         directorNodeKey: mergeContextValue(current?.directorNodeKey, context.directorNodeKey),

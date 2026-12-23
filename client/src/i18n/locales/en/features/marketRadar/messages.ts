@@ -53,4 +53,8 @@ export default {
   "savedAt": "Saved at {{value1}}",
   "startBookWithThisTopic": "Start Book with This Topic",
   "savedTopicsEmptyHint": "After completing AI analysis, save the hot topics you approve and your own topic reference will form here.",
+  "reusedRecentScanNotice": "Reused ranking results fetched within the last 30 minutes (captured at {{value1}}). Use force rescan to fetch fresh rankings now.",
+  "forceRescanRankings": "Force Rescan",
+  "analysisModelInfo": "Analysis model: {{model}}",
+  "briefSavedWithoutFoundationNotice": "Your market brief was saved, but genre and story-mode recommendations could not be generated yet. You can retry or choose them manually on the setup page.",
 } as const;
