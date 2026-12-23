@@ -126,7 +126,9 @@ function harness(generate, deps = {}) {
         },
       };
       if (id.endsWith("/shortStory/shortStory.prompts")) return assets;
-      if (id.endsWith("/workflow/NovelWorkflowService")) return { NovelWorkflowService: Workflow };
+      if (id.endsWith("/workflow/NovelWorkflowService")) {
+        return deps.realWorkflow ? require("../dist/services/novel/workflow/NovelWorkflowService") : { NovelWorkflowService: Workflow };
+      }
       if (id.endsWith("/storyMode/storyModeProfile")) return { buildStoryModePromptBlock: () => "", parseStoryModeProfileJson: () => null };
       if (id.endsWith("/services/styleEngine/StyleRuntimeResolver")) return { StyleRuntimeResolver: class { async resolve() { return { context: { compiledBlocks: { contract: null } } }; } } };
       if (id.startsWith(".")) {
@@ -324,4 +326,80 @@ test("#533 stale worker returning while B is still actively generating cannot st
     assert.deepEqual(rows.map((r) => r.content), ["第一段已完成正文", "B正常完成第二段", "B正常完成第三段"]);
     assert.equal((await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } })).status, "succeeded");
   }
+});
+
+test("#533 a superseded writer cannot follow a later manual edit into another review", async () => {
+  for (const afterCompletion of [true, false]) {
+    const f = await fixture({ status: "pending" });
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    const reviewing = Promise.withResolvers(), finish = Promise.withResolvers();
+    const deps = { realWorkflow: true, segmentHeartbeatMs: 60_000 };
+    const a = harness(async input => {
+      if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "replan_required", summary: "过期审校", issues: [] };
+      entered.resolve();
+      await release.promise;
+      return { content: "过期片段", continuitySummary: "旧请求返回的摘要不应进入下一段。" };
+    }, deps);
+    const b = harness(async input => {
+      if (input.asset.id === "shortStoryFullAuditPrompt") {
+        reviewing.resolve();
+        await finish.promise;
+        return { decision: "accepted", summary: "当前审校", issues: [] };
+      }
+      return { content: "新片段" + input.promptInput.segment.order, continuitySummary: "当前请求完成后的连续性摘要。" };
+    }, deps);
+    const old = a.production.run(f.task.id);
+    await entered.promise;
+    const where = { id: f.saved.segments[1].id };
+    await prisma.shortStorySegment.update({ where, data: { leaseExpiresAt: new Date(0) } });
+    const current = b.production.run(f.task.id);
+    try {
+      await Promise.race([reviewing.promise, current.then(() => assert.fail("B did not reach review"))]);
+      if (afterCompletion) {
+        finish.resolve();
+        await current;
+      }
+      const row = await prisma.shortStorySegment.findUniqueOrThrow({ where });
+      const { ShortStoryStudioService } = require("../dist/modules/novel/short-story/application/ShortStoryStudioService");
+      await new ShortStoryStudioService().updateSegment(f.novel.id, row.id, {
+        expectedVersion: row.version, content: "作者接管后保存的第二段正文",
+      });
+      const taskWhere = { where: { id: f.task.id } };
+      const before = await prisma.novelWorkflowTask.findUniqueOrThrow(taskWhere);
+      release.resolve();
+      await old;
+      assert.deepEqual(a.calls.map(call => call.order), [2]);
+      assert.deepEqual(await prisma.novelWorkflowTask.findUniqueOrThrow(taskWhere), before);
+      assert.equal((await prisma.shortStorySegment.findUniqueOrThrow({ where })).content, "作者接管后保存的第二段正文");
+    } finally {
+      finish.resolve();
+      release.resolve();
+      await Promise.all([old, current]);
+    }
+  }
+});
+
+test("#533 a superseded full audit cannot change a newer checkpoint or saved audit", async () => {
+  const f = await fixture({ status: "completed", content: "第二段已完成" });
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[2].id }, data: { status: "completed", content: "第三段已完成" } });
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  const a = harness(async () => {
+    entered.resolve();
+    await release.promise;
+    return { decision: "replan_required", summary: "过期审校", issues: [] };
+  }, { realWorkflow: true });
+  const b = harness(async () => ({ decision: "accepted", summary: "当前审校", issues: [] }), { realWorkflow: true });
+  const old = a.production.run(f.task.id);
+  await entered.promise;
+  try {
+    await b.production.run(f.task.id);
+  } finally {
+    release.resolve();
+    await old;
+  }
+  const result = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.checkpointType, "workflow_completed");
+  const saved = await prisma.shortStoryPlan.findUniqueOrThrow({ where: { id: f.saved.id } });
+  assert.equal(JSON.parse(saved.auditResultJson).summary, "当前审校");
 });

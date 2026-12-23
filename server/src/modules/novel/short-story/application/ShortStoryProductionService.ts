@@ -1,3 +1,4 @@
+import type { NovelWorkflowTask, Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { countShortStoryWords } from "@ai-novel/shared/types/writingLanguageDefaults";
@@ -71,6 +72,32 @@ class ProductionLeaseLostError extends Error {
     super("SHORT_STORY_SEGMENT_LEASE_LOST");
     this.name = "ProductionLeaseLostError";
   }
+}
+
+type ProductionOwner = Pick<NovelWorkflowTask, "id" | "novelId" | "attemptCount" | "seedPayloadJson">;
+
+function productionWhere(owner: ProductionOwner): Prisma.NovelWorkflowTaskWhereInput {
+  return {
+    id: owner.id, novelId: owner.novelId, lane: "creation_studio",
+    attemptCount: owner.attemptCount, seedPayloadJson: owner.seedPayloadJson,
+    status: { in: ["queued", "running"] }, shortStoryOperationId: null,
+    cancelRequestedAt: null, pendingManualRecovery: false,
+    OR: [{ checkpointType: null }, { checkpointType: { notIn: ["replan_required", "step_review_required", "workflow_completed"] } }],
+  };
+}
+
+// The segment lease ends on manual save. Keep a separate identity through review and checkpoint writes.
+async function advanceExecution(tx: Prisma.TransactionClient, owner: ProductionOwner): Promise<string> {
+  const seed = JSON.parse(owner.seedPayloadJson ?? "{}");
+  if (!seed || typeof seed !== "object" || Array.isArray(seed)) throw new Error("短篇创作任务信息无效。");
+  const seedPayloadJson = JSON.stringify({ ...seed, shortStoryExecutionId: randomUUID() });
+  const changed = await tx.novelWorkflowTask.updateMany({ where: productionWhere(owner), data: { seedPayloadJson } });
+  if (!changed.count) throw new ProductionLeaseLostError();
+  return seedPayloadJson;
+}
+
+function productionWorkflow(owner: ProductionOwner) {
+  return new NovelWorkflowService(() => productionWhere(owner));
 }
 
 export class ShortStoryProductionService {
@@ -255,6 +282,7 @@ export class ShortStoryProductionService {
       this.delayedTimers.delete(taskId);
     }
     this.running.add(taskId);
+    let owner: ProductionOwner | undefined;
     try {
       const taskState = await prisma.novelWorkflowTask.findUnique({ where: { id: taskId } });
       if (!taskState || taskState.checkpointType === "replan_required" || taskState.pendingManualRecovery
@@ -263,9 +291,12 @@ export class ShortStoryProductionService {
         await shortStoryRevisionService.run(taskState.shortStoryOperationId);
         return;
       }
+      owner = taskState;
       const context = await this.loadContext(taskId);
+      await this.assertRunnable(owner);
+      owner = context.task;
       if (isLegacyRevision(context.task, context.intentRow.source)) {
-        await this.workflowService.markTaskFailed(taskId, "请重新预览并确认修改，已保存的正文和快照会保留。", {
+        await productionWorkflow(owner).markTaskFailed(taskId, "请重新预览并确认修改，已保存的正文和快照会保留。", {
           stage: "short_story_review", itemKey: "revision_apply", itemLabel: "请重新预览修改范围",
         });
         return;
@@ -274,7 +305,7 @@ export class ShortStoryProductionService {
       const writeResult = await this.writePendingSegments(context, plan);
       if (writeResult.status === "waiting_lease") {
         await prisma.novelWorkflowTask.updateMany({
-          where: { id: context.task.id, status: { in: ["queued", "running"] }, cancelRequestedAt: null },
+          where: productionWhere(owner),
           data: {
             status: "queued",
             currentItemKey: `segment:${writeResult.segmentOrder}`,
@@ -289,11 +320,11 @@ export class ShortStoryProductionService {
       await this.auditAndRepair(context, plan, writeResult.segments);
     } catch (error) {
       if (error instanceof ProductionLeaseLostError) return;
-      const task = await prisma.novelWorkflowTask.findUnique({ where: { id: taskId } });
-      if (task && !task.shortStoryOperationId && task.checkpointType !== "replan_required"
-        && (task.status === "queued" || task.status === "running") && !task.cancelRequestedAt) {
+      if (owner) {
+        const task = await prisma.novelWorkflowTask.findFirst({ where: productionWhere(owner) });
+        if (!task) return;
         const message = error instanceof Error ? error.message : "短篇生成未完成。";
-        await this.workflowService.markTaskFailed(taskId, message, {
+        await productionWorkflow(owner).markTaskFailed(taskId, message, {
           stage: this.resolveFailureStage(task.currentItemKey),
           itemLabel: "生成暂时中断，可从当前位置继续",
         });
@@ -378,15 +409,15 @@ export class ShortStoryProductionService {
         }),
       };
     }
-    await this.assertRunnable(context.task.id);
-    await this.workflowService.markTaskRunning(context.task.id, {
+    await this.assertRunnable(context.task);
+    await productionWorkflow(context.task).markTaskRunning(context.task.id, {
       stage: "short_story_plan",
       itemKey: "short_story_plan",
       itemLabel: "正在规划完整短篇",
       progress: 0.16,
     });
     const generated = await runShortStoryPlan({
-      beforeRetry: () => this.assertRunnable(context.task.id),
+      beforeRetry: () => this.assertRunnable(context.task),
       promptInput: {
         originalIdea: context.intent.originalIdea,
         understanding: context.intent.understanding,
@@ -404,6 +435,7 @@ export class ShortStoryProductionService {
         temperature: 0.55,
       },
     });
+    await this.assertRunnable(context.task);
     const row = await prisma.shortStoryPlan.create({
       data: {
         novelId: context.novel.id,
@@ -431,7 +463,7 @@ export class ShortStoryProductionService {
     plan: Awaited<ReturnType<ShortStoryProductionService["ensurePlan"]>>,
   ): Promise<WriteSegmentsResult> {
     await prisma.shortStoryPlan.update({
-      where: { id: plan.row.id },
+      where: this.ownedPlan(plan.row.id, context.task),
       data: { status: "writing" },
     });
     const now = new Date();
@@ -439,6 +471,7 @@ export class ShortStoryProductionService {
     await prisma.shortStorySegment.updateMany({
       where: {
         planId: plan.row.id,
+        novel: { workflowTasks: { some: productionWhere(context.task) } },
         status: "generating",
         userEditedAt: null,
         OR: [
@@ -455,7 +488,7 @@ export class ShortStoryProductionService {
       orderBy: { order: "asc" },
     });
     for (const row of rows) {
-      await this.assertRunnable(context.task.id);
+      await this.assertRunnable(context.task);
       if (row.status === "failed" && row.userEditedAt && row.content.trim()) {
         await prisma.shortStorySegment.updateMany({
           where: { id: row.id, version: row.version, status: "failed", userEditedAt: { not: null } },
@@ -484,21 +517,24 @@ export class ShortStoryProductionService {
       }
       const leaseToken = randomUUID();
       const claimNow = new Date();
-      const claimed = await prisma.shortStorySegment.updateMany({
-        where: {
-          id: row.id,
-          version: row.version,
-          userEditedAt: null,
-          status: { in: ["pending", "failed"] },
-        },
-        data: {
-          status: "generating",
-          leaseToken,
-          leaseExpiresAt: new Date(claimNow.getTime() + this.segmentLeaseMs),
-          updatedAt: claimNow,
-        },
+      const nextSeed = await prisma.$transaction(async tx => {
+        const claimed = await tx.shortStorySegment.updateMany({
+          where: {
+            id: row.id,
+            version: row.version,
+            userEditedAt: null,
+            status: { in: ["pending", "failed"] },
+          },
+          data: {
+            status: "generating",
+            leaseToken,
+            leaseExpiresAt: new Date(claimNow.getTime() + this.segmentLeaseMs),
+            updatedAt: claimNow,
+          },
+        });
+        return claimed.count ? advanceExecution(tx, context.task) : null;
       });
-      if (claimed.count === 0) {
+      if (!nextSeed) {
         const latest = await prisma.shortStorySegment.findUnique({ where: { id: row.id } });
         if (latest?.status === "completed" && latest.content.trim()) {
           previousContentTail = latest.content.slice(-1800);
@@ -515,23 +551,21 @@ export class ShortStoryProductionService {
         }
         throw new ProductionLeaseLostError();
       }
-      await this.workflowService.markTaskRunning(context.task.id, {
+      context.task.seedPayloadJson = nextSeed;
+      await productionWorkflow(context.task).markTaskRunning(context.task.id, {
         stage: "short_story_draft",
         itemKey: `segment:${row.order}`,
         itemLabel: `正在续写完整作品（${row.order}/${rows.length}）`,
         progress: 0.24 + (row.order - 1) / rows.length * 0.58,
       });
+      const ownedSegment: Prisma.ShortStorySegmentWhereInput = {
+        id: row.id, version: row.version, status: "generating", userEditedAt: null, leaseToken,
+        novel: { workflowTasks: { some: productionWhere(context.task) } },
+      };
       const heartbeat = setInterval(() => {
         const tick = new Date();
         void prisma.shortStorySegment.updateMany({
-          where: {
-            id: row.id,
-            version: row.version,
-            status: "generating",
-            userEditedAt: null,
-            leaseToken,
-            leaseExpiresAt: { gt: tick },
-          },
+          where: { ...ownedSegment, leaseExpiresAt: { gt: tick } },
           data: {
             leaseExpiresAt: new Date(tick.getTime() + this.segmentLeaseMs),
             updatedAt: tick,
@@ -539,7 +573,7 @@ export class ShortStoryProductionService {
         }).then(async ({ count }) => {
           if (count > 0) {
             await prisma.novelWorkflowTask.updateMany({
-              where: { id: context.task.id, status: "running", cancelRequestedAt: null },
+              where: productionWhere(context.task),
               data: { heartbeatAt: tick },
             });
           }
@@ -579,13 +613,7 @@ export class ShortStoryProductionService {
           },
         });
         const saved = await prisma.shortStorySegment.updateMany({
-          where: {
-            id: row.id,
-            version: row.version,
-            status: "generating",
-            userEditedAt: null,
-            leaseToken,
-          },
+          where: ownedSegment,
           data: {
             content: generated.output.content.trim(),
             status: "completed",
@@ -604,6 +632,7 @@ export class ShortStoryProductionService {
           previousContentTail = generated.output.content.slice(-1800);
         } else {
           const latest = await prisma.shortStorySegment.findUnique({ where: { id: row.id } });
+          await this.assertRunnable(context.task);
           if (latest?.userEditedAt && latest.status === "completed" && latest.content.trim()) {
             previousContentTail = latest.content.slice(-1800);
             previousContinuity = parseJson<{ continuitySummary?: string }>(latest.qualityResultJson, {}).continuitySummary?.trim() ?? "";
@@ -614,7 +643,7 @@ export class ShortStoryProductionService {
       } catch (error) {
         if (error instanceof ProductionLeaseLostError) throw error;
         const marked = await prisma.shortStorySegment.updateMany({
-          where: { id: row.id, version: row.version, status: "generating", userEditedAt: null, leaseToken },
+          where: ownedSegment,
           data: { status: "failed", leaseToken: null, leaseExpiresAt: null },
         });
         if (marked.count === 0) {
@@ -642,13 +671,17 @@ export class ShortStoryProductionService {
     plan: Awaited<ReturnType<ShortStoryProductionService["ensurePlan"]>>,
     segments: ShortStorySegmentRows,
   ): Promise<void> {
-    await this.assertRunnable(context.task.id);
+    await this.assertRunnable(context.task);
     if (segments.some((segment) => segment.status !== "completed" || !segment.content.trim())) {
       throw new Error("短篇仍有未完成片段，无法进行全篇审校。");
     }
     const content = segments.map((segment) => segment.content.trim()).join("\n\n");
-    await prisma.shortStoryPlan.update({ where: { id: plan.row.id }, data: { status: "reviewing" } });
-    await this.workflowService.markTaskRunning(context.task.id, {
+    context.task.seedPayloadJson = await prisma.$transaction(async tx => {
+      const seed = await advanceExecution(tx, context.task);
+      await tx.shortStoryPlan.update({ where: { id: plan.row.id }, data: { status: "reviewing" } });
+      return seed;
+    });
+    await productionWorkflow(context.task).markTaskRunning(context.task.id, {
       stage: "short_story_review",
       itemKey: "full_audit",
       itemLabel: "正在检查完整成稿",
@@ -656,13 +689,13 @@ export class ShortStoryProductionService {
     });
     const audited = await this.auditManuscript(context, plan, content, "full_audit");
     if (!audited) return;
-    await this.assertRunnable(context.task.id);
+    await this.assertRunnable(context.task);
     await prisma.shortStoryPlan.update({
-      where: { id: plan.row.id },
+      where: this.ownedPlan(plan.row.id, context.task),
       data: { auditResultJson: JSON.stringify(audited.output) },
     });
     if (audited.output.decision === "replan_required") {
-      await this.workflowService.recordCheckpoint(context.task.id, {
+      await productionWorkflow(context.task).recordCheckpoint(context.task.id, {
         stage: "short_story_review",
         checkpointType: "replan_required",
         checkpointSummary: audited.output.summary,
@@ -676,15 +709,15 @@ export class ShortStoryProductionService {
       ? await this.repairAuditedManuscript(context, plan, segments, audited.output, content)
       : [];
     if (!qualityDebt) return;
-    await this.assertRunnable(context.task.id);
+    await this.assertRunnable(context.task);
     await prisma.shortStoryPlan.update({
-      where: { id: plan.row.id },
+      where: this.ownedPlan(plan.row.id, context.task),
       data: {
         status: "completed",
         qualityDebtJson: JSON.stringify(qualityDebt),
       },
     });
-    await this.workflowService.recordCheckpoint(context.task.id, {
+    await productionWorkflow(context.task).recordCheckpoint(context.task.id, {
       stage: "short_story_review",
       checkpointType: "workflow_completed",
       checkpointSummary: qualityDebt.length > 0
@@ -710,7 +743,7 @@ export class ShortStoryProductionService {
     if (allowedSegmentOrders.length === 0) return qualityDebt;
 
     const expressionOnly = hasOnlyExpressionIssues(audit);
-    await this.workflowService.markTaskRunning(context.task.id, {
+    await productionWorkflow(context.task).markTaskRunning(context.task.id, {
       stage: "short_story_review",
       itemKey: "single_patch",
       itemLabel: "正在完成必要修整",
@@ -731,7 +764,7 @@ export class ShortStoryProductionService {
         };
       });
       if (candidate.every((segment, index) => segment.content === segments[index].content)) return qualityDebt;
-      await this.assertRunnable(context.task.id);
+      await this.assertRunnable(context.task);
       const candidateContent = candidate.map(segment => segment.content.trim()).join("\n\n");
       reviewed = await this.auditManuscript(context, plan, candidateContent, "repair_review", expressionOnly);
       if (reviewed) {
@@ -744,13 +777,13 @@ export class ShortStoryProductionService {
       }
     } catch (error) {
       if (!expressionOnly) throw error;
-      await this.assertRunnable(context.task.id);
+      await this.assertRunnable(context.task);
       console.warn("[short-story.review] expression repair deferred", { taskId: context.task.id, error });
       return qualityDebt;
     }
     if (!reviewed) return null;
     if (!postRepairKeepsManuscript(reviewed.output.decision)) return qualityDebt;
-    await this.assertRunnable(context.task.id);
+    await this.assertRunnable(context.task);
     const acceptedAudit = reviewed.output;
     await prisma.$transaction(async tx => {
       const current = await tx.shortStorySegment.findMany({ where: { planId: plan.row.id } });
@@ -780,7 +813,7 @@ export class ShortStoryProductionService {
         });
         if (saved.count !== 1) throw new ProductionVersionConflictError();
       }
-      await tx.shortStoryPlan.update({ where: { id: plan.row.id }, data: { auditResultJson: JSON.stringify(acceptedAudit) } });
+      await tx.shortStoryPlan.update({ where: this.ownedPlan(plan.row.id, context.task), data: { auditResultJson: JSON.stringify(acceptedAudit) } });
     });
     return [];
   }
@@ -822,6 +855,7 @@ export class ShortStoryProductionService {
     } catch (error) {
       if (!(error instanceof ShortStoryAuditBudgetError) || expressionOnly) throw error;
       const isEnglish = context.writingLanguage === "en";
+      await this.assertRunnable(context.task);
       const checkpointSummary = error.reason === "context_budget_exceeded"
         ? (isEnglish
           ? "This manuscript exceeds what the current model can review in one pass. Switch to a model with a larger context window (or lower the route's max output limit) under Models & Providers, then click Continue generation."
@@ -833,7 +867,7 @@ export class ShortStoryProductionService {
           : (isEnglish
             ? "The selected model does not have a registered context window size yet, so full review cannot run. Switch to a model with a registered context window or ask your maintainer to add this model's context capability, then click Continue generation."
             : "当前所选模型尚未登记上下文窗口信息，暂无法执行全篇检查。请换用已登记上下文窗口的模型，或联系维护人员补齐模型能力信息后再点击“继续生成”。");
-      await this.workflowService.recordCheckpoint(context.task.id, {
+      await productionWorkflow(context.task).recordCheckpoint(context.task.id, {
         stage: "short_story_review", checkpointType: "step_review_required", checkpointSummary,
         itemLabel: "请检查模型的上下文范围", progress: 0.9,
       });
@@ -850,7 +884,7 @@ export class ShortStoryProductionService {
     allowedSegmentOrders: number[],
   ) {
     const repaired = await runShortStoryPatch({
-      beforeRetry: () => this.assertRunnable(context.task.id),
+      beforeRetry: () => this.assertRunnable(context.task),
       promptInput: {
         originalIdea: context.intent.originalIdea,
         understanding: context.intent.understanding,
@@ -881,14 +915,15 @@ export class ShortStoryProductionService {
     return repaired.output;
   }
 
-  private async assertRunnable(taskId: string): Promise<void> {
-    const task = await prisma.novelWorkflowTask.findUnique({
-      where: { id: taskId },
-      select: { status: true, cancelRequestedAt: true },
+  private ownedPlan(id: string, owner: ProductionOwner): Prisma.ShortStoryPlanWhereUniqueInput {
+    return { id, novel: { workflowTasks: { some: productionWhere(owner) } } };
+  }
+
+  private async assertRunnable(owner: ProductionOwner): Promise<void> {
+    const current = await prisma.novelWorkflowTask.findFirst({
+      where: productionWhere(owner), select: { id: true },
     });
-    if (!task || task.status === "cancelled" || task.cancelRequestedAt) {
-      throw new Error("WORKFLOW_TASK_CANCELLED");
-    }
+    if (!current) throw new ProductionLeaseLostError();
   }
 
   private resolveFailureStage(itemKey: string | null | undefined) {
