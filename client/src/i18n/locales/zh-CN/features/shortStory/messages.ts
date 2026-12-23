@@ -52,6 +52,7 @@ export default {
   "affectedScope": "影响范围",
   "ending": "结尾",
   "coreIntent": "核心意图",
+  "revisionFields": { "title": "书名", "description": "简介", "coreExperience": "核心卖点", "targetWordCount": "目标字数", "empty": "（空）", "unavailable": "当前值未提供", "willChange": "将修改", "unchanged": "保持不变" },
   "endingPlan": "结尾安排：",
   "storyFactsToPreserve": "保留的故事事实",
   "confirmToGenerateTheRevisionTheManuscriptUpdatesWhen": "确认后会生成调整内容，全部完成后更新正文。选择「先不修改」可放弃这份方案。",

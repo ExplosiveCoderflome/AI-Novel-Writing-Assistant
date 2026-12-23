@@ -193,6 +193,45 @@ test("a saved revision preview is restored without running a model until its sou
   assert.equal(resumed.calls.length, 0);
 });
 
+test("short story projection includes the current metadata shown beside revision values", async () => {
+  const f = await fixture();
+  await prisma.novel.update({ where: { id: f.novel.id }, data: { description: "原始简介", bookSellingPoint: "原始卖点" } });
+  const projection = await harness(output).studio.getProjection(f.novel.id);
+  assert.equal(projection.novel.description, "原始简介");
+  assert.equal(projection.novel.bookSellingPoint, "原始卖点");
+});
+
+test("#534 revision preview exposes every novel field that publishing will overwrite, and publish writes exactly those values", async () => {
+  const f = await fixture();
+  await prisma.novel.update({ where: { id: f.novel.id }, data: { description: "原始简介", bookSellingPoint: "原始卖点", targetWordCount: 3000 } });
+  const revisedDirection = { ...direction, title: "新标题", premise: "修订后的简介", coreExperience: "修订后被扩写的核心卖点，篇幅明显变长" };
+  const h = harness((input) => input.asset.id === "shortStoryRevisionImpactPrompt"
+    ? { ...output(input), recommendedTargetWordCount: 3600, revisedDirection }
+    : output(input));
+  await h.studio.previewRevision(f.novel.id, "修正第二段的设定矛盾");
+  const projection = await h.studio.getProjection(f.novel.id);
+  const pending = projection.pendingRevision;
+  assert.ok(pending, "preview should be pending confirmation");
+  // 确认页展示的“当前值”来自投影
+  assert.equal(projection.novel.title, f.novel.title);
+  assert.equal(projection.novel.description, "原始简介");
+  assert.equal(projection.novel.bookSellingPoint, "原始卖点");
+  assert.equal(projection.novel.targetWordCount, 3000);
+  // 确认页展示的“新值”来自预览
+  assert.equal(pending.direction.title, "新标题");
+  assert.equal(pending.direction.premise, "修订后的简介");
+  assert.equal(pending.direction.coreExperience, "修订后被扩写的核心卖点，篇幅明显变长");
+  assert.equal(pending.recommendedTargetWordCount, 3600);
+  await h.studio.applyRevision(f.novel.id, pending.intentVersionId);
+  await h.production.run(f.task.id);
+  assert.equal((await h.studio.getProjection(f.novel.id)).production.status, "succeeded");
+  const published = await prisma.novel.findUnique({ where: { id: f.novel.id } });
+  assert.equal(published.title, pending.direction.title);
+  assert.equal(published.description, pending.direction.premise);
+  assert.equal(published.bookSellingPoint, pending.direction.coreExperience);
+  assert.equal(published.targetWordCount, pending.recommendedTargetWordCount);
+});
+
 test("discarding the visible proposal persists without bringing back an older proposal", async () => {
   const f = await fixture();
   const h = harness(output);

@@ -96,6 +96,8 @@ export class ShortStoryStudioService {
       novel: {
         id: novel.id,
         title: novel.title,
+        description: novel.description,
+        bookSellingPoint: novel.bookSellingPoint,
         narrativeForm: novel.narrativeForm,
         targetWordCount: novel.targetWordCount ?? plan?.targetWordCount ?? 0,
         derivedFromNovelId: novel.derivedFromNovelId,
