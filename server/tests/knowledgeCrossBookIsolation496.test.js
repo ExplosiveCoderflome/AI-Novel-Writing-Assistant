@@ -66,6 +66,9 @@ test("cross-book isolation (#496): bound docs never leak into unbound books whil
   const world1 = await prisma.world.create({
     data: { id: "world-1", name: "沧澜界" },
   });
+  const world2 = await prisma.world.create({
+    data: { id: "world-2", name: "星渊界" },
+  });
   const bookA = await prisma.novel.create({
     data: { id: "book-a", title: "作品A" },
   });
@@ -87,6 +90,11 @@ test("cross-book isolation (#496): bound docs never leak into unbound books whil
     content: "沧澜界灵气潮汐规则",
   });
   await createDocWithVersion({
+    id: "doc-world-2",
+    title: "星渊界秘史",
+    content: "星渊界专属禁术",
+  });
+  await createDocWithVersion({
     id: "doc-shared-global",
     title: "通用写法与公共资料",
     content: "公共参考资料：三幕式推进节奏",
@@ -102,6 +110,7 @@ test("cross-book isolation (#496): bound docs never leak into unbound books whil
     data: [
       { targetType: "novel", targetId: bookA.id, documentId: "doc-a-private" },
       { targetType: "world", targetId: world1.id, documentId: "doc-world-1" },
+      { targetType: "world", targetId: world2.id, documentId: "doc-world-2" },
     ],
   });
 
@@ -109,23 +118,17 @@ test("cross-book isolation (#496): bound docs never leak into unbound books whil
   const bookADocs = await resolveKnowledgeDocumentIds({ targetType: "novel", targetId: bookA.id });
   assert.deepEqual(bookADocs, ["doc-a-private"]);
 
-  // 2. Book B has no binding and no world -> only unbound enabled shared docs (never Book A or World 1 docs)
+  // 2. Book B has no binding and no world -> only unbound enabled shared docs (never Book A or World 1/2 docs)
   const bookBDocs = await resolveKnowledgeDocumentIds({ targetType: "novel", targetId: bookB.id });
   assert.deepEqual(bookBDocs, ["doc-shared-global"]);
 
-  // 3. Book C has no novel binding but belongs to World 1 -> inherits World 1's bound doc (even when worldId is not passed explicitly)
+  // 3. Book C has no novel binding but belongs to World 1 -> inherits World 1's bound doc from DB
   const bookCDocsImplicit = await resolveKnowledgeDocumentIds({ targetType: "novel", targetId: bookC.id });
   assert.deepEqual(bookCDocsImplicit, ["doc-world-1"]);
-  const bookCDocsExplicit = await resolveKnowledgeDocumentIds({
-    targetType: "novel",
-    targetId: bookC.id,
-    worldId: world1.id,
-  });
-  assert.deepEqual(bookCDocsExplicit, ["doc-world-1"]);
 
   // 4. Unscoped global search still sees all enabled documents
   const globalDocs = await resolveKnowledgeDocumentIds({});
-  assert.deepEqual(globalDocs.sort(), ["doc-a-private", "doc-shared-global", "doc-world-1"]);
+  assert.deepEqual(globalDocs.sort(), ["doc-a-private", "doc-shared-global", "doc-world-1", "doc-world-2"]);
 
   // 5. Explicit knowledgeDocumentIds selection remains honored
   const explicitDocs = await resolveKnowledgeDocumentIds({
@@ -150,4 +153,28 @@ test("cross-book isolation (#496): bound docs never leak into unbound books whil
   assert.deepEqual(bookCSources.documents, ["doc-world-1"]);
   const bookASources = await hybrid.describeReadSources({ novelId: bookA.id });
   assert.deepEqual(bookASources.documents, ["doc-a-private"]);
+
+  // 8. Boundary (#496): mismatched caller-supplied worldId must NEVER leak another world's private documents
+  const bookBWithForeignWorld = await resolveKnowledgeDocumentIds({
+    targetType: "novel",
+    targetId: bookB.id,
+    worldId: world1.id,
+  });
+  assert.deepEqual(bookBWithForeignWorld, ["doc-shared-global"]);
+  const bookBSourcesWithForeignWorld = await hybrid.describeReadSources({
+    novelId: bookB.id,
+    worldId: world1.id,
+  });
+  assert.deepEqual(bookBSourcesWithForeignWorld.documents, ["doc-shared-global"]);
+
+  // Book C belongs to World 1, so passing World 2 still resolves only World 1's docs (never World 2's docs)
+  const bookCSourcesWithForeignWorld = await hybrid.describeReadSources({
+    novelId: bookC.id,
+    worldId: world2.id,
+  });
+  assert.deepEqual(bookCSourcesWithForeignWorld.documents, ["doc-world-1"]);
+
+  // Direct world-scoped query without novelId still resolves that world's bound documents
+  const world2DirectSources = await hybrid.describeReadSources({ worldId: world2.id });
+  assert.deepEqual(world2DirectSources.documents, ["doc-world-2"]);
 });

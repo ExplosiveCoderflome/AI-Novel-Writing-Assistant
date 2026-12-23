@@ -51,7 +51,6 @@ export function buildKnowledgeContentHash(content: string): string {
 export async function resolveKnowledgeDocumentIds(input: {
   targetType?: KnowledgeBindingTargetType;
   targetId?: string;
-  worldId?: string;
   knowledgeDocumentIds?: string[];
 }): Promise<string[]> {
   const explicitIds = input.knowledgeDocumentIds;
@@ -84,15 +83,14 @@ export async function resolveKnowledgeDocumentIds(input: {
       return uniqueIds(bindings.map((item) => item.documentId));
     }
 
-    if (input.targetType === "novel") {
-      let resolvedWorldId = input.worldId?.trim();
-      if (!resolvedWorldId && typeof prisma.novel?.findUnique === "function") {
-        const novel = await prisma.novel.findUnique({
-          where: { id: input.targetId },
-          select: { worldId: true },
-        });
-        resolvedWorldId = novel?.worldId?.trim() || undefined;
-      }
+    // For a novel target, the novel's persisted worldId in DB is the sole authority;
+    // never trust a caller-supplied worldId that could cross into another world's private documents.
+    if (input.targetType === "novel" && typeof prisma.novel?.findUnique === "function") {
+      const novel = await prisma.novel.findUnique({
+        where: { id: input.targetId },
+        select: { worldId: true },
+      });
+      const resolvedWorldId = novel?.worldId?.trim() || undefined;
       if (resolvedWorldId) {
         const worldBindings = await prisma.knowledgeBinding.findMany({
           where: {
