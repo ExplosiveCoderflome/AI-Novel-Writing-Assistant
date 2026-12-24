@@ -297,6 +297,8 @@ export default {
   "statusFailed": "Failed",
   "statusCancelled": "Cancelled",
   "statusArchived": "Archived",
+  "statusPendingRecovery": "Paused for recovery",
+  "resumePausedAnalysis": "Resume analysis",
   "loadingBookAnalysis": "Loading Book Analysis...",
   "sidebarSourceRangeSummary": "Range: {{value1}}",
   "selectedChapters": "Selected chapters",

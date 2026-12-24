@@ -12,6 +12,7 @@ export type BookAnalysisPrimaryAction =
   | "create"
   | "select"
   | "view_results"
+  | "resume_recovery"
   | "resume_budget"
   | "rebuild"
   | "copy";
@@ -161,6 +162,18 @@ export function resolveBookAnalysisNextAction(input: {
 
   const status = input.status ?? analysis.status;
   const sections = summarizeBookAnalysisSections(analysis);
+  if ((status === "queued" || status === "running") && analysis.pendingManualRecovery) {
+    return {
+      tone: "warning",
+      title: (display?.("recoveryTitle") ?? "拆书任务已暂停，等待继续生成"),
+      description: sections.readable > 0
+        ? (display?.("recoveryDescriptionWithResults", { readable: sections.readable, missing: describeMissingExpectedSections(sections, display) }) ?? `上次中断前已有 ${sections.readable} 个小节保留。${describeMissingExpectedSections(sections, display)}点击继续后会从原进度补跑剩余小节。`)
+        : (display?.("recoveryDescription") ?? "服务重启后任务已暂停，不会自动重复消耗额度。点击继续即可从原进度恢复生成。"),
+      action: "resume_recovery",
+      actionLabel: (display?.("resumeRecovery") ?? "继续生成"),
+    };
+  }
+
   if (status === "queued" || status === "running") {
     const hasReadableResults = sections.readable > 0;
     return {

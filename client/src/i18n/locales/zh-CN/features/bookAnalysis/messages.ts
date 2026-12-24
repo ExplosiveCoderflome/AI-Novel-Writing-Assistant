@@ -297,6 +297,8 @@ export default {
   "statusFailed": "失败",
   "statusCancelled": "已取消",
   "statusArchived": "已归档",
+  "statusPendingRecovery": "待恢复",
+  "resumePausedAnalysis": "继续生成",
   "loadingBookAnalysis": "正在加载拆书分析...",
   "sidebarSourceRangeSummary": "范围：{{value1}}",
   "selectedChapters": "选定章节",

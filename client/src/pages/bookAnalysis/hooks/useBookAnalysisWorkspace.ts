@@ -18,6 +18,7 @@ import {
   listBookAnalyses,
   rebuildBookAnalysis,
   regenerateBookAnalysisSection,
+  resumeBookAnalysis,
 } from "@/api/bookAnalysis";
 import { getKnowledgeDocument, getKnowledgeDocumentVersionChapters, listKnowledgeDocuments } from "@/api/knowledge";
 import { exportNovelAsKnowledgeDocument, getNovelList } from "@/api/novel";
@@ -86,7 +87,7 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
       }),
     refetchInterval: (query) => {
       const rows = query.state.data?.data ?? [];
-      return rows.some((item) => item.status === "queued" || item.status === "running") ? 4000 : false;
+      return rows.some((item) => (item.status === "queued" || item.status === "running") && !item.pendingManualRecovery) ? 4000 : false;
     },
   });
 
@@ -125,8 +126,9 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
       return failureCount < 2;
     },
     refetchInterval: (query) => {
-      const nextStatus = query.state.data?.data?.status;
-      return nextStatus === "queued" || nextStatus === "running" ? 4000 : false;
+      const detail = query.state.data?.data;
+      const nextStatus = detail?.status;
+      return (nextStatus === "queued" || nextStatus === "running") && !detail?.pendingManualRecovery ? 4000 : false;
     },
   });
 
@@ -331,6 +333,21 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
     },
   });
 
+  const resumeMutation = useMutation({
+    mutationFn: (analysisId: string) => resumeBookAnalysis(analysisId),
+    onSuccess: async (response) => {
+      if (!response.data) {
+        return;
+      }
+      sectionDraftsState.setDraftsFromAnalysis(response.data);
+      toast.success(uiI18n.t("display.resumeRequested", { ns: "bookAnalysis" }));
+      await refreshAnalysisData(response.data.id);
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.resumeError", { ns: "bookAnalysis" }));
+    },
+  });
+
   const archiveMutation = useMutation({
     mutationFn: archiveBookAnalysis,
     onSuccess: async (response) => {
@@ -494,6 +511,10 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
     rebuildMutation.mutate({ analysisId, regenerateCompleted });
   };
 
+  const resumePendingAnalysis = (analysisId: string) => {
+    resumeMutation.mutate(analysisId);
+  };
+
   const archiveAnalysis = (analysisId: string) => {
     archiveMutation.mutate(analysisId);
   };
@@ -561,6 +582,7 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
       create: createMutation.isPending,
       copy: copyMutation.isPending,
       rebuild: rebuildMutation.isPending,
+      resume: resumeMutation.isPending,
       archive: archiveMutation.isPending,
       regenerate: regenerateMutation.isPending,
       optimizePreview: sectionDraftsState.pending.optimizePreview,
@@ -621,6 +643,7 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
     createDiagnosisAnalysis,
     copySelectedAnalysis,
     rebuildAnalysis,
+    resumePendingAnalysis,
     archiveAnalysis,
     regenerateSection,
     optimizeSectionPreview: sectionDraftsState.optimizeSectionPreview,

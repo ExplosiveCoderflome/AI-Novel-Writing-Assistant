@@ -189,6 +189,20 @@ router.post("/:id/rebuild", validate({ params: analysisParamsSchema, body: rebui
   }
 });
 
+router.post("/:id/resume", validate({ params: analysisParamsSchema }), async (req, res, next) => {
+  try {
+    const { id } = req.params as z.infer<typeof analysisParamsSchema>;
+    const data = await bookAnalysisService.resumePendingAnalysis(id);
+    res.status(202).json({
+      success: true,
+      data,
+      message: "Book analysis resume queued.",
+    } satisfies ApiResponse<typeof data>);
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.patch("/:id/budget", validate({ params: analysisParamsSchema, body: budgetUpdateSchema }), async (req, res, next) => {
   try {
     const { id } = req.params as z.infer<typeof analysisParamsSchema>;

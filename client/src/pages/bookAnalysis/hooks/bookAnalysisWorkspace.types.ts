@@ -29,6 +29,7 @@ export interface PendingState {
   create: boolean;
   copy: boolean;
   rebuild: boolean;
+  resume: boolean;
   archive: boolean;
   regenerate: boolean;
   optimizePreview: boolean;
@@ -119,6 +120,7 @@ export interface BookAnalysisWorkspace {
   createDiagnosisAnalysis: () => Promise<void>;
   copySelectedAnalysis: () => Promise<void>;
   rebuildAnalysis: (analysisId: string, regenerateCompleted?: boolean) => void;
+  resumePendingAnalysis: (analysisId: string) => void;
   archiveAnalysis: (analysisId: string) => void;
   regenerateSection: (sectionKey: BookAnalysisSectionKey) => void;
   optimizeSectionPreview: (section: BookAnalysisSection) => Promise<void>;

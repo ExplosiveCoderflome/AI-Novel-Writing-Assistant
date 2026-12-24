@@ -89,7 +89,9 @@ export class BookAnalysisCommandService {
         await this.generationService.runFullAnalysis(task.analysisId);
         return;
       }
-      await this.generationService.runSingleSection(task.analysisId, task.sectionKey);
+      await this.generationService.runSingleSection(task.analysisId, task.sectionKey, {
+        previousStatus: task.previousStatus,
+      });
     },
   });
   private readonly watchdogService = new BookAnalysisWatchdogService((analysisId) => {
@@ -119,23 +121,50 @@ export class BookAnalysisCommandService {
       where: { id: analysisId },
       select: {
         status: true,
+        pendingManualRecovery: true,
       },
     });
     if (!analysis) {
       throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
     }
-    if (analysis.status !== "queued" && analysis.status !== "running") {
-      throw new AppError("Only queued or running analyses can be resumed.", 400, { uiMessage: { key: "serviceErrors:onlyQueuedOrRunningAnalysesCanBeResumed" } });
+    if (analysis.status === "archived") {
+      throw new AppError("Archived book analysis cannot be resumed.", 400, { uiMessage: { key: "serviceErrors:archivedBookAnalysisCannotBeResumed" } });
+    }
+    if (!analysis.pendingManualRecovery || (analysis.status !== "queued" && analysis.status !== "running")) {
+      throw new AppError("Book analysis is not waiting for manual recovery.", 409, { uiMessage: { key: "serviceErrors:bookAnalysisNotPendingManualRecovery" } });
     }
 
-    await prisma.bookAnalysis.update({
-      where: { id: analysisId },
-      data: {
-        status: "queued",
-        pendingManualRecovery: false,
-        heartbeatAt: null,
-        cancelRequestedAt: null,
-      },
+    await prisma.$transaction(async (tx) => {
+      const claimed = await tx.bookAnalysis.updateMany({
+        where: {
+          id: analysisId,
+          pendingManualRecovery: true,
+          status: { in: ["queued", "running"] },
+        },
+        data: {
+          status: "queued",
+          pendingManualRecovery: false,
+          lastError: null,
+          heartbeatAt: null,
+          currentStage: null,
+          currentItemKey: null,
+          currentItemLabel: null,
+          cancelRequestedAt: null,
+        },
+      });
+      if (claimed.count !== 1) {
+        throw new AppError("Book analysis is not waiting for manual recovery.", 409, { uiMessage: { key: "serviceErrors:bookAnalysisNotPendingManualRecovery" } });
+      }
+      await tx.bookAnalysisSection.updateMany({
+        where: {
+          analysisId,
+          frozen: false,
+          status: "running",
+        },
+        data: {
+          status: "idle",
+        },
+      });
     });
     this.enqueueTask({ analysisId, kind: "full" });
 
@@ -507,10 +536,11 @@ export class BookAnalysisCommandService {
 
     if (analysis.status === "queued") {
       this.taskQueue.removeAnalysisTasks(analysisId);
-      await prisma.bookAnalysis.update({
-        where: { id: analysisId },
+      const cancelled = await prisma.bookAnalysis.updateMany({
+        where: { id: analysisId, status: "queued" },
         data: {
           status: "cancelled",
+          pendingManualRecovery: false,
           lastError: null,
           heartbeatAt: null,
           currentStage: null,
@@ -519,9 +549,24 @@ export class BookAnalysisCommandService {
           cancelRequestedAt: null,
         },
       });
+      if (cancelled.count !== 1) {
+        const latest = await prisma.bookAnalysis.findUnique({
+          where: { id: analysisId },
+          select: { status: true },
+        });
+        if (latest?.status === "running") {
+          await prisma.bookAnalysis.updateMany({
+            where: { id: analysisId, status: "running" },
+            data: {
+              cancelRequestedAt: new Date(),
+              heartbeatAt: new Date(),
+            },
+          });
+        }
+      }
     } else {
-      await prisma.bookAnalysis.update({
-        where: { id: analysisId },
+      await prisma.bookAnalysis.updateMany({
+        where: { id: analysisId, status: "running" },
         data: {
           cancelRequestedAt: new Date(),
           heartbeatAt: new Date(),
@@ -529,7 +574,7 @@ export class BookAnalysisCommandService {
       });
     }
 
-    abortAnalysis(analysisId);
+    abortAnalysis(analysisId, "cancelled");
 
     const detail = await this.queryService.getAnalysisById(analysisId);
     if (!detail) {
@@ -652,12 +697,20 @@ export class BookAnalysisCommandService {
     if (section.analysis.status === "archived") {
       throw new AppError("Archived book analysis cannot be regenerated.", 400, { uiMessage: { key: "serviceErrors:archivedBookAnalysisCannotBeRegenerated" } });
     }
+    if (section.analysis.status === "queued" || section.analysis.status === "running") {
+      throw new AppError("分析正在运行。请等本次任务结束后再重新生成小节。", 409, { uiMessage: { key: "serviceErrors:analysisIsRunningWaitForItToFinishBeforeRegenerating" } });
+    }
     if (section.frozen) {
       throw new AppError("Frozen sections cannot be regenerated until unfrozen.", 400, { uiMessage: { key: "serviceErrors:frozenSectionsCannotBeRegeneratedUntilUnfrozen" } });
     }
+    const previousStatus = section.analysis.status as BookAnalysisStatus;
     await prisma.$transaction(async (tx) => {
-      await tx.bookAnalysis.update({
-        where: { id: analysisId },
+      const queued = await tx.bookAnalysis.updateMany({
+        where: {
+          id: analysisId,
+          status: section.analysis.status,
+          pendingManualRecovery: false,
+        },
         data: {
           status: "queued",
           pendingManualRecovery: false,
@@ -669,12 +722,14 @@ export class BookAnalysisCommandService {
           cancelRequestedAt: null,
         },
       });
-      await tx.bookAnalysisSection.update({
+      if (queued.count !== 1) {
+        throw new AppError("分析状态已变化。请刷新后查看当前进度。", 409, { uiMessage: { key: "serviceErrors:analysisStatusChangedRefreshToSeeProgress" } });
+      }
+      const updatedSection = await tx.bookAnalysisSection.updateMany({
         where: {
-          analysisId_sectionKey: {
-            analysisId,
-            sectionKey,
-          },
+          analysisId,
+          sectionKey,
+          frozen: false,
         },
         data: {
           status: "idle",
@@ -683,8 +738,11 @@ export class BookAnalysisCommandService {
             : {}),
         },
       });
+      if (updatedSection.count !== 1) {
+        throw new AppError("Frozen sections cannot be regenerated until unfrozen.", 400, { uiMessage: { key: "serviceErrors:frozenSectionsCannotBeRegeneratedUntilUnfrozen" } });
+      }
     });
-    this.enqueueTask({ analysisId, kind: "section", sectionKey });
+    this.enqueueTask({ analysisId, kind: "section", sectionKey, previousStatus });
     const detail = await this.queryService.getAnalysisById(analysisId);
     if (!detail) {
       throw new AppError("Book analysis not found after section regeneration.", 500, { uiMessage: { key: "serviceErrors:bookAnalysisNotFoundAfterSectionRegeneration" } });
@@ -757,14 +815,39 @@ export class BookAnalysisCommandService {
   ): Promise<BookAnalysisDetail> {
     const analysis = await prisma.bookAnalysis.findUnique({
       where: { id: analysisId },
+      select: { id: true, status: true },
     });
     if (!analysis) {
       throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
     }
-    await prisma.bookAnalysis.update({
-      where: { id: analysisId },
-      data: { status },
-    });
+    if (analysis.status !== "archived") {
+      this.taskQueue.removeAnalysisTasks(analysisId);
+      await prisma.$transaction(async (tx) => {
+        await tx.bookAnalysis.update({
+          where: { id: analysisId },
+          data: {
+            status,
+            pendingManualRecovery: false,
+            heartbeatAt: null,
+            currentStage: null,
+            currentItemKey: null,
+            currentItemLabel: null,
+            cancelRequestedAt: new Date(),
+          },
+        });
+        await tx.bookAnalysisSection.updateMany({
+          where: {
+            analysisId,
+            frozen: false,
+            status: "running",
+          },
+          data: {
+            status: "idle",
+          },
+        });
+      });
+      abortAnalysis(analysisId, "archived");
+    }
     const detail = await this.queryService.getAnalysisById(analysisId);
     if (!detail) {
       throw new AppError("Book analysis not found after status update.", 500, { uiMessage: { key: "serviceErrors:bookAnalysisNotFoundAfterStatusUpdate" } });
@@ -799,7 +882,11 @@ export class BookAnalysisCommandService {
       }),
     };
   }
-  private enqueueTask(task: { analysisId: string; kind: "full" } | { analysisId: string; kind: "section"; sectionKey: BookAnalysisSectionKey }): void {
+  private enqueueTask(
+    task:
+      | { analysisId: string; kind: "full" }
+      | { analysisId: string; kind: "section"; sectionKey: BookAnalysisSectionKey; previousStatus?: BookAnalysisStatus },
+  ): void {
     this.taskQueue.enqueue(task);
   }
 }

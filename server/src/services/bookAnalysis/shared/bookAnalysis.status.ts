@@ -61,11 +61,15 @@ export function reconcileBookAnalysisResultStatus(
 
 export function resolveLiveBookAnalysisStatus(input: {
   status: BookAnalysisStatus;
+  pendingManualRecovery?: boolean | null;
   currentStage?: string | null;
   heartbeatAt?: Date | string | null;
 }): BookAnalysisStatus {
   if (input.status !== "queued") {
     return input.status;
+  }
+  if (input.pendingManualRecovery) {
+    return "queued";
   }
 
   const hasCurrentStage = typeof input.currentStage === "string" && input.currentStage.trim().length > 0;

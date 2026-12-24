@@ -1,4 +1,4 @@
-import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
+import type { BookAnalysisSectionKey, BookAnalysisStatus } from "@ai-novel/shared/types/bookAnalysis";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
 import { BookAnalysisBudgetExceededError, BookAnalysisBudgetGuard } from "./caching/bookAnalysis.budget";
@@ -30,12 +30,18 @@ import {
   normalizeTemperature,
 } from "./shared/bookAnalysis.utils";
 import {
-  isAnalysisCancelled,
+  claimAnalysisExecution,
   ensureNotCancelled,
+  finalizeAnalysisStatus,
+  isAnalysisAborted,
+  isAnalysisCancelled,
+  isAnalysisExecutionSuperseded,
   markCancelled,
   markFailed,
   markSucceeded,
+  nextAnalysisRunStartedAt,
   updateAnalysisProgress,
+  updateAnalysisSummaryIfOwned,
   withAnalysisHeartbeat,
 } from "./generation/lifecycle";
 import { buildBookAnalysisSourceScope } from "./generation/sourceScope";
@@ -84,7 +90,12 @@ export class BookAnalysisGenerationService {
         },
       },
     });
-    if (!analysis || analysis.status === "archived" || analysis.status === "cancelled") {
+    if (
+      !analysis
+      || analysis.status === "archived"
+      || analysis.status === "cancelled"
+      || analysis.pendingManualRecovery
+    ) {
       return;
     }
     if (analysis.cancelRequestedAt) {
@@ -94,22 +105,21 @@ export class BookAnalysisGenerationService {
 
     const activeSections = analysis.sections.filter((section) => !section.frozen
       && (section.status !== "succeeded" || isEmptySucceededBookAnalysisSection(section)));
-    await prisma.bookAnalysis.update({
-      where: { id: analysisId },
-      data: {
-        status: "running",
-        progress: activeSections.length === 0 ? 1 : 0,
-        heartbeatAt: new Date(),
-        currentStage: "loading_cache",
-        currentItemKey: null,
-        currentItemLabel: null,
-        lastError: null,
-        lastRunAt: new Date(),
-      },
-    });
+    const runStartedAt = nextAnalysisRunStartedAt(analysis.lastRunAt);
+    const claimed = await claimAnalysisExecution(
+      analysisId,
+      analysis.status,
+      runStartedAt,
+      activeSections.length === 0 ? 1 : 0,
+    );
+    if (!claimed) {
+      return;
+    }
 
     if (activeSections.length === 0) {
-      await markSucceeded(analysisId, analysis.summary);
+      await withAnalysisHeartbeat(analysisId, async () => {
+        await markSucceeded(analysisId, analysis.summary);
+      }, { runStartedAt });
       return;
     }
 
@@ -213,22 +223,21 @@ export class BookAnalysisGenerationService {
             });
 
             overviewContext = buildOverviewContext(generated, savedSection.editedContent);
-            await prisma.bookAnalysis.update({
-              where: { id: analysisId },
-              data: {
-                summary: buildAnalysisSummaryFromContent(getEffectiveContent({
-                  aiContent: generated.markdown,
-                  editedContent: savedSection.editedContent,
-                })),
-              },
-            });
+            await updateAnalysisSummaryIfOwned(
+              analysisId,
+              buildAnalysisSummaryFromContent(getEffectiveContent({
+                aiContent: generated.markdown,
+                editedContent: savedSection.editedContent,
+              })),
+            );
             await budgetGuard.onSectionFinished(generated.tokenUsage);
           } catch (error) {
-            if (isAnalysisCancelled(error) || error instanceof BookAnalysisBudgetExceededError) {
+            if (isAnalysisAborted(error) || error instanceof BookAnalysisBudgetExceededError) {
               throw error;
             }
             overviewContext = null;
             errors.push(`${overviewSection.title}: ${error instanceof Error ? error.message : "Unknown error"}`);
+            await ensureNotCancelled(analysisId);
             await prisma.bookAnalysisSection.update({
               where: {
                 analysisId_sectionKey: {
@@ -320,10 +329,11 @@ export class BookAnalysisGenerationService {
             await budgetGuard.onSectionFinished(generated.tokenUsage);
 
           } catch (error) {
-            if (isAnalysisCancelled(error) || error instanceof BookAnalysisBudgetExceededError) {
+            if (isAnalysisAborted(error) || error instanceof BookAnalysisBudgetExceededError) {
               throw error;
             }
             errors.push(`${section.title}: ${error instanceof Error ? error.message : "Unknown error"}`);
+            await ensureNotCancelled(analysisId);
             await prisma.bookAnalysisSection.update({
               where: {
                 analysisId_sectionKey: {
@@ -350,30 +360,29 @@ export class BookAnalysisGenerationService {
         });
 
         await ensureNotCancelled(analysisId);
-        await prisma.bookAnalysis.update({
-          where: { id: analysisId },
-          data: {
-            status: errors.length > 0 ? "failed" : "succeeded",
-            progress: 1,
-            lastError: errors.length > 0 ? errors.join(" | ") : null,
-            heartbeatAt: null,
-            currentStage: null,
-            currentItemKey: null,
-            currentItemLabel: null,
-            cancelRequestedAt: null,
-          },
+        await finalizeAnalysisStatus(analysisId, {
+          status: errors.length > 0 ? "failed" : "succeeded",
+          progress: 1,
+          lastError: errors.length > 0 ? errors.join(" | ") : null,
         });
       } catch (error) {
+        if (isAnalysisExecutionSuperseded(error)) {
+          return;
+        }
         if (isAnalysisCancelled(error)) {
           await markCancelled(analysisId);
           return;
         }
         await markFailed(analysisId, error instanceof Error ? error.message : "Book analysis failed.");
       }
-    });
+    }, { runStartedAt });
   }
 
-  async runSingleSection(analysisId: string, sectionKey: BookAnalysisSectionKey): Promise<void> {
+  async runSingleSection(
+    analysisId: string,
+    sectionKey: BookAnalysisSectionKey,
+    options: { previousStatus?: BookAnalysisStatus } = {},
+  ): Promise<void> {
     const analysis = await prisma.bookAnalysis.findUnique({
       where: { id: analysisId },
       include: {
@@ -381,7 +390,12 @@ export class BookAnalysisGenerationService {
         sections: true,
       },
     });
-    if (!analysis || analysis.status === "archived" || analysis.status === "cancelled") {
+    if (
+      !analysis
+      || analysis.status === "archived"
+      || analysis.status === "cancelled"
+      || analysis.pendingManualRecovery
+    ) {
       return;
     }
     const section = analysis.sections.find((item) => item.sectionKey === sectionKey);
@@ -399,20 +413,11 @@ export class BookAnalysisGenerationService {
     const maxTokens = normalizeMaxTokens(analysis.maxTokens);
     const sourceScope = buildBookAnalysisSourceScope(analysis);
     const budgetGuard = new BookAnalysisBudgetGuard(analysisId);
-
-    await prisma.bookAnalysis.update({
-      where: { id: analysisId },
-      data: {
-        status: "running",
-        progress: 0,
-        lastError: null,
-        lastRunAt: new Date(),
-        heartbeatAt: new Date(),
-        currentStage: "loading_cache",
-        currentItemKey: null,
-        currentItemLabel: null,
-      },
-    });
+    const runStartedAt = nextAnalysisRunStartedAt(analysis.lastRunAt);
+    const claimed = await claimAnalysisExecution(analysisId, analysis.status, runStartedAt, 0);
+    if (!claimed) {
+      return;
+    }
 
     await withAnalysisHeartbeat(analysisId, async () => {
       try {
@@ -504,27 +509,50 @@ export class BookAnalysisGenerationService {
             frozen: true,
             editedContent: true,
             aiContent: true,
+            structuredDataJson: true,
           },
         });
         const overview = sectionStatuses.find((item) => item.sectionKey === "overview");
+        const activeSectionStatuses = sectionStatuses.filter((item) => !item.frozen);
+        const hasFailedActiveSection = activeSectionStatuses.some((item) => item.status === "failed");
+        const completedActiveSections = activeSectionStatuses.filter(
+          (item) => item.status === "succeeded" && !isEmptySucceededBookAnalysisSection(item),
+        );
+        const allActiveComplete = activeSectionStatuses.length > 0
+          && completedActiveSections.length === activeSectionStatuses.length;
+        const nextStatus: Exclude<BookAnalysisStatus, "queued" | "running" | "archived"> = allActiveComplete
+          ? "succeeded"
+          : hasFailedActiveSection
+            ? "failed"
+            : options.previousStatus === "cancelled" || options.previousStatus === "draft"
+              ? options.previousStatus
+              : "failed";
+        const nextProgress = allActiveComplete
+          ? 1
+          : activeSectionStatuses.length > 0
+            ? Number((completedActiveSections.length / activeSectionStatuses.length).toFixed(4))
+            : 0;
+        const nextLastError = allActiveComplete
+          ? null
+          : hasFailedActiveSection
+            ? "部分小节生成失败，请重试失败小节或补跑未完成小节。"
+            : nextStatus === "cancelled" || nextStatus === "draft"
+              ? null
+              : "仍有未完成小节，可点击补跑未完成小节继续生成。";
 
-        await prisma.bookAnalysis.update({
-          where: { id: analysisId },
-          data: {
-            status: sectionStatuses.some((item) => !item.frozen && item.status === "failed") ? "failed" : "succeeded",
-            progress: 1,
-            ...(sectionKey === "overview" && overview
-              ? { summary: buildAnalysisSummaryFromContent(getEffectiveContent(overview)) }
-              : {}),
-            lastError: null,
-            heartbeatAt: null,
-            currentStage: null,
-            currentItemKey: null,
-            currentItemLabel: null,
-            cancelRequestedAt: null,
-          },
+        await ensureNotCancelled(analysisId);
+        await finalizeAnalysisStatus(analysisId, {
+          status: nextStatus,
+          progress: nextProgress,
+          ...(sectionKey === "overview" && overview
+            ? { summary: buildAnalysisSummaryFromContent(getEffectiveContent(overview)) }
+            : {}),
+          lastError: nextLastError,
         });
       } catch (error) {
+        if (isAnalysisExecutionSuperseded(error)) {
+          return;
+        }
         if (isAnalysisCancelled(error)) {
           await markCancelled(analysisId);
           return;
@@ -532,6 +560,17 @@ export class BookAnalysisGenerationService {
         if (error instanceof BookAnalysisBudgetExceededError) {
           await markFailed(analysisId, error.message);
           return;
+        }
+        try {
+          await ensureNotCancelled(analysisId);
+        } catch (abortError) {
+          if (isAnalysisExecutionSuperseded(abortError)) {
+            return;
+          }
+          if (isAnalysisCancelled(abortError)) {
+            await markCancelled(analysisId);
+            return;
+          }
         }
         await prisma.bookAnalysisSection.update({
           where: {
@@ -546,7 +585,7 @@ export class BookAnalysisGenerationService {
         });
         await markFailed(analysisId, error instanceof Error ? error.message : "Section regeneration failed.");
       }
-    });
+    }, { runStartedAt });
   }
 
   async optimizeSectionPreview(input: {

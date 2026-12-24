@@ -491,6 +491,7 @@ export default function BookAnalysisDetailPanel(props: BookAnalysisDetailPanelPr
                         draft={getSectionDraft(section)}
                         readingMode={readingMode}
                         canOperate={selectedAnalysis.status !== "archived"}
+                        isAnalysisBusy={selectedAnalysis.status === "queued" || selectedAnalysis.status === "running"}
                         isRegenerating={pending.regenerate}
                         isOptimizing={pending.optimizePreview && optimizingSectionKey === section.sectionKey}
                         isSaving={pending.saveSection}

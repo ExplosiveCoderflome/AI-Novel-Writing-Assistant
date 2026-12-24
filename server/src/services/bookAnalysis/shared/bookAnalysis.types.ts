@@ -1,9 +1,9 @@
-import type { BookAnalysisEvidenceItem, BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
+import type { BookAnalysisEvidenceItem, BookAnalysisSectionKey, BookAnalysisStatus } from "@ai-novel/shared/types/bookAnalysis";
 import type { LlmTokenUsageSnapshot } from "../../../llm/usageTracking";
 
 export type AnalysisTask =
   | { analysisId: string; kind: "full" }
-  | { analysisId: string; kind: "section"; sectionKey: BookAnalysisSectionKey };
+  | { analysisId: string; kind: "section"; sectionKey: BookAnalysisSectionKey; previousStatus?: BookAnalysisStatus };
 
 export type BookAnalysisStage =
   | "loading_cache"
