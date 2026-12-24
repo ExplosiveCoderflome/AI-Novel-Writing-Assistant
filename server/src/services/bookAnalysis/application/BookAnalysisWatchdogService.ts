@@ -250,7 +250,7 @@ export class BookAnalysisWatchdogService {
         return true;
       });
       if (settled) {
-        abortAnalysis(row.id, "cancelled");
+        abortAnalysis(row.id, "cancelled", { expectedRunAt: row.lastRunAt });
       }
     }
 
@@ -367,7 +367,7 @@ export class BookAnalysisWatchdogService {
           return true;
         });
         if (claimed) {
-          abortAnalysis(row.id, "superseded");
+          abortAnalysis(row.id, "superseded", { expectedRunAt: row.lastRunAt });
           const recoveryTask: AnalysisTask = sectionScope
             ? {
                 analysisId: row.id,
@@ -465,7 +465,7 @@ export class BookAnalysisWatchdogService {
         return true;
       });
       if (settled) {
-        abortAnalysis(row.id, "superseded");
+        abortAnalysis(row.id, "superseded", { expectedRunAt: row.lastRunAt });
       }
     }
   }

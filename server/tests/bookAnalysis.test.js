@@ -2079,11 +2079,17 @@ test("BookAnalysisGenerationService runFullAnalysis generates overview before de
     sectionUpdate: prisma.bookAnalysisSection.update,
     sectionUpdateMany: prisma.bookAnalysisSection.updateMany,
     sectionFindUnique: prisma.bookAnalysisSection.findUnique,
+    sectionFindMany: prisma.bookAnalysisSection.findMany,
     transaction: prisma.$transaction,
   };
   const analysisUpdates = [];
   const sectionCalls = [];
   const sectionUpdates = [];
+  const mockSections = [
+    { analysisId: "analysis-full", sectionKey: "overview", title: "拆书总览", status: "idle", frozen: false, focusInstruction: "总览先抓定位", aiContent: null, editedContent: null, structuredDataJson: null },
+    { analysisId: "analysis-full", sectionKey: "plot_structure", title: "剧情结构", status: "idle", frozen: false, focusInstruction: "剧情重点看反转", aiContent: null, editedContent: null, structuredDataJson: null },
+    { analysisId: "analysis-full", sectionKey: "character_system", title: "人物系统", status: "idle", frozen: false, focusInstruction: null, aiContent: null, editedContent: null, structuredDataJson: null },
+  ];
 
   prisma.bookAnalysis.findUnique = async (input) => {
     if (input.include) {
@@ -2100,11 +2106,7 @@ test("BookAnalysisGenerationService runFullAnalysis generates overview before de
         temperature: 0.3,
         maxTokens: 4800,
         userFocusInstruction: "重点观察权谋爽点",
-        sections: [
-          { analysisId: "analysis-full", sectionKey: "overview", title: "拆书总览", frozen: false, focusInstruction: "总览先抓定位" },
-          { analysisId: "analysis-full", sectionKey: "plot_structure", title: "剧情结构", frozen: false, focusInstruction: "剧情重点看反转" },
-          { analysisId: "analysis-full", sectionKey: "character_system", title: "人物系统", frozen: false, focusInstruction: null },
-        ],
+        sections: mockSections.map((item) => ({ ...item })),
       };
     }
     return { status: "running", cancelRequestedAt: null };
@@ -2123,9 +2125,14 @@ test("BookAnalysisGenerationService runFullAnalysis generates overview before de
   };
   prisma.bookAnalysisSection.updateMany = async (input) => {
     sectionUpdates.push({ where: { analysisId_sectionKey: { analysisId: input.where.analysisId, sectionKey: input.where.sectionKey } }, data: input.data });
+    const target = mockSections.find((item) => item.sectionKey === input.where.sectionKey);
+    if (target) {
+      Object.assign(target, input.data);
+    }
     return { count: 1 };
   };
   prisma.bookAnalysisSection.findUnique = async () => ({ editedContent: null });
+  prisma.bookAnalysisSection.findMany = async () => mockSections.map((item) => ({ ...item }));
   prisma.$transaction = async (callback) => callback(prisma);
 
   const service = new BookAnalysisGenerationService(
@@ -2217,6 +2224,7 @@ test("BookAnalysisGenerationService runFullAnalysis generates overview before de
     prisma.bookAnalysisSection.update = original.sectionUpdate;
     prisma.bookAnalysisSection.updateMany = original.sectionUpdateMany;
     prisma.bookAnalysisSection.findUnique = original.sectionFindUnique;
+    prisma.bookAnalysisSection.findMany = original.sectionFindMany;
     prisma.$transaction = original.transaction;
   }
 });
@@ -2348,20 +2356,29 @@ test("BookAnalysisGenerationService resumes unfinished sections using the saved 
   const { findUnique, update, updateMany } = prisma.bookAnalysis;
   const originalSectionUpdate = prisma.bookAnalysisSection.update;
   const originalSectionUpdateMany = prisma.bookAnalysisSection.updateMany;
+  const originalSectionFindMany = prisma.bookAnalysisSection.findMany;
   const originalTransaction = prisma.$transaction;
   t.after(() => {
     Object.assign(prisma.bookAnalysis, { findUnique, update, updateMany });
     prisma.bookAnalysisSection.update = originalSectionUpdate;
     prisma.bookAnalysisSection.updateMany = originalSectionUpdateMany;
+    prisma.bookAnalysisSection.findMany = originalSectionFindMany;
     prisma.$transaction = originalTransaction;
   });
   prisma.bookAnalysis.findUnique = async (input) => input.include
-    ? { id: "resume", status: "queued", documentVersionId: "v1", documentVersion: { content: "正文" }, sections }
+    ? { id: "resume", status: "queued", documentVersionId: "v1", documentVersion: { content: "正文" }, sections: sections.map((item) => ({ ...item })) }
     : { status: "running", cancelRequestedAt: null };
   prisma.bookAnalysis.update = async (input) => input;
   prisma.bookAnalysis.updateMany = async () => ({ count: 1 });
   prisma.bookAnalysisSection.update = async (input) => input;
-  prisma.bookAnalysisSection.updateMany = async () => ({ count: 1 });
+  prisma.bookAnalysisSection.updateMany = async (input) => {
+    const target = sections.find((item) => item.sectionKey === input.where.sectionKey);
+    if (target) {
+      Object.assign(target, input.data);
+    }
+    return { count: 1 };
+  };
+  prisma.bookAnalysisSection.findMany = async () => sections.map((item) => ({ ...item }));
   prisma.$transaction = async (callback) => callback(prisma);
   const service = new BookAnalysisGenerationService(
     { getOrBuildSourceNotes: async () => ({ notes: [], segmentCount: 1, cacheHit: true }) },
@@ -2389,9 +2406,14 @@ test("BookAnalysisGenerationService runFullAnalysis keeps old flow when overview
     bookAnalysisUpdateMany: prisma.bookAnalysis.updateMany,
     sectionUpdate: prisma.bookAnalysisSection.update,
     sectionUpdateMany: prisma.bookAnalysisSection.updateMany,
+    sectionFindMany: prisma.bookAnalysisSection.findMany,
     transaction: prisma.$transaction,
   };
   const sectionCalls = [];
+  const mockSections = [
+    { analysisId: "analysis-no-overview", sectionKey: "plot_structure", title: "剧情结构", status: "idle", frozen: false, focusInstruction: null, aiContent: null, editedContent: null, structuredDataJson: null },
+    { analysisId: "analysis-no-overview", sectionKey: "character_system", title: "人物系统", status: "idle", frozen: false, focusInstruction: null, aiContent: null, editedContent: null, structuredDataJson: null },
+  ];
 
   prisma.bookAnalysis.findUnique = async (input) => {
     if (input.include) {
@@ -2408,10 +2430,7 @@ test("BookAnalysisGenerationService runFullAnalysis keeps old flow when overview
         temperature: 0.3,
         maxTokens: 4800,
         userFocusInstruction: null,
-        sections: [
-          { analysisId: "analysis-no-overview", sectionKey: "plot_structure", title: "剧情结构", frozen: false, focusInstruction: null },
-          { analysisId: "analysis-no-overview", sectionKey: "character_system", title: "人物系统", frozen: false, focusInstruction: null },
-        ],
+        sections: mockSections.map((item) => ({ ...item })),
       };
     }
     return { status: "running", cancelRequestedAt: null };
@@ -2419,7 +2438,14 @@ test("BookAnalysisGenerationService runFullAnalysis keeps old flow when overview
   prisma.bookAnalysis.update = async (input) => input;
   prisma.bookAnalysis.updateMany = async () => ({ count: 1 });
   prisma.bookAnalysisSection.update = async (input) => input;
-  prisma.bookAnalysisSection.updateMany = async () => ({ count: 1 });
+  prisma.bookAnalysisSection.updateMany = async (input) => {
+    const target = mockSections.find((item) => item.sectionKey === input.where.sectionKey);
+    if (target) {
+      Object.assign(target, input.data);
+    }
+    return { count: 1 };
+  };
+  prisma.bookAnalysisSection.findMany = async () => mockSections.map((item) => ({ ...item }));
   prisma.$transaction = async (callback) => callback(prisma);
 
   const service = new BookAnalysisGenerationService(
@@ -2457,6 +2483,7 @@ test("BookAnalysisGenerationService runFullAnalysis keeps old flow when overview
     prisma.bookAnalysis.updateMany = original.bookAnalysisUpdateMany;
     prisma.bookAnalysisSection.update = original.sectionUpdate;
     prisma.bookAnalysisSection.updateMany = original.sectionUpdateMany;
+    prisma.bookAnalysisSection.findMany = original.sectionFindMany;
     prisma.$transaction = original.transaction;
   }
 });
@@ -2468,11 +2495,16 @@ test("BookAnalysisGenerationService runFullAnalysis continues after overview fai
     bookAnalysisUpdateMany: prisma.bookAnalysis.updateMany,
     sectionUpdate: prisma.bookAnalysisSection.update,
     sectionUpdateMany: prisma.bookAnalysisSection.updateMany,
+    sectionFindMany: prisma.bookAnalysisSection.findMany,
     transaction: prisma.$transaction,
   };
   const analysisUpdates = [];
   const sectionCalls = [];
   const sectionUpdates = [];
+  const mockSections = [
+    { analysisId: "analysis-overview-fail", sectionKey: "overview", title: "拆书总览", status: "idle", frozen: false, focusInstruction: null, aiContent: null, editedContent: null, structuredDataJson: null },
+    { analysisId: "analysis-overview-fail", sectionKey: "plot_structure", title: "剧情结构", status: "idle", frozen: false, focusInstruction: null, aiContent: null, editedContent: null, structuredDataJson: null },
+  ];
 
   prisma.bookAnalysis.findUnique = async (input) => {
     if (input.include) {
@@ -2489,10 +2521,7 @@ test("BookAnalysisGenerationService runFullAnalysis continues after overview fai
         temperature: 0.3,
         maxTokens: 4800,
         userFocusInstruction: null,
-        sections: [
-          { analysisId: "analysis-overview-fail", sectionKey: "overview", title: "拆书总览", frozen: false, focusInstruction: null },
-          { analysisId: "analysis-overview-fail", sectionKey: "plot_structure", title: "剧情结构", frozen: false, focusInstruction: null },
-        ],
+        sections: mockSections.map((item) => ({ ...item })),
       };
     }
     return { status: "running", cancelRequestedAt: null };
@@ -2511,8 +2540,13 @@ test("BookAnalysisGenerationService runFullAnalysis continues after overview fai
   };
   prisma.bookAnalysisSection.updateMany = async (input) => {
     sectionUpdates.push({ where: { analysisId_sectionKey: { analysisId: input.where.analysisId, sectionKey: input.where.sectionKey } }, data: input.data });
+    const target = mockSections.find((item) => item.sectionKey === input.where.sectionKey);
+    if (target) {
+      Object.assign(target, input.data);
+    }
     return { count: 1 };
   };
+  prisma.bookAnalysisSection.findMany = async () => mockSections.map((item) => ({ ...item }));
   prisma.$transaction = async (callback) => callback(prisma);
 
   const service = new BookAnalysisGenerationService(
@@ -2548,7 +2582,7 @@ test("BookAnalysisGenerationService runFullAnalysis continues after overview fai
     assert.equal(sectionCalls[1][6].overviewContext, null);
     assert.ok(sectionUpdates.some((item) => item.where.analysisId_sectionKey.sectionKey === "overview" && item.data.status === "failed"));
     assert.ok(sectionUpdates.some((item) => item.where.analysisId_sectionKey.sectionKey === "plot_structure" && item.data.status === "succeeded"));
-    const finalUpdate = analysisUpdates.find((item) => item.data.status === "failed" && item.data.progress === 1);
+    const finalUpdate = analysisUpdates.find((item) => item.data.status === "failed" && item.data.progress === 0.5);
     assert.ok(finalUpdate);
     assert.match(finalUpdate.data.lastError, /overview failed/);
   } finally {
@@ -2557,6 +2591,7 @@ test("BookAnalysisGenerationService runFullAnalysis continues after overview fai
     prisma.bookAnalysis.updateMany = original.bookAnalysisUpdateMany;
     prisma.bookAnalysisSection.update = original.sectionUpdate;
     prisma.bookAnalysisSection.updateMany = original.sectionUpdateMany;
+    prisma.bookAnalysisSection.findMany = original.sectionFindMany;
     prisma.$transaction = original.transaction;
   }
 });

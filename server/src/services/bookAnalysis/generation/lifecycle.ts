@@ -10,7 +10,19 @@ type AnalysisSupersededReason = "archived" | "superseded" | "paused_for_recovery
 
 interface ActiveAnalysisExecution {
   runId: string;
+  runStartedAt: Date;
   controller: AbortController;
+}
+
+export interface AbortAnalysisOptions {
+  /**
+   * Abort only when the active in-process execution matches this exact `runStartedAt`.
+   */
+  expectedRunAt?: Date | null;
+  /**
+   * Abort only when the active in-process execution started at or before this timestamp.
+   */
+  maxRunAt?: Date | null;
 }
 
 interface AnalysisExecutionContext {
@@ -25,6 +37,19 @@ const claimedQueuedTokens = new Map<string, { queuedRunAtMs: number; runStartedA
 const analysisExecution = new AsyncLocalStorage<AnalysisExecutionContext>();
 
 const BOOK_ANALYSIS_HEARTBEAT_INTERVAL_MS = 20_000;
+const MAX_CLAIMED_QUEUED_TOKENS = 1000;
+
+function recordClaimedQueuedToken(analysisId: string, queuedRunAtMs: number, runStartedAtMs: number): void {
+  claimedQueuedTokens.delete(analysisId);
+  claimedQueuedTokens.set(analysisId, { queuedRunAtMs, runStartedAtMs });
+  while (claimedQueuedTokens.size > MAX_CLAIMED_QUEUED_TOKENS) {
+    const oldestKey = claimedQueuedTokens.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    claimedQueuedTokens.delete(oldestKey);
+  }
+}
 
 export class AnalysisCancelledError extends Error {
   constructor() {
@@ -48,15 +73,36 @@ export function analysisRunStartedAt(): Date | undefined {
   return analysisExecution.getStore()?.runStartedAt;
 }
 
-export function abortAnalysis(analysisId: string, reason: AnalysisAbortReason = "cancelled"): void {
+export function abortAnalysis(
+  analysisId: string,
+  reason: AnalysisAbortReason = "cancelled",
+  options: AbortAnalysisOptions = {},
+): boolean {
   const active = activeAnalyses.get(analysisId);
   if (!active) {
-    return;
+    return false;
+  }
+  if (options.expectedRunAt !== undefined) {
+    if (
+      !(options.expectedRunAt instanceof Date)
+      || active.runStartedAt.getTime() !== options.expectedRunAt.getTime()
+    ) {
+      return false;
+    }
+  }
+  if (options.maxRunAt !== undefined) {
+    if (
+      !(options.maxRunAt instanceof Date)
+      || active.runStartedAt.getTime() > options.maxRunAt.getTime()
+    ) {
+      return false;
+    }
   }
   const abortError = reason === "cancelled"
     ? new AnalysisCancelledError()
     : new AnalysisExecutionSupersededError(reason);
   active.controller.abort(abortError);
+  return true;
 }
 
 export function isAnalysisExecutionSuperseded(error: unknown): boolean {
@@ -150,10 +196,7 @@ export async function claimAnalysisExecution(
     },
   });
   if (claimed.count === 1 && options.expectedLastRunAt instanceof Date) {
-    claimedQueuedTokens.set(analysisId, {
-      queuedRunAtMs: options.expectedLastRunAt.getTime(),
-      runStartedAtMs: runStartedAt.getTime(),
-    });
+    recordClaimedQueuedToken(analysisId, options.expectedLastRunAt.getTime(), runStartedAt.getTime());
   }
   return claimed.count === 1;
 }
@@ -204,7 +247,7 @@ export async function withAnalysisHeartbeat<T>(
   const runId = randomUUID();
   const runStartedAt = options.runStartedAt ?? new Date();
   const controller = new AbortController();
-  const activeEntry: ActiveAnalysisExecution = { runId, controller };
+  const activeEntry: ActiveAnalysisExecution = { runId, runStartedAt, controller };
   activeAnalyses.set(analysisId, activeEntry);
 
   const context: AnalysisExecutionContext = {

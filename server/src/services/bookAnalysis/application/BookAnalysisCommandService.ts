@@ -608,7 +608,7 @@ export class BookAnalysisCommandService {
         });
         if (cancelledCount === 1) {
           this.taskQueue.removeAnalysisTasks(analysisId, { maxQueuedRunAt: target.lastRunAt });
-          abortAnalysis(analysisId, "cancelled");
+          abortAnalysis(analysisId, "cancelled", { maxRunAt: target.lastRunAt });
           settled = true;
           break;
         }
@@ -625,7 +625,7 @@ export class BookAnalysisCommandService {
           },
         });
         if (updated.count === 1) {
-          abortAnalysis(analysisId, "cancelled");
+          abortAnalysis(analysisId, "cancelled", { expectedRunAt: target.lastRunAt });
           settled = true;
           break;
         }
@@ -956,7 +956,6 @@ export class BookAnalysisCommandService {
       throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
     }
     if (analysis.status !== "archived") {
-      this.taskQueue.removeAnalysisTasks(analysisId);
       await prisma.$transaction(async (tx) => {
         await tx.bookAnalysis.update({
           where: { id: analysisId },
@@ -981,6 +980,7 @@ export class BookAnalysisCommandService {
           },
         });
       });
+      this.taskQueue.removeAnalysisTasks(analysisId);
       abortAnalysis(analysisId, "archived");
     }
     const detail = await this.queryService.getAnalysisById(analysisId);

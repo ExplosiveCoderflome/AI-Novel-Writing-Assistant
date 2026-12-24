@@ -355,10 +355,21 @@ export class BookAnalysisGenerationService {
         });
 
         await ensureNotCancelled(analysisId);
+        const latestSections = await prisma.bookAnalysisSection.findMany({
+          where: { analysisId },
+          select: {
+            status: true,
+            frozen: true,
+            aiContent: true,
+            editedContent: true,
+            structuredDataJson: true,
+          },
+        });
+        const completion = computeBookAnalysisCompletionState(latestSections);
         const finalized = await finalizeAnalysisStatus(analysisId, {
-          status: errors.length > 0 ? "failed" : "succeeded",
-          progress: 1,
-          lastError: errors.length > 0 ? errors.join(" | ") : null,
+          status: errors.length > 0 ? "failed" : completion.status,
+          progress: completion.progress,
+          lastError: errors.length > 0 ? errors.join(" | ") : completion.lastError,
         });
         if (!finalized) {
           await reconcileUnownedFinalize(analysisId);

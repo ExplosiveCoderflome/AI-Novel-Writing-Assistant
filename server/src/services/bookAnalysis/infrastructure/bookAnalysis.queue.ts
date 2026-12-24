@@ -31,6 +31,7 @@ export interface BookAnalysisTaskRemoveOptions {
 }
 
 export class BookAnalysisTaskQueue {
+  private static readonly MAX_TRACKED_GENERATIONS = 1000;
   private readonly taskQueue: AnalysisTask[] = [];
   private readonly queuedTaskKeys = new Set<string>();
   private readonly activeTasksByAnalysisId = new Map<string, AnalysisTask>();
@@ -66,10 +67,7 @@ export class BookAnalysisTaskQueue {
       }
 
       if (incomingGen !== null) {
-        this.latestGenerationByAnalysisId.set(
-          task.analysisId,
-          highWater === undefined ? incomingGen : Math.max(highWater, incomingGen),
-        );
+        this.recordLatestGeneration(task.analysisId, incomingGen);
       }
 
       this.removeAnalysisTasks(task.analysisId);
@@ -112,6 +110,20 @@ export class BookAnalysisTaskQueue {
     this.taskQueue.length = 0;
     this.taskQueue.push(...retained);
     this.rebuildQueuedTaskKeys();
+  }
+
+  private recordLatestGeneration(analysisId: string, generationMs: number): void {
+    const existing = this.latestGenerationByAnalysisId.get(analysisId);
+    const nextValue = existing === undefined ? generationMs : Math.max(existing, generationMs);
+    this.latestGenerationByAnalysisId.delete(analysisId);
+    this.latestGenerationByAnalysisId.set(analysisId, nextValue);
+    while (this.latestGenerationByAnalysisId.size > BookAnalysisTaskQueue.MAX_TRACKED_GENERATIONS) {
+      const oldestKey = this.latestGenerationByAnalysisId.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      this.latestGenerationByAnalysisId.delete(oldestKey);
+    }
   }
 
   private hasQueuedFullTask(analysisId: string): boolean {
