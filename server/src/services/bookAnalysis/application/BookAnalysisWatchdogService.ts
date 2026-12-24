@@ -34,12 +34,59 @@ export class BookAnalysisWatchdogService {
 
   async markPendingAnalysesForManualRecovery(): Promise<void> {
     try {
+      // Priority: settle tasks that already have an explicit user cancellation request
+      // as `cancelled` rather than turning them into manual-recovery candidates on restart.
+      const cancelledRows = await prisma.bookAnalysis.findMany({
+        where: {
+          status: {
+            in: ["queued", "running"],
+          },
+          pendingManualRecovery: false,
+          cancelRequestedAt: {
+            not: null,
+          },
+        },
+        select: { id: true },
+      });
+      if (cancelledRows.length > 0) {
+        const cancelledIds = cancelledRows.map((item) => item.id);
+        await prisma.bookAnalysis.updateMany({
+          where: {
+            id: { in: cancelledIds },
+            status: { in: ["queued", "running"] },
+            pendingManualRecovery: false,
+            cancelRequestedAt: { not: null },
+          },
+          data: {
+            status: "cancelled",
+            pendingManualRecovery: false,
+            lastError: null,
+            heartbeatAt: null,
+            currentStage: null,
+            currentItemKey: null,
+            currentItemLabel: null,
+            cancelRequestedAt: null,
+          },
+        });
+        await prisma.bookAnalysisSection.updateMany({
+          where: {
+            analysisId: { in: cancelledIds },
+            frozen: false,
+            status: "running",
+          },
+          data: {
+            status: "idle",
+          },
+        });
+      }
+
       const rows = await prisma.bookAnalysis.findMany({
         where: {
           status: {
             in: ["queued", "running"],
           },
           pendingManualRecovery: false,
+          cancelRequestedAt: null,
         },
         select: {
           id: true,
@@ -64,6 +111,7 @@ export class BookAnalysisWatchdogService {
             id: { in: runningFullIds },
             status: "running",
             pendingManualRecovery: false,
+            cancelRequestedAt: null,
           },
           data: {
             status: "queued",
@@ -84,6 +132,7 @@ export class BookAnalysisWatchdogService {
             id: row.id,
             status: "running",
             pendingManualRecovery: false,
+            cancelRequestedAt: null,
           },
           data: {
             status: "queued",
@@ -105,6 +154,7 @@ export class BookAnalysisWatchdogService {
             id: { in: queuedIds },
             status: "queued",
             pendingManualRecovery: false,
+            cancelRequestedAt: null,
           },
           data: {
             pendingManualRecovery: true,
@@ -243,16 +293,40 @@ export class BookAnalysisWatchdogService {
           }
 
           if (sectionScope) {
-            await tx.bookAnalysisSection.updateMany({
+            // Preserve valid already-saved single-section results so timeout recovery only
+            // finalizes parent status instead of rerunning and re-billing the section.
+            const targetSection = await tx.bookAnalysisSection.findUnique({
               where: {
-                analysisId: row.id,
-                sectionKey: sectionScope.sectionKey,
-                frozen: false,
+                analysisId_sectionKey: {
+                  analysisId: row.id,
+                  sectionKey: sectionScope.sectionKey,
+                },
               },
-              data: {
-                status: "idle",
+              select: {
+                id: true,
+                status: true,
+                frozen: true,
+                aiContent: true,
+                editedContent: true,
+                structuredDataJson: true,
               },
             });
+            if (
+              targetSection
+              && !targetSection.frozen
+              && (targetSection.status !== "succeeded" || isEmptySucceededBookAnalysisSection(targetSection))
+            ) {
+              await tx.bookAnalysisSection.updateMany({
+                where: {
+                  analysisId: row.id,
+                  sectionKey: sectionScope.sectionKey,
+                  frozen: false,
+                },
+                data: {
+                  status: "idle",
+                },
+              });
+            }
             return true;
           }
 
@@ -293,8 +367,10 @@ export class BookAnalysisWatchdogService {
                 kind: "section",
                 sectionKey: sectionScope.sectionKey,
                 previousStatus: sectionScope.previousStatus,
+                recovery: true,
+                queuedRunAt: invalidatedRunAt,
               }
-            : { analysisId: row.id, kind: "full" };
+            : { analysisId: row.id, kind: "full", queuedRunAt: invalidatedRunAt };
           this.enqueueRecoveryTask(row.id, recoveryTask);
         }
         continue;

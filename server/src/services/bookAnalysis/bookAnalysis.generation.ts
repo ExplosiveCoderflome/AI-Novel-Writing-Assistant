@@ -128,7 +128,10 @@ export class BookAnalysisGenerationService {
     private readonly documentChapterService = new DocumentChapterService(),
   ) {}
 
-  async runFullAnalysis(analysisId: string): Promise<void> {
+  async runFullAnalysis(
+    analysisId: string,
+    options: { expectedQueuedRunAt?: Date } = {},
+  ): Promise<void> {
     const analysis = await prisma.bookAnalysis.findUnique({
       where: { id: analysisId },
       include: {
@@ -147,6 +150,17 @@ export class BookAnalysisGenerationService {
     ) {
       return;
     }
+    // A dequeued full task must never hijack an analysis whose persisted scope is a single-section task
+    // or whose queue generation token has moved on.
+    if (parseSingleSectionScope(analysis.currentItemKey)) {
+      return;
+    }
+    if (
+      options.expectedQueuedRunAt
+      && (!(analysis.lastRunAt instanceof Date) || analysis.lastRunAt.getTime() !== options.expectedQueuedRunAt.getTime())
+    ) {
+      return;
+    }
     if (analysis.cancelRequestedAt) {
       await markCancelled(analysisId, analysis.progress);
       return;
@@ -154,13 +168,14 @@ export class BookAnalysisGenerationService {
 
     const activeSections = analysis.sections.filter((section) => !section.frozen
       && (section.status !== "succeeded" || isEmptySucceededBookAnalysisSection(section)));
+    const expectedLastRunAt = options.expectedQueuedRunAt ?? analysis.lastRunAt;
     const runStartedAt = nextAnalysisRunStartedAt(analysis.lastRunAt);
     const claimed = await claimAnalysisExecution(
       analysisId,
       analysis.status,
       runStartedAt,
       activeSections.length === 0 ? 1 : 0,
-      { expectedLastRunAt: analysis.lastRunAt },
+      { expectedLastRunAt },
     );
     if (!claimed) {
       return;
@@ -405,7 +420,7 @@ export class BookAnalysisGenerationService {
   async runSingleSection(
     analysisId: string,
     sectionKey: BookAnalysisSectionKey,
-    options: { previousStatus?: BookAnalysisStatus } = {},
+    options: { previousStatus?: BookAnalysisStatus; recovery?: boolean; expectedQueuedRunAt?: Date } = {},
   ): Promise<void> {
     const analysis = await prisma.bookAnalysis.findUnique({
       where: { id: analysisId },
@@ -423,6 +438,20 @@ export class BookAnalysisGenerationService {
     ) {
       return;
     }
+    const persistedScope = parseSingleSectionScope(analysis.currentItemKey);
+    // Reject stale single-section tasks whose target section or queue generation no longer matches.
+    if (persistedScope && persistedScope.sectionKey !== sectionKey) {
+      return;
+    }
+    if (options.expectedQueuedRunAt) {
+      if (
+        !(analysis.lastRunAt instanceof Date)
+        || analysis.lastRunAt.getTime() !== options.expectedQueuedRunAt.getTime()
+        || persistedScope?.sectionKey !== sectionKey
+      ) {
+        return;
+      }
+    }
     const section = analysis.sections.find((item) => item.sectionKey === sectionKey);
     if (!section) {
       return;
@@ -432,33 +461,42 @@ export class BookAnalysisGenerationService {
       return;
     }
 
-    const persistedScope = parseSingleSectionScope(analysis.currentItemKey);
     const effectivePreviousStatus = options.previousStatus
       ?? (persistedScope?.sectionKey === sectionKey ? persistedScope.previousStatus : undefined);
     const singleSectionScopeKey = encodeSingleSectionScope(sectionKey, effectivePreviousStatus);
+    const expectedLastRunAt = options.expectedQueuedRunAt ?? analysis.lastRunAt;
     const runStartedAt = nextAnalysisRunStartedAt(analysis.lastRunAt);
+    const hasCompletedReadableResult = Boolean(options.recovery)
+      && !section.frozen
+      && section.status === "succeeded"
+      && !isEmptySucceededBookAnalysisSection(section);
 
-    // If the target section was frozen while queued, conclude safely without stranding in `queued`.
-    if (section.frozen) {
-      const claimedFrozen = await claimAnalysisExecution(
+    // If the target section was frozen while queued, or already persisted a valid result before
+    // a crash/timeout recovery, finalize the parent analysis without invoking the model again.
+    if (section.frozen || hasCompletedReadableResult) {
+      const claimedShortCircuit = await claimAnalysisExecution(
         analysisId,
         analysis.status,
         runStartedAt,
         analysis.progress,
         {
-          expectedLastRunAt: analysis.lastRunAt,
+          expectedLastRunAt,
           currentItemKey: singleSectionScopeKey,
           currentItemLabel: section.title,
         },
       );
-      if (!claimedFrozen) {
+      if (!claimedShortCircuit) {
         return;
       }
       await withAnalysisHeartbeat(analysisId, async () => {
+        const overview = analysis.sections.find((item) => item.sectionKey === "overview");
         const completion = computeSingleSectionCompletionState(analysis.sections, effectivePreviousStatus);
         const finalized = await finalizeAnalysisStatus(analysisId, {
           status: completion.status,
           progress: completion.progress,
+          ...(sectionKey === "overview" && overview && !overview.frozen
+            ? { summary: buildAnalysisSummaryFromContent(getEffectiveContent(overview)) }
+            : {}),
           lastError: completion.lastError,
         });
         if (!finalized) {
@@ -480,7 +518,7 @@ export class BookAnalysisGenerationService {
       runStartedAt,
       0,
       {
-        expectedLastRunAt: analysis.lastRunAt,
+        expectedLastRunAt,
         currentItemKey: singleSectionScopeKey,
         currentItemLabel: section.title,
       },

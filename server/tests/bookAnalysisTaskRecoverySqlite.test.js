@@ -900,3 +900,450 @@ test("T10 two concurrent execution instances attempting to claim the same queued
   const persisted = await prisma.bookAnalysis.findUniqueOrThrow({ where: { id: analysis.id } });
   assert.equal(persisted.status, "succeeded");
 });
+
+test("T11 stale dequeued full task cannot hijack a newly queued single-section task after cancel", async (t) => {
+  const { analysis } = await createAnalysisFixture({
+    status: "failed",
+    sections: SECTION_KEYS.map((sectionKey, index) => ({
+      sectionKey,
+      title: sectionKey,
+      sortOrder: index,
+      status: sectionKey === "plot_structure" ? "failed" : "idle",
+      frozen: false,
+      aiContent: null,
+    })),
+  });
+
+  const generatedKeys = [];
+  const generation = new BookAnalysisGenerationService(
+    { getOrBuildSourceNotes: async () => ({ notes: [], segmentCount: 1, cacheHit: true }) },
+    {
+      generateSection: async (key) => {
+        generatedKeys.push(key);
+        return {
+          markdown: `# ${key}\n单节重跑内容`,
+          structuredData: {},
+          normalizationWarnings: [],
+          evidence: [],
+        };
+      },
+    },
+    createNoopDocumentChapterService(),
+  );
+
+  const oldFullDequeued = createDeferred();
+  const releaseOldFull = createDeferred();
+  let interceptedOldFull = false;
+
+  const queue = new BookAnalysisTaskQueue({
+    getMaxConcurrentTasks: () => 2,
+    onRunTask: async (task) => {
+      if (task.kind === "full" && !interceptedOldFull) {
+        interceptedOldFull = true;
+        oldFullDequeued.resolve(task);
+        await releaseOldFull.promise;
+        await generation.runFullAnalysis(task.analysisId, { expectedQueuedRunAt: task.queuedRunAt });
+        return;
+      }
+      if (task.kind === "full") {
+        await generation.runFullAnalysis(task.analysisId, { expectedQueuedRunAt: task.queuedRunAt });
+      } else {
+        await generation.runSingleSection(task.analysisId, task.sectionKey, {
+          previousStatus: task.previousStatus,
+          recovery: task.recovery,
+          expectedQueuedRunAt: task.queuedRunAt,
+        });
+      }
+    },
+  });
+
+  const originalEnqueue = BookAnalysisTaskQueue.prototype.enqueue;
+  const originalRemove = BookAnalysisTaskQueue.prototype.removeAnalysisTasks;
+  const enqueueSpy = t.mock.method(BookAnalysisTaskQueue.prototype, "enqueue", (task, opts) => {
+    originalEnqueue.call(queue, task, opts);
+  });
+  const removeSpy = t.mock.method(BookAnalysisTaskQueue.prototype, "removeAnalysisTasks", (id) => {
+    originalRemove.call(queue, id);
+  });
+
+  try {
+    const command = new BookAnalysisCommandService(new BookAnalysisQueryService());
+    await command.rebuildAnalysis(analysis.id);
+    await oldFullDequeued.promise;
+
+    // Cancel before old full task claims execution, then immediately regenerate only plot_structure.
+    await command.cancelAnalysis(analysis.id);
+    await command.regenerateSection(analysis.id, "plot_structure");
+
+    // Let the stale dequeued full task resume; it must NOT hijack the new single-section task.
+    releaseOldFull.resolve();
+
+    await waitForCondition(async () => {
+      const row = await prisma.bookAnalysis.findUnique({ where: { id: analysis.id } });
+      return row?.status === "cancelled";
+    });
+  } finally {
+    enqueueSpy.mock.restore();
+    removeSpy.mock.restore();
+  }
+
+  assert.deepEqual(generatedKeys, ["plot_structure"]);
+  const persisted = await prisma.bookAnalysis.findUniqueOrThrow({
+    where: { id: analysis.id },
+    include: { sections: true },
+  });
+  assert.equal(persisted.status, "cancelled");
+  assert.equal(persisted.sections.find((s) => s.sectionKey === "plot_structure").status, "succeeded");
+  assert.equal(persisted.sections.filter((s) => s.status === "succeeded").length, 1);
+});
+
+test("T12 timeout takeover followed by cancel and immediate single-section regenerate does not strand queued task", async (t) => {
+  const { analysis } = await createAnalysisFixture({
+    status: "queued",
+    attemptCount: 0,
+    maxAttempts: 1,
+    sections: [
+      { sectionKey: "overview", status: "succeeded", aiContent: "已有总览", structuredDataJson: '{"oneLinePositioning":"定位"}' },
+      { sectionKey: "plot_structure", status: "idle" },
+      { sectionKey: "timeline", status: "idle", frozen: true },
+      { sectionKey: "character_system", status: "idle", frozen: true },
+      { sectionKey: "worldbuilding", status: "idle", frozen: true },
+      { sectionKey: "themes", status: "idle", frozen: true },
+      { sectionKey: "style_technique", status: "idle", frozen: true },
+      { sectionKey: "market_highlights", status: "idle", frozen: true },
+    ],
+  });
+
+  const firstAttemptStarted = createDeferred();
+  const firstAttemptRelease = createDeferred();
+  const generatedKeys = [];
+  let attempt = 0;
+
+  const generation = new BookAnalysisGenerationService(
+    { getOrBuildSourceNotes: async () => ({ notes: [], segmentCount: 1, cacheHit: true }) },
+    {
+      generateSection: async (key) => {
+        attempt += 1;
+        if (attempt === 1) {
+          firstAttemptStarted.resolve();
+          await firstAttemptRelease.promise;
+          return { markdown: "过期输出", structuredData: {}, normalizationWarnings: [], evidence: [] };
+        }
+        generatedKeys.push(key);
+        return { markdown: `# ${key}\n新单节输出`, structuredData: {}, normalizationWarnings: [], evidence: [] };
+      },
+    },
+    createNoopDocumentChapterService(),
+  );
+
+  const queue = new BookAnalysisTaskQueue({
+    getMaxConcurrentTasks: () => 2,
+    onRunTask: async (task) => {
+      if (task.kind === "full") {
+        await generation.runFullAnalysis(task.analysisId, { expectedQueuedRunAt: task.queuedRunAt });
+      } else {
+        await generation.runSingleSection(task.analysisId, task.sectionKey, {
+          previousStatus: task.previousStatus,
+          recovery: task.recovery,
+          expectedQueuedRunAt: task.queuedRunAt,
+        });
+      }
+    },
+  });
+
+  const originalEnqueue = BookAnalysisTaskQueue.prototype.enqueue;
+  const originalRemove = BookAnalysisTaskQueue.prototype.removeAnalysisTasks;
+  const enqueueSpy = t.mock.method(BookAnalysisTaskQueue.prototype, "enqueue", (task, opts) => {
+    originalEnqueue.call(queue, task, opts);
+  });
+  const removeSpy = t.mock.method(BookAnalysisTaskQueue.prototype, "removeAnalysisTasks", (id) => {
+    originalRemove.call(queue, id);
+  });
+
+  try {
+    const watchdog = new BookAnalysisWatchdogService((analysisId, task) => {
+      originalEnqueue.call(queue, task ?? { analysisId, kind: "full" }, { replaceActive: true });
+    });
+    const command = new BookAnalysisCommandService(new BookAnalysisQueryService());
+
+    originalEnqueue.call(queue, { analysisId: analysis.id, kind: "full" });
+    await firstAttemptStarted.promise;
+
+    await prisma.bookAnalysis.update({
+      where: { id: analysis.id },
+      data: { heartbeatAt: new Date(Date.now() - 5 * 60 * 1000) },
+    });
+    await watchdog.recoverTimedOutAnalyses();
+
+    // Immediately cancel the queued takeover, then submit a new single-section task while old full task is still unwinding.
+    await command.cancelAnalysis(analysis.id);
+    await command.regenerateSection(analysis.id, "plot_structure");
+
+    firstAttemptRelease.resolve();
+
+    await waitForCondition(async () => {
+      const row = await prisma.bookAnalysis.findUnique({ where: { id: analysis.id } });
+      return row?.status === "succeeded";
+    });
+  } finally {
+    enqueueSpy.mock.restore();
+    removeSpy.mock.restore();
+  }
+
+  assert.deepEqual(generatedKeys, ["plot_structure"]);
+  const persisted = await prisma.bookAnalysis.findUniqueOrThrow({
+    where: { id: analysis.id },
+    include: { sections: true },
+  });
+  assert.equal(persisted.status, "succeeded");
+  assert.equal(persisted.sections.find((s) => s.sectionKey === "plot_structure").aiContent, "# plot_structure\n新单节输出");
+});
+
+test("T13 timeout recovery after single-section body is already saved finalizes without rerunning model", async () => {
+  const { analysis } = await createAnalysisFixture({
+    status: "running",
+    heartbeatAt: new Date(Date.now() - 5 * 60 * 1000),
+    attemptCount: 0,
+    maxAttempts: 1,
+    sections: [
+      { sectionKey: "overview", status: "succeeded", aiContent: "已有总览", structuredDataJson: '{"oneLinePositioning":"定位"}' },
+      { sectionKey: "plot_structure", status: "succeeded", aiContent: "saved-v1" },
+      { sectionKey: "timeline", status: "idle", frozen: true },
+      { sectionKey: "character_system", status: "idle", frozen: true },
+      { sectionKey: "worldbuilding", status: "idle", frozen: true },
+      { sectionKey: "themes", status: "idle", frozen: true },
+      { sectionKey: "style_technique", status: "idle", frozen: true },
+      { sectionKey: "market_highlights", status: "idle", frozen: true },
+    ],
+  });
+  await prisma.bookAnalysis.update({
+    where: { id: analysis.id },
+    data: { currentItemKey: "section_regen:plot_structure:failed", currentItemLabel: "剧情结构" },
+  });
+
+  let modelCalls = 0;
+  const generation = new BookAnalysisGenerationService(
+    { getOrBuildSourceNotes: async () => { modelCalls += 1; return { notes: [], segmentCount: 1, cacheHit: true }; } },
+    {
+      generateSection: async () => {
+        modelCalls += 1;
+        return { markdown: "saved-v2-should-not-run", structuredData: {}, normalizationWarnings: [], evidence: [] };
+      },
+    },
+    createNoopDocumentChapterService(),
+  );
+
+  const recoveredTasks = [];
+  const watchdog = new BookAnalysisWatchdogService((_id, task) => recoveredTasks.push(task));
+  await watchdog.recoverTimedOutAnalyses();
+
+  assert.equal(recoveredTasks.length, 1);
+  assert.equal(recoveredTasks[0].kind, "section");
+  assert.equal(recoveredTasks[0].recovery, true);
+
+  await generation.runSingleSection(analysis.id, recoveredTasks[0].sectionKey, {
+    previousStatus: recoveredTasks[0].previousStatus,
+    recovery: recoveredTasks[0].recovery,
+    expectedQueuedRunAt: recoveredTasks[0].queuedRunAt,
+  });
+
+  assert.equal(modelCalls, 0);
+  const persisted = await prisma.bookAnalysis.findUniqueOrThrow({
+    where: { id: analysis.id },
+    include: { sections: true },
+  });
+  assert.equal(persisted.status, "succeeded");
+  assert.equal(persisted.sections.find((s) => s.sectionKey === "plot_structure").aiContent, "saved-v1");
+});
+
+test("T14 restart recovery after single-section body is already saved finalizes without rerunning model", async (t) => {
+  const { analysis } = await createAnalysisFixture({
+    status: "running",
+    heartbeatAt: new Date(),
+    sections: [
+      { sectionKey: "overview", status: "succeeded", aiContent: "已有总览", structuredDataJson: '{"oneLinePositioning":"定位"}' },
+      { sectionKey: "plot_structure", status: "succeeded", aiContent: "saved-v1" },
+      { sectionKey: "timeline", status: "idle", frozen: true },
+      { sectionKey: "character_system", status: "idle", frozen: true },
+      { sectionKey: "worldbuilding", status: "idle", frozen: true },
+      { sectionKey: "themes", status: "idle", frozen: true },
+      { sectionKey: "style_technique", status: "idle", frozen: true },
+      { sectionKey: "market_highlights", status: "idle", frozen: true },
+    ],
+  });
+  await prisma.bookAnalysis.update({
+    where: { id: analysis.id },
+    data: { currentItemKey: "section_regen:plot_structure:failed", currentItemLabel: "剧情结构" },
+  });
+
+  const watchdog = new BookAnalysisWatchdogService(() => {});
+  await watchdog.markPendingAnalysesForManualRecovery();
+
+  const resumedTasks = [];
+  const enqueueSpy = t.mock.method(BookAnalysisTaskQueue.prototype, "enqueue", (task) => {
+    resumedTasks.push(task);
+  });
+
+  let modelCalls = 0;
+  const generation = new BookAnalysisGenerationService(
+    { getOrBuildSourceNotes: async () => { modelCalls += 1; return { notes: [], segmentCount: 1, cacheHit: true }; } },
+    {
+      generateSection: async () => {
+        modelCalls += 1;
+        return { markdown: "saved-v2-should-not-run", structuredData: {}, normalizationWarnings: [], evidence: [] };
+      },
+    },
+    createNoopDocumentChapterService(),
+  );
+
+  try {
+    const command = new BookAnalysisCommandService(new BookAnalysisQueryService());
+    await command.resumePendingAnalysis(analysis.id);
+  } finally {
+    enqueueSpy.mock.restore();
+  }
+
+  assert.equal(resumedTasks.length, 1);
+  assert.equal(resumedTasks[0].kind, "section");
+  assert.equal(resumedTasks[0].recovery, true);
+
+  await generation.runSingleSection(analysis.id, resumedTasks[0].sectionKey, {
+    previousStatus: resumedTasks[0].previousStatus,
+    recovery: resumedTasks[0].recovery,
+    expectedQueuedRunAt: resumedTasks[0].queuedRunAt,
+  });
+
+  assert.equal(modelCalls, 0);
+  const persisted = await prisma.bookAnalysis.findUniqueOrThrow({
+    where: { id: analysis.id },
+    include: { sections: true },
+  });
+  assert.equal(persisted.status, "succeeded");
+  assert.equal(persisted.sections.find((s) => s.sectionKey === "plot_structure").aiContent, "saved-v1");
+});
+
+test("T15 restarting after user requested cancel settles task as cancelled instead of pendingManualRecovery", async () => {
+  const { analysis } = await createAnalysisFixture({
+    status: "running",
+    heartbeatAt: new Date(),
+    sections: [
+      { sectionKey: "overview", status: "running" },
+    ],
+  });
+  await prisma.bookAnalysis.update({
+    where: { id: analysis.id },
+    data: { cancelRequestedAt: new Date() },
+  });
+
+  const watchdog = new BookAnalysisWatchdogService(() => {});
+  await watchdog.markPendingAnalysesForManualRecovery();
+
+  const persisted = await prisma.bookAnalysis.findUniqueOrThrow({
+    where: { id: analysis.id },
+    include: { sections: true },
+  });
+  assert.equal(persisted.status, "cancelled");
+  assert.equal(persisted.pendingManualRecovery, false);
+  assert.equal(persisted.cancelRequestedAt, null);
+  assert.equal(persisted.sections.find((s) => s.sectionKey === "overview").status, "idle");
+});
+
+test("T16 freezing a running section settles its status immediately and unfreezing does not restore running", async () => {
+  const { analysis } = await createAnalysisFixture({
+    status: "running",
+    sections: [
+      { sectionKey: "overview", status: "running", aiContent: "原有可读正文" },
+      { sectionKey: "plot_structure", status: "running", aiContent: null },
+    ],
+  });
+
+  const command = new BookAnalysisCommandService(new BookAnalysisQueryService());
+
+  // Freeze running section with readable content -> settles to `succeeded` and retains content.
+  await command.updateSection(analysis.id, "overview", { frozen: true });
+  // Freeze running section without content -> settles to `idle`.
+  await command.updateSection(analysis.id, "plot_structure", { frozen: true });
+
+  const afterFreeze = await prisma.bookAnalysis.findUniqueOrThrow({
+    where: { id: analysis.id },
+    include: { sections: true },
+  });
+  const frozenOverview = afterFreeze.sections.find((s) => s.sectionKey === "overview");
+  const frozenPlot = afterFreeze.sections.find((s) => s.sectionKey === "plot_structure");
+  assert.equal(frozenOverview.frozen, true);
+  assert.equal(frozenOverview.status, "succeeded");
+  assert.equal(frozenOverview.aiContent, "原有可读正文");
+  assert.equal(frozenPlot.frozen, true);
+  assert.equal(frozenPlot.status, "idle");
+
+  // Unfreeze afterwards -> statuses remain settled, never reverting to `running`.
+  await command.updateSection(analysis.id, "overview", { frozen: false });
+  await command.updateSection(analysis.id, "plot_structure", { frozen: false });
+
+  const afterUnfreeze = await prisma.bookAnalysis.findUniqueOrThrow({
+    where: { id: analysis.id },
+    include: { sections: true },
+  });
+  assert.equal(afterUnfreeze.sections.find((s) => s.sectionKey === "overview").status, "succeeded");
+  assert.equal(afterUnfreeze.sections.find((s) => s.sectionKey === "plot_structure").status, "idle");
+});
+
+test("T17 stale single-section task targeting overview cannot claim a newer plot_structure task", async (t) => {
+  const { analysis } = await createAnalysisFixture({
+    status: "cancelled",
+    sections: [
+      { sectionKey: "overview", status: "failed", aiContent: null },
+      { sectionKey: "plot_structure", status: "failed", aiContent: null },
+      { sectionKey: "timeline", status: "idle", frozen: true },
+      { sectionKey: "character_system", status: "idle", frozen: true },
+      { sectionKey: "worldbuilding", status: "idle", frozen: true },
+      { sectionKey: "themes", status: "idle", frozen: true },
+      { sectionKey: "style_technique", status: "idle", frozen: true },
+      { sectionKey: "market_highlights", status: "idle", frozen: true },
+    ],
+  });
+
+  const capturedTasks = [];
+  const enqueueSpy = t.mock.method(BookAnalysisTaskQueue.prototype, "enqueue", (task) => {
+    capturedTasks.push(task);
+  });
+
+  const command = new BookAnalysisCommandService(new BookAnalysisQueryService());
+  try {
+    await command.regenerateSection(analysis.id, "overview");
+    await command.cancelAnalysis(analysis.id);
+    await command.regenerateSection(analysis.id, "plot_structure");
+  } finally {
+    enqueueSpy.mock.restore();
+  }
+
+  assert.equal(capturedTasks.length, 2);
+  const staleOverviewTask = capturedTasks[0];
+  const freshPlotTask = capturedTasks[1];
+
+  const generatedKeys = [];
+  const generation = new BookAnalysisGenerationService(
+    { getOrBuildSourceNotes: async () => ({ notes: [], segmentCount: 1, cacheHit: true }) },
+    {
+      generateSection: async (key) => {
+        generatedKeys.push(key);
+        return { markdown: `# ${key}\n目标内容`, structuredData: {}, normalizationWarnings: [], evidence: [] };
+      },
+    },
+    createNoopDocumentChapterService(),
+  );
+
+  // Stale overview task attempts to run against DB now holding plot_structure -> must be rejected.
+  await generation.runSingleSection(analysis.id, staleOverviewTask.sectionKey, {
+    previousStatus: staleOverviewTask.previousStatus,
+    expectedQueuedRunAt: staleOverviewTask.queuedRunAt,
+  });
+  assert.deepEqual(generatedKeys, []);
+
+  // Fresh plot_structure task runs cleanly.
+  await generation.runSingleSection(analysis.id, freshPlotTask.sectionKey, {
+    previousStatus: freshPlotTask.previousStatus,
+    expectedQueuedRunAt: freshPlotTask.queuedRunAt,
+  });
+  assert.deepEqual(generatedKeys, ["plot_structure"]);
+});

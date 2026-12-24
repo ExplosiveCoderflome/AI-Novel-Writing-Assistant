@@ -11,8 +11,9 @@ interface BookAnalysisTaskQueueOptions {
 
 export interface BookAnalysisTaskEnqueueOptions {
   /**
-   * Keep one queued takeover task even while an older run for the same analysis is still
-   * unwinding in `activeTasksByAnalysisId`. Once the active run exits, the queued task runs once.
+   * Authoritative command/recovery enqueue: replaces any older queued task for the same
+   * analysis and retains one pending slot even while an older run is still unwinding in
+   * `activeTasksByAnalysisId`. Once the active run exits, the queued task runs once.
    */
   replaceActive?: boolean;
 }
@@ -27,24 +28,34 @@ export class BookAnalysisTaskQueue {
 
   enqueue(task: AnalysisTask, options: BookAnalysisTaskEnqueueOptions = {}): void {
     const replaceActive = Boolean(options.replaceActive);
-    if (task.kind === "full") {
-      this.removeQueuedSectionTasks(task.analysisId);
-      if (replaceActive) {
-        if (this.hasQueuedFullTask(task.analysisId)) {
-          return;
-        }
-      } else if (this.hasQueuedOrActiveFullTask(task.analysisId)) {
+    const taskKey = toTaskKey(task);
+
+    if (replaceActive) {
+      const existingSameTask = this.taskQueue.find((queued) => queued.analysisId === task.analysisId);
+      if (
+        existingSameTask
+        && toTaskKey(existingSameTask) === taskKey
+        && (existingSameTask.queuedRunAt?.getTime() ?? null) === (task.queuedRunAt?.getTime() ?? null)
+      ) {
         return;
       }
-    } else if (replaceActive) {
-      if (this.hasQueuedFullTask(task.analysisId)) {
+      // A newer authoritative command/recovery supersedes any older pending queued work for this analysis.
+      this.removeAnalysisTasks(task.analysisId);
+      this.taskQueue.push(task);
+      this.queuedTaskKeys.add(taskKey);
+      this.schedule();
+      return;
+    }
+
+    if (task.kind === "full") {
+      this.removeQueuedSectionTasks(task.analysisId);
+      if (this.hasQueuedOrActiveFullTask(task.analysisId)) {
         return;
       }
     } else if (this.hasQueuedOrActiveFullTask(task.analysisId)) {
       return;
     }
 
-    const taskKey = toTaskKey(task);
     if (this.queuedTaskKeys.has(taskKey)) {
       return;
     }

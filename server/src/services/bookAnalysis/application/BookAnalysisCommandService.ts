@@ -3,7 +3,7 @@ import type {
   BookAnalysisSectionKey,
   BookAnalysisStatus,
 } from "@ai-novel/shared/types/bookAnalysis";
-import { abortAnalysis } from "../generation/lifecycle";
+import { abortAnalysis, nextAnalysisRunStartedAt } from "../generation/lifecycle";
 import { BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
 import { estimateBookAnalysisUsage } from "@ai-novel/shared/utils/bookAnalysisBudget";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
@@ -87,11 +87,15 @@ export class BookAnalysisCommandService {
     onRunTask: async (task) => {
       await this.queryService.ensureAnalysisSections(task.analysisId);
       if (task.kind === "full") {
-        await this.generationService.runFullAnalysis(task.analysisId);
+        await this.generationService.runFullAnalysis(task.analysisId, {
+          expectedQueuedRunAt: task.queuedRunAt,
+        });
         return;
       }
       await this.generationService.runSingleSection(task.analysisId, task.sectionKey, {
         previousStatus: task.previousStatus,
+        recovery: task.recovery,
+        expectedQueuedRunAt: task.queuedRunAt,
       });
     },
   });
@@ -123,6 +127,7 @@ export class BookAnalysisCommandService {
       select: {
         status: true,
         pendingManualRecovery: true,
+        lastRunAt: true,
         currentItemKey: true,
         currentItemLabel: true,
       },
@@ -138,6 +143,7 @@ export class BookAnalysisCommandService {
     }
 
     const sectionScope = parseSingleSectionScope(analysis.currentItemKey);
+    const queuedRunAt = nextAnalysisRunStartedAt(analysis.lastRunAt);
 
     await prisma.$transaction(async (tx) => {
       const claimed = await tx.bookAnalysis.updateMany({
@@ -155,6 +161,7 @@ export class BookAnalysisCommandService {
           currentItemKey: sectionScope ? analysis.currentItemKey : null,
           currentItemLabel: sectionScope ? analysis.currentItemLabel : null,
           cancelRequestedAt: null,
+          lastRunAt: queuedRunAt,
         },
       });
       if (claimed.count !== 1) {
@@ -178,8 +185,10 @@ export class BookAnalysisCommandService {
             kind: "section",
             sectionKey: sectionScope.sectionKey,
             previousStatus: sectionScope.previousStatus,
+            recovery: true,
+            queuedRunAt,
           }
-        : { analysisId, kind: "full" },
+        : { analysisId, kind: "full", queuedRunAt },
       { replaceActive: true },
     );
 
@@ -264,6 +273,7 @@ export class BookAnalysisCommandService {
         }).recommendedBudgetTokens
       );
 
+    const queuedRunAt = nextAnalysisRunStartedAt(null);
     const analysisId = await prisma.$transaction(async (tx) => {
       const analysis = await tx.bookAnalysis.create({
         data: {
@@ -285,6 +295,7 @@ export class BookAnalysisCommandService {
           sourceScopeLabel: sourceRange?.label ?? null,
           progress: 0,
           lastError: null,
+          lastRunAt: queuedRunAt,
           attemptCount: 0,
           maxAttempts: 1,
         },
@@ -303,7 +314,7 @@ export class BookAnalysisCommandService {
       });
       return analysis.id;
     });
-    this.enqueueTask({ analysisId, kind: "full" });
+    this.enqueueTask({ analysisId, kind: "full", queuedRunAt }, { replaceActive: true });
     const detail = await this.queryService.getAnalysisById(analysisId);
     if (!detail) {
       throw new AppError("Book analysis not found after creation.", 500, { uiMessage: { key: "serviceErrors:bookAnalysisNotFoundAfterCreation" } });
@@ -409,6 +420,7 @@ export class BookAnalysisCommandService {
     const emptySucceededSectionIds = analysis.sections
       .filter(isEmptySucceededBookAnalysisSection)
       .map((section) => section.id);
+    const queuedRunAt = nextAnalysisRunStartedAt(analysis.lastRunAt);
     await prisma.$transaction(async (tx) => {
       const queued = await tx.bookAnalysis.updateMany({
         where: { id: analysisId, status: analysis.status },
@@ -424,6 +436,7 @@ export class BookAnalysisCommandService {
           currentItemKey: null,
           currentItemLabel: null,
           cancelRequestedAt: null,
+          lastRunAt: queuedRunAt,
           attemptCount: 0,
         },
       });
@@ -446,7 +459,7 @@ export class BookAnalysisCommandService {
         },
       });
     });
-    this.enqueueTask({ analysisId, kind: "full" });
+    this.enqueueTask({ analysisId, kind: "full", queuedRunAt }, { replaceActive: true });
     const detail = await this.queryService.getAnalysisById(analysisId);
     if (!detail) {
       throw new AppError("Book analysis not found after rebuild.", 500, { uiMessage: { key: "serviceErrors:bookAnalysisNotFoundAfterRebuild" } });
@@ -643,6 +656,7 @@ export class BookAnalysisCommandService {
       return detail;
     }
 
+    const queuedRunAt = nextAnalysisRunStartedAt(analysis.lastRunAt);
     await prisma.$transaction(async (tx) => {
       const queued = await tx.bookAnalysis.updateMany({
         where: { id: analysisId, status: analysis.status },
@@ -657,6 +671,7 @@ export class BookAnalysisCommandService {
           currentItemKey: null,
           currentItemLabel: null,
           cancelRequestedAt: null,
+          lastRunAt: queuedRunAt,
         },
       });
       if (queued.count !== 1) {
@@ -684,7 +699,7 @@ export class BookAnalysisCommandService {
       });
     });
 
-    this.enqueueTask({ analysisId, kind: "full" });
+    this.enqueueTask({ analysisId, kind: "full", queuedRunAt }, { replaceActive: true });
     const detail = await this.queryService.getAnalysisById(analysisId);
     if (!detail) {
       throw new AppError("Book analysis not found after supplement.", 500, { uiMessage: { key: "serviceErrors:bookAnalysisNotFoundAfterSupplement" } });
@@ -720,6 +735,7 @@ export class BookAnalysisCommandService {
     }
     const previousStatus = section.analysis.status as BookAnalysisStatus;
     const singleSectionScopeKey = encodeSingleSectionScope(sectionKey, previousStatus);
+    const queuedRunAt = nextAnalysisRunStartedAt(section.analysis.lastRunAt);
     await prisma.$transaction(async (tx) => {
       const queued = await tx.bookAnalysis.updateMany({
         where: {
@@ -736,6 +752,7 @@ export class BookAnalysisCommandService {
           currentItemKey: singleSectionScopeKey,
           currentItemLabel: section.title,
           cancelRequestedAt: null,
+          lastRunAt: queuedRunAt,
         },
       });
       if (queued.count !== 1) {
@@ -758,7 +775,10 @@ export class BookAnalysisCommandService {
         throw new AppError("Frozen sections cannot be regenerated until unfrozen.", 400, { uiMessage: { key: "serviceErrors:frozenSectionsCannotBeRegeneratedUntilUnfrozen" } });
       }
     });
-    this.enqueueTask({ analysisId, kind: "section", sectionKey, previousStatus });
+    this.enqueueTask(
+      { analysisId, kind: "section", sectionKey, previousStatus, queuedRunAt },
+      { replaceActive: true },
+    );
     const detail = await this.queryService.getAnalysisById(analysisId);
     if (!detail) {
       throw new AppError("Book analysis not found after section regeneration.", 500, { uiMessage: { key: "serviceErrors:bookAnalysisNotFoundAfterSectionRegeneration" } });
@@ -792,7 +812,18 @@ export class BookAnalysisCommandService {
   ): Promise<BookAnalysisDetail> {
     await withSqliteRetry(() => prisma.$transaction(async (tx) => {
       const where = { analysisId_sectionKey: { analysisId, sectionKey } };
-      const section = await tx.bookAnalysisSection.findUnique({ where, select: { aiContent: true } });
+      const section = await tx.bookAnalysisSection.findUnique({
+        where,
+        select: {
+          status: true,
+          aiContent: true,
+          editedContent: true,
+          structuredDataJson: true,
+          analysis: {
+            select: { status: true },
+          },
+        },
+      });
       if (!section) {
         throw new AppError("Book analysis section not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisSectionNotFound" } });
       }
@@ -800,6 +831,18 @@ export class BookAnalysisCommandService {
         editedContent: input.editedContent,
         aiContent: section.aiContent,
       });
+      const effectiveEditedContent = input.editedContent !== undefined ? editedContent : section.editedContent;
+      const hasReadableContent = !isEmptySucceededBookAnalysisSection({
+        status: "succeeded",
+        frozen: false,
+        aiContent: section.aiContent,
+        editedContent: effectiveEditedContent,
+        structuredDataJson: section.structuredDataJson,
+      });
+      const shouldSettleRunningStatus = section.status === "running" && (
+        input.frozen === true
+        || (input.frozen === false && section.analysis.status !== "running")
+      );
       await tx.bookAnalysisSection.update({
         where,
         data: {
@@ -809,6 +852,7 @@ export class BookAnalysisCommandService {
             ? { focusInstruction: normalizeOptionalInstruction(input.focusInstruction) }
             : {}),
           ...(input.frozen !== undefined ? { frozen: input.frozen } : {}),
+          ...(shouldSettleRunningStatus ? { status: hasReadableContent ? "succeeded" : "idle" } : {}),
         },
       });
       if (sectionKey === "overview" && input.editedContent !== undefined) {
@@ -900,8 +944,15 @@ export class BookAnalysisCommandService {
   }
   private enqueueTask(
     task:
-      | { analysisId: string; kind: "full" }
-      | { analysisId: string; kind: "section"; sectionKey: BookAnalysisSectionKey; previousStatus?: BookAnalysisStatus },
+      | { analysisId: string; kind: "full"; queuedRunAt?: Date }
+      | {
+          analysisId: string;
+          kind: "section";
+          sectionKey: BookAnalysisSectionKey;
+          previousStatus?: BookAnalysisStatus;
+          recovery?: boolean;
+          queuedRunAt?: Date;
+        },
     options?: BookAnalysisTaskEnqueueOptions,
   ): void {
     this.taskQueue.enqueue(task, options);

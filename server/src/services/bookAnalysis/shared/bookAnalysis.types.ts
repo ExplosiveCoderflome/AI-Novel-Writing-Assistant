@@ -2,8 +2,15 @@ import type { BookAnalysisEvidenceItem, BookAnalysisSectionKey, BookAnalysisStat
 import type { LlmTokenUsageSnapshot } from "../../../llm/usageTracking";
 
 export type AnalysisTask =
-  | { analysisId: string; kind: "full" }
-  | { analysisId: string; kind: "section"; sectionKey: BookAnalysisSectionKey; previousStatus?: BookAnalysisStatus };
+  | { analysisId: string; kind: "full"; queuedRunAt?: Date }
+  | {
+      analysisId: string;
+      kind: "section";
+      sectionKey: BookAnalysisSectionKey;
+      previousStatus?: BookAnalysisStatus;
+      recovery?: boolean;
+      queuedRunAt?: Date;
+    };
 
 export type BookAnalysisStage =
   | "loading_cache"
