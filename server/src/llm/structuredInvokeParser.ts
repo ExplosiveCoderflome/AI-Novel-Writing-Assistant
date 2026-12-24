@@ -65,6 +65,7 @@ export interface StructuredInvokeRawParseInput<T> {
   idleTimeoutMs?: number;
   signal?: AbortSignal;
   taskType?: TaskType;
+  reasoningEffort?: import("@ai-novel/shared/types/llm").ReasoningEffort | null;
   requestProtocol?: ModelRouteRequestProtocol;
   label: string;
   maxRepairAttempts?: number;

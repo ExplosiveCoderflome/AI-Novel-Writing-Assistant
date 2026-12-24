@@ -1,13 +1,17 @@
-import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { REASONING_EFFORTS, type LLMProvider, type ReasoningEffort } from "@ai-novel/shared/types/llm";
+import { MODEL_ROUTE_REQUEST_PROTOCOLS, MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS, type ModelRouteRequestProtocol, type ModelRouteStructuredResponseFormat } from "@ai-novel/shared/types/novel";
 import { prisma } from "../db/prisma";
 import { currentStructuredFallbackSnapshot } from "../platform/llm/execution";
 
 const STRUCTURED_FALLBACK_ENABLED_KEY = "structuredFallback.enabled";
-const STRUCTURED_FALLBACK_PROVIDER_KEY = "structuredFallback.provider";
+export const STRUCTURED_FALLBACK_PROVIDER_KEY = "structuredFallback.provider";
 const STRUCTURED_FALLBACK_MODEL_KEY = "structuredFallback.model";
 const STRUCTURED_FALLBACK_TEMPERATURE_KEY = "structuredFallback.temperature";
 const STRUCTURED_FALLBACK_MAX_TOKENS_KEY = "structuredFallback.maxTokens";
 const STRUCTURED_FALLBACK_RETRY_COUNT_KEY = "structuredFallback.retryCount";
+const STRUCTURED_FALLBACK_PROTOCOL_KEY = "structuredFallback.requestProtocol";
+const STRUCTURED_FALLBACK_FORMAT_KEY = "structuredFallback.structuredResponseFormat";
+const STRUCTURED_FALLBACK_EFFORT_KEY = "structuredFallback.reasoningEffort";
 
 const DEFAULT_STRUCTURED_FALLBACK_SETTINGS: StructuredFallbackSettings = {
   enabled: false,
@@ -16,6 +20,9 @@ const DEFAULT_STRUCTURED_FALLBACK_SETTINGS: StructuredFallbackSettings = {
   temperature: 0.2,
   maxTokens: null,
   retryCount: 1,
+  requestProtocol: "auto",
+  structuredResponseFormat: "auto",
+  reasoningEffort: null,
 };
 
 let cachedSettings: StructuredFallbackSettings | null = null;
@@ -27,6 +34,9 @@ export interface StructuredFallbackSettings {
   temperature: number;
   maxTokens: number | null;
   retryCount: number;
+  requestProtocol: ModelRouteRequestProtocol;
+  structuredResponseFormat: ModelRouteStructuredResponseFormat;
+  reasoningEffort: ReasoningEffort | null;
 }
 
 function isMissingTableError(error: unknown): boolean {
@@ -82,12 +92,24 @@ function buildSettingsFromEntries(entries: Map<string, string>): StructuredFallb
     temperature: clampTemperature(Number(entries.get(STRUCTURED_FALLBACK_TEMPERATURE_KEY))),
     maxTokens: normalizeMaxTokens(entries.get(STRUCTURED_FALLBACK_MAX_TOKENS_KEY)),
     retryCount: normalizeRetryCount(entries.get(STRUCTURED_FALLBACK_RETRY_COUNT_KEY)),
+    requestProtocol: (MODEL_ROUTE_REQUEST_PROTOCOLS as readonly string[]).includes(entries.get(STRUCTURED_FALLBACK_PROTOCOL_KEY) ?? "")
+      ? entries.get(STRUCTURED_FALLBACK_PROTOCOL_KEY) as ModelRouteRequestProtocol : "auto",
+    structuredResponseFormat: MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS
+      .find((value) => value === entries.get(STRUCTURED_FALLBACK_FORMAT_KEY)) ?? "auto",
+    reasoningEffort: (REASONING_EFFORTS as readonly string[]).includes(entries.get(STRUCTURED_FALLBACK_EFFORT_KEY) ?? "")
+      ? entries.get(STRUCTURED_FALLBACK_EFFORT_KEY) as ReasoningEffort : null,
   };
 }
 
 export async function getStructuredFallbackSettings(forceRefresh = false): Promise<StructuredFallbackSettings> {
   const snapshot = currentStructuredFallbackSnapshot();
-  if (snapshot) return snapshot;
+  if (snapshot) return {
+    ...DEFAULT_STRUCTURED_FALLBACK_SETTINGS,
+    ...snapshot,
+    requestProtocol: snapshot.requestProtocol ?? "auto",
+    structuredResponseFormat: snapshot.structuredResponseFormat ?? "auto",
+    reasoningEffort: snapshot.reasoningEffort ?? null,
+  };
   if (!forceRefresh && cachedSettings) {
     return cachedSettings;
   }
@@ -102,6 +124,9 @@ export async function getStructuredFallbackSettings(forceRefresh = false): Promi
             STRUCTURED_FALLBACK_TEMPERATURE_KEY,
             STRUCTURED_FALLBACK_MAX_TOKENS_KEY,
             STRUCTURED_FALLBACK_RETRY_COUNT_KEY,
+            STRUCTURED_FALLBACK_PROTOCOL_KEY,
+            STRUCTURED_FALLBACK_FORMAT_KEY,
+            STRUCTURED_FALLBACK_EFFORT_KEY,
           ],
         },
       },
@@ -127,6 +152,9 @@ export async function saveStructuredFallbackSettings(input: Partial<StructuredFa
     temperature: clampTemperature(input.temperature ?? previous.temperature),
     maxTokens: normalizeMaxTokens(input.maxTokens ?? previous.maxTokens),
     retryCount: normalizeRetryCount(input.retryCount ?? previous.retryCount),
+    requestProtocol: input.requestProtocol ?? previous.requestProtocol,
+    structuredResponseFormat: input.structuredResponseFormat ?? previous.structuredResponseFormat,
+    reasoningEffort: input.reasoningEffort !== undefined ? input.reasoningEffort : previous.reasoningEffort,
   };
   try {
     await prisma.$transaction([
@@ -160,6 +188,9 @@ export async function saveStructuredFallbackSettings(input: Partial<StructuredFa
         update: { value: String(next.retryCount) },
         create: { key: STRUCTURED_FALLBACK_RETRY_COUNT_KEY, value: String(next.retryCount) },
       }),
+      prisma.appSetting.upsert({ where: { key: STRUCTURED_FALLBACK_PROTOCOL_KEY }, update: { value: next.requestProtocol }, create: { key: STRUCTURED_FALLBACK_PROTOCOL_KEY, value: next.requestProtocol } }),
+      prisma.appSetting.upsert({ where: { key: STRUCTURED_FALLBACK_FORMAT_KEY }, update: { value: next.structuredResponseFormat }, create: { key: STRUCTURED_FALLBACK_FORMAT_KEY, value: next.structuredResponseFormat } }),
+      prisma.appSetting.upsert({ where: { key: STRUCTURED_FALLBACK_EFFORT_KEY }, update: { value: next.reasoningEffort ?? "" }, create: { key: STRUCTURED_FALLBACK_EFFORT_KEY, value: next.reasoningEffort ?? "" } }),
     ]);
     cachedSettings = next;
     return next;

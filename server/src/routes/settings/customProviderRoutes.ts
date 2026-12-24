@@ -1,4 +1,4 @@
-import { probeIfEnabled, setAutoProbe } from "../../llm/compatibility/probing";
+import { deleteProviderCapabilities, probeIfEnabled, setAutoProbe } from "../../llm/compatibility/probing";
 import type { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {
@@ -10,8 +10,9 @@ import {
   type ReasoningEffort,
 } from "@ai-novel/shared/types/llm";
 import { z } from "zod";
-import { prisma } from "../../db/prisma";
-import { setProviderSecretCache } from "../../llm/factory";
+import { reloadProviderSecretCache } from "../../llm/factory";
+import { deleteEmbeddingConnection } from "../../services/settings/RagEmbeddingConnection";
+import { assertProviderUnused } from "../../services/settings/ProviderReferences";
 import { evictSharedLimiters } from "../../llm/requestLimiter";
 import { refreshProviderModels, serializeModelList } from "../../llm/modelCatalog";
 import {
@@ -34,9 +35,7 @@ import {
   saveProviderExplicitReasoningEffort,
   saveProviderRequestProtocol,
 } from "../../services/settings/ProviderProtocolSettingsService";
-import { getLLMSelectionSettings } from "../../services/settings/LLMSelectionSettingsService";
-import { getRagEmbeddingSettings } from "../../services/settings/RagSettingsService";
-import { getRagRuntimeSettings } from "../../services/settings/RagRuntimeSettingsService";
+import { ensureUniqueCustomProviderId } from "../../services/settings/CustomProviderId";
 import { secretStore } from "../../services/settings/secretStore";
 
 const MAX_PROVIDER_CONCURRENCY_LIMIT = 100;
@@ -96,26 +95,6 @@ function normalizeProviderLimit(value: number | null | undefined): number {
     return 0;
   }
   return Math.floor(value);
-}
-
-function buildCustomProviderId(name: string): string {
-  const normalized = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return `custom_${normalized || "provider"}`;
-}
-
-async function ensureUniqueCustomProviderId(name: string): Promise<string> {
-  const baseId = buildCustomProviderId(name);
-  let candidate = baseId;
-  let suffix = 2;
-  while (await secretStore.hasProvider(candidate)) {
-    candidate = `${baseId}_${suffix}`;
-    suffix += 1;
-  }
-  return candidate;
 }
 
 function getFallbackModels(currentModel?: string): string[] {
@@ -218,18 +197,7 @@ export function registerCustomProviderRoutes(router: Router): void {
         if (initialReasoningEffort) {
           await saveProviderExplicitReasoningEffort(provider, initialReasoningEffort);
         }
-        setProviderSecretCache(provider, data.isActive ? {
-          displayName: data.displayName ?? undefined,
-          key: data.key ?? undefined,
-          model: data.model ?? undefined,
-          baseURL: data.baseURL ?? undefined,
-          authMode: data.authMode as ProviderAuthMode,
-          requestProtocol,
-          reasoningEnabled: data.reasoningEnabled ?? true,
-          reasoningEffort: normalizeOptionalReasoningEffort(data.reasoningEffort),
-          concurrencyLimit: data.concurrencyLimit ?? 0,
-          requestIntervalMs: data.requestIntervalMs ?? 0,
-        } : null);
+        await reloadProviderSecretCache(provider);
         // New custom providers probe compatibility by default so structured calls
         // can turn reasoning off from the first use. The per-provider switch in
         // the compatibility section can turn this back off.
@@ -317,26 +285,14 @@ export function registerCustomProviderRoutes(router: Router): void {
         if (!existing) {
           throw new AppError("没有找到这个自定义厂商。", 404, { uiMessage: { key: "settingsPages:modelManagement.providerMissing" } });
         }
-        const [routeInUse, selection, ragSettings, ragRuntimeSettings] = await Promise.all([
-          prisma.modelRouteConfig.findFirst({ where: { provider }, select: { taskType: true } }),
-          getLLMSelectionSettings(),
-          getRagEmbeddingSettings(),
-          getRagRuntimeSettings(),
-        ]);
-        if (routeInUse) {
-          throw new AppError(`请先把模型路由 ${routeInUse.taskType} 改到其他厂商，再删除这个厂商。`, 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByRoute", params: { taskType: routeInUse.taskType } } });
-        }
-        if (selection?.provider === provider) {
-          throw new AppError("顶部默认模型正在使用这个厂商，请先切换默认模型。", 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByDefault" } });
-        }
-        if (ragRuntimeSettings.enabled && ragSettings.embeddingProvider === provider) {
-          throw new AppError("知识库正在使用这个向量服务，请先切换向量服务或暂停资料检索。", 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByRetrieval" } });
-        }
+        await assertProviderUnused(provider);
+        await deleteEmbeddingConnection(provider);
+        await deleteProviderCapabilities(provider);
         await secretStore.deleteProvider(provider);
         await saveProviderImageModel(provider, null);
         await deleteProviderRequestProtocol(provider);
         await deleteProviderExplicitReasoningEffort(provider);
-        setProviderSecretCache(provider, null);
+        await reloadProviderSecretCache(provider);
         evictSharedLimiters(provider);
         res.status(200).json({
           success: true,

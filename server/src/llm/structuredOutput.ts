@@ -34,6 +34,7 @@ export interface StructuredOutputProfile {
 }
 
 export interface StructuredOutputDiagnostics {
+  fallback_error?: { provider: string; model: string; stage: "resolve" | "invoke"; reason: string; primarySummary: string };
   response?: StructuredResponseEvidence;
   target?: { provider: LLMProvider; model: string };
   attemptId?: string | null;

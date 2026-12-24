@@ -27,6 +27,19 @@ export function normalizeProviderRequestProtocol(value: unknown): ProviderReques
   return "openai_compatible";
 }
 
+export function resolveDefaultProviderProtocol(provider: LLMProvider): ProviderRequestProtocol {
+  return provider === "anthropic" ? "anthropic" : "openai_compatible";
+}
+
+export function resolveEffectiveProviderProtocol(
+  provider: LLMProvider,
+  savedValue: unknown,
+): ProviderRequestProtocol {
+  return savedValue == null
+    ? resolveDefaultProviderProtocol(provider)
+    : normalizeProviderRequestProtocol(savedValue);
+}
+
 export function normalizeOptionalReasoningEffortSetting(value: unknown): ReasoningEffort | null {
   if (typeof value === "string" && (REASONING_EFFORTS as readonly string[]).includes(value)) {
     return value as ReasoningEffort;
@@ -38,10 +51,10 @@ export async function getProviderRequestProtocol(provider: LLMProvider): Promise
   const key = `${PROVIDER_PROTOCOL_PREFIX}${provider}`;
   try {
     const row = await prisma.appSetting.findUnique({ where: { key }, select: { value: true } });
-    return normalizeProviderRequestProtocol(row?.value);
+    return resolveEffectiveProviderProtocol(provider, row?.value);
   } catch (error) {
     if (isMissingTableError(error)) {
-      return provider === "anthropic" ? "anthropic" : "openai_compatible";
+      return resolveDefaultProviderProtocol(provider);
     }
     throw error;
   }
@@ -75,15 +88,11 @@ export async function saveProviderRequestProtocol(
   const normalized = normalizeProviderRequestProtocol(requestProtocol);
   const key = `${PROVIDER_PROTOCOL_PREFIX}${provider}`;
   try {
-    if (normalized === "openai_compatible") {
-      await prisma.appSetting.deleteMany({ where: { key } });
-    } else {
-      await prisma.appSetting.upsert({
-        where: { key },
-        create: { key, value: normalized },
-        update: { value: normalized },
-      });
-    }
+    await prisma.appSetting.upsert({
+      where: { key },
+      create: { key, value: normalized },
+      update: { value: normalized },
+    });
   } catch (error) {
     if (!isMissingTableError(error)) {
       throw error;
@@ -211,14 +220,15 @@ export async function listModelRouteReasoningEfforts(): Promise<Map<string, Reas
 export async function saveModelRouteReasoningEffort(
   taskType: string,
   reasoningEffort: ReasoningEffort | null | undefined,
+  db: Pick<typeof prisma, "appSetting"> = prisma,
 ): Promise<ReasoningEffort | null> {
   const normalized = normalizeOptionalReasoningEffortSetting(reasoningEffort);
   const key = `${ROUTE_REASONING_EFFORT_PREFIX}${taskType}`;
   try {
     if (!normalized) {
-      await prisma.appSetting.deleteMany({ where: { key } });
+      await db.appSetting.deleteMany({ where: { key } });
     } else {
-      await prisma.appSetting.upsert({
+      await db.appSetting.upsert({
         where: { key },
         create: { key, value: normalized },
         update: { value: normalized },

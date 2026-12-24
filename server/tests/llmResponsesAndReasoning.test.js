@@ -27,9 +27,22 @@ const {
   deleteProviderExplicitReasoningEffort,
   getModelRouteReasoningEffort,
   saveModelRouteReasoningEffort,
+  resolveDefaultProviderProtocol,
 } = require("../dist/services/settings/ProviderProtocolSettingsService.js");
 const { secretStore } = require("../dist/services/settings/secretStore");
 const { normalizeRequestProtocol } = require("../dist/llm/modelRouter.js");
+
+test("provider protocol defaults are the same for a missing row and the normal lookup", async (t) => {
+  const original = prisma.appSetting.findUnique;
+  prisma.appSetting.findUnique = async () => null;
+  t.after(() => { prisma.appSetting.findUnique = original; });
+  assert.equal(await getProviderRequestProtocol("anthropic"), "anthropic");
+  assert.equal(await getProviderRequestProtocol("custom_protocol_default"), "openai_compatible");
+  assert.equal(resolveDefaultProviderProtocol("anthropic"), "anthropic");
+  prisma.appSetting.findUnique = async () => { throw Object.assign(new Error("missing table"), { code: "P2021" }); };
+  assert.equal(await getProviderRequestProtocol("anthropic"), "anthropic");
+  assert.equal(await getProviderRequestProtocol("custom_protocol_default"), "openai_compatible");
+});
 
 test("supportsProviderReasoningEffort allows OpenAI-compatible and Responses providers while excluding Anthropic and Ollama", () => {
   assert.equal(supportsProviderReasoningEffort("openai", "https://api.openai.com/v1", "gpt-5", "openai_responses"), true);
@@ -258,14 +271,20 @@ test("ProviderProtocolSettingsService and /llm/model-routes persist openai_respo
   let savedRoute = null;
   const originalUpsert = prisma.modelRouteConfig.upsert;
   const originalFindMany = prisma.modelRouteConfig.findMany;
+  const originalTransaction = prisma.$transaction;
   prisma.modelRouteConfig.upsert = async (input) => {
     savedRoute = input.create;
     return savedRoute;
   };
+  prisma.$transaction = async (callback) => callback({
+    modelRouteConfig: prisma.modelRouteConfig,
+    appSetting: prisma.appSetting,
+  });
   prisma.modelRouteConfig.findMany = async () => (savedRoute ? [savedRoute] : []);
   t.after(() => {
     prisma.modelRouteConfig.upsert = originalUpsert;
     prisma.modelRouteConfig.findMany = originalFindMany;
+    prisma.$transaction = originalTransaction;
   });
 
   const app = express();

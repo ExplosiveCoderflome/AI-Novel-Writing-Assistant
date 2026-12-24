@@ -12,7 +12,7 @@ import {
   getModelRoutes,
   getModelRouteConnectivity,
   getStructuredFallbackConfig,
-  saveModelRoute,
+   saveModelRoute, saveModelRoutes,
   saveProviderDefaultOutputLimit,
   saveStructuredFallbackConfig,
   testModelRouteConnectivity,
@@ -26,6 +26,8 @@ import ModelRouteFields from "./ModelRouteFields";
 import { MODEL_ROUTE_LABELS } from "./modelRouteLabels";
 import {
   buildRouteSavePayload,
+  validateRouteDraft,
+  routeDraftHasErrors,
   getPreferredModel,
   getProviderDisplayName,
   isSameRouteDraft,
@@ -114,7 +116,7 @@ export default function ModelRoutesPage() {
 
   const saveAllModelRoutesMutation = useMutation({
     mutationFn: async (payloads: RouteSavePayload[]) => {
-      await Promise.all(payloads.map((payload) => saveModelRoute(payload)));
+      await saveModelRoutes({ routes: payloads });
       return payloads.length;
     },
     onSuccess: async (count) => {
@@ -246,6 +248,10 @@ export default function ModelRoutesPage() {
       return;
     }
     const draft = getBulkDraft();
+    if (routeDraftHasErrors(draft)) {
+      setActionResult({key:"settingsPages:routesFixInvalidRouteValuesBeforeSaving",fallback:"请先改正无效的温度或输出上限，再保存。"});
+      return;
+    }
     setRouteDrafts((prev) => {
       const next = { ...prev };
       targetTaskTypes.forEach((taskType) => {
@@ -267,9 +273,9 @@ export default function ModelRoutesPage() {
       temperature: structuredFallback != null ? String(structuredFallback.temperature) : "0.2",
       maxTokens: structuredFallback?.maxTokens != null ? String(structuredFallback.maxTokens) : "",
       retryCount: structuredFallback != null ? String(structuredFallback.retryCount) : "1",
-      requestProtocol: "auto",
-      structuredResponseFormat: "auto",
-      reasoningEffort: "",
+      requestProtocol: structuredFallback?.requestProtocol ?? "auto",
+      structuredResponseFormat: structuredFallback?.structuredResponseFormat ?? "auto",
+      reasoningEffort: structuredFallback?.reasoningEffort ?? "",
     };
   }
 
@@ -282,7 +288,11 @@ export default function ModelRoutesPage() {
   }
 
   const fallbackDraft = getStructuredFallbackDraft();
+  const fallbackErrors = validateRouteDraft(fallbackDraft);
   const routeBulkDraft = getBulkDraft();
+  const routeBulkErrors = validateRouteDraft(routeBulkDraft);
+  const temperatureErrorText = uiI18n.t("routesTemperatureMustBeBetweenZeroAndTwo", {ns: "settingsPages"});
+  const maxTokensErrorText = uiI18n.t("routesMaxTokensMustBeAPositiveInteger", {ns: "settingsPages"});
 
   return (
     <div className="space-y-4">
@@ -380,6 +390,8 @@ export default function ModelRoutesPage() {
             modelEmptyText={uiI18n.t("routesNoModelsAvailableForThisProvider",{ns:"settingsPages"})}
             manualModelPlaceholder={uiI18n.t("routesYouCanAlsoEnterAModelName",{ns:"settingsPages"})}
             showProtocolFields={false}
+            temperatureError={routeBulkErrors.temperature ? temperatureErrorText : undefined}
+            maxTokensError={routeBulkErrors.maxTokens ? maxTokensErrorText : undefined}
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -415,9 +427,16 @@ export default function ModelRoutesPage() {
               <Button
                 type="button"
                 size="sm"
-                onClick={() => saveAllModelRoutesMutation.mutate(
-                  dirtyTaskTypes.map((taskType) => buildRouteSavePayload(taskType, getRouteDraft(taskType))),
-                )}
+                onClick={() => {
+                  const drafts = dirtyTaskTypes.map((taskType) => getRouteDraft(taskType));
+                  if (drafts.some((draft) => routeDraftHasErrors(draft))) {
+                    setActionResult({key:"settingsPages:routesFixInvalidRouteValuesBeforeSaving",fallback:"请先改正无效的温度或输出上限，再保存。"});
+                    return;
+                  }
+                  saveAllModelRoutesMutation.mutate(
+                    dirtyTaskTypes.map((taskType) => buildRouteSavePayload(taskType, getRouteDraft(taskType))),
+                  );
+                }}
                 disabled={isSavingRoutes || dirtyTaskTypes.length === 0}
               >
                 <Save className="h-4 w-4" />
@@ -475,19 +494,30 @@ export default function ModelRoutesPage() {
             maxTokensPlaceholder={uiI18n.t("routesLeaveBlankForTheSystemDefault",{ns:"settingsPages"})}
             modelEmptyText={uiI18n.t("routesNoModelsAvailableForThisProvider",{ns:"settingsPages"})}
             manualModelPlaceholder={uiI18n.t("routesYouCanAlsoEnterAModelName",{ns:"settingsPages"})}
+            temperatureError={fallbackErrors.temperature ? temperatureErrorText : undefined}
+            maxTokensError={fallbackErrors.maxTokens ? maxTokensErrorText : undefined}
           />
 
           <div className="flex items-center justify-end gap-2">
             <Button
               size="sm"
-              onClick={() => saveStructuredFallbackMutation.mutate({
-                enabled: fallbackDraft.enabled,
-                provider: fallbackDraft.provider,
-                model: fallbackDraft.model,
-                temperature: Number(fallbackDraft.temperature || 0.2),
-                maxTokens: fallbackDraft.maxTokens.trim() ? Number(fallbackDraft.maxTokens) : null,
-                retryCount: parseStructuredRetryCount(fallbackDraft.retryCount),
-              })}
+              onClick={() => {
+                if (routeDraftHasErrors(fallbackDraft)) {
+                  setActionResult({key:"settingsPages:routesFixInvalidRouteValuesBeforeSaving",fallback:"请先改正无效的温度或输出上限，再保存。"});
+                  return;
+                }
+                saveStructuredFallbackMutation.mutate({
+                  enabled: fallbackDraft.enabled,
+                  provider: fallbackDraft.provider,
+                  model: fallbackDraft.model,
+                  temperature: Number(fallbackDraft.temperature || 0.2),
+                  maxTokens: fallbackDraft.maxTokens.trim() ? Number(fallbackDraft.maxTokens) : null,
+                  retryCount: parseStructuredRetryCount(fallbackDraft.retryCount),
+                  requestProtocol: fallbackDraft.requestProtocol,
+                  structuredResponseFormat: fallbackDraft.structuredResponseFormat,
+                  reasoningEffort: fallbackDraft.reasoningEffort || null,
+                });
+              }}
               disabled={saveStructuredFallbackMutation.isPending || !fallbackDraft.provider.trim() || !fallbackDraft.model.trim()}
             >
               {saveStructuredFallbackMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "settingsPages"}) : uiI18n.t("saveRecoverySettings", {ns: "settingsPages"})}
@@ -498,6 +528,7 @@ export default function ModelRoutesPage() {
 
       {taskTypes.map((taskType) => {
         const draft = getRouteDraft(taskType);
+        const draftErrors = validateRouteDraft(draft);
         const label = MODEL_ROUTE_LABELS[taskType];
         const providerName = getProviderDisplayName(providerConfigs, draft.provider);
         const connectivity = connectivityMap.get(taskType);
@@ -507,7 +538,9 @@ export default function ModelRoutesPage() {
         );
         const isDirty = dirtyTaskTypeSet.has(taskType);
         const matchesTest = connectivity && draft.provider === connectivity.provider && draft.model.trim() === connectivity.model
-          && draft.requestProtocol === connectivity.testedProtocol && draft.structuredResponseFormat === connectivity.testedFormat;
+          && draft.requestProtocol === connectivity.testedProtocol && draft.structuredResponseFormat === connectivity.testedFormat
+          && connectivity.testedReasoningEffort !== undefined
+          && (draft.reasoningEffort || null) === (connectivity.testedReasoningEffort ?? null);
         const recommendation = connectivity?.recommendation;
         const justCheckedDefault = checkConnectivity.data?.data?.testedAt === connectivitySummary.testedAt
           && !routeMap.has(taskType) && !isDirty;
@@ -546,6 +579,8 @@ export default function ModelRoutesPage() {
                 maxTokensPlaceholder={uiI18n.t("routesLeaveBlankForTheSystemDefault",{ns:"settingsPages"})}
                 modelEmptyText={uiI18n.t("routesNoModelsAvailableForThisProvider",{ns:"settingsPages"})}
                 manualModelPlaceholder={uiI18n.t("routesYouCanAlsoEnterAModelName",{ns:"settingsPages"})}
+                temperatureError={draftErrors.temperature ? temperatureErrorText : undefined}
+                maxTokensError={draftErrors.maxTokens ? maxTokensErrorText : undefined}
               />
 
               <div className="flex items-center justify-between gap-3">
@@ -569,7 +604,13 @@ export default function ModelRoutesPage() {
                 </div>
                 <Button
                   size="sm"
-                  onClick={() => saveModelRouteMutation.mutate(buildRouteSavePayload(taskType, draft))}
+                  onClick={() => {
+                    if (!routeDraftHasErrors(draft)) {
+                      saveModelRouteMutation.mutate(buildRouteSavePayload(taskType, draft));
+                    } else {
+                      setActionResult({key:"settingsPages:routesFixInvalidRouteValuesBeforeSaving",fallback:"请先改正无效的温度或输出上限，再保存。"});
+                    }
+                  }}
                   disabled={isSavingRoutes || !draft.provider.trim() || !draft.model.trim()}
                 >
                   <Save className="h-4 w-4" />

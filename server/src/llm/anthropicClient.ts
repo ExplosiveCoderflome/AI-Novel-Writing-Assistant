@@ -3,6 +3,8 @@ import { IterableReadableStream } from "@langchain/core/utils/stream";
 import { modelFetch } from "../services/settings/modelProxy";
 import { DEFAULT_MODEL_OUTPUT_TOKENS } from "@ai-novel/shared/types/llm";
 import { resolveDefaultLlmRequestTimeoutMs } from "./invokeTimeout";
+import { resolveProviderAuthHeaders } from "./authHeaders";
+import type { LLMProvider, ProviderAuthMode } from "@ai-novel/shared/types/llm";
 import {
   AIMessage,
   AIMessageChunk,
@@ -19,6 +21,9 @@ interface AnthropicLLMOptions {
   maxTokens?: number;
   timeoutMs?: number;
   modelKwargs?: Record<string, unknown>;
+  provider: LLMProvider;
+  builtIn: boolean;
+  authMode: ProviderAuthMode;
 }
 
 type AnthropicRole = "user" | "assistant";
@@ -178,7 +183,13 @@ export function createAnthropicLLM(options: AnthropicLLMOptions): {
         signal: controller.signal,
         headers: {
           "content-type": "application/json",
-          "x-api-key": options.apiKey ?? "",
+          ...resolveProviderAuthHeaders({
+            provider: options.provider,
+            builtIn: options.builtIn,
+            protocol: "anthropic",
+            authMode: options.authMode,
+            apiKey: options.apiKey,
+          }),
           "anthropic-version": process.env.ANTHROPIC_VERSION ?? "2023-06-01",
         },
         body: JSON.stringify(applyCacheRequestPolicy({

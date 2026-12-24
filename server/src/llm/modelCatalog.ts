@@ -17,6 +17,7 @@ interface GetProviderModelsOptions {
   baseURL?: string;
   authMode?: ProviderAuthMode;
   forceRefresh?: boolean;
+  isolated?: boolean;
   allowAnonymous?: boolean;
   fallbackModel?: string;
   fallbackModels?: string[];
@@ -248,7 +249,7 @@ export async function getProviderModels(
   options: GetProviderModelsOptions = {},
 ): Promise<string[]> {
   const fallback = getFallbackModels(provider, options);
-  if (!options.forceRefresh) {
+  if (!options.isolated && !options.forceRefresh) {
     const cached = getCachedModels(provider, options.baseURL);
     if (cached && cached.length > 0) {
       return cached;
@@ -264,8 +265,10 @@ export async function getProviderModels(
 
   try {
     const models = await fetchProviderModels(provider, normalizedApiKey, options.baseURL, options.authMode);
+    if (options.isolated) return models;
     return models.length > 0 ? setCachedModels(provider, models, options.baseURL) : fallback;
   } catch {
+    if (options.isolated) return fallback;
     const cached = getCachedModels(provider, options.baseURL);
     if (cached && cached.length > 0) {
       return cached;

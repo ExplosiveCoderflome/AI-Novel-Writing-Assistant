@@ -40,7 +40,12 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
   });
   const [dialogTestResult, setDialogTestResult] = useState<ProviderTestResult>(null);
   const [providerTestResults, setProviderTestResults] = useState<Record<string, ProviderTestResult>>({});
-  const [actionResult, setActionResult] = useState<UiFeedback>("");
+  const [actionResult, setResult] = useState<UiFeedback>("");
+  const [refreshWarning, setRefreshWarning] = useState(false);
+  const setActionResult = (feedback: UiFeedback) => {
+    setRefreshWarning(false);
+    setResult(feedback);
+  };
   const [previewModels, setPreviewModels] = useState<string[]>([]);
   const [previewModelsResult, setPreviewModelsResult] = useState<UiFeedback>("");
 
@@ -131,6 +136,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       requestIntervalMs?: number;
     }) =>
       saveAPIKeySetting(payload.provider, {
+        isActive: true,
         displayName: payload.displayName,
         key: payload.key,
         model: payload.model,
@@ -144,6 +150,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     onSuccess: async (response) => {
       resetDialogState();
       setActionResult(feedbackFromResponse(response, modelMessage("saved")));
+      setRefreshWarning(Boolean(response.warnings?.length));
       await invalidateProviderQueries();
     },
     onError: (error) => {
@@ -502,6 +509,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       </div>
 
       <SettingsActionResult message={presentUiFeedback(actionResult)} />
+      {refreshWarning && <p role="status" className="text-sm text-muted-foreground">{presentUiFeedback(modelMessage("refreshModelsFailed"))}</p>}
 
       <ProviderConfigDialog
         open={isDialogOpen}

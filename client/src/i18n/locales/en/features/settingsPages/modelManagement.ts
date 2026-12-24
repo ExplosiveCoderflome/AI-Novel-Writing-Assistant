@@ -55,6 +55,7 @@ export default {
   "providerMissing": "Custom provider not found.",
   "providerUsedByRoute": "Choose another provider for the {{taskType}} model route first.",
   "providerUsedByDefault": "Switch the default model in the top bar to another provider first.",
+  "providerUsedByFallback": "Switch the structured fallback model in Model Routing before removing this provider.",
   "providerUsedByRetrieval": "Your knowledge base uses this embedding provider. Switch providers or pause retrieval first.",
   "apiKeyRequired": "Enter an API key first.",
   "defaultModelRequired": "Select or enter a default model for the custom provider.",

@@ -88,6 +88,7 @@ export interface ProviderBalanceStatus {
 }
 
 export interface RagProviderStatus {
+  baseURL?: string;
   provider: EmbeddingProvider;
   name: string;
   isConfigured: boolean;
@@ -176,6 +177,7 @@ export interface ModelRoutesResponse {
 export interface ModelRouteConnectivityStatus {
   testedProtocol: ModelRouteRequestProtocol;
   testedFormat: ModelRouteStructuredResponseFormat;
+  testedReasoningEffort?: ReasoningEffort | null;
   recommendation: { requestProtocol: ModelRouteRequestProtocol; structuredResponseFormat: ModelRouteStructuredResponseFormat } | null;
   taskType: ModelRouteTaskType;
   provider: string;
@@ -218,6 +220,9 @@ export interface StructuredFallbackSettings {
   temperature: number;
   maxTokens: number | null;
   retryCount: number;
+  requestProtocol: ModelRouteRequestProtocol;
+  structuredResponseFormat: ModelRouteStructuredResponseFormat;
+  reasoningEffort: ReasoningEffort | null;
 }
 
 export interface AutoDirectorChannelConfig {
@@ -424,7 +429,7 @@ export async function saveAPIKeySetting(
       models: string[];
       imageModels: string[];
       supportsImageGeneration: boolean;
-    }>
+    }> & { warnings?: { key: string }[] }
   >(`/settings/api-keys/${provider}`, payload);
   return data;
 }
@@ -523,8 +528,13 @@ export async function testModelRouteConnectivity() {
   return data;
 }
 
-export async function saveModelRoute(payload: ModelRouteConfig) {
+export async function saveModelRoute(payload: Omit<ModelRouteConfig, "temperature"> & { temperature?: number }) {
   const { data } = await apiClient.put<ApiResponse<null>>("/llm/model-routes", payload);
+  return data;
+}
+
+export async function saveModelRoutes(payload: { routes: Array<Omit<ModelRouteConfig, "temperature"> & { temperature?: number }> }) {
+  const { data } = await apiClient.put<ApiResponse<null>>("/llm/model-routes/batch", payload);
   return data;
 }
 

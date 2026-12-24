@@ -6,14 +6,15 @@ import { withRequiredLlmOutputLimit } from "../../platform/llm/execution";
 import { createLLMFromResolvedOptions, resolveLLMClientOptions } from "../factory";
 import { detectReasoningField, ReasoningStreamCollector, ThinkTagStreamFilter } from "../reasoning";
 import { buildStructuredResponseFormat, classifyStructuredOutputFailure, type StructuredOutputStrategy } from "../structuredOutput";
-import { identityKey, type ModelIdentity, type ModelCapabilityProfile, type StructuredMode } from "./profile";
-import { loadCapability, saveCapability } from "./store";
+import { identityKey, providerIdentityPrefix, type ModelIdentity, type ModelCapabilityProfile, type StructuredMode } from "./profile";
+import { deleteCapabilityProfiles, loadObservedCapability, saveCapability } from "./store";
 
 const schema = z.object({ ok: z.literal(true) });
 const running = new Map<string, Promise<void>>();
 export interface ProbeStatus { state: "idle" | "running" | "succeeded" | "failed"; checkedAt?: string; message?: string }
 const statuses = new Map<string, ProbeStatus>();
-const statusKey = (input: ModelIdentity) => "modelCompatibility.probe." + identityKey(input);
+const probePrefix = "modelCompatibility.probe.";
+const statusKey = (input: ModelIdentity) => probePrefix + identityKey(input);
 const enabledKey = (provider: string) => "modelCompatibility.autoProbe." + provider;
 export async function autoProbeEnabled(provider: string): Promise<boolean> {
   return (await prisma.appSetting.findUnique({ where: { key: enabledKey(provider) } }))?.value === "true";
@@ -49,7 +50,7 @@ function isRetryableProbeError(error: unknown): boolean {
 export async function probeModel(input: ModelIdentity, options: { allowNetwork: boolean; requestDelayMs?: number }): Promise<ModelCapabilityProfile> {
   if (!options.allowNetwork) throw new Error("Compatibility probes require explicit network opt-in.");
   const requestDelayMs = options.requestDelayMs ?? PROBE_REQUEST_DELAY_MS;
-  const previous = await loadCapability(input);
+  const previous = await loadObservedCapability(input);
   const base = await withRequiredLlmOutputLimit(() => resolveLLMClientOptions(input.provider, { model: input.model, baseURL: input.baseURL,
     requestProtocol: input.requestProtocol ?? (input.provider === "anthropic" ? "anthropic" : undefined),
     maxTokens: PROBE_MAX_TOKENS, timeoutMs: 20000, reasoningEnabled: false }));
@@ -165,4 +166,15 @@ export async function probeIfEnabled(input: ModelIdentity): Promise<void> {
     const resolved = await resolveLLMClientOptions(input.provider, { model: input.model, baseURL: input.baseURL });
     await startProbe({ ...input, model: resolved.model, baseURL: resolved.baseURL }, true);
   }
+}
+
+export async function deleteProviderCapabilities(provider: string): Promise<void> {
+  const start = providerIdentityPrefix(provider);
+  await Promise.all([...running].filter(([id]) => id.startsWith(start)).map(([, task]) => task));
+  await deleteCapabilityProfiles(start);
+  const statusPrefix = probePrefix + start;
+  const rows = await prisma.appSetting.findMany({ where: { key: { startsWith: statusPrefix } }, select: { key: true } });
+  const keys = rows.map(row => row.key).filter(key => key.startsWith(statusPrefix));
+  await prisma.appSetting.deleteMany({ where: { key: { in: [enabledKey(provider), ...keys] } } });
+  for (const id of statuses.keys()) if (id.startsWith(start)) statuses.delete(id);
 }

@@ -3,7 +3,8 @@ import type { PromptAsset, PromptContextBlock, PromptExecutionOptions } from "..
 import { prepareEffectivePromptExecution } from "../../../../prompting/execution";
 import { resolveLLMClientOptions, type ResolvedLLMClientOptions } from "../../../../llm/factory";
 import { getStructuredFallbackSettings, type StructuredFallbackSettings } from "../../../../llm/structuredFallbackSettings";
-import { buildStructuredCallOptions, resolveStructuredOutputProfile, structuredStrategySequence } from "../../../../llm/structuredOutput";
+import { buildStructuredCallOptions, resolveStructuredOutputProfile, schemaAllowsTopLevelArray, structuredStrategySequence } from "../../../../llm/structuredOutput";
+import { toStructuredOutputStrategy } from "../../../../llm/modelRouter";
 import { withLlmExecutionPolicy } from "../../../../platform/llm/execution";
 import type { PhysicalModelRequest } from "../../../../platform/llm/retries";
 import { hashProductionContent, ProductionContextBudgetError, type ArtifactPromptDescription } from "../../../../modules/production";
@@ -76,16 +77,27 @@ export function createKernelPromptPreparer(deps: KernelPromptPreparerDependencie
       const targets=[primary];
       if(fallback.enabled && fallback.model.trim() && (fallback.provider !== primary.provider || fallback.model !== primary.model)) {
         targets.push(await resolve(fallback.provider,{fallbackProvider:"deepseek",model:fallback.model,temperature:fallback.temperature,
-          maxTokens:fallback.maxTokens ?? undefined,taskType:request.asset.taskType,executionMode:"plain"}));
+          maxTokens:fallback.maxTokens ?? undefined,executionMode:"plain",taskType:request.asset.taskType,
+          requestProtocol:fallback.requestProtocol ?? "auto",reasoningEffort:fallback.reasoningEffort ?? undefined}));
       }
       for(const target of targets){
+        const isFallbackTarget=fallback.enabled && target.provider === fallback.provider && target.model === fallback.model && target !== primary;
         const profile=resolveStructuredOutputProfile({provider:target.provider,model:target.model,baseURL:target.baseURL,requestProtocol:target.requestProtocol,executionMode:"structured"});
-        const strategies=structuredStrategySequence(profile,request.asset.outputSchema!);
+        const sequence=structuredStrategySequence(profile,request.asset.outputSchema!);
+        const preferred=isFallbackTarget ? toStructuredOutputStrategy(fallback.structuredResponseFormat) : null;
+        const strategies=preferred
+          && !schemaAllowsTopLevelArray(request.asset.outputSchema!)
+          && !profile.failedModes?.includes(preferred === "prompt_json" ? "prompt_only" : preferred)
+          && (target.requestProtocol !== "anthropic" || preferred === "prompt_json")
+          ? [preferred,...sequence.filter((strategy)=>strategy !== preferred)]
+          : sequence;
+        const taskType=request.asset.taskType;
+        const reasoningEffort=isFallbackTarget ? fallback.reasoningEffort ?? undefined : undefined;
         for(const [index,strategy]of strategies.entries()){
           formats.push(buildStructuredCallOptions({strategy,schema:request.asset.outputSchema!,label:`${request.asset.id}@${request.asset.version}`}));
           const actual=await resolve(target.provider,{fallbackProvider:"deepseek",model:target.model,baseURL:target.baseURL,authMode:target.authMode,
             temperature:index === 0 ? target.temperature : Math.min(target.temperature,0.2),maxTokens:target.maxTokens,timeoutMs:options.timeoutMs,
-            taskType:request.asset.taskType,executionMode:"structured",structuredStrategy:strategy,requestProtocol:target.requestProtocol});
+            taskType,executionMode:"structured",structuredStrategy:strategy,requestProtocol:target.requestProtocol,reasoningEffort});
           await add(actual);
           // Structured retries reuse the last strategy past the end of the
           // sequence with the subsequent-attempt temperature (min(base, 0.2)),
@@ -96,11 +108,11 @@ export function createKernelPromptPreparer(deps: KernelPromptPreparerDependencie
           // every strategy so the retry can run.
           await add(await resolve(target.provider,{fallbackProvider:"deepseek",model:target.model,baseURL:target.baseURL,authMode:target.authMode,
             temperature:Math.min(target.temperature,0.2),maxTokens:target.maxTokens,timeoutMs:options.timeoutMs,
-            taskType:request.asset.taskType,executionMode:"structured",structuredStrategy:strategy,requestProtocol:target.requestProtocol}));
+            taskType,executionMode:"structured",structuredStrategy:strategy,requestProtocol:target.requestProtocol,reasoningEffort}));
           // JSON correction uses the actual attempt's output cap and its own native temperature.
           await add(await resolve(target.provider,{fallbackProvider:"deepseek",model:target.model,baseURL:target.baseURL,
-            temperature:0.15,maxTokens:actual.maxTokens,timeoutMs:options.timeoutMs,taskType:request.asset.taskType,
-            executionMode:"structured",structuredStrategy:"prompt_json",requestProtocol:target.requestProtocol}));
+            temperature:0.15,maxTokens:actual.maxTokens,timeoutMs:options.timeoutMs,taskType,
+            executionMode:"structured",structuredStrategy:"prompt_json",requestProtocol:target.requestProtocol,reasoningEffort}));
         }
       }
     }

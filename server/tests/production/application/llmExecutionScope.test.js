@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const file=path.resolve(__dirname,'../../../dist/platform/llm/execution/index.js');
 const api=fs.existsSync(file)?require(file):{};
 const resolved={provider:'openai',providerName:'fixture',model:'model-a',temperature:0.2,maxTokens:4200,apiKey:'fixture-secret',baseURL:'http://127.0.0.1:1',authMode:'bearer',requestProtocol:'openai_compatible',executionMode:'plain',concurrencyLimit:0,requestIntervalMs:0,reasoningEnabled:false,reasoningEffort:null,includeRawResponse:false,reasoningForcedOff:false};
-const fallback={enabled:true,provider:'openai',model:'model-b',temperature:0.2,maxTokens:3000,retryCount:1};
+const fallback={enabled:true,provider:'openai',model:'model-b',temperature:0.2,maxTokens:3000,retryCount:1,requestProtocol:'auto',structuredResponseFormat:'auto',reasoningEffort:null};
 function fixture(){
  assert.equal(typeof api.withLlmExecutionPolicy,'function','caller-owned execution snapshots require an async policy scope');
  assert.equal(typeof api.attachLlmExecutionPolicy,'function','resolved clients must check the current request policy');

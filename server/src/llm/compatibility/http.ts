@@ -3,7 +3,7 @@ import { z } from "zod";
 import { llmProviderSchema } from "../providerSchema";
 import { resolveLLMClientOptions } from "../factory";
 import { capabilityProfileSchema } from "./profile";
-import { loadCapability, saveCapability } from "./store";
+import { clearCapabilityOverride, loadCapability, saveCapability } from "./store";
 import { autoProbeEnabled, setAutoProbe, probeStatus, startProbe } from "./probe";
 import { validate } from "../../middleware/validate";
 
@@ -27,7 +27,7 @@ export function registerModelCompatibilityRoutes(router: Router): void {
       res.status(202).json({ success: true, data: { state: "running" } });
     } catch (error) { next(error); }
   });
-  router.put("/model-compat/:provider", validate({ params, body: z.object({ autoProbe: z.boolean().optional(), override: capabilityProfileSchema.optional() }) }), async (req, res, next) => {
+  router.put("/model-compat/:provider", validate({ params, body: z.object({ autoProbe: z.boolean().optional(), override: capabilityProfileSchema.nullable().optional() }) }), async (req, res, next) => {
     try {
       const provider = params.parse(req.params).provider;
       const resolved = await resolveLLMClientOptions(provider);
@@ -35,7 +35,9 @@ export function registerModelCompatibilityRoutes(router: Router): void {
         await setAutoProbe(provider, req.body.autoProbe);
         if (req.body.autoProbe) await startProbe({ provider, model: resolved.model, baseURL: resolved.baseURL }, true);
       }
-      if (req.body.override) await saveCapability({ provider, model: resolved.model, baseURL: resolved.baseURL }, { ...req.body.override, source: "user_override" });
+      const identity = { provider, model: resolved.model, baseURL: resolved.baseURL };
+      if (req.body.override === null) await clearCapabilityOverride(identity);
+      else if (req.body.override) await saveCapability(identity, { ...req.body.override, source: "user_override" });
       res.json({ success: true });
     } catch (error) { next(error); }
   });

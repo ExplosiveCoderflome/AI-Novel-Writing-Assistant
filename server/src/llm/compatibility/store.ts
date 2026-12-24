@@ -28,6 +28,25 @@ export async function loadCapability(input: ModelIdentity): Promise<ModelCapabil
   }
   return resolveCapability(input);
 }
+export async function loadObservedCapability(input: ModelIdentity): Promise<ModelCapabilityProfile> {
+  await loadCapability(input);
+  return cache.get(identityKey(input))?.probed
+    ?? cache.get(identityKey({ ...input, baseURL: undefined }))?.probed
+    ?? builtinCapability(input);
+}
+
+export async function clearCapabilityOverride(input: ModelIdentity): Promise<void> {
+  await loadCapability(input);
+  // Both identities participate in override resolution for this provider/model.
+  const ids = new Set([identityKey(input), identityKey({ ...input, baseURL: undefined })]);
+  await prisma.appSetting.deleteMany({ where: { key: { in: [...ids].map(id => prefix + id + ".user_override") } } });
+  for (const id of ids) {
+    cache.delete(id);
+    loads.delete(id);
+  }
+  await loadCapability(input);
+}
+
 export async function saveCapability(input: ModelIdentity, value: ModelCapabilityProfile): Promise<ModelCapabilityProfile> {
   const profile = capabilityProfileSchema.parse({ ...value, updatedAt: new Date().toISOString() });
   if (profile.source === "builtin_default") throw new Error("Only probed capabilities and user overrides are persisted.");
@@ -41,10 +60,22 @@ export async function recordFailedMode(input: ModelIdentity, mode: StructuredMod
   if (mode === "prompt_only") return;
   // Serialize read/modify/write so concurrent failures cannot erase each other.
   const write = writes.catch(() => undefined).then(async () => {
-    const previous = await loadCapability(input);
+    const previous = await loadObservedCapability(input);
     if (previous.failedModes.includes(mode)) return;
-    await saveCapability(input, { ...previous, source: previous.source === "user_override" ? "user_override" : "probed", failedModes: [...previous.failedModes, mode] });
+    await saveCapability(input, { ...previous, source: "probed", failedModes: [...previous.failedModes, mode] });
   });
   writes = write;
   await write;
+}
+
+export async function deleteCapabilityProfiles(start: string): Promise<void> {
+  const rows = await prisma.appSetting.findMany({ where: { key: { startsWith: prefix + start } }, select: { key: true } });
+  const keys = rows.map(row => row.key).filter(key => key.startsWith(prefix + start));
+  if (keys.length) await prisma.appSetting.deleteMany({ where: { key: { in: keys } } });
+  for (const id of new Set([...cache.keys(), ...loads.keys()])) {
+    if (id.startsWith(start)) {
+      cache.delete(id);
+      loads.delete(id);
+    }
+  }
 }

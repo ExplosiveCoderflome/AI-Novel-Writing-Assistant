@@ -50,7 +50,9 @@ test("quick setup applies a verified model to every core creative route without 
     findUnique: prisma.modelRouteConfig.findUnique,
     upsert: prisma.modelRouteConfig.upsert,
   };
+  const transactionOriginal = prisma.$transaction;
   const savedRoutes = new Map();
+  const savedSettings = new Map();
   let savedProvider = null;
   let selection = null;
 
@@ -87,18 +89,18 @@ test("quick setup applies a verified model to every core creative route without 
     ok: true,
     latency: 5,
     error: null,
-    requestProtocol: "openai_compatible",
+    requestProtocol: "openai_responses",
     plain: {
       ok: true,
       latency: 3,
       error: null,
-      requestProtocol: "openai_compatible",
+      requestProtocol: "openai_responses",
     },
     structured: {
       ok: true,
       latency: 5,
       error: null,
-      requestProtocol: "openai_compatible",
+      requestProtocol: "openai_responses",
       strategy: "json_object",
       reasoningForcedOff: false,
       fallbackAvailable: false,
@@ -112,9 +114,12 @@ test("quick setup applies a verified model to every core creative route without 
   prisma.appSetting.findUnique = async () => selection
     ? { key: "llm.currentSelection", value: selection }
     : null;
-  prisma.appSetting.upsert = async ({ update }) => {
-    selection = update.value;
-    return { key: "llm.currentSelection", value: selection };
+  prisma.appSetting.upsert = async ({ where, create, update }) => {
+    const key = where?.key ?? create?.key;
+    const value = update?.value ?? create?.value;
+    savedSettings.set(key, value);
+    if (key === "llm.currentSelection") selection = value;
+    return { key, value };
   };
   prisma.modelRouteConfig.findUnique = async ({ where }) => savedRoutes.get(where.taskType) ?? null;
   prisma.modelRouteConfig.upsert = async ({ where, create, update }) => {
@@ -122,6 +127,10 @@ test("quick setup applies a verified model to every core creative route without 
     savedRoutes.set(where.taskType, value);
     return value;
   };
+  prisma.$transaction = async (callback) => callback({
+    modelRouteConfig: prisma.modelRouteConfig,
+    appSetting: prisma.appSetting,
+  });
 
   try {
     const result = await quickSetup.completeQuickSetup({
@@ -134,6 +143,7 @@ test("quick setup applies a verified model to every core creative route without 
     assert.equal(result.status.readyForCreation, true);
     assert.equal(result.status.routeCoverage.configured, result.status.routeCoverage.total);
     assert.equal(savedRoutes.size, result.status.routeCoverage.total);
+    assert.equal(savedSettings.get("provider.requestProtocol.deepseek"), "openai_responses");
     assert.equal(result.provider, "deepseek");
     assert.equal(JSON.stringify(result).includes("secret-test-key"), false);
   } finally {
@@ -141,6 +151,7 @@ test("quick setup applies a verified model to every core creative route without 
     llmConnectivityService.testConnection = connectivityOriginal;
     restore(prisma.appSetting, appSettingOriginals);
     restore(prisma.modelRouteConfig, routeOriginals);
+    prisma.$transaction = transactionOriginal;
   }
 });
 

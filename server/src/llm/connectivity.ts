@@ -66,6 +66,7 @@ export interface LLMConnectivityStatus extends ConnectivityProbeStatus {
 export interface ModelRouteConnectivityStatus extends LLMConnectivityStatus {
   testedProtocol: ModelRouteRequestProtocol;
   testedFormat: ModelRouteStructuredResponseFormat;
+  testedReasoningEffort: ReasoningEffort | null;
   recommendation: { requestProtocol: ModelRouteRequestProtocol; structuredResponseFormat: ModelRouteStructuredResponseFormat } | null;
   taskType: ModelRouteTaskType;
 }
@@ -487,6 +488,7 @@ async function testModelRoutes(taskTypes: readonly ModelRouteTaskType[] = MODEL_
       taskType: route.taskType,
       testedProtocol: route.requestProtocol,
       testedFormat: route.structuredResponseFormat,
+      testedReasoningEffort: route.reasoningEffort ?? null,
       recommendation,
       provider: route.provider,
       model: route.model,
