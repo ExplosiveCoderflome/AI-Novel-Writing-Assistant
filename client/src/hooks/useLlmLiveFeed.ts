@@ -59,6 +59,15 @@ export function useLlmLiveFeed(input: {
         const next = { ...previous };
         for (const frame of frames) {
           if (frame.type === "snapshot") {
+            // A snapshot is authoritative for active sessions. Terminal history
+            // may already have expired on the server and remains local.
+            const snapshotIds = new Set(frame.sessions.map((session) => session.context.interactionId));
+            for (const [interactionId, session] of Object.entries(next)) {
+              if (!snapshotIds.has(interactionId)
+                && !["completed", "failed", "cancelled"].includes(session.phase)) {
+                delete next[interactionId];
+              }
+            }
             for (const session of frame.sessions) {
               if (!hiddenSessionIdsRef.current.has(session.context.interactionId)) {
                 next[session.context.interactionId] = session;

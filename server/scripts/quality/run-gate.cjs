@@ -61,6 +61,7 @@ const tests = [
   "tests/providerLifecycle.test.js",
   "tests/settingsImageGeneration.test.js",
   "tests/novelThemeWorldGeneration.test.js",
+  "tests/production/application/livePromptRunnerMetadata.test.js",
   "tests/llmRequestLimiter.test.js",
   "tests/reasoningHandling.test.js",
   "tests/llmConnectivityStreaming.test.js",

@@ -72,6 +72,95 @@ test("fallback JSON repair keeps the current task type and fallback reasoning", 
   }
 });
 
+test("structured live usage includes the primary stream and JSON repair attempt", async () => {
+  const originalResolveOptions = factory.resolveLLMClientOptions;
+  const originalCreateLLM = factory.createLLMFromResolvedOptions;
+  const originalGetLLM = factory.getLLM;
+  const originalGetResolved = factory.getResolvedLLMClientOptionsFromInstance;
+  const usage = require("../dist/llm/usageTracking");
+  const { llmLiveBroker } = require("../dist/platform/llm/live/LlmLiveBroker.js");
+  const profile = resolveStructuredOutputProfile({ provider: "openai", model: "fixture-live", executionMode: "structured" });
+  const primaryUsage = { input_tokens: 1000, output_tokens: 200, total_tokens: 1200, input_token_details: { cache_read: 100 }, output_token_details: { reasoning: 30 } };
+  const repairUsage = { input_tokens: 300, output_tokens: 50, total_tokens: 350, input_token_details: { cache_read: 50 }, output_token_details: { reasoning: 5 } };
+  let primaryContent = "not valid JSON";
+  const resolved = options => ({
+    provider: "openai", providerName: "fixture", model: "fixture-live", temperature: 0.2,
+    apiKey: "fixture-key", baseURL: "https://models.invalid/v1", authMode: "bearer",
+    maxTokens: options.maxTokens ?? 9000, budgetTrace: undefined, timeoutMs: undefined,
+    concurrencyLimit: 0, requestIntervalMs: 0, reasoningEnabled: false, reasoningEffort: null,
+    modelKwargs: undefined, includeRawResponse: false, requestProtocol: "openai_compatible",
+    executionMode: "structured", structuredProfile: profile,
+    structuredStrategy: options.structuredStrategy ?? "prompt_json", reasoningForcedOff: false,
+    taskType: options.taskType, promptMeta: options.promptMeta,
+  });
+  const tracked = (content, tokenUsage) => usage.attachLLMUsageTracking({
+    invoke: async () => ({ content, usage_metadata: tokenUsage }),
+    batch: async () => [],
+    stream: async function* () { yield { content, usage_metadata: tokenUsage }; },
+  }, { provider: "openai", model: "fixture-live", requestProtocol: "openai_compatible", structuredMode: "prompt_json" });
+  factory.resolveLLMClientOptions = async (_provider, options = {}) => resolved(options);
+  factory.createLLMFromResolvedOptions = () => tracked(primaryContent, primaryUsage);
+  let repairs = ['{"value":"fixed"}'];
+  factory.getLLM = async () => tracked(repairs.shift() ?? '{}', repairUsage);
+  factory.getResolvedLLMClientOptionsFromInstance = () => resolved({ structuredStrategy: "prompt_json" });
+  try {
+    const result = await structuredInvoke.invokeStructuredLlmDetailed({
+      provider: "openai", model: "fixture-live", label: "structured.live.batch2.622", taskType: "planner",
+      schema: z.object({ value: z.string() }), systemPrompt: "只返回 JSON。", userPrompt: "返回 value。",
+      structuredStrategy: "prompt_json", maxRepairAttempts: 1, disableFallbackModel: true,
+    });
+    assert.deepEqual(result.data, { value: "fixed" });
+    const snapshot = llmLiveBroker.getSnapshots({}).find(item => item.context.label === "structured.live.batch2.622");
+    assert.ok(snapshot);
+    assert.equal(snapshot.tokenUsage.promptTokens, 1300);
+    assert.equal(snapshot.tokenUsage.completionTokens, 250);
+    assert.equal(snapshot.tokenUsage.totalTokens, 1550);
+    assert.equal(snapshot.tokenUsage.reasoningTokens, 35);
+    assert.equal(snapshot.tokenUsage.inputCache.cacheHitTokens, 150);
+    assert.equal(snapshot.tokenUsage.inputCache.cacheMissTokens, 1150);
+
+    primaryContent = '{"value":"direct"}';
+    const direct = await structuredInvoke.invokeStructuredLlmDetailed({
+      provider: "openai", model: "fixture-live", label: "structured.live.batch2.622.direct", taskType: "planner",
+      schema: z.object({ value: z.string() }), systemPrompt: "只返回 JSON。", userPrompt: "返回 value。",
+      structuredStrategy: "prompt_json", maxRepairAttempts: 0, disableFallbackModel: true,
+    });
+    assert.deepEqual(direct.data, { value: "direct" });
+    const directSnapshot = llmLiveBroker.getSnapshots({}).find(item => item.context.label === "structured.live.batch2.622.direct");
+    assert.ok(directSnapshot);
+    assert.equal(directSnapshot.tokenUsage.promptTokens, 1000);
+    assert.equal(directSnapshot.tokenUsage.completionTokens, 200);
+
+    assert.equal(directSnapshot.context.reasoningEnabled, false);
+    assert.match(directSnapshot.context.promptText, /返回 value。/);
+    primaryContent = '{}';
+    const attempt = label => structuredInvoke.invokeStructuredLlmDetailed({
+      provider: "openai", model: "fixture-live", label, taskType: "planner",
+      schema: z.object({ value: z.string() }), systemPrompt: "只返回 JSON。", userPrompt: "返回 value。",
+      structuredStrategy: "prompt_json", maxRepairAttempts: 2, disableFallbackModel: true, transportRetryCount: 0,
+    });
+    for (const success of [true, false]) {
+      const label = "structured.live.two-repairs." + success;
+      repairs = ['{}', success ? '{"value":"ok"}' : '{}'];
+      if (success) assert.equal((await attempt(label)).tokenUsage.totalTokens, 1900);
+      else await assert.rejects(attempt(label));
+      const sessions = llmLiveBroker.getSnapshots({}).filter(item => item.context.label === label);
+      assert.equal(sessions.length, 1);
+      assert.equal(sessions[0].phase, success ? "completed" : "failed");
+      const totals = sessions[0].tokenUsage;
+      assert.equal(totals.totalTokens, 1900);
+      assert.equal(totals.reasoningTokens, 40);
+      assert.equal(totals.inputCache.cacheHitTokens, 200);
+      assert.equal(totals.inputCache.cacheMissTokens, 1400);
+    }
+  } finally {
+    factory.resolveLLMClientOptions = originalResolveOptions;
+    factory.createLLMFromResolvedOptions = originalCreateLLM;
+    factory.getLLM = originalGetLLM;
+    factory.getResolvedLLMClientOptionsFromInstance = originalGetResolved;
+  }
+});
+
 test("parseStructuredLlmRawContentDetailed unwraps singleton array wrappers for object schemas before repair", async () => {
   const result = await structuredInvoke.parseStructuredLlmRawContentDetailed({
     rawContent: JSON.stringify([{ value: "wrapped" }]),

@@ -473,7 +473,7 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                           <span className="flex min-w-0 flex-col break-words text-[10px] leading-4 text-emerald-100/65 tabular-nums">
                             <span><UiText namespace="liveExecution" messageKey="inputTokens" values={{value1: (session.tokenUsage ? formatNumber(session.tokenUsage.promptTokens) : (active ? uiI18n.t("countingStatus", {ns:"liveExecution"}) : uiI18n.t("notReturnedStatus", {ns:"liveExecution"})))}} /></span>
                             <span><UiText namespace="liveExecution" messageKey="outputTokens" values={{value1: (session.tokenUsage ? formatNumber(session.tokenUsage.completionTokens) : (active ? uiI18n.t("countingStatus", {ns:"liveExecution"}) : uiI18n.t("notReturnedStatus", {ns:"liveExecution"})))}} /></span>
-                            <SessionCacheMetrics session={session}/>
+                            {collapsed ? <SessionCacheMetrics session={session}/> : null}
                           </span>
                           <span className={cn("shrink-0 rounded border px-1.5 py-0.5 text-[10px]", active ? "border-emerald-400/45 text-emerald-200" : "border-emerald-400/20 text-emerald-100/65")}>
                             {phaseLabel(session.phase)}

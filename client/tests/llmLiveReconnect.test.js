@@ -8,10 +8,13 @@ import ts from 'typescript-legacy';
 import {updateLlmLiveSession} from '../src/lib/llmLive/sessionState.ts';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
-const snapshot = (preview, seq = 1) => ({ type: 'snapshot', sessions: [{
-  context: { interactionId: 'call-1', label: '正文', mode: 'text' },
-  seq, phase: 'streaming', preview, reasoning: '', totalChars: preview.length,
+const session = (interactionId, phase = 'streaming', preview = '') => ({
+  context: { interactionId, label: '正文', mode: 'text' },
+  seq: 1, phase, preview, reasoning: '', totalChars: preview.length,
   totalReasoningChars: 0, startedAt: '2026-10-05T00:00:00Z', updatedAt: '2026-10-05T00:00:01Z',
+});
+const snapshot = (preview, seq = 1) => ({ type: 'snapshot', sessions: [{
+  ...session('call-1', 'streaming', preview), seq,
 }] });
 
 function harness(initialFetchMode = 'stream') {
@@ -192,4 +195,48 @@ test('a response arriving after abort cannot terminate the reconnect loop', asyn
   await settle(); h.tick(45_000); await settle();
   h.setFetchMode('stream'); h.tick(2_000); await settle();
   assert.equal(h.requests.length, 2);
+});
+
+test('a reconnect snapshot removes missing active sessions and keeps terminal history', async t => {
+  const h = harness(); t.after(h.dispose);
+  await settle();
+  h.requests[0].send({type: 'snapshot', sessions: [session('call-1'), session('call-done', 'completed')]});
+  await settle(); h.tick(80);
+  assert.deepEqual(Object.keys(h.states[0]).sort(), ['call-1', 'call-done']);
+
+  h.requests[0].end(); await settle(); h.tick(2_000); await settle();
+  assert.equal(h.requests.length, 2);
+  h.requests[1].send({type: 'snapshot', sessions: []});
+  await settle(); h.tick(80);
+  assert.deepEqual(Object.keys(h.states[0]), ['call-done']);
+  assert.equal(h.states[0]['call-done'].phase, 'completed');
+  assert.equal(h.states[1], 'connected');
+});
+
+test('a reconnect snapshot keeps an active session that the service still reports', async t => {
+  const h = harness(); t.after(h.dispose);
+  await settle(); h.requests[0].send(snapshot('first')); await settle(); h.tick(80);
+  h.requests[0].end(); await settle(); h.tick(2_000); await settle();
+  h.requests[1].send(snapshot('latest after reconnect', 2)); await settle(); h.tick(80);
+  assert.equal(h.states[0]['call-1'].phase, 'streaming');
+  assert.equal(h.states[0]['call-1'].preview, 'latest after reconnect');
+});
+
+test('new calls after the reconnect snapshot survive the same flush while missing calls expire', async t => {
+  const h = harness(); t.after(h.dispose);
+  await settle();
+  const phases = ['requesting', 'streaming', 'validating', 'repairing', 'failed', 'cancelled'];
+  h.requests[0].send({ type: 'snapshot', sessions: phases.map(phase => session(phase, phase)) });
+  await settle(); h.tick(80);
+  h.requests[0].end(); await settle();
+  assert.equal(Object.keys(h.states[0]).length, phases.length);
+  h.tick(2_000); await settle();
+  const send = h.requests[1].send;
+  send({ type: 'snapshot', sessions: [] });
+  const at = '2026-10-05T00:01:00Z';
+  send({ type: 'event', event: { type: 'session_started', context: session('new').context, seq: 1, at } });
+  send({ type: 'event', event: { type: 'output_delta', interactionId: 'new', content: 'ok', totalChars: 2, seq: 2, at } });
+  await settle(); h.tick(80);
+  assert.deepEqual(Object.keys(h.states[0]).sort(), ['cancelled', 'failed', 'new']);
+  assert.equal(h.states[0].new.preview, 'ok');
 });
