@@ -4,6 +4,7 @@ const { mkdtempSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const Sqlite = require("better-sqlite3");
+const { require: loadTypeScript } = require("tsx/cjs/api");
 const { fullSchemaSql } = require("../production/persistence/sqliteFixture.cjs");
 
 const database = join(mkdtempSync(join(tmpdir(), "opening-list-sessions-")), "isolated.sqlite");
@@ -13,8 +14,8 @@ sqlite.close();
 process.env.DATABASE_URL = `file:${database}`;
 process.env.AI_NOVEL_DATABASE_MODE = "sqlite";
 
-const { prisma } = require("../../dist/db/prisma");
-const { BookOpeningAgentService, bookOpeningScopeKey } = require("../../dist/app/director/bookOpeningAgent");
+const { prisma } = loadTypeScript("../../src/db/prisma.ts", __filename);
+const { BookOpeningAgentService, bookOpeningScopeKey } = loadTypeScript("../../src/app/director/bookOpeningAgent/service.ts", __filename);
 
 let clock = Date.UTC(2026, 0, 1);
 
