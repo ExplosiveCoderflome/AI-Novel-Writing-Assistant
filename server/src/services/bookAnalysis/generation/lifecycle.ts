@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import type { BookAnalysisStatus } from "@ai-novel/shared/types/bookAnalysis";
+import type { Prisma } from "@prisma/client";
+import type { BookAnalysisSectionKey, BookAnalysisStatus } from "@ai-novel/shared/types/bookAnalysis";
 import { prisma } from "../../../db/prisma";
 import type { BookAnalysisProgressUpdate } from "../shared/bookAnalysis.types";
 
@@ -78,15 +79,17 @@ export function isAnalysisAborted(error: unknown): boolean {
 
 function buildOwnedRunWhere(
   analysisId: string,
-  options: { allowCancelRequested?: boolean; statuses?: BookAnalysisStatus[] } = {},
+  options: { allowCancelRequested?: boolean; allowQueuedWithoutContext?: boolean } = {},
 ) {
   const ctx = analysisExecution.getStore();
   const hasOwnedContext = ctx?.analysisId === analysisId;
   return {
     id: analysisId,
-    status: {
-      in: options.statuses ?? ["queued", "running"],
-    },
+    status: hasOwnedContext
+      ? ("running" as const)
+      : options.allowQueuedWithoutContext
+        ? { in: ["queued", "running"] as BookAnalysisStatus[] }
+        : ("running" as const),
     pendingManualRecovery: false,
     ...(options.allowCancelRequested ? {} : { cancelRequestedAt: null }),
     ...(hasOwnedContext ? { lastRunAt: ctx.runStartedAt } : {}),
@@ -101,9 +104,14 @@ export function nextAnalysisRunStartedAt(previousLastRunAt?: Date | null): Date 
 
 export async function claimAnalysisExecution(
   analysisId: string,
-  expectedStatus: Exclude<BookAnalysisStatus, "archived" | "cancelled">,
+  expectedStatus: Exclude<BookAnalysisStatus, "running" | "archived" | "cancelled">,
   runStartedAt: Date,
   initialProgress: number,
+  options: {
+    expectedLastRunAt?: Date | null;
+    currentItemKey?: string | null;
+    currentItemLabel?: string | null;
+  } = {},
 ): Promise<boolean> {
   const claimed = await prisma.bookAnalysis.updateMany({
     where: {
@@ -111,14 +119,15 @@ export async function claimAnalysisExecution(
       status: expectedStatus,
       pendingManualRecovery: false,
       cancelRequestedAt: null,
+      ...(options.expectedLastRunAt !== undefined ? { lastRunAt: options.expectedLastRunAt } : {}),
     },
     data: {
       status: "running",
       progress: initialProgress,
       heartbeatAt: new Date(),
       currentStage: "loading_cache",
-      currentItemKey: null,
-      currentItemLabel: null,
+      currentItemKey: options.currentItemKey ?? null,
+      currentItemLabel: options.currentItemLabel ?? null,
       lastError: null,
       lastRunAt: runStartedAt,
     },
@@ -144,20 +153,6 @@ export async function updateAnalysisProgress(
       currentItemLabel: update.itemLabel ?? null,
     },
   });
-}
-
-export async function updateAnalysisSummaryIfOwned(
-  analysisId: string,
-  summary: string | null,
-): Promise<boolean> {
-  if (analysisSignal()?.aborted) {
-    return false;
-  }
-  const updated = await prisma.bookAnalysis.updateMany({
-    where: buildOwnedRunWhere(analysisId),
-    data: { summary },
-  });
-  return updated.count === 1;
 }
 
 async function touchAnalysisHeartbeat(analysisId: string): Promise<void> {
@@ -222,6 +217,39 @@ export async function withAnalysisHeartbeat<T>(
   }
 }
 
+async function classifyUnownedRunError(analysisId: string): Promise<Error> {
+  const ctx = analysisExecution.getStore();
+  const row = await prisma.bookAnalysis.findUnique({
+    where: { id: analysisId },
+    select: {
+      status: true,
+      cancelRequestedAt: true,
+      pendingManualRecovery: true,
+      lastRunAt: true,
+    },
+  });
+  if (!row || row.status === "archived") {
+    return new AnalysisExecutionSupersededError("archived");
+  }
+  if (row.pendingManualRecovery) {
+    return new AnalysisExecutionSupersededError("paused_for_recovery");
+  }
+  if (row.status === "cancelled" || row.cancelRequestedAt) {
+    return new AnalysisCancelledError();
+  }
+  if (
+    ctx?.analysisId === analysisId
+    && row.lastRunAt instanceof Date
+    && row.lastRunAt.getTime() !== ctx.runStartedAt.getTime()
+  ) {
+    return new AnalysisExecutionSupersededError("generation_mismatch");
+  }
+  if (row.status !== "running") {
+    return new AnalysisExecutionSupersededError("status_changed");
+  }
+  return new AnalysisExecutionSupersededError("superseded");
+}
+
 export async function ensureNotCancelled(analysisId: string): Promise<void> {
   const ctx = analysisExecution.getStore();
   if (ctx?.analysisId === analysisId) {
@@ -258,16 +286,102 @@ export async function ensureNotCancelled(analysisId: string): Promise<void> {
   if (row.status === "cancelled" || row.cancelRequestedAt) {
     throw new AnalysisCancelledError();
   }
-  if (row.status !== "queued" && row.status !== "running") {
+  if (ctx?.analysisId === analysisId) {
+    if (row.status !== "running") {
+      throw new AnalysisExecutionSupersededError("status_changed");
+    }
+    if (row.lastRunAt instanceof Date && row.lastRunAt.getTime() !== ctx.runStartedAt.getTime()) {
+      throw new AnalysisExecutionSupersededError("generation_mismatch");
+    }
+  } else if (row.status !== "queued" && row.status !== "running") {
     throw new AnalysisExecutionSupersededError("status_changed");
   }
-  if (
-    ctx?.analysisId === analysisId
-    && row.lastRunAt instanceof Date
-    && row.lastRunAt.getTime() !== ctx.runStartedAt.getTime()
-  ) {
-    throw new AnalysisExecutionSupersededError("generation_mismatch");
+}
+
+export interface OwnedSectionWriteResult {
+  applied: boolean;
+  frozenSkipped: boolean;
+  editedContent?: string | null;
+}
+
+/**
+ * Atomically verifies that this execution generation still owns the active analysis row
+ * AND that the target section is still unfrozen before persisting section state or content.
+ * Throws `AnalysisCancelledError` or `AnalysisExecutionSupersededError` if ownership was lost.
+ */
+export async function writeOwnedSectionUpdate(
+  analysisId: string,
+  sectionKey: BookAnalysisSectionKey,
+  data: Prisma.BookAnalysisSectionUpdateManyMutationInput,
+  options: {
+    buildOverviewSummary?: (editedContent: string | null) => string | null;
+  } = {},
+): Promise<OwnedSectionWriteResult> {
+  const ctx = analysisExecution.getStore();
+  if (ctx?.analysisId === analysisId) {
+    if (ctx.signal.aborted) {
+      const reason = ctx.signal.reason;
+      throw reason instanceof Error ? reason : new AnalysisCancelledError();
+    }
+    const active = activeAnalyses.get(analysisId);
+    if (active && active.runId !== ctx.runId) {
+      throw new AnalysisExecutionSupersededError("superseded");
+    }
   }
+
+  const ownedWhere = buildOwnedRunWhere(analysisId);
+  const txResult = await prisma.$transaction(async (tx) => {
+    const owned = await tx.bookAnalysis.updateMany({
+      where: ownedWhere,
+      data: { heartbeatAt: new Date() },
+    });
+    if (owned.count !== 1) {
+      return { owned: false as const, applied: false, frozenSkipped: false, editedContent: null };
+    }
+
+    const updatedSection = await tx.bookAnalysisSection.updateMany({
+      where: {
+        analysisId,
+        sectionKey,
+        frozen: false,
+      },
+      data,
+    });
+    if (updatedSection.count !== 1) {
+      return { owned: true as const, applied: false, frozenSkipped: true, editedContent: null };
+    }
+
+    let editedContent: string | null = null;
+    if (options.buildOverviewSummary) {
+      const sectionRow = await tx.bookAnalysisSection.findUnique({
+        where: {
+          analysisId_sectionKey: {
+            analysisId,
+            sectionKey,
+          },
+        },
+        select: { editedContent: true },
+      });
+      editedContent = sectionRow?.editedContent ?? null;
+      const summary = options.buildOverviewSummary(editedContent);
+      await tx.bookAnalysis.updateMany({
+        where: ownedWhere,
+        data: { summary },
+      });
+    }
+
+    return { owned: true as const, applied: true, frozenSkipped: false, editedContent };
+  });
+
+  if (!txResult.owned) {
+    throw await classifyUnownedRunError(analysisId);
+  }
+
+  return {
+    applied: txResult.applied,
+    frozenSkipped: txResult.frozenSkipped,
+    editedContent: txResult.editedContent,
+  };
 }
 
 export async function finalizeAnalysisStatus(
@@ -294,6 +408,39 @@ export async function finalizeAnalysisStatus(
     },
   });
   return updated.count === 1;
+}
+
+/**
+ * When a terminal status write (finalizeAnalysisStatus / markFailed) is rejected by the
+ * fenced WHERE clause, inspect the persisted state according to strict priority:
+ * archived > cancelled > pendingManualRecovery > superseded.
+ * If this generation is still the active owner and a cancel was requested right at the boundary,
+ * finalize it cleanly as `cancelled` so it cannot stay stuck in `running`.
+ */
+export async function reconcileUnownedFinalize(analysisId: string): Promise<void> {
+  const ctx = analysisExecution.getStore();
+  const row = await prisma.bookAnalysis.findUnique({
+    where: { id: analysisId },
+    select: {
+      status: true,
+      cancelRequestedAt: true,
+      pendingManualRecovery: true,
+      lastRunAt: true,
+    },
+  });
+  if (!row || row.status === "archived" || row.pendingManualRecovery) {
+    return;
+  }
+  if (
+    ctx?.analysisId === analysisId
+    && row.lastRunAt instanceof Date
+    && row.lastRunAt.getTime() !== ctx.runStartedAt.getTime()
+  ) {
+    return;
+  }
+  if (row.status === "running" && row.cancelRequestedAt) {
+    await markCancelled(analysisId);
+  }
 }
 
 export async function markSucceeded(analysisId: string, summary?: string | null): Promise<boolean> {
@@ -325,7 +472,7 @@ export async function markFailed(analysisId: string, lastError: string): Promise
 
 export async function markCancelled(analysisId: string, progress?: number): Promise<boolean> {
   const updated = await prisma.bookAnalysis.updateMany({
-    where: buildOwnedRunWhere(analysisId, { allowCancelRequested: true }),
+    where: buildOwnedRunWhere(analysisId, { allowCancelRequested: true, allowQueuedWithoutContext: true }),
     data: {
       status: "cancelled",
       pendingManualRecovery: false,

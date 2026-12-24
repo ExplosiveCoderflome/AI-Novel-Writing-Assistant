@@ -9,6 +9,14 @@ interface BookAnalysisTaskQueueOptions {
   onRunTask: (task: AnalysisTask) => Promise<void>;
 }
 
+export interface BookAnalysisTaskEnqueueOptions {
+  /**
+   * Keep one queued takeover task even while an older run for the same analysis is still
+   * unwinding in `activeTasksByAnalysisId`. Once the active run exits, the queued task runs once.
+   */
+  replaceActive?: boolean;
+}
+
 export class BookAnalysisTaskQueue {
   private readonly taskQueue: AnalysisTask[] = [];
   private readonly queuedTaskKeys = new Set<string>();
@@ -17,10 +25,19 @@ export class BookAnalysisTaskQueue {
 
   constructor(private readonly options: BookAnalysisTaskQueueOptions) {}
 
-  enqueue(task: AnalysisTask): void {
+  enqueue(task: AnalysisTask, options: BookAnalysisTaskEnqueueOptions = {}): void {
+    const replaceActive = Boolean(options.replaceActive);
     if (task.kind === "full") {
       this.removeQueuedSectionTasks(task.analysisId);
-      if (this.hasQueuedOrActiveFullTask(task.analysisId)) {
+      if (replaceActive) {
+        if (this.hasQueuedFullTask(task.analysisId)) {
+          return;
+        }
+      } else if (this.hasQueuedOrActiveFullTask(task.analysisId)) {
+        return;
+      }
+    } else if (replaceActive) {
+      if (this.hasQueuedFullTask(task.analysisId)) {
         return;
       }
     } else if (this.hasQueuedOrActiveFullTask(task.analysisId)) {
@@ -44,11 +61,15 @@ export class BookAnalysisTaskQueue {
     this.rebuildQueuedTaskKeys();
   }
 
+  private hasQueuedFullTask(analysisId: string): boolean {
+    return this.taskQueue.some((task) => task.analysisId === analysisId && task.kind === "full");
+  }
+
   private hasQueuedOrActiveFullTask(analysisId: string): boolean {
     if (this.activeTasksByAnalysisId.get(analysisId)?.kind === "full") {
       return true;
     }
-    return this.taskQueue.some((task) => task.analysisId === analysisId && task.kind === "full");
+    return this.hasQueuedFullTask(analysisId);
   }
 
   private removeQueuedSectionTasks(analysisId: string): void {

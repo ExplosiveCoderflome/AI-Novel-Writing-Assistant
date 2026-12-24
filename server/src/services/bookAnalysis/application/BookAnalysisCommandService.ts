@@ -24,8 +24,9 @@ import {
   isEmptySucceededBookAnalysisSection,
   reconcileBookAnalysisResultStatus,
 } from "../shared/bookAnalysis.status";
+import { encodeSingleSectionScope, parseSingleSectionScope } from "../shared/bookAnalysis.taskScope";
 import { BookAnalysisGenerationService } from "../bookAnalysis.generation";
-import { BookAnalysisTaskQueue } from "../infrastructure/bookAnalysis.queue";
+import { BookAnalysisTaskQueue, type BookAnalysisTaskEnqueueOptions } from "../infrastructure/bookAnalysis.queue";
 import { buildAnalysisSummaryFromContent, buildSourceSegments, normalizeMaxTokens, normalizeTemperature } from "../shared/bookAnalysis.utils";
 import { BookAnalysisWatchdogService } from "./BookAnalysisWatchdogService";
 import { BookAnalysisQueryService } from "./BookAnalysisQueryService";
@@ -94,8 +95,8 @@ export class BookAnalysisCommandService {
       });
     },
   });
-  private readonly watchdogService = new BookAnalysisWatchdogService((analysisId) => {
-    this.enqueueTask({ analysisId, kind: "full" });
+  private readonly watchdogService = new BookAnalysisWatchdogService((analysisId, task) => {
+    this.enqueueTask(task ?? { analysisId, kind: "full" }, { replaceActive: true });
   });
 
   constructor(private readonly queryService: BookAnalysisQueryService) {}
@@ -122,6 +123,8 @@ export class BookAnalysisCommandService {
       select: {
         status: true,
         pendingManualRecovery: true,
+        currentItemKey: true,
+        currentItemLabel: true,
       },
     });
     if (!analysis) {
@@ -133,6 +136,8 @@ export class BookAnalysisCommandService {
     if (!analysis.pendingManualRecovery || (analysis.status !== "queued" && analysis.status !== "running")) {
       throw new AppError("Book analysis is not waiting for manual recovery.", 409, { uiMessage: { key: "serviceErrors:bookAnalysisNotPendingManualRecovery" } });
     }
+
+    const sectionScope = parseSingleSectionScope(analysis.currentItemKey);
 
     await prisma.$transaction(async (tx) => {
       const claimed = await tx.bookAnalysis.updateMany({
@@ -147,8 +152,8 @@ export class BookAnalysisCommandService {
           lastError: null,
           heartbeatAt: null,
           currentStage: null,
-          currentItemKey: null,
-          currentItemLabel: null,
+          currentItemKey: sectionScope ? analysis.currentItemKey : null,
+          currentItemLabel: sectionScope ? analysis.currentItemLabel : null,
           cancelRequestedAt: null,
         },
       });
@@ -166,7 +171,17 @@ export class BookAnalysisCommandService {
         },
       });
     });
-    this.enqueueTask({ analysisId, kind: "full" });
+    this.enqueueTask(
+      sectionScope
+        ? {
+            analysisId,
+            kind: "section",
+            sectionKey: sectionScope.sectionKey,
+            previousStatus: sectionScope.previousStatus,
+          }
+        : { analysisId, kind: "full" },
+      { replaceActive: true },
+    );
 
     const detail = await this.queryService.getAnalysisById(analysisId);
     if (!detail) {
@@ -704,6 +719,7 @@ export class BookAnalysisCommandService {
       throw new AppError("Frozen sections cannot be regenerated until unfrozen.", 400, { uiMessage: { key: "serviceErrors:frozenSectionsCannotBeRegeneratedUntilUnfrozen" } });
     }
     const previousStatus = section.analysis.status as BookAnalysisStatus;
+    const singleSectionScopeKey = encodeSingleSectionScope(sectionKey, previousStatus);
     await prisma.$transaction(async (tx) => {
       const queued = await tx.bookAnalysis.updateMany({
         where: {
@@ -717,8 +733,8 @@ export class BookAnalysisCommandService {
           lastError: null,
           heartbeatAt: null,
           currentStage: null,
-          currentItemKey: null,
-          currentItemLabel: null,
+          currentItemKey: singleSectionScopeKey,
+          currentItemLabel: section.title,
           cancelRequestedAt: null,
         },
       });
@@ -886,7 +902,8 @@ export class BookAnalysisCommandService {
     task:
       | { analysisId: string; kind: "full" }
       | { analysisId: string; kind: "section"; sectionKey: BookAnalysisSectionKey; previousStatus?: BookAnalysisStatus },
+    options?: BookAnalysisTaskEnqueueOptions,
   ): void {
-    this.taskQueue.enqueue(task);
+    this.taskQueue.enqueue(task, options);
   }
 }

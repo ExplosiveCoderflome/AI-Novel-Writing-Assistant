@@ -1,6 +1,8 @@
 import { prisma } from "../../../db/prisma";
-import { abortAnalysis } from "../generation/lifecycle";
+import { abortAnalysis, nextAnalysisRunStartedAt } from "../generation/lifecycle";
 import { isEmptySucceededBookAnalysisSection } from "../shared/bookAnalysis.status";
+import { parseSingleSectionScope } from "../shared/bookAnalysis.taskScope";
+import type { AnalysisTask } from "../shared/bookAnalysis.types";
 import { isMissingTableError } from "../shared/bookAnalysis.utils";
 
 const BOOK_ANALYSIS_WATCHDOG_INTERVAL_MS = 15_000;
@@ -9,7 +11,7 @@ const BOOK_ANALYSIS_STALE_TIMEOUT_MS = 120_000;
 export class BookAnalysisWatchdogService {
   private watchdogTimer: NodeJS.Timeout | null = null;
 
-  constructor(private readonly enqueueFullAnalysis: (analysisId: string) => void) {}
+  constructor(private readonly enqueueRecoveryTask: (analysisId: string, task?: AnalysisTask) => void) {}
 
   startWatchdog(): void {
     if (this.watchdogTimer) {
@@ -39,16 +41,27 @@ export class BookAnalysisWatchdogService {
           },
           pendingManualRecovery: false,
         },
-        select: { id: true, status: true },
+        select: {
+          id: true,
+          status: true,
+          currentItemKey: true,
+          currentItemLabel: true,
+        },
       });
       if (rows.length === 0) {
         return;
       }
-      const runningIds = rows.filter((item) => item.status === "running").map((item) => item.id);
-      if (runningIds.length > 0) {
+
+      const runningRows = rows.filter((item) => item.status === "running");
+      const runningFullIds = runningRows
+        .filter((item) => !parseSingleSectionScope(item.currentItemKey))
+        .map((item) => item.id);
+      const runningScopedRows = runningRows.filter((item) => Boolean(parseSingleSectionScope(item.currentItemKey)));
+
+      if (runningFullIds.length > 0) {
         await prisma.bookAnalysis.updateMany({
           where: {
-            id: { in: runningIds },
+            id: { in: runningFullIds },
             status: "running",
             pendingManualRecovery: false,
           },
@@ -63,17 +76,28 @@ export class BookAnalysisWatchdogService {
             cancelRequestedAt: null,
           },
         });
-        await prisma.bookAnalysisSection.updateMany({
+      }
+
+      for (const row of runningScopedRows) {
+        await prisma.bookAnalysis.updateMany({
           where: {
-            analysisId: { in: runningIds },
-            frozen: false,
+            id: row.id,
             status: "running",
+            pendingManualRecovery: false,
           },
           data: {
-            status: "idle",
+            status: "queued",
+            pendingManualRecovery: true,
+            lastError: "服务重启后任务已暂停，等待手动恢复。",
+            heartbeatAt: null,
+            currentStage: null,
+            currentItemKey: row.currentItemKey,
+            currentItemLabel: row.currentItemLabel,
+            cancelRequestedAt: null,
           },
         });
       }
+
       const queuedIds = rows.filter((item) => item.status === "queued").map((item) => item.id);
       if (queuedIds.length > 0) {
         await prisma.bookAnalysis.updateMany({
@@ -90,6 +114,18 @@ export class BookAnalysisWatchdogService {
           },
         });
       }
+
+      const allIds = rows.map((item) => item.id);
+      await prisma.bookAnalysisSection.updateMany({
+        where: {
+          analysisId: { in: allIds },
+          frozen: false,
+          status: "running",
+        },
+        data: {
+          status: "idle",
+        },
+      });
     } catch (error) {
       if (isMissingTableError(error)) {
         return;
@@ -100,7 +136,7 @@ export class BookAnalysisWatchdogService {
 
   async recoverTimedOutAnalyses(): Promise<void> {
     const cutoff = new Date(Date.now() - BOOK_ANALYSIS_STALE_TIMEOUT_MS);
-    const staleWhere = {
+    const staleHeartbeatWhere = {
       status: "running" as const,
       pendingManualRecovery: false,
       OR: [
@@ -108,38 +144,118 @@ export class BookAnalysisWatchdogService {
         { heartbeatAt: null, updatedAt: { lt: cutoff } },
       ],
     };
+
+    // Priority: stale running tasks with explicit user cancellation settle as `cancelled`
+    // and must never be requeued for automatic retry.
+    const staleCancelledRows = await prisma.bookAnalysis.findMany({
+      where: {
+        ...staleHeartbeatWhere,
+        cancelRequestedAt: { not: null },
+      },
+      select: {
+        id: true,
+        lastRunAt: true,
+      },
+    });
+    for (const row of staleCancelledRows) {
+      const settled = await prisma.$transaction(async (tx) => {
+        const updated = await tx.bookAnalysis.updateMany({
+          where: {
+            id: row.id,
+            ...staleHeartbeatWhere,
+            cancelRequestedAt: { not: null },
+            ...(row.lastRunAt !== undefined ? { lastRunAt: row.lastRunAt } : {}),
+          },
+          data: {
+            status: "cancelled",
+            pendingManualRecovery: false,
+            lastError: null,
+            heartbeatAt: null,
+            currentStage: null,
+            currentItemKey: null,
+            currentItemLabel: null,
+            cancelRequestedAt: null,
+          },
+        });
+        if (updated.count !== 1) {
+          return false;
+        }
+        await tx.bookAnalysisSection.updateMany({
+          where: {
+            analysisId: row.id,
+            frozen: false,
+            status: "running",
+          },
+          data: {
+            status: "idle",
+          },
+        });
+        return true;
+      });
+      if (settled) {
+        abortAnalysis(row.id, "cancelled");
+      }
+    }
+
+    const staleWhere = {
+      ...staleHeartbeatWhere,
+      cancelRequestedAt: null,
+    };
     const rows = await prisma.bookAnalysis.findMany({
       where: staleWhere,
       select: {
         id: true,
         attemptCount: true,
         maxAttempts: true,
+        lastRunAt: true,
+        currentItemKey: true,
+        currentItemLabel: true,
       },
     });
 
     for (const row of rows) {
+      const sectionScope = parseSingleSectionScope(row.currentItemKey);
+
       if (row.attemptCount < row.maxAttempts) {
+        const invalidatedRunAt = nextAnalysisRunStartedAt(row.lastRunAt);
         const claimed = await prisma.$transaction(async (tx) => {
           const updated = await tx.bookAnalysis.updateMany({
             where: {
               id: row.id,
               ...staleWhere,
               attemptCount: row.attemptCount,
+              ...(row.lastRunAt !== undefined ? { lastRunAt: row.lastRunAt } : {}),
             },
             data: {
               status: "queued",
               lastError: null,
               heartbeatAt: null,
               currentStage: null,
-              currentItemKey: null,
-              currentItemLabel: null,
+              currentItemKey: sectionScope ? row.currentItemKey : null,
+              currentItemLabel: sectionScope ? row.currentItemLabel : null,
               cancelRequestedAt: null,
+              lastRunAt: invalidatedRunAt,
               attemptCount: { increment: 1 },
             },
           });
           if (updated.count !== 1) {
             return false;
           }
+
+          if (sectionScope) {
+            await tx.bookAnalysisSection.updateMany({
+              where: {
+                analysisId: row.id,
+                sectionKey: sectionScope.sectionKey,
+                frozen: false,
+              },
+              data: {
+                status: "idle",
+              },
+            });
+            return true;
+          }
+
           const sections = await tx.bookAnalysisSection.findMany({
             where: { analysisId: row.id },
             select: {
@@ -171,7 +287,15 @@ export class BookAnalysisWatchdogService {
         });
         if (claimed) {
           abortAnalysis(row.id, "superseded");
-          this.enqueueFullAnalysis(row.id);
+          const recoveryTask: AnalysisTask = sectionScope
+            ? {
+                analysisId: row.id,
+                kind: "section",
+                sectionKey: sectionScope.sectionKey,
+                previousStatus: sectionScope.previousStatus,
+              }
+            : { analysisId: row.id, kind: "full" };
+          this.enqueueRecoveryTask(row.id, recoveryTask);
         }
         continue;
       }
@@ -182,6 +306,7 @@ export class BookAnalysisWatchdogService {
             id: row.id,
             ...staleWhere,
             attemptCount: row.attemptCount,
+            ...(row.lastRunAt !== undefined ? { lastRunAt: row.lastRunAt } : {}),
           },
           data: {
             status: "failed",
