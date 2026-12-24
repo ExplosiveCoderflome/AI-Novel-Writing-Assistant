@@ -2,7 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadRuntimeSource } = require("../../novelProduction/sourceHarness.cjs");
 
-function fixture({ failure, primaryUsage = null } = {}) {
+const { sumTokenUsage } = require("../../../dist/platform/llm/usage/domain/mergeUsage");
+
+function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{}" } = {}) {
   const sessions = [];
   const resolved = {
     provider: "routed-provider",
@@ -32,7 +34,7 @@ function fixture({ failure, primaryUsage = null } = {}) {
     "../../llm/factory": {
       getLLM: async () => {
         if (failure) throw failure;
-        return { stream: async function* () { yield { content: "{}" }; } };
+        return { stream: async function* () { yield { content }; } };
       },
       getResolvedLLMClientOptionsFromInstance: () => resolved,
     },
@@ -43,10 +45,10 @@ function fixture({ failure, primaryUsage = null } = {}) {
     },
     "../../llm/compatibility": { createInvocationParseScope: () => ({ run: operation => operation(), save: async () => {} }) },
     "../../llm/structuredInvoke": {
-      invokeStructuredLlmDetailed: async () => ({ data: {}, tokenUsage: null, repairUsed: false, repairAttempts: 0, diagnostics: {} }),
+      invokeStructuredLlmDetailed: async () => ({ data: {}, tokenUsage: retryUsage, repairUsed: false, repairAttempts: 0, diagnostics: {} }),
       parseStructuredLlmRawContentDetailed: async ({ tokenUsage }) => ({
-        data: {}, tokenUsage: tokenUsage ? { totalTokens: tokenUsage.totalTokens + 12 } : null,
-        repairUsed: Boolean(tokenUsage), repairAttempts: tokenUsage ? 1 : 0, diagnostics: {},
+        data: {}, tokenUsage: retryUsage ? sumTokenUsage(tokenUsage, retryUsage) : sumTokenUsage(tokenUsage, tokenUsage && { promptTokens: 10, completionTokens: 2, totalTokens: 12 }),
+        repairUsed: Boolean(tokenUsage && !retryUsage), repairAttempts: tokenUsage && !retryUsage ? 1 : 0, diagnostics: {},
       }),
       formatLivePrompt: () => "rendered actual prompt",
     },
@@ -55,7 +57,7 @@ function fixture({ failure, primaryUsage = null } = {}) {
       resolveStructuredOutputProfile: () => ({ supportsReasoningToggle: true }),
       selectStructuredOutputStrategy: () => "prompt_json",
     },
-    "../../llm/usageTracking": { extractLlmTokenUsage: () => null, mergeStreamTokenUsage: () => primaryUsage },
+    "../../llm/usageTracking": { sumTokenUsage, extractLlmTokenUsage: () => null, mergeStreamTokenUsage: () => primaryUsage },
     "../../runtime/memoryTelemetry": { logMemoryUsage: () => {} },
     "../../services/novel/novelP0Utils": { toText: value => value || "" },
     "../../services/novel/runtime/chapterContextDeliveryReceipt": { recordChapterContextDeliveryReceipt: async () => {} },
@@ -124,10 +126,53 @@ test("resolution errors produce one failed session per entry without claiming a 
 });
 
 test("streamed structured repair totals include primary usage even without an attempt observer", async () => {
-  const f = fixture({ primaryUsage: { totalTokens: 100 } });
+  const f = fixture({ primaryUsage: { promptTokens: 90, completionTokens: 10, totalTokens: 100 } });
   const asset = { ...f.asset, mode: "structured", outputSchema: {} };
   const result = await f.runner.streamStructuredPrompt({ asset, promptInput: {} });
   for await (const _chunk of result.stream) {}
   assert.equal((await result.complete).meta.tokenUsage.totalTokens, 112);
   assert.equal(f.sessions[0].usage.totalTokens, 112);
+});
+
+const primaryUsage = {
+  promptTokens: 90, completionTokens: 10, totalTokens: 100,
+  inputCache: { cacheHitTokens: 30, cacheMissTokens: 60, cacheWriteTokens: 2, cacheUsageStatus: "reported" },
+};
+const retryUsage = {
+  promptTokens: 10, completionTokens: 2, totalTokens: 12,
+  inputCache: { cacheHitTokens: 3, cacheMissTokens: 7, cacheWriteTokens: 1, cacheUsageStatus: "reported" },
+};
+
+for (const content of ["{}", ""]) {
+  test(`structured metadata includes cache usage after ${content ? "semantic retry" : "empty stream fallback"}`, async () => {
+    const f = fixture({ primaryUsage, retryUsage, content });
+    let validations = 0;
+    const asset = {
+      ...f.asset, mode: "structured", outputSchema: {}, semanticRetryPolicy: { maxAttempts: 1 },
+      postValidate() {
+        if (content && validations++ === 0) throw new Error("retry");
+        return {};
+      },
+    };
+    const result = await f.runner.streamStructuredPrompt({ asset, promptInput: {} });
+    for await (const _chunk of result.stream) {}
+    const { meta } = await result.complete;
+    const expectedCache = content
+      ? { cacheHitTokens: 36, cacheMissTokens: 74, cacheWriteTokens: 4, cacheUsageStatus: "reported" }
+      : { cacheHitTokens: 33, cacheMissTokens: 67, cacheWriteTokens: 3, cacheUsageStatus: "reported" };
+    assert.deepEqual(meta.tokenUsage.inputCache, expectedCache);
+  });
+}
+
+test("summed usage preserves unknown cache coverage and optional details", () => {
+  const { inputCache, ...plain } = retryUsage;
+  assert.equal(sumTokenUsage(plain, plain).inputCache, undefined);
+  assert.equal(sumTokenUsage(plain, plain).reasoningTokens, undefined);
+  assert.equal(sumTokenUsage(primaryUsage, plain).inputCache.cacheUsageStatus, "unavailable");
+  const invalid = { ...plain, inputCache: { cacheUsageStatus: "invalid" } };
+  assert.equal(sumTokenUsage(plain, invalid).inputCache.cacheUsageStatus, "invalid");
+  const partial = { ...plain, reasoningTokens: 1, inputCache: { ...inputCache, cacheWriteTokens: undefined } };
+  const sum = sumTokenUsage(primaryUsage, partial);
+  assert.equal(sum.inputCache.cacheWriteTokens, null);
+  assert.equal(sum.reasoningTokens, 1);
 });

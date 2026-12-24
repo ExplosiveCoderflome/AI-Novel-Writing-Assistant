@@ -119,6 +119,22 @@ test("structured live usage includes the primary stream and JSON repair attempt"
     assert.equal(snapshot.tokenUsage.inputCache.cacheHitTokens, 150);
     assert.equal(snapshot.tokenUsage.inputCache.cacheMissTokens, 1150);
 
+    const runner = require("../dist/prompting/core/promptRunner");
+    runner.setPromptRunnerLLMFactoryForTests(async () => tracked(primaryContent, primaryUsage));
+    try {
+      repairs = ['{"name":"都市","description":"异能成长","children":[]}'];
+      const { genreTreePrompt: asset } = require("../dist/prompting/prompts/genre/genre.prompts");
+      const handle = await runner.streamStructuredPrompt({ asset, promptInput: { prompt: "都市异能", forceJson: true }, options: { provider: "openai", model: "fixture-live" } });
+      for await (const _chunk of handle.stream) {}
+      const { meta } = await handle.complete;
+      const live = llmLiveBroker.getSnapshots({}).find(item => item.context.label?.endsWith(asset.id + "@" + asset.version));
+      assert.equal(meta.tokenUsage.totalTokens, 1550);
+      assert.deepEqual(live.tokenUsage.inputCache, snapshot.tokenUsage.inputCache);
+      assert.deepEqual(meta.tokenUsage.inputCache, live.tokenUsage.inputCache);
+    } finally {
+      runner.setPromptRunnerLLMFactoryForTests(null);
+    }
+    assert.deepEqual(result.tokenUsage.inputCache, snapshot.tokenUsage.inputCache);
     primaryContent = '{"value":"direct"}';
     const direct = await structuredInvoke.invokeStructuredLlmDetailed({
       provider: "openai", model: "fixture-live", label: "structured.live.batch2.622.direct", taskType: "planner",

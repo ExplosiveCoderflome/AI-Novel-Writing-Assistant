@@ -1,3 +1,4 @@
+import { summarizeUsage } from "./summarizeUsage";
 import { unknownCache, type LlmTokenUsageSnapshot } from "./types";
 /** Provider stream snapshots are cumulative, never incremental charges. */
 export function mergeStreamTokenUsage(current: LlmTokenUsageSnapshot | null, next: LlmTokenUsageSnapshot | null): LlmTokenUsageSnapshot | null {
@@ -40,10 +41,14 @@ export function sumTokenUsage(
         promptTokens + completionTokens,
     );
     const hasReasoning = current.reasoningTokens !== undefined || next.reasoningTokens !== undefined;
+    const inputCache = current.inputCache || next.inputCache
+        ? summarizeUsage([current, next])?.inputCache
+        : undefined;
     return {
         promptTokens,
         completionTokens,
         ...(hasReasoning ? { reasoningTokens: (current.reasoningTokens ?? 0) + (next.reasoningTokens ?? 0) } : {}),
         totalTokens,
+        ...(inputCache ? { inputCache } : {}),
     };
 }
