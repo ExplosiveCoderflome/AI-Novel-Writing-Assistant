@@ -29,7 +29,6 @@ export interface StructuredRepairInput<T> {
   signal?: AbortSignal;
   taskType?: TaskType;
   reasoningEffort?: import("@ai-novel/shared/types/llm").ReasoningEffort | null;
-  fallbackUsed?: boolean;
   requestProtocol?: ModelRouteRequestProtocol;
   label: string;
   schema: ZodType<T>;
@@ -214,7 +213,7 @@ async function repairWithLlmInScope<T>(
     temperature: 0.15,
     maxTokens: input.maxTokens,
     timeoutMs: input.timeoutMs,
-    taskType: input.fallbackUsed ? undefined : input.taskType ?? "planner",
+    taskType: input.taskType ?? "planner",
     reasoningEffort: input.reasoningEffort,
     requestProtocol: input.requestProtocol,
     promptMeta: input.promptMeta ? {

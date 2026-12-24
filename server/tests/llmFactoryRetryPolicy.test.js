@@ -71,3 +71,24 @@ test("explicit provider and model inherit route preferences only when the saved 
   assert.equal(matched.modelRoute, "planner");
   assert.equal(matched.maxTokens, 2222);
 });
+
+test("fallback model resolution keeps the current task type so a scoped output budget can be found", async (t) => {
+  const { withLlmTaskOutputBudgets } = require("../dist/platform/llm/execution");
+  setProviderSecretCache("openai", { key: "sk-test", model: "fallback-model", baseURL: "https://api.openai.com/v1" });
+  t.after(() => setProviderSecretCache("openai", null));
+  const budgets = [{ provider: "openai", model: "fallback-model", taskType: "repair", maxTokens: 3000 }];
+
+  await assert.rejects(
+    () => withLlmTaskOutputBudgets(budgets, () => resolveLLMClientOptions("openai", {
+      model: "fallback-model", temperature: 0.2, maxTokens: 3000, executionMode: "structured",
+    })),
+    (error) => error.code === "llm_output_budget_capture_missing" && error.message.includes("未指定"),
+  );
+
+  const resolved = await withLlmTaskOutputBudgets(budgets, () => resolveLLMClientOptions("openai", {
+    model: "fallback-model", temperature: 0.2, maxTokens: 3000, executionMode: "structured", taskType: "repair",
+  }));
+  assert.equal(resolved.taskType, "repair");
+  assert.equal(resolved.maxTokens, 3000);
+  assert.equal(resolved.modelRoute, undefined);
+});

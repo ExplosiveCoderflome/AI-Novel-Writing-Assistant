@@ -41,7 +41,7 @@ test("parseStructuredLlmRawContentDetailed recovers when repair output is trunca
   }
 });
 
-test("fallback JSON repair keeps fallback reasoning and does not inherit the primary task route", async () => {
+test("fallback JSON repair keeps the current task type and fallback reasoning", async () => {
   const originalGetLLM = factory.getLLM;
   let repairOptions;
   factory.getLLM = async (_provider, options) => {
@@ -65,7 +65,7 @@ test("fallback JSON repair keeps fallback reasoning and does not inherit the pri
       fallbackUsed: true,
     });
     assert.deepEqual(result.data, { value: "fixed" });
-    assert.equal(repairOptions.taskType, undefined);
+    assert.equal(repairOptions.taskType, "planner");
     assert.equal(repairOptions.reasoningEffort, "high");
   } finally {
     factory.getLLM = originalGetLLM;

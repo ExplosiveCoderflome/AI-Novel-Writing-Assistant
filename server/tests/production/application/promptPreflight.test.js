@@ -100,14 +100,15 @@ test('preflight registers tool-only capability and accounts for its complete too
   executionMode:'structured',structuredStrategy:'tool_calling'});
  await prepared.execute(async()=>require('../../../dist/platform/llm/execution').assertLlmExecutionConfiguration(configuration));
 });
-test('fallback preflight registers runtime reasoning, independent task type and remaining strategies',async t=>{
+test('fallback preflight registers runtime reasoning, current task type and remaining strategies',async t=>{
  const f=fixture(t);f.state.fallback=true;f.state.fallbackEffort='high';f.state.fallbackFormat='json_schema';
  const prepared=await f.preparer.prepare(f.request);
  const assertConfiguration=require('../../../dist/platform/llm/execution').assertLlmExecutionConfiguration;
- const fallbackAttempt=await f.resolveModel('openai',{model:'fallback-model',temperature:0.2,maxTokens:3000,executionMode:'structured',structuredStrategy:'json_schema',reasoningEffort:'high'});
+ const taskType=f.request.asset.taskType;
+ const fallbackAttempt=await f.resolveModel('openai',{model:'fallback-model',temperature:0.2,maxTokens:3000,taskType,executionMode:'structured',structuredStrategy:'json_schema',reasoningEffort:'high'});
  await prepared.execute(async()=>assertConfiguration(fallbackAttempt));
- const fallbackRetry=await f.resolveModel('openai',{model:'fallback-model',temperature:0.2,maxTokens:3000,executionMode:'structured',structuredStrategy:'prompt_json',reasoningEffort:'high'});
+ const fallbackRetry=await f.resolveModel('openai',{model:'fallback-model',temperature:0.2,maxTokens:3000,taskType,executionMode:'structured',structuredStrategy:'prompt_json',reasoningEffort:'high'});
  await prepared.execute(async()=>assertConfiguration(fallbackRetry));
- const fallbackRepair=await f.resolveModel('openai',{model:'fallback-model',temperature:0.15,maxTokens:3000,executionMode:'structured',structuredStrategy:'prompt_json',reasoningEffort:'high'});
+ const fallbackRepair=await f.resolveModel('openai',{model:'fallback-model',temperature:0.15,maxTokens:3000,taskType,executionMode:'structured',structuredStrategy:'prompt_json',reasoningEffort:'high'});
  await prepared.execute(async()=>assertConfiguration(fallbackRepair));
 });

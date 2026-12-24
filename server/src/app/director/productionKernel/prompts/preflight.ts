@@ -77,7 +77,7 @@ export function createKernelPromptPreparer(deps: KernelPromptPreparerDependencie
       const targets=[primary];
       if(fallback.enabled && fallback.model.trim() && (fallback.provider !== primary.provider || fallback.model !== primary.model)) {
         targets.push(await resolve(fallback.provider,{fallbackProvider:"deepseek",model:fallback.model,temperature:fallback.temperature,
-          maxTokens:fallback.maxTokens ?? undefined,executionMode:"plain",
+          maxTokens:fallback.maxTokens ?? undefined,executionMode:"plain",taskType:request.asset.taskType,
           requestProtocol:fallback.requestProtocol ?? "auto",reasoningEffort:fallback.reasoningEffort ?? undefined}));
       }
       for(const target of targets){
@@ -91,7 +91,7 @@ export function createKernelPromptPreparer(deps: KernelPromptPreparerDependencie
           && (target.requestProtocol !== "anthropic" || preferred === "prompt_json")
           ? [preferred,...sequence.filter((strategy)=>strategy !== preferred)]
           : sequence;
-        const taskType=isFallbackTarget ? undefined : request.asset.taskType;
+        const taskType=request.asset.taskType;
         const reasoningEffort=isFallbackTarget ? fallback.reasoningEffort ?? undefined : undefined;
         for(const [index,strategy]of strategies.entries()){
           formats.push(buildStructuredCallOptions({strategy,schema:request.asset.outputSchema!,label:`${request.asset.id}@${request.asset.version}`}));
