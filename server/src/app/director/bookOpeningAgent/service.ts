@@ -84,7 +84,7 @@ export class BookOpeningAgentService {
       by: ["scopeKey"],
       where: { scopeKey: { startsWith: SCOPE_PREFIX } },
       _max: { createdAt: true },
-      orderBy: { _max: { createdAt: "desc" } },
+      orderBy: [{ _max: { createdAt: "desc" } }, { scopeKey: "desc" }],
       take: 15,
     });
     const rows = recentScopes.length === 0
