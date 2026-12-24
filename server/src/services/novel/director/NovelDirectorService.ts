@@ -826,12 +826,12 @@ export class NovelDirectorService {
   }
 
   async confirmCandidate(input: DirectorConfirmRequest): Promise<DirectorConfirmApiResponse> {
-    const issuePolicy = await directorIssuePolicyService.getGlobalPolicy();
+    const issuePolicy = input.issuePolicy ?? await directorIssuePolicyService.getGlobalPolicy();
     return this.confirmRuntime.confirmCandidate({
       ...input,
       issueGovernanceVersion: DIRECTOR_ISSUE_GOVERNANCE_VERSION,
       issuePolicy,
-      issuePolicySource: "global",
+      issuePolicySource: input.issuePolicy ? input.issuePolicySource ?? "novel" : "global",
     });
   }
 

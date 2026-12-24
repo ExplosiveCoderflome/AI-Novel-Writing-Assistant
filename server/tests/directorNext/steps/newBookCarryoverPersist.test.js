@@ -50,7 +50,7 @@ function openingNovel(saved) {
 }
 
 function launchWith(contract, created, commands = [], existingNovel = null, styleOpening = [], explicitStyle,
-  { runExists = false, concurrentContract, referenceClosenessMode, bookGoal } = {}) {
+  { runExists = false, concurrentContract, referenceClosenessMode, bookGoal, referenceBookAnalysisId } = {}) {
   let savedNovel = existingNovel;
   const novel = {
     findUnique: async () => savedNovel,
@@ -82,6 +82,7 @@ function launchWith(contract, created, commands = [], existingNovel = null, styl
     "../../services/styleEngine/StyleBindingService": { StyleBindingService: class { async ensureNovelDefault() {} } },
     "../../services/novel/director/reference": { referenceStyleBindingService: { scheduleOrBindForNovel: async input => styleOpening.push(input) } },
     "../../modules/novel/director-routing": { assertNovelDirectorVersion: async () => {} },
+    "../../modules/novel/writing-platform": { writingPlatformProfileService: { snapshot: async (platform) => ({ platform, profileVersion: 1 }) } },
     "../../modules/director": { artifactContentHash },
     "../../services/novel/director/runtime/novelDirectorHelpers": chapterCountHelpers,
     "../../services/novel/NovelReferenceService": {
@@ -91,6 +92,8 @@ function launchWith(contract, created, commands = [], existingNovel = null, styl
         ),
       },
     },
+    "../../prompting/prompts/novel/writingPlatformRecommendation.prompts": { writingPlatformRecommendationPrompt: {} },
+    "../../prompting/core/promptRunner": { runStructuredPrompt: async () => ({ output: { platform: "qidian_male" } }) },
     "@ai-novel/shared/types/creativeCarryoverContract": carryover,
     "@ai-novel/shared/types/director/bookGoal": require("@ai-novel/shared/types/director/bookGoal"),
   });
@@ -98,7 +101,7 @@ function launchWith(contract, created, commands = [], existingNovel = null, styl
     candidate: { workingTitle: "测试", logline: "故事", targetChapterCount: 60 },
     idea: "测试故事",
     creativeCarryoverContract: contract,
-    referenceBookAnalysisId: contract?.bookAnalysisId,
+    referenceBookAnalysisId: referenceBookAnalysisId ?? contract?.bookAnalysisId,
     referenceClosenessMode,
     styleProfileId: explicitStyle,
     bookGoal,
@@ -200,4 +203,16 @@ test("unadopted or missing carryover contract writes no contract fields and leav
     assert.equal(created[0].creativeCarryoverContractSchemaVersion, null);
     assert.doesNotMatch(commands[0].launchInput.storyInput, /已确认创作承接合同/);
   }
+});
+
+test("V2 opening rejects an adopted contract with a mismatched source or closeness mode", async () => {
+  const contract = { ...buildContract(true), closenessMode: "structure_only" };
+  await assert.rejects(
+    launchWith(contract, [], [], null, [], undefined, { referenceBookAnalysisId: "different-analysis" }),
+    /与当前创作模式、参考拆书或贴近方式不一致/,
+  );
+  await assert.rejects(
+    launchWith(contract, [], [], null, [], undefined, { referenceClosenessMode: "same_genre_skeleton" }),
+    /与当前创作模式、参考拆书或贴近方式不一致/,
+  );
 });

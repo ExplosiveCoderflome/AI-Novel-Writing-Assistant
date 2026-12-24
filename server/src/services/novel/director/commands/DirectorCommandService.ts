@@ -18,6 +18,12 @@ import type {
   DirectorStepCalibrationRequest,
 } from "@ai-novel/shared/types/novelDirector";
 import { directorIssuePolicySchema } from "@ai-novel/shared/types/directorIssue";
+import {
+  creativeCarryoverClosenessModeSchema,
+  matchesCreativeCarryoverSource,
+  parseCreativeCarryoverContract,
+  resolveCreativeCarryoverCloseness,
+} from "@ai-novel/shared/types/creativeCarryoverContract";
 import { normalizeCommercialTags } from "@ai-novel/shared/types/novelFraming";
 import { prisma } from "../../../../db/prisma";
 import { withSqliteRetry } from "../../../../db/sqliteRetry";
@@ -175,11 +181,56 @@ function resolveConfirmRequestFromTaskSeed(
     : input.styleIntentSummary;
   const savedPolicy = directorIssuePolicySchema.safeParse(seed.issuePolicy);
   const issuePolicy = input.issuePolicy ?? (savedPolicy.success ? savedPolicy.data : undefined);
+  const savedWritingMode = seed.writingMode ?? basicForm.writingMode;
+  const writingMode = input.writingMode ?? savedWritingMode;
+  const canRecoverSeedSource = input.writingMode === undefined || input.writingMode === savedWritingMode;
+  const seededContinuationSourceId = typeof seed.continuationBookAnalysisId === "string"
+    ? seed.continuationBookAnalysisId
+    : typeof basicForm.continuationBookAnalysisId === "string" ? basicForm.continuationBookAnalysisId : undefined;
+  const seededReferenceSourceId = typeof seed.referenceBookAnalysisId === "string"
+    ? seed.referenceBookAnalysisId
+    : typeof basicForm.referenceBookAnalysisId === "string" ? basicForm.referenceBookAnalysisId : undefined;
+  const continuationBookAnalysisId = input.continuationBookAnalysisId !== undefined
+    ? input.continuationBookAnalysisId
+    : canRecoverSeedSource ? seededContinuationSourceId : undefined;
+  const referenceBookAnalysisId = input.referenceBookAnalysisId !== undefined
+    ? input.referenceBookAnalysisId
+    : canRecoverSeedSource ? seededReferenceSourceId : undefined;
+  const continuationSourceId = typeof continuationBookAnalysisId === "string" ? continuationBookAnalysisId : undefined;
+  const referenceSourceId = typeof referenceBookAnalysisId === "string" ? referenceBookAnalysisId : undefined;
+  // An explicitly cleared or changed source cannot inherit the previous seed contract.
+  const carryoverMode = writingMode === "continuation" && continuationSourceId
+    ? "continuation" as const
+    : writingMode !== "continuation" && referenceSourceId ? "adaptation" as const : "";
+  const carryoverSourceId = carryoverMode === "continuation"
+    ? continuationSourceId : referenceSourceId;
+  const hasExplicitCarryover = input.creativeCarryoverContract !== undefined;
+  const savedCarryover = parseCreativeCarryoverContract(seed.creativeCarryoverContract);
+  const seedCarryover = savedCarryover?.adopted === true
+    && matchesCreativeCarryoverSource(savedCarryover, carryoverMode, carryoverSourceId)
+    ? savedCarryover : undefined;
+  const parsedSeedCloseness = creativeCarryoverClosenessModeSchema.safeParse(seed.referenceClosenessMode);
+  const seedClosenessMode = parsedSeedCloseness.success ? parsedSeedCloseness.data : undefined;
+  const seedClosenessMatchesRequest = Boolean(referenceSourceId)
+    && seed.referenceBookAnalysisId === referenceSourceId;
+  const creativeCarryoverContract = hasExplicitCarryover
+    ? input.creativeCarryoverContract
+    : seedCarryover;
+  const referenceClosenessMode = input.referenceClosenessMode
+    ?? (creativeCarryoverContract?.mode === "adaptation"
+      ? resolveCreativeCarryoverCloseness(creativeCarryoverContract)
+      : !hasExplicitCarryover && seedClosenessMatchesRequest ? seedClosenessMode : undefined);
   const normalized: DirectorConfirmRequest = {
     ...input,
+    ...(writingMode === "original" || writingMode === "continuation" ? { writingMode } : {}),
+    ...(continuationBookAnalysisId !== undefined ? { continuationBookAnalysisId } : {}),
+    ...(referenceBookAnalysisId !== undefined ? { referenceBookAnalysisId } : {}),
+    ...(hasExplicitCarryover || creativeCarryoverContract ? { creativeCarryoverContract } : {}),
+    ...(referenceClosenessMode ? { referenceClosenessMode } : {}),
     ...(issuePolicy ? {
       issuePolicy, issueGovernanceVersion: 1,
-      issuePolicySource: input.issuePolicySource ?? (seed.issuePolicySource === "global" ? "global" : "novel"),
+      issuePolicySource: input.issuePolicySource
+        ?? (input.issuePolicy ? "novel" : seed.issuePolicySource === "global" ? "global" : "novel"),
     } : {}),
     candidate,
     writingLanguage: normalizeWritingLanguage(input.writingLanguage ?? seed.writingLanguage ?? basicForm.writingLanguage),

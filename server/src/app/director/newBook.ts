@@ -3,12 +3,14 @@ import {
   CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION,
   matchesCreativeCarryoverSource,
   parseAdoptedAdaptationCarryoverContract,
+  requireAdoptedCreativeCarryoverContract,
   resolveCreativeCarryoverCloseness,
   serializeCreativeCarryoverContract,
   type CreativeCarryoverContract,
 } from "@ai-novel/shared/types/creativeCarryoverContract";
 import { serializeBookGoal } from "@ai-novel/shared/types/director/bookGoal";
 import type { Novel } from "@prisma/client";
+import type { WritingPlatform } from "@ai-novel/shared/types/writingPlatform";
 import {prisma} from "../../db/prisma";
 import {NovelCoreService} from "../../services/novel/NovelCoreService";
 import {getLLMSelectionSettings} from "../../services/settings/LLMSelectionSettingsService";
@@ -20,6 +22,9 @@ import {artifactContentHash} from "../../modules/director";
 import {normalizeDirectorTargetChapterCount} from "../../services/novel/director/runtime/novelDirectorHelpers";
 import {novelReferenceService} from "../../services/novel/NovelReferenceService";
 import { referenceStyleBindingService } from "../../services/novel/director/reference";
+import { writingPlatformRecommendationPrompt } from "../../prompting/prompts/novel/writingPlatformRecommendation.prompts";
+import { runStructuredPrompt } from "../../prompting/core/promptRunner";
+import { writingPlatformProfileService } from "../../modules/novel/writing-platform";
 
 export function shouldRefreshOpeningBookGoal(input: {
   isOriginalOpening: boolean;
@@ -83,6 +88,33 @@ export async function launchNewDirectorBook(
   const isOriginalOpening = source === "original_opening"
     && input.writingMode !== "continuation" && existing?.writingMode !== "continuation";
   await assertOpeningOwner?.();
+  let writingPlatformPreference = input.writingPlatformPreference;
+  if (isOriginalOpening && !existing?.writingPlatformSnapshotJson) {
+    if (existing?.writingPlatform) {
+      writingPlatformPreference = existing.writingPlatform as WritingPlatform;
+    } else if (writingPlatformPreference === "ai_recommend") {
+      writingPlatformPreference = input.candidate.recommendedWritingPlatform
+        ?? (await runStructuredPrompt({
+          asset: writingPlatformRecommendationPrompt,
+          promptInput: {
+            narrativeForm: "long_novel",
+            title: input.title ?? input.candidate.workingTitle,
+            description: input.description ?? input.candidate.logline,
+            targetAudience: input.targetAudience,
+            bookSellingPoint: input.bookSellingPoint,
+            styleTone: input.styleTone,
+            originalIdea: input.idea,
+          },
+          options: {
+            taskId: sourceTaskId,
+            entrypoint: "auto_director",
+            stage: "writing_platform_recommend",
+            writingLanguage: input.writingLanguage,
+            temperature: 0.25,
+          },
+        })).output.platform;
+    }
+  }
   if (existing && isOriginalOpening && existing.creativeCarryoverContractJson === null && requestedCarryover
     && existing.referenceBookAnalysisId === input.referenceBookAnalysisId
     && matchesCreativeCarryoverSource(requestedCarryover, "adaptation", existing.referenceBookAnalysisId, input.referenceClosenessMode)) {
@@ -91,6 +123,20 @@ export async function launchNewDirectorBook(
   const adoptedCarryover = existing && isOriginalOpening
     ? parseAdoptedAdaptationCarryoverContract(existing.creativeCarryoverContractJson)
     : requestedCarryover;
+  const carryoverMode = existing && isOriginalOpening
+    ? existing.referenceBookAnalysisId ? "adaptation" as const : ""
+    : input.writingMode === "continuation" && input.continuationBookAnalysisId
+    ? "continuation" as const
+    : input.referenceBookAnalysisId ? "adaptation" as const : "";
+  const adoptedOpeningCarryover = source === "original_opening" && adoptedCarryover?.adopted === true
+    ? requireAdoptedCreativeCarryoverContract(
+      adoptedCarryover,
+      carryoverMode,
+      existing && isOriginalOpening ? existing.referenceBookAnalysisId
+        : carryoverMode === "continuation" ? input.continuationBookAnalysisId : input.referenceBookAnalysisId,
+      input.referenceClosenessMode,
+    )
+    : adoptedCarryover?.adopted === true ? adoptedCarryover : null;
   const serializedBookGoal = serializeBookGoal(input.bookGoal);
   if (existing && isOriginalOpening) {
     const existingRun = await prisma.directorNextRun.findFirst({ where: { novelId: existing.id }, select: { id: true } });
@@ -106,8 +152,9 @@ export async function launchNewDirectorBook(
       });
     }
   }
-  const novel = existing ?? await new NovelCoreService().createNovel({id:reservedNovelId,title:input.title ?? input.candidate.workingTitle,description:input.description ?? input.candidate.logline,
+  let novel = existing ?? await new NovelCoreService().createNovel({id:reservedNovelId,title:input.title ?? input.candidate.workingTitle,description:input.description ?? input.candidate.logline,
       openingIssuePolicy: input.issuePolicy, writingLanguage: input.writingLanguage,
+      writingPlatformPreference: isOriginalOpening ? writingPlatformPreference : undefined,
       bookSellingPoint:input.bookSellingPoint,styleTone:input.styleTone,estimatedChapterCount:chapterCount,
       defaultChapterLength:input.defaultChapterLength,projectMode:input.projectMode,writingMode:input.writingMode,
       worldId:input.worldId,genreId:input.genreId,primaryStoryModeId:input.primaryStoryModeId,secondaryStoryModeId:input.secondaryStoryModeId,
@@ -116,16 +163,39 @@ export async function launchNewDirectorBook(
       postGenerationStyleReviewEnabled:input.postGenerationStyleReviewEnabled,sourceNovelId:input.sourceNovelId,sourceKnowledgeDocumentId:input.sourceKnowledgeDocumentId,
       continuationBookAnalysisId:input.continuationBookAnalysisId,continuationBookAnalysisSections:input.continuationBookAnalysisSections,
       referenceBookAnalysisId:input.referenceBookAnalysisId,referenceBookAnalysisSections:input.referenceBookAnalysisSections,
-      creativeCarryoverContractJson:adoptedCarryover ? serializeCreativeCarryoverContract(adoptedCarryover) : null,
-      creativeCarryoverContractSchemaVersion:adoptedCarryover ? CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION : null,
+      creativeCarryoverContractJson:adoptedOpeningCarryover ? serializeCreativeCarryoverContract(adoptedOpeningCarryover) : null,
+      creativeCarryoverContractSchemaVersion:adoptedOpeningCarryover ? CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION : null,
       bookGoalJson: serializedBookGoal});
+  if (existing && isOriginalOpening && !existing.writingPlatformSnapshotJson
+    && writingPlatformPreference && writingPlatformPreference !== "ai_recommend") {
+    const platformSnapshot = await writingPlatformProfileService.snapshot(writingPlatformPreference, "long_novel");
+    const updated = await prisma.novel.updateMany({
+      where: { id: novel.id, writingPlatformSnapshotJson: existing.writingPlatformSnapshotJson ?? null,
+        writingPlatform: existing.writingPlatform ?? null },
+      data: {
+        writingPlatform: writingPlatformPreference,
+        writingPlatformProfileVersion: platformSnapshot.profileVersion,
+        writingPlatformSnapshotJson: JSON.stringify(platformSnapshot),
+      },
+    });
+    if (updated.count) {
+      novel = { ...novel, writingPlatform: writingPlatformPreference,
+        writingPlatformProfileVersion: platformSnapshot.profileVersion,
+        writingPlatformSnapshotJson: JSON.stringify(platformSnapshot) };
+    } else {
+      const current = await prisma.novel.findUnique({ where: { id: novel.id } });
+      if (!current) throw new AppError("Novel not found.", 404, { uiMessage: { key: "serviceErrors:novelNotFound" } });
+      novel = current;
+    }
+  }
   if (!existing?.directorVersion) await prisma.novel.update({where: {id: novel.id}, data: {directorVersion: "v2"}});
   await new StyleBindingService().ensureNovelDefault(novel.id, input.styleProfileId);
   const bookAnalysisId = existing ? existing.referenceBookAnalysisId : input.referenceBookAnalysisId;
   if (bookAnalysisId && !input.styleProfileId && novel.writingMode !== "continuation") {
     await referenceStyleBindingService.scheduleOrBindForNovel({
       novelId: novel.id, referenceBookAnalysisId: bookAnalysisId, writingMode: novel.writingMode,
-      closenessMode: adoptedCarryover ? resolveCreativeCarryoverCloseness(adoptedCarryover) : input.referenceClosenessMode,
+      closenessMode: adoptedOpeningCarryover
+        ? resolveCreativeCarryoverCloseness(adoptedOpeningCarryover) : input.referenceClosenessMode,
       provider, model,
     });
   }
@@ -145,14 +215,14 @@ export async function launchNewDirectorBook(
   const referenceBlock = await novelReferenceService.buildV2OpeningReferenceBlock({
     writingMode: input.writingMode,
     referenceBookAnalysisId: existing && isOriginalOpening
-      ? adoptedCarryover?.bookAnalysisId ?? existing.referenceBookAnalysisId
+      ? adoptedOpeningCarryover?.bookAnalysisId ?? existing.referenceBookAnalysisId
       : input.referenceBookAnalysisId,
     referenceBookAnalysisSections: input.referenceBookAnalysisSections,
     continuationBookAnalysisId: input.continuationBookAnalysisId,
     continuationBookAnalysisSections: input.continuationBookAnalysisSections,
-    adoptedCarryover,
-    closenessMode: existing && isOriginalOpening && adoptedCarryover
-      ? resolveCreativeCarryoverCloseness(adoptedCarryover)
+    adoptedCarryover: adoptedOpeningCarryover,
+    closenessMode: existing && isOriginalOpening && adoptedOpeningCarryover
+      ? resolveCreativeCarryoverCloseness(adoptedOpeningCarryover)
       : input.referenceClosenessMode ?? null,
   });
   const storyInput = referenceBlock ? `${baseStoryInput}\n\n${referenceBlock}` : baseStoryInput;

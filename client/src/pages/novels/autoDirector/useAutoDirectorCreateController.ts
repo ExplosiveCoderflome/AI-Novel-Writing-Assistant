@@ -515,6 +515,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
           styleProfileId: selectedStyleProfileId,
           worldSetupMode,
           marketBriefId,
+          creativeCarryoverContract: creativeCarryoverContract?.adopted ? creativeCarryoverContract : undefined,
         }),
         batchId: payload.batch.id,
         round: payload.batch.round,
