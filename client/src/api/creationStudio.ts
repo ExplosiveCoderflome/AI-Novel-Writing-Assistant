@@ -12,6 +12,10 @@ import type {
 } from "@ai-novel/shared/types/creationStudio";
 import { apiClient } from "./client";
 
+export function shortStoryReviewNeedsModelAdjustment(production: ShortStoryProjection["production"]): boolean {
+  return production.checkpointType === "step_review_required";
+}
+
 export async function interpretCreationIdea(payload: CreationStudioInterpretRequest) {
   const { data } = await apiClient.post<ApiResponse<CreationStudioTaskProjection>>(
     "/creation-studio/interpret",

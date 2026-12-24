@@ -1,3 +1,4 @@
+import { bookAnalysisRunState } from "../../../api/bookAnalysisState.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { BookAnalysisDetail } from "@ai-novel/shared/types/bookAnalysis";
@@ -72,8 +73,7 @@ export default function BookAnalysisWorkspaceToolbar(props: BookAnalysisWorkspac
   const budgetTokens = selectedAnalysis.budgetTokens ?? null;
   const usedTokens = selectedAnalysis.usedTokens ?? 0;
   const budgetExceeded = isBookAnalysisBudgetExceeded(selectedAnalysis.lastError);
-  const manualRecoveryAvailable = Boolean(selectedAnalysis.pendingManualRecovery)
-    && (selectedAnalysis.status === "queued" || selectedAnalysis.status === "running");
+  const manualRecoveryAvailable = bookAnalysisRunState(selectedAnalysis) === "paused";
   const budgetResumeAvailable =
     budgetExceeded && (selectedAnalysis.status === "failed" || selectedAnalysis.status === "cancelled");
   const canAdjustBudget = selectedAnalysis.status !== "archived";

@@ -126,7 +126,8 @@ test("work and task writing languages survive persistence and recovery", async (
     const production = new ShortStoryProductionService({ v2Enabled: () => false });
     const story = new ShortStoryStudioService();
     const novelId = confirmation.novelId;
-    const original = "A".repeat(2500);
+    // Each saved or generated English segment must contain 2,500 words.
+    const original = "A ".repeat(2500).trim();
     const segments = [1, 2].map(order => ({ order, targetWordCount: 2500, purpose: "Investigate" }));
     await prisma.shortStoryPlan.create({ data: { novelId, intentVersionId: intent.id, status: "writing", targetWordCount: 5000,
       endingPromise: "Solve it", structureJson: JSON.stringify({ title: direction.title, targetWordCount: 5000, endingPromise: "Solve it", segments }),
@@ -136,7 +137,7 @@ test("work and task writing languages survive persistence and recovery", async (
     await prisma.novel.update({ where: { id: novelId }, data: { writingLanguage: "zh-CN" } });
     let failPatch = true;
     const calls = interceptModel(t, asset => {
-      if (asset === "novel.short_story.segment.write") return { content: "B".repeat(2500), continuitySummary: "The clue is found." };
+      if (asset === "novel.short_story.segment.write") return { content: "B ".repeat(2500).trim(), continuitySummary: "The clue is found." };
       if (asset === "novel.short_story.full.audit") return { decision: "accepted", summary: "The story is complete.", issues: [] };
       if (asset === "novel.short_story.revision.impact") return { understoodGoal: "Revise the clue", affectedSegmentOrders: [2],
         changesEnding: false, changesScale: false, changesCoreIntent: false, recommendedTargetWordCount: 5000,

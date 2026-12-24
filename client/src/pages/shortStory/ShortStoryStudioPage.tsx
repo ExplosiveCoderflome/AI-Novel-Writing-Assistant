@@ -23,6 +23,7 @@ import { countShortStoryWords } from "@ai-novel/shared/types/writingLanguageDefa
 import type { ShortStoryProjection, ShortStoryRevisionImpact } from "@ai-novel/shared/types/creationStudio";
 import {
   applyShortStoryRevision,
+  shortStoryReviewNeedsModelAdjustment,
   deriveShortStoryLongForm,
   discardShortStoryRevision,
   getShortStory,
@@ -310,12 +311,12 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
                 {story.production.recoveryAction === "preview_replan" ? uiI18n.t("confirmTheNewStoryDirection", {ns: "shortStory"})
                   : story.production.recoveryAction === "preview_revision" ? uiI18n.t("reviewTheRevisionScopeAgain", {ns: "shortStory"})
                   : story.production.recoveryAction === "retry_revision" ? uiI18n.t("revisionInterrupted", {ns: "shortStory"})
-                  : story.production.checkpointType === "step_review_required" ? uiI18n.t("reviewNeedsModelAdjustment", {ns: "shortStory"})
+                  : shortStoryReviewNeedsModelAdjustment(story.production) ? uiI18n.t("reviewNeedsModelAdjustment", {ns: "shortStory"})
                   : uiI18n.t("generationInterrupted", {ns: "shortStory"})}
               </div>
               <p className="mt-1 break-words text-muted-foreground">
                 {story.production.checkpointSummary
-                  ?? (story.production.checkpointType === "step_review_required"
+                  ?? (shortStoryReviewNeedsModelAdjustment(story.production)
                     ? uiI18n.t("reviewModelBudgetGuidance", {ns: "shortStory"})
                     : (story.production.diagnostic?.message ?? story.production.error ?? uiI18n.t("continueFromTheSavedContent", {ns: "shortStory"})))}
               </p>

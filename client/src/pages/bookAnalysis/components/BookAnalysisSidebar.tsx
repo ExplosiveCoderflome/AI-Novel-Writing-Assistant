@@ -1,3 +1,4 @@
+import { bookAnalysisRunState } from "../../../api/bookAnalysisState.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import type {
@@ -135,7 +136,7 @@ export default function BookAnalysisSidebar(props: BookAnalysisSidebarProps) {
             itemSearchParams.set("mode", "diagnosis");
           }
           const isSelected = item.id === selectedAnalysisId;
-          const isPendingRecovery = Boolean(item.pendingManualRecovery) && (item.status === "queued" || item.status === "running");
+          const isPendingRecovery = bookAnalysisRunState(item) === "paused";
           const isActiveTask = !isPendingRecovery && (item.status === "queued" || item.status === "running");
           const showProgress = item.status !== "succeeded";
           const rowMeta = buildRowMeta(item);

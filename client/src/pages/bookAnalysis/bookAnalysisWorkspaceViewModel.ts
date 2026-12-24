@@ -1,3 +1,4 @@
+import { bookAnalysisRunState } from "../../api/bookAnalysisState.ts";
 import type copy from "@/i18n/locales/zh-CN/features/bookAnalysis/completion";
 import type {
   BookAnalysisDetail,
@@ -162,7 +163,7 @@ export function resolveBookAnalysisNextAction(input: {
 
   const status = input.status ?? analysis.status;
   const sections = summarizeBookAnalysisSections(analysis);
-  if ((status === "queued" || status === "running") && analysis.pendingManualRecovery) {
+  if (bookAnalysisRunState(analysis, status) === "paused") {
     return {
       tone: "warning",
       title: (display?.("recoveryTitle") ?? "拆书任务已暂停，等待继续生成"),

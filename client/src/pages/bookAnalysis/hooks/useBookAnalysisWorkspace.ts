@@ -1,3 +1,4 @@
+import { bookAnalysisRunState } from "../../../api/bookAnalysisState.ts";
 import { i18n as uiI18n } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -87,7 +88,7 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
       }),
     refetchInterval: (query) => {
       const rows = query.state.data?.data ?? [];
-      return rows.some((item) => (item.status === "queued" || item.status === "running") && !item.pendingManualRecovery) ? 4000 : false;
+      return rows.some((item) => bookAnalysisRunState(item) === "active") ? 4000 : false;
     },
   });
 
@@ -127,8 +128,7 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
     },
     refetchInterval: (query) => {
       const detail = query.state.data?.data;
-      const nextStatus = detail?.status;
-      return (nextStatus === "queued" || nextStatus === "running") && !detail?.pendingManualRecovery ? 4000 : false;
+      return detail && bookAnalysisRunState(detail) === "active" ? 4000 : false;
     },
   });
 
