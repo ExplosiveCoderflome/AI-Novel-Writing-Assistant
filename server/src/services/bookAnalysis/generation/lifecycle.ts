@@ -21,6 +21,7 @@ interface AnalysisExecutionContext {
 }
 
 const activeAnalyses = new Map<string, ActiveAnalysisExecution>();
+const claimedQueuedTokens = new Map<string, { queuedRunAtMs: number; runStartedAtMs: number }>();
 const analysisExecution = new AsyncLocalStorage<AnalysisExecutionContext>();
 
 const BOOK_ANALYSIS_HEARTBEAT_INTERVAL_MS = 20_000;
@@ -102,6 +103,22 @@ export function nextAnalysisRunStartedAt(previousLastRunAt?: Date | null): Date 
   return new Date(Math.max(nowMs, previousMs + 1));
 }
 
+export function wasRunClaimedFromQueuedToken(
+  analysisId: string,
+  queuedRunAt: Date | null | undefined,
+  currentRunAt: Date | null | undefined,
+): boolean {
+  if (!(queuedRunAt instanceof Date) || !(currentRunAt instanceof Date)) {
+    return false;
+  }
+  const entry = claimedQueuedTokens.get(analysisId);
+  return Boolean(
+    entry
+    && entry.queuedRunAtMs === queuedRunAt.getTime()
+    && entry.runStartedAtMs === currentRunAt.getTime(),
+  );
+}
+
 export async function claimAnalysisExecution(
   analysisId: string,
   expectedStatus: Exclude<BookAnalysisStatus, "running" | "archived" | "cancelled">,
@@ -132,6 +149,12 @@ export async function claimAnalysisExecution(
       lastRunAt: runStartedAt,
     },
   });
+  if (claimed.count === 1 && options.expectedLastRunAt instanceof Date) {
+    claimedQueuedTokens.set(analysisId, {
+      queuedRunAtMs: options.expectedLastRunAt.getTime(),
+      runStartedAtMs: runStartedAt.getTime(),
+    });
+  }
   return claimed.count === 1;
 }
 
@@ -471,19 +494,35 @@ export async function markFailed(analysisId: string, lastError: string): Promise
 }
 
 export async function markCancelled(analysisId: string, progress?: number): Promise<boolean> {
-  const updated = await prisma.bookAnalysis.updateMany({
-    where: buildOwnedRunWhere(analysisId, { allowCancelRequested: true, allowQueuedWithoutContext: true }),
-    data: {
-      status: "cancelled",
-      pendingManualRecovery: false,
-      ...(progress !== undefined ? { progress } : {}),
-      lastError: null,
-      heartbeatAt: null,
-      currentStage: null,
-      currentItemKey: null,
-      currentItemLabel: null,
-      cancelRequestedAt: null,
-    },
+  const ownedWhere = buildOwnedRunWhere(analysisId, { allowCancelRequested: true, allowQueuedWithoutContext: true });
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.bookAnalysis.updateMany({
+      where: ownedWhere,
+      data: {
+        status: "cancelled",
+        pendingManualRecovery: false,
+        ...(progress !== undefined ? { progress } : {}),
+        lastError: null,
+        heartbeatAt: null,
+        currentStage: null,
+        currentItemKey: null,
+        currentItemLabel: null,
+        cancelRequestedAt: null,
+      },
+    });
+    if (updated.count !== 1) {
+      return false;
+    }
+    await tx.bookAnalysisSection.updateMany({
+      where: {
+        analysisId,
+        frozen: false,
+        status: "running",
+      },
+      data: {
+        status: "idle",
+      },
+    });
+    return true;
   });
-  return updated.count === 1;
 }

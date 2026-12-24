@@ -4,6 +4,10 @@ function toTaskKey(task: AnalysisTask): string {
   return task.kind === "full" ? `${task.analysisId}:full` : `${task.analysisId}:section:${task.sectionKey}`;
 }
 
+function getTaskGenerationMs(task: AnalysisTask): number | null {
+  return task.queuedRunAt instanceof Date ? task.queuedRunAt.getTime() : null;
+}
+
 interface BookAnalysisTaskQueueOptions {
   getMaxConcurrentTasks: () => number;
   onRunTask: (task: AnalysisTask) => Promise<void>;
@@ -11,17 +15,26 @@ interface BookAnalysisTaskQueueOptions {
 
 export interface BookAnalysisTaskEnqueueOptions {
   /**
-   * Authoritative command/recovery enqueue: replaces any older queued task for the same
-   * analysis and retains one pending slot even while an older run is still unwinding in
-   * `activeTasksByAnalysisId`. Once the active run exits, the queued task runs once.
+   * Authoritative command/recovery enqueue: compares generation timestamps so a late stale
+   * enqueue can never evict a newer queued task, while newer generations replace older
+   * pending items and retain one pending slot even while an older run is still unwinding.
    */
   replaceActive?: boolean;
+}
+
+export interface BookAnalysisTaskRemoveOptions {
+  /**
+   * When set, only remove queued tasks whose `queuedRunAt` is absent or <= this timestamp,
+   * preventing a stale cancel from removing a newer user-initiated task.
+   */
+  maxQueuedRunAt?: Date | null;
 }
 
 export class BookAnalysisTaskQueue {
   private readonly taskQueue: AnalysisTask[] = [];
   private readonly queuedTaskKeys = new Set<string>();
   private readonly activeTasksByAnalysisId = new Map<string, AnalysisTask>();
+  private readonly latestGenerationByAnalysisId = new Map<string, number>();
   private activeWorkerCount = 0;
 
   constructor(private readonly options: BookAnalysisTaskQueueOptions) {}
@@ -31,15 +44,34 @@ export class BookAnalysisTaskQueue {
     const taskKey = toTaskKey(task);
 
     if (replaceActive) {
-      const existingSameTask = this.taskQueue.find((queued) => queued.analysisId === task.analysisId);
-      if (
-        existingSameTask
-        && toTaskKey(existingSameTask) === taskKey
-        && (existingSameTask.queuedRunAt?.getTime() ?? null) === (task.queuedRunAt?.getTime() ?? null)
-      ) {
+      const incomingGen = getTaskGenerationMs(task);
+      const highWater = this.latestGenerationByAnalysisId.get(task.analysisId);
+      if (incomingGen !== null && highWater !== undefined && incomingGen < highWater) {
         return;
       }
-      // A newer authoritative command/recovery supersedes any older pending queued work for this analysis.
+
+      const existingSameAnalysis = this.taskQueue.find((queued) => queued.analysisId === task.analysisId);
+      if (existingSameAnalysis) {
+        const existingGen = getTaskGenerationMs(existingSameAnalysis);
+        if (existingGen !== null) {
+          if (incomingGen === null || incomingGen < existingGen) {
+            return;
+          }
+          if (incomingGen === existingGen && toTaskKey(existingSameAnalysis) === taskKey) {
+            return;
+          }
+        } else if (incomingGen === null && toTaskKey(existingSameAnalysis) === taskKey) {
+          return;
+        }
+      }
+
+      if (incomingGen !== null) {
+        this.latestGenerationByAnalysisId.set(
+          task.analysisId,
+          highWater === undefined ? incomingGen : Math.max(highWater, incomingGen),
+        );
+      }
+
       this.removeAnalysisTasks(task.analysisId);
       this.taskQueue.push(task);
       this.queuedTaskKeys.add(taskKey);
@@ -65,8 +97,18 @@ export class BookAnalysisTaskQueue {
     this.schedule();
   }
 
-  removeAnalysisTasks(analysisId: string): void {
-    const retained = this.taskQueue.filter((task) => task.analysisId !== analysisId);
+  removeAnalysisTasks(analysisId: string, options: BookAnalysisTaskRemoveOptions = {}): void {
+    const maxMs = options.maxQueuedRunAt instanceof Date ? options.maxQueuedRunAt.getTime() : null;
+    const retained = this.taskQueue.filter((task) => {
+      if (task.analysisId !== analysisId) {
+        return true;
+      }
+      if (maxMs === null) {
+        return false;
+      }
+      const taskGen = getTaskGenerationMs(task);
+      return taskGen !== null && taskGen > maxMs;
+    });
     this.taskQueue.length = 0;
     this.taskQueue.push(...retained);
     this.rebuildQueuedTaskKeys();

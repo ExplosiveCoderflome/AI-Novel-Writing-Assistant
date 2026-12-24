@@ -3,7 +3,7 @@ import type {
   BookAnalysisSectionKey,
   BookAnalysisStatus,
 } from "@ai-novel/shared/types/bookAnalysis";
-import { abortAnalysis, nextAnalysisRunStartedAt } from "../generation/lifecycle";
+import { abortAnalysis, nextAnalysisRunStartedAt, wasRunClaimedFromQueuedToken } from "../generation/lifecycle";
 import { BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
 import { estimateBookAnalysisUsage } from "@ai-novel/shared/utils/bookAnalysisBudget";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
@@ -21,6 +21,7 @@ import {
   getBookAnalysisMaxConcurrentTasks,
 } from "../shared/bookAnalysis.config";
 import {
+  hasReadableBookAnalysisSectionContent,
   isEmptySucceededBookAnalysisSection,
   reconcileBookAnalysisResultStatus,
 } from "../shared/bookAnalysis.status";
@@ -151,6 +152,7 @@ export class BookAnalysisCommandService {
           id: analysisId,
           pendingManualRecovery: true,
           status: { in: ["queued", "running"] },
+          ...(analysis.lastRunAt !== undefined ? { lastRunAt: analysis.lastRunAt } : {}),
         },
         data: {
           status: "queued",
@@ -423,7 +425,11 @@ export class BookAnalysisCommandService {
     const queuedRunAt = nextAnalysisRunStartedAt(analysis.lastRunAt);
     await prisma.$transaction(async (tx) => {
       const queued = await tx.bookAnalysis.updateMany({
-        where: { id: analysisId, status: analysis.status },
+        where: {
+          id: analysisId,
+          status: analysis.status,
+          ...(analysis.lastRunAt !== undefined ? { lastRunAt: analysis.lastRunAt } : {}),
+        },
         data: {
           status: "queued",
           pendingManualRecovery: false,
@@ -545,64 +551,125 @@ export class BookAnalysisCommandService {
   }
 
   async cancelAnalysis(analysisId: string): Promise<BookAnalysisDetail> {
-    const analysis = await prisma.bookAnalysis.findUnique({
+    const initial = await prisma.bookAnalysis.findUnique({
       where: { id: analysisId },
       select: {
         id: true,
         status: true,
+        lastRunAt: true,
+        attemptCount: true,
       },
     });
-    if (!analysis) {
+    if (!initial) {
       throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
     }
-    if (analysis.status === "archived") {
+    if (initial.status === "archived") {
       throw new AppError("Archived book analysis cannot be cancelled.", 400, { uiMessage: { key: "serviceErrors:archivedBookAnalysisCannotBeCancelled" } });
     }
-    if (analysis.status === "succeeded" || analysis.status === "failed" || analysis.status === "cancelled") {
+    if (initial.status === "succeeded" || initial.status === "failed" || initial.status === "cancelled") {
       throw new AppError("Only queued or running analyses can be cancelled.", 400, { uiMessage: { key: "serviceErrors:onlyQueuedOrRunningAnalysesCanBeCancelled" } });
     }
 
-    if (analysis.status === "queued") {
-      this.taskQueue.removeAnalysisTasks(analysisId);
-      const cancelled = await prisma.bookAnalysis.updateMany({
-        where: { id: analysisId, status: "queued" },
-        data: {
-          status: "cancelled",
-          pendingManualRecovery: false,
-          lastError: null,
-          heartbeatAt: null,
-          currentStage: null,
-          currentItemKey: null,
-          currentItemLabel: null,
-          cancelRequestedAt: null,
-        },
-      });
-      if (cancelled.count !== 1) {
-        const latest = await prisma.bookAnalysis.findUnique({
-          where: { id: analysisId },
-          select: { status: true },
-        });
-        if (latest?.status === "running") {
-          await prisma.bookAnalysis.updateMany({
-            where: { id: analysisId, status: "running" },
+    let target = initial;
+    let settled = false;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      if (target.status === "queued") {
+        const cancelledCount = await prisma.$transaction(async (tx) => {
+          const updated = await tx.bookAnalysis.updateMany({
+            where: {
+              id: analysisId,
+              status: "queued",
+              ...(target.lastRunAt !== undefined ? { lastRunAt: target.lastRunAt } : {}),
+            },
             data: {
-              cancelRequestedAt: new Date(),
-              heartbeatAt: new Date(),
+              status: "cancelled",
+              pendingManualRecovery: false,
+              lastError: null,
+              heartbeatAt: null,
+              currentStage: null,
+              currentItemKey: null,
+              currentItemLabel: null,
+              cancelRequestedAt: null,
             },
           });
+          if (updated.count === 1) {
+            await tx.bookAnalysisSection.updateMany({
+              where: {
+                analysisId,
+                frozen: false,
+                status: "running",
+              },
+              data: {
+                status: "idle",
+              },
+            });
+          }
+          return updated.count;
+        });
+        if (cancelledCount === 1) {
+          this.taskQueue.removeAnalysisTasks(analysisId, { maxQueuedRunAt: target.lastRunAt });
+          abortAnalysis(analysisId, "cancelled");
+          settled = true;
+          break;
+        }
+      } else if (target.status === "running") {
+        const updated = await prisma.bookAnalysis.updateMany({
+          where: {
+            id: analysisId,
+            status: "running",
+            ...(target.lastRunAt !== undefined ? { lastRunAt: target.lastRunAt } : {}),
+          },
+          data: {
+            cancelRequestedAt: new Date(),
+            heartbeatAt: new Date(),
+          },
+        });
+        if (updated.count === 1) {
+          abortAnalysis(analysisId, "cancelled");
+          settled = true;
+          break;
         }
       }
-    } else {
-      await prisma.bookAnalysis.updateMany({
-        where: { id: analysisId, status: "running" },
-        data: {
-          cancelRequestedAt: new Date(),
-          heartbeatAt: new Date(),
+
+      const fresh = await prisma.bookAnalysis.findUnique({
+        where: { id: analysisId },
+        select: {
+          id: true,
+          status: true,
+          lastRunAt: true,
+          attemptCount: true,
         },
       });
+      if (!fresh) {
+        throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
+      }
+      if (fresh.status === "archived") {
+        throw new AppError("Archived book analysis cannot be cancelled.", 400, { uiMessage: { key: "serviceErrors:archivedBookAnalysisCannotBeCancelled" } });
+      }
+      if (fresh.status === "cancelled") {
+        settled = true;
+        break;
+      }
+      if (fresh.status !== "queued" && fresh.status !== "running") {
+        throw new AppError("Only queued or running analyses can be cancelled.", 400, { uiMessage: { key: "serviceErrors:onlyQueuedOrRunningAnalysesCanBeCancelled" } });
+      }
+
+      const sameGeneration = (fresh.lastRunAt?.getTime() ?? null) === (target.lastRunAt?.getTime() ?? null);
+      const isTimeoutTakeoverOfSameRun = fresh.attemptCount > initial.attemptCount;
+      const isClaimedFromTargetQueue = target.status === "queued"
+        && fresh.status === "running"
+        && wasRunClaimedFromQueuedToken(analysisId, target.lastRunAt, fresh.lastRunAt);
+
+      if (!sameGeneration && !isTimeoutTakeoverOfSameRun && !isClaimedFromTargetQueue) {
+        throw new AppError("分析状态已变化。请刷新后查看当前进度。", 409, { uiMessage: { key: "serviceErrors:analysisStatusChangedRefreshToSeeProgress" } });
+      }
+
+      target = fresh;
     }
 
-    abortAnalysis(analysisId, "cancelled");
+    if (!settled) {
+      throw new AppError("分析状态已变化。请刷新后查看当前进度。", 409, { uiMessage: { key: "serviceErrors:analysisStatusChangedRefreshToSeeProgress" } });
+    }
 
     const detail = await this.queryService.getAnalysisById(analysisId);
     if (!detail) {
@@ -659,7 +726,11 @@ export class BookAnalysisCommandService {
     const queuedRunAt = nextAnalysisRunStartedAt(analysis.lastRunAt);
     await prisma.$transaction(async (tx) => {
       const queued = await tx.bookAnalysis.updateMany({
-        where: { id: analysisId, status: analysis.status },
+        where: {
+          id: analysisId,
+          status: analysis.status,
+          ...(analysis.lastRunAt !== undefined ? { lastRunAt: analysis.lastRunAt } : {}),
+        },
         data: {
           status: "queued",
           pendingManualRecovery: false,
@@ -742,6 +813,7 @@ export class BookAnalysisCommandService {
           id: analysisId,
           status: section.analysis.status,
           pendingManualRecovery: false,
+          ...(section.analysis.lastRunAt !== undefined ? { lastRunAt: section.analysis.lastRunAt } : {}),
         },
         data: {
           status: "queued",
@@ -753,6 +825,7 @@ export class BookAnalysisCommandService {
           currentItemLabel: section.title,
           cancelRequestedAt: null,
           lastRunAt: queuedRunAt,
+          attemptCount: 0,
         },
       });
       if (queued.count !== 1) {
@@ -832,16 +905,18 @@ export class BookAnalysisCommandService {
         aiContent: section.aiContent,
       });
       const effectiveEditedContent = input.editedContent !== undefined ? editedContent : section.editedContent;
-      const hasReadableContent = !isEmptySucceededBookAnalysisSection({
-        status: "succeeded",
-        frozen: false,
+      const hasReadableContent = hasReadableBookAnalysisSectionContent({
         aiContent: section.aiContent,
         editedContent: effectiveEditedContent,
         structuredDataJson: section.structuredDataJson,
       });
-      const shouldSettleRunningStatus = section.status === "running" && (
+      const shouldSettleSectionStatus = (
+        section.status === "running"
+        && (input.frozen === true || (input.frozen === false && section.analysis.status !== "running"))
+      ) || (
         input.frozen === true
-        || (input.frozen === false && section.analysis.status !== "running")
+        && section.status === "idle"
+        && hasReadableContent
       );
       await tx.bookAnalysisSection.update({
         where,
@@ -852,7 +927,7 @@ export class BookAnalysisCommandService {
             ? { focusInstruction: normalizeOptionalInstruction(input.focusInstruction) }
             : {}),
           ...(input.frozen !== undefined ? { frozen: input.frozen } : {}),
-          ...(shouldSettleRunningStatus ? { status: hasReadableContent ? "succeeded" : "idle" } : {}),
+          ...(shouldSettleSectionStatus ? { status: hasReadableContent ? "succeeded" : "idle" } : {}),
         },
       });
       if (sectionKey === "overview" && input.editedContent !== undefined) {

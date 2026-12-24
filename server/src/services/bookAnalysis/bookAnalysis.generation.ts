@@ -3,7 +3,10 @@ import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
 import { BookAnalysisBudgetExceededError, BookAnalysisBudgetGuard } from "./caching/bookAnalysis.budget";
 import { BookAnalysisSourceCacheService } from "./caching/bookAnalysis.cache";
-import { isEmptySucceededBookAnalysisSection } from "./shared/bookAnalysis.status";
+import {
+  computeBookAnalysisCompletionState,
+  isEmptySucceededBookAnalysisSection,
+} from "./shared/bookAnalysis.status";
 import { getBookAnalysisSectionConcurrency } from "./shared/bookAnalysis.config";
 import { encodeSingleSectionScope, parseSingleSectionScope } from "./shared/bookAnalysis.taskScope";
 import { runWithConcurrency } from "./infrastructure/bookAnalysis.concurrent";
@@ -40,7 +43,6 @@ import {
   isAnalysisExecutionSuperseded,
   markCancelled,
   markFailed,
-  markSucceeded,
   nextAnalysisRunStartedAt,
   reconcileUnownedFinalize,
   updateAnalysisProgress,
@@ -73,52 +75,6 @@ function assertReadableSectionResult(result: SectionGenerationResult): void {
   if (!result.markdown.trim()) {
     throw new Error("AI 未返回可展示的拆书正文，请检查模型配置后重试。");
   }
-}
-
-function computeSingleSectionCompletionState(
-  sectionStatuses: Array<{
-    sectionKey: string;
-    status: string;
-    frozen: boolean;
-    editedContent: string | null;
-    aiContent: string | null;
-    structuredDataJson: string | null;
-  }>,
-  previousStatus?: BookAnalysisStatus,
-): {
-  status: Exclude<BookAnalysisStatus, "queued" | "running" | "archived">;
-  progress: number;
-  lastError: string | null;
-} {
-  const activeSectionStatuses = sectionStatuses.filter((item) => !item.frozen);
-  const hasFailedActiveSection = activeSectionStatuses.some((item) => item.status === "failed");
-  const completedActiveSections = activeSectionStatuses.filter(
-    (item) => item.status === "succeeded" && !isEmptySucceededBookAnalysisSection(item),
-  );
-  const allActiveComplete = activeSectionStatuses.length > 0
-    && completedActiveSections.length === activeSectionStatuses.length;
-
-  const status: Exclude<BookAnalysisStatus, "queued" | "running" | "archived"> = allActiveComplete
-    ? "succeeded"
-    : hasFailedActiveSection
-      ? "failed"
-      : previousStatus === "cancelled" || previousStatus === "draft"
-        ? previousStatus
-        : "failed";
-  const progress = allActiveComplete
-    ? 1
-    : activeSectionStatuses.length > 0
-      ? Number((completedActiveSections.length / activeSectionStatuses.length).toFixed(4))
-      : 0;
-  const lastError = allActiveComplete
-    ? null
-    : hasFailedActiveSection
-      ? "部分小节生成失败，请重试失败小节或补跑未完成小节。"
-      : status === "cancelled" || status === "draft"
-        ? null
-        : "仍有未完成小节，可点击补跑未完成小节继续生成。";
-
-  return { status, progress, lastError };
 }
 
 export class BookAnalysisGenerationService {
@@ -183,7 +139,13 @@ export class BookAnalysisGenerationService {
 
     if (activeSections.length === 0) {
       await withAnalysisHeartbeat(analysisId, async () => {
-        const finalized = await markSucceeded(analysisId, analysis.summary);
+        const completion = computeBookAnalysisCompletionState(analysis.sections);
+        const finalized = await finalizeAnalysisStatus(analysisId, {
+          status: completion.status,
+          progress: completion.progress,
+          ...(completion.status === "succeeded" ? { summary: analysis.summary } : {}),
+          lastError: completion.lastError,
+        });
         if (!finalized) {
           await reconcileUnownedFinalize(analysisId);
         }
@@ -490,7 +452,7 @@ export class BookAnalysisGenerationService {
       }
       await withAnalysisHeartbeat(analysisId, async () => {
         const overview = analysis.sections.find((item) => item.sectionKey === "overview");
-        const completion = computeSingleSectionCompletionState(analysis.sections, effectivePreviousStatus);
+        const completion = computeBookAnalysisCompletionState(analysis.sections, effectivePreviousStatus);
         const finalized = await finalizeAnalysisStatus(analysisId, {
           status: completion.status,
           progress: completion.progress,
@@ -608,7 +570,7 @@ export class BookAnalysisGenerationService {
           },
         });
         const overview = sectionStatuses.find((item) => item.sectionKey === "overview");
-        const completion = computeSingleSectionCompletionState(sectionStatuses, effectivePreviousStatus);
+        const completion = computeBookAnalysisCompletionState(sectionStatuses, effectivePreviousStatus);
 
         await ensureNotCancelled(analysisId);
         const finalized = await finalizeAnalysisStatus(analysisId, {

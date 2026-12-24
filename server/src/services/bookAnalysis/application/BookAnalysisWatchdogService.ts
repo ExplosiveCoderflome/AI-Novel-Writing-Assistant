@@ -1,9 +1,16 @@
 import { prisma } from "../../../db/prisma";
 import { abortAnalysis, nextAnalysisRunStartedAt } from "../generation/lifecycle";
-import { isEmptySucceededBookAnalysisSection } from "../shared/bookAnalysis.status";
+import {
+  computeBookAnalysisCompletionState,
+  isEmptySucceededBookAnalysisSection,
+} from "../shared/bookAnalysis.status";
 import { parseSingleSectionScope } from "../shared/bookAnalysis.taskScope";
 import type { AnalysisTask } from "../shared/bookAnalysis.types";
-import { isMissingTableError } from "../shared/bookAnalysis.utils";
+import {
+  buildAnalysisSummaryFromContent,
+  getEffectiveContent,
+  isMissingTableError,
+} from "../shared/bookAnalysis.utils";
 
 const BOOK_ANALYSIS_WATCHDOG_INTERVAL_MS = 15_000;
 const BOOK_ANALYSIS_STALE_TIMEOUT_MS = 120_000;
@@ -376,7 +383,55 @@ export class BookAnalysisWatchdogService {
         continue;
       }
 
-      const failed = await prisma.$transaction(async (tx) => {
+      const settled = await prisma.$transaction(async (tx) => {
+        if (sectionScope) {
+          const sections = await tx.bookAnalysisSection.findMany({
+            where: { analysisId: row.id },
+            select: {
+              sectionKey: true,
+              status: true,
+              frozen: true,
+              aiContent: true,
+              editedContent: true,
+              structuredDataJson: true,
+            },
+          });
+          const targetSection = sections.find((item) => item.sectionKey === sectionScope.sectionKey);
+          const alreadyFinalizable = Boolean(
+            targetSection
+            && (
+              targetSection.frozen
+              || (targetSection.status === "succeeded" && !isEmptySucceededBookAnalysisSection(targetSection))
+            ),
+          );
+          if (alreadyFinalizable) {
+            const completion = computeBookAnalysisCompletionState(sections, sectionScope.previousStatus);
+            const overview = sections.find((item) => item.sectionKey === "overview");
+            const finalized = await tx.bookAnalysis.updateMany({
+              where: {
+                id: row.id,
+                ...staleWhere,
+                attemptCount: row.attemptCount,
+                ...(row.lastRunAt !== undefined ? { lastRunAt: row.lastRunAt } : {}),
+              },
+              data: {
+                status: completion.status,
+                progress: completion.progress,
+                ...(sectionScope.sectionKey === "overview" && overview && !overview.frozen
+                  ? { summary: buildAnalysisSummaryFromContent(getEffectiveContent(overview)) }
+                  : {}),
+                lastError: completion.lastError,
+                heartbeatAt: null,
+                currentStage: null,
+                currentItemKey: null,
+                currentItemLabel: null,
+                cancelRequestedAt: null,
+              },
+            });
+            return finalized.count === 1;
+          }
+        }
+
         const updated = await tx.bookAnalysis.updateMany({
           where: {
             id: row.id,
@@ -409,7 +464,7 @@ export class BookAnalysisWatchdogService {
         });
         return true;
       });
-      if (failed) {
+      if (settled) {
         abortAnalysis(row.id, "superseded");
       }
     }
