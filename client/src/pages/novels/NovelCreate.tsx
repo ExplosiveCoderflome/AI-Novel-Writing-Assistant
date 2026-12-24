@@ -18,8 +18,9 @@ import NovelCreateResourceRecommendationCard from "./components/NovelCreateResou
 import { BookFramingQuickFillButton } from "./components/basicInfoForm/BookFramingQuickFillButton";
 import NovelCreateTitleQuickFill from "./components/titleWorkshop/NovelCreateTitleQuickFill";
 import { useNovelContinuationSources } from "./hooks/useNovelContinuationSources";
+import { useLLMStore } from "@/store/llmStore";
 import {
-  buildNovelCreatePayload,
+  buildManualNovelCreatePayload,
   createDefaultNovelBasicFormState,
   patchNovelBasicForm,
 } from "./novelBasicInfo.shared";
@@ -28,6 +29,7 @@ export default function NovelCreate() {
   const { t } = useTranslation("novelSetup");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const llmSelection = useLLMStore();
   const [searchParams, setSearchParams] = useSearchParams();
   const [basicForm, setBasicForm] = useState(() => createDefaultNovelBasicFormState(searchParams.get("workflowTaskId") ? undefined : normalizeWritingLanguage(getLocale())));
 
@@ -157,7 +159,7 @@ export default function NovelCreate() {
         workflowTaskId: taskId, lane: "manual_create", title: basicForm.title, seedPayload: {basicForm},
       }, "inline");
       if (!task.data?.id) throw createUiMessageError({ key: "novelSetup:presentation.taskSaveFailed" });
-      return createNovel({...buildNovelCreatePayload(basicForm), manualWorkflowTaskId: task.data.id}, "inline");
+      return createNovel(buildManualNovelCreatePayload(basicForm, task.data.id, llmSelection), "inline");
     },
     onSuccess: async (response) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.novels.all });

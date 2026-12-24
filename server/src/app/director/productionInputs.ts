@@ -67,7 +67,10 @@ export async function bookContractInput(context: StepContext, macroService: Stor
   return {idea: input.storyInput, targetChapterCount: input.estimatedChapterCount, storyMacroPlan: macro,
     ...(bookGoal ? { bookGoal } : {}), writingLanguage,
     context: {title: novel.title, description: novel.description ?? undefined, targetAudience: novel.targetAudience ?? undefined,
-      bookSellingPoint: novel.bookSellingPoint ?? undefined, genreId: novel.genreId ?? undefined, estimatedChapterCount: input.estimatedChapterCount},
+      bookSellingPoint: novel.bookSellingPoint ?? undefined, genreId: novel.genreId ?? undefined,
+      writingMode: novel.writingMode === "continuation" ? "continuation" : "original",
+      projectMode: novel.projectMode ?? undefined, aiFreedom: novel.aiFreedom ?? undefined,
+      estimatedChapterCount: input.estimatedChapterCount},
     // Only project already-structured story output. No legacy task seed or invented creative judgment.
     // The full story input is already the idea seed; repeating it here crowds the whole-book roadmap out of the budget.
     // Never substitute `ending_flavor` (ending tone/resonance) for a concrete `endingDirection`; `whole_book_direction` carries `ending_flavor` separately.

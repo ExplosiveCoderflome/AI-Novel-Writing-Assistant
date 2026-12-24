@@ -3,6 +3,7 @@ import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis
 import { BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS } from "@ai-novel/shared/types/bookAnalysis";
 import { getManualBookAnalysisContent } from "@ai-novel/shared/utils/bookAnalysisContent";
 import { prisma } from "../../db/prisma";
+import { AppError } from "../../middleware/errorHandler";
 import { novelContinuationRewritePrompt } from "../../prompting/prompts/novel/continuation.prompts";
 
 const CONTINUATION_SIMILARITY_THRESHOLD = 0.3;
@@ -311,7 +312,7 @@ export class NovelContinuationService {
 
     if (writingMode === "original") {
       if (sourceNovelId || sourceKnowledgeDocumentId || continuationBookAnalysisId) {
-        throw new Error("Original mode cannot set continuation sources.");
+        throw new AppError("原创模式不能设置续写来源。", 400, { uiMessage: { key: "serviceErrors:continuationOriginalHasSource" } });
       }
       return;
     }
@@ -319,22 +320,22 @@ export class NovelContinuationService {
     const hasNovelSource = Boolean(sourceNovelId);
     const hasKnowledgeSource = Boolean(sourceKnowledgeDocumentId);
     if (!hasNovelSource && !hasKnowledgeSource) {
-      throw new Error("Continuation mode requires one source (novel or knowledge document).");
+      throw new AppError("续写模式需要选择一本前作或一份知识库文档作为来源。", 400, { uiMessage: { key: "serviceErrors:continuationSourceRequired" } });
     }
     if (hasNovelSource && hasKnowledgeSource) {
-      throw new Error("Continuation mode supports only one source at a time.");
+      throw new AppError("续写模式一次只能选择一个来源。", 400, { uiMessage: { key: "serviceErrors:continuationSingleSource" } });
     }
 
     if (hasNovelSource && sourceNovelId) {
       if (novelId && sourceNovelId === novelId) {
-        throw new Error("Source novel cannot be the same as current novel.");
+        throw new AppError("续写来源不能是当前作品。", 400, { uiMessage: { key: "serviceErrors:continuationSelfSource" } });
       }
       const sourceNovel = await prisma.novel.findUnique({
         where: { id: sourceNovelId },
         select: { id: true },
       });
       if (!sourceNovel) {
-        throw new Error("Source novel not found.");
+        throw new AppError("续写来源作品不存在。", 404, { uiMessage: { key: "serviceErrors:continuationNovelMissing" } });
       }
     }
 
@@ -344,10 +345,10 @@ export class NovelContinuationService {
         select: { id: true, status: true, activeVersionId: true },
       });
       if (!sourceKnowledge || sourceKnowledge.status === "archived") {
-        throw new Error("Source knowledge document not found or archived.");
+        throw new AppError("续写来源知识库不存在或已归档。", 404, { uiMessage: { key: "serviceErrors:continuationDocumentMissing" } });
       }
       if (!sourceKnowledge.activeVersionId) {
-        throw new Error("Source knowledge document has no active version.");
+        throw new AppError("续写来源知识库没有可用版本。", 409, { uiMessage: { key: "serviceErrors:continuationDocumentNoVersion" } });
       }
     }
 
@@ -377,13 +378,13 @@ export class NovelContinuationService {
         select: { id: true },
       });
       if (!analysis) {
-        throw new Error("Selected continuation analysis is not available for the source knowledge document.");
+        throw new AppError("所选拆书分析不属于当前续写来源或尚未完成。", 409, { uiMessage: { key: "serviceErrors:continuationDocumentAnalysisUnavailable" } });
       }
       return;
     }
 
     if (!sourceNovelId) {
-      throw new Error("Select continuation source before binding continuation analysis.");
+      throw new AppError("请先选择续写来源，再绑定拆书分析。", 400, { uiMessage: { key: "serviceErrors:continuationSelectSourceFirst" } });
     }
 
     const bindings = await prisma.knowledgeBinding.findMany({
@@ -395,7 +396,7 @@ export class NovelContinuationService {
     });
     const documentIds = [...new Set(bindings.map((item) => item.documentId))];
     if (documentIds.length === 0) {
-      throw new Error("Source novel has no bound knowledge documents.");
+      throw new AppError("前作尚未绑定知识库文档，无法使用该拆书分析。", 409, { uiMessage: { key: "serviceErrors:continuationNovelNoDocuments" } });
     }
     const analysis = await prisma.bookAnalysis.findFirst({
       where: {
@@ -406,7 +407,7 @@ export class NovelContinuationService {
       select: { id: true },
     });
     if (!analysis) {
-      throw new Error("Selected continuation analysis is not available for the source novel.");
+      throw new AppError("所选拆书分析不属于当前前作或尚未完成。", 409, { uiMessage: { key: "serviceErrors:continuationNovelAnalysisUnavailable" } });
     }
   }
 
@@ -637,6 +638,12 @@ ${summaryBlock || "暂无"}`;
       return this.buildKnowledgeSourcePack(novel.sourceKnowledgeDocumentId);
     }
     return disabledPack();
+  }
+
+  /** Bounded source facts for planning. Original books produce no additional context. */
+  async buildPlanningContext(novelId: string): Promise<string> {
+    const pack = await this.buildChapterContextPack(novelId);
+    return pack.enabled ? `${pack.systemRule}\n续写来源：\n${pack.humanBlock.slice(0, 2400)}` : "";
   }
 
   async rewriteIfTooSimilar(

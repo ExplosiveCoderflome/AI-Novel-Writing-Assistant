@@ -19,6 +19,7 @@ export function buildNovelCreatePayload(basicForm: NovelBasicFormState) {
     worldId: basicForm.worldId || undefined,
     writingLanguage: basicForm.writingLanguage,
     writingMode: basicForm.writingMode,
+    writingPlatformPreference: basicForm.writingPlatformPreference,
     projectMode: basicForm.projectMode,
     narrativePov: basicForm.narrativePov,
     pacePreference: basicForm.pacePreference,
@@ -126,3 +127,19 @@ export function buildNovelUpdatePayload(basicForm: NovelBasicFormState) {
 }
 
 export { formatCommercialTagsInput };
+
+/** Build the manual creation request while keeping model selection out of the saved form. */
+export function buildManualNovelCreatePayload(
+  basicForm: NovelBasicFormState,
+  manualWorkflowTaskId: string,
+  selection: { provider?: string; model?: string; temperature?: number },
+) {
+  return {
+    ...buildNovelCreatePayload(basicForm),
+    manualWorkflowTaskId,
+    provider: selection.provider?.trim() || undefined,
+    model: selection.model?.trim() || undefined,
+    temperature: selection.temperature,
+    entrypoint: "novel_create",
+  };
+}

@@ -6,7 +6,7 @@ import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { NovelExportFormat, NovelExportScope } from "@ai-novel/shared/types/novelExport";
 import type { TitleFactorySuggestion } from "@ai-novel/shared/types/title";
 import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/novelResourceRecommendation";
-import type { WritingPlatform, WritingPlatformRecommendation } from "@ai-novel/shared/types/writingPlatform";
+import type { WritingPlatform, WritingPlatformPreference, WritingPlatformRecommendation } from "@ai-novel/shared/types/writingPlatform";
 import type {
   AIFreedom,
   WritingLanguage,
@@ -81,6 +81,11 @@ export async function createNovel(payload: {
   worldId?: string;
   writingLanguage?: WritingLanguage;
   writingMode?: "original" | "continuation";
+  writingPlatformPreference?: WritingPlatformPreference;
+  provider?: LLMProvider;
+  model?: string;
+  temperature?: number;
+  entrypoint?: string;
   projectMode?: ProjectMode;
   creationExperience?: CreationExperience;
   narrativePov?: NarrativePov;

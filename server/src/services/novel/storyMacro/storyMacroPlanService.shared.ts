@@ -26,6 +26,9 @@ export interface StoryMacroNovelContext {
   narrativePov: string | null;
   pacePreference: string | null;
   emotionIntensity: string | null;
+  projectMode?: string | null;
+  aiFreedom?: string | null;
+  writingMode?: string | null;
   estimatedChapterCount: number | null;
   writingLanguage?: WritingLanguage;
   bookGoal?: BookGoal | null;
@@ -34,12 +37,14 @@ export interface StoryMacroNovelContext {
   secondaryStoryMode: NovelStoryMode | null;
 }
 
-export function formatProjectContext(novel: StoryMacroNovelContext, worldSliceContext = ""): string {
+export function formatProjectContext(novel: StoryMacroNovelContext, worldSliceContext = "", continuationContext = ""): string {
   const bookFramingSummary = buildBookFramingSummary(novel);
   const storyModeBlock = buildStoryModePromptBlock({
     primary: novel.primaryStoryMode,
     secondary: novel.secondaryStoryMode,
   });
+  const projectModeLabel = ({ ai_led: "AI 主导", co_pilot: "人机协作", draft_mode: "草稿优先", auto_pipeline: "自动流水线" } as Record<string, string>)[novel.projectMode ?? ""];
+  const aiFreedomLabel = ({ low: "低", medium: "中", high: "高" } as Record<string, string>)[novel.aiFreedom ?? ""];
 
   return [
     novel.title ? `项目标题：${novel.title}` : "",
@@ -50,6 +55,9 @@ export function formatProjectContext(novel: StoryMacroNovelContext, worldSliceCo
     novel.narrativePov ? `叙事人称：${novel.narrativePov}` : "",
     novel.pacePreference ? `节奏偏好：${novel.pacePreference}` : "",
     novel.emotionIntensity ? `情绪强度：${novel.emotionIntensity}` : "",
+    projectModeLabel ? `项目模式：${projectModeLabel}` : "",
+    aiFreedomLabel ? `AI 自由度：${aiFreedomLabel}` : "",
+    continuationContext.trim(),
     novel.estimatedChapterCount ? `预计章节数：${novel.estimatedChapterCount}` : "",
     worldSliceContext.trim(),
   ].filter(Boolean).join("\n");

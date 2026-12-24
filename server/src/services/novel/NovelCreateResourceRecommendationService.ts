@@ -14,6 +14,7 @@ import type {
   PowerSystemPreference,
 } from "@ai-novel/shared/types/novelResourceRecommendation";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
+import { AppError } from "../../middleware/errorHandler";
 import { novelCreateResourceRecommendationPrompt } from "../../prompting/prompts/novel/resourceRecommendation.prompts";
 import { ensureSystemResourceStarterData } from "../bootstrap/SystemResourceBootstrapService";
 import { GenreService, type GenreTreeNode } from "../genre/GenreService";
@@ -224,7 +225,7 @@ export class NovelCreateResourceRecommendationService {
     const allGenres = flattenGenreOptions(genreTree);
     const allStoryModes = flattenStoryModeOptions(storyModeTree);
     if (allGenres.length === 0 || allStoryModes.length === 0) {
-      throw new Error("系统内置资源尚未就绪，暂时无法推荐题材基底和推进模式。");
+      throw new AppError("系统内置资源尚未就绪，暂时无法推荐题材基底和推进模式。", 503, { uiMessage: { key: "serviceErrors:novelResourcesNotReady" } });
     }
     const targetLanguage = normalizeWritingLanguage(writingLanguage);
     const filteredGenres = flattenGenreOptions(filterAssetTreeByLanguage(genreTree, targetLanguage, "genre"));
@@ -282,7 +283,7 @@ export class NovelCreateResourceRecommendationService {
       : null;
 
     if (!genre || !primaryStoryMode) {
-      throw new Error("AI 已返回推荐结果，但无法在当前资源库中找到对应项。");
+      throw new AppError("AI 已返回推荐结果，但无法在当前资源库中找到对应项。", 422, { uiMessage: { key: "serviceErrors:novelRecommendationUnavailable" } });
     }
 
     return {
@@ -343,16 +344,16 @@ export class NovelCreateResourceRecommendationService {
       : null;
 
     if (input.genreId?.trim() && !selectedGenre) {
-      throw new Error("当前选择的题材基底已不可用，请重新选择或让 AI 推荐。");
+      throw new AppError("当前选择的题材基底已不可用，请重新选择或让 AI 推荐。", 409, { uiMessage: { key: "serviceErrors:novelGenreUnavailable" } });
     }
     if (input.primaryStoryModeId?.trim() && !selectedPrimary) {
-      throw new Error("当前选择的主推进模式已不可用，请重新选择或让 AI 推荐。");
+      throw new AppError("当前选择的主推进模式已不可用，请重新选择或让 AI 推荐。", 409, { uiMessage: { key: "serviceErrors:novelPrimaryModeUnavailable" } });
     }
     if (rawSecondaryId && !selectedSecondary) {
-      throw new Error("当前选择的副推进模式已不可用，请重新选择。");
+      throw new AppError("当前选择的副推进模式已不可用，请重新选择。", 409, { uiMessage: { key: "serviceErrors:novelSecondaryModeUnavailable" } });
     }
     if (selectedPrimary && selectedSecondary && selectedPrimary.id === selectedSecondary.id) {
-      throw new Error("主推进模式和副推进模式不能相同。");
+      throw new AppError("主推进模式和副推进模式不能相同。", 400, { uiMessage: { key: "serviceErrors:novelStoryModesMustDiffer" } });
     }
 
     const powerSystemPreference = input.powerSystemPreference ?? "ai_recommend";
@@ -373,10 +374,10 @@ export class NovelCreateResourceRecommendationService {
         : null);
 
     if (!genre || !primary) {
-      throw new Error("AI 未能确定可用的题材基底和主推进模式，请重试。");
+      throw new AppError("AI 未能确定可用的题材基底和主推进模式，请重试。", 422, { uiMessage: { key: "serviceErrors:novelRecommendationIncomplete" } });
     }
     if (secondary?.id === primary.id) {
-      throw new Error("AI 推荐的副推进模式与主推进模式重复，请重试。");
+      throw new AppError("AI 推荐的副推进模式与主推进模式重复，请重试。", 422, { uiMessage: { key: "serviceErrors:novelRecommendationDuplicate" } });
     }
 
     const recommendation: NovelCreateResourceRecommendation = {

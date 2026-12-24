@@ -37,7 +37,7 @@ return {manual: [manual(100,"ok"),manual(10000,"x".repeat(41)),manual(500,"x".re
   assert.match(en.materials,/AI-prepared creative resources/);assert.match(en.materials,/1 character/);assert.match(en.materials,/1 volume/);
   for(const text of ['用户中文卖点','用户中文世界摘要','用户中文角色','用户中文卷名','用户中文卷承诺'])assert.ok(en.materials.includes(text));
   assert.deepEqual(en.choices,['ai_recommend','fanqie_free','qidian_male','jinjiang_female']);assert.ok(en.unchanged);
-  assert.equal(en.createPayload.styleTone,'用户中文文风');assert.equal(en.createPayload.title,'用户中文书名');assert.equal(en.createPayload.projectMode,'co_pilot');assert.equal(en.createPayload.worldId,'world-original');assert.equal(en.patched.secondaryStoryModeId,'');
+  assert.equal(en.createPayload.styleTone,'用户中文文风');assert.equal(en.createPayload.title,'用户中文书名');assert.equal(en.createPayload.projectMode,'co_pilot');assert.equal(en.createPayload.worldId,'world-original');assert.equal(en.createPayload.writingPlatformPreference,'ai_recommend');assert.equal(en.patched.secondaryStoryModeId,'');
   const pending=await render('en',true);assert.match(pending.source,/<button[^>]*disabled=""[^>]*>[\s\S]*?Generating(?:…|\.{3})<\/button>/);
   const zh=await render('zh-CN');assert.match(zh.basic,/先定这本书的手感/);assert.match(zh.world,/给故事一个世界底色/);assert.match(zh.materials,/AI 已准备的创作资源/);assert.deepEqual(zh.choices,en.choices);assert.deepEqual(zh.createPayload,en.createPayload);assert.deepEqual(zh.updatePayload,en.updatePayload);assert.deepEqual(zh.defaults,en.defaults);assert.deepEqual(zh.patched,en.patched);assert.ok(zh.unchanged);
  }finally{if(fs.existsSync(output))fs.unlinkSync(output);}
