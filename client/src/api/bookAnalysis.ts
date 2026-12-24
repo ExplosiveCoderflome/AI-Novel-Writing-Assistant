@@ -398,6 +398,16 @@ export async function scanBookAnalysisCharacterAppearance(
   return data;
 }
 
+export async function getLatestBookAnalysisCharacterAppearanceScanJob(
+  id: string,
+  characterId: string,
+) {
+  const { data } = await apiClient.get<ApiResponse<BookAnalysisCharacterAppearanceScanJob | null>>(
+    `/book-analysis/${id}/characters/${characterId}/appearance/scan-jobs/latest`,
+  );
+  return data;
+}
+
 export async function getBookAnalysisCharacterAppearanceScanJob(
   id: string,
   characterId: string,

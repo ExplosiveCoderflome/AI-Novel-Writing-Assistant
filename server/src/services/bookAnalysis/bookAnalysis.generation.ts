@@ -175,6 +175,7 @@ export class BookAnalysisGenerationService {
           this.documentChapterService,
           analysis.documentVersionId,
           analysis.documentVersion.content,
+          { analysisId },
         );
 
         let completedSections = 0;
@@ -528,6 +529,7 @@ export class BookAnalysisGenerationService {
           this.documentChapterService,
           analysis.documentVersionId,
           analysis.documentVersion.content,
+          { analysisId },
         );
 
         await ensureNotCancelled(analysisId);

@@ -3445,6 +3445,7 @@ model BookAnalysis {
   referenceNovels             Novel[]             @relation("NovelReferenceBookAnalysis")
   sections                    BookAnalysisSection[]
   characters                  BookAnalysisCharacter[]
+  appearanceScanJobs          BookAnalysisAppearanceScanJob[]
   createdAt                   DateTime           @default(now())
   updatedAt                   DateTime           @updatedAt
 
@@ -3517,6 +3518,7 @@ model BookAnalysisCharacter {
   appearance             BookAnalysisCharacterAppearance?
   appearanceSnapshots    BookAnalysisCharacterAppearanceSnapshot[]
   appearanceTerms        BookAnalysisCharacterAppearanceTerm[]
+  appearanceScanJobs     BookAnalysisAppearanceScanJob[]
   imageTasks             ImageGenerationTask[]
   imageAssets            ImageAsset[]
   createdAt              DateTime                   @default(now())
@@ -3540,6 +3542,26 @@ model BookAnalysisCharacterAppearance {
   updatedAt                  DateTime                   @updatedAt
 
   @@index([coveragePercent])
+}
+
+model BookAnalysisAppearanceScanJob {
+  id            String                @id @default(cuid())
+  analysisId    String
+  characterId   String
+  targetPercent Int
+  status        String                @default("queued")
+  error         String?
+  heartbeatAt   DateTime?
+  createdAt     DateTime              @default(now())
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  updatedAt     DateTime              @updatedAt
+  analysis      BookAnalysis          @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  character     BookAnalysisCharacter @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId, characterId, status])
+  @@index([status, heartbeatAt])
+  @@index([characterId, createdAt])
 }
 
 model BookAnalysisCharacterAppearanceSnapshot {

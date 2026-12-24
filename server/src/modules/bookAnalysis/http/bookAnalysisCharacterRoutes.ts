@@ -556,12 +556,30 @@ router.post(
 );
 
 router.get(
+  "/:characterId/appearance/scan-jobs/latest",
+  validate({ params: analysisCharacterParamsSchema }),
+  async (req, res, next) => {
+    try {
+      const { id, characterId } = req.params as z.infer<typeof analysisCharacterParamsSchema>;
+      const data = await bookAnalysisCharacterAppearanceService.getLatestAppearanceScanJob(id, characterId);
+      res.status(200).json({
+        success: true,
+        data,
+        message: "Latest book analysis character appearance scan job loaded.",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
   "/:characterId/appearance/scan-jobs/:jobId",
   validate({ params: analysisCharacterAppearanceScanJobParamsSchema }),
   async (req, res, next) => {
     try {
       const { id, characterId, jobId } = req.params as z.infer<typeof analysisCharacterAppearanceScanJobParamsSchema>;
-      const data = bookAnalysisCharacterAppearanceService.getAppearanceScanJob(jobId);
+      const data = await bookAnalysisCharacterAppearanceService.getAppearanceScanJob(jobId);
       if (!data || data.analysisId !== id || data.characterId !== characterId) {
         res.status(404).json({
           success: false,
@@ -586,7 +604,7 @@ router.post(
   async (req, res, next) => {
     try {
       const { id, characterId, jobId } = req.params as z.infer<typeof analysisCharacterAppearanceScanJobParamsSchema>;
-      const data = bookAnalysisCharacterAppearanceService.cancelAppearanceScanJob(id, characterId, jobId);
+      const data = await bookAnalysisCharacterAppearanceService.cancelAppearanceScanJob(id, characterId, jobId);
       if (!data) {
         res.status(404).json({
           success: false,

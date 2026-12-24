@@ -1,15 +1,49 @@
 import type { BookAnalysisEvidenceItem } from "@ai-novel/shared/types/bookAnalysis";
-import type { DocumentChapter, DocumentChapterSplitResult } from "@ai-novel/shared/types/knowledge";
+import type {
+  DocumentChapter,
+  DocumentChapterSplitFallbackReason,
+  DocumentChapterSplitResult,
+} from "@ai-novel/shared/types/knowledge";
+import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
+import { runWithLlmUsageTracking } from "../../llm/usageTracking";
+import { executionSignal } from "../../platform/runtime/execution";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { bookAnalysisChapterSplitPrompt } from "../../prompting/prompts/bookAnalysis/bookAnalysisChapter.prompts";
+import {
+  BookAnalysisBudgetExceededError,
+  BookAnalysisBudgetGuard,
+} from "../bookAnalysis/caching/bookAnalysis.budget";
+import { isAnalysisAborted } from "../bookAnalysis/generation/lifecycle";
+import { getDocumentChapterSplitTimeoutMs } from "../bookAnalysis/shared/bookAnalysis.config";
 import {
   CHAPTER_HEADING_REGEX,
   MIN_CHAPTER_DETECTION_COUNT,
   MIN_SEGMENT_BODY_LENGTH,
 } from "../bookAnalysis/shared/bookAnalysis.constants";
+import {
+  BOOK_ANALYSIS_ENTRYPOINTS,
+  BOOK_ANALYSIS_STAGES,
+  estimateBookAnalysisCallReservationTokens,
+  isBookAnalysisRequestAborted,
+  runBookAnalysisTrackedScope,
+  throwIfBookAnalysisAborted,
+} from "../bookAnalysis/shared/bookAnalysis.invocation";
 
 type ChapterSplitter = DocumentChapterSplitResult["splitter"];
+
+const MAX_LLM_CHAPTER_SPLIT_CHARS = 24_000;
+const MIN_LLM_CHAPTER_COVERAGE_RATIO = 0.85;
+const KNOWLEDGE_CHAPTER_SPLIT_STAGE = "knowledge.chapter_split";
+const KNOWLEDGE_CHAPTER_SPLIT_ENTRYPOINT = "knowledge.chapter_split";
+
+export interface DocumentChapterEnsureOptions {
+  signal?: AbortSignal;
+  analysisId?: string | null;
+  provider?: LLMProvider;
+  model?: string;
+  timeoutMs?: number;
+}
 
 interface ChapterDraft {
   chapterIndex: number;
@@ -17,6 +51,18 @@ interface ChapterDraft {
   startOffset: number;
   endOffset: number;
   splitter: ChapterSplitter;
+}
+
+interface SplitContentOutcome {
+  drafts: ChapterDraft[];
+  fallbackReason?: DocumentChapterSplitFallbackReason;
+  coverage: "full" | "partial";
+}
+
+interface InFlightSplitEntry {
+  controller: AbortController;
+  waiters: number;
+  promise: Promise<DocumentChapterSplitResult>;
 }
 
 function serializeChapter(row: {
@@ -104,6 +150,9 @@ function validateLlmChapters(content: string, rawChapters: unknown): ChapterDraf
     return [];
   }
   const normalized = normalizeContent(content);
+  if (normalized.length === 0) {
+    return [];
+  }
   const chapters: ChapterDraft[] = [];
   let previousEnd = 0;
   for (const item of rawChapters) {
@@ -133,7 +182,17 @@ function validateLlmChapters(content: string, rawChapters: unknown): ChapterDraf
     });
     previousEnd = endOffset;
   }
-  return chapters.length >= MIN_CHAPTER_DETECTION_COUNT ? chapters : [];
+  if (chapters.length < MIN_CHAPTER_DETECTION_COUNT) {
+    return [];
+  }
+  const coveredChars = chapters.reduce((sum, chapter) => sum + (chapter.endOffset - chapter.startOffset), 0);
+  if (
+    previousEnd < Math.floor(normalized.length * MIN_LLM_CHAPTER_COVERAGE_RATIO)
+    || coveredChars < Math.floor(normalized.length * MIN_LLM_CHAPTER_COVERAGE_RATIO)
+  ) {
+    return [];
+  }
+  return chapters;
 }
 
 function buildSingleChapter(content: string): ChapterDraft[] {
@@ -145,6 +204,50 @@ function buildSingleChapter(content: string): ChapterDraft[] {
     endOffset: normalized.length,
     splitter: "single",
   }];
+}
+
+function isAbortSignalOrError(error: unknown, signal?: AbortSignal): boolean {
+  return Boolean(signal?.aborted) || isAnalysisAborted(error) || isBookAnalysisRequestAborted(error, signal);
+}
+
+function hasPreservableExistingChapters(chapters: DocumentChapter[]): boolean {
+  return chapters.length > 1 || chapters.some((chapter) => Boolean(chapter.summary?.trim()));
+}
+
+function findPreservedSummary(existing: DocumentChapter[], draft: ChapterDraft): string | null {
+  const exactOffsetMatch = existing.find(
+    (item) => item.startOffset === draft.startOffset && item.endOffset === draft.endOffset && item.summary?.trim(),
+  );
+  if (exactOffsetMatch?.summary?.trim()) {
+    return exactOffsetMatch.summary.trim();
+  }
+  const indexTitleMatch = existing.find(
+    (item) => item.chapterIndex === draft.chapterIndex && item.title === draft.title && item.summary?.trim(),
+  );
+  return indexTitleMatch?.summary?.trim() || null;
+}
+
+function awaitWithCallerSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  throwIfBookAnalysisAborted(signal);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(signal.reason instanceof Error ? signal.reason : new Error("DOCUMENT_CHAPTER_SPLIT_ABORTED"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 export function bindEvidenceToDocumentChapters(
@@ -184,10 +287,15 @@ export function bindEvidenceToDocumentChapters(
 }
 
 export class DocumentChapterService {
+  private readonly inFlightEnsures = new Map<string, InFlightSplitEntry>();
+
   async ensureChaptersForVersion(
     documentVersionId: string,
     documentId?: string,
+    options: DocumentChapterEnsureOptions = {},
   ): Promise<DocumentChapterSplitResult> {
+    const callerSignal = executionSignal(options.signal);
+    throwIfBookAnalysisAborted(callerSignal);
     await this.assertVersionBelongsToDocument(documentVersionId, documentId);
     const existing = await this.listChapters(documentVersionId);
     if (existing.length > 0) {
@@ -195,15 +303,55 @@ export class DocumentChapterService {
         documentVersionId,
         splitter: existing[0]?.splitter ?? "rule",
         chapters: existing,
+        coverage: "full",
       };
     }
-    return this.rebuildChaptersForVersion(documentVersionId);
+
+    let entry = this.inFlightEnsures.get(documentVersionId);
+    if (!entry) {
+      const sharedController = new AbortController();
+      const promise = this.rebuildChaptersForVersion(documentVersionId, documentId, {
+        ...options,
+        signal: sharedController.signal,
+      }).finally(() => {
+        if (this.inFlightEnsures.get(documentVersionId)?.promise === promise) {
+          this.inFlightEnsures.delete(documentVersionId);
+        }
+      });
+      entry = { controller: sharedController, waiters: 0, promise };
+      this.inFlightEnsures.set(documentVersionId, entry);
+    }
+
+    entry.waiters += 1;
+    const onCallerAbort = () => {
+      if (!entry) {
+        return;
+      }
+      entry.waiters = Math.max(0, entry.waiters - 1);
+      if (entry.waiters === 0 && !entry.controller.signal.aborted) {
+        entry.controller.abort(callerSignal?.reason ?? new Error("DOCUMENT_CHAPTER_SPLIT_ABORTED"));
+      }
+    };
+    callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+
+    try {
+      return await awaitWithCallerSignal(entry.promise, callerSignal);
+    } finally {
+      callerSignal?.removeEventListener("abort", onCallerAbort);
+      if (!callerSignal?.aborted) {
+        entry.waiters = Math.max(0, entry.waiters - 1);
+      }
+    }
   }
 
   async rebuildChaptersForVersion(
     documentVersionId: string,
     documentId?: string,
+    options: DocumentChapterEnsureOptions = {},
   ): Promise<DocumentChapterSplitResult> {
+    const effectiveSignal = executionSignal(options.signal);
+    throwIfBookAnalysisAborted(effectiveSignal);
+
     const version = await prisma.knowledgeDocumentVersion.findUnique({
       where: { id: documentVersionId },
       select: {
@@ -219,17 +367,41 @@ export class DocumentChapterService {
       throw new Error("Knowledge document version not found.");
     }
 
-    const drafts = await this.splitContent(version.content);
+    const existing = await this.listChapters(documentVersionId);
+    const outcome = await this.splitContent(version.content, {
+      ...options,
+      documentVersionId,
+      signal: effectiveSignal,
+    });
+    throwIfBookAnalysisAborted(effectiveSignal);
+
+    const isFallbackSingle = outcome.drafts[0]?.splitter === "single" && Boolean(outcome.fallbackReason);
+    if (isFallbackSingle && hasPreservableExistingChapters(existing)) {
+      console.warn("[document-chapter] preserving existing chapters after split fallback", {
+        documentVersionId,
+        existingCount: existing.length,
+        fallbackReason: outcome.fallbackReason,
+      });
+      return {
+        documentVersionId,
+        splitter: existing[0]?.splitter ?? "rule",
+        chapters: existing,
+        fallbackReason: outcome.fallbackReason,
+        coverage: "full",
+      };
+    }
+
     await prisma.$transaction(async (tx) => {
       await tx.documentChapter.deleteMany({ where: { documentVersionId } });
       await tx.documentChapter.createMany({
-        data: drafts.map((chapter) => ({
+        data: outcome.drafts.map((chapter) => ({
           documentVersionId,
           chapterIndex: chapter.chapterIndex,
           title: chapter.title,
           startOffset: chapter.startOffset,
           endOffset: chapter.endOffset,
           charCount: chapter.endOffset - chapter.startOffset,
+          summary: findPreservedSummary(existing, chapter),
           splitter: chapter.splitter,
         })),
       });
@@ -237,8 +409,10 @@ export class DocumentChapterService {
 
     return {
       documentVersionId,
-      splitter: drafts[0]?.splitter ?? "single",
+      splitter: outcome.drafts[0]?.splitter ?? "single",
       chapters: await this.listChapters(documentVersionId),
+      ...(outcome.fallbackReason ? { fallbackReason: outcome.fallbackReason } : {}),
+      coverage: outcome.coverage,
     };
   }
 
@@ -290,34 +464,140 @@ export class DocumentChapterService {
     }
   }
 
-  private async splitContent(content: string): Promise<ChapterDraft[]> {
+  private async splitContent(
+    content: string,
+    options: DocumentChapterEnsureOptions & { documentVersionId: string },
+  ): Promise<SplitContentOutcome> {
+    throwIfBookAnalysisAborted(options.signal);
     const ruleChapters = splitChaptersByRules(content);
     if (ruleChapters.length > 0) {
-      return ruleChapters;
+      return {
+        drafts: ruleChapters,
+        coverage: "full",
+      };
     }
-    const llmChapters = await this.splitContentWithLlm(content);
-    if (llmChapters.length > 0) {
-      return llmChapters;
+
+    const normalized = normalizeContent(content);
+    if (normalized.length > MAX_LLM_CHAPTER_SPLIT_CHARS) {
+      console.warn("[document-chapter] document exceeds single-pass AI chapter split limit; falling back to full single chapter", {
+        documentVersionId: options.documentVersionId,
+        charCount: normalized.length,
+        limit: MAX_LLM_CHAPTER_SPLIT_CHARS,
+      });
+      return {
+        drafts: buildSingleChapter(normalized),
+        fallbackReason: "content_too_long",
+        coverage: "full",
+      };
     }
-    return buildSingleChapter(content);
+
+    const llmResult = await this.splitContentWithLlm(normalized, options);
+    if (llmResult.drafts.length > 0) {
+      return {
+        drafts: llmResult.drafts,
+        coverage: "full",
+      };
+    }
+    return {
+      drafts: buildSingleChapter(normalized),
+      fallbackReason: llmResult.fallbackReason ?? "llm_empty_or_invalid",
+      coverage: "full",
+    };
   }
 
-  private async splitContentWithLlm(content: string): Promise<ChapterDraft[]> {
+  private async splitContentWithLlm(
+    normalizedContent: string,
+    options: DocumentChapterEnsureOptions & { documentVersionId: string },
+  ): Promise<{ drafts: ChapterDraft[]; fallbackReason?: DocumentChapterSplitFallbackReason }> {
+    throwIfBookAnalysisAborted(options.signal);
+    const timeoutMs = typeof options.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+      ? Math.floor(options.timeoutMs)
+      : getDocumentChapterSplitTimeoutMs();
+    const isBookAnalysisScoped = Boolean(options.analysisId?.trim());
+
+    const invokePrompt = () => runStructuredPrompt({
+      asset: bookAnalysisChapterSplitPrompt,
+      promptInput: {
+        content: normalizedContent,
+      },
+      options: {
+        ...(options.provider ? { provider: options.provider } : {}),
+        ...(options.model ? { model: options.model } : {}),
+        temperature: 0.1,
+        maxTokens: 1600,
+        timeoutMs,
+        signal: options.signal,
+        stage: isBookAnalysisScoped ? BOOK_ANALYSIS_STAGES.helperChapterSplit : KNOWLEDGE_CHAPTER_SPLIT_STAGE,
+        entrypoint: isBookAnalysisScoped ? BOOK_ANALYSIS_ENTRYPOINTS.chapterSplit : KNOWLEDGE_CHAPTER_SPLIT_ENTRYPOINT,
+        taskId: isBookAnalysisScoped ? options.analysisId! : options.documentVersionId,
+        itemKey: options.documentVersionId,
+      },
+    });
+
     try {
-      const result = await runStructuredPrompt({
-        asset: bookAnalysisChapterSplitPrompt,
-        promptInput: {
-          content: normalizeContent(content).slice(0, 24_000),
-        },
-        options: {
-          provider: "deepseek",
-          temperature: 0.1,
-          maxTokens: 1600,
-        },
+      const result = isBookAnalysisScoped
+        ? await runBookAnalysisTrackedScope(
+            options.analysisId,
+            BOOK_ANALYSIS_STAGES.helperChapterSplit,
+            () => new BookAnalysisBudgetGuard(options.analysisId!).runWithReservation({
+              estimatedTokens: estimateBookAnalysisCallReservationTokens({
+                inputChars: normalizedContent.length,
+                maxTokens: 1600,
+                fallbackOutputTokens: 1600,
+              }),
+              allowLastSlotWhenIdle: true,
+              signal: options.signal,
+            }, async (scope) => {
+              const promptResult = await invokePrompt();
+              scope.reportUsage(promptResult.meta?.tokenUsage);
+              throwIfBookAnalysisAborted(options.signal);
+              return promptResult;
+            }),
+          )
+        : await runWithLlmUsageTracking({
+            stage: KNOWLEDGE_CHAPTER_SPLIT_STAGE,
+            novelId: null,
+            workflowTaskId: null,
+            generationJobId: null,
+            styleExtractionTaskId: null,
+            directorTelemetry: false,
+            directorRunId: null,
+            directorNextRunId: null,
+            directorStepIdempotencyKey: null,
+            directorNodeKey: null,
+            marketScanRunId: null,
+            bookAnalysisId: null,
+            outlineProjectId: null,
+          }, invokePrompt);
+
+      throwIfBookAnalysisAborted(options.signal);
+      const validated = validateLlmChapters(normalizedContent, result.output?.chapters);
+      if (validated.length === 0) {
+        console.warn("[document-chapter] llm chapter split returned empty or incomplete chapters; falling back to single chapter", {
+          documentVersionId: options.documentVersionId,
+          analysisId: options.analysisId ?? null,
+        });
+        return { drafts: [], fallbackReason: "llm_empty_or_invalid" };
+      }
+      return { drafts: validated };
+    } catch (error) {
+      if (isAbortSignalOrError(error, options.signal)) {
+        throw error;
+      }
+      if (error instanceof BookAnalysisBudgetExceededError) {
+        console.warn("[document-chapter] llm chapter split skipped due to book analysis budget limit", {
+          documentVersionId: options.documentVersionId,
+          analysisId: options.analysisId ?? null,
+          error: error.message,
+        });
+        return { drafts: [], fallbackReason: "budget_exceeded" };
+      }
+      console.warn("[document-chapter] llm chapter split failed; falling back to single chapter", {
+        documentVersionId: options.documentVersionId,
+        analysisId: options.analysisId ?? null,
+        error: error instanceof Error ? error.message : String(error),
       });
-      return validateLlmChapters(content, result.output?.chapters);
-    } catch {
-      return [];
+      return { drafts: [], fallbackReason: "llm_unavailable" };
     }
   }
 }

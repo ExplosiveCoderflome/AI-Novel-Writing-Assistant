@@ -159,8 +159,10 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
     }
     return sourceDocument.versions.find((version) => version.id === selectedAnalysis.documentVersionId)?.content ?? "";
   }, [selectedAnalysis, sourceDocument]);
-  const documentChapters = documentChaptersQuery.data?.data?.chapters ?? [];
-  const sourceChapters = sourceChaptersQuery.data?.data?.chapters ?? [];
+  const documentChaptersSplitResult = documentChaptersQuery.data?.data;
+  const sourceChaptersSplitResult = sourceChaptersQuery.data?.data;
+  const documentChapters = documentChaptersSplitResult?.chapters ?? [];
+  const sourceChapters = sourceChaptersSplitResult?.chapters ?? [];
   const sourceChaptersError = sourceChaptersQuery.error instanceof Error
     ? sourceChaptersQuery.error.message
     : sourceChaptersQuery.error
@@ -571,7 +573,9 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
     sourceDocument,
     sourceVersionContent,
     documentChapters,
+    documentChaptersSplitResult,
     sourceChapters,
+    sourceChaptersSplitResult,
     sourceChaptersRequested,
     sourceChaptersLoading: sourceChaptersQuery.isFetching,
     sourceChaptersError,

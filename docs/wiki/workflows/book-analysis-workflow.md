@@ -28,7 +28,7 @@ Prompt 合同、结构化后处理和 UI / 导出字段标签必须共享同一�
   - `完整拆书`：适合深度复盘或需要时间线的小节。
 - 预设卡片应展示会生成哪些小节，不能只显示数量；新手需要先知道这次会得到什么结果，再决定是否承担对应成本。
 - `overview` 是拆书最小必备小节。即使用户选择较轻范围，也应保留总览，保证结果有作品定位和整体判断。
-- 知识文档版本可以按章节缓存为 `DocumentChapter`。章节切分应优先使用确定性中文章节标题规则；规则无法可靠切分时可以调用已注册 Prompt 做 LLM fallback；LLM 仍失败时回退为整文单章，保证旧文档和非小说文档也能继续使用。
+- 知识文档版本可以按章节缓存为 `DocumentChapter`。章节切分优先使用确定性中文章节标题规则（命中时零模型调用）；规则无法可靠切分时使用已注册 `bookAnalysis.chapter.split` Prompt 的 `planner` 路由做 AI 切章（禁止写死 DeepSeek），并注入显式总超时（`DOCUMENT_CHAPTER_SPLIT_TIMEOUT_MS`）与 `AbortSignal`。超过 24,000 字且无规则标题的长文档不得只切前段伪装全文完成，应直接按全文单章降级并返回 `fallbackReason = "content_too_long"`；AI 切章异常、预算不足或覆盖率不足 85% 时返回明确 `fallbackReason` 供前端提示，并在重建失败时保留已有有效多章与人工摘要。用户取消切章时立即抛出中止异常、不写入单章错误缓存；并发请求按 `documentVersionId` 去重共享一次付费调用；拆书内触发的切章计入 `BookAnalysis` 预算与 `book_analysis.helper.chapter_split` 用量，独立知识库切章记入 `knowledge.chapter_split`（`bookAnalysisId = null`），隔离账本。
 - `DocumentChapter` 以 `KnowledgeDocumentVersion` 为边界缓存，记录 `chapterIndex`、标题、原文起止 offset、字数和可选摘要；它不直接依附 `BookAnalysis`，同一源版本的多个拆书可以复用章节缓存。
 - `BookAnalysis.sourceRange` 是一次拆书任务的输入边界，不是阅读器过滤条件。未选择章节范围时按全文分析；选择章节范围时必须保存起止 `chapterIndex`、原文 offset 和展示标签，生成 source notes 时只切入该范围，evidence 定位仍回到完整 `KnowledgeDocumentVersion.content` 的原文 offset，保证双栏阅读和发布溯源不丢失。
 - 全量拆书生成应采用 `overview -> 其他小节并发` 的两阶段链路：如果启用了 `overview`，先生成总览并提炼 `BookAnalysisOverviewContext`，再把整本定位、题材、卖点、目标读者、优势和短板作为后续小节的口径锚点。若 `overview` 失败，后续小节必须以 `null` context 继续生成；若用户在 overview 后请求取消，必须在进入后续并发前停止。
@@ -72,7 +72,7 @@ Prompt 合同、结构化后处理和 UI / 导出字段标签必须共享同一�
 - 角色相关 RAG 检索应收口在角色 RAG adapter。深度档案使用 `character.deep` 语义，形象扫描使用 `character.appearance` 语义；检索 query 可以按角色名、维度和章节提示构造，但召回应保持可追踪 evidence，不应把 chunk 当成无来源的普通 prompt 文本。
 - 角色外貌维度的 RAG query 必须使用外貌专用词组，例如外貌、容貌、身形、发色、瞳色、衣着、服装、配饰、伤痕、表情、气质和姿态；不要混入台词、心理等非外貌召回词，避免把人物对话或内心活动误当作形象证据。
 - 角色形象演变是角色档案的可选增量研究动作，不属于基础全量拆书。用户选择目标覆盖率后，系统按角色出场章节增量补齐快照；已扫描章节不应重复消耗，`manuallyEdited` 快照不能被后续扫描覆盖。
-- 角色形象演变扫描属于分钟级 AI 任务，HTTP 入口必须只负责校验并入队，返回扫描 job 状态；实际 RAG、章节快照抽取和合并归纳在后台执行。前端应通过 job 状态与 `GET /appearance` 轮询展示增量结果，不能把用户请求连接当成长任务生命周期。
+- 角色形象演变扫描属于分钟级 AI 任务，扫描任务状态持久化在 `BookAnalysisAppearanceScanJob`（双库对齐），HTTP 入口先校验非归档、预算余额与同角色并发去重，再落库入队并返回扫描 job 状态；实际 RAG、章节快照抽取和合并归纳在后台执行并持续更新心跳。前端通过 `GET /scan-jobs/latest` 与 `GET /scan-jobs/:jobId` 展示 `queued / running / succeeded / failed / cancelled / interrupted` 六种状态并提供“停止扫描”入口；查询返回 404 时立即释放本地活跃任务态避免永久卡死，临时网络异常保留有限重试。服务重启或超过心跳阈值后，遗留的失联任务由看门狗标记为 `interrupted`（不自动重跑扣费、不覆盖已有快照），由用户自行决定是否重新扫描；已取消任务的终态写入受状态围栏保护，不会被迟到响应改回成功。
 - 形象覆盖率按“已生成形象快照章节数 / 角色出场章节总数”计算。章节总数应来自角色出场章节提示与章节缓存的交集；没有足够出场章节依据时可以按可用章节降级，但不得为了凑百分比伪造快照。
 - 每个形象快照只描述该章节的外貌、服装、配饰、身体状态、精神面貌和场景锚点；跨章节稳定特征与变化策略写回 `BookAnalysisCharacterAppearance`。稳定特征用于后续图片 prompt 的角色一致性，章节快照用于表现当章状态。
 - 每个形象快照可以同时产出短外貌候选词条。词条只保存可审阅的视觉信息，如稳定特征、章节状态、服装变化、配饰、伤痕、表情气质或体态；纯剧情动作、临时情绪和场景氛围不应进入词条池。候选词条初始状态为 `pending`，已 `rejected` 或 `merged` 的词条不能因后续扫描被重新推回待处理。

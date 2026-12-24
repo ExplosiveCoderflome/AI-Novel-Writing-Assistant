@@ -3,6 +3,7 @@ import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { z } from "zod";
 import { authMiddleware } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import { forwardBookAnalysisRouteError, runWithHttpRequestAbort } from "../modules/bookAnalysis/http/requestAbort";
 import { DocumentChapterService } from "../services/knowledge/DocumentChapterService";
 import { KnowledgeService } from "../services/knowledge/KnowledgeService";
 
@@ -157,14 +158,21 @@ router.get(
   async (req, res, next) => {
     try {
       const { id, versionId } = req.params as z.infer<typeof documentVersionParamsSchema>;
-      const data = await documentChapterService.ensureChaptersForVersion(versionId, id);
+      const data = await runWithHttpRequestAbort(
+        req,
+        res,
+        (signal) => documentChapterService.ensureChaptersForVersion(versionId, id, { signal }),
+      );
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
       res.status(200).json({
         success: true,
         data,
         message: "Document chapters loaded.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
-      next(error);
+      forwardBookAnalysisRouteError(res, error, next);
     }
   },
 );
@@ -175,14 +183,21 @@ router.post(
   async (req, res, next) => {
     try {
       const { id, versionId } = req.params as z.infer<typeof documentVersionParamsSchema>;
-      const data = await documentChapterService.rebuildChaptersForVersion(versionId, id);
+      const data = await runWithHttpRequestAbort(
+        req,
+        res,
+        (signal) => documentChapterService.rebuildChaptersForVersion(versionId, id, { signal }),
+      );
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
       res.status(200).json({
         success: true,
         data,
         message: "Document chapters rebuilt.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
-      next(error);
+      forwardBookAnalysisRouteError(res, error, next);
     }
   },
 );

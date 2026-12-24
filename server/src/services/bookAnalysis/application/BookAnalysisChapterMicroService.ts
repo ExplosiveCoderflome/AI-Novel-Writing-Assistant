@@ -129,6 +129,7 @@ export class BookAnalysisChapterMicroService {
     const chapterPack = await this.documentChapterService.ensureChaptersForVersion(
       analysis.documentVersionId,
       analysis.documentId,
+      { analysisId, signal: input.signal },
     );
     const chapterByIndex = new Map(chapterPack.chapters.map((chapter) => [chapter.chapterIndex, chapter]));
     const targetChapters = uniqueIndices.map((index) => {

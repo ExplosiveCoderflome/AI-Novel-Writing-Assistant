@@ -1009,7 +1009,7 @@ export class BookAnalysisCommandService {
       });
       this.taskQueue.removeAnalysisTasks(analysisId);
       abortAnalysis(analysisId, "archived");
-      bookAnalysisCharacterAppearanceService.cancelJobsForAnalysis(analysisId);
+      await bookAnalysisCharacterAppearanceService.cancelJobsForAnalysis(analysisId);
     }
     const detail = await this.queryService.getAnalysisById(analysisId);
     if (!detail) {

@@ -1,4 +1,5 @@
 import { prisma } from "../../../db/prisma";
+import { bookAnalysisCharacterAppearanceService } from "../bookAnalysisCharacter/BookAnalysisCharacterAppearanceService";
 import { abortAnalysis, lockAnalysisForCompletion, nextAnalysisRunStartedAt, readCompletionSections } from "../generation/lifecycle";
 import {
   BOOK_ANALYSIS_HEARTBEAT_TIMEOUT_ERROR,
@@ -104,94 +105,98 @@ export class BookAnalysisWatchdogService {
           currentItemLabel: true,
         },
       });
-      if (rows.length === 0) {
-        return;
-      }
+      if (rows.length > 0) {
+        const runningRows = rows.filter((item) => item.status === "running");
+        const runningFullIds = runningRows
+          .filter((item) => !parseSingleSectionScope(item.currentItemKey))
+          .map((item) => item.id);
+        const runningScopedRows = runningRows.filter((item) => Boolean(parseSingleSectionScope(item.currentItemKey)));
 
-      const runningRows = rows.filter((item) => item.status === "running");
-      const runningFullIds = runningRows
-        .filter((item) => !parseSingleSectionScope(item.currentItemKey))
-        .map((item) => item.id);
-      const runningScopedRows = runningRows.filter((item) => Boolean(parseSingleSectionScope(item.currentItemKey)));
+        if (runningFullIds.length > 0) {
+          await prisma.bookAnalysis.updateMany({
+            where: {
+              id: { in: runningFullIds },
+              status: "running",
+              pendingManualRecovery: false,
+              cancelRequestedAt: null,
+            },
+            data: {
+              status: "queued",
+              pendingManualRecovery: true,
+              reservedTokens: 0,
+              lastError: "服务重启后任务已暂停，等待手动恢复。",
+              heartbeatAt: null,
+              currentStage: null,
+              currentItemKey: null,
+              currentItemLabel: null,
+              cancelRequestedAt: null,
+            },
+          });
+        }
 
-      if (runningFullIds.length > 0) {
-        await prisma.bookAnalysis.updateMany({
+        for (const row of runningScopedRows) {
+          await prisma.bookAnalysis.updateMany({
+            where: {
+              id: row.id,
+              status: "running",
+              pendingManualRecovery: false,
+              cancelRequestedAt: null,
+            },
+            data: {
+              status: "queued",
+              pendingManualRecovery: true,
+              reservedTokens: 0,
+              lastError: "服务重启后任务已暂停，等待手动恢复。",
+              heartbeatAt: null,
+              currentStage: null,
+              currentItemKey: row.currentItemKey,
+              currentItemLabel: row.currentItemLabel,
+              cancelRequestedAt: null,
+            },
+          });
+        }
+
+        const queuedIds = rows.filter((item) => item.status === "queued").map((item) => item.id);
+        if (queuedIds.length > 0) {
+          await prisma.bookAnalysis.updateMany({
+            where: {
+              id: { in: queuedIds },
+              status: "queued",
+              pendingManualRecovery: false,
+              cancelRequestedAt: null,
+            },
+            data: {
+              pendingManualRecovery: true,
+              lastError: "服务重启后任务已暂停，等待手动恢复。",
+              heartbeatAt: null,
+              cancelRequestedAt: null,
+            },
+          });
+        }
+
+        const allIds = rows.map((item) => item.id);
+        await prisma.bookAnalysisSection.updateMany({
           where: {
-            id: { in: runningFullIds },
+            analysisId: { in: allIds },
+            frozen: false,
             status: "running",
-            pendingManualRecovery: false,
-            cancelRequestedAt: null,
           },
           data: {
-            status: "queued",
-            pendingManualRecovery: true,
-            reservedTokens: 0,
-            lastError: "服务重启后任务已暂停，等待手动恢复。",
-            heartbeatAt: null,
-            currentStage: null,
-            currentItemKey: null,
-            currentItemLabel: null,
-            cancelRequestedAt: null,
+            status: "idle",
           },
         });
       }
-
-      for (const row of runningScopedRows) {
-        await prisma.bookAnalysis.updateMany({
-          where: {
-            id: row.id,
-            status: "running",
-            pendingManualRecovery: false,
-            cancelRequestedAt: null,
-          },
-          data: {
-            status: "queued",
-            pendingManualRecovery: true,
-            reservedTokens: 0,
-            lastError: "服务重启后任务已暂停，等待手动恢复。",
-            heartbeatAt: null,
-            currentStage: null,
-            currentItemKey: row.currentItemKey,
-            currentItemLabel: row.currentItemLabel,
-            cancelRequestedAt: null,
-          },
-        });
-      }
-
-      const queuedIds = rows.filter((item) => item.status === "queued").map((item) => item.id);
-      if (queuedIds.length > 0) {
-        await prisma.bookAnalysis.updateMany({
-          where: {
-            id: { in: queuedIds },
-            status: "queued",
-            pendingManualRecovery: false,
-            cancelRequestedAt: null,
-          },
-          data: {
-            pendingManualRecovery: true,
-            lastError: "服务重启后任务已暂停，等待手动恢复。",
-            heartbeatAt: null,
-            cancelRequestedAt: null,
-          },
-        });
-      }
-
-      const allIds = rows.map((item) => item.id);
-      await prisma.bookAnalysisSection.updateMany({
-        where: {
-          analysisId: { in: allIds },
-          frozen: false,
-          status: "running",
-        },
-        data: {
-          status: "idle",
-        },
-      });
     } catch (error) {
-      if (isMissingTableError(error)) {
-        return;
+      if (!isMissingTableError(error)) {
+        throw error;
       }
-      throw error;
+    }
+    try {
+      await bookAnalysisCharacterAppearanceService.markInterruptedScanJobs();
+    } catch (error) {
+      if (!isMissingTableError(error)) {
+        throw error;
+      }
     }
   }
 
@@ -464,5 +469,9 @@ export class BookAnalysisWatchdogService {
         abortAnalysis(row.id, "superseded", { expectedRunAt: row.lastRunAt });
       }
     }
+
+    await bookAnalysisCharacterAppearanceService.markInterruptedScanJobs({
+      onlyStaleBefore: new Date(Date.now() - 180_000),
+    });
   }
 }

@@ -9,7 +9,8 @@ import type {
   BookAnalysisSection,
   BookAnalysisSectionKey,
 } from "@ai-novel/shared/types/bookAnalysis";
-import type { DocumentChapter } from "@ai-novel/shared/types/knowledge";
+import type { DocumentChapter, DocumentChapterSplitResult } from "@ai-novel/shared/types/knowledge";
+import { resolveChapterSplitNotice } from "./chapterSplitState";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -83,6 +84,7 @@ interface BookAnalysisDetailPanelProps {
   selectedAnalysis: BookAnalysisDetail;
   novelOptions: NovelOption[];
   documentChapters: DocumentChapter[];
+  documentChaptersSplitResult?: DocumentChapterSplitResult;
   sourceVersionContent: string;
   sourceLoading: boolean;
   sourceError: string;
@@ -123,6 +125,7 @@ export default function BookAnalysisDetailPanel(props: BookAnalysisDetailPanelPr
     selectedAnalysis,
     novelOptions,
     documentChapters,
+    documentChaptersSplitResult,
     sourceVersionContent,
     sourceLoading,
     sourceError,
@@ -255,6 +258,10 @@ export default function BookAnalysisDetailPanel(props: BookAnalysisDetailPanelPr
   const usedTokens = selectedAnalysis.usedTokens ?? 0;
   const budgetUsageRatio = budgetTokens ? Math.min(1, usedTokens / budgetTokens) : 0;
   const budgetExceeded = isBookAnalysisBudgetExceeded(selectedAnalysis.lastError);
+  const chapterSplitNotice = useMemo(
+    () => resolveChapterSplitNotice(documentChaptersSplitResult),
+    [documentChaptersSplitResult],
+  );
 
   return (
     <div className="space-y-3">
@@ -290,6 +297,13 @@ export default function BookAnalysisDetailPanel(props: BookAnalysisDetailPanelPr
           >
             <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
             {uiI18n.t("retrySourceLoading", {ns: "bookAnalysis"})}</Button>
+        </div>
+      ) : null}
+
+      {!sourceError && !chaptersError && chapterSplitNotice?.tone === "warning" ? (
+        <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-foreground" role="status">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+          <span>{uiI18n.t(chapterSplitNotice.messageKey, { ns: "bookAnalysis", count: chapterSplitNotice.values?.count ?? 0 })}</span>
         </div>
       ) : null}
 

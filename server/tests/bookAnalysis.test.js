@@ -834,12 +834,63 @@ test("BookAnalysisCharacterMediaService queues appearance snapshot image tasks w
 });
 
 test("BookAnalysisCharacterAppearanceService queues scans instead of blocking HTTP callers", async () => {
+  const jobs = new Map();
   const original = {
     analysisFindUnique: prisma.bookAnalysis.findUnique,
     characterCount: prisma.bookAnalysisCharacter.count,
+    transaction: prisma.$transaction,
+    scanJobFindMany: prisma.bookAnalysisAppearanceScanJob.findMany,
+    scanJobFindUnique: prisma.bookAnalysisAppearanceScanJob.findUnique,
+    scanJobCreate: prisma.bookAnalysisAppearanceScanJob.create,
+    scanJobUpdateMany: prisma.bookAnalysisAppearanceScanJob.updateMany,
+  };
+  const scanJobDelegate = {
+    findFirst: async ({ where }) => [...jobs.values()].find((row) =>
+      (!where?.analysisId || row.analysisId === where.analysisId)
+      && (!where?.characterId || row.characterId === where.characterId)
+      && (!where?.status?.in || where.status.in.includes(row.status)),
+    ) ?? null,
+    findMany: async ({ where }) => [...jobs.values()].filter((row) =>
+      (!where?.analysisId || row.analysisId === where.analysisId)
+      && (!where?.characterId || row.characterId === where.characterId)
+      && (!where?.status?.in || where.status.in.includes(row.status)),
+    ),
+    findUnique: async ({ where }) => jobs.get(where.id) ?? null,
+    create: async ({ data }) => {
+      const now = new Date();
+      const row = {
+        id: `scan-job-${jobs.size + 1}`,
+        analysisId: data.analysisId,
+        characterId: data.characterId,
+        targetPercent: data.targetPercent,
+        status: data.status ?? "queued",
+        error: data.error ?? null,
+        heartbeatAt: data.heartbeatAt ?? now,
+        startedAt: data.startedAt ?? null,
+        finishedAt: data.finishedAt ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      jobs.set(row.id, row);
+      return row;
+    },
+    updateMany: async ({ where, data }) => {
+      let count = 0;
+      for (const row of jobs.values()) {
+        if (where?.id && row.id !== where.id) continue;
+        if (typeof where?.status === "string" && row.status !== where.status) continue;
+        if (where?.status?.in && !where.status.in.includes(row.status)) continue;
+        Object.assign(row, data, { updatedAt: new Date() });
+        count += 1;
+      }
+      return { count };
+    },
   };
   prisma.bookAnalysis.findUnique = async ({ where, select }) => {
     assert.equal(where.id, "analysis-1");
+    if (select?.budgetTokens) {
+      return { id: "analysis-1", status: "succeeded", budgetTokens: null, usedTokens: 0, reservedTokens: 0 };
+    }
     if (select?.status) {
       return { status: "succeeded" };
     }
@@ -847,13 +898,18 @@ test("BookAnalysisCharacterAppearanceService queues scans instead of blocking HT
   };
   prisma.bookAnalysisCharacter.count = async ({ where }) =>
     where.id === "bac-1" && where.analysisId === "analysis-1" ? 1 : 0;
+  prisma.$transaction = async (fn) => fn({ bookAnalysisAppearanceScanJob: scanJobDelegate });
+  prisma.bookAnalysisAppearanceScanJob.findMany = scanJobDelegate.findMany;
+  prisma.bookAnalysisAppearanceScanJob.findUnique = scanJobDelegate.findUnique;
+  prisma.bookAnalysisAppearanceScanJob.create = scanJobDelegate.create;
+  prisma.bookAnalysisAppearanceScanJob.updateMany = scanJobDelegate.updateMany;
 
   const service = new BookAnalysisCharacterAppearanceService();
   let scanStarted = false;
   let scanFinished = false;
   service.scanAppearance = async () => {
     scanStarted = true;
-    await delay(20);
+    await delay(30);
     scanFinished = true;
     return { id: "appearance-1", characterId: "bac-1", coveragePercent: 25, snapshots: [] };
   };
@@ -862,16 +918,22 @@ test("BookAnalysisCharacterAppearanceService queues scans instead of blocking HT
     const job = await service.enqueueAppearanceScan("analysis-1", "bac-1", { targetPercent: 25 });
     assert.ok(job.jobId);
     assert.match(job.status, /queued|running/);
+    await delay(10);
     assert.equal(scanStarted, true);
     assert.equal(scanFinished, false);
 
-    await delay(40);
-    const completed = service.getAppearanceScanJob(job.jobId);
+    await delay(50);
+    const completed = await service.getAppearanceScanJob(job.jobId);
     assert.equal(completed.status, "succeeded");
     assert.equal(scanFinished, true);
   } finally {
     prisma.bookAnalysis.findUnique = original.analysisFindUnique;
     prisma.bookAnalysisCharacter.count = original.characterCount;
+    prisma.$transaction = original.transaction;
+    prisma.bookAnalysisAppearanceScanJob.findMany = original.scanJobFindMany;
+    prisma.bookAnalysisAppearanceScanJob.findUnique = original.scanJobFindUnique;
+    prisma.bookAnalysisAppearanceScanJob.create = original.scanJobCreate;
+    prisma.bookAnalysisAppearanceScanJob.updateMany = original.scanJobUpdateMany;
   }
 });
 

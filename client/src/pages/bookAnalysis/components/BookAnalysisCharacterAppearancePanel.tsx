@@ -3,15 +3,17 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TaskRecordActions } from "@/components/taskQueue/TaskRecordActions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ScanLine } from "lucide-react";
+import { Check, ScanLine, Square } from "lucide-react";
 import type {
   BookAnalysisCharacter,
   BookAnalysisCharacterAppearanceScanJob,
 } from "@ai-novel/shared/types/bookAnalysisCharacter";
 import {
+  cancelBookAnalysisCharacterAppearanceScanJob,
   generateBookAnalysisCharacterAppearanceImage,
   getBookAnalysisCharacterAppearance,
   getBookAnalysisCharacterAppearanceScanJob,
+  getLatestBookAnalysisCharacterAppearanceScanJob,
   listBookAnalysisCharacterImages,
   listBookAnalysisCharacterAppearanceTerms,
   mergeBookAnalysisCharacterAppearanceTerms,
@@ -19,6 +21,12 @@ import {
   scanBookAnalysisCharacterAppearance,
   updateBookAnalysisCharacterAppearanceTerm,
 } from "@/api/bookAnalysis";
+import {
+  isAppearanceScanJobActiveStatus,
+  isAppearanceScanJobNotFoundError,
+  resolveAppearanceScanPresentation,
+  shouldRetryAppearanceScanJobQuery,
+} from "./appearanceScanState";
 import { getImageTask, resolveImageAssetUrl } from "@/api/images";
 import { queryKeys } from "@/api/queryKeys";
 import { ImageGenerationConfirmDialog } from "@/components/image/ImageGenerationConfirmDialog";
@@ -57,13 +65,17 @@ export default function BookAnalysisCharacterAppearancePanel({
   const [activeTaskId, setActiveTaskId] = useState("");
   const [activeScanJobId, setActiveScanJobId] = useState("");
   const [lastScanJob, setLastScanJob] = useState<BookAnalysisCharacterAppearanceScanJob | null>(null);
+  const [scanJobNotFoundHint, setScanJobNotFoundHint] = useState(false);
   const [selectedTermIds, setSelectedTermIds] = useState<string[]>([]);
   const [selectedReferenceAssetIds, setSelectedReferenceAssetIds] = useState<string[]>([]);
   const [showAllSnapshots, setShowAllSnapshots] = useState(false);
   const [snapshotPage, setSnapshotPage] = useState(0);
   const referenceInitializedForCharacter = useRef("");
+  const currentCharacterKeyRef = useRef(`${analysisId}:${character.id}`);
+  currentCharacterKeyRef.current = `${analysisId}:${character.id}`;
   const queryKey = ["book-analysis-character-appearance", analysisId, character.id];
   const termsQueryKey = ["book-analysis-character-appearance-terms", analysisId, character.id, "pending"];
+  const latestScanJobQueryKey = ["book-analysis-character-appearance-scan-job-latest", analysisId, character.id];
   const appearanceQuery = useQuery({
     queryKey,
     queryFn: () => getBookAnalysisCharacterAppearance(analysisId, character.id),
@@ -97,16 +109,64 @@ export default function BookAnalysisCharacterAppearancePanel({
   });
   const characterImages = characterImagesQuery.data?.data ?? [];
 
+  const latestScanJobQuery = useQuery({
+    queryKey: latestScanJobQueryKey,
+    queryFn: () => getLatestBookAnalysisCharacterAppearanceScanJob(analysisId, character.id),
+    enabled: Boolean(analysisId && character.id),
+  });
+
   const scanMutation = useMutation({
-    mutationFn: () => scanBookAnalysisCharacterAppearance(analysisId, character.id, { targetPercent }),
-    onSuccess: async (response) => {
-      if (response.data?.jobId) {
-        setLastScanJob(null);
-        setActiveScanJobId(response.data.jobId);
+    mutationFn: () => {
+      const requestCharacterKey = `${analysisId}:${character.id}`;
+      return scanBookAnalysisCharacterAppearance(analysisId, character.id, { targetPercent }).then((response) => ({
+        requestCharacterKey,
+        response,
+      }));
+    },
+    onSuccess: async ({ requestCharacterKey, response }) => {
+      if (currentCharacterKeyRef.current === requestCharacterKey && response.data?.jobId) {
+        setScanJobNotFoundHint(false);
+        if (isAppearanceScanJobActiveStatus(response.data.status)) {
+          setLastScanJob(null);
+          setActiveScanJobId(response.data.jobId);
+        } else {
+          setActiveScanJobId("");
+          setLastScanJob(response.data);
+        }
       }
       await queryClient.invalidateQueries({ queryKey });
       await queryClient.invalidateQueries({ queryKey: termsQueryKey });
+      await queryClient.invalidateQueries({ queryKey: latestScanJobQueryKey });
       await queryClient.invalidateQueries({ queryKey: queryKeys.bookAnalysis.characters(analysisId) });
+    },
+  });
+
+  const cancelScanMutation = useMutation({
+    mutationFn: (jobId: string) => {
+      const requestCharacterKey = `${analysisId}:${character.id}`;
+      return cancelBookAnalysisCharacterAppearanceScanJob(analysisId, character.id, jobId).then((response) => ({
+        requestCharacterKey,
+        response,
+      }));
+    },
+    onSuccess: async ({ requestCharacterKey, response }) => {
+      if (currentCharacterKeyRef.current === requestCharacterKey) {
+        setScanJobNotFoundHint(false);
+        setActiveScanJobId("");
+        if (response.data) {
+          setLastScanJob(response.data);
+        }
+      }
+      await queryClient.invalidateQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey: latestScanJobQueryKey });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.bookAnalysis.characters(analysisId) });
+    },
+    onError: (error) => {
+      if (isAppearanceScanJobNotFoundError(error)) {
+        setActiveScanJobId("");
+        setScanJobNotFoundHint(true);
+        void queryClient.invalidateQueries({ queryKey: latestScanJobQueryKey });
+      }
     },
   });
 
@@ -134,27 +194,73 @@ export default function BookAnalysisCharacterAppearancePanel({
     queryFn: () => getBookAnalysisCharacterAppearanceScanJob(analysisId, character.id, activeScanJobId),
     enabled: Boolean(activeScanJobId),
     refetchInterval: (query) => {
+      if (isAppearanceScanJobNotFoundError(query.state.error)) {
+        return false;
+      }
       const status = query.state.data?.data?.status;
-      return status === "queued" || status === "running" ? 2000 : false;
+      return !status || isAppearanceScanJobActiveStatus(status) ? 2000 : false;
     },
-    retry: 1,
+    retry: shouldRetryAppearanceScanJobQuery,
   });
   const scanJob = scanJobQuery.data?.data;
+  const displayedScanJob = (scanJob && scanJob.characterId === character.id ? scanJob : null)
+    ?? (lastScanJob && lastScanJob.characterId === character.id ? lastScanJob : null);
+  const scanPresentation = resolveAppearanceScanPresentation(displayedScanJob);
   const scanActive = scanMutation.isPending
-    || Boolean(activeScanJobId && (!scanJob || scanJob.status === "queued" || scanJob.status === "running"));
+    || Boolean(activeScanJobId && (!scanJob || isAppearanceScanJobActiveStatus(scanJob.status)));
+  const canCancelActiveScan = Boolean(activeScanJobId && (!scanJob || isAppearanceScanJobActiveStatus(scanJob.status)));
+
+  useEffect(() => {
+    setActiveScanJobId("");
+    setLastScanJob(null);
+    setScanJobNotFoundHint(false);
+    scanMutation.reset();
+    cancelScanMutation.reset();
+  }, [analysisId, character.id]);
+
+  useEffect(() => {
+    const latestJob = latestScanJobQuery.data?.data;
+    if (!latestJob || latestJob.characterId !== character.id) {
+      return;
+    }
+    if (isAppearanceScanJobActiveStatus(latestJob.status)) {
+      if (!activeScanJobId) {
+        setScanJobNotFoundHint(false);
+        setLastScanJob(null);
+        setActiveScanJobId(latestJob.jobId);
+      }
+      return;
+    }
+    if (!activeScanJobId && !lastScanJob) {
+      setLastScanJob(latestJob);
+    }
+  }, [activeScanJobId, character.id, lastScanJob, latestScanJobQuery.data?.data]);
+
+  useEffect(() => {
+    if (!activeScanJobId || !scanJobQuery.error) {
+      return;
+    }
+    if (!isAppearanceScanJobNotFoundError(scanJobQuery.error)) {
+      return;
+    }
+    setActiveScanJobId("");
+    setScanJobNotFoundHint(true);
+    void queryClient.invalidateQueries({ queryKey: latestScanJobQueryKey });
+  }, [activeScanJobId, latestScanJobQueryKey, queryClient, scanJobQuery.error]);
 
   useEffect(() => {
     if (!scanJob || !activeScanJobId) {
       return;
     }
-    if (scanJob.status === "queued" || scanJob.status === "running") {
+    if (isAppearanceScanJobActiveStatus(scanJob.status)) {
       return;
     }
     void queryClient.invalidateQueries({ queryKey });
+    void queryClient.invalidateQueries({ queryKey: latestScanJobQueryKey });
     void queryClient.invalidateQueries({ queryKey: queryKeys.bookAnalysis.characters(analysisId) });
     setLastScanJob(scanJob);
     setActiveScanJobId("");
-  }, [activeScanJobId, analysisId, queryClient, queryKey, scanJob]);
+  }, [activeScanJobId, analysisId, latestScanJobQueryKey, queryClient, queryKey, scanJob]);
 
   useEffect(() => {
     const available = new Set(pendingTerms.map((term) => term.id));
@@ -323,16 +429,42 @@ export default function BookAnalysisCharacterAppearancePanel({
             ))}
           </div>
         </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="rounded-full"
-          onClick={() => scanMutation.mutate()}
-          disabled={disabled || scanActive}
-        >
-          <ScanLine className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-          {scanActive ? uiI18n.t("scanning", {ns: "bookAnalysis"}) : uiI18n.t("scanToPercent", {ns: "bookAnalysis", targetPercent: uiTextValue((targetPercent), "template")})}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canCancelActiveScan ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="rounded-full"
+              onClick={() => cancelScanMutation.mutate(activeScanJobId)}
+              disabled={disabled || cancelScanMutation.isPending}
+            >
+              <Square className="mr-1.5 h-3 w-3" aria-hidden="true" />
+              {cancelScanMutation.isPending
+                ? uiI18n.t("stoppingAppearanceScan", { ns: "bookAnalysis" })
+                : uiI18n.t(scanPresentation?.cancelActionKey ?? "stopAppearanceScan", { ns: "bookAnalysis" })}
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="rounded-full"
+            onClick={() => {
+              setScanJobNotFoundHint(false);
+              scanMutation.mutate();
+            }}
+            disabled={disabled || scanActive || cancelScanMutation.isPending}
+          >
+            <ScanLine className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+            {scanActive
+              ? uiI18n.t("scanning", { ns: "bookAnalysis" })
+              : uiI18n.t(scanPresentation?.primaryActionKey ?? "scanToPercent", {
+                ns: "bookAnalysis",
+                targetPercent: uiTextValue((targetPercent), "template"),
+              })}
+          </Button>
+        </div>
       </div>
 
       {appearanceQuery.isLoading ? <div className="text-xs text-muted-foreground">{uiI18n.t("loadingAppearanceEvolution", {ns: "bookAnalysis"})}</div> : null}
@@ -341,13 +473,32 @@ export default function BookAnalysisCharacterAppearancePanel({
           {scanMutation.error instanceof Error ? scanMutation.error.message : uiI18n.t("appearanceScanFailed", {ns: "bookAnalysis"})}
         </div>
       ) : null}
-      {scanJob || lastScanJob ? (
-        <div className="rounded-xl bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-          {uiI18n.t("appearanceScanLabel", {ns: "bookAnalysis"})}{(scanJob ?? lastScanJob)?.status === "queued" ? uiI18n.t("scanStatusQueued", {ns: "bookAnalysis"}) : (scanJob ?? lastScanJob)?.status === "running" ? uiI18n.t("scanStatusRunning", {ns: "bookAnalysis"}) : (scanJob ?? lastScanJob)?.status === "succeeded" ? uiI18n.t("scanStatusCompleted", {ns: "bookAnalysis"}) : uiI18n.t("scanStatusFailed", {ns: "bookAnalysis"})}
-          {(scanJob ?? lastScanJob)?.error ? <span className="ml-2 text-destructive">{(scanJob ?? lastScanJob)?.error}</span> : null}
+      {cancelScanMutation.error && !isAppearanceScanJobNotFoundError(cancelScanMutation.error) ? (
+        <div className="text-xs text-destructive">
+          {cancelScanMutation.error instanceof Error ? cancelScanMutation.error.message : uiI18n.t("cancelAppearanceScanFailed", {ns: "bookAnalysis"})}
         </div>
       ) : null}
-      {scanJobQuery.error ? (
+      {scanJobNotFoundHint ? (
+        <div className="rounded-xl bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          {uiI18n.t("scanJobNotFoundHint", { ns: "bookAnalysis" })}
+        </div>
+      ) : null}
+      {displayedScanJob && scanPresentation ? (
+        <div
+          className={
+            scanPresentation.tone === "warning"
+              ? "rounded-xl bg-warning/10 px-3 py-2 text-xs text-foreground"
+              : scanPresentation.tone === "danger"
+                ? "rounded-xl bg-destructive/5 px-3 py-2 text-xs text-destructive"
+                : "rounded-xl bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+          }
+        >
+          {uiI18n.t("appearanceScanLabel", { ns: "bookAnalysis" })}
+          {uiI18n.t(scanPresentation.statusKey, { ns: "bookAnalysis" })}
+          {displayedScanJob.error ? <span className="ml-2 text-destructive">{displayedScanJob.error}</span> : null}
+        </div>
+      ) : null}
+      {scanJobQuery.error && !isAppearanceScanJobNotFoundError(scanJobQuery.error) ? (
         <div className="text-xs text-destructive">
           {scanJobQuery.error instanceof Error ? scanJobQuery.error.message : uiI18n.t("loadScanProgressFailed", {ns: "bookAnalysis"})}
         </div>

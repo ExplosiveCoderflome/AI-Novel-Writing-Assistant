@@ -80,3 +80,7 @@ export function getBookAnalysisHelperTimeoutMs(): number {
 export function getBookAnalysisReservationStaleMs(): number {
   return readInt(process.env.BOOK_ANALYSIS_RESERVATION_STALE_MS, 15 * 60_000, 10_000, 3_600_000);
 }
+
+export function getDocumentChapterSplitTimeoutMs(): number {
+  return readInt(process.env.DOCUMENT_CHAPTER_SPLIT_TIMEOUT_MS, 120_000, 5_000, 600_000);
+}

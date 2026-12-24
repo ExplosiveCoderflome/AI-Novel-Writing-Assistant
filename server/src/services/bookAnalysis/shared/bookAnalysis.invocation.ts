@@ -24,6 +24,7 @@ export const BOOK_ANALYSIS_STAGES = {
   helperAppearanceScan: "book_analysis.helper.appearance_scan",
   helperAppearanceConsolidate: "book_analysis.helper.appearance_consolidate",
   helperAppearanceMerge: "book_analysis.helper.appearance_merge",
+  helperChapterSplit: "book_analysis.helper.chapter_split",
 } as const;
 
 export type BookAnalysisStage = (typeof BOOK_ANALYSIS_STAGES)[keyof typeof BOOK_ANALYSIS_STAGES];
@@ -40,6 +41,7 @@ export const BOOK_ANALYSIS_ENTRYPOINTS = {
   appearanceScan: "book_analysis.helper.appearance_scan",
   appearanceConsolidate: "book_analysis.helper.appearance_consolidate",
   appearanceMerge: "book_analysis.helper.appearance_merge",
+  chapterSplit: "book_analysis.helper.chapter_split",
 } as const;
 
 export type BookAnalysisEntrypoint = (typeof BOOK_ANALYSIS_ENTRYPOINTS)[keyof typeof BOOK_ANALYSIS_ENTRYPOINTS];

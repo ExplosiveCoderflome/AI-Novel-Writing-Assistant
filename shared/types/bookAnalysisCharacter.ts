@@ -188,7 +188,7 @@ export interface BookAnalysisCharacterAppearanceScanInput {
   targetPercent: number;
 }
 
-export type BookAnalysisCharacterAppearanceScanJobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type BookAnalysisCharacterAppearanceScanJobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
 
 export interface BookAnalysisCharacterAppearanceScanJob {
   jobId: string;

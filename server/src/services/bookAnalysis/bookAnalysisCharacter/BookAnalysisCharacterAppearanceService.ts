@@ -1,13 +1,14 @@
-import { randomUUID } from "node:crypto";
 import type {
   BookAnalysisCharacterAppearance,
   BookAnalysisCharacterAppearanceScanInput,
   BookAnalysisCharacterAppearanceScanJob,
+  BookAnalysisCharacterAppearanceScanJobStatus,
   BookAnalysisCharacterEvidenceItem,
 } from "@ai-novel/shared/types/bookAnalysisCharacter";
 import type { CharacterProfile } from "@ai-novel/shared/types/characterProfile";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../../db/prisma";
+import { withSqliteRetry } from "../../../db/sqliteRetry";
 import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import {
@@ -35,6 +36,7 @@ import {
 } from "../shared/bookAnalysis.invocation";
 import type { SourceNote } from "../shared/bookAnalysis.types";
 import {
+  isMissingTableError,
   normalizeMaxTokens,
   normalizeTemperature,
   renderNotesForPrompt,
@@ -47,7 +49,12 @@ import {
 
 type AppearancePromptRunner = typeof runStructuredPrompt;
 
+const APPEARANCE_SCAN_HEARTBEAT_INTERVAL_MS = 20_000;
+const APPEARANCE_SCAN_STALE_TIMEOUT_MS = 180_000;
+const APPEARANCE_SCAN_INTERRUPTED_ERROR = "服务重启后外貌扫描已中断，已有快照已保留，可重新发起扫描。";
+
 interface AppearanceContext {
+  analysisId: string;
   documentId: string;
   documentVersionId: string;
   documentContent: string;
@@ -66,16 +73,42 @@ interface ChapterSlice {
   content: string;
 }
 
-type AppearanceScanJobRow = Omit<BookAnalysisCharacterAppearanceScanJob, "createdAt" | "startedAt" | "finishedAt" | "updatedAt"> & {
+interface PersistedScanJobRow {
+  id: string;
+  analysisId: string;
+  characterId: string;
+  targetPercent: number;
+  status: string;
+  error: string | null;
+  heartbeatAt: Date | null;
   createdAt: Date;
-  startedAt?: Date | null;
-  finishedAt?: Date | null;
+  startedAt: Date | null;
+  finishedAt: Date | null;
   updatedAt: Date;
-};
+}
 
-function serializeScanJob(job: AppearanceScanJobRow): BookAnalysisCharacterAppearanceScanJob {
+function normalizeJobStatus(status: string): BookAnalysisCharacterAppearanceScanJobStatus {
+  switch (status) {
+    case "queued":
+    case "running":
+    case "succeeded":
+    case "failed":
+    case "cancelled":
+    case "interrupted":
+      return status;
+    default:
+      return "failed";
+  }
+}
+
+function serializeScanJob(job: PersistedScanJobRow): BookAnalysisCharacterAppearanceScanJob {
   return {
-    ...job,
+    jobId: job.id,
+    analysisId: job.analysisId,
+    characterId: job.characterId,
+    targetPercent: job.targetPercent,
+    status: normalizeJobStatus(job.status),
+    error: job.error,
     createdAt: job.createdAt.toISOString(),
     startedAt: job.startedAt?.toISOString() ?? null,
     finishedAt: job.finishedAt?.toISOString() ?? null,
@@ -126,8 +159,8 @@ function readCandidateTerms(value: unknown): AppearanceCandidateTerm[] {
 }
 
 export class BookAnalysisCharacterAppearanceService {
-  private readonly scanJobs = new Map<string, AppearanceScanJobRow>();
   private readonly scanJobControllers = new Map<string, AbortController>();
+  private readonly enqueueLocks = new Map<string, Promise<BookAnalysisCharacterAppearanceScanJob>>();
   private readonly scanQueue: string[] = [];
   private readonly activeScanKeys = new Set<string>();
   private activeScanCount = 0;
@@ -157,57 +190,132 @@ export class BookAnalysisCharacterAppearanceService {
     characterId: string,
     input: BookAnalysisCharacterAppearanceScanInput,
   ): Promise<BookAnalysisCharacterAppearanceScanJob> {
+    const lockKey = `${analysisId}:${characterId}`;
+    const existingLock = this.enqueueLocks.get(lockKey);
+    if (existingLock) {
+      return existingLock;
+    }
+
+    const promise = this.enqueueAppearanceScanLocked(analysisId, characterId, input).finally(() => {
+      if (this.enqueueLocks.get(lockKey) === promise) {
+        this.enqueueLocks.delete(lockKey);
+      }
+    });
+    this.enqueueLocks.set(lockKey, promise);
+    return promise;
+  }
+
+  private async enqueueAppearanceScanLocked(
+    analysisId: string,
+    characterId: string,
+    input: BookAnalysisCharacterAppearanceScanInput,
+  ): Promise<BookAnalysisCharacterAppearanceScanJob> {
     const targetPercent = Math.max(0, Math.min(100, Math.round(input.targetPercent)));
     await this.assertAnalysisWritable(analysisId);
     await this.assertCharacterExists(analysisId, characterId);
-    const activeJob = this.findActiveScanJob(analysisId, characterId);
-    if (activeJob) {
-      return serializeScanJob(activeJob);
-    }
+
+    // Check remaining budget BEFORE creating a scan job so exhausted analyses fail fast.
+    await new BookAnalysisBudgetGuard(analysisId).assertCanDispatch();
 
     const now = new Date();
-    const job: AppearanceScanJobRow = {
-      jobId: randomUUID(),
-      analysisId,
-      characterId,
-      targetPercent,
-      status: "queued",
-      error: null,
-      createdAt: now,
-      startedAt: null,
-      finishedAt: null,
-      updatedAt: now,
-    };
-    this.scanJobs.set(job.jobId, job);
-    this.scanQueue.push(job.jobId);
-    this.scheduleScanJobs();
-    return serializeScanJob(job);
+    const staleCutoff = new Date(now.getTime() - APPEARANCE_SCAN_STALE_TIMEOUT_MS);
+
+    const { row, created } = await withSqliteRetry(() => prisma.$transaction(async (tx) => {
+      const active = await tx.bookAnalysisAppearanceScanJob.findFirst({
+        where: {
+          analysisId,
+          characterId,
+          status: { in: ["queued", "running"] },
+        },
+        orderBy: [{ createdAt: "desc" }],
+      });
+      if (active) {
+        const isLocallyTracked = this.scanJobControllers.has(active.id) || this.scanQueue.includes(active.id);
+        const lastActivity = active.heartbeatAt ?? active.updatedAt;
+        const isStaleOrphan = !isLocallyTracked && lastActivity.getTime() < staleCutoff.getTime();
+        if (!isStaleOrphan) {
+          return { row: active, created: false };
+        }
+        await tx.bookAnalysisAppearanceScanJob.updateMany({
+          where: { id: active.id, status: { in: ["queued", "running"] } },
+          data: {
+            status: "interrupted",
+            finishedAt: now,
+            error: APPEARANCE_SCAN_INTERRUPTED_ERROR,
+          },
+        });
+      }
+
+      const nextRow = await tx.bookAnalysisAppearanceScanJob.create({
+        data: {
+          analysisId,
+          characterId,
+          targetPercent,
+          status: "queued",
+          error: null,
+          heartbeatAt: now,
+        },
+      });
+      return { row: nextRow, created: true };
+    }), { label: "book-analysis-appearance-scan-enqueue" });
+
+    if (created) {
+      this.scanQueue.push(row.id);
+      this.scheduleScanJobs();
+    }
+    return serializeScanJob(row);
   }
 
-  getAppearanceScanJob(jobId: string): BookAnalysisCharacterAppearanceScanJob | null {
-    const job = this.scanJobs.get(jobId);
-    return job ? serializeScanJob(job) : null;
+  async getAppearanceScanJob(jobId: string): Promise<BookAnalysisCharacterAppearanceScanJob | null> {
+    const row = await prisma.bookAnalysisAppearanceScanJob.findUnique({
+      where: { id: jobId },
+    });
+    return row ? serializeScanJob(row) : null;
   }
 
-  cancelAppearanceScanJob(
+  async getLatestAppearanceScanJob(
+    analysisId: string,
+    characterId: string,
+  ): Promise<BookAnalysisCharacterAppearanceScanJob | null> {
+    await this.assertCharacterExists(analysisId, characterId);
+    const row = await prisma.bookAnalysisAppearanceScanJob.findFirst({
+      where: { analysisId, characterId },
+      orderBy: [{ createdAt: "desc" }],
+    });
+    return row ? serializeScanJob(row) : null;
+  }
+
+  async cancelAppearanceScanJob(
     analysisId: string,
     characterId: string,
     jobId: string,
-  ): BookAnalysisCharacterAppearanceScanJob | null {
-    const job = this.scanJobs.get(jobId);
-    if (!job || job.analysisId !== analysisId || job.characterId !== characterId) {
+  ): Promise<BookAnalysisCharacterAppearanceScanJob | null> {
+    const existing = await prisma.bookAnalysisAppearanceScanJob.findFirst({
+      where: { id: jobId, analysisId, characterId },
+    });
+    if (!existing) {
       return null;
     }
-    if (job.status === "succeeded" || job.status === "failed" || job.status === "cancelled") {
-      return serializeScanJob(job);
+    const status = normalizeJobStatus(existing.status);
+    if (status === "succeeded" || status === "failed" || status === "cancelled" || status === "interrupted") {
+      return serializeScanJob(existing);
     }
+
     const now = new Date();
-    Object.assign(job, {
-      status: "cancelled" as const,
-      finishedAt: now,
-      updatedAt: now,
-      error: null,
-    });
+    await withSqliteRetry(() => prisma.bookAnalysisAppearanceScanJob.updateMany({
+      where: {
+        id: jobId,
+        analysisId,
+        characterId,
+        status: { in: ["queued", "running"] },
+      },
+      data: {
+        status: "cancelled",
+        finishedAt: now,
+        error: null,
+      },
+    }), { label: "book-analysis-appearance-scan-cancel" });
+
     const queueIndex = this.scanQueue.indexOf(jobId);
     if (queueIndex >= 0) {
       this.scanQueue.splice(queueIndex, 1);
@@ -216,14 +324,108 @@ export class BookAnalysisCharacterAppearanceService {
     if (controller && !controller.signal.aborted) {
       controller.abort(new BookAnalysisRequestAbortedError("角色外貌扫描已取消。"));
     }
-    return serializeScanJob(job);
+
+    const latest = await prisma.bookAnalysisAppearanceScanJob.findUnique({ where: { id: jobId } });
+    return latest ? serializeScanJob(latest) : serializeScanJob({
+      ...existing,
+      status: "cancelled",
+      finishedAt: now,
+      updatedAt: now,
+      error: null,
+    });
   }
 
-  cancelJobsForAnalysis(analysisId: string): void {
-    for (const job of this.scanJobs.values()) {
-      if (job.analysisId === analysisId && (job.status === "queued" || job.status === "running")) {
-        this.cancelAppearanceScanJob(job.analysisId, job.characterId, job.jobId);
+  async cancelJobsForAnalysis(analysisId: string): Promise<void> {
+    try {
+      const activeRows = await prisma.bookAnalysisAppearanceScanJob.findMany({
+        where: {
+          analysisId,
+          status: { in: ["queued", "running"] },
+        },
+        select: { id: true },
+      });
+      if (activeRows.length === 0) {
+        return;
       }
+      const ids = activeRows.map((item) => item.id);
+      const now = new Date();
+      await withSqliteRetry(() => prisma.bookAnalysisAppearanceScanJob.updateMany({
+        where: {
+          id: { in: ids },
+          status: { in: ["queued", "running"] },
+        },
+        data: {
+          status: "cancelled",
+          finishedAt: now,
+          error: null,
+        },
+      }), { label: "book-analysis-appearance-scan-cancel-analysis" });
+
+      for (const jobId of ids) {
+        const queueIndex = this.scanQueue.indexOf(jobId);
+        if (queueIndex >= 0) {
+          this.scanQueue.splice(queueIndex, 1);
+        }
+        const controller = this.scanJobControllers.get(jobId);
+        if (controller && !controller.signal.aborted) {
+          controller.abort(new BookAnalysisRequestAbortedError("所属拆书已归档，外貌扫描已取消。"));
+        }
+      }
+    } catch (error) {
+      if (isMissingTableError(error)) {
+        return;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Marks orphaned `queued`/`running` appearance scan jobs as `interrupted` without
+   * auto-restarting paid model calls or touching already-saved snapshots.
+   * When `onlyStaleBefore` is provided (periodic watchdog or multi-instance mode),
+   * only stale rows whose heartbeat expired are reclaimed so live sibling instances are untouched.
+   */
+  async markInterruptedScanJobs(options: { onlyStaleBefore?: Date } = {}): Promise<number> {
+    try {
+      const where = {
+        status: { in: ["queued", "running"] },
+        ...(options.onlyStaleBefore
+          ? {
+              OR: [
+                { heartbeatAt: { lt: options.onlyStaleBefore } },
+                { heartbeatAt: null, updatedAt: { lt: options.onlyStaleBefore } },
+              ],
+            }
+          : {}),
+      };
+      const rows = await prisma.bookAnalysisAppearanceScanJob.findMany({
+        where,
+        select: { id: true },
+      });
+      const targetIds = rows
+        .map((row) => row.id)
+        .filter((id) => !this.scanJobControllers.has(id) && !this.scanQueue.includes(id));
+      if (targetIds.length === 0) {
+        return 0;
+      }
+      const now = new Date();
+      const updated = await withSqliteRetry(() => prisma.bookAnalysisAppearanceScanJob.updateMany({
+        where: {
+          id: { in: targetIds },
+          status: { in: ["queued", "running"] },
+        },
+        data: {
+          status: "interrupted",
+          finishedAt: now,
+          error: APPEARANCE_SCAN_INTERRUPTED_ERROR,
+        },
+      }), { label: "book-analysis-appearance-scan-interrupt" });
+      return updated.count;
+    } catch (error) {
+      if (isMissingTableError(error)) {
+        return 0;
+      }
+      throw error;
     }
   }
 
@@ -246,7 +448,7 @@ export class BookAnalysisCharacterAppearanceService {
     }
 
     const profile = normalizeProfile(parseJsonObject(character.profileJson) ?? {}, character.name, character.role);
-    const chapters = await this.buildChapterSlices(context);
+    const chapters = await this.buildChapterSlices(context, options.signal);
     throwIfBookAnalysisAborted(options.signal);
     const targetCount = Math.min(chapters.length, Math.ceil(chapters.length * targetPercent / 100));
     const appearanceRow = await prisma.bookAnalysisCharacterAppearance.upsert({
@@ -544,106 +746,117 @@ export class BookAnalysisCharacterAppearanceService {
     }
   }
 
-  private findActiveScanJob(analysisId: string, characterId: string): AppearanceScanJobRow | null {
-    for (const job of this.scanJobs.values()) {
-      if (
-        job.analysisId === analysisId
-        && job.characterId === characterId
-        && (job.status === "queued" || job.status === "running")
-      ) {
-        return job;
-      }
-    }
-    return null;
-  }
-
   private scheduleScanJobs(): void {
     while (this.activeScanCount < getBookAnalysisAppearanceScanConcurrency()) {
       const jobId = this.scanQueue.shift();
       if (!jobId) {
         return;
       }
-      const job = this.scanJobs.get(jobId);
-      if (!job || job.status !== "queued") {
-        continue;
-      }
-      const scanKey = `${job.analysisId}:${job.characterId}`;
-      if (this.activeScanKeys.has(scanKey)) {
-        this.scanQueue.push(jobId);
-        return;
-      }
       this.activeScanCount += 1;
-      this.activeScanKeys.add(scanKey);
-      void this.runScanJob(job, scanKey).finally(() => {
+      void this.runScanJobById(jobId).finally(() => {
         this.activeScanCount = Math.max(0, this.activeScanCount - 1);
-        this.activeScanKeys.delete(scanKey);
         this.scheduleScanJobs();
       });
     }
   }
 
-  private async runScanJob(job: AppearanceScanJobRow, scanKey: string): Promise<void> {
-    const isJobCancelled = (): boolean => job.status === "cancelled";
-    if (isJobCancelled()) {
+  private async runScanJobById(jobId: string): Promise<void> {
+    const job = await prisma.bookAnalysisAppearanceScanJob.findUnique({
+      where: { id: jobId },
+    });
+    if (!job || job.status !== "queued") {
       return;
     }
-    const controller = new AbortController();
-    this.scanJobControllers.set(job.jobId, controller);
+
+    const scanKey = `${job.analysisId}:${job.characterId}`;
+    if (this.activeScanKeys.has(scanKey)) {
+      this.scanQueue.push(jobId);
+      return;
+    }
+
     const startedAt = new Date();
-    Object.assign(job, {
-      status: "running" as const,
-      startedAt,
-      updatedAt: startedAt,
-      error: null,
-    });
+    const claimed = await withSqliteRetry(() => prisma.bookAnalysisAppearanceScanJob.updateMany({
+      where: { id: jobId, status: "queued" },
+      data: {
+        status: "running",
+        startedAt,
+        heartbeatAt: startedAt,
+        error: null,
+      },
+    }), { label: "book-analysis-appearance-scan-claim" });
+    if (claimed.count !== 1) {
+      return;
+    }
+
+    const controller = new AbortController();
+    this.activeScanKeys.add(scanKey);
+    this.scanJobControllers.set(jobId, controller);
+
+    const heartbeatTimer = setInterval(() => {
+      if (controller.signal.aborted) {
+        return;
+      }
+      void prisma.bookAnalysisAppearanceScanJob.updateMany({
+        where: { id: jobId, status: "running" },
+        data: { heartbeatAt: new Date() },
+      }).catch(() => undefined);
+    }, APPEARANCE_SCAN_HEARTBEAT_INTERVAL_MS);
+    heartbeatTimer.unref?.();
+
     try {
       await this.scanAppearance(
         job.analysisId,
         job.characterId,
         { targetPercent: job.targetPercent },
-        { signal: controller.signal, taskId: job.jobId },
+        { signal: controller.signal, taskId: jobId },
       );
-      if (isJobCancelled() || controller.signal.aborted) {
-        const finishedAt = new Date();
-        Object.assign(job, {
-          status: "cancelled" as const,
-          finishedAt: job.finishedAt ?? finishedAt,
-          updatedAt: finishedAt,
-          error: null,
-        });
+      const finishedAt = new Date();
+      if (controller.signal.aborted) {
+        await withSqliteRetry(() => prisma.bookAnalysisAppearanceScanJob.updateMany({
+          where: { id: jobId, status: { in: ["queued", "running"] } },
+          data: { status: "cancelled", finishedAt, error: null },
+        }), { label: "book-analysis-appearance-scan-finish-cancel" });
         return;
       }
-      const finishedAt = new Date();
-      Object.assign(job, {
-        status: "succeeded" as const,
-        finishedAt,
-        updatedAt: finishedAt,
-        error: null,
-      });
+      // Guarded on `status: "running"` so a concurrent cancel can never be overwritten as succeeded.
+      await withSqliteRetry(() => prisma.bookAnalysisAppearanceScanJob.updateMany({
+        where: { id: jobId, status: "running" },
+        data: {
+          status: "succeeded",
+          finishedAt,
+          error: null,
+        },
+      }), { label: "book-analysis-appearance-scan-finish" });
     } catch (error) {
       const finishedAt = new Date();
-      if (isJobCancelled() || isBookAnalysisRequestAborted(error, controller.signal)) {
-        Object.assign(job, {
-          status: "cancelled" as const,
-          finishedAt: job.finishedAt ?? finishedAt,
-          updatedAt: finishedAt,
-          error: null,
-        });
+      if (isBookAnalysisRequestAborted(error, controller.signal)) {
+        await withSqliteRetry(() => prisma.bookAnalysisAppearanceScanJob.updateMany({
+          where: { id: jobId, status: { in: ["queued", "running"] } },
+          data: {
+            status: "cancelled",
+            finishedAt,
+            error: null,
+          },
+        }), { label: "book-analysis-appearance-scan-abort" });
         return;
       }
-      Object.assign(job, {
-        status: "failed" as const,
-        finishedAt,
-        updatedAt: finishedAt,
-        error: normalizeErrorMessage(error),
-      });
+      await withSqliteRetry(() => prisma.bookAnalysisAppearanceScanJob.updateMany({
+        where: { id: jobId, status: "running" },
+        data: {
+          status: "failed",
+          finishedAt,
+          error: normalizeErrorMessage(error),
+        },
+      }), { label: "book-analysis-appearance-scan-fail" });
       console.error("[book-analysis.character.appearance] scan job failed", {
-        jobId: job.jobId,
+        jobId,
         scanKey,
         error,
       });
     } finally {
-      this.scanJobControllers.delete(job.jobId);
+      clearInterval(heartbeatTimer);
+      this.scanJobControllers.delete(jobId);
+      this.activeScanKeys.delete(scanKey);
     }
   }
 
@@ -676,6 +889,7 @@ export class BookAnalysisCharacterAppearanceService {
       signal,
     });
     return {
+      analysisId,
       documentId: analysis.documentId,
       documentVersionId: analysis.documentVersionId,
       documentContent: analysis.documentVersion.content,
@@ -689,10 +903,11 @@ export class BookAnalysisCharacterAppearanceService {
     };
   }
 
-  private async buildChapterSlices(context: AppearanceContext): Promise<ChapterSlice[]> {
+  private async buildChapterSlices(context: AppearanceContext, signal?: AbortSignal): Promise<ChapterSlice[]> {
     const { chapters } = await this.chapterService.ensureChaptersForVersion(
       context.documentVersionId,
       context.documentId,
+      { analysisId: context.analysisId, signal },
     );
     return chapters
       .filter((chapter) =>
@@ -758,4 +973,3 @@ export class BookAnalysisCharacterAppearanceService {
 }
 
 export const bookAnalysisCharacterAppearanceService = new BookAnalysisCharacterAppearanceService();
-
