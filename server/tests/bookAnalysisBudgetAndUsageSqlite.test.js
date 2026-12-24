@@ -837,3 +837,63 @@ test("B11 appearance scan job cancel route aborts in-flight scan, prevents later
     cancelMock.mock.restore();
   }
 });
+
+test("B12 old analyses retain live reservations and late settlement cannot release a successor", async () => {
+  const old = new Date(Date.now() - 3_600_000);
+  const { analysis } = await createAnalysisFixture({ status: "succeeded", budgetTokens: 1000 });
+  const where = { id: analysis.id };
+  const guard = new BookAnalysisBudgetGuard(analysis.id);
+  await prisma.bookAnalysis.update({ where, data: { updatedAt: old } });
+  const a = await guard.reserve(600);
+  await assert.rejects(guard.reserve(600), BookAnalysisBudgetExceededError);
+  await prisma.bookAnalysis.update({ where, data: { status: "running", attemptCount: 1, lastRunAt: old, heartbeatAt: old } });
+  await new BookAnalysisWatchdogService(() => {}).recoverTimedOutAnalyses();
+  const b = await guard.reserve(600);
+  await a.settle({ promptTokens: 30, completionTokens: 20, totalTokens: 50 });
+  const state = await prisma.bookAnalysis.findUniqueOrThrow({ where });
+  assert.equal(state.usedTokens, 50);
+  assert.equal(state.reservedTokens, 600);
+  await b.release();
+  assert.equal(await prisma.bookAnalysisReservation.count({ where: { analysisId: analysis.id } }), 0);
+});
+
+test("B13 scoped cancellation and tracked provider failures settle known usage once", async () => {
+  const { withExecutionSignal } = require("../dist/platform/runtime/execution");
+  const { analysis } = await createAnalysisFixture({ budgetTokens: 1000 });
+  const guard = new BookAnalysisBudgetGuard(analysis.id);
+  const controller = new AbortController();
+  const tokenUsage = { promptTokens: 30, completionTokens: 20, totalTokens: 50 };
+  const llm = attachLLMUsageTracking({
+    invoke: async () => { throw Object.assign(new Error("provider"), { tokenUsage }); },
+    stream: async () => ({ async *[Symbol.asyncIterator]() {
+      yield { content: "partial", usage_metadata: { input_tokens: 90, output_tokens: 40, total_tokens: 130 } };
+      controller.abort(new Error("cancelled"));
+      throw controller.signal.reason;
+    } }),
+    batch: async () => [],
+  }, { provider: "openai", model: "fixture", requestProtocol: "openai-compatible" });
+  await assert.rejects(guard.runWithReservation({ estimatedTokens: 200 }, () => llm.invoke("hi")), /provider/);
+  await assert.rejects(withExecutionSignal(controller.signal, () => guard.runWithReservation({
+    estimatedTokens: 200, signal: controller.signal,
+  }, async () => {
+    for await (const chunk of await llm.stream("hi")) assert.equal(chunk.content, "partial");
+  })), /cancelled/);
+  const row = await prisma.bookAnalysis.findUniqueOrThrow({ where: { id: analysis.id } });
+  assert.equal(row.usedTokens, 180);
+  assert.equal(row.reservedTokens, 0);
+});
+
+test("B14 failed settlement rejects the successful result without repeating the paid call", async () => {
+  const { analysis } = await createAnalysisFixture({ budgetTokens: 1000 });
+  const guard = new BookAnalysisBudgetGuard(analysis.id);
+  let calls = 0;
+  await prisma.$executeRawUnsafe(`CREATE TRIGGER reject_fixture_charge BEFORE UPDATE OF usedTokens ON BookAnalysis
+    WHEN NEW.usedTokens = 77 BEGIN SELECT RAISE(ABORT, 'fixture charge failure'); END`);
+  await assert.rejects(guard.runWithReservation({ estimatedTokens: 200 }, async (scope) => {
+    calls += 1;
+    scope.reportUsage({ promptTokens: 57, completionTokens: 20, totalTokens: 77 });
+    return "success";
+  }), /fixture charge failure/);
+  assert.equal(calls, 1);
+  assert.equal((await prisma.bookAnalysis.findUniqueOrThrow({ where: { id: analysis.id } })).reservedTokens, 200);
+});

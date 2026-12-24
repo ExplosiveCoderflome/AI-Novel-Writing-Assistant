@@ -3355,6 +3355,8 @@ model KnowledgeDocument {
 }
 
 model KnowledgeDocumentVersion {
+  splitOwner String?
+  splitExpiresAt DateTime?
   id                 String               @id @default(cuid())
   documentId         String
   versionNumber      Int
@@ -3420,6 +3422,8 @@ model BookAnalysis {
   budgetTokens                Int?
   usedTokens                  Int?      @default(0)
   reservedTokens              Int       @default(0)
+  reservationEpoch Int @default(0)
+  budgetReservations BookAnalysisReservation[]
   userFocusInstruction        String?
   sourceStartChapterIndex     Int?
   sourceEndChapterIndex       Int?
@@ -4792,4 +4796,14 @@ model OutlineFeedbackRun {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@index([projectId, createdAt])
+}
+
+model BookAnalysisReservation {
+  id String @id
+  analysisId String
+  analysis BookAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  epoch Int?
+  tokens Int
+  heartbeatAt DateTime
+  @@index([analysisId, heartbeatAt])
 }

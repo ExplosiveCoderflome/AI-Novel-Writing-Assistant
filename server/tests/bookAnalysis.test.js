@@ -499,6 +499,7 @@ test("BookAnalysisCharacterService persists generated profile arcs and scenes on
     return row;
   };
   prisma.$transaction = async (callback) => callback({
+    $executeRaw: async () => 0,
     bookAnalysisCharacter: {
       create: async ({ data }) => {
         const row = { id: `char-${characterCreates.length + 1}`, ...data };
@@ -898,7 +899,7 @@ test("BookAnalysisCharacterAppearanceService queues scans instead of blocking HT
   };
   prisma.bookAnalysisCharacter.count = async ({ where }) =>
     where.id === "bac-1" && where.analysisId === "analysis-1" ? 1 : 0;
-  prisma.$transaction = async (fn) => fn({ bookAnalysisAppearanceScanJob: scanJobDelegate });
+  prisma.$transaction = async (fn) => fn({ $executeRaw: async (sql) => Number(sql[0].includes('SET "status"')), bookAnalysisAppearanceScanJob: scanJobDelegate });
   prisma.bookAnalysisAppearanceScanJob.findMany = scanJobDelegate.findMany;
   prisma.bookAnalysisAppearanceScanJob.findUnique = scanJobDelegate.findUnique;
   prisma.bookAnalysisAppearanceScanJob.create = scanJobDelegate.create;
@@ -939,6 +940,7 @@ test("BookAnalysisCharacterAppearanceService queues scans instead of blocking HT
 
 test("BookAnalysisCharacterAppearanceService persists pending candidate terms from snapshots", async () => {
   const original = {
+    transaction: prisma.$transaction,
     analysisFindUnique: prisma.bookAnalysis.findUnique,
     analysisUpdate: prisma.bookAnalysis.update,
     analysisUpdateMany: prisma.bookAnalysis.updateMany,
@@ -957,6 +959,12 @@ test("BookAnalysisCharacterAppearanceService persists pending candidate terms fr
   };
   const now = new Date("2026-06-28T10:00:00.000Z");
   const createdTerms = [];
+  prisma.$transaction = async (fn) => fn({
+    $executeRaw: async (sql) => Number(sql[0].includes('SET "status"')),
+    bookAnalysisCharacterAppearance: prisma.bookAnalysisCharacterAppearance,
+    bookAnalysisCharacterAppearanceSnapshot: prisma.bookAnalysisCharacterAppearanceSnapshot,
+    bookAnalysisCharacterAppearanceTerm: prisma.bookAnalysisCharacterAppearanceTerm,
+  });
   const snapshots = [];
 
   prisma.bookAnalysis.findUnique = async ({ select, include }) => {
@@ -1088,6 +1096,7 @@ test("BookAnalysisCharacterAppearanceService persists pending candidate terms fr
     assert.equal(createdTerms[0].chapterIndex, 0);
     assert.match(createdTerms[0].evidenceJson, /chapter_chunk/);
   } finally {
+    prisma.$transaction = original.transaction;
     prisma.bookAnalysis.findUnique = original.analysisFindUnique;
     prisma.bookAnalysis.update = original.analysisUpdate;
     prisma.bookAnalysis.updateMany = original.analysisUpdateMany;
@@ -1625,6 +1634,8 @@ test("bindEvidenceToDocumentChapters attaches chapter index and source offsets",
 
 test("DocumentChapterService splits standard Chinese chapter headings and caches rows", async () => {
   const original = {
+    count: prisma.knowledgeDocumentVersion.count,
+    updateMany: prisma.knowledgeDocumentVersion.updateMany,
     versionFindUnique: prisma.knowledgeDocumentVersion.findUnique,
     chapterFindMany: prisma.documentChapter.findMany,
     transaction: prisma.$transaction,
@@ -1648,13 +1659,17 @@ test("DocumentChapterService splits standard Chinese chapter headings and caches
     createdAt: new Date("2026-06-24T00:00:00.000Z"),
     updatedAt: new Date("2026-06-24T00:00:00.000Z"),
   }));
+  prisma.knowledgeDocumentVersion.count = async () => 1;
+  prisma.knowledgeDocumentVersion.updateMany = async () => ({ count: 1 });
   prisma.knowledgeDocumentVersion.findUnique = async () => ({
     id: "version-1",
     documentId: "document-1",
     content,
   });
   prisma.$transaction = async (callback) => callback({
+    knowledgeDocumentVersion: prisma.knowledgeDocumentVersion,
     documentChapter: {
+      findMany: prisma.documentChapter.findMany,
       deleteMany: async () => {
         createdRows.length = 0;
         return { count: 0 };
@@ -1680,6 +1695,8 @@ test("DocumentChapterService splits standard Chinese chapter headings and caches
     ]);
     assert.ok(result.chapters[1].startOffset > result.chapters[0].startOffset);
   } finally {
+    prisma.knowledgeDocumentVersion.count = original.count;
+    prisma.knowledgeDocumentVersion.updateMany = original.updateMany;
     prisma.knowledgeDocumentVersion.findUnique = original.versionFindUnique;
     prisma.documentChapter.findMany = original.chapterFindMany;
     prisma.$transaction = original.transaction;

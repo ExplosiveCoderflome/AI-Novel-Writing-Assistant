@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "../../../db/prisma";
 import { withSqliteRetry } from "../../../db/sqliteRetry";
 import {
+  getLlmUsageTrackingContext,
   sumTokenUsage,
   type LlmTokenUsageSnapshot,
 } from "../../../llm/usageTracking";
+import { withoutExecutionSignal } from "../../../platform/runtime/execution";
 import { AppError } from "../../../middleware/errorHandler";
 import { withModelRequestGuard } from "../../../platform/llm/retries";
 import { runWithInvocationUsageObserver } from "../../../platform/llm/usage";
@@ -15,6 +17,8 @@ import {
 } from "../shared/bookAnalysis.invocation";
 
 export const BOOK_ANALYSIS_BUDGET_EXCEEDED_CODE = "budget_exceeded";
+
+export class BookAnalysisSettlementError extends Error {}
 
 export class BookAnalysisBudgetExceededError extends AppError {
   constructor(
@@ -135,59 +139,38 @@ export interface BookAnalysisBudgetRunScope {
   getEffectiveUsage(): { usage: LlmTokenUsageSnapshot | null; usageUnknown: boolean };
 }
 
-export type BookAnalysisBudgetDbClient = Pick<typeof prisma, "bookAnalysis"> & {
-  $executeRaw?: typeof prisma.$executeRaw;
-};
+export type BookAnalysisBudgetDbClient = Pick<typeof prisma, "bookAnalysis" | "bookAnalysisReservation" | "$executeRaw">;
+
+// Serialize all changes on the parent before reading or changing its active reservations.
+// Raw updates deliberately leave the task heartbeat/updatedAt untouched.
+async function lockBudget(db: BookAnalysisBudgetDbClient, analysisId: string) {
+  const locked = await db.$executeRaw`UPDATE "BookAnalysis" SET "reservedTokens" = "reservedTokens" WHERE "id" = ${analysisId}`;
+  if (!locked) return null;
+  const state = await db.bookAnalysis.findUniqueOrThrow({
+    where: { id: analysisId }, select: { ...budgetSelection, reservationEpoch: true },
+  });
+  await db.bookAnalysisReservation.deleteMany({
+    where: { analysisId, OR: [
+      { epoch: { not: state.reservationEpoch } },
+      { heartbeatAt: { lt: new Date(Date.now() - getBookAnalysisReservationStaleMs()) } },
+    ] },
+  });
+  const active = await db.bookAnalysisReservation.aggregate({ where: { analysisId }, _sum: { tokens: true } });
+  return { ...state, reservedTokens: active._sum.tokens ?? 0 };
+}
 
 async function applyAtomicBudgetDelta(
-  analysisId: string,
-  reservedToRelease: number,
-  actualTokensToAdd: number,
-  db: BookAnalysisBudgetDbClient = prisma,
+  analysisId: string, reservationId: string, actual: number, db: BookAnalysisBudgetDbClient,
 ): Promise<BookAnalysisBudgetState | null> {
-  const release = Math.max(0, Math.floor(reservedToRelease));
-  const add = Math.max(0, Math.floor(actualTokensToAdd));
-
-  if (release === 0 && add === 0) {
-    return db.bookAnalysis.findUnique({
-      where: { id: analysisId },
-      select: { budgetTokens: true, usedTokens: true, reservedTokens: true },
-    });
-  }
-
-  if (release > 0 && typeof db.$executeRaw === "function") {
-    const affected = await db.$executeRaw`
-      UPDATE "BookAnalysis"
-      SET
-        "reservedTokens" = CASE WHEN "reservedTokens" >= ${release} THEN "reservedTokens" - ${release} ELSE 0 END,
-        "usedTokens" = COALESCE("usedTokens", 0) + ${add}
-      WHERE "id" = ${analysisId}
-    `;
-    if (Number(affected) > 0) {
-      return db.bookAnalysis.findUnique({
-        where: { id: analysisId },
-        select: { budgetTokens: true, usedTokens: true, reservedTokens: true },
-      });
-    }
-  }
-
-  // Fallback for mocked unit tests where the analysis ID is not persisted in the temp SQLite DB.
-  if (add > 0) {
-    await db.bookAnalysis.updateMany({
-      where: { id: analysisId, usedTokens: null },
-      data: { usedTokens: 0 },
-    });
-    return db.bookAnalysis.update({
-      where: { id: analysisId },
-      data: { usedTokens: { increment: add } },
-      select: { budgetTokens: true, usedTokens: true, reservedTokens: true },
-    });
-  }
-
-  return db.bookAnalysis.findUnique({
-    where: { id: analysisId },
-    select: { budgetTokens: true, usedTokens: true, reservedTokens: true },
-  });
+  const state = await lockBudget(db, analysisId);
+  if (!state) throw new Error("Book analysis missing during settlement");
+  const own = await db.bookAnalysisReservation.findUnique({ where: { id: reservationId } });
+  // A reclaimed handle can still report real usage, but cannot release a successor's tokens.
+  const remaining = state.reservedTokens - (own?.tokens ?? 0);
+  if (own) await db.bookAnalysisReservation.delete({ where: { id: reservationId } });
+  await db.$executeRaw`UPDATE "BookAnalysis" SET "reservedTokens" = ${remaining},
+    "usedTokens" = COALESCE("usedTokens", 0) + ${actual} WHERE "id" = ${analysisId}`;
+  return { ...state, reservedTokens: remaining, usedTokens: (state.usedTokens ?? 0) + actual };
 }
 
 export class BookAnalysisBudgetGuard {
@@ -198,16 +181,11 @@ export class BookAnalysisBudgetGuard {
   }
 
   async assertCanDispatch(): Promise<void> {
-    let state = await prisma.bookAnalysis.findUnique({
-      where: { id: this.analysisId },
-      select: budgetSelection,
-    });
-    if (await this.reclaimStaleReservationFromState(state)) {
-      state = await prisma.bookAnalysis.findUnique({
-        where: { id: this.analysisId },
-        select: budgetSelection,
-      });
-    }
+    const state = await withSqliteRetry(() => prisma.$transaction(async (tx) => {
+      const current = await lockBudget(tx, this.analysisId);
+      if (current) await tx.$executeRaw`UPDATE "BookAnalysis" SET "reservedTokens" = ${current.reservedTokens} WHERE "id" = ${this.analysisId}`;
+      return current;
+    }), { label: "book-analysis-budget-check" });
     const committed = (state?.usedTokens ?? 0) + Math.max(0, state?.reservedTokens ?? 0);
     if (state?.budgetTokens && committed >= state.budgetTokens) {
       throw new BookAnalysisBudgetExceededError(this.analysisId, committed, state.budgetTokens);
@@ -226,88 +204,26 @@ export class BookAnalysisBudgetGuard {
     throwIfBookAnalysisAborted(options.signal);
     const requested = Math.max(1, Math.floor(estimatedTokens));
 
-    const reservedCount = await withSqliteRetry(async () => {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        if (typeof prisma.$executeRaw === "function") {
-          const reservedPrimary = await prisma.$executeRaw`
-            UPDATE "BookAnalysis"
-            SET "reservedTokens" = "reservedTokens" + ${requested}
-            WHERE "id" = ${this.analysisId}
-              AND "budgetTokens" IS NOT NULL
-              AND COALESCE("usedTokens", 0) + "reservedTokens" + ${requested} <= "budgetTokens"
-          `;
-          if (Number(reservedPrimary) === 1) {
-            return requested;
-          }
-        }
-
-        const state = await prisma.bookAnalysis.findUnique({
-          where: { id: this.analysisId },
-          select: budgetSelection,
-        });
-        if (!state || state.budgetTokens == null) {
-          return 0;
-        }
-
-        if (attempt === 0 && await this.reclaimStaleReservationFromState(state)) {
-          continue;
-        }
-
-        const used = Math.max(0, state.usedTokens ?? 0);
-        const activeReserved = Math.max(0, state.reservedTokens ?? 0);
-        const remaining = state.budgetTokens - used - activeReserved;
-        if (remaining <= 0) {
-          throw new BookAnalysisBudgetExceededError(this.analysisId, used + activeReserved, state.budgetTokens, 0);
-        }
-
-        if (typeof prisma.$executeRaw === "function") {
-          // Distinguish a mocked unit-test row (absent from the underlying DB) from real DB contention.
-          const rowExists = await prisma.$executeRaw`
-            UPDATE "BookAnalysis"
-            SET "reservedTokens" = "reservedTokens"
-            WHERE "id" = ${this.analysisId}
-          `;
-          if (Number(rowExists) === 0) {
-            return 0;
-          }
-        }
-
-        if (options.allowLastSlotWhenIdle && activeReserved === 0 && typeof prisma.$executeRaw === "function") {
-          const finalSlice = Math.min(requested, remaining);
-          const reservedFinal = await prisma.$executeRaw`
-            UPDATE "BookAnalysis"
-            SET "reservedTokens" = "reservedTokens" + ${finalSlice}
-            WHERE "id" = ${this.analysisId}
-              AND "budgetTokens" IS NOT NULL
-              AND "reservedTokens" = 0
-              AND COALESCE("usedTokens", 0) + ${finalSlice} <= "budgetTokens"
-          `;
-          if (Number(reservedFinal) === 1) {
-            return finalSlice;
-          }
-          const latest = await prisma.bookAnalysis.findUnique({
-            where: { id: this.analysisId },
-            select: budgetSelection,
-          });
-          const latestUsed = Math.max(0, latest?.usedTokens ?? used) + Math.max(0, latest?.reservedTokens ?? activeReserved);
-          throw new BookAnalysisBudgetExceededError(
-            this.analysisId,
-            latestUsed,
-            latest?.budgetTokens ?? state.budgetTokens,
-          );
-        }
-
-        throw new BookAnalysisBudgetExceededError(
-          this.analysisId,
-          used + activeReserved,
-          state.budgetTokens,
-          remaining,
-        );
+    const reservationId = randomUUID();
+    const stage = getLlmUsageTrackingContext()?.stage;
+    const independent = stage?.startsWith("book_analysis.helper.") || stage === "book_analysis.section_optimize";
+    const reservedCount = await withSqliteRetry(() => prisma.$transaction(async (tx) => {
+      const state = await lockBudget(tx, this.analysisId);
+      if (!state || state.budgetTokens == null) return 0;
+      const committed = (state.usedTokens ?? 0) + state.reservedTokens;
+      const remaining = state.budgetTokens - committed;
+      if (remaining <= 0 || (requested > remaining && !(options.allowLastSlotWhenIdle && !state.reservedTokens))) {
+        throw new BookAnalysisBudgetExceededError(this.analysisId, committed, state.budgetTokens);
       }
-      return 0;
-    }, { label: "book-analysis-budget-reserve" });
-
-    return this.createReservationHandle(reservedCount);
+      const tokens = Math.min(requested, remaining);
+      await tx.bookAnalysisReservation.create({ data: {
+        id: reservationId, analysisId: this.analysisId, tokens, heartbeatAt: new Date(),
+        epoch: independent ? null : state.reservationEpoch,
+      } });
+      await tx.$executeRaw`UPDATE "BookAnalysis" SET "reservedTokens" = ${state.reservedTokens + tokens} WHERE "id" = ${this.analysisId}`;
+      return tokens;
+    }), { label: "book-analysis-budget-reserve" });
+    return this.createReservationHandle(reservationId, reservedCount);
   }
 
   /**
@@ -383,7 +299,12 @@ export class BookAnalysisBudgetGuard {
       getEffectiveUsage,
     };
 
-    let caughtError: unknown = null;
+    const heartbeat = reservation.reservedTokens ? setInterval(() => {
+      void withoutExecutionSignal(async () => prisma.bookAnalysisReservation.updateMany({
+        where: { id: reservation.reservationId }, data: { heartbeatAt: new Date() },
+      })).catch((error) => console.warn("[book-analysis.budget] reservation heartbeat failed", error));
+    }, Math.min(30_000, Math.floor(getBookAnalysisReservationStaleMs() / 3))) : null;
+    heartbeat?.unref();
     let failed = false;
     try {
       const result = await runWithInvocationUsageObserver((record) => {
@@ -426,8 +347,7 @@ export class BookAnalysisBudgetGuard {
       return result;
     } catch (error) {
       failed = true;
-      caughtError = error;
-      if (observedInvocationCount === 0) {
+      if (readUsageTokens(observedUsage) === 0) {
         const errorUsage = extractBookAnalysisErrorTokenUsage(error);
         if (errorUsage && readUsageTokens(reportedUsage) === 0) {
           reportedUsage = errorUsage;
@@ -435,28 +355,17 @@ export class BookAnalysisBudgetGuard {
       }
       throw error;
     } finally {
+      if (heartbeat) clearInterval(heartbeat);
       if (!reservation.isSettled) {
         const effective = getEffectiveUsage();
         const settled = await reservation.settle(effective.usage, {
-          enforceBudgetLimit: false,
-          usageUnknown: effective.usageUnknown,
-        }).catch((settleError) => {
-          console.warn("[book-analysis.budget] failed to settle reservation", {
-            analysisId: this.analysisId,
-            reservationId: reservation.reservationId,
-            reservedTokens: reservation.reservedTokens,
-            error: settleError instanceof Error ? settleError.message : String(settleError),
-          });
-          return null;
+          enforceBudgetLimit: false, usageUnknown: effective.usageUnknown,
         });
-        if (settled) {
-          settledState = settled.state;
-        }
+        settledState = settled.state;
       }
       if (!failed && options.enforceBudgetLimit !== false) {
         this.assertWithinBudget(settledState);
       }
-      void caughtError;
     }
   }
 
@@ -491,41 +400,7 @@ export class BookAnalysisBudgetGuard {
     }
   }
 
-  /**
-   * Reclaims orphaned `reservedTokens` left behind by a crashed process on an analysis
-   * that is no longer `running` and has been untouched longer than `BOOK_ANALYSIS_RESERVATION_STALE_MS`.
-   * Uses CAS on `updatedAt` so a concurrent fresh reservation is never wiped.
-   */
-  private async reclaimStaleReservationFromState(
-    state: { status?: string | null; reservedTokens?: number | null; updatedAt?: Date | null } | null,
-  ): Promise<boolean> {
-    if (
-      !state
-      || (state.reservedTokens ?? 0) <= 0
-      || state.status === "running"
-      || !(state.updatedAt instanceof Date)
-    ) {
-      return false;
-    }
-    if (Date.now() - state.updatedAt.getTime() < getBookAnalysisReservationStaleMs()) {
-      return false;
-    }
-    const cleared = await prisma.bookAnalysis.updateMany({
-      where: {
-        id: this.analysisId,
-        reservedTokens: { gt: 0 },
-        status: { not: "running" },
-        updatedAt: state.updatedAt,
-      },
-      data: {
-        reservedTokens: 0,
-      },
-    }).catch(() => ({ count: 0 }));
-    return cleared.count > 0;
-  }
-
-  private createReservationHandle(reservedTokens: number): BookAnalysisBudgetReservation {
-    const reservationId = randomUUID();
+  private createReservationHandle(reservationId: string, reservedTokens: number): BookAnalysisBudgetReservation {
     const analysisId = this.analysisId;
     let settled = false;
     let settlementPromise: Promise<BookAnalysisBudgetSettlementResult> | null = null;
@@ -563,10 +438,14 @@ export class BookAnalysisBudgetGuard {
           releasedTokens: reservedTokens,
         });
       }
-      settlementPromise = withSqliteRetry(
-        () => applyAtomicBudgetDelta(analysisId, reservedTokens, tokenCount, prisma),
+      settlementPromise = withoutExecutionSignal(() => withSqliteRetry(
+        () => reservedTokens
+          ? prisma.$transaction((tx) => applyAtomicBudgetDelta(analysisId, reservationId, tokenCount, tx))
+          : this.recordUsage(usage),
         { label: "book-analysis-budget-settle" },
-      ).then((state) => {
+      )).catch((error: unknown) => {
+        throw new BookAnalysisSettlementError(error instanceof Error ? error.message : String(error), { cause: error });
+      }).then((state) => {
         settled = true;
         lastState = state;
         return {
@@ -599,7 +478,7 @@ export class BookAnalysisBudgetGuard {
           return lastState;
         }
         const tokenCount = readUsageTokens(usage);
-        return applyAtomicBudgetDelta(analysisId, reservedTokens, tokenCount, tx);
+        return reservedTokens ? applyAtomicBudgetDelta(analysisId, reservationId, tokenCount, tx) : this.recordUsage(usage, tx);
       },
       markCommitted: (state, _chargedTokens, usageUnknown = false) => {
         settled = true;

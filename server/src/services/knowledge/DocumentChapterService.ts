@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { AppError } from "../../middleware/errorHandler";
 import type { BookAnalysisEvidenceItem } from "@ai-novel/shared/types/bookAnalysis";
 import type {
   DocumentChapter,
@@ -7,12 +10,13 @@ import type {
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
 import { runWithLlmUsageTracking } from "../../llm/usageTracking";
-import { executionSignal } from "../../platform/runtime/execution";
+import { executionSignal, withoutExecutionSignal } from "../../platform/runtime/execution";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { bookAnalysisChapterSplitPrompt } from "../../prompting/prompts/bookAnalysis/bookAnalysisChapter.prompts";
 import {
   BookAnalysisBudgetExceededError,
   BookAnalysisBudgetGuard,
+  BookAnalysisSettlementError,
 } from "../bookAnalysis/caching/bookAnalysis.budget";
 import { isAnalysisAborted } from "../bookAnalysis/generation/lifecycle";
 import { getDocumentChapterSplitTimeoutMs } from "../bookAnalysis/shared/bookAnalysis.config";
@@ -33,7 +37,7 @@ import {
 type ChapterSplitter = DocumentChapterSplitResult["splitter"];
 
 const MAX_LLM_CHAPTER_SPLIT_CHARS = 24_000;
-const MIN_LLM_CHAPTER_COVERAGE_RATIO = 0.85;
+const inFlightSplits = new Map<string, InFlightSplitEntry>();
 const KNOWLEDGE_CHAPTER_SPLIT_STAGE = "knowledge.chapter_split";
 const KNOWLEDGE_CHAPTER_SPLIT_ENTRYPOINT = "knowledge.chapter_split";
 
@@ -142,6 +146,9 @@ function splitChaptersByRules(content: string): ChapterDraft[] {
       splitter: "rule",
     });
   }
+  // Include the preface and short sections skipped by heading detection.
+  if (chapters.length) chapters[0].startOffset = 0;
+  chapters.forEach((chapter, i) => { chapter.endOffset = chapters[i + 1]?.startOffset ?? normalized.length; });
   return chapters;
 }
 
@@ -167,7 +174,7 @@ function validateLlmChapters(content: string, rawChapters: unknown): ChapterDraf
       !title ||
       !Number.isInteger(startOffset) ||
       !Number.isInteger(endOffset) ||
-      startOffset < previousEnd ||
+      startOffset < previousEnd || normalized.slice(previousEnd, startOffset).trim() ||
       endOffset <= startOffset ||
       endOffset > normalized.length
     ) {
@@ -185,13 +192,9 @@ function validateLlmChapters(content: string, rawChapters: unknown): ChapterDraf
   if (chapters.length < MIN_CHAPTER_DETECTION_COUNT) {
     return [];
   }
-  const coveredChars = chapters.reduce((sum, chapter) => sum + (chapter.endOffset - chapter.startOffset), 0);
-  if (
-    previousEnd < Math.floor(normalized.length * MIN_LLM_CHAPTER_COVERAGE_RATIO)
-    || coveredChars < Math.floor(normalized.length * MIN_LLM_CHAPTER_COVERAGE_RATIO)
-  ) {
-    return [];
-  }
+  if (normalized.slice(previousEnd).trim()) return [];
+  chapters[0].startOffset = 0;
+  chapters.forEach((chapter, i) => { chapter.endOffset = chapters[i + 1]?.startOffset ?? normalized.length; });
   return chapters;
 }
 
@@ -287,39 +290,52 @@ export function bindEvidenceToDocumentChapters(
 }
 
 export class DocumentChapterService {
-  private readonly inFlightEnsures = new Map<string, InFlightSplitEntry>();
+  async rebuildChaptersForVersion(
+    documentVersionId: string, documentId?: string, options: DocumentChapterEnsureOptions = {},
+  ): Promise<DocumentChapterSplitResult> {
+    return this.coordinateSplit(documentVersionId, documentId, options, true);
+  }
 
   async ensureChaptersForVersion(
     documentVersionId: string,
     documentId?: string,
     options: DocumentChapterEnsureOptions = {},
   ): Promise<DocumentChapterSplitResult> {
+    return this.coordinateSplit(documentVersionId, documentId, options, false);
+  }
+
+  private async coordinateSplit(
+    documentVersionId: string, documentId: string | undefined, options: DocumentChapterEnsureOptions, rebuild: boolean,
+  ): Promise<DocumentChapterSplitResult> {
     const callerSignal = executionSignal(options.signal);
     throwIfBookAnalysisAborted(callerSignal);
     await this.assertVersionBelongsToDocument(documentVersionId, documentId);
     const existing = await this.listChapters(documentVersionId);
-    if (existing.length > 0) {
+    throwIfBookAnalysisAborted(callerSignal);
+    if (!rebuild && existing.length > 0) {
       return {
         documentVersionId,
         splitter: existing[0]?.splitter ?? "rule",
+        ...(existing[0].splitter === "single" && existing[0].charCount > MAX_LLM_CHAPTER_SPLIT_CHARS
+          ? { fallbackReason: "content_too_long" as const } : {}),
         chapters: existing,
         coverage: "full",
       };
     }
 
-    let entry = this.inFlightEnsures.get(documentVersionId);
-    if (!entry) {
+    let entry = inFlightSplits.get(documentVersionId);
+    if (!entry || entry.controller.signal.aborted) {
       const sharedController = new AbortController();
-      const promise = this.rebuildChaptersForVersion(documentVersionId, documentId, {
+      const promise = withoutExecutionSignal(() => this.runOwnedSplit(documentVersionId, existing, {
         ...options,
         signal: sharedController.signal,
-      }).finally(() => {
-        if (this.inFlightEnsures.get(documentVersionId)?.promise === promise) {
-          this.inFlightEnsures.delete(documentVersionId);
+      })).finally(() => {
+        if (inFlightSplits.get(documentVersionId)?.promise === promise) {
+          inFlightSplits.delete(documentVersionId);
         }
       });
       entry = { controller: sharedController, waiters: 0, promise };
-      this.inFlightEnsures.set(documentVersionId, entry);
+      inFlightSplits.set(documentVersionId, entry);
     }
 
     entry.waiters += 1;
@@ -344,14 +360,49 @@ export class DocumentChapterService {
     }
   }
 
-  async rebuildChaptersForVersion(
-    documentVersionId: string,
-    documentId?: string,
-    options: DocumentChapterEnsureOptions = {},
+  private async runOwnedSplit(
+    documentVersionId: string, baseline: DocumentChapter[], options: DocumentChapterEnsureOptions,
   ): Promise<DocumentChapterSplitResult> {
-    const effectiveSignal = executionSignal(options.signal);
-    throwIfBookAnalysisAborted(effectiveSignal);
+    const owner = randomUUID();
+    const ttl = Math.max(30_000, (options.timeoutMs ?? getDocumentChapterSplitTimeoutMs()) + 15_000);
+    const deadline = Date.now() + ttl;
+    while (true) {
+      throwIfBookAnalysisAborted(options.signal);
+      const claim = await prisma.knowledgeDocumentVersion.updateMany({
+        where: { id: documentVersionId, OR: [{ splitOwner: null }, { splitExpiresAt: { lt: new Date() } }] },
+        data: { splitOwner: owner, splitExpiresAt: new Date(Date.now() + ttl) },
+      });
+      if (claim.count) break;
+      if (!await prisma.knowledgeDocumentVersion.count({ where: { id: documentVersionId } })) {
+        throw new AppError("Knowledge document version not found.", 404);
+      }
+      if (Date.now() >= deadline) throw new AppError("章节仍在处理中，请稍后重试。", 409);
+      await delay(250, undefined, { signal: options.signal });
+    }
+    const renew = setInterval(() => {
+      void prisma.knowledgeDocumentVersion.updateMany({
+        where: { id: documentVersionId, splitOwner: owner }, data: { splitExpiresAt: new Date(Date.now() + ttl) },
+      }).catch((error) => console.warn("[document-chapter] lease renewal failed", error));
+    }, Math.floor(ttl / 3));
+    renew.unref();
+    try {
+      const latest = await this.listChapters(documentVersionId);
+      if (latest.length && JSON.stringify(latest) !== JSON.stringify(baseline)) {
+        return { documentVersionId, chapters: latest, splitter: latest[0].splitter ?? "rule", coverage: "full" };
+      }
+      return await this.performSplit(documentVersionId, owner, latest, options);
+    } finally {
+      clearInterval(renew);
+      await prisma.knowledgeDocumentVersion.updateMany({
+        where: { id: documentVersionId, splitOwner: owner }, data: { splitOwner: null, splitExpiresAt: null },
+      });
+    }
+  }
 
+  private async performSplit(
+    documentVersionId: string, owner: string, existing: DocumentChapter[], options: DocumentChapterEnsureOptions,
+  ): Promise<DocumentChapterSplitResult> {
+    const effectiveSignal = options.signal;
     const version = await prisma.knowledgeDocumentVersion.findUnique({
       where: { id: documentVersionId },
       select: {
@@ -363,11 +414,6 @@ export class DocumentChapterService {
     if (!version) {
       throw new Error("Knowledge document version not found.");
     }
-    if (documentId && version.documentId !== documentId) {
-      throw new Error("Knowledge document version not found.");
-    }
-
-    const existing = await this.listChapters(documentVersionId);
     const outcome = await this.splitContent(version.content, {
       ...options,
       documentVersionId,
@@ -391,7 +437,23 @@ export class DocumentChapterService {
       };
     }
 
+    if (outcome.fallbackReason && outcome.fallbackReason !== "content_too_long") {
+      const timestamp = new Date().toISOString();
+      return { documentVersionId, splitter: "single", coverage: "full", fallbackReason: outcome.fallbackReason,
+        chapters: outcome.drafts.map((draft) => ({ ...draft, id: `inline-${documentVersionId}`, documentVersionId,
+          summary: null, charCount: draft.endOffset - draft.startOffset, createdAt: timestamp, updatedAt: timestamp })),
+      };
+    }
     await prisma.$transaction(async (tx) => {
+      const held = await tx.knowledgeDocumentVersion.updateMany({
+        where: { id: documentVersionId, splitOwner: owner }, data: { splitOwner: owner },
+      });
+      if (!held.count) throw new AppError("章节已由其他请求接管，请刷新。", 409);
+      const latest = (await tx.documentChapter.findMany({ where: { documentVersionId }, orderBy: { chapterIndex: "asc" } })).map(serializeChapter);
+      if (JSON.stringify(latest) !== JSON.stringify(existing)) {
+        throw new AppError("重建期间章节已被编辑，已保留最新内容，请刷新。", 409);
+      }
+      throwIfBookAnalysisAborted(effectiveSignal);
       await tx.documentChapter.deleteMany({ where: { documentVersionId } });
       await tx.documentChapter.createMany({
         data: outcome.drafts.map((chapter) => ({
@@ -431,17 +493,20 @@ export class DocumentChapterService {
     documentId?: string,
   ): Promise<DocumentChapter> {
     await this.assertVersionBelongsToDocument(documentVersionId, documentId);
-    const row = await prisma.documentChapter.update({
-      where: {
-        documentVersionId_chapterIndex: {
-          documentVersionId,
-          chapterIndex,
+    const row = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`UPDATE "KnowledgeDocumentVersion" SET "splitOwner" = "splitOwner" WHERE "id" = ${documentVersionId}`;
+      return tx.documentChapter.update({
+        where: {
+          documentVersionId_chapterIndex: {
+            documentVersionId,
+            chapterIndex,
+          },
         },
-      },
-      data: {
-        ...(input.title !== undefined ? { title: input.title.trim() || `第 ${chapterIndex + 1} 章` } : {}),
-        ...(input.summary !== undefined ? { summary: input.summary?.trim() || null } : {}),
-      },
+        data: {
+          ...(input.title !== undefined ? { title: input.title.trim() || `第 ${chapterIndex + 1} 章` } : {}),
+          ...(input.summary !== undefined ? { summary: input.summary?.trim() || null } : {}),
+        },
+      });
     });
     return serializeChapter(row);
   }
@@ -581,7 +646,7 @@ export class DocumentChapterService {
       }
       return { drafts: validated };
     } catch (error) {
-      if (isAbortSignalOrError(error, options.signal)) {
+      if (error instanceof BookAnalysisSettlementError || isAbortSignalOrError(error, options.signal)) {
         throw error;
       }
       if (error instanceof BookAnalysisBudgetExceededError) {

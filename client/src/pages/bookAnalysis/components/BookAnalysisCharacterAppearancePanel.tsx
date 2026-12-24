@@ -53,7 +53,11 @@ function formatJsonSummary(value: Record<string, unknown> | null | undefined): s
     .join("；");
 }
 
-export default function BookAnalysisCharacterAppearancePanel({
+export default function BookAnalysisCharacterAppearancePanel(props: BookAnalysisCharacterAppearancePanelProps) {
+  return <CharacterAppearance key={`${props.analysisId}:${props.character.id}`} {...props} />;
+}
+
+function CharacterAppearance({
   analysisId,
   character,
   disabled,
@@ -64,6 +68,9 @@ export default function BookAnalysisCharacterAppearancePanel({
   const [targetPercent, setTargetPercent] = useState(25);
   const [activeTaskId, setActiveTaskId] = useState("");
   const [activeScanJobId, setActiveScanJobId] = useState("");
+  const activeJobRef = useRef(activeScanJobId);
+  activeJobRef.current = activeScanJobId;
+  const finishedJobRef = useRef("");
   const [lastScanJob, setLastScanJob] = useState<BookAnalysisCharacterAppearanceScanJob | null>(null);
   const [scanJobNotFoundHint, setScanJobNotFoundHint] = useState(false);
   const [selectedTermIds, setSelectedTermIds] = useState<string[]>([]);
@@ -128,6 +135,7 @@ export default function BookAnalysisCharacterAppearancePanel({
         setScanJobNotFoundHint(false);
         if (isAppearanceScanJobActiveStatus(response.data.status)) {
           setLastScanJob(null);
+          finishedJobRef.current = "";
           setActiveScanJobId(response.data.jobId);
         } else {
           setActiveScanJobId("");
@@ -149,7 +157,9 @@ export default function BookAnalysisCharacterAppearancePanel({
         response,
       }));
     },
-    onSuccess: async ({ requestCharacterKey, response }) => {
+    onSuccess: async ({ requestCharacterKey, response }, jobId) => {
+      if (activeJobRef.current !== jobId) return;
+      finishedJobRef.current = jobId;
       if (currentCharacterKeyRef.current === requestCharacterKey) {
         setScanJobNotFoundHint(false);
         setActiveScanJobId("");
@@ -161,8 +171,10 @@ export default function BookAnalysisCharacterAppearancePanel({
       await queryClient.invalidateQueries({ queryKey: latestScanJobQueryKey });
       await queryClient.invalidateQueries({ queryKey: queryKeys.bookAnalysis.characters(analysisId) });
     },
-    onError: (error) => {
+    onError: (error, jobId) => {
+      if (activeJobRef.current !== jobId) return;
       if (isAppearanceScanJobNotFoundError(error)) {
+        finishedJobRef.current = jobId;
         setActiveScanJobId("");
         setScanJobNotFoundHint(true);
         void queryClient.invalidateQueries({ queryKey: latestScanJobQueryKey });
@@ -224,7 +236,7 @@ export default function BookAnalysisCharacterAppearancePanel({
       return;
     }
     if (isAppearanceScanJobActiveStatus(latestJob.status)) {
-      if (!activeScanJobId) {
+      if (!activeScanJobId && latestJob.jobId !== finishedJobRef.current) {
         setScanJobNotFoundHint(false);
         setLastScanJob(null);
         setActiveScanJobId(latestJob.jobId);
@@ -243,6 +255,7 @@ export default function BookAnalysisCharacterAppearancePanel({
     if (!isAppearanceScanJobNotFoundError(scanJobQuery.error)) {
       return;
     }
+    finishedJobRef.current = activeScanJobId;
     setActiveScanJobId("");
     setScanJobNotFoundHint(true);
     void queryClient.invalidateQueries({ queryKey: latestScanJobQueryKey });
@@ -258,6 +271,7 @@ export default function BookAnalysisCharacterAppearancePanel({
     void queryClient.invalidateQueries({ queryKey });
     void queryClient.invalidateQueries({ queryKey: latestScanJobQueryKey });
     void queryClient.invalidateQueries({ queryKey: queryKeys.bookAnalysis.characters(analysisId) });
+    finishedJobRef.current = activeScanJobId;
     setLastScanJob(scanJob);
     setActiveScanJobId("");
   }, [activeScanJobId, analysisId, latestScanJobQueryKey, queryClient, queryKey, scanJob]);

@@ -443,7 +443,7 @@ export class BookAnalysisCommandService {
           status: "queued",
           pendingManualRecovery: false,
           progress: 0,
-          ...(options.regenerateCompleted ? { usedTokens: 0, reservedTokens: 0 } : {}),
+          ...(options.regenerateCompleted ? { usedTokens: 0, reservedTokens: 0, reservationEpoch: { increment: 1 } } : {}),
           ...(options.budgetTokens !== undefined ? { budgetTokens: options.budgetTokens } : {}),
           lastError: null,
           heartbeatAt: null,

@@ -34,6 +34,12 @@ function beginAttempt(meta: LlmUsageTrackingMeta | undefined, input: unknown, se
                 return;
             finished = true;
             finishRequest();
+            if (!usage && error && typeof error === "object") {
+                const failure = error as { tokenUsage?: unknown; diagnostics?: { tokenUsage?: unknown }; usage?: unknown };
+                usage = extractLlmTokenUsage(error, { protocol }) ?? extractLlmTokenUsage({
+                    response_metadata: { tokenUsage: failure.tokenUsage ?? failure.diagnostics?.tokenUsage, usage: failure.usage },
+                }, { protocol });
+            }
             const record: InvocationUsageRecord = { invocationId, ...identity, firstTokenMs, durationMs: Date.now() - startedAt.getTime(), structuredMode: meta?.structuredMode ?? null, startedAt, finishedAt: new Date(), usage, status,
                 budgetTrace: meta?.budgetTrace ?? null, finishReason,
                 provider: meta?.provider ? String(meta.provider) : null, model: meta?.model ?? null, requestProtocol: protocol,

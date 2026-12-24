@@ -645,8 +645,8 @@ test("A03 server restart marks orphaned scan jobs interrupted, HTTP routes retur
       characterId: character.id,
       targetPercent: 100,
       status: "running",
-      startedAt: new Date(Date.now() - 60_000),
-      heartbeatAt: new Date(Date.now() - 60_000),
+      startedAt: new Date(Date.now() - 300_000),
+      heartbeatAt: new Date(Date.now() - 300_000),
     },
   });
 
@@ -781,4 +781,157 @@ test("A04 stale recovery only interrupts stale orphaned scan jobs and archiving 
   await commandService.updateAnalysisStatus(analysis.id, "archived");
   const freshAfterArchive = await prisma.bookAnalysisAppearanceScanJob.findUniqueOrThrow({ where: { id: freshJob.id } });
   assert.equal(freshAfterArchive.status, "cancelled");
+});
+
+function splitResult(ranges = [[0, 300], [300, 600], [600, 1000]]) {
+  return {
+    output: { chapters: ranges.map(([startOffset, endOffset], i) => ({ startOffset, endOffset, title: `p${i}` })) },
+    meta: { tokenUsage: { promptTokens: 30, completionTokens: 20, totalTokens: 50 } },
+  };
+}
+
+test("C07 missing non-whitespace at any position never becomes a complete AI split", async (t) => {
+  const { version } = await createKnowledgeVersion("a".repeat(1000));
+  const service = new DocumentChapterService();
+  for (const ranges of [
+    [[140, 300], [300, 600], [600, 1000]],
+    [[0, 300], [440, 600], [600, 1000]],
+    [[0, 300], [300, 600], [600, 860]],
+  ]) {
+    const mock = t.mock.method(promptRunner, "runStructuredPrompt", async () => splitResult(ranges));
+    const result = await service.rebuildChaptersForVersion(version.id);
+    assert.equal(result.splitter, "single");
+    assert.equal(result.chapters[0].charCount, 1000);
+    mock.mock.restore();
+  }
+});
+
+test("C08 edits committed during rebuild survive and temporary failures do not poison shared chapters", async (t) => {
+  const { analysis, version } = await createAnalysisFixture({ content: "a".repeat(1000), budgetTokens: 1000, usedTokens: 1000 });
+  const service = new DocumentChapterService();
+  const entered = createDeferred(), gate = createDeferred();
+  let calls = 0;
+  t.mock.method(promptRunner, "runStructuredPrompt", async () => {
+    if (++calls === 2) { entered.resolve(); await gate.promise; }
+    return splitResult();
+  });
+  const fallback = await service.ensureChaptersForVersion(version.id, undefined, { analysisId: analysis.id });
+  assert.equal(fallback.fallbackReason, "budget_exceeded");
+  assert.equal((await service.listChapters(version.id)).length, 0);
+  const result = await service.ensureChaptersForVersion(version.id);
+  assert.equal(result.splitter, "llm");
+  const rebuild = service.rebuildChaptersForVersion(version.id);
+  await entered.promise;
+  await service.updateChapter(version.id, 0, { title: "mine", summary: "edited" });
+  gate.resolve();
+  await assert.rejects(rebuild, /已保留最新内容/);
+  const [chapter] = await service.listChapters(version.id);
+  assert.equal(chapter.title, "mine");
+  assert.equal(chapter.summary, "edited");
+});
+
+test("C09 separate instances share one charge and cancelling the owner leaves other waiters alive", async (t) => {
+  const { withExecutionSignal } = require("../dist/platform/runtime/execution");
+  const { analysis, version } = await createAnalysisFixture({ content: "a".repeat(1000), budgetTokens: 1000 });
+  const controller = new AbortController();
+  const entered = createDeferred(), gate = createDeferred();
+  const mock = t.mock.method(promptRunner, "runStructuredPrompt", async ({ options }) => {
+    entered.resolve(); await gate.promise; options.signal.throwIfAborted(); return splitResult();
+  });
+  const first = withExecutionSignal(controller.signal, () => new DocumentChapterService().ensureChaptersForVersion(
+    version.id, undefined, { analysisId: analysis.id, signal: controller.signal },
+  ));
+  await entered.promise;
+  const joined = createDeferred();
+  const other = new AbortController();
+  const addListener = other.signal.addEventListener.bind(other.signal);
+  t.mock.method(other.signal, "addEventListener", (...args) => { addListener(...args); joined.resolve(); });
+  const second = new DocumentChapterService().rebuildChaptersForVersion(version.id, undefined, { signal: other.signal });
+  await joined.promise;
+  controller.abort();
+  await assert.rejects(first, { name: "AbortError" });
+  gate.resolve();
+  assert.equal((await second).splitter, "llm");
+  assert.equal(mock.mock.callCount(), 1);
+  const row = await prisma.bookAnalysis.findUniqueOrThrow({ where: { id: analysis.id } });
+  assert.equal(row.usedTokens, 50);
+  assert.equal(row.reservedTokens, 0);
+});
+
+for (const action of ["cancel", "interrupt", "edit", "archive"]) {
+  test(`A05 cross-instance scan ownership protects results on ${action}`, async () => {
+    const { waitForCondition } = require("./bookAnalysisRecoveryFixture.js");
+    const { analysis } = await createAnalysisFixture({ status: "succeeded", budgetTokens: 100000 });
+    const analysisId = analysis.id;
+    const { id: characterId } = await prisma.bookAnalysisCharacter.create({
+      data: { analysisId, name: "hero", role: "hero", status: "generated" },
+    });
+    const gate = createDeferred();
+    let calls = 0;
+    const make = () => new BookAnalysisCharacterAppearanceService(
+      { getOrBuildSourceNotes: async () => ({ notes: [], segmentCount: 1, cacheHit: true }) },
+      { ensureChaptersForVersion: async () => ({ chapters: [{ chapterIndex: 0, title: "one", startOffset: 0, endOffset: 30 }] }) },
+      async () => {
+        calls += 1;
+        await gate.promise;
+        return {
+          output: { summaryCaption: "late", appearance: { attire: "black" }, consolidatedAppearance: { attire: "black" },
+            variantPolicy: {}, evidence: [], contextSceneRefs: [], candidateTerms: [{ text: "black" }] },
+          meta: { tokenUsage: { promptTokens: 30, completionTokens: 20, totalTokens: 50 } },
+        };
+      },
+    );
+    const a = make(), b = make();
+    const [job, duplicate] = await Promise.all([a, b].map((service) => service.enqueueAppearanceScan(analysisId, characterId, { targetPercent: 100 })));
+    assert.equal(job.jobId, duplicate.jobId);
+    await waitForCondition(() => calls === 1);
+    assert.equal(await b.markInterruptedScanJobs(), 0);
+    const remote = a.scanJobControllers.has(job.jobId) ? b : a;
+    const where = { characterId };
+    if (action === "cancel") await remote.cancelAppearanceScanJob(analysisId, characterId, job.jobId);
+    if (action === "interrupt") {
+      await prisma.bookAnalysisAppearanceScanJob.update({ where: { id: job.jobId }, data: { heartbeatAt: new Date(0) } });
+      assert.equal(await remote.markInterruptedScanJobs(), 1);
+    }
+    if (action === "archive") {
+      await prisma.bookAnalysis.update({ where: { id: analysisId }, data: { status: "archived" } });
+      await remote.cancelJobsForAnalysis(analysisId);
+    }
+    if (action === "edit") {
+      const { id: appearanceId } = await prisma.bookAnalysisCharacterAppearance.findUniqueOrThrow({ where });
+      await prisma.bookAnalysisCharacterAppearanceSnapshot.create({
+        data: { appearanceId, characterId, chapterIndex: 0, manuallyEdited: true, summaryCaption: "manual" },
+      });
+    }
+    gate.resolve();
+    await waitForCondition(() => !a.scanJobControllers.size && !b.scanJobControllers.size);
+    const snapshots = await prisma.bookAnalysisCharacterAppearanceSnapshot.findMany({ where });
+    assert.equal(await prisma.bookAnalysisCharacterAppearanceTerm.count({ where }), 0);
+    if (action === "edit") {
+      assert.equal(snapshots[0].summaryCaption, "manual");
+      assert.equal(snapshots[0].manuallyEdited, true);
+    } else {
+      assert.equal(snapshots.length, 0);
+      assert.equal(calls, 1);
+      assert.equal((await a.getAppearanceScanJob(job.jobId)).status, action === "interrupt" ? "interrupted" : "cancelled");
+      assert.equal((await prisma.bookAnalysisCharacterAppearance.findUniqueOrThrow({ where })).consolidatedAppearanceJson, null);
+      assert.equal((await prisma.bookAnalysis.findUniqueOrThrow({ where: { id: analysisId } })).usedTokens, 50);
+    }
+  });
+}
+
+
+test("C10 missing version fails without waiting for the split lease", { timeout: 3000 }, async () => {
+  await assert.rejects(new DocumentChapterService().ensureChaptersForVersion("missing-version"), /version not found/i);
+});
+
+test("C11 chapter fallback propagates failed settlement", async (t) => {
+  const { BookAnalysisSettlementError } = require("../dist/services/bookAnalysis/caching/bookAnalysis.budget.js");
+  const content = "a".repeat(1000);
+  const { analysis, version } = await createAnalysisFixture({ content, budgetTokens: 1000 });
+  t.mock.method(BookAnalysisBudgetGuard.prototype, "runWithReservation", async () => {
+    throw new BookAnalysisSettlementError("fixture settlement failure");
+  });
+  await assert.rejects(getDocumentChaptersSafely(new DocumentChapterService(), version.id, content,
+    { analysisId: analysis.id }), BookAnalysisSettlementError);
 });

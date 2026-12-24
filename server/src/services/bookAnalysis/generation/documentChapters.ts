@@ -1,3 +1,4 @@
+import { BookAnalysisSettlementError } from "../caching/bookAnalysis.budget";
 import type { DocumentChapter } from "@ai-novel/shared/types/knowledge";
 import type { DocumentChapterService } from "../../knowledge/DocumentChapterService";
 import { withExecutionSignal } from "../../../platform/runtime/execution";
@@ -21,7 +22,7 @@ export async function getDocumentChaptersSafely(
       : documentChapterService.ensureChaptersForVersion(documentVersionId, undefined, ensureOptions));
     return result.chapters;
   } catch (error) {
-    if (isAnalysisAborted(error) || isBookAnalysisRequestAborted(error)) throw error;
+    if (error instanceof BookAnalysisSettlementError || isAnalysisAborted(error) || isBookAnalysisRequestAborted(error)) throw error;
     return [{
       id: "inline-single-chapter",
       documentVersionId,

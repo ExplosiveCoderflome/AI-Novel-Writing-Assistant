@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+import { withModelRequestGuard } from "../../../platform/llm/retries";
 import type {
   BookAnalysisCharacterAppearance,
   BookAnalysisCharacterAppearanceScanInput,
@@ -162,7 +164,7 @@ export class BookAnalysisCharacterAppearanceService {
   private readonly scanJobControllers = new Map<string, AbortController>();
   private readonly enqueueLocks = new Map<string, Promise<BookAnalysisCharacterAppearanceScanJob>>();
   private readonly scanQueue: string[] = [];
-  private readonly activeScanKeys = new Set<string>();
+  private queueHeartbeat?: NodeJS.Timeout;
   private activeScanCount = 0;
 
   constructor(
@@ -221,6 +223,8 @@ export class BookAnalysisCharacterAppearanceService {
     const staleCutoff = new Date(now.getTime() - APPEARANCE_SCAN_STALE_TIMEOUT_MS);
 
     const { row, created } = await withSqliteRetry(() => prisma.$transaction(async (tx) => {
+      // Serialize the check and insert across processes, including PostgreSQL READ COMMITTED.
+      await this.lockAnalysis(tx, analysisId);
       const active = await tx.bookAnalysisAppearanceScanJob.findFirst({
         where: {
           analysisId,
@@ -236,14 +240,18 @@ export class BookAnalysisCharacterAppearanceService {
         if (!isStaleOrphan) {
           return { row: active, created: false };
         }
-        await tx.bookAnalysisAppearanceScanJob.updateMany({
-          where: { id: active.id, status: { in: ["queued", "running"] } },
+        const interrupted = await tx.bookAnalysisAppearanceScanJob.updateMany({
+          where: { id: active.id, status: active.status, heartbeatAt: active.heartbeatAt, updatedAt: active.updatedAt },
           data: {
             status: "interrupted",
             finishedAt: now,
             error: APPEARANCE_SCAN_INTERRUPTED_ERROR,
           },
         });
+        if (!interrupted.count) {
+          const latest = await tx.bookAnalysisAppearanceScanJob.findUniqueOrThrow({ where: { id: active.id } });
+          return { row: latest, created: false };
+        }
       }
 
       const nextRow = await tx.bookAnalysisAppearanceScanJob.create({
@@ -261,6 +269,20 @@ export class BookAnalysisCharacterAppearanceService {
 
     if (created) {
       this.scanQueue.push(row.id);
+      if (!this.queueHeartbeat) {
+        this.queueHeartbeat = setInterval(() => {
+          if (!this.scanQueue.length) {
+            clearInterval(this.queueHeartbeat);
+            this.queueHeartbeat = undefined;
+            return;
+          }
+          void prisma.bookAnalysisAppearanceScanJob.updateMany({
+            where: { id: { in: [...this.scanQueue] }, status: "queued" },
+            data: { heartbeatAt: new Date() },
+          }).catch((error) => console.warn("[book-analysis.appearance] queue heartbeat failed", error));
+        }, APPEARANCE_SCAN_HEARTBEAT_INTERVAL_MS);
+        this.queueHeartbeat.unref();
+      }
       this.scheduleScanJobs();
     }
     return serializeScanJob(row);
@@ -382,21 +404,14 @@ export class BookAnalysisCharacterAppearanceService {
   /**
    * Marks orphaned `queued`/`running` appearance scan jobs as `interrupted` without
    * auto-restarting paid model calls or touching already-saved snapshots.
-   * When `onlyStaleBefore` is provided (periodic watchdog or multi-instance mode),
-   * only stale rows whose heartbeat expired are reclaimed so live sibling instances are untouched.
+   * Startup and periodic recovery share the same heartbeat cutoff.
    */
   async markInterruptedScanJobs(options: { onlyStaleBefore?: Date } = {}): Promise<number> {
     try {
+      const cutoff = options.onlyStaleBefore ?? new Date(Date.now() - APPEARANCE_SCAN_STALE_TIMEOUT_MS);
       const where = {
         status: { in: ["queued", "running"] },
-        ...(options.onlyStaleBefore
-          ? {
-              OR: [
-                { heartbeatAt: { lt: options.onlyStaleBefore } },
-                { heartbeatAt: null, updatedAt: { lt: options.onlyStaleBefore } },
-              ],
-            }
-          : {}),
+        OR: [{ heartbeatAt: { lt: cutoff } }, { heartbeatAt: null, updatedAt: { lt: cutoff } }],
       };
       const rows = await prisma.bookAnalysisAppearanceScanJob.findMany({
         where,
@@ -411,8 +426,8 @@ export class BookAnalysisCharacterAppearanceService {
       const now = new Date();
       const updated = await withSqliteRetry(() => prisma.bookAnalysisAppearanceScanJob.updateMany({
         where: {
+          ...where,
           id: { in: targetIds },
-          status: { in: ["queued", "running"] },
         },
         data: {
           status: "interrupted",
@@ -427,6 +442,40 @@ export class BookAnalysisCharacterAppearanceService {
       }
       throw error;
     }
+  }
+
+  private async lockAnalysis(tx: Prisma.TransactionClient, analysisId: string) {
+    const locked = await tx.$executeRaw`UPDATE "BookAnalysis" SET "status" = "status"
+      WHERE "id" = ${analysisId} AND "status" <> 'archived'`;
+    if (!locked) throw new BookAnalysisRequestAbortedError();
+  }
+
+  private async assertActive(jobId?: string) {
+    if (!jobId) return;
+    const active = await prisma.bookAnalysisAppearanceScanJob.count({
+      where: { id: jobId, status: "running", analysis: { status: { not: "archived" } } },
+    });
+    if (!active) throw new BookAnalysisRequestAbortedError();
+  }
+
+  private async writeScan<T>(
+    analysisId: string, characterId: string, options: { signal?: AbortSignal; taskId?: string },
+    write: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    throwIfBookAnalysisAborted(options.signal);
+    return withSqliteRetry(() => prisma.$transaction(async (tx) => {
+      await this.lockAnalysis(tx, analysisId);
+      if (options.taskId) {
+        const held = await tx.bookAnalysisAppearanceScanJob.updateMany({
+          where: { id: options.taskId, analysisId, characterId, status: "running" },
+          data: { heartbeatAt: new Date() },
+        });
+        if (!held.count) throw new BookAnalysisRequestAbortedError();
+      }
+      const result = await write(tx);
+      throwIfBookAnalysisAborted(options.signal);
+      return result;
+    }), { label: "book-analysis-appearance-write" });
   }
 
   async scanAppearance(
@@ -451,14 +500,15 @@ export class BookAnalysisCharacterAppearanceService {
     const chapters = await this.buildChapterSlices(context, options.signal);
     throwIfBookAnalysisAborted(options.signal);
     const targetCount = Math.min(chapters.length, Math.ceil(chapters.length * targetPercent / 100));
-    const appearanceRow = await prisma.bookAnalysisCharacterAppearance.upsert({
+    const initialCount = await this.countSnapshots(characterId);
+    const appearanceRow = await this.writeScan(analysisId, characterId, options, (tx) => tx.bookAnalysisCharacterAppearance.upsert({
       where: { characterId },
       create: {
         characterId,
-        coveragePercent: chapters.length === 0 ? 0 : Math.round((await this.countSnapshots(characterId)) / chapters.length * 100),
+        coveragePercent: chapters.length === 0 ? 0 : Math.round(initialCount / chapters.length * 100),
       },
       update: {},
-    });
+    }));
 
     const existingSnapshots = await prisma.bookAnalysisCharacterAppearanceSnapshot.findMany({
       where: { characterId },
@@ -480,7 +530,7 @@ export class BookAnalysisCharacterAppearanceService {
           },
         },
       });
-      if (current?.manuallyEdited) {
+      if (current) {
         return;
       }
       const result = await runBookAnalysisTrackedScope(
@@ -495,6 +545,7 @@ export class BookAnalysisCharacterAppearanceService {
           allowLastSlotWhenIdle: true,
           signal: options.signal,
         }, async (scope) => {
+          await this.assertActive(options.taskId);
           const promptResult = await this.promptRunner({
             asset: bookAnalysisCharacterAppearanceSnapshotPrompt,
             promptInput: {
@@ -526,36 +577,34 @@ export class BookAnalysisCharacterAppearanceService {
       );
       throwIfBookAnalysisAborted(options.signal);
       const snapshotEvidence = this.normalizeSnapshotEvidence(result.output.evidence, chapter.chapterIndex);
-      const snapshotRow = await prisma.bookAnalysisCharacterAppearanceSnapshot.upsert({
-        where: {
-          characterId_chapterIndex: {
+      await this.writeScan(analysisId, characterId, options, async (tx) => {
+        const snapshotRow = await tx.bookAnalysisCharacterAppearanceSnapshot.upsert({
+          where: {
+            characterId_chapterIndex: {
+              characterId,
+              chapterIndex: chapter.chapterIndex,
+            },
+          },
+          create: {
+            appearanceId: appearanceRow.id,
             characterId,
             chapterIndex: chapter.chapterIndex,
+            chapterTitle: chapter.title,
+            appearanceJson: JSON.stringify(result.output.appearance ?? {}),
+            evidenceJson: JSON.stringify(snapshotEvidence),
+            summaryCaption: result.output.summaryCaption?.trim() || null,
+            contextSceneRefsJson: JSON.stringify(result.output.contextSceneRefs ?? []),
           },
-        },
-        create: {
-          appearanceId: appearanceRow.id,
+          // Existing snapshots, including edits made during generation, always win.
+          update: {},
+        });
+        if (snapshotRow.manuallyEdited) return;
+        await this.persistCandidateTerms(tx, {
           characterId,
+          snapshotId: snapshotRow.id,
           chapterIndex: chapter.chapterIndex,
-          chapterTitle: chapter.title,
-          appearanceJson: JSON.stringify(result.output.appearance ?? {}),
-          evidenceJson: JSON.stringify(snapshotEvidence),
-          summaryCaption: result.output.summaryCaption?.trim() || null,
-          contextSceneRefsJson: JSON.stringify(result.output.contextSceneRefs ?? []),
-        },
-        update: {
-          chapterTitle: chapter.title,
-          appearanceJson: JSON.stringify(result.output.appearance ?? {}),
-          evidenceJson: JSON.stringify(snapshotEvidence),
-          summaryCaption: result.output.summaryCaption?.trim() || null,
-          contextSceneRefsJson: JSON.stringify(result.output.contextSceneRefs ?? []),
-        },
-      });
-      await this.persistCandidateTerms({
-        characterId,
-        snapshotId: snapshotRow.id,
-        chapterIndex: chapter.chapterIndex,
-        terms: readCandidateTerms(result.output.candidateTerms),
+          terms: readCandidateTerms(result.output.candidateTerms),
+        });
       });
     });
 
@@ -605,6 +654,7 @@ export class BookAnalysisCharacterAppearanceService {
         allowLastSlotWhenIdle: true,
         signal: options.signal,
       }, async (scope) => {
+        await this.assertActive(options.taskId);
         const promptResult = await this.promptRunner({
           asset: bookAnalysisCharacterAppearanceConsolidatePrompt,
           promptInput: {
@@ -637,7 +687,7 @@ export class BookAnalysisCharacterAppearanceService {
     const lastIndexedChapterIndex = snapshots.length > 0
       ? Math.max(...snapshots.map((snapshot) => snapshot.chapterIndex))
       : null;
-    await prisma.bookAnalysisCharacterAppearance.update({
+    await this.writeScan(analysisId, characterId, options, (tx) => tx.bookAnalysisCharacterAppearance.update({
       where: { characterId },
       data: {
         coveragePercent: totalChapterCount === 0 ? 0 : Math.min(100, Math.round(snapshots.length / totalChapterCount * 100)),
@@ -645,7 +695,7 @@ export class BookAnalysisCharacterAppearanceService {
         variantPolicyJson: JSON.stringify(result.output.variantPolicy ?? {}),
         lastIndexedChapterIndex,
       },
-    });
+    }));
   }
 
   private pickCharacterNotesText(notes: SourceNote[], characterName: string): string {
@@ -700,7 +750,7 @@ export class BookAnalysisCharacterAppearanceService {
       });
   }
 
-  private async persistCandidateTerms(input: {
+  private async persistCandidateTerms(tx: Prisma.TransactionClient, input: {
     characterId: string;
     snapshotId: string;
     chapterIndex: number;
@@ -708,7 +758,7 @@ export class BookAnalysisCharacterAppearanceService {
   }): Promise<void> {
     for (const term of input.terms) {
       const evidence = this.normalizeTermEvidence(term.evidence, input.chapterIndex);
-      const existing = await prisma.bookAnalysisCharacterAppearanceTerm.findUnique({
+      const existing = await tx.bookAnalysisCharacterAppearanceTerm.findUnique({
         where: {
           snapshotId_text: {
             snapshotId: input.snapshotId,
@@ -717,7 +767,7 @@ export class BookAnalysisCharacterAppearanceService {
         },
       });
       if (!existing) {
-        await prisma.bookAnalysisCharacterAppearanceTerm.create({
+        await tx.bookAnalysisCharacterAppearanceTerm.create({
           data: {
             characterId: input.characterId,
             snapshotId: input.snapshotId,
@@ -733,7 +783,7 @@ export class BookAnalysisCharacterAppearanceService {
         continue;
       }
       if (existing.status === "pending" || existing.status === "accepted") {
-        await prisma.bookAnalysisCharacterAppearanceTerm.update({
+        await tx.bookAnalysisCharacterAppearanceTerm.update({
           where: { id: existing.id },
           data: {
             category: term.category ?? null,
@@ -769,11 +819,6 @@ export class BookAnalysisCharacterAppearanceService {
     }
 
     const scanKey = `${job.analysisId}:${job.characterId}`;
-    if (this.activeScanKeys.has(scanKey)) {
-      this.scanQueue.push(jobId);
-      return;
-    }
-
     const startedAt = new Date();
     const claimed = await withSqliteRetry(() => prisma.bookAnalysisAppearanceScanJob.updateMany({
       where: { id: jobId, status: "queued" },
@@ -789,7 +834,6 @@ export class BookAnalysisCharacterAppearanceService {
     }
 
     const controller = new AbortController();
-    this.activeScanKeys.add(scanKey);
     this.scanJobControllers.set(jobId, controller);
 
     const heartbeatTimer = setInterval(() => {
@@ -799,17 +843,19 @@ export class BookAnalysisCharacterAppearanceService {
       void prisma.bookAnalysisAppearanceScanJob.updateMany({
         where: { id: jobId, status: "running" },
         data: { heartbeatAt: new Date() },
-      }).catch(() => undefined);
+      }).then(({ count }) => {
+        if (!count) controller.abort(new BookAnalysisRequestAbortedError());
+      }).catch((error) => console.warn("[book-analysis.appearance] heartbeat failed", error));
     }, APPEARANCE_SCAN_HEARTBEAT_INTERVAL_MS);
     heartbeatTimer.unref?.();
 
     try {
-      await this.scanAppearance(
+      await withModelRequestGuard(() => this.assertActive(jobId), () => this.scanAppearance(
         job.analysisId,
         job.characterId,
         { targetPercent: job.targetPercent },
         { signal: controller.signal, taskId: jobId },
-      );
+      ));
       const finishedAt = new Date();
       if (controller.signal.aborted) {
         await withSqliteRetry(() => prisma.bookAnalysisAppearanceScanJob.updateMany({
@@ -856,7 +902,6 @@ export class BookAnalysisCharacterAppearanceService {
     } finally {
       clearInterval(heartbeatTimer);
       this.scanJobControllers.delete(jobId);
-      this.activeScanKeys.delete(scanKey);
     }
   }
 

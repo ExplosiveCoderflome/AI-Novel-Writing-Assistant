@@ -1,3 +1,4 @@
+const { budgetTransaction } = require("./bookAnalysisBudgetTransactionFixture.js");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
@@ -439,7 +440,9 @@ test("BookAnalysisChapterMicroService analyzes chapters, caches results, and res
   stubDatabaseMethod(t, prisma.bookAnalysisSourceCache, "findMany", async () => (
     Array.from(stored.values()).map((notesJson) => ({ notesJson }))
   ));
+  const budget = budgetTransaction({ budgetTokens: 200_000, usedTokens: 0 });
   stubDatabaseMethod(t, prisma, "$transaction", async (fn) => fn({
+    ...budget,
     bookAnalysisSourceCache: {
       upsert: async ({ create }) => {
         stored.set(create.sourceScopeKey, create.notesJson);
@@ -447,6 +450,7 @@ test("BookAnalysisChapterMicroService analyzes chapters, caches results, and res
       },
     },
     bookAnalysis: {
+      ...budget.bookAnalysis,
       updateMany: async () => ({ count: 0 }),
       update: async () => ({ budgetTokens: 200_000, usedTokens: 500 }),
       findUnique: async () => ({ budgetTokens: 200_000, usedTokens: 500 }),
