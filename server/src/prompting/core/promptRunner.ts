@@ -920,14 +920,7 @@ export async function runTextPrompt<I>(input: {
   const startedAt = Date.now();
   const { messages } = prepared;
   const renderedPromptChars = estimateRenderedPromptChars(messages);
-  const liveSession = beginLlmLiveSession({
-    label: input.asset.id + "@" + input.asset.version,
-    mode: "text",
-    promptMeta: prepared.invocation,
-    provider: input.options?.provider,
-    model: input.options?.model,
-    promptText: formatLivePrompt(messages),
-  });
+  let liveSession!: ReturnType<typeof beginLlmLiveSession>;
   try {
     const llm = await promptRunnerLLMFactory(input.options?.provider, {
       fallbackProvider: "deepseek",
@@ -939,6 +932,16 @@ export async function runTextPrompt<I>(input: {
       timeoutMs: input.options?.timeoutMs,
       taskType: input.asset.taskType,
       promptMeta: prepared.invocation,
+    });
+    const resolvedLLM = getResolvedLLMClientOptionsFromInstance(llm);
+    liveSession = beginLlmLiveSession({
+      label: input.asset.id + "@" + input.asset.version,
+      mode: "text",
+      promptMeta: prepared.invocation,
+      provider: resolvedLLM?.provider ?? input.options?.provider,
+      model: resolvedLLM?.model ?? input.options?.model,
+      promptText: formatLivePrompt(messages),
+      reasoningEnabled: resolvedLLM?.reasoningEnabled ?? input.options?.reasoningEnabled,
     });
     liveSession.phase("streaming", "模型正在返回内容", LLM_LIVE_SYSTEM_MESSAGES.receivingContent);
     const { rawOutput, tokenUsage } = await runWithEnforcedTimeout({
@@ -1001,7 +1004,12 @@ export async function runTextPrompt<I>(input: {
       tokenUsage,
     });
   } catch (error) {
-    liveSession.fail(error);
+    // A failed resolution has no confirmed target or sent messages.
+    (liveSession ?? beginLlmLiveSession({
+      label: input.asset.id + "@" + input.asset.version,
+      mode: "text",
+      promptMeta: prepared.invocation,
+    })).fail(error);
     recordPromptFailure({
       asset: input.asset as PromptAsset<unknown, unknown, unknown>,
       context: prepared.context,
@@ -1030,14 +1038,7 @@ export async function streamTextPrompt<I>(input: {
   const startedAt = Date.now();
   const { messages } = prepared;
   const renderedPromptChars = estimateRenderedPromptChars(messages);
-  const liveSession = beginLlmLiveSession({
-    label: input.asset.id + "@" + input.asset.version,
-    mode: "text",
-    promptMeta: prepared.invocation,
-    provider: input.options?.provider,
-    model: input.options?.model,
-    promptText: formatLivePrompt(prepared.messages),
-  });
+  let liveSession!: ReturnType<typeof beginLlmLiveSession>;
   let captured: ReturnType<typeof captureStreamOutput>;
   let resolvedLLM: ReturnType<typeof getResolvedLLMClientOptionsFromInstance>;
   let timeoutGuard: StreamTimeoutController | undefined;
@@ -1054,6 +1055,15 @@ export async function streamTextPrompt<I>(input: {
       promptMeta: prepared.invocation,
     });
     resolvedLLM = getResolvedLLMClientOptionsFromInstance(llm);
+    liveSession = beginLlmLiveSession({
+      label: input.asset.id + "@" + input.asset.version,
+      mode: "text",
+      promptMeta: prepared.invocation,
+      provider: resolvedLLM?.provider ?? input.options?.provider,
+      model: resolvedLLM?.model ?? input.options?.model,
+      promptText: formatLivePrompt(prepared.messages),
+      reasoningEnabled: resolvedLLM?.reasoningEnabled ?? input.options?.reasoningEnabled,
+    });
     timeoutGuard = createStreamTimeoutController({
       label: `${input.asset.id}@${input.asset.version}`,
       timeoutMs: input.options?.timeoutMs,
@@ -1077,7 +1087,12 @@ export async function streamTextPrompt<I>(input: {
     );
   } catch (error) {
     timeoutGuard?.dispose();
-    liveSession.fail(error);
+    // A failed resolution has no confirmed target or sent messages.
+    (liveSession ?? beginLlmLiveSession({
+      label: input.asset.id + "@" + input.asset.version,
+      mode: "text",
+      promptMeta: prepared.invocation,
+    })).fail(error);
     recordPromptFailure({
       asset: input.asset as PromptAsset<unknown, unknown, unknown>,
       context: prepared.context,
@@ -1177,13 +1192,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
   const prepared = await prepareEffectivePromptExecution(input);
   const startedAt = Date.now();
   const renderedPromptChars = estimateRenderedPromptChars(prepared.messages);
-  const liveSession = beginLlmLiveSession({
-    label: input.asset.id + "@" + input.asset.version,
-    mode: "structured",
-    promptMeta: prepared.invocation,
-    provider: input.options?.provider,
-    model: input.options?.model,
-  });
+  let liveSession!: ReturnType<typeof beginLlmLiveSession>;
   let captured: ReturnType<typeof captureStreamOutput>;
   let resolvedLLM: ReturnType<typeof getResolvedLLMClientOptionsFromInstance>;
   let strategy!: ReturnType<typeof selectStructuredOutputStrategy>;
@@ -1205,6 +1214,15 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
       executionMode: "structured",
     });
     resolvedLLM = getResolvedLLMClientOptionsFromInstance(llm);
+    liveSession = beginLlmLiveSession({
+      label: input.asset.id + "@" + input.asset.version,
+      mode: "structured",
+      promptMeta: prepared.invocation,
+      provider: resolvedLLM?.provider ?? input.options?.provider,
+      model: resolvedLLM?.model ?? input.options?.model,
+      promptText: formatLivePrompt(prepared.messages),
+      reasoningEnabled: resolvedLLM?.reasoningEnabled ?? input.options?.reasoningEnabled,
+    });
     if (resolvedLLM?.budgetTrace?.source === "provider") {
       responseEvidence = emptyResponseEvidence(resolvedLLM.maxTokens, resolvedLLM.budgetTrace);
     }
@@ -1248,7 +1266,12 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
     );
   } catch (error) {
     timeoutGuard?.dispose();
-    liveSession.fail(error);
+    // A failed resolution has no confirmed target or sent messages.
+    (liveSession ?? beginLlmLiveSession({
+      label: input.asset.id + "@" + input.asset.version,
+      mode: "structured",
+      promptMeta: prepared.invocation,
+    })).fail(error);
     recordPromptFailure({
       asset: input.asset as PromptAsset<unknown, unknown, unknown>,
       context: prepared.context,
@@ -1269,9 +1292,11 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
       const failure = responseEvidence && classifyResponseEvidence(responseEvidence);
       const shouldParse = hasContent || (failure !== "empty_response" && terminalResponseReason(failure));
       if (!hasContent) await parseScope.save(null, "模型没有返回结构化正文。");
+      const primaryUsage = await captured.completedUsage;
       const parsed = shouldParse
         ? await parseStructuredLlmRawContentDetailed({
           rawContent,
+          tokenUsage: primaryUsage,
           responseEvidence,
           schema: outputSchema,
           provider: input.options?.provider,
@@ -1326,7 +1351,11 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
         initialResult: parsed,
         options: input.options,
       });
-      const tokenUsage = parsed.tokenUsage ?? await captured.completedUsage.catch(() => null);
+      // Fallback and semantic retries have their own live sessions.
+      const sessionUsage = shouldParse ? parsed.tokenUsage ?? primaryUsage : primaryUsage;
+      const tokenUsage = shouldParse
+        ? resolved.finalResult.tokenUsage ?? primaryUsage
+        : sumTokenUsage(primaryUsage, resolved.finalResult.tokenUsage);
       const result = buildPromptRunResult({
         asset: input.asset as PromptAsset<unknown, unknown, unknown>,
         output: resolved.output,
@@ -1339,9 +1368,9 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
         tokenUsage,
         postValidateFailureRecovered: resolved.postValidateFailureRecovered,
       });
-      liveSession.usage(tokenUsage ? {
-        ...tokenUsage,
-        reasoningTokens: tokenUsage.reasoningTokens ?? null,
+      liveSession.usage(sessionUsage ? {
+        ...sessionUsage,
+        reasoningTokens: sessionUsage.reasoningTokens ?? null,
       } : null);
       liveSession.complete();
       return result;

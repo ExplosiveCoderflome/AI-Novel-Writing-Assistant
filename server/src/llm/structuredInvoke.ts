@@ -326,10 +326,10 @@ async function invokeStructuredAttempt<T>(input: {
       signal: input.baseInput.signal,
       run: async (signal, touchActivity) => {
         await claimModelRequest({configuration:resolved,input:messages,options:invokeOptions});
-        const stream = await llm.stream(
+        const stream = await liveSession.observe(() => llm.stream(
           messages,
           signal ? { ...invokeOptions, signal } : invokeOptions,
-        );
+        ));
         let rawContent = "";
         let tokenUsage: LlmTokenUsageSnapshot | null = null;
         const reasoningCollector = new ReasoningStreamCollector();
