@@ -39,6 +39,8 @@ function beginAttempt(meta: LlmUsageTrackingMeta | undefined, input: unknown, se
                 provider: meta?.provider ? String(meta.provider) : null, model: meta?.model ?? null, requestProtocol: protocol,
                 runId: context?.directorNextRunId ?? null,
                 marketScanRunId: context?.marketScanRunId ?? (meta?.promptMeta?.stage === "market_radar" ? meta?.promptMeta?.taskId ?? null : null),
+                bookAnalysisId: context?.bookAnalysisId ?? null,
+                outlineProjectId: context?.outlineProjectId ?? null,
                 generationJobId: context?.generationJobId ?? null,
                 workflowTaskId: context?.workflowTaskId ?? null, novelId: context?.novelId ?? meta?.promptMeta?.novelId ?? null,
                 chapterId: meta?.promptMeta?.chapterId ?? null, stage: meta?.promptMeta?.stage ?? context?.stage ?? null,

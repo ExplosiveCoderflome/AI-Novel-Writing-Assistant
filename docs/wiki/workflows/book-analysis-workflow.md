@@ -17,7 +17,9 @@ Prompt 合同、结构化后处理和 UI / 导出字段标签必须共享同一�
 - 拆书入口必须让用户看到任务成本与文档体量关系，至少提示字数、预计原文片段数和大致模型调用规模。
 - 每次新建拆书默认根据本次有效篇幅与启用小节数动态计算推荐 Token 预算（`shared/utils/bookAnalysisBudget.ts`，若显式配置了 `BOOK_ANALYSIS_BUDGET_TOKENS` 环境变量则优先采用该全局覆盖），同时支持用户在新建时自定义上限（最高 20,000,000）或显式勾选「不设上限」（`budgetTokens = null`）。生成流程在每段笔记、阶段归并与每个小节完成后累计 `usedTokens`，超过预算时以 `budget_exceeded` 标记失败并保留已完成笔记与小节，不能继续派发新的调用；续跑推荐预算分开估算剩余未缓存笔记与剩余小节，不再把已消耗笔记费重复分摊到每个剩余小节。
 - 拆书预算可以在详情页单独调整。调整预算只修改 `budgetTokens`，不能清空 `usedTokens`，因为累计用量用于解释历史消耗和继续判断剩余空间；归档拆书不可再调整预算。
-- 并发小节和角色分析必须使用数据库原子增量累计用量，不能读取旧总量后覆盖写入。历史 `usedTokens = null` 先用带 `id` 与 `usedTokens: null` 条件的更新初始化为零，再执行增量；该条件防止另一个已完成调用的总量被清空。预算判断使用增量更新返回的总量，零用量只读取，不写入。
+- 并发小节、原文笔记、阶段归并、优化预览与角色/章节微距/外貌扫描等辅助分析统一通过 `BookAnalysisBudgetGuard` 执行“原子预留（`BookAnalysis.reservedTokens`）→ 模型调用（含每次自动重试/结构化修复前通过 `withModelRequestGuard` 独立复核余额）→ 幂等结算（按真实 `InvocationUsageObserver` 或错误携带用量原子释放预留并累加 `usedTokens`）”流程。单次预留仅允许结算/释放一次；模型在失败、后置校验不通过、JSON 修复、语义重试或取消中途已产生的已知用量必须如实记入 `usedTokens`，若厂商未返回用量则记录用量未知日志而不伪造失败用量；异常崩溃遗留的非 `running` 态过期预留（超过 `BOOK_ANALYSIS_RESERVATION_STALE_MS`）与重启/超时恢复会自动回收 `reservedTokens = 0`。
+- 拆书 10 个 LLM 调用入口（原文笔记分段、阶段归并、小节生成、优化预览、关键章微距精拆、角色识别、角色档案生成、外貌快照扫描、外貌汇总、外貌词条合并）统一通过 `shared/bookAnalysis.invocation.ts` 注入显式总超时（`BOOK_ANALYSIS_NOTES_TIMEOUT_MS` / `BOOK_ANALYSIS_SECTION_TIMEOUT_MS` / `BOOK_ANALYSIS_HELPER_TIMEOUT_MS`，防止慢滴流无限占用任务队列）、独立 `LlmUsageTrackingContext`（写入 `LlmInvocationUsageRecord.bookAnalysisId` 与细粒度 `stage`，屏蔽无关小说/导演/雷达上下文）与 `entrypoint`/`taskId`。
+- 拆书同步辅助 HTTP 接口（关键章微距、小节优化预览、角色识别、角色批量/单档案生成、外貌词条合并）监听客户端断开（`runWithHttpRequestAbort`）并向模型与写库前检查透传 `AbortSignal`，断开后停止后续调用、不写入半截结果并将中断中的角色状态恢复为原状态；后台队列拆书任务不受关页断开影响。外貌扫描后台 job 支持 `POST /api/book-analysis/:id/characters/:characterId/appearance/scan-jobs/:jobId/cancel` 取消（以及归档拆书时自动取消），取消后终态固定为 `cancelled` 且不再派发后续章节。
 - 因 `budget_exceeded` 失败或取消的拆书可以走“扩容预算并续跑”。该路径必须先写入新的预算上限，再把任务重新排队；它只重做非冻结且未成功的小节，`succeeded` 小节和 `frozen` 小节保持原内容与状态。
 - 拆书失败后重新生成不应覆盖已经 `succeeded` 的小节；重建任务只把非冻结且未成功的小节退回 `idle`，让预算用尽、取消或局部失败后的恢复优先补完缺口。
 - 分析维度用预设降低新手决策压力：

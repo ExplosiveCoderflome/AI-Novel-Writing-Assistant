@@ -23,6 +23,16 @@ import {
   getBookAnalysisAppearanceChapterConcurrency,
   getBookAnalysisAppearanceScanConcurrency,
 } from "../shared/bookAnalysis.config";
+import {
+  BOOK_ANALYSIS_ENTRYPOINTS,
+  BOOK_ANALYSIS_STAGES,
+  BookAnalysisRequestAbortedError,
+  buildBookAnalysisPromptOptions,
+  estimateBookAnalysisCallReservationTokens,
+  isBookAnalysisRequestAborted,
+  runBookAnalysisTrackedScope,
+  throwIfBookAnalysisAborted,
+} from "../shared/bookAnalysis.invocation";
 import type { SourceNote } from "../shared/bookAnalysis.types";
 import {
   normalizeMaxTokens,
@@ -117,6 +127,7 @@ function readCandidateTerms(value: unknown): AppearanceCandidateTerm[] {
 
 export class BookAnalysisCharacterAppearanceService {
   private readonly scanJobs = new Map<string, AppearanceScanJobRow>();
+  private readonly scanJobControllers = new Map<string, AbortController>();
   private readonly scanQueue: string[] = [];
   private readonly activeScanKeys = new Set<string>();
   private activeScanCount = 0;
@@ -178,14 +189,55 @@ export class BookAnalysisCharacterAppearanceService {
     return job ? serializeScanJob(job) : null;
   }
 
+  cancelAppearanceScanJob(
+    analysisId: string,
+    characterId: string,
+    jobId: string,
+  ): BookAnalysisCharacterAppearanceScanJob | null {
+    const job = this.scanJobs.get(jobId);
+    if (!job || job.analysisId !== analysisId || job.characterId !== characterId) {
+      return null;
+    }
+    if (job.status === "succeeded" || job.status === "failed" || job.status === "cancelled") {
+      return serializeScanJob(job);
+    }
+    const now = new Date();
+    Object.assign(job, {
+      status: "cancelled" as const,
+      finishedAt: now,
+      updatedAt: now,
+      error: null,
+    });
+    const queueIndex = this.scanQueue.indexOf(jobId);
+    if (queueIndex >= 0) {
+      this.scanQueue.splice(queueIndex, 1);
+    }
+    const controller = this.scanJobControllers.get(jobId);
+    if (controller && !controller.signal.aborted) {
+      controller.abort(new BookAnalysisRequestAbortedError("角色外貌扫描已取消。"));
+    }
+    return serializeScanJob(job);
+  }
+
+  cancelJobsForAnalysis(analysisId: string): void {
+    for (const job of this.scanJobs.values()) {
+      if (job.analysisId === analysisId && (job.status === "queued" || job.status === "running")) {
+        this.cancelAppearanceScanJob(job.analysisId, job.characterId, job.jobId);
+      }
+    }
+  }
+
   async scanAppearance(
     analysisId: string,
     characterId: string,
     input: BookAnalysisCharacterAppearanceScanInput,
+    options: { signal?: AbortSignal; taskId?: string } = {},
   ): Promise<BookAnalysisCharacterAppearance> {
+    throwIfBookAnalysisAborted(options.signal);
     const targetPercent = Math.max(0, Math.min(100, Math.round(input.targetPercent)));
     await this.assertAnalysisWritable(analysisId);
-    const context = await this.buildContext(analysisId);
+    const context = await this.buildContext(analysisId, options.signal);
+    throwIfBookAnalysisAborted(options.signal);
     const character = await prisma.bookAnalysisCharacter.findFirst({
       where: { id: characterId, analysisId },
     });
@@ -195,6 +247,7 @@ export class BookAnalysisCharacterAppearanceService {
 
     const profile = normalizeProfile(parseJsonObject(character.profileJson) ?? {}, character.name, character.role);
     const chapters = await this.buildChapterSlices(context);
+    throwIfBookAnalysisAborted(options.signal);
     const targetCount = Math.min(chapters.length, Math.ceil(chapters.length * targetPercent / 100));
     const appearanceRow = await prisma.bookAnalysisCharacterAppearance.upsert({
       where: { characterId },
@@ -216,6 +269,7 @@ export class BookAnalysisCharacterAppearanceService {
     const characterNotesText = this.pickCharacterNotesText(context.notes, character.name);
 
     await runWithConcurrency(chaptersToScan, getBookAnalysisAppearanceChapterConcurrency(), async (chapter) => {
+      throwIfBookAnalysisAborted(options.signal);
       const current = await prisma.bookAnalysisCharacterAppearanceSnapshot.findUnique({
         where: {
           characterId_chapterIndex: {
@@ -227,25 +281,48 @@ export class BookAnalysisCharacterAppearanceService {
       if (current?.manuallyEdited) {
         return;
       }
-      const result = await this.promptRunner({
-        asset: bookAnalysisCharacterAppearanceSnapshotPrompt,
-        promptInput: {
-          character: {
-            name: character.name,
-            role: character.role,
-            profile: { ...profile },
-          },
-          chapter,
-          notesText: characterNotesText,
-        },
-        options: {
-          provider: context.provider,
-          model: context.model,
-          temperature: context.temperature,
-          maxTokens: context.maxTokens,
-        },
-      });
-      await budgetGuard.onSectionFinished(result.meta.tokenUsage);
+      const result = await runBookAnalysisTrackedScope(
+        analysisId,
+        BOOK_ANALYSIS_STAGES.helperAppearanceScan,
+        () => budgetGuard.runWithReservation({
+          estimatedTokens: estimateBookAnalysisCallReservationTokens({
+            inputChars: chapter.content.length + characterNotesText.length,
+            maxTokens: context.maxTokens,
+            fallbackOutputTokens: 1800,
+          }),
+          allowLastSlotWhenIdle: true,
+          signal: options.signal,
+        }, async (scope) => {
+          const promptResult = await this.promptRunner({
+            asset: bookAnalysisCharacterAppearanceSnapshotPrompt,
+            promptInput: {
+              character: {
+                name: character.name,
+                role: character.role,
+                profile: { ...profile },
+              },
+              chapter,
+              notesText: characterNotesText,
+            },
+            options: buildBookAnalysisPromptOptions({
+              provider: context.provider,
+              model: context.model,
+              temperature: context.temperature,
+              maxTokens: context.maxTokens,
+              signal: options.signal,
+              timeoutKind: "helper",
+              stage: BOOK_ANALYSIS_STAGES.helperAppearanceScan,
+              entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.appearanceScan,
+              taskId: options.taskId ?? analysisId,
+              itemKey: `chapter-${chapter.chapterIndex}`,
+            }),
+          });
+          scope.reportUsage(promptResult.meta?.tokenUsage);
+          throwIfBookAnalysisAborted(options.signal);
+          return promptResult;
+        }),
+      );
+      throwIfBookAnalysisAborted(options.signal);
       const snapshotEvidence = this.normalizeSnapshotEvidence(result.output.evidence, chapter.chapterIndex);
       const snapshotRow = await prisma.bookAnalysisCharacterAppearanceSnapshot.upsert({
         where: {
@@ -280,7 +357,8 @@ export class BookAnalysisCharacterAppearanceService {
       });
     });
 
-    await this.consolidateAppearance(context, characterId, profile, chapters.length, budgetGuard);
+    throwIfBookAnalysisAborted(options.signal);
+    await this.consolidateAppearance(analysisId, context, characterId, profile, chapters.length, budgetGuard, options);
     const row = await this.getAppearance(analysisId, characterId);
     if (!row) {
       throw new AppError("Book analysis character appearance not found after scan.", 500, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterAppearanceNotFoundAfterScan" } });
@@ -289,12 +367,15 @@ export class BookAnalysisCharacterAppearanceService {
   }
 
   private async consolidateAppearance(
+    analysisId: string,
     context: AppearanceContext,
     characterId: string,
     profile: CharacterProfile,
     totalChapterCount: number,
     budgetGuard: BookAnalysisBudgetGuard,
+    options: { signal?: AbortSignal; taskId?: string } = {},
   ): Promise<void> {
+    throwIfBookAnalysisAborted(options.signal);
     const snapshots = await prisma.bookAnalysisCharacterAppearanceSnapshot.findMany({
       where: { characterId },
       orderBy: [{ chapterIndex: "asc" }],
@@ -310,24 +391,47 @@ export class BookAnalysisCharacterAppearanceService {
       snapshot.summaryCaption ? `摘要：${snapshot.summaryCaption}` : "",
       snapshot.appearanceJson ? `结构：${snapshot.appearanceJson}` : "",
     ].filter(Boolean).join("\n")).join("\n\n");
-    const result = await this.promptRunner({
-      asset: bookAnalysisCharacterAppearanceConsolidatePrompt,
-      promptInput: {
-        character: {
-          name: character.name,
-          role: character.role,
-          profile: { ...profile },
-        },
-        snapshotsText: snapshotsText || "暂无章节快照。",
-      },
-      options: {
-        provider: context.provider,
-        model: context.model,
-        temperature: context.temperature,
-        maxTokens: context.maxTokens,
-      },
-    });
-    await budgetGuard.onSectionFinished(result.meta.tokenUsage);
+    const result = await runBookAnalysisTrackedScope(
+      analysisId,
+      BOOK_ANALYSIS_STAGES.helperAppearanceConsolidate,
+      () => budgetGuard.runWithReservation({
+        estimatedTokens: estimateBookAnalysisCallReservationTokens({
+          inputChars: snapshotsText.length,
+          maxTokens: context.maxTokens,
+          fallbackOutputTokens: 2000,
+        }),
+        allowLastSlotWhenIdle: true,
+        signal: options.signal,
+      }, async (scope) => {
+        const promptResult = await this.promptRunner({
+          asset: bookAnalysisCharacterAppearanceConsolidatePrompt,
+          promptInput: {
+            character: {
+              name: character.name,
+              role: character.role,
+              profile: { ...profile },
+            },
+            snapshotsText: snapshotsText || "暂无章节快照。",
+          },
+          options: buildBookAnalysisPromptOptions({
+            provider: context.provider,
+            model: context.model,
+            temperature: context.temperature,
+            maxTokens: context.maxTokens,
+            signal: options.signal,
+            timeoutKind: "helper",
+            stage: BOOK_ANALYSIS_STAGES.helperAppearanceConsolidate,
+            entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.appearanceConsolidate,
+            taskId: options.taskId ?? analysisId,
+            itemKey: characterId,
+          }),
+        });
+        scope.reportUsage(promptResult.meta?.tokenUsage);
+        throwIfBookAnalysisAborted(options.signal);
+        return promptResult;
+      }),
+    );
+    throwIfBookAnalysisAborted(options.signal);
     const lastIndexedChapterIndex = snapshots.length > 0
       ? Math.max(...snapshots.map((snapshot) => snapshot.chapterIndex))
       : null;
@@ -479,6 +583,12 @@ export class BookAnalysisCharacterAppearanceService {
   }
 
   private async runScanJob(job: AppearanceScanJobRow, scanKey: string): Promise<void> {
+    const isJobCancelled = (): boolean => job.status === "cancelled";
+    if (isJobCancelled()) {
+      return;
+    }
+    const controller = new AbortController();
+    this.scanJobControllers.set(job.jobId, controller);
     const startedAt = new Date();
     Object.assign(job, {
       status: "running" as const,
@@ -487,7 +597,22 @@ export class BookAnalysisCharacterAppearanceService {
       error: null,
     });
     try {
-      await this.scanAppearance(job.analysisId, job.characterId, { targetPercent: job.targetPercent });
+      await this.scanAppearance(
+        job.analysisId,
+        job.characterId,
+        { targetPercent: job.targetPercent },
+        { signal: controller.signal, taskId: job.jobId },
+      );
+      if (isJobCancelled() || controller.signal.aborted) {
+        const finishedAt = new Date();
+        Object.assign(job, {
+          status: "cancelled" as const,
+          finishedAt: job.finishedAt ?? finishedAt,
+          updatedAt: finishedAt,
+          error: null,
+        });
+        return;
+      }
       const finishedAt = new Date();
       Object.assign(job, {
         status: "succeeded" as const,
@@ -497,6 +622,15 @@ export class BookAnalysisCharacterAppearanceService {
       });
     } catch (error) {
       const finishedAt = new Date();
+      if (isJobCancelled() || isBookAnalysisRequestAborted(error, controller.signal)) {
+        Object.assign(job, {
+          status: "cancelled" as const,
+          finishedAt: job.finishedAt ?? finishedAt,
+          updatedAt: finishedAt,
+          error: null,
+        });
+        return;
+      }
       Object.assign(job, {
         status: "failed" as const,
         finishedAt,
@@ -508,10 +642,13 @@ export class BookAnalysisCharacterAppearanceService {
         scanKey,
         error,
       });
+    } finally {
+      this.scanJobControllers.delete(job.jobId);
     }
   }
 
-  private async buildContext(analysisId: string): Promise<AppearanceContext> {
+  private async buildContext(analysisId: string, signal?: AbortSignal): Promise<AppearanceContext> {
+    throwIfBookAnalysisAborted(signal);
     const analysis = await prisma.bookAnalysis.findUnique({
       where: { id: analysisId },
       include: { documentVersion: true },
@@ -536,6 +673,7 @@ export class BookAnalysisCharacterAppearanceService {
       temperature,
       sectionMaxTokens: maxTokens,
       sourceScopeKey: sourceScope.sourceScopeKey,
+      signal,
     });
     return {
       documentId: analysis.documentId,

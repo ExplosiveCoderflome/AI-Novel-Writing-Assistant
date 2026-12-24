@@ -3419,6 +3419,7 @@ model BookAnalysis {
   maxTokens                   Int?
   budgetTokens                Int?
   usedTokens                  Int?      @default(0)
+  reservedTokens              Int       @default(0)
   userFocusInstruction        String?
   sourceStartChapterIndex     Int?
   sourceEndChapterIndex       Int?
@@ -4519,6 +4520,8 @@ model LlmInvocationUsageRecord {
   payload LlmInvocationPayload?
   runId String?
   marketScanRunId String?
+  bookAnalysisId String?
+  outlineProjectId String?
   generationJobId String?
   workflowTaskId String?
   novelId String?
@@ -4543,6 +4546,8 @@ model LlmInvocationUsageRecord {
   @@index([chainId, attemptNumber])
   @@index([runId, startedAt, id])
   @@index([marketScanRunId, startedAt, id])
+  @@index([bookAnalysisId, startedAt, id])
+  @@index([outlineProjectId, startedAt, id])
   @@index([generationJobId, startedAt, id])
   @@index([novelId, chapterId, startedAt, id])
 }

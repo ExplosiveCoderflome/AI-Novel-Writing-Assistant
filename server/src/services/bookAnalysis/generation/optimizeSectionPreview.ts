@@ -6,8 +6,16 @@ import { BookAnalysisBudgetGuard } from "../caching/bookAnalysis.budget";
 import type { BookAnalysisSourceCacheService } from "../caching/bookAnalysis.cache";
 import type { BookAnalysisSectionWriter } from "../writing/bookAnalysis.sectionWriter";
 import {
+  BOOK_ANALYSIS_STAGES,
+  estimateBookAnalysisCallReservationTokens,
+  runBookAnalysisTrackedScope,
+  throwIfBookAnalysisAborted,
+} from "../shared/bookAnalysis.invocation";
+import {
   normalizeMaxTokens,
   normalizeTemperature,
+  renderNotesForPrompt,
+  selectNotesForBookAnalysisSection,
 } from "../shared/bookAnalysis.utils";
 import { buildBookAnalysisSourceScope } from "./sourceScope";
 
@@ -21,8 +29,10 @@ export async function optimizeSectionPreview(
     sectionKey: BookAnalysisSectionKey;
     currentDraft: string;
     instruction: string;
+    signal?: AbortSignal;
   },
 ): Promise<string> {
+  throwIfBookAnalysisAborted(input.signal);
   const section = await prisma.bookAnalysisSection.findFirst({
     where: {
       analysisId: input.analysisId,
@@ -60,23 +70,47 @@ export async function optimizeSectionPreview(
     temperature,
     sectionMaxTokens: maxTokens,
     sourceScopeKey: sourceScope.sourceScopeKey,
+    signal: input.signal,
   });
+  throwIfBookAnalysisAborted(input.signal);
   const baseDraft =
     input.currentDraft.trim() || section.editedContent?.trim() || section.aiContent?.trim() || "";
-  await budget.assertCanDispatch();
-  const optimized = await deps.sectionWriter.generateOptimizedDraft({
-    sectionKey: input.sectionKey,
-    currentDraft: baseDraft,
-    instruction: input.instruction,
-    notes: notes.notes,
-    provider,
-    model,
-    temperature,
-    maxTokens,
-    onTokenUsage: async (usage) => {
+  const selectedNotesChars = renderNotesForPrompt(
+    selectNotesForBookAnalysisSection(input.sectionKey, notes.notes),
+    input.sectionKey,
+  ).length;
+  const optimized = await runBookAnalysisTrackedScope(
+    input.analysisId,
+    BOOK_ANALYSIS_STAGES.sectionOptimize,
+    () => budget.runWithReservation({
+      estimatedTokens: estimateBookAnalysisCallReservationTokens({
+        inputChars: baseDraft.length + input.instruction.length + selectedNotesChars,
+        maxTokens,
+        fallbackOutputTokens: 2400,
+      }),
+      allowLastSlotWhenIdle: true,
       // Keep a completed preview available when its final usage reaches the soft limit.
-      await budget.recordUsage(usage);
-    },
-  });
+      enforceBudgetLimit: false,
+      signal: input.signal,
+    }, async (scope) => {
+      const draft = await deps.sectionWriter.generateOptimizedDraft({
+        analysisId: input.analysisId,
+        sectionKey: input.sectionKey,
+        currentDraft: baseDraft,
+        instruction: input.instruction,
+        notes: notes.notes,
+        provider,
+        model,
+        temperature,
+        maxTokens,
+        signal: input.signal,
+        onTokenUsage: async (usage) => {
+          scope.reportUsage(usage);
+        },
+      });
+      throwIfBookAnalysisAborted(input.signal);
+      return draft;
+    }),
+  );
   return optimized.trim() || baseDraft;
 }

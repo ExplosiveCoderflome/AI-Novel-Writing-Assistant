@@ -409,6 +409,17 @@ export async function getBookAnalysisCharacterAppearanceScanJob(
   return data;
 }
 
+export async function cancelBookAnalysisCharacterAppearanceScanJob(
+  id: string,
+  characterId: string,
+  jobId: string,
+) {
+  const { data } = await apiClient.post<ApiResponse<BookAnalysisCharacterAppearanceScanJob>>(
+    `/book-analysis/${id}/characters/${characterId}/appearance/scan-jobs/${jobId}/cancel`,
+  );
+  return data;
+}
+
 export async function prepareBookAnalysisCharacterAppearanceImage(
   id: string,
   characterId: string,

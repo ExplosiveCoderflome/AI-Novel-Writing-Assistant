@@ -34,6 +34,7 @@ import {
   reconcileBookAnalysisResultStatus,
 } from "../shared/bookAnalysis.status";
 import { encodeSingleSectionScope, parseSingleSectionScope } from "../shared/bookAnalysis.taskScope";
+import { bookAnalysisCharacterAppearanceService } from "../bookAnalysisCharacter/BookAnalysisCharacterAppearanceService";
 import { BookAnalysisGenerationService } from "../bookAnalysis.generation";
 import { BookAnalysisTaskQueue, type BookAnalysisTaskEnqueueOptions } from "../infrastructure/bookAnalysis.queue";
 import { buildAnalysisSummaryFromContent, buildSourceSegments, normalizeMaxTokens, normalizeTemperature } from "../shared/bookAnalysis.utils";
@@ -442,7 +443,7 @@ export class BookAnalysisCommandService {
           status: "queued",
           pendingManualRecovery: false,
           progress: 0,
-          ...(options.regenerateCompleted ? { usedTokens: 0 } : {}),
+          ...(options.regenerateCompleted ? { usedTokens: 0, reservedTokens: 0 } : {}),
           ...(options.budgetTokens !== undefined ? { budgetTokens: options.budgetTokens } : {}),
           lastError: null,
           heartbeatAt: null,
@@ -870,13 +871,14 @@ export class BookAnalysisCommandService {
   async optimizeSectionPreview(
     analysisId: string,
     sectionKey: BookAnalysisSectionKey,
-    input: { currentDraft: string; instruction: string },
+    input: { currentDraft: string; instruction: string; signal?: AbortSignal },
   ): Promise<{ optimizedDraft: string }> {
     const optimizedDraft = await this.generationService.optimizeSectionPreview({
       analysisId,
       sectionKey,
       currentDraft: input.currentDraft,
       instruction: input.instruction,
+      signal: input.signal,
     });
     return { optimizedDraft };
   }
@@ -1007,6 +1009,7 @@ export class BookAnalysisCommandService {
       });
       this.taskQueue.removeAnalysisTasks(analysisId);
       abortAnalysis(analysisId, "archived");
+      bookAnalysisCharacterAppearanceService.cancelJobsForAnalysis(analysisId);
     }
     const detail = await this.queryService.getAnalysisById(analysisId);
     if (!detail) {

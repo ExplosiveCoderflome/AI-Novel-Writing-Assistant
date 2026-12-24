@@ -78,6 +78,9 @@ async function createAnalysisFixture(options = {}) {
       progress: options.progress ?? 0.5,
       lastError: options.lastError ?? null,
       lastRunAt: options.lastRunAt ?? null,
+      ...(options.budgetTokens !== undefined ? { budgetTokens: options.budgetTokens } : {}),
+      ...(options.usedTokens !== undefined ? { usedTokens: options.usedTokens } : {}),
+      ...(options.reservedTokens !== undefined ? { reservedTokens: options.reservedTokens } : {}),
     },
   });
 

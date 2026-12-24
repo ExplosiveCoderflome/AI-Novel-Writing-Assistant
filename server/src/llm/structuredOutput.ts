@@ -1,4 +1,5 @@
 import type { StructuredFailureReason, StructuredResponseEvidence } from "@ai-novel/shared/types/structuredDiagnostics";
+import type { LlmTokenUsageSnapshot } from "./usageTracking";
 import { toJSONSchema, type ZodType } from "zod";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
@@ -42,6 +43,7 @@ export interface StructuredOutputDiagnostics {
   fallbackAvailable: boolean;
   fallbackUsed: boolean;
   errorCategory: StructuredOutputErrorCategory | null;
+  tokenUsage?: LlmTokenUsageSnapshot | null;
 }
 
 const QWEN_FAMILY_PATTERN = /(?:^|[/:_-])qwen(?:\d+(?:\.\d+)?)?/i;

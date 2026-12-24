@@ -8,6 +8,14 @@ import { bookAnalysisChapterMicroPrompt } from "../../../prompting/prompts/bookA
 import { DocumentChapterService } from "../../knowledge/DocumentChapterService";
 import { BookAnalysisBudgetGuard } from "../caching/bookAnalysis.budget";
 import { buildOverviewContextFromSection } from "../generation/overviewContext";
+import {
+  BOOK_ANALYSIS_ENTRYPOINTS,
+  BOOK_ANALYSIS_STAGES,
+  buildBookAnalysisPromptOptions,
+  estimateBookAnalysisCallReservationTokens,
+  runBookAnalysisTrackedScope,
+  throwIfBookAnalysisAborted,
+} from "../shared/bookAnalysis.invocation";
 import { normalizeMaxTokens, normalizeTemperature, safeParseJSON } from "../shared/bookAnalysis.utils";
 
 const MICRO_CACHE_PROVIDER = "micro";
@@ -86,8 +94,10 @@ export class BookAnalysisChapterMicroService {
       regenerate?: boolean;
       provider?: LLMProvider;
       model?: string;
+      signal?: AbortSignal;
     },
   ): Promise<BookAnalysisChapterMicroResult[]> {
+    throwIfBookAnalysisAborted(input.signal);
     const uniqueIndices = Array.from(new Set(input.chapterIndices))
       .filter((index) => Number.isInteger(index) && index >= 0)
       .sort((a, b) => a - b);
@@ -147,6 +157,7 @@ export class BookAnalysisChapterMicroService {
       : "";
 
     for (const chapter of targetChapters) {
+      throwIfBookAnalysisAborted(input.signal);
       if (!input.regenerate && existingByIndex.has(chapter.chapterIndex)) {
         continue;
       }
@@ -156,61 +167,82 @@ export class BookAnalysisChapterMicroService {
         continue;
       }
 
-      await budgetGuard.assertCanDispatch();
-      const result = await runStructuredPrompt({
-        asset: bookAnalysisChapterMicroPrompt,
-        promptInput: {
-          bookTitle: analysis.document.title,
-          chapterIndex: chapter.chapterIndex,
-          chapterTitle: chapter.title,
-          chapterContent,
-          overviewContextText: overviewContextText || undefined,
-        },
-        options: {
-          provider,
-          model,
-          temperature,
-          maxTokens,
-        },
-      });
-
-      const microResult: BookAnalysisChapterMicroResult = {
+      await runBookAnalysisTrackedScope(
         analysisId,
-        documentVersionId: analysis.documentVersionId,
-        chapterIndex: chapter.chapterIndex,
-        chapterTitle: chapter.title,
-        charCount: chapter.charCount,
-        openingHook300: result.output.openingHook300,
-        conflictCycle: result.output.conflictCycle,
-        scenes: result.output.scenes,
-        infoRevealCraft: result.output.infoRevealCraft,
-        dialogueAndSubtext: result.output.dialogueAndSubtext,
-        endingHookFormula: result.output.endingHookFormula,
-        reusableTakeaways: result.output.reusableTakeaways,
-        provider,
-        model: model ?? null,
-        generatedAt: new Date().toISOString(),
-      };
+        BOOK_ANALYSIS_STAGES.helperChapterMicro,
+        () => budgetGuard.runWithReservation({
+          estimatedTokens: estimateBookAnalysisCallReservationTokens({
+            inputChars: chapterContent.length + overviewContextText.length,
+            maxTokens,
+            fallbackOutputTokens: 2400,
+          }),
+          allowLastSlotWhenIdle: true,
+          signal: input.signal,
+        }, async (scope) => {
+          const result = await runStructuredPrompt({
+            asset: bookAnalysisChapterMicroPrompt,
+            promptInput: {
+              bookTitle: analysis.document.title,
+              chapterIndex: chapter.chapterIndex,
+              chapterTitle: chapter.title,
+              chapterContent,
+              overviewContextText: overviewContextText || undefined,
+            },
+            options: buildBookAnalysisPromptOptions({
+              provider,
+              model,
+              temperature,
+              maxTokens,
+              signal: input.signal,
+              timeoutKind: "helper",
+              stage: BOOK_ANALYSIS_STAGES.helperChapterMicro,
+              entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.chapterMicro,
+              taskId: analysisId,
+              itemKey: `chapter-${chapter.chapterIndex}`,
+            }),
+          });
+          scope.reportUsage(result.meta?.tokenUsage);
+          throwIfBookAnalysisAborted(input.signal);
 
-      const key = {
-        documentVersionId: analysis.documentVersionId,
-        sourceScopeKey: microScopeKey(analysisId, chapter.chapterIndex),
-        provider: MICRO_CACHE_PROVIDER,
-        model: MICRO_CACHE_MODEL,
-        temperature: MICRO_CACHE_TEMPERATURE,
-        notesMaxTokens: MICRO_CACHE_NOTES_MAX_TOKENS,
-        segmentVersion: MICRO_CACHE_SEGMENT_VERSION,
-      };
-      const notesJson = JSON.stringify(microResult);
-      const recorded = await withSqliteRetry(() => prisma.$transaction(async (tx) => {
-        await tx.bookAnalysisSourceCache.upsert({
-          where: { documentVersionId_sourceScopeKey_provider_model_temperature_notesMaxTokens_segmentVersion: key },
-          create: { ...key, segmentCount: 1, notesJson },
-          update: { segmentCount: 1, notesJson },
-        });
-        return budgetGuard.recordUsage(result.meta?.tokenUsage, tx);
-      }), { label: "book-analysis-chapter-micro" });
-      budgetGuard.assertWithinBudget(recorded);
+          const microResult: BookAnalysisChapterMicroResult = {
+            analysisId,
+            documentVersionId: analysis.documentVersionId,
+            chapterIndex: chapter.chapterIndex,
+            chapterTitle: chapter.title,
+            charCount: chapter.charCount,
+            openingHook300: result.output.openingHook300,
+            conflictCycle: result.output.conflictCycle,
+            scenes: result.output.scenes,
+            infoRevealCraft: result.output.infoRevealCraft,
+            dialogueAndSubtext: result.output.dialogueAndSubtext,
+            endingHookFormula: result.output.endingHookFormula,
+            reusableTakeaways: result.output.reusableTakeaways,
+            provider,
+            model: model ?? null,
+            generatedAt: new Date().toISOString(),
+          };
+
+          const key = {
+            documentVersionId: analysis.documentVersionId,
+            sourceScopeKey: microScopeKey(analysisId, chapter.chapterIndex),
+            provider: MICRO_CACHE_PROVIDER,
+            model: MICRO_CACHE_MODEL,
+            temperature: MICRO_CACHE_TEMPERATURE,
+            notesMaxTokens: MICRO_CACHE_NOTES_MAX_TOKENS,
+            segmentVersion: MICRO_CACHE_SEGMENT_VERSION,
+          };
+          const notesJson = JSON.stringify(microResult);
+          const recorded = await withSqliteRetry(() => prisma.$transaction(async (tx) => {
+            await tx.bookAnalysisSourceCache.upsert({
+              where: { documentVersionId_sourceScopeKey_provider_model_temperature_notesMaxTokens_segmentVersion: key },
+              create: { ...key, segmentCount: 1, notesJson },
+              update: { segmentCount: 1, notesJson },
+            });
+            return scope.settleInTransaction(tx, result.meta?.tokenUsage);
+          }), { label: "book-analysis-chapter-micro" });
+          scope.markTransactionCommitted(recorded, result.meta?.tokenUsage);
+        }),
+      );
     }
 
     return this.list(analysisId);

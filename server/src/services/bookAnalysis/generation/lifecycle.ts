@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import type { BookAnalysisSectionKey, BookAnalysisStatus } from "@ai-novel/shared/types/bookAnalysis";
 import { prisma } from "../../../db/prisma";
 import { computeBookAnalysisCompletionState } from "../shared/bookAnalysis.status";
+import { BOOK_ANALYSIS_STAGES, runBookAnalysisTrackedScope } from "../shared/bookAnalysis.invocation";
 import { buildAnalysisSummaryFromContent, getEffectiveContent } from "../shared/bookAnalysis.utils";
 import type { BookAnalysisProgressUpdate } from "../shared/bookAnalysis.types";
 
@@ -275,7 +276,11 @@ export async function withAnalysisHeartbeat<T>(
   timer.unref?.();
 
   try {
-    return await analysisExecution.run(context, run);
+    return await runBookAnalysisTrackedScope(
+      analysisId,
+      BOOK_ANALYSIS_STAGES.root,
+      () => analysisExecution.run(context, run),
+    );
   } finally {
     clearInterval(timer);
     clearInterval(cancellationTimer);

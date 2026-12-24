@@ -5,6 +5,12 @@ import { BookAnalysisBudgetExceededError, BookAnalysisBudgetGuard } from "./cach
 import { BookAnalysisSourceCacheService } from "./caching/bookAnalysis.cache";
 import { isEmptySucceededBookAnalysisSection } from "./shared/bookAnalysis.status";
 import { getBookAnalysisSectionConcurrency } from "./shared/bookAnalysis.config";
+import {
+  BOOK_ANALYSIS_ENTRYPOINTS,
+  BOOK_ANALYSIS_STAGES,
+  estimateBookAnalysisCallReservationTokens,
+  runBookAnalysisTrackedScope,
+} from "./shared/bookAnalysis.invocation";
 import { encodeSingleSectionScope, parseSingleSectionScope } from "./shared/bookAnalysis.taskScope";
 import { runWithConcurrency } from "./infrastructure/bookAnalysis.concurrent";
 import {
@@ -30,8 +36,11 @@ import {
   getEffectiveContent,
   normalizeMaxTokens,
   normalizeTemperature,
+  renderNotesForPrompt,
+  selectNotesForBookAnalysisSection,
 } from "./shared/bookAnalysis.utils";
 import {
+  analysisSignal,
   claimAnalysisExecution,
   ensureNotCancelled,
   finalizeAnalysisFromSections,
@@ -198,48 +207,68 @@ export class BookAnalysisGenerationService {
 
           if (!startedOverview.frozenSkipped) {
             try {
-              await budgetGuard.assertCanDispatch();
-              const generated = await this.sectionWriter.generateSection(
+              const overviewNotesChars = renderNotesForPrompt(
+                selectNotesForBookAnalysisSection("overview", notes),
                 "overview",
-                notes,
-                provider,
-                model,
-                temperature,
-                maxTokens,
-                {
-                  userFocusInstruction: analysis.userFocusInstruction,
-                  sectionFocusInstruction: overviewSection.focusInstruction,
-                },
-              );
-              await ensureNotCancelled(analysisId);
-              assertReadableSectionResult(generated);
-              const evidence = bindEvidenceToDocumentChapters(
-                generated.evidence,
-                documentChapters,
-                analysis.documentVersion.content,
-              );
-              const savedOverviewResult = await writeOwnedSectionUpdate(
+              ).length;
+              await runBookAnalysisTrackedScope(
                 analysisId,
-                "overview",
-                {
-                  status: "succeeded",
-                  aiContent: generated.markdown,
-                  structuredDataJson: encodeStructuredData(generated.structuredData),
-                  normalizationWarningsJson: encodeNormalizationWarnings(generated.normalizationWarnings),
-                  evidenceJson: encodeEvidence(evidence),
-                },
-                {
-                  buildOverviewSummary: (editedContent) => buildAnalysisSummaryFromContent(getEffectiveContent({
-                    aiContent: generated.markdown,
-                    editedContent,
-                  })),
-                },
-              );
+                BOOK_ANALYSIS_STAGES.section,
+                () => budgetGuard.runWithReservation({
+                  estimatedTokens: estimateBookAnalysisCallReservationTokens({
+                    inputChars: overviewNotesChars,
+                    maxTokens,
+                    fallbackOutputTokens: 3200,
+                  }),
+                  allowLastSlotWhenIdle: true,
+                  signal: analysisSignal(),
+                }, async (scope) => {
+                  const generated = await this.sectionWriter.generateSection(
+                    "overview",
+                    notes,
+                    provider,
+                    model,
+                    temperature,
+                    maxTokens,
+                    {
+                      analysisId,
+                      signal: analysisSignal(),
+                      entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.sectionGenerate,
+                      userFocusInstruction: analysis.userFocusInstruction,
+                      sectionFocusInstruction: overviewSection.focusInstruction,
+                    },
+                  );
+                  scope.reportUsage(generated.tokenUsage);
+                  await ensureNotCancelled(analysisId);
+                  assertReadableSectionResult(generated);
+                  const evidence = bindEvidenceToDocumentChapters(
+                    generated.evidence,
+                    documentChapters,
+                    analysis.documentVersion.content,
+                  );
+                  const savedOverviewResult = await writeOwnedSectionUpdate(
+                    analysisId,
+                    "overview",
+                    {
+                      status: "succeeded",
+                      aiContent: generated.markdown,
+                      structuredDataJson: encodeStructuredData(generated.structuredData),
+                      normalizationWarningsJson: encodeNormalizationWarnings(generated.normalizationWarnings),
+                      evidenceJson: encodeEvidence(evidence),
+                    },
+                    {
+                      buildOverviewSummary: (editedContent) => buildAnalysisSummaryFromContent(getEffectiveContent({
+                        aiContent: generated.markdown,
+                        editedContent,
+                      })),
+                    },
+                  );
 
-              if (!savedOverviewResult.frozenSkipped) {
-                overviewContext = buildOverviewContext(generated, savedOverviewResult.editedContent ?? null);
-              }
-              await budgetGuard.onSectionFinished(generated.tokenUsage);
+                  if (!savedOverviewResult.frozenSkipped) {
+                    overviewContext = buildOverviewContext(generated, savedOverviewResult.editedContent ?? null);
+                  }
+                }),
+              );
             } catch (error) {
               if (isAnalysisAborted(error) || error instanceof BookAnalysisBudgetExceededError) {
                 throw error;
@@ -291,36 +320,56 @@ export class BookAnalysisGenerationService {
           }
 
           try {
-            await budgetGuard.assertCanDispatch();
-            const generated = await this.sectionWriter.generateSection(
+            const sectionNotesChars = renderNotesForPrompt(
+              selectNotesForBookAnalysisSection(sectionKey, notes),
               sectionKey,
-              notes,
-              provider,
-              model,
-              temperature,
-              maxTokens,
-              {
-                overviewContext,
-                userFocusInstruction: analysis.userFocusInstruction,
-                sectionFocusInstruction: section.focusInstruction,
-              },
-            );
-            await ensureNotCancelled(analysisId);
-            assertReadableSectionResult(generated);
-            const evidence = bindEvidenceToDocumentChapters(
-              generated.evidence,
-              documentChapters,
-              analysis.documentVersion.content,
-            );
+            ).length;
+            await runBookAnalysisTrackedScope(
+              analysisId,
+              BOOK_ANALYSIS_STAGES.section,
+              () => budgetGuard.runWithReservation({
+                estimatedTokens: estimateBookAnalysisCallReservationTokens({
+                  inputChars: sectionNotesChars,
+                  maxTokens,
+                  fallbackOutputTokens: 3200,
+                }),
+                allowLastSlotWhenIdle: true,
+                signal: analysisSignal(),
+              }, async (scope) => {
+                const generated = await this.sectionWriter.generateSection(
+                  sectionKey,
+                  notes,
+                  provider,
+                  model,
+                  temperature,
+                  maxTokens,
+                  {
+                    analysisId,
+                    signal: analysisSignal(),
+                    entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.sectionGenerate,
+                    overviewContext,
+                    userFocusInstruction: analysis.userFocusInstruction,
+                    sectionFocusInstruction: section.focusInstruction,
+                  },
+                );
+                scope.reportUsage(generated.tokenUsage);
+                await ensureNotCancelled(analysisId);
+                assertReadableSectionResult(generated);
+                const evidence = bindEvidenceToDocumentChapters(
+                  generated.evidence,
+                  documentChapters,
+                  analysis.documentVersion.content,
+                );
 
-            await writeOwnedSectionUpdate(analysisId, sectionKey, {
-              status: "succeeded",
-              aiContent: generated.markdown,
-              structuredDataJson: encodeStructuredData(generated.structuredData),
-              normalizationWarningsJson: encodeNormalizationWarnings(generated.normalizationWarnings),
-              evidenceJson: encodeEvidence(evidence),
-            });
-            await budgetGuard.onSectionFinished(generated.tokenUsage);
+                await writeOwnedSectionUpdate(analysisId, sectionKey, {
+                  status: "succeeded",
+                  aiContent: generated.markdown,
+                  structuredDataJson: encodeStructuredData(generated.structuredData),
+                  normalizationWarningsJson: encodeNormalizationWarnings(generated.normalizationWarnings),
+                  evidenceJson: encodeEvidence(evidence),
+                });
+              }),
+            );
           } catch (error) {
             if (isAnalysisAborted(error) || error instanceof BookAnalysisBudgetExceededError) {
               throw error;
@@ -497,38 +546,58 @@ export class BookAnalysisGenerationService {
           const overviewContext = sectionKey === "overview"
             ? null
             : buildOverviewContextFromSection(analysis.sections.find((item) => item.sectionKey === "overview"));
-
-          await budgetGuard.assertCanDispatch();
-          const generated = await this.sectionWriter.generateSection(
+          const sectionNotesChars = renderNotesForPrompt(
+            selectNotesForBookAnalysisSection(sectionKey, notes),
             sectionKey,
-            notes,
-            provider,
-            model,
-            temperature,
-            maxTokens,
-            {
-              overviewContext,
-              userFocusInstruction: analysis.userFocusInstruction,
-              sectionFocusInstruction: section.focusInstruction,
-            },
-          );
-          await ensureNotCancelled(analysisId);
-          assertReadableSectionResult(generated);
-          const evidence = bindEvidenceToDocumentChapters(
-            generated.evidence,
-            documentChapters,
-            analysis.documentVersion.content,
-          );
+          ).length;
 
-          await writeOwnedSectionUpdate(analysisId, sectionKey, {
-            status: "succeeded",
-            aiContent: generated.markdown,
-            structuredDataJson: encodeStructuredData(generated.structuredData),
-            normalizationWarningsJson: encodeNormalizationWarnings(generated.normalizationWarnings),
-            evidenceJson: encodeEvidence(evidence),
-          });
-          sectionSettled = true;
-          await budgetGuard.onSectionFinished(generated.tokenUsage);
+          await runBookAnalysisTrackedScope(
+            analysisId,
+            BOOK_ANALYSIS_STAGES.section,
+            () => budgetGuard.runWithReservation({
+              estimatedTokens: estimateBookAnalysisCallReservationTokens({
+                inputChars: sectionNotesChars,
+                maxTokens,
+                fallbackOutputTokens: 3200,
+              }),
+              allowLastSlotWhenIdle: true,
+              signal: analysisSignal(),
+            }, async (scope) => {
+              const generated = await this.sectionWriter.generateSection(
+                sectionKey,
+                notes,
+                provider,
+                model,
+                temperature,
+                maxTokens,
+                {
+                  analysisId,
+                  signal: analysisSignal(),
+                  entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.sectionRegenerate,
+                  overviewContext,
+                  userFocusInstruction: analysis.userFocusInstruction,
+                  sectionFocusInstruction: section.focusInstruction,
+                },
+              );
+              scope.reportUsage(generated.tokenUsage);
+              await ensureNotCancelled(analysisId);
+              assertReadableSectionResult(generated);
+              const evidence = bindEvidenceToDocumentChapters(
+                generated.evidence,
+                documentChapters,
+                analysis.documentVersion.content,
+              );
+
+              await writeOwnedSectionUpdate(analysisId, sectionKey, {
+                status: "succeeded",
+                aiContent: generated.markdown,
+                structuredDataJson: encodeStructuredData(generated.structuredData),
+                normalizationWarningsJson: encodeNormalizationWarnings(generated.normalizationWarnings),
+                evidenceJson: encodeEvidence(evidence),
+              });
+              sectionSettled = true;
+            }),
+          );
         } else {
           sectionSettled = true;
         }
@@ -574,6 +643,7 @@ export class BookAnalysisGenerationService {
     sectionKey: BookAnalysisSectionKey;
     currentDraft: string;
     instruction: string;
+    signal?: AbortSignal;
   }): Promise<string> {
     return runOptimizeSectionPreview({
       sourceCacheService: this.sourceCacheService,

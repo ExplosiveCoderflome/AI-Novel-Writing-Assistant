@@ -9,6 +9,12 @@ import {
 } from "../../../prompting/prompts/bookAnalysis/bookAnalysis.prompts";
 import type { LlmTokenUsageSnapshot } from "../../../llm/usageTracking";
 import { SECTION_PROMPTS } from "../shared/bookAnalysis.constants";
+import {
+  BOOK_ANALYSIS_ENTRYPOINTS,
+  BOOK_ANALYSIS_STAGES,
+  buildBookAnalysisPromptOptions,
+  type BookAnalysisEntrypoint,
+} from "../shared/bookAnalysis.invocation";
 import type { BookAnalysisOverviewContext, SectionGenerationResult, SourceNote } from "../shared/bookAnalysis.types";
 import {
   getSectionTitle,
@@ -21,9 +27,23 @@ import {
 } from "../shared/bookAnalysis.utils";
 
 export interface GenerateBookAnalysisSectionOptions {
+  analysisId?: string;
+  signal?: AbortSignal;
+  entrypoint?: BookAnalysisEntrypoint;
   overviewContext?: BookAnalysisOverviewContext | null;
   userFocusInstruction?: string | null;
   sectionFocusInstruction?: string | null;
+}
+
+function attachTokenUsageToError(error: Error, usage: LlmTokenUsageSnapshot | null | undefined): Error {
+  if (usage && usage.totalTokens > 0) {
+    try {
+      Object.defineProperty(error, "tokenUsage", { value: usage, configurable: true });
+    } catch {
+      // Ignore non-extensible errors.
+    }
+  }
+  return error;
 }
 
 export class BookAnalysisSectionWriter {
@@ -52,18 +72,26 @@ export class BookAnalysisSectionWriter {
         sectionFocusInstructionText: normalizeInstructionForPrompt(options.sectionFocusInstruction),
         notesText,
       },
-      options: {
-        signal: analysisSignal(),
+      options: buildBookAnalysisPromptOptions({
+        signal: options.signal ?? analysisSignal(),
         provider,
         model,
         temperature: normalizeTemperature(temperature),
         maxTokens: normalizeMaxTokens(maxTokens),
-      },
+        timeoutKind: "section",
+        stage: BOOK_ANALYSIS_STAGES.section,
+        entrypoint: options.entrypoint ?? BOOK_ANALYSIS_ENTRYPOINTS.sectionGenerate,
+        taskId: options.analysisId,
+        itemKey: sectionKey,
+      }),
     });
     const parsed = result.output;
     const markdown = typeof (parsed as any).markdown === "string" ? (parsed as any).markdown.trim() : "";
     if (!markdown) {
-      throw new AppError("AI 未返回可展示的拆书正文，请检查模型配置后重试。", 502, { uiMessage: { key: "serviceErrors:aiReturnedNoReadableAnalysisCheckTheModelSettingsAnd" } });
+      throw attachTokenUsageToError(
+        new AppError("AI 未返回可展示的拆书正文，请检查模型配置后重试。", 502, { uiMessage: { key: "serviceErrors:aiReturnedNoReadableAnalysisCheckTheModelSettingsAnd" } }),
+        result.meta?.tokenUsage,
+      );
     }
     const normalizedStructuredData =
       (parsed as any).structuredData && typeof (parsed as any).structuredData === "object"
@@ -84,6 +112,7 @@ export class BookAnalysisSectionWriter {
   }
 
   async generateOptimizedDraft(input: {
+    analysisId?: string;
     sectionKey: BookAnalysisSectionKey;
     currentDraft: string;
     instruction: string;
@@ -92,6 +121,7 @@ export class BookAnalysisSectionWriter {
     model?: string;
     temperature?: number;
     maxTokens?: number;
+    signal?: AbortSignal;
     onTokenUsage?: (usage: LlmTokenUsageSnapshot | null | undefined) => Promise<void>;
   }): Promise<string> {
     const notesText = renderNotesForPrompt(
@@ -107,13 +137,18 @@ export class BookAnalysisSectionWriter {
         currentDraft: input.currentDraft,
         notesText,
       },
-      options: {
-        signal: analysisSignal(),
+      options: buildBookAnalysisPromptOptions({
+        signal: input.signal ?? analysisSignal(),
         provider: input.provider,
         model: input.model,
         temperature: normalizeTemperature(input.temperature),
         maxTokens: normalizeMaxTokens(input.maxTokens),
-      },
+        timeoutKind: "helper",
+        stage: BOOK_ANALYSIS_STAGES.sectionOptimize,
+        entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.sectionOptimize,
+        taskId: input.analysisId,
+        itemKey: input.sectionKey,
+      }),
     });
     await input.onTokenUsage?.(result.meta?.tokenUsage);
     const parsed = result.output;
@@ -121,7 +156,10 @@ export class BookAnalysisSectionWriter {
       ? (parsed as any).optimizedDraft.trim()
       : "";
     if (!optimizedDraft) {
-      throw new AppError("AI 未返回可用的优化草稿，请检查模型配置后重试。", 502, { uiMessage: { key: "serviceErrors:aiReturnedNoUsableRevisionDraftCheckTheModelSettings" } });
+      throw attachTokenUsageToError(
+        new AppError("AI 未返回可用的优化草稿，请检查模型配置后重试。", 502, { uiMessage: { key: "serviceErrors:aiReturnedNoUsableRevisionDraftCheckTheModelSettings" } }),
+        result.meta?.tokenUsage,
+      );
     }
     return optimizedDraft;
   }

@@ -3,7 +3,7 @@ import { prisma } from "../db/prisma";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { LlmOutputBudgetTrace } from "@ai-novel/shared/types/llmUsage";
 import type { LlmTokenUsageSnapshot } from "../platform/llm/usage";
-export { extractLlmTokenUsage, mergeStreamTokenUsage } from "../platform/llm/usage";
+export { extractLlmTokenUsage, mergeStreamTokenUsage, sumTokenUsage } from "../platform/llm/usage";
 export type { LlmTokenUsageSnapshot } from "../platform/llm/usage";
 export interface LlmUsageTrackingContext {
     workflowTaskId?: string | null;
@@ -14,6 +14,8 @@ export interface LlmUsageTrackingContext {
     directorRunId?: string | null;
     directorNextRunId?: string | null;
     marketScanRunId?: string | null;
+    bookAnalysisId?: string | null;
+    outlineProjectId?: string | null;
     stage?: string | null;
     directorStepIdempotencyKey?: string | null;
     directorNodeKey?: string | null;
@@ -76,6 +78,8 @@ export function runWithLlmUsageTracking<T>(context: LlmUsageTrackingContext, run
         directorRunId: mergeContextValue(current?.directorRunId, context.directorRunId),
         directorNextRunId: mergeContextValue(current?.directorNextRunId, context.directorNextRunId),
         marketScanRunId: mergeContextValue(current?.marketScanRunId, context.marketScanRunId),
+        bookAnalysisId: mergeContextValue(current?.bookAnalysisId, context.bookAnalysisId),
+        outlineProjectId: mergeContextValue(current?.outlineProjectId, context.outlineProjectId),
         stage: mergeContextValue(current?.stage, context.stage),
         directorStepIdempotencyKey: mergeContextValue(current?.directorStepIdempotencyKey, context.directorStepIdempotencyKey),
         directorNodeKey: mergeContextValue(current?.directorNodeKey, context.directorNodeKey),

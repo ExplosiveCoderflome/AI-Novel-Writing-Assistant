@@ -35,7 +35,7 @@ import {
   type StructuredOutputStrategy,
 } from "./structuredOutput";
 import { getStructuredFallbackSettings } from "./structuredFallbackSettings";
-import { extractLlmTokenUsage, mergeStreamTokenUsage } from "./usageTracking";
+import { extractLlmTokenUsage, mergeStreamTokenUsage, sumTokenUsage, type LlmTokenUsageSnapshot } from "./usageTracking";
 import { resolveDefaultStreamIdleTimeoutMs, runWithEnforcedTimeout } from "./invokeTimeout";
 import { beginLlmLiveSession } from "../platform/llm/live/llmLiveSession";
 import {
@@ -312,6 +312,7 @@ async function invokeStructuredAttempt<T>(input: {
   });
   const evidence = emptyResponseEvidence(resolved.maxTokens, resolved.budgetTrace);
   let diagnosticId: string | null = null;
+  let streamTokenUsage: LlmTokenUsageSnapshot | null = null;
   try {
     liveSession.phase("streaming", "模型正在返回结构化结果", LLM_LIVE_SYSTEM_MESSAGES.receivingStructured);
     diagnosticId = await beginStructuredDiagnostic({ meta: input.baseInput.promptMeta, context: input.baseInput.diagnosticContext,
@@ -329,7 +330,7 @@ async function invokeStructuredAttempt<T>(input: {
           signal ? { ...invokeOptions, signal } : invokeOptions,
         );
         let rawContent = "";
-        let tokenUsage = null;
+        let tokenUsage: LlmTokenUsageSnapshot | null = null;
         const reasoningCollector = new ReasoningStreamCollector();
         for await (const chunk of stream) {
           touchActivity?.();
@@ -345,6 +346,7 @@ async function invokeStructuredAttempt<T>(input: {
           evidence.contentChars = rawContent.trim().length;
           liveSession.delta(content);
           tokenUsage = mergeStreamTokenUsage(tokenUsage, extractLlmTokenUsage(chunk));
+          streamTokenUsage = tokenUsage;
         }
         const tail = reasoningCollector.flush();
         evidence.reasoningChars += tail.length;
@@ -366,6 +368,7 @@ async function invokeStructuredAttempt<T>(input: {
         fallbackUsed: input.fallbackUsed,
         reasoningForcedOff: resolved.reasoningForcedOff,
         response: evidence,
+        tokenUsage: collected.tokenUsage,
       });
     }
     logStructuredInvokeEvent({
@@ -436,7 +439,7 @@ async function invokeStructuredAttempt<T>(input: {
     // the budget grant flow instead of an "unknown claims" pause; classifying it
     // as a transport error would destroy that signal and burn a transport retry
     // on a request that can never be dispatched.
-    if (error instanceof ProductionBudgetExceededError) {
+    if (error instanceof ProductionBudgetExceededError || (error instanceof Error && error.name === "BookAnalysisBudgetExceededError")) {
       evidence.durationMs = Date.now() - startedAt;
       await finishStructuredDiagnostic(diagnosticId, "failed", evidence);
       throw error;
@@ -492,6 +495,7 @@ async function invokeStructuredAttempt<T>(input: {
     wrapped.diagnostics.response = evidence;
     wrapped.diagnostics.target = { provider: resolved.provider, model: resolved.model };
     wrapped.diagnostics.attemptId = diagnosticId;
+    wrapped.diagnostics.tokenUsage = wrapped.diagnostics.tokenUsage ?? streamTokenUsage;
     await finishStructuredDiagnostic(diagnosticId, "failed", evidence);
     throw wrapped;
   }
@@ -515,6 +519,7 @@ async function tryStructuredStrategies<T>(input: {
     ]
     : sequence;
   let lastError: StructuredOutputError | null = null;
+  let accumulatedTokenUsage: LlmTokenUsageSnapshot | null = null;
   const attempts: Array<{ strategy: StructuredOutputStrategy; reason?: string | null; response?: StructuredOutputError["diagnostics"]["response"] }> = [];
   const budget = currentModelRequestBudget();
   for (let index = 0; index < preferredSequence.length || Boolean(budget && budget.remaining() > 0
@@ -522,7 +527,7 @@ async function tryStructuredStrategies<T>(input: {
     const strategy = preferredSequence[index] ?? preferredSequence.at(-1)!;
     const remainingBefore = budget?.remaining();
     try {
-      return await observeInvocationParse(() => invokeStructuredAttempt({
+      const result = await observeInvocationParse(() => invokeStructuredAttempt({
         baseInput: input.baseInput,
         target: input.target,
         strategy,
@@ -530,10 +535,14 @@ async function tryStructuredStrategies<T>(input: {
         fallbackAvailable: input.fallbackAvailable,
         fallbackUsed: input.fallbackUsed,
       }), value => value.data);
+      return {
+        ...result,
+        tokenUsage: sumTokenUsage(accumulatedTokenUsage, result.tokenUsage),
+      };
     } catch (error) {
       // Keep a typed budget refusal typed: strategy fallback and transport
       // retries must never run against a request the budget refused to dispatch.
-      if (error instanceof ProductionBudgetExceededError) throw error;
+      if (error instanceof ProductionBudgetExceededError || (error instanceof Error && error.name === "BookAnalysisBudgetExceededError")) throw error;
       lastError = wrapStructuredInvokeError({
         label: input.baseInput.label,
         error,
@@ -542,6 +551,8 @@ async function tryStructuredStrategies<T>(input: {
         fallbackAvailable: input.fallbackAvailable,
         fallbackUsed: input.fallbackUsed,
       });
+      accumulatedTokenUsage = sumTokenUsage(accumulatedTokenUsage, lastError.diagnostics.tokenUsage);
+      lastError.diagnostics.tokenUsage = accumulatedTokenUsage;
       const reason = lastError.diagnostics.response?.failureReason;
       attempts.push({ strategy, reason, response: lastError.diagnostics.response });
       const modeFailure = strategy !== "prompt_json" && !input.baseInput.signal?.aborted
@@ -581,6 +592,7 @@ async function tryStructuredStrategies<T>(input: {
       fallbackAvailable: lastError.diagnostics.fallbackAvailable,
       fallbackUsed: lastError.diagnostics.fallbackUsed,
       response: informative?.response ?? lastError.diagnostics.response,
+      tokenUsage: accumulatedTokenUsage,
     });
   }
   throw lastError ?? buildStructuredError({

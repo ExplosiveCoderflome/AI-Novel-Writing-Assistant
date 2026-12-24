@@ -6,7 +6,7 @@ import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import type { TaskType } from "./modelRouter";
 import { relaxGeneratedContentSchema } from "./generatedContentSchema";
-import { repairWithLlm } from "./structuredInvokeRepair";
+import { repairWithLlmDetailed } from "./structuredInvokeRepair";
 import {
   classifyStructuredOutputFailure,
   resolveStructuredOutputProfile,
@@ -21,7 +21,25 @@ import {
 } from "./structuredOutput";
 import { extractJSONValue } from "../services/novel/novelP0Utils";
 import type { PromptInvocationMeta } from "../prompting/core/promptTypes";
-import type { LlmTokenUsageSnapshot } from "./usageTracking";
+import { sumTokenUsage, type LlmTokenUsageSnapshot } from "./usageTracking";
+
+function isBudgetExceededPassthroughError(error: unknown): boolean {
+  return error instanceof Error && (
+    error.name === "BookAnalysisBudgetExceededError"
+    || error.name === "ProductionBudgetExceededError"
+  );
+}
+
+function readErrorTokenUsage(error: unknown): LlmTokenUsageSnapshot | null {
+  if (!error || typeof error !== "object") {
+    return null;
+  }
+  if (error instanceof StructuredOutputError && error.diagnostics.tokenUsage) {
+    return error.diagnostics.tokenUsage;
+  }
+  const candidate = (error as { tokenUsage?: LlmTokenUsageSnapshot | null }).tokenUsage;
+  return candidate ?? null;
+}
 
 export interface StructuredInvokeResult<T> {
   data: T;
@@ -242,6 +260,7 @@ function buildDiagnostics(input: {
   fallbackUsed?: boolean;
   errorCategory?: StructuredOutputErrorCategory | null;
   response?: StructuredResponseEvidence;
+  tokenUsage?: LlmTokenUsageSnapshot | null;
 }): StructuredOutputDiagnostics {
   return {
     response: input.response,
@@ -251,6 +270,7 @@ function buildDiagnostics(input: {
     fallbackAvailable: input.fallbackAvailable ?? false,
     fallbackUsed: input.fallbackUsed ?? false,
     errorCategory: input.errorCategory ?? null,
+    ...(input.tokenUsage !== undefined ? { tokenUsage: input.tokenUsage } : {}),
   };
 }
 
@@ -297,6 +317,7 @@ export function buildStructuredError(input: {
   fallbackAvailable?: boolean;
   fallbackUsed?: boolean;
   response?: StructuredResponseEvidence;
+  tokenUsage?: LlmTokenUsageSnapshot | null;
   cause?: unknown;
 }): StructuredOutputError {
   return new StructuredOutputError({
@@ -312,6 +333,7 @@ export function buildStructuredError(input: {
       fallbackUsed: input.fallbackUsed,
       errorCategory: input.category,
       response: input.response,
+      tokenUsage: input.tokenUsage,
     }),
   });
 }
@@ -402,29 +424,40 @@ export async function parseStructuredLlmRawContentDetailed<T>(
       fallbackAvailable: input.fallbackAvailable,
       fallbackUsed: input.fallbackUsed,
       response: input.responseEvidence,
+      tokenUsage: input.tokenUsage ?? null,
     });
   }
   const initialParse = tryParseStructuredJsonValue(input.rawContent);
   const parseErrorMessage = "error" in initialParse ? initialParse.error : "";
   const parsed = "parsed" in initialParse ? initialParse.parsed : null;
 
+  let accumulatedTokenUsage: LlmTokenUsageSnapshot | null = input.tokenUsage ?? null;
   const maxRepairAttempts = input.maxRepairAttempts ?? 1;
   if (parseErrorMessage) {
     await recordInvocationParseFailure(parseErrorMessage);
     for (let attempt = 1; attempt <= maxRepairAttempts; attempt += 1) {
       try {
+        const repaired = await repairWithLlmDetailed<T>({
+          ...input,
+          schema: runtimeSchema,
+        }, input.rawContent, parseErrorMessage, attempt, getRepairHelpers<T>());
+        accumulatedTokenUsage = sumTokenUsage(accumulatedTokenUsage, repaired.tokenUsage);
         return {
-          data: await repairWithLlm<T>({
-            ...input,
-            schema: runtimeSchema,
-          }, input.rawContent, parseErrorMessage, attempt, getRepairHelpers<T>()),
+          data: repaired.data,
           repairUsed: true,
           repairAttempts: attempt,
           diagnostics,
-          tokenUsage: input.tokenUsage ?? null,
+          tokenUsage: accumulatedTokenUsage,
         };
       } catch (repairError) {
-        if (repairError instanceof StructuredOutputError && terminalResponseReason(repairError.diagnostics.response?.failureReason)) throw repairError;
+        accumulatedTokenUsage = sumTokenUsage(accumulatedTokenUsage, readErrorTokenUsage(repairError));
+        if (isBudgetExceededPassthroughError(repairError)) {
+          throw repairError;
+        }
+        if (repairError instanceof StructuredOutputError && terminalResponseReason(repairError.diagnostics.response?.failureReason)) {
+          repairError.diagnostics.tokenUsage = accumulatedTokenUsage;
+          throw repairError;
+        }
         if (attempt >= maxRepairAttempts) {
           throw buildStructuredError({
             message: `[${input.label}] JSON 解析失败且修复未成功。错误：${repairError instanceof Error ? repairError.message : String(repairError)}`,
@@ -438,6 +471,7 @@ export async function parseStructuredLlmRawContentDetailed<T>(
             reasoningForcedOff: input.reasoningForcedOff,
             fallbackAvailable: input.fallbackAvailable,
             fallbackUsed: input.fallbackUsed,
+            tokenUsage: accumulatedTokenUsage,
           });
         }
       }
@@ -447,6 +481,7 @@ export async function parseStructuredLlmRawContentDetailed<T>(
       category: classifyStructuredOutputFailure({ error: parseErrorMessage }) === "incomplete_json" ? "incomplete_json" : "malformed_json",
       strategy: input.strategy, profile: input.profile,
       reasoningForcedOff: input.reasoningForcedOff, fallbackAvailable: input.fallbackAvailable, fallbackUsed: input.fallbackUsed,
+      tokenUsage: accumulatedTokenUsage,
     });
   }
 
@@ -507,18 +542,27 @@ export async function parseStructuredLlmRawContentDetailed<T>(
   await recordInvocationParseFailure(formatZodErrors(zodError));
   for (let attempt = 1; attempt <= maxRepairAttempts; attempt += 1) {
     try {
+      const repaired = await repairWithLlmDetailed<T>({
+        ...input,
+        schema: runtimeSchema,
+      }, input.rawContent, `Zod 校验错误：\n${formatZodErrors(zodError)}`, attempt, getRepairHelpers<T>());
+      accumulatedTokenUsage = sumTokenUsage(accumulatedTokenUsage, repaired.tokenUsage);
       return {
-        data: await repairWithLlm<T>({
-          ...input,
-          schema: runtimeSchema,
-        }, input.rawContent, `Zod 校验错误：\n${formatZodErrors(zodError)}`, attempt, getRepairHelpers<T>()),
+        data: repaired.data,
         repairUsed: true,
         repairAttempts: attempt,
         diagnostics,
-        tokenUsage: input.tokenUsage ?? null,
+        tokenUsage: accumulatedTokenUsage,
       };
     } catch (error) {
-      if (error instanceof StructuredOutputError && terminalResponseReason(error.diagnostics.response?.failureReason)) throw error;
+      accumulatedTokenUsage = sumTokenUsage(accumulatedTokenUsage, readErrorTokenUsage(error));
+      if (isBudgetExceededPassthroughError(error)) {
+        throw error;
+      }
+      if (error instanceof StructuredOutputError && terminalResponseReason(error.diagnostics.response?.failureReason)) {
+        error.diagnostics.tokenUsage = accumulatedTokenUsage;
+        throw error;
+      }
       if (attempt >= maxRepairAttempts) {
         throw buildStructuredError({
           message: `[${input.label}] LLM 输出经修复后仍未通过 Schema 校验。错误：${error instanceof Error ? error.message : String(error)}`,
@@ -529,6 +573,7 @@ export async function parseStructuredLlmRawContentDetailed<T>(
           reasoningForcedOff: input.reasoningForcedOff,
           fallbackAvailable: input.fallbackAvailable,
           fallbackUsed: input.fallbackUsed,
+          tokenUsage: accumulatedTokenUsage,
         });
       }
       if (error instanceof z.ZodError) {
@@ -545,5 +590,6 @@ export async function parseStructuredLlmRawContentDetailed<T>(
     reasoningForcedOff: input.reasoningForcedOff,
     fallbackAvailable: input.fallbackAvailable,
     fallbackUsed: input.fallbackUsed,
+    tokenUsage: accumulatedTokenUsage,
   });
 }

@@ -68,6 +68,7 @@ export class BookAnalysisWatchdogService {
           data: {
             status: "cancelled",
             pendingManualRecovery: false,
+            reservedTokens: 0,
             lastError: null,
             heartbeatAt: null,
             currentStage: null,
@@ -124,6 +125,7 @@ export class BookAnalysisWatchdogService {
           data: {
             status: "queued",
             pendingManualRecovery: true,
+            reservedTokens: 0,
             lastError: "服务重启后任务已暂停，等待手动恢复。",
             heartbeatAt: null,
             currentStage: null,
@@ -145,6 +147,7 @@ export class BookAnalysisWatchdogService {
           data: {
             status: "queued",
             pendingManualRecovery: true,
+            reservedTokens: 0,
             lastError: "服务重启后任务已暂停，等待手动恢复。",
             heartbeatAt: null,
             currentStage: null,
@@ -227,6 +230,7 @@ export class BookAnalysisWatchdogService {
           data: {
             status: "cancelled",
             pendingManualRecovery: false,
+            reservedTokens: 0,
             lastError: null,
             heartbeatAt: null,
             currentStage: null,
@@ -286,6 +290,7 @@ export class BookAnalysisWatchdogService {
             },
             data: {
               status: "queued",
+              reservedTokens: 0,
               lastError: null,
               heartbeatAt: null,
               currentStage: null,
@@ -411,6 +416,7 @@ export class BookAnalysisWatchdogService {
               data: {
                 status: completion.status,
                 progress: completion.progress,
+                reservedTokens: 0,
                 ...(sectionScope.sectionKey === "overview" && overview && !overview.frozen
                   ? { summary: buildAnalysisSummaryFromContent(getEffectiveContent(overview)) }
                   : {}),
@@ -430,6 +436,7 @@ export class BookAnalysisWatchdogService {
           where: { id: row.id },
           data: {
             status: "failed",
+            reservedTokens: 0,
             lastError: BOOK_ANALYSIS_HEARTBEAT_TIMEOUT_ERROR,
             heartbeatAt: null,
             currentStage: null,
