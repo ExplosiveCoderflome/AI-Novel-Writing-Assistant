@@ -41,6 +41,37 @@ test("parseStructuredLlmRawContentDetailed recovers when repair output is trunca
   }
 });
 
+test("fallback JSON repair keeps fallback reasoning and does not inherit the primary task route", async () => {
+  const originalGetLLM = factory.getLLM;
+  let repairOptions;
+  factory.getLLM = async (_provider, options) => {
+    repairOptions = options;
+    return {
+      stream: async function* () {
+        yield { content: "{\"value\":\"fixed\"}" };
+      },
+    };
+  };
+  try {
+    const result = await structuredInvoke.parseStructuredLlmRawContentDetailed({
+      rawContent: "这不是合法 JSON。",
+      schema: z.object({ value: z.string() }),
+      provider: "openai",
+      model: "fallback-model",
+      label: "structured.invoke.fallback.repair",
+      maxRepairAttempts: 1,
+      taskType: "planner",
+      reasoningEffort: "high",
+      fallbackUsed: true,
+    });
+    assert.deepEqual(result.data, { value: "fixed" });
+    assert.equal(repairOptions.taskType, undefined);
+    assert.equal(repairOptions.reasoningEffort, "high");
+  } finally {
+    factory.getLLM = originalGetLLM;
+  }
+});
+
 test("parseStructuredLlmRawContentDetailed unwraps singleton array wrappers for object schemas before repair", async () => {
   const result = await structuredInvoke.parseStructuredLlmRawContentDetailed({
     rawContent: JSON.stringify([{ value: "wrapped" }]),

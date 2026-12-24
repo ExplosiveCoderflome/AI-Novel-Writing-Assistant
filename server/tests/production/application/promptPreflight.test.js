@@ -108,4 +108,6 @@ test('fallback preflight registers runtime reasoning, independent task type and 
  await prepared.execute(async()=>assertConfiguration(fallbackAttempt));
  const fallbackRetry=await f.resolveModel('openai',{model:'fallback-model',temperature:0.2,maxTokens:3000,executionMode:'structured',structuredStrategy:'prompt_json',reasoningEffort:'high'});
  await prepared.execute(async()=>assertConfiguration(fallbackRetry));
+ const fallbackRepair=await f.resolveModel('openai',{model:'fallback-model',temperature:0.15,maxTokens:3000,executionMode:'structured',structuredStrategy:'prompt_json',reasoningEffort:'high'});
+ await prepared.execute(async()=>assertConfiguration(fallbackRepair));
 });
