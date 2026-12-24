@@ -1,3 +1,4 @@
+import { NovelContinuationService } from "../../NovelContinuationService";
 import type {Prisma} from "@prisma/client";
 import {prisma} from "../../../../db/prisma";
 import type {StoryMacroPlanService} from "../../storyMacro/StoryMacroPlanService";
@@ -89,6 +90,9 @@ export async function loadGenerationContext(params: {
   const { writingMode, creativeCarryoverContractJson, bookGoalJson, ...novelFields } = rawNovel;
   const novel: VolumeGenerationNovel = {
     ...novelFields,
+    ...(writingMode === "continuation" ? {
+      continuationContext: await new NovelContinuationService().buildPlanningContext(novelId),
+    } : {}),
     creativeCarryoverContract: writingMode === "continuation"
       ? null
       : parseAdoptedAdaptationCarryoverContract(creativeCarryoverContractJson),

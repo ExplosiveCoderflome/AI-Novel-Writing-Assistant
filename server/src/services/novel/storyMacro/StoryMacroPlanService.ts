@@ -56,6 +56,7 @@ import {
   toEditablePlan,
 } from "./storyMacroPlanService.shared";
 import { WorldContextGateway } from "../worldContext/WorldContextGateway";
+import { NovelContinuationService } from "../NovelContinuationService";
 
 interface LLMOptions {
   provider?: LLMProvider;
@@ -95,6 +96,7 @@ function reconcileStateForConstraintEngine(
 
 export class StoryMacroPlanService {
   private readonly worldContextGateway = new WorldContextGateway();
+  private readonly continuationService = new NovelContinuationService();
 
   private async getNovelContext(novelId: string): Promise<StoryMacroNovelContext> {
     const novel = await prisma.novel.findUnique({
@@ -111,6 +113,9 @@ export class StoryMacroPlanService {
         narrativePov: true,
         pacePreference: true,
         emotionIntensity: true,
+        projectMode: true,
+        aiFreedom: true,
+        writingMode: true,
         estimatedChapterCount: true,
         writingLanguage: true,
         bookGoalJson: true,
@@ -340,10 +345,10 @@ export class StoryMacroPlanService {
       throw new Error("故事想法不能为空。");
     }
     const worldContext = await this.getWorldProjectContext(novelId, normalizedInput, options);
-    const projectContext = formatProjectContext(
-      novel,
-      worldContext,
-    );
+    const continuationContext = novel.writingMode === "continuation"
+      ? await this.continuationService.buildPlanningContext(novelId)
+      : "";
+    const projectContext = formatProjectContext(novel, worldContext, continuationContext);
     const generated = await this.invokeDecompositionModel(
       novelId,
       normalizedInput,
@@ -384,6 +389,9 @@ export class StoryMacroPlanService {
     }
     const worldContext = await this.getWorldProjectContext(novelId, plan.storyInput ?? undefined, options);
     const editablePlan = toEditablePlan(plan);
+    const continuationContext = novel.writingMode === "continuation"
+      ? await this.continuationService.buildPlanningContext(novelId)
+      : "";
     const nextFieldValue = await this.invokeSingleFieldRegeneration(
       novelId,
       field,
@@ -391,7 +399,7 @@ export class StoryMacroPlanService {
       editablePlan,
       plan.lockedFields,
       options,
-      formatProjectContext(novel, worldContext),
+      formatProjectContext(novel, worldContext, continuationContext),
       novel.bookGoal,
       novel.writingLanguage,
     );
