@@ -374,9 +374,9 @@ export class DocumentChapterService {
       });
       if (claim.count) break;
       if (!await prisma.knowledgeDocumentVersion.count({ where: { id: documentVersionId } })) {
-        throw new AppError("Knowledge document version not found.", 404);
+        throw new AppError("Knowledge document version not found.", 404, { uiMessage: { key: "serviceErrors:knowledgeDocumentVersionNotFound" } });
       }
-      if (Date.now() >= deadline) throw new AppError("章节仍在处理中，请稍后重试。", 409);
+      if (Date.now() >= deadline) throw new AppError("章节仍在处理中，请稍后重试。", 409, { uiMessage: { key: "serviceErrors:chapterSplitBusy" } });
       await delay(250, undefined, { signal: options.signal });
     }
     const renew = setInterval(() => {
@@ -448,10 +448,10 @@ export class DocumentChapterService {
       const held = await tx.knowledgeDocumentVersion.updateMany({
         where: { id: documentVersionId, splitOwner: owner }, data: { splitOwner: owner },
       });
-      if (!held.count) throw new AppError("章节已由其他请求接管，请刷新。", 409);
+      if (!held.count) throw new AppError("章节已由其他请求接管，请刷新。", 409, { uiMessage: { key: "serviceErrors:chapterSplitTakenOver" } });
       const latest = (await tx.documentChapter.findMany({ where: { documentVersionId }, orderBy: { chapterIndex: "asc" } })).map(serializeChapter);
       if (JSON.stringify(latest) !== JSON.stringify(existing)) {
-        throw new AppError("重建期间章节已被编辑，已保留最新内容，请刷新。", 409);
+        throw new AppError("重建期间章节已被编辑，已保留最新内容，请刷新。", 409, { uiMessage: { key: "serviceErrors:chapterRebuildEdited" } });
       }
       throwIfBookAnalysisAborted(effectiveSignal);
       await tx.documentChapter.deleteMany({ where: { documentVersionId } });
