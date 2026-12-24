@@ -81,11 +81,15 @@ export function parseMaxTokens(value: string): number | undefined {
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : undefined;
 }
 
-export function validateRouteDraft(draft: RouteDraft): Partial<Record<"temperature" | "maxTokens", string>> {
-  const errors: Partial<Record<"temperature" | "maxTokens", string>> = {};
-  if (draft.temperature.trim() && parseTemperature(draft.temperature) === undefined) errors.temperature = "请输入 0 到 2 之间的数字。";
-  if (draft.maxTokens.trim() && parseMaxTokens(draft.maxTokens) === undefined) errors.maxTokens = "请输入正整数。";
+export function validateRouteDraft(draft: RouteDraft): Partial<Record<"temperature" | "maxTokens", true>> {
+  const errors: Partial<Record<"temperature" | "maxTokens", true>> = {};
+  if (draft.temperature.trim() && parseTemperature(draft.temperature) === undefined) errors.temperature = true;
+  if (draft.maxTokens.trim() && parseMaxTokens(draft.maxTokens) === undefined) errors.maxTokens = true;
   return errors;
+}
+
+export function routeDraftHasErrors(draft: RouteDraft): boolean {
+  return Object.keys(validateRouteDraft(draft)).length > 0;
 }
 
 export function parseStructuredRetryCount(value: string, fallback = 1): number {
@@ -116,7 +120,7 @@ export function isSameRouteDraft(draft: RouteDraft, route: SavedModelRoute | und
   return draft.provider === route.provider
     && draft.model.trim() === route.model
     && (parseTemperature(draft.temperature) ?? 0.7) === route.temperature
-    && parseMaxTokens(draft.maxTokens) === route.maxTokens
+    && (parseMaxTokens(draft.maxTokens) ?? null) === (route.maxTokens ?? null)
     && draft.requestProtocol === route.requestProtocol
     && draft.structuredResponseFormat === route.structuredResponseFormat
     && (draft.reasoningEffort || null) === (route.reasoningEffort ?? null);

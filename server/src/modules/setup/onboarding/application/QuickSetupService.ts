@@ -5,7 +5,7 @@ import type {
   QuickSetupProviderOption,
   QuickSetupStatus,
 } from "@ai-novel/shared/types/onboarding";
-import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { PROVIDER_REQUEST_PROTOCOLS, type LLMProvider, type ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
 import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { ModelRouteTaskType } from "@ai-novel/shared/types/novel";
 import { isDemoReadOnly, isDemoSandbox } from "../../../../platform/deployment/demo";
@@ -32,6 +32,7 @@ import {
   getLLMSelectionSettings,
   saveLLMSelectionSettings,
 } from "../../../../services/settings/LLMSelectionSettingsService";
+import { saveProviderRequestProtocol } from "../../../../services/settings/ProviderProtocolSettingsService";
 import { secretStore } from "../../../../services/settings/secretStore";
 
 const ROUTE_TEMPERATURES: Record<ModelRouteTaskType, number> = {
@@ -274,12 +275,16 @@ export async function completeQuickSetup(
   evictSharedLimiters(provider);
 
   const initializeOnly = write === "createProvider";
+  const probedProtocol = probe.structured?.requestProtocol ?? probe.requestProtocol;
+  if (probedProtocol && (PROVIDER_REQUEST_PROTOCOLS as readonly string[]).includes(probedProtocol)) {
+    await saveProviderRequestProtocol(provider, probedProtocol as ProviderRequestProtocol);
+  }
   await saveLLMSelectionSettings({ provider, model }, { initializeOnly });
   await Promise.all(MODEL_ROUTE_TASK_TYPES.map((taskType) => upsertModelRouteConfig(taskType, {
     provider,
     model,
     temperature: ROUTE_TEMPERATURES[taskType],
-    requestProtocol: probe.structured?.requestProtocol ?? probe.requestProtocol,
+    requestProtocol: probedProtocol,
     structuredResponseFormat: probe.structured?.strategy,
   }, { initializeOnly })));
 

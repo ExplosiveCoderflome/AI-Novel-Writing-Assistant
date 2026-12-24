@@ -8,12 +8,13 @@ const base={provider:'openai',providerName:'fixture',model:'fixture-model',tempe
  concurrencyLimit:0,requestIntervalMs:0,reasoningEnabled:false,reasoningEffort:null,includeRawResponse:false,requestProtocol:'openai_compatible',executionMode:'plain',reasoningForcedOff:false,modelRoute:'fixture',routeDegraded:false};
 function fixture(t){
  assert.equal(typeof api.createKernelPromptPreparer,'function','caller composition needs complete native preflight and execution fences');
- const state={window:1000000,endpoint:base.baseURL,append:'完整覆盖内容',fallback:false};const old=slots.resolveForRuntime;
+ const state={window:1000000,endpoint:base.baseURL,append:'完整覆盖内容',fallback:false,fallbackEffort:null,fallbackFormat:'auto'};const old=slots.resolveForRuntime;
  slots.resolveForRuntime=async()=>({appendBlocks:[{id:'custom_slot:fixture',group:'custom_slot',priority:999,required:true,estimatedTokens:10,content:state.append}]});t.after(()=>{slots.resolveForRuntime=old});
   const resolveModel=async(provider,options)=>({...base,provider,model:options.model,temperature:options.temperature??0.35,maxTokens:options.maxTokens??options.automaticMaxTokens,
-  baseURL:state.endpoint,modelKwargs:state.kwargs,executionMode:options.executionMode??'plain',structuredStrategy:options.structuredStrategy??null,timeoutMs:options.timeoutMs,taskType:options.taskType});
+  baseURL:state.endpoint,modelKwargs:state.kwargs,executionMode:options.executionMode??'plain',structuredStrategy:options.structuredStrategy??null,timeoutMs:options.timeoutMs,taskType:options.taskType,
+  reasoningEffort:options.reasoningEffort??null,requestProtocol:options.requestProtocol && options.requestProtocol !== 'auto' ? options.requestProtocol : base.requestProtocol});
  const preparer=api.createKernelPromptPreparer({resolveModel,contextWindowFor:async()=>state.window,
-   readFallback:async()=>({enabled:state.fallback,provider:'openai',model:'fallback-model',temperature:0.2,maxTokens:3000,retryCount:1,requestProtocol:'auto',structuredResponseFormat:'auto',reasoningEffort:null})});
+   readFallback:async()=>({enabled:state.fallback,provider:'openai',model:'fallback-model',temperature:0.2,maxTokens:3000,retryCount:1,requestProtocol:'auto',structuredResponseFormat:state.fallbackFormat,reasoningEffort:state.fallbackEffort})});
  return{state,preparer,resolveModel,request:k.buildKernelPatchPromptRequest(patchInput())};
 }
 test('preflight fingerprints complete registered messages and sanitizes configuration without credentials',async t=>{
@@ -98,4 +99,13 @@ test('preflight registers tool-only capability and accounts for its complete too
   maxTokens:prepared.description.requestOutputTokens,taskType:f.request.asset.taskType,
   executionMode:'structured',structuredStrategy:'tool_calling'});
  await prepared.execute(async()=>require('../../../dist/platform/llm/execution').assertLlmExecutionConfiguration(configuration));
+});
+test('fallback preflight registers runtime reasoning, independent task type and remaining strategies',async t=>{
+ const f=fixture(t);f.state.fallback=true;f.state.fallbackEffort='high';f.state.fallbackFormat='json_schema';
+ const prepared=await f.preparer.prepare(f.request);
+ const assertConfiguration=require('../../../dist/platform/llm/execution').assertLlmExecutionConfiguration;
+ const fallbackAttempt=await f.resolveModel('openai',{model:'fallback-model',temperature:0.2,maxTokens:3000,executionMode:'structured',structuredStrategy:'json_schema',reasoningEffort:'high'});
+ await prepared.execute(async()=>assertConfiguration(fallbackAttempt));
+ const fallbackRetry=await f.resolveModel('openai',{model:'fallback-model',temperature:0.2,maxTokens:3000,executionMode:'structured',structuredStrategy:'prompt_json',reasoningEffort:'high'});
+ await prepared.execute(async()=>assertConfiguration(fallbackRetry));
 });

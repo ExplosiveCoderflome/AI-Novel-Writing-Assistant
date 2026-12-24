@@ -29,6 +29,8 @@ interface ModelRouteFieldsProps {
   modelEmptyText: string;
   manualModelPlaceholder: string;
   showProtocolFields?: boolean;
+  temperatureError?: string;
+  maxTokensError?: string;
 }
 
 export default function ModelRouteFields({
@@ -42,6 +44,8 @@ export default function ModelRouteFields({
   modelEmptyText,
   manualModelPlaceholder,
   showProtocolFields = true,
+  temperatureError,
+  maxTokensError,
 }: ModelRouteFieldsProps) {
   useUiTranslation("settingsPages");
   const modelOptions = getModelOptions(providerConfigs, draft.provider, draft.model);
@@ -102,7 +106,9 @@ export default function ModelRouteFields({
           aria-label={uiI18n.t("temperature", {ns: "settingsPages"})}
           placeholder={temperaturePlaceholder}
           onChange={(event) => onPatch({ temperature: event.target.value })}
+          aria-invalid={temperatureError ? true : undefined}
         />
+        {temperatureError ? <p role="alert" className="text-xs text-destructive">{temperatureError}</p> : null}
       </div>
 
       <div className="space-y-1">
@@ -115,7 +121,9 @@ export default function ModelRouteFields({
           aria-label={uiI18n.t("maximumOutputTokensPerCall", {ns: "settingsPages"})}
           placeholder={maxTokensPlaceholder}
           onChange={(event) => onPatch({ maxTokens: event.target.value })}
+          aria-invalid={maxTokensError ? true : undefined}
         />
+        {maxTokensError ? <p role="alert" className="text-xs text-destructive">{maxTokensError}</p> : null}
         <p className="text-xs text-muted-foreground">
           {useProviderDefaultOutputLimit && draft.requestProtocol !== "anthropic"
             ? uiI18n.t("routesProviderDefaultOutputFieldHelp", { ns: "settingsPages" })

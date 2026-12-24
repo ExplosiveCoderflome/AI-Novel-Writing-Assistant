@@ -58,3 +58,22 @@ test('users can save an output allowance above the old administrative ceilings',
   assert.equal(settings.find(row=>row.key==='structuredFallback.maxTokens').value,'65536');
  }finally{prisma.appSetting.findMany=old.find;prisma.appSetting.upsert=old.save;prisma.$transaction=old.transaction;}
 });
+
+test('batch route save probes each unique provider and model',async t=>{
+ const probe=require('../dist/llm/compatibility/probe');
+ const probed=[];
+ t.mock.method(probe,'probeIfEnabled',async input=>{probed.push(input);});
+ const original=prisma.modelRouteConfig.upsert;
+ const originalTransaction=prisma.$transaction;
+ prisma.modelRouteConfig.upsert=async input=>input.create;
+ prisma.$transaction=async callback=>callback({modelRouteConfig:prisma.modelRouteConfig,appSetting:prisma.appSetting});
+ t.after(()=>{prisma.modelRouteConfig.upsert=original;prisma.$transaction=originalTransaction;});
+ const app=express();app.use(express.json());app.use('/llm',router);app.use(errorHandler);
+ const server=app.listen(0);await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const response=await fetch(`http://127.0.0.1:${server.address().port}/llm/model-routes/batch`,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({routes:[
+  {taskType:'planner',provider:'deepseek',model:'deepseek-flash',requestProtocol:'auto'},
+  {taskType:'writer',provider:'deepseek',model:'deepseek-flash',requestProtocol:'auto'},
+ ]})});
+ assert.equal(response.status,200);
+ assert.deepEqual(probed,[{provider:'deepseek',model:'deepseek-flash',requestProtocol:'auto'}]);
+});

@@ -232,6 +232,13 @@ router.put(
     try {
       const body = req.body as z.infer<typeof modelRouteBatchSchema>;
       await upsertModelRouteConfigs(body.routes.map(({ taskType, ...data }) => ({ taskType, data })));
+      const probed = new Set<string>();
+      for (const route of body.routes) {
+        const key = `${route.provider}\0${route.model}\0${route.requestProtocol ?? ""}`;
+        if (probed.has(key)) continue;
+        probed.add(key);
+        void probeIfEnabled({ provider: route.provider, model: route.model, requestProtocol: route.requestProtocol }).catch(() => undefined);
+      }
       res.status(200).json({ success: true, message: "模型路由已更新。" } satisfies ApiResponse<null>);
     } catch (error) {
       next(error);

@@ -20,6 +20,7 @@ test("native route formatting and payload rules retain diagnostics, zero latency
   assert.equal(parseMaxTokens("9000.8"),undefined);
   assert.equal(parseMaxTokens("9000"),9000);
   assert.equal(isSameRouteDraft(draft,{...buildRouteSavePayload("planner",draft),model:"用户模型"}),true);
+  assert.equal(isSameRouteDraft({...draft,maxTokens:""},{...buildRouteSavePayload("planner",draft),model:"用户模型",maxTokens:null}),true);
 });
 
 test("route settings and opening readiness preserve drafts and requests across UI languages",async t=>{
@@ -39,7 +40,7 @@ export async function mount(kind){await setLocale("zh-CN");const calls=[],select
 const providers=[{provider:"deepseek",displayName:"用户中文服务商",isConfigured:true,isActive:true,currentModel:"model-stable",models:["model-stable","model-other"]}];
 const routes={taskTypes:["planner","writer"],routes:["planner","writer"].map(taskType=>({taskType,provider:"deepseek",model:"model-stable",temperature:0.7,maxTokens:null,requestProtocol:"auto",structuredResponseFormat:"auto",reasoningEffort:null}))};
 const statuses={testedAt:"2026-12-01T12:34:56Z",statuses:["planner","writer"].map(taskType=>({taskType,provider:"deepseek",model:"model-stable",testedProtocol:"auto",testedFormat:"auto",testedReasoningEffort:null,requestProtocol:"auto",recommendation:{requestProtocol:"openai_compatible",structuredResponseFormat:"json_schema"},plain:{ok:taskType==="planner",latency:0,error:taskType==="writer"?"外部中文连接诊断":null},structured:{ok:true,requestProtocol:"auto",strategy:"prompt_json",reasoningForcedOff:true,fallbackAvailable:false}}))};
-const fallback={enabled:false,provider:"deepseek",model:"model-stable",temperature:0.2,maxTokens:null,retryCount:1};
+const fallback={enabled:false,provider:"deepseek",model:"model-stable",temperature:0.2,maxTokens:null,retryCount:1,requestProtocol:"openai_responses",structuredResponseFormat:"json_schema",reasoningEffort:"high"};
 const policy=DIRECTOR_ISSUE_POLICY_PRESETS[0].policy,baseline=JSON.stringify({providers,routes,statuses,fallback,policy});let serverRoutes=routes,serverFallback=fallback;
 apiClient.defaults.adapter=async config=>{const body=config.data&&JSON.parse(config.data);calls.push({url:config.url,method:config.method,body});let data;if(config.url==="/llm/model-routes"||config.url==="/llm/model-routes/batch"){if(config.method==="put"){const updates=Array.isArray(body.routes)?body.routes:[body];serverRoutes={...serverRoutes,routes:serverRoutes.routes.map(row=>updates.find(update=>update.taskType===row.taskType)??row)};data=null;}else data=serverRoutes;}else if(config.url==="/llm/structured-fallback"){if(config.method==="put")serverFallback=body;data=serverFallback;}else if(config.url==="/llm/model-routes/connectivity")data=statuses;else if(config.url==="/settings/api-keys")data=providers;else throw new Error("Unexpected request: "+config.url);return{config,status:200,statusText:"OK",headers:{},data:{success:true,data}};};
 const cache=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:Infinity,staleTime:Infinity},mutations:{retry:false,gcTime:0}}});for(const[key,data]of [[queryKeys.settings.apiKeys,providers],[queryKeys.settings.modelRoutes,routes],[queryKeys.settings.modelRouteConnectivity,statuses],[queryKeys.settings.structuredFallback,fallback]])cache.setQueryData(key,{success:true,data});
@@ -68,6 +69,10 @@ return{calls,selected,policy,flush,locale:value=>flush(()=>setLocale(value)),all
     const run=(name,body)=>t.test(name,async()=>{try{await body();assert.ok(h.unchanged());}finally{if(h){await h.cleanup();h=null;}}});
     await run("manual route drafts and protocol adjustments survive locale changes and save unchanged payloads",async()=>{
       h=await mount("routes");const planner=card(h.label("planner")),input=planner.querySelector("input"),inputs=planner.querySelectorAll("input"),protocol=planner.querySelectorAll("select")[2];
+      assert.equal(button(h.copy("saveAllChanges",{value1:""})).disabled,true);
+      await type(planner.querySelectorAll("input")[1],"9");assert.ok(planner.textContent.includes("请输入 0 到 2 之间的数字。"));
+      await click(button(h.copy("saveRoute"),planner));assert.equal(h.calls.length,0);assert.ok(text().includes("请先改正无效的温度或输出上限，再保存。"));
+      await type(planner.querySelectorAll("input")[1],"0.7");
       await type(input," 用户中文模型 ");await type(inputs[2],"9999");await select(protocol,"anthropic");assert.equal(planner.querySelectorAll("select")[3].value,"prompt_json");
       const keys=h.keys();await h.locale("en");assert.equal(card(h.label("planner")),planner);assert.equal(planner.querySelector("input"),input);assert.equal(input.value," 用户中文模型 ");assert.equal(protocol.value,"anthropic");assert.equal(inputs[2].value,"9999");
       assert.equal(h.calls.length,0);assert.deepEqual(h.keys(),keys);assert.ok(text().includes("用户中文服务商"));assert.ok(h.status().includes("外部中文连接诊断"));assert.ok(h.status().includes("Chat connection failed"));
@@ -81,10 +86,12 @@ return{calls,selected,policy,flush,locale:value=>flush(()=>setLocale(value)),all
       assert.equal(planner.querySelectorAll("select")[2].value,"openai_compatible");assert.equal(planner.querySelectorAll("select")[3].value,"json_schema");
       const bulk=card(h.copy("applyAModelToMultipleTasks"));await type(bulk.querySelector("input"),"用户中文批量模型");await click(button(h.copy("applyToAllTasks"),bulk));
       await h.locale("en");assert.equal(h.calls.length,0);assert.ok(text().includes("Model settings filled in for 2 tasks. Save to apply them."));
-      await click(button(h.copy("saveAllChanges",{value1:" (2)"}),bulk));const batch=h.calls.find(call=>call.method==="put"&&call.url==="/llm/model-routes/batch");assert.deepEqual(batch.body.routes.map(route=>[route.taskType,route.model,route.maxTokens]),[["planner","用户中文批量模型",undefined],["writer","用户中文批量模型",undefined]]);
-      const fallback=card(h.copy("structuredRequestRecovery")),retry=fallback.querySelector('input[type="number"]');await type(retry,"9");await type(fallback.querySelectorAll("input")[1],"fallback-model");await click(fallback.querySelector('[role="switch"]'));
+      await click(button(h.copy("saveAllChanges",{value1:" (2)"}),bulk));const batch=h.calls.find(call=>call.method==="put"&&call.url==="/llm/model-routes/batch");assert.deepEqual(batch.body.routes.map(route=>[route.taskType,route.model,route.maxTokens,route.requestProtocol,route.structuredResponseFormat,route.reasoningEffort]),[["planner","用户中文批量模型",undefined,"auto","auto",null],["writer","用户中文批量模型",undefined,"auto","auto",null]]);
+      const fallback=card(h.copy("structuredRequestRecovery")),retry=fallback.querySelector('input[type="number"]');
+      assert.equal(fallback.querySelectorAll("select")[2].value,"openai_responses");assert.equal(fallback.querySelectorAll("select")[3].value,"json_schema");assert.equal(fallback.querySelectorAll("select")[4].value,"high");
+      await type(retry,"9");await type(fallback.querySelectorAll("input")[1],"fallback-model");await click(fallback.querySelector('[role="switch"]'));
       const control=fallback.querySelector('[role="switch"]');await h.locale("zh-CN");assert.equal(fallback.querySelector('[role="switch"]'),control);assert.equal(control.getAttribute("aria-checked"),"true");assert.equal(retry.value,"9");
-      await click(button(h.copy("saveRecoverySettings"),fallback));assert.deepEqual(h.calls.filter(call=>call.method==="put").at(-1).body,{enabled:true,provider:"deepseek",model:"fallback-model",temperature:0.2,maxTokens:null,retryCount:3,requestProtocol:"auto",structuredResponseFormat:"auto",reasoningEffort:null});
+      await click(button(h.copy("saveRecoverySettings"),fallback));assert.deepEqual(h.calls.filter(call=>call.method==="put").at(-1).body,{enabled:true,provider:"deepseek",model:"fallback-model",temperature:0.2,maxTokens:null,retryCount:3,requestProtocol:"openai_responses",structuredResponseFormat:"json_schema",reasoningEffort:"high"});
     });
     await run("opening readiness preserves its version, policy and generation gate",async()=>{
       h=await mount("stage");const version=document.querySelector("#opening-director-version"),toggle=document.querySelector('[role="switch"]'),details=document.querySelector("details");
