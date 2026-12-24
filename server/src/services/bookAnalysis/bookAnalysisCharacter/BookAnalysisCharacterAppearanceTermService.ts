@@ -11,6 +11,14 @@ import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { bookAnalysisCharacterAppearanceMergePrompt } from "../../../prompting/prompts/bookAnalysis/bookAnalysisCharacter.prompts";
 import { BookAnalysisBudgetGuard } from "../caching/bookAnalysis.budget";
 import {
+  BOOK_ANALYSIS_ENTRYPOINTS,
+  BOOK_ANALYSIS_STAGES,
+  buildBookAnalysisPromptOptions,
+  estimateBookAnalysisCallReservationTokens,
+  runBookAnalysisTrackedScope,
+  throwIfBookAnalysisAborted,
+} from "../shared/bookAnalysis.invocation";
+import {
   decodeEvidence,
   normalizeMaxTokens,
   normalizeTemperature,
@@ -97,7 +105,9 @@ export class BookAnalysisCharacterAppearanceTermService {
     analysisId: string,
     characterId: string,
     termIds: string[],
+    options: { signal?: AbortSignal } = {},
   ): Promise<BookAnalysisCharacterAppearanceMergeResult> {
+    throwIfBookAnalysisAborted(options.signal);
     await this.assertAnalysisWritable(analysisId);
     const selectedIds = Array.from(new Set(termIds.map((item) => item.trim()).filter(Boolean))).slice(0, 24);
     if (selectedIds.length === 0) {
@@ -129,33 +139,59 @@ export class BookAnalysisCharacterAppearanceTermService {
 
     const profile = normalizeProfile(parseJsonObject(character.profileJson) ?? {}, character.name, character.role);
     const currentConsolidated = parseJsonObject(character.appearance?.consolidatedAppearanceJson ?? null);
-    const result = await this.promptRunner({
-      asset: bookAnalysisCharacterAppearanceMergePrompt,
-      promptInput: {
-        character: {
-          name: character.name,
-          role: character.role,
-          profile: { ...profile },
-        },
-        currentAppearance: readProfileAppearance(profile),
-        consolidatedAppearance: currentConsolidated,
-        selectedTerms: terms.map((term) => ({
-          id: term.id,
-          text: term.text,
-          category: term.category,
-          confidence: term.confidence,
-          stability: term.stability,
-          evidence: decodeEvidence(term.evidenceJson),
-        })),
-      },
-      options: {
-        provider: context.provider,
-        model: context.model,
-        temperature: context.temperature,
-        maxTokens: context.maxTokens,
-      },
-    });
-    await new BookAnalysisBudgetGuard(analysisId).onSectionFinished(result.meta.tokenUsage);
+    const currentAppearanceText = readProfileAppearance(profile);
+    const termsChars = terms.reduce((sum, term) => sum + term.text.length + (term.evidenceJson?.length ?? 0), 0);
+    const budgetGuard = new BookAnalysisBudgetGuard(analysisId);
+    const result = await runBookAnalysisTrackedScope(
+      analysisId,
+      BOOK_ANALYSIS_STAGES.helperAppearanceMerge,
+      () => budgetGuard.runWithReservation({
+        estimatedTokens: estimateBookAnalysisCallReservationTokens({
+          inputChars: currentAppearanceText.length + JSON.stringify(currentConsolidated ?? {}).length + termsChars,
+          maxTokens: context.maxTokens,
+          fallbackOutputTokens: 1800,
+        }),
+        allowLastSlotWhenIdle: true,
+        signal: options.signal,
+      }, async (scope) => {
+        const promptResult = await this.promptRunner({
+          asset: bookAnalysisCharacterAppearanceMergePrompt,
+          promptInput: {
+            character: {
+              name: character.name,
+              role: character.role,
+              profile: { ...profile },
+            },
+            currentAppearance: currentAppearanceText,
+            consolidatedAppearance: currentConsolidated,
+            selectedTerms: terms.map((term) => ({
+              id: term.id,
+              text: term.text,
+              category: term.category,
+              confidence: term.confidence,
+              stability: term.stability,
+              evidence: decodeEvidence(term.evidenceJson),
+            })),
+          },
+          options: buildBookAnalysisPromptOptions({
+            provider: context.provider,
+            model: context.model,
+            temperature: context.temperature,
+            maxTokens: context.maxTokens,
+            signal: options.signal,
+            timeoutKind: "helper",
+            stage: BOOK_ANALYSIS_STAGES.helperAppearanceMerge,
+            entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.appearanceMerge,
+            taskId: analysisId,
+            itemKey: characterId,
+          }),
+        });
+        scope.reportUsage(promptResult.meta?.tokenUsage);
+        throwIfBookAnalysisAborted(options.signal);
+        return promptResult;
+      }),
+    );
+    throwIfBookAnalysisAborted(options.signal);
 
     const selectedIdSet = new Set(terms.map((term) => term.id));
     const ignoredIds = readStringArray(result.output.ignoredTermIds).filter((id) => selectedIdSet.has(id));

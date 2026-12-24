@@ -43,7 +43,7 @@ function createNoopDocumentChapterService() {
 }
 
 async function createAnalysisFixture(options = {}) {
-  const content = [
+  const content = options.content ?? [
     "第一章 雪夜入局",
     "正文内容".repeat(80),
     "第二章 暗线浮现",
@@ -78,6 +78,9 @@ async function createAnalysisFixture(options = {}) {
       progress: options.progress ?? 0.5,
       lastError: options.lastError ?? null,
       lastRunAt: options.lastRunAt ?? null,
+      ...(options.budgetTokens !== undefined ? { budgetTokens: options.budgetTokens } : {}),
+      ...(options.usedTokens !== undefined ? { usedTokens: options.usedTokens } : {}),
+      ...(options.reservedTokens !== undefined ? { reservedTokens: options.reservedTokens } : {}),
     },
   });
 

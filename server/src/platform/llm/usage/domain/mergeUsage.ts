@@ -21,3 +21,29 @@ export function mergeStreamTokenUsage(current: LlmTokenUsageSnapshot | null, nex
         ...(inputCache ? { inputCache } : {}),
     };
 }
+
+/** Separate physical LLM calls (e.g. initial + JSON repair, or semantic retries) are additive charges. */
+export function sumTokenUsage(
+    current: LlmTokenUsageSnapshot | null | undefined,
+    next: LlmTokenUsageSnapshot | null | undefined,
+): LlmTokenUsageSnapshot | null {
+    if (!current) {
+        return next ?? null;
+    }
+    if (!next) {
+        return current;
+    }
+    const promptTokens = Math.max(0, current.promptTokens) + Math.max(0, next.promptTokens);
+    const completionTokens = Math.max(0, current.completionTokens) + Math.max(0, next.completionTokens);
+    const totalTokens = Math.max(
+        Math.max(0, current.totalTokens) + Math.max(0, next.totalTokens),
+        promptTokens + completionTokens,
+    );
+    const hasReasoning = current.reasoningTokens !== undefined || next.reasoningTokens !== undefined;
+    return {
+        promptTokens,
+        completionTokens,
+        ...(hasReasoning ? { reasoningTokens: (current.reasoningTokens ?? 0) + (next.reasoningTokens ?? 0) } : {}),
+        totalTokens,
+    };
+}

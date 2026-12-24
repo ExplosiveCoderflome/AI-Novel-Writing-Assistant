@@ -324,6 +324,7 @@ export default function BookAnalysisPage() {
                     selectedAnalysis={workspace.selectedAnalysis}
                     novelOptions={workspace.novelOptions}
                     documentChapters={workspace.documentChapters}
+                    documentChaptersSplitResult={workspace.documentChaptersSplitResult}
                     sourceVersionContent={workspace.sourceVersionContent}
                     sourceLoading={workspace.queryState.sourceLoading}
                     sourceError={workspace.queryState.sourceError}
@@ -403,6 +404,7 @@ export default function BookAnalysisPage() {
         versionOptions={workspace.versionOptions}
         sourceDocument={workspace.sourceDocument}
         sourceChapters={workspace.sourceChapters}
+        sourceChaptersSplitResult={workspace.sourceChaptersSplitResult}
         sourceChaptersRequested={workspace.sourceChaptersRequested}
         sourceChaptersLoading={workspace.sourceChaptersLoading}
         sourceChaptersError={workspace.sourceChaptersError}

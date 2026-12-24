@@ -1,2 +1,2 @@
-export { claimModelRequest, currentModelRequestBudget, currentModelRequestDescription, withModelRequestBudget,
-  type ModelRequestBudget, type PhysicalModelRequest } from "./RequestBudget";
+export { claimModelRequest, currentModelRequestBudget, currentModelRequestDescription, withModelRequestBudget, withModelRequestGuard,
+  type ModelRequestBudget, type ModelRequestGuard, type PhysicalModelRequest } from "./RequestBudget";

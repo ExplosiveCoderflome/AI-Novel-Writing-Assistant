@@ -13,7 +13,12 @@ import type {
   BookAnalysisCharacterGenerationDepth,
 } from "@ai-novel/shared/types/bookAnalysisCharacter";
 import type { CharacterProfile } from "@ai-novel/shared/types/characterProfile";
-import type { DocumentChapter, KnowledgeDocumentDetail, KnowledgeDocumentSummary } from "@ai-novel/shared/types/knowledge";
+import type {
+  DocumentChapter,
+  DocumentChapterSplitResult,
+  KnowledgeDocumentDetail,
+  KnowledgeDocumentSummary,
+} from "@ai-novel/shared/types/knowledge";
 import type { AggregatedEvidenceItem, LLMConfigState, SectionDraft } from "../bookAnalysis.types";
 
 export type ExportFormat = "markdown" | "json";
@@ -88,7 +93,9 @@ export interface BookAnalysisWorkspace {
   sourceDocument?: KnowledgeDocumentDetail;
   sourceVersionContent: string;
   documentChapters: DocumentChapter[];
+  documentChaptersSplitResult?: DocumentChapterSplitResult;
   sourceChapters: DocumentChapter[];
+  sourceChaptersSplitResult?: DocumentChapterSplitResult;
   sourceChaptersRequested: boolean;
   sourceChaptersLoading: boolean;
   sourceChaptersError: string;

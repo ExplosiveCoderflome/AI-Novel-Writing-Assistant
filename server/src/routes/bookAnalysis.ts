@@ -9,6 +9,7 @@ import { llmProviderSchema } from "../llm/providerSchema";
 import { authMiddleware } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { bookAnalysisCharacterRouter } from "../modules/bookAnalysis/http/bookAnalysisCharacterRoutes";
+import { forwardBookAnalysisRouteError, runWithHttpRequestAbort } from "../modules/bookAnalysis/http/requestAbort";
 import { bookAnalysisService } from "../services/bookAnalysis/BookAnalysisService";
 
 const router = Router();
@@ -295,14 +296,21 @@ router.post(
     try {
       const { id } = req.params as z.infer<typeof analysisParamsSchema>;
       const body = req.body as z.infer<typeof chapterMicroCreateSchema>;
-      const data = await bookAnalysisService.analyzeChapterMicro(id, body);
+      const data = await runWithHttpRequestAbort(
+        req,
+        res,
+        (signal) => bookAnalysisService.analyzeChapterMicro(id, { ...body, signal }),
+      );
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
       res.status(200).json({
         success: true,
         data,
         message: "Book analysis chapter micro analyses generated.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
-      next(error);
+      forwardBookAnalysisRouteError(res, error, next);
     }
   },
 );
@@ -333,14 +341,21 @@ router.post(
     try {
       const { id, sectionKey } = req.params as z.infer<typeof analysisSectionParamsSchema>;
       const body = req.body as z.infer<typeof sectionOptimizePreviewSchema>;
-      const data = await bookAnalysisService.optimizeSectionPreview(id, sectionKey, body);
+      const data = await runWithHttpRequestAbort(
+        req,
+        res,
+        (signal) => bookAnalysisService.optimizeSectionPreview(id, sectionKey, { ...body, signal }),
+      );
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
       res.status(200).json({
         success: true,
         data,
         message: "Book analysis section optimize preview generated.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
-      next(error);
+      forwardBookAnalysisRouteError(res, error, next);
     }
   },
 );

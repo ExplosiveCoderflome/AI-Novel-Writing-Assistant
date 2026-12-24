@@ -3355,6 +3355,8 @@ model KnowledgeDocument {
 }
 
 model KnowledgeDocumentVersion {
+  splitOwner String?
+  splitExpiresAt DateTime?
   id                 String               @id @default(cuid())
   documentId         String
   versionNumber      Int
@@ -3419,6 +3421,9 @@ model BookAnalysis {
   maxTokens                   Int?
   budgetTokens                Int?
   usedTokens                  Int?      @default(0)
+  reservedTokens              Int       @default(0)
+  reservationEpoch Int @default(0)
+  budgetReservations BookAnalysisReservation[]
   userFocusInstruction        String?
   sourceStartChapterIndex     Int?
   sourceEndChapterIndex       Int?
@@ -3444,6 +3449,7 @@ model BookAnalysis {
   referenceNovels             Novel[]             @relation("NovelReferenceBookAnalysis")
   sections                    BookAnalysisSection[]
   characters                  BookAnalysisCharacter[]
+  appearanceScanJobs          BookAnalysisAppearanceScanJob[]
   createdAt                   DateTime           @default(now())
   updatedAt                   DateTime           @updatedAt
 
@@ -3516,6 +3522,7 @@ model BookAnalysisCharacter {
   appearance             BookAnalysisCharacterAppearance?
   appearanceSnapshots    BookAnalysisCharacterAppearanceSnapshot[]
   appearanceTerms        BookAnalysisCharacterAppearanceTerm[]
+  appearanceScanJobs     BookAnalysisAppearanceScanJob[]
   imageTasks             ImageGenerationTask[]
   imageAssets            ImageAsset[]
   createdAt              DateTime                   @default(now())
@@ -3539,6 +3546,26 @@ model BookAnalysisCharacterAppearance {
   updatedAt                  DateTime                   @updatedAt
 
   @@index([coveragePercent])
+}
+
+model BookAnalysisAppearanceScanJob {
+  id            String                @id @default(cuid())
+  analysisId    String
+  characterId   String
+  targetPercent Int
+  status        String                @default("queued")
+  error         String?
+  heartbeatAt   DateTime?
+  createdAt     DateTime              @default(now())
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  updatedAt     DateTime              @updatedAt
+  analysis      BookAnalysis          @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  character     BookAnalysisCharacter @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId, characterId, status])
+  @@index([status, heartbeatAt])
+  @@index([characterId, createdAt])
 }
 
 model BookAnalysisCharacterAppearanceSnapshot {
@@ -4607,6 +4634,8 @@ model LlmInvocationUsageRecord {
   payload LlmInvocationPayload?
   runId String?
   marketScanRunId String?
+  bookAnalysisId String?
+  outlineProjectId String?
   generationJobId String?
   workflowTaskId String?
   novelId String?
@@ -4631,6 +4660,8 @@ model LlmInvocationUsageRecord {
   @@index([chainId, attemptNumber])
   @@index([runId, startedAt, id])
   @@index([marketScanRunId, startedAt, id])
+  @@index([bookAnalysisId, startedAt, id])
+  @@index([outlineProjectId, startedAt, id])
   @@index([generationJobId, startedAt, id])
   @@index([novelId, chapterId, startedAt, id])
 }
@@ -4765,4 +4796,14 @@ model OutlineFeedbackRun {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@index([projectId, createdAt])
+}
+
+model BookAnalysisReservation {
+  id String @id
+  analysisId String
+  analysis BookAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  epoch Int?
+  tokens Int
+  heartbeatAt DateTime
+  @@index([analysisId, heartbeatAt])
 }
