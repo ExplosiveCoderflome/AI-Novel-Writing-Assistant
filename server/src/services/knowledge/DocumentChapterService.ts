@@ -1,6 +1,7 @@
 import type { BookAnalysisEvidenceItem } from "@ai-novel/shared/types/bookAnalysis";
 import type { DocumentChapter, DocumentChapterSplitResult } from "@ai-novel/shared/types/knowledge";
 import { prisma } from "../../db/prisma";
+import { executionSignal } from "../../platform/runtime/execution";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { bookAnalysisChapterSplitPrompt } from "../../prompting/prompts/bookAnalysis/bookAnalysisChapter.prompts";
 import {
@@ -8,6 +9,9 @@ import {
   MIN_CHAPTER_DETECTION_COUNT,
   MIN_SEGMENT_BODY_LENGTH,
 } from "../bookAnalysis/shared/bookAnalysis.constants";
+import { isAnalysisCancelled } from "../bookAnalysis/generation/lifecycle";
+
+const LLM_SPLIT_TIMEOUT_MS = 90_000;
 
 type ChapterSplitter = DocumentChapterSplitResult["splitter"];
 
@@ -219,7 +223,7 @@ export class DocumentChapterService {
       throw new Error("Knowledge document version not found.");
     }
 
-    const drafts = await this.splitContent(version.content);
+    const drafts = await this.splitContent(version.content, documentVersionId);
     await prisma.$transaction(async (tx) => {
       await tx.documentChapter.deleteMany({ where: { documentVersionId } });
       await tx.documentChapter.createMany({
@@ -290,19 +294,19 @@ export class DocumentChapterService {
     }
   }
 
-  private async splitContent(content: string): Promise<ChapterDraft[]> {
+  private async splitContent(content: string, documentVersionId: string): Promise<ChapterDraft[]> {
     const ruleChapters = splitChaptersByRules(content);
     if (ruleChapters.length > 0) {
       return ruleChapters;
     }
-    const llmChapters = await this.splitContentWithLlm(content);
+    const llmChapters = await this.splitContentWithLlm(content, documentVersionId);
     if (llmChapters.length > 0) {
       return llmChapters;
     }
     return buildSingleChapter(content);
   }
 
-  private async splitContentWithLlm(content: string): Promise<ChapterDraft[]> {
+  private async splitContentWithLlm(content: string, documentVersionId: string): Promise<ChapterDraft[]> {
     try {
       const result = await runStructuredPrompt({
         asset: bookAnalysisChapterSplitPrompt,
@@ -310,13 +314,23 @@ export class DocumentChapterService {
           content: normalizeContent(content).slice(0, 24_000),
         },
         options: {
-          provider: "deepseek",
           temperature: 0.1,
           maxTokens: 1600,
+          timeoutMs: LLM_SPLIT_TIMEOUT_MS,
+          stage: "knowledge.chapter_split",
+          entrypoint: "knowledge.document_chapters",
+          signal: executionSignal(),
         },
       });
       return validateLlmChapters(content, result.output?.chapters);
-    } catch {
+    } catch (error) {
+      if (isAnalysisCancelled(error) || executionSignal()?.aborted) {
+        throw error;
+      }
+      console.warn("[document-chapter] llm split failed, fallback to single chapter", {
+        documentVersionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
       return [];
     }
   }
