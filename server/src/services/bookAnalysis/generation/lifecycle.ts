@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { BookAnalysisSectionKey, BookAnalysisStatus } from "@ai-novel/shared/types/bookAnalysis";
 import { prisma } from "../../../db/prisma";
+import { computeBookAnalysisCompletionState } from "../shared/bookAnalysis.status";
+import { buildAnalysisSummaryFromContent, getEffectiveContent } from "../shared/bookAnalysis.utils";
 import type { BookAnalysisProgressUpdate } from "../shared/bookAnalysis.types";
 
 type AnalysisAbortReason = "cancelled" | "archived" | "superseded";
@@ -450,6 +452,65 @@ export async function writeOwnedSectionUpdate(
   };
 }
 
+// Every writer takes the parent row first (PostgreSQL row lock / SQLite writer lock).
+// A numeric no-op acquires the lock without replacing a concurrent progress value.
+export async function lockAnalysisForCompletion(tx: Prisma.TransactionClient, where: Prisma.BookAnalysisWhereInput) {
+  const locked = await tx.bookAnalysis.updateMany({ where, data: { progress: { increment: 0 } } });
+  return locked.count === 1;
+}
+
+export function readCompletionSections(tx: Prisma.TransactionClient, analysisId: string) {
+  return tx.bookAnalysisSection.findMany({
+    where: { analysisId },
+    select: {
+      sectionKey: true,
+      status: true,
+      frozen: true,
+      aiContent: true,
+      editedContent: true,
+      structuredDataJson: true,
+    },
+  });
+}
+
+export interface SectionFailure {
+  sectionKey: string;
+  message: string;
+}
+
+export async function finalizeAnalysisFromSections(
+  analysisId: string,
+  options: {
+    previousStatus?: BookAnalysisStatus;
+    refreshOverview?: boolean;
+    failures?: SectionFailure[];
+  } = {},
+): Promise<void> {
+  const finalized = await prisma.$transaction(async (tx) => {
+    if (!await lockAnalysisForCompletion(tx, buildOwnedRunWhere(analysisId))) return false;
+    const sections = await readCompletionSections(tx, analysisId);
+    const completion = computeBookAnalysisCompletionState(sections, options.previousStatus);
+    const overview = sections.find((section) => section.sectionKey === "overview");
+    const failures = (options.failures ?? []).filter((failure) => {
+      const section = sections.find((item) => item.sectionKey === failure.sectionKey);
+      if (!section?.frozen) return true;
+      console.warn("[book-analysis] Ignored late failure for frozen section", analysisId, failure.sectionKey);
+      return false;
+    });
+    return finalizeAnalysisStatus(analysisId, {
+      ...completion,
+      ...(failures.length ? {
+        status: "failed" as const,
+        lastError: failures.map((item) => item.message).join(" | "),
+      } : {}),
+      ...(options.refreshOverview && overview && !overview.frozen && overview.status === "succeeded"
+        ? { summary: buildAnalysisSummaryFromContent(getEffectiveContent(overview)) }
+        : {}),
+    }, tx);
+  });
+  if (!finalized) await reconcileUnownedFinalize(analysisId);
+}
+
 export async function finalizeAnalysisStatus(
   analysisId: string,
   data: {
@@ -458,8 +519,9 @@ export async function finalizeAnalysisStatus(
     summary?: string | null;
     lastError?: string | null;
   },
+  db: Pick<Prisma.TransactionClient, "bookAnalysis"> = prisma,
 ): Promise<boolean> {
-  const updated = await prisma.bookAnalysis.updateMany({
+  const updated = await db.bookAnalysis.updateMany({
     where: buildOwnedRunWhere(analysisId),
     data: {
       status: data.status,

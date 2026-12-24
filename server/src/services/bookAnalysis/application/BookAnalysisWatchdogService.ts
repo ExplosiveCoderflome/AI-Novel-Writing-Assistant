@@ -1,6 +1,7 @@
 import { prisma } from "../../../db/prisma";
-import { abortAnalysis, nextAnalysisRunStartedAt } from "../generation/lifecycle";
+import { abortAnalysis, lockAnalysisForCompletion, nextAnalysisRunStartedAt, readCompletionSections } from "../generation/lifecycle";
 import {
+  BOOK_ANALYSIS_HEARTBEAT_TIMEOUT_ERROR,
   computeBookAnalysisCompletionState,
   isEmptySucceededBookAnalysisSection,
 } from "../shared/bookAnalysis.status";
@@ -384,18 +385,16 @@ export class BookAnalysisWatchdogService {
       }
 
       const settled = await prisma.$transaction(async (tx) => {
+        // Check the stale heartbeat before acquiring the write lock changes updatedAt.
+        const locked = await lockAnalysisForCompletion(tx, {
+          id: row.id,
+          ...staleWhere,
+          attemptCount: row.attemptCount,
+          lastRunAt: row.lastRunAt,
+        });
+        if (!locked) return false;
         if (sectionScope) {
-          const sections = await tx.bookAnalysisSection.findMany({
-            where: { analysisId: row.id },
-            select: {
-              sectionKey: true,
-              status: true,
-              frozen: true,
-              aiContent: true,
-              editedContent: true,
-              structuredDataJson: true,
-            },
-          });
+          const sections = await readCompletionSections(tx, row.id);
           const targetSection = sections.find((item) => item.sectionKey === sectionScope.sectionKey);
           const alreadyFinalizable = Boolean(
             targetSection
@@ -408,12 +407,7 @@ export class BookAnalysisWatchdogService {
             const completion = computeBookAnalysisCompletionState(sections, sectionScope.previousStatus);
             const overview = sections.find((item) => item.sectionKey === "overview");
             const finalized = await tx.bookAnalysis.updateMany({
-              where: {
-                id: row.id,
-                ...staleWhere,
-                attemptCount: row.attemptCount,
-                ...(row.lastRunAt !== undefined ? { lastRunAt: row.lastRunAt } : {}),
-              },
+              where: { id: row.id },
               data: {
                 status: completion.status,
                 progress: completion.progress,
@@ -433,15 +427,10 @@ export class BookAnalysisWatchdogService {
         }
 
         const updated = await tx.bookAnalysis.updateMany({
-          where: {
-            id: row.id,
-            ...staleWhere,
-            attemptCount: row.attemptCount,
-            ...(row.lastRunAt !== undefined ? { lastRunAt: row.lastRunAt } : {}),
-          },
+          where: { id: row.id },
           data: {
             status: "failed",
-            lastError: "任务心跳超时",
+            lastError: BOOK_ANALYSIS_HEARTBEAT_TIMEOUT_ERROR,
             heartbeatAt: null,
             currentStage: null,
             currentItemKey: null,

@@ -3460,7 +3460,10 @@ test("NovelReferenceService formats structured timeline nodes by phase", async (
   }
 });
 
-test("BookAnalysisGenerationService keeps heartbeating during long section generation", async () => {
+test("BookAnalysisGenerationService keeps heartbeating during long section generation", async (t) => {
+  const { stubDatabaseMethod } = require("./legacyDirector/databasePorts.js");
+  stubDatabaseMethod(t, prisma, "$transaction", (callback) => callback(prisma));
+  stubDatabaseMethod(t, prisma.bookAnalysisSection, "updateMany", async () => ({ count: 1 }));
   const original = {
     bookAnalysisFindUnique: prisma.bookAnalysis.findUnique,
     bookAnalysisUpdate: prisma.bookAnalysis.update,
@@ -3564,7 +3567,8 @@ test("BookAnalysisGenerationService keeps heartbeating during long section gener
 
   try {
     await service.runSingleSection("analysis-1", "overview");
-    assert.ok(heartbeatUpdates.length >= 1);
+    assert.ok(heartbeatUpdates.some(({ data }) => data.status === "running" && data.heartbeatAt instanceof Date && data.currentStage === undefined));
+    assert.ok(heartbeatUpdates.some(({ data }) => data.status === "succeeded"));
     assert.equal(heartbeatUpdates[0].where.id, "analysis-1");
     assert.equal(heartbeatUpdates[0].data.status, "running");
     assert.ok(heartbeatUpdates[0].data.heartbeatAt instanceof Date);

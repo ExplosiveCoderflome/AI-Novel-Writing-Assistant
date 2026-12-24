@@ -19,6 +19,7 @@ const pgLiveTests = new Set(["pgCloudAcceptance.harness.test.js"]);
 
 const integrationTests = new Set([
   "bookAnalysisTaskRecoverySqlite.test.js",
+  "bookAnalysisCompletionSqlite.test.js",
   "bookProgressSqlite.test.js",
   "manualOpeningRetrySqlite.test.js",
   "creativeRequirementsSqlite.test.js",

@@ -1,5 +1,6 @@
 import type { BookAnalysisStatus } from "@ai-novel/shared/types/bookAnalysis";
 
+export const BOOK_ANALYSIS_HEARTBEAT_TIMEOUT_ERROR = "任务心跳超时";
 export const EMPTY_BOOK_ANALYSIS_RESULT_ERROR = "拆书没有生成可展示的结果，请确认所选模型可用后重新生成。";
 
 export interface BookAnalysisSectionResultState {

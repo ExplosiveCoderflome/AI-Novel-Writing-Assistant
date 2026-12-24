@@ -3,7 +3,13 @@ import type {
   BookAnalysisSectionKey,
   BookAnalysisStatus,
 } from "@ai-novel/shared/types/bookAnalysis";
-import { abortAnalysis, nextAnalysisRunStartedAt, wasRunClaimedFromQueuedToken } from "../generation/lifecycle";
+import {
+  abortAnalysis,
+  lockAnalysisForCompletion,
+  nextAnalysisRunStartedAt,
+  readCompletionSections,
+  wasRunClaimedFromQueuedToken,
+} from "../generation/lifecycle";
 import { BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
 import { estimateBookAnalysisUsage } from "@ai-novel/shared/utils/bookAnalysisBudget";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
@@ -21,6 +27,8 @@ import {
   getBookAnalysisMaxConcurrentTasks,
 } from "../shared/bookAnalysis.config";
 import {
+  BOOK_ANALYSIS_HEARTBEAT_TIMEOUT_ERROR,
+  computeBookAnalysisCompletionState,
   hasReadableBookAnalysisSectionContent,
   isEmptySucceededBookAnalysisSection,
   reconcileBookAnalysisResultStatus,
@@ -884,16 +892,18 @@ export class BookAnalysisCommandService {
     },
   ): Promise<BookAnalysisDetail> {
     await withSqliteRetry(() => prisma.$transaction(async (tx) => {
+      await lockAnalysisForCompletion(tx, { id: analysisId });
       const where = { analysisId_sectionKey: { analysisId, sectionKey } };
       const section = await tx.bookAnalysisSection.findUnique({
         where,
         select: {
           status: true,
+          frozen: true,
           aiContent: true,
           editedContent: true,
           structuredDataJson: true,
           analysis: {
-            select: { status: true },
+            select: { status: true, currentStage: true, lastError: true },
           },
         },
       });
@@ -930,6 +940,21 @@ export class BookAnalysisCommandService {
           ...(shouldSettleSectionStatus ? { status: hasReadableContent ? "succeeded" : "idle" } : {}),
         },
       });
+      // The generation transaction may have committed while this edit waited for the parent.
+      // Recompute only section-derived states. Preserve cancellations, pauses and global failures.
+      const parent = section.analysis;
+      const sectionFailure = parent.status === "failed" && !parent.currentStage
+        && parent.lastError !== BOOK_ANALYSIS_HEARTBEAT_TIMEOUT_ERROR
+        && !parent.lastError?.includes(BOOK_ANALYSIS_BUDGET_EXCEEDED_CODE);
+      if (input.frozen !== undefined && input.frozen !== section.frozen
+        && (parent.status === "succeeded" || sectionFailure)) {
+        const sections = await readCompletionSections(tx, analysisId);
+        const completion = computeBookAnalysisCompletionState(sections);
+        if (sectionFailure && completion.status === "failed" && sections.some((item) => !item.frozen && item.status === "failed")) {
+          completion.lastError = parent.lastError ?? completion.lastError;
+        }
+        await tx.bookAnalysis.update({ where: { id: analysisId }, data: completion });
+      }
       if (sectionKey === "overview" && input.editedContent !== undefined) {
         await tx.bookAnalysis.update({
           where: { id: analysisId },
