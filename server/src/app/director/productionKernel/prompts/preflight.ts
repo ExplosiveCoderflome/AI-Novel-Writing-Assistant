@@ -4,6 +4,7 @@ import { prepareEffectivePromptExecution } from "../../../../prompting/execution
 import { resolveLLMClientOptions, type ResolvedLLMClientOptions } from "../../../../llm/factory";
 import { getStructuredFallbackSettings, type StructuredFallbackSettings } from "../../../../llm/structuredFallbackSettings";
 import { buildStructuredCallOptions, resolveStructuredOutputProfile, structuredStrategySequence } from "../../../../llm/structuredOutput";
+import { toStructuredOutputStrategy } from "../../../../llm/modelRouter";
 import { withLlmExecutionPolicy } from "../../../../platform/llm/execution";
 import type { PhysicalModelRequest } from "../../../../platform/llm/retries";
 import { hashProductionContent, ProductionContextBudgetError, type ArtifactPromptDescription } from "../../../../modules/production";
@@ -76,11 +77,15 @@ export function createKernelPromptPreparer(deps: KernelPromptPreparerDependencie
       const targets=[primary];
       if(fallback.enabled && fallback.model.trim() && (fallback.provider !== primary.provider || fallback.model !== primary.model)) {
         targets.push(await resolve(fallback.provider,{fallbackProvider:"deepseek",model:fallback.model,temperature:fallback.temperature,
-          maxTokens:fallback.maxTokens ?? undefined,taskType:request.asset.taskType,executionMode:"plain"}));
+          maxTokens:fallback.maxTokens ?? undefined,taskType:request.asset.taskType,executionMode:"plain",
+          requestProtocol:fallback.requestProtocol ?? "auto",reasoningEffort:fallback.reasoningEffort ?? undefined}));
       }
       for(const target of targets){
         const profile=resolveStructuredOutputProfile({provider:target.provider,model:target.model,baseURL:target.baseURL,requestProtocol:target.requestProtocol,executionMode:"structured"});
-        const strategies=structuredStrategySequence(profile,request.asset.outputSchema!);
+        const strategies=target.provider === fallback.provider && target.model === fallback.model && fallback.enabled
+          && fallback.structuredResponseFormat && fallback.structuredResponseFormat !== "auto"
+          ? [toStructuredOutputStrategy(fallback.structuredResponseFormat)!]
+          : structuredStrategySequence(profile,request.asset.outputSchema!);
         for(const [index,strategy]of strategies.entries()){
           formats.push(buildStructuredCallOptions({strategy,schema:request.asset.outputSchema!,label:`${request.asset.id}@${request.asset.version}`}));
           const actual=await resolve(target.provider,{fallbackProvider:"deepseek",model:target.model,baseURL:target.baseURL,authMode:target.authMode,

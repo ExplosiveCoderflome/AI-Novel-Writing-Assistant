@@ -1,3 +1,4 @@
+import { ensureUniqueCustomProviderId } from "../../../../services/settings/CustomProviderId";
 import type {
   CompleteQuickSetupRequest,
   CompleteQuickSetupResult,
@@ -9,7 +10,7 @@ import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { ModelRouteTaskType } from "@ai-novel/shared/types/novel";
 import { isDemoReadOnly, isDemoSandbox } from "../../../../platform/deployment/demo";
 import { demoModel } from "../../../../platform/deployment/demo/config";
-import { setProviderSecretCache } from "../../../../llm/factory";
+import { reloadProviderSecretCache } from "../../../../llm/factory";
 import { llmConnectivityService } from "../../../../llm/connectivity";
 import {
   MODEL_ROUTE_TASK_TYPES,
@@ -17,7 +18,6 @@ import {
   upsertModelRouteConfig,
 } from "../../../../llm/modelRouter";
 import { evictSharedLimiters } from "../../../../llm/requestLimiter";
-import { normalizeReasoningEffort } from "../../../../llm/reasoning";
 import {
   getProviderEnvApiKey,
   getProviderEnvBaseUrl,
@@ -51,15 +51,6 @@ const ROUTE_TEMPERATURES: Record<ModelRouteTaskType, number> = {
 function normalizeOptionalText(value: string | null | undefined): string | undefined {
   const normalized = value?.trim();
   return normalized || undefined;
-}
-
-function buildCustomProviderId(name: string): LLMProvider {
-  const normalized = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return `custom_${normalized || "provider"}`;
 }
 
 async function listProviderOptions(): Promise<QuickSetupProviderOption[]> {
@@ -219,10 +210,12 @@ async function resolveProviderInput(input: CompleteQuickSetupRequest): Promise<{
   if (!displayName) {
     throw new AppError("请填写自定义厂商名称。", 400, { uiMessage: { key: "serviceErrors:enterACustomProviderName" } });
   }
-  const provider = input.provider && !isBuiltInProvider(input.provider)
-    ? input.provider
-    : buildCustomProviderId(displayName);
-  const existing = await secretStore.getProvider(provider);
+  if (!input.provider) return { provider: await ensureUniqueCustomProviderId(displayName), displayName };
+  const provider = input.provider;
+  const existing = !isBuiltInProvider(provider) && await secretStore.getProvider(provider);
+  if (!existing) {
+    throw new AppError("没有找到这个自定义厂商。", 404, { uiMessage: { key: "settingsPages:modelManagement.providerMissing" } });
+  }
   return {
     provider,
     displayName,
@@ -268,36 +261,27 @@ export async function completeQuickSetup(
     throw new AppError(`模型检测未通过。${details}`, 400, { uiMessage: { key: "serviceErrors:modelCheckFailed", params: { value: String(details) } } });
   }
 
-  const record = await secretStore.upsertProvider(provider, {
+  const write = input.providerKind === "builtin" ? "upsertProvider" : input.provider ? "updateProvider" : "createProvider";
+  await secretStore[write](provider, {
     ...(resolvedInput.displayName ? { displayName: resolvedInput.displayName } : {}),
     key: apiKey ?? null,
     model,
     baseURL,
     isActive: true,
-    reasoningEnabled: true,
-    reasoningEffort: "high",
-    hiddenModels: "[]",
+    ...(write === "updateProvider" ? {} : { reasoningEnabled: true, hiddenModels: "[]" }),
   });
-  setProviderSecretCache(provider, {
-    displayName: record.displayName ?? undefined,
-    key: record.key ?? undefined,
-    model: record.model ?? undefined,
-    baseURL: record.baseURL ?? undefined,
-    reasoningEnabled: record.reasoningEnabled ?? true,
-    reasoningEffort: normalizeReasoningEffort(record.reasoningEffort),
-    concurrencyLimit: record.concurrencyLimit ?? 0,
-    requestIntervalMs: record.requestIntervalMs ?? 0,
-  });
+  await reloadProviderSecretCache(provider);
   evictSharedLimiters(provider);
 
-  await saveLLMSelectionSettings({ provider, model });
+  const initializeOnly = write === "createProvider";
+  await saveLLMSelectionSettings({ provider, model }, { initializeOnly });
   await Promise.all(MODEL_ROUTE_TASK_TYPES.map((taskType) => upsertModelRouteConfig(taskType, {
     provider,
     model,
     temperature: ROUTE_TEMPERATURES[taskType],
     requestProtocol: probe.structured?.requestProtocol ?? probe.requestProtocol,
     structuredResponseFormat: probe.structured?.strategy,
-  })));
+  }, { initializeOnly })));
 
   return {
     status: await getQuickSetupStatus(),

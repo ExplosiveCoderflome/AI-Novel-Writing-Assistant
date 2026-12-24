@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { modelFetch } from "../settings/modelProxy";
 
-import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type { LLMProvider, ProviderAuthMode } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
 import { imageGenerationConfig } from "../../config/imageGeneration";
 import {
@@ -10,7 +10,9 @@ import {
   getProviderEnvApiKey,
   getProviderEnvBaseUrl,
   providerRequiresApiKey,
+  isBuiltInProvider,
 } from "../../llm/providers";
+import { resolveProviderAuthHeaders } from "../../llm/authHeaders";
 import {
   getDefaultImageModel,
   getProviderImageModel,
@@ -41,6 +43,7 @@ function isMissingTableError(error: unknown): boolean {
 interface ProviderSecret {
   apiKey?: string;
   baseURL: string;
+  authMode: ProviderAuthMode;
 }
 
 function mapSizeToAspectRatio(size: string): string | undefined {
@@ -57,6 +60,7 @@ function mapSizeToAspectRatio(size: string): string | undefined {
 async function resolveProviderSecret(provider: LLMProvider): Promise<ProviderSecret> {
   let savedApiKey: string | undefined;
   let savedBaseURL: string | undefined;
+  let authMode: ProviderAuthMode = "bearer";
 
   try {
     const config = await prisma.aPIKey.findUnique({
@@ -65,6 +69,7 @@ async function resolveProviderSecret(provider: LLMProvider): Promise<ProviderSec
     if (config?.isActive) {
       savedApiKey = config.key?.trim() || undefined;
       savedBaseURL = config.baseURL?.trim() || undefined;
+      authMode = config.authMode === "none" || config.authMode === "x-api-key" ? config.authMode : "bearer";
     }
   } catch (error) {
     if (!isMissingTableError(error)) {
@@ -82,7 +87,7 @@ async function resolveProviderSecret(provider: LLMProvider): Promise<ProviderSec
     throw new Error(`Provider ${provider} API URL is not configured.`);
   }
   const baseURL = normalizeBaseUrl(baseURLSource);
-  return { apiKey: finalApiKey, baseURL };
+  return { apiKey: finalApiKey, baseURL, authMode };
 }
 
 function parseImagesFromPayload(payload: unknown): Array<{
@@ -228,6 +233,7 @@ async function generateWithFileRef(
   input: ImageProviderGenerateInput,
   refImagePath: string,
   apiKey: string | undefined,
+  authMode: ProviderAuthMode,
   baseURL: string,
   controller: AbortController,
 ): Promise<ImageProviderGenerateResult> {
@@ -249,7 +255,7 @@ async function generateWithFileRef(
     method: "POST",
     headers: {
       // FormData 自动设置 Content-Type: multipart/form-data; boundary=...
-      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      ...resolveProviderAuthHeaders({ provider: input.provider, builtIn: isBuiltInProvider(input.provider), protocol: "openai_compatible", authMode, apiKey }),
     },
     body: form,
     signal: controller.signal,
@@ -280,7 +286,7 @@ export async function generateImagesByProvider(input: ImageProviderGenerateInput
     throw new Error(`Provider ${input.provider} does not support image generation currently.`);
   }
 
-  const { apiKey, baseURL } = await resolveProviderSecret(input.provider);
+  const { apiKey, baseURL, authMode } = await resolveProviderSecret(input.provider);
   const controller = new AbortController();
   const onAbort = () => controller.abort(input.signal?.reason);
   input.signal?.addEventListener("abort", onAbort, { once: true });
@@ -295,7 +301,7 @@ export async function generateImagesByProvider(input: ImageProviderGenerateInput
     // 优先使用本地文件路径（multipart 上传，避免 base64 膨胀）
     const refImagePath = input.refImagePaths?.[0];
     if (refImagePath && input.provider !== "grok") {
-      return await generateWithFileRef(input, refImagePath, apiKey, baseURL, controller);
+      return await generateWithFileRef(input, refImagePath, apiKey, authMode, baseURL, controller);
     }
 
     const requestBody = buildImageGenerationRequestBody(input);
@@ -304,7 +310,7 @@ export async function generateImagesByProvider(input: ImageProviderGenerateInput
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+        ...resolveProviderAuthHeaders({ provider: input.provider, builtIn: isBuiltInProvider(input.provider), protocol: "openai_compatible", authMode, apiKey }),
       },
       body: JSON.stringify(requestBody),
       signal: controller.signal,

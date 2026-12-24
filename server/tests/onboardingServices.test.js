@@ -50,6 +50,7 @@ test("quick setup applies a verified model to every core creative route without 
     findUnique: prisma.modelRouteConfig.findUnique,
     upsert: prisma.modelRouteConfig.upsert,
   };
+  const transactionOriginal = prisma.$transaction;
   const savedRoutes = new Map();
   let savedProvider = null;
   let selection = null;
@@ -122,6 +123,10 @@ test("quick setup applies a verified model to every core creative route without 
     savedRoutes.set(where.taskType, value);
     return value;
   };
+  prisma.$transaction = async (callback) => callback({
+    modelRouteConfig: prisma.modelRouteConfig,
+    appSetting: prisma.appSetting,
+  });
 
   try {
     const result = await quickSetup.completeQuickSetup({
@@ -141,6 +146,7 @@ test("quick setup applies a verified model to every core creative route without 
     llmConnectivityService.testConnection = connectivityOriginal;
     restore(prisma.appSetting, appSettingOriginals);
     restore(prisma.modelRouteConfig, routeOriginals);
+    prisma.$transaction = transactionOriginal;
   }
 });
 

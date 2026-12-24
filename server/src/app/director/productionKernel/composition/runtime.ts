@@ -41,7 +41,11 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
   if (manual?.options.artifactSyncMode) profile.reconcile = manual.options.artifactSyncMode;
   const existingProfiles = new Map((await db.productionUnitRun.findMany({where: {ownerKey: productionBatchOwnerKey(contract.runId), novelId: contract.novelId},
     select: {chapterId: true, profileSnapshotJson: true}})).map(row => [row.chapterId, JSON.parse(row.profileSnapshotJson) as ProductionProfile]));
-  const preflight = createKernelPromptPreparer({ ...frozen, resolveModel: async (...args) => {
+  const preflight = createKernelPromptPreparer({ ...frozen, readFallback: async () => {
+    const fallback = await frozen.readFallback();
+    return { ...fallback, requestProtocol: fallback.requestProtocol ?? "auto",
+      structuredResponseFormat: fallback.structuredResponseFormat ?? "auto", reasoningEffort: fallback.reasoningEffort ?? null };
+  }, resolveModel: async (...args) => {
     const current = await (options.modelSources?.resolveModel ?? resolveLLMClientOptions)(...args);
     return {...current, maxTokens: resolveScopedTaskOutputTokens(current.provider, current.model, current.modelRoute ?? current.taskType, current.maxTokens)};
   } });

@@ -420,6 +420,9 @@ test("GET and PUT /api/llm/structured-fallback expose the global fallback config
     temperature: 0.2,
     maxTokens: null,
     retryCount: 1,
+    requestProtocol: "auto",
+    structuredResponseFormat: "auto",
+    reasoningEffort: null,
   });
   structuredFallbackSettings.saveStructuredFallbackSettings = async (input) => {
     savedPayload = input;
@@ -430,6 +433,9 @@ test("GET and PUT /api/llm/structured-fallback expose the global fallback config
       temperature: 0.15,
       maxTokens: 2048,
       retryCount: 2,
+      requestProtocol: "anthropic",
+      structuredResponseFormat: "json_schema",
+      reasoningEffort: "high",
     };
   };
 
@@ -456,6 +462,9 @@ test("GET and PUT /api/llm/structured-fallback expose the global fallback config
         temperature: 0.15,
         maxTokens: 2048,
         retryCount: 2,
+        requestProtocol: "anthropic",
+        structuredResponseFormat: "json_schema",
+        reasoningEffort: "high",
       }),
     });
     assert.equal(putResponse.status, 200);
@@ -468,11 +477,17 @@ test("GET and PUT /api/llm/structured-fallback expose the global fallback config
       temperature: 0.15,
       maxTokens: 2048,
       retryCount: 2,
+      requestProtocol: "anthropic",
+      structuredResponseFormat: "json_schema",
+      reasoningEffort: "high",
     });
     assert.equal(putPayload.data.enabled, true);
     assert.equal(putPayload.data.provider, "openai");
     assert.equal(putPayload.data.maxTokens, 2048);
     assert.equal(putPayload.data.retryCount, 2);
+    assert.equal(putPayload.data.requestProtocol, "anthropic");
+    assert.equal(putPayload.data.structuredResponseFormat, "json_schema");
+    assert.equal(putPayload.data.reasoningEffort, "high");
   } finally {
     structuredFallbackSettings.getStructuredFallbackSettings = originalGetStructuredFallbackSettings;
     structuredFallbackSettings.saveStructuredFallbackSettings = originalSaveStructuredFallbackSettings;

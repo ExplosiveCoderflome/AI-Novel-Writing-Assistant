@@ -441,8 +441,10 @@ test("invokeStructuredLlmDetailed switches to the configured fallback model afte
   const originalCreateLLM = factory.createLLMFromResolvedOptions;
   const originalGetFallbackSettings = structuredFallbackSettings.getStructuredFallbackSettings;
   const calls = [];
+  let failureStage;
 
   factory.resolveLLMClientOptions = async (provider, options = {}) => {
+    if (provider === "deepseek" && failureStage === "resolve") throw new Error("missing backup URL");
     const resolvedProvider = provider ?? "openai";
     const resolvedModel = options.model ?? (resolvedProvider === "deepseek" ? "deepseek-chat" : "gpt-4o-mini");
     const baseURL = options.baseURL ?? (resolvedProvider === "deepseek"
@@ -482,8 +484,9 @@ test("invokeStructuredLlmDetailed switches to the configured fallback model afte
         strategy: resolved.structuredStrategy,
       });
       if (resolved.provider === "openai") {
-        throw new Error("primary structured output failed");
+        throw Object.assign(new Error("401 primary structured output failed"), { status: 401 });
       }
+      if (failureStage === "invoke") throw new Error("backup offline");
       yield { content: "{\"value\":\"fallback-ok\"}" };
     },
   });
@@ -497,7 +500,7 @@ test("invokeStructuredLlmDetailed switches to the configured fallback model afte
   });
 
   try {
-    const result = await structuredInvoke.invokeStructuredLlmDetailed({
+    const invoke = () => structuredInvoke.invokeStructuredLlmDetailed({
       provider: "openai",
       model: "gpt-4o-mini",
       label: "structured.invoke.compat.fallback",
@@ -510,12 +513,23 @@ test("invokeStructuredLlmDetailed switches to the configured fallback model afte
       disableFallbackModel: false,
     });
 
+    const result = await invoke();
     assert.deepEqual(result.data, { value: "fallback-ok" });
     assert.equal(result.diagnostics.fallbackUsed, true);
     assert.deepEqual(calls, [
       { provider: "openai", strategy: "json_schema" },
       { provider: "deepseek", strategy: "json_object" },
     ]);
+    for (failureStage of ["resolve", "invoke"]) {
+      await assert.rejects(invoke(), error => {
+        assert.equal(error.category, "transport_error");
+        assert.equal(error.diagnostics.fallback_error.stage, failureStage);
+        const { summary } = structuredInvoke.summarizeStructuredOutputFailure({ error });
+        assert.match(summary, /401/);
+        assert.match(summary, failureStage === "resolve" ? /missing backup URL/ : /backup offline/);
+        return true;
+      });
+    }
   } finally {
     factory.resolveLLMClientOptions = originalResolveOptions;
     factory.createLLMFromResolvedOptions = originalCreateLLM;

@@ -55,6 +55,7 @@ export default {
   "providerMissing": "没有找到这个自定义厂商。",
   "providerUsedByRoute": "模型路由 {{taskType}} 正在使用这个厂商，请先改用其他厂商。",
   "providerUsedByDefault": "顶部默认模型正在使用这个厂商，请先切换默认模型。",
+  "providerUsedByFallback": "结构化备用模型仍指向这个厂商，请先在模型路由管理中切换备用模型。",
   "providerUsedByRetrieval": "知识库正在使用这个向量服务，请先切换向量服务或暂停资料检索。",
   "apiKeyRequired": "请先填写 API Key。",
   "defaultModelRequired": "请先为自定义厂商选择或填写默认模型。",

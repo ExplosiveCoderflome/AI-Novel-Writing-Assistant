@@ -1,3 +1,4 @@
+import { classifyProviderChange } from "../services/settings/ProviderChange";
 import { registerInvocationHistoryRoutes } from "./settings/invocationHistoryRoutes";
 import { registerModelCompatibilityRoutes } from "../llm/compatibility/http";
 import { probeIfEnabled } from "../llm/compatibility/probing";
@@ -14,8 +15,8 @@ import {
   type ReasoningEffort,
 } from "@ai-novel/shared/types/llm";
 import { z } from "zod";
-import { prisma } from "../db/prisma";
-import { setProviderSecretCache } from "../llm/factory";
+import { reloadProviderSecretCache } from "../llm/factory";
+import { assertProviderUnused } from "../services/settings/ProviderReferences";
 import { evictSharedLimiters } from "../llm/requestLimiter";
 import {
   filterHiddenModels,
@@ -29,7 +30,6 @@ import { llmProviderSchema } from "../llm/providerSchema";
 import {
   isDeepSeekThinkingModeProvider,
   normalizeDeepSeekReasoningEffort,
-  normalizeOptionalReasoningEffort,
   supportsProviderReasoningEffort,
 } from "../llm/reasoning";
 import {
@@ -58,13 +58,13 @@ import {
   deleteProviderExplicitReasoningEffort,
   getProviderExplicitReasoningEffort,
   getProviderRequestProtocol,
+  resolveEffectiveProviderProtocol,
   listProviderExplicitReasoningEfforts,
   listProviderRequestProtocols,
   saveProviderExplicitReasoningEffort,
   saveProviderRequestProtocol,
 } from "../services/settings/ProviderProtocolSettingsService";
 import { getRagEmbeddingModelOptions } from "../services/settings/RagEmbeddingModelService";
-import { getLLMSelectionSettings } from "../services/settings/LLMSelectionSettingsService";
 import {
   getRagEmbeddingProviders,
   getRagEmbeddingSettings,
@@ -100,6 +100,7 @@ const providerSchema = z.object({
 });
 
 const upsertApiKeySchema = z.object({
+  refreshModels: z.boolean().optional(),
   displayName: z.string().trim().min(1).optional(),
   key: z.string().trim().optional(),
   model: z.string().trim().optional(),
@@ -294,8 +295,7 @@ function buildBuiltInProviderStatus(
   const models = filterHiddenModels(fallbackModels, hiddenModels, currentModel);
   const currentImageModel = imageModel ?? getDefaultImageModel(provider) ?? null;
   const isConfigured = requiresApiKey ? Boolean(effectiveKey && currentModel) : Boolean(currentModel && currentBaseURL);
-  const defaultRequestProtocol: ProviderRequestProtocol = provider === "anthropic" ? "anthropic" : "openai_compatible";
-  const requestProtocol = savedRequestProtocol ?? defaultRequestProtocol;
+  const requestProtocol = resolveEffectiveProviderProtocol(provider, savedRequestProtocol);
   const supportsReasoningEffort = supportsProviderReasoningEffort(provider, currentBaseURL, currentModel, requestProtocol);
   const reasoningEffort = supportsReasoningEffort
     ? (isDeepSeekThinkingModeProvider(provider, currentBaseURL, currentModel)
@@ -355,7 +355,7 @@ function buildCustomProviderStatus(item: {
     hiddenModels,
     currentModel,
   );
-  const requestProtocol = savedRequestProtocol ?? "openai_compatible";
+  const requestProtocol = resolveEffectiveProviderProtocol(item.provider as LLMProvider, savedRequestProtocol);
   const supportsReasoningEffort = supportsProviderReasoningEffort(item.provider, currentBaseURL, currentModel, requestProtocol);
   const reasoningEffort = supportsReasoningEffort
     ? (isDeepSeekThinkingModeProvider(item.provider, currentBaseURL, currentModel)
@@ -487,41 +487,10 @@ router.put(
   async (req, res, next) => {
     try {
       const body = req.body as z.infer<typeof ragSettingsSchema>;
-      if (body.embeddingApiKey || body.embeddingBaseURL) {
-        const existing = await secretStore.getProvider(body.embeddingProvider);
-        const record = await secretStore.upsertProvider(body.embeddingProvider, {
-          key: body.embeddingApiKey ?? existing?.key ?? null,
-          baseURL: body.embeddingBaseURL
-            ?? existing?.baseURL
-            ?? (isBuiltInProvider(body.embeddingProvider) ? PROVIDERS[body.embeddingProvider].baseURL : null),
-          isActive: true,
-        });
-        const [existingProtocol, existingExplicitEffort] = await Promise.all([
-          getProviderRequestProtocol(body.embeddingProvider),
-          getProviderExplicitReasoningEffort(body.embeddingProvider),
-        ]);
-        const cachedRagEffort = isDeepSeekThinkingModeProvider(
-          body.embeddingProvider,
-          record.baseURL ?? undefined,
-          record.model ?? undefined,
-        )
-          ? normalizeOptionalReasoningEffort(record.reasoningEffort)
-          : existingExplicitEffort;
-        setProviderSecretCache(body.embeddingProvider, record.isActive ? {
-          displayName: record.displayName ?? undefined,
-          key: record.key ?? undefined,
-          model: record.model ?? undefined,
-          baseURL: record.baseURL ?? undefined,
-          requestProtocol: existingProtocol,
-          reasoningEnabled: record.reasoningEnabled ?? true,
-          reasoningEffort: cachedRagEffort,
-          concurrencyLimit: record.concurrencyLimit ?? 0,
-          requestIntervalMs: record.requestIntervalMs ?? 0,
-        } : null);
-        evictSharedLimiters(body.embeddingProvider);
-      }
       const [embeddingResult, runtimeResult] = await Promise.all([
         saveRagEmbeddingSettings({
+          embeddingApiKey: body.embeddingApiKey,
+          embeddingBaseURL: body.embeddingBaseURL,
           embeddingProvider: body.embeddingProvider,
           embeddingModel: body.embeddingModel,
           collectionMode: body.collectionMode,
@@ -715,8 +684,7 @@ router.put(
           body.reasoningEffort !== undefined ? body.reasoningEffort : existingRecord?.reasoningEffort,
         )
         : nextExplicitEffort;
-      const defaultRequestProtocol: ProviderRequestProtocol = provider === "anthropic" ? "anthropic" : "openai_compatible";
-      const nextRequestProtocol = body.requestProtocol ?? existingRequestProtocol ?? defaultRequestProtocol;
+      const nextRequestProtocol = resolveEffectiveProviderProtocol(provider, body.requestProtocol ?? existingRequestProtocol);
       const nextHiddenModels = body.hiddenModels ?? parseHiddenModels(existingRecord?.hiddenModels);
       const nextConcurrencyLimit = body.concurrencyLimit ?? normalizeProviderLimit(existingRecord?.concurrencyLimit);
       const nextRequestIntervalMs = body.requestIntervalMs ?? normalizeProviderLimit(existingRecord?.requestIntervalMs);
@@ -726,21 +694,7 @@ router.put(
         ?? (isBuiltInProvider(provider) ? PROVIDERS[provider].defaultModel : undefined);
 
       if (body.isActive === false) {
-        const [routeInUse, selection, ragSettings, ragRuntimeSettings] = await Promise.all([
-          prisma.modelRouteConfig.findFirst({ where: { provider }, select: { taskType: true } }),
-          getLLMSelectionSettings(),
-          getRagEmbeddingSettings(),
-          getRagRuntimeSettings(),
-        ]);
-        if (routeInUse) {
-          throw new AppError(`模型路由 ${routeInUse.taskType} 正在使用这个厂商，请先改用其他厂商。`, 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByRoute", params: { taskType: routeInUse.taskType } } });
-        }
-        if (selection?.provider === provider) {
-          throw new AppError("顶部默认模型正在使用这个厂商，请先切换默认模型。", 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByDefault" } });
-        }
-        if (ragRuntimeSettings.enabled && ragSettings.embeddingProvider === provider) {
-          throw new AppError("知识库正在使用这个向量服务，请先切换向量服务或暂停资料检索。", 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByRetrieval" } });
-        }
+        await assertProviderUnused(provider);
       }
 
       if (requiresApiKey && !effectiveKey) {
@@ -765,7 +719,7 @@ router.put(
           model: nextModel ?? null,
           baseURL: nextBaseURL ?? null,
           authMode: nextAuthMode,
-          isActive: body.isActive ?? true,
+          isActive: body.isActive ?? existingRecord?.isActive ?? true,
           reasoningEnabled: nextReasoningEnabled,
           reasoningEffort: nextReasoningEffort,
           hiddenModels: serializeHiddenModels(nextHiddenModels),
@@ -803,24 +757,15 @@ router.put(
         currentImageModel ?? "",
       ].filter(Boolean)));
 
-      const cachedReasoningEffort = isDeepSeekProvider
-        ? normalizeOptionalReasoningEffort(data.reasoningEffort)
-        : nextExplicitEffort;
-
-      setProviderSecretCache(provider, data.isActive ? {
-        displayName: data.displayName ?? undefined,
-        key: data.key ?? undefined,
-        model: data.model ?? undefined,
-        baseURL: data.baseURL ?? undefined,
-        authMode: normalizeProviderAuthMode(data.authMode),
-        requestProtocol: nextRequestProtocol,
-        reasoningEnabled: data.reasoningEnabled ?? true,
-        reasoningEffort: cachedReasoningEffort,
-        concurrencyLimit: data.concurrencyLimit ?? 0,
-        requestIntervalMs: data.requestIntervalMs ?? 0,
-      } : null);
+      await reloadProviderSecretCache(provider);
       evictSharedLimiters(provider);
-      if (body.model !== undefined || body.baseURL !== undefined || body.key !== undefined || body.requestProtocol !== undefined) {
+      const change = classifyProviderChange({
+        key: normalizeOptionalText(existingRecord?.key), model: normalizeOptionalText(existingRecord?.model),
+        baseURL: normalizeOptionalText(existingRecord?.baseURL), authMode: normalizeProviderAuthMode(existingRecord?.authMode),
+        requestProtocol: resolveEffectiveProviderProtocol(provider, existingRequestProtocol),
+      }, { key: nextKey, model: nextModel, baseURL: nextBaseURL, authMode: nextAuthMode, requestProtocol: nextRequestProtocol },
+      data.isActive, body.refreshModels);
+      if (change.probe) {
         void probeIfEnabled({
           provider,
           model: data.model ?? undefined,
@@ -835,25 +780,19 @@ router.put(
         data.model ?? "",
       ].filter(Boolean)));
       let models = filterHiddenModels(availableModels, hiddenModels, data.model ?? undefined);
-      let message = "厂商配置已保存。";
-      let messageKey = body.isActive === false ? "settingsPages:modelManagement.removed" : "settingsPages:modelManagement.saved";
-      try {
-        availableModels = await refreshProviderModels(
-          provider,
-          effectiveKey,
-          nextBaseURL ?? getProviderEnvBaseUrl(provider),
-          nextAuthMode,
-        );
-        models = filterHiddenModels(availableModels, hiddenModels, data.model ?? undefined);
-      } catch {
-        message = "厂商配置已保存，但模型列表刷新失败。可以稍后在厂商卡片中刷新。";
-        messageKey = "settingsPages:modelManagement.savedWithoutModels";
-      }
-
-      if (!isBuiltInProvider(provider)) {
-        await secretStore.updateProvider(provider, {
-          availableModels: serializeModelList(availableModels),
-        });
+      const message = body.isActive === false ? "厂商已移除。" : "厂商配置已保存。";
+      const messageKey = body.isActive === false ? "settingsPages:modelManagement.removed" : "settingsPages:modelManagement.saved";
+      const warnings: { key: string }[] = [];
+      if (change.refreshModels) {
+        try {
+          availableModels = await refreshProviderModels(provider, effectiveKey, nextBaseURL ?? getProviderEnvBaseUrl(provider), nextAuthMode);
+          models = filterHiddenModels(availableModels, hiddenModels, data.model ?? undefined);
+          if (!isBuiltInProvider(provider)) {
+            await secretStore.updateProvider(provider, { availableModels: serializeModelList(availableModels) });
+          }
+        } catch {
+          warnings.push({ key: "settingsPages:modelManagement.refreshModelsFailed" });
+        }
       }
 
       const supportsReasoningEffort = supportsProviderReasoningEffort(
@@ -890,8 +829,9 @@ router.put(
           supportsImageGeneration: Boolean(currentImageModel),
         },
         message,
+        warnings,
         uiMessage: { key: messageKey },
-      } satisfies ApiResponse<{
+      } satisfies { warnings: { key: string }[] } & ApiResponse<{
         provider: string;
         displayName: string | null;
         model: string | null;

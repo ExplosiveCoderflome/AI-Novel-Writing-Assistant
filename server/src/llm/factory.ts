@@ -22,9 +22,11 @@ import {
   listProviderExplicitReasoningEfforts,
   listProviderRequestProtocols,
   normalizeProviderRequestProtocol,
+  resolveDefaultProviderProtocol,
 } from "../services/settings/ProviderProtocolSettingsService";
 import { resolveModelTemperature } from "./capabilities";
 import { createAnthropicLLM } from "./anthropicClient";
+import { resolveOpenAICompatibleRequestHeaders } from "./authHeaders";
 import { attachLLMDebugLogging } from "./debugLogging";
 import { attachLLMRequestLimiter } from "./requestLimiter";
 import { attachLLMRequestGuard } from "./requestGuard";
@@ -40,7 +42,7 @@ import {
   type StructuredOutputStrategy,
 } from "./structuredOutput";
 import { attachLLMUsageTracking } from "./compatibility";
-import { resolveModel, toStructuredOutputStrategy, type TaskType } from "./modelRouter";
+import { normalizeProviderId, resolveModel, toStructuredOutputStrategy, type TaskType } from "./modelRouter";
 import {
   getProviderEnvApiKey,
   getProviderEnvModel,
@@ -78,7 +80,7 @@ export interface ProviderSecret {
   key?: string;
   model?: string;
   baseURL?: string;
-  authMode?: ProviderAuthMode;
+  authMode: ProviderAuthMode;
   requestProtocol?: ProviderRequestProtocol;
   displayName?: string;
   reasoningEnabled?: boolean;
@@ -222,7 +224,7 @@ export async function loadProviderApiKeys(): Promise<void> {
     for (const item of keys) {
       providerSecrets.set(item.provider as LLMProvider, toProviderSecret({
         ...item,
-        requestProtocol: protocols.get(item.provider) ?? null,
+        requestProtocol: protocols.get(item.provider) ?? resolveDefaultProviderProtocol(item.provider as LLMProvider),
         reasoningEffort: resolvePersistedProviderReasoningEffort({
           provider: item.provider as LLMProvider,
           baseURL: item.baseURL,
@@ -246,6 +248,29 @@ export function setProviderSecretCache(provider: LLMProvider, secret: ProviderSe
     return;
   }
   providerSecrets.set(provider, normalizeProviderSecret(secret));
+}
+
+export async function reloadProviderSecretCache(provider: LLMProvider): Promise<void> {
+  const [secret, requestProtocol, explicitReasoningEffort] = await Promise.all([
+    secretStore.getProvider(provider),
+    getProviderRequestProtocol(provider),
+    getProviderExplicitReasoningEffort(provider),
+  ]);
+  if (!secret || !secret.isActive) {
+    providerSecrets.delete(provider);
+    return;
+  }
+  providerSecrets.set(provider, toProviderSecret({
+    ...secret,
+    requestProtocol,
+    reasoningEffort: resolvePersistedProviderReasoningEffort({
+      provider,
+      baseURL: secret.baseURL,
+      model: secret.model,
+      legacyReasoningEffort: secret.reasoningEffort,
+      explicitReasoningEffort,
+    }),
+  }));
 }
 
 async function resolveProviderSecret(provider: LLMProvider): Promise<ProviderSecret | undefined> {
@@ -312,6 +337,7 @@ export async function resolveLLMClientOptions(
   let resolvedModelRoute: string | undefined;
   let resolvedRouteDegraded = false;
   let routeReasoningEffort: ReasoningEffort | null = null;
+  let routePreferencesMatch = false;
 
   if (options.taskType) {
     const hasExplicitProvider = provider != null;
@@ -323,6 +349,13 @@ export async function resolveLLMClientOptions(
       ...(options.temperature != null ? { temperature: options.temperature } : {}),
       ...(options.maxTokens != null ? { maxTokens: options.maxTokens } : {}),
     });
+    const routeIdentityModel = normalizeOptionalText(options.model)
+      ?? (await resolveProviderSecret(resolvedProvider))?.model
+      ?? getProviderEnvModel(resolvedProvider)
+      ?? (isBuiltInProvider(resolvedProvider) ? PROVIDERS[resolvedProvider].defaultModel : undefined);
+    routePreferencesMatch = (!hasExplicitProvider && !hasExplicitModel)
+      || (normalizeProviderId(resolvedProvider) === normalizeProviderId(route.provider)
+        && routeIdentityModel === normalizeOptionalText(route.model));
     if (shouldUseRouteProvider) {
       resolvedProvider = route.provider;
     }
@@ -332,22 +365,26 @@ export async function resolveLLMClientOptions(
     if (options.temperature == null) {
       resolvedTemperature = route.temperature;
     }
-    routeMaxTokens = route.routeMaxTokens;
-    resolvedMaxTokens ??= routeMaxTokens ?? (options.automaticMaxTokens == null ? route.maxTokens : automaticMaxTokens);
-    if (options.requestProtocol == null || options.requestProtocol === "auto") {
+    routeMaxTokens = routePreferencesMatch ? route.routeMaxTokens : undefined;
+    if (routePreferencesMatch) {
+      resolvedMaxTokens ??= routeMaxTokens ?? (options.automaticMaxTokens == null ? route.maxTokens : automaticMaxTokens);
+    }
+    if (routePreferencesMatch && (options.requestProtocol == null || options.requestProtocol === "auto")) {
       if (route.requestProtocol !== "auto") {
         options.requestProtocol = route.requestProtocol;
       }
     }
-    if (options.structuredStrategy == null) {
+    if (routePreferencesMatch && options.structuredStrategy == null) {
       const routeStructuredStrategy = toStructuredOutputStrategy(route.structuredResponseFormat);
       if (routeStructuredStrategy) {
         options.structuredStrategy = routeStructuredStrategy;
       }
     }
-    routeReasoningEffort = route.reasoningEffort ?? null;
-    resolvedModelRoute = route.routeKey;
-    resolvedRouteDegraded = route.routeDegraded;
+    if (routePreferencesMatch) {
+      routeReasoningEffort = route.reasoningEffort ?? null;
+      resolvedModelRoute = route.routeKey;
+      resolvedRouteDegraded = route.routeDegraded;
+    }
   }
 
   const dbSecret = demo ? undefined : await resolveProviderSecret(resolvedProvider);
@@ -541,6 +578,9 @@ export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions)
       maxTokens: resolved.maxTokens,
       timeoutMs: resolved.timeoutMs,
       modelKwargs: resolved.modelKwargs,
+      provider: resolved.provider,
+      builtIn: isBuiltInProvider(resolved.provider),
+      authMode: resolved.authMode,
     }) as ChatOpenAI
     : new ChatOpenAI({
       apiKey: resolved.apiKey ?? "ollama",
@@ -555,7 +595,16 @@ export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions)
       __includeRawResponse: resolved.includeRawResponse,
       configuration: {
         baseURL: resolved.baseURL,
-        fetch: modelFetch,
+        fetch: async (url, init) => modelFetch(url, {
+          ...init,
+          headers: resolveOpenAICompatibleRequestHeaders(init?.headers, {
+            provider: resolved.provider,
+            builtIn: isBuiltInProvider(resolved.provider),
+            protocol: resolved.requestProtocol,
+            authMode: resolved.authMode,
+            apiKey: resolved.apiKey,
+          }),
+        }),
         defaultHeaders: buildOpenAICompatibleDefaultHeaders(resolved.authMode, resolved.apiKey),
       },
     });

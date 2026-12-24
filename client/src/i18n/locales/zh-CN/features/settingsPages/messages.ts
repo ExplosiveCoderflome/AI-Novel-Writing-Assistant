@@ -110,6 +110,7 @@ export default {
   "preferredOutputMode": "优先输出方式",
   "reasoningControlParameter": "思考控制参数",
   "unspecified": "不指定",
+  "restoreDetectedCapabilities": "清除手动设置，恢复探测结果或默认值",
   "saveCapabilityOverrides": "保存指定能力",
   "capabilityOverridesTakePrecedenceOverProbeResultsUseThem": "指定能力优先于探测结果，适用于服务商提供了明确参数说明的连接。",
   "unableToLoadCompatibilityInformation": "兼容性信息读取失败。",

@@ -2,13 +2,13 @@ import { Router } from "express";
 import { probeIfEnabled } from "../llm/compatibility/probing";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { PROVIDER_AUTH_MODES, REASONING_EFFORTS } from "@ai-novel/shared/types/llm";
-import { MODEL_ROUTE_REQUEST_PROTOCOLS } from "@ai-novel/shared/types/novel";
+import { MODEL_ROUTE_REQUEST_PROTOCOLS, MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS } from "@ai-novel/shared/types/novel";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
 import { llmConnectivityService } from "../llm/connectivity";
 import { getStructuredFallbackSettings, saveStructuredFallbackSettings } from "../llm/structuredFallbackSettings";
 import { filterHiddenModels, getProviderModels, parseHiddenModels } from "../llm/modelCatalog";
-import { listModelRouteConfigs, MODEL_ROUTE_TASK_TYPES, upsertModelRouteConfig } from "../llm/modelRouter";
+import { listModelRouteConfigs, MODEL_ROUTE_TASK_TYPES, upsertModelRouteConfig, upsertModelRouteConfigs, normalizeTaskType } from "../llm/modelRouter";
 import { llmProviderSchema } from "../llm/providerSchema";
 import { getProviderEnvApiKey, getProviderEnvModel, isBuiltInProvider, PROVIDERS } from "../llm/providers";
 import { authMiddleware } from "../middleware/auth";
@@ -36,6 +36,9 @@ const structuredFallbackSchema = z.object({
   temperature: z.number().min(0).max(2).optional(),
   maxTokens: z.union([z.number().int().positive(), z.null()]).optional(),
   retryCount: z.number().int().min(0).max(3).optional(),
+  requestProtocol: z.enum(MODEL_ROUTE_REQUEST_PROTOCOLS).optional(),
+  structuredResponseFormat: z.enum(MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS).optional(),
+  reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
 });
 const outputLimitSettingsSchema = z.object({ useProviderDefaultOutputLimit: z.boolean() });
 
@@ -183,7 +186,9 @@ router.put(
 );
 
 const modelRouteUpsertSchema = z.object({
-  taskType: z.string().trim().min(1),
+  taskType: z.string().trim().min(1).refine((value) => normalizeTaskType(value) !== "default", {
+    message: `INVALID_TASK_TYPE。支持的 taskType：${MODEL_ROUTE_TASK_TYPES.join(", ")}`,
+  }),
   provider: z.string().trim().min(1),
   model: z.string().trim().min(1),
   temperature: z.number().min(0).max(2).optional(),
@@ -192,6 +197,7 @@ const modelRouteUpsertSchema = z.object({
   structuredResponseFormat: z.enum(["auto", "json_schema", "json_object", "tool_calling", "prompt_json"]).optional(),
   reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
 });
+const modelRouteBatchSchema = z.object({ routes: z.array(modelRouteUpsertSchema).min(1) });
 
 router.put(
   "/model-routes",
@@ -213,6 +219,20 @@ router.put(
         success: true,
         message: "模型路由已更新。",
       } satisfies ApiResponse<null>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.put(
+  "/model-routes/batch",
+  validate({ body: modelRouteBatchSchema }),
+  async (req, res, next) => {
+    try {
+      const body = req.body as z.infer<typeof modelRouteBatchSchema>;
+      await upsertModelRouteConfigs(body.routes.map(({ taskType, ...data }) => ({ taskType, data })));
+      res.status(200).json({ success: true, message: "模型路由已更新。" } satisfies ApiResponse<null>);
     } catch (error) {
       next(error);
     }

@@ -158,6 +158,8 @@ export default function KnowledgeEmbeddingSettingsCard({
                   setForm((prev) => ({
                     ...prev,
                     embeddingProvider: value as EmbeddingProvider,
+                    embeddingApiKey: "",
+                    embeddingBaseURL: "",
                     embeddingModel: "",
                   }))}
                 options={providers.map((item) => ({
@@ -222,7 +224,7 @@ export default function KnowledgeEmbeddingSettingsCard({
               <Input
                 value={form.embeddingBaseURL}
                 onChange={(event) => setForm((prev) => ({ ...prev, embeddingBaseURL: event.target.value }))}
-                placeholder={uiI18n.t("defaultProviderUrlHint", {ns: "knowledge"})}
+                placeholder={currentProvider?.baseURL || uiI18n.t("defaultProviderUrlHint", {ns: "knowledge"})}
               />
             </div>
           </div>

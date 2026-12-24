@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const { createApp } = require("../dist/app.js");
 const { prisma } = require("../dist/db/prisma.js");
-const { probeStatus } = require("../dist/llm/compatibility/probing.js");
+const probes = require("../dist/llm/compatibility/probe.js");
 
 function listen(server) {
   return new Promise((resolve) => {
@@ -174,7 +174,8 @@ test("PUT /api/settings/api-keys/openai saves image generation model settings", 
   }
 });
 
-test("POST /api/settings/custom-providers saves optional image model settings", async () => {
+test("POST /api/settings/custom-providers saves optional image model settings", async (t) => {
+  const probe = t.mock.method(probes, "probeIfEnabled", async () => {});
   const originalFindUnique = prisma.aPIKey.findUnique;
   const originalCreate = prisma.aPIKey.create;
   const originalAppSettingFindUnique = prisma.appSetting.findUnique;
@@ -253,15 +254,8 @@ test("POST /api/settings/custom-providers saves optional image model settings", 
       create: { key: "provider.imageModel.custom_codex", value: "custom-image-model" },
       update: { value: "custom-image-model" },
     });
-    // Creation starts a background compatibility probe. Drain it while the
-    // stubbed fetch is still in place; restoring fetch first would leave the
-    // probe hanging on the unreachable example endpoint.
-    const probeDeadline = Date.now() + 15000;
-    for (;;) {
-      const probe = await probeStatus({ provider: "custom_codex", model: "gpt-5.5", baseURL: "http://127.0.0.1:43414/v1" });
-      if (probe.state === "succeeded" || probe.state === "failed" || Date.now() > probeDeadline) break;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+    assert.equal(probe.mock.callCount(), 1);
+    assert.equal(probe.mock.calls[0].arguments[0].provider, payload.data.provider);
   } finally {
     prisma.aPIKey.findUnique = originalFindUnique;
     prisma.aPIKey.create = originalCreate;

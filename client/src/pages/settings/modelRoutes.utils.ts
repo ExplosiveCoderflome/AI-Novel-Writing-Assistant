@@ -32,7 +32,7 @@ export interface RouteSavePayload {
   taskType: ModelRouteTaskType;
   provider: string;
   model: string;
-  temperature: number;
+  temperature?: number;
   maxTokens?: number | null;
   requestProtocol: ModelRouteRequestProtocol;
   structuredResponseFormat: ModelRouteStructuredResponseFormat;
@@ -66,18 +66,26 @@ export function getStructuredResponseFormatOptions(
     : ["auto", "json_schema", "json_object", "tool_calling", "prompt_json"];
 }
 
-function parseTemperature(value: string, fallback: number): number {
+export function parseTemperature(value: string): number | undefined {
+  if (!value.trim()) return undefined;
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 2 ? parsed : undefined;
 }
 
-function parseMaxTokens(value: string): number | null {
+export function parseMaxTokens(value: string): number | undefined {
   const trimmed = value.trim();
   if (!trimmed) {
-    return null;
+    return undefined;
   }
   const parsed = Number(trimmed);
-  return Number.isFinite(parsed) ? Math.floor(parsed) : null;
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : undefined;
+}
+
+export function validateRouteDraft(draft: RouteDraft): Partial<Record<"temperature" | "maxTokens", string>> {
+  const errors: Partial<Record<"temperature" | "maxTokens", string>> = {};
+  if (draft.temperature.trim() && parseTemperature(draft.temperature) === undefined) errors.temperature = "请输入 0 到 2 之间的数字。";
+  if (draft.maxTokens.trim() && parseMaxTokens(draft.maxTokens) === undefined) errors.maxTokens = "请输入正整数。";
+  return errors;
 }
 
 export function parseStructuredRetryCount(value: string, fallback = 1): number {
@@ -93,7 +101,7 @@ export function buildRouteSavePayload(taskType: ModelRouteTaskType, draft: Route
     taskType,
     provider: draft.provider,
     model: draft.model,
-    temperature: parseTemperature(draft.temperature, 0.7),
+    temperature: parseTemperature(draft.temperature),
     maxTokens: parseMaxTokens(draft.maxTokens),
     requestProtocol: draft.requestProtocol,
     structuredResponseFormat: draft.structuredResponseFormat,
@@ -107,7 +115,7 @@ export function isSameRouteDraft(draft: RouteDraft, route: SavedModelRoute | und
   }
   return draft.provider === route.provider
     && draft.model.trim() === route.model
-    && parseTemperature(draft.temperature, 0.7) === route.temperature
+    && (parseTemperature(draft.temperature) ?? 0.7) === route.temperature
     && parseMaxTokens(draft.maxTokens) === route.maxTokens
     && draft.requestProtocol === route.requestProtocol
     && draft.structuredResponseFormat === route.structuredResponseFormat

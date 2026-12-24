@@ -13,7 +13,7 @@ function fixture(t){
   const resolveModel=async(provider,options)=>({...base,provider,model:options.model,temperature:options.temperature??0.35,maxTokens:options.maxTokens??options.automaticMaxTokens,
   baseURL:state.endpoint,modelKwargs:state.kwargs,executionMode:options.executionMode??'plain',structuredStrategy:options.structuredStrategy??null,timeoutMs:options.timeoutMs,taskType:options.taskType});
  const preparer=api.createKernelPromptPreparer({resolveModel,contextWindowFor:async()=>state.window,
-  readFallback:async()=>({enabled:state.fallback,provider:'openai',model:'fallback-model',temperature:0.2,maxTokens:3000,retryCount:1})});
+   readFallback:async()=>({enabled:state.fallback,provider:'openai',model:'fallback-model',temperature:0.2,maxTokens:3000,retryCount:1,requestProtocol:'auto',structuredResponseFormat:'auto',reasoningEffort:null})});
  return{state,preparer,resolveModel,request:k.buildKernelPatchPromptRequest(patchInput())};
 }
 test('preflight fingerprints complete registered messages and sanitizes configuration without credentials',async t=>{

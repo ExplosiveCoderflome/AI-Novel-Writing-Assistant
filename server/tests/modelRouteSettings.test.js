@@ -33,8 +33,10 @@ test("provider default is off initially and can be enabled and disabled through 
 
 test('users can save an output allowance above the old administrative ceilings',async t=>{
  let saved;const original=prisma.modelRouteConfig.upsert;
+ const originalTransaction=prisma.$transaction;
  prisma.modelRouteConfig.upsert=async input=>{saved=input.create;return saved;};
- t.after(()=>{prisma.modelRouteConfig.upsert=original;});
+ prisma.$transaction=async callback=>callback({modelRouteConfig:prisma.modelRouteConfig,appSetting:prisma.appSetting});
+ t.after(()=>{prisma.modelRouteConfig.upsert=original;prisma.$transaction=originalTransaction;});
  const app=express();app.use(express.json());app.use('/llm',router);app.use(errorHandler);
  const server=app.listen(0);await once(server,'listening');t.after(()=>new Promise(resolve=>server.close(resolve)));
  const url=`http://127.0.0.1:${server.address().port}/llm/model-routes`;

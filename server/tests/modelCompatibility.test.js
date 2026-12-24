@@ -162,14 +162,19 @@ test("user override wins over a later probe; host isolation and hostless overrid
   await saveModes({ ...input, baseURL: undefined }, ["json_object", "prompt_only"]);
   assert.equal(compat.resolveCapability({ ...input, baseURL: "https://other.invalid" }).source, "user_override");
   const freshStore = require.resolve("../dist/llm/compatibility/store.js");
+  const originalStore = require.cache[freshStore];
   delete require.cache[freshStore];
   const reloaded = require(freshStore);
+  require.cache[freshStore] = originalStore;
   assert.equal((await reloaded.loadCapability(input)).structuredModes[0], "tool_calling");
+  await reloaded.clearCapabilityOverride(input);
+  assert.equal(reloaded.resolveCapability(input).source, "probed");
+  assert.equal(reloaded.resolveCapability(input).structuredModes[0], "json_schema");
 });
 
 test("fallback tries schema, object, tool, prompt; persisted failures are skipped on the next invocation", async (t) => {
   const input = identity("fallback-chain");
-  await saveModes(input, ["json_schema", "json_object", "tool_calling", "prompt_only"]);
+  await saveModes(input, ["json_schema", "json_object", "tool_calling", "prompt_only"], "probed");
   const calls = [];
   mockClients(t, (resolved) => {
     calls.push(resolved.structuredStrategy);
@@ -386,4 +391,24 @@ test("settings endpoints require network consent, resolve the configured host an
   assert.equal(result.data.profile.source, "user_override");
   assert.equal(result.data.profile.structuredModes[0], "tool_calling");
   assert.equal(result.data.autoProbe, false);
+  const key = [...rows.keys()].find(k => k.includes(input.provider) && k.endsWith(".user_override"));
+  assert.ok(key);
+  const original = rows.get(key);
+  mockClients(t, (_resolved, _messages, options) => stream(options.tools ? fixtures.tool : fixtures.ok));
+  const detected = await probeModel(input, { allowNetwork: true, requestDelayMs: 0 });
+  await compat.recordFailedMode(input, "json_schema");
+  assert.equal(rows.get(key), original);
+  assert.equal(compat.resolveCapability(input).source, "user_override");
+  factory.resolveLLMClientOptions = async () => input;
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await send("PUT", "", { override: null })).status, 200);
+    const { data } = await (await fetch(url)).json();
+    assert.equal(data.profile.source, "probed");
+    assert.deepEqual(data.profile.structuredModes, detected.structuredModes);
+    assert.equal(rows.has(key), false);
+  }
+  mockClients(t, (_resolved, _messages, options) => stream(options.response_format || options.tools ? [] : fixtures.ok));
+  const updated = await probeModel(input, { allowNetwork: true, requestDelayMs: 0 });
+  assert.deepEqual(updated.structuredModes, ["prompt_only"]);
+  assert.deepEqual(compat.resolveCapability(input).structuredModes, ["prompt_only"]);
 });

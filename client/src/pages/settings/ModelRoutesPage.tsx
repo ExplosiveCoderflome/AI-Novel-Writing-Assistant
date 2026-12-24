@@ -12,7 +12,7 @@ import {
   getModelRoutes,
   getModelRouteConnectivity,
   getStructuredFallbackConfig,
-  saveModelRoute,
+   saveModelRoute, saveModelRoutes,
   saveProviderDefaultOutputLimit,
   saveStructuredFallbackConfig,
   testModelRouteConnectivity,
@@ -26,6 +26,7 @@ import ModelRouteFields from "./ModelRouteFields";
 import { MODEL_ROUTE_LABELS } from "./modelRouteLabels";
 import {
   buildRouteSavePayload,
+  validateRouteDraft,
   getPreferredModel,
   getProviderDisplayName,
   isSameRouteDraft,
@@ -114,7 +115,7 @@ export default function ModelRoutesPage() {
 
   const saveAllModelRoutesMutation = useMutation({
     mutationFn: async (payloads: RouteSavePayload[]) => {
-      await Promise.all(payloads.map((payload) => saveModelRoute(payload)));
+      await saveModelRoutes({ routes: payloads });
       return payloads.length;
     },
     onSuccess: async (count) => {
@@ -215,9 +216,9 @@ export default function ModelRoutesPage() {
       model: defaultModel,
       temperature: "0.7",
       maxTokens: "",
-      requestProtocol: "auto",
-      structuredResponseFormat: "auto",
-      reasoningEffort: "",
+      requestProtocol: structuredFallback?.requestProtocol ?? "auto",
+      structuredResponseFormat: structuredFallback?.structuredResponseFormat ?? "auto",
+      reasoningEffort: structuredFallback?.reasoningEffort ?? "",
     };
   }
 
@@ -487,6 +488,9 @@ export default function ModelRoutesPage() {
                 temperature: Number(fallbackDraft.temperature || 0.2),
                 maxTokens: fallbackDraft.maxTokens.trim() ? Number(fallbackDraft.maxTokens) : null,
                 retryCount: parseStructuredRetryCount(fallbackDraft.retryCount),
+                requestProtocol: fallbackDraft.requestProtocol,
+                structuredResponseFormat: fallbackDraft.structuredResponseFormat,
+                reasoningEffort: fallbackDraft.reasoningEffort || null,
               })}
               disabled={saveStructuredFallbackMutation.isPending || !fallbackDraft.provider.trim() || !fallbackDraft.model.trim()}
             >
@@ -507,7 +511,9 @@ export default function ModelRoutesPage() {
         );
         const isDirty = dirtyTaskTypeSet.has(taskType);
         const matchesTest = connectivity && draft.provider === connectivity.provider && draft.model.trim() === connectivity.model
-          && draft.requestProtocol === connectivity.testedProtocol && draft.structuredResponseFormat === connectivity.testedFormat;
+          && draft.requestProtocol === connectivity.testedProtocol && draft.structuredResponseFormat === connectivity.testedFormat
+          && connectivity.testedReasoningEffort !== undefined
+          && (draft.reasoningEffort || null) === (connectivity.testedReasoningEffort ?? null);
         const recommendation = connectivity?.recommendation;
         const justCheckedDefault = checkConnectivity.data?.data?.testedAt === connectivitySummary.testedAt
           && !routeMap.has(taskType) && !isDirty;
@@ -569,7 +575,11 @@ export default function ModelRoutesPage() {
                 </div>
                 <Button
                   size="sm"
-                  onClick={() => saveModelRouteMutation.mutate(buildRouteSavePayload(taskType, draft))}
+                  onClick={() => {
+                    if (Object.keys(validateRouteDraft(draft)).length === 0) {
+                      saveModelRouteMutation.mutate(buildRouteSavePayload(taskType, draft));
+                    }
+                  }}
                   disabled={isSavingRoutes || !draft.provider.trim() || !draft.model.trim()}
                 >
                   <Save className="h-4 w-4" />

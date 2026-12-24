@@ -1,3 +1,4 @@
+import { listEmbeddingConnections, prepareEmbeddingConnection, resolveEmbeddingConnection } from "./RagEmbeddingConnection";
 import { prisma } from "../../db/prisma";
 import { ragConfig, asEmbeddingProvider, type EmbeddingProvider } from "../../config/rag";
 import {
@@ -48,6 +49,8 @@ export interface RagEmbeddingSettings {
 }
 
 export interface RagEmbeddingSettingsInput {
+  embeddingApiKey?: string;
+  embeddingBaseURL?: string;
   embeddingProvider: EmbeddingProvider;
   embeddingModel: string;
   collectionMode: RagEmbeddingCollectionMode;
@@ -62,6 +65,7 @@ export interface RagEmbeddingSettingsInput {
 }
 
 export interface RagEmbeddingProviderStatus {
+  baseURL?: string;
   provider: EmbeddingProvider;
   name: string;
   isConfigured: boolean;
@@ -279,7 +283,8 @@ export async function saveRagEmbeddingSettings(input: RagEmbeddingSettingsInput)
   const collectionName = collectionMode === "auto"
     ? suggestedCollectionName
     : normalizeCollectionName(input.collectionName, previous.collectionName);
-  const settings = applyRagRuntimeSettings({
+  const connection = await prepareEmbeddingConnection(input);
+  const settings: RagEmbeddingSettings = {
     embeddingProvider,
     embeddingModel,
     collectionVersion: ragConfig.embeddingVersion,
@@ -293,7 +298,7 @@ export async function saveRagEmbeddingSettings(input: RagEmbeddingSettingsInput)
     embeddingRetryBaseMs: clampInt(input.embeddingRetryBaseMs, previous.embeddingRetryBaseMs, 100, 10000),
     embeddingConcurrency: clampInt(input.embeddingConcurrency, previous.embeddingConcurrency, 1, 16),
     suggestedCollectionName,
-  });
+  };
 
   const providerChanged = previous.embeddingProvider !== settings.embeddingProvider;
   const modelChanged = previous.embeddingModel !== settings.embeddingModel;
@@ -316,6 +321,7 @@ export async function saveRagEmbeddingSettings(input: RagEmbeddingSettingsInput)
   };
   try {
     await prisma.$transaction([
+      ...(connection ? [prisma.appSetting.upsert(connection)] : []),
       prisma.appSetting.upsert({
         where: { key: RAG_EMBEDDING_PROVIDER_KEY },
         update: { value: data.embeddingProvider },
@@ -372,6 +378,7 @@ export async function saveRagEmbeddingSettings(input: RagEmbeddingSettingsInput)
         create: { key: RAG_EMBEDDING_CONCURRENCY_KEY, value: String(data.embeddingConcurrency) },
       }),
     ]);
+    applyRagRuntimeSettings(settings);
     return {
       settings,
       collectionChanged,
@@ -380,7 +387,8 @@ export async function saveRagEmbeddingSettings(input: RagEmbeddingSettingsInput)
       shouldReindex: providerChanged || modelChanged || collectionChanged,
     };
   } catch (error) {
-    if (isMissingTableError(error)) {
+    if (!connection && isMissingTableError(error)) {
+      applyRagRuntimeSettings(settings);
       return {
         settings,
         collectionChanged,
@@ -412,20 +420,11 @@ export async function getRagEmbeddingProviders(): Promise<RagEmbeddingProviderSt
         .filter((item) => !isBuiltInProvider(item.provider))
         .map((item) => item.provider),
     ]);
+    const connections = await listEmbeddingConnections(providers);
     return providers.map((provider) => {
       const item = itemMap.get(provider);
-      const envApiKey = isBuiltInProvider(provider)
-        ? normalizeOptionalText(getProviderEnvApiKey(provider))
-        : undefined;
-      const configuredSecret = normalizeOptionalText(item?.key ?? undefined) ?? envApiKey;
-      const configuredBaseUrl = normalizeOptionalText(item?.baseURL ?? undefined);
-      const canRunWithoutApiKey = !isBuiltInProvider(provider) || !providerRequiresApiKey(provider);
-      return {
-        provider,
-        name: getProviderDisplayName(provider, item?.displayName),
-        isConfigured: Boolean(configuredSecret) || (canRunWithoutApiKey && Boolean(configuredBaseUrl || isBuiltInProvider(provider))),
-        isActive: item?.isActive ?? (Boolean(envApiKey) || canRunWithoutApiKey),
-      };
+      const { isConfigured, isActive, baseURL } = resolveEmbeddingConnection(provider, item ?? null, connections.get(provider));
+      return { provider, name: getProviderDisplayName(provider, item?.displayName), isConfigured, isActive, baseURL };
     });
   } catch (error) {
     if (isMissingTableError(error)) {

@@ -1,6 +1,7 @@
 import { createLlmLiveRetryMessage, LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import { implicatesStructuredMode, recordFailedMode, runWithInvocationChain, observeInvocationParse } from "./compatibility";
 import { ProductionBudgetExceededError } from "../modules/production/common";
+import { redactInvocationPayload } from "../platform/llm/usage";
 import { formatModelError } from "@ai-novel/shared/errors";
 import { declarePromptCacheBoundary, getPromptCacheBoundary } from "../platform/llm/cache";
 import { toJSONSchema } from "zod";
@@ -233,7 +234,7 @@ async function resolveAttemptTarget(input: {
     authMode: resolved.authMode,
     temperature: resolved.temperature,
     reasoningEnabled: input.reasoningEnabled,
-    reasoningEffort: input.reasoningEffort,
+    reasoningEffort: resolved.reasoningEffort,
     maxTokens: resolved.maxTokens,
     budgetTrace: resolved.budgetTrace,
     requestProtocol: resolved.requestProtocol,
@@ -269,7 +270,7 @@ async function invokeStructuredAttempt<T>(input: {
     maxTokens: input.target.maxTokens,
     budgetOrigin: input.target.budgetTrace,
     timeoutMs: input.baseInput.timeoutMs,
-    taskType: input.baseInput.taskType ?? "planner",
+    taskType: input.fallbackUsed ? undefined : input.baseInput.taskType ?? "planner",
     promptMeta: input.baseInput.promptMeta,
     executionMode: "structured",
     structuredStrategy: input.strategy,
@@ -729,16 +730,20 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
       throw primaryError;
     }
 
-    const fallbackTarget = await resolveAttemptTarget({
-      provider: fallbackSettings.provider,
-      model: fallbackSettings.model,
-      temperature: fallbackSettings.temperature,
-      reasoningEnabled: input.reasoningEnabled,
-      maxTokens: fallbackSettings.maxTokens ?? undefined,
-      automaticMaxTokens: input.automaticMaxTokens,
-      taskType: input.taskType ?? "planner",
-    });
+    let stage: "resolve" | "invoke" = "resolve";
     try {
+      const fallbackTarget = await resolveAttemptTarget({
+        provider: fallbackSettings.provider,
+        model: fallbackSettings.model,
+        temperature: fallbackSettings.temperature,
+        reasoningEnabled: input.reasoningEnabled,
+        maxTokens: fallbackSettings.maxTokens ?? undefined,
+        taskType: undefined,
+        requestProtocol: fallbackSettings.requestProtocol,
+        structuredStrategy: toStructuredOutputStrategy(fallbackSettings.structuredResponseFormat) ?? undefined,
+        reasoningEffort: fallbackSettings.reasoningEffort ?? undefined,
+      });
+      stage = "invoke";
       return await tryStructuredStrategiesWithTransportRetries({
         baseInput: {
           ...input,
@@ -755,9 +760,22 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
         retryCount: transportRetryCount,
       });
     } catch (fallbackError) {
-      throw fallbackError instanceof StructuredOutputError
-        ? fallbackError
-        : primaryError;
+      if (fallbackError instanceof ProductionBudgetExceededError
+        || (fallbackError instanceof Error && fallbackError.name === "BookAnalysisBudgetExceededError")) throw fallbackError;
+      const primary = summarizeStructuredOutputFailure({ error: primaryError });
+      const detail = formatModelError(fallbackError)
+        ?? (fallbackError instanceof Error ? fallbackError.message : String(fallbackError));
+      const reason = redactInvocationPayload(detail).slice(0, 500);
+      const fallback_error = { provider: fallbackSettings.provider, model: fallbackSettings.model,
+        stage, reason, primarySummary: primary.summary };
+      logStructuredInvokeEvent({ event: "fallback_error", label: input.label, taskType: input.taskType,
+        provider: fallbackSettings.provider, model: fallbackSettings.model, errorCategory: primary.category, fallbackUsed: true });
+      const message = `主模型：${primary.summary} 备用模型 ${fallbackSettings.provider}/${fallbackSettings.model}：${reason}`;
+      if (primaryError instanceof StructuredOutputError) {
+        throw new StructuredOutputError({ category: primaryError.category, message, cause: primaryError,
+          diagnostics: { ...primaryError.diagnostics, fallbackUsed: true, fallback_error } });
+      }
+      throw Object.assign(new Error(message, { cause: primaryError }), { diagnostics: { fallback_error } });
     }
   }
 }
@@ -808,7 +826,8 @@ export function summarizeStructuredOutputFailure(input: {
   return {
     category,
     failureCode: `STRUCTURED_OUTPUT_${category.toUpperCase()}`,
-    summary: (input.error instanceof StructuredOutputError
+    summary: input.error instanceof StructuredOutputError && input.error.diagnostics.fallback_error
+      ? input.error.message : (input.error instanceof StructuredOutputError
       ? describeProviderDefaultTruncation(input.error.diagnostics.response) : undefined)
       ?? emptySummary
       ?? formatModelError(input.error) ?? summaryMap[category],

@@ -9,7 +9,6 @@ import { prisma } from "../db/prisma";
 import {
   getModelRouteReasoningEffort,
   listModelRouteReasoningEfforts,
-  normalizeOptionalReasoningEffortSetting,
   saveModelRouteReasoningEffort,
 } from "../services/settings/ProviderProtocolSettingsService";
 import { PROVIDERS } from "./providers";
@@ -25,7 +24,7 @@ export type TaskType =
   | "chat"
   | "default";
 
-const TASK_TYPE_ALIASES: Partial<Record<TaskType, ModelRouteTaskType>> = {
+export const TASK_TYPE_ALIASES: Partial<Record<TaskType, ModelRouteTaskType>> = {
   outline_planning: "planner",
   chapter_drafting: "writer",
   chapter_review: "review",
@@ -154,7 +153,7 @@ const DEFAULT_ROUTES: Record<ModelRouteTaskType | "default", Omit<ResolvedModel,
   },
 };
 
-function normalizeProviderId(value: string | null | undefined): LLMProvider {
+export function normalizeProviderId(value: string | null | undefined): LLMProvider {
   if (typeof value !== "string") {
     return "deepseek";
   }
@@ -246,8 +245,9 @@ function applyOverrides(
   };
 }
 
-function normalizeTaskType(taskType: TaskType): ModelRouteTaskType | "default" {
-  const aliased = TASK_TYPE_ALIASES[taskType];
+export function normalizeTaskType(taskType: string): ModelRouteTaskType | "default" {
+  const aliased = Object.prototype.hasOwnProperty.call(TASK_TYPE_ALIASES, taskType)
+    ? TASK_TYPE_ALIASES[taskType as TaskType] : undefined;
   if (aliased) {
     return aliased;
   }
@@ -372,41 +372,41 @@ export async function upsertModelRouteConfig(
     structuredResponseFormat?: string | null;
     reasoningEffort?: ReasoningEffort | null;
   },
+  options: { initializeOnly?: boolean } = {},
 ): Promise<void> {
-  const normalizedTaskType = normalizeTaskType(taskType as TaskType);
-  const provider = normalizeProviderId(data.provider);
-  const normalizedMaxTokens = normalizeMaxTokens(data.maxTokens ?? undefined) ?? null;
-  const {
-    requestProtocol,
-    structuredResponseFormat,
-  } = normalizeRoutePreferences({
-    requestProtocol: data.requestProtocol,
-    structuredResponseFormat: data.structuredResponseFormat,
+  return upsertModelRouteConfigs([{ taskType, data }], options);
+}
+
+export type ModelRouteConfigInput = Parameters<typeof upsertModelRouteConfig>[1];
+
+export async function upsertModelRouteConfigs(
+  routes: Array<{ taskType: string; data: ModelRouteConfigInput }>,
+  options: { initializeOnly?: boolean } = {},
+): Promise<void> {
+  const normalized = routes.map(({ taskType, data }) => {
+    const task = normalizeTaskType(taskType);
+    if (task === "default") {
+      throw new Error(`INVALID_TASK_TYPE: ${taskType}`);
+    }
+    return { taskType: task, data };
   });
-  await prisma.modelRouteConfig.upsert({
-    where: { taskType: normalizedTaskType },
-    create: {
-      taskType: normalizedTaskType,
-      provider,
-      model: data.model,
-      temperature: data.temperature ?? 0.7,
-      maxTokens: normalizedMaxTokens,
-      requestProtocol,
-      structuredResponseFormat,
-    },
-    update: {
-      provider,
-      model: data.model,
-      temperature: data.temperature ?? 0.7,
-      maxTokens: normalizedMaxTokens,
-      requestProtocol,
-      structuredResponseFormat,
-    },
+  await prisma.$transaction(async (tx) => {
+    for (const { taskType, data } of normalized) {
+      const values = {
+        provider: normalizeProviderId(data.provider),
+        model: data.model,
+        temperature: data.temperature ?? 0.7,
+        maxTokens: normalizeMaxTokens(data.maxTokens ?? undefined) ?? null,
+        ...normalizeRoutePreferences(data),
+      };
+      await tx.modelRouteConfig.upsert({
+        where: { taskType },
+        create: { taskType, ...values },
+        update: options.initializeOnly ? {} : values,
+      });
+      if (!options.initializeOnly && data.reasoningEffort !== undefined) {
+        await saveModelRouteReasoningEffort(taskType, data.reasoningEffort, tx);
+      }
+    }
   });
-  if (data.reasoningEffort !== undefined) {
-    await saveModelRouteReasoningEffort(
-      normalizedTaskType,
-      normalizeOptionalReasoningEffortSetting(data.reasoningEffort),
-    );
-  }
 }

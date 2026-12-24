@@ -117,3 +117,11 @@ Anthropic Messages 必须提供 `max_tokens`。连接与兼容性探针继续使
 
 - [模块边界与文档治理](./module-boundaries.md)
 - [项目协作规则](../../../AGENTS.md)
+
+## 厂商生命周期与配置所有权
+
+- 向量服务由 `RagEmbeddingConnection` 解析 `rag.embeddingConnection.v1.<provider>`，独立保存地址和可选密钥。没有单独连接时只读使用启用的厂商或环境配置；更换来源时不沿用旧密钥。模型发现绕过创作目录缓存，知识库保存不得写创作厂商或刷新其缓存。
+- 新建自定义厂商统一使用 `ensureUniqueCustomProviderId` 和创建操作。快速设置只初始化缺失的选择与任务路由；显式选择已存在的 ID 才能更新自定义厂商。
+- 删除与停用共用 `assertProviderUnused`。已保存的备用目标即使暂停也必须先切换，避免重新启用时悬空。未保存且未启用的内置默认值不是引用。删除时一并清理该 ID 的独立向量连接、停用的检索选择、兼容性和探测状态。
+- 保存连接由 `classifyProviderChange` 决定是否刷新；局部更新保留启用状态。远端失败通过 `warnings` 返回，主消息描述本地写入结果。
+- 探测和失败学习只更新观测层。`PUT /api/settings/model-compat/:provider` 的 `override: null` 清除当前模型对应主机和无主机的手动覆盖，保留其他主机的专属配置，重新读取探测结果或内置值。

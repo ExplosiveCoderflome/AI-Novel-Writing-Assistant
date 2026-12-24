@@ -110,6 +110,7 @@ export default {
   "preferredOutputMode": "Preferred output mode",
   "reasoningControlParameter": "Reasoning control parameter",
   "unspecified": "Unspecified",
+  "restoreDetectedCapabilities": "Clear manual settings and use detected capabilities or defaults",
   "saveCapabilityOverrides": "Save capability overrides",
   "capabilityOverridesTakePrecedenceOverProbeResultsUseThem": "Capability overrides take precedence over probe results. Use them when the provider documents the required parameters.",
   "unableToLoadCompatibilityInformation": "Unable to load compatibility information.",

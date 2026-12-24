@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { kernelModelWindowsSchema, createKernelModelWindowReader } from "../prompts/modelWindows";
 import { MissingTaskOutputBudgetError } from "../../../../platform/llm/execution";
+import { REASONING_EFFORTS } from "@ai-novel/shared/types/llm";
+import { MODEL_ROUTE_REQUEST_PROTOCOLS, MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS } from "@ai-novel/shared/types/novel";
 
 export const KERNEL_MODEL_TASKS = ["planner","writer","review","repair","fact_extraction","summary"] as const;
 const text = z.string().trim().min(1);
@@ -8,7 +10,10 @@ export const kernelModelPolicySchema = z.object({version:z.literal(1),provider:t
   structuredThinking:z.literal("default_off").optional(),
   windows:kernelModelWindowsSchema,
   fallback:z.object({enabled:z.boolean(),provider:text,model:text,temperature:z.number().min(0).max(2),
-    maxTokens:z.number().int().positive().nullable(),retryCount:z.number().int().min(0).max(3)}).strict(),
+    maxTokens:z.number().int().positive().nullable(),retryCount:z.number().int().min(0).max(3),
+    requestProtocol:z.enum(MODEL_ROUTE_REQUEST_PROTOCOLS).optional(),
+    structuredResponseFormat:z.enum(MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS).optional(),
+    reasoningEffort:z.enum(REASONING_EFFORTS).nullable().optional()}).strict(),
   targets:z.array(z.object({provider:text,model:text,taskType:z.enum(KERNEL_MODEL_TASKS),configurationHash:z.string().regex(/^[a-f0-9]{64}$/),
     maxTokens:z.number().int().positive().optional()}).strict()),
 }).strict();
