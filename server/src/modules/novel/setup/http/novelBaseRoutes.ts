@@ -23,6 +23,7 @@ import { resolveCurrentDirectorTask } from "../../../../services/novel/director/
 import { readNovelBookDirector, readNovelHomeOverview } from "../../../../services/novel/catalog";
 import { projectBookCompletion, readBookCompletionActivity } from "../../../../services/novel/production/completion";
 import { readActiveManuscriptChapters } from "../../manuscript/application/ManuscriptIsolation";
+import { supportsWritingPlatformForm, WRITING_PLATFORM_VALUES } from "../../writing-platform";
 
 const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -83,6 +84,11 @@ const createNovelSchema = z.object({
   worldId: z.string().trim().optional(),
   writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   writingMode: z.enum(["original", "continuation"]).optional(),
+  writingPlatformPreference: z.enum(["ai_recommend", ...WRITING_PLATFORM_VALUES]).optional(),
+  provider: llmProviderSchema.optional(),
+  model: z.string().trim().optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  entrypoint: z.string().trim().optional(),
   sourceNovelId: z.string().trim().optional(),
   sourceKnowledgeDocumentId: z.string().trim().optional(),
   continuationBookAnalysisId: z.string().trim().optional(),
@@ -229,16 +235,23 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
 
   router.post("/", validate({ body: createNovelSchema }), async (req, res, next) => {
     try {
-      const {manualWorkflowTaskId, powerSystemPreference, ...createInput} = createNovelSchema.parse(req.body);
+      const {manualWorkflowTaskId, powerSystemPreference, writingPlatformPreference, provider, model, temperature, entrypoint, ...createInput} = createNovelSchema.parse(req.body);
       const directorVersion = createInput.narrativeForm === "short_story" ? undefined
         : createInput.directorVersion ?? (directorV2Available() ? "v2" : "v1");
       if (directorVersion === "v2" && !directorV2Available()) throw new AppError("导演 V2 未启用，请选择导演 V1。", 409, { uiMessage: { key: "serviceErrors:directorV2IsDisabledSelectDirectorV1" } });
       const resolveInput = async () => {
+        const platform = writingPlatformPreference && writingPlatformPreference !== "ai_recommend" ? writingPlatformPreference : null;
+        if (platform && !supportsWritingPlatformForm(platform, createInput.narrativeForm ?? "long_novel")) {
+          throw new AppError("所选平台不支持当前作品规模。", 400, { uiMessage: { key: "serviceErrors:theSelectedPlatformDoesntSupportThisLength" } });
+        }
         const foundation = await novelCreateResourceRecommendationService.resolveRequired({
           ...createInput,
-          powerSystemPreference,
+          powerSystemPreference, provider, model: model || undefined, temperature,
+          taskId: manualWorkflowTaskId,
+          stage: "novel_create_resource_resolve",
+          entrypoint: entrypoint || "novel_create",
         });
-        return {...createInput, directorVersion, genreId: foundation.genreId,
+        return {...createInput, directorVersion, writingPlatformPreference, genreId: foundation.genreId,
           primaryStoryModeId: foundation.primaryStoryModeId, secondaryStoryModeId: foundation.secondaryStoryModeId};
       };
       const created = manualWorkflowTaskId

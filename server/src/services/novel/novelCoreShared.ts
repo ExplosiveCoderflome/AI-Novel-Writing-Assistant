@@ -6,6 +6,7 @@ import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { QualityScore, ReviewIssue } from "@ai-novel/shared/types/novel";
 import { parseCommercialTagsJson } from "@ai-novel/shared/types/novelFraming";
 import { normalizeStoryModeOutput } from "../storyMode/storyModeProfile";
+import type { WritingPlatformPreference } from "@ai-novel/shared/types/writingPlatform";
 import type { PipelineDirectorSnapshot } from "./production/directorBridge";
 
 export interface PaginationInput {
@@ -22,6 +23,7 @@ export interface CreateNovelInput {
   /** Internal stable creation identity; HTTP creation schemas do not accept this field. */
   id?: string;
   openingIssuePolicy?: DirectorIssuePolicy;
+  writingPlatformPreference?: WritingPlatformPreference;
   writingLanguage?: WritingLanguage;
   directorVersion?: "v1" | "v2";
   title: string;

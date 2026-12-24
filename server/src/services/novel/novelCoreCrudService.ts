@@ -24,6 +24,7 @@ import { novelEventBus } from "../../events/publisher";
 import { readActiveManuscriptChapters } from "../../modules/novel/manuscript/application/ManuscriptIsolation";
 import { getNovelChapterById, getNovelChapterCatalog } from "./novelChapterReadService";
 import * as novelDeletion from "./lifecycle";
+import { supportsWritingPlatformForm, writingPlatformProfileService } from "../../modules/novel/writing-platform";
 
 export class NovelCoreCrudService {
   private readonly novelContinuationService = new NovelContinuationService();
@@ -55,6 +56,13 @@ export class NovelCoreCrudService {
   }
 
   async createNovel(input: CreateNovelInput, tx?: Prisma.TransactionClient) {
+    const narrativeForm = input.narrativeForm ?? "long_novel";
+    const platform = input.writingPlatformPreference && input.writingPlatformPreference !== "ai_recommend"
+      ? input.writingPlatformPreference : null;
+    if (platform && !supportsWritingPlatformForm(platform, narrativeForm)) {
+      throw new AppError("所选平台不支持当前作品规模。", 400, { uiMessage: { key: "serviceErrors:theSelectedPlatformDoesntSupportThisLength" } });
+    }
+    const platformSnapshot = platform ? await writingPlatformProfileService.snapshot(platform, narrativeForm) : null;
     const writingMode = input.writingMode ?? "original";
     const sourceNovelId = input.sourceNovelId ?? null;
     const sourceKnowledgeDocumentId = input.sourceKnowledgeDocumentId ?? null;
@@ -100,7 +108,12 @@ export class NovelCoreCrudService {
         projectMode: input.projectMode,
         creationExperience: input.creationExperience ?? "professional",
         writingLanguage: input.writingLanguage,
-        narrativeForm: input.narrativeForm ?? "long_novel",
+        narrativeForm,
+        ...(platformSnapshot ? {
+          writingPlatform: platformSnapshot.platform,
+          writingPlatformProfileVersion: platformSnapshot.profileVersion,
+          writingPlatformSnapshotJson: JSON.stringify(platformSnapshot),
+        } : {}),
         targetWordCount: input.targetWordCount,
         derivedFromNovelId: input.derivedFromNovelId,
         narrativePov: input.narrativePov,

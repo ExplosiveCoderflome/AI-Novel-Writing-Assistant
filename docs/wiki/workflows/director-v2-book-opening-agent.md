@@ -53,3 +53,11 @@
 - 前端页面：`client/src/pages/directorNext/openingAgent/`（`BookOpeningAgentPage.tsx`、`BookOpeningBriefPanel.tsx`、`BookOpeningTrialDialog.tsx`）
 - 入口链接：`client/src/pages/novels/autoDirector/StageIdea.tsx`、`client/src/pages/home/components/HomeNextActionPanel.tsx`
 - 单元测试：`server/tests/directorNext/bookOpeningAgent.test.js`、`server/tests/directorNext/bookOpeningTrialSceneSqlite.test.js`、`client/tests/bookOpeningTrialScene.test.js`
+
+## 手动创建与续写交接的维护边界
+
+- 手动创建与导演开书共享小说创建白名单。具体目标平台的兼容校验和画像快照在写入小说前完成，平台、画像版本和快照随小说原子保存。画像读取失败时保留草稿并返回失败，不留下缺失平台的已建作品。已关联作品的手动任务重放只返回原作品，不再更换平台或重新推荐资源。
+- 目标平台切换守卫只豁免手动创建的待确认状态。所有通道的排队和运行状态、其他通道的待确认状态仍阻止切换。不要通过修改手动任务终态绕过守卫。
+- 创建请求中的厂商、模型、温度和入口只用于资源推荐与用量归因，不属于小说持久化字段。旧调用方未指定模型时继续使用现有 planner 路由，温度继续遵守推荐服务的上限。
+- 续写规划从保存的来源构建有界事实摘要。宏观规划和字段重生成必须实际读取来源，世界、角色与卷规划还需检查已有宏观规划、书级合同和阶段上下文，不能只靠简介或格式化函数测试证明承接。原创且未绑定参考的全自动写作路径不新增续写内容。
+- 可预期的创建资源与续写来源校验使用明确的 AppError 状态和逐项中英文提示。通用描述不能覆盖具体失败原因，未知错误和上游模型错误仍沿用全局错误处理。

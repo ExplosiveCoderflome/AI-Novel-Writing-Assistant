@@ -24,6 +24,7 @@ const integrationTests = new Set([
   "bookAnalysisChapterAndAppearanceSqlite.test.js",
   "bookProgressSqlite.test.js",
   "manualOpeningRetrySqlite.test.js",
+  "manualCreateReviewSqlite.test.js",
   "creativeRequirementsSqlite.test.js",
   "novelWritingLanguageHttpSqlite.test.js",
   "novelWritingLanguageBookPrompts.test.js",
