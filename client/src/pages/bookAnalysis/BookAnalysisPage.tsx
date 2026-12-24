@@ -152,6 +152,10 @@ export default function BookAnalysisPage() {
       focusResults();
       return;
     }
+    if (nextAction.action === "resume_recovery" && workspace.selectedAnalysis) {
+      workspace.resumePendingAnalysis(workspace.selectedAnalysis.id);
+      return;
+    }
     if (nextAction.action === "resume_budget") {
       setBudgetDialogMode("resume");
       return;
@@ -245,7 +249,7 @@ export default function BookAnalysisPage() {
               type="button"
               size="sm"
               onClick={handlePrimaryAction}
-              disabled={workspace.pending.rebuild || workspace.pending.copy || workspace.pending.resumeWithBudget}
+              disabled={workspace.pending.rebuild || workspace.pending.resume || workspace.pending.copy || workspace.pending.resumeWithBudget}
             >
               {nextAction.actionLabel}
             </Button>
@@ -288,6 +292,7 @@ export default function BookAnalysisPage() {
                 pending={{
                   copy: workspace.pending.copy,
                   rebuild: workspace.pending.rebuild,
+                  resume: workspace.pending.resume,
                   archive: workspace.pending.archive,
                   publish: workspace.pending.publish,
                   createStyleProfile: workspace.pending.createStyleProfile,
@@ -296,6 +301,7 @@ export default function BookAnalysisPage() {
                 }}
                 onCopy={() => void workspace.copySelectedAnalysis()}
                 onRebuild={workspace.rebuildAnalysis}
+                onResume={workspace.resumePendingAnalysis}
                 onArchive={workspace.archiveAnalysis}
                 onPublish={() => void workspace.publishSelectedAnalysis()}
                 onCreateStyleProfile={() => void workspace.createStyleProfileFromAnalysis()}

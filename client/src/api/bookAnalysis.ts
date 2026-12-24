@@ -68,6 +68,11 @@ export async function rebuildBookAnalysis(id: string, regenerateCompleted?: bool
   return data;
 }
 
+export async function resumeBookAnalysis(id: string) {
+  const { data } = await apiClient.post<ApiResponse<BookAnalysisDetail>>(`/book-analysis/${id}/resume`, {});
+  return data;
+}
+
 export async function updateBookAnalysisBudget(id: string, payload: BookAnalysisBudgetUpdateInput) {
   const { data } = await apiClient.patch<ApiResponse<BookAnalysisDetail>>(`/book-analysis/${id}/budget`, payload);
   return data;

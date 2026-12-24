@@ -183,7 +183,8 @@ test("BookAnalysisCommandService.supplementSections unfreezes only requested mis
   assert.deepEqual(sectionUpdates[0].where.sectionKey.in, ["market_highlights"]);
   assert.ok(Array.isArray(sectionUpdates[0].where.OR), "section reset preserves frozen readable guard");
   assert.deepEqual(sectionUpdates[0].data, { frozen: false, status: "idle" });
-  assert.deepEqual(enqueued, [{ analysisId: "analysis-1", kind: "full" }]);
+  assert.ok(analysisUpdates[0].data.lastRunAt instanceof Date);
+  assert.deepEqual(enqueued, [{ analysisId: "analysis-1", kind: "full", queuedRunAt: analysisUpdates[0].data.lastRunAt }]);
 });
 
 test("CreativeCarryoverContractService returns missingSectionKeys, coverageWarning, and merges overview sourceProperNouns", async (t) => {

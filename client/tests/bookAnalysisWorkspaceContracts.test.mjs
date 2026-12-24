@@ -151,3 +151,17 @@ test("book analysis sidebar hidden action overlay disables pointer events until 
   const sidebar = read("src/pages/bookAnalysis/components/BookAnalysisSidebar.tsx");
   assert.match(sidebar, /pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100/);
 });
+
+test("book analysis exposes manual recovery resume entry and blocks section regeneration while busy", () => {
+  const page = read("src/pages/bookAnalysis/BookAnalysisPage.tsx");
+  const toolbar = read("src/pages/bookAnalysis/components/BookAnalysisWorkspaceToolbar.tsx");
+  const detail = read("src/pages/bookAnalysis/components/BookAnalysisDetailPanel.tsx");
+  const card = read("src/pages/bookAnalysis/components/BookAnalysisSectionCard.tsx");
+
+  assert.match(page, /nextAction\.action === "resume_recovery"/);
+  assert.match(page, /workspace\.resumePendingAnalysis/);
+  assert.match(toolbar, /manualRecoveryAvailable/);
+  assert.match(toolbar, /resumePausedAnalysis/);
+  assert.match(detail, /isAnalysisBusy=\{selectedAnalysis\.status === "queued" \|\| selectedAnalysis\.status === "running"\}/);
+  assert.match(card, /!isAnalysisBusy/);
+});

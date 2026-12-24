@@ -21,6 +21,7 @@ function formatTokenCount(value: number | null | undefined): string {
 interface ToolbarPendingState {
   copy: boolean;
   rebuild: boolean;
+  resume: boolean;
   archive: boolean;
   publish: boolean;
   createStyleProfile: boolean;
@@ -36,6 +37,7 @@ interface BookAnalysisWorkspaceToolbarProps {
   pending: ToolbarPendingState;
   onCopy: () => void;
   onRebuild: (analysisId: string, regenerateCompleted?: boolean) => void;
+  onResume: (analysisId: string) => void;
   onArchive: (analysisId: string) => void;
   onPublish: () => void;
   onCreateStyleProfile: () => void;
@@ -56,6 +58,7 @@ export default function BookAnalysisWorkspaceToolbar(props: BookAnalysisWorkspac
     pending,
     onCopy,
     onRebuild,
+    onResume,
     onArchive,
     onPublish,
     onCreateStyleProfile,
@@ -69,6 +72,8 @@ export default function BookAnalysisWorkspaceToolbar(props: BookAnalysisWorkspac
   const budgetTokens = selectedAnalysis.budgetTokens ?? null;
   const usedTokens = selectedAnalysis.usedTokens ?? 0;
   const budgetExceeded = isBookAnalysisBudgetExceeded(selectedAnalysis.lastError);
+  const manualRecoveryAvailable = Boolean(selectedAnalysis.pendingManualRecovery)
+    && (selectedAnalysis.status === "queued" || selectedAnalysis.status === "running");
   const budgetResumeAvailable =
     budgetExceeded && (selectedAnalysis.status === "failed" || selectedAnalysis.status === "cancelled");
   const canAdjustBudget = selectedAnalysis.status !== "archived";
@@ -81,8 +86,18 @@ export default function BookAnalysisWorkspaceToolbar(props: BookAnalysisWorkspac
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-semibold tracking-normal text-foreground">{uiI18n.t("resultTools", {ns: "bookAnalysis"})}</h2>
             <Badge variant="secondary" className="border-0 bg-muted/70 font-normal">
-              <span className={`mr-1.5 h-1.5 w-1.5 rounded-full ${selectedAnalysis.status === "succeeded" ? "bg-success" : "bg-muted-foreground/50"}`} />
-              {formatStatus(selectedAnalysis.status)}
+              <span
+                className={`mr-1.5 h-1.5 w-1.5 rounded-full ${
+                  manualRecoveryAvailable
+                    ? "bg-warning"
+                    : selectedAnalysis.status === "succeeded"
+                      ? "bg-success"
+                      : "bg-muted-foreground/50"
+                }`}
+              />
+              {manualRecoveryAvailable
+                ? uiI18n.t("statusPendingRecovery", { ns: "bookAnalysis" })
+                : formatStatus(selectedAnalysis.status)}
             </Badge>
             {selectedAnalysis.publishedDocumentId ? <Badge variant="secondary" className="border-0 font-normal">{uiI18n.t("published", {ns: "bookAnalysis"})}</Badge> : null}
             <Badge variant={budgetExceeded ? "destructive" : "secondary"} className="border-0 font-normal"><UiText namespace="bookAnalysis" messageKey="toolbarBudgetUsageSummary" values={{value1: (budgetTokens
@@ -100,6 +115,19 @@ export default function BookAnalysisWorkspaceToolbar(props: BookAnalysisWorkspac
           >
             <WandSparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
             {uiI18n.t("writeFollowingThisBook", {ns: "bookAnalysis"})}</Button>
+          {manualRecoveryAvailable ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => onResume(selectedAnalysis.id)}
+              disabled={pending.resume || selectedAnalysis.status === "archived"}
+            >
+              {pending.resume
+                ? uiI18n.t("submitting", { ns: "bookAnalysis" })
+                : uiI18n.t("resumePausedAnalysis", { ns: "bookAnalysis" })}
+            </Button>
+          ) : null}
           {budgetResumeAvailable ? (
             <Button
               size="sm"

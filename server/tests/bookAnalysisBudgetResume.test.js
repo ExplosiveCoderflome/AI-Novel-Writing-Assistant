@@ -241,7 +241,9 @@ test("BookAnalysisCommandService resumeWithBudget updates budget and preserves u
     assert.equal(detail.budgetTokens, 8000);
     assert.equal(detail.usedTokens, 3000);
     assert.equal(detail.lastError, null);
-    assert.deepEqual(updateCalls[0], {
+    assert.ok(updateCalls[0].lastRunAt instanceof Date);
+    const { lastRunAt: queuedRunAt, ...restUpdate } = updateCalls[0];
+    assert.deepEqual(restUpdate, {
       status: "queued",
       pendingManualRecovery: false,
       progress: 0,
@@ -259,7 +261,7 @@ test("BookAnalysisCommandService resumeWithBudget updates budget and preserves u
       frozen: false,
       OR: [{ status: { not: "succeeded" } }, { id: { in: [] } }],
     });
-    assert.deepEqual(enqueuedTask, { analysisId: "analysis-1", kind: "full" });
+    assert.deepEqual(enqueuedTask, { analysisId: "analysis-1", kind: "full", queuedRunAt });
   } finally {
     prisma.bookAnalysis.findUnique = original.findUnique;
     prisma.$transaction = original.transaction;
