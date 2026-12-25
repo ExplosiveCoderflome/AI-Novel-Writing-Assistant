@@ -5,6 +5,8 @@ import zhReaderStudio from "../src/i18n/locales/zh-CN/features/directorNext/read
 import enReaderStudio from "../src/i18n/locales/en/features/directorNext/readerStudio.ts";
 import zhModelManagement from "../src/i18n/locales/zh-CN/features/settingsPages/modelManagement.ts";
 import enModelManagement from "../src/i18n/locales/en/features/settingsPages/modelManagement.ts";
+import zhBookOverview from "../src/i18n/locales/zh-CN/features/directorNext/bookOverview.ts";
+import enBookOverview from "../src/i18n/locales/en/features/directorNext/bookOverview.ts";
 
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
 
@@ -92,4 +94,22 @@ test("F5 ModelRoutePreflightBadge and settings API wire preflight check with 1:1
   assert.match(preflightBadgeSrc, /preflightModelRoute/);
   assert.match(preflightBadgeSrc, /modelManagement\.routePreflight\.summaryLine/);
   assert.match(modelRoutesPageSrc, /ModelRoutePreflightBadge/);
+});
+
+test("R3 BeginnerAuthorFocusStrip and #646 ApprovalPreference scope notice are wired cleanly with 1:1 i18n", () => {
+  const zhFocusKeys = collectLeafKeys(zhBookOverview.focusStrip);
+  const enFocusKeys = collectLeafKeys(enBookOverview.focusStrip);
+  assert.deepEqual(zhFocusKeys, enFocusKeys, "zh-CN and en bookOverview.focusStrip keys must match 1:1");
+  assert.ok(zhFocusKeys.length >= 10);
+
+  const overviewSrc = read("../src/pages/directorNext/workspace/assets/BookOverviewDetail.tsx");
+  const focusStripSrc = read("../src/pages/directorNext/workspace/assets/BeginnerAuthorFocusStrip.tsx");
+  const approvalCardSrc = read("../src/pages/settings/AutoDirectorApprovalPreferenceCard.tsx");
+
+  assert.match(overviewSrc, /BeginnerAuthorFocusStrip/);
+  assert.match(focusStripSrc, /kind: "production_flow"/);
+  assert.match(focusStripSrc, /kind: "reader_studio"/);
+  assert.match(focusStripSrc, /onHandoffToBookEdit/);
+  assert.match(approvalCardSrc, /approvalPreferencesScopeNote/);
+  assert.doesNotMatch(approvalCardSrc, /"收起审批授权偏好"/);
 });

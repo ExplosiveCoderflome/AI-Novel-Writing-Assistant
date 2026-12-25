@@ -1,6 +1,9 @@
 export default {
   "approvalPreferences": "Approval preferences",
   "theAiDirectorUsesTheseDefaultPermissionsWhenRunning": "The AI Director uses these default permissions when running an authorized range. Approval steps outside your permissions still wait for confirmation.",
+  "approvalPreferencesScopeNote": "Scope: applies only to authorized batch ranges in Auto Director. Default book-opening confirmations, quality-first manual pauses, and locked-chapter safeguards still pause for your confirmation.",
+  "collapseApprovalPreferences": "Collapse approval preferences",
+  "expandApprovalPreferences": "Expand approval preferences",
   "currentDefault": "Current default: {{value1}}",
   "savingEllipsis": "Saving...",
   "saveApprovalPreferences": "Save approval preferences",
