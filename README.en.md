@@ -47,29 +47,28 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 ## What's new
 
-### 2026-12-24 · v0.9.9
+### 2026-12-25 · v0.9.10
 
-This release improves recovery after interrupted analysis and short story generation, protects manual edits and makes usage easier to check.
+This release resolves 32 issues across model routing and fallback consistency, legacy production resume compatibility, AI Live usage and reconnect handling, manual creation and Auto-Director opening handoff, and continuation planning section fidelity.
 
 #### Fixes
 
-- Resume book analysis after a timeout or restart without repeating completed or frozen sections. Retrying one section no longer marks the whole analysis complete. Late results cannot overwrite progress after archiving or stopping.
-- Concurrent analysis tasks reserve their own budgets. Usage reported by the model includes retries, repairs and work done before cancellation. New requests stop when the budget runs out, though the last call may exceed the balance.
-- Stop appearance scans manually or restart interrupted scans without losing saved snapshots. Closing the page stops further calls for temporary requests such as chapter and character analysis.
-- Chapter splitting uses your planning model. If a document is too long or the model is unavailable, the app explains when it uses the full text and preserves existing chapters and edits. Books without linked documents use only public sources and their own world’s materials.
-- Retry interrupted short story confirmations without creating duplicate books. Generation resumes unfinished passages after restart and preserves manual saves. If a full review exceeds the context limit, adjust the model settings and resume.
-- English short stories use word counts throughout. Compare the title, synopsis, selling point and target length before applying revisions. Plot summaries reflect edits, and completed jobs no longer appear to requeue.
-- Market Radar saves briefs before suggesting resources. Retry recommendations independently, force a fresh scan, see which stage and platform failed, and trace usage to each scan.
-- Confirm a long-form direction in the studio to open Director. If the handoff stops, confirming again opens the same book.
+- Model routes now apply protocol, reasoning effort, and output caps strictly to matching provider/model identities, including during chapter continuation. Structured fallback models persist independent protocol, format, and reasoning effort settings, support clearing output caps back to default, and preserve cancellation errors instead of wrapping them as primary failures. Route lookup database errors now surface clearly instead of silently falling back to defaults.
+- Existing novels started before this upgrade resume production cleanly without false snapshot conflicts from new fallback fields, and compatible providers with provider-level reasoning effort no longer trigger configuration drift during structured review and repair.
+- Custom provider authentication stays consistent across model discovery, connectivity checks, generation, and image generation. Knowledge-base embedding credentials and URLs save independently without overwriting writing providers, and quick setup avoids overwriting existing custom providers while syncing probed protocols immediately.
+- Removing or disabling a provider checks all active references including structured fallback. Local provider updates and removals no longer block on model list refreshes, refresh errors surface separately, and manual capability overrides can be restored to auto-detected profiles.
+- AI Live displays the actual resolved provider, model, rendered prompt, and thinking toggle, aggregates usage across structured generation and JSON repair, isolates empty-stream fallbacks and semantic retries into separate cards without double-counting, removes expired active sessions after reconnect, and avoids duplicate cache metrics.
+- Manual creation and Director V2 original/continuation openings persist target platform selections (including AI recommendations and continuation retries), stop creating orphan books when opening is cancelled, and allow platform updates while manual creation confirmation is pending.
+- Auto-Director confirmation retains adopted reference/continuation carryover contracts and book-level issue policies, and clearing a reference book in the form cleanly removes previous sources and carryover contracts instead of reviving them.
+- Resource recommendations during manual creation follow the selected model. Continuation sources and author-selected analysis sections (including style and technique) flow strictly into Director V2 macro, world, character, and volume planning without silently falling back to raw text on database errors, while AI freedom and project mode enter planning context and source errors display actionable bilingual guidance.
 
 #### Acknowledgments
 
-- Special thanks to @juhuakaipingagier for 24 reports that informed this release, covering short story recovery and revisions (#529–#536), Market Radar (#543–#546, #551), analysis budgets and recovery, appearance scans and chapter splitting (#567–#573, #575–#577, #579). Your before-and-after observations on interruptions, retries and manual saves helped us reproduce failures and verify the fixes.
-- Thanks to @ducnt3 for proposing model selection, cancellation and failure logging fixes for chapter splitting and contributing regression tests in PR #581. The related fixes shipped through #596.
+- Sincere thanks to @juhuakaipingagier for your continued testing and feedback—submitting 32 more issue reports (#597–#604, #608–#617, #622–#626, #632–#637, #643–#645) that helped us pinpoint and fix the model routing, provider configuration, AI Live, and book-opening issues in this release.
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
-Check GitHub Releases for **v0.9.9** availability on each platform. `v0.9.8`, `v0.9.7`, `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
+Check GitHub Releases for **v0.9.10** availability on each platform. `v0.9.9`, `v0.9.8`, `v0.9.7`, `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
 
 ## Sponsors and support
 
