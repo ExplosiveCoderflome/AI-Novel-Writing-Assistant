@@ -3,6 +3,10 @@ import fs from "node:fs";
 import test from "node:test";
 import zhReaderStudio from "../src/i18n/locales/zh-CN/features/directorNext/readerStudio.ts";
 import enReaderStudio from "../src/i18n/locales/en/features/directorNext/readerStudio.ts";
+import zhModelManagement from "../src/i18n/locales/zh-CN/features/settingsPages/modelManagement.ts";
+import enModelManagement from "../src/i18n/locales/en/features/settingsPages/modelManagement.ts";
+import zhBookOverview from "../src/i18n/locales/zh-CN/features/directorNext/bookOverview.ts";
+import enBookOverview from "../src/i18n/locales/en/features/directorNext/bookOverview.ts";
 
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
 
@@ -57,6 +61,55 @@ test("NovelWorkspace mounts reader_studio lazily with zero nested card bloat and
   assert.match(readerSrc, /onHandoffToBookEdit/);
   assert.match(secondDraftSrc, /applyNovelSecondDraftProposals/);
   assert.match(secondDraftSrc, /undoNovelSecondDraftReceipt/);
+  assert.match(secondDraftSrc, /SafeChapterRewriteBox/);
   assert.match(prefsSrc, /confirmNovelAuthorPreference/);
   assert.match(prefsSrc, /revokeNovelAuthorPreference/);
+
+  // D5 Story Branching & D7 Safe Whole-Chapter Rewrite UI wiring
+  const safeRewriteSrc = read("../src/pages/directorNext/workspace/studio/SafeChapterRewriteBox.tsx");
+  const branchingSrc = read("../src/pages/directorNext/workspace/studio/StoryBranchingSection.tsx");
+  assert.match(viewSrc, /StoryBranchingSection/);
+  assert.match(viewSrc, /activeTab === "branching"/);
+  assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/branching\/explore/);
+  assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/branching\/preview-merge/);
+  assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/branching\/merge/);
+  assert.match(safeRewriteSrc, /previewSafeWholeChapterRewrite/);
+  assert.match(safeRewriteSrc, /undoNovelSecondDraftReceipt/);
+  assert.match(branchingSrc, /exploreNovelStoryBranches/);
+  assert.match(branchingSrc, /previewNovelStoryBranchMerge/);
+  assert.match(branchingSrc, /mergeNovelStoryBranchScene/);
+});
+
+test("F5 ModelRoutePreflightBadge and settings API wire preflight check with 1:1 zh/en i18n", () => {
+  const zhPreflightKeys = collectLeafKeys(zhModelManagement.routePreflight);
+  const enPreflightKeys = collectLeafKeys(enModelManagement.routePreflight);
+  assert.deepEqual(zhPreflightKeys, enPreflightKeys, "zh-CN and en routePreflight keys must match 1:1");
+  assert.ok(zhPreflightKeys.length >= 15);
+
+  const settingsApiSrc = read("../src/api/settings.ts");
+  const preflightBadgeSrc = read("../src/pages/settings/models/routes/ModelRoutePreflightBadge.tsx");
+  const modelRoutesPageSrc = read("../src/pages/settings/ModelRoutesPage.tsx");
+
+  assert.match(settingsApiSrc, /\/llm\/model-routes\/preflight/);
+  assert.match(preflightBadgeSrc, /preflightModelRoute/);
+  assert.match(preflightBadgeSrc, /modelManagement\.routePreflight\.summaryLine/);
+  assert.match(modelRoutesPageSrc, /ModelRoutePreflightBadge/);
+});
+
+test("R3 BeginnerAuthorFocusStrip and #646 ApprovalPreference scope notice are wired cleanly with 1:1 i18n", () => {
+  const zhFocusKeys = collectLeafKeys(zhBookOverview.focusStrip);
+  const enFocusKeys = collectLeafKeys(enBookOverview.focusStrip);
+  assert.deepEqual(zhFocusKeys, enFocusKeys, "zh-CN and en bookOverview.focusStrip keys must match 1:1");
+  assert.ok(zhFocusKeys.length >= 10);
+
+  const overviewSrc = read("../src/pages/directorNext/workspace/assets/BookOverviewDetail.tsx");
+  const focusStripSrc = read("../src/pages/directorNext/workspace/assets/BeginnerAuthorFocusStrip.tsx");
+  const approvalCardSrc = read("../src/pages/settings/AutoDirectorApprovalPreferenceCard.tsx");
+
+  assert.match(overviewSrc, /BeginnerAuthorFocusStrip/);
+  assert.match(focusStripSrc, /kind: "production_flow"/);
+  assert.match(focusStripSrc, /kind: "reader_studio"/);
+  assert.match(focusStripSrc, /onHandoffToBookEdit/);
+  assert.match(approvalCardSrc, /approvalPreferencesScopeNote/);
+  assert.doesNotMatch(approvalCardSrc, /"收起审批授权偏好"/);
 });

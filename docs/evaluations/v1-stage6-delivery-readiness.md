@@ -1,7 +1,7 @@
 # v1.0 第六阶段（D6 + R1–R4）离线评测与交付就绪自查报告
 
-- **分支范围**：`feat/v1-stage6-eval-export-and-p0-surfaces`（基于 Stage 1–5 堆叠链 `PR #655` → `PR #659`）
-- **评估性质**：离线确定性代码契约、15 样本全量离线评测、180 章 50 万字多格式导出实测与 P0 HTTP 接口端到端验证；**真实外部模型 API 实测与多人匿名盲读尚未执行**（需单独授权真实 API 预算后运行）。
+- **整合分支**：`v1-dev`（统一整合 PR `#660` → `beta`，包含 Stage 1–6 全量后端与前端工作台闭环）
+- **评估性质**：离线确定性代码契约、15 样本全量离线评测、180 章 54 万字多格式导出实测、前后端全量构建与 HTTP 闭环、旧版升级兼容与中断恢复隔离演练；**真实外部模型 API 实测与多人匿名盲读尚未执行**（需单独授权真实 API 预算后运行）。
 
 ## 1. D6 · 15 样本全量原创评测集与五组生产方式（A–E）盲读脚手架
 
@@ -10,7 +10,7 @@
   - `E07` 老街书名（都市生活悬疑）、`E08` 已归还（现实群像）、`E09` 两个名字（历史悬疑化名边界）、`E10` 一碗冷饭（家庭现实动作表达）、`E11` 边城补给（末日生存物资地理连续性）、`E12` 两封密令（古代权谋信息差）、`E13` 青云问阶（传统玄幻升级与越级代价）、`E14` 檐下听雨（慢热言情克制留白）、`E15` 零号回廊（科幻无限流跨副本规则代价）
 - **五组生产方式对照与匿名盲读包生成器**：`server/scripts/writing-eval/compare-modes.cjs`
   - 覆盖 **A（模型直接创作）/ B（当前完整 V2）/ C（精简导演 F5）/ D（原文优先回读 F4）/ E（独立读者复盘 D1-mini）** 五组。
-  - 按确定性种子随机洗牌匿名标签（`版本甲～版本戊`）并生成独立密封对照表，支持真人盲读与事后解盲，不提前暴露来源。
+  - 按确定性种子随机洗牌匿名标签（`版本甲～版本戊`）并生成独立密封对照表（模板见 `docs/evaluations/v1-blind-review-packet-template.md`），支持真人盲读与事后解盲，不提前暴露来源。
 
 ## 2. R3 · 180 章 / 50 万字以上长篇多格式导出校验
 
@@ -21,21 +21,30 @@
   - `JSON`：精确导出 180 章，章节序号严格单调 `1..180`，首尾内容无截断。
   - `ZIP`：有效 ZIP 二进制归档且中央目录包含全部 `>= 180` 独立分章条目。
 
-## 3. P0 HTTP 接口就绪（供前端工作台直接接线）
+## 3. 前后端完整业务闭环（服务端薄路由 + 导演工作台 + 模型路由预检）
 
-- 新增薄路由模块 `server/src/modules/novel/production/http/novelV1StudioRoutes.ts`（挂载于 `server/src/modules/novel/http/novelRouteRegistration.ts`），暴露 10 个校验完整的 REST 端点：
-  - **D2**：`GET /api/novels/:id/v1/understanding`
-  - **D1**：`POST /api/novels/:id/v1/reader/cold-read`
-  - **D3**：`GET /api/novels/:id/v1/preferences`、`POST /preferences/propose`、`POST /preferences/confirm`、`DELETE /preferences/:ruleId`
-  - **D7**：`POST /api/novels/:id/v1/second-draft/plan`、`POST /second-draft/apply`、`POST /second-draft/undo`、`POST /chapters/:chapterId/safe-rewrite-preview`（#647）
-- 端到端 Express HTTP + 隔离 SQLite 回归：`server/tests/novelV1StudioRoutesHttpSqlite.test.js`。
+- **薄 HTTP 路由**：
+  - `server/src/modules/novel/production/http/novelV1StudioRoutes.ts`（挂载于 `novelRouteRegistration.ts`），暴露 D2、D1、D3、D7（含 #647 整章安全重写预检）与 D5（隔离剧情推演 explore/preview-merge/merge）共 13 个校验完整的 REST 端点。
+  - `server/src/routes/llm.ts` 新增 `POST /api/llm/model-routes/preflight`（F5 能力兼容性预检与真正生效配置摘要，对应 #605 / #607 / #620）。
+- **前端界面闭环**：
+  - 导演工作台按需懒加载挂载「试读与精修」视图（`client/src/pages/directorNext/workspace/studio/`），内含 **独立试读与读感曲线（D1）**、**二稿精修与整章安全重写（D7 / #647）**、**本书创作偏好管理（D3）** 与 **隔离剧情推演（D5）** 四大标签页，顶部展示已确认全书创作共识（D2）。
+  - 模型路由设置页（`client/src/pages/settings/ModelRoutesPage.tsx` + `ModelRoutePreflightBadge.tsx`）新增单任务「能力预检」按钮与生效配置摘要。
+  - 全部中英文 1:1 词条通过 `prepare:i18n`、`check:i18n`、`i18n-locale-contract`、`i18n-ui-coverage` 与 `uiVisualContract` 校验。
 
-## 4. R1–R4 正式发布前仍需完成的硬性验收项（不遗漏、不虚报）
+## 4. R4 · 存量旧书零迁移兼容、中断恢复与资产可迁移性验证
+
+- 隔离 SQLite 回归测试：`server/tests/v1UpgradeRecoveryR4Sqlite.test.js`
+  - **旧书兼容**：模拟 v0.9.9 / v0.9.10 无新字段存量长篇，验证 F2/F4/D2/D3 只读链路零崩溃、零强制写库、完整度诚实回报。
+  - **中断恢复与锁保护**：验证批处理部分失败时 `human_locked` 绝对不被覆盖，单条与整批撤回字节级还原原稿，以及中断后正文变更触发 D7 / D5 过期基线哈希拒绝。
+  - **模型无关偏好导出**：验证导出时自动剥离私稿原句、默认严禁跨书泄露、仅显式开启跨书复用且获授权的长期偏好才生效。
+  - **V1/V2 版本与代次隔离**：验证 F5 `validateAndNormalizeChapterExecutionPlan` 拦截跨版本、过期代次与越权覆盖预算/锁定申请。
+
+## 5. R1–R4 正式发布前仍需完成的硬性验收项（不遗漏、不虚报）
 
 | 类别 | 当前状态 | 正式发布前必须完成 |
 |---|---|---|
-| **R1（F0–F5 + D1/D2/D3/D6/D7 P0 核心）** | 服务端引擎、PromptAsset、HTTP API 与离线测试已就绪 | 前端工作台接入 D1/D3/D7 交互面板；PR #655–#660 合入 `beta` 后联合回归 |
+| **R1（F0–F5 + D1/D2/D3/D5/D6/D7 核心）** | 前后端闭环、PromptAsset、HTTP API 与离线自动化回归均已通过 | 整合 PR `#660` 审查并合入 `beta` 后执行联合回归与手工交互走查 |
 | **R2（P1 特性开关与退出记录）** | D4/D5/D8 均具备独立边界与零侵入草案保护 | 结合真实模型评测结果决定默认开关状态；60 万字外部手稿完整五轮二稿留待 P1/v1.0.x |
-| **R3（交付与导出验收）** | 180 章 / 54 万字四格式导出已通过自动化验证 | 补全零基础首屏减法前端验收、新手首章/老用户续写/中英文改稿实机走查 |
-| **R4（长期资产与桌面发布）** | 偏好去私稿导出与快照备份机制已通过离线验证 | 在 v0.9.9 / v0.9.10 数据库副本上演练升级迁移与断电恢复；执行 `pnpm verify:delivery` 与桌面发布检查后方可晋级 `main` |
+| **R3（交付与导出验收）** | 180 章 / 54 万字四格式导出与界面代码/视觉/多语言自动化校验已通过 | 由作者/测试完成浏览器实机渲染与交互验收（新手首章、老用户续写、中英文改稿走查） |
+| **R4（长期资产与桌面发布）** | 离线旧书兼容、中断恢复、锁定守卫与偏好去私稿导出回归已通过 | 在真实 v0.9.9 / v0.9.10 桌面数据库副本上演练实际升级与断电恢复；执行 `pnpm verify:delivery` 与桌面发布检查后方可晋级 `main` |
 | **D6 / Gate ⑥（真实模型质量与盲读）** | 15 样本与 A–E 匿名盲读脚手架已就绪 | **需明确授权真实模型 API 预算**后，执行 20 章对比、100 章连续实测与多人匿名盲读 |

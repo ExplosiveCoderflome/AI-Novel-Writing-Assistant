@@ -14,7 +14,8 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
-import type { WorkspaceBook } from "../model";
+import type { Selection, WorkspaceBook } from "../model";
+import { BeginnerAuthorFocusStrip } from "./BeginnerAuthorFocusStrip";
 import {
   BOOK_OVERVIEW_CHAPTER_COUNT_BOUNDS,
   BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS,
@@ -31,12 +32,14 @@ import { BookPlanningConsistencyPanel } from "./BookPlanningConsistencyPanel";
 interface BookOverviewDetailProps {
   book: WorkspaceBook;
   preview?: boolean;
+  onSelect?: (selection: Selection) => void;
   onHandoffToBookEdit?: (prompt: string) => void;
 }
 
 export function BookOverviewDetail({
   book,
   preview = false,
+  onSelect,
   onHandoffToBookEdit,
 }: BookOverviewDetailProps) {
   useUiTranslation("directorNext");
@@ -213,6 +216,13 @@ export function BookOverviewDetail({
 
   return (
     <div className="space-y-8">
+      <BeginnerAuthorFocusStrip
+        book={book}
+        preview={preview}
+        onSelect={onSelect}
+        onHandoffToBookEdit={onHandoffToBookEdit}
+      />
+
       {/* Section 1: Basic Book Info */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

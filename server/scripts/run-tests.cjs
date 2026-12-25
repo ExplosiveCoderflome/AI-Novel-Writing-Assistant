@@ -80,6 +80,7 @@ const integrationTests = new Set([
   "adaptiveBranchingAgencyD4D5D8Sqlite.test.js",
   "longFormExportR3Sqlite.test.js",
   "novelV1StudioRoutesHttpSqlite.test.js",
+  "v1UpgradeRecoveryR4Sqlite.test.js",
   "humanStyleFeedbackSqlite.test.js",
   "directorTaskFactInspection.test.js",
   "directorCurrentTask.test.js",

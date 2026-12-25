@@ -6,8 +6,9 @@ import { readableChapter, type WorkspaceBook } from "../model";
 import { ReaderCurveSection } from "./ReaderCurveSection";
 import { SecondDraftSection } from "./SecondDraftSection";
 import { AuthorPreferenceSection } from "./AuthorPreferenceSection";
+import { StoryBranchingSection } from "./StoryBranchingSection";
 
-type StudioTab = "reader" | "second_draft" | "preferences";
+type StudioTab = "reader" | "second_draft" | "preferences" | "branching";
 
 interface ReaderAndRevisionStudioViewProps {
   book: WorkspaceBook;
@@ -100,6 +101,7 @@ export function ReaderAndRevisionStudioView({
             { key: "reader", label: t("readerStudio.tabs.reader") },
             { key: "second_draft", label: t("readerStudio.tabs.secondDraft") },
             { key: "preferences", label: t("readerStudio.tabs.preferences") },
+            { key: "branching", label: t("readerStudio.tabs.branching") },
           ] as const
         ).map((tab) => {
           const selected = activeTab === tab.key;
@@ -133,9 +135,16 @@ export function ReaderAndRevisionStudioView({
         ) : activeTab === "second_draft" ? (
           <SecondDraftSection
             novelId={book.novel.id}
+            chapters={book.chapters}
             maxReadableChapterOrder={maxReadableChapterOrder}
             preview={preview}
             onApplied={onChapterContentUpdated}
+          />
+        ) : activeTab === "branching" ? (
+          <StoryBranchingSection
+            novelId={book.novel.id}
+            chapters={book.chapters}
+            preview={preview}
           />
         ) : (
           <AuthorPreferenceSection novelId={book.novel.id} preview={preview} />

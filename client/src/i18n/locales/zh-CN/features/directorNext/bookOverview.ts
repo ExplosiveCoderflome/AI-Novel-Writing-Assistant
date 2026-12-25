@@ -158,4 +158,17 @@ export default {
   peakTier_mid_turn: "中段大转折",
   peakTier_final_climax: "终局大高潮",
   peakTier_epilogue: "收束余韵",
+  focusStrip: {
+    heading: "当前创作进度与快捷入口",
+    progressWithTarget: "已完成 {{written}} / {{target}} 章",
+    progressWrittenOnly: "已完成 {{written}} 章",
+    latestChapterLine: "最近一章：第 {{order}} 章 · {{title}}",
+    noChaptersYet: "还没有已保存的正文章节。点击「继续创作」即可开始写出第一章。",
+    actionContinue: "继续创作",
+    actionExplore: "试读与探索其他可能",
+    actionReadAndEdit: "阅读与修改最新章",
+    promptLabel: "你想让接下来的故事发生什么？",
+    promptPlaceholder: "用大白话告诉 AI，例如：我希望主角因为自己的偏见犯一次错，并影响他和家人的关系…",
+    promptSubmit: "交给改书助手",
+  },
 } as const;

@@ -136,16 +136,29 @@ export async function readIsolatedBranchDraftView(input: {
  * verifying baseline hash freshness and surfacing prerequisite setup warnings.
  */
 export async function previewStoryBranchMerge(input: {
+  novelId?: string;
   session: StoryBranchSession;
   branchId: string;
   mode: "whole_route" | "single_trial_scene";
 }): Promise<StoryBranchMergePreview> {
+  const expectedNovelId = input.novelId ?? input.session.novelId;
   const route = input.session.routes.find((r) => r.branchId === input.branchId);
   if (!route) {
     throw new Error(`未找到实验分支 ${input.branchId}`);
   }
-  const currentFork = await prisma.chapter.findUnique({
-    where: { id: input.session.forkChapterId },
+  if (input.novelId && input.session.novelId !== input.novelId) {
+    return {
+      sessionId: input.session.sessionId,
+      branchId: route.branchId,
+      mode: input.mode,
+      baselineValid: false,
+      baselineError: "分支推演会话与当前作品不匹配，拒绝跨书预览或合入",
+      prerequisiteWarnings: [],
+      targetChapterOrders: [],
+    };
+  }
+  const currentFork = await prisma.chapter.findFirst({
+    where: { id: input.session.forkChapterId, novelId: expectedNovelId },
     select: { content: true },
   });
   const currentHash = computeProseHash(currentFork?.content);
@@ -176,12 +189,15 @@ export async function previewStoryBranchMerge(input: {
  * hash validation, lock protection, and automatic pre-merge `NovelSnapshot` for clean undo.
  */
 export async function mergeStoryBranchSceneToChapter(input: {
+  novelId?: string;
   session: StoryBranchSession;
   branchId: string;
   targetChapterId: string;
   mode: "whole_route" | "single_trial_scene";
 }): Promise<StoryBranchMergeResult> {
+  const expectedNovelId = input.novelId ?? input.session.novelId;
   const preview = await previewStoryBranchMerge({
+    novelId: input.novelId,
     session: input.session,
     branchId: input.branchId,
     mode: input.mode,
@@ -196,7 +212,7 @@ export async function mergeStoryBranchSceneToChapter(input: {
 
   const route = input.session.routes.find((r) => r.branchId === input.branchId)!;
   const targetChapter = await prisma.chapter.findFirst({
-    where: { id: input.targetChapterId, novelId: input.session.novelId },
+    where: { id: input.targetChapterId, novelId: expectedNovelId },
     select: { id: true, order: true, title: true, content: true, authorProvenance: true },
   });
   if (!targetChapter) {

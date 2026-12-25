@@ -21,6 +21,11 @@ import {
   prepareSafeChapterRewriteCandidate,
   undoSecondDraftReceipt,
 } from "../../../../services/novel/editing";
+import {
+  exploreIsolatedStoryBranches,
+  mergeStoryBranchSceneToChapter,
+  previewStoryBranchMerge,
+} from "../../../../services/novel/branching";
 
 const ruleParamsSchema = z.object({
   id: z.string().trim().min(1),
@@ -141,6 +146,58 @@ const secondDraftUndoBodySchema = z.object({
 const safeRewritePreviewBodySchema = z.object({
   candidateContent: z.string().min(1),
   reason: z.string().trim().min(1).max(400),
+});
+
+const branchingExploreBodySchema = z.object({
+  forkAfterChapterOrder: z.number().int().min(1),
+  authorQuestion: z.string().trim().min(2).max(600),
+  projectionChapters: z.number().int().min(1).max(12).optional(),
+  includeTrialScene: z.boolean().optional(),
+  provider: z.string().trim().min(1).optional(),
+  model: z.string().trim().min(1).optional(),
+});
+
+const storyBranchRouteSchema = z.object({
+  branchId: z.string().trim().min(1),
+  routeKey: z.string().trim().min(1),
+  label: z.string(),
+  summary: z.string(),
+  advantages: z.array(z.string()).default([]),
+  risksAndCosts: z.array(z.string()).default([]),
+  requiredEarlierSetups: z.array(z.string()).default([]),
+  futureChapterProjections: z.array(z.object({
+    chapterOrder: z.number().int().min(1),
+    beatSummary: z.string(),
+  })).default([]),
+  endingImpact: z.string().default(""),
+  trialSceneDraft: z.string().nullable().optional(),
+});
+
+const storyBranchSessionSchema = z.object({
+  sessionId: z.string().trim().min(1),
+  novelId: z.string().trim().min(1),
+  forkAfterChapterOrder: z.number().int().min(1),
+  forkChapterId: z.string().trim().min(1),
+  baselineChapterHash: z.string().trim().min(1),
+  authorQuestion: z.string(),
+  comparisonSummary: z.string(),
+  routes: z.array(storyBranchRouteSchema).min(1).max(8),
+  status: z.enum(["draft", "merged", "discarded"]),
+  mainlineUntouched: z.boolean(),
+  createdAt: z.string().trim().min(1),
+});
+
+const branchingPreviewMergeBodySchema = z.object({
+  session: storyBranchSessionSchema,
+  branchId: z.string().trim().min(1),
+  mode: z.enum(["whole_route", "single_trial_scene"]),
+});
+
+const branchingMergeBodySchema = z.object({
+  session: storyBranchSessionSchema,
+  branchId: z.string().trim().min(1),
+  targetChapterId: z.string().trim().min(1),
+  mode: z.enum(["whole_route", "single_trial_scene"]),
 });
 
 function paramStr(value: string | string[] | undefined): string {
@@ -314,6 +371,59 @@ export function registerNovelV1StudioRoutes(deps: {
         });
         if (!data.ok) {
           res.status(409).json({ success: false, error: data.reason });
+          return;
+        }
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // D5: Isolated multi-route story branching explore, merge preview, and safe merge
+  router.post(
+    "/:id/v1/branching/explore",
+    validate({ params: idParamsSchema, body: branchingExploreBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await exploreIsolatedStoryBranches({
+          novelId: paramStr(req.params.id),
+          ...req.body,
+        });
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:id/v1/branching/preview-merge",
+    validate({ params: idParamsSchema, body: branchingPreviewMergeBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await previewStoryBranchMerge({
+          novelId: paramStr(req.params.id),
+          ...req.body,
+        });
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:id/v1/branching/merge",
+    validate({ params: idParamsSchema, body: branchingMergeBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await mergeStoryBranchSceneToChapter({
+          novelId: paramStr(req.params.id),
+          ...req.body,
+        });
+        if (!data.merged) {
+          res.status(409).json({ success: false, error: data.reason, data });
           return;
         }
         res.json({ success: true, data });

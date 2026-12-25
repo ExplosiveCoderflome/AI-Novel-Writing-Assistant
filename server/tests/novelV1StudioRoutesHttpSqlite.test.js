@@ -6,6 +6,7 @@ const { prisma } = require("../dist/db/prisma.js");
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const { registerNovelV1StudioRoutes } = require("../dist/modules/novel/production/http/novelV1StudioRoutes.js");
 const { errorHandler } = require("../dist/middleware/errorHandler.js");
+const llmRouter = require("../dist/routes/llm.js").default;
 const { z } = require("zod");
 
 async function cleanupNovel(novelId) {
@@ -231,5 +232,217 @@ test("Stage 6 P0 HTTP API routes: D2 understanding, D1 reader cold-read, D3 pref
     server.close();
     promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
     await cleanupNovel(novelId);
+  }
+});
+
+test("Stage 6 HTTP API routes: D5 isolated story branching explore -> preview-merge -> safe merge", async () => {
+  const novelId = "v1-branching-http-novel";
+  await cleanupNovel(novelId);
+
+  await prisma.novel.create({
+    data: {
+      id: novelId,
+      title: "分支推演样书",
+      styleTone: "悬疑推进",
+    },
+  });
+  const ch1 = await prisma.chapter.create({
+    data: {
+      id: `${novelId}-c1`,
+      novelId,
+      order: 1,
+      title: "第1章 雨夜来信",
+      content: "她在窗边拆开旧信封，手指停在泛黄的邮戳上。",
+      authorProvenance: "ai_generated",
+    },
+  });
+
+  promptRunner.setPromptRunnerStructuredInvokerForTests(async () => ({
+    data: {
+      comparisonSummary: "两条路线分别指向合作追查与独自隐瞒。",
+      routes: [
+        {
+          routeKey: "route_a",
+          label: "路线 A：隐瞒真相独自调查",
+          summary: "主角烧掉旧信副本，选择独自面对幕后人。",
+          advantages: ["增强孤立悬疑张力"],
+          risksAndCosts: ["与同伴信任破裂"],
+          requiredEarlierSetups: ["第1章需补足她不信任同伴的理由"],
+          futureChapterProjections: [{ chapterOrder: 2, beatSummary: "她谎称信封是空的。" }],
+          endingImpact: "结局更偏向代价型和解。",
+          trialSceneDraft: "她把打火机按响，火苗舔过信纸边缘，只留下半枚邮戳。",
+        },
+        {
+          routeKey: "route_b",
+          label: "路线 B：向同伴坦白旧信",
+          summary: "主角当晚联系同伴，一起对照档案。",
+          advantages: ["双人互动更紧密"],
+          risksAndCosts: ["线索暴露给监听者"],
+          requiredEarlierSetups: [],
+          futureChapterProjections: [{ chapterOrder: 2, beatSummary: "两人深夜在档案室碰头。" }],
+          endingImpact: "双线协作收束。",
+          trialSceneDraft: "她拍下信纸照片发给同伴，三分钟后门铃响了。",
+        },
+      ],
+    },
+    tokenUsage: null,
+    repairUsed: false,
+    repairAttempts: 0,
+    diagnostics: {},
+  }));
+
+  const app = express();
+  app.use(express.json());
+  const router = express.Router();
+  registerNovelV1StudioRoutes({
+    router,
+    idParamsSchema: z.object({ id: z.string().trim().min(1) }),
+  });
+  app.use("/api/novels", router);
+  app.use(errorHandler);
+
+  const server = app.listen(0);
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const expRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/branching/explore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        forkAfterChapterOrder: 1,
+        authorQuestion: "如果她隐瞒旧信会怎样？",
+        projectionChapters: 3,
+        includeTrialScene: true,
+      }),
+    });
+    assert.equal(expRes.status, 200);
+    const expJson = await expRes.json();
+    assert.equal(expJson.success, true);
+    assert.equal(expJson.data.routes.length, 2);
+    // Isolated: canonical chapter must be untouched
+    assert.equal((await prisma.chapter.findUnique({ where: { id: ch1.id } })).content, "她在窗边拆开旧信封，手指停在泛黄的邮戳上。");
+
+    const branchId = expJson.data.routes[0].branchId;
+    const prevRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/branching/preview-merge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session: expJson.data, branchId, mode: "single_trial_scene" }),
+    });
+    assert.equal(prevRes.status, 200);
+    const prevJson = await prevRes.json();
+    assert.equal(prevJson.data.baselineValid, true);
+    assert.ok(prevJson.data.prerequisiteWarnings.length >= 1);
+
+    const mergeRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/branching/merge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session: expJson.data,
+        branchId,
+        targetChapterId: ch1.id,
+        mode: "single_trial_scene",
+      }),
+    });
+    assert.equal(mergeRes.status, 200);
+    const mergeJson = await mergeRes.json();
+    assert.equal(mergeJson.data.merged, true);
+    assert.ok(mergeJson.data.snapshotId);
+    const updated = await prisma.chapter.findUnique({ where: { id: ch1.id } });
+    assert.match(updated.content, /打火机按响/);
+
+    // Malformed branching session must be rejected with HTTP 400
+    const badBranchRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/branching/merge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session: { invalid: true },
+        branchId,
+        targetChapterId: ch1.id,
+        mode: "single_trial_scene",
+      }),
+    });
+    assert.equal(badBranchRes.status, 400);
+
+    // Cross-novel branching merge attempt must be rejected with HTTP 409 and never mutate victim book
+    const otherNovelId = "v1-branching-http-other";
+    const crossMergeRes = await fetch(`${baseUrl}/api/novels/${otherNovelId}/v1/branching/merge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session: expJson.data,
+        branchId,
+        targetChapterId: ch1.id,
+        mode: "single_trial_scene",
+      }),
+    });
+    assert.equal(crossMergeRes.status, 409);
+    const crossMergeJson = await crossMergeRes.json();
+    assert.equal(crossMergeJson.success, false);
+    assert.match(crossMergeJson.error, /跨书/);
+  } finally {
+    server.close();
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    await cleanupNovel(novelId);
+  }
+});
+
+test("F5 HTTP API route: POST /api/llm/model-routes/preflight returns effective summary & compatibility diagnostics", async () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/api/llm", llmRouter);
+  app.use((err, _req, res, _next) => {
+    res.status(err.statusCode || 500).json({ success: false, error: err.message });
+  });
+
+  const server = app.listen(0);
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    // 1. Official catalog model (deepseek-chat)
+    const okRes = await fetch(`${baseUrl}/api/llm/model-routes/preflight`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        taskType: "writer",
+        provider: "deepseek",
+        model: "deepseek-chat",
+        requestProtocol: "auto",
+        structuredResponseFormat: "auto",
+        maxTokens: 4096,
+        temperature: 0.7,
+      }),
+    });
+    assert.equal(okRes.status, 200);
+    const okJson = await okRes.json();
+    assert.equal(okJson.success, true);
+    assert.equal(okJson.data.compatibility.compatible, true);
+    assert.equal(okJson.data.effectiveSummary.capabilitySource, "builtin_catalog");
+    assert.equal(okJson.data.effectiveSummary.effectiveMaxTokens, 4096);
+    assert.equal(okJson.data.effectiveSummary.budgetSource, "saved_task_route");
+
+    // 2. Unknown relay requesting strict json_schema must stay honest (unknown) and flag compatibility
+    const relayRes = await fetch(`${baseUrl}/api/llm/model-routes/preflight`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        taskType: "planner",
+        provider: "custom_relay_999",
+        model: "mystery-model-x",
+        baseURL: "https://relay.example.invalid/v1",
+        requestProtocol: "openai_compatible",
+        structuredResponseFormat: "json_schema",
+      }),
+    });
+    assert.equal(relayRes.status, 200);
+    const relayJson = await relayRes.json();
+    assert.equal(relayJson.success, true);
+    assert.equal(relayJson.data.effectiveSummary.capabilitySource, "unknown");
+    assert.ok(relayJson.data.compatibility.unknownCapabilities.length > 0);
+    assert.ok(
+      relayJson.data.compatibility.warnings.length > 0 || relayJson.data.compatibility.blockingIssues.length > 0,
+      "Unknown relay with strict json_schema must emit warnings or blocking issues",
+    );
+  } finally {
+    server.close();
   }
 });

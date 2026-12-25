@@ -15,6 +15,9 @@ import type {
   SecondDraftPlan,
   SecondDraftProposalItem,
   SecondDraftUndoReceipt,
+  StoryBranchMergePreview,
+  StoryBranchMergeResult,
+  StoryBranchSession,
 } from "@ai-novel/shared/types/novel";
 import { apiClient } from "../client";
 
@@ -164,5 +167,54 @@ export async function previewSafeWholeChapterRewrite(
     candidate: SafeChapterRewriteCandidate;
     proposal: SecondDraftProposalItem;
   }>>(`/novels/${novelId}/v1/chapters/${chapterId}/safe-rewrite-preview`, payload);
+  return data;
+}
+
+export async function exploreNovelStoryBranches(
+  novelId: string,
+  payload: {
+    forkAfterChapterOrder: number;
+    authorQuestion: string;
+    projectionChapters?: number;
+    includeTrialScene?: boolean;
+    provider?: string;
+    model?: string;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<StoryBranchSession>>(
+    `/novels/${novelId}/v1/branching/explore`,
+    payload,
+  );
+  return data;
+}
+
+export async function previewNovelStoryBranchMerge(
+  novelId: string,
+  payload: {
+    session: StoryBranchSession;
+    branchId: string;
+    mode: "whole_route" | "single_trial_scene";
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<StoryBranchMergePreview>>(
+    `/novels/${novelId}/v1/branching/preview-merge`,
+    payload,
+  );
+  return data;
+}
+
+export async function mergeNovelStoryBranchScene(
+  novelId: string,
+  payload: {
+    session: StoryBranchSession;
+    branchId: string;
+    targetChapterId: string;
+    mode: "whole_route" | "single_trial_scene";
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<StoryBranchMergeResult>>(
+    `/novels/${novelId}/v1/branching/merge`,
+    payload,
+  );
   return data;
 }

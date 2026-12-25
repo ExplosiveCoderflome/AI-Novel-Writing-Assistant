@@ -146,3 +146,4 @@ Prompt Runner 的默认上下文提供者会加载 RAG 和章节生产能力。�
 - **D4 V2 内自适应导演策略（`server/src/services/novel/director/adaptive/`）**：注册 `novel.director.adaptive_window_strategy@v1`，不另起 V3，仅在 V2 内按窗口风险为关键节点与安静日常章节建议不同规划/审校深度；每章建议经 F5 `validateAndNormalizeChapterExecutionPlan` 强校验预算上限、手改锁定与版本代次。
 - **D5 隔离多路线剧情推演（`server/src/services/novel/branching/`）**：注册 `novel.branching.explore_routes@v1`，草案阶段主线正文与台账零写入，各分支通过 F4 `branchId` 互不可见；合并前校验分叉基线哈希并提示前期铺垫前提，合入前自动创建 `NovelSnapshot`。
 - **D8 角色自主行动草案实验（`server/src/services/novel/agency/`）**：注册 `novel.agency.character_turn@v1`，硬限单次最多 5 名核心角色、最多 2 轮，每名角色仅接收自身档案与公开动向（严格隔离其他角色秘密），全程纯草案零落库写入。
+- **HTTP 与工作台闭环及存量兼容（Stage 6 / R4）**：薄 HTTP 路由位于 `server/src/modules/novel/production/http/novelV1StudioRoutes.ts`（经 `novelRouteRegistration.ts` 挂载），前端在导演工作台按需懒加载「试读与精修」视图（`client/src/pages/directorNext/workspace/studio/`，整合 D1 读感曲线、D2 创作共识、D3 本书偏好、D5 隔离剧情推演与 D7 二稿精修/整章安全重写）；全部读写链路对无新字段的 v0.9.x 存量作品保持零强制迁移兼容。

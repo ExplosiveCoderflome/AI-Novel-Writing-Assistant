@@ -100,6 +100,13 @@ Anthropic Messages 必须提供 `max_tokens`。连接与兼容性探针继续使
 
 缺少必需 API Key、默认模型或 API URL 属于可由用户修正的配置问题。工厂使用带 uiMessage 的 400 AppError，显示厂商名称与「模型与厂商」配置入口指引；前端按当前界面语言显示。保留自定义厂商允许无 Key 访问的原有契约，不把所有无 Key 自定义连接都判为错误。
 
+## 模型能力适配与路由能力预检（F5）
+
+- 统一能力描述与兼容检查位于 `shared/types/novel/executionPlan.ts` 与 `server/src/llm/modelCapabilities.ts`（`resolveModelCapabilities`、`checkModelRouteCompatibility`、`buildEffectiveModelConfigSummary`、`RouteFallbackHealthRegistry`）。
+- 已知内置模型优先返回 `builtin_catalog` 能力画像；未识别的自定义中转或第三方新模型必须诚实保留 `capabilitySource: "unknown"` 与 `unknownCapabilities` 清单，禁止把未知模型默认假设为支持 `strictJsonSchema` 或超长上下文。
+- 路由级预检接口 `POST /api/llm/model-routes/preflight`（前端入口见 `ModelRoutesPage.tsx` → `ModelRoutePreflightBadge.tsx`）只读返回兼容性阻断项、保守策略警告与真正生效配置摘要（`requestProtocol`、`authMode`、`budgetSource`、`effectiveMaxTokens`、`capabilitySource` 与结构化备用路由状态），不修改已保存路由、也不自动触发模型切换。
+- 路由级备用模型链（`RouteFallbackPolicy`）默认关闭，仅在用户显式启用时生效，并受失败计数与冷却期保护。
+
 ## 相关模块
 
 - `server/src/services/settings/LLMSelectionSettingsService.ts`

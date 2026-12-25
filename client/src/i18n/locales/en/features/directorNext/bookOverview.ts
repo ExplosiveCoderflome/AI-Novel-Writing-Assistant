@@ -158,4 +158,17 @@ export default {
   peakTier_mid_turn: "Midpoint Turn",
   peakTier_final_climax: "Finale Climax",
   peakTier_epilogue: "Epilogue & Resonance",
+  focusStrip: {
+    heading: "Current Progress & Quick Actions",
+    progressWithTarget: "Completed {{written}} / {{target}} chapters",
+    progressWrittenOnly: "Completed {{written}} chapters",
+    latestChapterLine: "Latest chapter: Chapter {{order}} · {{title}}",
+    noChaptersYet: "No saved chapters yet. Click “Continue Writing” to draft your first chapter.",
+    actionContinue: "Continue Writing",
+    actionExplore: "Cold Read & Explore Paths",
+    actionReadAndEdit: "Read & Edit Latest Chapter",
+    promptLabel: "What do you want to happen next in your story?",
+    promptPlaceholder: "Describe it in plain words, e.g., Let the protagonist make a costly mistake out of bias…",
+    promptSubmit: "Send to Book Edit",
+  },
 } as const;
