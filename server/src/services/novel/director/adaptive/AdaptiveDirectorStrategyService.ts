@@ -42,7 +42,7 @@ export async function planAdaptiveDirectorWindow(input: {
   const windowCap = Math.max(perChapterCap, Math.floor(input.authorizedWindowTokenCap ?? perChapterCap * (toOrder - fromOrder + 1)));
 
   const [novel, chapters] = await Promise.all([
-    prisma.novel.findUnique({ where: { id: input.novelId }, select: { title: true, directorVersion: true } }),
+    prisma.novel.findUnique({ where: { id: input.novelId }, select: { title: true, directorVersion: true, directorEpoch: true } }),
     prisma.chapter.findMany({
       where: {
         novelId: input.novelId,
@@ -83,7 +83,7 @@ export async function planAdaptiveDirectorWindow(input: {
     },
     options: {
       novelId: input.novelId,
-      provider: input.provider ?? "deepseek",
+      provider: input.provider,
       model: input.model,
       temperature: 0.25,
     },
@@ -124,26 +124,48 @@ export async function planAdaptiveDirectorWindow(input: {
       }
       : { ...STANDARD_CHAPTER_EXECUTION_PLAN };
 
-    const effectiveCap = Math.min(perChapterCap, Math.max(1_000, remainingWindowBudget));
-    const validation = validateAndNormalizeChapterExecutionPlan(proposedPlan, {
+    const budgetExhausted = remainingWindowBudget < 1_000;
+    const effectiveCap = budgetExhausted ? 1_000 : Math.min(perChapterCap, remainingWindowBudget);
+    const rawValidation = validateAndNormalizeChapterExecutionPlan(proposedPlan, {
       novelId: input.novelId,
       chapterId: ch?.id ?? `${input.novelId}-planned-${order}`,
       chapterOrder: order,
       directorVersion: "v2",
       expectedDirectorVersion: novel?.directorVersion === "v1" ? "v1" : "v2",
       directorEpoch: input.directorEpoch,
-      expectedDirectorEpoch: input.directorEpoch,
+      expectedDirectorEpoch: novel?.directorEpoch ?? 0,
       isManualLocked: ch?.authorProvenance === "human_locked",
       hasHumanEdits: Boolean(ch?.humanEditedAt || ch?.authorProvenance === "human_edited"),
       authorizedTokenCap: effectiveCap,
       authorizedModelCallCap: perChapterCallCap,
       allowModelSwitch: false,
     });
+    const validation = budgetExhausted
+      ? {
+        ...rawValidation,
+        approved: false,
+        fallbackToStandard: true,
+        blockingErrors: [
+          ...rawValidation.blockingErrors,
+          `窗口授权总预算已耗尽（剩余 ${remainingWindowBudget} tokens < 1000），暂停为第 ${order} 章分配额外预算`,
+        ],
+        effectivePlan: {
+          ...rawValidation.effectivePlan,
+          budget: {
+            ...rawValidation.effectivePlan.budget,
+            maxTotalChapterTokens: 0,
+            maxModelCalls: 0,
+          },
+        },
+      }
+      : rawValidation;
 
     if (validation.fallbackToStandard || !raw) {
       fallbackUsedCount += 1;
     }
-    const allocated = validation.effectivePlan.budget.maxTotalChapterTokens;
+    const allocated = validation.approved
+      ? Math.min(remainingWindowBudget, validation.effectivePlan.budget.maxTotalChapterTokens)
+      : 0;
     remainingWindowBudget = Math.max(0, remainingWindowBudget - allocated);
     totalAllocatedTokens += allocated;
 

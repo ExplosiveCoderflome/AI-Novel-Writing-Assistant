@@ -33,7 +33,7 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
       const response = await getNovelAuthorPreferences(novelId);
       return response.data ?? null;
     },
-    enabled: Boolean(novelId),
+    enabled: Boolean(novelId) && !preview,
   });
 
   const confirmMutation = useMutation({
@@ -45,7 +45,7 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
         scope: "book",
       });
       if (!response.success) {
-        throw new Error(response.error || t("readerStudio.secondDraft.runError"));
+        throw new Error(response.error || t("readerStudio.preferences.runError"));
       }
       return response.data;
     },
@@ -56,7 +56,7 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
       toast.success(t("readerStudio.preferences.addedToast"));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.preferences.runError"));
     },
   });
 
@@ -64,7 +64,7 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
     mutationFn: async (ruleId: string) => {
       const response = await revokeNovelAuthorPreference(novelId, ruleId);
       if (!response.success) {
-        throw new Error(response.error || t("readerStudio.secondDraft.runError"));
+        throw new Error(response.error || t("readerStudio.preferences.runError"));
       }
       return response.data;
     },
@@ -73,7 +73,7 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
       toast.success(t("readerStudio.preferences.revokedToast"));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.preferences.runError"));
     },
   });
 

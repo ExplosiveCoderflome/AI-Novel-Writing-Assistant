@@ -63,7 +63,7 @@ export async function simulateCharacterAgencyDraft(input: {
         },
         options: {
           novelId: input.novelId,
-          provider: input.provider ?? "deepseek",
+          provider: input.provider,
           model: input.model,
           temperature: 0.45,
         },

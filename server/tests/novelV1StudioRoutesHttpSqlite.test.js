@@ -5,6 +5,7 @@ const express = require("express");
 const { prisma } = require("../dist/db/prisma.js");
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const { registerNovelV1StudioRoutes } = require("../dist/modules/novel/production/http/novelV1StudioRoutes.js");
+const { errorHandler } = require("../dist/middleware/errorHandler.js");
 const llmRouter = require("../dist/routes/llm.js").default;
 const { z } = require("zod");
 
@@ -70,9 +71,7 @@ test("Stage 6 P0 HTTP API routes: D2 understanding, D1 reader cold-read, D3 pref
     idParamsSchema: z.object({ id: z.string().trim().min(1) }),
   });
   app.use("/api/novels", router);
-  app.use((err, _req, res, _next) => {
-    res.status(err.statusCode || 500).json({ success: false, error: err.message });
-  });
+  app.use(errorHandler);
 
   const server = app.listen(0);
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -149,6 +148,86 @@ test("Stage 6 P0 HTTP API routes: D2 understanding, D1 reader cold-read, D3 pref
     });
     assert.equal((await undoRes.json()).data.restoredProposalIds.length, 1);
     assert.equal((await prisma.chapter.findUnique({ where: { id: ch1.id } })).content, "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。");
+
+    // 5. Security & schema validation guards: cross-novel isolation + strict Zod + DB-backed undo verification
+    const victimNovelId = "v1-studio-http-victim";
+    await cleanupNovel(victimNovelId);
+    try {
+      await prisma.novel.create({ data: { id: victimNovelId, title: "另一本作品" } });
+      const victimCh = await prisma.chapter.create({
+        data: {
+          id: `${victimNovelId}-c1`,
+          novelId: victimNovelId,
+          order: 1,
+          title: "第1章",
+          content: "另一本作品的原始受保护正文。",
+          authorProvenance: "ai_generated",
+        },
+      });
+      const victimRuleRes = await fetch(`${baseUrl}/api/novels/${victimNovelId}/v1/preferences/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dimension: "language",
+          title: "简洁短句",
+          ruleStatement: "多用短句推进节奏",
+          scope: "book",
+        }),
+      });
+      const victimRuleId = (await victimRuleRes.json()).data.id;
+
+      // Cross-novel revoke attempt must fail and leave victim's rule intact
+      const crossRevokeRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/preferences/${victimRuleId}`, {
+        method: "DELETE",
+      });
+      assert.equal((await crossRevokeRes.json()).data.revoked, false);
+      const victimPrefsAfter = await (await fetch(`${baseUrl}/api/novels/${victimNovelId}/v1/preferences`)).json();
+      assert.equal(victimPrefsAfter.data.effectiveRules.length, 1);
+
+      // Malformed apply/undo payloads must be rejected with HTTP 400
+      const badApplyRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/second-draft/apply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proposals: [{ invalid: true }] }),
+      });
+      assert.equal(badApplyRes.status, 400);
+
+      const badUndoRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/second-draft/undo`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ receipt: { forged: true } }),
+      });
+      assert.equal(badUndoRes.status, 400);
+
+      // Forged cross-novel undo receipt must be blocked and never overwrite victim chapter
+      const forgedUndoRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/second-draft/undo`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          receipt: {
+            receiptId: "forged-rcpt",
+            novelId: victimNovelId,
+            snapshotId: "non-existent-snapshot",
+            appliedAt: new Date().toISOString(),
+            entries: [{
+              proposalId: "forged-prop",
+              chapterId: victimCh.id,
+              chapterOrder: 1,
+              beforeContent: "被恶意注入的正文",
+              afterContent: "另一本作品的原始受保护正文。",
+              beforeContentHash: "0000000000000000",
+              afterContentHash: "0000000000000000",
+            }],
+          },
+        }),
+      });
+      const forgedUndoJson = await forgedUndoRes.json();
+      assert.equal(forgedUndoJson.data.restoredProposalIds.length, 0);
+      assert.ok(forgedUndoJson.data.blockedItems.length > 0);
+      assert.equal((await prisma.chapter.findUnique({ where: { id: victimCh.id } })).content, "另一本作品的原始受保护正文。");
+    } finally {
+      await cleanupNovel(victimNovelId);
+    }
   } finally {
     server.close();
     promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
@@ -183,22 +262,24 @@ test("Stage 6 HTTP API routes: D5 isolated story branching explore -> preview-me
       comparisonSummary: "两条路线分别指向合作追查与独自隐瞒。",
       routes: [
         {
+          routeKey: "route_a",
           label: "路线 A：隐瞒真相独自调查",
           summary: "主角烧掉旧信副本，选择独自面对幕后人。",
           advantages: ["增强孤立悬疑张力"],
           risksAndCosts: ["与同伴信任破裂"],
           requiredEarlierSetups: ["第1章需补足她不信任同伴的理由"],
-          chapterBeats: [{ chapterOffset: 1, summary: "她谎称信封是空的。" }],
+          futureChapterProjections: [{ chapterOrder: 2, beatSummary: "她谎称信封是空的。" }],
           endingImpact: "结局更偏向代价型和解。",
           trialSceneDraft: "她把打火机按响，火苗舔过信纸边缘，只留下半枚邮戳。",
         },
         {
+          routeKey: "route_b",
           label: "路线 B：向同伴坦白旧信",
           summary: "主角当晚联系同伴，一起对照档案。",
           advantages: ["双人互动更紧密"],
           risksAndCosts: ["线索暴露给监听者"],
           requiredEarlierSetups: [],
-          chapterBeats: [{ chapterOffset: 1, summary: "两人深夜在档案室碰头。" }],
+          futureChapterProjections: [{ chapterOrder: 2, beatSummary: "两人深夜在档案室碰头。" }],
           endingImpact: "双线协作收束。",
           trialSceneDraft: "她拍下信纸照片发给同伴，三分钟后门铃响了。",
         },
@@ -218,9 +299,7 @@ test("Stage 6 HTTP API routes: D5 isolated story branching explore -> preview-me
     idParamsSchema: z.object({ id: z.string().trim().min(1) }),
   });
   app.use("/api/novels", router);
-  app.use((err, _req, res, _next) => {
-    res.status(err.statusCode || 500).json({ success: false, error: err.message });
-  });
+  app.use(errorHandler);
 
   const server = app.listen(0);
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -270,6 +349,36 @@ test("Stage 6 HTTP API routes: D5 isolated story branching explore -> preview-me
     assert.ok(mergeJson.data.snapshotId);
     const updated = await prisma.chapter.findUnique({ where: { id: ch1.id } });
     assert.match(updated.content, /打火机按响/);
+
+    // Malformed branching session must be rejected with HTTP 400
+    const badBranchRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/branching/merge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session: { invalid: true },
+        branchId,
+        targetChapterId: ch1.id,
+        mode: "single_trial_scene",
+      }),
+    });
+    assert.equal(badBranchRes.status, 400);
+
+    // Cross-novel branching merge attempt must be rejected with HTTP 409 and never mutate victim book
+    const otherNovelId = "v1-branching-http-other";
+    const crossMergeRes = await fetch(`${baseUrl}/api/novels/${otherNovelId}/v1/branching/merge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session: expJson.data,
+        branchId,
+        targetChapterId: ch1.id,
+        mode: "single_trial_scene",
+      }),
+    });
+    assert.equal(crossMergeRes.status, 409);
+    const crossMergeJson = await crossMergeRes.json();
+    assert.equal(crossMergeJson.success, false);
+    assert.match(crossMergeJson.error, /跨书/);
   } finally {
     server.close();
     promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);

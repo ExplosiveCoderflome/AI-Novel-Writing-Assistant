@@ -99,7 +99,11 @@ export function StoryBranchingSection({ novelId, chapters, preview = false }: St
     },
     onSuccess: async () => {
       setMergePreview(null);
-      await queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["director-book-history", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["director-workspace-chapter-prose", novelId] }),
+      ]);
       toast.success(t("readerStudio.branching.mergedToast"));
     },
     onError: (error) => {

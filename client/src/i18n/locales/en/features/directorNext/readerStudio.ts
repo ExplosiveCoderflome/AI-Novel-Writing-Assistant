@@ -60,6 +60,7 @@ export default {
     undoItem: "Undo Item",
     undoing: "Restoring…",
     undoSuccess: "Restored original prose for {{count}} item(s).",
+    undoBlocked: "{{count}} item(s) could not be undone: {{reason}}",
     runError: "Second-draft action failed. Please try again.",
   },
   preferences: {
@@ -76,6 +77,7 @@ export default {
     revokeAction: "Revoke",
     revokedToast: "Preference revoked. Future chapters will stop using it; existing prose stays unchanged.",
     addedToast: "Book preference enabled for upcoming writing and revisions.",
+    runError: "Could not save or revoke preference. Please try again.",
     dimensions: {
       language: "Language",
       emotion: "Emotion",

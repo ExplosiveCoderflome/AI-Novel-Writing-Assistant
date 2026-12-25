@@ -83,7 +83,10 @@ export async function readChapterPlanInputs(novelId: string, chapterId: string, 
       },
     }),
     deps.db.creativeDecision.findMany({
-      where: { novelId },
+      where: {
+        novelId,
+        category: { not: "author_preference_rule" },
+      },
       orderBy: { createdAt: "desc" },
       take: 6,
       select: {

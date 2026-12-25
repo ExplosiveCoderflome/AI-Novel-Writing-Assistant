@@ -27,7 +27,7 @@ import { openConflictService } from "../../state/OpenConflictService";
 import { normalizeScore } from "../novelP0Utils";
 import { detectProseQuality } from "./proseQuality/ProseQualityDetector";
 import { ChapterContentVersionConflictError, hashChapterContent } from "./lifecycle";
-import { buildAcceptanceCacheIdentity, prepareAcceptanceExecution, type PreparedAcceptanceExecution, isAcceptanceStyleReviewEnabled, applyAcceptanceStyleContext, buildAcceptanceStyleReport,
+import { buildAcceptanceCacheIdentity, prepareAcceptanceExecution, prepareAcceptancePromptInputs, type PreparedAcceptanceExecution, isAcceptanceStyleReviewEnabled, applyAcceptanceStyleContext, buildAcceptanceStyleReport,
   getAcceptanceStyleRuleIds, applyAcceptanceStyleRepairPolicy, buildAcceptanceStyleSignals, getAcceptanceNarrativePov, describeAcceptanceFailure,
   currentChapterReviewRetryBudget, createTransientChapterReviewRetryBudget, ReviewRetryPersistenceError } from "./acceptance";
 
@@ -790,7 +790,7 @@ export class ChapterAcceptanceAssessmentService {
   }
 
   private async invokeAssessment(input: ChapterAcceptanceAssessmentInput): Promise<ChapterAcceptanceAssessmentOutput> {
-    const prepared = input.preparedExecution ?? await prepareAcceptanceExecution(input);
+    const prepared = input.preparedExecution ?? await prepareAcceptancePromptInputs(input);
     const result = await runStructuredPrompt({
       asset: chapterAcceptanceAssessmentPrompt,
       promptInput: prepared.promptInput,

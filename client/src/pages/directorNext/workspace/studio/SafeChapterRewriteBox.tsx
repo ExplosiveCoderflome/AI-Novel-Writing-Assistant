@@ -80,7 +80,11 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
       setCandidateContent("");
       setReason("");
       if (data.undoReceipt) setUndoReceipt(data.undoReceipt);
-      await queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["director-book-history", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["director-workspace-chapter-prose", novelId] }),
+      ]);
       toast.success(t("readerStudio.safeRewrite.appliedToast"));
     },
     onError: (error) => {
@@ -97,10 +101,26 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
       }
       return response.data;
     },
-    onSuccess: async () => {
-      setUndoReceipt(null);
-      await queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
-      toast.success(t("readerStudio.safeRewrite.undoneToast"));
+    onSuccess: async (data) => {
+      if (data.restoredProposalIds.length > 0) {
+        toast.success(t("readerStudio.safeRewrite.undoneToast"));
+      }
+      if (data.blockedItems.length > 0) {
+        toast.error(t("readerStudio.secondDraft.undoBlocked", {
+          count: data.blockedItems.length,
+          reason: data.blockedItems[0]?.reason ?? "",
+        }));
+      }
+      setUndoReceipt((prev) => {
+        if (!prev) return null;
+        const remaining = prev.entries.filter((entry) => !data.restoredProposalIds.includes(entry.proposalId));
+        return remaining.length > 0 ? { ...prev, entries: remaining } : null;
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["director-book-history", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["director-workspace-chapter-prose", novelId] }),
+      ]);
     },
     onError: (error) => {
       toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));

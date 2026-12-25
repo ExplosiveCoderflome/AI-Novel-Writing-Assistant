@@ -224,7 +224,9 @@ export class ChapterQualityGateService {
     const result = await this.service.assess(input);
     if (!this.isCacheable(result)) return result;
     // Do not publish a result under an old identity if configuration changed during assessment.
-    if (await this.resolveIdentity(input) !== identity.requestKey) return result;
+    // Re-evaluate identity without reusing pre-assessment preparedExecution so live drift is detected.
+    const freshIdentityInput = input.preparedExecution ? { ...input, preparedExecution: undefined } : input;
+    if (await this.resolveIdentity(freshIdentityInput) !== identity.requestKey) return result;
     const payload: PersistedAcceptance = { schemaVersion: 3, gate: "acceptance", ...identity, result };
     try {
       await prisma.chapterArtifactSyncCheckpoint.upsert({

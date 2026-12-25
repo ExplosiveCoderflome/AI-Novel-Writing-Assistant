@@ -199,6 +199,7 @@ export class GenerationContextAssembler {
       prisma.creativeDecision.findMany({
         where: {
           novelId,
+          category: { not: "author_preference_rule" },
           OR: [{ expiresAt: null }, { expiresAt: { gte: chapter.order } }],
         },
         orderBy: [{ importance: "asc" }, { createdAt: "desc" }],

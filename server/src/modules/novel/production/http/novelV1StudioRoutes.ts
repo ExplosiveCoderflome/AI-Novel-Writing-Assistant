@@ -45,7 +45,10 @@ const readerColdReadBodySchema = z.object({
   includeCurveDiagnosis: z.boolean().optional(),
   provider: z.string().trim().min(1).optional(),
   model: z.string().trim().min(1).optional(),
-});
+}).refine(
+  (v) => v.fromChapterOrder == null || v.toChapterOrder >= v.fromChapterOrder,
+  { message: "结束章节号不能小于起始章节号" },
+);
 
 const confirmPreferenceBodySchema = z.object({
   dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS),
@@ -87,17 +90,57 @@ const secondDraftPlanBodySchema = z.object({
   skippedPasses: z.array(z.enum(SECOND_DRAFT_PASS_TYPES)).optional(),
   provider: z.string().trim().min(1).optional(),
   model: z.string().trim().min(1).optional(),
+}).refine(
+  (v) => v.fromChapterOrder == null || v.toChapterOrder == null || v.toChapterOrder >= v.fromChapterOrder,
+  { message: "结束章节号不能小于起始章节号" },
+);
+
+const secondDraftProposalItemSchema = z.object({
+  proposalId: z.string().trim().min(1),
+  pass: z.enum(SECOND_DRAFT_PASS_TYPES),
+  priority: z.enum(["p0", "p1", "p2"]),
+  chapterId: z.string().trim().min(1),
+  chapterOrder: z.number().int().min(1),
+  chapterTitle: z.string(),
+  sourceContentHash: z.string().trim().min(1),
+  isWholeChapterRewrite: z.boolean(),
+  targetQuote: z.string().min(1),
+  replacementText: z.string(),
+  quoteVerified: z.boolean(),
+  quoteOccurrencesCount: z.number().int().min(0),
+  reason: z.string(),
+  impactWarning: z.string().nullable().optional(),
+  dependsOnChapterOrders: z.array(z.number().int().min(1)).default([]),
+  status: z.enum(["pending", "applied", "skipped", "rejected_stale", "rejected_locked", "undone"]),
+});
+
+const secondDraftUndoEntrySchema = z.object({
+  proposalId: z.string().trim().min(1),
+  chapterId: z.string().trim().min(1),
+  chapterOrder: z.number().int().min(1),
+  beforeContent: z.string(),
+  afterContent: z.string(),
+  beforeContentHash: z.string().trim().min(1),
+  afterContentHash: z.string().trim().min(1),
+});
+
+const secondDraftUndoReceiptSchema = z.object({
+  receiptId: z.string().trim().min(1),
+  novelId: z.string().trim().min(1),
+  snapshotId: z.string().trim().min(1),
+  appliedAt: z.string().trim().min(1),
+  entries: z.array(secondDraftUndoEntrySchema).min(1).max(50),
 });
 
 const secondDraftApplyBodySchema = z.object({
-  proposals: z.array(z.any()).min(1).max(50),
-  excludeProposalIds: z.array(z.string()).optional(),
+  proposals: z.array(secondDraftProposalItemSchema).min(1).max(50),
+  excludeProposalIds: z.array(z.string().trim().min(1)).optional(),
   label: z.string().trim().max(160).optional(),
 });
 
 const secondDraftUndoBodySchema = z.object({
-  receipt: z.any(),
-  proposalId: z.string().trim().optional(),
+  receipt: secondDraftUndoReceiptSchema,
+  proposalId: z.string().trim().min(1).optional(),
 });
 
 const safeRewritePreviewBodySchema = z.object({
@@ -114,14 +157,44 @@ const branchingExploreBodySchema = z.object({
   model: z.string().trim().min(1).optional(),
 });
 
+const storyBranchRouteSchema = z.object({
+  branchId: z.string().trim().min(1),
+  routeKey: z.string().trim().min(1),
+  label: z.string(),
+  summary: z.string(),
+  advantages: z.array(z.string()).default([]),
+  risksAndCosts: z.array(z.string()).default([]),
+  requiredEarlierSetups: z.array(z.string()).default([]),
+  futureChapterProjections: z.array(z.object({
+    chapterOrder: z.number().int().min(1),
+    beatSummary: z.string(),
+  })).default([]),
+  endingImpact: z.string().default(""),
+  trialSceneDraft: z.string().nullable().optional(),
+});
+
+const storyBranchSessionSchema = z.object({
+  sessionId: z.string().trim().min(1),
+  novelId: z.string().trim().min(1),
+  forkAfterChapterOrder: z.number().int().min(1),
+  forkChapterId: z.string().trim().min(1),
+  baselineChapterHash: z.string().trim().min(1),
+  authorQuestion: z.string(),
+  comparisonSummary: z.string(),
+  routes: z.array(storyBranchRouteSchema).min(1).max(8),
+  status: z.enum(["draft", "merged", "discarded"]),
+  mainlineUntouched: z.boolean(),
+  createdAt: z.string().trim().min(1),
+});
+
 const branchingPreviewMergeBodySchema = z.object({
-  session: z.any(),
+  session: storyBranchSessionSchema,
   branchId: z.string().trim().min(1),
   mode: z.enum(["whole_route", "single_trial_scene"]),
 });
 
 const branchingMergeBodySchema = z.object({
-  session: z.any(),
+  session: storyBranchSessionSchema,
   branchId: z.string().trim().min(1),
   targetChapterId: z.string().trim().min(1),
   mode: z.enum(["whole_route", "single_trial_scene"]),
@@ -227,7 +300,9 @@ export function registerNovelV1StudioRoutes(deps: {
 
   router.delete("/:id/v1/preferences/:ruleId", validate({ params: ruleParamsSchema }), async (req, res, next) => {
     try {
-      const revoked = await revokeAuthorPreference(paramStr(req.params.ruleId));
+      const revoked = await revokeAuthorPreference(paramStr(req.params.ruleId), {
+        novelId: paramStr(req.params.id),
+      });
       res.json({ success: true, data: { revoked } });
     } catch (error) {
       next(error);
@@ -272,7 +347,10 @@ export function registerNovelV1StudioRoutes(deps: {
     validate({ params: idParamsSchema, body: secondDraftUndoBodySchema }),
     async (req, res, next) => {
       try {
-        const data = await undoSecondDraftReceipt(req.body);
+        const data = await undoSecondDraftReceipt({
+          novelId: paramStr(req.params.id),
+          ...req.body,
+        });
         res.json({ success: true, data });
       } catch (error) {
         next(error);
@@ -324,7 +402,10 @@ export function registerNovelV1StudioRoutes(deps: {
     validate({ params: idParamsSchema, body: branchingPreviewMergeBodySchema }),
     async (req, res, next) => {
       try {
-        const data = await previewStoryBranchMerge(req.body);
+        const data = await previewStoryBranchMerge({
+          novelId: paramStr(req.params.id),
+          ...req.body,
+        });
         res.json({ success: true, data });
       } catch (error) {
         next(error);
@@ -337,7 +418,10 @@ export function registerNovelV1StudioRoutes(deps: {
     validate({ params: idParamsSchema, body: branchingMergeBodySchema }),
     async (req, res, next) => {
       try {
-        const data = await mergeStoryBranchSceneToChapter(req.body);
+        const data = await mergeStoryBranchSceneToChapter({
+          novelId: paramStr(req.params.id),
+          ...req.body,
+        });
         if (!data.merged) {
           res.status(409).json({ success: false, error: data.reason, data });
           return;

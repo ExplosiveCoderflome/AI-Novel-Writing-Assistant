@@ -193,12 +193,56 @@ test("D7 Safe Whole-Chapter Rewrite (#647): blocks locked chapters, snapshots be
     assert.equal(applied.appliedIds.length, 1);
     const ch5AfterConfirm = await prisma.chapter.findUnique({ where: { id: ch5.id } });
     assert.equal(ch5AfterConfirm.content, rewrittenProse);
+    assert.equal(ch5AfterConfirm.authorProvenance, "human_edited", "author-confirmed rewrite must mark chapter as human_edited");
+    assert.ok(ch5AfterConfirm.humanEditedAt, "author-confirmed rewrite must stamp humanEditedAt");
 
-    // Undo whole-chapter rewrite restores exact original prose
-    const undone = await undoSecondDraftReceipt({ receipt: applied.undoReceipt });
+    // Undo whole-chapter rewrite restores exact original prose even if client tampered beforeContent
+    const tamperedReceipt = {
+      ...applied.undoReceipt,
+      entries: applied.undoReceipt.entries.map((entry) => ({
+        ...entry,
+        beforeContent: "客户端篡改后的假原稿",
+      })),
+    };
+    const undone = await undoSecondDraftReceipt({ novelId, receipt: tamperedReceipt });
     assert.equal(undone.restoredProposalIds.length, 1);
     const ch5AfterUndo = await prisma.chapter.findUnique({ where: { id: ch5.id } });
-    assert.equal(ch5AfterUndo.content, originalProse);
+    assert.equal(ch5AfterUndo.content, originalProse, "undo must restore authoritative DB snapshot prose");
+    assert.equal(ch5AfterUndo.authorProvenance, "ai_generated", "undo must restore prior authorProvenance");
+    assert.equal(ch5AfterUndo.humanEditedAt, null, "undo must restore prior humanEditedAt");
+
+    // Ambiguous duplicate targetQuote in the same chapter must be skipped instead of silently replacing first match
+    const dupChapter = await prisma.chapter.create({
+      data: {
+        id: `${novelId}-c7`,
+        novelId,
+        order: 7,
+        title: "第7章",
+        content: "他沉默了片刻。转身之后，他沉默了片刻。",
+        authorProvenance: "ai_generated",
+      },
+    });
+    const dupPrep = await prepareSafeChapterRewriteCandidate({
+      novelId,
+      chapterId: dupChapter.id,
+      candidateContent: "用于获取基线哈希",
+      reason: "test",
+    });
+    assert.equal(dupPrep.ok, true);
+    const dupApply = await applySecondDraftProposals({
+      novelId,
+      proposals: [{
+        ...dupPrep.proposal,
+        proposalId: "sd-prop-dup",
+        isWholeChapterRewrite: false,
+        targetQuote: "他沉默了片刻",
+        replacementText: "他把茶杯放下",
+        quoteOccurrencesCount: 2,
+      }],
+    });
+    assert.equal(dupApply.appliedIds.length, 0);
+    assert.equal(dupApply.failedItems.length, 1);
+    assert.ok(dupApply.failedItems[0].reason.includes("多次"));
   } finally {
     await cleanupNovel(novelId);
   }

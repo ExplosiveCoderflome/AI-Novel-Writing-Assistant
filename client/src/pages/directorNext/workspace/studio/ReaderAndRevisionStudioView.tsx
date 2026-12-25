@@ -25,6 +25,17 @@ export function ReaderAndRevisionStudioView({
 }: ReaderAndRevisionStudioViewProps) {
   const { t } = useTranslation("directorNext");
   const [activeTab, setActiveTab] = useState<StudioTab>("reader");
+  const [visitedTabs, setVisitedTabs] = useState<Set<StudioTab>>(() => new Set(["reader"]));
+
+  const selectTab = (tab: StudioTab) => {
+    setActiveTab(tab);
+    setVisitedTabs((prev) => {
+      if (prev.has(tab)) return prev;
+      const next = new Set(prev);
+      next.add(tab);
+      return next;
+    });
+  };
 
   const maxReadableChapterOrder = useMemo(() => {
     let maxOrder = 0;
@@ -111,7 +122,7 @@ export function ReaderAndRevisionStudioView({
               type="button"
               role="tab"
               aria-selected={selected}
-              onClick={() => setActiveTab(tab.key)}
+              onClick={() => selectTab(tab.key)}
               className={`rounded-md px-3.5 py-2 text-sm font-medium transition-colors ${
                 selected
                   ? "bg-primary/10 text-primary"
@@ -125,30 +136,41 @@ export function ReaderAndRevisionStudioView({
       </div>
 
       <div>
-        {activeTab === "reader" ? (
-          <ReaderCurveSection
-            novelId={book.novel.id}
-            maxReadableChapterOrder={maxReadableChapterOrder}
-            preview={preview}
-            onHandoffToBookEdit={onHandoffToBookEdit}
-          />
-        ) : activeTab === "second_draft" ? (
-          <SecondDraftSection
-            novelId={book.novel.id}
-            chapters={book.chapters}
-            maxReadableChapterOrder={maxReadableChapterOrder}
-            preview={preview}
-            onApplied={onChapterContentUpdated}
-          />
-        ) : activeTab === "branching" ? (
-          <StoryBranchingSection
-            novelId={book.novel.id}
-            chapters={book.chapters}
-            preview={preview}
-          />
-        ) : (
-          <AuthorPreferenceSection novelId={book.novel.id} preview={preview} />
-        )}
+        {visitedTabs.has("reader") ? (
+          <div role="tabpanel" hidden={activeTab !== "reader"} className={activeTab === "reader" ? undefined : "hidden"}>
+            <ReaderCurveSection
+              novelId={book.novel.id}
+              maxReadableChapterOrder={maxReadableChapterOrder}
+              preview={preview}
+              onHandoffToBookEdit={onHandoffToBookEdit}
+            />
+          </div>
+        ) : null}
+        {visitedTabs.has("second_draft") ? (
+          <div role="tabpanel" hidden={activeTab !== "second_draft"} className={activeTab === "second_draft" ? undefined : "hidden"}>
+            <SecondDraftSection
+              novelId={book.novel.id}
+              chapters={book.chapters}
+              maxReadableChapterOrder={maxReadableChapterOrder}
+              preview={preview}
+              onApplied={onChapterContentUpdated}
+            />
+          </div>
+        ) : null}
+        {visitedTabs.has("branching") ? (
+          <div role="tabpanel" hidden={activeTab !== "branching"} className={activeTab === "branching" ? undefined : "hidden"}>
+            <StoryBranchingSection
+              novelId={book.novel.id}
+              chapters={book.chapters}
+              preview={preview}
+            />
+          </div>
+        ) : null}
+        {visitedTabs.has("preferences") ? (
+          <div role="tabpanel" hidden={activeTab !== "preferences"} className={activeTab === "preferences" ? undefined : "hidden"}>
+            <AuthorPreferenceSection novelId={book.novel.id} preview={preview} />
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -70,9 +70,11 @@ export function SecondDraftSection({
 
   const planMutation = useMutation({
     mutationFn: async () => {
+      const safeFrom = Math.max(1, Math.min(fromOrder, maxReadableChapterOrder));
+      const safeTo = Math.max(safeFrom, Math.min(toOrder, maxReadableChapterOrder));
       const response = await generateNovelSecondDraftPlan(novelId, {
-        fromChapterOrder: Math.max(1, fromOrder),
-        toChapterOrder: Math.max(fromOrder, toOrder),
+        fromChapterOrder: safeFrom,
+        toChapterOrder: safeTo,
         passes: selectedPasses,
         provider: llm.provider,
         model: llm.model,
@@ -115,7 +117,11 @@ export function SecondDraftSection({
           failed: data.failedItems.length,
         }));
       }
-      await queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["director-book-history", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["director-workspace-chapter-prose", novelId] }),
+      ]);
       await onApplied?.();
     },
     onError: (error) => {
@@ -135,18 +141,26 @@ export function SecondDraftSection({
       }
       return { data: response.data, proposalId };
     },
-    onSuccess: async ({ data, proposalId }) => {
-      toast.success(t("readerStudio.secondDraft.undoSuccess", { count: data.restoredProposalIds.length }));
-      if (!proposalId) {
-        setUndoReceipt(null);
-      } else {
-        setUndoReceipt((prev) => (
-          prev
-            ? { ...prev, entries: prev.entries.filter((entry) => !data.restoredProposalIds.includes(entry.proposalId)) }
-            : null
-        ));
+    onSuccess: async ({ data }) => {
+      if (data.restoredProposalIds.length > 0) {
+        toast.success(t("readerStudio.secondDraft.undoSuccess", { count: data.restoredProposalIds.length }));
       }
-      await queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
+      if (data.blockedItems.length > 0) {
+        toast.error(t("readerStudio.secondDraft.undoBlocked", {
+          count: data.blockedItems.length,
+          reason: data.blockedItems[0]?.reason ?? "",
+        }));
+      }
+      setUndoReceipt((prev) => {
+        if (!prev) return null;
+        const remaining = prev.entries.filter((entry) => !data.restoredProposalIds.includes(entry.proposalId));
+        return remaining.length > 0 ? { ...prev, entries: remaining } : null;
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["director-book-history", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["director-workspace-chapter-prose", novelId] }),
+      ]);
       await onApplied?.();
     },
     onError: (error) => {

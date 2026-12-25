@@ -262,6 +262,119 @@ function buildPreviewPromptInput(
     };
   }
 
+  if (prompt.id === "novel.reader.chapter_cold_read") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      persona: "target_reader",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      prose: previewChapter?.content?.trim() || "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。",
+      priorMemorySummary: null,
+    };
+  }
+
+  if (prompt.id === "novel.reader.curve_diagnosis") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      persona: "target_reader",
+      chapterSnapshots: [
+        {
+          chapterOrder: 1,
+          chapterTitle: "雨夜来信",
+          interestScore: 84,
+          fatigueLevel: 2,
+          fatigueReasons: [],
+          openQuestions: ["十年前旧信里写了什么？"],
+          sampleVerifiedQuotes: ["把十年前的旧信放在柜台上"],
+        },
+      ],
+    };
+  }
+
+  if (prompt.id === "novel.author.preference_extract") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      observations: [
+        {
+          observationId: "preview-1",
+          novelId: previewNovel?.id || "preview-novel",
+          chapterOrder: 2,
+          signalSource: "active_edit",
+          beforeText: "她心里涌起一阵难以言喻的难过。",
+          afterText: "她把茶杯推远半寸，指节慢慢收紧。",
+          authorReason: "用具体动作替代直白心理说明",
+        },
+      ],
+    };
+  }
+
+  if (prompt.id === "novel.editing.second_draft_plan") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      passes: ["continuity", "structure", "language"],
+      hardForbiddenRules: ["严禁超自然力量"],
+      authorPreferences: ["用具体动作传达情绪"],
+      chapters: [
+        {
+          order: previewChapter?.order ?? 1,
+          title: previewChapter?.title || "雨夜来信",
+          content: previewChapter?.content?.trim() || "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。",
+        },
+      ],
+    };
+  }
+
+  if (prompt.id === "novel.director.adaptive_window_strategy") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      fromChapterOrder: 1,
+      toChapterOrder: 3,
+      authorizedTotalBudgetTokens: 120000,
+      recentReaderFeedbackSummary: "前两章悬疑钩子有效，第 3 章需要推进关键抉择。",
+      plannedChapters: [
+        { order: 1, title: "雨夜来信", summary: "主角拿到十年前旧信" },
+        { order: 2, title: "柜台对质", summary: "与老邮递员初次试探" },
+        { order: 3, title: "暗门钥匙", summary: "首次主动反击揭开旧案线索" },
+      ],
+    };
+  }
+
+  if (prompt.id === "novel.branching.explore_routes") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      forkAfterChapterOrder: previewChapter?.order ?? 1,
+      forkChapterExcerpt: previewChapter?.content?.trim() || "她在窗边拆开旧信封，手指停在泛黄的邮戳上。",
+      authorQuestion: "如果她选择向同伴隐瞒旧信，后续三章会如何发展？",
+      projectionChapters: 5,
+      hardForbiddenRules: ["严禁超自然力量"],
+      includeTrialScene: true,
+    };
+  }
+
+  if (prompt.id === "novel.agency.character_turn") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      atChapterOrder: previewChapter?.order ?? 1,
+      round: 1,
+      publicSituationSummary: "旧邮局即将拆除，相关档案将在三天内转移。",
+      character: {
+        characterId: "preview-char",
+        name: "林舟",
+        longTermGoal: "查明十年前失踪案真相",
+        currentGoal: "在档案转移前拿到旧登记簿",
+        coreDesire: "保护家人不再受牵连",
+        greatestFear: "线索在自己手里彻底断掉",
+        moralLine: "绝不牵连无辜旁人",
+        knownFacts: ["老邮递员保存着旧邮戳印模"],
+        misconceptions: ["以为同伴尚不知晓旧信存在"],
+        hiddenSecrets: ["手中藏有半张残缺挂号单"],
+        availableResources: ["旧邮局后门钥匙"],
+        currentRelations: ["与老邮递员互相试探"],
+      },
+      publicEventsFromPreviousRound: [],
+    };
+  }
+
   if (prompt.id === "world.layer.generate") {
     return {
       layerKey: "foundation",

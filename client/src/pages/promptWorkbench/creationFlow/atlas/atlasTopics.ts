@@ -161,6 +161,7 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.draft_optimize.selection", "局部改写大纲草稿"],
           ["novel.draft_optimize.full", "整体优化大纲草稿"],
           ["novel.compact_book.structure", "规划紧凑篇幅的全书结构", ["strategy"]],
+          ["novel.branching.explore_routes", "推演多路线剧情分支"],
         ] },
       { id: "volume-continuity", title: "卷内人物与伏笔", description: "排章时对照人物出场、关系走向以及大纲对伏笔的安排。", steps: [],
         prompts: [
@@ -193,6 +194,7 @@ export const atlasScopes: AtlasScope[] = [
           ["character.conversation.turn", "与角色开展对话"],
           ["character.conversation.reply", "扮演本书角色回应"],
           ["character.conversation.influence", "评估角色对话后文影响"],
+          ["novel.agency.character_turn", "推演角色自主行动草案"],
         ] },
       { id: "style-profile", title: "准备本书的写法", description: "从正文、拆书结果或创作简报提取写法，整理出生成时可用的风格约束。", steps: [],
         prompts: [
@@ -204,6 +206,7 @@ export const atlasScopes: AtlasScope[] = [
           ["style.profile.sanitize_for_generation", "整理生成用的风格约束", ["materials"]],
           ["style.anti_ai_rule.draft", "起草去 AI 腔规则"],
           ["style.recommendation", "推荐适用写法", ["materials"]],
+          ["novel.author.preference_extract", "提炼作者创作偏好"],
         ] },
     ],
   },
@@ -230,6 +233,9 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.review.repair", "整章修文", ["repair"]],
           ["novel.continuation.rewrite_similarity", "重写续写中相似的桥段", ["repair"]],
           ["novel.compact_book.ending_audit", "检查全书结尾", ["finish"]],
+          ["novel.reader.chapter_cold_read", "独立读者逐章冷读"],
+          ["novel.reader.curve_diagnosis", "诊断读感曲线与疲劳区间"],
+          ["novel.editing.second_draft_plan", "制定全书二稿精修建议"],
         ] },
       { id: "chapter-memory", title: "把变化带入后文", description: "正文保存后，对照原文维护摘要、人物状态、时间线和伏笔。", steps: ["extract"],
         prompts: [
@@ -249,6 +255,7 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.director.manual_edit_impact", "评估手动修改影响"],
           ["director.issue.assessment", "评估导演遇到的问题"],
           ["director.state_proposal_resolution", "判断状态提案"],
+          ["novel.director.adaptive_window_strategy", "制定自适应导演窗口策略"],
         ] },
     ],
   },

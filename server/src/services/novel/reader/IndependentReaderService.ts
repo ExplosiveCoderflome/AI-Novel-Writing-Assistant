@@ -157,7 +157,7 @@ export async function runIndependentReaderColdRead(
       options: {
         novelId: input.novelId,
         chapterId: ch.chapterId,
-        provider: input.provider ?? "deepseek",
+        provider: input.provider,
         model: input.model,
         temperature: 0.3,
       },
@@ -236,7 +236,7 @@ export async function runIndependentReaderColdRead(
       },
       options: {
         novelId: input.novelId,
-        provider: input.provider ?? "deepseek",
+        provider: input.provider,
         model: input.model,
         temperature: 0.2,
       },

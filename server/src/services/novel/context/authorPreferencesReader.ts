@@ -74,6 +74,7 @@ export async function readAuthorPreferences(
     prisma.creativeDecision.findMany({
       where: {
         novelId: query.novelId,
+        category: { not: "author_preference_rule" },
       },
       orderBy: [{ createdAt: "desc" }],
       take: 40,

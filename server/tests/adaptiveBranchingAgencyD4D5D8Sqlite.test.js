@@ -25,7 +25,7 @@ async function cleanupNovel(novelId) {
 test("D4 Adaptive Director inside V2: allocates risk-weighted plans while F5 guard enforces locks and budget caps", async () => {
   const novelId = "d4-adaptive-novel";
   await cleanupNovel(novelId);
-  await prisma.novel.create({ data: { id: novelId, title: "自适应导演测试书", directorVersion: "v2" } });
+  await prisma.novel.create({ data: { id: novelId, title: "自适应导演测试书", directorVersion: "v2", directorEpoch: 2 } });
   await prisma.chapter.createMany({
     data: [
       { id: `${novelId}-c32`, novelId, order: 32, title: "雨天晚饭", expectation: "两人雨天吃顿饭缓和关系", authorProvenance: "ai_generated" },
@@ -107,6 +107,31 @@ test("D4 Adaptive Director inside V2: allocates risk-weighted plans while F5 gua
     // Ch 34 locked chapter is blocked by F5 guard!
     assert.equal(d34.validation.approved, false);
     assert.ok(d34.validation.blockingErrors.some((e) => e.includes("定稿锁定")));
+
+    // Stale directorEpoch must be blocked by F5 guard against DB novel.directorEpoch
+    const staleEpochPlan = await planAdaptiveDirectorWindow({
+      novelId,
+      fromChapterOrder: 32,
+      toChapterOrder: 33,
+      directorEpoch: 1,
+      authorizedPerChapterTokenCap: 50_000,
+    });
+    assert.equal(staleEpochPlan.decisions.every((d) => d.validation.approved === false), true);
+    assert.ok(staleEpochPlan.decisions[0].validation.blockingErrors.some((e) => e.includes("执行代次隔离")));
+
+    // Tight window budget cap must NEVER overflow totalAuthorizedBudgetTokens
+    const tightBudgetPlan = await planAdaptiveDirectorWindow({
+      novelId,
+      fromChapterOrder: 32,
+      toChapterOrder: 34,
+      directorEpoch: 2,
+      authorizedPerChapterTokenCap: 18_000,
+      authorizedWindowTokenCap: 18_000,
+    });
+    assert.ok(
+      tightBudgetPlan.totalAllocatedTokens <= tightBudgetPlan.totalAuthorizedBudgetTokens,
+      `allocated ${tightBudgetPlan.totalAllocatedTokens} exceeded cap ${tightBudgetPlan.totalAuthorizedBudgetTokens}`,
+    );
   } finally {
     promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
     await cleanupNovel(novelId);
@@ -196,7 +221,10 @@ test("D5 Isolated Story Branching: zero mainline writes while draft, cross-branc
     });
     assert.equal(merged.merged, true);
     assert.ok(merged.snapshotId);
-    assert.equal((await prisma.chapter.findUnique({ where: { id: c51.id } })).content, "她松开了林舟的手，在雾里只留下一句：别来找我。");
+    const c51AfterMerge = await prisma.chapter.findUnique({ where: { id: c51.id } });
+    assert.equal(c51AfterMerge.content, "她松开了林舟的手，在雾里只留下一句：别来找我。");
+    assert.equal(c51AfterMerge.authorProvenance, "human_edited", "author-confirmed branch merge must mark chapter as human_edited");
+    assert.ok(c51AfterMerge.humanEditedAt, "author-confirmed branch merge must stamp humanEditedAt");
 
     // Stale baseline check: mutating Ch 50 blocks subsequent merge of old session!
     await prisma.chapter.update({ where: { id: c50.id }, data: { content: "作者改写了第50章渡口结局。" } });
