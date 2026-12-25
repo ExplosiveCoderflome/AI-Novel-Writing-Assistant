@@ -12,6 +12,20 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2026-12-25" description="v0.9.10">
+
+- Model routes now apply protocol, reasoning effort, and output caps strictly to matching provider/model identities, including during chapter continuation. Structured fallback models persist independent protocol, format, and reasoning effort settings, support clearing output caps back to default, and preserve cancellation errors instead of wrapping them as primary failures. Route lookup database errors now surface clearly instead of silently falling back to defaults.
+- Existing novels started before this upgrade resume production cleanly without false snapshot conflicts from new fallback fields, and compatible providers with provider-level reasoning effort no longer trigger configuration drift during structured review and repair.
+- Custom provider authentication stays consistent across model discovery, connectivity checks, generation, and image generation. Knowledge-base embedding credentials and URLs save independently without overwriting writing providers, and quick setup avoids overwriting existing custom providers while syncing probed protocols immediately.
+- Removing or disabling a provider checks all active references including structured fallback. Local provider updates and removals no longer block on model list refreshes, refresh errors surface separately, and manual capability overrides can be restored to auto-detected profiles.
+- AI Live displays the actual resolved provider, model, rendered prompt, and thinking toggle, aggregates usage across structured generation and JSON repair, isolates empty-stream fallbacks and semantic retries into separate cards without double-counting, removes expired active sessions after reconnect, and avoids duplicate cache metrics.
+- Manual creation and Director V2 original/continuation openings persist target platform selections (including AI recommendations and continuation retries), stop creating orphan books when opening is cancelled, and allow platform updates while manual creation confirmation is pending.
+- Auto-Director confirmation retains adopted reference/continuation carryover contracts and book-level issue policies, and clearing a reference book in the form cleanly removes previous sources and carryover contracts instead of reviving them.
+- Resource recommendations during manual creation follow the selected model. Continuation sources and author-selected analysis sections (including style and technique) flow strictly into Director V2 macro, world, character, and volume planning without silently falling back to raw text on database errors, while AI freedom and project mode enter planning context and source errors display actionable bilingual guidance.
+- Sincere thanks to @juhuakaipingagier for your continued testing and feedback—submitting 32 more issue reports (#597–#604, #608–#617, #622–#626, #632–#637, #643–#645) that helped us pinpoint and fix the model routing, provider configuration, AI Live, and book-opening issues in this release.
+
+</Update>
+
 <Update label="2026-12-24" description="v0.9.9">
 
 - Resume book analysis after a timeout or restart without repeating completed or frozen sections. Retrying one section no longer marks the whole analysis complete. Late results cannot overwrite progress after archiving or stopping.
