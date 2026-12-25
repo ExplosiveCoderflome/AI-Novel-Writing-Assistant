@@ -783,4 +783,16 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     key: "world.axioms.suggest@v1",
     load: () => require("../prompts/world/world.prompts").worldAxiomSuggestionPrompt as UnknownPromptAsset,
   },
+  {
+    key: "novel.reader.chapter_cold_read@v1",
+    load: () => require("../prompts/novel/reader/independentReader.prompts").independentReaderChapterPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.reader.curve_diagnosis@v1",
+    load: () => require("../prompts/novel/reader/independentReader.prompts").readingCurveDiagnosisPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.author.preference_extract@v1",
+    load: () => require("../prompts/novel/personalization/authorPreference.prompts").authorPreferenceExtractPrompt as UnknownPromptAsset,
+  },
 ];

@@ -133,3 +133,9 @@ Prompt Runner 的默认上下文提供者会加载 RAG 和章节生产能力。�
   - 实验分支通过 `branchId` 严格隔离，未采纳分支不得污染主线或跨分支可见。
 - **原文优先查证（`lookupScopedProseEvidence`）**：先按 `StoryReadScope` 过滤范围再检索；在预算内保留近期章节全量正文以留住语气与潜台词，对远期事件按场景锚点回读原文并附带精确偏移、来源哈希与截断原因；未命中线索如实记入 `missingReasons`，禁止虚构补全。
 - **三层修改影响分析（`analyzeThreeLayerChapterImpact`）**：修改前文后分别输出第一层确定性派生失效范围、第二层带原句引文与偏移的事实冲突、第三层标记 `needs_review` 且 `authorDecisionRequired: true` 的人物动机复核候选；绝不静默改写任何后文正文。
+
+## 全书理解、独立读者模拟与作者个性化（Stage 4 · D2 / D1 / D3）
+
+- **D2 全书理解与多视角认知矩阵（`server/src/services/novel/understanding/`）**：基于 `NovelContextReader` 汇总作者确认的全书意图与红线，并通过 `resolveEpistemicPerspectiveView` 严格按截止章与视角投影真相、怀疑与误解，同步支持角色历史别名还原，避免早期章节泄露未来真名或跨角色秘密。
+- **D1 独立 AI 读者与读感曲线（`server/src/services/novel/reader/`）**：注册独立 PromptAsset（`novel.reader.chapter_cold_read@v1`、`novel.reader.curve_diagnosis@v1`），仅通过 `readScopedStoryState({ perspective: "reader" })` 读取截止范围纯正文与版本匹配的累积阅读记忆，严禁透传书稿合同、细纲、任务单、场景卡、角色秘密或未来章节；所有引文经 `verifyExactQuoteInProse` 确定性核验，拒绝意译与脑补，且全程严格只读不修改正文或台账。
+- **D3 作者个性化偏好（`server/src/services/novel/personalization/`）**：注册 `novel.author.preference_extract@v1`，由确定性守卫确保单次特殊修改或被动保留稿件绝不自动升格为规则；仅累计多次主动修改/拒绝信号后生成待确认候选；确认规则支持场景/人物/单章级局部例外与一键撤销（不改旧稿），跨书复用默认关闭且开启时自动剥离来源书私稿样例。

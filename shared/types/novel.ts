@@ -15,6 +15,9 @@ import type { VolumePlan } from "./novel/volumePlanningTypes.js";
 export * from "./novel/contextReader.js";
 export * from "./novel/storyReadScope.js";
 export * from "./novel/executionPlan.js";
+export * from "./novel/bookUnderstanding.js";
+export * from "./novel/independentReader.js";
+export * from "./novel/authorPersonalization.js";
 export type {
   BaseCharacter,
   Character,
