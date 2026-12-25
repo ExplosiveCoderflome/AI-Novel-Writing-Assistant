@@ -115,3 +115,11 @@ Prompt Runner 的默认上下文提供者会加载 RAG 和章节生产能力。�
 ## 世界与标题的创作要求
 
 世界概念、参考改造、属性、骨架和标题使用同一份结构化创作要求。服务端按题材 ID 从父级到子级合并说明，遇到重复节点停止，旧请求仍能直接传入说明。世界骨架对缺少核对结果或仍有冲突的回答只允许再核对生成一次，JSON 不完整或数量错误不触发这次重试。小说标题从本书读取定位和全书目标，区分作者锁定、AI 建议与未决项。模型负责判断语义冲突，属性、骨架和标题在有要求时须返回核对结果，缺失或存在冲突时不得采纳。
+
+## 统一小说上下文只读门面（NovelContextReader）
+
+- **位置**：`server/src/services/novel/context/`（类型契约位于 `shared/types/novel/contextReader.ts`，由 `shared/types/novel.ts` 保持兼容导出）。
+- **六大独立只读领域**：`readCreativeIntent`（创作意图与分层约束）、`readWorldFacts`（世界硬规则与禁止方向）、`readStoryFacts`（按章截止的已发生事实与已确认正文摘要）、`readCharacterKnowledge`（单角色截止视角与他者秘密隔离）、`readNarrativeState`（规划/浮现/已回收分离的伏笔与未决冲突）、`readAuthorPreferences`（严格按书隔离、不把单章临时要求提升为书级规则的作者偏好）。
+- **维护边界**：不执行模型调用、不持有可写副本、不一次加载整本书；仅对现有 Prisma 权威表做按需只读投影并返回来源、版本、完整度与缺失原因。
+- **创作约束分层**：区分硬性要求（已发生事实、明确创作禁区、锁定角色设定）、章节核心职责与弹性引导（节奏、写法与留白，允许如平静晚餐等非反转章节保留空间）。
+- **已接入消费者**：标题生成（`TitleGenerationService.generateNovelTitles`）、关联小说的世界初稿生成（`worldDraftGeneration.createWorldDraftGenerateStream`）与全书改书快照（`bookEditAgent/snapshot`），共享 `buildUnifiedAvoidanceDirective` 确保全书目标与创作禁区变更后跨模块同步生效。
