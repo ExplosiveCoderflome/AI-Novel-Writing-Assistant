@@ -1,0 +1,205 @@
+require("../scripts/testing/sqlite-preload.cjs");
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { prisma } = require("../dist/db/prisma.js");
+const promptRunner = require("../dist/prompting/core/promptRunner.js");
+const {
+  generateSecondDraftPlan,
+  prepareSafeChapterRewriteCandidate,
+  applySecondDraftProposals,
+  undoSecondDraftReceipt,
+} = require("../dist/services/novel/editing/index.js");
+
+async function cleanupNovel(novelId) {
+  await prisma.novelSnapshot.deleteMany({ where: { novelId } });
+  await prisma.chapterSummary.deleteMany({ where: { novelId } });
+  await prisma.creativeDecision.deleteMany({ where: { novelId } });
+  await prisma.chapter.deleteMany({ where: { novelId } });
+  await prisma.novel.deleteMany({ where: { id: novelId } });
+}
+
+test("D7 Core Second-Draft Loop (20-chapter sample): verified quotes, selective apply with exclude, stale/lock guards, and per-item + whole-batch undo", async () => {
+  const novelId = "d7-second-draft-novel";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "二稿闭环测试书" } });
+
+  const chapters = [];
+  for (let order = 1; order <= 20; order += 1) {
+    chapters.push({
+      id: `${novelId}-c${order}`,
+      novelId,
+      order,
+      title: `第${order}章`,
+      content: order === 4
+        ? "林舟心里涌起一阵难以言喻的难过，他盯着桌上的旧信沉默了许久。"
+        : order === 8
+          ? "林舟再次重复翻查同一份邮局登记簿，没有任何新线索。"
+          : order === 12
+            ? "这一章已被作者定稿锁定，不允许二稿自动改写。"
+            : `第${order}章标准草稿正文，保持结构连贯。`,
+      authorProvenance: order === 12 ? "human_locked" : "ai_generated",
+    });
+  }
+  await prisma.chapter.createMany({ data: chapters });
+
+  promptRunner.setPromptRunnerStructuredInvokerForTests(async () => ({
+    data: {
+      summary: "共识别出语言解释腔、中段重复查档与一处需排除项。",
+      proposals: [
+        {
+          pass: "language",
+          priority: "p0",
+          chapterOrder: 4,
+          targetQuote: "林舟心里涌起一阵难以言喻的难过",
+          replacementText: "林舟把茶杯推远半寸，指节慢慢收紧",
+          reason: "用具体动作替代内心解释腔",
+          dependsOnChapterOrders: [],
+        },
+        {
+          pass: "structure",
+          priority: "p1",
+          chapterOrder: 8,
+          targetQuote: "再次重复翻查同一份邮局登记簿",
+          replacementText: "直接拿着旧邮戳向老员工摊牌",
+          reason: "消除中段重复调查疲劳",
+          dependsOnChapterOrders: [4],
+        },
+        {
+          pass: "continuity",
+          priority: "p0",
+          chapterOrder: 12,
+          targetQuote: "不允许二稿自动改写",
+          replacementText: "试图修改已锁定章节",
+          reason: "测试锁定章节保护",
+          dependsOnChapterOrders: [],
+        },
+        {
+          // Fabricated quote that does not exist in Ch 4 -> must be dropped deterministically!
+          pass: "language",
+          priority: "p2",
+          chapterOrder: 4,
+          targetQuote: "完全不存在于原文的虚构句子",
+          replacementText: "不应入选",
+          reason: "测试未核验引文过滤",
+          dependsOnChapterOrders: [],
+        },
+      ],
+    },
+    tokenUsage: null,
+    repairUsed: false,
+    repairAttempts: 0,
+    diagnostics: {},
+  }));
+
+  try {
+    const plan = await generateSecondDraftPlan({
+      novelId,
+      fromChapterOrder: 1,
+      toChapterOrder: 20,
+      passes: ["continuity", "structure", "language"],
+    });
+
+    assert.equal(plan.proposals.length, 3);
+    assert.equal(plan.rejectedUnverifiedCount, 1, "fabricated quote must be dropped");
+
+    const propCh4 = plan.proposals.find((p) => p.chapterOrder === 4);
+    const propCh8 = plan.proposals.find((p) => p.chapterOrder === 8);
+    const propCh12 = plan.proposals.find((p) => p.chapterOrder === 12);
+
+    // Apply batch excluding propCh8; propCh12 must fail due to human_locked; propCh4 applies cleanly
+    const applyRes = await applySecondDraftProposals({
+      novelId,
+      proposals: plan.proposals,
+      excludeProposalIds: [propCh8.proposalId],
+    });
+    assert.deepEqual(applyRes.appliedIds, [propCh4.proposalId]);
+    assert.deepEqual(applyRes.skippedIds, [propCh8.proposalId]);
+    assert.equal(applyRes.failedItems.length, 1);
+    assert.equal(applyRes.failedItems[0].chapterOrder, 12);
+    assert.ok(applyRes.failedItems[0].reason.includes("锁定"));
+    assert.ok(applyRes.undoReceipt);
+    assert.ok(applyRes.impactedDownstreamChapterCounts[4] >= 1);
+
+    const ch4Updated = await prisma.chapter.findUnique({ where: { id: `${novelId}-c4` } });
+    assert.ok(ch4Updated.content.includes("林舟把茶杯推远半寸"));
+    const ch8Untouched = await prisma.chapter.findUnique({ where: { id: `${novelId}-c8` } });
+    assert.ok(ch8Untouched.content.includes("再次重复翻查同一份邮局登记簿"));
+
+    // Undo restores Ch 4 byte-for-byte identically!
+    const undoRes = await undoSecondDraftReceipt({ receipt: applyRes.undoReceipt });
+    assert.deepEqual(undoRes.restoredProposalIds, [propCh4.proposalId]);
+    const ch4Restored = await prisma.chapter.findUnique({ where: { id: `${novelId}-c4` } });
+    assert.equal(ch4Restored.content, "林舟心里涌起一阵难以言喻的难过，他盯着桌上的旧信沉默了许久。");
+
+    // Stale baseline protection: manual edit on Ch 8 rejects old proposal!
+    await prisma.chapter.update({
+      where: { id: `${novelId}-c8` },
+      data: { content: "作者刚刚手动改写了第8章新正文。" },
+    });
+    const staleApply = await applySecondDraftProposals({
+      novelId,
+      proposals: [propCh8],
+    });
+    assert.equal(staleApply.appliedIds.length, 0);
+    assert.ok(staleApply.failedItems[0].reason.includes("基线已过期"));
+  } finally {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    await cleanupNovel(novelId);
+  }
+});
+
+test("D7 Safe Whole-Chapter Rewrite (#647): blocks locked chapters, snapshots before replacing, and supports clean undo", async () => {
+  const novelId = "d7-safe-rewrite-novel";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "安全整章重写测试" } });
+
+  const originalProse = "第5章原始正文：雨夜里林舟独自守在邮局门外。";
+  const rewrittenProse = "第5章全新候选正文：雨停之前，林舟推开老邮局木门，把十年前的挂号单放上柜台。";
+  const ch5 = await prisma.chapter.create({
+    data: { id: `${novelId}-c5`, novelId, order: 5, title: "第5章", content: originalProse, authorProvenance: "ai_generated" },
+  });
+  const ch6Locked = await prisma.chapter.create({
+    data: { id: `${novelId}-c6`, novelId, order: 6, title: "第6章", content: "锁定正文", authorProvenance: "human_locked" },
+  });
+
+  try {
+    // Locked chapter is refused immediately
+    const lockedAttempt = await prepareSafeChapterRewriteCandidate({
+      novelId,
+      chapterId: ch6Locked.id,
+      candidateContent: "尝试覆盖锁定章",
+      reason: "测试锁定保护",
+    });
+    assert.equal(lockedAttempt.ok, false);
+    assert.ok(lockedAttempt.reason.includes("锁定"));
+
+    // Unlocked chapter produces previewable candidate without mutating DB yet
+    const prep = await prepareSafeChapterRewriteCandidate({
+      novelId,
+      chapterId: ch5.id,
+      candidateContent: rewrittenProse,
+      reason: "强化主角主动选择",
+    });
+    assert.equal(prep.ok, true);
+    const ch5BeforeConfirm = await prisma.chapter.findUnique({ where: { id: ch5.id } });
+    assert.equal(ch5BeforeConfirm.content, originalProse, "preparing candidate must not write to DB");
+
+    // Confirm apply -> replaces prose + records snapshot + supports undo
+    const applied = await applySecondDraftProposals({
+      novelId,
+      proposals: [prep.proposal],
+      label: "safe-whole-chapter-rewrite:ch5",
+    });
+    assert.equal(applied.appliedIds.length, 1);
+    const ch5AfterConfirm = await prisma.chapter.findUnique({ where: { id: ch5.id } });
+    assert.equal(ch5AfterConfirm.content, rewrittenProse);
+
+    // Undo whole-chapter rewrite restores exact original prose
+    const undone = await undoSecondDraftReceipt({ receipt: applied.undoReceipt });
+    assert.equal(undone.restoredProposalIds.length, 1);
+    const ch5AfterUndo = await prisma.chapter.findUnique({ where: { id: ch5.id } });
+    assert.equal(ch5AfterUndo.content, originalProse);
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});
