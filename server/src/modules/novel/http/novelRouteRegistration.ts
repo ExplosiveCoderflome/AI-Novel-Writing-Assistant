@@ -17,6 +17,7 @@ import { registerNovelFramingRoutes } from "../setup/http/novelFramingRoutes";
 import { registerNovelPlanningRoutes } from "../planning/http/novelPlanningRoutes";
 import { registerNovelProductionRoutes } from "../production/http/novelProductionRoutes";
 import { registerNovelReviewRoutes } from "../production/http/novelReviewRoutes";
+import { registerNovelV1StudioRoutes } from "../production/http/novelV1StudioRoutes";
 import { registerNovelSnapshotCharacterRoutes } from "../characters/http/novelSnapshotCharacterRoutes";
 import { registerNovelStoryMacroRoutes } from "../planning/http/novelStoryMacroRoutes";
 import { registerNovelStorylineRoutes } from "../planning/http/novelStorylineRoutes";
@@ -238,6 +239,11 @@ export function registerNovelHttpRoutes(router: Router, services: NovelHttpServi
     auditIssueParamsSchema,
     reviewSchema,
     repairSchema,
+  });
+
+  registerNovelV1StudioRoutes({
+    router,
+    idParamsSchema,
   });
 
   registerNovelProductionRoutes({
