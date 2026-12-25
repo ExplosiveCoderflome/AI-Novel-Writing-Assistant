@@ -8,6 +8,11 @@ const {
   buildUnifiedAvoidanceDirective,
 } = require("../dist/services/novel/context/index.js");
 const { TitleGenerationService } = require("../dist/services/title/TitleGenerationService.js");
+const {
+  loadBookEditSnapshot,
+  renderBookEditSnapshotText,
+} = require("../dist/app/director/bookEditAgent/snapshot.js");
+const { createWorldDraftGenerateStream } = require("../dist/services/world/worldDraftGeneration.js");
 
 async function cleanupNovel(novelId) {
   await prisma.creativeDecision.deleteMany({ where: { novelId } });
@@ -262,4 +267,92 @@ test("F2 StoryFacts, CharacterKnowledge, NarrativeState & AuthorPreferences: cut
 
   await cleanupNovel(novelA);
   await cleanupNovel(novelB);
+});
+
+test("F2 consumers: BookEditSnapshot and WorldDraftGeneration both receive unified hard forbidden rules", async () => {
+  const novelId = "f2-consumers-novel";
+  await cleanupNovel(novelId);
+
+  await prisma.novel.create({
+    data: {
+      id: novelId,
+      title: "雨巷档案",
+      description: "现实主义慢热生活悬疑",
+      writingLanguage: "zh-CN",
+      styleTone: "温情克制，现实主义",
+      bookGoalJson: JSON.stringify({
+        forbiddenDirections: ["严禁超自然力量", "不得出现血脉觉醒或灵场设定"],
+      }),
+    },
+  });
+
+  // 1. BookEditSnapshot surfaces unifiedHardForbiddenRules even when BookContract is absent
+  const snapshot = await loadBookEditSnapshot(novelId);
+  assert.ok(Array.isArray(snapshot.unifiedHardForbiddenRules));
+  assert.ok(snapshot.unifiedHardForbiddenRules.some((r) => r.includes("严禁超自然力量")));
+  const rendered = renderBookEditSnapshotText(snapshot);
+  assert.ok(rendered.includes("严禁超自然力量"), "BookEditSnapshot text must surface unified hard forbidden rules");
+  assert.ok(rendered.includes("不得出现血脉觉醒或灵场设定"));
+
+  // 2. WorldDraftGeneration injects unified hard forbidden rules when bound to novelId
+  const capturedMessages = [];
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => ({
+    stream: async (messages) => {
+      capturedMessages.push(messages.map((m) => String(m.content)).join("\n"));
+      const jsonPayload = JSON.stringify({
+        description: "一座紧邻码头的现实主义旧城，不存在任何超自然元素。",
+        background: "老城区邮局与旧街坊的十年往事",
+        geography: "潮湿的青石巷与老码头",
+        cultures: "守望相助的市井人情",
+        magicSystem: "无（纯现实设定）",
+        politics: "基层街道与老旧片区改造",
+        races: "普通市民",
+        religions: "传统民俗",
+        technology: "当代日常科技",
+        conflicts: "拆迁记忆与旧日误解",
+        history: "近三十年的旧城变迁",
+        economy: "小商铺与老字号手艺",
+        factions: "街坊委员会与老邮局退休职工",
+        axioms: "一切谜题均须符合现实逻辑",
+        overviewSummary: "现实主义老城群像舞台",
+      });
+      return (async function* () {
+        yield { content: jsonPayload };
+      })();
+    },
+  }));
+
+  try {
+    const streamHandle = await createWorldDraftGenerateStream(
+      {
+        novelId,
+        name: "青石巷现实舞台",
+        description: "雨季老城区的日常舞台",
+        worldType: "现实都市",
+        complexity: "standard",
+        dimensions: {
+          geography: true,
+          culture: true,
+          magicSystem: false,
+          technology: true,
+          history: true,
+        },
+        provider: "deepseek",
+        model: "deepseek-chat",
+      },
+      {
+        createSnapshot: async () => {},
+        queueRagUpsert: () => {},
+      },
+    );
+    for await (const _chunk of streamHandle.stream) {
+      // consume stream
+    }
+    assert.equal(capturedMessages.length, 1);
+    assert.ok(capturedMessages[0].includes("严禁超自然力量"), "world draft generation must receive unified supernatural ban");
+    assert.ok(capturedMessages[0].includes("不得出现血脉觉醒或灵场设定"));
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+    await cleanupNovel(novelId);
+  }
 });

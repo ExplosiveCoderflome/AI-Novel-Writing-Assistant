@@ -17,6 +17,7 @@ import { extractBookEditCrossStageContext } from "./executors/worldCrossStageCon
 import { directorVolumeChapterPlanFilter } from "../planning";
 import { fingerprintOutlineChapterReplacement } from "./executors/outlineRangeExecutor";
 import { readBookSteeringDirectives } from "./steeringDirectives";
+import { novelContextReader } from "../../../services/novel/context";
 import {
   fingerprintBookEditProse,
   formatCharacterRelationBeforeSummary,
@@ -303,6 +304,13 @@ export async function loadBookEditSnapshot(
     if (fields.size > 0) preservedChapterFields[planId] = Array.from(fields);
   }
 
+  const unifiedIntent = db === prisma
+    ? await novelContextReader.readCreativeIntent({ novelId }).catch(() => null)
+    : null;
+  const unifiedHardForbiddenRules = unifiedIntent?.data.forbiddenRules.length
+    ? unifiedIntent.data.forbiddenRules
+    : undefined;
+
   return {
     novelId,
     title: novel.title,
@@ -330,5 +338,6 @@ export async function loadBookEditSnapshot(
       generationPolicyJson: novel.novelWorld?.generationPolicyJson,
       storyMacroPlan: novel.storyMacroPlan,
     }),
+    unifiedHardForbiddenRules,
   };
 }

@@ -102,4 +102,5 @@ export interface BookEditSnapshot {
   totalPayoffCount?: number;
   totalResourceCount?: number;
   crossStageContext?: BookEditCrossStageContext;
+  unifiedHardForbiddenRules?: string[];
 }

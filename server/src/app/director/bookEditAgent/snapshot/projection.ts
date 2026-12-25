@@ -44,6 +44,16 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
   if (crossStageLines.length > 0) {
     sections.push(...crossStageLines);
   }
+  const existingRedLinesText = snapshot.bookContract?.absoluteRedLines ?? "";
+  const extraHardForbiddenRules = (snapshot.unifiedHardForbiddenRules ?? [])
+    .filter((rule) => rule.trim().length > 0 && !existingRedLinesText.includes(rule.trim()));
+  if (extraHardForbiddenRules.length > 0) {
+    sections.push(
+      isEn
+        ? `Unified Hard Forbidden Rules (must never be violated): ${clip(extraHardForbiddenRules.join("; "), 320)}`
+        : `统一硬性创作禁区（所有改书方案严禁突破）：${clip(extraHardForbiddenRules.join("；"), 320)}`,
+    );
+  }
 
   if (snapshot.world) {
     const worldDetails = (Object.entries(snapshot.world.fields) as Array<[BookEditWorldField, string]>)
