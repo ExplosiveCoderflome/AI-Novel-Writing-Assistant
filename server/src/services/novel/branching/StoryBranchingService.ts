@@ -1,0 +1,237 @@
+import { randomUUID } from "node:crypto";
+import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type {
+  IsolatedStoryBranchRoute,
+  StoryBranchMergePreview,
+  StoryBranchMergeResult,
+  StoryBranchSession,
+} from "@ai-novel/shared/types/novel/storyBranching";
+import { prisma } from "../../../db/prisma";
+import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
+import { storyBranchExplorePrompt } from "../../../prompting/prompts/novel/branching/storyBranching.prompts";
+import { computeProseHash, novelContextReader, readScopedStoryState } from "../context";
+
+/**
+ * Generates an isolated multi-route story branching draft session (D5 P1).
+ *
+ * Hard Guarantees:
+ * - ZERO writes to mainline chapters, characters, RAG, reader memory, or tasks while in draft.
+ * - Binds the session to the exact `baselineChapterHash` of `forkAfterChapterOrder`.
+ * - Each route gets a unique `branchId` strictly isolated from mainline & sibling branches.
+ */
+export async function exploreIsolatedStoryBranches(input: {
+  novelId: string;
+  forkAfterChapterOrder: number;
+  authorQuestion: string;
+  projectionChapters?: number;
+  includeTrialScene?: boolean;
+  provider?: LLMProvider;
+  model?: string;
+}): Promise<StoryBranchSession> {
+  const [novel, forkChapter, intentRes] = await Promise.all([
+    prisma.novel.findUnique({ where: { id: input.novelId }, select: { title: true } }),
+    prisma.chapter.findFirst({
+      where: { novelId: input.novelId, order: input.forkAfterChapterOrder },
+      select: { id: true, order: true, title: true, content: true },
+    }),
+    novelContextReader.readCreativeIntent({ novelId: input.novelId }),
+  ]);
+
+  if (!forkChapter || !(forkChapter.content ?? "").trim()) {
+    throw new Error(`第 ${input.forkAfterChapterOrder} 章尚无可用正文，无法以此作为剧情分支推演起点`);
+  }
+
+  const baselineChapterHash = computeProseHash(forkChapter.content);
+  const projectionChapters = Math.max(1, Math.min(12, Math.floor(input.projectionChapters ?? 5)));
+
+  const result = await runStructuredPrompt({
+    asset: storyBranchExplorePrompt,
+    promptInput: {
+      bookTitle: novel?.title ?? "当前作品",
+      forkAfterChapterOrder: forkChapter.order,
+      forkChapterExcerpt: (forkChapter.content ?? "").slice(-2500),
+      authorQuestion: input.authorQuestion,
+      projectionChapters,
+      hardForbiddenRules: intentRes.data.forbiddenRules,
+      includeTrialScene: Boolean(input.includeTrialScene),
+    },
+    options: {
+      novelId: input.novelId,
+      provider: input.provider ?? "deepseek",
+      model: input.model,
+      temperature: 0.55,
+    },
+  });
+
+  const sessionId = `branch-sess-${randomUUID().slice(0, 8)}`;
+  const routes: IsolatedStoryBranchRoute[] = result.output.routes.map((r) => ({
+    branchId: `${sessionId}:${r.routeKey}`,
+    routeKey: r.routeKey,
+    label: r.label,
+    summary: r.summary,
+    advantages: r.advantages,
+    risksAndCosts: r.risksAndCosts,
+    requiredEarlierSetups: r.requiredEarlierSetups,
+    futureChapterProjections: r.futureChapterProjections,
+    endingImpact: r.endingImpact,
+    trialSceneDraft: r.trialSceneDraft ?? null,
+  }));
+
+  return {
+    sessionId,
+    novelId: input.novelId,
+    forkAfterChapterOrder: forkChapter.order,
+    forkChapterId: forkChapter.id,
+    baselineChapterHash,
+    authorQuestion: input.authorQuestion,
+    comparisonSummary: result.output.comparisonSummary,
+    routes,
+    status: "draft",
+    mainlineUntouched: true,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Reads a single isolated branch through F4's `readScopedStoryState` so sibling branches
+ * and mainline remain 100% invisible to each other.
+ */
+export async function readIsolatedBranchDraftView(input: {
+  session: StoryBranchSession;
+  branchId: string;
+}) {
+  const route = input.session.routes.find((r) => r.branchId === input.branchId);
+  if (!route) {
+    throw new Error(`未找到实验分支 ${input.branchId}`);
+  }
+  const branchDraftChapters: Record<string, Array<{ chapterId: string; chapterOrder: number; title: string; content: string }>> = {
+    [route.branchId]: route.futureChapterProjections.map((proj, idx) => ({
+      chapterId: `${route.branchId}-ch-${proj.chapterOrder}`,
+      chapterOrder: proj.chapterOrder,
+      title: `${route.label} · 第 ${proj.chapterOrder} 章草案`,
+      content: idx === 0 && route.trialSceneDraft ? `${proj.beatSummary}\n\n${route.trialSceneDraft}` : proj.beatSummary,
+    })),
+  };
+
+  const maxOrder = Math.max(
+    input.session.forkAfterChapterOrder + 1,
+    ...route.futureChapterProjections.map((p) => p.chapterOrder),
+  );
+  return readScopedStoryState(
+    {
+      novelId: input.session.novelId,
+      asOfChapter: maxOrder,
+      boundary: "after",
+      branchId: route.branchId,
+      perspective: "reader",
+      purpose: "story_branch_draft_preview",
+    },
+    { branchDraftChapters },
+  );
+}
+
+/**
+ * Previews merging a selected branch (or only a single trial scene) into mainline,
+ * verifying baseline hash freshness and surfacing prerequisite setup warnings.
+ */
+export async function previewStoryBranchMerge(input: {
+  session: StoryBranchSession;
+  branchId: string;
+  mode: "whole_route" | "single_trial_scene";
+}): Promise<StoryBranchMergePreview> {
+  const route = input.session.routes.find((r) => r.branchId === input.branchId);
+  if (!route) {
+    throw new Error(`未找到实验分支 ${input.branchId}`);
+  }
+  const currentFork = await prisma.chapter.findUnique({
+    where: { id: input.session.forkChapterId },
+    select: { content: true },
+  });
+  const currentHash = computeProseHash(currentFork?.content);
+  const baselineValid = Boolean(currentFork && currentHash === input.session.baselineChapterHash);
+  const prerequisiteWarnings = route.requiredEarlierSetups.map((setup) => (
+    input.mode === "single_trial_scene"
+      ? `单独吸收试写场景前，请确认前期是否已补足铺垫：${setup}`
+      : `采用该路线需同步确认前期铺垫：${setup}`
+  ));
+
+  return {
+    sessionId: input.session.sessionId,
+    branchId: route.branchId,
+    mode: input.mode,
+    baselineValid,
+    baselineError: baselineValid
+      ? undefined
+      : `分叉基线第 ${input.session.forkAfterChapterOrder} 章已发生变更（基线 ${input.session.baselineChapterHash} != 当前 ${currentHash}），请先重新比较推演`,
+    prerequisiteWarnings,
+    targetChapterOrders: input.mode === "single_trial_scene"
+      ? [input.session.forkAfterChapterOrder + 1]
+      : route.futureChapterProjections.map((p) => p.chapterOrder),
+  };
+}
+
+/**
+ * Merges a selected branch trial scene into the specified target chapter with baseline
+ * hash validation, lock protection, and automatic pre-merge `NovelSnapshot` for clean undo.
+ */
+export async function mergeStoryBranchSceneToChapter(input: {
+  session: StoryBranchSession;
+  branchId: string;
+  targetChapterId: string;
+  mode: "whole_route" | "single_trial_scene";
+}): Promise<StoryBranchMergeResult> {
+  const preview = await previewStoryBranchMerge({
+    session: input.session,
+    branchId: input.branchId,
+    mode: input.mode,
+  });
+  if (!preview.baselineValid) {
+    return {
+      merged: false,
+      reason: preview.baselineError,
+      prerequisiteWarnings: preview.prerequisiteWarnings,
+    };
+  }
+
+  const route = input.session.routes.find((r) => r.branchId === input.branchId)!;
+  const targetChapter = await prisma.chapter.findFirst({
+    where: { id: input.targetChapterId, novelId: input.session.novelId },
+    select: { id: true, order: true, title: true, content: true, authorProvenance: true },
+  });
+  if (!targetChapter) {
+    return { merged: false, reason: "目标章节不存在", prerequisiteWarnings: preview.prerequisiteWarnings };
+  }
+  if (targetChapter.authorProvenance === "human_locked") {
+    return { merged: false, reason: "目标章节已被作者定稿锁定，禁止合入分支内容", prerequisiteWarnings: preview.prerequisiteWarnings };
+  }
+
+  const mergedText = input.mode === "single_trial_scene"
+    ? (route.trialSceneDraft ?? route.summary)
+    : [route.summary, route.trialSceneDraft ?? ""].filter(Boolean).join("\n\n");
+
+  const previousContent = targetChapter.content ?? "";
+  const snapshot = await prisma.novelSnapshot.create({
+    data: {
+      novelId: input.session.novelId,
+      triggerType: "story_branch_merge",
+      label: `branch-merge:${route.routeKey}:ch${targetChapter.order}`,
+      snapshotData: JSON.stringify({
+        chapters: [{ id: targetChapter.id, order: targetChapter.order, title: targetChapter.title, content: previousContent }],
+      }),
+    },
+  });
+
+  await prisma.chapter.update({
+    where: { id: targetChapter.id },
+    data: { content: mergedText },
+  });
+
+  return {
+    merged: true,
+    snapshotId: snapshot.id,
+    mergedChapterOrder: targetChapter.order,
+    previousContent,
+    mergedContent: mergedText,
+    prerequisiteWarnings: preview.prerequisiteWarnings,
+  };
+}

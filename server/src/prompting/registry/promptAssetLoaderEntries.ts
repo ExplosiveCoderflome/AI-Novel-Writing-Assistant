@@ -795,4 +795,20 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     key: "novel.author.preference_extract@v1",
     load: () => require("../prompts/novel/personalization/authorPreference.prompts").authorPreferenceExtractPrompt as UnknownPromptAsset,
   },
+  {
+    key: "novel.editing.second_draft_plan@v1",
+    load: () => require("../prompts/novel/editing/secondDraft.prompts").secondDraftPlanPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.director.adaptive_window_strategy@v1",
+    load: () => require("../prompts/novel/director/adaptiveStrategy.prompts").adaptiveWindowStrategyPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.branching.explore_routes@v1",
+    load: () => require("../prompts/novel/branching/storyBranching.prompts").storyBranchExplorePrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.agency.character_turn@v1",
+    load: () => require("../prompts/novel/agency/characterAgency.prompts").characterAgencyTurnPrompt as UnknownPromptAsset,
+  },
 ];

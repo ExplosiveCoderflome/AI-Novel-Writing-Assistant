@@ -18,6 +18,10 @@ export * from "./novel/executionPlan.js";
 export * from "./novel/bookUnderstanding.js";
 export * from "./novel/independentReader.js";
 export * from "./novel/authorPersonalization.js";
+export * from "./novel/secondDraftEdit.js";
+export * from "./novel/adaptiveDirector.js";
+export * from "./novel/storyBranching.js";
+export * from "./novel/characterAgency.js";
 export type {
   BaseCharacter,
   Character,

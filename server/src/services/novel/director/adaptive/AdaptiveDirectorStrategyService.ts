@@ -1,0 +1,171 @@
+import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type {
+  AdaptiveDirectorWindowPlan,
+  GuardedAdaptiveChapterDecision,
+} from "@ai-novel/shared/types/novel/adaptiveDirector";
+import type { ChapterExecutionPlan } from "@ai-novel/shared/types/novel/executionPlan";
+import { prisma } from "../../../../db/prisma";
+import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
+import { adaptiveWindowStrategyPrompt } from "../../../../prompting/prompts/novel/director/adaptiveStrategy.prompts";
+import {
+  STANDARD_CHAPTER_EXECUTION_PLAN,
+  validateAndNormalizeChapterExecutionPlan,
+} from "../../runtime/executionPlanGuard";
+
+/**
+ * Adaptive Director Window Strategy inside V2 (D4 P1).
+ *
+ * - AI proposes risk-weighted `ChapterExecutionPlan` across a chapter window
+ *   (e.g., deep consistency + distant prose lookup on milestone chapters, lightweight
+ *   strategy on routine/quiet transition chapters).
+ * - Every proposed chapter plan is programmatically verified through F5's
+ *   `validateAndNormalizeChapterExecutionPlan` enforcing director version/epoch,
+ *   manual lock, human-edit protection, and authorized per-chapter & window budget caps!
+ * - Reuses the single existing chapter production pipeline (ZERO V3 parallel rewrite).
+ */
+export async function planAdaptiveDirectorWindow(input: {
+  novelId: string;
+  fromChapterOrder: number;
+  toChapterOrder: number;
+  directorEpoch: number;
+  authorizedPerChapterTokenCap?: number;
+  authorizedWindowTokenCap?: number;
+  authorizedPerChapterCallCap?: number;
+  recentReaderFeedbackSummary?: string | null;
+  provider?: LLMProvider;
+  model?: string;
+}): Promise<AdaptiveDirectorWindowPlan> {
+  const fromOrder = Math.max(1, Math.floor(input.fromChapterOrder));
+  const toOrder = Math.max(fromOrder, Math.floor(input.toChapterOrder));
+  const perChapterCap = Math.max(5_000, Math.floor(input.authorizedPerChapterTokenCap ?? 60_000));
+  const perChapterCallCap = Math.max(1, Math.floor(input.authorizedPerChapterCallCap ?? 6));
+  const windowCap = Math.max(perChapterCap, Math.floor(input.authorizedWindowTokenCap ?? perChapterCap * (toOrder - fromOrder + 1)));
+
+  const [novel, chapters] = await Promise.all([
+    prisma.novel.findUnique({ where: { id: input.novelId }, select: { title: true, directorVersion: true } }),
+    prisma.chapter.findMany({
+      where: {
+        novelId: input.novelId,
+        order: { gte: fromOrder, lte: toOrder },
+      },
+      orderBy: { order: "asc" },
+      select: {
+        id: true,
+        order: true,
+        title: true,
+        expectation: true,
+        authorProvenance: true,
+        humanEditedAt: true,
+      },
+    }),
+  ]);
+
+  const chapterByOrder = new Map(chapters.map((c) => [c.order, c]));
+  const plannedChapters = [];
+  for (let order = fromOrder; order <= toOrder; order += 1) {
+    const ch = chapterByOrder.get(order);
+    plannedChapters.push({
+      order,
+      title: ch?.title ?? `第 ${order} 章`,
+      summary: ch?.expectation ?? null,
+    });
+  }
+
+  const aiResult = await runStructuredPrompt({
+    asset: adaptiveWindowStrategyPrompt,
+    promptInput: {
+      bookTitle: novel?.title ?? "当前作品",
+      fromChapterOrder: fromOrder,
+      toChapterOrder: toOrder,
+      authorizedTotalBudgetTokens: windowCap,
+      recentReaderFeedbackSummary: input.recentReaderFeedbackSummary ?? null,
+      plannedChapters,
+    },
+    options: {
+      novelId: input.novelId,
+      provider: input.provider ?? "deepseek",
+      model: input.model,
+      temperature: 0.25,
+    },
+  });
+
+  const proposalByOrder = new Map(aiResult.output.chapterPlans.map((p) => [p.chapterOrder, p]));
+  const decisions: GuardedAdaptiveChapterDecision[] = [];
+  let remainingWindowBudget = windowCap;
+  let totalAllocatedTokens = 0;
+  let fallbackUsedCount = 0;
+
+  for (let order = fromOrder; order <= toOrder; order += 1) {
+    const ch = chapterByOrder.get(order);
+    const raw = proposalByOrder.get(order);
+    const proposedPlan: ChapterExecutionPlan = raw
+      ? {
+        strategyName: raw.riskLevel === "routine" ? "lightweight" : "risk_focused",
+        planningDepth: raw.planningDepth,
+        contextRequirements: [
+          { kind: "recent_prose", required: true, maxTokens: raw.planningDepth === "lightweight" ? 3000 : 4500, reason: "保留近期正文衔接" },
+          { kind: "world_facts", required: true, maxTokens: 1500, reason: "遵守硬性世界规则与禁区" },
+          { kind: "character_knowledge", required: true, maxTokens: 2000, reason: "遵守人物认知边界" },
+          ...(raw.distantProseQueries.length > 0
+            ? [{ kind: "distant_prose" as const, required: false, maxTokens: 2500, reason: `回读关键远期铺垫：${raw.distantProseQueries.join("、")}` }]
+            : []),
+        ],
+        reviewScope: raw.reviewScope,
+        repairPolicy: {
+          enabled: true,
+          maxAttempts: raw.riskLevel === "milestone_climax" ? 2 : 1,
+          allowFullRewrite: false,
+        },
+        budget: {
+          maxTotalChapterTokens: raw.recommendedTokenBudget,
+          maxModelCalls: raw.recommendedModelCalls,
+        },
+        rationale: raw.rationale,
+      }
+      : { ...STANDARD_CHAPTER_EXECUTION_PLAN };
+
+    const effectiveCap = Math.min(perChapterCap, Math.max(1_000, remainingWindowBudget));
+    const validation = validateAndNormalizeChapterExecutionPlan(proposedPlan, {
+      novelId: input.novelId,
+      chapterId: ch?.id ?? `${input.novelId}-planned-${order}`,
+      chapterOrder: order,
+      directorVersion: "v2",
+      expectedDirectorVersion: novel?.directorVersion === "v1" ? "v1" : "v2",
+      directorEpoch: input.directorEpoch,
+      expectedDirectorEpoch: input.directorEpoch,
+      isManualLocked: ch?.authorProvenance === "human_locked",
+      hasHumanEdits: Boolean(ch?.humanEditedAt || ch?.authorProvenance === "human_edited"),
+      authorizedTokenCap: effectiveCap,
+      authorizedModelCallCap: perChapterCallCap,
+      allowModelSwitch: false,
+    });
+
+    if (validation.fallbackToStandard || !raw) {
+      fallbackUsedCount += 1;
+    }
+    const allocated = validation.effectivePlan.budget.maxTotalChapterTokens;
+    remainingWindowBudget = Math.max(0, remainingWindowBudget - allocated);
+    totalAllocatedTokens += allocated;
+
+    decisions.push({
+      chapterOrder: order,
+      riskLevel: raw?.riskLevel ?? "turning_point",
+      allowQuietChapter: raw?.allowQuietChapter ?? false,
+      distantProseQueries: raw?.distantProseQueries ?? [],
+      proposedPlan,
+      validation,
+    });
+  }
+
+  return {
+    novelId: input.novelId,
+    fromChapterOrder: fromOrder,
+    toChapterOrder: toOrder,
+    windowSummary: aiResult.output.windowSummary,
+    keyMilestones: aiResult.output.keyMilestones,
+    decisions,
+    totalAuthorizedBudgetTokens: windowCap,
+    totalAllocatedTokens,
+    fallbackUsedCount,
+  };
+}

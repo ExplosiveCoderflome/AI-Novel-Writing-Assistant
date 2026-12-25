@@ -139,3 +139,10 @@ Prompt Runner 的默认上下文提供者会加载 RAG 和章节生产能力。�
 - **D2 全书理解与多视角认知矩阵（`server/src/services/novel/understanding/`）**：基于 `NovelContextReader` 汇总作者确认的全书意图与红线，并通过 `resolveEpistemicPerspectiveView` 严格按截止章与视角投影真相、怀疑与误解，同步支持角色历史别名还原，避免早期章节泄露未来真名或跨角色秘密。
 - **D1 独立 AI 读者与读感曲线（`server/src/services/novel/reader/`）**：注册独立 PromptAsset（`novel.reader.chapter_cold_read@v1`、`novel.reader.curve_diagnosis@v1`），仅通过 `readScopedStoryState({ perspective: "reader" })` 读取截止范围纯正文与版本匹配的累积阅读记忆，严禁透传书稿合同、细纲、任务单、场景卡、角色秘密或未来章节；所有引文经 `verifyExactQuoteInProse` 确定性核验，拒绝意译与脑补，且全程严格只读不修改正文或台账。
 - **D3 作者个性化偏好（`server/src/services/novel/personalization/`）**：注册 `novel.author.preference_extract@v1`，由确定性守卫确保单次特殊修改或被动保留稿件绝不自动升格为规则；仅累计多次主动修改/拒绝信号后生成待确认候选；确认规则支持场景/人物/单章级局部例外与一键撤销（不改旧稿），跨书复用默认关闭且开启时自动剥离来源书私稿样例。
+
+## 二稿编辑、自适应导演、隔离分支与角色自主推演（Stage 5 · D7 / D4 / D5 / D8）
+
+- **D7 核心二稿可回退闭环与安全整章重写（`server/src/services/novel/editing/`）**：注册 `novel.editing.second_draft_plan@v1`，逐条核验 `targetQuote` 原句并绑定来源章内容哈希；批量采纳支持排除项、锁定保护与过期基线拒绝，写前自动落盘 `NovelSnapshot` 并返回 `SecondDraftUndoReceipt` 支持逐项/整批字节级撤回，同时提供安全整章重写候选预检（#647）。
+- **D4 V2 内自适应导演策略（`server/src/services/novel/director/adaptive/`）**：注册 `novel.director.adaptive_window_strategy@v1`，不另起 V3，仅在 V2 内按窗口风险为关键节点与安静日常章节建议不同规划/审校深度；每章建议经 F5 `validateAndNormalizeChapterExecutionPlan` 强校验预算上限、手改锁定与版本代次。
+- **D5 隔离多路线剧情推演（`server/src/services/novel/branching/`）**：注册 `novel.branching.explore_routes@v1`，草案阶段主线正文与台账零写入，各分支通过 F4 `branchId` 互不可见；合并前校验分叉基线哈希并提示前期铺垫前提，合入前自动创建 `NovelSnapshot`。
+- **D8 角色自主行动草案实验（`server/src/services/novel/agency/`）**：注册 `novel.agency.character_turn@v1`，硬限单次最多 5 名核心角色、最多 2 轮，每名角色仅接收自身档案与公开动向（严格隔离其他角色秘密），全程纯草案零落库写入。
