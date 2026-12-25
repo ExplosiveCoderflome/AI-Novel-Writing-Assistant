@@ -1,0 +1,146 @@
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { getNovelConfirmedUnderstanding } from "@/api/novel";
+import { useTranslation } from "@/i18n";
+import { readableChapter, type WorkspaceBook } from "../model";
+import { ReaderCurveSection } from "./ReaderCurveSection";
+import { SecondDraftSection } from "./SecondDraftSection";
+import { AuthorPreferenceSection } from "./AuthorPreferenceSection";
+
+type StudioTab = "reader" | "second_draft" | "preferences";
+
+interface ReaderAndRevisionStudioViewProps {
+  book: WorkspaceBook;
+  preview?: boolean;
+  onHandoffToBookEdit?: (prompt: string) => void;
+  onChapterContentUpdated?: () => Promise<void> | void;
+}
+
+export function ReaderAndRevisionStudioView({
+  book,
+  preview = false,
+  onHandoffToBookEdit,
+  onChapterContentUpdated,
+}: ReaderAndRevisionStudioViewProps) {
+  const { t } = useTranslation("directorNext");
+  const [activeTab, setActiveTab] = useState<StudioTab>("reader");
+
+  const maxReadableChapterOrder = useMemo(() => {
+    let maxOrder = 0;
+    for (const ch of book.chapters) {
+      if (readableChapter(ch) && ch.order > maxOrder) {
+        maxOrder = ch.order;
+      }
+    }
+    return maxOrder;
+  }, [book.chapters]);
+
+  const understandingQuery = useQuery({
+    queryKey: ["novel-v1-understanding", book.novel.id],
+    queryFn: async () => {
+      const response = await getNovelConfirmedUnderstanding(book.novel.id);
+      return response.data ?? null;
+    },
+    enabled: Boolean(book.novel.id) && !preview,
+  });
+
+  const understanding = understandingQuery.data;
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6">
+      <header className="space-y-1.5 border-b border-border/60 pb-4">
+        <h2 className="text-xl font-semibold tracking-tight text-foreground">
+          {t("readerStudio.title")}
+        </h2>
+        <p className="text-sm leading-6 text-muted-foreground">
+          {t("readerStudio.subtitle")}
+        </p>
+        {preview ? (
+          <p className="pt-1 text-xs text-amber-700 dark:text-amber-300">
+            {t("readerStudio.previewDisabled")}
+          </p>
+        ) : null}
+      </header>
+
+      {understanding ? (
+        <section aria-label={t("readerStudio.understandingHeading")} className="space-y-2 rounded-lg bg-muted/35 p-4 text-xs leading-5">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {t("readerStudio.understandingHeading")}
+          </h3>
+          {understanding.whatAuthorWantsToExpress || understanding.desiredReaderExperience || understanding.absoluteForbiddenRedLines.length > 0 ? (
+            <div className="space-y-1.5 text-foreground/90">
+              {understanding.whatAuthorWantsToExpress ? (
+                <p>
+                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingExpress")}：</span>
+                  {understanding.whatAuthorWantsToExpress}
+                </p>
+              ) : null}
+              {understanding.desiredReaderExperience ? (
+                <p>
+                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingExperience")}：</span>
+                  {understanding.desiredReaderExperience}
+                </p>
+              ) : null}
+              {understanding.absoluteForbiddenRedLines.length > 0 ? (
+                <p>
+                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingRedLines")}：</span>
+                  {understanding.absoluteForbiddenRedLines.join("；")}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-muted-foreground">{t("readerStudio.understandingEmpty")}</p>
+          )}
+        </section>
+      ) : null}
+
+      <div role="tablist" aria-label={t("readerStudio.title")} className="flex flex-wrap gap-2 border-b border-border/60 pb-2">
+        {(
+          [
+            { key: "reader", label: t("readerStudio.tabs.reader") },
+            { key: "second_draft", label: t("readerStudio.tabs.secondDraft") },
+            { key: "preferences", label: t("readerStudio.tabs.preferences") },
+          ] as const
+        ).map((tab) => {
+          const selected = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setActiveTab(tab.key)}
+              className={`rounded-md px-3.5 py-2 text-sm font-medium transition-colors ${
+                selected
+                  ? "bg-primary/10 text-primary"
+                  : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div>
+        {activeTab === "reader" ? (
+          <ReaderCurveSection
+            novelId={book.novel.id}
+            maxReadableChapterOrder={maxReadableChapterOrder}
+            preview={preview}
+            onHandoffToBookEdit={onHandoffToBookEdit}
+          />
+        ) : activeTab === "second_draft" ? (
+          <SecondDraftSection
+            novelId={book.novel.id}
+            maxReadableChapterOrder={maxReadableChapterOrder}
+            preview={preview}
+            onApplied={onChapterContentUpdated}
+          />
+        ) : (
+          <AuthorPreferenceSection novelId={book.novel.id} preview={preview} />
+        )}
+      </div>
+    </div>
+  );
+}
