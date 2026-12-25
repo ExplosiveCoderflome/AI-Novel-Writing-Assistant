@@ -1,6 +1,7 @@
 import { REASONING_EFFORTS, type LLMProvider, type ReasoningEffort } from "@ai-novel/shared/types/llm";
 import { MODEL_ROUTE_REQUEST_PROTOCOLS, MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS, type ModelRouteRequestProtocol, type ModelRouteStructuredResponseFormat } from "@ai-novel/shared/types/novel";
 import { prisma } from "../db/prisma";
+import { isPrismaMissingTableError } from "../db/prismaErrors";
 import { currentStructuredFallbackSnapshot } from "../platform/llm/execution";
 
 const STRUCTURED_FALLBACK_ENABLED_KEY = "structuredFallback.enabled";
@@ -37,15 +38,6 @@ export interface StructuredFallbackSettings {
   requestProtocol: ModelRouteRequestProtocol;
   structuredResponseFormat: ModelRouteStructuredResponseFormat;
   reasoningEffort: ReasoningEffort | null;
-}
-
-function isMissingTableError(error: unknown): boolean {
-  return (
-    typeof error === "object"
-    && error !== null
-    && "code" in error
-    && (error as { code?: string }).code === "P2021"
-  );
 }
 
 function normalizeProvider(value: string | undefined | null): LLMProvider {
@@ -135,7 +127,7 @@ export async function getStructuredFallbackSettings(forceRefresh = false): Promi
     cachedSettings = buildSettingsFromEntries(valueMap);
     return cachedSettings;
   } catch (error) {
-    if (isMissingTableError(error)) {
+    if (isPrismaMissingTableError(error)) {
       cachedSettings = { ...DEFAULT_STRUCTURED_FALLBACK_SETTINGS };
       return cachedSettings;
     }
@@ -150,7 +142,7 @@ export async function saveStructuredFallbackSettings(input: Partial<StructuredFa
     provider: normalizeProvider(input.provider ?? previous.provider),
     model: normalizeModel(input.model ?? previous.model),
     temperature: clampTemperature(input.temperature ?? previous.temperature),
-    maxTokens: normalizeMaxTokens(input.maxTokens ?? previous.maxTokens),
+    maxTokens: input.maxTokens !== undefined ? normalizeMaxTokens(input.maxTokens) : previous.maxTokens,
     retryCount: normalizeRetryCount(input.retryCount ?? previous.retryCount),
     requestProtocol: input.requestProtocol ?? previous.requestProtocol,
     structuredResponseFormat: input.structuredResponseFormat ?? previous.structuredResponseFormat,
@@ -195,7 +187,7 @@ export async function saveStructuredFallbackSettings(input: Partial<StructuredFa
     cachedSettings = next;
     return next;
   } catch (error) {
-    if (isMissingTableError(error)) {
+    if (isPrismaMissingTableError(error)) {
       cachedSettings = next;
       return next;
     }

@@ -271,14 +271,14 @@ export async function completeQuickSetup(
     isActive: true,
     ...(write === "updateProvider" ? {} : { reasoningEnabled: true, hiddenModels: "[]" }),
   });
-  await reloadProviderSecretCache(provider);
-  evictSharedLimiters(provider);
 
   const initializeOnly = write === "createProvider";
   const probedProtocol = probe.structured?.requestProtocol ?? probe.requestProtocol;
   if (probedProtocol && (PROVIDER_REQUEST_PROTOCOLS as readonly string[]).includes(probedProtocol)) {
     await saveProviderRequestProtocol(provider, probedProtocol as ProviderRequestProtocol);
   }
+  await reloadProviderSecretCache(provider);
+  evictSharedLimiters(provider);
   await saveLLMSelectionSettings({ provider, model }, { initializeOnly });
   await Promise.all(MODEL_ROUTE_TASK_TYPES.map((taskType) => upsertModelRouteConfig(taskType, {
     provider,

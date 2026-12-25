@@ -1,6 +1,9 @@
 import { createLlmLiveRetryMessage, LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import { implicatesStructuredMode, recordFailedMode, runWithInvocationChain, observeInvocationParse } from "./compatibility";
-import { ProductionBudgetExceededError } from "../modules/production/common";
+import {
+  ProductionBudgetExceededError,
+  ProductionVersionConflictError,
+} from "../modules/production/common";
 import { redactInvocationPayload } from "../platform/llm/usage";
 import { formatModelError } from "@ai-novel/shared/errors";
 import { declarePromptCacheBoundary, getPromptCacheBoundary } from "../platform/llm/cache";
@@ -19,10 +22,15 @@ import {
   resolveLLMClientOptions,
   type ResolvedLLMClientOptions,
 } from "./factory";
-import { resolveModel, toStructuredOutputStrategy } from "./modelRouter";
+import { matchesModelRouteIdentity, resolveModel, toStructuredOutputStrategy } from "./modelRouter";
+import {
+  buildStructuredAttemptClientOptions,
+  buildStructuredFallbackTargetOptions,
+  computeStructuredAttemptTemperature,
+  resolveStructuredTargetStrategyOrder,
+} from "./structuredExecutionPlan";
 import {
   buildStructuredCallOptions,
-  structuredStrategySequence,
   classifyStructuredOutputFailure,
   extractStructuredOutputErrorCategory,
   resolveStructuredOutputProfile,
@@ -167,20 +175,6 @@ export function formatLivePrompt(messages: BaseMessage[]): string {
   }).join("\n\n");
 }
 
-function buildStrategySequence<T>(
-  profile: StructuredOutputProfile,
-  schema: ZodType<T>,
-): StructuredOutputStrategy[] {
-  return structuredStrategySequence(profile, schema);
-}
-
-function computeAttemptTemperature(baseTemperature: number, strategyIndex: number): number {
-  if (strategyIndex === 0) {
-    return baseTemperature;
-  }
-  return Math.min(baseTemperature, 0.2);
-}
-
 async function resolveAttemptTarget(input: {
   provider?: LLMProvider;
   model?: string;
@@ -222,8 +216,7 @@ async function resolveAttemptTarget(input: {
     executionMode: "plain",
   });
   const preferredStrategy = input.structuredStrategy ?? (route
-    && resolved.provider === route.provider
-    && resolved.model === route.model
+    && matchesModelRouteIdentity(resolved, route)
     ? toStructuredOutputStrategy(route.structuredResponseFormat)
     : null);
   return {
@@ -234,7 +227,9 @@ async function resolveAttemptTarget(input: {
     authMode: resolved.authMode,
     temperature: resolved.temperature,
     reasoningEnabled: input.reasoningEnabled,
-    reasoningEffort: resolved.reasoningEffort,
+    // Keep explicit caller/fallback overrides distinct from provider-derived defaults so
+    // structured execution and production preflight resolve the exact same reasoning behavior.
+    reasoningEffort: input.reasoningEffort,
     maxTokens: resolved.maxTokens,
     budgetTrace: resolved.budgetTrace,
     requestProtocol: resolved.requestProtocol,
@@ -257,25 +252,18 @@ async function invokeStructuredAttempt<T>(input: {
   fallbackAvailable: boolean;
   fallbackUsed: boolean;
 }): Promise<StructuredInvokeResult<T>> {
-  const attemptTemperature = computeAttemptTemperature(input.target.temperature, input.strategyIndex);
-  const resolved = await resolveLLMClientOptions(input.target.provider, {
-    fallbackProvider: "deepseek",
-    apiKey: input.target.apiKey,
-    baseURL: input.target.baseURL,
-    authMode: input.target.authMode,
-    model: input.target.model,
-    temperature: attemptTemperature,
-    reasoningEnabled: input.target.reasoningEnabled,
-    reasoningEffort: input.target.reasoningEffort,
-    maxTokens: input.target.maxTokens,
-    budgetOrigin: input.target.budgetTrace,
-    timeoutMs: input.baseInput.timeoutMs,
-    taskType: input.baseInput.taskType ?? "planner",
-    promptMeta: input.baseInput.promptMeta,
-    executionMode: "structured",
-    structuredStrategy: input.strategy,
-    requestProtocol: input.target.requestProtocol,
-  });
+  const attemptTemperature = computeStructuredAttemptTemperature(input.target.temperature, input.strategyIndex);
+  const resolved = await resolveLLMClientOptions(
+    input.target.provider,
+    buildStructuredAttemptClientOptions({
+      target: input.target,
+      strategy: input.strategy,
+      temperature: attemptTemperature,
+      timeoutMs: input.baseInput.timeoutMs,
+      taskType: input.baseInput.taskType,
+      promptMeta: input.baseInput.promptMeta,
+    }),
+  );
   const llm = createLLMFromResolvedOptions(resolved);
   const invokeOptions = buildStructuredCallOptions({
     strategy: input.strategy,
@@ -396,13 +384,15 @@ async function invokeStructuredAttempt<T>(input: {
       model: resolved.model,
       apiKey: input.target.apiKey,
       baseURL: resolved.baseURL,
+      authMode: resolved.authMode,
       temperature: resolved.temperature,
       maxTokens: resolved.maxTokens,
       timeoutMs: input.baseInput.timeoutMs,
       idleTimeoutMs: input.baseInput.idleTimeoutMs,
       signal: input.baseInput.signal,
       taskType: input.baseInput.taskType,
-      reasoningEffort: resolved.reasoningEffort,
+      reasoningEnabled: input.target.reasoningEnabled,
+      reasoningEffort: input.target.reasoningEffort,
       requestProtocol: resolved.requestProtocol,
       label: input.baseInput.label,
       maxRepairAttempts: input.baseInput.maxRepairAttempts ?? 1,
@@ -510,16 +500,12 @@ async function tryStructuredStrategies<T>(input: {
   fallbackUsed: boolean;
 }): Promise<StructuredInvokeResult<T>> {
   input.target.profile = resolveStructuredOutputProfile({ ...input.target, executionMode: "structured" });
-  const sequence = buildStrategySequence(input.target.profile, input.baseInput.schema);
-  const preferredSequence = input.target.preferredStrategy
-    && !schemaAllowsTopLevelArray(input.baseInput.schema)
-    && !input.target.profile.failedModes?.includes(input.target.preferredStrategy === "prompt_json" ? "prompt_only" : input.target.preferredStrategy)
-    && (input.target.requestProtocol !== "anthropic" || input.target.preferredStrategy === "prompt_json")
-    ? [
-      input.target.preferredStrategy,
-      ...sequence.filter((strategy) => strategy !== input.target.preferredStrategy),
-    ]
-    : sequence;
+  const preferredSequence = resolveStructuredTargetStrategyOrder({
+    profile: input.target.profile,
+    schema: input.baseInput.schema,
+    requestProtocol: input.target.requestProtocol,
+    preferredStrategy: input.target.preferredStrategy,
+  });
   let lastError: StructuredOutputError | null = null;
   let accumulatedTokenUsage: LlmTokenUsageSnapshot | null = null;
   const attempts: Array<{ strategy: StructuredOutputStrategy; reason?: string | null; response?: StructuredOutputError["diagnostics"]["response"] }> = [];
@@ -684,6 +670,32 @@ async function tryStructuredStrategiesWithTransportRetries<T>(input: {
   }
 }
 
+function isTerminalFallbackError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true;
+  }
+  if (
+    error instanceof ProductionBudgetExceededError
+    || error instanceof ProductionVersionConflictError
+  ) {
+    return true;
+  }
+  if (error instanceof Error && (
+    error.name === "BookAnalysisBudgetExceededError"
+    || error.name === "ProductionSnapshotConflictError"
+    || error.name === "AbortError"
+  )) {
+    return true;
+  }
+  if (error instanceof StructuredOutputError) {
+    const failureReason = error.diagnostics.response?.failureReason;
+    if (failureReason === "cancelled" || failureReason === "blocked") {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function invokeStructuredLlmDetailed<T>(input: StructuredInvokeInput<T>): Promise<StructuredInvokeResult<T>> {
   return runWithInvocationChain(() => invokeStructuredLlmInChain(input));
 }
@@ -733,17 +745,11 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
 
     let stage: "resolve" | "invoke" = "resolve";
     try {
-      const fallbackTarget = await resolveAttemptTarget({
-        provider: fallbackSettings.provider,
-        model: fallbackSettings.model,
-        temperature: fallbackSettings.temperature,
+      const fallbackTarget = await resolveAttemptTarget(buildStructuredFallbackTargetOptions({
+        fallback: fallbackSettings,
+        taskType: input.taskType,
         reasoningEnabled: input.reasoningEnabled,
-        maxTokens: fallbackSettings.maxTokens ?? undefined,
-        taskType: input.taskType ?? "planner",
-        requestProtocol: fallbackSettings.requestProtocol,
-        structuredStrategy: toStructuredOutputStrategy(fallbackSettings.structuredResponseFormat) ?? undefined,
-        reasoningEffort: fallbackSettings.reasoningEffort ?? undefined,
-      });
+      }));
       stage = "invoke";
       return await tryStructuredStrategiesWithTransportRetries({
         baseInput: {
@@ -761,8 +767,9 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
         retryCount: transportRetryCount,
       });
     } catch (fallbackError) {
-      if (fallbackError instanceof ProductionBudgetExceededError
-        || (fallbackError instanceof Error && fallbackError.name === "BookAnalysisBudgetExceededError")) throw fallbackError;
+      if (isTerminalFallbackError(fallbackError, input.signal)) {
+        throw fallbackError;
+      }
       const primary = summarizeStructuredOutputFailure({ error: primaryError });
       const detail = formatModelError(fallbackError)
         ?? (fallbackError instanceof Error ? fallbackError.message : String(fallbackError));

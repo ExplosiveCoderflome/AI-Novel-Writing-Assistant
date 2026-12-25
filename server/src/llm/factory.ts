@@ -1,4 +1,5 @@
 import { AppError } from "../middleware/errorHandler";
+import { isPrismaMissingTableError } from "../db/prismaErrors";
 import {demoModelConnection, demoPublicModelProfile, isDemoSandbox} from "../platform/deployment/demo/config";
 import { isOfficialDeepSeekThinkingModel, loadCapability } from "./compatibility";
 import {attachLLMCacheRequestPolicy,resolveCacheCapability} from "../platform/llm/cache";
@@ -22,6 +23,7 @@ import {
   listProviderExplicitReasoningEfforts,
   listProviderRequestProtocols,
   normalizeProviderRequestProtocol,
+  registerProviderProtocolChangeListener,
   resolveDefaultProviderProtocol,
 } from "../services/settings/ProviderProtocolSettingsService";
 import { resolveModelTemperature } from "./capabilities";
@@ -42,7 +44,7 @@ import {
   type StructuredOutputStrategy,
 } from "./structuredOutput";
 import { attachLLMUsageTracking } from "./compatibility";
-import { normalizeProviderId, resolveModel, toStructuredOutputStrategy, type TaskType } from "./modelRouter";
+import { matchesModelRouteIdentity, resolveModel, toStructuredOutputStrategy, type TaskType } from "./modelRouter";
 import {
   getProviderEnvApiKey,
   getProviderEnvModel,
@@ -118,20 +120,14 @@ export interface ResolvedLLMClientOptions {
 }
 
 const providerSecrets = new Map<LLMProvider, ProviderSecret>();
+registerProviderProtocolChangeListener((provider) => {
+  providerSecrets.delete(provider);
+});
 const RESOLVED_LLM_OPTIONS = Symbol("RESOLVED_LLM_OPTIONS");
 
 type ChatOpenAIWithResolvedOptions = ChatOpenAI & {
   [RESOLVED_LLM_OPTIONS]?: ResolvedLLMClientOptions;
 };
-
-function isMissingTableError(error: unknown): boolean {
-  return (
-    typeof error === "object"
-    && error !== null
-    && "code" in error
-    && (error as { code?: string }).code === "P2021"
-  );
-}
 
 function normalizeOptionalText(value: string | null | undefined): string | undefined {
   if (typeof value !== "string") {
@@ -235,7 +231,7 @@ export async function loadProviderApiKeys(): Promise<void> {
       }));
     }
   } catch (error) {
-    if (isMissingTableError(error)) {
+    if (isPrismaMissingTableError(error)) {
       return;
     }
     throw error;
@@ -301,7 +297,7 @@ async function resolveProviderSecret(provider: LLMProvider): Promise<ProviderSec
     providerSecrets.set(provider, value);
     return value;
   } catch (error) {
-    if (isMissingTableError(error)) {
+    if (isPrismaMissingTableError(error)) {
       return undefined;
     }
     throw error;
@@ -352,8 +348,7 @@ export async function resolveLLMClientOptions(
       ?? getProviderEnvModel(resolvedProvider)
       ?? (isBuiltInProvider(resolvedProvider) ? PROVIDERS[resolvedProvider].defaultModel : undefined);
     routePreferencesMatch = (!hasExplicitProvider && !hasExplicitModel)
-      || (normalizeProviderId(resolvedProvider) === normalizeProviderId(route.provider)
-        && routeIdentityModel === normalizeOptionalText(route.model));
+      || matchesModelRouteIdentity({ provider: resolvedProvider, model: routeIdentityModel }, route);
     if (shouldUseRouteProvider) {
       resolvedProvider = route.provider;
     }

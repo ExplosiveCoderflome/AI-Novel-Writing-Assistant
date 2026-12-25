@@ -18,6 +18,28 @@ export const kernelModelPolicySchema = z.object({version:z.literal(1),provider:t
     maxTokens:z.number().int().positive().optional()}).strict()),
 }).strict();
 export type KernelModelPolicy = z.infer<typeof kernelModelPolicySchema>;
+
+export function normalizeKernelModelPolicyFallback(
+  fallback: KernelModelPolicy["fallback"],
+): Required<KernelModelPolicy["fallback"]> {
+  return {
+    ...fallback,
+    requestProtocol: fallback.requestProtocol ?? "auto",
+    structuredResponseFormat: fallback.structuredResponseFormat ?? "auto",
+    reasoningEffort: fallback.reasoningEffort ?? null,
+  };
+}
+
+/** Normalize optional legacy fields to their semantic defaults for equivalence checks without altering persisted snapshots. */
+export function normalizeKernelModelPolicyForComparison(
+  policy: KernelModelPolicy,
+): KernelModelPolicy {
+  return {
+    ...policy,
+    fallback: normalizeKernelModelPolicyFallback(policy.fallback),
+  };
+}
+
 export function validateKernelModelPolicy(value: unknown): KernelModelPolicy {
   const policy=kernelModelPolicySchema.parse(value),keys=new Set<string>();
   createKernelModelWindowReader(policy.windows);

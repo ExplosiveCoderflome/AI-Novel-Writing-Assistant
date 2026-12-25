@@ -6,6 +6,7 @@ import type {
 } from "@ai-novel/shared/types/novel";
 import {demoModel, isDemoSandbox} from "../platform/deployment/demo/config";
 import { prisma } from "../db/prisma";
+import { isPrismaMissingTableError } from "../db/prismaErrors";
 import {
   getModelRouteReasoningEffort,
   listModelRouteReasoningEfforts,
@@ -209,6 +210,17 @@ export function toStructuredOutputStrategy(
   return value === "auto" ? null : value;
 }
 
+export function matchesModelRouteIdentity(
+  target: { provider?: string | null; model?: string | null },
+  route: { provider: string; model: string },
+): boolean {
+  const providerMatches = target.provider == null
+    || normalizeProviderId(target.provider) === normalizeProviderId(route.provider);
+  const targetModel = typeof target.model === "string" ? target.model.trim() : "";
+  const modelMatches = target.model == null || targetModel === route.model.trim();
+  return providerMatches && modelMatches;
+}
+
 function applyOverrides(
   base: ResolvedModel,
   userOverride?: {
@@ -220,8 +232,18 @@ function applyOverrides(
     structuredResponseFormat?: ModelRouteStructuredResponseFormat;
   },
 ): ResolvedModel {
+  const identityMatchesRoute = matchesModelRouteIdentity({
+    provider: userOverride?.provider,
+    model: userOverride?.model,
+  }, base);
   const merged: ResolvedModel = {
     ...base,
+    ...(identityMatchesRoute ? {} : {
+      maxTokens: undefined,
+      requestProtocol: "auto",
+      structuredResponseFormat: "auto",
+      reasoningEffort: null,
+    }),
     ...(userOverride?.provider != null && { provider: userOverride.provider }),
     ...(userOverride?.model != null && { model: userOverride.model }),
     ...(userOverride?.temperature != null && { temperature: userOverride.temperature }),
@@ -238,7 +260,7 @@ function applyOverrides(
   return {
     ...merged,
     ...routePreferences,
-    routeMaxTokens: normalizeMaxTokens(base.maxTokens),
+    routeMaxTokens: identityMatchesRoute ? normalizeMaxTokens(base.maxTokens) : undefined,
     maxTokens: normalizeMaxTokens(merged.maxTokens) ?? DEFAULT_MODEL_OUTPUT_TOKENS,
     routeKey: merged.routeKey,
     routeDegraded: merged.routeDegraded,
@@ -311,8 +333,10 @@ export async function resolveModel(
       };
       return applyOverrides(resolved, userOverride);
     }
-  } catch {
-    // table may not exist yet
+  } catch (error) {
+    if (!isPrismaMissingTableError(error)) {
+      throw error;
+    }
   }
 
   return applyOverrides({
@@ -356,8 +380,11 @@ export async function listModelRouteConfigs(): Promise<Array<{
         reasoningEffort: effortMap.get(r.taskType) ?? null,
       };
     });
-  } catch {
-    return [];
+  } catch (error) {
+    if (isPrismaMissingTableError(error)) {
+      return [];
+    }
+    throw error;
   }
 }
 
