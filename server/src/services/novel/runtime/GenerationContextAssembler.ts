@@ -103,7 +103,7 @@ export class GenerationContextAssembler {
     novelId: string,
     chapterId: string,
     request: ChapterRuntimeRequestInput,
-    options: { reviewSavedProse?: boolean } = {},
+    options: { reviewSavedProse?: boolean; extraDistantSceneQueries?: ReadonlyArray<string> } = {},
   ): Promise<{
     novel: { id: string; title: string };
     chapter: {
@@ -744,6 +744,7 @@ export class GenerationContextAssembler {
         hasPreviousChapterContent: Boolean(sharedFields.previousChapterContent?.trim()),
         chapterWriteContext,
         openConflictTitles: mappedOpenConflicts.map((item) => item.title),
+        ...(options.extraDistantSceneQueries?.length ? { extraDistantSceneQueries: options.extraDistantSceneQueries } : {}),
       }),
       Promise.resolve(resolveCharacterEpistemicBoundariesForWriter({
         novelId,

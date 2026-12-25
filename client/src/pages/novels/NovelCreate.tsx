@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
+import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/novelResourceRecommendation";
 import { filterGenreTreeForLanguage, flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
 import { bootstrapNovelWorkflow } from "@/api/novelWorkflow";
 import { createNovel, getNovelDetail } from "@/api/novel";
@@ -32,6 +33,7 @@ export default function NovelCreate() {
   const llmSelection = useLLMStore();
   const [searchParams, setSearchParams] = useSearchParams();
   const [basicForm, setBasicForm] = useState(() => createDefaultNovelBasicFormState(searchParams.get("workflowTaskId") ? undefined : normalizeWritingLanguage(getLocale())));
+  const [appliedRecommendation, setAppliedRecommendation] = useState<NovelCreateResourceRecommendation | null>(null);
 
   const workflowTaskIdFromQuery = searchParams.get("workflowTaskId") ?? "";
   const workflowMode = searchParams.get("mode");
@@ -156,16 +158,33 @@ export default function NovelCreate() {
         }, {replace: true});
       }
       const task = await bootstrapNovelWorkflow({
-        workflowTaskId: taskId, lane: "manual_create", title: basicForm.title, seedPayload: {basicForm},
+        workflowTaskId: taskId,
+        lane: "manual_create",
+        title: basicForm.title,
+        seedPayload: {
+          basicForm,
+          ...(appliedRecommendation ? { resourceRecommendation: appliedRecommendation } : {}),
+        },
       }, "inline");
       if (!task.data?.id) throw createUiMessageError({ key: "novelSetup:presentation.taskSaveFailed" });
-      return createNovel(buildManualNovelCreatePayload(basicForm, task.data.id, llmSelection), "inline");
+      return createNovel(
+        buildManualNovelCreatePayload(basicForm, task.data.id, llmSelection, appliedRecommendation),
+        "inline",
+      );
     },
     onSuccess: async (response) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.novels.all });
       if (response.data?.id) {
         const directorHref = getDirectorWorkspaceHref(response.data);
-        if (directorHref) {navigate(directorHref);return;}
+        if (directorHref) {
+          navigate(
+            directorHref,
+            response.data.foundation
+              ? { state: { createdFoundation: response.data.foundation } }
+              : undefined,
+          );
+          return;
+        }
         const search = new URLSearchParams();
         search.set("stage", "basic");
         navigate(`/novels/${response.data.id}/edit?${search.toString()}`);
@@ -207,7 +226,20 @@ export default function NovelCreate() {
           availableBookAnalysisSections={[...BOOK_ANALYSIS_SECTIONS]}
           onFormChange={(patch) => {
             if (createNovelMutation.isError) createNovelMutation.reset();
-            setBasicForm((prev) => patchNovelBasicForm(prev, patch));
+            setBasicForm((prev) => {
+              const next = patchNovelBasicForm(prev, patch);
+              if (
+                appliedRecommendation
+                && (
+                  next.genreId !== appliedRecommendation.genre.id
+                  || next.primaryStoryModeId !== appliedRecommendation.primaryStoryMode.id
+                  || next.secondaryStoryModeId !== (appliedRecommendation.secondaryStoryMode?.id ?? "")
+                )
+              ) {
+                setAppliedRecommendation(null);
+              }
+              return next;
+            });
           }}
           onSubmit={() => createNovelMutation.mutate()}
           isSubmitting={createNovelMutation.isPending}
@@ -224,6 +256,7 @@ export default function NovelCreate() {
             <NovelCreateResourceRecommendationCard
               basicForm={basicForm}
               onApplySuggestion={(patch) => setBasicForm((prev) => patchNovelBasicForm(prev, patch))}
+              onApplyRecommendation={(recommendation) => setAppliedRecommendation(recommendation)}
             />
           )}
           titleQuickFill={(

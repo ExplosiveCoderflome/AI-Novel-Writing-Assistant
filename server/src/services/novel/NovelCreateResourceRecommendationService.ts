@@ -56,6 +56,7 @@ interface RecommendNovelCreateResourcesInput {
 }
 
 export interface ResolvedNovelProductionFoundation {
+  aiRecommended: boolean;
   genreId: string;
   primaryStoryModeId: string;
   secondaryStoryModeId?: string;
@@ -427,6 +428,7 @@ export class NovelCreateResourceRecommendationService {
       secondary: secondary ?? null,
     });
     return {
+      aiRecommended: Boolean(aiRecommendation),
       genreId: genre.id,
       primaryStoryModeId: primary.id,
       secondaryStoryModeId: secondary?.id,

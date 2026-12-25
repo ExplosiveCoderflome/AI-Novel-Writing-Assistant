@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
-import { createManualWorkflowNovel } from "../application/createManualWorkflowNovel";
+import { createManualWorkflowNovelWithFoundation } from "../application/createManualWorkflowNovel";
+import { buildFoundationBrief, type ManualCreateFoundationSnapshot } from "../../../../services/novel/director/foundationBrief";
 import type { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {
@@ -65,6 +66,28 @@ function parseJsonRecord(value: string | null | undefined): Record<string, unkno
   }
 }
 
+const resourceRecommendationOptionSchema = z.object({
+  id: z.string().trim().min(1),
+  name: z.string().trim().min(1),
+  path: z.string().trim().min(1),
+  reason: z.string().trim(),
+  source: z.enum(["user_selected", "ai_recommended"]).optional(),
+});
+
+const persistedResourceRecommendationSchema = z.object({
+  summary: z.string().trim(),
+  genre: resourceRecommendationOptionSchema,
+  primaryStoryMode: resourceRecommendationOptionSchema,
+  secondaryStoryMode: resourceRecommendationOptionSchema.nullable(),
+  powerSystem: z.object({
+    mode: z.enum(["none", "soft", "ranked"]),
+    reason: z.string().trim(),
+    source: z.enum(["user_selected", "ai_recommended"]).optional(),
+  }).optional(),
+  caution: z.string().trim().nullable(),
+  recommendedAt: z.string().trim(),
+});
+
 const createNovelSchema = z.object({
   manualWorkflowTaskId: z.string().trim().min(1).max(128).optional(),
   directorVersion: z.enum(["v1", "v2"]).optional(),
@@ -80,6 +103,7 @@ const createNovelSchema = z.object({
   genreId: z.string().trim().optional(),
   primaryStoryModeId: z.string().trim().optional(),
   secondaryStoryModeId: z.string().trim().nullable().optional(),
+  resourceRecommendation: persistedResourceRecommendationSchema.optional(),
   powerSystemPreference: z.enum(["ai_recommend", "none", "soft", "ranked"]).optional(),
   worldId: z.string().trim().optional(),
   writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
@@ -235,11 +259,11 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
 
   router.post("/", validate({ body: createNovelSchema }), async (req, res, next) => {
     try {
-      const {manualWorkflowTaskId, powerSystemPreference, writingPlatformPreference, provider, model, temperature, entrypoint, ...createInput} = createNovelSchema.parse(req.body);
+      const {manualWorkflowTaskId, powerSystemPreference, writingPlatformPreference, provider, model, temperature, entrypoint, resourceRecommendation, ...createInput} = createNovelSchema.parse(req.body);
       const directorVersion = createInput.narrativeForm === "short_story" ? undefined
         : createInput.directorVersion ?? (directorV2Available() ? "v2" : "v1");
       if (directorVersion === "v2" && !directorV2Available()) throw new AppError("导演 V2 未启用，请选择导演 V1。", 409, { uiMessage: { key: "serviceErrors:directorV2IsDisabledSelectDirectorV1" } });
-      const resolveInput = async () => {
+      const resolveWithFoundation = async () => {
         const platform = writingPlatformPreference && writingPlatformPreference !== "ai_recommend" ? writingPlatformPreference : null;
         if (platform && !supportsWritingPlatformForm(platform, createInput.narrativeForm ?? "long_novel")) {
           throw new AppError("所选平台不支持当前作品规模。", 400, { uiMessage: { key: "serviceErrors:theSelectedPlatformDoesntSupportThisLength" } });
@@ -251,13 +275,62 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
           stage: "novel_create_resource_resolve",
           entrypoint: entrypoint || "novel_create",
         });
-        return {...createInput, directorVersion, writingPlatformPreference, genreId: foundation.genreId,
-          primaryStoryModeId: foundation.primaryStoryModeId, secondaryStoryModeId: foundation.secondaryStoryModeId};
+        let foundationSnapshot: ManualCreateFoundationSnapshot | null = null;
+        if (foundation.aiRecommended) {
+          const brief = buildFoundationBrief({
+            recommendation: foundation.recommendation,
+            promptBlock: foundation.promptBlock,
+          });
+          if (brief) {
+            foundationSnapshot = {
+              aiRecommended: true,
+              recommendation: foundation.recommendation,
+              promptBlock: foundation.promptBlock,
+              foundationBrief: brief,
+            };
+          }
+        } else if (
+          resourceRecommendation
+          && resourceRecommendation.genre.id === foundation.genreId
+          && resourceRecommendation.primaryStoryMode.id === foundation.primaryStoryModeId
+          && (resourceRecommendation.secondaryStoryMode?.id ?? undefined) === foundation.secondaryStoryModeId
+        ) {
+          const brief = buildFoundationBrief({
+            recommendation: resourceRecommendation,
+            promptBlock: foundation.promptBlock,
+          });
+          if (brief) {
+            foundationSnapshot = {
+              aiRecommended: false,
+              recommendation: resourceRecommendation,
+              promptBlock: foundation.promptBlock,
+              foundationBrief: brief,
+            };
+          }
+        }
+        return {
+          input: {
+            ...createInput,
+            directorVersion,
+            writingPlatformPreference,
+            genreId: foundation.genreId,
+            primaryStoryModeId: foundation.primaryStoryModeId,
+            secondaryStoryModeId: foundation.secondaryStoryModeId,
+          },
+          foundation: foundationSnapshot,
+        };
       };
-      const created = manualWorkflowTaskId
-        ? await createManualWorkflowNovel(manualWorkflowTaskId, resolveInput)
-        : await novelService.createNovel(await resolveInput());
-      const data = await withWorkspaceSource(created, readIdentity);
+      const outcome = manualWorkflowTaskId
+        ? await createManualWorkflowNovelWithFoundation(manualWorkflowTaskId, resolveWithFoundation)
+        : await (async () => {
+          const resolved = await resolveWithFoundation();
+          const novel = await novelService.createNovel(resolved.input);
+          return { novel, foundation: resolved.foundation };
+        })();
+      const baseData = await withWorkspaceSource(outcome.novel, readIdentity);
+      const data = outcome.foundation
+        ? { ...baseData, foundation: outcome.foundation }
+        : baseData;
       const response: ApiResponse<typeof data> = {
         success: true,
         data,

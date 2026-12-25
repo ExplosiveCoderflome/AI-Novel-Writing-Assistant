@@ -1,8 +1,9 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber, createUiMessageError } from "@/i18n";
-import {useEffect, useId, useState, type ReactNode} from "react";
+import {useEffect, useId, useRef, useState, type ReactNode} from "react";
 import {ArrowRight, BookOpenText, ListTree, Settings2} from "lucide-react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {directorChapterTokenLimitSchema, MAX_DIRECTOR_CHAPTER_TOKEN_LIMIT} from "@ai-novel/shared/types/director/chapterBudget";
+import type {DirectorStartSetupSummary} from "@ai-novel/shared/types/director/workspace";
 import {
   MAX_BOOK_DEFAULT_CHAPTER_LENGTH,
   MIN_BOOK_DEFAULT_CHAPTER_LENGTH,
@@ -11,6 +12,7 @@ import {
 import {getDirectorChapterBudgetSettings} from "@/api/settings";
 import {getWorldList} from "@/api/world";
 import {importNovelWorldFromLibrary} from "@/api/novelWorldSlice";
+import type {CreatedNovelFoundation} from "@/api/novel/core";
 import LLMSelector from "@/components/common/LLMSelector";
 import {useLLMStore} from "@/store/llmStore";
 import {Button} from "@/components/ui/button";
@@ -20,6 +22,7 @@ import {cancelDirectorRunById, createDirectorCommandKey, submitDirectorCommand, 
 import type {ApiHttpError} from "@/api/client";
 import {queryKeys} from "@/api/queryKeys";
 import PanelDisclosure from "./panel/PanelDisclosure";
+import {DirectorStartSetupSummaryDisclosure} from "./DirectorBatch1Sections";
 import "./panel/directorStart.css";
 
 function StartField({label, qualifier, children}: {label: string; qualifier?: string; children: ReactNode}) {
@@ -34,19 +37,32 @@ function StartField({label, qualifier, children}: {label: string; qualifier?: st
   );
 }
 
-export default function DirectorStart({novelId, estimatedChapterCount, defaultChapterLength = null, nextChapter, initialStory, worldId, suggestedRange, initialDriver = "assisted"}: {
-  novelId: string; estimatedChapterCount: number | null; defaultChapterLength?: number | null; nextChapter: number; initialStory: string; worldId?: string | null;
+export default function DirectorStart({novelId, estimatedChapterCount, defaultChapterLength = null, nextChapter, initialStory, initialStoryFromAutoDraft = false, setupSummary, createdFoundation = null, worldId, suggestedRange, initialDriver = "assisted"}: {
+  novelId: string; estimatedChapterCount: number | null; defaultChapterLength?: number | null; nextChapter: number; initialStory: string; initialStoryFromAutoDraft?: boolean; setupSummary?: DirectorStartSetupSummary; createdFoundation?: CreatedNovelFoundation | null; worldId?: string | null;
   suggestedRange?: {from:number;to:number}|null;
   initialDriver?: DirectorDriver;
 }) {
   useUiTranslation("directorNext");
   const [story, setStory] = useState(initialStory), [count,setCount] = useState(Math.max(estimatedChapterCount ?? 30, nextChapter));
+  const [dismissedFoundation, setDismissedFoundation] = useState(false);
+  const settingsDetailsRef = useRef<HTMLDetailsElement | null>(null);
+  const storyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [chapterLengthInput, setChapterLengthInput] = useState(defaultChapterLength ? String(defaultChapterLength) : "");
   const [production,setProduction] = useState(Boolean(suggestedRange)), [from,setFrom] = useState(suggestedRange?.from ?? nextChapter), [to,setTo] = useState(suggestedRange?.to ?? nextChapter);
   const [assisted,setAssisted] = useState(initialDriver === "assisted");
   const scopeId = useId();
   const [issuePolicyMode, setIssuePolicyMode] = useState<"inherit" | "quality_first" | "completion_first">("inherit");
   const [polishChapterTitles, setPolishChapterTitles] = useState(false);
+  const [adaptiveWindowStrategy, setAdaptiveWindowStrategy] = useState(false);
+  const [characterAgencyDraft, setCharacterAgencyDraft] = useState(false);
+  const storyIsEmpty = !story.trim();
+  const focusStoryDirection = () => {
+    if (settingsDetailsRef.current) settingsDetailsRef.current.open = true;
+    requestAnimationFrame(() => {
+      storyTextareaRef.current?.focus();
+      storyTextareaRef.current?.scrollIntoView?.({ block: "nearest" });
+    });
+  };
   const [importedWorldId, setImportedWorldId] = useState<string | null>(null);
   const effectiveWorldId = importedWorldId ?? worldId ?? null;
   const [world,setWorld] = useState<"skip"|"reuse"|"generate">(effectiveWorldId ? "reuse" : "skip");
@@ -95,9 +111,15 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
     if (!validVolumeCount) throw createUiMessageError({key:"directorNext:navigationUseAnIntegerFrom1To24For",fallback:"固定卷数须为 1–24 之间的整数，或留空由 AI 推荐。"});
     if (!validChapterLength) throw createUiMessageError({key:"directorNext:directorDefaultChapterLengthInvalid",fallback:`每章目标字数须为 ${MIN_BOOK_DEFAULT_CHAPTER_LENGTH} 至 ${MAX_BOOK_DEFAULT_CHAPTER_LENGTH} 之间的整数，或留空沿用当前设置。`,params:{min:MIN_BOOK_DEFAULT_CHAPTER_LENGTH,max:MAX_BOOK_DEFAULT_CHAPTER_LENGTH}});
     if (!validBudget) throw createUiMessageError({key:"directorNext:navigationTheChapterAiLimitMustBeAnInteger",fallback:"单章 AI 用量上限须为 16,001 至 10,000,000 之间的整数。"});
+    const experimentalPayload = (adaptiveWindowStrategy || characterAgencyDraft)
+      ? {
+        ...(adaptiveWindowStrategy ? { adaptiveWindowStrategy: true } : {}),
+        ...(characterAgencyDraft ? { characterAgencyDraft: true } : {}),
+      }
+      : undefined;
     return submitDirectorCommand({type:"open_run",novelId,driver:assisted ? "assisted" : "auto",stepIdsInScope:null,idempotencyKey:createDirectorCommandKey(),
       launchInput:{storyInput:story.trim(),estimatedChapterCount:count,...(parsedChapterLength !== null ? {defaultChapterLength: parsedChapterLength} : {}),...(volumeCount ? {userPreferredVolumeCount:Number(volumeCount)} : {}),worldMode:world,targetMode:"opening",provider:model.provider,model:model.model,temperature:model.temperature,
-        issuePolicyMode: issuePolicyMode === "inherit" ? undefined : issuePolicyMode,...(polishChapterTitles ? {polishChapterTitles: true} : {}),...(chapterBudget.trim() ? {chapterTokenLimit:Number(chapterBudget)} : {}),...(production ? {executionRange:{from,to}} : {})}});
+        issuePolicyMode: issuePolicyMode === "inherit" ? undefined : issuePolicyMode,...(polishChapterTitles ? {polishChapterTitles: true} : {}),...(chapterBudget.trim() ? {chapterTokenLimit:Number(chapterBudget)} : {}),...(production ? {executionRange:{from,to}} : {}),...(experimentalPayload ? {experimental: experimentalPayload} : {})}});
   },onSuccess: async()=>{await Promise.all([queries.invalidateQueries({queryKey:queryKeys.directorNext.summary(novelId)}),queries.invalidateQueries({queryKey:queryKeys.directorNext.detail(novelId)}),queries.invalidateQueries({queryKey:["directorBookWorkspace",novelId]})]);}});
   const [cancellingConflict, setCancellingConflict] = useState(false);
   const [cancelConflictError, setCancelConflictError] = useState<string | null>(null);
@@ -127,6 +149,42 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
     }
   };
   return <section id="director-start" className="grid min-w-0 gap-5">
+    {createdFoundation && !dismissedFoundation ? (
+      <div role="status" className="space-y-1.5 rounded-xl bg-primary/5 px-3.5 py-3 text-xs">
+        <div className="flex items-start justify-between gap-2">
+          <p className="font-medium text-foreground">
+            {createdFoundation.recommendation.secondaryStoryMode
+              ? uiI18n.t("handoff.foundationNoticeTitleWithSecondary", {
+                ns: "directorNext",
+                genre: uiTextValue(createdFoundation.recommendation.genre.path, "template"),
+                primary: uiTextValue(createdFoundation.recommendation.primaryStoryMode.path, "template"),
+                secondary: uiTextValue(createdFoundation.recommendation.secondaryStoryMode.path, "template"),
+              })
+              : uiI18n.t("handoff.foundationNoticeTitle", {
+                ns: "directorNext",
+                genre: uiTextValue(createdFoundation.recommendation.genre.path, "template"),
+                primary: uiTextValue(createdFoundation.recommendation.primaryStoryMode.path, "template"),
+              })}
+          </p>
+          <button
+            type="button"
+            className="shrink-0 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+            onClick={() => setDismissedFoundation(true)}
+          >
+            {uiI18n.t("handoff.foundationNoticeDismiss", {ns: "directorNext"})}
+          </button>
+        </div>
+        {createdFoundation.recommendation.summary ? (
+          <p className="leading-5 text-muted-foreground">{createdFoundation.recommendation.summary}</p>
+        ) : null}
+        {createdFoundation.recommendation.caution ? (
+          <p className="leading-5 text-muted-foreground">
+            {uiI18n.t("handoff.foundationNoticeCaution", {ns: "directorNext", caution: uiTextValue(createdFoundation.recommendation.caution, "template")})}
+          </p>
+        ) : null}
+      </div>
+    ) : null}
+    {setupSummary ? <DirectorStartSetupSummaryDisclosure summary={setupSummary} /> : null}
     <div className="grid min-w-0 gap-3">
       <h2 className="text-lg font-semibold leading-snug">{uiI18n.t("navigationNextWritingStep", {ns: "directorNext"})}</h2>
       <fieldset className="grid min-w-0 grid-cols-2 gap-1 rounded-xl bg-muted p-1">
@@ -152,14 +210,23 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
       <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={assisted} onChange={e=>setAssisted(e.target.checked)}/>
     </label>
     <div className="border-y border-border/60">
-      <PanelDisclosure title={uiI18n.t("navigationMoreWritingSettings", {ns: "directorNext"})} icon={Settings2} value={model.model || uiI18n.t("navigationChooseAModel", {ns:"directorNext"})}>
+      <PanelDisclosure detailsRef={settingsDetailsRef} title={uiI18n.t("navigationMoreWritingSettings", {ns: "directorNext"})} icon={Settings2} value={model.model || uiI18n.t("navigationChooseAModel", {ns:"directorNext"})}>
         <div className="director-start-settings grid min-w-0 gap-6 rounded-xl bg-muted/50 py-5">
           <section className="grid min-w-0 gap-4">
             <h3 className="text-base font-semibold leading-6">{uiI18n.t("navigationBookSettings", {ns: "directorNext"})}</h3>
-            <StartField label={uiI18n.t("storyDirection", {ns: "directorNext"})}>
-              <textarea className="director-start-control min-h-32 resize-y py-2.5 leading-6" rows={5}
-                value={story} onChange={e=>setStory(e.target.value)} placeholder={uiI18n.t("storyDirectionPlaceholder", {ns: "directorNext"})} />
-            </StartField>
+            <div className="grid min-w-0 gap-1.5">
+              <StartField label={uiI18n.t("storyDirection", {ns: "directorNext"})}>
+                <textarea ref={storyTextareaRef} className="director-start-control min-h-32 resize-y py-2.5 leading-6" rows={5}
+                  aria-invalid={storyIsEmpty}
+                  value={story} onChange={e=>setStory(e.target.value)} placeholder={uiI18n.t("storyDirectionPlaceholder", {ns: "directorNext"})} />
+              </StartField>
+              {initialStoryFromAutoDraft && !storyIsEmpty ? (
+                <p className="director-start-hint">{uiI18n.t("handoff.autoDraftNotice", {ns: "directorNext"})}</p>
+              ) : null}
+              {storyIsEmpty ? (
+                <p className="text-xs leading-5 text-destructive">{uiI18n.t("handoff.emptyStoryGuard", {ns: "directorNext"})}</p>
+              ) : null}
+            </div>
             <div className="director-start-pair">
               <StartField label={uiI18n.t("targetChapterCount", {ns: "directorNext"})}>
                 <Input className="director-start-control tabular-nums" type="number" min={1} value={count} onChange={e=>setCount(Number(e.target.value))}/>
@@ -321,10 +388,61 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
                 onChange={event => setPolishChapterTitles(event.target.checked)}
               />
             </label>
+            <details className="rounded-lg bg-background/60 px-3 py-2" data-testid="director-experimental-options">
+              <summary className="cursor-pointer select-none text-xs font-medium text-muted-foreground hover:text-foreground">
+                {uiI18n.t("experimental.sectionTitle", {ns: "directorNext"})}
+              </summary>
+              <div className="mt-3 grid gap-3">
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {uiI18n.t("experimental.sectionHint", {ns: "directorNext"})}
+                </p>
+                <label className="flex min-h-10 cursor-pointer items-center justify-between gap-4">
+                  <span className="grid gap-0.5 text-sm font-medium">
+                    {uiI18n.t("experimental.adaptiveWindowLabel", {ns: "directorNext"})}
+                    <span className="text-xs font-normal leading-5 text-muted-foreground">
+                      {uiI18n.t("experimental.adaptiveWindowHint", {ns: "directorNext"})}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    data-experimental-switch="adaptiveWindowStrategy"
+                    className="size-4 shrink-0 accent-primary"
+                    checked={adaptiveWindowStrategy}
+                    onChange={event => setAdaptiveWindowStrategy(event.target.checked)}
+                  />
+                </label>
+                <label className="flex min-h-10 cursor-pointer items-center justify-between gap-4">
+                  <span className="grid gap-0.5 text-sm font-medium">
+                    {uiI18n.t("experimental.characterAgencyLabel", {ns: "directorNext"})}
+                    <span className="text-xs font-normal leading-5 text-muted-foreground">
+                      {uiI18n.t("experimental.characterAgencyHint", {ns: "directorNext"})}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    data-experimental-switch="characterAgencyDraft"
+                    className="size-4 shrink-0 accent-primary"
+                    checked={characterAgencyDraft}
+                    onChange={event => setCharacterAgencyDraft(event.target.checked)}
+                  />
+                </label>
+              </div>
+            </details>
           </section>
         </div>
       </PanelDisclosure>
     </div>
+    {initialStoryFromAutoDraft && !storyIsEmpty ? (
+      <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("handoff.autoDraftFirstScreenHint", {ns: "directorNext"})}</p>
+    ) : null}
+    {storyIsEmpty ? (
+      <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-foreground">
+        <span>{uiI18n.t("handoff.emptyStoryGuard", {ns: "directorNext"})}</span>
+        <Button type="button" size="sm" variant="outline" onClick={focusStoryDirection}>
+          {uiI18n.t("handoff.emptyStoryJumpAction", {ns: "directorNext"})}
+        </Button>
+      </div>
+    ) : null}
     <Button className="h-auto min-h-11 w-full gap-2 whitespace-normal rounded-lg font-semibold" disabled={mutation.isPending || importWorldMutation.isPending || !validBudget || !validVolumeCount || !validChapterLength} onClick={() => { if (!importWorldMutation.isPending) mutation.mutate(); }}>
       {mutation.isPending ? uiI18n.t("submitting_189310", {ns: "directorNext"}) : production ? uiI18n.t("submitAndGenerateChapters", {ns: "directorNext", from: uiTextValue((from), "template"), to: uiTextValue((to), "template")}) : uiI18n.t("submitAndCompletePlanning", {ns: "directorNext"})}
       {!mutation.isPending && <ArrowRight className="size-4 shrink-0" aria-hidden="true" />}

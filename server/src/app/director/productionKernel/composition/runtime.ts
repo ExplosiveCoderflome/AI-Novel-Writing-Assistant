@@ -18,6 +18,12 @@ import {withoutLlmTaskOutputBudgets, resolveScopedTaskOutputTokens} from "../../
 import {captureKernelTaskOutputBudgets, createConfiguredKernelProfile, withKernelTaskOutputStages} from "../modelPolicy/outputBudgets";
 import type {KernelModelPolicy} from "../modelPolicy/types";
 import {configureManualChapterProfile, readManualChapterRequest} from "../manual/contract";
+import {
+  applyAdaptiveDecisionToProfile,
+  buildAdaptiveDistantProseQueriesMap,
+  resolveAdaptiveWindowForBatch,
+  runCharacterAgencyDraftForBatch,
+} from "../experimental";
 
 export interface NativeKernelRuntimeOptions {
   modelSources?: KernelModelPolicySources;
@@ -39,6 +45,19 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
   const outputBudgets = await captureKernelTaskOutputBudgets(modelPolicy, options.modelSources);
   const profile = configureManualChapterProfile(createConfiguredKernelProfile(outputBudgets), manual?.operation);
   if (manual?.options.artifactSyncMode) profile.reconcile = manual.options.artifactSyncMode;
+  const experimental = !manual ? contract.launchInput?.experimental : undefined;
+  const adaptiveResolution = experimental?.adaptiveWindowStrategy
+    ? await resolveAdaptiveWindowForBatch({ db, context, modelPolicy })
+    : null;
+  if (experimental?.characterAgencyDraft) {
+    await runCharacterAgencyDraftForBatch({
+      db,
+      context,
+      modelPolicy,
+      adaptiveSnapshot: adaptiveResolution?.snapshot ?? null,
+    });
+  }
+  const extraDistantProseQueriesByOrder = buildAdaptiveDistantProseQueriesMap(adaptiveResolution);
   const existingProfiles = new Map((await db.productionUnitRun.findMany({where: {ownerKey: productionBatchOwnerKey(contract.runId), novelId: contract.novelId},
     select: {chapterId: true, profileSnapshotJson: true}})).map(row => [row.chapterId, JSON.parse(row.profileSnapshotJson) as ProductionProfile]));
   const preflight = createKernelPromptPreparer({ ...frozen, resolveModel: async (...args) => {
@@ -84,7 +103,12 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
       protectedUserContent: isProtectedHumanChapter(chapter) };
   };
   return {
-    request: unit => ({ ownerKey: productionBatchOwnerKey(contract.runId), unit: { ...unit }, profile: structuredClone(existingProfiles.get(unit.chapterId) ?? profile),
+    request: unit => ({ ownerKey: productionBatchOwnerKey(contract.runId), unit: { ...unit }, profile: structuredClone(
+      existingProfiles.get(unit.chapterId)
+        ?? (adaptiveResolution
+          ? applyAdaptiveDecisionToProfile(profile, adaptiveResolution.decisionByOrder.get(unit.order))
+          : profile),
+    ),
       policy: { blockingAction: contract.issuePolicy.mode === "quality_first" ? "pause_for_manual" : "continue_with_warning" },
       policySource: JSON.parse(JSON.stringify(policySource)), model: { provider: modelPolicy.provider, model: modelPolicy.model,
         promptVersion: "native-kernel@1", configVersion: modelIdentity, inputFingerprint: hashProductionContent(canonicalProductionJson(contract)) } }),
@@ -93,7 +117,8 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
       return { store, fence, budget: { reserve: async input => ({ reservationKey: input.requestKey,
         accepted: await budget.preflight(unit, input.requestKey, input.outputTokens) }) },
         stages: withKernelTaskOutputStages(createNativeKernelStages({ db, context, ownership, preflight, budget, fence, readBaseline, unit,
-          ...(options.postGenerationStyleReview ? { postGenerationStyleReview: options.postGenerationStyleReview } : {}) }),
+          ...(options.postGenerationStyleReview ? { postGenerationStyleReview: options.postGenerationStyleReview } : {}),
+          ...(extraDistantProseQueriesByOrder ? { extraDistantProseQueriesByOrder } : {}) }),
           outputBudgets, modelPolicy.structuredThinking !== "default_off") };
     },
   };

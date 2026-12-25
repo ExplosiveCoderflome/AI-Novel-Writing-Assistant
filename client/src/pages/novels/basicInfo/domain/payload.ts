@@ -1,4 +1,5 @@
 import { formatCommercialTagsInput, normalizeCommercialTags } from "@ai-novel/shared/types/novelFraming";
+import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/novelResourceRecommendation";
 import type { NovelBasicFormState } from "./form.ts";
 
 export function buildNovelCreatePayload(basicForm: NovelBasicFormState) {
@@ -133,9 +134,11 @@ export function buildManualNovelCreatePayload(
   basicForm: NovelBasicFormState,
   manualWorkflowTaskId: string,
   selection: { provider?: string; model?: string; temperature?: number },
+  resourceRecommendation?: NovelCreateResourceRecommendation | null,
 ) {
   return {
     ...buildNovelCreatePayload(basicForm),
+    ...(resourceRecommendation ? { resourceRecommendation } : {}),
     manualWorkflowTaskId,
     provider: selection.provider?.trim() || undefined,
     model: selection.model?.trim() || undefined,

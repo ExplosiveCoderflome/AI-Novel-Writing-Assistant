@@ -13,6 +13,7 @@ import type { NovelBasicFormState } from "../../../novelBasicInfo.shared";
 interface NovelCreateResourceRecommendationCardProps {
   basicForm: NovelBasicFormState;
   onApplySuggestion: (patch: Partial<NovelBasicFormState>) => void;
+  onApplyRecommendation?: (recommendation: NovelCreateResourceRecommendation) => void;
   contextHint?: string;
 }
 
@@ -72,7 +73,7 @@ export default function NovelCreateResourceRecommendationCard(
   props: NovelCreateResourceRecommendationCardProps,
 ) {
   useUiTranslation("novelCreateResourceRecommendationCard");
-  const { basicForm, onApplySuggestion, contextHint = "" } = props;
+  const { basicForm, onApplySuggestion, onApplyRecommendation, contextHint = "" } = props;
   const llm = useLLMStore();
   const [recommendation, setRecommendation] = useState<NovelCreateResourceRecommendation | null>(null);
   const [message, setMessage] = useState<UiFeedback>("");
@@ -199,6 +200,7 @@ export default function NovelCreateResourceRecommendationCard(
                   primaryStoryModeId: recommendation.primaryStoryMode.id,
                   secondaryStoryModeId: recommendation.secondaryStoryMode?.id ?? "",
                 });
+                onApplyRecommendation?.(recommendation);
                 setMessage(createUiFeedback(
                   "novelCreateResourceRecommendationCard:presentation.appliedRecommendation",
                   "已将 AI 推荐的题材基底和推进模式填入当前表单。你可以继续微调，也可以直接进入 AI 自动导演。",
