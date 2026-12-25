@@ -1030,3 +1030,157 @@ test("buildStructuredResponseFormat keeps string length limits in json schema se
   assert.equal(serializedSchema.includes("maxLength"), true);
   assert.equal(serializedSchema.includes("maxItems"), true);
 });
+
+test("provider-level reasoningEffort stays aligned between production preflight and structured invocation (P1-02)", async (t) => {
+  const { createKernelPromptPreparer } = require("../dist/app/director/productionKernel/prompts/preflight.js");
+  const { patchInput } = require("./production/prompts/nativeFixture.cjs");
+  const { buildKernelPatchPromptRequest } = require("../dist/modules/production/index.js");
+  const provider = "custom_p1_02_effort";
+  const model = "gpt-5-mini";
+  const originalCreateLLM = factory.createLLMFromResolvedOptions;
+  const originalGetFallback = structuredFallbackSettings.getStructuredFallbackSettings;
+  const { prisma } = require("../dist/db/prisma.js");
+  const originalFindUniqueRoute = prisma.modelRouteConfig.findUnique;
+  factory.setProviderSecretCache(provider, {
+    key: "test-key",
+    model,
+    baseURL: "https://custom.invalid/v1",
+    authMode: "bearer",
+    requestProtocol: "openai_compatible",
+    reasoningEnabled: true,
+    reasoningEffort: "high",
+  });
+  prisma.modelRouteConfig.findUnique = async () => null;
+  structuredFallbackSettings.getStructuredFallbackSettings = async () => ({
+    enabled: false,
+    provider: "deepseek",
+    model: "deepseek-chat",
+    temperature: 0.2,
+    maxTokens: null,
+    retryCount: 0,
+    requestProtocol: "auto",
+    structuredResponseFormat: "auto",
+    reasoningEffort: null,
+  });
+  let observedStructuredResolved = null;
+  factory.createLLMFromResolvedOptions = (resolved) => {
+    observedStructuredResolved = resolved;
+    const assertConfiguration = require("../dist/platform/llm/execution").assertLlmExecutionConfiguration;
+    assertConfiguration(resolved);
+    return {
+      stream: async function* () {
+        yield { content: JSON.stringify({ revisedContent: "修后正文", summary: "ok" }) };
+      },
+    };
+  };
+  t.after(() => {
+    factory.setProviderSecretCache(provider, null);
+    factory.createLLMFromResolvedOptions = originalCreateLLM;
+    structuredFallbackSettings.getStructuredFallbackSettings = originalGetFallback;
+    prisma.modelRouteConfig.findUnique = originalFindUniqueRoute;
+  });
+
+  const request = buildKernelPatchPromptRequest(patchInput());
+  request.options = { provider, model, maxTokens: 4096 };
+  const preparer = createKernelPromptPreparer({
+    contextWindowFor: async () => 128000,
+    readFallback: structuredFallbackSettings.getStructuredFallbackSettings,
+  });
+  const prepared = await preparer.prepare(request);
+  await prepared.execute(async () => {
+    const result = await structuredInvoke.invokeStructuredLlmDetailed({
+      provider,
+      model,
+      maxTokens: 4096,
+      taskType: request.asset.taskType,
+      label: `${request.asset.id}@${request.asset.version}`,
+      schema: z.object({ revisedContent: z.string(), summary: z.string() }),
+      systemPrompt: "只返回 JSON。",
+      userPrompt: "修文。",
+      maxRepairAttempts: 0,
+      transportRetryCount: 0,
+    });
+    assert.equal(result.data.revisedContent, "修后正文");
+  });
+  assert.ok(observedStructuredResolved);
+  assert.equal(observedStructuredResolved.reasoningEnabled, false);
+});
+
+test("aborting during structured fallback preserves cancellation instead of wrapping primary failure (P2-04)", async (t) => {
+  const originalResolveOptions = factory.resolveLLMClientOptions;
+  const originalCreateLLM = factory.createLLMFromResolvedOptions;
+  const originalGetFallbackSettings = structuredFallbackSettings.getStructuredFallbackSettings;
+  const controller = new AbortController();
+
+  factory.resolveLLMClientOptions = async (provider, options = {}) => ({
+    provider: provider ?? "openai",
+    providerName: provider ?? "openai",
+    model: options.model ?? "gpt-4o-mini",
+    temperature: options.temperature ?? 0.3,
+    apiKey: "test-key",
+    baseURL: "https://models.invalid/v1",
+    authMode: "bearer",
+    maxTokens: options.maxTokens ?? 4096,
+    reasoningEnabled: false,
+    reasoningEffort: options.reasoningEffort ?? null,
+    modelKwargs: undefined,
+    includeRawResponse: false,
+    requestProtocol: "openai_compatible",
+    executionMode: options.executionMode ?? "plain",
+    structuredProfile: options.executionMode === "structured"
+      ? resolveStructuredOutputProfile({ provider: provider ?? "openai", model: options.model ?? "gpt-4o-mini", executionMode: "structured" })
+      : null,
+    structuredStrategy: options.structuredStrategy ?? null,
+    reasoningForcedOff: false,
+    taskType: options.taskType,
+  });
+  factory.createLLMFromResolvedOptions = (resolved) => ({
+    stream: async function* () {
+      if (resolved.provider === "openai") {
+        throw new Error("primary upstream 502");
+      }
+      controller.abort(new Error("user cancelled fallback"));
+      const abortError = new Error("This operation was aborted");
+      abortError.name = "AbortError";
+      throw abortError;
+    },
+  });
+  structuredFallbackSettings.getStructuredFallbackSettings = async () => ({
+    enabled: true,
+    provider: "deepseek",
+    model: "deepseek-chat",
+    temperature: 0.2,
+    maxTokens: null,
+    retryCount: 0,
+    requestProtocol: "auto",
+    structuredResponseFormat: "auto",
+    reasoningEffort: null,
+  });
+  t.after(() => {
+    factory.resolveLLMClientOptions = originalResolveOptions;
+    factory.createLLMFromResolvedOptions = originalCreateLLM;
+    structuredFallbackSettings.getStructuredFallbackSettings = originalGetFallbackSettings;
+  });
+
+  await assert.rejects(
+    () => structuredInvoke.invokeStructuredLlmDetailed({
+      provider: "openai",
+      model: "gpt-4o-mini",
+      label: "structured.fallback.cancel.p2_04",
+      taskType: "planner",
+      schema: z.object({ value: z.string() }),
+      systemPrompt: "只返回 JSON。",
+      userPrompt: "返回 value。",
+      signal: controller.signal,
+      transportRetryCount: 0,
+      maxRepairAttempts: 0,
+    }),
+    (error) => {
+      assert.equal(controller.signal.aborted, true);
+      assert.equal(error?.diagnostics?.response?.failureReason, "cancelled");
+      assert.equal(error?.diagnostics?.target?.provider, "deepseek");
+      assert.equal(error?.diagnostics?.fallback_error, undefined);
+      return true;
+    },
+  );
+});

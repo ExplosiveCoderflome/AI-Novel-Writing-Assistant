@@ -539,11 +539,11 @@ export function buildWorkflowSeedPayload(
     resourceReadyScore: input.resourceReadyScore ?? null,
     sourceNovelId: input.sourceNovelId ?? "",
     sourceKnowledgeDocumentId: input.sourceKnowledgeDocumentId ?? "",
-    continuationBookAnalysisId: input.continuationBookAnalysisId,
+    continuationBookAnalysisId: input.continuationBookAnalysisId ?? undefined,
     continuationBookAnalysisSections: input.continuationBookAnalysisSections ?? [],
-    referenceBookAnalysisId: input.referenceBookAnalysisId,
+    referenceBookAnalysisId: input.referenceBookAnalysisId ?? undefined,
     referenceBookAnalysisSections: input.referenceBookAnalysisSections ?? [],
-    referenceClosenessMode: input.referenceClosenessMode,
+    referenceClosenessMode: input.referenceClosenessMode ?? undefined,
   };
   const autoApproval = Object.prototype.hasOwnProperty.call(input, "autoApproval")
     ? normalizeDirectorAutoApprovalConfig(input.autoApproval)

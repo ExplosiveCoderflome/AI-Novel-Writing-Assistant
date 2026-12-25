@@ -59,12 +59,14 @@ export interface StructuredInvokeRawParseInput<T> {
   model?: string;
   apiKey?: string;
   baseURL?: string;
+  authMode?: import("@ai-novel/shared/types/llm").ProviderAuthMode;
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
   idleTimeoutMs?: number;
   signal?: AbortSignal;
   taskType?: TaskType;
+  reasoningEnabled?: boolean;
   reasoningEffort?: import("@ai-novel/shared/types/llm").ReasoningEffort | null;
   requestProtocol?: ModelRouteRequestProtocol;
   label: string;

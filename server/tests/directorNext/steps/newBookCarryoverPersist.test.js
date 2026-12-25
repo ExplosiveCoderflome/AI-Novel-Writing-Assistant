@@ -70,6 +70,7 @@ function launchWith(contract, created, commands = [], existingNovel = null, styl
         async createNovel(input) { created.push(input); return input; }
       },
     },
+    "../../services/novel/novelCoreSupport": { queueRagUpsert: () => {} },
     "../../services/settings/LLMSelectionSettingsService": {
       getLLMSelectionSettings: async () => ({ provider: "deepseek", model: "test" }),
     },

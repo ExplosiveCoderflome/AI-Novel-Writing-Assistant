@@ -116,7 +116,7 @@ export class NovelDirectorConfirmRuntime {
       expectedCarryoverMode === "continuation"
         ? resolvedInput.continuationBookAnalysisId
         : resolvedInput.referenceBookAnalysisId,
-      resolvedInput.referenceClosenessMode,
+      resolvedInput.referenceClosenessMode ?? undefined,
     );
     await this.deps.directorRuntime.initializeRun({
       taskId: workflowTask.id,
@@ -246,6 +246,10 @@ export class NovelDirectorConfirmRuntime {
               temperature: 0.25,
             },
             })).output.platform;
+        const latestTask = await this.deps.workflowService.getTaskByIdWithoutHealing(workflowTask.id);
+        if (!latestTask || latestTask.status === "cancelled" || latestTask.cancelRequestedAt) {
+          throw new Error("WORKFLOW_TASK_CANCELLED");
+        }
         const platformSnapshot = await writingPlatformProfileService.snapshot(selectedPlatform, "long_novel");
 
         // Only the creation-claim owner finalizes the complete startup contract.

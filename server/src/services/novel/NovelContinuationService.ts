@@ -117,14 +117,14 @@ function parseContinuationSectionKeys(raw: string | null | undefined): Set<BookA
   }
   try {
     const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) {
+    if (!Array.isArray(parsed) || parsed.length === 0) {
       return null;
     }
     const keys = parsed
       .map((item) => (typeof item === "string" ? item : ""))
       .filter((item): item is BookAnalysisSectionKey =>
         CONTINUATION_ANALYSIS_SECTION_KEY_SET.has(item as BookAnalysisSectionKey));
-    return keys.length > 0 ? new Set(keys) : null;
+    return new Set(keys);
   } catch {
     return null;
   }
@@ -237,10 +237,9 @@ function buildAnalysisHumanBlock(input: {
   analysis: ContinuationAnalysisPack;
   selectedSectionKeys: Set<BookAnalysisSectionKey> | null;
 }): string {
-  const selectedSections = input.selectedSectionKeys
+  const sections = input.selectedSectionKeys
     ? input.analysis.sections.filter((section) => input.selectedSectionKeys!.has(section.sectionKey as BookAnalysisSectionKey))
     : input.analysis.sections;
-  const sections = selectedSections.length > 0 ? selectedSections : input.analysis.sections;
   const characterLines = selectAnalysisLines(sections, ["character_system"], 5, {
     preferFieldKeys: ["endingCharacterStates", "protagonistPositioning", "relationshipNetwork", "growthArcs"],
   });
@@ -253,6 +252,7 @@ function buildAnalysisHumanBlock(input: {
     preferFieldKeys: ["unresolvedThreads", "foreshadowingLedger", "mainlineSummary", "phaseProgressions"],
     tailArrayFields: ["timeNodes", "eventOrder", "stateChangeNodes"],
   });
+  const styleLines = selectAnalysisLines(sections, ["style_technique"], 6);
 
   return `续写模式已开启，请承接前作并避免复刻。
 续写来源：${input.sourceType === "novel" ? "站内小说" : "知识库小说"}
@@ -268,7 +268,10 @@ ${endingLines.map((item) => `- ${item}`).join("\n") || "暂无"}
 ${factLines.map((item) => `- ${item}`).join("\n") || "暂无"}
 
 前作未完线索（可推进，不可照抄桥段）：
-${unresolvedLines.map((item) => `- ${item}`).join("\n") || "暂无"}`;
+${unresolvedLines.map((item) => `- ${item}`).join("\n") || "暂无"}
+
+前作风格与技法参考：
+${styleLines.map((item) => `- ${item}`).join("\n") || "暂无"}`;
 }
 
 interface ContinuationContextPack {
@@ -611,22 +614,14 @@ ${summaryBlock || "暂无"}`;
 
     const selectedSectionKeys = parseContinuationSectionKeys(novel.continuationBookAnalysisSections);
     if (novel.continuationBookAnalysisId && (novel.sourceNovelId || novel.sourceKnowledgeDocumentId)) {
-      try {
-        const analysis = await this.resolveContinuationAnalysisPack(novel.continuationBookAnalysisId);
-        if (analysis) {
-          return this.buildAnalysisSourcePack({
-            sourceType: novel.sourceNovelId ? "novel" : "knowledge_document",
-            sourceId: novel.sourceNovelId ?? novel.sourceKnowledgeDocumentId!,
-            sourceTitle: analysis.documentTitle,
-            analysis,
-            selectedSectionKeys,
-          });
-        }
-      } catch (error) {
-        console.warn("[novel-continuation] structured analysis pack skipped.", {
-          novelId,
-          analysisId: novel.continuationBookAnalysisId,
-          error: error instanceof Error ? error.message : String(error),
+      const analysis = await this.resolveContinuationAnalysisPack(novel.continuationBookAnalysisId);
+      if (analysis) {
+        return this.buildAnalysisSourcePack({
+          sourceType: novel.sourceNovelId ? "novel" : "knowledge_document",
+          sourceId: novel.sourceNovelId ?? novel.sourceKnowledgeDocumentId!,
+          sourceTitle: analysis.documentTitle,
+          analysis,
+          selectedSectionKeys,
         });
       }
     }

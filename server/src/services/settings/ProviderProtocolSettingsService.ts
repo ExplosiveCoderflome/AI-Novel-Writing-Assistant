@@ -6,18 +6,26 @@ import {
   type ReasoningEffort,
 } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
+import { isPrismaMissingTableError } from "../../db/prismaErrors";
 
 const PROVIDER_PROTOCOL_PREFIX = "provider.requestProtocol.";
 const PROVIDER_REASONING_EFFORT_PREFIX = "provider.reasoningEffort.";
 const ROUTE_REASONING_EFFORT_PREFIX = "modelRoute.reasoningEffort.";
 
-function isMissingTableError(error: unknown): boolean {
-  return (
-    typeof error === "object"
-    && error !== null
-    && "code" in error
-    && (error as { code?: string }).code === "P2021"
-  );
+type ProviderProtocolChangeListener = (provider: LLMProvider) => void;
+const providerProtocolChangeListeners = new Set<ProviderProtocolChangeListener>();
+
+export function registerProviderProtocolChangeListener(
+  listener: ProviderProtocolChangeListener,
+): () => void {
+  providerProtocolChangeListeners.add(listener);
+  return () => providerProtocolChangeListeners.delete(listener);
+}
+
+function notifyProviderProtocolChanged(provider: LLMProvider): void {
+  for (const listener of providerProtocolChangeListeners) {
+    listener(provider);
+  }
 }
 
 export function normalizeProviderRequestProtocol(value: unknown): ProviderRequestProtocol {
@@ -53,7 +61,7 @@ export async function getProviderRequestProtocol(provider: LLMProvider): Promise
     const row = await prisma.appSetting.findUnique({ where: { key }, select: { value: true } });
     return resolveEffectiveProviderProtocol(provider, row?.value);
   } catch (error) {
-    if (isMissingTableError(error)) {
+    if (isPrismaMissingTableError(error)) {
       return resolveDefaultProviderProtocol(provider);
     }
     throw error;
@@ -74,7 +82,7 @@ export async function listProviderRequestProtocols(): Promise<Map<string, Provid
       }
     }
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
@@ -94,10 +102,11 @@ export async function saveProviderRequestProtocol(
       update: { value: normalized },
     });
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
+  notifyProviderProtocolChanged(provider);
   return normalized;
 }
 
@@ -106,10 +115,11 @@ export async function deleteProviderRequestProtocol(provider: LLMProvider): Prom
   try {
     await prisma.appSetting.deleteMany({ where: { key } });
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
+  notifyProviderProtocolChanged(provider);
 }
 
 export async function getProviderExplicitReasoningEffort(provider: LLMProvider): Promise<ReasoningEffort | null> {
@@ -118,7 +128,7 @@ export async function getProviderExplicitReasoningEffort(provider: LLMProvider):
     const row = await prisma.appSetting.findUnique({ where: { key }, select: { value: true } });
     return normalizeOptionalReasoningEffortSetting(row?.value);
   } catch (error) {
-    if (isMissingTableError(error)) {
+    if (isPrismaMissingTableError(error)) {
       return null;
     }
     throw error;
@@ -140,7 +150,7 @@ export async function listProviderExplicitReasoningEfforts(): Promise<Map<string
       }
     }
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
@@ -164,10 +174,11 @@ export async function saveProviderExplicitReasoningEffort(
       });
     }
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
+  notifyProviderProtocolChanged(provider);
   return normalized;
 }
 
@@ -176,10 +187,11 @@ export async function deleteProviderExplicitReasoningEffort(provider: LLMProvide
   try {
     await prisma.appSetting.deleteMany({ where: { key } });
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
+  notifyProviderProtocolChanged(provider);
 }
 
 export async function getModelRouteReasoningEffort(taskType: string): Promise<ReasoningEffort | null> {
@@ -188,7 +200,7 @@ export async function getModelRouteReasoningEffort(taskType: string): Promise<Re
     const row = await prisma.appSetting.findUnique({ where: { key }, select: { value: true } });
     return normalizeOptionalReasoningEffortSetting(row?.value);
   } catch (error) {
-    if (isMissingTableError(error)) {
+    if (isPrismaMissingTableError(error)) {
       return null;
     }
     throw error;
@@ -210,7 +222,7 @@ export async function listModelRouteReasoningEfforts(): Promise<Map<string, Reas
       }
     }
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
@@ -235,7 +247,7 @@ export async function saveModelRouteReasoningEffort(
       });
     }
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }

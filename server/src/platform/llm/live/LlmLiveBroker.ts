@@ -331,7 +331,11 @@ export class LlmLiveSession {
   }
 
   observe<T>(runner: () => T): T {
-    return runWithInvocationUsageObserver(record => this.attemptUsage(record.invocationId,record.usage),runner);
+    return runWithInvocationUsageObserver(
+      (record) => this.attemptUsage(record.invocationId, record.usage),
+      runner,
+      { exclusiveGroup: "llm_live_session" },
+    );
   }
 
   usage(tokenUsage: LlmLiveTokenUsage | null): void {

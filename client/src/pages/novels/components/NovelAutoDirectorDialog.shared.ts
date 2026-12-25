@@ -58,6 +58,17 @@ export function buildAutoDirectorRequestPayload(
   },
 ) {
   const commercialTags = normalizeCommercialTags(basicForm.commercialTagsText);
+  const continuationBookAnalysisId = basicForm.continuationBookAnalysisId.trim() || null;
+  const referenceBookAnalysisId = basicForm.referenceBookAnalysisId.trim() || null;
+  const hasAnyAnalysisSource = Boolean(continuationBookAnalysisId || referenceBookAnalysisId);
+  const creativeCarryoverContract = options?.creativeCarryoverContract !== undefined
+    ? options.creativeCarryoverContract
+    : hasAnyAnalysisSource
+      ? undefined
+      : null;
+  const referenceClosenessMode = referenceBookAnalysisId
+    ? options?.creativeCarryoverContract?.closenessMode
+    : null;
   return {
     idea: idea.trim(),
     workflowTaskId: workflowTaskId || undefined,
@@ -96,16 +107,16 @@ export function buildAutoDirectorRequestPayload(
     resourceReadyScore: basicForm.resourceReadyScore ?? undefined,
     sourceNovelId: basicForm.sourceNovelId || undefined,
     sourceKnowledgeDocumentId: basicForm.sourceKnowledgeDocumentId || undefined,
-    continuationBookAnalysisId: basicForm.continuationBookAnalysisId || undefined,
-    continuationBookAnalysisSections: basicForm.continuationBookAnalysisSections.length > 0
-      ? basicForm.continuationBookAnalysisSections
-      : undefined,
-    referenceBookAnalysisId: basicForm.referenceBookAnalysisId || undefined,
-    referenceBookAnalysisSections: basicForm.referenceBookAnalysisSections.length > 0
-      ? basicForm.referenceBookAnalysisSections
-      : undefined,
-    creativeCarryoverContract: options?.creativeCarryoverContract ?? undefined,
-    referenceClosenessMode: options?.creativeCarryoverContract?.closenessMode,
+    continuationBookAnalysisId,
+    continuationBookAnalysisSections: continuationBookAnalysisId
+      ? (basicForm.continuationBookAnalysisSections.length > 0 ? basicForm.continuationBookAnalysisSections : undefined)
+      : null,
+    referenceBookAnalysisId,
+    referenceBookAnalysisSections: referenceBookAnalysisId
+      ? (basicForm.referenceBookAnalysisSections.length > 0 ? basicForm.referenceBookAnalysisSections : undefined)
+      : null,
+    creativeCarryoverContract,
+    referenceClosenessMode,
     provider: llm.provider,
     model: llm.model,
     temperature: llm.temperature,

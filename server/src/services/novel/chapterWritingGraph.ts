@@ -296,11 +296,14 @@ export class ChapterWritingGraph {
       ...(input.options.provider != null ? { provider: input.options.provider } : {}),
       ...(input.options.model != null ? { model: input.options.model } : {}),
     });
+    const hasExplicitTarget = input.options.provider != null || input.options.model != null;
+    const effectiveRouteCap = writerRoute.routeMaxTokens
+      ?? (hasExplicitTarget ? undefined : writerRoute.maxTokens);
     const boundedContinuationBudget = {
       ...continuationBudget,
       maxOutputTokens: Math.min(
         continuationBudget.maxOutputTokens,
-        writerRoute.routeMaxTokens ?? writerRoute.maxTokens ?? continuationBudget.maxOutputTokens,
+        effectiveRouteCap ?? continuationBudget.maxOutputTokens,
       ),
     };
 

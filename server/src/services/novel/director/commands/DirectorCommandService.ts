@@ -185,13 +185,22 @@ function resolveConfirmRequestFromTaskSeed(
   const writingMode = input.writingMode ?? savedWritingMode;
   const canRecoverSeedSource = input.writingMode === undefined || input.writingMode === savedWritingMode;
   const resolveAnalysisId = (key: "continuationBookAnalysisId" | "referenceBookAnalysisId") => {
+    if (input[key] === null) {
+      return undefined;
+    }
     const saved = typeof seed[key] === "string" ? seed[key] : basicForm[key];
     const value = input[key] !== undefined ? input[key] : canRecoverSeedSource ? saved : undefined;
-    return typeof value === "string" && value.trim() ? value : undefined;
+    return typeof value === "string" && value.trim() ? value.trim() : undefined;
   };
   const continuationBookAnalysisId = resolveAnalysisId("continuationBookAnalysisId");
   const referenceBookAnalysisId = resolveAnalysisId("referenceBookAnalysisId");
-  // An explicitly cleared or changed source cannot inherit the previous seed contract.
+  const continuationBookAnalysisSections = continuationBookAnalysisId
+    ? (input.continuationBookAnalysisSections === null ? undefined : input.continuationBookAnalysisSections)
+    : undefined;
+  const referenceBookAnalysisSections = referenceBookAnalysisId
+    ? (input.referenceBookAnalysisSections === null ? undefined : input.referenceBookAnalysisSections)
+    : undefined;
+  // An explicitly cleared (null / empty) or changed source cannot inherit the previous seed contract.
   const carryoverMode = writingMode === "continuation" && continuationBookAnalysisId
     ? "continuation" as const
     : writingMode !== "continuation" && referenceBookAnalysisId ? "adaptation" as const : "";
@@ -207,19 +216,23 @@ function resolveConfirmRequestFromTaskSeed(
   const seedClosenessMatchesRequest = Boolean(referenceBookAnalysisId)
     && seed.referenceBookAnalysisId === referenceBookAnalysisId;
   const creativeCarryoverContract = hasExplicitCarryover
-    ? input.creativeCarryoverContract
+    ? (input.creativeCarryoverContract ?? undefined)
     : seedCarryover;
-  const referenceClosenessMode = input.referenceClosenessMode
-    ?? (creativeCarryoverContract?.mode === "adaptation"
-      ? resolveCreativeCarryoverCloseness(creativeCarryoverContract)
-      : !hasExplicitCarryover && seedClosenessMatchesRequest ? seedClosenessMode : undefined);
+  const referenceClosenessMode = !referenceBookAnalysisId || input.referenceClosenessMode === null
+    ? undefined
+    : input.referenceClosenessMode
+      ?? (creativeCarryoverContract?.mode === "adaptation"
+        ? resolveCreativeCarryoverCloseness(creativeCarryoverContract)
+        : !hasExplicitCarryover && seedClosenessMatchesRequest ? seedClosenessMode : undefined);
   const normalized: DirectorConfirmRequest = {
     ...input,
     ...(writingMode === "original" || writingMode === "continuation" ? { writingMode } : {}),
     continuationBookAnalysisId,
+    continuationBookAnalysisSections,
     referenceBookAnalysisId,
-    ...(hasExplicitCarryover || creativeCarryoverContract ? { creativeCarryoverContract } : {}),
-    ...(referenceClosenessMode ? { referenceClosenessMode } : {}),
+    referenceBookAnalysisSections,
+    creativeCarryoverContract,
+    referenceClosenessMode,
     ...(issuePolicy ? {
       issuePolicy, issueGovernanceVersion: 1,
       issuePolicySource: input.issuePolicySource

@@ -5,7 +5,13 @@ import { ProductionSnapshotConflictError } from "../../../../modules/production"
 import { canonicalProductionJson } from "../../../../modules/production/common";
 import { configurationKey, matchSavedKernelBudget } from "../prompts/preflight";
 import { createKernelModelWindowReader, kernelModelWindowsSchema } from "../prompts/modelWindows";
-import { KERNEL_MODEL_TASKS, validateKernelModelPolicy, type KernelModelPolicy } from "./types";
+import {
+  KERNEL_MODEL_TASKS,
+  normalizeKernelModelPolicyFallback,
+  normalizeKernelModelPolicyForComparison,
+  validateKernelModelPolicy,
+  type KernelModelPolicy,
+} from "./types";
 import { MissingTaskOutputBudgetError, withRequiredLlmOutputLimit } from "../../../../platform/llm/execution";
 
 export interface KernelModelPolicySources {
@@ -50,10 +56,12 @@ export async function captureKernelModelPolicy(contract: RunContract, sources: K
 
 /** Install assertCurrent in every physical request fence; preflight receives the captured fallback and windows. */
 export function createKernelFrozenModelPolicy(input: unknown, capture: ()=>Promise<KernelModelPolicy>) {
-  const snapshot=validateKernelModelPolicy(input),identity=canonicalProductionJson(snapshot);
+  const snapshot=validateKernelModelPolicy(input);
+  const identity=canonicalProductionJson(normalizeKernelModelPolicyForComparison(snapshot));
   return {contextWindowFor:createKernelModelWindowReader(snapshot.windows),
-    readFallback:async()=>structuredClone(snapshot.fallback),
+    readFallback:async()=>structuredClone(normalizeKernelModelPolicyFallback(snapshot.fallback)),
     async assertCurrent(){
-      if(canonicalProductionJson(validateKernelModelPolicy(await capture()))!==identity)throw new ProductionSnapshotConflictError();
+      const current=normalizeKernelModelPolicyForComparison(validateKernelModelPolicy(await capture()));
+      if(canonicalProductionJson(current)!==identity)throw new ProductionSnapshotConflictError();
     }};
 }

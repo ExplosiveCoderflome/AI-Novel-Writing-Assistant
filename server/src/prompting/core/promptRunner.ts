@@ -1285,7 +1285,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
     throw error;
   }
 
-  const complete = captured.completedText.then((rawContent) => liveSession.observe(() => parseScope.run(async () => {
+  const complete = captured.completedText.then((rawContent) => parseScope.run(async () => {
       liveSession.phase("validating", "正在检查生成结果", LLM_LIVE_SYSTEM_MESSAGES.checking);
       let repairStarted = false;
       const hasContent = Boolean(rawContent.trim());
@@ -1293,8 +1293,9 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
       const shouldParse = hasContent || (failure !== "empty_response" && terminalResponseReason(failure));
       if (!hasContent) await parseScope.save(null, "模型没有返回结构化正文。");
       const primaryUsage = await captured.completedUsage;
+      // Only inline JSON repair belongs to this live session; empty-stream fallback and semantic retries create their own live sessions.
       const parsed = shouldParse
-        ? await parseStructuredLlmRawContentDetailed({
+        ? await liveSession.observe(() => parseStructuredLlmRawContentDetailed({
           rawContent,
           tokenUsage: primaryUsage,
           responseEvidence,
@@ -1320,7 +1321,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
           },
           strategy,
           profile,
-        })
+        }))
         : await promptRunnerStructuredInvoker<R>({
           label: `${input.asset.id}@${input.asset.version}#empty-stream-fallback`,
           provider: input.options?.provider,
@@ -1374,7 +1375,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
       } : null);
       liveSession.complete();
       return result;
-    }))).catch(async (error) => {
+    })).catch(async (error) => {
       await parseScope.save(null, error instanceof Error ? error.message : String(error));
       liveSession.fail(error);
       recordPromptFailure({

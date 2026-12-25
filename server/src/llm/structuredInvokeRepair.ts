@@ -5,9 +5,10 @@ import { describeStructuredResponseFailure, StructuredOutputError, resolveStruct
 import { ReasoningStreamCollector } from "./reasoning";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { toJSONSchema, type ZodError, type ZodType } from "zod";
-import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type { LLMProvider, ProviderAuthMode } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import { getLLM, getResolvedLLMClientOptionsFromInstance } from "./factory";
+import { buildStructuredRepairClientOptions } from "./structuredExecutionPlan";
 import { resolveDefaultStreamIdleTimeoutMs, runWithEnforcedTimeout } from "./invokeTimeout";
 import { logStructuredRepairSession } from "./repairLogging";
 import type { TaskType } from "./modelRouter";
@@ -23,11 +24,13 @@ export interface StructuredRepairInput<T> {
   model?: string;
   apiKey?: string;
   baseURL?: string;
+  authMode?: ProviderAuthMode;
   maxTokens?: number;
   timeoutMs?: number;
   idleTimeoutMs?: number;
   signal?: AbortSignal;
   taskType?: TaskType;
+  reasoningEnabled?: boolean;
   reasoningEffort?: import("@ai-novel/shared/types/llm").ReasoningEffort | null;
   requestProtocol?: ModelRouteRequestProtocol;
   label: string;
@@ -205,15 +208,16 @@ async function repairWithLlmInScope<T>(
     repairAttempt,
     strategy: "prompt_json",
   });
-  const llm = await getLLM(input.provider, {
-    fallbackProvider: "deepseek",
+  const llm = await getLLM(input.provider, buildStructuredRepairClientOptions({
+    provider: input.provider,
     apiKey: input.apiKey,
     baseURL: input.baseURL,
+    authMode: input.authMode,
     model: input.model,
-    temperature: 0.15,
     maxTokens: input.maxTokens,
     timeoutMs: input.timeoutMs,
-    taskType: input.taskType ?? "planner",
+    taskType: input.taskType,
+    reasoningEnabled: input.reasoningEnabled,
     reasoningEffort: input.reasoningEffort,
     requestProtocol: input.requestProtocol,
     promptMeta: input.promptMeta ? {
@@ -221,9 +225,7 @@ async function repairWithLlmInScope<T>(
       repairUsed: true,
       repairAttempts: repairAttempt,
     } : undefined,
-    executionMode: "structured",
-    structuredStrategy: "prompt_json",
-  });
+  }));
 
   const repairSystem = [
     "你是 JSON 修复器。",

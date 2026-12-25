@@ -31,13 +31,29 @@ export interface InvocationUsageRecord {
     usage: LlmTokenUsageSnapshot | null;
 }
 export type InvocationUsageListener = (record: InvocationUsageRecord) => void | Promise<void>;
-const store = new AsyncLocalStorage<readonly InvocationUsageListener[]>();
-export function runWithInvocationUsageObserver<T>(listener: InvocationUsageListener, runner: () => T): T {
-    return store.run([...(store.getStore() ?? []), listener], runner);
+export interface InvocationUsageObserverOptions {
+    /** Replaces any outer observer sharing the same group (for example per-card live sessions) without affecting global budget observers. */
+    exclusiveGroup?: string;
+}
+interface StoredInvocationUsageObserver {
+    listener: InvocationUsageListener;
+    exclusiveGroup?: string;
+}
+const store = new AsyncLocalStorage<readonly StoredInvocationUsageObserver[]>();
+export function runWithInvocationUsageObserver<T>(
+    listener: InvocationUsageListener,
+    runner: () => T,
+    options: InvocationUsageObserverOptions = {},
+): T {
+    const parent = store.getStore() ?? [];
+    const inherited = options.exclusiveGroup
+        ? parent.filter((entry) => entry.exclusiveGroup !== options.exclusiveGroup)
+        : parent;
+    return store.run([...inherited, { listener, exclusiveGroup: options.exclusiveGroup }], runner);
 }
 export function captureInvocationUsageObserver(): InvocationUsageListener {
-    const listeners = store.getStore() ?? [];
-    return async (record) => { for (const listener of listeners) {
+    const entries = store.getStore() ?? [];
+    return async (record) => { for (const { listener } of entries) {
         try {
             await listener(record);
         }

@@ -132,7 +132,7 @@ const projectContextSchema = z.object({
   resourceReadyScore: z.number().int().min(0).max(100).optional(),
   sourceNovelId: z.string().trim().optional(),
   sourceKnowledgeDocumentId: z.string().trim().optional(),
-  continuationBookAnalysisId: z.string().trim().optional(),
+  continuationBookAnalysisId: z.string().trim().nullable().optional(),
   continuationBookAnalysisSections: z.array(z.enum([
     "overview",
     "plot_structure",
@@ -142,8 +142,8 @@ const projectContextSchema = z.object({
     "themes",
     "style_technique",
     "market_highlights",
-  ])).min(1).max(8).optional(),
-  referenceBookAnalysisId: z.string().trim().optional(),
+  ])).min(1).max(8).nullable().optional(),
+  referenceBookAnalysisId: z.string().trim().nullable().optional(),
   referenceBookAnalysisSections: z.array(z.enum([
     "overview",
     "plot_structure",
@@ -153,9 +153,9 @@ const projectContextSchema = z.object({
     "themes",
     "style_technique",
     "market_highlights",
-  ])).min(1).max(8).optional(),
+  ])).min(1).max(8).nullable().optional(),
   creativeCarryoverContract: creativeCarryoverContractSchema.nullable().optional(),
-  referenceClosenessMode: creativeCarryoverClosenessModeSchema.optional(),
+  referenceClosenessMode: creativeCarryoverClosenessModeSchema.nullable().optional(),
 });
 
 const candidatesSchema = projectContextSchema.extend({
