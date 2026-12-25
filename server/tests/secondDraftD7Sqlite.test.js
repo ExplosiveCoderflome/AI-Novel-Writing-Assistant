@@ -193,6 +193,8 @@ test("D7 Safe Whole-Chapter Rewrite (#647): blocks locked chapters, snapshots be
     assert.equal(applied.appliedIds.length, 1);
     const ch5AfterConfirm = await prisma.chapter.findUnique({ where: { id: ch5.id } });
     assert.equal(ch5AfterConfirm.content, rewrittenProse);
+    assert.equal(ch5AfterConfirm.authorProvenance, "human_edited", "author-confirmed rewrite must mark chapter as human_edited");
+    assert.ok(ch5AfterConfirm.humanEditedAt, "author-confirmed rewrite must stamp humanEditedAt");
 
     // Undo whole-chapter rewrite restores exact original prose even if client tampered beforeContent
     const tamperedReceipt = {
@@ -206,6 +208,8 @@ test("D7 Safe Whole-Chapter Rewrite (#647): blocks locked chapters, snapshots be
     assert.equal(undone.restoredProposalIds.length, 1);
     const ch5AfterUndo = await prisma.chapter.findUnique({ where: { id: ch5.id } });
     assert.equal(ch5AfterUndo.content, originalProse, "undo must restore authoritative DB snapshot prose");
+    assert.equal(ch5AfterUndo.authorProvenance, "ai_generated", "undo must restore prior authorProvenance");
+    assert.equal(ch5AfterUndo.humanEditedAt, null, "undo must restore prior humanEditedAt");
 
     // Ambiguous duplicate targetQuote in the same chapter must be skipped instead of silently replacing first match
     const dupChapter = await prisma.chapter.create({

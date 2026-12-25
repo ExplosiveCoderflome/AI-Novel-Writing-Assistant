@@ -221,7 +221,10 @@ test("D5 Isolated Story Branching: zero mainline writes while draft, cross-branc
     });
     assert.equal(merged.merged, true);
     assert.ok(merged.snapshotId);
-    assert.equal((await prisma.chapter.findUnique({ where: { id: c51.id } })).content, "她松开了林舟的手，在雾里只留下一句：别来找我。");
+    const c51AfterMerge = await prisma.chapter.findUnique({ where: { id: c51.id } });
+    assert.equal(c51AfterMerge.content, "她松开了林舟的手，在雾里只留下一句：别来找我。");
+    assert.equal(c51AfterMerge.authorProvenance, "human_edited", "author-confirmed branch merge must mark chapter as human_edited");
+    assert.ok(c51AfterMerge.humanEditedAt, "author-confirmed branch merge must stamp humanEditedAt");
 
     // Stale baseline check: mutating Ch 50 blocks subsequent merge of old session!
     await prisma.chapter.update({ where: { id: c50.id }, data: { content: "作者改写了第50章渡口结局。" } });

@@ -3,15 +3,17 @@ import type {
   ChapterNextDeliveryMaterial,
   ChapterNextOmittedMaterial,
 } from "@ai-novel/shared/types/director/chapterChangeReport";
-import { CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE } from "../../../modules/director";
+import {
+  CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE,
+  CHAPTER_INVOCATION_RECEIPT_LOG_TYPE,
+} from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 import {
   formatContextGroupLabel,
   resolveContextGroupLabel,
 } from "../../../prompting/context/contextGroupLabels";
 
-export { CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE };
-export const CHAPTER_INVOCATION_RECEIPT_LOG_TYPE = "chapter_invocation_receipt_log";
+export { CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE, CHAPTER_INVOCATION_RECEIPT_LOG_TYPE };
 
 export interface StoredChapterContextDeliveryReceipt {
   chapterId: string;

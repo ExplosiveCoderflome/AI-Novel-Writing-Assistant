@@ -7,7 +7,9 @@ import type {
   WorldFactsQuery,
   WorldFactsSnapshot,
 } from "@ai-novel/shared/types/novel/contextReader";
+import { parseBookGoalJson } from "@ai-novel/shared/types/director/bookGoal";
 import { prisma } from "../../../db/prisma";
+import { normalizeWorldStructuredData } from "../../world/worldStructure";
 
 function computeVersionHash(payload: unknown): string {
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);
@@ -30,6 +32,15 @@ export async function readWorldFacts(
       id: true,
       worldId: true,
       bookGoalJson: true,
+      novelWorld: {
+        select: {
+          id: true,
+          title: true,
+          coverSummary: true,
+          structuredDataJson: true,
+          updatedAt: true,
+        },
+      },
       world: {
         select: {
           id: true,
@@ -40,6 +51,7 @@ export async function readWorldFacts(
           magicSystem: true,
           axioms: true,
           conflicts: true,
+          structureJson: true,
           updatedAt: true,
         },
       },
@@ -69,59 +81,145 @@ export async function readWorldFacts(
     };
   }
 
-  let goalForbidden: string[] = [];
+  const goalForbidden: string[] = [];
+  const structuredGoal = parseBookGoalJson(novel.bookGoalJson);
+  const avoidItem = structuredGoal?.items.find((item) => item.key === "avoid" && item.value.trim().length > 0);
+  if (avoidItem) {
+    goalForbidden.push(...splitNonEmptyLines(avoidItem.value));
+  }
   if (novel.bookGoalJson) {
     try {
-      const parsed = JSON.parse(novel.bookGoalJson) as { forbiddenDirections?: string[]; forbiddenRules?: string[] };
-      goalForbidden = [...(parsed.forbiddenDirections ?? []), ...(parsed.forbiddenRules ?? [])]
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const parsed = JSON.parse(novel.bookGoalJson) as {
+        forbiddenDirections?: unknown[];
+        forbiddenRules?: unknown[];
+        mustAvoid?: unknown[];
+      };
+      for (const raw of [
+        ...(Array.isArray(parsed.forbiddenDirections) ? parsed.forbiddenDirections : []),
+        ...(Array.isArray(parsed.forbiddenRules) ? parsed.forbiddenRules : []),
+        ...(Array.isArray(parsed.mustAvoid) ? parsed.mustAvoid : []),
+      ]) {
+        if (typeof raw === "string" && raw.trim()) {
+          goalForbidden.push(raw.trim());
+        }
+      }
     } catch {
-      goalForbidden = [];
+      // Malformed JSON ignored safely
     }
   }
 
-  const world = novel.world;
+  const novelWorld = novel.novelWorld;
+  const libraryWorld = novel.world;
   const sources: NovelContextSourceRef[] = [];
   const missingReasons: string[] = [];
 
-  if (world) {
+  let worldId: string | null = null;
+  let worldName: string | null = null;
+  let worldType: string | null = null;
+  let geography: string | null = null;
+  let factions: string | null = null;
+  let powerSystem: string | null = null;
+  const rules: string[] = [];
+  const worldTaboos: string[] = [];
+
+  if (novelWorld) {
+    worldId = novelWorld.id;
+    worldName = novelWorld.title?.trim() || "本书世界";
     sources.push({
-      table: "World",
-      id: world.id,
-      version: world.updatedAt.toISOString(),
+      table: "NovelWorld",
+      id: novelWorld.id,
+      version: novelWorld.updatedAt.toISOString(),
       authority: "author_confirmed",
     });
+    if (novelWorld.structuredDataJson?.trim()) {
+      try {
+        const structured = normalizeWorldStructuredData(JSON.parse(novelWorld.structuredDataJson));
+        worldType = structured.profile.identity?.trim() || structured.profile.tone?.trim() || null;
+        if (structured.rules.summary?.trim()) {
+          rules.push(...splitNonEmptyLines(structured.rules.summary));
+        }
+        for (const axiom of structured.rules.axioms ?? []) {
+          const text = [axiom.name, axiom.summary, axiom.boundary].filter((v) => v && v.trim()).join("：");
+          if (text) rules.push(text);
+        }
+        for (const taboo of structured.rules.taboo ?? []) {
+          if (taboo?.trim()) worldTaboos.push(taboo.trim());
+        }
+        for (const cons of structured.rules.sharedConsequences ?? []) {
+          if (cons?.trim()) rules.push(cons.trim());
+        }
+        const locSummaries = (structured.locations ?? [])
+          .map((loc) => [loc.name, loc.summary].filter((v) => v && v.trim()).join("："))
+          .filter(Boolean);
+        geography = locSummaries.length > 0 ? locSummaries.join("；") : null;
+        const forceSummaries = (structured.forces ?? [])
+          .map((f) => [f.name, f.summary].filter((v) => v && v.trim()).join("："))
+          .filter(Boolean);
+        factions = forceSummaries.length > 0 ? forceSummaries.join("；") : null;
+        powerSystem = structured.rules.summary?.trim() || null;
+      } catch {
+        if (novelWorld.coverSummary?.trim()) {
+          rules.push(...splitNonEmptyLines(novelWorld.coverSummary));
+        }
+      }
+    } else if (novelWorld.coverSummary?.trim()) {
+      rules.push(...splitNonEmptyLines(novelWorld.coverSummary));
+    }
+  } else if (libraryWorld) {
+    worldId = libraryWorld.id;
+    worldName = libraryWorld.name;
+    worldType = libraryWorld.worldType ?? null;
+    geography = libraryWorld.geography ?? null;
+    factions = libraryWorld.factions ?? null;
+    powerSystem = libraryWorld.magicSystem ?? null;
+    sources.push({
+      table: "World",
+      id: libraryWorld.id,
+      version: libraryWorld.updatedAt.toISOString(),
+      authority: "author_confirmed",
+    });
+    rules.push(
+      ...splitNonEmptyLines(libraryWorld.axioms),
+      ...splitNonEmptyLines(libraryWorld.magicSystem),
+    );
+    if (libraryWorld.structureJson?.trim()) {
+      try {
+        const structured = normalizeWorldStructuredData(JSON.parse(libraryWorld.structureJson));
+        for (const taboo of structured.rules.taboo ?? []) {
+          if (taboo?.trim()) worldTaboos.push(taboo.trim());
+        }
+      } catch {
+        // Fallback to flat fields already extracted
+      }
+    }
   } else {
-    missingReasons.push("当前作品未绑定独立世界观记录（World）");
+    missingReasons.push("当前作品未绑定独立世界观记录（NovelWorld / World）");
   }
 
-  const rules = [
-    ...splitNonEmptyLines(world?.axioms),
-    ...splitNonEmptyLines(world?.magicSystem),
-  ];
-  const forbiddenDirections = Array.from(new Set(goalForbidden));
-  const combinedConstraintText = [...rules, ...forbiddenDirections].join(" ");
+  const dedupedRules = Array.from(new Set(rules));
+  const forbiddenDirections = Array.from(new Set([...goalForbidden, ...worldTaboos]));
+  const combinedConstraintText = [...dedupedRules, ...forbiddenDirections].join(" ");
   const hasSupernaturalProhibition = /(禁止|严禁|无|不出现).{0,6}(超自然|玄幻|灵异|修仙|魔法|异能)/.test(combinedConstraintText);
 
   const data: WorldFactsSnapshot = {
-    worldId: world?.id ?? null,
-    name: world?.name ?? null,
-    worldType: world?.worldType ?? null,
-    geography: world?.geography ?? null,
-    factions: world?.factions ?? null,
-    powerSystem: world?.magicSystem ?? null,
-    rules,
+    worldId,
+    name: worldName,
+    worldType,
+    geography,
+    factions,
+    powerSystem,
+    rules: dedupedRules,
     forbiddenDirections,
     hasSupernaturalProhibition,
   };
 
+  const hasWorld = Boolean(novelWorld || libraryWorld);
   return {
     novelId: query.novelId,
     domain: "world_facts",
     version: computeVersionHash({ sources, data }),
     effectiveScope: { asOfChapter: null, perspective: "world" },
-    completeness: world ? "complete" : forbiddenDirections.length > 0 ? "partial" : "missing",
+    completeness: hasWorld ? "complete" : forbiddenDirections.length > 0 ? "partial" : "missing",
     missingReasons,
     sources,
     data,

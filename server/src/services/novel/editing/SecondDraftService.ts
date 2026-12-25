@@ -26,11 +26,16 @@ const CORE_SECOND_DRAFT_PASSES: SecondDraftPassType[] = ["continuity", "structur
 const MAX_SECOND_DRAFT_PLAN_CHAPTERS = 20;
 const MAX_SECOND_DRAFT_PLAN_CHARS = 120_000;
 
-interface StoredSecondDraftSnapshotPayload {
-  secondDraftUndoEntries?: SecondDraftUndoEntry[];
+interface PersistedSecondDraftUndoEntry extends SecondDraftUndoEntry {
+  beforeAuthorProvenance?: string | null;
+  beforeHumanEditedAt?: string | null;
 }
 
-function parsePersistedUndoEntries(snapshotData: string): SecondDraftUndoEntry[] | null {
+interface StoredSecondDraftSnapshotPayload {
+  secondDraftUndoEntries?: PersistedSecondDraftUndoEntry[];
+}
+
+function parsePersistedUndoEntries(snapshotData: string): PersistedSecondDraftUndoEntry[] | null {
   try {
     const parsed = JSON.parse(snapshotData) as StoredSecondDraftSnapshotPayload;
     if (!Array.isArray(parsed?.secondDraftUndoEntries)) {
@@ -292,7 +297,7 @@ export async function applySecondDraftProposals(input: {
   const chapterIds = Array.from(new Set(selected.map((p) => p.chapterId)));
   const currentChapters = await prisma.chapter.findMany({
     where: { novelId: input.novelId, id: { in: chapterIds } },
-    select: { id: true, order: true, title: true, content: true, authorProvenance: true },
+    select: { id: true, order: true, title: true, content: true, authorProvenance: true, humanEditedAt: true },
   });
   const chapterMap = new Map(currentChapters.map((c) => [c.id, c]));
 
@@ -360,11 +365,18 @@ export async function applySecondDraftProposals(input: {
   // Prepare final chapter updates and authoritative undo entries
   const finalChapterText = new Map<string, string>();
   const changedChapterOrders = new Map<number, { chapterId: string; prev: string; next: string }>();
+  const persistedUndoEntries: PersistedSecondDraftUndoEntry[] = [];
+  const appliedAtDate = new Date();
+  const appliedAtIso = appliedAtDate.toISOString();
+  const seenChapterIdsForProvenance = new Set<string>();
 
   for (const item of readyToApply) {
     finalChapterText.set(item.proposal.chapterId, item.after);
     appliedIds.push(item.proposal.proposalId);
-    undoEntries.push({
+    const orig = chapterMap.get(item.proposal.chapterId)!;
+    const isFirstEditOnChapter = !seenChapterIdsForProvenance.has(item.proposal.chapterId);
+    seenChapterIdsForProvenance.add(item.proposal.chapterId);
+    const baseEntry: SecondDraftUndoEntry = {
       proposalId: item.proposal.proposalId,
       chapterId: item.proposal.chapterId,
       chapterOrder: item.proposal.chapterOrder,
@@ -372,8 +384,15 @@ export async function applySecondDraftProposals(input: {
       afterContent: item.after,
       beforeContentHash: computeProseHash(item.before),
       afterContentHash: computeProseHash(item.after),
+    };
+    undoEntries.push(baseEntry);
+    persistedUndoEntries.push({
+      ...baseEntry,
+      beforeAuthorProvenance: isFirstEditOnChapter ? orig.authorProvenance : "human_edited",
+      beforeHumanEditedAt: isFirstEditOnChapter
+        ? (orig.humanEditedAt ? orig.humanEditedAt.toISOString() : null)
+        : appliedAtIso,
     });
-    const orig = chapterMap.get(item.proposal.chapterId)!;
     changedChapterOrders.set(orig.order, {
       chapterId: orig.id,
       prev: orig.content ?? "",
@@ -399,7 +418,7 @@ export async function applySecondDraftProposals(input: {
     label: snapshotLabel,
   });
   const enrichedPayload = JSON.parse(enrichedJson) as Record<string, unknown>;
-  enrichedPayload.secondDraftUndoEntries = undoEntries;
+  enrichedPayload.secondDraftUndoEntries = persistedUndoEntries;
 
   const snapshot = await prisma.$transaction(async (tx) => {
     const createdSnapshot = await tx.novelSnapshot.create({
@@ -413,7 +432,11 @@ export async function applySecondDraftProposals(input: {
     for (const [chapterId, content] of finalChapterText.entries()) {
       await tx.chapter.update({
         where: { id: chapterId },
-        data: { content },
+        data: {
+          content,
+          authorProvenance: "human_edited",
+          humanEditedAt: appliedAtDate,
+        },
       });
     }
     return createdSnapshot;
@@ -537,7 +560,15 @@ export async function undoSecondDraftReceipt(input: {
       }
       await tx.chapter.update({
         where: { id: entry.chapterId },
-        data: { content: entry.beforeContent },
+        data: {
+          content: entry.beforeContent,
+          ...(entry.beforeAuthorProvenance
+            ? { authorProvenance: entry.beforeAuthorProvenance }
+            : {}),
+          ...(entry.beforeHumanEditedAt !== undefined
+            ? { humanEditedAt: entry.beforeHumanEditedAt ? new Date(entry.beforeHumanEditedAt) : null }
+            : {}),
+        },
       });
       restoredProposalIds.push(entry.proposalId);
     }

@@ -10,8 +10,7 @@ import { chapterAcceptanceAssessmentPrompt, resolveChapterAcceptanceOutputTokens
 import type { ChapterAcceptanceAssessmentInput } from "../ChapterAcceptanceAssessmentService";
 import { applyAcceptanceStyleContext, isAcceptanceStyleReviewEnabled, getAcceptanceStyleRuleIds, buildAcceptanceStyleSignals, getAcceptanceNarrativePov } from "./styleReview";
 
-export interface PreparedAcceptanceExecution {
-  readonly cacheIdentity: string;
+export interface PreparedAcceptancePromptInputs {
   readonly promptInput: {
     novelTitle: string;
     chapterTitle: string;
@@ -27,9 +26,13 @@ export interface PreparedAcceptanceExecution {
     styleSignals: ReturnType<typeof buildAcceptanceStyleSignals>;
   };
   readonly contextBlocks: PromptContextBlock[];
-  readonly messages: BaseMessage[];
   readonly temperature: number;
   readonly automaticMaxTokens: number;
+}
+
+export interface PreparedAcceptanceExecution extends PreparedAcceptancePromptInputs {
+  readonly cacheIdentity: string;
+  readonly messages: BaseMessage[];
   readonly resolvedModel: {
     provider?: LLMProvider;
     model?: string;
@@ -55,13 +58,13 @@ function canonicalize(value: unknown): unknown {
 }
 
 /**
- * Unified single-pass acceptance preparation shared by cache identity and actual
- * structured execution. Volatile metadata (timestamps, trace IDs, credentials)
- * are excluded from the versioned fingerprint.
+ * Prepares acceptance prompt inputs and resolved context blocks without requiring
+ * live provider credentials, allowing direct/uncached execution to delegate model
+ * resolution to `runStructuredPrompt`.
  */
-export async function prepareAcceptanceExecution(
+export async function prepareAcceptancePromptInputs(
   input: ChapterAcceptanceAssessmentInput,
-): Promise<PreparedAcceptanceExecution> {
+): Promise<PreparedAcceptancePromptInputs> {
   const asset = chapterAcceptanceAssessmentPrompt;
   const fallbackBlocks = applyAcceptanceStyleContext(
     input.contextPackage,
@@ -94,14 +97,33 @@ export async function prepareAcceptanceExecution(
     expectedNarrativePov: getAcceptanceNarrativePov(input.contextPackage),
     styleSignals: buildAcceptanceStyleSignals(input.contextPackage, input.content),
   };
+  const temperature = Math.min(input.temperature ?? 0.2, 0.35);
+  const automaticMaxTokens = resolveChapterAcceptanceOutputTokens(input);
+  return Object.freeze({
+    promptInput,
+    contextBlocks,
+    temperature,
+    automaticMaxTokens,
+  });
+}
+
+/**
+ * Unified single-pass acceptance preparation shared by cache identity and actual
+ * structured execution. Volatile metadata (timestamps, trace IDs, credentials)
+ * are excluded from the versioned fingerprint.
+ */
+export async function prepareAcceptanceExecution(
+  input: ChapterAcceptanceAssessmentInput,
+): Promise<PreparedAcceptanceExecution> {
+  const asset = chapterAcceptanceAssessmentPrompt;
+  const base = await prepareAcceptancePromptInputs(input);
+  const { promptInput, contextBlocks, temperature, automaticMaxTokens } = base;
   const { messages } = await prepareEffectivePromptExecution({
     asset,
     promptInput,
     contextBlocks,
     options: { novelId: input.novelId, chapterId: input.chapterId },
   });
-  const temperature = Math.min(input.temperature ?? 0.2, 0.35);
-  const automaticMaxTokens = resolveChapterAcceptanceOutputTokens(input);
   const resolved = await resolveLLMClientOptions(input.provider, {
     model: input.model,
     temperature,

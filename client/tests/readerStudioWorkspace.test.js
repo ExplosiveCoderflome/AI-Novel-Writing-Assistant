@@ -78,6 +78,8 @@ test("NovelWorkspace mounts reader_studio lazily with zero nested card bloat and
   assert.match(branchingSrc, /exploreNovelStoryBranches/);
   assert.match(branchingSrc, /previewNovelStoryBranchMerge/);
   assert.match(branchingSrc, /mergeNovelStoryBranchScene/);
+  assert.match(viewSrc, /visitedTabs/, "inactive tabs must stay mounted so second-draft plan and undo receipt survive tab switches");
+  assert.match(viewSrc, /hidden=\{activeTab !== "second_draft"\}/);
 });
 
 test("F5 ModelRoutePreflightBadge and settings API wire preflight check with 1:1 zh/en i18n", () => {

@@ -7,6 +7,8 @@ import type {
   TieredCreativeConstraint,
 } from "@ai-novel/shared/types/novel/contextReader";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
+import { extractRedLineTexts } from "@ai-novel/shared/types/bookContractRedLines";
+import { parseBookGoalJson } from "@ai-novel/shared/types/director/bookGoal";
 import type { WritingPlatformSnapshot } from "@ai-novel/shared/types/writingPlatform";
 import { prisma } from "../../../db/prisma";
 import { readBookSteeringDirectives } from "../steering/bookSteeringDirectives";
@@ -20,16 +22,25 @@ function safeParseJson<T>(raw: string | null | undefined): T | null {
   }
 }
 
-function dedupeStrings(items: Array<string | null | undefined>): string[] {
+function dedupeStrings(items: Array<unknown>): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const item of items) {
-    const trimmed = (item ?? "").trim();
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
     if (!trimmed || seen.has(trimmed)) continue;
     seen.add(trimmed);
     result.push(trimmed);
   }
   return result;
+}
+
+function splitDirectiveTexts(raw: string | null | undefined): string[] {
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  return raw
+    .split(/\r?\n|；|;/)
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 function computeVersionHash(payload: unknown): string {
@@ -48,6 +59,7 @@ export async function readCreativeIntent(
         description: true,
         writingLanguage: true,
         styleTone: true,
+        narrativePov: true,
         competingFeel: true,
         bookSellingPoint: true,
         first30ChapterPromise: true,
@@ -133,22 +145,33 @@ export async function readCreativeIntent(
     authority: "author_confirmed",
   });
 
-  const bookGoal = safeParseJson<{
+  const structuredBookGoal = parseBookGoalJson(novel.bookGoalJson);
+  const goalItemsByKey = new Map(
+    (structuredBookGoal?.items ?? [])
+      .filter((item) => item.value.trim().length > 0)
+      .map((item) => [item.key, item.value.trim()] as const),
+  );
+  const legacyBookGoal = safeParseJson<{
     coreConflict?: string;
     endingDirection?: string;
     ultimateGoal?: string;
-    forbiddenDirections?: string[];
-    forbiddenRules?: string[];
-    mustAvoid?: string[];
+    forbiddenDirections?: unknown[];
+    forbiddenRules?: unknown[];
+    mustAvoid?: unknown[];
     narrativePov?: string;
     recommendationReasons?: string[];
   }>(novel.bookGoalJson);
 
   const platformSnapshot = safeParseJson<WritingPlatformSnapshot>(novel.writingPlatformSnapshotJson);
-  const macroConstraints = safeParseJson<string[] | { forbidden?: string[]; rules?: string[]; ending?: string }>(
-    macroPlan?.constraintEngineJson,
-  );
-  const macroDecomp = safeParseJson<{ ending?: string; coreConflict?: string }>(macroPlan?.decompositionJson);
+  const macroConstraints = safeParseJson<
+    unknown[] | { constraints?: unknown[]; forbidden?: unknown[]; rules?: unknown[]; ending?: string; engine?: string }
+  >(macroPlan?.constraintEngineJson);
+  const macroDecomp = safeParseJson<{
+    ending?: string;
+    ending_flavor?: string;
+    coreConflict?: string;
+    core_conflict?: string;
+  }>(macroPlan?.decompositionJson);
 
   if (contract) {
     sources.push({
@@ -171,19 +194,26 @@ export async function readCreativeIntent(
   }
 
   const macroForbidden = Array.isArray(macroConstraints)
-    ? macroConstraints
-    : dedupeStrings([...(macroConstraints?.forbidden ?? []), ...(macroConstraints?.rules ?? [])]);
+    ? dedupeStrings(macroConstraints)
+    : dedupeStrings([
+      ...(Array.isArray(macroConstraints?.constraints) ? macroConstraints.constraints : []),
+      ...(Array.isArray(macroConstraints?.forbidden) ? macroConstraints.forbidden : []),
+      ...(Array.isArray(macroConstraints?.rules) ? macroConstraints.rules : []),
+    ]);
 
   const activeSteeringTexts = steeringDirectives
     .filter((d) => d.enabled)
     .map((d) => d.content);
 
-  const contractRedLines = safeParseJson<string[]>(contract?.absoluteRedLinesJson);
+  const parsedRedLinesRaw = safeParseJson<unknown>(contract?.absoluteRedLinesJson);
+  const contractRedLines = extractRedLineTexts(parsedRedLinesRaw);
+  const structuredGoalAvoid = splitDirectiveTexts(goalItemsByKey.get("avoid"));
   const forbiddenRules = dedupeStrings([
-    ...(Array.isArray(contractRedLines) ? contractRedLines : []),
-    ...(bookGoal?.forbiddenDirections ?? []),
-    ...(bookGoal?.forbiddenRules ?? []),
-    ...(bookGoal?.mustAvoid ?? []),
+    ...contractRedLines,
+    ...structuredGoalAvoid,
+    ...(Array.isArray(legacyBookGoal?.forbiddenDirections) ? legacyBookGoal.forbiddenDirections : []),
+    ...(Array.isArray(legacyBookGoal?.forbiddenRules) ? legacyBookGoal.forbiddenRules : []),
+    ...(Array.isArray(legacyBookGoal?.mustAvoid) ? legacyBookGoal.mustAvoid : []),
     ...macroForbidden,
   ]);
 
@@ -195,15 +225,31 @@ export async function readCreativeIntent(
     ? dedupeStrings([matchedVolume.mainPromise, matchedVolume.summary])
     : [];
 
+  const structuredEndingParts = [
+    goalItemsByKey.get("protagonist_end_state"),
+    goalItemsByKey.get("final_emotion"),
+  ].filter((v): v is string => Boolean(v));
+  const structuredEnding = structuredEndingParts.length > 0
+    ? structuredEndingParts.join("；")
+    : (structuredBookGoal?.authorStatement?.trim() || null);
+
   const endingDirection = (
-    bookGoal?.endingDirection
-    ?? bookGoal?.ultimateGoal
+    structuredEnding
+    ?? legacyBookGoal?.endingDirection
+    ?? legacyBookGoal?.ultimateGoal
     ?? (Array.isArray(macroConstraints) ? null : macroConstraints?.ending)
+    ?? macroDecomp?.ending_flavor
     ?? macroDecomp?.ending
     ?? null
   )?.trim() || null;
 
-  const coreConflict = (bookGoal?.coreConflict ?? macroDecomp?.coreConflict ?? null)?.trim() || null;
+  const coreConflict = (
+    goalItemsByKey.get("final_conflict")
+    ?? legacyBookGoal?.coreConflict
+    ?? macroDecomp?.core_conflict
+    ?? macroDecomp?.coreConflict
+    ?? null
+  )?.trim() || null;
   const sellingPoint = (contract?.coreSellingPoint ?? novel.bookSellingPoint ?? null)?.trim() || null;
   const readingPromise = (contract?.readingPromise ?? novel.first30ChapterPromise ?? null)?.trim() || null;
 
@@ -258,7 +304,7 @@ export async function readCreativeIntent(
     readingPromise,
     coreConflict,
     endingDirection,
-    narrativePov: bookGoal?.narrativePov ?? null,
+    narrativePov: novel.narrativePov ?? legacyBookGoal?.narrativePov ?? null,
     platformLabel: platformSnapshot?.label ?? null,
     forbiddenRules,
     steeringDirectives: activeSteeringTexts,

@@ -4,7 +4,7 @@
  * must use that same status set, and any pending/consumed lifecycle belongs in contentRef.
  *
  * Audited writers (server/src, directorNextArtifact create/upsert/update):
- * - chapterContextDeliveryReceipt: chapter_writing_context_receipt
+ * - chapterContextDeliveryReceipt: chapter_writing_context_receipt, chapter_invocation_receipt_log
  * - snapshotRestoreManifest: novel_snapshot_restore_manifest
  * - snapshotPostRestoreFollowUp: novel_snapshot_restore_followup_pending
  * - novelSnapshotChapterManifest / novelSnapshotMetaIndex
@@ -16,6 +16,7 @@
  *   genuine director artifacts; statuses stay inside the ledger set
  */
 export const CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE = "chapter_writing_context_receipt";
+export const CHAPTER_INVOCATION_RECEIPT_LOG_TYPE = "chapter_invocation_receipt_log";
 export const NOVEL_SNAPSHOT_RESTORE_MANIFEST_TYPE = "novel_snapshot_restore_manifest";
 export const NOVEL_SNAPSHOT_RESTORE_FOLLOWUP_TYPE = "novel_snapshot_restore_followup_pending";
 export const NOVEL_SNAPSHOT_CHAPTER_MANIFEST_TYPE = "novel_snapshot_chapter_manifest";
@@ -29,6 +30,7 @@ export const BOOK_EDIT_QUEUE_ARTIFACT_TYPE = "book_edit_queue";
 
 export const AUXILIARY_DIRECTOR_ARTIFACT_TYPES = [
   CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE,
+  CHAPTER_INVOCATION_RECEIPT_LOG_TYPE,
   NOVEL_SNAPSHOT_RESTORE_MANIFEST_TYPE,
   NOVEL_SNAPSHOT_RESTORE_FOLLOWUP_TYPE,
   NOVEL_SNAPSHOT_CHAPTER_MANIFEST_TYPE,

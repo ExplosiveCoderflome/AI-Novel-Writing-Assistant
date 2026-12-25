@@ -356,3 +356,103 @@ test("F2 consumers: BookEditSnapshot and WorldDraftGeneration both receive unifi
     await cleanupNovel(novelId);
   }
 });
+
+test("F2 Production data compatibility: scoped BookContract red lines, structured BookGoal items, snake_case StoryMacroPlan, and V2 NovelWorld priority", async () => {
+  const novelId = "f2-prod-schema-novel";
+  await prisma.novelWorld.deleteMany({ where: { novelId } }).catch(() => {});
+  await cleanupNovel(novelId);
+
+  await prisma.novel.create({
+    data: {
+      id: novelId,
+      title: "生产结构兼容样书",
+      writingLanguage: "zh-CN",
+      narrativePov: "third_person",
+      bookGoalJson: JSON.stringify({
+        schemaVersion: 1,
+        authorStatement: "普通人靠理性与证据查明旧案",
+        items: [
+          { key: "protagonist_end_state", value: "洗清父亲冤屈并留守老城", source: "author_locked" },
+          { key: "final_conflict", value: "当庭揭露老旧档案篡改链条", source: "author_locked" },
+          { key: "avoid", value: "严禁超自然力量；禁止天降神豪", source: "author_locked" },
+        ],
+        updatedAt: new Date().toISOString(),
+      }),
+    },
+  });
+  await prisma.bookContract.create({
+    data: {
+      novelId,
+      readingPromise: "严谨推理与情感克制并行",
+      coreSellingPoint: "无金手指的旧案追查",
+      protagonistFantasy: "普通人凭细心与坚持翻案",
+      chapter3Payoff: "发现第一份异常登记单",
+      chapter10Payoff: "找到十年前老邮递员证词",
+      chapter30Payoff: "拼出完整篡改证据链",
+      escalationLadder: "单据 -> 人证 -> 档案室对质",
+      relationshipMainline: "双线互信",
+      absoluteRedLinesJson: JSON.stringify([
+        { text: "严禁强行降智制造误会", scope: "whole_book" },
+        { text: "前十章不得提前揭露真凶姓名", scope: "first_10_chapters" },
+      ]),
+    },
+  });
+  await prisma.storyMacroPlan.create({
+    data: {
+      novelId,
+      storyInput: "老城旧邮局旧案",
+      constraintEngineJson: JSON.stringify({
+        constraints: ["所有物证必须有前期出场铺垫"],
+        engine: "现实刑侦因果推进",
+      }),
+      decompositionJson: JSON.stringify({
+        core_conflict: "真相与家族体面的对立",
+        ending_flavor: "克制和解",
+      }),
+    },
+  });
+  await prisma.novelWorld.create({
+    data: {
+      novelId,
+      title: "青石老城现实世界",
+      coverSummary: "90 年代南方老城",
+      structuredDataJson: JSON.stringify({
+        profile: {
+          summary: "贴近日常的 90 年代南方小城",
+          identity: "现实都市悬疑",
+          tone: "克制写实",
+          themes: ["记忆", "真相"],
+          coreConflict: "旧档案与新拆迁",
+        },
+        rules: {
+          summary: "严格遵循现实物理与刑侦程序",
+          axioms: [{ id: "r1", name: "无超自然公理", summary: "不出现任何超自然现象", cost: "", boundary: "全书", enforcement: "严格" }],
+          taboo: ["禁止引入异能或幽灵"],
+          sharedConsequences: [],
+        },
+      }),
+    },
+  });
+
+  try {
+    const intent = await novelContextReader.readCreativeIntent({ novelId });
+    assert.equal(intent.data.narrativePov, "third_person");
+    assert.ok(intent.data.forbiddenRules.includes("严禁强行降智制造误会"), "must parse scoped red line objects without crashing");
+    assert.ok(intent.data.forbiddenRules.includes("严禁超自然力量"), "must extract BookGoal avoid item");
+    assert.ok(intent.data.forbiddenRules.includes("禁止天降神豪"));
+    assert.ok(intent.data.forbiddenRules.includes("所有物证必须有前期出场铺垫"), "must extract constraintEngine.constraints");
+    assert.equal(intent.data.coreConflict, "当庭揭露老旧档案篡改链条");
+    assert.ok(intent.data.endingDirection?.includes("洗清父亲冤屈"));
+
+    const world = await novelContextReader.readWorldFacts({ novelId });
+    assert.equal(world.completeness, "complete");
+    assert.equal(world.data.name, "青石老城现实世界");
+    assert.ok(world.sources.some((s) => s.table === "NovelWorld"));
+    assert.equal(world.data.hasSupernaturalProhibition, true);
+    assert.ok(world.data.forbiddenDirections.includes("禁止引入异能或幽灵"));
+    assert.ok(world.data.forbiddenDirections.includes("严禁超自然力量"));
+  } finally {
+    await prisma.novelWorld.deleteMany({ where: { novelId } }).catch(() => {});
+    await cleanupNovel(novelId);
+  }
+});

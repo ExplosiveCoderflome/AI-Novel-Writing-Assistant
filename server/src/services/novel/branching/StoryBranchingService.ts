@@ -254,7 +254,11 @@ export async function mergeStoryBranchSceneToChapter(input: {
     });
     await tx.chapter.update({
       where: { id: targetChapter.id },
-      data: { content: mergedText },
+      data: {
+        content: mergedText,
+        authorProvenance: "human_edited",
+        humanEditedAt: new Date(),
+      },
     });
     return createdSnapshot;
   });
