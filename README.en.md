@@ -2,140 +2,86 @@
   <img src="./desktop/builder/app-icon-128.png" alt="Biz Novel Studio icon" width="88" height="88" />
 </p>
 
-<h1 align="center">AI Novel Writing Studio</h1>
-<p align="center"><strong>Biz Novel Studio · From a single idea to a complete long-form novel</strong></p>
-<p align="center">AI Director V2 runs planning and writing end to end, while the author stays in control: you set the direction, you authorize the range, changes are previewed first, and your own writing is never silently overwritten.</p>
-<p align="center"><sub>Open-source AI novel writing assistant and long-form production studio.</sub></p>
+<h1 align="center">AI Novel Writing Assistant</h1>
+<p align="center"><strong>Biz Novel Studio · Decide the ending first, then write toward it chapter by chapter</strong></p>
+<p align="center">Director V2 plans the book goal, volume outline and ending at creation time, then produces<br/>chapters within the range you authorize. Planted threads carry payoff deadlines,<br/>and text you wrote by hand is never quietly overwritten.</p>
 
 <p align="center"><a href="README.md">简体中文</a> | English</p>
 
 <p align="center">
-  <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"><strong>⬇ Download the desktop app</strong></a> ·
-  <a href="https://demo.biznovelstudio.com"><strong>▶ Live demo</strong></a> ·
-  <a href="https://biznovelstudio.com"><strong>🌐 Website &amp; docs</strong></a> ·
-  <a href="#quick-start"><strong>🚀 Quick start</strong></a> ·
-  <a href="#run-from-source">Run from source</a> ·
-  <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues">Report an issue</a>
+  <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20%7C%20macOS%20%7C%20Linux-17556b?style=for-the-badge" alt="Download desktop app" /></a>
+  <a href="https://demo.biznovelstudio.com"><img src="https://img.shields.io/badge/Live%20demo-No%20install-2e7d6b?style=for-the-badge" alt="Live demo" /></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"><img src="https://img.shields.io/github/v/release/ExplosiveCoderflome/AI-Novel-Writing-Assistant?style=flat-square&amp;label=Windows%20Desktop&amp;color=17556b" alt="Latest desktop release" /></a>
+  <a href="https://biznovelstudio.com">Website &amp; docs</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#feature-preview">Feature preview</a> ·
+  <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues">Issues</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"><img src="https://img.shields.io/github/v/release/ExplosiveCoderflome/AI-Novel-Writing-Assistant?style=flat-square&amp;label=Latest&amp;color=17556b" alt="Latest release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-17556b?style=flat-square" alt="AGPL-3.0 license" /></a>
-  <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-Community-FDD835?style=flat-square&amp;labelColor=222" alt="LINUX DO community" /></a>
 </p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Frontend-React%20%2B%20Vite-61DAFB?style=flat-square" alt="Frontend · React + Vite" />
-  <img src="https://img.shields.io/badge/AI-LangChain-0EA5E9?style=flat-square" alt="AI · LangChain" />
-  <img src="https://img.shields.io/badge/Agent-LangGraph-7C3AED?style=flat-square" alt="Agent · LangGraph" />
-  <img src="https://img.shields.io/badge/RAG-Qdrant-E63946?style=flat-square" alt="Vector search · Qdrant" />
-</p>
-
 <p align="center">
   <a href="https://trendshift.io/repositories/26664"><img src="https://trendshift.io/api/badge/repositories/26664" alt="ExplosiveCoderflome/AI-Novel-Writing-Assistant | Trendshift" width="250" height="55" /></a>
 </p>
 
----
 
-All you need to start is an idea. Director V2 connects your story direction, characters, world, and chapters, and keeps planning, writing chapter by chapter, reviewing, and saving within the range you authorize; short stories follow their own complete, self-contained workflow. It is built for people writing their first novel, and it also gives authors and developers who maintain long-running story material — or who research AI writing pipelines — finer-grained tools.
+Download the desktop app and start writing — no Docker, no runtime setup. Bring your own model API keys; manuscripts and story data stay on your machine. Built for first-time novelists, with a full director workspace for authors who want finer control.
 
-**The desktop app is the fastest way to start writing; the source version is for development and self-hosting.** Models run on your own API configuration, and knowledge-base retrieval can be enabled as needed.
+![Home: continue your book, track progress, open the director workspace](./mintlify-docs/images/en/01-home.png)
 
-![Home: continue your current novel, check manuscript progress, and open the director workspace](./mintlify-docs/images/en/01-home.png)
+## What a planned book actually looks like
 
-[What's new](#whats-new) · [What it can do](#what-it-can-do-today) · [The author stays in control](#the-author-stays-in-control) · [How Director V2 works](#how-director-v2-works) · [Quick start](#quick-start) · [Feature preview](#feature-preview) · [Documentation](#documentation) · [Contributing](#contributing)
+Below is a real book planned end to end in Director V2: a 200-chapter family-drama web novel, about 3,000 Chinese characters per chapter, roughly 600k characters in total. The plan is not a one-line outline — all four volumes were laid out to the ending before any prose was written:
 
-## What's new
+| Volume | Arc |
+| --- | --- |
+| Vol. 1 · Turning the tables | Refuses the neighbor who drained him, earns a name with his cooking |
+| Vol. 2 · Building leverage | Workplace reputation while quietly collecting evidence |
+| Vol. 3 · Settling accounts | Public confrontation; the courtyard picks sides |
+| Vol. 4 · A life of his own | Family and career threads close together |
 
-### 2026-12-25 · v0.9.10
+Volume 1 is further split into 7 pacing segments with explicit chapter ranges (chapters 1–5, 6–14, 15–22, 23–30, 31–40, 41–46, 47–50). All 7 planning stages completed before chapters 1–3 were drafted.
 
-This release resolves 32 issues across model routing and fallback consistency, legacy production resume compatibility, AI Live usage and reconnect handling, manual creation and Auto-Director opening handoff, and continuation planning section fidelity.
+Foreshadowing is booked during planning, too. This book carries 5 registered promises, each with a status and a payoff window — for example, the opening refusal and first cooking showcase must pay off in chapters 1–3, and the first reputation payoff with the heroine's shift from probing toactively seeking him out in chapters 4–10. Which promise is due, and where the evidence sits in the text, is always one look away — it does not depend on the model remembering.
 
-#### Fixes
+## Why this studio
 
-- Model routes now apply protocol, reasoning effort, and output caps strictly to matching provider/model identities, including during chapter continuation. Structured fallback models persist independent protocol, format, and reasoning effort settings, support clearing output caps back to default, and preserve cancellation errors instead of wrapping them as primary failures. Route lookup database errors now surface clearly instead of silently falling back to defaults.
-- Existing novels started before this upgrade resume production cleanly without false snapshot conflicts from new fallback fields, and compatible providers with provider-level reasoning effort no longer trigger configuration drift during structured review and repair.
-- Custom provider authentication stays consistent across model discovery, connectivity checks, generation, and image generation. Knowledge-base embedding credentials and URLs save independently without overwriting writing providers, and quick setup avoids overwriting existing custom providers while syncing probed protocols immediately.
-- Removing or disabling a provider checks all active references including structured fallback. Local provider updates and removals no longer block on model list refreshes, refresh errors surface separately, and manual capability overrides can be restored to auto-detected profiles.
-- AI Live displays the actual resolved provider, model, rendered prompt, and thinking toggle, aggregates usage across structured generation and JSON repair, isolates empty-stream fallbacks and semantic retries into separate cards without double-counting, removes expired active sessions after reconnect, and avoids duplicate cache metrics.
-- Manual creation and Director V2 original/continuation openings persist target platform selections (including AI recommendations and continuation retries), stop creating orphan books when opening is cancelled, and allow platform updates while manual creation confirmation is pending.
-- Auto-Director confirmation retains adopted reference/continuation carryover contracts and book-level issue policies, and clearing a reference book in the form cleanly removes previous sources and carryover contracts instead of reviving them.
-- Resource recommendations during manual creation follow the selected model. Continuation sources and author-selected analysis sections (including style and technique) flow strictly into Director V2 macro, world, character, and volume planning without silently falling back to raw text on database errors, while AI freedom and project mode enter planning context and source errors display actionable bilingual guidance.
+### The ending is decided at creation, not improvised
 
-#### Acknowledgments
+Director V2 settles genre, chapter count, book goal and ending up front, then plans down to volumes, pacing segments and the plot points each segment must pay off. You authorize a range; it completes planning, prose, review and saving inside that range, then stops for your next decision.
 
-- Sincere thanks to @juhuakaipingagier for your continued testing and feedback—submitting 32 more issue reports (#597–#604, #608–#617, #622–#626, #632–#637, #643–#645) that helped us pinpoint and fix the model routing, provider configuration, AI Live, and book-opening issues in this release.
+![Director V2 book goal: 200 chapters, 4 volumes, ~600k characters, planning 7/7 stages complete](./images/readme/director-book-goal.webp)
 
-[Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
+### Your manuscript, your call
 
-Check GitHub Releases for **v0.9.10** availability on each platform. `v0.9.9`, `v0.9.8`, `v0.9.7`, `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
+Handwritten and locked chapters are guarded against silent overwrites from generation, sync or restore. Deletions list their impact first and cannot run unconfirmed. Concurrent edits from another tab are blocked. Snapshot restores take an automatic backup. Ask AI to change a setting or later outline and it shows the cross-stage impact before anything applies — you choose what to adopt.
 
-## Sponsors and support
+![Character profile with AI editor: review impact before changes apply](./images/readme/character-ai-editor.webp)
 
-Thanks to the following sponsors for supporting this project:
+### Promises to the reader are kept on a ledger
 
-<p align="center">
-  <a href="https://www.blacksmith.sh/"><img src="./assets/sponsors/blacksmith-powered.png" alt="CI powered by Blacksmith" height="72" /></a>
-  <a href="https://dartnode.com"><img src="./assets/sponsors/dartnode-powered.png" alt="Powered by DartNode" height="72" /></a>
-  <a href="https://www.vultr.com/"><img src="./assets/sponsors/vultr.svg" alt="Powered by Vultr" height="72" /></a>
-</p>
+Every planted thread has a status, a payoff window and source evidence. Character relationships, world factions and resources sync after each chapter and feed the next. The risk in long-form writing is rarely one weak chapter; it is early threads nobody picks up later. Here, every thread has a due date someone is watching.
 
-<p align="center">This project is tested with <a href="https://www.browserstack.com/">BrowserStack</a>. Documentation powered by <a href="https://mintlify.com">Mintlify</a>. Hosting sponsored by <a href="https://www.simafri.com/en/managed-vps/">Simafri</a> (managed VPS).</p>
+![Foreshadowing ledger: status, payoff windows and evidence](./images/readme/foreshadowing.webp)
 
-<!-- Verified on DartNode: DNOS-0F4D2E99 -->
+## How it differs
 
-
-## What it can do today
-
-| What you want to do | How the studio helps | Learn more |
-| --- | --- | --- |
-| Turn an idea into a book's direction | The AI Director works out genre, selling points, character goals, and candidate directions; you can also start from trending genres or a finished book analysis | [Novels and creation entry points](./docs/public/modules/novels.md) |
-| Keep writing subsequent chapters | Director V2 advances near-term planning, chapter tasks, scenes, prose, review, and saving within the range you authorize | [How V2 works](#how-director-v2-works) |
-| Write a complete short story | Go from idea and direction selection into 3,000–30,000-word short-story production, with continuous reading, editing, and export; you can also spin the story off into a long-form novel | [Short-story workflow](#write-a-complete-short-story) |
-| Maintain one book's world and characters | Store the book's world, characters, relationships, and chapter state; view the world map and character relationship graph to support later writing | [World sample library](./docs/public/modules/world-sample-library.md) · [Character library](./docs/public/modules/character-library.md) |
-| Control how your work reads | Writing-style assets and anti-AI rules take part in prose generation, review, and local revision, stripping the AI flavor; detection and auto-fixing follow each book's settings | [Writing-style engine](./docs/public/modules/style-engine.md) · [Anti-AI rules](./docs/public/modules/anti-ai-rules.md) |
-| Learn from reference works and reuse material | Book analysis breaks down structure, characters, and style with traceable source evidence; results can feed the knowledge base, style assets, or reference-based book creation | [Book analysis workbench](./docs/public/modules/book-analysis.md) |
-| Put long-term material to work in writing | Knowledge base and RAG retrieval recall relevant material and assemble chapter context together with the book's world, characters, and style | [Knowledge base](./docs/public/modules/knowledge-base.md) |
-| See what the AI is doing and what it costs | AI Live shows execution as it happens and reconnects after drops; the V2 per-novel usage page shows recorded call costs; run records show progress and provenance | [Run records](./docs/public/modules/task-center.md) · [Reading usage](#how-to-read-ai-usage) |
-| Cut repeated costs in continuous writing | Stable material and dynamic plot are organized separately, keeping a reusable input prefix and reducing duplicate review under identical conditions | [Token caching and call optimization](#token-caching-and-call-optimization) |
-| Use the right model for each task | Configure providers, connection tests, and model routing in the UI; pick separate models for planning, prose, review, and book analysis | [Model settings](./docs/public/modules/system-settings.md) · [Model routing](./docs/public/modules/model-routing.md) |
-| Extend a novel into other media | Organize comic storyboards, character visual assets, and short-drama material from existing chapters, characters, and scenes | [Comics](./docs/public/modules/comic-workspace.md) · [Short drama](./docs/public/modules/short-drama-workspace.md) |
-
-The **Creative Hub** also provides conversational creative guidance, planning, and tool calls to help you find your next step. Comics and short drama work best once the novel's main line, characters, and chapters are clear. [About the Creative Hub](./docs/public/modules/creative-hub.md)
-
-## The author stays in control
-
-> The capabilities below have landed on the beta branch and will ship with the next stable release.
-
-However fast the AI writes, it does not get to decide for you. This release turns "author edits are never silently overwritten, and dangerous operations explain themselves first" into hard rules:
-
-- **Your own writing is guarded**: generation, syncing, and restores cannot quietly overwrite text you wrote or locked; a chapter title you change in the chapter outline is not rolled back by the old title after saving.
-- **Deletions and clears are previewed first**: before syncing, affected chapters are listed explicitly, with chapters containing existing prose flagged; without ticking the confirmation, it cannot run. Editing planning fields alone never triggers a false "clear prose" warning.
-- **Concurrent edits never lose drafts**: if you just wrote prose in another tab, executing from a stale preview is blocked with a prompt to re-preview, and your latest draft stays intact.
-- **Manual locks + snapshot restore**: locked chapters are skipped automatically when restoring an old snapshot; you see an impact preview before restoring, and a backup snapshot is created automatically so you can always go back.
-- **AI book edits show their impact first**: ask the AI in one sentence to change settings, characters, or upcoming chapter plans, and you first get a cross-stage impact preview; if you uncheck a prerequisite change but keep a later change that depends on it, the dependency gap is called out and requires your explicit confirmation. You choose what gets adopted.
-- **Chat with characters, trace it later**: character conversations reply instantly without being blocked by background assessment; suggestions can be adopted or ignored, and whether later chapters reflect them — and where the quoted lines are — is visible at a glance. If a revision deletes the line, the stale quote no longer falsely shows as "reflected".
-
-## How Director V2 works
-
-**V2 does not mean fully automatic.** You set the direction first, then authorize a range; the Director only advances within that range, stops when it is done, and waits for you to choose the next stretch instead of writing on by itself.
-
-| Mode | How the AI proceeds | What you do |
-| --- | --- | --- |
-| **Fully automatic** | Within the range you authorize, it fills in the needed planning, writes prose, reviews, and saves; ordinary stage results continue automatically | Choose the direction and range first; handle explicit pauses when they occur, then continue from the book's Director console |
-| **Stage-by-stage confirmation (semi-automatic)** | Saves results at stages that need confirmation and waits for your review before continuing; prose is confirmed at batch wrap-up | Open the current stage's result, review it, and click confirm; no need to trigger the whole chain chapter by chapter |
-
-The current mode is shown next to the book title and at the top of the Director console, and later prose batches keep using the selected mode. Stage confirmation happens in the book's Director console; "Run records" is for viewing status and opening the source page, while continue, resume, and cancel actions are handled in the source workspace.
-
-The system may pause when a model is unavailable, replanning is needed, usage protection kicks in, or there is a data-integrity issue. Ordinary local quality issues are recorded as chapter reminders by default and writing continues; if you explicitly choose the "quality first" handling strategy, it may wait for manual handling after prose is saved.
-
-The V2 per-chapter default cap is **100,000 tokens**, covering that chapter's generation, review, revision, and material-organization calls combined. New chapters count input after deducting provider-reported cache hits, plus output; historical chapters keep their original metering. This is a usage-protection cap, different from a whole-run budget. When the cap is reached, you can see why in the book's Director console and continue the chapter with the suggested or a custom allowance, keeping the prose, accumulated usage, and recovery position.
-
-### Legacy Director mode (V1) compatibility
-
-New books use Director V2 by default. V1 is the legacy staged workspace, kept for continuing existing novels or for users who prefer the original workflow: it uses its own tasks, checkpoints, and recovery flow, and historical novels keep their version. For an existing novel, finish the current run first, then switch versions in the book's settings; saved prose and history are kept, and switching only saves the choice — it does not start generation automatically, and it does not resume the other version's old tasks. Desktop and source deployments offer the V1/V2 choice by default; to temporarily disable V2, explicitly set `DIRECTOR_NEXT_ENABLED=false`. This switch only controls whether V2 is available; it never changes an existing novel's Director for you. Short stories use a separate workflow and do not take part in Director version selection.
+| | AI chat box | Chapter generators | Cloud writing platforms | This studio |
+| --- | --- | --- | --- | --- |
+| Whole-book planning | Chat memory | Chapter outlines | Outline tools | Book goal → volumes → pacing segments → chapter tasks, ending first |
+| Long-form consistency | Forgets settings after dozens of chapters | Summaries & retrieval | In-platform libraries | Payoff windows; character and world state synced per chapter |
+| Edit safety | Copy-paste by hand | Accept or reject candidates | Platform versioning | Handwriting guards, deletion previews, snapshots, impact previews |
+| Data & cost | Chats stay on the platform | Mostly local | Manuscripts in the cloud, per-word or subscription pricing | Local data, bring your own models, free and open source |
 
 ## Quick start
+
+1. **Download the desktop app** (Windows / macOS / Linux), or open the [live demo](https://demo.biznovelstudio.com) to look around first.
+2. **Connect one model**: add a provider and API key in settings, run the connection test.
+3. **Start from one sentence**: describe the story, pick a direction and a range, and Director V2 plans the book and writes the first chapters.
 
 ### Download and install
 
@@ -195,6 +141,11 @@ First check the pause reason in the book's Director console, then handle it in t
 [FAQ](./docs/public/faq.md) · [Troubleshooting](./docs/public/troubleshooting.md)
 
 Advanced configuration for models, usage, and style can be enabled as needed during creation; see [model settings](./docs/public/modules/system-settings.md), [model routing](./docs/public/modules/model-routing.md), and the [project documentation site](https://explosivecoderflome.github.io/AI-Novel-Writing-Assistant/) for details.
+
+
+## On the road to 1.0
+
+The current release is v0.9.10. The bar for 1.0 is not more features; it is making the three claims above hold up in real use: a stable whole-book planning pipeline with reliable recovery after pauses, author-control rules fully shipped in the release build, and public, checkable evidence of the foreshadowing ledger in a real long novel — plus a smooth path from download to first prose, clear installation and model setup, and complete docs in both languages. It ships when those standards are met, not by a date.
 
 ## Feature preview
 
@@ -300,6 +251,103 @@ Choose models and fallbacks per writing task, using your own API configuration.
 ![Model routing: choose models and fallbacks per writing task](./mintlify-docs/images/en/22-model-routes.png)
 
 </details>
+
+## Full feature list
+
+| What you want to do | How the studio helps | Learn more |
+| --- | --- | --- |
+| Turn an idea into a book's direction | The AI Director works out genre, selling points, character goals, and candidate directions; you can also start from trending genres or a finished book analysis | [Novels and creation entry points](./docs/public/modules/novels.md) |
+| Keep writing subsequent chapters | Director V2 advances near-term planning, chapter tasks, scenes, prose, review, and saving within the range you authorize | [How V2 works](#how-director-v2-works) |
+| Write a complete short story | Go from idea and direction selection into 3,000–30,000-word short-story production, with continuous reading, editing, and export; you can also spin the story off into a long-form novel | [Short-story workflow](#write-a-complete-short-story) |
+| Maintain one book's world and characters | Store the book's world, characters, relationships, and chapter state; view the world map and character relationship graph to support later writing | [World sample library](./docs/public/modules/world-sample-library.md) · [Character library](./docs/public/modules/character-library.md) |
+| Control how your work reads | Writing-style assets and anti-AI rules take part in prose generation, review, and local revision, stripping the AI flavor; detection and auto-fixing follow each book's settings | [Writing-style engine](./docs/public/modules/style-engine.md) · [Anti-AI rules](./docs/public/modules/anti-ai-rules.md) |
+| Learn from reference works and reuse material | Book analysis breaks down structure, characters, and style with traceable source evidence; results can feed the knowledge base, style assets, or reference-based book creation | [Book analysis workbench](./docs/public/modules/book-analysis.md) |
+| Put long-term material to work in writing | Knowledge base and RAG retrieval recall relevant material and assemble chapter context together with the book's world, characters, and style | [Knowledge base](./docs/public/modules/knowledge-base.md) |
+| See what the AI is doing and what it costs | AI Live shows execution as it happens and reconnects after drops; the V2 per-novel usage page shows recorded call costs; run records show progress and provenance | [Run records](./docs/public/modules/task-center.md) · [Reading usage](#how-to-read-ai-usage) |
+| Cut repeated costs in continuous writing | Stable material and dynamic plot are organized separately, keeping a reusable input prefix and reducing duplicate review under identical conditions | [Token caching and call optimization](#token-caching-and-call-optimization) |
+| Use the right model for each task | Configure providers, connection tests, and model routing in the UI; pick separate models for planning, prose, review, and book analysis | [Model settings](./docs/public/modules/system-settings.md) · [Model routing](./docs/public/modules/model-routing.md) |
+| Extend a novel into other media | Organize comic storyboards, character visual assets, and short-drama material from existing chapters, characters, and scenes | [Comics](./docs/public/modules/comic-workspace.md) · [Short drama](./docs/public/modules/short-drama-workspace.md) |
+
+The **Creative Hub** also provides conversational creative guidance, planning, and tool calls to help you find your next step. Comics and short drama work best once the novel's main line, characters, and chapters are clear. [About the Creative Hub](./docs/public/modules/creative-hub.md)
+
+## How Director V2 works
+
+**V2 does not mean fully automatic.** You set the direction first, then authorize a range; the Director only advances within that range, stops when it is done, and waits for you to choose the next stretch instead of writing on by itself.
+
+| Mode | How the AI proceeds | What you do |
+| --- | --- | --- |
+| **Fully automatic** | Within the range you authorize, it fills in the needed planning, writes prose, reviews, and saves; ordinary stage results continue automatically | Choose the direction and range first; handle explicit pauses when they occur, then continue from the book's Director console |
+| **Stage-by-stage confirmation (semi-automatic)** | Saves results at stages that need confirmation and waits for your review before continuing; prose is confirmed at batch wrap-up | Open the current stage's result, review it, and click confirm; no need to trigger the whole chain chapter by chapter |
+
+The current mode is shown next to the book title and at the top of the Director console, and later prose batches keep using the selected mode. Stage confirmation happens in the book's Director console; "Run records" is for viewing status and opening the source page, while continue, resume, and cancel actions are handled in the source workspace.
+
+The system may pause when a model is unavailable, replanning is needed, usage protection kicks in, or there is a data-integrity issue. Ordinary local quality issues are recorded as chapter reminders by default and writing continues; if you explicitly choose the "quality first" handling strategy, it may wait for manual handling after prose is saved.
+
+The V2 per-chapter default cap is **100,000 tokens**, covering that chapter's generation, review, revision, and material-organization calls combined. New chapters count input after deducting provider-reported cache hits, plus output; historical chapters keep their original metering. This is a usage-protection cap, different from a whole-run budget. When the cap is reached, you can see why in the book's Director console and continue the chapter with the suggested or a custom allowance, keeping the prose, accumulated usage, and recovery position.
+
+### Legacy Director mode (V1) compatibility
+
+New books use Director V2 by default. V1 is the legacy staged workspace, kept for continuing existing novels or for users who prefer the original workflow: it uses its own tasks, checkpoints, and recovery flow, and historical novels keep their version. For an existing novel, finish the current run first, then switch versions in the book's settings; saved prose and history are kept, and switching only saves the choice — it does not start generation automatically, and it does not resume the other version's old tasks. Desktop and source deployments offer the V1/V2 choice by default; to temporarily disable V2, explicitly set `DIRECTOR_NEXT_ENABLED=false`. This switch only controls whether V2 is available; it never changes an existing novel's Director for you. Short stories use a separate workflow and do not take part in Director version selection.
+
+## FAQ
+
+**Does it cost anything?** The software is free and open source. Writing consumes tokens from the model API you configure, billed by your provider; the usage page shows consumption per chapter and per step.
+
+**How do models connect?** Add a provider, API key and model name in settings and pass the connection test. Planning, prose, review and book analysis can each use a different model, with fallbacks; local model services work too.
+
+**Where is my manuscript stored?** On your machine, including prose, settings and story assets. Whole-book TXT, Markdown and JSON export are built in.
+
+**How long a book can it handle?** Director V2 plans the whole book up front — the 200-chapter, ~600k-character plan above was laid out in one planning pass. How well it holds depends on the model you choose and your judgment at key stages; the studio keeps the plan, threads and state accounted for.
+
+**Can it continue a manuscript I already have?** Yes. Existing novels can be imported and continued, and book-analysis results can seed a new book. Projects from the legacy director mode keep their original workflow.
+
+**Can it write in English?** Yes. Both the interface and the writing language support English, selectable per book.
+
+**Is the output ready to publish as-is?** It still needs the author's eye. Review, revision and anti-AI-pattern rules help, but no platform acceptance or traffic outcome is promised.
+
+## What's new
+
+<details>
+<summary>Expand the v0.9.10 release notes</summary>
+
+### 2026-12-25 · v0.9.10
+
+This release resolves 32 issues across model routing and fallback consistency, legacy production resume compatibility, AI Live usage and reconnect handling, manual creation and Auto-Director opening handoff, and continuation planning section fidelity.
+
+#### Fixes
+
+- Model routes now apply protocol, reasoning effort, and output caps strictly to matching provider/model identities, including during chapter continuation. Structured fallback models persist independent protocol, format, and reasoning effort settings, support clearing output caps back to default, and preserve cancellation errors instead of wrapping them as primary failures. Route lookup database errors now surface clearly instead of silently falling back to defaults.
+- Existing novels started before this upgrade resume production cleanly without false snapshot conflicts from new fallback fields, and compatible providers with provider-level reasoning effort no longer trigger configuration drift during structured review and repair.
+- Custom provider authentication stays consistent across model discovery, connectivity checks, generation, and image generation. Knowledge-base embedding credentials and URLs save independently without overwriting writing providers, and quick setup avoids overwriting existing custom providers while syncing probed protocols immediately.
+- Removing or disabling a provider checks all active references including structured fallback. Local provider updates and removals no longer block on model list refreshes, refresh errors surface separately, and manual capability overrides can be restored to auto-detected profiles.
+- AI Live displays the actual resolved provider, model, rendered prompt, and thinking toggle, aggregates usage across structured generation and JSON repair, isolates empty-stream fallbacks and semantic retries into separate cards without double-counting, removes expired active sessions after reconnect, and avoids duplicate cache metrics.
+- Manual creation and Director V2 original/continuation openings persist target platform selections (including AI recommendations and continuation retries), stop creating orphan books when opening is cancelled, and allow platform updates while manual creation confirmation is pending.
+- Auto-Director confirmation retains adopted reference/continuation carryover contracts and book-level issue policies, and clearing a reference book in the form cleanly removes previous sources and carryover contracts instead of reviving them.
+- Resource recommendations during manual creation follow the selected model. Continuation sources and author-selected analysis sections (including style and technique) flow strictly into Director V2 macro, world, character, and volume planning without silently falling back to raw text on database errors, while AI freedom and project mode enter planning context and source errors display actionable bilingual guidance.
+
+#### Acknowledgments
+
+- Sincere thanks to @juhuakaipingagier for your continued testing and feedback—submitting 32 more issue reports (#597–#604, #608–#617, #622–#626, #632–#637, #643–#645) that helped us pinpoint and fix the model routing, provider configuration, AI Live, and book-opening issues in this release.
+
+[Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
+
+Check GitHub Releases for **v0.9.10** availability on each platform. `v0.9.9`, `v0.9.8`, `v0.9.7`, `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
+
+</details>
+
+## Sponsors and support
+
+Thanks to the following sponsors for supporting this project:
+
+<p align="center">
+  <a href="https://www.blacksmith.sh/"><img src="./assets/sponsors/blacksmith-powered.png" alt="CI powered by Blacksmith" height="72" /></a>
+  <a href="https://dartnode.com"><img src="./assets/sponsors/dartnode-powered.png" alt="Powered by DartNode" height="72" /></a>
+  <a href="https://www.vultr.com/"><img src="./assets/sponsors/vultr.svg" alt="Powered by Vultr" height="72" /></a>
+</p>
+
+<p align="center">This project is tested with <a href="https://www.browserstack.com/">BrowserStack</a>. Documentation powered by <a href="https://mintlify.com">Mintlify</a>. Hosting sponsored by <a href="https://www.simafri.com/en/managed-vps/">Simafri</a> (managed VPS).</p>
+
+<!-- Verified on DartNode: DNOS-0F4D2E99 -->
 
 ## The creation chain, from idea to chapter
 
@@ -545,6 +593,7 @@ Before contributing, read [CONTRIBUTING.md](./CONTRIBUTING.md) and [CLA.md](./CL
 <p align="center">
   <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-Community-FDD835?style=flat-square&amp;labelColor=222" alt="LINUX DO community" /></a>
 </p>
+
 
 <p align="center">
   <a href="https://linux.do/"><strong>LINUX DO</strong></a>
