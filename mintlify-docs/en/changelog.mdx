@@ -12,6 +12,21 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2026-12-24" description="v0.9.9">
+
+- Resume book analysis after a timeout or restart without repeating completed or frozen sections. Retrying one section no longer marks the whole analysis complete. Late results cannot overwrite progress after archiving or stopping.
+- Concurrent analysis tasks reserve their own budgets. Usage reported by the model includes retries, repairs and work done before cancellation. New requests stop when the budget runs out, though the last call may exceed the balance.
+- Stop appearance scans manually or restart interrupted scans without losing saved snapshots. Closing the page stops further calls for temporary requests such as chapter and character analysis.
+- Chapter splitting uses your planning model. If a document is too long or the model is unavailable, the app explains when it uses the full text and preserves existing chapters and edits. Books without linked documents use only public sources and their own world’s materials.
+- Retry interrupted short story confirmations without creating duplicate books. Generation resumes unfinished passages after restart and preserves manual saves. If a full review exceeds the context limit, adjust the model settings and resume.
+- English short stories use word counts throughout. Compare the title, synopsis, selling point and target length before applying revisions. Plot summaries reflect edits, and completed jobs no longer appear to requeue.
+- Market Radar saves briefs before suggesting resources. Retry recommendations independently, force a fresh scan, see which stage and platform failed, and trace usage to each scan.
+- Confirm a long-form direction in the studio to open Director. If the handoff stops, confirming again opens the same book.
+- Special thanks to @juhuakaipingagier for 24 reports that informed this release, covering short story recovery and revisions (#529–#536), Market Radar (#543–#546, #551), analysis budgets and recovery, appearance scans and chapter splitting (#567–#573, #575–#577, #579). Your before-and-after observations on interruptions, retries and manual saves helped us reproduce failures and verify the fixes.
+- Thanks to @ducnt3 for proposing model selection, cancellation and failure logging fixes for chapter splitting and contributing regression tests in PR #581. The related fixes shipped through #596.
+
+</Update>
+
 <Update label="2026-12-23" description="v0.9.8">
 
 - Director V2 can import worlds and characters during setup. Chapter planning keeps earlier developments in view, and drafting reserves space for knowledge-base material.
