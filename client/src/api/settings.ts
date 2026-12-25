@@ -12,6 +12,8 @@ import type {
   ReasoningEffort,
 } from "@ai-novel/shared/types/llm";
 import type {
+  EffectiveModelConfigSummary,
+  ModelRouteCompatibilityCheckResult,
   ModelRouteConfig,
   ModelRouteRequestProtocol,
   ModelRouteStructuredResponseFormat,
@@ -525,6 +527,26 @@ export async function getModelRouteConnectivity() {
 
 export async function testModelRouteConnectivity() {
   const { data } = await apiClient.post<ApiResponse<ModelRouteConnectivityResponse>>("/llm/model-routes/connectivity");
+  return data;
+}
+
+export interface ModelRoutePreflightResponse {
+  compatibility: ModelRouteCompatibilityCheckResult;
+  effectiveSummary: EffectiveModelConfigSummary;
+}
+
+export async function preflightModelRoute(payload: {
+  taskType: string;
+  provider: LLMProvider;
+  model: string;
+  baseURL?: string;
+  requestProtocol?: ModelRouteRequestProtocol;
+  authMode?: ProviderAuthMode;
+  structuredResponseFormat?: ModelRouteStructuredResponseFormat;
+  maxTokens?: number | null;
+  temperature?: number | null;
+}) {
+  const { data } = await apiClient.post<ApiResponse<ModelRoutePreflightResponse>>("/llm/model-routes/preflight", payload);
   return data;
 }
 

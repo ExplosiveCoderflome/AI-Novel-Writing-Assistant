@@ -1,0 +1,230 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Check, FileDiff, Loader2, RotateCcw } from "lucide-react";
+import type {
+  SafeChapterRewriteCandidate,
+  SecondDraftProposalItem,
+  SecondDraftUndoReceipt,
+} from "@ai-novel/shared/types/novel";
+import {
+  applyNovelSecondDraftProposals,
+  previewSafeWholeChapterRewrite,
+  undoNovelSecondDraftReceipt,
+} from "@/api/novel";
+import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/toast";
+import { presentErrorMessage, useTranslation } from "@/i18n";
+import { readableChapter, type WorkspaceChapter } from "../model";
+
+interface SafeChapterRewriteBoxProps {
+  novelId: string;
+  chapters: readonly WorkspaceChapter[];
+  preview?: boolean;
+}
+
+export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: SafeChapterRewriteBoxProps) {
+  const { t } = useTranslation("directorNext");
+  const queryClient = useQueryClient();
+
+  const readableChapters = useMemo(
+    () => chapters.filter(readableChapter).sort((a, b) => a.order - b.order),
+    [chapters],
+  );
+  const [selectedChapterId, setSelectedChapterId] = useState<string>(() => readableChapters[0]?.id ?? "");
+  const effectiveChapterId = readableChapters.some((ch) => ch.id === selectedChapterId)
+    ? selectedChapterId
+    : (readableChapters[0]?.id ?? "");
+  const [candidateContent, setCandidateContent] = useState("");
+  const [reason, setReason] = useState("");
+  const [previewData, setPreviewData] = useState<{
+    candidate: SafeChapterRewriteCandidate;
+    proposal: SecondDraftProposalItem;
+  } | null>(null);
+  const [undoReceipt, setUndoReceipt] = useState<SecondDraftUndoReceipt | null>(null);
+
+  const previewMutation = useMutation({
+    mutationFn: async () => {
+      const response = await previewSafeWholeChapterRewrite(novelId, effectiveChapterId, {
+        candidateContent,
+        reason: reason.trim() || t("readerStudio.safeRewrite.defaultReason"),
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error || t("readerStudio.secondDraft.runError"));
+      }
+      return response.data;
+    },
+    onSuccess: (data) => {
+      setPreviewData({ candidate: data.candidate, proposal: data.proposal });
+      setUndoReceipt(null);
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
+    },
+  });
+
+  const confirmMutation = useMutation({
+    mutationFn: async () => {
+      if (!previewData) throw new Error(t("readerStudio.secondDraft.runError"));
+      const response = await applyNovelSecondDraftProposals(novelId, {
+        proposals: [previewData.proposal],
+        label: `safe-rewrite:ch${previewData.candidate.chapterOrder}`,
+      });
+      if (!response.success || !response.data || response.data.appliedIds.length === 0) {
+        const failReason = response.data?.failedItems?.[0]?.reason;
+        throw new Error(failReason || response.error || t("readerStudio.secondDraft.runError"));
+      }
+      return response.data;
+    },
+    onSuccess: async (data) => {
+      setPreviewData(null);
+      setCandidateContent("");
+      setReason("");
+      if (data.undoReceipt) setUndoReceipt(data.undoReceipt);
+      await queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
+      toast.success(t("readerStudio.safeRewrite.appliedToast"));
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
+    },
+  });
+
+  const undoMutation = useMutation({
+    mutationFn: async () => {
+      if (!undoReceipt) throw new Error(t("readerStudio.secondDraft.runError"));
+      const response = await undoNovelSecondDraftReceipt(novelId, { receipt: undoReceipt });
+      if (!response.success || !response.data) {
+        throw new Error(response.error || t("readerStudio.secondDraft.runError"));
+      }
+      return response.data;
+    },
+    onSuccess: async () => {
+      setUndoReceipt(null);
+      await queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
+      toast.success(t("readerStudio.safeRewrite.undoneToast"));
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
+    },
+  });
+
+  if (readableChapters.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className="space-y-4 border-t border-border/60 pt-6">
+      <div className="space-y-1">
+        <h3 className="text-sm font-semibold text-foreground">{t("readerStudio.safeRewrite.heading")}</h3>
+        <p className="text-xs leading-5 text-muted-foreground">{t("readerStudio.safeRewrite.subtitle")}</p>
+      </div>
+
+      {undoReceipt ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950 dark:bg-emerald-950/30 dark:text-emerald-100">
+          <span>{t("readerStudio.safeRewrite.appliedToast")}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 gap-1.5 text-xs"
+            disabled={undoMutation.isPending}
+            onClick={() => undoMutation.mutate()}
+          >
+            <RotateCcw className="size-3.5" />
+            <span>{t("readerStudio.safeRewrite.undoAction")}</span>
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="space-y-3 rounded-lg bg-muted/35 p-4">
+        <div className="grid gap-3 sm:grid-cols-[14rem_minmax(0,1fr)]">
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+            <span>{t("readerStudio.safeRewrite.chapterLabel")}</span>
+            <select
+              value={effectiveChapterId}
+              disabled={preview || previewMutation.isPending}
+              onChange={(e) => {
+                setSelectedChapterId(e.target.value);
+                setPreviewData(null);
+              }}
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+            >
+              {readableChapters.map((ch) => (
+                <option key={ch.id} value={ch.id}>
+                  {t("readerStudio.reader.chapterTitleLine", { order: ch.order, title: ch.title })}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+            <span>{t("readerStudio.safeRewrite.reasonLabel")}</span>
+            <input
+              type="text"
+              value={reason}
+              disabled={preview || previewMutation.isPending}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={t("readerStudio.safeRewrite.reasonPlaceholder")}
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+            />
+          </label>
+        </div>
+
+        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+          <span>{t("readerStudio.safeRewrite.candidateLabel")}</span>
+          <textarea
+            rows={4}
+            value={candidateContent}
+            disabled={preview || previewMutation.isPending}
+            onChange={(e) => setCandidateContent(e.target.value)}
+            placeholder={t("readerStudio.safeRewrite.candidatePlaceholder")}
+            className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+          />
+        </label>
+
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-9 gap-1.5"
+            disabled={preview || !effectiveChapterId || !candidateContent.trim() || previewMutation.isPending}
+            onClick={() => previewMutation.mutate()}
+          >
+            {previewMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <FileDiff className="size-4" />}
+            <span>{t("readerStudio.safeRewrite.previewAction")}</span>
+          </Button>
+        </div>
+      </div>
+
+      {previewData ? (
+        <div className="space-y-3 rounded-lg bg-primary/5 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-foreground">
+              {t("readerStudio.safeRewrite.previewReady", { order: previewData.candidate.chapterOrder })}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 gap-1.5 text-xs"
+              disabled={confirmMutation.isPending}
+              onClick={() => confirmMutation.mutate()}
+            >
+              {confirmMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+              <span>{t("readerStudio.safeRewrite.confirmAction")}</span>
+            </Button>
+          </div>
+          <div className="grid gap-3 text-xs sm:grid-cols-2">
+            <div className="max-h-40 overflow-y-auto rounded-md bg-background/80 p-3">
+              <div className="mb-1 font-medium text-muted-foreground">{t("readerStudio.secondDraft.beforeLabel")}</div>
+              <p className="whitespace-pre-wrap leading-5 text-foreground/80">{previewData.candidate.previousContent}</p>
+            </div>
+            <div className="max-h-40 overflow-y-auto rounded-md bg-background p-3">
+              <div className="mb-1 font-medium text-primary">{t("readerStudio.secondDraft.afterLabel")}</div>
+              <p className="whitespace-pre-wrap leading-5 text-foreground">{previewData.candidate.candidateContent}</p>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}

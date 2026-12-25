@@ -1,4 +1,5 @@
 import {formatConnectivityStatus} from "./models/routes/presentation";
+import { ModelRoutePreflightBadge } from "./models/routes/ModelRoutePreflightBadge";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatDateTime, presentUiFeedback, type UiFeedback } from "@/i18n";
 import { useMemo, useState } from "react";
@@ -616,6 +617,11 @@ export default function ModelRoutesPage() {
                   <Save className="h-4 w-4" />
                   {uiI18n.t("saveRoute", {ns: "settingsPages"})}</Button>
               </div>
+              <ModelRoutePreflightBadge
+                taskType={taskType}
+                draft={draft}
+                disabled={isSavingRoutes}
+              />
             </CardContent>
           </Card>
         );

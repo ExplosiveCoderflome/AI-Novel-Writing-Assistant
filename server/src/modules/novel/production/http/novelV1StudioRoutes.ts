@@ -21,6 +21,11 @@ import {
   prepareSafeChapterRewriteCandidate,
   undoSecondDraftReceipt,
 } from "../../../../services/novel/editing";
+import {
+  exploreIsolatedStoryBranches,
+  mergeStoryBranchSceneToChapter,
+  previewStoryBranchMerge,
+} from "../../../../services/novel/branching";
 
 const ruleParamsSchema = z.object({
   id: z.string().trim().min(1),
@@ -98,6 +103,28 @@ const secondDraftUndoBodySchema = z.object({
 const safeRewritePreviewBodySchema = z.object({
   candidateContent: z.string().min(1),
   reason: z.string().trim().min(1).max(400),
+});
+
+const branchingExploreBodySchema = z.object({
+  forkAfterChapterOrder: z.number().int().min(1),
+  authorQuestion: z.string().trim().min(2).max(600),
+  projectionChapters: z.number().int().min(1).max(12).optional(),
+  includeTrialScene: z.boolean().optional(),
+  provider: z.string().trim().min(1).optional(),
+  model: z.string().trim().min(1).optional(),
+});
+
+const branchingPreviewMergeBodySchema = z.object({
+  session: z.any(),
+  branchId: z.string().trim().min(1),
+  mode: z.enum(["whole_route", "single_trial_scene"]),
+});
+
+const branchingMergeBodySchema = z.object({
+  session: z.any(),
+  branchId: z.string().trim().min(1),
+  targetChapterId: z.string().trim().min(1),
+  mode: z.enum(["whole_route", "single_trial_scene"]),
 });
 
 function paramStr(value: string | string[] | undefined): string {
@@ -266,6 +293,53 @@ export function registerNovelV1StudioRoutes(deps: {
         });
         if (!data.ok) {
           res.status(409).json({ success: false, error: data.reason });
+          return;
+        }
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // D5: Isolated multi-route story branching explore, merge preview, and safe merge
+  router.post(
+    "/:id/v1/branching/explore",
+    validate({ params: idParamsSchema, body: branchingExploreBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await exploreIsolatedStoryBranches({
+          novelId: paramStr(req.params.id),
+          ...req.body,
+        });
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:id/v1/branching/preview-merge",
+    validate({ params: idParamsSchema, body: branchingPreviewMergeBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await previewStoryBranchMerge(req.body);
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:id/v1/branching/merge",
+    validate({ params: idParamsSchema, body: branchingMergeBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await mergeStoryBranchSceneToChapter(req.body);
+        if (!data.merged) {
+          res.status(409).json({ success: false, error: data.reason, data });
           return;
         }
         res.json({ success: true, data });

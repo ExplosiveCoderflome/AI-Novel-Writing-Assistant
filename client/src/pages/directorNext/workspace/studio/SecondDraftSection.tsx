@@ -15,9 +15,12 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { presentErrorMessage, useTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
+import type { WorkspaceChapter } from "../model";
+import { SafeChapterRewriteBox } from "./SafeChapterRewriteBox";
 
 interface SecondDraftSectionProps {
   novelId: string;
+  chapters: readonly WorkspaceChapter[];
   maxReadableChapterOrder: number;
   preview?: boolean;
   onApplied?: () => Promise<void> | void;
@@ -27,6 +30,7 @@ const CORE_PASSES: SecondDraftPassType[] = ["continuity", "structure", "language
 
 export function SecondDraftSection({
   novelId,
+  chapters,
   maxReadableChapterOrder,
   preview = false,
   onApplied,
@@ -327,6 +331,8 @@ export function SecondDraftSection({
           </div>
         </div>
       )}
+
+      <SafeChapterRewriteBox novelId={novelId} chapters={chapters} preview={preview} />
     </div>
   );
 }
