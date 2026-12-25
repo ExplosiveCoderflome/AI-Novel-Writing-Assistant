@@ -123,3 +123,13 @@ Prompt Runner 的默认上下文提供者会加载 RAG 和章节生产能力。�
 - **维护边界**：不执行模型调用、不持有可写副本、不一次加载整本书；仅对现有 Prisma 权威表做按需只读投影并返回来源、版本、完整度与缺失原因。
 - **创作约束分层**：区分硬性要求（已发生事实、明确创作禁区、锁定角色设定）、章节核心职责与弹性引导（节奏、写法与留白，允许如平静晚餐等非反转章节保留空间）。
 - **已接入消费者**：标题生成（`TitleGenerationService.generateNovelTitles`）、关联小说的世界初稿生成（`worldDraftGeneration.createWorldDraftGenerateStream`）与全书改书快照（`bookEditAgent/snapshot`），共享 `buildUnifiedAvoidanceDirective` 确保全书目标与创作禁区变更后跨模块同步生效。
+
+## 历史读取范围、原文优先查证与三层修改影响（F4）
+
+- **轻量版本隔离决策（v1.0）**：不对全库引入整库事件溯源；对**正文与显式 `NovelSnapshot` 历史快照**执行严格版本隔离，对**章节摘要、角色认知与读者阅读记忆**采用“绑定来源章内容哈希（`computeProseHash`）的派生投影 + 修改标脏按需重算”。缺失指定 `revisionId` 时必须返回 `completeness: "incomplete"`，禁止用当前最新正文或最新角色档案冒充历史状态。
+- **四重视角隔离（`StoryReadScope`）**：位于 `shared/types/novel/storyReadScope.ts` 与 `server/src/services/novel/context/storyStateReader.ts`，统一约束 `asOfChapter`、`boundary("before"|"after")`、`branchId` 与 `perspective("author"|"world"|"character"|"reader")`：
+  - `reader` 视角仅可见截止范围内的已保存正文，禁止透传作者意图、书稿合同、任务单、场景卡、角色秘密与未来章节。
+  - `character` 视角必须指定 `characterId`，仅可见本人截止范围内的经历与认知，禁止继承世界真相或其他角色秘密。
+  - 实验分支通过 `branchId` 严格隔离，未采纳分支不得污染主线或跨分支可见。
+- **原文优先查证（`lookupScopedProseEvidence`）**：先按 `StoryReadScope` 过滤范围再检索；在预算内保留近期章节全量正文以留住语气与潜台词，对远期事件按场景锚点回读原文并附带精确偏移、来源哈希与截断原因；未命中线索如实记入 `missingReasons`，禁止虚构补全。
+- **三层修改影响分析（`analyzeThreeLayerChapterImpact`）**：修改前文后分别输出第一层确定性派生失效范围、第二层带原句引文与偏移的事实冲突、第三层标记 `needs_review` 且 `authorDecisionRequired: true` 的人物动机复核候选；绝不静默改写任何后文正文。

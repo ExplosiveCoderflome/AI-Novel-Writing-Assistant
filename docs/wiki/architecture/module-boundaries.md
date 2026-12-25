@@ -75,6 +75,13 @@ Wiki 记录稳定规则，计划和检查点保留历史语境。模块治理以
 - 为了赶进度，在 `routes/`、`director/`、`creative hub/` 或旧 service 里复制一份章节 writer / repair pipeline，再让不同入口分别维护。
 - 在 director、route 或 repair helper 中直接 `upsert ChapterTimeAnchor`、`create StoryTimelineEvent` 或 `update TimelineHook`，绕过 finalization service。
 
+## 模型能力适配与章节执行计划守卫（F5 / 横向门禁）
+
+- **集中能力解析（`server/src/llm/modelCapabilities.ts`）**：业务层仅声明所需能力（`ModelCapabilityRequirement`），由集中适配层解析云端/中转/本地模型的上下文窗口、输出额度、结构化输出、流式与缓存能力；未知目标必须保留 `"unknown"`，严禁伪报支持。新增模型/厂商只需注册能力适配器与路由配置，不得散落修改各创作业务模块。
+- **路由预检与默认关闭的冷却降级**：路由保存前通过 `checkModelRouteCompatibility` 执行兼容性预检，通过 `buildEffectiveModelConfigSummary` 输出生效配置摘要；任务级降级链（`RouteFallbackHealthRegistry`）默认关闭（`enabled: false`），开启时才在连续失败触发冷却期后切换备用目标，不与显式用户选择互串。
+- **策略与执行分离（`server/src/services/novel/runtime/executionPlanGuard.ts`）**：模型可提出结构化 `ChapterExecutionPlan`（如 `standard / lightweight` 规划深度与审校范围），但导演版本/代次隔离、作者定稿锁定、手写内容防覆写、预算上限与防模型自我扩权全部由确定性守卫校验并生成 `replayFingerprint`，标准与精简策略共用唯一章节生产链。
+- **横向静态门禁**：`server/scripts/quality/check-code-policy.cjs` 拦截新增超过 1,300 行的服务端源码文件（历史存量单列）；`server/tests/prompting-governance.test.js` 拦截新增声明 `semanticRetryPolicy` 却缺失 `postValidate` 的空转 Prompt 资产。
+
 ## 失败模式
 
 - 同一个状态在 task、runtime、seed payload、前端缓存中各自推断，导致 UI 展示和实际运行不一致。
@@ -90,6 +97,9 @@ Wiki 记录稳定规则，计划和检查点保留历史语境。模块治理以
 - `server/src/services/novel/workflow/`
 - `server/src/services/novel/runtime/`
 - `server/src/services/novel/runtime/ChapterTimelineFinalizationService.ts`
+- `server/src/services/novel/runtime/executionPlanGuard.ts`
+- `server/src/llm/modelCapabilities.ts`
+- `server/scripts/quality/check-code-policy.cjs`
 - `server/src/modules/export/`
 - `server/src/modules/timeline/`
 - `server/src/services/novel/application/`

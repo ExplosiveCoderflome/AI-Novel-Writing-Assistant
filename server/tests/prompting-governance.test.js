@@ -218,3 +218,44 @@ test("prompt editable slots cannot override post validation governance fields", 
 
   assert.deepEqual(offenders, []);
 });
+
+// Grandfathered legacy prompt assets tracked by #578 / #566 that declared
+// semanticRetryPolicy without postValidate. Any NEW prompt asset declaring
+// semanticRetryPolicy MUST define postValidate or fail this gate.
+const LEGACY_EMPTY_SEMANTIC_RETRY_ALLOWLIST = new Set([
+  "novel.short_story.revision.impact",
+  "bookAnalysis.source.note",
+  "bookAnalysis.source.merge",
+  "bookAnalysis.section.generate",
+  "bookAnalysis.section.optimize",
+  "bookAnalysis.chapter.split",
+  "bookAnalysis.chapter.micro",
+  "bookAnalysis.character.identify",
+  "bookAnalysis.character.profile",
+  "bookAnalysis.character.generate",
+  "bookAnalysis.character.appearance.snapshot",
+  "bookAnalysis.character.appearance.consolidate",
+  "bookAnalysis.character.appearance.merge",
+  "novel.world.generate_from_theme",
+]);
+
+function findEmptySemanticRetryOffenders(assets, allowlist = LEGACY_EMPTY_SEMANTIC_RETRY_ALLOWLIST) {
+  return assets
+    .filter((asset) => asset?.semanticRetryPolicy && typeof asset.postValidate !== "function" && !allowlist.has(asset.id))
+    .map((asset) => `${asset.id}@${asset.version}`);
+}
+
+test("prompt assets declaring semanticRetryPolicy must provide postValidate outside legacy allowlist (#578/#566)", () => {
+  // Positive/negative check on the detector itself
+  assert.deepEqual(
+    findEmptySemanticRetryOffenders([
+      { id: "sample.valid", version: "v1", semanticRetryPolicy: { maxAttempts: 1 }, postValidate: () => {} },
+      { id: "sample.emptyRetry", version: "v1", semanticRetryPolicy: { maxAttempts: 1 } },
+    ], new Set()),
+    ["sample.emptyRetry@v1"],
+  );
+
+  // Real registry check: zero newly added empty semanticRetryPolicy assets
+  const offenders = findEmptySemanticRetryOffenders(listRegisteredPromptAssets());
+  assert.deepEqual(offenders, []);
+});
