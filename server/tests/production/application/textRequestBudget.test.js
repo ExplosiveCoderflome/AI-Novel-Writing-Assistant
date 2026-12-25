@@ -52,7 +52,11 @@ function fixture() {
       preparePromptExecution: noop,
       resolvePromptOverlaysForAsset: noop,
     },
-    './promptQualityTelemetry': { recordPromptQualityEvent: noop },
+    '../diagnostics/promptRunnerDiagnostics': loadRuntimeSource('../../../prompting/diagnostics/promptRunnerDiagnostics.ts', {
+      '../../services/novel/novelP0Utils': { toText: value => value || '' },
+      '../../services/novel/runtime/chapterContextDeliveryReceipt': { recordChapterContextDeliveryReceipt: async () => {} },
+      '../core/promptQualityTelemetry': { recordPromptQualityEvent: noop },
+    }),
   });
   return { events, ...exports, asset: { id: 'test.text', version: 'v1', mode: 'text', taskType: 'writer', render: () => [{ content: '写作' }] } };
 }

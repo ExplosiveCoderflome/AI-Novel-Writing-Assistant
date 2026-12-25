@@ -81,7 +81,11 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
       }),
       preparePromptExecution: () => {}, resolvePromptOverlaysForAsset: () => {},
     },
-    "./promptQualityTelemetry": { recordPromptQualityEvent: () => {} },
+    "../diagnostics/promptRunnerDiagnostics": loadRuntimeSource("../../../prompting/diagnostics/promptRunnerDiagnostics.ts", {
+      "../../services/novel/novelP0Utils": { toText: value => value || "" },
+      "../../services/novel/runtime/chapterContextDeliveryReceipt": { recordChapterContextDeliveryReceipt: async () => {} },
+      "../core/promptQualityTelemetry": { recordPromptQualityEvent: () => {} },
+    }),
   });
   const asset = { id: "test.live", version: "v1", taskType: "writer", mode: "text", render: () => [{ content: "rendered actual prompt" }] };
   return { runner, asset, sessions, resolved };
@@ -265,7 +269,11 @@ test("real LlmLiveBroker does not double-count empty-stream fallback or semantic
         }),
         preparePromptExecution: () => {}, resolvePromptOverlaysForAsset: () => {},
       },
-      "./promptQualityTelemetry": { recordPromptQualityEvent: () => {} },
+      "../diagnostics/promptRunnerDiagnostics": loadRuntimeSource("../../../prompting/diagnostics/promptRunnerDiagnostics.ts", {
+        "../../services/novel/novelP0Utils": { toText: value => value || "" },
+        "../../services/novel/runtime/chapterContextDeliveryReceipt": { recordChapterContextDeliveryReceipt: async () => {} },
+        "../core/promptQualityTelemetry": { recordPromptQualityEvent: () => {} },
+      }),
     });
 
     let validations = 0;
