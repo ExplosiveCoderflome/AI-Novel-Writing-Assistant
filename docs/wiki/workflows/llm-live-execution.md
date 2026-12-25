@@ -71,6 +71,6 @@ LLM 调用采用“服务端消费流 + 全局创作实况订阅”的双轨方�
 
 ## 增量观测、截断上限与重试等待语义
 
-- 工厂层自动观测开关 `AI_NOVEL_LLM_LIVE_FACTORY_OBSERVE` 默认关闭；开启后 `factory.ts` 与 `compatibility/invocation.ts` 通过异步上下文自动回填解析后的目标并记录 `attempts[]`（`main` / `repair` / `retry` / `fallback` / `semantic-retry`），与 `LlmInvocationUsageRecord` 按 `invocationId` 对账且不重复计数。旧缓存缺少 `attempts` 时前端平滑降级为聚合展示。
+- 工厂层自动观测开关 `AI_NOVEL_LLM_LIVE_FACTORY_OBSERVE` 默认关闭；开启后 `factory.ts` 与 `compatibility/invocation.ts` 通过异步上下文自动回填解析后的目标并记录 `attempts[]`（`main` / `repair` / `retry` / `fallback` / `semantic-retry`），与 `LlmInvocationUsageRecord` 按 `invocationId` 对账且不重复计数。`attempts[]` 可带 `routeDegraded` / `fallbackUsed`；这两项不写入用量台账。旧缓存缺少 `attempts` 时前端平滑降级为聚合展示。
 - 服务端与客户端对 `reasoning` 默认保留末尾 64,000 字符（`reasoningTruncated`），`totalReasoningChars` 保持真实累计计数，不按字符估算 Token；`promptText` 默认保留头部 64,000 字符（`promptTextTruncated`）。客户端支持切换“仅内存模式”以跳过 IndexedDB 读写，“清空前台”始终清除当前作用域本地缓存。
 - 传输重试等待期使用活动阶段 `waiting_retry`，不再以 `completed` 收尾空占位卡；未知事件类型在客户端静默忽略，不误标为失败。
