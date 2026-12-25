@@ -65,6 +65,10 @@ export interface CreativeIntentSnapshot {
   narrativePov: string | null;
   platformLabel: string | null;
   forbiddenRules: string[];
+  stageScopedRedLines?: Array<{
+    stageId: string;
+    text: string;
+  }>;
   steeringDirectives: string[];
   volumeScopedRules: string[];
   tieredConstraints: TieredCreativeConstraint[];

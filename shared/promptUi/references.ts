@@ -54,6 +54,7 @@ export const referenceContexts: Record<string, DisplayPair> = {
   story_macro: ["宏观故事架构", "Overall story structure"],
   structure_obligations: ["结构义务", "Structural obligations"],
   style_contract: ["风格合约", "Style contract"],
+  author_preferences: ["已确认作者偏好", "Confirmed author preferences"],
   timeline_context: ["时间线", "Timeline"],
   volume_window: ["卷级窗口", "Volume context"],
   world_rules: ["世界规则", "World rules"],

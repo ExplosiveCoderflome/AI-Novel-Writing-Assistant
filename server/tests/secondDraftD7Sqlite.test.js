@@ -247,3 +247,133 @@ test("D7 Safe Whole-Chapter Rewrite (#647): blocks locked chapters, snapshots be
     await cleanupNovel(novelId);
   }
 });
+
+test("D7 SecondDraftService enforces 20-chapter & 120,000-char caps with localized uiMessage and handles single-then-batch undo idempotently", async () => {
+  const novelId = "d7-limits-and-idempotent-undo-novel";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "二稿上限与幂等撤回测试书" } });
+
+  try {
+    // 1. > 20 readable chapters must throw AppError(400) with uiMessage
+    await prisma.chapter.createMany({
+      data: Array.from({ length: 21 }, (_, idx) => ({
+        id: `${novelId}-ch-${idx + 1}`,
+        novelId,
+        order: idx + 1,
+        title: `第${idx + 1}章`,
+        content: `第${idx + 1}章正文内容。`,
+        authorProvenance: "ai_generated",
+      })),
+    });
+    await assert.rejects(
+      () => generateSecondDraftPlan({ novelId, fromChapterOrder: 1, toChapterOrder: 21, passes: ["language"] }),
+      (error) => {
+        assert.equal(error.statusCode, 400);
+        assert.equal(error.details?.uiMessage?.key, "serviceErrors:secondDraftPlanChapterLimitExceeded");
+        assert.equal(error.details?.uiMessage?.params?.maxChapters, 20);
+        assert.equal(error.details?.uiMessage?.params?.selectedChapters, 21);
+        return true;
+      },
+    );
+
+    // 2. > 120,000 total chars within <= 20 chapters must throw AppError(400) with uiMessage
+    const largeProse = "雨".repeat(25_000);
+    for (let order = 1; order <= 5; order += 1) {
+      await prisma.chapter.update({
+        where: { id: `${novelId}-ch-${order}` },
+        data: { content: largeProse },
+      });
+    }
+    await assert.rejects(
+      () => generateSecondDraftPlan({ novelId, fromChapterOrder: 1, toChapterOrder: 5, passes: ["language"] }),
+      (error) => {
+        assert.equal(error.statusCode, 400);
+        assert.equal(error.details?.uiMessage?.key, "serviceErrors:secondDraftPlanCharLimitExceeded");
+        assert.equal(error.details?.uiMessage?.params?.totalChars, 125_000);
+        assert.equal(error.details?.uiMessage?.params?.maxChars, 120_000);
+        return true;
+      },
+    );
+
+    // 3. Single undo then batch undo (client-filtered receipt AND duplicate full receipt) must NOT report false blockedItems
+    const ch10Orig = "第十章原始段落甲。";
+    const ch11Orig = "第十一章原始段落乙。";
+    await prisma.chapter.update({ where: { id: `${novelId}-ch-10` }, data: { content: ch10Orig } });
+    await prisma.chapter.update({ where: { id: `${novelId}-ch-11` }, data: { content: ch11Orig } });
+
+    const { computeProseHash } = require("../dist/services/novel/context/index.js");
+    const applied = await applySecondDraftProposals({
+      novelId,
+      proposals: [
+        {
+          proposalId: "prop-10",
+          pass: "language",
+          priority: "p0",
+          chapterId: `${novelId}-ch-10`,
+          chapterOrder: 10,
+          chapterTitle: "第10章",
+          sourceContentHash: computeProseHash(ch10Orig),
+          isWholeChapterRewrite: false,
+          targetQuote: "原始段落甲",
+          replacementText: "修订段落甲",
+          quoteVerified: true,
+          quoteOccurrencesCount: 1,
+          reason: "语言优化",
+          dependsOnChapterOrders: [],
+          status: "pending",
+        },
+        {
+          proposalId: "prop-11",
+          pass: "language",
+          priority: "p0",
+          chapterId: `${novelId}-ch-11`,
+          chapterOrder: 11,
+          chapterTitle: "第11章",
+          sourceContentHash: computeProseHash(ch11Orig),
+          isWholeChapterRewrite: false,
+          targetQuote: "原始段落乙",
+          replacementText: "修订段落乙",
+          quoteVerified: true,
+          quoteOccurrencesCount: 1,
+          reason: "语言优化",
+          dependsOnChapterOrders: [],
+          status: "pending",
+        },
+      ],
+    });
+    assert.deepEqual(applied.appliedIds, ["prop-10", "prop-11"]);
+
+    // Undo prop-10 individually
+    const singleUndo = await undoSecondDraftReceipt({
+      novelId,
+      receipt: applied.undoReceipt,
+      proposalId: "prop-10",
+    });
+    assert.deepEqual(singleUndo.restoredProposalIds, ["prop-10"]);
+    assert.deepEqual(singleUndo.blockedItems, []);
+    assert.equal((await prisma.chapter.findUnique({ where: { id: `${novelId}-ch-10` } })).content, ch10Orig);
+
+    // Client removes prop-10 from receipt.entries and clicks "Undo All"
+    const clientFilteredReceipt = {
+      ...applied.undoReceipt,
+      entries: applied.undoReceipt.entries.filter((e) => e.proposalId !== "prop-10"),
+    };
+    const batchUndo = await undoSecondDraftReceipt({
+      novelId,
+      receipt: clientFilteredReceipt,
+    });
+    assert.deepEqual(batchUndo.restoredProposalIds, ["prop-11"]);
+    assert.deepEqual(batchUndo.blockedItems, [], "already-undone prop-10 must NOT be reported as blockedItems");
+    assert.equal((await prisma.chapter.findUnique({ where: { id: `${novelId}-ch-11` } })).content, ch11Orig);
+
+    // Duplicate submission of original full receipt must also be an idempotent no-op with zero blockedItems
+    const duplicateUndo = await undoSecondDraftReceipt({
+      novelId,
+      receipt: applied.undoReceipt,
+    });
+    assert.deepEqual(duplicateUndo.restoredProposalIds, []);
+    assert.deepEqual(duplicateUndo.blockedItems, [], "duplicate receipt submit must not emit false blockedItems");
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});

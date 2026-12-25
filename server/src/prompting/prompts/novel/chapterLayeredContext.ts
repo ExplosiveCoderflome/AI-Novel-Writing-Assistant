@@ -409,6 +409,7 @@ export function buildChapterWriteContext(input: {
     openingAntiRepeatHint: compactText(input.contextPackage.openingHint, "No recent opening guidance."),
     styleContract: input.contextPackage.styleContext?.compiledBlocks?.contract ?? null,
     styleConstraints: summarizeStyleConstraints(input.contextPackage),
+    authorPreferences: takeUnique(input.contextPackage.authorPreferences ?? [], 12),
     continuationConstraints: summarizeContinuationConstraints(input.contextPackage),
     adaptationCarryoverGuidance: input.adaptationCarryoverGuidance ?? null,
     ragFacts: [],

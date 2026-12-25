@@ -83,7 +83,9 @@ export async function readWorldFacts(
 
   const goalForbidden: string[] = [];
   const structuredGoal = parseBookGoalJson(novel.bookGoalJson);
-  const avoidItem = structuredGoal?.items.find((item) => item.key === "avoid" && item.value.trim().length > 0);
+  const avoidItem = structuredGoal?.items.find(
+    (item) => item.key === "avoid" && item.source === "author_locked" && item.value.trim().length > 0,
+  );
   if (avoidItem) {
     goalForbidden.push(...splitNonEmptyLines(avoidItem.value));
   }
@@ -122,9 +124,11 @@ export async function readWorldFacts(
   const rules: string[] = [];
   const worldTaboos: string[] = [];
 
+  let hasNovelWorldStructuredContent = false;
+
   if (novelWorld) {
     worldId = novelWorld.id;
-    worldName = novelWorld.title?.trim() || "本书世界";
+    worldName = novelWorld.title?.trim() || null;
     sources.push({
       table: "NovelWorld",
       id: novelWorld.id,
@@ -157,21 +161,25 @@ export async function readWorldFacts(
           .filter(Boolean);
         factions = forceSummaries.length > 0 ? forceSummaries.join("；") : null;
         powerSystem = structured.rules.summary?.trim() || null;
+        hasNovelWorldStructuredContent = Boolean(
+          worldType || geography || factions || powerSystem || rules.length > 0 || worldTaboos.length > 0,
+        );
       } catch {
-        if (novelWorld.coverSummary?.trim()) {
-          rules.push(...splitNonEmptyLines(novelWorld.coverSummary));
-        }
+        hasNovelWorldStructuredContent = false;
       }
-    } else if (novelWorld.coverSummary?.trim()) {
+    }
+    if (!hasNovelWorldStructuredContent && novelWorld.coverSummary?.trim()) {
       rules.push(...splitNonEmptyLines(novelWorld.coverSummary));
     }
-  } else if (libraryWorld) {
-    worldId = libraryWorld.id;
-    worldName = libraryWorld.name;
-    worldType = libraryWorld.worldType ?? null;
-    geography = libraryWorld.geography ?? null;
-    factions = libraryWorld.factions ?? null;
-    powerSystem = libraryWorld.magicSystem ?? null;
+  }
+
+  if (libraryWorld && (!novelWorld || !hasNovelWorldStructuredContent)) {
+    worldId ??= libraryWorld.id;
+    worldName ||= libraryWorld.name;
+    worldType ??= libraryWorld.worldType ?? null;
+    geography ??= libraryWorld.geography ?? null;
+    factions ??= libraryWorld.factions ?? null;
+    powerSystem ??= libraryWorld.magicSystem ?? null;
     sources.push({
       table: "World",
       id: libraryWorld.id,
@@ -185,6 +193,10 @@ export async function readWorldFacts(
     if (libraryWorld.structureJson?.trim()) {
       try {
         const structured = normalizeWorldStructuredData(JSON.parse(libraryWorld.structureJson));
+        for (const axiom of structured.rules.axioms ?? []) {
+          const text = [axiom.name, axiom.summary, axiom.boundary].filter((v) => v && v.trim()).join("：");
+          if (text) rules.push(text);
+        }
         for (const taboo of structured.rules.taboo ?? []) {
           if (taboo?.trim()) worldTaboos.push(taboo.trim());
         }
@@ -192,7 +204,13 @@ export async function readWorldFacts(
         // Fallback to flat fields already extracted
       }
     }
-  } else {
+  }
+
+  if (novelWorld && !worldName) {
+    worldName = "本书世界";
+  }
+
+  if (!novelWorld && !libraryWorld) {
     missingReasons.push("当前作品未绑定独立世界观记录（NovelWorld / World）");
   }
 
@@ -214,12 +232,22 @@ export async function readWorldFacts(
   };
 
   const hasWorld = Boolean(novelWorld || libraryWorld);
+  const hasMeaningfulWorldFacts = Boolean(
+    worldType || geography || factions || powerSystem || dedupedRules.length > 0 || worldTaboos.length > 0,
+  );
+  if (hasWorld && !hasMeaningfulWorldFacts) {
+    missingReasons.push("已绑定世界观记录但尚未补充有效规则或设定详情");
+  }
   return {
     novelId: query.novelId,
     domain: "world_facts",
     version: computeVersionHash({ sources, data }),
     effectiveScope: { asOfChapter: null, perspective: "world" },
-    completeness: hasWorld ? "complete" : forbiddenDirections.length > 0 ? "partial" : "missing",
+    completeness: hasWorld && hasMeaningfulWorldFacts
+      ? "complete"
+      : (hasWorld || forbiddenDirections.length > 0)
+        ? "partial"
+        : "missing",
     missingReasons,
     sources,
     data,

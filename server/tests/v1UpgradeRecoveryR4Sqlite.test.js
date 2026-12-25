@@ -219,7 +219,8 @@ test("R4.2 Mid-batch interruption recovery, human_locked protection, and stale-b
     const undoRest = await undoSecondDraftReceipt({
       receipt: applyResult.undoReceipt,
     });
-    assert.ok(undoRest.restoredProposalIds.includes("p-c1"));
+    assert.deepEqual(undoRest.restoredProposalIds, ["p-c1"]);
+    assert.deepEqual(undoRest.blockedItems, [], "already-undone p-c3 must not be reported as blockedItems");
     assert.equal((await prisma.chapter.findUnique({ where: { id: `${novelId}-c1` } })).content, c1Orig);
 
     // 3. Simulate concurrent author edit making previous hashes stale -> BOTH D7 rewrite & D5 branch merge must reject

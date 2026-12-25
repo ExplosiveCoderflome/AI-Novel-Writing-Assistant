@@ -217,6 +217,13 @@ const tests = [
   "tests/payoffLedgerShared.test.js",
   "tests/prismaMigrationCompleteness.test.js",
   "tests/modelOutputLimit.test.js",
+  "tests/authorPersonalizationD3Sqlite.test.js",
+  "tests/novelContextReaderSqlite.test.js",
+  "tests/secondDraftD7Sqlite.test.js",
+  "tests/adaptiveBranchingAgencyD4D5D8Sqlite.test.js",
+  "tests/novelV1StudioRoutesHttpSqlite.test.js",
+  "tests/v1UpgradeRecoveryR4Sqlite.test.js",
+  "tests/v1ModelRouteResolutionSqlite.test.js",
 ];
 
 for (const args of [

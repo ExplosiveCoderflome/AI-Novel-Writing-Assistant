@@ -890,5 +890,7 @@ export default {
   "continuationDocumentAnalysisUnavailable": "The selected analysis does not belong to this source document or is incomplete.",
   "continuationSelectSourceFirst": "Select a continuation source before linking an analysis.",
   "continuationNovelNoDocuments": "The previous novel has no linked knowledge documents for this analysis.",
-  "continuationNovelAnalysisUnavailable": "The selected analysis does not belong to the previous novel or is incomplete."
+  "continuationNovelAnalysisUnavailable": "The selected analysis does not belong to the previous novel or is incomplete.",
+  "secondDraftPlanChapterLimitExceeded": "A single second-draft revision plan supports at most {{maxChapters}} chapters ({{selectedChapters}} selected). Narrow the chapter range and run in batches.",
+  "secondDraftPlanCharLimitExceeded": "The selected chapters total {{totalChars}} characters, exceeding the single-plan limit of {{maxChars}}. Narrow the chapter range and run in batches."
 } as const;

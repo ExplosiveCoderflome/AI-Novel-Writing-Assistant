@@ -456,3 +456,213 @@ test("F2 Production data compatibility: scoped BookContract red lines, structure
     await cleanupNovel(novelId);
   }
 });
+
+test("F2 Edge cases: empty NovelWorld falls back to legacy World fields, stage red lines stay scoped, and authorStatement/ai_suggested sources do not shadow StoryMacroPlan", async () => {
+  const novelId = "f2-edge-cases-novel";
+  await prisma.novelWorld.deleteMany({ where: { novelId } }).catch(() => {});
+  await cleanupNovel(novelId);
+
+  const legacyWorld = await prisma.world.create({
+    data: {
+      name: "旧版现实港口城",
+      worldType: "现实悬疑",
+      geography: "旧码头与雨巷",
+      factions: "港务局与老街坊",
+      magicSystem: "无超自然体系",
+      axioms: "严禁出现超自然力量或灵异现象。",
+      structureJson: JSON.stringify({
+        rules: { taboo: ["禁止出现修仙或异能元素"] },
+      }),
+    },
+  });
+
+  await prisma.novel.create({
+    data: {
+      id: novelId,
+      title: "F2 边界兼容样书",
+      estimatedChapterCount: 20,
+      worldId: legacyWorld.id,
+      // BookGoal has ONLY authorStatement (no protagonist_end_state/final_emotion) + ai_suggested avoid/conflict
+      bookGoalJson: JSON.stringify({
+        schemaVersion: 1,
+        authorStatement: "普通人在老城里追查旧案的成长旅程",
+        authorStatementSource: "author_locked",
+        items: [
+          { key: "avoid", value: "AI 建议避开的元素不应被当成作者硬禁区", source: "ai_suggested" },
+          { key: "protagonist_end_state", value: "AI 建议结局不应盖过宏观规划", source: "ai_suggested" },
+          { key: "final_conflict", value: "AI 建议冲突", source: "ai_suggested" },
+        ],
+        updatedAt: new Date().toISOString(),
+      }),
+    },
+  });
+
+  await prisma.bookContract.create({
+    data: {
+      novelId,
+      readingPromise: "克制写实",
+      coreSellingPoint: "旧城悬疑",
+      protagonistFantasy: "普通人靠理性翻案",
+      chapter3Payoff: "发现旧单据",
+      chapter10Payoff: "找到证人",
+      chapter30Payoff: "庭审对质",
+      escalationLadder: "单据 -> 人证 -> 对质",
+      relationshipMainline: "互信建立",
+      absoluteRedLinesJson: JSON.stringify([
+        { text: "全书红线：绝不降智制造误会", scope: "whole_book" },
+        { text: "阶段一红线：开篇阶段主角不得离开旧码头片区", scope: { stageId: "stage_1" } },
+      ]),
+    },
+  });
+
+  await prisma.storyMacroPlan.create({
+    data: {
+      novelId,
+      storyInput: "港口旧案",
+      constraintEngineJson: JSON.stringify({
+        constraints: ["所有物证必须可核验"],
+        roadmap: {
+          stageScopeMode: "expanding",
+          stages: [
+            {
+              stageId: "stage_1",
+              name: "开篇旧码头",
+              stageScope: "旧码头",
+              changeFocus: "发现旧案线索",
+              triggerAndDecision: "收到旧信",
+              costAndConsequence: "引起警惕",
+              exitEvidence: "锁定第一份单据",
+            },
+            {
+              stageId: "stage_2",
+              name: "跨城追查",
+              stageScope: "省城档案馆",
+              changeFocus: "揭露篡改链条",
+              triggerAndDecision: "离开码头",
+              costAndConsequence: "正面冲突",
+              exitEvidence: "完成当庭对质",
+            },
+          ],
+        },
+      }),
+      decompositionJson: JSON.stringify({
+        core_conflict: "旧档案与现实利益的碰撞",
+        ending_flavor: "克制和解并公开真相",
+      }),
+    },
+  });
+
+  // Case A: NovelWorld exists with empty structuredDataJson = "{}" and coverSummary
+  await prisma.novelWorld.create({
+    data: {
+      novelId,
+      title: "迁移占位世界",
+      coverSummary: "老城港口雨季背景",
+      structuredDataJson: "{}",
+    },
+  });
+
+  try {
+    // 1. WorldFacts: empty "{}" NovelWorld must preserve coverSummary AND fall back to legacy World flat fields & taboos
+    const worldWithEmptyObj = await novelContextReader.readWorldFacts({ novelId });
+    assert.equal(worldWithEmptyObj.completeness, "complete");
+    assert.equal(worldWithEmptyObj.data.geography, "旧码头与雨巷");
+    assert.equal(worldWithEmptyObj.data.factions, "港务局与老街坊");
+    assert.equal(worldWithEmptyObj.data.hasSupernaturalProhibition, true);
+    assert.ok(worldWithEmptyObj.data.rules.some((r) => r.includes("老城港口雨季背景")), "empty {} must still fall back to coverSummary");
+    assert.ok(worldWithEmptyObj.data.rules.some((r) => r.includes("严禁出现超自然力量")));
+    assert.ok(worldWithEmptyObj.data.forbiddenDirections.includes("禁止出现修仙或异能元素"));
+    assert.ok(!worldWithEmptyObj.data.forbiddenDirections.some((r) => r.includes("AI 建议避开")), "ai_suggested avoid must not enter forbiddenDirections");
+
+    // Also verify structuredDataJson = null behaves identically
+    await prisma.novelWorld.update({
+      where: { novelId },
+      data: { structuredDataJson: null },
+    });
+    const worldWithNullJson = await novelContextReader.readWorldFacts({ novelId });
+    assert.equal(worldWithNullJson.data.hasSupernaturalProhibition, true);
+    assert.equal(worldWithNullJson.data.geography, "旧码头与雨巷");
+
+    // 2. CreativeIntent: whole-book read must NOT flatten stage red line into forbiddenRules / scope:"book"
+    const wholeBookIntent = await novelContextReader.readCreativeIntent({ novelId });
+    assert.ok(wholeBookIntent.data.forbiddenRules.includes("全书红线：绝不降智制造误会"));
+    assert.ok(
+      !wholeBookIntent.data.forbiddenRules.some((r) => r.includes("开篇阶段主角不得离开旧码头片区")),
+      "stage-scoped red line must NOT be flattened into whole-book forbiddenRules",
+    );
+    assert.ok(
+      !wholeBookIntent.data.tieredConstraints.some((c) => c.scope === "book" && c.text.includes("旧码头片区")),
+      "stage-scoped red line must NOT become scope:book hard constraint",
+    );
+    assert.deepEqual(wholeBookIntent.data.stageScopedRedLines, [
+      { stageId: "stage_1", text: "阶段一红线：开篇阶段主角不得离开旧码头片区" },
+    ]);
+
+    // Chapter-scoped read in stage_1 (chapter 3 of 20) includes stage_1 red line with scope:"chapter"
+    const ch3Intent = await novelContextReader.readCreativeIntent({ novelId, chapterOrder: 3 });
+    assert.ok(ch3Intent.data.forbiddenRules.includes("阶段一红线：开篇阶段主角不得离开旧码头片区"));
+    assert.ok(
+      ch3Intent.data.tieredConstraints.some((c) => c.scope === "chapter" && c.source === "book_contract_stage" && c.text.includes("旧码头片区")),
+    );
+
+    // Chapter-scoped read in stage_2 (chapter 15 of 20) excludes stage_1 red line
+    const ch15Intent = await novelContextReader.readCreativeIntent({ novelId, chapterOrder: 15 });
+    assert.ok(!ch15Intent.data.forbiddenRules.some((r) => r.includes("旧码头片区")));
+
+    // 3. CreativeIntent: authorStatement must NOT shadow StoryMacroPlan ending, and ai_suggested items must not harden
+    assert.equal(wholeBookIntent.data.endingDirection, "克制和解并公开真相", "StoryMacroPlan ending must not be shadowed by general authorStatement");
+    assert.equal(wholeBookIntent.data.coreConflict, "旧档案与现实利益的碰撞", "ai_suggested final_conflict must not override StoryMacroPlan core_conflict");
+    assert.ok(!wholeBookIntent.data.forbiddenRules.some((r) => r.includes("AI 建议避开")), "ai_suggested avoid must not enter forbiddenRules");
+
+    // 4. When StoryMacroPlan exists with EMPTY_DECOMPOSITION empty strings (""), author_locked authorStatement must NOT be shadowed
+    await prisma.storyMacroPlan.update({
+      where: { novelId },
+      data: {
+        constraintEngineJson: JSON.stringify({ constraints: [] }),
+        decompositionJson: JSON.stringify({
+          selling_point: "",
+          core_conflict: "",
+          coreConflict: "备选核心冲突",
+          ending_flavor: "",
+          ending: "",
+        }),
+      },
+    });
+    const emptyMacroIntent = await novelContextReader.readCreativeIntent({ novelId });
+    assert.equal(
+      emptyMacroIntent.data.endingDirection,
+      "普通人在老城里追查旧案的成长旅程",
+      "empty string ending_flavor in StoryMacroPlan must not shadow author_locked authorStatement",
+    );
+    assert.equal(
+      emptyMacroIntent.data.coreConflict,
+      "备选核心冲突",
+      "empty string core_conflict must not shadow fallback coreConflict",
+    );
+
+    // 5. When StoryMacroPlan is absent and authorStatement is ai_suggested, it must NOT harden into mission_ending_direction
+    await prisma.storyMacroPlan.deleteMany({ where: { novelId } });
+    await prisma.novel.update({
+      where: { id: novelId },
+      data: {
+        bookGoalJson: JSON.stringify({
+          schemaVersion: 1,
+          authorStatement: "AI 暂定建议的方向",
+          authorStatementSource: "ai_suggested",
+          items: [],
+          updatedAt: new Date().toISOString(),
+        }),
+      },
+    });
+    const suggestedOnlyIntent = await novelContextReader.readCreativeIntent({ novelId });
+    assert.equal(suggestedOnlyIntent.data.endingDirection, null, "unconfirmed ai_suggested authorStatement must not harden into endingDirection");
+    assert.ok(
+      !suggestedOnlyIntent.data.tieredConstraints.some((c) => c.id === "mission_ending_direction"),
+      "unconfirmed ai_suggested authorStatement must not generate mission_ending_direction",
+    );
+  } finally {
+    await prisma.novelWorld.deleteMany({ where: { novelId } }).catch(() => {});
+    await cleanupNovel(novelId);
+    await prisma.world.delete({ where: { id: legacyWorld.id } }).catch(() => {});
+  }
+});

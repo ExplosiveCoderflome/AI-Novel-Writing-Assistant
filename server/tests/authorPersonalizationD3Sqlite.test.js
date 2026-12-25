@@ -196,14 +196,591 @@ test("D3 Scoped Resolution, Local Exception, Instant Revoke & Cross-Book Private
     const ch1After = await prisma.chapter.findUnique({ where: { id: ch1A.id } });
     assert.equal(ch1After.content, "甲书第1章原文不动。");
 
-    // Mainline CreativeDecision list & F2 authorPreferencesReader must NOT leak raw D3 JSON or revoked rules
+    // Mainline CreativeDecision list must NOT leak raw D3 JSON or revoked rules;
+    // F2 authorPreferencesReader must expose active confirmed preferences as readable text (zero raw JSON, zero revoked rules)
     const decisionService = new NovelDecisionService();
     const rawDecisions = await decisionService.list(novelA);
     assert.equal(rawDecisions.filter((d) => d.category === "author_preference_rule").length, 0);
     const f2Prefs = await novelContextReader.readAuthorPreferences({ novelId: novelA, chapterOrder: 11 });
     assert.equal(f2Prefs.data.confirmedDecisions.filter((d) => d.category === "author_preference_rule").length, 0);
+    assert.equal(f2Prefs.completeness, "complete", "F2 reader must report complete when active confirmed D3 preference exists");
+    assert.deepEqual(f2Prefs.missingReasons, []);
+    assert.equal(f2Prefs.data.confirmedDecisions.length, 1);
+    assert.equal(f2Prefs.data.confirmedDecisions[0].id, longTermRule.id);
+    assert.equal(f2Prefs.data.confirmedDecisions[0].category, "author_preference:dialogue");
+    assert.ok(f2Prefs.data.confirmedDecisions[0].content.includes("对话多用潜台词"));
+    assert.ok(!f2Prefs.data.confirmedDecisions[0].content.includes("{"));
+    assert.ok(!JSON.stringify(f2Prefs).includes("讨厌强行误会"), "revoked preference must not appear in F2 snapshot");
+    assert.ok(f2Prefs.sources.some((s) => s.table === "CreativeDecision" && s.id === longTermRule.id));
+
+    // Once all confirmed preferences are revoked, F2 returns partial with zero preferences
+    await revokeAuthorPreference(longTermRule.id, { novelId: novelA });
+    const f2PrefsEmpty = await novelContextReader.readAuthorPreferences({ novelId: novelA, chapterOrder: 11 });
+    assert.equal(f2PrefsEmpty.completeness, "partial");
+    assert.equal(f2PrefsEmpty.data.confirmedDecisions.length, 0);
   } finally {
     await cleanupNovel(novelA);
     await cleanupNovel(novelB);
+  }
+});
+
+test("D3 Mainline production chain: confirmed preferences reach chapter planner and GenerationContextAssembler while raw JSON and revoked rules stay isolated", async () => {
+  const { prepareChapterPlan } = require("../dist/services/planner/chapter/index.js");
+  const { GenerationContextAssembler } = require("../dist/services/novel/runtime/GenerationContextAssembler.js");
+  const { batchContextCache } = require("../dist/services/novel/runtime/BatchContextCache.js");
+  const { buildChapterWriterContextBlocks, sanitizeWriterContextBlocks } = require("../dist/prompting/prompts/novel/chapterLayeredContext.js");
+  const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
+  const { resolvePromptContextBlocksForAsset } = require("../dist/prompting/context/promptContextResolution.js");
+  const { plannerService } = require("../dist/services/planner/PlannerService.js");
+  const { contextAssemblyService } = require("../dist/services/novel/production/ContextAssemblyService.js");
+  const { ragServices } = require("../dist/services/rag/index.js");
+
+  const novelId = "d3-mainline-chain-novel";
+  await cleanupNovel(novelId);
+  await prisma.character.deleteMany({ where: { novelId } });
+  await prisma.novel.create({
+    data: {
+      id: novelId,
+      title: "主链路偏好注入测试书",
+      description: "测试章节规划与写章上下文偏好注入",
+      estimatedChapterCount: 20,
+    },
+  });
+  const ch2 = await prisma.chapter.create({
+    data: {
+      id: `${novelId}-c2`,
+      novelId,
+      order: 2,
+      title: "第2章 暗潮",
+      expectation: "主角察觉线索异常",
+      content: "",
+    },
+  });
+  await prisma.creativeDecision.create({
+    data: {
+      novelId,
+      category: "pacing",
+      content: "非偏好常规决策：保持悬疑推进节奏",
+      importance: "normal",
+    },
+  });
+
+  const activeRule = await confirmAuthorPreference({
+    novelId,
+    dimension: "dialogue",
+    title: "克制潜台词",
+    ruleStatement: "角色对白多用潜台词和停顿，少用解释性直白台词。",
+    scope: "book",
+    examples: [{ beforeText: "解释句", afterText: "绝密私稿例句", chapterOrder: 1 }],
+  });
+  const revokedRule = await confirmAuthorPreference({
+    novelId,
+    dimension: "plot",
+    title: "已撤销的旧规则",
+    ruleStatement: "这条规则已被作者撤销，绝不能进入规划或写章上下文。",
+    scope: "book",
+  });
+  await revokeAuthorPreference(revokedRule.id, { novelId });
+
+  const stubCanonicalState = {
+    novelId,
+    sourceSnapshotId: null,
+    scopeLabel: "chapter:2",
+    bookContract: {
+      title: "主链路偏好注入测试书",
+      genre: null,
+      targetAudience: null,
+      sellingPoint: null,
+      first30ChapterPromise: null,
+      toneGuardrails: [],
+      hardConstraints: [],
+    },
+    worldState: null,
+    characters: [],
+    narrative: {
+      currentChapterId: ch2.id,
+      currentChapterOrder: 2,
+      currentChapterGoal: "主角察觉线索异常",
+      openConflicts: [],
+      pendingPayoffs: [],
+      urgentPayoffs: [],
+      overduePayoffs: [],
+      publicKnowledge: [],
+      hiddenKnowledge: [],
+      suspenseThreads: [],
+    },
+    timeline: [],
+    createdAt: new Date().toISOString(),
+  };
+  const stubStateContext = {
+    snapshot: stubCanonicalState,
+    nextAction: "write_chapter",
+    chapterStateGoal: null,
+    localCharacters: [],
+    localConflicts: [],
+    localPayoffs: [],
+    recentTimeline: [],
+    protectedSecrets: [],
+  };
+
+  const origGetChapterPlan = plannerService.getChapterPlan;
+  const origBuildState = contextAssemblyService.build;
+  const origRagBuild = ragServices.hybridRetrievalService.buildContextBlockWithStatus;
+  plannerService.getChapterPlan = async () => null;
+  contextAssemblyService.build = async () => stubStateContext;
+  ragServices.hybridRetrievalService.buildContextBlockWithStatus = async () => ({
+    text: "",
+    status: "empty",
+    hitCount: 0,
+  });
+
+  try {
+    // 1. Chapter Planner (readInputs + prepare) receives active preference in author_preferences block, NOT raw JSON or revoked rule
+    const plannerDeps = {
+      db: prisma,
+      readBookPlan: async () => null,
+      listArcPlans: async () => [],
+      resolveStyleSummary: async () => "无",
+      readPayoff: async () => ({
+        summary: { totalCount: 0, pendingCount: 0, urgentCount: 0, overdueCount: 0, paidOffCount: 0, failedCount: 0, updatedAt: null },
+        items: [],
+        updatedAt: null,
+      }),
+      readDynamics: async () => null,
+      buildStateContext: async () => stubStateContext,
+    };
+
+    const preparedWithPref = await prepareChapterPlan(novelId, ch2.id, {}, plannerDeps);
+    const plannerDecisionsBlock = preparedWithPref.request.contextBlocks.find((b) => b.id === "recent_decisions");
+    const plannerPrefsBlock = preparedWithPref.request.contextBlocks.find((b) => b.id === "author_preferences");
+    assert.ok(plannerDecisionsBlock, "recent_decisions block should exist");
+    assert.ok(plannerDecisionsBlock.content.includes("非偏好常规决策"));
+    assert.ok(!plannerDecisionsBlock.content.includes("author_preference_rule"), "raw D3 category must not leak into recent_decisions");
+    assert.ok(!plannerDecisionsBlock.content.includes("ruleStatement"), "raw D3 JSON must not leak into recent_decisions");
+    assert.ok(plannerPrefsBlock, "author_preferences block must be injected into chapter planner when active preferences exist");
+    assert.ok(plannerPrefsBlock.content.includes("克制潜台词"));
+    assert.ok(plannerPrefsBlock.content.includes("角色对白多用潜台词和停顿"));
+    assert.ok(!plannerPrefsBlock.content.includes("已撤销的旧规则"), "revoked preference must not enter chapter planner");
+    assert.ok(!plannerPrefsBlock.content.includes("绝密私稿例句"), "raw examples JSON must not enter chapter planner");
+
+    // 2. GenerationContextAssembler + chapterWriterPrompt receives active preference cleanly and isolates raw JSON / revoked rules
+    batchContextCache.invalidate(novelId);
+    const assembler = new GenerationContextAssembler();
+    assembler.worldContextGateway = { getWorldContextBlock: async () => null };
+    assembler.continuationService = {
+      buildChapterContextPack: async () => ({
+        enabled: false,
+        sourceType: null,
+        sourceId: null,
+        sourceTitle: null,
+        systemRule: "",
+        humanBlock: "",
+        antiCopyCorpus: [],
+      }),
+    };
+    assembler.styleBindingService = {
+      resolveForGeneration: async () => ({
+        matchedBindings: [],
+        compiledBlocks: null,
+        effectiveStyleProfileId: null,
+        taskStyleProfileId: null,
+        activeSourceTargets: [],
+        activeSourceLabels: [],
+        globalAntiAiRuleIds: [],
+        styleAntiAiRuleIds: [],
+        sanitizedGenerationProfile: null,
+      }),
+    };
+
+    const assembledWithPref = await assembler.assemble(novelId, ch2.id, {});
+    assert.equal(
+      assembledWithPref.contextPackage.creativeDecisions.filter((d) => d.category === "author_preference_rule").length,
+      0,
+      "creativeDecisions must not contain raw author_preference_rule rows",
+    );
+    assert.ok(
+      assembledWithPref.contextPackage.creativeDecisions.some((d) => d.content.includes("非偏好常规决策")),
+      "non-preference creative decisions remain intact",
+    );
+    const writeContext = assembledWithPref.contextPackage.chapterWriteContext;
+    assert.equal(writeContext.authorPreferences.length, 1);
+    assert.ok(writeContext.authorPreferences[0].includes("克制潜台词"));
+    assert.ok(!JSON.stringify(writeContext.authorPreferences).includes("已撤销的旧规则"));
+    assert.ok(!JSON.stringify(writeContext.authorPreferences).includes("绝密私稿例句"));
+
+    const { allowedBlocks } = sanitizeWriterContextBlocks(buildChapterWriterContextBlocks(writeContext, { mode: "full" }));
+    const writerPrefsBlock = allowedBlocks.find((b) => b.group === "author_preferences");
+    assert.ok(writerPrefsBlock, "writer context blocks must include author_preferences when confirmed preferences exist");
+    assert.ok(writerPrefsBlock.content.includes("克制潜台词"));
+
+    const prefRequirement = chapterWriterPrompt.contextRequirements.find((item) => item.group === "author_preferences");
+    assert.ok(prefRequirement, "chapterWriterPrompt must declare author_preferences in contextRequirements");
+    const resolved = await resolvePromptContextBlocksForAsset({
+      asset: chapterWriterPrompt,
+      requirements: [prefRequirement],
+      executionContext: {
+        entrypoint: "chapter_pipeline",
+        metadata: { chapterWriteContext: writeContext, chapterBlockMode: "full" },
+      },
+    });
+    assert.equal(resolved.blocks.length, 1);
+    assert.ok(resolved.blocks[0].content.includes("克制潜台词"));
+
+    // 3. Revoking the active preference removes it immediately from BOTH planner and writer context
+    await revokeAuthorPreference(activeRule.id, { novelId });
+    const preparedAfterRevoke = await prepareChapterPlan(novelId, ch2.id, {}, plannerDeps);
+    assert.equal(
+      preparedAfterRevoke.request.contextBlocks.find((b) => b.id === "author_preferences"),
+      undefined,
+      "revoked preference must disappear from chapter planner immediately",
+    );
+
+    batchContextCache.invalidate(novelId);
+    const assembledAfterRevoke = await assembler.assemble(novelId, ch2.id, {});
+    assert.deepEqual(assembledAfterRevoke.contextPackage.chapterWriteContext.authorPreferences, []);
+    const blocksAfterRevoke = buildChapterWriterContextBlocks(assembledAfterRevoke.contextPackage.chapterWriteContext, { mode: "full" });
+    assert.equal(
+      blocksAfterRevoke.find((b) => b.group === "author_preferences"),
+      undefined,
+      "revoked preference must disappear from writer context blocks immediately",
+    );
+
+    // 4. Regression: characterIds exception matching, strict `once` scope isolation, planner preferredGroups retention,
+    //    and keeping acceptance review context blocks & cache identity isolated from soft authorPreferences.
+    const { selectContextBlocks } = require("../dist/prompting/core/contextSelection.js");
+    const { plannerChapterPlanPrompt } = require("../dist/prompting/prompts/planner/plannerPlan.prompts.js");
+    const {
+      buildChapterRepairContextBlocks,
+      buildChapterReviewContextBlocks,
+    } = require("../dist/prompting/prompts/novel/chapterLayeredContext.js");
+    const { prepareAcceptancePromptInputs } = require("../dist/services/novel/runtime/acceptance/cacheIdentity.js");
+
+    const charA = await prisma.character.create({
+      data: {
+        id: `${novelId}-char-a`,
+        novelId,
+        name: "陈默",
+        role: "主角",
+      },
+    });
+    const charB = await prisma.character.create({
+      data: {
+        id: `${novelId}-char-b`,
+        novelId,
+        name: "林晚",
+        role: "配角",
+      },
+    });
+    const ch3 = await prisma.chapter.create({
+      data: {
+        id: `${novelId}-c3`,
+        novelId,
+        order: 3,
+        title: "第3章 独行",
+        expectation: "林晚独自追查线索",
+        content: "",
+      },
+    });
+
+    const charExceptedRule = await confirmAuthorPreference({
+      novelId,
+      dimension: "emotion",
+      title: "避免直白心理独白",
+      ruleStatement: "情绪表达通过动作与物象呈现，不写长段心理独白。",
+      scope: "book",
+    });
+    await addAuthorPreferenceException(charExceptedRule.id, {
+      characterId: charA.id,
+      note: "陈默内心崩塌戏允许保留内心独白",
+    }, { novelId });
+
+    // `once` rule for chapter 2 only + malformed `once` rule missing chapterOrder
+    const onceCh2Rule = await confirmAuthorPreference({
+      novelId,
+      dimension: "language",
+      title: "第2章短句压迫感",
+      ruleStatement: "本章审讯对峙段统一使用短句节奏。",
+      scope: "once",
+      chapterOrder: 2,
+    });
+    const onceMissingOrderRule = await confirmAuthorPreference({
+      novelId,
+      dimension: "language",
+      title: "缺章号一次性规则",
+      ruleStatement: "缺少目标章号的 once 规则绝不能永久对全书生效。",
+      scope: "once",
+      chapterOrder: null,
+    });
+
+    const charScopedRule = await confirmAuthorPreference({
+      novelId,
+      dimension: "dialogue",
+      title: "陈默专属冷幽默台词",
+      ruleStatement: "陈默出场时保持简短冷幽默的回应风格。",
+      scope: "character",
+      characterId: charA.id,
+    });
+    const charBScopedRule = await confirmAuthorPreference({
+      novelId,
+      dimension: "dialogue",
+      title: "林晚专属克制对白",
+      ruleStatement: "林晚出场时保持冷静简练的问询口吻。",
+      scope: "character",
+      characterId: charB.id,
+    });
+
+    // Direct resolver checks: characterIds suppresses character exception & matches character scope; once requires exact chapterOrder match
+    const resolvedWithCharIds = await resolveEffectiveAuthorPreferences({
+      novelId,
+      chapterOrder: 2,
+      characterIds: [charA.id],
+    });
+    assert.ok(
+      resolvedWithCharIds.suppressedByExceptionRuleIds.includes(charExceptedRule.id),
+      "character exception must match when caller passes characterIds array",
+    );
+    assert.ok(!resolvedWithCharIds.effectiveRules.some((r) => r.id === charExceptedRule.id));
+    assert.ok(resolvedWithCharIds.effectiveRules.some((r) => r.id === charScopedRule.id), "character-scoped rule must match via characterIds");
+    assert.ok(!resolvedWithCharIds.effectiveRules.some((r) => r.id === charBScopedRule.id), "absent character's character-scoped rule must not match");
+    assert.ok(resolvedWithCharIds.effectiveRules.some((r) => r.id === onceCh2Rule.id), "once rule matches exact chapterOrder=2");
+    assert.ok(!resolvedWithCharIds.effectiveRules.some((r) => r.id === onceMissingOrderRule.id), "once rule with null chapterOrder must never leak");
+
+    const resolvedWholeBook = await resolveEffectiveAuthorPreferences({ novelId });
+    assert.ok(
+      !resolvedWholeBook.effectiveRules.some((r) => r.id === onceCh2Rule.id),
+      "single-chapter once rule must NOT leak into whole-book queries without chapterOrder (e.g. SecondDraft multi-chapter plan)",
+    );
+
+    const buildDynamicsOverview = (chapterOrder) => ({
+      novelId,
+      currentVolume: {
+        id: `${novelId}-vol-1`,
+        title: "第一卷",
+        sortOrder: 1,
+        startChapterOrder: 1,
+        endChapterOrder: 10,
+        currentChapterOrder: chapterOrder,
+      },
+      summary: "第一卷动态角色安排",
+      pendingCandidateCount: 0,
+      characters: [
+        {
+          characterId: charA.id,
+          name: charA.name,
+          role: charA.role,
+          castRole: "主角位",
+          currentState: null,
+          currentGoal: null,
+          volumeRoleLabel: "主线推进者",
+          volumeResponsibility: "第2章审讯线",
+          isCoreInVolume: true,
+          plannedChapterOrders: [2],
+          appearanceCount: 1,
+          lastAppearanceChapterOrder: 1,
+          absenceSpan: 0,
+          absenceRisk: "none",
+          factionLabel: null,
+          stanceLabel: null,
+        },
+        {
+          characterId: charB.id,
+          name: charB.name,
+          role: charB.role,
+          castRole: "关键配角",
+          currentState: null,
+          currentGoal: null,
+          volumeRoleLabel: "暗线调查者",
+          volumeResponsibility: "第3章独自查案",
+          isCoreInVolume: true,
+          plannedChapterOrders: [3],
+          appearanceCount: 0,
+          lastAppearanceChapterOrder: null,
+          absenceSpan: 0,
+          absenceRisk: "none",
+          factionLabel: null,
+          stanceLabel: null,
+        },
+      ],
+      relations: [],
+      candidates: [],
+      factionTracks: [],
+      assignments: [],
+    });
+    const plannerDepsWithDynamics = {
+      ...plannerDeps,
+      readDynamics: async (_novelId, opts) => buildDynamicsOverview(opts?.chapterOrder ?? 2),
+    };
+
+    // Chapter 2: ONLY 陈默 (charA) is scheduled to appear; 林晚 (charB) is in the full-book roster & core in volume, but only scheduled for chapter 3.
+    batchContextCache.invalidate(novelId);
+    const preparedCh2WithException = await prepareChapterPlan(novelId, ch2.id, {}, plannerDepsWithDynamics);
+    const plannerPrefBlockCh2 = preparedCh2WithException.request.contextBlocks.find((b) => b.id === "author_preferences");
+    assert.ok(plannerPrefBlockCh2, "once rule and charA rule for chapter 2 should reach chapter planner");
+    assert.ok(plannerPrefBlockCh2.content.includes("第2章短句压迫感"));
+    assert.ok(plannerPrefBlockCh2.content.includes("陈默专属冷幽默台词"));
+    assert.ok(
+      !plannerPrefBlockCh2.content.includes("林晚专属克制对白"),
+      "character-scoped rule for charB (in book roster, not appearing in chapter 2) must NOT leak into chapter 2 planner",
+    );
+    assert.ok(!plannerPrefBlockCh2.content.includes("避免直白心理独白"), "characterIds exception must suppress rule in chapter 2 planner when charA appears");
+    assert.ok(!plannerPrefBlockCh2.content.includes("缺章号一次性规则"));
+
+    // Chapter 3: ONLY 林晚 (charB) is scheduled to appear; 陈默 (charA) is in the full-book roster & core in volume, but does NOT appear in chapter 3.
+    const preparedCh3AbsentCharA = await prepareChapterPlan(novelId, ch3.id, {}, plannerDepsWithDynamics);
+    const plannerPrefBlockCh3 = preparedCh3AbsentCharA.request.contextBlocks.find((b) => b.id === "author_preferences");
+    assert.ok(plannerPrefBlockCh3, "book rule and charB rule must reach chapter 3 planner");
+    assert.ok(
+      plannerPrefBlockCh3.content.includes("避免直白心理独白"),
+      "character-level exception for absent charA must NOT suppress book rule in chapter 3 planner",
+    );
+    assert.ok(
+      plannerPrefBlockCh3.content.includes("林晚专属克制对白"),
+      "character-scoped rule for appearing charB must apply in chapter 3 planner",
+    );
+    assert.ok(
+      !plannerPrefBlockCh3.content.includes("陈默专属冷幽默台词"),
+      "character-scoped rule for absent charA must NOT leak into chapter 3 planner",
+    );
+    assert.ok(!plannerPrefBlockCh3.content.includes("第2章短句压迫感"));
+
+    // Chapter 3 with NO structured participants yet (readDynamics returns null):
+    // full-book roster must NOT trigger charA's exception or inject any character-scoped rules.
+    const preparedCh3NoParticipants = await prepareChapterPlan(novelId, ch3.id, {}, plannerDeps);
+    const plannerPrefBlockCh3Empty = preparedCh3NoParticipants.request.contextBlocks.find((b) => b.id === "author_preferences");
+    assert.ok(plannerPrefBlockCh3Empty, "book rule must still apply when chapter participants are unknown");
+    assert.ok(
+      plannerPrefBlockCh3Empty.content.includes("避免直白心理独白"),
+      "full-book roster must NOT suppress book rule via charA exception when chapter has no confirmed participants",
+    );
+    assert.ok(
+      !plannerPrefBlockCh3Empty.content.includes("陈默专属冷幽默台词"),
+      "charA character-scoped rule must NOT leak from full-book roster when chapter has no confirmed participants",
+    );
+    assert.ok(
+      !plannerPrefBlockCh3Empty.content.includes("林晚专属克制对白"),
+      "charB character-scoped rule must NOT leak from full-book roster when chapter has no confirmed participants",
+    );
+
+    // Under tight planner budget (2400 tokens) with heavy non-preferred higher-priority blocks,
+    // plannerChapterPlanPrompt.contextPolicy.preferredGroups must retain author_preferences!
+    const saturatedBlocks = [
+      ...preparedCh2WithException.request.contextBlocks,
+      {
+        id: "heavy_book_bible",
+        group: "book_bible",
+        priority: 92,
+        required: false,
+        estimatedTokens: 2000,
+        allowSummary: false,
+        content: "超长作品圣经占位内容".repeat(300),
+      },
+    ];
+    const plannerSelection = selectContextBlocks(saturatedBlocks, plannerChapterPlanPrompt.contextPolicy);
+    assert.ok(
+      plannerSelection.selectedBlocks.some((b) => b.group === "author_preferences"),
+      "plannerChapterPlanPrompt must prioritize author_preferences ahead of non-preferred blocks under tight budget",
+    );
+
+    // Provide a chapter plan listing 陈默 as participant so GenerationContextAssembler resolves resourceCharacterIds=[charA.id]
+    plannerService.getChapterPlan = async (_novelId, targetChapterId) => ({
+      id: `${novelId}-plan-${targetChapterId}`,
+      novelId,
+      chapterId: targetChapterId,
+      level: "chapter",
+      title: targetChapterId === ch3.id ? "第3章计划" : "第2章计划",
+      objective: targetChapterId === ch3.id ? "林晚独自追查线索" : "主角察觉线索异常",
+      planRole: "progress",
+      phaseLabel: "试探期",
+      hookTarget: "线索反转",
+      participantsJson: JSON.stringify(targetChapterId === ch3.id ? ["林晚"] : ["陈默"]),
+      revealsJson: "[]",
+      riskNotesJson: "[]",
+      mustAdvanceJson: "[]",
+      mustPreserveJson: "[]",
+      sourceIssueIdsJson: "[]",
+      replannedFromPlanId: null,
+      rawPlanJson: null,
+      status: "active",
+      scenes: [],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    batchContextCache.invalidate(novelId);
+    const assembledCh2WithException = await assembler.assemble(novelId, ch2.id, {});
+    const ch2WriteCtx = assembledCh2WithException.contextPackage.chapterWriteContext;
+    assert.ok(ch2WriteCtx.authorPreferences.some((p) => p.includes("第2章短句压迫感")));
+    assert.ok(ch2WriteCtx.authorPreferences.some((p) => p.includes("陈默专属冷幽默台词")));
+    assert.ok(!ch2WriteCtx.authorPreferences.some((p) => p.includes("林晚专属克制对白")));
+    assert.ok(!ch2WriteCtx.authorPreferences.some((p) => p.includes("避免直白心理独白")), "characterIds exception must suppress rule in GenerationContextAssembler");
+    assert.ok(!ch2WriteCtx.authorPreferences.some((p) => p.includes("缺章号一次性规则")));
+
+    // Consistency check on Chapter 3: planner and writer both see book rule + charB rule, and NEITHER suppresses book rule or injects charA rule
+    batchContextCache.invalidate(novelId);
+    const assembledCh3AbsentCharA = await assembler.assemble(novelId, ch3.id, {});
+    const ch3WriteCtx = assembledCh3AbsentCharA.contextPackage.chapterWriteContext;
+    assert.ok(ch3WriteCtx.authorPreferences.some((p) => p.includes("避免直白心理独白")), "writer must keep book rule when charA is absent in chapter 3");
+    assert.ok(ch3WriteCtx.authorPreferences.some((p) => p.includes("林晚专属克制对白")), "writer must include charB rule in chapter 3");
+    assert.ok(!ch3WriteCtx.authorPreferences.some((p) => p.includes("陈默专属冷幽默台词")), "writer must exclude absent charA rule in chapter 3");
+    const extractPlannerPrefLines = (block) => block.content
+      .replace(/^[^：]*：/, "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("- "))
+      .map((line) => line.slice(2));
+    assert.deepEqual(
+      extractPlannerPrefLines(plannerPrefBlockCh2),
+      ch2WriteCtx.authorPreferences,
+      "planner and writer must resolve identical author preferences for chapter 2",
+    );
+    assert.deepEqual(
+      extractPlannerPrefLines(plannerPrefBlockCh3),
+      ch3WriteCtx.authorPreferences,
+      "planner and writer must resolve identical author preferences for chapter 3",
+    );
+
+    // Consistency check when Chapter 3 has NO participants on both sides:
+    plannerService.getChapterPlan = async () => null;
+    batchContextCache.invalidate(novelId);
+    const assembledCh3NoParticipants = await assembler.assemble(novelId, ch3.id, {});
+    assert.deepEqual(
+      extractPlannerPrefLines(plannerPrefBlockCh3Empty),
+      assembledCh3NoParticipants.contextPackage.chapterWriteContext.authorPreferences,
+      "planner and writer must resolve identical author preferences when chapter has no participants",
+    );
+
+    // Acceptance review context blocks & acceptance prompt inputs must NOT include soft author_preferences,
+    // while repair context blocks continue to include them.
+    const reviewBlocks = buildChapterReviewContextBlocks(assembledCh2WithException.contextPackage.chapterReviewContext);
+    assert.equal(
+      reviewBlocks.find((b) => b.group === "author_preferences"),
+      undefined,
+      "acceptance review context blocks must not inject soft author_preferences or perturb acceptance cache identity",
+    );
+    const repairBlocks = buildChapterRepairContextBlocks(assembledCh2WithException.contextPackage.chapterRepairContext);
+    assert.ok(
+      repairBlocks.some((b) => b.group === "author_preferences"),
+      "repair context blocks should preserve confirmed author_preferences",
+    );
+    const acceptanceInputsWithPref = await prepareAcceptancePromptInputs({
+      novelId,
+      chapterId: ch2.id,
+      novelTitle: "主链路偏好注入测试书",
+      chapterTitle: ch2.title,
+      chapterOrder: 2,
+      content: "示例章节正文。",
+      contextPackage: assembledCh2WithException.contextPackage,
+    });
+    assert.equal(
+      acceptanceInputsWithPref.contextBlocks.find((b) => b.group === "author_preferences"),
+      undefined,
+      "prepareAcceptancePromptInputs must not include soft author_preferences",
+    );
+  } finally {
+    plannerService.getChapterPlan = origGetChapterPlan;
+    contextAssemblyService.build = origBuildState;
+    ragServices.hybridRetrievalService.buildContextBlockWithStatus = origRagBuild;
+    batchContextCache.invalidate(novelId);
+    await prisma.character.deleteMany({ where: { novelId } });
+    await cleanupNovel(novelId);
   }
 });

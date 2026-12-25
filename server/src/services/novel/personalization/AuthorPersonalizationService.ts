@@ -235,46 +235,63 @@ const SCOPE_PRIORITY: Record<AuthorPreferenceScope, number> = {
   author_long_term: 1,
 };
 
+const DIMENSION_LABELS: Record<AuthorPreferenceDimension, string> = {
+  plot: "剧情",
+  character: "人物",
+  dialogue: "对话",
+  emotion: "情绪",
+  conflict: "冲突",
+  language: "语言",
+  structure: "结构",
+  ending: "结局",
+};
+
+export interface EffectiveAuthorPreferenceQuery {
+  novelId: string;
+  chapterOrder?: number;
+  characterId?: string;
+  characterIds?: string[];
+  sceneTag?: string;
+  crossBookOptIn?: boolean;
+}
+
+export function formatAuthorPreferenceRuleForPrompt(
+  rule: Pick<ConfirmedAuthorPreferenceRule, "dimension" | "title" | "ruleStatement">,
+): string {
+  const dimensionLabel = DIMENSION_LABELS[rule.dimension] ?? rule.dimension;
+  const title = rule.title.trim();
+  const statement = rule.ruleStatement.trim();
+  return title ? `[${dimensionLabel}] ${title}：${statement}` : `[${dimensionLabel}] ${statement}`;
+}
+
 function matchesException(
   rule: ConfirmedAuthorPreferenceRule,
-  query: { chapterOrder?: number; characterId?: string; sceneTag?: string },
+  query: { chapterOrder?: number; sceneTag?: string },
+  candidateCharacterIds: ReadonlySet<string>,
 ): boolean {
   return rule.exceptions.some((ex) => {
     const chapterMatch = ex.chapterOrder == null || ex.chapterOrder === query.chapterOrder;
-    const charMatch = !ex.characterId || ex.characterId === query.characterId;
+    const charMatch = !ex.characterId || candidateCharacterIds.has(ex.characterId);
     const sceneMatch = !ex.sceneTag || ex.sceneTag === query.sceneTag;
     const hasAtLeastOneCondition = ex.chapterOrder != null || Boolean(ex.characterId) || Boolean(ex.sceneTag);
     return hasAtLeastOneCondition && chapterMatch && charMatch && sceneMatch;
   });
 }
 
-/**
- * Resolves the hierarchical effective author preference stack for a writing/revision task:
- * once/scene/character local choices > book preference > opted-in author_long_term.
- *
- * - Cross-book long-term preferences are strictly OFF unless `crossBookOptIn === true`
- *   AND the rule itself was explicitly authorized with `crossBookAllowed === true`.
- * - Exported/shared long-term rules strip private manuscript excerpts from other novels!
- */
-export async function resolveEffectiveAuthorPreferences(query: {
-  novelId: string;
-  chapterOrder?: number;
-  characterId?: string;
-  sceneTag?: string;
-  crossBookOptIn?: boolean;
-}): Promise<ResolvedAuthorPreferenceStack> {
+export function resolveEffectiveAuthorPreferencesFromRows(
+  rows: ReadonlyArray<{ id: string; category?: string | null; content: string }>,
+  query: EffectiveAuthorPreferenceQuery,
+): ResolvedAuthorPreferenceStack {
   const crossBookOptIn = query.crossBookOptIn === true;
-  const rows = await prisma.creativeDecision.findMany({
-    where: crossBookOptIn
-      ? { category: AUTHOR_PREFERENCE_DECISION_CATEGORY }
-      : { novelId: query.novelId, category: AUTHOR_PREFERENCE_DECISION_CATEGORY },
-    orderBy: { createdAt: "desc" },
-  });
-
   const effectiveRules: ConfirmedAuthorPreferenceRule[] = [];
   const suppressedByExceptionRuleIds: string[] = [];
+  const candidateCharacterIds = new Set<string>([
+    ...(query.characterId ? [query.characterId] : []),
+    ...(Array.isArray(query.characterIds) ? query.characterIds.filter(Boolean) : []),
+  ]);
 
   for (const row of rows) {
+    if (row.category && row.category !== AUTHOR_PREFERENCE_DECISION_CATEGORY) continue;
     const parsed = parseRule(row.id, row.content);
     if (!parsed || !parsed.active) continue;
 
@@ -285,19 +302,19 @@ export async function resolveEffectiveAuthorPreferences(query: {
       }
     }
 
-    // Scope eligibility checks
-    if (parsed.scope === "once" && parsed.chapterOrder != null && query.chapterOrder != null && parsed.chapterOrder !== query.chapterOrder) {
+    // Scope eligibility checks: local scopes (`once` / `character` / `scene`) require an explicit target match.
+    if (parsed.scope === "once" && (parsed.chapterOrder == null || query.chapterOrder == null || parsed.chapterOrder !== query.chapterOrder)) {
       continue;
     }
-    if (parsed.scope === "character" && parsed.characterId && parsed.characterId !== query.characterId) {
+    if (parsed.scope === "character" && (!parsed.characterId || !candidateCharacterIds.has(parsed.characterId))) {
       continue;
     }
-    if (parsed.scope === "scene" && parsed.sceneTag && parsed.sceneTag !== query.sceneTag) {
+    if (parsed.scope === "scene" && (!parsed.sceneTag || parsed.sceneTag !== query.sceneTag)) {
       continue;
     }
 
     // Local exception suppression check
-    if (matchesException(parsed, query)) {
+    if (matchesException(parsed, query, candidateCharacterIds)) {
       suppressedByExceptionRuleIds.push(parsed.id);
       continue;
     }
@@ -318,6 +335,28 @@ export async function resolveEffectiveAuthorPreferences(query: {
     suppressedByExceptionRuleIds,
     suppressedByHardConstraintNote: "所有作者偏好均服从已发生事实、作者绝对禁区与已锁定角色设定，不得悄悄突破硬约束。",
   };
+}
+
+/**
+ * Resolves the hierarchical effective author preference stack for a writing/revision task:
+ * once/scene/character local choices > book preference > opted-in author_long_term.
+ *
+ * - Cross-book long-term preferences are strictly OFF unless `crossBookOptIn === true`
+ *   AND the rule itself was explicitly authorized with `crossBookAllowed === true`.
+ * - Exported/shared long-term rules strip private manuscript excerpts from other novels!
+ */
+export async function resolveEffectiveAuthorPreferences(
+  query: EffectiveAuthorPreferenceQuery,
+): Promise<ResolvedAuthorPreferenceStack> {
+  const crossBookOptIn = query.crossBookOptIn === true;
+  const rows = await prisma.creativeDecision.findMany({
+    where: crossBookOptIn
+      ? { category: AUTHOR_PREFERENCE_DECISION_CATEGORY }
+      : { novelId: query.novelId, category: AUTHOR_PREFERENCE_DECISION_CATEGORY },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return resolveEffectiveAuthorPreferencesFromRows(rows, query);
 }
 
 /**

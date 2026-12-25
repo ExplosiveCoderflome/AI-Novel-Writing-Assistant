@@ -213,7 +213,7 @@ export async function mergeStoryBranchSceneToChapter(input: {
   const route = input.session.routes.find((r) => r.branchId === input.branchId)!;
   const targetChapter = await prisma.chapter.findFirst({
     where: { id: input.targetChapterId, novelId: expectedNovelId },
-    select: { id: true, order: true, title: true, content: true, authorProvenance: true },
+    select: { id: true, order: true, title: true, content: true, authorProvenance: true, humanEditedAt: true },
   });
   if (!targetChapter) {
     return { merged: false, reason: "目标章节不存在", prerequisiteWarnings: preview.prerequisiteWarnings };
@@ -237,6 +237,7 @@ export async function mergeStoryBranchSceneToChapter(input: {
         title: targetChapter.title,
         content: previousContent,
         authorProvenance: targetChapter.authorProvenance,
+        humanEditedAt: targetChapter.humanEditedAt ? targetChapter.humanEditedAt.toISOString() : null,
       }],
     },
     triggerType: "story_branch_merge",

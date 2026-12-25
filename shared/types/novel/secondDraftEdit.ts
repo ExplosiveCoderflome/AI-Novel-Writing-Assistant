@@ -10,6 +10,16 @@ export const SECOND_DRAFT_PASS_TYPES = [
 
 export type SecondDraftPassType = typeof SECOND_DRAFT_PASS_TYPES[number];
 
+export const SECOND_DRAFT_PROPOSAL_STATUSES = [
+  "pending",
+  "accepted",
+  "rejected",
+  "skipped",
+  "stale",
+] as const;
+
+export type SecondDraftProposalStatus = typeof SECOND_DRAFT_PROPOSAL_STATUSES[number];
+
 export const secondDraftProposalModelSchema = z.object({
   pass: z.enum(SECOND_DRAFT_PASS_TYPES),
   priority: z.enum(["p0", "p1", "p2"]),
@@ -44,7 +54,7 @@ export interface SecondDraftProposalItem {
   reason: string;
   impactWarning?: string | null;
   dependsOnChapterOrders: number[];
-  status: "pending" | "accepted" | "rejected" | "skipped" | "stale";
+  status: SecondDraftProposalStatus;
 }
 
 export interface SecondDraftPlan {

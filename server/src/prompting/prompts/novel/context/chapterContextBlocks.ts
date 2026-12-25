@@ -267,6 +267,7 @@ export function buildChapterWriterContextBlocks(
   const includeRecentChapters = !isIncremental && (writeContext.recentChapterSummaries.length > 0
     || Boolean(writeContext.previousChapterContent?.trim()));
   const includeStyleContract = mode !== "incremental" && Boolean(writeContext.styleContract);
+  const includeAuthorPreferences = (mode === "full" || mode === "repair") && (writeContext.authorPreferences?.length ?? 0) > 0;
   const includeContinuationConstraints = mode === "full" && writeContext.continuationConstraints.length > 0;
   const wordRange = resolveTargetWordRange(writeContext.chapterMission.targetWordCount);
   const blocks: Array<PromptContextBlock | null> = [
@@ -579,6 +580,20 @@ export function buildChapterWriterContextBlocks(
         required: true,
         allowSummary: false,
         content: buildWriterStyleContractText(writeContext.styleContract, writeContext.bookContract?.narrativePov),
+      })
+      : null,
+    includeAuthorPreferences
+      ? createContextBlock({
+        id: "author_preferences",
+        reuseScope: "request",
+        group: "author_preferences",
+        priority: 85,
+        required: false,
+        allowSummary: false,
+        content: [
+          "已确认作者偏好（所有偏好均服从已发生事实、作者绝对禁区与人物硬事实，在此前提下优先遵守）：",
+          ...(writeContext.authorPreferences ?? []).map((item) => `- ${item}`),
+        ].join("\n"),
       })
       : null,
     includeContinuationConstraints

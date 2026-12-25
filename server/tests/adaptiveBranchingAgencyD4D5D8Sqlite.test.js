@@ -226,6 +226,22 @@ test("D5 Isolated Story Branching: zero mainline writes while draft, cross-branc
     assert.equal(c51AfterMerge.authorProvenance, "human_edited", "author-confirmed branch merge must mark chapter as human_edited");
     assert.ok(c51AfterMerge.humanEditedAt, "author-confirmed branch merge must stamp humanEditedAt");
 
+    // Restoring the pre-merge NovelSnapshot must restore content, prior authorProvenance, AND humanEditedAt!
+    const { executeGuardedSnapshotRestore } = require("../dist/services/novel/snapshot/novelSnapshotRestoreService.js");
+    await executeGuardedSnapshotRestore({
+      novelId,
+      snapshotId: merged.snapshotId,
+      options: { restoreVolumePlan: false },
+      createBackupSnapshot: async (_nid, label) => prisma.novelSnapshot.create({
+        data: { novelId, triggerType: "manual", label, snapshotData: JSON.stringify({ chapters: [] }) },
+      }),
+      loadNovelById: async () => prisma.novel.findUnique({ where: { id: novelId } }),
+    });
+    const c51AfterRestore = await prisma.chapter.findUnique({ where: { id: c51.id } });
+    assert.equal(c51AfterRestore.content, "原始第51章草稿。");
+    assert.equal(c51AfterRestore.authorProvenance, "ai_generated", "snapshot restore must roll back human_edited provenance from branch merge");
+    assert.equal(c51AfterRestore.humanEditedAt, null, "snapshot restore must roll back humanEditedAt from branch merge");
+
     // Stale baseline check: mutating Ch 50 blocks subsequent merge of old session!
     await prisma.chapter.update({ where: { id: c50.id }, data: { content: "作者改写了第50章渡口结局。" } });
     const staleMerge = await mergeStoryBranchSceneToChapter({
