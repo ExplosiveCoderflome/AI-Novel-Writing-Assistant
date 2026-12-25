@@ -37,9 +37,10 @@ import type {
 
 export const MIN_BOOK_ANALYSIS_SECTION_MARKDOWN_CHARS = 120;
 export const MIN_BOOK_ANALYSIS_SHORT_NOTES_MARKDOWN_CHARS = 20;
-const MIN_BOOK_ANALYSIS_OPTIMIZED_DRAFT_CHARS = 20;
+const MIN_BOOK_ANALYSIS_MEANINGFUL_TEXT_CHARS = 4;
 const ALLOWED_IMPORTANCE_VALUES = new Set(["high", "medium", "low"]);
 const PLACEHOLDER_SUMMARIES = new Set(["无", "暂无", "n/a", "null", "none"]);
+const CHAPTER_SNAPSHOT_HEADING_REGEX = /^第\s*\d+\s*章(?:\s.*)?$/;
 
 const SOURCE_NOTE_CONTENT_KEYS = [
   "plotPoints",
@@ -95,6 +96,78 @@ function hasAnyNonEmptyObjectField(obj: Record<string, unknown> | null | undefin
     return false;
   }
   return Object.values(obj).some(hasNonEmptyValue);
+}
+
+function hasSubstantiveAppearanceSnapshots(snapshotsText: string): boolean {
+  const trimmed = snapshotsText.trim();
+  if (!trimmed || trimmed === "暂无章节快照。") {
+    return false;
+  }
+  const lines = trimmed.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (!line || CHAPTER_SNAPSHOT_HEADING_REGEX.test(line)) {
+      continue;
+    }
+    const summaryMatch = line.match(/^摘要[：:](.*)$/);
+    if (summaryMatch) {
+      const value = summaryMatch[1].trim();
+      if (value && !PLACEHOLDER_SUMMARIES.has(value.toLowerCase())) {
+        return true;
+      }
+      continue;
+    }
+    const structureMatch = line.match(/^结构[：:](.*)$/);
+    if (structureMatch) {
+      const raw = structureMatch[1].trim();
+      if (!raw || PLACEHOLDER_SUMMARIES.has(raw.toLowerCase())) {
+        continue;
+      }
+      let parsedOk = false;
+      let parsedValue: unknown;
+      try {
+        parsedValue = JSON.parse(raw);
+        parsedOk = true;
+      } catch {
+        if (raw.startsWith("{") || raw.startsWith("[")) {
+          let combined = raw;
+          let j = i + 1;
+          while (j < lines.length) {
+            const nextLine = lines[j].trim();
+            if (
+              !nextLine
+              || CHAPTER_SNAPSHOT_HEADING_REGEX.test(nextLine)
+              || /^摘要[：:]/.test(nextLine)
+              || /^结构[：:]/.test(nextLine)
+            ) {
+              break;
+            }
+            combined += `\n${nextLine}`;
+            i = j;
+            j += 1;
+            try {
+              parsedValue = JSON.parse(combined);
+              parsedOk = true;
+              break;
+            } catch {
+              // Keep collecting multi-line JSON block.
+            }
+          }
+        }
+      }
+      if (parsedOk) {
+        if (hasNonEmptyValue(parsedValue)) {
+          return true;
+        }
+        continue;
+      }
+      return true;
+    }
+    if (!PLACEHOLDER_SUMMARIES.has(line.toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function extractSourceLabelsFromNotesText(notesText: string): string[] {
@@ -208,12 +281,16 @@ export function validateBookAnalysisSectionGenerate(
   const promptId = "bookAnalysis.section.generate";
   const promptVersion = "v1";
   const markdown = typeof output.markdown === "string" ? output.markdown.trim() : "";
-  if (!markdown) {
+  if (
+    !markdown
+    || markdown.length < MIN_BOOK_ANALYSIS_MEANINGFUL_TEXT_CHARS
+    || PLACEHOLDER_SUMMARIES.has(markdown.toLowerCase())
+  ) {
     return enforceOrWarnBookAnalysisValidation({
       promptId,
       promptVersion,
       output,
-      reason: `拆书正文 markdown 不能为空，请输出完整的《${input.sectionTitle}》分析稿。`,
+      reason: `拆书正文 markdown 不能为空、占位符或过短（当前 ${markdown.length} 字，至少需要 ${MIN_BOOK_ANALYSIS_MEANINGFUL_TEXT_CHARS} 字），请输出完整的《${input.sectionTitle}》分析稿。`,
     });
   }
 
@@ -221,11 +298,10 @@ export function validateBookAnalysisSectionGenerate(
     ? MIN_BOOK_ANALYSIS_SECTION_MARKDOWN_CHARS
     : MIN_BOOK_ANALYSIS_SHORT_NOTES_MARKDOWN_CHARS;
   if (markdown.length < minLength) {
-    return enforceOrWarnBookAnalysisValidation({
+    warnBookAnalysisSoftIssue({
       promptId,
       promptVersion,
-      output,
-      reason: `拆书正文 markdown 过短（当前 ${markdown.length} 字，至少需要 ${minLength} 字），请基于 notes 输出具体完整的《${input.sectionTitle}》分析稿。`,
+      reason: `拆书正文 markdown 偏短（当前 ${markdown.length} 字，建议至少 ${minLength} 字）；若因材料不足属合理输出可忽略。`,
     });
   }
 
@@ -247,11 +323,10 @@ export function validateBookAnalysisSectionGenerate(
   if (specs.length > 0) {
     const hasAnyDeclaredField = specs.some((spec) => hasNonEmptyValue(structuredData[spec.key]));
     if (!hasAnyDeclaredField) {
-      return enforceOrWarnBookAnalysisValidation({
+      warnBookAnalysisSoftIssue({
         promptId,
         promptVersion,
-        output,
-        reason: `structuredData 约定字段不能全部为空，请至少填写部分关键字段：${formatListPreview(specs.map((spec) => spec.key))}。`,
+        reason: `structuredData 约定字段全部为空：${formatListPreview(specs.map((spec) => spec.key))}；若因依据不足属合理输出可忽略。`,
       });
     }
   }
@@ -271,26 +346,25 @@ export function validateBookAnalysisSectionGenerate(
   const allowedLabels = extractSourceLabelsFromNotesText(input.notesText);
   if (allowedLabels.length > 0) {
     if (evidence.length === 0) {
-      return enforceOrWarnBookAnalysisValidation({
+      warnBookAnalysisSoftIssue({
         promptId,
         promptVersion,
-        output,
-        reason: "evidence 不能为空，请从可用 notes 中提供至少 1 条支撑结论的证据摘录。",
+        reason: "evidence 为空；若因可用 notes 依据不足属合理输出可忽略。",
       });
-    }
-    const allowedSet = new Set(allowedLabels);
-    const invalidLabels = Array.from(new Set(
-      evidence
-        .map((item) => (typeof item.sourceLabel === "string" ? normalizeWhitespace(item.sourceLabel) : ""))
-        .filter((label) => label.length > 0 && !allowedSet.has(label)),
-    ));
-    if (invalidLabels.length > 0) {
-      return enforceOrWarnBookAnalysisValidation({
-        promptId,
-        promptVersion,
-        output,
-        reason: `evidence 中存在无效的 sourceLabel（${formatListPreview(invalidLabels)}）。允许的 sourceLabel 为：${formatListPreview(allowedLabels)}。`,
-      });
+    } else {
+      const allowedSet = new Set(allowedLabels);
+      const invalidLabels = Array.from(new Set(
+        evidence
+          .map((item) => (typeof item.sourceLabel === "string" ? normalizeWhitespace(item.sourceLabel) : ""))
+          .filter((label) => label.length > 0 && !allowedSet.has(label)),
+      ));
+      if (invalidLabels.length > 0) {
+        warnBookAnalysisSoftIssue({
+          promptId,
+          promptVersion,
+          reason: `evidence 中存在未精确匹配 notes 标题的 sourceLabel（${formatListPreview(invalidLabels)}）。参考标题：${formatListPreview(allowedLabels)}。`,
+        });
+      }
     }
   }
 
@@ -319,12 +393,12 @@ export function validateBookAnalysisSectionOptimize(
   input: BookAnalysisOptimizeDraftPromptInput,
 ): z.infer<typeof bookAnalysisOptimizeDraftOutputSchema> {
   const draft = typeof output.optimizedDraft === "string" ? output.optimizedDraft.trim() : "";
-  if (!draft || draft.length < MIN_BOOK_ANALYSIS_OPTIMIZED_DRAFT_CHARS) {
+  if (!draft || PLACEHOLDER_SUMMARIES.has(draft.toLowerCase())) {
     return enforceOrWarnBookAnalysisValidation({
       promptId: "bookAnalysis.section.optimize",
       promptVersion: "v1",
       output,
-      reason: `optimizedDraft 不能为空且应为可用的《${input.sectionTitle}》Markdown 正文（至少 ${MIN_BOOK_ANALYSIS_OPTIMIZED_DRAFT_CHARS} 字）。`,
+      reason: `optimizedDraft 不能为空或无效占位符，应为可用的《${input.sectionTitle}》Markdown 正文。`,
     });
   }
   return output;
@@ -338,7 +412,9 @@ export function validateBookAnalysisChapterSplit(
   if (chapters.length === 0) {
     return output;
   }
-  const maxOffset = Math.max(input.content.length, input.content.replace(/\r\n?/g, "\n").length);
+  const normalized = input.content.replace(/\r\n?/g, "\n");
+  const maxOffset = normalized.length;
+  let previousEnd = 0;
   for (let i = 0; i < chapters.length; i += 1) {
     const ch = chapters[i];
     if (!ch.title?.trim()) {
@@ -349,7 +425,13 @@ export function validateBookAnalysisChapterSplit(
         reason: `第 ${i + 1} 个切分章节缺少非空 title。`,
       });
     }
-    if (ch.startOffset < 0 || ch.endOffset <= ch.startOffset || ch.endOffset > maxOffset) {
+    if (
+      !Number.isInteger(ch.startOffset)
+      || !Number.isInteger(ch.endOffset)
+      || ch.startOffset < 0
+      || ch.endOffset <= ch.startOffset
+      || ch.endOffset > maxOffset
+    ) {
       return enforceOrWarnBookAnalysisValidation({
         promptId: "bookAnalysis.chapter.split",
         promptVersion: "v1",
@@ -357,14 +439,33 @@ export function validateBookAnalysisChapterSplit(
         reason: `第 ${i + 1} 个切分章节「${ch.title}」的偏移区间 [${ch.startOffset}, ${ch.endOffset}) 非法，合法范围为 0 <= startOffset < endOffset <= ${maxOffset}。`,
       });
     }
-    if (i > 0 && ch.startOffset < chapters[i - 1].endOffset) {
+    if (i > 0 && ch.startOffset < previousEnd) {
       return enforceOrWarnBookAnalysisValidation({
         promptId: "bookAnalysis.chapter.split",
         promptVersion: "v1",
         output,
-        reason: `第 ${i + 1} 个切分章节「${ch.title}」与上一章重叠（startOffset=${ch.startOffset} < 上一章 endOffset=${chapters[i - 1].endOffset}）。`,
+        reason: `第 ${i + 1} 个切分章节「${ch.title}」与上一章重叠（startOffset=${ch.startOffset} < 上一章 endOffset=${previousEnd}）。`,
       });
     }
+    if (normalized.slice(previousEnd, ch.startOffset).trim().length > 0) {
+      return enforceOrWarnBookAnalysisValidation({
+        promptId: "bookAnalysis.chapter.split",
+        promptVersion: "v1",
+        output,
+        reason: i === 0
+          ? `开头存在未覆盖的非空白内容（偏移 [0, ${ch.startOffset})），请从原文开头完整覆盖到结尾。`
+          : `第 ${i} 章与第 ${i + 1} 章「${ch.title}」之间存在未覆盖的非空白内容（偏移 [${previousEnd}, ${ch.startOffset})），请确保章节连续覆盖所有非空白正文。`,
+      });
+    }
+    previousEnd = ch.endOffset;
+  }
+  if (normalized.slice(previousEnd).trim().length > 0) {
+    return enforceOrWarnBookAnalysisValidation({
+      promptId: "bookAnalysis.chapter.split",
+      promptVersion: "v1",
+      output,
+      reason: `末章「${chapters[chapters.length - 1].title}」之后存在未覆盖的非空白内容（偏移 [${previousEnd}, ${maxOffset})），请确保末章 endOffset 覆盖到原文结尾。`,
+    });
   }
   return output;
 }
@@ -451,11 +552,10 @@ export function validateBookAnalysisCharacterIdentify(
     }
   }
   if (duplicates.length > 0) {
-    return enforceOrWarnBookAnalysisValidation({
+    warnBookAnalysisSoftIssue({
       promptId,
       promptVersion,
-      output,
-      reason: `角色候选存在重复姓名：${formatListPreview(Array.from(new Set(duplicates)))}。`,
+      reason: `角色候选存在重复姓名（下游已按规范化名称去重）：${formatListPreview(Array.from(new Set(duplicates)))}。`,
     });
   }
   return output;
@@ -546,10 +646,9 @@ export function validateBookAnalysisCharacterGenerate(
     }
   }
   if (duplicates.length > 0) {
-    return enforceOrWarnBookAnalysisValidation({
+    warnBookAnalysisSoftIssue({
       promptId,
       promptVersion,
-      output,
       reason: `characters 存在重复姓名：${formatListPreview(Array.from(new Set(duplicates)))}。`,
     });
   }
@@ -593,11 +692,10 @@ export function validateBookAnalysisCharacterAppearanceSnapshot(
     }
   }
   if (duplicateTerms.length > 0) {
-    return enforceOrWarnBookAnalysisValidation({
+    warnBookAnalysisSoftIssue({
       promptId,
       promptVersion,
-      output,
-      reason: `candidateTerms 存在重复词条：${formatListPreview(Array.from(new Set(duplicateTerms)))}。`,
+      reason: `candidateTerms 存在重复词条（下游已去重）：${formatListPreview(Array.from(new Set(duplicateTerms)))}。`,
     });
   }
   return output;
@@ -608,13 +706,13 @@ export function validateBookAnalysisCharacterAppearanceConsolidate(
   input: BookAnalysisCharacterAppearanceConsolidatePromptInput,
 ): z.infer<typeof bookAnalysisCharacterAppearanceConsolidateOutputSchema> {
   const snapshotsText = input.snapshotsText?.trim() ?? "";
-  if (snapshotsText && snapshotsText !== "暂无章节快照。") {
+  if (hasSubstantiveAppearanceSnapshots(snapshotsText)) {
     if (!hasAnyNonEmptyObjectField(output.consolidatedAppearance) && !hasAnyNonEmptyObjectField(output.variantPolicy)) {
       return enforceOrWarnBookAnalysisValidation({
         promptId: "bookAnalysis.character.appearance.consolidate",
         promptVersion: "v1",
         output,
-        reason: "已有章节形象快照时，consolidatedAppearance 与 variantPolicy 不能全部为空。",
+        reason: "已有包含有效形象信息的章节快照时，consolidatedAppearance 与 variantPolicy 不能全部为空。",
       });
     }
   }
