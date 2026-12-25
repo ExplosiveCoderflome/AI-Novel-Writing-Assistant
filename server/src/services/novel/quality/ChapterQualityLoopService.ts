@@ -23,6 +23,13 @@ interface RecordChapterQualityLoopInput {
   replanRecommendation?: ReplanRecommendation | null;
   source: "manual_review" | "pipeline_review" | "repair_recheck";
   terminalAction?: "defer_and_continue" | null;
+  /**
+   * Whether a `continue` assessment or `defer_and_continue` terminal action may
+   * promote the chapter to `chapterStatus: "completed"` + `generationState: "approved"`.
+   * Defaults to `true` for existing callers; set to `false` when an upstream
+   * acceptance gate rejected the chapter so persistence stays atomically non-completed.
+   */
+  allowChapterCompletion?: boolean;
   taskId?: string | null;
   runId?: string | null;
   /** 阶段0 归因数据：仅在 terminalAction=defer_and_continue 时有意义 */
@@ -126,9 +133,12 @@ export function buildChapterQualityLoopChapterUpdate(
   terminalAction?: RecordChapterQualityLoopInput["terminalAction"],
   qualityDebtAttribution?: RecordChapterQualityLoopInput["qualityDebtAttribution"],
   repairSelection?: RecordChapterQualityLoopInput["repairSelection"],
+  options?: { allowChapterCompletion?: boolean },
 ): Prisma.ChapterUpdateInput {
   const nextRepairHistory = appendRepairHistory(chapter.repairHistory, assessment, terminalAction);
-  const shouldContinueChapter = assessment.recommendedAction === "continue" || terminalAction === "defer_and_continue";
+  const allowChapterCompletion = options?.allowChapterCompletion ?? true;
+  const shouldContinueChapter = allowChapterCompletion
+    && (assessment.recommendedAction === "continue" || terminalAction === "defer_and_continue");
   const continuableChapterState = shouldContinueChapter
     ? resolveContinuableChapterState(chapter)
     : {};
@@ -184,6 +194,7 @@ export class ChapterQualityLoopService {
         terminalAction,
         input.qualityDebtAttribution,
         input.repairSelection,
+        { allowChapterCompletion: input.allowChapterCompletion },
       ),
     });
     await directorAutomationLedgerEventService.recordQualityLoopAssessment({

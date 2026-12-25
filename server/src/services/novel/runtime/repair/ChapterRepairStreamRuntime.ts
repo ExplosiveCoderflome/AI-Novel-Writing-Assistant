@@ -269,11 +269,12 @@ export class ChapterRepairStreamRuntime {
       && replanRecommendation.action === "stop_for_replan"
       && replanRecommendation.scope === "global_book",
     );
+    const canApproveChapter = pass && !isGlobalStopReplan;
     const recordQualityAssessment = this.deps.recordQualityAssessment
       ?? ((assessmentInput: Parameters<typeof chapterQualityLoopService.recordAssessment>[0]) => (
         chapterQualityLoopService.recordAssessment(assessmentInput)
       ));
-    const qualityAssessment = await recordQualityAssessment({
+    await recordQualityAssessment({
       novelId: input.novelId,
       chapterId: input.chapterId,
       chapterOrder: input.contextPackage.chapter.order,
@@ -282,18 +283,17 @@ export class ChapterRepairStreamRuntime {
       runtimePackage: finalized.runtimePackage,
       replanRecommendation,
       source: "repair_recheck",
-      terminalAction: pass && !isGlobalStopReplan ? "defer_and_continue" : null,
+      terminalAction: canApproveChapter ? "defer_and_continue" : null,
+      allowChapterCompletion: canApproveChapter,
     });
 
-    if (pass) {
+    if (canApproveChapter) {
       await this.deps.lifecycleService.markGenerationState(input.chapterId, "approved");
       if (input.options.auditIssueIds?.length) {
         const resolveAuditIssues = this.deps.resolveAuditIssues
           ?? ((novelId: string, issueIds: string[]) => auditService.resolveIssues(novelId, issueIds));
         await resolveAuditIssues(input.novelId, input.options.auditIssueIds).catch(() => null);
       }
-    } else if (qualityAssessment?.recommendedAction === "continue") {
-      await this.deps.lifecycleService.markGenerationState(input.chapterId, "reviewed");
     }
 
     input.helpers.writeFrame({
@@ -301,7 +301,7 @@ export class ChapterRepairStreamRuntime {
       runId,
       status: "succeeded",
       phase: "completed",
-      message: pass
+      message: canApproveChapter
         ? "章节修复已完成，本章已达到可继续推进状态。"
         : "修复稿已保存，但仍有问题待继续处理。",
     });
