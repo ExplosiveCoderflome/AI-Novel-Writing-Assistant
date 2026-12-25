@@ -1,6 +1,7 @@
 import { LLM_LIVE_SYSTEM_MESSAGES, type LlmLiveEvent, type LlmLiveSessionSnapshot } from "@ai-novel/shared/types/llmLive";
 
 const MAX_PREVIEW_CHARS = 16_000;
+const warnedUnknownEventTypes = new Set<string>();
 
 export function updateLlmLiveSession(
   current: LlmLiveSessionSnapshot | undefined,
@@ -87,13 +88,22 @@ export function updateLlmLiveSession(
       completedAt: event.at,
     };
   }
-  return {
-    ...current,
-    seq: event.seq,
-    phase: "failed",
-    phaseMessage: event.message,
+  if (event.type === "session_failed") {
+    return {
+      ...current,
+      seq: event.seq,
+      phase: "failed",
+      phaseMessage: event.message,
       phaseUiMessage: event.uiMessage,
-    updatedAt: event.at,
-    completedAt: event.at,
-  };
+      updatedAt: event.at,
+      completedAt: event.at,
+    };
+  }
+  // Events from a newer server are ignored so they cannot terminate the session.
+  const unknownType = String((event as { type?: unknown }).type);
+  if (import.meta.env?.DEV && !warnedUnknownEventTypes.has(unknownType)) {
+    warnedUnknownEventTypes.add(unknownType);
+    console.warn(`[llmLive] Ignoring unknown live event type: ${unknownType}`);
+  }
+  return current;
 }
