@@ -1,4 +1,4 @@
-import type { LLMProvider, ProviderAuthMode, ProviderRequestProtocol } from "../llm.js";
+import type { LLMProvider, ProviderAuthMode, ProviderRequestProtocol, ReasoningEffort } from "../llm.js";
 
 export type CapabilitySupportState = "supported" | "unsupported" | "unknown";
 
@@ -81,6 +81,49 @@ export interface RouteFallbackPolicy {
   cooldownMs: number;
   failureThreshold: number;
   candidates: RouteFallbackCandidate[];
+}
+
+export interface TargetHealthCooldownConfig {
+  /** Default false: in-process target health cooldown is strictly opt-in. */
+  enabled: boolean;
+  failureThreshold: number;
+  cooldownMs: number;
+}
+
+export type RouteFallbackStructuredFormat =
+  | "auto"
+  | "json_schema"
+  | "json_object"
+  | "tool_calling"
+  | "prompt_json";
+
+export interface RouteFallbackChainEntry {
+  provider: LLMProvider;
+  model: string;
+  temperature?: number | null;
+  maxTokens?: number | null;
+  requestProtocol?: ProviderRequestProtocol | "auto";
+  structuredResponseFormat?: RouteFallbackStructuredFormat;
+  reasoningEffort?: ReasoningEffort | null;
+}
+
+export interface RouteFallbackSettings {
+  /** Default false: task route fallback chains are strictly opt-in. */
+  enabled: boolean;
+  healthCooldown: TargetHealthCooldownConfig;
+  chains: Record<string, RouteFallbackChainEntry[]>;
+}
+
+export interface StructuredFallbackTaskOverride {
+  enabled: boolean;
+  provider?: LLMProvider;
+  model?: string;
+  temperature?: number;
+  maxTokens?: number | null;
+  retryCount?: number;
+  requestProtocol?: ProviderRequestProtocol | "auto";
+  structuredResponseFormat?: RouteFallbackStructuredFormat;
+  reasoningEffort?: ReasoningEffort | null;
 }
 
 export type ChapterPlanningDepth = "lightweight" | "standard" | "deep";

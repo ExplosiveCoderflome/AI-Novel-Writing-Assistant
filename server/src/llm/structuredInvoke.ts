@@ -44,6 +44,12 @@ import {
   type StructuredOutputStrategy,
 } from "./structuredOutput";
 import { getStructuredFallbackSettings } from "./structuredFallbackSettings";
+import { resolveStructuredFallbackPlan, type StructuredFallbackCandidate } from "./structuredFallbackPlan";
+import { classifyFallbackEligibility } from "./fallbackEligibility";
+import { targetHealthRegistry } from "./targetHealthRegistry";
+import { isLlmLiveFactoryObservationEnabled } from "../platform/llm/live/liveConfig";
+import { getActiveLlmLiveContext, runWithActiveLlmLiveSession, runWithLlmLiveAttemptKind } from "../platform/llm/live/liveContext";
+import type { LlmLiveSession } from "../platform/llm/live/LlmLiveBroker";
 import { extractLlmTokenUsage, mergeStreamTokenUsage, sumTokenUsage, type LlmTokenUsageSnapshot } from "./usageTracking";
 import { resolveDefaultStreamIdleTimeoutMs, runWithEnforcedTimeout } from "./invokeTimeout";
 import { beginLlmLiveSession } from "../platform/llm/live/llmLiveSession";
@@ -251,18 +257,28 @@ async function invokeStructuredAttempt<T>(input: {
   strategyIndex: number;
   fallbackAvailable: boolean;
   fallbackUsed: boolean;
+  routeDegraded?: boolean;
+  routeDegradedReason?: string | null;
+  primaryErrorSummary?: string | null;
+  reusableLiveSession?: LlmLiveSession;
 }): Promise<StructuredInvokeResult<T>> {
   const attemptTemperature = computeStructuredAttemptTemperature(input.target.temperature, input.strategyIndex);
   const resolved = await resolveLLMClientOptions(
     input.target.provider,
-    buildStructuredAttemptClientOptions({
-      target: input.target,
-      strategy: input.strategy,
-      temperature: attemptTemperature,
-      timeoutMs: input.baseInput.timeoutMs,
-      taskType: input.baseInput.taskType,
-      promptMeta: input.baseInput.promptMeta,
-    }),
+    {
+      ...buildStructuredAttemptClientOptions({
+        target: input.target,
+        strategy: input.strategy,
+        temperature: attemptTemperature,
+        timeoutMs: input.baseInput.timeoutMs,
+        taskType: input.baseInput.taskType,
+        promptMeta: input.baseInput.promptMeta,
+      }),
+      ...(input.routeDegraded ? { routeDegraded: true } : {}),
+      ...(input.routeDegradedReason !== undefined ? { routeDegradedReason: input.routeDegradedReason } : {}),
+      ...(input.primaryErrorSummary !== undefined ? { primaryErrorSummary: input.primaryErrorSummary } : {}),
+      ...(input.fallbackUsed ? { fallbackUsed: true } : {}),
+    },
   );
   const llm = createLLMFromResolvedOptions(resolved);
   const invokeOptions = buildStructuredCallOptions({
@@ -290,15 +306,26 @@ async function invokeStructuredAttempt<T>(input: {
     reasoningForcedOff: resolved.reasoningForcedOff,
   });
   const startedAt = Date.now();
-  const liveSession = beginLlmLiveSession({
+  const promptText = formatLivePrompt(messages);
+  const factoryObserveActive = isLlmLiveFactoryObservationEnabled() ? getActiveLlmLiveContext() : undefined;
+  const ownsLiveSession = !factoryObserveActive;
+  const liveSession = factoryObserveActive?.session ?? input.reusableLiveSession ?? beginLlmLiveSession({
     label: input.baseInput.label,
     mode: "structured",
     promptMeta: input.baseInput.promptMeta,
     provider: resolved.provider,
     model: resolved.model,
-    promptText: formatLivePrompt(messages),
+    promptText,
     reasoningEnabled: resolved.reasoningEnabled,
   });
+  if (factoryObserveActive || input.reusableLiveSession) {
+    liveSession.bindTarget({
+      provider: resolved.provider,
+      model: resolved.model,
+      reasoningEnabled: resolved.reasoningEnabled,
+      promptText,
+    });
+  }
   const evidence = emptyResponseEvidence(resolved.maxTokens, resolved.budgetTrace);
   let diagnosticId: string | null = null;
   let streamTokenUsage: LlmTokenUsageSnapshot | null = null;
@@ -374,7 +401,7 @@ async function invokeStructuredAttempt<T>(input: {
     });
     liveSession.phase("validating", "正在检查生成结果", LLM_LIVE_SYSTEM_MESSAGES.checking);
     let repairStarted = false;
-    const parsed = await liveSession.observe(() => parseStructuredLlmRawContentDetailed({
+    const parsed = await liveSession.observe(() => runWithLlmLiveAttemptKind("repair", () => parseStructuredLlmRawContentDetailed({
       rawContent,
       responseEvidence: evidence,
       diagnosticContext: input.baseInput.diagnosticContext,
@@ -411,21 +438,32 @@ async function invokeStructuredAttempt<T>(input: {
       fallbackAvailable: input.fallbackAvailable,
       fallbackUsed: input.fallbackUsed,
       reasoningForcedOff: resolved.reasoningForcedOff,
-    }));
-    liveSession.usage(parsed.tokenUsage ? {
-      ...parsed.tokenUsage,
-      reasoningTokens: parsed.tokenUsage.reasoningTokens ?? null,
-    } : null);
+    })));
+    if (ownsLiveSession) {
+      liveSession.usage(parsed.tokenUsage ? {
+        ...parsed.tokenUsage,
+        reasoningTokens: parsed.tokenUsage.reasoningTokens ?? null,
+      } : null);
+    }
     evidence.durationMs = Date.now() - startedAt;
     evidence.failureReason = null;
     parsed.diagnostics.response = evidence;
     parsed.diagnostics.target = { provider: resolved.provider, model: resolved.model };
     parsed.diagnostics.attemptId = diagnosticId;
+    if (input.routeDegraded) {
+      parsed.diagnostics.routeDegraded = true;
+      parsed.diagnostics.routeDegradedReason = input.routeDegradedReason ?? null;
+      parsed.diagnostics.primaryErrorSummary = input.primaryErrorSummary ?? null;
+    }
     await finishStructuredDiagnostic(diagnosticId, "succeeded", evidence);
-    liveSession.complete();
+    if (ownsLiveSession) {
+      liveSession.complete();
+    }
     return parsed;
   } catch (error) {
-    liveSession.fail(error);
+    if (ownsLiveSession) {
+      liveSession.fail(error);
+    }
     // A budget refusal raised inside beforeRequest proves no provider dispatch
     // happened. It must reach the production kernel typed so the run pauses with
     // the budget grant flow instead of an "unknown claims" pause; classifying it
@@ -498,6 +536,10 @@ async function tryStructuredStrategies<T>(input: {
   target: StructuredAttemptTarget;
   fallbackAvailable: boolean;
   fallbackUsed: boolean;
+  routeDegraded?: boolean;
+  routeDegradedReason?: string | null;
+  primaryErrorSummary?: string | null;
+  reusableLiveSession?: LlmLiveSession;
 }): Promise<StructuredInvokeResult<T>> {
   input.target.profile = resolveStructuredOutputProfile({ ...input.target, executionMode: "structured" });
   const preferredSequence = resolveStructuredTargetStrategyOrder({
@@ -514,15 +556,22 @@ async function tryStructuredStrategies<T>(input: {
     && (!input.fallbackAvailable || input.fallbackUsed)); index += 1) {
     const strategy = preferredSequence[index] ?? preferredSequence.at(-1)!;
     const remainingBefore = budget?.remaining();
+    const runAttempt = () => observeInvocationParse(() => invokeStructuredAttempt({
+      baseInput: input.baseInput,
+      target: input.target,
+      strategy,
+      strategyIndex: index,
+      fallbackAvailable: input.fallbackAvailable,
+      fallbackUsed: input.fallbackUsed,
+      routeDegraded: input.routeDegraded,
+      routeDegradedReason: input.routeDegradedReason,
+      primaryErrorSummary: input.primaryErrorSummary,
+      reusableLiveSession: index === 0 ? input.reusableLiveSession : undefined,
+    }), value => value.data);
     try {
-      const result = await observeInvocationParse(() => invokeStructuredAttempt({
-        baseInput: input.baseInput,
-        target: input.target,
-        strategy,
-        strategyIndex: index,
-        fallbackAvailable: input.fallbackAvailable,
-        fallbackUsed: input.fallbackUsed,
-      }), value => value.data);
+      const result = index > 0 && !input.fallbackUsed
+        ? await runWithLlmLiveAttemptKind("retry", runAttempt)
+        : await runAttempt();
       return {
         ...result,
         tokenUsage: sumTokenUsage(accumulatedTokenUsage, result.tokenUsage),
@@ -598,17 +647,30 @@ async function tryStructuredStrategiesWithTransportRetries<T>(input: {
   target: StructuredAttemptTarget;
   fallbackAvailable: boolean;
   fallbackUsed: boolean;
+  routeDegraded?: boolean;
+  routeDegradedReason?: string | null;
+  primaryErrorSummary?: string | null;
   retryCount: number;
 }): Promise<StructuredInvokeResult<T>> {
   let retryAttempt = 0;
+  let reusableLiveSession: LlmLiveSession | undefined;
   while (true) {
     try {
-      return await tryStructuredStrategies({
+      const currentReusable = reusableLiveSession;
+      reusableLiveSession = undefined;
+      const runStrategies = () => tryStructuredStrategies({
         baseInput: input.baseInput,
         target: input.target,
         fallbackAvailable: input.fallbackAvailable,
         fallbackUsed: input.fallbackUsed,
+        routeDegraded: input.routeDegraded,
+        routeDegradedReason: input.routeDegradedReason,
+        primaryErrorSummary: input.primaryErrorSummary,
+        reusableLiveSession: currentReusable,
       });
+      return retryAttempt > 0 && !input.fallbackUsed
+        ? await runWithLlmLiveAttemptKind("retry", runStrategies)
+        : await runStrategies();
     } catch (error) {
       const structuredError = error instanceof StructuredOutputError ? error : null;
       if (
@@ -641,7 +703,9 @@ async function tryStructuredStrategiesWithTransportRetries<T>(input: {
         delayMs,
         reason: retryReason,
       });
-      const retryLiveSession = beginLlmLiveSession({
+      const activeFactorySession = isLlmLiveFactoryObservationEnabled() ? getActiveLlmLiveContext()?.session : undefined;
+      const ownsRetrySession = !activeFactorySession;
+      const retryLiveSession = activeFactorySession ?? beginLlmLiveSession({
         label: input.baseInput.label,
         mode: "structured",
         promptMeta: input.baseInput.promptMeta,
@@ -651,7 +715,7 @@ async function tryStructuredStrategiesWithTransportRetries<T>(input: {
       });
       const waitSeconds = Math.max(1, Math.ceil(delayMs / 1000));
       retryLiveSession.phase(
-        "requesting",
+        "waiting_retry",
         `请求超时或连接异常，${waitSeconds} 秒后自动重试（第 ${retryAttempt + 1}/${input.retryCount + 1} 次）`,
         createLlmLiveRetryMessage({
           seconds: waitSeconds,
@@ -661,9 +725,14 @@ async function tryStructuredStrategiesWithTransportRetries<T>(input: {
       );
       try {
         await waitForTransportRetry(input.baseInput.signal, retryAttempt, structuredError.diagnostics.response?.retryAfterMs);
-        retryLiveSession.complete();
+        // #629: Never close a waiting placeholder with "completed"; hand it to the next retry attempt so it stays active until real output or failure.
+        if (ownsRetrySession) {
+          reusableLiveSession = retryLiveSession;
+        }
       } catch (waitError) {
-        retryLiveSession.fail(waitError);
+        if (ownsRetrySession) {
+          retryLiveSession.fail(waitError);
+        }
         throw waitError;
       }
     }
@@ -697,7 +766,106 @@ function isTerminalFallbackError(error: unknown, signal?: AbortSignal): boolean 
 }
 
 export function invokeStructuredLlmDetailed<T>(input: StructuredInvokeInput<T>): Promise<StructuredInvokeResult<T>> {
-  return runWithInvocationChain(() => invokeStructuredLlmInChain(input));
+  return runWithInvocationChain(() => {
+    if (isLlmLiveFactoryObservationEnabled() && !getActiveLlmLiveContext()) {
+      let promptText: string | null = null;
+      try {
+        promptText = formatLivePrompt(buildInvokeMessages(input));
+      } catch {
+        promptText = null;
+      }
+      const logicalSession = beginLlmLiveSession({
+        label: input.label,
+        mode: "structured",
+        promptMeta: input.promptMeta,
+        provider: input.provider ?? null,
+        model: input.model ?? null,
+        promptText,
+        reasoningEnabled: input.reasoningEnabled,
+      });
+      return runWithActiveLlmLiveSession(
+        logicalSession,
+        async () => {
+          try {
+            const result = await invokeStructuredLlmInChain(input);
+            logicalSession.complete();
+            return result;
+          } catch (error) {
+            logicalSession.fail(error);
+            throw error;
+          }
+        },
+        { attemptKind: "main" },
+      );
+    }
+    return invokeStructuredLlmInChain(input);
+  });
+}
+
+async function runStructuredFallbackCandidate<T>(input: {
+  baseInput: StructuredInvokeInput<T>;
+  candidate: StructuredFallbackCandidate;
+  primaryTarget: StructuredAttemptTarget;
+  primaryErrorSummary: string | null;
+  routeDegradedReason: string;
+  retryCount: number;
+}): Promise<{ result: StructuredInvokeResult<T>; stage: "resolve" | "invoke" }> {
+  let stage: "resolve" | "invoke" = "resolve";
+  const candidateSettings = {
+    enabled: true,
+    provider: input.candidate.provider,
+    model: input.candidate.model,
+    temperature: input.candidate.temperature,
+    maxTokens: input.candidate.maxTokens,
+    retryCount: input.retryCount,
+    requestProtocol: input.candidate.requestProtocol,
+    structuredResponseFormat: input.candidate.structuredResponseFormat,
+    reasoningEffort: input.candidate.reasoningEffort,
+  };
+  try {
+    const fallbackTarget = await resolveAttemptTarget(buildStructuredFallbackTargetOptions({
+      fallback: candidateSettings,
+      taskType: input.baseInput.taskType,
+      reasoningEnabled: input.baseInput.reasoningEnabled,
+    }));
+    stage = "invoke";
+    const result = await runWithLlmLiveAttemptKind("fallback", () => tryStructuredStrategiesWithTransportRetries({
+      baseInput: {
+        ...input.baseInput,
+        // Isolate request identity so fallback never inherits primary endpoint/auth/protocol/thinking (#618 / #599).
+        provider: fallbackTarget.provider,
+        model: fallbackTarget.model,
+        apiKey: undefined,
+        baseURL: undefined,
+        authMode: undefined,
+        requestProtocol: fallbackTarget.requestProtocol,
+        structuredStrategy: fallbackTarget.preferredStrategy ?? undefined,
+        reasoningEffort: fallbackTarget.reasoningEffort,
+        temperature: fallbackTarget.temperature,
+        maxTokens: fallbackTarget.maxTokens,
+        maxRepairAttempts: input.baseInput.fallbackMaxRepairAttempts ?? input.baseInput.maxRepairAttempts,
+        disableFallbackModel: true,
+      },
+      target: fallbackTarget,
+      fallbackAvailable: true,
+      fallbackUsed: true,
+      routeDegraded: true,
+      routeDegradedReason: input.routeDegradedReason,
+      primaryErrorSummary: input.primaryErrorSummary,
+      retryCount: input.retryCount,
+    }));
+    result.diagnostics.fallbackUsed = true;
+    result.diagnostics.routeDegraded = true;
+    result.diagnostics.routeDegradedReason = input.routeDegradedReason;
+    result.diagnostics.primaryTarget = {
+      provider: input.primaryTarget.provider,
+      model: input.primaryTarget.model,
+    };
+    result.diagnostics.primaryErrorSummary = input.primaryErrorSummary;
+    return { result, stage };
+  } catch (error) {
+    throw Object.assign(new Error("fallback_attempt_failed"), { __stage: stage, __error: error });
+  }
 }
 
 async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): Promise<StructuredInvokeResult<T>> {
@@ -717,75 +885,190 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
     requestProtocol: input.requestProtocol,
     structuredStrategy: input.structuredStrategy,
   });
-  const fallbackSettings = input.disableFallbackModel ? null : await getStructuredFallbackSettings();
-  const transportRetryCount = normalizeTransportRetryCount(input.transportRetryCount ?? fallbackSettings?.retryCount);
-  const fallbackEnabled = Boolean(
-    fallbackSettings?.enabled
-    && fallbackSettings.model.trim().length > 0
-    && !(
-      fallbackSettings.provider === primaryTarget.provider
-      && fallbackSettings.model === primaryTarget.model
-    ),
-  );
+  const plan = await resolveStructuredFallbackPlan({
+    primaryTarget,
+    taskType: input.taskType ?? "planner",
+    stage: input.promptMeta?.stage ?? null,
+    disableFallbackModel: input.disableFallbackModel,
+    defaultTemperature: primaryTarget.temperature,
+    estimatedInputTokens: input.promptMeta?.estimatedInputTokens,
+  });
+  const transportRetryCount = normalizeTransportRetryCount(input.transportRetryCount ?? plan.retryCountOverride);
+  const fallbackEnabled = plan.candidates.length > 0;
+  const healthCooldown = plan.healthCooldown;
+  const fallbackErrors: Array<{ provider: string; model: string; stage: "resolve" | "invoke"; reason: string }> = [];
 
-  try {
-    return await tryStructuredStrategiesWithTransportRetries({
-      baseInput: input,
-      target: primaryTarget,
-      fallbackAvailable: fallbackEnabled,
-      fallbackUsed: false,
-      retryCount: transportRetryCount,
-    });
-  } catch (primaryError) {
-    const reason = primaryError instanceof StructuredOutputError ? primaryError.diagnostics.response?.failureReason : null;
-    if ((reason === "rate_limited" && primaryError instanceof StructuredOutputError && (primaryError.diagnostics.response?.retryAfterMs ?? 0) > 0
-      && fallbackSettings?.provider === primaryTarget.provider) || reason === "blocked" || reason === "cancelled" || !fallbackEnabled || !fallbackSettings || currentModelRequestBudget()?.remaining() === 0) {
-      throw primaryError;
+  const primaryCoolingDown = healthCooldown.enabled && targetHealthRegistry.isCoolingDown(primaryTarget);
+  let primaryError: unknown = null;
+  let primaryErrorSummary: string | null = null;
+
+  if (primaryCoolingDown) {
+    const state = targetHealthRegistry.getState(primaryTarget);
+    const remainingSeconds = Math.max(1, Math.ceil((state?.remainingCooldownMs ?? 1_000) / 1_000));
+    primaryErrorSummary = `主目标 ${primaryTarget.provider}/${primaryTarget.model} 冷却中（剩余 ${remainingSeconds}s，原因：${state?.lastError ?? "连续失败"}）`;
+    if (!fallbackEnabled) {
+      throw buildStructuredError({
+        message: `[${input.label}] ${primaryErrorSummary}，且未配置可用的备用模型。`,
+        category: "transport_error",
+        strategy: selectStructuredOutputStrategy(primaryTarget.profile, input.schema),
+        profile: primaryTarget.profile,
+        fallbackAvailable: false,
+        fallbackUsed: false,
+      });
     }
-
-    let stage: "resolve" | "invoke" = "resolve";
+  } else {
     try {
-      const fallbackTarget = await resolveAttemptTarget(buildStructuredFallbackTargetOptions({
-        fallback: fallbackSettings,
-        taskType: input.taskType,
-        reasoningEnabled: input.reasoningEnabled,
-      }));
-      stage = "invoke";
-      return await tryStructuredStrategiesWithTransportRetries({
-        baseInput: {
-          ...input,
-          provider: fallbackTarget.provider,
-          model: fallbackTarget.model,
-          temperature: fallbackTarget.temperature,
-          maxTokens: fallbackTarget.maxTokens,
-          maxRepairAttempts: input.fallbackMaxRepairAttempts ?? input.maxRepairAttempts,
-          disableFallbackModel: true,
-        },
-        target: fallbackTarget,
-        fallbackAvailable: true,
-        fallbackUsed: true,
+      const result = await tryStructuredStrategiesWithTransportRetries({
+        baseInput: input,
+        target: primaryTarget,
+        fallbackAvailable: fallbackEnabled,
+        fallbackUsed: false,
         retryCount: transportRetryCount,
       });
-    } catch (fallbackError) {
-      if (isTerminalFallbackError(fallbackError, input.signal)) {
-        throw fallbackError;
+      if (healthCooldown.enabled) {
+        targetHealthRegistry.recordSuccess(primaryTarget);
       }
-      const primary = summarizeStructuredOutputFailure({ error: primaryError });
-      const detail = formatModelError(fallbackError)
-        ?? (fallbackError instanceof Error ? fallbackError.message : String(fallbackError));
-      const reason = redactInvocationPayload(detail).slice(0, 500);
-      const fallback_error = { provider: fallbackSettings.provider, model: fallbackSettings.model,
-        stage, reason, primarySummary: primary.summary };
-      logStructuredInvokeEvent({ event: "fallback_error", label: input.label, taskType: input.taskType,
-        provider: fallbackSettings.provider, model: fallbackSettings.model, errorCategory: primary.category, fallbackUsed: true });
-      const message = `主模型：${primary.summary} 备用模型 ${fallbackSettings.provider}/${fallbackSettings.model}：${reason}`;
-      if (primaryError instanceof StructuredOutputError) {
-        throw new StructuredOutputError({ category: primaryError.category, message, cause: primaryError,
-          diagnostics: { ...primaryError.diagnostics, fallbackUsed: true, fallback_error } });
+      return result;
+    } catch (error) {
+      primaryError = error;
+      const eligibility = classifyFallbackEligibility(primaryError, input.signal);
+      primaryErrorSummary = redactInvocationPayload(eligibility.summary).slice(0, 300);
+      if (healthCooldown.enabled && eligibility.eligible) {
+        targetHealthRegistry.recordFailure(
+          primaryTarget,
+          healthCooldown,
+          primaryErrorSummary,
+          Date.now(),
+          { retryAfterMs: eligibility.retryAfterMs, failureReason: eligibility.reason },
+        );
       }
-      throw Object.assign(new Error(message, { cause: primaryError }), { diagnostics: { fallback_error } });
+      const reason = primaryError instanceof StructuredOutputError ? primaryError.diagnostics.response?.failureReason : null;
+      if (reason === "blocked" || reason === "cancelled" || input.signal?.aborted || !fallbackEnabled || currentModelRequestBudget()?.remaining() === 0) {
+        throw primaryError;
+      }
     }
   }
+
+  const eligibility = primaryError ? classifyFallbackEligibility(primaryError, input.signal) : null;
+  const primarySummaryObj = primaryError ? summarizeStructuredOutputFailure({ error: primaryError }) : null;
+  const primarySummaryText = primarySummaryObj?.summary ?? primaryErrorSummary ?? "主目标冷却中";
+  let lastFallbackError: { provider: string; model: string; stage: "resolve" | "invoke"; reason: string } | null = null;
+  let attemptedAnyFallback = false;
+
+  for (const candidate of plan.candidates) {
+    if (healthCooldown.enabled && targetHealthRegistry.isCoolingDown(candidate)) {
+      continue;
+    }
+    if (!primaryCoolingDown && primaryError) {
+      if (candidate.strictTransportOnly && eligibility && !eligibility.eligible) {
+        continue;
+      }
+      const primaryFailureReason = primaryError instanceof StructuredOutputError
+        ? primaryError.diagnostics.response?.failureReason
+        : null;
+      if (
+        primaryFailureReason === "rate_limited"
+        && primaryError instanceof StructuredOutputError
+        && (primaryError.diagnostics.response?.retryAfterMs ?? 0) > 0
+        && candidate.provider === primaryTarget.provider
+      ) {
+        continue;
+      }
+    }
+    attemptedAnyFallback = true;
+    const routeDegradedReason = primaryCoolingDown
+      ? `${primaryErrorSummary}，直接切换至 ${candidate.provider}/${candidate.model}`
+      : `主目标失败（${primaryErrorSummary ?? primarySummaryText}），降级至 ${candidate.provider}/${candidate.model}`;
+    try {
+      const { result } = await runStructuredFallbackCandidate({
+        baseInput: input,
+        candidate,
+        primaryTarget,
+        primaryErrorSummary,
+        routeDegradedReason,
+        retryCount: transportRetryCount,
+      });
+      if (healthCooldown.enabled) {
+        targetHealthRegistry.recordSuccess(candidate);
+      }
+      if (fallbackErrors.length > 0) {
+        result.diagnostics.fallbackErrors = fallbackErrors;
+      }
+      return result;
+    } catch (wrappedAttempt) {
+      const attemptErr = (wrappedAttempt as { __error?: unknown }).__error ?? wrappedAttempt;
+      const stage = ((wrappedAttempt as { __stage?: "resolve" | "invoke" }).__stage) ?? "invoke";
+      if (isTerminalFallbackError(attemptErr, input.signal)) {
+        throw attemptErr;
+      }
+      const candidateEligibility = classifyFallbackEligibility(attemptErr, input.signal);
+      const detail = formatModelError(attemptErr)
+        ?? (attemptErr instanceof Error ? attemptErr.message : String(attemptErr));
+      const reason = redactInvocationPayload(detail).slice(0, 500);
+      if (healthCooldown.enabled && candidateEligibility.eligible) {
+        targetHealthRegistry.recordFailure(
+          candidate,
+          healthCooldown,
+          reason.slice(0, 240),
+          Date.now(),
+          { retryAfterMs: candidateEligibility.retryAfterMs, failureReason: candidateEligibility.reason },
+        );
+      }
+      lastFallbackError = { provider: candidate.provider, model: candidate.model, stage, reason };
+      fallbackErrors.push(lastFallbackError);
+      logStructuredInvokeEvent({
+        event: "fallback_error",
+        label: input.label,
+        taskType: input.taskType,
+        provider: candidate.provider,
+        model: candidate.model,
+        errorCategory: primarySummaryObj?.category ?? "transport_error",
+        fallbackUsed: true,
+      });
+    }
+  }
+
+  if (!attemptedAnyFallback) {
+    if (primaryError) {
+      throw primaryError;
+    }
+    throw buildStructuredError({
+      message: `[${input.label}] 主目标与所有备用目标均处于冷却中，无法发起请求。`,
+      category: "transport_error",
+      strategy: selectStructuredOutputStrategy(primaryTarget.profile, input.schema),
+      profile: primaryTarget.profile,
+      fallbackAvailable: true,
+      fallbackUsed: false,
+    });
+  }
+
+  if (lastFallbackError) {
+    const fallback_error = {
+      ...lastFallbackError,
+      primarySummary: primarySummaryText,
+    };
+    const message = `主模型：${primarySummaryText} 备用模型 ${lastFallbackError.provider}/${lastFallbackError.model}：${lastFallbackError.reason}`;
+    if (primaryError instanceof StructuredOutputError) {
+      throw new StructuredOutputError({
+        category: primaryError.category,
+        message,
+        cause: primaryError,
+        diagnostics: {
+          ...primaryError.diagnostics,
+          fallbackUsed: true,
+          routeDegraded: true,
+          primaryErrorSummary,
+          fallback_error,
+          fallbackErrors,
+        },
+      });
+    }
+    throw Object.assign(new Error(message, { cause: primaryError ?? undefined }), {
+      diagnostics: { fallbackUsed: true, routeDegraded: true, primaryErrorSummary, fallback_error, fallbackErrors },
+    });
+  }
+
+  throw primaryError;
 }
 
 export async function invokeStructuredLlm<T>(input: StructuredInvokeInput<T>): Promise<T> {

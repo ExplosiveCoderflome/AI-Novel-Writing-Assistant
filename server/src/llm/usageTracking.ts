@@ -29,6 +29,9 @@ export interface LlmUsageTrackingMeta {
     taskType?: string | null;
     modelRoute?: string | null;
     routeDegraded?: boolean | null;
+    routeDegradedReason?: string | null;
+    primaryErrorSummary?: string | null;
+    fallbackUsed?: boolean | null;
     promptMeta?: {
         promptId?: string | null;
         promptVersion?: string | null;
@@ -109,6 +112,9 @@ function buildDirectorUsageMetadata(input: TrackedUsageRecordInput | undefined):
         taskType: input?.meta?.taskType ?? null,
         modelRoute: input?.meta?.modelRoute ?? input?.meta?.taskType ?? null,
         routeDegraded: input?.meta?.routeDegraded === true,
+        ...(input?.meta?.fallbackUsed === true ? { fallbackUsed: true } : {}),
+        ...(input?.meta?.routeDegradedReason ? { routeDegradedReason: input.meta.routeDegradedReason } : {}),
+        ...(input?.meta?.primaryErrorSummary ? { primaryErrorSummary: input.meta.primaryErrorSummary } : {}),
         chapterId: promptMeta?.chapterId ?? null,
         volumeId: promptMeta?.volumeId ?? null,
         stage: promptMeta?.stage ?? null,

@@ -225,6 +225,8 @@ const tests = [
   "tests/v1UpgradeRecoveryR4Sqlite.test.js",
   "tests/v1ModelRouteResolutionSqlite.test.js",
   "tests/p0MainchainWiringSqlite.test.js",
+  "tests/llmLiveObservationBatch3.test.js",
+  "tests/modelRoutingResilienceBatch3.test.js",
 ];
 
 for (const args of [

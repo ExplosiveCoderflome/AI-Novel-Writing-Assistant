@@ -6,7 +6,13 @@ import { MODEL_ROUTE_REQUEST_PROTOCOLS, MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS 
 import { z } from "zod";
 import { prisma } from "../db/prisma";
 import { llmConnectivityService } from "../llm/connectivity";
-import { getStructuredFallbackSettings, saveStructuredFallbackSettings } from "../llm/structuredFallbackSettings";
+import {
+  getStructuredFallbackAdminSettings,
+  getStructuredFallbackSettings,
+  saveStructuredFallbackSettings,
+} from "../llm/structuredFallbackSettings";
+import { getRouteFallbackSettings, saveRouteFallbackSettings } from "../llm/routeFallbackSettings";
+import { targetHealthRegistry, MIN_COOLDOWN_MS, MAX_COOLDOWN_MS, MIN_FAILURE_THRESHOLD, MAX_FAILURE_THRESHOLD } from "../llm/targetHealthRegistry";
 import { filterHiddenModels, getProviderModels, parseHiddenModels } from "../llm/modelCatalog";
 import { listModelRouteConfigs, MODEL_ROUTE_TASK_TYPES, upsertModelRouteConfig, upsertModelRouteConfigs, normalizeTaskType } from "../llm/modelRouter";
 import { buildEffectiveModelConfigSummary, checkModelRouteCompatibility } from "../llm/modelCapabilities";
@@ -30,6 +36,24 @@ const llmTestSchema = z.object({
   probeMode: z.enum(["plain", "structured", "both"]).optional(),
 });
 
+const targetHealthCooldownSchema = z.object({
+  enabled: z.boolean().optional(),
+  failureThreshold: z.number().int().min(MIN_FAILURE_THRESHOLD).max(MAX_FAILURE_THRESHOLD).optional(),
+  cooldownMs: z.number().int().min(MIN_COOLDOWN_MS).max(MAX_COOLDOWN_MS).optional(),
+});
+
+const structuredFallbackOverrideSchema = z.object({
+  enabled: z.boolean(),
+  provider: z.string().trim().min(1).optional(),
+  model: z.string().trim().min(1).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  maxTokens: z.union([z.number().int().positive(), z.null()]).optional(),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  requestProtocol: z.enum(MODEL_ROUTE_REQUEST_PROTOCOLS).optional(),
+  structuredResponseFormat: z.enum(MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS).optional(),
+  reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
+});
+
 const structuredFallbackSchema = z.object({
   enabled: z.boolean().optional(),
   provider: z.string().trim().min(1).optional(),
@@ -40,6 +64,24 @@ const structuredFallbackSchema = z.object({
   requestProtocol: z.enum(MODEL_ROUTE_REQUEST_PROTOCOLS).optional(),
   structuredResponseFormat: z.enum(MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS).optional(),
   reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
+  overrides: z.record(z.string().trim().min(1), z.union([structuredFallbackOverrideSchema, z.null()])).optional(),
+  healthCooldown: targetHealthCooldownSchema.optional(),
+});
+
+const routeFallbackChainEntrySchema = z.object({
+  provider: z.string().trim().min(1),
+  model: z.string().trim().min(1),
+  temperature: z.union([z.number().min(0).max(2), z.null()]).optional(),
+  maxTokens: z.union([z.number().int().positive(), z.null()]).optional(),
+  requestProtocol: z.enum(MODEL_ROUTE_REQUEST_PROTOCOLS).optional(),
+  structuredResponseFormat: z.enum(MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS).optional(),
+  reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
+});
+
+const routeFallbackSettingsSchema = z.object({
+  enabled: z.boolean().optional(),
+  healthCooldown: targetHealthCooldownSchema.optional(),
+  chains: z.record(z.string().trim().min(1), z.array(routeFallbackChainEntrySchema)).optional(),
 });
 const outputLimitSettingsSchema = z.object({ useProviderDefaultOutputLimit: z.boolean() });
 
@@ -220,9 +262,52 @@ router.post(
   },
 );
 
+router.get("/model-routes/fallback", async (_req, res, next) => {
+  try {
+    const settings = await getRouteFallbackSettings();
+    const data = {
+      ...settings,
+      coolingDownTargets: targetHealthRegistry.listCoolingDown(),
+    };
+    res.status(200).json({
+      success: true,
+      data,
+      message: "模型路由降级链配置已加载。",
+    } satisfies ApiResponse<typeof data>);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put(
+  "/model-routes/fallback",
+  validate({ body: routeFallbackSettingsSchema }),
+  async (req, res, next) => {
+    try {
+      const body = req.body as z.infer<typeof routeFallbackSettingsSchema>;
+      const settings = await saveRouteFallbackSettings({
+        ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
+        ...(body.healthCooldown ? { healthCooldown: { enabled: body.healthCooldown.enabled ?? false, failureThreshold: body.healthCooldown.failureThreshold ?? 2, cooldownMs: body.healthCooldown.cooldownMs ?? 60_000 } } : {}),
+        ...(body.chains !== undefined ? { chains: body.chains } : {}),
+      });
+      const data = {
+        ...settings,
+        coolingDownTargets: targetHealthRegistry.listCoolingDown(),
+      };
+      res.status(200).json({
+        success: true,
+        data,
+        message: "模型路由降级链配置已更新。",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 router.get("/structured-fallback", async (_req, res, next) => {
   try {
-    const data = await getStructuredFallbackSettings();
+    const data = await getStructuredFallbackAdminSettings();
     res.status(200).json({
       success: true,
       data,
@@ -242,7 +327,8 @@ router.put(
       if ((body.enabled ?? false) && (!body.provider || !body.model)) {
         throw new AppError("启用结构化备用模型时，provider 和 model 不能为空。", 400, { uiMessage: { key: "serviceErrors:chooseBothAProviderAndAModelForTheStructured" } });
       }
-      const data = await saveStructuredFallbackSettings(body);
+      await saveStructuredFallbackSettings(body);
+      const data = await getStructuredFallbackAdminSettings();
       res.status(200).json({
         success: true,
         data,

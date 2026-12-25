@@ -15,7 +15,9 @@ import type {
   RouteFallbackPolicy,
 } from "@ai-novel/shared/types/novel/executionPlan";
 import { getJsonCapability } from "./capabilities";
+import { resolveCapability, type StructuredMode } from "./compatibility";
 import { resolveStructuredOutputProfile } from "./structuredOutput";
+import { TargetHealthRegistry, type TargetFailureRecordOptions } from "./targetHealthRegistry";
 
 export interface ModelCapabilityQuery {
   provider: LLMProvider;
@@ -392,49 +394,18 @@ export function buildEffectiveModelConfigSummary(input: {
   };
 }
 
-interface TargetHealthState {
-  consecutiveFailures: number;
-  cooldownUntilMs: number;
-  lastError?: string;
-}
-
 /**
  * Unified, opt-in (default disabled) route-level fallback health registry with cooldown (#618, #549).
  */
-export class RouteFallbackHealthRegistry {
-  private readonly states = new Map<string, TargetHealthState>();
-
-  private keyOf(target: { provider: LLMProvider; model: string }): string {
-    return `${String(target.provider).trim().toLowerCase()}::${target.model.trim().toLowerCase()}`;
-  }
-
-  recordFailure(
+export class RouteFallbackHealthRegistry extends TargetHealthRegistry {
+  override recordFailure(
     target: { provider: LLMProvider; model: string },
     policy: Pick<RouteFallbackPolicy, "cooldownMs" | "failureThreshold">,
     reason: string,
     nowMs = Date.now(),
+    options?: TargetFailureRecordOptions,
   ): void {
-    const key = this.keyOf(target);
-    const prev = this.states.get(key) ?? { consecutiveFailures: 0, cooldownUntilMs: 0 };
-    const nextFailures = prev.consecutiveFailures + 1;
-    const threshold = Math.max(1, policy.failureThreshold);
-    const cooldownUntilMs = nextFailures >= threshold
-      ? nowMs + Math.max(1_000, policy.cooldownMs)
-      : prev.cooldownUntilMs;
-    this.states.set(key, {
-      consecutiveFailures: nextFailures,
-      cooldownUntilMs,
-      lastError: reason,
-    });
-  }
-
-  recordSuccess(target: { provider: LLMProvider; model: string }): void {
-    this.states.delete(this.keyOf(target));
-  }
-
-  isCoolingDown(target: { provider: LLMProvider; model: string }, nowMs = Date.now()): boolean {
-    const state = this.states.get(this.keyOf(target));
-    return Boolean(state && state.cooldownUntilMs > nowMs);
+    super.recordFailure(target, policy, reason, nowMs, options);
   }
 
   /**
@@ -468,7 +439,7 @@ export class RouteFallbackHealthRegistry {
 
     for (const candidate of policy.candidates) {
       if (!this.isCoolingDown(candidate, nowMs)) {
-        const primaryState = this.states.get(this.keyOf(primary));
+        const primaryState = this.getState(primary, nowMs);
         return {
           target: candidate,
           usedFallback: true,
@@ -484,6 +455,94 @@ export class RouteFallbackHealthRegistry {
       reason: "主目标与全部备用目标均处于冷却期，回落主目标执行探测",
     };
   }
+}
+
+export interface FallbackCandidateFilterRequirements extends ModelCapabilityRequirement {
+  requiredStructuredMode?: StructuredMode | null;
+  requireThinkingToggle?: boolean;
+}
+
+/**
+ * Stage 2 capability-profile filtering for fallback candidates (#618).
+ * Reuses the exact same `checkModelRouteCompatibility` rule as #607 preflight
+ * together with compatibility store fields (`structuredModes`, `failedModes`,
+ * `thinkingToggle`, `maxContext`, `maxOutputTokens`).
+ */
+export function filterCompatibleFallbackCandidates<
+  T extends RouteFallbackCandidate & {
+    requestProtocol?: ProviderRequestProtocol | "auto";
+    structuredResponseFormat?: string;
+  },
+>(
+  candidates: readonly T[],
+  requirements: FallbackCandidateFilterRequirements = {},
+): {
+  compatible: T[];
+  skipped: Array<{ candidate: T; reasons: string[] }>;
+} {
+  const compatible: T[] = [];
+  const skipped: Array<{ candidate: T; reasons: string[] }> = [];
+
+  for (const candidate of candidates) {
+    const reasons: string[] = [];
+    const preflight = checkModelRouteCompatibility({
+      provider: candidate.provider,
+      model: candidate.model,
+      baseURL: candidate.baseURL,
+      requirements,
+    });
+    if (!preflight.compatible) {
+      reasons.push(...preflight.blockingIssues);
+    }
+
+    const compatProfile = resolveCapability({
+      provider: candidate.provider,
+      model: candidate.model,
+      baseURL: candidate.baseURL,
+      requestProtocol: candidate.requestProtocol,
+    });
+    if (
+      typeof requirements.minContextWindow === "number"
+      && requirements.minContextWindow > 0
+      && compatProfile.maxContext != null
+      && compatProfile.maxContext < requirements.minContextWindow
+    ) {
+      reasons.push(`兼容性画像上下文上限（${compatProfile.maxContext}）低于需求（${requirements.minContextWindow}）`);
+    }
+    if (
+      typeof requirements.minOutputTokens === "number"
+      && requirements.minOutputTokens > 0
+      && compatProfile.maxOutputTokens != null
+      && compatProfile.maxOutputTokens < requirements.minOutputTokens
+    ) {
+      reasons.push(`兼容性画像最大输出上限（${compatProfile.maxOutputTokens}）低于需求（${requirements.minOutputTokens}）`);
+    }
+    if (requirements.requireThinkingToggle && !compatProfile.thinkingToggle.supported) {
+      reasons.push(`模型 ${candidate.provider}/${candidate.model} 不支持思考开关控制`);
+    }
+    if (requirements.structuredOutput && requirements.requiredStructuredMode) {
+      const mode = requirements.requiredStructuredMode;
+      if (compatProfile.failedModes.includes(mode)) {
+        reasons.push(`模型 ${candidate.provider}/${candidate.model} 的 ${mode} 结构化模式已记录失败`);
+      } else if (requirements.strictJsonSchema && !compatProfile.structuredModes.includes(mode)) {
+        reasons.push(`模型 ${candidate.provider}/${candidate.model} 的能力画像不支持 ${mode}`);
+      }
+    }
+    if (requirements.structuredOutput) {
+      const usableModes = compatProfile.structuredModes.filter((mode) => !compatProfile.failedModes.includes(mode));
+      if (usableModes.length === 0) {
+        reasons.push(`模型 ${candidate.provider}/${candidate.model} 无可用结构化输出模式`);
+      }
+    }
+
+    if (reasons.length > 0) {
+      skipped.push({ candidate, reasons: [...new Set(reasons)] });
+    } else {
+      compatible.push(candidate);
+    }
+  }
+
+  return { compatible, skipped };
 }
 
 export const routeFallbackHealthRegistry = new RouteFallbackHealthRegistry();

@@ -68,3 +68,9 @@ LLM 调用采用“服务端消费流 + 全局创作实况订阅”的双轨方�
 实况会话可包含初次生成、JSON 修复和语义重试。每次平台物理请求生成 invocationId，会话按身份替换快照再求和；重复通知和 SSE 重连不增加用量。流帧是累计值，仅独立请求求和。失败且未报告用量的尝试保留未知覆盖，不能补零。实况不提供计费估计。当空流回退或语义重试创建新的独立实况卡片时，外层卡片只观测自身流与内联 JSON 修复，且实况观察器在 `InvocationUsageObserver` 中按互斥分组（`llm_live_session`）就近归属最内层卡片，避免两张卡片重复计入同一笔用量，同时不影响外层全局预算与审计观察器。
 
 批量 API 若内部调用已包装 invoke，外层不得重复计数；SDK 直接返回的多个结果逐项登记。Anthropic 原生消息包含普通输入、缓存读取与创建三部分，总输入必须合并三者。提前断流保留已知部分并报告异常，不将部分结果视作完整结束。
+
+## 增量观测、截断上限与重试等待语义
+
+- 工厂层自动观测开关 `AI_NOVEL_LLM_LIVE_FACTORY_OBSERVE` 默认关闭；开启后 `factory.ts` 与 `compatibility/invocation.ts` 通过异步上下文自动回填解析后的目标并记录 `attempts[]`（`main` / `repair` / `retry` / `fallback` / `semantic-retry`），与 `LlmInvocationUsageRecord` 按 `invocationId` 对账且不重复计数。旧缓存缺少 `attempts` 时前端平滑降级为聚合展示。
+- 服务端与客户端对 `reasoning` 默认保留末尾 64,000 字符（`reasoningTruncated`），`totalReasoningChars` 保持真实累计计数，不按字符估算 Token；`promptText` 默认保留头部 64,000 字符（`promptTextTruncated`）。客户端支持切换“仅内存模式”以跳过 IndexedDB 读写，“清空前台”始终清除当前作用域本地缓存。
+- 传输重试等待期使用活动阶段 `waiting_retry`，不再以 `completed` 收尾空占位卡；未知事件类型在客户端静默忽略，不误标为失败。
