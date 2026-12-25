@@ -7,3 +7,12 @@ export { readCreativeIntent } from "./creativeIntentReader";
 export { readWorldFacts, readStoryFacts } from "./worldAndStoryFactsReader";
 export { readCharacterKnowledge, readNarrativeState } from "./characterAndNarrativeReader";
 export { readAuthorPreferences } from "./authorPreferencesReader";
+export {
+  MAINLINE_BRANCH_ID,
+  computeProseHash,
+  resolveEffectiveMaxChapterOrder,
+  isProjectionStale,
+  readScopedStoryState,
+} from "./storyStateReader";
+export { lookupScopedProseEvidence } from "./proseEvidenceLookup";
+export { analyzeThreeLayerChapterImpact } from "./changeImpactAnalyzer";

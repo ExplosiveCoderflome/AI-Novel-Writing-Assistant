@@ -13,6 +13,7 @@ import type { WriteGuardSummary } from "./writeGuard.js";
 import type { BookPeakSource, BookPeakTier } from "./director/bookPeakMap.js";
 import type { VolumePlan } from "./novel/volumePlanningTypes.js";
 export * from "./novel/contextReader.js";
+export * from "./novel/storyReadScope.js";
 export type {
   BaseCharacter,
   Character,
