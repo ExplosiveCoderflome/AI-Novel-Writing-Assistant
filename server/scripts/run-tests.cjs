@@ -68,6 +68,7 @@ const integrationTests = new Set([
   "payoffLedgerProgressAndConflictsSqlite.test.js",
   "chapterStageCheckpointSqlite.test.js",
   "chapterAuthorProvenanceSqlite.test.js",
+  "chapterInvocationReceipt.test.js",
   "humanStyleFeedbackSqlite.test.js",
   "directorTaskFactInspection.test.js",
   "directorCurrentTask.test.js",

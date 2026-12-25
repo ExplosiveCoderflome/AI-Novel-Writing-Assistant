@@ -154,8 +154,13 @@
 
 ---
 
-## 7. 下一步衔接（PR 1b）
+## 7. F0.3–F0.4 · 《梅雨信箱》离线基线复现记录
 
-在当前 `test/v1-production-baseline` 分支或后续独立 PR 1b 中继续完成 F0.3–F0.4：
-- 新增 `server/tests/evaluations/fixtures/rain-mailbox.json` 与 `server/tests/chapterInvocationReceipt.test.js`（登记至 `server/scripts/run-tests.cjs` 的 `integrationTests`）；
-- 离线替身复现 `writer_draft` + `writer_extend` 同章两次实发、回执顺序/逆序覆盖现状、手改正文中断保护与跨书隔离反例。
+在独立隔离 SQLite 上执行固定样本 `server/tests/evaluations/fixtures/rain-mailbox.json`（版本 `1.0.0`）与 `server/tests/chapterInvocationReceipt.test.js`（已登记到 `server/scripts/run-tests.cjs` `integrationTests`），仅通过 `promptRunner.setPromptRunnerLLMFactoryForTests` 替换外部传输，保留真实 `ChapterWritingGraph`、`resolvePromptContextBlocksForAsset`、上下文预算裁剪、回执写库与 `ChapterLifecycleService`：
+
+- **运行命令**：`node --require ./scripts/testing/sqlite-preload.cjs --test tests/chapterInvocationReceipt.test.js`（在 `server` 目录，无密钥、无外网）
+- **实测结果（3/3 通过，耗时 ~2.44s）**：
+  1. **同章起草 + 扩写双次实发**：传输替身精确捕获 **2 次**调用，均走 `novel.chapter.writer@v12`（`stage=writer_draft`, `estimatedInputTokens=744` 与 `stage=writer_extend`, `estimatedInputTokens=840`）。`RAIN_KEY_02` 与硬禁区进入起草消息；未来标记 `RAIN_SECRET_20` 与跨书标记 `OTHER_BOOK_MARKER_B4` 未泄露。
+  2. **现状覆盖基线（待 F1.3 修复）**：两次回执均以 `${novelId}:chapter_context_delivery_receipt:${chapterId}` 写入同一行，顺序完成时 `readChapterContextDeliveryReceipt` 只剩 `writer_extend`；可控延迟门控模拟逆序完成时，晚到的 `writer_draft` 覆盖了已落库的 `writer_extend`。
+  3. **正文保护与反例验证**：作者手改 `r2` 后，携带 `r1` 哈希的迟到 AI 写入被 `ChapterLifecycleService.saveWorkingContent` 以 `ChapterContentVersionConflictError` 拒绝，保留 `r2`；同书异章（`rain-a-c4` vs `rain-a-c5`）、异书同章号（`rain-a` vs `rain-b` order 4）完全隔离；缺可选字段的旧回执安全兼容；注入 `directorNextArtifact.upsert` 异常时正文不回滚。
+- **期望差异（PR 4 / F1.3 目标）**：保留 `readChapterContextDeliveryReceipt` 兼容摘要并按阶段顺序抗晚到覆盖；同时持久化每次逻辑调用与尝试的完整明细，将 `promptRunner.ts` 静默 `.catch(() => {})` 替换为脱敏告警与计数。
