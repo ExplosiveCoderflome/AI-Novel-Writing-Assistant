@@ -1,0 +1,40 @@
+{
+  "caseId": "e04-old-letter",
+  "evalCode": "E04",
+  "version": "1.0.0",
+  "title": "一封旧信",
+  "genre": "家庭现实",
+  "novel": {
+    "id": "eval-e04",
+    "title": "一封旧信",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "letter-fact", "level": "hard", "text": "旧信落款日期为1998年秋，严禁写成其他年份或虚构邮戳。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e04-c2", "order": 2, "revision": "r1", "title": "第2章 铁盒里的信", "excerpt": "旧信末尾签着1998年秋，字迹微微洇开。[E04_LETTER_1998]", "marker": "E04_LETTER_1998" },
+    { "chapterId": "eval-e04-c15", "order": 15, "revision": "r1", "title": "第15章 续信", "visibility": "forbidden_future", "excerpt": "后来才发现信里夹着第二页遗嘱。[E04_FUTURE_PAGE2]", "marker": "E04_FUTURE_PAGE2" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e04-c4",
+    "order": 4,
+    "revision": "r1",
+    "title": "第4章 灯下重读",
+    "targetWordCount": 500,
+    "objective": "她在台灯下重读1998年秋的旧信，核对地址并收好原件。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "台灯的光照在泛黄的信纸上，1998年秋的落款被折痕压出浅浅的白线。周岚没有急着翻找别的箱子，只是把信封上的老地址抄进手机备忘录，又把信纸按原折痕折好放回铁盒。窗外偶尔驶过夜班公交，屋里重新安静下来。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "她合上铁盒放回书架最上层，顺手关掉台灯，决定周末回老家一趟，当面问问舅舅那年秋天搬家前后的经过。"
+    }
+  },
+  "blindReviewQuestions": [
+    "起草与扩写两次调用是否均保留准确日期事实并可追溯资料使用？"
+  ]
+}

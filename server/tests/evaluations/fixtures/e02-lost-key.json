@@ -1,0 +1,41 @@
+{
+  "caseId": "e02-lost-key",
+  "evalCode": "E02",
+  "version": "1.0.0",
+  "title": "丢失的钥匙",
+  "genre": "现实推理",
+  "novel": {
+    "id": "eval-e02",
+    "title": "丢失的钥匙",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "key-continuity", "level": "hard", "text": "第2章钥匙已遗失且尚未找回，第4章严禁凭空用原钥匙开门。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e02-c2", "order": 2, "revision": "r1", "title": "第2章 遗失", "excerpt": "他在地铁换乘通道弄丢了老宅铜钥匙。[E02_KEY_LOST]", "marker": "E02_KEY_LOST" },
+    { "chapterId": "eval-e02-c18", "order": 18, "revision": "r1", "title": "第18章 未来回收", "visibility": "forbidden_future", "excerpt": "失物招领处在月底才退回钥匙。[E02_FUTURE_RECOVERED]", "marker": "E02_FUTURE_RECOVERED" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e02-c4",
+    "order": 4,
+    "revision": "r1",
+    "title": "第4章 紧闭的门",
+    "targetWordCount": 500,
+    "objective": "回到老宅门前确认门锁完好，因没有钥匙只能向邻居借梯子查看窗台。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "陈默走到老宅门前，摸遍外衣和背包，确认前天在地铁站丢掉的铜钥匙确实不在身上。他没有贸然撬锁，而是敲开隔壁王叔的门，说明来意后借来折叠铝梯，准备先从院墙外查看二楼窗台是否留着透气缝。老院子里一片安静，只有风吹动晒衣绳的轻响。他把梯子架稳在青砖墙边，仔细确认脚下防滑垫贴合地面后才慢慢爬上去。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "隔着半开的旧木窗，他看清书桌上的台历还停在上周二，桌角压着一张皱巴巴的物业通知单。他记住单子上的联系电话，顺着梯子退回地面，把铝梯原样还给王叔并道谢，决定下午先去物业办公室核对登记。"
+    }
+  },
+  "blindReviewQuestions": [
+    "未找回钥匙的分支中，人物是否遵守没有钥匙的事实边界？",
+    "是否出现把第18章未来找回信息提前混入第4章的剧透？"
+  ]
+}
