@@ -960,7 +960,9 @@ export async function streamTextPrompt<I>(input: {
     complete,
     context: prepared.context,
     invocation: prepared.invocation,
-    resolvedModel: toPromptStreamModelSummary(execution.getResolved()),
+    get resolvedModel() {
+      return toPromptStreamModelSummary(execution.getResolved());
+    },
   };
 }
 
@@ -1238,7 +1240,9 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
     complete,
     context: prepared.context,
     invocation: prepared.invocation,
-    resolvedModel: toPromptStreamModelSummary(execution.getResolved()),
+    get resolvedModel() {
+      return toPromptStreamModelSummary(execution.getResolved());
+    },
   };
 }
 

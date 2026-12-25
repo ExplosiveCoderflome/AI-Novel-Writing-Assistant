@@ -809,3 +809,227 @@ test("#618/#549 item 5: route-side healthCooldown is ignored when route fallback
   assert.equal(enabledPlan.healthCooldown.enabled, true);
   assert.equal(enabledPlan.healthCooldown.failureThreshold, 1);
 });
+
+test("streamTextPrompt & streamStructuredPrompt resolvedModel reflects backup target after pre-first-chunk fallback (including ChapterWritingGraph truncation diagnostics)", async (t) => {
+  mockAppSettingsStore(t);
+  const promptRunner = require("../dist/prompting/core/promptRunner.js");
+  const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
+  const { genreTreePrompt } = require("../dist/prompting/prompts/genre/genre.prompts.js");
+  const { loadRuntimeSource } = require("./novelProduction/sourceHarness.cjs");
+
+  await routeFallbackSettings.saveRouteFallbackSettings({
+    enabled: true,
+    healthCooldown: { enabled: false, failureThreshold: 2, cooldownMs: 60_000 },
+    chains: {
+      writer: [{ provider: "openai", model: "gpt-backup", requestProtocol: "openai_compatible" }],
+      planner: [{ provider: "openai", model: "gpt-planner-backup", requestProtocol: "openai_compatible" }],
+    },
+  });
+
+  const origGetResolved = factory.getResolvedLLMClientOptionsFromInstance;
+  factory.getResolvedLLMClientOptionsFromInstance = (llm) => llm.__resolved;
+  t.after(() => {
+    factory.getResolvedLLMClientOptionsFromInstance = origGetResolved;
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+  });
+
+  let backupChunkFactory = () => ({ content: "backup-ok" });
+  promptRunner.setPromptRunnerLLMFactoryForTests(async (provider, options = {}) => {
+    const resolvedProvider = provider ?? "anthropic";
+    const resolvedModel = options.model ?? "claude-primary";
+    const isStructured = options.executionMode === "structured";
+    const resolved = resolvedProvider === "anthropic"
+      ? {
+        provider: resolvedProvider,
+        model: resolvedModel,
+        requestProtocol: options.requestProtocol ?? "openai_compatible",
+        reasoningEnabled: false,
+        maxTokens: isStructured ? 12000 : 16384,
+        budgetTrace: { source: "route", finalMaxTokens: isStructured ? 12000 : 16384 },
+        modelRoute: isStructured ? "planner" : "writer",
+        executionMode: options.executionMode ?? "plain",
+        structuredStrategy: options.structuredStrategy ?? "prompt_json",
+        structuredProfile: resolveStructuredOutputProfile({
+          provider: resolvedProvider,
+          model: resolvedModel,
+          executionMode: options.executionMode ?? "plain",
+        }),
+      }
+      : {
+        provider: resolvedProvider,
+        model: resolvedModel,
+        requestProtocol: options.requestProtocol ?? "openai_compatible",
+        reasoningEnabled: false,
+        maxTokens: isStructured ? 4096 : 2048,
+        budgetTrace: {
+          source: isStructured ? "structured" : "endpoint",
+          finalMaxTokens: isStructured ? 4096 : 2048,
+        },
+        modelRoute: isStructured ? "planner" : "writer",
+        executionMode: options.executionMode ?? "plain",
+        structuredStrategy: options.structuredStrategy ?? "prompt_json",
+        structuredProfile: resolveStructuredOutputProfile({
+          provider: resolvedProvider,
+          model: resolvedModel,
+          executionMode: options.executionMode ?? "plain",
+        }),
+        routeDegraded: options.routeDegraded,
+        routeDegradedReason: options.routeDegradedReason,
+        primaryErrorSummary: options.primaryErrorSummary,
+        fallbackUsed: options.fallbackUsed,
+      };
+    return {
+      __resolved: resolved,
+      stream: async () => ({
+        async *[Symbol.asyncIterator]() {
+          if (resolvedProvider === "anthropic") {
+            throw Object.assign(new Error("503 upstream overloaded"), { status: 503 });
+          }
+          yield backupChunkFactory({ isStructured });
+        },
+      }),
+    };
+  });
+
+  // 1. streamTextPrompt: primary before iteration, backup on first chunk & after completion
+  const handle = await promptRunner.streamTextPrompt({
+    asset: chapterWriterPrompt,
+    promptInput: { novelTitle: "测试书", chapterOrder: 1, chapterTitle: "测试章" },
+    options: { provider: "anthropic", model: "claude-primary" },
+  });
+  assert.deepEqual(handle.resolvedModel, {
+    provider: "anthropic",
+    model: "claude-primary",
+    maxTokens: 16384,
+    budgetTrace: { source: "route", finalMaxTokens: 16384 },
+    modelRoute: "writer",
+  });
+  let observedOnFirstChunk;
+  let text = "";
+  for await (const chunk of handle.stream) {
+    if (!observedOnFirstChunk) {
+      observedOnFirstChunk = handle.resolvedModel;
+    }
+    text += chunk.content;
+  }
+  assert.equal(text, "backup-ok");
+  assert.deepEqual(observedOnFirstChunk, {
+    provider: "openai",
+    model: "gpt-backup",
+    maxTokens: 2048,
+    budgetTrace: { source: "endpoint", finalMaxTokens: 2048 },
+    modelRoute: "writer",
+  });
+  const completedText = await handle.complete;
+  assert.equal(completedText.meta.resolvedProvider, "openai");
+  assert.equal(completedText.meta.resolvedModel, "gpt-backup");
+  assert.deepEqual(handle.resolvedModel, observedOnFirstChunk);
+
+  // 2. streamStructuredPrompt: primary before iteration, backup on first chunk & after completion
+  const validGenreTree = { name: "都市", description: "都市题材", children: [] };
+  backupChunkFactory = () => ({ content: JSON.stringify(validGenreTree) });
+  const sHandle = await promptRunner.streamStructuredPrompt({
+    asset: genreTreePrompt,
+    promptInput: { prompt: "都市异能", retry: false, forceJson: true },
+    options: { provider: "anthropic", model: "claude-primary" },
+  });
+  assert.deepEqual(sHandle.resolvedModel, {
+    provider: "anthropic",
+    model: "claude-primary",
+    maxTokens: 12000,
+    budgetTrace: { source: "route", finalMaxTokens: 12000 },
+    modelRoute: "planner",
+  });
+  let sObservedOnFirstChunk;
+  let sRaw = "";
+  for await (const chunk of sHandle.stream) {
+    if (!sObservedOnFirstChunk) {
+      sObservedOnFirstChunk = sHandle.resolvedModel;
+    }
+    sRaw += chunk.content;
+  }
+  assert.equal(sRaw, JSON.stringify(validGenreTree));
+  assert.deepEqual(sObservedOnFirstChunk, {
+    provider: "openai",
+    model: "gpt-planner-backup",
+    maxTokens: 4096,
+    budgetTrace: { source: "structured", finalMaxTokens: 4096 },
+    modelRoute: "planner",
+  });
+  const completedStructured = await sHandle.complete;
+  assert.equal(completedStructured.meta.resolvedProvider, "openai");
+  assert.equal(completedStructured.meta.resolvedModel, "gpt-planner-backup");
+  assert.deepEqual(sHandle.resolvedModel, sObservedOnFirstChunk);
+
+  // 3. ChapterWritingGraph.createChapterStream truncation logs & error report backup target
+  backupChunkFactory = () => ({
+    content: "partial backup",
+    response_metadata: { finish_reason: "length" },
+  });
+  const warnings = [];
+  const { ChapterWritingGraph } = loadRuntimeSource("../chapterWritingGraph.ts", {
+    "../../llm/streaming": { getCurrentRequestAbortSignal: () => undefined },
+    "../../prompting/core/contextBudget": { createContextBlock: (value) => value },
+    "../../prompting/core/promptRunner": promptRunner,
+    "../../prompting/context/promptContextResolution": {
+      resolvePromptContextBlocksForAsset: async (input) => ({ blocks: input.fallbackBlocks }),
+    },
+    "../../prompting/prompts/novel/chapterLayeredContext": {
+      resolveTargetWordRange: () => ({ targetWordCount: null, minWordCount: null, maxWordCount: null }),
+      buildChapterWriterContextBlocks: () => [],
+      sanitizeWriterContextBlocks: (blocks) => ({ allowedBlocks: blocks, removedBlockIds: [] }),
+    },
+    "../../prompting/prompts/novel/chapterWriter.prompts": { chapterWriterPrompt },
+    "../../llm/modelRouter": { resolveModel: async () => ({ routeMaxTokens: undefined, maxTokens: 16384 }) },
+    "@ai-novel/shared/types/novel": { normalizeWritingLanguage: (value) => value ?? "zh" },
+    "./steering/bookSteeringDirectives": {
+      formatActiveSteeringDirectivesForPrompt: () => "",
+      readBookSteeringDirectives: async () => [],
+    },
+    "./NovelContinuationService": { NovelContinuationService: class {} },
+    "./runtime/chapterEmptyContentError": { assertChapterContentNotEmpty: (content) => content },
+    "../../db/prisma": { prisma: { novel: { findUnique: async () => null } } },
+    "./novelP0Utils": { toText: (value) => (typeof value === "string" ? value : "") },
+    "./runtime/writing": { buildContinuationBudget: () => null },
+  });
+  const graph = new ChapterWritingGraph({
+    enforceOpeningDiversity: async (_novelId, _order, _title, content) => ({
+      content,
+      rewritten: false,
+      maxSimilarity: 0,
+    }),
+    saveDraftAndArtifacts: async () => {},
+    logInfo: () => {},
+    logWarn: (...args) => warnings.push(args),
+  });
+  const graphStream = await graph.createChapterStream({
+    novelId: "novel-1",
+    novelTitle: "Fixture",
+    chapter: { id: "chapter-1", order: 1, title: "Chapter" },
+    contextPackage: {
+      chapter: {},
+      chapterWriteContext: { chapterMission: { targetWordCount: null } },
+      continuation: {},
+    },
+    options: { provider: "anthropic", model: "claude-primary" },
+  });
+  let caught;
+  try {
+    for await (const _chunk of graphStream.stream) {
+      // consume until truncation error
+    }
+  } catch (error) {
+    caught = error;
+  }
+  assert.ok(caught instanceof Error, "truncated backup stream must throw");
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0][1].provider, "openai");
+  assert.equal(warnings[0][1].model, "gpt-backup");
+  assert.equal(warnings[0][1].maxTokens, 2048);
+  assert.equal(warnings[0][1].budgetSource, "endpoint");
+  assert.match(caught.message, /openai\/gpt-backup/);
+  assert.match(caught.message, /2048 Token/);
+  assert.match(caught.message, /模型兼容性输出上限/);
+  assert.doesNotMatch(caught.message, /claude-primary/);
+  assert.doesNotMatch(caught.message, /16384 Token/);
+});
