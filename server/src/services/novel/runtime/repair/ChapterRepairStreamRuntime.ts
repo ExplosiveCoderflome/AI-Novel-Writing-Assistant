@@ -13,7 +13,7 @@ import {
   type RepairOptions,
 } from "../../novelCoreShared";
 import { evaluateChapterAcceptance } from "../decision";
-import { hashChapterContent } from "../lifecycle";
+import { ChapterContentVersionConflictError, hashChapterContent } from "../lifecycle";
 import type { ChapterArtifactSyncService } from "../ChapterArtifactSyncService";
 import type { ChapterContentFinalizationService } from "../ChapterContentFinalizationService";
 import type { GenerationContextAssembler } from "../GenerationContextAssembler";
@@ -103,23 +103,26 @@ export class ChapterRepairStreamRuntime {
       },
     });
 
+    const baselineContentHash = hashChapterContent(chapter.content ?? "");
     if (prepared.kind === "no_change") {
       return {
         stream: createSingleChunkStream(prepared.content),
         onDone: async (_fullContent, helpers) => {
-          helpers.writeFrame({
-            type: "run_status",
-            runId: `chapter-repair:${chapterId}`,
-            status: "succeeded",
-            phase: "completed",
-            message: `AI 复核认为正文无需修改，保留原稿。${prepared.reason}`,
-            uiMessage: { key: "novelEditor:repairNoChange", params: { reason: prepared.reason } },
+          await this.recheckNoChangeRepairResult({
+            novelId,
+            chapterId,
+            chapterOrder: chapter.order,
+            options,
+            content: prepared.content,
+            reason: prepared.reason,
+            expectedContentHash: baselineContentHash,
+            contextPackage: assembledContextPackage,
+            helpers,
           });
         },
       };
     }
 
-    const baselineContentHash = hashChapterContent(chapter.content ?? "");
     if (prepared.kind === "patched") {
       return {
         stream: createSingleChunkStream(prepared.content),
@@ -127,6 +130,7 @@ export class ChapterRepairStreamRuntime {
           await this.finalizeRepairResult({
             novelId,
             chapterId,
+            chapterOrder: chapter.order,
             options,
             content: prepared.content.trim() || fullContent,
             expectedContentHash: baselineContentHash,
@@ -145,6 +149,7 @@ export class ChapterRepairStreamRuntime {
         await this.finalizeRepairResult({
           novelId,
           chapterId,
+          chapterOrder: chapter.order,
           options,
           content: completed.output.trim() || fullContent,
           expectedContentHash: baselineContentHash,
@@ -195,9 +200,86 @@ export class ChapterRepairStreamRuntime {
     return fallbackAudit.issues;
   }
 
+  private async recheckNoChangeRepairResult(input: {
+    novelId: string;
+    chapterId: string;
+    chapterOrder: number;
+    options: RepairOptions;
+    content: string;
+    reason: string;
+    expectedContentHash?: string;
+    contextPackage: GenerationContextPackage;
+    helpers: StreamDoneHelpers;
+  }): Promise<void> {
+    const runId = `chapter-repair:${input.chapterId}`;
+    input.helpers.writeFrame({
+      type: "run_status",
+      runId,
+      status: "running",
+      phase: "finalizing",
+      message: "AI 复核认为正文无需修改，正在重新审校并更新质量状态。",
+    });
+
+    if (!input.content.trim()) {
+      throw new ChapterPatchRepairFailedError("当前章节正文为空，无法完成复审。");
+    }
+
+    const latestChapter = await prisma.chapter.findFirst({
+      where: { id: input.chapterId, novelId: input.novelId },
+      select: { content: true },
+    });
+    if (!latestChapter) {
+      throw new Error("章节不存在");
+    }
+    if (
+      input.expectedContentHash !== undefined
+      && hashChapterContent(latestChapter.content ?? "") !== input.expectedContentHash
+    ) {
+      throw new ChapterContentVersionConflictError(input.chapterId);
+    }
+
+    const finalized = await this.deps.contentFinalizationService.finalizeChapterContent({
+      novelId: input.novelId,
+      chapterId: input.chapterId,
+      request: {
+        provider: input.options.provider,
+        model: input.options.model,
+        temperature: input.options.temperature,
+      },
+      contextPackage: input.contextPackage,
+      content: input.content,
+      runId: null,
+      startMs: null,
+      deferArtifactBackgroundSync: true,
+      scheduleDeferredArtifactBackgroundSync: false,
+    });
+    const recheck = this.evaluateRepairRecheck(input.content, finalized);
+    const { canApproveChapter } = await this.recordRepairRecheckOutcome({
+      novelId: input.novelId,
+      chapterId: input.chapterId,
+      chapterOrder: input.chapterOrder,
+      options: input.options,
+      contextPackage: input.contextPackage,
+      finalized,
+      recheck,
+    });
+
+    input.helpers.writeFrame({
+      type: "run_status",
+      runId,
+      status: "succeeded",
+      phase: "completed",
+      message: canApproveChapter
+        ? `AI 复核认为正文无需修改，保留原稿。${input.reason} 复审已通过，本章已达到可继续推进状态。`
+        : `AI 复核认为正文无需修改，保留原稿。${input.reason} 复审仍有问题待继续处理。`,
+      uiMessage: { key: "novelEditor:repairNoChange", params: { reason: input.reason } },
+    });
+  }
+
   private async finalizeRepairResult(input: {
     novelId: string;
     chapterId: string;
+    chapterOrder: number;
     options: RepairOptions;
     content: string;
     expectedContentHash?: string;
@@ -240,12 +322,8 @@ export class ChapterRepairStreamRuntime {
       deferArtifactBackgroundSync: true,
       scheduleDeferredArtifactBackgroundSync: false,
     });
-    const evaluation = evaluateChapterAcceptance({
-      content: repairedContent,
-      runtimePackage: finalized.runtimePackage,
-      qualityThreshold: 75,
-    });
-    const pass = !finalized.needsRepair && evaluation.pass;
+    const recheck = this.evaluateRepairRecheck(repairedContent, finalized);
+    const { pass } = recheck;
     const artifactSyncResult = await this.deps.artifactSyncService.syncChapterArtifacts(
       input.novelId,
       input.chapterId,
@@ -263,6 +341,41 @@ export class ChapterRepairStreamRuntime {
       throw new ChapterArtifactSyncBoundaryError(artifactSyncResult);
     }
 
+    const { canApproveChapter } = await this.recordRepairRecheckOutcome({
+      novelId: input.novelId,
+      chapterId: input.chapterId,
+      chapterOrder: input.chapterOrder,
+      options: input.options,
+      contextPackage: input.contextPackage,
+      finalized,
+      recheck,
+    });
+
+    input.helpers.writeFrame({
+      type: "run_status",
+      runId,
+      status: "succeeded",
+      phase: "completed",
+      message: canApproveChapter
+        ? "章节修复已完成，本章已达到可继续推进状态。"
+        : "修复稿已保存，但仍有问题待继续处理。",
+    });
+  }
+
+  private evaluateRepairRecheck(
+    content: string,
+    finalized: Awaited<ReturnType<ChapterContentFinalizationService["finalizeChapterContent"]>>,
+  ) {
+    if (!finalized?.runtimePackage?.audit?.score) {
+      throw new Error("章节复审未返回有效评分结果，未更新质量闭环。");
+    }
+    const evaluation = evaluateChapterAcceptance({
+      content,
+      runtimePackage: finalized.runtimePackage,
+      qualityThreshold: 75,
+    });
+    const hasUnavailableReview = evaluation.hasAcceptanceGateUnavailable || evaluation.hasStyleReviewUnavailable;
+    const pass = !finalized.needsRepair && evaluation.pass && !hasUnavailableReview;
     const replanRecommendation = finalized.runtimePackage.replanRecommendation;
     const isGlobalStopReplan = Boolean(
       replanRecommendation?.recommended
@@ -270,6 +383,28 @@ export class ChapterRepairStreamRuntime {
       && replanRecommendation.scope === "global_book",
     );
     const canApproveChapter = pass && !isGlobalStopReplan;
+    const effectiveScore = evaluation.hasAcceptanceGateUnavailable
+      ? { coherence: 0, repetition: 0, pacing: 0, voice: 0, engagement: 0, overall: 0 }
+      : finalized.runtimePackage.audit.score;
+    return {
+      evaluation,
+      pass,
+      replanRecommendation,
+      canApproveChapter,
+      effectiveScore,
+    };
+  }
+
+  private async recordRepairRecheckOutcome(input: {
+    novelId: string;
+    chapterId: string;
+    chapterOrder: number;
+    options: RepairOptions;
+    contextPackage: GenerationContextPackage;
+    finalized: Awaited<ReturnType<ChapterContentFinalizationService["finalizeChapterContent"]>>;
+    recheck: ReturnType<ChapterRepairStreamRuntime["evaluateRepairRecheck"]>;
+  }): Promise<{ canApproveChapter: boolean }> {
+    const { evaluation, replanRecommendation, canApproveChapter, effectiveScore } = input.recheck;
     const recordQualityAssessment = this.deps.recordQualityAssessment
       ?? ((assessmentInput: Parameters<typeof chapterQualityLoopService.recordAssessment>[0]) => (
         chapterQualityLoopService.recordAssessment(assessmentInput)
@@ -277,10 +412,10 @@ export class ChapterRepairStreamRuntime {
     await recordQualityAssessment({
       novelId: input.novelId,
       chapterId: input.chapterId,
-      chapterOrder: input.contextPackage.chapter.order,
-      score: finalized.runtimePackage.audit.score,
+      chapterOrder: input.contextPackage.chapter?.order ?? input.chapterOrder,
+      score: effectiveScore,
       issues: evaluation.issues,
-      runtimePackage: finalized.runtimePackage,
+      runtimePackage: input.finalized.runtimePackage,
       replanRecommendation,
       source: "repair_recheck",
       terminalAction: canApproveChapter ? "defer_and_continue" : null,
@@ -296,15 +431,7 @@ export class ChapterRepairStreamRuntime {
       }
     }
 
-    input.helpers.writeFrame({
-      type: "run_status",
-      runId,
-      status: "succeeded",
-      phase: "completed",
-      message: canApproveChapter
-        ? "章节修复已完成，本章已达到可继续推进状态。"
-        : "修复稿已保存，但仍有问题待继续处理。",
-    });
+    return { canApproveChapter };
   }
 }
 
