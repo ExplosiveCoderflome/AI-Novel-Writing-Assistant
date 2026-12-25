@@ -6,7 +6,10 @@ import type {
 } from "@ai-novel/shared/types/novel/bookUnderstanding";
 import type { ChapterWriteContext } from "@ai-novel/shared/types/chapterRuntime";
 import { lookupScopedProseEvidence } from "../../context/proseEvidenceLookup";
-import { resolveEpistemicPerspectiveView } from "../../understanding";
+import {
+  resolveCharacterNameAsOfChapter,
+  resolveEpistemicPerspectiveView,
+} from "../../understanding";
 
 const MAX_DISTANT_SCENE_QUERIES = 10;
 const MAX_DISTANT_PROSE_EXCERPTS = 4;
@@ -308,6 +311,14 @@ function formatInformationStateSummary(fact: string, summary: string | null | un
   return `${factKey}：${detail}`;
 }
 
+function normalizeBeliefDedupKey(text: string): string {
+  return text
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[：:]\s*/g, "：")
+    .replace(/[。！？.!?；;]+$/g, "");
+}
+
 /**
  * Derives continuous historical character alias intervals from real production
  * `CharacterForwardAdjustment` rows written by in-story character renaming and revert.
@@ -415,7 +426,11 @@ export function buildCharacterAliasHistoriesFromForwardAdjustments(
  * Guarantees:
  * - Never prints `worldTruthSummary`, `authorMotivation`, future chapter updates,
  *   future fact `subject` names, or other characters' private belief summaries / secrets.
- * - Resolves historical character names valid at `chapterOrder - 1`.
+ * - Resolves character display names at `chapterOrder` (aligning with in-story rename
+ *   `effectiveFromChapterOrder` and `character-name-identity.md`), while keeping epistemic
+ *   facts strictly before `chapterOrder` (`chapterOrder - 1`).
+ * - Deduplicates identical beliefs across `InformationState`, `CharacterState`, and
+ *   `CharacterMindSnapshot` using normalized raw text and formatted summaries.
  * - Returns `[]` when a novel has no epistemic facts, mind states, or alias history,
  *   keeping unbound-outline / legacy auto-writing behavior completely unchanged.
  */
@@ -448,7 +463,7 @@ export function resolveCharacterEpistemicBoundariesForWriter(input: {
   const coveredCharacterFacts = new Set<string>();
   const seenBeliefByChar = new Map<string, Set<string>>();
   const markCharBelief = (characterId: string, text: string): boolean => {
-    const key = text.trim();
+    const key = normalizeBeliefDedupKey(text);
     if (!key) return false;
     const set = seenBeliefByChar.get(characterId) ?? new Set<string>();
     if (set.has(key)) return false;
@@ -456,6 +471,13 @@ export function resolveCharacterEpistemicBoundariesForWriter(input: {
     seenBeliefByChar.set(characterId, set);
     return true;
   };
+  for (const fact of eligibleExplicitFacts) {
+    for (const u of fact.updates) {
+      if (u.perspective === "character" && u.characterId && u.effectiveChapter <= effectiveMaxOrder) {
+        markCharBelief(u.characterId, u.beliefSummary);
+      }
+    }
+  }
 
   // 1. Real production `StoryStateSnapshot` -> `InformationState` (strictly before chapterOrder).
   const infoFactMap = new Map<string, { fact: EpistemicFactDefinition; updates: EpistemicKnowledgeUpdate[] }>();
@@ -489,6 +511,7 @@ export function resolveCharacterEpistemicBoundariesForWriter(input: {
       bucket.fact.establishedAtChapter = row.sourceChapterOrder;
     }
 
+    const rawSummary = (row.summary ?? "").trim();
     const beliefSummary = formatInformationStateSummary(factKey, row.summary);
     const update: EpistemicKnowledgeUpdate = {
       perspective: isReader ? "reader" : "character",
@@ -503,10 +526,21 @@ export function resolveCharacterEpistemicBoundariesForWriter(input: {
     bucket.updates.push(update);
 
     if (isReader) {
-      coveredReaderFacts.add(factKey);
+      coveredReaderFacts.add(normalizeBeliefDedupKey(factKey));
+      coveredReaderFacts.add(normalizeBeliefDedupKey(beliefSummary));
+      if (rawSummary) {
+        coveredReaderFacts.add(normalizeBeliefDedupKey(rawSummary));
+      }
     } else if (row.holderRefId) {
-      coveredCharacterFacts.add(factKey);
+      coveredCharacterFacts.add(normalizeBeliefDedupKey(factKey));
+      coveredCharacterFacts.add(normalizeBeliefDedupKey(beliefSummary));
+      if (rawSummary) {
+        coveredCharacterFacts.add(normalizeBeliefDedupKey(rawSummary));
+      }
       markCharBelief(row.holderRefId, factKey);
+      if (rawSummary) {
+        markCharBelief(row.holderRefId, rawSummary);
+      }
       markCharBelief(row.holderRefId, beliefSummary);
     }
   }
@@ -656,7 +690,7 @@ export function resolveCharacterEpistemicBoundariesForWriter(input: {
 
   for (const [idx, fact] of (input.publicKnowledge ?? []).slice(0, 6).entries()) {
     const trimmed = fact.trim();
-    if (!trimmed || coveredReaderFacts.has(trimmed)) continue;
+    if (!trimmed || coveredReaderFacts.has(normalizeBeliefDedupKey(trimmed))) continue;
     facts.push({
       factId: `public-knowledge:${idx}`,
       subject: "已公开线索",
@@ -674,7 +708,7 @@ export function resolveCharacterEpistemicBoundariesForWriter(input: {
   }
 
   const secretItems = Array.from(new Set([
-    ...(input.hiddenKnowledge ?? []).filter((item) => !coveredCharacterFacts.has(item.trim())),
+    ...(input.hiddenKnowledge ?? []).filter((item) => !coveredCharacterFacts.has(normalizeBeliefDedupKey(item))),
     ...(input.protectedSecrets ?? []),
   ].map((item) => item.trim()).filter(Boolean))).slice(0, 8);
   secretItems.forEach((_secret, idx) => {
@@ -725,6 +759,9 @@ export function resolveCharacterEpistemicBoundariesForWriter(input: {
     lines.push(line);
   };
 
+  const currentChapterOrder = Math.max(1, input.chapterOrder);
+  const aliasHistoryByCharId = new Map(aliasHistories.map((history) => [history.characterId, history]));
+
   const targetParticipantIds = input.participantCharacterIds.length > 0
     ? input.participantCharacterIds.slice(0, MAX_EPISTEMIC_PARTICIPANTS)
     : [];
@@ -739,7 +776,10 @@ export function resolveCharacterEpistemicBoundariesForWriter(input: {
       facts,
       aliasHistories,
     });
-    const displayName = view.characterDisplayName ?? characterNameById.get(characterId) ?? characterId;
+    const aliasHistory = aliasHistoryByCharId.get(characterId);
+    const displayName = aliasHistory
+      ? resolveCharacterNameAsOfChapter(aliasHistory, currentChapterOrder)
+      : (view.characterDisplayName ?? characterNameById.get(characterId) ?? characterId);
     const hasExplicitAlias = explicitAliasByCharId.has(characterId);
     const visibleSummaryParts = view.visibleFacts.slice(0, 4).map((item) => (
       `[${EPISTEMIC_STATUS_LABELS[item.status] ?? item.status}] ${item.visibleSummary}`
@@ -772,7 +812,7 @@ export function resolveCharacterEpistemicBoundariesForWriter(input: {
     }
     const segments: string[] = [];
     if (hasExplicitAlias) {
-      segments.push(`截止第 ${effectiveMaxOrder} 章称呼=${displayName}`);
+      segments.push(`第 ${currentChapterOrder} 章称呼=${displayName}`);
     }
     if (visibleSummaryParts.length > 0) {
       segments.push(`当前认知：${visibleSummaryParts.join("；")}`);

@@ -405,6 +405,18 @@ test("P0-1: Ch 30 & Ch 80 writer prompt and delivery receipts include D3 prefere
       assert.ok(!pkg.authorPreferences?.some((line) => line.includes("REVOKED_PREF_MUST_NOT_APPEAR")), `Ch ${chapterOrder} must exclude revoked preference`);
       assert.ok(pkg.distantProseEvidence?.some((line) => line.includes("第 7 章") && line.includes("青铜钥匙") && line.includes("旧船厂丙字七号")), `Ch ${chapterOrder} should include Ch 7 distant prose evidence`);
       assert.ok(pkg.characterEpistemicBoundaries?.some((line) => line.includes("林舟") && line.includes(expectedHeroBelief)), `Ch ${chapterOrder} should include hero epistemic boundary`);
+      const epistemicJoined = (pkg.characterEpistemicBoundaries ?? []).join("\n");
+      assert.equal(
+        epistemicJoined.split(expectedHeroBelief).length - 1,
+        1,
+        `Ch ${chapterOrder} must deduplicate hero belief across InformationState / CharacterState / CharacterMindSnapshot`,
+      );
+      if (chapterOrder === 80) {
+        assert.ok(
+          !epistemicJoined.includes("深信父亲十年前已不在人世"),
+          "Ch 80 must not re-emit stale Ch 1 misbelief from older CharacterState / CharacterMindSnapshot",
+        );
+      }
 
       const allBlocks = getAllContextBlocks(pkg);
       const selection = selectContextBlocks(allBlocks, chapterWriterPrompt.contextPolicy);
@@ -493,9 +505,82 @@ test("P0-1: Ch 30 & Ch 80 writer prompt and delivery receipts include D3 prefere
       },
     });
     const ch10Assembled = await assembler.assemble(novelId, `${novelId}-c10`, {});
+    const ch10Boundaries = ch10Assembled.contextPackage.characterEpistemicBoundaries ?? [];
+    const ch10Joined = ch10Boundaries.join("\n");
     assert.ok(
-      ch10Assembled.contextPackage.characterEpistemicBoundaries?.some((line) => line.includes("截止第 9 章称呼=阿木")),
+      ch10Boundaries.some((line) => line.includes("第 10 章称呼=阿木")),
       "Ch 10 epistemic boundary must resolve historical alias 阿木 before Ch 20 rename",
+    );
+    assert.ok(
+      !ch10Joined.includes("林舟"),
+      "Ch 10 epistemic boundary must not leak future rename 林舟 before Ch 20",
+    );
+
+    // Effective rename boundary check AT Ch 20 (created after Ch 30/80 loop so their snapshots stay untouched):
+    // Alias resolves at current chapter 20 (林舟), while epistemic facts stay strictly BEFORE Ch 20.
+    await prisma.chapter.create({
+      data: {
+        id: `${novelId}-c20`,
+        novelId,
+        order: 20,
+        title: "改名生效章",
+        content: "",
+      },
+    });
+    await prisma.storyPlan.create({
+      data: {
+        id: `${novelId}-p20`,
+        novelId,
+        chapterId: `${novelId}-c20`,
+        level: "chapter",
+        planRole: "progress",
+        title: "改名生效章",
+        objective: "启用新名字继续追查",
+        participantsJson: JSON.stringify(["林舟"]),
+        revealsJson: JSON.stringify([]),
+        riskNotesJson: JSON.stringify([]),
+        mustAdvanceJson: JSON.stringify(["继续查证"]),
+        mustPreserveJson: JSON.stringify([]),
+      },
+    });
+    await prisma.storyStateSnapshot.create({
+      data: {
+        id: `${novelId}-snap-c20`,
+        novelId,
+        sourceChapterId: `${novelId}-c20`,
+        summary: "第20章状态快照",
+        informationStates: {
+          create: [
+            {
+              holderType: "character",
+              holderRefId: hero.id,
+              fact: "第20章当章新线索",
+              status: "known",
+              summary: "CH20_SAME_CHAPTER_FACT_MUST_NOT_LEAK",
+            },
+          ],
+        },
+      },
+    });
+    const ch20Assembled = await assembler.assemble(novelId, `${novelId}-c20`, {});
+    const ch20Boundaries = ch20Assembled.contextPackage.characterEpistemicBoundaries ?? [];
+    const ch20Joined = ch20Boundaries.join("\n");
+    assert.ok(
+      ch20Boundaries.some((line) => line.startsWith("林舟：") && line.includes("第 20 章称呼=林舟")),
+      "Ch 20 epistemic boundary must resolve current-chapter alias 林舟 on rename effective chapter",
+    );
+    assert.ok(
+      !ch20Joined.includes("阿木"),
+      "Ch 20 epistemic boundary must not report outdated alias 阿木 on rename effective chapter",
+    );
+    assert.equal(
+      ch20Joined.split("深信父亲十年前已不在人世").length - 1,
+      1,
+      "Ch 20 epistemic boundary must retain Ch 1 pre-chapter belief exactly once",
+    );
+    assert.ok(
+      !ch20Joined.includes("CH20_SAME_CHAPTER_FACT_MUST_NOT_LEAK"),
+      "Ch 20 epistemic boundary must keep epistemic facts strictly before Ch 20",
     );
 
     // Ensure zero CreativeDecision epistemic/alias rows were relied upon
@@ -579,6 +664,136 @@ test("P2-1: explicit future epistemic fact subjects never leak into earlier chap
   assert.ok(!joined.includes("WORLD_TRUTH_"));
   assert.ok(!joined.includes("VILLAIN_"));
   assert.ok(joined.includes("早期已发生旧案真相"), "Already-established pre-cutoff secret subject remains guarded");
+});
+
+test("PR #663 review fixes: alias resolves at current chapter boundary (Ch 1/19/20) and beliefs deduplicate across sources", () => {
+  const renameAdjustments = [
+    {
+      characterId: "hero",
+      revision: 1,
+      effectiveFromChapterOrder: 20,
+      beforeJson: JSON.stringify({ name: "阿木" }),
+      afterJson: JSON.stringify({ name: "林舟" }),
+    },
+  ];
+  const characters = [{ id: "hero", name: "林舟" }];
+
+  // Ch 1: must resolve 阿木 (not fall back to canonicalName 林舟 when effectiveMaxOrder = 0)
+  const ch1Lines = resolveCharacterEpistemicBoundariesForWriter({
+    novelId: "alias-boundary-test",
+    chapterOrder: 1,
+    participantCharacterIds: ["hero"],
+    characters,
+    characterMindRows: [],
+    characterForwardAdjustments: renameAdjustments,
+  });
+  const ch1Joined = ch1Lines.join("\n");
+  assert.ok(ch1Lines.some((line) => line.startsWith("阿木：") && line.includes("第 1 章称呼=阿木")));
+  assert.ok(!ch1Joined.includes("林舟"), "Ch 1 must not leak Ch 20 rename 林舟");
+
+  // Ch 19: last chapter before rename still resolves 阿木
+  const ch19Lines = resolveCharacterEpistemicBoundariesForWriter({
+    novelId: "alias-boundary-test",
+    chapterOrder: 19,
+    participantCharacterIds: ["hero"],
+    characters,
+    characterMindRows: [],
+    characterForwardAdjustments: renameAdjustments,
+  });
+  assert.ok(ch19Lines.some((line) => line.startsWith("阿木：") && line.includes("第 19 章称呼=阿木")));
+  assert.ok(!ch19Lines.join("\n").includes("林舟"));
+
+  // Ch 20: rename effective chapter resolves 林舟 while keeping epistemic facts strictly before Ch 20
+  const ch20Lines = resolveCharacterEpistemicBoundariesForWriter({
+    novelId: "alias-boundary-test",
+    chapterOrder: 20,
+    participantCharacterIds: ["hero"],
+    characters,
+    characterMindRows: [
+      {
+        characterId: "hero",
+        privateIntent: null,
+        beliefsJson: JSON.stringify(["CH20_MIND_MUST_NOT_LEAK"]),
+        misbeliefsJson: JSON.stringify(["深信父亲十年前已不在人世。"]),
+        sourceChapter: { order: 1 },
+      },
+      {
+        characterId: "hero",
+        privateIntent: null,
+        beliefsJson: JSON.stringify(["CH20_SAME_CHAPTER_BELIEF"]),
+        misbeliefsJson: JSON.stringify([]),
+        sourceChapter: { order: 20 },
+      },
+    ],
+    informationStateRows: [
+      {
+        holderType: "character",
+        holderRefId: "hero",
+        fact: "父亲下落",
+        status: "misbelief",
+        summary: "深信父亲十年前已不在人世",
+        sourceChapterOrder: 1,
+      },
+      {
+        holderType: "character",
+        holderRefId: "hero",
+        fact: "当章真相",
+        status: "known",
+        summary: "CH20_INFO_STATE_MUST_NOT_LEAK",
+        sourceChapterOrder: 20,
+      },
+    ],
+    characterStateRows: [
+      {
+        characterId: "hero",
+        knownFactsJson: JSON.stringify(["父亲下落：深信父亲十年前已不在人世", "手里握有缺角青铜钥匙"]),
+        misbeliefsJson: JSON.stringify(["深信父亲十年前已不在人世"]),
+        sourceChapterOrder: 1,
+      },
+    ],
+    characterForwardAdjustments: renameAdjustments,
+    explicitFacts: [
+      {
+        factId: "explicit-dup",
+        subject: "重复显式认知",
+        worldTruthSummary: "",
+        establishedAtChapter: 1,
+        updates: [
+          {
+            perspective: "character",
+            characterId: "hero",
+            effectiveChapter: 1,
+            status: "knows_truth",
+            beliefSummary: "已知旧邮票来自北岸。",
+            evidenceOrigin: "confirmed_archive",
+            sourceChapterOrder: 1,
+          },
+        ],
+      },
+    ],
+  });
+  const ch20Joined = ch20Lines.join("\n");
+  assert.ok(ch20Lines.some((line) => line.startsWith("林舟：") && line.includes("第 20 章称呼=林舟")));
+  assert.ok(!ch20Joined.includes("阿木"));
+  assert.ok(!ch20Joined.includes("CH20_INFO_STATE_MUST_NOT_LEAK"));
+  assert.ok(!ch20Joined.includes("CH20_SAME_CHAPTER_BELIEF"));
+  assert.equal(
+    ch20Joined.split("深信父亲十年前已不在人世").length - 1,
+    1,
+    "Raw summary, trailing punctuation variant, and factKey：summary variant must deduplicate to one entry",
+  );
+  assert.ok(
+    ch20Joined.includes("手里握有缺角青铜钥匙"),
+    "Distinct belief from CharacterState must still be preserved",
+  );
+  assert.ok(
+    ch20Joined.includes("已知旧邮票来自北岸"),
+    "Explicit character belief must be preserved",
+  );
+  assert.equal(
+    ch20Joined.split("已知旧邮票来自北岸").length - 1,
+    1,
+  );
 });
 
 test("Unbound-outline regression: novel without outline binding, preferences, clues, or epistemic facts injects zero P0-1 optional blocks", async (t) => {
