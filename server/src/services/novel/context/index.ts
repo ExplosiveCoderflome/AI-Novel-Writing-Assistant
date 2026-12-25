@@ -18,3 +18,7 @@ export {
 } from "./storyStateReader";
 export { lookupScopedProseEvidence } from "./proseEvidenceLookup";
 export { analyzeThreeLayerChapterImpact } from "./changeImpactAnalyzer";
+export {
+  analyzeHistoricalChapterManualEditImpact,
+  type HistoricalChapterManualEditImpactResult,
+} from "./chapterManualEditImpact";

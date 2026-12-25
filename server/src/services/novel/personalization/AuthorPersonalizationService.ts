@@ -78,11 +78,14 @@ export async function proposeAuthorPreferencesFromEdits(input: {
   candidates: AuthorPreferenceCandidate[];
   skippedReason?: string;
 }> {
-  const activeObservations = input.observations.filter(
-    (obs) => obs.novelId === input.novelId && isActiveAuthorSignal(obs.signalSource),
+  const isSubstantiveActiveObservation = (obs: AuthorEditObservation): boolean => (
+    obs.novelId === input.novelId
+    && isActiveAuthorSignal(obs.signalSource)
+    && obs.beforeText.trim() !== obs.afterText.trim()
   );
+  const activeObservations = input.observations.filter(isSubstantiveActiveObservation);
   const ignoredPassiveCount = input.observations.filter(
-    (obs) => obs.novelId === input.novelId && !isActiveAuthorSignal(obs.signalSource),
+    (obs) => obs.novelId === input.novelId && !isSubstantiveActiveObservation(obs),
   ).length;
 
   if (activeObservations.length < MIN_ACTIVE_SIGNALS_FOR_PROPOSAL) {

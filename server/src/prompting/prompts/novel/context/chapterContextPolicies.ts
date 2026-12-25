@@ -81,6 +81,8 @@ export function normalizeChapterWriteContext(writeContext: ChapterWriteContext):
     previousChapterContent: writeContext.previousChapterContent ?? null,
     styleConstraints: writeContext.styleConstraints ?? [],
     authorPreferences: writeContext.authorPreferences ?? [],
+    distantProseEvidence: writeContext.distantProseEvidence ?? [],
+    characterEpistemicBoundaries: writeContext.characterEpistemicBoundaries ?? [],
     continuationConstraints: writeContext.continuationConstraints ?? [],
     adaptationCarryoverGuidance: writeContext.adaptationCarryoverGuidance?.trim() || null,
     ragFacts: writeContext.ragFacts ?? [],

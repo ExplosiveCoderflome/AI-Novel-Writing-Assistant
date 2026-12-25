@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GitBranch, Loader2, Merge, ShieldAlert } from "lucide-react";
 import type { StoryBranchMergePreview, StoryBranchSession } from "@ai-novel/shared/types/novel";
@@ -17,9 +17,19 @@ interface StoryBranchingSectionProps {
   novelId: string;
   chapters: readonly WorkspaceChapter[];
   preview?: boolean;
+  initialPrefill?: {
+    forkAfterChapterOrder: number;
+    authorQuestion: string;
+    nonce: number;
+  } | null;
 }
 
-export function StoryBranchingSection({ novelId, chapters, preview = false }: StoryBranchingSectionProps) {
+export function StoryBranchingSection({
+  novelId,
+  chapters,
+  preview = false,
+  initialPrefill = null,
+}: StoryBranchingSectionProps) {
   const { t } = useTranslation("directorNext");
   const llm = useLLMStore();
   const queryClient = useQueryClient();
@@ -37,6 +47,26 @@ export function StoryBranchingSection({ novelId, chapters, preview = false }: St
   const effectiveTargetChapterId = readableChapters.some((ch) => ch.id === targetChapterId)
     ? targetChapterId
     : (readableChapters[readableChapters.length - 1]?.id ?? "");
+
+  const appliedQuestionNonceRef = useRef<number | null>(null);
+  const appliedForkNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!initialPrefill) return;
+    if (appliedQuestionNonceRef.current !== initialPrefill.nonce) {
+      appliedQuestionNonceRef.current = initialPrefill.nonce;
+      if (initialPrefill.authorQuestion.trim()) {
+        setQuestion(initialPrefill.authorQuestion.trim());
+      }
+    }
+    if (
+      appliedForkNonceRef.current !== initialPrefill.nonce
+      && readableChapters.some((ch) => ch.order === initialPrefill.forkAfterChapterOrder)
+    ) {
+      appliedForkNonceRef.current = initialPrefill.nonce;
+      setForkOrder(initialPrefill.forkAfterChapterOrder);
+    }
+  }, [initialPrefill?.nonce, readableChapters]);
 
   const exploreMutation = useMutation({
     mutationFn: async () => {
@@ -132,7 +162,10 @@ export function StoryBranchingSection({ novelId, chapters, preview = false }: St
             <select
               value={forkOrder}
               disabled={preview || exploreMutation.isPending}
-              onChange={(e) => setForkOrder(Number(e.target.value) || 1)}
+              onChange={(e) => {
+                appliedForkNonceRef.current = initialPrefill?.nonce ?? null;
+                setForkOrder(Number(e.target.value) || 1);
+              }}
               className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
               {readableChapters.map((ch) => (

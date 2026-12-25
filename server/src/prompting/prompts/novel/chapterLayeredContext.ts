@@ -410,6 +410,8 @@ export function buildChapterWriteContext(input: {
     styleContract: input.contextPackage.styleContext?.compiledBlocks?.contract ?? null,
     styleConstraints: summarizeStyleConstraints(input.contextPackage),
     authorPreferences: takeUnique(input.contextPackage.authorPreferences ?? [], 12),
+    distantProseEvidence: takeUnique(input.contextPackage.distantProseEvidence ?? [], 6),
+    characterEpistemicBoundaries: takeUnique(input.contextPackage.characterEpistemicBoundaries ?? [], 12),
     continuationConstraints: summarizeContinuationConstraints(input.contextPackage),
     adaptationCarryoverGuidance: input.adaptationCarryoverGuidance ?? null,
     ragFacts: [],

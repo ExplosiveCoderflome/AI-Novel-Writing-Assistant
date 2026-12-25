@@ -66,6 +66,8 @@ const CONTEXT_GROUP_LABELS: Record<string, string> = {
   structure_obligations: "结构义务",
   style_contract: "风格合约",
   author_preferences: "已确认作者偏好",
+  distant_prose_evidence: "远期关键线索原文回读",
+  character_epistemic_boundaries: "当前章人物认知边界",
   timeline_context: "时间线",
   volume_window: "卷级窗口",
   world_rules: "世界规则",

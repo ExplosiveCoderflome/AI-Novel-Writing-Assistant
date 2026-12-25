@@ -49,18 +49,18 @@
 | **R4（长期资产与桌面发布）** | 离线旧书兼容、中断恢复、锁定守卫与偏好去私稿导出回归已通过 | 在真实 v0.9.9 / v0.9.10 桌面数据库副本上演练实际升级与断电恢复；执行 `pnpm verify:delivery` 与桌面发布检查后方可晋级 `main` |
 | **D6 / Gate ⑥（真实模型质量与盲读）** | 15 样本与 A–E 匿名盲读脚手架已就绪 | **需明确授权真实模型 API 预算**后，执行 20 章对比、100 章连续实测与多人匿名盲读 |
 
-## 6. 主链深度接线缺口审计与多 Agent 接力清单（2026-12-25 实查基线 `841cb8a9`）
+## 6. 主链深度接线缺口审计与多 Agent 接力清单（2026-12-25 更新）
 
-经全仓静态调用图核查，当前 `v1-dev`（PR `#660`）已打通 **独立读者冷读（D1）**、**全书理解读取（D2）**、**二稿精修与整章安全重写（D7 / #647）**、**隔离剧情推演（D5）**、**模型路由能力预检（F5 / #605 #607 #620）** 及 **新手首屏进度条（R3）** 的前后端闭环；但以下 4 项“主链深度接线”尚未接入日常写正文 / 改旧章 / 导演跑章主循环，已在私有 GitHub Project #1（`v1.0 Roadmap`）建卡并供其他 Agent 直接接力：
+经全仓静态调用图核查，当前 `v1-dev`（PR `#660` / `#662`）已打通 **独立读者冷读（D1）**、**全书理解读取（D2）**、**二稿精修与整章安全重写（D7 / #647）**、**隔离剧情推演（D5）**、**模型路由能力预检（F5 / #605 #607 #620）** 及 **新手首屏进度条（R3）** 的前后端闭环；本分支（`feat/v1-dev-p0-mainchain-wiring`）已完成全部 3 项 P0 主链深度接线（离线自动化回归已覆盖，真实外部模型 API 与真人盲读仍未执行）：
 
-| 接力编号 | 优先级 | 现状（已验证代码事实） | 下一步目标与核心落点 | 验收标准 |
-|---|---|---|---|---|
-| **P0-1 正文生产主链注入** | P0 | `resolveEffectiveAuthorPreferences` 仅接入二稿精修；`lookupScopedProseEvidence`（F4 原文回读）与 `resolveEpistemicPerspectiveView`（D2 认知边界）仅存在于独立服务与单测，尚未进入正文写作上下文装配 | 在 `server/src/services/novel/runtime/GenerationContextAssembler.ts`（及章节写作 Context Block 装配）按预算注入：① 本书已确认偏好（低优先级不覆盖硬事实/禁区）；② 远期关键线索原文回读片段；③ 当前章人物认知边界，并写入调用级资料使用回执 | 离线 SQLite 回归验证写第 30/80 章时有效 Prompt 与回执均包含三项资料且不泄露未来章与他者秘密 |
-| **P0-2 手动改稿自动提炼偏好** | P0 | `proposeAuthorPreferencesFromEdits` 已有服务端与 HTTP 接口，但编辑器/阅读器保存手动修改后尚未自动汇总改前/改后样本并弹出偏好候选确认 | 在 `ChapterEditorShell.tsx` / `ChapterReader` 手动保存正文后记录主动修改观测（复用现有 `NovelHumanStyleFeedbackService` 或观测队列），达到 `>= 2` 条主动信号后调用 `/v1/preferences/propose`，在前端展示“确认启用 / 忽略”轻量候选卡 | 单次特殊修改与被动保留绝不弹窗；累计 2 次以上同类主动改稿可触发候选、确认后对下章生效、撤销零残留 |
-| **P0-3 修改旧章自动三层影响提示** | P0 | `analyzeThreeLayerChapterImpact`（F4）已接入二稿精修，但作者在普通编辑器/工作台内联改完历史旧章保存时未自动触发 | 在手动保存历史旧章（非末章）成功后按需调用三层影响分析，返回失效摘要范围、带原句偏移的事实冲突及 `needs_review` 人物动机复核项，前端提供温和提醒与一键带入改书助手/剧情推演入口 | 绝不静默改写任何后文正文；仅展示带原文证据的冲突与复核项，支持忽略或一键交接 |
-| **P1-4 导演 V2 接入 D4 / D8 实验开关** | P1 | `planAdaptiveDirectorWindow`（D4）与 `simulateCharacterAgencyDraft`（D8）具备完整服务、PromptAsset 与隔离测试，但尚未挂载至自动导演 V2 主调度循环 | 在 V2 导演运行选项增加默认关闭的实验开关：开启后由 D4 为窗口内日常章/关键章建议 `ChapterExecutionPlan` 并经 F5 `validateAndNormalizeChapterExecutionPlan` 强校验；在重大节点可选触发 D8 纯草案推演供作者参考 | 默认关闭时与现行 V2 行为完全等价；开启后预算上限、手写锁定与 V1/V2 版本代次隔离 100% 不可绕过 |
+| 接力编号 | 优先级 | 状态与核心落点 | 验收证据 / 剩余项 |
+|---|---|---|---|
+| **P0-1 正文生产主链注入** | P0 | **已完成（3/3）**：① D3 本书已确认偏好（PR `#662`）与 ② F4 远期关键线索原文回读（`lookupScopedProseEvidence`，`perspective: "reader"` + `boundary: "before"`）③ D2 当前章人物认知边界（从真实生产表 `StoryStateSnapshot(InformationState/CharacterState)`、按章历史 `CharacterMindSnapshot` 与 `CharacterForwardAdjustment` 装配，经 `resolveEpistemicPerspectiveView` 严格截止本章前、按当前章号解析剧情内改名生效称呼、跨数据源按规范化原始文本与格式化摘要去重同一信念，并防未来事实 `subject` 泄露）已通过 `server/src/services/novel/runtime/context/chapterV1ContextEnrichment.ts` 接入 `GenerationContextAssembler`、`chapterWriterPrompt`（独立保底预算 `author_preferences: 400` / `character_epistemic_boundaries: 600` / `distant_prose_evidence: 900`，`review` 验收阶段保持隔离）及调用级回执 `contextGroupLabels.ts` | 离线 SQLite 回归 `server/tests/p0MainchainWiringSqlite.test.js` 验证写第 30/80 章时有效 Prompt 与回执均包含三项资料、不依赖任何孤儿 `CreativeDecision` 夹具、不泄露未来章/未来 `subject`/他者秘密、第 1/10/19/20 章准确切换剧情内改名生效称呼且第 20 章不泄露当章新事实（已回退改名不污染）、跨 `InformationState`/`CharacterState`/`CharacterMindSnapshot` 信念不重复占用配额，且未绑定大纲自由写作零额外注入 |
+| **P0-2 手动改稿自动提炼偏好** | P0 | **已完成**：新增纯前端队列 `client/src/lib/authorPreferences/editObservationQueue.ts` 与共享组件 `client/src/components/chapterEditing/useManualEditPreferenceProposal.ts` / `AuthorPreferenceCandidateBanner.tsx`，已接入 `ChapterEditorShell.tsx` 与 `ChapterReader.tsx`（含版本恢复保存 `isSnapshotRestore` 标记、纯插入/纯删除相邻锚点提取与 `once` 作用域指向下一章 `chapterOrder + 1`）；后端 `AuthorPersonalizationService` 同步拒绝前后文本相同的空改信号，`/v1/preferences/confirm` 支持透传支撑例句 | 单次修改、被动保留、快照/版本恢复、自动修复与重复指纹均不弹窗；纯插入/纯删除与替换改稿累计 `>= 2` 条实质主动改稿后调用 `/v1/preferences/propose` 展示轻量「确认启用 / 忽略」卡，`once` 规则仅作用于下一章，支持一键撤销且下章零残留（详见 `p0MainchainWiringSqlite.test.js` 与 `client/tests/p0MainchainEditorWiring.test.js`） |
+| **P0-3 修改旧章自动三层影响提示** | P0 | **已完成**：新增只读服务 `server/src/services/novel/context/chapterManualEditImpact.ts` 与薄路由 `POST /api/novels/:id/v1/chapters/:chapterId/change-impact`，前端新增 `client/src/lib/chapterChangeImpact/changeImpactHandoff.ts` 与 `useHistoricalChapterImpact.ts` / `HistoricalChapterImpactBanner.tsx`，已接入 `ChapterEditorShell.tsx`、`ChapterReader.tsx`（后续无影响或末章保存自动清空旧报告）并打通改书助手预填与「试读与精修 -> 剧情分支推演」交接（消费后自动清理交接请求且章节刷新不重置用户输入问题） | 末章不触发；历史旧章保存后返回第一层失效摘要范围、第二层带原句与偏移的事实冲突及第三层 `needs_review` + `authorDecisionRequired: true` 人物动机复核项；绝不静默改写任何后文正文（浏览器实机交互验收留待作者走查） |
+| **P1-4 导演 V2 接入 D4 / D8 实验开关** | P1 | 待接入：`planAdaptiveDirectorWindow`（D4）与 `simulateCharacterAgencyDraft`（D8）具备完整服务、PromptAsset 与隔离测试，尚未挂载至自动导演 V2 主调度循环 | 在 V2 导演运行选项增加默认关闭的实验开关：开启后由 D4 为窗口内日常章/关键章建议 `ChapterExecutionPlan` 并经 F5 强校验；在重大节点可选触发 D8 纯草案推演供作者参考 |
 
 > **给其他审查与开发 Agent 的协作约定**：
-> 1. 所有 v1.0 开发与修复统一基于分支 `v1-dev`（PR `#660`），提交前先 `git fetch origin` 并与 `origin/v1-dev` 对齐，避免覆盖并行 Agent 的修复。
+> 1. 所有 v1.0 开发与修复统一基于分支 `v1-dev`（PR `#660` / `#662`），提交前先 `git fetch origin` 并与 `origin/v1-dev` 对齐，避免覆盖并行 Agent 的修复。
 > 2. 禁止在未运行真实外部模型 API 与真人匿名盲读（Gate ⑥ / D6）前宣称创作质量已提升。
 > 3. 涉及前端文案须保持中英文 1:1 词条并运行 `pnpm --dir client run prepare:i18n`、`typecheck`、`uiVisualContract` 与 `i18n-ui-coverage` 校验。

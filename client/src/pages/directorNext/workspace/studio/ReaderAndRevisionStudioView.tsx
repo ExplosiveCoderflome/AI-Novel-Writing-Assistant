@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getNovelConfirmedUnderstanding } from "@/api/novel";
 import { useTranslation } from "@/i18n";
@@ -15,6 +15,16 @@ interface ReaderAndRevisionStudioViewProps {
   preview?: boolean;
   onHandoffToBookEdit?: (prompt: string) => void;
   onChapterContentUpdated?: () => Promise<void> | void;
+  initialStudioRequest?: {
+    tab: StudioTab;
+    branchingPrefill?: {
+      forkAfterChapterOrder: number;
+      authorQuestion: string;
+      nonce: number;
+    };
+    nonce: number;
+  } | null;
+  onConsumeStudioRequest?: (nonce: number) => void;
 }
 
 export function ReaderAndRevisionStudioView({
@@ -22,10 +32,30 @@ export function ReaderAndRevisionStudioView({
   preview = false,
   onHandoffToBookEdit,
   onChapterContentUpdated,
+  initialStudioRequest = null,
+  onConsumeStudioRequest,
 }: ReaderAndRevisionStudioViewProps) {
   const { t } = useTranslation("directorNext");
-  const [activeTab, setActiveTab] = useState<StudioTab>("reader");
-  const [visitedTabs, setVisitedTabs] = useState<Set<StudioTab>>(() => new Set(["reader"]));
+  const [activeTab, setActiveTab] = useState<StudioTab>(() => initialStudioRequest?.tab ?? "reader");
+  const [visitedTabs, setVisitedTabs] = useState<Set<StudioTab>>(() => new Set([initialStudioRequest?.tab ?? "reader"]));
+  const [branchingPrefill, setBranchingPrefill] = useState<{
+    forkAfterChapterOrder: number;
+    authorQuestion: string;
+    nonce: number;
+  } | null>(() => initialStudioRequest?.branchingPrefill ?? null);
+
+  useEffect(() => {
+    if (!initialStudioRequest) return;
+    setActiveTab(initialStudioRequest.tab);
+    setVisitedTabs((prev) => {
+      if (prev.has(initialStudioRequest.tab)) return prev;
+      const next = new Set(prev);
+      next.add(initialStudioRequest.tab);
+      return next;
+    });
+    setBranchingPrefill(initialStudioRequest.branchingPrefill ?? null);
+    onConsumeStudioRequest?.(initialStudioRequest.nonce);
+  }, [initialStudioRequest?.nonce]);
 
   const selectTab = (tab: StudioTab) => {
     setActiveTab(tab);
@@ -163,6 +193,7 @@ export function ReaderAndRevisionStudioView({
               novelId={book.novel.id}
               chapters={book.chapters}
               preview={preview}
+              initialPrefill={branchingPrefill}
             />
           </div>
         ) : null}

@@ -11,6 +11,7 @@ import {
   SECOND_DRAFT_PROPOSAL_STATUSES,
 } from "@ai-novel/shared/types/novel/secondDraftEdit";
 import { readConfirmedBookUnderstanding } from "../../../../services/novel/understanding";
+import { analyzeHistoricalChapterManualEditImpact } from "../../../../services/novel/context";
 import { runIndependentReaderColdRead } from "../../../../services/novel/reader";
 import {
   confirmAuthorPreference,
@@ -61,7 +62,20 @@ const confirmPreferenceBodySchema = z.object({
   characterId: z.string().trim().optional().nullable(),
   sceneTag: z.string().trim().optional().nullable(),
   chapterOrder: z.number().int().min(1).optional().nullable(),
+  examples: z.array(z.object({
+    beforeText: z.string().min(1),
+    afterText: z.string().min(1),
+    chapterOrder: z.number().int().min(1),
+  })).max(6).optional(),
   crossBookAllowed: z.boolean().optional(),
+});
+
+const chapterChangeImpactBodySchema = z.object({
+  previousContent: z.string(),
+  nextContent: z.string(),
+  changeKind: z.enum(["edit", "delete", "reorder", "rename", "undo"]).optional(),
+  changedFactTerms: z.array(z.string().trim().min(1)).max(20).optional(),
+  affectedCharacterNames: z.array(z.string().trim().min(1)).max(20).optional(),
 });
 
 const proposePreferenceBodySchema = z.object({
@@ -376,6 +390,24 @@ export function registerNovelV1StudioRoutes(deps: {
           res.status(409).json({ success: false, error: data.reason });
           return;
         }
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // P0-3 / F4: Read-only three-layer change impact analysis for historical chapter edits
+  router.post(
+    "/:id/v1/chapters/:chapterId/change-impact",
+    validate({ params: chapterTargetParamsSchema, body: chapterChangeImpactBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await analyzeHistoricalChapterManualEditImpact({
+          novelId: paramStr(req.params.id),
+          chapterId: paramStr(req.params.chapterId),
+          ...req.body,
+        });
         res.json({ success: true, data });
       } catch (error) {
         next(error);

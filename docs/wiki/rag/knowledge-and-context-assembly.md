@@ -138,19 +138,20 @@ Prompt Runner 的默认上下文提供者会加载 RAG 和章节生产能力。�
   - `character` 视角必须指定 `characterId`，仅可见本人截止范围内的经历与认知，禁止继承世界真相或其他角色秘密。
   - 实验分支通过 `branchId` 严格隔离，未采纳分支不得污染主线或跨分支可见。
 - **原文优先查证（`lookupScopedProseEvidence`）**：先按 `StoryReadScope` 过滤范围再检索；在预算内保留近期章节全量正文以留住语气与潜台词，对远期事件按场景锚点回读原文并附带精确偏移、来源哈希与截断原因；未命中线索如实记入 `missingReasons`，禁止虚构补全。
-- **三层修改影响分析（`analyzeThreeLayerChapterImpact`）**：修改前文后分别输出第一层确定性派生失效范围、第二层带原句引文与偏移的事实冲突、第三层标记 `needs_review` 且 `authorDecisionRequired: true` 的人物动机复核候选；绝不静默改写任何后文正文。
+- **三层修改影响分析（`analyzeThreeLayerChapterImpact` 与 `analyzeHistoricalChapterManualEditImpact`）**：修改前文后分别输出第一层确定性派生失效范围、第二层带原句引文与偏移的事实冲突、第三层标记 `needs_review` 且 `authorDecisionRequired: true` 的人物动机复核候选；绝不静默改写任何后文正文。普通编辑器（`ChapterEditorShell.tsx`）与导演阅读器内联编辑（`ChapterReader.tsx`）在手动保存历史旧章（非末章）成功后按需调用 `POST /api/novels/:id/v1/chapters/:chapterId/change-impact`，前端通过 `HistoricalChapterImpactBanner` 展示仅含原文证据的提醒，并支持忽略或一键带入改书助手 / 剧情分支推演（P0-3）。
 
 ## 全书理解、独立读者模拟与作者个性化（Stage 4 · D2 / D1 / D3）
 
 - **D2 全书理解与多视角认知矩阵（`server/src/services/novel/understanding/`）**：基于 `NovelContextReader` 汇总作者确认的全书意图与红线（`absoluteForbiddenRedLines` 保留 `[stage:<stageId>]` 标签，非空时同步返回结构化 `stageScopedRedLines`），并通过 `resolveEpistemicPerspectiveView` 严格按截止章与视角投影真相、怀疑与误解，同步支持角色历史别名还原，避免早期章节泄露未来真名或跨角色秘密。
 - **D1 独立 AI 读者与读感曲线（`server/src/services/novel/reader/`）**：注册独立 PromptAsset（`novel.reader.chapter_cold_read@v1`、`novel.reader.curve_diagnosis@v1`），仅通过 `readScopedStoryState({ perspective: "reader" })` 读取截止范围纯正文与版本匹配的累积阅读记忆，严禁透传书稿合同、细纲、任务单、场景卡、角色秘密或未来章节；所有引文经 `verifyExactQuoteInProse` 确定性核验，拒绝意译与脑补，且全程严格只读不修改正文或台账。
 - **D3 作者个性化偏好（`server/src/services/novel/personalization/`）**：
-  - 存储与提取守卫：注册 `novel.author.preference_extract@v1`，规则持久化于 `CreativeDecision`（分类 `author_preference_rule`）；被动保留（`passive_retention`）和自动修复（`model_auto_repair`）绝不计入信号，主动修改/拒绝信号不足 2 条时不自动生成候选。
+  - 存储与提取守卫：注册 `novel.author.preference_extract@v1`，规则持久化于 `CreativeDecision`（分类 `author_preference_rule`）；被动保留（`passive_retention`）、自动修复（`model_auto_repair`）及前后文本完全相同的空改信号绝不计入信号，主动修改/拒绝信号不足 2 条时不自动生成候选。
+  - 编辑器手动改稿观测闭环（P0-2）：`client/src/lib/authorPreferences/editObservationQueue.ts` 在 `ChapterEditorShell.tsx` / `ChapterReader.tsx` 手动保存正文后提取实质改动段（支持替换、纯插入与纯删除，纯插入/删除自动附带相邻未改动段落紧凑锚点；忽略版本/快照恢复保存、被动保留与重复指纹），累计 `>= 2` 条主动信号后异步调用 `/v1/preferences/propose`，经 `AuthorPreferenceCandidateBanner` 展示轻量「确认启用 / 忽略」卡；`once` 作用域自动指向下一章（当前保存章号 `+ 1`），确保与“从下一章开始生效”提示一致，并支持快捷撤销且零残留。
   - 作用域优先级与例外隔离：`resolveEffectiveAuthorPreferencesFromRows` 按 `once > scene > character > book > author_long_term` 排序。`once` / `character` / `scene` 等局部作用域必须显式匹配当前 `chapterOrder`、`characterId` / `characterIds` 或 `sceneTag`，防止单章/角色/场景规则泄露到全书或多章查询。`matchesException` 支持按 `chapterOrder`、`characterId` / `characterIds` 与 `sceneTag` 组合条件局部抑制书级规则（至少含一项条件）。撤销规则立即置为 `active: false` 且不影响已写旧稿；跨书复用默认关闭，仅在 `crossBookOptIn === true` 且规则为 `author_long_term` + `crossBookAllowed === true` 时生效，导出时自动剥离来源书私稿例句。
-  - 主链路注入与隔离边界：
+  - 主链路注入与隔离边界（P0-1）：
     - `authorPreferencesReader` 将生效规则格式化为人类可读文本（禁止暴露原始 JSON 与已撤销规则），并排除未匹配当前 `chapterOrder` 的 `once` 规则。
     - 章节规划（`planner/chapter/prepare.ts`、`readInputs.ts`、`plannerContextBlocks.ts`）：`resolveChapterPlanPreferenceCharacterIds` 仅传入 `characterDynamicsOverview` 中 `plannedChapterOrders` 明确包含当前章号且存在于本书角色表的角色 ID，缺失结构化出场信息时传空数组，避免未出场角色误触发角色级例外或泄露 `character` 作用域规则。`plannerChapterPlanPrompt` 将 `author_preferences` 纳入 `preferredGroups`，避免 2400 token 紧预算下已确认偏好被挤出。
-    - 写章主链（`GenerationContextAssembler` + `chapterContextBlocks`）：对齐规划侧角色范围（使用本章 `resourceCharacterIds`），且仅在 `full` 与 `repair` 模式注入 `author_preferences`；`review`（验收）阶段保持隔离，防止软性偏好扰动 `buildAcceptanceCacheIdentity` 缓存哈希。
+    - 写章主链（`GenerationContextAssembler` + `context/chapterV1ContextEnrichment.ts` + `chapterContextBlocks`）：对齐规划侧角色范围（使用本章 `resourceCharacterIds`），在 `full` 与 `repair` 模式按保底预算注入三项上下文并写入调用级回执（`contextGroupLabels.ts`）：`author_preferences`（400 tokens）、`distant_prose_evidence`（900 tokens，以 F4 `perspective: "reader"` + `boundary: "before"` 检索远期线索原文并去重上一章全文）、`character_epistemic_boundaries`（600 tokens，从真实生产表 `StoryStateSnapshot(InformationState/CharacterState)`、按章历史 `CharacterMindSnapshot` 与剧情内改名记录 `CharacterForwardAdjustment` 装配，经 D2 `resolveEpistemicPerspectiveView` 投射当前章参与者认知边界——认知事实严格截止本章前 `boundary: "before"`，角色称呼按当前章号 `chapterOrder` 解析以对齐剧情内改名 `effectiveFromChapterOrder`，并按规范化原始文本与格式化摘要跨数据源去重同一信念；严禁输出 `worldTruthSummary`、`authorMotivation`、未来更新、未到揭示章的显式事实 `subject` 或他者私密意图）；无相关数据的未绑定大纲自由写作作品保持零额外注入。`review`（验收）阶段保持三项全部隔离，防止扰动 `buildAcceptanceCacheIdentity` 缓存哈希。
 
 ## 二稿编辑、自适应导演、隔离分支与角色自主推演（Stage 5 · D7 / D4 / D5 / D8）
 
