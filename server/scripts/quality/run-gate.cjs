@@ -227,6 +227,7 @@ const tests = [
   "tests/p0MainchainWiringSqlite.test.js",
   "tests/llmLiveObservationBatch3.test.js",
   "tests/modelRoutingResilienceBatch3.test.js",
+  "tests/llmInvocationUsageRepository.test.js",
 ];
 
 for (const args of [

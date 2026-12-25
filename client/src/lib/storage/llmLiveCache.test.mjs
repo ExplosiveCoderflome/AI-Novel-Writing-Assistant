@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   DEFAULT_LLM_LIVE_CACHE_POLICY,
+  clearAllLlmLiveCaches,
   llmLiveCacheKey,
   loadLlmLiveCache,
   sanitizeSessionForCache,
@@ -84,4 +85,33 @@ test("#628: memory-only policy skips IndexedDB read/write without errors", async
   const memoryOnly = { ...DEFAULT_LLM_LIVE_CACHE_POLICY, enabled: false };
   await saveLlmLiveCache("llm-live:mem-only", [], memoryOnly);
   assert.deepEqual(await loadLlmLiveCache("llm-live:mem-only", memoryOnly), []);
+});
+
+test("#628: clearAllLlmLiveCaches removes all task-scoped live keys in current namespace only", async () => {
+  const deleted = [];
+  const storeKeys = [
+    "llm-live:global",
+    "llm-live:task-1",
+    "llm-live:task-2",
+    "demo:visitor-a:llm-live:global",
+    "demo:visitor-a:llm-live:task-9",
+    "chat-store:main",
+    "novel-draft:123",
+  ];
+  const ops = {
+    listKeys: async () => storeKeys,
+    deleteKeys: async (targetKeys) => { deleted.push(...targetKeys); },
+  };
+
+  setDemoVisitorNamespace("");
+  const removedDefault = await clearAllLlmLiveCaches(ops);
+  assert.equal(removedDefault, 3);
+  assert.deepEqual(deleted, ["llm-live:global", "llm-live:task-1", "llm-live:task-2"]);
+
+  deleted.length = 0;
+  setDemoVisitorNamespace("visitor-a");
+  const removedDemo = await clearAllLlmLiveCaches(ops);
+  assert.equal(removedDemo, 2);
+  assert.deepEqual(deleted, ["demo:visitor-a:llm-live:global", "demo:visitor-a:llm-live:task-9"]);
+  setDemoVisitorNamespace("");
 });

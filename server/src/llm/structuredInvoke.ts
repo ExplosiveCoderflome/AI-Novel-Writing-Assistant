@@ -45,7 +45,7 @@ import {
 } from "./structuredOutput";
 import { getStructuredFallbackSettings } from "./structuredFallbackSettings";
 import { resolveStructuredFallbackPlan, type StructuredFallbackCandidate } from "./structuredFallbackPlan";
-import { classifyFallbackEligibility } from "./fallbackEligibility";
+import { classifyFallbackEligibility, isTerminalFallbackError } from "./fallbackEligibility";
 import { targetHealthRegistry } from "./targetHealthRegistry";
 import { isLlmLiveFactoryObservationEnabled } from "../platform/llm/live/liveConfig";
 import { getActiveLlmLiveContext, runWithActiveLlmLiveSession, runWithLlmLiveAttemptKind } from "../platform/llm/live/liveContext";
@@ -739,30 +739,8 @@ async function tryStructuredStrategiesWithTransportRetries<T>(input: {
   }
 }
 
-function isTerminalFallbackError(error: unknown, signal?: AbortSignal): boolean {
-  if (signal?.aborted) {
-    return true;
-  }
-  if (
-    error instanceof ProductionBudgetExceededError
-    || error instanceof ProductionVersionConflictError
-  ) {
-    return true;
-  }
-  if (error instanceof Error && (
-    error.name === "BookAnalysisBudgetExceededError"
-    || error.name === "ProductionSnapshotConflictError"
-    || error.name === "AbortError"
-  )) {
-    return true;
-  }
-  if (error instanceof StructuredOutputError) {
-    const failureReason = error.diagnostics.response?.failureReason;
-    if (failureReason === "cancelled" || failureReason === "blocked") {
-      return true;
-    }
-  }
-  return false;
+function resolveStructuredFallbackCandidateStage(error: unknown): "resolve" | "invoke" {
+  return ((error as { __stage?: "resolve" | "invoke" }).__stage) ?? "invoke";
 }
 
 export function invokeStructuredLlmDetailed<T>(input: StructuredInvokeInput<T>): Promise<StructuredInvokeResult<T>> {
@@ -997,7 +975,7 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
       return result;
     } catch (wrappedAttempt) {
       const attemptErr = (wrappedAttempt as { __error?: unknown }).__error ?? wrappedAttempt;
-      const stage = ((wrappedAttempt as { __stage?: "resolve" | "invoke" }).__stage) ?? "invoke";
+      const stage = resolveStructuredFallbackCandidateStage(wrappedAttempt);
       if (isTerminalFallbackError(attemptErr, input.signal)) {
         throw attemptErr;
       }

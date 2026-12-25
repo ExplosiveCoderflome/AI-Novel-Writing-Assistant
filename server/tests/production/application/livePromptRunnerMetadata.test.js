@@ -69,6 +69,7 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
       runWithLlmLiveAttemptKind: (_k, fn) => fn(),
     },
     "../../llm/routeFallbackExecutor": {
+      closeStreamIteratorBounded: async (iterator) => { await iterator?.return?.(); },
       executeWithRouteFallback: async (input) => {
         const llm = await input.createLlm(input.primaryProvider, {
           fallbackProvider: "deepseek",
@@ -86,6 +87,33 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
           routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null,
         });
         return { value, llm, resolved, meta: { resolvedProvider: resolved.provider, resolvedModel: resolved.model, fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null } };
+      },
+      executeStreamWithRouteFallback: async (input) => {
+        const llm = await input.createLlm(input.primaryProvider, {
+          fallbackProvider: "deepseek",
+          model: input.primaryModel,
+          temperature: input.temperature,
+          reasoningEnabled: input.reasoningEnabled,
+          maxTokens: input.maxTokens,
+          automaticMaxTokens: input.automaticMaxTokens,
+          timeoutMs: input.timeoutMs,
+          taskType: input.taskType,
+          promptMeta: input.promptMeta,
+          ...(input.mode === "structured" ? { executionMode: "structured" } : {}),
+        });
+        const opened = await input.openAttempt(llm, resolved, {
+          provider: resolved.provider, model: resolved.model, isFallback: false,
+          routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null,
+        });
+        const meta = { resolvedProvider: resolved.provider, resolvedModel: resolved.model, fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null };
+        return {
+          stream: opened.rawStream,
+          getMeta: () => meta,
+          getResolved: () => opened.resolved ?? resolved,
+          getState: () => opened.state,
+          initialResolved: opened.resolved ?? resolved,
+          initialState: opened.state,
+        };
       },
     },
     "../../llm/reasoning": { ReasoningStreamCollector: class { push() { return ""; } flush() { return ""; } } },
@@ -282,10 +310,24 @@ test("real LlmLiveBroker does not double-count empty-stream fallback or semantic
         runWithLlmLiveAttemptKind: (_k, fn) => fn(),
       },
       "../../llm/routeFallbackExecutor": {
+        closeStreamIteratorBounded: async (iterator) => { await iterator?.return?.(); },
         executeWithRouteFallback: async (input) => {
           const llm = await input.createLlm(input.primaryProvider, { taskType: input.taskType });
           const value = await input.runAttempt(llm, undefined, { isFallback: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null });
           return { value, llm, resolved: undefined, meta: { fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null } };
+        },
+        executeStreamWithRouteFallback: async (input) => {
+          const llm = await input.createLlm(input.primaryProvider, { taskType: input.taskType, ...(input.mode === "structured" ? { executionMode: "structured" } : {}) });
+          const opened = await input.openAttempt(llm, undefined, { isFallback: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null });
+          const meta = { fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null };
+          return {
+            stream: opened.rawStream,
+            getMeta: () => meta,
+            getResolved: () => opened.resolved,
+            getState: () => opened.state,
+            initialResolved: opened.resolved,
+            initialState: opened.state,
+          };
         },
       },
       "../../llm/reasoning": { ReasoningStreamCollector: class { push() { return ""; } flush() { return ""; } } },

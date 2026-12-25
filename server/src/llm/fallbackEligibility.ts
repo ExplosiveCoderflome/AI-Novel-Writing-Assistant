@@ -283,3 +283,39 @@ export function classifyFallbackEligibility(
     summary,
   };
 }
+
+/**
+ * Terminal errors must stop fallback chain traversal immediately across both
+ * plain/text route fallback and structured fallback candidates.
+ */
+export function isTerminalFallbackError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true;
+  }
+  if (
+    error instanceof ProductionBudgetExceededError
+    || error instanceof ProductionVersionConflictError
+  ) {
+    return true;
+  }
+  if (error instanceof Error && (
+    error.name === "BookAnalysisBudgetExceededError"
+    || error.name === "ProductionSnapshotConflictError"
+    || error.name === "AbortError"
+  )) {
+    return true;
+  }
+  if (currentModelRequestBudget()?.remaining() === 0) {
+    return true;
+  }
+  if (error instanceof StructuredOutputError) {
+    const failureReason = error.diagnostics.response?.failureReason;
+    if (failureReason === "cancelled" || failureReason === "blocked") {
+      return true;
+    }
+  }
+  const nonRetryableReason = classifyFallbackEligibility(error, signal).nonRetryableReason;
+  return nonRetryableReason === "cancelled"
+    || nonRetryableReason === "budget_exhausted"
+    || nonRetryableReason === "blocked";
+}

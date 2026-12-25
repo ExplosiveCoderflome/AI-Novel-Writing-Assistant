@@ -49,6 +49,7 @@ export async function resolveStructuredFallbackPlan(input: {
   defaultTemperature: number;
   estimatedInputTokens?: number;
   strictJsonSchema?: boolean;
+  streaming?: boolean;
 }): Promise<ResolvedStructuredFallbackPlan> {
   if (input.disableFallbackModel) {
     return {
@@ -117,6 +118,7 @@ export async function resolveStructuredFallbackPlan(input: {
     if (chain.length > 0) {
       const filtered = filterCompatibleFallbackCandidates(chain, {
         structuredOutput: true,
+        ...(input.streaming ? { streaming: true } : {}),
         ...(input.strictJsonSchema ? { strictJsonSchema: true } : {}),
         ...(typeof input.estimatedInputTokens === "number" && input.estimatedInputTokens > 0
           ? { minContextWindow: input.estimatedInputTokens }
@@ -150,7 +152,7 @@ export async function resolveStructuredFallbackPlan(input: {
 
   const healthCooldown: TargetHealthCooldownConfig = structuredCooldown.enabled
     ? structuredCooldown
-    : routeSettings?.healthCooldown?.enabled
+    : routeSettings?.enabled && routeSettings.healthCooldown?.enabled
       ? routeSettings.healthCooldown
       : { ...DEFAULT_TARGET_HEALTH_COOLDOWN_CONFIG };
 

@@ -60,5 +60,5 @@ export default {
   "attemptRouteDegraded": "Degraded",
   "cachePersistedOn": "Local cache: On",
   "cacheMemoryOnly": "Local cache: Memory only",
-  "cacheToggleTitle": "Toggle browser persistence for live history (memory-only clears current cache)",
+  "cacheToggleTitle": "Toggle browser persistence for live history (memory-only clears local live cache)",
 } as const;

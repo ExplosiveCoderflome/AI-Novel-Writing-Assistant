@@ -287,7 +287,7 @@ router.put(
       const body = req.body as z.infer<typeof routeFallbackSettingsSchema>;
       const settings = await saveRouteFallbackSettings({
         ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
-        ...(body.healthCooldown ? { healthCooldown: { enabled: body.healthCooldown.enabled ?? false, failureThreshold: body.healthCooldown.failureThreshold ?? 2, cooldownMs: body.healthCooldown.cooldownMs ?? 60_000 } } : {}),
+        ...(body.healthCooldown !== undefined ? { healthCooldown: body.healthCooldown } : {}),
         ...(body.chains !== undefined ? { chains: body.chains } : {}),
       });
       const data = {

@@ -1,4 +1,4 @@
-import { del, get, set } from "idb-keyval";
+import { del, delMany, get, keys, set } from "idb-keyval";
 import { scopedBrowserKey } from "../demoSession.ts";
 import type { LlmLiveSessionSnapshot } from "@ai-novel/shared/types/llmLive";
 
@@ -147,8 +147,12 @@ function normalizeCachedSession(value: unknown): LlmLiveSessionSnapshot | null {
   };
 }
 
+export function llmLiveCacheKeyPrefix(): string {
+  return scopedBrowserKey("llm-live:");
+}
+
 export function llmLiveCacheKey(taskId?: string | null): string {
-  return scopedBrowserKey(`llm-live:${taskId?.trim() || "global"}`);
+  return `${llmLiveCacheKeyPrefix()}${taskId?.trim() || "global"}`;
 }
 
 export function selectRecentLlmLiveSessions(
@@ -195,4 +199,27 @@ export async function clearLlmLiveCache(key: string): Promise<void> {
     return;
   }
   await del(key);
+}
+
+/**
+ * Clears all task-scoped live history entries within the current browser/demo namespace
+ * without touching non-live IndexedDB keys or other demo visitors (#628).
+ */
+export async function clearAllLlmLiveCaches(ops?: {
+  listKeys?: () => Promise<IDBValidKey[]>;
+  deleteKeys?: (targetKeys: IDBValidKey[]) => Promise<void>;
+}): Promise<number> {
+  if (!ops && !hasIndexedDb()) {
+    return 0;
+  }
+  const listKeys = ops?.listKeys ?? keys;
+  const deleteKeys = ops?.deleteKeys ?? delMany;
+  const prefix = llmLiveCacheKeyPrefix();
+  const matching = (await listKeys()).filter(
+    (key): key is string => typeof key === "string" && key.startsWith(prefix),
+  );
+  if (matching.length > 0) {
+    await deleteKeys(matching);
+  }
+  return matching.length;
 }

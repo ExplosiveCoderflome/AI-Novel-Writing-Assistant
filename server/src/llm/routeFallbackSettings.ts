@@ -154,14 +154,22 @@ export async function getRouteFallbackSettings(forceRefresh = false): Promise<Ro
   }
 }
 
+export type SaveRouteFallbackSettingsInput = Omit<Partial<RouteFallbackSettings>, "healthCooldown"> & {
+  healthCooldown?: Partial<RouteFallbackSettings["healthCooldown"]>;
+};
+
 export async function saveRouteFallbackSettings(
-  input: Partial<RouteFallbackSettings>,
+  input: SaveRouteFallbackSettingsInput,
 ): Promise<RouteFallbackSettings> {
   const previous = await getRouteFallbackSettings(true);
   const next = normalizeRouteFallbackSettings({
     enabled: input.enabled ?? previous.enabled,
     healthCooldown: input.healthCooldown
-      ? { ...previous.healthCooldown, ...input.healthCooldown }
+      ? {
+        enabled: input.healthCooldown.enabled ?? previous.healthCooldown.enabled,
+        failureThreshold: input.healthCooldown.failureThreshold ?? previous.healthCooldown.failureThreshold,
+        cooldownMs: input.healthCooldown.cooldownMs ?? previous.healthCooldown.cooldownMs,
+      }
       : previous.healthCooldown,
     chains: input.chains !== undefined ? input.chains : previous.chains,
   });

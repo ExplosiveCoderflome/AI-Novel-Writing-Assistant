@@ -302,17 +302,23 @@ export async function getStructuredFallbackSettingsForTask(
   for (const key of keysToCheck) {
     const override = overrides[key];
     if (override) {
+      // Same-provider overrides inherit protocol/format/reasoningEffort from base (explicit reasoningEffort: null still clears it).
+      // Cross-provider overrides avoid forwarding the base provider's protocol/thinking knobs to prevent mismatches.
+      const resolvedProvider = override.provider ?? base.provider;
+      const sameProviderAsBase = resolvedProvider === base.provider;
       return {
         settings: {
           enabled: override.enabled,
-          provider: override.provider ?? base.provider,
+          provider: resolvedProvider,
           model: override.model ?? base.model,
           temperature: override.temperature ?? base.temperature,
           maxTokens: override.maxTokens !== undefined ? override.maxTokens : base.maxTokens,
           retryCount: override.retryCount ?? base.retryCount,
-          requestProtocol: override.requestProtocol ?? "auto",
-          structuredResponseFormat: override.structuredResponseFormat ?? "auto",
-          reasoningEffort: override.reasoningEffort !== undefined ? override.reasoningEffort : null,
+          requestProtocol: override.requestProtocol ?? (sameProviderAsBase ? base.requestProtocol : "auto"),
+          structuredResponseFormat: override.structuredResponseFormat ?? (sameProviderAsBase ? base.structuredResponseFormat : "auto"),
+          reasoningEffort: override.reasoningEffort !== undefined
+            ? override.reasoningEffort
+            : (sameProviderAsBase ? base.reasoningEffort : null),
         },
         isTaskOverride: true,
         matchedKey: key,
@@ -362,7 +368,11 @@ export async function saveStructuredFallbackSettings(input: SaveStructuredFallba
   }
 
   const nextHealthCooldown = input.healthCooldown !== undefined
-    ? normalizeTargetHealthCooldownConfig({ ...previousHealthCooldown, ...input.healthCooldown })
+    ? normalizeTargetHealthCooldownConfig({
+      enabled: input.healthCooldown.enabled ?? previousHealthCooldown.enabled,
+      failureThreshold: input.healthCooldown.failureThreshold ?? previousHealthCooldown.failureThreshold,
+      cooldownMs: input.healthCooldown.cooldownMs ?? previousHealthCooldown.cooldownMs,
+    })
     : previousHealthCooldown;
 
   try {

@@ -37,11 +37,26 @@ function fixture() {
       runWithLlmLiveAttemptKind: (_k, fn) => fn(),
     },
     '../../llm/routeFallbackExecutor': {
+      closeStreamIteratorBounded: async (iterator) => { await iterator?.return?.(); },
       executeWithRouteFallback: async (input) => {
         const llm = await input.createLlm(input.primaryProvider, { taskType: input.taskType });
         const resolved = { provider: 'openai', model: 'fixture', maxTokens: 6000 };
         const value = await input.runAttempt(llm, resolved, { isFallback: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null });
         return { value, llm, resolved, meta: { fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null } };
+      },
+      executeStreamWithRouteFallback: async (input) => {
+        const llm = await input.createLlm(input.primaryProvider, { taskType: input.taskType });
+        const resolved = { provider: 'openai', model: 'fixture', maxTokens: 6000 };
+        const opened = await input.openAttempt(llm, resolved, { isFallback: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null });
+        const meta = { fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null };
+        return {
+          stream: opened.rawStream,
+          getMeta: () => meta,
+          getResolved: () => opened.resolved ?? resolved,
+          getState: () => opened.state,
+          initialResolved: opened.resolved ?? resolved,
+          initialState: opened.state,
+        };
       },
     },
     '../../llm/reasoning': { ReasoningStreamCollector: class { push() { return ''; } flush() { return ''; } } },

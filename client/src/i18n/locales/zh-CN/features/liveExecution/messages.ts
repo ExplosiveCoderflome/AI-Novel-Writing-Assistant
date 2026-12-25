@@ -60,5 +60,5 @@ export default {
   "attemptRouteDegraded": "已降级",
   "cachePersistedOn": "本地缓存：开",
   "cacheMemoryOnly": "本地缓存：仅内存",
-  "cacheToggleTitle": "切换是否将实况历史缓存到浏览器本地（关闭后仅内存展示并清除当前缓存）",
+  "cacheToggleTitle": "切换是否将实况历史缓存到浏览器本地（关闭后仅内存展示并清除本地缓存）",
 } as const;

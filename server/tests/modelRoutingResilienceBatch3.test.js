@@ -399,4 +399,413 @@ test("#618/#549 HTTP API: /llm/model-routes/fallback and /llm/structured-fallbac
   const getStructured = await (await fetch(`${baseUrl}/structured-fallback`)).json();
   assert.equal(getStructured.data.overrides.market_radar.model, "gpt-radar");
   assert.equal(getStructured.data.healthCooldown.enabled, true);
+
+  // Item 6: partial healthCooldown update preserves previously saved threshold and cooldownMs
+  const partialUpdate = await fetch(`${baseUrl}/model-routes/fallback`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ healthCooldown: { enabled: false } }),
+  });
+  assert.equal(partialUpdate.status, 200);
+  const afterPartial = await (await fetch(`${baseUrl}/model-routes/fallback`)).json();
+  assert.equal(afterPartial.data.healthCooldown.enabled, false);
+  assert.equal(afterPartial.data.healthCooldown.failureThreshold, 3);
+  assert.equal(afterPartial.data.healthCooldown.cooldownMs, 90_000);
+
+  const partialCooldownMs = await fetch(`${baseUrl}/model-routes/fallback`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ healthCooldown: { cooldownMs: 120_000 } }),
+  });
+  assert.equal(partialCooldownMs.status, 200);
+  const afterCooldownMs = await (await fetch(`${baseUrl}/model-routes/fallback`)).json();
+  assert.equal(afterCooldownMs.data.healthCooldown.enabled, false);
+  assert.equal(afterCooldownMs.data.healthCooldown.failureThreshold, 3);
+  assert.equal(afterCooldownMs.data.healthCooldown.cooldownMs, 120_000);
+});
+
+test("#618/#549 item 1: streamTextPrompt & streamStructuredPrompt fall back before first chunk and track health on completion", async (t) => {
+  mockAppSettingsStore(t);
+  const promptRunner = require("../dist/prompting/core/promptRunner.js");
+  const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
+  const { genreTreePrompt } = require("../dist/prompting/prompts/genre/genre.prompts.js");
+
+  await routeFallbackSettings.saveRouteFallbackSettings({
+    enabled: true,
+    healthCooldown: { enabled: true, failureThreshold: 1, cooldownMs: 60_000 },
+    chains: {
+      writer: [{ provider: "openai", model: "gpt-backup", requestProtocol: "openai_compatible" }],
+      planner: [{ provider: "openai", model: "gpt-planner-backup", requestProtocol: "openai_compatible" }],
+    },
+  });
+
+  const origGetResolved = factory.getResolvedLLMClientOptionsFromInstance;
+  factory.getResolvedLLMClientOptionsFromInstance = (llm) => llm.__resolved;
+  t.after(() => {
+    factory.getResolvedLLMClientOptionsFromInstance = origGetResolved;
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+  });
+
+  let primaryBehavior = "fail_first_chunk_503";
+  let backupShouldFailMid = false;
+  const factoryCalls = [];
+  const validGenreTree = { name: "都市", description: "都市题材", children: [] };
+
+  promptRunner.setPromptRunnerLLMFactoryForTests(async (provider, options = {}) => {
+    const resolvedProvider = provider ?? "anthropic";
+    const resolvedModel = options.model ?? "claude-primary";
+    factoryCalls.push({ provider: resolvedProvider, model: resolvedModel });
+    const resolved = {
+      provider: resolvedProvider,
+      model: resolvedModel,
+      requestProtocol: options.requestProtocol ?? "openai_compatible",
+      reasoningEnabled: false,
+      maxTokens: options.maxTokens ?? 4096,
+      executionMode: options.executionMode ?? "plain",
+      structuredStrategy: options.structuredStrategy ?? "prompt_json",
+      structuredProfile: resolveStructuredOutputProfile({
+        provider: resolvedProvider,
+        model: resolvedModel,
+        executionMode: options.executionMode ?? "plain",
+      }),
+      routeDegraded: options.routeDegraded,
+      routeDegradedReason: options.routeDegradedReason,
+      primaryErrorSummary: options.primaryErrorSummary,
+      fallbackUsed: options.fallbackUsed,
+    };
+    return {
+      __resolved: resolved,
+      stream: async () => ({
+        async *[Symbol.asyncIterator]() {
+          if (resolvedProvider === "anthropic") {
+            if (primaryBehavior === "fail_first_chunk_503") {
+              throw Object.assign(new Error("503 upstream overloaded"), { status: 503 });
+            }
+            if (primaryBehavior === "fail_first_chunk_401") {
+              throw Object.assign(new Error("401 unauthorized"), { status: 401 });
+            }
+            if (primaryBehavior === "fail_after_first_chunk_503") {
+              yield { content: "partial-" };
+              throw Object.assign(new Error("503 dropped mid-stream"), { status: 503 });
+            }
+            yield { content: "primary-ok" };
+            return;
+          }
+          if (backupShouldFailMid) {
+            yield { content: "backup-partial-" };
+            throw Object.assign(new Error("503 backup mid-stream"), { status: 503 });
+          }
+          if (options.executionMode === "structured") {
+            yield { content: JSON.stringify(validGenreTree) };
+          } else {
+            yield { content: "backup-ok" };
+          }
+        },
+      }),
+    };
+  });
+
+  const writerInput = { novelTitle: "测试书", chapterOrder: 1, chapterTitle: "测试章" };
+  const genreInput = { prompt: "都市异能", retry: false, forceJson: true };
+
+  // 1a. First-chunk 503 triggers fallback, records primary cooldown, and backup success clears backup state
+  const handle1 = await promptRunner.streamTextPrompt({
+    asset: chapterWriterPrompt,
+    promptInput: writerInput,
+    options: { provider: "anthropic", model: "claude-primary" },
+  });
+  let text1 = "";
+  for await (const chunk of handle1.stream) text1 += chunk.content;
+  const done1 = await handle1.complete;
+  assert.equal(text1, "backup-ok");
+  assert.equal(done1.meta.fallbackUsed, true);
+  assert.equal(done1.meta.routeDegraded, true);
+  assert.equal(done1.meta.resolvedProvider, "openai");
+  assert.equal(done1.meta.resolvedModel, "gpt-backup");
+  assert.equal(targetHealthRegistry.isCoolingDown({ provider: "anthropic", model: "claude-primary" }), true);
+  assert.equal(targetHealthRegistry.isCoolingDown({ provider: "openai", model: "gpt-backup" }), false);
+
+  // 1b. Pre-first-chunk 401 does NOT fallback and does NOT open cooldown
+  targetHealthRegistry.clear();
+  factoryCalls.length = 0;
+  primaryBehavior = "fail_first_chunk_401";
+  const handle401 = await promptRunner.streamTextPrompt({
+    asset: chapterWriterPrompt,
+    promptInput: writerInput,
+    options: { provider: "anthropic", model: "claude-primary" },
+  });
+  await assert.rejects(async () => {
+    for await (const _chunk of handle401.stream) {
+      // no chunk
+    }
+  }, /401/);
+  assert.equal(factoryCalls.length, 1);
+  assert.equal(targetHealthRegistry.isCoolingDown({ provider: "anthropic", model: "claude-primary" }), false);
+
+  // 1c. Mid-stream 503 after first chunk does NOT switch streams, and records primary failure for cooldown
+  targetHealthRegistry.clear();
+  factoryCalls.length = 0;
+  primaryBehavior = "fail_after_first_chunk_503";
+  const handleMid = await promptRunner.streamTextPrompt({
+    asset: chapterWriterPrompt,
+    promptInput: writerInput,
+    options: { provider: "anthropic", model: "claude-primary" },
+  });
+  const midChunks = [];
+  await assert.rejects(async () => {
+    for await (const chunk of handleMid.stream) midChunks.push(chunk.content);
+  }, /503 dropped mid-stream/);
+  assert.deepEqual(midChunks, ["partial-"]);
+  assert.equal(factoryCalls.length, 1);
+  assert.equal(targetHealthRegistry.isCoolingDown({ provider: "anthropic", model: "claude-primary" }), true);
+
+  // 1d. streamStructuredPrompt primary failure before first chunk falls back via route chain
+  targetHealthRegistry.clear();
+  factoryCalls.length = 0;
+  primaryBehavior = "fail_first_chunk_503";
+  backupShouldFailMid = false;
+  const sHandle = await promptRunner.streamStructuredPrompt({
+    asset: genreTreePrompt,
+    promptInput: genreInput,
+    options: { provider: "anthropic", model: "claude-primary" },
+  });
+  let sRaw = "";
+  for await (const chunk of sHandle.stream) sRaw += chunk.content;
+  const sDone = await sHandle.complete;
+  assert.equal(sRaw, JSON.stringify(validGenreTree));
+  assert.deepEqual(sDone.output, validGenreTree);
+  assert.equal(sDone.meta.fallbackUsed, true);
+  assert.equal(sDone.meta.routeDegraded, true);
+  assert.equal(sDone.meta.resolvedProvider, "openai");
+  assert.equal(sDone.meta.resolvedModel, "gpt-planner-backup");
+});
+
+test("#618 item 2: executeWithRouteFallback and executeStreamWithRouteFallback stay pinned to primary inside execution policy", async (t) => {
+  mockAppSettingsStore(t);
+  const { withLlmExecutionPolicy } = require("../dist/platform/llm/execution");
+  const { executeStreamWithRouteFallback } = require("../dist/llm/routeFallbackExecutor.js");
+
+  await routeFallbackSettings.saveRouteFallbackSettings({
+    enabled: true,
+    healthCooldown: { enabled: true, failureThreshold: 1, cooldownMs: 60_000 },
+    chains: {
+      writer: [{ provider: "openai", model: "gpt-backup" }],
+    },
+  });
+  // Put primary into cooldown to verify policy ignores dynamic cooldown skipping too
+  targetHealthRegistry.recordFailure(
+    { provider: "anthropic", model: "claude-primary" },
+    { failureThreshold: 1, cooldownMs: 60_000 },
+    "503",
+  );
+  assert.equal(targetHealthRegistry.isCoolingDown({ provider: "anthropic", model: "claude-primary" }), true);
+
+  const origGetResolved = factory.getResolvedLLMClientOptionsFromInstance;
+  factory.getResolvedLLMClientOptionsFromInstance = (llm) => llm.__resolved;
+  t.after(() => { factory.getResolvedLLMClientOptionsFromInstance = origGetResolved; });
+
+  const seenTargets = [];
+  const createLlm = async (provider, options = {}) => {
+    const target = { provider: provider ?? "anthropic", model: options.model ?? "claude-primary" };
+    seenTargets.push(target);
+    return { __resolved: target };
+  };
+  const policy = {
+    fallback: {
+      enabled: false,
+      provider: "deepseek",
+      model: "deepseek-chat",
+      temperature: 0.2,
+      maxTokens: null,
+      retryCount: 0,
+      requestProtocol: "auto",
+      structuredResponseFormat: "auto",
+      reasoningEffort: null,
+    },
+    assertConfiguration: (cfg) => {
+      if (cfg.provider !== "anthropic" || cfg.model !== "claude-primary") {
+        throw new Error("Kernel model configuration snapshot changed");
+      }
+    },
+    assertRequest: () => {},
+  };
+
+  await withLlmExecutionPolicy(policy, async () => {
+    const nonStream = await executeWithRouteFallback({
+      taskType: "writer",
+      primaryProvider: "anthropic",
+      primaryModel: "claude-primary",
+      createLlm,
+      runAttempt: async (_llm, resolved) => {
+        policy.assertConfiguration(resolved);
+        return "kernel-primary";
+      },
+    });
+    assert.equal(nonStream.value, "kernel-primary");
+    assert.equal(nonStream.meta.fallbackUsed, false);
+
+    const streamed = await executeStreamWithRouteFallback({
+      mode: "text",
+      taskType: "writer",
+      primaryProvider: "anthropic",
+      primaryModel: "claude-primary",
+      createLlm,
+      openAttempt: async (_llm, resolved) => {
+        policy.assertConfiguration(resolved);
+        return {
+          rawStream: (async function* () { yield { content: "kernel-stream" }; })(),
+          resolved,
+          state: undefined,
+        };
+      },
+    });
+    let out = "";
+    for await (const chunk of streamed.stream) out += chunk.content;
+    assert.equal(out, "kernel-stream");
+    assert.equal(streamed.getMeta().fallbackUsed, false);
+  });
+
+  assert.deepEqual(seenTargets, [
+    { provider: "anthropic", model: "claude-primary" },
+    { provider: "anthropic", model: "claude-primary" },
+  ]);
+});
+
+test("#618 item 3: non-retryable error on first fallback candidate continues to next candidate; terminal error aborts", async (t) => {
+  mockAppSettingsStore(t);
+  await routeFallbackSettings.saveRouteFallbackSettings({
+    enabled: true,
+    healthCooldown: { enabled: true, failureThreshold: 1, cooldownMs: 60_000 },
+    chains: {
+      writer: [
+        { provider: "openai", model: "gpt-bad-key" },
+        { provider: "gemini", model: "gemini-good" },
+      ],
+    },
+  });
+
+  const origGetResolved = factory.getResolvedLLMClientOptionsFromInstance;
+  factory.getResolvedLLMClientOptionsFromInstance = (llm) => llm.__resolved;
+  t.after(() => { factory.getResolvedLLMClientOptionsFromInstance = origGetResolved; });
+
+  const createLlm = async (provider, options = {}) => ({
+    __resolved: { provider: provider ?? "anthropic", model: options.model ?? "claude-primary" },
+  });
+
+  // backup1 throws 401 -> must NOT abort chain, continues to backup2 (gemini-good)
+  const visited = [];
+  const result = await executeWithRouteFallback({
+    taskType: "writer",
+    primaryProvider: "anthropic",
+    primaryModel: "claude-primary",
+    createLlm,
+    runAttempt: async (_llm, resolved) => {
+      visited.push(resolved.model);
+      if (resolved.model === "claude-primary") throw Object.assign(new Error("503 down"), { status: 503 });
+      if (resolved.model === "gpt-bad-key") throw Object.assign(new Error("401 invalid key"), { status: 401 });
+      return "ok-gemini";
+    },
+  });
+  assert.equal(result.value, "ok-gemini");
+  assert.deepEqual(visited, ["claude-primary", "gpt-bad-key", "gemini-good"]);
+  assert.equal(targetHealthRegistry.isCoolingDown({ provider: "openai", model: "gpt-bad-key" }), false);
+
+  // backup1 throws terminal budget error -> must abort immediately without calling backup2
+  targetHealthRegistry.clear();
+  visited.length = 0;
+  await assert.rejects(() => executeWithRouteFallback({
+    taskType: "writer",
+    primaryProvider: "anthropic",
+    primaryModel: "claude-primary",
+    createLlm,
+    runAttempt: async (_llm, resolved) => {
+      visited.push(resolved.model);
+      if (resolved.model === "claude-primary") throw Object.assign(new Error("503 down"), { status: 503 });
+      throw new ProductionBudgetExceededError("budget_exceeded");
+    },
+  }), ProductionBudgetExceededError);
+  assert.deepEqual(visited, ["claude-primary", "gpt-bad-key"]);
+
+  // primary cooling down and all backups fail -> message distinguishes failure from cooldown
+  targetHealthRegistry.clear();
+  targetHealthRegistry.recordFailure(
+    { provider: "anthropic", model: "claude-primary" },
+    { failureThreshold: 1, cooldownMs: 60_000 },
+    "503",
+  );
+  await assert.rejects(() => executeWithRouteFallback({
+    taskType: "writer",
+    primaryProvider: "anthropic",
+    primaryModel: "claude-primary",
+    createLlm,
+    runAttempt: async (_llm, resolved) => {
+      throw Object.assign(new Error(`400 bad request from ${resolved.model}`), { status: 400 });
+    },
+  }), /所有备用目标均失败/);
+});
+
+test("#549 item 4: same-provider structured override inherits base protocol/format/reasoningEffort; cross-provider stays isolated", async (t) => {
+  mockAppSettingsStore(t);
+  await structuredFallbackSettings.saveStructuredFallbackSettings({
+    enabled: false,
+    provider: "openai",
+    model: "gpt-base",
+    requestProtocol: "openai_responses",
+    structuredResponseFormat: "json_schema",
+    reasoningEffort: "high",
+    overrides: {
+      same_inherit: { enabled: true, model: "gpt-override" },
+      same_clear_effort: { enabled: true, provider: "openai", model: "gpt-override-no-effort", reasoningEffort: null },
+      cross_provider: { enabled: true, provider: "deepseek", model: "deepseek-chat" },
+    },
+  });
+
+  const inherited = await structuredFallbackSettings.getStructuredFallbackSettingsForTask("same_inherit");
+  assert.equal(inherited.settings.provider, "openai");
+  assert.equal(inherited.settings.model, "gpt-override");
+  assert.equal(inherited.settings.requestProtocol, "openai_responses");
+  assert.equal(inherited.settings.structuredResponseFormat, "json_schema");
+  assert.equal(inherited.settings.reasoningEffort, "high");
+
+  const cleared = await structuredFallbackSettings.getStructuredFallbackSettingsForTask("same_clear_effort");
+  assert.equal(cleared.settings.requestProtocol, "openai_responses");
+  assert.equal(cleared.settings.structuredResponseFormat, "json_schema");
+  assert.equal(cleared.settings.reasoningEffort, null);
+
+  const cross = await structuredFallbackSettings.getStructuredFallbackSettingsForTask("cross_provider");
+  assert.equal(cross.settings.provider, "deepseek");
+  assert.equal(cross.settings.requestProtocol, "auto");
+  assert.equal(cross.settings.structuredResponseFormat, "auto");
+  assert.equal(cross.settings.reasoningEffort, null);
+});
+
+test("#618/#549 item 5: route-side healthCooldown is ignored when route fallback is disabled", async (t) => {
+  mockAppSettingsStore(t);
+  const { resolveStructuredFallbackPlan } = require("../dist/llm/structuredFallbackPlan.js");
+
+  await routeFallbackSettings.saveRouteFallbackSettings({
+    enabled: false,
+    healthCooldown: { enabled: true, failureThreshold: 1, cooldownMs: 60_000 },
+    chains: {},
+  });
+  await structuredFallbackSettings.saveStructuredFallbackSettings({
+    enabled: false,
+    healthCooldown: { enabled: false, failureThreshold: 2, cooldownMs: 60_000 },
+  });
+
+  const disabledPlan = await resolveStructuredFallbackPlan({
+    primaryTarget: { provider: "deepseek", model: "deepseek-chat" },
+    taskType: "planner",
+    defaultTemperature: 0.3,
+  });
+  assert.equal(disabledPlan.healthCooldown.enabled, false);
+
+  await routeFallbackSettings.saveRouteFallbackSettings({ enabled: true });
+  const enabledPlan = await resolveStructuredFallbackPlan({
+    primaryTarget: { provider: "deepseek", model: "deepseek-chat" },
+    taskType: "planner",
+    defaultTemperature: 0.3,
+  });
+  assert.equal(enabledPlan.healthCooldown.enabled, true);
+  assert.equal(enabledPlan.healthCooldown.failureThreshold, 1);
 });

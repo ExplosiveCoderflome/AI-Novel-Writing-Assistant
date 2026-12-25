@@ -35,7 +35,7 @@ import { toText } from "../../services/novel/novelP0Utils";
 import { beginLlmLiveSession } from "../../platform/llm/live/llmLiveSession";
 import { isLlmLiveFactoryObservationEnabled } from "../../platform/llm/live/liveConfig";
 import { runWithActiveLlmLiveSession, runWithLlmLiveAttemptKind } from "../../platform/llm/live/liveContext";
-import { executeWithRouteFallback } from "../../llm/routeFallbackExecutor";
+import { closeStreamIteratorBounded, executeStreamWithRouteFallback, executeWithRouteFallback } from "../../llm/routeFallbackExecutor";
 import { ReasoningStreamCollector } from "../../llm/reasoning";
 import { resolveStructuredRepairGuidance } from "./writingLanguageRepair";
 import { prepareEffectivePromptExecution } from "../execution/describePrompt";
@@ -132,45 +132,17 @@ function buildSemanticRetryMessages<I, O, R>(input: {
   }) ?? buildDefaultSemanticRetryMessages(input);
 }
 
-const STREAM_CLEANUP_TIMEOUT_MS = 50;
-
 function createStreamAbortedError(): Error {
   const error = new Error("模型流式输出在完成前已中断。");
   error.name = "AbortError";
   return error;
 }
 
-async function closeStreamIteratorBounded(
-  iterator: AsyncIterator<unknown> | null | undefined,
-  timeoutMs = STREAM_CLEANUP_TIMEOUT_MS,
-): Promise<void> {
-  if (!iterator || typeof iterator.return !== "function") {
-    return;
-  }
-  const returnPromise = Promise.resolve()
-    .then(() => iterator.return!())
-    .catch(() => undefined);
-  let timer: NodeJS.Timeout | null = null;
-  try {
-    await Promise.race([
-      returnPromise,
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, timeoutMs);
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
-  }
-}
-
 function captureStreamOutput(
   rawStream: AsyncIterable<BaseMessageChunk>,
   onChunk?: (content: string) => void,
   onReasoning?: (content: string) => void,
-  evidence?: StructuredResponseEvidence,
+  evidence?: StructuredResponseEvidence | (() => StructuredResponseEvidence | undefined),
   timeoutGuard?: StreamTimeoutController,
 ): {
   stream: AsyncIterable<BaseMessageChunk>;
@@ -232,9 +204,10 @@ function captureStreamOutput(
               const tail = reasoningCollector.flush();
               onReasoning?.(tail);
               const text = chunks.join("");
-              if (evidence) {
-                evidence.reasoningChars += tail.length;
-                evidence.contentChars = text.trim().length;
+              const activeEvidence = typeof evidence === "function" ? evidence() : evidence;
+              if (activeEvidence) {
+                activeEvidence.reasoningChars += tail.length;
+                activeEvidence.contentChars = text.trim().length;
               }
               settleSuccess(text, usage);
               return { done: true as const, value: undefined };
@@ -246,10 +219,11 @@ function captureStreamOutput(
             onChunk?.(content);
             const reasoning = reasoningCollector.push(chunk, content);
             onReasoning?.(reasoning);
-            if (evidence) {
-              observeStructuredChunk(evidence, chunk);
-              evidence.reasoningChars += reasoning.length;
-              usage = evidence.tokenUsage;
+            const activeEvidence = typeof evidence === "function" ? evidence() : evidence;
+            if (activeEvidence) {
+              observeStructuredChunk(activeEvidence, chunk);
+              activeEvidence.reasoningChars += reasoning.length;
+              usage = activeEvidence.tokenUsage;
             } else {
               usage = mergeStreamTokenUsage(usage, extractLlmTokenUsage(chunk));
             }
@@ -833,13 +807,12 @@ export async function streamTextPrompt<I>(input: {
   const renderedPromptChars = estimateRenderedPromptChars(messages);
   let liveSession!: ReturnType<typeof beginLlmLiveSession>;
   let captured: ReturnType<typeof captureStreamOutput>;
-  let resolvedLLM: ReturnType<typeof getResolvedLLMClientOptionsFromInstance>;
-  let timeoutGuard: StreamTimeoutController | undefined;
-  let routeMeta: { resolvedProvider?: LLMProvider; resolvedModel?: string; fallbackUsed?: boolean; routeDegraded?: boolean; routeDegradedReason?: string | null; primaryErrorSummary?: string | null } = {};
+  let execution: Awaited<ReturnType<typeof executeStreamWithRouteFallback<BaseMessageChunk, undefined>>>;
   const factoryObserve = isLlmLiveFactoryObservationEnabled();
   try {
     const promptText = formatLivePrompt(prepared.messages);
-    const execution = await executeWithRouteFallback({
+    execution = await executeStreamWithRouteFallback<BaseMessageChunk, undefined>({
+      mode: "text",
       taskType: input.asset.taskType,
       stage: input.options?.stage,
       primaryProvider: input.options?.provider,
@@ -852,58 +825,61 @@ export async function streamTextPrompt<I>(input: {
       signal: input.options?.signal,
       promptMeta: prepared.invocation,
       createLlm: (provider, options) => promptRunnerLLMFactory(provider, options as Parameters<typeof getLLM>[1]),
-      runAttempt: async (llm, nextResolvedLLM) => {
-        resolvedLLM = nextResolvedLLM;
+      openAttempt: async (llm, nextResolvedLLM, spec) => {
         if (!liveSession) {
           liveSession = beginLlmLiveSession({
             label: input.asset.id + "@" + input.asset.version,
             mode: "text",
             promptMeta: prepared.invocation,
-            provider: resolvedLLM?.provider ?? input.options?.provider,
-            model: resolvedLLM?.model ?? input.options?.model,
+            provider: nextResolvedLLM?.provider ?? input.options?.provider,
+            model: nextResolvedLLM?.model ?? input.options?.model,
             promptText,
-            reasoningEnabled: resolvedLLM?.reasoningEnabled ?? input.options?.reasoningEnabled,
+            reasoningEnabled: nextResolvedLLM?.reasoningEnabled ?? input.options?.reasoningEnabled,
           });
         } else {
           liveSession.bindTarget({
-            provider: resolvedLLM?.provider ?? input.options?.provider,
-            model: resolvedLLM?.model ?? input.options?.model,
-            reasoningEnabled: resolvedLLM?.reasoningEnabled ?? input.options?.reasoningEnabled,
+            provider: nextResolvedLLM?.provider ?? input.options?.provider,
+            model: nextResolvedLLM?.model ?? input.options?.model,
+            reasoningEnabled: nextResolvedLLM?.reasoningEnabled ?? input.options?.reasoningEnabled,
             promptText,
           });
         }
-        timeoutGuard?.dispose();
-        timeoutGuard = createStreamTimeoutController({
+        const timeoutGuard = createStreamTimeoutController({
           label: `${input.asset.id}@${input.asset.version}`,
           timeoutMs: input.options?.timeoutMs,
           idleTimeoutMs: resolveDefaultStreamIdleTimeoutMs(input.options?.idleTimeoutMs),
           signal: input.options?.signal,
         });
-        const callOptions = {
-          ...buildPromptCallOptions(input.options),
-          ...(timeoutGuard.signal ? { signal: timeoutGuard.signal } : {}),
-        };
-        liveSession.phase("streaming", "模型正在返回内容", LLM_LIVE_SYSTEM_MESSAGES.receivingContent);
-        await claimModelRequest({configuration:resolvedLLM,input:messages,options:callOptions});
-        const runStream = () => timeoutGuard!.raceWithTimeout(liveSession.observe(() => llm.stream(messages, callOptions)));
-        const rawStream = await (factoryObserve
-          ? runWithActiveLlmLiveSession(liveSession, runStream, { attemptKind: resolvedLLM?.fallbackUsed ? "fallback" : "main" })
-          : runStream());
-        timeoutGuard.touchActivity();
-        return rawStream as AsyncIterable<BaseMessageChunk>;
+        try {
+          const callOptions = {
+            ...buildPromptCallOptions(input.options),
+            ...(timeoutGuard.signal ? { signal: timeoutGuard.signal } : {}),
+          };
+          liveSession.phase("streaming", "模型正在返回内容", LLM_LIVE_SYSTEM_MESSAGES.receivingContent);
+          await claimModelRequest({ configuration: nextResolvedLLM, input: messages, options: callOptions });
+          const runStream = () => timeoutGuard.raceWithTimeout(liveSession.observe(() => llm.stream(messages, callOptions)));
+          const rawStream = await (factoryObserve
+            ? runWithActiveLlmLiveSession(liveSession, runStream, { attemptKind: spec.isFallback ? "fallback" : "main" })
+            : runStream());
+          timeoutGuard.touchActivity();
+          return {
+            rawStream: rawStream as AsyncIterable<BaseMessageChunk>,
+            resolved: nextResolvedLLM,
+            timeoutGuard,
+            state: undefined,
+          };
+        } catch (error) {
+          timeoutGuard.dispose();
+          throw error;
+        }
       },
     });
-    resolvedLLM = execution.resolved;
-    routeMeta = execution.meta;
     captured = captureStreamOutput(
-      execution.value,
+      execution.stream,
       (content) => liveSession.delta(content),
       (content) => liveSession.reasoning(content),
-      undefined,
-      timeoutGuard,
     );
   } catch (error) {
-    timeoutGuard?.dispose();
     // A failed resolution has no confirmed target or sent messages.
     (liveSession ?? beginLlmLiveSession({
       label: input.asset.id + "@" + input.asset.version,
@@ -932,6 +908,7 @@ export async function streamTextPrompt<I>(input: {
         rawOutput: content,
       });
       const tokenUsage = await captured.completedUsage.catch(() => null);
+      const routeMeta = execution.getMeta();
       const result = buildPromptRunResult({
         asset: input.asset as PromptAsset<unknown, unknown, unknown>,
         output,
@@ -983,7 +960,7 @@ export async function streamTextPrompt<I>(input: {
     complete,
     context: prepared.context,
     invocation: prepared.invocation,
-    resolvedModel: toPromptStreamModelSummary(resolvedLLM),
+    resolvedModel: toPromptStreamModelSummary(execution.getResolved()),
   };
 }
 
@@ -1016,82 +993,107 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
   const renderedPromptChars = estimateRenderedPromptChars(prepared.messages);
   let liveSession!: ReturnType<typeof beginLlmLiveSession>;
   let captured: ReturnType<typeof captureStreamOutput>;
-  let resolvedLLM: ReturnType<typeof getResolvedLLMClientOptionsFromInstance>;
-  let strategy!: ReturnType<typeof selectStructuredOutputStrategy>;
-  let profile!: ReturnType<typeof resolveStructuredOutputProfile>;
-  let responseEvidence: StructuredResponseEvidence | undefined;
-  let timeoutGuard: StreamTimeoutController | undefined;
+  type StructuredStreamState = {
+    strategy: ReturnType<typeof selectStructuredOutputStrategy>;
+    profile: ReturnType<typeof resolveStructuredOutputProfile>;
+    responseEvidence: StructuredResponseEvidence | undefined;
+  };
+  let execution: Awaited<ReturnType<typeof executeStreamWithRouteFallback<BaseMessageChunk, StructuredStreamState>>>;
   const parseScope = createInvocationParseScope();
+  const factoryObserveStructured = isLlmLiveFactoryObservationEnabled();
+  const promptText = formatLivePrompt(prepared.messages);
   try {
-    const llm = await promptRunnerLLMFactory(input.options?.provider, {
-      fallbackProvider: "deepseek",
-      model: input.options?.model,
+    execution = await executeStreamWithRouteFallback<BaseMessageChunk, StructuredStreamState>({
+      mode: "structured",
+      taskType: input.asset.taskType,
+      stage: input.options?.stage,
+      primaryProvider: input.options?.provider,
+      primaryModel: input.options?.model,
       temperature: input.options?.temperature,
       reasoningEnabled: input.options?.reasoningEnabled,
       maxTokens: input.options?.maxTokens,
       automaticMaxTokens: input.options?.automaticMaxTokens,
       timeoutMs: input.options?.timeoutMs,
-      taskType: input.asset.taskType,
-      promptMeta: prepared.invocation,
-      executionMode: "structured",
-    });
-    resolvedLLM = getResolvedLLMClientOptionsFromInstance(llm);
-    liveSession = beginLlmLiveSession({
-      label: input.asset.id + "@" + input.asset.version,
-      mode: "structured",
-      promptMeta: prepared.invocation,
-      provider: resolvedLLM?.provider ?? input.options?.provider,
-      model: resolvedLLM?.model ?? input.options?.model,
-      promptText: formatLivePrompt(prepared.messages),
-      reasoningEnabled: resolvedLLM?.reasoningEnabled ?? input.options?.reasoningEnabled,
-    });
-    if (resolvedLLM?.budgetTrace?.source === "provider") {
-      responseEvidence = emptyResponseEvidence(resolvedLLM.maxTokens, resolvedLLM.budgetTrace);
-    }
-    profile = resolvedLLM?.structuredProfile ?? resolveStructuredOutputProfile({
-      provider: resolvedLLM?.provider ?? input.options?.provider ?? "deepseek",
-      model: resolvedLLM?.model ?? input.options?.model,
-      baseURL: resolvedLLM?.baseURL,
-      requestProtocol: resolvedLLM?.requestProtocol,
-      executionMode: "structured",
-    });
-    strategy = resolvedLLM?.structuredStrategy ?? selectStructuredOutputStrategy(profile, outputSchema);
-    const invokeOptions: Record<string, unknown> = {};
-    const responseFormat = buildStructuredResponseFormat({
-      strategy,
-      schema: outputSchema,
-      label: `${input.asset.id}@${input.asset.version}`,
-    });
-    if (responseFormat) {
-      invokeOptions.response_format = responseFormat;
-    }
-    timeoutGuard = createStreamTimeoutController({
-      label: `${input.asset.id}@${input.asset.version}`,
-      timeoutMs: input.options?.timeoutMs,
-      idleTimeoutMs: resolveDefaultStreamIdleTimeoutMs(input.options?.idleTimeoutMs),
       signal: input.options?.signal,
+      promptMeta: prepared.invocation,
+      estimatedInputTokens: prepared.context.estimatedInputTokens,
+      createLlm: (provider, options) => promptRunnerLLMFactory(provider, options as Parameters<typeof getLLM>[1]),
+      openAttempt: async (llm, nextResolvedLLM, spec) => {
+        if (!liveSession) {
+          liveSession = beginLlmLiveSession({
+            label: input.asset.id + "@" + input.asset.version,
+            mode: "structured",
+            promptMeta: prepared.invocation,
+            provider: nextResolvedLLM?.provider ?? input.options?.provider,
+            model: nextResolvedLLM?.model ?? input.options?.model,
+            promptText,
+            reasoningEnabled: nextResolvedLLM?.reasoningEnabled ?? input.options?.reasoningEnabled,
+          });
+        } else {
+          liveSession.bindTarget({
+            provider: nextResolvedLLM?.provider ?? input.options?.provider,
+            model: nextResolvedLLM?.model ?? input.options?.model,
+            reasoningEnabled: nextResolvedLLM?.reasoningEnabled ?? input.options?.reasoningEnabled,
+            promptText,
+          });
+        }
+        const responseEvidence = nextResolvedLLM?.budgetTrace?.source === "provider"
+          ? emptyResponseEvidence(nextResolvedLLM.maxTokens, nextResolvedLLM.budgetTrace)
+          : undefined;
+        const profile = nextResolvedLLM?.structuredProfile ?? resolveStructuredOutputProfile({
+          provider: nextResolvedLLM?.provider ?? input.options?.provider ?? "deepseek",
+          model: nextResolvedLLM?.model ?? input.options?.model,
+          baseURL: nextResolvedLLM?.baseURL,
+          requestProtocol: nextResolvedLLM?.requestProtocol,
+          executionMode: "structured",
+        });
+        const strategy = nextResolvedLLM?.structuredStrategy ?? selectStructuredOutputStrategy(profile, outputSchema);
+        const invokeOptions: Record<string, unknown> = {};
+        const responseFormat = buildStructuredResponseFormat({
+          strategy,
+          schema: outputSchema,
+          label: `${input.asset.id}@${input.asset.version}`,
+        });
+        if (responseFormat) {
+          invokeOptions.response_format = responseFormat;
+        }
+        const timeoutGuard = createStreamTimeoutController({
+          label: `${input.asset.id}@${input.asset.version}`,
+          timeoutMs: input.options?.timeoutMs,
+          idleTimeoutMs: resolveDefaultStreamIdleTimeoutMs(input.options?.idleTimeoutMs),
+          signal: input.options?.signal,
+        });
+        try {
+          if (timeoutGuard.signal) {
+            invokeOptions.signal = timeoutGuard.signal;
+          } else if (input.options?.signal) {
+            invokeOptions.signal = input.options.signal;
+          }
+          liveSession.phase("streaming", "模型正在返回结构化结果", LLM_LIVE_SYSTEM_MESSAGES.receivingStructured);
+          const startRawStream = () => timeoutGuard.raceWithTimeout(liveSession.observe(() => parseScope.run(() => llm.stream(prepared.messages, invokeOptions))));
+          const rawStream = await (factoryObserveStructured
+            ? runWithActiveLlmLiveSession(liveSession, startRawStream, { attemptKind: spec.isFallback ? "fallback" : "main" })
+            : startRawStream());
+          timeoutGuard.touchActivity();
+          return {
+            rawStream: rawStream as AsyncIterable<BaseMessageChunk>,
+            resolved: nextResolvedLLM,
+            timeoutGuard,
+            state: { strategy, profile, responseEvidence },
+          };
+        } catch (error) {
+          timeoutGuard.dispose();
+          throw error;
+        }
+      },
     });
-    if (timeoutGuard.signal) {
-      invokeOptions.signal = timeoutGuard.signal;
-    } else if (input.options?.signal) {
-      invokeOptions.signal = input.options.signal;
-    }
-    liveSession.phase("streaming", "模型正在返回结构化结果", LLM_LIVE_SYSTEM_MESSAGES.receivingStructured);
-    const factoryObserveStructured = isLlmLiveFactoryObservationEnabled();
-    const startRawStream = () => timeoutGuard!.raceWithTimeout(liveSession.observe(() => parseScope.run(() => llm.stream(prepared.messages, invokeOptions))));
-    const rawStream = await (factoryObserveStructured
-      ? runWithActiveLlmLiveSession(liveSession, startRawStream, { attemptKind: "main" })
-      : startRawStream());
-    timeoutGuard.touchActivity();
     captured = captureStreamOutput(
-      rawStream as AsyncIterable<BaseMessageChunk>,
+      execution.stream,
       (content) => liveSession.delta(content),
       (content) => liveSession.reasoning(content),
-      responseEvidence,
-      timeoutGuard,
+      () => execution.getState().responseEvidence,
     );
   } catch (error) {
-    timeoutGuard?.dispose();
     // A failed resolution has no confirmed target or sent messages.
     (liveSession ?? beginLlmLiveSession({
       label: input.asset.id + "@" + input.asset.version,
@@ -1114,6 +1116,9 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
   const complete = captured.completedText.then((rawContent) => parseScope.run(async () => {
       liveSession.phase("validating", "正在检查生成结果", LLM_LIVE_SYSTEM_MESSAGES.checking);
       let repairStarted = false;
+      const finalResolved = execution.getResolved();
+      const routeMeta = execution.getMeta();
+      const { strategy, profile, responseEvidence } = execution.getState();
       const hasContent = Boolean(rawContent.trim());
       const failure = responseEvidence && classifyResponseEvidence(responseEvidence);
       const shouldParse = hasContent || (failure !== "empty_response" && terminalResponseReason(failure));
@@ -1126,8 +1131,8 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
             tokenUsage: primaryUsage,
             responseEvidence,
             schema: outputSchema,
-            provider: input.options?.provider,
-            model: input.options?.model,
+            provider: finalResolved?.provider ?? input.options?.provider,
+            model: finalResolved?.model ?? input.options?.model,
             temperature: input.options?.temperature,
             maxTokens: input.options?.maxTokens,
             timeoutMs: input.options?.timeoutMs,
@@ -1138,6 +1143,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
             maxRepairAttempts: resolveStructuredRepairAttempts(input.asset as PromptAsset<unknown, unknown, unknown>),
             repairGuidance: resolveStructuredRepairGuidance(input.asset, prepared.context.writingLanguage),
             promptMeta: prepared.invocation,
+            fallbackUsed: routeMeta.fallbackUsed,
             onRepairOutputDelta: (content) => {
               if (!repairStarted) {
                 repairStarted = true;
@@ -1150,8 +1156,8 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
           })))
           : await runWithLlmLiveAttemptKind("fallback", () => promptRunnerStructuredInvoker<R>({
             label: `${input.asset.id}@${input.asset.version}#empty-stream-fallback`,
-            provider: input.options?.provider,
-            model: input.options?.model,
+            provider: finalResolved?.provider ?? input.options?.provider,
+            model: finalResolved?.model ?? input.options?.model,
             temperature: input.options?.temperature,
             reasoningEnabled: input.options?.reasoningEnabled,
             maxTokens: input.options?.maxTokens,
@@ -1189,12 +1195,12 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
           context: prepared.context,
           provider: input.options?.provider,
           model: input.options?.model,
-          resolvedProvider: finalDiag?.target?.provider ?? resolvedLLM?.provider,
-          resolvedModel: finalDiag?.target?.model ?? resolvedLLM?.model,
-          fallbackUsed: finalDiag?.fallbackUsed,
-          routeDegraded: finalDiag?.routeDegraded,
-          routeDegradedReason: finalDiag?.routeDegradedReason,
-          primaryErrorSummary: finalDiag?.primaryErrorSummary,
+          resolvedProvider: finalDiag?.target?.provider ?? routeMeta.resolvedProvider ?? finalResolved?.provider,
+          resolvedModel: finalDiag?.target?.model ?? routeMeta.resolvedModel ?? finalResolved?.model,
+          fallbackUsed: Boolean(finalDiag?.fallbackUsed || routeMeta.fallbackUsed),
+          routeDegraded: Boolean(finalDiag?.routeDegraded || routeMeta.routeDegraded),
+          routeDegradedReason: finalDiag?.routeDegradedReason ?? routeMeta.routeDegradedReason,
+          primaryErrorSummary: finalDiag?.primaryErrorSummary ?? routeMeta.primaryErrorSummary,
           latencyMs: Date.now() - startedAt,
           invocation: resolved.invocation,
           renderedPromptChars,
@@ -1208,7 +1214,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
         return result;
       };
       return isLlmLiveFactoryObservationEnabled()
-        ? runWithActiveLlmLiveSession(liveSession, runComplete, { attemptKind: "main" })
+        ? runWithActiveLlmLiveSession(liveSession, runComplete, { attemptKind: routeMeta.fallbackUsed ? "fallback" : "main" })
         : runComplete();
     })).catch(async (error) => {
       await parseScope.save(null, error instanceof Error ? error.message : String(error));
@@ -1232,7 +1238,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
     complete,
     context: prepared.context,
     invocation: prepared.invocation,
-    resolvedModel: toPromptStreamModelSummary(resolvedLLM),
+    resolvedModel: toPromptStreamModelSummary(execution.getResolved()),
   };
 }
 

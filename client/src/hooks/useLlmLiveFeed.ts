@@ -6,6 +6,7 @@ import type {
 import { API_BASE_URL } from "@/lib/constants";
 import { isTerminalLlmLivePhase, subscribeLlmLiveStream, updateLlmLiveSession, type LlmLiveConnectionState } from "@/lib/llmLive";
 import {
+  clearAllLlmLiveCaches,
   clearLlmLiveCache,
   getLlmLiveCachePolicy,
   llmLiveCacheKey,
@@ -144,7 +145,7 @@ export function useLlmLiveFeed(input: {
     setLlmLiveCachePolicy({ enabled: next });
     setCacheEnabledState(next);
     if (!next) {
-      void clearLlmLiveCache(cacheKey).catch(() => undefined);
+      void clearAllLlmLiveCaches().catch(() => undefined);
     }
   };
 
