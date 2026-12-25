@@ -13,6 +13,10 @@ Wiki 不记录单次提交改了什么，也不替代 release notes。它只记�
 
 ## 目录
 
+### 开发计划
+
+- [v1.0 开发计划](../plans/v1.0-development-plan.md) · [第一阶段开工单](../plans/v1.0-development-plan.md#start) · [前置工程七项验收](../plans/v1.0-development-plan.md#gate) · [八个创作方向](../plans/v1.0-development-plan.md#product)
+
 ### Architecture
 
 - [模块边界与文档治理](./architecture/module-boundaries.md)
