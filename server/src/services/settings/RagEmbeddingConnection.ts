@@ -1,6 +1,7 @@
 import { ragConfig } from "../../config/rag";
 import { z } from "zod";
 import { prisma } from "../../db/prisma";
+import { AppError } from "../../middleware/errorHandler";
 import { getProviderEnvApiKey, getProviderEnvModel, providerRequiresApiKey, resolveProviderBaseUrl } from "../../llm/providers";
 import { RAG_EMBEDDING_MODEL_KEY, RAG_EMBEDDING_PROVIDER_KEY } from "./ragSettingKeys";
 import { secretStore } from "./secretStore";
@@ -53,7 +54,11 @@ export async function prepareEmbeddingConnection(input: { embeddingProvider: str
   const previous = settings.get(provider);
   const saved = previous ? connectionSchema.parse(JSON.parse(previous)) : undefined;
   const baseURL = embeddingBaseURL || saved?.baseURL || (await getEmbeddingConnection(provider)).baseURL;
-  if (!baseURL) throw new Error("请填写向量服务 API 地址。");
+  if (!baseURL) {
+    throw new AppError("请填写向量服务 API 地址。", 400, {
+      uiMessage: { key: "knowledge:completion.probe.missingAddress" },
+    });
+  }
   const apiKey = embeddingApiKey || (sameOrigin(baseURL, saved?.baseURL) ? saved?.apiKey : undefined);
   const key = settingKey(provider);
   const value = JSON.stringify(connectionSchema.parse({ baseURL, apiKey }));

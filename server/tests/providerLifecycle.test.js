@@ -190,3 +190,17 @@ test('#612 local changes and removal do not refresh; remote errors keep save suc
   assert.equal(providers.get('openai').isActive, false);
   assert.equal(refresh.mock.callCount(), 3);
 });
+
+test('prepareEmbeddingConnection returns a 400 AppError when baseURL is missing (P3-01)', async () => {
+  const { prepareEmbeddingConnection } = require('../dist/services/settings/RagEmbeddingConnection');
+  const { AppError } = require('../dist/middleware/errorHandler');
+  await assert.rejects(
+    () => prepareEmbeddingConnection({ embeddingProvider: 'custom_missing_url', embeddingApiKey: 'sk-embed' }),
+    (error) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.statusCode, 400);
+      assert.equal(error.details?.uiMessage?.key, 'knowledge:completion.probe.missingAddress');
+      return true;
+    },
+  );
+});

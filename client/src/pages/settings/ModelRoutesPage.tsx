@@ -510,7 +510,7 @@ export default function ModelRoutesPage() {
                   enabled: fallbackDraft.enabled,
                   provider: fallbackDraft.provider,
                   model: fallbackDraft.model,
-                  temperature: Number(fallbackDraft.temperature || 0.2),
+                  temperature: fallbackDraft.temperature.trim() ? Number(fallbackDraft.temperature) : 0.2,
                   maxTokens: fallbackDraft.maxTokens.trim() ? Number(fallbackDraft.maxTokens) : null,
                   retryCount: parseStructuredRetryCount(fallbackDraft.retryCount),
                   requestProtocol: fallbackDraft.requestProtocol,
