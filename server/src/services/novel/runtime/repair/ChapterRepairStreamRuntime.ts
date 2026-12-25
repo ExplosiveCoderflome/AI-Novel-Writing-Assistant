@@ -6,6 +6,7 @@ import { prisma } from "../../../../db/prisma";
 import { streamTextPrompt } from "../../../../prompting/core/promptRunner";
 import { withChapterRepairContext } from "../../../../prompting/prompts/novel/chapterLayeredContext";
 import { auditService } from "../../../audit/AuditService";
+import { chapterQualityLoopService } from "../../quality/ChapterQualityLoopService";
 import { ChapterPatchRepairFailedError } from "../../chapterPatchRepairService";
 import {
   logPipelineError,
@@ -34,6 +35,7 @@ export interface ChapterRepairStreamRuntimeDeps {
   contentFinalizationService: Pick<ChapterContentFinalizationService, "finalizeChapterContent">;
   lifecycleService: Pick<ChapterLifecycleService, "saveWorkingContent" | "markGenerationState">;
   resolveAuditIssues?: (novelId: string, issueIds: string[]) => Promise<unknown>;
+  recordQualityAssessment?: typeof chapterQualityLoopService.recordAssessment;
 }
 
 export class ChapterRepairStreamRuntime {
@@ -261,6 +263,28 @@ export class ChapterRepairStreamRuntime {
       throw new ChapterArtifactSyncBoundaryError(artifactSyncResult);
     }
 
+    const replanRecommendation = finalized.runtimePackage.replanRecommendation;
+    const isGlobalStopReplan = Boolean(
+      replanRecommendation?.recommended
+      && replanRecommendation.action === "stop_for_replan"
+      && replanRecommendation.scope === "global_book",
+    );
+    const recordQualityAssessment = this.deps.recordQualityAssessment
+      ?? ((assessmentInput: Parameters<typeof chapterQualityLoopService.recordAssessment>[0]) => (
+        chapterQualityLoopService.recordAssessment(assessmentInput)
+      ));
+    const qualityAssessment = await recordQualityAssessment({
+      novelId: input.novelId,
+      chapterId: input.chapterId,
+      chapterOrder: input.contextPackage.chapter.order,
+      score: finalized.runtimePackage.audit.score,
+      issues: evaluation.issues,
+      runtimePackage: finalized.runtimePackage,
+      replanRecommendation,
+      source: "repair_recheck",
+      terminalAction: pass && !isGlobalStopReplan ? "defer_and_continue" : null,
+    });
+
     if (pass) {
       await this.deps.lifecycleService.markGenerationState(input.chapterId, "approved");
       if (input.options.auditIssueIds?.length) {
@@ -268,6 +292,8 @@ export class ChapterRepairStreamRuntime {
           ?? ((novelId: string, issueIds: string[]) => auditService.resolveIssues(novelId, issueIds));
         await resolveAuditIssues(input.novelId, input.options.auditIssueIds).catch(() => null);
       }
+    } else if (qualityAssessment?.recommendedAction === "continue") {
+      await this.deps.lifecycleService.markGenerationState(input.chapterId, "reviewed");
     }
 
     input.helpers.writeFrame({

@@ -230,6 +230,24 @@ export class NovelSideEffectJobService {
     });
     return updated.count;
   }
+
+  /** Requeue any running job left behind before this process started, even if its lease had not expired yet. */
+  async recoverStartupRunningJobs(startedAt = this.now()): Promise<number> {
+    const updated = await this.db.novelSideEffectJob.updateMany({
+      where: {
+        status: "running",
+        updatedAt: { lt: startedAt },
+      },
+      data: {
+        status: "failed",
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        runAfter: startedAt,
+        lastError: "Novel side effect worker restarted; interrupted job requeued.",
+      },
+    });
+    return updated.count;
+  }
 }
 
 export const novelSideEffectJobService = new NovelSideEffectJobService();

@@ -562,3 +562,85 @@ test("readable configuration and model connection guidance survives plan error f
     });
   }
 });
+
+function patchedRepairFixture(t, { pass }) {
+  const repairedProse = "本章正文已修复并补齐冲突转折。";
+  const calls = { saved: [], finalized: [], synced: [], assessments: [], states: [], resolved: [] };
+  const chapter = { id: "c", title: "本章", content: originalProse, generationState: "needs_repair" };
+  replaceMethod(t, prisma.novel, "findUnique", async () => ({ id: "n", title: "小说" }));
+  replaceMethod(t, prisma.chapter, "findFirst", async () => chapter);
+  replaceMethod(t, prisma.novelBible, "findUnique", async () => null);
+  replaceMethod(t, prisma.auditIssue, "findMany", async () => []);
+  t.mock.method(repairRuntime, "prepareChapterRepairExecution", async () => ({
+    kind: "patched",
+    content: repairedProse,
+    issues: [],
+    finalRepairMode: "light_repair",
+    modeHint: "",
+  }));
+  const score = pass
+    ? { coherence: 84, repetition: 82, pacing: 80, voice: 82, engagement: 81, overall: 82 }
+    : { coherence: 62, repetition: 68, pacing: 60, voice: 66, engagement: 60, overall: 63 };
+  const runtimePackage = {
+    audit: { score, hasBlockingIssues: !pass, openIssues: [], reports: [] },
+    meta: { acceptanceStatus: pass ? "accepted" : "repairable", continuePolicy: pass ? "continue" : "repair_once", riskTags: [] },
+    timelineCheck: { status: "passed" },
+    context: { styleContext: null },
+    replanRecommendation: null,
+  };
+  const runtime = new ChapterRepairStreamRuntime({
+    assembler: { assemble: async () => ({ contextPackage: { chapter: { order: 3 }, chapterRepairContext: {} } }) },
+    auditService: { auditChapter: async () => ({ issues: [] }) },
+    lifecycleService: {
+      saveWorkingContent: async (input) => { calls.saved.push(input); return input.content; },
+      markGenerationState: async (chapterId, state) => { calls.states.push({ chapterId, state }); },
+    },
+    contentFinalizationService: {
+      finalizeChapterContent: async (input) => {
+        calls.finalized.push(input);
+        return { runtimePackage, needsRepair: !pass, finalContent: repairedProse, styleReview: null };
+      },
+    },
+    artifactSyncService: {
+      syncChapterArtifacts: async (...args) => {
+        calls.synced.push(args);
+        return { status: "completed", contentHash: "h", completedArtifacts: ["artifact_delta"] };
+      },
+    },
+    resolveAuditIssues: async (novelId, ids) => { calls.resolved.push({ novelId, ids }); },
+    recordQualityAssessment: async (input) => {
+      calls.assessments.push(input);
+      return { recommendedAction: pass ? "continue" : "patch_repair" };
+    },
+  });
+  return { runtime, calls, repairedProse };
+}
+
+test("patched manual repair refreshes quality loop assessment when repair passes", async (t) => {
+  const h = patchedRepairFixture(t, { pass: true });
+  const result = await h.runtime.createRepairStream("n", "c", { auditIssueIds: ["issue-1"] });
+  const writes = [];
+  const response = { writableEnded: false, setHeader() {}, flushHeaders() {}, write(v) { writes.push(v); }, end() { this.writableEnded = true; } };
+  await streamToSSE(response, result.stream, result.onDone);
+  assert.equal(h.calls.assessments.length, 1);
+  assert.equal(h.calls.assessments[0].source, "repair_recheck");
+  assert.equal(h.calls.assessments[0].chapterOrder, 3);
+  assert.equal(h.calls.assessments[0].score.overall, 82);
+  assert.equal(h.calls.assessments[0].terminalAction, "defer_and_continue");
+  assert.deepEqual(h.calls.states, [{ chapterId: "c", state: "approved" }]);
+  assert.deepEqual(h.calls.resolved, [{ novelId: "n", ids: ["issue-1"] }]);
+});
+
+test("patched manual repair records failed assessment without approving the chapter", async (t) => {
+  const h = patchedRepairFixture(t, { pass: false });
+  const result = await h.runtime.createRepairStream("n", "c", { auditIssueIds: ["issue-2"] });
+  const writes = [];
+  const response = { writableEnded: false, setHeader() {}, flushHeaders() {}, write(v) { writes.push(v); }, end() { this.writableEnded = true; } };
+  await streamToSSE(response, result.stream, result.onDone);
+  assert.equal(h.calls.assessments.length, 1);
+  assert.equal(h.calls.assessments[0].source, "repair_recheck");
+  assert.equal(h.calls.assessments[0].score.overall, 63);
+  assert.equal(h.calls.assessments[0].terminalAction, null);
+  assert.deepEqual(h.calls.states, []);
+  assert.deepEqual(h.calls.resolved, []);
+});
