@@ -539,9 +539,9 @@ export function buildWorkflowSeedPayload(
     resourceReadyScore: input.resourceReadyScore ?? null,
     sourceNovelId: input.sourceNovelId ?? "",
     sourceKnowledgeDocumentId: input.sourceKnowledgeDocumentId ?? "",
-    continuationBookAnalysisId: input.continuationBookAnalysisId ?? "",
+    continuationBookAnalysisId: input.continuationBookAnalysisId,
     continuationBookAnalysisSections: input.continuationBookAnalysisSections ?? [],
-    referenceBookAnalysisId: input.referenceBookAnalysisId ?? "",
+    referenceBookAnalysisId: input.referenceBookAnalysisId,
     referenceBookAnalysisSections: input.referenceBookAnalysisSections ?? [],
     referenceClosenessMode: input.referenceClosenessMode,
   };

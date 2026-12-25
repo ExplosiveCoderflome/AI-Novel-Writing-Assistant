@@ -6,6 +6,19 @@ const { prisma } = require("../dist/db/prisma.js");
 
 const {createTask, createConfirmRequest, createCandidatesRequest, createHarness} = require("./director/commands/fixtures/DirectorCommandFixture.js");
 
+function adaptationContract(overrides = {}) {
+  return {
+    schemaVersion: 1, mode: "adaptation", bookAnalysisId: "analysis-seed", documentId: "doc-seed",
+    documentVersionId: "version-seed", documentVersionNumber: 1, documentTitle: "参考作品",
+    sourceTraits: ["结构"], bookRealization: ["保留结构"],
+    openingChapters: [1, 2, 3].map((chapterNumber) => ({ chapterNumber, direction: `第${chapterNumber}章方向` })),
+    basis: [{ sectionKey: "plot_structure", fieldKeys: ["plot_structure"], summary: "结构线索" }],
+    adaptationFocus: { hooks: ["钩子"], conflictLoops: ["冲突"], payoffRhythm: ["回报"], conversionPlan: "改写" },
+    usedSectionKeys: ["plot_structure"], generatedAt: "2026-12-25T00:00:00.000Z", adopted: true,
+    closenessMode: "structure_only", ...overrides,
+  };
+}
+
 test("director command service reuses active continue commands", async () => {
   const harness = createHarness();
   try {
@@ -48,6 +61,221 @@ test("director command service queues candidate confirmation as a serialized com
     assert.equal(harness.task.currentItemLabel, "书级方向提交完成，等待 AI 创建小说项目");
     assert.equal(harness.task.pendingManualRecovery, undefined);
     assert.equal(Object.hasOwn(harness.taskUpdates[0].data, "pendingManualRecovery"), false);
+  } finally {
+    harness.restore();
+  }
+});
+
+test("confirmation recovery removes default empty analysis IDs from an original opening seed", async () => {
+  const harness = createHarness(createTask({
+    novelId: null,
+    seedPayloadJson: JSON.stringify({
+      writingMode: "original",
+      basicForm: { writingMode: "original", referenceBookAnalysisId: "", continuationBookAnalysisId: "" },
+    }),
+  }));
+  try {
+    await harness.service.enqueueConfirmCandidateCommand(createConfirmRequest());
+    const payload = JSON.parse(harness.commands[0].payloadJson).confirmRequest;
+    const seed = harness.bootstraps[0].seedPayload;
+    assert.equal(payload.referenceBookAnalysisId, undefined);
+    assert.equal(payload.continuationBookAnalysisId, undefined);
+    assert.equal(seed.referenceBookAnalysisId, undefined);
+    assert.equal(seed.continuationBookAnalysisId, undefined);
+    assert.equal(seed.basicForm.referenceBookAnalysisId, undefined);
+    assert.equal(seed.basicForm.continuationBookAnalysisId, undefined);
+  } finally {
+    harness.restore();
+  }
+});
+
+test("confirmation recovery removes default empty continuation analysis ID", async () => {
+  const harness = createHarness(createTask({
+    novelId: null,
+    seedPayloadJson: JSON.stringify({
+      writingMode: "continuation",
+      basicForm: { writingMode: "continuation", referenceBookAnalysisId: "", continuationBookAnalysisId: "   " },
+    }),
+  }));
+  try {
+    await harness.service.enqueueConfirmCandidateCommand(createConfirmRequest({ writingMode: "continuation" }));
+    const payload = JSON.parse(harness.commands[0].payloadJson).confirmRequest;
+    const seed = harness.bootstraps[0].seedPayload;
+    assert.equal(payload.continuationBookAnalysisId, undefined);
+    assert.equal(seed.continuationBookAnalysisId, undefined);
+    assert.equal(seed.basicForm.continuationBookAnalysisId, undefined);
+  } finally {
+    harness.restore();
+  }
+});
+
+test("an explicitly cleared analysis ID does not fall back to the saved source", async () => {
+  const harness = createHarness(createTask({
+    novelId: null,
+    seedPayloadJson: JSON.stringify({
+      writingMode: "continuation",
+      continuationBookAnalysisId: "saved-analysis",
+      basicForm: { writingMode: "continuation", continuationBookAnalysisId: "saved-analysis" },
+    }),
+  }));
+  try {
+    await harness.service.enqueueConfirmCandidateCommand(createConfirmRequest({
+      writingMode: "continuation", continuationBookAnalysisId: "",
+    }));
+    const payload = JSON.parse(harness.commands[0].payloadJson).confirmRequest;
+    assert.equal(payload.continuationBookAnalysisId, undefined);
+  } finally {
+    harness.restore();
+  }
+});
+
+test("director confirmation restores adopted carryover contract and closeness from its saved launch seed", async () => {
+  const contract = adaptationContract();
+  const harness = createHarness(createTask({
+    novelId: null,
+    seedPayloadJson: JSON.stringify({
+      creativeCarryoverContract: contract,
+      referenceClosenessMode: "same_genre_skeleton",
+      referenceBookAnalysisId: "analysis-seed",
+      writingMode: "original",
+    }),
+  }));
+  try {
+    await harness.service.enqueueConfirmCandidateCommand(createConfirmRequest({
+      referenceBookAnalysisId: "analysis-seed",
+      creativeCarryoverContract: undefined,
+      referenceClosenessMode: undefined,
+    }));
+    const payload = JSON.parse(harness.commands[0].payloadJson).confirmRequest;
+    assert.deepEqual(payload.creativeCarryoverContract, contract);
+    assert.equal(payload.referenceClosenessMode, "structure_only");
+    const replacementSeed = JSON.parse(harness.bootstraps[0].seedPayloadJson ?? JSON.stringify(harness.bootstraps[0].seedPayload));
+    assert.deepEqual(replacementSeed.creativeCarryoverContract, contract);
+    assert.equal(replacementSeed.referenceClosenessMode, "structure_only");
+  } finally {
+    harness.restore();
+  }
+});
+
+test("confirmation can recover the carryover source from the same saved task when the request omits it", async () => {
+  const contract = adaptationContract();
+  const harness = createHarness(createTask({
+    novelId: null,
+    seedPayloadJson: JSON.stringify({
+      writingMode: "original", referenceBookAnalysisId: "analysis-seed", creativeCarryoverContract: contract,
+    }),
+  }));
+  try {
+    await harness.service.enqueueConfirmCandidateCommand(createConfirmRequest({
+      writingMode: undefined, referenceBookAnalysisId: undefined,
+      creativeCarryoverContract: undefined, referenceClosenessMode: undefined,
+    }));
+    const payload = JSON.parse(harness.commands[0].payloadJson).confirmRequest;
+    assert.deepEqual(payload.creativeCarryoverContract, contract);
+    assert.equal(payload.referenceClosenessMode, "structure_only");
+  } finally {
+    harness.restore();
+  }
+});
+
+test("confirmation seed recovery preserves continuation carryover and keeps ordinary original openings contract-free", async () => {
+  const continuationContract = {
+    schemaVersion: 1, mode: "continuation", bookAnalysisId: "continuation-analysis", documentId: "doc-c",
+    documentVersionId: "version-c", documentVersionNumber: 1, sourceTraits: ["未完主线"],
+    bookRealization: ["延续人物状态"],
+    openingChapters: [1, 2, 3].map((chapterNumber) => ({ chapterNumber, direction: `续写第${chapterNumber}章` })),
+    basis: [{ sectionKey: "plot_structure", fieldKeys: ["plot_structure"], summary: "未完主线" }],
+    continuationFocus: { finalCharacterStates: ["主角仍在追查"], unfinishedThreads: ["失踪案"] },
+    usedSectionKeys: ["character_system", "plot_structure"], generatedAt: "2026-12-25T00:00:00.000Z", adopted: true,
+  };
+  for (const { writingMode, contract } of [
+    { writingMode: "continuation", contract: continuationContract },
+    { writingMode: "original", contract: undefined },
+  ]) {
+    const harness = createHarness(createTask({
+      novelId: null,
+      seedPayloadJson: JSON.stringify({
+        writingMode,
+        ...(contract?.mode === "continuation" ? { continuationBookAnalysisId: "continuation-analysis" } : {}),
+        creativeCarryoverContract: contract,
+      }),
+    }));
+    try {
+      await harness.service.enqueueConfirmCandidateCommand(createConfirmRequest({
+        writingMode,
+        ...(contract?.mode === "continuation" ? { continuationBookAnalysisId: "continuation-analysis" } : {}),
+      }));
+      const payload = JSON.parse(harness.commands[0].payloadJson).confirmRequest;
+      if (contract) assert.deepEqual(payload.creativeCarryoverContract, contract);
+      else assert.equal(payload.creativeCarryoverContract, undefined);
+    } finally {
+      harness.restore();
+    }
+  }
+});
+
+test("an explicit confirmation policy defaults to novel source while a seed-only global policy keeps global source", async () => {
+  const novelPolicy = { maxAutomaticRetries: 0, issueActions: {} };
+  const explicitHarness = createHarness(createTask({ novelId: null }));
+  try {
+    await explicitHarness.service.enqueueConfirmCandidateCommand(createConfirmRequest({ issuePolicy: novelPolicy }));
+    const payload = JSON.parse(explicitHarness.commands[0].payloadJson).confirmRequest;
+    assert.deepEqual(payload.issuePolicy, novelPolicy);
+    assert.equal(payload.issuePolicySource, "novel");
+  } finally {
+    explicitHarness.restore();
+  }
+
+  const seedHarness = createHarness(createTask({ novelId: null }));
+  try {
+    await seedHarness.service.enqueueConfirmCandidateCommand(createConfirmRequest());
+    const payload = JSON.parse(seedHarness.commands[0].payloadJson).confirmRequest;
+    assert.equal(payload.issuePolicySource, "global");
+  } finally {
+    seedHarness.restore();
+  }
+});
+
+test("confirmation does not restore unadopted or source-mismatched contracts and gives explicit request data priority", async () => {
+  const valid = adaptationContract();
+  for (const seedContract of [
+    { ...valid, adopted: false },
+    { ...valid, bookAnalysisId: "another-analysis" },
+  ]) {
+    const harness = createHarness(createTask({
+      novelId: null,
+      seedPayloadJson: JSON.stringify({
+        writingMode: "original", referenceBookAnalysisId: "analysis-seed", creativeCarryoverContract: seedContract,
+      }),
+    }));
+    try {
+      await harness.service.enqueueConfirmCandidateCommand(createConfirmRequest({
+        writingMode: "original", referenceBookAnalysisId: "analysis-seed",
+      }));
+      const payload = JSON.parse(harness.commands[0].payloadJson).confirmRequest;
+      assert.equal(payload.creativeCarryoverContract, undefined);
+      assert.equal(payload.referenceClosenessMode, undefined);
+    } finally {
+      harness.restore();
+    }
+  }
+
+  const explicit = adaptationContract({ bookAnalysisId: "analysis-explicit", closenessMode: "same_genre_skeleton" });
+  const harness = createHarness(createTask({
+    novelId: null,
+    seedPayloadJson: JSON.stringify({
+      writingMode: "original", referenceBookAnalysisId: "analysis-seed", creativeCarryoverContract: valid,
+      referenceClosenessMode: "structure_only",
+    }),
+  }));
+  try {
+    await harness.service.enqueueConfirmCandidateCommand(createConfirmRequest({
+      writingMode: "original", referenceBookAnalysisId: "analysis-explicit",
+      creativeCarryoverContract: explicit, referenceClosenessMode: "structure_only",
+    }));
+    const payload = JSON.parse(harness.commands[0].payloadJson).confirmRequest;
+    assert.deepEqual(payload.creativeCarryoverContract, explicit);
+    assert.equal(payload.referenceClosenessMode, "structure_only");
   } finally {
     harness.restore();
   }

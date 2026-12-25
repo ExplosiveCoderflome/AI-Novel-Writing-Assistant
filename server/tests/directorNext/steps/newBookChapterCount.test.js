@@ -40,12 +40,15 @@ for (const scenario of [
       "../../middleware/errorHandler": { AppError: Error },
       "../../services/styleEngine/StyleBindingService": { StyleBindingService: class { async ensureNovelDefault() {} } },
       "../../modules/novel/director-routing": {},
+      "../../modules/novel/writing-platform": { writingPlatformProfileService: { snapshot: async (platform) => ({ platform, profileVersion: 1 }) } },
       "../../services/novel/director/runtime/novelDirectorHelpers": chapterCountHelpers,
       "../../services/novel/NovelReferenceService": {
         novelReferenceService: {
           buildV2OpeningReferenceBlock: async () => "",
         },
       },
+      "../../prompting/prompts/novel/writingPlatformRecommendation.prompts": { writingPlatformRecommendationPrompt: {} },
+      "../../prompting/core/promptRunner": { runStructuredPrompt: async () => ({ output: { platform: "qidian_male" } }) },
       "../../services/novel/director/reference": { referenceStyleBindingService: {} },
       "@ai-novel/shared/types/creativeCarryoverContract": require("@ai-novel/shared/types/creativeCarryoverContract"),
       "@ai-novel/shared/types/director/bookGoal": require("@ai-novel/shared/types/director/bookGoal"),
