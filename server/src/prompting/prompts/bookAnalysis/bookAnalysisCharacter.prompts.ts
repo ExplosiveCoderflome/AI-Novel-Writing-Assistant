@@ -13,6 +13,14 @@ import {
   bookAnalysisCharacterIdentifyOutputSchema,
   bookAnalysisCharacterProfileOutputSchema,
 } from "../../../services/bookAnalysis/shared/bookAnalysisSchemas";
+import {
+  validateBookAnalysisCharacterAppearanceConsolidate,
+  validateBookAnalysisCharacterAppearanceMerge,
+  validateBookAnalysisCharacterAppearanceSnapshot,
+  validateBookAnalysisCharacterGenerate,
+  validateBookAnalysisCharacterIdentify,
+  validateBookAnalysisCharacterProfile,
+} from "./bookAnalysisPostValidate";
 
 export interface BookAnalysisCharacterIdentifyPromptInput {
   characterSystemContext: string;
@@ -101,6 +109,7 @@ export const bookAnalysisCharacterIdentifyPrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisCharacterIdentifyOutputSchema,
+  postValidate: validateBookAnalysisCharacterIdentify,
   render: (input) => [
     new SystemMessage([
       "你是中文网文拆书角色识别助手。",
@@ -145,6 +154,7 @@ export const bookAnalysisCharacterProfilePrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisCharacterProfileOutputSchema,
+  postValidate: validateBookAnalysisCharacterProfile,
   render: (input) => [
     new SystemMessage([
       "你是中文网文拆书角色档案分析师。",
@@ -200,6 +210,7 @@ export const bookAnalysisCharacterGeneratePrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisCharacterGenerateOutputSchema,
+  postValidate: validateBookAnalysisCharacterGenerate,
   render: (input) => [
     new SystemMessage([
       "你是中文网文拆书角色档案分析师。",
@@ -245,6 +256,7 @@ export const bookAnalysisCharacterAppearanceSnapshotPrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisCharacterAppearanceSnapshotOutputSchema,
+  postValidate: validateBookAnalysisCharacterAppearanceSnapshot,
   render: (input) => [
     new SystemMessage([
       "你是中文网文角色形象解析助手。",
@@ -295,6 +307,7 @@ export const bookAnalysisCharacterAppearanceMergePrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisCharacterAppearanceMergeOutputSchema,
+  postValidate: validateBookAnalysisCharacterAppearanceMerge,
   render: (input) => [
     new SystemMessage([
       "你是中文网文角色外貌融合助手。",
@@ -342,6 +355,7 @@ export const bookAnalysisCharacterAppearanceConsolidatePrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisCharacterAppearanceConsolidateOutputSchema,
+  postValidate: validateBookAnalysisCharacterAppearanceConsolidate,
   render: (input) => [
     new SystemMessage([
       "你是中文网文角色形象归纳助手。",
@@ -353,6 +367,7 @@ export const bookAnalysisCharacterAppearanceConsolidatePrompt: PromptAsset<
       "1. consolidatedAppearance 只写跨章节稳定或高置信特征。",
       "2. variantPolicy 解释服装、伤势、精神状态、伪装、年龄阶段等可变信息如何随章节变化。",
       "3. 发现冲突时不要硬合并，应在 variantPolicy 中说明冲突来源和使用建议。",
+      "4. 若所有章节快照均无可靠形象信息，consolidatedAppearance 与 variantPolicy 可返回空对象，不得编造。",
     ].join("\n")),
     new HumanMessage([
       `角色：${input.character.name}`,

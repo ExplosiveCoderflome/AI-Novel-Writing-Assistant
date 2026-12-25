@@ -14,6 +14,28 @@ import { validateOutlineDocument } from "../domain/outlineDocument";
 import { assertValidOutlineEditOperations } from "../domain/outlineEditOperations";
 import { OutlineRepository } from "../infrastructure/OutlineRepository";
 
+// Character-based soft ceilings for outline workbench history trimming (not model hard limits).
+export const OUTLINE_HISTORY_MAX_CHARS = 12_000;
+export const OUTLINE_HISTORY_MIN_CHARS = 2_000;
+export const DEFAULT_OUTLINE_HISTORY_SOFT_CEILING_CHARS = 16_000;
+export const OUTLINE_LARGE_PROMPT_WARN_CHARS = 80_000;
+
+export function resolveOutlineHistorySoftCeilingChars(): number {
+  const raw = Number(process.env.OUTLINE_HISTORY_SOFT_CEILING_CHARS);
+  if (!Number.isFinite(raw) || raw < OUTLINE_HISTORY_MIN_CHARS) {
+    return DEFAULT_OUTLINE_HISTORY_SOFT_CEILING_CHARS;
+  }
+  return Math.floor(raw);
+}
+
+export function computeOutlineHistoryBudget(documentChars: number, priorProposalChars: number): number {
+  const ceiling = resolveOutlineHistorySoftCeilingChars();
+  return Math.min(
+    OUTLINE_HISTORY_MAX_CHARS,
+    Math.max(OUTLINE_HISTORY_MIN_CHARS, ceiling - documentChars - priorProposalChars),
+  );
+}
+
 type Input = AgentTurnInput & { baseVersion: number; target?: ReviewTarget; action?: "generate_initial" };
 export const outlineConversationScope = (id: string) => JSON.stringify(["outline-workbench", id]);
 const scopeFor = (projectId: string, target?: ReviewTarget) => target ? localReviewScope(projectId, target) : outlineConversationScope(projectId);
@@ -87,7 +109,20 @@ export class OutlineWorkbenchConversation {
     if (input.parentResultId && !prior) throw conflict();
     const scopeKey = scopeFor(projectId, target);
     const rows = await this.store.history(scopeKey);
-    const history = recentAgentDiscussion(rows);
+    const documentChars = JSON.stringify(document).length;
+    const priorProposalChars = prior?.proposalJson?.length ?? 0;
+    const historyBudget = computeOutlineHistoryBudget(documentChars, priorProposalChars);
+    const history = recentAgentDiscussion(rows, historyBudget);
+    const historyChars = JSON.stringify(history).length;
+    if (documentChars + priorProposalChars + historyChars > OUTLINE_LARGE_PROMPT_WARN_CHARS) {
+      console.warn("[outline] large prompt", {
+        projectId,
+        targetKind: target?.kind ?? "story",
+        documentChars,
+        priorProposalChars,
+        historyChars,
+      });
+    }
     const priorProposal = prior && { kind: prior.kind, status: prior.status, baseVersion: prior.baseVersion, requestText: prior.requestText, payload: JSON.parse(prior.proposalJson) };
     if (target && priorProposal && priorProposal.payload[target.kind + "Id"] !== target.id) throw conflict();
     const { answer, invocation, replyText } = target
