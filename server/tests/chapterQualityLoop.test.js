@@ -406,6 +406,39 @@ test("buildChapterQualityLoopChapterUpdate keeps a blocked manual review at a re
   assert.equal(update.generationState, "reviewed");
 });
 
+test("buildChapterQualityLoopChapterUpdate keeps chapter non-completed when allowChapterCompletion is false", () => {
+  const assessment = buildChapterQualityLoopAssessment({
+    chapterId: "chapter-repair-rejected",
+    chapterOrder: 10,
+    score: score({ coherence: 84, repetition: 82, pacing: 82, voice: 82, engagement: 82, overall: 84 }),
+    issues: [],
+    evaluatedAt: "2026-04-30T00:00:00.000Z",
+  });
+
+  assert.equal(assessment.recommendedAction, "continue");
+  const update = buildChapterQualityLoopChapterUpdate(
+    {
+      content: "这是一段已保存的正文。",
+      riskFlags: null,
+      repairHistory: null,
+      chapterStatus: "generating",
+      generationState: "repaired",
+    },
+    assessment,
+    "repair_recheck",
+    null,
+    null,
+    null,
+    { allowChapterCompletion: false },
+  );
+
+  assert.equal(update.chapterStatus, "needs_repair");
+  assert.equal(update.generationState, "reviewed");
+  const qualityLoop = JSON.parse(update.riskFlags).qualityLoop;
+  assert.equal(qualityLoop.recommendedAction, "continue");
+  assert.equal(Object.hasOwn(qualityLoop, "terminalAction"), false);
+});
+
 test("quality loop projection classifies deferred patch repair as non-blocking debt", () => {
   const riskFlags = JSON.stringify({
     qualityLoop: {

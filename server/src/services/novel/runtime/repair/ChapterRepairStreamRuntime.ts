@@ -6,6 +6,7 @@ import { prisma } from "../../../../db/prisma";
 import { streamTextPrompt } from "../../../../prompting/core/promptRunner";
 import { withChapterRepairContext } from "../../../../prompting/prompts/novel/chapterLayeredContext";
 import { auditService } from "../../../audit/AuditService";
+import { chapterQualityLoopService } from "../../quality/ChapterQualityLoopService";
 import { ChapterPatchRepairFailedError } from "../../chapterPatchRepairService";
 import {
   logPipelineError,
@@ -34,6 +35,7 @@ export interface ChapterRepairStreamRuntimeDeps {
   contentFinalizationService: Pick<ChapterContentFinalizationService, "finalizeChapterContent">;
   lifecycleService: Pick<ChapterLifecycleService, "saveWorkingContent" | "markGenerationState">;
   resolveAuditIssues?: (novelId: string, issueIds: string[]) => Promise<unknown>;
+  recordQualityAssessment?: typeof chapterQualityLoopService.recordAssessment;
 }
 
 export class ChapterRepairStreamRuntime {
@@ -261,7 +263,31 @@ export class ChapterRepairStreamRuntime {
       throw new ChapterArtifactSyncBoundaryError(artifactSyncResult);
     }
 
-    if (pass) {
+    const replanRecommendation = finalized.runtimePackage.replanRecommendation;
+    const isGlobalStopReplan = Boolean(
+      replanRecommendation?.recommended
+      && replanRecommendation.action === "stop_for_replan"
+      && replanRecommendation.scope === "global_book",
+    );
+    const canApproveChapter = pass && !isGlobalStopReplan;
+    const recordQualityAssessment = this.deps.recordQualityAssessment
+      ?? ((assessmentInput: Parameters<typeof chapterQualityLoopService.recordAssessment>[0]) => (
+        chapterQualityLoopService.recordAssessment(assessmentInput)
+      ));
+    await recordQualityAssessment({
+      novelId: input.novelId,
+      chapterId: input.chapterId,
+      chapterOrder: input.contextPackage.chapter.order,
+      score: finalized.runtimePackage.audit.score,
+      issues: evaluation.issues,
+      runtimePackage: finalized.runtimePackage,
+      replanRecommendation,
+      source: "repair_recheck",
+      terminalAction: canApproveChapter ? "defer_and_continue" : null,
+      allowChapterCompletion: canApproveChapter,
+    });
+
+    if (canApproveChapter) {
       await this.deps.lifecycleService.markGenerationState(input.chapterId, "approved");
       if (input.options.auditIssueIds?.length) {
         const resolveAuditIssues = this.deps.resolveAuditIssues
@@ -275,7 +301,7 @@ export class ChapterRepairStreamRuntime {
       runId,
       status: "succeeded",
       phase: "completed",
-      message: pass
+      message: canApproveChapter
         ? "章节修复已完成，本章已达到可继续推进状态。"
         : "修复稿已保存，但仍有问题待继续处理。",
     });
