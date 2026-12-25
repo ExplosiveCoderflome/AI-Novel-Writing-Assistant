@@ -92,6 +92,80 @@ test("continuation chapter pack prefers bound structured book analysis sections"
   }
 });
 
+test("continuation planning strictly honors style_technique selection, missing selections, and propagates analysis DB errors (P2-06)", async (t) => {
+  const analysisPayload = {
+    id: "analysis-p2-06",
+    title: "风格与选区测试拆书",
+    document: { title: "前作原文" },
+    documentVersion: { versionNumber: 1 },
+    sections: [
+      {
+        sectionKey: "character_system",
+        title: "人物系统",
+        structuredDataJson: JSON.stringify({ protagonistPositioning: "未勾选的角色信息" }),
+        aiContent: null,
+        editedContent: null,
+      },
+      {
+        sectionKey: "style_technique",
+        title: "风格技法",
+        structuredDataJson: JSON.stringify({ narrativeVoice: "冷峻短句与强反转收尾" }),
+        aiContent: null,
+        editedContent: null,
+      },
+    ],
+  };
+
+  let selectedSections = JSON.stringify(["style_technique"]);
+  let throwDbError = false;
+  let knowledgeReadCount = 0;
+
+  stubDatabaseMethod(t, prisma.novel, "findUnique", async () => ({
+    id: "novel-p2-06",
+    writingMode: "continuation",
+    sourceNovelId: null,
+    sourceKnowledgeDocumentId: "doc-p2-06",
+    continuationBookAnalysisId: "analysis-p2-06",
+    continuationBookAnalysisSections: selectedSections,
+  }));
+  stubDatabaseMethod(t, prisma.bookAnalysis, "findFirst", async () => {
+    if (throwDbError) {
+      throw new Error("SQLITE_IOERR: analysis read failed");
+    }
+    return analysisPayload;
+  });
+  stubDatabaseMethod(t, prisma.knowledgeDocument, "findUnique", async () => {
+    knowledgeReadCount += 1;
+    return {
+      id: "doc-p2-06",
+      title: "原始知识库",
+      status: "ready",
+      activeVersion: { content: "不应在数据库报错时偷偷回落到这里" },
+    };
+  });
+
+  const service = new NovelContinuationService();
+
+  // 1. Selecting only style_technique extracts style_technique and excludes unselected sections.
+  const styleOnly = await service.buildPlanningContext("novel-p2-06");
+  assert.match(styleOnly, /冷峻短句与强反转收尾/);
+  assert.doesNotMatch(styleOnly, /未勾选的角色信息/);
+
+  // 2. Selecting a section absent from the analysis (or invalid) does not fall back to all sections.
+  for (const missing of [JSON.stringify(["worldbuilding"]), JSON.stringify(["nonexistent_section"])]) {
+    selectedSections = missing;
+    const missingBlock = await service.buildPlanningContext("novel-p2-06");
+    assert.doesNotMatch(missingBlock, /未勾选的角色信息/);
+    assert.doesNotMatch(missingBlock, /冷峻短句与强反转收尾/);
+  }
+
+  // 3. Database error reading the bound analysis propagates instead of falling back to raw knowledge document.
+  selectedSections = JSON.stringify(["style_technique"]);
+  throwDbError = true;
+  await assert.rejects(() => service.buildPlanningContext("novel-p2-06"), /SQLITE_IOERR/);
+  assert.equal(knowledgeReadCount, 0);
+});
+
 test("reference stage builder degrades to empty text on internal lookup errors", async () => {
   const original = {
     novelFindUnique: prisma.novel.findUnique,

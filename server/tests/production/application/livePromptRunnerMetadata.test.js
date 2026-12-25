@@ -176,3 +176,122 @@ test("summed usage preserves unknown cache coverage and optional details", () =>
   assert.equal(sum.inputCache.cacheWriteTokens, null);
   assert.equal(sum.reasoningTokens, 1);
 });
+
+test("real LlmLiveBroker does not double-count empty-stream fallback or semantic retry across cards while keeping global usage observers intact (P2-05)", async () => {
+  const { LlmLiveBroker } = require("../../../dist/platform/llm/live/LlmLiveBroker");
+  const { captureInvocationUsageObserver, runWithInvocationUsageObserver } = require("../../../dist/platform/llm/usage");
+
+  for (const mode of ["empty_fallback", "semantic_retry"]) {
+    const broker = new LlmLiveBroker();
+    const globalRecords = [];
+    const primaryCardUsage = { promptTokens: 80, completionTokens: 20, totalTokens: 100 };
+    const secondaryCardUsage = { promptTokens: 10, completionTokens: 2, totalTokens: 12 };
+
+    const runner = loadRuntimeSource("../../../prompting/core/promptRunner.ts", {
+      "@ai-novel/shared/types/llmLive": { LLM_LIVE_SYSTEM_MESSAGES: {
+        receivingContent: {}, receivingStructured: {}, organizing: {}, checking: {}, repairing: {},
+      } },
+      "../../platform/llm/diagnostics/StructuredDiagnosticStore": {
+        finishStructuredDiagnostic: async () => {}, recordStructuredBusinessFailure: async () => {},
+      },
+      "../../platform/llm/diagnostics/structuredEvidence": {
+        classifyResponseEvidence: () => null, emptyResponseEvidence: () => ({}), observeStructuredChunk: () => {},
+        terminalResponseReason: () => false,
+      },
+      "../../platform/llm/retries": { claimModelRequest: async () => {}, currentModelRequestBudget: () => undefined },
+      "@langchain/core/messages": { HumanMessage: class { constructor(content) { this.content = content; } } },
+      "../../llm/factory": {
+        getLLM: async () => ({
+          stream: async function* () {
+            const notify = captureInvocationUsageObserver();
+            await notify({ invocationId: `${mode}-primary`, usage: primaryCardUsage });
+            yield { content: mode === "empty_fallback" ? "" : "{}" };
+          },
+        }),
+        getResolvedLLMClientOptionsFromInstance: () => ({
+          provider: "openai", model: "gpt-test", reasoningEnabled: false, maxTokens: 4096,
+          requestProtocol: "openai_compatible", structuredStrategy: "prompt_json",
+          structuredProfile: { supportsReasoningToggle: true },
+        }),
+      },
+      "../../llm/invokeTimeout": {
+        resolveDefaultStreamIdleTimeoutMs: () => undefined,
+        runWithEnforcedTimeout: async ({ run }) => run(undefined, () => {}),
+        createStreamTimeoutController: () => ({ signal: undefined, touchActivity() {}, dispose() {}, raceWithTimeout: value => value }),
+      },
+      "../../llm/compatibility": { createInvocationParseScope: () => ({ run: operation => operation(), save: async () => {} }) },
+      "../../llm/structuredInvoke": {
+        invokeStructuredLlmDetailed: async ({ label }) => {
+          const innerSession = broker.begin({ label, mode: "structured", provider: "openai", model: "gpt-test" });
+          await innerSession.observe(async () => {
+            const notify = captureInvocationUsageObserver();
+            await notify({ invocationId: `${mode}-secondary`, usage: secondaryCardUsage });
+          });
+          innerSession.complete();
+          return { data: {}, tokenUsage: secondaryCardUsage, repairUsed: false, repairAttempts: 0, diagnostics: {} };
+        },
+        parseStructuredLlmRawContentDetailed: async ({ tokenUsage }) => ({
+          data: {}, tokenUsage, repairUsed: false, repairAttempts: 0, diagnostics: {},
+        }),
+        formatLivePrompt: () => "rendered prompt",
+      },
+      "../../llm/structuredOutput": {
+        buildStructuredResponseFormat: () => null,
+        resolveStructuredOutputProfile: () => ({ supportsReasoningToggle: true }),
+        selectStructuredOutputStrategy: () => "prompt_json",
+      },
+      "../../llm/usageTracking": { sumTokenUsage, extractLlmTokenUsage: () => null, mergeStreamTokenUsage: () => primaryCardUsage },
+      "../../runtime/memoryTelemetry": { logMemoryUsage: () => {} },
+      "../../services/novel/novelP0Utils": { toText: value => value || "" },
+      "../../services/novel/runtime/chapterContextDeliveryReceipt": { recordChapterContextDeliveryReceipt: async () => {} },
+      "../../platform/llm/live/llmLiveSession": {
+        beginLlmLiveSession: (input) => broker.begin({ label: input.label, mode: input.mode, provider: input.provider, model: input.model }),
+      },
+      "../../llm/reasoning": { ReasoningStreamCollector: class { push() { return ""; } flush() { return ""; } } },
+      "./writingLanguageRepair": { resolveStructuredRepairGuidance: () => "" },
+      "../execution/describePrompt": {
+        prepareEffectivePromptExecution: async (input) => ({
+          messages: [{ content: "rendered prompt" }],
+          context: { blocks: [], selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [], estimatedInputTokens: 1 },
+          invocation: { promptId: input.asset.id, promptVersion: input.asset.version, taskType: input.asset.taskType,
+            contextBlockIds: [], droppedContextBlockIds: [], summarizedContextBlockIds: [], customAddendumBlockIds: [],
+            estimatedInputTokens: 1, repairUsed: false, repairAttempts: 0, semanticRetryUsed: false, semanticRetryAttempts: 0 },
+        }),
+      },
+      "../execution/preparePrompt": {
+        buildPromptInvocationMeta: (_asset, _context, repairUsed, repairAttempts, semanticRetryUsed, semanticRetryAttempts) => ({
+          contextBlockIds: [], droppedContextBlockIds: [], summarizedContextBlockIds: [], customAddendumBlockIds: [],
+          estimatedInputTokens: 1, repairUsed, repairAttempts, semanticRetryUsed, semanticRetryAttempts,
+        }),
+        preparePromptExecution: () => {}, resolvePromptOverlaysForAsset: () => {},
+      },
+      "./promptQualityTelemetry": { recordPromptQualityEvent: () => {} },
+    });
+
+    let validations = 0;
+    const asset = {
+      id: `test.${mode}`, version: "v1", taskType: "planner", mode: "structured", outputSchema: {},
+      semanticRetryPolicy: { maxAttempts: 1 },
+      render: () => [{ content: "rendered prompt" }],
+      postValidate() {
+        if (mode === "semantic_retry" && validations++ === 0) throw new Error("semantic retry needed");
+        return {};
+      },
+    };
+    const result = await runWithInvocationUsageObserver(
+      (record) => { globalRecords.push(record); },
+      async () => {
+        const handle = await runner.streamStructuredPrompt({ asset, promptInput: {} });
+        for await (const _chunk of handle.stream) {}
+        return handle.complete;
+      },
+    );
+
+    const cards = broker.getSnapshots({});
+    assert.equal(cards.length, 2, `${mode} should produce two distinct live cards`);
+    const totals = cards.map((card) => card.tokenUsage?.totalTokens).sort((a, b) => b - a);
+    assert.deepEqual(totals, [100, 12], `${mode} must attribute 100 to outer card and 12 to inner card without double-counting`);
+    assert.equal(result.meta.tokenUsage.totalTokens, 112);
+    assert.deepEqual(globalRecords.map((r) => r.usage.totalTokens), [100, 12]);
+  }
+});

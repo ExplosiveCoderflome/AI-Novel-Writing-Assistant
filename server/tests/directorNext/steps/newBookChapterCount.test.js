@@ -29,6 +29,7 @@ for (const scenario of [
           async createNovel(input) { created.push(input); return input; }
         },
       },
+      "../../services/novel/novelCoreSupport": { queueRagUpsert: () => {} },
       "../../services/settings/LLMSelectionSettingsService": {
         getLLMSelectionSettings: async () => ({ provider: "deepseek", model: "test" }),
       },

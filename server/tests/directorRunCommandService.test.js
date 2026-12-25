@@ -281,6 +281,37 @@ test("confirmation does not restore unadopted or source-mismatched contracts and
   }
 });
 
+test("explicit null source fields clear seed reference and carryover contract across JSON serialization (P1-04)", async () => {
+  const contract = adaptationContract();
+  const harness = createHarness(createTask({
+    novelId: null,
+    seedPayloadJson: JSON.stringify({
+      writingMode: "original",
+      referenceBookAnalysisId: "analysis-seed",
+      referenceBookAnalysisSections: ["plot_structure"],
+      creativeCarryoverContract: contract,
+      referenceClosenessMode: "structure_only",
+    }),
+  }));
+  try {
+    const serializedRequest = JSON.parse(JSON.stringify(createConfirmRequest({
+      writingMode: "original",
+      referenceBookAnalysisId: null,
+      referenceBookAnalysisSections: null,
+      creativeCarryoverContract: null,
+      referenceClosenessMode: null,
+    })));
+    await harness.service.enqueueConfirmCandidateCommand(serializedRequest);
+    const payload = JSON.parse(harness.commands[0].payloadJson).confirmRequest;
+    assert.equal(payload.referenceBookAnalysisId, undefined);
+    assert.equal(payload.referenceBookAnalysisSections, undefined);
+    assert.equal(payload.creativeCarryoverContract, undefined);
+    assert.equal(payload.referenceClosenessMode, undefined);
+  } finally {
+    harness.restore();
+  }
+});
+
 test("director command service restores corrupted confirmation text from the saved candidate batch", async () => {
   const authoritativeCandidate = {
     ...createConfirmRequest().candidate,
