@@ -59,7 +59,7 @@ function loadFixtures(caseSelector) {
   const loaded = files.map((file) => ({
     file,
     data: JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, file), "utf8")),
-  }));
+  })).sort((a, b) => (a.data.evalCode || a.file).localeCompare(b.data.evalCode || b.file));
   if (caseSelector === "all") {
     return loaded;
   }
@@ -313,7 +313,13 @@ async function runSingleCaseOffline(fixture, options = {}) {
     }
     const done = await streamRes.onDone(draftText);
     finalContent = done?.finalContent ?? draftText;
-    await Promise.all(receiptWrites);
+    // Drain all async receipt log + summary reconciliation writes deterministically.
+    for (let round = 0; round < 5; round++) {
+      const pending = receiptWrites.slice();
+      await Promise.all(pending);
+      await new Promise((resolve) => setImmediate(resolve));
+      if (receiptWrites.length === pending.length) break;
+    }
 
     if (fixture.authorManualEdit) {
       const lifecycle = new ChapterLifecycleService();
