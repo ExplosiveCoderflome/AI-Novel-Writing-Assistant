@@ -40,3 +40,29 @@ test("v0.9.5 credits include adopted work and match both public summaries", () =
     assert.ok(read("README.en.md").includes("@ZeratulZh"));
   }
 });
+
+test("v0.9.10 credits match release history, bilingual READMEs, Mintlify summary, and isolated GitHub Release preview", () => {
+  const notes = read("docs/releases/release-notes.md");
+  const sections = notes.split(/^### /m).slice(1);
+  const block = sections.find((section) => /^\d{4}-\d{2}-\d{2} · v0\.9\.10\s*$/m.test(section));
+  assert.ok(block, "release-notes.md must contain a dated v0.9.10 section");
+  const credits = block.split("#### 致谢")[1];
+  assert.ok(credits, "v0.9.10 section must include a dedicated #### 致谢 section");
+  assert.match(credits, /@juhuakaipingagier/);
+  assert.match(credits, /#597–#604/);
+  assert.match(credits, /#608–#617/);
+  assert.match(credits, /#622–#626/);
+  assert.match(credits, /#632–#637/);
+  assert.match(credits, /#643–#645/);
+  assert.doesNotMatch(credits, /@ducnt3/, "v0.9.10 credits must not bleed in v0.9.9 contributors");
+  const accounts = (text) => [...new Set(text.match(/@[a-zA-Z0-9-]+/g) ?? [])].sort();
+  const summary = JSON.parse(read("docs/releases/mintlify/v0.9.10.json"));
+  for (const language of ["zh", "en"]) {
+    assert.deepEqual(accounts(summary[language].join("\n")), accounts(credits));
+  }
+  if (sections[0] === block) {
+    assert.ok(read("README.md").includes(block.trim()));
+    assert.ok(read("README.en.md").includes("@juhuakaipingagier"));
+    assert.ok(read("README.en.md").includes("v0.9.10"));
+  }
+});
