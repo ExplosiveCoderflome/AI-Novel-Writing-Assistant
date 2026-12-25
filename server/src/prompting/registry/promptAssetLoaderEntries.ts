@@ -320,6 +320,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/director/bookOpeningAgent.prompt").bookOpeningAgentPrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.director.book_opening_agent@v3",
+    load: () => require("../prompts/novel/director/bookOpeningAgent.prompt").bookOpeningAgentPromptV3 as UnknownPromptAsset,
+  },
+  {
     key: "novel.director.book_opening_trial_scene@v1",
     load: () => require("../prompts/novel/director/bookOpeningTrialScene.prompt").bookOpeningTrialScenePrompt as UnknownPromptAsset,
   },

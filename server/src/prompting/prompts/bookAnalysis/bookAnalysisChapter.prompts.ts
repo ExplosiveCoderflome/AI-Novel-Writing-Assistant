@@ -5,6 +5,10 @@ import {
   bookAnalysisChapterMicroOutputSchema,
   bookAnalysisChapterSplitOutputSchema,
 } from "../../../services/bookAnalysis/shared/bookAnalysisSchemas";
+import {
+  validateBookAnalysisChapterMicro,
+  validateBookAnalysisChapterSplit,
+} from "./bookAnalysisPostValidate";
 
 export interface BookAnalysisChapterSplitPromptInput {
   content: string;
@@ -34,6 +38,7 @@ export const bookAnalysisChapterSplitPrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisChapterSplitOutputSchema,
+  postValidate: validateBookAnalysisChapterSplit,
   render: (input) => [
     new SystemMessage([
       "你是中文长文章节切分助手。",
@@ -70,6 +75,7 @@ export const bookAnalysisChapterMicroPrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisChapterMicroOutputSchema,
+  postValidate: validateBookAnalysisChapterMicro,
   render: (input) => [
     new SystemMessage([
       "你是中文网文单章微距拆书教练，服务对象是想把好书技法直接用到自己落笔写作中的新手作者。",

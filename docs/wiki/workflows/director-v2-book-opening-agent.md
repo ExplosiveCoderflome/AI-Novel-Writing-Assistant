@@ -26,6 +26,9 @@
 - **确认承接合同恢复**。确认请求显式提供的承接合同优先；请求省略时，只从任务 Seed 恢复结构合法、已采用且与当前续写/参考拆书来源匹配的合同。贴近方式沿用合同，显式不一致按共享合同校验拒绝。未采用或来源不匹配的 Seed 合同不能进入 V2 小说或运行输入。
 - **立项前隔离试写一场戏（T14 + T15）**：在正式创建小说前，作者可在开书向导右侧打开「立项前试写一场戏」弹窗，基于当前已成型方案试写 300–600 字关键场景，自由切换叙事视角（第一人称 / 第三人称限知 / 第三人称全知）、叙事节奏（快节奏强钩子 / 稳健均衡 / 慢热重氛围）、目标篇幅、语气微调与指定开场切入。试写记录独立存储在 `AgentConversationTurn` 的 `scopeKey = JSON.stringify(["director-book-opening-trial", sessionId])`（与主对话前缀 `["director-book-opening",` 严格隔离，绝不混入 `listSessions`，绝不写入 `Novel`、`Chapter`、`Character`、`NovelWorkflowTask` 或 `DirectorNextRun`），支持保留最近 5 版（保护已采用版本）、双版并排对比、单版删除与一键清空。采用某版试写后，仅将该版的视角、节奏、语气与写作定调摘要作为指南注入 `buildOpeningConfirmRequest`（长篇 `styleTone` + `idea`）与短篇分流链接，绝不将试写样段硬写成正式第 1 章正文；立项后禁止继续在该会话新增试写或变更采用状态。试写 Prompt 统一注册为 `novel.director.book_opening_trial_scene@v1`（`prose` 字段首位输出，配合 `AgentReplyLive` 实时流式展示）。
 - **Prompt 契约**：`novel.director.book_opening_agent@v2` 必须保持纯 JSON-Schema 可序列化（可选字段统一 `.nullable().optional()`，禁止 `z.preprocess`），配置 `repairPolicy` 防止结构化修复清空 `brief` 或 `quickReplies`，并在 `promptAssetLoaderEntries.ts` 注册。
+- **历史压缩与增量方案 Prompt（#590 / #591）**：
+  - 历史压缩（`buildBookOpeningHistory`，#590）：仅保留最近 4 轮已完成对话的完整问答（助手回复上限 600 字），更早已完成轮次仅保留作者需求（上限 200 字），总字符预算 6,000 字且绝不截断最新一轮作者诉求；发送消息时直接复用 `existingRows`，避免同轮次重复查询历史。
+  - 增量方案 Prompt（`novel.director.book_opening_agent@v3`，#591）：与 `v2` 并行注册在 `promptAssetLoaderEntries.ts` 与创作流示例库，通过 `BOOK_OPENING_PROMPT_VERSION=v3` 切换（默认仍为 `v2`）。`v3` 要求模型仅输出本轮新增或修改的 `brief` 补丁字段（未变化字段省略 = 保持上一轮值），继续由 `mergeBookOpeningBrief` 安全合并进完整方案。
 - **可选参考拆书仿写模式（Opt-in）**：
   - 正常原创开书不绑定参考拆书；前端可以显式传 `referenceBookAnalysisId: null`。服务端清空参考元数据，纯原创 Prompt 不注入参考材料。
   - 当挂载已成功的 `BookAnalysis` 时，支持两种结构化贴近方式：`same_genre_skeleton`（同题仿写，默认：锁定同题材赛道与主线阶段骨架，替换人物、世界观与专名）与 `structure_only`（结构借鉴：只学习节奏、钩子与写法）。
