@@ -268,6 +268,8 @@ export function buildChapterWriterContextBlocks(
     || Boolean(writeContext.previousChapterContent?.trim()));
   const includeStyleContract = mode !== "incremental" && Boolean(writeContext.styleContract);
   const includeAuthorPreferences = (mode === "full" || mode === "repair") && (writeContext.authorPreferences?.length ?? 0) > 0;
+  const includeDistantProseEvidence = (mode === "full" || mode === "repair") && (writeContext.distantProseEvidence?.length ?? 0) > 0;
+  const includeCharacterEpistemicBoundaries = (mode === "full" || mode === "repair") && (writeContext.characterEpistemicBoundaries?.length ?? 0) > 0;
   const includeContinuationConstraints = mode === "full" && writeContext.continuationConstraints.length > 0;
   const wordRange = resolveTargetWordRange(writeContext.chapterMission.targetWordCount);
   const blocks: Array<PromptContextBlock | null> = [
@@ -580,6 +582,35 @@ export function buildChapterWriterContextBlocks(
         required: true,
         allowSummary: false,
         content: buildWriterStyleContractText(writeContext.styleContract, writeContext.bookContract?.narrativePov),
+      })
+      : null,
+    includeCharacterEpistemicBoundaries
+      ? createContextBlock({
+        id: "character_epistemic_boundaries",
+        reuseScope: "request",
+        group: "character_epistemic_boundaries",
+        priority: 90,
+        required: false,
+        allowSummary: false,
+        content: [
+          "当前章人物认知边界（严格隔离他者秘密、未来真相与未揭露真名；角色只能依据截止本章前的已知/怀疑/误解行动与对话）：",
+          ...(writeContext.characterEpistemicBoundaries ?? []).map((item) => `- ${item}`),
+        ].join("\n"),
+      })
+      : null,
+    includeDistantProseEvidence
+      ? createContextBlock({
+        id: "distant_prose_evidence",
+        reuseScope: "request",
+        group: "distant_prose_evidence",
+        priority: 87,
+        required: false,
+        allowSummary: true,
+        summaryStrategy: "head",
+        content: [
+          "远期关键线索原文回读（已按截止范围与来源哈希核验；涉及远期回调时必须对齐原文细节，禁止虚构未出现的旧线索）：",
+          ...(writeContext.distantProseEvidence ?? []).map((item) => `- ${item}`),
+        ].join("\n"),
       })
       : null,
     includeAuthorPreferences

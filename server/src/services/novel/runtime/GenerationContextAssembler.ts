@@ -83,6 +83,12 @@ import {
   formatAuthorPreferenceRuleForPrompt,
   resolveEffectiveAuthorPreferences,
 } from "../personalization";
+import {
+  CHARACTER_ALIAS_HISTORY_DECISION_CATEGORY,
+  EPISTEMIC_FACT_DECISION_CATEGORY,
+  resolveCharacterEpistemicBoundariesForWriter,
+  resolveDistantProseEvidenceForWriter,
+} from "./context/chapterV1ContextEnrichment";
 
 export { buildBlockingPendingReviewProposalWhere } from "./context/pendingReviewContext";
 export { resolveChapterResourceCharacterIds } from "./context/chapterParticipantSelection";
@@ -161,6 +167,7 @@ export class GenerationContextAssembler {
       summaries,
       recentChapters,
       decisions,
+      epistemicDecisionRows,
       resolvedAuthorPreferences,
       characterDynamics,
       characterMindRows,
@@ -205,12 +212,31 @@ export class GenerationContextAssembler {
       prisma.creativeDecision.findMany({
         where: {
           novelId,
-          category: { not: AUTHOR_PREFERENCE_DECISION_CATEGORY },
+          category: {
+            notIn: [
+              AUTHOR_PREFERENCE_DECISION_CATEGORY,
+              EPISTEMIC_FACT_DECISION_CATEGORY,
+              CHARACTER_ALIAS_HISTORY_DECISION_CATEGORY,
+            ],
+          },
           OR: [{ expiresAt: null }, { expiresAt: { gte: chapter.order } }],
         },
         orderBy: [{ importance: "asc" }, { createdAt: "desc" }],
         take: 12,
       }),
+      prisma.creativeDecision.findMany({
+        where: {
+          novelId,
+          category: {
+            in: [
+              EPISTEMIC_FACT_DECISION_CATEGORY,
+              CHARACTER_ALIAS_HISTORY_DECISION_CATEGORY,
+            ],
+          },
+        },
+        select: { id: true, category: true, content: true },
+        orderBy: [{ createdAt: "asc" }],
+      }).catch(() => []),
       resolveEffectiveAuthorPreferences({
         novelId,
         chapterOrder: chapter.order,
@@ -642,6 +668,47 @@ export class GenerationContextAssembler {
       },
     });
 
+    // P0-1: Enrich writer/repair context with distant clue prose excerpts (F4)
+    // and scoped character/reader epistemic boundaries (D2).
+    const [distantProseEvidence, characterEpistemicBoundaries] = await Promise.all([
+      resolveDistantProseEvidenceForWriter({
+        novelId,
+        chapterId: chapter.id,
+        chapterOrder: chapter.order,
+        hasPreviousChapterContent: Boolean(sharedFields.previousChapterContent?.trim()),
+        chapterWriteContext,
+        openConflictTitles: mappedOpenConflicts.map((item) => item.title),
+      }),
+      Promise.resolve(resolveCharacterEpistemicBoundariesForWriter({
+        novelId,
+        chapterOrder: chapter.order,
+        participantCharacterIds: resourceCharacterIds.length > 0
+          ? resourceCharacterIds
+          : chapterWriteContext.participants.map((item) => item.id),
+        characters: mappedCharacterRoster.map((item) => ({
+          id: item.id,
+          name: item.name,
+          aliases: item.aliases,
+        })),
+        characterMindRows,
+        publicKnowledge: canonicalState.narrative.publicKnowledge,
+        hiddenKnowledge: canonicalState.narrative.hiddenKnowledge,
+        protectedSecrets: resolvedStateDrivenContext.protectedSecrets,
+        epistemicDecisionRows,
+      })),
+    ]);
+    if (distantProseEvidence.length > 0) {
+      chapterWriteContext.distantProseEvidence = distantProseEvidence;
+    }
+    if (characterEpistemicBoundaries.length > 0) {
+      chapterWriteContext.characterEpistemicBoundaries = characterEpistemicBoundaries;
+    }
+    const enrichedSharedFields = {
+      ...sharedFields,
+      ...(distantProseEvidence.length > 0 ? { distantProseEvidence } : {}),
+      ...(characterEpistemicBoundaries.length > 0 ? { characterEpistemicBoundaries } : {}),
+    };
+
     // 填充事实账本：读取已发生不可逆事实，注入 completedMilestones
     try {
       const factEntries = await novelFactService.listForChapter({
@@ -664,7 +731,7 @@ export class GenerationContextAssembler {
     }
 
     const partialPackageForReview = {
-      ...sharedFields,
+      ...enrichedSharedFields,
       ragContext: "",
       chapterMission: chapterWriteContext.chapterMission,
       chapterWriteContext,
@@ -734,7 +801,7 @@ export class GenerationContextAssembler {
 
     // Phase 2 缺陷6：用 sharedFields 展开，只补充派生字段，消除两遍手抄
     const contextPackage: GenerationContextPackage = {
-      ...sharedFields,
+      ...enrichedSharedFields,
       ragContext: ragText,
       chapterMission: chapterWriteContext.chapterMission,
       chapterWriteContext,

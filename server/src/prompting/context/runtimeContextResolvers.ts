@@ -52,6 +52,8 @@ const CHAPTER_CONTEXT_GROUPS = [
   "opening_constraints",
   "style_contract",
   "author_preferences",
+  "distant_prose_evidence",
+  "character_epistemic_boundaries",
   "adaptation_carryover",
   "continuation_constraints",
   "payoff_ledger",
