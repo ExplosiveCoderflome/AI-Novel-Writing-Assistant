@@ -10,6 +10,7 @@ const MAX_PENDING_OBSERVATIONS = 8;
 const MAX_DISMISSED_SIGNATURES = 40;
 const MAX_PASSAGE_CHARS = 320;
 const MIN_PASSAGE_CHARS = 4;
+const MAX_ANCHOR_CHARS = 60;
 
 const ACTIVE_SIGNAL_SOURCES = new Set<AuthorEditSignalSource>([
   "active_edit",
@@ -84,6 +85,24 @@ function clipPassage(text: string): string {
   return compacted.slice(0, MAX_PASSAGE_CHARS).trim();
 }
 
+function clipWithAnchorPrefix(anchor: string, body: string): string {
+  const safeAnchor = anchor.trim();
+  const safeBody = body.replace(/\s+/g, " ").trim();
+  if (!safeAnchor) return clipPassage(safeBody);
+  if (!safeBody) return safeAnchor;
+  const remaining = Math.max(16, MAX_PASSAGE_CHARS - safeAnchor.length - 1);
+  return `${safeAnchor} ${safeBody.slice(0, remaining).trim()}`;
+}
+
+function clipWithAnchorSuffix(body: string, anchor: string): string {
+  const safeAnchor = anchor.trim();
+  const safeBody = body.replace(/\s+/g, " ").trim();
+  if (!safeAnchor) return clipPassage(safeBody);
+  if (!safeBody) return safeAnchor;
+  const remaining = Math.max(16, MAX_PASSAGE_CHARS - safeAnchor.length - 1);
+  return `${safeBody.slice(0, remaining).trim()} ${safeAnchor}`;
+}
+
 function computeSimpleFingerprint(chapterOrder: number, beforeText: string, afterText: string): string {
   const raw = `${chapterOrder}|${beforeText.slice(0, 120)}|${afterText.slice(0, 120)}`;
   let hash = 2166136261;
@@ -138,11 +157,34 @@ export function extractManualEditObservation(input: {
     suffix += 1;
   }
 
-  const changedBefore = clipPassage(beforeParas.slice(prefix, beforeParas.length - suffix).join(" "));
-  const changedAfter = clipPassage(afterParas.slice(prefix, afterParas.length - suffix).join(" "));
+  const rawBefore = beforeParas.slice(prefix, beforeParas.length - suffix).join(" ").replace(/\s+/g, " ").trim();
+  const rawAfter = afterParas.slice(prefix, afterParas.length - suffix).join(" ").replace(/\s+/g, " ").trim();
+  if (Math.max(rawBefore.length, rawAfter.length) < MIN_PASSAGE_CHARS || rawBefore === rawAfter) {
+    return null;
+  }
+
+  let changedBefore: string;
+  let changedAfter: string;
+  if (rawBefore.length === 0 || rawAfter.length === 0) {
+    if (prefix > 0) {
+      const anchor = beforeParas[prefix - 1]!.replace(/\s+/g, " ").trim().slice(-MAX_ANCHOR_CHARS).trim();
+      changedBefore = rawBefore ? clipWithAnchorPrefix(anchor, rawBefore) : anchor;
+      changedAfter = rawAfter ? clipWithAnchorPrefix(anchor, rawAfter) : anchor;
+    } else if (suffix > 0) {
+      const anchor = beforeParas[beforeParas.length - suffix]!.replace(/\s+/g, " ").trim().slice(0, MAX_ANCHOR_CHARS).trim();
+      changedBefore = rawBefore ? clipWithAnchorSuffix(rawBefore, anchor) : anchor;
+      changedAfter = rawAfter ? clipWithAnchorSuffix(rawAfter, anchor) : anchor;
+    } else {
+      return null;
+    }
+  } else {
+    changedBefore = clipPassage(rawBefore);
+    changedAfter = clipPassage(rawAfter);
+  }
+
   if (
-    changedBefore.length < MIN_PASSAGE_CHARS
-    || changedAfter.length < MIN_PASSAGE_CHARS
+    changedBefore.length < 1
+    || changedAfter.length < 1
     || changedBefore === changedAfter
   ) {
     return null;
@@ -269,15 +311,21 @@ export function filterDismissedCandidates(
 }
 
 /**
- * Ensures confirmed preferences without an explicit target character/scene tag
- * safely apply at `"book"` scope so they immediately take effect on the next chapter.
+ * Ensures confirmed preferences apply to the NEXT chapter for `"once"` scope
+ * (`chapterOrder + 1`), and safely fall back to `"book"` scope when no explicit
+ * target character/scene tag is attached.
  */
 export function normalizeConfirmPreferenceScope(
   candidate: Pick<AuthorPreferenceCandidate, "recommendedScope">,
   chapterOrder?: number | null,
 ): { scope: AuthorPreferenceScope; chapterOrder?: number | null } {
-  if (candidate.recommendedScope === "once" && typeof chapterOrder === "number" && chapterOrder >= 1) {
-    return { scope: "once", chapterOrder };
+  if (
+    candidate.recommendedScope === "once"
+    && typeof chapterOrder === "number"
+    && Number.isInteger(chapterOrder)
+    && chapterOrder >= 1
+  ) {
+    return { scope: "once", chapterOrder: chapterOrder + 1 };
   }
   return { scope: "book", chapterOrder: null };
 }

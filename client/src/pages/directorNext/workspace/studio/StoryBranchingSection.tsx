@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GitBranch, Loader2, Merge, ShieldAlert } from "lucide-react";
 import type { StoryBranchMergePreview, StoryBranchSession } from "@ai-novel/shared/types/novel";
@@ -48,13 +48,23 @@ export function StoryBranchingSection({
     ? targetChapterId
     : (readableChapters[readableChapters.length - 1]?.id ?? "");
 
+  const appliedQuestionNonceRef = useRef<number | null>(null);
+  const appliedForkNonceRef = useRef<number | null>(null);
+
   useEffect(() => {
     if (!initialPrefill) return;
-    if (readableChapters.some((ch) => ch.order === initialPrefill.forkAfterChapterOrder)) {
-      setForkOrder(initialPrefill.forkAfterChapterOrder);
+    if (appliedQuestionNonceRef.current !== initialPrefill.nonce) {
+      appliedQuestionNonceRef.current = initialPrefill.nonce;
+      if (initialPrefill.authorQuestion.trim()) {
+        setQuestion(initialPrefill.authorQuestion.trim());
+      }
     }
-    if (initialPrefill.authorQuestion.trim()) {
-      setQuestion(initialPrefill.authorQuestion.trim());
+    if (
+      appliedForkNonceRef.current !== initialPrefill.nonce
+      && readableChapters.some((ch) => ch.order === initialPrefill.forkAfterChapterOrder)
+    ) {
+      appliedForkNonceRef.current = initialPrefill.nonce;
+      setForkOrder(initialPrefill.forkAfterChapterOrder);
     }
   }, [initialPrefill?.nonce, readableChapters]);
 
@@ -152,7 +162,10 @@ export function StoryBranchingSection({
             <select
               value={forkOrder}
               disabled={preview || exploreMutation.isPending}
-              onChange={(e) => setForkOrder(Number(e.target.value) || 1)}
+              onChange={(e) => {
+                appliedForkNonceRef.current = initialPrefill?.nonce ?? null;
+                setForkOrder(Number(e.target.value) || 1);
+              }}
               className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
               {readableChapters.map((ch) => (

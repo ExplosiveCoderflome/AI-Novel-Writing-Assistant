@@ -24,6 +24,7 @@ interface ReaderAndRevisionStudioViewProps {
     };
     nonce: number;
   } | null;
+  onConsumeStudioRequest?: (nonce: number) => void;
 }
 
 export function ReaderAndRevisionStudioView({
@@ -32,10 +33,16 @@ export function ReaderAndRevisionStudioView({
   onHandoffToBookEdit,
   onChapterContentUpdated,
   initialStudioRequest = null,
+  onConsumeStudioRequest,
 }: ReaderAndRevisionStudioViewProps) {
   const { t } = useTranslation("directorNext");
   const [activeTab, setActiveTab] = useState<StudioTab>(() => initialStudioRequest?.tab ?? "reader");
   const [visitedTabs, setVisitedTabs] = useState<Set<StudioTab>>(() => new Set([initialStudioRequest?.tab ?? "reader"]));
+  const [branchingPrefill, setBranchingPrefill] = useState<{
+    forkAfterChapterOrder: number;
+    authorQuestion: string;
+    nonce: number;
+  } | null>(() => initialStudioRequest?.branchingPrefill ?? null);
 
   useEffect(() => {
     if (!initialStudioRequest) return;
@@ -46,6 +53,8 @@ export function ReaderAndRevisionStudioView({
       next.add(initialStudioRequest.tab);
       return next;
     });
+    setBranchingPrefill(initialStudioRequest.branchingPrefill ?? null);
+    onConsumeStudioRequest?.(initialStudioRequest.nonce);
   }, [initialStudioRequest?.nonce]);
 
   const selectTab = (tab: StudioTab) => {
@@ -184,7 +193,7 @@ export function ReaderAndRevisionStudioView({
               novelId={book.novel.id}
               chapters={book.chapters}
               preview={preview}
-              initialPrefill={initialStudioRequest?.branchingPrefill ?? null}
+              initialPrefill={branchingPrefill}
             />
           </div>
         ) : null}

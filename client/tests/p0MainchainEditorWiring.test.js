@@ -123,9 +123,12 @@ test("P0-2 editObservationQueue: ignores passive/no-op/snapshot saves, requires 
   const ready = getProposalReadyObservations(state);
   assert.ok(ready && ready.length === 2);
 
-  // Scope normalization ensures character/scene without explicit ids confirm as book scope
+  // Scope normalization ensures character/scene without explicit ids confirm as book scope,
+  // and `once` targets the NEXT chapter (chapterOrder + 1) rather than the saved chapter.
   assert.deepEqual(normalizeConfirmPreferenceScope({ recommendedScope: "character" }, 2), { scope: "book", chapterOrder: null });
-  assert.deepEqual(normalizeConfirmPreferenceScope({ recommendedScope: "once" }, 3), { scope: "once", chapterOrder: 3 });
+  assert.deepEqual(normalizeConfirmPreferenceScope({ recommendedScope: "once" }, 3), { scope: "once", chapterOrder: 4 });
+  assert.deepEqual(normalizeConfirmPreferenceScope({ recommendedScope: "once" }, 0), { scope: "book", chapterOrder: null });
+  assert.deepEqual(normalizeConfirmPreferenceScope({ recommendedScope: "once" }, null), { scope: "book", chapterOrder: null });
 
   // Dismiss filters candidate and consume clears queue
   const candidate = { dimension: "emotion", title: "克制情绪", ruleStatement: "优先写动作", recommendedScope: "book", supportingExamples: [] };
@@ -134,6 +137,69 @@ test("P0-2 editObservationQueue: ignores passive/no-op/snapshot saves, requires 
 
   markObservationsConsumed(novelId, undefined, storage);
   assert.equal(loadEditObservationState(novelId, storage).pending.length, 0);
+});
+
+test("P2-3 editObservationQueue: captures pure-insert and pure-delete paragraph edits with compact anchors", () => {
+  const storage = createMemoryStorage();
+  const novelId = "queue-insert-delete-novel";
+  const longPara = "雨声顺着屋檐滑落。".repeat(42); // > 320 chars
+
+  // Tiny (< 4 chars) pure insertion is still ignored
+  assert.equal(
+    extractManualEditObservation({
+      chapterId: "c1", chapterOrder: 1,
+      beforeContent: "第一段内容。",
+      afterContent: "第一段内容。\n\n嗯。",
+    }),
+    null,
+  );
+
+  // Pure insertion after a long paragraph stays distinct (never truncated equal to anchor)
+  const insertAfterLong = extractManualEditObservation({
+    chapterId: "c1", chapterOrder: 1,
+    beforeContent: `${longPara}\n\n尾段收束。`,
+    afterContent: `${longPara}\n\n她把信封折成细条塞进袖口，指尖发凉。\n\n尾段收束。`,
+  });
+  assert.ok(insertAfterLong);
+  assert.ok(insertAfterLong.beforeText.length >= 1 && insertAfterLong.afterText.length >= 1);
+  assert.notEqual(insertAfterLong.beforeText, insertAfterLong.afterText);
+  assert.match(insertAfterLong.afterText, /信封折成细条/);
+
+  // Pure insertion at the very start (no prefix, uses suffix anchor)
+  const insertAtStart = extractManualEditObservation({
+    chapterId: "c1", chapterOrder: 1,
+    beforeContent: "原有首段继续推进。",
+    afterContent: "天色沉得像浸过水的铁。\n\n原有首段继续推进。",
+  });
+  assert.ok(insertAtStart);
+  assert.notEqual(insertAtStart.beforeText, insertAtStart.afterText);
+  assert.match(insertAtStart.afterText, /浸过水的铁/);
+
+  // Pure deletion in the middle / after long paragraph
+  const pureDelete = extractManualEditObservation({
+    chapterId: "c2", chapterOrder: 2,
+    beforeContent: `${longPara}\n\n这一段是作者决定删掉的多余心理独白。\n\n尾段不变。`,
+    afterContent: `${longPara}\n\n尾段不变。`,
+  });
+  assert.ok(pureDelete);
+  assert.notEqual(pureDelete.beforeText, pureDelete.afterText);
+  assert.match(pureDelete.beforeText, /多余心理独白/);
+
+  // Pure deletion at the very start (uses suffix anchor)
+  const deleteAtStart = extractManualEditObservation({
+    chapterId: "c2", chapterOrder: 2,
+    beforeContent: "开篇先交代一段冗长背景说明。\n\n门铃突然响了。",
+    afterContent: "门铃突然响了。",
+  });
+  assert.ok(deleteAtStart);
+  assert.notEqual(deleteAtStart.beforeText, deleteAtStart.afterText);
+  assert.match(deleteAtStart.beforeText, /冗长背景说明/);
+
+  // Two pure insert/delete observations are sufficient to trigger proposal
+  recordEditObservation(novelId, insertAfterLong, storage);
+  const state = recordEditObservation(novelId, pureDelete, storage);
+  const ready = getProposalReadyObservations(state);
+  assert.ok(ready && ready.length === 2);
 });
 
 test("P0-3 changeImpactHandoff: keeps only evidence-anchored conflicts and needs_review motivation items", () => {
@@ -245,6 +311,12 @@ test("P0-2 & P0-3 static wiring covers ChapterEditorShell, ChapterReader, NovelW
   assert.match(editPageSrc, /hasDownstreamChapters/);
   assert.match(editPageSrc, /onHandoffToBookEdit/);
   assert.match(editPageSrc, /onHandoffToStoryBranching/);
+  // P2-2: ChapterReader marks version-history restores as isSnapshotRestore
+  assert.match(readerSrc, /loadedFromVersionHistory/);
+  assert.match(readerSrc, /isSnapshotRestore:\s*wasSnapshotRestore/);
+  // P2-5: Studio handoff clears consumed request
+  assert.match(workspaceSrc, /onConsumeStudioRequest/);
+  assert.match(pageSrc, /onConsumeOpenStudioRequest/);
 });
 
 test("P0-2 & P0-3 banners render cleanly and fire confirm, revoke, ignore, and handoff callbacks", async (t) => {
@@ -362,6 +434,277 @@ test("P0-2 & P0-3 banners render cleanly and fire confirm, revoke, ignore, and h
     await act(async () => {
       root.unmount();
     });
+    container.remove();
+  }
+});
+
+test("P2-4 useHistoricalChapterImpact clears stale report on subsequent no-impact or final-chapter save", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { useHistoricalChapterImpact } from './components/chapterEditing/useHistoricalChapterImpact';",
+    "export { apiClient } from './api/client';",
+  ]);
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+
+  const originalPost = components.apiClient.post;
+  let mockResponseBody = { success: true, data: { triggered: false, report: null } };
+  components.apiClient.post = async () => ({ data: mockResponseBody });
+  t.after(() => {
+    components.apiClient.post = originalPost;
+  });
+
+  let latestHook = null;
+  function Harness() {
+    latestHook = components.useHistoricalChapterImpact({ novelId: "n-impact" });
+    return createElement("div", { "data-has-impact": String(Boolean(latestHook.impactState)) }, latestHook.impactState?.chapterTitle ?? "none");
+  }
+
+  try {
+    await act(async () => {
+      root.render(createElement(Harness));
+    });
+
+    // 1. Triggered save sets impactState
+    mockResponseBody = {
+      success: true,
+      data: {
+        triggered: true,
+        report: {
+          novelId: "n-impact",
+          sourceChapterId: "c1",
+          sourceChapterOrder: 1,
+          previousContentHash: "a",
+          nextContentHash: "b",
+          changeKind: "edit",
+          scannedDownstreamChapterCount: 2,
+          unchangedDownstreamChapterCount: 0,
+          layer1Invalidation: [{ artifactKind: "chapter_summary", chapterOrder: 1, reason: "stale" }],
+          layer2FactualConflicts: [],
+          layer3MotivationReview: [],
+          notes: [],
+        },
+      },
+    };
+    await act(async () => {
+      await latestHook.analyzeSavedChapter({
+        chapterId: "c1", chapterOrder: 1, chapterTitle: "第一章",
+        beforeContent: "旧版本内容", afterContent: "新版本内容", hasDownstreamChapters: true,
+      });
+    });
+    assert.equal(latestHook.impactState?.chapterTitle, "第一章");
+
+    // 2. Subsequent no-impact save MUST clear previous report
+    mockResponseBody = {
+      success: true,
+      data: { triggered: false, report: null },
+    };
+    await act(async () => {
+      await latestHook.analyzeSavedChapter({
+        chapterId: "c1", chapterOrder: 1, chapterTitle: "第一章",
+        beforeContent: "新版本内容", afterContent: "微调后无影响内容", hasDownstreamChapters: true,
+      });
+    });
+    assert.equal(latestHook.impactState, null, "Stale impact banner must clear after a no-impact save");
+
+    // 3. Re-populate then save with hasDownstreamChapters: false MUST also clear
+    mockResponseBody = {
+      success: true,
+      data: {
+        triggered: true,
+        report: {
+          novelId: "n-impact",
+          sourceChapterId: "c1",
+          sourceChapterOrder: 1,
+          previousContentHash: "c",
+          nextContentHash: "d",
+          changeKind: "edit",
+          scannedDownstreamChapterCount: 1,
+          unchangedDownstreamChapterCount: 0,
+          layer1Invalidation: [{ artifactKind: "chapter_summary", chapterOrder: 1, reason: "stale" }],
+          layer2FactualConflicts: [],
+          layer3MotivationReview: [],
+          notes: [],
+        },
+      },
+    };
+    await act(async () => {
+      await latestHook.analyzeSavedChapter({
+        chapterId: "c1", chapterOrder: 1, chapterTitle: "第一章",
+        beforeContent: "微调后无影响内容", afterContent: "再次变更内容", hasDownstreamChapters: true,
+      });
+    });
+    assert.ok(latestHook.impactState);
+
+    await act(async () => {
+      await latestHook.analyzeSavedChapter({
+        chapterId: "c1", chapterOrder: 1, chapterTitle: "第一章",
+        beforeContent: "再次变更内容", afterContent: "末章保存内容", hasDownstreamChapters: false,
+      });
+    });
+    assert.equal(latestHook.impactState, null, "Stale impact banner must clear when hasDownstreamChapters is false");
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  }
+});
+
+test("P2-5 & P2-6 ReaderAndRevisionStudioView consumes studioRequest once and StoryBranchingSection preserves edits on chapters refresh", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { ReaderAndRevisionStudioView } from './pages/directorNext/workspace/studio/ReaderAndRevisionStudioView';",
+    "export { StoryBranchingSection } from './pages/directorNext/workspace/studio/StoryBranchingSection';",
+    "export { apiClient } from './api/client';",
+    "export { setLocale } from './i18n';",
+  ]);
+
+  const originalGet = components.apiClient.get;
+  components.apiClient.get = async () => ({ data: { success: true, data: null } });
+  t.after(() => {
+    components.apiClient.get = originalGet;
+  });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("zh-CN");
+
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: 0 },
+      mutations: { retry: false, gcTime: 0 },
+    },
+  });
+
+  const makeChapters = (suffix = "") => [
+    { id: "c1", order: 1, title: `第一章${suffix}`, content: "正文一", wordCount: 3, status: "saved", updatedAt: "2026-01-01", qualityDebt: null },
+    { id: "c2", order: 2, title: `第二章${suffix}`, content: "正文二", wordCount: 3, status: "saved", updatedAt: "2026-01-01", qualityDebt: null },
+  ];
+  const makeBook = (chapters) => ({
+    novel: { id: "studio-novel-1", title: "测试书" },
+    chapters,
+    materials: { characters: [] },
+  });
+
+  try {
+    // P2-5: initialStudioRequest is consumed via callback; remounting with null returns to reader tab
+    const consumedNonces = [];
+    const req = {
+      tab: "branching",
+      branchingPrefill: { forkAfterChapterOrder: 1, authorQuestion: "初始预填问题", nonce: 101 },
+      nonce: 101,
+    };
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(components.ReaderAndRevisionStudioView, {
+            key: "mount-1",
+            book: makeBook(makeChapters()),
+            initialStudioRequest: req,
+            onConsumeStudioRequest: (nonce) => consumedNonces.push(nonce),
+          }),
+        ),
+      );
+    });
+    assert.deepEqual(consumedNonces, [101]);
+    const branchingTab1 = Array.from(container.querySelectorAll("[role='tab']")).find((b) => b.getAttribute("aria-selected") === "true");
+    assert.ok(branchingTab1?.textContent?.includes("分支") || branchingTab1?.textContent?.includes("推演"));
+
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(components.ReaderAndRevisionStudioView, {
+            key: "mount-2",
+            book: makeBook(makeChapters()),
+            initialStudioRequest: null,
+          }),
+        ),
+      );
+    });
+    const tabs2 = Array.from(container.querySelectorAll("[role='tab']"));
+    assert.equal(tabs2[0]?.getAttribute("aria-selected"), "true", "Remounting after consumed request must default back to reader tab");
+
+    // P2-6: StoryBranchingSection preserves user-typed question and fork selection across chapters array refresh
+    const prefill1 = { forkAfterChapterOrder: 1, authorQuestion: "旧预填问题", nonce: 201 };
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(components.StoryBranchingSection, {
+            novelId: "studio-novel-1",
+            chapters: makeChapters("A"),
+            initialPrefill: prefill1,
+          }),
+        ),
+      );
+    });
+    const input = container.querySelector("input[type='text']");
+    const select = container.querySelector("select");
+    assert.ok(input && select);
+    assert.equal(input.value, "旧预填问题");
+    assert.equal(select.value, "1");
+
+    const nativeInputSetter = Object.getOwnPropertyDescriptor(document.defaultView.HTMLInputElement.prototype, "value").set;
+    const nativeSelectSetter = Object.getOwnPropertyDescriptor(document.defaultView.HTMLSelectElement.prototype, "value").set;
+    await act(async () => {
+      nativeInputSetter.call(input, "作者修改后的问题");
+      input.dispatchEvent(new document.defaultView.Event("input", { bubbles: true }));
+      nativeSelectSetter.call(select, "2");
+      select.dispatchEvent(new document.defaultView.Event("change", { bubbles: true }));
+    });
+    assert.equal(input.value, "作者修改后的问题");
+    assert.equal(select.value, "2");
+
+    // Simulate background polling refreshing `chapters` with brand new array & object references
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(components.StoryBranchingSection, {
+            novelId: "studio-novel-1",
+            chapters: makeChapters("B"),
+            initialPrefill: prefill1,
+          }),
+        ),
+      );
+    });
+    assert.equal(container.querySelector("input[type='text']").value, "作者修改后的问题", "Polling refresh must not overwrite typed question");
+    assert.equal(container.querySelector("select").value, "2", "Polling refresh must not overwrite selected fork chapter");
+
+    // A genuinely new nonce updates the prefill
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(components.StoryBranchingSection, {
+            novelId: "studio-novel-1",
+            chapters: makeChapters("C"),
+            initialPrefill: { forkAfterChapterOrder: 1, authorQuestion: "全新预填问题", nonce: 202 },
+          }),
+        ),
+      );
+    });
+    assert.equal(container.querySelector("input[type='text']").value, "全新预填问题");
+    assert.equal(container.querySelector("select").value, "1");
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    queryClient.clear();
     container.remove();
   }
 });

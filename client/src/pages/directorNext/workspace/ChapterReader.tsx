@@ -143,6 +143,7 @@ export function ChapterReader({
   const [locateNotice, setLocateNotice] = useState<string | null>(null);
   const [ambiguousLocate, setAmbiguousLocate] = useState<{ indices: number[]; cursor: number } | null>(null);
   const [showVersionsDialog, setShowVersionsDialog] = useState(false);
+  const [loadedFromVersionHistory, setLoadedFromVersionHistory] = useState(false);
   const [restoredCursor, setRestoredCursor] = useState<{ start: number; end: number } | null>(null);
   const proseContainerRef = useRef<HTMLDivElement>(null);
   const proseRef = useRef<HTMLDivElement>(null);
@@ -179,6 +180,7 @@ export function ChapterReader({
     setEdition(chapter);
     setDraftTitle(chapter.title);
     setDraftContent(chapter.content ?? "");
+    setLoadedFromVersionHistory(false);
     clearLocateState();
   }, [chapter, clearLocateState, edition, followGeneration, isEditing]);
 
@@ -207,6 +209,7 @@ export function ChapterReader({
     clearLocateState();
     setDraftTitle(draft.title);
     setDraftContent(draft.content);
+    setLoadedFromVersionHistory(false);
     setRestoredCursor(
       draft.cursorStart != null
         ? { start: draft.cursorStart, end: draft.cursorEnd ?? draft.cursorStart }
@@ -378,14 +381,15 @@ export function ChapterReader({
         throw createUiMessageError({key:"directorNext:proseTheChapterTitleCannotBeEmpty",fallback:"章节标题不能为空。"});
       }
       const previousContent = edition.content ?? "";
+      const wasSnapshotRestore = loadedFromVersionHistory;
       const titleChanged = trimmedTitle !== edition.title;
       const payload = titleChanged
         ? { title: trimmedTitle, content: draftContent, expectedUpdatedAt: edition.updatedAt }
         : { content: draftContent, expectedContent: previousContent, expectedUpdatedAt: edition.updatedAt };
       const response = await updateNovelChapter(novelId, edition.id, payload);
-      return { response, previousContent, nextContent: draftContent, nextTitle: trimmedTitle };
+      return { response, previousContent, nextContent: draftContent, nextTitle: trimmedTitle, wasSnapshotRestore };
     },
-    onSuccess: async ({ response, previousContent, nextContent, nextTitle }) => {
+    onSuccess: async ({ response, previousContent, nextContent, nextTitle, wasSnapshotRestore }) => {
       const saved = response.data;
       if (saved) {
         const savedText = saved.content?.trim() ? saved.content : null;
@@ -400,6 +404,7 @@ export function ChapterReader({
         }));
       }
       editorSession.clearSavedDraft();
+      setLoadedFromVersionHistory(false);
       setRestoredCursor(null);
       setSaveError(null);
       setConfirmCancel(false);
@@ -412,6 +417,7 @@ export function ChapterReader({
           chapterOrder: edition.order,
           beforeContent: previousContent,
           afterContent: nextContent,
+          isSnapshotRestore: wasSnapshotRestore,
         });
         void historicalImpact.analyzeSavedChapter({
           chapterId: edition.id,
@@ -673,6 +679,7 @@ export function ChapterReader({
     clearLocateState();
     setDraftTitle(edition.title);
     setDraftContent(edition.content ?? "");
+    setLoadedFromVersionHistory(false);
     setSaveError(null);
     setLockError(null);
     setSavedNotice(null);
@@ -699,6 +706,7 @@ export function ChapterReader({
     }
     setConfirmCancel(false);
     setSaveError(null);
+    setLoadedFromVersionHistory(false);
     setIsEditing(false);
   }
 
@@ -1039,6 +1047,7 @@ export function ChapterReader({
         }}
         onDiscardConflictDraft={() => {
           editorSession.clearSavedDraft(editorSession.conflict?.draft ?? null, { clearOtherTabConflicts: true });
+          setLoadedFromVersionHistory(false);
           setRestoredCursor(null);
           setDraftTitle(edition.title);
           setDraftContent(edition.content ?? "");
@@ -1068,6 +1077,7 @@ export function ChapterReader({
         onRequestCancel={handleRequestCancel}
         onConfirmCancel={() => {
           editorSession.clearSavedDraft();
+          setLoadedFromVersionHistory(false);
           setRestoredCursor(null);
           setConfirmCancel(false);
           setSaveError(null);
@@ -1272,6 +1282,7 @@ export function ChapterReader({
             setDraftTitle(edition.title);
           }
           setDraftContent(nextContent);
+          setLoadedFromVersionHistory(true);
           if (nextCursor) {
             setRestoredCursor(nextCursor);
           }

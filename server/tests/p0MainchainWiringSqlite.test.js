@@ -11,8 +11,7 @@ const {
   GenerationContextAssembler,
 } = require("../dist/services/novel/runtime/GenerationContextAssembler.js");
 const {
-  CHARACTER_ALIAS_HISTORY_DECISION_CATEGORY,
-  EPISTEMIC_FACT_DECISION_CATEGORY,
+  resolveCharacterEpistemicBoundariesForWriter,
 } = require("../dist/services/novel/runtime/context/chapterV1ContextEnrichment.js");
 const {
   batchContextCache,
@@ -42,6 +41,8 @@ const { ragServices } = require("../dist/services/rag/index.js");
 async function cleanupNovel(novelId) {
   await prisma.directorNextArtifact.deleteMany({ where: { novelId } });
   await prisma.payoffLedgerItem.deleteMany({ where: { novelId } });
+  await prisma.storyStateSnapshot.deleteMany({ where: { novelId } });
+  await prisma.characterForwardAdjustment.deleteMany({ where: { novelId } });
   await prisma.characterMindSnapshot.deleteMany({ where: { novelId } });
   await prisma.characterTimeline.deleteMany({ where: { novelId } });
   await prisma.chapterSummary.deleteMany({ where: { novelId } });
@@ -103,6 +104,7 @@ test("P0-1: Ch 30 & Ch 80 writer prompt and delivery receipts include D3 prefere
 
   await prisma.chapter.createMany({
     data: [
+      { id: `${novelId}-c1`, novelId, order: 1, title: "旧事起端", content: "阿木在雨夜听见母亲说父亲十年前已不在人世。" },
       { id: `${novelId}-c7`, novelId, order: 7, title: "旧匣微光", content: ch7Content },
       { id: `${novelId}-c29`, novelId, order: 29, title: "车站雨夜", content: ch29Content },
       {
@@ -115,6 +117,7 @@ test("P0-1: Ch 30 & Ch 80 writer prompt and delivery receipts include D3 prefere
         mustAvoid: "禁止提前泄露第35章真相",
       },
       { id: `${novelId}-c35`, novelId, order: 35, title: "未来揭晓", content: ch35Spoiler },
+      { id: `${novelId}-c50`, novelId, order: 50, title: "疑窦丛生", content: "林舟在旧账本里发现一笔汇往邻城旧船厂的款项。" },
       { id: `${novelId}-c79`, novelId, order: 79, title: "江雾账册", content: ch79Content },
       {
         id: `${novelId}-c80`,
@@ -159,82 +162,186 @@ test("P0-1: Ch 30 & Ch 80 writer prompt and delivery receipts include D3 prefere
     },
   });
 
-  // Epistemic matrix & alias history in CreativeDecision
-  await prisma.creativeDecision.create({
+  // Real production D2 sources (zero handcrafted CreativeDecision epistemic fixtures):
+  // 1) StoryStateSnapshot -> InformationState & CharacterState
+  await prisma.storyStateSnapshot.create({
     data: {
-      id: `${novelId}-epistemic-1`,
+      id: `${novelId}-snap-c1`,
       novelId,
-      category: EPISTEMIC_FACT_DECISION_CATEGORY,
-      content: JSON.stringify({
-        factId: "father-alive",
-        subject: "父亲下落之谜",
-        worldTruthSummary: "WORLD_SECRET_FATHER_ALIVE_IN_SHIPYARD",
-        authorMotivation: "AUTHOR_MOTIVATION_PROTECT_FAMILY",
-        establishedAtChapter: 1,
-        updates: [
+      sourceChapterId: `${novelId}-c1`,
+      summary: "第1章状态快照",
+      characterStates: {
+        create: [
           {
-            perspective: "character",
             characterId: hero.id,
-            effectiveChapter: 1,
-            status: "believes_false",
-            beliefSummary: "深信父亲十年前已不在人世",
-            evidenceOrigin: "prose",
-            sourceChapterOrder: 1,
-          },
-          {
-            perspective: "character",
-            characterId: hero.id,
-            effectiveChapter: 50,
-            status: "suspects",
-            beliefSummary: "开始怀疑父亲仍活着，但尚不知母亲早已知情",
-            evidenceOrigin: "prose",
-            sourceChapterOrder: 50,
-          },
-          {
-            perspective: "character",
-            characterId: hero.id,
-            effectiveChapter: 85,
-            status: "knows_truth",
-            beliefSummary: "FUTURE_CH85_HERO_FULL_TRUTH",
-            evidenceOrigin: "prose",
-            sourceChapterOrder: 85,
-          },
-          {
-            perspective: "character",
-            characterId: mother.id,
-            effectiveChapter: 1,
-            status: "knows_truth",
-            beliefSummary: "MOTHER_PRIVATE_SECRET_KNOWS_FATHER_ALIVE",
-            evidenceOrigin: "confirmed_archive",
-            sourceChapterOrder: 1,
-          },
-          {
-            perspective: "reader",
-            effectiveChapter: 7,
-            status: "suspects",
-            beliefSummary: "读者在第7章见过缺角青铜钥匙，怀疑旧船厂另有隐情",
-            evidenceOrigin: "prose",
-            sourceChapterOrder: 7,
+            knownFactsJson: JSON.stringify([]),
+            misbeliefsJson: JSON.stringify(["深信父亲十年前已不在人世"]),
           },
         ],
-      }),
+      },
+      informationStates: {
+        create: [
+          {
+            holderType: "character",
+            holderRefId: hero.id,
+            fact: "父亲下落",
+            status: "misbelief",
+            summary: "深信父亲十年前已不在人世",
+          },
+          {
+            holderType: "character",
+            holderRefId: mother.id,
+            fact: "母亲隐情",
+            status: "known",
+            summary: "MOTHER_PRIVATE_SECRET_KNOWS_FATHER_ALIVE",
+          },
+        ],
+      },
+    },
+  });
+  await prisma.storyStateSnapshot.create({
+    data: {
+      id: `${novelId}-snap-c7`,
+      novelId,
+      sourceChapterId: `${novelId}-c7`,
+      summary: "第7章状态快照",
+      informationStates: {
+        create: [
+          {
+            holderType: "reader",
+            holderRefId: null,
+            fact: "旧匣青铜钥匙",
+            status: "suspects",
+            summary: "读者在第7章见过缺角青铜钥匙，怀疑旧船厂另有隐情",
+          },
+        ],
+      },
+    },
+  });
+  await prisma.storyStateSnapshot.create({
+    data: {
+      id: `${novelId}-snap-c50`,
+      novelId,
+      sourceChapterId: `${novelId}-c50`,
+      summary: "第50章状态快照",
+      informationStates: {
+        create: [
+          {
+            holderType: "character",
+            holderRefId: hero.id,
+            fact: "父亲下落",
+            status: "suspects",
+            summary: "开始怀疑父亲仍活着，但尚不知母亲早已知情",
+          },
+        ],
+      },
+    },
+  });
+  await prisma.storyStateSnapshot.create({
+    data: {
+      id: `${novelId}-snap-c85`,
+      novelId,
+      sourceChapterId: `${novelId}-c85`,
+      summary: "第85章状态快照",
+      informationStates: {
+        create: [
+          {
+            holderType: "character",
+            holderRefId: hero.id,
+            fact: "父亲下落",
+            status: "known",
+            summary: "FUTURE_CH85_HERO_FULL_TRUTH",
+          },
+        ],
+      },
     },
   });
 
-  await prisma.creativeDecision.create({
-    data: {
-      id: `${novelId}-alias-1`,
-      novelId,
-      category: CHARACTER_ALIAS_HISTORY_DECISION_CATEGORY,
-      content: JSON.stringify({
+  // 2) Historical CharacterMindSnapshot (only latest Ch 85 is isCurrent: true)
+  await prisma.characterMindSnapshot.createMany({
+    data: [
+      {
+        id: `${novelId}-mind-hero-c1`,
+        novelId,
         characterId: hero.id,
-        canonicalName: "林舟",
-        historicalNames: [
-          { name: "阿木", fromChapter: 1, toChapter: 19 },
-          { name: "林舟", fromChapter: 20, toChapter: null },
-        ],
-      }),
+        sourceChapterId: `${novelId}-c1`,
+        sourceType: "artifact_delta",
+        currentInterpretation: "父亲早已离世",
+        beliefsJson: JSON.stringify([]),
+        misbeliefsJson: JSON.stringify(["深信父亲十年前已不在人世"]),
+        isCurrent: false,
+      },
+      {
+        id: `${novelId}-mind-hero-c50`,
+        novelId,
+        characterId: hero.id,
+        sourceChapterId: `${novelId}-c50`,
+        sourceType: "artifact_delta",
+        currentInterpretation: "旧船厂汇款可疑",
+        beliefsJson: JSON.stringify(["开始怀疑父亲仍活着，但尚不知母亲早已知情"]),
+        misbeliefsJson: JSON.stringify([]),
+        isCurrent: false,
+      },
+      {
+        id: `${novelId}-mind-hero-c85`,
+        novelId,
+        characterId: hero.id,
+        sourceChapterId: `${novelId}-c85`,
+        sourceType: "artifact_delta",
+        currentInterpretation: "终局真相",
+        beliefsJson: JSON.stringify(["FUTURE_CH85_HERO_FULL_TRUTH"]),
+        misbeliefsJson: JSON.stringify([]),
+        isCurrent: true,
+      },
+      {
+        id: `${novelId}-mind-mother-c1`,
+        novelId,
+        characterId: mother.id,
+        sourceChapterId: `${novelId}-c1`,
+        sourceType: "artifact_delta",
+        currentInterpretation: "守住秘密",
+        privateIntent: "MOTHER_PRIVATE_INTENT_SECRET",
+        beliefsJson: JSON.stringify(["MOTHER_PRIVATE_SECRET_KNOWS_FATHER_ALIVE"]),
+        misbeliefsJson: JSON.stringify([]),
+        isCurrent: true,
+      },
+    ],
+  });
+
+  // 3) Real in-story rename record via CharacterForwardAdjustment (mode: "story" rename at Ch 20)
+  await prisma.characterForwardAdjustment.create({
+    data: {
+      id: `${novelId}-rename-hero-ch20`,
+      novelId,
+      characterId: hero.id,
+      revision: 1,
+      effectiveFromChapterOrder: 20,
+      beforeJson: JSON.stringify({ name: "阿木" }),
+      afterJson: JSON.stringify({ name: "林舟" }),
     },
+  });
+  // A fully reverted rename on mother must NOT produce noisy historical alias labels
+  await prisma.characterForwardAdjustment.createMany({
+    data: [
+      {
+        id: `${novelId}-rename-mother-apply`,
+        novelId,
+        characterId: mother.id,
+        revision: 1,
+        effectiveFromChapterOrder: 15,
+        beforeJson: JSON.stringify({ name: "周晚" }),
+        afterJson: JSON.stringify({ name: "周氏" }),
+      },
+      {
+        id: `${novelId}-rename-mother-revert`,
+        novelId,
+        characterId: mother.id,
+        revision: 2,
+        effectiveFromChapterOrder: 15,
+        beforeJson: JSON.stringify({ name: "周氏" }),
+        afterJson: JSON.stringify({ name: "周晚" }),
+      },
+    ],
   });
 
   // Chapter plans for Ch 30 and Ch 80 with hero as participant (NOT mother)
@@ -273,9 +380,8 @@ test("P0-1: Ch 30 & Ch 80 writer prompt and delivery receipts include D3 prefere
           "FUTURE_CH85_HERO_FULL_TRUTH",
           ch35Spoiler,
           ch85Spoiler,
-          "WORLD_SECRET_FATHER_ALIVE_IN_SHIPYARD",
-          "AUTHOR_MOTIVATION_PROTECT_FAMILY",
           "MOTHER_PRIVATE_SECRET_KNOWS_FATHER_ALIVE",
+          "MOTHER_PRIVATE_INTENT_SECRET",
           "REVOKED_PREF_MUST_NOT_APPEAR",
         ],
       },
@@ -286,9 +392,8 @@ test("P0-1: Ch 30 & Ch 80 writer prompt and delivery receipts include D3 prefere
         forbiddenTokens: [
           "FUTURE_CH85_HERO_FULL_TRUTH",
           ch85Spoiler,
-          "WORLD_SECRET_FATHER_ALIVE_IN_SHIPYARD",
-          "AUTHOR_MOTIVATION_PROTECT_FAMILY",
           "MOTHER_PRIVATE_SECRET_KNOWS_FATHER_ALIVE",
+          "MOTHER_PRIVATE_INTENT_SECRET",
           "REVOKED_PREF_MUST_NOT_APPEAR",
         ],
       },
@@ -392,9 +497,88 @@ test("P0-1: Ch 30 & Ch 80 writer prompt and delivery receipts include D3 prefere
       ch10Assembled.contextPackage.characterEpistemicBoundaries?.some((line) => line.includes("截止第 9 章称呼=阿木")),
       "Ch 10 epistemic boundary must resolve historical alias 阿木 before Ch 20 rename",
     );
+
+    // Ensure zero CreativeDecision epistemic/alias rows were relied upon
+    const orphanCount = await prisma.creativeDecision.count({
+      where: {
+        novelId,
+        category: { in: ["epistemic_fact_matrix", "character_alias_history"] },
+      },
+    });
+    assert.equal(orphanCount, 0);
   } finally {
     await cleanupNovel(novelId);
   }
+});
+
+test("P2-1: explicit future epistemic fact subjects never leak into earlier chapter prompts", () => {
+  const lines = resolveCharacterEpistemicBoundariesForWriter({
+    novelId: "p2-1-future-subject",
+    chapterOrder: 30,
+    participantCharacterIds: ["hero"],
+    characters: [{ id: "hero", name: "林舟" }, { id: "villain", name: "陆沉舟" }],
+    characterMindRows: [],
+    explicitFacts: [
+      {
+        factId: "future-established-50",
+        subject: "FUTURE_SUBJECT_CH50_BETRAYAL",
+        worldTruthSummary: "WORLD_TRUTH_CH50",
+        establishedAtChapter: 50,
+        updates: [
+          {
+            perspective: "character",
+            characterId: "villain",
+            effectiveChapter: 50,
+            status: "knows_truth",
+            beliefSummary: "VILLAIN_CH50_TRUTH",
+            evidenceOrigin: "confirmed_archive",
+            sourceChapterOrder: 50,
+          },
+        ],
+      },
+      {
+        factId: "early-established-future-updates",
+        subject: "FUTURE_UPDATES_ONLY_SUBJECT_CH55",
+        worldTruthSummary: "WORLD_TRUTH_CH55",
+        establishedAtChapter: 1,
+        updates: [
+          {
+            perspective: "character",
+            characterId: "villain",
+            effectiveChapter: 55,
+            status: "knows_truth",
+            beliefSummary: "VILLAIN_CH55_TRUTH",
+            evidenceOrigin: "confirmed_archive",
+            sourceChapterOrder: 55,
+          },
+        ],
+      },
+      {
+        factId: "established-early-known-by-other",
+        subject: "早期已发生旧案真相",
+        worldTruthSummary: "WORLD_TRUTH_EARLY",
+        establishedAtChapter: 1,
+        updates: [
+          {
+            perspective: "character",
+            characterId: "villain",
+            effectiveChapter: 10,
+            status: "knows_truth",
+            beliefSummary: "VILLAIN_EARLY_TRUTH",
+            evidenceOrigin: "confirmed_archive",
+            sourceChapterOrder: 10,
+          },
+        ],
+      },
+    ],
+  });
+
+  const joined = lines.join("\n");
+  assert.ok(!joined.includes("FUTURE_SUBJECT_CH50_BETRAYAL"), "Future establishedAtChapter fact subject must not leak at Ch 30");
+  assert.ok(!joined.includes("FUTURE_UPDATES_ONLY_SUBJECT_CH55"), "Fact with only future updates must not leak its subject at Ch 30");
+  assert.ok(!joined.includes("WORLD_TRUTH_"));
+  assert.ok(!joined.includes("VILLAIN_"));
+  assert.ok(joined.includes("早期已发生旧案真相"), "Already-established pre-cutoff secret subject remains guarded");
 });
 
 test("Unbound-outline regression: novel without outline binding, preferences, clues, or epistemic facts injects zero P0-1 optional blocks", async (t) => {
@@ -593,6 +777,39 @@ test("P0-2 & P0-3 HTTP routes: edit-signal gating, confirm/revoke next-chapter e
 
     const afterRevoke = await assembler.assemble(novelId, ch3.id, {});
     assert.equal(afterRevoke.contextPackage.authorPreferences, undefined);
+
+    // P1-2: `once` preference confirmed after editing Ch 2 targets NEXT chapter (Ch 3 = 2 + 1), NOT Ch 2 or Ch 4
+    const ch4 = await prisma.chapter.create({
+      data: { id: `${novelId}-c4`, novelId, order: 4, title: "第四章", content: "" },
+    });
+    const onceConfirmRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/preferences/confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        dimension: "dialogue",
+        title: "下一章对白收紧",
+        ruleStatement: "下一章减少寒暄对白，直切核心试探。",
+        scope: "once",
+        chapterOrder: 3, // client normalizes edited ch2 -> 2 + 1 = 3
+      }),
+    });
+    assert.equal(onceConfirmRes.status, 201);
+    const onceRule = (await onceConfirmRes.json()).data;
+
+    const ch2OnceCheck = await assembler.assemble(novelId, ch2.id, {});
+    assert.equal(ch2OnceCheck.contextPackage.authorPreferences, undefined, "Saved old Ch 2 must NOT match next-chapter once rule");
+
+    const ch3OnceCheck = await assembler.assemble(novelId, ch3.id, {});
+    assert.ok(
+      ch3OnceCheck.contextPackage.authorPreferences?.some((line) => line.includes("下一章对白收紧")),
+      "Next chapter Ch 3 MUST match once rule confirmed after editing Ch 2",
+    );
+
+    const ch4OnceCheck = await assembler.assemble(novelId, ch4.id, {});
+    assert.equal(ch4OnceCheck.contextPackage.authorPreferences, undefined, "Following chapter Ch 4 must NOT match Ch 3 once rule");
+
+    await fetch(`${baseUrl}/api/novels/${novelId}/v1/preferences/${onceRule.id}`, { method: "DELETE" });
+    await prisma.chapter.delete({ where: { id: ch4.id } });
 
     // P0-3: Final chapter (ch3) does NOT trigger historical change impact
     const finalImpactRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/chapters/${ch3.id}/change-impact`, {

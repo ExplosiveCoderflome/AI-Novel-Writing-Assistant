@@ -84,8 +84,6 @@ import {
   resolveEffectiveAuthorPreferences,
 } from "../personalization";
 import {
-  CHARACTER_ALIAS_HISTORY_DECISION_CATEGORY,
-  EPISTEMIC_FACT_DECISION_CATEGORY,
   resolveCharacterEpistemicBoundariesForWriter,
   resolveDistantProseEvidenceForWriter,
 } from "./context/chapterV1ContextEnrichment";
@@ -167,7 +165,10 @@ export class GenerationContextAssembler {
       summaries,
       recentChapters,
       decisions,
-      epistemicDecisionRows,
+      epistemicInformationRows,
+      epistemicCharacterStateRows,
+      epistemicMindRows,
+      characterForwardAdjustments,
       resolvedAuthorPreferences,
       characterDynamics,
       characterMindRows,
@@ -215,8 +216,6 @@ export class GenerationContextAssembler {
           category: {
             notIn: [
               AUTHOR_PREFERENCE_DECISION_CATEGORY,
-              EPISTEMIC_FACT_DECISION_CATEGORY,
-              CHARACTER_ALIAS_HISTORY_DECISION_CATEGORY,
             ],
           },
           OR: [{ expiresAt: null }, { expiresAt: { gte: chapter.order } }],
@@ -224,19 +223,86 @@ export class GenerationContextAssembler {
         orderBy: [{ importance: "asc" }, { createdAt: "desc" }],
         take: 12,
       }),
-      prisma.creativeDecision.findMany({
-        where: {
-          novelId,
-          category: {
-            in: [
-              EPISTEMIC_FACT_DECISION_CATEGORY,
-              CHARACTER_ALIAS_HISTORY_DECISION_CATEGORY,
+      chapter.order > 1
+        ? Promise.resolve().then(() => prisma.informationState.findMany({
+          where: {
+            snapshot: {
+              novelId,
+              sourceChapter: { is: { order: { lt: chapter.order } } },
+            },
+          },
+          select: {
+            holderType: true,
+            holderRefId: true,
+            fact: true,
+            status: true,
+            summary: true,
+            snapshot: { select: { sourceChapter: { select: { order: true } } } },
+          },
+          orderBy: [
+            { snapshot: { sourceChapter: { order: "desc" } } },
+            { createdAt: "desc" },
+          ],
+          take: 120,
+        })).catch(() => [])
+        : Promise.resolve([]),
+      chapter.order > 1
+        ? Promise.resolve().then(() => prisma.characterState.findMany({
+          where: {
+            snapshot: {
+              novelId,
+              sourceChapter: { is: { order: { lt: chapter.order } } },
+            },
+            OR: [
+              { AND: [{ knownFactsJson: { not: null } }, { knownFactsJson: { not: "" } }, { knownFactsJson: { not: "[]" } }] },
+              { AND: [{ misbeliefsJson: { not: null } }, { misbeliefsJson: { not: "" } }, { misbeliefsJson: { not: "[]" } }] },
             ],
           },
+          select: {
+            characterId: true,
+            knownFactsJson: true,
+            misbeliefsJson: true,
+            snapshot: { select: { sourceChapter: { select: { order: true } } } },
+          },
+          orderBy: [
+            { snapshot: { sourceChapter: { order: "desc" } } },
+            { createdAt: "desc" },
+          ],
+          take: 60,
+        })).catch(() => [])
+        : Promise.resolve([]),
+      chapter.order > 1
+        ? Promise.resolve().then(() => prisma.characterMindSnapshot.findMany({
+          where: {
+            novelId,
+            OR: [
+              { sourceChapter: { is: { order: { lt: chapter.order } } } },
+              { sourceChapterId: null },
+            ],
+          },
+          select: {
+            characterId: true,
+            privateIntent: true,
+            beliefsJson: true,
+            misbeliefsJson: true,
+            updatedAt: true,
+            sourceChapter: { select: { order: true } },
+          },
+          orderBy: [{ updatedAt: "desc" }],
+          take: 60,
+        })).catch(() => [])
+        : Promise.resolve([]),
+      Promise.resolve().then(() => prisma.characterForwardAdjustment.findMany({
+        where: { novelId },
+        select: {
+          characterId: true,
+          revision: true,
+          effectiveFromChapterOrder: true,
+          beforeJson: true,
+          afterJson: true,
         },
-        select: { id: true, category: true, content: true },
-        orderBy: [{ createdAt: "asc" }],
-      }).catch(() => []),
+        orderBy: [{ effectiveFromChapterOrder: "asc" }, { revision: "asc" }],
+      })).catch(() => []),
       resolveEffectiveAuthorPreferences({
         novelId,
         chapterOrder: chapter.order,
@@ -685,16 +751,41 @@ export class GenerationContextAssembler {
         participantCharacterIds: resourceCharacterIds.length > 0
           ? resourceCharacterIds
           : chapterWriteContext.participants.map((item) => item.id),
-        characters: mappedCharacterRoster.map((item) => ({
+        characters: novel.characters.map((item) => ({
           id: item.id,
           name: item.name,
-          aliases: item.aliases,
+          aliases: characterAliases(item),
         })),
-        characterMindRows,
+        characterMindRows: epistemicMindRows.length > 0 ? epistemicMindRows : characterMindRows,
+        informationStateRows: epistemicInformationRows
+          .slice()
+          .reverse()
+          .flatMap((row) => {
+            const sourceChapterOrder = row.snapshot?.sourceChapter?.order;
+            if (typeof sourceChapterOrder !== "number") return [];
+            return [{
+              holderType: row.holderType,
+              holderRefId: row.holderRefId,
+              fact: row.fact,
+              status: row.status,
+              summary: row.summary,
+              sourceChapterOrder,
+            }];
+          }),
+        characterStateRows: epistemicCharacterStateRows.flatMap((row) => {
+          const sourceChapterOrder = row.snapshot?.sourceChapter?.order;
+          if (typeof sourceChapterOrder !== "number") return [];
+          return [{
+            characterId: row.characterId,
+            knownFactsJson: row.knownFactsJson,
+            misbeliefsJson: row.misbeliefsJson,
+            sourceChapterOrder,
+          }];
+        }),
+        characterForwardAdjustments,
         publicKnowledge: canonicalState.narrative.publicKnowledge,
         hiddenKnowledge: canonicalState.narrative.hiddenKnowledge,
         protectedSecrets: resolvedStateDrivenContext.protectedSecrets,
-        epistemicDecisionRows,
       })),
     ]);
     if (distantProseEvidence.length > 0) {
