@@ -39,6 +39,12 @@ import {
 } from "./session";
 import { shouldHydrateChapterEdition } from "./chapterProseLoader";
 import {
+  AuthorPreferenceCandidateBanner,
+  HistoricalChapterImpactBanner,
+  useHistoricalChapterImpact,
+  useManualEditPreferenceProposal,
+} from "@/components/chapterEditing";
+import {
   buildHumanFeedbackInstruction,
   buildHumanFeedbackRepairBrief,
   buildParagraphWindowFromRange,
@@ -76,6 +82,8 @@ export function ChapterReader({
   registerLeaveGuard,
   initialSelectionAnchor = null,
   onSelectionAnchorChange,
+  onHandoffToBookEdit,
+  onHandoffToStoryBranching,
 }: {
   novelId: string;
   activeManuscriptId?: string | null;
@@ -105,6 +113,8 @@ export function ChapterReader({
   registerLeaveGuard?: (guard: (() => boolean) | null) => void;
   initialSelectionAnchor?: SavedProseSelectionAnchor | null;
   onSelectionAnchorChange?: (anchor: SavedProseSelectionAnchor | null) => void;
+  onHandoffToBookEdit?: (prompt: string) => void;
+  onHandoffToStoryBranching?: (request: { forkAfterChapterOrder: number; authorQuestion: string }) => void;
 }) {
   useUiTranslation("directorNext");
   // Keep the opened edition while polling. Updating prose is an explicit reader action.
@@ -142,6 +152,9 @@ export function ChapterReader({
   const selectionDebounceTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
 
   const isPreview = novelId === "preview";
+  const hasDownstreamChapters = useMemo(() => chapters.some((ch) => ch.order > edition.order), [chapters, edition.order]);
+  const preferenceProposal = useManualEditPreferenceProposal({ novelId, chapterOrder: edition.order, enabled: !isPreview });
+  const historicalImpact = useHistoricalChapterImpact({ novelId, enabled: !isPreview });
   const feedbackQuery = useQuery({
     queryKey: ["directorBookHumanFeedback", novelId],
     queryFn: () => getNovelHumanStyleFeedback(novelId),
@@ -364,13 +377,15 @@ export function ChapterReader({
       if (!trimmedTitle) {
         throw createUiMessageError({key:"directorNext:proseTheChapterTitleCannotBeEmpty",fallback:"章节标题不能为空。"});
       }
+      const previousContent = edition.content ?? "";
       const titleChanged = trimmedTitle !== edition.title;
       const payload = titleChanged
         ? { title: trimmedTitle, content: draftContent, expectedUpdatedAt: edition.updatedAt }
-        : { content: draftContent, expectedContent: edition.content ?? "", expectedUpdatedAt: edition.updatedAt };
-      return updateNovelChapter(novelId, edition.id, payload);
+        : { content: draftContent, expectedContent: previousContent, expectedUpdatedAt: edition.updatedAt };
+      const response = await updateNovelChapter(novelId, edition.id, payload);
+      return { response, previousContent, nextContent: draftContent, nextTitle: trimmedTitle };
     },
-    onSuccess: async (response) => {
+    onSuccess: async ({ response, previousContent, nextContent, nextTitle }) => {
       const saved = response.data;
       if (saved) {
         const savedText = saved.content?.trim() ? saved.content : null;
@@ -391,6 +406,22 @@ export function ChapterReader({
       setIsEditing(false);
       setSavedNotice(createUiFeedback("directorNext:proseChangesSavedThisChapterIsMarkedAsManually", "已保存修改，本章已标记为“人工修订”。"));
       await onInlineSaved?.(edition.id);
+      if (!isPreview) {
+        void preferenceProposal.recordManualSave({
+          chapterId: edition.id,
+          chapterOrder: edition.order,
+          beforeContent: previousContent,
+          afterContent: nextContent,
+        });
+        void historicalImpact.analyzeSavedChapter({
+          chapterId: edition.id,
+          chapterOrder: edition.order,
+          chapterTitle: saved?.title ?? nextTitle,
+          beforeContent: previousContent,
+          afterContent: nextContent,
+          hasDownstreamChapters,
+        });
+      }
     },
     onError: (error) => {
       setSaveError(error instanceof Error ? error : createUiFeedback("directorNext:proseTheChapterCouldNotBeSavedTryAgain", "保存章节失败，请稍后重试。"));
@@ -487,13 +518,14 @@ export function ChapterReader({
       if (!selectedRange || edition.content == null) {
         throw createUiMessageError({key:"directorNext:proseTheSelectionIsNoLongerValidSelectThe",fallback:"选区已失效，请重新选中后再试。"});
       }
+      const previousContent = edition.content;
       const nextContent =
-        edition.content.slice(0, selectedRange.from)
+        previousContent.slice(0, selectedRange.from)
         + candidate.content
-        + edition.content.slice(selectedRange.to);
+        + previousContent.slice(selectedRange.to);
       const saved = await updateNovelChapter(novelId, edition.id, {
         content: nextContent,
-        expectedContent: edition.content,
+        expectedContent: previousContent,
         expectedUpdatedAt: edition.updatedAt,
       });
       let recordedCount: number | null = null;
@@ -506,9 +538,9 @@ export function ChapterReader({
         }).catch(() => null);
         recordedCount = recorded?.data?.contrastPairs.length ?? null;
       }
-      return { saved: saved.data, recordedCount };
+      return { saved: saved.data, recordedCount, previousContent, nextContent };
     },
-    onSuccess: async ({ saved, recordedCount }) => {
+    onSuccess: async ({ saved, recordedCount, previousContent, nextContent }) => {
       if (saved) {
         const savedText = saved.content?.trim() ? saved.content : null;
         setEdition((prev) => ({
@@ -532,6 +564,16 @@ export function ChapterReader({
         await queryClient.invalidateQueries({ queryKey: ["directorBookHumanFeedback", novelId] });
       }
       await onInlineSaved?.(edition.id);
+      if (!isPreview) {
+        void historicalImpact.analyzeSavedChapter({
+          chapterId: edition.id,
+          chapterOrder: edition.order,
+          chapterTitle: saved?.title ?? edition.title,
+          beforeContent: previousContent,
+          afterContent: nextContent,
+          hasDownstreamChapters,
+        });
+      }
     },
     onError: (error) => {
       setSelectionError(error instanceof Error ? error : createUiFeedback("directorNext:proseTheRewriteCouldNotBeAppliedRefreshAnd", "应用改写失败，请刷新后重试。"));
@@ -968,7 +1010,25 @@ export function ChapterReader({
       ) : null}
     </header>
     {!isPreview ? (
-      <ChapterDraftSessionBanner
+      <>
+        <AuthorPreferenceCandidateBanner
+          candidates={preferenceProposal.candidates}
+          recentlyConfirmed={preferenceProposal.recentlyConfirmed}
+          isConfirming={preferenceProposal.isConfirming}
+          isRevoking={preferenceProposal.isRevoking}
+          onConfirm={preferenceProposal.confirmCandidate}
+          onDismiss={preferenceProposal.dismissCandidate}
+          onRevoke={preferenceProposal.revokeConfirmedRule}
+          onDismissConfirmed={preferenceProposal.dismissConfirmedNotice}
+        />
+        <HistoricalChapterImpactBanner
+          report={historicalImpact.impactState?.report ?? null}
+          chapterTitle={historicalImpact.impactState?.chapterTitle ?? edition.title}
+          onDismiss={historicalImpact.dismissImpact}
+          onHandoffToBookEdit={onHandoffToBookEdit}
+          onHandoffToStoryBranching={onHandoffToStoryBranching}
+        />
+        <ChapterDraftSessionBanner
         savedMeta={editorSession.savedMeta}
         storageError={editorSession.storageError}
         conflict={editorSession.conflict}
@@ -989,6 +1049,7 @@ export function ChapterReader({
           editorSession.persistDraftNow(undefined, { allowOverwriteOtherTab: true });
         }}
       />
+      </>
     ) : null}
     {isEditing ? (
       <InlineChapterBodyEditor

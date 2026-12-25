@@ -18,6 +18,7 @@ import type {
   StoryBranchMergePreview,
   StoryBranchMergeResult,
   StoryBranchSession,
+  ThreeLayerChapterChangeImpactReport,
 } from "@ai-novel/shared/types/novel";
 import { apiClient } from "../client";
 
@@ -90,6 +91,7 @@ export async function confirmNovelAuthorPreference(
     characterId?: string | null;
     sceneTag?: string | null;
     chapterOrder?: number | null;
+    examples?: Array<{ beforeText: string; afterText: string; chapterOrder: number }>;
     crossBookAllowed?: boolean;
   },
 ) {
@@ -216,5 +218,24 @@ export async function mergeNovelStoryBranchScene(
     `/novels/${novelId}/v1/branching/merge`,
     payload,
   );
+  return data;
+}
+
+export async function analyzeNovelChapterChangeImpact(
+  novelId: string,
+  chapterId: string,
+  payload: {
+    previousContent: string;
+    nextContent: string;
+    changeKind?: "edit" | "delete" | "reorder" | "rename" | "undo";
+    changedFactTerms?: string[];
+    affectedCharacterNames?: string[];
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<{
+    isHistoricalChapter: boolean;
+    triggered: boolean;
+    report: ThreeLayerChapterChangeImpactReport | null;
+  }>>(`/novels/${novelId}/v1/chapters/${chapterId}/change-impact`, payload);
   return data;
 }

@@ -69,6 +69,12 @@ import {
 import { ChapterEditorTopBar, ChapterQualityNoticeCard } from "./ChapterEditorTopBar";
 import { ChapterEditorFocusBanner } from "./ChapterEditorFocusBanner";
 import { useAuthorFeedback } from "./feedback/useAuthorFeedback";
+import {
+  AuthorPreferenceCandidateBanner,
+  HistoricalChapterImpactBanner,
+  useHistoricalChapterImpact,
+  useManualEditPreferenceProposal,
+} from "@/components/chapterEditing";
 
 export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const { t } = useUiTranslation(["chapterEditor", "directorNext", "common"]);
@@ -96,6 +102,8 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     [chapter?.riskFlags],
   );
   const authorFeedback = useAuthorFeedback({ novelId, chapterId: chapter?.id });
+  const preferenceProposal = useManualEditPreferenceProposal({ novelId, chapterOrder: chapter?.order });
+  const historicalImpact = useHistoricalChapterImpact({ novelId });
   const {
     selectedIssueTags,
     saveContrastOnAccept,
@@ -250,24 +258,44 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       if (!chapter) {
         throw createUiMessageError({ key: "chapterEditor:presentation.noChapterIsSelected" });
       }
+      const previousContent = draft.savedContent;
+      const wasSnapshotRestore = Boolean(loadedSnapshotId);
       if (loadedSnapshotId) {
         await createNovelSnapshot(novelId, {
           triggerType: "manual",
           label: `chapter-editor:before-version-load:${chapter.order}:${Date.now()}`,
         });
       }
-      return updateNovelChapter(novelId, chapter.id, { content: nextContent, expectedUpdatedAt: draft.savedUpdatedAt, expectedContent: draft.savedContent });
+      const response = await updateNovelChapter(novelId, chapter.id, { content: nextContent, expectedUpdatedAt: draft.savedUpdatedAt, expectedContent: draft.savedContent });
+      return { response, previousContent, nextContent, wasSnapshotRestore };
     },
     onMutate: () => {
       setSaveStatus("saving");
     },
-    onSuccess: async (response, nextContent) => {
+    onSuccess: async ({ response, previousContent, nextContent, wasSnapshotRestore }) => {
       draft.acknowledgeSave(nextContent, { content: response.data?.content, updatedAt: String(response.data?.updatedAt ?? Date.now()) });
       setLoadedSnapshotId(null);
       setSaveStatus("saved");
       await invalidateChapterQueries();
       await props.onChapterSaved?.();
       toast.success(uiI18n.t("presentation.chapterManuscriptSaved", {ns: "chapterEditor"}));
+      if (chapter) {
+        void preferenceProposal.recordManualSave({
+          chapterId: chapter.id,
+          chapterOrder: chapter.order,
+          beforeContent: previousContent,
+          afterContent: nextContent,
+          isSnapshotRestore: wasSnapshotRestore,
+        });
+        void historicalImpact.analyzeSavedChapter({
+          chapterId: chapter.id,
+          chapterOrder: chapter.order,
+          chapterTitle: chapter.title,
+          beforeContent: previousContent,
+          afterContent: nextContent,
+          hasDownstreamChapters: props.hasDownstreamChapters,
+        });
+      }
     },
     onError: (error) => {
       setSaveStatus("error");
@@ -1076,6 +1104,23 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         ) : null}
 
         <div className={`relative order-3 flex min-h-0 flex-col overflow-hidden border-x border-border/40 bg-background xl:order-none ${effectiveLayout === "immersive" ? "mx-auto w-full max-w-[56rem] border-x-0" : ""}`}>
+          <AuthorPreferenceCandidateBanner
+            candidates={preferenceProposal.candidates}
+            recentlyConfirmed={preferenceProposal.recentlyConfirmed}
+            isConfirming={preferenceProposal.isConfirming}
+            isRevoking={preferenceProposal.isRevoking}
+            onConfirm={preferenceProposal.confirmCandidate}
+            onDismiss={preferenceProposal.dismissCandidate}
+            onRevoke={preferenceProposal.revokeConfirmedRule}
+            onDismissConfirmed={preferenceProposal.dismissConfirmedNotice}
+          />
+          <HistoricalChapterImpactBanner
+            report={historicalImpact.impactState?.report ?? null}
+            chapterTitle={historicalImpact.impactState?.chapterTitle ?? chapter.title}
+            onDismiss={historicalImpact.dismissImpact}
+            onHandoffToBookEdit={props.onHandoffToBookEdit}
+            onHandoffToStoryBranching={props.onHandoffToStoryBranching}
+          />
           <ChapterEditorFocusBanner
             initialImpact={props.initialImpact}
             initialRevisionFocus={props.initialRevisionFocus}

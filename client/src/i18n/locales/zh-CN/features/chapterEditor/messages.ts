@@ -259,5 +259,34 @@ export default {
   "proseWriteARevisionRequestOrChooseIssueTags": "写一句修改要求，或结合上方 AI 标识回车改写",
   "proseRevisionRequestOrWritingIssueFeedback": "自定义修改或 AI 标识意见",
   "proseSaveAsAnExampleToAvoid": "记为反例",
+  "preferenceProposal": {
+    "heading": "识别到你的写作偏好",
+    "exceptionHint": "例外参考：{{hint}}",
+    "confirmAction": "确认启用",
+    "ignoreAction": "忽略",
+    "enabledSummary": "已启用偏好「{{title}}」，将从下一章开始生效。",
+    "revokeAction": "撤销",
+    "closeNotice": "关闭提示",
+    "confirmedToast": "已启用本书偏好，将从下一章起生效。",
+    "confirmError": "启用偏好失败，请稍后重试。",
+    "revokedToast": "已撤销该偏好，后续章节不再应用。",
+    "revokeError": "撤销偏好失败，请稍后重试。"
+  },
+  "historicalImpact": {
+    "heading": "第 {{order}} 章已修改：发现可能受影响的后续内容",
+    "safetyNote": "系统绝不会静默改写任何后文正文。以下仅列出已过期摘要范围、带原文证据的冲突及待复核项，供你决定。",
+    "invalidationLabel": "需重算摘要与检索范围：",
+    "invalidationRange": "第 {{from}}–{{to}} 章（共 {{count}} 章）",
+    "conflictsHeading": "事实冲突（带原文证据，共 {{count}} 处）",
+    "conflictChapter": "第 {{order}} 章《{{title}}》·「{{term}}」",
+    "conflictOffset": "字符 {{start}}–{{end}}",
+    "conflictQuote": "原句：“{{quote}}”",
+    "motivationsHeading": "人物动机待复核（共 {{count}} 章）",
+    "motivationChapter": "第 {{order}} 章《{{title}}》",
+    "needsReviewBadge": "待作者复核",
+    "handoffBookEditAction": "带入改书助手",
+    "handoffBranchingAction": "去推演后续分支",
+    "ignoreAction": "忽略"
+  },
 
 } as const;
