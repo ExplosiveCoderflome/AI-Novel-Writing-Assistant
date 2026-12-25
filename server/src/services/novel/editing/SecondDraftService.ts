@@ -16,6 +16,7 @@ import { secondDraftPlanPrompt } from "../../../prompting/prompts/novel/editing/
 import { buildEnrichedSnapshotData } from "../snapshot/novelSnapshotPayload";
 import {
   analyzeThreeLayerChapterImpact,
+  collectCreativeIntentForbiddenRules,
   computeProseHash,
   novelContextReader,
 } from "../context";
@@ -81,13 +82,8 @@ export async function generateSecondDraftPlan(input: {
   const singleChapterOrder = typeof input.fromChapterOrder === "number" && input.fromChapterOrder === input.toChapterOrder
     ? input.fromChapterOrder
     : undefined;
-  const [novel, intentRes, prefsRes, chapters] = await Promise.all([
+  const [novel, chapters] = await Promise.all([
     prisma.novel.findUnique({ where: { id: input.novelId }, select: { title: true } }),
-    novelContextReader.readCreativeIntent({ novelId: input.novelId }),
-    resolveEffectiveAuthorPreferences({
-      novelId: input.novelId,
-      ...(singleChapterOrder !== undefined ? { chapterOrder: singleChapterOrder } : {}),
-    }),
     prisma.chapter.findMany({
       where: {
         novelId: input.novelId,
@@ -151,13 +147,26 @@ export async function generateSecondDraftPlan(input: {
     );
   }
 
+  const chapterOrders = readableChapters.map((c) => c.order);
+  const [intentRes, prefsRes] = await Promise.all([
+    novelContextReader.readCreativeIntent(
+      chapterOrders.length === 1
+        ? { novelId: input.novelId, chapterOrder: chapterOrders[0] }
+        : { novelId: input.novelId, chapterOrders },
+    ),
+    resolveEffectiveAuthorPreferences({
+      novelId: input.novelId,
+      ...(singleChapterOrder !== undefined ? { chapterOrder: singleChapterOrder } : {}),
+    }),
+  ]);
+
   const chapterByOrder = new Map(readableChapters.map((c) => [c.order, c]));
   const result = await runStructuredPrompt({
     asset: secondDraftPlanPrompt,
     promptInput: {
       bookTitle: novel?.title ?? "当前作品",
       passes: requestedPasses,
-      hardForbiddenRules: intentRes.data.forbiddenRules,
+      hardForbiddenRules: collectCreativeIntentForbiddenRules(intentRes.data),
       authorPreferences: prefsRes.effectiveRules.map((r) => `${r.title}：${r.ruleStatement}`),
       chapters: readableChapters.map((c) => ({
         order: c.order,

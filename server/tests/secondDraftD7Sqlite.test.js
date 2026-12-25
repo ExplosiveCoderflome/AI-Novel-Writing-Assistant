@@ -377,3 +377,104 @@ test("D7 SecondDraftService enforces 20-chapter & 120,000-char caps with localiz
     await cleanupNovel(novelId);
   }
 });
+
+test("D7 SecondDraftPlan scopes stage-scoped red lines by selected chapter range (single, single-stage, cross-stage)", async () => {
+  const novelId = "d7-stage-redlines-novel";
+  await prisma.storyMacroPlan.deleteMany({ where: { novelId } });
+  await prisma.bookContract.deleteMany({ where: { novelId } });
+  await cleanupNovel(novelId);
+
+  const stage1Text = "开篇阶段严禁主角离开旧码头";
+  const stage2Text = "中段阶段严禁揭露档案篡改主谋";
+  const stage3Text = "终局阶段严禁借助外力强行洗白";
+
+  await prisma.novel.create({
+    data: { id: novelId, title: "二稿阶段红线测试书", estimatedChapterCount: 30 },
+  });
+  await prisma.bookContract.create({
+    data: {
+      novelId,
+      readingPromise: "克制写实",
+      coreSellingPoint: "旧案追查",
+      protagonistFantasy: "理性翻案",
+      chapter3Payoff: "旧单据",
+      chapter10Payoff: "离开码头",
+      chapter30Payoff: "庭审对质",
+      escalationLadder: "线索 -> 追查 -> 对质",
+      relationshipMainline: "互信",
+      absoluteRedLinesJson: JSON.stringify([
+        { text: "全书红线：绝不降智", scope: "whole_book" },
+        { text: stage1Text, scope: { stageId: "stage_1" } },
+        { text: stage2Text, scope: { stageId: "stage_2" } },
+        { text: stage3Text, scope: { stageId: "stage_3" } },
+      ]),
+    },
+  });
+  await prisma.storyMacroPlan.create({
+    data: {
+      novelId,
+      storyInput: "三阶段测试",
+      constraintEngineJson: JSON.stringify({
+        roadmap: {
+          stageScopeMode: "expanding",
+          stages: [
+            { stageId: "stage_1", name: "阶段一", stageScope: "码头", changeFocus: "a", triggerAndDecision: "b", costAndConsequence: "c", exitEvidence: "d" },
+            { stageId: "stage_2", name: "阶段二", stageScope: "省城", changeFocus: "a", triggerAndDecision: "b", costAndConsequence: "c", exitEvidence: "d" },
+            { stageId: "stage_3", name: "阶段三", stageScope: "法庭", changeFocus: "a", triggerAndDecision: "b", costAndConsequence: "c", exitEvidence: "d" },
+          ],
+        },
+      }),
+    },
+  });
+  await prisma.chapter.createMany({
+    data: [3, 6, 12, 13].map((order) => ({
+      id: `${novelId}-c${order}`,
+      novelId,
+      order,
+      title: `第${order}章`,
+      content: `第${order}章正文内容。`,
+      authorProvenance: "ai_generated",
+    })),
+  });
+
+  const capturedPrompts = [];
+  promptRunner.setPromptRunnerStructuredInvokerForTests(async ({ messages }) => {
+    capturedPrompts.push(messages.map((m) => String(m.content)).join("\n"));
+    return {
+      data: { summary: "ok", proposals: [] },
+      tokenUsage: null,
+      repairUsed: false,
+      repairAttempts: 0,
+      diagnostics: {},
+    };
+  });
+
+  try {
+    // Single chapter in stage_1
+    await generateSecondDraftPlan({ novelId, fromChapterOrder: 3, toChapterOrder: 3, passes: ["language"] });
+    const promptCh3 = capturedPrompts[capturedPrompts.length - 1];
+    assert.ok(promptCh3.includes("全书红线：绝不降智"));
+    assert.ok(promptCh3.includes(stage1Text));
+    assert.ok(!promptCh3.includes(stage2Text));
+    assert.ok(!promptCh3.includes(stage3Text));
+
+    // Multi-chapter range within stage_2 (12..13)
+    await generateSecondDraftPlan({ novelId, fromChapterOrder: 12, toChapterOrder: 13, passes: ["language"] });
+    const promptStage2 = capturedPrompts[capturedPrompts.length - 1];
+    assert.ok(promptStage2.includes(stage2Text));
+    assert.ok(!promptStage2.includes(stage1Text));
+    assert.ok(!promptStage2.includes(stage3Text));
+
+    // Cross-stage range spanning stage_1 & stage_2 (6..12)
+    await generateSecondDraftPlan({ novelId, fromChapterOrder: 6, toChapterOrder: 12, passes: ["language"] });
+    const promptCross = capturedPrompts[capturedPrompts.length - 1];
+    assert.ok(promptCross.includes(`[stage:stage_1] ${stage1Text}`));
+    assert.ok(promptCross.includes(`[stage:stage_2] ${stage2Text}`));
+    assert.ok(!promptCross.includes(stage3Text));
+  } finally {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    await prisma.storyMacroPlan.deleteMany({ where: { novelId } });
+    await prisma.bookContract.deleteMany({ where: { novelId } });
+    await cleanupNovel(novelId);
+  }
+});

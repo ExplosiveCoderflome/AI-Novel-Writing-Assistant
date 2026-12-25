@@ -8,7 +8,11 @@ import type {
 } from "@ai-novel/shared/types/novel/bookUnderstanding";
 import type { StoryPerspective, StoryReadBoundary } from "@ai-novel/shared/types/novel/storyReadScope";
 import { prisma } from "../../../db/prisma";
-import { novelContextReader, resolveEffectiveMaxChapterOrder } from "../context";
+import {
+  collectCreativeIntentForbiddenRules,
+  novelContextReader,
+  resolveEffectiveMaxChapterOrder,
+} from "../context";
 
 /**
  * Resolves the character display name valid at a given chapter order so character
@@ -172,8 +176,9 @@ export async function readConfirmedBookUnderstanding(
     }),
   ]);
 
+  const stageScopedRedLines = intentRes.data.stageScopedRedLines ?? [];
   const absoluteForbiddenRedLines = Array.from(new Set([
-    ...intentRes.data.forbiddenRules,
+    ...collectCreativeIntentForbiddenRules(intentRes.data),
     ...worldRes.data.forbiddenDirections,
   ]));
 
@@ -194,6 +199,7 @@ export async function readConfirmedBookUnderstanding(
     whatAuthorWantsToExpress,
     desiredReaderExperience,
     absoluteForbiddenRedLines,
+    ...(stageScopedRedLines.length > 0 ? { stageScopedRedLines } : {}),
     currentStoryPosition: {
       latestWrittenChapterOrder: latestWritten?.order ?? 0,
       openConflictCount: narrativeRes.data.openConflicts.length,

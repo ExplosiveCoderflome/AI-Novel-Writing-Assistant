@@ -5,8 +5,11 @@ const { prisma } = require("../dist/db/prisma.js");
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const {
   novelContextReader,
+  collectCreativeIntentForbiddenRules,
   buildUnifiedAvoidanceDirective,
+  readScopedStoryState,
 } = require("../dist/services/novel/context/index.js");
+const { readConfirmedBookUnderstanding } = require("../dist/services/novel/understanding/index.js");
 const { TitleGenerationService } = require("../dist/services/title/TitleGenerationService.js");
 const {
   loadBookEditSnapshot,
@@ -664,5 +667,191 @@ test("F2 Edge cases: empty NovelWorld falls back to legacy World fields, stage r
     await prisma.novelWorld.deleteMany({ where: { novelId } }).catch(() => {});
     await cleanupNovel(novelId);
     await prisma.world.delete({ where: { id: legacyWorld.id } }).catch(() => {});
+  }
+});
+
+test("Stage-scoped red lines: whole-book labeled consumption, single/multi-chapter scoping, missing-roadmap fallback, BookUnderstanding, BookEdit snapshot, and storyStateReader author view", async () => {
+  const novelId = "f2-stage-redlines-novel";
+  await cleanupNovel(novelId);
+
+  const stage1Text = "开篇阶段主角不得离开旧码头片区";
+  const stage2Text = "中段阶段严禁提前揭露档案篡改主谋";
+  const stage3Text = "终局阶段严禁借助外力强行洗白反派";
+  const wholeBookText = "全书红线：绝不降智制造误会";
+
+  await prisma.novel.create({
+    data: {
+      id: novelId,
+      title: "阶段红线作用域测试书",
+      estimatedChapterCount: 30,
+    },
+  });
+
+  await prisma.bookContract.create({
+    data: {
+      novelId,
+      readingPromise: "克制写实",
+      coreSellingPoint: "三阶段旧案追查",
+      protagonistFantasy: "理性翻案",
+      chapter3Payoff: "旧单据",
+      chapter10Payoff: "离开码头",
+      chapter30Payoff: "当庭对质",
+      escalationLadder: "线索 -> 追查 -> 对质",
+      relationshipMainline: "互信建立",
+      absoluteRedLinesJson: JSON.stringify([
+        { text: wholeBookText, scope: "whole_book" },
+        { text: stage1Text, scope: { stageId: "stage_1" } },
+        { text: stage2Text, scope: { stageId: "stage_2" } },
+        { text: stage3Text, scope: { stageId: "stage_3" } },
+      ]),
+    },
+  });
+
+  await prisma.storyMacroPlan.create({
+    data: {
+      novelId,
+      storyInput: "三阶段旧案",
+      constraintEngineJson: JSON.stringify({
+        constraints: ["所有物证必须可核验"],
+        roadmap: {
+          stageScopeMode: "expanding",
+          stages: [
+            {
+              stageId: "stage_1",
+              name: "阶段一",
+              stageScope: "旧码头",
+              changeFocus: "发现线索",
+              triggerAndDecision: "收到旧信",
+              costAndConsequence: "引起警惕",
+              exitEvidence: "锁定单据",
+            },
+            {
+              stageId: "stage_2",
+              name: "阶段二",
+              stageScope: "省城档案馆",
+              changeFocus: "追查篡改",
+              triggerAndDecision: "离开码头",
+              costAndConsequence: "遭遇阻力",
+              exitEvidence: "查明链条",
+            },
+            {
+              stageId: "stage_3",
+              name: "阶段三",
+              stageScope: "法庭",
+              changeFocus: "公开真相",
+              triggerAndDecision: "提交证据",
+              costAndConsequence: "正面决裂",
+              exitEvidence: "完成对质",
+            },
+          ],
+        },
+      }),
+      decompositionJson: JSON.stringify({
+        core_conflict: "真相与利益的碰撞",
+        ending_flavor: "克制公开真相",
+      }),
+    },
+  });
+
+  await prisma.chapter.createMany({
+    data: [
+      { id: `${novelId}-c3`, novelId, order: 3, title: "第3章", content: "第3章正文：旧码头雨夜。" },
+      { id: `${novelId}-c15`, novelId, order: 15, title: "第15章", content: "第15章正文：省城档案馆。" },
+    ],
+  });
+
+  try {
+    // 1. Whole-book read keeps forbiddenRules whole-book-only, exposes stageScopedRedLines, and helper formats them with [stage:<id>]
+    const wholeBook = await novelContextReader.readCreativeIntent({ novelId });
+    assert.ok(wholeBook.data.forbiddenRules.includes(wholeBookText));
+    assert.ok(!wholeBook.data.forbiddenRules.some((r) => r.includes(stage1Text)));
+    assert.equal(wholeBook.data.stageScopedRedLines?.length, 3);
+
+    const collectedWhole = collectCreativeIntentForbiddenRules(wholeBook.data);
+    assert.ok(collectedWhole.includes(wholeBookText));
+    assert.ok(collectedWhole.includes(`[stage:stage_1] ${stage1Text}`));
+    assert.ok(collectedWhole.includes(`[stage:stage_2] ${stage2Text}`));
+    assert.ok(collectedWhole.includes(`[stage:stage_3] ${stage3Text}`));
+
+    const avoidDirective = buildUnifiedAvoidanceDirective(wholeBook.data);
+    assert.ok(avoidDirective.includes(`[stage:stage_1] ${stage1Text}`));
+    assert.ok(avoidDirective.includes(`[stage:stage_2] ${stage2Text}`));
+    assert.ok(avoidDirective.includes(`[stage:stage_3] ${stage3Text}`));
+
+    // 2. BookUnderstanding surfaces labeled stage red lines and structured stageScopedRedLines
+    const understanding = await readConfirmedBookUnderstanding(novelId);
+    assert.ok(understanding.absoluteForbiddenRedLines.includes(wholeBookText));
+    assert.ok(understanding.absoluteForbiddenRedLines.includes(`[stage:stage_1] ${stage1Text}`));
+    assert.ok(understanding.absoluteForbiddenRedLines.includes(`[stage:stage_2] ${stage2Text}`));
+    assert.ok(understanding.absoluteForbiddenRedLines.includes(`[stage:stage_3] ${stage3Text}`));
+    assert.equal(understanding.stageScopedRedLines?.length, 3);
+
+    // 3. BookEdit snapshot keeps stage labels in bookContract.absoluteRedLines and does not copy stage entries into unifiedHardForbiddenRules
+    const snapshot = await loadBookEditSnapshot(novelId);
+    assert.ok(snapshot.bookContract.absoluteRedLines.includes(`[stage:stage_1] ${stage1Text}`));
+    assert.ok(snapshot.bookContract.absoluteRedLines.includes(`[stage:stage_2] ${stage2Text}`));
+    assert.ok(
+      !snapshot.unifiedHardForbiddenRules.some((r) => r.includes(stage1Text) || r.includes(stage2Text) || r.includes(stage3Text)),
+      "unifiedHardForbiddenRules must remain whole-book-only without duplicating stage entries",
+    );
+
+    // 4. Single-stage multi-chapter query ([1, 2, 3]) activates only stage_1 without duplicating or leaking stage_2/3
+    const singleStageRange = await novelContextReader.readCreativeIntent({ novelId, chapterOrders: [1, 2, 3] });
+    assert.equal(singleStageRange.effectiveScope.asOfChapter, 3);
+    assert.ok(singleStageRange.data.forbiddenRules.includes(stage1Text));
+    assert.ok(!singleStageRange.data.forbiddenRules.some((r) => r.includes(stage2Text) || r.includes(stage3Text)));
+    assert.deepEqual(singleStageRange.data.stageScopedRedLines, [{ stageId: "stage_1", text: stage1Text }]);
+    const collectedSingleStage = collectCreativeIntentForbiddenRules(singleStageRange.data);
+    assert.equal(
+      collectedSingleStage.filter((r) => r.includes(stage1Text)).length,
+      1,
+      "collectCreativeIntentForbiddenRules must not duplicate already-active stage_1 red line",
+    );
+    assert.ok(!collectedSingleStage.some((r) => r.includes(stage2Text) || r.includes(stage3Text)));
+
+    // 5. Cross-stage range query ([8, 9, 10, 11, 12]) labels stage_1 & stage_2 and excludes stage_3
+    const crossStage = await novelContextReader.readCreativeIntent({ novelId, chapterOrders: [8, 9, 10, 11, 12] });
+    assert.equal(crossStage.effectiveScope.asOfChapter, 12);
+    assert.ok(crossStage.data.forbiddenRules.includes(`[stage:stage_1] ${stage1Text}`));
+    assert.ok(crossStage.data.forbiddenRules.includes(`[stage:stage_2] ${stage2Text}`));
+    assert.ok(!crossStage.data.forbiddenRules.some((r) => r.includes(stage3Text)));
+    assert.deepEqual(crossStage.data.stageScopedRedLines, [
+      { stageId: "stage_1", text: stage1Text },
+      { stageId: "stage_2", text: stage2Text },
+    ]);
+
+    // 6. storyStateReader author perspective scopes CreativeIntent by effectiveMaxChapterOrder
+    const authorAt3 = await readScopedStoryState({
+      novelId,
+      asOfChapter: 3,
+      boundary: "after",
+      perspective: "author",
+    });
+    assert.ok(authorAt3.authorIntent.forbiddenRules.includes(stage1Text));
+    assert.ok(!authorAt3.authorIntent.forbiddenRules.some((r) => r.includes(stage2Text) || r.includes(stage3Text)));
+
+    const authorAt15 = await readScopedStoryState({
+      novelId,
+      asOfChapter: 15,
+      boundary: "after",
+      perspective: "author",
+    });
+    assert.ok(authorAt15.authorIntent.forbiddenRules.includes(stage2Text));
+    assert.ok(!authorAt15.authorIntent.forbiddenRules.some((r) => r.includes(stage1Text) || r.includes(stage3Text)));
+
+    // 7. Missing-roadmap fallback keeps forbiddenRules unflattened and preserves labeled stageScopedRedLines
+    await prisma.storyMacroPlan.update({
+      where: { novelId },
+      data: { constraintEngineJson: JSON.stringify({ constraints: [] }) },
+    });
+    const noRoadmap = await novelContextReader.readCreativeIntent({ novelId, chapterOrder: 3 });
+    assert.ok(!noRoadmap.data.forbiddenRules.some((r) => r.includes(stage1Text)));
+    assert.equal(noRoadmap.data.stageScopedRedLines?.length, 3);
+    const collectedFallback = collectCreativeIntentForbiddenRules(noRoadmap.data);
+    assert.ok(collectedFallback.includes(`[stage:stage_1] ${stage1Text}`));
+    assert.ok(collectedFallback.includes(`[stage:stage_2] ${stage2Text}`));
+    assert.ok(collectedFallback.includes(`[stage:stage_3] ${stage3Text}`));
+  } finally {
+    await cleanupNovel(novelId);
   }
 });

@@ -8,7 +8,6 @@ import type {
 } from "@ai-novel/shared/types/novel/contextReader";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import {
-  filterRedLinesForStage,
   parseScopedRedLines,
   resolveRoadmapStageIdForChapter,
 } from "@ai-novel/shared/types/bookContractRedLines";
@@ -58,9 +57,31 @@ function computeVersionHash(payload: unknown): string {
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);
 }
 
+export function formatStageScopedRedLine(entry: { stageId: string; text: string }): string {
+  return `[stage:${entry.stageId.trim()}] ${entry.text.trim()}`;
+}
+
+function normalizeRequestedChapterOrders(query: CreativeIntentQuery): number[] {
+  const candidates: unknown[] = [
+    query.chapterOrder,
+    ...(Array.isArray(query.chapterOrders) ? query.chapterOrders : []),
+  ];
+  const unique = new Set<number>();
+  for (const value of candidates) {
+    if (typeof value === "number" && Number.isFinite(value) && Number.isInteger(value) && value >= 1) {
+      unique.add(value);
+    }
+  }
+  return Array.from(unique).sort((a, b) => a - b);
+}
+
 export async function readCreativeIntent(
   query: CreativeIntentQuery,
 ): Promise<NovelContextReadResult<CreativeIntentSnapshot>> {
+  const requestedChapterOrders = normalizeRequestedChapterOrders(query);
+  const effectiveAsOfChapter = typeof query.chapterOrder === "number"
+    ? query.chapterOrder
+    : (requestedChapterOrders.length > 0 ? requestedChapterOrders[requestedChapterOrders.length - 1] : null);
   const [novel, contract, macroPlan, steeringDirectives, volumes] = await Promise.all([
     prisma.novel.findUnique({
       where: { id: query.novelId },
@@ -122,7 +143,7 @@ export async function readCreativeIntent(
       novelId: query.novelId,
       domain: "creative_intent",
       version: "missing",
-      effectiveScope: { asOfChapter: query.chapterOrder ?? null, volumeOrder: query.volumeOrder ?? null, perspective: "author" },
+      effectiveScope: { asOfChapter: effectiveAsOfChapter, volumeOrder: query.volumeOrder ?? null, perspective: "author" },
       completeness: "missing",
       missingReasons: ["小说记录不存在"],
       sources: [],
@@ -221,23 +242,28 @@ export async function readCreativeIntent(
   const wholeBookContractRedLines = scopedContractRedLines
     .filter((entry) => entry.scope === "whole_book")
     .map((entry) => entry.text);
-  const stageScopedRedLines = scopedContractRedLines
+  const allStageScopedRedLines = scopedContractRedLines
     .filter((entry): entry is { text: string; scope: { stageId: string } } => entry.scope !== "whole_book")
     .map((entry) => ({ stageId: entry.scope.stageId, text: entry.text }));
 
-  const matchedChapterStageId = typeof query.chapterOrder === "number"
-    ? resolveRoadmapStageIdForChapter(
-      extractBookRoadmapFromConstraintEngineJson(macroPlan?.constraintEngineJson)?.stages,
-      query.chapterOrder,
-      novel.estimatedChapterCount,
-    )
-    : null;
-  const activeStageRedLines = matchedChapterStageId
-    ? filterRedLinesForStage(
-      scopedContractRedLines.filter((entry) => entry.scope !== "whole_book"),
-      matchedChapterStageId,
-    ).map((entry) => entry.text)
-    : [];
+  const roadmapStages = extractBookRoadmapFromConstraintEngineJson(macroPlan?.constraintEngineJson)?.stages;
+  let stageScopedRedLines = allStageScopedRedLines;
+  let activeStageRedLines: string[] = [];
+
+  if (requestedChapterOrders.length > 0) {
+    const matchedStageIds = Array.from(new Set(
+      requestedChapterOrders
+        .map((order) => resolveRoadmapStageIdForChapter(roadmapStages, order, novel.estimatedChapterCount))
+        .filter((stageId): stageId is string => Boolean(stageId)),
+    ));
+    if (matchedStageIds.length > 0) {
+      const matchedStageSet = new Set(matchedStageIds);
+      stageScopedRedLines = allStageScopedRedLines.filter((entry) => matchedStageSet.has(entry.stageId));
+      activeStageRedLines = matchedStageIds.length === 1
+        ? stageScopedRedLines.map((entry) => entry.text)
+        : stageScopedRedLines.map((entry) => formatStageScopedRedLine(entry));
+    }
+  }
 
   const structuredGoalAvoid = splitDirectiveTexts(lockedGoalItemsByKey.get("avoid"));
   const wholeBookForbiddenRules = dedupeStrings([
@@ -366,7 +392,7 @@ export async function readCreativeIntent(
     allowQuietScenes: true,
   };
 
-  const completeness = !sellingPoint && !readingPromise && !endingDirection && forbiddenRules.length === 0
+  const completeness = !sellingPoint && !readingPromise && !endingDirection && forbiddenRules.length === 0 && stageScopedRedLines.length === 0
     ? "partial"
     : missingReasons.length > 0
       ? "partial"
@@ -377,7 +403,7 @@ export async function readCreativeIntent(
     domain: "creative_intent",
     version: computeVersionHash({ sources, data }),
     effectiveScope: {
-      asOfChapter: query.chapterOrder ?? null,
+      asOfChapter: effectiveAsOfChapter,
       volumeOrder: query.volumeOrder ?? null,
       perspective: "author",
     },
