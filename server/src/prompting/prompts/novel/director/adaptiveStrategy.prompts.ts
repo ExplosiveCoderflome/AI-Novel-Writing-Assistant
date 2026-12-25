@@ -47,6 +47,7 @@ export const adaptiveWindowStrategyPrompt: PromptAsset<
         "1. 识别接下来章节窗口中的关键剧情节点（milestone_climax / turning_point）与普通日常/过渡章节（routine）。",
         "2. 把更多上下文回读与深度一致性审校预算分配给关键节点，普通章节采用轻量策略（lightweight）并允许安静留白章节（allowQuietChapter=true）。",
         "3. 你只提出可解释的策略建议；授权范围、费用上限、手改锁定保护与模型选择权由程序守卫最终裁定，禁止越权。",
+        "4. recommendedModelCalls 表示单章核心写作/验收/修复/复核阶段（draft/accept/repair/verify）的模型调用上限，至少 2 次（轻量章节建议 2–3 次，标准/深度章节建议 4–6 次）。",
       ].join("\n")),
       new HumanMessage([
         `窗口范围：第 ${safeInput.fromChapterOrder ?? 1}～${safeInput.toChapterOrder ?? 1} 章｜总授权预算上限：${safeInput.authorizedTotalBudgetTokens ?? 60_000} tokens`,

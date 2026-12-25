@@ -130,15 +130,21 @@ export function buildNovelUpdatePayload(basicForm: NovelBasicFormState) {
 export { formatCommercialTagsInput };
 
 export function matchesAppliedResourceRecommendation(
-  basicForm: Pick<NovelBasicFormState, "genreId" | "primaryStoryModeId" | "secondaryStoryModeId">,
+  basicForm: Pick<NovelBasicFormState, "genreId" | "primaryStoryModeId" | "secondaryStoryModeId" | "powerSystemPreference">,
   recommendation: NovelCreateResourceRecommendation | null | undefined,
 ): boolean {
   if (!recommendation) return false;
-  return (
-    basicForm.genreId === recommendation.genre.id
-    && basicForm.primaryStoryModeId === recommendation.primaryStoryMode.id
-    && basicForm.secondaryStoryModeId === (recommendation.secondaryStoryMode?.id ?? "")
-  );
+  if (
+    basicForm.genreId !== recommendation.genre.id
+    || basicForm.primaryStoryModeId !== recommendation.primaryStoryMode.id
+    || basicForm.secondaryStoryModeId !== (recommendation.secondaryStoryMode?.id ?? "")
+  ) {
+    return false;
+  }
+  if (recommendation.powerSystem?.mode) {
+    return basicForm.powerSystemPreference === recommendation.powerSystem.mode;
+  }
+  return true;
 }
 
 /** Build the manual creation request while keeping model selection out of the saved form. */
@@ -149,10 +155,9 @@ export function buildManualNovelCreatePayload(
   resourceRecommendation?: NovelCreateResourceRecommendation | null,
 ) {
   const basePayload = buildNovelCreatePayload(basicForm);
-  const effectivePowerSystemPreference = resourceRecommendation?.powerSystem?.mode
-    ?? (basicForm.powerSystemPreference !== "ai_recommend"
-      ? basicForm.powerSystemPreference
-      : basePayload.powerSystemPreference);
+  const effectivePowerSystemPreference = basicForm.powerSystemPreference !== "ai_recommend"
+    ? basicForm.powerSystemPreference
+    : (resourceRecommendation?.powerSystem?.mode ?? basePayload.powerSystemPreference);
   return {
     ...basePayload,
     powerSystemPreference: effectivePowerSystemPreference,

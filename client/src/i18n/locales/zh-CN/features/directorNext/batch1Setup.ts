@@ -37,6 +37,7 @@ export default {
     summaryPlanningFailed: "自适应窗口规划失败，已安全回退至标准执行策略并继续主链。",
     summaryEventLogFailed: "实验事件日志读写失败，已安全回退至标准执行策略并继续主链。",
     fallbackReasonStructuredOutputUnsupported: "模型路由不支持结构化输出。",
+    fallbackReasonPreflightIncompatible: "当前模型路由未通过能力预检（例如不支持所需的结构化输出或上下文要求），已回退标准方案。",
     fallbackReasonEventLogFailed: "实验事件日志不可用，未应用实验覆盖。",
     rationaleStandardFallback: "已安全回退至标准长篇单章生产策略。",
     agencyTriggerMilestone: "关键节点第 {{order}} 章：{{label}}",

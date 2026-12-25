@@ -5,7 +5,7 @@ import { ProductionBudgetExceededError, ProductionBudgetNotDispatchedError } fro
 import { currentModelRequestDescription, type PhysicalModelRequest } from "../../../../platform/llm/retries";
 
 interface PhysicalBudget {
-  reserve(unit: UnitRef, requestKey: string, tokens: number): Promise<boolean>;
+  reserve(unit: UnitRef, requestKey: string, tokens: number, options?: { countsTowardModelCallLimit?: boolean }): Promise<boolean>;
   observe(unit: UnitRef, requestKey: string, record: InvocationUsageRecord): Promise<void>;
   releaseUndispatched(unit: UnitRef, requestKey: string): Promise<void>;
 }
@@ -18,6 +18,7 @@ export async function markKernelRequestNotDispatched(): Promise<void> {
 }
 
 export async function runKernelRequestScope<T>(input: {unit: UnitRef; requestKey: string; maxRequests: number;
+  countsTowardModelCallLimit?: boolean;
   reserveTokens: number | ((request: PhysicalModelRequest | undefined) => number);
   budget: PhysicalBudget; fence(): Promise<void>}, operation: () => Promise<T>): Promise<T> {
   const accepted = new Set<string>(), observed = new Set<string>(), released = new Set<string>();
@@ -42,7 +43,12 @@ export async function runKernelRequestScope<T>(input: {unit: UnitRef; requestKey
         if (pending) throw new Error("Concurrent physical requests cannot share one production scope");
         const tokens=typeof input.reserveTokens === "function" ? input.reserveTokens(currentModelRequestDescription()) : input.reserveTokens;
         if(!Number.isSafeInteger(tokens)||tokens<1)throw new Error("Physical request requires a valid full token reservation");
-        if (!await input.budget.reserve(input.unit,requestKey,tokens)) return false;
+        if (!await input.budget.reserve(
+          input.unit,
+          requestKey,
+          tokens,
+          input.countsTowardModelCallLimit === false ? { countsTowardModelCallLimit: false } : undefined,
+        )) return false;
         accepted.add(requestKey);pending = requestKey;return true;
       },fence:input.fence},()=>runWithInvocationUsageObserver(listener,operation)));
     if (unsafe) throw unsafe;

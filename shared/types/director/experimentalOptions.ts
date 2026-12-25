@@ -45,7 +45,7 @@ export interface DirectorAdaptiveWindowSnapshot {
   remainingWindowBudgetTokens?: number;
   fallbackUsedCount: number;
   fallbackReason?: string | null;
-  fallbackReasonCode?: "structured_output_unsupported" | "event_log_failed";
+  fallbackReasonCode?: "structured_output_unsupported" | "preflight_incompatible" | "event_log_failed";
   preflightWarnings?: string[];
   decisions: DirectorAdaptiveWindowDecisionSnapshot[];
   evaluatedAt: string;

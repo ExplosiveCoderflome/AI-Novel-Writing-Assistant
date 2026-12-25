@@ -287,6 +287,7 @@ export class NovelCreateResourceRecommendationService {
       throw new AppError("AI 已返回推荐结果，但无法在当前资源库中找到对应项。", 422, { uiMessage: { key: "serviceErrors:novelRecommendationUnavailable" } });
     }
 
+    const isEn = normalizeWritingLanguage(input.writingLanguage) === "en";
     return {
       summary: parsed.summary,
       genre: {
@@ -306,7 +307,10 @@ export class NovelCreateResourceRecommendationService {
           id: secondaryStoryMode.id,
           name: secondaryStoryMode.name,
           path: secondaryStoryMode.path,
-          reason: parsed.secondaryStoryModeReason?.trim() || "用于补充主推进模式的风味与读者奖励。",
+          reason: parsed.secondaryStoryModeReason?.trim()
+            || (isEn
+              ? "Used to complement the primary story mode's flavor and reader rewards."
+              : "用于补充主推进模式的风味与读者奖励。"),
         }
         : null,
       powerSystem: {
@@ -314,7 +318,7 @@ export class NovelCreateResourceRecommendationService {
           ? input.powerSystemPreference
           : parsed.powerSystemMode,
         reason: input.powerSystemPreference && input.powerSystemPreference !== "ai_recommend"
-          ? "沿用你确认的战力体系设置。"
+          ? (isEn ? "Retained your selected power system setting." : "沿用你确认的战力体系设置。")
           : parsed.powerSystemReason,
         source: input.powerSystemPreference && input.powerSystemPreference !== "ai_recommend"
           ? "user_selected"
@@ -431,6 +435,7 @@ export class NovelCreateResourceRecommendationService {
     const storyModeBlock = buildStoryModePromptBlock({
       primary,
       secondary: secondary ?? null,
+      writingLanguage: input.writingLanguage,
     });
     return {
       aiRecommended: Boolean(aiRecommendation),

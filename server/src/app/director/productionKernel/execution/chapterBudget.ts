@@ -61,22 +61,40 @@ export function createKernelChapterBudget(db: PrismaClient, context: StepContext
   return {
     read: (unit: UnitRef) => read(db,unit),
     /** Stage output precheck only; the complete physical request owns the actual charged reservation. */
-    async preflight(value: UnitRef, requestKey: string, tokens: number): Promise<boolean> {
+    async preflight(
+      value: UnitRef,
+      requestKey: string,
+      tokens: number,
+      options?: { countsTowardModelCallLimit?: boolean },
+    ): Promise<boolean> {
       const unit=unitIdentity(value);
       if(!requestKey||!Number.isSafeInteger(tokens)||tokens<1)throw new Error("Invalid kernel preflight allowance");
+      const requiresNewCallSlot = options?.countsTowardModelCallLimit !== false;
       return db.$transaction(async tx=>{
         await assertOwnership(tx,{unit});
-        return await canAfford(tx,unit,tokens,{requiresNewCallSlot:true}) ? true : block(tx,unit,requestKey,tokens);
+        return await canAfford(tx,unit,tokens,{requiresNewCallSlot}) ? true : block(tx,unit,requestKey,tokens);
       });
     },
-    async reserve(value: UnitRef, requestKey: string, tokens: number): Promise<boolean> {
+    async reserve(
+      value: UnitRef,
+      requestKey: string,
+      tokens: number,
+      options?: { countsTowardModelCallLimit?: boolean },
+    ): Promise<boolean> {
       const unit = unitIdentity(value);
       if (!requestKey || !Number.isSafeInteger(tokens) || tokens < 1) throw new Error("Invalid kernel reservation");
+      const countsTowardModelCallLimit = options?.countsTowardModelCallLimit !== false;
       return db.$transaction(async tx => {
         await assertOwnership(tx,{unit});
         const identity = key(unit,RESERVATION,requestKey);
         const existing = await tx.chapterArtifactSyncCheckpoint.findUnique({where:{novelId_chapterId_contentHash_artifactType_syncMode:identity},select:{metadataJson:true,status:true}});
-        const metadata: Reserved = {version:1,runId,requestKey,tokens};
+        const metadata: Reserved = {
+          version: 1,
+          runId,
+          requestKey,
+          tokens,
+          ...(countsTowardModelCallLimit ? {} : { countsTowardModelCallLimit: false }),
+        };
         if (existing) {
           // Identity is the request itself (run + requestKey). The token amount is an
           // estimate, not identity: the stage layer and each physical attempt of the
@@ -85,7 +103,11 @@ export function createKernelChapterBudget(db: PrismaClient, context: StepContext
           // estimate instead of bricking the request on any drift.
           const saved = JSON.parse(existing.metadataJson ?? "null") as Reserved | null;
           if (!saved || saved.version !== 1 || saved.runId !== runId || saved.requestKey !== requestKey
-            || !Number.isSafeInteger(saved.tokens) || saved.tokens < 1) throw new Error("Kernel reservation identity changed");
+            || !Number.isSafeInteger(saved.tokens) || saved.tokens < 1
+            || (saved.countsTowardModelCallLimit !== undefined && typeof saved.countsTowardModelCallLimit !== "boolean")
+            || (saved.countsTowardModelCallLimit !== false) !== countsTowardModelCallLimit) {
+            throw new Error("Kernel reservation identity changed");
+          }
           if (existing.status === "succeeded") {
             if (tokens <= saved.tokens) return true;
             if (!await canAfford(tx,unit,tokens - saved.tokens,{requiresNewCallSlot:false})) return block(tx,unit,requestKey,tokens);
@@ -94,12 +116,12 @@ export function createKernelChapterBudget(db: PrismaClient, context: StepContext
             return true;
           }
           if (existing.status !== "not_dispatched") throw new Error("Invalid kernel reservation status");
-          if (!await canAfford(tx,unit,tokens,{requiresNewCallSlot:true})) return block(tx,unit,requestKey,tokens);
+          if (!await canAfford(tx,unit,tokens,{requiresNewCallSlot:countsTowardModelCallLimit})) return block(tx,unit,requestKey,tokens);
           const resumed = await tx.chapterArtifactSyncCheckpoint.updateMany({where:{...identity,status:"not_dispatched"},data:{status:"succeeded",metadataJson:JSON.stringify(metadata)}});
           if (resumed.count !== 1) throw new Error("Kernel reservation changed while resuming");
           return true;
         }
-        if (!await canAfford(tx,unit,tokens,{requiresNewCallSlot:true})) return block(tx,unit,requestKey,tokens);
+        if (!await canAfford(tx,unit,tokens,{requiresNewCallSlot:countsTowardModelCallLimit})) return block(tx,unit,requestKey,tokens);
         await tx.chapterArtifactSyncCheckpoint.create({data:{...identity,status:"succeeded",sourceType:"production_kernel",sourceStage:"budget",metadataJson:JSON.stringify(metadata)}});
         return true;
       });

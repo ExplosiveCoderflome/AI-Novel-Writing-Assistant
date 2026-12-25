@@ -5,6 +5,8 @@ import type {
   ChapterExecutionPlanValidationResult,
 } from "@ai-novel/shared/types/novel/executionPlan";
 
+const MIN_CHAPTER_STAGE_MODEL_CALLS = 2;
+
 export const STANDARD_CHAPTER_EXECUTION_PLAN: ChapterExecutionPlan = {
   strategyName: "standard",
   planningDepth: "standard",
@@ -166,6 +168,11 @@ export function validateAndNormalizeChapterExecutionPlan(
   if (basePlan.budget.maxModelCalls > callCap) {
     clampedFields.push(`budget.maxModelCalls: ${basePlan.budget.maxModelCalls} -> ${callCap}`);
     basePlan.budget.maxModelCalls = callCap;
+  }
+  const minStageCalls = Math.min(MIN_CHAPTER_STAGE_MODEL_CALLS, callCap);
+  if (basePlan.budget.maxModelCalls < minStageCalls) {
+    clampedFields.push(`budget.maxModelCalls: ${basePlan.budget.maxModelCalls} -> ${minStageCalls} (保障核心写作与验收阶段)`);
+    basePlan.budget.maxModelCalls = minStageCalls;
   }
 
   if (basePlan.repairPolicy.maxAttempts > 3) {

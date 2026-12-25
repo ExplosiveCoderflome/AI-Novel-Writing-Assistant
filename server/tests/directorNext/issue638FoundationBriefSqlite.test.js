@@ -420,3 +420,86 @@ test("#638 English novels generate English foundation brief labels with no Chine
     await cleanupFixtures({ taskIds: [taskId], novelIds: [novelId] });
   }
 });
+
+test("#638 resolveRequired server assembly path for English novels emits zero Chinese characters", async () => {
+  const genreId = "genre_en_test_638_mystery";
+  const primaryId = "story_mode_en_test_638_investigation";
+  const secondaryId = "story_mode_en_test_638_slow_burn";
+  await cleanupFixtures({ genreIds: [genreId], modeIds: [primaryId, secondaryId] });
+  await prisma.novelGenre.create({
+    data: {
+      id: genreId,
+      name: "Forensic Mystery",
+      description: "Grounded clues and deduction.",
+      template: "Anchor reveals in observable evidence.",
+    },
+  });
+  await prisma.novelStoryMode.createMany({
+    data: [
+      {
+        id: primaryId,
+        name: "Case Investigation",
+        description: "Drive chapters through testable clues.",
+        template: "End each beat with a sharper question.",
+        profileJson: JSON.stringify({
+          coreDrive: "Uncover verifiable truth through deduction.",
+          readerReward: "Fair clue payoffs every few chapters.",
+          progressionUnits: ["new lead", "contradiction", "deduction"],
+          allowedConflictForms: ["witness evasion", "time pressure"],
+          forbiddenConflictForms: ["deus ex machina confessions"],
+          conflictCeiling: "medium",
+          resolutionStyle: "Logic and evidence confrontation.",
+          chapterUnit: "One lead tested per chapter.",
+          volumeReward: "Close one major case arc.",
+          mandatorySignals: ["physical evidence", "alibi check"],
+          antiSignals: ["unearned intuition leaps"],
+        }),
+      },
+      {
+        id: secondaryId,
+        name: "Quiet Camaraderie",
+        description: "Warm partner moments between leads.",
+        profileJson: "{}", // Intentionally empty to verify EN default profile fallback too
+      },
+    ],
+  });
+
+  try {
+    const resolved = await novelCreateResourceRecommendationService.resolveRequired({
+      writingLanguage: "en",
+      genreId,
+      primaryStoryModeId: primaryId,
+      secondaryStoryModeId: secondaryId,
+      powerSystemPreference: "none",
+      title: "Glass Ledger",
+    });
+    assert.match(resolved.promptBlock, /Story mode constraints:/);
+    assert.match(resolved.promptBlock, /Primary story mode: Case Investigation/);
+    assert.match(resolved.promptBlock, /Core drive: Uncover verifiable truth through deduction\./);
+    assert.match(resolved.promptBlock, /Secondary story mode: Quiet Camaraderie/);
+    assert.match(resolved.promptBlock, /Core drive: Sustain serial engagement/);
+    assert.equal(
+      /[\u4e00-\u9fff]/.test(resolved.promptBlock),
+      false,
+      `expected zero Chinese chars in EN promptBlock, got:\n${resolved.promptBlock}`,
+    );
+
+    const brief = buildFoundationBrief({
+      recommendation: resolved.recommendation,
+      promptBlock: resolved.promptBlock,
+      writingLanguage: "en",
+      maxLength: 3000,
+    });
+    assert.ok(brief);
+    assert.match(brief, /Story mode constraints:/);
+    assert.match(brief, /Primary story mode: Case Investigation/);
+    assert.match(brief, /Core drive:/);
+    assert.equal(
+      /[\u4e00-\u9fff]/.test(brief),
+      false,
+      `expected zero Chinese chars in EN foundationBrief, got:\n${brief}`,
+    );
+  } finally {
+    await cleanupFixtures({ genreIds: [genreId], modeIds: [primaryId, secondaryId] });
+  }
+});

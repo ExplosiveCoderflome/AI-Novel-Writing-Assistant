@@ -9,7 +9,7 @@ import { readKernelUsageAccounting, type KernelUsageAccounting } from "./budgetU
 
 export const RESERVATION = "production_kernel_budget:v1", USAGE = "production_kernel_usage:v1", BLOCKED = "production_kernel_budget_block:v1";
 export const AUTOMATIC_TOP_UP = "production_kernel_budget_top_up:v1";
-export interface Reserved {version: 1; runId: string; requestKey: string; tokens: number}
+export interface Reserved {version: 1; runId: string; requestKey: string; tokens: number; countsTowardModelCallLimit?: boolean}
 export interface Observed {version: 1; runId: string; requestKey: string; invocationId: string; tokens: number | null; accounting?: KernelUsageAccounting}
 export type KernelBudgetReader = Pick<Prisma.TransactionClient,"chapter" | "chapterArtifactSyncCheckpoint" | "directorNextEvent" | "productionUnitRun">;
 export const kernelBudgetMode = (runId: string) => hashProductionContent(`kernel-budget:${runId}`);
@@ -24,6 +24,7 @@ interface ChapterUsageSummary {
   unclassifiedTokens: number;
   reservedTokens: number;
   activeReservations: number;
+  countedModelCalls: number;
 }
 
 function summarizeChapterUsageRows(
@@ -35,8 +36,14 @@ function summarizeChapterUsageRows(
     const item = JSON.parse(row.metadataJson ?? "null") as Reserved | Observed;
     if (!item || item.version !== 1 || item.runId !== runId || !item.requestKey) throw new Error("Corrupt kernel budget receipt");
     if (row.artifactType === RESERVATION) {
-      if (item.requestKey !== row.contentHash || !Number.isSafeInteger(item.tokens) || item.tokens! < 1) throw new Error("Corrupt kernel reservation");
-      reserved.push(item as Reserved);
+      const reservation = item as Reserved;
+      if (reservation.requestKey !== row.contentHash
+        || !Number.isSafeInteger(reservation.tokens)
+        || reservation.tokens < 1
+        || (reservation.countsTowardModelCallLimit !== undefined && typeof reservation.countsTowardModelCallLimit !== "boolean")) {
+        throw new Error("Corrupt kernel reservation");
+      }
+      reserved.push(reservation);
     } else if (row.artifactType === USAGE) {
       const usage = item as Observed;
       if (!usage.invocationId || hashProductionContent(usage.invocationId) !== row.contentHash
@@ -71,6 +78,7 @@ function summarizeChapterUsageRows(
     unclassifiedTokens,
     reservedTokens,
     activeReservations: reserved.length,
+    countedModelCalls: reserved.filter((row) => row.countsTowardModelCallLimit !== false).length,
   };
 }
 
@@ -212,7 +220,7 @@ export async function readKernelChapterBudget(db: KernelBudgetReader, contract: 
     cacheHitTokens: summary.cacheHitTokens,
     unclassifiedTokens: summary.unclassifiedTokens,
     reservedTokens: summary.reservedTokens,
-    usedModelCalls: summary.activeReservations,
+    usedModelCalls: summary.countedModelCalls,
     ...(adaptive?.modelCallLimit !== undefined ? { modelCallLimit: adaptive.modelCallLimit } : {}),
     ...(adaptive ? { windowRemainingTokens: Math.max(0, adaptive.windowAuthorized - adaptive.otherChaptersUsed - summary.used) } : {}),
   };

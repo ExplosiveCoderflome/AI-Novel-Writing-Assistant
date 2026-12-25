@@ -34,6 +34,8 @@ export interface NativeKernelRuntimeOptions {
   postGenerationStyleReview?: PostGenerationStyleReviewPort;
 }
 
+const CORE_MODEL_CALL_STAGES = new Set(["draft", "accept", "repair", "verify"]);
+
 /** Captures one batch contract and worker lease. Construction performs no model request. */
 export async function createNativeKernelRuntime(db: PrismaClient, context: StepContext,
   options: NativeKernelRuntimeOptions = {}): Promise<KernelBatchRuntime> {
@@ -128,7 +130,9 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
     ports(unit): UnitPorts {
       unit = { ...unit };
       return { store, fence, budget: { reserve: async input => ({ reservationKey: input.requestKey,
-        accepted: await budget.preflight(unit, input.requestKey, input.outputTokens) }) },
+        accepted: await budget.preflight(unit, input.requestKey, input.outputTokens, {
+          countsTowardModelCallLimit: CORE_MODEL_CALL_STAGES.has(input.stage),
+        }) }) },
         stages: withKernelTaskOutputStages(createNativeKernelStages({ db, context, ownership, preflight, budget, fence, readBaseline, unit,
           ...(options.postGenerationStyleReview ? { postGenerationStyleReview: options.postGenerationStyleReview } : {}),
           ...(extraDistantProseQueriesByOrder ? { extraDistantProseQueriesByOrder } : {}),

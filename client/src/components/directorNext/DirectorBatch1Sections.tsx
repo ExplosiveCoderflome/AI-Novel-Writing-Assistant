@@ -102,9 +102,11 @@ function AdaptiveWindowTelemetryBlock({ snapshot }: { snapshot: DirectorAdaptive
         : snapshot.windowSummary;
   const fallbackReasonText = snapshot.fallbackReasonCode === "structured_output_unsupported"
     ? t("experimental.fallbackReasonStructuredOutputUnsupported")
-    : snapshot.fallbackReasonCode === "event_log_failed"
-      ? t("experimental.fallbackReasonEventLogFailed")
-      : snapshot.fallbackReason;
+    : snapshot.fallbackReasonCode === "preflight_incompatible"
+      ? t("experimental.fallbackReasonPreflightIncompatible")
+      : snapshot.fallbackReasonCode === "event_log_failed"
+        ? t("experimental.fallbackReasonEventLogFailed")
+        : snapshot.fallbackReason;
   const statusLabel = snapshot.status === "applied"
     ? t("experimental.statusApplied")
     : snapshot.status === "preflight_degraded"

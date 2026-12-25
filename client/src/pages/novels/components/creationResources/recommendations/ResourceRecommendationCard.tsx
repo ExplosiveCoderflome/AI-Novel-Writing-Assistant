@@ -39,6 +39,7 @@ function buildRecommendationSignature(basicForm: NovelBasicFormState, contextHin
     pacePreference: basicForm.pacePreference,
     emotionIntensity: basicForm.emotionIntensity,
     aiFreedom: basicForm.aiFreedom,
+    powerSystemPreference: basicForm.powerSystemPreference,
     genreId: basicForm.genreId,
     primaryStoryModeId: basicForm.primaryStoryModeId,
     secondaryStoryModeId: basicForm.secondaryStoryModeId,

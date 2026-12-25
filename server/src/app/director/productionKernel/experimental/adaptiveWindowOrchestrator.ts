@@ -115,7 +115,7 @@ export async function resolveAdaptiveWindowForBatch(input: {
       totalAllocatedTokens: 0,
       fallbackUsedCount: chapterCount,
       fallbackReason: blockingReason || "模型路由不支持结构化输出。",
-      ...(!blockingReason ? { fallbackReasonCode: "structured_output_unsupported" as const } : {}),
+      fallbackReasonCode: blockingReason ? "preflight_incompatible" : "structured_output_unsupported",
       preflightWarnings: preflight.warnings,
       decisions: [],
       evaluatedAt,

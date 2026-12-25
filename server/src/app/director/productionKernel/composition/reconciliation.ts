@@ -37,7 +37,8 @@ export function nativeReconcile(deps: NativeStageDependencies) {
     return { ...port, async invoke(ctx, prepared, key) {
       const native = request(prepared.input, ctx.run), ready = await preflight.prepare(native);
       return ready.execute(() => runKernelRequestScope({ unit: ctx.run.progress.unit, requestKey: key,
-        maxRequests: Math.min(32, deps.maxModelCallsByOrder?.get(ctx.run.progress.unit.order) ?? 32),
+        maxRequests: 32,
+        countsTowardModelCallLimit: false,
         reserveTokens: ready.reserveTokens, budget: deps.budget, fence: () => deps.fence(ctx.run) }, () => port.invoke(ctx, prepared, key)));
     } };
   }
@@ -71,5 +72,5 @@ export function nativeReconcile(deps: NativeStageDependencies) {
     fullReconcileConsumer: createFullPayoffConsumer({ checkpoints }),
     consumers: createArtifactConsumers({ checkpoints, resources: createResourceVersionRecorder({ canonical: canonicalStateService, versions: stateVersionLog }) }),
     prepareCandidates: nativeCandidates(deps), fence: ctx => deps.fence(ctx.run),
-    reserve: (ctx, key, tokens) => deps.budget.preflight(ctx.run.progress.unit, key, tokens) } });
+    reserve: (ctx, key, tokens) => deps.budget.preflight(ctx.run.progress.unit, key, tokens, { countsTowardModelCallLimit: false }) } });
 }

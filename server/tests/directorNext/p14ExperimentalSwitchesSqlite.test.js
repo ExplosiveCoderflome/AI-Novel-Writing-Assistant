@@ -331,7 +331,7 @@ test("P1-4 D4 ON enforces F5 guards, preserves outputBudgets (no 3200 cap), proj
     assert.equal(recallCount, 0);
     assert.equal(reused.snapshot.windowSummary, resolved.snapshot.windowSummary);
 
-    // Preflight incompatibility degrades cleanly without throwing
+    // Preflight incompatibility degrades cleanly without throwing, always emitting a translatable code
     const degradedLog = makeEventLogMemory();
     const degraded = await resolveAdaptiveWindowForBatch({
       db: prisma,
@@ -347,6 +347,7 @@ test("P1-4 D4 ON enforces F5 guards, preserves outputBudgets (no 3200 cap), proj
       }),
     });
     assert.equal(degraded.snapshot.status, "preflight_degraded");
+    assert.equal(degraded.snapshot.fallbackReasonCode, "preflight_incompatible");
     assert.match(degraded.snapshot.fallbackReason, /不支持结构化输出/);
 
     // Runtime exception falls back safely without interrupting main chain
@@ -1012,4 +1013,170 @@ test("P1-4 event log read/write failures degrade safely without aborting D4 or D
   } finally {
     await cleanupNovel(novelId);
   }
+});
+
+test("P1-4 D4 model call cap counts only core stage reservations, keeps full token accounting, and clamps min calls to 2", async () => {
+  const { validateAndNormalizeChapterExecutionPlan } = require("../../dist/services/novel/runtime/executionPlanGuard.js");
+  const guardedMin = validateAndNormalizeChapterExecutionPlan({
+    strategyName: "lightweight",
+    planningDepth: "lightweight",
+    contextRequirements: [],
+    reviewScope: "light",
+    repairPolicy: { enabled: false, maxAttempts: 0, allowFullRewrite: false },
+    budget: { maxTotalChapterTokens: 20_000, maxModelCalls: 1 },
+    rationale: "too low call cap",
+  }, {
+    novelId: "n-min",
+    chapterId: "c-min",
+    chapterOrder: 1,
+    directorVersion: "v2",
+    expectedDirectorVersion: "v2",
+    directorEpoch: 0,
+    expectedDirectorEpoch: 0,
+    isManualLocked: false,
+    hasHumanEdits: false,
+    authorizedTokenCap: 50_000,
+    authorizedModelCallCap: 6,
+    allowModelSwitch: false,
+  });
+  assert.equal(guardedMin.approved, true);
+  assert.equal(guardedMin.effectivePlan.budget.maxModelCalls, 2);
+  assert.ok(guardedMin.clampedFields.some((item) => item.includes("budget.maxModelCalls: 1 -> 2")));
+
+  const novelId = "p14-noncore-budget";
+  const runId = `run-${novelId}`;
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "非核心阶段计数隔离测试", directorVersion: "v2", directorEpoch: 1 } });
+  await prisma.chapter.create({ data: { id: `${novelId}-c1`, novelId, order: 1, title: "第一章", authorProvenance: "ai_generated" } });
+  const context = makeStepContext(novelId, { adaptiveWindowStrategy: true }, { from: 1, to: 1 });
+  context.contract.stepIdsInScope = ["chapter_batch"];
+  context.execution = { leaseOwner: "worker:p14-noncore" };
+  await prisma.directorNextRun.create({
+    data: { id: runId, novelId, driver: "auto", planVersion: context.contract.planVersion, contractJson: JSON.stringify(context.contract) },
+  });
+  await prisma.directorNextRunControl.create({
+    data: { runId, novelId, version: 1, status: "running", cursorStepId: "chapter_batch", leaseOwner: "worker:p14-noncore", leaseExpiresAt: new Date(Date.now() + 60_000) },
+  });
+  await prisma.directorNextEvent.create({
+    data: {
+      id: `${runId}:1`,
+      runId,
+      seq: 1,
+      type: "experimental_adaptive_window",
+      payloadJson: JSON.stringify({
+        status: "applied",
+        fromChapterOrder: 1,
+        toChapterOrder: 1,
+        windowSummary: "cap 2",
+        keyMilestones: [],
+        totalAuthorizedBudgetTokens: 50_000,
+        totalAllocatedTokens: 50_000,
+        fallbackUsedCount: 0,
+        decisions: [{
+          chapterOrder: 1, riskLevel: "routine", allowQuietChapter: true, planningDepth: "lightweight",
+          reviewScope: "light", distantProseQueries: [], approved: true, fallbackToStandard: false,
+          clampedFields: [], blockingErrors: [], rejectedOverrides: [], effectiveTokenCap: 50_000,
+          effectiveModelCalls: 2, replayFingerprint: "fp", rationale: "cap 2",
+        }],
+        evaluatedAt: "2026-12-26T00:00:00.000Z",
+      }),
+    },
+  });
+  try {
+    const budget = createKernelChapterBudget(prisma, context);
+    const unit = { novelId, chapterId: `${novelId}-c1`, order: 1 };
+    // Non-core reservations consume tokens but never consume modelCallLimit slots
+    for (const key of ["prepare-1", "rag-1", "reconcile-1"]) {
+      assert.equal(await budget.reserve(unit, key, 1_000, { countsTowardModelCallLimit: false }), true);
+      await budget.observe(unit, key, {
+        invocationId: `inv-${key}`, novelId, chapterId: unit.chapterId, runId,
+        status: "completed", usage: { totalTokens: 1_000 }, startedAt: new Date(0), finishedAt: new Date(1),
+      });
+    }
+    const afterNonCore = await budget.read(unit);
+    assert.equal(afterNonCore.used, 3_000);
+    assert.equal(afterNonCore.usedModelCalls, 0);
+    assert.equal(afterNonCore.modelCallLimit, 2);
+
+    // Core calls occupy slots up to limit 2; 3rd core call is rejected; non-core preflight still succeeds
+    for (const key of ["core-draft", "core-accept"]) {
+      assert.equal(await budget.reserve(unit, key, 2_000), true);
+      await budget.observe(unit, key, {
+        invocationId: `inv-${key}`, novelId, chapterId: unit.chapterId, runId,
+        status: "completed", usage: { totalTokens: 2_000 }, startedAt: new Date(0), finishedAt: new Date(1),
+      });
+    }
+    const afterCore = await budget.read(unit);
+    assert.equal(afterCore.used, 7_000);
+    assert.equal(afterCore.usedModelCalls, 2);
+    assert.equal(await budget.preflight(unit, "core-repair", 500), false);
+    assert.equal(await budget.preflight(unit, "reconcile-extract", 500, { countsTowardModelCallLimit: false }), true);
+    assert.equal(await budget.reserve(unit, "reconcile-extract", 500, { countsTowardModelCallLimit: false }), true);
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});
+
+test("P1-4 D4 real createNativeKernelRuntime chain completes within cap (incl. prepare/rag/reconcile) and pauses only when core calls exceed cap", async (t) => {
+  const path = require("node:path");
+  const { spawnSync } = require("node:child_process");
+  const { setup } = require("../production/persistence/sqliteFixture.cjs");
+
+  const runScenario = async (scenario, extraEnv = {}) => {
+    const fixture = await setup(t);
+    const databases = await fixture.db.$queryRawUnsafe("PRAGMA database_list");
+    const file = databases.find((row) => row.name === "main").file;
+    const child = spawnSync(process.execPath, [path.join(__dirname, "p14AdaptiveNativeRuntimeProcess.cjs")], {
+      encoding: "utf8",
+      timeout: 55_000,
+      maxBuffer: 2_000_000,
+      env: {
+        ...process.env,
+        DATABASE_URL: `file:${file}`,
+        NODE_ENV: "test",
+        P14_KERNEL_SCENARIO: scenario,
+        PRODUCTION_KERNEL_V2_CHAPTERS: "true",
+        PRODUCTION_KERNEL_MODEL_WINDOWS: JSON.stringify([
+          { provider: "openai", model: "fixture-model", contextWindow: 1_000_000 },
+          { provider: "openai", model: "fixture-embedding", contextWindow: 32_768 },
+        ]),
+        ...extraEnv,
+      },
+    });
+    assert.equal(child.status, 0, `${child.stdout}\n${child.stderr}`);
+    return JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1));
+  };
+
+  // 1. Within approved core call cap (effectiveModelCalls: 2) WITH real planner, writer, review, reconcile (extraction + timeline), and RAG embedding
+  const within = await runScenario("within_cap", {
+    RAG_ENABLED: "true",
+    EMBEDDING_PROVIDER: "openai",
+    EMBEDDING_MODEL: "fixture-embedding",
+    OPENAI_API_KEY: "fixture-key",
+    OPENAI_BASE_URL: "https://models.invalid/v1",
+    QDRANT_URL: "https://qdrant.invalid",
+    QDRANT_COLLECTION: "fixture-read-only",
+  });
+  assert.equal(within.outcome.status, "completed", JSON.stringify(within));
+  assert.equal(within.chapter.generationState, "approved");
+  assert.equal(within.chapter.chapterStatus, "completed");
+  assert.equal(within.blockedCount, 0);
+  assert.equal(within.outputBudgets.draft, 8192);
+  assert.ok(within.calls.length >= 5, `expected >= 5 physical model calls (planner/writer/review/extraction/timeline), got: ${JSON.stringify(within.calls)}`);
+  assert.ok(within.calls.includes("planner"), `expected planner call in ${JSON.stringify(within.calls)}`);
+  assert.ok(within.calls.includes("writer"), `expected writer call in ${JSON.stringify(within.calls)}`);
+  assert.ok(within.calls.includes("review"), `expected review call in ${JSON.stringify(within.calls)}`);
+  assert.ok(within.ragUsageCount > 0, "expected real RAG embedding usage to be recorded");
+  assert.equal(within.budgetView.modelCallLimit, 2);
+  assert.equal(within.budgetView.usedModelCalls, 2);
+  assert.ok(within.budgetView.used >= 125, `expected full token accounting across all stages, got ${within.budgetView.used}`);
+
+  // 2. Exceeding approved core call cap (repair needs 3rd core call while limit is 2) triggers budget_exhausted without dispatching repair
+  const exceeded = await runScenario("exceed_cap", { RAG_ENABLED: "false" });
+  assert.equal(exceeded.outcome.status, "budget_exhausted", JSON.stringify(exceeded));
+  assert.equal(exceeded.outcome.reason, "budget_reservation_denied");
+  assert.equal(exceeded.blockedCount, 1);
+  assert.equal(exceeded.calls.includes("repair"), false, `repair must not dispatch once core cap is reached: ${JSON.stringify(exceeded.calls)}`);
+  assert.equal(exceeded.budgetView.modelCallLimit, 2);
+  assert.equal(exceeded.budgetView.usedModelCalls, 2);
 });

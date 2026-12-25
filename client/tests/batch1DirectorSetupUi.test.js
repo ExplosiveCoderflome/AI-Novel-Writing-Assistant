@@ -279,7 +279,7 @@ import {
   patchNovelBasicForm,
 } from "./src/pages/novels/basicInfo/index.ts";
 export { buildManualNovelCreatePayload, createDefaultNovelBasicFormState, matchesAppliedResourceRecommendation, patchNovelBasicForm };
-export async function renderTelemetryEn() {
+export async function renderTelemetryEn(overrideFallbackCode, overrideFallbackReason) {
   await setLocale("en");
   const root = createRoot(document.getElementById("root"));
   const telemetry = {
@@ -293,8 +293,8 @@ export async function renderTelemetryEn() {
       totalAuthorizedBudgetTokens: 100000,
       totalAllocatedTokens: 0,
       fallbackUsedCount: 2,
-      fallbackReason: "中文旧原因",
-      fallbackReasonCode: "structured_output_unsupported",
+      fallbackReason: overrideFallbackReason ?? "中文旧原因",
+      fallbackReasonCode: overrideFallbackCode ?? "structured_output_unsupported",
       decisions: [{
         chapterOrder: 1, riskLevel: "turning_point", allowQuietChapter: false, planningDepth: "standard",
         reviewScope: "standard", distantProseQueries: [], approved: false, fallbackToStandard: true,
@@ -351,12 +351,20 @@ export async function renderTelemetryEn() {
       assert.ok(enText.includes("Lin, Shen"));
       assert.equal(/中文旧/.test(enText), false, `expected zero leaked Chinese system strings, got: ${enText}`);
 
-      // 5. Non-blocking #5: powerSystemPreference & matchesAppliedResourceRecommendation
+      const enIncompatibleText = await mod.renderTelemetryEn(
+        "preflight_incompatible",
+        "模型 deepseek/deepseek-chat 不支持原生 JSON Schema 输出",
+      );
+      assert.ok(enIncompatibleText.includes("did not pass capability preflight"));
+      assert.equal(/模型|不支持/.test(enIncompatibleText), false, `expected zero leaked Chinese blocking reason, got: ${enIncompatibleText}`);
+
+      // 5. Non-blocking #4 & #5: powerSystemPreference & matchesAppliedResourceRecommendation
       const baseForm = mod.patchNovelBasicForm(mod.createDefaultNovelBasicFormState(), {
         title: "Test Book",
         genreId: "g1",
         primaryStoryModeId: "m1",
         secondaryStoryModeId: "",
+        powerSystemPreference: "ranked",
       });
       const rec = {
         summary: "s",
@@ -369,9 +377,26 @@ export async function renderTelemetryEn() {
       };
       assert.equal(mod.matchesAppliedResourceRecommendation(baseForm, rec), true);
       assert.equal(mod.matchesAppliedResourceRecommendation({ ...baseForm, genreId: "g2" }, rec), false);
+      assert.equal(mod.matchesAppliedResourceRecommendation({ ...baseForm, powerSystemPreference: "none" }, rec), false);
+      assert.equal(mod.matchesAppliedResourceRecommendation({ ...baseForm, powerSystemPreference: "soft" }, rec), false);
+      assert.equal(mod.matchesAppliedResourceRecommendation({ ...baseForm, powerSystemPreference: "ai_recommend" }, rec), false);
+      const recWithoutPower = { ...rec, powerSystem: undefined };
+      assert.equal(mod.matchesAppliedResourceRecommendation({ ...baseForm, powerSystemPreference: "soft" }, recWithoutPower), true);
       const withRecPayload = mod.buildManualNovelCreatePayload(baseForm, "t1", { provider: "deepseek", model: "deepseek-chat" }, rec);
       assert.equal(withRecPayload.powerSystemPreference, "ranked");
-      const plainPayload = mod.buildManualNovelCreatePayload(baseForm, "t2", { provider: "deepseek", model: "deepseek-chat" }, null);
+      const userOverridePayload = mod.buildManualNovelCreatePayload(
+        { ...baseForm, powerSystemPreference: "soft" },
+        "t1-override",
+        { provider: "deepseek", model: "deepseek-chat" },
+        rec,
+      );
+      assert.equal(userOverridePayload.powerSystemPreference, "soft");
+      const plainPayload = mod.buildManualNovelCreatePayload(
+        { ...baseForm, powerSystemPreference: "ai_recommend" },
+        "t2",
+        { provider: "deepseek", model: "deepseek-chat" },
+        null,
+      );
       assert.equal(plainPayload.powerSystemPreference, "none");
     } finally {
       if (fs.existsSync(i18nOutput)) fs.unlinkSync(i18nOutput);

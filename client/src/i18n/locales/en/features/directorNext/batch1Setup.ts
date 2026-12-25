@@ -37,6 +37,7 @@ export default {
     summaryPlanningFailed: "Adaptive window planning failed; safely fell back to the standard strategy and continued the main pipeline.",
     summaryEventLogFailed: "Experimental event log access failed; safely fell back to the standard strategy and continued the main pipeline.",
     fallbackReasonStructuredOutputUnsupported: "The selected model route does not support structured output.",
+    fallbackReasonPreflightIncompatible: "The selected model route did not pass capability preflight (for example, required structured output or context checks).",
     fallbackReasonEventLogFailed: "Experimental event log is unavailable; experimental overrides were not applied.",
     rationaleStandardFallback: "Safely fell back to the standard long-chapter production strategy.",
     agencyTriggerMilestone: "Milestone chapter {{order}}: {{label}}",
