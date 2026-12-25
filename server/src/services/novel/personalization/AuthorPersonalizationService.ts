@@ -12,7 +12,7 @@ import { prisma } from "../../../db/prisma";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { authorPreferenceExtractPrompt } from "../../../prompting/prompts/novel/personalization/authorPreference.prompts";
 
-const AUTHOR_PREFERENCE_DECISION_CATEGORY = "author_preference_rule";
+export const AUTHOR_PREFERENCE_DECISION_CATEGORY = "author_preference_rule";
 const MIN_ACTIVE_SIGNALS_FOR_PROPOSAL = 2;
 
 const ACTIVE_SIGNAL_SOURCES = new Set<AuthorEditSignalSource>([
@@ -107,7 +107,7 @@ export async function proposeAuthorPreferencesFromEdits(input: {
     },
     options: {
       novelId: input.novelId,
-      provider: input.provider ?? "deepseek",
+      provider: input.provider,
       model: input.model,
       temperature: 0.2,
     },
@@ -180,11 +180,14 @@ export async function addAuthorPreferenceException(
     characterId?: string | null;
     note: string;
   },
+  options?: { novelId?: string },
 ): Promise<ConfirmedAuthorPreferenceRule | null> {
   const row = await prisma.creativeDecision.findUnique({ where: { id: ruleId } });
   if (!row || row.category !== AUTHOR_PREFERENCE_DECISION_CATEGORY) return null;
+  if (options?.novelId && row.novelId !== options.novelId) return null;
   const parsed = parseRule(row.id, row.content);
   if (!parsed) return null;
+  if (options?.novelId && parsed.novelId && parsed.novelId !== options.novelId) return null;
 
   const updated: Omit<ConfirmedAuthorPreferenceRule, "id"> = {
     ...parsed,
@@ -201,11 +204,16 @@ export async function addAuthorPreferenceException(
  * Revokes a confirmed author preference immediately so the next chapter has ZERO residual,
  * while leaving previously written chapters completely untouched.
  */
-export async function revokeAuthorPreference(ruleId: string): Promise<boolean> {
+export async function revokeAuthorPreference(
+  ruleId: string,
+  options?: { novelId?: string },
+): Promise<boolean> {
   const row = await prisma.creativeDecision.findUnique({ where: { id: ruleId } });
   if (!row || row.category !== AUTHOR_PREFERENCE_DECISION_CATEGORY) return false;
+  if (options?.novelId && row.novelId !== options.novelId) return false;
   const parsed = parseRule(row.id, row.content);
   if (!parsed) return false;
+  if (options?.novelId && parsed.novelId && parsed.novelId !== options.novelId) return false;
 
   const updated: Omit<ConfirmedAuthorPreferenceRule, "id"> = {
     ...parsed,

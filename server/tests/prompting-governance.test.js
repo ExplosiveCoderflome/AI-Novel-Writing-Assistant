@@ -259,3 +259,25 @@ test("prompt assets declaring semanticRetryPolicy must provide postValidate outs
   const offenders = findEmptySemanticRetryOffenders(listRegisteredPromptAssets());
   assert.deepEqual(offenders, []);
 });
+
+test("v1 studio product prompt assets render safely for workbench preview and declare catalog descriptions", () => {
+  const { getPromptCatalogShortDescription, getPromptCatalogDescription } = require("../dist/prompting/promptCatalog.js");
+  const v1PromptIds = [
+    "novel.reader.chapter_cold_read",
+    "novel.reader.curve_diagnosis",
+    "novel.author.preference_extract",
+    "novel.editing.second_draft_plan",
+    "novel.director.adaptive_window_strategy",
+    "novel.branching.explore_routes",
+    "novel.agency.character_turn",
+  ];
+  const byId = new Map(listRegisteredPromptAssets().map((asset) => [asset.id, asset]));
+  for (const id of v1PromptIds) {
+    const asset = byId.get(id);
+    assert.ok(asset, `expected registered prompt asset ${id}`);
+    const messages = asset.render(undefined, {});
+    assert.ok(Array.isArray(messages) && messages.length >= 2, `preview render failed for ${id}`);
+    assert.notEqual(getPromptCatalogShortDescription(id), "通用任务", `missing catalog short description for ${id}`);
+    assert.notEqual(getPromptCatalogDescription(id), "注册在提示词目录中的内部提示词。", `missing catalog description for ${id}`);
+  }
+});

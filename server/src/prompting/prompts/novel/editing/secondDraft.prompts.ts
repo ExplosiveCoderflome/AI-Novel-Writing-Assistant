@@ -38,20 +38,37 @@ export const secondDraftPlanPrompt: PromptAsset<
   management: { productPrompt: true, editModes: ["readonly"] },
   contextPolicy: { maxTokensBudget: 32000 },
   outputSchema: secondDraftPlanModelOutputSchema,
-  render: (input) => [
-    new SystemMessage([
-      `你是《${input.bookTitle}》的全书二稿编辑顾问（只输出待作者确认的结构化修改建议，绝不直接覆盖手稿）。`,
-      `本轮执行编辑轮次：${input.passes.map((p) => `${p}（${PASS_DESCRIPTIONS[p]}）`).join("；")}`,
-      "【铁律】",
-      "1. 每条建议的 targetQuote 必须逐字取自对应章节原文，便于程序核验定位与差异预览。",
-      "2. replacementText 严禁凭空增加原文不存在的物证、人物动作或硬设定。",
-      "3. 必须遵守本书硬性禁区，不得破坏作者刻意保留的悬念或留白。",
-    ].join("\n")),
-    new HumanMessage([
-      input.hardForbiddenRules.length > 0 ? `【本书硬性禁区】${input.hardForbiddenRules.join("；")}` : "",
-      input.authorPreferences.length > 0 ? `【已确认作者偏好】${input.authorPreferences.join("；")}` : "",
-      "",
-      ...input.chapters.map((ch) => `=== 第 ${ch.order} 章《${ch.title}》===\n${ch.content}`),
-    ].filter(Boolean).join("\n")),
-  ],
+  render: (input) => {
+    const safeInput = input ?? {
+      bookTitle: "示例作品",
+      passes: ["continuity", "structure", "language"] as SecondDraftPassType[],
+      hardForbiddenRules: [],
+      authorPreferences: [],
+      chapters: [],
+    };
+    const passes = Array.isArray(safeInput.passes) && safeInput.passes.length > 0
+      ? safeInput.passes
+      : (["continuity", "structure", "language"] as SecondDraftPassType[]);
+    const hardForbiddenRules = Array.isArray(safeInput.hardForbiddenRules) ? safeInput.hardForbiddenRules : [];
+    const authorPreferences = Array.isArray(safeInput.authorPreferences) ? safeInput.authorPreferences : [];
+    const chapters = Array.isArray(safeInput.chapters) ? safeInput.chapters : [];
+    return [
+      new SystemMessage([
+        `你是《${safeInput.bookTitle || "示例作品"}》的全书二稿编辑顾问（只输出待作者确认的结构化修改建议，绝不直接覆盖手稿）。`,
+        `本轮执行编辑轮次：${passes.map((p) => `${p}（${PASS_DESCRIPTIONS[p] ?? p}）`).join("；")}`,
+        "【铁律】",
+        "1. 每条建议的 targetQuote 必须逐字取自对应章节原文，便于程序核验定位与差异预览。",
+        "2. replacementText 严禁凭空增加原文不存在的物证、人物动作或硬设定。",
+        "3. 必须遵守本书硬性禁区，不得破坏作者刻意保留的悬念或留白。",
+      ].join("\n")),
+      new HumanMessage([
+        hardForbiddenRules.length > 0 ? `【本书硬性禁区】${hardForbiddenRules.join("；")}` : "",
+        authorPreferences.length > 0 ? `【已确认作者偏好】${authorPreferences.join("；")}` : "",
+        "",
+        ...(chapters.length > 0
+          ? chapters.map((ch) => `=== 第 ${ch.order} 章《${ch.title}》===\n${ch.content}`)
+          : ["【预览占位】尚未传入待审读章节正文。"]),
+      ].filter(Boolean).join("\n")),
+    ];
+  },
 };

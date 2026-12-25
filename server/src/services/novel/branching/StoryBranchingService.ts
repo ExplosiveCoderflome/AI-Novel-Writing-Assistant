@@ -10,6 +10,7 @@ import { prisma } from "../../../db/prisma";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { storyBranchExplorePrompt } from "../../../prompting/prompts/novel/branching/storyBranching.prompts";
 import { computeProseHash, novelContextReader, readScopedStoryState } from "../context";
+import { buildEnrichedSnapshotData } from "../snapshot/novelSnapshotPayload";
 
 /**
  * Generates an isolated multi-route story branching draft session (D5 P1).
@@ -57,7 +58,7 @@ export async function exploreIsolatedStoryBranches(input: {
     },
     options: {
       novelId: input.novelId,
-      provider: input.provider ?? "deepseek",
+      provider: input.provider,
       model: input.model,
       temperature: 0.55,
     },
@@ -210,20 +211,36 @@ export async function mergeStoryBranchSceneToChapter(input: {
     : [route.summary, route.trialSceneDraft ?? ""].filter(Boolean).join("\n\n");
 
   const previousContent = targetChapter.content ?? "";
-  const snapshot = await prisma.novelSnapshot.create({
-    data: {
-      novelId: input.session.novelId,
-      triggerType: "story_branch_merge",
-      label: `branch-merge:${route.routeKey}:ch${targetChapter.order}`,
-      snapshotData: JSON.stringify({
-        chapters: [{ id: targetChapter.id, order: targetChapter.order, title: targetChapter.title, content: previousContent }],
-      }),
+  const snapshotLabel = `branch-merge:${route.routeKey}:ch${targetChapter.order}`;
+  const snapshotData = await buildEnrichedSnapshotData({
+    novelId: input.session.novelId,
+    basePayload: {
+      chapters: [{
+        id: targetChapter.id,
+        order: targetChapter.order,
+        title: targetChapter.title,
+        content: previousContent,
+        authorProvenance: targetChapter.authorProvenance,
+      }],
     },
+    triggerType: "story_branch_merge",
+    label: snapshotLabel,
   });
 
-  await prisma.chapter.update({
-    where: { id: targetChapter.id },
-    data: { content: mergedText },
+  const snapshot = await prisma.$transaction(async (tx) => {
+    const createdSnapshot = await tx.novelSnapshot.create({
+      data: {
+        novelId: input.session.novelId,
+        triggerType: "story_branch_merge",
+        label: snapshotLabel,
+        snapshotData,
+      },
+    });
+    await tx.chapter.update({
+      where: { id: targetChapter.id },
+      data: { content: mergedText },
+    });
+    return createdSnapshot;
   });
 
   return {

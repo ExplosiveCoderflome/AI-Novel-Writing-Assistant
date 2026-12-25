@@ -59,6 +59,7 @@ export default {
     undoItem: "单独撤回",
     undoing: "正在撤回…",
     undoSuccess: "已恢复 {{count}} 项修改前的原始正文。",
+    undoBlocked: "有 {{count}} 项未能撤回：{{reason}}",
     runError: "精修操作失败，请稍后重试。",
   },
   preferences: {
@@ -75,6 +76,7 @@ export default {
     revokeAction: "撤销偏好",
     revokedToast: "已撤销该偏好，下一章起不再应用，已写正文保持不变。",
     addedToast: "已启用该本书偏好，将从下一次写作与修文起生效。",
+    runError: "保存或撤销偏好失败，请稍后重试。",
     dimensions: {
       language: "语言表达",
       emotion: "情感处理",

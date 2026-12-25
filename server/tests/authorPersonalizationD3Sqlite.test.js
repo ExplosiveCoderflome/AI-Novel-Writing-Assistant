@@ -11,6 +11,8 @@ const {
   resolveEffectiveAuthorPreferences,
   exportAuthorPreferences,
 } = require("../dist/services/novel/personalization/index.js");
+const { NovelDecisionService } = require("../dist/services/novel/NovelDecisionService.js");
+const { novelContextReader } = require("../dist/services/novel/context/index.js");
 
 async function cleanupNovel(novelId) {
   await prisma.creativeDecision.deleteMany({ where: { novelId } });
@@ -182,13 +184,24 @@ test("D3 Scoped Resolution, Local Exception, Instant Revoke & Cross-Book Private
     assert.equal(exported.length, 2);
     assert.ok(exported.every((r) => r.examples.length === 0));
 
+    // Cross-novel revoke with wrong novelId must be denied
+    const crossRevoked = await revokeAuthorPreference(plotRule.id, { novelId: novelB });
+    assert.equal(crossRevoked, false, "revoking with mismatched novelId must fail");
+
     // Revoke plotRule -> zero residual in next chapter, old prose untouched!
-    const revoked = await revokeAuthorPreference(plotRule.id);
+    const revoked = await revokeAuthorPreference(plotRule.id, { novelId: novelA });
     assert.equal(revoked, true);
     const afterRevoke = await resolveEffectiveAuthorPreferences({ novelId: novelA, chapterOrder: 11 });
     assert.ok(!afterRevoke.effectiveRules.some((r) => r.id === plotRule.id));
     const ch1After = await prisma.chapter.findUnique({ where: { id: ch1A.id } });
     assert.equal(ch1After.content, "甲书第1章原文不动。");
+
+    // Mainline CreativeDecision list & F2 authorPreferencesReader must NOT leak raw D3 JSON or revoked rules
+    const decisionService = new NovelDecisionService();
+    const rawDecisions = await decisionService.list(novelA);
+    assert.equal(rawDecisions.filter((d) => d.category === "author_preference_rule").length, 0);
+    const f2Prefs = await novelContextReader.readAuthorPreferences({ novelId: novelA, chapterOrder: 11 });
+    assert.equal(f2Prefs.data.confirmedDecisions.filter((d) => d.category === "author_preference_rule").length, 0);
   } finally {
     await cleanupNovel(novelA);
     await cleanupNovel(novelB);

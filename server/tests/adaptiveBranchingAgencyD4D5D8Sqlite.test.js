@@ -25,7 +25,7 @@ async function cleanupNovel(novelId) {
 test("D4 Adaptive Director inside V2: allocates risk-weighted plans while F5 guard enforces locks and budget caps", async () => {
   const novelId = "d4-adaptive-novel";
   await cleanupNovel(novelId);
-  await prisma.novel.create({ data: { id: novelId, title: "自适应导演测试书", directorVersion: "v2" } });
+  await prisma.novel.create({ data: { id: novelId, title: "自适应导演测试书", directorVersion: "v2", directorEpoch: 2 } });
   await prisma.chapter.createMany({
     data: [
       { id: `${novelId}-c32`, novelId, order: 32, title: "雨天晚饭", expectation: "两人雨天吃顿饭缓和关系", authorProvenance: "ai_generated" },
@@ -107,6 +107,31 @@ test("D4 Adaptive Director inside V2: allocates risk-weighted plans while F5 gua
     // Ch 34 locked chapter is blocked by F5 guard!
     assert.equal(d34.validation.approved, false);
     assert.ok(d34.validation.blockingErrors.some((e) => e.includes("定稿锁定")));
+
+    // Stale directorEpoch must be blocked by F5 guard against DB novel.directorEpoch
+    const staleEpochPlan = await planAdaptiveDirectorWindow({
+      novelId,
+      fromChapterOrder: 32,
+      toChapterOrder: 33,
+      directorEpoch: 1,
+      authorizedPerChapterTokenCap: 50_000,
+    });
+    assert.equal(staleEpochPlan.decisions.every((d) => d.validation.approved === false), true);
+    assert.ok(staleEpochPlan.decisions[0].validation.blockingErrors.some((e) => e.includes("执行代次隔离")));
+
+    // Tight window budget cap must NEVER overflow totalAuthorizedBudgetTokens
+    const tightBudgetPlan = await planAdaptiveDirectorWindow({
+      novelId,
+      fromChapterOrder: 32,
+      toChapterOrder: 34,
+      directorEpoch: 2,
+      authorizedPerChapterTokenCap: 18_000,
+      authorizedWindowTokenCap: 18_000,
+    });
+    assert.ok(
+      tightBudgetPlan.totalAllocatedTokens <= tightBudgetPlan.totalAuthorizedBudgetTokens,
+      `allocated ${tightBudgetPlan.totalAllocatedTokens} exceeded cap ${tightBudgetPlan.totalAuthorizedBudgetTokens}`,
+    );
   } finally {
     promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
     await cleanupNovel(novelId);

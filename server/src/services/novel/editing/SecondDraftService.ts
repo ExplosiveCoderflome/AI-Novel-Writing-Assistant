@@ -10,8 +10,10 @@ import type {
   SecondDraftUndoReceipt,
 } from "@ai-novel/shared/types/novel/secondDraftEdit";
 import { prisma } from "../../../db/prisma";
+import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { secondDraftPlanPrompt } from "../../../prompting/prompts/novel/editing/secondDraft.prompts";
+import { buildEnrichedSnapshotData } from "../snapshot/novelSnapshotPayload";
 import {
   analyzeThreeLayerChapterImpact,
   computeProseHash,
@@ -21,6 +23,24 @@ import { verifyExactQuoteInProse } from "../reader";
 import { resolveEffectiveAuthorPreferences } from "../personalization";
 
 const CORE_SECOND_DRAFT_PASSES: SecondDraftPassType[] = ["continuity", "structure", "language"];
+const MAX_SECOND_DRAFT_PLAN_CHAPTERS = 20;
+const MAX_SECOND_DRAFT_PLAN_CHARS = 120_000;
+
+interface StoredSecondDraftSnapshotPayload {
+  secondDraftUndoEntries?: SecondDraftUndoEntry[];
+}
+
+function parsePersistedUndoEntries(snapshotData: string): SecondDraftUndoEntry[] | null {
+  try {
+    const parsed = JSON.parse(snapshotData) as StoredSecondDraftSnapshotPayload;
+    if (!Array.isArray(parsed?.secondDraftUndoEntries)) {
+      return null;
+    }
+    return parsed.secondDraftUndoEntries;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Generates an author-reviewable second-draft editing plan for a chapter range (D7 P0).
@@ -75,6 +95,20 @@ export async function generateSecondDraftPlan(input: {
     };
   }
 
+  if (readableChapters.length > MAX_SECOND_DRAFT_PLAN_CHAPTERS) {
+    throw new AppError(
+      `单次二稿精修最多支持 ${MAX_SECOND_DRAFT_PLAN_CHAPTERS} 章（当前选择了 ${readableChapters.length} 章），请缩小章节范围分批处理。`,
+      400,
+    );
+  }
+  const totalChars = readableChapters.reduce((sum, ch) => sum + (ch.content?.length ?? 0), 0);
+  if (totalChars > MAX_SECOND_DRAFT_PLAN_CHARS) {
+    throw new AppError(
+      `当前所选正文总字数（${totalChars} 字）超过单次精修上限（${MAX_SECOND_DRAFT_PLAN_CHARS} 字），请缩小章节范围分批处理。`,
+      400,
+    );
+  }
+
   const chapterByOrder = new Map(readableChapters.map((c) => [c.order, c]));
   const result = await runStructuredPrompt({
     asset: secondDraftPlanPrompt,
@@ -91,7 +125,7 @@ export async function generateSecondDraftPlan(input: {
     },
     options: {
       novelId: input.novelId,
-      provider: input.provider ?? "deepseek",
+      provider: input.provider,
       model: input.model,
       temperature: 0.25,
     },
@@ -305,6 +339,14 @@ export async function applySecondDraftProposals(input: {
         });
         continue;
       }
+      if (currentText.indexOf(proposal.targetQuote, idx + 1) >= 0) {
+        failedItems.push({
+          proposalId: proposal.proposalId,
+          chapterOrder: proposal.chapterOrder,
+          reason: "目标原句在本章出现多次，无法唯一定位，已跳过避免误替换",
+        });
+        continue;
+      }
       nextText = `${currentText.slice(0, idx)}${proposal.replacementText}${currentText.slice(idx + proposal.targetQuote.length)}`;
     }
     readyToApply.push({ proposal, before: currentText, after: nextText });
@@ -315,20 +357,7 @@ export async function applySecondDraftProposals(input: {
     return { appliedIds, skippedIds, failedItems, undoReceipt: null, impactedDownstreamChapterCounts };
   }
 
-  // Persist a pre-edit NovelSnapshot covering every chapter about to be modified
-  const snapshotChapters = Array.from(new Set(readyToApply.map((item) => item.proposal.chapterId)))
-    .map((id) => chapterMap.get(id)!)
-    .map((ch) => ({ id: ch.id, order: ch.order, title: ch.title, content: ch.content ?? "" }));
-  const snapshot = await prisma.novelSnapshot.create({
-    data: {
-      novelId: input.novelId,
-      triggerType: "second_draft_apply",
-      label: input.label ?? `second-draft:before-apply:${Date.now()}`,
-      snapshotData: JSON.stringify({ chapters: snapshotChapters }),
-    },
-  });
-
-  // Apply updates per chapter and build undo entries
+  // Prepare final chapter updates and authoritative undo entries
   const finalChapterText = new Map<string, string>();
   const changedChapterOrders = new Map<number, { chapterId: string; prev: string; next: string }>();
 
@@ -352,12 +381,43 @@ export async function applySecondDraftProposals(input: {
     });
   }
 
-  for (const [chapterId, content] of finalChapterText.entries()) {
-    await prisma.chapter.update({
-      where: { id: chapterId },
-      data: { content },
+  // Persist an enriched pre-edit NovelSnapshot + chapter updates atomically in one transaction
+  const snapshotChapters = Array.from(new Set(readyToApply.map((item) => item.proposal.chapterId)))
+    .map((id) => chapterMap.get(id)!)
+    .map((ch) => ({
+      id: ch.id,
+      order: ch.order,
+      title: ch.title,
+      content: ch.content ?? "",
+      authorProvenance: ch.authorProvenance,
+    }));
+  const snapshotLabel = input.label ?? `second-draft:before-apply:${Date.now()}`;
+  const enrichedJson = await buildEnrichedSnapshotData({
+    novelId: input.novelId,
+    basePayload: { chapters: snapshotChapters },
+    triggerType: "second_draft_apply",
+    label: snapshotLabel,
+  });
+  const enrichedPayload = JSON.parse(enrichedJson) as Record<string, unknown>;
+  enrichedPayload.secondDraftUndoEntries = undoEntries;
+
+  const snapshot = await prisma.$transaction(async (tx) => {
+    const createdSnapshot = await tx.novelSnapshot.create({
+      data: {
+        novelId: input.novelId,
+        triggerType: "second_draft_apply",
+        label: snapshotLabel,
+        snapshotData: JSON.stringify(enrichedPayload),
+      },
     });
-  }
+    for (const [chapterId, content] of finalChapterText.entries()) {
+      await tx.chapter.update({
+        where: { id: chapterId },
+        data: { content },
+      });
+    }
+    return createdSnapshot;
+  });
 
   // Trigger three-layer impact analysis for each modified chapter to compute downstream staleness
   for (const [order, meta] of changedChapterOrders.entries()) {
@@ -391,49 +451,97 @@ export async function applySecondDraftProposals(input: {
 
 /**
  * Undoes either a single proposal (`proposalId`) or the entire batch (`proposalId` omitted)
- * from a `SecondDraftUndoReceipt`, rejecting undo if the chapter was edited again afterwards!
+ * from a `SecondDraftUndoReceipt`, verifying ownership and authoritative content from the
+ * persisted `NovelSnapshot` and rejecting undo if the chapter was edited again afterwards!
  */
 export async function undoSecondDraftReceipt(input: {
+  novelId?: string;
   receipt: SecondDraftUndoReceipt;
   proposalId?: string;
 }): Promise<{
   restoredProposalIds: string[];
   blockedItems: Array<{ proposalId: string; reason: string }>;
 }> {
-  const targets = input.proposalId
+  const expectedNovelId = input.novelId ?? input.receipt.novelId;
+  const requestedTargets = input.proposalId
     ? input.receipt.entries.filter((e) => e.proposalId === input.proposalId)
-    : [...input.receipt.entries].reverse(); // reverse order cleanly unwinds chained edits on the same chapter
+    : [...input.receipt.entries].reverse();
 
   const restoredProposalIds: string[] = [];
   const blockedItems: Array<{ proposalId: string; reason: string }> = [];
 
-  for (const entry of targets) {
-    const ch = await prisma.chapter.findUnique({
-      where: { id: entry.chapterId },
-      select: { id: true, content: true, authorProvenance: true },
-    });
-    if (!ch) {
-      blockedItems.push({ proposalId: entry.proposalId, reason: "章节已不存在" });
-      continue;
+  if (input.novelId && input.receipt.novelId !== input.novelId) {
+    for (const entry of requestedTargets) {
+      blockedItems.push({ proposalId: entry.proposalId, reason: "撤回凭据与当前作品不匹配，拒绝跨书操作" });
     }
-    if (ch.authorProvenance === "human_locked") {
-      blockedItems.push({ proposalId: entry.proposalId, reason: "章节已被作者锁定，请先解锁再撤回" });
-      continue;
+    if (blockedItems.length === 0) {
+      blockedItems.push({ proposalId: input.proposalId ?? "batch", reason: "撤回凭据与当前作品不匹配，拒绝跨书操作" });
     }
-    const currentHash = computeProseHash(ch.content);
-    if (currentHash !== entry.afterContentHash) {
-      blockedItems.push({
-        proposalId: entry.proposalId,
-        reason: `章节在应用后又发生了新修改（当前哈希 ${currentHash} != 应用后哈希 ${entry.afterContentHash}），拒绝盲目覆盖`,
-      });
-      continue;
-    }
-    await prisma.chapter.update({
-      where: { id: entry.chapterId },
-      data: { content: entry.beforeContent },
-    });
-    restoredProposalIds.push(entry.proposalId);
+    return { restoredProposalIds, blockedItems };
   }
+
+  // Verify against the persisted NovelSnapshot in DB so callers cannot forge beforeContent or target other novels
+  const snapshotRow = await prisma.novelSnapshot.findFirst({
+    where: {
+      id: input.receipt.snapshotId,
+      novelId: expectedNovelId,
+    },
+    select: { id: true, novelId: true, snapshotData: true },
+  });
+  const persistedEntries = snapshotRow ? parsePersistedUndoEntries(snapshotRow.snapshotData) : null;
+  if (!snapshotRow || !persistedEntries) {
+    for (const entry of requestedTargets) {
+      blockedItems.push({ proposalId: entry.proposalId, reason: "未找到对应的本作品二稿备份快照，拒绝撤回" });
+    }
+    if (blockedItems.length === 0) {
+      blockedItems.push({ proposalId: input.proposalId ?? "batch", reason: "未找到对应的本作品二稿备份快照，拒绝撤回" });
+    }
+    return { restoredProposalIds, blockedItems };
+  }
+
+  const persistedByProposalId = new Map(persistedEntries.map((e) => [e.proposalId, e]));
+  const targets = input.proposalId
+    ? persistedEntries.filter((e) => e.proposalId === input.proposalId)
+    : [...persistedEntries].reverse();
+
+  if (input.proposalId && targets.length === 0) {
+    blockedItems.push({ proposalId: input.proposalId, reason: "备份快照中不存在该条修改记录" });
+    return { restoredProposalIds, blockedItems };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    for (const entry of targets) {
+      if (!persistedByProposalId.has(entry.proposalId)) {
+        blockedItems.push({ proposalId: entry.proposalId, reason: "备份快照中不存在该条修改记录" });
+        continue;
+      }
+      const ch = await tx.chapter.findFirst({
+        where: { id: entry.chapterId, novelId: expectedNovelId },
+        select: { id: true, content: true, authorProvenance: true },
+      });
+      if (!ch) {
+        blockedItems.push({ proposalId: entry.proposalId, reason: "章节不存在或不属于当前作品" });
+        continue;
+      }
+      if (ch.authorProvenance === "human_locked") {
+        blockedItems.push({ proposalId: entry.proposalId, reason: "章节已被作者锁定，请先解锁再撤回" });
+        continue;
+      }
+      const currentHash = computeProseHash(ch.content);
+      if (currentHash !== entry.afterContentHash) {
+        blockedItems.push({
+          proposalId: entry.proposalId,
+          reason: `章节在应用后又发生了新修改（当前哈希 ${currentHash} != 应用后哈希 ${entry.afterContentHash}），拒绝盲目覆盖`,
+        });
+        continue;
+      }
+      await tx.chapter.update({
+        where: { id: entry.chapterId },
+        data: { content: entry.beforeContent },
+      });
+      restoredProposalIds.push(entry.proposalId);
+    }
+  });
 
   return { restoredProposalIds, blockedItems };
 }

@@ -78,6 +78,13 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
   "world.deepening.integrate_answers":["整合世界补充回答","Integrate worldbuilding answers"],
   "world.import.extract":["世界设定提取","Worldbuilding extraction"],
   "planner.intent.parse":["规划意图理解","Planning intent"],
+  "novel.reader.chapter_cold_read":["独立读者逐章冷读","Independent reader chapter cold read"],
+  "novel.reader.curve_diagnosis":["读感曲线疲劳诊断","Reading curve fatigue diagnosis"],
+  "novel.author.preference_extract":["作者创作偏好提炼","Author preference extraction"],
+  "novel.editing.second_draft_plan":["全书二稿精修规划","Second-draft revision planning"],
+  "novel.director.adaptive_window_strategy":["自适应导演窗口策略","Adaptive director window strategy"],
+  "novel.branching.explore_routes":["多路线剧情分支推演","Multi-route story branch exploration"],
+  "novel.agency.character_turn":["角色自主行为推演","Character agency turn simulation"],
 };
 
 export const descriptions: Readonly<Record<string, DisplayPair>> = {
@@ -98,6 +105,13 @@ export const descriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.director.workspace_analysis":["分析自动导演工作区，判断下一步推进重点。","Examines the AI Director workspace to identify the next priorities."],
   "novel.director.manual_edit_impact":["评估手动改动对导演任务和后续流程的影响。","Assesses how manual edits affect the director task and later work."],
   "planner.intent.parse":["理解用户自然语言意图，输出可执行的规划意图。","Interprets a request and turns it into an actionable planning intent."],
+  "novel.reader.chapter_cold_read":["仅依据已保存正文以首次读者视角逐章冷读，输出理解事件、疑问、兴趣度、疲劳度与原文引证。","Reads saved chapter prose from a first-time reader perspective without outline spoilers, outputting comprehension, interest, fatigue, and exact quotes."],
+  "novel.reader.curve_diagnosis":["基于多章独立读者记录识别追读兴趣下降与阅读疲劳区间，并给出可核验的原句依据与改书建议。","Analyzes multi-chapter independent reader records to locate interest drops and fatigue zones with verified prose quotes."],
+  "novel.author.preference_extract":["从作者多次主动改稿或拒绝建议的对照中提炼可供确认的局部或本书偏好，不自动升级为跨书规则。","Extracts confirmable local or book-scoped preference candidates from repeated active author edits without auto-promoting across books."],
+  "novel.editing.second_draft_plan":["按连续性、结构与语言等轮次审读章节草稿，生成带精确原文定位且待作者确认的二稿修改建议。","Reviews draft chapters across continuity, structure, and language passes to produce author-confirmable, quote-anchored revision proposals."],
+  "novel.director.adaptive_window_strategy":["评估接下来章节窗口的节点风险与预算需求，为关键章与日常过渡章分配差异化的执行策略建议。","Assesses upcoming chapter risks and proposes differentiated execution and review budgets within authorized caps."],
+  "novel.branching.explore_routes":["在隔离草案中围绕指定分叉点推演多条不同剧情路线，列出代价、前期铺垫前提与可选试写片段。","Explores multiple isolated story branch routes from a chosen chapter fork with costs, earlier setup requirements, and optional trial scenes."],
+  "novel.agency.character_turn":["仅基于单一角色已知事实、误解与可用资源推演其自主行动草案，严格隔离其他角色隐秘。","Simulates a single character's autonomous action draft strictly from their own known facts, misconceptions, and resources."],
 };
 
 export const shortFallbacks = {
