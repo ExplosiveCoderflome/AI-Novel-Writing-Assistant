@@ -48,3 +48,19 @@
 | **R3（交付与导出验收）** | 180 章 / 54 万字四格式导出与界面代码/视觉/多语言自动化校验已通过 | 由作者/测试完成浏览器实机渲染与交互验收（新手首章、老用户续写、中英文改稿走查） |
 | **R4（长期资产与桌面发布）** | 离线旧书兼容、中断恢复、锁定守卫与偏好去私稿导出回归已通过 | 在真实 v0.9.9 / v0.9.10 桌面数据库副本上演练实际升级与断电恢复；执行 `pnpm verify:delivery` 与桌面发布检查后方可晋级 `main` |
 | **D6 / Gate ⑥（真实模型质量与盲读）** | 15 样本与 A–E 匿名盲读脚手架已就绪 | **需明确授权真实模型 API 预算**后，执行 20 章对比、100 章连续实测与多人匿名盲读 |
+
+## 6. 主链深度接线缺口审计与多 Agent 接力清单（2026-12-25 实查基线 `841cb8a9`）
+
+经全仓静态调用图核查，当前 `v1-dev`（PR `#660`）已打通 **独立读者冷读（D1）**、**全书理解读取（D2）**、**二稿精修与整章安全重写（D7 / #647）**、**隔离剧情推演（D5）**、**模型路由能力预检（F5 / #605 #607 #620）** 及 **新手首屏进度条（R3）** 的前后端闭环；但以下 4 项“主链深度接线”尚未接入日常写正文 / 改旧章 / 导演跑章主循环，已在私有 GitHub Project #1（`v1.0 Roadmap`）建卡并供其他 Agent 直接接力：
+
+| 接力编号 | 优先级 | 现状（已验证代码事实） | 下一步目标与核心落点 | 验收标准 |
+|---|---|---|---|---|
+| **P0-1 正文生产主链注入** | P0 | `resolveEffectiveAuthorPreferences` 仅接入二稿精修；`lookupScopedProseEvidence`（F4 原文回读）与 `resolveEpistemicPerspectiveView`（D2 认知边界）仅存在于独立服务与单测，尚未进入正文写作上下文装配 | 在 `server/src/services/novel/runtime/GenerationContextAssembler.ts`（及章节写作 Context Block 装配）按预算注入：① 本书已确认偏好（低优先级不覆盖硬事实/禁区）；② 远期关键线索原文回读片段；③ 当前章人物认知边界，并写入调用级资料使用回执 | 离线 SQLite 回归验证写第 30/80 章时有效 Prompt 与回执均包含三项资料且不泄露未来章与他者秘密 |
+| **P0-2 手动改稿自动提炼偏好** | P0 | `proposeAuthorPreferencesFromEdits` 已有服务端与 HTTP 接口，但编辑器/阅读器保存手动修改后尚未自动汇总改前/改后样本并弹出偏好候选确认 | 在 `ChapterEditorShell.tsx` / `ChapterReader` 手动保存正文后记录主动修改观测（复用现有 `NovelHumanStyleFeedbackService` 或观测队列），达到 `>= 2` 条主动信号后调用 `/v1/preferences/propose`，在前端展示“确认启用 / 忽略”轻量候选卡 | 单次特殊修改与被动保留绝不弹窗；累计 2 次以上同类主动改稿可触发候选、确认后对下章生效、撤销零残留 |
+| **P0-3 修改旧章自动三层影响提示** | P0 | `analyzeThreeLayerChapterImpact`（F4）已接入二稿精修，但作者在普通编辑器/工作台内联改完历史旧章保存时未自动触发 | 在手动保存历史旧章（非末章）成功后按需调用三层影响分析，返回失效摘要范围、带原句偏移的事实冲突及 `needs_review` 人物动机复核项，前端提供温和提醒与一键带入改书助手/剧情推演入口 | 绝不静默改写任何后文正文；仅展示带原文证据的冲突与复核项，支持忽略或一键交接 |
+| **P1-4 导演 V2 接入 D4 / D8 实验开关** | P1 | `planAdaptiveDirectorWindow`（D4）与 `simulateCharacterAgencyDraft`（D8）具备完整服务、PromptAsset 与隔离测试，但尚未挂载至自动导演 V2 主调度循环 | 在 V2 导演运行选项增加默认关闭的实验开关：开启后由 D4 为窗口内日常章/关键章建议 `ChapterExecutionPlan` 并经 F5 `validateAndNormalizeChapterExecutionPlan` 强校验；在重大节点可选触发 D8 纯草案推演供作者参考 | 默认关闭时与现行 V2 行为完全等价；开启后预算上限、手写锁定与 V1/V2 版本代次隔离 100% 不可绕过 |
+
+> **给其他审查与开发 Agent 的协作约定**：
+> 1. 所有 v1.0 开发与修复统一基于分支 `v1-dev`（PR `#660`），提交前先 `git fetch origin` 并与 `origin/v1-dev` 对齐，避免覆盖并行 Agent 的修复。
+> 2. 禁止在未运行真实外部模型 API 与真人匿名盲读（Gate ⑥ / D6）前宣称创作质量已提升。
+> 3. 涉及前端文案须保持中英文 1:1 词条并运行 `pnpm --dir client run prepare:i18n`、`typecheck`、`uiVisualContract` 与 `i18n-ui-coverage` 校验。
