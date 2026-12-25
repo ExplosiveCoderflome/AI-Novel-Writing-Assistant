@@ -71,6 +71,7 @@ const integrationTests = new Set([
   "chapterInvocationReceipt.test.js",
   "writingEvalHarness.test.js",
   "decisionReplayAndRecovery.test.js",
+  "novelContextReaderSqlite.test.js",
   "humanStyleFeedbackSqlite.test.js",
   "directorTaskFactInspection.test.js",
   "directorCurrentTask.test.js",

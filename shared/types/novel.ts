@@ -11,6 +11,7 @@ import type { ReasoningEffort } from "./llm.js";
 import type { NovelSnapshotMeta } from "./novelSnapshot.js";
 import type { WriteGuardSummary } from "./writeGuard.js";
 import type { BookPeakSource, BookPeakTier } from "./director/bookPeakMap.js";
+export * from "./novel/contextReader.js";
 export type {
   BaseCharacter,
   Character,

@@ -8,6 +8,7 @@ import { resolveLLMClientOptions } from "../../llm/factory";
 import { selectStructuredOutputStrategy } from "../../llm/structuredOutput";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { resolveNovelWritingLanguage } from "../../prompting/execution/writingLanguage";
+import { buildUnifiedAvoidanceDirective, novelContextReader } from "../novel/context";
 import { titleGenerationPrompt } from "../../prompting/prompts/helper/titleGeneration.prompt";
 import { openingCandidateTitlesPrompt } from "../../prompting/prompts/novel/opening/candidateTitles.prompt";
 import {
@@ -187,7 +188,16 @@ export class TitleGenerationService {
       throw new Error("小说不存在。");
     }
 
-    const genre = await resolveGenreRequirements(novel.genre);
+    const [genre, intentResult, worldResult] = await Promise.all([
+      resolveGenreRequirements(novel.genre),
+      novelContextReader.readCreativeIntent({ novelId }),
+      novelContextReader.readWorldFacts({ novelId }),
+    ]);
+    const unifiedAvoid = buildUnifiedAvoidanceDirective(
+      intentResult.data,
+      worldResult.data,
+      input.titleAvoid,
+    );
     const brief = buildNovelBrief({ ...novel, genre });
 
     return this.runGeneration({
@@ -201,7 +211,10 @@ export class TitleGenerationService {
       genreName: genre.name,
       genreDescription: genre.description,
       requirements: buildCreativeRequirements({
-        ...novel, genreDescription: genre.description, titleStyle: input.titleStyle, titleAvoid: input.titleAvoid,
+        ...novel,
+        genreDescription: genre.description,
+        titleStyle: input.titleStyle,
+        titleAvoid: unifiedAvoid || input.titleAvoid,
       }),
     }, { ...input, writingLanguage: normalizeWritingLanguage(novel.writingLanguage) }, novel.title ? [novel.title] : []);
   }
