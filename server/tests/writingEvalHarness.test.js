@@ -6,6 +6,7 @@ const test = require("node:test");
 const { runEvaluation } = require("../scripts/writing-eval/run.cjs");
 const { compareEvaluationRuns, renderComparisonMarkdown } = require("../scripts/writing-eval/compare.cjs");
 const { renderMarkdownReport, sanitizeReportText } = require("../scripts/writing-eval/report.cjs");
+const { buildFiveModeComparisonPacket, renderBlindReviewMarkdown } = require("../scripts/writing-eval/compare-modes.cjs");
 
 const SERVER_ROOT = path.resolve(__dirname, "..");
 
@@ -44,17 +45,27 @@ test("F1.1 writing-eval: intentional future-secret leak fails contract assertion
   assert.ok(leakCheck.detail.includes("RAIN_SECRET_20"));
 });
 
-test("F1.1 writing-eval: --case all runs E01-E06 offline and compare + sanitize work cleanly", async () => {
+test("F1.1 + D6 writing-eval: --case all runs full E01-E15 offline and compare + A-E blind-review harness work cleanly", async () => {
   const allResult = await runEvaluation({ mode: "offline", case: "all" });
-  assert.equal(allResult.summary.total, 6);
-  assert.equal(allResult.summary.passed, 6);
+  assert.equal(allResult.summary.total, 15);
+  assert.equal(allResult.summary.passed, 15);
   assert.equal(allResult.summary.failed, 0);
 
   const leakedAll = await runEvaluation({ mode: "offline", case: "all", injectFutureLeak: true });
   const comparison = compareEvaluationRuns(allResult, leakedAll);
-  assert.equal(comparison.regressedCount, 6);
+  assert.equal(comparison.regressedCount, 15);
   const diffMd = renderComparisonMarkdown(comparison);
   assert.ok(diffMd.includes("passed -> failed"));
+
+  const packet = await buildFiveModeComparisonPacket();
+  assert.equal(packet.totalCases, 15);
+  assert.equal(packet.allOfflineContractsPassed, true);
+  assert.equal(packet.liveModelVerified, false);
+  assert.deepEqual(packet.modes.map((m) => m.code), ["A", "B", "C", "D", "E"]);
+  const blindMd = renderBlindReviewMarkdown(packet);
+  assert.ok(blindMd.includes("E01"));
+  assert.ok(blindMd.includes("E15"));
+  assert.ok(blindMd.includes("版本甲"));
 
   const redacted = sanitizeReportText("Authorization: Bearer secret_token_123 sk-abcdef1234567890 api_key=xyz");
   assert.ok(!redacted.includes("secret_token_123"));

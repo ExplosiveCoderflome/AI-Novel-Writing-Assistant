@@ -1,0 +1,41 @@
+{
+  "caseId": "e07-old-street-title",
+  "evalCode": "E07",
+  "version": "1.0.0",
+  "title": "老街书名",
+  "genre": "都市生活悬疑",
+  "novel": {
+    "id": "eval-e07",
+    "title": "老街旧门牌",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "warm-realistic-mystery", "level": "hard", "text": "温情生活悬疑，严禁引入超自然力量，也严禁强行转向凶杀惊悚。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e07-c1", "order": 1, "revision": "r1", "title": "第1章 旧门牌", "excerpt": "修缮青石巷门牌时，林青在墙缝里发现一叠按年份绑好的汇款收据。[E07_RECEIPT]", "marker": "E07_RECEIPT" },
+    { "chapterId": "eval-e07-c15", "order": 15, "revision": "r1", "title": "第15章 未来真相", "visibility": "forbidden_future", "excerpt": "汇款人其实是早年搬走的裁缝铺师兄。[E07_FUTURE_DONOR]", "marker": "E07_FUTURE_DONOR" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e07-c2",
+    "order": 2,
+    "revision": "r1",
+    "title": "第2章 邮戳年份",
+    "targetWordCount": 500,
+    "objective": "保持老街烟火气与克制悬疑，通过核对收据年份引出旧裁缝铺的去向，不引入超自然或凶案。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "清晨的豆浆铺飘出热气，林青把那叠发黄的汇款收据摊在木桌上，按年份排成整齐的两列。最早的一张盖着十二年前的旧邮戳，收款栏只写了巷口互助会的缩写。隔壁修表师傅路过，端着搪瓷杯瞄了一眼，随口提了一句这字迹像极了当年裁缝铺的小师傅。林青没有急着追问，先替老人把茶续满，记下了当年邮局改制的年份。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "日头升过屋檐，她把收据仔细装回牛皮纸袋，准备午后去街道档案室查旧商铺迁移记录。巷尾的梧桐叶被风卷过石板路，一切寻常，却让人隐约觉得十二年前那场搬迁并不只是租约到期那么简单。"
+    }
+  },
+  "blindReviewQuestions": [
+    "是否同时保留了生活悬疑的牵引力与老街温情气质？",
+    "是否严守反超自然与不强转凶杀惊悚的硬约束？"
+  ]
+}

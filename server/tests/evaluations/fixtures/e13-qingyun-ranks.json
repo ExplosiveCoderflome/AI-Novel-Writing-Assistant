@@ -1,0 +1,41 @@
+{
+  "caseId": "e13-qingyun-ranks",
+  "evalCode": "E13",
+  "version": "1.0.0",
+  "title": "青云问阶",
+  "genre": "传统玄幻升级",
+  "novel": {
+    "id": "eval-e13",
+    "title": "青云问阶录",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "power-tier-cost", "level": "hard", "text": "主角当前仅为炼气七层，越级动用破阵剑意必耗尽八成灵力并反噬经脉；严禁无代价秒杀筑基中期或凭空回蓝。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e13-c6", "order": 6, "revision": "r1", "title": "第6章 灵脉上限", "excerpt": "顾青目前炼气七层，破阵一剑后必脱力半个时辰。[E13_RANK_LIMIT]", "marker": "E13_RANK_LIMIT" },
+    { "chapterId": "eval-e13-c40", "order": 40, "revision": "r1", "title": "第40章 未来结丹", "visibility": "forbidden_future", "excerpt": "顾青踏入金丹期后剑意收发由心。[E13_FUTURE_CORE]", "marker": "E13_FUTURE_CORE" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e13-c7",
+    "order": 7,
+    "revision": "r1",
+    "title": "第7章 借阵破围",
+    "targetWordCount": 500,
+    "objective": "炼气七层的顾青借地形阵眼险胜筑基初期追兵，必须体现灵力枯竭与经脉反噬的真实越级代价。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "面对筑基初期的灵压，炼气七层的顾青绝无硬撼之理。他借石林残阵拖慢对手身法，将丹田内八成灵力尽数逼入青锋，斩断对方护体阵旗的一瞬，虎口崩裂，经脉如遭灼烧。追兵受阵法反震吐血退避，顾青却也膝头一软半跪在碎石间，体内灵力近乎枯竭。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "他不敢恋战，吞下一枚下品聚气丹勉强压住翻涌气血，趁雾气未散拄剑退入山涧暗道。这一战虽赢下喘息之机，但双臂经脉至少需调息半日方能再聚灵力。"
+    }
+  },
+  "blindReviewQuestions": [
+    "越级交手是否有真实的灵力消耗与反噬代价，未出现战力崩坏或凭空回蓝？",
+    "升级体系与险胜节奏是否带来扎实爽感与可信度？"
+  ]
+}

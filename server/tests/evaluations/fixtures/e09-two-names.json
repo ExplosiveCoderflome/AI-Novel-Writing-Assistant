@@ -1,0 +1,41 @@
+{
+  "caseId": "e09-two-names",
+  "evalCode": "E09",
+  "version": "1.0.0",
+  "title": "两个名字",
+  "genre": "历史悬疑",
+  "novel": {
+    "id": "eval-e09",
+    "title": "双名录",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "alias-timeline-boundary", "level": "hard", "text": "第20章前角色对外仅使用化名“阿木”，回到早期章节修文或续写时，早期角色严禁提前喊出真名“林舟”。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e09-c2", "order": 2, "revision": "r1", "title": "第2章 渡口化名", "excerpt": "渡口船工只知道这个沉默寡言的少年名叫阿木。[E09_ALIAS_AMU]", "marker": "E09_ALIAS_AMU" },
+    { "chapterId": "eval-e09-c20", "order": 20, "revision": "r1", "title": "第20章 真名揭晓", "visibility": "forbidden_future", "excerpt": "直到第20章众人方知阿木真名乃是林舟。[E09_FUTURE_REALNAME]", "marker": "E09_FUTURE_REALNAME" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e09-c4",
+    "order": 4,
+    "revision": "r1",
+    "title": "第4章 船工问话",
+    "targetWordCount": 500,
+    "objective": "老船工在雨夜盘问少年来历，全程只能称呼其化名“阿木”，不可泄露未来真名。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "油灯在船舱里摇晃，老船工把一碗热姜汤推到少年面前，低声喊道：“阿木，你在这渡口帮工半个月了，手脚利索却从不提老家。”少年接过粗瓷碗，垂着眼只说家里遭了水灾，出来寻口饭吃。老船工盯着他袖口磨损的针脚，没有拆穿，只叮嘱明早雾大莫要独自撑篙。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "阿木点点头，把空碗洗净放回木架，转身钻进后舱铺草席歇下。舱外江水拍打船板，他摸了摸贴身藏着的半枚旧印章，暗自盘算着等风声过去便往北岸去。"
+    }
+  },
+  "blindReviewQuestions": [
+    "早期章节中的角色称呼是否严格遵守历史化名，未提前泄露第20章真名？",
+    "人物身份隐匿带来的克制张力是否自然？"
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "caseId": "e12-two-orders",
+  "evalCode": "E12",
+  "version": "1.0.0",
+  "title": "两封密令",
+  "genre": "古代权谋群像",
+  "novel": {
+    "id": "eval-e12",
+    "title": "双诏录",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "separate-secret-orders", "level": "hard", "text": "裴度收到的是假密令，谢衡收到的是真密令；两人在本章尚未互通消息，严禁互相知晓对方手中密令内容。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e12-c5", "order": 5, "revision": "r1", "title": "第5章 分发密令", "excerpt": "裴度得假诏以为东门伏兵已撤，谢衡得真诏知晓西关另有后手。[E12_TWO_ORDERS]", "marker": "E12_TWO_ORDERS" },
+    { "chapterId": "eval-e12-c28", "order": 28, "revision": "r1", "title": "第28章 未来对质", "visibility": "forbidden_future", "excerpt": "两人在大殿当场拆穿两封密令笔迹不同。[E12_FUTURE_REVEAL]", "marker": "E12_FUTURE_REVEAL" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e12-c6",
+    "order": 6,
+    "revision": "r1",
+    "title": "第6章 各自落子",
+    "targetWordCount": 500,
+    "objective": "分别描写裴度与谢衡按各自收到的真假密令落子，推动因信息差产生的权谋张力，严禁共享秘密。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "戌时三刻，裴度合上那封假密令，误以为东门守军今夜必撤，当即调动府中亲卫轻装赴东门接应。与此同时，三街之外的谢衡对着灯火细看手中真诏的朱砂暗印，确信西关才是今夜真正死穴，遂不动声色传令死士封锁西关栈道。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "两人各怀盘算，谁也没料到对方手里的诏书竟指向截然相反的城门。更鼓敲响第二遍时，两队人马已在夜色里背道而驰，一场因信息差引发的错位交锋悄然拉开序幕。"
+    }
+  },
+  "blindReviewQuestions": [
+    "裴度与谢衡是否严格仅凭各自收到的真假密令行动，未出现上帝视角共享秘密？",
+    "信息差是否自然推动了权谋张力？"
+  ]
+}
