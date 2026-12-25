@@ -188,6 +188,7 @@ export async function planAdaptiveDirectorWindow(input: {
     decisions,
     totalAuthorizedBudgetTokens: windowCap,
     totalAllocatedTokens,
+    remainingWindowBudgetTokens: remainingWindowBudget,
     fallbackUsedCount,
   };
 }

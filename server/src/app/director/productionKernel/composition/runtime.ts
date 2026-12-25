@@ -21,7 +21,9 @@ import {configureManualChapterProfile, readManualChapterRequest} from "../manual
 import {
   applyAdaptiveDecisionToProfile,
   buildAdaptiveDistantProseQueriesMap,
+  buildAdaptiveModelCallCapMap,
   resolveAdaptiveWindowForBatch,
+  resolveCharacterAgencyTriggerPoint,
   runCharacterAgencyDraftForBatch,
 } from "../experimental";
 
@@ -49,15 +51,15 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
   const adaptiveResolution = experimental?.adaptiveWindowStrategy
     ? await resolveAdaptiveWindowForBatch({ db, context, modelPolicy })
     : null;
-  if (experimental?.characterAgencyDraft) {
-    await runCharacterAgencyDraftForBatch({
-      db,
-      context,
-      modelPolicy,
+  const agencyTrigger = experimental?.characterAgencyDraft && contract.chapterRange
+    ? resolveCharacterAgencyTriggerPoint({
+      from: contract.chapterRange.from,
+      to: contract.chapterRange.to,
       adaptiveSnapshot: adaptiveResolution?.snapshot ?? null,
-    });
-  }
+    })
+    : null;
   const extraDistantProseQueriesByOrder = buildAdaptiveDistantProseQueriesMap(adaptiveResolution);
+  const maxModelCallsByOrder = buildAdaptiveModelCallCapMap(adaptiveResolution);
   const existingProfiles = new Map((await db.productionUnitRun.findMany({where: {ownerKey: productionBatchOwnerKey(contract.runId), novelId: contract.novelId},
     select: {chapterId: true, profileSnapshotJson: true}})).map(row => [row.chapterId, JSON.parse(row.profileSnapshotJson) as ProductionProfile]));
   const preflight = createKernelPromptPreparer({ ...frozen, resolveModel: async (...args) => {
@@ -103,6 +105,17 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
       protectedUserContent: isProtectedHumanChapter(chapter) };
   };
   return {
+    ...(agencyTrigger ? {
+      beforeUnit: async (unit) => {
+        if (unit.order !== agencyTrigger.atChapterOrder) return;
+        await runCharacterAgencyDraftForBatch({
+          db,
+          context,
+          modelPolicy,
+          adaptiveSnapshot: adaptiveResolution?.snapshot ?? null,
+        });
+      },
+    } : {}),
     request: unit => ({ ownerKey: productionBatchOwnerKey(contract.runId), unit: { ...unit }, profile: structuredClone(
       existingProfiles.get(unit.chapterId)
         ?? (adaptiveResolution
@@ -118,7 +131,8 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
         accepted: await budget.preflight(unit, input.requestKey, input.outputTokens) }) },
         stages: withKernelTaskOutputStages(createNativeKernelStages({ db, context, ownership, preflight, budget, fence, readBaseline, unit,
           ...(options.postGenerationStyleReview ? { postGenerationStyleReview: options.postGenerationStyleReview } : {}),
-          ...(extraDistantProseQueriesByOrder ? { extraDistantProseQueriesByOrder } : {}) }),
+          ...(extraDistantProseQueriesByOrder ? { extraDistantProseQueriesByOrder } : {}),
+          ...(maxModelCallsByOrder ? { maxModelCallsByOrder } : {}) }),
           outputBudgets, modelPolicy.structuredThinking !== "default_off") };
     },
   };

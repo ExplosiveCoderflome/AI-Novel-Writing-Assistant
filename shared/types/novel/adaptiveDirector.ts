@@ -43,5 +43,6 @@ export interface AdaptiveDirectorWindowPlan {
   decisions: GuardedAdaptiveChapterDecision[];
   totalAuthorizedBudgetTokens: number;
   totalAllocatedTokens: number;
+  remainingWindowBudgetTokens?: number;
   fallbackUsedCount: number;
 }

@@ -23,6 +23,7 @@ import { useLLMStore } from "@/store/llmStore";
 import {
   buildManualNovelCreatePayload,
   createDefaultNovelBasicFormState,
+  matchesAppliedResourceRecommendation,
   patchNovelBasicForm,
 } from "./novelBasicInfo.shared";
 
@@ -34,6 +35,8 @@ export default function NovelCreate() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [basicForm, setBasicForm] = useState(() => createDefaultNovelBasicFormState(searchParams.get("workflowTaskId") ? undefined : normalizeWritingLanguage(getLocale())));
   const [appliedRecommendation, setAppliedRecommendation] = useState<NovelCreateResourceRecommendation | null>(null);
+  const latestBasicFormRef = useRef(basicForm);
+  latestBasicFormRef.current = basicForm;
 
   const workflowTaskIdFromQuery = searchParams.get("workflowTaskId") ?? "";
   const workflowMode = searchParams.get("mode");
@@ -122,11 +125,22 @@ export default function NovelCreate() {
         if (novel) navigate(getNovelWorkspaceHref(novel), {replace: true});
         return;
       }
-      const seedPayload = (task.meta.seedPayload ?? null) as { basicForm?: Partial<typeof basicForm>; writingLanguage?: unknown } | null;
-      setBasicForm((prev) => patchNovelBasicForm(prev, {
+      const seedPayload = (task.meta.seedPayload ?? null) as {
+        basicForm?: Partial<typeof basicForm>;
+        writingLanguage?: unknown;
+        resourceRecommendation?: NovelCreateResourceRecommendation | null;
+      } | null;
+      const nextForm = patchNovelBasicForm(createDefaultNovelBasicFormState(), {
         ...seedPayload?.basicForm,
         writingLanguage: normalizeWritingLanguage(seedPayload?.basicForm?.writingLanguage ?? seedPayload?.writingLanguage),
-      }));
+      });
+      latestBasicFormRef.current = nextForm;
+      setBasicForm(nextForm);
+      setAppliedRecommendation(
+        seedPayload?.resourceRecommendation && matchesAppliedResourceRecommendation(nextForm, seedPayload.resourceRecommendation)
+          ? seedPayload.resourceRecommendation
+          : null,
+      );
       if (task.id !== workflowTaskIdFromQuery) {
         setSearchParams((prev) => {
           const next = new URLSearchParams(prev);
@@ -228,16 +242,16 @@ export default function NovelCreate() {
             if (createNovelMutation.isError) createNovelMutation.reset();
             setBasicForm((prev) => {
               const next = patchNovelBasicForm(prev, patch);
-              if (
-                appliedRecommendation
-                && (
-                  next.genreId !== appliedRecommendation.genre.id
-                  || next.primaryStoryModeId !== appliedRecommendation.primaryStoryMode.id
-                  || next.secondaryStoryModeId !== (appliedRecommendation.secondaryStoryMode?.id ?? "")
-                )
-              ) {
+              if (appliedRecommendation && !matchesAppliedResourceRecommendation(next, appliedRecommendation)) {
                 setAppliedRecommendation(null);
+                if (
+                  patch.powerSystemPreference === undefined
+                  && next.powerSystemPreference === appliedRecommendation.powerSystem?.mode
+                ) {
+                  next.powerSystemPreference = "ai_recommend";
+                }
               }
+              latestBasicFormRef.current = next;
               return next;
             });
           }}
@@ -249,14 +263,43 @@ export default function NovelCreate() {
             <BookFramingQuickFillButton
               basicForm={basicForm}
               genreOptions={genreOptions}
-              onApplySuggestion={(patch) => setBasicForm((prev) => patchNovelBasicForm(prev, patch))}
+              onApplySuggestion={(patch) => setBasicForm((prev) => {
+                const next = patchNovelBasicForm(prev, patch);
+                latestBasicFormRef.current = next;
+                return next;
+              })}
             />
           )}
           resourceRecommendation={(
             <NovelCreateResourceRecommendationCard
               basicForm={basicForm}
-              onApplySuggestion={(patch) => setBasicForm((prev) => patchNovelBasicForm(prev, patch))}
-              onApplyRecommendation={(recommendation) => setAppliedRecommendation(recommendation)}
+              initialRecommendation={appliedRecommendation}
+              onApplySuggestion={(patch) => setBasicForm((prev) => {
+                const next = patchNovelBasicForm(prev, patch);
+                latestBasicFormRef.current = next;
+                return next;
+              })}
+              onApplyRecommendation={(recommendation) => {
+                const nextForm = patchNovelBasicForm(latestBasicFormRef.current, {
+                  genreId: recommendation.genre.id,
+                  primaryStoryModeId: recommendation.primaryStoryMode.id,
+                  secondaryStoryModeId: recommendation.secondaryStoryMode?.id ?? "",
+                  ...(recommendation.powerSystem?.mode ? { powerSystemPreference: recommendation.powerSystem.mode } : {}),
+                });
+                latestBasicFormRef.current = nextForm;
+                setAppliedRecommendation(recommendation);
+                if (workflowTaskIdFromQuery) {
+                  void bootstrapNovelWorkflow({
+                    workflowTaskId: workflowTaskIdFromQuery,
+                    lane: "manual_create",
+                    title: nextForm.title,
+                    seedPayload: {
+                      basicForm: nextForm,
+                      resourceRecommendation: recommendation,
+                    },
+                  }, "inline").catch(() => undefined);
+                }
+              }}
             />
           )}
           titleQuickFill={(

@@ -9,6 +9,7 @@ import { PrismaEventLog, type EventLog, type StepContext } from "../../../../mod
 import { simulateCharacterAgencyDraft } from "../../../../services/novel/agency";
 import type { KernelModelPolicy } from "../modelPolicy/types";
 import { readManualChapterRequest } from "../manual/contract";
+import { safeAppendExperimentalEvent, safeListExperimentalEvents } from "./safeEventLog";
 
 function parseJsonList(raw: string | null | undefined, limit = 6): string[] {
   if (!raw?.trim()) return [];
@@ -22,22 +23,30 @@ function parseJsonList(raw: string | null | undefined, limit = 6): string[] {
   }
 }
 
-function resolveTriggerPoint(input: {
+export function resolveCharacterAgencyTriggerPoint(input: {
   from: number;
   to: number;
   adaptiveSnapshot?: DirectorAdaptiveWindowSnapshot | null;
-}): { atChapterOrder: number; triggerReason: string } {
+}): {
+  atChapterOrder: number;
+  triggerKind: "milestone" | "window_start";
+  triggerMilestoneLabel?: string;
+  triggerReason: string;
+} {
   const milestone = input.adaptiveSnapshot?.keyMilestones.find(
     (item) => item.chapterOrder >= input.from && item.chapterOrder <= input.to,
   );
   if (milestone) {
     return {
       atChapterOrder: milestone.chapterOrder,
+      triggerKind: "milestone",
+      triggerMilestoneLabel: milestone.label,
       triggerReason: `关键节点第 ${milestone.chapterOrder} 章：${milestone.label}`,
     };
   }
   return {
     atChapterOrder: input.from,
+    triggerKind: "window_start",
     triggerReason: `导演窗口第 ${input.from} 章前角色草案推演`,
   };
 }
@@ -68,14 +77,43 @@ export async function runCharacterAgencyDraftForBatch(input: {
     return null;
   }
 
-  const { atChapterOrder, triggerReason } = resolveTriggerPoint({
+  const {
+    atChapterOrder,
+    triggerKind,
+    triggerMilestoneLabel,
+    triggerReason,
+  } = resolveCharacterAgencyTriggerPoint({
     from: range.from,
     to: range.to,
     adaptiveSnapshot: input.adaptiveSnapshot,
   });
+  const triggerMeta = {
+    triggerKind,
+    ...(triggerMilestoneLabel ? { triggerMilestoneLabel } : {}),
+  };
 
+  const generatedAt = new Date().toISOString();
   const eventLog = input.eventLog ?? new PrismaEventLog(db);
-  const existingEvents = await eventLog.list(context.runId);
+  const listed = await safeListExperimentalEvents(eventLog, context.runId, "D8");
+  if (!listed.ok) {
+    return {
+      status: "failed",
+      atChapterOrder,
+      triggerReason,
+      ...triggerMeta,
+      statusReasonCode: "event_log_failed",
+      draftOnly: true,
+      roundsExecuted: 0,
+      totalModelCalls: 0,
+      isolatedCharactersCount: 0,
+      droppedExcessCharacterIds: [],
+      turns: [],
+      detectedCollisions: [],
+      error: listed.error,
+      generatedAt,
+    };
+  }
+  const existingEvents = listed.events;
   const reused = existingEvents
     .filter((event) => event.type === "experimental_character_agency_draft")
     .map((event) => event.payload as DirectorCharacterAgencyDraftSnapshot)
@@ -90,7 +128,6 @@ export async function runCharacterAgencyDraftForBatch(input: {
     return reused;
   }
 
-  const generatedAt = new Date().toISOString();
   try {
     const [characters, mindSnapshots, relations, targetChapter, prevSummary] = await Promise.all([
       db.character.findMany({
@@ -154,6 +191,8 @@ export async function runCharacterAgencyDraftForBatch(input: {
         status: "skipped",
         atChapterOrder,
         triggerReason,
+        ...triggerMeta,
+        statusReasonCode: "insufficient_characters",
         draftOnly: true,
         roundsExecuted: 0,
         totalModelCalls: 0,
@@ -164,11 +203,11 @@ export async function runCharacterAgencyDraftForBatch(input: {
         error: "当前作品角色数少于 2 名，跳过角色自主草案推演。",
         generatedAt,
       };
-      await eventLog.append({
+      await safeAppendExperimentalEvent(eventLog, {
         runId: context.runId,
         type: "experimental_character_agency_draft",
         payload: skipped,
-      });
+      }, "D8");
       return skipped;
     }
 
@@ -245,6 +284,7 @@ export async function runCharacterAgencyDraftForBatch(input: {
       status: "completed",
       atChapterOrder: simulation.atChapterOrder,
       triggerReason,
+      ...triggerMeta,
       draftOnly: true,
       roundsExecuted: simulation.roundsExecuted,
       totalModelCalls: simulation.totalModelCalls,
@@ -254,11 +294,11 @@ export async function runCharacterAgencyDraftForBatch(input: {
       detectedCollisions: simulation.detectedCollisions,
       generatedAt,
     };
-    await eventLog.append({
+    await safeAppendExperimentalEvent(eventLog, {
       runId: context.runId,
       type: "experimental_character_agency_draft",
       payload: snapshot,
-    });
+    }, "D8");
     return snapshot;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -272,6 +312,7 @@ export async function runCharacterAgencyDraftForBatch(input: {
       status: "failed",
       atChapterOrder,
       triggerReason,
+      ...triggerMeta,
       draftOnly: true,
       roundsExecuted: 0,
       totalModelCalls: 0,
@@ -282,11 +323,11 @@ export async function runCharacterAgencyDraftForBatch(input: {
       error: message,
       generatedAt,
     };
-    await eventLog.append({
+    await safeAppendExperimentalEvent(eventLog, {
       runId: context.runId,
       type: "experimental_character_agency_draft",
       payload: failed,
-    });
+    }, "D8");
     return failed;
   }
 }

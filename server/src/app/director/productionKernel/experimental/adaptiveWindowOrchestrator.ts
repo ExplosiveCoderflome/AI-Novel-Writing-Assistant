@@ -10,6 +10,7 @@ import { checkModelRouteCompatibility } from "../../../../llm/modelCapabilities"
 import { planAdaptiveDirectorWindow } from "../../../../services/novel/director/adaptive";
 import type { KernelModelPolicy } from "../modelPolicy/types";
 import { readManualChapterRequest } from "../manual/contract";
+import { safeAppendExperimentalEvent, safeListExperimentalEvents } from "./safeEventLog";
 
 export interface AdaptiveWindowResolution {
   snapshot: DirectorAdaptiveWindowSnapshot;
@@ -50,8 +51,35 @@ export async function resolveAdaptiveWindowForBatch(input: {
     return null;
   }
 
+  const chapterCount = Math.max(1, range.to - range.from + 1);
+  const perChapterCap = Math.max(
+    5_000,
+    Math.floor(contract.launchInput.chapterTokenLimit ?? DEFAULT_ADAPTIVE_PER_CHAPTER_TOKEN_CAP),
+  );
+  const windowCap = perChapterCap * chapterCount;
+  const evaluatedAt = new Date().toISOString();
+
   const eventLog = input.eventLog ?? new PrismaEventLog(input.db);
-  const existingEvents = await eventLog.list(context.runId);
+  const listed = await safeListExperimentalEvents(eventLog, context.runId, "D4");
+  if (!listed.ok) {
+    const snapshot: DirectorAdaptiveWindowSnapshot = {
+      status: "fallback",
+      fromChapterOrder: range.from,
+      toChapterOrder: range.to,
+      windowSummary: "实验事件日志读取失败，已安全回退至标准执行策略并继续主链。",
+      summaryCode: "event_log_failed",
+      keyMilestones: [],
+      totalAuthorizedBudgetTokens: windowCap,
+      totalAllocatedTokens: 0,
+      fallbackUsedCount: chapterCount,
+      fallbackReason: listed.error,
+      fallbackReasonCode: "event_log_failed",
+      decisions: [],
+      evaluatedAt,
+    };
+    return { snapshot, decisionByOrder: new Map() };
+  }
+  const existingEvents = listed.events;
   const reused = existingEvents
     .filter((event) => event.type === "experimental_adaptive_window")
     .map((event) => event.payload as DirectorAdaptiveWindowSnapshot)
@@ -69,39 +97,34 @@ export async function resolveAdaptiveWindowForBatch(input: {
     };
   }
 
-  const chapterCount = Math.max(1, range.to - range.from + 1);
-  const perChapterCap = Math.max(
-    5_000,
-    Math.floor(contract.launchInput.chapterTokenLimit ?? DEFAULT_ADAPTIVE_PER_CHAPTER_TOKEN_CAP),
-  );
-  const windowCap = perChapterCap * chapterCount;
-  const evaluatedAt = new Date().toISOString();
-
   const preflight = (input.checkCompatibility ?? checkModelRouteCompatibility)({
     provider: modelPolicy.provider as LLMProvider,
     model: modelPolicy.model,
     requirements: { structuredOutput: true },
   });
   if (!preflight.compatible) {
+    const blockingReason = preflight.blockingIssues.join("；");
     const snapshot: DirectorAdaptiveWindowSnapshot = {
       status: "preflight_degraded",
       fromChapterOrder: range.from,
       toChapterOrder: range.to,
       windowSummary: "当前模型路由能力预检未通过，已安全回退至标准执行策略。",
+      summaryCode: "preflight_degraded",
       keyMilestones: [],
       totalAuthorizedBudgetTokens: windowCap,
       totalAllocatedTokens: 0,
       fallbackUsedCount: chapterCount,
-      fallbackReason: preflight.blockingIssues.join("；") || "模型路由不支持结构化输出。",
+      fallbackReason: blockingReason || "模型路由不支持结构化输出。",
+      ...(!blockingReason ? { fallbackReasonCode: "structured_output_unsupported" as const } : {}),
       preflightWarnings: preflight.warnings,
       decisions: [],
       evaluatedAt,
     };
-    await eventLog.append({
+    await safeAppendExperimentalEvent(eventLog, {
       runId: context.runId,
       type: "experimental_adaptive_window",
       payload: snapshot,
-    });
+    }, "D4");
     return { snapshot, decisionByOrder: new Map() };
   }
 
@@ -133,6 +156,7 @@ export async function resolveAdaptiveWindowForBatch(input: {
       effectiveModelCalls: decision.validation.effectivePlan.budget.maxModelCalls,
       replayFingerprint: decision.validation.replayFingerprint,
       rationale: decision.validation.effectivePlan.rationale,
+      ...(decision.validation.fallbackToStandard ? { rationaleCode: "standard_fallback" as const } : {}),
     }));
     const snapshot: DirectorAdaptiveWindowSnapshot = {
       status: decisions.length > 0 && decisions.every((d) => d.approved && !d.fallbackToStandard)
@@ -146,16 +170,39 @@ export async function resolveAdaptiveWindowForBatch(input: {
       keyMilestones: windowPlan.keyMilestones,
       totalAuthorizedBudgetTokens: windowPlan.totalAuthorizedBudgetTokens,
       totalAllocatedTokens: windowPlan.totalAllocatedTokens,
+      ...(windowPlan.remainingWindowBudgetTokens !== undefined
+        ? { remainingWindowBudgetTokens: windowPlan.remainingWindowBudgetTokens }
+        : {}),
       fallbackUsedCount: windowPlan.fallbackUsedCount,
       preflightWarnings: preflight.warnings.length > 0 ? preflight.warnings : undefined,
       decisions,
       evaluatedAt,
     };
-    await eventLog.append({
+    const appended = await safeAppendExperimentalEvent(eventLog, {
       runId: context.runId,
       type: "experimental_adaptive_window",
       payload: snapshot,
-    });
+    }, "D4");
+    if (!appended) {
+      // Keep runtime decisions aligned with persisted events so readKernelChapterBudget never split-brains.
+      const fallbackSnapshot: DirectorAdaptiveWindowSnapshot = {
+        status: "fallback",
+        fromChapterOrder: range.from,
+        toChapterOrder: range.to,
+        windowSummary: "实验事件日志写入失败，已安全回退至标准执行策略并继续主链。",
+        summaryCode: "event_log_failed",
+        keyMilestones: [],
+        totalAuthorizedBudgetTokens: windowCap,
+        totalAllocatedTokens: 0,
+        fallbackUsedCount: chapterCount,
+        fallbackReason: "实验事件日志写入失败。",
+        fallbackReasonCode: "event_log_failed",
+        preflightWarnings: preflight.warnings.length > 0 ? preflight.warnings : undefined,
+        decisions: [],
+        evaluatedAt,
+      };
+      return { snapshot: fallbackSnapshot, decisionByOrder: new Map() };
+    }
     return { snapshot, decisionByOrder: buildDecisionMap(decisions) };
   } catch (error) {
     const fallbackReason = error instanceof Error ? error.message : String(error);
@@ -170,6 +217,7 @@ export async function resolveAdaptiveWindowForBatch(input: {
       fromChapterOrder: range.from,
       toChapterOrder: range.to,
       windowSummary: "自适应窗口规划失败，已安全回退至标准执行策略并继续主链。",
+      summaryCode: "planning_failed",
       keyMilestones: [],
       totalAuthorizedBudgetTokens: windowCap,
       totalAllocatedTokens: 0,
@@ -179,11 +227,11 @@ export async function resolveAdaptiveWindowForBatch(input: {
       decisions: [],
       evaluatedAt,
     };
-    await eventLog.append({
+    await safeAppendExperimentalEvent(eventLog, {
       runId: context.runId,
       type: "experimental_adaptive_window",
       payload: snapshot,
-    });
+    }, "D4");
     return { snapshot, decisionByOrder: new Map() };
   }
 }
@@ -234,6 +282,23 @@ export function buildAdaptiveDistantProseQueriesMap(
     const queries = decision.distantProseQueries.map((item) => item.trim()).filter(Boolean);
     if (queries.length > 0) {
       map.set(decision.chapterOrder, queries);
+    }
+  }
+  return map.size > 0 ? map : undefined;
+}
+
+/**
+ * Collects per-chapter model call caps ONLY from approved, non-fallback D4 decisions.
+ */
+export function buildAdaptiveModelCallCapMap(
+  resolution: AdaptiveWindowResolution | null,
+): Map<number, number> | undefined {
+  if (!resolution) return undefined;
+  const map = new Map<number, number>();
+  for (const decision of resolution.decisionByOrder.values()) {
+    if (!decision.approved || decision.fallbackToStandard) continue;
+    if (Number.isSafeInteger(decision.effectiveModelCalls) && decision.effectiveModelCalls >= 1) {
+      map.set(decision.chapterOrder, Math.floor(decision.effectiveModelCalls));
     }
   }
   return map.size > 0 ? map : undefined;

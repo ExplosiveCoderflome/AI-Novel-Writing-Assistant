@@ -129,6 +129,18 @@ export function buildNovelUpdatePayload(basicForm: NovelBasicFormState) {
 
 export { formatCommercialTagsInput };
 
+export function matchesAppliedResourceRecommendation(
+  basicForm: Pick<NovelBasicFormState, "genreId" | "primaryStoryModeId" | "secondaryStoryModeId">,
+  recommendation: NovelCreateResourceRecommendation | null | undefined,
+): boolean {
+  if (!recommendation) return false;
+  return (
+    basicForm.genreId === recommendation.genre.id
+    && basicForm.primaryStoryModeId === recommendation.primaryStoryMode.id
+    && basicForm.secondaryStoryModeId === (recommendation.secondaryStoryMode?.id ?? "")
+  );
+}
+
 /** Build the manual creation request while keeping model selection out of the saved form. */
 export function buildManualNovelCreatePayload(
   basicForm: NovelBasicFormState,
@@ -136,8 +148,14 @@ export function buildManualNovelCreatePayload(
   selection: { provider?: string; model?: string; temperature?: number },
   resourceRecommendation?: NovelCreateResourceRecommendation | null,
 ) {
+  const basePayload = buildNovelCreatePayload(basicForm);
+  const effectivePowerSystemPreference = resourceRecommendation?.powerSystem?.mode
+    ?? (basicForm.powerSystemPreference !== "ai_recommend"
+      ? basicForm.powerSystemPreference
+      : basePayload.powerSystemPreference);
   return {
-    ...buildNovelCreatePayload(basicForm),
+    ...basePayload,
+    powerSystemPreference: effectivePowerSystemPreference,
     ...(resourceRecommendation ? { resourceRecommendation } : {}),
     manualWorkflowTaskId,
     provider: selection.provider?.trim() || undefined,

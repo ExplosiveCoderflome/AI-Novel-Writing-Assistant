@@ -249,15 +249,142 @@ export async function mount(mode) {
     await handle.cleanup();
     handle = null;
 
-    // 3. Panel renders D4 & D8 read-only telemetry in both zh-CN and en
+    // 3. Panel renders D4 & D8 read-only telemetry in both zh-CN and en (including code-based i18n fallbacks)
     handle = await mount("panel");
     assert.ok(doc.body.textContent.includes("实验运行回执（只读）"));
     assert.ok(doc.body.textContent.includes("仅草案 · 不写正文"));
     assert.ok(doc.body.textContent.includes("第1章轻量日常，第2章深度回读"));
-    assert.ok(doc.body.textContent.includes("两人同时现身渡口"));
+    assert.ok(doc.body.textContent.includes("林舟、沈晚 同时对「渡口」采取行动"));
     await handle.locale("en");
     assert.ok(doc.body.textContent.includes("Experimental receipts (read-only)"));
     assert.ok(doc.body.textContent.includes("Draft only · no prose writes"));
+    await handle.cleanup();
+    handle = null;
+
+    // 4. Non-blocking #3: English locale renders code-driven D4/D8 telemetry without Chinese system text
+    const i18nOutput = path.join(client, "tests", `.batch1-i18n-${process.pid}.mjs`);
+    await build({
+      stdin: {
+        resolveDir: client,
+        loader: "tsx",
+        contents: `
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { setLocale } from "./src/i18n";
+import { DirectorExperimentalTelemetryDisclosure } from "./src/components/directorNext/DirectorBatch1Sections";
+import {
+  buildManualNovelCreatePayload,
+  createDefaultNovelBasicFormState,
+  matchesAppliedResourceRecommendation,
+  patchNovelBasicForm,
+} from "./src/pages/novels/basicInfo/index.ts";
+export { buildManualNovelCreatePayload, createDefaultNovelBasicFormState, matchesAppliedResourceRecommendation, patchNovelBasicForm };
+export async function renderTelemetryEn() {
+  await setLocale("en");
+  const root = createRoot(document.getElementById("root"));
+  const telemetry = {
+    adaptiveWindow: {
+      status: "preflight_degraded",
+      fromChapterOrder: 1,
+      toChapterOrder: 2,
+      windowSummary: "中文旧文案回退",
+      summaryCode: "preflight_degraded",
+      keyMilestones: [],
+      totalAuthorizedBudgetTokens: 100000,
+      totalAllocatedTokens: 0,
+      fallbackUsedCount: 2,
+      fallbackReason: "中文旧原因",
+      fallbackReasonCode: "structured_output_unsupported",
+      decisions: [{
+        chapterOrder: 1, riskLevel: "turning_point", allowQuietChapter: false, planningDepth: "standard",
+        reviewScope: "standard", distantProseQueries: [], approved: false, fallbackToStandard: true,
+        clampedFields: [], blockingErrors: [], rejectedOverrides: [], effectiveTokenCap: 50000,
+        effectiveModelCalls: 6, replayFingerprint: "fp", rationale: "中文旧理由", rationaleCode: "standard_fallback",
+      }],
+      evaluatedAt: "2026-12-26T00:00:00.000Z",
+    },
+    characterAgencyDrafts: [{
+      status: "skipped",
+      atChapterOrder: 2,
+      triggerReason: "中文旧触发",
+      triggerKind: "milestone",
+      triggerMilestoneLabel: "Dockside",
+      statusReasonCode: "insufficient_characters",
+      draftOnly: true,
+      roundsExecuted: 0,
+      totalModelCalls: 0,
+      isolatedCharactersCount: 1,
+      droppedExcessCharacterIds: [],
+      turns: [],
+      detectedCollisions: [{ round: 1, involvedCharacters: ["Lin", "Shen"], sharedTarget: "Dock", summary: "中文旧冲突" }],
+      error: "中文旧错误",
+      generatedAt: "2026-12-26T00:00:00.000Z",
+    }],
+  };
+  await act(async () => { root.render(<DirectorExperimentalTelemetryDisclosure telemetry={telemetry} />); });
+  const text = document.body.textContent;
+  await act(async () => { root.unmount(); });
+  await setLocale("zh-CN");
+  return text;
+}
+`,
+      },
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      packages: "external",
+      jsx: "automatic",
+      alias: { "@": path.join(client, "src") },
+      define: { "import.meta.env": "{}" },
+      outfile: i18nOutput,
+      logLevel: "silent",
+      plugins: [nodeStyles],
+    });
+    try {
+      const mod = await import(pathToFileURL(i18nOutput).href);
+      const enText = await mod.renderTelemetryEn();
+      assert.ok(enText.includes("Model route capability preflight failed"));
+      assert.ok(enText.includes("does not support structured output"));
+      assert.ok(enText.includes("Safely fell back to the standard long-chapter production strategy"));
+      assert.ok(enText.includes("Milestone chapter 2: Dockside"));
+      assert.ok(enText.includes("Fewer than 2 characters exist in this book"));
+      assert.ok(enText.includes("Lin, Shen"));
+      assert.equal(/中文旧/.test(enText), false, `expected zero leaked Chinese system strings, got: ${enText}`);
+
+      // 5. Non-blocking #5: powerSystemPreference & matchesAppliedResourceRecommendation
+      const baseForm = mod.patchNovelBasicForm(mod.createDefaultNovelBasicFormState(), {
+        title: "Test Book",
+        genreId: "g1",
+        primaryStoryModeId: "m1",
+        secondaryStoryModeId: "",
+      });
+      const rec = {
+        summary: "s",
+        genre: { id: "g1", name: "G", path: "G", reason: "r", source: "ai_recommended" },
+        primaryStoryMode: { id: "m1", name: "M", path: "M", reason: "r", source: "ai_recommended" },
+        secondaryStoryMode: null,
+        powerSystem: { mode: "ranked", reason: "tiers", source: "ai_recommended" },
+        caution: null,
+        recommendedAt: "2026-12-26T00:00:00.000Z",
+      };
+      assert.equal(mod.matchesAppliedResourceRecommendation(baseForm, rec), true);
+      assert.equal(mod.matchesAppliedResourceRecommendation({ ...baseForm, genreId: "g2" }, rec), false);
+      const withRecPayload = mod.buildManualNovelCreatePayload(baseForm, "t1", { provider: "deepseek", model: "deepseek-chat" }, rec);
+      assert.equal(withRecPayload.powerSystemPreference, "ranked");
+      const plainPayload = mod.buildManualNovelCreatePayload(baseForm, "t2", { provider: "deepseek", model: "deepseek-chat" }, null);
+      assert.equal(plainPayload.powerSystemPreference, "none");
+    } finally {
+      if (fs.existsSync(i18nOutput)) fs.unlinkSync(i18nOutput);
+    }
+
+    // 6. Non-blocking #4 & #5 source contract checks for DirectorNovelPage dismissal & NovelCreate restore
+    const directorPageSrc = fs.readFileSync(path.join(client, "src/pages/directorNext/DirectorNovelPage.tsx"), "utf8");
+    assert.match(directorPageSrc, /foundationDismissStorageKey/);
+    assert.match(directorPageSrc, /onDismissFoundation=\{dismissCreatedFoundation\}/);
+    assert.match(directorPageSrc, /replace:\s*true/);
+    const novelCreateSrc = fs.readFileSync(path.join(client, "src/pages/novels/NovelCreate.tsx"), "utf8");
+    assert.match(novelCreateSrc, /seedPayload\?\.resourceRecommendation\s*&&\s*matchesAppliedResourceRecommendation/);
+    assert.match(novelCreateSrc, /initialRecommendation=\{appliedRecommendation\}/);
   } finally {
     if (handle) await handle.cleanup();
     restore.reverse().forEach((fn) => fn());

@@ -30,6 +30,7 @@ export interface DirectorAdaptiveWindowDecisionSnapshot {
   effectiveModelCalls: number;
   replayFingerprint: string;
   rationale: string;
+  rationaleCode?: "standard_fallback";
 }
 
 export interface DirectorAdaptiveWindowSnapshot {
@@ -37,11 +38,14 @@ export interface DirectorAdaptiveWindowSnapshot {
   fromChapterOrder: number;
   toChapterOrder: number;
   windowSummary: string;
+  summaryCode?: "preflight_degraded" | "planning_failed" | "event_log_failed";
   keyMilestones: Array<{ chapterOrder: number; label: string; whyCritical: string }>;
   totalAuthorizedBudgetTokens: number;
   totalAllocatedTokens: number;
+  remainingWindowBudgetTokens?: number;
   fallbackUsedCount: number;
   fallbackReason?: string | null;
+  fallbackReasonCode?: "structured_output_unsupported" | "event_log_failed";
   preflightWarnings?: string[];
   decisions: DirectorAdaptiveWindowDecisionSnapshot[];
   evaluatedAt: string;
@@ -51,6 +55,9 @@ export interface DirectorCharacterAgencyDraftSnapshot {
   status: "completed" | "skipped" | "failed";
   atChapterOrder: number;
   triggerReason: string;
+  triggerKind?: "milestone" | "window_start";
+  triggerMilestoneLabel?: string;
+  statusReasonCode?: "insufficient_characters" | "event_log_failed";
   draftOnly: true;
   roundsExecuted: number;
   totalModelCalls: number;

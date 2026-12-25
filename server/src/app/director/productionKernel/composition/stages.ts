@@ -17,7 +17,7 @@ import {readManualChapterRequest} from "../manual/contract";
 export function createNativeKernelStages(deps: NativeStageDependencies): UnitPorts["stages"] {
   const planner = new PlannerService(), review = createKernelReviewBudget(deps.db, deps.context);
   const native = createKernelNativeStagePrompts({ preflight: deps.preflight, budget: deps.budget,
-    fence: deps.fence, requestLimit: () => 32, resolveWriterContext: nativeWriterContext(deps),
+    fence: deps.fence, requestLimit: run => Math.min(32, deps.maxModelCallsByOrder?.get(run.progress.unit.order) ?? 32), resolveWriterContext: nativeWriterContext(deps),
     resolveAcceptanceContext: resolvePromptContextBlocksForAsset, invokeWriter: runTextPrompt,
     buildRepairRuntime: async input => buildRuntimePackage({ novelId: input.run.progress.unit.novelId,
       chapterId: input.run.progress.unit.chapterId, request: nativeRuntimeRequest(deps, input.run),

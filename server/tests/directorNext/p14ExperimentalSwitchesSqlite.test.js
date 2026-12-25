@@ -15,8 +15,20 @@ const {
   resolveAdaptiveWindowForBatch,
   applyAdaptiveDecisionToProfile,
   buildAdaptiveDistantProseQueriesMap,
+  buildAdaptiveModelCallCapMap,
+  resolveCharacterAgencyTriggerPoint,
   runCharacterAgencyDraftForBatch,
 } = require("../../dist/app/director/productionKernel/experimental/index.js");
+const {
+  createKernelChapterBudget,
+  createKernelChapterBatchHandler,
+  productionBatchOwnerKey,
+  readKernelPausedChapterBudget,
+} = require("../../dist/app/director/productionKernel/index.js");
+const {
+  BLOCKED,
+  kernelBudgetMode,
+} = require("../../dist/app/director/productionKernel/execution/budgetReader.js");
 
 function makeEventLogMemory() {
   const events = [];
@@ -76,6 +88,12 @@ function makeStepContext(novelId, experimental, range = { from: 1, to: 3 }) {
 }
 
 async function cleanupNovel(novelId) {
+  const runId = `run-${novelId}`;
+  await prisma.chapterArtifactSyncCheckpoint.deleteMany({ where: { novelId } });
+  await prisma.productionUnitRun.deleteMany({ where: { novelId } });
+  await prisma.directorNextEvent.deleteMany({ where: { runId } });
+  await prisma.directorNextRunControl.deleteMany({ where: { runId } });
+  await prisma.directorNextRun.deleteMany({ where: { id: runId } });
   await prisma.characterRelation.deleteMany({ where: { novelId } });
   await prisma.characterMindSnapshot.deleteMany({ where: { novelId } });
   await prisma.character.deleteMany({ where: { novelId } });
@@ -450,9 +468,548 @@ test("P1-4 D8 ON isolates per-character secrets, writes ZERO mainline DB records
     });
     assert.equal(failed.status, "failed");
     assert.equal(failed.draftOnly, true);
+    assert.equal(failed.triggerKind, "milestone");
+    assert.equal(failed.triggerMilestoneLabel, "渡口试探");
     assert.match(failed.error, /agency model error/);
   } finally {
     promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    await cleanupNovel(novelId);
+  }
+});
+
+test("P1-4 D4 enforces effectiveTokenCap, effectiveModelCalls, window remaining budget, manual override, and keeps fallback chapters at standard cap", async () => {
+  const novelId = "p14-d4-budget-enforce";
+  const runId = `run-${novelId}`;
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "D4 预算强约束测试", directorVersion: "v2", directorEpoch: 1 } });
+  await prisma.chapter.createMany({
+    data: [
+      { id: `${novelId}-c1`, novelId, order: 1, title: "日常第一章", authorProvenance: "ai_generated" },
+      { id: `${novelId}-c2`, novelId, order: 2, title: "关键第二章", authorProvenance: "ai_generated" },
+      { id: `${novelId}-c3`, novelId, order: 3, title: "锁定第三章", authorProvenance: "human_locked" },
+    ],
+  });
+
+  const context = makeStepContext(novelId, { adaptiveWindowStrategy: true }, { from: 1, to: 3 });
+  context.contract.stepIdsInScope = ["chapter_batch"];
+  context.contract.launchInput.chapterTokenLimit = 50_000;
+  context.contract.launchInput.chapterBudgetAutomatic = true;
+  context.execution = { leaseOwner: "worker:d4-budget" };
+
+  await prisma.directorNextRun.create({
+    data: {
+      id: runId,
+      novelId,
+      driver: "auto",
+      planVersion: context.contract.planVersion,
+      contractJson: JSON.stringify(context.contract),
+    },
+  });
+  await prisma.directorNextRunControl.create({
+    data: {
+      runId,
+      novelId,
+      version: 1,
+      status: "running",
+      cursorStepId: "chapter_batch",
+      leaseOwner: "worker:d4-budget",
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+    },
+  });
+
+  const adaptiveSnapshot = {
+    status: "applied",
+    fromChapterOrder: 1,
+    toChapterOrder: 3,
+    windowSummary: "window summary",
+    keyMilestones: [],
+    totalAuthorizedBudgetTokens: 45_000,
+    totalAllocatedTokens: 40_000,
+    remainingWindowBudgetTokens: 5_000,
+    fallbackUsedCount: 1,
+    decisions: [
+      {
+        chapterOrder: 1,
+        riskLevel: "routine",
+        allowQuietChapter: true,
+        planningDepth: "lightweight",
+        reviewScope: "light",
+        distantProseQueries: [],
+        approved: true,
+        fallbackToStandard: false,
+        clampedFields: [],
+        blockingErrors: [],
+        rejectedOverrides: [],
+        effectiveTokenCap: 18_000,
+        effectiveModelCalls: 2,
+        replayFingerprint: "fp1",
+        rationale: "lightweight ch1",
+      },
+      {
+        chapterOrder: 2,
+        riskLevel: "turning_point",
+        allowQuietChapter: false,
+        planningDepth: "standard",
+        reviewScope: "standard",
+        distantProseQueries: [],
+        approved: true,
+        fallbackToStandard: false,
+        clampedFields: [],
+        blockingErrors: [],
+        rejectedOverrides: [],
+        effectiveTokenCap: 35_000,
+        effectiveModelCalls: 4,
+        replayFingerprint: "fp2",
+        rationale: "standard ch2",
+      },
+      {
+        chapterOrder: 3,
+        riskLevel: "turning_point",
+        allowQuietChapter: false,
+        planningDepth: "standard",
+        reviewScope: "standard",
+        distantProseQueries: [],
+        approved: false,
+        fallbackToStandard: true,
+        clampedFields: [],
+        blockingErrors: ["locked"],
+        rejectedOverrides: [],
+        effectiveTokenCap: 10_000,
+        effectiveModelCalls: 1,
+        replayFingerprint: "fp3",
+        rationale: "fallback ch3",
+        rationaleCode: "standard_fallback",
+      },
+    ],
+    evaluatedAt: "2026-12-26T00:00:00.000Z",
+  };
+  await prisma.directorNextEvent.create({
+    data: {
+      id: `${runId}:1`,
+      runId,
+      seq: 1,
+      type: "experimental_adaptive_window",
+      payloadJson: JSON.stringify(adaptiveSnapshot),
+    },
+  });
+
+  try {
+    const budget = createKernelChapterBudget(prisma, context);
+    const u1 = { novelId, chapterId: `${novelId}-c1`, order: 1 };
+    const u2 = { novelId, chapterId: `${novelId}-c2`, order: 2 };
+    const u3 = { novelId, chapterId: `${novelId}-c3`, order: 3 };
+
+    // 1. Approved lightweight chapter is strictly capped at 18k and auto-top-up is disabled
+    const b1Initial = await budget.read(u1);
+    assert.equal(b1Initial.limit, 18_000);
+    assert.equal(b1Initial.modelCallLimit, 2);
+    assert.equal(b1Initial.canAutoTopUp, false);
+    assert.equal(b1Initial.windowRemainingTokens, 45_000);
+    assert.equal(await budget.preflight(u1, "c1-over", 18_001), false);
+    assert.equal(await budget.reserve(u1, "c1-over", 18_001), false);
+
+    // 2. Model call cap: 2 distinct reservations allowed, idempotent repeat/top-up allowed, 3rd denied, release frees slot
+    assert.equal(await budget.reserve(u1, "c1-call-1", 10_000), true);
+    await budget.observe(u1, "c1-call-1", {
+      invocationId: "inv-c1-1",
+      novelId,
+      chapterId: u1.chapterId,
+      runId,
+      status: "completed",
+      usage: { totalTokens: 10_000 },
+      startedAt: new Date(0),
+      finishedAt: new Date(1),
+    });
+    assert.equal(await budget.reserve(u1, "c1-call-2", 5_000), true);
+    // Same key top-up does not consume an extra call slot
+    assert.equal(await budget.reserve(u1, "c1-call-2", 7_000), true);
+    // 3rd distinct call slot is rejected even though tokens remain (18k - 17k = 1k)
+    assert.equal(await budget.preflight(u1, "c1-call-3", 500), false);
+    assert.equal(await budget.reserve(u1, "c1-call-3", 500), false);
+    // Releasing an undispatched reservation frees its slot
+    await budget.releaseUndispatched(u1, "c1-call-2");
+    assert.equal(await budget.reserve(u1, "c1-call-3", 6_000), true);
+    await budget.observe(u1, "c1-call-3", {
+      invocationId: "inv-c1-3",
+      novelId,
+      chapterId: u1.chapterId,
+      runId,
+      status: "completed",
+      usage: { totalTokens: 6_000 },
+      startedAt: new Date(0),
+      finishedAt: new Date(1),
+    });
+
+    // 3. Fallback chapter keeps full standard 50k cap and no D4 call cap
+    const b3 = await budget.read(u3);
+    assert.equal(b3.limit, 50_000);
+    assert.equal(b3.modelCallLimit, undefined);
+    assert.equal(await budget.reserve(u3, "c3-std", 15_000), true);
+    await budget.observe(u3, "c3-std", {
+      invocationId: "inv-c3-1",
+      novelId,
+      chapterId: u3.chapterId,
+      runId,
+      status: "completed",
+      usage: { totalTokens: 15_000 },
+      startedAt: new Date(0),
+      finishedAt: new Date(1),
+    });
+
+    // 4. Window remaining budget constrains ch2: 45k - (16k + 15k) = 14k < ch2 effectiveTokenCap 35k
+    const b2 = await budget.read(u2);
+    assert.equal(b2.limit, 14_000);
+    assert.equal(b2.windowRemainingTokens, 14_000);
+    assert.equal(await budget.reserve(u2, "c2-over-window", 14_001), false);
+    assert.equal(await budget.reserve(u2, "c2-fit-window", 14_000), true);
+    await budget.observe(u2, "c2-fit-window", {
+      invocationId: "inv-c2-1",
+      novelId,
+      chapterId: u2.chapterId,
+      runId,
+      status: "completed",
+      usage: { totalTokens: 14_000 },
+      startedAt: new Date(0),
+      finishedAt: new Date(1),
+    });
+    assert.equal((await budget.read(u2)).windowRemainingTokens, 0);
+
+    // 5. Paused budget projection reports effective D4 limit (18k) for c1
+    const unitRun = await prisma.productionUnitRun.create({
+      data: {
+        id: `${runId}-u1`,
+        ownerKey: productionBatchOwnerKey(runId),
+        novelId,
+        chapterId: u1.chapterId,
+        profileSnapshotJson: JSON.stringify(createLongChapterProfile("standard")),
+        policySnapshotJson: JSON.stringify({ policy: { blockingAction: "continue_with_warning" } }),
+        modelSnapshotJson: JSON.stringify({
+          provider: "deepseek",
+          model: "deepseek-chat",
+          promptVersion: "native-kernel@1",
+          configVersion: "cfg-v1",
+          inputFingerprint: "fp-v1",
+        }),
+        progressJson: JSON.stringify({ unit: u1, completed: [], repairAttemptsUsed: 0 }),
+        stageArtifactsJson: JSON.stringify({
+          receipts: {},
+          deferredDescriptor: { stage: "draft", descriptor: { callsModel: true, input: {}, inputFingerprint: "in-1", promptVersion: "p-1", configVersion: "cfg-v1", outputTokens: 18_001 } },
+        }),
+        activeStage: null,
+        activeRequestKey: null,
+      },
+    });
+    await prisma.chapterArtifactSyncCheckpoint.upsert({
+      where: {
+        novelId_chapterId_contentHash_artifactType_syncMode: {
+          novelId,
+          chapterId: u1.chapterId,
+          contentHash: "c1-over",
+          artifactType: BLOCKED,
+          syncMode: kernelBudgetMode(runId),
+        },
+      },
+      create: {
+        novelId,
+        chapterId: u1.chapterId,
+        contentHash: "c1-over",
+        artifactType: BLOCKED,
+        syncMode: kernelBudgetMode(runId),
+        status: "blocked",
+        sourceType: "production_kernel",
+        sourceStage: "budget",
+        metadataJson: JSON.stringify({ version: 1, runId, requestKey: "c1-over", tokens: 18_001 }),
+      },
+      update: { status: "blocked" },
+    });
+    const pausedView = await readKernelPausedChapterBudget(prisma, context.contract, {
+      status: "paused",
+      pause: { kind: "manual_recovery", reason: "budget" },
+    });
+    assert.ok(pausedView);
+    // Remaining window budget constrains c1: 45k - (c3 15k + c2 14k) = 16k < c1 effectiveTokenCap 18k.
+    assert.equal(pausedView.tokenLimit, 16_000);
+
+    // 6. Explicit manual chapter_budget_granted overrides D4 cap
+    await prisma.directorNextEvent.create({
+      data: {
+        id: `${runId}:2`,
+        runId,
+        seq: 2,
+        type: "chapter_budget_granted",
+        payloadJson: JSON.stringify({
+          commandId: "cmd-grant-1",
+          jobId: unitRun.id,
+          chapterId: u1.chapterId,
+          metric: "uncached_tokens_v1",
+          tokenLimit: 40_000,
+        }),
+      },
+    });
+    const overridden = await budget.read(u1);
+    assert.equal(overridden.limit, 40_000);
+    assert.equal(overridden.modelCallLimit, undefined);
+
+    // 7. buildAdaptiveModelCallCapMap includes only approved non-fallback decisions
+    const callCapMap = buildAdaptiveModelCallCapMap({
+      snapshot: adaptiveSnapshot,
+      decisionByOrder: new Map(adaptiveSnapshot.decisions.map((d) => [d.chapterOrder, d])),
+    });
+    assert.equal(callCapMap.get(1), 2);
+    assert.equal(callCapMap.get(2), 4);
+    assert.equal(callCapMap.has(3), false);
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});
+
+test("P1-4 D8 triggers via beforeUnit right before milestone chapter so prior same-batch summary enters prompt", async () => {
+  const novelId = "p14-d8-timing";
+  const runId = `run-${novelId}`;
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "D8 时机测试", directorVersion: "v2", directorEpoch: 1 } });
+  await prisma.character.createMany({
+    data: [
+      { id: `${novelId}-ch1`, novelId, name: "林舟", role: "主角", outerGoal: "查明旧案", currentGoal: "追踪线索", secret: "S1" },
+      { id: `${novelId}-ch2`, novelId, name: "沈晚", role: "对手", outerGoal: "掩盖证据", currentGoal: "销毁原件", secret: "S2" },
+    ],
+  });
+  await prisma.chapter.createMany({
+    data: [
+      { id: `${novelId}-c1`, novelId, order: 1, title: "第一章", content: "c1" },
+      { id: `${novelId}-c2`, novelId, order: 2, title: "第二章", expectation: "节点对峙", content: "c2" },
+      { id: `${novelId}-c3`, novelId, order: 3, title: "第三章", content: "c3" },
+    ],
+  });
+  const context = makeStepContext(novelId, { characterAgencyDraft: true }, { from: 1, to: 3 });
+  context.contract.stepIdsInScope = ["chapter_batch"];
+  context.execution = { leaseOwner: "worker:d8-timing" };
+  await prisma.directorNextRun.create({
+    data: { id: runId, novelId, driver: "auto", planVersion: context.contract.planVersion, contractJson: JSON.stringify(context.contract) },
+  });
+  await prisma.directorNextRunControl.create({
+    data: { runId, novelId, version: 1, status: "running", cursorStepId: "chapter_batch", leaseOwner: "worker:d8-timing", leaseExpiresAt: new Date(Date.now() + 60_000) },
+  });
+
+  const adaptiveSnapshot = {
+    status: "applied",
+    fromChapterOrder: 1,
+    toChapterOrder: 3,
+    windowSummary: "summary",
+    keyMilestones: [{ chapterOrder: 2, label: "渡口对峙", whyCritical: "核心节点" }],
+    totalAuthorizedBudgetTokens: 150_000,
+    totalAllocatedTokens: 50_000,
+    fallbackUsedCount: 0,
+    decisions: [],
+    evaluatedAt: "2026-12-26T00:00:00.000Z",
+  };
+  const trigger = resolveCharacterAgencyTriggerPoint({ from: 1, to: 3, adaptiveSnapshot });
+  assert.equal(trigger.atChapterOrder, 2);
+  assert.equal(trigger.triggerKind, "milestone");
+  assert.equal(trigger.triggerMilestoneLabel, "渡口对峙");
+
+  const eventLog = makeEventLogMemory();
+  const capturedSummaryOrders = [];
+  const stepOrder = [];
+  let agencyInvocationCount = 0;
+
+  try {
+    const profile = createLongChapterProfile("standard");
+    const crypto = require("node:crypto");
+    const runtime = {
+      beforeUnit: async (unit) => {
+        stepOrder.push(`before:${unit.order}`);
+        // Simulate chapter 1 writing its summary before chapter 2's D8 draft runs.
+        if (unit.order === 2) {
+          await prisma.chapterSummary.create({
+            data: {
+              novelId,
+              chapterId: `${novelId}-c1`,
+              summary: "第一章同批次新鲜前情：林舟在茶馆发现了半张撕毁的船票。",
+            },
+          });
+        }
+        if (unit.order !== trigger.atChapterOrder) return;
+        agencyInvocationCount += 1;
+        await runCharacterAgencyDraftForBatch({
+          db: prisma,
+          context,
+          modelPolicy: { provider: "deepseek", model: "deepseek-chat" },
+          adaptiveSnapshot,
+          eventLog,
+          simulateDraft: async (simInput) => {
+            capturedSummaryOrders.push(simInput.publicSituationSummary);
+            return {
+              novelId,
+              atChapterOrder: simInput.atChapterOrder,
+              draftOnly: true,
+              maxCharactersCap: 5,
+              maxRoundsCap: 2,
+              roundsExecuted: 1,
+              totalModelCalls: 2,
+              isolatedCharactersCount: simInput.characters.length,
+              droppedExcessCharacterIds: [],
+              turns: [],
+              detectedCollisions: [],
+            };
+          },
+        });
+      },
+    };
+    const handler = createKernelChapterBatchHandler({
+      assertActive: async () => {},
+      readChapters: () => prisma.chapter.findMany({
+        where: { novelId, order: { gte: 1, lte: 3 } },
+        select: { id: true, novelId: true, order: true, content: true },
+        orderBy: { order: "asc" },
+      }),
+      readOutcome: async () => undefined,
+      runChapter: async (_context, chapter) => {
+        const unit = { novelId: chapter.novelId, chapterId: chapter.id, order: chapter.order };
+        await runtime.beforeUnit(unit);
+        const contentHash = crypto.createHash("sha256").update(chapter.content).digest("hex");
+        return {
+          status: "completed",
+          debts: [],
+          progress: {
+            unit,
+            completed: [...profile.stages],
+            selected: "original",
+            selectedContentHash: contentHash,
+            committedContentHash: contentHash,
+            reconcileStatus: "completed",
+            repairAttemptsUsed: 0,
+          },
+        };
+      },
+      hashBatch: (chapters) => crypto.createHash("sha256").update(JSON.stringify(chapters)).digest("hex"),
+    });
+
+    const result = await handler(context);
+    assert.ok(result.artifact);
+    assert.equal(agencyInvocationCount, 1);
+    assert.deepEqual(stepOrder, ["before:1", "before:2", "before:3"]);
+    assert.equal(capturedSummaryOrders.length, 1);
+    assert.match(capturedSummaryOrders[0], /半张撕毁的船票/);
+    const stepSource = require("node:fs").readFileSync(
+      require("node:path").join(__dirname, "../../src/app/director/productionKernel/batch/step.ts"),
+      "utf8",
+    );
+    assert.match(stepSource, /await runtime\.beforeUnit\?\.\(unit\)/);
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});
+
+test("P1-4 event log read/write failures degrade safely without aborting D4 or D8", async () => {
+  const novelId = "p14-event-log-fail";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "事件表异常测试", directorVersion: "v2", directorEpoch: 1 } });
+  await prisma.chapter.create({ data: { id: `${novelId}-c1`, novelId, order: 1, title: "第一章" } });
+  try {
+    const d4Context = makeStepContext(novelId, { adaptiveWindowStrategy: true }, { from: 1, to: 1 });
+    const d8Context = makeStepContext(novelId, { characterAgencyDraft: true }, { from: 1, to: 1 });
+
+    // 1. eventLog.list throws
+    const brokenListLog = {
+      list: async () => { throw new Error("sqlite read error"); },
+      append: async () => { throw new Error("should not append"); },
+    };
+    const d4ListFail = await resolveAdaptiveWindowForBatch({
+      db: prisma,
+      context: d4Context,
+      modelPolicy: { provider: "deepseek", model: "deepseek-chat" },
+      eventLog: brokenListLog,
+      planWindow: async () => { throw new Error("should not invoke AI when list fails"); },
+    });
+    assert.equal(d4ListFail.snapshot.status, "fallback");
+    assert.equal(d4ListFail.snapshot.summaryCode, "event_log_failed");
+    assert.equal(d4ListFail.snapshot.fallbackReasonCode, "event_log_failed");
+    assert.equal(d4ListFail.decisionByOrder.size, 0);
+
+    const d8ListFail = await runCharacterAgencyDraftForBatch({
+      db: prisma,
+      context: d8Context,
+      modelPolicy: { provider: "deepseek", model: "deepseek-chat" },
+      eventLog: brokenListLog,
+    });
+    assert.equal(d8ListFail.status, "failed");
+    assert.equal(d8ListFail.statusReasonCode, "event_log_failed");
+
+    // 2. eventLog.append throws in preflight, success, and catch paths
+    const brokenAppendLog = {
+      list: async () => [],
+      append: async () => { throw new Error("sqlite write error"); },
+    };
+    const d4PreflightWriteFail = await resolveAdaptiveWindowForBatch({
+      db: prisma,
+      context: d4Context,
+      modelPolicy: { provider: "deepseek", model: "deepseek-chat" },
+      eventLog: brokenAppendLog,
+      checkCompatibility: () => ({ compatible: false, blockingIssues: [], warnings: [], unknownCapabilities: [], capabilities: {} }),
+    });
+    assert.equal(d4PreflightWriteFail.snapshot.status, "preflight_degraded");
+    assert.equal(d4PreflightWriteFail.snapshot.summaryCode, "preflight_degraded");
+    assert.equal(d4PreflightWriteFail.snapshot.fallbackReasonCode, "structured_output_unsupported");
+
+    const d4SuccessWriteFail = await resolveAdaptiveWindowForBatch({
+      db: prisma,
+      context: d4Context,
+      modelPolicy: { provider: "deepseek", model: "deepseek-chat" },
+      eventLog: brokenAppendLog,
+      planWindow: async () => ({
+        novelId,
+        fromChapterOrder: 1,
+        toChapterOrder: 1,
+        windowSummary: "ok",
+        keyMilestones: [],
+        decisions: [{
+          chapterOrder: 1,
+          riskLevel: "routine",
+          allowQuietChapter: true,
+          distantProseQueries: [],
+          proposedPlan: {},
+          validation: {
+            approved: true,
+            fallbackToStandard: false,
+            clampedFields: [],
+            blockingErrors: [],
+            rejectedOverrides: [],
+            replayFingerprint: "fp",
+            effectivePlan: { planningDepth: "lightweight", reviewScope: "light", budget: { maxTotalChapterTokens: 18_000, maxModelCalls: 2 }, rationale: "light" },
+          },
+        }],
+        totalAuthorizedBudgetTokens: 50_000,
+        totalAllocatedTokens: 18_000,
+        remainingWindowBudgetTokens: 32_000,
+        fallbackUsedCount: 0,
+      }),
+    });
+    // Must degrade to empty decision map so runtime never split-brains with persisted events
+    assert.equal(d4SuccessWriteFail.snapshot.status, "fallback");
+    assert.equal(d4SuccessWriteFail.snapshot.summaryCode, "event_log_failed");
+    assert.equal(d4SuccessWriteFail.decisionByOrder.size, 0);
+
+    const d4CatchWriteFail = await resolveAdaptiveWindowForBatch({
+      db: prisma,
+      context: d4Context,
+      modelPolicy: { provider: "deepseek", model: "deepseek-chat" },
+      eventLog: brokenAppendLog,
+      planWindow: async () => { throw new Error("planner boom"); },
+    });
+    assert.equal(d4CatchWriteFail.snapshot.status, "fallback");
+    assert.equal(d4CatchWriteFail.snapshot.summaryCode, "planning_failed");
+
+    const d8SkippedWriteFail = await runCharacterAgencyDraftForBatch({
+      db: prisma,
+      context: d8Context,
+      modelPolicy: { provider: "deepseek", model: "deepseek-chat" },
+      eventLog: brokenAppendLog,
+    });
+    assert.equal(d8SkippedWriteFail.status, "skipped");
+    assert.equal(d8SkippedWriteFail.statusReasonCode, "insufficient_characters");
+    assert.equal(d8SkippedWriteFail.triggerKind, "window_start");
+  } finally {
     await cleanupNovel(novelId);
   }
 });

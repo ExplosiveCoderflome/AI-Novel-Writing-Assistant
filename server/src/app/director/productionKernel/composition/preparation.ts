@@ -69,7 +69,7 @@ export function nativePreparation(deps: NativeStageDependencies) {
     },
     assertOwnership: (tx, run) => deps.ownership(tx, run.progress),
     invoke: (run, steps, assertSources) => createKernelPreparationPromptInvoker({ preflight: deps.preflight, budget: deps.budget,
-      requestLimit: () => 32, fence: async current => { await deps.fence(current); await assertSources(); } }, run, steps),
+      requestLimit: current => Math.min(32, deps.maxModelCallsByOrder?.get(current.progress.unit.order) ?? 32), fence: async current => { await deps.fence(current); await assertSources(); } }, run, steps),
     assembler: { assemble: async (...args) => {
       const [novelId, chapterId, request, options] = args;
       const extraQueries = deps.extraDistantProseQueriesByOrder?.get(deps.unit.order);

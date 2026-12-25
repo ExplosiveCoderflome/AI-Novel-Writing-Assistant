@@ -92,7 +92,19 @@ export function DirectorStartSetupSummaryDisclosure({
 }
 
 function AdaptiveWindowTelemetryBlock({ snapshot }: { snapshot: DirectorAdaptiveWindowSnapshot }) {
-  const { t } = useUiTranslation("directorNext");
+  const { t, i18n } = useUiTranslation("directorNext");
+  const windowSummaryText = snapshot.summaryCode === "preflight_degraded"
+    ? t("experimental.summaryPreflightDegraded")
+    : snapshot.summaryCode === "planning_failed"
+      ? t("experimental.summaryPlanningFailed")
+      : snapshot.summaryCode === "event_log_failed"
+        ? t("experimental.summaryEventLogFailed")
+        : snapshot.windowSummary;
+  const fallbackReasonText = snapshot.fallbackReasonCode === "structured_output_unsupported"
+    ? t("experimental.fallbackReasonStructuredOutputUnsupported")
+    : snapshot.fallbackReasonCode === "event_log_failed"
+      ? t("experimental.fallbackReasonEventLogFailed")
+      : snapshot.fallbackReason;
   const statusLabel = snapshot.status === "applied"
     ? t("experimental.statusApplied")
     : snapshot.status === "preflight_degraded"
@@ -121,7 +133,7 @@ function AdaptiveWindowTelemetryBlock({ snapshot }: { snapshot: DirectorAdaptive
           {statusLabel}
         </span>
       </div>
-      <p className="text-xs leading-5 text-muted-foreground">{snapshot.windowSummary}</p>
+      <p className="text-xs leading-5 text-muted-foreground">{windowSummaryText}</p>
       <p className="text-[11px] tabular-nums text-muted-foreground">
         {t("experimental.tokenAllocation", {
           authorized: formatNumber(snapshot.totalAuthorizedBudgetTokens),
@@ -129,30 +141,35 @@ function AdaptiveWindowTelemetryBlock({ snapshot }: { snapshot: DirectorAdaptive
           fallback: snapshot.fallbackUsedCount,
         })}
       </p>
-      {snapshot.fallbackReason ? (
+      {fallbackReasonText ? (
         <p className="rounded-md bg-warning/10 px-2.5 py-1.5 text-xs text-foreground">
-          {t("experimental.fallbackReasonLabel", { reason: snapshot.fallbackReason })}
+          {t("experimental.fallbackReasonLabel", { reason: fallbackReasonText })}
         </p>
       ) : null}
       {snapshot.decisions.length > 0 ? (
         <ul className="space-y-1.5 text-xs">
-          {snapshot.decisions.map((decision) => (
-            <li key={decision.chapterOrder} className="rounded-md bg-muted/40 px-2.5 py-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="font-medium text-foreground">
-                  {t("experimental.chapterDecisionLabel", { order: decision.chapterOrder })} · {riskLabel(decision.riskLevel)} · {depthLabel(decision.planningDepth)}
-                </span>
-                <span className="text-[11px] text-muted-foreground">
-                  {decision.fallbackToStandard || !decision.approved
-                    ? t("experimental.decisionFallback")
-                    : decision.clampedFields.length > 0
-                      ? t("experimental.decisionClamped")
-                      : t("experimental.decisionApproved")}
-                </span>
-              </div>
-              <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{decision.rationale}</p>
-            </li>
-          ))}
+          {snapshot.decisions.map((decision) => {
+            const rationaleText = decision.rationaleCode === "standard_fallback"
+              ? t("experimental.rationaleStandardFallback")
+              : decision.rationale;
+            return (
+              <li key={decision.chapterOrder} className="rounded-md bg-muted/40 px-2.5 py-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-medium text-foreground">
+                    {t("experimental.chapterDecisionLabel", { order: decision.chapterOrder })} · {riskLabel(decision.riskLevel)} · {depthLabel(decision.planningDepth)}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {decision.fallbackToStandard || !decision.approved
+                      ? t("experimental.decisionFallback")
+                      : decision.clampedFields.length > 0
+                        ? t("experimental.decisionClamped")
+                        : t("experimental.decisionApproved")}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{rationaleText}</p>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </div>
@@ -160,7 +177,8 @@ function AdaptiveWindowTelemetryBlock({ snapshot }: { snapshot: DirectorAdaptive
 }
 
 function CharacterAgencyTelemetryBlock({ drafts }: { drafts: DirectorCharacterAgencyDraftSnapshot[] }) {
-  const { t } = useUiTranslation("directorNext");
+  const { t, i18n } = useUiTranslation("directorNext");
+  const listSeparator = i18n.resolvedLanguage === "en" ? ", " : "、";
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -175,10 +193,23 @@ function CharacterAgencyTelemetryBlock({ drafts }: { drafts: DirectorCharacterAg
           : draft.status === "skipped"
             ? t("experimental.agencyStatusSkipped")
             : t("experimental.agencyStatusFailed");
+        const triggerText = draft.triggerKind === "milestone" && draft.triggerMilestoneLabel
+          ? t("experimental.agencyTriggerMilestone", {
+            order: draft.atChapterOrder,
+            label: draft.triggerMilestoneLabel,
+          })
+          : draft.triggerKind === "window_start"
+            ? t("experimental.agencyTriggerWindowStart", { order: draft.atChapterOrder })
+            : draft.triggerReason;
+        const errorText = draft.statusReasonCode === "insufficient_characters"
+          ? t("experimental.agencyErrorInsufficientCharacters")
+          : draft.statusReasonCode === "event_log_failed"
+            ? t("experimental.agencyErrorEventLogFailed")
+            : draft.error;
         return (
           <div key={`${draft.atChapterOrder}:${draft.generatedAt}:${index}`} className="space-y-2 rounded-md bg-muted/40 p-2.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <span className="font-medium text-foreground">{draft.triggerReason}</span>
+              <span className="font-medium text-foreground">{triggerText}</span>
               <span className="text-[11px] text-muted-foreground">{statusLabel}</span>
             </div>
             <p className="text-[11px] tabular-nums text-muted-foreground">
@@ -189,14 +220,20 @@ function CharacterAgencyTelemetryBlock({ drafts }: { drafts: DirectorCharacterAg
                 calls: draft.totalModelCalls,
               })}
             </p>
-            {draft.error ? <p className="text-xs text-destructive">{draft.error}</p> : null}
+            {errorText ? <p className="text-xs text-destructive">{errorText}</p> : null}
             {draft.detectedCollisions.map((collision, cIndex) => (
               <p key={`${collision.round}:${collision.sharedTarget}:${cIndex}`} className="rounded bg-warning/10 px-2 py-1 text-[11px] text-foreground">
-                {t("experimental.agencyCollisionLabel", {
-                  round: collision.round,
-                  target: collision.sharedTarget,
-                  summary: collision.summary,
-                })}
+                {collision.involvedCharacters.length >= 2
+                  ? t("experimental.agencyCollisionDetail", {
+                    round: collision.round,
+                    characters: collision.involvedCharacters.join(listSeparator),
+                    target: collision.sharedTarget,
+                  })
+                  : t("experimental.agencyCollisionLabel", {
+                    round: collision.round,
+                    target: collision.sharedTarget,
+                    summary: collision.summary,
+                  })}
               </p>
             ))}
             {draft.turns.length > 0 ? (

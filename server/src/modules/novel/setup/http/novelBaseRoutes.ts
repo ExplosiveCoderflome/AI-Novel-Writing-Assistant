@@ -280,6 +280,7 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
           const brief = buildFoundationBrief({
             recommendation: foundation.recommendation,
             promptBlock: foundation.promptBlock,
+            writingLanguage: createInput.writingLanguage,
           });
           if (brief) {
             foundationSnapshot = {
@@ -298,6 +299,7 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
           const brief = buildFoundationBrief({
             recommendation: resourceRecommendation,
             promptBlock: foundation.promptBlock,
+            writingLanguage: createInput.writingLanguage,
           });
           if (brief) {
             foundationSnapshot = {

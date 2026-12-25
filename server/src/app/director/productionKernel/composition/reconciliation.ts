@@ -36,7 +36,8 @@ export function nativeReconcile(deps: NativeStageDependencies) {
     asset: PromptAsset<I, O, R>; promptInput: I; options: PromptExecutionOptions }): ArtifactExtractionPort {
     return { ...port, async invoke(ctx, prepared, key) {
       const native = request(prepared.input, ctx.run), ready = await preflight.prepare(native);
-      return ready.execute(() => runKernelRequestScope({ unit: ctx.run.progress.unit, requestKey: key, maxRequests: 32,
+      return ready.execute(() => runKernelRequestScope({ unit: ctx.run.progress.unit, requestKey: key,
+        maxRequests: Math.min(32, deps.maxModelCallsByOrder?.get(ctx.run.progress.unit.order) ?? 32),
         reserveTokens: ready.reserveTokens, budget: deps.budget, fence: () => deps.fence(ctx.run) }, () => port.invoke(ctx, prepared, key)));
     } };
   }

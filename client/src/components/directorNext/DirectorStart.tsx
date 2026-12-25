@@ -37,8 +37,8 @@ function StartField({label, qualifier, children}: {label: string; qualifier?: st
   );
 }
 
-export default function DirectorStart({novelId, estimatedChapterCount, defaultChapterLength = null, nextChapter, initialStory, initialStoryFromAutoDraft = false, setupSummary, createdFoundation = null, worldId, suggestedRange, initialDriver = "assisted"}: {
-  novelId: string; estimatedChapterCount: number | null; defaultChapterLength?: number | null; nextChapter: number; initialStory: string; initialStoryFromAutoDraft?: boolean; setupSummary?: DirectorStartSetupSummary; createdFoundation?: CreatedNovelFoundation | null; worldId?: string | null;
+export default function DirectorStart({novelId, estimatedChapterCount, defaultChapterLength = null, nextChapter, initialStory, initialStoryFromAutoDraft = false, setupSummary, createdFoundation = null, onDismissFoundation, worldId, suggestedRange, initialDriver = "assisted"}: {
+  novelId: string; estimatedChapterCount: number | null; defaultChapterLength?: number | null; nextChapter: number; initialStory: string; initialStoryFromAutoDraft?: boolean; setupSummary?: DirectorStartSetupSummary; createdFoundation?: CreatedNovelFoundation | null; onDismissFoundation?: () => void; worldId?: string | null;
   suggestedRange?: {from:number;to:number}|null;
   initialDriver?: DirectorDriver;
 }) {
@@ -169,7 +169,10 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
           <button
             type="button"
             className="shrink-0 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-            onClick={() => setDismissedFoundation(true)}
+            onClick={() => {
+              setDismissedFoundation(true);
+              onDismissFoundation?.();
+            }}
           >
             {uiI18n.t("handoff.foundationNoticeDismiss", {ns: "directorNext"})}
           </button>

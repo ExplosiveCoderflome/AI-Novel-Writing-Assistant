@@ -344,3 +344,79 @@ test("#638 story_macro and book_contract include foundationBrief as optional dro
     await cleanupFixtures({ taskIds: [taskId], novelIds: [novelId] });
   }
 });
+
+test("#638 English novels generate English foundation brief labels with no Chinese wrapper text", async () => {
+  const enRec = {
+    summary: "Anchor the novel around forensic mystery.",
+    genre: {
+      id: "g-638-en",
+      name: "Mystery",
+      path: "Mystery / Procedural",
+      reason: "Clue-driven escalation keeps chapters taut.",
+      source: "ai_recommended",
+    },
+    primaryStoryMode: {
+      id: "m-638-en-1",
+      name: "Investigation",
+      path: "Mystery / Investigation",
+      reason: "Each chapter uncovers a new verifiable lead.",
+      source: "ai_recommended",
+    },
+    secondaryStoryMode: {
+      id: "m-638-en-2",
+      name: "Slice of Life",
+      path: "Daily / Quiet Beats",
+      reason: "Provides breathing room between reveals.",
+      source: "ai_recommended",
+    },
+    powerSystem: {
+      mode: "none",
+      reason: "Grounded realism forbids supernatural tiers.",
+      source: "ai_recommended",
+    },
+    caution: "Do not reveal the mastermind before Volume 2.",
+    recommendedAt: "2026-12-26T00:00:00.000Z",
+  };
+  const brief = buildFoundationBrief({
+    recommendation: enRec,
+    promptBlock: "Genre foundation: Mystery / Procedural",
+    writingLanguage: "en",
+  });
+  assert.ok(brief);
+  assert.match(brief, /Recommendation summary:/);
+  assert.match(brief, /Genre foundation \(Mystery \/ Procedural\):/);
+  assert.match(brief, /Primary story mode \(Mystery \/ Investigation\):/);
+  assert.match(brief, /Secondary story mode \(Daily \/ Quiet Beats\):/);
+  assert.match(brief, /Power system \(none\):/);
+  assert.match(brief, /Caution: Do not reveal the mastermind/);
+  assert.match(brief, /Creative foundation summary:/);
+  assert.equal(/[\u4e00-\u9fff]/.test(brief), false, `expected zero Chinese chars in EN brief, got:\n${brief}`);
+
+  const novelId = "n-638-en-read";
+  const taskId = "t-638-en-read";
+  await cleanupFixtures({ taskIds: [taskId], novelIds: [novelId] });
+  await prisma.novel.create({ data: { id: novelId, title: "EN Brief Test", writingLanguage: "en", directorVersion: "v2" } });
+  await prisma.novelWorkflowTask.create({
+    data: {
+      id: taskId,
+      novelId,
+      lane: "manual_create",
+      title: "EN Brief Test",
+      status: "waiting_approval",
+      seedPayloadJson: JSON.stringify({
+        basicForm: { title: "EN Brief Test", writingLanguage: "en" },
+        resourceRecommendation: enRec,
+        foundationPromptBlock: "Genre foundation: Mystery / Procedural",
+      }),
+    },
+  });
+  try {
+    const readBrief = await readNovelManualFoundationBrief(novelId);
+    assert.ok(readBrief);
+    assert.match(readBrief, /Recommendation summary:/);
+    assert.match(readBrief, /Caution:/);
+    assert.equal(/[\u4e00-\u9fff]/.test(readBrief), false);
+  } finally {
+    await cleanupFixtures({ taskIds: [taskId], novelIds: [novelId] });
+  }
+});

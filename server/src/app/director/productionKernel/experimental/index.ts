@@ -2,6 +2,10 @@ export {
   resolveAdaptiveWindowForBatch,
   applyAdaptiveDecisionToProfile,
   buildAdaptiveDistantProseQueriesMap,
+  buildAdaptiveModelCallCapMap,
   type AdaptiveWindowResolution,
 } from "./adaptiveWindowOrchestrator";
-export { runCharacterAgencyDraftForBatch } from "./characterAgencyOrchestrator";
+export {
+  resolveCharacterAgencyTriggerPoint,
+  runCharacterAgencyDraftForBatch,
+} from "./characterAgencyOrchestrator";

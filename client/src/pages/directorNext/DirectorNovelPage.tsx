@@ -58,6 +58,31 @@ type ProseImpactReview = {
   reason: string;
 };
 
+function foundationDismissStorageKey(novelId: string, recommendedAt: string): string {
+  return `ai-novel.director.foundationDismissed:${novelId}:${recommendedAt}`;
+}
+
+function isFoundationNoticeDismissed(novelId: string, recommendedAt: string): boolean {
+  if (!novelId || !recommendedAt) return false;
+  try {
+    return typeof window !== "undefined"
+      && window.localStorage.getItem(foundationDismissStorageKey(novelId, recommendedAt)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markFoundationNoticeDismissed(novelId: string, recommendedAt: string): void {
+  if (!novelId || !recommendedAt) return;
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(foundationDismissStorageKey(novelId, recommendedAt), "1");
+    }
+  } catch {
+    // Ignore storage quota or sandbox restrictions.
+  }
+}
+
 export default function DirectorNovelPage({ previewOnly = false }: { previewOnly?: boolean }) {
   useUiTranslation("directorNext");
   const { novelId: routeNovelId = "" } = useParams();
@@ -90,6 +115,12 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const [createdFoundation, setCreatedFoundation] = useState<CreatedNovelFoundation | null>(null);
   const handledLocationStateRef = useRef<unknown>(null);
   useEffect(() => { setCreatedFoundation(null); }, [novelId]);
+  const dismissCreatedFoundation = useCallback(() => {
+    if (createdFoundation?.recommendation?.recommendedAt) {
+      markFoundationNoticeDismissed(novelId, createdFoundation.recommendation.recommendedAt);
+    }
+    setCreatedFoundation(null);
+  }, [createdFoundation, novelId]);
   useEffect(() => {
     if (preview) return;
     const state = location.state as {
@@ -98,8 +129,16 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       createdFoundation?: CreatedNovelFoundation;
     } | null;
     if (!state || handledLocationStateRef.current === state) return;
-    if (state.createdFoundation) {
-      setCreatedFoundation(state.createdFoundation);
+    const { createdFoundation: incomingFoundation, ...remainingState } = state;
+    if (incomingFoundation) {
+      handledLocationStateRef.current = state;
+      if (!isFoundationNoticeDismissed(novelId, incomingFoundation.recommendation.recommendedAt)) {
+        setCreatedFoundation(incomingFoundation);
+      }
+      navigate(`${location.pathname}${location.search}${location.hash}`, {
+        replace: true,
+        state: Object.keys(remainingState).length > 0 ? remainingState : null,
+      });
     }
     if (state.bookEditPrefillPrompt?.trim()) {
       handledLocationStateRef.current = state;
@@ -116,7 +155,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         nonce,
       });
     }
-  }, [location.state, preview]);
+  }, [location.hash, location.pathname, location.search, location.state, navigate, novelId, preview]);
   const [bookHistoryOpen, setBookHistoryOpen] = useState(false);
   const [stageSummaryOpen, setStageSummaryOpen] = useState(false);
   const drawerWidthsRef = useRef({
@@ -443,7 +482,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     const initialStoryFromAutoDraft = !savedStoryInput && Boolean(book.fallbackStoryInput);
     return book.outlineBinding
       ? <OutlineWritingControls key={`${view?.runId ?? novelId}:${book.chapters.filter(hasChapterProse).length}`} book={book} initialStory={bookDescription ?? ""} worldId={bookWorldId}/>
-      : <DirectorStart key={`${view?.runId ?? novelId}:${range?.from ?? "planning"}:${book.novel.defaultChapterLength ?? ""}:${book.storyInputSource ?? ""}`} novelId={novelId} estimatedChapterCount={book.novel.estimatedChapterCount} defaultChapterLength={book.novel.defaultChapterLength ?? null} nextChapter={Math.max(0,...book.chapters.filter(hasChapterProse).map(chapter=>chapter.order))+1} initialStory={effectiveInitialStory} initialStoryFromAutoDraft={initialStoryFromAutoDraft} setupSummary={book.setupSummary} createdFoundation={createdFoundation} worldId={bookWorldId} suggestedRange={range} initialDriver={driver}/>;
+      : <DirectorStart key={`${view?.runId ?? novelId}:${range?.from ?? "planning"}:${book.novel.defaultChapterLength ?? ""}:${book.storyInputSource ?? ""}`} novelId={novelId} estimatedChapterCount={book.novel.estimatedChapterCount} defaultChapterLength={book.novel.defaultChapterLength ?? null} nextChapter={Math.max(0,...book.chapters.filter(hasChapterProse).map(chapter=>chapter.order))+1} initialStory={effectiveInitialStory} initialStoryFromAutoDraft={initialStoryFromAutoDraft} setupSummary={book.setupSummary} createdFoundation={createdFoundation} onDismissFoundation={dismissCreatedFoundation} worldId={bookWorldId} suggestedRange={range} initialDriver={driver}/>;
   } : null;
   const canOpenPreparation = startForm && !error && (!view || canLaunchDirectorRun(view));
 

@@ -19,4 +19,6 @@ export interface NativeStageDependencies {
   postGenerationStyleReview?: PostGenerationStyleReviewPort;
   /** Optional approved D4 distant prose queries keyed by chapter order (strictly opt-in). */
   extraDistantProseQueriesByOrder?: ReadonlyMap<number, readonly string[]>;
+  /** Optional approved D4 per-chapter model call caps keyed by chapter order (strictly opt-in). */
+  maxModelCallsByOrder?: ReadonlyMap<number, number>;
 }

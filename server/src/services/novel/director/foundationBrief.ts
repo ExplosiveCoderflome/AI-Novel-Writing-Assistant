@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/novelResourceRecommendation";
 import { prisma } from "../../../db/prisma";
 
@@ -34,23 +35,29 @@ function truncateCleanly(text: string, maxLength: number): string {
 export function buildFoundationBrief(input: {
   recommendation?: NovelCreateResourceRecommendation | null;
   promptBlock?: string | null;
+  writingLanguage?: WritingLanguage;
   maxLength?: number;
 }): string | null {
   const maxLength = Math.max(200, Math.floor(input.maxLength ?? FOUNDATION_BRIEF_MAX_CHARS));
+  const isEn = normalizeWritingLanguage(input.writingLanguage) === "en";
   const rec = input.recommendation;
   const sections: string[] = [];
 
   if (rec) {
     const summary = cleanText(rec.summary);
-    if (summary) sections.push(`推荐综述：${summary}`);
+    if (summary) sections.push(isEn ? `Recommendation summary: ${summary}` : `推荐综述：${summary}`);
 
     const genrePath = cleanText(rec.genre?.path || rec.genre?.name);
     const genreReason = cleanText(rec.genre?.reason);
     if (genrePath || genreReason) {
       sections.push(
-        genreReason
-          ? `题材基底（${genrePath || "已选"}）：${genreReason}`
-          : `题材基底：${genrePath}`,
+        isEn
+          ? (genreReason
+            ? `Genre foundation (${genrePath || "selected"}): ${genreReason}`
+            : `Genre foundation: ${genrePath}`)
+          : (genreReason
+            ? `题材基底（${genrePath || "已选"}）：${genreReason}`
+            : `题材基底：${genrePath}`),
       );
     }
 
@@ -58,9 +65,13 @@ export function buildFoundationBrief(input: {
     const primaryReason = cleanText(rec.primaryStoryMode?.reason);
     if (primaryPath || primaryReason) {
       sections.push(
-        primaryReason
-          ? `主推进模式（${primaryPath || "已选"}）：${primaryReason}`
-          : `主推进模式：${primaryPath}`,
+        isEn
+          ? (primaryReason
+            ? `Primary story mode (${primaryPath || "selected"}): ${primaryReason}`
+            : `Primary story mode: ${primaryPath}`)
+          : (primaryReason
+            ? `主推进模式（${primaryPath || "已选"}）：${primaryReason}`
+            : `主推进模式：${primaryPath}`),
       );
     }
 
@@ -69,9 +80,13 @@ export function buildFoundationBrief(input: {
       const secondaryReason = cleanText(rec.secondaryStoryMode.reason);
       if (secondaryPath || secondaryReason) {
         sections.push(
-          secondaryReason
-            ? `副推进模式（${secondaryPath || "已选"}）：${secondaryReason}`
-            : `副推进模式：${secondaryPath}`,
+          isEn
+            ? (secondaryReason
+              ? `Secondary story mode (${secondaryPath || "selected"}): ${secondaryReason}`
+              : `Secondary story mode: ${secondaryPath}`)
+            : (secondaryReason
+              ? `副推进模式（${secondaryPath || "已选"}）：${secondaryReason}`
+              : `副推进模式：${secondaryPath}`),
         );
       }
     }
@@ -79,14 +94,18 @@ export function buildFoundationBrief(input: {
     if (rec.powerSystem) {
       const powerReason = cleanText(rec.powerSystem.reason);
       sections.push(
-        powerReason
-          ? `战力体系（${rec.powerSystem.mode}）：${powerReason}`
-          : `战力体系：${rec.powerSystem.mode}`,
+        isEn
+          ? (powerReason
+            ? `Power system (${rec.powerSystem.mode}): ${powerReason}`
+            : `Power system: ${rec.powerSystem.mode}`)
+          : (powerReason
+            ? `战力体系（${rec.powerSystem.mode}）：${powerReason}`
+            : `战力体系：${rec.powerSystem.mode}`),
       );
     }
 
     const caution = cleanText(rec.caution);
-    if (caution) sections.push(`避坑提示：${caution}`);
+    if (caution) sections.push(isEn ? `Caution: ${caution}` : `避坑提示：${caution}`);
   }
 
   const promptBlock = cleanText(input.promptBlock);
@@ -94,7 +113,9 @@ export function buildFoundationBrief(input: {
     const coreText = sections.join("\n");
     const remaining = maxLength - coreText.length - (coreText ? 12 : 0);
     if (remaining >= 60) {
-      const blockSection = `创作底座摘要：\n${promptBlock}`;
+      const blockSection = isEn
+        ? `Creative foundation summary:\n${promptBlock}`
+        : `创作底座摘要：\n${promptBlock}`;
       sections.push(
         blockSection.length > remaining
           ? truncateCleanly(blockSection, remaining)
@@ -133,8 +154,20 @@ export function mergeFoundationIntoSeedPayload(
   });
 }
 
+function resolveSeedWritingLanguage(
+  record: Record<string, unknown>,
+  explicit?: WritingLanguage,
+): WritingLanguage {
+  if (explicit) return normalizeWritingLanguage(explicit);
+  const basicForm = record.basicForm && typeof record.basicForm === "object" && !Array.isArray(record.basicForm)
+    ? (record.basicForm as Record<string, unknown>)
+    : null;
+  return normalizeWritingLanguage(basicForm?.writingLanguage ?? record.writingLanguage);
+}
+
 export function extractFoundationBriefFromSeedPayload(
   seedPayloadJson: string | null | undefined,
+  writingLanguage?: WritingLanguage,
 ): string | null {
   const record = parseSeedRecord(seedPayloadJson);
   const direct = typeof record.foundationBrief === "string" ? cleanText(record.foundationBrief) : "";
@@ -146,11 +179,16 @@ export function extractFoundationBriefFromSeedPayload(
     : null;
   const promptBlock = typeof record.foundationPromptBlock === "string" ? record.foundationPromptBlock : null;
   if (!recommendation && !promptBlock) return null;
-  return buildFoundationBrief({ recommendation, promptBlock });
+  return buildFoundationBrief({
+    recommendation,
+    promptBlock,
+    writingLanguage: resolveSeedWritingLanguage(record, writingLanguage),
+  });
 }
 
 export function extractFoundationSnapshotFromSeedPayload(
   seedPayloadJson: string | null | undefined,
+  writingLanguage?: WritingLanguage,
 ): ManualCreateFoundationSnapshot | null {
   const record = parseSeedRecord(seedPayloadJson);
   const recommendation = record.resourceRecommendation && typeof record.resourceRecommendation === "object"
@@ -160,7 +198,11 @@ export function extractFoundationSnapshotFromSeedPayload(
   const promptBlock = typeof record.foundationPromptBlock === "string" ? record.foundationPromptBlock : "";
   const foundationBrief = typeof record.foundationBrief === "string" && record.foundationBrief.trim()
     ? truncateCleanly(cleanText(record.foundationBrief), FOUNDATION_BRIEF_MAX_CHARS)
-    : (buildFoundationBrief({ recommendation, promptBlock }) ?? "");
+    : (buildFoundationBrief({
+      recommendation,
+      promptBlock,
+      writingLanguage: resolveSeedWritingLanguage(record, writingLanguage),
+    }) ?? "");
   return {
     aiRecommended: record.foundationAiRecommended === true,
     recommendation,
@@ -186,7 +228,11 @@ export async function readNovelManualFoundationBrief(novelId: string): Promise<s
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     select: {
       seedPayloadJson: true,
+      novel: { select: { writingLanguage: true } },
     },
   });
-  return extractFoundationBriefFromSeedPayload(task?.seedPayloadJson);
+  return extractFoundationBriefFromSeedPayload(
+    task?.seedPayloadJson,
+    task?.novel?.writingLanguage ? normalizeWritingLanguage(task.novel.writingLanguage) : undefined,
+  );
 }
