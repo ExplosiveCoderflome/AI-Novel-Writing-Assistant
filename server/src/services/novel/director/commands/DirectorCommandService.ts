@@ -184,26 +184,19 @@ function resolveConfirmRequestFromTaskSeed(
   const savedWritingMode = seed.writingMode ?? basicForm.writingMode;
   const writingMode = input.writingMode ?? savedWritingMode;
   const canRecoverSeedSource = input.writingMode === undefined || input.writingMode === savedWritingMode;
-  const seededContinuationSourceId = typeof seed.continuationBookAnalysisId === "string"
-    ? seed.continuationBookAnalysisId
-    : typeof basicForm.continuationBookAnalysisId === "string" ? basicForm.continuationBookAnalysisId : undefined;
-  const seededReferenceSourceId = typeof seed.referenceBookAnalysisId === "string"
-    ? seed.referenceBookAnalysisId
-    : typeof basicForm.referenceBookAnalysisId === "string" ? basicForm.referenceBookAnalysisId : undefined;
-  const continuationBookAnalysisId = input.continuationBookAnalysisId !== undefined
-    ? input.continuationBookAnalysisId
-    : canRecoverSeedSource ? seededContinuationSourceId : undefined;
-  const referenceBookAnalysisId = input.referenceBookAnalysisId !== undefined
-    ? input.referenceBookAnalysisId
-    : canRecoverSeedSource ? seededReferenceSourceId : undefined;
-  const continuationSourceId = typeof continuationBookAnalysisId === "string" ? continuationBookAnalysisId : undefined;
-  const referenceSourceId = typeof referenceBookAnalysisId === "string" ? referenceBookAnalysisId : undefined;
+  const resolveAnalysisId = (key: "continuationBookAnalysisId" | "referenceBookAnalysisId") => {
+    const saved = typeof seed[key] === "string" ? seed[key] : basicForm[key];
+    const value = input[key] !== undefined ? input[key] : canRecoverSeedSource ? saved : undefined;
+    return typeof value === "string" && value.trim() ? value : undefined;
+  };
+  const continuationBookAnalysisId = resolveAnalysisId("continuationBookAnalysisId");
+  const referenceBookAnalysisId = resolveAnalysisId("referenceBookAnalysisId");
   // An explicitly cleared or changed source cannot inherit the previous seed contract.
-  const carryoverMode = writingMode === "continuation" && continuationSourceId
+  const carryoverMode = writingMode === "continuation" && continuationBookAnalysisId
     ? "continuation" as const
-    : writingMode !== "continuation" && referenceSourceId ? "adaptation" as const : "";
+    : writingMode !== "continuation" && referenceBookAnalysisId ? "adaptation" as const : "";
   const carryoverSourceId = carryoverMode === "continuation"
-    ? continuationSourceId : referenceSourceId;
+    ? continuationBookAnalysisId : referenceBookAnalysisId;
   const hasExplicitCarryover = input.creativeCarryoverContract !== undefined;
   const savedCarryover = parseCreativeCarryoverContract(seed.creativeCarryoverContract);
   const seedCarryover = savedCarryover?.adopted === true
@@ -211,8 +204,8 @@ function resolveConfirmRequestFromTaskSeed(
     ? savedCarryover : undefined;
   const parsedSeedCloseness = creativeCarryoverClosenessModeSchema.safeParse(seed.referenceClosenessMode);
   const seedClosenessMode = parsedSeedCloseness.success ? parsedSeedCloseness.data : undefined;
-  const seedClosenessMatchesRequest = Boolean(referenceSourceId)
-    && seed.referenceBookAnalysisId === referenceSourceId;
+  const seedClosenessMatchesRequest = Boolean(referenceBookAnalysisId)
+    && seed.referenceBookAnalysisId === referenceBookAnalysisId;
   const creativeCarryoverContract = hasExplicitCarryover
     ? input.creativeCarryoverContract
     : seedCarryover;
@@ -223,8 +216,8 @@ function resolveConfirmRequestFromTaskSeed(
   const normalized: DirectorConfirmRequest = {
     ...input,
     ...(writingMode === "original" || writingMode === "continuation" ? { writingMode } : {}),
-    ...(continuationBookAnalysisId !== undefined ? { continuationBookAnalysisId } : {}),
-    ...(referenceBookAnalysisId !== undefined ? { referenceBookAnalysisId } : {}),
+    continuationBookAnalysisId,
+    referenceBookAnalysisId,
     ...(hasExplicitCarryover || creativeCarryoverContract ? { creativeCarryoverContract } : {}),
     ...(referenceClosenessMode ? { referenceClosenessMode } : {}),
     ...(issuePolicy ? {

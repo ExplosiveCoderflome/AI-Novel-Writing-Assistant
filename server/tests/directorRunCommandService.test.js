@@ -66,6 +66,69 @@ test("director command service queues candidate confirmation as a serialized com
   }
 });
 
+test("confirmation recovery removes default empty analysis IDs from an original opening seed", async () => {
+  const harness = createHarness(createTask({
+    novelId: null,
+    seedPayloadJson: JSON.stringify({
+      writingMode: "original",
+      basicForm: { writingMode: "original", referenceBookAnalysisId: "", continuationBookAnalysisId: "" },
+    }),
+  }));
+  try {
+    await harness.service.enqueueConfirmCandidateCommand(createConfirmRequest());
+    const payload = JSON.parse(harness.commands[0].payloadJson).confirmRequest;
+    const seed = harness.bootstraps[0].seedPayload;
+    assert.equal(payload.referenceBookAnalysisId, undefined);
+    assert.equal(payload.continuationBookAnalysisId, undefined);
+    assert.equal(seed.referenceBookAnalysisId, undefined);
+    assert.equal(seed.continuationBookAnalysisId, undefined);
+    assert.equal(seed.basicForm.referenceBookAnalysisId, undefined);
+    assert.equal(seed.basicForm.continuationBookAnalysisId, undefined);
+  } finally {
+    harness.restore();
+  }
+});
+
+test("confirmation recovery removes default empty continuation analysis ID", async () => {
+  const harness = createHarness(createTask({
+    novelId: null,
+    seedPayloadJson: JSON.stringify({
+      writingMode: "continuation",
+      basicForm: { writingMode: "continuation", referenceBookAnalysisId: "", continuationBookAnalysisId: "   " },
+    }),
+  }));
+  try {
+    await harness.service.enqueueConfirmCandidateCommand(createConfirmRequest({ writingMode: "continuation" }));
+    const payload = JSON.parse(harness.commands[0].payloadJson).confirmRequest;
+    const seed = harness.bootstraps[0].seedPayload;
+    assert.equal(payload.continuationBookAnalysisId, undefined);
+    assert.equal(seed.continuationBookAnalysisId, undefined);
+    assert.equal(seed.basicForm.continuationBookAnalysisId, undefined);
+  } finally {
+    harness.restore();
+  }
+});
+
+test("an explicitly cleared analysis ID does not fall back to the saved source", async () => {
+  const harness = createHarness(createTask({
+    novelId: null,
+    seedPayloadJson: JSON.stringify({
+      writingMode: "continuation",
+      continuationBookAnalysisId: "saved-analysis",
+      basicForm: { writingMode: "continuation", continuationBookAnalysisId: "saved-analysis" },
+    }),
+  }));
+  try {
+    await harness.service.enqueueConfirmCandidateCommand(createConfirmRequest({
+      writingMode: "continuation", continuationBookAnalysisId: "",
+    }));
+    const payload = JSON.parse(harness.commands[0].payloadJson).confirmRequest;
+    assert.equal(payload.continuationBookAnalysisId, undefined);
+  } finally {
+    harness.restore();
+  }
+});
+
 test("director confirmation restores adopted carryover contract and closeness from its saved launch seed", async () => {
   const contract = adaptationContract();
   const harness = createHarness(createTask({

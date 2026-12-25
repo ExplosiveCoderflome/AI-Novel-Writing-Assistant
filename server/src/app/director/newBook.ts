@@ -87,9 +87,10 @@ export async function launchNewDirectorBook(
   const requestedCarryover = input.creativeCarryoverContract?.adopted === true ? input.creativeCarryoverContract : null;
   const isOriginalOpening = source === "original_opening"
     && input.writingMode !== "continuation" && existing?.writingMode !== "continuation";
+  const shouldResolveWritingPlatform = source === "original_opening" && (!existing || isOriginalOpening);
   await assertOpeningOwner?.();
   let writingPlatformPreference = input.writingPlatformPreference;
-  if (isOriginalOpening && !existing?.writingPlatformSnapshotJson) {
+  if (shouldResolveWritingPlatform && !existing?.writingPlatformSnapshotJson) {
     if (existing?.writingPlatform) {
       writingPlatformPreference = existing.writingPlatform as WritingPlatform;
     } else if (writingPlatformPreference === "ai_recommend") {
@@ -154,7 +155,7 @@ export async function launchNewDirectorBook(
   }
   let novel = existing ?? await new NovelCoreService().createNovel({id:reservedNovelId,title:input.title ?? input.candidate.workingTitle,description:input.description ?? input.candidate.logline,
       openingIssuePolicy: input.issuePolicy, writingLanguage: input.writingLanguage,
-      writingPlatformPreference: isOriginalOpening ? writingPlatformPreference : undefined,
+      writingPlatformPreference: shouldResolveWritingPlatform ? writingPlatformPreference : undefined,
       bookSellingPoint:input.bookSellingPoint,styleTone:input.styleTone,estimatedChapterCount:chapterCount,
       defaultChapterLength:input.defaultChapterLength,projectMode:input.projectMode,writingMode:input.writingMode,
       worldId:input.worldId,genreId:input.genreId,primaryStoryModeId:input.primaryStoryModeId,secondaryStoryModeId:input.secondaryStoryModeId,

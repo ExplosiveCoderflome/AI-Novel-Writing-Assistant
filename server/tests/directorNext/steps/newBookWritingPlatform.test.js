@@ -60,6 +60,18 @@ test("V2 opening forwards an explicitly selected target platform to common novel
   assert.equal(result.recommendationCalls, 0);
 });
 
+test("continuation opening forwards its explicitly selected target platform", async () => {
+  const result = await launch({ writingMode: "continuation", writingPlatformPreference: "fanqie_free" });
+  assert.equal(result.created[0].writingPlatformPreference, "fanqie_free");
+  assert.equal(result.recommendationCalls, 0);
+});
+
+test("continuation opening resolves AI recommendation from the candidate", async () => {
+  const result = await launch({ writingMode: "continuation", writingPlatformPreference: "ai_recommend" }, null, "qidian_male");
+  assert.equal(result.created[0].writingPlatformPreference, "qidian_male");
+  assert.equal(result.recommendationCalls, 0);
+});
+
 test("V2 opening uses candidate AI recommendation without another model call", async () => {
   const result = await launch({ writingPlatformPreference: "ai_recommend" }, null, "qidian_male");
   assert.equal(result.created[0].writingPlatformPreference, "qidian_male");
