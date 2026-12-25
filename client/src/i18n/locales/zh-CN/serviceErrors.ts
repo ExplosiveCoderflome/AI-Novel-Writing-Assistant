@@ -890,5 +890,7 @@ export default {
   "continuationDocumentAnalysisUnavailable": "所选拆书分析不属于当前续写来源或尚未完成。",
   "continuationSelectSourceFirst": "请先选择续写来源，再绑定拆书分析。",
   "continuationNovelNoDocuments": "前作尚未绑定知识库文档，无法使用该拆书分析。",
-  "continuationNovelAnalysisUnavailable": "所选拆书分析不属于当前前作或尚未完成。"
+  "continuationNovelAnalysisUnavailable": "所选拆书分析不属于当前前作或尚未完成。",
+  "secondDraftPlanChapterLimitExceeded": "单次二稿精修最多支持 {{maxChapters}} 章（当前选择了 {{selectedChapters}} 章），请缩小章节范围分批处理。",
+  "secondDraftPlanCharLimitExceeded": "当前所选正文总字数（{{totalChars}} 字）超过单次精修上限（{{maxChars}} 字），请缩小章节范围分批处理。"
 } as const;

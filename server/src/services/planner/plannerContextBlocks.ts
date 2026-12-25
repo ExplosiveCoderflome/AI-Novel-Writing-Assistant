@@ -251,6 +251,7 @@ export function buildChapterPlanContextBlocks(input: {
   stateSnapshot: string;
   openAuditIssues: string;
   recentDecisions: string;
+  authorPreferences?: string[];
   characterDynamicsSummary: string;
   characterVolumeAssignments: string;
   characterRelationStages: string;
@@ -427,6 +428,17 @@ export function buildChapterPlanContextBlocks(input: {
       priority: 64,
       content: buildBlockContent("最近创作决策", input.recentDecisions),
     }),
+    ...(input.authorPreferences && input.authorPreferences.length > 0
+      ? [createContextBlock({
+        id: "author_preferences",
+        group: "author_preferences",
+        priority: 83,
+        content: buildBlockContent(
+          "已确认作者偏好（服从硬约束与已发生事实，本轮规划需遵守）",
+          input.authorPreferences.map((item) => `- ${item}`).join("\n"),
+        ),
+      })]
+      : []),
     createContextBlock({
       id: "character_dynamics_summary",
       group: "character_dynamics",

@@ -81,6 +81,7 @@ const integrationTests = new Set([
   "longFormExportR3Sqlite.test.js",
   "novelV1StudioRoutesHttpSqlite.test.js",
   "v1UpgradeRecoveryR4Sqlite.test.js",
+  "v1ModelRouteResolutionSqlite.test.js",
   "humanStyleFeedbackSqlite.test.js",
   "directorTaskFactInspection.test.js",
   "directorCurrentTask.test.js",

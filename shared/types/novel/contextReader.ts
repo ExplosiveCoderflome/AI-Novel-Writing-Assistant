@@ -47,6 +47,7 @@ export interface CreativeIntentQuery {
   novelId: string;
   volumeOrder?: number | null;
   chapterOrder?: number | null;
+  chapterOrders?: number[] | null;
 }
 
 export interface CreativeIntentSnapshot {
@@ -65,6 +66,10 @@ export interface CreativeIntentSnapshot {
   narrativePov: string | null;
   platformLabel: string | null;
   forbiddenRules: string[];
+  stageScopedRedLines?: Array<{
+    stageId: string;
+    text: string;
+  }>;
   steeringDirectives: string[];
   volumeScopedRules: string[];
   tieredConstraints: TieredCreativeConstraint[];

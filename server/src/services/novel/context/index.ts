@@ -1,6 +1,8 @@
 export {
   DefaultNovelContextReader,
   novelContextReader,
+  formatStageScopedRedLine,
+  collectCreativeIntentForbiddenRules,
   buildUnifiedAvoidanceDirective,
 } from "./NovelContextReader";
 export { readCreativeIntent } from "./creativeIntentReader";

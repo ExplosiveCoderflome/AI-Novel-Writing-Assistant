@@ -63,6 +63,10 @@ export interface ConfirmedBookUnderstanding {
   whatAuthorWantsToExpress: string | null;
   desiredReaderExperience: string | null;
   absoluteForbiddenRedLines: string[];
+  stageScopedRedLines?: Array<{
+    stageId: string;
+    text: string;
+  }>;
   currentStoryPosition: {
     latestWrittenChapterOrder: number;
     openConflictCount: number;

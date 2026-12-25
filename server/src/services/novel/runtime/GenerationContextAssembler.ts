@@ -78,6 +78,11 @@ import { characterLocationService } from "../characters/locations";
 import { readActiveManuscriptChapters } from "../../../modules/novel/manuscript/application/ManuscriptIsolation";
 import { readConfirmedPageChapter, assertPageContractSynchronized } from "../volume/pageContract";
 import { mapRuntimePlan as mapPlan } from "./chapterContract";
+import {
+  AUTHOR_PREFERENCE_DECISION_CATEGORY,
+  formatAuthorPreferenceRuleForPrompt,
+  resolveEffectiveAuthorPreferences,
+} from "../personalization";
 
 export { buildBlockingPendingReviewProposalWhere } from "./context/pendingReviewContext";
 export { resolveChapterResourceCharacterIds } from "./context/chapterParticipantSelection";
@@ -156,6 +161,7 @@ export class GenerationContextAssembler {
       summaries,
       recentChapters,
       decisions,
+      resolvedAuthorPreferences,
       characterDynamics,
       characterMindRows,
       characterDialogueRows,
@@ -199,11 +205,16 @@ export class GenerationContextAssembler {
       prisma.creativeDecision.findMany({
         where: {
           novelId,
-          category: { not: "author_preference_rule" },
+          category: { not: AUTHOR_PREFERENCE_DECISION_CATEGORY },
           OR: [{ expiresAt: null }, { expiresAt: { gte: chapter.order } }],
         },
         orderBy: [{ importance: "asc" }, { createdAt: "desc" }],
         take: 12,
+      }),
+      resolveEffectiveAuthorPreferences({
+        novelId,
+        chapterOrder: chapter.order,
+        characterIds: resourceCharacterIds,
       }),
       characterDynamicsQueryService.getOverview(novelId, {
         chapterOrder: chapter.order,
@@ -464,6 +475,9 @@ export class GenerationContextAssembler {
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
     }));
+    const formattedAuthorPreferences = resolvedAuthorPreferences.effectiveRules.map(
+      formatAuthorPreferenceRuleForPrompt,
+    );
     const mappedOpenAuditIssues = openAuditIssues.map((item) => ({
       id: item.id,
       reportId: item.reportId,
@@ -564,6 +578,7 @@ export class GenerationContextAssembler {
       characterRoster: mappedCharacterRoster,
       characterHardFacts: mappedCharacterHardFacts,
       creativeDecisions: mappedCreativeDecisions,
+      ...(formattedAuthorPreferences.length > 0 ? { authorPreferences: formattedAuthorPreferences } : {}),
       openAuditIssues: mappedOpenAuditIssues,
       previousChaptersSummary,
       previousChapterTail,

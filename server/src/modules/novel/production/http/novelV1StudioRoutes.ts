@@ -6,7 +6,10 @@ import {
   AUTHOR_PREFERENCE_DIMENSIONS,
   AUTHOR_PREFERENCE_SCOPES,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
-import { SECOND_DRAFT_PASS_TYPES } from "@ai-novel/shared/types/novel/secondDraftEdit";
+import {
+  SECOND_DRAFT_PASS_TYPES,
+  SECOND_DRAFT_PROPOSAL_STATUSES,
+} from "@ai-novel/shared/types/novel/secondDraftEdit";
 import { readConfirmedBookUnderstanding } from "../../../../services/novel/understanding";
 import { runIndependentReaderColdRead } from "../../../../services/novel/reader";
 import {
@@ -111,7 +114,7 @@ const secondDraftProposalItemSchema = z.object({
   reason: z.string(),
   impactWarning: z.string().nullable().optional(),
   dependsOnChapterOrders: z.array(z.number().int().min(1)).default([]),
-  status: z.enum(["pending", "applied", "skipped", "rejected_stale", "rejected_locked", "undone"]),
+  status: z.enum(SECOND_DRAFT_PROPOSAL_STATUSES),
 });
 
 const secondDraftUndoEntrySchema = z.object({

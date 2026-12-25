@@ -226,6 +226,22 @@ test("D5 Isolated Story Branching: zero mainline writes while draft, cross-branc
     assert.equal(c51AfterMerge.authorProvenance, "human_edited", "author-confirmed branch merge must mark chapter as human_edited");
     assert.ok(c51AfterMerge.humanEditedAt, "author-confirmed branch merge must stamp humanEditedAt");
 
+    // Restoring the pre-merge NovelSnapshot must restore content, prior authorProvenance, AND humanEditedAt!
+    const { executeGuardedSnapshotRestore } = require("../dist/services/novel/snapshot/novelSnapshotRestoreService.js");
+    await executeGuardedSnapshotRestore({
+      novelId,
+      snapshotId: merged.snapshotId,
+      options: { restoreVolumePlan: false },
+      createBackupSnapshot: async (_nid, label) => prisma.novelSnapshot.create({
+        data: { novelId, triggerType: "manual", label, snapshotData: JSON.stringify({ chapters: [] }) },
+      }),
+      loadNovelById: async () => prisma.novel.findUnique({ where: { id: novelId } }),
+    });
+    const c51AfterRestore = await prisma.chapter.findUnique({ where: { id: c51.id } });
+    assert.equal(c51AfterRestore.content, "原始第51章草稿。");
+    assert.equal(c51AfterRestore.authorProvenance, "ai_generated", "snapshot restore must roll back human_edited provenance from branch merge");
+    assert.equal(c51AfterRestore.humanEditedAt, null, "snapshot restore must roll back humanEditedAt from branch merge");
+
     // Stale baseline check: mutating Ch 50 blocks subsequent merge of old session!
     await prisma.chapter.update({ where: { id: c50.id }, data: { content: "作者改写了第50章渡口结局。" } });
     const staleMerge = await mergeStoryBranchSceneToChapter({
@@ -317,6 +333,145 @@ test("D8 Character Agency Draft Simulation: hard caps (<=5 chars, <=2 rounds), s
     assert.equal(await prisma.chapter.count({ where: { novelId } }), 0);
   } finally {
     promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    await cleanupNovel(novelId);
+  }
+});
+
+test("D5 Isolated Story Branching scopes stage-scoped red lines by projected chapter range", async () => {
+  const novelId = "d5-stage-redlines-novel";
+  await prisma.storyMacroPlan.deleteMany({ where: { novelId } });
+  await prisma.bookContract.deleteMany({ where: { novelId } });
+  await cleanupNovel(novelId);
+
+  const stage1Text = "开篇阶段严禁主角离开旧码头";
+  const stage2Text = "中段阶段严禁揭露档案篡改主谋";
+  const stage3Text = "终局阶段严禁借助外力强行洗白";
+
+  await prisma.novel.create({
+    data: { id: novelId, title: "分支阶段红线测试书", estimatedChapterCount: 30 },
+  });
+  await prisma.bookContract.create({
+    data: {
+      novelId,
+      readingPromise: "克制写实",
+      coreSellingPoint: "旧案追查",
+      protagonistFantasy: "理性翻案",
+      chapter3Payoff: "旧单据",
+      chapter10Payoff: "离开码头",
+      chapter30Payoff: "庭审对质",
+      escalationLadder: "线索 -> 追查 -> 对质",
+      relationshipMainline: "互信",
+      absoluteRedLinesJson: JSON.stringify([
+        { text: "全书红线：绝不降智", scope: "whole_book" },
+        { text: stage1Text, scope: { stageId: "stage_1" } },
+        { text: stage2Text, scope: { stageId: "stage_2" } },
+        { text: stage3Text, scope: { stageId: "stage_3" } },
+      ]),
+    },
+  });
+  await prisma.storyMacroPlan.create({
+    data: {
+      novelId,
+      storyInput: "三阶段测试",
+      constraintEngineJson: JSON.stringify({
+        roadmap: {
+          stageScopeMode: "expanding",
+          stages: [
+            { stageId: "stage_1", name: "阶段一", stageScope: "码头", changeFocus: "a", triggerAndDecision: "b", costAndConsequence: "c", exitEvidence: "d" },
+            { stageId: "stage_2", name: "阶段二", stageScope: "省城", changeFocus: "a", triggerAndDecision: "b", costAndConsequence: "c", exitEvidence: "d" },
+            { stageId: "stage_3", name: "阶段三", stageScope: "法庭", changeFocus: "a", triggerAndDecision: "b", costAndConsequence: "c", exitEvidence: "d" },
+          ],
+        },
+      }),
+    },
+  });
+  await prisma.chapter.createMany({
+    data: [2, 8, 12].map((order) => ({
+      id: `${novelId}-c${order}`,
+      novelId,
+      order,
+      title: `第${order}章`,
+      content: `第${order}章分叉起点正文。`,
+    })),
+  });
+
+  const capturedPrompts = [];
+  promptRunner.setPromptRunnerStructuredInvokerForTests(async ({ messages }) => {
+    capturedPrompts.push(messages.map((m) => String(m.content)).join("\n"));
+    return {
+      data: {
+        comparisonSummary: "ok",
+        routes: [
+          {
+            routeKey: "route_a",
+            label: "路线 A",
+            summary: "s",
+            advantages: [],
+            risksAndCosts: [],
+            requiredEarlierSetups: [],
+            futureChapterProjections: [],
+            endingImpact: "e",
+          },
+          {
+            routeKey: "route_b",
+            label: "路线 B",
+            summary: "s",
+            advantages: [],
+            risksAndCosts: [],
+            requiredEarlierSetups: [],
+            futureChapterProjections: [],
+            endingImpact: "e",
+          },
+        ],
+      },
+      tokenUsage: null,
+      repairUsed: false,
+      repairAttempts: 0,
+      diagnostics: {},
+    };
+  });
+
+  try {
+    // forkAfter 2, project 3 -> chapters 3..5 (stage_1 only)
+    await exploreIsolatedStoryBranches({
+      novelId,
+      forkAfterChapterOrder: 2,
+      authorQuestion: "开篇路线测试",
+      projectionChapters: 3,
+    });
+    const promptStage1 = capturedPrompts[capturedPrompts.length - 1];
+    assert.ok(promptStage1.includes("全书红线：绝不降智"));
+    assert.ok(promptStage1.includes(stage1Text));
+    assert.ok(!promptStage1.includes(stage2Text));
+    assert.ok(!promptStage1.includes(stage3Text));
+
+    // forkAfter 8, project 5 -> chapters 9..13 (crosses stage_1 & stage_2, excludes stage_3)
+    await exploreIsolatedStoryBranches({
+      novelId,
+      forkAfterChapterOrder: 8,
+      authorQuestion: "跨阶段路线测试",
+      projectionChapters: 5,
+    });
+    const promptCross = capturedPrompts[capturedPrompts.length - 1];
+    assert.ok(promptCross.includes(`[stage:stage_1] ${stage1Text}`));
+    assert.ok(promptCross.includes(`[stage:stage_2] ${stage2Text}`));
+    assert.ok(!promptCross.includes(stage3Text));
+
+    // forkAfter 12, project 3 -> chapters 13..15 (stage_2 only)
+    await exploreIsolatedStoryBranches({
+      novelId,
+      forkAfterChapterOrder: 12,
+      authorQuestion: "中段路线测试",
+      projectionChapters: 3,
+    });
+    const promptStage2 = capturedPrompts[capturedPrompts.length - 1];
+    assert.ok(promptStage2.includes(stage2Text));
+    assert.ok(!promptStage2.includes(stage1Text));
+    assert.ok(!promptStage2.includes(stage3Text));
+  } finally {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    await prisma.storyMacroPlan.deleteMany({ where: { novelId } });
+    await prisma.bookContract.deleteMany({ where: { novelId } });
     await cleanupNovel(novelId);
   }
 });

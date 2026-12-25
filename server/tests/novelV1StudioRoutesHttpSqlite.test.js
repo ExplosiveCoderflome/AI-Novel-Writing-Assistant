@@ -225,6 +225,63 @@ test("Stage 6 P0 HTTP API routes: D2 understanding, D1 reader cold-read, D3 pref
       assert.equal(forgedUndoJson.data.restoredProposalIds.length, 0);
       assert.ok(forgedUndoJson.data.blockedItems.length > 0);
       assert.equal((await prisma.chapter.findUnique({ where: { id: victimCh.id } })).content, "另一本作品的原始受保护正文。");
+
+      // 6. Range refine guards (fromChapterOrder > toChapterOrder must return HTTP 400)
+      const invalidReaderRangeRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/reader/cold-read`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fromChapterOrder: 5, toChapterOrder: 2 }),
+      });
+      assert.equal(invalidReaderRangeRes.status, 400);
+
+      const invalidPlanRangeRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/second-draft/plan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fromChapterOrder: 5, toChapterOrder: 2 }),
+      });
+      assert.equal(invalidPlanRangeRes.status, 400);
+
+      // 7. Shared SecondDraftProposalItem status enum parity ("accepted" & "stale" must pass Zod validation)
+      const sharedStatusApplyRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/second-draft/apply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          proposals: [
+            { ...prevJson.data.proposal, proposalId: "prop-accepted", status: "accepted" },
+            { ...prevJson.data.proposal, proposalId: "prop-stale", status: "stale" },
+          ],
+          excludeProposalIds: ["prop-accepted", "prop-stale"],
+        }),
+      });
+      assert.equal(sharedStatusApplyRes.status, 200, "shared SecondDraftProposalItem status values must be accepted by HTTP schema");
+      const sharedStatusApplyJson = await sharedStatusApplyRes.json();
+      assert.deepEqual(sharedStatusApplyJson.data.skippedIds, ["prop-accepted", "prop-stale"]);
+
+      // 8. SecondDraft plan 20-chapter cap returns HTTP 400 with uiMessage
+      const capNovelId = "v1-studio-http-cap-novel";
+      await cleanupNovel(capNovelId);
+      try {
+        await prisma.novel.create({ data: { id: capNovelId, title: "上限测试书" } });
+        await prisma.chapter.createMany({
+          data: Array.from({ length: 21 }, (_, idx) => ({
+            id: `${capNovelId}-c${idx + 1}`,
+            novelId: capNovelId,
+            order: idx + 1,
+            title: `第${idx + 1}章`,
+            content: `第${idx + 1}章正文`,
+          })),
+        });
+        const overCapRes = await fetch(`${baseUrl}/api/novels/${capNovelId}/v1/second-draft/plan`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fromChapterOrder: 1, toChapterOrder: 21 }),
+        });
+        assert.equal(overCapRes.status, 400);
+        const overCapJson = await overCapRes.json();
+        assert.equal(overCapJson.uiMessage?.key, "serviceErrors:secondDraftPlanChapterLimitExceeded");
+      } finally {
+        await cleanupNovel(capNovelId);
+      }
     } finally {
       await cleanupNovel(victimNovelId);
     }

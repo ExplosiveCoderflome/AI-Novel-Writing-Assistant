@@ -355,7 +355,10 @@ export async function readScopedStoryState(
 
   // Author perspective: authorized full read within effectiveMaxChapterOrder & branchId
   const [intentRes, worldFactsRes, storyFactsRes, charKnowledgeRes] = await Promise.all([
-    readCreativeIntent({ novelId: scope.novelId }),
+    readCreativeIntent({
+      novelId: scope.novelId,
+      ...(effectiveMaxChapterOrder >= 1 ? { chapterOrder: effectiveMaxChapterOrder } : {}),
+    }),
     readWorldFacts({ novelId: scope.novelId }),
     readStoryFacts({ novelId: scope.novelId, asOfChapter: effectiveMaxChapterOrder }),
     readCharacterKnowledge({

@@ -304,6 +304,9 @@ export async function loadBookEditSnapshot(
     if (fields.size > 0) preservedChapterFields[planId] = Array.from(fields);
   }
 
+  // `bookContract.absoluteRedLines` already preserves `[whole_book]` and `[stage:<stageId>]`
+  // entries via `formatScopedRedLinesForBookEdit`, so `unifiedHardForbiddenRules` only supplements
+  // extra whole-book hard bans from BookGoal / StoryMacroPlan without duplicating stage entries.
   const unifiedIntent = db === prisma
     ? await novelContextReader.readCreativeIntent({ novelId }).catch(() => null)
     : null;

@@ -6,6 +6,11 @@ import type {
   NovelContextSourceRef,
 } from "@ai-novel/shared/types/novel/contextReader";
 import { prisma } from "../../../db/prisma";
+import {
+  AUTHOR_PREFERENCE_DECISION_CATEGORY,
+  formatAuthorPreferenceRuleForPrompt,
+  resolveEffectiveAuthorPreferences,
+} from "../personalization";
 
 function computeVersionHash(payload: unknown): string {
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);
@@ -51,7 +56,7 @@ export async function readAuthorPreferences(
 ): Promise<NovelContextReadResult<AuthorPreferencesSnapshot>> {
   const crossBookAuthorized = query.allowCrossBook === true;
 
-  const [bindings, decisions] = await Promise.all([
+  const [bindings, decisions, resolvedPreferences] = await Promise.all([
     prisma.styleBinding.findMany({
       where: {
         targetType: "novel",
@@ -74,10 +79,15 @@ export async function readAuthorPreferences(
     prisma.creativeDecision.findMany({
       where: {
         novelId: query.novelId,
-        category: { not: "author_preference_rule" },
+        category: { not: AUTHOR_PREFERENCE_DECISION_CATEGORY },
       },
       orderBy: [{ createdAt: "desc" }],
       take: 40,
+    }),
+    resolveEffectiveAuthorPreferences({
+      novelId: query.novelId,
+      chapterOrder: typeof query.chapterOrder === "number" ? query.chapterOrder : undefined,
+      crossBookOptIn: crossBookAuthorized,
     }),
   ]);
 
@@ -93,33 +103,59 @@ export async function readAuthorPreferences(
     ),
   );
 
+  // Include active structured D3 author preferences as human-readable rules (never raw JSON or revoked rules).
+  // Single-chapter `once` rules are excluded unless they match the exact requested chapterOrder.
+  const effectivePreferenceRules = resolvedPreferences.effectiveRules.filter((rule) => {
+    if (rule.scope === "once") {
+      return typeof query.chapterOrder === "number" && rule.chapterOrder === query.chapterOrder;
+    }
+    return true;
+  });
+
   // Exclude chapter-temporary decisions unless they match the exact requested chapterOrder
-  const confirmedDecisions = decisions
-    .filter((d) => {
-      if (typeof d.expiresAt === "number" && typeof query.chapterOrder === "number" && d.expiresAt < query.chapterOrder) {
-        return false;
-      }
-      const isChapterTemp = d.category === "chapter_temporary" || d.category === "temporary";
-      if (isChapterTemp) {
-        return typeof query.chapterOrder === "number" && d.expiresAt === query.chapterOrder;
-      }
-      return true;
-    })
-    .map((d) => ({
-      id: d.id,
-      category: d.category,
-      content: d.content,
-      importance: d.importance,
-      scope: (d.category === "chapter_temporary" || d.category === "temporary")
+  const confirmedDecisions = [
+    ...effectivePreferenceRules.map((rule) => ({
+      id: rule.id,
+      category: `author_preference:${rule.dimension}`,
+      content: formatAuthorPreferenceRuleForPrompt(rule),
+      importance: rule.scope === "book" || rule.scope === "author_long_term" ? "high" : "normal",
+      scope: (rule.scope === "once" || rule.scope === "scene")
         ? ("chapter" as const)
         : ("book" as const),
-    }));
+    })),
+    ...decisions
+      .filter((d) => {
+        if (typeof d.expiresAt === "number" && typeof query.chapterOrder === "number" && d.expiresAt < query.chapterOrder) {
+          return false;
+        }
+        const isChapterTemp = d.category === "chapter_temporary" || d.category === "temporary";
+        if (isChapterTemp) {
+          return typeof query.chapterOrder === "number" && d.expiresAt === query.chapterOrder;
+        }
+        return true;
+      })
+      .map((d) => ({
+        id: d.id,
+        category: d.category,
+        content: d.content,
+        importance: d.importance,
+        scope: (d.category === "chapter_temporary" || d.category === "temporary")
+          ? ("chapter" as const)
+          : ("book" as const),
+      })),
+  ];
 
   const sources: NovelContextSourceRef[] = [
     ...bindings.map((b) => ({
       table: "StyleBinding",
       id: b.id,
       version: b.styleProfile?.updatedAt?.toISOString() ?? null,
+      authority: "author_confirmed" as const,
+    })),
+    ...effectivePreferenceRules.slice(0, 15).map((rule) => ({
+      table: "CreativeDecision",
+      id: rule.id,
+      chapterOrder: rule.chapterOrder ?? null,
       authority: "author_confirmed" as const,
     })),
     ...decisions.slice(0, 15).map((d) => ({

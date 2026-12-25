@@ -16,6 +16,7 @@ import { secondDraftPlanPrompt } from "../../../prompting/prompts/novel/editing/
 import { buildEnrichedSnapshotData } from "../snapshot/novelSnapshotPayload";
 import {
   analyzeThreeLayerChapterImpact,
+  collectCreativeIntentForbiddenRules,
   computeProseHash,
   novelContextReader,
 } from "../context";
@@ -33,15 +34,28 @@ interface PersistedSecondDraftUndoEntry extends SecondDraftUndoEntry {
 
 interface StoredSecondDraftSnapshotPayload {
   secondDraftUndoEntries?: PersistedSecondDraftUndoEntry[];
+  secondDraftUndoneProposalIds?: string[];
+  [key: string]: unknown;
 }
 
-function parsePersistedUndoEntries(snapshotData: string): PersistedSecondDraftUndoEntry[] | null {
+function parsePersistedUndoSnapshot(snapshotData: string): {
+  payload: StoredSecondDraftSnapshotPayload;
+  entries: PersistedSecondDraftUndoEntry[];
+  undoneProposalIds: string[];
+} | null {
   try {
     const parsed = JSON.parse(snapshotData) as StoredSecondDraftSnapshotPayload;
-    if (!Array.isArray(parsed?.secondDraftUndoEntries)) {
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.secondDraftUndoEntries)) {
       return null;
     }
-    return parsed.secondDraftUndoEntries;
+    const undoneProposalIds = Array.isArray(parsed.secondDraftUndoneProposalIds)
+      ? parsed.secondDraftUndoneProposalIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+      : [];
+    return {
+      payload: parsed,
+      entries: parsed.secondDraftUndoEntries,
+      undoneProposalIds,
+    };
   } catch {
     return null;
   }
@@ -65,10 +79,11 @@ export async function generateSecondDraftPlan(input: {
   const requestedPasses = (input.passes?.length ? input.passes : CORE_SECOND_DRAFT_PASSES)
     .filter((p) => !skipped.has(p));
 
-  const [novel, intentRes, prefsRes, chapters] = await Promise.all([
+  const singleChapterOrder = typeof input.fromChapterOrder === "number" && input.fromChapterOrder === input.toChapterOrder
+    ? input.fromChapterOrder
+    : undefined;
+  const [novel, chapters] = await Promise.all([
     prisma.novel.findUnique({ where: { id: input.novelId }, select: { title: true } }),
-    novelContextReader.readCreativeIntent({ novelId: input.novelId }),
-    resolveEffectiveAuthorPreferences({ novelId: input.novelId }),
     prisma.chapter.findMany({
       where: {
         novelId: input.novelId,
@@ -104,6 +119,15 @@ export async function generateSecondDraftPlan(input: {
     throw new AppError(
       `单次二稿精修最多支持 ${MAX_SECOND_DRAFT_PLAN_CHAPTERS} 章（当前选择了 ${readableChapters.length} 章），请缩小章节范围分批处理。`,
       400,
+      {
+        uiMessage: {
+          key: "serviceErrors:secondDraftPlanChapterLimitExceeded",
+          params: {
+            maxChapters: MAX_SECOND_DRAFT_PLAN_CHAPTERS,
+            selectedChapters: readableChapters.length,
+          },
+        },
+      },
     );
   }
   const totalChars = readableChapters.reduce((sum, ch) => sum + (ch.content?.length ?? 0), 0);
@@ -111,8 +135,30 @@ export async function generateSecondDraftPlan(input: {
     throw new AppError(
       `当前所选正文总字数（${totalChars} 字）超过单次精修上限（${MAX_SECOND_DRAFT_PLAN_CHARS} 字），请缩小章节范围分批处理。`,
       400,
+      {
+        uiMessage: {
+          key: "serviceErrors:secondDraftPlanCharLimitExceeded",
+          params: {
+            totalChars,
+            maxChars: MAX_SECOND_DRAFT_PLAN_CHARS,
+          },
+        },
+      },
     );
   }
+
+  const chapterOrders = readableChapters.map((c) => c.order);
+  const [intentRes, prefsRes] = await Promise.all([
+    novelContextReader.readCreativeIntent(
+      chapterOrders.length === 1
+        ? { novelId: input.novelId, chapterOrder: chapterOrders[0] }
+        : { novelId: input.novelId, chapterOrders },
+    ),
+    resolveEffectiveAuthorPreferences({
+      novelId: input.novelId,
+      ...(singleChapterOrder !== undefined ? { chapterOrder: singleChapterOrder } : {}),
+    }),
+  ]);
 
   const chapterByOrder = new Map(readableChapters.map((c) => [c.order, c]));
   const result = await runStructuredPrompt({
@@ -120,7 +166,7 @@ export async function generateSecondDraftPlan(input: {
     promptInput: {
       bookTitle: novel?.title ?? "当前作品",
       passes: requestedPasses,
-      hardForbiddenRules: intentRes.data.forbiddenRules,
+      hardForbiddenRules: collectCreativeIntentForbiddenRules(intentRes.data),
       authorPreferences: prefsRes.effectiveRules.map((r) => `${r.title}：${r.ruleStatement}`),
       chapters: readableChapters.map((c) => ({
         order: c.order,
@@ -409,6 +455,7 @@ export async function applySecondDraftProposals(input: {
       title: ch.title,
       content: ch.content ?? "",
       authorProvenance: ch.authorProvenance,
+      humanEditedAt: ch.humanEditedAt ? ch.humanEditedAt.toISOString() : null,
     }));
   const snapshotLabel = input.label ?? `second-draft:before-apply:${Date.now()}`;
   const enrichedJson = await buildEnrichedSnapshotData({
@@ -504,38 +551,51 @@ export async function undoSecondDraftReceipt(input: {
   }
 
   // Verify against the persisted NovelSnapshot in DB so callers cannot forge beforeContent or target other novels
-  const snapshotRow = await prisma.novelSnapshot.findFirst({
-    where: {
-      id: input.receipt.snapshotId,
-      novelId: expectedNovelId,
-    },
-    select: { id: true, novelId: true, snapshotData: true },
-  });
-  const persistedEntries = snapshotRow ? parsePersistedUndoEntries(snapshotRow.snapshotData) : null;
-  if (!snapshotRow || !persistedEntries) {
-    for (const entry of requestedTargets) {
-      blockedItems.push({ proposalId: entry.proposalId, reason: "未找到对应的本作品二稿备份快照，拒绝撤回" });
-    }
-    if (blockedItems.length === 0) {
-      blockedItems.push({ proposalId: input.proposalId ?? "batch", reason: "未找到对应的本作品二稿备份快照，拒绝撤回" });
-    }
-    return { restoredProposalIds, blockedItems };
-  }
-
-  const persistedByProposalId = new Map(persistedEntries.map((e) => [e.proposalId, e]));
-  const targets = input.proposalId
-    ? persistedEntries.filter((e) => e.proposalId === input.proposalId)
-    : [...persistedEntries].reverse();
-
-  if (input.proposalId && targets.length === 0) {
-    blockedItems.push({ proposalId: input.proposalId, reason: "备份快照中不存在该条修改记录" });
-    return { restoredProposalIds, blockedItems };
-  }
-
   await prisma.$transaction(async (tx) => {
+    const snapshotRow = await tx.novelSnapshot.findFirst({
+      where: {
+        id: input.receipt.snapshotId,
+        novelId: expectedNovelId,
+      },
+      select: { id: true, novelId: true, snapshotData: true },
+    });
+    const parsedSnapshot = snapshotRow ? parsePersistedUndoSnapshot(snapshotRow.snapshotData) : null;
+    if (!snapshotRow || !parsedSnapshot) {
+      for (const entry of requestedTargets) {
+        blockedItems.push({ proposalId: entry.proposalId, reason: "未找到对应的本作品二稿备份快照，拒绝撤回" });
+      }
+      if (blockedItems.length === 0) {
+        blockedItems.push({ proposalId: input.proposalId ?? "batch", reason: "未找到对应的本作品二稿备份快照，拒绝撤回" });
+      }
+      return;
+    }
+
+    const { payload: snapshotPayload, entries: persistedEntries, undoneProposalIds } = parsedSnapshot;
+    const persistedByProposalId = new Map(persistedEntries.map((e) => [e.proposalId, e]));
+    const undoneSet = new Set(undoneProposalIds);
+    const requestedProposalIds = new Set(input.receipt.entries.map((e) => e.proposalId));
+
+    let targets: PersistedSecondDraftUndoEntry[];
+    if (input.proposalId) {
+      targets = persistedEntries.filter((e) => e.proposalId === input.proposalId);
+      if (targets.length === 0) {
+        blockedItems.push({ proposalId: input.proposalId, reason: "备份快照中不存在该条修改记录" });
+        return;
+      }
+    } else {
+      for (const entry of requestedTargets) {
+        if (!persistedByProposalId.has(entry.proposalId)) {
+          blockedItems.push({ proposalId: entry.proposalId, reason: "备份快照中不存在该条修改记录" });
+        }
+      }
+      targets = [...persistedEntries]
+        .reverse()
+        .filter((e) => requestedProposalIds.has(e.proposalId));
+    }
+
     for (const entry of targets) {
-      if (!persistedByProposalId.has(entry.proposalId)) {
-        blockedItems.push({ proposalId: entry.proposalId, reason: "备份快照中不存在该条修改记录" });
+      if (undoneSet.has(entry.proposalId)) {
+        // Idempotently skip proposals already undone via this snapshot (e.g. single undo followed by batch undo or duplicate submit)
         continue;
       }
       const ch = await tx.chapter.findFirst({
@@ -571,6 +631,15 @@ export async function undoSecondDraftReceipt(input: {
         },
       });
       restoredProposalIds.push(entry.proposalId);
+      undoneSet.add(entry.proposalId);
+    }
+
+    if (restoredProposalIds.length > 0) {
+      snapshotPayload.secondDraftUndoneProposalIds = Array.from(undoneSet);
+      await tx.novelSnapshot.update({
+        where: { id: snapshotRow.id },
+        data: { snapshotData: JSON.stringify(snapshotPayload) },
+      });
     }
   });
 

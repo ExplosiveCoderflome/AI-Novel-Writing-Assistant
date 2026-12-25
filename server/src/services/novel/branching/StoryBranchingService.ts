@@ -9,7 +9,12 @@ import type {
 import { prisma } from "../../../db/prisma";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { storyBranchExplorePrompt } from "../../../prompting/prompts/novel/branching/storyBranching.prompts";
-import { computeProseHash, novelContextReader, readScopedStoryState } from "../context";
+import {
+  collectCreativeIntentForbiddenRules,
+  computeProseHash,
+  novelContextReader,
+  readScopedStoryState,
+} from "../context";
 import { buildEnrichedSnapshotData } from "../snapshot/novelSnapshotPayload";
 
 /**
@@ -29,13 +34,22 @@ export async function exploreIsolatedStoryBranches(input: {
   provider?: LLMProvider;
   model?: string;
 }): Promise<StoryBranchSession> {
+  const projectionChapters = Math.max(1, Math.min(12, Math.floor(input.projectionChapters ?? 5)));
+  const projectedChapterOrders = Array.from(
+    { length: projectionChapters },
+    (_, idx) => input.forkAfterChapterOrder + 1 + idx,
+  );
+
   const [novel, forkChapter, intentRes] = await Promise.all([
     prisma.novel.findUnique({ where: { id: input.novelId }, select: { title: true } }),
     prisma.chapter.findFirst({
       where: { novelId: input.novelId, order: input.forkAfterChapterOrder },
       select: { id: true, order: true, title: true, content: true },
     }),
-    novelContextReader.readCreativeIntent({ novelId: input.novelId }),
+    novelContextReader.readCreativeIntent({
+      novelId: input.novelId,
+      chapterOrders: projectedChapterOrders,
+    }),
   ]);
 
   if (!forkChapter || !(forkChapter.content ?? "").trim()) {
@@ -43,7 +57,6 @@ export async function exploreIsolatedStoryBranches(input: {
   }
 
   const baselineChapterHash = computeProseHash(forkChapter.content);
-  const projectionChapters = Math.max(1, Math.min(12, Math.floor(input.projectionChapters ?? 5)));
 
   const result = await runStructuredPrompt({
     asset: storyBranchExplorePrompt,
@@ -53,7 +66,7 @@ export async function exploreIsolatedStoryBranches(input: {
       forkChapterExcerpt: (forkChapter.content ?? "").slice(-2500),
       authorQuestion: input.authorQuestion,
       projectionChapters,
-      hardForbiddenRules: intentRes.data.forbiddenRules,
+      hardForbiddenRules: collectCreativeIntentForbiddenRules(intentRes.data),
       includeTrialScene: Boolean(input.includeTrialScene),
     },
     options: {
@@ -213,7 +226,7 @@ export async function mergeStoryBranchSceneToChapter(input: {
   const route = input.session.routes.find((r) => r.branchId === input.branchId)!;
   const targetChapter = await prisma.chapter.findFirst({
     where: { id: input.targetChapterId, novelId: expectedNovelId },
-    select: { id: true, order: true, title: true, content: true, authorProvenance: true },
+    select: { id: true, order: true, title: true, content: true, authorProvenance: true, humanEditedAt: true },
   });
   if (!targetChapter) {
     return { merged: false, reason: "目标章节不存在", prerequisiteWarnings: preview.prerequisiteWarnings };
@@ -237,6 +250,7 @@ export async function mergeStoryBranchSceneToChapter(input: {
         title: targetChapter.title,
         content: previousContent,
         authorProvenance: targetChapter.authorProvenance,
+        humanEditedAt: targetChapter.humanEditedAt ? targetChapter.humanEditedAt.toISOString() : null,
       }],
     },
     triggerType: "story_branch_merge",

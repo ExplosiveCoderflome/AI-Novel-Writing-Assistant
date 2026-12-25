@@ -1024,6 +1024,12 @@ export async function executeGuardedSnapshotRestore(params: {
       data: {
         ...(applyTitle ? { title: snapChapter.title! } : {}),
         ...(applyContent ? { content: snapChapter.content! } : {}),
+        ...(applyContent && snapChapter.authorProvenance != null
+          ? { authorProvenance: snapChapter.authorProvenance }
+          : {}),
+        ...(applyContent && snapChapter.humanEditedAt !== undefined
+          ? { humanEditedAt: snapChapter.humanEditedAt ? new Date(snapChapter.humanEditedAt) : null }
+          : {}),
       },
     });
 
@@ -1067,6 +1073,12 @@ export async function executeGuardedSnapshotRestore(params: {
               ...(item.applyTitle ? { title: snapChapter.title! } : {}),
               order: item.targetOrder,
               ...(item.applyContent ? { content: snapChapter.content! } : {}),
+              ...(item.applyContent && snapChapter.authorProvenance != null
+                ? { authorProvenance: snapChapter.authorProvenance }
+                : {}),
+              ...(item.applyContent && snapChapter.humanEditedAt !== undefined
+                ? { humanEditedAt: snapChapter.humanEditedAt ? new Date(snapChapter.humanEditedAt) : null }
+                : {}),
             },
           });
           if (res.count !== 1) {
