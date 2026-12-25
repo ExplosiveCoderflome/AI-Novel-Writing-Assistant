@@ -1,0 +1,489 @@
+import {
+  DEFAULT_MODEL_OUTPUT_TOKENS,
+  isBuiltinLLMProvider,
+  type LLMProvider,
+  type ProviderAuthMode,
+  type ProviderRequestProtocol,
+} from "@ai-novel/shared/types/llm";
+import type {
+  CapabilitySupportState,
+  EffectiveModelConfigSummary,
+  ModelCapabilities,
+  ModelCapabilityRequirement,
+  ModelRouteCompatibilityCheckResult,
+  RouteFallbackCandidate,
+  RouteFallbackPolicy,
+} from "@ai-novel/shared/types/novel/executionPlan";
+import { getJsonCapability } from "./capabilities";
+import { resolveStructuredOutputProfile } from "./structuredOutput";
+
+export interface ModelCapabilityQuery {
+  provider: LLMProvider;
+  model?: string;
+  baseURL?: string;
+}
+
+export type ModelCapabilityAdapter = (
+  query: ModelCapabilityQuery,
+) => Partial<ModelCapabilities> | null | undefined;
+
+const customAdapters = new Map<string, ModelCapabilityAdapter>();
+
+/**
+ * Registers a provider capability adapter without modifying any business module.
+ */
+export function registerModelCapabilityAdapter(
+  provider: string,
+  adapter: ModelCapabilityAdapter,
+): void {
+  customAdapters.set(provider.trim().toLowerCase(), adapter);
+}
+
+export function unregisterModelCapabilityAdapter(provider: string): void {
+  customAdapters.delete(provider.trim().toLowerCase());
+}
+
+function isCustomRelayBaseUrl(provider: LLMProvider, baseURL?: string): boolean {
+  const trimmed = (baseURL ?? "").trim();
+  if (!trimmed) return false;
+  try {
+    const host = new URL(trimmed).hostname.toLowerCase();
+    if (provider === "deepseek") return !host.endsWith("deepseek.com");
+    if (provider === "openai") return !host.endsWith("openai.com");
+    if (provider === "anthropic") return !host.endsWith("anthropic.com");
+    if (provider === "gemini") return !host.endsWith("googleapis.com");
+    if (provider === "kimi") return !host.endsWith("moonshot.cn");
+    if (provider === "qwen") return !host.endsWith("aliyuncs.com");
+    if (provider === "glm") return !host.endsWith("bigmodel.cn");
+    if (provider === "grok") return !host.endsWith("x.ai");
+    if (provider === "minimax") return !host.endsWith("minimax.io") && !host.endsWith("minimaxi.com");
+    if (provider === "siliconflow") return !host.endsWith("siliconflow.cn");
+    if (provider === "ollama") return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function collectUnknownFields(cap: Omit<ModelCapabilities, "unknownFields">): string[] {
+  const unknown: string[] = [];
+  if (cap.contextWindow === null) unknown.push("contextWindow");
+  if (cap.maxOutputTokens === null) unknown.push("maxOutputTokens");
+  if (cap.structuredOutput.jsonObject === "unknown") unknown.push("structuredOutput.jsonObject");
+  if (cap.structuredOutput.jsonSchema === "unknown") unknown.push("structuredOutput.jsonSchema");
+  if (cap.structuredOutput.toolCalling === "unknown") unknown.push("structuredOutput.toolCalling");
+  if (cap.reasoning.supported === "unknown") unknown.push("reasoning.supported");
+  if (cap.streaming === "unknown") unknown.push("streaming");
+  if (cap.toolCalling === "unknown") unknown.push("toolCalling");
+  if (cap.caching.promptCache === "unknown") unknown.push("caching.promptCache");
+  return unknown;
+}
+
+function buildKnownCloudCatalog(
+  provider: LLMProvider,
+  normalizedModel: string,
+): {
+  contextWindow: number | null;
+  maxOutputTokens: number | null;
+  promptCache: CapabilitySupportState;
+  toolCalling: CapabilitySupportState;
+  modalities: ModelCapabilities["modalities"];
+} | null {
+  if (provider === "deepseek") {
+    const isLongV4 = normalizedModel.includes("v4");
+    return {
+      contextWindow: isLongV4 ? 1_000_000 : 128_000,
+      maxOutputTokens: isLongV4 ? 64_000 : 8_192,
+      promptCache: "supported",
+      toolCalling: "supported",
+      modalities: ["text"],
+    };
+  }
+  if (provider === "anthropic") {
+    return {
+      contextWindow: 200_000,
+      maxOutputTokens: 16_384,
+      promptCache: "supported",
+      toolCalling: "supported",
+      modalities: ["text", "image"],
+    };
+  }
+  if (provider === "openai") {
+    return {
+      contextWindow: 400_000,
+      maxOutputTokens: 32_768,
+      promptCache: "supported",
+      toolCalling: "supported",
+      modalities: ["text", "image"],
+    };
+  }
+  if (provider === "gemini") {
+    return {
+      contextWindow: 1_000_000,
+      maxOutputTokens: 65_536,
+      promptCache: "supported",
+      toolCalling: "supported",
+      modalities: ["text", "image", "audio", "video"],
+    };
+  }
+  if (provider === "kimi") {
+    return {
+      contextWindow: normalizedModel.includes("8k") ? 8_192 : normalizedModel.includes("32k") ? 32_768 : 128_000,
+      maxOutputTokens: 16_384,
+      promptCache: "unknown",
+      toolCalling: "supported",
+      modalities: ["text"],
+    };
+  }
+  if (provider === "qwen" || provider === "glm" || provider === "grok" || provider === "minimax") {
+    return {
+      contextWindow: 128_000,
+      maxOutputTokens: 16_384,
+      promptCache: "unknown",
+      toolCalling: "supported",
+      modalities: ["text"],
+    };
+  }
+  return null;
+}
+
+/**
+ * Centralized model capability resolution (F5).
+ * Never falsely claims support for unknown custom relays or local models.
+ */
+export function resolveModelCapabilities(query: ModelCapabilityQuery): ModelCapabilities {
+  const providerKey = String(query.provider ?? "").trim().toLowerCase();
+  const model = (query.model ?? "").trim();
+  const normalizedModel = model.toLowerCase();
+
+  // 1. Registered custom adapter takes top priority (zero business code edits to onboard a new provider)
+  const adapter = customAdapters.get(providerKey);
+  if (adapter) {
+    const custom = adapter(query);
+    if (custom) {
+      const base: Omit<ModelCapabilities, "unknownFields"> = {
+        provider: query.provider,
+        model,
+        capabilitySource: custom.capabilitySource ?? "registered_adapter",
+        contextWindow: custom.contextWindow ?? null,
+        maxOutputTokens: custom.maxOutputTokens ?? null,
+        structuredOutput: custom.structuredOutput ?? {
+          jsonObject: "unknown",
+          jsonSchema: "unknown",
+          toolCalling: "unknown",
+          preferredStrategy: "unknown",
+        },
+        reasoning: custom.reasoning ?? {
+          supported: "unknown",
+          toggleable: "unknown",
+        },
+        streaming: custom.streaming ?? "unknown",
+        toolCalling: custom.toolCalling ?? "unknown",
+        caching: custom.caching ?? { promptCache: "unknown" },
+        modalities: custom.modalities ?? ["text"],
+      };
+      return {
+        ...base,
+        unknownFields: collectUnknownFields(base),
+      };
+    }
+  }
+
+  const isBuiltin = isBuiltinLLMProvider(query.provider);
+  const isRelay = !isBuiltin || query.provider === "siliconflow" || isCustomRelayBaseUrl(query.provider, query.baseURL);
+  const isLocal = query.provider === "ollama";
+
+  // 2. Unknown / custom relay / local models: preserve unknown state honestly!
+  if (isLocal || isRelay) {
+    const base: Omit<ModelCapabilities, "unknownFields"> = {
+      provider: query.provider,
+      model,
+      capabilitySource: "unknown",
+      contextWindow: null,
+      maxOutputTokens: null,
+      structuredOutput: {
+        jsonObject: "unknown",
+        jsonSchema: "unknown",
+        toolCalling: "unknown",
+        preferredStrategy: "prompt_json",
+      },
+      reasoning: {
+        supported: "unknown",
+        toggleable: "unknown",
+      },
+      streaming: isLocal ? "supported" : "unknown",
+      toolCalling: "unknown",
+      caching: { promptCache: "unknown" },
+      modalities: ["text"],
+    };
+    return {
+      ...base,
+      unknownFields: collectUnknownFields(base),
+    };
+  }
+
+  // 3. Built-in official cloud providers: merge structured profile + json capabilities + catalog
+  const profile = resolveStructuredOutputProfile({
+    provider: query.provider,
+    model,
+    baseURL: query.baseURL,
+    executionMode: "structured",
+  });
+  const jsonCap = getJsonCapability(query.provider, model, query.baseURL);
+  const catalog = buildKnownCloudCatalog(query.provider, normalizedModel);
+
+  const base: Omit<ModelCapabilities, "unknownFields"> = {
+    provider: query.provider,
+    model,
+    capabilitySource: "builtin_catalog",
+    contextWindow: catalog?.contextWindow ?? null,
+    maxOutputTokens: catalog?.maxOutputTokens ?? DEFAULT_MODEL_OUTPUT_TOKENS,
+    structuredOutput: {
+      jsonObject: jsonCap.supportsJsonObject ? "supported" : "unsupported",
+      jsonSchema: jsonCap.supportsJsonSchema ? "supported" : "unsupported",
+      toolCalling: catalog?.toolCalling ?? "unknown",
+      preferredStrategy: profile.preferredStructuredStrategy,
+    },
+    reasoning: {
+      supported: profile.supportsReasoningToggle || normalizedModel.includes("reasoner") || normalizedModel.includes("thinking")
+        ? "supported"
+        : "unknown",
+      toggleable: profile.supportsReasoningToggle ? "supported" : "unsupported",
+    },
+    streaming: "supported",
+    toolCalling: catalog?.toolCalling ?? "unknown",
+    caching: {
+      promptCache: catalog?.promptCache ?? "unknown",
+    },
+    modalities: catalog?.modalities ?? ["text"],
+  };
+
+  return {
+    ...base,
+    unknownFields: collectUnknownFields(base),
+  };
+}
+
+/**
+ * Preflight compatibility check before saving or invoking a model route (#607).
+ */
+export function checkModelRouteCompatibility(input: {
+  provider: LLMProvider;
+  model?: string;
+  baseURL?: string;
+  requirements: ModelCapabilityRequirement;
+}): ModelRouteCompatibilityCheckResult {
+  const capabilities = resolveModelCapabilities(input);
+  const blockingIssues: string[] = [];
+  const warnings: string[] = [];
+  const unknownCapabilities: string[] = [];
+  const req = input.requirements;
+
+  if (req.strictJsonSchema) {
+    if (capabilities.structuredOutput.jsonSchema === "unsupported") {
+      blockingIssues.push(`模型 ${capabilities.provider}/${capabilities.model || "(default)"} 不支持原生 JSON Schema 输出`);
+    } else if (capabilities.structuredOutput.jsonSchema === "unknown") {
+      unknownCapabilities.push("structuredOutput.jsonSchema");
+      warnings.push("未确认该目标是否支持原生 JSON Schema，运行期将按保守策略校验并在必要时触发结构化修复");
+    }
+  } else if (req.structuredOutput) {
+    if (capabilities.structuredOutput.jsonObject === "unknown" && capabilities.structuredOutput.jsonSchema === "unknown") {
+      unknownCapabilities.push("structuredOutput");
+      warnings.push("目标结构化输出能力未知，将回退至 prompt_json + Zod 强校验");
+    }
+  }
+
+  if (req.streaming) {
+    if (capabilities.streaming === "unsupported") {
+      blockingIssues.push("当前模型不支持流式输出");
+    } else if (capabilities.streaming === "unknown") {
+      unknownCapabilities.push("streaming");
+      warnings.push("未确认该中转/自定义目标的流式兼容性，建议先执行连通性测试");
+    }
+  }
+
+  if (req.toolCalling) {
+    if (capabilities.toolCalling === "unsupported") {
+      blockingIssues.push("当前模型不支持工具调用");
+    } else if (capabilities.toolCalling === "unknown") {
+      unknownCapabilities.push("toolCalling");
+      warnings.push("当前模型工具调用能力未知");
+    }
+  }
+
+  if (typeof req.minContextWindow === "number" && req.minContextWindow > 0) {
+    if (capabilities.contextWindow === null) {
+      unknownCapabilities.push("contextWindow");
+      warnings.push(`上下文窗口长度未知，无法保证满足 ${req.minContextWindow} tokens 需求`);
+    } else if (capabilities.contextWindow < req.minContextWindow) {
+      blockingIssues.push(`上下文窗口不足：模型上限 ${capabilities.contextWindow} < 任务需求 ${req.minContextWindow}`);
+    }
+  }
+
+  if (typeof req.minOutputTokens === "number" && req.minOutputTokens > 0) {
+    if (capabilities.maxOutputTokens === null) {
+      unknownCapabilities.push("maxOutputTokens");
+      warnings.push(`最大输出额度未知，无法保证满足 ${req.minOutputTokens} tokens 需求`);
+    } else if (capabilities.maxOutputTokens < req.minOutputTokens) {
+      warnings.push(`模型最大输出额度（${capabilities.maxOutputTokens}）低于推荐值（${req.minOutputTokens}），可能触发分片或续写`);
+    }
+  }
+
+  return {
+    compatible: blockingIssues.length === 0,
+    blockingIssues,
+    warnings,
+    unknownCapabilities,
+    capabilities,
+  };
+}
+
+/**
+ * Builds an auditable summary of the effective model runtime configuration (#605, #620).
+ */
+export function buildEffectiveModelConfigSummary(input: {
+  taskType: string;
+  provider: LLMProvider;
+  model: string;
+  baseURL?: string;
+  requestProtocol?: ProviderRequestProtocol | "auto";
+  authMode?: ProviderAuthMode;
+  explicitMaxTokens?: number | null;
+  routeMaxTokens?: number | null;
+  temperature?: number | null;
+  fallbackEnabled?: boolean;
+  fallbackUsed?: boolean;
+  fallbackTarget?: { provider: LLMProvider; model: string } | null;
+  fallbackReason?: string | null;
+}): EffectiveModelConfigSummary {
+  const capabilities = resolveModelCapabilities({
+    provider: input.provider,
+    model: input.model,
+    baseURL: input.baseURL,
+  });
+
+  let budgetSource: EffectiveModelConfigSummary["budgetSource"] = "unknown";
+  let effectiveMaxTokens: number | null = null;
+  if (typeof input.explicitMaxTokens === "number" && input.explicitMaxTokens > 0) {
+    budgetSource = "explicit_request";
+    effectiveMaxTokens = input.explicitMaxTokens;
+  } else if (typeof input.routeMaxTokens === "number" && input.routeMaxTokens > 0) {
+    budgetSource = "saved_task_route";
+    effectiveMaxTokens = input.routeMaxTokens;
+  } else if (typeof capabilities.maxOutputTokens === "number" && capabilities.maxOutputTokens > 0) {
+    budgetSource = "model_default";
+    effectiveMaxTokens = capabilities.maxOutputTokens;
+  }
+
+  return {
+    taskType: input.taskType,
+    provider: input.provider,
+    model: input.model,
+    requestProtocol: input.requestProtocol ?? "auto",
+    authMode: input.authMode ?? (input.provider === "anthropic" ? "x-api-key" : input.provider === "ollama" ? "none" : "bearer"),
+    budgetSource,
+    effectiveMaxTokens,
+    temperature: input.temperature ?? null,
+    capabilitySource: capabilities.capabilitySource,
+    fallbackEnabled: Boolean(input.fallbackEnabled),
+    fallbackUsed: Boolean(input.fallbackUsed),
+    fallbackTarget: input.fallbackTarget ?? null,
+    fallbackReason: input.fallbackReason ?? null,
+  };
+}
+
+interface TargetHealthState {
+  consecutiveFailures: number;
+  cooldownUntilMs: number;
+  lastError?: string;
+}
+
+/**
+ * Unified, opt-in (default disabled) route-level fallback health registry with cooldown (#618, #549).
+ */
+export class RouteFallbackHealthRegistry {
+  private readonly states = new Map<string, TargetHealthState>();
+
+  private keyOf(target: { provider: LLMProvider; model: string }): string {
+    return `${String(target.provider).trim().toLowerCase()}::${target.model.trim().toLowerCase()}`;
+  }
+
+  recordFailure(
+    target: { provider: LLMProvider; model: string },
+    policy: Pick<RouteFallbackPolicy, "cooldownMs" | "failureThreshold">,
+    reason: string,
+    nowMs = Date.now(),
+  ): void {
+    const key = this.keyOf(target);
+    const prev = this.states.get(key) ?? { consecutiveFailures: 0, cooldownUntilMs: 0 };
+    const nextFailures = prev.consecutiveFailures + 1;
+    const threshold = Math.max(1, policy.failureThreshold);
+    const cooldownUntilMs = nextFailures >= threshold
+      ? nowMs + Math.max(1_000, policy.cooldownMs)
+      : prev.cooldownUntilMs;
+    this.states.set(key, {
+      consecutiveFailures: nextFailures,
+      cooldownUntilMs,
+      lastError: reason,
+    });
+  }
+
+  recordSuccess(target: { provider: LLMProvider; model: string }): void {
+    this.states.delete(this.keyOf(target));
+  }
+
+  isCoolingDown(target: { provider: LLMProvider; model: string }, nowMs = Date.now()): boolean {
+    const state = this.states.get(this.keyOf(target));
+    return Boolean(state && state.cooldownUntilMs > nowMs);
+  }
+
+  /**
+   * Selects the active target respecting explicit primary choice vs opt-in fallback chain.
+   * When `policy.enabled === false` (default), ALWAYS returns primary without silently switching!
+   */
+  selectTarget(
+    primary: RouteFallbackCandidate,
+    policy?: RouteFallbackPolicy | null,
+    nowMs = Date.now(),
+  ): {
+    target: RouteFallbackCandidate;
+    usedFallback: boolean;
+    reason: string | null;
+  } {
+    if (!policy || !policy.enabled) {
+      return {
+        target: primary,
+        usedFallback: false,
+        reason: null,
+      };
+    }
+
+    if (!this.isCoolingDown(primary, nowMs)) {
+      return {
+        target: primary,
+        usedFallback: false,
+        reason: null,
+      };
+    }
+
+    for (const candidate of policy.candidates) {
+      if (!this.isCoolingDown(candidate, nowMs)) {
+        const primaryState = this.states.get(this.keyOf(primary));
+        return {
+          target: candidate,
+          usedFallback: true,
+          reason: `主目标 ${primary.provider}/${primary.model} 冷却中（${primaryState?.lastError ?? "连续失败"}），已按授权降级链切换至 ${candidate.provider}/${candidate.model}`,
+        };
+      }
+    }
+
+    // All candidates cooling down: return primary so caller observes real error rather than hiding failure
+    return {
+      target: primary,
+      usedFallback: false,
+      reason: "主目标与全部备用目标均处于冷却期，回落主目标执行探测",
+    };
+  }
+}
+
+export const routeFallbackHealthRegistry = new RouteFallbackHealthRegistry();
