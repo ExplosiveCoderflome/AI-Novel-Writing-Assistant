@@ -9,8 +9,11 @@ const modelRouter = require("../dist/llm/modelRouter.js");
 const { ChapterWritingGraph } = require("../dist/services/novel/chapterWritingGraph.js");
 const {
   CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE,
+  CHAPTER_INVOCATION_RECEIPT_LOG_TYPE,
   recordChapterContextDeliveryReceipt,
   readChapterContextDeliveryReceipt,
+  readChapterInvocationReceipts,
+  diffChapterInvocationReceipts,
 } = require("../dist/services/novel/runtime/chapterContextDeliveryReceipt.js");
 const {
   ChapterLifecycleService,
@@ -222,7 +225,8 @@ test("F0.3 baseline: rain-mailbox triggers writer_draft + writer_extend on mock 
   // Track real async SQLite receipt writes so we wait deterministically without fixed sleeps.
   prisma.directorNextArtifact.upsert = function wrappedUpsert(args) {
     const p = origUpsert.call(this, args);
-    if (args?.create?.type === CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE) {
+    if (args?.create?.type === CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE
+      || args?.create?.type === CHAPTER_INVOCATION_RECEIPT_LOG_TYPE) {
       receiptWrites.push(p);
     }
     return p;
@@ -305,12 +309,26 @@ test("F0.3 baseline: rain-mailbox triggers writer_draft + writer_extend on mock 
     assert.ok(done.finalContent.includes("铜钥匙"), "merged output should include extended content");
     assert.equal(savedDrafts.length, 1);
 
-    // 3. Baseline observation on 29e155a5: 2 receipt upserts target the same single row,
-    // so readChapterContextDeliveryReceipt only retains the latest stage (writer_extend).
-    // PR 4 (F1.3) will upgrade this to retain per-invocation receipts while preserving this summary API.
-    assert.equal(receiptWrites.length, 2, "expected 2 async receipt writes for draft + extend");
+    // 3. F1.3 target assertions: both invocations (writer_draft + writer_extend) are preserved
+    // with distinct invocationId, fingerprints & sanitized diff, while legacy summary stays compatible.
+    assert.ok(receiptWrites.length >= 2, "expected receipt writes for draft + extend");
+    // Wait a tick for summary reconciliation upserts triggered after log upserts.
+    await new Promise((resolve) => setImmediate(resolve));
+    await Promise.all(receiptWrites);
+
+    const detailed = await readChapterInvocationReceipts(fixture.novel.id, fixture.targetChapter.chapterId);
+    assert.equal(detailed.length, 2, "expected 2 detailed invocation receipts (writer_draft + writer_extend)");
+    assert.deepEqual(detailed.map((item) => item.stage), ["writer_draft", "writer_extend"]);
+    assert.notEqual(detailed[0].invocationId, detailed[1].invocationId);
+    assert.ok(detailed[0].contextFingerprint.length > 0);
+    assert.ok(detailed[1].contextFingerprint.length > 0);
+
+    const diff = diffChapterInvocationReceipts(detailed[0], detailed[1]);
+    assert.equal(diff.stageChange, "writer_draft -> writer_extend");
+    assert.ok(diff.addedMaterialIds.includes("current_draft_excerpt"), "extend must show added current_draft_excerpt");
+
     const receipt = await readChapterContextDeliveryReceipt(fixture.novel.id, fixture.targetChapter.chapterId);
-    assert.ok(receipt, "receipt should be persisted in SQLite");
+    assert.ok(receipt, "compatible summary receipt should be persisted in SQLite");
     assert.equal(receipt.promptId, "novel.chapter.writer");
     assert.equal(receipt.stage, "writer_extend");
   } finally {
@@ -320,17 +338,15 @@ test("F0.3 baseline: rain-mailbox triggers writer_draft + writer_extend on mock 
   }
 });
 
-test("F0.3 baseline: controlled out-of-order receipt completion demonstrates late-writer overwrite risk", async () => {
+test("F1.3 target: out-of-order late writer_draft does not overwrite writer_extend summary, deduplicates invocationId, and tracks fallback attempts", async () => {
   await seedRainNovels();
 
   const gateDraft = createDeferred();
   const draftStarted = createDeferred();
   const origUpsert = prisma.directorNextArtifact.upsert;
-  let callIndex = 0;
 
   prisma.directorNextArtifact.upsert = async function gatedUpsert(args) {
-    const current = callIndex++;
-    if (current === 0) {
+    if (args?.create?.type === CHAPTER_INVOCATION_RECEIPT_LOG_TYPE && args?.create?.scope?.endsWith(":inv-draft-1")) {
       draftStarted.resolve();
       await gateDraft.promise;
     }
@@ -341,9 +357,14 @@ test("F0.3 baseline: controlled out-of-order receipt completion demonstrates lat
     const draftWrite = recordChapterContextDeliveryReceipt({
       novelId: fixture.novel.id,
       chapterId: fixture.targetChapter.chapterId,
+      invocationId: "inv-draft-1",
+      chainId: "chain-rain-c4",
+      attemptNumber: 1,
       promptId: "novel.chapter.writer",
-      promptVersion: "v1",
+      promptVersion: "v12",
       stage: "writer_draft",
+      provider: "primary-p",
+      model: "primary-m",
       selectedBlocks: [{ id: "rag_key_02", group: "rag_context", content: "RAIN_KEY_02" }],
       droppedBlockIds: [],
       summarizedBlockIds: [],
@@ -353,9 +374,15 @@ test("F0.3 baseline: controlled out-of-order receipt completion demonstrates lat
     const extendWrite = recordChapterContextDeliveryReceipt({
       novelId: fixture.novel.id,
       chapterId: fixture.targetChapter.chapterId,
+      invocationId: "inv-extend-1",
+      chainId: "chain-rain-c4",
+      parentInvocationId: "inv-draft-1",
+      attemptNumber: 1,
       promptId: "novel.chapter.writer",
-      promptVersion: "v1",
+      promptVersion: "v12",
       stage: "writer_extend",
+      provider: "primary-p",
+      model: "primary-m",
       selectedBlocks: [{ id: "current_draft_excerpt", group: "current_draft_excerpt", content: "tail" }],
       droppedBlockIds: ["rag_key_02"],
       summarizedBlockIds: [],
@@ -367,10 +394,74 @@ test("F0.3 baseline: controlled out-of-order receipt completion demonstrates lat
     gateDraft.resolve();
     await draftWrite;
 
-    const receipt = await readChapterContextDeliveryReceipt(fixture.novel.id, fixture.targetChapter.chapterId);
-    assert.ok(receipt);
-    // Baseline fact before F1.3 fix: late-arriving writer_draft overwrites writer_extend on single-row upsert.
-    assert.equal(receipt.stage, "writer_draft");
+    // Duplicate completion of same invocationId must be idempotent
+    await recordChapterContextDeliveryReceipt({
+      novelId: fixture.novel.id,
+      chapterId: fixture.targetChapter.chapterId,
+      invocationId: "inv-extend-1",
+      chainId: "chain-rain-c4",
+      parentInvocationId: "inv-draft-1",
+      attemptNumber: 1,
+      promptId: "novel.chapter.writer",
+      promptVersion: "v12",
+      stage: "writer_extend",
+      provider: "primary-p",
+      model: "primary-m",
+      selectedBlocks: [{ id: "current_draft_excerpt", group: "current_draft_excerpt", content: "tail" }],
+      droppedBlockIds: ["rag_key_02"],
+      summarizedBlockIds: [],
+      allBlockGroupsById: new Map([["rag_key_02", "rag_context"]]),
+    });
+
+    // Controlled fallback attempt (failed attempt + fallback succeeded attempt)
+    await recordChapterContextDeliveryReceipt({
+      novelId: fixture.novel.id,
+      chapterId: fixture.targetChapter.chapterId,
+      invocationId: "inv-fallback-fail",
+      chainId: "chain-rain-c4",
+      attemptNumber: 1,
+      promptId: "novel.chapter.writer",
+      promptVersion: "v12",
+      stage: "writer_extend",
+      provider: "primary-p",
+      model: "primary-m",
+      status: "failed",
+      errorSummary: "HTTP 503 Authorization: Bearer secret_token_xyz",
+      selectedBlocks: [],
+      droppedBlockIds: [],
+      summarizedBlockIds: [],
+    });
+    await recordChapterContextDeliveryReceipt({
+      novelId: fixture.novel.id,
+      chapterId: fixture.targetChapter.chapterId,
+      invocationId: "inv-fallback-ok",
+      chainId: "chain-rain-c4",
+      parentInvocationId: "inv-fallback-fail",
+      attemptNumber: 2,
+      promptId: "novel.chapter.writer",
+      promptVersion: "v12",
+      stage: "writer_extend",
+      provider: "fallback-p",
+      model: "fallback-m",
+      fallbackUsed: true,
+      status: "completed",
+      selectedBlocks: [{ id: "current_draft_excerpt", group: "current_draft_excerpt", content: "tail" }],
+      droppedBlockIds: [],
+      summarizedBlockIds: [],
+    });
+
+    const summary = await readChapterContextDeliveryReceipt(fixture.novel.id, fixture.targetChapter.chapterId);
+    assert.ok(summary);
+    assert.equal(summary.stage, "writer_extend", "late writer_draft must NOT overwrite newer writer_extend summary");
+
+    const detailed = await readChapterInvocationReceipts(fixture.novel.id, fixture.targetChapter.chapterId);
+    assert.equal(detailed.length, 4, "2 original + 2 fallback attempts (duplicate inv-extend-1 deduplicated)");
+    const failedEntry = detailed.find((item) => item.invocationId === "inv-fallback-fail");
+    const fallbackEntry = detailed.find((item) => item.invocationId === "inv-fallback-ok");
+    assert.equal(failedEntry.status, "failed");
+    assert.ok(!failedEntry.errorSummary.includes("secret_token_xyz"), "secret in errorSummary must be redacted");
+    assert.equal(fallbackEntry.fallbackUsed, true);
+    assert.equal(fallbackEntry.attemptNumber, 2);
   } finally {
     prisma.directorNextArtifact.upsert = origUpsert;
   }

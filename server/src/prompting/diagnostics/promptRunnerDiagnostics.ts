@@ -208,6 +208,12 @@ export function recordPromptCompletion(input: {
       promptId: input.asset.id,
       promptVersion: input.asset.version,
       stage: input.invocation.stage ?? null,
+      triggerReason: input.invocation.triggerReason ?? null,
+      provider: input.resolvedProvider ?? input.provider ?? null,
+      model: input.resolvedModel ?? input.model ?? null,
+      fallbackUsed: Boolean(input.fallbackUsed),
+      status: "completed",
+      renderedPromptChars: input.renderedPromptChars ?? null,
       selectedBlocks: input.context.blocks,
       droppedBlockIds: input.context.droppedBlockIds,
       summarizedBlockIds: input.context.summarizedBlockIds,
@@ -253,6 +259,33 @@ export function recordPromptFailure(input: {
     semanticRetryAttempts: input.invocation.semanticRetryAttempts,
     failureKind: classifyPromptQualityFailure(input.error),
   });
+  if (input.asset.id === "novel.chapter.writer" && input.invocation.novelId && input.invocation.chapterId) {
+    void recordChapterContextDeliveryReceipt({
+      novelId: input.invocation.novelId,
+      chapterId: input.invocation.chapterId,
+      promptId: input.asset.id,
+      promptVersion: input.asset.version,
+      stage: input.invocation.stage ?? null,
+      triggerReason: input.invocation.triggerReason ?? null,
+      provider: input.provider ?? null,
+      model: input.model ?? null,
+      status: "failed",
+      renderedPromptChars: input.renderedPromptChars ?? null,
+      errorSummary: sanitizeDiagnosticMessage(stringifyPromptError(input.error)).slice(0, 240),
+      selectedBlocks: input.context.blocks,
+      droppedBlockIds: input.context.droppedBlockIds,
+      summarizedBlockIds: input.context.summarizedBlockIds,
+      allBlockGroupsById: input.context.blockGroupsById
+        ? new Map(Object.entries(input.context.blockGroupsById))
+        : undefined,
+    }).catch((receiptError: unknown) => {
+      chapterContextReceiptFailureCount += 1;
+      const sanitizedError = sanitizeDiagnosticMessage(stringifyPromptError(receiptError)).slice(0, 240);
+      console.warn(
+        `[prompt.runner.diagnostics] chapter_context_receipt_write_failed count=${chapterContextReceiptFailureCount} novelId=${input.invocation.novelId} chapterId=${input.invocation.chapterId} stage=${input.invocation.stage ?? "unknown"} error=${JSON.stringify(sanitizedError)}`,
+      );
+    });
+  }
 }
 
 export function buildPromptRunResult<T>(input: {
