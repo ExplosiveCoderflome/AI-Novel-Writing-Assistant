@@ -27,7 +27,7 @@ import { openConflictService } from "../../state/OpenConflictService";
 import { normalizeScore } from "../novelP0Utils";
 import { detectProseQuality } from "./proseQuality/ProseQualityDetector";
 import { ChapterContentVersionConflictError, hashChapterContent } from "./lifecycle";
-import { buildAcceptanceCacheIdentity, isAcceptanceStyleReviewEnabled, applyAcceptanceStyleContext, buildAcceptanceStyleReport,
+import { buildAcceptanceCacheIdentity, prepareAcceptanceExecution, type PreparedAcceptanceExecution, isAcceptanceStyleReviewEnabled, applyAcceptanceStyleContext, buildAcceptanceStyleReport,
   getAcceptanceStyleRuleIds, applyAcceptanceStyleRepairPolicy, buildAcceptanceStyleSignals, getAcceptanceNarrativePov, describeAcceptanceFailure,
   currentChapterReviewRetryBudget, createTransientChapterReviewRetryBudget, ReviewRetryPersistenceError } from "./acceptance";
 
@@ -49,6 +49,8 @@ export interface ChapterAcceptanceAssessmentInput {
   persist?: boolean;
   /** Optional content hash fence checked before persisting acceptance reports. */
   expectedContentHash?: string | null;
+  /** Optional pre-prepared execution shared with cache identity to eliminate duplicate resolution. */
+  preparedExecution?: PreparedAcceptanceExecution;
   /** Optional execution ownership check re-verified inside persistence transaction. */
   assertExecutionOwnership?: () => Promise<void>;
   /** Optional per-chapter serialized write wrapper for persistence. */
@@ -694,7 +696,14 @@ function buildFallbackAssessment(failure: ReturnType<typeof describeAcceptanceFa
 }
 
 export class ChapterAcceptanceAssessmentService {
+  async prepareExecution(input: ChapterAcceptanceAssessmentInput): Promise<PreparedAcceptanceExecution> {
+    return input.preparedExecution ?? prepareAcceptanceExecution(input);
+  }
+
   async getCacheIdentity(input: ChapterAcceptanceAssessmentInput): Promise<string> {
+    if (input.preparedExecution) {
+      return input.preparedExecution.cacheIdentity;
+    }
     return buildAcceptanceCacheIdentity(input);
   }
 
@@ -781,43 +790,16 @@ export class ChapterAcceptanceAssessmentService {
   }
 
   private async invokeAssessment(input: ChapterAcceptanceAssessmentInput): Promise<ChapterAcceptanceAssessmentOutput> {
-    const fallbackBlocks = input.contextPackage.chapterReviewContext
-      ? buildChapterReviewContextBlocks(input.contextPackage.chapterReviewContext)
-      : [];
-    const resolvedContext = await resolvePromptContextBlocksForAsset({
-      asset: chapterAcceptanceAssessmentPrompt,
-      executionContext: {
-        entrypoint: "chapter_pipeline",
-        novelId: input.novelId,
-        chapterId: input.chapterId,
-        metadata: {
-          chapterReviewContext: input.contextPackage.chapterReviewContext,
-        },
-      },
-      fallbackBlocks: applyAcceptanceStyleContext(input.contextPackage, fallbackBlocks),
-    });
+    const prepared = input.preparedExecution ?? await prepareAcceptanceExecution(input);
     const result = await runStructuredPrompt({
       asset: chapterAcceptanceAssessmentPrompt,
-      promptInput: {
-        novelTitle: input.novelTitle,
-        chapterOrder: input.chapterOrder,
-        chapterTitle: input.chapterTitle,
-        targetWordCount: input.targetWordCount ?? null,
-        content: input.content,
-        previousChapterContent: input.contextPackage.previousChapterContent,
-        styleReviewEnabled: isAcceptanceStyleReviewEnabled(input.contextPackage),
-        styleRuleIds: getAcceptanceStyleRuleIds(input.contextPackage),
-        expectedNarrativePov: getAcceptanceNarrativePov(input.contextPackage),
-        repairReviewBaseline: input.repairReviewBaseline,
-        styleRewriteBaseline: input.styleRewriteBaseline,
-        styleSignals: buildAcceptanceStyleSignals(input.contextPackage, input.content),
-      },
-      contextBlocks: applyAcceptanceStyleContext(input.contextPackage, resolvedContext.blocks),
+      promptInput: prepared.promptInput,
+      contextBlocks: prepared.contextBlocks,
       options: {
         provider: input.provider,
         model: input.model,
-        temperature: Math.min(input.temperature ?? 0.2, 0.35),
-        automaticMaxTokens: resolveChapterAcceptanceOutputTokens(input),
+        temperature: prepared.temperature,
+        automaticMaxTokens: prepared.automaticMaxTokens,
         novelId: input.novelId,
         chapterId: input.chapterId,
         stage: "chapter_acceptance",
