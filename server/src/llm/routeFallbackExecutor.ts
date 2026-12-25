@@ -66,11 +66,13 @@ export async function closeStreamIteratorBounded(
     .catch(() => undefined);
   let timer: NodeJS.Timeout | null = null;
   try {
+    // Keep the bound timer ref'd: callers await this cleanup after stream idle
+    // timeouts dispose their own timers. An unref'd timer can let the event loop
+    // drain before the race settles, so TimeoutError never reaches the consumer.
     await Promise.race([
       returnPromise,
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, timeoutMs);
-        timer.unref?.();
       }),
     ]);
   } finally {
