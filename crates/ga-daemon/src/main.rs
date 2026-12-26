@@ -5,6 +5,7 @@ mod gpu_governor;
 mod ipc;
 mod lane_c;
 mod model_adapter;
+mod mousa_mirror;
 mod odco_client;
 mod privacy_relay;
 mod prompt_cache;

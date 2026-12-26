@@ -25,4 +25,5 @@ aho-corasick = "1"
 aes-gcm = "0.10"
 rand = "0.8"
 ureq = { version = "2", features = ["json"] }
+zstd = "0.13"
 ga-core = { path = "crates/ga-core" }

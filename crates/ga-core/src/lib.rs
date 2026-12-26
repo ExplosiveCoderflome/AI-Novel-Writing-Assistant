@@ -11,6 +11,7 @@ pub mod constitution;
 pub mod durable;
 pub mod fsm;
 pub mod ledger;
+pub mod memory;
 pub mod privacy;
 pub mod scope_guard;
 
