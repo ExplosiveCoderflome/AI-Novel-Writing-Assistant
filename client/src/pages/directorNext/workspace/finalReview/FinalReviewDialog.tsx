@@ -4,9 +4,20 @@ import { useEffect, useState, useRef, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { MessageSquareText, RotateCcw } from "lucide-react";
 import type { FinalFinding, FinalReview } from "@ai-novel/shared/types/director/finalReview/contract";
+import type { ManuscriptReviewTaskView } from "@ai-novel/shared/types/novel";
 import { proseParagraphs } from "@ai-novel/shared/types/director/proseReview/discussion";
 import { Dialog, AppDialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import {
+  cancelNovelReviewTask,
+  createNovelReviewTask,
+  getNovelReviewTask,
+  listNovelReviewTasks,
+  pauseNovelReviewTask,
+  recheckNovelReviewTaskAffected,
+  resumeNovelReviewTask,
+} from "@/api/novel";
+import { ManuscriptReviewPanel } from "../studio/ManuscriptReviewPanel";
 import { ReviewDiscussion } from "../editing/discussion/ReviewDiscussion";
 import { applyReviewSuggestions } from "../editing/discussion/draft";
 import { useReviewDraftSession } from "../editing/useReviewDraftSession";
@@ -43,6 +54,7 @@ import { readFinalReview, inspectChapter, approveManuscript, downloadFinalManusc
 interface Props {
   novelId: string;
   onClose: () => void;
+  onHandoffToBookEdit?: (prompt: string) => void;
 }
 export function FinalReviewDialog(props: Props) {
   useUiTranslation("directorNext");
@@ -74,9 +86,11 @@ export function FinalReviewDialog(props: Props) {
     </Dialog>
   );
 }
-function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalReview }) {
+function ReviewEditor({ novelId, onClose, onHandoffToBookEdit, book: loaded }: Props & { book: FinalReview }) {
   useUiTranslation("directorNext");
   const [book] = useState(loaded);
+  const [mode, setMode] = useState<"final" | "focused">("final");
+  const [bgTask, setBgTask] = useState<ManuscriptReviewTaskView | null>(null);
   const cache = useQueryClient();
   const chapterBaselines = useMemo(
     () =>
@@ -124,6 +138,53 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
       mounted.current = false;
     };
   }, []);
+
+  const syncTaskFindingsIntoReports = (task: ManuscriptReviewTaskView) => {
+    setReports((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const ch of task.chapters) {
+        if (ch.status === "checked" && ch.result?.kind === "final_review" && next[ch.chapterId] === null) {
+          next[ch.chapterId] = ch.result.findings;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  };
+
+  useEffect(() => {
+    if (book.confirmedVersion) return;
+    let active = true;
+    listNovelReviewTasks(novelId, { kind: "final_review", limit: 1 })
+      .then((res) => {
+        if (!active || !res.data?.[0]) return;
+        const latest = res.data[0];
+        if (latest.manuscriptVersion === book.version && latest.status !== "cancelled") {
+          setBgTask(latest);
+          syncTaskFindingsIntoReports(latest);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [book.confirmedVersion, book.version, novelId]);
+
+  useEffect(() => {
+    if (!bgTask || (bgTask.status !== "running" && bgTask.status !== "queued")) return;
+    const timer = window.setInterval(() => {
+      void getNovelReviewTask(novelId, bgTask.id)
+        .then((res) => {
+          if (!mounted.current || !res.data) return;
+          setBgTask(res.data);
+          syncTaskFindingsIntoReports(res.data);
+        })
+        .catch(() => undefined);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [bgTask?.id, bgTask?.status, novelId]);
+
   const draft = drafts[selected] ?? form.fields;
   const issueKey = JSON.stringify([selected, finding]);
   const edits = useMemo(
@@ -140,6 +201,18 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
   const scan = useMutation({
     mutationFn: async () => {
       try {
+        try {
+          const started = bgTask && (bgTask.status === "paused" || bgTask.status === "failed")
+            ? await resumeNovelReviewTask(novelId, bgTask.id)
+            : await createNovelReviewTask(novelId, { kind: "final_review", sourcePage: "final_review" });
+          if (started.data) {
+            setBgTask(started.data);
+            syncTaskFindingsIntoReports(started.data);
+            return;
+          }
+        } catch {
+          // Fallback to sequential chapter inspection if background task API is unavailable.
+        }
         for (const c of book.chapters) {
           if (!mounted.current) break;
           if (reports[c.id] !== null) continue;
@@ -326,7 +399,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
             : uiI18n.t("finalReviewGuidance", {ns: "directorNext"})
         }
         className="lg:h-[min(50rem,90dvh)] lg:max-w-6xl"
-        bodyClassName="grid gap-6 lg:grid-cols-2 lg:overflow-hidden"
+        bodyClassName={mode === "focused" ? "overflow-y-auto" : "grid gap-6 lg:grid-cols-2 lg:overflow-hidden"}
         footer={
           <>
             {discard ? (
@@ -337,25 +410,87 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
               </>
             ) : (
               <>
+                <div className="mr-auto inline-flex rounded-md bg-muted/50 p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setMode("final")}
+                    className={`rounded px-2.5 py-1 font-medium transition-colors ${mode === "final" ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                  >
+                    {uiI18n.t("readerStudio.manuscriptReview.modeFinalChecks", { ns: "directorNext" })}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode("focused")}
+                    className={`rounded px-2.5 py-1 font-medium transition-colors ${mode === "focused" ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                  >
+                    {uiI18n.t("readerStudio.manuscriptReview.modeFocusedAndCheckup", { ns: "directorNext" })}
+                  </button>
+                </div>
                 <Button variant="ghost" onClick={close} disabled={busy}>{uiI18n.t("finalReviewBack", {ns: "directorNext"})}</Button>
                 {confirmed && book.confirmedVersion === confirmed && (
                   <Button variant="outline" disabled={busy} onClick={() => setConfirmed(null)}>{uiI18n.t("finalReviewContinueManuscript", {ns: "directorNext"})}</Button>
                 )}
-                {confirmed || complete ? (
+                {mode === "final" && (confirmed || complete ? (
                   <Button disabled={busy || hasConflicts} onClick={() => download.mutate()}>
                     {busy ? uiI18n.t("finalReviewPreparingExport", {ns: "directorNext"}) : confirmed ? uiI18n.t("finalReviewDownloadConfirmed", {ns: "directorNext"}) : uiI18n.t("finalReviewConfirmExport", {ns: "directorNext"})}
                   </Button>
                 ) : (
-                  <Button disabled={scan.isPending} onClick={() => scan.mutate()}>
-                    {scan.isPending ? uiI18n.t("finalReviewScanning", {ns: "directorNext"}) : checked || scan.isError ? uiI18n.t("finalReviewScanRemaining", {ns: "directorNext"}) : uiI18n.t("finalReviewStartScan", {ns: "directorNext"})}
+                  <Button disabled={scan.isPending || bgTask?.status === "running"} onClick={() => scan.mutate()}>
+                    {scan.isPending || bgTask?.status === "running" ? uiI18n.t("finalReviewScanning", {ns: "directorNext"}) : checked || scan.isError ? uiI18n.t("finalReviewScanRemaining", {ns: "directorNext"}) : uiI18n.t("finalReviewStartScan", {ns: "directorNext"})}
                   </Button>
-                )}
+                ))}
               </>
             )}
           </>
         }
       >
+        {mode === "focused" ? (
+          <ManuscriptReviewPanel
+            novelId={novelId}
+            sourcePage="final_review"
+            currentChapterOrder={chapter.order}
+            onDiscussChapter={(order) => {
+              const target = book.chapters.find((c) => c.order === order);
+              if (target) setSelected(target.id);
+              setMode("final");
+            }}
+            onHandoffToBookEdit={onHandoffToBookEdit ? (prompt) => {
+              onHandoffToBookEdit(prompt);
+              onClose();
+            } : undefined}
+          />
+        ) : (<>
         <section ref={proseSectionRef} className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-3">
+          {!confirmed && bgTask && bgTask.status !== "completed" ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-3 py-2 text-xs">
+              <span className="text-muted-foreground">
+                {uiI18n.t("readerStudio.manuscriptReview.finalTaskBanner", { ns: "directorNext" })} · {bgTask.coverage.checkedCount}/{bgTask.coverage.targetChapters}
+                {bgTask.status === "paused" ? ` · ${uiI18n.t("readerStudio.manuscriptReview.finalTaskPausedHint", { ns: "directorNext" })}` : ""}
+              </span>
+              <div className="flex items-center gap-1.5">
+                {bgTask.status === "running" ? (
+                  <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => void pauseNovelReviewTask(novelId, bgTask.id).then((r) => r.data && setBgTask(r.data))}>
+                    {uiI18n.t("readerStudio.manuscriptReview.pauseAction", { ns: "directorNext" })}
+                  </Button>
+                ) : null}
+                {bgTask.status === "paused" || bgTask.status === "failed" ? (
+                  <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => void resumeNovelReviewTask(novelId, bgTask.id).then((r) => r.data && setBgTask(r.data))}>
+                    {uiI18n.t("readerStudio.manuscriptReview.resumeAction", { ns: "directorNext" })}
+                  </Button>
+                ) : null}
+                {bgTask.coverage.staleCount > 0 || bgTask.coverage.failedCount > 0 ? (
+                  <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => void recheckNovelReviewTaskAffected(novelId, bgTask.id).then((r) => r.data && setBgTask(r.data))}>
+                    {uiI18n.t("readerStudio.manuscriptReview.recheckAffectedAction", { ns: "directorNext" })}
+                  </Button>
+                ) : null}
+                {bgTask.status !== "cancelled" ? (
+                  <Button size="sm" variant="ghost" className="h-6 px-2 text-xs text-muted-foreground" onClick={() => void cancelNovelReviewTask(novelId, bgTask.id).then(() => setBgTask(null))}>
+                    {uiI18n.t("readerStudio.manuscriptReview.cancelAction", { ns: "directorNext" })}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           {!confirmed ? (
             <ReviewDraftStatusBanner {...banner} disabled={busy || discard} />
           ) : null}
@@ -614,6 +749,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
         ) : !confirmed ? (
           <p className="text-sm text-muted-foreground">{uiI18n.t("finalReviewDiscussAfterScan", {ns: "directorNext"})}</p>
         ) : null}
+        </>)}
       </AppDialogContent>
     </Dialog>
   );

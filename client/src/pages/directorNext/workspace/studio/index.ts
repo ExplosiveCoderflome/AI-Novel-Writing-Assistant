@@ -1,4 +1,7 @@
 export { ReaderAndRevisionStudioView } from "./ReaderAndRevisionStudioView";
+export { ManuscriptReviewPanel } from "./ManuscriptReviewPanel";
+export { ManuscriptReviewDialog } from "./ManuscriptReviewDialog";
+export { BookLearningSection } from "./BookLearningSection";
 export { ReaderCurveSection } from "./ReaderCurveSection";
 export { SecondDraftSection } from "./SecondDraftSection";
 export { SafeChapterRewriteBox } from "./SafeChapterRewriteBox";

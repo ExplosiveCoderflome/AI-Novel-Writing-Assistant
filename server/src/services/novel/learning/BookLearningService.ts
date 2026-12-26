@@ -1,0 +1,522 @@
+import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type {
+  BookLearningRetrospectiveRecord,
+  BookLearningSessionStatus,
+  BookLearningSessionType,
+  BookLearningSessionView,
+  ComparativeSourceType,
+  ComparativeStudyResult,
+  LearningRetrospectiveLesson,
+  PostRevisionRecheckItem,
+  PostRevisionRecheckResult,
+  RetrospectiveOutcome,
+} from "@ai-novel/shared/types/novel/bookLearning";
+import type { ConfirmedAuthorPreferenceRule } from "@ai-novel/shared/types/novel/authorPersonalization";
+import { prisma } from "../../../db/prisma";
+import { AppError } from "../../../middleware/errorHandler";
+import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
+import {
+  comparativeStudyPrompt,
+  postRevisionRecheckPrompt,
+} from "../../../prompting/prompts/novel/learning/bookLearning.prompts";
+import { buildModelKey, safeJsonParse } from "../manuscriptReview/types";
+import { verifyExactQuoteInProse } from "../reader/quoteVerification";
+import { confirmAuthorPreference } from "../personalization";
+import {
+  auditComparativeIsolation,
+  listAuthorizedReferenceSources,
+  loadScopedReferenceChapters,
+  loadScopedTargetBookChapters,
+} from "./sourceIsolation";
+
+function mapSessionRow(row: {
+  id: string;
+  novelId: string;
+  sessionType: string;
+  status: string;
+  sourceType: string | null;
+  sourceRefId: string | null;
+  sourceTitle: string | null;
+  fromChapterOrder: number;
+  toChapterOrder: number;
+  modelKey: string;
+  question: string;
+  resultJson: string | null;
+  cancelledAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): BookLearningSessionView {
+  return {
+    id: row.id,
+    novelId: row.novelId,
+    sessionType: row.sessionType as BookLearningSessionType,
+    status: row.status as BookLearningSessionStatus,
+    sourceType: (row.sourceType as ComparativeSourceType | null) ?? null,
+    sourceRefId: row.sourceRefId ?? null,
+    sourceTitle: row.sourceTitle ?? null,
+    fromChapterOrder: row.fromChapterOrder,
+    toChapterOrder: row.toChapterOrder,
+    modelKey: row.modelKey,
+    question: row.question,
+    result: safeJsonParse<ComparativeStudyResult | PostRevisionRecheckResult | null>(row.resultJson, null),
+    cancelledAt: row.cancelledAt ? row.cancelledAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function mapRetrospectiveRow(row: {
+  id: string;
+  novelId: string;
+  sessionId: string | null;
+  chapterOrder: number | null;
+  keptWhat: string;
+  whyChanged: string;
+  outcome: string;
+  outcomeSummary: string;
+  lessonsJson: string;
+  promotedRuleIdsJson: string;
+  createdAt: Date;
+  updatedAt: Date;
+}): BookLearningRetrospectiveRecord {
+  return {
+    id: row.id,
+    novelId: row.novelId,
+    sessionId: row.sessionId ?? null,
+    chapterOrder: row.chapterOrder ?? null,
+    keptWhat: row.keptWhat,
+    whyChanged: row.whyChanged,
+    outcome: row.outcome as RetrospectiveOutcome,
+    outcomeSummary: row.outcomeSummary,
+    lessons: safeJsonParse<LearningRetrospectiveLesson[]>(row.lessonsJson, []),
+    promotedRuleIds: safeJsonParse<string[]>(row.promotedRuleIdsJson, []),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function runComparativeStudy(input: {
+  novelId: string;
+  sourceType: ComparativeSourceType;
+  sourceRefId: string;
+  fromChapterOrder: number;
+  toChapterOrder: number;
+  focusQuestion?: string;
+  provider?: LLMProvider;
+  model?: string;
+}): Promise<BookLearningSessionView> {
+  const fromOrder = Math.max(1, Math.floor(input.fromChapterOrder));
+  const toOrder = Math.max(fromOrder, Math.floor(input.toChapterOrder));
+  const question = input.focusQuestion?.trim()
+    || `在第 ${fromOrder}～${toOrder} 章范围内对比开篇冲突、人物出场、信息密度与回报时机`;
+  const modelKey = buildModelKey(input.provider, input.model);
+
+  const [refData, targetData] = await Promise.all([
+    loadScopedReferenceChapters({
+      targetNovelId: input.novelId,
+      sourceType: input.sourceType,
+      sourceRefId: input.sourceRefId,
+      fromChapterOrder: fromOrder,
+      toChapterOrder: toOrder,
+    }),
+    loadScopedTargetBookChapters({
+      novelId: input.novelId,
+      fromChapterOrder: fromOrder,
+      toChapterOrder: toOrder,
+    }),
+  ]);
+
+  if (refData.chapters.length === 0) {
+    throw new AppError(`参考书稿在第 ${fromOrder}～${toOrder} 章范围内没有可读正文。`, 409, { uiMessage: { key: "serviceErrors:learningReferenceChaptersEmpty", params: { from: fromOrder, to: toOrder } } });
+  }
+  if (targetData.chapters.length === 0) {
+    throw new AppError(`当前作品在第 ${fromOrder}～${toOrder} 章范围内没有已保存正文。`, 409, { uiMessage: { key: "serviceErrors:learningTargetChaptersEmpty", params: { from: fromOrder, to: toOrder } } });
+  }
+
+  const response = await runStructuredPrompt({
+    asset: comparativeStudyPrompt,
+    promptInput: {
+      targetBookTitle: targetData.title,
+      referenceTitle: refData.title,
+      fromChapterOrder: fromOrder,
+      toChapterOrder: toOrder,
+      focusQuestion: question,
+      referenceChapters: refData.chapters.map(({ order, title, content }) => ({ order, title, content })),
+      targetChapters: targetData.chapters.map(({ order, title, content }) => ({ order, title, content })),
+    },
+    options: {
+      novelId: input.novelId,
+      entrypoint: "book_learning",
+      stage: "comparative_study",
+      provider: input.provider,
+      model: input.model,
+      temperature: 0.3,
+    },
+  });
+
+  const adviceText = [
+    response.output.summary,
+    ...response.output.dimensions.map((d) => `${d.reasonForDifference} ${d.suggestedAdjustment}`),
+    ...response.output.suggestedLessons.map((l) => `${l.title} ${l.ruleStatement}`),
+  ].join("\n");
+
+  const isolationAudit = auditComparativeIsolation({
+    referenceSourceType: input.sourceType,
+    referenceSourceId: input.sourceRefId,
+    referenceChapters: refData.chapters,
+    targetChapters: targetData.chapters,
+    referenceEntityNames: refData.referenceEntityNames,
+    targetCharacterNames: targetData.targetCharacterNames,
+    maxChapterOrderRead: toOrder,
+    generatedAdviceText: adviceText,
+  });
+
+  const result: ComparativeStudyResult = {
+    summary: response.output.summary,
+    dimensions: response.output.dimensions,
+    doNotCopyGuardrails: response.output.doNotCopyGuardrails,
+    suggestedLessons: response.output.suggestedLessons,
+    isolationAudit,
+  };
+
+  const created = await prisma.bookLearningSession.create({
+    data: {
+      novelId: input.novelId,
+      sessionType: "comparative_study",
+      status: "completed",
+      sourceType: input.sourceType,
+      sourceRefId: input.sourceRefId,
+      sourceTitle: refData.title,
+      fromChapterOrder: fromOrder,
+      toChapterOrder: toOrder,
+      modelKey,
+      question,
+      requestJson: JSON.stringify({
+        sourceType: input.sourceType,
+        sourceRefId: input.sourceRefId,
+        fromChapterOrder: fromOrder,
+        toChapterOrder: toOrder,
+      }),
+      resultJson: JSON.stringify(result),
+    },
+  });
+
+  return mapSessionRow(created);
+}
+
+/**
+ * Cancelling a learning session ONLY marks the session as cancelled.
+ * Target book chapters, characters, world rules, and B5 preferences stay completely unchanged.
+ */
+export async function cancelLearningSession(
+  novelId: string,
+  sessionId: string,
+): Promise<BookLearningSessionView> {
+  const existing = await prisma.bookLearningSession.findFirst({
+    where: { id: sessionId, novelId },
+  });
+  if (!existing) {
+    throw new AppError("找不到指定的拆书学习记录。", 404, { uiMessage: { key: "serviceErrors:learningSessionNotFound" } });
+  }
+  const updated = await prisma.bookLearningSession.update({
+    where: { id: sessionId },
+    data: {
+      status: "cancelled",
+      cancelledAt: existing.cancelledAt ?? new Date(),
+    },
+  });
+  return mapSessionRow(updated);
+}
+
+function verifyRecheckItems(
+  items: Array<{
+    itemId: string;
+    title: string;
+    detail: string;
+    chapterOrder: number;
+    beforeQuote?: string;
+    afterQuote?: string;
+    uncertaintyReason?: string;
+  }>,
+  chaptersByOrder: Map<number, { chapterId: string; beforeContent: string; afterContent: string }>,
+): PostRevisionRecheckItem[] {
+  return items.map((item) => {
+    const ch = chaptersByOrder.get(item.chapterOrder);
+    let beforeQuoteVerified: boolean | undefined;
+    let afterQuoteVerified: boolean | undefined;
+    if (ch && item.beforeQuote?.trim()) {
+      beforeQuoteVerified = verifyExactQuoteInProse({
+        chapterId: ch.chapterId,
+        chapterOrder: item.chapterOrder,
+        prose: ch.beforeContent,
+        exactQuote: item.beforeQuote,
+      }).verified;
+    }
+    if (ch && item.afterQuote?.trim()) {
+      afterQuoteVerified = verifyExactQuoteInProse({
+        chapterId: ch.chapterId,
+        chapterOrder: item.chapterOrder,
+        prose: ch.afterContent,
+        exactQuote: item.afterQuote,
+      }).verified;
+    }
+    return {
+      ...item,
+      ...(beforeQuoteVerified !== undefined ? { beforeQuoteVerified } : {}),
+      ...(afterQuoteVerified !== undefined ? { afterQuoteVerified } : {}),
+    };
+  });
+}
+
+export async function runPostRevisionRecheck(input: {
+  novelId: string;
+  originalQuestion: string;
+  fromChapterOrder: number;
+  toChapterOrder: number;
+  revisions: Array<{
+    chapterOrder: number;
+    beforeContent: string;
+    afterContent?: string;
+  }>;
+  provider?: LLMProvider;
+  model?: string;
+}): Promise<BookLearningSessionView> {
+  const question = input.originalQuestion.trim();
+  if (!question) {
+    throw new AppError("请填写需要复查的原始问题。", 400, { uiMessage: { key: "serviceErrors:learningRecheckQuestionRequired" } });
+  }
+  const fromOrder = Math.max(1, Math.floor(input.fromChapterOrder));
+  const toOrder = Math.max(fromOrder, Math.floor(input.toChapterOrder));
+  const modelKey = buildModelKey(input.provider, input.model);
+
+  const [novel, dbChapters] = await Promise.all([
+    prisma.novel.findUnique({ where: { id: input.novelId }, select: { id: true, title: true } }),
+    prisma.chapter.findMany({
+      where: {
+        novelId: input.novelId,
+        order: { gte: fromOrder, lte: toOrder },
+      },
+      orderBy: { order: "asc" },
+      select: { id: true, order: true, title: true, content: true },
+    }),
+  ]);
+  if (!novel) throw new AppError("找不到当前作品。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
+
+  const dbByOrder = new Map(dbChapters.map((c) => [c.order, c]));
+  const preparedChapters: Array<{
+    chapterId: string;
+    chapterOrder: number;
+    chapterTitle: string;
+    beforeContent: string;
+    afterContent: string;
+  }> = [];
+
+  for (const rev of input.revisions) {
+    if (rev.chapterOrder < fromOrder || rev.chapterOrder > toOrder) continue;
+    const dbCh = dbByOrder.get(rev.chapterOrder);
+    const afterContent = rev.afterContent ?? dbCh?.content ?? "";
+    if (!rev.beforeContent.trim() || !afterContent.trim()) continue;
+    preparedChapters.push({
+      chapterId: dbCh?.id ?? `ch-${rev.chapterOrder}`,
+      chapterOrder: rev.chapterOrder,
+      chapterTitle: dbCh?.title ?? `第 ${rev.chapterOrder} 章`,
+      beforeContent: rev.beforeContent,
+      afterContent,
+    });
+  }
+
+  if (preparedChapters.length === 0) {
+    throw new AppError("请提供修改前后均可读取的同范围章节正文。", 409, { uiMessage: { key: "serviceErrors:learningRecheckChaptersRequired" } });
+  }
+
+  const response = await runStructuredPrompt({
+    asset: postRevisionRecheckPrompt,
+    promptInput: {
+      bookTitle: novel.title,
+      originalQuestion: question,
+      fromChapterOrder: fromOrder,
+      toChapterOrder: toOrder,
+      chapters: preparedChapters.map(({ chapterOrder, chapterTitle, beforeContent, afterContent }) => ({
+        chapterOrder,
+        chapterTitle,
+        beforeContent,
+        afterContent,
+      })),
+    },
+    options: {
+      novelId: input.novelId,
+      entrypoint: "book_learning",
+      stage: "post_revision_recheck",
+      provider: input.provider,
+      model: input.model,
+      temperature: 0.2,
+    },
+  });
+
+  const chaptersByOrder = new Map(
+    preparedChapters.map((c) => [c.chapterOrder, {
+      chapterId: c.chapterId,
+      beforeContent: c.beforeContent,
+      afterContent: c.afterContent,
+    }]),
+  );
+
+  const result: PostRevisionRecheckResult = {
+    originalQuestion: question,
+    modelKey,
+    fromChapterOrder: fromOrder,
+    toChapterOrder: toOrder,
+    overallVerdict: response.output.overallVerdict,
+    improvedItems: verifyRecheckItems(response.output.improvedItems, chaptersByOrder),
+    unresolvedItems: verifyRecheckItems(response.output.unresolvedItems, chaptersByOrder),
+    indeterminateItems: verifyRecheckItems(response.output.indeterminateItems, chaptersByOrder),
+    newRisks: response.output.newRisks,
+    suggestedLessons: response.output.suggestedLessons,
+  };
+
+  const created = await prisma.bookLearningSession.create({
+    data: {
+      novelId: input.novelId,
+      sessionType: "post_revision_recheck",
+      status: "completed",
+      fromChapterOrder: fromOrder,
+      toChapterOrder: toOrder,
+      modelKey,
+      question,
+      requestJson: JSON.stringify({
+        originalQuestion: question,
+        modelKey,
+        fromChapterOrder: fromOrder,
+        toChapterOrder: toOrder,
+        chapterOrders: preparedChapters.map((c) => c.chapterOrder),
+      }),
+      resultJson: JSON.stringify(result),
+    },
+  });
+
+  return mapSessionRow(created);
+}
+
+export async function createRetrospective(input: {
+  novelId: string;
+  sessionId?: string | null;
+  chapterOrder?: number | null;
+  keptWhat: string;
+  whyChanged: string;
+  outcome: RetrospectiveOutcome;
+  outcomeSummary: string;
+  lessons: Array<{
+    lessonId: string;
+    dimension: LearningRetrospectiveLesson["dimension"];
+    title: string;
+    ruleStatement: string;
+    scope: LearningRetrospectiveLesson["scope"];
+    selected?: boolean;
+  }>;
+}): Promise<BookLearningRetrospectiveRecord> {
+  const novel = await prisma.novel.findUnique({ where: { id: input.novelId }, select: { id: true } });
+  if (!novel) throw new AppError("找不到当前作品。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
+
+  const normalizedLessons: LearningRetrospectiveLesson[] = input.lessons.map((lesson) => ({
+    lessonId: lesson.lessonId,
+    dimension: lesson.dimension,
+    title: lesson.title.trim(),
+    ruleStatement: lesson.ruleStatement.trim(),
+    scope: lesson.scope,
+    selected: lesson.selected === true,
+    promotedRuleId: null,
+  }));
+
+  const row = await prisma.bookLearningRetrospective.create({
+    data: {
+      novelId: input.novelId,
+      sessionId: input.sessionId ?? null,
+      chapterOrder: input.chapterOrder ?? null,
+      keptWhat: input.keptWhat.trim(),
+      whyChanged: input.whyChanged.trim(),
+      outcome: input.outcome,
+      outcomeSummary: input.outcomeSummary.trim(),
+      lessonsJson: JSON.stringify(normalizedLessons),
+      promotedRuleIdsJson: JSON.stringify([]),
+    },
+  });
+
+  return mapRetrospectiveRow(row);
+}
+
+/**
+ * Promotes ONLY author-selected, unpromoted retrospective lessons into B5 author preferences.
+ * Strictly idempotent: calling again with already-promoted lesson IDs will not duplicate rules.
+ */
+export async function promoteRetrospectiveLessonsToPreferences(input: {
+  novelId: string;
+  retrospectiveId: string;
+  selectedLessonIds: string[];
+}): Promise<{
+  retrospective: BookLearningRetrospectiveRecord;
+  promotedRules: ConfirmedAuthorPreferenceRule[];
+}> {
+  const row = await prisma.bookLearningRetrospective.findFirst({
+    where: { id: input.retrospectiveId, novelId: input.novelId },
+  });
+  if (!row) {
+    throw new AppError("找不到对应的改稿复盘记录。", 404, { uiMessage: { key: "serviceErrors:learningRetrospectiveNotFound" } });
+  }
+
+  const lessons = safeJsonParse<LearningRetrospectiveLesson[]>(row.lessonsJson, []);
+  const promotedRuleIds = new Set(safeJsonParse<string[]>(row.promotedRuleIdsJson, []));
+  const selectedSet = new Set(input.selectedLessonIds);
+  const promotedRules: ConfirmedAuthorPreferenceRule[] = [];
+
+  for (const lesson of lessons) {
+    if (!selectedSet.has(lesson.lessonId)) continue;
+    lesson.selected = true;
+    if (lesson.promotedRuleId) continue;
+
+    const created = await confirmAuthorPreference({
+      novelId: input.novelId,
+      dimension: lesson.dimension,
+      title: lesson.title,
+      ruleStatement: lesson.ruleStatement,
+      scope: lesson.scope,
+      chapterOrder: lesson.scope === "once" ? (row.chapterOrder ?? null) : null,
+      crossBookAllowed: false,
+    });
+    lesson.promotedRuleId = created.id;
+    promotedRuleIds.add(created.id);
+    promotedRules.push(created);
+  }
+
+  const updated = await prisma.bookLearningRetrospective.update({
+    where: { id: row.id },
+    data: {
+      lessonsJson: JSON.stringify(lessons),
+      promotedRuleIdsJson: JSON.stringify([...promotedRuleIds]),
+    },
+  });
+
+  return {
+    retrospective: mapRetrospectiveRow(updated),
+    promotedRules,
+  };
+}
+
+export async function listLearningSessions(novelId: string): Promise<BookLearningSessionView[]> {
+  const rows = await prisma.bookLearningSession.findMany({
+    where: { novelId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 30,
+  });
+  return rows.map(mapSessionRow);
+}
+
+export async function listRetrospectives(novelId: string): Promise<BookLearningRetrospectiveRecord[]> {
+  const rows = await prisma.bookLearningRetrospective.findMany({
+    where: { novelId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 30,
+  });
+  return rows.map(mapRetrospectiveRow);
+}
+
+export { listAuthorizedReferenceSources };

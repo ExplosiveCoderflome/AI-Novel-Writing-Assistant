@@ -8,3 +8,5 @@ export * from "./novel/production";
 export * from "./novel/planning";
 export * from "./novel/usage";
 export * from "./novel/v1Studio";
+export * from "./novel/manuscriptReview";
+export * from "./novel/bookLearning";

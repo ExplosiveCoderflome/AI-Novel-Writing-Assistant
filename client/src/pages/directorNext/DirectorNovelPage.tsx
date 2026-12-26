@@ -565,7 +565,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       </div>}
       {!preview && !bookQuery.isError && book?.bookCompletion?.status === "completed" ? (
         <><NovelBookDeliveryActions novelId={novelId} title={book.novel.title} completion={book.bookCompletion} onFinalReview={book.bookCompletion.finalReviewRoute ? ()=>setParams({delivery:"review"}) : undefined}/>
-          {book.bookCompletion.finalReviewRoute && params.get("delivery")==="review" && <FinalReviewDialog key={novelId} novelId={novelId} onClose={()=>setParams({}, {replace:true})}/>}</>
+          {book.bookCompletion.finalReviewRoute && params.get("delivery")==="review" && <FinalReviewDialog key={novelId} novelId={novelId} onClose={()=>setParams({}, {replace:true})} onHandoffToBookEdit={(prompt) => { setBookEditPrefill({ text: prompt, nonce: Date.now() }); setBookEditOpen(true); }}/>}</>
       ) : null}
       {book?.outlineBinding ? <OutlineBookSource
         key={book.outlineBinding.bindingId}

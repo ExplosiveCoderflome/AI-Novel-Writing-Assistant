@@ -22,6 +22,8 @@ export * from "./novel/secondDraftEdit.js";
 export * from "./novel/adaptiveDirector.js";
 export * from "./novel/storyBranching.js";
 export * from "./novel/characterAgency.js";
+export * from "./novel/manuscriptReview.js";
+export * from "./novel/bookLearning.js";
 export type {
   BaseCharacter,
   Character,

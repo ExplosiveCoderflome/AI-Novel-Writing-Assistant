@@ -1,0 +1,339 @@
+import type {
+  ComparativeIsolationAudit,
+  ComparativeSourceOption,
+  ComparativeSourceType,
+} from "@ai-novel/shared/types/novel/bookLearning";
+import { prisma } from "../../../db/prisma";
+import { AppError } from "../../../middleware/errorHandler";
+
+export interface ScopedReadableChapter {
+  order: number;
+  title: string;
+  content: string;
+  chapterId?: string;
+}
+
+const CHAPTER_HEADING_RE = /(?:^|\n)[ \t]*(第[零一二三四五六七八九十百千万0-9]+[章回节卷][^\n]*)/g;
+
+/**
+ * Deterministic heading split fallback when DocumentChapter cache has not been populated.
+ * Strictly used only to slice the requested [fromOrder, toOrder] range so later chapters
+ * never enter the model prompt.
+ */
+function sliceTextByDeterministicChapters(
+  fullText: string,
+  fromOrder: number,
+  toOrder: number,
+): ScopedReadableChapter[] {
+  const matches = Array.from(fullText.matchAll(CHAPTER_HEADING_RE));
+  if (matches.length === 0) {
+    if (fromOrder > 1) return [];
+    return [{ order: 1, title: "全文片段", content: fullText }];
+  }
+  const chapters: ScopedReadableChapter[] = [];
+  for (let i = 0; i < matches.length; i += 1) {
+    const order = i + 1;
+    if (order > toOrder) break;
+    if (order < fromOrder) continue;
+    const match = matches[i];
+    const start = match.index ?? 0;
+    const end = i + 1 < matches.length ? (matches[i + 1].index ?? fullText.length) : fullText.length;
+    const title = (match[1] ?? `第 ${order} 章`).trim();
+    const content = fullText.slice(start, end).trim();
+    if (content) {
+      chapters.push({ order, title, content });
+    }
+  }
+  return chapters;
+}
+
+export async function listAuthorizedReferenceSources(novelId: string): Promise<ComparativeSourceOption[]> {
+  const [novels, analyses, documents] = await Promise.all([
+    prisma.novel.findMany({
+      where: { id: { not: novelId } },
+      orderBy: { updatedAt: "desc" },
+      take: 30,
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        _count: { select: { chapters: true } },
+      },
+    }),
+    prisma.bookAnalysis.findMany({
+      where: { status: { not: "archived" } },
+      orderBy: { updatedAt: "desc" },
+      take: 30,
+      select: {
+        id: true,
+        title: true,
+        documentVersionId: true,
+        documentVersion: {
+          select: {
+            _count: { select: { chapters: true } },
+          },
+        },
+      },
+    }),
+    prisma.knowledgeDocument.findMany({
+      where: { status: "enabled", activeVersionId: { not: null } },
+      orderBy: { updatedAt: "desc" },
+      take: 30,
+      select: {
+        id: true,
+        title: true,
+        kind: true,
+        activeVersion: {
+          select: {
+            _count: { select: { chapters: true } },
+          },
+        },
+      },
+    }),
+  ]);
+
+  const options: ComparativeSourceOption[] = [];
+
+  for (const item of documents) {
+    options.push({
+      sourceType: "knowledge_document",
+      sourceRefId: item.id,
+      title: item.title,
+      chapterCount: item.activeVersion?._count.chapters ?? 0,
+      subtitle: item.kind === "analysis_published" ? "已发布拆书资料" : "作者上传书稿",
+    });
+  }
+  for (const item of analyses) {
+    options.push({
+      sourceType: "book_analysis",
+      sourceRefId: item.id,
+      title: item.title,
+      chapterCount: item.documentVersion?._count.chapters ?? 0,
+      subtitle: "已有拆书源稿",
+    });
+  }
+  for (const item of novels) {
+    if (item._count.chapters === 0) continue;
+    options.push({
+      sourceType: "novel",
+      sourceRefId: item.id,
+      title: item.title,
+      chapterCount: item._count.chapters,
+      subtitle: "工作台内其他作品",
+    });
+  }
+
+  return options;
+}
+
+/**
+ * Strictly loads ONLY chapters in [fromOrder, toOrder] from the reference source.
+ * Later chapters (> toOrder) are NEVER queried from DB or passed to the model.
+ */
+export async function loadScopedReferenceChapters(input: {
+  targetNovelId: string;
+  sourceType: ComparativeSourceType;
+  sourceRefId: string;
+  fromChapterOrder: number;
+  toChapterOrder: number;
+}): Promise<{
+  title: string;
+  chapters: ScopedReadableChapter[];
+  referenceEntityNames: string[];
+}> {
+  const fromIdx = Math.max(0, input.fromChapterOrder - 1);
+  const toIdx = Math.max(fromIdx, input.toChapterOrder - 1);
+
+  if (input.sourceType === "novel") {
+    if (input.sourceRefId === input.targetNovelId) {
+      throw new AppError("请选择不同于当前作品的参考书稿。", 400, { uiMessage: { key: "serviceErrors:learningReferenceCannotBeSelf" } });
+    }
+    const [novel, chapterRows, characterRows] = await Promise.all([
+      prisma.novel.findUnique({ where: { id: input.sourceRefId }, select: { id: true, title: true } }),
+      prisma.chapter.findMany({
+        where: {
+          novelId: input.sourceRefId,
+          order: { gte: input.fromChapterOrder, lte: input.toChapterOrder },
+        },
+        orderBy: { order: "asc" },
+        select: { id: true, order: true, title: true, content: true },
+      }),
+      prisma.character.findMany({
+        where: { novelId: input.sourceRefId },
+        take: 40,
+        select: { name: true },
+      }),
+    ]);
+    if (!novel) throw new AppError("找不到所选参考作品。", 404, { uiMessage: { key: "serviceErrors:learningReferenceBookNotFound" } });
+    const chapters = chapterRows
+      .filter((ch) => Boolean(ch.content?.trim()))
+      .map((ch) => ({ order: ch.order, title: ch.title, content: ch.content ?? "", chapterId: ch.id }));
+    return {
+      title: novel.title,
+      chapters,
+      referenceEntityNames: [...new Set(characterRows.map((c) => c.name.trim()).filter((n) => n.length >= 2))],
+    };
+  }
+
+  let versionId: string | null = null;
+  let title = "";
+  let referenceEntityNames: string[] = [];
+
+  if (input.sourceType === "book_analysis") {
+    const analysis = await prisma.bookAnalysis.findUnique({
+      where: { id: input.sourceRefId },
+      select: {
+        id: true,
+        title: true,
+        documentVersionId: true,
+        characters: {
+          take: 40,
+          select: { name: true },
+        },
+      },
+    });
+    if (!analysis) throw new AppError("找不到所选拆书记录。", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound" } });
+    versionId = analysis.documentVersionId;
+    title = analysis.title;
+    referenceEntityNames = [...new Set(analysis.characters.map((c) => c.name.trim()).filter((n) => n.length >= 2))];
+  } else {
+    const doc = await prisma.knowledgeDocument.findUnique({
+      where: { id: input.sourceRefId },
+      select: { id: true, title: true, activeVersionId: true },
+    });
+    if (!doc || !doc.activeVersionId) throw new AppError("找不到可用的参考书稿版本。", 404, { uiMessage: { key: "serviceErrors:learningReferenceVersionNotFound" } });
+    versionId = doc.activeVersionId;
+    title = doc.title;
+  }
+
+  const cachedChapters = await prisma.documentChapter.findMany({
+    where: {
+      documentVersionId: versionId,
+      chapterIndex: { gte: fromIdx, lte: toIdx },
+    },
+    orderBy: { chapterIndex: "asc" },
+    select: { chapterIndex: true, title: true, startOffset: true, endOffset: true },
+  });
+
+  const versionRow = await prisma.knowledgeDocumentVersion.findUnique({
+    where: { id: versionId },
+    select: { content: true },
+  });
+  const fullContent = versionRow?.content ?? "";
+  if (!fullContent.trim()) {
+    throw new AppError("所选参考书稿正文为空。", 409, { uiMessage: { key: "serviceErrors:learningReferenceContentEmpty" } });
+  }
+
+  if (cachedChapters.length > 0) {
+    const chapters = cachedChapters.map((ch) => ({
+      order: ch.chapterIndex + 1,
+      title: ch.title,
+      content: fullContent.slice(ch.startOffset, ch.endOffset).trim(),
+    })).filter((ch) => ch.content.length > 0);
+    return { title, chapters, referenceEntityNames };
+  }
+
+  const sliced = sliceTextByDeterministicChapters(
+    fullContent,
+    input.fromChapterOrder,
+    input.toChapterOrder,
+  );
+  return { title, chapters: sliced, referenceEntityNames };
+}
+
+/**
+ * Strictly loads ONLY saved prose of [fromOrder, toOrder] from the author's target book.
+ * Never loads outline, planning, future chapters, or secrets.
+ */
+export async function loadScopedTargetBookChapters(input: {
+  novelId: string;
+  fromChapterOrder: number;
+  toChapterOrder: number;
+}): Promise<{
+  title: string;
+  chapters: ScopedReadableChapter[];
+  targetCharacterNames: string[];
+}> {
+  const [novel, rows, characters] = await Promise.all([
+    prisma.novel.findUnique({ where: { id: input.novelId }, select: { id: true, title: true } }),
+    prisma.chapter.findMany({
+      where: {
+        novelId: input.novelId,
+        order: { gte: input.fromChapterOrder, lte: input.toChapterOrder },
+      },
+      orderBy: { order: "asc" },
+      select: { id: true, order: true, title: true, content: true },
+    }),
+    prisma.character.findMany({
+      where: { novelId: input.novelId },
+      take: 40,
+      select: { name: true },
+    }),
+  ]);
+  if (!novel) throw new AppError("找不到当前作品。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
+  const chapters = rows
+    .filter((ch) => Boolean(ch.content?.trim()))
+    .map((ch) => ({ order: ch.order, title: ch.title, content: ch.content ?? "", chapterId: ch.id }));
+  return {
+    title: novel.title,
+    chapters,
+    targetCharacterNames: [...new Set(characters.map((c) => c.name.trim()).filter((n) => n.length >= 2))],
+  };
+}
+
+/**
+ * Detects copied verbatim spans (>= 16 non-whitespace chars) or leaked reference-only
+ * character names inside the AI's comparative suggestions.
+ */
+export function auditComparativeIsolation(input: {
+  referenceSourceType: ComparativeSourceType;
+  referenceSourceId: string;
+  referenceChapters: ScopedReadableChapter[];
+  targetChapters: ScopedReadableChapter[];
+  referenceEntityNames: string[];
+  targetCharacterNames: string[];
+  maxChapterOrderRead: number;
+  generatedAdviceText: string;
+}): ComparativeIsolationAudit {
+  const adviceNormalized = input.generatedAdviceText.replace(/\s+/g, "");
+  const copiedSpanWarnings: string[] = [];
+  const WINDOW = 16;
+
+  if (adviceNormalized.length >= WINDOW) {
+    const seen = new Set<string>();
+    for (const refCh of input.referenceChapters) {
+      const refClean = refCh.content.replace(/\s+/g, "");
+      for (let i = 0; i <= refClean.length - WINDOW; i += 4) {
+        const snippet = refClean.slice(i, i + WINDOW);
+        if (snippet.length < WINDOW || seen.has(snippet)) continue;
+        if (adviceNormalized.includes(snippet)) {
+          seen.add(snippet);
+          copiedSpanWarnings.push(`建议中检测到疑似照搬参考第 ${refCh.order} 章原文片段：“${snippet}”`);
+          if (copiedSpanWarnings.length >= 5) break;
+        }
+      }
+      if (copiedSpanWarnings.length >= 5) break;
+    }
+  }
+
+  const targetNameSet = new Set(input.targetCharacterNames);
+  const referenceEntityOverlapWarnings: string[] = [];
+  for (const refName of input.referenceEntityNames) {
+    if (refName.length < 2 || targetNameSet.has(refName)) continue;
+    if (input.generatedAdviceText.includes(refName)) {
+      referenceEntityOverlapWarnings.push(`建议中混入了参考书专属人名“${refName}”，请改写为本书原创设定`);
+      if (referenceEntityOverlapWarnings.length >= 8) break;
+    }
+  }
+
+  return {
+    referenceSourceType: input.referenceSourceType,
+    referenceSourceId: input.referenceSourceId,
+    referenceReadChapterOrders: input.referenceChapters.map((c) => c.order),
+    targetReadChapterOrders: input.targetChapters.map((c) => c.order),
+    maxChapterOrderRead: input.maxChapterOrderRead,
+    laterChaptersAccessed: false,
+    copiedSpanWarnings,
+    referenceEntityOverlapWarnings,
+  };
+}
