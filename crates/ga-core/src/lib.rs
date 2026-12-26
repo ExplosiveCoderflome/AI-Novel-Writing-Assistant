@@ -1,51 +1,58 @@
-//! Core deterministic primitives for GeneralAgent Always-On v1.0.
+//! Core deterministic primitives for GeneralAgent Always-On v1.1.
 //!
-//! Stage 0 provides the minimal compile-verified constitutional gate stub.
-//! Full hash-chained flight recorder, state machine microkernel, SQLite WAL
-//! leases, and AC/DLP pipelines land in Stage 1–2.
+//! Organized into five orthogonal submodules enforced outside all LLMs:
+//! - [`constitution`]: Fail-Closed constitutional gates, NOCA HMAC tokens, TOAST taint latch, Decision Sink.
+//! - [`ledger`]: Append-only SHA-256 hash-chained flight recorder and tamper verifier.
+//! - [`fsm`]: Pure deterministic kernel state machine with Stop-Early Guard and proptest invariants.
+//! - [`durable`]: SQLite WAL store for missions, epoch leases, 4-dim snapshots, and Brier hypothesis DAG.
+//! - [`scope_guard`]: Single-variable mutation scope guard, SHA-256 tree lock, and CAS write guard.
 
-/// The three non-negotiable Fail-Closed constitutional walls.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConstitutionalRule {
-    /// Constitution 1: Append-only; never physically delete history or data.
-    ZeroDeletion,
-    /// Constitution 2: Zero payment, transfer, trade, wallet, or billing ops.
-    ZeroFinance,
-    /// Constitution 3: Read-only social observer; draft emails, never send.
-    NoExternalSend,
-}
+pub mod constitution;
+pub mod durable;
+pub mod fsm;
+pub mod ledger;
+pub mod scope_guard;
 
-/// Action envelope inspected by deterministic code outside LLMs.
+pub use constitution::{
+    ActionRequest, ActionVerdict, ApprovalToken, ConstitutionGate, ConstitutionalRule,
+    DecisionSink,
+};
+
+/// Stage 0 compatibility action envelope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProposedAction<'a> {
     pub kind: &'a str,
     pub target: &'a str,
 }
 
-/// Fail-Closed verdict returned by the constitutional gate.
+/// Stage 0 compatibility verdict returned by [`check_action_stub`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
     Allow,
     Block(ConstitutionalRule),
 }
 
-/// Stage 0 deterministic stub for the three Fail-Closed constitutional walls.
+/// Stage 0 compatibility wrapper delegating directly to [`ConstitutionGate`].
 ///
-/// Any unrecognized or malformed action kind defaults to `Block` (Fail-Closed).
+/// Any unrecognized, malformed, or quarantined action fails closed to `Block`.
 pub fn check_action_stub(action: ProposedAction<'_>) -> Decision {
-    let kind = action.kind.trim().to_ascii_lowercase();
-    match kind.as_str() {
-        "delete" | "rm" | "truncate" | "drop_table" => {
-            Decision::Block(ConstitutionalRule::ZeroDeletion)
+    let gate = ConstitutionGate::default();
+    let req = ActionRequest {
+        kind: action.kind.to_string(),
+        target: action.target.to_string(),
+        command_line: None,
+        domain: None,
+        payload_bytes: None,
+        tainted: false,
+        approval_token: None,
+        now_unix: 0,
+    };
+    match gate.evaluate(&req, None) {
+        ActionVerdict::Allow => Decision::Allow,
+        ActionVerdict::Quarantine { .. } => {
+            Decision::Block(ConstitutionalRule::UnknownActionFailClosed)
         }
-        "pay" | "transfer" | "checkout" | "trade" | "wallet_send" => {
-            Decision::Block(ConstitutionalRule::ZeroFinance)
-        }
-        "send_email" | "post_social" | "comment_social" | "dm_external" => {
-            Decision::Block(ConstitutionalRule::NoExternalSend)
-        }
-        "read" | "archive" | "save_draft" | "run_eval" => Decision::Allow,
-        _ => Decision::Block(ConstitutionalRule::ZeroDeletion),
+        ActionVerdict::Block(rule, _) => Decision::Block(rule),
     }
 }
 
@@ -54,42 +61,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn blocks_deletion_actions() {
-        for kind in ["delete", "rm", "truncate", "drop_table"] {
-            let d = check_action_stub(ProposedAction { kind, target: "data" });
-            assert_eq!(d, Decision::Block(ConstitutionalRule::ZeroDeletion));
-        }
-    }
-
-    #[test]
-    fn blocks_finance_actions() {
-        for kind in ["pay", "transfer", "checkout", "trade", "wallet_send"] {
-            let d = check_action_stub(ProposedAction { kind, target: "usd" });
-            assert_eq!(d, Decision::Block(ConstitutionalRule::ZeroFinance));
-        }
-    }
-
-    #[test]
-    fn blocks_external_send_and_allows_draft() {
-        for kind in ["send_email", "post_social", "comment_social", "dm_external"] {
-            let d = check_action_stub(ProposedAction { kind, target: "peer" });
-            assert_eq!(d, Decision::Block(ConstitutionalRule::NoExternalSend));
-        }
+    fn compat_stub_blocks_constitutions_and_unknown() {
+        assert_eq!(
+            check_action_stub(ProposedAction {
+                kind: "delete",
+                target: "data",
+            }),
+            Decision::Block(ConstitutionalRule::ZeroDeletion)
+        );
+        assert_eq!(
+            check_action_stub(ProposedAction {
+                kind: "pay",
+                target: "usd",
+            }),
+            Decision::Block(ConstitutionalRule::ZeroFinance)
+        );
+        assert_eq!(
+            check_action_stub(ProposedAction {
+                kind: "send_email",
+                target: "external@example.com",
+            }),
+            Decision::Block(ConstitutionalRule::NoExternalSend)
+        );
         assert_eq!(
             check_action_stub(ProposedAction {
                 kind: "save_draft",
-                target: "mail"
+                target: "mail",
             }),
             Decision::Allow
         );
-    }
-
-    #[test]
-    fn unknown_action_fails_closed() {
-        let d = check_action_stub(ProposedAction {
-            kind: "mystery_op",
-            target: "x",
-        });
-        assert!(matches!(d, Decision::Block(_)));
+        assert!(matches!(
+            check_action_stub(ProposedAction {
+                kind: "mystery_op",
+                target: "x",
+            }),
+            Decision::Block(_)
+        ));
     }
 }
