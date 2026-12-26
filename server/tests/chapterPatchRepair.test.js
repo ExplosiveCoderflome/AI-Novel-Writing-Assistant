@@ -422,25 +422,66 @@ for (const [failureType, content, plan] of [
 }
 
 function manualRepairFixture(t, auditIssues = []) {
-  const calls = { writes: [], auditReads: [], auditRuns: [], prepared: [], resolved: [] };
-  const chapter = { id: "c", title: "本章", content: originalProse, generationState: "reviewed" };
+  const calls = { writes: [], auditReads: [], auditRuns: [], prepared: [], resolved: [], finalized: [], updates: [] };
+  const chapter = {
+    id: "c",
+    order: 3,
+    title: "本章",
+    content: originalProse,
+    riskFlags: null,
+    repairHistory: null,
+    chapterStatus: "needs_repair",
+    generationState: "reviewed",
+  };
   replaceMethod(t, prisma.novel, "findUnique", async () => ({ id: "n", title: "小说" }));
   replaceMethod(t, prisma.chapter, "findFirst", async () => chapter);
+  replaceMethod(t, prisma.chapter, "update", async ({ data }) => {
+    calls.updates.push(data);
+    Object.assign(chapter, data);
+    return chapter;
+  });
   replaceMethod(t, prisma.novelBible, "findUnique", async () => null);
   replaceMethod(t, prisma.auditIssue, "findMany", async args => { calls.auditReads.push(args); return auditIssues; });
+  replaceMethod(t, directorAutomationLedgerEventService, "recordQualityLoopAssessment", async () => null);
   t.mock.method(repairRuntime, "prepareChapterRepairExecution", async input => {
     calls.prepared.push(input);
     return { kind: "no_change", noChange: true, content: originalProse, reason: unchangedReason, issues: input.issues, finalRepairMode: "light_repair", modeHint: "" };
   });
   const unexpectedWrite = name => async () => { calls.writes.push(name); throw new Error(`Unexpected ${name}`); };
   const runtime = new ChapterRepairStreamRuntime({
-    assembler: { assemble: async () => ({ contextPackage: { chapterRepairContext: {} } }) },
+    assembler: { assemble: async () => ({ contextPackage: { chapter: { order: 3 }, chapterRepairContext: {} } }) },
     auditService: { auditChapter: async (...args) => {
       calls.auditRuns.push(args);
       return { issues: [{ severity: "medium", category: "coherence", evidence: "重新审校发现的问题", fixSuggestion: "核对承接" }] };
     } },
     lifecycleService: { saveWorkingContent: unexpectedWrite("save"), markGenerationState: unexpectedWrite("approve") },
-    contentFinalizationService: { finalizeChapterContent: unexpectedWrite("finalize") },
+    contentFinalizationService: { finalizeChapterContent: async input => {
+      calls.finalized.push(input);
+      return {
+        finalContent: input.content,
+        needsRepair: true,
+        styleReview: null,
+        runtimePackage: {
+          audit: {
+            score: { coherence: 62, repetition: 70, pacing: 65, voice: 68, engagement: 64, overall: 66 },
+            hasBlockingIssues: true,
+            openIssues: auditIssues.map(item => ({
+              auditType: item.auditType,
+              severity: item.severity,
+              code: item.id,
+              evidence: item.evidence,
+              fixSuggestion: item.fixSuggestion,
+            })),
+            reports: [],
+          },
+          meta: { acceptanceStatus: "repairable", continuePolicy: "repair_once", riskTags: [] },
+          timelineCheck: { status: "passed" },
+          context: { chapter: { order: 3 }, styleContext: null },
+          failureClassification: { code: "none", summary: "", decisionReason: "", blockingObligations: [] },
+          replanRecommendation: null,
+        },
+      };
+    } },
     artifactSyncService: { syncChapterArtifacts: unexpectedWrite("artifacts") },
     resolveAuditIssues: unexpectedWrite("resolveIssues"),
   });
@@ -462,7 +503,7 @@ test("empty review issues load the requested real audit issue instead of inventi
   const frames = writes.map(value => JSON.parse(value.trim().slice(6)));
   assert.equal(frames[0].type, "chunk");
   assert.equal(frames[0].content, originalProse);
-  const status = frames.find(frame => frame.type === "run_status");
+  const status = frames.find(frame => frame.type === "run_status" && frame.phase === "completed");
   assert.equal(status.status, "succeeded");
   assert.equal(status.phase, "completed");
   assert.match(status.message, /无需修改/);
@@ -471,6 +512,9 @@ test("empty review issues load the requested real audit issue instead of inventi
   assert.equal(frames.at(-1).type, "done");
   assert.equal(frames.at(-1).fullContent, originalProse);
   assert.deepEqual(h.calls.writes, []);
+  assert.equal(h.calls.finalized.length, 1);
+  assert.equal(h.calls.updates.length, 1);
+  assert.equal(JSON.parse(h.calls.updates[0].riskFlags).qualityLoop.source, "repair_recheck");
   assert.equal(h.chapter.generationState, "reviewed");
   assert.equal(issue.status, "open");
 });
@@ -581,15 +625,21 @@ const {
 } = require("../dist/services/novel/runtime/artifactSync/ChapterArtifactContentVersion.js");
 
 function patchedRepairFixture(t, {
+  preparedKind = "patched",
   pass,
   score,
   needsRepair = !pass,
   timelineStatus = "passed",
   openIssues = [],
   riskTags = [],
+  acceptanceStatus,
+  continuePolicy,
   initialRiskFlags = null,
+  initialRepairHistory = null,
+  finalizedError = null,
 }) {
   const repairedProse = "本章正文已修复并补齐冲突转折。";
+  const finalContent = preparedKind === "no_change" ? originalProse : repairedProse;
   const calls = { saved: [], finalized: [], synced: [], updates: [], states: [], resolved: [] };
   const chapter = {
     id: "c",
@@ -597,9 +647,9 @@ function patchedRepairFixture(t, {
     title: "本章",
     content: originalProse,
     riskFlags: initialRiskFlags,
-    repairHistory: null,
+    repairHistory: initialRepairHistory,
     chapterStatus: "needs_repair",
-    generationState: "repaired",
+    generationState: preparedKind === "no_change" ? "reviewed" : "repaired",
   };
   replaceMethod(t, prisma.novel, "findUnique", async () => ({ id: "n", title: "小说" }));
   replaceMethod(t, prisma.chapter, "findFirst", async () => chapter);
@@ -611,19 +661,35 @@ function patchedRepairFixture(t, {
   replaceMethod(t, prisma.novelBible, "findUnique", async () => null);
   replaceMethod(t, prisma.auditIssue, "findMany", async () => []);
   replaceMethod(t, directorAutomationLedgerEventService, "recordQualityLoopAssessment", async () => null);
-  t.mock.method(repairRuntime, "prepareChapterRepairExecution", async () => ({
-    kind: "patched",
-    content: repairedProse,
-    issues: [],
-    finalRepairMode: "light_repair",
-    modeHint: "",
-  }));
+  t.mock.method(repairRuntime, "prepareChapterRepairExecution", async () => (
+    preparedKind === "no_change"
+      ? {
+          kind: "no_change",
+          noChange: true,
+          content: originalProse,
+          reason: unchangedReason,
+          issues: [],
+          finalRepairMode: "light_repair",
+          modeHint: "",
+        }
+      : {
+          kind: "patched",
+          content: repairedProse,
+          issues: [],
+          finalRepairMode: "light_repair",
+          modeHint: "",
+        }
+  ));
   const effectiveScore = score ?? (pass
     ? { coherence: 84, repetition: 82, pacing: 80, voice: 82, engagement: 81, overall: 82 }
     : { coherence: 62, repetition: 68, pacing: 60, voice: 66, engagement: 60, overall: 63 });
   const runtimePackage = {
     audit: { score: effectiveScore, hasBlockingIssues: !pass && timelineStatus === "passed" && !score, openIssues, reports: [] },
-    meta: { acceptanceStatus: pass ? "accepted" : "repairable", continuePolicy: pass ? "continue" : "repair_once", riskTags },
+    meta: {
+      acceptanceStatus: acceptanceStatus ?? (pass ? "accepted" : "repairable"),
+      continuePolicy: continuePolicy ?? (pass ? "continue" : "repair_once"),
+      riskTags,
+    },
     timelineCheck: { status: timelineStatus },
     context: { chapter: { order: 3 }, styleContext: null },
     failureClassification: { code: "none", summary: "", decisionReason: "", blockingObligations: [] },
@@ -649,7 +715,8 @@ function patchedRepairFixture(t, {
     contentFinalizationService: {
       finalizeChapterContent: async (input) => {
         calls.finalized.push(input);
-        return { runtimePackage, needsRepair, finalContent: repairedProse, styleReview: null };
+        if (finalizedError) throw finalizedError;
+        return { runtimePackage, needsRepair, finalContent, styleReview: null };
       },
     },
     artifactSyncService: {
@@ -660,7 +727,7 @@ function patchedRepairFixture(t, {
     },
     resolveAuditIssues: async (novelId, ids) => { calls.resolved.push({ novelId, ids }); },
   });
-  return { runtime, calls, chapter, repairedProse };
+  return { runtime, calls, chapter, repairedProse, finalContent };
 }
 
 function buildCurrentBoundaryCheckpoint(content) {
@@ -773,4 +840,164 @@ test("patched manual repair stays needs_repair when acceptance fails even if qua
     }),
     false,
   );
+});
+
+test("no_change manual repair clears stale quality debt flags when recheck cleanly passes", async (t) => {
+  const staleEvaluatedAt = "2026-01-01T00:00:00.000Z";
+  const h = patchedRepairFixture(t, {
+    preparedKind: "no_change",
+    pass: true,
+    initialRiskFlags: JSON.stringify({
+      qualityLoop: {
+        overallStatus: "risk",
+        recommendedAction: "patch_repair",
+        terminalAction: "defer_and_continue",
+        evaluatedAt: staleEvaluatedAt,
+      },
+    }),
+  });
+  const frames = await drainRepairStream(h.runtime, { auditIssueIds: ["issue-nc-pass"] });
+  assert.deepEqual(h.calls.saved, []);
+  assert.deepEqual(h.calls.synced, []);
+  assert.equal(h.calls.finalized.length, 1);
+  assert.equal(h.calls.finalized[0].content, originalProse);
+  assert.equal(h.calls.updates.length, 1);
+  const persisted = h.calls.updates[0];
+  const qualityLoop = JSON.parse(persisted.riskFlags).qualityLoop;
+  assert.equal(qualityLoop.source, "repair_recheck");
+  assert.equal(qualityLoop.chapterOrder, 3);
+  assert.equal(qualityLoop.recommendedAction, "continue");
+  assert.equal(Object.hasOwn(qualityLoop, "terminalAction"), false);
+  assert.notEqual(qualityLoop.evaluatedAt, staleEvaluatedAt);
+  assert.equal(classifyChapterQualityLoopRiskFlags(persisted.riskFlags), "none");
+  assert.equal(readChapterQualityDebtDetails(persisted.riskFlags), null);
+  assert.equal(persisted.chapterStatus, "completed");
+  assert.equal(persisted.generationState, "approved");
+  assert.deepEqual(h.calls.states, [{ chapterId: "c", state: "approved" }]);
+  assert.deepEqual(h.calls.resolved, [{ novelId: "n", ids: ["issue-nc-pass"] }]);
+  const status = frames.find(frame => frame.type === "run_status" && frame.phase === "completed");
+  assert.equal(status.status, "succeeded");
+  assert.equal(status.uiMessage.key, "novelEditor:repairNoChange");
+  assert.match(status.message, /复审已通过/);
+});
+
+test("no_change manual repair refreshes quality loop and repairHistory without approving when recheck fails", async (t) => {
+  const staleEvaluatedAt = "2026-01-01T00:00:00.000Z";
+  const oldHistory = "[quality_loop 2026-01-01T00:00:00.000Z] status=risk action=patch_repair terminal=defer_and_continue";
+  const h = patchedRepairFixture(t, {
+    preparedKind: "no_change",
+    pass: false,
+    initialRiskFlags: JSON.stringify({
+      qualityLoop: {
+        overallStatus: "risk",
+        recommendedAction: "patch_repair",
+        terminalAction: "defer_and_continue",
+        evaluatedAt: staleEvaluatedAt,
+      },
+    }),
+    initialRepairHistory: oldHistory,
+  });
+  const frames = await drainRepairStream(h.runtime, { auditIssueIds: ["issue-nc-fail"] });
+  assert.deepEqual(h.calls.saved, []);
+  assert.deepEqual(h.calls.synced, []);
+  assert.deepEqual(h.calls.states, []);
+  assert.deepEqual(h.calls.resolved, []);
+  assert.equal(h.calls.finalized.length, 1);
+  assert.equal(h.calls.finalized[0].content, originalProse);
+  assert.equal(h.calls.updates.length, 1);
+  const persisted = h.calls.updates[0];
+  const qualityLoop = JSON.parse(persisted.riskFlags).qualityLoop;
+  assert.equal(qualityLoop.source, "repair_recheck");
+  assert.equal(qualityLoop.recommendedAction, "patch_repair");
+  assert.equal(Object.hasOwn(qualityLoop, "terminalAction"), false);
+  assert.notEqual(qualityLoop.evaluatedAt, staleEvaluatedAt);
+  assert.ok(persisted.repairHistory.startsWith(oldHistory));
+  assert.ok(persisted.repairHistory.split("\n").length > 1);
+  assert.equal(persisted.chapterStatus, "needs_repair");
+  assert.equal(persisted.generationState, "reviewed");
+  assert.equal(
+    isCurrentChapterProductionCompleted({
+      content: h.chapter.content,
+      generationState: persisted.generationState,
+      chapterStatus: persisted.chapterStatus,
+      riskFlags: persisted.riskFlags,
+      artifactSyncCheckpoints: buildCurrentBoundaryCheckpoint(originalProse),
+    }),
+    false,
+  );
+  const status = frames.find(frame => frame.type === "run_status" && frame.phase === "completed");
+  assert.equal(status.uiMessage.key, "novelEditor:repairNoChange");
+  assert.match(status.message, /仍有问题待继续处理/);
+});
+
+test("no_change manual repair does not fabricate pass or continue when acceptance gate is unavailable", async (t) => {
+  const h = patchedRepairFixture(t, {
+    preparedKind: "no_change",
+    pass: true,
+    needsRepair: false,
+    score: { coherence: 90, repetition: 90, pacing: 90, voice: 90, engagement: 90, overall: 90 },
+    riskTags: ["acceptance_gate_unavailable"],
+    acceptanceStatus: "continue_with_risk",
+    continuePolicy: "continue",
+    initialRiskFlags: JSON.stringify({
+      qualityLoop: {
+        overallStatus: "risk",
+        recommendedAction: "patch_repair",
+        terminalAction: "defer_and_continue",
+        evaluatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    }),
+  });
+  const frames = await drainRepairStream(h.runtime, { auditIssueIds: ["issue-nc-unavailable"] });
+  assert.deepEqual(h.calls.saved, []);
+  assert.deepEqual(h.calls.synced, []);
+  assert.deepEqual(h.calls.states, []);
+  assert.deepEqual(h.calls.resolved, []);
+  assert.equal(h.calls.updates.length, 1);
+  const persisted = h.calls.updates[0];
+  const qualityLoop = JSON.parse(persisted.riskFlags).qualityLoop;
+  assert.equal(qualityLoop.source, "repair_recheck");
+  assert.equal(qualityLoop.overallStatus, "invalid");
+  assert.equal(qualityLoop.recommendedAction, "patch_repair");
+  assert.notEqual(qualityLoop.recommendedAction, "continue");
+  assert.equal(Object.hasOwn(qualityLoop, "terminalAction"), false);
+  assert.equal(persisted.chapterStatus, "needs_repair");
+  assert.equal(persisted.generationState, "reviewed");
+  const status = frames.find(frame => frame.type === "run_status" && frame.phase === "completed");
+  assert.equal(status.uiMessage.key, "novelEditor:repairNoChange");
+  assert.match(status.message, /仍有问题待继续处理/);
+});
+
+test("no_change manual repair emits stream error without writing fabricated assessment when recheck throws", async (t) => {
+  const h = patchedRepairFixture(t, {
+    preparedKind: "no_change",
+    pass: true,
+    finalizedError: new Error("recheck model timeout"),
+  });
+  const frames = await drainRepairStream(h.runtime, { auditIssueIds: ["issue-nc-throw"] });
+  assert.equal(h.calls.finalized.length, 1);
+  assert.deepEqual(h.calls.updates, []);
+  assert.deepEqual(h.calls.states, []);
+  assert.deepEqual(h.calls.resolved, []);
+  assert.equal(frames.some(frame => frame.type === "error"), true);
+  assert.equal(frames.some(frame => frame.type === "done"), false);
+});
+
+test("no_change manual repair aborts recheck with version conflict if chapter prose changed concurrently", async (t) => {
+  const h = patchedRepairFixture(t, {
+    preparedKind: "no_change",
+    pass: true,
+  });
+  const result = await h.runtime.createRepairStream("n", "c", { auditIssueIds: ["issue-nc-conflict"] });
+  h.chapter.content = "作者在复审前保存了新正文。";
+  const writes = [];
+  const response = { writableEnded: false, setHeader() {}, flushHeaders() {}, write(v) { writes.push(v); }, end() { this.writableEnded = true; } };
+  await streamToSSE(response, result.stream, result.onDone);
+  const frames = writes.map(v => JSON.parse(v.trim().slice(6)));
+  assert.deepEqual(h.calls.finalized, []);
+  assert.deepEqual(h.calls.updates, []);
+  assert.deepEqual(h.calls.states, []);
+  assert.deepEqual(h.calls.resolved, []);
+  assert.equal(frames.some(frame => frame.type === "error"), true);
+  assert.equal(frames.some(frame => frame.type === "done"), false);
 });
