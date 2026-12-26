@@ -51,6 +51,7 @@ export function buildSyncSteps(input: {
   manualSyncJob?: ChapterChangeReportJobStatusInput | null;
   manualSyncJobMissing?: boolean;
   timelineSyncJob?: ChapterChangeReportJobStatusInput | null;
+  timelineSyncJobMissing?: boolean;
 }): ChapterChangeSyncStep[] {
   const isJobLeaseExpired = (job?: ChapterChangeReportJobStatusInput | null): boolean => (
     job?.status === "running"
@@ -263,10 +264,16 @@ export function buildSyncSteps(input: {
   let timelineStep: ChapterChangeSyncStep;
   if (manualTimeline) {
     const timelineUpdatedAt = manualTimeline.updatedAt ? manualTimeline.updatedAt.toISOString() : null;
-    const jobExpired = isJobLeaseExpired(input.timelineSyncJob);
-    const jobFailed = input.timelineSyncJob?.status === "failed"
+    const isSupersededOrStaleMarker = manualTimeline.status === "superseded" || manualTimeline.status === "stale";
+    const jobExpired = !isSupersededOrStaleMarker && isJobLeaseExpired(input.timelineSyncJob);
+    const jobOrphaned = !isSupersededOrStaleMarker
+      && (Boolean(input.timelineSyncJobMissing) || input.timelineSyncJob?.status === "succeeded");
+    const jobFailed = !isSupersededOrStaleMarker && (
+      input.timelineSyncJob?.status === "failed"
       || input.timelineSyncJob?.status === "dead"
-      || jobExpired;
+      || jobExpired
+      || jobOrphaned
+    );
     if (manualTimeline.status === "succeeded") {
       timelineStep = {
         key: "timeline_sync",
@@ -284,7 +291,7 @@ export function buildSyncSteps(input: {
         status: "failed",
         reason: extractCheckpointReason(manualTimeline.metadataJson)
           || compact(input.timelineSyncJob?.lastError)
-          || (jobExpired
+          || (jobExpired || jobOrphaned
             ? "事件与时间线整理已中断，可点击重新同步恢复。"
             : "事件与时间线整理失败，可仅补做本项。"),
         retryable: true,

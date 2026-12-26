@@ -113,6 +113,7 @@ export interface ChapterChangeReportSourceInput {
   manualSyncJob?: ChapterChangeReportJobStatusInput | null;
   manualSyncJobMissing?: boolean;
   timelineSyncJob?: ChapterChangeReportJobStatusInput | null;
+  timelineSyncJobMissing?: boolean;
   nextChapter?: ChapterChangeReportNextChapterInput | null;
   nextChapterDeliveryReceipt?: StoredChapterContextDeliveryReceipt | null;
   snapshot: {

@@ -133,6 +133,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     manualSyncJob: input.manualSyncJob,
     manualSyncJobMissing: input.manualSyncJobMissing,
     timelineSyncJob: input.timelineSyncJob,
+    timelineSyncJobMissing: input.timelineSyncJobMissing,
   });
 
   const artifactStep = syncSteps.find((step) => step.key === "artifact_sync")!;

@@ -299,6 +299,12 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
     manualSyncJob,
     manualSyncJobMissing: Boolean(manualPayload?.revision && !manualSyncJob && canLookupSideEffectJob),
     timelineSyncJob,
+    timelineSyncJobMissing: Boolean(
+      typeof timelineJobKey === "string"
+      && timelineJobKey
+      && !timelineSyncJob
+      && canLookupSideEffectJob
+    ),
     nextChapter: nextChapterRow
       ? {
         id: nextChapterRow.id,
