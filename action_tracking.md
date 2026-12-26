@@ -37,14 +37,15 @@
 - [x] Runtime guards verified: 3-crash `.lkg.exe` rollback `PASS` (`0.301 ms` direct halt), warm `/halt` `1.953 ms` (`internal_us=1`), ledger `VERIFY_OK entries=4` & 1-byte tamper `VERIFY_FAIL seq 1`
 - [x] Wiki contract recorded (`docs/wiki/stage1-runtime-contracts.md`); `docs/releases/release-notes.md` skipped (purely internal refactor)
 
-## Stage 2 — Co-Run Pass #1 (Human + Seed, Privacy-First) (NEXT)
+## Stage 2 — Co-Run Pass #1 (Human + Seed, Privacy-First) (COMPLETE)
 
-- [ ] Co-run 1: Privacy belt (`Presidio` + `ovisocr3` + `FLASH_ATTENTION/q8_0` + semantic cache/`>=0.9` gate + Egress DLP -> `agy.EXE` -> `VaultMap`)
-- [ ] Co-run 2: `services/ga-gateway` Telegram bot (RFC 822 envelopes, 1s Ack)
-- [ ] Co-run 3: `odco` federated KB query against `xagent`
-- [ ] Capture `>= 3` golden trajectories and `>= 10` permanent lint/eval gates (`Lint/Hook > eval/ > Docs`)
+- [x] Co-run 1: Privacy belt (`services/presidio-worker` `4.249 ms` steady / `0 GB` VRAM + `5c8e750` allowlist + `ga-core::privacy` Rust AC/AES-256-GCM `VaultMap`/Egress DLP/ConfidenceGate/SemanticCache + `ga-daemon::privacy_relay` -> live `agy.EXE v1.6.4` -> `6/6` restored, `unresolved_tokens=[]`, `dlp_passed=true`, `OLLAMA_FLASH_ATTENTION=1` & persistent `OLLAMA_KV_CACHE_TYPE=q8_0`, `embeddinggemma-2` `768` dims) (`2a2d3d42`)
+- [x] Co-run 2: Go `services/ga-gateway` Telegram bot (RFC 822 envelopes, `ack=1.023 ms`, `pyramid=272` runes, `forwarded_tainted=true`, `third_party_blocked=true`, compile-time `DraftOnlyMailbox` without `Send()`) (`802a0702`)
+- [x] Co-run 3: Read-only `odco` federated KB bridge (`crates/ga-daemon/src/odco_client.rs`, live `x`/`x_open` query `150.93 ms`, 3 chunks with `studio_url`) (`a3eacfd4`)
+- [x] Capture 3 golden trajectories (`eval/golden/stage2_golden_trajectories.json`) and 12 permanent regression gates (`eval/invariants/stage2_privacy_gateway_cases.json` + `eval/dev/stage2_regression_suite.py`)
+- [x] Wiki contract recorded (`docs/wiki/stage2-privacy-gateway-odco.md`); `docs/releases/release-notes.md` skipped (purely internal refactor)
 
-## Stage 3 — Seed-Driven Autonomous Build & Optimization
+## Stage 3 — Seed-Driven Autonomous Build & Optimization (NEXT)
 
 - [ ] Mission 3.1: Privacy armor (50 red-team cases, 0 leaks, `>=99%` restore) + 4090 pool + `Lane C` cutoff/`RTV`
 - [ ] Mission 3.2: Full L2 + `Mousa` cross-tool mirror + `LCM`/`ACM` + `Hot->Warm` decay + 20 TB Drive encrypted archive
