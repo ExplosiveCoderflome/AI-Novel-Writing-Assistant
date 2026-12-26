@@ -84,3 +84,5 @@ services/presidio-worker/.venv/
 services/ga-gateway/*.exe
 *.pid
 .ga-commit-msg.txt
+__pycache__/
+*.pyc

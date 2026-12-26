@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "label": "minimal_baseline",
+  "stage": "Stage 1",
+  "target": "skills/log-triage/triage.py",
+  "dev_score": 0.25,
+  "dev_passed": 2,
+  "dev_total": 8,
+  "blind_pass_rate": 0.125,
+  "recorded_at": "2026-12-26",
+  "notes": "Zero external MCP, zero multi-agent debate; permanent anti-bloat control baseline (Upgrade 1D)."
+}
