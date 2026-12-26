@@ -13,6 +13,7 @@ pub mod fsm;
 pub mod ledger;
 pub mod memory;
 pub mod privacy;
+pub mod rsi;
 pub mod sandbox;
 pub mod scope_guard;
 

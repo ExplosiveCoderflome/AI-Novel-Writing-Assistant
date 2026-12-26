@@ -367,7 +367,7 @@ impl DurableStore {
             .optional()?;
         let prior = prior.ok_or_else(|| DurableError::HypothesisNotFound(id.to_string()))?;
         let y = if succeeded { 1.0 } else { 0.0 };
-        let brier = (prior - y) * (prior - y);
+        let brier = ((prior - y) * (prior - y) * 1_000_000.0).round() / 1_000_000.0;
         let now = Utc::now().to_rfc3339();
         self.conn.execute(
             "UPDATE hypotheses SET status = ?2, actual_outcome = ?3, brier_score = ?4, resolved_at = ?5 WHERE id = ?1",
