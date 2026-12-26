@@ -1151,3 +1151,81 @@ test("fresh AI chapter with non-sync pipeline checkpoints and blocking character
   });
   assert.equal(manualJobs, 0);
 });
+
+test("Issue #667: running manual_chapter_sync marker with expired or missing side-effect job is reported failed and retryable", async () => {
+  const { manualSyncJobKey } = require("../../dist/services/novel/chapterEditor/synchronization/contracts");
+  const { novel, chapters } = await seedBookWithVolumes("issue-667-expired-or-missing-job");
+  const ch = chapters[0];
+  const contentHash = buildChapterArtifactContentHash(ch.content);
+  const expiredRevision = "rev-expired-667";
+
+  await prisma.chapterArtifactSyncCheckpoint.create({
+    data: {
+      novelId: novel.id,
+      chapterId: ch.id,
+      contentHash,
+      artifactType: MANUAL_CHAPTER_SYNC_TYPE,
+      syncMode: "manual",
+      status: "running",
+      sourceType: "manual_chapter_save",
+      metadataJson: JSON.stringify({
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        revision: expiredRevision,
+      }),
+    },
+  });
+  await prisma.novelSideEffectJob.create({
+    data: {
+      novelId: novel.id,
+      jobType: "chapter.manualSync",
+      status: "running",
+      idempotencyKey: manualSyncJobKey(ch.id, expiredRevision),
+      payloadVersion: 1,
+      payloadJson: JSON.stringify({
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        revision: expiredRevision,
+      }),
+      leaseOwner: "dead-worker",
+      leaseExpiresAt: new Date(Date.now() - 10_000),
+    },
+  });
+
+  const expiredReport = await readChapterChangeReport(novel.id, ch.id);
+  const expiredStep = expiredReport.syncSteps.find((s) => s.key === "artifact_sync");
+  assert.equal(expiredStep.status, "failed");
+  assert.equal(expiredStep.retryable, true);
+  assert.match(expiredStep.reason, /已中断/);
+
+  // Explicit retry must enqueue a fresh chapter.manualSync job instead of skipping as "syncing".
+  const retryExpired = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["artifact_sync"] });
+  assert.equal(retryExpired.steps[0].outcome, "queued");
+  const jobsAfterExpiredRetry = await prisma.novelSideEffectJob.count({
+    where: { novelId: novel.id, jobType: "chapter.manualSync" },
+  });
+  assert.equal(jobsAfterExpiredRetry, 2);
+
+  // Missing side-effect job for a running marker must also be treated as failed & retryable.
+  const missingRevision = "rev-missing-667";
+  await prisma.chapterArtifactSyncCheckpoint.updateMany({
+    where: { novelId: novel.id, chapterId: ch.id, contentHash, artifactType: MANUAL_CHAPTER_SYNC_TYPE },
+    data: {
+      status: "running",
+      metadataJson: JSON.stringify({
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        revision: missingRevision,
+      }),
+    },
+  });
+  const missingReport = await readChapterChangeReport(novel.id, ch.id);
+  const missingStep = missingReport.syncSteps.find((s) => s.key === "artifact_sync");
+  assert.equal(missingStep.status, "failed");
+  assert.equal(missingStep.retryable, true);
+  const retryMissing = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["artifact_sync"] });
+  assert.equal(retryMissing.steps[0].outcome, "queued");
+});

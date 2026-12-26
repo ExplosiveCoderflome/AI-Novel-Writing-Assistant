@@ -121,6 +121,7 @@ export interface ChapterChangeReportCheckpointInput {
 export interface ChapterChangeReportJobStatusInput {
   status: string;
   lastError: string | null;
+  leaseExpiresAt?: Date | null;
   updatedAt?: Date | null;
 }
 
@@ -152,6 +153,7 @@ export interface ChapterChangeReportSourceInput {
   activeDirectorRunId?: string | null;
   isDirectorRunActive?: boolean;
   manualSyncJob?: ChapterChangeReportJobStatusInput | null;
+  manualSyncJobMissing?: boolean;
   timelineSyncJob?: ChapterChangeReportJobStatusInput | null;
   nextChapter?: ChapterChangeReportNextChapterInput | null;
   nextChapterDeliveryReceipt?: StoredChapterContextDeliveryReceipt | null;
@@ -250,8 +252,13 @@ function buildSyncSteps(input: {
   hasStaleArtifactVersionMismatch: boolean;
   hasSnapshotOrSummary: boolean;
   manualSyncJob?: ChapterChangeReportJobStatusInput | null;
+  manualSyncJobMissing?: boolean;
   timelineSyncJob?: ChapterChangeReportJobStatusInput | null;
 }): ChapterChangeSyncStep[] {
+  const isJobLeaseExpired = (job?: ChapterChangeReportJobStatusInput | null): boolean => (
+    job?.status === "running"
+    && Boolean(job.leaseExpiresAt && job.leaseExpiresAt.getTime() <= Date.now())
+  );
   const currentArtifact = input.artifactCheckpoints.filter((cp) => cp.contentHash === input.proseContentHash);
   const evaluatedArtifacts = evaluateCurrentArtifactCheckpoints(currentArtifact);
   const manualMarker = currentArtifact.find(
@@ -271,7 +278,16 @@ function buildSyncSteps(input: {
     };
   } else if (manualMarker) {
     const markerUpdatedAt = manualMarker.updatedAt ? manualMarker.updatedAt.toISOString() : null;
-    const jobFailed = input.manualSyncJob?.status === "failed" || input.manualSyncJob?.status === "dead";
+    const isSupersededMarker = manualMarker.status === "superseded";
+    const jobExpired = !isSupersededMarker && isJobLeaseExpired(input.manualSyncJob);
+    const jobOrphaned = !isSupersededMarker
+      && (Boolean(input.manualSyncJobMissing) || input.manualSyncJob?.status === "succeeded");
+    const jobFailed = !isSupersededMarker && (
+      input.manualSyncJob?.status === "failed"
+      || input.manualSyncJob?.status === "dead"
+      || jobExpired
+      || jobOrphaned
+    );
     if (manualMarker.status === "succeeded" && !evaluatedArtifacts.hasUnresolvedFailed) {
       artifactStep = {
         key: "artifact_sync",
@@ -314,7 +330,9 @@ function buildSyncSteps(input: {
         status: "failed",
         reason: extractCheckpointReason(manualMarker.metadataJson)
           || compact(input.manualSyncJob?.lastError)
-          || "章节资料同步未完成，可仅补做本项。",
+          || (jobExpired || jobOrphaned
+            ? "章节资料同步已中断，可点击重新同步恢复。"
+            : "章节资料同步未完成，可仅补做本项。"),
         retryable: true,
         contentHash: manualMarker.contentHash,
         updatedAt: markerUpdatedAt,
@@ -448,7 +466,10 @@ function buildSyncSteps(input: {
   let timelineStep: ChapterChangeSyncStep;
   if (manualTimeline) {
     const timelineUpdatedAt = manualTimeline.updatedAt ? manualTimeline.updatedAt.toISOString() : null;
-    const jobFailed = input.timelineSyncJob?.status === "failed" || input.timelineSyncJob?.status === "dead";
+    const jobExpired = isJobLeaseExpired(input.timelineSyncJob);
+    const jobFailed = input.timelineSyncJob?.status === "failed"
+      || input.timelineSyncJob?.status === "dead"
+      || jobExpired;
     if (manualTimeline.status === "succeeded") {
       timelineStep = {
         key: "timeline_sync",
@@ -466,7 +487,9 @@ function buildSyncSteps(input: {
         status: "failed",
         reason: extractCheckpointReason(manualTimeline.metadataJson)
           || compact(input.timelineSyncJob?.lastError)
-          || "事件与时间线整理失败，可仅补做本项。",
+          || (jobExpired
+            ? "事件与时间线整理已中断，可点击重新同步恢复。"
+            : "事件与时间线整理失败，可仅补做本项。"),
         retryable: true,
         contentHash: manualTimeline.contentHash,
         updatedAt: timelineUpdatedAt,
@@ -638,6 +661,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     hasStaleArtifactVersionMismatch: hasStaleVersionMismatch,
     hasSnapshotOrSummary: Boolean(input.snapshot || input.summaryText),
     manualSyncJob: input.manualSyncJob,
+    manualSyncJobMissing: input.manualSyncJobMissing,
     timelineSyncJob: input.timelineSyncJob,
   });
 
@@ -1332,17 +1356,18 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
     : null;
   const timelineJobKey = parseJsonRecord(timelineMarker?.metadataJson)?.jobKey;
 
+  const canLookupSideEffectJob = typeof prisma.novelSideEffectJob?.findUnique === "function";
   const [manualSyncJob, timelineSyncJob, nextChapterDeliveryReceipt] = await Promise.all([
-    manualPayload?.revision && typeof prisma.novelSideEffectJob?.findUnique === "function"
+    manualPayload?.revision && canLookupSideEffectJob
       ? prisma.novelSideEffectJob.findUnique({
         where: { idempotencyKey: manualSyncJobKey(chapterId, manualPayload.revision, manualPayload.resumedReviewId) },
-        select: { status: true, lastError: true, updatedAt: true },
+        select: { status: true, lastError: true, leaseExpiresAt: true, updatedAt: true },
       }).catch(() => null)
       : Promise.resolve(null),
-    typeof timelineJobKey === "string" && timelineJobKey && typeof prisma.novelSideEffectJob?.findUnique === "function"
+    typeof timelineJobKey === "string" && timelineJobKey && canLookupSideEffectJob
       ? prisma.novelSideEffectJob.findUnique({
         where: { idempotencyKey: timelineJobKey },
-        select: { status: true, lastError: true, updatedAt: true },
+        select: { status: true, lastError: true, leaseExpiresAt: true, updatedAt: true },
       }).catch(() => null)
       : Promise.resolve(null),
     nextChapterRow?.content?.trim()
@@ -1375,6 +1400,7 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
       latestDirectorRun?.control?.status === "running"
       || latestDirectorRun?.control?.status === "queued",
     manualSyncJob,
+    manualSyncJobMissing: Boolean(manualPayload?.revision && !manualSyncJob && canLookupSideEffectJob),
     timelineSyncJob,
     nextChapter: nextChapterRow
       ? {
