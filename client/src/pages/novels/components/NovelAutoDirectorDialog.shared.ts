@@ -21,7 +21,7 @@ export const RUN_MODE_OPTIONS: DirectorRunModeOption[] = [
   {
     value: "auto_to_ready",
     label: "先完成导演准备",
-    description: "AI 会准备书级规划、角色、卷章安排和章节执行资源，再由你选择简易生产或专业生产。",
+    description: "AI 会准备书级规划、角色、卷章安排和章节执行资源，完成后停在导演台，由你指定写作章节范围与推进方式。",
     recommended: true,
     recommendation: "正文不会提前生成，准备完成后再决定如何生产整本书。",
   },

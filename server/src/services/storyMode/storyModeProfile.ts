@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { NovelStoryMode, StoryModeConflictCeiling, StoryModeProfile } from "@ai-novel/shared/types/storyMode";
 
 export const storyModeConflictCeilingSchema = z.enum(["low", "medium", "high"]);
@@ -29,6 +30,20 @@ const DEFAULT_STORY_MODE_PROFILE: StoryModeProfile = {
   volumeReward: "卷末给出与模式一致的阶段性兑现。",
   mandatorySignals: ["主驱动持续出现", "读者期待被重复确认"],
   antiSignals: ["长期偏离主驱动", "冲突烈度失控"],
+};
+
+const DEFAULT_STORY_MODE_PROFILE_EN: StoryModeProfile = {
+  coreDrive: "Sustain serial engagement by steadily paying off the core reader expectation.",
+  readerReward: "Deliver a clear, tangible sense of satisfaction every few chapters.",
+  progressionUnits: ["Key relationship progression", "Milestone goal payoff"],
+  allowedConflictForms: ["Low-to-medium stakes conflicts aligned with the primary drive"],
+  forbiddenConflictForms: ["Unrelated melodrama or artificial escalation"],
+  conflictCeiling: "medium",
+  resolutionStyle: "Resolve problems through methods that fit the mode rather than forcing escalation.",
+  chapterUnit: "Center each chapter on one clear unit of progression.",
+  volumeReward: "Deliver a mode-aligned milestone payoff at the end of each volume.",
+  mandatorySignals: ["Primary drive appears consistently", "Reader expectations are repeatedly reaffirmed"],
+  antiSignals: ["Sustained drift from the primary drive", "Uncontrolled conflict escalation"],
 };
 
 function normalizeText(value: unknown, fallback: string): string {
@@ -114,29 +129,79 @@ export function normalizeStoryModeOutput<T extends StoryModeRow>(
 export function buildStoryModePromptBlock(input: {
   primary?: (Pick<NovelStoryMode, "id" | "name" | "description" | "template" | "profile">) | null;
   secondary?: (Pick<NovelStoryMode, "id" | "name" | "description" | "template" | "profile">) | null;
+  writingLanguage?: WritingLanguage;
 }): string {
+  const isEn = normalizeWritingLanguage(input.writingLanguage) === "en";
   const sections: string[] = [];
   if (input.primary) {
-    sections.push(formatSingleStoryModeBlock("主流派模式", input.primary, true));
+    sections.push(formatSingleStoryModeBlock(isEn ? "Primary story mode" : "主流派模式", input.primary, true, isEn));
   }
   if (input.secondary) {
-    sections.push(formatSingleStoryModeBlock("副流派模式", input.secondary, false));
+    sections.push(formatSingleStoryModeBlock(isEn ? "Secondary story mode" : "副流派模式", input.secondary, false, isEn));
   }
   if (sections.length === 0) {
     return "";
   }
   return [
-    "流派模式约束：主流派模式是硬约束，副流派模式只能补充风味，不能覆盖主模式的冲突上限和禁止信号。",
+    isEn
+      ? "Story mode constraints: The primary story mode is a hard constraint. The secondary story mode may only add flavor and must not override the primary mode's conflict ceiling or forbidden signals."
+      : "流派模式约束：主流派模式是硬约束，副流派模式只能补充风味，不能覆盖主模式的冲突上限和禁止信号。",
     ...sections,
   ].join("\n\n");
+}
+
+function resolveEnglishProfile(profile: StoryModeProfile): StoryModeProfile {
+  const pickText = (value: string, zhDefault: string, enDefault: string) => (
+    value === zhDefault ? enDefault : value
+  );
+  const pickList = (value: string[], zhDefault: string[], enDefault: string[]) => (
+    value.length === zhDefault.length && value.every((item, idx) => item === zhDefault[idx])
+      ? enDefault
+      : value
+  );
+  return {
+    coreDrive: pickText(profile.coreDrive, DEFAULT_STORY_MODE_PROFILE.coreDrive, DEFAULT_STORY_MODE_PROFILE_EN.coreDrive),
+    readerReward: pickText(profile.readerReward, DEFAULT_STORY_MODE_PROFILE.readerReward, DEFAULT_STORY_MODE_PROFILE_EN.readerReward),
+    progressionUnits: pickList(profile.progressionUnits, DEFAULT_STORY_MODE_PROFILE.progressionUnits, DEFAULT_STORY_MODE_PROFILE_EN.progressionUnits),
+    allowedConflictForms: pickList(profile.allowedConflictForms, DEFAULT_STORY_MODE_PROFILE.allowedConflictForms, DEFAULT_STORY_MODE_PROFILE_EN.allowedConflictForms),
+    forbiddenConflictForms: pickList(profile.forbiddenConflictForms, DEFAULT_STORY_MODE_PROFILE.forbiddenConflictForms, DEFAULT_STORY_MODE_PROFILE_EN.forbiddenConflictForms),
+    conflictCeiling: profile.conflictCeiling,
+    resolutionStyle: pickText(profile.resolutionStyle, DEFAULT_STORY_MODE_PROFILE.resolutionStyle, DEFAULT_STORY_MODE_PROFILE_EN.resolutionStyle),
+    chapterUnit: pickText(profile.chapterUnit, DEFAULT_STORY_MODE_PROFILE.chapterUnit, DEFAULT_STORY_MODE_PROFILE_EN.chapterUnit),
+    volumeReward: pickText(profile.volumeReward, DEFAULT_STORY_MODE_PROFILE.volumeReward, DEFAULT_STORY_MODE_PROFILE_EN.volumeReward),
+    mandatorySignals: pickList(profile.mandatorySignals, DEFAULT_STORY_MODE_PROFILE.mandatorySignals, DEFAULT_STORY_MODE_PROFILE_EN.mandatorySignals),
+    antiSignals: pickList(profile.antiSignals, DEFAULT_STORY_MODE_PROFILE.antiSignals, DEFAULT_STORY_MODE_PROFILE_EN.antiSignals),
+  };
 }
 
 function formatSingleStoryModeBlock(
   label: string,
   storyMode: Pick<NovelStoryMode, "name" | "description" | "template" | "profile">,
   isPrimary: boolean,
+  isEn: boolean,
 ): string {
-  const profile = storyMode.profile;
+  const profile = isEn ? resolveEnglishProfile(storyMode.profile) : storyMode.profile;
+  if (isEn) {
+    return [
+      `${label}: ${storyMode.name}`,
+      storyMode.description ? `Description: ${storyMode.description}` : "",
+      storyMode.template ? `Template: ${storyMode.template}` : "",
+      `Core drive: ${profile.coreDrive}`,
+      `Reader reward: ${profile.readerReward}`,
+      `Chapter progression unit: ${profile.chapterUnit}`,
+      `Volume payoff: ${profile.volumeReward}`,
+      `Allowed conflict forms: ${profile.allowedConflictForms.join(", ")}`,
+      `Forbidden conflict forms: ${profile.forbiddenConflictForms.join(", ")}`,
+      `Conflict ceiling: ${profile.conflictCeiling}`,
+      `Resolution style: ${profile.resolutionStyle}`,
+      `Mandatory recurring signals: ${profile.mandatorySignals.join(", ")}`,
+      `Anti-signals to avoid: ${profile.antiSignals.join(", ")}`,
+      `Primary progression units: ${profile.progressionUnits.join(", ")}`,
+      isPrimary
+        ? "Usage requirement: Subsequent planning and generation must prioritize this mode."
+        : "Usage requirement: Use only as supplementary flavor without violating the primary mode's boundaries.",
+    ].filter(Boolean).join("\n");
+  }
   return [
     `${label}：${storyMode.name}`,
     storyMode.description ? `说明：${storyMode.description}` : "",

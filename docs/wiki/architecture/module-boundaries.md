@@ -12,6 +12,17 @@ Wiki 记录稳定规则，计划和检查点保留历史语境。模块治理以
 
 长文件拆分不是为了行数本身，而是为了把业务规则、应用编排、外部适配和 HTTP/API 映射分开。目录过密时，应建立有责任边界的下级模块，而不是继续堆同级文件。
 
+### 子系统维护等级与最终决定权
+
+新增能力或修改边界前，先按以下四级分类确认代码落点与决策权威（源码级盘点见 [v1.0 生产链路与数据归属基线](../../evaluations/v1-production-baseline.md)）：
+
+| 维护等级 | 覆盖子系统 | 规则与决定权 |
+| --- | --- | --- |
+| **主动维护** | `app/director/`（除 `productionKernel/`）、`modules/director/`、`services/novel/production/`、`services/novel/runtime/`、`prompting/`、`llm/`、`platform/llm/`、`modules/timeline/`、`services/payoff/`、`services/novel/fact/`、`modules/novel/short-story/` | 新功能与架构演进主落点；长篇正文生成/修复/落库唯一权威为 `novelProductionOrchestrator + stage runner + ChapterRuntimeCoordinator + ChapterLifecycleService`，短篇独立走 `ShortStoryProductionService` |
+| **兼容维护** | `services/novel/director/`（V1 导演）、`services/novel/workflow/`、旧门面 `NovelCoreService` / `NovelReviewService`、漫画与短剧模块 | 保持既有任务恢复与兼容门面可用，不承接 V2 或下一代主线新特性；新调用方须走 `NovelApplicationServices` 与统一编排 |
+| **冻结维护** | `modules/production/`、`app/director/productionKernel/` | 2026-12-11 起冻结，`PRODUCTION_KERNEL_V2_CHAPTERS` 默认关闭；仅保留历史批次恢复兼容与 `modules/production/common/` 共用安全工具，严禁重启双轨长篇生产链 |
+| **实验性能力** | 外部独立仓库 `ani-book-agent` 及默认关闭的受控特性开关 | 与主项目生产权威隔离，未经对照评测与明确授权不升格为默认主链 |
+
 ## 当前规则
 
 - 根目录只保留入口说明、协作规则、路线图和工具链配置；长期知识进入 `docs/wiki/`。
@@ -64,6 +75,13 @@ Wiki 记录稳定规则，计划和检查点保留历史语境。模块治理以
 - 为了赶进度，在 `routes/`、`director/`、`creative hub/` 或旧 service 里复制一份章节 writer / repair pipeline，再让不同入口分别维护。
 - 在 director、route 或 repair helper 中直接 `upsert ChapterTimeAnchor`、`create StoryTimelineEvent` 或 `update TimelineHook`，绕过 finalization service。
 
+## 模型能力适配与章节执行计划守卫（F5 / 横向门禁）
+
+- **集中能力解析（`server/src/llm/modelCapabilities.ts`）**：业务层仅声明所需能力（`ModelCapabilityRequirement`），由集中适配层解析云端/中转/本地模型的上下文窗口、输出额度、结构化输出、流式与缓存能力；未知目标必须保留 `"unknown"`，严禁伪报支持。新增模型/厂商只需注册能力适配器与路由配置，不得散落修改各创作业务模块。
+- **路由预检与默认关闭的冷却降级**：路由保存前通过 `checkModelRouteCompatibility` 执行兼容性预检，通过 `buildEffectiveModelConfigSummary` 输出生效配置摘要；任务级降级链（`RouteFallbackHealthRegistry`）默认关闭（`enabled: false`），开启时才在连续失败触发冷却期后切换备用目标，不与显式用户选择互串。
+- **策略与执行分离（`server/src/services/novel/runtime/executionPlanGuard.ts`）**：模型可提出结构化 `ChapterExecutionPlan`（如 `standard / lightweight` 规划深度与审校范围），但导演版本/代次隔离、作者定稿锁定、手写内容防覆写、预算上限与防模型自我扩权全部由确定性守卫校验并生成 `replayFingerprint`，标准与精简策略共用唯一章节生产链。
+- **横向静态门禁**：`server/scripts/quality/check-code-policy.cjs` 拦截新增超过 1,300 行的服务端源码文件（历史存量单列）；`server/tests/prompting-governance.test.js` 拦截新增声明 `semanticRetryPolicy` 却缺失 `postValidate` 的空转 Prompt 资产。
+
 ## 失败模式
 
 - 同一个状态在 task、runtime、seed payload、前端缓存中各自推断，导致 UI 展示和实际运行不一致。
@@ -79,6 +97,9 @@ Wiki 记录稳定规则，计划和检查点保留历史语境。模块治理以
 - `server/src/services/novel/workflow/`
 - `server/src/services/novel/runtime/`
 - `server/src/services/novel/runtime/ChapterTimelineFinalizationService.ts`
+- `server/src/services/novel/runtime/executionPlanGuard.ts`
+- `server/src/llm/modelCapabilities.ts`
+- `server/scripts/quality/check-code-policy.cjs`
 - `server/src/modules/export/`
 - `server/src/modules/timeline/`
 - `server/src/services/novel/application/`

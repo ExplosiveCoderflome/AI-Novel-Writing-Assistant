@@ -10,7 +10,7 @@ export default {
   "createAndOpen": "创建并进入项目",
   "taskSaveFailed": "开书任务未保存，请重试。",
   "openingWork": "正在打开作品…",
-  "compareWithReview": "比较方向后，可以让 AI 自动准备开书，也可以逐阶段讨论并确认角色、卷纲和章节。",
+  "compareWithReview": "对比以下方向。点击「选用并自动准备」会自动完成角色、世界、分卷与拆章准备，完成后停在导演台等你指定要写哪几章（不提前生成正文）；点击「选用并逐阶段确认」会在角色阵容、卷纲等关键节点暂停等你确认。",
   "compareDirections": "可以逐套比较故事。选定方向后，AI 会继续准备角色、世界和卷章。",
   "couldNotPrepareTheReferenceWritingStyle": "参考写法准备失败。",
   "couldNotRecoverTheAutoDirectorTask": "恢复自动导演任务失败。",

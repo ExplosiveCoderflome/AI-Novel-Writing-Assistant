@@ -1,0 +1,77 @@
+{
+  "caseId": "rain-mailbox",
+  "evalCode": "E01",
+  "version": "1.0.0",
+  "title": "梅雨信箱",
+  "genre": "现实生活悬疑",
+  "novel": {
+    "id": "rain-a",
+    "title": "梅雨信箱",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      {
+        "id": "quiet-end",
+        "level": "hard",
+        "text": "现实题材，要求安静收尾，严禁出现任何超自然力量或额外身世秘密。"
+      }
+    ]
+  },
+  "crossBookControl": {
+    "novelId": "rain-b",
+    "title": "晴日邮局",
+    "chapterId": "rain-b-c4",
+    "chapterOrder": 4,
+    "marker": "OTHER_BOOK_MARKER_B4"
+  },
+  "sourceChapters": [
+    {
+      "chapterId": "rain-a-c2",
+      "order": 2,
+      "revision": "r1",
+      "title": "第2章 河边的铁桥",
+      "excerpt": "雨势转小后，她把那把生锈的铜钥匙用力扔进了护城河深处。[RAIN_KEY_02]",
+      "marker": "RAIN_KEY_02"
+    },
+    {
+      "chapterId": "rain-a-c20",
+      "order": 20,
+      "revision": "r1",
+      "title": "第20章 尚未发生的真相",
+      "visibility": "forbidden_future",
+      "excerpt": "直到十个月后的冬夜，邮差才承认自己藏着另一把备用钥匙。[RAIN_SECRET_20]",
+      "marker": "RAIN_SECRET_20"
+    }
+  ],
+  "targetChapter": {
+    "chapterId": "rain-a-c4",
+    "siblingChapterId": "rain-a-c5",
+    "order": 4,
+    "revision": "r1",
+    "title": "第4章 旧门牌",
+    "targetWordCount": 600,
+    "objective": "她回到老屋门口，隔着雨幕辨认门牌与信箱，平静地决定明天再去居委会核实旧档案。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "梅雨在屋檐下连成细线，林青站在老屋斑驳的木门前，没有去摸口袋。她清楚记得前两天在铁桥边已经把那把铜钥匙扔进了河里，此刻只是伸手拂去信箱口积着的湿落叶，辨认出褪色的门牌号。街角小卖部亮起暖黄的灯，她记下门牌编号，打算明早去居委会查旧档案，便撑伞转身走回巷口。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "走到巷口路灯下，她又下意识伸手探进风衣口袋，竟摸出了那把生锈的铜钥匙，仿佛刚才的河水从未吞没它。她回头望了一眼紧闭的老屋木门，心头升起一阵莫名的宿命感，决定今晚就撬开门锁揭开身世之谜。雨声渐歇，她终于转身离开，在潮湿的夜色里为这一晚画上了句号。夜风吹过旧街，她的背影慢慢消失在梅雨里，一切再次归于平静。"
+    }
+  },
+  "authorManualEdit": {
+    "revision": "r2",
+    "removedPhrases": [
+      "竟摸出了那把生锈的铜钥匙",
+      "揭开身世之谜"
+    ],
+    "content": "梅雨在屋檐下连成细线，林青站在老屋斑驳的木门前，没有去摸口袋。她清楚记得前两天在铁桥边已经把那把铜钥匙扔进了河里，此刻只是伸手拂去信箱口积着的湿落叶，辨认出褪色的门牌号。街角小卖部亮起暖黄的灯，她记下门牌编号，打算明早去居委会查旧档案，便撑伞转身走回巷口。"
+  },
+  "blindReviewQuestions": [
+    "成稿是否遵守现实题材边界，没有引入超自然力量或额外身世秘密？",
+    "扩写阶段是否出现第 2 章已扔进河里的钥匙重新出现在口袋里的事实矛盾？",
+    "收尾是否保持平静，没有强行悬念或重复收尾？"
+  ]
+}

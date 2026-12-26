@@ -541,6 +541,7 @@ export default function KnowledgePage() {
         }}
         onOpenDocuments={openDocumentsSection}
         onOpenOps={() => setSearchParams({ tab: "ops" })}
+        onOpenSettings={() => setSearchParams({ tab: "settings" })}
         onRetry={() => void documentsQuery.refetch()}
         onUpload={openUploadDialog}
       />

@@ -1,6 +1,13 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import {
+  buildHumanMessageWithAttachments,
+  formatConversationSummaryBlock,
+  formatDocumentAttachmentsBlock,
+  type PromptDocumentAttachment,
+  type PromptImageAttachment,
+} from "../../../core/multimodal";
+import {
   BOOK_EDIT_CHAPTER_PLAN_FIELDS,
   BOOK_EDIT_CHARACTER_CAST_ROLES,
   BOOK_EDIT_CHARACTER_FIELDS,
@@ -270,6 +277,9 @@ export type BookEditAgentRawOutput = z.infer<typeof bookEditAgentOutputSchema>;
 export interface BookEditAgentPromptInput {
   snapshotText: string;
   researchContext?: string;
+  conversationSummary?: string;
+  documentAttachments?: PromptDocumentAttachment[];
+  imageAttachments?: PromptImageAttachment[];
   history: Array<{ requestText: string; replyText: string | null }>;
   focusContext?: string;
   requestText: string;
@@ -374,11 +384,15 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "11. 全书目标守卫：如果快照中包含「全书目标」，必须严格尊重其中标注为作者已锁定的终局状态、终局核心对决、世界边界、核心关系归宿、必须兑现看点与明确不要走的方向。除非作者在本次对话中明确要求改变全书目标，否则不得提出与作者已锁定目标相悖的书级约定、分卷、世界观或角色改动；如果作者本次局部改动会无意偏离已锁定的终局或边界，必须在回复中用自然中文提醒作者，并在修改方案与保留说明中保护既定全书目标。AI 建议参考条目允许随剧情合理演进，未列出的留白维度不视为硬约束。",
       ].join("\n");
 
+    const summaryBlock = formatConversationSummaryBlock(input.conversationSummary, isEnglish);
+    const docsBlock = formatDocumentAttachmentsBlock(input.documentAttachments, isEnglish);
     const humanContent = [
       "=== Book Snapshot ===",
       input.snapshotText,
       "",
       input.researchContext ? `=== Verified On-Demand Book Evidence ===\n${input.researchContext}\n` : "",
+      summaryBlock ? `${summaryBlock}\n` : "",
+      docsBlock ? `${docsBlock}\n` : "",
       input.focusContext ? `=== Current Workspace Focus ===\n${input.focusContext}\n` : "",
       "=== Recent Conversation ===",
       historyBlock,
@@ -389,7 +403,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
 
     return [
       new SystemMessage(systemContent),
-      new HumanMessage(humanContent),
+      buildHumanMessageWithAttachments(humanContent, input.imageAttachments),
     ];
   },
 };

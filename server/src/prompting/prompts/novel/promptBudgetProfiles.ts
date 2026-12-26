@@ -83,6 +83,9 @@ export const RUNTIME_PROMPT_BUDGET_PROFILES: PromptBudgetProfile[] = [
       "local_state",
       "open_conflicts",
       "recent_chapters",
+      "author_preferences",
+      "character_epistemic_boundaries",
+      "distant_prose_evidence",
       "rag_context",
     ],
     dropOrder: [

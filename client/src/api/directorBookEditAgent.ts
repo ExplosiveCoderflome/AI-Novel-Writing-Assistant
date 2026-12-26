@@ -13,14 +13,15 @@ import { apiClient } from "./client";
 
 const inline = { errorPresentation: "inline" } as const;
 
-export function bookEditAgentTurnStreamUrl(novelId: string, turnId: string): string {
-  return `/api/director-next/novels/${encodeURIComponent(novelId)}/book-edit-agent/turns/${encodeURIComponent(turnId)}/stream`;
+export function bookEditAgentTurnStreamUrl(novelId: string, turnId: string, sessionId?: string): string {
+  const base = `/api/director-next/novels/${encodeURIComponent(novelId)}/book-edit-agent/turns/${encodeURIComponent(turnId)}/stream`;
+  return sessionId && sessionId !== "default" ? `${base}?sessionId=${encodeURIComponent(sessionId)}` : base;
 }
 
-export async function getBookEditAgentState(novelId: string): Promise<ApiResponse<BookEditAgentState>> {
+export async function getBookEditAgentState(novelId: string, sessionId?: string): Promise<ApiResponse<BookEditAgentState>> {
   return (await apiClient.get<ApiResponse<BookEditAgentState>>(
     `/director-next/novels/${encodeURIComponent(novelId)}/book-edit-agent`,
-    inline,
+    { ...inline, params: sessionId && sessionId !== "default" ? { sessionId } : undefined },
   )).data;
 }
 
@@ -38,10 +39,11 @@ export async function sendBookEditAgentMessage(
 export async function interruptBookEditAgentTurn(
   novelId: string,
   turnId: string,
+  sessionId?: string,
 ): Promise<ApiResponse<void>> {
   return (await apiClient.post<ApiResponse<void>>(
     `/director-next/novels/${encodeURIComponent(novelId)}/book-edit-agent/turns/${encodeURIComponent(turnId)}/interrupt`,
-    undefined,
+    sessionId && sessionId !== "default" ? { sessionId } : undefined,
     inline,
   )).data;
 }

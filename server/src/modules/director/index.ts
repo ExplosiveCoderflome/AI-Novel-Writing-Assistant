@@ -1,10 +1,14 @@
 export * from "./bootstrap";
 export * from "./steps";
-export type {StepContext, StepHandler, StepResult, InitialArtifact} from "./application";
+export type {StepContext, StepHandler, StepResult, InitialArtifact, EventLog} from "./application";
 export type {RunContract, RunLaunchInput, RunControl, ArtifactTypeInfo, ProductionProjection, DirectorReplanTarget, DirectorExecutionWindowFailureCode} from "./domain";
 export {
   DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
   DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
+  SERVER_RESTARTED_DIRECTOR_PAUSE_REASON,
+  SERVER_RESTARTED_PAUSE_DETAIL_ZH,
+  SERVER_RESTARTED_PAUSE_UI_MESSAGE,
+  formatDirectorPauseReasonForDisplay,
   FactIntegrityError,
   savedExecutionContract,
 } from "./domain";
@@ -14,7 +18,9 @@ export {
   BATCH_STAGE_SUMMARY_ARTIFACT_TYPE,
   BATCH_STAGE_SUMMARY_SETTINGS_TYPE,
   BOOK_EDIT_QUEUE_ARTIFACT_TYPE,
+  FINAL_APPROVAL_RECEIPT_TYPE,
   CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE,
+  CHAPTER_INVOCATION_RECEIPT_LOG_TYPE,
   NOVEL_SNAPSHOT_CHAPTER_MANIFEST_TYPE,
   NOVEL_SNAPSHOT_META_INDEX_TYPE,
   NOVEL_SNAPSHOT_META_TYPE,

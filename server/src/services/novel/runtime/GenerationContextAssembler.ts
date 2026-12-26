@@ -78,6 +78,15 @@ import { characterLocationService } from "../characters/locations";
 import { readActiveManuscriptChapters } from "../../../modules/novel/manuscript/application/ManuscriptIsolation";
 import { readConfirmedPageChapter, assertPageContractSynchronized } from "../volume/pageContract";
 import { mapRuntimePlan as mapPlan } from "./chapterContract";
+import {
+  AUTHOR_PREFERENCE_DECISION_CATEGORY,
+  formatAuthorPreferenceRuleForPrompt,
+  resolveEffectiveAuthorPreferences,
+} from "../personalization";
+import {
+  resolveCharacterEpistemicBoundariesForWriter,
+  resolveDistantProseEvidenceForWriter,
+} from "./context/chapterV1ContextEnrichment";
 
 export { buildBlockingPendingReviewProposalWhere } from "./context/pendingReviewContext";
 export { resolveChapterResourceCharacterIds } from "./context/chapterParticipantSelection";
@@ -94,7 +103,7 @@ export class GenerationContextAssembler {
     novelId: string,
     chapterId: string,
     request: ChapterRuntimeRequestInput,
-    options: { reviewSavedProse?: boolean } = {},
+    options: { reviewSavedProse?: boolean; extraDistantSceneQueries?: ReadonlyArray<string> } = {},
   ): Promise<{
     novel: { id: string; title: string };
     chapter: {
@@ -156,6 +165,11 @@ export class GenerationContextAssembler {
       summaries,
       recentChapters,
       decisions,
+      epistemicInformationRows,
+      epistemicCharacterStateRows,
+      epistemicMindRows,
+      characterForwardAdjustments,
+      resolvedAuthorPreferences,
       characterDynamics,
       characterMindRows,
       characterDialogueRows,
@@ -199,10 +213,100 @@ export class GenerationContextAssembler {
       prisma.creativeDecision.findMany({
         where: {
           novelId,
+          category: {
+            notIn: [
+              AUTHOR_PREFERENCE_DECISION_CATEGORY,
+            ],
+          },
           OR: [{ expiresAt: null }, { expiresAt: { gte: chapter.order } }],
         },
         orderBy: [{ importance: "asc" }, { createdAt: "desc" }],
         take: 12,
+      }),
+      chapter.order > 1
+        ? Promise.resolve().then(() => prisma.informationState.findMany({
+          where: {
+            snapshot: {
+              novelId,
+              sourceChapter: { is: { order: { lt: chapter.order } } },
+            },
+          },
+          select: {
+            holderType: true,
+            holderRefId: true,
+            fact: true,
+            status: true,
+            summary: true,
+            snapshot: { select: { sourceChapter: { select: { order: true } } } },
+          },
+          orderBy: [
+            { snapshot: { sourceChapter: { order: "desc" } } },
+            { createdAt: "desc" },
+          ],
+          take: 120,
+        })).catch(() => [])
+        : Promise.resolve([]),
+      chapter.order > 1
+        ? Promise.resolve().then(() => prisma.characterState.findMany({
+          where: {
+            snapshot: {
+              novelId,
+              sourceChapter: { is: { order: { lt: chapter.order } } },
+            },
+            OR: [
+              { AND: [{ knownFactsJson: { not: null } }, { knownFactsJson: { not: "" } }, { knownFactsJson: { not: "[]" } }] },
+              { AND: [{ misbeliefsJson: { not: null } }, { misbeliefsJson: { not: "" } }, { misbeliefsJson: { not: "[]" } }] },
+            ],
+          },
+          select: {
+            characterId: true,
+            knownFactsJson: true,
+            misbeliefsJson: true,
+            snapshot: { select: { sourceChapter: { select: { order: true } } } },
+          },
+          orderBy: [
+            { snapshot: { sourceChapter: { order: "desc" } } },
+            { createdAt: "desc" },
+          ],
+          take: 60,
+        })).catch(() => [])
+        : Promise.resolve([]),
+      chapter.order > 1
+        ? Promise.resolve().then(() => prisma.characterMindSnapshot.findMany({
+          where: {
+            novelId,
+            OR: [
+              { sourceChapter: { is: { order: { lt: chapter.order } } } },
+              { sourceChapterId: null },
+            ],
+          },
+          select: {
+            characterId: true,
+            privateIntent: true,
+            beliefsJson: true,
+            misbeliefsJson: true,
+            updatedAt: true,
+            sourceChapter: { select: { order: true } },
+          },
+          orderBy: [{ updatedAt: "desc" }],
+          take: 60,
+        })).catch(() => [])
+        : Promise.resolve([]),
+      Promise.resolve().then(() => prisma.characterForwardAdjustment.findMany({
+        where: { novelId },
+        select: {
+          characterId: true,
+          revision: true,
+          effectiveFromChapterOrder: true,
+          beforeJson: true,
+          afterJson: true,
+        },
+        orderBy: [{ effectiveFromChapterOrder: "asc" }, { revision: "asc" }],
+      })).catch(() => []),
+      resolveEffectiveAuthorPreferences({
+        novelId,
+        chapterOrder: chapter.order,
+        characterIds: resourceCharacterIds,
       }),
       characterDynamicsQueryService.getOverview(novelId, {
         chapterOrder: chapter.order,
@@ -463,6 +567,9 @@ export class GenerationContextAssembler {
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
     }));
+    const formattedAuthorPreferences = resolvedAuthorPreferences.effectiveRules.map(
+      formatAuthorPreferenceRuleForPrompt,
+    );
     const mappedOpenAuditIssues = openAuditIssues.map((item) => ({
       id: item.id,
       reportId: item.reportId,
@@ -563,6 +670,7 @@ export class GenerationContextAssembler {
       characterRoster: mappedCharacterRoster,
       characterHardFacts: mappedCharacterHardFacts,
       creativeDecisions: mappedCreativeDecisions,
+      ...(formattedAuthorPreferences.length > 0 ? { authorPreferences: formattedAuthorPreferences } : {}),
       openAuditIssues: mappedOpenAuditIssues,
       previousChaptersSummary,
       previousChapterTail,
@@ -626,6 +734,73 @@ export class GenerationContextAssembler {
       },
     });
 
+    // P0-1: Enrich writer/repair context with distant clue prose excerpts (F4)
+    // and scoped character/reader epistemic boundaries (D2).
+    const [distantProseEvidence, characterEpistemicBoundaries] = await Promise.all([
+      resolveDistantProseEvidenceForWriter({
+        novelId,
+        chapterId: chapter.id,
+        chapterOrder: chapter.order,
+        hasPreviousChapterContent: Boolean(sharedFields.previousChapterContent?.trim()),
+        chapterWriteContext,
+        openConflictTitles: mappedOpenConflicts.map((item) => item.title),
+        ...(options.extraDistantSceneQueries?.length ? { extraDistantSceneQueries: options.extraDistantSceneQueries } : {}),
+      }),
+      Promise.resolve(resolveCharacterEpistemicBoundariesForWriter({
+        novelId,
+        chapterOrder: chapter.order,
+        participantCharacterIds: resourceCharacterIds.length > 0
+          ? resourceCharacterIds
+          : chapterWriteContext.participants.map((item) => item.id),
+        characters: novel.characters.map((item) => ({
+          id: item.id,
+          name: item.name,
+          aliases: characterAliases(item),
+        })),
+        characterMindRows: epistemicMindRows.length > 0 ? epistemicMindRows : characterMindRows,
+        informationStateRows: epistemicInformationRows
+          .slice()
+          .reverse()
+          .flatMap((row) => {
+            const sourceChapterOrder = row.snapshot?.sourceChapter?.order;
+            if (typeof sourceChapterOrder !== "number") return [];
+            return [{
+              holderType: row.holderType,
+              holderRefId: row.holderRefId,
+              fact: row.fact,
+              status: row.status,
+              summary: row.summary,
+              sourceChapterOrder,
+            }];
+          }),
+        characterStateRows: epistemicCharacterStateRows.flatMap((row) => {
+          const sourceChapterOrder = row.snapshot?.sourceChapter?.order;
+          if (typeof sourceChapterOrder !== "number") return [];
+          return [{
+            characterId: row.characterId,
+            knownFactsJson: row.knownFactsJson,
+            misbeliefsJson: row.misbeliefsJson,
+            sourceChapterOrder,
+          }];
+        }),
+        characterForwardAdjustments,
+        publicKnowledge: canonicalState.narrative.publicKnowledge,
+        hiddenKnowledge: canonicalState.narrative.hiddenKnowledge,
+        protectedSecrets: resolvedStateDrivenContext.protectedSecrets,
+      })),
+    ]);
+    if (distantProseEvidence.length > 0) {
+      chapterWriteContext.distantProseEvidence = distantProseEvidence;
+    }
+    if (characterEpistemicBoundaries.length > 0) {
+      chapterWriteContext.characterEpistemicBoundaries = characterEpistemicBoundaries;
+    }
+    const enrichedSharedFields = {
+      ...sharedFields,
+      ...(distantProseEvidence.length > 0 ? { distantProseEvidence } : {}),
+      ...(characterEpistemicBoundaries.length > 0 ? { characterEpistemicBoundaries } : {}),
+    };
+
     // 填充事实账本：读取已发生不可逆事实，注入 completedMilestones
     try {
       const factEntries = await novelFactService.listForChapter({
@@ -648,7 +823,7 @@ export class GenerationContextAssembler {
     }
 
     const partialPackageForReview = {
-      ...sharedFields,
+      ...enrichedSharedFields,
       ragContext: "",
       chapterMission: chapterWriteContext.chapterMission,
       chapterWriteContext,
@@ -718,7 +893,7 @@ export class GenerationContextAssembler {
 
     // Phase 2 缺陷6：用 sharedFields 展开，只补充派生字段，消除两遍手抄
     const contextPackage: GenerationContextPackage = {
-      ...sharedFields,
+      ...enrichedSharedFields,
       ragContext: ragText,
       chapterMission: chapterWriteContext.chapterMission,
       chapterWriteContext,

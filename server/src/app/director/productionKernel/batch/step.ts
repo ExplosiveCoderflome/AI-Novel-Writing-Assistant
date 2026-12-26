@@ -12,6 +12,7 @@ import {readManualChapterRequest} from "../manual/contract";
 import {MissingTaskOutputBudgetError} from "../../../../platform/llm/execution";
 
 export interface KernelBatchRuntime {
+  beforeUnit?(unit: UnitRef): Promise<void>;
   request(unit: UnitRef): UnitRequest;
   ports(unit: UnitRef): UnitPorts;
 }
@@ -31,8 +32,9 @@ export function createKernelProductionStep(input: {db: PrismaClient; legacy: Ste
             order:{gte:context.contract.chapterRange!.from,lte:context.contract.chapterRange!.to}},
             select:{id:true,novelId:true,order:true,content:true},orderBy:{order:"asc"}}),
           readOutcome:(_context,chapter)=>readKernelUnitOutcome(input.db,context.contract,chapter),
-          runChapter:(_context,chapter)=>{
+          runChapter:async (_context,chapter)=>{
             const unit={novelId:chapter.novelId,chapterId:chapter.id,order:chapter.order};
+            await runtime.beforeUnit?.(unit);
             return runUnit(runtime.request(unit),runtime.ports(unit));
           },hashBatch:artifactContentHash})(context);
       } catch (error: unknown) {

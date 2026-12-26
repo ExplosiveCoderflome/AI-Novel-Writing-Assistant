@@ -7,6 +7,7 @@ import MarkdownViewer from "@/components/common/MarkdownViewer";
 import { useAgentReplyPreview } from "./useAgentReplyPreview";
 import type { AgentConversationTurn, AgentTurnInput } from "@ai-novel/shared/types/agentConversation/turn";
 import { AgentThinking } from "./AgentThinking";
+import { AssistantTurnAttachments } from "./AssistantTurnAttachments";
 import "./agentConversation.css";
 
 export interface AgentConversationAdapter<Result> {
@@ -39,11 +40,17 @@ interface Props<Result extends { id: string; status: string }> {
   followUpTopic: (result: Result, number: number) => string;
   onOpenResult?: (resultId: string) => void;
   renderResult?: (result: Result, busy: boolean, round: number) => ReactNode;
+  headerExtra?: ReactNode;
+  composerTop?: ReactNode;
+  composerPaste?: React.ClipboardEventHandler<HTMLTextAreaElement>;
+  buildExtraSendInput?: () => Partial<AgentTurnInput>;
+  onAfterSend?: () => void;
 }
 
 export function AgentConversation<Result extends { id: string; status: string }>({
   adapter, title, context, confirmationHint, welcome, inputLabel, placeholder, followUpPlaceholder, initialAction, followUpAction, versionLabel,
   maxLength, disabled, value, onChange, canContinue, describeResult, draftPreview, followUpTopic, renderResult, onOpenResult,
+  headerExtra, composerTop, composerPaste, buildExtraSendInput, onAfterSend,
 }: Props<Result>) {
   useUiTranslation("agentConversation");
   const client = useQueryClient();
@@ -78,7 +85,7 @@ export function AgentConversation<Result extends { id: string; status: string }>
   }, [turns.length]);
   const refresh = () => client.invalidateQueries({ queryKey: adapter.queryKey, exact: true });
   const send = useMutation({ mutationKey: adapter.queryKey, mutationFn: adapter.send,
-    onSuccess: () => { onChange(""); setOpenedId(null); attempted.current = null; }, onSettled: refresh });
+    onSuccess: () => { onChange(""); setOpenedId(null); attempted.current = null; onAfterSend?.(); }, onSettled: refresh });
   const stop = useMutation({ mutationFn: adapter.interrupt, onSettled: refresh });
   const busy = send.isPending || !!running || stop.isPending;
   const canSend = history.isSuccess && !disabled && !busy && !!value.trim();
@@ -86,9 +93,10 @@ export function AgentConversation<Result extends { id: string; status: string }>
   function submit() {
     if (!canSend) return;
     const requestText = value.trim(), parentResultId = parent?.result.id;
+    const extras = buildExtraSendInput?.() ?? {};
     const previous = attempted.current;
-    const input = previous && previous.requestText === requestText && previous.parentResultId === parentResultId
-      ? previous : { requestId: Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""), requestText, parentResultId };
+    const input = !extras.attachments?.length && previous && previous.requestText === requestText && previous.parentResultId === parentResultId
+      ? { ...previous, ...extras } : { requestId: Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""), requestText, parentResultId, ...extras };
     attempted.current = input;
     send.mutate(input);
   }
@@ -100,6 +108,7 @@ export function AgentConversation<Result extends { id: string; status: string }>
       <div><h3>{title}</h3>{typeof context === "string" ? <p>{context}</p> : context}</div>
       <button type="button" className="agent-refresh" title={uiI18n.t("refresh", {ns: "agentConversation"})} aria-label={uiI18n.t("refresh", {ns: "agentConversation"})} disabled={history.isFetching} onClick={() => void history.refetch()}><RefreshCw size={15} /></button>
     </header>
+    {headerExtra}
     <div className="agent-feed" ref={feedRef} onScroll={event => {
       const feed = event.currentTarget;
       followReply.current = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
@@ -121,7 +130,7 @@ export function AgentConversation<Result extends { id: string; status: string }>
           const expanded = !!result && opened?.result.id === result.id;
           const live = turn.status === "running" && preview?.turnId === turn.id ? preview : null;
           return <li key={turn.id} ref={index === turns.length - 1 ? lastTurn : undefined}>
-            <div className="agent-author"><small><UiText namespace="agentConversation" messageKey="author" values={{value1: (from && (" " + uiI18n.t("followUpRound", {ns: "agentConversation", number: uiTextValue((from.number), "template")})))}} /></small><p>{turn.requestText}</p></div>
+            <div className="agent-author"><small><UiText namespace="agentConversation" messageKey="author" values={{value1: (from && (" " + uiI18n.t("followUpRound", {ns: "agentConversation", number: uiTextValue((from.number), "template")})))}} /></small><AssistantTurnAttachments attachments={turn.attachments} /><p>{turn.requestText}</p></div>
             <div className="agent-reply"><small><Feather size={13} aria-hidden="true" />{title}{!draft && ` · ${versionLabel(turn.contextVersion)}`}</small>
               <AgentThinking steps={live?.thinking ?? turn.thinking} running={turn.status === "running"} />
               {turn.status === "running" ? <>
@@ -154,12 +163,13 @@ export function AgentConversation<Result extends { id: string; status: string }>
       </ol>}
     </div>
     <form className="agent-compose" onSubmit={e => { e.preventDefault(); submit(); }}>
+      {composerTop}
       <div className="agent-input">
         {parent && <div className="agent-reference" id={topicId} title={uiI18n.t("proposalRound", {ns: "agentConversation", number: uiTextValue((parent.number), "template")})}>
           <BookOpen size={14} aria-hidden="true" />{followUpTopic(parent.result, parent.number)}
         </div>}
         <textarea ref={editor} aria-label={inputLabel} aria-describedby={parent ? topicId : undefined} rows={2} value={value} maxLength={maxLength}
-          placeholder={parent ? followUpPlaceholder : turns.length ? uiI18n.t("continuePlaceholder", {ns: "agentConversation"}) : placeholder} disabled={send.isPending} onChange={event => onChange(event.target.value)}
+          placeholder={parent ? followUpPlaceholder : turns.length ? uiI18n.t("continuePlaceholder", {ns: "agentConversation"}) : placeholder} disabled={send.isPending} onChange={event => onChange(event.target.value)} onPaste={composerPaste}
           onKeyDown={event => {
             if (event.key !== "Enter" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey
               || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;

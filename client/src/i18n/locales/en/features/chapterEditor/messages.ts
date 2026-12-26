@@ -259,5 +259,34 @@ export default {
   "proseWriteARevisionRequestOrChooseIssueTags": "Write a revision request or choose issue tags, then press Enter to rewrite",
   "proseRevisionRequestOrWritingIssueFeedback": "Revision request or writing issue feedback",
   "proseSaveAsAnExampleToAvoid": "Save as an example to avoid",
+  "preferenceProposal": {
+    "heading": "Detected a writing preference",
+    "exceptionHint": "Exception note: {{hint}}",
+    "confirmAction": "Confirm & enable",
+    "ignoreAction": "Ignore",
+    "enabledSummary": "Enabled preference “{{title}}” starting with the next chapter.",
+    "revokeAction": "Revoke",
+    "closeNotice": "Dismiss notice",
+    "confirmedToast": "Book preference enabled. It will apply from the next chapter onward.",
+    "confirmError": "Could not enable the preference. Please try again later.",
+    "revokedToast": "Preference revoked. Future chapters will no longer apply it.",
+    "revokeError": "Could not revoke the preference. Please try again later."
+  },
+  "historicalImpact": {
+    "heading": "Chapter {{order}} updated: downstream items may need a check",
+    "safetyNote": "No later chapters were modified. Below are invalidated summaries, evidence-anchored conflicts, and motivation items for your review.",
+    "invalidationLabel": "Summary & search scope to refresh: ",
+    "invalidationRange": "Chapters {{from}}–{{to}} ({{count}} total)",
+    "conflictsHeading": "Factual conflicts with prose evidence ({{count}})",
+    "conflictChapter": "Chapter {{order}} “{{title}}” · “{{term}}”",
+    "conflictOffset": "Chars {{start}}–{{end}}",
+    "conflictQuote": "Quote: “{{quote}}”",
+    "motivationsHeading": "Character motivations to review ({{count}} chapters)",
+    "motivationChapter": "Chapter {{order}} “{{title}}”",
+    "needsReviewBadge": "Needs review",
+    "handoffBookEditAction": "Send to Book Edit Assistant",
+    "handoffBranchingAction": "Explore plot branches",
+    "ignoreAction": "Ignore"
+  },
 
 } as const;

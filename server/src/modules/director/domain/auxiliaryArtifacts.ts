@@ -4,7 +4,7 @@
  * must use that same status set, and any pending/consumed lifecycle belongs in contentRef.
  *
  * Audited writers (server/src, directorNextArtifact create/upsert/update):
- * - chapterContextDeliveryReceipt: chapter_writing_context_receipt
+ * - chapterContextDeliveryReceipt: chapter_writing_context_receipt, chapter_invocation_receipt_log
  * - snapshotRestoreManifest: novel_snapshot_restore_manifest
  * - snapshotPostRestoreFollowUp: novel_snapshot_restore_followup_pending
  * - novelSnapshotChapterManifest / novelSnapshotMetaIndex
@@ -12,10 +12,12 @@
  * - bookSteeringDirectives: steering_directives
  * - batchStageSummary/store: director_batch_stage_summary(_settings)
  * - deferredQueue: book_edit_queue
+ * - finalReview/deliveryReadiness: director_final_approval_receipt
  * - prismaArtifactLedger, prismaCommandRepository, gateResolution, missingPlanning:
  *   genuine director artifacts; statuses stay inside the ledger set
  */
 export const CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE = "chapter_writing_context_receipt";
+export const CHAPTER_INVOCATION_RECEIPT_LOG_TYPE = "chapter_invocation_receipt_log";
 export const NOVEL_SNAPSHOT_RESTORE_MANIFEST_TYPE = "novel_snapshot_restore_manifest";
 export const NOVEL_SNAPSHOT_RESTORE_FOLLOWUP_TYPE = "novel_snapshot_restore_followup_pending";
 export const NOVEL_SNAPSHOT_CHAPTER_MANIFEST_TYPE = "novel_snapshot_chapter_manifest";
@@ -26,9 +28,11 @@ export const STEERING_DIRECTIVES_ARTIFACT_TYPE = "steering_directives";
 export const BATCH_STAGE_SUMMARY_ARTIFACT_TYPE = "director_batch_stage_summary";
 export const BATCH_STAGE_SUMMARY_SETTINGS_TYPE = "director_batch_stage_summary_settings";
 export const BOOK_EDIT_QUEUE_ARTIFACT_TYPE = "book_edit_queue";
+export const FINAL_APPROVAL_RECEIPT_TYPE = "director_final_approval_receipt";
 
 export const AUXILIARY_DIRECTOR_ARTIFACT_TYPES = [
   CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE,
+  CHAPTER_INVOCATION_RECEIPT_LOG_TYPE,
   NOVEL_SNAPSHOT_RESTORE_MANIFEST_TYPE,
   NOVEL_SNAPSHOT_RESTORE_FOLLOWUP_TYPE,
   NOVEL_SNAPSHOT_CHAPTER_MANIFEST_TYPE,
@@ -39,6 +43,7 @@ export const AUXILIARY_DIRECTOR_ARTIFACT_TYPES = [
   BATCH_STAGE_SUMMARY_ARTIFACT_TYPE,
   BATCH_STAGE_SUMMARY_SETTINGS_TYPE,
   BOOK_EDIT_QUEUE_ARTIFACT_TYPE,
+  FINAL_APPROVAL_RECEIPT_TYPE,
 ] as const;
 
 export type AuxiliaryDirectorArtifactType = (typeof AUXILIARY_DIRECTOR_ARTIFACT_TYPES)[number];

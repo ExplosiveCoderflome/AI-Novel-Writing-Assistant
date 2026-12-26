@@ -579,7 +579,9 @@ export class ShortStoryProductionService {
           }
         }).catch((error) => console.error(`[short-story] segment heartbeat failed segmentId=${row.id}`, error));
       }, this.segmentHeartbeatMs);
-      heartbeat.unref();
+      // Keep the heartbeat ref'd for the duration of the model call. An unref'd
+      // interval can miss renewals when the awaited work has no other handles or
+      // the event loop is under load, allowing the lease to expire mid-generation.
       try {
         const writerInput = {
           originalIdea: context.intent.originalIdea,

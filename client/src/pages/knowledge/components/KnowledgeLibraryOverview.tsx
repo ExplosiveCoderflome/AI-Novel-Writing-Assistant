@@ -18,10 +18,11 @@ import {
 import OpenInCreativeHubButton from "@/components/creativeHub/OpenInCreativeHubButton";
 import { Button } from "@/components/ui/button";
 
-type RecommendationAction = "clear_filters" | "open_documents" | "open_ops" | "retry" | "upload";
+type RecommendationAction = "clear_filters" | "open_documents" | "open_ops" | "open_settings" | "retry" | "upload";
 
 interface RecommendationState {
   action: RecommendationAction;
+  actionLabel?: string;
   description: string;
   icon: LucideIcon;
   title: string;
@@ -42,6 +43,7 @@ interface KnowledgeLibraryOverviewProps {
   onClearFilters: () => void;
   onOpenDocuments: () => void;
   onOpenOps: () => void;
+  onOpenSettings?: () => void;
   onRetry: () => void;
   onUpload: () => void;
 }
@@ -101,6 +103,16 @@ function getRecommendation(props: KnowledgeLibraryOverviewProps): Recommendation
       tone: "info",
     };
   }
+  if (props.enabledCount > 0 && props.searchableDocumentCount === 0) {
+    return {
+      action: props.onOpenSettings ? "open_settings" : "open_ops",
+      actionLabel: uiI18n.t("libraryOpenRetrievalSettings", { ns: "interaction" }),
+      description: uiI18n.t("libraryDirectReadyDesc", { ns: "interaction", count: props.enabledCount }),
+      icon: BookOpenCheck,
+      title: uiI18n.t("libraryDirectReadyTitle", { ns: "interaction" }),
+      tone: "info",
+    };
+  }
   if (props.searchableDocumentCount === 0) {
     return {
       action: "open_documents",
@@ -141,6 +153,12 @@ export default function KnowledgeLibraryOverview(props: KnowledgeLibraryOverview
       case "clear_filters":
         return (
           <Button type="button" size="sm" variant="outline" onClick={props.onClearFilters}>{uiI18n.t("clearFilters", {ns: "knowledge"})}</Button>
+        );
+      case "open_settings":
+        return (
+          <Button type="button" size="sm" variant="outline" onClick={props.onOpenSettings ?? props.onOpenOps}>
+            {recommendation.actionLabel ?? uiI18n.t("libraryOpenRetrievalSettings", { ns: "interaction" })}
+          </Button>
         );
       case "open_ops":
         return (

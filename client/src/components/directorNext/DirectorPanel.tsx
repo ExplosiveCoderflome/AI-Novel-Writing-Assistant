@@ -12,6 +12,7 @@ import ChapterBudgetRecovery from "./budget/ChapterBudgetRecovery";
 import UnknownClaimsRecovery from "./UnknownClaimsRecovery";
 import WorkflowProgressBar from "@/components/workflow/WorkflowProgressBar";
 import PanelDisclosure from "./panel/PanelDisclosure";
+import {DirectorExperimentalTelemetryDisclosure} from "./DirectorBatch1Sections";
 
 export type PanelPlanEditorRenderer = (input: Parameters<PlanEditorRenderer>[0], nextRange: DashboardView["nextLaunchRange"]) => ReactNode;
 
@@ -70,6 +71,8 @@ function formatEvent(event: DirectorTimelineEvent): string {
     quality_debt_recorded: uiI18n.t("navigationQualityReminderRecorded", {ns:"directorNext"}),
     stop_signal: uiI18n.t("navigationPauseReasonRecorded", {ns:"directorNext"}),
     token_usage: uiI18n.t("navigationAiCallCompleted", {ns:"directorNext"}),
+    experimental_adaptive_window: uiI18n.t("handoff.timelineAdaptiveWindow", {ns:"directorNext"}),
+    experimental_character_agency_draft: uiI18n.t("handoff.timelineCharacterAgency", {ns:"directorNext"}),
   };
   return label[event.type] ?? uiI18n.t("navigationWritingRecordUpdated", {ns:"directorNext"});
 }
@@ -211,6 +214,9 @@ export default function DirectorPanel({ view, novelId, timeline = [], preview = 
         </PanelDisclosure>
 
         {!preview && <InvocationUsageList runId={view.runId} active={["running","queued"].includes(view.mode)}/>}
+        {view.experimentalTelemetry ? (
+          <DirectorExperimentalTelemetryDisclosure telemetry={view.experimentalTelemetry} />
+        ) : null}
         <PanelDisclosure icon={ListChecks} title={uiI18n.t("viewRunDiagnostics", {ns: "directorNext"})}>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs text-muted-foreground">
             <dt>{uiI18n.t("creationMethod", {ns: "directorNext"})}</dt><dd className="text-foreground">{directorDriverLabel(view.driver)}</dd>

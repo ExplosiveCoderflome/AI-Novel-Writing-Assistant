@@ -17,12 +17,23 @@ import { z } from "zod";
 import { prisma } from "../../../db/prisma";
 import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
 import { AppError } from "../../../middleware/errorHandler";
-import { AgentConversationStore, agentReplyLive, recentAgentDiscussion } from "../../../modules/agentConversation";
+import { AgentConversationStore, agentReplyLive } from "../../../modules/agentConversation";
+import {
+  AssistantSessionStore,
+  formatVisionRejectionError,
+  normalizeAssistantContextConfig,
+  prepareConversationHistoryWindow,
+  resolveAssistantVisionCapability,
+  resolveTurnImageDelivery,
+  toTurnAttachmentSummaries,
+  validateTurnAttachments,
+} from "../../../modules/assistantSessions";
 import { artifactContentHash } from "../../../modules/director";
 import { streamStructuredPrompt } from "../../../prompting/core/promptRunner";
-import { bookOpeningAgentPrompt } from "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt";
+import { selectBookOpeningAgentPrompt } from "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
 import { novelReferenceService } from "../../../services/novel/NovelReferenceService";
+import { buildBookOpeningHistory } from "./history";
 import {
   buildOpeningTurnPayload,
   createEmptyOpeningBrief,
@@ -80,11 +91,15 @@ export class BookOpeningAgentService {
   }
 
   async listSessions(): Promise<BookOpeningSessionSummary[]> {
-    const rows = await this.db.agentConversationTurn.findMany({
-      where: { scopeKey: { startsWith: SCOPE_PREFIX } },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 120,
-    });
+    const sessionStore = new AssistantSessionStore(this.db);
+    const [rows, metaMap] = await Promise.all([
+      this.db.agentConversationTurn.findMany({
+        where: { scopeKey: { startsWith: SCOPE_PREFIX } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 240,
+      }),
+      sessionStore.listSessionMetaByPrefix(SCOPE_PREFIX),
+    ]);
 
     const grouped = new Map<string, {
       sessionId: string;
@@ -117,16 +132,19 @@ export class BookOpeningAgentService {
     }
 
     return Array.from(grouped.values())
-      .slice(0, 15)
+      .slice(0, 30)
       .map(item => {
-        const title = item.latestPayload?.launchedTitle
+        const meta = metaMap.get(bookOpeningScopeKey(item.sessionId));
+        const customTitle = meta?.title ?? null;
+        const fallbackTitle = item.latestPayload?.launchedTitle
           || item.latestPayload?.brief.workingTitle
           || item.firstRequestText.slice(0, 28);
         const previewText = item.latestPayload?.brief.logline
           || item.latestRow.requestText.slice(0, 80);
         return {
           sessionId: item.sessionId,
-          title,
+          title: customTitle || fallbackTitle,
+          customTitle,
           previewText,
           turnCount: item.turnCount,
           readyToLaunch: Boolean(item.latestPayload?.readyToLaunch),
@@ -139,10 +157,13 @@ export class BookOpeningAgentService {
 
   async getSession(sessionId: string): Promise<BookOpeningSessionState> {
     const scopeKey = bookOpeningScopeKey(sessionId);
-    const [rows, trialState] = await Promise.all([
+    const sessionStore = new AssistantSessionStore(this.db);
+    const [rows, trialState, meta] = await Promise.all([
       this.store.history(scopeKey),
       listOpeningTrialScenes(this.db, sessionId),
+      sessionStore.readSessionMeta(scopeKey),
     ]);
+    const attachmentMap = await sessionStore.readTurnAttachmentsMap(rows.map(row => row.id));
     const turns: BookOpeningTurn[] = rows.map(row => ({
       id: row.id,
       requestText: row.requestText,
@@ -150,6 +171,7 @@ export class BookOpeningAgentService {
       status: z.enum(["running", "completed", "failed", "interrupted"]).parse(row.status),
       createdAt: row.createdAt.toISOString(),
       payload: parseOpeningTurnPayload(row.resultPayloadJson),
+      ...(attachmentMap.has(row.id) ? { attachments: attachmentMap.get(row.id) } : {}),
     }));
 
     let latestPayload: BookOpeningTurnPayload | null = null;
@@ -167,6 +189,9 @@ export class BookOpeningAgentService {
 
     return {
       sessionId,
+      customTitle: meta?.title ?? null,
+      contextConfig: normalizeAssistantContextConfig("book_opening", meta?.contextConfig),
+      compressedSummary: meta?.compressedSummary ?? null,
       turns,
       brief: latestPayload?.brief ?? null,
       quickReplies: launchedNovelId ? [] : (latestPayload?.quickReplies ?? []),
@@ -181,6 +206,7 @@ export class BookOpeningAgentService {
 
   async sendMessage(sessionId: string, input: SendBookOpeningMessageInput): Promise<{ turnId: string }> {
     const scopeKey = bookOpeningScopeKey(sessionId);
+    const sessionStore = new AssistantSessionStore(this.db);
     const selection = await getLLMSelectionSettings();
     const provider = (input.provider ?? selection?.provider) as LLMProvider | undefined;
     const model = input.model ?? selection?.model;
@@ -188,7 +214,27 @@ export class BookOpeningAgentService {
       throw new AppError("请先在模型设置中选择可用模型，再开始对话开书。", 400, { uiMessage: { key: "serviceErrors:chooseAnAvailableModelInSettingsBeforeStartingABook" } });
     }
 
+    const { documents, images } = validateTurnAttachments(input.attachments);
+    const imageDelivery = images.length > 0
+      ? resolveTurnImageDelivery({
+        images,
+        vision: await resolveAssistantVisionCapability({
+          assistantKind: "book_opening",
+          provider,
+          model,
+          db: this.db,
+        }),
+        imageFallbackMode: input.imageFallbackMode,
+      })
+      : { promptImages: [], degradedNote: null, visionDegraded: false };
+
     const existingRows = await this.store.history(scopeKey);
+    const existingMeta = await sessionStore.readSessionMeta(scopeKey);
+    const contextConfig = input.contextConfig
+      ? (await sessionStore.patchSessionMeta("book_opening", scopeKey, { contextConfig: input.contextConfig })).contextConfig!
+      : normalizeAssistantContextConfig("book_opening", existingMeta?.contextConfig);
+    const includedSections = new Set(contextConfig.includedSections ?? ["catalog", "current_brief", "reference_book"]);
+
     let previousBrief: BookOpeningBrief | null = null;
     for (let i = existingRows.length - 1; i >= 0; i -= 1) {
       const payload = parseOpeningTurnPayload(existingRows[i].resultPayloadJson);
@@ -206,7 +252,7 @@ export class BookOpeningAgentService {
       input,
     );
     let referenceContextText = "";
-    if (referenceBinding) {
+    if (referenceBinding && includedSections.has("reference_book")) {
       const refText = await novelReferenceService.buildFramingReferenceFromAnalysisId(referenceBinding.analysisId, "adaptation");
       const resolvedClosenessMode = referenceBinding.closenessMode;
       const closenessLine = writingLanguage === "en"
@@ -230,13 +276,15 @@ export class BookOpeningAgentService {
       previousBrief?.workingTitle ?? "",
       referenceBinding?.analysisId ?? "",
       referenceBinding?.closenessMode ?? "",
+      documents.map(doc => doc.id),
+      images.map(img => img.id),
     ]);
 
     const progressLabel = writingLanguage === "en"
       ? "Shaping your story concept and updating the Book Opening Brief…"
       : "正在构思你的开书方向，并同步整理右侧开书方案…";
 
-    return this.store.startReply(
+    const result = await this.store.startReply(
       {
         scopeKey,
         requestId: input.requestId,
@@ -244,27 +292,46 @@ export class BookOpeningAgentService {
         contextVersion,
       },
       async () => {
-        const [catalog, historyRows] = await Promise.all([
-          loadOpeningCatalog(this.db),
-          this.store.history(scopeKey),
-        ]);
-        const history = recentAgentDiscussion(historyRows).map(item => ({
-          requestText: item.author,
-          replyText: item.assistant ?? null,
-        }));
-        const catalogText = renderOpeningCatalogText(catalog, writingLanguage);
-        const currentBriefText = renderCurrentBriefText(previousBrief ? referenceBrief : null, writingLanguage);
+        const catalog = await loadOpeningCatalog(this.db);
+        const windowed = await prepareConversationHistoryWindow({
+          db: this.db,
+          assistantKind: "book_opening",
+          scopeKey,
+          rows: existingRows,
+          contextConfig,
+          existingSummary: existingMeta?.compressedSummary ?? null,
+          provider,
+          model,
+          writingLanguage,
+        });
+        const history = buildBookOpeningHistory(windowed.recentRows);
+        const catalogText = includedSections.has("catalog")
+          ? renderOpeningCatalogText(catalog, writingLanguage)
+          : (writingLanguage === "en"
+            ? "(Catalog omitted by author context setting; leave genreId/primaryStoryModeId null if unsure.)"
+            : "（作者在上下文范围中已取消勾选参考题材库；不确定时请将 ID 留空，仅填自然语言名称。）");
+        const currentBriefText = includedSections.has("current_brief")
+          ? renderCurrentBriefText(previousBrief ? referenceBrief : null, writingLanguage)
+          : (writingLanguage === "en"
+            ? "(Current brief context omitted by author setting for a fresh pass.)"
+            : "（作者已取消勾选当前方案草稿上下文，请按本轮要求构思。）");
+        const effectiveRequestText = imageDelivery.degradedNote
+          ? `${input.requestText}\n\n[Note: ${imageDelivery.degradedNote}]`
+          : input.requestText;
 
         await agentReplyLive.during(input.requestId, progressLabel, true, itemKey =>
           runWithLlmUsageTracking({ stage: "book_opening_agent" }, async () => {
             const streamed = await streamStructuredPrompt({
-              asset: bookOpeningAgentPrompt,
+              asset: selectBookOpeningAgentPrompt(),
               promptInput: {
                 catalogText,
                 currentBriefText,
                 referenceContextText: referenceContextText || undefined,
+                conversationSummary: windowed.summaryText || undefined,
+                documentAttachments: documents.length > 0 ? documents : undefined,
+                imageAttachments: imageDelivery.promptImages.length > 0 ? imageDelivery.promptImages : undefined,
                 history,
-                requestText: input.requestText,
+                requestText: effectiveRequestText,
               },
               options: {
                 writingLanguage,
@@ -318,9 +385,19 @@ export class BookOpeningAgentService {
           requestId: input.requestId,
           error,
         });
+        const visionError = formatVisionRejectionError(error, writingLanguage);
+        if (visionError) return visionError;
         return formatBookOpeningTurnFailure(error, writingLanguage);
       },
     );
+
+    if (input.attachments?.length) {
+      await sessionStore.saveTurnAttachments(
+        result.turnId,
+        toTurnAttachmentSummaries(input.attachments, imageDelivery.visionDegraded),
+      );
+    }
+    return result;
   }
 
   async turnStatus(sessionId: string, turnId: string): Promise<"running" | "completed" | "failed" | "interrupted"> {

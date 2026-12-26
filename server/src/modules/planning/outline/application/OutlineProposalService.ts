@@ -140,7 +140,11 @@ export class OutlineProposalService {
     }
   }
   listPending(projectId: string) { return this.repository.listPendingProposals(projectId); }
-  get(projectId: string, proposalId: string) { return this.repository.findProposal(projectId, proposalId); }
+  get(projectId: string, proposalId: string) {
+    return typeof this.repository.findProposalWithSession === "function"
+      ? this.repository.findProposalWithSession(projectId, proposalId)
+      : this.repository.findProposal(projectId, proposalId);
+  }
   async reject(projectId: string, proposalId: string) {
     const proposal = await this.repository.findProposal(projectId, proposalId);
     if (proposal?.kind === "text_feedback") throw new AppError("请从章节反馈逐项拒绝建议。", 409, { uiMessage: { key: "serviceErrors:rejectSuggestionsIndividuallyFromChapterFeedback" } });

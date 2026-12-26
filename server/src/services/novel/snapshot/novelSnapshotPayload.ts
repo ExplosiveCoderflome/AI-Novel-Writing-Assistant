@@ -14,6 +14,7 @@ export interface StoredNovelSnapshotChapter {
   content?: string | null;
   contentHash?: string | null;
   authorProvenance?: string | null;
+  humanEditedAt?: string | null;
 }
 
 export interface StoredNovelSnapshotPayload {
@@ -139,16 +140,24 @@ export async function buildEnrichedSnapshotData(params: {
       : Promise.resolve(null),
     prisma.chapter.findMany({
       where: { novelId },
-      select: { id: true, authorProvenance: true },
+      select: { id: true, authorProvenance: true, humanEditedAt: true },
     }),
   ]);
 
-  const provenanceById = new Map(chapterMetaRows.map((row) => [row.id, row.authorProvenance]));
-  const enrichedChapters = (basePayload.chapters ?? []).map((chapter) => ({
-    ...chapter,
-    contentHash: chapter.content ? buildChapterArtifactContentHash(chapter.content) : null,
-    authorProvenance: provenanceById.get(chapter.id) ?? chapter.authorProvenance ?? null,
-  }));
+  const chapterMetaById = new Map(chapterMetaRows.map((row) => [row.id, row]));
+  const enrichedChapters = (basePayload.chapters ?? []).map((chapter) => {
+    const liveMeta = chapterMetaById.get(chapter.id);
+    return {
+      ...chapter,
+      contentHash: chapter.content ? buildChapterArtifactContentHash(chapter.content) : null,
+      authorProvenance: chapter.authorProvenance !== undefined
+        ? chapter.authorProvenance
+        : (liveMeta?.authorProvenance ?? null),
+      humanEditedAt: chapter.humanEditedAt !== undefined
+        ? chapter.humanEditedAt
+        : (liveMeta?.humanEditedAt ? liveMeta.humanEditedAt.toISOString() : null),
+    };
+  });
 
   const resolvedVersionId = activeVolumeVersionId ?? activeVersionRow?.id ?? null;
   const resolvedVersionNumber = activeVersionRow && (!resolvedVersionId || activeVersionRow.id === resolvedVersionId)

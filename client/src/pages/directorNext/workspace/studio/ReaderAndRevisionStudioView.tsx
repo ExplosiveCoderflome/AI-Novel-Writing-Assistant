@@ -1,0 +1,231 @@
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { getNovelConfirmedUnderstanding } from "@/api/novel";
+import { useTranslation } from "@/i18n";
+import { readableChapter, type WorkspaceBook } from "../model";
+import { ReaderCurveSection } from "./ReaderCurveSection";
+import { SecondDraftSection } from "./SecondDraftSection";
+import { AuthorPreferenceSection } from "./AuthorPreferenceSection";
+import { StoryBranchingSection } from "./StoryBranchingSection";
+import { ManuscriptReviewPanel } from "./ManuscriptReviewPanel";
+import { BookLearningSection } from "./BookLearningSection";
+
+type StudioTab = "reader" | "second_draft" | "focused_review" | "learning" | "preferences" | "branching";
+
+interface ReaderAndRevisionStudioViewProps {
+  book: WorkspaceBook;
+  preview?: boolean;
+  onHandoffToBookEdit?: (prompt: string) => void;
+  onChapterContentUpdated?: () => Promise<void> | void;
+  initialStudioRequest?: {
+    tab: StudioTab;
+    branchingPrefill?: {
+      forkAfterChapterOrder: number;
+      authorQuestion: string;
+      nonce: number;
+    };
+    nonce: number;
+  } | null;
+  onConsumeStudioRequest?: (nonce: number) => void;
+}
+
+export function ReaderAndRevisionStudioView({
+  book,
+  preview = false,
+  onHandoffToBookEdit,
+  onChapterContentUpdated,
+  initialStudioRequest = null,
+  onConsumeStudioRequest,
+}: ReaderAndRevisionStudioViewProps) {
+  const { t } = useTranslation("directorNext");
+  const [activeTab, setActiveTab] = useState<StudioTab>(() => initialStudioRequest?.tab ?? "reader");
+  const [visitedTabs, setVisitedTabs] = useState<Set<StudioTab>>(() => new Set([initialStudioRequest?.tab ?? "reader"]));
+  const [branchingPrefill, setBranchingPrefill] = useState<{
+    forkAfterChapterOrder: number;
+    authorQuestion: string;
+    nonce: number;
+  } | null>(() => initialStudioRequest?.branchingPrefill ?? null);
+
+  useEffect(() => {
+    if (!initialStudioRequest) return;
+    setActiveTab(initialStudioRequest.tab);
+    setVisitedTabs((prev) => {
+      if (prev.has(initialStudioRequest.tab)) return prev;
+      const next = new Set(prev);
+      next.add(initialStudioRequest.tab);
+      return next;
+    });
+    setBranchingPrefill(initialStudioRequest.branchingPrefill ?? null);
+    onConsumeStudioRequest?.(initialStudioRequest.nonce);
+  }, [initialStudioRequest?.nonce]);
+
+  const selectTab = (tab: StudioTab) => {
+    setActiveTab(tab);
+    setVisitedTabs((prev) => {
+      if (prev.has(tab)) return prev;
+      const next = new Set(prev);
+      next.add(tab);
+      return next;
+    });
+  };
+
+  const maxReadableChapterOrder = useMemo(() => {
+    let maxOrder = 0;
+    for (const ch of book.chapters) {
+      if (readableChapter(ch) && ch.order > maxOrder) {
+        maxOrder = ch.order;
+      }
+    }
+    return maxOrder;
+  }, [book.chapters]);
+
+  const understandingQuery = useQuery({
+    queryKey: ["novel-v1-understanding", book.novel.id],
+    queryFn: async () => {
+      const response = await getNovelConfirmedUnderstanding(book.novel.id);
+      return response.data ?? null;
+    },
+    enabled: Boolean(book.novel.id) && !preview,
+  });
+
+  const understanding = understandingQuery.data;
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6">
+      <header className="space-y-1.5 border-b border-border/60 pb-4">
+        <h2 className="text-xl font-semibold tracking-tight text-foreground">
+          {t("readerStudio.title")}
+        </h2>
+        <p className="text-sm leading-6 text-muted-foreground">
+          {t("readerStudio.subtitle")}
+        </p>
+        {preview ? (
+          <p className="pt-1 text-xs text-amber-700 dark:text-amber-300">
+            {t("readerStudio.previewDisabled")}
+          </p>
+        ) : null}
+      </header>
+
+      {understanding ? (
+        <section aria-label={t("readerStudio.understandingHeading")} className="space-y-2 rounded-lg bg-muted/35 p-4 text-xs leading-5">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {t("readerStudio.understandingHeading")}
+          </h3>
+          {understanding.whatAuthorWantsToExpress || understanding.desiredReaderExperience || understanding.absoluteForbiddenRedLines.length > 0 ? (
+            <div className="space-y-1.5 text-foreground/90">
+              {understanding.whatAuthorWantsToExpress ? (
+                <p>
+                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingExpress")}：</span>
+                  {understanding.whatAuthorWantsToExpress}
+                </p>
+              ) : null}
+              {understanding.desiredReaderExperience ? (
+                <p>
+                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingExperience")}：</span>
+                  {understanding.desiredReaderExperience}
+                </p>
+              ) : null}
+              {understanding.absoluteForbiddenRedLines.length > 0 ? (
+                <p>
+                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingRedLines")}：</span>
+                  {understanding.absoluteForbiddenRedLines.join("；")}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-muted-foreground">{t("readerStudio.understandingEmpty")}</p>
+          )}
+        </section>
+      ) : null}
+
+      <div role="tablist" aria-label={t("readerStudio.title")} className="flex flex-wrap gap-2 border-b border-border/60 pb-2">
+        {(
+          [
+            { key: "reader", label: t("readerStudio.tabs.reader") },
+            { key: "second_draft", label: t("readerStudio.tabs.secondDraft") },
+            { key: "focused_review", label: t("readerStudio.tabs.focusedReview") },
+            { key: "learning", label: t("readerStudio.tabs.learning") },
+            { key: "preferences", label: t("readerStudio.tabs.preferences") },
+            { key: "branching", label: t("readerStudio.tabs.branching") },
+          ] as const
+        ).map((tab) => {
+          const selected = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => selectTab(tab.key)}
+              className={`rounded-md px-3.5 py-2 text-sm font-medium transition-colors ${
+                selected
+                  ? "bg-primary/10 text-primary"
+                  : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div>
+        {visitedTabs.has("reader") ? (
+          <div role="tabpanel" hidden={activeTab !== "reader"} className={activeTab === "reader" ? undefined : "hidden"}>
+            <ReaderCurveSection
+              novelId={book.novel.id}
+              maxReadableChapterOrder={maxReadableChapterOrder}
+              preview={preview}
+              onHandoffToBookEdit={onHandoffToBookEdit}
+            />
+          </div>
+        ) : null}
+        {visitedTabs.has("second_draft") ? (
+          <div role="tabpanel" hidden={activeTab !== "second_draft"} className={activeTab === "second_draft" ? undefined : "hidden"}>
+            <SecondDraftSection
+              novelId={book.novel.id}
+              chapters={book.chapters}
+              maxReadableChapterOrder={maxReadableChapterOrder}
+              preview={preview}
+              onApplied={onChapterContentUpdated}
+            />
+          </div>
+        ) : null}
+        {visitedTabs.has("focused_review") ? (
+          <div role="tabpanel" hidden={activeTab !== "focused_review"} className={activeTab === "focused_review" ? undefined : "hidden"}>
+            <ManuscriptReviewPanel
+              novelId={book.novel.id}
+              sourcePage="studio"
+              preview={preview}
+              onHandoffToBookEdit={onHandoffToBookEdit}
+            />
+          </div>
+        ) : null}
+        {visitedTabs.has("learning") ? (
+          <div role="tabpanel" hidden={activeTab !== "learning"} className={activeTab === "learning" ? undefined : "hidden"}>
+            <BookLearningSection
+              novelId={book.novel.id}
+              maxReadableChapterOrder={maxReadableChapterOrder}
+              preview={preview}
+            />
+          </div>
+        ) : null}
+        {visitedTabs.has("branching") ? (
+          <div role="tabpanel" hidden={activeTab !== "branching"} className={activeTab === "branching" ? undefined : "hidden"}>
+            <StoryBranchingSection
+              novelId={book.novel.id}
+              chapters={book.chapters}
+              preview={preview}
+              initialPrefill={branchingPrefill}
+            />
+          </div>
+        ) : null}
+        {visitedTabs.has("preferences") ? (
+          <div role="tabpanel" hidden={activeTab !== "preferences"} className={activeTab === "preferences" ? undefined : "hidden"}>
+            <AuthorPreferenceSection novelId={book.novel.id} preview={preview} />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -1,4 +1,5 @@
 import { formatCommercialTagsInput, normalizeCommercialTags } from "@ai-novel/shared/types/novelFraming";
+import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/novelResourceRecommendation";
 import type { NovelBasicFormState } from "./form.ts";
 
 export function buildNovelCreatePayload(basicForm: NovelBasicFormState) {
@@ -128,14 +129,39 @@ export function buildNovelUpdatePayload(basicForm: NovelBasicFormState) {
 
 export { formatCommercialTagsInput };
 
+export function matchesAppliedResourceRecommendation(
+  basicForm: Pick<NovelBasicFormState, "genreId" | "primaryStoryModeId" | "secondaryStoryModeId" | "powerSystemPreference">,
+  recommendation: NovelCreateResourceRecommendation | null | undefined,
+): boolean {
+  if (!recommendation) return false;
+  if (
+    basicForm.genreId !== recommendation.genre.id
+    || basicForm.primaryStoryModeId !== recommendation.primaryStoryMode.id
+    || basicForm.secondaryStoryModeId !== (recommendation.secondaryStoryMode?.id ?? "")
+  ) {
+    return false;
+  }
+  if (recommendation.powerSystem?.mode) {
+    return basicForm.powerSystemPreference === recommendation.powerSystem.mode;
+  }
+  return true;
+}
+
 /** Build the manual creation request while keeping model selection out of the saved form. */
 export function buildManualNovelCreatePayload(
   basicForm: NovelBasicFormState,
   manualWorkflowTaskId: string,
   selection: { provider?: string; model?: string; temperature?: number },
+  resourceRecommendation?: NovelCreateResourceRecommendation | null,
 ) {
+  const basePayload = buildNovelCreatePayload(basicForm);
+  const effectivePowerSystemPreference = basicForm.powerSystemPreference !== "ai_recommend"
+    ? basicForm.powerSystemPreference
+    : (resourceRecommendation?.powerSystem?.mode ?? basePayload.powerSystemPreference);
   return {
-    ...buildNovelCreatePayload(basicForm),
+    ...basePayload,
+    powerSystemPreference: effectivePowerSystemPreference,
+    ...(resourceRecommendation ? { resourceRecommendation } : {}),
     manualWorkflowTaskId,
     provider: selection.provider?.trim() || undefined,
     model: selection.model?.trim() || undefined,

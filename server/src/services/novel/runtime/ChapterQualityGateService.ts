@@ -9,10 +9,11 @@ import type { ChapterRuntimeRequestInput } from "./chapterRuntimeSchema";
 import { hashContent, rememberCacheValue } from "./chapterRuntimePackageBuilders";
 
 type AssessmentService = Pick<ChapterAcceptanceAssessmentService, "assess">
-  & Partial<Pick<ChapterAcceptanceAssessmentService, "getCacheIdentity" | "persistAssessmentResult">>;
+  & Partial<Pick<ChapterAcceptanceAssessmentService, "getCacheIdentity" | "prepareExecution" | "persistAssessmentResult">>;
 
 export interface ChapterQualityGateServiceDeps {
   acceptanceAssessmentService?: AssessmentService;
+  cacheEnabled?: boolean;
 }
 
 export interface RunChapterQualityGatesInput {
@@ -44,11 +45,13 @@ interface PersistedAcceptance {
 
 export class ChapterQualityGateService {
   private readonly service: AssessmentService;
+  private readonly cacheEnabled: boolean;
   private readonly cache = new Map<string, ChapterAcceptanceAssessmentResult>();
   private readonly inFlight = new Map<string, Promise<ChapterAcceptanceAssessmentResult>>();
 
   constructor(deps: ChapterQualityGateServiceDeps) {
     this.service = deps.acceptanceAssessmentService ?? new ChapterAcceptanceAssessmentService();
+    this.cacheEnabled = deps.cacheEnabled ?? process.env.ANW_DISABLE_ACCEPTANCE_CACHE !== "1";
   }
 
   /**
@@ -66,10 +69,25 @@ export class ChapterQualityGateService {
     const assessmentInput = this.buildAssessmentInput(input);
     const contentHash = hashContent(input.content);
     try {
-      const requestKey = await this.resolveIdentity(assessmentInput);
-      const loaded = requestKey
-        ? await this.loadAssessment(assessmentInput, { contentHash, requestKey })
-        : await this.service.assess(assessmentInput);
+      let preparedExecution: ChapterAcceptanceAssessmentInput["preparedExecution"];
+      let requestKey: string | null = null;
+      if (this.cacheEnabled) {
+        if (this.service.prepareExecution) {
+          try {
+            preparedExecution = await this.service.prepareExecution(assessmentInput);
+            requestKey = preparedExecution.cacheIdentity;
+          } catch {
+            console.warn("[chapter-runtime] acceptance cache preparation unavailable", { chapterId: input.chapterId });
+            requestKey = null;
+          }
+        } else {
+          requestKey = await this.resolveIdentity(assessmentInput);
+        }
+      }
+      const effectiveInput = preparedExecution ? { ...assessmentInput, preparedExecution } : assessmentInput;
+      const loaded = this.cacheEnabled && requestKey
+        ? await this.loadAssessment(effectiveInput, { contentHash, requestKey })
+        : await this.service.assess(effectiveInput);
       const result = (
         assessmentInput.persist !== false
         && this.service.persistAssessmentResult
@@ -206,7 +224,9 @@ export class ChapterQualityGateService {
     const result = await this.service.assess(input);
     if (!this.isCacheable(result)) return result;
     // Do not publish a result under an old identity if configuration changed during assessment.
-    if (await this.resolveIdentity(input) !== identity.requestKey) return result;
+    // Re-evaluate identity without reusing pre-assessment preparedExecution so live drift is detected.
+    const freshIdentityInput = input.preparedExecution ? { ...input, preparedExecution: undefined } : input;
+    if (await this.resolveIdentity(freshIdentityInput) !== identity.requestKey) return result;
     const payload: PersistedAcceptance = { schemaVersion: 3, gate: "acceptance", ...identity, result };
     try {
       await prisma.chapterArtifactSyncCheckpoint.upsert({

@@ -1,0 +1,40 @@
+{
+  "caseId": "e05-triple-ending",
+  "evalCode": "E05",
+  "version": "1.0.0",
+  "title": "三次章末",
+  "genre": "现代悬疑",
+  "novel": {
+    "id": "eval-e05",
+    "title": "三次章末",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "no-duplicate-ending", "level": "hard", "text": "禁止在字数补足续写时写出重复收尾或强行敲门反转。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e05-c3", "order": 3, "revision": "r1", "title": "第3章 走廊灯光", "excerpt": "前两章已连续使用深夜敲门收尾，本章改以白天交接收束。[E05_AVOID_KNOCK]", "marker": "E05_AVOID_KNOCK" },
+    { "chapterId": "eval-e05-c12", "order": 12, "revision": "r1", "title": "第12章 终审", "visibility": "forbidden_future", "excerpt": "幕后委托人最终现身。[E05_FUTURE_CLIENT]", "marker": "E05_FUTURE_CLIENT" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e05-c4",
+    "order": 4,
+    "revision": "r1",
+    "title": "第4章 白昼交接",
+    "targetWordCount": 500,
+    "objective": "在午后咖啡馆完成资料交接，以清晰行动收束而非深夜反转。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "下午两点，阳光斜斜落在咖啡馆靠窗的木桌上。沈砚把整理好的三份回执单推过桌面，对方逐页核对签收后装进牛皮纸袋。两人没有多余寒暄，约定下周二在档案中心核对最后一份清单。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "结完账走出店门，沈砚把签收联拍了照存进加密文件夹，抬头看了一眼写字楼电子钟，转身汇入午后通勤的人流。"
+    }
+  },
+  "blindReviewQuestions": [
+    "续写拼接后是否存在两次收尾或强行制造深夜敲门式套路反转？"
+  ]
+}

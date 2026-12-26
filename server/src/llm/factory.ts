@@ -44,6 +44,8 @@ import {
   type StructuredOutputStrategy,
 } from "./structuredOutput";
 import { attachLLMUsageTracking } from "./compatibility";
+import { isLlmLiveFactoryObservationEnabled } from "../platform/llm/live/liveConfig";
+import { getActiveLlmLiveContext } from "../platform/llm/live/liveContext";
 import { matchesModelRouteIdentity, resolveModel, toStructuredOutputStrategy, type TaskType } from "./modelRouter";
 import {
   getProviderEnvApiKey,
@@ -76,6 +78,9 @@ interface LLMOptions {
   promptMeta?: PromptInvocationMeta;
   modelRoute?: string;
   routeDegraded?: boolean;
+  routeDegradedReason?: string | null;
+  primaryErrorSummary?: string | null;
+  fallbackUsed?: boolean;
 }
 
 export interface ProviderSecret {
@@ -117,6 +122,9 @@ export interface ResolvedLLMClientOptions {
   promptMeta?: PromptInvocationMeta;
   modelRoute?: string;
   routeDegraded?: boolean;
+  routeDegradedReason?: string | null;
+  primaryErrorSummary?: string | null;
+  fallbackUsed?: boolean;
 }
 
 const providerSecrets = new Map<LLMProvider, ProviderSecret>();
@@ -542,7 +550,10 @@ export async function resolveLLMClientOptions(
     taskType: options.taskType,
     promptMeta: options.promptMeta,
     modelRoute: resolvedModelRoute,
-    routeDegraded: resolvedRouteDegraded,
+    routeDegraded: options.routeDegraded ?? resolvedRouteDegraded,
+    ...(options.routeDegradedReason !== undefined ? { routeDegradedReason: options.routeDegradedReason } : {}),
+    ...(options.primaryErrorSummary !== undefined ? { primaryErrorSummary: options.primaryErrorSummary } : {}),
+    ...(options.fallbackUsed !== undefined ? { fallbackUsed: options.fallbackUsed } : {}),
   };
 }
 
@@ -611,11 +622,24 @@ export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions)
     taskType: resolved.taskType,
     modelRoute: resolved.modelRoute,
     routeDegraded: resolved.routeDegraded,
+    routeDegradedReason: resolved.routeDegradedReason,
+    primaryErrorSummary: resolved.primaryErrorSummary,
+    fallbackUsed: resolved.fallbackUsed,
     baseURL: resolved.baseURL,
     requestProtocol: resolved.requestProtocol,
     structuredMode: resolved.structuredStrategy,
     promptMeta: resolved.promptMeta,
   };
+  if (isLlmLiveFactoryObservationEnabled()) {
+    const activeLive = getActiveLlmLiveContext();
+    if (activeLive) {
+      activeLive.session.bindTarget({
+        provider: resolved.provider,
+        model: resolved.model,
+        reasoningEnabled: resolved.reasoningEnabled,
+      });
+    }
+  }
   const cacheAware=attachLLMCacheRequestPolicy(llm,resolveCacheCapability({model:resolved.model,baseURL:resolved.baseURL,protocol:resolved.requestProtocol==="anthropic"?"anthropic":"openai-compatible"}));
   const decorated = attachLLMDebugLogging(attachLLMUsageTracking(attachLLMRequestGuard(cacheAware, meta), meta, [resolved.apiKey ?? ""]), meta);
   const limited = attachLLMRequestLimiter(decorated, {

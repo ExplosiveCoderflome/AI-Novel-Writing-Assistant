@@ -1,6 +1,6 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createUiFeedback, presentUiFeedback, type UiFeedback } from "@/i18n";
 import { useMutation } from "@tanstack/react-query";
 import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/novelResourceRecommendation";
@@ -8,11 +8,16 @@ import { recommendNovelCreateResources } from "@/api/novel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useLLMStore } from "@/store/llmStore";
-import type { NovelBasicFormState } from "../../../novelBasicInfo.shared";
+import {
+  matchesAppliedResourceRecommendation,
+  type NovelBasicFormState,
+} from "../../../novelBasicInfo.shared";
 
 interface NovelCreateResourceRecommendationCardProps {
   basicForm: NovelBasicFormState;
   onApplySuggestion: (patch: Partial<NovelBasicFormState>) => void;
+  onApplyRecommendation?: (recommendation: NovelCreateResourceRecommendation) => void;
+  initialRecommendation?: NovelCreateResourceRecommendation | null;
   contextHint?: string;
 }
 
@@ -34,6 +39,7 @@ function buildRecommendationSignature(basicForm: NovelBasicFormState, contextHin
     pacePreference: basicForm.pacePreference,
     emotionIntensity: basicForm.emotionIntensity,
     aiFreedom: basicForm.aiFreedom,
+    powerSystemPreference: basicForm.powerSystemPreference,
     genreId: basicForm.genreId,
     primaryStoryModeId: basicForm.primaryStoryModeId,
     secondaryStoryModeId: basicForm.secondaryStoryModeId,
@@ -58,28 +64,36 @@ function matchesRecommendation(
   basicForm: NovelBasicFormState,
   recommendation: NovelCreateResourceRecommendation | null,
 ): boolean {
-  if (!recommendation) {
-    return false;
-  }
-  return (
-    basicForm.genreId === recommendation.genre.id
-    && basicForm.primaryStoryModeId === recommendation.primaryStoryMode.id
-    && basicForm.secondaryStoryModeId === (recommendation.secondaryStoryMode?.id ?? "")
-  );
+  return matchesAppliedResourceRecommendation(basicForm, recommendation);
 }
 
 export default function NovelCreateResourceRecommendationCard(
   props: NovelCreateResourceRecommendationCardProps,
 ) {
   useUiTranslation("novelCreateResourceRecommendationCard");
-  const { basicForm, onApplySuggestion, contextHint = "" } = props;
+  const {
+    basicForm,
+    onApplySuggestion,
+    onApplyRecommendation,
+    initialRecommendation = null,
+    contextHint = "",
+  } = props;
   const llm = useLLMStore();
-  const [recommendation, setRecommendation] = useState<NovelCreateResourceRecommendation | null>(null);
+  const [recommendation, setRecommendation] = useState<NovelCreateResourceRecommendation | null>(initialRecommendation);
   const [message, setMessage] = useState<UiFeedback>("");
   const [recommendedSignature, setRecommendedSignature] = useState("");
 
   const trimmedContextHint = contextHint.trim();
   const currentSignature = buildRecommendationSignature(basicForm, trimmedContextHint);
+  const latestSignatureRef = useRef(currentSignature);
+  latestSignatureRef.current = currentSignature;
+  useEffect(() => {
+    if (!initialRecommendation) return;
+    setRecommendation((current) => (
+      current?.recommendedAt === initialRecommendation.recommendedAt ? current : initialRecommendation
+    ));
+    setRecommendedSignature((current) => current || latestSignatureRef.current);
+  }, [initialRecommendation]);
   const canRecommend = hasRecommendationContext(basicForm, trimmedContextHint);
   const hasAppliedRecommendation = matchesRecommendation(basicForm, recommendation);
   const recommendationIsStale = Boolean(recommendation && recommendedSignature && recommendedSignature !== currentSignature);
@@ -198,7 +212,9 @@ export default function NovelCreateResourceRecommendationCard(
                   genreId: recommendation.genre.id,
                   primaryStoryModeId: recommendation.primaryStoryMode.id,
                   secondaryStoryModeId: recommendation.secondaryStoryMode?.id ?? "",
+                  ...(recommendation.powerSystem?.mode ? { powerSystemPreference: recommendation.powerSystem.mode } : {}),
                 });
+                onApplyRecommendation?.(recommendation);
                 setMessage(createUiFeedback(
                   "novelCreateResourceRecommendationCard:presentation.appliedRecommendation",
                   "已将 AI 推荐的题材基底和推进模式填入当前表单。你可以继续微调，也可以直接进入 AI 自动导演。",

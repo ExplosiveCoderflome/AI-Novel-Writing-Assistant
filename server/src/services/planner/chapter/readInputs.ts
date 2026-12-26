@@ -1,8 +1,9 @@
 import type { ChapterPlanPreparationDependencies, GenerateChapterPlanOptions } from "./types";
 import { plannerStoryModeSelect } from "./types";
+import { AUTHOR_PREFERENCE_DECISION_CATEGORY } from "../../novel/personalization";
 
 export async function readChapterPlanInputs(novelId: string, chapterId: string, options: GenerateChapterPlanOptions, deps: ChapterPlanPreparationDependencies) {
-  const [novel, chapter, bible, plotBeats, summaries, characters, bookPlan, arcPlans, volumePlans, recentAuditReports, recentDecisions, storyMacroPlanRow, styleEngine, pendingReviewProposalCount] = await Promise.all([
+  const [novel, chapter, bible, plotBeats, summaries, characters, bookPlan, arcPlans, volumePlans, recentAuditReports, recentDecisions, authorPreferenceRows, storyMacroPlanRow, styleEngine, pendingReviewProposalCount] = await Promise.all([
     deps.db.novel.findUnique({
       where: { id: novelId },
       select: {
@@ -83,13 +84,28 @@ export async function readChapterPlanInputs(novelId: string, chapterId: string, 
       },
     }),
     deps.db.creativeDecision.findMany({
-      where: { novelId },
+      where: {
+        novelId,
+        category: { not: AUTHOR_PREFERENCE_DECISION_CATEGORY },
+      },
       orderBy: { createdAt: "desc" },
       take: 6,
       select: {
         category: true,
         content: true,
         importance: true,
+      },
+    }),
+    deps.db.creativeDecision.findMany({
+      where: {
+        novelId,
+        category: AUTHOR_PREFERENCE_DECISION_CATEGORY,
+      },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        category: true,
+        content: true,
       },
     }),
     deps.db.storyMacroPlan.findUnique({
@@ -107,5 +123,5 @@ export async function readChapterPlanInputs(novelId: string, chapterId: string, 
     throw new Error("小说或章节不存在。");
   }
 
-  return {novel,chapter,bible,plotBeats,summaries,characters,bookPlan,arcPlans,volumePlans,recentAuditReports,recentDecisions,storyMacroPlanRow,styleEngine,pendingReviewProposalCount};
+  return {novel,chapter,bible,plotBeats,summaries,characters,bookPlan,arcPlans,volumePlans,recentAuditReports,recentDecisions,authorPreferenceRows,storyMacroPlanRow,styleEngine,pendingReviewProposalCount};
 }

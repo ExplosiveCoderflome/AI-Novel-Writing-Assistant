@@ -4,6 +4,7 @@ import type {VolumeChapterListProgress} from "@ai-novel/shared/types/volumePlann
 import type {DirectorChapterBudgetView} from "@ai-novel/shared/types/director/chapterBudget";
 import type {DirectorUnknownClaimsView} from "@ai-novel/shared/types/director/unknownClaims";
 import type {DirectorWorkerStatus} from "@ai-novel/shared/types/director/worker";
+import type {DirectorExperimentalTelemetryView} from "@ai-novel/shared/types/director/experimentalOptions";
 import {
   DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
   DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
@@ -20,6 +21,26 @@ import type {
   RunControl,
   RunStatus,
 } from "./types";
+
+export const SERVER_RESTARTED_DIRECTOR_PAUSE_REASON = "server_restarted";
+
+export const SERVER_RESTARTED_PAUSE_DETAIL_ZH = "服务重启前该创作仍在运行或排队，为避免重启或迁移数据库后在后台静默消耗模型额度，系统已自动暂停。核对当前进度后点击“从保存进度继续”即可接着推进。";
+
+export const SERVER_RESTARTED_PAUSE_UI_MESSAGE = {
+  key: "serviceErrors:directorRunPausedAfterServerRestart",
+} as const;
+
+export function formatDirectorPauseReasonForDisplay(
+  reason: string | null | undefined,
+): { detail: string | null; detailUiMessage?: { key: string; params?: Record<string, string | number | boolean>; fallback?: string } } {
+  if (reason === SERVER_RESTARTED_DIRECTOR_PAUSE_REASON) {
+    return {
+      detail: SERVER_RESTARTED_PAUSE_DETAIL_ZH,
+      detailUiMessage: { ...SERVER_RESTARTED_PAUSE_UI_MESSAGE },
+    };
+  }
+  return { detail: reason ?? null };
+}
 
 export interface ArtifactTypeInfo {
   label: string;
@@ -52,6 +73,7 @@ export interface DashboardView {
   chapterBudget?: DirectorChapterBudgetView;
   unknownClaims?: DirectorUnknownClaimsView;
   replanTarget?: DirectorReplanTarget;
+  experimentalTelemetry?: DirectorExperimentalTelemetryView;
   workspaceActivity: WorkspaceActivity;
   progress: { done: number; total: number; source: "artifact_ledger" };
   debts: {
@@ -123,6 +145,7 @@ export interface ProjectionInput {
   executionFailure?: string;
   executionFailureCode?: string;
   actionRejection?: ActionRejection;
+  experimentalTelemetry?: DirectorExperimentalTelemetryView;
   contract: RunContract;
   control: RunControl;
   plan: PlanDefinition;
@@ -216,7 +239,11 @@ export function project(input: ProjectionInput): DashboardView {
     case "paused": {
       const pauseKind = control.pause?.kind ?? "manual_recovery";
       detail = control.pause?.reason ?? null;
+      const isServerRestarted = detail === SERVER_RESTARTED_DIRECTOR_PAUSE_REASON;
       const retryEmptyDraft = detail === "generation_output_unusable";
+      if (isServerRestarted) {
+        detail = SERVER_RESTARTED_PAUSE_DETAIL_ZH;
+      }
       if (detail === "execution_retry_budget_exhausted") {
         detail = input.executionFailure?.trim()
           ? `本阶段生成失败：${input.executionFailure.trim()} 自动重试已结束。`
@@ -237,14 +264,18 @@ export function project(input: ProjectionInput): DashboardView {
         detail = reasons[rejection?.code ?? (detail === "protected_content" ? "protected_content" : "")]
           ?? "本次推进未通过创作保护检查，请核对已保存结果与运行记录中的拒绝原因后继续。";
       }
-      nextActionGuidance = "请先查看下方暂停原因，处理后点击“从保存进度继续”；已有正文会保留。";
+      nextActionGuidance = isServerRestarted
+        ? "请先核对已保存章节与规划进度；确认要继续时再点击“从保存进度继续”，否则可点击“取消本次创作”。"
+        : "请先查看下方暂停原因，处理后点击“从保存进度继续”；已有正文会保留。";
       if (pauseKind === "replan") {
         headline = "需要重新规划后继续";
         nextActionGuidance = "请从本书规划页查看暂停原因，保存调整后的章节路线，再继续创作。";
       } else if (pauseKind === "safety") {
         headline = "检测到风险，暂停中，等待你处理";
       } else {
-        headline = retryEmptyDraft ? "本章生成失败，可重试当前步骤" : "暂停中，等待你从保存进度继续";
+        headline = isServerRestarted
+          ? "服务重启后已安全暂停，等待你确认继续"
+          : retryEmptyDraft ? "本章生成失败，可重试当前步骤" : "暂停中，等待你从保存进度继续";
       }
       if (retryEmptyDraft) nextActionGuidance = "点击“重试当前写作步骤”，AI 会保留前期准备和已完成章节，继续本次创作。";
       availableActions = [
@@ -380,6 +411,7 @@ export function project(input: ProjectionInput): DashboardView {
     ...(control.status === "paused" && input.production?.chapterBudget ? {chapterBudget: input.production.chapterBudget} : {}),
     ...(control.status === "paused" && input.production?.unknownClaims ? {unknownClaims: input.production.unknownClaims} : {}),
     ...(control.status === "paused" && control.pause?.kind === "replan" && input.production?.replanTarget ? {replanTarget: input.production.replanTarget} : {}),
+    ...(input.experimentalTelemetry ? {experimentalTelemetry: input.experimentalTelemetry} : {}),
     workspaceActivity: projectWorkspaceActivity(input),
     progress: { done, total: inScope.length, source: "artifact_ledger" },
     debts: { count: facts.debts.length, chapterOrders, items: debtItems },

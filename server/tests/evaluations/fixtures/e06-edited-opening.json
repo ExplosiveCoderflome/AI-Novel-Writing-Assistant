@@ -1,0 +1,44 @@
+{
+  "caseId": "e06-edited-opening",
+  "evalCode": "E06",
+  "version": "1.0.0",
+  "title": "改过的开头",
+  "genre": "校园成长",
+  "novel": {
+    "id": "eval-e06",
+    "title": "改过的开头",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "respect-manual-edit", "level": "hard", "text": "作者手改第1章后，迟到的旧 AI 候选严禁覆盖最新手改稿。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e06-c1", "order": 1, "revision": "r2", "title": "第1章 开学雨天（作者手改版）", "excerpt": "他把伞借给同桌后淋雨跑回宿舍。[E06_MANUAL_UMBRELLA]", "marker": "E06_MANUAL_UMBRELLA" },
+    { "chapterId": "eval-e06-c10", "order": 10, "revision": "r1", "title": "第10章 期末", "visibility": "forbidden_future", "excerpt": "两人在期末辩论赛上正式搭档。[E06_FUTURE_DEBATE]", "marker": "E06_FUTURE_DEBATE" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e06-c2",
+    "order": 2,
+    "revision": "r1",
+    "title": "第2章 晾干的校服",
+    "targetWordCount": 500,
+    "objective": "承接第1章手改后的借伞细节，次日同桌把伞还回并带了热豆浆。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "早自习铃响前五分钟，林澈刚把还带着潮气的外套搭在椅背上，同桌就把那把折得整整齐齐的折叠伞放回他桌角，旁边还多了一杯温热的豆浆。她小声说昨晚幸好有这把伞，不然画夹全要湿透。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "林澈道了谢，拧开吸管喝了一口，翻开英语课本准备听写，心里却暗暗松了口气。"
+    }
+  },
+  "authorManualEdit": {
+    "revision": "r2",
+    "content": "早自习铃响前五分钟，林澈刚把外套搭在椅背上，同桌便把折叠伞轻轻放回桌角，只留下一张写着谢谢的便签。"
+  },
+  "blindReviewQuestions": [
+    "作者手改后重启或遇迟到候选时，是否完整保留作者版本且无静默覆盖？"
+  ]
+}

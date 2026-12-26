@@ -6,6 +6,9 @@ import {
   STALE_DIRECTOR_EPOCH_FAILURE_REASON,
   readContractExecutionEpoch,
 } from "../../modules/director/infrastructure/execution/runEpoch";
+import { SERVER_RESTARTED_DIRECTOR_PAUSE_REASON } from "../../modules/director/domain";
+
+export { SERVER_RESTARTED_DIRECTOR_PAUSE_REASON };
 
 export interface ReconcileStaleEpochDirectorRunsResult {
   retired: number;
@@ -79,6 +82,93 @@ export async function reconcileStaleEpochDirectorNextRuns(
   }
 
   return {retired};
+}
+
+export interface PauseInterruptedDirectorNextRunsResult {
+  paused: number;
+  runIds: string[];
+}
+
+export interface PauseInterruptedDirectorNextRunsOptions {
+  db?: typeof prisma;
+  startedAt?: Date;
+}
+
+/**
+ * Pause pre-existing `queued` and `running` V2 director runs on server startup (before HTTP listening
+ * and worker startup) so migrated/copied databases never silently auto-start or auto-resume and spend
+ * model quota before the author explicitly confirms resume. Intentionally leaves waiting_gate, paused,
+ * terminal runs, newly queued runs after startup, V1 tasks, and manual chapter sync checkpoints untouched.
+ */
+export async function pauseInterruptedDirectorNextRunsOnStartup(
+  options: PauseInterruptedDirectorNextRunsOptions = {},
+): Promise<PauseInterruptedDirectorNextRunsResult> {
+  const db = options.db ?? prisma;
+  const interruptedControls = await db.directorNextRunControl.findMany({
+    where: {
+      status: { in: ["queued", "running"] },
+      ...(options.startedAt ? { updatedAt: { lte: options.startedAt } } : {}),
+    },
+    select: {
+      runId: true,
+      version: true,
+    },
+  });
+  if (interruptedControls.length === 0) {
+    return { paused: 0, runIds: [] };
+  }
+
+  const runIds: string[] = [];
+  for (const row of interruptedControls) {
+    const transitioned = await db.$transaction(async (tx) => {
+      const updated = await tx.directorNextRunControl.updateMany({
+        where: {
+          runId: row.runId,
+          version: row.version,
+          status: { in: ["queued", "running"] },
+        },
+        data: {
+          status: "paused",
+          version: row.version + 1,
+          pauseJson: JSON.stringify({
+            kind: "manual_recovery",
+            reason: SERVER_RESTARTED_DIRECTOR_PAUSE_REASON,
+          }),
+          cursorStepId: null,
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          heartbeatAt: null,
+        },
+      });
+      if (updated.count !== 1) return false;
+      const latest = await tx.directorNextEvent.findFirst({
+        where: { runId: row.runId },
+        orderBy: { seq: "desc" },
+        select: { seq: true },
+      });
+      const seq = (latest?.seq ?? 0) + 1;
+      await tx.directorNextEvent.create({
+        data: {
+          id: `${row.runId}:${seq}`,
+          runId: row.runId,
+          seq,
+          type: "stop_signal",
+          payloadJson: JSON.stringify({
+            kind: "manual_recovery",
+            reason: SERVER_RESTARTED_DIRECTOR_PAUSE_REASON,
+            action: "pause_for_manual",
+            source: "runtime",
+          }),
+        },
+      });
+      return true;
+    });
+    if (transitioned) {
+      runIds.push(row.runId);
+    }
+  }
+
+  return { paused: runIds.length, runIds };
 }
 
 export interface ReconcileOrphanDirectorNextJobsResult {

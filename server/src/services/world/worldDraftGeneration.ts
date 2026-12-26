@@ -20,6 +20,7 @@ import {
   normalizeLayerStates,
 } from "./worldServiceShared";
 import type { RagOwnerType } from "../rag/types";
+import { buildUnifiedAvoidanceDirective, novelContextReader } from "../novel/context";
 
 interface WorldDraftCallbacks {
   createSnapshot: (worldId: string, label?: string) => Promise<unknown>;
@@ -102,11 +103,31 @@ export async function createWorldDraftGenerateStream(
   input: WorldGenerateInput,
   callbacks: WorldDraftCallbacks,
 ) {
+  let effectiveDescription = input.description;
+  if (input.novelId) {
+    try {
+      const [intentRes, worldFactsRes] = await Promise.all([
+        novelContextReader.readCreativeIntent({ novelId: input.novelId }),
+        novelContextReader.readWorldFacts({ novelId: input.novelId }),
+      ]);
+      const avoidance = buildUnifiedAvoidanceDirective(intentRes.data, worldFactsRes.data);
+      const extraLines = [
+        intentRes.data.styleTone ? `作品气质与基调：${intentRes.data.styleTone}` : "",
+        avoidance ? `本书硬性创作禁区（严禁生成违背以下边界的世界规则、力量体系或元素）：${avoidance}` : "",
+      ].filter(Boolean);
+      if (extraLines.length > 0) {
+        effectiveDescription = `${input.description.trim()}\n\n${extraLines.join("\n")}`;
+      }
+    } catch {
+      // Keep original description if novel context cannot be read.
+    }
+  }
+
   const streamed = await streamStructuredPrompt({
     asset: worldDraftGenerationPrompt,
     promptInput: {
       name: input.name,
-      description: input.description,
+      description: effectiveDescription,
       worldType: input.worldType,
       complexity: input.complexity,
       dimensions: input.dimensions,

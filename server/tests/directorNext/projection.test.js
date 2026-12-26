@@ -187,6 +187,20 @@ test("paused view offers resume as the primary action, worded by pause kind", ()
     control: runningControl({ status: "paused", pause: { kind: "safety", reason: "risk" } }),
   });
   assert.match(safety.headline, /风险/);
+
+  const restarted = view({
+    control: runningControl({ status: "paused", pause: { kind: "manual_recovery", reason: "server_restarted" } }),
+  });
+  assert.equal(restarted.headline, "服务重启后已安全暂停，等待你确认继续");
+  assert.match(restarted.detail, /静默消耗模型额度/);
+  assert.match(restarted.nextActionGuidance, /从保存进度继续/);
+  assert.deepEqual(
+    restarted.availableActions.map((action) => [action.id, action.label, action.primary, action.command]),
+    [
+      ["resume", "从保存进度继续", true, "resume"],
+      ["cancel", "取消本次创作", false, "cancel"],
+    ],
+  );
 });
 
 test("replan pause links to the affected chapter and offers resume only after its new route is saved", () => {

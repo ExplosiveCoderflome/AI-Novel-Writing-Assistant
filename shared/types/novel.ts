@@ -11,6 +11,19 @@ import type { ReasoningEffort } from "./llm.js";
 import type { NovelSnapshotMeta } from "./novelSnapshot.js";
 import type { WriteGuardSummary } from "./writeGuard.js";
 import type { BookPeakSource, BookPeakTier } from "./director/bookPeakMap.js";
+import type { VolumePlan } from "./novel/volumePlanningTypes.js";
+export * from "./novel/contextReader.js";
+export * from "./novel/storyReadScope.js";
+export * from "./novel/executionPlan.js";
+export * from "./novel/bookUnderstanding.js";
+export * from "./novel/independentReader.js";
+export * from "./novel/authorPersonalization.js";
+export * from "./novel/secondDraftEdit.js";
+export * from "./novel/adaptiveDirector.js";
+export * from "./novel/storyBranching.js";
+export * from "./novel/characterAgency.js";
+export * from "./novel/manuscriptReview.js";
+export * from "./novel/bookLearning.js";
 export type {
   BaseCharacter,
   Character,
@@ -351,212 +364,7 @@ export interface Chapter {
   updatedAt: string;
 }
 
-export type ChapterEditorOperation =
-  | "polish"
-  | "expand"
-  | "compress"
-  | "emotion"
-  | "conflict"
-  | "custom";
-export type ChapterEditorCursorOperation =
-  | "continue"
-  | "transition"
-  | "dialogue"
-  | "description"
-  | "inner_thought"
-  | "conflict";
-export type ChapterEditorRevisionSource = "preset" | "freeform";
-export type ChapterEditorRevisionScope = "selection" | "chapter";
-
-export interface ChapterEditorTargetRange {
-  from: number;
-  to: number;
-  text: string;
-}
-
-export interface ChapterEditorContextWindow {
-  beforeParagraphs: string[];
-  afterParagraphs: string[];
-}
-
-export interface ChapterEditorContextSummary {
-  goalSummary?: string | null;
-  chapterSummary?: string | null;
-  styleSummary?: string | null;
-  characterStateSummary?: string | null;
-  worldConstraintSummary?: string | null;
-}
-
-export interface ChapterEditorRewriteConstraints {
-  keepFacts: boolean;
-  keepPov: boolean;
-  noUnauthorizedSetting: boolean;
-  preserveCoreInfo: boolean;
-}
-
-export interface ChapterEditorDiffChunk {
-  id: string;
-  type: "equal" | "insert" | "delete";
-  text: string;
-}
-
-export interface ChapterEditorCandidate {
-  id: string;
-  label: string;
-  content: string;
-  summary?: string | null;
-  rationale?: string | null;
-  riskNotes?: string[];
-  diffChunks: ChapterEditorDiffChunk[];
-  semanticTags?: string[];
-}
-
-export interface ChapterEditorMacroContext {
-  chapterRoleInVolume: string;
-  volumeTitle: string;
-  volumePositionLabel: string;
-  volumePhaseLabel: string;
-  paceDirective: string;
-  chapterMission: string;
-  previousChapterBridge: string;
-  nextChapterBridge: string;
-  activePlotThreads: string[];
-  characterStateSummary: string;
-  worldConstraintSummary: string;
-  mustKeepConstraints: string[];
-}
-
-export interface ChapterEditorRepairBrief {
-  title: string;
-  problemSummary: string;
-  whyItMatters: string;
-  repairGoal?: string;
-  repairApproach?: string;
-  mustPreserve?: string[];
-}
-
-export interface ChapterEditorDiagnosticCard extends ChapterEditorRepairBrief {
-  id: string;
-  sourceIssueId?: string | null;
-  recommendedAction: ChapterEditorOperation;
-  recommendedScope: ChapterEditorRevisionScope;
-  anchorRange?: Pick<ChapterEditorTargetRange, "from" | "to"> | null;
-  paragraphLabel?: string | null;
-  severity: "low" | "medium" | "high" | "critical";
-  sourceTags: string[];
-}
-
-export interface ChapterEditorRecommendedTask {
-  title: string;
-  summary: string;
-  recommendedAction: ChapterEditorOperation;
-  recommendedScope: ChapterEditorRevisionScope;
-  anchorRange?: Pick<ChapterEditorTargetRange, "from" | "to"> | null;
-  paragraphLabel?: string | null;
-}
-
-export interface ChapterEditorWorkspaceResponse {
-  chapterMeta: {
-    chapterId: string;
-    order: number;
-    title: string;
-    wordCount: number;
-    openIssueCount: number;
-    styleSummary?: string | null;
-    updatedAt: string;
-  };
-  macroContext: ChapterEditorMacroContext;
-  diagnosticCards: ChapterEditorDiagnosticCard[];
-  recommendedTask: ChapterEditorRecommendedTask | null;
-  refreshReason: string;
-}
-
-export interface ChapterEditorAiRevisionIntent {
-  editGoal: string;
-  toneShift: string;
-  paceAdjustment: string;
-  conflictAdjustment: string;
-  emotionAdjustment: string;
-  mustPreserve: string[];
-  mustAvoid: string[];
-  strength: "light" | "medium" | "strong";
-  reasoningSummary: string;
-}
-
-export interface ChapterEditorAiRevisionRequest {
-  source: ChapterEditorRevisionSource;
-  scope: ChapterEditorRevisionScope;
-  presetOperation?: ChapterEditorOperation;
-  instruction?: string;
-  repairBrief?: ChapterEditorRepairBrief;
-  contentSnapshot: string;
-  selection?: ChapterEditorTargetRange;
-  context?: ChapterEditorContextWindow;
-  constraints: ChapterEditorRewriteConstraints;
-  provider?: import("./llm.js").LLMProvider;
-  model?: string;
-  temperature?: number;
-}
-
-export interface ChapterEditorSourceVersion {
-  contentHash: string;
-  updatedAt: string | null;
-  manualLocked: boolean;
-}
-
-export interface ChapterEditorAiRevisionResponse {
-  sessionId: string;
-  scope: ChapterEditorRevisionScope;
-  resolvedIntent: ChapterEditorAiRevisionIntent;
-  targetRange: ChapterEditorTargetRange;
-  macroAlignmentNote?: string | null;
-  candidates: ChapterEditorCandidate[];
-  activeCandidateId: string | null;
-  sourceVersion?: ChapterEditorSourceVersion;
-}
-
-export interface ChapterEditorRewritePreviewRequest {
-  operation: ChapterEditorOperation;
-  customInstruction?: string;
-  contentSnapshot: string;
-  targetRange: ChapterEditorTargetRange;
-  context: ChapterEditorContextWindow;
-  chapterContext: ChapterEditorContextSummary;
-  constraints: ChapterEditorRewriteConstraints;
-  provider?: import("./llm.js").LLMProvider;
-  model?: string;
-  temperature?: number;
-}
-
-export interface ChapterEditorRewritePreviewResponse {
-  sessionId: string;
-  operation: ChapterEditorOperation;
-  targetRange: ChapterEditorTargetRange;
-  candidates: ChapterEditorCandidate[];
-  activeCandidateId: string | null;
-  sourceVersion?: ChapterEditorSourceVersion;
-}
-
-export interface ChapterEditorCursorContinuationRequest {
-  operation: ChapterEditorCursorOperation;
-  contentSnapshot: string;
-  cursorOffset: number;
-  context: ChapterEditorContextWindow;
-  instruction?: string;
-  provider?: import("./llm.js").LLMProvider;
-  model?: string;
-  temperature?: number;
-}
-
-export interface ChapterEditorCursorContinuationResponse {
-  sessionId: string;
-  operation: ChapterEditorCursorOperation;
-  targetRange: ChapterEditorTargetRange;
-  macroAlignmentNote?: string | null;
-  candidates: ChapterEditorCandidate[];
-  activeCandidateId: string | null;
-  sourceVersion?: ChapterEditorSourceVersion;
-}
+export * from "./novel/chapterEditorTypes.js";
 
 export interface NovelGenre {
   id: string;
@@ -909,314 +717,7 @@ export interface ReplanResult {
   } | null;
 }
 
-export interface VolumeChapterPlan {
-  id: string;
-  volumeId: string;
-  chapterId?: string | null;
-  chapterOrder: number;
-  beatKey?: string | null;
-  title: string;
-  summary: string;
-  /** V2 split-stage schedule. Missing = unknown; [] = explicitly no on-scene cast. Owned by the version document. */
-  plannedCharacterIds?: string[];
-  purpose?: string | null;
-  exclusiveEvent?: string | null;
-  endingState?: string | null;
-  nextChapterEntryState?: string | null;
-  conflictLevel?: number | null;
-  conflictLevelSource?: "ai" | "user" | null;
-  revealLevel?: number | null;
-  targetWordCount?: number | null;
-  mustAvoid?: string | null;
-  taskSheet?: string | null;
-  sceneCards?: string | null;
-  styleContract?: string | null;
-  payoffRefs: string[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type VolumeStrategyPlanningMode = "hard" | "soft";
-export type VolumeUncertaintyLevel = "low" | "medium" | "high";
-export type VolumeBeatSheetStatus = "not_started" | "generated" | "revised";
-export type VolumeCritiqueRiskLevel = "low" | "medium" | "high";
-export type VolumeRebalanceSeverity = "low" | "medium" | "high";
-export type VolumeRebalanceDirection =
-  | "pull_forward"
-  | "push_back"
-  | "tighten_current"
-  | "expand_adjacent"
-  | "hold";
-export type VolumeUncertaintyTargetType = "book" | "volume" | "beat_sheet" | "chapter_list";
-
-export interface VolumeCountRange {
-  min: number;
-  max: number;
-}
-
-export interface VolumeChapterTargetRange {
-  min: number;
-  ideal: number;
-  max: number;
-}
-
-export type VolumeScaleProfile = "short" | "compact" | "standard" | "long" | "epic" | "mega";
-
-export interface VolumeCountGuidance {
-  chapterBudget: number;
-  targetChapterRange: VolumeChapterTargetRange;
-  allowedVolumeCountRange: VolumeCountRange;
-  decisionVolumeCountRange: VolumeCountRange;
-  volumeScaleProfile: VolumeScaleProfile;
-  volumeCountRationale: string;
-  recommendedVolumeCount: number;
-  systemRecommendedVolumeCount: number;
-  hardPlannedVolumeRange: VolumeCountRange;
-  userPreferredVolumeCount?: number | null;
-  respectedExistingVolumeCount?: number | null;
-}
-
-export interface VolumeStrategyVolume {
-  sortOrder: number;
-  planningMode: VolumeStrategyPlanningMode;
-  roleLabel: string;
-  coreReward: string;
-  escalationFocus: string;
-  uncertaintyLevel: VolumeUncertaintyLevel;
-  peakTier?: BookPeakTier;
-  peakIntensity?: number;
-  peakClimaxEvent?: string;
-  peakSource?: BookPeakSource;
-}
-
-export interface VolumeUncertaintyMarker {
-  targetType: VolumeUncertaintyTargetType;
-  targetRef: string;
-  level: VolumeUncertaintyLevel;
-  reason: string;
-}
-
-export interface VolumeStrategyPlan {
-  recommendedVolumeCount: number;
-  hardPlannedVolumeCount: number;
-  readerRewardLadder: string;
-  escalationLadder: string;
-  midpointShift: string;
-  notes: string;
-  volumes: VolumeStrategyVolume[];
-  uncertainties: VolumeUncertaintyMarker[];
-}
-
-export interface VolumeBeat {
-  key: string;
-  /** 稳定职能名，例如「开卷抓手」。 */
-  label: string;
-  /** 本卷定制短标题，例如「夜市夺印」。 */
-  title?: string | null;
-  summary: string;
-  chapterSpanHint: string;
-  mustDeliver: string[];
-}
-
-export interface VolumeBeatSheet {
-  volumeId: string;
-  volumeSortOrder: number;
-  status: VolumeBeatSheetStatus;
-  beats: VolumeBeat[];
-}
-
-export interface VolumeCritiqueIssue {
-  targetRef: string;
-  severity: VolumeCritiqueRiskLevel;
-  title: string;
-  detail: string;
-}
-
-export interface VolumeCritiqueReport {
-  overallRisk: VolumeCritiqueRiskLevel;
-  summary: string;
-  issues: VolumeCritiqueIssue[];
-  recommendedActions: string[];
-}
-
-export interface VolumePlanningReadiness {
-  canGenerateStrategy: boolean;
-  canGenerateSkeleton: boolean;
-  canGenerateBeatSheet: boolean;
-  canGenerateChapterList: boolean;
-  blockingReasons: string[];
-}
-
-export interface VolumeRebalanceDecision {
-  anchorVolumeId: string;
-  affectedVolumeId: string;
-  direction: VolumeRebalanceDirection;
-  severity: VolumeRebalanceSeverity;
-  summary: string;
-  actions: string[];
-}
-
-export interface VolumePlan {
-  id: string;
-  novelId: string;
-  sortOrder: number;
-  title: string;
-  summary?: string | null;
-  openingHook?: string | null;
-  mainPromise?: string | null;
-  primaryPressureSource?: string | null;
-  coreSellingPoint?: string | null;
-  escalationMode?: string | null;
-  protagonistChange?: string | null;
-  midVolumeRisk?: string | null;
-  climax?: string | null;
-  payoffType?: string | null;
-  nextVolumeHook?: string | null;
-  resetPoint?: string | null;
-  openPayoffs: string[];
-  status: string;
-  sourceVersionId?: string | null;
-  chapters: VolumeChapterPlan[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface VolumePlanVersionSummary {
-  id: string;
-  novelId: string;
-  version: number;
-  status: VolumePlanVersionStatus;
-  diffSummary?: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface VolumePlanVersion extends VolumePlanVersionSummary {
-  contentJson: string;
-}
-
-export interface VolumePlanDocument {
-  novelId: string;
-  workspaceVersion: "v2";
-  volumes: VolumePlan[];
-  strategyPlan: VolumeStrategyPlan | null;
-  critiqueReport: VolumeCritiqueReport | null;
-  beatSheets: VolumeBeatSheet[];
-  rebalanceDecisions: VolumeRebalanceDecision[];
-  readiness: VolumePlanningReadiness;
-  derivedOutline: string;
-  derivedStructuredOutline: string;
-  source: "volume" | "legacy" | "empty";
-  activeVersionId: string | null;
-  warnings?: string[];
-  writeGuardSummary?: WriteGuardSummary;
-}
-
-export interface VolumePlanDiffVolume {
-  sortOrder: number;
-  title: string;
-  changedFields: string[];
-  chapterOrders: number[];
-}
-
-export interface VolumePlanDiff {
-  id: string;
-  novelId: string;
-  version: number;
-  status: VolumePlanVersionStatus;
-  diffSummary?: string | null;
-  changedLines: number;
-  changedVolumeCount: number;
-  changedChapterCount: number;
-  changedVolumes: VolumePlanDiffVolume[];
-  affectedChapterOrders: number[];
-}
-
-export type VolumeBeatImpactStatus =
-  | "pending"
-  | "stale"
-  | "locked_with_draft";
-
-export interface VolumeBeatImpactItem {
-  volumeId: string;
-  volumeOrder: number;
-  volumeTitle: string;
-  beatKey: string;
-  beatLabel: string;
-  beatTitle?: string | null;
-  chapterOrders: number[];
-  status: VolumeBeatImpactStatus;
-  reason: "ungenerated" | "generated_without_draft" | "locked_with_draft";
-  hasDraftContent: boolean;
-}
-
-export interface VolumeImpactResult {
-  novelId: string;
-  sourceVersion: number | null;
-  changedLines: number;
-  affectedVolumeCount: number;
-  affectedChapterCount: number;
-  affectedVolumes: VolumePlanDiffVolume[];
-  affectedBeats?: VolumeBeatImpactItem[];
-  staleBeatCount?: number;
-  lockedBeatCount?: number;
-  defaultImpactAction?: string;
-  advancedImpactActions?: string[];
-  requiresChapterSync: boolean;
-  requiresCharacterReview: boolean;
-  recommendedActions: string[];
-}
-
-export interface VolumeSyncDestructiveTargetConfirmation {
-  chapterId: string;
-  action: "delete" | "clear_content";
-  expectedOrder: number;
-  expectedUpdatedAt?: string | null;
-  expectedContentHash: string;
-  expectedHasContent: boolean;
-}
-
-export interface VolumeSyncPreviewItem {
-  action: "create" | "update" | "keep" | "delete" | "delete_candidate" | "move";
-  chapterId?: string;
-  volumeTitle: string;
-  chapterOrder: number;
-  nextTitle: string;
-  previousTitle?: string | null;
-  hasContent: boolean;
-  changedFields: string[];
-  expectedUpdatedAt?: string | null;
-  expectedContentHash?: string;
-}
-
-export interface VolumeSyncPreview {
-  createCount: number;
-  updateCount: number;
-  keepCount: number;
-  moveCount: number;
-  deleteCount: number;
-  deleteCandidateCount: number;
-  affectedGeneratedCount: number;
-  clearContentCount: number;
-  affectedVolumeCount: number;
-  items: VolumeSyncPreviewItem[];
-  destructiveTargets?: VolumeSyncDestructiveTargetConfirmation[];
-  warnings?: string[];
-}
-
-export interface ReplanRecommendation {
-  recommended: boolean;
-  action?: "continue_with_warning" | "local_patch_plan" | "stop_for_replan";
-  scope?: "local_window" | "global_book";
-  reason: string;
-  blockingIssueIds: string[];
-  blockingLedgerKeys?: string[];
-  affectedChapterOrders?: number[];
-  anchorChapterOrder?: number | null;
-  triggerReason?: string;
-  windowReason?: string;
-  whyTheseChapters?: string;
-}
+export * from "./novel/volumePlanningTypes.js";
 
 export interface AuditIssue {
   id: string;
@@ -1302,6 +803,8 @@ export type {
   WriteGuardTargetType,
 } from "./writeGuard.js";
 export type {
+  NovelSnapshotActiveExecutionCheck,
+  NovelSnapshotActiveExecutionItem,
   NovelSnapshotChapterImpact,
   NovelSnapshotCoverage,
   NovelSnapshotManualLockedItem,
@@ -1309,8 +812,11 @@ export type {
   NovelSnapshotOutlineBindingImpact,
   NovelSnapshotPostRestoreFollowUpItem,
   NovelSnapshotPostRestoreTaskKind,
+  NovelSnapshotPreservedItemKey,
   NovelSnapshotRestoreChapterField,
   NovelSnapshotRestoreConfirmationManifest,
+  NovelSnapshotRestoreCopyOptions,
+  NovelSnapshotRestoreCopyResult,
   NovelSnapshotRestoreManifestChapterTarget,
   NovelSnapshotRestoreOptions,
   NovelSnapshotRestorePreview,
@@ -1320,4 +826,7 @@ export type {
   NovelSnapshotVoiceSampleImpact,
   NovelSnapshotVolumePlanImpact,
   NovelSnapshotWorldSliceImpact,
+  SnapshotRestoreChecklistCategory,
+  SnapshotRestoreChecklistItem,
+  SnapshotRestoreChecklistItemKey,
 } from "./novelSnapshot.js";

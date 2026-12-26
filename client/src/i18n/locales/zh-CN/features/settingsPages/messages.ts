@@ -1,6 +1,9 @@
 export default {
   "approvalPreferences": "审批授权偏好",
   "theAiDirectorUsesTheseDefaultPermissionsWhenRunning": "自动导演按范围执行时，会先带入这里的默认授权。未授权的审批点仍会停下等待你确认。",
+  "approvalPreferencesScopeNote": "适用范围：仅对自动导演按范围批量执行生效；默认对话开书确认、质量优先策略暂停及章节锁定保护仍会等待你手动确认。",
+  "collapseApprovalPreferences": "收起审批授权偏好",
+  "expandApprovalPreferences": "展开审批授权偏好",
   "currentDefault": "当前默认：{{value1}}",
   "savingEllipsis": "保存中...",
   "saveApprovalPreferences": "保存审批授权偏好",

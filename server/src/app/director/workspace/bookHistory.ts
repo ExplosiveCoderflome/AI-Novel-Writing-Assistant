@@ -1,11 +1,17 @@
 import type {
   DirectorBookHistoryChapter,
+  DirectorBookHistoryChapterSummary,
   DirectorBookHistoryLayers,
+  DirectorBookHistoryPlanningVersion,
   DirectorBookHistoryProjection,
+  DirectorBookHistoryRunCheckpoint,
   DirectorBookHistorySnapshot,
 } from "@ai-novel/shared/types/director/bookHistory";
+import type { NovelSnapshotMeta } from "@ai-novel/shared/types/novelSnapshot";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
+import { readRunExecutionEpoch } from "../../../modules/novel/director-routing";
+import { SERVER_RESTARTED_DIRECTOR_PAUSE_REASON } from "../../../modules/director";
 import {
   buildSnapshotChapterManifestFromData,
   countSnapshotChapterWords,
@@ -13,6 +19,12 @@ import {
   hashSnapshotChapterContent,
   type StoredSnapshotChapterManifest,
 } from "../../../services/novel/snapshot/novelSnapshotChapterManifest";
+import { readSnapshotMetaIndex } from "../../../services/novel/snapshot/novelSnapshotMetaIndex";
+import { parseSnapshotJsonSafe } from "../../../services/novel/snapshot/novelSnapshotPayload";
+import {
+  buildSnapshotRestoreChecklist,
+  isLegacyNovelSnapshot,
+} from "../../../services/novel/snapshot/snapshotRestoreChecklist";
 
 export interface BookHistorySourceInput {
   novelId: string;
@@ -30,13 +42,195 @@ export interface BookHistorySourceInput {
     createdAt: Date;
     snapshotData?: string;
     manifest?: StoredSnapshotChapterManifest;
+    meta?: NovelSnapshotMeta | null;
   }>;
   historyLayers?: DirectorBookHistoryLayers;
+  planningVersions?: DirectorBookHistoryPlanningVersion[];
+  runCheckpoints?: DirectorBookHistoryRunCheckpoint[];
 }
 
 function normalizeTriggerType(raw: string): DirectorBookHistorySnapshot["triggerType"] {
   if (raw === "auto_milestone" || raw === "before_pipeline") return raw;
   return "manual";
+}
+
+function defaultSnapshotSource(
+  triggerType: DirectorBookHistorySnapshot["triggerType"],
+  label: string | null,
+): NonNullable<DirectorBookHistorySnapshot["source"]> {
+  if (label?.startsWith("before-restore-")) return "before_restore";
+  if (triggerType === "auto_milestone") return "auto_milestone";
+  if (triggerType === "before_pipeline") return "before_pipeline";
+  return "manual";
+}
+
+function inferSchemaVersionFromCoverage(coverage: StoredSnapshotChapterManifest["coverage"]): 1 | 2 {
+  return (coverage.hasVolumePlan || coverage.hasOutlineBinding || coverage.hasWorldSliceChecksum) ? 2 : 1;
+}
+
+function parseJsonObjectSafe<T extends Record<string, unknown>>(
+  raw: string | null | undefined,
+): Partial<T> | null {
+  const parsed = parseSnapshotJsonSafe<unknown>(raw, null);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
+  }
+  return parsed as Partial<T>;
+}
+
+function readHistoryRunExecutionEpoch(contractJson: string): number | null {
+  try {
+    return readRunExecutionEpoch(contractJson);
+  } catch {
+    return null;
+  }
+}
+
+function buildChapterVersionSummaries(
+  snapshots: readonly DirectorBookHistorySnapshot[],
+): DirectorBookHistoryChapterSummary[] {
+  const byChapter = new Map<string, DirectorBookHistoryChapterSummary>();
+  for (const snap of snapshots) {
+    for (const chapter of snap.chapters) {
+      const existing = byChapter.get(chapter.chapterId);
+      if (!existing) {
+        byChapter.set(chapter.chapterId, {
+          chapterId: chapter.chapterId,
+          chapterOrder: chapter.chapterOrder,
+          title: chapter.title,
+          versionCount: 1,
+          latestSnapshotId: snap.id,
+          latestSnapshotLabel: snap.label,
+          latestSnapshotAt: snap.createdAt,
+          latestSnapshotLength: chapter.snapshotLength,
+          currentLength: chapter.currentLength,
+          hasDiffFromLatest: chapter.diffStatus !== "same",
+          existsInCurrentBook: chapter.diffStatus !== "snapshot_only",
+        });
+      } else {
+        existing.versionCount += 1;
+      }
+    }
+  }
+  return Array.from(byChapter.values()).sort(
+    (left, right) => left.chapterOrder - right.chapterOrder || left.chapterId.localeCompare(right.chapterId),
+  );
+}
+
+function buildPlanningVersions(
+  rows: ReadonlyArray<{
+    id: string;
+    version: number;
+    status: string;
+    contentJson: string;
+    diffSummary: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }>,
+): DirectorBookHistoryPlanningVersion[] {
+  return rows.map((row) => {
+    const parsed = parseSnapshotJsonSafe<{
+      volumes?: Array<{ chapters?: Array<{ chapterOrder?: number }> }>;
+    } | Array<{ chapters?: Array<{ chapterOrder?: number }> }> | null>(row.contentJson, null);
+    const volumes = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.volumes)
+        ? parsed.volumes
+        : [];
+    const orders: number[] = [];
+    for (const volume of volumes) {
+      for (const chap of Array.isArray(volume?.chapters) ? volume.chapters : []) {
+        if (typeof chap?.chapterOrder === "number" && Number.isInteger(chap.chapterOrder) && chap.chapterOrder > 0) {
+          orders.push(chap.chapterOrder);
+        }
+      }
+    }
+    orders.sort((a, b) => a - b);
+    const affectedChapterRange = orders.length > 0
+      ? { from: orders[0], to: orders[orders.length - 1] }
+      : null;
+    return {
+      id: row.id,
+      version: row.version,
+      status: row.status,
+      source: row.diffSummary?.includes("副本") ? "snapshot_copy" : "volume_planning",
+      diffSummary: row.diffSummary,
+      volumeCount: volumes.length,
+      chapterPlanCount: orders.length,
+      affectedChapterRange,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      restorableItems: ["分卷结构", "章纲规划"],
+      missingItems: ["章节正文", "角色状态与关系", "世界设定", "时间线与伏笔台账"],
+    };
+  });
+}
+
+function buildRunCheckpoints(
+  rows: ReadonlyArray<{
+    id: string;
+    driver: string;
+    planVersion: string;
+    contractJson: string;
+    createdAt: Date;
+    control: {
+      status: string;
+      pauseJson: string | null;
+      gateJson: string | null;
+      cursorStepId: string | null;
+      failureReason: string | null;
+      updatedAt: Date;
+    } | null;
+  }>,
+  currentEpoch: number,
+): DirectorBookHistoryRunCheckpoint[] {
+  return rows.map((row) => {
+    const contract = parseJsonObjectSafe<{
+      executionEpoch?: number;
+      launchInput?: { executionRange?: { from?: number; to?: number } };
+    }>(row.contractJson) ?? {};
+    const pause = parseJsonObjectSafe<{ kind?: string; reason?: string }>(row.control?.pauseJson);
+    const gate = parseJsonObjectSafe<{ gateId?: string; stepId?: string }>(row.control?.gateJson);
+    const range = contract.launchInput?.executionRange;
+    const affectedChapterRange =
+      typeof range?.from === "number" && range.from > 0 && typeof range?.to === "number" && range.to >= range.from
+        ? { from: range.from, to: range.to }
+        : null;
+    const status = row.control?.status ?? "unknown";
+    const runEpoch = readHistoryRunExecutionEpoch(row.contractJson);
+    const isCurrentEpoch = runEpoch !== null && runEpoch === currentEpoch;
+    const summaryParts = [
+      runEpoch === null ? "运行契约损坏（仅只读展示）" : null,
+      row.control?.cursorStepId ? `当前步骤：${row.control.cursorStepId}` : null,
+      gate?.stepId ? `待确认：${gate.stepId}` : null,
+      pause?.reason
+        ? pause.reason === SERVER_RESTARTED_DIRECTOR_PAUSE_REASON
+          ? "暂停原因：服务重启后已安全暂停，等待作者确认继续"
+          : `暂停原因：${pause.reason}`
+        : null,
+      row.control?.failureReason ? `中断原因：${row.control.failureReason}` : null,
+    ].filter(Boolean);
+    return {
+      runId: row.id,
+      driver: row.driver,
+      status,
+      source: "director_v2_run",
+      pauseKind: typeof pause?.kind === "string" ? pause.kind : null,
+      pauseReason: typeof pause?.reason === "string" ? pause.reason : null,
+      cursorStepId: row.control?.cursorStepId ?? null,
+      checkpointSummary: summaryParts.length > 0 ? summaryParts.join(" · ") : `状态：${status}（计划版本 ${row.planVersion}）`,
+      affectedChapterRange,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: (row.control?.updatedAt ?? row.createdAt).toISOString(),
+      isCurrentEpoch,
+      restorableItems: runEpoch === null
+        ? ["运行历史记录（只读，契约数据已损坏）"]
+        : isCurrentEpoch
+          ? ["步骤检查点与运行记录（仅在导演台恢复）"]
+          : ["运行历史记录（只读，不可复活旧代次）"],
+      missingItems: ["完整历史正文副本（需通过作品快照取回）", "角色/世界完整回退"],
+    };
+  });
 }
 
 export function buildDirectorBookHistory(input: BookHistorySourceInput): DirectorBookHistoryProjection {
@@ -110,12 +304,31 @@ export function buildDirectorBookHistory(input: BookHistorySourceInput): Directo
       }
     }
 
+    const changedChapters = chapters.filter((item) => item.diffStatus === "changed");
+    const triggerType = normalizeTriggerType(row.triggerType);
+    const schemaVersion = row.meta?.schemaVersion ?? manifest.schemaVersion ?? inferSchemaVersionFromCoverage(coverage);
+    const source = row.meta?.source ?? defaultSnapshotSource(triggerType, row.label);
+    const isLegacySnapshot = isLegacyNovelSnapshot(coverage, schemaVersion);
+    const restoreChecklist = buildSnapshotRestoreChecklist({
+      coverage,
+      schemaVersion,
+      changedChapterCount: changedChapters.length,
+      changedProseCount: changedChapters.length,
+      targetMode: "history",
+    });
+
     return {
       id: row.id,
       novelId: row.novelId,
       label: row.label,
-      triggerType: normalizeTriggerType(row.triggerType),
+      triggerType,
       createdAt: row.createdAt.toISOString(),
+      source,
+      changesSummary: row.meta?.changesSummary ?? null,
+      schemaVersion,
+      isLegacySnapshot,
+      affectedChapterOrders: changedChapters.map((item) => item.chapterOrder),
+      restoreChecklist,
       scopeNote: coverage.scopeNote,
       scopeSummary: coverage.scopeSummary,
       hasOutlineData: coverage.hasOutline || coverage.hasStructuredOutline,
@@ -130,7 +343,7 @@ export function buildDirectorBookHistory(input: BookHistorySourceInput): Directo
       referenceOnlyItems: coverage.referenceOnlyItems,
       notIncludedItems: coverage.notIncludedItems,
       coveredChapterRange,
-      changedChapterCount: chapters.filter((item) => item.diffStatus === "changed").length,
+      changedChapterCount: changedChapters.length,
       missingCurrentChapterCount,
       chapters,
     };
@@ -141,6 +354,9 @@ export function buildDirectorBookHistory(input: BookHistorySourceInput): Directo
     currentChapterCount: input.currentChapters.length,
     historyLayers: input.historyLayers,
     snapshots,
+    chapterVersionSummaries: buildChapterVersionSummaries(snapshots),
+    ...(input.planningVersions ? { planningVersions: input.planningVersions } : {}),
+    ...(input.runCheckpoints ? { runCheckpoints: input.runCheckpoints } : {}),
   };
 }
 
@@ -152,13 +368,21 @@ export function buildDirectorBookHistory(input: BookHistorySourceInput): Directo
 export async function readDirectorBookHistory(novelId: string): Promise<DirectorBookHistoryProjection> {
   const novel = await prisma.novel.findUnique({
     where: { id: novelId },
-    select: { id: true },
+    select: { id: true, directorEpoch: true },
   });
   if (!novel) {
     throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
 
-  const [currentChapters, snapshotRows, snapshotCount, volumePlanVersionCount, directorRunCount] = await Promise.all([
+  const [
+    currentChapters,
+    snapshotRows,
+    snapshotCount,
+    volumePlanVersionRows,
+    volumePlanVersionCount,
+    directorRunRows,
+    directorRunCount,
+  ] = await Promise.all([
     prisma.chapter.findMany({
       where: { novelId },
       orderBy: { order: "asc" },
@@ -171,14 +395,58 @@ export async function readDirectorBookHistory(novelId: string): Promise<Director
       select: { id: true, novelId: true, label: true, triggerType: true, createdAt: true },
     }),
     prisma.novelSnapshot.count({ where: { novelId } }),
+    typeof prisma.volumePlanVersion?.findMany === "function"
+      ? prisma.volumePlanVersion.findMany({
+        where: { novelId },
+        orderBy: [{ version: "desc" }],
+        take: 30,
+        select: {
+          id: true,
+          version: true,
+          status: true,
+          contentJson: true,
+          diffSummary: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      })
+      : Promise.resolve([]),
     prisma.volumePlanVersion.count({ where: { novelId } }),
+    typeof prisma.directorNextRun?.findMany === "function"
+      ? prisma.directorNextRun.findMany({
+        where: { novelId },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 30,
+        select: {
+          id: true,
+          driver: true,
+          planVersion: true,
+          contractJson: true,
+          createdAt: true,
+          control: {
+            select: {
+              status: true,
+              pauseJson: true,
+              gateJson: true,
+              cursorStepId: true,
+              failureReason: true,
+              updatedAt: true,
+            },
+          },
+        },
+      })
+      : Promise.resolve([]),
     prisma.directorNextRun.count({ where: { novelId } }),
   ]);
 
-  const manifests = await ensureSnapshotChapterManifests(novelId, snapshotRows);
+  const snapshotIds = snapshotRows.map((row) => row.id);
+  const [manifests, metaIndex] = await Promise.all([
+    ensureSnapshotChapterManifests(novelId, snapshotRows),
+    readSnapshotMetaIndex(novelId, snapshotIds),
+  ]);
   const snapshots = snapshotRows.flatMap((row) => {
     const manifest = manifests[row.id];
-    return manifest ? [{ ...row, manifest }] : [];
+    return manifest ? [{ ...row, manifest, meta: metaIndex[row.id] ?? null }] : [];
   });
 
   return buildDirectorBookHistory({
@@ -190,5 +458,7 @@ export async function readDirectorBookHistory(novelId: string): Promise<Director
       volumePlanVersionCount,
       directorRunCount,
     },
+    planningVersions: buildPlanningVersions(volumePlanVersionRows),
+    runCheckpoints: buildRunCheckpoints(directorRunRows, novel.directorEpoch ?? 0),
   });
 }

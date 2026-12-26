@@ -3,7 +3,7 @@ import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import { apiClient, type ApiHttpError } from "./client";
 import type {SimpleCreationShelfProjection,VolumePlanDocument} from "@ai-novel/shared/types/novel";
 import {getSimpleCreationShelf,getNovelVolumeWorkspace} from "./novel";
-import type {DirectorWorkspaceMaterials,DirectorWorkspaceLedgers} from "@ai-novel/shared/types/director/workspace";
+import type {DirectorWorkspaceMaterials,DirectorWorkspaceLedgers,DirectorStartSetupSummary,DirectorStartStoryInputSource} from "@ai-novel/shared/types/director/workspace";
 import type {
   DirectorWorkspaceChapterProse,
   DirectorWorkspaceChaptersBatchResponse,
@@ -25,6 +25,9 @@ export type DirectorWorkspace = Pick<SimpleCreationShelfProjection,"novel"|"chap
   proseMode?: DirectorWorkspaceProseMode;
   revision?: DirectorWorkspaceRevisionSummary;
   continuationStoryInput?:string|null;
+  fallbackStoryInput?:string|null;
+  storyInputSource?:DirectorStartStoryInputSource;
+  setupSummary?:DirectorStartSetupSummary;
   outlineBinding?:import("@ai-novel/shared/types/outlineOpenBook").OutlineBookBindingView;
   outlinePreparation?:{storyMacro:import("@ai-novel/shared/types/storyMacro").StoryMacroPlan|null;hasBookContract:boolean;worldMode?:"generate"|"reuse"|"skip"};
   materials:DirectorWorkspaceMaterials;
@@ -255,6 +258,7 @@ export interface DashboardView {
   chapterBudget?: import("@ai-novel/shared/types/director/chapterBudget").DirectorChapterBudgetView;
   unknownClaims?: import("@ai-novel/shared/types/director/unknownClaims").DirectorUnknownClaimsView;
   replanTarget?: {chapterId: string; chapterOrder: number; planId: string | null; routeSaved: boolean};
+  experimentalTelemetry?: import("@ai-novel/shared/types/director/experimentalOptions").DirectorExperimentalTelemetryView;
   workspaceActivity?: import("@ai-novel/shared/types/director/generation").DirectorWorkspaceActivity;
   progress: { done: number; total: number; source: "artifact_ledger" };
   debts: {
@@ -287,10 +291,14 @@ export interface DirectorRunDetail {
 export interface DirectorRunRecord {
   runId: string;
   novelId: string;
+  mode?: DirectorMode;
   statusLabel: string;
   headline: string;
   detail: string | null;
+  detailUiMessage?: import("@ai-novel/shared/types/api").UiMessage;
   progressLabel: string;
+  recoveryLocation?: string | null;
+  updatedAt?: string | null;
   sourceRoute: string;
   directorRoute: string;
 }
@@ -303,6 +311,7 @@ export type DirectorCommand =
     targetVolumeId?: string | null; provider: string; model: string; temperature?: number; chapterTokenLimit?: number;
     executionRange?: {from: number; to: number}; issuePolicyMode?: "completion_first" | "quality_first";
     polishChapterTitles?: boolean;
+    experimental?: import("@ai-novel/shared/types/director/experimentalOptions").DirectorExperimentalOptions;
   } }
   | { type: "resolve_gate"; runId: string; decision: "confirm" | "confirm_after_edit" | "regenerate"; expectedVolumePlanVersionId?: string; guidance?: string; assetEdit?: import("@ai-novel/shared/types/director/revision").ReviewAssetEdit; proseReview?: import("@ai-novel/shared/types/director/proseReview/discussion").BatchProseReview; chapterPlanEdit?: import("@ai-novel/shared/types/director/revision").ChapterPlanRevision; expectedVersion: number; idempotencyKey: string }
   | { type: "resume"; runId: string; expectedVersion: number; idempotencyKey: string; chapterBudget?: import("@ai-novel/shared/types/director/chapterBudget").DirectorChapterBudgetGrant; resolveUnknownClaims?: import("@ai-novel/shared/types/director/unknownClaims").DirectorUnknownClaimResolution }

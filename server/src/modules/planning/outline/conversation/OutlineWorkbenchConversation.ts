@@ -5,6 +5,25 @@ import type { PrismaClient } from "@prisma/client";
 import type { OutlineConversationResult, OutlineConversationTurn } from "@ai-novel/shared/types/agentConversation/outline";
 import type { AgentTurnInput } from "@ai-novel/shared/types/agentConversation/turn";
 import { AgentConversationStore, agentReplyLive, recentAgentDiscussion } from "../../../agentConversation";
+import {
+  AssistantSessionStore,
+  buildAssistantScopeKey,
+  buildAssistantScopePrefix,
+  formatVisionRejectionError,
+  normalizeAssistantContextConfig,
+  normalizeSessionId,
+  prepareConversationHistoryWindow,
+  resolveAssistantVisionCapability,
+  resolveTurnImageDelivery,
+  toTurnAttachmentSummaries,
+  validateTurnAttachments,
+} from "../../../assistantSessions";
+import type {
+  AssistantContextConfig,
+  AssistantDocumentAttachmentInput,
+  AssistantImageAttachmentInput,
+} from "@ai-novel/shared/types/assistantEnhancements";
+import { DEFAULT_ASSISTANT_SESSION_ID } from "@ai-novel/shared/types/assistantEnhancements";
 import { AppError } from "../../../../middleware/errorHandler";
 import { outlineWorkbenchDialogue } from "../../../../prompting/prompts/outline/workbenchDialogue.prompt";
 import { outlineInitialGeneratePrompt } from "../../../../prompting/prompts/outline/outline.prompts";
@@ -14,9 +33,64 @@ import { validateOutlineDocument } from "../domain/outlineDocument";
 import { assertValidOutlineEditOperations } from "../domain/outlineEditOperations";
 import { OutlineRepository } from "../infrastructure/OutlineRepository";
 
-type Input = AgentTurnInput & { baseVersion: number; target?: ReviewTarget; action?: "generate_initial" };
-export const outlineConversationScope = (id: string) => JSON.stringify(["outline-workbench", id]);
-const scopeFor = (projectId: string, target?: ReviewTarget) => target ? localReviewScope(projectId, target) : outlineConversationScope(projectId);
+// Character-based soft ceilings for outline workbench history trimming (not model hard limits).
+export const OUTLINE_HISTORY_MAX_CHARS = 12_000;
+export const OUTLINE_HISTORY_MIN_CHARS = 2_000;
+export const DEFAULT_OUTLINE_HISTORY_SOFT_CEILING_CHARS = 16_000;
+export const OUTLINE_LARGE_PROMPT_WARN_CHARS = 80_000;
+
+export function resolveOutlineHistorySoftCeilingChars(): number {
+  const raw = Number(process.env.OUTLINE_HISTORY_SOFT_CEILING_CHARS);
+  if (!Number.isFinite(raw) || raw < OUTLINE_HISTORY_MIN_CHARS) {
+    return DEFAULT_OUTLINE_HISTORY_SOFT_CEILING_CHARS;
+  }
+  return Math.floor(raw);
+}
+
+export function computeOutlineHistoryBudget(documentChars: number, priorProposalChars: number): number {
+  const ceiling = resolveOutlineHistorySoftCeilingChars();
+  return Math.min(
+    OUTLINE_HISTORY_MAX_CHARS,
+    Math.max(OUTLINE_HISTORY_MIN_CHARS, ceiling - documentChars - priorProposalChars),
+  );
+}
+
+export function filterOutlineDocumentForContext(
+  document: OutlineDocument,
+  contextConfig?: AssistantContextConfig | null,
+): Record<string, unknown> {
+  if (!contextConfig?.includedSections && !contextConfig?.chapterRange) {
+    return document as unknown as Record<string, unknown>;
+  }
+  const sections = contextConfig.includedSections
+    ? new Set(contextConfig.includedSections)
+    : null;
+  const has = (key: string) => (sections ? sections.has(key) : true);
+  const fromOrder = contextConfig.chapterRange?.from ?? null;
+  const toOrder = contextConfig.chapterRange?.to ?? null;
+  const chapters = has("chapters")
+    ? document.chapters.filter((chapter, idx) => {
+      const displayOrder = typeof chapter.order === "number" ? chapter.order + 1 : idx + 1;
+      if (fromOrder != null && displayOrder < fromOrder) return false;
+      if (toOrder != null && displayOrder > toOrder) return false;
+      return true;
+    })
+    : [];
+  return {
+    ...(has("story_meta") ? { story: document.story } : { story: { nodeId: document.story.nodeId, title: document.story.title } }),
+    volumes: has("volumes") ? document.volumes : [],
+    chapters,
+    characters: has("characters") ? document.characters : [],
+    payoffs: has("payoffs") ? document.payoffs : [],
+    facts: has("facts") ? document.facts : [],
+  };
+}
+
+type Input = AgentTurnInput & { baseVersion: number; target?: ReviewTarget; action?: "generate_initial"; sessionId?: string };
+export const outlineConversationScope = (id: string, sessionId?: string | null) =>
+  buildAssistantScopeKey("outline_workbench", id, sessionId);
+const scopeFor = (projectId: string, target?: ReviewTarget, sessionId?: string | null) =>
+  target ? localReviewScope(projectId, target) : outlineConversationScope(projectId, sessionId);
 const kinds = ["initial_generation", "edit"];
 const conflict = () => new AppError("大纲或提案已有更新，请根据最新版本继续讨论。", 409, { uiMessage: { key: "serviceErrors:theOutlineOrProposalChangedContinueDiscussingTheLatestVersion" } });
 
@@ -35,17 +109,22 @@ export class OutlineWorkbenchConversation {
   private readonly store: AgentConversationStore;
   constructor(private readonly db: PrismaClient) { this.store = new AgentConversationStore(db); }
 
-  async read(projectId: string): Promise<OutlineConversationTurn[]> {
+  async read(projectId: string, sessionId?: string | null): Promise<OutlineConversationTurn[]> {
     const project = await this.db.outlineProject.findFirst({ where: { id: projectId, status: "active" }, select: { id: true } });
     if (!project) throw new AppError("找不到可编辑的大纲。", 404, { uiMessage: { key: "serviceErrors:noEditableOutlineWasFound" } });
+    const normalizedSessionId = normalizeSessionId(sessionId);
+    const scopeKey = outlineConversationScope(projectId, normalizedSessionId);
+    const isDefaultSession = normalizedSessionId === DEFAULT_ASSISTANT_SESSION_ID;
     const metadata = { id: true, kind: true, status: true, baseVersion: true, createdAt: true, requestText: true } as const;
     const [rows, edits, drafts, revisions] = await this.db.$transaction([
-      this.store.history(outlineConversationScope(projectId)),
+      this.store.history(scopeKey),
       this.db.outlineProposal.findMany({ where: { projectId, kind: "edit" }, select: metadata }),
       this.db.outlineProposal.findMany({ where: { projectId, kind: "initial_generation" }, select: { ...metadata, proposalJson: true } }),
       this.db.outlineRevision.findMany({ where: { projectId, sourceType: { in: ["proposal", "initial_generation"] }, sourceProposalId: { not: null } },
         select: { sourceProposalId: true, version: true } }),
     ], { isolationLevel: "Serializable" });
+    const sessionStore = new AssistantSessionStore(this.db);
+    const attachmentMap = await sessionStore.readTurnAttachmentsMap(rows.map(row => row.id));
     const adoptedVersions = new Map(revisions.map(row => [row.sourceProposalId, row.version]));
     const summaries = new Map(drafts.map(row => [row.id, summarizeDraft(row.proposalJson)]));
     const proposals = [...edits, ...drafts];
@@ -53,46 +132,151 @@ export class OutlineWorkbenchConversation {
       id: row.id, status: row.status, baseVersion: row.baseVersion, kind: row.kind as OutlineConversationResult["kind"],
       draftSummary: summaries.get(row.id), adoptedVersion: adoptedVersions.get(row.id),
     }]));
-    const turns: OutlineConversationTurn[] = rows.map(row => ({ id: row.id, requestText: row.requestText,
-      createdAt: row.createdAt.toISOString(), contextVersion: row.contextVersion, status: row.status as OutlineConversationTurn["status"],
-      thinking: agentReplyLive.recentThinking(row.id, row.status), replyText: row.replyText, parentResultId: row.parentResultId, result: results.get(row.resultId ?? "") ?? null }));
-    const linked = new Set(rows.map(row => row.resultId));
-    for (const row of proposals) if (!linked.has(row.id)) turns.push({
-      id: row.id, requestText: row.requestText ?? "", createdAt: row.createdAt.toISOString(), contextVersion: String(row.baseVersion),
-      status: "completed", replyText: null,
-      parentResultId: null, result: results.get(row.id)!,
-    });
+    const turns: OutlineConversationTurn[] = rows.map(row => ({
+      id: row.id,
+      requestText: row.requestText,
+      createdAt: row.createdAt.toISOString(),
+      contextVersion: row.contextVersion,
+      status: row.status as OutlineConversationTurn["status"],
+      thinking: agentReplyLive.recentThinking(row.id, row.status),
+      replyText: row.replyText,
+      parentResultId: row.parentResultId,
+      result: results.get(row.resultId ?? "") ?? null,
+      ...(attachmentMap.has(row.id) ? { attachments: attachmentMap.get(row.id) } : {}),
+    }));
+    if (isDefaultSession) {
+      const scopePrefix = buildAssistantScopePrefix("outline_workbench", projectId);
+      const allProjectTurns = await this.db.agentConversationTurn.findMany({
+        where: { scopeKey: { startsWith: scopePrefix }, resultId: { not: null } },
+        select: { scopeKey: true, resultId: true },
+      });
+      const defaultScope = outlineConversationScope(projectId);
+      const linked = new Set(rows.map(row => row.resultId));
+      for (const turn of allProjectTurns) {
+        if ((turn.scopeKey === defaultScope || turn.scopeKey.startsWith(`${scopePrefix},`)) && turn.resultId) {
+          linked.add(turn.resultId);
+        }
+      }
+      for (const row of proposals) if (!linked.has(row.id)) turns.push({
+        id: row.id, requestText: row.requestText ?? "", createdAt: row.createdAt.toISOString(), contextVersion: String(row.baseVersion),
+        status: "completed", replyText: null,
+        parentResultId: null, result: results.get(row.id)!,
+      });
+    }
     return turns.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   }
 
   async send(projectId: string, input: Input) {
     const project = await this.db.outlineProject.findFirst({ where: { id: projectId, status: "active" }, select: { id: true } });
     if (!project) throw new AppError("找不到可编辑的大纲。", 404, { uiMessage: { key: "serviceErrors:noEditableOutlineWasFound" } });
-    const scopeKey = scopeFor(projectId, input.target);
-    return this.store.startReply({ ...input, scopeKey, contextVersion: String(input.baseVersion) },
-      () => this.generate(projectId, input), error => {
+    const { documents, images } = validateTurnAttachments(input.attachments);
+    const imageDelivery = images.length > 0
+      ? resolveTurnImageDelivery({
+        images,
+        vision: await resolveAssistantVisionCapability({
+          assistantKind: "outline_workbench",
+          db: this.db,
+        }),
+        imageFallbackMode: input.imageFallbackMode,
+      })
+      : { promptImages: [], degradedNote: null, visionDegraded: false };
+    const scopeKey = scopeFor(projectId, input.target, input.sessionId);
+    const sessionStore = new AssistantSessionStore(this.db);
+    if (!input.target && input.contextConfig) {
+      await sessionStore.patchSessionMeta("outline_workbench", scopeKey, { contextConfig: input.contextConfig });
+    }
+    const result = await this.store.startReply({ ...input, scopeKey, contextVersion: String(input.baseVersion) },
+      () => this.generate(projectId, input, {
+        documents,
+        images: imageDelivery.promptImages,
+        degradedNote: imageDelivery.degradedNote,
+      }), error => {
+      const visionError = formatVisionRejectionError(error, "zh-CN");
+      if (visionError) return visionError;
       const mapped = mapOutlineGenerateFailure(error, "edit");
       return mapped instanceof AppError ? mapped.message : "本轮未能生成回复，可以重新发送这条要求。";
     });
+    if (input.attachments?.length) {
+      await sessionStore.saveTurnAttachments(
+        result.turnId,
+        toTurnAttachmentSummaries(input.attachments, imageDelivery.visionDegraded),
+      );
+    }
+    return result;
   }
 
-  private async generate(projectId: string, input: Input) {
+  private async generate(
+    projectId: string,
+    input: Input,
+    attachmentDelivery?: {
+      documents: AssistantDocumentAttachmentInput[];
+      images: AssistantImageAttachmentInput[];
+      degradedNote: string | null;
+    },
+  ) {
     const current = await new OutlineRepository(this.db).getCurrent(projectId);
     if (!current?.revision || current.project.currentVersion !== input.baseVersion || current.project.status !== "active") throw conflict();
     const document = validateOutlineDocument(JSON.parse(current.revision.documentJson));
     const target = input.target;
-    const prior = input.parentResultId ? await this.db.outlineProposal.findFirst({
+    const scopeKey = scopeFor(projectId, target, input.sessionId);
+    const sessionStore = new AssistantSessionStore(this.db);
+    const sessionMeta = !target ? await sessionStore.readSessionMeta(scopeKey) : null;
+    const contextConfig = !target
+      ? normalizeAssistantContextConfig("outline_workbench", sessionMeta?.contextConfig, input.contextConfig)
+      : null;
+    const includedSections = contextConfig?.includedSections ? new Set(contextConfig.includedSections) : null;
+    const allowPriorProposal = includedSections ? includedSections.has("prior_proposal") : true;
+    const prior = input.parentResultId && allowPriorProposal ? await this.db.outlineProposal.findFirst({
       where: { id: input.parentResultId, projectId, kind: { in: target ? [target.kind + "_edit"] : kinds }, status: { in: ["pending", "applied", "partially_applied"] } },
     }) : null;
-    if (input.parentResultId && !prior) throw conflict();
-    const scopeKey = scopeFor(projectId, target);
+    if (input.parentResultId && allowPriorProposal && !prior) throw conflict();
     const rows = await this.store.history(scopeKey);
-    const history = recentAgentDiscussion(rows);
+    const windowed = contextConfig
+      ? await prepareConversationHistoryWindow({
+        db: this.db,
+        assistantKind: "outline_workbench",
+        scopeKey,
+        rows,
+        contextConfig,
+        existingSummary: sessionMeta?.compressedSummary ?? null,
+        writingLanguage: "zh-CN",
+      })
+      : { recentRows: rows, compressedSummary: null, summaryText: "" };
+    const filteredDocument = contextConfig
+      ? filterOutlineDocumentForContext(document, contextConfig)
+      : document;
+    const documentChars = JSON.stringify(filteredDocument).length;
+    const priorProposalChars = prior?.proposalJson?.length ?? 0;
+    const historyBudget = computeOutlineHistoryBudget(documentChars, priorProposalChars);
+    const history = recentAgentDiscussion(windowed.recentRows, historyBudget);
+    const historyChars = JSON.stringify(history).length;
+    if (documentChars + priorProposalChars + historyChars > OUTLINE_LARGE_PROMPT_WARN_CHARS) {
+      console.warn("[outline] large prompt", {
+        projectId,
+        targetKind: target?.kind ?? "story",
+        documentChars,
+        priorProposalChars,
+        historyChars,
+      });
+    }
     const priorProposal = prior && { kind: prior.kind, status: prior.status, baseVersion: prior.baseVersion, requestText: prior.requestText, payload: JSON.parse(prior.proposalJson) };
     if (target && priorProposal && priorProposal.payload[target.kind + "Id"] !== target.id) throw conflict();
+    const effectiveRequestText = attachmentDelivery?.degradedNote
+      ? `${input.requestText}\n\n[Note: ${attachmentDelivery.degradedNote}]`
+      : input.requestText;
     const { answer, invocation, replyText } = target
-      ? await generateLocalReview(this.db, projectId, target, input.requestId, document, { requestText: input.requestText, baseVersion: input.baseVersion, history, priorProposal })
-      : await this.generateWhole(input, document, history, priorProposal);
+      ? await generateLocalReview(this.db, projectId, target, input.requestId, document, { requestText: effectiveRequestText, baseVersion: input.baseVersion, history, priorProposal })
+      : await this.generateWhole(
+        { ...input, requestText: effectiveRequestText },
+        filteredDocument,
+        history,
+        priorProposal,
+        {
+          conversationSummary: windowed.summaryText || undefined,
+          documentAttachments: attachmentDelivery?.documents?.length ? attachmentDelivery.documents : undefined,
+          imageAttachments: attachmentDelivery?.images?.length ? attachmentDelivery.images : undefined,
+        },
+      );
     if (answer.kind === "edit" || answer.kind === "chapter_edit" || answer.kind === "volume_edit") assertValidOutlineEditOperations(answer.payload.operations, { document });
     await this.db.$transaction(async tx => {
       const latest = await tx.outlineProject.findUniqueOrThrow({ where: { id: projectId }, select: { updatedAt: true } });
@@ -113,11 +297,29 @@ export class OutlineWorkbenchConversation {
     });
   }
 
-  private async generateWhole(input: Input, document: OutlineDocument, history: {author: string; assistant: string | null}[],
-    priorProposal: { kind: string; status: string; payload: unknown } | null) {
+  private async generateWhole(
+    input: Input,
+    document: OutlineDocument | Record<string, unknown>,
+    history: {author: string; assistant: string | null}[],
+    priorProposal: { kind: string; status: string; payload: unknown } | null,
+    extras?: {
+      conversationSummary?: string;
+      documentAttachments?: AssistantDocumentAttachmentInput[];
+      imageAttachments?: AssistantImageAttachmentInput[];
+    },
+  ) {
     const dialogue = input.action === "generate_initial" ? null : await agentReplyLive.during(input.requestId, "大纲助手正在回复…", true, itemKey =>
       runOutlineProposalStructuredCall({ asset: outlineWorkbenchDialogue, options: {itemKey},
-        promptInput: { requestText: input.requestText, baseVersion: input.baseVersion, document, history, priorProposal } }));
+        promptInput: {
+          requestText: input.requestText,
+          baseVersion: input.baseVersion,
+          document,
+          history,
+          priorProposal,
+          ...(extras?.conversationSummary ? { conversationSummary: extras.conversationSummary } : {}),
+          ...(extras?.documentAttachments ? { documentAttachments: extras.documentAttachments } : {}),
+          ...(extras?.imageAttachments ? { imageAttachments: extras.imageAttachments } : {}),
+        } }));
     let answer: NonNullable<typeof dialogue>["output"]["answer"] = dialogue?.output.answer ?? { kind: "initial_generation", payload: null };
     let replyText = dialogue?.output.replyText ?? "";
     let invocation = dialogue?.meta.invocation;
@@ -138,8 +340,8 @@ export class OutlineWorkbenchConversation {
     return { answer, invocation, replyText };
   }
 
-  async interrupt(projectId: string, turnId: string, target?: ReviewTarget) {
-    await this.store.stop(scopeFor(projectId, target), turnId, "interrupted", "本轮讨论已结束。");
+  async interrupt(projectId: string, turnId: string, target?: ReviewTarget, sessionId?: string | null) {
+    await this.store.stop(scopeFor(projectId, target, sessionId), turnId, "interrupted", "本轮讨论已结束。");
     agentReplyLive.end(turnId);
   }
 }

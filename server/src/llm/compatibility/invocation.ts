@@ -7,6 +7,8 @@ import { getLlmUsageTrackingContext, recordTrackedLlmUsage, runWithLlmUsageTrack
 import { nextInvocationAttempt, captureInvocationParse, invocationMessages, invocationChunkText, hasInvocationToken } from "./observation";
 import { readResponseFinishReason } from "../../platform/llm/diagnostics/structuredEvidence";
 import {trackDemoModelRequest} from "../../platform/deployment/demo/activity";
+import { isLlmLiveFactoryObservationEnabled } from "../../platform/llm/live/liveConfig";
+import { getActiveLlmLiveContext } from "../../platform/llm/live/liveContext";
 const LLM_USAGE_PATCHED = Symbol("LLM_USAGE_PATCHED");
 type PatchableChatOpenAI = ChatOpenAI & { [LLM_USAGE_PATCHED]?: boolean };
 // Object identity distinguishes SDK batch children already observed through invoke.
@@ -14,6 +16,7 @@ const batchObservations = new AsyncLocalStorage<readonly WeakSet<object>[]>();
 function beginAttempt(meta: LlmUsageTrackingMeta | undefined, input: unknown, secrets: readonly string[], startedAt = new Date()) {
     const context = getLlmUsageTrackingContext();
     const notify = captureInvocationUsageObserver();
+    const activeLive = isLlmLiveFactoryObservationEnabled() ? getActiveLlmLiveContext() : undefined;
     const invocationId = randomUUID();
     const identity = nextInvocationAttempt(invocationId);
     const attachParse = captureInvocationParse(invocationId, secrets);
@@ -40,7 +43,10 @@ function beginAttempt(meta: LlmUsageTrackingMeta | undefined, input: unknown, se
                     response_metadata: { tokenUsage: failure.tokenUsage ?? failure.diagnostics?.tokenUsage, usage: failure.usage },
                 }, { protocol });
             }
-            const record: InvocationUsageRecord = { invocationId, ...identity, firstTokenMs, durationMs: Date.now() - startedAt.getTime(), structuredMode: meta?.structuredMode ?? null, startedAt, finishedAt: new Date(), usage, status,
+            const record: InvocationUsageRecord = { invocationId, ...identity, firstTokenMs, durationMs: Date.now() - startedAt.getTime(), structuredMode: meta?.structuredMode ?? null,
+                ...(meta?.routeDegraded === true ? { routeDegraded: true } : {}),
+                ...(meta?.fallbackUsed === true ? { fallbackUsed: true } : {}),
+                startedAt, finishedAt: new Date(), usage, status,
                 budgetTrace: meta?.budgetTrace ?? null, finishReason,
                 provider: meta?.provider ? String(meta.provider) : null, model: meta?.model ?? null, requestProtocol: protocol,
                 runId: context?.directorNextRunId ?? null,
@@ -51,6 +57,25 @@ function beginAttempt(meta: LlmUsageTrackingMeta | undefined, input: unknown, se
                 workflowTaskId: context?.workflowTaskId ?? null, novelId: context?.novelId ?? meta?.promptMeta?.novelId ?? null,
                 chapterId: meta?.promptMeta?.chapterId ?? null, stage: meta?.promptMeta?.stage ?? context?.stage ?? null,
                 promptId: meta?.promptMeta?.promptId ?? null, promptVersion: meta?.promptMeta?.promptVersion ?? null };
+            if (activeLive) {
+                activeLive.session.recordAttempt({
+                    invocationId,
+                    kind: activeLive.attemptKind,
+                    provider: record.provider,
+                    model: record.model,
+                    requestProtocol: record.requestProtocol,
+                    structuredMode: record.structuredMode,
+                    status: record.status,
+                    durationMs: record.durationMs,
+                    firstTokenMs: record.firstTokenMs,
+                    startedAt: record.startedAt.toISOString(),
+                    finishedAt: record.finishedAt.toISOString(),
+                    tokenUsage: usage ? { ...usage, reasoningTokens: usage.reasoningTokens ?? null } : null,
+                    error: error ? (error instanceof Error ? error.message : String(error)) : null,
+                    ...(meta?.fallbackUsed === true ? { fallbackUsed: true } : {}),
+                    ...(meta?.routeDegraded === true ? { routeDegraded: true } : {}),
+                }, usage);
+            }
             await notify(record);
             await new PrismaInvocationUsageRepository(prisma.llmInvocationUsageRecord).record(record).then(async () => {
                 const historyEnabled = (await settings).enabled;

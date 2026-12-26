@@ -5,6 +5,10 @@ import {
   bookAnalysisChapterMicroOutputSchema,
   bookAnalysisChapterSplitOutputSchema,
 } from "../../../services/bookAnalysis/shared/bookAnalysisSchemas";
+import {
+  validateBookAnalysisChapterMicro,
+  validateBookAnalysisChapterSplit,
+} from "./bookAnalysisPostValidate";
 
 export interface BookAnalysisChapterSplitPromptInput {
   content: string;
@@ -34,6 +38,7 @@ export const bookAnalysisChapterSplitPrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisChapterSplitOutputSchema,
+  postValidate: validateBookAnalysisChapterSplit,
   render: (input) => [
     new SystemMessage([
       "你是中文长文章节切分助手。",
@@ -43,7 +48,7 @@ export const bookAnalysisChapterSplitPrompt: PromptAsset<
       '{ "chapters": [{ "title": "...", "startOffset": 0, "endOffset": 100 }] }',
       "规则：",
       "1. offset 使用 0-based 字符位置，startOffset 包含章节标题所在位置，endOffset 为该章结束后的第一个字符位置。",
-      "2. 章节必须按原文顺序排列，不能重叠，不能越界。",
+      "2. 章节必须按原文顺序排列，不能重叠，不能越界，且必须完整覆盖原文所有非空白内容（开头、章间与结尾都不能遗漏非空白正文）。",
       "3. 如果无法可靠判断章节边界，返回空数组，不要硬编。",
       "4. title 使用原文里最接近章节标题的短文本。",
     ].join("\n")),
@@ -70,6 +75,7 @@ export const bookAnalysisChapterMicroPrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisChapterMicroOutputSchema,
+  postValidate: validateBookAnalysisChapterMicro,
   render: (input) => [
     new SystemMessage([
       "你是中文网文单章微距拆书教练，服务对象是想把好书技法直接用到自己落笔写作中的新手作者。",

@@ -19,7 +19,10 @@ export function bookEditAgentRouter() {
   router.get("/novels/:novelId/book-edit-agent", async (req, res, next) => {
     try {
       const novelId = nonEmpty.parse(req.params.novelId);
-      const data = await bookEditAgentService.getState(novelId);
+      const sessionId = typeof req.query.sessionId === "string" && req.query.sessionId.trim()
+        ? req.query.sessionId.trim()
+        : undefined;
+      const data = await bookEditAgentService.getState(novelId, sessionId);
       res.json({ success: true, data });
     } catch (error) {
       next(error);
@@ -41,7 +44,10 @@ export function bookEditAgentRouter() {
     try {
       const novelId = nonEmpty.parse(req.params.novelId);
       const turnId = nonEmpty.parse(req.params.turnId);
-      const status = await bookEditAgentService.turnStatus(novelId, turnId);
+      const sessionId = typeof req.query.sessionId === "string" && req.query.sessionId.trim()
+        ? req.query.sessionId.trim()
+        : undefined;
+      const status = await bookEditAgentService.turnStatus(novelId, turnId, sessionId);
       streamAgentReply(res, turnId, status);
     } catch (error) {
       next(error);
@@ -52,7 +58,12 @@ export function bookEditAgentRouter() {
     try {
       const novelId = nonEmpty.parse(req.params.novelId);
       const turnId = nonEmpty.parse(req.params.turnId);
-      await bookEditAgentService.interruptTurn(novelId, turnId);
+      const sessionId = typeof req.body?.sessionId === "string" && req.body.sessionId.trim()
+        ? req.body.sessionId.trim()
+        : typeof req.query.sessionId === "string" && req.query.sessionId.trim()
+          ? req.query.sessionId.trim()
+          : undefined;
+      await bookEditAgentService.interruptTurn(novelId, turnId, sessionId);
       res.json({ success: true });
     } catch (error) {
       next(error);

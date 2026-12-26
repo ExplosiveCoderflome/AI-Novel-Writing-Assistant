@@ -23,6 +23,9 @@ export function DirectorChapterEditor({
   initialImpact,
   initialRevisionFocus,
   onImpactApplied,
+  hasDownstreamChapters,
+  onHandoffToBookEdit,
+  onHandoffToStoryBranching,
 }: {
   novelId: string;
   chapterId: string;
@@ -31,6 +34,9 @@ export function DirectorChapterEditor({
   initialImpact?: ChapterEditorShellProps["initialImpact"];
   initialRevisionFocus?: DirectorEditorRevisionFocus | null;
   onImpactApplied?: () => void | Promise<void>;
+  hasDownstreamChapters?: boolean;
+  onHandoffToBookEdit?: (prompt: string) => void;
+  onHandoffToStoryBranching?: (request: { forkAfterChapterOrder: number; authorQuestion: string }) => void;
 }) {
   useUiTranslation("directorNext");
   const editingState = useRef({ isDirty: false, isBusy: false, hasCandidate: false });
@@ -154,6 +160,9 @@ export function DirectorChapterEditor({
               initialImpact={initialImpact}
               initialRevisionFocus={initialRevisionFocus}
               onImpactApplied={onImpactApplied}
+              hasDownstreamChapters={hasDownstreamChapters}
+              onHandoffToBookEdit={onHandoffToBookEdit}
+              onHandoffToStoryBranching={onHandoffToStoryBranching}
               onEditingStateChange={(state) => {
                 editingState.current = state;
               }}

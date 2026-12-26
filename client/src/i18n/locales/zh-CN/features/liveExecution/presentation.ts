@@ -1,5 +1,6 @@
 export default {
   "connecting": "正在连接",
+  "waitingRetry": "等待重试",
   "generating": "正在生成",
   "organizing": "正在整理",
   "checking": "正在检查",

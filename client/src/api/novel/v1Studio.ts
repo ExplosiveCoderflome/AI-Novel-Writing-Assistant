@@ -1,0 +1,241 @@
+import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type {
+  AuthorEditObservation,
+  AuthorPreferenceCandidate,
+  AuthorPreferenceDimension,
+  AuthorPreferenceScope,
+  ConfirmedAuthorPreferenceRule,
+  ConfirmedBookUnderstanding,
+  IndependentReaderRunResult,
+  ReaderPersonaType,
+  ResolvedAuthorPreferenceStack,
+  SafeChapterRewriteCandidate,
+  SecondDraftBatchApplyResult,
+  SecondDraftPassType,
+  SecondDraftPlan,
+  SecondDraftProposalItem,
+  SecondDraftUndoReceipt,
+  StoryBranchMergePreview,
+  StoryBranchMergeResult,
+  StoryBranchSession,
+  ThreeLayerChapterChangeImpactReport,
+} from "@ai-novel/shared/types/novel";
+import { apiClient } from "../client";
+
+export async function getNovelConfirmedUnderstanding(novelId: string) {
+  const { data } = await apiClient.get<ApiResponse<ConfirmedBookUnderstanding>>(
+    `/novels/${novelId}/v1/understanding`,
+  );
+  return data;
+}
+
+export async function runNovelIndependentReader(
+  novelId: string,
+  payload: {
+    fromChapterOrder?: number;
+    toChapterOrder: number;
+    persona?: ReaderPersonaType;
+    mode?: "d1_mini_cold_read" | "cumulative_chapter_read";
+    includeCurveDiagnosis?: boolean;
+    provider?: string;
+    model?: string;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<IndependentReaderRunResult>>(
+    `/novels/${novelId}/v1/reader/cold-read`,
+    payload,
+  );
+  return data;
+}
+
+export async function getNovelAuthorPreferences(
+  novelId: string,
+  params?: {
+    chapterOrder?: number;
+    characterId?: string;
+    sceneTag?: string;
+    crossBookOptIn?: boolean;
+  },
+) {
+  const { data } = await apiClient.get<ApiResponse<ResolvedAuthorPreferenceStack>>(
+    `/novels/${novelId}/v1/preferences`,
+    { params },
+  );
+  return data;
+}
+
+export async function proposeNovelAuthorPreferences(
+  novelId: string,
+  payload: {
+    observations: Omit<AuthorEditObservation, "novelId">[];
+    provider?: string;
+    model?: string;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<{
+    eligibleActiveCount: number;
+    ignoredPassiveCount: number;
+    candidates: AuthorPreferenceCandidate[];
+    skippedReason?: string;
+  }>>(`/novels/${novelId}/v1/preferences/propose`, payload);
+  return data;
+}
+
+export async function confirmNovelAuthorPreference(
+  novelId: string,
+  payload: {
+    dimension: AuthorPreferenceDimension;
+    title: string;
+    ruleStatement: string;
+    scope: AuthorPreferenceScope;
+    characterId?: string | null;
+    sceneTag?: string | null;
+    chapterOrder?: number | null;
+    examples?: Array<{ beforeText: string; afterText: string; chapterOrder: number }>;
+    crossBookAllowed?: boolean;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<ConfirmedAuthorPreferenceRule>>(
+    `/novels/${novelId}/v1/preferences/confirm`,
+    payload,
+  );
+  return data;
+}
+
+export async function revokeNovelAuthorPreference(novelId: string, ruleId: string) {
+  const { data } = await apiClient.delete<ApiResponse<{ revoked: boolean }>>(
+    `/novels/${novelId}/v1/preferences/${ruleId}`,
+  );
+  return data;
+}
+
+export async function generateNovelSecondDraftPlan(
+  novelId: string,
+  payload: {
+    fromChapterOrder?: number;
+    toChapterOrder?: number;
+    passes?: SecondDraftPassType[];
+    skippedPasses?: SecondDraftPassType[];
+    provider?: string;
+    model?: string;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<SecondDraftPlan>>(
+    `/novels/${novelId}/v1/second-draft/plan`,
+    payload,
+  );
+  return data;
+}
+
+export async function applyNovelSecondDraftProposals(
+  novelId: string,
+  payload: {
+    proposals: SecondDraftProposalItem[];
+    excludeProposalIds?: string[];
+    label?: string;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<SecondDraftBatchApplyResult>>(
+    `/novels/${novelId}/v1/second-draft/apply`,
+    payload,
+  );
+  return data;
+}
+
+export async function undoNovelSecondDraftReceipt(
+  novelId: string,
+  payload: {
+    receipt: SecondDraftUndoReceipt;
+    proposalId?: string;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<{
+    restoredProposalIds: string[];
+    blockedItems: Array<{ proposalId: string; reason: string }>;
+  }>>(`/novels/${novelId}/v1/second-draft/undo`, payload);
+  return data;
+}
+
+export async function previewSafeWholeChapterRewrite(
+  novelId: string,
+  chapterId: string,
+  payload: {
+    candidateContent: string;
+    reason: string;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<{
+    ok: true;
+    candidate: SafeChapterRewriteCandidate;
+    proposal: SecondDraftProposalItem;
+  }>>(`/novels/${novelId}/v1/chapters/${chapterId}/safe-rewrite-preview`, payload);
+  return data;
+}
+
+export async function exploreNovelStoryBranches(
+  novelId: string,
+  payload: {
+    forkAfterChapterOrder: number;
+    authorQuestion: string;
+    projectionChapters?: number;
+    includeTrialScene?: boolean;
+    provider?: string;
+    model?: string;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<StoryBranchSession>>(
+    `/novels/${novelId}/v1/branching/explore`,
+    payload,
+  );
+  return data;
+}
+
+export async function previewNovelStoryBranchMerge(
+  novelId: string,
+  payload: {
+    session: StoryBranchSession;
+    branchId: string;
+    mode: "whole_route" | "single_trial_scene";
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<StoryBranchMergePreview>>(
+    `/novels/${novelId}/v1/branching/preview-merge`,
+    payload,
+  );
+  return data;
+}
+
+export async function mergeNovelStoryBranchScene(
+  novelId: string,
+  payload: {
+    session: StoryBranchSession;
+    branchId: string;
+    targetChapterId: string;
+    mode: "whole_route" | "single_trial_scene";
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<StoryBranchMergeResult>>(
+    `/novels/${novelId}/v1/branching/merge`,
+    payload,
+  );
+  return data;
+}
+
+export async function analyzeNovelChapterChangeImpact(
+  novelId: string,
+  chapterId: string,
+  payload: {
+    previousContent: string;
+    nextContent: string;
+    changeKind?: "edit" | "delete" | "reorder" | "rename" | "undo";
+    changedFactTerms?: string[];
+    affectedCharacterNames?: string[];
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<{
+    isHistoricalChapter: boolean;
+    triggered: boolean;
+    report: ThreeLayerChapterChangeImpactReport | null;
+  }>>(`/novels/${novelId}/v1/chapters/${chapterId}/change-impact`, payload);
+  return data;
+}

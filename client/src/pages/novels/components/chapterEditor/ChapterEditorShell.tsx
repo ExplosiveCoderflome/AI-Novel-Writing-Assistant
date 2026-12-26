@@ -1,11 +1,10 @@
 import {provenanceLabel} from "@/lib/prosePresentation";
-import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, localizeMessage, createUiMessageError, presentErrorMessage } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation, createUiMessageError, presentErrorMessage } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   ChapterEditorDiagnosticCard,
   ChapterEditorCursorContinuationRequest,
@@ -13,7 +12,6 @@ import type {
   ChapterEditorOperation,
   ChapterEditorRecommendedTask,
   ChapterEditorRevisionScope,
-  ChapterEditorTargetRange,
   ChapterEditorWorkspaceResponse,
   ReviewIssue,
 } from "@ai-novel/shared/types/novel";
@@ -22,11 +20,10 @@ import { useCandidateAcceptance, useCandidateReview } from "./review";
 import { applySavedRevisionToWorkspace, findRecommendedDiagnostic, removeCompletedDiagnostic } from "./diagnostics";
 import {
   readChapterQualityDebtDetails,
-  type ChapterQualityDebtDetails,
 } from "@ai-novel/shared/types/chapterQualityLoop";
-import { AlertTriangle, ArrowLeft, Check, History, Loader2, Lock, LockOpen, PanelLeftOpen, PanelRightOpen, X } from "lucide-react";
+import { AlertTriangle, PanelLeftOpen, PanelRightOpen } from "lucide-react";
 import { createNovelSnapshot, previewChapterAiRevision, previewChapterCursorContinuation, resolveChapterAuditIssue, reviewNovelChapter, updateNovelChapter } from "@/api/novel";
-import { getNovelHumanStyleFeedback, recordNovelHumanStyleFeedback, removeNovelHumanStyleFeedback, setNovelChapterProvenance } from "@/api/novel/chapters";
+import { setNovelChapterProvenance } from "@/api/novel/chapters";
 
 import { buildHumanFeedbackInstruction, buildHumanFeedbackRepairBrief } from "@/pages/directorNext/workspace/selectionRange";
 import { resolveRevisionFocusParagraph } from "@/pages/directorNext/workspace/editing/directorChapterAdapter";
@@ -64,58 +61,20 @@ import {
   useChapterDraft,
 } from "./document";
 
-const EMPTY_SESSION: ChapterEditorSessionState = {
-  sessionId: "",
-  scope: "selection",
-  targetRange: {
-    from: 0,
-    to: 0,
-    text: "",
-  },
-  candidates: [],
-  activeCandidateId: null,
-  status: "idle",
-  viewMode: "block",
-  mode: "revision",
-};
-
-function formatQualityDebtSource(source: string | null): string {
-  if (source === "repair_recheck") return uiI18n.t("presentation.reviewAfterAutomaticRepair", {ns: "chapterEditor"});
-  if (source === "pipeline_review") return uiI18n.t("presentation.automaticAiReview", {ns: "chapterEditor"});
-  if (source === "manual_review") return uiI18n.t("presentation.manualReview", {ns: "chapterEditor"});
-  return uiI18n.t("presentation.historicalQualityRecord", {ns: "chapterEditor"});
-}
-
-function formatQualityDebtAttempts(details: ChapterQualityDebtDetails): string {
-  if (details.repairAttemptsUsed === null) {
-    return uiI18n.t("presentation.automaticRepairAttemptsWereNotRecordedInThisHistory", {ns: "chapterEditor"});
-  }
-  if (details.repairAttemptsAllowed === 0) {
-    return uiI18n.t("presentation.repairAttemptsDisabled",{ns:"chapterEditor",used:details.repairAttemptsUsed});
-  }
-  return uiI18n.t("presentation.repairAttempts",{ns:"chapterEditor",used:details.repairAttemptsUsed,allowed:details.repairAttemptsAllowed ?? uiI18n.t("unavailable")});
-}
-
-function toSelectionFromRange(
-  content: string,
-  range?: Pick<ChapterEditorTargetRange, "from" | "to"> | null,
-): ChapterEditorSelectionRange | null {
-  if (!range) {
-    return null;
-  }
-  if (range.from < 0 || range.to <= range.from || range.to > content.length) {
-    return null;
-  }
-  const text = content.slice(range.from, range.to);
-  if (!text.trim()) {
-    return null;
-  }
-  return {
-    from: range.from,
-    to: range.to,
-    text,
-  };
-}
+import {
+  EMPTY_CHAPTER_EDITOR_SESSION as EMPTY_SESSION,
+  toSelectionFromRange,
+  useChapterEditorLayout,
+} from "./useChapterEditorLayout";
+import { ChapterEditorTopBar, ChapterQualityNoticeCard } from "./ChapterEditorTopBar";
+import { ChapterEditorFocusBanner } from "./ChapterEditorFocusBanner";
+import { useAuthorFeedback } from "./feedback/useAuthorFeedback";
+import {
+  AuthorPreferenceCandidateBanner,
+  HistoricalChapterImpactBanner,
+  useHistoricalChapterImpact,
+  useManualEditPreferenceProposal,
+} from "@/components/chapterEditing";
 
 export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const { t } = useUiTranslation(["chapterEditor", "directorNext", "common"]);
@@ -138,11 +97,26 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const initialRevisionFocusKeyRef = useRef<string | null>(null);
   const [activeRevisionFocusParagraph, setActiveRevisionFocusParagraph] = useState<number | null>(null);
   const [dismissedRevisionFocusKey, setDismissedRevisionFocusKey] = useState<string | null>(null);
-  const pendingContrastRef = useRef<{ issueTags: HumanStyleIssueTag[]; feedbackNote?: string } | null>(null);
   const qualityDebtDetails = useMemo(
     () => readChapterQualityDebtDetails(chapter?.riskFlags),
     [chapter?.riskFlags],
   );
+  const authorFeedback = useAuthorFeedback({ novelId, chapterId: chapter?.id });
+  const preferenceProposal = useManualEditPreferenceProposal({ novelId, chapterOrder: chapter?.order });
+  const historicalImpact = useHistoricalChapterImpact({ novelId });
+  const {
+    selectedIssueTags,
+    saveContrastOnAccept,
+    setSaveContrastOnAccept,
+    toggleIssueTag,
+    stageContrastFeedback,
+    clearContrastFeedback,
+    resetAfterAccept,
+    persistAcceptedContrast,
+    humanFeedbackSummary,
+    recordFeedbackMutation,
+    removeFeedbackMutation,
+  } = authorFeedback;
 
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [selection, setSelection] = useState<ChapterEditorSelectionRange | null>(null);
@@ -155,8 +129,6 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const [focusedReviewError, setFocusedReviewError] = useState<string | null>(null);
   const [focusedReviewIssueIndex, setFocusedReviewIssueIndex] = useState<number | null>(null);
   const [focusedReviewCandidateCursor, setFocusedReviewCandidateCursor] = useState(0);
-  const [selectedIssueTags, setSelectedIssueTags] = useState<HumanStyleIssueTag[]>([]);
-  const [saveContrastOnAccept, setSaveContrastOnAccept] = useState(false);
   const [provenanceOverride, setProvenanceOverride] = useState<import("@ai-novel/shared/types/novel").ChapterAuthorProvenance | null>(null);
   const [selectedDiagnosticId, setSelectedDiagnosticId] = useState<string | null>(null);
   const [focusRequestKey, setFocusRequestKey] = useState(0);
@@ -185,10 +157,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     setFocusedReviewError(null);
     setFocusedReviewIssueIndex(null);
     setFocusedReviewCandidateCursor(0);
-    setSelectedIssueTags([]);
-    setSaveContrastOnAccept(false);
     setProvenanceOverride(null);
-    pendingContrastRef.current = null;
     setRevisionScope("selection");
     setIsVersionDrawerOpen(false);
     setLoadedSnapshotId(null);
@@ -289,24 +258,44 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       if (!chapter) {
         throw createUiMessageError({ key: "chapterEditor:presentation.noChapterIsSelected" });
       }
+      const previousContent = draft.savedContent;
+      const wasSnapshotRestore = Boolean(loadedSnapshotId);
       if (loadedSnapshotId) {
         await createNovelSnapshot(novelId, {
           triggerType: "manual",
           label: `chapter-editor:before-version-load:${chapter.order}:${Date.now()}`,
         });
       }
-      return updateNovelChapter(novelId, chapter.id, { content: nextContent, expectedUpdatedAt: draft.savedUpdatedAt, expectedContent: draft.savedContent });
+      const response = await updateNovelChapter(novelId, chapter.id, { content: nextContent, expectedUpdatedAt: draft.savedUpdatedAt, expectedContent: draft.savedContent });
+      return { response, previousContent, nextContent, wasSnapshotRestore };
     },
     onMutate: () => {
       setSaveStatus("saving");
     },
-    onSuccess: async (response, nextContent) => {
+    onSuccess: async ({ response, previousContent, nextContent, wasSnapshotRestore }) => {
       draft.acknowledgeSave(nextContent, { content: response.data?.content, updatedAt: String(response.data?.updatedAt ?? Date.now()) });
       setLoadedSnapshotId(null);
       setSaveStatus("saved");
       await invalidateChapterQueries();
       await props.onChapterSaved?.();
       toast.success(uiI18n.t("presentation.chapterManuscriptSaved", {ns: "chapterEditor"}));
+      if (chapter) {
+        void preferenceProposal.recordManualSave({
+          chapterId: chapter.id,
+          chapterOrder: chapter.order,
+          beforeContent: previousContent,
+          afterContent: nextContent,
+          isSnapshotRestore: wasSnapshotRestore,
+        });
+        void historicalImpact.analyzeSavedChapter({
+          chapterId: chapter.id,
+          chapterOrder: chapter.order,
+          chapterTitle: chapter.title,
+          beforeContent: previousContent,
+          afterContent: nextContent,
+          hasDownstreamChapters: props.hasDownstreamChapters,
+        });
+      }
     },
     onError: (error) => {
       setSaveStatus("error");
@@ -502,42 +491,6 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     },
   });
 
-  const humanFeedbackQuery = useQuery({
-    queryKey: ["directorBookHumanFeedback", novelId],
-    queryFn: () => getNovelHumanStyleFeedback(novelId),
-    enabled: Boolean(novelId),
-    retry: false,
-  });
-
-  const recordFeedbackMutation = useMutation({
-    mutationFn: async (input: { excerpt: string; preferredText?: string; issueTags: HumanStyleIssueTag[]; feedbackNote?: string }) => {
-      if (!chapter) {
-        throw createUiMessageError({ key: "chapterEditor:presentation.noChapterIsSelected" });
-      }
-      return recordNovelHumanStyleFeedback(novelId, chapter.id, input);
-    },
-    onSuccess: async (response) => {
-      const count = response.data?.contrastPairs.length ?? 0;
-      setSelectedIssueTags([]);
-      await queryClient.invalidateQueries({ queryKey: ["directorBookHumanFeedback", novelId] });
-      toast.success(uiI18n.t("proseExampleSavedInTotalFutureWritingAndRevisions", { ns: "directorNext", count }));
-    },
-    onError: (error) => {
-      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("proseTheExampleCouldNotBeSavedTryAgain", { ns: "directorNext" }));
-    },
-  });
-
-  const removeFeedbackMutation = useMutation({
-    mutationFn: (aiPattern: string) => removeNovelHumanStyleFeedback(novelId, aiPattern),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["directorBookHumanFeedback", novelId] });
-      toast.success(uiI18n.t("removeExampleSuccess", { ns: "chapterEditor" }));
-    },
-    onError: (error) => {
-      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("removeExampleFailed", { ns: "chapterEditor" }));
-    },
-  });
-
   const effectiveProvenance: import("@ai-novel/shared/types/novel").ChapterAuthorProvenance | null =
     provenanceOverride
     ?? chapter?.authorProvenance
@@ -625,25 +578,17 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
           } : cached,
         );
       }
-      if (saveContrastOnAccept && session.mode === "revision" && session.targetRange?.text?.trim() && chapter) {
-        const meta = pendingContrastRef.current;
-        const preferredText = review.resultText?.trim() || activeCandidate?.content?.trim() || "";
-        if (preferredText) {
-          await recordNovelHumanStyleFeedback(novelId, chapter.id, {
-            excerpt: session.targetRange.text,
-            preferredText,
-            issueTags: meta?.issueTags ?? selectedIssueTags,
-            feedbackNote: meta?.feedbackNote ?? (revisionInstruction.trim() || undefined),
-          }).catch(() => null);
-          await queryClient.invalidateQueries({ queryKey: ["directorBookHumanFeedback", novelId] });
-        }
+      if (session.mode === "revision" && session.targetRange?.text?.trim()) {
+        await persistAcceptedContrast({
+          excerpt: session.targetRange.text,
+          preferredText: review.resultText?.trim() || activeCandidate?.content?.trim() || "",
+          fallbackNote: revisionInstruction.trim() || undefined,
+        });
       }
       setSaveStatus("saved");
       setSession(EMPTY_SESSION);
       setRevisionInstruction("");
-      setSelectedIssueTags([]);
-      setSaveContrastOnAccept(false);
-      pendingContrastRef.current = null;
+      resetAfterAccept();
       setSelectedDiagnosticId(null);
       await invalidateChapterQueries();
       await props.onChapterSaved?.();
@@ -733,8 +678,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       repairApproach: diagnosticCard.repairApproach,
       mustPreserve: diagnosticCard.mustPreserve,
     } : options?.repairBrief;
-    pendingContrastRef.current = options?.contrastFeedback ?? null;
-    setSaveContrastOnAccept(Boolean(options?.contrastFeedback));
+    stageContrastFeedback(options?.contrastFeedback);
     const request = buildAiRevisionRequest({
       source,
       scope,
@@ -882,8 +826,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
 
   const handleReject = () => {
     setSession(EMPTY_SESSION);
-    setSaveContrastOnAccept(false);
-    pendingContrastRef.current = null;
+    clearContrastFeedback();
   };
 
   const handleLoadSnapshotContent = (content: string, snapshotId: string) => {
@@ -1049,77 +992,26 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     ? getParagraphIndicesForRange(contentDraft, { from: cursorOffset, to: cursorOffset })
     : null;
   const cursorTargetLabel = cursorParagraph ? uiI18n.t("presentation.paragraphCursor",{ns:"chapterEditor",paragraph:cursorParagraph.startIndex+1}) : uiI18n.t("presentation.atTheManuscriptCursor", {ns: "chapterEditor"});
-  const [layoutMode, setLayoutMode] = useState<"standard" | "wide" | "immersive">(() => {
-    try {
-      const saved = globalThis.localStorage?.getItem("ai-novel:chapter-editor:layout:v1");
-      return saved === "wide" || saved === "immersive" ? saved : "standard";
-    } catch {
-      return "standard";
-    }
-  });
+  const {
+    layoutMode,
+    setLayoutMode,
+    panelsCollapsed,
+    setPanelsCollapsed,
+    effectiveLayout,
+    leftCollapsed,
+    rightCollapsed,
+    rightPanelCollapsed,
+    openQualityNotice,
+  } = useChapterEditorLayout(session.status === "idle");
 
-  useEffect(() => {
-    try {
-      globalThis.localStorage?.setItem("ai-novel:chapter-editor:layout:v1", layoutMode);
-    } catch {
-      // Best-effort persistence.
-    }
-  }, [layoutMode]);
-
-  const [panelsCollapsed, setPanelsCollapsed] = useState<{ left: boolean; right: boolean }>(() => {
-    try {
-      const saved = globalThis.localStorage?.getItem("ai-novel:chapter-editor:panels:v1");
-      const parsed = saved ? JSON.parse(saved) as { left?: unknown; right?: unknown } : null;
-      return { left: parsed?.left === true, right: parsed?.right === true };
-    } catch {
-      return { left: false, right: false };
-    }
-  });
-
-  useEffect(() => {
-    try {
-      globalThis.localStorage?.setItem("ai-novel:chapter-editor:panels:v1", JSON.stringify(panelsCollapsed));
-    } catch {
-      // Best-effort persistence.
-    }
-  }, [panelsCollapsed]);
-
-  // Candidate review always gets the full three-column layout: its accept /
-  // reject controls live in the right panel.
-  const effectiveLayout = session.status !== "idle" ? "standard" : layoutMode;
-  const rightPanelCollapsed = panelsCollapsed.right && session.status === "idle";
-  const leftCollapsed = panelsCollapsed.left;
-  const rightCollapsed = effectiveLayout === "standard" && rightPanelCollapsed;
-
-  const openQualityNotice = () => {
-    setLayoutMode("standard");
-    setPanelsCollapsed((current) => ({ ...current, left: false }));
-  };
   const qualityNotice = qualityDebtDetails ? (
-    <section aria-label={uiI18n.t("chapterQualityNotices", {ns: "chapterEditor"})} className="space-y-3 rounded-xl bg-amber-50 px-3 py-3 text-sm text-amber-950">
-      <div className="flex items-center gap-2 font-medium">
-        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
-        {uiI18n.t("theManuscriptRemainsUsable", {ns: "chapterEditor"})}</div>
-      <details className="text-xs leading-5 text-amber-900/80">
-        <summary className="cursor-pointer font-medium">{uiI18n.t("qualityNeedsAttentionViewDetails", {ns: "chapterEditor"})}</summary>
-        <div className="mt-2 space-y-1">
-          <p>{localizeMessage(qualityDebtDetails.reasonUiMessage,qualityDebtDetails.reason) || uiI18n.t("aiReviewFoundLocalIssues", {ns: "chapterEditor"})}</p>
-          <p><UiText namespace="chapterEditor" messageKey="sourceLabel" values={{value1: (formatQualityDebtSource(qualityDebtDetails.source))}} /></p>
-          <p><UiText namespace="chapterEditor" messageKey="automaticRepair" values={{value1: (formatQualityDebtAttempts(qualityDebtDetails))}} /></p>
-        </div>
-      </details>
-      {isDirty ? <p className="text-xs font-medium">{uiI18n.t("saveTheManuscriptBeforeAskingAiToReviewIt", {ns: "chapterEditor"})}</p> : null}
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        className="w-full border-amber-300 bg-white/70 hover:bg-white"
-        disabled={isDirty || saveMutation.isPending || reviewMutation.isPending}
-        onClick={() => reviewMutation.mutate({})}
-      >
-        {reviewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-        {uiI18n.t("reviewAgainToConfirm", {ns: "chapterEditor"})}</Button>
-    </section>
+    <ChapterQualityNoticeCard
+      details={qualityDebtDetails}
+      isDirty={isDirty}
+      isSaving={saveMutation.isPending}
+      isReviewing={reviewMutation.isPending}
+      onReviewAgain={() => reviewMutation.mutate({})}
+    />
   ) : null;
 
   const showRevisionFocusBanner = Boolean(
@@ -1128,81 +1020,28 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* Single unified 48px editor top bar across all layout modes */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-background px-3 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          {props.headerExtra}
-          {onBack ? (
-            <Button size="sm" variant="ghost" className="h-8 shrink-0 gap-1.5 px-2.5 text-muted-foreground hover:text-foreground" onClick={() => leaveEditor(onBack)}>
-              <ArrowLeft className="size-3.5" aria-hidden="true" />
-              <span>{props.backLabel ?? uiI18n.t("backToChapterProduction", { ns: "chapterEditor" })}</span>
-            </Button>
-          ) : null}
-          <span className="h-4 w-px shrink-0 bg-border/70" aria-hidden="true" />
-          <h2 className="truncate text-sm font-semibold text-foreground">
-            <UiText namespace="chapterEditor" messageKey="chapter" values={{ order: chapter.order, value2: chapter.title?.trim() || uiI18n.t("untitledChapter", { ns: "chapterEditor" }) }} />
-          </h2>
-          <span className="hidden shrink-0 text-xs text-muted-foreground md:inline">
-            <UiText namespace="chapterEditor" messageKey="characters" values={{ wordCount, headerSaveLabel }} />
-          </span>
-          {chapterProvenanceText ? (
-            <span className={`hidden shrink-0 text-xs lg:inline ${isChapterLocked ? "font-medium text-primary" : "text-muted-foreground/80"}`}>
-              · {chapterProvenanceText}
-            </span>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {qualityDebtDetails ? (
-            <Button size="sm" variant="ghost" className="h-8 px-2.5 text-xs text-amber-700 hover:text-amber-800" onClick={openQualityNotice}>
-              <AlertTriangle className="mr-1 size-3.5" aria-hidden="true" />
-              {uiI18n.t("qualityNeedsAttention", { ns: "chapterEditor" })}
-            </Button>
-          ) : null}
-          {effectiveLayout !== "standard" && (workspace?.diagnosticCards.length ?? 0) > 0 ? (
-            <Button size="sm" variant="ghost" className="h-8 px-2.5 text-xs" onClick={() => setLayoutMode("standard")}>
-              <UiText namespace="chapterEditor" messageKey="issuesToAddressUseTheStandardLayoutToReview" values={{ length: workspace?.diagnosticCards.length }} />
-            </Button>
-          ) : null}
-          <Button size="sm" variant="ghost" className="h-8 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground" onClick={() => setIsVersionDrawerOpen(true)}>
-            <History className="size-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">{uiI18n.t("viewChapterVersions", { ns: "chapterEditor" })}</span>
-          </Button>
-          <Button
-            size="sm"
-            variant={isChapterLocked ? "outline" : "ghost"}
-            className="h-8 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => lockMutation.mutate(!isChapterLocked)}
-            disabled={isDirty || lockMutation.isPending || saveMutation.isPending}
-            title={isDirty ? t("saveBeforeLockChange") : undefined}
-          >
-            {isChapterLocked ? <LockOpen className="size-3.5" aria-hidden="true" /> : <Lock className="size-3.5" aria-hidden="true" />}
-            <span className="hidden sm:inline">
-              {lockMutation.isPending ? t("updatingLock") : isChapterLocked ? t("proseUnlock", { ns: "directorNext" }) : t("proseFinalizeAndLock", { ns: "directorNext" })}
-            </span>
-          </Button>
-          {isChapterLocked ? (
-            <span className="inline-flex h-8 items-center rounded-md bg-muted/60 px-2.5 text-xs text-muted-foreground">
-              {t("locked")}
-            </span>
-          ) : isDirty || saveMutation.isPending ? (
-            <Button
-              size="sm"
-              className="h-8 px-3 text-xs"
-              onClick={() => saveMutation.mutate(contentDraft)}
-              disabled={saveMutation.isPending}
-              title={uiI18n.t("saveManuscriptCtrlCmdS", { ns: "chapterEditor" })}
-              aria-keyshortcuts="Control+S Meta+S"
-            >
-              {saveMutation.isPending ? uiI18n.t("savingEllipsis", { ns: "chapterEditor" }) : uiI18n.t("saveCtrlCmdS", { ns: "chapterEditor" })}
-            </Button>
-          ) : (
-            <span className="inline-flex h-8 items-center gap-1 px-2 text-xs text-muted-foreground" aria-live="polite">
-              <Check className="size-3.5 text-emerald-600" aria-hidden="true" />
-              <span>{headerSaveLabel}</span>
-            </span>
-          )}
-        </div>
-      </header>
+      <ChapterEditorTopBar
+        headerExtra={props.headerExtra}
+        backLabel={props.backLabel}
+        onBack={onBack ? () => leaveEditor(onBack) : undefined}
+        chapterOrder={chapter.order}
+        chapterTitle={chapter.title}
+        wordCount={wordCount}
+        headerSaveLabel={headerSaveLabel}
+        chapterProvenanceText={chapterProvenanceText}
+        isChapterLocked={isChapterLocked}
+        isTogglingLock={lockMutation.isPending}
+        isDirty={isDirty}
+        isSaving={saveMutation.isPending}
+        hasQualityDebt={Boolean(qualityDebtDetails)}
+        effectiveLayout={effectiveLayout}
+        diagnosticCount={workspace?.diagnosticCards.length ?? 0}
+        onOpenQualityNotice={openQualityNotice}
+        onSwitchToStandardLayout={() => setLayoutMode("standard")}
+        onOpenVersionDrawer={() => setIsVersionDrawerOpen(true)}
+        onToggleLock={() => lockMutation.mutate(!isChapterLocked)}
+        onSave={() => saveMutation.mutate(contentDraft)}
+      />
 
       {(restored || hasExternalChange || storageError) ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950">
@@ -1265,70 +1104,39 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         ) : null}
 
         <div className={`relative order-3 flex min-h-0 flex-col overflow-hidden border-x border-border/40 bg-background xl:order-none ${effectiveLayout === "immersive" ? "mx-auto w-full max-w-[56rem] border-x-0" : ""}`}>
-          {props.initialImpact ? (
-            <div className="shrink-0 px-4 pt-3">
-              <div role="status" className="mx-auto flex max-w-[50rem] flex-col gap-1 rounded-lg border-l-2 border-primary/70 bg-primary/5 px-3.5 py-2 text-xs">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="font-medium text-foreground">
-                    {props.initialImpact.source === "book_edit" ? t("reviewBookEditImpact") : t("reviewCharacterImpact")}
-                  </span>
-                  <span className="text-muted-foreground">{t("impactParagraph", { paragraph: props.initialImpact.paragraph })}</span>
-                  {props.initialImpact.queueRemaining && props.initialImpact.queueRemaining > 1 ? (
-                    <span className="text-muted-foreground">
-                      {t("impactQueueRemaining", { count: props.initialImpact.queueRemaining })}
-                    </span>
-                  ) : null}
-                </div>
-                {props.initialImpact.reason ? (
-                  <p className="line-clamp-2 leading-5 text-muted-foreground">{props.initialImpact.reason}</p>
-                ) : null}
-              </div>
-            </div>
-          ) : showRevisionFocusBanner && props.initialRevisionFocus ? (
-            <div className="shrink-0 px-4 pt-3">
-              <div role="status" className="mx-auto flex max-w-[50rem] items-start justify-between gap-3 rounded-lg border-l-2 border-primary/70 bg-primary/5 px-3.5 py-2.5 text-xs">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-foreground">{props.initialRevisionFocus.title}</span>
-                    {activeRevisionFocusParagraph ? (
-                      <span className="text-muted-foreground">
-                        {t("impactParagraph", { paragraph: activeRevisionFocusParagraph })}
-                      </span>
-                    ) : null}
-                  </div>
-                  {props.initialRevisionFocus.detail ? (
-                    <p className="line-clamp-2 leading-5 text-muted-foreground">{props.initialRevisionFocus.detail}</p>
-                  ) : null}
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {props.initialRevisionFocus.instruction.trim() && selection && session.status === "idle" ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 border-primary/40 bg-background px-2.5 text-xs text-primary hover:bg-primary/10"
-                      disabled={isBusy || isChapterLocked}
-                      onClick={() => runRevision("freeform", "selection", {
-                        instruction: revisionInstruction.trim() || props.initialRevisionFocus!.instruction.trim(),
-                        selectionOverride: selection,
-                      })}
-                    >
-                      {uiI18n.t("batchStageSummary.editorRunQuickRewrite", { ns: "directorNext" })}
-                    </Button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className="h-7 w-7 text-muted-foreground"
-                    aria-label={uiI18n.t("closeDialog", { ns: "chapterEditor" })}
-                    onClick={() => setDismissedRevisionFocusKey(props.initialRevisionFocus!.key)}
-                  >
-                    <X className="size-3.5" aria-hidden="true" />
-                  </Button>
-                </div>
-              </div>
-            </div>
-          ) : null}
+          <AuthorPreferenceCandidateBanner
+            candidates={preferenceProposal.candidates}
+            recentlyConfirmed={preferenceProposal.recentlyConfirmed}
+            isConfirming={preferenceProposal.isConfirming}
+            isRevoking={preferenceProposal.isRevoking}
+            onConfirm={preferenceProposal.confirmCandidate}
+            onDismiss={preferenceProposal.dismissCandidate}
+            onRevoke={preferenceProposal.revokeConfirmedRule}
+            onDismissConfirmed={preferenceProposal.dismissConfirmedNotice}
+          />
+          <HistoricalChapterImpactBanner
+            report={historicalImpact.impactState?.report ?? null}
+            chapterTitle={historicalImpact.impactState?.chapterTitle ?? chapter.title}
+            onDismiss={historicalImpact.dismissImpact}
+            onHandoffToBookEdit={props.onHandoffToBookEdit}
+            onHandoffToStoryBranching={props.onHandoffToStoryBranching}
+          />
+          <ChapterEditorFocusBanner
+            initialImpact={props.initialImpact}
+            initialRevisionFocus={props.initialRevisionFocus}
+            showRevisionFocusBanner={showRevisionFocusBanner}
+            activeRevisionFocusParagraph={activeRevisionFocusParagraph}
+            selection={selection}
+            isSessionIdle={session.status === "idle"}
+            isBusy={isBusy}
+            isChapterLocked={isChapterLocked}
+            revisionInstruction={revisionInstruction}
+            onRunQuickRewrite={(instruction, selectionOverride) => runRevision("freeform", "selection", {
+              instruction,
+              selectionOverride,
+            })}
+            onDismissRevisionFocus={setDismissedRevisionFocusKey}
+          />
           <ChapterTextEditor
             value={contentDraft}
             documentKey={chapter.id}
@@ -1397,12 +1205,12 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
               selectionPreview={selection?.text}
               selectedIssueTags={selectedIssueTags}
               recordingHumanFeedback={recordFeedbackMutation.isPending}
-              humanFeedbackSummary={humanFeedbackQuery.data?.data ?? null}
+              humanFeedbackSummary={humanFeedbackSummary}
               removingFeedbackPattern={removeFeedbackMutation.isPending ? (removeFeedbackMutation.variables ?? null) : null}
               saveContrastOnAccept={saveContrastOnAccept}
               onSaveContrastOnAcceptChange={setSaveContrastOnAccept}
               onRemoveFeedbackPair={(aiPattern) => removeFeedbackMutation.mutate(aiPattern)}
-              onToggleIssueTag={(tag) => setSelectedIssueTags((prev) => (prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]))}
+              onToggleIssueTag={toggleIssueTag}
               onRecordHumanFeedback={handleRecordSelectionFeedback}
               focusedReviewInstruction={focusedReviewInstruction}
               onFocusedReviewInstructionChange={setFocusedReviewInstruction}

@@ -3,7 +3,7 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import { useEffect, useMemo, useState } from "react";
 import type { Chapter, ChapterStatus } from "@ai-novel/shared/types/novel";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, BookOpen, Check, Copy, Download, Edit3, List, Settings2, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Copy, Download, Edit3, List, Settings2, Sparkles, X } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { downloadNovelExport, getNovelChapters, getNovelDetail } from "@/api/novel";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { saveNovelExport } from "@/lib/novelExport";
 import { cn } from "@/lib/utils";
 import {getNovelWorkspaceHref, getDirectorWorkspaceHref} from "@/lib/novelRoutes";
+import { ManuscriptReviewDialog } from "@/pages/directorNext/workspace/studio/ManuscriptReviewDialog";
 
 function countWords(content: string | null | undefined): number {
   const text = content?.trim() ?? "";
@@ -68,6 +69,7 @@ export default function NovelPreview() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [showChapters, setShowChapters] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
   const selectedChapterId = searchParams.get("chapterId") ?? "";
 
   const novelQuery = useQuery({
@@ -208,6 +210,18 @@ export default function NovelPreview() {
             <div className="mt-0.5 text-xs text-muted-foreground">{activeChapter ? uiI18n.t("chapterNumber", {ns: "novelReader", order: uiTextValue((activeChapter.order), "template")}) : uiI18n.t("reading", {ns: "novelReader"})}</div>
           </div>
           <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground hover:text-foreground"
+              onClick={() => setReviewDialogOpen(true)}
+              disabled={generatedChapters.length === 0}
+              title={uiI18n.t("readerStudio.manuscriptReview.openTrigger", { ns: "directorNext" })}
+              aria-label={uiI18n.t("readerStudio.manuscriptReview.openTrigger", { ns: "directorNext" })}
+            >
+              <Sparkles className="h-4 w-4" /><span className="ml-1.5 hidden xl:inline">{uiI18n.t("readerStudio.manuscriptReview.openTrigger", { ns: "directorNext" })}</span>
+            </Button>
             <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={handleDownloadChapter} disabled={!activeContent || chapterDownload.isPending} title={uiI18n.t("downloadChapter", {ns: "novelReader"})} aria-label={uiI18n.t("downloadChapter", {ns: "novelReader"})}>
               <Download className="h-4 w-4" /><span className="ml-1.5 hidden xl:inline">{uiI18n.t("thisChapter", {ns: "novelReader"})}</span>
             </Button>
@@ -270,6 +284,16 @@ export default function NovelPreview() {
           </aside>
         </>
       ) : null}
+      <ManuscriptReviewDialog
+        open={reviewDialogOpen}
+        novelId={id}
+        currentChapterOrder={activeChapter?.order ?? null}
+        onClose={() => setReviewDialogOpen(false)}
+        onDiscussChapter={(order) => {
+          const target = chapters.find((ch) => ch.order === order);
+          if (target) selectChapter(target);
+        }}
+      />
     </div>
   );
 }
