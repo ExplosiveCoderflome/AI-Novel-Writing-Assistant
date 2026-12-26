@@ -1,6 +1,7 @@
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { OutlineBindingRef } from "@ai-novel/shared/types/outlineOpenBook";
 import type { DirectorIssuePolicy } from "@ai-novel/shared/types/directorIssue";
+import type { DirectorExperimentalOptions } from "@ai-novel/shared/types/director/experimentalOptions";
 export type ArtifactType = string;
 
 export type ArtifactStatus = "draft" | "confirmed" | "user_edited" | "stale";
@@ -115,6 +116,8 @@ export interface RunLaunchInput {
   openingIssuePolicy?: DirectorIssuePolicy;
   /** Verifies that storyInput was prepared from the carryover saved when the run opens. */
   openingCarryoverContractHash?: string;
+  /** Strictly opt-in experimental switches (P1-4). Default off; omitted for standard runs. */
+  experimental?: DirectorExperimentalOptions;
 }
 
 export type RunStatus =

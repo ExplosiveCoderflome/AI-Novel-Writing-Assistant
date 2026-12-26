@@ -4,6 +4,7 @@ import type {VolumeChapterListProgress} from "@ai-novel/shared/types/volumePlann
 import type {DirectorChapterBudgetView} from "@ai-novel/shared/types/director/chapterBudget";
 import type {DirectorUnknownClaimsView} from "@ai-novel/shared/types/director/unknownClaims";
 import type {DirectorWorkerStatus} from "@ai-novel/shared/types/director/worker";
+import type {DirectorExperimentalTelemetryView} from "@ai-novel/shared/types/director/experimentalOptions";
 import {
   DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
   DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
@@ -52,6 +53,7 @@ export interface DashboardView {
   chapterBudget?: DirectorChapterBudgetView;
   unknownClaims?: DirectorUnknownClaimsView;
   replanTarget?: DirectorReplanTarget;
+  experimentalTelemetry?: DirectorExperimentalTelemetryView;
   workspaceActivity: WorkspaceActivity;
   progress: { done: number; total: number; source: "artifact_ledger" };
   debts: {
@@ -123,6 +125,7 @@ export interface ProjectionInput {
   executionFailure?: string;
   executionFailureCode?: string;
   actionRejection?: ActionRejection;
+  experimentalTelemetry?: DirectorExperimentalTelemetryView;
   contract: RunContract;
   control: RunControl;
   plan: PlanDefinition;
@@ -380,6 +383,7 @@ export function project(input: ProjectionInput): DashboardView {
     ...(control.status === "paused" && input.production?.chapterBudget ? {chapterBudget: input.production.chapterBudget} : {}),
     ...(control.status === "paused" && input.production?.unknownClaims ? {unknownClaims: input.production.unknownClaims} : {}),
     ...(control.status === "paused" && control.pause?.kind === "replan" && input.production?.replanTarget ? {replanTarget: input.production.replanTarget} : {}),
+    ...(input.experimentalTelemetry ? {experimentalTelemetry: input.experimentalTelemetry} : {}),
     workspaceActivity: projectWorkspaceActivity(input),
     progress: { done, total: inScope.length, source: "artifact_ledger" },
     debts: { count: facts.debts.length, chapterOrders, items: debtItems },

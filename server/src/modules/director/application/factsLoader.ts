@@ -1,6 +1,11 @@
 import { FactIntegrityError, type ActionRejection, type FactsSnapshot, type RunContract, type RunControl, type StopSignal } from "../domain";
 import {actionRejectionsSinceProgress} from "./runtime";
 import type {VolumeChapterListProgress} from "@ai-novel/shared/types/volumePlanning";
+import type {
+  DirectorAdaptiveWindowSnapshot,
+  DirectorCharacterAgencyDraftSnapshot,
+  DirectorExperimentalTelemetryView,
+} from "@ai-novel/shared/types/director/experimentalOptions";
 import type { ArtifactLedger, EventLog, QualityDebtRepository, RunRepository } from "./ports";
 
 export interface LoadedRunFacts {
@@ -8,6 +13,7 @@ export interface LoadedRunFacts {
   executionFailure?: string;
   executionFailureCode?: string;
   actionRejection?: ActionRejection;
+  experimentalTelemetry?: DirectorExperimentalTelemetryView;
   contract: RunContract;
   control: RunControl;
   facts: FactsSnapshot;
@@ -102,12 +108,25 @@ export class FactsLoader {
       && chapterListEvent?.controlVersion === control.version ? chapterListEvent.progress : undefined;
     const failure = events.filter(event => event.type === "execution_failure").at(-1)?.payload as {message?: unknown; code?: unknown} | undefined;
     const rejected = actionRejectionsSinceProgress(events).at(-1)?.payload as {code?: unknown; action?: {kind?: unknown; stepId?: unknown}} | undefined;
+    const adaptiveWindowEvent = events.filter(event => event.type === "experimental_adaptive_window").at(-1)?.payload as DirectorAdaptiveWindowSnapshot | undefined;
+    const agencyDraftEvents = events
+      .filter(event => event.type === "experimental_character_agency_draft")
+      .map(event => event.payload as DirectorCharacterAgencyDraftSnapshot)
+      .filter(payload => Boolean(payload && typeof payload === "object" && payload.draftOnly === true));
+    const experimentalTelemetry: DirectorExperimentalTelemetryView | undefined =
+      adaptiveWindowEvent || agencyDraftEvents.length > 0
+        ? {
+          ...(adaptiveWindowEvent ? { adaptiveWindow: adaptiveWindowEvent } : {}),
+          ...(agencyDraftEvents.length > 0 ? { characterAgencyDrafts: agencyDraftEvents } : {}),
+        }
+        : undefined;
     return {
       ...(chapterListProgress ? {chapterListProgress} : {}),
       ...(typeof failure?.message === "string" ? {executionFailure: failure.message} : {}),
       ...(typeof failure?.code === "string" ? {executionFailureCode: failure.code} : {}),
       ...(typeof rejected?.code === "string" ? {actionRejection: {code: rejected.code,
         ...(rejected.action?.kind === "run_step" && typeof rejected.action.stepId === "string" ? {stepId: rejected.action.stepId} : {})}} : {}),
+      ...(experimentalTelemetry ? { experimentalTelemetry } : {}),
       contract,
       control,
       facts: { artifacts, debts, stopSignal: control.pause && eventStop?.reason === control.pause.reason && eventStop.kind === control.pause.kind ? eventStop : savedPause(control) ?? eventStop },

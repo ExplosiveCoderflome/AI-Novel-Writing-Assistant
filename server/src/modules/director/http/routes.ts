@@ -4,6 +4,7 @@ import { publicErrorMessage } from "./errorPresentation";
 import {batchProseReviewSchema, chapterPlanRevisionSchema, reviewAssetEditSchema} from "@ai-novel/shared/types/director/revision";
 import {directorChapterBudgetGrantSchema, directorChapterTokenLimitSchema} from "@ai-novel/shared/types/director/chapterBudget";
 import {directorUnknownClaimResolutionSchema} from "@ai-novel/shared/types/director/unknownClaims";
+import {directorExperimentalOptionsSchema} from "@ai-novel/shared/types/director/experimentalOptions";
 import { ActiveRunConflictError, DirectorRunNotFoundError, RecordProjection, readDirectorRuntimeStatus, type CommandService, type DirectorCommand, type EventLog, type ProjectionService, type RunRepository } from "../application";
 import type {LegacyRunProjection} from "../legacy";
 import type {ResolveDirectorCharacterCandidates} from "@ai-novel/shared/types/director/characterCandidates";
@@ -84,6 +85,7 @@ const commandBodySchema = z.discriminatedUnion("type", [
       executionRange: z.object({from: z.number().int().positive(), to: z.number().int().positive()})
         .refine(range => range.to >= range.from).optional(),
       issuePolicyMode: z.enum(["completion_first", "quality_first"]).optional(),
+      experimental: directorExperimentalOptionsSchema.optional(),
     }).optional(),
     idempotencyKey: nonEmpty,
   }),

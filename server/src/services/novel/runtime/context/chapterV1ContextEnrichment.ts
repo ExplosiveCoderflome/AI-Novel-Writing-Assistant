@@ -177,11 +177,12 @@ export async function resolveDistantProseEvidenceForWriter(input: {
     | "openConflictSummaries"
   >;
   openConflictTitles?: ReadonlyArray<string | null | undefined>;
+  extraDistantSceneQueries?: ReadonlyArray<string>;
 }): Promise<string[]> {
   if (input.chapterOrder <= 1) {
     return [];
   }
-  const distantSceneQueries = extractDistantSceneQueries({
+  const baseQueries = extractDistantSceneQueries({
     payoffDirectives: input.chapterWriteContext.payoffDirectives,
     payoffLedgerItems: [
       ...input.chapterWriteContext.ledgerUrgentItems,
@@ -198,6 +199,12 @@ export async function resolveDistantProseEvidenceForWriter(input: {
     ],
     chapterMission: input.chapterWriteContext.chapterMission,
   });
+  const distantSceneQueries = [...baseQueries];
+  const seenQueries = new Set(baseQueries);
+  for (const rawExtra of input.extraDistantSceneQueries ?? []) {
+    if (distantSceneQueries.length >= MAX_DISTANT_SCENE_QUERIES) break;
+    pushQueryCandidate(distantSceneQueries, seenQueries, rawExtra);
+  }
   if (distantSceneQueries.length === 0) {
     return [];
   }

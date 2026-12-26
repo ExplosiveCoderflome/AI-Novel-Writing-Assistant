@@ -5,7 +5,21 @@ import {extractBookRoadmapFromConstraintEngineJson, normalizeDecomposition} from
 import {prisma} from "../../db/prisma";
 import {extractRedLineTexts, parseScopedRedLines} from "@ai-novel/shared/types/bookContractRedLines";
 import {parseBookGoalJson} from "@ai-novel/shared/types/director/bookGoal";
-import type {NarrativePov, SimpleCreationShelfProjection, VolumePlanDocument, WritingLanguage} from "@ai-novel/shared/types/novel";
+import type {
+  AIFreedom,
+  EmotionIntensity,
+  NarrativePov,
+  PacePreference,
+  ProjectMode,
+  SimpleCreationShelfProjection,
+  VolumePlanDocument,
+  WritingLanguage,
+} from "@ai-novel/shared/types/novel";
+import type {
+  DirectorStartSetupSummary,
+  DirectorStartStoryInputSource,
+} from "@ai-novel/shared/types/director/workspace";
+import { buildDirectorStartFallbackStoryDraft } from "@ai-novel/shared/types/director/startFallbackDraft";
 import type {
   DirectorWorkspaceDeltaResponse,
   DirectorWorkspaceProseMode,
@@ -69,6 +83,9 @@ export async function readDirectorWorkspace(
       genre: { select: { id: true, name: true } },
       primaryStoryMode: { select: { id: true, name: true } },
       secondaryStoryMode: { select: { id: true, name: true } },
+      sourceNovel: { select: { id: true, title: true } },
+      sourceKnowledgeDocument: { select: { id: true, title: true } },
+      continuationBookAnalysis: { select: { id: true, title: true } },
       storyMacroPlan: {
         select: {
           storyInput: true,
@@ -279,9 +296,66 @@ export async function readDirectorWorkspace(
       endingFlavor = null;
     }
   }
+  const writingLanguage: WritingLanguage = novel.writingLanguage === "en" ? "en" : "zh-CN";
+  let writingPlatformLabel: string | null = novel.writingPlatform ?? null;
+  if (novel.writingPlatformSnapshotJson) {
+    try {
+      const snapshot = JSON.parse(novel.writingPlatformSnapshotJson) as { label?: unknown };
+      if (typeof snapshot?.label === "string" && snapshot.label.trim()) {
+        writingPlatformLabel = snapshot.label.trim();
+      }
+    } catch {
+      // Keep raw writingPlatform identifier if snapshot JSON cannot be parsed.
+    }
+  }
+  const continuationSourceParts = novel.writingMode === "continuation"
+    ? [
+      novel.sourceNovel?.title?.trim() ?? "",
+      novel.sourceKnowledgeDocument?.title?.trim() ?? "",
+      novel.continuationBookAnalysis?.title?.trim() ? `拆书《${novel.continuationBookAnalysis.title.trim()}》` : "",
+    ].filter(Boolean)
+    : [];
+  const setupSummary: DirectorStartSetupSummary = {
+    genreName: novel.genre?.name ?? null,
+    primaryStoryModeName: novel.primaryStoryMode?.name ?? null,
+    secondaryStoryModeName: novel.secondaryStoryMode?.name ?? null,
+    estimatedChapterCount: novel.estimatedChapterCount ?? null,
+    defaultChapterLength: novel.defaultChapterLength ?? null,
+    aiFreedom: (novel.aiFreedom as AIFreedom | null) ?? null,
+    projectMode: (novel.projectMode as ProjectMode | null) ?? null,
+    worldName: novel.world?.name ?? novel.novelWorld?.title ?? null,
+    writingMode: novel.writingMode === "continuation" ? "continuation" : "original",
+    continuationSourceLabel: continuationSourceParts.length > 0 ? continuationSourceParts.join(" · ") : null,
+    writingPlatform: novel.writingPlatform ?? null,
+    writingPlatformLabel,
+    targetAudience: novel.targetAudience ?? null,
+    bookSellingPoint: novel.bookSellingPoint ?? null,
+    competingFeel: novel.competingFeel ?? null,
+    first30ChapterPromise: novel.first30ChapterPromise ?? null,
+    styleTone: novel.styleTone ?? null,
+    emotionIntensity: (novel.emotionIntensity as EmotionIntensity | null) ?? null,
+    narrativePov: (novel.narrativePov as NarrativePov | null) ?? null,
+    pacePreference: (novel.pacePreference as PacePreference | null) ?? null,
+  };
+  const hasSavedStoryInput = Boolean(continuationStoryInput?.trim());
+  const fallbackStoryInput = hasSavedStoryInput
+    ? null
+    : (buildDirectorStartFallbackStoryDraft({
+      title: novel.title,
+      writingLanguage,
+      setupSummary,
+    }).trim() || null);
+  const storyInputSource: DirectorStartStoryInputSource = hasSavedStoryInput
+    ? "saved"
+    : fallbackStoryInput
+      ? "auto_draft"
+      : "empty";
   return {
     proseMode,
     continuationStoryInput,
+    fallbackStoryInput,
+    storyInputSource,
+    setupSummary,
     ...(outlineBinding ? {outlineBinding,outlinePreparation} : {}),
     revision: enrichedRevision,
     novel: {
