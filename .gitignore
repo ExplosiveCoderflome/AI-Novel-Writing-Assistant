@@ -75,6 +75,7 @@ graft/
 
 # Always-On GeneralAgent v1.0 runtime & build artifacts
 target/
+.ga-worktrees/
 services/presidio-worker/.venv/
 .ga-data/
 **/vault_map*

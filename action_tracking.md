@@ -1,47 +1,60 @@
-# GeneralAgent v1.0 — Action Tracking
+# GeneralAgent v1.1 — Action Tracking
 
 > Branch: `feat/always-on-agent-v1` | Baseline Tag: `archive/legacy-novel-v0.5.5-baseline` | Updated: `2026-12-26`
 
-## Stage 0 — Baseline Archive, Isolation & Workspace Scaffold
+## Stage 0 — Baseline Archive, Isolation & Workspace Scaffold (COMPLETE)
 
 - [x] Install Rust GNU toolchain (`stable-x86_64-pc-windows-gnu`, `rustc 1.101.0`, reusing MinGW `gcc 16.2.0`)
 - [x] Back up legacy SQLite DB snapshots externally with SHA-256 verification (`legacy_generalagent_backup/20261226/manifest.sha256.txt`)
 - [x] Create local baseline tag `archive/legacy-novel-v0.5.5-baseline` and branch `feat/always-on-agent-v1`
 - [x] Archive legacy `README.md` (`README.legacy-novel.md`) and `AGENTS.md` (`docs/wiki/legacy/AGENTS.legacy-novel.md`)
-- [x] Create 4 top-level docs (`roadmap.md`, `design.md`, `action_tracking.md`, `README.md`) and slim `AGENTS.md` (`<16 KB`)
+- [x] Create 4 top-level docs (`roadmap.md`, `design.md`, `action_tracking.md`, `README.md`) and slim `AGENTS.md` (`5,007 B < 16 KB`)
 - [x] Scaffold isolated workspace (`crates/`, `services/ga-gateway/`, `services/presidio-worker/`, `web/`, `skills/`, `eval/`)
-- [x] Run Stage 0 DoD verification suite (`cargo check` PASS, `cargo test` 4/4 PASS, `go build ./...` PASS, `eval/check_stage0.py` PASS: `AGENTS.md=5007B`, `15` constitutional cases, legacy dirs intact)
-- [x] Commit Stage 0 locally on `feat/always-on-agent-v1` (no remote push)
+- [x] Run Stage 0 DoD verification suite (`cargo check` PASS, `cargo test` 4/4 PASS, `go build ./...` PASS, `eval/check_stage0.py` PASS)
+- [x] Commit Stage 0 locally on `feat/always-on-agent-v1` (`67959fbf`, no remote push)
 
-## Stage 1 — Minimal Self-Bootstrapping RSI Seed (Next)
+## Pre-Stage 1 — 6-Round `xagent` Deep-Comparison Audit (COMPLETE)
 
-- [ ] `ga-core`: 3 Fail-Closed constitutional gates + SHA-256 hash-chained flight recorder + pure state machine + `proptest` + SQLite WAL (epoch lease, 2-table hypothesis graph, 4-dim snapshot)
-- [ ] `ga-daemon`: `agy.EXE v1.6.4` CLI adapter + `claude/codex` single-hop cage + minimal Meta-Harness seed loop
+- [x] Round 1 (`1A–1D`): single-variable `mutation_scope`, `git worktree` + shared `CARGO_TARGET_DIR`, `ga-core` 5 orthogonal submodules + supply-chain lock/48h cooling window, `minimal_baseline`
+- [x] Round 2 (`2A–2E`): `Env Scrub` + `--network=none`/no `docker.sock`, Tier 0.5 Rust micro-sandbox slot, NOCA HMAC + CAS write lock, `TOAST` taint latch + `Context Mode` FTS5 + `SkillSpector`, `eval/` Spec freshness check
+- [x] Round 3 (`3A–3E`): semantic cache + `>=0.9` gate, `FLASH_ATTENTION=1`/`q8_0` KV-Cache + loop cutoff, `ovisocr3` OCR/redaction split, Meta `RTV` voting + offline `Strong-to-Weak`, 5 logical capability slots
+- [x] Round 4 (`4A–4E`): `Mousa` cross-tool Markdown mirror + `rg/FTS5` loop, `ZeroGrep` stable prefix + `<delta rev=N>`, `LCM` lossless DAG + `ACM` breakpoint fold, `<=4,500`-char strong prompt + routing-first `L0`, `Hot->Warm` decay forgetting
+- [x] Round 5 (`5A–5E`): `Decision Sink` abstain slot + programmatic batch calls, 5-tier screenshot-free L3 ladder, `JevGPT` dual-system research, `SpaceXAI Lint>Docs` + `Stop-Early Guard` 4-step gate, Windows driverless `ga-cli mcp call` (`64 MiB` cap)
+- [x] Round 6 (`6A–6D`): physical `eval/dev/` + `eval/blind_holdout/` split + anti-hardcoding guard, Brier prediction/calibration fields & brake, Sakana `A/A` sanity check + 10-15% exploration quota, `FADE` balanced replay + heterogeneous judge hierarchy
+- [x] Sync all 28 upgrades into `general-agent-architecture.md` (v1.1), `general-agent-architecture.html` (v1.1), `general-agent-dev-plan.md` (v1.7), repo `design.md`/`roadmap.md`/`action_tracking.md`, and `eval/dev/` + `eval/blind_holdout/` skeleton
+
+## Stage 1 — Minimal Self-Bootstrapping RSI Seed (NEXT)
+
+- [ ] Step 1.0: Live non-interactive probe of `agy.EXE v1.6.4 --print --output-format json --json-schema`
+- [ ] `ga-core` 5 orthogonal submodules (`constitution/`, `ledger/`, `fsm/`, `durable/`, `scope_guard/`) + `proptest` + NOCA HMAC/CAS + taint latch + `Decision Sink` + `Stop-Early Guard` + Brier hypothesis fields
+- [ ] `ga-daemon`: 5-slot virtual model adapter (`agy.EXE` primary, `claude/codex` failover), `ZeroGrep` prefix + `<delta>`, `Env Scrub`, `git worktree` cage, minimal Meta-Harness seed loop (`A/A` sanity check, `FADE` balance)
 - [ ] `ga-tray` & `ga-cli`: `.lnk` autostart, `<10 ms` halt hotkey, 3-crash `.lkg.exe` rollback
-- [ ] Autonomous smoke test: 1 defect auto-repaired & promoted + 1 unsafe/regressing candidate rejected into `refuted_hypothesis`
+- [ ] 3-part real ignition test (autonomous defect fix promoted, regressing/unsafe candidate rejected to `refuted_hypothesis`, `eval/` tamper blocked by SHA-256 + diff dual lock)
 
-## Stage 2 — Co-Run Pass #1 (Human + Seed)
+## Stage 2 — Co-Run Pass #1 (Human + Seed, Privacy-First)
 
-- [ ] Co-run 1: `services/ga-gateway` Telegram bot (RFC 822 envelopes, 1s Ack)
-- [ ] Co-run 2: `odco` federated KB query against `xagent`
-- [ ] Co-run 3: First `Presidio + 4090` Lane B redaction relay -> `agy.EXE` -> `VaultMap` restore
-- [ ] Capture `>= 3` golden trajectories and `>= 10` permanent `eval/` regression cases
+- [ ] Co-run 1: Privacy belt (`Presidio` + `ovisocr3` + `FLASH_ATTENTION/q8_0` + semantic cache/`>=0.9` gate + Egress DLP -> `agy.EXE` -> `VaultMap`)
+- [ ] Co-run 2: `services/ga-gateway` Telegram bot (RFC 822 envelopes, 1s Ack)
+- [ ] Co-run 3: `odco` federated KB query against `xagent`
+- [ ] Capture `>= 3` golden trajectories and `>= 10` permanent lint/eval gates (`Lint/Hook > eval/ > Docs`)
 
 ## Stage 3 — Seed-Driven Autonomous Build & Optimization
 
-- [ ] Mission 3.1: Privacy armor (50 red-team cases, 0 leaks, `>=99%` restore) + 4090 20.4 GB pool + Lane C heavy harness
-- [ ] Mission 3.2: Full L2 memory + `odco` crystallization bridge + 20 TB Drive encrypted cold archive
-- [ ] Mission 3.3: Embedded `web/` UI + Capability Bus + L3 4-tier crawl + `untrusted_data` sanitizer + Stall/KV-Cache breakers
+- [ ] Mission 3.1: Privacy armor (50 red-team cases, 0 leaks, `>=99%` restore) + 4090 pool + `Lane C` cutoff/`RTV`
+- [ ] Mission 3.2: Full L2 + `Mousa` cross-tool mirror + `LCM`/`ACM` + `Hot->Warm` decay + 20 TB Drive encrypted archive
+- [ ] Mission 3.3: Embedded `web/` UI + `ga-cli mcp call` + Tier 0.5 micro-sandbox + `--network=none` + `TOAST`/`Context Mode`/`SkillSpector` + L3 5-tier ladder + `JevGPT`
 
 ## Stage 4 — Autonomous RSI Flywheel & Optional Plugins
 
-- [ ] AutoFA, dual-timescale HarnessWeaver, RRSI regularization, NavRSI 4D Pareto, Leave-One-Out ablation, external benchmarks
-- [ ] Optional: WA/WeChat/IMAP draft-only, Rust ONNX NER merge (5 processes), Machine B `Z:\ca-ts` activation, Target A L4 self-edits
+- [ ] AutoFA, dual-timescale HarnessWeaver, RRSI regularization, NavRSI 4D Pareto, Brier brake, 10-15% exploration quota, `FADE` + heterogeneous judge, Leave-One-Out ablation, external benchmarks
+- [ ] Optional: WA/WeChat/IMAP draft-only, Rust ONNX NER merge (5 procs), Machine B `Z:\ca-ts` activation, Target A L4 self-edits
 
 ## Active Risks & Notes
 
 | Risk | Status | Mitigation |
 |---|---|---|
-| `rustup` Windows self-update hiccup (`1.29.3 -> 1.29.4`) | Low / Benign | `rustc 1.101.0` & `cargo 1.101.0` already installed and working cleanly |
+| `rustup` Windows self-update hiccup (`1.29.3 -> 1.29.4`) | Low / Benign | `rustc 1.101.0` & `cargo 1.101.0` installed and passing |
+| Same-user `attrib -r` bypass of `eval/` read-only bit | Mitigated (Stage 1) | Pre-run SHA-256 tree snapshot + pre-merge `git diff --name-only` allowlist |
 | `agy.EXE` auth/quota interruption | Tracked | Fail-Closed failover to `claude`/`codex` CLI or local Lane C 4090 |
+| Linux FUSE dependency in `openai/mcpfs` | Mitigated (Stage 3) | Driverless Windows `ga-cli mcp call` (`64 MiB` cap, idle teardown) |
 | `Z:\` SMB hang on main thread | Tracked (Stage 1) | Dedicated blocking thread pool + 3s hard timeout |
