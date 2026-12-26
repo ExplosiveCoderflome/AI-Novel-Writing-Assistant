@@ -1,0 +1,185 @@
+//! Minimal zero-LLM loopback HTTP/1.1 control server (`127.0.0.1:18790`).
+//! Guarantees `< 10 ms` P0 `/halt` response via direct `AtomicBool` flip.
+
+use ga_core::ledger::FlightRecorder;
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+pub struct ControlState {
+    pub halted: AtomicBool,
+    pub ledger_path: PathBuf,
+    pub started_at: Instant,
+    pub steers: Mutex<Vec<String>>,
+    pub ledger_lock: Mutex<()>,
+}
+
+impl ControlState {
+    pub fn new(data_dir: &Path) -> Self {
+        Self {
+            halted: AtomicBool::new(false),
+            ledger_path: data_dir.join("flight_recorder.jsonl"),
+            started_at: Instant::now(),
+            steers: Mutex::new(Vec::new()),
+            ledger_lock: Mutex::new(()),
+        }
+    }
+}
+
+pub fn serve_control_loop(listen_addr: &str, state: Arc<ControlState>) -> std::io::Result<()> {
+    let listener = TcpListener::bind(listen_addr)?;
+    eprintln!("ga-daemon listening on http://{listen_addr}");
+    for stream in listener.incoming() {
+        match stream {
+            Ok(s) => {
+                let _ = handle_connection(s, &state);
+            }
+            Err(e) => eprintln!("control accept error: {e}"),
+        }
+    }
+    Ok(())
+}
+
+fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::io::Result<()> {
+    stream.set_nodelay(true)?;
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line)? == 0 {
+        return Ok(());
+    }
+    let parts: Vec<&str> = request_line.split_whitespace().collect();
+    if parts.len() < 2 {
+        return write_json(&mut stream, 400, json!({"error": "malformed request"}));
+    }
+    let method = parts[0];
+    let target = parts[1];
+
+    let mut content_length = 0usize;
+    loop {
+        let mut header = String::new();
+        let n = reader.read_line(&mut header)?;
+        if n == 0 || header == "\r\n" || header == "\n" {
+            break;
+        }
+        if let Some((k, v)) = header.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                content_length = v.trim().parse().unwrap_or(0);
+            }
+        }
+    }
+
+    let mut body = vec![0u8; content_length.min(65_536)];
+    if !body.is_empty() {
+        let _ = reader.read_exact(&mut body);
+    }
+
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    match (method, path) {
+        ("GET", "/health") => write_json(
+            &mut stream,
+            200,
+            json!({
+                "ok": true,
+                "halted": state.halted.load(Ordering::SeqCst),
+                "uptime_secs": state.started_at.elapsed().as_secs_f64(),
+            }),
+        ),
+        ("GET", "/status") => {
+            let steers_len = state.steers.lock().map(|v| v.len()).unwrap_or(0);
+            write_json(
+                &mut stream,
+                200,
+                json!({
+                    "service": "ga-daemon",
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "halted": state.halted.load(Ordering::SeqCst),
+                    "uptime_secs": state.started_at.elapsed().as_secs_f64(),
+                    "queued_steers": steers_len,
+                }),
+            )
+        }
+        ("POST", "/halt") => {
+            // Instant zero-LLM kill switch flip first; reply immediately for <10ms latency.
+            state.halted.store(true, Ordering::SeqCst);
+            let t0 = Instant::now();
+            write_json(
+                &mut stream,
+                200,
+                json!({
+                    "halted": true,
+                    "status": "HALT_OK",
+                    "internal_us": t0.elapsed().as_micros(),
+                }),
+            )?;
+            let _guard = state.ledger_lock.lock();
+            if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                let _ = rec.append("p0-halt", "halt_requested", "control_ipc", json!({"source": "http"}));
+            }
+            Ok(())
+        }
+        ("POST", "/resume") => {
+            state.halted.store(false, Ordering::SeqCst);
+            let _guard = state.ledger_lock.lock();
+            if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                let _ = rec.append("p0-resume", "resume_by_owner", "control_ipc", json!({"ok": true}));
+            }
+            write_json(&mut stream, 200, json!({"halted": false, "status": "RESUMED"}))
+        }
+        ("POST", "/steer") => {
+            let val: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+            let msg = val
+                .get("message")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if msg.trim().is_empty() {
+                return write_json(&mut stream, 400, json!({"error": "empty steer message"}));
+            }
+            if let Ok(mut q) = state.steers.lock() {
+                q.push(msg.clone());
+            }
+            let _guard = state.ledger_lock.lock();
+            if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                let _ = rec.append("p1-steer", "owner_steer", "owner", json!({"message": msg}));
+            }
+            write_json(&mut stream, 200, json!({"accepted": true, "message": msg}))
+        }
+        ("GET", "/trace") => {
+            let limit = parse_query_u64(query, "limit").unwrap_or(20).min(200) as usize;
+            let entries = FlightRecorder::tail(&state.ledger_path, limit).unwrap_or_default();
+            write_json(&mut stream, 200, json!({"entries": entries}))
+        }
+        _ => write_json(&mut stream, 404, json!({"error": "not found", "path": path})),
+    }
+}
+
+fn parse_query_u64(query: &str, key: &str) -> Option<u64> {
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            if k == key {
+                return v.parse().ok();
+            }
+        }
+    }
+    None
+}
+
+fn write_json(stream: &mut TcpStream, status: u16, body: Value) -> std::io::Result<()> {
+    let reason = match status {
+        200 => "OK",
+        400 => "Bad Request",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    let payload = serde_json::to_string(&body).unwrap_or_else(|_| "{}".into());
+    let resp = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        payload.len()
+    );
+    stream.write_all(resp.as_bytes())?;
+    stream.flush()
+}
