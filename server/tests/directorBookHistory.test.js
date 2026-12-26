@@ -159,3 +159,35 @@ test("buildDirectorBookHistory scales cleanly to 1000 chapters x 30 manifest sna
   assert.equal(projection.snapshots[0].changedChapterCount, 10);
   assert.equal(projection.snapshots[0].missingCurrentChapterCount, 0);
 });
+
+test("buildDirectorBookHistory treats schema v2 snapshots without volumes/bindings/worldSlice as non-legacy", () => {
+  const snapshotData = JSON.stringify({
+    meta: { schemaVersion: 2, source: "manual" },
+    outline: "轻量 v2 大纲",
+    chapters: [{ id: "ch-1", order: 1, title: "第一章", content: "正文" }],
+  });
+  const manifest = buildSnapshotChapterManifestFromData(snapshotData, "manual", "轻量 v2");
+  assert.equal(manifest.schemaVersion, 2);
+
+  const result = buildDirectorBookHistory({
+    novelId: "novel-v2-minimal",
+    currentChapters: [{ id: "ch-1", order: 1, title: "第一章", content: "正文" }],
+    snapshots: [
+      {
+        id: "snap-v2-min",
+        novelId: "novel-v2-minimal",
+        label: "轻量 v2",
+        triggerType: "manual",
+        createdAt: new Date("2026-12-26T00:00:00.000Z"),
+        manifest,
+      },
+    ],
+  });
+
+  const snap = result.snapshots[0];
+  assert.equal(snap.schemaVersion, 2);
+  assert.equal(snap.isLegacySnapshot, false);
+  const planningItem = snap.restoreChecklist.find((item) => item.key === "planning");
+  assert.ok(planningItem);
+  assert.doesNotMatch(planningItem.legacyCaveat ?? "", /早期快照/);
+});

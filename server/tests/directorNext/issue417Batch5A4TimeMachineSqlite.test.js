@@ -23,6 +23,8 @@ const { registerNovelSnapshotCharacterRoutes } = require("../../dist/modules/nov
 const { readDirectorBookHistory } = require("../../dist/app/director/workspace/bookHistory");
 const { assertV2RunExecution } = require("../../dist/modules/novel/director-routing");
 const { verifyBackupSnapshotOrThrow } = require("../../dist/services/novel/snapshot/snapshotRestoreSafety");
+const { buildDerivedStructuredOutlineFromVolumes } = require("../../dist/services/novel/volume/volumePlanUtils");
+const { serializeVolumeWorkspaceDocument } = require("../../dist/services/novel/volume/volumeWorkspaceDocument");
 const { seedBookWithVolumes } = require("./issue415VolumeFixture.cjs");
 
 test.after(async () => {
@@ -130,8 +132,20 @@ test("A4: readDirectorBookHistory returns all history layers, 16-item restore ch
 
 test("A4: restoreSnapshotToNewCopy creates isolated copies without mutating original or inheriting auth/billing/volumes for legacy", async () => {
   const appServices = new DefaultNovelApplicationServices();
-  const { novel, chapters } = await seedBookWithVolumes("a4-copy-source");
-  await prisma.novel.update({ where: { id: novel.id }, data: { directorVersion: "v2" } });
+  const { novel, chapters, volumeId, version } = await seedBookWithVolumes("a4-copy-source");
+  const sourceDoc = JSON.parse(version.contentJson);
+  sourceDoc.volumes[0].chapters[0].plannedCharacterIds = ["source-char-1"];
+  const sourceDerivedOutline = buildDerivedStructuredOutlineFromVolumes(sourceDoc.volumes);
+  await prisma.volumePlanVersion.update({
+    where: { id: version.id },
+    data: { contentJson: serializeVolumeWorkspaceDocument(sourceDoc) },
+  });
+  await prisma.novel.update({
+    where: { id: novel.id },
+    data: { directorVersion: "v2", structuredOutline: sourceDerivedOutline },
+  });
+  const sourceChapterIds = new Set(chapters.map((chapter) => chapter.id));
+  const sourcePlanChapterIds = new Set(sourceDoc.volumes[0].chapters.map((chapter) => chapter.id));
 
   const fullSnap = await appServices.createNovelSnapshot(novel.id, "manual", "完整存档");
   const legacySnap = await prisma.novelSnapshot.create({
@@ -142,6 +156,29 @@ test("A4: restoreSnapshotToNewCopy creates isolated copies without mutating orig
       snapshotData: JSON.stringify({
         outline: "旧版大纲",
         chapters: [{ id: chapters[0].id, order: 1, title: "第一章旧稿", content: "旧正文" }],
+      }),
+    },
+  });
+  const customOutlineSnap = await prisma.novelSnapshot.create({
+    data: {
+      novelId: novel.id,
+      label: "自定义结构化大纲存档",
+      triggerType: "manual",
+      snapshotData: JSON.stringify({
+        meta: { schemaVersion: 2, source: "manual" },
+        outline: "自定义大纲",
+        structuredOutline: JSON.stringify({
+          volumes: [
+            {
+              volumeTitle: "自定义卷",
+              chapters: [
+                { order: 1, chapter_id: chapters[0].id, title: "第一章", plannedCharacterIds: ["source-char-1"] },
+                { order: 99, chapter_id: "nonexistent-source-chap", title: "幽灵章", planned_character_ids: ["source-char-2"] },
+              ],
+            },
+          ],
+        }),
+        chapters: [{ id: chapters[0].id, order: 1, title: "第一章", content: "自定义大纲正文" }],
       }),
     },
   });
@@ -189,6 +226,98 @@ test("A4: restoreSnapshotToNewCopy creates isolated copies without mutating orig
     assert.equal(fullCopy.restoredChapterCount, chapters.length);
     assert.equal(await prisma.directorNextRun.count({ where: { novelId: fullCopy.novelId } }), 0);
     assert.equal(await prisma.volumePlanVersion.count({ where: { novelId: fullCopy.novelId } }), 1);
+
+    // P1 regression: copy active VolumePlanVersion.contentJson & structuredOutline must not leak source IDs.
+    const copyNovel = await prisma.novel.findUniqueOrThrow({
+      where: { id: fullCopy.novelId },
+      select: { id: true, structuredOutline: true },
+    });
+    const copyChapters = await prisma.chapter.findMany({
+      where: { novelId: fullCopy.novelId },
+      orderBy: { order: "asc" },
+      select: { id: true, order: true },
+    });
+    const copyChapterIds = new Set(copyChapters.map((chapter) => chapter.id));
+    const copyPlanVersion = await prisma.volumePlanVersion.findFirstOrThrow({
+      where: { novelId: fullCopy.novelId, status: "active" },
+    });
+    const copyVolRows = await prisma.volumePlan.findMany({
+      where: { novelId: fullCopy.novelId },
+      include: { chapters: { orderBy: { chapterOrder: "asc" } } },
+      orderBy: { sortOrder: "asc" },
+    });
+    const copyContentDoc = JSON.parse(copyPlanVersion.contentJson);
+    assert.equal(copyContentDoc.volumes.length, copyVolRows.length);
+    for (let vIdx = 0; vIdx < copyVolRows.length; vIdx += 1) {
+      const dbVol = copyVolRows[vIdx];
+      const docVol = copyContentDoc.volumes[vIdx];
+      assert.equal(docVol.id, dbVol.id);
+      assert.notEqual(docVol.id, volumeId);
+      assert.equal(docVol.novelId, fullCopy.novelId);
+      assert.equal(docVol.sourceVersionId, copyPlanVersion.id);
+      assert.equal(docVol.chapters.length, dbVol.chapters.length);
+      for (let cIdx = 0; cIdx < dbVol.chapters.length; cIdx += 1) {
+        const dbPlanChap = dbVol.chapters[cIdx];
+        const docPlanChap = docVol.chapters[cIdx];
+        assert.equal(docPlanChap.id, dbPlanChap.id);
+        assert.ok(!sourcePlanChapterIds.has(docPlanChap.id));
+        assert.equal(docPlanChap.volumeId, dbVol.id);
+        assert.equal(docPlanChap.chapterId, dbPlanChap.chapterId);
+        assert.ok(docPlanChap.chapterId && copyChapterIds.has(docPlanChap.chapterId));
+        assert.ok(!sourceChapterIds.has(docPlanChap.chapterId));
+        assert.equal(Object.prototype.hasOwnProperty.call(docPlanChap, "plannedCharacterIds"), false);
+      }
+    }
+
+    assert.ok(copyNovel.structuredOutline);
+    for (const sourceId of sourceChapterIds) {
+      assert.equal(copyNovel.structuredOutline.includes(sourceId), false);
+    }
+    const parsedCopyOutline = JSON.parse(copyNovel.structuredOutline);
+    for (const outlineChap of parsedCopyOutline.volumes[0].chapters) {
+      assert.ok(copyChapterIds.has(outlineChap.chapter_id));
+    }
+
+    // Saving & syncing the copy's volume workspace must succeed with no PK conflicts or duplicate chapters.
+    const fetchedCopyWorkspace = await appServices.getVolumes(fullCopy.novelId);
+    const updatedCopyWorkspace = await appServices.updateVolumes(
+      fullCopy.novelId,
+      {
+        volumes: fetchedCopyWorkspace.volumes.map((vol) => ({
+          ...vol,
+          summary: "副本更新后的卷摘要",
+        })),
+        syncToChapterExecution: true,
+      },
+    );
+    assert.equal(updatedCopyWorkspace.volumes[0].summary, "副本更新后的卷摘要");
+    await appServices.syncVolumeChapters(fullCopy.novelId, {
+      volumes: updatedCopyWorkspace.volumes,
+      preserveContent: true,
+      applyDeletes: false,
+    });
+    assert.equal(await prisma.chapter.count({ where: { novelId: fullCopy.novelId } }), chapters.length);
+    const refreshedOriginalVol = await prisma.volumePlan.findUniqueOrThrow({ where: { id: volumeId } });
+    assert.equal(refreshedOriginalVol.summary, "第一卷原简介");
+
+    const customOutlineCopy = await appServices.restoreSnapshotToNewCopy(novel.id, customOutlineSnap.id, {
+      title: "自定义大纲副本",
+      restoreVolumePlan: false,
+    });
+    assert.equal(customOutlineCopy.isLegacySnapshot, false);
+    const customCopyNovel = await prisma.novel.findUniqueOrThrow({
+      where: { id: customOutlineCopy.novelId },
+      select: { structuredOutline: true },
+    });
+    const customCopyChapters = await prisma.chapter.findMany({
+      where: { novelId: customOutlineCopy.novelId },
+      select: { id: true },
+    });
+    const parsedCustomOutline = JSON.parse(customCopyNovel.structuredOutline);
+    assert.equal(parsedCustomOutline.volumes[0].chapters[0].chapter_id, customCopyChapters[0].id);
+    assert.equal(Object.prototype.hasOwnProperty.call(parsedCustomOutline.volumes[0].chapters[0], "plannedCharacterIds"), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(parsedCustomOutline.volumes[0].chapters[1], "chapter_id"), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(parsedCustomOutline.volumes[0].chapters[1], "planned_character_ids"), false);
 
     const legacyCopy = await appServices.restoreSnapshotToNewCopy(novel.id, legacySnap.id, {
       title: "旧快照副本",
@@ -294,4 +423,120 @@ test("A4: original-book restore blocks active runs, verifies backup, fences old 
   // Billing and run history remain intact.
   assert.equal(await prisma.llmInvocationUsageRecord.count({ where: { id: "a4-usage-1" } }), 1);
   assert.equal(await prisma.directorNextRun.count({ where: { id: "a4-active-run" } }), 1);
+});
+
+test("A4: schema v2 snapshot without volumes/outlineBinding/worldSlice is not marked legacy", async () => {
+  const appServices = new DefaultNovelApplicationServices();
+  const novel = await prisma.novel.create({
+    data: {
+      title: "A4 v2 轻量快照测试书",
+      outline: "基础大纲",
+      directorVersion: "v2",
+      directorEpoch: 0,
+    },
+  });
+  const chapter = await prisma.chapter.create({
+    data: {
+      novelId: novel.id,
+      order: 1,
+      title: "第一章",
+      content: "轻量 v2 快照正文。",
+    },
+  });
+
+  // Create a schema v2 snapshot explicitly lacking volumes, outlineBinding, and worldSlice
+  // (e.g. when a book has no volume plan or volume workspace could not be loaded during snapshot creation).
+  const v2MinimalSnap = await prisma.novelSnapshot.create({
+    data: {
+      novelId: novel.id,
+      label: "轻量 v2 手动快照",
+      triggerType: "manual",
+      snapshotData: JSON.stringify({
+        meta: { schemaVersion: 2, source: "manual" },
+        outline: "基础大纲",
+        chapters: [{ id: chapter.id, order: 1, title: "第一章", content: "轻量 v2 快照正文。" }],
+      }),
+    },
+  });
+  const history = await readDirectorBookHistory(novel.id);
+  const v2Entry = history.snapshots.find((item) => item.id === v2MinimalSnap.id);
+  assert.ok(v2Entry);
+  assert.equal(v2Entry.schemaVersion, 2);
+  assert.equal(v2Entry.hasVolumePlan, false);
+  assert.equal(v2Entry.hasOutlineBinding, false);
+  assert.equal(v2Entry.hasWorldSliceChecksum, false);
+  assert.equal(v2Entry.isLegacySnapshot, false);
+
+  const preview = await appServices.previewRestoreFromSnapshot(novel.id, v2MinimalSnap.id);
+  assert.equal(preview.isLegacySnapshot, false);
+
+  const copy = await appServices.restoreSnapshotToNewCopy(novel.id, v2MinimalSnap.id, { title: "轻量 v2 副本" });
+  assert.equal(copy.isLegacySnapshot, false);
+
+  // Also verify manifest backfill preserves schemaVersion: 2 when meta index is absent.
+  await prisma.directorNextArtifact.deleteMany({
+    where: { novelId: novel.id, scope: v2MinimalSnap.id },
+  });
+  const historyAfterBackfill = await readDirectorBookHistory(novel.id);
+  const backfilledEntry = historyAfterBackfill.snapshots.find((item) => item.id === v2MinimalSnap.id);
+  assert.ok(backfilledEntry);
+  assert.equal(backfilledEntry.schemaVersion, 2);
+  assert.equal(backfilledEntry.isLegacySnapshot, false);
+
+  // Confirm chapter stayed untouched.
+  assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: chapter.id } })).content, "轻量 v2 快照正文。");
+});
+
+test("A4: readDirectorBookHistory tolerates corrupted DirectorNextRun contractJson without failing", async () => {
+  const novel = await prisma.novel.create({
+    data: {
+      title: "A4 损坏运行契约测试书",
+      directorVersion: "v2",
+      directorEpoch: 2,
+    },
+  });
+  await prisma.chapter.create({
+    data: { novelId: novel.id, order: 1, title: "第一章", content: "正文内容。" },
+  });
+  await prisma.directorNextRun.createMany({
+    data: [
+      {
+        id: "a4-corrupt-json",
+        novelId: novel.id,
+        driver: "auto",
+        planVersion: "v2",
+        contractJson: "{not-valid-json",
+      },
+      {
+        id: "a4-corrupt-epoch",
+        novelId: novel.id,
+        driver: "auto",
+        planVersion: "v2",
+        contractJson: JSON.stringify({ executionEpoch: -1 }),
+      },
+      {
+        id: "a4-corrupt-null",
+        novelId: novel.id,
+        driver: "auto",
+        planVersion: "v2",
+        contractJson: "null",
+      },
+      {
+        id: "a4-valid-run",
+        novelId: novel.id,
+        driver: "assisted",
+        planVersion: "v2",
+        contractJson: JSON.stringify({ executionEpoch: 2, launchInput: { executionRange: { from: 1, to: 1 } } }),
+      },
+    ],
+  });
+
+  const history = await readDirectorBookHistory(novel.id);
+  assert.equal(history.runCheckpoints.length, 4);
+  const byId = new Map(history.runCheckpoints.map((item) => [item.runId, item]));
+  assert.equal(byId.get("a4-corrupt-json").isCurrentEpoch, false);
+  assert.match(byId.get("a4-corrupt-json").checkpointSummary, /运行契约损坏/);
+  assert.equal(byId.get("a4-corrupt-epoch").isCurrentEpoch, false);
+  assert.equal(byId.get("a4-corrupt-null").isCurrentEpoch, false);
+  assert.equal(byId.get("a4-valid-run").isCurrentEpoch, true);
 });

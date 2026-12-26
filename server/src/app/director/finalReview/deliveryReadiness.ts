@@ -3,6 +3,7 @@ import {
   hasChapterQualityLoopReplanRequiredRiskFlags,
   readChapterQualityDebtDetails,
 } from "@ai-novel/shared/types/chapterQualityLoop";
+import { parseBookGoalJson } from "@ai-novel/shared/types/director/bookGoal";
 import {
   chapterInspection,
   type FinalApprovalStaleChapter,
@@ -20,9 +21,25 @@ import {
 } from "../../../modules/director";
 import { exportVersion, type ManuscriptIdentity } from "../../../modules/export";
 import { readActiveManuscriptChapters } from "../../../modules/novel/manuscript/application/ManuscriptIsolation";
-import { readRunExecutionEpoch } from "../../../modules/novel/director-routing";
+import {
+  readRunExecutionEpoch,
+  resolveNovelDirectorVersion,
+} from "../../../modules/novel/director-routing";
+import { summarizeBookGoalForStructuredInput } from "../../../prompting/prompts/novel/bookGoalContext";
 import { finalInspectionPrompt } from "../../../prompting/prompts/novel/finalReview/inspection.prompt";
+import {
+  buildTimelineSyncContentHash,
+  evaluateCurrentArtifactCheckpoints,
+  hashProductionContent,
+  projectSyncCheckpoints,
+} from "../../../services/novel/chapterEditor/synchronization/contracts";
 import { readBookCompletionActivity } from "../../../services/novel/production/completion";
+import { buildChapterArtifactContentHash } from "../../../services/novel/runtime/artifactSync/ChapterArtifactContentVersion";
+import {
+  buildFinalReviewInspection,
+  buildFinalReviewMilestoneOrders,
+  type FinalReviewInspectionBookContext,
+} from "./manuscript";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -313,6 +330,93 @@ function parseFindingCount(findingsJson: string | null | undefined): number | nu
   }
 }
 
+type DeliverySyncCheckpointRow = {
+  chapterId: string;
+  contentHash: string;
+  artifactType: string;
+  syncMode: string;
+  status: string;
+  updatedAt: Date | null;
+};
+
+function resolveChapterDeliverySyncStatus(
+  content: string | null | undefined,
+  checkpoints: readonly DeliverySyncCheckpointRow[],
+  pendingFollowUpContentHash: string | null | undefined,
+): FinalDeliveryChapterManifestItem["syncStatus"] {
+  if (!content?.trim()) {
+    return "none";
+  }
+  const artifactHash = buildChapterArtifactContentHash(content);
+  if (
+    pendingFollowUpContentHash !== undefined
+    && (!pendingFollowUpContentHash || pendingFollowUpContentHash === artifactHash)
+  ) {
+    return "failed";
+  }
+  const kernelHash = hashProductionContent(content);
+  const timelineHash = buildTimelineSyncContentHash(content);
+  const { artifacts, timeline } = projectSyncCheckpoints(
+    checkpoints,
+    kernelHash,
+    artifactHash,
+    timelineHash,
+  );
+  const currentArtifacts = artifacts.filter((cp) => cp.contentHash === artifactHash);
+  const maxSucceededMsByType = new Map<string, number>();
+  for (const cp of currentArtifacts) {
+    if (cp.status !== "succeeded") continue;
+    const ms = cp.updatedAt ? cp.updatedAt.getTime() : 0;
+    const prev = maxSucceededMsByType.get(cp.artifactType);
+    if (prev === undefined || ms > prev) {
+      maxSucceededMsByType.set(cp.artifactType, ms);
+    }
+  }
+  const activeCurrentArtifacts = currentArtifacts.filter((cp) => {
+    if (cp.status !== "failed") return true;
+    const succeededMs = maxSucceededMsByType.get(cp.artifactType);
+    if (succeededMs === undefined) return true;
+    const failedMs = cp.updatedAt ? cp.updatedAt.getTime() : 0;
+    return failedMs > succeededMs;
+  });
+  const evaluatedArtifacts = evaluateCurrentArtifactCheckpoints(activeCurrentArtifacts);
+
+  const currentTimeline = timeline.filter((cp) => cp.contentHash === timelineHash);
+  let maxTimelineSucceededMs: number | null = null;
+  for (const cp of currentTimeline) {
+    if (cp.status !== "succeeded") continue;
+    const ms = cp.updatedAt ? cp.updatedAt.getTime() : 0;
+    if (maxTimelineSucceededMs === null || ms > maxTimelineSucceededMs) {
+      maxTimelineSucceededMs = ms;
+    }
+  }
+  const isActiveTimeline = (cp: DeliverySyncCheckpointRow): boolean => {
+    if (maxTimelineSucceededMs === null) return true;
+    const ms = cp.updatedAt ? cp.updatedAt.getTime() : 0;
+    return ms > maxTimelineSucceededMs;
+  };
+  const hasTimelineFailed = currentTimeline.some((cp) => cp.status === "failed" && isActiveTimeline(cp));
+  const hasTimelinePending = currentTimeline.some(
+    (cp) => (cp.status === "running" || cp.status === "ready" || cp.status === "pending") && isActiveTimeline(cp),
+  );
+
+  if (evaluatedArtifacts.hasUnresolvedFailed || hasTimelineFailed) {
+    return "failed";
+  }
+  if (evaluatedArtifacts.hasRunning || hasTimelinePending) {
+    return "pending";
+  }
+  return "synced";
+}
+
+function readRunExecutionEpochSafe(contractJson: string): number | null {
+  try {
+    return readRunExecutionEpoch(contractJson);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Pure read-only pre-delivery readiness check for V2 books.
  * Never mutates chapters, tasks, approvals, or export state.
@@ -334,6 +438,13 @@ export async function readFinalDeliveryReadiness(
       directorVersion: true,
       directorEpoch: true,
       estimatedChapterCount: true,
+      bookGoalJson: true,
+      bookContract: { select: { readingPromise: true } },
+      characters: {
+        select: { name: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: 40,
+      },
       manuscriptProject: { select: { id: true } },
       finalReviewApproval: { select: { confirmedVersion: true } },
     },
@@ -355,6 +466,8 @@ export async function readFinalDeliveryReadiness(
         order: true,
         title: true,
         content: true,
+        taskSheet: true,
+        mustAvoid: true,
         chapterStatus: true,
         generationState: true,
         riskFlags: true,
@@ -364,10 +477,13 @@ export async function readFinalDeliveryReadiness(
         finalReviewChecks: { select: { sourceHash: true, findingsJson: true } },
         auditReports: {
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          take: 4,
           select: {
             auditType: true,
-            issues: { where: { status: "open" }, select: { id: true } },
+            issues: {
+              where: { status: "open" },
+              orderBy: { id: "asc" },
+              select: { id: true, description: true, evidence: true, fixSuggestion: true },
+            },
           },
         },
       },
@@ -388,8 +504,16 @@ export async function readFinalDeliveryReadiness(
       : Promise.resolve(null),
     typeof db.chapterArtifactSyncCheckpoint?.findMany === "function"
       ? db.chapterArtifactSyncCheckpoint.findMany({
-        where: { novelId, status: { in: ["pending", "ready", "running", "failed"] } },
-        select: { chapterId: true, status: true },
+        where: { novelId, status: { in: ["pending", "ready", "running", "failed", "succeeded"] } },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        select: {
+          chapterId: true,
+          contentHash: true,
+          artifactType: true,
+          syncMode: true,
+          status: true,
+          updatedAt: true,
+        },
       })
       : Promise.resolve([]),
     typeof db.directorNextArtifact?.findMany === "function"
@@ -415,6 +539,8 @@ export async function readFinalDeliveryReadiness(
       const full = rawById.get(chapter.id);
       return {
         ...chapter,
+        taskSheet: full?.taskSheet ?? null,
+        mustAvoid: full?.mustAvoid ?? null,
         finalReviewChecks: full?.finalReviewChecks ?? [],
         auditReports: full?.auditReports ?? [],
         authorProvenance: full?.authorProvenance ?? "ai_generated",
@@ -424,7 +550,7 @@ export async function readFinalDeliveryReadiness(
     : rawChapters;
 
   const currentEpoch = novel.directorEpoch ?? 0;
-  const currentRun = latestRun && readRunExecutionEpoch(latestRun.contractJson) === currentEpoch
+  const currentRun = latestRun && readRunExecutionEpochSafe(latestRun.contractJson) === currentEpoch
     ? latestRun
     : null;
   const activity = readBookCompletionActivity(currentRun?.control?.status);
@@ -450,24 +576,64 @@ export async function readFinalDeliveryReadiness(
     }
   }
 
-  const syncByChapterId = new Map<string, "pending" | "failed">();
+  const syncCheckpointsByChapterId = new Map<string, DeliverySyncCheckpointRow[]>();
   for (const cp of syncCheckpoints) {
-    const existing = syncByChapterId.get(cp.chapterId);
-    if (cp.status === "failed") {
-      syncByChapterId.set(cp.chapterId, "failed");
-    } else if (!existing) {
-      syncByChapterId.set(cp.chapterId, "pending");
-    }
+    const list = syncCheckpointsByChapterId.get(cp.chapterId) ?? [];
+    list.push(cp);
+    syncCheckpointsByChapterId.set(cp.chapterId, list);
   }
+  const pendingFollowUpByChapterId = new Map<string, string | null>();
   for (const artifact of pendingFollowUpArtifacts) {
     try {
-      const parsed = JSON.parse(artifact.contentRef) as { chapterId?: string; lifecycle?: string };
+      const parsed = JSON.parse(artifact.contentRef) as {
+        chapterId?: string;
+        lifecycle?: string;
+        contentHash?: string;
+      };
       if (parsed?.lifecycle !== "consumed" && parsed?.chapterId) {
-        syncByChapterId.set(parsed.chapterId, "failed");
+        pendingFollowUpByChapterId.set(
+          parsed.chapterId,
+          typeof parsed.contentHash === "string" && parsed.contentHash.trim()
+            ? parsed.contentHash.trim()
+            : null,
+        );
       }
     } catch {
       // Ignore malformed follow-up marker.
     }
+  }
+
+  let inspectionBookContext: FinalReviewInspectionBookContext | null = null;
+  const rowByOrder = new Map(rows.map((row) => [row.order, row]));
+  if (
+    !options?.inspectedByChapterId
+    && novel.estimatedChapterCount
+    && novel.estimatedChapterCount > 0
+    && rows.length > 0
+  ) {
+    const reviewTarget = Math.max(novel.estimatedChapterCount, rows.length);
+    const milestoneOrders = buildFinalReviewMilestoneOrders(reviewTarget);
+    const summaries = typeof db.chapterSummary?.findMany === "function"
+      ? await db.chapterSummary.findMany({
+        where: { novelId, chapter: { order: { in: milestoneOrders } } },
+        orderBy: { chapter: { order: "asc" } },
+        select: { summary: true, chapter: { select: { order: true } } },
+      })
+      : [];
+    const bookGoalRaw = parseBookGoalJson(novel.bookGoalJson);
+    const bookGoal = summarizeBookGoalForStructuredInput(bookGoalRaw);
+    inspectionBookContext = {
+      epoch: currentEpoch,
+      opening: rowByOrder.get(1)?.content?.slice(0, 900) ?? null,
+      ending: rowByOrder.get(reviewTarget)?.content?.slice(-900) ?? null,
+      milestones: summaries.map((item) => `第 ${item.chapter.order} 章 · ${item.summary.slice(0, 200)}`),
+      title: novel.title,
+      description: novel.description,
+      target: reviewTarget,
+      promise: novel.bookContract?.readingPromise ?? null,
+      bookGoal,
+      characterNames: [...new Set((novel.characters ?? []).map((item) => item.name.trim()).filter(Boolean))],
+    };
   }
 
   let savedCount = 0;
@@ -499,8 +665,11 @@ export async function readFinalDeliveryReadiness(
       emptyOrders.push(row.order);
     }
 
-    const syncStatus: FinalDeliveryChapterManifestItem["syncStatus"] = syncByChapterId.get(row.id)
-      ?? (hasProse ? "synced" : "none");
+    const syncStatus = resolveChapterDeliverySyncStatus(
+      row.content,
+      syncCheckpointsByChapterId.get(row.id) ?? [],
+      pendingFollowUpByChapterId.get(row.id),
+    );
     if (syncStatus === "pending" || syncStatus === "failed") {
       pendingOrganizationCount += 1;
       pendingSyncOrders.push(row.order);
@@ -522,11 +691,19 @@ export async function readFinalDeliveryReadiness(
         inspected = true;
         findingCount = override;
       }
-    } else if (row.finalReviewChecks.length > 0) {
-      const parsedCount = parseFindingCount(row.finalReviewChecks[row.finalReviewChecks.length - 1].findingsJson);
-      if (parsedCount !== null) {
-        inspected = true;
-        findingCount = parsedCount;
+    } else if (hasProse && inspectionBookContext && row.finalReviewChecks.length > 0) {
+      const { saved } = buildFinalReviewInspection(
+        inspectionBookContext,
+        row,
+        rowByOrder.get(row.order - 1)?.content,
+        rowByOrder.get(row.order + 1)?.content,
+      );
+      if (saved) {
+        const parsedCount = parseFindingCount(saved.findingsJson);
+        if (parsedCount !== null) {
+          inspected = true;
+          findingCount = parsedCount;
+        }
       }
     }
 
@@ -601,7 +778,8 @@ export async function readFinalDeliveryReadiness(
   }
 
   const blockingErrors: FinalDeliveryIssue[] = [];
-  if (novel.directorVersion === "v1") {
+  const resolvedDirectorVersion = resolveNovelDirectorVersion(novel.directorVersion, Boolean(latestRun));
+  if (resolvedDirectorVersion !== "v2") {
     blockingErrors.push({
       code: "director_version_mismatch",
       severity: "blocking",

@@ -44,8 +44,11 @@ export async function approveFinalManuscript(novelId: string, input: FinalApprov
         const row = byId.get(edit.chapterId);
         if (!row) throw new AppError("修改包含其他章节，请重新核对。", 409, { uiMessage: { key: "serviceErrors:theseEditsIncludeOtherChaptersCheckYourSelection" } });
         if (row.content === edit.content) continue;
-        await saveManualChapterContent(tx, row, edit.content);
-        row.content = edit.content;
+        const saved = await saveManualChapterContent(tx, row, edit.content);
+        row.content = saved.content;
+        row.updatedAt = saved.updatedAt;
+        row.authorProvenance = saved.authorProvenance;
+        row.humanEditedAt = saved.humanEditedAt;
         changed.push(row.id);
       }
       const confirmedVersion = exportVersion(book, rows);

@@ -67,6 +67,24 @@ function inferSchemaVersionFromCoverage(coverage: StoredSnapshotChapterManifest[
   return (coverage.hasVolumePlan || coverage.hasOutlineBinding || coverage.hasWorldSliceChecksum) ? 2 : 1;
 }
 
+function parseJsonObjectSafe<T extends Record<string, unknown>>(
+  raw: string | null | undefined,
+): Partial<T> | null {
+  const parsed = parseSnapshotJsonSafe<unknown>(raw, null);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
+  }
+  return parsed as Partial<T>;
+}
+
+function readHistoryRunExecutionEpoch(contractJson: string): number | null {
+  try {
+    return readRunExecutionEpoch(contractJson);
+  } catch {
+    return null;
+  }
+}
+
 function buildChapterVersionSummaries(
   snapshots: readonly DirectorBookHistorySnapshot[],
 ): DirectorBookHistoryChapterSummary[] {
@@ -166,25 +184,27 @@ function buildRunCheckpoints(
   currentEpoch: number,
 ): DirectorBookHistoryRunCheckpoint[] {
   return rows.map((row) => {
-    const contract = parseSnapshotJsonSafe<{
+    const contract = parseJsonObjectSafe<{
       executionEpoch?: number;
       launchInput?: { executionRange?: { from?: number; to?: number } };
-    }>(row.contractJson, {});
-    const pause = parseSnapshotJsonSafe<{ kind?: string; reason?: string } | null>(row.control?.pauseJson, null);
-    const gate = parseSnapshotJsonSafe<{ gateId?: string; stepId?: string } | null>(row.control?.gateJson, null);
+    }>(row.contractJson) ?? {};
+    const pause = parseJsonObjectSafe<{ kind?: string; reason?: string }>(row.control?.pauseJson);
+    const gate = parseJsonObjectSafe<{ gateId?: string; stepId?: string }>(row.control?.gateJson);
     const range = contract.launchInput?.executionRange;
     const affectedChapterRange =
       typeof range?.from === "number" && range.from > 0 && typeof range?.to === "number" && range.to >= range.from
         ? { from: range.from, to: range.to }
         : null;
     const status = row.control?.status ?? "unknown";
+    const runEpoch = readHistoryRunExecutionEpoch(row.contractJson);
+    const isCurrentEpoch = runEpoch !== null && runEpoch === currentEpoch;
     const summaryParts = [
+      runEpoch === null ? "运行契约损坏（仅只读展示）" : null,
       row.control?.cursorStepId ? `当前步骤：${row.control.cursorStepId}` : null,
       gate?.stepId ? `待确认：${gate.stepId}` : null,
       pause?.reason ? `暂停原因：${pause.reason}` : null,
       row.control?.failureReason ? `中断原因：${row.control.failureReason}` : null,
     ].filter(Boolean);
-    const isCurrentEpoch = readRunExecutionEpoch(row.contractJson) === currentEpoch;
     return {
       runId: row.id,
       driver: row.driver,
@@ -198,7 +218,11 @@ function buildRunCheckpoints(
       createdAt: row.createdAt.toISOString(),
       updatedAt: (row.control?.updatedAt ?? row.createdAt).toISOString(),
       isCurrentEpoch,
-      restorableItems: isCurrentEpoch ? ["步骤检查点与运行记录（仅在导演台恢复）"] : ["运行历史记录（只读，不可复活旧代次）"],
+      restorableItems: runEpoch === null
+        ? ["运行历史记录（只读，契约数据已损坏）"]
+        : isCurrentEpoch
+          ? ["步骤检查点与运行记录（仅在导演台恢复）"]
+          : ["运行历史记录（只读，不可复活旧代次）"],
       missingItems: ["完整历史正文副本（需通过作品快照取回）", "角色/世界完整回退"],
     };
   });
@@ -277,7 +301,7 @@ export function buildDirectorBookHistory(input: BookHistorySourceInput): Directo
 
     const changedChapters = chapters.filter((item) => item.diffStatus === "changed");
     const triggerType = normalizeTriggerType(row.triggerType);
-    const schemaVersion = row.meta?.schemaVersion ?? inferSchemaVersionFromCoverage(coverage);
+    const schemaVersion = row.meta?.schemaVersion ?? manifest.schemaVersion ?? inferSchemaVersionFromCoverage(coverage);
     const source = row.meta?.source ?? defaultSnapshotSource(triggerType, row.label);
     const isLegacySnapshot = isLegacyNovelSnapshot(coverage, schemaVersion);
     const restoreChecklist = buildSnapshotRestoreChecklist({

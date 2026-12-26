@@ -1,3 +1,4 @@
+import { scopedBrowserKey } from "../../../../lib/demoSession.ts";
 import {
   buildReviewDraftStorageKey,
   loadReviewDraftFromStorage,
@@ -47,7 +48,7 @@ function defaultStorage(): MinimalStorage | null {
 }
 
 export function buildExtractedDraftsStorageKey(novelId: string): string {
-  return `director_extracted_chapter_drafts:v1:${novelId}`;
+  return scopedBrowserKey(`director_extracted_chapter_drafts:v1:${novelId}`);
 }
 
 export function listExtractedChapterDrafts(
@@ -144,7 +145,7 @@ export function collectLocalBookDraftLayers(
   }
 
   for (const scope of REVIEW_SCOPES) {
-    const record = loadReviewDraftFromStorage(buildReviewDraftStorageKey(novelId, scope), storage);
+    const record = loadReviewDraftFromStorage(scopedBrowserKey(buildReviewDraftStorageKey(novelId, scope)), storage);
     if (!record) continue;
     const chapterIds = Object.keys(record.drafts);
     if (chapterIds.length === 0) continue;

@@ -19,11 +19,10 @@ export interface BuildSnapshotRestoreChecklistInput {
 }
 
 export function isLegacyNovelSnapshot(
-  coverage: NovelSnapshotCoverage,
+  _coverage: NovelSnapshotCoverage,
   schemaVersion: 1 | 2,
 ): boolean {
-  return schemaVersion === 1
-    || (!coverage.hasVolumePlan && !coverage.hasOutlineBinding && !coverage.hasWorldSliceChecksum);
+  return schemaVersion === 1;
 }
 
 /**

@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 function createMemoryStorage() {
   const map = new Map();
   return {
+    map,
     getItem: (key) => (map.has(key) ? map.get(key) : null),
     setItem: (key, value) => { map.set(key, String(value)); },
     removeItem: (key) => { map.delete(key); },
@@ -16,7 +17,7 @@ function createMemoryStorage() {
 
 const read = (rel) => readFileSync(new URL("../src/" + rel, import.meta.url), "utf8");
 
-test("A4: extractedDraftStorage manages independent extracted drafts and aggregates local draft layers cleanly", async () => {
+test("A4: extractedDraftStorage manages independent extracted drafts and isolates Demo visitor namespaces", async () => {
   const clientRoot = fileURLToPath(new URL("..", import.meta.url));
   const bundlePath = path.join(clientRoot, "tests", `.extracted-draft-storage-${process.pid}-${Date.now()}.mjs`);
   const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
@@ -25,7 +26,11 @@ test("A4: extractedDraftStorage manages independent extracted drafts and aggrega
       stdin: {
         resolveDir: clientRoot,
         loader: "ts",
-        contents: `export * from "./src/pages/directorNext/workspace/history/extractedDraftStorage";`,
+        contents: `
+export * from "./src/pages/directorNext/workspace/history/extractedDraftStorage";
+export { buildReviewDraftStorageKey } from "./src/pages/directorNext/workspace/editing/reviewDraftStorage";
+export { scopedBrowserKey, setDemoVisitorNamespace } from "./src/lib/demoSession";
+`,
       },
       bundle: true,
       platform: "node",
@@ -38,42 +43,108 @@ test("A4: extractedDraftStorage manages independent extracted drafts and aggrega
     });
 
     const {
+      buildExtractedDraftsStorageKey,
+      buildReviewDraftStorageKey,
       collectLocalBookDraftLayers,
       listExtractedChapterDrafts,
       removeExtractedChapterDraft,
       saveExtractedChapterDraft,
+      scopedBrowserKey,
+      setDemoVisitorNamespace,
     } = await import(pathToFileURL(bundlePath).href);
 
     const storage = createMemoryStorage();
-    const saved = saveExtractedChapterDraft(
-      "novel-a4",
-      {
-        sourceSnapshotId: "snap-1",
-        sourceSnapshotLabel: "里程碑 1",
-        sourceSnapshotAt: "2026-12-26T00:00:00.000Z",
-        chapterId: "ch-1",
-        chapterOrder: 1,
-        chapterTitle: "第一章",
-        content: "从快照取回的独立草稿正文。",
-        chapterExistsInCurrentBook: true,
-      },
-      storage,
-    );
-    assert.equal(saved.ok, true);
-    assert.equal(listExtractedChapterDrafts("novel-a4", storage).length, 1);
+    try {
+      setDemoVisitorNamespace("");
+      const saved = saveExtractedChapterDraft(
+        "novel-a4",
+        {
+          sourceSnapshotId: "snap-1",
+          sourceSnapshotLabel: "里程碑 1",
+          sourceSnapshotAt: "2026-12-26T00:00:00.000Z",
+          chapterId: "ch-1",
+          chapterOrder: 1,
+          chapterTitle: "第一章",
+          content: "从快照取回的独立草稿正文。",
+          chapterExistsInCurrentBook: true,
+        },
+        storage,
+      );
+      assert.equal(saved.ok, true);
+      assert.equal(listExtractedChapterDrafts("novel-a4", storage).length, 1);
 
-    const layers = collectLocalBookDraftLayers(
-      "novel-a4",
-      [{ id: "ch-1", order: 1, title: "第一章" }],
-      null,
-      storage,
-    );
-    assert.equal(layers.length, 1);
-    assert.equal(layers[0].kind, "extracted");
-    assert.match(layers[0].content, /独立草稿正文/);
+      const layers = collectLocalBookDraftLayers(
+        "novel-a4",
+        [{ id: "ch-1", order: 1, title: "第一章" }],
+        null,
+        storage,
+      );
+      assert.equal(layers.length, 1);
+      assert.equal(layers[0].kind, "extracted");
+      assert.match(layers[0].content, /独立草稿正文/);
 
-    removeExtractedChapterDraft("novel-a4", saved.draft.id, storage);
-    assert.equal(listExtractedChapterDrafts("novel-a4", storage).length, 0);
+      removeExtractedChapterDraft("novel-a4", saved.draft.id, storage);
+      assert.equal(listExtractedChapterDrafts("novel-a4", storage).length, 0);
+
+      // Demo visitor namespace isolation: visitor-a writes extracted & review drafts.
+      setDemoVisitorNamespace("visitor-a");
+      const visitorAExtractedKey = buildExtractedDraftsStorageKey("novel-demo");
+      assert.ok(visitorAExtractedKey.startsWith("demo:visitor-a:"));
+      const demoSaved = saveExtractedChapterDraft(
+        "novel-demo",
+        {
+          sourceSnapshotId: "snap-demo",
+          sourceSnapshotLabel: "访客 A 存档",
+          sourceSnapshotAt: "2026-12-26T00:00:00.000Z",
+          chapterId: "ch-1",
+          chapterOrder: 1,
+          chapterTitle: "第一章",
+          content: "访客 A 的取回草稿。",
+          chapterExistsInCurrentBook: true,
+        },
+        storage,
+      );
+      assert.equal(demoSaved.ok, true);
+
+      const visitorAReviewKey = scopedBrowserKey(buildReviewDraftStorageKey("novel-demo", "final_review"));
+      assert.ok(visitorAReviewKey.startsWith("demo:visitor-a:"));
+      storage.setItem(
+        visitorAReviewKey,
+        JSON.stringify({
+          schemaVersion: 1,
+          novelId: "novel-demo",
+          scope: "final_review",
+          savedAt: "2026-12-26T01:00:00.000Z",
+          selectedChapterId: "ch-1",
+          chapterBaselines: { "ch-1": "hash" },
+          drafts: { "ch-1": { "1": "访客 A 的审稿草稿。" } },
+          messages: {},
+        }),
+      );
+
+      const visitorALayers = collectLocalBookDraftLayers(
+        "novel-demo",
+        [{ id: "ch-1", order: 1, title: "第一章" }],
+        null,
+        storage,
+      );
+      assert.equal(visitorALayers.length, 2);
+      assert.ok(visitorALayers.some((item) => item.kind === "extracted" && item.content.includes("访客 A 的取回草稿")));
+      assert.ok(visitorALayers.some((item) => item.kind === "review_draft" && item.content.includes("访客 A 的审稿草稿")));
+
+      // Switching to visitor-b must not see visitor-a's extracted or review drafts.
+      setDemoVisitorNamespace("visitor-b");
+      assert.equal(listExtractedChapterDrafts("novel-demo", storage).length, 0);
+      const visitorBLayers = collectLocalBookDraftLayers(
+        "novel-demo",
+        [{ id: "ch-1", order: 1, title: "第一章" }],
+        null,
+        storage,
+      );
+      assert.equal(visitorBLayers.length, 0);
+    } finally {
+      setDemoVisitorNamespace("");
+    }
   } finally {
     if (fs.existsSync(bundlePath)) fs.unlinkSync(bundlePath);
   }
