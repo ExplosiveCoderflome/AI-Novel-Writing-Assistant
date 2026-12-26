@@ -23,8 +23,27 @@ function clip(value: string, maxLen: number): string {
   return `${trimmed.slice(0, maxLen)}…`;
 }
 
-export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
+export interface BookEditSnapshotContextFilter {
+  includedSections?: readonly string[];
+  chapterRange?: { from?: number | null; to?: number | null } | null;
+}
+
+export function renderBookEditSnapshotText(
+  snapshot: BookEditSnapshot,
+  contextFilter?: BookEditSnapshotContextFilter,
+): string {
   const isEn = snapshot.writingLanguage === "en";
+  const sectionSet = contextFilter?.includedSections
+    ? new Set(contextFilter.includedSections)
+    : null;
+  const hasSection = (key: string) => (sectionSet ? sectionSet.has(key) : true);
+  const rangeFrom = contextFilter?.chapterRange?.from ?? null;
+  const rangeTo = contextFilter?.chapterRange?.to ?? null;
+  const matchesChapterRange = (chapterOrder: number) => {
+    if (rangeFrom != null && chapterOrder < rangeFrom) return false;
+    if (rangeTo != null && chapterOrder > rangeTo) return false;
+    return true;
+  };
   const sections: string[] = [
     isEn
       ? `Book: ${snapshot.title} (language=${snapshot.writingLanguage}, targetChapters=${snapshot.estimatedChapterCount ?? "unset"}, writtenChapters=${snapshot.writtenChapters.length})`
@@ -32,7 +51,7 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     snapshot.description ? (isEn ? `Premise: ${clip(snapshot.description, 400)}` : `故事简介：${clip(snapshot.description, 400)}`) : "",
   ];
 
-  if (snapshot.bookContract) {
+  if (hasSection("book_contract") && snapshot.bookContract) {
     sections.push(
       isEn ? "Book Contract:" : "书级创作约定：",
       ...(Object.entries(snapshot.bookContract) as Array<[BookEditContractField, string]>)
@@ -40,22 +59,24 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
         .map(([k, v]) => (isEn ? `- ${k}: ${clip(v, 220)}` : `- ${CONTRACT_FIELD_LABELS[k]}（${k}）：${clip(v, 220)}`)),
     );
   }
-  const crossStageLines = formatBookEditCrossStageLines(snapshot.crossStageContext, isEn);
-  if (crossStageLines.length > 0) {
-    sections.push(...crossStageLines);
-  }
-  const existingRedLinesText = snapshot.bookContract?.absoluteRedLines ?? "";
-  const extraHardForbiddenRules = (snapshot.unifiedHardForbiddenRules ?? [])
-    .filter((rule) => rule.trim().length > 0 && !existingRedLinesText.includes(rule.trim()));
-  if (extraHardForbiddenRules.length > 0) {
-    sections.push(
-      isEn
-        ? `Unified Hard Forbidden Rules (must never be violated): ${clip(extraHardForbiddenRules.join("; "), 320)}`
-        : `统一硬性创作禁区（所有改书方案严禁突破）：${clip(extraHardForbiddenRules.join("；"), 320)}`,
-    );
+  if (hasSection("book_contract")) {
+    const crossStageLines = formatBookEditCrossStageLines(snapshot.crossStageContext, isEn);
+    if (crossStageLines.length > 0) {
+      sections.push(...crossStageLines);
+    }
+    const existingRedLinesText = snapshot.bookContract?.absoluteRedLines ?? "";
+    const extraHardForbiddenRules = (snapshot.unifiedHardForbiddenRules ?? [])
+      .filter((rule) => rule.trim().length > 0 && !existingRedLinesText.includes(rule.trim()));
+    if (extraHardForbiddenRules.length > 0) {
+      sections.push(
+        isEn
+          ? `Unified Hard Forbidden Rules (must never be violated): ${clip(extraHardForbiddenRules.join("; "), 320)}`
+          : `统一硬性创作禁区（所有改书方案严禁突破）：${clip(extraHardForbiddenRules.join("；"), 320)}`,
+      );
+    }
   }
 
-  if (snapshot.world) {
+  if (hasSection("world") && snapshot.world) {
     const worldDetails = (Object.entries(snapshot.world.fields) as Array<[BookEditWorldField, string]>)
       .filter(([, v]) => v.trim().length > 0)
       .map(([k, v]) => (isEn ? `${k}=${clip(v, 140)}` : `${WORLD_FIELD_LABELS[k]}：${clip(v, 140)}`))
@@ -86,7 +107,7 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     }
   }
 
-  if (snapshot.directives.length > 0) {
+  if (hasSection("directives") && snapshot.directives.length > 0) {
     sections.push(
       isEn ? "Saved Steering Directives:" : "已保存的后续创作纠偏指令：",
       ...snapshot.directives.map(d => (
@@ -97,7 +118,7 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     );
   }
 
-  if (snapshot.characters.length > 0) {
+  if (hasSection("characters") && snapshot.characters.length > 0) {
     sections.push(
       isEn ? "Characters:" : "角色档案：",
       ...snapshot.characters.slice(0, 24).map(c => {
@@ -110,7 +131,7 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     );
   }
 
-  if (snapshot.characterRelations && snapshot.characterRelations.length > 0) {
+  if (hasSection("characters") && snapshot.characterRelations && snapshot.characterRelations.length > 0) {
     sections.push(
       isEn ? "Character Relations (editable via character_relation):" : "角色关系档案（可通过 character_relation 新增或调整）：",
       ...snapshot.characterRelations.slice(0, 20).map(rel => {
@@ -125,7 +146,7 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     );
   }
 
-  if (snapshot.volumes.length > 0) {
+  if (hasSection("volumes") && snapshot.volumes.length > 0) {
     sections.push(
       isEn ? "Volumes:" : "分卷大纲：",
       ...snapshot.volumes.slice(0, 12).map(v => {
@@ -138,9 +159,10 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     );
   }
 
-  if (snapshot.chapterPlans.length > 0) {
-    const unwritten = snapshot.chapterPlans.filter(p => !p.hasWrittenProse).slice(0, 25);
-    const writtenPlans = snapshot.chapterPlans.filter(p => p.hasWrittenProse).slice(-12);
+  if (hasSection("chapter_plans") && snapshot.chapterPlans.length > 0) {
+    const filteredPlans = snapshot.chapterPlans.filter(p => matchesChapterRange(p.chapterOrder));
+    const unwritten = filteredPlans.filter(p => !p.hasWrittenProse).slice(0, 25);
+    const writtenPlans = filteredPlans.filter(p => p.hasWrittenProse).slice(-12);
     if (writtenPlans.length > 0) {
       sections.push(
         isEn
@@ -174,14 +196,17 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
         }),
       );
     }
-  } else if (snapshot.writtenChapters.length > 0) {
-    sections.push(
-      isEn ? "Written Chapters (PROTECTED):" : "已写正文（受保护）：",
-      ...snapshot.writtenChapters.slice(-15).map(ch => `- [chapterId=${ch.chapterId}, 第 ${ch.order} 章] ${ch.title}（${ch.wordCount} 字）`),
-    );
+  } else if (hasSection("chapter_plans") && snapshot.writtenChapters.length > 0) {
+    const filteredWritten = snapshot.writtenChapters.filter(ch => matchesChapterRange(ch.order));
+    if (filteredWritten.length > 0) {
+      sections.push(
+        isEn ? "Written Chapters (PROTECTED):" : "已写正文（受保护）：",
+        ...filteredWritten.slice(-15).map(ch => `- [chapterId=${ch.chapterId}, 第 ${ch.order} 章] ${ch.title}（${ch.wordCount} 字）`),
+      );
+    }
   }
 
-  if (snapshot.payoffs && snapshot.payoffs.length > 0) {
+  if (hasSection("ledgers") && snapshot.payoffs && snapshot.payoffs.length > 0) {
     const shownPayoffs = snapshot.payoffs.slice(0, 32);
     const totalPayoffs = snapshot.totalPayoffCount ?? snapshot.payoffs.length;
     const payoffHeader = totalPayoffs > shownPayoffs.length
@@ -199,7 +224,7 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     );
   }
 
-  if (snapshot.resources && snapshot.resources.length > 0) {
+  if (hasSection("ledgers") && snapshot.resources && snapshot.resources.length > 0) {
     const shownResources = snapshot.resources.slice(0, 32);
     const totalResources = snapshot.totalResourceCount ?? snapshot.resources.length;
     const resourceHeader = totalResources > shownResources.length

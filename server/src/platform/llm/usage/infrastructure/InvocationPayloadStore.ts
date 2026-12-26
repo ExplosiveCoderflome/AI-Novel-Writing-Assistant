@@ -33,6 +33,9 @@ export function redactInvocationPayload<T>(value: T, secrets: readonly string[] 
   let text = JSON.stringify(value, (key, item) => {
     if (/^(api[_-]?key|authorization|access[_-]?token|secret|password|credentials|headers)$/i.test(key)) return "[REDACTED]";
     if (typeof item !== "string") return item;
+    if (item.startsWith("data:image/") && item.includes(";base64,") && item.length > 256) {
+      return "[IMAGE_DATA_URL_REDACTED]";
+    }
     return item.replace(/\b(?:Bearer\s+)[\w.\-]+|\bsk-[\w-]+/gi, "[REDACTED]");
   });
   for (const secret of secrets) if (secret) text = text.split(JSON.stringify(secret).slice(1, -1)).join("[REDACTED]");

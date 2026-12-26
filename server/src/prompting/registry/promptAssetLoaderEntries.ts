@@ -100,6 +100,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/agent/runtime.prompts").runtimeSetupIdeationPrompt as UnknownPromptAsset,
   },
   {
+    key: "agent.conversation.compress_summary@v1",
+    load: () => require("../prompts/agent/conversationSummary.prompt").conversationSummaryPrompt as UnknownPromptAsset,
+  },
+  {
     key: "audit.chapter.full@v3",
     load: () => require("../prompts/audit/audit.prompts").auditChapterPrompt as UnknownPromptAsset,
   },

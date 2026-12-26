@@ -18,14 +18,14 @@ export function isEmptyOutline(doc: OutlineDocument) {
     && ![doc.volumes, doc.chapters, doc.characters, doc.facts, doc.payoffs].some(group => group.length);
 }
 
-export function IdeaStarter({ projectId, value, onChange, busy, onGenerate, onDiscuss, onEdit, children }: {
-  projectId: string; value: string; onChange: (text: string) => void; busy: boolean;
+export function IdeaStarter({ projectId, sessionId, sessionBar, value, onChange, busy, onGenerate, onDiscuss, onEdit, children }: {
+  projectId: string; sessionId?: string; sessionBar?: ReactNode; value: string; onChange: (text: string) => void; busy: boolean;
   onGenerate: () => void; onDiscuss: () => void; onEdit: () => void; children: ReactNode;
 }) {
   useUiTranslation("outlines");
-  const thread = outlineReviewThread(projectId);
+  const thread = outlineReviewThread(projectId, undefined, sessionId);
   const history = useQuery({ queryKey: thread.queryKey, queryFn: thread.load });
-  const sending = useIsMutating({ mutationKey: thread.queryKey, exact: true }) > 0;
+  const sending = useIsMutating({ mutationKey: thread.queryKey }) > 0;
   const manual = <button type="button" className="outline-blank-edit" onClick={onEdit}>{uiI18n.t("currentWriteTheOutlineYourself", {ns: "outlines"})}</button>;
   if (!history.data) return <div className="outline-reading">
     {history.isError ? <p role="alert">{uiI18n.t("currentTheStoryDiscussionCouldNotBeLoaded", {ns: "outlines"})}<Button variant="ghost" onClick={() => void history.refetch()}>{uiI18n.t("retry", {ns: "outlines"})}</Button></p>
@@ -42,6 +42,7 @@ export function IdeaStarter({ projectId, value, onChange, busy, onGenerate, onDi
     </div>
   </div>;
   return <><article className="outline-reading outline-idea">
+    {sessionBar}
     <Feather size={32} aria-hidden="true" />
     <h2>{uiI18n.t("currentWhatStoryWouldYouLikeToWrite", {ns: "outlines"})}</h2>
     <p>{uiI18n.t("currentDescribeAPersonADifficultSituationOrA", {ns: "outlines"})}</p>

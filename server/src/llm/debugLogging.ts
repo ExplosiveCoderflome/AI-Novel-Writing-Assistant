@@ -42,6 +42,93 @@ function shouldLogLLMRequests(): boolean {
   return process.env.NODE_ENV !== "production";
 }
 
+function formatBase64ImagePlaceholder(mimeType: string, base64Data: string): string {
+  const approxBytes = Math.floor((base64Data.length * 3) / 4);
+  const approxKb = Math.max(1, Math.round(approxBytes / 1024));
+  return `[image: ${mimeType.toLowerCase()}, ~${approxKb}KB]`;
+}
+
+const INLINE_IMAGE_DATA_URL_RE = /data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)/gi;
+
+export function redactInlineImageDataUrls(text: string): string {
+  if (!text.includes("data:image/") || !text.includes(";base64,")) {
+    return text;
+  }
+  return text.replace(INLINE_IMAGE_DATA_URL_RE, (_match, mime: string, data: string) =>
+    formatBase64ImagePlaceholder(mime, data),
+  );
+}
+
+export function formatImageContentPart(part: unknown): string | null {
+  if (!part || typeof part !== "object") {
+    return null;
+  }
+  const record = part as {
+    type?: unknown;
+    image_url?: { url?: unknown } | string;
+    source?: { type?: unknown; media_type?: unknown; data?: unknown; url?: unknown };
+    base64?: unknown;
+    data?: unknown;
+    mimeType?: unknown;
+    mime_type?: unknown;
+    inlineData?: { mimeType?: unknown; mime_type?: unknown; data?: unknown };
+    inline_data?: { mimeType?: unknown; mime_type?: unknown; data?: unknown };
+  };
+
+  if (record.type === "image_url") {
+    const rawUrl = typeof record.image_url === "string"
+      ? record.image_url
+      : typeof record.image_url?.url === "string"
+        ? record.image_url.url
+        : "";
+    const match = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(rawUrl.trim());
+    if (match) {
+      return formatBase64ImagePlaceholder(match[1], match[2]);
+    }
+    return rawUrl ? "[image_url]" : "[image]";
+  }
+
+  if (record.type === "image") {
+    if (record.source && typeof record.source === "object") {
+      if (record.source.type === "base64" && typeof record.source.data === "string") {
+        const mime = typeof record.source.media_type === "string" && record.source.media_type.trim()
+          ? record.source.media_type
+          : "image/unknown";
+        return formatBase64ImagePlaceholder(mime, record.source.data);
+      }
+      if (record.source.type === "url" && typeof record.source.url === "string") {
+        return "[image_url]";
+      }
+    }
+    const rawData = typeof record.base64 === "string"
+      ? record.base64
+      : typeof record.data === "string"
+        ? record.data
+        : null;
+    if (rawData) {
+      const mime = typeof record.mimeType === "string" && record.mimeType.trim()
+        ? record.mimeType
+        : typeof record.mime_type === "string" && record.mime_type.trim()
+          ? record.mime_type
+          : "image/unknown";
+      return formatBase64ImagePlaceholder(mime, rawData);
+    }
+    return "[image]";
+  }
+
+  const inline = record.inlineData ?? record.inline_data;
+  if (inline && typeof inline === "object" && typeof inline.data === "string") {
+    const mime = typeof inline.mimeType === "string" && inline.mimeType.trim()
+      ? inline.mimeType
+      : typeof inline.mime_type === "string" && inline.mime_type.trim()
+        ? inline.mime_type
+        : "image/unknown";
+    return formatBase64ImagePlaceholder(mime, inline.data);
+  }
+
+  return null;
+}
+
 function safeStringify(value: unknown): string {
   const seen = new WeakSet<object>();
   try {
@@ -49,9 +136,16 @@ function safeStringify(value: unknown): string {
       if (typeof currentValue === "function") {
         return `[Function ${currentValue.name || "anonymous"}]`;
       }
+      if (typeof currentValue === "string") {
+        return redactInlineImageDataUrls(currentValue);
+      }
       if (typeof currentValue === "object" && currentValue !== null) {
         if (seen.has(currentValue)) {
           return "[Circular]";
+        }
+        const imageSummary = formatImageContentPart(currentValue);
+        if (imageSummary !== null) {
+          return imageSummary;
         }
         seen.add(currentValue);
       }
@@ -64,18 +158,26 @@ function safeStringify(value: unknown): string {
 
 function stringifyContent(content: unknown): string {
   if (typeof content === "string") {
-    return content;
+    return redactInlineImageDataUrls(content);
   }
   if (Array.isArray(content)) {
     return content.map((part) => {
       if (typeof part === "string") {
-        return part;
+        return redactInlineImageDataUrls(part);
+      }
+      const imageSummary = formatImageContentPart(part);
+      if (imageSummary !== null) {
+        return imageSummary;
       }
       if (part && typeof part === "object" && "text" in part) {
         return stringifyContent((part as { text?: unknown }).text);
       }
       return safeStringify(part);
     }).join("\n");
+  }
+  const imageSummary = formatImageContentPart(content);
+  if (imageSummary !== null) {
+    return imageSummary;
   }
   return safeStringify(content);
 }

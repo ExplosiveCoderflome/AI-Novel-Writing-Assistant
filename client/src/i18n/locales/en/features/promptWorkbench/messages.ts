@@ -627,6 +627,7 @@ export default {
   "flowGuideWritingSetup": "Guide writing setup",
   "flowInspireStoryIdeas": "Inspire story ideas",
   "flowPrepareTheAssistantSAnswer": "Prepare the assistant's answer",
+  "flowCompressAssistantConversationHistory": "Compress assistant conversation history",
   "flowAddContextToKnowledgePassages": "Add context to knowledge passages",
   "flowLoadingPromptVersions": "Loading prompt versions…",
   "flowThePromptCatalogCouldNotBeLoaded": "The prompt catalog could not be loaded.",

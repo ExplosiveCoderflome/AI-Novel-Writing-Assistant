@@ -199,6 +199,7 @@ test("the real conversation stream finishes only after a delayed brief commit or
     const {BookOpeningAgentService} = loadRuntimeSource("../../../app/director/bookOpeningAgent/service.ts", {
       zod: require("zod"), "../../../db/prisma": {prisma: db}, "../../../middleware/errorHandler": errors,
       "../../../modules/agentConversation": conversation, "../../../modules/director": {artifactContentHash: () => "hash"},
+      "../../../modules/assistantSessions": require("../../dist/modules/assistantSessions"),
       "../../../llm/usageTracking": {runWithLlmUsageTracking: (_, run) => run()},
       "../../../prompting/core/promptRunner": {streamStructuredPrompt: async () => ({stream: (async function* () {})(),
         complete: Promise.resolve({output: {replyText: "方案就绪", brief: {workingTitle: "小店", logline: "修表匠最后的选择"}, readyToLaunch: true, quickReplies: [], missingNotes: []}})})},
@@ -262,6 +263,7 @@ test("relaxed over-length model output completes and persists a clamped brief in
   const { BookOpeningAgentService } = loadRuntimeSource("../../../app/director/bookOpeningAgent/service.ts", {
     zod: require("zod"), "../../../db/prisma": { prisma: db }, "../../../middleware/errorHandler": errors,
     "../../../modules/agentConversation": conversation, "../../../modules/director": { artifactContentHash: () => "hash" },
+    "../../../modules/assistantSessions": require("../../dist/modules/assistantSessions"),
     "../../../llm/usageTracking": { runWithLlmUsageTracking: (_, run) => run() },
     "../../../prompting/core/promptRunner": {
       streamStructuredPrompt: async () => ({
