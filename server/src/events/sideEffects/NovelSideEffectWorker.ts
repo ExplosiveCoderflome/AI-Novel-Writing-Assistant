@@ -23,6 +23,8 @@ export class NovelSideEffectWorker {
 
   private timer: NodeJS.Timeout | null = null;
   private isTicking = false;
+  private lastExpirySweepAt = 0;
+  private startupRecoveryPromise: Promise<void> | null = null;
 
   constructor(
     private readonly jobService: NovelSideEffectJobService = novelSideEffectJobService,
@@ -40,13 +42,23 @@ export class NovelSideEffectWorker {
     if (this.timer) {
       return;
     }
-    void this.jobService.recoverExpiredRunningJobs().catch((error) => {
-      console.warn("[novel-side-effect-worker] failed to recover expired jobs", error);
-    });
+    const recovery = this.jobService.recoverExpiredRunningJobs()
+      .then(() => {
+        this.lastExpirySweepAt = Date.now();
+      })
+      .catch((error) => {
+        console.warn("[novel-side-effect-worker] failed to recover expired jobs", error);
+      })
+      .finally(() => {
+        if (this.startupRecoveryPromise === recovery) {
+          this.startupRecoveryPromise = null;
+        }
+      });
+    this.startupRecoveryPromise = recovery;
     this.timer = setInterval(() => {
       void this.tick();
     }, this.pollMs);
-    void this.tick();
+    void recovery.then(() => this.tick());
   }
 
   stop(): void {
@@ -63,10 +75,37 @@ export class NovelSideEffectWorker {
     }
     this.isTicking = true;
     try {
-      const job = await this.jobService.leaseNext({
+      if (this.startupRecoveryPromise) {
+        await this.startupRecoveryPromise;
+      }
+      const sweepIntervalMs = Math.max(5_000, Math.floor(this.leaseMs / 2));
+      let sweptThisTick = false;
+      const runExpirySweep = async (): Promise<number> => {
+        sweptThisTick = true;
+        this.lastExpirySweepAt = Date.now();
+        try {
+          return await this.jobService.recoverExpiredRunningJobs();
+        } catch (error) {
+          console.warn("[novel-side-effect-worker] failed to recover expired jobs", error);
+          return 0;
+        }
+      };
+      if (Date.now() - this.lastExpirySweepAt >= sweepIntervalMs) {
+        await runExpirySweep();
+      }
+      let job = await this.jobService.leaseNext({
         workerId: this.workerId,
         leaseMs: this.leaseMs,
       });
+      if (!job && !sweptThisTick) {
+        const recovered = await runExpirySweep();
+        if (recovered > 0) {
+          job = await this.jobService.leaseNext({
+            workerId: this.workerId,
+            leaseMs: this.leaseMs,
+          });
+        }
+      }
       if (!job) {
         return;
       }

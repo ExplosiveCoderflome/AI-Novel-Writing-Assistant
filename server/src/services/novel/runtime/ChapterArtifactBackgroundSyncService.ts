@@ -610,55 +610,61 @@ export class ChapterArtifactBackgroundSyncService {
       },
     };
     const metadataJson = JSON.stringify(input.metadata ?? {});
-    try {
-      await prisma.chapterArtifactSyncCheckpoint.create({
-        data: {
-          novelId: input.novelId,
-          chapterId: input.chapterId,
-          contentHash: input.contentHash,
-          artifactType: input.artifactType,
-          syncMode: input.syncMode,
-          status: "running",
-          sourceType: input.sourceType ?? null,
-          sourceStage: input.sourceStage ?? null,
-          metadataJson,
-        },
-      });
-      return "claimed";
-    } catch {
-      const existing = await prisma.chapterArtifactSyncCheckpoint.findUnique({
-        where,
-        select: { status: true, updatedAt: true },
-      }).catch(() => null);
-      if (existing?.status === "succeeded") {
-        return "already_done";
+    let existing = await prisma.chapterArtifactSyncCheckpoint.findUnique({
+      where,
+      select: { status: true, updatedAt: true },
+    }).catch(() => null);
+    if (!existing) {
+      try {
+        await prisma.chapterArtifactSyncCheckpoint.create({
+          data: {
+            novelId: input.novelId,
+            chapterId: input.chapterId,
+            contentHash: input.contentHash,
+            artifactType: input.artifactType,
+            syncMode: input.syncMode,
+            status: "running",
+            sourceType: input.sourceType ?? null,
+            sourceStage: input.sourceStage ?? null,
+            metadataJson,
+          },
+        });
+        return "claimed";
+      } catch {
+        existing = await prisma.chapterArtifactSyncCheckpoint.findUnique({
+          where,
+          select: { status: true, updatedAt: true },
+        }).catch(() => null);
       }
-      const staleBefore = new Date(Date.now() - ARTIFACT_SYNC_RUNNING_STALE_MS);
-      if (existing?.status === "running" && existing.updatedAt > staleBefore) {
-        return "running";
-      }
-      const claimed = await prisma.chapterArtifactSyncCheckpoint.updateMany({
-        where: {
-          novelId: input.novelId,
-          chapterId: input.chapterId,
-          contentHash: input.contentHash,
-          artifactType: input.artifactType,
-          syncMode: input.syncMode,
-          OR: [
-            { status: { not: "running" } },
-            { updatedAt: { lt: staleBefore } },
-          ],
-        },
-        data: {
-          status: "running",
-          sourceType: input.sourceType ?? null,
-          sourceStage: input.sourceStage ?? null,
-          metadataJson,
-          updatedAt: new Date(),
-        },
-      }).catch(() => ({ count: 0 }));
-      return claimed.count > 0 ? "claimed" : "running";
     }
+    if (existing?.status === "succeeded") {
+      return "already_done";
+    }
+    const staleBefore = new Date(Date.now() - ARTIFACT_SYNC_RUNNING_STALE_MS);
+    if (existing?.status === "running" && existing.updatedAt > staleBefore) {
+      return "running";
+    }
+    const claimed = await prisma.chapterArtifactSyncCheckpoint.updateMany({
+      where: {
+        novelId: input.novelId,
+        chapterId: input.chapterId,
+        contentHash: input.contentHash,
+        artifactType: input.artifactType,
+        syncMode: input.syncMode,
+        OR: [
+          { status: { not: "running" } },
+          { updatedAt: { lt: staleBefore } },
+        ],
+      },
+      data: {
+        status: "running",
+        sourceType: input.sourceType ?? null,
+        sourceStage: input.sourceStage ?? null,
+        metadataJson,
+        updatedAt: new Date(),
+      },
+    }).catch(() => ({ count: 0 }));
+    return claimed.count > 0 ? "claimed" : "running";
   }
 
   private async markCheckpoint(input: {

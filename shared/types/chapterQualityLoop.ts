@@ -344,7 +344,11 @@ function buildProseQualitySignal(input: ChapterQualityLoopAssessmentInput): Chap
   const proseIssues = input.runtimePackage?.audit.openIssues.filter((issue) => (
     typeof issue.code === "string" && issue.code.startsWith("prose_")
   )) ?? [];
-  if (proseIssues.length === 0) {
+  const hasStyleReviewUnavailable = Boolean(
+    input.runtimePackage?.meta?.riskTags?.includes("style_review_unavailable")
+    || input.runtimePackage?.audit.openIssues.some((issue) => issue.code === "style_review_unavailable"),
+  );
+  if (proseIssues.length === 0 && !hasStyleReviewUnavailable) {
     return {
       artifactType: "prose_quality",
       status: "valid",
@@ -357,17 +361,26 @@ function buildProseQualitySignal(input: ChapterQualityLoopAssessmentInput): Chap
     const rank = SEVERITY_RANK[issue.severity] ?? 0;
     return Math.max(max, rank);
   }, 0);
-  const status: ChapterQualityLoopSignalStatus = worstSeverity >= SEVERITY_RANK.high
+  const hasHighProseIssue = worstSeverity >= SEVERITY_RANK.high;
+  const status: ChapterQualityLoopSignalStatus = hasHighProseIssue || hasStyleReviewUnavailable
     ? "risk"
     : "valid";
+  const reason = hasHighProseIssue && hasStyleReviewUnavailable
+    ? "正文存在明显 AI 句式、退化或工程词泄漏，且写法检查未完成，需要局部修复并重新检查写法。"
+    : hasStyleReviewUnavailable
+      ? "剧情检查结果已保留，写法检查未完成，需重新检查写法。"
+      : hasHighProseIssue
+        ? "正文存在明显 AI 句式、退化或工程词泄漏，需要优先做本章局部修复。"
+        : "正文存在自然度或节奏提示，可作为后续局部优化参考。";
 
   return {
     artifactType: "prose_quality",
     status,
-    reason: status === "valid"
-      ? "正文存在自然度或节奏提示，可作为后续局部优化参考。"
-      : "正文存在明显 AI 句式、退化或工程词泄漏，需要优先做本章局部修复。",
-    issueCodes: proseIssues.map((issue) => issue.code).slice(0, 8),
+    reason,
+    issueCodes: Array.from(new Set([
+      ...(hasStyleReviewUnavailable ? ["style_review_unavailable"] : []),
+      ...proseIssues.map((issue) => issue.code),
+    ])).slice(0, 8),
   };
 }
 
