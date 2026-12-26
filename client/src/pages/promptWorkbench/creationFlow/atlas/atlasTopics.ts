@@ -236,6 +236,13 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.reader.chapter_cold_read", "独立读者逐章冷读"],
           ["novel.reader.curve_diagnosis", "诊断读感曲线与疲劳区间"],
           ["novel.editing.second_draft_plan", "制定全书二稿精修建议"],
+          ["novel.review.focused_plan", "制定自然语言专项审查计划"],
+          ["novel.review.focused_chapter_evidence", "专项审查逐章取证"],
+          ["novel.review.focused_cross_chapter_synthesis", "专项审查跨章综合"],
+          ["novel.review.checkup_chapter_signals", "全书体检逐章信号提取"],
+          ["novel.review.full_book_checkup_summary", "全书体检汇总与优先项"],
+          ["novel.review.checkup_candidate_preview", "生成体检问题候选改写预览"],
+          ["novel.learning.post_revision_recheck", "修后复查前后对照"],
         ] },
       { id: "chapter-memory", title: "把变化带入后文", description: "正文保存后，对照原文维护摘要、人物状态、时间线和伏笔。", steps: ["extract"],
         prompts: [
@@ -285,6 +292,7 @@ export const atlasScopes: AtlasScope[] = [
           ["bookAnalysis.source.merge", "归并长篇阶段笔记"],
           ["bookAnalysis.section.generate", "撰写拆书报告分节"],
           ["bookAnalysis.section.optimize", "优化拆书报告分节"],
+          ["novel.learning.comparative_study", "同范围拆书对比学习"],
         ] },
       { id: "reference-cast", title: "拆解参考书中的人物", description: "从原文识别人物、形成档案并整理跨章节的外貌证据。", steps: [],
         prompts: [

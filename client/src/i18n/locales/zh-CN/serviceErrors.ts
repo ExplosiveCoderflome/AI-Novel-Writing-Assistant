@@ -911,5 +911,8 @@ export default {
   "reviewTaskCancelledCannotRetryChapter": "已取消的任务不能重试单章。",
   "reviewTaskCancelledCannotRecheck": "已取消的任务不能增量复查。",
   "reviewCandidateChapterNotFound": "找不到对应正文章节，无法生成候选改写。",
-  "reviewCandidateParagraphNotFound": "指定段落不存在，请刷新后重试。"
+  "reviewCandidateParagraphNotFound": "指定段落不存在，请刷新后重试。",
+  "learningReferenceChaptersUnsplittable": "所选参考书稿未分章且缺少明确章节标题，为防止读取超出范围的后续章节，请先完成分章或选择已分章的书稿。",
+  "learningRetrospectiveInvalidSession": "改稿复盘只能关联已完成且未取消的修后复查记录。",
+  "learningRetrospectiveChapterOutOfRange": "复盘绑定章号超出所关联修后复查的章节范围。"
 } as const;

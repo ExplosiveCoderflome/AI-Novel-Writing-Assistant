@@ -167,7 +167,7 @@ export async function runComparativeStudy(input: {
     targetChapters: targetData.chapters,
     referenceEntityNames: refData.referenceEntityNames,
     targetCharacterNames: targetData.targetCharacterNames,
-    maxChapterOrderRead: toOrder,
+    requestedToChapterOrder: toOrder,
     generatedAdviceText: adviceText,
   });
 
@@ -417,6 +417,44 @@ export async function createRetrospective(input: {
   const novel = await prisma.novel.findUnique({ where: { id: input.novelId }, select: { id: true } });
   if (!novel) throw new AppError("找不到当前作品。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
 
+  const trimmedSessionId = input.sessionId?.trim() || null;
+  let resolvedChapterOrder = input.chapterOrder ?? null;
+  if (trimmedSessionId) {
+    const session = await prisma.bookLearningSession.findFirst({
+      where: { id: trimmedSessionId, novelId: input.novelId },
+      select: {
+        id: true,
+        sessionType: true,
+        status: true,
+        fromChapterOrder: true,
+        toChapterOrder: true,
+      },
+    });
+    if (!session) {
+      throw new AppError("找不到指定的拆书学习记录。", 404, { uiMessage: { key: "serviceErrors:learningSessionNotFound" } });
+    }
+    if (session.status !== "completed" || session.sessionType !== "post_revision_recheck") {
+      throw new AppError(
+        "改稿复盘只能关联已完成且未取消的修后复查记录。",
+        409,
+        { uiMessage: { key: "serviceErrors:learningRetrospectiveInvalidSession" } },
+      );
+    }
+    if (
+      resolvedChapterOrder !== null
+      && (resolvedChapterOrder < session.fromChapterOrder || resolvedChapterOrder > session.toChapterOrder)
+    ) {
+      throw new AppError(
+        "复盘绑定章号超出所关联修后复查的章节范围。",
+        400,
+        { uiMessage: { key: "serviceErrors:learningRetrospectiveChapterOutOfRange" } },
+      );
+    }
+    if (resolvedChapterOrder === null && session.fromChapterOrder === session.toChapterOrder) {
+      resolvedChapterOrder = session.fromChapterOrder;
+    }
+  }
+
   const normalizedLessons: LearningRetrospectiveLesson[] = input.lessons.map((lesson) => ({
     lessonId: lesson.lessonId,
     dimension: lesson.dimension,
@@ -430,8 +468,8 @@ export async function createRetrospective(input: {
   const row = await prisma.bookLearningRetrospective.create({
     data: {
       novelId: input.novelId,
-      sessionId: input.sessionId ?? null,
-      chapterOrder: input.chapterOrder ?? null,
+      sessionId: trimmedSessionId,
+      chapterOrder: resolvedChapterOrder,
       keptWhat: input.keptWhat.trim(),
       whyChanged: input.whyChanged.trim(),
       outcome: input.outcome,

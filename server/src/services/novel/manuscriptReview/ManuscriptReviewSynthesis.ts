@@ -248,6 +248,7 @@ export async function synthesizeFullBookCheckupReport(input: {
     },
   });
 
+  const checkedSet = new Set(buckets.checkedChapterOrders);
   const dimByKey = new Map<CheckupDimension, FullBookCheckupDimensionReport>();
   for (const dim of response.output.dimensions) {
     dimByKey.set(dim.dimension, {
@@ -255,22 +256,21 @@ export async function synthesizeFullBookCheckupReport(input: {
       status: dim.status,
       summary: dim.summary,
       issueCount: dim.issueCount,
-      chapterOrders: dim.chapterOrders,
+      chapterOrders: [...new Set(dim.chapterOrders.filter((order) => checkedSet.has(order)))].sort((a, b) => a - b),
     });
   }
   const dimensions: FullBookCheckupDimensionReport[] = CHECKUP_DIMENSIONS.map((key) => (
     dimByKey.get(key) ?? {
       dimension: key,
-      status: buckets.checkedChapterOrders.length === 0 ? "insufficient_evidence" : "healthy",
+      status: "insufficient_evidence",
       summary: buckets.checkedChapterOrders.length === 0
         ? "暂无已检查章节证据。"
-        : "已检查范围内暂未发现明显问题。",
+        : "本次汇总未返回该维度的完整评估结论，暂无法判定为稳健。",
       issueCount: 0,
       chapterOrders: [],
     }
   ));
 
-  const checkedSet = new Set(buckets.checkedChapterOrders);
   const topPriorities: FullBookCheckupPriorityItem[] = response.output.topPriorities
     .slice(0, 3)
     .map((item, idx) => ({

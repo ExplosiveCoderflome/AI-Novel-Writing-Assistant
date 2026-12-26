@@ -13,7 +13,7 @@ export interface ScopedReadableChapter {
   chapterId?: string;
 }
 
-const CHAPTER_HEADING_RE = /(?:^|\n)[ \t]*(第[零一二三四五六七八九十百千万0-9]+[章回节卷][^\n]*)/g;
+const CHAPTER_HEADING_RE = /(?:^|\n)[ \t]*((?:第[零一二三四五六七八九十百千万0-9]+[章回节卷]|chapter[ \t]+[0-9]+)[^\n]*)/gi;
 
 /**
  * Deterministic heading split fallback when DocumentChapter cache has not been populated.
@@ -27,8 +27,11 @@ function sliceTextByDeterministicChapters(
 ): ScopedReadableChapter[] {
   const matches = Array.from(fullText.matchAll(CHAPTER_HEADING_RE));
   if (matches.length === 0) {
-    if (fromOrder > 1) return [];
-    return [{ order: 1, title: "全文片段", content: fullText }];
+    throw new AppError(
+      "所选参考书稿未分章且缺少明确章节标题，为防止读取超出范围的后续章节，请先完成分章或选择已分章的书稿。",
+      409,
+      { uiMessage: { key: "serviceErrors:learningReferenceChaptersUnsplittable" } },
+    );
   }
   const chapters: ScopedReadableChapter[] = [];
   for (let i = 0; i < matches.length; i += 1) {
@@ -206,25 +209,29 @@ export async function loadScopedReferenceChapters(input: {
     title = doc.title;
   }
 
-  const cachedChapters = await prisma.documentChapter.findMany({
-    where: {
-      documentVersionId: versionId,
-      chapterIndex: { gte: fromIdx, lte: toIdx },
-    },
-    orderBy: { chapterIndex: "asc" },
-    select: { chapterIndex: true, title: true, startOffset: true, endOffset: true },
-  });
-
-  const versionRow = await prisma.knowledgeDocumentVersion.findUnique({
-    where: { id: versionId },
-    select: { content: true },
-  });
+  const [totalCachedChapters, cachedChapters, versionRow] = await Promise.all([
+    prisma.documentChapter.count({
+      where: { documentVersionId: versionId },
+    }),
+    prisma.documentChapter.findMany({
+      where: {
+        documentVersionId: versionId,
+        chapterIndex: { gte: fromIdx, lte: toIdx },
+      },
+      orderBy: { chapterIndex: "asc" },
+      select: { chapterIndex: true, title: true, startOffset: true, endOffset: true },
+    }),
+    prisma.knowledgeDocumentVersion.findUnique({
+      where: { id: versionId },
+      select: { content: true },
+    }),
+  ]);
   const fullContent = versionRow?.content ?? "";
   if (!fullContent.trim()) {
     throw new AppError("所选参考书稿正文为空。", 409, { uiMessage: { key: "serviceErrors:learningReferenceContentEmpty" } });
   }
 
-  if (cachedChapters.length > 0) {
+  if (totalCachedChapters > 0) {
     const chapters = cachedChapters.map((ch) => ({
       order: ch.chapterIndex + 1,
       title: ch.title,
@@ -292,7 +299,7 @@ export function auditComparativeIsolation(input: {
   targetChapters: ScopedReadableChapter[];
   referenceEntityNames: string[];
   targetCharacterNames: string[];
-  maxChapterOrderRead: number;
+  requestedToChapterOrder: number;
   generatedAdviceText: string;
 }): ComparativeIsolationAudit {
   const adviceNormalized = input.generatedAdviceText.replace(/\s+/g, "");
@@ -326,13 +333,19 @@ export function auditComparativeIsolation(input: {
     }
   }
 
+  const referenceReadChapterOrders = input.referenceChapters.map((c) => c.order);
+  const targetReadChapterOrders = input.targetChapters.map((c) => c.order);
+  const allReadOrders = [...referenceReadChapterOrders, ...targetReadChapterOrders];
+  const actualMaxChapterOrderRead = allReadOrders.length > 0 ? Math.max(...allReadOrders) : 0;
+  const laterChaptersAccessed = actualMaxChapterOrderRead > input.requestedToChapterOrder;
+
   return {
     referenceSourceType: input.referenceSourceType,
     referenceSourceId: input.referenceSourceId,
-    referenceReadChapterOrders: input.referenceChapters.map((c) => c.order),
-    targetReadChapterOrders: input.targetChapters.map((c) => c.order),
-    maxChapterOrderRead: input.maxChapterOrderRead,
-    laterChaptersAccessed: false,
+    referenceReadChapterOrders,
+    targetReadChapterOrders,
+    maxChapterOrderRead: actualMaxChapterOrderRead,
+    laterChaptersAccessed,
     copiedSpanWarnings,
     referenceEntityOverlapWarnings,
   };

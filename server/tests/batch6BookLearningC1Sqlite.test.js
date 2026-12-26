@@ -24,6 +24,7 @@ const {
   runPostRevisionRecheck,
   createRetrospective,
   promoteRetrospectiveLessonsToPreferences,
+  auditComparativeIsolation,
 } = require("../dist/services/novel/learning");
 const { resolveEffectiveAuthorPreferences } = require("../dist/services/novel/personalization");
 const {
@@ -301,4 +302,222 @@ test("C1 post-revision recheck verifies quotes, separates indeterminate items, a
   const retroJson = await retroRes.json();
   assert.equal(retroJson.data.length, 1);
   assert.equal(retroJson.data[0].promotedRuleIds.length, 1);
+});
+
+test("C1 source isolation rejects unheaded reference documents, strictly slices headed fallbacks, and audits actual chapter orders", async (t) => {
+  const unheadedContent = "这是一段没有分章也没有标题的整本书正文，包含绝密后续结局内容 UNHEADED_FUTURE_SECRET。";
+  await prisma.knowledgeDocument.create({
+    data: {
+      id: "c1-doc-unheaded",
+      title: "无章节标题参考稿",
+      fileName: "unheaded.txt",
+      kind: "user_upload",
+      status: "enabled",
+    },
+  });
+  await prisma.knowledgeDocumentVersion.create({
+    data: {
+      id: "c1-doc-unheaded-v1",
+      documentId: "c1-doc-unheaded",
+      versionNumber: 1,
+      content: unheadedContent,
+      contentHash: "hash-unheaded-1",
+      charCount: unheadedContent.length,
+    },
+  });
+  await prisma.knowledgeDocument.update({
+    where: { id: "c1-doc-unheaded" },
+    data: { activeVersionId: "c1-doc-unheaded-v1" },
+  });
+
+  const headedContent = [
+    "第1章 初遇\n雨夜港口响起汽笛。",
+    "第2章 暗潮\n沈船日志少了一页。",
+    "第3章 试探\n老船长避而不谈。",
+    "第4章 绝密\nHEADED_FUTURE_SECRET_CH4 绝不能进入前三章。",
+  ].join("\n\n");
+  await prisma.knowledgeDocument.create({
+    data: {
+      id: "c1-doc-headed",
+      title: "有章节标题参考稿",
+      fileName: "headed.txt",
+      kind: "user_upload",
+      status: "enabled",
+    },
+  });
+  await prisma.knowledgeDocumentVersion.create({
+    data: {
+      id: "c1-doc-headed-v1",
+      documentId: "c1-doc-headed",
+      versionNumber: 1,
+      content: headedContent,
+      contentHash: "hash-headed-1",
+      charCount: headedContent.length,
+    },
+  });
+  await prisma.knowledgeDocument.update({
+    where: { id: "c1-doc-headed" },
+    data: { activeVersionId: "c1-doc-headed-v1" },
+  });
+
+  let modelCalled = false;
+  let capturedHeadedInput = null;
+  t.mock.method(runner, "runStructuredPrompt", async ({ promptInput }) => {
+    modelCalled = true;
+    capturedHeadedInput = promptInput;
+    return {
+      output: {
+        summary: "有章参考稿对比完成。",
+        dimensions: [{
+          dimension: "opening_conflict",
+          referenceApproach: "汽笛开场",
+          targetApproach: "雨夜巡查",
+          reasonForDifference: "切入速度不同",
+          applicableConditions: ["快节奏开篇"],
+          suggestedAdjustment: "保留本书设定",
+        }],
+        doNotCopyGuardrails: [],
+        suggestedLessons: [],
+      },
+    };
+  });
+
+  await assert.rejects(
+    () => runComparativeStudy({
+      novelId: "c1-target",
+      sourceType: "knowledge_document",
+      sourceRefId: "c1-doc-unheaded",
+      fromChapterOrder: 1,
+      toChapterOrder: 2,
+    }),
+    (err) => err.statusCode === 409 && err.details?.uiMessage?.key === "serviceErrors:learningReferenceChaptersUnsplittable",
+  );
+  assert.equal(modelCalled, false, "unheaded reference manuscript must be rejected before calling model");
+
+  const headedSession = await runComparativeStudy({
+    novelId: "c1-target",
+    sourceType: "knowledge_document",
+    sourceRefId: "c1-doc-headed",
+    fromChapterOrder: 1,
+    toChapterOrder: 3,
+  });
+  assert.doesNotMatch(JSON.stringify(capturedHeadedInput), /HEADED_FUTURE_SECRET_CH4/);
+  assert.deepEqual(capturedHeadedInput.referenceChapters.map((c) => c.order), [1, 2, 3]);
+  assert.equal(headedSession.result.isolationAudit.maxChapterOrderRead, 3);
+  assert.equal(headedSession.result.isolationAudit.laterChaptersAccessed, false);
+
+  // Requesting 1..8 when ref has 4 chapters and target has 5 chapters reports actual max 5, not requested 8.
+  const actualMaxSession = await runComparativeStudy({
+    novelId: "c1-target",
+    sourceType: "knowledge_document",
+    sourceRefId: "c1-doc-headed",
+    fromChapterOrder: 1,
+    toChapterOrder: 8,
+  });
+  assert.deepEqual(actualMaxSession.result.isolationAudit.referenceReadChapterOrders, [1, 2, 3, 4]);
+  assert.deepEqual(actualMaxSession.result.isolationAudit.targetReadChapterOrders, [1, 2, 3, 4, 5]);
+  assert.equal(actualMaxSession.result.isolationAudit.maxChapterOrderRead, 5);
+  assert.equal(actualMaxSession.result.isolationAudit.laterChaptersAccessed, false);
+
+  const shortRefAudit = auditComparativeIsolation({
+    referenceSourceType: "novel",
+    referenceSourceId: "ref-x",
+    referenceChapters: [{ order: 1, title: "一", content: "a" }, { order: 2, title: "二", content: "b" }],
+    targetChapters: [{ order: 1, title: "一", content: "c" }, { order: 3, title: "三", content: "d" }],
+    referenceEntityNames: [],
+    targetCharacterNames: [],
+    requestedToChapterOrder: 5,
+    generatedAdviceText: "ok",
+  });
+  assert.equal(shortRefAudit.maxChapterOrderRead, 3);
+  assert.equal(shortRefAudit.laterChaptersAccessed, false);
+
+  const leakedAudit = auditComparativeIsolation({
+    referenceSourceType: "novel",
+    referenceSourceId: "ref-x",
+    referenceChapters: [{ order: 1, title: "一", content: "a" }, { order: 4, title: "四", content: "secret" }],
+    targetChapters: [{ order: 1, title: "一", content: "c" }],
+    referenceEntityNames: [],
+    targetCharacterNames: [],
+    requestedToChapterOrder: 3,
+    generatedAdviceText: "ok",
+  });
+  assert.equal(leakedAudit.maxChapterOrderRead, 4);
+  assert.equal(leakedAudit.laterChaptersAccessed, true);
+});
+
+test("C1 createRetrospective validates session type, status, and chapter range", async () => {
+  const sessions = await prisma.bookLearningSession.findMany({ where: { novelId: "c1-target" } });
+  const compSession = sessions.find((s) => s.sessionType === "comparative_study");
+  const recheckSession = sessions.find((s) => s.sessionType === "post_revision_recheck" && s.status === "completed");
+  assert.ok(compSession);
+  assert.ok(recheckSession);
+
+  await assert.rejects(
+    () => createRetrospective({
+      novelId: "c1-target",
+      sessionId: compSession.id,
+      chapterOrder: 1,
+      keptWhat: "保留",
+      whyChanged: "原因",
+      outcome: "improved",
+      outcomeSummary: "小结",
+      lessons: [],
+    }),
+    (err) => err.statusCode === 409 && err.details?.uiMessage?.key === "serviceErrors:learningRetrospectiveInvalidSession",
+  );
+
+  await assert.rejects(
+    () => createRetrospective({
+      novelId: "c1-target",
+      sessionId: recheckSession.id,
+      chapterOrder: recheckSession.toChapterOrder + 2,
+      keptWhat: "保留",
+      whyChanged: "原因",
+      outcome: "improved",
+      outcomeSummary: "小结",
+      lessons: [],
+    }),
+    (err) => err.statusCode === 400 && err.details?.uiMessage?.key === "serviceErrors:learningRetrospectiveChapterOutOfRange",
+  );
+
+  const cancelledRecheck = await prisma.bookLearningSession.create({
+    data: {
+      novelId: "c1-target",
+      sessionType: "post_revision_recheck",
+      status: "cancelled",
+      fromChapterOrder: 1,
+      toChapterOrder: 1,
+      modelKey: "default_route::default_model",
+      question: "已取消复查",
+      requestJson: "{}",
+      cancelledAt: new Date(),
+    },
+  });
+  await assert.rejects(
+    () => createRetrospective({
+      novelId: "c1-target",
+      sessionId: cancelledRecheck.id,
+      chapterOrder: 1,
+      keptWhat: "保留",
+      whyChanged: "原因",
+      outcome: "improved",
+      outcomeSummary: "小结",
+      lessons: [],
+    }),
+    (err) => err.statusCode === 409 && err.details?.uiMessage?.key === "serviceErrors:learningRetrospectiveInvalidSession",
+  );
+
+  const unlinked = await createRetrospective({
+    novelId: "c1-target",
+    sessionId: null,
+    chapterOrder: null,
+    keptWhat: "保留节奏",
+    whyChanged: "手动复盘",
+    outcome: "mixed",
+    outcomeSummary: "无关联复查也可保存",
+    lessons: [],
+  });
+  assert.equal(unlinked.sessionId, null);
+  assert.equal(unlinked.chapterOrder, null);
 });

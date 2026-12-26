@@ -83,6 +83,7 @@ test("ManuscriptReviewPanel & BookLearningSection interactive flows: plan, check
   let reviewTasks = [];
   let sessions = [];
   let retrospectives = [];
+  const retroPayloads = [];
 
   components.apiClient.defaults.adapter = async (config) => {
     const url = String(config.url ?? "");
@@ -198,7 +199,7 @@ test("ManuscriptReviewPanel & BookLearningSection interactive flows: plan, check
     if (url.endsWith("/v1/learning/sessions")) {
       return ok(sessions);
     }
-    if (url.endsWith("/v1/learning/retrospectives")) {
+    if (url.endsWith("/v1/learning/retrospectives") && method === "GET") {
       return ok(retrospectives);
     }
     if (url.endsWith("/v1/learning/comparative-study")) {
@@ -216,9 +217,23 @@ test("ManuscriptReviewPanel & BookLearningSection interactive flows: plan, check
         question: "对比前三章",
         result: {
           summary: "参考稿开篇更紧凑",
-          dimensions: [],
+          dimensions: [{
+            dimension: "opening_conflict",
+            referenceApproach: "开篇直入危机",
+            targetApproach: "先铺环境氛围",
+            reasonForDifference: "题材预期不同",
+            applicableConditions: ["连载前三章需要强留存"],
+            suggestedAdjustment: "适度提前异常事件",
+          }],
           doNotCopyGuardrails: ["不照搬人名"],
-          suggestedLessons: [],
+          suggestedLessons: [{
+            lessonId: "comp-lesson-1",
+            dimension: "plot",
+            title: "前置异常信号",
+            ruleStatement: "首章前五百字尽量出现明确异常事件。",
+            scope: "book",
+            rationale: "增强开篇抓力",
+          }],
           isolationAudit: {
             referenceSourceType: "novel",
             referenceSourceId: "ref-1",
@@ -240,6 +255,73 @@ test("ManuscriptReviewPanel & BookLearningSection interactive flows: plan, check
     if (url.endsWith("/cancel")) {
       sessions = [{ ...sessions[0], status: "cancelled", cancelledAt: "2026-12-26T00:01:00Z" }];
       return ok(sessions[0]);
+    }
+    if (url.endsWith("/v1/learning/post-revision-recheck")) {
+      const recheck = {
+        id: "recheck-1",
+        novelId: "n1",
+        sessionType: "post_revision_recheck",
+        status: "completed",
+        sourceType: null,
+        sourceRefId: null,
+        sourceTitle: null,
+        fromChapterOrder: body.fromChapterOrder,
+        toChapterOrder: body.toChapterOrder,
+        modelKey: "default_route::default_model",
+        question: body.originalQuestion,
+        result: {
+          originalQuestion: body.originalQuestion,
+          modelKey: "default_route::default_model",
+          fromChapterOrder: body.fromChapterOrder,
+          toChapterOrder: body.toChapterOrder,
+          overallVerdict: "开篇节奏改善明显",
+          improvedItems: [{
+            itemId: "imp-1",
+            title: "动作切入更快",
+            detail: "第一段即有冲突动作",
+            chapterOrder: body.fromChapterOrder,
+            beforeQuote: "他坐了很久。",
+            beforeQuoteVerified: true,
+            afterQuote: "汽笛响起。",
+            afterQuoteVerified: false,
+          }],
+          unresolvedItems: [],
+          indeterminateItems: [],
+          newRisks: ["节奏加快后需补足环境锚点"],
+          suggestedLessons: [{
+            lessonId: "recheck-lesson-1",
+            dimension: "structure",
+            title: "动作开篇配环境锚点",
+            ruleStatement: "加快动作切入的同时保留一处空间细节。",
+            scope: "book",
+            rationale: "避免画面悬空",
+          }],
+        },
+        cancelledAt: null,
+        createdAt: "2026-12-26T00:02:00Z",
+        updatedAt: "2026-12-26T00:02:00Z",
+      };
+      sessions = [recheck, ...sessions];
+      return ok(recheck);
+    }
+    if (url.endsWith("/v1/learning/retrospectives") && method === "POST") {
+      retroPayloads.push(body);
+      const created = {
+        id: `retro-${retroPayloads.length}`,
+        novelId: "n1",
+        sessionId: body.sessionId ?? null,
+        chapterOrder: body.chapterOrder ?? null,
+        keptWhat: body.keptWhat,
+        whyChanged: body.whyChanged,
+        outcome: body.outcome,
+        outcomeSummary: body.outcomeSummary,
+        lessons: (body.lessons ?? []).map((l) => ({ ...l, selected: Boolean(l.selected), promotedRuleId: null })),
+        promotedRuleIds: [],
+        createdAt: "2026-12-26T00:03:00Z",
+        updatedAt: "2026-12-26T00:03:00Z",
+      };
+      retrospectives = [created, ...retrospectives];
+      return ok(created);
     }
     throw new Error(`Unexpected call: ${method} ${url}`);
   };
@@ -314,12 +396,79 @@ test("ManuscriptReviewPanel & BookLearningSection interactive flows: plan, check
     await act(async () => { runBtn.click(); });
     await flushUi(act);
     assert.ok(document.body.textContent?.includes("参考稿开篇更紧凑"));
+    assert.ok(document.body.textContent?.includes("连载前三章需要强留存"), "applicableConditions must render");
+    assert.ok(document.body.textContent?.includes("前置异常信号"), "comparative suggestedLessons must render");
 
     const cancelBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.bookLearning.cancelSessionAction));
     assert.ok(cancelBtn);
     await act(async () => { cancelBtn.click(); });
     await flushUi(act);
     assert.ok(document.body.textContent?.includes(zhReaderStudio.bookLearning.sessionCancelledBadge));
+
+    // Helper to set controlled input/textarea values reliably in React
+    const setControlValue = (el, val) => {
+      const proto = el.tagName === "TEXTAREA" ? dom.window.HTMLTextAreaElement.prototype : dom.window.HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value").set;
+      setter.call(el, val);
+      el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    };
+
+    const getLabeledControl = (labelText) => {
+      const label = [...document.querySelectorAll("label")].find((l) => l.textContent?.includes(labelText));
+      assert.ok(label, `missing label: ${labelText}`);
+      return label.querySelector("input, textarea, select");
+    };
+
+    // Saving retrospective WITHOUT any post-revision recheck must NOT bind to cancelled comparative session[0]!
+    await act(async () => {
+      setControlValue(getLabeledControl(zhReaderStudio.bookLearning.keptWhatLabel), "保留雨声");
+      setControlValue(getLabeledControl(zhReaderStudio.bookLearning.whyChangedLabel), "压缩心理说明");
+      setControlValue(getLabeledControl(zhReaderStudio.bookLearning.outcomeSummaryLabel), "无复查手动复盘");
+    });
+    const saveRetroBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.bookLearning.saveRetroAction));
+    assert.ok(saveRetroBtn);
+    await act(async () => { saveRetroBtn.click(); });
+    await flushUi(act);
+    assert.equal(retroPayloads.length, 1);
+    assert.equal(retroPayloads[0].sessionId, null);
+    assert.equal(retroPayloads[0].chapterOrder, null);
+
+    // Run post-revision recheck on chapter 2 -> verify quotes, verification tags, newRisks, and suggestedLessons render
+    await act(async () => {
+      setControlValue(getLabeledControl(zhReaderStudio.bookLearning.recheckQuestionLabel), "开篇是否拖沓？");
+      setControlValue(getLabeledControl(zhReaderStudio.bookLearning.recheckChapterLabel), "2");
+      setControlValue(getLabeledControl(zhReaderStudio.bookLearning.beforeTextLabel), "他坐了很久。");
+    });
+    const recheckBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.bookLearning.runRecheckAction));
+    assert.ok(recheckBtn);
+    await act(async () => { recheckBtn.click(); });
+    await flushUi(act);
+
+    const bodyText = document.body.textContent ?? "";
+    assert.ok(bodyText.includes(zhReaderStudio.bookLearning.newRisksHeading), "newRisksHeading must render");
+    assert.ok(bodyText.includes("节奏加快后需补足环境锚点"), "newRisks content must render");
+    assert.ok(bodyText.includes(zhReaderStudio.bookLearning.quoteVerifiedTag), "quoteVerifiedTag must render");
+    assert.ok(bodyText.includes(zhReaderStudio.bookLearning.quoteUnverifiedTag), "quoteUnverifiedTag must render");
+    assert.ok(bodyText.includes("他坐了很久。"), "beforeQuote must render");
+    assert.ok(bodyText.includes("汽笛响起。"), "afterQuote must render");
+    assert.ok(bodyText.includes("动作开篇配环境锚点"), "recheck suggestedLessons must render");
+
+    // Apply suggested lesson draft, mutate recheckChapterOrder to 9, save retro -> must still bind recheck-1 and chapter 2!
+    const useDraftBtns = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes(zhReaderStudio.bookLearning.useLessonDraftAction));
+    assert.ok(useDraftBtns.length >= 2);
+    await act(async () => {
+      useDraftBtns[useDraftBtns.length - 1].click();
+      setControlValue(getLabeledControl(zhReaderStudio.bookLearning.recheckChapterLabel), "9");
+      setControlValue(getLabeledControl(zhReaderStudio.bookLearning.keptWhatLabel), "保留汽笛声");
+      setControlValue(getLabeledControl(zhReaderStudio.bookLearning.whyChangedLabel), "加快开场");
+      setControlValue(getLabeledControl(zhReaderStudio.bookLearning.outcomeSummaryLabel), "复查确认改善");
+    });
+    await act(async () => { saveRetroBtn.click(); });
+    await flushUi(act);
+    assert.equal(retroPayloads.length, 2);
+    assert.equal(retroPayloads[1].sessionId, "recheck-1");
+    assert.equal(retroPayloads[1].chapterOrder, 2);
+    assert.equal(retroPayloads[1].lessons[0].title, "动作开篇配环境锚点");
 
     await act(async () => root.unmount());
     qc.clear();

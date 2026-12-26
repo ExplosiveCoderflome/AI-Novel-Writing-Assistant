@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { chapterInspection } from "@ai-novel/shared/types/director/finalReview/contract";
 import type {
   FocusedReviewPlan,
@@ -13,6 +14,7 @@ import type {
   ReviewItemDisposition,
   ReviewItemDispositionEntry,
 } from "@ai-novel/shared/types/novel/manuscriptReview";
+import { readFinalManuscript } from "../../../app/director/finalReview/manuscript";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { computeChapterReviewSourceHash, safeJsonParse } from "./types";
@@ -83,13 +85,33 @@ export async function findReusableChapterResult(input: {
   return null;
 }
 
+export async function computeFinalReviewSourceHashes(
+  novelId: string,
+  tx?: Prisma.TransactionClient,
+): Promise<Map<string, string>> {
+  const finalBook = tx
+    ? await readFinalManuscript(tx, novelId)
+    : await prisma.$transaction((client) => readFinalManuscript(client, novelId));
+  return new Map(finalBook.chapters.map((ch) => [ch.id, ch.sourceHash]));
+}
+
 export async function computeCurrentChapterSourceHashesForNovel(
   novelId: string,
   kind: ManuscriptReviewTaskKind,
   finalReviewHashes?: Map<string, string>,
 ): Promise<Map<string, string>> {
-  if (kind === "final_review" && finalReviewHashes) {
-    return finalReviewHashes;
+  if (kind === "final_review") {
+    if (finalReviewHashes) {
+      return finalReviewHashes;
+    }
+    try {
+      return await computeFinalReviewSourceHashes(novelId);
+    } catch (error) {
+      if (error instanceof AppError && (error.statusCode === 404 || error.statusCode === 409)) {
+        return new Map<string, string>();
+      }
+      throw error;
+    }
   }
   const chapters = await prisma.chapter.findMany({
     where: { novelId },
@@ -244,11 +266,18 @@ export async function listReviewTasks(
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: Math.max(1, Math.min(30, options?.limit ?? 15)),
-    select: { id: true },
+    select: { id: true, kind: true },
   });
+  const sharedFinalReviewHashes = rows.some((row) => row.kind === "final_review")
+    ? await computeCurrentChapterSourceHashesForNovel(novelId, "final_review")
+    : undefined;
   const views: ManuscriptReviewTaskView[] = [];
   for (const row of rows) {
-    views.push(await projectTaskView(novelId, row.id));
+    views.push(await projectTaskView(
+      novelId,
+      row.id,
+      row.kind === "final_review" ? { finalReviewHashes: sharedFinalReviewHashes } : undefined,
+    ));
   }
   return views;
 }

@@ -548,9 +548,6 @@ async function executeTaskLoop(
     }
 
     const prevContent = liveEntry.idx > 0 ? (novel.chapters[liveEntry.idx - 1]?.content ?? null) : null;
-    const nextContent = liveEntry.idx + 1 < novel.chapters.length
-      ? (novel.chapters[liveEntry.idx + 1]?.content ?? null)
-      : null;
 
     const verifyCurrentHash = async (
       tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
@@ -559,8 +556,11 @@ async function executeTaskLoop(
         try {
           const check = await readFinalChapter(tx, taskRecord.novelId, row.chapterId, row.sourceHash);
           return check.sourceHash;
-        } catch {
-          return "__drifted__";
+        } catch (error) {
+          if (error instanceof AppError && (error.statusCode === 404 || error.statusCode === 409)) {
+            return "__drifted__";
+          }
+          throw error;
         }
       }
       const fresh = await tx.chapter.findFirst({
@@ -628,7 +628,7 @@ async function executeTaskLoop(
     } catch (error) {
       if (signal.aborted) return;
       const message = error instanceof Error ? error.message : "单章检查失败";
-      await commitChapterResultWithFence({
+      const committed = await commitChapterResultWithFence({
         taskId,
         novelId: taskRecord.novelId,
         chapterId: row.chapterId,
@@ -636,9 +636,11 @@ async function executeTaskLoop(
         expectedSourceHash: row.sourceHash,
         status: "failed",
         errorMessage: message,
-        verifyCurrentHash: async () => row.sourceHash,
+        verifyCurrentHash,
       });
-      void nextContent;
+      if (!committed.committed && (committed.reason === "task_not_running" || committed.reason === "token_mismatch")) {
+        return;
+      }
     }
   }
 
@@ -833,11 +835,13 @@ export async function retryReviewTaskChapter(
     }
     const kind = task.kind as ManuscriptReviewTaskKind;
     let sourceHash: string;
+    let updatedManuscriptVersion: string | undefined;
     if (kind === "final_review") {
       const book = await readFinalManuscript(tx, novelId);
       const found = book.chapters.find((c) => c.id === chapterId);
       if (!found) throw new AppError("找不到对应章节。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
       sourceHash = found.sourceHash;
+      updatedManuscriptVersion = book.version;
     } else {
       const fresh = await tx.chapter.findFirst({
         where: { id: chapterId, novelId },
@@ -887,6 +891,7 @@ export async function retryReviewTaskChapter(
         pendingManualRecovery: false,
         pauseReason: null,
         lastError: null,
+        ...(updatedManuscriptVersion ? { manuscriptVersion: updatedManuscriptVersion } : {}),
         heartbeatAt: new Date(),
         finishedAt: null,
       },
@@ -956,27 +961,101 @@ export async function recheckAffectedChapters(
     });
     if (!task) throw new AppError("找不到指定的审查任务。", 404, { uiMessage: { key: "serviceErrors:reviewTaskNotFound" } });
     const kind = task.kind as ManuscriptReviewTaskKind;
-    for (const ch of targetChapters) {
-      const cacheKey = computeChapterCacheKey({
-        kind,
-        chapterId: ch.chapterId,
-        sourceHash: ch.currentSourceHash,
-        planFingerprint: task.planFingerprint,
-        modelKey: task.modelKey,
+    let updatedManuscriptVersion: string | undefined;
+
+    if (kind === "final_review") {
+      const finalBook = await readFinalManuscript(tx, novelId);
+      const finalHashByChapterId = new Map(finalBook.chapters.map((c) => [c.id, c.sourceHash]));
+      updatedManuscriptVersion = finalBook.version;
+      for (const ch of targetChapters) {
+        const freshSourceHash = finalHashByChapterId.get(ch.chapterId);
+        if (!freshSourceHash) {
+          await tx.manuscriptReviewTaskChapter.update({
+            where: { taskId_chapterId: { taskId, chapterId: ch.chapterId } },
+            data: {
+              status: "uncovered",
+              reusedFromTaskId: null,
+              resultJson: null,
+              errorMessage: "章节正文缺失或已清空",
+              checkedAt: null,
+            },
+          });
+          continue;
+        }
+        const cacheKey = computeChapterCacheKey({
+          kind,
+          chapterId: ch.chapterId,
+          sourceHash: freshSourceHash,
+          planFingerprint: task.planFingerprint,
+          modelKey: task.modelKey,
+        });
+        await tx.manuscriptReviewTaskChapter.update({
+          where: { taskId_chapterId: { taskId, chapterId: ch.chapterId } },
+          data: {
+            status: "pending",
+            sourceHash: freshSourceHash,
+            cacheKey,
+            reusedFromTaskId: null,
+            resultJson: null,
+            errorMessage: null,
+            checkedAt: null,
+          },
+        });
+      }
+    } else {
+      const allChapters = await tx.chapter.findMany({
+        where: { novelId },
+        orderBy: { order: "asc" },
+        select: { id: true, order: true, title: true, content: true },
       });
-      await tx.manuscriptReviewTaskChapter.update({
-        where: { taskId_chapterId: { taskId, chapterId: ch.chapterId } },
-        data: {
-          status: "pending",
-          sourceHash: ch.currentSourceHash,
-          cacheKey,
-          reusedFromTaskId: null,
-          resultJson: null,
-          errorMessage: null,
-          checkedAt: null,
-        },
-      });
+      const chapterEntryById = new Map(allChapters.map((c, idx) => [c.id, { ch: c, idx }]));
+      for (const ch of targetChapters) {
+        const entry = chapterEntryById.get(ch.chapterId);
+        if (!entry || countReadableChars(entry.ch.content) === 0) {
+          await tx.manuscriptReviewTaskChapter.update({
+            where: { taskId_chapterId: { taskId, chapterId: ch.chapterId } },
+            data: {
+              status: "uncovered",
+              reusedFromTaskId: null,
+              resultJson: null,
+              errorMessage: "章节正文缺失或已清空",
+              checkedAt: null,
+            },
+          });
+          continue;
+        }
+        const prev = entry.idx > 0 ? allChapters[entry.idx - 1] : undefined;
+        const next = entry.idx + 1 < allChapters.length ? allChapters[entry.idx + 1] : undefined;
+        const freshSourceHash = computeChapterReviewSourceHash({
+          novelId,
+          chapterId: entry.ch.id,
+          title: entry.ch.title,
+          content: entry.ch.content ?? "",
+          previousEnding: kind === "full_book_checkup" ? (prev?.content ?? null) : null,
+          nextOpening: kind === "full_book_checkup" ? (next?.content ?? null) : null,
+        });
+        const cacheKey = computeChapterCacheKey({
+          kind,
+          chapterId: ch.chapterId,
+          sourceHash: freshSourceHash,
+          planFingerprint: task.planFingerprint,
+          modelKey: task.modelKey,
+        });
+        await tx.manuscriptReviewTaskChapter.update({
+          where: { taskId_chapterId: { taskId, chapterId: ch.chapterId } },
+          data: {
+            status: "pending",
+            sourceHash: freshSourceHash,
+            cacheKey,
+            reusedFromTaskId: null,
+            resultJson: null,
+            errorMessage: null,
+            checkedAt: null,
+          },
+        });
+      }
     }
+
     await tx.manuscriptReviewTask.update({
       where: { id: taskId },
       data: {
@@ -986,6 +1065,7 @@ export async function recheckAffectedChapters(
         pendingManualRecovery: false,
         pauseReason: null,
         lastError: null,
+        ...(updatedManuscriptVersion ? { manuscriptVersion: updatedManuscriptVersion } : {}),
         heartbeatAt: new Date(),
         finishedAt: null,
       },

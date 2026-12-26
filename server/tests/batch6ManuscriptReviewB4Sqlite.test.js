@@ -281,7 +281,7 @@ test("B4 full-book checkup: five dimensions, top 3 cap, keep original, and read-
           overallHealthSummary: "整体节奏清晰，但关键道具存在冲突。",
           coverageNote: "已检查全部 2 章。",
           dimensions: [
-            { dimension: "setting_and_resources", status: "attention", summary: "钥匙去向冲突", issueCount: 1, chapterOrders: [1, 2] },
+            { dimension: "setting_and_resources", status: "attention", summary: "钥匙去向冲突", issueCount: 1, chapterOrders: [1, 2, 99] },
           ],
           topPriorities: [
             {
@@ -344,6 +344,14 @@ test("B4 full-book checkup: five dimensions, top 3 cap, keep original, and read-
   await waitForReviewTaskIdleForTest(task.id);
   const view = await projectTaskView("b4-checkup", task.id);
   assert.equal(view.checkupReport.dimensions.length, 5, "all five checkup dimensions must be present");
+  const settingDim = view.checkupReport.dimensions.find((d) => d.dimension === "setting_and_resources");
+  assert.deepEqual(settingDim.chapterOrders, [2], "insufficient ch 1 and uncovered ch 99 must be filtered out");
+  for (const dim of view.checkupReport.dimensions) {
+    if (dim.dimension === "setting_and_resources") continue;
+    assert.equal(dim.status, "insufficient_evidence", `missing dimension ${dim.dimension} must not be forged as healthy`);
+    assert.doesNotMatch(dim.summary, /暂未发现明显问题/);
+    assert.deepEqual(dim.chapterOrders, []);
+  }
   assert.equal(view.checkupReport.topPriorities.length, 3);
 
   const keptView = await updateTaskItemDisposition({
@@ -487,4 +495,142 @@ test("B4 resumable task lifecycle: pause/resume, server restart recovery, single
   const cancelledRes = await cancelReviewTask("b4-lifecycle", created.id);
   assert.equal(cancelledRes.status, "cancelled");
   await assert.rejects(() => resumeReviewTask("b4-lifecycle", created.id), /已取消/);
+});
+
+test("B4 final_review uses consistent final manuscript hashes across create, poll, list, DirectorFinalChapterCheck, and recheckAffectedChapters", async (t) => {
+  await seedNovel("b4-final", [
+    { order: 1, title: "终章一", content: "林舟推开铁门，看见桌上放着封蜡信封。\n\n雨水顺着窗棂流下。" },
+    { order: 2, title: "终章二", content: "周宁拆开封蜡信封，里面只有一张旧船票。\n\n远方传来汽笛声。" },
+  ]);
+
+  let callCount = 0;
+  const inspectedOrders = [];
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    assert.equal(asset.id, "novel.director.final_inspection");
+    callCount += 1;
+    inspectedOrders.push(promptInput.chapter.order);
+    if (promptInput.chapter.order === 1) {
+      return {
+        output: {
+          findings: [{
+            paragraph: 1,
+            quote: "看见桌上放着封蜡信封。",
+            problem: callCount > 2 ? "复查后仍需留意封蜡细节" : "封蜡来源交代略简略",
+            advice: "可补一句信封来源暗示",
+          }],
+        },
+      };
+    }
+    return {
+      output: {
+        findings: [{
+          paragraph: 1,
+          quote: "里面只有一张旧船票。",
+          problem: "船票日期可更明确",
+          advice: "补充年份信息",
+        }],
+      },
+    };
+  });
+
+  const created = await createAndStartReviewTask({
+    novelId: "b4-final",
+    kind: "final_review",
+    sourcePage: "final_review",
+  });
+  assert.equal(created.kind, "final_review");
+  await waitForReviewTaskIdleForTest(created.id);
+
+  // Project directly, listReviewTasks, and HTTP GET must ALL keep chapters checked and task completed.
+  const projected = await projectTaskView("b4-final", created.id);
+  assert.equal(projected.status, "completed");
+  assert.equal(projected.coverage.checkedCount, 2);
+  assert.equal(projected.coverage.staleCount, 0);
+  assert.equal(projected.coverage.failedCount, 0);
+  assert.ok(projected.chapters.every((ch) => ch.status === "checked" && !ch.isStale));
+  assert.equal(projected.chapters[0].result.kind, "final_review");
+  assert.equal(projected.chapters[0].result.findings[0].problem, "封蜡来源交代略简略");
+  assert.equal(projected.chapters[1].result.findings[0].problem, "船票日期可更明确");
+
+  const finalChecksCount = await prisma.directorFinalChapterCheck.count({
+    where: { chapterId: { startsWith: "b4-final-ch-" } },
+  });
+  assert.equal(finalChecksCount, 2, "DirectorFinalChapterCheck must persist both chapters");
+
+  const listRes = await fetch(`${baseUrl}/b4-final/v1/review-tasks?kind=final_review`);
+  assert.equal(listRes.status, 200);
+  const listJson = await listRes.json();
+  assert.equal(listJson.data[0].status, "completed");
+  assert.equal(listJson.data[0].coverage.staleCount, 0);
+  assert.ok(listJson.data[0].chapters.every((ch) => ch.status === "checked" && !ch.isStale));
+
+  const detailRes = await fetch(`${baseUrl}/b4-final/v1/review-tasks/${created.id}`);
+  assert.equal(detailRes.status, 200);
+  const detailJson = await detailRes.json();
+  assert.equal(detailJson.data.status, "completed");
+  assert.equal(detailJson.data.coverage.checkedCount, 2);
+  assert.equal(detailJson.data.chapters[0].result.findings[0].problem, "封蜡来源交代略简略");
+
+  // Edit chapter 1 -> ch 1 becomes stale (and ch 2 may also drift because previousEnding changes in final_review hash).
+  await prisma.chapter.update({
+    where: { id: "b4-final-ch-1" },
+    data: { content: "林舟缓缓推开铁门，看见桌上放着封蜡信封。\n\n雨水顺着窗棂不断流下。" },
+  });
+  const staleView = await projectTaskView("b4-final", created.id);
+  assert.equal(staleView.chapters[0].status, "stale");
+  assert.ok(staleView.coverage.staleCount >= 1);
+
+  inspectedOrders.length = 0;
+  await recheckAffectedChapters("b4-final", created.id);
+  await waitForReviewTaskIdleForTest(created.id);
+
+  const afterRecheck = await projectTaskView("b4-final", created.id);
+  assert.ok(inspectedOrders.includes(1));
+  assert.equal(afterRecheck.status, "completed", "recheckAffectedChapters must write compatible final_review hashes without 409");
+  assert.equal(afterRecheck.coverage.checkedCount, 2);
+  assert.equal(afterRecheck.coverage.staleCount, 0);
+  assert.equal(afterRecheck.coverage.failedCount, 0);
+  assert.equal(afterRecheck.chapters[0].result.findings[0].problem, "复查后仍需留意封蜡细节");
+});
+
+test("B4 drift fencing applies on chapter failure for both focused_review and final_review", async (t) => {
+  await seedNovel("b4-drift-fail", [
+    { order: 1, title: "漂移章", content: "林舟在门口停下脚步，抬头看着灯笼。" },
+  ]);
+
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset }) => {
+    if (asset.id === "novel.review.focused_chapter_evidence") {
+      await prisma.chapter.update({
+        where: { id: "b4-drift-fail-ch-1" },
+        data: { content: "林舟已经推门走入屋内，桌上点着油灯。" },
+      });
+      throw new Error("模拟专项审查超时");
+    }
+    if (asset.id === "novel.director.final_inspection") {
+      await prisma.chapter.update({
+        where: { id: "b4-drift-fail-ch-1" },
+        data: { content: "林舟合上旧账本，吹灭桌上的油灯。" },
+      });
+      throw new Error("模拟完稿检查超时");
+    }
+    throw new Error(`Unexpected prompt: ${asset.id}`);
+  });
+
+  const focusedTask = await createAndStartReviewTask({
+    novelId: "b4-drift-fail",
+    kind: "focused_review",
+    userRequest: "检查动作衔接",
+  });
+  await waitForReviewTaskIdleForTest(focusedTask.id);
+  const focusedView = await projectTaskView("b4-drift-fail", focusedTask.id);
+  assert.equal(focusedView.chapters[0].status, "stale", "drifted chapter failure in focused_review must be marked stale");
+
+  const finalTask = await createAndStartReviewTask({
+    novelId: "b4-drift-fail",
+    kind: "final_review",
+    sourcePage: "final_review",
+  });
+  await waitForReviewTaskIdleForTest(finalTask.id);
+  const finalView = await projectTaskView("b4-drift-fail", finalTask.id);
+  assert.equal(finalView.chapters[0].status, "stale", "drifted chapter failure in final_review must be marked stale");
 });

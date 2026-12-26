@@ -50,7 +50,7 @@ export interface ComparativeIsolationAudit {
   referenceReadChapterOrders: number[];
   targetReadChapterOrders: number[];
   maxChapterOrderRead: number;
-  laterChaptersAccessed: false;
+  laterChaptersAccessed: boolean;
   copiedSpanWarnings: string[];
   referenceEntityOverlapWarnings: string[];
 }

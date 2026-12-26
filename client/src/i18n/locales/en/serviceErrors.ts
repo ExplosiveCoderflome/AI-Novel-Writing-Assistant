@@ -911,5 +911,8 @@ export default {
   "reviewTaskCancelledCannotRetryChapter": "Cannot retry a chapter on a cancelled review task.",
   "reviewTaskCancelledCannotRecheck": "Cannot recheck affected chapters on a cancelled review task.",
   "reviewCandidateChapterNotFound": "Saved chapter prose not found, so a candidate rewrite cannot be generated.",
-  "reviewCandidateParagraphNotFound": "The target paragraph no longer exists. Refresh and try again."
+  "reviewCandidateParagraphNotFound": "The target paragraph no longer exists. Refresh and try again.",
+  "learningReferenceChaptersUnsplittable": "The selected reference manuscript has no chapter boundaries or clear chapter headings. Split it into chapters first or choose a chaptered manuscript to avoid reading beyond the requested range.",
+  "learningRetrospectiveInvalidSession": "A revision retrospective can only be linked to a completed, non-cancelled post-revision recheck session.",
+  "learningRetrospectiveChapterOutOfRange": "The retrospective chapter order is outside the linked post-revision recheck chapter range."
 } as const;

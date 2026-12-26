@@ -4,11 +4,14 @@ import { AlertTriangle, BookOpen, CheckCircle2, Loader2, ShieldCheck, XCircle } 
 import type {
   AuthorPreferenceDimension,
   BookLearningRetrospectiveRecord,
+  BookLearningSessionView,
   ComparativeSourceType,
   ComparativeStudyDimension,
   ComparativeStudyResult,
+  PostRevisionRecheckItem,
   PostRevisionRecheckResult,
   RetrospectiveOutcome,
+  SuggestedLearningLesson,
 } from "@ai-novel/shared/types/novel";
 import {
   cancelNovelLearningSession,
@@ -63,6 +66,7 @@ export function BookLearningSection({
   const [lessonRule, setLessonRule] = useState("");
   const [lessonDimension, setLessonDimension] = useState<AuthorPreferenceDimension>("structure");
   const [selectedLessonMap, setSelectedLessonMap] = useState<Record<string, string[]>>({});
+  const [activeRecheckSession, setActiveRecheckSession] = useState<BookLearningSessionView | null>(null);
 
   const sourcesQuery = useQuery({
     queryKey: ["novel-learning-sources", novelId],
@@ -102,7 +106,8 @@ export function BookLearningSection({
       }
       return response.data;
     },
-    onSuccess: async () => {
+    onSuccess: async (created) => {
+      setActiveRecheckSession(created);
       await queryClient.invalidateQueries({ queryKey: sessionsQueryKey });
     },
     onError: (error) => {
@@ -118,7 +123,10 @@ export function BookLearningSection({
       }
       return response.data;
     },
-    onSuccess: async () => {
+    onSuccess: async (cancelled) => {
+      if (activeRecheckSession?.id === cancelled.id) {
+        setActiveRecheckSession(null);
+      }
       await queryClient.invalidateQueries({ queryKey: sessionsQueryKey });
       toast.success(t("readerStudio.bookLearning.cancelledToast"));
     },
@@ -144,7 +152,8 @@ export function BookLearningSection({
       }
       return response.data;
     },
-    onSuccess: async () => {
+    onSuccess: async (created) => {
+      setActiveRecheckSession(created);
       await queryClient.invalidateQueries({ queryKey: sessionsQueryKey });
     },
     onError: (error) => {
@@ -164,9 +173,16 @@ export function BookLearningSection({
           selected: true,
         }]
         : [];
+      const boundRecheck = activeRecheckSession
+        && activeRecheckSession.sessionType === "post_revision_recheck"
+        && activeRecheckSession.status === "completed"
+        ? activeRecheckSession
+        : null;
       const response = await createNovelRetrospective(novelId, {
-        sessionId: sessions[0]?.id ?? null,
-        chapterOrder: recheckChapterOrder,
+        sessionId: boundRecheck?.id ?? null,
+        chapterOrder: boundRecheck && boundRecheck.fromChapterOrder === boundRecheck.toChapterOrder
+          ? boundRecheck.fromChapterOrder
+          : null,
         keptWhat: keptWhat.trim(),
         whyChanged: whyChanged.trim(),
         outcome,
@@ -227,8 +243,75 @@ export function BookLearningSection({
     });
   };
 
+  const applySuggestedLessonDraft = (lesson: SuggestedLearningLesson) => {
+    setLessonDimension(lesson.dimension);
+    setLessonTitle(lesson.title);
+    setLessonRule(lesson.ruleStatement);
+  };
+
+  const renderSuggestedLessons = (lessons: SuggestedLearningLesson[]) => {
+    if (lessons.length === 0) return null;
+    return (
+      <div className="space-y-1.5 border-t border-border/50 pt-2.5">
+        <p className="font-medium text-foreground">{t("readerStudio.bookLearning.suggestedLessonsHeading")}</p>
+        <div className="space-y-1.5">
+          {lessons.map((lesson) => (
+            <div key={lesson.lessonId} className="flex flex-wrap items-start justify-between gap-2 rounded-md bg-background/85 px-2.5 py-2">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="font-medium text-foreground">{lesson.title}</p>
+                <p className="text-foreground/90">{lesson.ruleStatement}</p>
+                <p className="text-muted-foreground">{lesson.rationale}</p>
+              </div>
+              {!preview ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 shrink-0 px-2 text-xs"
+                  onClick={() => applySuggestedLessonDraft(lesson)}
+                >
+                  {t("readerStudio.bookLearning.useLessonDraftAction")}
+                </Button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderQuoteLine = (
+    label: string,
+    quote: string | undefined,
+    verified: boolean | undefined,
+  ) => {
+    if (!quote?.trim()) return null;
+    return (
+      <p className="mt-0.5 text-muted-foreground">
+        <span>{label}：</span>
+        <q className="text-foreground/90">{quote}</q>
+        {verified !== undefined ? (
+          <span className={`ml-1.5 ${verified ? "text-primary" : "text-warning"}`}>
+            [{verified ? t("readerStudio.bookLearning.quoteVerifiedTag") : t("readerStudio.bookLearning.quoteUnverifiedTag")}]
+          </span>
+        ) : null}
+      </p>
+    );
+  };
+
+  const renderRecheckItem = (item: PostRevisionRecheckItem, muted = false) => (
+    <div key={item.itemId} className="mt-1.5 space-y-0.5">
+      <p className={muted ? "text-muted-foreground" : "text-foreground/90"}>
+        <span className="font-medium">{item.title}</span>：{muted ? (item.uncertaintyReason || item.detail) : item.detail}
+      </p>
+      {renderQuoteLine(t("readerStudio.bookLearning.beforeQuoteLabel"), item.beforeQuote, item.beforeQuoteVerified)}
+      {renderQuoteLine(t("readerStudio.bookLearning.afterQuoteLabel"), item.afterQuote, item.afterQuoteVerified)}
+    </div>
+  );
+
   const latestComparative = sessions.find((s) => s.sessionType === "comparative_study");
-  const latestRecheck = sessions.find((s) => s.sessionType === "post_revision_recheck");
+  const latestRecheck = activeRecheckSession
+    ?? sessions.find((s) => s.sessionType === "post_revision_recheck" && s.status !== "cancelled");
   const comparativeResult = latestComparative?.result && "dimensions" in latestComparative.result
     ? (latestComparative.result as ComparativeStudyResult)
     : null;
@@ -371,6 +454,9 @@ export function BookLearningSection({
                   <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.refApproachLabel")}：</span>{dim.referenceApproach}</p>
                   <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.targetApproachLabel")}：</span>{dim.targetApproach}</p>
                   <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.diffReasonLabel")}：</span>{dim.reasonForDifference}</p>
+                  {dim.applicableConditions.length > 0 ? (
+                    <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.conditionsLabel")}：</span>{dim.applicableConditions.join("；")}</p>
+                  ) : null}
                   <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.adjustmentLabel")}：</span>{dim.suggestedAdjustment}</p>
                 </div>
               ))}
@@ -382,6 +468,8 @@ export function BookLearningSection({
                 {comparativeResult.doNotCopyGuardrails.join("；")}
               </p>
             ) : null}
+
+            {renderSuggestedLessons(comparativeResult.suggestedLessons)}
           </div>
         ) : null}
       </section>
@@ -452,23 +540,29 @@ export function BookLearningSection({
             <div className="grid gap-2 sm:grid-cols-3">
               <div className="rounded-md bg-background/85 p-2.5">
                 <p className="font-semibold text-primary">{t("readerStudio.bookLearning.improvedHeading", { count: recheckResult.improvedItems.length })}</p>
-                {recheckResult.improvedItems.map((it) => (
-                  <p key={it.itemId} className="mt-1 text-foreground/90">{it.title}：{it.detail}</p>
-                ))}
+                {recheckResult.improvedItems.map((it) => renderRecheckItem(it))}
               </div>
               <div className="rounded-md bg-background/85 p-2.5">
                 <p className="font-semibold text-destructive">{t("readerStudio.bookLearning.unresolvedHeading", { count: recheckResult.unresolvedItems.length })}</p>
-                {recheckResult.unresolvedItems.map((it) => (
-                  <p key={it.itemId} className="mt-1 text-foreground/90">{it.title}：{it.detail}</p>
-                ))}
+                {recheckResult.unresolvedItems.map((it) => renderRecheckItem(it))}
               </div>
               <div className="rounded-md bg-background/85 p-2.5">
                 <p className="font-semibold text-muted-foreground">{t("readerStudio.bookLearning.indeterminateHeading", { count: recheckResult.indeterminateItems.length })}</p>
-                {recheckResult.indeterminateItems.map((it) => (
-                  <p key={it.itemId} className="mt-1 text-muted-foreground">{it.title}：{it.uncertaintyReason || it.detail}</p>
-                ))}
+                {recheckResult.indeterminateItems.map((it) => renderRecheckItem(it, true))}
               </div>
             </div>
+            {recheckResult.newRisks.length > 0 ? (
+              <div className="space-y-1 rounded-md bg-warning/15 p-2.5 text-foreground">
+                <p className="flex items-center gap-1 font-medium">
+                  <AlertTriangle className="size-3.5 text-warning" />
+                  {t("readerStudio.bookLearning.newRisksHeading")}
+                </p>
+                {recheckResult.newRisks.map((risk) => (
+                  <p key={risk}>{risk}</p>
+                ))}
+              </div>
+            ) : null}
+            {renderSuggestedLessons(recheckResult.suggestedLessons)}
           </div>
         ) : null}
       </section>
