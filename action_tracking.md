@@ -52,10 +52,19 @@
 - [x] Mission 3.3: `ga-core::sandbox` (`SkillSpector`, `PromptInjectionPurifier`, Tier 2 `--network=none`/no `docker.sock`, Tier 0.5 batch evaluator) + `capability_bus` (`ContextModeSandbox` FTS5 `>4KB` + Windows driverless `ga-cli mcp call` `64 MiB` cap) + `web_research` (5-tier ladder, CAPTCHA hard stop, read-only `OpenCli`, `JevGPT` brief) + embedded static `web/index.html` control room & `/quarantine/mark-fp`
 - [x] Stage 3 DoD suite (`eval/dev/stage3_dod_suite.py`) verified green; `docs/wiki/stage3-missions-runtime.md` added; `docs/releases/release-notes.md` skipped (purely internal refactor)
 
-## Stage 4 — Autonomous RSI Flywheel & Optional Plugins (NEXT)
+## Stage 4 — Autonomous RSI Flywheel & Optional Plugins (CORE COMPLETE)
 
-- [ ] AutoFA, dual-timescale HarnessWeaver, RRSI regularization, NavRSI 4D Pareto, Brier brake, 10-15% exploration quota, `FADE` + heterogeneous judge, Leave-One-Out ablation, external benchmarks
-- [ ] Optional: WA/WeChat/IMAP draft-only, Rust ONNX NER merge (5 procs), Machine B `Z:\ca-ts` activation, Target A L4 self-edits
+- [x] Stop live trial daemon cleanly (`PORTS_CLEAR=True`) and resolve confirmed `relman` diff-review findings (`5e7955c8`: GoDoc + explicit Go error logging, `presidio-worker` warmup warning, Python `F401`/`S110`, deterministic test timestamps, 0 Rust warnings)
+- [x] `ga-core::rsi` pure deterministic engine (`AutoFaClusterer`, `BrierBrake`, `RrsiRegularizer`, `NavRsiPareto`, `ExplorationAllocator` 12.5%, `AblationPruner`, `JudgeHierarchy`, `HarnessWeaverCadence`)
+- [x] `ga-daemon::rsi_flywheel` (`GET /rsi`, `ga-cli rsi-report`, `ga-daemon rsi-verify-flywheel`) verified via 5-round SQLite WAL + SHA-256 `FlightRecorder` proof + `eval/dev/stage4_flywheel_dod.py`
+- [x] Wiki contract recorded (`docs/wiki/stage4-rsi-flywheel.md`); `docs/releases/release-notes.md` skipped (purely internal refactor)
+
+### Optional Opt-In Plugins (User-Activated When Needed)
+
+- [ ] `ga-gateway` WhatsApp (`whatsmeow`), WeChat, and IMAP draft-only mail
+- [ ] `presidio-worker` Rust `ort` ONNX merge into `ga-daemon.exe` (6 -> 5 resident processes)
+- [ ] Machine B (`Z:\ca-ts`, `\\IBM-69VX8J4\dev`) `scripts/runner.mjs` plug-in after host permission
+- [ ] Target A L4 self-edits on `ga-daemon` after `>= 2` weeks unattended soak
 
 ## Active Risks & Notes
 
