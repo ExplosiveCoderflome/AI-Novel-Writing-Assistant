@@ -10,6 +10,14 @@ import {
   MAX_BOOK_DEFAULT_CHAPTER_LENGTH,
   MIN_BOOK_DEFAULT_CHAPTER_LENGTH,
 } from "../chapterLengthControl.js";
+import {
+  assistantAttachmentInputSchema,
+  assistantCompressedSummarySchema,
+  assistantContextConfigPatchSchema,
+  assistantContextConfigSchema,
+  assistantImageFallbackModeSchema,
+  assistantTurnAttachmentSummarySchema,
+} from "../assistantEnhancements.js";
 
 export const BOOK_OPENING_REFERENCE_CLOSENESS_MODES = CREATIVE_CARRYOVER_CLOSENESS_MODES;
 export type BookOpeningReferenceClosenessMode = typeof BOOK_OPENING_REFERENCE_CLOSENESS_MODES[number];
@@ -146,6 +154,7 @@ export const bookOpeningTurnSchema = z.object({
   status: z.enum(["running", "completed", "failed", "interrupted"]),
   createdAt: z.string(),
   payload: bookOpeningTurnPayloadSchema.nullable(),
+  attachments: z.array(assistantTurnAttachmentSummarySchema).optional(),
 });
 
 export type BookOpeningTurn = z.infer<typeof bookOpeningTurnSchema>;
@@ -153,6 +162,7 @@ export type BookOpeningTurn = z.infer<typeof bookOpeningTurnSchema>;
 export const bookOpeningSessionSummarySchema = z.object({
   sessionId: z.string(),
   title: z.string(),
+  customTitle: z.string().nullable().optional(),
   previewText: z.string(),
   turnCount: z.number().int().nonnegative(),
   readyToLaunch: z.boolean(),
@@ -223,6 +233,9 @@ export type CreateBookOpeningTrialSceneInput = z.infer<typeof createBookOpeningT
 
 export const bookOpeningSessionStateSchema = z.object({
   sessionId: z.string(),
+  customTitle: z.string().nullable().optional(),
+  contextConfig: assistantContextConfigSchema.optional(),
+  compressedSummary: assistantCompressedSummarySchema.nullable().optional(),
   turns: z.array(bookOpeningTurnSchema),
   brief: bookOpeningBriefSchema.nullable(),
   quickReplies: z.array(z.string()),
@@ -245,6 +258,9 @@ export const sendBookOpeningMessageSchema = z.object({
   reasoningEnabled: z.boolean().optional(),
   referenceBookAnalysisId: z.string().trim().max(160).nullable().optional(),
   referenceClosenessMode: z.enum(BOOK_OPENING_REFERENCE_CLOSENESS_MODES).nullable().optional(),
+  contextConfig: assistantContextConfigPatchSchema.optional(),
+  attachments: z.array(assistantAttachmentInputSchema).max(6).optional(),
+  imageFallbackMode: assistantImageFallbackModeSchema.optional(),
 });
 
 export type SendBookOpeningMessageInput = z.infer<typeof sendBookOpeningMessageSchema>;

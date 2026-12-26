@@ -24,6 +24,7 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
   "agent.runtime.fallback_answer":["运行时兜底回复","General assistant response"],
   "agent.runtime.setup_guidance":["创作设置引导","Writing setup guidance"],
   "agent.runtime.setup_ideation":["创意启发引导","Idea development guidance"],
+  "agent.conversation.compress_summary":["压缩历史对话摘要","Compress conversation summary"],
   "drama.source.original_bundle":["原创短剧素材","Original short drama material"],
   "drama.source.text_bundle":["改编短剧素材","Short drama adaptation material"],
   "drama.track.recommendation":["短剧赛道推荐","Short drama category recommendations"],
@@ -128,6 +129,7 @@ export const descriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.review.checkup_candidate_preview":["为单条体检或专项审查问题生成只读段落改写候选，方便作者对比后再决定是否采用。","Generates a read-only paragraph rewrite candidate for a single review finding without altering the saved manuscript."],
   "novel.learning.comparative_study":["在严格相同的章节范围内对比参考书稿与本书的开篇冲突、人物出场、信息密度与回报时机，防止照搬原文和人名。","Compares a reference manuscript and your book over the exact same chapter range while guarding against copying prose or character names."],
   "novel.learning.post_revision_recheck":["沿用相同问题、模型和章节范围对照修改前后正文，分别说明已改善、未解决和仍无法判断的问题。","Rechecks before/after prose using the same question, model, and range, separating improved, unresolved, and indeterminate items."],
+  "agent.conversation.compress_summary":["将较早的助手对话轮次压缩为结构化摘要、已敲定结论与待确认问题，减少长对话上下文占用。","Compresses earlier assistant conversation turns into a structured summary, key decisions, and open questions."],
 };
 
 export const shortFallbacks = {

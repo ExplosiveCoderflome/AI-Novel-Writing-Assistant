@@ -239,6 +239,9 @@ const tests = [
   "tests/directorNext/bookOpeningHistoryAndV3Prompt590_591.test.js",
   "tests/batch6ManuscriptReviewB4Sqlite.test.js",
   "tests/batch6BookLearningC1Sqlite.test.js",
+  "tests/assistantEnhancements508Sqlite.test.js",
+  "tests/directorNext/issue417Batch5A4TimeMachineSqlite.test.js",
+  "tests/directorNext/issue417Batch5C2DeliveryAndRecoverySqlite.test.js",
 ];
 
 for (const args of [

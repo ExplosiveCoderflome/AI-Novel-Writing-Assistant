@@ -357,6 +357,7 @@ const promptKeys:Record<string,string>={
   "agent.runtime.setup_guidance": "flowGuideWritingSetup",
   "agent.runtime.setup_ideation": "flowInspireStoryIdeas",
   "agent.runtime.fallback_answer": "flowPrepareTheAssistantSAnswer",
+  "agent.conversation.compress_summary": "flowCompressAssistantConversationHistory",
   "rag.contextual_chunk.prefix": "flowAddContextToKnowledgePassages"
 };
 function record<T>(table:Record<string,T>,id:string):T|undefined{return Object.hasOwn(table,id)?table[id]:undefined;}

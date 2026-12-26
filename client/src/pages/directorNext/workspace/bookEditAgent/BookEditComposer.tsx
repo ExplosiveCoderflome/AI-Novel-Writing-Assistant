@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUp, Brain, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
@@ -10,6 +10,10 @@ export interface BookEditComposerProps {
   editBlockedReason: string | null;
   reasoningEnabled: boolean;
   activeFocus: { label: string; context: string } | null;
+  contextControls?: ReactNode;
+  contextPanel?: ReactNode;
+  attachmentBar?: ReactNode;
+  onPaste?: React.ClipboardEventHandler<HTMLTextAreaElement>;
   onToggleReasoning: () => void;
   onClearFocus: (context: string) => void;
   onSend: (requestText: string) => Promise<boolean>;
@@ -27,6 +31,10 @@ export function BookEditComposer({
   editBlockedReason,
   reasoningEnabled,
   activeFocus,
+  contextControls,
+  contextPanel,
+  attachmentBar,
+  onPaste,
   onToggleReasoning,
   onClearFocus,
   onSend,
@@ -57,6 +65,7 @@ export function BookEditComposer({
           {editBlockedReason} {uiI18n.t("bookEditRunningNote", { ns: "directorNext" })}
         </p>
       ) : null}
+      {contextPanel ? <div className="mb-2">{contextPanel}</div> : null}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -78,6 +87,7 @@ export function BookEditComposer({
               aria-hidden="true"
             />
           </button>
+          {contextControls}
           {activeFocus ? (
             <span className="inline-flex max-w-[260px] items-center gap-1 rounded-full bg-muted/60 px-2.5 py-1 text-[11px] text-muted-foreground">
               <span className="truncate">
@@ -95,12 +105,14 @@ export function BookEditComposer({
           ) : null}
         </div>
       </div>
+      {attachmentBar ? <div className="mb-2">{attachmentBar}</div> : null}
       <div className="flex items-end gap-2">
         <textarea
           rows={4}
           value={draft}
           disabled={busy}
           onChange={event => setDraft(event.target.value)}
+          onPaste={onPaste}
           onKeyDown={event => {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();

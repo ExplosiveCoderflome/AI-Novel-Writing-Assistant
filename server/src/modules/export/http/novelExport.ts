@@ -15,6 +15,7 @@ const idParamsSchema = z.object({
 const exportQuerySchema = z.object({
   format: z.enum(NOVEL_EXPORT_FORMAT_VALUES).default("txt"),
   scope: z.enum(NOVEL_EXPORT_SCOPE_VALUES).default("full"),
+  version: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 
 router.use(authMiddleware);
@@ -41,10 +42,13 @@ router.get(
   async (req, res, next) => {
     try {
       const { id } = req.params as z.infer<typeof idParamsSchema>;
-      const { format, scope } = exportQuerySchema.parse(req.query);
-      const data = await novelExportService.buildExportContent(id, format, scope);
+      const { format, scope, version } = exportQuerySchema.parse(req.query);
+      const data = await novelExportService.buildExportContent(id, format, scope, version ? { expectedVersion: version } : undefined);
       res.setHeader("Content-Type", data.contentType);
       res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(data.fileName)}"`);
+      if (data.manuscriptVersion) {
+        res.setHeader("X-Manuscript-Version", data.manuscriptVersion);
+      }
       res.status(200).send(data.content);
     } catch (error) {
       next(error);

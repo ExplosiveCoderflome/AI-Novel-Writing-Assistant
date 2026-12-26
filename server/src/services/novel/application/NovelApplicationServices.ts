@@ -26,8 +26,10 @@ import { novelHumanStyleFeedbackService } from "../../styleEngine/NovelHumanStyl
 import type { NovelApplicationServices } from "./NovelApplicationContracts";
 import type {
   NovelSnapshotListItem,
+  NovelSnapshotRestoreCopyOptions,
   NovelSnapshotRestoreOptions,
 } from "@ai-novel/shared/types/novel";
+import { restoreSnapshotToNewCopy as restoreNovelSnapshotToNewCopy } from "../snapshot/snapshotRestoreCopyService";
 import {
   buildEnrichedSnapshotData,
   executeGuardedSnapshotRestore,
@@ -301,6 +303,14 @@ export class DefaultNovelApplicationServices {
       ...result.novel,
       ...result,
     };
+  }
+
+  restoreSnapshotToNewCopy(
+    novelId: string,
+    snapshotId: string,
+    options?: NovelSnapshotRestoreCopyOptions,
+  ) {
+    return restoreNovelSnapshotToNewCopy(novelId, snapshotId, options);
   }
 
   listPendingSnapshotRestoreFollowUps(novelId: string, chapterIds?: string[]) {

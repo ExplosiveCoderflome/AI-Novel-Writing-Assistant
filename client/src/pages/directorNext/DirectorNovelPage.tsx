@@ -49,6 +49,7 @@ import {
   mergeWorkspaceWithCachedProse,
 } from "./workspace/chapterProseLoader";
 import { nextUnwrittenChapter } from "@/pages/outlines/openBook/model";
+import { stripLegacyTaskUrlParams } from "@/lib/legacyTaskUrlParams";
 
 type ProseImpactReview = {
   key: string;
@@ -106,6 +107,11 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   useEffect(()=>{setEditingChapterId(null);setEditorRevisionFocus(null);setInlineEditingChapter(false);setProseImpactQueue([]);setEditedChapter(null);setAdjustingCharacter(false);setOpenCharacterRequest(null);setOpenChapterRequest(null);setOpenStudioRequest(null);},[novelId]);
   const follow = useGenerationFollow(novelId, preview);
   useEffect(()=>{
+    const cleaned = stripLegacyTaskUrlParams(params);
+    if (!preview && cleaned.toString() !== params.toString()) {
+      setParams(cleaned, { replace: true });
+      return;
+    }
     const type=params.get("review");
     if (!preview && type && [...params.keys()].some(key=>key!=="review")) setParams({review:type},{replace:true});
   },[params,preview,setParams]);
@@ -564,8 +570,18 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         {replanTarget.planId ? <Button variant="outline" size="sm" onClick={() => setBookEditOpen(true)}>{uiI18n.t("recovery.editChapterRouteWithAi", {ns: "directorNext"})}</Button> : null}
       </div>}
       {!preview && !bookQuery.isError && book?.bookCompletion?.status === "completed" ? (
-        <><NovelBookDeliveryActions novelId={novelId} title={book.novel.title} completion={book.bookCompletion} onFinalReview={book.bookCompletion.finalReviewRoute ? ()=>setParams({delivery:"review"}) : undefined}/>
-          {book.bookCompletion.finalReviewRoute && params.get("delivery")==="review" && <FinalReviewDialog key={novelId} novelId={novelId} onClose={()=>setParams({}, {replace:true})} onHandoffToBookEdit={(prompt) => { setBookEditPrefill({ text: prompt, nonce: Date.now() }); setBookEditOpen(true); }}/>}</>
+        <NovelBookDeliveryActions novelId={novelId} title={book.novel.title} completion={book.bookCompletion} onFinalReview={book.bookCompletion.finalReviewRoute ? ()=>setParams({delivery:"review"}) : undefined}/>
+      ) : null}
+      {!preview && params.get("delivery") === "review" ? (
+        <FinalReviewDialog
+          key={novelId}
+          novelId={novelId}
+          onClose={() => setParams({}, { replace: true })}
+          onHandoffToBookEdit={(prompt) => {
+            setBookEditPrefill({ text: prompt, nonce: Date.now() });
+            setBookEditOpen(true);
+          }}
+        />
       ) : null}
       {book?.outlineBinding ? <OutlineBookSource
         key={book.outlineBinding.bindingId}
@@ -675,6 +691,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         <BookHistoryDialog
           novelId={novelId}
           currentChapters={book.chapters}
+          activeManuscriptId={book.revision?.activeManuscriptProjectId ?? null}
           onOpenChapter={(chapterId) => {
             setBookHistoryOpen(false);
             openChapterEditor(chapterId);

@@ -7,6 +7,7 @@ import {
   proseDraftSchema,
   proseReply,
 } from "@ai-novel/shared/types/director/proseReview/discussion";
+import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import {
@@ -17,6 +18,7 @@ import { fieldDiscussionRouter } from "../revisions/discussion";
 import { readFinalChapter } from "./manuscript";
 import { inspectFinalChapter, finalModelOptions } from "./inspection";
 import { finalReviewWorkspace, approveFinalManuscript, exportFinalManuscript } from "./delivery";
+import { readFinalDeliveryReadiness } from "./deliveryReadiness";
 
 const base = "/novels/:novelId/final-review";
 const chapterPath = base + "/chapters/:chapterId/:sourceHash";
@@ -33,6 +35,9 @@ interface Subject {
 }
 export function finalReviewRouter() {
   const router = Router();
+  router.get(base + "/readiness", async (req, res) => {
+    res.json({ success: true, data: await readFinalDeliveryReadiness(prisma, id.parse(req.params.novelId)) });
+  });
   router.get(base, async (req, res) => {
     res.json({ success: true, data: await finalReviewWorkspace(id.parse(req.params.novelId)) });
   });
@@ -92,9 +97,11 @@ export function finalReviewRouter() {
     });
   });
   router.get(base + "/exports/:version", async (req, res) => {
-    const file = await exportFinalManuscript(id.parse(req.params.novelId), reviewVersion.parse(req.params.version));
+    const version = reviewVersion.parse(req.params.version);
+    const file = await exportFinalManuscript(id.parse(req.params.novelId), version);
     res.setHeader("Content-Type", file.contentType);
     res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(file.fileName)}"`);
+    res.setHeader("X-Manuscript-Version", version);
     res.setHeader("Cache-Control", "no-store");
     res.send(file.content);
   });

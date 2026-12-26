@@ -27,6 +27,13 @@ import {
 } from "../volume/volumeRegenerationGuard";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
 import { deriveNovelSnapshotCoverage } from "./snapshotCoverage";
+import { buildRestorePreviewSafetySummary, buildSnapshotRestoreChecklist } from "./snapshotRestoreChecklist";
+import {
+  assertNoActiveBackgroundExecution,
+  fenceStaleExecutionsAfterRestore,
+  inspectActiveBackgroundExecutions,
+  verifyBackupSnapshotOrThrow,
+} from "./snapshotRestoreSafety";
 import { runChapterPostRestoreFollowUps } from "./snapshotPostRestoreFollowUp";
 import {
   computeVolumePlanContentDigest,
@@ -88,7 +95,7 @@ export async function previewRestoreFromSnapshot(
     throw new AppError("未找到目标版本快照。", 404, { uiMessage: { key: "serviceErrors:versionSnapshotNotFound" } });
   }
 
-  const [novel, activeVersion, outlineBinding, preservedFields, mindSnapshots] = await Promise.all([
+  const [novel, activeVersion, outlineBinding, preservedFields, mindSnapshots, activeExecutionCheck, finalApproval] = await Promise.all([
     prisma.novel.findUnique({
       where: { id: novelId },
       select: {
@@ -140,6 +147,10 @@ export async function previewRestoreFromSnapshot(
         take: 100,
       })
       : Promise.resolve([]),
+    inspectActiveBackgroundExecutions(novelId),
+    typeof prisma.directorFinalApproval?.findUnique === "function"
+      ? prisma.directorFinalApproval.findUnique({ where: { novelId }, select: { confirmedVersion: true } })
+      : Promise.resolve(null),
   ]);
 
   if (!novel) {
@@ -450,31 +461,22 @@ export async function previewRestoreFromSnapshot(
     targets: manifestTargets,
   });
   await recordRestoreConfirmationManifest(confirmationManifest);
-
+  const safety = buildRestorePreviewSafetySummary({
+    coverage, schemaVersion: meta.schemaVersion, outlineChanged, structuredOutlineChanged,
+    changedChapterCount: chapterImpacts.filter((item) => item.changed && item.defaultAction === "restore").length,
+    changedProseCount: affectedChapterIds.size,
+    volumeApply: Boolean(volumeGuardOutcome && volumeGuardOutcome.decision === "apply"),
+    voiceSampleImpactCount: characterVoiceSampleImpacts.length,
+    pausedOrWaitingCount: activeExecutionCheck.pausedOrWaitingCount,
+    hasExistingFinalApproval: Boolean(finalApproval?.confirmedVersion),
+    preserveManualLocked, hasLockedChapters: manualLockedItems.some((item) => item.targetType === "chapter_prose"),
+  });
   return {
-    snapshot: {
-      id: snapshot.id,
-      novelId: snapshot.novelId,
-      label: snapshot.label,
-      triggerType: snapshot.triggerType,
-      createdAt: snapshot.createdAt.toISOString(),
-      meta: {
-        ...meta,
-        scopeSummary: coverage.scopeSummary,
-        coverage,
-      },
-    },
-    outlineChanged,
-    structuredOutlineChanged,
-    chapterImpacts,
-    volumePlanImpact,
-    outlineBindingImpact,
-    worldSliceImpacts,
-    characterVoiceSampleImpacts,
-    manualLockedItems,
+    snapshot: { id: snapshot.id, novelId: snapshot.novelId, label: snapshot.label, triggerType: snapshot.triggerType, createdAt: snapshot.createdAt.toISOString(), meta: { ...meta, scopeSummary: coverage.scopeSummary, coverage } },
+    outlineChanged, structuredOutlineChanged, chapterImpacts, volumePlanImpact, outlineBindingImpact,
+    worldSliceImpacts, characterVoiceSampleImpacts, manualLockedItems,
     writeGuardSummary: summarizeWriteGuardOutcomes("snapshot_restore", guardOutcomes),
-    coverage,
-    confirmationManifest,
+    coverage, confirmationManifest, activeExecutionCheck, ...safety,
   };
 }
 
@@ -577,6 +579,10 @@ export async function executeGuardedSnapshotRestore(params: {
     ? new Map(confirmationManifest.targets.map((target) => [target.chapterId, new Set(target.plannedFields)]))
     : null;
 
+  const activeExecutionCheck = await assertNoActiveBackgroundExecution(novelId);
+  const preBackupChapterCount = typeof prisma.chapter?.count === "function"
+    ? await prisma.chapter.count({ where: { novelId } })
+    : 0;
   // Create pre-restore backup BEFORE reading the authoritative execution state so any author edits/locks
   // saved after backup are detected against the backup payload and never overwritten without a backup.
   const backup = await createBackupSnapshot(
@@ -588,11 +594,14 @@ export async function executeGuardedSnapshotRestore(params: {
       changesSummary: `备份恢复前状态（目标快照 ${snapshot.id}）`,
     },
   );
+  const backupVerification = await verifyBackupSnapshotOrThrow({
+    novelId,
+    backupId: backup.id,
+    expectedChapterCount: preBackupChapterCount,
+  });
+  const backupRow = backupVerification.backupRow;
 
-  const [backupRow, currentNovel, currentActiveVersion] = await Promise.all([
-    typeof prisma.novelSnapshot?.findUnique === "function"
-      ? prisma.novelSnapshot.findUnique({ where: { id: backup.id } })
-      : Promise.resolve(null),
+  const [currentNovel, currentActiveVersion] = await Promise.all([
     prisma.novel.findUnique({
       where: { id: novelId },
       select: {
@@ -1222,12 +1231,39 @@ export async function executeGuardedSnapshotRestore(params: {
   }
 
   const novel = (await loadNovelById(novelId)) ?? { id: novelId };
+  const writeGuardSummary = summarizeWriteGuardOutcomes("snapshot_restore", outcomes);
+  const hadMutations = writeGuardSummary.appliedCount > 0 || restoredVolumePlan;
+  const fence = await fenceStaleExecutionsAfterRestore({
+    novelId,
+    shouldFence: hadMutations || activeExecutionCheck.pausedOrWaitingCount > 0,
+    pausedOrWaitingCount: activeExecutionCheck.pausedOrWaitingCount,
+  });
+  const finalApprovalRow = typeof prisma.directorFinalApproval?.findUnique === "function"
+    ? await prisma.directorFinalApproval.findUnique({ where: { novelId }, select: { confirmedVersion: true } })
+    : null;
+  const finalApprovalInvalidated = Boolean(finalApprovalRow?.confirmedVersion) && fence.directorEpochAdvanced;
+  const restoreChecklist = buildSnapshotRestoreChecklist({
+    coverage: meta.coverage ?? deriveNovelSnapshotCoverage(payload),
+    schemaVersion: meta.schemaVersion,
+    changedChapterCount: writeGuardSummary.appliedCount,
+    changedProseCount: postRestoreFollowUps.length > 0 ? new Set(postRestoreFollowUps.map((item) => item.chapterId)).size : 0,
+    hasExistingFinalApproval: Boolean(finalApprovalRow?.confirmedVersion),
+    willAdvanceDirectorEpoch: fence.directorEpochAdvanced,
+    targetMode: "original_restore",
+  });
   return {
     novel,
     backupSnapshotId: backup.id,
     restoredVolumePlan,
-    writeGuardSummary: summarizeWriteGuardOutcomes("snapshot_restore", outcomes),
+    writeGuardSummary,
     postRestoreFollowUps,
     hasPostRestoreFailures: postRestoreFollowUps.some((item) => item.status === "failed"),
+    backupVerified: backupVerification.verified,
+    backupByteLength: backupVerification.byteLength,
+    directorEpochAdvanced: fence.directorEpochAdvanced,
+    fencedExecutionCount: fence.fencedExecutionCount,
+    inheritedBackgroundAuthorization: false,
+    finalApprovalInvalidated,
+    restoreChecklist,
   };
 }

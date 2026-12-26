@@ -49,7 +49,11 @@ import {
   findingCategoryLabel,
   findingDispositionLabel,
 } from "./FinalReviewAnnotationsPanel";
-import { readFinalReview, inspectChapter, approveManuscript, downloadFinalManuscript } from "./api";
+import { readFinalReview, readFinalDeliveryReadiness, inspectChapter, approveManuscript, downloadFinalManuscript } from "./api";
+import { FinalDeliverySummaryPanel } from "./FinalDeliverySummaryPanel";
+import { apiClient } from "@/api/client";
+import { saveNovelExport } from "@/lib/novelExport";
+import { extractFileName } from "@/api/novel/shared";
 
 interface Props {
   novelId: string;
@@ -65,6 +69,25 @@ export function FinalReviewDialog(props: Props) {
     refetchOnWindowFocus: false,
     retry: false,
   });
+  const readinessQuery = useQuery({
+    queryKey: ["director-final-review-readiness", props.novelId],
+    queryFn: () => readFinalDeliveryReadiness(props.novelId),
+    enabled: query.isError,
+    gcTime: 0,
+    retry: false,
+  });
+  const downloadBackup = useMutation({
+    mutationFn: async () => {
+      const response = await apiClient.get<string>(
+        `/novels/${encodeURIComponent(props.novelId)}/export-saved-draft`,
+        { errorPresentation: "inline" },
+      );
+      return saveNovelExport({
+        blob: new Blob([response.data], { type: "text/plain;charset=utf-8" }),
+        fileName: extractFileName(response.headers["content-disposition"], "saved-draft.txt"),
+      });
+    },
+  });
   if (query.data) return <ReviewEditor key={props.novelId} {...props} book={query.data} />;
   return (
     <Dialog
@@ -73,12 +96,20 @@ export function FinalReviewDialog(props: Props) {
         if (!open) props.onClose();
       }}
     >
-      <AppDialogContent title={uiI18n.t("finalReviewTitle", {ns: "directorNext"})}>
+      <AppDialogContent title={uiI18n.t("finalReviewTitle", {ns: "directorNext"})} className="lg:max-w-3xl">
         {query.isError ? (
-          <>
-            <p role="alert">{query.error.message}</p>
-            <Button variant="outline" onClick={() => void query.refetch()}>{uiI18n.t("finalReviewReload", {ns: "directorNext"})}</Button>
-          </>
+          <div className="space-y-3">
+            <p role="alert" className="text-sm text-destructive">{query.error.message}</p>
+            {readinessQuery.data ? (
+              <FinalDeliverySummaryPanel
+                summary={readinessQuery.data}
+                onDownloadSavedDraftBackup={() => downloadBackup.mutate()}
+              />
+            ) : null}
+            <Button variant="outline" onClick={() => { void query.refetch(); void readinessQuery.refetch(); }}>
+              {uiI18n.t("finalReviewReload", {ns: "directorNext"})}
+            </Button>
+          </div>
         ) : (
           <p role="status">{uiI18n.t("finalReviewLoading", {ns: "directorNext"})}</p>
         )}
@@ -493,6 +524,16 @@ function ReviewEditor({ novelId, onClose, onHandoffToBookEdit, book: loaded }: P
           ) : null}
           {!confirmed ? (
             <ReviewDraftStatusBanner {...banner} disabled={busy || discard} />
+          ) : null}
+          {book.deliverySummary ? (
+            <FinalDeliverySummaryPanel
+              summary={book.deliverySummary}
+              onSelectChapterId={(chapterId) => {
+                setSelected(chapterId);
+                setFocus(0);
+                setHighlightedParagraphKey(null);
+              }}
+            />
           ) : null}
           <p role="status" className="text-sm text-muted-foreground">
             {confirmed

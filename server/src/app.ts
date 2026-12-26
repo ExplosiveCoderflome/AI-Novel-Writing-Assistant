@@ -16,6 +16,7 @@ import express from "express";
 import helmet from "helmet";
 import morgan from "morgan";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { ASSISTANT_ATTACHMENT_LIMITS } from "@ai-novel/shared/types/assistantEnhancements";
 import { ensureRuntimeDatabaseReady } from "./db/runtimeMigrations";
 import { TimelineFinalizationStore } from "./modules/timeline";
 import { recoverInterruptedChapterArtifactSyncsOnStartup } from "./services/novel/chapterEditor/synchronization";
@@ -61,6 +62,7 @@ import titleLibraryRouter from "./routes/titleLibrary";
 import worldRouter from "./modules/setup/world/http";
 import writingFormulaRouter from "./routes/writingFormula";
 import outlineRouter from "./modules/planning/outline/http";
+import { assistantSessionsRouter, startAssistantSessionRetention } from "./modules/assistantSessions";
 import { novelEventBus } from "./events/publisher";
 import { registerNovelEventHandlers } from "./events/handlers/registerNovelEventHandlers";
 import { bookAnalysisService } from "./services/bookAnalysis/BookAnalysisService";
@@ -144,6 +146,13 @@ export function createApp() {
   }));
   // Raw TXT bytes use base64 JSON; scope the transport allowance, decoded limit remains 20 MiB.
   app.use("/api/manuscripts/imports",express.json({limit:"30mb"}));
+  // Assistant turn routes allow up to 4 base64 images (6 MiB data URL each) plus thumbnails and documents.
+  const assistantTurnJsonParser = express.json({ limit: ASSISTANT_ATTACHMENT_LIMITS.maxTurnJsonBodyBytes });
+  app.post("/api/director-next/book-opening-agent/sessions/:sessionId/messages", assistantTurnJsonParser);
+  app.post("/api/director-next/novels/:novelId/book-edit-agent/messages", assistantTurnJsonParser);
+  app.post("/api/outlines/:id/conversation/turns", assistantTurnJsonParser);
+  app.post("/api/outlines/:id/volumes/:nodeId/conversation/turns", assistantTurnJsonParser);
+  app.post("/api/outlines/:id/chapters/:nodeId/conversation/turns", assistantTurnJsonParser);
   app.use(express.json({ limit: jsonBodyLimit }));
 
   app.use("/api", authMiddleware);
@@ -269,6 +278,7 @@ export function createApp() {
     const { volumeTensionCurveRouter } = require("./app/director/volumeTensionCurve") as typeof import("./app/director/volumeTensionCurve");
     app.use("/api/director-next", volumeTensionCurveRouter());
   }
+  app.use("/api/assistant-sessions", assistantSessionsRouter());
 
   mountWebClient(app);
 
@@ -372,6 +382,7 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
   const demo = isDemoSandbox();
   if (!demo) void feishuChannel.start().catch(() => console.warn("[feishu] channel settings could not be loaded."));
   const stopPayloadRetention = startInvocationPayloadRetention();
+  const stopAssistantRetention = demo ? undefined : startAssistantSessionRetention();
   const stopManuscriptWorker = demo ? undefined : startManuscriptWorker();
   if (!demo) void marketRadarService.recoverInterruptedRuns().catch((error) => {
     console.warn("[market-radar] failed to mark interrupted scans.", error);
@@ -458,6 +469,7 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
     stop: async () => {
       feishuChannel.stop();
       stopPayloadRetention();
+      stopAssistantRetention?.();
       stopManuscriptWorker?.();
       directorWorker.stop();
       directorNextWorker?.stop();

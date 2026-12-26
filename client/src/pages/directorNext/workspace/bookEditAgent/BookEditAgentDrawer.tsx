@@ -11,6 +11,7 @@ import type {
   BookEditTurn,
   BookEditWrittenChapterImpact,
 } from "@ai-novel/shared/types/director/bookEditAgent";
+import { getAssistantVisionCapability } from "@/api/assistantSessions";
 import {
   applyBookEditPlan,
   bookEditAgentTurnStreamUrl,
@@ -24,6 +25,11 @@ import {
 } from "@/api/directorBookEditAgent";
 import MarkdownViewer from "@/components/common/MarkdownViewer";
 import { AgentThinking } from "@/components/agentConversation/AgentThinking";
+import { AssistantAttachmentBar } from "@/components/agentConversation/AssistantAttachmentBar";
+import { AssistantContextPanel } from "@/components/agentConversation/AssistantContextPanel";
+import { AssistantSessionBar } from "@/components/agentConversation/AssistantSessionBar";
+import { AssistantTurnAttachments } from "@/components/agentConversation/AssistantTurnAttachments";
+import { useAssistantAttachments } from "@/components/agentConversation/useAssistantAttachments";
 import { useAgentReplyPreview } from "@/components/agentConversation/useAgentReplyPreview";
 import { Button } from "@/components/ui/button";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
@@ -81,7 +87,8 @@ const BookEditTurnItem = memo(function BookEditTurnItem({
 }: BookEditTurnItemProps) {
   return (
     <div className="space-y-3 [content-visibility:auto] [contain-intrinsic-size:auto_180px]">
-      <div className="flex justify-end">
+      <div className="flex flex-col items-end">
+        <AssistantTurnAttachments attachments={turn.attachments} />
         <div className="max-w-[84%] rounded-2xl rounded-tr-sm bg-primary/10 px-4 py-2.5 text-[13.5px] leading-6 text-foreground">
           <p className="whitespace-pre-wrap">{turn.requestText}</p>
         </div>
@@ -210,15 +217,45 @@ export function BookEditAgentDrawer({
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const prevOpenRef = useRef(false);
 
+  const sessionStorageKey = `director-book-edit-session:${novelId}`;
+  const [activeSessionId, setActiveSessionId] = useState<string>(() => {
+    if (typeof window === "undefined") return "default";
+    try {
+      return window.localStorage.getItem(sessionStorageKey)?.trim() || "default";
+    } catch {
+      return "default";
+    }
+  });
+  const [contextPanelOpen, setContextPanelOpen] = useState(false);
+  const attachmentState = useAssistantAttachments();
+
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      setActiveSessionId(window.localStorage.getItem(`director-book-edit-session:${novelId}`)?.trim() || "default");
+    } catch {
+      setActiveSessionId("default");
+    }
     setVisibleTurnCount(DEFAULT_VISIBLE_TURNS);
   }, [novelId]);
 
-  const queryKey = ["director-book-edit-agent", novelId] as const;
+  const handleSelectSession = useCallback((nextSessionId: string) => {
+    setActiveSessionId(nextSessionId);
+    setVisibleTurnCount(DEFAULT_VISIBLE_TURNS);
+    setFeedbackBanner(null);
+    attachmentState.clearAttachments();
+    try {
+      window.localStorage.setItem(`director-book-edit-session:${novelId}`, nextSessionId);
+    } catch {
+      // ignore storage errors
+    }
+  }, [novelId, attachmentState]);
+
+  const queryKey = ["director-book-edit-agent", novelId, activeSessionId] as const;
   const stateQuery = useQuery({
     queryKey,
     queryFn: async () => {
-      const response = await getBookEditAgentState(novelId);
+      const response = await getBookEditAgentState(novelId, activeSessionId);
       if (!response.success || !response.data) {
         throw new Error(response.error || uiI18n.t("bookEditLoadFailed", { ns: "directorNext" }));
       }
@@ -229,6 +266,16 @@ export function BookEditAgentDrawer({
     retry: false,
   });
 
+  const visionQuery = useQuery({
+    queryKey: ["assistant-vision-capability", "book_edit", novelId],
+    queryFn: async () => {
+      const response = await getAssistantVisionCapability({ assistantKind: "book_edit", novelId });
+      return response.success ? response.data ?? null : null;
+    },
+    enabled: open && Boolean(novelId),
+    staleTime: 60_000,
+  });
+
   const state = stateQuery.data;
   const turns = state?.turns ?? [];
   const directives = state?.directives ?? [];
@@ -236,7 +283,7 @@ export function BookEditAgentDrawer({
   const pendingQueueCount = queuedBatches.filter(item => item.status === "queued").length;
   const activeDirectiveCount = directives.filter(item => item.enabled).length;
   const runningTurn = turns.find(turn => turn.status === "running");
-  const streamUrl = runningTurn ? bookEditAgentTurnStreamUrl(novelId, runningTurn.id) : undefined;
+  const streamUrl = runningTurn ? bookEditAgentTurnStreamUrl(novelId, runningTurn.id, activeSessionId) : undefined;
   const preview = useAgentReplyPreview(streamUrl, runningTurn?.id, stateQuery.refetch);
 
   useEffect(() => {
@@ -310,8 +357,13 @@ export function BookEditAgentDrawer({
       const response = await sendBookEditAgentMessage(novelId, {
         requestId: randomRequestId(),
         requestText,
+        sessionId: activeSessionId,
         ...(activeFocus ? { focusContext: activeFocus.context } : {}),
         reasoningEnabled,
+        ...(attachmentState.attachments.length > 0 ? {
+          attachments: attachmentState.attachments,
+          imageFallbackMode: attachmentState.imageFallbackMode,
+        } : {}),
       });
       if (!response.success) {
         throw new Error(response.error || uiI18n.t("bookEditSendFailed", { ns: "directorNext" }));
@@ -320,6 +372,7 @@ export function BookEditAgentDrawer({
     },
     onSuccess: () => {
       followBottomRef.current = true;
+      attachmentState.clearAttachments();
       setFeedbackBanner(null);
     },
     onError: error => {
@@ -327,12 +380,13 @@ export function BookEditAgentDrawer({
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey });
+      void queryClient.invalidateQueries({ queryKey: ["assistant-sessions", "book_edit", novelId] });
     },
   });
 
   const stopMutation = useMutation({
     mutationFn: async (turnId: string) => {
-      await interruptBookEditAgentTurn(novelId, turnId);
+      await interruptBookEditAgentTurn(novelId, turnId, activeSessionId);
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey });
@@ -353,6 +407,7 @@ export function BookEditAgentDrawer({
     }) => {
       const response = await applyBookEditPlan(novelId, {
         turnId,
+        sessionId: activeSessionId,
         operationIds,
         mode,
         ...(allowMissingDependencies ? { allowMissingDependencies: true } : {}),
@@ -388,6 +443,7 @@ export function BookEditAgentDrawer({
       }
       void Promise.all([
         queryClient.invalidateQueries({ queryKey }),
+        queryClient.invalidateQueries({ queryKey: ["assistant-sessions", "book_edit", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["directorWorkspaceLedgers", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["directorNovelMetadata", novelId] }),
@@ -419,6 +475,7 @@ export function BookEditAgentDrawer({
     onSuccess: () => {
       setFeedbackBanner({ kind: "ok", text: uiI18n.t("bookEditQueueCancelled", { ns: "directorNext" }) });
       void queryClient.invalidateQueries({ queryKey });
+      void queryClient.invalidateQueries({ queryKey: ["assistant-sessions", "book_edit", novelId] });
     },
     onError: error => {
       setFeedbackBanner({
@@ -712,6 +769,19 @@ export function BookEditAgentDrawer({
           </Button>
         </header>
 
+        <div className="shrink-0 border-b border-border/50 bg-muted/15 px-5 py-2">
+          <AssistantSessionBar
+            assistantKind="book_edit"
+            resourceId={novelId}
+            activeSessionId={activeSessionId}
+            onSelectSession={handleSelectSession}
+            onSessionsChanged={() => {
+              void queryClient.invalidateQueries({ queryKey });
+            }}
+            compact
+          />
+        </div>
+
         {/* Persistent steering directives bar */}
         <section className="shrink-0 border-b border-border/50 bg-muted/25 px-5 py-2.5 text-xs">
           <button
@@ -816,6 +886,15 @@ export function BookEditAgentDrawer({
                         <span className="truncate font-medium text-foreground">
                           {batch.summary}（{batch.operations.length}）
                         </span>
+                        {(batch.sessionId ?? "default") !== activeSessionId ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSelectSession(batch.sessionId ?? "default")}
+                            className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary hover:bg-primary/20"
+                          >
+                            {uiI18n.t("queuedBatchJumpToSession", { ns: "agentConversation" })}
+                          </button>
+                        ) : null}
                       </div>
                       {batch.error ? (
                         <p className="text-[11px] text-destructive">{batch.error}</p>
@@ -976,6 +1055,50 @@ export function BookEditAgentDrawer({
           editBlockedReason={state?.editBlockedReason ?? null}
           reasoningEnabled={reasoningEnabled}
           activeFocus={activeFocus}
+          contextControls={!contextPanelOpen ? (
+            <AssistantContextPanel
+              assistantKind="book_edit"
+              resourceId={novelId}
+              sessionId={activeSessionId}
+              contextConfig={state?.contextConfig}
+              compressedSummary={state?.compressedSummary}
+              open={false}
+              onOpenChange={setContextPanelOpen}
+              supportsChapterRange
+              onChanged={() => {
+                void queryClient.invalidateQueries({ queryKey });
+              }}
+            />
+          ) : null}
+          contextPanel={contextPanelOpen ? (
+            <AssistantContextPanel
+              assistantKind="book_edit"
+              resourceId={novelId}
+              sessionId={activeSessionId}
+              contextConfig={state?.contextConfig}
+              compressedSummary={state?.compressedSummary}
+              open
+              onOpenChange={setContextPanelOpen}
+              supportsChapterRange
+              onChanged={() => {
+                void queryClient.invalidateQueries({ queryKey });
+                void queryClient.invalidateQueries({ queryKey: ["assistant-sessions", "book_edit", novelId] });
+              }}
+            />
+          ) : null}
+          attachmentBar={(
+            <AssistantAttachmentBar
+              attachments={attachmentState.attachments}
+              uploading={attachmentState.uploading}
+              disabled={busy}
+              visionCapability={visionQuery.data}
+              imageFallbackMode={attachmentState.imageFallbackMode}
+              onImageFallbackModeChange={attachmentState.setImageFallbackMode}
+              onFilesSelected={(files) => void attachmentState.addFiles(files)}
+              onRemove={attachmentState.removeAttachment}
+            />
+          )}
+          onPaste={attachmentState.handlePaste}
           onToggleReasoning={handleToggleReasoning}
           onClearFocus={handleClearFocus}
           onSend={handleComposerSend}

@@ -130,6 +130,16 @@ function buildPreviewPromptInput(
     return { requestText: "我想写一个替人保管记忆的女孩。帮我比较两种开篇方向。", baseVersion: 1,
       document: { story: { title: "记忆寄存处" }, volumes: [], chapters: [], characters: [], facts: [], payoffs: [] }, priorProposal: null, history: [] };
   }
+  if (prompt.id === "agent.conversation.compress_summary") {
+    return {
+      assistantKindLabel: "开书助手",
+      previousSummary: "作者希望写都市悬疑向长篇，主角是旧城档案员。",
+      turns: [
+        { requestText: "主角动机不要太苦大仇深，偏冷静查案。", replyText: "好的，已记录主角以职业执念与现实压力驱动查案。" },
+        { requestText: "不要超自然力量，保持写实悬疑。", replyText: "收到，已列为硬性设定约束。" },
+      ],
+    };
+  }
   if (prompt.id === "outline.character_impact") {
     return {
       role: "character", requestText: "让沈禾提前怀疑账册来源，但保留救师父的动机。", prior: {},

@@ -1,6 +1,15 @@
 import { z } from "zod";
 import { BOOK_GOAL_ITEM_KEYS, BOOK_GOAL_SOURCES } from "./bookGoal.js";
 import type { WriteGuardSummary } from "../writeGuard.js";
+import {
+  assistantAttachmentInputSchema,
+  assistantContextConfigPatchSchema,
+  assistantImageFallbackModeSchema,
+  assistantSessionIdParamSchema,
+  assistantTurnAttachmentSummarySchema,
+  type AssistantCompressedSummary,
+  type AssistantContextConfig,
+} from "../assistantEnhancements.js";
 
 export const BOOK_EDIT_GOAL_FIELDS = [
   "authorStatement",
@@ -549,6 +558,7 @@ export const bookEditTurnSchema = z.object({
   status: z.enum(["running", "completed", "failed", "interrupted"]),
   createdAt: z.string(),
   plan: bookEditPlanSchema.nullable(),
+  attachments: z.array(assistantTurnAttachmentSummarySchema).optional(),
 });
 
 export type BookEditTurn = z.infer<typeof bookEditTurnSchema>;
@@ -556,6 +566,7 @@ export type BookEditTurn = z.infer<typeof bookEditTurnSchema>;
 export const queuedBookEditBatchSchema = z.object({
   id: opId,
   turnId: opId,
+  sessionId: assistantSessionIdParamSchema.optional(),
   summary: z.string().trim().min(1).max(600),
   operations: z.array(bookEditOperationSchema).min(1),
   status: z.enum(["queued", "applied", "failed", "cancelled"]),
@@ -570,6 +581,10 @@ export type QueuedBookEditBatch = z.infer<typeof queuedBookEditBatchSchema>;
 
 export interface BookEditAgentState {
   novelId: string;
+  sessionId?: string;
+  customTitle?: string | null;
+  contextConfig?: AssistantContextConfig;
+  compressedSummary?: AssistantCompressedSummary | null;
   editBlockedReason: string | null;
   runStatus: string | null;
   directives: BookSteeringDirective[];
@@ -580,16 +595,21 @@ export interface BookEditAgentState {
 export const sendBookEditMessageSchema = z.object({
   requestId: z.string().trim().min(1).max(160),
   requestText: z.string().trim().min(1).max(4000),
+  sessionId: assistantSessionIdParamSchema.optional(),
   focusContext: z.string().trim().max(400).optional(),
   provider: z.string().trim().min(1).max(64).optional(),
   model: z.string().trim().min(1).max(120).optional(),
   reasoningEnabled: z.boolean().optional(),
+  contextConfig: assistantContextConfigPatchSchema.optional(),
+  attachments: z.array(assistantAttachmentInputSchema).max(6).optional(),
+  imageFallbackMode: assistantImageFallbackModeSchema.optional(),
 });
 
 export type SendBookEditMessageInput = z.infer<typeof sendBookEditMessageSchema>;
 
 export const applyBookEditPlanSchema = z.object({
   turnId: z.string().trim().min(1).max(160),
+  sessionId: assistantSessionIdParamSchema.optional(),
   operationIds: z.array(opId).min(1).max(40),
   mode: z.enum(["immediate", "queue_if_busy"]).optional(),
   allowMissingDependencies: z.boolean().optional(),
