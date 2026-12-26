@@ -12,7 +12,8 @@ import { ChapterArtifactSyncBoundaryError, type ChapterArtifactSyncResult } from
 import { MANUAL_CHAPTER_SYNC_TYPE, queueManualChapterSync, readManualChapterSync, resumeManualChapterSyncAfterCharacterReview, type ManualChapterSyncPayload } from "./ManualChapterSyncStore";
 import { isCurrentSyncMarker, readActiveManuscriptChapters } from "../../../../modules/novel/manuscript/application/ManuscriptIsolation";
 
-const RUNNING_STALE_MS = 15 * 60 * 1000;
+const MARKER_RUNNING_STALE_MS = 2 * 60 * 1000;
+const ENSURE_CURRENT_WAIT_MS = 15 * 60 * 1000;
 
 /** Refreshes saved author prose; never generates/replaces prose or resumes a director. */
 export class ManualChapterSyncService {
@@ -65,7 +66,7 @@ export class ManualChapterSyncService {
       if (marker.status === "succeeded") return { ...empty, status: "completed", completedArtifacts: ["artifact_delta"] };
       const identity = { id: marker.id, metadataJson: JSON.stringify({...payload, attemptId: randomUUID()}) };
       const claimed = await prisma.chapterArtifactSyncCheckpoint.updateMany({ where: { id: marker.id, metadataJson: marker.metadataJson, status: marker.status,
-        OR: [{ status: { not: "running" } }, { updatedAt: { lt: new Date(Date.now() - RUNNING_STALE_MS) } }] },
+        OR: [{ status: { not: "running" } }, { updatedAt: { lt: new Date(Date.now() - MARKER_RUNNING_STALE_MS) } }] },
         data: { status: "running", metadataJson: identity.metadataJson, updatedAt: new Date() } });
       if (!claimed.count) return { ...empty, status: "pending", reason: "正文已保存，章节资料正在同步。" };
       const heartbeat = setInterval(() => {
@@ -76,7 +77,7 @@ export class ManualChapterSyncService {
       let result: ChapterArtifactSyncResult;
       try {
         await prisma.chapterArtifactSyncCheckpoint.updateMany({ where: {novelId: payload.novelId, chapterId: payload.chapterId,
-          contentHash: payload.contentHash, syncMode: `manual:${payload.revision}`, status: "failed"}, data: {status: "pending"} });
+          contentHash: payload.contentHash, syncMode: `manual:${payload.revision}`, status: { in: ["failed", "running"] }}, data: {status: "pending"} });
         const runs = await prisma.directorNextRun.findMany({ where: { novelId: payload.novelId },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, contractJson: true } });
         const run = runs.find(row => readRunExecutionEpoch(row.contractJson) === chapter.novel.directorEpoch);
@@ -138,7 +139,7 @@ export class ManualChapterSyncService {
 
   /** Called only by a write/continue command or its worker, never by a read projection. */
   async ensureCurrent(novelId: string, chapterId: string, checkCancelled: () => Promise<void> = async () => {}): Promise<void> {
-    const deadline = Date.now() + RUNNING_STALE_MS;
+    const deadline = Date.now() + ENSURE_CURRENT_WAIT_MS;
     while (Date.now() < deadline) {
       await checkCancelled();
       const chapter = await prisma.chapter.findFirst({ where: { id: chapterId, novelId }, include: {

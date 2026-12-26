@@ -253,17 +253,18 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
     : null;
   const timelineJobKey = parseJsonRecord(timelineMarker?.metadataJson)?.jobKey;
 
+  const canLookupSideEffectJob = typeof prisma.novelSideEffectJob?.findUnique === "function";
   const [manualSyncJob, timelineSyncJob, nextChapterDeliveryReceipt] = await Promise.all([
-    manualPayload?.revision && typeof prisma.novelSideEffectJob?.findUnique === "function"
+    manualPayload?.revision && canLookupSideEffectJob
       ? prisma.novelSideEffectJob.findUnique({
         where: { idempotencyKey: manualSyncJobKey(chapterId, manualPayload.revision, manualPayload.resumedReviewId) },
-        select: { status: true, lastError: true, updatedAt: true },
+        select: { status: true, lastError: true, leaseExpiresAt: true, updatedAt: true },
       }).catch(() => null)
       : Promise.resolve(null),
-    typeof timelineJobKey === "string" && timelineJobKey && typeof prisma.novelSideEffectJob?.findUnique === "function"
+    typeof timelineJobKey === "string" && timelineJobKey && canLookupSideEffectJob
       ? prisma.novelSideEffectJob.findUnique({
         where: { idempotencyKey: timelineJobKey },
-        select: { status: true, lastError: true, updatedAt: true },
+        select: { status: true, lastError: true, leaseExpiresAt: true, updatedAt: true },
       }).catch(() => null)
       : Promise.resolve(null),
     nextChapterRow?.content?.trim()
@@ -296,7 +297,14 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
       latestDirectorRun?.control?.status === "running"
       || latestDirectorRun?.control?.status === "queued",
     manualSyncJob,
+    manualSyncJobMissing: Boolean(manualPayload?.revision && !manualSyncJob && canLookupSideEffectJob),
     timelineSyncJob,
+    timelineSyncJobMissing: Boolean(
+      typeof timelineJobKey === "string"
+      && timelineJobKey
+      && !timelineSyncJob
+      && canLookupSideEffectJob
+    ),
     nextChapter: nextChapterRow
       ? {
         id: nextChapterRow.id,

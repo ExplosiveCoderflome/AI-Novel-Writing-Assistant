@@ -131,7 +131,9 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     hasStaleArtifactVersionMismatch: hasStaleVersionMismatch,
     hasSnapshotOrSummary: Boolean(input.snapshot || input.summaryText),
     manualSyncJob: input.manualSyncJob,
+    manualSyncJobMissing: input.manualSyncJobMissing,
     timelineSyncJob: input.timelineSyncJob,
+    timelineSyncJobMissing: input.timelineSyncJobMissing,
   });
 
   const artifactStep = syncSteps.find((step) => step.key === "artifact_sync")!;

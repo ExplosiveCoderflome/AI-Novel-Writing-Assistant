@@ -62,6 +62,15 @@ export interface FinalizeChapterContentInput {
   assertExecutionOwnership?: () => Promise<void>;
   runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
   onTerminalStatusCommitted?: () => void;
+  /**
+   * Optional custom terminal chapter state writer (e.g. repair recheck writing
+   * quality loop assessment + lifecycle state atomically) that replaces the
+   * default `markChapterStatus` call while keeping acceptance persistence,
+   * timeline finalization, accepted facts, and `chapter:finalized` in one boundary.
+   */
+  commitChapterState?: (
+    evaluation: CommitFinalizedChapterContentInput["evaluation"],
+  ) => Promise<void>;
 }
 
 export interface FinalizeChapterContentResult {
@@ -90,6 +99,15 @@ export interface CommitFinalizedChapterContentInput {
   assertExecutionOwnership?: () => Promise<void>;
   runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
   onTerminalStatusCommitted?: () => void;
+  /**
+   * Optional custom terminal chapter state writer (e.g. repair recheck writing
+   * quality loop assessment + lifecycle state atomically) that replaces the
+   * default `markChapterStatus` call while keeping acceptance persistence,
+   * timeline finalization, accepted facts, and `chapter:finalized` in one boundary.
+   */
+  commitChapterState?: (
+    evaluation: CommitFinalizedChapterContentInput["evaluation"],
+  ) => Promise<void>;
 }
 
 export class ChapterContentFinalizationService {
@@ -320,9 +338,10 @@ export class ChapterContentFinalizationService {
           acceptance: persistedAcceptance,
           preservedStyleReview,
         });
+        const forceNeedsRepair = Boolean(input.evaluation.needsRepair);
         input.evaluation.runtimePackage = refreshed.runtimePackage;
         input.evaluation.styleReview = refreshed.styleReview;
-        input.evaluation.needsRepair = refreshed.needsRepair;
+        input.evaluation.needsRepair = forceNeedsRepair || refreshed.needsRepair;
       }
       await input.assertExecutionOwnership?.();
     }
@@ -352,11 +371,15 @@ export class ChapterContentFinalizationService {
           }
         : undefined
     );
-    await this.markChapterStatus(
-      input.chapterId,
-      needsRepair ? "needs_repair" : "pending_review",
-      statusOptions,
-    );
+    if (input.commitChapterState) {
+      await input.commitChapterState(input.evaluation);
+    } else {
+      await this.markChapterStatus(
+        input.chapterId,
+        needsRepair ? "needs_repair" : "pending_review",
+        statusOptions,
+      );
+    }
     input.onTerminalStatusCommitted?.();
     if (!needsRepair) {
       // 保证义务账本在下一章 JIT 上下文组装前完成；失败只告警，不阻断定稿返回。

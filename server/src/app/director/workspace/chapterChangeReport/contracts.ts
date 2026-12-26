@@ -79,6 +79,7 @@ export interface ChapterChangeReportCheckpointInput {
 export interface ChapterChangeReportJobStatusInput {
   status: string;
   lastError: string | null;
+  leaseExpiresAt?: Date | null;
   updatedAt?: Date | null;
 }
 
@@ -110,7 +111,9 @@ export interface ChapterChangeReportSourceInput {
   activeDirectorRunId?: string | null;
   isDirectorRunActive?: boolean;
   manualSyncJob?: ChapterChangeReportJobStatusInput | null;
+  manualSyncJobMissing?: boolean;
   timelineSyncJob?: ChapterChangeReportJobStatusInput | null;
+  timelineSyncJobMissing?: boolean;
   nextChapter?: ChapterChangeReportNextChapterInput | null;
   nextChapterDeliveryReceipt?: StoredChapterContextDeliveryReceipt | null;
   snapshot: {

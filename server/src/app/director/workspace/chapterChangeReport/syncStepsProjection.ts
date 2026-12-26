@@ -49,8 +49,14 @@ export function buildSyncSteps(input: {
   hasStaleArtifactVersionMismatch: boolean;
   hasSnapshotOrSummary: boolean;
   manualSyncJob?: ChapterChangeReportJobStatusInput | null;
+  manualSyncJobMissing?: boolean;
   timelineSyncJob?: ChapterChangeReportJobStatusInput | null;
+  timelineSyncJobMissing?: boolean;
 }): ChapterChangeSyncStep[] {
+  const isJobLeaseExpired = (job?: ChapterChangeReportJobStatusInput | null): boolean => (
+    job?.status === "running"
+    && Boolean(job.leaseExpiresAt && job.leaseExpiresAt.getTime() <= Date.now())
+  );
   const currentArtifact = input.artifactCheckpoints.filter((cp) => cp.contentHash === input.proseContentHash);
   const evaluatedArtifacts = evaluateCurrentArtifactCheckpoints(currentArtifact);
   const manualMarker = currentArtifact.find(
@@ -70,7 +76,16 @@ export function buildSyncSteps(input: {
     };
   } else if (manualMarker) {
     const markerUpdatedAt = manualMarker.updatedAt ? manualMarker.updatedAt.toISOString() : null;
-    const jobFailed = input.manualSyncJob?.status === "failed" || input.manualSyncJob?.status === "dead";
+    const isSupersededMarker = manualMarker.status === "superseded";
+    const jobExpired = !isSupersededMarker && isJobLeaseExpired(input.manualSyncJob);
+    const jobOrphaned = !isSupersededMarker
+      && (Boolean(input.manualSyncJobMissing) || input.manualSyncJob?.status === "succeeded");
+    const jobFailed = !isSupersededMarker && (
+      input.manualSyncJob?.status === "failed"
+      || input.manualSyncJob?.status === "dead"
+      || jobExpired
+      || jobOrphaned
+    );
     if (manualMarker.status === "succeeded" && !evaluatedArtifacts.hasUnresolvedFailed) {
       artifactStep = {
         key: "artifact_sync",
@@ -113,7 +128,9 @@ export function buildSyncSteps(input: {
         status: "failed",
         reason: extractCheckpointReason(manualMarker.metadataJson)
           || compact(input.manualSyncJob?.lastError)
-          || "章节资料同步未完成，可仅补做本项。",
+          || (jobExpired || jobOrphaned
+            ? "章节资料同步已中断，可点击重新同步恢复。"
+            : "章节资料同步未完成，可仅补做本项。"),
         retryable: true,
         contentHash: manualMarker.contentHash,
         updatedAt: markerUpdatedAt,
@@ -247,7 +264,16 @@ export function buildSyncSteps(input: {
   let timelineStep: ChapterChangeSyncStep;
   if (manualTimeline) {
     const timelineUpdatedAt = manualTimeline.updatedAt ? manualTimeline.updatedAt.toISOString() : null;
-    const jobFailed = input.timelineSyncJob?.status === "failed" || input.timelineSyncJob?.status === "dead";
+    const isSupersededOrStaleMarker = manualTimeline.status === "superseded" || manualTimeline.status === "stale";
+    const jobExpired = !isSupersededOrStaleMarker && isJobLeaseExpired(input.timelineSyncJob);
+    const jobOrphaned = !isSupersededOrStaleMarker
+      && (Boolean(input.timelineSyncJobMissing) || input.timelineSyncJob?.status === "succeeded");
+    const jobFailed = !isSupersededOrStaleMarker && (
+      input.timelineSyncJob?.status === "failed"
+      || input.timelineSyncJob?.status === "dead"
+      || jobExpired
+      || jobOrphaned
+    );
     if (manualTimeline.status === "succeeded") {
       timelineStep = {
         key: "timeline_sync",
@@ -265,7 +291,9 @@ export function buildSyncSteps(input: {
         status: "failed",
         reason: extractCheckpointReason(manualTimeline.metadataJson)
           || compact(input.timelineSyncJob?.lastError)
-          || "事件与时间线整理失败，可仅补做本项。",
+          || (jobExpired || jobOrphaned
+            ? "事件与时间线整理已中断，可点击重新同步恢复。"
+            : "事件与时间线整理失败，可仅补做本项。"),
         retryable: true,
         contentHash: manualTimeline.contentHash,
         updatedAt: timelineUpdatedAt,
