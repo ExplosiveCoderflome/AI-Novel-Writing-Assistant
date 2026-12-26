@@ -3,6 +3,7 @@
 mod cage;
 mod ipc;
 mod model_adapter;
+mod odco_client;
 mod privacy_relay;
 mod prompt_cache;
 mod seed_loop;
@@ -11,6 +12,7 @@ use ga_core::ledger::FlightRecorder;
 use ga_core::privacy::Sensitivity;
 use ga_core::scope_guard::MutationScope;
 use ipc::{serve_control_loop, ControlState};
+use odco_client::{default_odco_transport, query_kb};
 use privacy_relay::{run_lane_b_relay, OllamaClient, RelayModelMode, RelayRequest};
 use seed_loop::{run_evolve_attempt, EvolveRequest, ProposalSource};
 use serde_json::json;
@@ -31,6 +33,7 @@ fn main() {
         "evolve" => run_evolve(&args[1..]),
         "relay" => run_relay(&args[1..]),
         "ollama-check" => run_ollama_check(),
+        "kb-query" => run_kb_query(&args[1..]),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -223,6 +226,34 @@ fn run_ollama_check() {
             "embedding_dims": embed_dims,
         })
     );
+}
+
+fn run_kb_query(args: &[String]) {
+    let query = flag_value(args, "--query").unwrap_or_else(|| {
+        eprintln!("--query is required");
+        std::process::exit(2);
+    });
+    let kb_id = flag_value(args, "--kb");
+    let ontology_id = flag_value(args, "--ontology");
+    let limit: usize = flag_value(args, "--limit")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(5);
+    let rpc_url = flag_value(args, "--rpc-url");
+    let stdio_repo = flag_value(args, "--stdio-repo").map(PathBuf::from);
+    let transport = default_odco_transport(rpc_url, stdio_repo);
+    match query_kb(
+        &transport,
+        &query,
+        kb_id.as_deref(),
+        ontology_id.as_deref(),
+        limit,
+    ) {
+        Ok(res) => println!("{}", serde_json::to_string_pretty(&res).unwrap_or_default()),
+        Err(err) => {
+            eprintln!("kb-query error: {err}");
+            std::process::exit(1);
+        }
+    }
 }
 
 fn print_usage() {

@@ -23,6 +23,8 @@ fn main() {
         "trace" => cmd_trace(rest),
         "verify-log" => cmd_verify_log(rest),
         "evolve" => cmd_evolve(rest),
+        "kb-query" => cmd_daemon_passthrough("kb-query", rest),
+        "relay" => cmd_daemon_passthrough("relay", rest),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -217,6 +219,28 @@ fn cmd_evolve(args: &[String]) {
     }
     let status = Command::new(&daemon_exe)
         .arg("evolve")
+        .args(args)
+        .status();
+    match status {
+        Ok(s) => std::process::exit(s.code().unwrap_or(1)),
+        Err(e) => {
+            eprintln!("failed to launch {}: {e}", daemon_exe.display());
+            std::process::exit(1);
+        }
+    }
+}
+
+fn cmd_daemon_passthrough(subcmd: &str, args: &[String]) {
+    let mut daemon_exe = env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("ga-daemon.exe")))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from("ga-daemon.exe"));
+    if let Some(explicit) = flag_value(args, "--daemon-bin") {
+        daemon_exe = PathBuf::from(explicit);
+    }
+    let status = Command::new(&daemon_exe)
+        .arg(subcmd)
         .args(args)
         .status();
     match status {
