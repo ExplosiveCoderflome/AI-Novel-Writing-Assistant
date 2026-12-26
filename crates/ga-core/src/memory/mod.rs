@@ -458,7 +458,7 @@ mod tests {
                 metric_name: "dev_score".into(),
                 score: 1.0,
                 latency_ms: 42.0,
-                recorded_at: Utc::now().to_rfc3339(),
+                recorded_at: "2026-12-26T00:00:00Z".into(),
             })
             .unwrap();
         store.record_work_ledger("wl-1", "iss-1", "promote", "patch-1", "ok").unwrap();

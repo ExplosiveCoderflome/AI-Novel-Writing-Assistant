@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,6 +27,7 @@ var (
 	ErrUnauthorizedSender = errors.New("unauthorized sender: routed to tainted Observation only")
 )
 
+// Config configures the Telegram Bot API gateway client and daemon bridge.
 type Config struct {
 	BotToken        string
 	OwnerChatID     int64
@@ -35,11 +37,13 @@ type Config struct {
 	PollTimeoutSecs int
 }
 
+// Update models a single Telegram getUpdates event payload.
 type Update struct {
 	UpdateID int64    `json:"update_id"`
 	Message  *Message `json:"message,omitempty"`
 }
 
+// Message models a Telegram message envelope with optional forward and reply metadata.
 type Message struct {
 	MessageID      int64    `json:"message_id"`
 	Chat           Chat     `json:"chat"`
@@ -48,15 +52,18 @@ type Message struct {
 	ReplyToMessage *Message `json:"reply_to_message,omitempty"`
 }
 
+// Chat identifies the Telegram conversation carrying a message.
 type Chat struct {
 	ID int64 `json:"id"`
 }
 
+// Client manages Constitution-3-guarded communication with the Telegram Bot API.
 type Client struct {
 	cfg        Config
 	httpClient *http.Client
 }
 
+// NewClient constructs a Client with normalized API base URL and default polling timeout.
 func NewClient(cfg Config) *Client {
 	if strings.TrimSpace(cfg.APIBaseURL) == "" {
 		cfg.APIBaseURL = "https://api.telegram.org"
@@ -152,7 +159,9 @@ func (c *Client) HandleUpdate(u Update) (float64, envelope.Envelope, error) {
 			err.Error(),
 			"Check ga-daemon status",
 		)
-		_ = c.SendToOwner(msg.Chat.ID, msg.MessageID, errReply)
+		if sendErr := c.SendToOwner(msg.Chat.ID, msg.MessageID, errReply); sendErr != nil {
+			log.Printf("telegram error reply failed: %v", sendErr)
+		}
 		return ackMs, env, err
 	}
 
@@ -209,7 +218,9 @@ func (c *Client) appendAudit(entry map[string]any) {
 	if err != nil {
 		return
 	}
-	_, _ = f.Write(append(line, '\n'))
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		log.Printf("gateway audit write failed: %v", err)
+	}
 }
 
 // PollLoop runs long-polling against Telegram getUpdates until ctx is cancelled.
@@ -235,13 +246,17 @@ func (c *Client) PollLoop(ctx context.Context) error {
 			OK     bool     `json:"ok"`
 			Result []Update `json:"result"`
 		}
-		_ = json.NewDecoder(resp.Body).Decode(&body)
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			log.Printf("telegram getUpdates decode failed: %v", err)
+		}
 		resp.Body.Close()
 		for _, u := range body.Result {
 			if u.UpdateID >= offset {
 				offset = u.UpdateID + 1
 			}
-			_, _, _ = c.HandleUpdate(u)
+			if _, _, err := c.HandleUpdate(u); err != nil && !errors.Is(err, ErrUnauthorizedSender) {
+				log.Printf("telegram handle update %d failed: %v", u.UpdateID, err)
+			}
 		}
 	}
 }

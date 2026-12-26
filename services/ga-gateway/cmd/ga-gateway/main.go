@@ -65,12 +65,17 @@ func runSelfTest(daemonAddr, dataDir string) error {
 	var sent []map[string]any
 	mockTG := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		mu.Lock()
 		sent = append(sent, body)
 		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"ok":true}`))
+		if _, err := w.Write([]byte(`{"ok":true}`)); err != nil {
+			fmt.Fprintf(os.Stderr, "mockTG write error: %v\n", err)
+		}
 	}))
 	defer mockTG.Close()
 

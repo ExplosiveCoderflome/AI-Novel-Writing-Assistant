@@ -30,6 +30,7 @@ pub struct DiskFact {
 #[derive(Debug, Clone)]
 pub struct StablePromptBuilder {
     frozen_prefix: String,
+    #[allow(dead_code)]
     prefix_sha256: String,
     deltas: Vec<(u64, String)>,
 }
@@ -53,6 +54,7 @@ impl StablePromptBuilder {
         })
     }
 
+    #[allow(dead_code)]
     pub fn prefix_sha256(&self) -> &str {
         &self.prefix_sha256
     }

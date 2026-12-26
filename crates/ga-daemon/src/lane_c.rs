@@ -14,9 +14,11 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 
+#[allow(dead_code)]
 pub const MAX_ANCHOR_TOKENS: usize = 500;
 
 /// Compact state anchor card (`<= 500` est. tokens) injected at each local model turn.
+#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnchorCard {
     pub goal: String,
@@ -24,6 +26,7 @@ pub struct AnchorCard {
     pub active_facts: Vec<String>,
 }
 
+#[allow(dead_code)]
 impl AnchorCard {
     /// Estimate token count conservatively (~4 chars/token for ASCII, ~1.5 chars/token for CJK).
     pub fn estimate_tokens(text: &str) -> usize {
@@ -73,6 +76,7 @@ impl AnchorCard {
 }
 
 /// Sliding-window n-gram loop detector catching degenerate local reasoning loops (Upgrade 3B).
+#[allow(dead_code)]
 pub fn detect_ngram_loop(text: &str, n: usize, max_repeats: usize) -> Option<String> {
     if n == 0 || max_repeats < 2 {
         return None;
@@ -93,6 +97,7 @@ pub fn detect_ngram_loop(text: &str, n: usize, max_repeats: usize) -> Option<Str
     None
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CutoffResult {
     pub text: String,
@@ -101,6 +106,7 @@ pub struct CutoffResult {
 }
 
 /// Apply hard thinking-token ceiling and repeating n-gram cutoff (Upgrade 3B).
+#[allow(dead_code)]
 pub fn apply_thinking_and_loop_cutoff(raw: &str, max_thinking_tokens: usize) -> CutoffResult {
     let mut thinking_capped = false;
     let mut out = raw.to_string();
@@ -132,6 +138,7 @@ pub fn apply_thinking_and_loop_cutoff(raw: &str, max_thinking_tokens: usize) -> 
 }
 
 /// Deterministic JSON repair: strips markdown fences, extracts balanced braces, drops trailing commas.
+#[allow(dead_code)]
 pub fn repair_json_response(raw: &str) -> Result<Value, String> {
     let stripped = raw
         .trim()
@@ -148,6 +155,7 @@ pub fn repair_json_response(raw: &str) -> Result<Value, String> {
     serde_json::from_str::<Value>(&fixed).map_err(|e| format!("JSON repair failed: {e}"))
 }
 
+#[allow(dead_code)]
 fn extract_balanced_json(s: &str) -> Option<&str> {
     let start = s.find(|c| c == '{' || c == '[')?;
     let open = s.as_bytes()[start];
@@ -181,6 +189,7 @@ fn extract_balanced_json(s: &str) -> Option<&str> {
     None
 }
 
+#[allow(dead_code)]
 fn remove_trailing_commas(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = String::with_capacity(s.len());
@@ -229,6 +238,7 @@ pub fn map_reduce_chunks(text: &str, max_chunk_chars: usize) -> Vec<String> {
     chunks
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RtvVerdict {
     pub winner_index: usize,
@@ -238,6 +248,7 @@ pub struct RtvVerdict {
 }
 
 /// Meta AI Recursive Tournament Voting (RTV) for structured summary selection (Upgrade 3D).
+#[allow(dead_code)]
 pub fn rtv_tournament_vote(candidates: &[String]) -> Option<RtvVerdict> {
     if candidates.is_empty() {
         return None;

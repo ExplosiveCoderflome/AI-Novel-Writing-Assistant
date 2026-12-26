@@ -13,6 +13,7 @@ pub const DEFAULT_RESIDENT_POOL: &[&str] = &[
     "ovisocr3:latest",
 ];
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GpuTelemetryMode {
     Normal,

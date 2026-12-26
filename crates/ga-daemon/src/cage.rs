@@ -238,11 +238,13 @@ pub fn read_remote_path_with_timeout(path: PathBuf, timeout: Duration) -> Result
 
 /// Windows post-wake grace window guard (default 15s) preventing false infra timeouts
 /// right after sleep/hibernation resume.
+#[allow(dead_code)]
 pub struct PostWakeGraceGuard {
     grace: Duration,
     last_wake: Option<Instant>,
 }
 
+#[allow(dead_code)]
 impl PostWakeGraceGuard {
     pub fn new(grace: Duration) -> Self {
         Self {

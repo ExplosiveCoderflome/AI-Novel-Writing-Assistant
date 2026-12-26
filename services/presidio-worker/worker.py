@@ -8,6 +8,7 @@ Inherits OntologyAgent 5c8e750 structural exempt keys and technical allowlist.
 from __future__ import annotations
 
 import argparse
+import logging
 import re
 import threading
 import time
@@ -151,9 +152,9 @@ def _warmup() -> None:
         engine = _get_analyzer()
         # Warm spaCy pipeline so steady-state latency stays low.
         engine.analyze(text="warmup check", entities=["PERSON"], language="en")
-    except Exception:
+    except Exception as exc:
         # Leave _INIT_ERROR set so /health and /analyze fail closed with HTTP 503.
-        pass
+        logging.getLogger("presidio_worker").warning("presidio warmup failed (Fail-Closed): %s", exc)
 
 
 @app.get("/health")

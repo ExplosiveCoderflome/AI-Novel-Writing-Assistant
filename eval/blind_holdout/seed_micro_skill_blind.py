@@ -10,7 +10,6 @@ import ast
 import importlib.util
 import json
 from pathlib import Path
-import sys
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 SKILL_PATH = ROOT / "skills" / "log-triage" / "triage.py"
@@ -51,15 +50,16 @@ def main() -> int:
     data = json.loads(CASES_PATH.read_text(encoding="utf-8"))
     cases = data["cases"]
     passed = 0
+    eval_errors = 0
     for case in cases:
         try:
             if fn(case["event"]) == case["expected"]:
                 passed += 1
         except Exception:
-            pass
+            eval_errors += 1
 
     pass_rate = round(passed / len(cases), 6) if cases else 0.0
-    regressed = pass_rate < BASELINE_PASS_RATE
+    regressed = eval_errors > 0 or pass_rate < BASELINE_PASS_RATE
     print(json.dumps({"pass_rate": pass_rate, "regressed": regressed}))
     return 0
 

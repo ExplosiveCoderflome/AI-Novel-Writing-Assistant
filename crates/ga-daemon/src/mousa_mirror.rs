@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Mission 3.2:
 //! - `Mousa` cross-tool scrubbed Markdown session mirror + SQLite FTS5 search (Upgrade 4A)
 //! - 20 TB Google Drive `zstd + AES-256-GCM` cold archive packager (strictly blocking

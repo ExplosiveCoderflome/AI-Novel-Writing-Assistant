@@ -15,19 +15,25 @@ func TestHandleUpdateEnforcesOwnerAndAckLatency(t *testing.T) {
 	var sent []map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("mock telegram decode failed: %v", err)
+		}
 		mu.Lock()
 		sent = append(sent, body)
 		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"ok":true}`))
+		if _, err := w.Write([]byte(`{"ok":true}`)); err != nil {
+			t.Errorf("mock telegram write failed: %v", err)
+		}
 	}))
 	defer srv.Close()
 
 	daemonSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/steer" {
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"accepted":true}`))
+			if _, err := w.Write([]byte(`{"accepted":true}`)); err != nil {
+				t.Errorf("mock daemon write failed: %v", err)
+			}
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)

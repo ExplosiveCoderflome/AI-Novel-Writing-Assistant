@@ -122,26 +122,34 @@ pub fn spawn_in_job(exe: &Path, args: &[&str], job: &JobGuard) -> Result<Child, 
 
 /// Pure rolling crash-window tracker used for unit tests and rollback decisions.
 pub struct CrashWindow {
-    timestamps: Vec<Instant>,
+    timestamps_ms: Vec<u64>,
+    origin: Instant,
     threshold: usize,
-    window: Duration,
+    window_ms: u64,
 }
 
 impl CrashWindow {
     pub fn new(threshold: usize, window: Duration) -> Self {
         Self {
-            timestamps: Vec::new(),
+            timestamps_ms: Vec::new(),
+            origin: Instant::now(),
             threshold,
-            window,
+            window_ms: window.as_millis() as u64,
         }
+    }
+
+    /// Record a crash at monotonic `now_ms` and return `true` when rollback threshold is hit.
+    pub fn record_crash_at_ms(&mut self, now_ms: u64) -> bool {
+        self.timestamps_ms
+            .retain(|t| now_ms.saturating_sub(*t) <= self.window_ms);
+        self.timestamps_ms.push(now_ms);
+        self.timestamps_ms.len() >= self.threshold
     }
 
     /// Record a crash at `now` and return `true` when rollback threshold is hit.
     pub fn record_crash(&mut self, now: Instant) -> bool {
-        self.timestamps
-            .retain(|t| now.saturating_duration_since(*t) <= self.window);
-        self.timestamps.push(now);
-        self.timestamps.len() >= self.threshold
+        let elapsed_ms = now.saturating_duration_since(self.origin).as_millis() as u64;
+        self.record_crash_at_ms(elapsed_ms)
     }
 }
 
@@ -229,9 +237,8 @@ mod tests {
     #[test]
     fn crash_window_triggers_on_third_crash_within_30s() {
         let mut w = CrashWindow::new(3, Duration::from_secs(30));
-        let t0 = Instant::now();
-        assert!(!w.record_crash(t0));
-        assert!(!w.record_crash(t0 + Duration::from_secs(5)));
-        assert!(w.record_crash(t0 + Duration::from_secs(10)));
+        assert!(!w.record_crash_at_ms(0));
+        assert!(!w.record_crash_at_ms(5_000));
+        assert!(w.record_crash_at_ms(10_000));
     }
 }
