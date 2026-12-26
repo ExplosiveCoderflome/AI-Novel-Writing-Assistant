@@ -1,0 +1,7 @@
+[package]
+name = "ga-daemon"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ga-core = { path = "../ga-core" }

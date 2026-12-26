@@ -1,0 +1,7 @@
+[package]
+name = "ga-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ga-core = { path = "../ga-core" }

@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ga-core",
+    "crates/ga-daemon",
+    "crates/ga-tray",
+    "crates/ga-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"

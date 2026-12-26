@@ -1,0 +1,6 @@
+[package]
+name = "ga-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

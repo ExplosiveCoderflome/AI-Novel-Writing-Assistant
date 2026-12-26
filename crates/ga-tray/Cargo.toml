@@ -1,0 +1,6 @@
+[package]
+name = "ga-tray"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
