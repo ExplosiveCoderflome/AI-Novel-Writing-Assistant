@@ -90,6 +90,22 @@ export function BookLearningSection({
   const sessions = sessionsQuery.data ?? [];
   const retrospectives = retrosQuery.data ?? [];
 
+  const isCompletedRecheckSession = (
+    session: BookLearningSessionView | null | undefined,
+  ): session is BookLearningSessionView => Boolean(
+    session
+    && session.novelId === novelId
+    && session.sessionType === "post_revision_recheck"
+    && session.status === "completed",
+  );
+
+  const resolvedActiveRecheck = (() => {
+    if (!isCompletedRecheckSession(activeRecheckSession)) return null;
+    const persisted = sessions.find((s) => s.id === activeRecheckSession.id);
+    if (persisted && !isCompletedRecheckSession(persisted)) return null;
+    return persisted ?? activeRecheckSession;
+  })();
+
   const studyMutation = useMutation({
     mutationFn: async () => {
       const [sourceType, ...rest] = selectedSourceKey.split("::");
@@ -106,8 +122,7 @@ export function BookLearningSection({
       }
       return response.data;
     },
-    onSuccess: async (created) => {
-      setActiveRecheckSession(created);
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: sessionsQueryKey });
     },
     onError: (error) => {
@@ -124,9 +139,7 @@ export function BookLearningSection({
       return response.data;
     },
     onSuccess: async (cancelled) => {
-      if (activeRecheckSession?.id === cancelled.id) {
-        setActiveRecheckSession(null);
-      }
+      setActiveRecheckSession((prev) => (prev?.id === cancelled.id ? null : prev));
       await queryClient.invalidateQueries({ queryKey: sessionsQueryKey });
       toast.success(t("readerStudio.bookLearning.cancelledToast"));
     },
@@ -153,7 +166,7 @@ export function BookLearningSection({
       return response.data;
     },
     onSuccess: async (created) => {
-      setActiveRecheckSession(created);
+      setActiveRecheckSession(isCompletedRecheckSession(created) ? created : null);
       await queryClient.invalidateQueries({ queryKey: sessionsQueryKey });
     },
     onError: (error) => {
@@ -173,11 +186,7 @@ export function BookLearningSection({
           selected: true,
         }]
         : [];
-      const boundRecheck = activeRecheckSession
-        && activeRecheckSession.sessionType === "post_revision_recheck"
-        && activeRecheckSession.status === "completed"
-        ? activeRecheckSession
-        : null;
+      const boundRecheck = resolvedActiveRecheck;
       const response = await createNovelRetrospective(novelId, {
         sessionId: boundRecheck?.id ?? null,
         chapterOrder: boundRecheck && boundRecheck.fromChapterOrder === boundRecheck.toChapterOrder
@@ -310,8 +319,9 @@ export function BookLearningSection({
   );
 
   const latestComparative = sessions.find((s) => s.sessionType === "comparative_study");
-  const latestRecheck = activeRecheckSession
-    ?? sessions.find((s) => s.sessionType === "post_revision_recheck" && s.status !== "cancelled");
+  const latestRecheck = resolvedActiveRecheck
+    ?? sessions.find((s) => isCompletedRecheckSession(s))
+    ?? null;
   const comparativeResult = latestComparative?.result && "dimensions" in latestComparative.result
     ? (latestComparative.result as ComparativeStudyResult)
     : null;

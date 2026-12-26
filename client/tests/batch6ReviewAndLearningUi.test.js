@@ -474,3 +474,345 @@ test("ManuscriptReviewPanel & BookLearningSection interactive flows: plan, check
     qc.clear();
   }
 });
+
+test("BookLearningSection preserves active post-revision recheck across comparative study, cancel, and ignores failed/cancelled rechecks", async (t) => {
+  const { require, document, dom, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { BookLearningSection } from './pages/directorNext/workspace/studio/BookLearningSection';",
+    "export { apiClient } from './api/client';",
+    "export { toast } from './components/ui/toast';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("zh-CN");
+
+  const origAdapter = components.apiClient.defaults.adapter;
+  const origToastSuccess = components.toast.success;
+  components.toast.success = () => "ok";
+
+  const makeRecheckResult = (verdict) => ({
+    originalQuestion: "第三章冲突是否清晰？",
+    modelKey: "default_route::default_model",
+    fromChapterOrder: 3,
+    toChapterOrder: 3,
+    overallVerdict: verdict,
+    improvedItems: [{
+      itemId: "imp-reg-1",
+      title: "冲突节点更早出现",
+      detail: "对话后立即引入阻拦动作",
+      chapterOrder: 3,
+      beforeQuote: "他在门口站了一会儿。",
+      beforeQuoteVerified: true,
+      afterQuote: "铁门被猛地撞上。",
+      afterQuoteVerified: false,
+    }],
+    unresolvedItems: [],
+    indeterminateItems: [],
+    newRisks: ["需要补写人物手部伤势衔接"],
+    suggestedLessons: [{
+      lessonId: "recheck-reg-lesson-1",
+      dimension: "conflict",
+      title: "阻拦动作紧接对话",
+      ruleStatement: "对峙结尾直接接物理阻拦动作，增强张力。",
+      scope: "book",
+      rationale: "避免情绪断档",
+    }],
+  });
+
+  let sessions = [
+    {
+      id: "recheck-failed-initial",
+      novelId: "n1",
+      sessionType: "post_revision_recheck",
+      status: "failed",
+      sourceType: null,
+      sourceRefId: null,
+      sourceTitle: null,
+      fromChapterOrder: 1,
+      toChapterOrder: 1,
+      modelKey: "default_route::default_model",
+      question: "失败的旧复查",
+      result: makeRecheckResult("不应展示的失败复查结论"),
+      cancelledAt: null,
+      createdAt: "2026-12-26T00:02:00Z",
+      updatedAt: "2026-12-26T00:02:00Z",
+    },
+    {
+      id: "recheck-cancelled-initial",
+      novelId: "n1",
+      sessionType: "post_revision_recheck",
+      status: "cancelled",
+      sourceType: null,
+      sourceRefId: null,
+      sourceTitle: null,
+      fromChapterOrder: 2,
+      toChapterOrder: 2,
+      modelKey: "default_route::default_model",
+      question: "已取消的旧复查",
+      result: makeRecheckResult("不应展示的已取消复查结论"),
+      cancelledAt: "2026-12-26T00:01:30Z",
+      createdAt: "2026-12-26T00:01:00Z",
+      updatedAt: "2026-12-26T00:01:30Z",
+    },
+  ];
+  let retrospectives = [];
+  const retroPayloads = [];
+  let recheckCallCount = 0;
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const method = String(config.method ?? "get").toUpperCase();
+    const body = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+
+    if (url.endsWith("/v1/learning/sources")) {
+      return ok([{ sourceType: "novel", sourceRefId: "ref-2", title: "参考书《暗潮》", chapterCount: 5 }]);
+    }
+    if (url.endsWith("/v1/learning/sessions")) {
+      return ok(sessions);
+    }
+    if (url.endsWith("/v1/learning/retrospectives") && method === "GET") {
+      return ok(retrospectives);
+    }
+    if (url.endsWith("/v1/learning/post-revision-recheck")) {
+      recheckCallCount += 1;
+      if (recheckCallCount === 1) {
+        const recheck = {
+          id: "recheck-active",
+          novelId: "n1",
+          sessionType: "post_revision_recheck",
+          status: "completed",
+          sourceType: null,
+          sourceRefId: null,
+          sourceTitle: null,
+          fromChapterOrder: body.fromChapterOrder,
+          toChapterOrder: body.toChapterOrder,
+          modelKey: "default_route::default_model",
+          question: body.originalQuestion,
+          result: makeRecheckResult("第三章冲突节奏明显提升"),
+          cancelledAt: null,
+          createdAt: "2026-12-26T00:03:00Z",
+          updatedAt: "2026-12-26T00:03:00Z",
+        };
+        sessions = [recheck, ...sessions];
+        return ok(recheck);
+      }
+      const failedNext = {
+        id: "recheck-failed-next",
+        novelId: "n1",
+        sessionType: "post_revision_recheck",
+        status: "failed",
+        sourceType: null,
+        sourceRefId: null,
+        sourceTitle: null,
+        fromChapterOrder: body.fromChapterOrder,
+        toChapterOrder: body.toChapterOrder,
+        modelKey: "default_route::default_model",
+        question: body.originalQuestion,
+        result: null,
+        cancelledAt: null,
+        createdAt: "2026-12-26T00:06:00Z",
+        updatedAt: "2026-12-26T00:06:00Z",
+      };
+      sessions = [failedNext, ...sessions];
+      return ok(failedNext);
+    }
+    if (url.endsWith("/v1/learning/comparative-study")) {
+      const comp = {
+        id: "comp-after-recheck",
+        novelId: "n1",
+        sessionType: "comparative_study",
+        status: "completed",
+        sourceType: "novel",
+        sourceRefId: "ref-2",
+        sourceTitle: "参考书《暗潮》",
+        fromChapterOrder: body.fromChapterOrder,
+        toChapterOrder: body.toChapterOrder,
+        modelKey: "default_route::default_model",
+        question: "对比节奏",
+        result: {
+          summary: "暗潮第三章信息压缩更紧",
+          dimensions: [{
+            dimension: "information_density",
+            referenceApproach: "只留一条核心线索",
+            targetApproach: "并置两条暗线",
+            reasonForDifference: "悬疑重心不同",
+            applicableConditions: ["中段提速时使用"],
+            suggestedAdjustment: "将次要暗线后移",
+          }],
+          doNotCopyGuardrails: ["不照搬桥段"],
+          suggestedLessons: [],
+          isolationAudit: {
+            referenceSourceType: "novel",
+            referenceSourceId: "ref-2",
+            referenceReadChapterOrders: [1, 2, 3],
+            targetReadChapterOrders: [1, 2, 3],
+            maxChapterOrderRead: 3,
+            laterChaptersAccessed: false,
+            copiedSpanWarnings: [],
+            referenceEntityOverlapWarnings: [],
+          },
+        },
+        cancelledAt: null,
+        createdAt: "2026-12-26T00:04:00Z",
+        updatedAt: "2026-12-26T00:04:00Z",
+      };
+      sessions = [comp, ...sessions];
+      return ok(comp);
+    }
+    if (url.endsWith("/cancel")) {
+      const match = url.match(/\/sessions\/([^/]+)\/cancel$/);
+      const targetId = match ? decodeURIComponent(match[1]) : "";
+      let updated = null;
+      sessions = sessions.map((s) => {
+        if (s.id !== targetId) return s;
+        updated = { ...s, status: "cancelled", cancelledAt: "2026-12-26T00:05:00Z" };
+        return updated;
+      });
+      if (!updated) {
+        throw new Error(`Session not found for cancel: ${targetId}`);
+      }
+      return ok(updated);
+    }
+    if (url.endsWith("/v1/learning/retrospectives") && method === "POST") {
+      retroPayloads.push(body);
+      const created = {
+        id: `retro-reg-${retroPayloads.length}`,
+        novelId: "n1",
+        sessionId: body.sessionId ?? null,
+        chapterOrder: body.chapterOrder ?? null,
+        keptWhat: body.keptWhat,
+        whyChanged: body.whyChanged,
+        outcome: body.outcome,
+        outcomeSummary: body.outcomeSummary,
+        lessons: (body.lessons ?? []).map((l) => ({ ...l, selected: Boolean(l.selected), promotedRuleId: null })),
+        promotedRuleIds: [],
+        createdAt: "2026-12-26T00:05:30Z",
+        updatedAt: "2026-12-26T00:05:30Z",
+      };
+      retrospectives = [created, ...retrospectives];
+      return ok(created);
+    }
+    throw new Error(`Unexpected call: ${method} ${url}`);
+  };
+
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+    components.toast.success = origToastSuccess;
+  });
+
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: qc },
+      createElement(components.BookLearningSection, { novelId: "n1", maxReadableChapterOrder: 5 }),
+    ));
+  });
+  await flushUi(act);
+
+  // 1. Pre-existing failed and cancelled rechecks must NOT render
+  assert.equal(document.body.textContent?.includes("不应展示的失败复查结论"), false);
+  assert.equal(document.body.textContent?.includes("不应展示的已取消复查结论"), false);
+
+  const setControlValue = (el, val) => {
+    const proto = el.tagName === "TEXTAREA" ? dom.window.HTMLTextAreaElement.prototype : dom.window.HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value").set;
+    setter.call(el, val);
+    el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  };
+  const getLabeledControl = (labelText) => {
+    const label = [...document.querySelectorAll("label")].find((l) => l.textContent?.includes(labelText));
+    assert.ok(label, `missing label: ${labelText}`);
+    return label.querySelector("input, textarea, select");
+  };
+
+  // 2. Run post-revision recheck on chapter 3
+  await act(async () => {
+    setControlValue(getLabeledControl(zhReaderStudio.bookLearning.recheckQuestionLabel), "第三章冲突是否清晰？");
+    setControlValue(getLabeledControl(zhReaderStudio.bookLearning.recheckChapterLabel), "3");
+    setControlValue(getLabeledControl(zhReaderStudio.bookLearning.beforeTextLabel), "他在门口站了一会儿。");
+  });
+  const recheckBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.bookLearning.runRecheckAction));
+  assert.ok(recheckBtn);
+  await act(async () => { recheckBtn.click(); });
+  await flushUi(act);
+
+  const assertRecheckVisible = (label) => {
+    const text = document.body.textContent ?? "";
+    assert.ok(text.includes("第三章冲突节奏明显提升"), `${label}: overallVerdict must render`);
+    assert.ok(text.includes(zhReaderStudio.bookLearning.newRisksHeading), `${label}: newRisksHeading must render`);
+    assert.ok(text.includes("需要补写人物手部伤势衔接"), `${label}: newRisks content must render`);
+    assert.ok(text.includes("他在门口站了一会儿。"), `${label}: beforeQuote must render`);
+    assert.ok(text.includes("铁门被猛地撞上。"), `${label}: afterQuote must render`);
+    assert.ok(text.includes(zhReaderStudio.bookLearning.quoteVerifiedTag), `${label}: quoteVerifiedTag must render`);
+    assert.ok(text.includes(zhReaderStudio.bookLearning.quoteUnverifiedTag), `${label}: quoteUnverifiedTag must render`);
+    assert.ok(text.includes("阻拦动作紧接对话"), `${label}: recheck suggestedLessons must render`);
+  };
+  assertRecheckVisible("after recheck");
+
+  // 3. Run comparative study afterwards (prepended as sessions[0]) -> recheck display must remain intact
+  const select = document.querySelector("select");
+  assert.ok(select);
+  await act(async () => {
+    select.value = "novel::ref-2";
+    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  const runStudyBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.bookLearning.runComparativeAction));
+  assert.ok(runStudyBtn);
+  await act(async () => { runStudyBtn.click(); });
+  await flushUi(act);
+
+  assert.ok(document.body.textContent?.includes("暗潮第三章信息压缩更紧"), "comparative summary must render");
+  assertRecheckVisible("after comparative study");
+
+  // 4. Cancel the comparative study -> cancelled badge renders, recheck display remains intact
+  const cancelBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.bookLearning.cancelSessionAction));
+  assert.ok(cancelBtn);
+  await act(async () => { cancelBtn.click(); });
+  await flushUi(act);
+
+  assert.ok(document.body.textContent?.includes(zhReaderStudio.bookLearning.sessionCancelledBadge));
+  assertRecheckVisible("after cancelling comparative study");
+
+  // 5. Mutate recheckChapterOrder to 7 and save retrospective -> must still bind recheck-active & chapter 3
+  const saveRetroBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.bookLearning.saveRetroAction));
+  assert.ok(saveRetroBtn);
+  await act(async () => {
+    setControlValue(getLabeledControl(zhReaderStudio.bookLearning.recheckChapterLabel), "7");
+    setControlValue(getLabeledControl(zhReaderStudio.bookLearning.keptWhatLabel), "保留撞门声");
+    setControlValue(getLabeledControl(zhReaderStudio.bookLearning.whyChangedLabel), "拉紧第三章冲突");
+    setControlValue(getLabeledControl(zhReaderStudio.bookLearning.outcomeSummaryLabel), "对比后复盘仍绑定修后复查");
+  });
+  await act(async () => { saveRetroBtn.click(); });
+  await flushUi(act);
+
+  assert.equal(retroPayloads.length, 1);
+  assert.equal(retroPayloads[0].sessionId, "recheck-active");
+  assert.equal(retroPayloads[0].chapterOrder, 3);
+
+  // 6. Subsequent failed recheck clears activeRecheckSession -> next retro save sends null sessionId/chapterOrder,
+  //    while latestRecheck still falls back only to completed post_revision_recheck (recheck-active)
+  await act(async () => { recheckBtn.click(); });
+  await flushUi(act);
+  assertRecheckVisible("after failed recheck fallback");
+  assert.equal(document.body.textContent?.includes("不应展示的失败复查结论"), false);
+
+  await act(async () => {
+    setControlValue(getLabeledControl(zhReaderStudio.bookLearning.keptWhatLabel), "保留门锁细节");
+    setControlValue(getLabeledControl(zhReaderStudio.bookLearning.whyChangedLabel), "失败复查后手动记录");
+    setControlValue(getLabeledControl(zhReaderStudio.bookLearning.outcomeSummaryLabel), "失败复查不绑定会话");
+  });
+  await act(async () => { saveRetroBtn.click(); });
+  await flushUi(act);
+
+  assert.equal(retroPayloads.length, 2);
+  assert.equal(retroPayloads[1].sessionId, null);
+  assert.equal(retroPayloads[1].chapterOrder, null);
+
+  await act(async () => root.unmount());
+  qc.clear();
+});
