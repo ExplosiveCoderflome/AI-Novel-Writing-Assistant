@@ -4,8 +4,8 @@ import { outlineReviewThread, type LocalTarget } from "./outlineReviewThread";
 import { createOutlineId } from "../outlineNodes";
 import { scopedBrowserKey } from "@/lib/demoSession";
 
-type TrackedTurn = { turnId: string; target?: LocalTarget };
-type Request = { requestText: string; baseVersion: number; target?: LocalTarget; priorId?: string; action?: "generate_initial" };
+type TrackedTurn = { turnId: string; target?: LocalTarget; sessionId?: string };
+type Request = { requestText: string; baseVersion: number; target?: LocalTarget; priorId?: string; action?: "generate_initial"; sessionId?: string };
 
 export function useOutlineReviewTurn(projectId: string, onFinish: (proposalId: string | undefined, target?: LocalTarget) => void) {
   const cache = useQueryClient();
@@ -19,14 +19,15 @@ export function useOutlineReviewTurn(projectId: string, onFinish: (proposalId: s
   const [failure, setFailure] = useState("");
   const retry = useRef<{ signature: string; requestId: string } | null>(null);
   const lastHandled = useRef("");
-  function track(turnId: string, target?: LocalTarget) {
-    const next = { turnId, target };
+  function track(turnId: string, target?: LocalTarget, sessionId?: string) {
+    const normalizedSession = !target && sessionId && sessionId !== "default" ? sessionId : undefined;
+    const next: TrackedTurn = { turnId, target, ...(normalizedSession ? { sessionId: normalizedSession } : {}) };
     setFailure("");
     setTracked(next);
     try { sessionStorage.setItem(key, JSON.stringify(next)); } catch { /* In-memory tracking is sufficient for this visit. */ }
   }
   const target = tracked?.target;
-  const thread = outlineReviewThread(projectId, target);
+  const thread = outlineReviewThread(projectId, target, tracked?.sessionId);
   const history = useQuery({
     queryKey: thread.queryKey, enabled: !!tracked, queryFn: thread.load,
     refetchInterval: tracked ? 1500 : false,
@@ -46,15 +47,15 @@ export function useOutlineReviewTurn(projectId: string, onFinish: (proposalId: s
     mutationFn: async (input: Request) => {
       const signature = JSON.stringify(input);
       if (retry.current?.signature !== signature) retry.current = { signature, requestId: createOutlineId() };
-      const { target, priorId, ...rest } = input;
-      const turnId = await outlineReviewThread(projectId, target).send(retry.current.requestId, rest, priorId);
-      return { turnId, target };
+      const { target, priorId, sessionId, ...rest } = input;
+      const turnId = await outlineReviewThread(projectId, target, sessionId).send(retry.current.requestId, rest, priorId);
+      return { turnId, target, sessionId };
     },
     onError: () => cache.invalidateQueries({ queryKey: ["outline", projectId] }),
     onSuccess: result => {
       retry.current = null;
-      track(result.turnId, result.target);
-      void cache.invalidateQueries({ queryKey: outlineReviewThread(projectId, result.target).queryKey });
+      track(result.turnId, result.target, result.sessionId);
+      void cache.invalidateQueries({ queryKey: outlineReviewThread(projectId, result.target, result.sessionId).queryKey });
     },
   });
   return { track, target, send: send.mutate, busy: send.isPending || !!tracked, error: send.error?.message || failure || (tracked && history.error?.message), clearError: () => { setFailure(""); send.reset(); } };

@@ -58,13 +58,17 @@ export function OutlineReviewReading({ projectId, proposalId, version, document,
     onSettled: async () => {
       await Promise.all(["outline", "outline-review", "outline-pending", "outline-revisions", "outlines"].map(key =>
         cache.invalidateQueries({ queryKey: key === "outlines" ? [key] : [key, projectId] })));
-      await cache.invalidateQueries({queryKey:localHistoryKey});
+      await cache.invalidateQueries({ queryKey: localHistoryKey });
+      await cache.invalidateQueries({ queryKey: ["agent-conversation", "outline-workbench", projectId] });
+      await cache.invalidateQueries({ queryKey: ["assistant-sessions", "outline_workbench", projectId] });
     },
   });
   const reject = useMutation({ mutationKey: ["outline-discussion-decision", projectId],
     mutationFn: () => apiClient.post(`/outlines/${projectId}/proposals/${proposalId}/reject`, {}, { errorPresentation: "inline" }),
     onSuccess: () => { onReturn(ownerId); void cache.invalidateQueries({queryKey:["outline-pending",projectId]}); void cache.invalidateQueries({queryKey:["outline-review",projectId]});
-      void cache.invalidateQueries({queryKey:localHistoryKey}); },
+      void cache.invalidateQueries({ queryKey: localHistoryKey });
+      void cache.invalidateQueries({ queryKey: ["agent-conversation", "outline-workbench", projectId] });
+      void cache.invalidateQueries({ queryKey: ["assistant-sessions", "outline_workbench", projectId] }); },
   });
   const back = <button type="button" className="outline-reading-link" onClick={() => onReturn(ownerId)}><ArrowLeft size={14} />{uiI18n.t("currentBackToTheCurrentDraft", {ns: "outlines"})}</button>;
   if (review.isLoading) return <p role="status" className="outline-reading">{uiI18n.t("currentLoadingSuggestions", {ns: "outlines"})}</p>;

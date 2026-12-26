@@ -24,6 +24,7 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
   "agent.runtime.fallback_answer":["运行时兜底回复","General assistant response"],
   "agent.runtime.setup_guidance":["创作设置引导","Writing setup guidance"],
   "agent.runtime.setup_ideation":["创意启发引导","Idea development guidance"],
+  "agent.conversation.compress_summary":["压缩历史对话摘要","Compress conversation summary"],
   "drama.source.original_bundle":["原创短剧素材","Original short drama material"],
   "drama.source.text_bundle":["改编短剧素材","Short drama adaptation material"],
   "drama.track.recommendation":["短剧赛道推荐","Short drama category recommendations"],
@@ -112,6 +113,7 @@ export const descriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.director.adaptive_window_strategy":["评估接下来章节窗口的节点风险与预算需求，为关键章与日常过渡章分配差异化的执行策略建议。","Assesses upcoming chapter risks and proposes differentiated execution and review budgets within authorized caps."],
   "novel.branching.explore_routes":["在隔离草案中围绕指定分叉点推演多条不同剧情路线，列出代价、前期铺垫前提与可选试写片段。","Explores multiple isolated story branch routes from a chosen chapter fork with costs, earlier setup requirements, and optional trial scenes."],
   "novel.agency.character_turn":["仅基于单一角色已知事实、误解与可用资源推演其自主行动草案，严格隔离其他角色隐秘。","Simulates a single character's autonomous action draft strictly from their own known facts, misconceptions, and resources."],
+  "agent.conversation.compress_summary":["将较早的助手对话轮次压缩为结构化摘要、已敲定结论与待确认问题，减少长对话上下文占用。","Compresses earlier assistant conversation turns into a structured summary, key decisions, and open questions."],
 };
 
 export const shortFallbacks = {

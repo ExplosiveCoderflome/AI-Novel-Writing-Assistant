@@ -129,21 +129,53 @@ function buildKnownCloudCatalog(
     };
   }
   if (provider === "kimi") {
+    const supportsVision = /vision|kimi-latest|kimi-k2\.5|kimi-2\.5|kimi2\.5/.test(normalizedModel);
     return {
       contextWindow: normalizedModel.includes("8k") ? 8_192 : normalizedModel.includes("32k") ? 32_768 : 128_000,
       maxOutputTokens: 16_384,
       promptCache: "unknown",
       toolCalling: "supported",
-      modalities: ["text"],
+      modalities: supportsVision ? ["text", "image"] : ["text"],
     };
   }
-  if (provider === "qwen" || provider === "glm" || provider === "grok" || provider === "minimax") {
+  if (provider === "qwen") {
+    const supportsVision = /(?:^|[-_])vl(?:$|[-_0-9])|omni|qvq|vision/.test(normalizedModel);
     return {
       contextWindow: 128_000,
       maxOutputTokens: 16_384,
       promptCache: "unknown",
       toolCalling: "supported",
-      modalities: ["text"],
+      modalities: supportsVision ? ["text", "image"] : ["text"],
+    };
+  }
+  if (provider === "glm") {
+    const supportsVision = /4v|4\.5v|4\.6v|vision/.test(normalizedModel);
+    return {
+      contextWindow: 128_000,
+      maxOutputTokens: 16_384,
+      promptCache: "unknown",
+      toolCalling: "supported",
+      modalities: supportsVision ? ["text", "image"] : ["text"],
+    };
+  }
+  if (provider === "grok") {
+    const supportsVision = /vision|grok-3|grok-4/.test(normalizedModel);
+    return {
+      contextWindow: 128_000,
+      maxOutputTokens: 16_384,
+      promptCache: "unknown",
+      toolCalling: "supported",
+      modalities: supportsVision ? ["text", "image"] : ["text"],
+    };
+  }
+  if (provider === "minimax") {
+    const supportsVision = /vision|(?:^|[-_])vl(?:$|[-_0-9])/.test(normalizedModel);
+    return {
+      contextWindow: 128_000,
+      maxOutputTokens: 16_384,
+      promptCache: "unknown",
+      toolCalling: "supported",
+      modalities: supportsVision ? ["text", "image"] : ["text"],
     };
   }
   return null;
@@ -543,6 +575,16 @@ export function filterCompatibleFallbackCandidates<
   }
 
   return { compatible, skipped };
+}
+
+export function classifyVisionSupport(capabilities: ModelCapabilities): CapabilitySupportState {
+  if (capabilities.modalities.includes("image")) {
+    return "supported";
+  }
+  if (capabilities.capabilitySource === "unknown") {
+    return "unknown";
+  }
+  return "unsupported";
 }
 
 export const routeFallbackHealthRegistry = new RouteFallbackHealthRegistry();

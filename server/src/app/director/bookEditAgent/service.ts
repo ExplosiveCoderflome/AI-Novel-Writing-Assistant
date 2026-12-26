@@ -16,6 +16,19 @@ import { prisma } from "../../../db/prisma";
 import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
 import { AppError } from "../../../middleware/errorHandler";
 import { AgentConversationStore, agentReplyLive, recentAgentDiscussion } from "../../../modules/agentConversation";
+import {
+  AssistantSessionStore,
+  buildAssistantScopeKey,
+  formatVisionRejectionError,
+  normalizeAssistantContextConfig,
+  normalizeSessionId,
+  parseAssistantScopeKey,
+  prepareConversationHistoryWindow,
+  resolveAssistantVisionCapability,
+  resolveTurnImageDelivery,
+  toTurnAttachmentSummaries,
+  validateTurnAttachments,
+} from "../../../modules/assistantSessions";
 import { artifactContentHash, PrismaRunRepository } from "../../../modules/director";
 import { assertNovelDirectorVersion } from "../../../modules/novel/director-routing";
 import { runStructuredPrompt, streamStructuredPrompt } from "../../../prompting/core/promptRunner";
@@ -34,8 +47,8 @@ import {
   toggleBookSteeringDirective,
 } from "./steeringDirectives";
 
-export function bookEditScopeKey(novelId: string): string {
-  return JSON.stringify(["director-book-edit", novelId]);
+export function bookEditScopeKey(novelId: string, sessionId?: string | null): string {
+  return buildAssistantScopeKey("book_edit", novelId, sessionId);
 }
 
 function parsePlan(raw: string | null | undefined): BookEditPlan | null {
@@ -55,9 +68,11 @@ export class BookEditAgentService {
     this.store = new AgentConversationStore(db);
   }
 
-  async getState(novelId: string): Promise<BookEditAgentState> {
+  async getState(novelId: string, sessionId?: string | null): Promise<BookEditAgentState> {
     await assertNovelDirectorVersion(novelId, "v2", undefined, this.db);
-    const scopeKey = bookEditScopeKey(novelId);
+    const normalizedSessionId = normalizeSessionId(sessionId);
+    const scopeKey = bookEditScopeKey(novelId, normalizedSessionId);
+    const sessionStore = new AssistantSessionStore(this.db);
     const boundary = await readCharacterEditBoundary(this.db, novelId, false);
     let queuedBatches = await readQueuedBookEditBatches(novelId, this.db);
 
@@ -67,10 +82,12 @@ export class BookEditAgentService {
       queuedBatches = drained.batches;
     }
 
-    const [directives, rows] = await Promise.all([
+    const [directives, rows, meta] = await Promise.all([
       readBookSteeringDirectives(novelId, this.db),
       this.store.history(scopeKey),
+      sessionStore.readSessionMeta(scopeKey),
     ]);
+    const attachmentMap = await sessionStore.readTurnAttachmentsMap(rows.map(row => row.id));
 
     const turns: BookEditTurn[] = rows.map(row => ({
       id: row.id,
@@ -79,10 +96,15 @@ export class BookEditAgentService {
       status: z.enum(["running", "completed", "failed", "interrupted"]).parse(row.status),
       createdAt: row.createdAt.toISOString(),
       plan: parsePlan(row.resultPayloadJson),
+      ...(attachmentMap.has(row.id) ? { attachments: attachmentMap.get(row.id) } : {}),
     }));
 
     return {
       novelId,
+      sessionId: normalizedSessionId,
+      customTitle: meta?.title ?? null,
+      contextConfig: normalizeAssistantContextConfig("book_edit", meta?.contextConfig),
+      compressedSummary: meta?.compressedSummary ?? null,
       editBlockedReason: boundary.reason,
       runStatus: boundary.run?.status ?? null,
       directives,
@@ -93,7 +115,9 @@ export class BookEditAgentService {
 
   async sendMessage(novelId: string, input: SendBookEditMessageInput): Promise<{ turnId: string }> {
     await assertNovelDirectorVersion(novelId, "v2", undefined, this.db);
-    const scopeKey = bookEditScopeKey(novelId);
+    const normalizedSessionId = normalizeSessionId(input.sessionId);
+    const scopeKey = bookEditScopeKey(novelId, normalizedSessionId);
+    const sessionStore = new AssistantSessionStore(this.db);
     const snapshot = await loadBookEditSnapshot(novelId, this.db);
     const contextVersion = artifactContentHash([
       snapshot.title,
@@ -104,6 +128,7 @@ export class BookEditAgentService {
       snapshot.volumes.length,
       snapshot.chapterPlans.length,
       snapshot.writtenChapters.length,
+      input.attachments?.map(att => att.id) ?? [],
     ]);
 
     const runRepo = new PrismaRunRepository(this.db);
@@ -116,11 +141,35 @@ export class BookEditAgentService {
 
     const provider = (input.provider ?? activeContract?.modelConfig?.route) as LLMProvider | undefined;
     const model = input.model ?? activeContract?.modelConfig?.model;
+
+    const { documents, images } = validateTurnAttachments(input.attachments);
+    const imageDelivery = images.length > 0
+      ? resolveTurnImageDelivery({
+        images,
+        vision: await resolveAssistantVisionCapability({
+          assistantKind: "book_edit",
+          novelId,
+          provider,
+          model,
+          db: this.db,
+        }),
+        imageFallbackMode: input.imageFallbackMode,
+      })
+      : { promptImages: [], degradedNote: null, visionDegraded: false };
+
+    const existingMeta = await sessionStore.readSessionMeta(scopeKey);
+    const contextConfig = input.contextConfig
+      ? (await sessionStore.patchSessionMeta("book_edit", scopeKey, { contextConfig: input.contextConfig })).contextConfig!
+      : normalizeAssistantContextConfig("book_edit", existingMeta?.contextConfig);
+    const includedSections = new Set(contextConfig.includedSections ?? [
+      "book_contract", "world", "directives", "characters", "volumes", "chapter_plans", "ledgers", "on_demand_research",
+    ]);
+
     const progressLabel = writingLanguage === "en"
       ? "Reading book settings, outlines, and drafting your change plan…"
       : "正在通读全书设定与大纲，整理可确认的修改方案…";
 
-    return this.store.startReply(
+    const reply = await this.store.startReply(
       {
         scopeKey,
         requestId: input.requestId,
@@ -129,11 +178,29 @@ export class BookEditAgentService {
       },
       async () => {
         const historyRows = await this.store.history(scopeKey);
-        const history = recentAgentDiscussion(historyRows).map(item => ({
+        const windowed = await prepareConversationHistoryWindow({
+          db: this.db,
+          assistantKind: "book_edit",
+          scopeKey,
+          rows: historyRows,
+          contextConfig,
+          existingSummary: existingMeta?.compressedSummary ?? null,
+          provider,
+          model,
+          writingLanguage: writingLanguage ?? "zh-CN",
+          novelId,
+        });
+        const history = recentAgentDiscussion(windowed.recentRows).map(item => ({
           requestText: item.author,
           replyText: item.assistant ?? null,
         }));
-        const snapshotText = renderBookEditSnapshotText(snapshot);
+        const snapshotText = renderBookEditSnapshotText(snapshot, {
+          includedSections: contextConfig.includedSections,
+          chapterRange: contextConfig.chapterRange,
+        });
+        const effectiveRequestText = imageDelivery.degradedNote
+          ? `${input.requestText}\n\n[Note: ${imageDelivery.degradedNote}]`
+          : input.requestText;
         const researchStageLabel = writingLanguage === "en"
           ? "Checking whether chapter prose, foreshadowing, or relations need inspection…"
           : "正在判断是否需要查阅正文、伏笔台账或人物关系…";
@@ -141,48 +208,52 @@ export class BookEditAgentService {
         let researchContext = "";
         let inspectedSources: Awaited<ReturnType<typeof executeBookEditResearchTools>>["sources"] = [];
 
-        try {
-          const researchPlan = await agentReplyLive.during(input.requestId, researchStageLabel, false, itemKey =>
-            runWithLlmUsageTracking({ directorNextRunId: activeRunId ?? undefined, novelId, stage: "book_edit_research" }, async () => {
-              const res = await runStructuredPrompt({
-                asset: bookEditResearchPrompt,
-                promptInput: {
-                  snapshotText,
-                  history,
-                  focusContext: input.focusContext,
-                  requestText: input.requestText,
-                },
-                options: {
-                  novelId,
-                  writingLanguage,
-                  provider,
-                  model,
-                  reasoningEnabled: false,
-                  temperature: 0.1,
-                  maxTokens: 600,
-                  stage: "book_edit_research",
-                  itemKey,
-                  scope: "book_edit_research",
-                  entrypoint: "director_next",
-                },
-              });
-              return res.output;
-            }),
-          );
-
-          if (researchPlan.needsResearch && researchPlan.toolCalls.length > 0) {
-            const executed = await executeBookEditResearchTools(
-              novelId,
-              researchPlan.toolCalls,
-              writingLanguage,
-              { db: this.db },
+        if (includedSections.has("on_demand_research")) {
+          try {
+            const researchPlan = await agentReplyLive.during(input.requestId, researchStageLabel, false, itemKey =>
+              runWithLlmUsageTracking({ directorNextRunId: activeRunId ?? undefined, novelId, stage: "book_edit_research" }, async () => {
+                const res = await runStructuredPrompt({
+                  asset: bookEditResearchPrompt,
+                  promptInput: {
+                    snapshotText,
+                    conversationSummary: windowed.summaryText || undefined,
+                    documentAttachments: documents.length > 0 ? documents : undefined,
+                    history,
+                    focusContext: input.focusContext,
+                    requestText: effectiveRequestText,
+                  },
+                  options: {
+                    novelId,
+                    writingLanguage,
+                    provider,
+                    model,
+                    reasoningEnabled: false,
+                    temperature: 0.1,
+                    maxTokens: 600,
+                    stage: "book_edit_research",
+                    itemKey,
+                    scope: "book_edit_research",
+                    entrypoint: "director_next",
+                  },
+                });
+                return res.output;
+              }),
             );
-            researchContext = executed.contextText;
-            inspectedSources = executed.sources;
+
+            if (researchPlan.needsResearch && researchPlan.toolCalls.length > 0) {
+              const executed = await executeBookEditResearchTools(
+                novelId,
+                researchPlan.toolCalls,
+                writingLanguage,
+                { db: this.db },
+              );
+              researchContext = executed.contextText;
+              inspectedSources = executed.sources;
+            }
+          } catch (error) {
+            // Never block the primary edit assistant if optional on-demand research fails.
+            console.warn("[book-edit-agent] optional research phase skipped:", error);
           }
-        } catch (error) {
-          // Never block the primary edit assistant if optional on-demand research fails.
-          console.warn("[book-edit-agent] optional research phase skipped:", error);
         }
 
         const effectiveProgressLabel = inspectedSources.length > 0
@@ -198,9 +269,12 @@ export class BookEditAgentService {
               promptInput: {
                 snapshotText,
                 researchContext: researchContext || undefined,
+                conversationSummary: windowed.summaryText || undefined,
+                documentAttachments: documents.length > 0 ? documents : undefined,
+                imageAttachments: imageDelivery.promptImages.length > 0 ? imageDelivery.promptImages : undefined,
                 history,
                 focusContext: input.focusContext,
-                requestText: input.requestText,
+                requestText: effectiveRequestText,
               },
               options: {
                 novelId,
@@ -247,33 +321,66 @@ export class BookEditAgentService {
           );
         });
       },
-      error => (error instanceof AppError ? error.message : "本轮改书分析未完成，可以用这条要求重试。"),
+      error => {
+        const visionError = formatVisionRejectionError(error, writingLanguage ?? "zh-CN");
+        if (visionError) return visionError;
+        return error instanceof AppError ? error.message : "本轮改书分析未完成，可以用这条要求重试。";
+      },
     );
+
+    if (input.attachments?.length) {
+      await sessionStore.saveTurnAttachments(
+        reply.turnId,
+        toTurnAttachmentSummaries(input.attachments, imageDelivery.visionDegraded),
+      );
+    }
+    return reply;
   }
 
-  async turnStatus(novelId: string, turnId: string): Promise<"running" | "completed" | "failed" | "interrupted"> {
+  private async resolveTurnScope(novelId: string, turnId: string, sessionId?: string | null): Promise<string> {
+    if (sessionId) {
+      return bookEditScopeKey(novelId, sessionId);
+    }
+    const turn = await this.db.agentConversationTurn.findUnique({
+      where: { id: turnId },
+      select: { scopeKey: true },
+    });
+    if (turn) {
+      const prefix = `["director-book-edit",${JSON.stringify(novelId)}`;
+      if (turn.scopeKey === `${prefix}]` || turn.scopeKey.startsWith(`${prefix},`)) {
+        return turn.scopeKey;
+      }
+    }
+    return bookEditScopeKey(novelId);
+  }
+
+  async turnStatus(novelId: string, turnId: string, sessionId?: string | null): Promise<"running" | "completed" | "failed" | "interrupted"> {
     await assertNovelDirectorVersion(novelId, "v2", undefined, this.db);
+    const scopeKey = await this.resolveTurnScope(novelId, turnId, sessionId);
     const turn = await this.db.agentConversationTurn.findFirst({
-      where: { scopeKey: bookEditScopeKey(novelId), id: turnId },
+      where: { scopeKey, id: turnId },
       select: { status: true },
     });
     if (!turn) throw new AppError("找不到这条对话记录。", 404, { uiMessage: { key: "serviceErrors:conversationNotFound" } });
     return z.enum(["running", "completed", "failed", "interrupted"]).parse(turn.status);
   }
 
-  async interruptTurn(novelId: string, turnId: string): Promise<void> {
+  async interruptTurn(novelId: string, turnId: string, sessionId?: string | null): Promise<void> {
     await assertNovelDirectorVersion(novelId, "v2", undefined, this.db);
-    await this.store.stop(bookEditScopeKey(novelId), turnId, "interrupted", "本轮改书分析已停止。");
+    const scopeKey = await this.resolveTurnScope(novelId, turnId, sessionId);
+    await this.store.stop(scopeKey, turnId, "interrupted", "本轮改书分析已停止。");
     agentReplyLive.end(turnId);
   }
 
   async applyPlan(novelId: string, input: ApplyBookEditPlanInput): Promise<ApplyBookEditPlanResult> {
     await assertNovelDirectorVersion(novelId, "v2", undefined, this.db);
-    const scopeKey = bookEditScopeKey(novelId);
+    const scopeKey = await this.resolveTurnScope(novelId, input.turnId, input.sessionId);
+    const resolvedSessionId = input.sessionId ?? parseAssistantScopeKey(scopeKey)?.sessionId;
     return executeBookEditOperations({
       novelId,
       turnId: input.turnId,
       scopeKey,
+      sessionId: resolvedSessionId,
       operationIds: input.operationIds,
       mode: input.mode,
       allowMissingDependencies: input.allowMissingDependencies,

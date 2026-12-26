@@ -130,6 +130,7 @@ export async function enqueueBookEditBatch(
   novelId: string,
   input: {
     turnId: string;
+    sessionId?: string;
     summary: string;
     operations: BookEditOperation[];
     allowMissingDependencies?: boolean;
@@ -153,6 +154,7 @@ export async function enqueueBookEditBatch(
     const batch: QueuedBookEditBatch = {
       id: `qedit_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
       turnId: input.turnId,
+      ...(input.sessionId && input.sessionId !== "default" ? { sessionId: input.sessionId } : {}),
       summary: input.summary.trim().slice(0, 600) || "待生效的结构修改",
       operations: input.operations,
       status: "queued",

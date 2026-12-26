@@ -25,7 +25,7 @@ export function IdeaStarter({ projectId, value, onChange, busy, onGenerate, onDi
   useUiTranslation("outlines");
   const thread = outlineReviewThread(projectId);
   const history = useQuery({ queryKey: thread.queryKey, queryFn: thread.load });
-  const sending = useIsMutating({ mutationKey: thread.queryKey, exact: true }) > 0;
+  const sending = useIsMutating({ mutationKey: thread.queryKey }) > 0;
   const manual = <button type="button" className="outline-blank-edit" onClick={onEdit}>{uiI18n.t("currentWriteTheOutlineYourself", {ns: "outlines"})}</button>;
   if (!history.data) return <div className="outline-reading">
     {history.isError ? <p role="alert">{uiI18n.t("currentTheStoryDiscussionCouldNotBeLoaded", {ns: "outlines"})}<Button variant="ghost" onClick={() => void history.refetch()}>{uiI18n.t("retry", {ns: "outlines"})}</Button></p>

@@ -257,7 +257,7 @@ function OutlineWorkspace({ id }: { id: string }) {
 
   const localExpanded = !!localTarget && localEditorId === localTarget.id;
   const conversation = <OutlineConversation projectId={id} version={version} document={query.data!.document!} starting={fromIdea}
-    dirty={blockRevision || turn.busy} value={request} onChange={setRequest} onSent={turnId => { rememberDiscussion("story"); turn.track(turnId); }}
+    dirty={blockRevision || turn.busy} value={request} onChange={setRequest} onSent={(turnId, sessionId) => { rememberDiscussion("story"); turn.track(turnId, undefined, sessionId); }}
     onOpenResult={prop => openReview(prop)} />;
   const reviewLabel = localExpanded ? uiI18n.t("currentCollapseChanges", {ns: "outlines"}) : localTarget?.kind === "character" ? uiI18n.t("currentModifyCharacter", {ns:"outlines",title:getOutlineNodeTitle(selected)})
     : localTarget?.kind === "volume" ? uiI18n.t("currentAdjustThisVolume", {ns: "outlines"}) : uiI18n.t("currentAdjustThisChapter", {ns: "outlines"});

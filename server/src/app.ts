@@ -61,6 +61,7 @@ import titleLibraryRouter from "./routes/titleLibrary";
 import worldRouter from "./modules/setup/world/http";
 import writingFormulaRouter from "./routes/writingFormula";
 import outlineRouter from "./modules/planning/outline/http";
+import { assistantSessionsRouter, startAssistantSessionRetention } from "./modules/assistantSessions";
 import { novelEventBus } from "./events/publisher";
 import { registerNovelEventHandlers } from "./events/handlers/registerNovelEventHandlers";
 import { bookAnalysisService } from "./services/bookAnalysis/BookAnalysisService";
@@ -269,6 +270,7 @@ export function createApp() {
     const { volumeTensionCurveRouter } = require("./app/director/volumeTensionCurve") as typeof import("./app/director/volumeTensionCurve");
     app.use("/api/director-next", volumeTensionCurveRouter());
   }
+  app.use("/api/assistant-sessions", assistantSessionsRouter());
 
   mountWebClient(app);
 
@@ -372,6 +374,7 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
   const demo = isDemoSandbox();
   if (!demo) void feishuChannel.start().catch(() => console.warn("[feishu] channel settings could not be loaded."));
   const stopPayloadRetention = startInvocationPayloadRetention();
+  const stopAssistantRetention = demo ? undefined : startAssistantSessionRetention();
   const stopManuscriptWorker = demo ? undefined : startManuscriptWorker();
   if (!demo) void marketRadarService.recoverInterruptedRuns().catch((error) => {
     console.warn("[market-radar] failed to mark interrupted scans.", error);
@@ -452,6 +455,7 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
     stop: async () => {
       feishuChannel.stop();
       stopPayloadRetention();
+      stopAssistantRetention?.();
       stopManuscriptWorker?.();
       directorWorker.stop();
       directorNextWorker?.stop();

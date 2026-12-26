@@ -1,8 +1,15 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import type { OutlineDocument } from "@ai-novel/shared/types/outline";
 import type { OutlineConversationResult, OutlineConversationTurn } from "@ai-novel/shared/types/agentConversation/outline";
+import { getAssistantVisionCapability, listAssistantSessions } from "@/api/assistantSessions";
 import { apiClient } from "@/api/client";
 import { AgentConversation, type AgentConversationAdapter } from "@/components/agentConversation/AgentConversation";
+import { AssistantAttachmentBar } from "@/components/agentConversation/AssistantAttachmentBar";
+import { AssistantContextPanel } from "@/components/agentConversation/AssistantContextPanel";
+import { AssistantSessionBar } from "@/components/agentConversation/AssistantSessionBar";
+import { useAssistantAttachments } from "@/components/agentConversation/useAssistantAttachments";
 
 const inline = { errorPresentation: "inline" } as const;
 const labels: Record<string, string> = { get pending() { return uiI18n.t("currentAwaitingConfirmation", {ns: "outlines"}); }, get superseded() { return uiI18n.t("currentFollowUpProposalAvailable", {ns: "outlines"}); }, get applied() { return uiI18n.t("currentAccepted", {ns: "outlines"}); }, get partially_applied() { return uiI18n.t("currentPartiallyAccepted", {ns: "outlines"}); }, get rejected() { return uiI18n.t("currentDiscarded", {ns: "outlines"}); }, get stale() { return uiI18n.t("currentANewerOutlineRevisionIsAvailable", {ns: "outlines"}); } };
@@ -21,25 +28,97 @@ const welcomeEdit = { get title() { return uiI18n.t("currentHowWouldYouLikeToAdj
 
 interface Props {
   projectId: string; version: number; document: OutlineDocument; starting: boolean; dirty: boolean;
-  value: string; onChange: (value: string) => void; onSent: (turnId: string) => void; onOpenResult: (id: string) => void;
+  value: string; onChange: (value: string) => void; onSent: (turnId: string, sessionId?: string) => void; onOpenResult: (id: string) => void;
 }
 export function OutlineConversation({ projectId, version, document, starting, dirty, value, onChange, onSent, onOpenResult }: Props) {
   useUiTranslation("outlines");
-  const queryKey = ["agent-conversation", "outline-workbench", projectId];
+  const queryClient = useQueryClient();
+  const storageKey = `outline-conversation-session:${projectId}`;
+  const [activeSessionId, setActiveSessionId] = useState<string>(() => {
+    if (typeof window === "undefined") return "default";
+    try {
+      return window.localStorage.getItem(storageKey)?.trim() || "default";
+    } catch {
+      return "default";
+    }
+  });
+  const [contextPanelOpen, setContextPanelOpen] = useState(false);
+  const attachmentState = useAssistantAttachments();
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      setActiveSessionId(window.localStorage.getItem(`outline-conversation-session:${projectId}`)?.trim() || "default");
+    } catch {
+      setActiveSessionId("default");
+    }
+  }, [projectId]);
+
+  const handleSelectSession = (nextSessionId: string) => {
+    setActiveSessionId(nextSessionId);
+    attachmentState.clearAttachments();
+    try {
+      window.localStorage.setItem(`outline-conversation-session:${projectId}`, nextSessionId);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const sessionsQuery = useQuery({
+    queryKey: ["assistant-sessions", "outline_workbench", projectId],
+    queryFn: async () => {
+      const response = await listAssistantSessions("outline_workbench", projectId);
+      return response.success && response.data ? response.data : [];
+    },
+    staleTime: 10_000,
+  });
+
+  const visionQuery = useQuery({
+    queryKey: ["assistant-vision-capability", "outline_workbench"],
+    queryFn: async () => {
+      const response = await getAssistantVisionCapability({ assistantKind: "outline_workbench" });
+      return response.success ? response.data ?? null : null;
+    },
+    staleTime: 60_000,
+  });
+
+  const activeSessionMeta = sessionsQuery.data?.find((item) => item.sessionId === activeSessionId);
+  const queryKey = activeSessionId === "default"
+    ? ["agent-conversation", "outline-workbench", projectId]
+    : ["agent-conversation", "outline-workbench", projectId, activeSessionId];
   const url = `/outlines/${projectId}/conversation`;
+  const sessionParam = activeSessionId !== "default" ? { sessionId: activeSessionId } : undefined;
   const adapter: AgentConversationAdapter<OutlineConversationResult> = {
-    streamUrl: turnId => apiClient.getUri({url: url + "/turns/" + encodeURIComponent(turnId) + "/stream"}),
-    queryKey, load: async () => (await apiClient.get(url, inline)).data.data as OutlineConversationTurn[],
-    send: async input => { const response = await apiClient.post(url + "/turns", { ...input, baseVersion: version }, inline); onSent(response.data.data.turnId); },
-    interrupt: turnId => apiClient.post(url + "/interrupt", { turnId }, inline),
+    streamUrl: turnId => {
+      const base = apiClient.getUri({ url: url + "/turns/" + encodeURIComponent(turnId) + "/stream" });
+      return activeSessionId !== "default" ? `${base}?sessionId=${encodeURIComponent(activeSessionId)}` : base;
+    },
+    queryKey,
+    load: async () => (await apiClient.get(url, { ...inline, params: sessionParam })).data.data as OutlineConversationTurn[],
+    send: async input => {
+      const response = await apiClient.post(url + "/turns", { ...input, ...sessionParam, baseVersion: version }, inline);
+      onSent(response.data.data.turnId, activeSessionId);
+    },
+    interrupt: turnId => apiClient.post(url + "/interrupt", { turnId, ...sessionParam }, inline),
   };
   const idea = starting || !(document.story.premise || document.story.synopsis || document.chapters.length || document.volumes.length || document.characters.length || document.payoffs.length || document.facts.length);
   return <div className="outline-conversation-host">
-    <AgentConversation adapter={adapter} confirmationHint={uiI18n.t("currentChangesEnterTheOutlineAfterYourConfirmation", {ns: "outlines"})} title={uiI18n.t("currentOutlineAssistant", {ns: "outlines"})} context={uiI18n.t("currentFullOutlineContext", {ns:"outlines",version})} welcome={idea ? welcomeIdea : welcomeEdit}
-      inputLabel={uiI18n.t("currentMessageTheOutlineAssistant", {ns: "outlines"})} placeholder={idea ? uiI18n.t("currentDescribeAPersonSceneOrLineOfDialogue", {ns: "outlines"}) : uiI18n.t("currentHowWouldYouLikeToAdjustTheOutline", {ns: "outlines"})}
+    <AgentConversation
+      adapter={adapter}
+      confirmationHint={uiI18n.t("currentChangesEnterTheOutlineAfterYourConfirmation", {ns: "outlines"})}
+      title={uiI18n.t("currentOutlineAssistant", {ns: "outlines"})}
+      context={uiI18n.t("currentFullOutlineContext", {ns:"outlines",version})}
+      welcome={idea ? welcomeIdea : welcomeEdit}
+      inputLabel={uiI18n.t("currentMessageTheOutlineAssistant", {ns: "outlines"})}
+      placeholder={idea ? uiI18n.t("currentDescribeAPersonSceneOrLineOfDialogue", {ns: "outlines"}) : uiI18n.t("currentHowWouldYouLikeToAdjustTheOutline", {ns: "outlines"})}
       followUpPlaceholder={uiI18n.t("currentWhichPartsOfThisProposalWouldYouLike", {ns: "outlines"})}
-      initialAction={uiI18n.t("currentSendToTheOutlineAssistant", {ns: "outlines"})} followUpAction={(result, n) => result.draftSummary ? uiI18n.t("currentFollowUpDraftTitle", {ns:"outlines",title:result.draftSummary.title}) : uiI18n.t("currentFollowUpProposalRound", {ns:"outlines",number:n})} versionLabel={v => uiI18n.t("currentOutlineVersionLabel", {ns:"outlines",version:v})}
-      maxLength={6000} disabled={dirty} value={value} onChange={onChange}
+      initialAction={uiI18n.t("currentSendToTheOutlineAssistant", {ns: "outlines"})}
+      followUpAction={(result, n) => result.draftSummary ? uiI18n.t("currentFollowUpDraftTitle", {ns:"outlines",title:result.draftSummary.title}) : uiI18n.t("currentFollowUpProposalRound", {ns:"outlines",number:n})}
+      versionLabel={v => uiI18n.t("currentOutlineVersionLabel", {ns:"outlines",version:v})}
+      maxLength={6000}
+      disabled={dirty}
+      value={value}
+      onChange={onChange}
       canContinue={result => ["pending", "applied", "partially_applied"].includes(result.status)}
       describeResult={result => proposalStatus(result, version)}
       draftPreview={({ draftSummary: d }) => d && ({
@@ -47,6 +126,60 @@ export function OutlineConversation({ projectId, version, document, starting, di
       })}
       followUpTopic={(result, number) => result.draftSummary ? uiI18n.t("currentTopicDraft", {ns:"outlines",title:result.draftSummary.title})
         : result.kind === "edit" ? uiI18n.t("currentTopicEdit", {ns:"outlines",title:document.story.title}) : uiI18n.t("currentTopicInitial", {ns:"outlines",number})}
-      onOpenResult={onOpenResult} />
+      onOpenResult={onOpenResult}
+      headerExtra={(
+        <div className="border-b border-border/50 bg-muted/15 px-3 py-1.5">
+          <AssistantSessionBar
+            assistantKind="outline_workbench"
+            resourceId={projectId}
+            activeSessionId={activeSessionId}
+            onSelectSession={handleSelectSession}
+            onSessionsChanged={() => {
+              void queryClient.invalidateQueries({ queryKey: ["agent-conversation", "outline-workbench", projectId] });
+            }}
+            compact
+          />
+        </div>
+      )}
+      composerTop={(
+        <div className="mb-1.5 space-y-1.5">
+          <AssistantContextPanel
+            assistantKind="outline_workbench"
+            resourceId={projectId}
+            sessionId={activeSessionId}
+            contextConfig={activeSessionMeta?.contextConfig}
+            compressedSummary={activeSessionMeta?.compressedSummary ?? null}
+            open={contextPanelOpen}
+            onOpenChange={setContextPanelOpen}
+            supportsChapterRange
+            onChanged={() => {
+              void queryClient.invalidateQueries({ queryKey: ["assistant-sessions", "outline_workbench", projectId] });
+              void queryClient.invalidateQueries({ queryKey });
+            }}
+          />
+          <AssistantAttachmentBar
+            attachments={attachmentState.attachments}
+            uploading={attachmentState.uploading}
+            disabled={dirty}
+            visionCapability={visionQuery.data}
+            imageFallbackMode={attachmentState.imageFallbackMode}
+            onImageFallbackModeChange={attachmentState.setImageFallbackMode}
+            onFilesSelected={(files) => void attachmentState.addFiles(files)}
+            onRemove={attachmentState.removeAttachment}
+          />
+        </div>
+      )}
+      composerPaste={attachmentState.handlePaste}
+      buildExtraSendInput={() => (
+        attachmentState.attachments.length > 0 ? {
+          attachments: attachmentState.attachments,
+          imageFallbackMode: attachmentState.imageFallbackMode,
+        } : {}
+      )}
+      onAfterSend={() => {
+        attachmentState.clearAttachments();
+        void queryClient.invalidateQueries({ queryKey: ["assistant-sessions", "outline_workbench", projectId] });
+      }}
+    />
   </div>;
 }

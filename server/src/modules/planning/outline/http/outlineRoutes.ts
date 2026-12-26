@@ -8,6 +8,12 @@ import { Router } from "express";
 import feedbackRoutes from "../feedback/http/feedbackRoutes";
 import characterImpactRoutes from "../characterImpact/http";
 import { z, ZodError } from "zod";
+import {
+  assistantAttachmentInputSchema,
+  assistantContextConfigPatchSchema,
+  assistantImageFallbackModeSchema,
+  assistantSessionIdParamSchema,
+} from "@ai-novel/shared/types/assistantEnhancements";
 import { outlineRetrySetupSchema } from "@ai-novel/shared/types/outlineOpenBook";
 import { OutlineOpenBookError } from "../openBook";
 const openBookError = (e: unknown) => e instanceof ZodError ? new OutlineOpenBookError("OUTLINE_OPEN_INVALID", e.issues.map(i => `${i.path.join(".")}: ${i.message}`).join("；"), 422) : e;
@@ -27,8 +33,17 @@ router.post("/:id/book-binding/retry-setup", async (req, res, next) => { try { r
 const id = z.string().min(1);
 const route = (handler: (req: any, res: any) => Promise<unknown>, status = 200) => async (req: any, res: any, next: any) => { try { res.status(status).json({ success: true, data: await handler(req, res) }); } catch (error) { next(error); } };
 const conversation = new OutlineWorkbenchConversation(prisma);
-const turnInput = z.object({ requestId: z.string().min(1).max(100), requestText: z.string().trim().min(1).max(6000),
-  action: z.literal("generate_initial").optional(), baseVersion: z.number().int().positive(), parentResultId: z.string().min(1).optional() });
+const turnInput = z.object({
+  requestId: z.string().min(1).max(100),
+  requestText: z.string().trim().min(1).max(6000),
+  action: z.literal("generate_initial").optional(),
+  baseVersion: z.number().int().positive(),
+  parentResultId: z.string().min(1).optional(),
+  sessionId: assistantSessionIdParamSchema.optional(),
+  contextConfig: assistantContextConfigPatchSchema.optional(),
+  attachments: z.array(assistantAttachmentInputSchema).max(6).optional(),
+  imageFallbackMode: assistantImageFallbackModeSchema.optional(),
+});
 router.post("/:id/volumes/:volumeId/beat-proposals", route(async req => {
   const input = z.object({baseVersion:z.number().int().positive(), targetChapterCount:z.number().int().min(1).max(2000)}).parse(req.body);
   return generateVolumeBeatProposal(new OutlineRepository(prisma), id.parse(req.params.id), id.parse(req.params.volumeId), input.baseVersion, input.targetChapterCount);
@@ -53,14 +68,23 @@ for (const kind of ["volume", "chapter"] as const) {
   });
 }
 router.get("/:id/conversation/turns/:turnId/stream", async (req, res, next) => {
-  try { await streamOutlineReply(res, req.params.id, outlineConversationScope(req.params.id), req.params.turnId); }
-  catch (error) { next(error); }
+  try {
+    const sessionId = typeof req.query.sessionId === "string" && req.query.sessionId.trim()
+      ? assistantSessionIdParamSchema.parse(req.query.sessionId)
+      : undefined;
+    await streamOutlineReply(res, req.params.id, outlineConversationScope(req.params.id, sessionId), req.params.turnId);
+  } catch (error) { next(error); }
 });
-router.get("/:id/conversation", route(req => conversation.read(id.parse(req.params.id))));
+router.get("/:id/conversation", route(req => {
+  const sessionId = typeof req.query.sessionId === "string" && req.query.sessionId.trim()
+    ? assistantSessionIdParamSchema.parse(req.query.sessionId)
+    : undefined;
+  return conversation.read(id.parse(req.params.id), sessionId);
+}));
 router.post("/:id/conversation/turns", route(req => conversation.send(id.parse(req.params.id), turnInput.parse(req.body))));
 router.post("/:id/conversation/interrupt", route(async req => {
-  const { turnId } = z.object({ turnId: id }).parse(req.body);
-  await conversation.interrupt(id.parse(req.params.id), turnId);
+  const { turnId, sessionId } = z.object({ turnId: id, sessionId: assistantSessionIdParamSchema.optional() }).parse(req.body);
+  await conversation.interrupt(id.parse(req.params.id), turnId, undefined, sessionId);
   return { turnId };
 }));
 router.get("/", route(async req => {

@@ -1,6 +1,13 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import {
+  buildHumanMessageWithAttachments,
+  formatConversationSummaryBlock,
+  formatDocumentAttachmentsBlock,
+  type PromptDocumentAttachment,
+  type PromptImageAttachment,
+} from "../../../core/multimodal";
+import {
   BOOK_OPENING_FIELD_LIMITS,
   BOOK_OPENING_REFERENCE_CLOSENESS_MODES,
   BOOK_OPENING_RUN_MODES,
@@ -65,6 +72,9 @@ export interface BookOpeningAgentPromptInput {
   catalogText: string;
   currentBriefText: string;
   referenceContextText?: string;
+  conversationSummary?: string;
+  documentAttachments?: PromptDocumentAttachment[];
+  imageAttachments?: PromptImageAttachment[];
   history: Array<{ requestText: string; replyText: string | null }>;
   requestText: string;
 }
@@ -153,6 +163,8 @@ function renderBookOpeningAgentMessages(
         "9. 区分「作者明确要求」与「AI 暂定补全」：凡是作者尚未敲定、由你先暂定补全的长期方向（例如预估章数、默认每章字数、远期结局方向、世界格局上限），必须简洁记录进 `aiAssumptions`（最多 3 条），避免后续把暂定开篇舞台硬化成全书唯一舞台；除非作者明确要求固定密闭单舞台（如同一间旅馆/病房/密室），否则开篇地点只是起点，结局方向要保留全书递进空间。同时用一句通俗的话在 `mechanicsSummary` 写清本书适用的运行规则（如修行境界与手艺规则、职场权限、刑侦证据边界或无超自然现实规则），确保后续世界与人物保持一致。",
       ].join("\n")) + referenceRules;
 
+    const summaryBlock = formatConversationSummaryBlock(input.conversationSummary, isEnglish);
+    const docsBlock = formatDocumentAttachmentsBlock(input.documentAttachments, isEnglish);
     const humanSections = [
       "=== Available Genre & Story Mode Catalog ===",
       input.catalogText,
@@ -162,6 +174,8 @@ function renderBookOpeningAgentMessages(
         input.referenceContextText!.trim(),
         "",
       ] : []),
+      ...(summaryBlock ? [summaryBlock, ""] : []),
+      ...(docsBlock ? [docsBlock, ""] : []),
       "=== Current Draft Book Opening Brief ===",
       input.currentBriefText,
       "",
@@ -175,7 +189,7 @@ function renderBookOpeningAgentMessages(
 
     return [
       new SystemMessage(systemContent),
-      new HumanMessage(humanContent),
+      buildHumanMessageWithAttachments(humanContent, input.imageAttachments),
     ];
 }
 

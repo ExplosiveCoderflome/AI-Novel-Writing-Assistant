@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUp, BookCopy, Brain, CheckCircle2, MessageSquarePlus, Sparkles, Square, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, BookCopy, Brain, CheckCircle2, Sparkles, Square, X } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type {
   BookOpeningReferenceClosenessMode,
@@ -8,6 +8,7 @@ import type {
   LaunchBookOpeningInput,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
 import type { BookEndingOption, SuggestBookEndingOptionsInput } from "@ai-novel/shared/types/director/bookGoal";
+import { getAssistantVisionCapability } from "@/api/assistantSessions";
 import { listBookAnalyses } from "@/api/bookAnalysis";
 import { queryKeys } from "@/api/queryKeys";
 import {
@@ -26,6 +27,11 @@ import {
   suggestBookOpeningEndingOptions,
 } from "@/api/directorBookOpeningAgent";
 import { AgentThinking } from "@/components/agentConversation/AgentThinking";
+import { AssistantAttachmentBar } from "@/components/agentConversation/AssistantAttachmentBar";
+import { AssistantContextPanel } from "@/components/agentConversation/AssistantContextPanel";
+import { AssistantSessionBar } from "@/components/agentConversation/AssistantSessionBar";
+import { AssistantTurnAttachments } from "@/components/agentConversation/AssistantTurnAttachments";
+import { useAssistantAttachments } from "@/components/agentConversation/useAssistantAttachments";
 import { useAgentReplyPreview } from "@/components/agentConversation/useAgentReplyPreview";
 import MarkdownViewer from "@/components/common/MarkdownViewer";
 import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
@@ -121,8 +127,19 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   const [endingOptions, setEndingOptions] = useState<BookEndingOption[]>([]);
   const [endingOptionsNote, setEndingOptionsNote] = useState<string | null>(null);
   const [endingOptionsError, setEndingOptionsError] = useState<string | null>(null);
+  const [contextPanelOpen, setContextPanelOpen] = useState(false);
+  const attachmentState = useAssistantAttachments();
   const feedRef = useRef<HTMLDivElement | null>(null);
   const followBottomRef = useRef(true);
+
+  const visionQuery = useQuery({
+    queryKey: ["assistant-vision-capability", "book_opening"],
+    queryFn: async () => {
+      const response = await getAssistantVisionCapability({ assistantKind: "book_opening" });
+      return response.success ? response.data ?? null : null;
+    },
+    staleTime: 60_000,
+  });
 
   const analysesQuery = useQuery({
     queryKey: queryKeys.bookAnalysis.list("book-opening-agent-succeeded"),
@@ -231,6 +248,10 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
         reasoningEnabled,
         referenceBookAnalysisId: effectiveRefAnalysisId || null,
         referenceClosenessMode: effectiveRefAnalysisId ? referenceClosenessMode : undefined,
+        ...(attachmentState.attachments.length > 0 ? {
+          attachments: attachmentState.attachments,
+          imageFallbackMode: attachmentState.imageFallbackMode,
+        } : {}),
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || uiI18n.t("bookOpeningSendFailed", { ns: "directorNext" }));
@@ -240,6 +261,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
     onSuccess: data => {
       setSubmittedTurnId(data.turnId);
       setDraft("");
+      attachmentState.clearAttachments();
       setErrorBanner(null);
     },
     onError: error => {
@@ -248,6 +270,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
       void queryClient.invalidateQueries({ queryKey: ["director-book-opening-sessions"] });
+      void queryClient.invalidateQueries({ queryKey: ["assistant-sessions", "book_opening", "global"] });
     },
   });
 
@@ -374,6 +397,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
     onSuccess: data => {
       void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
       void queryClient.invalidateQueries({ queryKey: ["director-book-opening-sessions"] });
+      void queryClient.invalidateQueries({ queryKey: ["assistant-sessions", "book_opening", "global"] });
       toast.success(uiI18n.t("bookOpeningLaunchSuccess", { ns: "directorNext", title: data.title }));
       navigate(data.route);
     },
@@ -433,32 +457,19 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
         </div>
 
         <div className="flex items-center gap-2">
-          {sessions.length > 0 ? (
-            <select
-              aria-label={uiI18n.t("bookOpeningHistorySelect", { ns: "directorNext" })}
-              value={sessions.some(item => item.sessionId === sessionId) ? sessionId : ""}
-              onChange={event => {
-                const picked = event.target.value;
-                if (picked) {
-                  setSearchParams({ sessionId: picked }, { replace: true });
-                  setErrorBanner(null);
-                }
-              }}
-              className="h-8 max-w-[200px] rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-            >
-              <option value="">{uiI18n.t("bookOpeningCurrentDraft", { ns: "directorNext" })}</option>
-              {sessions.map(item => (
-                <option key={item.sessionId} value={item.sessionId}>
-                  {item.title}
-                  {item.launchedNovelId ? ` (${uiI18n.t("bookOpeningStatusLaunched", { ns: "directorNext" })})` : ""}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={handleStartFresh}>
-            <MessageSquarePlus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-            {uiI18n.t("bookOpeningNewSession", { ns: "directorNext" })}
-          </Button>
+          <AssistantSessionBar
+            assistantKind="book_opening"
+            resourceId="global"
+            activeSessionId={sessionId}
+            onSelectSession={(picked) => {
+              setSearchParams({ sessionId: picked }, { replace: true });
+              setErrorBanner(null);
+            }}
+            onCreateSession={handleStartFresh}
+            onSessionsChanged={() => {
+              void queryClient.invalidateQueries({ queryKey: ["director-book-opening-sessions"] });
+            }}
+          />
         </div>
       </header>
 
@@ -588,7 +599,8 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
 
                   return (
                     <div key={turn.id} className="space-y-3">
-                      <div className="flex justify-end">
+                      <div className="flex flex-col items-end">
+                        <AssistantTurnAttachments attachments={turn.attachments} />
                         <div className="max-w-[85%] rounded-2xl bg-muted/70 px-4 py-2.5 text-sm leading-6 text-foreground whitespace-pre-wrap">
                           {turn.requestText}
                         </div>
@@ -672,17 +684,49 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
 
           <div className="border-t border-border/60 px-4 py-3 sm:px-8">
             <div className="mx-auto max-w-2xl space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={toggleReasoning}
-                  className={reasoningEnabled
-                    ? "inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary transition"
-                    : "inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground transition hover:text-foreground"}
-                >
-                  <Brain className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{uiI18n.t("bookOpeningReasoningToggle", { ns: "directorNext" })}</span>
-                </button>
+              {contextPanelOpen ? (
+                <AssistantContextPanel
+                  assistantKind="book_opening"
+                  resourceId="global"
+                  sessionId={sessionId}
+                  contextConfig={state?.contextConfig}
+                  compressedSummary={state?.compressedSummary}
+                  open={contextPanelOpen}
+                  onOpenChange={setContextPanelOpen}
+                  onChanged={() => {
+                    void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
+                    void queryClient.invalidateQueries({ queryKey: ["assistant-sessions", "book_opening", "global"] });
+                  }}
+                />
+              ) : null}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleReasoning}
+                    className={reasoningEnabled
+                      ? "inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary transition"
+                      : "inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground transition hover:text-foreground"}
+                  >
+                    <Brain className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{uiI18n.t("bookOpeningReasoningToggle", { ns: "directorNext" })}</span>
+                  </button>
+                  {!contextPanelOpen ? (
+                    <AssistantContextPanel
+                      assistantKind="book_opening"
+                      resourceId="global"
+                      sessionId={sessionId}
+                      contextConfig={state?.contextConfig}
+                      compressedSummary={state?.compressedSummary}
+                      open={false}
+                      onOpenChange={setContextPanelOpen}
+                      onChanged={() => {
+                        void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
+                        void queryClient.invalidateQueries({ queryKey: ["assistant-sessions", "book_opening", "global"] });
+                      }}
+                    />
+                  ) : null}
+                </div>
                 <span className="text-[11px] text-muted-foreground">
                   {uiI18n.t(state?.readyToLaunch
                     ? visibleBrief?.narrativeForm === "short_story" ? "bookOpeningShortStoryHint" : "bookOpeningComposerHint"
@@ -690,12 +734,26 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
                 </span>
               </div>
 
+              {!state?.launchedNovelId ? (
+                <AssistantAttachmentBar
+                  attachments={attachmentState.attachments}
+                  uploading={attachmentState.uploading}
+                  disabled={isBusy}
+                  visionCapability={visionQuery.data}
+                  imageFallbackMode={attachmentState.imageFallbackMode}
+                  onImageFallbackModeChange={attachmentState.setImageFallbackMode}
+                  onFilesSelected={(files) => void attachmentState.addFiles(files)}
+                  onRemove={attachmentState.removeAttachment}
+                />
+              ) : null}
+
               <div className="flex items-end gap-2 rounded-xl border border-input bg-background px-3 py-2 focus-within:ring-2 focus-within:ring-primary/25">
                 <textarea
                   rows={2}
                   value={draft}
                   disabled={Boolean(state?.launchedNovelId)}
                   onChange={event => setDraft(event.target.value)}
+                  onPaste={attachmentState.handlePaste}
                   onKeyDown={event => {
                     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                       event.preventDefault();
