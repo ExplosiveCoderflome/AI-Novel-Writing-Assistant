@@ -472,6 +472,11 @@ test("#543 & #544: analysis persists resolved provider/model on success, logs st
     assert.equal(succeededRun.progress, 1);
     assert.equal(succeededRun.provider, "openai");
     assert.equal(succeededRun.model, "gpt-4.1-mini");
+    assert.equal(succeededRun.fallbackUsed, true);
+    assert.equal(succeededRun.executionDiagnostics?.fallbackUsed, true);
+    assert.deepEqual(succeededRun.executionDiagnostics?.fallbackStages, ["cross_platform_synthesis"]);
+    assert.equal(succeededRun.report?.fallbackUsed, true);
+    assert.equal(succeededRun.report?.executionDiagnostics?.fallbackUsed, true);
     assert.equal(succeededRun.report?.summary, "综合市场趋势结论");
   } finally {
     console.error = originalConsoleError;

@@ -62,7 +62,60 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
     "../../services/novel/novelP0Utils": { toText: value => value || "" },
     "../../services/novel/runtime/chapterContextDeliveryReceipt": { recordChapterContextDeliveryReceipt: async () => {} },
     "../../platform/llm/live/llmLiveSession": { beginLlmLiveSession: input => { sessions.push(input);
-      return { ...liveSession, fail(error) { input.failure = error; }, usage(value) { input.usage = value; } }; } },
+      return { ...liveSession, bindTarget() {}, fail(error) { input.failure = error; }, usage(value) { input.usage = value; } }; } },
+    "../../platform/llm/live/liveConfig": { isLlmLiveFactoryObservationEnabled: () => false },
+    "../../platform/llm/live/liveContext": {
+      runWithActiveLlmLiveSession: (_s, fn) => fn(),
+      runWithLlmLiveAttemptKind: (_k, fn) => fn(),
+    },
+    "../../llm/routeFallbackExecutor": {
+      closeStreamIteratorBounded: async (iterator) => { await iterator?.return?.(); },
+      executeWithRouteFallback: async (input) => {
+        const llm = await input.createLlm(input.primaryProvider, {
+          fallbackProvider: "deepseek",
+          model: input.primaryModel,
+          temperature: input.temperature,
+          reasoningEnabled: input.reasoningEnabled,
+          maxTokens: input.maxTokens,
+          automaticMaxTokens: input.automaticMaxTokens,
+          timeoutMs: input.timeoutMs,
+          taskType: input.taskType,
+          promptMeta: input.promptMeta,
+        });
+        const value = await input.runAttempt(llm, resolved, {
+          provider: resolved.provider, model: resolved.model, isFallback: false,
+          routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null,
+        });
+        return { value, llm, resolved, meta: { resolvedProvider: resolved.provider, resolvedModel: resolved.model, fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null } };
+      },
+      executeStreamWithRouteFallback: async (input) => {
+        const llm = await input.createLlm(input.primaryProvider, {
+          fallbackProvider: "deepseek",
+          model: input.primaryModel,
+          temperature: input.temperature,
+          reasoningEnabled: input.reasoningEnabled,
+          maxTokens: input.maxTokens,
+          automaticMaxTokens: input.automaticMaxTokens,
+          timeoutMs: input.timeoutMs,
+          taskType: input.taskType,
+          promptMeta: input.promptMeta,
+          ...(input.mode === "structured" ? { executionMode: "structured" } : {}),
+        });
+        const opened = await input.openAttempt(llm, resolved, {
+          provider: resolved.provider, model: resolved.model, isFallback: false,
+          routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null,
+        });
+        const meta = { resolvedProvider: resolved.provider, resolvedModel: resolved.model, fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null };
+        return {
+          stream: opened.rawStream,
+          getMeta: () => meta,
+          getResolved: () => opened.resolved ?? resolved,
+          getState: () => opened.state,
+          initialResolved: opened.resolved ?? resolved,
+          initialState: opened.state,
+        };
+      },
+    },
     "../../llm/reasoning": { ReasoningStreamCollector: class { push() { return ""; } flush() { return ""; } } },
     "./writingLanguageRepair": { resolveStructuredRepairGuidance: () => "" },
     "../execution/describePrompt": {
@@ -250,6 +303,32 @@ test("real LlmLiveBroker does not double-count empty-stream fallback or semantic
       "../../services/novel/runtime/chapterContextDeliveryReceipt": { recordChapterContextDeliveryReceipt: async () => {} },
       "../../platform/llm/live/llmLiveSession": {
         beginLlmLiveSession: (input) => broker.begin({ label: input.label, mode: input.mode, provider: input.provider, model: input.model }),
+      },
+      "../../platform/llm/live/liveConfig": { isLlmLiveFactoryObservationEnabled: () => false },
+      "../../platform/llm/live/liveContext": {
+        runWithActiveLlmLiveSession: (_s, fn) => fn(),
+        runWithLlmLiveAttemptKind: (_k, fn) => fn(),
+      },
+      "../../llm/routeFallbackExecutor": {
+        closeStreamIteratorBounded: async (iterator) => { await iterator?.return?.(); },
+        executeWithRouteFallback: async (input) => {
+          const llm = await input.createLlm(input.primaryProvider, { taskType: input.taskType });
+          const value = await input.runAttempt(llm, undefined, { isFallback: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null });
+          return { value, llm, resolved: undefined, meta: { fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null } };
+        },
+        executeStreamWithRouteFallback: async (input) => {
+          const llm = await input.createLlm(input.primaryProvider, { taskType: input.taskType, ...(input.mode === "structured" ? { executionMode: "structured" } : {}) });
+          const opened = await input.openAttempt(llm, undefined, { isFallback: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null });
+          const meta = { fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null };
+          return {
+            stream: opened.rawStream,
+            getMeta: () => meta,
+            getResolved: () => opened.resolved,
+            getState: () => opened.state,
+            initialResolved: opened.resolved,
+            initialState: opened.state,
+          };
+        },
       },
       "../../llm/reasoning": { ReasoningStreamCollector: class { push() { return ""; } flush() { return ""; } } },
       "./writingLanguageRepair": { resolveStructuredRepairGuidance: () => "" },

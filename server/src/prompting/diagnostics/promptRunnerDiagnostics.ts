@@ -297,6 +297,9 @@ export function buildPromptRunResult<T>(input: {
   resolvedProvider?: LLMProvider;
   resolvedModel?: string;
   fallbackUsed?: boolean;
+  routeDegraded?: boolean;
+  routeDegradedReason?: string | null;
+  primaryErrorSummary?: string | null;
   latencyMs: number;
   invocation: PromptInvocationMeta;
   renderedPromptChars?: number;
@@ -309,6 +312,9 @@ export function buildPromptRunResult<T>(input: {
     ...(input.resolvedProvider ? { resolvedProvider: input.resolvedProvider } : {}),
     ...(input.resolvedModel ? { resolvedModel: input.resolvedModel } : {}),
     ...(typeof input.fallbackUsed === "boolean" ? { fallbackUsed: input.fallbackUsed } : {}),
+    ...(typeof input.routeDegraded === "boolean" ? { routeDegraded: input.routeDegraded } : {}),
+    ...(input.routeDegradedReason !== undefined ? { routeDegradedReason: input.routeDegradedReason } : {}),
+    ...(input.primaryErrorSummary !== undefined ? { primaryErrorSummary: input.primaryErrorSummary } : {}),
     latencyMs: input.latencyMs,
     invocation: input.invocation,
     tokenUsage: input.tokenUsage ?? null,

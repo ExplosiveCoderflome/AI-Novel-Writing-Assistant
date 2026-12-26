@@ -224,18 +224,6 @@ test("prompt editable slots cannot override post validation governance fields", 
 // semanticRetryPolicy MUST define postValidate or fail this gate.
 const LEGACY_EMPTY_SEMANTIC_RETRY_ALLOWLIST = new Set([
   "novel.short_story.revision.impact",
-  "bookAnalysis.source.note",
-  "bookAnalysis.source.merge",
-  "bookAnalysis.section.generate",
-  "bookAnalysis.section.optimize",
-  "bookAnalysis.chapter.split",
-  "bookAnalysis.chapter.micro",
-  "bookAnalysis.character.identify",
-  "bookAnalysis.character.profile",
-  "bookAnalysis.character.generate",
-  "bookAnalysis.character.appearance.snapshot",
-  "bookAnalysis.character.appearance.consolidate",
-  "bookAnalysis.character.appearance.merge",
   "novel.world.generate_from_theme",
 ]);
 

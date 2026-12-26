@@ -60,6 +60,10 @@ export const novelExamples: Record<string, unknown> = {
     catalogText: "〈题材、故事模式与参考作品〉", currentBriefText: "〈当前开书方案〉",
     history: [], requestText: "我想写一个守夜人发现故乡秘密的故事。",
   },
+  "novel.director.book_opening_agent@v3": {
+    catalogText: "〈题材、故事模式与参考作品〉", currentBriefText: "〈当前开书方案〉",
+    history: [], requestText: "我想写一个守夜人发现故乡秘密的故事。",
+  },
   "novel.director.book_goal.organize@v1": {
     authorStatement: "希望主角最终离开宗门走向更大世界，查清残魂来历并站上丹道巅峰，不要无脑后宫。",
     bookContextText: "〈书名、题材、预计章数与故事核心〉",

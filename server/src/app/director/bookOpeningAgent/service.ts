@@ -17,12 +17,13 @@ import { z } from "zod";
 import { prisma } from "../../../db/prisma";
 import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
 import { AppError } from "../../../middleware/errorHandler";
-import { AgentConversationStore, agentReplyLive, recentAgentDiscussion } from "../../../modules/agentConversation";
+import { AgentConversationStore, agentReplyLive } from "../../../modules/agentConversation";
 import { artifactContentHash } from "../../../modules/director";
 import { streamStructuredPrompt } from "../../../prompting/core/promptRunner";
-import { bookOpeningAgentPrompt } from "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt";
+import { selectBookOpeningAgentPrompt } from "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
 import { novelReferenceService } from "../../../services/novel/NovelReferenceService";
+import { buildBookOpeningHistory } from "./history";
 import {
   buildOpeningTurnPayload,
   createEmptyOpeningBrief,
@@ -244,21 +245,15 @@ export class BookOpeningAgentService {
         contextVersion,
       },
       async () => {
-        const [catalog, historyRows] = await Promise.all([
-          loadOpeningCatalog(this.db),
-          this.store.history(scopeKey),
-        ]);
-        const history = recentAgentDiscussion(historyRows).map(item => ({
-          requestText: item.author,
-          replyText: item.assistant ?? null,
-        }));
+        const catalog = await loadOpeningCatalog(this.db);
+        const history = buildBookOpeningHistory(existingRows);
         const catalogText = renderOpeningCatalogText(catalog, writingLanguage);
         const currentBriefText = renderCurrentBriefText(previousBrief ? referenceBrief : null, writingLanguage);
 
         await agentReplyLive.during(input.requestId, progressLabel, true, itemKey =>
           runWithLlmUsageTracking({ stage: "book_opening_agent" }, async () => {
             const streamed = await streamStructuredPrompt({
-              asset: bookOpeningAgentPrompt,
+              asset: selectBookOpeningAgentPrompt(),
               promptInput: {
                 catalogText,
                 currentBriefText,

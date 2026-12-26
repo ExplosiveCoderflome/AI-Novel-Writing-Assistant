@@ -114,6 +114,14 @@ export interface MarketProductionFoundationSyncState {
   } | null;
 }
 
+export interface MarketRadarExecutionDiagnostics {
+  provider?: string | null;
+  model?: string | null;
+  fallbackUsed: boolean;
+  routeDegraded?: boolean;
+  fallbackStages?: string[];
+}
+
 export interface MarketTrendReport {
   id: string;
   scanRunId: string;
@@ -124,6 +132,8 @@ export interface MarketTrendReport {
   platformStatuses: MarketPlatformStatus[];
   productionFoundationCandidate?: MarketProductionFoundationCandidate | null;
   productionFoundationSync?: MarketProductionFoundationSyncState | null;
+  fallbackUsed?: boolean;
+  executionDiagnostics?: MarketRadarExecutionDiagnostics | null;
   createdAt: string;
 }
 
@@ -155,6 +165,8 @@ export interface MarketScanRun {
   report?: MarketTrendReport | null;
   provider?: string | null;
   model?: string | null;
+  fallbackUsed?: boolean;
+  executionDiagnostics?: MarketRadarExecutionDiagnostics | null;
   reused?: boolean;
   lastError?: string | null;
   createdAt: string;

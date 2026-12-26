@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { UiMessage } from "@ai-novel/shared/types/api";
 import { LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import type {
+  LlmLiveAttempt,
+  LlmLiveAttemptKind,
   LlmLiveContext,
   LlmLiveEvent,
   LlmLivePhase,
@@ -12,6 +14,8 @@ import type {
 import { summarizeUsage } from "../usage";
 import type { LlmTokenUsageSnapshot } from "../usage";
 import { runWithInvocationUsageObserver } from "../usage";
+import { getLlmLiveLimits } from "./liveConfig";
+import { runWithLlmLiveAttemptKind } from "./liveContext";
 
 export const COMPLETED_SESSION_RETENTION_MS = 10 * 60 * 1000;
 const MAX_PREVIEW_CHARS = 16_000;
@@ -19,7 +23,32 @@ const MAX_PREVIEW_CHARS = 16_000;
 interface SessionRecord {
   snapshot: LlmLiveSessionSnapshot;
   startedAtMs: number;
-  attempts?: Map<string,LlmTokenUsageSnapshot | null>;
+  attempts?: Map<string, LlmTokenUsageSnapshot | null>;
+  attemptRecords?: Map<string, LlmLiveAttempt>;
+  nextAttemptIndex?: number;
+}
+
+function truncatePromptText(
+  promptText: string | null | undefined,
+  maxPromptChars: number,
+): {
+  promptText?: string | null;
+  promptTextTruncated?: boolean;
+  promptTextTotalChars?: number;
+} {
+  if (promptText == null) {
+    return promptText === null ? { promptText: null } : {};
+  }
+  if (promptText.length > maxPromptChars) {
+    return {
+      promptText: promptText.slice(0, maxPromptChars),
+      promptTextTruncated: true,
+      promptTextTotalChars: promptText.length,
+    };
+  }
+  return {
+    promptText,
+  };
 }
 
 export interface LlmLiveSubscriptionFilter {
@@ -37,7 +66,13 @@ export class LlmLiveBroker {
     this.pruneCompletedSessions();
     const now = new Date();
     const interactionId = input.interactionId ?? randomUUID();
-    const context: LlmLiveContext = { ...input, interactionId };
+    const { maxPromptChars } = getLlmLiveLimits();
+    const promptFields = truncatePromptText(input.promptText, maxPromptChars);
+    const context: LlmLiveContext = {
+      ...input,
+      ...(input.promptText !== undefined ? promptFields : {}),
+      interactionId,
+    };
     const snapshot: LlmLiveSessionSnapshot = {
       context,
       seq: this.nextSequence(),
@@ -162,14 +197,21 @@ export class LlmLiveBroker {
     }
     const now = new Date().toISOString();
     const seq = this.nextSequence();
+    const { maxReasoningChars } = getLlmLiveLimits();
+    const combined = record.snapshot.reasoning + content;
+    const isTruncated = Boolean(record.snapshot.reasoningTruncated) || combined.length > maxReasoningChars;
+    const nextReasoning = combined.length > maxReasoningChars ? combined.slice(-maxReasoningChars) : combined;
+    const eventContent = content.length > maxReasoningChars ? content.slice(-maxReasoningChars) : content;
+    const totalReasoningChars = record.snapshot.totalReasoningChars + content.length;
     record.snapshot = {
       ...record.snapshot,
       seq,
       phase: record.snapshot.phase === "requesting" ? "streaming" : record.snapshot.phase,
       phaseMessage: record.snapshot.phase === "requesting" ? "模型正在思考" : record.snapshot.phaseMessage,
       phaseUiMessage: record.snapshot.phase === "requesting" ? LLM_LIVE_SYSTEM_MESSAGES.thinking : record.snapshot.phaseUiMessage,
-      reasoning: record.snapshot.reasoning + content,
-      totalReasoningChars: record.snapshot.totalReasoningChars + content.length,
+      reasoning: nextReasoning,
+      totalReasoningChars,
+      ...(isTruncated ? { reasoningTruncated: true } : {}),
       firstResponseAt: record.snapshot.firstResponseAt ?? now,
       updatedAt: now,
     };
@@ -178,9 +220,168 @@ export class LlmLiveBroker {
       seq,
       at: now,
       interactionId,
-      content,
-      totalReasoningChars: record.snapshot.totalReasoningChars,
+      content: eventContent,
+      totalReasoningChars,
+      ...(isTruncated ? { reasoningTruncated: true } : {}),
     });
+  }
+
+  bindTarget(
+    interactionId: string,
+    target: {
+      provider?: string | null;
+      model?: string | null;
+      reasoningEnabled?: boolean;
+      promptText?: string | null;
+    },
+  ): void {
+    const record = this.sessions.get(interactionId);
+    if (!record) {
+      return;
+    }
+    const { maxPromptChars } = getLlmLiveLimits();
+    const nextContext: LlmLiveContext = { ...record.snapshot.context };
+    const eventPatch: {
+      provider?: string | null;
+      model?: string | null;
+      reasoningEnabled?: boolean;
+      promptText?: string | null;
+      promptTextTruncated?: boolean;
+      promptTextTotalChars?: number;
+    } = {};
+    let changed = false;
+
+    if (target.provider !== undefined && target.provider !== nextContext.provider) {
+      nextContext.provider = target.provider;
+      eventPatch.provider = target.provider;
+      changed = true;
+    }
+    if (target.model !== undefined && target.model !== nextContext.model) {
+      nextContext.model = target.model;
+      eventPatch.model = target.model;
+      changed = true;
+    }
+    if (target.reasoningEnabled !== undefined && target.reasoningEnabled !== nextContext.reasoningEnabled) {
+      nextContext.reasoningEnabled = target.reasoningEnabled;
+      eventPatch.reasoningEnabled = target.reasoningEnabled;
+      changed = true;
+    }
+    if (target.promptText !== undefined) {
+      const promptFields = truncatePromptText(target.promptText, maxPromptChars);
+      if (
+        promptFields.promptText !== nextContext.promptText
+        || promptFields.promptTextTruncated !== nextContext.promptTextTruncated
+        || promptFields.promptTextTotalChars !== nextContext.promptTextTotalChars
+      ) {
+        nextContext.promptText = promptFields.promptText;
+        if (promptFields.promptTextTruncated) {
+          nextContext.promptTextTruncated = true;
+          nextContext.promptTextTotalChars = promptFields.promptTextTotalChars;
+          eventPatch.promptTextTruncated = true;
+          eventPatch.promptTextTotalChars = promptFields.promptTextTotalChars;
+        } else {
+          delete nextContext.promptTextTruncated;
+          delete nextContext.promptTextTotalChars;
+        }
+        eventPatch.promptText = promptFields.promptText;
+        changed = true;
+      }
+    }
+
+    if (!changed) {
+      return;
+    }
+    const now = new Date().toISOString();
+    const seq = this.nextSequence();
+    record.snapshot = {
+      ...record.snapshot,
+      seq,
+      context: nextContext,
+      updatedAt: now,
+    };
+    this.publish({
+      type: "target_bound",
+      seq,
+      at: now,
+      interactionId,
+      ...eventPatch,
+    });
+  }
+
+  recordAttempt(
+    interactionId: string,
+    attemptInput: Omit<LlmLiveAttempt, "attemptIndex"> & { attemptIndex?: number },
+    rawUsage: LlmTokenUsageSnapshot | null,
+  ): void {
+    const record = this.sessions.get(interactionId);
+    if (!record) {
+      return;
+    }
+    const attemptRecords = record.attemptRecords ?? new Map<string, LlmLiveAttempt>();
+    const existing = attemptRecords.get(attemptInput.invocationId);
+    const nextIndex = record.nextAttemptIndex ?? 1;
+    const attemptIndex = existing?.attemptIndex ?? attemptInput.attemptIndex ?? nextIndex;
+    if (!existing && attemptIndex >= nextIndex) {
+      record.nextAttemptIndex = attemptIndex + 1;
+    }
+    const attempt: LlmLiveAttempt = {
+      ...attemptInput,
+      attemptIndex,
+    };
+    attemptRecords.set(attempt.invocationId, attempt);
+    record.attemptRecords = attemptRecords;
+
+    const attempts = record.attempts ?? new Map<string, LlmTokenUsageSnapshot | null>();
+    attempts.set(attempt.invocationId, rawUsage);
+    record.attempts = attempts;
+
+    const { maxAttempts } = getLlmLiveLimits();
+    const allAttempts = [...attemptRecords.values()].sort((left, right) => left.attemptIndex - right.attemptIndex);
+    const totalAttempts = allAttempts.length;
+    const attemptsTruncated = totalAttempts > maxAttempts;
+    const visibleAttempts = attemptsTruncated ? allAttempts.slice(-maxAttempts) : allAttempts;
+
+    const sum = summarizeUsage([...attempts.values()]);
+    const aggregatedUsage: LlmLiveTokenUsage | null = sum
+      ? { ...sum, reasoningTokens: sum.reasoningTokens ?? null }
+      : null;
+
+    const now = new Date().toISOString();
+    const seq = this.nextSequence();
+    record.snapshot = {
+      ...record.snapshot,
+      seq,
+      attempts: visibleAttempts,
+      totalAttempts,
+      ...(attemptsTruncated ? { attemptsTruncated: true } : {}),
+      ...(aggregatedUsage ? { tokenUsage: aggregatedUsage } : {}),
+      updatedAt: now,
+    };
+    this.publish({
+      type: "attempt_recorded",
+      seq,
+      at: now,
+      interactionId,
+      attempt,
+      totalAttempts,
+      ...(attemptsTruncated ? { attemptsTruncated: true } : {}),
+    });
+    if (aggregatedUsage) {
+      const usageSeq = this.nextSequence();
+      record.snapshot = {
+        ...record.snapshot,
+        seq: usageSeq,
+        tokenUsage: aggregatedUsage,
+        updatedAt: now,
+      };
+      this.publish({
+        type: "usage_updated",
+        seq: usageSeq,
+        at: now,
+        interactionId,
+        tokenUsage: aggregatedUsage,
+      });
+    }
   }
 
   updateUsage(interactionId: string, tokenUsage: LlmLiveTokenUsage | null): void {
@@ -328,6 +529,26 @@ export class LlmLiveSession {
 
   attemptUsage(id: string, usage: LlmTokenUsageSnapshot | null): void {
     this.broker.updateAttemptUsage(this.interactionId,id,usage);
+  }
+
+  bindTarget(target: {
+    provider?: string | null;
+    model?: string | null;
+    reasoningEnabled?: boolean;
+    promptText?: string | null;
+  }): void {
+    this.broker.bindTarget(this.interactionId, target);
+  }
+
+  recordAttempt(
+    attempt: Omit<LlmLiveAttempt, "attemptIndex"> & { attemptIndex?: number },
+    rawUsage: LlmTokenUsageSnapshot | null,
+  ): void {
+    this.broker.recordAttempt(this.interactionId, attempt, rawUsage);
+  }
+
+  withAttemptKind<T>(kind: LlmLiveAttemptKind, runner: () => T): T {
+    return runWithLlmLiveAttemptKind(kind, runner);
   }
 
   observe<T>(runner: () => T): T {

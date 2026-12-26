@@ -5,6 +5,31 @@ import type { PromptAsset } from "../../core/promptTypes";
 import { volumeBeatsSchema, volumeBeatSlotKeySchema } from "@ai-novel/shared/types/volumeBeatSheet";
 import { inferRequiredChapterCountFromBeatSheet, validateBeatSheetChapterCoverage } from "@ai-novel/shared/types/volumeBeatCoverage";
 import { beatPlanningInstruction } from "./volumeBeats.prompt";
+import {
+  assertValidOutlineEditOperations,
+  type OutlineEditDocumentView,
+} from "../../../modules/planning/outline/domain/outlineEditOperations";
+
+function toOutlineEditDocumentView(document: unknown): OutlineEditDocumentView | undefined {
+  if (!document || typeof document !== "object") {
+    return undefined;
+  }
+  const raw = document as Record<string, unknown>;
+  const asNodeArray = <T extends { nodeId: string }>(value: unknown): T[] => (
+    Array.isArray(value) ? (value as T[]) : []
+  );
+  const story = raw.story && typeof raw.story === "object" && typeof (raw.story as { nodeId?: unknown }).nodeId === "string"
+    ? { nodeId: (raw.story as { nodeId: string }).nodeId }
+    : undefined;
+  return {
+    ...(story ? { story } : {}),
+    volumes: asNodeArray<{ nodeId: string }>(raw.volumes),
+    chapters: asNodeArray<{ nodeId: string; volumeNodeId: string }>(raw.chapters),
+    characters: asNodeArray<{ nodeId: string }>(raw.characters),
+    payoffs: asNodeArray<{ nodeId: string }>(raw.payoffs),
+    facts: asNodeArray<{ nodeId: string }>(raw.facts),
+  };
+}
 
 const nodeSchema = z.object({ clientRef: z.string().min(1), title: z.string(), summary: z.string(), planningDepth: z.enum(["rough", "detailed"]).default("rough"), reason: z.string(), sourceFragment: z.string() });
 export const initialSchema = z.object({ storyFields: z.object({ title: z.string(), premise: z.string(), synopsis: z.string(), theme: z.string(), tone: z.string(), endingDirection: z.string() }), volumes: z.array(nodeSchema), chapters: z.array(nodeSchema.extend({ volumeRef: z.string() })), characters: z.array(nodeSchema.extend({ role: z.string() })), payoffs: z.array(nodeSchema.extend({ setupDescription: z.string(), payoffDescription: z.string() })), facts: z.array(nodeSchema.extend({ content: z.string() })) });
@@ -148,6 +173,13 @@ export const outlineInitialGeneratePrompt = {
 } satisfies PromptAsset<Parameters<typeof outlineInitialGenerateV2.render>[0], InitialOutlineDraft>;
 export const outlineEditProposalPrompt: PromptAsset<{ request: string; baseVersion: number; document: unknown; scope: string }, z.infer<typeof editSchema>> = {
   id: "outline.edit_proposal", version: "v2", taskType: "planner", mode: "structured", language: "zh", contextPolicy: { maxTokensBudget: 8000 }, outputSchema: editSchema,
+  semanticRetryPolicy: { maxAttempts: 1 },
+  postValidate: (output, input) => {
+    assertValidOutlineEditOperations(output.operations, {
+      document: toOutlineEditDocumentView(input.document),
+    });
+    return output;
+  },
   render: input => [new SystemMessage([
     "你为独立大纲提出可审阅的结构化操作，不要直接替换整份文档。",
     "dependsOn 只能填写同一提案中其他操作的 operationId，禁止填写卷/章节等节点 ID。",

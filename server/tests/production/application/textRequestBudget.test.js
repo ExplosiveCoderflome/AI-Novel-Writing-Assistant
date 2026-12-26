@@ -30,7 +30,35 @@ function fixture() {
     '../../llm/usageTracking': { extractLlmTokenUsage: () => null, mergeStreamTokenUsage: () => null },
     '../../runtime/memoryTelemetry': { logMemoryUsage: noop },
     '../../services/novel/novelP0Utils': { toText: value => value || '' },
-    '../../platform/llm/live/llmLiveSession': { beginLlmLiveSession: () => ({ phase: noop, observe: call => call(), delta: noop, reasoning: noop, usage: noop, complete: noop, fail: noop }) },
+    '../../platform/llm/live/llmLiveSession': { beginLlmLiveSession: () => ({ phase: noop, observe: call => call(), bindTarget: noop, delta: noop, reasoning: noop, usage: noop, complete: noop, fail: noop }) },
+    '../../platform/llm/live/liveConfig': { isLlmLiveFactoryObservationEnabled: () => false },
+    '../../platform/llm/live/liveContext': {
+      runWithActiveLlmLiveSession: (_s, fn) => fn(),
+      runWithLlmLiveAttemptKind: (_k, fn) => fn(),
+    },
+    '../../llm/routeFallbackExecutor': {
+      closeStreamIteratorBounded: async (iterator) => { await iterator?.return?.(); },
+      executeWithRouteFallback: async (input) => {
+        const llm = await input.createLlm(input.primaryProvider, { taskType: input.taskType });
+        const resolved = { provider: 'openai', model: 'fixture', maxTokens: 6000 };
+        const value = await input.runAttempt(llm, resolved, { isFallback: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null });
+        return { value, llm, resolved, meta: { fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null } };
+      },
+      executeStreamWithRouteFallback: async (input) => {
+        const llm = await input.createLlm(input.primaryProvider, { taskType: input.taskType });
+        const resolved = { provider: 'openai', model: 'fixture', maxTokens: 6000 };
+        const opened = await input.openAttempt(llm, resolved, { isFallback: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null });
+        const meta = { fallbackUsed: false, routeDegraded: false, routeDegradedReason: null, primaryErrorSummary: null };
+        return {
+          stream: opened.rawStream,
+          getMeta: () => meta,
+          getResolved: () => opened.resolved ?? resolved,
+          getState: () => opened.state,
+          initialResolved: opened.resolved ?? resolved,
+          initialState: opened.state,
+        };
+      },
+    },
     '../../llm/reasoning': { ReasoningStreamCollector: class { push() { return ''; } flush() { return ''; } } },
     './writingLanguageRepair': { resolveStructuredRepairGuidance: () => '' },
     '../execution/describePrompt': {
