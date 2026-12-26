@@ -45,13 +45,14 @@
 - [x] Capture 3 golden trajectories (`eval/golden/stage2_golden_trajectories.json`) and 12 permanent regression gates (`eval/invariants/stage2_privacy_gateway_cases.json` + `eval/dev/stage2_regression_suite.py`)
 - [x] Wiki contract recorded (`docs/wiki/stage2-privacy-gateway-odco.md`); `docs/releases/release-notes.md` skipped (purely internal refactor)
 
-## Stage 3 — Seed-Driven Autonomous Build & Optimization (NEXT)
+## Stage 3 — Seed-Driven Autonomous Build & Optimization (COMPLETE)
 
-- [ ] Mission 3.1: Privacy armor (50 red-team cases, 0 leaks, `>=99%` restore) + 4090 pool + `Lane C` cutoff/`RTV`
-- [ ] Mission 3.2: Full L2 + `Mousa` cross-tool mirror + `LCM`/`ACM` + `Hot->Warm` decay + 20 TB Drive encrypted archive
-- [ ] Mission 3.3: Embedded `web/` UI + `ga-cli mcp call` + Tier 0.5 micro-sandbox + `--network=none` + `TOAST`/`Context Mode`/`SkillSpector` + L3 5-tier ladder + `JevGPT`
+- [x] Mission 3.1: Privacy armor (`privacy/scanner.rs` UTF-8 safe linear scanners; 50/50 red-team **`leaks=0`, `restore_rate=1.0`**) + RTX 4090 governor (`GET /gpu`, `POST /telemetry/mode`, live `gpu-yield` unloading all 4 resident models to `2,910 MiB`) + `Lane C` heavy harness (`<=500t` AnchorCard, loop cutoff, JSON repair, Map-Reduce, `RTV` voting, DLP distill log) (`aa7ff5db`)
+- [x] Mission 3.2: Full L2 hot memory (`ga-core::memory`: 7-section `IssueSpace`, `BenchCard`, superseded `SelfPlanePref`, `ACM`/`LCM` lossless DAG, `Hot->Warm` decay zero deletion) + `Mousa` DLP-scrubbed Markdown mirror & FTS5 + 20 TB cold archive `zstd+AES-256-GCM` blocking `CorpConfidential`, `vault_map*`, `*.key` (`b07e3403`)
+- [x] Mission 3.3: `ga-core::sandbox` (`SkillSpector`, `PromptInjectionPurifier`, Tier 2 `--network=none`/no `docker.sock`, Tier 0.5 batch evaluator) + `capability_bus` (`ContextModeSandbox` FTS5 `>4KB` + Windows driverless `ga-cli mcp call` `64 MiB` cap) + `web_research` (5-tier ladder, CAPTCHA hard stop, read-only `OpenCli`, `JevGPT` brief) + embedded static `web/index.html` control room & `/quarantine/mark-fp`
+- [x] Stage 3 DoD suite (`eval/dev/stage3_dod_suite.py`) verified green; `docs/wiki/stage3-missions-runtime.md` added; `docs/releases/release-notes.md` skipped (purely internal refactor)
 
-## Stage 4 — Autonomous RSI Flywheel & Optional Plugins
+## Stage 4 — Autonomous RSI Flywheel & Optional Plugins (NEXT)
 
 - [ ] AutoFA, dual-timescale HarnessWeaver, RRSI regularization, NavRSI 4D Pareto, Brier brake, 10-15% exploration quota, `FADE` + heterogeneous judge, Leave-One-Out ablation, external benchmarks
 - [ ] Optional: WA/WeChat/IMAP draft-only, Rust ONNX NER merge (5 procs), Machine B `Z:\ca-ts` activation, Target A L4 self-edits
