@@ -271,6 +271,11 @@ export function validateTurnAttachments(attachments?: readonly AssistantAttachme
           uiMessage: { key: "serviceErrors:assistantImageInvalid" },
         });
       }
+      if (attachment.dataUrl.length > ASSISTANT_ATTACHMENT_LIMITS.maxImageDataUrlLength) {
+        throw new AppError("图片大小超过上限，请压缩后再上传。", 400, {
+          uiMessage: { key: "serviceErrors:assistantImageTooLarge" },
+        });
+      }
       images.push(attachment);
     }
   }

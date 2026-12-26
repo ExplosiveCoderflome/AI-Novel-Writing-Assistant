@@ -64,6 +64,7 @@ import { toText } from "../services/novel/novelP0Utils";
 import type { PromptInvocationMeta } from "../prompting/core/promptTypes";
 import { ReasoningStreamCollector } from "./reasoning";
 import { claimModelRequest, currentModelRequestBudget } from "../platform/llm/retries";
+import { formatImageContentPart, redactInlineImageDataUrls } from "./debugLogging";
 
 export {
   parseStructuredLlmRawContentDetailed,
@@ -171,44 +172,29 @@ function buildInvokeMessages<T>(input: StructuredInvokeInput<T>): BaseMessage[] 
   throw new Error(`[${input.label}] missing prompt messages.`);
 }
 
-function formatImagePartSummary(part: unknown): string {
-  const record = part as { image_url?: { url?: unknown } | string };
-  const rawUrl = typeof record.image_url === "string"
-    ? record.image_url
-    : typeof record.image_url?.url === "string"
-      ? record.image_url.url
-      : "";
-  const match = /^data:(image\/[^;,]+);base64,(.*)$/i.exec(rawUrl);
-  if (match) {
-    const approxBytes = Math.floor((match[2].length * 3) / 4);
-    const approxKb = Math.max(1, Math.round(approxBytes / 1024));
-    return `[image: ${match[1].toLowerCase()}, ~${approxKb}KB]`;
-  }
-  return rawUrl ? "[image_url]" : "[image]";
-}
-
 export function formatLivePrompt(messages: BaseMessage[]): string {
   return messages.map((message, index) => {
     const role = message._getType?.() ?? `message_${index + 1}`;
     let content: string;
     if (typeof message.content === "string") {
-      content = message.content;
+      content = redactInlineImageDataUrls(message.content);
     } else if (Array.isArray(message.content)) {
       content = message.content.map((part) => {
-        if (typeof part === "string") return part;
+        if (typeof part === "string") return redactInlineImageDataUrls(part);
+        const imageSummary = formatImageContentPart(part);
+        if (imageSummary !== null) {
+          return imageSummary;
+        }
         if (part && typeof part === "object") {
-          const candidate = part as { type?: unknown; text?: unknown };
-          if (candidate.type === "image_url") {
-            return formatImagePartSummary(part);
-          }
+          const candidate = part as { text?: unknown };
           if (typeof candidate.text === "string") {
-            return candidate.text;
+            return redactInlineImageDataUrls(candidate.text);
           }
         }
-        return JSON.stringify(part);
+        return redactInlineImageDataUrls(JSON.stringify(part));
       }).join("\n");
     } else {
-      content = JSON.stringify(message.content);
+      content = redactInlineImageDataUrls(JSON.stringify(message.content));
     }
     return `[${role}]\n${content}`;
   }).join("\n\n");

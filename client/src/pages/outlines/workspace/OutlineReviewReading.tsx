@@ -16,13 +16,14 @@ import { findOutlineNode } from "../outlineNodes";
 
 interface Props {
   projectId: string; proposalId: string; version: number; document: OutlineDocument; locked: boolean; busy: boolean;
+  sessionId?: string;
   onReturn: (nodeId?: string) => void; onSelect: (id: string) => void;
   onApplied: (version: number, nodeId?: string) => void;
-  onRequest: (text: string, priorId: string, target?: LocalTarget) => void;
+  onRequest: (text: string, priorId: string, target?: LocalTarget, sessionId?: string) => void;
 }
 const statuses: Record<string,string> = { get applied() { return uiI18n.t("currentAccepted", {ns: "outlines"}); }, get partially_applied() { return uiI18n.t("currentPartiallyAccepted", {ns: "outlines"}); }, get superseded() { return uiI18n.t("currentFollowUpSuggestionsAvailable", {ns: "outlines"}); }, get rejected() { return uiI18n.t("currentDiscarded", {ns: "outlines"}); }, get stale() { return uiI18n.t("currentANewerOutlineVersionIsAvailable", {ns: "outlines"}); } };
 
-export function OutlineReviewReading({ projectId, proposalId, version, document, locked, busy, onReturn, onSelect, onApplied, onRequest }: Props) {
+export function OutlineReviewReading({ projectId, proposalId, version, document, locked, busy, sessionId, onReturn, onSelect, onApplied, onRequest }: Props) {
   useUiTranslation("outlines");
   const cache = useQueryClient();
   const [guidance, setGuidance] = useState("");
@@ -39,9 +40,13 @@ export function OutlineReviewReading({ projectId, proposalId, version, document,
   const ownerId = target?.id ?? payload?.volumeId ?? (operationNodes.length === 1 ? operationNodes[0] : undefined);
   const owner = ownerId ? findOutlineNode(document, ownerId) : undefined;
   const localHistoryKey = outlineReviewThread(projectId, target).queryKey;
+  const effectiveSessionId = !target && !payload?.volumeId
+    ? (proposal?.sessionId ?? sessionId ?? "default")
+    : undefined;
+  const wholeThread = outlineReviewThread(projectId, undefined, effectiveSessionId);
   const wholeHistory = useQuery<OutlineConversationTurn[]>({
-    queryKey: ["agent-conversation", "outline-workbench", projectId],
-    queryFn: async () => (await apiClient.get(`/outlines/${projectId}/conversation`, { errorPresentation: "inline" })).data.data,
+    queryKey: wholeThread.queryKey,
+    queryFn: async () => (await wholeThread.load()) as unknown as OutlineConversationTurn[],
     enabled: !!proposal && !target && !payload?.volumeId,
   });
   const revisions = useQuery({ queryKey: ["outline-revisions", projectId], queryFn: () => listOutlineRevisions(projectId) });
@@ -98,7 +103,7 @@ export function OutlineReviewReading({ projectId, proposalId, version, document,
       </div>} />
     {pending && target && !owner && <p role="status">{uiI18n.t("currentThisItemIsNotInTheCurrentDraft", {ns: "outlines"})}</p>}
     {canRequest && (stale || followUp ? <form className="outline-review-followup" onSubmit={e => {
-      e.preventDefault(); if (!submitting && (stale || guidance.trim())) onRequest(guidance.trim() || "请对照这份旧建议与当前大纲，重新给出适合当前稿的修改建议。", proposalId, target);
+      e.preventDefault(); if (!submitting && (stale || guidance.trim())) onRequest(guidance.trim() || "请对照这份旧建议与当前大纲，重新给出适合当前稿的修改建议。", proposalId, target, effectiveSessionId);
     }}>
       <label> {stale ? uiI18n.t("currentWhatWouldYouLikeToKeepFromThe", {ns: "outlines"}) : uiI18n.t("currentWhatElseWouldYouLikeToAdjust", {ns: "outlines"})}
         <textarea value={guidance} onChange={e => setGuidance(e.target.value)} maxLength={6000} rows={2}

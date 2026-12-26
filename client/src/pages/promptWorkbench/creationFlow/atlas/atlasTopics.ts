@@ -342,6 +342,7 @@ export const atlasScopes: AtlasScope[] = [
           ["agent.runtime.setup_guidance", "引导创作设置"],
           ["agent.runtime.setup_ideation", "启发故事构思"],
           ["agent.runtime.fallback_answer", "整理助手答复"],
+          ["agent.conversation.compress_summary", "压缩助手历史对话"],
           ["rag.contextual_chunk.prefix", "补充知识片段的上下文"],
         ] },
     ],

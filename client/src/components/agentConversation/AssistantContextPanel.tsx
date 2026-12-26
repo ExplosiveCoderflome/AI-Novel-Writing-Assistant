@@ -7,6 +7,7 @@ import {
   type AssistantContextConfig,
   type AssistantKind,
 } from "@ai-novel/shared/types/assistantEnhancements";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import {
   clearAssistantSessionSummary,
   compressAssistantSession,
@@ -46,6 +47,7 @@ export function AssistantContextPanel({
   sessionId,
   contextConfig,
   compressedSummary,
+  writingLanguage,
   open,
   onOpenChange,
   onChanged,
@@ -56,6 +58,7 @@ export function AssistantContextPanel({
   sessionId: string;
   contextConfig?: AssistantContextConfig;
   compressedSummary?: AssistantCompressedSummary | null;
+  writingLanguage?: WritingLanguage;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onChanged: () => void;
@@ -134,7 +137,12 @@ export function AssistantContextPanel({
   const handleCompress = async () => {
     setCompressing(true);
     try {
-      const response = await compressAssistantSession(assistantKind, resourceId, sessionId, {});
+      const response = await compressAssistantSession(
+        assistantKind,
+        resourceId,
+        sessionId,
+        writingLanguage ? { writingLanguage } : {},
+      );
       if (!response.success || !response.data) {
         toast.error(response.error || uiI18n.t("sessionActionFailed", { ns: "agentConversation" }));
         return;

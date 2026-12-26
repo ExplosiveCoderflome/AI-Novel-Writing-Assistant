@@ -62,6 +62,8 @@ export const ASSISTANT_ATTACHMENT_LIMITS = {
   thumbnailDimensionPx: 200,
   maxExcerptChars: 300,
   maxImageDataUrlLength: 6 * 1024 * 1024,
+  maxImageThumbnailDataUrlLength: 400_000,
+  maxTurnJsonBodyBytes: 32 * 1024 * 1024,
   allowedDocumentExtensions: [".txt", ".md", ".markdown", ".json", ".csv", ".docx"] as const,
   allowedImageMimeTypes: ["image/png", "image/jpeg", "image/webp", "image/gif"] as const,
 } as const;
@@ -127,7 +129,7 @@ export const assistantImageAttachmentInputSchema = z.object({
   dataUrl: z.string().min(20).max(ASSISTANT_ATTACHMENT_LIMITS.maxImageDataUrlLength),
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
-  thumbnailDataUrl: z.string().max(400_000).optional(),
+  thumbnailDataUrl: z.string().max(ASSISTANT_ATTACHMENT_LIMITS.maxImageThumbnailDataUrlLength).optional(),
 });
 
 export type AssistantImageAttachmentInput = z.infer<typeof assistantImageAttachmentInputSchema>;
@@ -151,7 +153,7 @@ export const assistantTurnAttachmentSummarySchema = z.object({
   excerpt: z.string().max(ASSISTANT_ATTACHMENT_LIMITS.maxExcerptChars + 4).optional(),
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
-  thumbnailDataUrl: z.string().max(400_000).optional(),
+  thumbnailDataUrl: z.string().max(ASSISTANT_ATTACHMENT_LIMITS.maxImageThumbnailDataUrlLength).optional(),
   visionDegraded: z.boolean().optional(),
 });
 
@@ -269,7 +271,7 @@ export const compressAssistantSessionInputSchema = z.object({
   provider: z.string().trim().min(1).max(80).optional(),
   model: z.string().trim().min(1).max(160).optional(),
   writingLanguage: z.enum(["zh-CN", "en"]).optional(),
-  keepRecentTurns: z.number().int().min(1).max(12).optional(),
+  keepRecentTurns: z.number().int().min(1).max(30).optional(),
 });
 
 export type CompressAssistantSessionInput = z.infer<typeof compressAssistantSessionInputSchema>;

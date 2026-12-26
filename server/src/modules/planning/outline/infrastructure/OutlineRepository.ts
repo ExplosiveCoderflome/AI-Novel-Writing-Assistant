@@ -2,6 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { validateOutlineDocument } from "../domain/outlineDocument";
 import { readWrittenChapterIds } from "../characterImpact/writtenChapters";
+import { parseAssistantScopeKey } from "../../../assistantSessions";
 import { AppError } from "../../../../middleware/errorHandler";
 
 export class OutlineRepository {
@@ -51,6 +52,19 @@ export class OutlineRepository {
     });
   }
   findProposal(projectId: string, id: string) { return this.db.outlineProposal.findFirst({ where: { id, projectId } }); }
+  async findProposalWithSession(projectId: string, id: string) {
+    const proposal = await this.findProposal(projectId, id);
+    if (!proposal) return null;
+    const turn = await this.db.agentConversationTurn.findFirst({
+      where: { resultId: proposal.id },
+      select: { scopeKey: true },
+    });
+    const parsed = turn ? parseAssistantScopeKey(turn.scopeKey) : null;
+    if (parsed?.assistantKind === "outline_workbench" && parsed.resourceId === projectId) {
+      return { ...proposal, sessionId: parsed.sessionId };
+    }
+    return proposal;
+  }
   async updateProposalStatus(id: string, status: string) {
     const result = await this.db.outlineProposal.updateMany({where: {id, status: "pending"}, data: {status}});
     if (!result.count) throw new AppError("这份提案已处理，请刷新建议。", 409, { uiMessage: { key: "serviceErrors:thisProposalWasProcessedRefreshTheSuggestions" } });

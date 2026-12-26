@@ -627,6 +627,7 @@ export default {
   "flowGuideWritingSetup": "引导创作设置",
   "flowInspireStoryIdeas": "启发故事构思",
   "flowPrepareTheAssistantSAnswer": "整理助手答复",
+  "flowCompressAssistantConversationHistory": "压缩助手历史对话",
   "flowAddContextToKnowledgePassages": "补充知识片段的上下文",
   "flowLoadingPromptVersions": "正在读取提示词版本…",
   "flowThePromptCatalogCouldNotBeLoaded": "提示词目录读取失败。",

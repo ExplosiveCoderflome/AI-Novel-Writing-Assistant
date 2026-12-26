@@ -26,7 +26,13 @@ const {
 const { formatLivePrompt } = require("../dist/llm/structuredInvoke");
 const { redactInvocationPayload } = require("../dist/platform/llm/usage");
 const { createAnthropicLLM } = require("../dist/llm/anthropicClient");
+const sessionLog = require("../dist/llm/sessionLogFile");
+const { attachLLMDebugLogging } = require("../dist/llm/debugLogging");
 const { classifyVisionSupport, resolveModelCapabilities } = require("../dist/llm/modelCapabilities");
+const { ASSISTANT_ATTACHMENT_LIMITS } = require("../../shared/dist/types/assistantEnhancements");
+const { createApp } = require("../dist/app");
+const { OutlineProposalService } = require("../dist/modules/planning/outline/application/OutlineProposalService");
+const { OutlineRepository } = require("../dist/modules/planning/outline/infrastructure/OutlineRepository");
 const {
   AssistantSessionService,
   AssistantSessionStore,
@@ -856,4 +862,386 @@ test("#508 outline default session never leaks proposals linked to non-default s
   assert.ok(!defaultTurns.some((t) => t.result?.id === "prop-508-branch-only"));
   assert.equal(branchTurns.length, 1);
   assert.equal(branchTurns[0].result?.id, "prop-508-branch-only");
+});
+
+test("#508 review P1-1: manual summary cursor inside recent window never duplicates turns or resets previousSummary on auto-compress", async () => {
+  const scopeKey = buildAssistantScopeKey("book_opening", "global", "open_cursor_508");
+  const makeTurns = (count) => Array.from({ length: count }, (_, i) => ({
+    id: `cur-turn-${i + 1}`,
+    status: "completed",
+    requestText: `author-request-${i + 1}`,
+    replyText: `assistant-reply-${i + 1}`,
+    createdAt: new Date(Date.now() + i * 1000),
+    contextVersion: "v1",
+    scopeKey,
+  }));
+  const allTurns = makeTurns(22);
+  await prisma.agentConversationTurn.createMany({ data: allTurns.slice(0, 10) });
+
+  const calls = [];
+  setPromptRunnerStructuredInvokerForTests(async (input) => {
+    const content = input.messages.map((m) => String(m.content)).join("\n");
+    calls.push(content);
+    const roundMatch = content.match(/author-request-\d+/g) ?? [];
+    return {
+      data: {
+        summary: `summary-covering:${roundMatch.join(",")}`,
+        keyDecisions: [`decision-call-${calls.length}`],
+        openQuestions: [],
+      },
+      repairUsed: false,
+      repairAttempts: 0,
+      tokenUsage: { promptTokens: 40, completionTokens: 20, totalTokens: 60 },
+    };
+  });
+
+  try {
+    // 1. Manually compress 10 turns keeping 4 recent => summarizes turns 1..6 (cursor cur-turn-6).
+    const manualSummary = await sessionService.compressSession("book_opening", "global", "open_cursor_508", {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      writingLanguage: "zh-CN",
+      keepRecentTurns: 4,
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(manualSummary.summarizedUpToTurnId, "cur-turn-6");
+    assert.equal(manualSummary.summarizedTurnCount, 6);
+
+    // 2. Re-running manual compress when cursor already covers candidates returns existing summary without resetting.
+    const unchanged = await sessionService.compressSession("book_opening", "global", "open_cursor_508", {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      writingLanguage: "zh-CN",
+      keepRecentTurns: 4,
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(unchanged.summarizedUpToTurnId, "cur-turn-6");
+    assert.equal(unchanged.summarizedTurnCount, 6);
+
+    // 3. With default auto window maxHistoryTurns=12 and summarizeThresholdTurns=4,
+    //    at 14, 16, 18 turns overflowEnd is 2, 4, 6 <= summarizedEnd (6):
+    //    must NOT re-summarize and recentRows must start at cur-turn-7 (no duplicate already-summarized turns).
+    const autoConfig = {
+      includedSections: ["catalog", "current_brief", "reference_book"],
+      chapterRange: null,
+      maxHistoryTurns: 12,
+      autoSummarize: true,
+      summarizeThresholdTurns: 4,
+    };
+    for (const total of [14, 16, 18]) {
+      const res = await prepareConversationHistoryWindow({
+        db: prisma,
+        assistantKind: "book_opening",
+        scopeKey,
+        rows: allTurns.slice(0, total),
+        contextConfig: autoConfig,
+        existingSummary: manualSummary,
+        provider: "deepseek",
+        model: "deepseek-chat",
+        writingLanguage: "zh-CN",
+      });
+      assert.equal(calls.length, 1, `should not re-summarize at total=${total}`);
+      assert.equal(res.compressedSummary.summarizedUpToTurnId, "cur-turn-6");
+      assert.equal(res.compressedSummary.summarizedTurnCount, 6);
+      assert.equal(res.recentRows[0].id, "cur-turn-7");
+      assert.equal(res.recentRows.length, total - 6);
+    }
+
+    // 4. At 22 turns overflowEnd=10, unsummarized is turns 7..10 (4 turns >= threshold 4):
+    //    must retain previousSummary, compress ONLY turns 7..10, and advance count to 10.
+    const autoRes = await prepareConversationHistoryWindow({
+      db: prisma,
+      assistantKind: "book_opening",
+      scopeKey,
+      rows: allTurns,
+      contextConfig: autoConfig,
+      existingSummary: manualSummary,
+      provider: "deepseek",
+      model: "deepseek-chat",
+      writingLanguage: "zh-CN",
+    });
+    assert.equal(calls.length, 2);
+    assert.match(calls[1], /上一版压缩摘要/);
+    assert.match(calls[1], /decision-call-1/);
+    const turnsSection = calls[1].split("=== 待压缩的历史轮次 ===")[1] ?? "";
+    assert.match(turnsSection, /author-request-7/);
+    assert.match(turnsSection, /author-request-10/);
+    assert.doesNotMatch(turnsSection, /author-request-6\b/);
+    assert.equal(autoRes.compressedSummary.summarizedUpToTurnId, "cur-turn-10");
+    assert.equal(autoRes.compressedSummary.summarizedTurnCount, 10);
+    assert.equal(autoRes.recentRows[0].id, "cur-turn-11");
+    assert.equal(autoRes.recentRows.length, 12);
+
+    // 5. Default manual compress keepRecentTurns aligns with contextConfig.maxHistoryTurns (not hardcoded 4).
+    const alignScope = buildAssistantScopeKey("book_opening", "global", "open_align_508");
+    const alignTurns = Array.from({ length: 10 }, (_, i) => ({
+      id: `align-turn-${i + 1}`,
+      status: "completed",
+      requestText: `align-req-${i + 1}`,
+      replyText: `align-rep-${i + 1}`,
+      createdAt: new Date(Date.now() + i * 1000),
+      contextVersion: "v1",
+      scopeKey: alignScope,
+    }));
+    await prisma.agentConversationTurn.createMany({ data: alignTurns });
+    await sessionService.updateSession("book_opening", "global", "open_align_508", {
+      contextConfig: { maxHistoryTurns: 6 },
+    });
+    const alignedSummary = await sessionService.compressSession("book_opening", "global", "open_align_508", {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      writingLanguage: "zh-CN",
+    });
+    assert.equal(alignedSummary.summarizedUpToTurnId, "align-turn-4");
+    assert.equal(alignedSummary.summarizedTurnCount, 4);
+  } finally {
+    setPromptRunnerStructuredInvokerForTests();
+  }
+});
+
+test("#508 review P1-2 server: OutlineProposalService.get attaches owning sessionId", async () => {
+  const projectId = "outline-508-prop-sess";
+  await seedOutlineProject(projectId);
+  const branchSession = await sessionService.createSession("outline_workbench", projectId, { title: "支线提案" });
+  await prisma.outlineProposal.create({
+    data: {
+      id: "prop-508-owned-branch",
+      projectId,
+      baseVersion: 1,
+      kind: "edit",
+      status: "pending",
+      requestText: "支线修改",
+      proposalJson: JSON.stringify({ operations: [] }),
+    },
+  });
+  await prisma.outlineProposal.create({
+    data: {
+      id: "prop-508-owned-unlinked",
+      projectId,
+      baseVersion: 1,
+      kind: "edit",
+      status: "pending",
+      requestText: "默认旧提案",
+      proposalJson: JSON.stringify({ operations: [] }),
+    },
+  });
+  await prisma.agentConversationTurn.create({
+    data: {
+      id: "turn-508-owned-branch",
+      scopeKey: outlineConversationScope(projectId, branchSession.sessionId),
+      contextVersion: "1",
+      requestText: "支线修改",
+      replyText: "已生成提案",
+      status: "completed",
+      resultId: "prop-508-owned-branch",
+    },
+  });
+
+  const service = new OutlineProposalService(new OutlineRepository(prisma));
+  const branchProposal = await service.get(projectId, "prop-508-owned-branch");
+  const unlinkedProposal = await service.get(projectId, "prop-508-owned-unlinked");
+  assert.equal(branchProposal.sessionId, branchSession.sessionId);
+  assert.equal(unlinkedProposal.sessionId, undefined);
+});
+
+test("#508 review #4: LLM debugLogging redacts image_url, Anthropic image, Gemini inlineData, and inline data URLs", async () => {
+  const rawBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQ==".repeat(8);
+  const dataUrl = `data:image/png;base64,${rawBase64}`;
+  const infoLogs = [];
+  const fileEntries = [];
+  const prev = {
+    info: console.info,
+    warn: console.warn,
+    append: sessionLog.appendLlmSessionLog,
+    env: process.env.LLM_DEBUG_LOG,
+  };
+  console.info = (...args) => infoLogs.push(args.join(" "));
+  console.warn = () => {};
+  sessionLog.appendLlmSessionLog = (entry) => fileEntries.push(entry);
+  process.env.LLM_DEBUG_LOG = "true";
+
+  const llm = {
+    invoke: async () => ({ content: "ok" }),
+    batch: async () => [],
+    stream: async () => ({
+      async *[Symbol.asyncIterator]() {
+        yield { content: "ok" };
+      },
+    }),
+  };
+  attachLLMDebugLogging(llm, { provider: "openai", model: "gpt-4o", temperature: 0 });
+
+  const messages = [
+    new HumanMessage({
+      content: [
+        { type: "text", text: `inline ${dataUrl}` },
+        { type: "image_url", image_url: { url: dataUrl } },
+        { type: "image", source: { type: "base64", media_type: "image/jpeg", data: rawBase64 } },
+        { inlineData: { mimeType: "image/webp", data: rawBase64 } },
+      ],
+    }),
+  ];
+  try {
+    await llm.invoke(messages);
+    for await (const _ of await llm.stream(messages)) {
+      // drain
+    }
+    const combinedConsole = infoLogs.join("\n");
+    const combinedFile = JSON.stringify(fileEntries);
+    assert.ok(!combinedConsole.includes(rawBase64), "console log leaked raw base64");
+    assert.ok(!combinedFile.includes(rawBase64), "session file log leaked raw base64");
+    assert.match(combinedConsole, /\[image: image\/png, ~\d+KB\]/);
+    assert.match(combinedConsole, /\[image: image\/jpeg, ~\d+KB\]/);
+    assert.match(combinedConsole, /\[image: image\/webp, ~\d+KB\]/);
+    assert.match(combinedFile, /\[image: image\/png, ~\d+KB\]/);
+    assert.match(combinedFile, /\[image: image\/jpeg, ~\d+KB\]/);
+    assert.match(combinedFile, /\[image: image\/webp, ~\d+KB\]/);
+
+    const liveText = formatLivePrompt(messages);
+    assert.ok(!liveText.includes(rawBase64), "formatLivePrompt leaked raw base64");
+    assert.match(liveText, /\[image: image\/jpeg, ~\d+KB\]/);
+  } finally {
+    console.info = prev.info;
+    console.warn = prev.warn;
+    sessionLog.appendLlmSessionLog = prev.append;
+    if (prev.env === undefined) delete process.env.LLM_DEBUG_LOG;
+    else process.env.LLM_DEBUG_LOG = prev.env;
+  }
+});
+
+test("#508 review #5: English book_opening session manual compress infers en and honors explicit writingLanguage", async () => {
+  const sessionId = "open_en_summary_508";
+  const scopeKey = bookOpeningScopeKey(sessionId);
+  const enBrief = { ...createEmptyOpeningBrief("en"), workingTitle: "Silent Harbour", logline: "A noir mystery." };
+  await prisma.agentConversationTurn.createMany({
+    data: [
+      {
+        id: "en-turn-1",
+        scopeKey,
+        contextVersion: "v1",
+        requestText: "Let's write a noir mystery in English.",
+        replyText: "Great! Let's outline Silent Harbour.",
+        status: "completed",
+        createdAt: new Date(Date.now() - 3000),
+        resultPayloadJson: JSON.stringify(buildOpeningTurnPayload({ brief: enBrief, quickReplies: [], readyToLaunch: false, missingNotes: [] })),
+      },
+      {
+        id: "en-turn-2",
+        scopeKey,
+        contextVersion: "v1",
+        requestText: "Keep the detective skeptical.",
+        replyText: "Noted, skeptical protagonist.",
+        status: "completed",
+        createdAt: new Date(Date.now() - 2000),
+        resultPayloadJson: JSON.stringify(buildOpeningTurnPayload({ brief: enBrief, quickReplies: [], readyToLaunch: false, missingNotes: [] })),
+      },
+      {
+        id: "en-turn-3",
+        scopeKey,
+        contextVersion: "v1",
+        requestText: "What about the ending?",
+        replyText: "An ambiguous dockside reveal.",
+        status: "completed",
+        createdAt: new Date(Date.now() - 1000),
+      },
+    ],
+  });
+
+  const capturedSystems = [];
+  setPromptRunnerStructuredInvokerForTests(async (input) => {
+    capturedSystems.push(input.messages.map((m) => String(m.content)).join("\n"));
+    return {
+      data: {
+        summary: "Author wants an English noir mystery titled Silent Harbour.",
+        keyDecisions: ["Skeptical detective protagonist"],
+        openQuestions: [],
+      },
+      repairUsed: false,
+      repairAttempts: 0,
+      tokenUsage: { promptTokens: 30, completionTokens: 20, totalTokens: 50 },
+    };
+  });
+  try {
+    await sessionService.compressSession("book_opening", "global", sessionId, {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      keepRecentTurns: 1,
+    });
+    assert.equal(capturedSystems.length, 1);
+    assert.match(capturedSystems[0], /Book Opening Assistant/);
+    assert.match(capturedSystems[0], /=== Turns to Compress ===/);
+    assert.match(capturedSystems[0], /Authoritative novel writing language: English/);
+
+    await sessionService.compressSession("book_opening", "global", sessionId, {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      writingLanguage: "zh-CN",
+      keepRecentTurns: 1,
+    });
+    // Cursor already at en-turn-2 so no extra LLM call happens; test explicit override on a fresh summary clear
+    await sessionService.clearSessionSummary("book_opening", "global", sessionId);
+    await sessionService.compressSession("book_opening", "global", sessionId, {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      writingLanguage: "en",
+      keepRecentTurns: 1,
+    });
+    assert.equal(capturedSystems.length, 2);
+    assert.match(capturedSystems[1], /Book Opening Assistant/);
+  } finally {
+    setPromptRunnerStructuredInvokerForTests();
+  }
+});
+
+test("#508 review #6: turn JSON body limit covers 4 max images + thumbnails + docs, scoped only to assistant turn routes", async () => {
+  const worstCaseTurnBytes =
+    ASSISTANT_ATTACHMENT_LIMITS.maxImagesPerTurn * ASSISTANT_ATTACHMENT_LIMITS.maxImageDataUrlLength
+    + ASSISTANT_ATTACHMENT_LIMITS.maxImagesPerTurn * ASSISTANT_ATTACHMENT_LIMITS.maxImageThumbnailDataUrlLength
+    + ASSISTANT_ATTACHMENT_LIMITS.maxTotalDocumentChars * 4
+    + 64 * 1024;
+  assert.ok(
+    ASSISTANT_ATTACHMENT_LIMITS.maxTurnJsonBodyBytes >= worstCaseTurnBytes,
+    `expected ${ASSISTANT_ATTACHMENT_LIMITS.maxTurnJsonBodyBytes} >= ${worstCaseTurnBytes}`,
+  );
+
+  // validateTurnAttachments rejects oversized image dataUrl directly
+  assert.throws(
+    () => validateTurnAttachments([{
+      id: "att_oversize",
+      kind: "image",
+      fileName: "big.png",
+      mimeType: "image/png",
+      sizeBytes: 1000,
+      dataUrl: `data:image/png;base64,${"A".repeat(ASSISTANT_ATTACHMENT_LIMITS.maxImageDataUrlLength)}`,
+    }]),
+    (err) => err instanceof AppError && err.statusCode === 400,
+  );
+
+  // Verify Express scoping on createApp(): 21 MB accepted past body-parser on turn route, rejected with 413 elsewhere
+  const app = createApp();
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  try {
+    const addr = server.address();
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const bigPadding = "A".repeat(21 * 1024 * 1024);
+    const payload = JSON.stringify({ requestId: "r-big", padding: bigPadding });
+
+    const turnRes = await fetch(`${baseUrl}/api/outlines/missing-outline/conversation/turns`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: payload,
+    });
+    assert.notEqual(turnRes.status, 413, "assistant turn route must allow >20MB payload");
+
+    const regularRes = await fetch(`${baseUrl}/api/outlines`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: payload,
+    });
+    assert.equal(regularRes.status, 413, "non-assistant route must keep 20MB limit");
+  } finally {
+    await new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  }
 });

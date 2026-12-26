@@ -41,6 +41,7 @@ export function useOutlineReviewTurn(projectId: string, onFinish: (proposalId: s
     if (turn.status !== "completed") setFailure(turn.replyText || "这一轮未能完成，可以调整要求后重试。");
     void cache.invalidateQueries({ queryKey: ["outline-pending", projectId] });
     void cache.invalidateQueries({ queryKey: ["outline-review", projectId] });
+    void cache.invalidateQueries({ queryKey: ["assistant-sessions", "outline_workbench", projectId] });
     onFinish(turn.result?.id, target);
   }, [turn, key, cache, projectId, onFinish, target]);
   const send = useMutation({
@@ -56,6 +57,7 @@ export function useOutlineReviewTurn(projectId: string, onFinish: (proposalId: s
       retry.current = null;
       track(result.turnId, result.target, result.sessionId);
       void cache.invalidateQueries({ queryKey: outlineReviewThread(projectId, result.target, result.sessionId).queryKey });
+      void cache.invalidateQueries({ queryKey: ["assistant-sessions", "outline_workbench", projectId] });
     },
   });
   return { track, target, send: send.mutate, busy: send.isPending || !!tracked, error: send.error?.message || failure || (tracked && history.error?.message), clearError: () => { setFailure(""); send.reset(); } };

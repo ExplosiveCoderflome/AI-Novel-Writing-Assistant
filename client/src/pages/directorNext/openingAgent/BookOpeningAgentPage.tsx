@@ -691,6 +691,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
                   sessionId={sessionId}
                   contextConfig={state?.contextConfig}
                   compressedSummary={state?.compressedSummary}
+                  writingLanguage={state?.brief?.writingLanguage ?? initialWritingLanguage}
                   open={contextPanelOpen}
                   onOpenChange={setContextPanelOpen}
                   onChanged={() => {
@@ -718,6 +719,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
                       sessionId={sessionId}
                       contextConfig={state?.contextConfig}
                       compressedSummary={state?.compressedSummary}
+                      writingLanguage={state?.brief?.writingLanguage ?? initialWritingLanguage}
                       open={false}
                       onOpenChange={setContextPanelOpen}
                       onChanged={() => {

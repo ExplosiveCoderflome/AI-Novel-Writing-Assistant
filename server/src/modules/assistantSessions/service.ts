@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type {
   AssistantKind,
   AssistantSessionCleanupInput,
@@ -10,6 +11,7 @@ import type {
 } from "@ai-novel/shared/types/assistantEnhancements";
 import { prisma } from "../../db/prisma";
 import { AppError } from "../../middleware/errorHandler";
+import { parseOpeningTurnPayload } from "../../app/director/bookOpeningAgent/brief";
 import { assertNovelDirectorVersion } from "../novel/director-routing";
 import { PrismaRunRepository } from "../director";
 import { resolveModel } from "../../llm/modelRouter";
@@ -26,7 +28,20 @@ import {
   generateAssistantSessionId,
   normalizeSessionId,
 } from "./scopes";
-import { AssistantSessionStore } from "./store";
+import { AssistantSessionStore, normalizeAssistantContextConfig } from "./store";
+
+function inferBookOpeningWritingLanguage(
+  rows: readonly { resultPayloadJson?: string | null }[],
+): WritingLanguage | undefined {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const payload = parseOpeningTurnPayload(rows[i].resultPayloadJson);
+    const lang = payload?.brief?.writingLanguage;
+    if (lang === "en" || lang === "zh-CN") {
+      return lang;
+    }
+  }
+  return undefined;
+}
 
 export class AssistantSessionService {
   private readonly store: AssistantSessionStore;
@@ -155,12 +170,16 @@ export class AssistantSessionService {
       }
     }
 
+    const inferredLanguage = kind === "book_opening"
+      ? inferBookOpeningWritingLanguage(rows)
+      : undefined;
     const writingLanguage = await resolveNovelWritingLanguage({
       novelId: kind === "book_edit" ? normalizedResource : undefined,
-      writingLanguage: input.writingLanguage,
+      writingLanguage: input.writingLanguage ?? inferredLanguage,
     }) ?? "zh-CN";
 
-    const keepRecentTurns = input.keepRecentTurns ?? Math.min(4, meta?.contextConfig?.maxHistoryTurns ?? 4);
+    const contextConfig = normalizeAssistantContextConfig(kind, meta?.contextConfig);
+    const keepRecentTurns = input.keepRecentTurns ?? contextConfig.maxHistoryTurns;
     const summary = await compressSessionHistoryNow({
       db: this.db,
       assistantKind: kind,

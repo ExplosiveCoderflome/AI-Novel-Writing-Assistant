@@ -29,12 +29,16 @@ const welcomeEdit = { get title() { return uiI18n.t("currentHowWouldYouLikeToAdj
 interface Props {
   projectId: string; version: number; document: OutlineDocument; starting: boolean; dirty: boolean;
   value: string; onChange: (value: string) => void; onSent: (turnId: string, sessionId?: string) => void; onOpenResult: (id: string) => void;
+  activeSessionId?: string; onSelectSession?: (sessionId: string) => void;
 }
-export function OutlineConversation({ projectId, version, document, starting, dirty, value, onChange, onSent, onOpenResult }: Props) {
+export function OutlineConversation({
+  projectId, version, document, starting, dirty, value, onChange, onSent, onOpenResult,
+  activeSessionId: controlledSessionId, onSelectSession: controlledOnSelectSession,
+}: Props) {
   useUiTranslation("outlines");
   const queryClient = useQueryClient();
   const storageKey = `outline-conversation-session:${projectId}`;
-  const [activeSessionId, setActiveSessionId] = useState<string>(() => {
+  const [uncontrolledSessionId, setUncontrolledSessionId] = useState<string>(() => {
     if (typeof window === "undefined") return "default";
     try {
       return window.localStorage.getItem(storageKey)?.trim() || "default";
@@ -42,21 +46,26 @@ export function OutlineConversation({ projectId, version, document, starting, di
       return "default";
     }
   });
+  const activeSessionId = controlledSessionId ?? uncontrolledSessionId;
   const [contextPanelOpen, setContextPanelOpen] = useState(false);
   const attachmentState = useAssistantAttachments();
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (controlledSessionId !== undefined || typeof window === "undefined") return;
     try {
-      setActiveSessionId(window.localStorage.getItem(`outline-conversation-session:${projectId}`)?.trim() || "default");
+      setUncontrolledSessionId(window.localStorage.getItem(`outline-conversation-session:${projectId}`)?.trim() || "default");
     } catch {
-      setActiveSessionId("default");
+      setUncontrolledSessionId("default");
     }
-  }, [projectId]);
+  }, [projectId, controlledSessionId]);
 
   const handleSelectSession = (nextSessionId: string) => {
-    setActiveSessionId(nextSessionId);
     attachmentState.clearAttachments();
+    if (controlledOnSelectSession) {
+      controlledOnSelectSession(nextSessionId);
+      return;
+    }
+    setUncontrolledSessionId(nextSessionId);
     try {
       window.localStorage.setItem(`outline-conversation-session:${projectId}`, nextSessionId);
     } catch {

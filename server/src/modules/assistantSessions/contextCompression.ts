@@ -47,14 +47,30 @@ export function formatCompressedSummaryForPrompt(
   return parts.join("\n");
 }
 
-function findTurnsAfterCursor<T extends ConversationRowLike>(
-  turns: readonly T[],
-  summarizedUpToTurnId?: string | null,
-): T[] {
-  if (!summarizedUpToTurnId) return [...turns];
-  const cursorIndex = turns.findIndex((turn) => turn.id === summarizedUpToTurnId);
-  if (cursorIndex < 0) return [...turns];
-  return turns.slice(cursorIndex + 1);
+function resolveSummaryCursor<T extends ConversationRowLike>(
+  completed: readonly T[],
+  summary: AssistantCompressedSummary | null | undefined,
+): {
+  cursorIndex: number;
+  hasValidCursor: boolean;
+  summarizedEnd: number;
+  priorCount: number;
+} {
+  const cursorId = summary?.summarizedUpToTurnId;
+  if (!cursorId || !summary) {
+    return { cursorIndex: -1, hasValidCursor: false, summarizedEnd: 0, priorCount: 0 };
+  }
+  const cursorIndex = completed.findIndex((turn) => turn.id === cursorId);
+  if (cursorIndex < 0) {
+    return { cursorIndex: -1, hasValidCursor: false, summarizedEnd: 0, priorCount: 0 };
+  }
+  const summarizedEnd = cursorIndex + 1;
+  return {
+    cursorIndex,
+    hasValidCursor: true,
+    summarizedEnd,
+    priorCount: Math.max(summary.summarizedTurnCount, summarizedEnd),
+  };
 }
 
 function hasAppSetting(db: Partial<Pick<PrismaClient, "appSetting">>): boolean {
@@ -130,28 +146,23 @@ export async function prepareConversationHistoryWindow<T extends ConversationRow
 }> {
   const completed = input.rows.filter((row) => row.status === "completed");
   const maxHistoryTurns = Math.max(1, input.contextConfig.maxHistoryTurns);
-  const overflowCount = Math.max(0, completed.length - maxHistoryTurns);
-  const overflow = completed.slice(0, overflowCount);
-  const recentRows = completed.slice(overflowCount);
+  const overflowEnd = Math.max(0, completed.length - maxHistoryTurns);
 
   let compressedSummary = input.existingSummary;
+  let cursor = resolveSummaryCursor(completed, compressedSummary);
   const canPersist = hasAppSetting(input.db);
   const allowAuto = input.allowAutoSummarize !== false && canPersist && input.contextConfig.autoSummarize;
 
-  if (allowAuto && overflow.length > 0) {
-    const unsummarized = findTurnsAfterCursor(overflow, compressedSummary?.summarizedUpToTurnId);
+  if (allowAuto && overflowEnd > cursor.summarizedEnd) {
+    const unsummarized = completed.slice(cursor.summarizedEnd, overflowEnd);
     const threshold = Math.max(1, input.contextConfig.summarizeThresholdTurns);
     if (unsummarized.length >= threshold) {
       try {
-        const previousCursorExists = compressedSummary?.summarizedUpToTurnId
-          ? overflow.some((turn) => turn.id === compressedSummary!.summarizedUpToTurnId)
-          : false;
-        const priorCount = previousCursorExists ? (compressedSummary?.summarizedTurnCount ?? 0) : 0;
         const nextSummary = await generateCompressedSummary({
           assistantKind: input.assistantKind,
           turnsToCompress: unsummarized,
-          previousSummary: previousCursorExists ? compressedSummary : null,
-          priorTotalSummarizedCount: priorCount,
+          previousSummary: cursor.hasValidCursor ? compressedSummary : null,
+          priorTotalSummarizedCount: cursor.priorCount,
           provider: input.provider,
           model: input.model,
           writingLanguage: input.writingLanguage,
@@ -162,11 +173,15 @@ export async function prepareConversationHistoryWindow<T extends ConversationRow
           compressedSummary: nextSummary,
         });
         compressedSummary = nextSummary;
+        cursor = resolveSummaryCursor(completed, compressedSummary);
       } catch (error) {
         console.warn("[assistant-sessions] auto history summarization skipped:", error);
       }
     }
   }
+
+  const recentStart = Math.max(overflowEnd, cursor.summarizedEnd);
+  const recentRows = completed.slice(recentStart);
 
   return {
     recentRows,
@@ -194,11 +209,14 @@ export async function compressSessionHistoryNow(input: {
     });
   }
   const keepCount = Math.max(1, Math.min(completed.length - 1, input.keepRecentTurns));
-  const candidates = completed.slice(0, completed.length - keepCount);
-  const unsummarized = findTurnsAfterCursor(candidates, input.existingSummary?.summarizedUpToTurnId);
+  const targetEnd = completed.length - keepCount;
+  const cursor = resolveSummaryCursor(completed, input.existingSummary);
+  const unsummarized = targetEnd > cursor.summarizedEnd
+    ? completed.slice(cursor.summarizedEnd, targetEnd)
+    : [];
 
   if (unsummarized.length === 0) {
-    if (input.existingSummary) {
+    if (cursor.hasValidCursor && input.existingSummary) {
       return input.existingSummary;
     }
     throw new AppError("当前没有新的可压缩历史轮次。", 400, {
@@ -206,15 +224,11 @@ export async function compressSessionHistoryNow(input: {
     });
   }
 
-  const previousCursorExists = input.existingSummary?.summarizedUpToTurnId
-    ? candidates.some((turn) => turn.id === input.existingSummary!.summarizedUpToTurnId)
-    : false;
-  const priorCount = previousCursorExists ? (input.existingSummary?.summarizedTurnCount ?? 0) : 0;
   const nextSummary = await generateCompressedSummary({
     assistantKind: input.assistantKind,
     turnsToCompress: unsummarized,
-    previousSummary: previousCursorExists ? input.existingSummary : null,
-    priorTotalSummarizedCount: priorCount,
+    previousSummary: cursor.hasValidCursor ? input.existingSummary : null,
+    priorTotalSummarizedCount: cursor.priorCount,
     provider: input.provider,
     model: input.model,
     writingLanguage: input.writingLanguage,
