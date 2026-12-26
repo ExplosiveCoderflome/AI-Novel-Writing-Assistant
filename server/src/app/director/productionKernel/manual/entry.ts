@@ -5,7 +5,12 @@ import type {DirectorNextServices} from "../../../../modules/director";
 import {readNovelDirectorIdentity} from "../../../../modules/novel/director-routing";
 import {hashProductionContent} from "../../../../modules/production";
 import type {PreparedChapter} from "../../../../modules/production";
-import type {RunContract} from "../../../../modules/director";
+import {
+  SERVER_RESTARTED_DIRECTOR_PAUSE_REASON,
+  SERVER_RESTARTED_PAUSE_DETAIL_ZH,
+  SERVER_RESTARTED_PAUSE_UI_MESSAGE,
+  type RunContract,
+} from "../../../../modules/director";
 import type {AuditReport} from "@ai-novel/shared/types/novel";
 import {AppError} from "../../../../middleware/errorHandler";
 import {resolveLLMClientOptions} from "../../../../llm/factory";
@@ -104,11 +109,18 @@ export function createManualChapterEntry(deps: ManualChapterEntryDependencies) {
       if (!["queued", "running"].includes(control.status)) {
         const pause = control.pauseJson ? JSON.parse(control.pauseJson) as SavedPause : null;
         const unknownClaims = pause?.kind === "manual_recovery" ? await readUnknownClaims(runId, novelId, pause) : null;
+        const isServerRestarted = !unknownClaims && pause?.reason === SERVER_RESTARTED_DIRECTOR_PAUSE_REASON;
         const message = unknownClaims
           ? `第 ${unknownClaims.chapterOrder} 章有一步结果待确认，请到导演台按章确认后继续。`
-          : pause?.reason ?? control.failureReason ?? "本章创作需要处理，请返回本书工作台查看。";
+          : isServerRestarted
+            ? SERVER_RESTARTED_PAUSE_DETAIL_ZH
+            : pause?.reason ?? control.failureReason ?? "本章创作需要处理，请返回本书工作台查看。";
         throw new AppError(message, 409, {
           runId, pauseKind: pause?.kind ?? null, pause, unknownClaims,
+          ...(isServerRestarted ? {
+            uiMessage: { ...SERVER_RESTARTED_PAUSE_UI_MESSAGE },
+            sourceActionUiMessage: { key: "serviceErrors:openBookDirectorWorkspace" },
+          } : {}),
           sourceRoute: source(novelId), sourceActionLabel: unknownClaims ? "去导演台按章确认" : "打开本书导演台"});
       }
       await wait(1000, undefined, {signal});

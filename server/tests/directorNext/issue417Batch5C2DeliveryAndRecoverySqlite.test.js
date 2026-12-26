@@ -534,3 +534,55 @@ test("C2: legacy null directorVersion aligns readiness with /final-review versio
   assert.equal(v2Readiness.canStartFinalReview, true);
   assert.equal((await fetch(`${baseUrl}/api/director-next/novels/${legacyV2Id}/final-review`)).status, 200);
 });
+
+test("C2: empty planned chapters do not inflate pendingReviewCount or inspectionScope totals while remaining blocking", async () => {
+  const novelId = "c2-empty-planned-counts";
+  await prisma.novel.create({
+    data: {
+      id: novelId,
+      title: "长篇规划空章口径测试",
+      estimatedChapterCount: 180,
+      directorVersion: "v2",
+      directorEpoch: 0,
+      description: "测试 180 章规划、3 章正文、33 章空条目。",
+    },
+  });
+  await prisma.directorNextRun.create({
+    data: {
+      id: "c2-empty-planned-run",
+      novelId,
+      driver: "auto",
+      planVersion: "v2",
+      contractJson: JSON.stringify({ executionEpoch: 0 }),
+      control: { create: { novelId, status: "completed" } },
+    },
+  });
+
+  const chapters = [];
+  for (let order = 1; order <= 36; order += 1) {
+    chapters.push({
+      id: `c2-epc-${order}`,
+      novelId,
+      order,
+      title: `第 ${order} 章`,
+      content: order <= 3 ? `第 ${order} 章正文内容，用于验证待复核口径。` : "",
+      chapterStatus: order <= 3 ? "completed" : "unplanned",
+      generationState: order <= 3 ? "approved" : "planned",
+    });
+  }
+  await prisma.chapter.createMany({ data: chapters });
+
+  const readiness = (await (await fetch(`${baseUrl}/api/director-next/novels/${novelId}/final-review/readiness`)).json()).data;
+  assert.equal(readiness.chapterScope.plannedCount, 180);
+  assert.equal(readiness.chapterScope.savedCount, 3);
+  assert.equal(readiness.chapterScope.pendingReviewCount, 3);
+  assert.equal(readiness.chapterScope.exportableCount, 3);
+  assert.equal(readiness.inspectionScope.totalChapters, 3);
+  assert.equal(readiness.inspectionScope.inspectedChapters, 0);
+  assert.equal(readiness.inspectionScope.uninspectedChapters, 3);
+  assert.equal(readiness.chapterScope.emptyOrders.length, 33);
+  assert.equal(readiness.chapterScope.missingOrders.length, 144);
+  assert.ok(readiness.blockingErrors.some((item) => item.code === "empty_chapter_prose"));
+  assert.ok(readiness.blockingErrors.some((item) => item.code === "chapter_order_gap"));
+  assert.equal(readiness.canDeliver, false);
+});

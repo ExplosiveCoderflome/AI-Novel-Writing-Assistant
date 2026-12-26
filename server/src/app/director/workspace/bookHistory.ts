@@ -11,6 +11,7 @@ import type { NovelSnapshotMeta } from "@ai-novel/shared/types/novelSnapshot";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { readRunExecutionEpoch } from "../../../modules/novel/director-routing";
+import { SERVER_RESTARTED_DIRECTOR_PAUSE_REASON } from "../../../modules/director";
 import {
   buildSnapshotChapterManifestFromData,
   countSnapshotChapterWords,
@@ -202,7 +203,11 @@ function buildRunCheckpoints(
       runEpoch === null ? "运行契约损坏（仅只读展示）" : null,
       row.control?.cursorStepId ? `当前步骤：${row.control.cursorStepId}` : null,
       gate?.stepId ? `待确认：${gate.stepId}` : null,
-      pause?.reason ? `暂停原因：${pause.reason}` : null,
+      pause?.reason
+        ? pause.reason === SERVER_RESTARTED_DIRECTOR_PAUSE_REASON
+          ? "暂停原因：服务重启后已安全暂停，等待作者确认继续"
+          : `暂停原因：${pause.reason}`
+        : null,
       row.control?.failureReason ? `中断原因：${row.control.failureReason}` : null,
     ].filter(Boolean);
     return {

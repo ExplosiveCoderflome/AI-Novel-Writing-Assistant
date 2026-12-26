@@ -40,3 +40,45 @@ test('V2 review and scoped audit return compatible JSON from the persisted kerne
   }
   assert.ok(f.calls.every(call => call[2] === 'audit'));
 });
+
+test('V2 manual SSE error frame carries localized restart guidance without raw server_restarted', async t => {
+  const { AppError } = require('../../../dist/middleware/errorHandler');
+  const {
+    SERVER_RESTARTED_DIRECTOR_PAUSE_REASON,
+    SERVER_RESTARTED_PAUSE_DETAIL_ZH,
+    SERVER_RESTARTED_PAUSE_UI_MESSAGE,
+  } = require('../../../dist/modules/director');
+  const app = express();
+  app.use(express.json());
+  app.use('/api/novels', api.createManualChapterRouter({
+    handles: async () => true,
+    start: async () => 'run-restart',
+    waitForResult: async () => {
+      throw new AppError(SERVER_RESTARTED_PAUSE_DETAIL_ZH, 409, {
+        runId: 'run-restart',
+        pauseKind: 'manual_recovery',
+        pause: { kind: 'manual_recovery', reason: SERVER_RESTARTED_DIRECTOR_PAUSE_REASON },
+        unknownClaims: null,
+        uiMessage: { ...SERVER_RESTARTED_PAUSE_UI_MESSAGE },
+        sourceActionUiMessage: { key: 'serviceErrors:openBookDirectorWorkspace' },
+        sourceRoute: '/lab/director/book',
+        sourceActionLabel: '打开本书导演台',
+      });
+    },
+  }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/novels/book/chapters/chapter/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  const body = await response.text();
+  assert.match(response.headers.get('content-type'), /text\/event-stream/);
+  assert.match(body, /"type":"error"/);
+  assert.match(body, /serviceErrors:directorRunPausedAfterServerRestart/);
+  assert.match(body, /服务重启/);
+  assert.doesNotMatch(body, /server_restarted/);
+});

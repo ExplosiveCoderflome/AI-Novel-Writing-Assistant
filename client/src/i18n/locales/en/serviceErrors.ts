@@ -12,6 +12,7 @@ export default {
   "agentRun": "Agent run failed.",
   "chapterList": "Couldn’t generate the chapter list.",
   "noRun": "Writing record not found.",
+  "reviewTaskNoReadableChapters": "There are no saved chapters with text in the selected review range.",
   "request": "Couldn’t process the request.",
   "createCharacterBeforeApplyingRelation": "Create “{{value}}” first before applying this character relationship.",
   "invalidCharacterCastRoleRegenerateTheEditPlan": "The role category for “{{value}}” is invalid. Regenerate the edit plan and try again.",
@@ -935,5 +936,7 @@ export default {
   "assistantSessionDeleteProtected": "This session is linked to a launched book or pending proposal. Confirm force delete to remove the conversation record.",
   "snapshotRestoreBlockedByActiveExecution": "An active or queued generation task is still running for this book. Pause or stop it before restoring the original book.",
   "snapshotBackupVerificationFailed": "Automatic pre-restore backup verification failed. Restore was aborted and the original book remains intact.",
-  "exportVersionMismatchReopenReview": "The selected version does not match the current manuscript. Reopen final review to confirm before downloading."
+  "exportVersionMismatchReopenReview": "The selected version does not match the current manuscript. Reopen final review to confirm before downloading.",
+  "directorRunPausedAfterServerRestart": "This writing run was active or queued before the server restarted and was paused automatically to avoid silent model usage. Review progress and confirm resume in the Director workspace when ready.",
+  "openBookDirectorWorkspace": "Open Book Director Workspace"
 } as const;

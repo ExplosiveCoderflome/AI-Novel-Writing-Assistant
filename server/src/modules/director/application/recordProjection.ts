@@ -1,4 +1,10 @@
-import {FactIntegrityError, type RunStatus} from "../domain";
+import {
+  FactIntegrityError,
+  SERVER_RESTARTED_DIRECTOR_PAUSE_REASON,
+  SERVER_RESTARTED_PAUSE_UI_MESSAGE,
+  formatDirectorPauseReasonForDisplay,
+  type RunStatus,
+} from "../domain";
 import {UnknownPlanVersionError, type ProjectionService} from "./projectionService";
 import type {RunRepository} from "./ports";
 import {DirectorProjectionUnavailableError} from "./diagnostics/errors";
@@ -10,6 +16,7 @@ export interface DirectorReadOnlyRecord {
   statusLabel: string;
   headline: string;
   detail: string | null;
+  detailUiMessage?: { key: string; params?: Record<string, string | number | boolean>; fallback?: string };
   progressLabel: string;
   recoveryLocation?: string | null;
   updatedAt?: string | null;
@@ -42,9 +49,14 @@ export class RecordProjection {
           : view.mode === "paused" || view.mode === "waiting_gate" || view.mode === "failed"
             ? view.nextActionGuidance
             : null;
+      const detailUiMessage = view.mode === "paused" && control?.pause?.reason === SERVER_RESTARTED_DIRECTOR_PAUSE_REASON
+        ? { ...SERVER_RESTARTED_PAUSE_UI_MESSAGE }
+        : undefined;
       return {
         runId, novelId: view.novelId, mode: view.mode, statusLabel: STATUS_LABELS[view.mode], headline: view.headline,
-        detail: view.detail, progressLabel: `${view.progress.done}/${view.progress.total} 个阶段完成`,
+        detail: view.detail,
+        ...(detailUiMessage ? { detailUiMessage } : {}),
+        progressLabel: `${view.progress.done}/${view.progress.total} 个阶段完成`,
         recoveryLocation,
         updatedAt: null,
         sourceRoute: view.sourceRoute, directorRoute: `/lab/director/${encodeURIComponent(view.novelId)}`,
@@ -60,11 +72,15 @@ export class RecordProjection {
       if (!contract || contract.runId !== runId || typeof contract.novelId !== "string" || !contract.novelId.trim()
         || !control || !Object.hasOwn(STATUS_LABELS, control.status)) throw error;
       const sourceRoute = `/lab/director/${encodeURIComponent(contract.novelId)}`;
+      const formattedPause = error instanceof DirectorProjectionUnavailableError
+        ? null
+        : formatDirectorPauseReasonForDisplay(control.pause?.reason);
       return {
         runId, novelId: contract.novelId, mode: control.status, statusLabel: STATUS_LABELS[control.status],
         headline: "创作结果需要检查",
         detail: error instanceof DirectorProjectionUnavailableError ? error.message
-          : control.pause?.reason ?? "请从本书创作页查看并处理保存结果。",
+          : formattedPause?.detail ?? "请从本书创作页查看并处理保存结果。",
+        ...(formattedPause?.detailUiMessage ? { detailUiMessage: formattedPause.detailUiMessage } : {}),
         progressLabel: "创作进度暂时无法读取",
         recoveryLocation: control.cursorStepId ?? null,
         updatedAt: null,

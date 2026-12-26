@@ -360,7 +360,9 @@ export function BookLearningSection({
                 <option value="">{t("readerStudio.bookLearning.sourcePlaceholder")}</option>
                 {sources.map((src) => (
                   <option key={`${src.sourceType}::${src.sourceRefId}`} value={`${src.sourceType}::${src.sourceRefId}`}>
-                    {src.title}
+                    {src.chapterCount > 0
+                      ? t("readerStudio.bookLearning.sourceOptionWithChapters", { title: src.title, count: src.chapterCount })
+                      : src.title}
                   </option>
                 ))}
               </select>

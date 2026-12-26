@@ -174,7 +174,7 @@ test("B4 focused review: structured plan, honest coverage, quote verification, i
     }
     if (asset.id === "novel.review.focused_cross_chapter_synthesis") {
       assert.deepEqual(promptInput.coverageStats.checkedChapterOrders, [1, 2]);
-      assert.deepEqual(promptInput.coverageStats.uncoveredChapterOrders, [4]);
+      assert.deepEqual(promptInput.coverageStats.uncoveredChapterOrders, []);
       assert.deepEqual(promptInput.coverageStats.insufficientChapterOrders, [3]);
       return {
         output: {
@@ -223,9 +223,10 @@ test("B4 focused review: structured plan, honest coverage, quote verification, i
   assert.equal(view1.status, "completed");
   assert.equal(view1.coverage.checkedCount, 2);
   assert.equal(view1.coverage.insufficientEvidenceCount, 1);
-  assert.equal(view1.coverage.uncoveredCount, 1);
+  assert.equal(view1.coverage.uncoveredCount, 0);
   assert.equal(view1.coverage.failedCount, 0);
   assert.equal(view1.coverage.staleCount, 0);
+  assert.equal(view1.chapters.some((c) => c.chapterOrder === 4), false, "out-of-range ch 4 must not be listed as uncovered");
   assert.deepEqual(view1.focusedSummary.groups[0].chapterOrders, [1, 2], "uncovered ch 4 must never leak into summary");
   assert.equal(view1.focusedSummary.groups[0].evidences.every((e) => e.verified), true);
   assert.equal(evidenceCalls, 3);
@@ -633,4 +634,152 @@ test("B4 drift fencing applies on chapter failure for both focused_review and fi
   await waitForReviewTaskIdleForTest(finalTask.id);
   const finalView = await projectTaskView("b4-drift-fail", finalTask.id);
   assert.equal(finalView.chapters[0].status, "stale", "drifted chapter failure in final_review must be marked stale");
+});
+
+test("B4 excludes empty planned and out-of-range chapters from uncovered counts, rejects all-empty scopes, and still marks mid-run emptied chapters uncovered", async (t) => {
+  const mixedChapters = [];
+  for (let order = 1; order <= 36; order += 1) {
+    mixedChapters.push({
+      order,
+      title: `第 ${order} 章`,
+      content: order <= 3 ? `林舟在第 ${order} 章推开木门，说：“先看清楚。”` : "",
+    });
+  }
+  await seedNovel("b4-empty-planned", mixedChapters);
+
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    if (asset.id === "novel.review.focused_chapter_evidence") {
+      return {
+        output: {
+          evidenceStatus: "matched",
+          summary: "已检查。",
+          observations: [{
+            paragraph: 1,
+            quote: "先看清楚。",
+            observation: "开场冷静",
+            dimension: "dialogue_voice",
+            groupKey: "语气稳定",
+            severity: "low",
+            characterNames: ["林舟"],
+            suggestion: "保持",
+          }],
+        },
+      };
+    }
+    if (asset.id === "novel.review.focused_cross_chapter_synthesis") {
+      assert.deepEqual(promptInput.coverageStats.checkedChapterOrders, [1, 2, 3]);
+      assert.deepEqual(promptInput.coverageStats.uncoveredChapterOrders, []);
+      return {
+        output: {
+          conclusion: "前三章语气统一。",
+          coverageNote: "已覆盖范围内全部 3 章。",
+          groups: [],
+        },
+      };
+    }
+    if (asset.id === "novel.review.checkup_chapter_signals") {
+      return {
+        output: {
+          evidenceStatus: "matched",
+          summary: "已体检。",
+          signals: [],
+        },
+      };
+    }
+    if (asset.id === "novel.review.full_book_checkup_synthesis") {
+      return {
+        output: {
+          overallSummary: "已体检 3 章可读正文。",
+          dimensions: [
+            { dimension: "character_motivation_voice", status: "healthy", summary: "稳定", evidences: [] },
+            { dimension: "time_space", status: "healthy", summary: "稳定", evidences: [] },
+            { dimension: "setting_resources", status: "healthy", summary: "稳定", evidences: [] },
+            { dimension: "foreshadowing_promises", status: "healthy", summary: "稳定", evidences: [] },
+            { dimension: "pacing_ending", status: "healthy", summary: "稳定", evidences: [] },
+          ],
+          topPriorities: [],
+        },
+      };
+    }
+    throw new Error(`Unexpected prompt: ${asset.id}`);
+  });
+
+  const focusedTask = await createAndStartReviewTask({
+    novelId: "b4-empty-planned",
+    kind: "focused_review",
+    userRequest: "检查前三章语气",
+    fromChapterOrder: 1,
+    toChapterOrder: 3,
+  });
+  await waitForReviewTaskIdleForTest(focusedTask.id);
+  const focusedView = await projectTaskView("b4-empty-planned", focusedTask.id);
+  assert.equal(focusedView.coverage.checkedCount, 3);
+  assert.equal(focusedView.coverage.uncoveredCount, 0);
+  assert.equal(focusedView.chapters.length, 3);
+
+  const checkupTask = await createAndStartReviewTask({
+    novelId: "b4-empty-planned",
+    kind: "full_book_checkup",
+    fromChapterOrder: 1,
+    toChapterOrder: 36,
+  });
+  await waitForReviewTaskIdleForTest(checkupTask.id);
+  const checkupView = await projectTaskView("b4-empty-planned", checkupTask.id);
+  assert.equal(checkupView.coverage.checkedCount, 3);
+  assert.equal(checkupView.coverage.uncoveredCount, 0);
+  assert.equal(checkupView.chapters.length, 3);
+
+  await assert.rejects(
+    () => createAndStartReviewTask({
+      novelId: "b4-empty-planned",
+      kind: "focused_review",
+      userRequest: "检查空章范围",
+      fromChapterOrder: 10,
+      toChapterOrder: 15,
+    }),
+    (err) => err.statusCode === 409 && err.details?.uiMessage?.key === "serviceErrors:reviewTaskNoReadableChapters",
+  );
+
+  // Mid-run emptied chapter MUST still become uncovered during execution
+  await seedNovel("b4-emptied-midrun", [
+    { order: 1, title: "第一章", content: "林舟推开木门。" },
+  ]);
+  const runnerOriginal = runner.runStructuredPrompt;
+  t.mock.method(runner, "runStructuredPrompt", async () => {
+    throw new Error("should not call model for emptied chapter");
+  });
+  const midrunTask = await prisma.manuscriptReviewTask.create({
+    data: {
+      novelId: "b4-emptied-midrun",
+      kind: "focused_review",
+      status: "paused",
+      sourcePage: "studio",
+      manuscriptVersion: "v1",
+      planFingerprint: "midrun",
+      modelKey: "default_route::default_model",
+      userRequest: "检查第一章",
+      targetChapterIdsJson: JSON.stringify(["b4-emptied-midrun-ch-1"]),
+      executionToken: "midrun-token",
+      runEpoch: 1,
+      pendingManualRecovery: true,
+      chapters: {
+        create: [{
+          novelId: "b4-emptied-midrun",
+          chapterId: "b4-emptied-midrun-ch-1",
+          chapterOrder: 1,
+          chapterTitle: "第一章",
+          sourceHash: "h1",
+          cacheKey: "k1",
+          status: "pending",
+        }],
+      },
+    },
+  });
+  await prisma.chapter.update({ where: { id: "b4-emptied-midrun-ch-1" }, data: { content: "" } });
+  await resumeReviewTask("b4-emptied-midrun", midrunTask.id);
+  await waitForReviewTaskIdleForTest(midrunTask.id);
+  const midrunView = await projectTaskView("b4-emptied-midrun", midrunTask.id);
+  assert.equal(midrunView.coverage.uncoveredCount, 1);
+  assert.equal(midrunView.chapters[0].status, "uncovered");
+  void runnerOriginal;
 });

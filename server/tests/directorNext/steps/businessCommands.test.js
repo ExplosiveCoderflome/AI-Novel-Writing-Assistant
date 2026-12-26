@@ -61,3 +61,34 @@ test('cancelling a run requests only owned jobs and leaves foreign jobs and pros
  await cancelBusiness({runId:'run',novelId:'book'},tx);
  assert.deepEqual(updates.map(row=>row.where.id),['owned','pending']);assert.ok(updates[0].data.cancelRequestedAt instanceof Date);assert.equal(updates[0].data.status,undefined);assert.equal(updates[1].data.status,'cancelled');
 });
+
+test('cancelling a run immediately finalizes orphaned or expired-lease running jobs while keeping live-leased running jobs graceful', async () => {
+  const updates = [];
+  const past = new Date(Date.now() - 60_000);
+  const future = new Date(Date.now() + 60_000);
+  const tx = {
+    directorNextEvent: { findMany: legacyBinding },
+    generationJob: {
+      findMany: async () => [
+        { id: 'orphan-cleared', status: 'running', executionOwner: null, executionLeaseExpiresAt: null, payload: JSON.stringify({ directorNext: { runId: 'run', decisions: [] } }) },
+        { id: 'orphan-expired', status: 'running', executionOwner: 'dead-owner', executionLeaseExpiresAt: past, payload: JSON.stringify({ directorNext: { runId: 'run', decisions: [] } }) },
+        { id: 'live-leased', status: 'running', executionOwner: 'live-owner', executionLeaseExpiresAt: future, payload: JSON.stringify({ directorNext: { runId: 'run', decisions: [] } }) },
+      ],
+      update: async input => updates.push(input),
+    },
+  };
+  await cancelBusiness({ runId: 'run', novelId: 'book' }, tx);
+  assert.deepEqual(updates.map(row => row.where.id), ['orphan-cleared', 'orphan-expired', 'live-leased']);
+  for (const idx of [0, 1]) {
+    assert.equal(updates[idx].data.status, 'cancelled');
+    assert.ok(updates[idx].data.cancelRequestedAt instanceof Date);
+    assert.ok(updates[idx].data.finishedAt instanceof Date);
+    assert.equal(updates[idx].data.heartbeatAt, null);
+    assert.equal(updates[idx].data.executionOwner, null);
+    assert.equal(updates[idx].data.executionLeaseExpiresAt, null);
+    assert.equal(updates[idx].data.pendingManualRecovery, false);
+  }
+  assert.ok(updates[2].data.cancelRequestedAt instanceof Date);
+  assert.equal(updates[2].data.status, undefined);
+  assert.equal(updates[2].data.finishedAt, undefined);
+});

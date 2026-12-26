@@ -211,11 +211,12 @@ export default {
     finalTaskPausedHint: "完稿检查已暂停，已完成章节不会重复检查。",
   },
   bookLearning: {
-    intro: "选择你有权使用的参考书稿，在与本书完全相同的章节范围内比较写法。参考材料与本书事实严格隔离，取消学习不会改动本书稿件、人物、规则或偏好。",
+    intro: "选择你有权使用的参考书稿（已启用的知识库书稿可直读原文，无需先建立向量索引），在与本书完全相同的章节范围内比较写法。参考材料与本书事实严格隔离，取消学习不会改动本书稿件、人物、规则或偏好。",
     isolationBanner: "仅读取所选第 {{from}}～{{to}} 章正文，绝不读取后续章节；学习结果默认只读保存，不自动写入本书设定。",
     comparativeHeading: "同范围拆书学习",
     sourceLabel: "参考书稿",
     sourcePlaceholder: "请选择参考书稿…",
+    sourceOptionWithChapters: "{{title}}（{{count}} 章）",
     noSourcesHint: "暂无可用参考书稿，请先导入知识文档、完成拆书或准备其他作品。",
     fromChapterLabel: "起始章",
     toChapterLabel: "结束章",

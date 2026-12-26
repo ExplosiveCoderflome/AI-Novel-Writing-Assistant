@@ -12,6 +12,7 @@ export default {
   "agentRun": "助手执行失败。",
   "chapterList": "章节列表生成失败。",
   "noRun": "找不到对应的创作记录。",
+  "reviewTaskNoReadableChapters": "指定审查范围内暂无已保存正文可供检查。",
   "request": "请求无法处理。",
   "createCharacterBeforeApplyingRelation": "角色「{{value}}」尚未创建，请先勾选并应用对应的新增角色项后再建立关系。",
   "invalidCharacterCastRoleRegenerateTheEditPlan": "角色「{{value}}」的角色分类无效，请重新生成方案后再应用。",
@@ -935,5 +936,7 @@ export default {
   "assistantSessionDeleteProtected": "该会话关联了已立项作品或待确认提案，请确认后强制删除。",
   "snapshotRestoreBlockedByActiveExecution": "当前作品仍有正在运行或排队中的生成任务，请先暂停或停止后再恢复原书。",
   "snapshotBackupVerificationFailed": "恢复前自动备份校验失败，已中止恢复并保持原书完整可用。",
-  "exportVersionMismatchReopenReview": "选定版本与当前书稿不一致，请重新打开完稿检查核对后再下载。"
+  "exportVersionMismatchReopenReview": "选定版本与当前书稿不一致，请重新打开完稿检查核对后再下载。",
+  "directorRunPausedAfterServerRestart": "服务重启前该创作仍在运行或排队，为避免重启或迁移数据库后在后台静默消耗模型额度，系统已自动暂停。核对当前进度后点击“从保存进度继续”即可接着推进。",
+  "openBookDirectorWorkspace": "打开本书导演台"
 } as const;

@@ -295,6 +295,7 @@ export interface DirectorRunRecord {
   statusLabel: string;
   headline: string;
   detail: string | null;
+  detailUiMessage?: import("@ai-novel/shared/types/api").UiMessage;
   progressLabel: string;
   recoveryLocation?: string | null;
   updatedAt?: string | null;

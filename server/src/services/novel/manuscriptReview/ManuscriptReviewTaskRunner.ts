@@ -195,18 +195,6 @@ export async function createAndStartReviewTask(
     });
 
     if (!inRange || !hasContent) {
-      chapterDrafts.push({
-        chapterId: ch.id,
-        chapterOrder: ch.order,
-        chapterTitle: ch.title,
-        sourceHash,
-        cacheKey,
-        status: "uncovered",
-        reusedFromTaskId: null,
-        resultJson: null,
-        errorMessage: !hasContent ? "本章暂无已保存正文" : "不在本次审查计划范围内",
-        checkedAt: null,
-      });
       continue;
     }
 
@@ -246,6 +234,12 @@ export async function createAndStartReviewTask(
         checkedAt: null,
       });
     }
+  }
+
+  if (chapterDrafts.length === 0) {
+    throw new AppError("指定审查范围内暂无已保存正文可供检查。", 409, {
+      uiMessage: { key: "serviceErrors:reviewTaskNoReadableChapters" },
+    });
   }
 
   const now = new Date();
