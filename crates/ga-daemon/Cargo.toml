@@ -12,3 +12,5 @@ uuid.workspace = true
 thiserror.workspace = true
 sha2.workspace = true
 hex.workspace = true
+ureq.workspace = true
+rand.workspace = true

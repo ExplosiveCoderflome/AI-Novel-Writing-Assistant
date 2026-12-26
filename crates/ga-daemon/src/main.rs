@@ -3,12 +3,15 @@
 mod cage;
 mod ipc;
 mod model_adapter;
+mod privacy_relay;
 mod prompt_cache;
 mod seed_loop;
 
 use ga_core::ledger::FlightRecorder;
+use ga_core::privacy::Sensitivity;
 use ga_core::scope_guard::MutationScope;
 use ipc::{serve_control_loop, ControlState};
+use privacy_relay::{run_lane_b_relay, OllamaClient, RelayModelMode, RelayRequest};
 use seed_loop::{run_evolve_attempt, EvolveRequest, ProposalSource};
 use serde_json::json;
 use std::env;
@@ -26,6 +29,8 @@ fn main() {
     match cmd {
         "serve" => run_serve(&args[1..]),
         "evolve" => run_evolve(&args[1..]),
+        "relay" => run_relay(&args[1..]),
+        "ollama-check" => run_ollama_check(),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -71,7 +76,7 @@ fn run_serve(args: &[String]) {
         );
     }
 
-    let state = Arc::new(ControlState::new(&data_dir));
+    let state = Arc::new(ControlState::new(&repo_root, &data_dir));
     if let Err(err) = serve_control_loop(&listen, state) {
         eprintln!("ga-daemon serve failed: {err}");
         std::process::exit(1);
@@ -147,6 +152,77 @@ fn run_evolve(args: &[String]) {
             std::process::exit(1);
         }
     }
+}
+
+fn run_relay(args: &[String]) {
+    let repo_root = flag_value(args, "--repo-root")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let data_dir = flag_value(args, "--data-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo_root.join(".ga-data"));
+    let prompt = flag_value(args, "--prompt").unwrap_or_else(|| {
+        eprintln!("--prompt is required");
+        std::process::exit(2);
+    });
+    let corp_terms = flag_value(args, "--corp-terms")
+        .map(|s| {
+            s.split(',')
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let presidio_url =
+        flag_value(args, "--presidio-url").unwrap_or_else(|| "http://127.0.0.1:18791".into());
+    let require_presidio = !has_flag(args, "--no-presidio");
+    let mode = if let Some(mock) = flag_value(args, "--mock-reply") {
+        RelayModelMode::MockReply(mock)
+    } else if has_flag(args, "--live-agy") {
+        RelayModelMode::LiveAgy
+    } else {
+        eprintln!("specify either --live-agy or --mock-reply <text>");
+        std::process::exit(2);
+    };
+    let req = RelayRequest {
+        repo_root,
+        data_dir,
+        prompt,
+        corp_terms,
+        sensitivity: Sensitivity::Personal,
+        presidio_url,
+        require_presidio,
+        mode,
+    };
+    match run_lane_b_relay(&req) {
+        Ok(out) => println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default()),
+        Err(err) => {
+            eprintln!("relay error: {err}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_ollama_check() {
+    let env_status = OllamaClient::check_pool_env();
+    let client = OllamaClient::new("http://127.0.0.1:11434");
+    let models = client.list_models().unwrap_or_default();
+    let embed_dims = client
+        .embed("embeddinggemma-2:latest", "generalagent pool check")
+        .map(|v| v.len())
+        .unwrap_or(0);
+    println!(
+        "{}",
+        json!({
+            "pool_env": env_status,
+            "models_count": models.len(),
+            "has_nimble_v3_9b": models.iter().any(|m| m.starts_with("nimble-v3:9b")),
+            "has_gemma4_e4b": models.iter().any(|m| m.starts_with("gemma4:e4b")),
+            "has_embeddinggemma_2": models.iter().any(|m| m.starts_with("embeddinggemma-2")),
+            "has_ovisocr3": models.iter().any(|m| m.starts_with("ovisocr3")),
+            "embedding_dims": embed_dims,
+        })
+    );
 }
 
 fn print_usage() {

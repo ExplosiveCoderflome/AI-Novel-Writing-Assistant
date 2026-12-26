@@ -3,4 +3,10 @@ name = "presidio-worker"
 version = "0.1.0"
 description = "Thin local CPU NER microservice for GeneralAgent Lane B privacy relay"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "presidio-analyzer",
+    "spacy",
+    "fastapi",
+    "uvicorn",
+    "httpx",
+]

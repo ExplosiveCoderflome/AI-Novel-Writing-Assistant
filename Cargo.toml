@@ -21,4 +21,8 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 thiserror = "2"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+aho-corasick = "1"
+aes-gcm = "0.10"
+rand = "0.8"
+ureq = { version = "2", features = ["json"] }
 ga-core = { path = "crates/ga-core" }

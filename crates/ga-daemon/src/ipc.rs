@@ -12,6 +12,8 @@ use std::time::Instant;
 
 pub struct ControlState {
     pub halted: AtomicBool,
+    pub repo_root: PathBuf,
+    pub data_dir: PathBuf,
     pub ledger_path: PathBuf,
     pub started_at: Instant,
     pub steers: Mutex<Vec<String>>,
@@ -19,9 +21,11 @@ pub struct ControlState {
 }
 
 impl ControlState {
-    pub fn new(data_dir: &Path) -> Self {
+    pub fn new(repo_root: &Path, data_dir: &Path) -> Self {
         Self {
             halted: AtomicBool::new(false),
+            repo_root: repo_root.to_path_buf(),
+            data_dir: data_dir.to_path_buf(),
             ledger_path: data_dir.join("flight_recorder.jsonl"),
             started_at: Instant::now(),
             steers: Mutex::new(Vec::new()),
@@ -152,6 +156,51 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
             let limit = parse_query_u64(query, "limit").unwrap_or(20).min(200) as usize;
             let entries = FlightRecorder::tail(&state.ledger_path, limit).unwrap_or_default();
             write_json(&mut stream, 200, json!({"entries": entries}))
+        }
+        ("POST", "/relay") => {
+            let val: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+            let prompt = val
+                .get("prompt")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if prompt.trim().is_empty() {
+                return write_json(&mut stream, 400, json!({"error": "empty prompt"}));
+            }
+            let corp_terms = val
+                .get("corp_terms")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(ToString::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let presidio_url = val
+                .get("presidio_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("http://127.0.0.1:18791")
+                .to_string();
+            let mode = if let Some(mock) = val.get("mock_reply").and_then(|v| v.as_str()) {
+                crate::privacy_relay::RelayModelMode::MockReply(mock.to_string())
+            } else {
+                crate::privacy_relay::RelayModelMode::LiveAgy
+            };
+            let req = crate::privacy_relay::RelayRequest {
+                repo_root: state.repo_root.clone(),
+                data_dir: state.data_dir.clone(),
+                prompt,
+                corp_terms,
+                sensitivity: ga_core::privacy::Sensitivity::Personal,
+                presidio_url,
+                require_presidio: val.get("require_presidio").and_then(|v| v.as_bool()).unwrap_or(true),
+                mode,
+            };
+            let _guard = state.ledger_lock.lock();
+            match crate::privacy_relay::run_lane_b_relay(&req) {
+                Ok(out) => write_json(&mut stream, 200, serde_json::to_value(out).unwrap_or_default()),
+                Err(err) => write_json(&mut stream, 503, json!({"error": err.to_string()})),
+            }
         }
         _ => write_json(&mut stream, 404, json!({"error": "not found", "path": path})),
     }
