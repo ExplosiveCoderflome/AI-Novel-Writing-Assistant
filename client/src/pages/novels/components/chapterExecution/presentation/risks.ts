@@ -71,6 +71,12 @@ function parseStructuredRiskFlags(input: string): string[] | null {
     const qualityLoopRisk = classifyChapterQualityLoopRisk(qualityLoop);
     if (qualityLoopRisk === "non_blocking_quality_debt") {
       labels.push(uiI18n.t("presentation.qualityDebtRecorded", {ns: "novelChapterExecution"}));
+    } else if (qualityLoopRisk === "blocking" && qualityLoop.recommendedAction === "continue") {
+      labels.push(uiI18n.t("presentation.additionalWritingSuggested", {ns: "novelChapterExecution"}));
+      const statusLabel = qualityLoopStatusLabel(
+        qualityLoop.overallStatus === "valid" ? "risk" : qualityLoop.overallStatus,
+      );
+      if (statusLabel) labels.push(statusLabel);
     } else {
       const actionLabel = qualityLoopActionLabel(qualityLoop.recommendedAction);
       const statusLabel = qualityLoopStatusLabel(qualityLoop.overallStatus);

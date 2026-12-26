@@ -24,6 +24,9 @@ const {
 const {
   buildChapterQualityLoopChapterUpdate,
 } = require("../dist/services/novel/quality/ChapterQualityLoopService.js");
+const {
+  chapterNeedsRepairTicket,
+} = require("../dist/services/novel/director/runtime/DirectorWorkspaceArtifactInventory.js");
 
 function score(overrides = {}) {
   return {
@@ -304,7 +307,7 @@ test("buildChapterQualityLoopChapterUpdate clears stale repair state after a val
 
   const update = buildChapterQualityLoopChapterUpdate({
     content: "这是一段已保存的正文。",
-    riskFlags: JSON.stringify({ qualityLoop: { recommendedAction: "patch_repair" } }),
+    riskFlags: JSON.stringify({ qualityLoop: { overallStatus: "risk", recommendedAction: "patch_repair", terminalAction: "defer_and_continue" } }),
     repairHistory: "[quality_loop old] status=invalid action=replan",
     chapterStatus: "needs_repair",
     generationState: "reviewed",
@@ -316,6 +319,12 @@ test("buildChapterQualityLoopChapterUpdate clears stale repair state after a val
   const riskFlags = JSON.parse(update.riskFlags);
   assert.equal(riskFlags.qualityLoop.recommendedAction, "continue");
   assert.equal(riskFlags.qualityLoop.source, "repair_recheck");
+  assert.equal(Object.hasOwn(riskFlags.qualityLoop, "completionBlocked"), false);
+  assert.equal(Object.hasOwn(riskFlags.qualityLoop, "terminalAction"), false);
+  assert.equal(classifyChapterQualityLoopRiskFlags(update.riskFlags), "none");
+  assert.equal(hasContinuableChapterQualityLoopRiskFlags(update.riskFlags), true);
+  assert.equal(readChapterQualityDebtDetails(update.riskFlags), null);
+  assert.equal(chapterNeedsRepairTicket({ chapterStatus: update.chapterStatus, riskFlags: update.riskFlags }), false);
 });
 
 test("buildChapterQualityLoopChapterUpdate records repair candidate selection without storing draft text", () => {
@@ -406,7 +415,7 @@ test("buildChapterQualityLoopChapterUpdate keeps a blocked manual review at a re
   assert.equal(update.generationState, "reviewed");
 });
 
-test("buildChapterQualityLoopChapterUpdate keeps chapter non-completed when allowChapterCompletion is false", () => {
+test("buildChapterQualityLoopChapterUpdate keeps chapter non-completed and blocking when allowChapterCompletion is false", () => {
   const assessment = buildChapterQualityLoopAssessment({
     chapterId: "chapter-repair-rejected",
     chapterOrder: 10,
@@ -419,7 +428,13 @@ test("buildChapterQualityLoopChapterUpdate keeps chapter non-completed when allo
   const update = buildChapterQualityLoopChapterUpdate(
     {
       content: "这是一段已保存的正文。",
-      riskFlags: null,
+      riskFlags: JSON.stringify({
+        qualityLoop: {
+          overallStatus: "risk",
+          recommendedAction: "patch_repair",
+          terminalAction: "defer_and_continue",
+        },
+      }),
       repairHistory: null,
       chapterStatus: "generating",
       generationState: "repaired",
@@ -435,8 +450,60 @@ test("buildChapterQualityLoopChapterUpdate keeps chapter non-completed when allo
   assert.equal(update.chapterStatus, "needs_repair");
   assert.equal(update.generationState, "reviewed");
   const qualityLoop = JSON.parse(update.riskFlags).qualityLoop;
-  assert.equal(qualityLoop.recommendedAction, "continue");
+  assert.equal(qualityLoop.overallStatus, "risk");
+  assert.equal(qualityLoop.recommendedAction, "patch_repair");
+  assert.equal(qualityLoop.patchFirstRequired, true);
+  assert.equal(qualityLoop.recheckRequired, true);
+  assert.equal(qualityLoop.completionBlocked, true);
   assert.equal(Object.hasOwn(qualityLoop, "terminalAction"), false);
+  assert.equal(classifyChapterQualityLoopRiskFlags(update.riskFlags), "blocking");
+  assert.equal(hasContinuableChapterQualityLoopRiskFlags(update.riskFlags), false);
+  assert.equal(readChapterQualityDebtDetails(update.riskFlags), null);
+  assert.equal(hasChapterQualityLoopReplanRequiredRiskFlags(update.riskFlags), false);
+  assert.equal(chapterNeedsRepairTicket({ chapterStatus: update.chapterStatus, riskFlags: update.riskFlags }), true);
+  assert.match(update.repairHistory, /status=risk action=patch_repair completion_blocked=true/);
+
+  const deferredBlocked = buildChapterQualityLoopChapterUpdate(
+    {
+      content: "这是一段已保存的正文。",
+      riskFlags: null,
+      repairHistory: null,
+      chapterStatus: "generating",
+      generationState: "repaired",
+    },
+    assessment,
+    "repair_recheck",
+    "defer_and_continue",
+    null,
+    null,
+    { allowChapterCompletion: false },
+  );
+  const deferredBlockedLoop = JSON.parse(deferredBlocked.riskFlags).qualityLoop;
+  assert.equal(Object.hasOwn(deferredBlockedLoop, "terminalAction"), false);
+  assert.equal(deferredBlockedLoop.completionBlocked, true);
+  assert.equal(classifyChapterQualityLoopRiskFlags(deferredBlocked.riskFlags), "blocking");
+  assert.equal(hasContinuableChapterQualityLoopRiskFlags(deferredBlocked.riskFlags), false);
+  assert.equal(readChapterQualityDebtDetails(deferredBlocked.riskFlags), null);
+  assert.equal(
+    chapterNeedsRepairTicket({ chapterStatus: deferredBlocked.chapterStatus, riskFlags: deferredBlocked.riskFlags }),
+    true,
+  );
+});
+
+test("quality loop projection classifies explicit completion-blocked valid/continue flags as blocking", () => {
+  for (const extra of [{ completionBlocked: true }, { allowChapterCompletion: false }]) {
+    const riskFlags = JSON.stringify({
+      qualityLoop: {
+        overallStatus: "valid",
+        recommendedAction: "continue",
+        ...extra,
+      },
+    });
+    assert.equal(classifyChapterQualityLoopRiskFlags(riskFlags), "blocking");
+    assert.equal(hasContinuableChapterQualityLoopRiskFlags(riskFlags), false);
+    assert.equal(readChapterQualityDebtDetails(riskFlags), null);
+    assert.equal(hasChapterQualityLoopReplanRequiredRiskFlags(riskFlags), false);
+  }
 });
 
 test("quality loop projection classifies deferred patch repair as non-blocking debt", () => {

@@ -50,6 +50,7 @@ export interface ChapterQualityLoopAssessment {
   recommendedAction: ChapterQualityLoopAction;
   patchFirstRequired: boolean;
   recheckRequired: boolean;
+  completionBlocked?: boolean;
   pauseReason?: string | null;
   rootCauseCode?: ChapterFailureClassification["code"] | null;
   blockingObligations?: ChapterExecutionMissingObligation[];
@@ -88,6 +89,9 @@ export function classifyChapterQualityLoopRisk(
     rootCauseCode === "replan_required"
     || recommendedAction === "replan"
   ) {
+    return "blocking";
+  }
+  if (qualityLoop.completionBlocked === true || qualityLoop.allowChapterCompletion === false) {
     return "blocking";
   }
   // A chapter can carry local quality debt while the autopilot is explicitly

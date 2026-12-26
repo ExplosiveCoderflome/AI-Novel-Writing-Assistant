@@ -86,18 +86,42 @@ function serializeRiskFlags(
   });
 }
 
+function normalizeAssessmentForPersistence(
+  assessment: ChapterQualityLoopAssessment,
+  allowChapterCompletion: boolean,
+): ChapterQualityLoopAssessment {
+  if (allowChapterCompletion) {
+    return assessment;
+  }
+  const overallStatus = assessment.overallStatus === "valid" || assessment.overallStatus === "missing"
+    ? "risk"
+    : assessment.overallStatus;
+  const recommendedAction = assessment.recommendedAction === "continue"
+    ? "patch_repair"
+    : assessment.recommendedAction;
+  return {
+    ...assessment,
+    overallStatus,
+    recommendedAction,
+    patchFirstRequired: recommendedAction === "patch_repair" ? true : assessment.patchFirstRequired,
+    recheckRequired: true,
+    completionBlocked: true,
+  };
+}
+
 function appendRepairHistory(
   previous: string | null | undefined,
   assessment: ChapterQualityLoopAssessment,
   terminalAction?: RecordChapterQualityLoopInput["terminalAction"],
 ): string | undefined {
-  if (assessment.recommendedAction === "continue") {
+  if (assessment.recommendedAction === "continue" && !assessment.completionBlocked) {
     return undefined;
   }
   const line = [
     `[quality_loop ${assessment.evaluatedAt}]`,
     `status=${assessment.overallStatus}`,
     `action=${assessment.recommendedAction}`,
+    assessment.completionBlocked ? "completion_blocked=true" : "",
     terminalAction ? `terminal=${terminalAction}` : "",
     assessment.signals
       .filter((signal) => signal.status !== "valid")
@@ -141,19 +165,27 @@ export function buildChapterQualityLoopChapterUpdate(
   repairSelection?: RecordChapterQualityLoopInput["repairSelection"],
   options?: { allowChapterCompletion?: boolean },
 ): Prisma.ChapterUpdateInput {
-  const nextRepairHistory = appendRepairHistory(chapter.repairHistory, assessment, terminalAction);
   const allowChapterCompletion = options?.allowChapterCompletion ?? true;
+  const persistedAssessment = normalizeAssessmentForPersistence(assessment, allowChapterCompletion);
+  const persistedTerminalAction = allowChapterCompletion && persistedAssessment.recommendedAction !== "continue"
+    ? (terminalAction ?? null)
+    : null;
+  const nextRepairHistory = appendRepairHistory(
+    chapter.repairHistory,
+    persistedAssessment,
+    persistedTerminalAction,
+  );
   const shouldContinueChapter = allowChapterCompletion
-    && (assessment.recommendedAction === "continue" || terminalAction === "defer_and_continue");
+    && (persistedAssessment.recommendedAction === "continue" || persistedTerminalAction === "defer_and_continue");
   const continuableChapterState = shouldContinueChapter
     ? resolveContinuableChapterState(chapter)
     : {};
   return {
     riskFlags: serializeRiskFlags(
       chapter.riskFlags,
-      assessment,
+      persistedAssessment,
       source,
-      terminalAction,
+      persistedTerminalAction,
       qualityDebtAttribution,
       repairSelection,
     ),
@@ -191,7 +223,8 @@ export class ChapterQualityLoopService {
       );
     }
 
-    const assessment = buildChapterQualityLoopAssessment({
+    const allowChapterCompletion = input.allowChapterCompletion ?? true;
+    const rawAssessment = buildChapterQualityLoopAssessment({
       chapterId: input.chapterId,
       chapterOrder: input.chapterOrder ?? chapter.order,
       score: input.score,
@@ -199,7 +232,8 @@ export class ChapterQualityLoopService {
       runtimePackage: input.runtimePackage,
       replanRecommendation: input.replanRecommendation,
     });
-    const terminalAction = assessment.recommendedAction === "continue"
+    const assessment = normalizeAssessmentForPersistence(rawAssessment, allowChapterCompletion);
+    const terminalAction = !allowChapterCompletion || assessment.recommendedAction === "continue"
       ? null
       : input.terminalAction ?? null;
     await chapterLifecycleService.applyQualityAssessmentState({
@@ -211,7 +245,7 @@ export class ChapterQualityLoopService {
         terminalAction,
         input.qualityDebtAttribution,
         input.repairSelection,
-        { allowChapterCompletion: input.allowChapterCompletion },
+        { allowChapterCompletion },
       ),
       ...(input.expectedContentHash !== undefined ? { expectedContentHash: input.expectedContentHash } : {}),
       ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
