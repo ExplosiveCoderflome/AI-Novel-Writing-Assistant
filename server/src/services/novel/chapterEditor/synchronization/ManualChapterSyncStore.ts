@@ -53,9 +53,12 @@ export async function readManualChapterSyncState(novelId: string, chapterId: str
   const payload = JSON.parse(marker.metadataJson ?? "null") as Partial<ManualChapterSyncPayload> | null;
   if (!payload?.revision) return "failed" as const;
   const job = await db.novelSideEffectJob.findUnique({
-    where: { idempotencyKey: manualSyncJobKey(chapterId, payload.revision, payload.resumedReviewId) }, select: { status: true },
+    where: { idempotencyKey: manualSyncJobKey(chapterId, payload.revision, payload.resumedReviewId) },
+    select: { status: true, leaseExpiresAt: true },
   });
-  return job?.status === "pending" || job?.status === "running" ? "pending" as const : "failed" as const;
+  const runningAndAlive = job?.status === "running"
+    && (!job.leaseExpiresAt || job.leaseExpiresAt.getTime() > Date.now());
+  return job?.status === "pending" || runningAndAlive ? "pending" as const : "failed" as const;
 }
 
 /**

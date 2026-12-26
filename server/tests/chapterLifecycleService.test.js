@@ -382,3 +382,63 @@ test("pipeline does not regenerate a chapter when正文 persistence is uncertain
     novelEventBus.emit = originals.emit;
   }
 });
+
+test("fenced applyQualityAssessmentState and markGenerationState reject stale content hash and concurrent updates", async (t) => {
+  const { hashChapterContent } = require("../dist/services/novel/runtime/lifecycle/ChapterLifecycleService.js");
+  const service = new ChapterLifecycleService();
+  const baseUpdatedAt = new Date("2026-12-26T00:00:00.000Z");
+  const oldContent = "旧正文内容";
+  const newContent = "作者新保存正文内容";
+  let currentChapter = { content: newContent, updatedAt: baseUpdatedAt };
+  let updateManyCalls = 0;
+  let updateManyResult = { count: 1 };
+
+  stubDatabaseMethod(t, prisma, "$transaction", async (callback) => callback({
+    chapter: {
+      findUnique: async () => currentChapter,
+      updateMany: async () => {
+        updateManyCalls += 1;
+        return updateManyResult;
+      },
+    },
+  }));
+
+  await assert.rejects(
+    () => service.applyQualityAssessmentState({
+      chapterId: "chapter-1",
+      data: { riskFlags: "{}" },
+      expectedContentHash: hashChapterContent(oldContent),
+    }),
+    ChapterContentVersionConflictError,
+  );
+  assert.equal(updateManyCalls, 0);
+
+  await assert.rejects(
+    () => service.markGenerationState("chapter-1", "approved", {
+      expectedContentHash: hashChapterContent(oldContent),
+    }),
+    ChapterContentVersionConflictError,
+  );
+  assert.equal(updateManyCalls, 0);
+
+  currentChapter = { content: oldContent, updatedAt: baseUpdatedAt };
+  updateManyResult = { count: 0 };
+
+  await assert.rejects(
+    () => service.applyQualityAssessmentState({
+      chapterId: "chapter-1",
+      data: { riskFlags: "{}" },
+      expectedContentHash: hashChapterContent(oldContent),
+    }),
+    ChapterContentVersionConflictError,
+  );
+  assert.equal(updateManyCalls, 1);
+
+  await assert.rejects(
+    () => service.markGenerationState("chapter-1", "approved", {
+      expectedContentHash: hashChapterContent(oldContent),
+    }),
+    ChapterContentVersionConflictError,
+  );
+  assert.equal(updateManyCalls, 2);
+});

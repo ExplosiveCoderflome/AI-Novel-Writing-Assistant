@@ -18,6 +18,7 @@ import morgan from "morgan";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { ensureRuntimeDatabaseReady } from "./db/runtimeMigrations";
 import { TimelineFinalizationStore } from "./modules/timeline";
+import { recoverInterruptedChapterArtifactSyncsOnStartup } from "./services/novel/chapterEditor/synchronization";
 import { errorHandler } from "./middleware/errorHandler";
 import { authMiddleware, establishAccessSession } from "./middleware/auth";
 import { loadProviderApiKeys } from "./llm/factory";
@@ -469,7 +470,21 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
   const readOnly = isDemoReadOnly();
   if (!readOnly) scheduleLogRetentionCleanup();
   await ensureRuntimeDatabaseReady();
-  if (!readOnly) await new TimelineFinalizationStore().markPreexistingRunningAsStale();
+  if (!readOnly) {
+    await new TimelineFinalizationStore().markPreexistingRunningAsStale();
+    const syncRecovery = await recoverInterruptedChapterArtifactSyncsOnStartup();
+    if (
+      syncRecovery.jobsRecovered > 0
+      || syncRecovery.leasesReleased > 0
+      || syncRecovery.markersRequeued > 0
+      || syncRecovery.markersSettled > 0
+      || syncRecovery.markersFailed > 0
+      || syncRecovery.markersSuperseded > 0
+      || syncRecovery.subCheckpointsReset > 0
+    ) {
+      console.info("[server] recovered interrupted chapter artifact syncs on startup.", syncRecovery);
+    }
+  }
 
   const ragCompatibilityReport = isDemoSandbox() ? null : await initializeRagSettingsCompatibility();
   if (

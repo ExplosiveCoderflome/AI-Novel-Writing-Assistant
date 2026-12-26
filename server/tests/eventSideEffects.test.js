@@ -372,3 +372,73 @@ test("background lease renewal is conditional on the current worker and unexpire
   now = new Date("2026-05-26T00:00:03.000Z");
   assert.equal(await service.renewLease(job, 2000), false);
 });
+
+test("recoverStartupRunningJobs requeues running jobs started before process restart without touching newer jobs", async () => {
+  const fake = createFakeJobDb();
+  const service = createService(fake, { now: () => new Date("2026-05-26T00:00:00.000Z") });
+  await service.enqueueJob({
+    novelId: "novel-1",
+    jobType: "chapter.manualSync",
+    idempotencyKey: "manual-sync-old",
+    payload: { novelId: "novel-1", chapterId: "ch-1", contentHash: "h1", revision: "r1" },
+  });
+  const oldJob = await service.leaseNext({
+    workerId: "dead-worker",
+    leaseMs: 120_000,
+    now: new Date("2026-05-26T00:00:00.000Z"),
+  });
+  fake.jobs[0].updatedAt = new Date("2026-05-26T00:00:10.000Z");
+  assert.equal(oldJob.leaseExpiresAt.toISOString(), "2026-05-26T00:02:00.000Z");
+
+  const startedAt = new Date("2026-05-26T00:00:30.000Z");
+  await service.enqueueJob({
+    novelId: "novel-1",
+    jobType: "chapter.manualSync",
+    idempotencyKey: "manual-sync-new",
+    payload: { novelId: "novel-1", chapterId: "ch-2", contentHash: "h2", revision: "r2" },
+  });
+  await service.leaseNext({
+    workerId: "new-worker",
+    leaseMs: 120_000,
+    now: startedAt,
+  });
+  fake.jobs[1].updatedAt = new Date("2026-05-26T00:00:31.000Z");
+
+  const recovered = await service.recoverStartupRunningJobs(startedAt);
+  assert.equal(recovered, 1);
+  assert.equal(fake.jobs[0].status, "failed");
+  assert.equal(fake.jobs[0].leaseOwner, null);
+  assert.equal(fake.jobs[0].leaseExpiresAt, null);
+  assert.equal(fake.jobs[0].runAfter.toISOString(), startedAt.toISOString());
+  assert.equal(fake.jobs[1].status, "running");
+  assert.equal(fake.jobs[1].leaseOwner, "new-worker");
+});
+
+test("worker tick periodically recovers expired running jobs and executes them immediately", async () => {
+  const fake = createFakeJobDb();
+  let now = new Date("2026-05-26T00:00:00.000Z");
+  const service = createService(fake, { now: () => now });
+  await service.enqueueJob({
+    novelId: "novel-1",
+    jobType: "novel.pipelineSnapshot",
+    idempotencyKey: "expired-on-tick",
+    payload: { novelId: "novel-1", jobId: "job-1", label: "pipeline-job-1" },
+  });
+  await service.leaseNext({ workerId: "crashed-worker", leaseMs: 1000, now });
+  now = new Date("2026-05-26T00:00:05.000Z");
+
+  const executed = [];
+  const worker = new NovelSideEffectWorker(service, {
+    async execute(job) {
+      executed.push(job.idempotencyKey);
+    },
+  }, {
+    workerId: "live-worker",
+    leaseMs: 10_000,
+    pollMs: 1_000,
+  });
+
+  await worker.tick();
+  assert.deepEqual(executed, ["expired-on-tick"]);
+  assert.equal(fake.jobs[0].status, "succeeded");
+});
