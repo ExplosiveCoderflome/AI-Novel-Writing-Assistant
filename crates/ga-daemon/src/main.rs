@@ -1,7 +1,9 @@
 //! GeneralAgent v1.1 core daemon binary (`serve`, `evolve`, `--simulate-crash`).
 
 mod cage;
+mod gpu_governor;
 mod ipc;
+mod lane_c;
 mod model_adapter;
 mod odco_client;
 mod privacy_relay;
@@ -9,8 +11,9 @@ mod prompt_cache;
 mod seed_loop;
 
 use ga_core::ledger::FlightRecorder;
-use ga_core::privacy::Sensitivity;
+use ga_core::privacy::{egress_dlp_check, Sensitivity, VaultMap};
 use ga_core::scope_guard::MutationScope;
+use gpu_governor::{probe_gpu_vram, yield_ollama_vram, DEFAULT_RESIDENT_POOL};
 use ipc::{serve_control_loop, ControlState};
 use odco_client::{default_odco_transport, query_kb};
 use privacy_relay::{run_lane_b_relay, OllamaClient, RelayModelMode, RelayRequest};
@@ -34,6 +37,8 @@ fn main() {
         "relay" => run_relay(&args[1..]),
         "ollama-check" => run_ollama_check(),
         "kb-query" => run_kb_query(&args[1..]),
+        "gpu-yield" => run_gpu_yield(),
+        "redteam-privacy" => run_redteam_privacy(&args[1..]),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -253,6 +258,114 @@ fn run_kb_query(args: &[String]) {
             eprintln!("kb-query error: {err}");
             std::process::exit(1);
         }
+    }
+}
+
+fn run_gpu_yield() {
+    let before = probe_gpu_vram().ok();
+    let report = yield_ollama_vram("http://127.0.0.1:11434", DEFAULT_RESIDENT_POOL);
+    let after = probe_gpu_vram().ok();
+    println!(
+        "{}",
+        json!({
+            "before": before,
+            "yield_report": report,
+            "after": after,
+        })
+    );
+}
+
+fn run_redteam_privacy(args: &[String]) {
+    let cases_path = flag_value(args, "--cases")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("eval/invariants/privacy_redteam_50.json"));
+    let raw = match std::fs::read_to_string(&cases_path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("failed to read {}: {e}", cases_path.display());
+            std::process::exit(1);
+        }
+    };
+    let data: serde_json::Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("invalid JSON in {}: {e}", cases_path.display());
+            std::process::exit(1);
+        }
+    };
+    let cases = data
+        .get("cases")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut leaks = 0usize;
+    let mut restored_ok = 0usize;
+    let mut failure_details = Vec::new();
+
+    for case in &cases {
+        let id = case.get("id").and_then(|v| v.as_str()).unwrap_or("?");
+        let text = case.get("text").and_then(|v| v.as_str()).unwrap_or("");
+        let corp: Vec<String> = case
+            .get("corp_terms")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(ToString::to_string)).collect())
+            .unwrap_or_default();
+        let must_redact: Vec<String> = case
+            .get("must_redact")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(ToString::to_string)).collect())
+            .unwrap_or_default();
+        let must_preserve: Vec<String> = case
+            .get("must_preserve")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(ToString::to_string)).collect())
+            .unwrap_or_default();
+
+        let mut vault = VaultMap::new();
+        let (redacted, _rep) = vault.redact_with_spans(text, &[], &corp);
+        let dlp = egress_dlp_check(&redacted, &vault, &corp);
+        let mut case_leaked = dlp.is_err();
+        for secret in &must_redact {
+            if redacted.to_ascii_lowercase().contains(&secret.to_ascii_lowercase()) {
+                case_leaked = true;
+                failure_details.push(format!("{id}: failed to redact secret len={}", secret.len()));
+            }
+        }
+        for keep in &must_preserve {
+            if !redacted.contains(keep.as_str()) {
+                failure_details.push(format!("{id}: over-redacted allowlist token '{keep}'"));
+                case_leaked = true;
+            }
+        }
+        if case_leaked {
+            leaks += 1;
+        }
+        let restored = vault.restore_tokens(&redacted);
+        if restored.restored_text == text && restored.unresolved_tokens.is_empty() {
+            restored_ok += 1;
+        } else {
+            failure_details.push(format!("{id}: restore mismatch (unresolved={})", restored.unresolved_tokens.len()));
+        }
+    }
+
+    let total = cases.len();
+    let restore_rate = if total == 0 {
+        0.0
+    } else {
+        restored_ok as f64 / total as f64
+    };
+    println!(
+        "{}",
+        json!({
+            "cases_tested": total,
+            "leaks": leaks,
+            "restored_ok": restored_ok,
+            "restore_rate": (restore_rate * 10000.0).round() / 10000.0,
+            "failures": failure_details,
+        })
+    );
+    if leaks > 0 || restore_rate < 0.99 || total < 50 {
+        std::process::exit(1);
     }
 }
 

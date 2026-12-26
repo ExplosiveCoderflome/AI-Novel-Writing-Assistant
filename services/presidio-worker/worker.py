@@ -59,16 +59,22 @@ _PRESERVE_TOKEN_RE = re.compile(r"\b(?:sha256:[a-fA-F0-9]{16,64}|onto::[^\s\"'<>
 
 _DETERMINISTIC_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("API_KEY_OPENAI", re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}\b")),
-    ("API_KEY_GITHUB", re.compile(r"\bghp_[A-Za-z0-9]{20,}\b")),
+    ("API_KEY_GITHUB", re.compile(r"\b(?:ghp|gho)_[A-Za-z0-9]{16,}\b")),
     ("API_KEY_AWS", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("API_KEY_GOOGLE", re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}\b")),
-    ("API_KEY_SLACK", re.compile(r"\bxoxb-[0-9A-Za-z\-]{16,}\b")),
+    ("API_KEY_SLACK", re.compile(r"\bxox[bp]-[0-9A-Za-z\-]{16,}\b")),
+    ("API_KEY_GITLAB", re.compile(r"\bglpat-[A-Za-z0-9_\-]{14,}\b")),
+    ("API_KEY_NPM", re.compile(r"\bnpm_[A-Za-z0-9]{14,}\b")),
+    ("JWT_TOKEN", re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b")),
+    ("BEARER_TOKEN", re.compile(r"(?i)(?<=Bearer\s)[A-Za-z0-9_\-.=+/]{10,}")),
+    ("DB_CONN_URL", re.compile(r"(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?)://[^\s\"'<>@]+@[^\s\"'<>]+")),
     ("PEM_PRIVATE_KEY", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----")),
     ("EMAIL_ADDRESS", re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")),
-    ("IPV4_ADDRESS", re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b")),
+    ("IPV4_ADDRESS", re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:/\d{1,2})?\b")),
     ("CN_MOBILE", re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")),
     ("CN_ID_CARD", re.compile(r"(?<!\d)\d{17}[\dXx](?!\d)")),
-    ("WIN_USER_PATH", re.compile(r"[A-Za-z]:\\Users\\[A-Za-z0-9._\-]+\\")),
+    ("WIN_USER_PATH", re.compile(r"[A-Za-z]:\\Users\\[A-Za-z0-9._\-\\]+")),
+    ("UNC_PATH", re.compile(r"\\\\[A-Za-z0-9._\-]+\\[A-Za-z0-9._\-\\]+")),
 )
 
 _LOCK = threading.Lock()

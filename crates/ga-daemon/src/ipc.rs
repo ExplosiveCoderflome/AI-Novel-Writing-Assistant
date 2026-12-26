@@ -157,6 +157,35 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
             let entries = FlightRecorder::tail(&state.ledger_path, limit).unwrap_or_default();
             write_json(&mut stream, 200, json!({"entries": entries}))
         }
+        ("GET", "/gpu") => {
+            let status = crate::gpu_governor::probe_gpu_vram();
+            match status {
+                Ok(s) => write_json(&mut stream, 200, serde_json::to_value(s).unwrap_or_default()),
+                Err(e) => write_json(&mut stream, 503, json!({"error": e})),
+            }
+        }
+        ("POST", "/telemetry/mode") => {
+            let val: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+            let mode = val.get("mode").and_then(|v| v.as_str()).unwrap_or("Normal");
+            let yield_res = if mode.eq_ignore_ascii_case("Stop") {
+                Some(crate::gpu_governor::yield_ollama_vram(
+                    "http://127.0.0.1:11434",
+                    crate::gpu_governor::DEFAULT_RESIDENT_POOL,
+                ))
+            } else {
+                None
+            };
+            let _guard = state.ledger_lock.lock();
+            if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                let _ = rec.append(
+                    "telemetry",
+                    "gpu_mode_changed",
+                    "gpu_governor",
+                    json!({"mode": mode, "yielded": yield_res.is_some()}),
+                );
+            }
+            write_json(&mut stream, 200, json!({"mode": mode, "yield_report": yield_res}))
+        }
         ("POST", "/relay") => {
             let val: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
             let prompt = val

@@ -1,16 +1,19 @@
 //! Layer 03 Lane B privacy primitives:
-//! - Rust Aho-Corasick + deterministic secret/PII scanner inheriting `OntologyAgent 5c8e750` allowlist
+//! - Rust Aho-Corasick + deterministic secret/PII scanner (`scanner.rs`) inheriting `OntologyAgent 5c8e750` allowlist
 //! - AES-256-GCM encrypted local `VaultMap` (`plaintext <-> «ENT_XX»`)
 //! - Fail-Closed Egress DLP gate
 //! - Confidence gate (`max(p0) >= 0.90`, Upgrade 3A)
 //! - Sensitivity-gated read-only semantic cache (`embeddinggemma-2`, Upgrade 3A)
 
+pub mod scanner;
+
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use aho_corasick::{AhoCorasickBuilder, MatchKind};
 use rand::RngCore;
+use scanner::scan_deterministic_secret_spans;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use thiserror::Error;
@@ -464,91 +467,6 @@ fn char_range_to_bytes(s: &str, c_start: usize, c_end: usize) -> Option<(usize, 
         (Some(a), Some(b)) if a < b => Some((a, b)),
         _ => None,
     }
-}
-
-fn scan_deterministic_secret_spans(text: &str) -> Vec<(usize, usize)> {
-    let mut spans = BTreeSet::new();
-
-    // Token prefix secrets: sk-, ghp_, AKIA, AIza, xoxb-
-    for prefix in ["sk-", "ghp_", "AKIA", "AIza", "xoxb-"] {
-        let mut offset = 0;
-        while let Some(rel) = text[offset..].find(prefix) {
-            let start = offset + rel;
-            let mut end = start + prefix.len();
-            let bytes = text.as_bytes();
-            while end < bytes.len()
-                && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_' || bytes[end] == b'-')
-            {
-                end += 1;
-            }
-            if end - start >= 18 {
-                spans.insert((start, end));
-            }
-            offset = end.max(start + 1);
-        }
-    }
-
-    // Emails
-    let bytes = text.as_bytes();
-    for (i, &b) in bytes.iter().enumerate() {
-        if b == b'@' {
-            let mut l = i;
-            while l > 0 && is_email_local(bytes[l - 1]) {
-                l -= 1;
-            }
-            let mut r = i + 1;
-            while r < bytes.len() && is_email_domain(bytes[r]) {
-                r += 1;
-            }
-            while r > i + 1 && bytes[r - 1] == b'.' {
-                r -= 1;
-            }
-            if l < i && r > i + 3 && text[i + 1..r].contains('.') {
-                spans.insert((l, r));
-            }
-        }
-    }
-
-    // IPv4 addresses and 11-digit CN mobile numbers
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i].is_ascii_digit() {
-            let start = i;
-            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
-                i += 1;
-            }
-            let token = &text[start..i].trim_end_matches('.');
-            let real_end = start + token.len();
-            if is_ipv4(token) {
-                spans.insert((start, real_end));
-            } else if token.len() == 11
-                && token.starts_with('1')
-                && token.bytes().all(|c| c.is_ascii_digit())
-            {
-                spans.insert((start, real_end));
-            }
-        } else {
-            i += 1;
-        }
-    }
-
-    spans.into_iter().collect()
-}
-
-fn is_email_local(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'%' | b'+' | b'-')
-}
-
-fn is_email_domain(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')
-}
-
-fn is_ipv4(s: &str) -> bool {
-    let parts: Vec<&str> = s.split('.').collect();
-    if parts.len() != 4 {
-        return false;
-    }
-    parts.iter().all(|p| !p.is_empty() && p.len() <= 3 && p.parse::<u8>().is_ok())
 }
 
 #[cfg(test)]
