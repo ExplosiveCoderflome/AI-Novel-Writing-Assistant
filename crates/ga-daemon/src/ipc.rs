@@ -17,6 +17,7 @@ pub struct ControlState {
     pub ledger_path: PathBuf,
     pub started_at: Instant,
     pub steers: Mutex<Vec<String>>,
+    pub quarantine_items: Mutex<Vec<Value>>,
     pub ledger_lock: Mutex<()>,
 }
 
@@ -29,6 +30,7 @@ impl ControlState {
             ledger_path: data_dir.join("flight_recorder.jsonl"),
             started_at: Instant::now(),
             steers: Mutex::new(Vec::new()),
+            quarantine_items: Mutex::new(Vec::new()),
             ledger_lock: Mutex::new(()),
         }
     }
@@ -83,6 +85,38 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
 
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     match (method, path) {
+        ("GET", "/") | ("GET", "/index.html") => {
+            let html = include_str!("../../../web/index.html");
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+                html.len()
+            );
+            stream.write_all(resp.as_bytes())?;
+            stream.flush()
+        }
+        ("GET", "/quarantine") => {
+            let items = state
+                .quarantine_items
+                .lock()
+                .map(|v| v.clone())
+                .unwrap_or_default();
+            write_json(&mut stream, 200, json!({"items": items}))
+        }
+        ("POST", "/quarantine/mark-fp") => {
+            let val: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
+            let qid = val.get("id").and_then(|v| v.as_str()).unwrap_or("unknown").to_string();
+            let note = val.get("note").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let _guard = state.ledger_lock.lock();
+            if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                let _ = rec.append(
+                    &qid,
+                    "quarantine_false_positive_lesson",
+                    "owner_web_ui",
+                    json!({"quarantine_id": qid, "note": note}),
+                );
+            }
+            write_json(&mut stream, 200, json!({"marked_fp": true, "id": qid}))
+        }
         ("GET", "/health") => write_json(
             &mut stream,
             200,

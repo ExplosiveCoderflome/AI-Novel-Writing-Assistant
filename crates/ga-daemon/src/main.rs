@@ -1,6 +1,7 @@
 //! GeneralAgent v1.1 core daemon binary (`serve`, `evolve`, `--simulate-crash`).
 
 mod cage;
+mod capability_bus;
 mod gpu_governor;
 mod ipc;
 mod lane_c;
@@ -10,6 +11,7 @@ mod odco_client;
 mod privacy_relay;
 mod prompt_cache;
 mod seed_loop;
+mod web_research;
 
 use ga_core::ledger::FlightRecorder;
 use ga_core::privacy::{egress_dlp_check, Sensitivity, VaultMap};
@@ -40,6 +42,7 @@ fn main() {
         "kb-query" => run_kb_query(&args[1..]),
         "gpu-yield" => run_gpu_yield(),
         "redteam-privacy" => run_redteam_privacy(&args[1..]),
+        "mcp-call" => run_mcp_call(&args[1..]),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -367,6 +370,32 @@ fn run_redteam_privacy(args: &[String]) {
     );
     if leaks > 0 || restore_rate < 0.99 || total < 50 {
         std::process::exit(1);
+    }
+}
+
+fn run_mcp_call(args: &[String]) {
+    let target = args.first().cloned().unwrap_or_else(|| {
+        eprintln!("usage: ga-daemon mcp-call <target_cmd_or_url> <tool_name> [args_json] [--data-dir <dir>]");
+        std::process::exit(2);
+    });
+    let tool = args.get(1).cloned().unwrap_or_else(|| {
+        eprintln!("tool_name is required");
+        std::process::exit(2);
+    });
+    let args_json = args
+        .get(2)
+        .filter(|s| !s.starts_with("--"))
+        .cloned()
+        .unwrap_or_else(|| "{}".into());
+    let data_dir = flag_value(args, "--data-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".ga-data"));
+    match capability_bus::invoke_mcp_ephemeral(&target, &tool, &args_json, &data_dir) {
+        Ok(out) => println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default()),
+        Err(e) => {
+            eprintln!("mcp-call error: {e}");
+            std::process::exit(1);
+        }
     }
 }
 

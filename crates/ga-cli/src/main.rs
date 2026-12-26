@@ -25,6 +25,7 @@ fn main() {
         "evolve" => cmd_evolve(rest),
         "kb-query" => cmd_daemon_passthrough("kb-query", rest),
         "relay" => cmd_daemon_passthrough("relay", rest),
+        "mcp" => cmd_mcp(rest),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -250,6 +251,14 @@ fn cmd_daemon_passthrough(subcmd: &str, args: &[String]) {
             std::process::exit(1);
         }
     }
+}
+
+fn cmd_mcp(args: &[String]) {
+    if args.first().map(|s| s.as_str()) != Some("call") {
+        eprintln!("usage: ga-cli mcp call <target_cmd_or_url> <tool_name> [args_json]");
+        std::process::exit(2);
+    }
+    cmd_daemon_passthrough("mcp-call", &args[1..]);
 }
 
 fn print_usage() {
