@@ -6,15 +6,25 @@ import { buildNovelTxtExport, exportVersion } from "../../../modules/export";
 import { saveManualChapterContent } from "../../../services/novel/chapterEditor/persistence/ManualChapterStore";
 import { queueRagUpsert } from "../../../services/novel/novelCoreSupport";
 import { readFinalManuscript } from "./manuscript";
+import { readFinalDeliveryReadiness, writeFinalApprovalReceipt } from "./deliveryReadiness";
 
 export async function finalReviewWorkspace(novelId: string): Promise<FinalReview> {
   return prisma.$transaction(async (tx) => {
     const { chapters, version, manuscriptVersion } = await readFinalManuscript(tx, novelId);
     const receipt = await tx.directorFinalApproval.findUnique({ where: { novelId } });
+    const inspectedByChapterId = new Map(
+      chapters.map((chapter) => [chapter.id, chapter.findings === null ? null : chapter.findings.length]),
+    );
+    const deliverySummary = await readFinalDeliveryReadiness(tx, novelId, {
+      inspectedByChapterId,
+      manuscriptVersionOverride: manuscriptVersion,
+    });
     return {
       chapters,
       version,
       confirmedVersion: receipt?.confirmedVersion === manuscriptVersion ? manuscriptVersion : null,
+      deliverySummary,
+      approvalState: deliverySummary.approvalState,
     };
   });
 }
@@ -43,6 +53,13 @@ export async function approveFinalManuscript(novelId: string, input: FinalApprov
         where: { novelId },
         create: { novelId, requestHash, confirmedVersion },
         update: { requestHash, confirmedVersion },
+      });
+      await writeFinalApprovalReceipt(tx, {
+        novelId,
+        confirmedVersion,
+        directorEpoch: book.epoch,
+        book,
+        rows,
       });
       return { confirmedVersion, changed };
     },

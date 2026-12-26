@@ -8,6 +8,8 @@ import type {
   NovelChapterSnapshotListItem,
   NovelSnapshotListItem,
   NovelSnapshotPostRestoreFollowUpItem,
+  NovelSnapshotRestoreCopyOptions,
+  NovelSnapshotRestoreCopyResult,
   NovelSnapshotRestoreOptions,
   NovelSnapshotRestorePreview,
   NovelSnapshotRestoreResult,
@@ -100,6 +102,18 @@ export async function restoreNovelSnapshot(
     `/novels/${id}/snapshots/restore`,
     { snapshotId, ...options },
     { silentErrorStatuses: [409] },
+  );
+  return data;
+}
+
+export async function restoreNovelSnapshotToCopy(
+  id: string,
+  snapshotId: string,
+  options?: NovelSnapshotRestoreCopyOptions,
+) {
+  const { data } = await apiClient.post<ApiResponse<NovelSnapshotRestoreCopyResult>>(
+    `/novels/${id}/snapshots/${snapshotId}/restore-copy`,
+    options ?? {},
   );
   return data;
 }

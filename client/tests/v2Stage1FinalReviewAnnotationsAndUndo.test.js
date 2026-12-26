@@ -400,6 +400,7 @@ export async function readFinalReview() {
     ],
   };
 }
+export async function readFinalDeliveryReadiness() { return null; }
 export async function inspectChapter() { return []; }
 export async function approveManuscript() { return { confirmedVersion: "${"b".repeat(64)}" }; }
 export async function downloadFinalManuscript() {}

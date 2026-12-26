@@ -892,5 +892,8 @@ export default {
   "continuationNovelNoDocuments": "前作尚未绑定知识库文档，无法使用该拆书分析。",
   "continuationNovelAnalysisUnavailable": "所选拆书分析不属于当前前作或尚未完成。",
   "secondDraftPlanChapterLimitExceeded": "单次二稿精修最多支持 {{maxChapters}} 章（当前选择了 {{selectedChapters}} 章），请缩小章节范围分批处理。",
-  "secondDraftPlanCharLimitExceeded": "当前所选正文总字数（{{totalChars}} 字）超过单次精修上限（{{maxChars}} 字），请缩小章节范围分批处理。"
+  "secondDraftPlanCharLimitExceeded": "当前所选正文总字数（{{totalChars}} 字）超过单次精修上限（{{maxChars}} 字），请缩小章节范围分批处理。",
+  "snapshotRestoreBlockedByActiveExecution": "当前作品仍有正在运行或排队中的生成任务，请先暂停或停止后再恢复原书。",
+  "snapshotBackupVerificationFailed": "恢复前自动备份校验失败，已中止恢复并保持原书完整可用。",
+  "exportVersionMismatchReopenReview": "选定版本与当前书稿不一致，请重新打开完稿检查核对后再下载。"
 } as const;

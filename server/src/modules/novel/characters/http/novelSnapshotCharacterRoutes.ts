@@ -71,6 +71,11 @@ const snapshotRetryFollowUpsSchema = z.object({
   chapterIds: z.array(z.string().trim().min(1)).max(500).optional(),
 });
 
+const snapshotRestoreCopySchema = z.object({
+  title: z.string().trim().max(120).optional(),
+  restoreVolumePlan: z.boolean().optional(),
+});
+
 interface RegisterNovelSnapshotCharacterRoutesInput {
   router: Router;
   novelService: Pick<NovelApplicationServices,
@@ -88,6 +93,7 @@ interface RegisterNovelSnapshotCharacterRoutesInput {
     | "listNovelSnapshots"
     | "previewRestoreFromSnapshot"
     | "restoreFromSnapshot"
+    | "restoreSnapshotToNewCopy"
     | "listPendingSnapshotRestoreFollowUps"
     | "retrySnapshotRestoreFollowUps"
   >;
@@ -205,6 +211,31 @@ export function registerNovelSnapshotCharacterRoutes(
           success: true,
           data,
           message: "Snapshot restored.",
+        } satisfies ApiResponse<typeof data>);
+      } catch (error) {
+        if (forwardBusinessError(error, next)) {
+          return;
+        }
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:id/snapshots/:snapshotId/restore-copy",
+    validate({ params: snapshotPreviewParamsSchema, body: snapshotRestoreCopySchema }),
+    async (req, res, next) => {
+      try {
+        const { id, snapshotId } = req.params as z.infer<typeof snapshotPreviewParamsSchema>;
+        const body = req.body as z.infer<typeof snapshotRestoreCopySchema>;
+        const data = await novelService.restoreSnapshotToNewCopy(id, snapshotId, {
+          title: body.title,
+          restoreVolumePlan: body.restoreVolumePlan,
+        });
+        res.status(201).json({
+          success: true,
+          data,
+          message: "Snapshot restored to a new copy.",
         } satisfies ApiResponse<typeof data>);
       } catch (error) {
         if (forwardBusinessError(error, next)) {

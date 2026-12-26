@@ -892,5 +892,8 @@ export default {
   "continuationNovelNoDocuments": "The previous novel has no linked knowledge documents for this analysis.",
   "continuationNovelAnalysisUnavailable": "The selected analysis does not belong to the previous novel or is incomplete.",
   "secondDraftPlanChapterLimitExceeded": "A single second-draft revision plan supports at most {{maxChapters}} chapters ({{selectedChapters}} selected). Narrow the chapter range and run in batches.",
-  "secondDraftPlanCharLimitExceeded": "The selected chapters total {{totalChars}} characters, exceeding the single-plan limit of {{maxChars}}. Narrow the chapter range and run in batches."
+  "secondDraftPlanCharLimitExceeded": "The selected chapters total {{totalChars}} characters, exceeding the single-plan limit of {{maxChars}}. Narrow the chapter range and run in batches.",
+  "snapshotRestoreBlockedByActiveExecution": "An active or queued generation task is still running for this book. Pause or stop it before restoring the original book.",
+  "snapshotBackupVerificationFailed": "Automatic pre-restore backup verification failed. Restore was aborted and the original book remains intact.",
+  "exportVersionMismatchReopenReview": "The selected version does not match the current manuscript. Reopen final review to confirm before downloading."
 } as const;

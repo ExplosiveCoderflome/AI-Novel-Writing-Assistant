@@ -162,6 +162,79 @@ export interface NovelSnapshotManualLockedItem {
   reason: string;
 }
 
+export type SnapshotRestoreChecklistCategory =
+  | "direct_restore"
+  | "rebuildable"
+  | "no_record";
+
+export type SnapshotRestoreChecklistItemKey =
+  | "chapter_directory"
+  | "chapter_titles"
+  | "chapter_prose"
+  | "planning"
+  | "characters_and_relations"
+  | "world"
+  | "events"
+  | "resources"
+  | "foreshadowing"
+  | "preferences"
+  | "confirmed_impacts"
+  | "search_index"
+  | "memory"
+  | "voice_evidence"
+  | "chapter_receipts"
+  | "final_approval";
+
+export interface SnapshotRestoreChecklistItem {
+  key: SnapshotRestoreChecklistItemKey;
+  category: SnapshotRestoreChecklistCategory;
+  group: "content" | "derived";
+  needsRebuild: boolean;
+  affectedCount?: number;
+  detail: string;
+  legacyCaveat?: string | null;
+}
+
+export type NovelSnapshotPreservedItemKey =
+  | "billing_and_usage"
+  | "run_history"
+  | "characters_and_relations"
+  | "world_settings"
+  | "author_preferences"
+  | "manual_locked_chapters";
+
+export interface NovelSnapshotActiveExecutionItem {
+  kind: "director_v2_run" | "director_v1_workflow" | "pipeline_job";
+  id: string;
+  status: string;
+  label: string;
+}
+
+export interface NovelSnapshotActiveExecutionCheck {
+  hasActiveExecution: boolean;
+  blockingTasks: NovelSnapshotActiveExecutionItem[];
+  pausedOrWaitingCount: number;
+}
+
+export interface NovelSnapshotRestoreCopyOptions {
+  title?: string;
+  restoreVolumePlan?: boolean;
+}
+
+export interface NovelSnapshotRestoreCopyResult {
+  novelId: string;
+  title: string;
+  sourceNovelId: string;
+  sourceSnapshotId: string;
+  directorVersion: string | null;
+  targetRoute: string;
+  restoredChapterCount: number;
+  restoredVolumePlan: boolean;
+  isLegacySnapshot: boolean;
+  inheritedBackgroundAuthorization: false;
+  restoreChecklist: SnapshotRestoreChecklistItem[];
+}
+
 export interface NovelSnapshotRestorePreview {
   snapshot: {
     id: string;
@@ -182,6 +255,12 @@ export interface NovelSnapshotRestorePreview {
   writeGuardSummary: WriteGuardSummary;
   coverage: NovelSnapshotCoverage;
   confirmationManifest: NovelSnapshotRestoreConfirmationManifest;
+  isLegacySnapshot?: boolean;
+  restoreChecklist?: SnapshotRestoreChecklistItem[];
+  preservedItems?: NovelSnapshotPreservedItemKey[];
+  activeExecutionCheck?: NovelSnapshotActiveExecutionCheck;
+  willInvalidateFinalApproval?: boolean;
+  willAdvanceDirectorEpoch?: boolean;
 }
 
 export interface NovelSnapshotRestoreResult {
@@ -191,6 +270,13 @@ export interface NovelSnapshotRestoreResult {
   writeGuardSummary: WriteGuardSummary;
   postRestoreFollowUps: NovelSnapshotPostRestoreFollowUpItem[];
   hasPostRestoreFailures: boolean;
+  backupVerified?: boolean;
+  backupByteLength?: number;
+  directorEpochAdvanced?: boolean;
+  fencedExecutionCount?: number;
+  inheritedBackgroundAuthorization?: false;
+  finalApprovalInvalidated?: boolean;
+  restoreChecklist?: SnapshotRestoreChecklistItem[];
 }
 
 export interface NovelSnapshotRetryFollowUpsResult {

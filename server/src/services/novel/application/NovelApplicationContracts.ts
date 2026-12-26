@@ -35,6 +35,7 @@ export interface NovelApplicationServices {
   getChapterSnapshot: NovelApplicationMethod;
   previewRestoreFromSnapshot: NovelApplicationMethod;
   restoreFromSnapshot: NovelApplicationMethod;
+  restoreSnapshotToNewCopy: NovelApplicationMethod;
   listPendingSnapshotRestoreFollowUps: NovelApplicationMethod;
   retrySnapshotRestoreFollowUps: NovelApplicationMethod;
   createOutlineStream: NovelApplicationMethod;
@@ -163,6 +164,7 @@ export const novelApplicationServiceMethodNames = [
   "listNovelSnapshots",
   "previewRestoreFromSnapshot",
   "restoreFromSnapshot",
+  "restoreSnapshotToNewCopy",
   "listPendingSnapshotRestoreFollowUps",
   "retrySnapshotRestoreFollowUps",
   "createOutlineStream",
