@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "stage": "Stage 2 — Co-Run Pass #1",
+  "recorded_at": "2026-12-26",
+  "trajectories": [
+    {
+      "id": "golden-s2-01-lane-b-privacy-belt",
+      "name": "Lane B Privacy Belt (Presidio -> Rust AC -> VaultMap AES-256-GCM -> Egress DLP -> agy.EXE -> Local Restore)",
+      "trace_id": "rly-b54d488e1f9d4b238212c8172bfd792e",
+      "verified_metrics": {
+        "unique_entities_redacted": 6,
+        "presidio_hits": 8,
+        "exempt_preserved": 1,
+        "dlp_passed": true,
+        "provider": "AgyCli",
+        "restored_count": 6,
+        "unresolved_tokens": 0,
+        "presidio_steady_latency_ms": 4.249
+      },
+      "allowlist_verified": ["Rust", "SQLite", "RFC 822", "sha256:0123456789abcdef"]
+    },
+    {
+      "id": "golden-s2-02-telegram-rfc822-gateway",
+      "name": "Go Telegram Gateway (RFC 822 Threading, Command/Observation Split, Constitution 3 Guard)",
+      "verified_metrics": {
+        "ack_latency_ms": 1.023,
+        "pyramid_runes": 272,
+        "third_party_blocked": true,
+        "forwarded_tainted": true,
+        "outbound_to_owner": 2,
+        "rfc822_in_reply_to": "<tg-msg-99@generalagent.local>"
+      },
+      "compile_time_guarantee": "DraftOnlyMailbox exposes SaveDraft() only; no Send() method"
+    },
+    {
+      "id": "golden-s2-03-odco-federated-kb",
+      "name": "Read-Only odco Federated KB Research on kb_id=x (ontology_id=x_open)",
+      "query": "Presidio privacy redaction VaultMap DLP agent",
+      "verified_metrics": {
+        "retrieval_mode": "bm25_only",
+        "latency_ms": 150.93,
+        "evidence_chunk_count": 3,
+        "studio_url_present": true,
+        "read_only_allowlist_enforced": true
+      }
+    }
+  ]
+}

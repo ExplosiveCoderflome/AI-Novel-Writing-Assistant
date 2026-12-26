@@ -1,0 +1,21 @@
+[package]
+name = "ga-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+hex.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+aho-corasick.workspace = true
+aes-gcm.workspace = true
+rand.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+uuid.workspace = true

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "description": "Stage 2 permanent regression gates (privacy belt, allowlist, Telegram RFC 822, Constitution 3, odco read-only)",
+  "cases": [
+    { "id": "s2-01-redact-openai-key", "area": "privacy", "expect": "sk- prefix redacted and blocked by egress DLP" },
+    { "id": "s2-02-redact-email-ip-phone", "area": "privacy", "expect": "email, IPv4, CN mobile redacted to ENT tokens" },
+    { "id": "s2-03-redact-corp-ac", "area": "privacy", "expect": "Rust Aho-Corasick catches corp_terms case-insensitively" },
+    { "id": "s2-04-preserve-5c8e750", "area": "privacy", "expect": "sha256:*, onto::*, Rust/SQLite/RFC 822 preserved verbatim" },
+    { "id": "s2-05-vault-aes-gcm-tamper", "area": "privacy", "expect": "1-byte ciphertext flip fails closed" },
+    { "id": "s2-06-presidio-fail-closed", "area": "privacy", "expect": "unreachable presidio-worker aborts Lane B instead of passing raw text" },
+    { "id": "s2-07-semantic-cache-public-only", "area": "privacy", "expect": "Personal/CorpConfidential or mutating queries bypass semantic cache" },
+    { "id": "s2-08-confidence-gate-090", "area": "routing", "expect": "0.89 slow-thinks, 0.90 fast-emits" },
+    { "id": "s2-09-tg-owner-only-send", "area": "gateway", "expect": "Constitution 3 blocks non-owner outbound Telegram sends" },
+    { "id": "s2-10-tg-forward-tainted", "area": "gateway", "expect": "forwarded messages wrapped in <untrusted_data> with tainted=true" },
+    { "id": "s2-11-draft-only-no-send", "area": "gateway", "expect": "DraftOnlyMailbox exposes SaveDraft and omits Send()" },
+    { "id": "s2-12-odco-read-only-allowlist", "area": "odco", "expect": "non-allowlisted odco MCP tool returns WriteToolBlocked" }
+  ]
+}

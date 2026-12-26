@@ -72,3 +72,17 @@ server/scripts/diagnose*.cjs
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 graft/
+
+# Always-On GeneralAgent v1.0 runtime & build artifacts
+target/
+.ga-worktrees/
+services/presidio-worker/.venv/
+.ga-data/
+**/vault_map*
+**/*.enc.zst
+*.lkg.exe
+services/ga-gateway/*.exe
+*.pid
+.ga-commit-msg.txt
+__pycache__/
+*.pyc
