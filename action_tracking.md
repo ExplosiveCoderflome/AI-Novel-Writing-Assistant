@@ -23,15 +23,21 @@
 - [x] Round 6 (`6A–6D`): physical `eval/dev/` + `eval/blind_holdout/` split + anti-hardcoding guard, Brier prediction/calibration fields & brake, Sakana `A/A` sanity check + 10-15% exploration quota, `FADE` balanced replay + heterogeneous judge hierarchy
 - [x] Sync all 28 upgrades into `general-agent-architecture.md` (v1.1), `general-agent-architecture.html` (v1.1), `general-agent-dev-plan.md` (v1.7), repo `design.md`/`roadmap.md`/`action_tracking.md`, and `eval/dev/` + `eval/blind_holdout/` skeleton
 
-## Stage 1 — Minimal Self-Bootstrapping RSI Seed (NEXT)
+## Stage 1 — Minimal Self-Bootstrapping RSI Seed (COMPLETE)
 
-- [ ] Step 1.0: Live non-interactive probe of `agy.EXE v1.6.4 --print --output-format json --json-schema`
-- [ ] `ga-core` 5 orthogonal submodules (`constitution/`, `ledger/`, `fsm/`, `durable/`, `scope_guard/`) + `proptest` + NOCA HMAC/CAS + taint latch + `Decision Sink` + `Stop-Early Guard` + Brier hypothesis fields
-- [ ] `ga-daemon`: 5-slot virtual model adapter (`agy.EXE` primary, `claude/codex` failover), `ZeroGrep` prefix + `<delta>`, `Env Scrub`, `git worktree` cage, minimal Meta-Harness seed loop (`A/A` sanity check, `FADE` balance)
-- [ ] `ga-tray` & `ga-cli`: `.lnk` autostart, `<10 ms` halt hotkey, 3-crash `.lkg.exe` rollback
-- [ ] 3-part real ignition test (autonomous defect fix promoted, regressing/unsafe candidate rejected to `refuted_hypothesis`, `eval/` tamper blocked by SHA-256 + diff dual lock)
+- [x] Step 1.0: Live non-interactive probe of `agy.EXE v1.6.4 --print=<prompt> --output-format json --json-schema` (`EXIT_CODE=0`, envelope verified)
+- [x] `ga-core` 5 orthogonal submodules (`constitution/`, `ledger/`, `fsm/`, `durable/`, `scope_guard/`) + `proptest` (1,000 cases) + NOCA HMAC/CAS + taint latch + `DecisionSink` + `Stop-Early Guard` + Brier hypothesis fields (`cc2966f6`, 15/15 tests)
+- [x] `ga-daemon`: 5-slot virtual model adapter (`agy.EXE` primary, `claude/codex` failover), `ZeroGrep` prefix + `<delta>` + disk check, `Env Scrub`, `git worktree` cage, minimal Meta-Harness seed loop (`A/A` sanity check, `FADE` balance), loopback `/halt` (`59b95a7a`, 6/6 tests)
+- [x] `ga-tray` & `ga-cli`: `.lnk` autostart helper, `Ctrl+Alt+Shift+H` kill-switch, 3-crash `.lkg.exe` rollback (`4e3cda3f`; `ga-tray.exe` `1.56 MB`, `ga-daemon.exe` `4.58 MB`, `ga-cli.exe` `4.19 MB`)
+- [x] `eval/` dev/blind split, `check_spec_freshness.py`, `skills/log-triage/` baseline, and `eval/minimal_baseline.json` (`6058af1a`)
+- [x] 3-part real ignition test verified:
+  - Test 1 (live `agy.EXE v1.6.4` -> worktree fix -> promote): `dev 0.25 -> 1.000`, `blind 0.125 -> 0.875`, `regressed=false`, `brier_score=0.0064`
+  - Test 2 (hardcoded/regressing candidate): `rejected` (`blind_pass_rate=0.000`, `refuted_hypothesis`, `brier_score=0.81`)
+  - Test 3 (`eval/README.md` tamper after clearing read-only bit): `rejected` by SHA-256 tree lock, diff archived to `.ga-data/rejected_diffs/`
+- [x] Runtime guards verified: 3-crash `.lkg.exe` rollback `PASS` (`0.301 ms` direct halt), warm `/halt` `1.953 ms` (`internal_us=1`), ledger `VERIFY_OK entries=4` & 1-byte tamper `VERIFY_FAIL seq 1`
+- [x] Wiki contract recorded (`docs/wiki/stage1-runtime-contracts.md`); `docs/releases/release-notes.md` skipped (purely internal refactor)
 
-## Stage 2 — Co-Run Pass #1 (Human + Seed, Privacy-First)
+## Stage 2 — Co-Run Pass #1 (Human + Seed, Privacy-First) (NEXT)
 
 - [ ] Co-run 1: Privacy belt (`Presidio` + `ovisocr3` + `FLASH_ATTENTION/q8_0` + semantic cache/`>=0.9` gate + Egress DLP -> `agy.EXE` -> `VaultMap`)
 - [ ] Co-run 2: `services/ga-gateway` Telegram bot (RFC 822 envelopes, 1s Ack)
