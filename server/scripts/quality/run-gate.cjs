@@ -238,6 +238,8 @@ const tests = [
   "tests/outlinePromptQualityAndHistoryBudget564_566.test.js",
   "tests/directorNext/bookOpeningHistoryAndV3Prompt590_591.test.js",
   "tests/assistantEnhancements508Sqlite.test.js",
+  "tests/directorNext/issue417Batch5A4TimeMachineSqlite.test.js",
+  "tests/directorNext/issue417Batch5C2DeliveryAndRecoverySqlite.test.js",
 ];
 
 for (const args of [

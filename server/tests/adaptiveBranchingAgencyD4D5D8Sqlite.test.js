@@ -232,9 +232,16 @@ test("D5 Isolated Story Branching: zero mainline writes while draft, cross-branc
       novelId,
       snapshotId: merged.snapshotId,
       options: { restoreVolumePlan: false },
-      createBackupSnapshot: async (_nid, label) => prisma.novelSnapshot.create({
-        data: { novelId, triggerType: "manual", label, snapshotData: JSON.stringify({ chapters: [] }) },
-      }),
+      createBackupSnapshot: async (_nid, label) => {
+        const currentChapters = await prisma.chapter.findMany({
+          where: { novelId },
+          orderBy: { order: "asc" },
+          select: { id: true, order: true, title: true, content: true, authorProvenance: true, humanEditedAt: true },
+        });
+        return prisma.novelSnapshot.create({
+          data: { novelId, triggerType: "manual", label, snapshotData: JSON.stringify({ chapters: currentChapters }) },
+        });
+      },
       loadNovelById: async () => prisma.novel.findUnique({ where: { id: novelId } }),
     });
     const c51AfterRestore = await prisma.chapter.findUnique({ where: { id: c51.id } });

@@ -6,10 +6,13 @@ import {DirectorProjectionUnavailableError} from "./diagnostics/errors";
 export interface DirectorReadOnlyRecord {
   runId: string;
   novelId: string;
+  mode?: RunStatus;
   statusLabel: string;
   headline: string;
   detail: string | null;
   progressLabel: string;
+  recoveryLocation?: string | null;
+  updatedAt?: string | null;
   sourceRoute: string;
   directorRoute: string;
 }
@@ -29,14 +32,28 @@ export class RecordProjection {
   async get(runId: string): Promise<DirectorReadOnlyRecord> {
     try {
       const view = await this.deps.projectionService.get(runId);
+      const control = typeof this.deps.runRepository.getControl === "function"
+        ? await this.deps.runRepository.getControl(runId).catch(() => null)
+        : null;
+      const recoveryLocation = control?.cursorStepId
+        ? control.cursorStepId
+        : view.replanTarget
+          ? `chapter:${view.replanTarget.chapterOrder}`
+          : view.mode === "paused" || view.mode === "waiting_gate" || view.mode === "failed"
+            ? view.nextActionGuidance
+            : null;
       return {
-        runId, novelId: view.novelId, statusLabel: STATUS_LABELS[view.mode], headline: view.headline,
+        runId, novelId: view.novelId, mode: view.mode, statusLabel: STATUS_LABELS[view.mode], headline: view.headline,
         detail: view.detail, progressLabel: `${view.progress.done}/${view.progress.total} 个阶段完成`,
+        recoveryLocation,
+        updatedAt: null,
         sourceRoute: view.sourceRoute, directorRoute: `/lab/director/${encodeURIComponent(view.novelId)}`,
       };
     } catch (error) {
       if (!(error instanceof FactIntegrityError) && !(error instanceof UnknownPlanVersionError)
         && !(error instanceof DirectorProjectionUnavailableError)) throw error;
+      if (typeof this.deps.runRepository.getContract !== "function"
+        || typeof this.deps.runRepository.getControl !== "function") throw error;
       const [contract, control] = await Promise.all([
         this.deps.runRepository.getContract(runId), this.deps.runRepository.getControl(runId),
       ]);
@@ -44,11 +61,14 @@ export class RecordProjection {
         || !control || !Object.hasOwn(STATUS_LABELS, control.status)) throw error;
       const sourceRoute = `/lab/director/${encodeURIComponent(contract.novelId)}`;
       return {
-        runId, novelId: contract.novelId, statusLabel: STATUS_LABELS[control.status],
+        runId, novelId: contract.novelId, mode: control.status, statusLabel: STATUS_LABELS[control.status],
         headline: "创作结果需要检查",
         detail: error instanceof DirectorProjectionUnavailableError ? error.message
           : control.pause?.reason ?? "请从本书创作页查看并处理保存结果。",
-        progressLabel: "创作进度暂时无法读取", sourceRoute, directorRoute: sourceRoute,
+        progressLabel: "创作进度暂时无法读取",
+        recoveryLocation: control.cursorStepId ?? null,
+        updatedAt: null,
+        sourceRoute, directorRoute: sourceRoute,
       };
     }
   }

@@ -74,4 +74,13 @@ export default {
   "coverageNotIncludedWorldChecksum": "完整世界设定（仅含校验摘要）",
   "coverageListSeparator": "、",
   "coverageClauseSeparator": "；",
+  "restoreToNewCopyButton": "恢复到新副本",
+  "restoreCopyCreatedNotice": "已从该快照创建独立副本，原书与账单未受影响。",
+  "previewActiveExecutionBlocked": "当前仍有正在运行或排队中的生成任务，请先暂停或停止后再恢复原书。",
+  "preservedBilling": "账单与 AI 用量",
+  "preservedRunHistory": "运行记录与历史",
+  "preservedCharacters": "角色与关系",
+  "preservedWorld": "世界设定",
+  "preservedPreferences": "作者偏好",
+  "preservedLockedChapters": "已锁定章节正文",
 } as const;

@@ -910,5 +910,8 @@ export default {
   "assistantNotEnoughTurnsToCompress": "当前会话已完成的对话轮次不足或没有新的可压缩内容。",
   "assistantSessionDeleteRunning": "当前会话仍有正在生成的回复，请先停止生成后再删除。",
   "assistantSessionDeleteQueuedEdits": "该会话包含尚未生效的安全边界排队修改，请先处理或取消队列后再删除。",
-  "assistantSessionDeleteProtected": "该会话关联了已立项作品或待确认提案，请确认后强制删除。"
+  "assistantSessionDeleteProtected": "该会话关联了已立项作品或待确认提案，请确认后强制删除。",
+  "snapshotRestoreBlockedByActiveExecution": "当前作品仍有正在运行或排队中的生成任务，请先暂停或停止后再恢复原书。",
+  "snapshotBackupVerificationFailed": "恢复前自动备份校验失败，已中止恢复并保持原书完整可用。",
+  "exportVersionMismatchReopenReview": "选定版本与当前书稿不一致，请重新打开完稿检查核对后再下载。"
 } as const;

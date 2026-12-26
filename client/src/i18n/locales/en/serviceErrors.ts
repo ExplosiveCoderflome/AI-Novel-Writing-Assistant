@@ -910,5 +910,8 @@ export default {
   "assistantNotEnoughTurnsToCompress": "There are not enough new completed turns to compress yet.",
   "assistantSessionDeleteRunning": "This session still has a running reply. Stop it before deleting.",
   "assistantSessionDeleteQueuedEdits": "This session has pending safe-boundary queued edits. Resolve or cancel the queue before deleting.",
-  "assistantSessionDeleteProtected": "This session is linked to a launched book or pending proposal. Confirm force delete to remove the conversation record."
+  "assistantSessionDeleteProtected": "This session is linked to a launched book or pending proposal. Confirm force delete to remove the conversation record.",
+  "snapshotRestoreBlockedByActiveExecution": "An active or queued generation task is still running for this book. Pause or stop it before restoring the original book.",
+  "snapshotBackupVerificationFailed": "Automatic pre-restore backup verification failed. Restore was aborted and the original book remains intact.",
+  "exportVersionMismatchReopenReview": "The selected version does not match the current manuscript. Reopen final review to confirm before downloading."
 } as const;
