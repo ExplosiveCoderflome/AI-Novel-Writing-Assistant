@@ -47,3 +47,23 @@ test("every declared live system descriptor has a complete bundled message in bo
     }
   } finally {await setLocale("zh-CN");}
 });
+
+test("unknown live events are ignored while session_failed still fails the session", async () => {
+  const {updateLlmLiveSession} = await import("../src/lib/llmLive/sessionState.ts");
+  const at="2026-12-01T00:00:00.000Z";
+  const context={interactionId:"s-unknown",label:"x",mode:"text",promptText:"p"};
+  let session=updateLlmLiveSession(undefined,{type:"session_started",seq:1,at,context});
+  session=updateLlmLiveSession(session,{type:"output_delta",seq:2,at,interactionId:context.interactionId,content:"abc",totalChars:3});
+  const before=JSON.stringify(session);
+  const same=updateLlmLiveSession(session,{type:"context_updated",seq:3,at:"2026-12-02T00:00:00.000Z",interactionId:context.interactionId});
+  assert.equal(same,session);
+  assert.equal(JSON.stringify(session),before);
+  session=updateLlmLiveSession(session,{type:"output_delta",seq:4,at,interactionId:context.interactionId,content:"def",totalChars:6});
+  assert.equal(session.preview,"abcdef");
+  assert.equal(session.phase,"streaming");
+  assert.equal(session.seq,4);
+  session=updateLlmLiveSession(session,{type:"session_failed",seq:5,at,interactionId:context.interactionId,message:"boom"});
+  assert.equal(session.phase,"failed");
+  assert.equal(session.phaseMessage,"boom");
+  assert.equal(session.completedAt,at);
+});
