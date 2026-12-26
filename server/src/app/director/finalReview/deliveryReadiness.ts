@@ -711,7 +711,7 @@ export async function readFinalDeliveryReadiness(
       inspectedChapters += 1;
       totalFindings += findingCount;
       if (findingCount > 0) chaptersWithFindings += 1;
-    } else {
+    } else if (hasProse) {
       pendingReviewCount += 1;
       uncheckedOrders.add(row.order);
     }
@@ -954,9 +954,9 @@ export async function readFinalDeliveryReadiness(
       canExportSavedDraftBackup: savedCount > 0,
     },
     inspectionScope: {
-      totalChapters: rows.length,
+      totalChapters: savedCount,
       inspectedChapters,
-      uninspectedChapters: Math.max(0, rows.length - inspectedChapters),
+      uninspectedChapters: Math.max(0, savedCount - inspectedChapters),
       totalFindings,
       chaptersWithFindings,
       promptVersion: finalInspectionPrompt.version,

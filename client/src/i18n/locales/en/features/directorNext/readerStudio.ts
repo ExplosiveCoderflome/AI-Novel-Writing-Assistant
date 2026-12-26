@@ -211,11 +211,12 @@ export default {
     finalTaskPausedHint: "Final check paused. Completed chapters will not be re-run.",
   },
   bookLearning: {
-    intro: "Compare an authorized reference manuscript with your book over the exact same chapter range. Reference facts stay strictly isolated from your story, and cancelling never changes your chapters, characters, rules, or preferences.",
+    intro: "Compare an authorized reference manuscript (enabled library documents are read directly without requiring a vector index) with your book over the exact same chapter range. Reference facts stay strictly isolated from your story, and cancelling never changes your chapters, characters, rules, or preferences.",
     isolationBanner: "Reads only chapters {{from}}–{{to}} and never accesses later chapters. Study results stay read-only until you choose what to keep.",
     comparativeHeading: "Same-Range Comparative Study",
     sourceLabel: "Reference Manuscript",
     sourcePlaceholder: "Select a reference source…",
+    sourceOptionWithChapters: "{{title}} ({{count}} chapters)",
     noSourcesHint: "No authorized reference sources yet. Import a document, run a book analysis, or select another book.",
     fromChapterLabel: "From Chapter",
     toChapterLabel: "To Chapter",

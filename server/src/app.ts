@@ -405,30 +405,9 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
     console.error("[director.worker] recovery initialization failed; worker was not started", error);
   });
   if (directorNextWorker) {
-    const {
-      reconcileOrphanDirectorNextGenerationJobs,
-      reconcileStaleEpochDirectorNextRuns,
-    } = require("./app/director/orphanJobs") as typeof import("./app/director/orphanJobs");
-    void reconcileStaleEpochDirectorNextRuns()
-      .then((staleResult) => {
-        if (staleResult.retired > 0) {
-          console.info("[director-next.worker] retired stale-epoch director runs on startup.", staleResult);
-        }
-        return reconcileOrphanDirectorNextGenerationJobs({isStartup: true});
-      })
-      .then((result) => {
-        if (result.cancelled > 0 || result.failed > 0 || result.leaseCleared > 0) {
-          console.info("[director-next.worker] reconciled orphan generation jobs on startup.", result);
-        }
-      })
-      .catch((error) => {
-        console.warn("[director-next.worker] failed to reconcile orphan generation jobs on startup.", error);
-      })
-      .finally(() => {
-        void directorNextWorker.start().catch((error) => {
-          console.error("[director-next.worker] unexpected stop", error);
-        });
-      });
+    void directorNextWorker.start().catch((error) => {
+      console.error("[director-next.worker] unexpected stop", error);
+    });
   }
   void shortStoryProductionService.recoverPending().catch((error) => {
     console.warn("[short-story] failed to resume pending production.", error);
@@ -501,6 +480,25 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
       || syncRecovery.subCheckpointsReset > 0
     ) {
       console.info("[server] recovered interrupted chapter artifact syncs on startup.", syncRecovery);
+    }
+    if (parseEnvFlag(process.env.DIRECTOR_NEXT_ENABLED, true)) {
+      const {
+        pauseInterruptedDirectorNextRunsOnStartup,
+        reconcileOrphanDirectorNextGenerationJobs,
+        reconcileStaleEpochDirectorNextRuns,
+      } = require("./app/director/orphanJobs") as typeof import("./app/director/orphanJobs");
+      const staleResult = await reconcileStaleEpochDirectorNextRuns();
+      if (staleResult.retired > 0) {
+        console.info("[director-next.worker] retired stale-epoch director runs on startup.", staleResult);
+      }
+      const pausedResult = await pauseInterruptedDirectorNextRunsOnStartup();
+      if (pausedResult.paused > 0) {
+        console.info("[director-next.worker] paused interrupted running director runs on startup.", pausedResult);
+      }
+      const jobResult = await reconcileOrphanDirectorNextGenerationJobs({ isStartup: true });
+      if (jobResult.cancelled > 0 || jobResult.failed > 0 || jobResult.leaseCleared > 0) {
+        console.info("[director-next.worker] reconciled orphan generation jobs on startup.", jobResult);
+      }
     }
   }
 

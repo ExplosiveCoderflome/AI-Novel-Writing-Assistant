@@ -81,6 +81,95 @@ export async function reconcileStaleEpochDirectorNextRuns(
   return {retired};
 }
 
+export const SERVER_RESTARTED_DIRECTOR_PAUSE_REASON = "server_restarted";
+
+export interface PauseInterruptedDirectorNextRunsResult {
+  paused: number;
+  runIds: string[];
+}
+
+export interface PauseInterruptedDirectorNextRunsOptions {
+  db?: typeof prisma;
+  startedAt?: Date;
+}
+
+/**
+ * Pause pre-existing `running` V2 director runs on server startup so migrated/copied databases
+ * never silently auto-resume and spend model quota before the author explicitly confirms resume.
+ * Intentionally scoped only to `status = "running"`; queued, waiting_gate, paused, terminal,
+ * V1 tasks, and manual chapter sync checkpoints are left untouched.
+ */
+export async function pauseInterruptedDirectorNextRunsOnStartup(
+  options: PauseInterruptedDirectorNextRunsOptions = {},
+): Promise<PauseInterruptedDirectorNextRunsResult> {
+  const db = options.db ?? prisma;
+  const runningControls = await db.directorNextRunControl.findMany({
+    where: {
+      status: "running",
+      ...(options.startedAt ? { updatedAt: { lte: options.startedAt } } : {}),
+    },
+    select: {
+      runId: true,
+      version: true,
+    },
+  });
+  if (runningControls.length === 0) {
+    return { paused: 0, runIds: [] };
+  }
+
+  const runIds: string[] = [];
+  for (const row of runningControls) {
+    const transitioned = await db.$transaction(async (tx) => {
+      const updated = await tx.directorNextRunControl.updateMany({
+        where: {
+          runId: row.runId,
+          version: row.version,
+          status: "running",
+        },
+        data: {
+          status: "paused",
+          version: row.version + 1,
+          pauseJson: JSON.stringify({
+            kind: "manual_recovery",
+            reason: SERVER_RESTARTED_DIRECTOR_PAUSE_REASON,
+          }),
+          cursorStepId: null,
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          heartbeatAt: null,
+        },
+      });
+      if (updated.count !== 1) return false;
+      const latest = await tx.directorNextEvent.findFirst({
+        where: { runId: row.runId },
+        orderBy: { seq: "desc" },
+        select: { seq: true },
+      });
+      const seq = (latest?.seq ?? 0) + 1;
+      await tx.directorNextEvent.create({
+        data: {
+          id: `${row.runId}:${seq}`,
+          runId: row.runId,
+          seq,
+          type: "stop_signal",
+          payloadJson: JSON.stringify({
+            kind: "manual_recovery",
+            reason: SERVER_RESTARTED_DIRECTOR_PAUSE_REASON,
+            action: "pause_for_manual",
+            source: "runtime",
+          }),
+        },
+      });
+      return true;
+    });
+    if (transitioned) {
+      runIds.push(row.runId);
+    }
+  }
+
+  return { paused: runIds.length, runIds };
+}
+
 export interface ReconcileOrphanDirectorNextJobsResult {
   cancelled: number;
   failed: number;

@@ -521,3 +521,79 @@ test("C1 createRetrospective validates session type, status, and chapter range",
   assert.equal(unlinked.sessionId, null);
   assert.equal(unlinked.chapterOrder, null);
 });
+
+test("C1 counts Chinese chapter headings directly on enabled unindexed TXT knowledge documents and completes 1-3 comparison", async (t) => {
+  const txtContent = [
+    "第一章 雨夜渡口",
+    "渡船靠岸时，陈默捏紧了怀里的铜牌。",
+    "",
+    "第二章 铁锁旧箱",
+    "箱盖弹开，泛黄的名单被海风吹散。",
+    "",
+    "第三章 暗巷来客",
+    "拐角灯笼骤灭，有人轻声唤出他的旧名。",
+  ].join("\n");
+
+  await prisma.knowledgeDocument.create({
+    data: {
+      id: "c1-doc-cn-idle",
+      title: "中文三章未索引参考稿",
+      fileName: "cn-3ch.txt",
+      kind: "user_upload",
+      status: "enabled",
+      latestIndexStatus: "idle",
+    },
+  });
+  await prisma.knowledgeDocumentVersion.create({
+    data: {
+      id: "c1-doc-cn-idle-v1",
+      documentId: "c1-doc-cn-idle",
+      versionNumber: 1,
+      content: txtContent,
+      charCount: txtContent.length,
+      contentHash: "cn-3ch-hash",
+    },
+  });
+  await prisma.knowledgeDocument.update({
+    where: { id: "c1-doc-cn-idle" },
+    data: { activeVersionId: "c1-doc-cn-idle-v1" },
+  });
+
+  const sources = await listAuthorizedReferenceSources("c1-target");
+  const cnDoc = sources.find((s) => s.sourceType === "knowledge_document" && s.sourceRefId === "c1-doc-cn-idle");
+  assert.ok(cnDoc, "enabled idle knowledge document must be listed as an authorized source");
+  assert.equal(cnDoc.chapterCount, 3);
+  assert.match(cnDoc.subtitle, /已识别 3 章（原文直读）/);
+
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    assert.equal(asset.id, "novel.learning.comparative_study");
+    assert.equal(promptInput.referenceChapters.length, 3);
+    return {
+      output: {
+        summary: "已完成 1-3 章原文直读对比。",
+        dimensions: [{
+          dimension: "opening_conflict",
+          referenceApproach: "雨夜渡口直接落动作",
+          targetApproach: "同样从港口起笔",
+          reasonForDifference: "节奏相近",
+          applicableConditions: ["悬疑开篇"],
+          suggestedAdjustment: "可强化第三章暗巷悬念钩子",
+        }],
+        doNotCopyGuardrails: ["不照搬人物与情节"],
+        suggestedLessons: [],
+      },
+    };
+  });
+
+  const study = await runComparativeStudy({
+    novelId: "c1-target",
+    sourceType: "knowledge_document",
+    sourceRefId: "c1-doc-cn-idle",
+    fromChapterOrder: 1,
+    toChapterOrder: 3,
+    question: "对比前 3 章开篇钩子",
+  });
+  assert.equal(study.status, "completed");
+  assert.equal(study.fromChapterOrder, 1);
+  assert.equal(study.toChapterOrder, 3);
+});

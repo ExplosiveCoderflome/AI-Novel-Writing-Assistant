@@ -12,6 +12,7 @@ export default {
   "agentRun": "Agent run failed.",
   "chapterList": "Couldn’t generate the chapter list.",
   "noRun": "Writing record not found.",
+  "reviewTaskNoReadableChapters": "There are no saved chapters with text in the selected review range.",
   "request": "Couldn’t process the request.",
   "createCharacterBeforeApplyingRelation": "Create “{{value}}” first before applying this character relationship.",
   "invalidCharacterCastRoleRegenerateTheEditPlan": "The role category for “{{value}}” is invalid. Regenerate the edit plan and try again.",

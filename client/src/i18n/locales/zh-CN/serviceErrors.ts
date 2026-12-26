@@ -12,6 +12,7 @@ export default {
   "agentRun": "助手执行失败。",
   "chapterList": "章节列表生成失败。",
   "noRun": "找不到对应的创作记录。",
+  "reviewTaskNoReadableChapters": "指定审查范围内暂无已保存正文可供检查。",
   "request": "请求无法处理。",
   "createCharacterBeforeApplyingRelation": "角色「{{value}}」尚未创建，请先勾选并应用对应的新增角色项后再建立关系。",
   "invalidCharacterCastRoleRegenerateTheEditPlan": "角色「{{value}}」的角色分类无效，请重新生成方案后再应用。",

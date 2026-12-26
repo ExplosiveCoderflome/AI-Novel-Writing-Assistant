@@ -6,6 +6,18 @@
 
 未建书的候选生成、细化、单项修正、书名优化与确认失败时，开书页和导演跟进共用 `opening-retry`。人工恢复标记不授予通用继续、批量重试或渠道操作权限。先预览上次失败命令中明确记录的供应商和模型、已保存的全局选择、当前规划路由。模型同名不能推断供应商。历史记录缺少完整配置时，要求作者明确选择现有模型。
 
+### V2 导演运行在服务启动时的安全暂停
+
+为避免升级、迁移或复制旧数据库后服务重启时静默续跑历史 `running` 任务并消耗模型额度，服务端在 `startServer` 开启 HTTP 监听与启动 `DirectorNextWorker` 之前，会按顺序执行：
+
+1. `reconcileStaleEpochDirectorNextRuns()`：淘汰代次或导演版本不再匹配的活动运行；
+2. `pauseInterruptedDirectorNextRunsOnStartup()`：将所有仍为 `running` 的 V2 导演运行以乐观锁条件更新为 `paused`（`pause.kind = "manual_recovery"`、`pause.reason = "server_restarted"`，清空 `cursorStepId` 与死租约），并追加对应的 `stop_signal` 事件；
+3. `reconcileOrphanDirectorNextGenerationJobs({ isStartup: true })`：清理已失联进程留下的正文作业租约，同时保留 `paused` 关联作业的可恢复状态。
+
+该启动暂停只针对 `status = "running"` 的 V2 导演运行，不改变 `queued`、`waiting_gate`、`paused` 或终态运行，也不影响 V1 工作流任务、章节手动同步恢复检查点与短篇自动恢复逻辑。前端仪表盘与制作流程投影会明确提示“服务重启后已安全暂停，等待你确认继续”，仅在作者显式点击“从保存进度继续”后才清除 `stop_signal` 并恢复执行。
+
+在全自动模式（`driver = "auto"`，例如开书候选页的「选用并自动准备」）下，`createProductionStepRegistry` 会在步骤完成后将 `draft` 产物自动晋升为 `confirmed`（包括 `character_setup` 与 `volume_strategy`），避免 7/7 规划完成后因遗留 `draft` 状态而在后续交接或切换为阶段确认时再次误停于「等待确认角色阵容」。未绑定大纲且无 `contract` 的单步调用及 `assisted` 模式（如「选用并逐阶段确认」、大纲绑定开书）仍保留 `draft` 门控行为。
+
 提交时复核失败命令 ID、选择来源、供应商、模型和温度，入队和解除人工暂停同事务完成，执行前再核验启用与配置状态。只在新命令和 `run.llmOverride` 记录本次选择。保留失败行和原始创作输入，候选进度不得改写启动模型。作者新确认方向时按确认输入定稿，清除候选阶段的临时覆盖。
 
 V2 开书只有持有当前租约的命令可以写入进度、候选、检查点和结果。每次数据库写入都校验命令身份、租约、任务版本和代次、取消与人工暂停状态。两次请求可能用同一模型，不能靠模型名判断结果是否过期。确认交接前再核对归属，关联小说和完成确认命令在同一事务内提交。V1 的失败记录仍由原工作流负责。

@@ -435,7 +435,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       await submitDirectorCommand({
         type: "open_run",
         novelId,
-        driver: action.driver ?? "assisted",
+        driver: action.driver ?? view?.driver ?? "assisted",
         stepIdsInScope: null,
         idempotencyKey: createDirectorCommandKey(),
         launchInput: {
@@ -488,7 +488,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     const initialStoryFromAutoDraft = !savedStoryInput && Boolean(book.fallbackStoryInput);
     return book.outlineBinding
       ? <OutlineWritingControls key={`${view?.runId ?? novelId}:${book.chapters.filter(hasChapterProse).length}`} book={book} initialStory={bookDescription ?? ""} worldId={bookWorldId}/>
-      : <DirectorStart key={`${view?.runId ?? novelId}:${range?.from ?? "planning"}:${book.novel.defaultChapterLength ?? ""}:${book.storyInputSource ?? ""}`} novelId={novelId} estimatedChapterCount={book.novel.estimatedChapterCount} defaultChapterLength={book.novel.defaultChapterLength ?? null} nextChapter={Math.max(0,...book.chapters.filter(hasChapterProse).map(chapter=>chapter.order))+1} initialStory={effectiveInitialStory} initialStoryFromAutoDraft={initialStoryFromAutoDraft} setupSummary={book.setupSummary} createdFoundation={createdFoundation} onDismissFoundation={dismissCreatedFoundation} worldId={bookWorldId} suggestedRange={range} initialDriver={driver}/>;
+      : <DirectorStart key={`${view?.runId ?? novelId}:${driver}:${range?.from ?? "planning"}:${book.novel.defaultChapterLength ?? ""}:${book.storyInputSource ?? ""}`} novelId={novelId} estimatedChapterCount={book.novel.estimatedChapterCount} defaultChapterLength={book.novel.defaultChapterLength ?? null} nextChapter={Math.max(0,...book.chapters.filter(hasChapterProse).map(chapter=>chapter.order))+1} initialStory={effectiveInitialStory} initialStoryFromAutoDraft={initialStoryFromAutoDraft} setupSummary={book.setupSummary} createdFoundation={createdFoundation} onDismissFoundation={dismissCreatedFoundation} worldId={bookWorldId} suggestedRange={range} initialDriver={driver}/>;
   } : null;
   const canOpenPreparation = startForm && !error && (!view || canLaunchDirectorRun(view));
 

@@ -62,6 +62,7 @@ export default {
   "uploadFirstDocument": "上传第一份资料",
   "documentShelf": "资料书架",
   "documentShelfDescription": "选择可检索资料继续创作，版本与索引维护按需处理。",
+  "documentDirectReadReady": "原文已就绪，可直接用于拆书与对比学习；尚未建立向量检索索引。",
   "uploadDocument": "上传资料",
   "searchByTitleOrFilename": "按标题或文件名搜索",
   "filterByStatus": "筛选状态",

@@ -15,6 +15,11 @@ export interface ScopedReadableChapter {
 
 const CHAPTER_HEADING_RE = /(?:^|\n)[ \t]*((?:第[零一二三四五六七八九十百千万0-9]+[章回节卷]|chapter[ \t]+[0-9]+)[^\n]*)/gi;
 
+export function countDeterministicChapters(fullText: string): number {
+  if (!fullText.trim()) return 0;
+  return Array.from(fullText.matchAll(CHAPTER_HEADING_RE)).length;
+}
+
 /**
  * Deterministic heading split fallback when DocumentChapter cache has not been populated.
  * Strictly used only to slice the requested [fromOrder, toOrder] range so later chapters
@@ -73,6 +78,7 @@ export async function listAuthorizedReferenceSources(novelId: string): Promise<C
         documentVersionId: true,
         documentVersion: {
           select: {
+            content: true,
             _count: { select: { chapters: true } },
           },
         },
@@ -88,6 +94,7 @@ export async function listAuthorizedReferenceSources(novelId: string): Promise<C
         kind: true,
         activeVersion: {
           select: {
+            content: true,
             _count: { select: { chapters: true } },
           },
         },
@@ -98,20 +105,27 @@ export async function listAuthorizedReferenceSources(novelId: string): Promise<C
   const options: ComparativeSourceOption[] = [];
 
   for (const item of documents) {
+    const cachedCount = item.activeVersion?._count.chapters ?? 0;
+    const chapterCount = cachedCount > 0 ? cachedCount : countDeterministicChapters(item.activeVersion?.content ?? "");
+    const baseLabel = item.kind === "analysis_published" ? "已发布拆书资料" : "知识库已启用参考文档";
     options.push({
       sourceType: "knowledge_document",
       sourceRefId: item.id,
       title: item.title,
-      chapterCount: item.activeVersion?._count.chapters ?? 0,
-      subtitle: item.kind === "analysis_published" ? "已发布拆书资料" : "作者上传书稿",
+      chapterCount,
+      subtitle: chapterCount > 0
+        ? `${baseLabel} · 已识别 ${chapterCount} 章（原文直读）`
+        : `${baseLabel}（未识别章节标题，支持按原文直读）`,
     });
   }
   for (const item of analyses) {
+    const cachedCount = item.documentVersion?._count.chapters ?? 0;
+    const chapterCount = cachedCount > 0 ? cachedCount : countDeterministicChapters(item.documentVersion?.content ?? "");
     options.push({
       sourceType: "book_analysis",
       sourceRefId: item.id,
       title: item.title,
-      chapterCount: item.documentVersion?._count.chapters ?? 0,
+      chapterCount,
       subtitle: "已有拆书源稿",
     });
   }
