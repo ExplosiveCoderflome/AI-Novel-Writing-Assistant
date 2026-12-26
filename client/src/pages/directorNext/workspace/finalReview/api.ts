@@ -6,11 +6,15 @@ import type {
   FinalFinding,
   FinalApproval,
   FinalChapter,
+  FinalDeliverySummary,
 } from "@ai-novel/shared/types/director/finalReview/contract";
 const inline = { errorPresentation: "inline" } as const;
 const path = (id: string) => `/director-next/novels/${encodeURIComponent(id)}/final-review`;
 export async function readFinalReview(id: string) {
   return (await apiClient.get<{ data: FinalReview }>(path(id), inline)).data.data;
+}
+export async function readFinalDeliveryReadiness(id: string) {
+  return (await apiClient.get<{ data: FinalDeliverySummary }>(path(id) + "/readiness", inline)).data.data;
 }
 export async function inspectChapter(id: string, chapter: FinalChapter) {
   return (

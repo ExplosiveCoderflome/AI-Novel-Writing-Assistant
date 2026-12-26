@@ -801,6 +801,8 @@ export type {
   WriteGuardTargetType,
 } from "./writeGuard.js";
 export type {
+  NovelSnapshotActiveExecutionCheck,
+  NovelSnapshotActiveExecutionItem,
   NovelSnapshotChapterImpact,
   NovelSnapshotCoverage,
   NovelSnapshotManualLockedItem,
@@ -808,8 +810,11 @@ export type {
   NovelSnapshotOutlineBindingImpact,
   NovelSnapshotPostRestoreFollowUpItem,
   NovelSnapshotPostRestoreTaskKind,
+  NovelSnapshotPreservedItemKey,
   NovelSnapshotRestoreChapterField,
   NovelSnapshotRestoreConfirmationManifest,
+  NovelSnapshotRestoreCopyOptions,
+  NovelSnapshotRestoreCopyResult,
   NovelSnapshotRestoreManifestChapterTarget,
   NovelSnapshotRestoreOptions,
   NovelSnapshotRestorePreview,
@@ -819,4 +824,7 @@ export type {
   NovelSnapshotVoiceSampleImpact,
   NovelSnapshotVolumePlanImpact,
   NovelSnapshotWorldSliceImpact,
+  SnapshotRestoreChecklistCategory,
+  SnapshotRestoreChecklistItem,
+  SnapshotRestoreChecklistItemKey,
 } from "./novelSnapshot.js";

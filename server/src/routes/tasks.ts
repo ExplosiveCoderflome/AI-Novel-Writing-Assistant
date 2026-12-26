@@ -125,8 +125,10 @@ export function createTasksRouter(options: {
     try {
       const { taskId } = req.params as z.infer<typeof autoDirectorFollowUpParamsSchema>;
       const readonly = req.query.revalidate === "true";
+      void readonly;
+      // Running records and follow-up GET endpoints are strictly read-only.
       const data = await autoDirectorFollowUpService.getDetail(taskId, {
-        heal: !readonly,
+        heal: false,
       });
       if (!data) {
         res.status(404).json({

@@ -38,7 +38,11 @@ export class NovelExportService {
     return `${safeFileNamePart(title)}${suffix}-${buildExportTimestamp()}.${extension}`;
   }
 
-  private async getTxtNovelRecord(novelId: string, checkFinalApproval = false): Promise<NovelTxtRecord> {
+  private async getTxtNovelRecord(
+    novelId: string,
+    checkFinalApproval = false,
+    expectedVersion?: string,
+  ): Promise<NovelTxtRecord> {
     const novel = await prisma.novel.findUnique({
       where: { id: novelId },
       select: {
@@ -72,6 +76,21 @@ export class NovelExportService {
       throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
     }
 
+    const activeChapters = novel.manuscriptProject ? await readActiveManuscriptChapters(prisma as never, novelId) : null;
+    const effectiveChapters = activeChapters ?? novel.chapters;
+    const targetForVersion = novel.estimatedChapterCount && novel.estimatedChapterCount > 0
+      ? Math.max(novel.estimatedChapterCount, effectiveChapters.length)
+      : effectiveChapters.length;
+    const computedVersion = effectiveChapters.length > 0 && targetForVersion > 0
+      ? exportVersion({
+        novelId,
+        epoch: novel.directorEpoch,
+        title: novel.title,
+        description: novel.description,
+        target: targetForVersion,
+      }, effectiveChapters)
+      : null;
+
     let confirmedManuscript = false;
     if (checkFinalApproval && novel.narrativeForm === "long_novel" && !novel.manuscriptProject
       && novel.directorVersion !== "v1" && novel.estimatedChapterCount) {
@@ -93,17 +112,24 @@ export class NovelExportService {
         confirmedManuscript = true;
       }
     }
-    const activeChapters = novel.manuscriptProject ? await readActiveManuscriptChapters(prisma as never, novelId) : null;
+    if (expectedVersion && (!computedVersion || computedVersion !== expectedVersion || (confirmedManuscript && novel.finalReviewApproval?.confirmedVersion !== expectedVersion))) {
+      throw new AppError("选定版本与当前书稿不一致，请重新打开完稿检查核对后再下载。", 409, {
+        code: "EXPORT_VERSION_MISMATCH",
+        uiMessage: { key: "serviceErrors:exportVersionMismatchReopenReview" },
+        sourceRoute: `/lab/director/${encodeURIComponent(novelId)}?delivery=review`,
+      });
+    }
     return {
       title: novel.title,
       description: novel.description,
       confirmedManuscript,
+      manuscriptVersion: computedVersion,
       narrativeForm: novel.narrativeForm,
       shortStoryContent: novel.shortStorySegments
         .map((segment) => segment.content.trim())
         .filter(Boolean)
         .join("\n\n"),
-      chapters: activeChapters ?? novel.chapters,
+      chapters: effectiveChapters,
     };
   }
 
@@ -263,24 +289,29 @@ export class NovelExportService {
     novelId: string,
     format: NovelExportFormat,
     scope: NovelExportScope = "full",
+    options?: { expectedVersion?: string },
   ): Promise<NovelExportResult> {
     if (format === "zip") {
       if (scope !== "full") {
         throw new AppError("ZIP 导出仅支持整本书分章正文导出。", 400, { uiMessage: { key: "serviceErrors:zipExportRequiresTheEntireManuscriptSplitIntoChapters" } });
       }
-      const novel = await this.getTxtNovelRecord(novelId,true);
+      const novel = await this.getTxtNovelRecord(novelId, true, options?.expectedVersion);
       return {
         fileName: `${safeFileNamePart(novel.title)}-${buildExportTimestamp()}.zip`,
         contentType: "application/zip",
         content: await buildChapterArchive(novel),
+        manuscriptVersion: novel.manuscriptVersion ?? null,
       };
     }
     if (format === "txt") {
       if (scope !== "full") {
         throw new AppError("TXT 导出仅支持整本书正文导出。", 400, { uiMessage: { key: "serviceErrors:txtExportRequiresTheEntireManuscript" } });
       }
-      const novel = await this.getTxtNovelRecord(novelId,true);
-      return buildNovelTxtExport(novel);
+      const novel = await this.getTxtNovelRecord(novelId, true, options?.expectedVersion);
+      return {
+        ...buildNovelTxtExport(novel),
+        manuscriptVersion: novel.manuscriptVersion ?? null,
+      };
     }
 
     const bundle = await this.buildExportBundle(novelId);

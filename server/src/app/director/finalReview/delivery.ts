@@ -6,15 +6,25 @@ import { buildNovelTxtExport, exportVersion } from "../../../modules/export";
 import { saveManualChapterContent } from "../../../services/novel/chapterEditor/persistence/ManualChapterStore";
 import { queueRagUpsert } from "../../../services/novel/novelCoreSupport";
 import { readFinalManuscript } from "./manuscript";
+import { readFinalDeliveryReadiness, writeFinalApprovalReceipt } from "./deliveryReadiness";
 
 export async function finalReviewWorkspace(novelId: string): Promise<FinalReview> {
   return prisma.$transaction(async (tx) => {
     const { chapters, version, manuscriptVersion } = await readFinalManuscript(tx, novelId);
     const receipt = await tx.directorFinalApproval.findUnique({ where: { novelId } });
+    const inspectedByChapterId = new Map(
+      chapters.map((chapter) => [chapter.id, chapter.findings === null ? null : chapter.findings.length]),
+    );
+    const deliverySummary = await readFinalDeliveryReadiness(tx, novelId, {
+      inspectedByChapterId,
+      manuscriptVersionOverride: manuscriptVersion,
+    });
     return {
       chapters,
       version,
       confirmedVersion: receipt?.confirmedVersion === manuscriptVersion ? manuscriptVersion : null,
+      deliverySummary,
+      approvalState: deliverySummary.approvalState,
     };
   });
 }
@@ -34,8 +44,11 @@ export async function approveFinalManuscript(novelId: string, input: FinalApprov
         const row = byId.get(edit.chapterId);
         if (!row) throw new AppError("修改包含其他章节，请重新核对。", 409, { uiMessage: { key: "serviceErrors:theseEditsIncludeOtherChaptersCheckYourSelection" } });
         if (row.content === edit.content) continue;
-        await saveManualChapterContent(tx, row, edit.content);
-        row.content = edit.content;
+        const saved = await saveManualChapterContent(tx, row, edit.content);
+        row.content = saved.content;
+        row.updatedAt = saved.updatedAt;
+        row.authorProvenance = saved.authorProvenance;
+        row.humanEditedAt = saved.humanEditedAt;
         changed.push(row.id);
       }
       const confirmedVersion = exportVersion(book, rows);
@@ -43,6 +56,13 @@ export async function approveFinalManuscript(novelId: string, input: FinalApprov
         where: { novelId },
         create: { novelId, requestHash, confirmedVersion },
         update: { requestHash, confirmedVersion },
+      });
+      await writeFinalApprovalReceipt(tx, {
+        novelId,
+        confirmedVersion,
+        directorEpoch: book.epoch,
+        book,
+        rows,
       });
       return { confirmedVersion, changed };
     },

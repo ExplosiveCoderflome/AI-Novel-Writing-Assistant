@@ -291,10 +291,13 @@ export interface DirectorRunDetail {
 export interface DirectorRunRecord {
   runId: string;
   novelId: string;
+  mode?: DirectorMode;
   statusLabel: string;
   headline: string;
   detail: string | null;
   progressLabel: string;
+  recoveryLocation?: string | null;
+  updatedAt?: string | null;
   sourceRoute: string;
   directorRoute: string;
 }

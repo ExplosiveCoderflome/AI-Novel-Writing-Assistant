@@ -40,6 +40,7 @@ export interface NovelTxtRecord {
   narrativeForm?: "short_story" | "long_novel";
   shortStoryContent?: string | null;
   confirmedManuscript?: boolean;
+  manuscriptVersion?: string | null;
   chapters: Array<{
     order: number;
     title: string;
@@ -51,6 +52,7 @@ export interface NovelExportResult {
   fileName: string;
   contentType: string;
   content: string | Buffer;
+  manuscriptVersion?: string | null;
 }
 
 export function safeFileNamePart(input: string): string {
