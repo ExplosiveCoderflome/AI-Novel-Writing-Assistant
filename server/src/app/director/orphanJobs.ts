@@ -6,6 +6,9 @@ import {
   STALE_DIRECTOR_EPOCH_FAILURE_REASON,
   readContractExecutionEpoch,
 } from "../../modules/director/infrastructure/execution/runEpoch";
+import { SERVER_RESTARTED_DIRECTOR_PAUSE_REASON } from "../../modules/director/domain";
+
+export { SERVER_RESTARTED_DIRECTOR_PAUSE_REASON };
 
 export interface ReconcileStaleEpochDirectorRunsResult {
   retired: number;
@@ -81,8 +84,6 @@ export async function reconcileStaleEpochDirectorNextRuns(
   return {retired};
 }
 
-export const SERVER_RESTARTED_DIRECTOR_PAUSE_REASON = "server_restarted";
-
 export interface PauseInterruptedDirectorNextRunsResult {
   paused: number;
   runIds: string[];
@@ -94,18 +95,18 @@ export interface PauseInterruptedDirectorNextRunsOptions {
 }
 
 /**
- * Pause pre-existing `running` V2 director runs on server startup so migrated/copied databases
- * never silently auto-resume and spend model quota before the author explicitly confirms resume.
- * Intentionally scoped only to `status = "running"`; queued, waiting_gate, paused, terminal,
- * V1 tasks, and manual chapter sync checkpoints are left untouched.
+ * Pause pre-existing `queued` and `running` V2 director runs on server startup (before HTTP listening
+ * and worker startup) so migrated/copied databases never silently auto-start or auto-resume and spend
+ * model quota before the author explicitly confirms resume. Intentionally leaves waiting_gate, paused,
+ * terminal runs, newly queued runs after startup, V1 tasks, and manual chapter sync checkpoints untouched.
  */
 export async function pauseInterruptedDirectorNextRunsOnStartup(
   options: PauseInterruptedDirectorNextRunsOptions = {},
 ): Promise<PauseInterruptedDirectorNextRunsResult> {
   const db = options.db ?? prisma;
-  const runningControls = await db.directorNextRunControl.findMany({
+  const interruptedControls = await db.directorNextRunControl.findMany({
     where: {
-      status: "running",
+      status: { in: ["queued", "running"] },
       ...(options.startedAt ? { updatedAt: { lte: options.startedAt } } : {}),
     },
     select: {
@@ -113,18 +114,18 @@ export async function pauseInterruptedDirectorNextRunsOnStartup(
       version: true,
     },
   });
-  if (runningControls.length === 0) {
+  if (interruptedControls.length === 0) {
     return { paused: 0, runIds: [] };
   }
 
   const runIds: string[] = [];
-  for (const row of runningControls) {
+  for (const row of interruptedControls) {
     const transitioned = await db.$transaction(async (tx) => {
       const updated = await tx.directorNextRunControl.updateMany({
         where: {
           runId: row.runId,
           version: row.version,
-          status: "running",
+          status: { in: ["queued", "running"] },
         },
         data: {
           status: "paused",

@@ -493,7 +493,7 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
       }
       const pausedResult = await pauseInterruptedDirectorNextRunsOnStartup();
       if (pausedResult.paused > 0) {
-        console.info("[director-next.worker] paused interrupted running director runs on startup.", pausedResult);
+        console.info("[director-next.worker] paused interrupted director runs on startup.", pausedResult);
       }
       const jobResult = await reconcileOrphanDirectorNextGenerationJobs({ isStartup: true });
       if (jobResult.cancelled > 0 || jobResult.failed > 0 || jobResult.leaseCleared > 0) {

@@ -25,6 +25,12 @@ const {
   reconcileOrphanDirectorNextGenerationJobs,
   reconcileStaleEpochDirectorNextRuns,
 } = require(path.join(server, "dist/app/director/orphanJobs"));
+const { cancelBusiness } = require(path.join(server, "dist/app/director/savedContent"));
+const { readDirectorBookHistory } = require(path.join(server, "dist/app/director/workspace/bookHistory"));
+const {
+  getNovelDirectorIdentity,
+  switchNovelDirectorVersion,
+} = require(path.join(server, "dist/modules/novel/director-routing"));
 const {
   CHAPTER_ARTIFACT_BOUNDARY_TYPE,
   buildChapterArtifactContentHash,
@@ -199,10 +205,11 @@ async function main() {
   assert.equal(gatedCtrl.status, "waiting_gate");
   assert.deepEqual(gatedCtrl.gate.artifactTypes, ["character_cast"]);
 
-  // --- Issue 4: Startup pause of legacy running V2 runs ---
+  // --- Issue 4: Startup pause of legacy running & queued V2 runs ---
   let workerStepCalls = 0;
   const restartServices = createDirectorNextServices({
     plan: directorProductionPlan,
+    cancelBusiness,
     stepRegistry: createProductionStepRegistry(Object.fromEntries(
       stepIds.map((id) => [
         id,
@@ -294,7 +301,7 @@ async function main() {
     },
   });
 
-  // Also create a queued run and a paused run to confirm they remain untouched
+  // Also create a queued run (pre-startup), a future-updated queued run (after cutoff), and a user-paused run
   await prisma.novel.create({ data: { id: "queued-book", title: "排队书", directorVersion: "v2" } });
   const queuedRun = await restartServices.http.commandService.execute({
     type: "open_run",
@@ -303,6 +310,21 @@ async function main() {
     stepIdsInScope: planningSteps,
     idempotencyKey: "queued-open",
   });
+  await prisma.novel.create({ data: { id: "after-cutoff-book", title: "启动后排队书", directorVersion: "v2" } });
+  const afterCutoffRun = await restartServices.http.commandService.execute({
+    type: "open_run",
+    novelId: "after-cutoff-book",
+    driver: "auto",
+    stepIdsInScope: planningSteps,
+    idempotencyKey: "after-cutoff-open",
+  });
+  const startupCutoff = new Date(Date.now() + 1_000);
+  const afterCutoffTime = new Date(startupCutoff.getTime() + 60_000);
+  await prisma.$executeRawUnsafe(
+    'UPDATE DirectorNextRunControl SET updatedAt = ? WHERE runId = ?',
+    afterCutoffTime.toISOString(),
+    afterCutoffRun.runId,
+  );
   await prisma.novel.create({ data: { id: "user-paused-book", title: "手动暂停书", directorVersion: "v2" } });
   const userPausedRun = await restartServices.http.commandService.execute({
     type: "open_run",
@@ -315,46 +337,53 @@ async function main() {
   await repo.transition(userPausedRun.runId, { type: "pause", pause: { kind: "manual_recovery", reason: "user_requested_pause" } }, 1);
   const userPausedBefore = await repo.getControl(userPausedRun.runId);
 
-  // Run exact startup reconciliation sequence
+  // Run exact startup reconciliation sequence with cutoff to confirm both running and pre-startup queued pause,
+  // while post-cutoff queued run stays queued.
   await reconcileStaleEpochDirectorNextRuns();
-  const pausedRes = await pauseInterruptedDirectorNextRunsOnStartup();
-  assert.deepEqual(pausedRes.runIds, [legacyRunning.runId]);
-  assert.equal(pausedRes.paused, 1);
+  const pausedRes = await pauseInterruptedDirectorNextRunsOnStartup({ startedAt: startupCutoff });
+  assert.deepEqual(new Set(pausedRes.runIds), new Set([legacyRunning.runId, queuedRun.runId]));
+  assert.equal(pausedRes.paused, 2);
   const jobRes = await reconcileOrphanDirectorNextGenerationJobs({ isStartup: true });
   assert.equal(jobRes.leaseCleared, 1);
 
-  // Verify legacy running run is paused safely with clear stop_signal and leases cleared
-  const pausedRow = await prisma.directorNextRunControl.findUniqueOrThrow({ where: { runId: legacyRunning.runId } });
-  assert.equal(pausedRow.status, "paused");
-  assert.equal(pausedRow.cursorStepId, null);
-  assert.equal(pausedRow.leaseOwner, null);
-  assert.equal(pausedRow.leaseExpiresAt, null);
-  assert.equal(pausedRow.heartbeatAt, null);
-  assert.deepEqual(JSON.parse(pausedRow.pauseJson), {
-    kind: "manual_recovery",
-    reason: SERVER_RESTARTED_DIRECTOR_PAUSE_REASON,
-  });
+  // Verify both legacy running and pre-startup queued runs are paused safely with clear stop_signal and leases cleared
+  for (const targetRunId of [legacyRunning.runId, queuedRun.runId]) {
+    const pausedRow = await prisma.directorNextRunControl.findUniqueOrThrow({ where: { runId: targetRunId } });
+    assert.equal(pausedRow.status, "paused");
+    assert.equal(pausedRow.cursorStepId, null);
+    assert.equal(pausedRow.leaseOwner, null);
+    assert.equal(pausedRow.leaseExpiresAt, null);
+    assert.equal(pausedRow.heartbeatAt, null);
+    assert.deepEqual(JSON.parse(pausedRow.pauseJson), {
+      kind: "manual_recovery",
+      reason: SERVER_RESTARTED_DIRECTOR_PAUSE_REASON,
+    });
+    const targetStopEvent = await prisma.directorNextEvent.findFirst({
+      where: { runId: targetRunId, type: "stop_signal" },
+      orderBy: { seq: "desc" },
+    });
+    assert.ok(targetStopEvent);
+    assert.equal(JSON.parse(targetStopEvent.payloadJson).reason, SERVER_RESTARTED_DIRECTOR_PAUSE_REASON);
+  }
   const stopEvent = await prisma.directorNextEvent.findFirst({
     where: { runId: legacyRunning.runId, type: "stop_signal" },
     orderBy: { seq: "desc" },
   });
-  assert.ok(stopEvent);
-  assert.equal(JSON.parse(stopEvent.payloadJson).reason, SERVER_RESTARTED_DIRECTOR_PAUSE_REASON);
 
-  // GenerationJob remains resumable with dead lease cleared
+  // GenerationJob remains resumable with dead lease cleared before user decides
   const jobAfter = await prisma.generationJob.findUniqueOrThrow({ where: { id: "legacy-running-job" } });
   assert.equal(jobAfter.status, "running");
   assert.equal(jobAfter.executionOwner, null);
   assert.equal(jobAfter.executionLeaseExpiresAt, null);
 
-  // Other runs, V1 task, and #667 checkpoint remain untouched
+  // Other runs, post-cutoff queued run, V1 task, and #667 checkpoint remain untouched
   assert.equal((await repo.getControl(assistedRun.runId)).status, "waiting_gate");
-  assert.equal((await repo.getControl(queuedRun.runId)).status, "queued");
+  assert.equal((await repo.getControl(afterCutoffRun.runId)).status, "queued");
   assert.deepEqual(await repo.getControl(userPausedRun.runId), userPausedBefore);
   assert.equal((await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: v1Task.id } })).status, "running");
   assert.equal((await prisma.chapterArtifactSyncCheckpoint.findUniqueOrThrow({ where: { id: checkpoint667.id } })).status, "pending");
 
-  // Projected dashboard view shows friendly Chinese restart-pause explanation & resume action
+  // Projected dashboard view and book history checkpoints show friendly Chinese restart-pause explanation
   const legacyContract = await repo.getContract(legacyRunning.runId);
   const legacyControl = await repo.getControl(legacyRunning.runId);
   const dashboard = project({
@@ -367,31 +396,78 @@ async function main() {
   });
   assert.equal(dashboard.headline, "服务重启后已安全暂停，等待你确认继续");
   assert.match(dashboard.detail, /静默消耗模型额度/);
+  assert.doesNotMatch(dashboard.detail, /server_restarted/);
   assert.equal(dashboard.availableActions.find((a) => a.primary).command, "resume");
 
-  // Worker must NOT auto-resume the paused run (zero step calls!)
-  await prisma.directorNextRunControl.update({ where: { runId: queuedRun.runId }, data: { status: "cancelled" } });
+  const history = await readDirectorBookHistory("legacy-running-book");
+  const legacyCheckpoint = history.runCheckpoints.find((cp) => cp.runId === legacyRunning.runId);
+  assert.ok(legacyCheckpoint);
+  assert.equal(legacyCheckpoint.pauseReason, SERVER_RESTARTED_DIRECTOR_PAUSE_REASON);
+  assert.match(legacyCheckpoint.checkpointSummary, /服务重启后已安全暂停/);
+  assert.doesNotMatch(legacyCheckpoint.checkpointSummary, /server_restarted/);
+
+  // Cancel the post-cutoff run so we can prove neither paused run (running OR queued) is auto-started by the worker
+  await prisma.directorNextRunControl.update({ where: { runId: afterCutoffRun.runId }, data: { status: "cancelled" } });
   const tickedWithoutResume = await restartServices.worker.tick();
-  assert.equal(tickedWithoutResume, false, "worker must not auto-resume server_restarted paused run");
+  assert.equal(tickedWithoutResume, false, "worker must not auto-start or auto-resume server_restarted paused runs");
   assert.equal(workerStepCalls, 0);
 
-  // Explicit user resume clears stop_signal, transitions to running, and worker executes
+  // Item 1: Cancelling a startup-paused run immediately finalizes its orphaned GenerationJob,
+  // preserves saved chapter prose, and unblocks director version switching.
   await restartServices.http.commandService.execute({
-    type: "resume",
+    type: "cancel",
     runId: legacyRunning.runId,
     expectedVersion: legacyControl.version,
-    idempotencyKey: "user-explicit-resume",
+    idempotencyKey: "cancel-startup-paused-run",
   });
-  const resumedControl = await repo.getControl(legacyRunning.runId);
+  const cancelledJob = await prisma.generationJob.findUniqueOrThrow({ where: { id: "legacy-running-job" } });
+  assert.equal(cancelledJob.status, "cancelled");
+  assert.ok(cancelledJob.finishedAt instanceof Date);
+  assert.ok(cancelledJob.cancelRequestedAt instanceof Date);
+  assert.equal(cancelledJob.pendingManualRecovery, false);
+  assert.equal(cancelledJob.executionOwner, null);
+  assert.equal(cancelledJob.executionLeaseExpiresAt, null);
+  assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: ch6.id } })).content, "已有草稿");
+  const activeBlockingJobs = await prisma.generationJob.findMany({
+    where: { novelId: "legacy-running-book", startOrder: 6, endOrder: 6, status: { in: ["queued", "running"] } },
+  });
+  assert.equal(activeBlockingJobs.length, 0);
+  const identityBeforeSwitch = await getNovelDirectorIdentity("legacy-running-book");
+  assert.equal(identityBeforeSwitch.canSwitch, true);
+  const switched = await switchNovelDirectorVersion("legacy-running-book", "v1", identityBeforeSwitch.epoch);
+  assert.equal(switched.version, "v1");
+
+  // Item 2: Explicit user resume on the startup-paused queued run clears stop_signal and executes
+  const queuedPausedControl = await repo.getControl(queuedRun.runId);
+  await restartServices.http.commandService.execute({
+    type: "resume",
+    runId: queuedRun.runId,
+    expectedVersion: queuedPausedControl.version,
+    idempotencyKey: "user-explicit-resume-queued",
+  });
+  const resumedControl = await repo.getControl(queuedRun.runId);
   assert.equal(resumedControl.status, "running");
   const clearedEvent = await prisma.directorNextEvent.findFirst({
-    where: { runId: legacyRunning.runId, type: "stop_signal_cleared" },
+    where: { runId: queuedRun.runId, type: "stop_signal_cleared" },
     orderBy: { seq: "desc" },
   });
   assert.ok(clearedEvent);
   const tickedAfterResume = await restartServices.worker.tick();
   assert.equal(tickedAfterResume, true);
   assert.ok(workerStepCalls >= 1);
+
+  // Item 2: A newly queued run created after startup is NOT paused and runs normally
+  await prisma.novel.create({ data: { id: "fresh-post-startup-book", title: "启动后新建书", directorVersion: "v2" } });
+  const freshRun = await restartServices.http.commandService.execute({
+    type: "open_run",
+    novelId: "fresh-post-startup-book",
+    driver: "auto",
+    stepIdsInScope: planningSteps,
+    idempotencyKey: "fresh-post-startup-open",
+  });
+  assert.equal((await repo.getControl(freshRun.runId)).status, "queued");
+  const tickedFresh = await restartServices.worker.tick();
+  assert.equal(tickedFresh, true);
 
   await prisma.$disconnect();
 }

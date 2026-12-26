@@ -22,6 +22,26 @@ import type {
   RunStatus,
 } from "./types";
 
+export const SERVER_RESTARTED_DIRECTOR_PAUSE_REASON = "server_restarted";
+
+export const SERVER_RESTARTED_PAUSE_DETAIL_ZH = "服务重启前该创作仍在运行或排队，为避免重启或迁移数据库后在后台静默消耗模型额度，系统已自动暂停。核对当前进度后点击“从保存进度继续”即可接着推进。";
+
+export const SERVER_RESTARTED_PAUSE_UI_MESSAGE = {
+  key: "serviceErrors:directorRunPausedAfterServerRestart",
+} as const;
+
+export function formatDirectorPauseReasonForDisplay(
+  reason: string | null | undefined,
+): { detail: string | null; detailUiMessage?: { key: string; params?: Record<string, string | number | boolean>; fallback?: string } } {
+  if (reason === SERVER_RESTARTED_DIRECTOR_PAUSE_REASON) {
+    return {
+      detail: SERVER_RESTARTED_PAUSE_DETAIL_ZH,
+      detailUiMessage: { ...SERVER_RESTARTED_PAUSE_UI_MESSAGE },
+    };
+  }
+  return { detail: reason ?? null };
+}
+
 export interface ArtifactTypeInfo {
   label: string;
   /** Composition may register a :novelId template; the application resolves it before project(). */
@@ -219,10 +239,10 @@ export function project(input: ProjectionInput): DashboardView {
     case "paused": {
       const pauseKind = control.pause?.kind ?? "manual_recovery";
       detail = control.pause?.reason ?? null;
-      const isServerRestarted = detail === "server_restarted";
+      const isServerRestarted = detail === SERVER_RESTARTED_DIRECTOR_PAUSE_REASON;
       const retryEmptyDraft = detail === "generation_output_unusable";
       if (isServerRestarted) {
-        detail = "服务重启前该创作仍在运行，为避免重启或迁移数据库后在后台静默消耗模型额度，系统已自动暂停。核对当前进度后点击“从保存进度继续”即可接着推进。";
+        detail = SERVER_RESTARTED_PAUSE_DETAIL_ZH;
       }
       if (detail === "execution_retry_budget_exhausted") {
         detail = input.executionFailure?.trim()

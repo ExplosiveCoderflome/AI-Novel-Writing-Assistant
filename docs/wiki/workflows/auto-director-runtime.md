@@ -11,10 +11,10 @@
 为避免升级、迁移或复制旧数据库后服务重启时静默续跑历史 `running` 任务并消耗模型额度，服务端在 `startServer` 开启 HTTP 监听与启动 `DirectorNextWorker` 之前，会按顺序执行：
 
 1. `reconcileStaleEpochDirectorNextRuns()`：淘汰代次或导演版本不再匹配的活动运行；
-2. `pauseInterruptedDirectorNextRunsOnStartup()`：将所有仍为 `running` 的 V2 导演运行以乐观锁条件更新为 `paused`（`pause.kind = "manual_recovery"`、`pause.reason = "server_restarted"`，清空 `cursorStepId` 与死租约），并追加对应的 `stop_signal` 事件；
+2. `pauseInterruptedDirectorNextRunsOnStartup()`：在 HTTP 监听与 `DirectorNextWorker` 启动前，将所有重启前遗留为 `queued` 或 `running` 的 V2 导演运行以乐观锁条件更新为 `paused`（`pause.kind = "manual_recovery"`、`pause.reason = "server_restarted"`，清空 `cursorStepId` 与死租约），并追加对应的 `stop_signal` 事件；
 3. `reconcileOrphanDirectorNextGenerationJobs({ isStartup: true })`：清理已失联进程留下的正文作业租约，同时保留 `paused` 关联作业的可恢复状态。
 
-该启动暂停只针对 `status = "running"` 的 V2 导演运行，不改变 `queued`、`waiting_gate`、`paused` 或终态运行，也不影响 V1 工作流任务、章节手动同步恢复检查点与短篇自动恢复逻辑。前端仪表盘与制作流程投影会明确提示“服务重启后已安全暂停，等待你确认继续”，仅在作者显式点击“从保存进度继续”后才清除 `stop_signal` 并恢复执行。
+该启动暂停只针对启动前已存在的 `queued` 与 `running` V2 导演运行，不改变 `waiting_gate`、`paused`、终态运行、启动后新排队的运行，也不影响 V1 工作流任务、章节手动同步恢复检查点（`#667`）与短篇自动恢复逻辑。作者在引导下点击“取消本次创作”时，`cancelBusiness` 对已无进程内执行器且租约已清空/过期的正文作业会立即收尾为 `cancelled`（释放章节范围与版本切换），而对仍在进程内执行或持有有效未过期租约的作业仍仅写入 `cancelRequestedAt`，保留优雅取消与已保存正文。前端仪表盘、制作流程投影、手动章节内核 HTTP/SSE、`RecordProjection`（含降级分支）以及作品历史检查点摘要均会以可读的中英文文案说明“服务重启后已安全暂停、等待作者确认继续”，仅在内部状态字段中保留原因码 `server_restarted`；仅在作者显式点击“从保存进度继续”后才清除 `stop_signal` 并恢复执行。
 
 在全自动模式（`driver = "auto"`，例如开书候选页的「选用并自动准备」）下，`createProductionStepRegistry` 会在步骤完成后将 `draft` 产物自动晋升为 `confirmed`（包括 `character_setup` 与 `volume_strategy`），避免 7/7 规划完成后因遗留 `draft` 状态而在后续交接或切换为阶段确认时再次误停于「等待确认角色阵容」。未绑定大纲且无 `contract` 的单步调用及 `assisted` 模式（如「选用并逐阶段确认」、大纲绑定开书）仍保留 `draft` 门控行为。
 

@@ -239,3 +239,91 @@ test("DirectorStart respects initialDriver=auto and updates when remounted with 
     qc.clear();
   }
 });
+
+test("DirectorRunHistoryPage, presentApiError, and localizeStreamFrame localize restart pause without exposing server_restarted", async (t) => {
+  const { require, document, components } = await mountEnvironment(
+    t,
+    "http://localhost/",
+    [
+      "export { default as DirectorRunHistoryPage } from './pages/directorNext/DirectorRunHistoryPage';",
+      "export { apiClient } from './api/client';",
+      "export { setLocale, presentApiError, localizeStreamFrame } from './i18n';",
+    ],
+    { visual: true },
+  );
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  const { MemoryRouter } = require("react-router-dom");
+
+  const uiMessage = { key: "serviceErrors:directorRunPausedAfterServerRestart" };
+  const fallbackZh = "服务重启前该创作仍在运行或排队，为避免重启或迁移数据库后在后台静默消耗模型额度，系统已自动暂停。核对当前进度后点击“从保存进度继续”即可接着推进。";
+
+  await components.setLocale("zh-CN");
+  const apiZh = components.presentApiError(409, { error: fallbackZh, uiMessage });
+  assert.match(apiZh.title, /服务重启/);
+  assert.doesNotMatch(apiZh.title, /server_restarted/);
+  const streamZh = components.localizeStreamFrame({ type: "error", error: fallbackZh, uiMessage });
+  assert.match(streamZh.error, /服务重启/);
+  assert.doesNotMatch(streamZh.error, /server_restarted/);
+
+  await components.setLocale("en");
+  const apiEn = components.presentApiError(409, { error: fallbackZh, uiMessage });
+  assert.match(apiEn.title, /server restarted/i);
+  assert.doesNotMatch(apiEn.title, /server_restarted/);
+  assert.doesNotMatch(apiEn.title, /\p{Script=Han}/u);
+  const streamEn = components.localizeStreamFrame({ type: "error", error: fallbackZh, uiMessage });
+  assert.match(streamEn.error, /server restarted/i);
+  assert.doesNotMatch(streamEn.error, /server_restarted/);
+  assert.doesNotMatch(streamEn.error, /\p{Script=Han}/u);
+
+  const origAdapter = components.apiClient.defaults.adapter;
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.includes("/director-next/records")) {
+      return ok([{
+        runId: "run-restart-1",
+        novelId: "novel-1",
+        mode: "paused",
+        statusLabel: "暂停中",
+        headline: "创作结果需要检查",
+        detail: fallbackZh,
+        detailUiMessage: uiMessage,
+        progressLabel: "创作进度暂时无法读取",
+        sourceRoute: "/lab/director/novel-1",
+        directorRoute: "/lab/director/novel-1",
+      }]);
+    }
+    return ok([]);
+  };
+
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => {
+      root.render(
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(QueryClientProvider, { client: qc }, createElement(components.DirectorRunHistoryPage)),
+        ),
+      );
+    });
+    for (let i = 0; i < 4; i += 1) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    }
+    const bodyEn = document.body.textContent ?? "";
+    assert.match(bodyEn, /server restarted/i);
+    assert.doesNotMatch(bodyEn, /server_restarted/);
+
+    await act(async () => { await components.setLocale("zh-CN"); });
+    const bodyZh = document.body.textContent ?? "";
+    assert.match(bodyZh, /服务重启前该创作仍在运行或排队/);
+    assert.doesNotMatch(bodyZh, /server_restarted/);
+  } finally {
+    components.apiClient.defaults.adapter = origAdapter;
+    await act(async () => root.unmount());
+    qc.clear();
+  }
+});
