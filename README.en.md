@@ -47,28 +47,24 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 ## What's new
 
-### 2026-12-25 · v0.9.10
+### 2026-12-27 · v0.9.11
 
-This release resolves 32 issues across model routing and fallback consistency, legacy production resume compatibility, AI Live usage and reconnect handling, manual creation and Auto-Director opening handoff, and continuation planning section fidelity.
+This release fixes interrupted chapter material sync recovery after manual saves, quality re-evaluation after manual chapter repairs, AI Live forward compatibility with unknown events, and book-opening session list turn counts.
 
 #### Fixes
 
-- Model routes now apply protocol, reasoning effort, and output caps strictly to matching provider/model identities, including during chapter continuation. Structured fallback models persist independent protocol, format, and reasoning effort settings, support clearing output caps back to default, and preserve cancellation errors instead of wrapping them as primary failures. Route lookup database errors now surface clearly instead of silently falling back to defaults.
-- Existing novels started before this upgrade resume production cleanly without false snapshot conflicts from new fallback fields, and compatible providers with provider-level reasoning effort no longer trigger configuration drift during structured review and repair.
-- Custom provider authentication stays consistent across model discovery, connectivity checks, generation, and image generation. Knowledge-base embedding credentials and URLs save independently without overwriting writing providers, and quick setup avoids overwriting existing custom providers while syncing probed protocols immediately.
-- Removing or disabling a provider checks all active references including structured fallback. Local provider updates and removals no longer block on model list refreshes, refresh errors surface separately, and manual capability overrides can be restored to auto-detected profiles.
-- AI Live displays the actual resolved provider, model, rendered prompt, and thinking toggle, aggregates usage across structured generation and JSON repair, isolates empty-stream fallbacks and semantic retries into separate cards without double-counting, removes expired active sessions after reconnect, and avoids duplicate cache metrics.
-- Manual creation and Director V2 original/continuation openings persist target platform selections (including AI recommendations and continuation retries), stop creating orphan books when opening is cancelled, and allow platform updates while manual creation confirmation is pending.
-- Auto-Director confirmation retains adopted reference/continuation carryover contracts and book-level issue policies, and clearing a reference book in the form cleanly removes previous sources and carryover contracts instead of reviving them.
-- Resource recommendations during manual creation follow the selected model. Continuation sources and author-selected analysis sections (including style and technique) flow strictly into Director V2 macro, world, character, and volume planning without silently falling back to raw text on database errors, while AI freedom and project mode enter planning context and source errors display actionable bilingual guidance.
+- Fixed an issue where chapter material sync could stay stuck in a syncing state if the app was closed or restarted after a manual chapter save; incomplete sync jobs now recover automatically on restart, and interrupted or failed syncs report clear failure states that can be manually retried.
+- Fixed an issue where quality alerts and needs-repair states were not re-evaluated after manual chapter repair; whether saving a repaired draft or keeping the original text after AI review, the current manuscript is now re-checked to refresh chapter quality status without leaving resolved alerts behind or falsely marking unverified or failed reviews as passed.
+- Fixed an issue where AI Live falsely marked healthy sessions as failed upon receiving unrecognized server event types; unknown live events are now safely ignored so only explicit session failures mark a session as failed.
+- Fixed an issue where the AI dialogue book-opening session list truncated recent turn rows before grouping, causing long multi-turn sessions to crowd out other recent sessions or show truncated turn counts; the list now selects the 15 most recently active sessions first and counts all turns accurately.
 
 #### Acknowledgments
 
-- Sincere thanks to @juhuakaipingagier for your continued testing and feedback—submitting 32 more issue reports (#597–#604, #608–#617, #622–#626, #632–#637, #643–#645) that helped us pinpoint and fix the model routing, provider configuration, AI Live, and book-opening issues in this release.
+- Thanks to @ducnt3 for submitting PR #669 (#630) and PR #621 (#593) along with regression tests, making AI Live forward-compatible with unknown events and ensuring the book-opening session list selects the most recently active sessions before counting turns.
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
-Check GitHub Releases for **v0.9.10** availability on each platform. `v0.9.9`, `v0.9.8`, `v0.9.7`, `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
+Check GitHub Releases for **v0.9.11** availability on each platform. `v0.9.10`, `v0.9.9`, `v0.9.8`, `v0.9.7`, `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
 
 ## Sponsors and support
 
