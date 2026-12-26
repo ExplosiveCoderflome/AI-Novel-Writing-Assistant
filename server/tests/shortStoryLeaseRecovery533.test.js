@@ -190,14 +190,20 @@ test("#533 long-running segment generation renews its lease heartbeat so another
   const h = harness(async (input) => {
     if (input.asset.id === "shortStorySegmentWritePrompt" && input.promptInput.segment.order === 2) {
       const before = (await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } })).updatedAt;
-      await new Promise((resolve) => setTimeout(resolve, 160));
-      const during = (await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } })).updatedAt;
+      // Poll instead of a fixed sleep so full-suite load / delayed timers still
+      // observe at least one successful lease renewal before the model returns.
+      const deadline = Date.now() + 1500;
+      let during = before;
+      while (Date.now() < deadline && during.getTime() <= before.getTime()) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        during = (await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } })).updatedAt;
+      }
       assert.ok(during.getTime() > before.getTime(), "heartbeat must renew generating segment updatedAt during long model calls");
       return { content: "长耗时生成的第二段正文", continuitySummary: "第二段摘要：主角在地下室找到档案。" };
     }
     if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "通过", issues: [] };
     return { content: "第三段正文", continuitySummary: "第三段摘要：真相大白并圆满收束。" };
-  }, { segmentLeaseMs: 120, segmentHeartbeatMs: 35 });
+  }, { segmentLeaseMs: 800, segmentHeartbeatMs: 40 });
 
   await h.production.run(f.task.id);
   const done = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });

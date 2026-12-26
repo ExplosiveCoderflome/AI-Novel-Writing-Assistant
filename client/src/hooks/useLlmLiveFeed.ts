@@ -4,12 +4,15 @@ import type {
   LlmLiveStreamFrame,
 } from "@ai-novel/shared/types/llmLive";
 import { API_BASE_URL } from "@/lib/constants";
-import { subscribeLlmLiveStream, updateLlmLiveSession, type LlmLiveConnectionState } from "@/lib/llmLive";
+import { isTerminalLlmLivePhase, subscribeLlmLiveStream, updateLlmLiveSession, type LlmLiveConnectionState } from "@/lib/llmLive";
 import {
+  clearAllLlmLiveCaches,
   clearLlmLiveCache,
+  getLlmLiveCachePolicy,
   llmLiveCacheKey,
   loadLlmLiveCache,
   saveLlmLiveCache,
+  setLlmLiveCachePolicy,
 } from "@/lib/storage/llmLiveCache";
 
 export function useLlmLiveFeed(input: {
@@ -18,6 +21,7 @@ export function useLlmLiveFeed(input: {
 }) {
   const [sessionsById, setSessionsById] = useState<Record<string, LlmLiveSessionSnapshot>>({});
   const [connectionState, setConnectionState] = useState<LlmLiveConnectionState>("disconnected");
+  const [cacheEnabled, setCacheEnabledState] = useState<boolean>(() => getLlmLiveCachePolicy().enabled);
   const pendingFramesRef = useRef<LlmLiveStreamFrame[]>([]);
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hiddenSessionIdsRef = useRef(new Set<string>());
@@ -35,20 +39,25 @@ export function useLlmLiveFeed(input: {
 
     const controller = new AbortController();
     setSessionsById({});
-    void loadLlmLiveCache(cacheKey).then((cachedSessions) => {
-      if (controller.signal.aborted) {
-        return;
-      }
+    const policy = getLlmLiveCachePolicy();
+    if (policy.enabled) {
+      void loadLlmLiveCache(cacheKey, policy).then((cachedSessions) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        cacheReadyRef.current = cacheKey;
+        setSessionsById((current) => ({
+          ...Object.fromEntries(cachedSessions
+            .filter((session) => !hiddenSessionIdsRef.current.has(session.context.interactionId))
+            .map((session) => [session.context.interactionId, session])),
+          ...current,
+        }));
+      }).catch(() => {
+        cacheReadyRef.current = cacheKey;
+      });
+    } else {
       cacheReadyRef.current = cacheKey;
-      setSessionsById((current) => ({
-        ...Object.fromEntries(cachedSessions
-          .filter((session) => !hiddenSessionIdsRef.current.has(session.context.interactionId))
-          .map((session) => [session.context.interactionId, session])),
-        ...current,
-      }));
-    }).catch(() => {
-      cacheReadyRef.current = cacheKey;
-    });
+    }
     const flush = () => {
       flushTimerRef.current = null;
       const frames = pendingFramesRef.current.splice(0);
@@ -63,8 +72,7 @@ export function useLlmLiveFeed(input: {
             // may already have expired on the server and remains local.
             const snapshotIds = new Set(frame.sessions.map((session) => session.context.interactionId));
             for (const [interactionId, session] of Object.entries(next)) {
-              if (!snapshotIds.has(interactionId)
-                && !["completed", "failed", "cancelled"].includes(session.phase)) {
+              if (!snapshotIds.has(interactionId) && !isTerminalLlmLivePhase(session.phase)) {
                 delete next[interactionId];
               }
             }
@@ -124,14 +132,22 @@ export function useLlmLiveFeed(input: {
   }, [cacheKey, input.enabled, input.taskId]);
 
   useEffect(() => {
-    if (cacheReadyRef.current !== cacheKey) {
+    if (cacheReadyRef.current !== cacheKey || !cacheEnabled) {
       return;
     }
     const timer = window.setTimeout(() => {
-      void saveLlmLiveCache(cacheKey, Object.values(sessionsById)).catch(() => undefined);
+      void saveLlmLiveCache(cacheKey, Object.values(sessionsById), getLlmLiveCachePolicy()).catch(() => undefined);
     }, 750);
     return () => window.clearTimeout(timer);
-  }, [cacheKey, sessionsById]);
+  }, [cacheEnabled, cacheKey, sessionsById]);
+
+  const setCacheEnabled = (next: boolean) => {
+    setLlmLiveCachePolicy({ enabled: next });
+    setCacheEnabledState(next);
+    if (!next) {
+      void clearAllLlmLiveCaches().catch(() => undefined);
+    }
+  };
 
   const sessions = useMemo(
     () => Object.values(sessionsById).sort((left, right) => left.startedAt.localeCompare(right.startedAt)),
@@ -153,5 +169,7 @@ export function useLlmLiveFeed(input: {
     sessions,
     latestSession: sessions[sessions.length - 1] ?? null,
     clearSessions,
+    cacheEnabled,
+    setCacheEnabled,
   };
 }

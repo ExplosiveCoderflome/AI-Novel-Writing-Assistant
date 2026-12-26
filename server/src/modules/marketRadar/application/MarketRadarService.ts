@@ -7,6 +7,7 @@ import type {
   MarketPlatformStatus,
   MarketProductionFoundationCandidate,
   MarketProductionFoundationSyncState,
+  MarketRadarExecutionDiagnostics,
   MarketRadarPlatform,
   MarketRadarAnalysisListSelection,
   MarketRankingItem,
@@ -110,6 +111,7 @@ function formatMarketRadarAnalysisFailure(error: unknown): {
       errorCategory: structured?.category ?? null,
       provider: structured?.diagnostics?.target?.provider ?? null,
       model: structured?.diagnostics?.target?.model ?? null,
+      fallbackUsed: structured?.diagnostics?.fallbackUsed ?? false,
       failureReason: structured?.diagnostics?.response?.failureReason ?? null,
       httpStatus: structured?.diagnostics?.response?.httpStatus ?? null,
       message: rawMessage,
@@ -125,6 +127,7 @@ interface StoredMarketReportData {
   productionFoundation?: NovelCreateResourceRecommendation | null;
   analyzedLists?: MarketRadarAnalysisListSelection[];
   analyzedItemIds?: string[];
+  executionDiagnostics?: MarketRadarExecutionDiagnostics | null;
 }
 
 function parseJson<T>(value: string | null | undefined, fallback: T): T {
@@ -663,6 +666,10 @@ export class MarketRadarService {
       report,
       provider: run.provider ?? null,
       model: run.model ?? null,
+      ...(report?.executionDiagnostics ? {
+        fallbackUsed: report.executionDiagnostics.fallbackUsed,
+        executionDiagnostics: report.executionDiagnostics,
+      } : {}),
       lastError: run.lastError,
       createdAt: run.createdAt.toISOString(),
       startedAt: run.startedAt?.toISOString() ?? null,
@@ -941,7 +948,7 @@ export class MarketRadarService {
             where: { id: runId, status: "analyzing", analysisToken },
             data: { progress },
           });
-          return { platform, ...result.output };
+          return { platform, ...result.output, fallbackUsed: result.meta.fallbackUsed === true, routeDegraded: result.meta.routeDegraded === true };
         } catch (error) {
           controller.abort();
           throw new MarketRadarAnalysisStageError("platform_digest", platform, error);
@@ -995,6 +1002,22 @@ export class MarketRadarService {
       }
 
       const { productionFoundation: productionFoundationDraft, ...reportOutput } = synthesis.output;
+      const fallbackStages: string[] = [];
+      for (const digest of platformDigests) {
+        if (digest?.fallbackUsed) {
+          fallbackStages.push(`digest_${digest.platform}`);
+        }
+      }
+      if (synthesis.meta.fallbackUsed) {
+        fallbackStages.push("cross_platform_synthesis");
+      }
+      const executionDiagnostics: MarketRadarExecutionDiagnostics = {
+        provider: synthesis.meta.resolvedProvider ?? synthesis.meta.provider ?? null,
+        model: synthesis.meta.resolvedModel ?? synthesis.meta.model ?? null,
+        fallbackUsed: fallbackStages.length > 0,
+        routeDegraded: Boolean(synthesis.meta.routeDegraded) || platformDigests.some((digest) => digest?.routeDegraded),
+        ...(fallbackStages.length > 0 ? { fallbackStages } : {}),
+      };
       const hasFailures = snapshots.some((snapshot) => snapshot.status === "failed");
       await prisma.$transaction(async (tx) => {
         const finalized = await tx.marketScanRun.updateMany({
@@ -1003,8 +1026,8 @@ export class MarketRadarService {
             status: hasFailures ? "partial" : "succeeded",
             analysisToken: null,
             progress: 1,
-            provider: synthesis.meta.resolvedProvider ?? synthesis.meta.provider ?? null,
-            model: synthesis.meta.resolvedModel ?? synthesis.meta.model ?? null,
+            provider: executionDiagnostics.provider,
+            model: executionDiagnostics.model,
             finishedAt: new Date(),
           },
         });
@@ -1021,6 +1044,7 @@ export class MarketRadarService {
               productionFoundationSync: {},
               analyzedLists: selectedLists,
               analyzedItemIds: selectedItemIds,
+              executionDiagnostics,
             }),
           },
         });
@@ -1068,6 +1092,10 @@ export class MarketRadarService {
       analyzedLists, analyzedItemIds: structured.analyzedItemIds,
       productionFoundationCandidate: toMarketFoundationCandidate(structured),
       productionFoundationSync: structured.productionFoundationSync ?? null,
+      ...(structured.executionDiagnostics ? {
+        fallbackUsed: structured.executionDiagnostics.fallbackUsed,
+        executionDiagnostics: structured.executionDiagnostics,
+      } : {}),
       platformStatuses, createdAt: report.createdAt.toISOString(),
     };
   }

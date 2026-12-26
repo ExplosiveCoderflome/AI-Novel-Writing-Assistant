@@ -1,9 +1,10 @@
-import {getPromptLiveLabelUiMessage} from "@ai-novel/shared/promptUi";
+import { getPromptLiveLabelUiMessage } from "@ai-novel/shared/promptUi";
+import type { LlmLiveContext } from "@ai-novel/shared/types/llmLive";
 import type { PromptInvocationMeta } from "../../../prompting/core/promptTypes";
 import { formatPromptLiveLabel } from "../../../prompting/promptCatalog";
 import { llmLiveBroker, type LlmLiveSession } from "./LlmLiveBroker";
 
-export function beginLlmLiveSession(input: {
+export interface BeginLlmLiveSessionInput {
   label: string;
   mode: "text" | "structured";
   promptMeta?: PromptInvocationMeta;
@@ -11,11 +12,15 @@ export function beginLlmLiveSession(input: {
   model?: string | null;
   promptText?: string | null;
   reasoningEnabled?: boolean;
-}): LlmLiveSession {
+}
+
+export function assembleLlmLiveContext(
+  input: BeginLlmLiveSessionInput,
+): Omit<LlmLiveContext, "interactionId"> {
   const meta = input.promptMeta;
-  return llmLiveBroker.begin({
+  return {
     label: meta ? formatPromptLiveLabel(meta) : input.label,
-    labelUiMessage:meta?getPromptLiveLabelUiMessage(meta):undefined,
+    labelUiMessage: meta ? getPromptLiveLabelUiMessage(meta) : undefined,
     mode: input.mode,
     promptId: meta?.promptId ?? null,
     promptVersion: meta?.promptVersion ?? null,
@@ -29,5 +34,9 @@ export function beginLlmLiveSession(input: {
     model: input.model ?? null,
     promptText: input.promptText ?? null,
     reasoningEnabled: input.reasoningEnabled,
-  });
+  };
+}
+
+export function beginLlmLiveSession(input: BeginLlmLiveSessionInput): LlmLiveSession {
+  return llmLiveBroker.begin(assembleLlmLiveContext(input));
 }

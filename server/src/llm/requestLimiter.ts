@@ -162,11 +162,12 @@ async function closeIteratorBounded(
     .catch(() => undefined);
   let timer: NodeJS.Timeout | null = null;
   try {
+    // Keep the bound timer ref'd so an awaited close still settles when the
+    // underlying iterator.return() stalls and no other handles remain.
     await Promise.race([
       returnPromise,
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, timeoutMs);
-        timer.unref?.();
       }),
     ]);
   } finally {

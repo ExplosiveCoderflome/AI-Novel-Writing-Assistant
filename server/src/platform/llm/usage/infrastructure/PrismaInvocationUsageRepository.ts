@@ -4,7 +4,7 @@ export type UsageDelegate = Pick<PrismaClient["llmInvocationUsageRecord"], "crea
 export class PrismaInvocationUsageRepository {
     constructor(private readonly rows: UsageDelegate, private readonly warn: (...args: unknown[]) => void = console.warn) { }
     async record(record: InvocationUsageRecord): Promise<void> {
-        const { invocationId, usage, budgetTrace, ...identity } = record;
+        const { invocationId, usage, budgetTrace, routeDegraded: _routeDegraded, fallbackUsed: _fallbackUsed, ...identity } = record;
         const count = (n: number | null | undefined) => n != null && Number.isSafeInteger(n) && n >= 0 && n <= 2147483647 ? n : null;
         const invalid = usage && [usage.promptTokens, usage.completionTokens, usage.totalTokens, usage.inputCache?.cacheHitTokens, usage.inputCache?.cacheMissTokens, usage.inputCache?.cacheWriteTokens].some(n => n != null && count(n) === null);
         const data = { id: invocationId, ...identity, marketScanRunId: record.marketScanRunId ?? null, bookAnalysisId: record.bookAnalysisId ?? null, outlineProjectId: record.outlineProjectId ?? null, budgetTraceJson: budgetTrace ? JSON.stringify(budgetTrace) : null,
