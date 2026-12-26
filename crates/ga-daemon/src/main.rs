@@ -10,6 +10,7 @@ mod mousa_mirror;
 mod odco_client;
 mod privacy_relay;
 mod prompt_cache;
+mod rsi_flywheel;
 mod seed_loop;
 mod web_research;
 
@@ -43,6 +44,8 @@ fn main() {
         "gpu-yield" => run_gpu_yield(),
         "redteam-privacy" => run_redteam_privacy(&args[1..]),
         "mcp-call" => run_mcp_call(&args[1..]),
+        "rsi-report" => run_rsi_report(&args[1..]),
+        "rsi-verify-flywheel" => run_rsi_verify_flywheel(&args[1..]),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -394,6 +397,34 @@ fn run_mcp_call(args: &[String]) {
         Ok(out) => println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default()),
         Err(e) => {
             eprintln!("mcp-call error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_rsi_report(args: &[String]) {
+    let data_dir = flag_value(args, "--data-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".ga-data"));
+    match rsi_flywheel::build_rsi_report(&data_dir) {
+        Ok(rep) => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
+        Err(e) => {
+            eprintln!("rsi-report error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_rsi_verify_flywheel(args: &[String]) {
+    let data_dir = flag_value(args, "--data-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("ga_flywheel_{}", uuid::Uuid::new_v4()))
+        });
+    match rsi_flywheel::run_multi_round_flywheel_verification(&data_dir) {
+        Ok(rep) => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
+        Err(e) => {
+            eprintln!("rsi-verify-flywheel error: {e}");
             std::process::exit(1);
         }
     }

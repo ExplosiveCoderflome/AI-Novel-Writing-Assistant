@@ -78,6 +78,7 @@ impl ContextModeSandbox {
         })
     }
 
+    #[allow(dead_code)]
     pub fn query_handle(&self, query: &str, limit: usize) -> Result<Vec<(String, String)>, BusError> {
         let mut stmt = self.conn.prepare(
             "SELECT handle, snippet(tool_outputs, 2, '[', ']', '...', 16)

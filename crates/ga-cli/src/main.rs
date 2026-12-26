@@ -26,6 +26,7 @@ fn main() {
         "kb-query" => cmd_daemon_passthrough("kb-query", rest),
         "relay" => cmd_daemon_passthrough("relay", rest),
         "mcp" => cmd_mcp(rest),
+        "rsi-report" => cmd_daemon_passthrough("rsi-report", rest),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");

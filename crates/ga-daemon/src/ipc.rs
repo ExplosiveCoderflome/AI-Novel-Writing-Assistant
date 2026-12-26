@@ -191,6 +191,10 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
             let entries = FlightRecorder::tail(&state.ledger_path, limit).unwrap_or_default();
             write_json(&mut stream, 200, json!({"entries": entries}))
         }
+        ("GET", "/rsi") => match crate::rsi_flywheel::build_rsi_report(&state.data_dir) {
+            Ok(rep) => write_json(&mut stream, 200, serde_json::to_value(rep).unwrap_or_default()),
+            Err(err) => write_json(&mut stream, 500, json!({"error": err})),
+        },
         ("GET", "/gpu") => {
             let status = crate::gpu_governor::probe_gpu_vram();
             match status {
