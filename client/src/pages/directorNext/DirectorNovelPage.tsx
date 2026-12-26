@@ -573,7 +573,15 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         <NovelBookDeliveryActions novelId={novelId} title={book.novel.title} completion={book.bookCompletion} onFinalReview={book.bookCompletion.finalReviewRoute ? ()=>setParams({delivery:"review"}) : undefined}/>
       ) : null}
       {!preview && params.get("delivery") === "review" ? (
-        <FinalReviewDialog key={novelId} novelId={novelId} onClose={() => setParams({}, { replace: true })} />
+        <FinalReviewDialog
+          key={novelId}
+          novelId={novelId}
+          onClose={() => setParams({}, { replace: true })}
+          onHandoffToBookEdit={(prompt) => {
+            setBookEditPrefill({ text: prompt, nonce: Date.now() });
+            setBookEditOpen(true);
+          }}
+        />
       ) : null}
       {book?.outlineBinding ? <OutlineBookSource
         key={book.outlineBinding.bindingId}

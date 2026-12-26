@@ -7,8 +7,10 @@ import { ReaderCurveSection } from "./ReaderCurveSection";
 import { SecondDraftSection } from "./SecondDraftSection";
 import { AuthorPreferenceSection } from "./AuthorPreferenceSection";
 import { StoryBranchingSection } from "./StoryBranchingSection";
+import { ManuscriptReviewPanel } from "./ManuscriptReviewPanel";
+import { BookLearningSection } from "./BookLearningSection";
 
-type StudioTab = "reader" | "second_draft" | "preferences" | "branching";
+type StudioTab = "reader" | "second_draft" | "focused_review" | "learning" | "preferences" | "branching";
 
 interface ReaderAndRevisionStudioViewProps {
   book: WorkspaceBook;
@@ -141,6 +143,8 @@ export function ReaderAndRevisionStudioView({
           [
             { key: "reader", label: t("readerStudio.tabs.reader") },
             { key: "second_draft", label: t("readerStudio.tabs.secondDraft") },
+            { key: "focused_review", label: t("readerStudio.tabs.focusedReview") },
+            { key: "learning", label: t("readerStudio.tabs.learning") },
             { key: "preferences", label: t("readerStudio.tabs.preferences") },
             { key: "branching", label: t("readerStudio.tabs.branching") },
           ] as const
@@ -184,6 +188,25 @@ export function ReaderAndRevisionStudioView({
               maxReadableChapterOrder={maxReadableChapterOrder}
               preview={preview}
               onApplied={onChapterContentUpdated}
+            />
+          </div>
+        ) : null}
+        {visitedTabs.has("focused_review") ? (
+          <div role="tabpanel" hidden={activeTab !== "focused_review"} className={activeTab === "focused_review" ? undefined : "hidden"}>
+            <ManuscriptReviewPanel
+              novelId={book.novel.id}
+              sourcePage="studio"
+              preview={preview}
+              onHandoffToBookEdit={onHandoffToBookEdit}
+            />
+          </div>
+        ) : null}
+        {visitedTabs.has("learning") ? (
+          <div role="tabpanel" hidden={activeTab !== "learning"} className={activeTab === "learning" ? undefined : "hidden"}>
+            <BookLearningSection
+              novelId={book.novel.id}
+              maxReadableChapterOrder={maxReadableChapterOrder}
+              preview={preview}
             />
           </div>
         ) : null}

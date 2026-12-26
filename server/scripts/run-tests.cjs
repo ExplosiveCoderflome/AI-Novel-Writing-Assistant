@@ -140,6 +140,8 @@ const integrationTests = new Set([
   "v2Stage2ChapterSyncAndEvidenceSqlite.test.js",
   "v2Stage2HistoryExtractSqlite.test.js",
   "v2BatchStageSummarySqlite.test.js",
+  "batch6ManuscriptReviewB4Sqlite.test.js",
+  "batch6BookLearningC1Sqlite.test.js",
 ]);
 
 function listTestFiles(directory) {

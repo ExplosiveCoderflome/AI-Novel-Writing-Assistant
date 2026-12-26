@@ -433,6 +433,12 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
   void shortStoryProductionService.recoverPending().catch((error) => {
     console.warn("[short-story] failed to resume pending production.", error);
   });
+  if (!demo) {
+    const { recoverInterruptedReviewTasksOnStartup } = require("./services/novel/manuscriptReview") as typeof import("./services/novel/manuscriptReview");
+    void recoverInterruptedReviewTasksOnStartup().catch((error) => {
+      console.warn("[manuscript-review] failed to mark interrupted review tasks for manual recovery.", error);
+    });
+  }
 
   if (!demo) void loadProviderApiKeys().catch((error) => {
     console.warn("数据库中的模型密钥加载失败，已回退到环境变量。", error);

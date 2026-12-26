@@ -258,6 +258,14 @@ test("v1 studio product prompt assets render safely for workbench preview and de
     "novel.director.adaptive_window_strategy",
     "novel.branching.explore_routes",
     "novel.agency.character_turn",
+    "novel.review.focused_plan",
+    "novel.review.focused_chapter_evidence",
+    "novel.review.focused_cross_chapter_synthesis",
+    "novel.review.checkup_chapter_signals",
+    "novel.review.full_book_checkup_summary",
+    "novel.review.checkup_candidate_preview",
+    "novel.learning.comparative_study",
+    "novel.learning.post_revision_recheck",
   ];
   const byId = new Map(listRegisteredPromptAssets().map((asset) => [asset.id, asset]));
   for (const id of v1PromptIds) {

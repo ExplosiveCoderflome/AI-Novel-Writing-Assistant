@@ -3,7 +3,7 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber, createUiMessageError, createUiFeedback, presentUiFeedback, type UiFeedback } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, History, Lock, LockOpen, Maximize2, Pencil, Users } from "lucide-react";
+import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, History, Lock, LockOpen, Maximize2, Pencil, Sparkles, Users } from "lucide-react";
 import { ActionTooltip } from "../components/ActionTooltip";
 import { isChapterContentUnloaded } from "@ai-novel/shared/types/director/workspaceStatus";
 import type { ChapterEditorCandidate } from "@ai-novel/shared/types/novel";
@@ -44,6 +44,7 @@ import {
   useHistoricalChapterImpact,
   useManualEditPreferenceProposal,
 } from "@/components/chapterEditing";
+import { ManuscriptReviewDialog } from "./studio/ManuscriptReviewDialog";
 import {
   buildHumanFeedbackInstruction,
   buildHumanFeedbackRepairBrief,
@@ -143,6 +144,7 @@ export function ChapterReader({
   const [locateNotice, setLocateNotice] = useState<string | null>(null);
   const [ambiguousLocate, setAmbiguousLocate] = useState<{ indices: number[]; cursor: number } | null>(null);
   const [showVersionsDialog, setShowVersionsDialog] = useState(false);
+  const [showFocusedReviewDialog, setShowFocusedReviewDialog] = useState(false);
   const [loadedFromVersionHistory, setLoadedFromVersionHistory] = useState(false);
   const [restoredCursor, setRestoredCursor] = useState<{ start: number; end: number } | null>(null);
   const proseContainerRef = useRef<HTMLDivElement>(null);
@@ -935,6 +937,17 @@ export function ChapterReader({
               <span>{uiI18n.t("historyAndCurve.chapterVersionsButton", { ns: "directorNext" })}</span>
             </button>
           ) : null}
+
+          {!isPreview && !isWriting ? (
+            <button
+              type="button"
+              onClick={() => setShowFocusedReviewDialog(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-muted/45 px-2.5 text-xs font-medium text-foreground/85 transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{uiI18n.t("readerStudio.manuscriptReview.openTrigger", { ns: "directorNext" })}</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -1294,6 +1307,19 @@ export function ChapterReader({
           setIsEditing(true);
         } : undefined}
         onClose={() => setShowVersionsDialog(false)}
+      />
+    ) : null}
+    {showFocusedReviewDialog && !isPreview ? (
+      <ManuscriptReviewDialog
+        open
+        novelId={novelId}
+        currentChapterOrder={edition.order}
+        onClose={() => setShowFocusedReviewDialog(false)}
+        onDiscussChapter={(order) => {
+          const target = chapters.find((row) => row.order === order);
+          if (target) onChapter(target.id);
+        }}
+        onHandoffToBookEdit={onHandoffToBookEdit}
       />
     ) : null}
   </article>;

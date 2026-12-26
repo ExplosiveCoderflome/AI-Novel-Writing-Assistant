@@ -804,6 +804,38 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/personalization/authorPreference.prompts").authorPreferenceExtractPrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.review.focused_plan@v1",
+    load: () => require("../prompts/novel/review/manuscriptReview.prompts").focusedReviewPlanPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.review.focused_chapter_evidence@v1",
+    load: () => require("../prompts/novel/review/manuscriptReview.prompts").focusedChapterEvidencePrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.review.focused_cross_chapter_synthesis@v1",
+    load: () => require("../prompts/novel/review/manuscriptReview.prompts").focusedCrossChapterSynthesisPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.review.checkup_chapter_signals@v1",
+    load: () => require("../prompts/novel/review/manuscriptReview.prompts").checkupChapterSignalsPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.review.full_book_checkup_summary@v1",
+    load: () => require("../prompts/novel/review/manuscriptReview.prompts").fullBookCheckupSummaryPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.review.checkup_candidate_preview@v1",
+    load: () => require("../prompts/novel/review/manuscriptReview.prompts").reviewCandidatePreviewPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.learning.comparative_study@v1",
+    load: () => require("../prompts/novel/learning/bookLearning.prompts").comparativeStudyPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.learning.post_revision_recheck@v1",
+    load: () => require("../prompts/novel/learning/bookLearning.prompts").postRevisionRecheckPrompt as UnknownPromptAsset,
+  },
+  {
     key: "novel.editing.second_draft_plan@v1",
     load: () => require("../prompts/novel/editing/secondDraft.prompts").secondDraftPlanPrompt as UnknownPromptAsset,
   },

@@ -86,6 +86,14 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.director.adaptive_window_strategy":["自适应导演窗口策略","Adaptive director window strategy"],
   "novel.branching.explore_routes":["多路线剧情分支推演","Multi-route story branch exploration"],
   "novel.agency.character_turn":["角色自主行为推演","Character agency turn simulation"],
+  "novel.review.focused_plan":["自然语言专项审查计划","Focused review plan"],
+  "novel.review.focused_chapter_evidence":["专项审查逐章取证","Focused review chapter evidence"],
+  "novel.review.focused_cross_chapter_synthesis":["专项审查跨章综合","Focused review cross-chapter synthesis"],
+  "novel.review.checkup_chapter_signals":["全书体检逐章信号提取","Full-book checkup chapter signals"],
+  "novel.review.full_book_checkup_summary":["全书体检汇总与优先项","Full-book checkup summary and priorities"],
+  "novel.review.checkup_candidate_preview":["体检问题候选改写预览","Checkup candidate rewrite preview"],
+  "novel.learning.comparative_study":["同范围拆书对比学习","Same-range comparative book study"],
+  "novel.learning.post_revision_recheck":["修后复查前后对照","Post-revision before/after recheck"],
 };
 
 export const descriptions: Readonly<Record<string, DisplayPair>> = {
@@ -113,6 +121,14 @@ export const descriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.director.adaptive_window_strategy":["评估接下来章节窗口的节点风险与预算需求，为关键章与日常过渡章分配差异化的执行策略建议。","Assesses upcoming chapter risks and proposes differentiated execution and review budgets within authorized caps."],
   "novel.branching.explore_routes":["在隔离草案中围绕指定分叉点推演多条不同剧情路线，列出代价、前期铺垫前提与可选试写片段。","Explores multiple isolated story branch routes from a chosen chapter fork with costs, earlier setup requirements, and optional trial scenes."],
   "novel.agency.character_turn":["仅基于单一角色已知事实、误解与可用资源推演其自主行动草案，严格隔离其他角色隐秘。","Simulates a single character's autonomous action draft strictly from their own known facts, misconceptions, and resources."],
+  "novel.review.focused_plan":["把作者的自然语言专项审查要求整理成对象、范围、对比方法、所需证据和不确定项等结构化计划。","Converts a natural-language review request into a structured plan with targets, range, comparison method, required evidence, and uncertainties."],
+  "novel.review.focused_chapter_evidence":["围绕专项审查计划逐章提取可回到原文核验的连续原句证据，并区分无相关信号与证据不足。","Extracts exact, verifiable chapter evidence for a focused review plan while distinguishing no relevant signal from insufficient evidence."],
+  "novel.review.focused_cross_chapter_synthesis":["基于已核验的逐章证据进行跨章归组与总结，如实限定在已检查章节范围，不把未覆盖章节混入结论。","Groups verified chapter evidence into cross-chapter findings scoped strictly to checked chapters without mixing in uncovered chapters."],
+  "novel.review.checkup_chapter_signals":["从人物动机与声线、时间与空间、设定与资源、伏笔与承诺、节奏与结局兑现五个维度逐章扫描原文信号。","Scans each chapter across character motivation/voice, time/space, setting/resources, foreshadowing/promises, and pacing/ending payoff."],
+  "novel.review.full_book_checkup_summary":["汇总全书体检五个维度的健康状态，并提炼最值得优先处理的最多三项及其影响、证据与改动范围。","Summarizes five checkup dimensions and highlights up to three top-priority items with impact, verified evidence, and edit scope."],
+  "novel.review.checkup_candidate_preview":["为单条体检或专项审查问题生成只读段落改写候选，方便作者对比后再决定是否采用。","Generates a read-only paragraph rewrite candidate for a single review finding without altering the saved manuscript."],
+  "novel.learning.comparative_study":["在严格相同的章节范围内对比参考书稿与本书的开篇冲突、人物出场、信息密度与回报时机，防止照搬原文和人名。","Compares a reference manuscript and your book over the exact same chapter range while guarding against copying prose or character names."],
+  "novel.learning.post_revision_recheck":["沿用相同问题、模型和章节范围对照修改前后正文，分别说明已改善、未解决和仍无法判断的问题。","Rechecks before/after prose using the same question, model, and range, separating improved, unresolved, and indeterminate items."],
   "agent.conversation.compress_summary":["将较早的助手对话轮次压缩为结构化摘要、已敲定结论与待确认问题，减少长对话上下文占用。","Compresses earlier assistant conversation turns into a structured summary, key decisions, and open questions."],
 };
 

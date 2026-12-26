@@ -385,6 +385,139 @@ function buildPreviewPromptInput(
     };
   }
 
+  if (prompt.id === "novel.review.focused_plan") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      userRequest: "前二十章有没有重复写主角被人看不起？",
+      totalChapters: 20,
+      currentChapterOrder: previewChapter?.order ?? 1,
+      chapterDirectory: [
+        {
+          order: previewChapter?.order ?? 1,
+          title: previewChapter?.title || "雨夜来信",
+          wordCount: 2500,
+          hasContent: true,
+        },
+      ],
+      characterNames: ["林舟"],
+    };
+  }
+
+  if (prompt.id === "novel.review.focused_chapter_evidence") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      userRequest: "检查主角说话是否同质化",
+      planObjective: "提取主角与配角的关键对话样本",
+      targets: ["林舟", "配角"],
+      comparisonMethod: "对比口癖、句式与信息表达方式",
+      requiredEvidence: ["角色对白原句"],
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      paragraphs: {
+        "1": previewChapter?.content?.trim() || "“这事没得商量。”他冷声说道。",
+      },
+      characterNames: ["林舟"],
+    };
+  }
+
+  if (prompt.id === "novel.review.focused_cross_chapter_synthesis") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      userRequest: "检查主角说话是否同质化",
+      planObjective: "跨章汇总角色对白差异",
+      coverageStats: {
+        totalChapters: 3,
+        checkedChapterOrders: [1],
+        uncoveredChapterOrders: [2, 3],
+        insufficientChapterOrders: [],
+        failedChapterOrders: [],
+        staleChapterOrders: [],
+      },
+      chapterObservations: [],
+    };
+  }
+
+  if (prompt.id === "novel.review.checkup_chapter_signals") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      bookPremise: "现代悬疑",
+      totalChapters: 20,
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      paragraphs: {
+        "1": previewChapter?.content?.trim() || "他把铜钥匙放进衣袋，转身出门。",
+      },
+      characterNames: ["林舟"],
+      previousEnding: null,
+    };
+  }
+
+  if (prompt.id === "novel.review.full_book_checkup_summary") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      bookPremise: "现代悬疑",
+      coverageStats: {
+        totalChapters: 3,
+        checkedChapterOrders: [1],
+        uncoveredChapterOrders: [2, 3],
+        insufficientChapterOrders: [],
+        failedChapterOrders: [],
+        staleChapterOrders: [],
+      },
+      chapterSignals: [],
+    };
+  }
+
+  if (prompt.id === "novel.review.checkup_candidate_preview") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      paragraph: 1,
+      originalText: previewChapter?.content?.trim() || "他冷冷地说：“你走吧。”",
+      neighborBefore: "",
+      neighborAfter: "",
+      issueTitle: "对白语气与其他角色趋同",
+      issueImpact: "人物辨识度下降",
+      suggestedDirection: "改为符合角色克制性格的动作与短句",
+    };
+  }
+
+  if (prompt.id === "novel.learning.comparative_study") {
+    return {
+      targetBookTitle: previewNovel?.title || "旧城暗号",
+      referenceTitle: "参考样稿",
+      fromChapterOrder: 1,
+      toChapterOrder: 3,
+      focusQuestion: "比较前三章的冲突切入与回报节奏",
+      referenceChapters: [{ order: 1, title: "参考第一章", content: "开篇即出现危机。" }],
+      targetChapters: [
+        {
+          order: previewChapter?.order ?? 1,
+          title: previewChapter?.title || "雨夜来信",
+          content: previewChapter?.content?.trim() || "开篇交代日常背景。",
+        },
+      ],
+    };
+  }
+
+  if (prompt.id === "novel.learning.post_revision_recheck") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      originalQuestion: "检查开篇节奏是否拖沓",
+      fromChapterOrder: previewChapter?.order ?? 1,
+      toChapterOrder: previewChapter?.order ?? 1,
+      chapters: [
+        {
+          chapterOrder: previewChapter?.order ?? 1,
+          chapterTitle: previewChapter?.title || "雨夜来信",
+          beforeContent: "他坐了很久，想了很多过去的事。",
+          afterContent: previewChapter?.content?.trim() || "电话响到第三声，他才伸手按住。",
+        },
+      ],
+    };
+  }
+
   if (prompt.id === "world.layer.generate") {
     return {
       layerKey: "foundation",
