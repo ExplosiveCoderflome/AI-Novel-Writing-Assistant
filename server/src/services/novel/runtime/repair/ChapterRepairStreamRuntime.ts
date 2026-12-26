@@ -32,7 +32,8 @@ export interface ChapterRepairStreamRuntimeDeps {
   assembler?: Pick<GenerationContextAssembler, "assemble">;
   auditService: Pick<typeof auditService, "auditChapter">;
   artifactSyncService: Pick<ChapterArtifactSyncService, "syncChapterArtifacts">;
-  contentFinalizationService: Pick<ChapterContentFinalizationService, "finalizeChapterContent">;
+  contentFinalizationService: Pick<ChapterContentFinalizationService, "finalizeChapterContent">
+    & Partial<Pick<ChapterContentFinalizationService, "commitFinalizedChapterContent">>;
   lifecycleService: Pick<ChapterLifecycleService, "saveWorkingContent" | "markGenerationState">;
   resolveAuditIssues?: (novelId: string, issueIds: string[]) => Promise<unknown>;
   recordQualityAssessment?: typeof chapterQualityLoopService.recordAssessment;
@@ -224,19 +225,13 @@ export class ChapterRepairStreamRuntime {
       throw new ChapterPatchRepairFailedError("当前章节正文为空，无法完成复审。");
     }
 
-    const latestChapter = await prisma.chapter.findFirst({
-      where: { id: input.chapterId, novelId: input.novelId },
-      select: { content: true },
-    });
-    if (!latestChapter) {
-      throw new Error("章节不存在");
-    }
-    if (
-      input.expectedContentHash !== undefined
-      && hashChapterContent(latestChapter.content ?? "") !== input.expectedContentHash
-    ) {
-      throw new ChapterContentVersionConflictError(input.chapterId);
-    }
+    const expectedContentHash = input.expectedContentHash ?? hashChapterContent(input.content);
+    const assertVersionFence = () => this.assertChapterContentHashMatches(
+      input.novelId,
+      input.chapterId,
+      expectedContentHash,
+    );
+    await assertVersionFence();
 
     const finalized = await this.deps.contentFinalizationService.finalizeChapterContent({
       novelId: input.novelId,
@@ -252,9 +247,11 @@ export class ChapterRepairStreamRuntime {
       startMs: null,
       deferArtifactBackgroundSync: true,
       scheduleDeferredArtifactBackgroundSync: false,
+      deferTerminalCommit: true,
+      assertExecutionOwnership: assertVersionFence,
     });
     const recheck = this.evaluateRepairRecheck(input.content, finalized);
-    const { canApproveChapter } = await this.recordRepairRecheckOutcome({
+    const { canApproveChapter } = await this.commitRepairRecheckOutcome({
       novelId: input.novelId,
       chapterId: input.chapterId,
       chapterOrder: input.chapterOrder,
@@ -262,6 +259,8 @@ export class ChapterRepairStreamRuntime {
       contextPackage: input.contextPackage,
       finalized,
       recheck,
+      expectedContentHash,
+      assertExecutionOwnership: assertVersionFence,
     });
 
     input.helpers.writeFrame({
@@ -307,6 +306,12 @@ export class ChapterRepairStreamRuntime {
       generationState: "repaired",
       ...(input.expectedContentHash !== undefined ? { expectedContentHash: input.expectedContentHash } : {}),
     });
+    const repairedContentHash = hashChapterContent(repairedContent);
+    const assertVersionFence = () => this.assertChapterContentHashMatches(
+      input.novelId,
+      input.chapterId,
+      repairedContentHash,
+    );
     const finalized = await this.deps.contentFinalizationService.finalizeChapterContent({
       novelId: input.novelId,
       chapterId: input.chapterId,
@@ -321,9 +326,12 @@ export class ChapterRepairStreamRuntime {
       startMs: null,
       deferArtifactBackgroundSync: true,
       scheduleDeferredArtifactBackgroundSync: false,
+      deferTerminalCommit: true,
+      assertExecutionOwnership: assertVersionFence,
     });
     const recheck = this.evaluateRepairRecheck(repairedContent, finalized);
     const { pass } = recheck;
+    await assertVersionFence();
     const artifactSyncResult = await this.deps.artifactSyncService.syncChapterArtifacts(
       input.novelId,
       input.chapterId,
@@ -335,13 +343,15 @@ export class ChapterRepairStreamRuntime {
         contentProvenance: pass ? "confirmed" : "debt",
         provider: input.options.provider,
         model: input.options.model,
+        assertExecutionOwnership: assertVersionFence,
       },
     );
+    await assertVersionFence();
     if (artifactSyncResult.status !== "completed" && artifactSyncResult.status !== "degraded") {
       throw new ChapterArtifactSyncBoundaryError(artifactSyncResult);
     }
 
-    const { canApproveChapter } = await this.recordRepairRecheckOutcome({
+    const { canApproveChapter } = await this.commitRepairRecheckOutcome({
       novelId: input.novelId,
       chapterId: input.chapterId,
       chapterOrder: input.chapterOrder,
@@ -349,6 +359,8 @@ export class ChapterRepairStreamRuntime {
       contextPackage: input.contextPackage,
       finalized,
       recheck,
+      expectedContentHash: repairedContentHash,
+      assertExecutionOwnership: assertVersionFence,
     });
 
     input.helpers.writeFrame({
@@ -395,7 +407,24 @@ export class ChapterRepairStreamRuntime {
     };
   }
 
-  private async recordRepairRecheckOutcome(input: {
+  private async assertChapterContentHashMatches(
+    novelId: string,
+    chapterId: string,
+    expectedContentHash: string,
+  ): Promise<void> {
+    const latestChapter = await prisma.chapter.findFirst({
+      where: { id: chapterId, novelId },
+      select: { content: true },
+    });
+    if (!latestChapter) {
+      throw new Error("章节不存在");
+    }
+    if (hashChapterContent(latestChapter.content ?? "") !== expectedContentHash) {
+      throw new ChapterContentVersionConflictError(chapterId);
+    }
+  }
+
+  private async commitRepairRecheckOutcome(input: {
     novelId: string;
     chapterId: string;
     chapterOrder: number;
@@ -403,6 +432,70 @@ export class ChapterRepairStreamRuntime {
     contextPackage: GenerationContextPackage;
     finalized: Awaited<ReturnType<ChapterContentFinalizationService["finalizeChapterContent"]>>;
     recheck: ReturnType<ChapterRepairStreamRuntime["evaluateRepairRecheck"]>;
+    expectedContentHash: string;
+    assertExecutionOwnership: () => Promise<void>;
+  }): Promise<{ canApproveChapter: boolean }> {
+    await input.assertExecutionOwnership();
+    if (this.deps.contentFinalizationService.commitFinalizedChapterContent) {
+      await this.deps.contentFinalizationService.commitFinalizedChapterContent({
+        novelId: input.novelId,
+        chapterId: input.chapterId,
+        request: {
+          provider: input.options.provider,
+          model: input.options.model,
+          temperature: input.options.temperature,
+        },
+        contextPackage: input.contextPackage,
+        runId: null,
+        startMs: null,
+        deferArtifactBackgroundSync: true,
+        scheduleDeferredArtifactBackgroundSync: false,
+        evaluation: {
+          ...input.finalized,
+          needsRepair: !input.recheck.canApproveChapter,
+        },
+        assertExecutionOwnership: input.assertExecutionOwnership,
+        commitChapterState: async (committedEvaluation) => {
+          await this.recordRepairRecheckOutcome({
+            novelId: input.novelId,
+            chapterId: input.chapterId,
+            chapterOrder: input.chapterOrder,
+            options: input.options,
+            contextPackage: input.contextPackage,
+            runtimePackage: committedEvaluation.runtimePackage,
+            recheck: input.recheck,
+            expectedContentHash: input.expectedContentHash,
+            assertExecutionOwnership: input.assertExecutionOwnership,
+          });
+        },
+      });
+    } else {
+      await this.recordRepairRecheckOutcome({
+        novelId: input.novelId,
+        chapterId: input.chapterId,
+        chapterOrder: input.chapterOrder,
+        options: input.options,
+        contextPackage: input.contextPackage,
+        runtimePackage: input.finalized.runtimePackage,
+        recheck: input.recheck,
+        expectedContentHash: input.expectedContentHash,
+        assertExecutionOwnership: input.assertExecutionOwnership,
+      });
+    }
+
+    return { canApproveChapter: input.recheck.canApproveChapter };
+  }
+
+  private async recordRepairRecheckOutcome(input: {
+    novelId: string;
+    chapterId: string;
+    chapterOrder: number;
+    options: RepairOptions;
+    contextPackage: GenerationContextPackage;
+    runtimePackage: Awaited<ReturnType<ChapterContentFinalizationService["finalizeChapterContent"]>>["runtimePackage"];
+    recheck: ReturnType<ChapterRepairStreamRuntime["evaluateRepairRecheck"]>;
+    expectedContentHash: string;
+    assertExecutionOwnership: () => Promise<void>;
   }): Promise<{ canApproveChapter: boolean }> {
     const { evaluation, replanRecommendation, canApproveChapter, effectiveScore } = input.recheck;
     const recordQualityAssessment = this.deps.recordQualityAssessment
@@ -415,15 +508,22 @@ export class ChapterRepairStreamRuntime {
       chapterOrder: input.contextPackage.chapter?.order ?? input.chapterOrder,
       score: effectiveScore,
       issues: evaluation.issues,
-      runtimePackage: input.finalized.runtimePackage,
-      replanRecommendation,
+      runtimePackage: input.runtimePackage,
+      replanRecommendation: input.runtimePackage.replanRecommendation ?? replanRecommendation,
       source: "repair_recheck",
       terminalAction: canApproveChapter ? "defer_and_continue" : null,
       allowChapterCompletion: canApproveChapter,
+      expectedContentHash: input.expectedContentHash,
+      assertExecutionOwnership: input.assertExecutionOwnership,
     });
 
     if (canApproveChapter) {
-      await this.deps.lifecycleService.markGenerationState(input.chapterId, "approved");
+      await input.assertExecutionOwnership();
+      await this.deps.lifecycleService.markGenerationState(input.chapterId, "approved", {
+        expectedContentHash: input.expectedContentHash,
+        assertExecutionOwnership: input.assertExecutionOwnership,
+      });
+      await input.assertExecutionOwnership();
       if (input.options.auditIssueIds?.length) {
         const resolveAuditIssues = this.deps.resolveAuditIssues
           ?? ((novelId: string, issueIds: string[]) => auditService.resolveIssues(novelId, issueIds));

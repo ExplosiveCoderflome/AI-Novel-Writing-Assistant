@@ -11,7 +11,11 @@ import type {
   ChapterRepairSelectionRecord,
   QualityDebtAttribution,
 } from "../runtime/chapterRuntimePipeline";
-import { chapterLifecycleService } from "../runtime/lifecycle/ChapterLifecycleService";
+import {
+  ChapterContentVersionConflictError,
+  chapterLifecycleService,
+  hashChapterContent,
+} from "../runtime/lifecycle/ChapterLifecycleService";
 
 interface RecordChapterQualityLoopInput {
   novelId: string;
@@ -35,6 +39,8 @@ interface RecordChapterQualityLoopInput {
   /** 阶段0 归因数据：仅在 terminalAction=defer_and_continue 时有意义 */
   qualityDebtAttribution?: QualityDebtAttribution | null;
   repairSelection?: ChapterRepairSelectionRecord | null;
+  expectedContentHash?: string | null;
+  assertExecutionOwnership?: () => Promise<void>;
 }
 
 type ChapterQualityLoopChapter = {
@@ -158,6 +164,7 @@ export function buildChapterQualityLoopChapterUpdate(
 
 export class ChapterQualityLoopService {
   async recordAssessment(input: RecordChapterQualityLoopInput): Promise<ChapterQualityLoopAssessment> {
+    await input.assertExecutionOwnership?.();
     const chapter = await prisma.chapter.findFirst({
       where: { id: input.chapterId, novelId: input.novelId },
       select: {
@@ -172,6 +179,16 @@ export class ChapterQualityLoopService {
     });
     if (!chapter) {
       throw new Error("章节不存在，无法记录质量闭环状态。");
+    }
+    if (
+      input.expectedContentHash !== undefined
+      && input.expectedContentHash !== null
+      && hashChapterContent(chapter.content) !== input.expectedContentHash
+    ) {
+      throw new ChapterContentVersionConflictError(
+        input.chapterId,
+        "章节正文版本已变化，已放弃写入过期质量评估。",
+      );
     }
 
     const assessment = buildChapterQualityLoopAssessment({
@@ -196,6 +213,8 @@ export class ChapterQualityLoopService {
         input.repairSelection,
         { allowChapterCompletion: input.allowChapterCompletion },
       ),
+      ...(input.expectedContentHash !== undefined ? { expectedContentHash: input.expectedContentHash } : {}),
+      ...(input.assertExecutionOwnership ? { assertExecutionOwnership: input.assertExecutionOwnership } : {}),
     });
     await directorAutomationLedgerEventService.recordQualityLoopAssessment({
       taskId: input.taskId,
