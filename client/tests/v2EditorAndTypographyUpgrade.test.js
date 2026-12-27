@@ -139,6 +139,15 @@ test("resolveRevisionFocusParagraph aligns with chapterParagraphs indexing and d
   assert.equal(resolved.matchedByQuote, true);
   const editorParagraph = chapterParagraphs(paddedProse).find((item) => item.index === resolved.paragraph);
   assert.ok(editorParagraph?.text.includes("周仓拍了拍镇尺"));
+
+  // Reader quote jumps pick the requested occurrence and wrap around.
+  const repeated = ["她进了门。", "中间段落。", "确认她进了门时门锁没响，她进了门。"].join("\n\n");
+  assert.deepEqual(
+    [0, 1, 2, 3].map((quoteOccurrenceIndex) => (
+      resolveRevisionFocusParagraph(repeated, { quote: "她进了门", quoteOccurrenceIndex })?.paragraph
+    )),
+    [1, 3, 3, 1],
+  );
 });
 
 test("stageSummaryTriage persists valid statuses, ignores corrupt storage, and flags needsRecheck when affected chapters change", () => {

@@ -6,11 +6,66 @@ const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const {
   INDEPENDENT_READER_DISCLAIMER,
   evaluateReaderMemoryStaleness,
+  loadPersistedReaderMemories,
   runIndependentReaderColdRead,
   verifyExactQuoteInProse,
 } = require("../dist/services/novel/reader/index.js");
 
+function installChapterReaderStub(prompts) {
+  promptRunner.setPromptRunnerStructuredInvokerForTests(async ({ messages }) => {
+    const rendered = messages.map((m) => String(m.content)).join("\n");
+    prompts.push(rendered);
+    const marker = rendered.match(/CHAPTER_MARK_(\d+)/)?.[1] ?? "0";
+    return {
+      data: {
+        understoodEvents: [`EVENT_FROM_${marker}`],
+        openQuestions: [],
+        speculationsAndMisunderstandings: [],
+        characterImpressions: [],
+        memorableMoments: [],
+        emotionalShift: "平稳",
+        fatigueLevel: 3,
+        fatigueReasons: [],
+        continueReadingInterest: 70,
+        continueReadingReason: "想看下去",
+        observations: [],
+        editorStructuralNotes: [],
+      },
+      tokenUsage: null,
+      repairUsed: false,
+      repairAttempts: 0,
+      diagnostics: {},
+    };
+  });
+}
+
+async function seedProseNovel(novelId, orders) {
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "缺章试读" } });
+  for (const order of orders) {
+    await prisma.chapter.create({
+      data: {
+        id: `${novelId}-c${order}`,
+        novelId,
+        order,
+        title: `章节${order}`,
+        content: `CHAPTER_MARK_${order} 的正文。`,
+      },
+    });
+  }
+}
+
+function expectUiError(statusCode, key) {
+  return (error) => {
+    assert.equal(error.statusCode, statusCode);
+    assert.equal(error.display?.uiMessage?.key, key);
+    return true;
+  };
+}
+
 async function cleanupNovel(novelId) {
+  await prisma.directorNextArtifact.deleteMany({ where: { novelId } });
+  await prisma.novelSnapshot.deleteMany({ where: { novelId } });
   await prisma.openConflict.deleteMany({ where: { novelId } });
   await prisma.payoffLedgerItem.deleteMany({ where: { novelId } });
   await prisma.bookContract.deleteMany({ where: { novelId } });
@@ -192,6 +247,8 @@ test("D1 Independent Reader: zero-spoiler invariance when Ch 20 changes, Ch 2 ed
 
     assert.equal(runA.strictZeroPlanningInput, true);
     assert.equal(runA.disclaimer, INDEPENDENT_READER_DISCLAIMER);
+    assert.equal(runA.disclaimerUiMessage.key, "serviceErrors:independentReaderDisclaimer");
+    assert.equal(runA.continuityBlocked, false);
     assert.equal(runA.chapterMemories.length, 3);
     assert.equal(runA.readingCurve.length, 3);
     assert.equal(runA.dropZones.length, 1);
@@ -251,12 +308,175 @@ test("D1 Independent Reader: zero-spoiler invariance when Ch 20 changes, Ch 2 ed
     });
     assert.equal(editorRun.persona, "senior_editor");
     assert.ok(editorRun.curveInsufficientDataReason, "< 3 chapters must not fabricate a reading curve");
+    assert.deepEqual(editorRun.curveInsufficientDataReasonUiMessage, {
+      key: "serviceErrors:readerCurveInsufficientData",
+      params: { chapterCount: 1 },
+    });
 
     // Verify ZERO DB side effects (chapters, conflicts, payoffs untouched by reader run)
     const c1After = await prisma.chapter.findUnique({ where: { id: c1.id } });
     assert.equal(c1After.content, "梅雨落了整晚，她进了门，桌上摆着一封没有署名的旧信。");
     assert.equal(await prisma.openConflict.count({ where: { novelId } }), 0);
     assert.equal(await prisma.payoffLedgerItem.count({ where: { novelId } }), 0);
+  } finally {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    await cleanupNovel(novelId);
+  }
+});
+
+test("D1 continuity: a missing chapter stops inheritance and only a standalone read can reach past the gap", async () => {
+  const novelId = "d1-reader-gap-novel";
+  await seedProseNovel(novelId, [1, 2, 3, 5]);
+  const prompts = [];
+  installChapterReaderStub(prompts);
+
+  try {
+    const run = await runIndependentReaderColdRead({ novelId, fromChapterOrder: 1, toChapterOrder: 5 });
+    assert.deepEqual(run.chapterMemories.map((m) => m.chapterOrder), [1, 2, 3]);
+    assert.equal(run.continuityBlocked, true);
+    assert.deepEqual(run.missingChapterOrders, [4]);
+    assert.deepEqual(run.continuityWarningUiMessage, {
+      key: "serviceErrors:readerContinuityMissingChapters",
+      params: { missingChapters: "4", blockedChapterOrder: 5 },
+    });
+    assert.ok(run.continuityWarning.includes("第 4 章"));
+    assert.equal(prompts.length, 3, "chapter 5 must not be sent with chapter 3 memory");
+    assert.ok(!prompts.join("\n").includes("CHAPTER_MARK_5"));
+
+    const direct = await runIndependentReaderColdRead({ novelId, fromChapterOrder: 5, toChapterOrder: 5 });
+    assert.equal(direct.continuityBlocked, true);
+    assert.deepEqual(direct.missingChapterOrders, [4]);
+    assert.equal(direct.chapterMemories.length, 0);
+    assert.equal(prompts.length, 3);
+
+    const standalone = await runIndependentReaderColdRead({
+      novelId,
+      fromChapterOrder: 5,
+      toChapterOrder: 5,
+      standaloneMode: true,
+    });
+    assert.equal(standalone.standaloneMode, true);
+    assert.equal(standalone.continuityBlocked, false);
+    assert.equal(standalone.chapterMemories[0].standalone, true);
+    assert.equal(standalone.chapterMemories[0].previousChapterContentHash, null);
+    assert.ok(!prompts.at(-1).includes("EVENT_FROM_3"), "standalone read must not inherit prior memory");
+
+    await assert.rejects(
+      runIndependentReaderColdRead({ novelId, fromChapterOrder: 1, toChapterOrder: 3, allowStandaloneSingleChapter: true }),
+      expectUiError(400, "serviceErrors:readerStandaloneSingleChapterOnly"),
+    );
+
+    const unwritten = await runIndependentReaderColdRead({ novelId, fromChapterOrder: 9, toChapterOrder: 9 });
+    assert.equal(unwritten.chapterMemories.length, 0);
+    assert.ok(unwritten.continuityWarningUiMessage.key.startsWith("serviceErrors:reader"));
+  } finally {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    await cleanupNovel(novelId);
+  }
+});
+
+test("D1-mini only reads chapters 1-10", async () => {
+  const novelId = "d1-reader-mini-range-novel";
+  await seedProseNovel(novelId, [1]);
+  const prompts = [];
+  installChapterReaderStub(prompts);
+
+  try {
+    for (const [fromChapterOrder, toChapterOrder] of [[1, 11], [11, 12]]) {
+      await assert.rejects(
+        runIndependentReaderColdRead({ novelId, fromChapterOrder, toChapterOrder, mode: "d1_mini_cold_read" }),
+        expectUiError(400, "serviceErrors:readerMiniColdReadRangeExceeded"),
+      );
+    }
+    assert.equal(prompts.length, 0);
+    const boundary = await runIndependentReaderColdRead({
+      novelId,
+      fromChapterOrder: 1,
+      toChapterOrder: 10,
+      mode: "d1_mini_cold_read",
+    });
+    assert.equal(boundary.chapterMemories.length, 1);
+  } finally {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    await cleanupNovel(novelId);
+  }
+});
+
+test("D1 reading memory is saved, goes stale after an earlier edit, and is only inherited while fresh", async () => {
+  const novelId = "d1-reader-memory-novel";
+  await seedProseNovel(novelId, [1, 2, 3]);
+  const prompts = [];
+  installChapterReaderStub(prompts);
+  const persona = "target_reader";
+
+  try {
+    await runIndependentReaderColdRead({ novelId, fromChapterOrder: 1, toChapterOrder: 3 });
+    const rows = await prisma.directorNextArtifact.findMany({
+      where: { novelId, type: "independent_reader_memory" },
+      orderBy: { scope: "asc" },
+    });
+    assert.deepEqual(rows.map((row) => row.scope), [1, 2, 3].map((n) => `${persona}:${novelId}-c${n}`));
+    assert.ok(rows.every((row) => row.status === "confirmed"));
+    assert.equal((await loadPersistedReaderMemories({ novelId, persona })).filter((m) => m.stale).length, 0);
+    assert.equal((await loadPersistedReaderMemories({ novelId, persona: "senior_editor" })).length, 0);
+
+    const continued = await runIndependentReaderColdRead({ novelId, fromChapterOrder: 3, toChapterOrder: 3 });
+    assert.equal(continued.inheritedMemoryChapterOrder, 2);
+    assert.ok(prompts.at(-1).includes("EVENT_FROM_2"));
+
+    await prisma.chapter.update({
+      where: { id: `${novelId}-c1` },
+      data: { content: "CHAPTER_MARK_1 改过的正文。" },
+    });
+    const afterEdit = await loadPersistedReaderMemories({ novelId, persona });
+    assert.deepEqual(afterEdit.map((m) => m.stale), [true, true, true]);
+    assert.equal(afterEdit[0].staleReasonUiMessage.key, "serviceErrors:readerMemoryChapterChanged");
+    assert.deepEqual(afterEdit[2].staleReasonUiMessage, {
+      key: "serviceErrors:readerMemoryUpstreamChanged",
+      params: { chapterOrder: 3 },
+    });
+
+    const notInherited = await runIndependentReaderColdRead({ novelId, fromChapterOrder: 3, toChapterOrder: 3 });
+    assert.equal(notInherited.inheritedMemoryChapterOrder, undefined);
+    assert.ok(!prompts.at(-1).includes("EVENT_FROM_2"), "stale memory must not be inherited");
+    assert.deepEqual(notInherited.staleChapterOrders, [1, 2]);
+
+    const reread = await runIndependentReaderColdRead({ novelId, fromChapterOrder: 1, toChapterOrder: 3 });
+    assert.deepEqual(reread.staleChapterOrders, []);
+
+    await prisma.novelSnapshot.create({
+      data: {
+        id: `${novelId}-snap`,
+        novelId,
+        triggerType: "manual",
+        snapshotData: JSON.stringify({
+          chapters: [{ id: `${novelId}-c1`, order: 1, title: "旧版", content: "CHAPTER_MARK_1 旧版正文。" }],
+        }),
+      },
+    });
+    const savedBefore = await prisma.directorNextArtifact.findMany({ where: { novelId }, orderBy: { id: "asc" } });
+    const historical = await runIndependentReaderColdRead({
+      novelId,
+      fromChapterOrder: 1,
+      toChapterOrder: 1,
+      revisionId: `${novelId}-snap`,
+    });
+    assert.equal(historical.revisionId, `${novelId}-snap`);
+    assert.ok(prompts.at(-1).includes("旧版正文"));
+    assert.deepEqual(
+      await prisma.directorNextArtifact.findMany({ where: { novelId }, orderBy: { id: "asc" } }),
+      savedBefore,
+      "historical reads must not write reading memory",
+    );
+
+    await assert.rejects(
+      runIndependentReaderColdRead({ novelId, toChapterOrder: 1, revisionId: "no-such-snapshot" }),
+      expectUiError(404, "serviceErrors:historicalSnapshotNotFound"),
+    );
+    await assert.rejects(
+      runIndependentReaderColdRead({ novelId, toChapterOrder: 1, branchId: "branch-x" }),
+      expectUiError(400, "serviceErrors:readerBranchDraftUnavailable"),
+    );
   } finally {
     promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
     await cleanupNovel(novelId);
