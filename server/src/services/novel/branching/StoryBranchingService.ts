@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
   IsolatedStoryBranchRoute,
@@ -7,6 +8,7 @@ import type {
   StoryBranchSession,
 } from "@ai-novel/shared/types/novel/storyBranching";
 import { prisma } from "../../../db/prisma";
+import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { storyBranchExplorePrompt } from "../../../prompting/prompts/novel/branching/storyBranching.prompts";
 import {
@@ -15,7 +17,13 @@ import {
   novelContextReader,
   readScopedStoryState,
 } from "../context";
-import { buildEnrichedSnapshotData } from "../snapshot/novelSnapshotPayload";
+
+export const STORY_BRANCH_MERGE_DISABLED_CODE = "STORY_BRANCH_MERGE_DISABLED";
+export const STORY_BRANCH_MERGE_DISABLED_MESSAGE =
+  "剧情推演当前仅开放只读试演与路线对比，为保护正式稿件，暂不支持直接合入章节。";
+export const STORY_BRANCH_MERGE_DISABLED_UI_MESSAGE: UiMessage = {
+  key: "serviceErrors:storyBranchMergeDisabled",
+};
 
 /**
  * Generates an isolated multi-route story branching draft session (D5 P1).
@@ -53,7 +61,16 @@ export async function exploreIsolatedStoryBranches(input: {
   ]);
 
   if (!forkChapter || !(forkChapter.content ?? "").trim()) {
-    throw new Error(`第 ${input.forkAfterChapterOrder} 章尚无可用正文，无法以此作为剧情分支推演起点`);
+    throw new AppError(
+      `第 ${input.forkAfterChapterOrder} 章尚无可用正文，无法以此作为剧情分支推演起点`,
+      400,
+      {
+        uiMessage: {
+          key: "serviceErrors:storyBranchForkChapterEmpty",
+          params: { chapterOrder: input.forkAfterChapterOrder },
+        },
+      },
+    );
   }
 
   const baselineChapterHash = computeProseHash(forkChapter.content);
@@ -116,7 +133,15 @@ export async function readIsolatedBranchDraftView(input: {
 }) {
   const route = input.session.routes.find((r) => r.branchId === input.branchId);
   if (!route) {
-    throw new Error(`未找到实验分支 ${input.branchId}`);
+    throw new AppError(
+      `未找到实验分支 ${input.branchId}`,
+      404,
+      {
+        uiMessage: {
+          key: "serviceErrors:storyBranchNotFound",
+        },
+      },
+    );
   }
   const branchDraftChapters: Record<string, Array<{ chapterId: string; chapterOrder: number; title: string; content: string }>> = {
     [route.branchId]: route.futureChapterProjections.map((proj, idx) => ({
@@ -145,8 +170,8 @@ export async function readIsolatedBranchDraftView(input: {
 }
 
 /**
- * Previews merging a selected branch (or only a single trial scene) into mainline,
- * verifying baseline hash freshness and surfacing prerequisite setup warnings.
+ * Read-only merge preview for a selected branch route, verifying baseline hash freshness
+ * and surfacing prerequisite setup warnings without writing to mainline chapters.
  */
 export async function previewStoryBranchMerge(input: {
   novelId?: string;
@@ -158,7 +183,15 @@ export async function previewStoryBranchMerge(input: {
   const expectedNovelId = input.novelId ?? input.session.novelId;
   const route = input.session.routes.find((r) => r.branchId === input.branchId);
   if (!route) {
-    throw new Error(`未找到实验分支 ${input.branchId}`);
+    throw new AppError(
+      `未找到实验分支 ${input.branchId}`,
+      404,
+      {
+        uiMessage: {
+          key: "serviceErrors:storyBranchNotFound",
+        },
+      },
+    );
   }
   if (input.novelId && input.session.novelId !== input.novelId) {
     return {
@@ -167,7 +200,9 @@ export async function previewStoryBranchMerge(input: {
       mode: input.mode,
       baselineValid: false,
       baselineError: "分支推演会话与当前作品不匹配，拒绝跨书预览或合入",
+      baselineErrorUiMessage: { key: "serviceErrors:storyBranchNovelMismatch" },
       prerequisiteWarnings: [],
+      prerequisiteWarningUiMessages: [],
       targetChapterOrders: [],
     };
   }
@@ -206,6 +241,12 @@ export async function previewStoryBranchMerge(input: {
       ? `单独吸收试写场景前，请确认前期是否已补足铺垫：${setup}`
       : `采用该路线需同步确认前期铺垫：${setup}`
   ));
+  const prerequisiteWarningUiMessages: UiMessage[] = route.requiredEarlierSetups.map((setup) => ({
+    key: input.mode === "single_trial_scene"
+      ? "serviceErrors:storyBranchPrerequisiteSingleScene"
+      : "serviceErrors:storyBranchPrerequisiteWholeRoute",
+    params: { setup },
+  }));
 
   return {
     sessionId: input.session.sessionId,
@@ -215,7 +256,18 @@ export async function previewStoryBranchMerge(input: {
     baselineError: baselineValid
       ? undefined
       : `分叉基线第 ${input.session.forkAfterChapterOrder} 章已发生变更（基线 ${input.session.baselineChapterHash} != 当前 ${currentHash}），请先重新比较推演`,
+    ...(baselineValid ? {} : {
+      baselineErrorUiMessage: {
+        key: "serviceErrors:storyBranchBaselineChanged",
+        params: {
+          chapterOrder: input.session.forkAfterChapterOrder,
+          baselineHash: input.session.baselineChapterHash,
+          currentHash,
+        },
+      },
+    }),
     prerequisiteWarnings,
+    prerequisiteWarningUiMessages,
     targetChapterOrders,
     ...(validResolvedTarget ? {
       targetChapterId: validResolvedTarget.id,
@@ -226,10 +278,11 @@ export async function previewStoryBranchMerge(input: {
 }
 
 /**
- * Merges a selected branch trial scene into the specified target chapter with baseline
- * hash validation, lock protection, and automatic pre-merge `NovelSnapshot` for clean undo.
+ * Direct story-branch merging into canonical chapters is disabled (Batch 0A P0 safety stop)
+ * until range-scoped merging, transactional locking, and dedicated undo are completed.
+ * Guarantees zero reads/writes to chapters or snapshots.
  */
-export async function mergeStoryBranchSceneToChapter(input: {
+export async function mergeStoryBranchSceneToChapter(_input: {
   novelId?: string;
   session: StoryBranchSession;
   branchId: string;
@@ -237,110 +290,10 @@ export async function mergeStoryBranchSceneToChapter(input: {
   mode: "whole_route" | "single_trial_scene";
   expectedTargetChapterHash?: string;
 }): Promise<StoryBranchMergeResult> {
-  const expectedNovelId = input.novelId ?? input.session.novelId;
-  const preview = await previewStoryBranchMerge({
-    novelId: input.novelId,
-    session: input.session,
-    branchId: input.branchId,
-    mode: input.mode,
-    targetChapterId: input.targetChapterId,
-  });
-  if (!preview.baselineValid) {
-    return {
-      merged: false,
-      reason: preview.baselineError,
-      prerequisiteWarnings: preview.prerequisiteWarnings,
-    };
-  }
-
-  const route = input.session.routes.find((r) => r.branchId === input.branchId)!;
-  const targetChapter = await prisma.chapter.findFirst({
-    where: { id: input.targetChapterId, novelId: expectedNovelId },
-    select: { id: true, order: true, title: true, content: true, authorProvenance: true, humanEditedAt: true },
-  });
-  if (!targetChapter) {
-    return { merged: false, reason: "目标章节不存在", prerequisiteWarnings: preview.prerequisiteWarnings };
-  }
-  if (targetChapter.order <= input.session.forkAfterChapterOrder) {
-    return {
-      merged: false,
-      reason: `目标章节第 ${targetChapter.order} 章不在分叉点第 ${input.session.forkAfterChapterOrder} 章之后，拒绝覆盖历史章节`,
-      prerequisiteWarnings: preview.prerequisiteWarnings,
-    };
-  }
-  if (
-    input.mode === "single_trial_scene"
-    && preview.targetChapterOrders.length > 0
-    && !preview.targetChapterOrders.includes(targetChapter.order)
-  ) {
-    return {
-      merged: false,
-      reason: `当前试写场景预览合入第 ${preview.targetChapterOrders.join("、")} 章，与目标第 ${targetChapter.order} 章不一致，请重新预览确认`,
-      prerequisiteWarnings: preview.prerequisiteWarnings,
-    };
-  }
-  if (targetChapter.authorProvenance === "human_locked") {
-    return { merged: false, reason: "目标章节已被作者定稿锁定，禁止合入分支内容", prerequisiteWarnings: preview.prerequisiteWarnings };
-  }
-  if (input.expectedTargetChapterHash) {
-    const actualTargetHash = computeProseHash(targetChapter.content);
-    if (actualTargetHash !== input.expectedTargetChapterHash) {
-      return {
-        merged: false,
-        reason: `目标章节第 ${targetChapter.order} 章在预览后已发生新修改，拒绝覆盖，请重新预览确认`,
-        prerequisiteWarnings: preview.prerequisiteWarnings,
-      };
-    }
-  }
-
-  const mergedText = input.mode === "single_trial_scene"
-    ? (route.trialSceneDraft ?? route.summary)
-    : [route.summary, route.trialSceneDraft ?? ""].filter(Boolean).join("\n\n");
-
-  const previousContent = targetChapter.content ?? "";
-  const snapshotLabel = `branch-merge:${route.routeKey}:ch${targetChapter.order}`;
-  const snapshotData = await buildEnrichedSnapshotData({
-    novelId: input.session.novelId,
-    basePayload: {
-      chapters: [{
-        id: targetChapter.id,
-        order: targetChapter.order,
-        title: targetChapter.title,
-        content: previousContent,
-        authorProvenance: targetChapter.authorProvenance,
-        humanEditedAt: targetChapter.humanEditedAt ? targetChapter.humanEditedAt.toISOString() : null,
-      }],
-    },
-    triggerType: "story_branch_merge",
-    label: snapshotLabel,
-  });
-
-  const snapshot = await prisma.$transaction(async (tx) => {
-    const createdSnapshot = await tx.novelSnapshot.create({
-      data: {
-        novelId: input.session.novelId,
-        triggerType: "story_branch_merge",
-        label: snapshotLabel,
-        snapshotData,
-      },
-    });
-    await tx.chapter.update({
-      where: { id: targetChapter.id },
-      data: {
-        content: mergedText,
-        authorProvenance: "human_edited",
-        humanEditedAt: new Date(),
-      },
-    });
-    return createdSnapshot;
-  });
-
   return {
-    merged: true,
-    snapshotId: snapshot.id,
-    mergedChapterOrder: targetChapter.order,
-    previousContent,
-    mergedContent: mergedText,
-    prerequisiteWarnings: preview.prerequisiteWarnings,
+    merged: false,
+    reason: STORY_BRANCH_MERGE_DISABLED_MESSAGE,
+    uiMessage: { key: "serviceErrors:storyBranchMergeDisabled" },
+    prerequisiteWarnings: [],
   };
 }

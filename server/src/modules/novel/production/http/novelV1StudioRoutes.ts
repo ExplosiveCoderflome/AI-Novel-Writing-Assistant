@@ -27,8 +27,9 @@ import {
 } from "../../../../services/novel/editing";
 import {
   exploreIsolatedStoryBranches,
-  mergeStoryBranchSceneToChapter,
   previewStoryBranchMerge,
+  STORY_BRANCH_MERGE_DISABLED_CODE,
+  STORY_BRANCH_MERGE_DISABLED_MESSAGE,
 } from "../../../../services/novel/branching";
 
 const ruleParamsSchema = z.object({
@@ -211,14 +212,6 @@ const branchingPreviewMergeBodySchema = z.object({
   targetChapterId: z.string().trim().min(1).optional(),
 });
 
-const branchingMergeBodySchema = z.object({
-  session: storyBranchSessionSchema,
-  branchId: z.string().trim().min(1),
-  targetChapterId: z.string().trim().min(1),
-  mode: z.enum(["whole_route", "single_trial_scene"]),
-  expectedTargetChapterHash: z.string().trim().min(1).optional(),
-});
-
 function paramStr(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 }
@@ -389,7 +382,7 @@ export function registerNovelV1StudioRoutes(deps: {
           reason: req.body.reason,
         });
         if (!data.ok) {
-          res.status(409).json({ success: false, error: data.reason });
+          res.status(409).json({ success: false, error: data.reason, uiMessage: data.uiMessage });
           return;
         }
         res.json({ success: true, data });
@@ -452,21 +445,20 @@ export function registerNovelV1StudioRoutes(deps: {
 
   router.post(
     "/:id/v1/branching/merge",
-    validate({ params: idParamsSchema, body: branchingMergeBodySchema }),
-    async (req, res, next) => {
-      try {
-        const data = await mergeStoryBranchSceneToChapter({
-          novelId: paramStr(req.params.id),
-          ...req.body,
-        });
-        if (!data.merged) {
-          res.status(409).json({ success: false, error: data.reason, data });
-          return;
-        }
-        res.json({ success: true, data });
-      } catch (error) {
-        next(error);
-      }
+    validate({ params: idParamsSchema }),
+    (_req, res) => {
+      res.status(403).json({
+        success: false,
+        code: STORY_BRANCH_MERGE_DISABLED_CODE,
+        error: STORY_BRANCH_MERGE_DISABLED_MESSAGE,
+        uiMessage: { key: "serviceErrors:storyBranchMergeDisabled" },
+        data: {
+          merged: false,
+          reason: STORY_BRANCH_MERGE_DISABLED_MESSAGE,
+          uiMessage: { key: "serviceErrors:storyBranchMergeDisabled" },
+          prerequisiteWarnings: [],
+        },
+      });
     },
   );
 }

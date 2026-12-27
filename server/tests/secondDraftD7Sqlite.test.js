@@ -8,6 +8,7 @@ const {
   prepareSafeChapterRewriteCandidate,
   applySecondDraftProposals,
   undoSecondDraftReceipt,
+  setSecondDraftImpactAnalyzerForTests,
 } = require("../dist/services/novel/editing/index.js");
 
 async function cleanupNovel(novelId) {
@@ -475,6 +476,375 @@ test("D7 SecondDraftPlan scopes stage-scoped red lines by selected chapter range
     promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
     await prisma.storyMacroPlan.deleteMany({ where: { novelId } });
     await prisma.bookContract.deleteMany({ where: { novelId } });
+    await cleanupNovel(novelId);
+  }
+});
+
+test("Batch 0A D7: concurrent author-v2 save + human_locked rejects stale candidate and protects author draft", async () => {
+  const novelId = "d7-concurrent-lock-novel";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "并发锁保护测试书" } });
+  const { computeProseHash } = require("../dist/services/novel/context/index.js");
+
+  const v1 = "第一版草稿：林舟在雨夜打开了旧信封。";
+  const authorV2 = "作者手改定稿 author-v2：林舟没有拆信，直接把信封锁进了铁盒。";
+  const ch = await prisma.chapter.create({
+    data: { id: `${novelId}-c1`, novelId, order: 1, title: "第1章", content: v1, authorProvenance: "ai_generated" },
+  });
+
+  const proposal = {
+    proposalId: "prop-stale-v1",
+    pass: "language",
+    priority: "p0",
+    chapterId: ch.id,
+    chapterOrder: 1,
+    chapterTitle: "第1章",
+    sourceContentHash: computeProseHash(v1),
+    isWholeChapterRewrite: false,
+    targetQuote: "林舟在雨夜打开了旧信封",
+    replacementText: "旧候选试图写入的文本",
+    quoteVerified: true,
+    quoteOccurrencesCount: 1,
+    reason: "测试并发锁保护",
+    dependsOnChapterOrders: [],
+    status: "pending",
+  };
+
+  try {
+    // (a) Author saves author-v2 and locks before apply starts
+    await prisma.chapter.update({
+      where: { id: ch.id },
+      data: { content: authorV2, authorProvenance: "human_locked", humanEditedAt: new Date() },
+    });
+
+    const lockedRes = await applySecondDraftProposals({ novelId, proposals: [proposal] });
+    assert.deepEqual(lockedRes.appliedIds, []);
+    assert.equal(lockedRes.undoReceipt, null);
+    assert.equal(lockedRes.failedItems.length, 1);
+    assert.equal(lockedRes.failedItems[0].uiMessage?.key, "serviceErrors:secondDraftApplyChapterLocked");
+    assert.equal(await prisma.novelSnapshot.count({ where: { novelId } }), 0);
+    const chAfterLocked = await prisma.chapter.findUniqueOrThrow({ where: { id: ch.id } });
+    assert.equal(chAfterLocked.content, authorV2);
+    assert.equal(chAfterLocked.authorProvenance, "human_locked");
+
+    // (b) Reset chapter to unlocked v1 and simulate in-transaction TOCTOU right before updateMany
+    await prisma.chapter.update({
+      where: { id: ch.id },
+      data: { content: v1, authorProvenance: "ai_generated", humanEditedAt: null },
+    });
+
+    let sawConditionalWhere = false;
+    const origTransaction = prisma.$transaction.bind(prisma);
+    prisma.$transaction = async (fn, options) => origTransaction(async (tx) => {
+      const origUpdateMany = tx.chapter.updateMany.bind(tx.chapter);
+      tx.chapter.updateMany = async (args) => {
+        if (
+          args?.where?.id === ch.id
+          && args?.where?.novelId === novelId
+          && args?.where?.updatedAt instanceof Date
+          && args?.where?.authorProvenance?.not === "human_locked"
+        ) {
+          sawConditionalWhere = true;
+          // Simulate another writer saving author-v2 + human_locked right before our conditional UPDATE
+          return { count: 0 };
+        }
+        return origUpdateMany(args);
+      };
+      return fn(tx);
+    }, options);
+
+    let raceRes;
+    try {
+      raceRes = await applySecondDraftProposals({ novelId, proposals: [proposal] });
+    } finally {
+      prisma.$transaction = origTransaction;
+    }
+
+    assert.equal(sawConditionalWhere, true, "updateMany must fence id, novelId, updatedAt, and authorProvenance != human_locked");
+    assert.deepEqual(raceRes.appliedIds, []);
+    assert.equal(raceRes.undoReceipt, null);
+    assert.equal(raceRes.failedItems.length, 1);
+    assert.equal(raceRes.failedItems[0].uiMessage?.key, "serviceErrors:secondDraftApplyConcurrentConflict");
+    assert.equal(raceRes.failedItems[0].uiMessage?.params?.chapterOrder, 1);
+    assert.equal(await prisma.novelSnapshot.count({ where: { novelId } }), 0, "rolled-back conflict must not leave snapshot");
+    const chAfterRace = await prisma.chapter.findUniqueOrThrow({ where: { id: ch.id } });
+    assert.equal(chAfterRace.content, v1);
+    assert.equal(chAfterRace.authorProvenance, "ai_generated");
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});
+
+test("Batch 0A D7: injected impact analysis failure still returns valid undoReceipt that restores prose", async () => {
+  const novelId = "d7-impact-throw-novel";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "影响分析异常测试书" } });
+  const { computeProseHash } = require("../dist/services/novel/context/index.js");
+
+  const origContent = "原始正文甲：他推开窗看见雪落满了院子。";
+  const ch = await prisma.chapter.create({
+    data: { id: `${novelId}-c1`, novelId, order: 1, title: "第1章", content: origContent, authorProvenance: "ai_generated" },
+  });
+
+  setSecondDraftImpactAnalyzerForTests(async () => {
+    throw new Error("simulated impact analysis boom");
+  });
+
+  try {
+    const applied = await applySecondDraftProposals({
+      novelId,
+      proposals: [{
+        proposalId: "prop-impact-1",
+        pass: "language",
+        priority: "p0",
+        chapterId: ch.id,
+        chapterOrder: 1,
+        chapterTitle: "第1章",
+        sourceContentHash: computeProseHash(origContent),
+        isWholeChapterRewrite: false,
+        targetQuote: "他推开窗看见雪落满了院子",
+        replacementText: "他推开木窗，院里已铺满一层薄雪",
+        quoteVerified: true,
+        quoteOccurrencesCount: 1,
+        reason: "语言收紧",
+        dependsOnChapterOrders: [],
+        status: "pending",
+      }],
+    });
+
+    assert.deepEqual(applied.appliedIds, ["prop-impact-1"]);
+    assert.ok(applied.undoReceipt, "undoReceipt must be returned even when impact analysis throws");
+    assert.ok(applied.undoReceipt.snapshotId);
+    assert.equal(applied.undoReceipt.entries.length, 1);
+    assert.equal(applied.impactAnalysisDegraded, true);
+    assert.equal(applied.warnings?.[0]?.uiMessage?.key, "serviceErrors:secondDraftApplyImpactAnalysisDegraded");
+
+    const undoRes = await undoSecondDraftReceipt({ novelId, receipt: applied.undoReceipt });
+    assert.deepEqual(undoRes.restoredProposalIds, ["prop-impact-1"]);
+    assert.deepEqual(undoRes.blockedItems, []);
+    const restored = await prisma.chapter.findUniqueOrThrow({ where: { id: ch.id } });
+    assert.equal(restored.content, origContent);
+  } finally {
+    setSecondDraftImpactAnalyzerForTests(undefined);
+    await cleanupNovel(novelId);
+  }
+});
+
+test("Batch 0A D7: same-chapter batch apply (P1 + P2) allows undoing non-last item P1 independently and blocks overlapping dependency", async () => {
+  const novelId = "d7-same-chapter-partial-undo";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "同章部分撤回测试书" } });
+  const { computeProseHash } = require("../dist/services/novel/context/index.js");
+
+  const orig = "甲句原文本在此。中间过渡文字保持不动。乙句原文本在此。";
+  const ch = await prisma.chapter.create({
+    data: { id: `${novelId}-c1`, novelId, order: 1, title: "第1章", content: orig, authorProvenance: "ai_generated" },
+  });
+
+  try {
+    const applied = await applySecondDraftProposals({
+      novelId,
+      proposals: [
+        {
+          proposalId: "p1",
+          pass: "language",
+          priority: "p0",
+          chapterId: ch.id,
+          chapterOrder: 1,
+          chapterTitle: "第1章",
+          sourceContentHash: computeProseHash(orig),
+          isWholeChapterRewrite: false,
+          targetQuote: "甲句原文本在此",
+          replacementText: "甲句修订文本在此",
+          quoteVerified: true,
+          quoteOccurrencesCount: 1,
+          reason: "修订甲句",
+          dependsOnChapterOrders: [],
+          status: "pending",
+        },
+        {
+          proposalId: "p2",
+          pass: "language",
+          priority: "p1",
+          chapterId: ch.id,
+          chapterOrder: 1,
+          chapterTitle: "第1章",
+          sourceContentHash: computeProseHash(orig),
+          isWholeChapterRewrite: false,
+          targetQuote: "乙句原文本在此",
+          replacementText: "乙句修订文本在此",
+          quoteVerified: true,
+          quoteOccurrencesCount: 1,
+          reason: "修订乙句",
+          dependsOnChapterOrders: [],
+          status: "pending",
+        },
+      ],
+    });
+    assert.deepEqual(applied.appliedIds, ["p1", "p2"]);
+
+    // Undo non-last item P1 alone -> P1 reverted, P2 stays applied, provenance stays human_edited
+    const undoP1 = await undoSecondDraftReceipt({ novelId, receipt: applied.undoReceipt, proposalId: "p1" });
+    assert.deepEqual(undoP1.restoredProposalIds, ["p1"]);
+    assert.deepEqual(undoP1.blockedItems, []);
+    const afterUndoP1 = await prisma.chapter.findUniqueOrThrow({ where: { id: ch.id } });
+    assert.equal(afterUndoP1.content, "甲句原文本在此。中间过渡文字保持不动。乙句修订文本在此。");
+    assert.equal(afterUndoP1.authorProvenance, "human_edited");
+
+    // Undo remaining item P2 alone -> restores exact original prose, authorProvenance, and humanEditedAt
+    const undoP2 = await undoSecondDraftReceipt({ novelId, receipt: applied.undoReceipt, proposalId: "p2" });
+    assert.deepEqual(undoP2.restoredProposalIds, ["p2"]);
+    assert.deepEqual(undoP2.blockedItems, []);
+    const afterUndoP2 = await prisma.chapter.findUniqueOrThrow({ where: { id: ch.id } });
+    assert.equal(afterUndoP2.content, orig);
+    assert.equal(afterUndoP2.authorProvenance, "ai_generated");
+    assert.equal(afterUndoP2.humanEditedAt, null);
+
+    // Overlapping edits: P2 modifies text introduced by P1 -> single undo of P1 is blocked cleanly; batch undo succeeds
+    const overlapApplied = await applySecondDraftProposals({
+      novelId,
+      proposals: [
+        {
+          proposalId: "ov-1",
+          pass: "language",
+          priority: "p0",
+          chapterId: ch.id,
+          chapterOrder: 1,
+          chapterTitle: "第1章",
+          sourceContentHash: computeProseHash(orig),
+          isWholeChapterRewrite: false,
+          targetQuote: "甲句原文本在此",
+          replacementText: "过渡新词乙",
+          quoteVerified: true,
+          quoteOccurrencesCount: 1,
+          reason: "第一步修改",
+          dependsOnChapterOrders: [],
+          status: "pending",
+        },
+        {
+          proposalId: "ov-2",
+          pass: "language",
+          priority: "p1",
+          chapterId: ch.id,
+          chapterOrder: 1,
+          chapterTitle: "第1章",
+          sourceContentHash: computeProseHash(orig),
+          isWholeChapterRewrite: false,
+          targetQuote: "过渡新词乙",
+          replacementText: "最终融合句",
+          quoteVerified: true,
+          quoteOccurrencesCount: 1,
+          reason: "依赖第一步的修改",
+          dependsOnChapterOrders: [],
+          status: "pending",
+        },
+      ],
+    });
+    assert.deepEqual(overlapApplied.appliedIds, ["ov-1", "ov-2"]);
+
+    const blockedOverlap = await undoSecondDraftReceipt({
+      novelId,
+      receipt: overlapApplied.undoReceipt,
+      proposalId: "ov-1",
+    });
+    assert.deepEqual(blockedOverlap.restoredProposalIds, []);
+    assert.equal(blockedOverlap.blockedItems[0]?.uiMessage?.key, "serviceErrors:secondDraftUndoOverlapDependency");
+    assert.equal(
+      (await prisma.chapter.findUniqueOrThrow({ where: { id: ch.id } })).content,
+      "最终融合句。中间过渡文字保持不动。乙句原文本在此。",
+    );
+
+    const batchOverlapUndo = await undoSecondDraftReceipt({
+      novelId,
+      receipt: overlapApplied.undoReceipt,
+    });
+    assert.deepEqual(batchOverlapUndo.restoredProposalIds.sort(), ["ov-1", "ov-2"]);
+    assert.deepEqual(batchOverlapUndo.blockedItems, []);
+    assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: ch.id } })).content, orig);
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});
+
+test("Batch 0A D7: structured bilingual uiMessage keys on safe-rewrite, apply, and undo refusals", async () => {
+  const novelId = "d7-uimessage-refusals-novel";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "二稿双语错误测试书" } });
+  const { computeProseHash } = require("../dist/services/novel/context/index.js");
+
+  const chLocked = await prisma.chapter.create({
+    data: { id: `${novelId}-locked`, novelId, order: 1, title: "锁定章", content: "已锁定原文", authorProvenance: "human_locked" },
+  });
+  const chEmpty = await prisma.chapter.create({
+    data: { id: `${novelId}-empty`, novelId, order: 2, title: "空章", content: "   ", authorProvenance: "ai_generated" },
+  });
+  const chNormal = await prisma.chapter.create({
+    data: { id: `${novelId}-normal`, novelId, order: 3, title: "正常章", content: "重复句。重复句。", authorProvenance: "ai_generated" },
+  });
+
+  try {
+    const missingRewrite = await prepareSafeChapterRewriteCandidate({ novelId, chapterId: "non-existent", candidateContent: "x", reason: "r" });
+    assert.equal(missingRewrite.ok, false);
+    assert.equal(missingRewrite.uiMessage?.key, "serviceErrors:secondDraftChapterNotFound");
+
+    const lockedRewrite = await prepareSafeChapterRewriteCandidate({ novelId, chapterId: chLocked.id, candidateContent: "x", reason: "r" });
+    assert.equal(lockedRewrite.ok, false);
+    assert.equal(lockedRewrite.uiMessage?.key, "serviceErrors:secondDraftSafeRewriteChapterLocked");
+
+    const emptyRewrite = await prepareSafeChapterRewriteCandidate({ novelId, chapterId: chEmpty.id, candidateContent: "x", reason: "r" });
+    assert.equal(emptyRewrite.ok, false);
+    assert.equal(emptyRewrite.uiMessage?.key, "serviceErrors:secondDraftSafeRewriteEmptyProse");
+
+    const emptyCand = await prepareSafeChapterRewriteCandidate({ novelId, chapterId: chNormal.id, candidateContent: "   ", reason: "r" });
+    assert.equal(emptyCand.ok, false);
+    assert.equal(emptyCand.uiMessage?.key, "serviceErrors:secondDraftSafeRewriteCandidateEmpty");
+
+    const normalHash = computeProseHash(chNormal.content);
+    const applyRefusals = await applySecondDraftProposals({
+      novelId,
+      proposals: [
+        {
+          proposalId: "r-stale", pass: "language", priority: "p0", chapterId: chNormal.id, chapterOrder: 3,
+          chapterTitle: "正常章", sourceContentHash: "wronghash", isWholeChapterRewrite: false,
+          targetQuote: "不存在", replacementText: "新", quoteVerified: true, quoteOccurrencesCount: 1,
+          reason: "r", dependsOnChapterOrders: [], status: "pending",
+        },
+        {
+          proposalId: "r-missing-q", pass: "language", priority: "p0", chapterId: chNormal.id, chapterOrder: 3,
+          chapterTitle: "正常章", sourceContentHash: normalHash, isWholeChapterRewrite: false,
+          targetQuote: "不存在", replacementText: "新", quoteVerified: true, quoteOccurrencesCount: 1,
+          reason: "r", dependsOnChapterOrders: [], status: "pending",
+        },
+        {
+          proposalId: "r-ambig", pass: "language", priority: "p0", chapterId: chNormal.id, chapterOrder: 3,
+          chapterTitle: "正常章", sourceContentHash: normalHash, isWholeChapterRewrite: false,
+          targetQuote: "重复句", replacementText: "新", quoteVerified: true, quoteOccurrencesCount: 2,
+          reason: "r", dependsOnChapterOrders: [], status: "pending",
+        },
+      ],
+    });
+    assert.equal(applyRefusals.failedItems.find((i) => i.proposalId === "r-stale")?.uiMessage?.key, "serviceErrors:secondDraftApplyBaselineStale");
+    assert.equal(applyRefusals.failedItems.find((i) => i.proposalId === "r-missing-q")?.uiMessage?.key, "serviceErrors:secondDraftApplyQuoteNotFound");
+    assert.equal(applyRefusals.failedItems.find((i) => i.proposalId === "r-ambig")?.uiMessage?.key, "serviceErrors:secondDraftApplyQuoteAmbiguous");
+
+    const mismatchUndo = await undoSecondDraftReceipt({
+      novelId,
+      receipt: {
+        receiptId: "rcpt-other",
+        novelId: "other-novel",
+        snapshotId: "snap-other",
+        appliedAt: new Date().toISOString(),
+        entries: [{
+          proposalId: "x", chapterId: chNormal.id, chapterOrder: 3,
+          beforeContent: "a", afterContent: "b", beforeContentHash: "ha", afterContentHash: "hb",
+        }],
+      },
+    });
+    assert.equal(mismatchUndo.blockedItems[0]?.uiMessage?.key, "serviceErrors:secondDraftUndoNovelMismatch");
+
+    const planEmpty = await generateSecondDraftPlan({ novelId, fromChapterOrder: 2, toChapterOrder: 2, passes: ["language"] });
+    assert.equal(planEmpty.summaryUiMessage?.key, "serviceErrors:secondDraftPlanNoReadableChaptersOrPasses");
+  } finally {
     await cleanupNovel(novelId);
   }
 });

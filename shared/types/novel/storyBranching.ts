@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { UiMessage } from "../api.js";
 
 export const storyBranchRouteModelSchema = z.object({
   routeKey: z.string().min(1),
@@ -56,7 +57,9 @@ export interface StoryBranchMergePreview {
   mode: "whole_route" | "single_trial_scene";
   baselineValid: boolean;
   baselineError?: string;
+  baselineErrorUiMessage?: UiMessage;
   prerequisiteWarnings: string[];
+  prerequisiteWarningUiMessages?: UiMessage[];
   targetChapterOrders: number[];
   targetChapterId?: string | null;
   targetChapterOrder?: number | null;
@@ -66,6 +69,7 @@ export interface StoryBranchMergePreview {
 export interface StoryBranchMergeResult {
   merged: boolean;
   reason?: string;
+  uiMessage?: UiMessage;
   snapshotId?: string;
   mergedChapterOrder?: number;
   previousContent?: string;

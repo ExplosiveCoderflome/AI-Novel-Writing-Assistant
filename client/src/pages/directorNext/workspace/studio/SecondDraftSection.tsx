@@ -13,7 +13,7 @@ import {
 } from "@/api/novel";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
-import { presentErrorMessage, useTranslation } from "@/i18n";
+import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
 import type { WorkspaceChapter } from "../model";
 import { SafeChapterRewriteBox } from "./SafeChapterRewriteBox";
@@ -123,7 +123,8 @@ export function SecondDraftSection({
       if (data.appliedIds.length > 0) {
         toast.success(t("readerStudio.secondDraft.applySuccess", { applied: data.appliedIds.length }));
       } else {
-        const firstReason = data.failedItems[0]?.reason ?? "";
+        const firstFailed = data.failedItems[0];
+        const firstReason = firstFailed ? localizeMessage(firstFailed.uiMessage, firstFailed.reason) : "";
         toast.error(t("readerStudio.secondDraft.applyNoneApplied", {
           skipped: data.skippedIds.length,
           failed: data.failedItems.length,
@@ -135,6 +136,11 @@ export function SecondDraftSection({
           skipped: data.skippedIds.length,
           failed: data.failedItems.length,
         }));
+      }
+      if (data.warnings?.length) {
+        for (const warning of data.warnings) {
+          toast.info(localizeMessage(warning.uiMessage, warning.message));
+        }
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
@@ -165,9 +171,10 @@ export function SecondDraftSection({
         toast.success(t("readerStudio.secondDraft.undoSuccess", { count: data.restoredProposalIds.length }));
       }
       if (data.blockedItems.length > 0) {
+        const firstBlocked = data.blockedItems[0];
         toast.error(t("readerStudio.secondDraft.undoBlocked", {
           count: data.blockedItems.length,
-          reason: data.blockedItems[0]?.reason ?? "",
+          reason: firstBlocked ? localizeMessage(firstBlocked.uiMessage, firstBlocked.reason) : "",
         }));
       }
       setUndoReceipt((prev) => {
@@ -285,7 +292,7 @@ export function SecondDraftSection({
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
             <div className="space-y-0.5">
-              <p className="text-sm font-medium text-foreground">{plan.summary}</p>
+              <p className="text-sm font-medium text-foreground">{localizeMessage(plan.summaryUiMessage, plan.summary)}</p>
               <p className="text-xs text-muted-foreground">
                 {t("readerStudio.secondDraft.selectedCount", { selected: selectedCount, total: plan.proposals.length })}
               </p>
@@ -355,7 +362,7 @@ export function SecondDraftSection({
                   </div>
                   {prop.impactWarning ? (
                     <p className="text-xs text-amber-700 dark:text-amber-300">
-                      {t("readerStudio.secondDraft.impactLabel")}{t("readerStudio.punctuation.colon")}{prop.impactWarning}
+                      {t("readerStudio.secondDraft.impactLabel")}{t("readerStudio.punctuation.colon")}{localizeMessage(prop.impactWarningUiMessage ?? undefined, prop.impactWarning)}
                     </p>
                   ) : null}
                 </div>
