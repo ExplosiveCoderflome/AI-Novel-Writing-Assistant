@@ -1,34 +1,31 @@
-//! Lightweight native Win32 watchdog & kill-switch host (`ga-tray.exe`).
+//! Lightweight native Win32 full-stack supervisor & kill-switch host (`ga-tray.exe`).
 //!
 //! Supports:
-//! - Default mode: Win32 Job Object watchdog + global hotkey `Ctrl+Alt+Shift+H` (`<10ms` halt)
+//! - Default mode: supervises `presidio-worker`, `ga-daemon.exe`, and `ga-gateway.exe` inside a
+//!   Win32 Job Object with global hotkey `Ctrl+Alt+Shift+H` (`<10ms` halt) + auto `.lkg.exe` rollback
 //! - `--install-autostart` / `--check-autostart` (non-admin `.lnk` shortcut)
 //! - `--smoke-test-rollback <bad_exe> <lkg_exe> <log_path>`
 //! - `--telemetry-once`
 
 mod autostart;
+mod supervisor;
 mod watchdog;
 
 use autostart::{install_autostart_shortcut, sample_foreground_telemetry, startup_shortcut_path};
 use std::env;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
-use watchdog::{
-    append_watchdog_log, run_rollback_smoke_test, spawn_in_job, trigger_instant_halt, CrashWindow,
-    JobGuard,
-};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_SHIFT,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    PeekMessageW, MSG, PM_REMOVE, WM_HOTKEY,
-};
-
-const HOTKEY_ID_HALT: i32 = 1;
-const VK_H: u32 = 0x48;
+use supervisor::{run_full_stack_supervisor, StackConfig};
+use watchdog::run_rollback_smoke_test;
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
+    let repo_root = flag_value(&args, "--repo-root")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let data_dir = flag_value(&args, "--data-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo_root.join(".ga-data"));
+
     if args.iter().any(|a| a == "--check-autostart") {
         match startup_shortcut_path() {
             Ok(p) => println!("autostart_path={} exists={}", p.display(), p.is_file()),
@@ -42,7 +39,7 @@ fn main() {
 
     if args.iter().any(|a| a == "--install-autostart") {
         let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("ga-tray.exe"));
-        match install_autostart_shortcut(&exe) {
+        match install_autostart_shortcut(&exe, &repo_root, &data_dir) {
             Ok(p) => println!("installed_autostart={}", p.display()),
             Err(e) => {
                 eprintln!("install autostart failed: {e}");
@@ -81,27 +78,33 @@ fn main() {
         println!(
             "ga-tray v{}\n\
              Usage:\n\
-               ga-tray [--daemon <path>] [--lkg <path>] [--addr 127.0.0.1:18790] [--data-dir .ga-data]\n\
-               ga-tray --install-autostart | --check-autostart | --telemetry-once\n\
+               ga-tray [--repo-root <dir>] [--data-dir <dir>] [--addr 127.0.0.1:18790] [--presidio-port 18791] [--observer-addr 127.0.0.1:18792] [--no-presidio] [--no-gateway]\n\
+               ga-tray --install-autostart [--repo-root <dir>] [--data-dir <dir>]\n\
+               ga-tray --check-autostart | --telemetry-once\n\
                ga-tray --smoke-test-rollback <bad_exe> <lkg_exe> <log_path>",
             env!("CARGO_PKG_VERSION")
         );
         return;
     }
 
-    let daemon_path = flag_value(&args, "--daemon")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("ga-daemon.exe"));
-    let lkg_path = flag_value(&args, "--lkg")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("ga-daemon.lkg.exe"));
     let control_addr = flag_value(&args, "--addr").unwrap_or_else(|| "127.0.0.1:18790".into());
-    let data_dir = flag_value(&args, "--data-dir")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(".ga-data"));
-    let log_path = data_dir.join("tray_watchdog.log");
+    let mut cfg = StackConfig::from_root(repo_root, data_dir, control_addr);
+    if let Some(d) = flag_value(&args, "--daemon") {
+        cfg.daemon_bin = PathBuf::from(d);
+    }
+    if let Some(l) = flag_value(&args, "--lkg") {
+        cfg.lkg_bin = PathBuf::from(l);
+    }
+    if let Some(p) = flag_value(&args, "--presidio-port").and_then(|s| s.parse::<u16>().ok()) {
+        cfg.presidio_port = p;
+    }
+    if let Some(o) = flag_value(&args, "--observer-addr") {
+        cfg.observer_addr = o;
+    }
+    cfg.enable_presidio = !args.iter().any(|a| a == "--no-presidio");
+    cfg.enable_gateway = !args.iter().any(|a| a == "--no-gateway");
 
-    run_watchdog_loop(&daemon_path, &lkg_path, &control_addr, &log_path);
+    run_full_stack_supervisor(cfg);
 }
 
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
@@ -113,85 +116,4 @@ fn flag_value(args: &[String], flag: &str) -> Option<String> {
         i += 1;
     }
     None
-}
-
-fn run_watchdog_loop(
-    daemon_path: &PathBuf,
-    lkg_path: &PathBuf,
-    control_addr: &str,
-    log_path: &PathBuf,
-) {
-    let job = match JobGuard::new() {
-        Ok(j) => j,
-        Err(e) => {
-            eprintln!("failed to initialize Job Object: {e}");
-            std::process::exit(1);
-        }
-    };
-
-    // Global kill-switch hotkey: Ctrl+Alt+Shift+H.
-    let hotkey_ok = unsafe {
-        RegisterHotKey(
-            std::ptr::null_mut(),
-            HOTKEY_ID_HALT,
-            MOD_CONTROL | MOD_ALT | MOD_SHIFT,
-            VK_H,
-        ) != 0
-    };
-    append_watchdog_log(
-        log_path,
-        &format!("tray_started hotkey_registered={hotkey_ok} addr={control_addr}"),
-    );
-
-    let mut active_bin = daemon_path.clone();
-    let mut window = CrashWindow::new(3, Duration::from_secs(30));
-
-    loop {
-        let mut child = match spawn_in_job(&active_bin, &["serve", "--listen", control_addr], &job) {
-            Ok(c) => c,
-            Err(e) => {
-                append_watchdog_log(log_path, &format!("spawn_error={e}"));
-                std::thread::sleep(Duration::from_secs(2));
-                continue;
-            }
-        };
-
-        loop {
-            let mut msg: MSG = unsafe { std::mem::zeroed() };
-            while unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
-                if msg.message == WM_HOTKEY && msg.wParam == HOTKEY_ID_HALT as usize {
-                    let elapsed = trigger_instant_halt(control_addr, Some(&job));
-                    append_watchdog_log(
-                        log_path,
-                        &format!("HOTKEY_HALT ms={:.3}", elapsed.as_secs_f64() * 1000.0),
-                    );
-                    if hotkey_ok {
-                        unsafe { UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID_HALT) };
-                    }
-                    return;
-                }
-            }
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    append_watchdog_log(
-                        log_path,
-                        &format!("daemon_exited bin={} status={status}", active_bin.display()),
-                    );
-                    if !status.success() && window.record_crash(Instant::now()) && lkg_path.is_file() {
-                        active_bin = lkg_path.clone();
-                        append_watchdog_log(
-                            log_path,
-                            &format!("ROLLBACK_TO_LKG path={}", active_bin.display()),
-                        );
-                    }
-                    break;
-                }
-                Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-                Err(e) => {
-                    append_watchdog_log(log_path, &format!("try_wait_error={e}"));
-                    break;
-                }
-            }
-        }
-    }
 }

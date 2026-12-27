@@ -4,6 +4,12 @@
 //! - `LCM` lossless summary DAG with `ACM` subtask breakpoint folding (Upgrade 4C)
 //! - Logical forgetting via `Hot -> Warm` decay (Upgrade 4E, zero physical deletion)
 
+pub mod kb_index;
+pub mod lessons;
+
+pub use kb_index::{KbHit, KbIndexStats, LocalKbIndex};
+pub use lessons::LessonCard;
+
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -148,6 +154,7 @@ impl MemoryStore {
             );
             ",
         )?;
+        self.init_v11_schema()?;
         Ok(())
     }
 

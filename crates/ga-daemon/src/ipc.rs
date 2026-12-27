@@ -1,6 +1,7 @@
 //! Minimal zero-LLM loopback HTTP/1.1 control server (`127.0.0.1:18790`).
 //! Guarantees `< 10 ms` P0 `/halt` response via direct `AtomicBool` flip.
 
+use crate::autonomy::{AutonomyConfig, AutonomyHandle};
 use ga_core::ledger::FlightRecorder;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -19,6 +20,8 @@ pub struct ControlState {
     pub steers: Mutex<Vec<String>>,
     pub quarantine_items: Mutex<Vec<Value>>,
     pub ledger_lock: Mutex<()>,
+    pub autonomy: Arc<AutonomyHandle>,
+    pub autonomy_cfg: AutonomyConfig,
 }
 
 impl ControlState {
@@ -32,6 +35,8 @@ impl ControlState {
             steers: Mutex::new(Vec::new()),
             quarantine_items: Mutex::new(Vec::new()),
             ledger_lock: Mutex::new(()),
+            autonomy: Arc::new(AutonomyHandle::default()),
+            autonomy_cfg: AutonomyConfig::default(),
         }
     }
 }
@@ -273,7 +278,13 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
                 Err(err) => write_json(&mut stream, 503, json!({"error": err.to_string()})),
             }
         }
-        _ => write_json(&mut stream, 404, json!({"error": "not found", "path": path})),
+        _ => {
+            if let Some(res) = crate::ipc_v11::try_handle_v11(&mut stream, state, method, path, query, &body) {
+                res
+            } else {
+                write_json(&mut stream, 404, json!({"error": "not found", "path": path}))
+            }
+        }
     }
 }
 
@@ -288,7 +299,7 @@ fn parse_query_u64(query: &str, key: &str) -> Option<u64> {
     None
 }
 
-fn write_json(stream: &mut TcpStream, status: u16, body: Value) -> std::io::Result<()> {
+pub(crate) fn write_json(stream: &mut TcpStream, status: u16, body: Value) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
@@ -297,7 +308,7 @@ fn write_json(stream: &mut TcpStream, status: u16, body: Value) -> std::io::Resu
     };
     let payload = serde_json::to_string(&body).unwrap_or_else(|_| "{}".into());
     let resp = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
         payload.len()
     );
     stream.write_all(resp.as_bytes())?;

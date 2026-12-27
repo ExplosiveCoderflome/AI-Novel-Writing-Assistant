@@ -7,6 +7,7 @@
 
 use crate::model_adapter::{CapabilitySlot, SlotRoutingConfig, VirtualModelAdapter};
 use ga_core::ledger::{FlightRecorder, LedgerError};
+use ga_core::memory::{LocalKbIndex, MemoryStore};
 use ga_core::privacy::{
     egress_dlp_check, ExternalSpan, PrivacyError, Sensitivity, VaultMap,
 };
@@ -230,6 +231,66 @@ pub struct RelayOutcome {
     pub unresolved_tokens: Vec<String>,
     pub dlp_passed: bool,
     pub provider: String,
+    #[serde(default)]
+    pub l2_context_chars: usize,
+    #[serde(default)]
+    pub kb_hits: usize,
+}
+
+/// Gather compact L2 personal profile preferences, matching lesson cards, and local KB hits.
+/// All text returned here is fed through the full Fail-Closed privacy relay before any outbound call.
+pub fn build_l2_context(data_dir: &Path, query: &str) -> (String, usize) {
+    let mut sections: Vec<String> = Vec::new();
+    let mut kb_hits = 0usize;
+
+    let mem_path = data_dir.join("memory.sqlite");
+    if let Ok(store) = MemoryStore::open(&mem_path) {
+        let _ = store.seed_default_profile_if_empty();
+        if let Ok(prefs) = store.list_active_prefs() {
+            if !prefs.is_empty() {
+                let compact = prefs
+                    .iter()
+                    .take(8)
+                    .map(|p| format!("{}={}", p.key, p.value))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                sections.push(format!("[OwnerPrefs] {compact}"));
+            }
+        }
+        if let Ok(lessons) = store.search_lessons(query, 3) {
+            if !lessons.is_empty() {
+                let items = lessons
+                    .iter()
+                    .map(|l| format!("- [{}] {}: {}", l.domain, l.title, l.rule_text))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                sections.push(format!("[Lessons]\n{items}"));
+            }
+        }
+    }
+
+    let kb_path = data_dir.join("kb_index.sqlite");
+    if kb_path.is_file() {
+        if let Ok(idx) = LocalKbIndex::open(&kb_path) {
+            if let Ok(hits) = idx.search(query, 3) {
+                kb_hits = hits.len();
+                if !hits.is_empty() {
+                    let items = hits
+                        .iter()
+                        .map(|h| {
+                            let snip: String = h.snippet.chars().take(120).collect();
+                            format!("- [{}] {}: {}", h.category, h.title, snip)
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    sections.push(format!("[LocalKB]\n{items}"));
+                }
+            }
+        }
+    }
+
+    let joined: String = sections.join("\n").chars().take(1200).collect();
+    (joined, kb_hits)
 }
 
 /// Load or create a local 32-byte AES-256-GCM key strictly inside `data_dir`.
@@ -256,10 +317,19 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
     let mut ledger = FlightRecorder::open(req.data_dir.join("flight_recorder.jsonl"))?;
     let relay_trace_id = format!("rly-{}", uuid::Uuid::new_v4().simple());
 
+    // Hop 0: Gather L2 profile, lesson cards, and local xagent KB hits (all redacted below).
+    let (l2_context, kb_hits) = build_l2_context(&req.data_dir, &req.prompt);
+    let combined_prompt = if l2_context.is_empty() {
+        req.prompt.clone()
+    } else {
+        format!("{l2_context}\n\n[UserMessage]\n{}", req.prompt)
+    };
+    let l2_context_chars = l2_context.chars().count();
+
     // Hop 1: Presidio CPU NER (Fail-Closed when require_presidio == true).
     let (ext_spans, presidio_exempt, presidio_ms) = if req.require_presidio {
         let client = PresidioClient::new(&req.presidio_url);
-        match client.analyze(&req.prompt, &req.corp_terms) {
+        match client.analyze(&combined_prompt, &req.corp_terms) {
             Ok(ok) => ok,
             Err(err) => {
                 let _ = ledger.append(
@@ -279,7 +349,7 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
     // Hop 2: Rust Aho-Corasick + deterministic secret scan + local encrypted VaultMap.
     let mut vault = VaultMap::new();
     let (redacted_prompt, report) =
-        vault.redact_with_spans(&req.prompt, &ext_spans, &req.corp_terms);
+        vault.redact_with_spans(&combined_prompt, &ext_spans, &req.corp_terms);
     let vault_key = load_or_create_vault_key(&req.data_dir)?;
     let vault_path = req.data_dir.join(format!("vault_map_{relay_trace_id}.enc"));
     vault.save_encrypted(&vault_path, &vault_key)?;
@@ -334,6 +404,18 @@ Return a JSON object with field `reply`.\n\nUser message:\n{redacted_prompt}"
     let restored = vault.restore_tokens(&raw_online_reply);
     let exempt_total = report.exempt_preserved.max(presidio_exempt);
 
+    // Best-effort LCM lossless turn recording (never blocks relay response).
+    if let Ok(store) = MemoryStore::open(&req.data_dir.join("memory.sqlite")) {
+        let user_tok = (req.prompt.chars().count() / 4).max(1) as i64;
+        let bot_tok = (restored.restored_text.chars().count() / 4).max(1) as i64;
+        let _ = store.append_raw_turn(&format!("{relay_trace_id}-u"), &req.prompt, user_tok);
+        let _ = store.append_raw_turn(
+            &format!("{relay_trace_id}-a"),
+            &restored.restored_text,
+            bot_tok,
+        );
+    }
+
     // Record metadata-only audit entry (ZERO raw secrets/plaintexts written to ledger).
     ledger.append(
         &relay_trace_id,
@@ -348,6 +430,8 @@ Return a JSON object with field `reply`.\n\nUser message:\n{redacted_prompt}"
             "exempt_preserved": exempt_total,
             "restored_count": restored.restored_count,
             "unresolved_count": restored.unresolved_tokens.len(),
+            "l2_context_chars": l2_context_chars,
+            "kb_hits": kb_hits,
             "dlp_passed": true,
             "vault_encrypted": true,
         }),
@@ -368,6 +452,8 @@ Return a JSON object with field `reply`.\n\nUser message:\n{redacted_prompt}"
         unresolved_tokens: restored.unresolved_tokens,
         dlp_passed: true,
         provider,
+        l2_context_chars,
+        kb_hits,
     })
 }
 
