@@ -87,6 +87,8 @@ export async function readAuthorPreferences(
     resolveEffectiveAuthorPreferences({
       novelId: query.novelId,
       chapterOrder: typeof query.chapterOrder === "number" ? query.chapterOrder : undefined,
+      sceneTag: query.sceneTag,
+      sceneTags: query.sceneTags,
       crossBookOptIn: crossBookAuthorized,
     }),
   ]);

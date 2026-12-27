@@ -34,6 +34,7 @@ import {
   STORY_BRANCH_MERGE_DISABLED_CODE,
   STORY_BRANCH_MERGE_DISABLED_MESSAGE,
 } from "../../../../services/novel/branching";
+import { registerNovelV1PreferenceRoutes } from "./novelV1PreferenceRoutes"; // Batch3-D3
 
 const ruleParamsSchema = z.object({
   id: z.string().trim().min(1),
@@ -310,6 +311,7 @@ export function registerNovelV1StudioRoutes(deps: {
   });
 
   // D3: Author preference stack read, propose, confirm, revoke
+  registerNovelV1PreferenceRoutes({ router, idParamsSchema }); // Batch3-D3
   router.get("/:id/v1/preferences", validate({ params: idParamsSchema }), async (req, res, next) => {
     try {
       const chapterOrder = typeof req.query.chapterOrder === "string" && Number.isFinite(Number(req.query.chapterOrder))
