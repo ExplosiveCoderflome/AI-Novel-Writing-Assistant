@@ -78,6 +78,7 @@ const integrationTests = new Set([
   "independentReaderD1Sqlite.test.js",
   "authorPersonalizationD3Sqlite.test.js",
   "secondDraftD7Sqlite.test.js",
+  "secondDraftBatch4Sqlite.test.js",
   "adaptiveBranchingAgencyD4D5D8Sqlite.test.js",
   "longFormExportR3Sqlite.test.js",
   "novelV1StudioRoutesHttpSqlite.test.js",

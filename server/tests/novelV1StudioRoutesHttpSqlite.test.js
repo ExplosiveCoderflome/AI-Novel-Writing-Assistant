@@ -131,6 +131,15 @@ test("Stage 6 P0 HTTP API routes: D2 understanding, D1 reader cold-read, D3 pref
     });
     assert.equal(prevRes.status, 200);
     const prevJson = await prevRes.json();
+    assert.ok(prevJson.data.proposal);
+    assert.ok(prevJson.data.candidate);
+    assert.ok("impactReport" in prevJson.data, "safe-rewrite preview must include three-layer impact report field");
+
+    const sessionBeforeRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/second-draft/session`);
+    assert.equal(sessionBeforeRes.status, 200);
+    const sessionBeforeJson = await sessionBeforeRes.json();
+    assert.ok(sessionBeforeJson.data);
+    assert.ok(Array.isArray(sessionBeforeJson.data.undoableReceipts));
 
     const applyRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/second-draft/apply`, {
       method: "POST",

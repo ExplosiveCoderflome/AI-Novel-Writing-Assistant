@@ -574,6 +574,7 @@ export default {
   "flowRunIndependentReaderColdRead": "Run an independent reader cold read",
   "flowDiagnoseReadingCurveFatigue": "Diagnose reading curve and fatigue zones",
   "flowPlanSecondDraftRevisions": "Plan second-draft manuscript revisions",
+  "flowGenerateSafeChapterRewrite": "Generate a safe whole-chapter rewrite candidate",
   "flowPlanFocusedManuscriptReview": "Plan a focused manuscript review",
   "flowExtractFocusedReviewChapterEvidence": "Extract focused review chapter evidence",
   "flowSynthesizeFocusedReviewFindings": "Synthesize focused review findings",

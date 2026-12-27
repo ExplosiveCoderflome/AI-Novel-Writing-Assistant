@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { UiMessage } from "../api.js";
+import type { ThreeLayerChapterChangeImpactReport } from "./storyReadScope.js";
 
 export const SECOND_DRAFT_PASS_TYPES = [
   "structure",
@@ -115,4 +116,32 @@ export interface SecondDraftBatchApplyResult {
 export interface SecondDraftUndoResult {
   restoredProposalIds: string[];
   blockedItems: Array<{ proposalId: string; reason: string; uiMessage?: UiMessage }>;
+}
+
+/** Author-facing persisted second-draft workspace (survives refresh / restart). */
+export interface SecondDraftPendingSession {
+  sessionId: string;
+  novelId: string;
+  plan: SecondDraftPlan;
+  excludedProposalIds: string[];
+  proposalStatuses: Record<string, SecondDraftProposalStatus>;
+  fromChapterOrder: number | null;
+  toChapterOrder: number | null;
+  selectedPasses: SecondDraftPassType[];
+  completedPasses: SecondDraftPassType[];
+  /** Suggested next pass set after the current batch was applied (multi-pass chaining). */
+  nextPassHint: SecondDraftPassType[] | null;
+  updatedAt: string;
+}
+
+export interface SecondDraftSessionView {
+  pendingSession: SecondDraftPendingSession | null;
+  undoableReceipts: SecondDraftUndoReceipt[];
+}
+
+export interface SafeChapterRewritePreviewResult {
+  candidate: SafeChapterRewriteCandidate;
+  proposal: SecondDraftProposalItem;
+  /** Read-only three-layer impact preview; never persists invalidation markers. */
+  impactReport: ThreeLayerChapterChangeImpactReport | null;
 }

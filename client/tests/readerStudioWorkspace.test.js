@@ -52,10 +52,14 @@ test("NovelWorkspace mounts reader_studio lazily with zero nested card bloat and
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/understanding\/goal-change-preview/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/reader\/cold-read/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/preferences/);
+  assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/second-draft\/session/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/second-draft\/plan/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/second-draft\/apply/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/second-draft\/undo/);
   assert.match(apiSrc, /\/safe-rewrite-preview/);
+  assert.match(apiSrc, /\/safe-rewrite-generate/);
+  assert.match(secondDraftSrc, /getNovelSecondDraftSession/);
+  assert.match(secondDraftSrc, /nextPassAction|jumpToReaderAction/);
 
   assert.match(viewSrc, /getNovelConfirmedUnderstanding/);
   assert.match(viewSrc, /asOfChapter/);
@@ -79,6 +83,7 @@ test("NovelWorkspace mounts reader_studio lazily with zero nested card bloat and
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/branching\/preview-merge/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/branching\/merge/);
   assert.match(safeRewriteSrc, /previewSafeWholeChapterRewrite/);
+  assert.match(safeRewriteSrc, /generateSafeWholeChapterRewrite/);
   assert.match(safeRewriteSrc, /undoNovelSecondDraftReceipt/);
   assert.match(branchingSrc, /exploreNovelStoryBranches/);
   assert.doesNotMatch(branchingSrc, /previewNovelStoryBranchMerge/);
@@ -155,6 +160,7 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
   const origToastSuccess = components.toast.success;
 
   let undoResponseFactory = () => ({ restoredProposalIds: [], blockedItems: [] });
+  let sessionUndoableReceipts = [];
 
   components.toast.error = (msg) => {
     toastErrors.push(String(msg));
@@ -206,6 +212,12 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
         suppressedByHardConstraintNote: "",
       });
     }
+    if (url.endsWith("/v1/second-draft/session") && method === "GET") {
+      return ok({ pendingSession: null, undoableReceipts: sessionUndoableReceipts });
+    }
+    if (url.endsWith("/v1/second-draft/session") && method === "PUT") {
+      return ok(null);
+    }
     if (url.endsWith("/v1/second-draft/plan")) {
       return ok({
         planId: "plan-1",
@@ -255,34 +267,46 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
     }
     if (url.endsWith("/v1/second-draft/apply")) {
       const proposals = body.proposals ?? [];
+      const undoReceipt = {
+        receiptId: "rcpt-1",
+        novelId: "novel-studio-1",
+        snapshotId: "snap-1",
+        appliedAt: "2026-12-25T00:00:00Z",
+        entries: proposals.map((p) => ({
+          proposalId: p.proposalId,
+          chapterId: p.chapterId,
+          chapterOrder: p.chapterOrder,
+          beforeContent: p.targetQuote,
+          afterContent: p.replacementText,
+          beforeContentHash: `before-${p.proposalId}`,
+          afterContentHash: `after-${p.proposalId}`,
+        })),
+      };
+      sessionUndoableReceipts = [undoReceipt, ...sessionUndoableReceipts.filter((item) => item.receiptId !== undoReceipt.receiptId)];
       return ok({
         appliedIds: proposals.map((p) => p.proposalId),
         skippedIds: [],
         failedItems: [],
         impactedDownstreamChapterCounts: {},
-        undoReceipt: {
-          receiptId: "rcpt-1",
-          novelId: "novel-studio-1",
-          snapshotId: "snap-1",
-          appliedAt: "2026-12-25T00:00:00Z",
-          entries: proposals.map((p) => ({
-            proposalId: p.proposalId,
-            chapterId: p.chapterId,
-            chapterOrder: p.chapterOrder,
-            beforeContent: p.targetQuote,
-            afterContent: p.replacementText,
-            beforeContentHash: `before-${p.proposalId}`,
-            afterContentHash: `after-${p.proposalId}`,
-          })),
-        },
+        undoReceipt,
       });
     }
     if (url.endsWith("/v1/second-draft/undo")) {
-      return ok(undoResponseFactory(body));
+      const result = undoResponseFactory(body);
+      const receiptId = body?.receipt?.receiptId;
+      if (receiptId && Array.isArray(result.restoredProposalIds)) {
+        sessionUndoableReceipts = sessionUndoableReceipts
+          .map((receipt) => {
+            if (receipt.receiptId !== receiptId) return receipt;
+            const remaining = receipt.entries.filter((entry) => !result.restoredProposalIds.includes(entry.proposalId));
+            return remaining.length > 0 ? { ...receipt, entries: remaining } : null;
+          })
+          .filter(Boolean);
+      }
+      return ok(result);
     }
-    if (url.includes("/safe-rewrite-preview")) {
+    if (url.includes("/safe-rewrite-preview") || url.includes("/safe-rewrite-generate")) {
       return ok({
-        ok: true,
         candidate: {
           candidateId: "rw-1",
           novelId: "novel-studio-1",
@@ -311,6 +335,20 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
           reason: "强化主角动作",
           dependsOnChapterOrders: [],
           status: "pending",
+        },
+        impactReport: {
+          novelId: "novel-studio-1",
+          sourceChapterId: "ch-1",
+          sourceChapterOrder: 1,
+          previousContentHash: "h1",
+          nextContentHash: "h2",
+          changeKind: "edit",
+          scannedDownstreamChapterCount: 0,
+          unchangedDownstreamChapterCount: 0,
+          layer1Invalidation: [],
+          layer2FactualConflicts: [],
+          layer3MotivationReview: [],
+          notes: [],
         },
       });
     }
@@ -735,9 +773,18 @@ test("Batch 0A: bilingual read-only branching notice and localized SecondDraftSe
   components.toast.info = (msg) => { toastInfos.push(String(msg)); return "info"; };
 
   let applyMode = "degraded";
+  let sessionUndoableReceiptsEn = [];
   components.apiClient.defaults.adapter = async (config) => {
     const url = String(config.url ?? "");
+    const method = String(config.method || "get").toLowerCase();
+    const body = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
     const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.endsWith("/v1/second-draft/session") && method === "get") {
+      return ok({ pendingSession: null, undoableReceipts: sessionUndoableReceiptsEn });
+    }
+    if (url.endsWith("/v1/second-draft/session") && method === "put") {
+      return ok(null);
+    }
     if (url.endsWith("/v1/second-draft/plan")) {
       return ok({
         planId: "plan-en",
@@ -771,6 +818,22 @@ test("Batch 0A: bilingual read-only branching notice and localized SecondDraftSe
     }
     if (url.endsWith("/v1/second-draft/apply")) {
       if (applyMode === "degraded") {
+        const undoReceipt = {
+          receiptId: "rcpt-en",
+          novelId: "novel-en",
+          snapshotId: "snap-en",
+          appliedAt: "2026-12-27T00:00:00Z",
+          entries: [{
+            proposalId: "p-en-1",
+            chapterId: "ch-1",
+            chapterOrder: 1,
+            beforeContent: "old",
+            afterContent: "new",
+            beforeContentHash: "h1",
+            afterContentHash: "h2",
+          }],
+        };
+        sessionUndoableReceiptsEn = [undoReceipt];
         return ok({
           appliedIds: ["p-en-1"],
           skippedIds: [],
@@ -781,21 +844,7 @@ test("Batch 0A: bilingual read-only branching notice and localized SecondDraftSe
             message: "中文降级警告",
             uiMessage: { key: "serviceErrors:secondDraftApplyImpactAnalysisDegraded" },
           }],
-          undoReceipt: {
-            receiptId: "rcpt-en",
-            novelId: "novel-en",
-            snapshotId: "snap-en",
-            appliedAt: "2026-12-27T00:00:00Z",
-            entries: [{
-              proposalId: "p-en-1",
-              chapterId: "ch-1",
-              chapterOrder: 1,
-              beforeContent: "old",
-              afterContent: "new",
-              beforeContentHash: "h1",
-              afterContentHash: "h2",
-            }],
-          },
+          undoReceipt,
         });
       }
       return ok({

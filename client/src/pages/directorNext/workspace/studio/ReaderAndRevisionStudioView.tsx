@@ -48,6 +48,11 @@ export function ReaderAndRevisionStudioView({
     authorQuestion: string;
     nonce: number;
   } | null>(() => initialStudioRequest?.branchingPrefill ?? null);
+  const [readerRangePrefill, setReaderRangePrefill] = useState<{
+    fromChapterOrder: number;
+    toChapterOrder: number;
+    nonce: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!initialStudioRequest) return;
@@ -393,6 +398,7 @@ export function ReaderAndRevisionStudioView({
               maxReadableChapterOrder={maxReadableChapterOrder}
               preview={preview}
               onHandoffToBookEdit={onHandoffToBookEdit}
+              rangePrefill={readerRangePrefill}
             />
           </div>
         ) : null}
@@ -404,6 +410,11 @@ export function ReaderAndRevisionStudioView({
               maxReadableChapterOrder={maxReadableChapterOrder}
               preview={preview}
               onApplied={onChapterContentUpdated}
+              onJumpToReader={(range) => {
+                const nonce = Date.now();
+                setReaderRangePrefill({ ...range, nonce });
+                selectTab("reader");
+              }}
             />
           </div>
         ) : null}

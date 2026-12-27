@@ -26,6 +26,11 @@ import {
 } from "../context";
 import { verifyExactQuoteInProse } from "../reader";
 import { resolveEffectiveAuthorPreferences } from "../personalization";
+import {
+  persistSecondDraftPendingSession,
+  readSecondDraftPendingSession,
+  recordSecondDraftApplyOnSession,
+} from "./SecondDraftSessionService";
 
 const CORE_SECOND_DRAFT_PASSES: SecondDraftPassType[] = ["continuity", "structure", "language"];
 const MAX_SECOND_DRAFT_PLAN_CHAPTERS = 20;
@@ -36,6 +41,11 @@ let impactAnalyzerForTests: ImpactAnalyzerFn | undefined;
 
 export function setSecondDraftImpactAnalyzerForTests(fn: ImpactAnalyzerFn | undefined): void {
   impactAnalyzerForTests = fn;
+}
+
+/** Shared by apply path and AI/manual rewrite preview so tests can inject one analyzer. */
+export function resolveSecondDraftImpactAnalyzer(): ImpactAnalyzerFn {
+  return impactAnalyzerForTests ?? analyzeThreeLayerChapterImpact;
 }
 
 interface PersistedSecondDraftUndoEntry extends SecondDraftUndoEntry {
@@ -172,7 +182,7 @@ export async function generateSecondDraftPlan(input: {
 
   const readableChapters = chapters.filter((c) => typeof c.content === "string" && c.content.trim().length > 0);
   if (readableChapters.length === 0 || requestedPasses.length === 0) {
-    return {
+    const emptyPlan: SecondDraftPlan = {
       planId: `sd-plan-${randomUUID().slice(0, 8)}`,
       novelId: input.novelId,
       summary: "当前范围内无可用正文或未选择编辑轮次，未生成修改建议。",
@@ -183,6 +193,17 @@ export async function generateSecondDraftPlan(input: {
       rejectedUnverifiedCount: 0,
       createdAt: new Date().toISOString(),
     };
+    await persistSecondDraftPendingSession({
+      novelId: input.novelId,
+      plan: emptyPlan,
+      excludedProposalIds: [],
+      fromChapterOrder: input.fromChapterOrder ?? null,
+      toChapterOrder: input.toChapterOrder ?? null,
+      selectedPasses: requestedPasses,
+      completedPasses: [],
+      nextPassHint: null,
+    });
+    return emptyPlan;
   }
 
   if (readableChapters.length > MAX_SECOND_DRAFT_PLAN_CHAPTERS) {
@@ -296,7 +317,7 @@ export async function generateSecondDraftPlan(input: {
     });
   }
 
-  return {
+  const plan: SecondDraftPlan = {
     planId: `sd-plan-${randomUUID().slice(0, 8)}`,
     novelId: input.novelId,
     summary: result.output.summary,
@@ -306,6 +327,20 @@ export async function generateSecondDraftPlan(input: {
     rejectedUnverifiedCount,
     createdAt: new Date().toISOString(),
   };
+  const priorSession = await readSecondDraftPendingSession(input.novelId);
+  await persistSecondDraftPendingSession({
+    novelId: input.novelId,
+    plan,
+    excludedProposalIds: [],
+    fromChapterOrder: input.fromChapterOrder
+      ?? (readableChapters[0]?.order ?? null),
+    toChapterOrder: input.toChapterOrder
+      ?? (readableChapters[readableChapters.length - 1]?.order ?? null),
+    selectedPasses: requestedPasses,
+    completedPasses: priorSession?.completedPasses ?? [],
+    nextPassHint: null,
+  });
+  return plan;
 }
 
 /**
@@ -708,7 +743,7 @@ export async function applySecondDraftProposals(input: {
   const impactedDownstreamChapterCounts: Record<number, number> = {};
   let impactAnalysisDegraded = false;
   const warnings: Array<{ message: string; uiMessage?: UiMessage }> = [];
-  const analyzer = impactAnalyzerForTests ?? analyzeThreeLayerChapterImpact;
+  const analyzer = resolveSecondDraftImpactAnalyzer();
 
   for (const [order, meta] of txResult.changedChapterOrders.entries()) {
     try {
@@ -735,6 +770,19 @@ export async function applySecondDraftProposals(input: {
       message: "修改已保存且撤回凭据已生成，但后续章节影响分析暂时不可用，请稍后手动复核后续影响。",
       uiMessage: { key: "serviceErrors:secondDraftApplyImpactAnalysisDegraded" },
     });
+  }
+
+  try {
+    await recordSecondDraftApplyOnSession({
+      novelId: input.novelId,
+      plan: null,
+      appliedIds: txResult.appliedIds,
+      skippedIds,
+    });
+  } catch (error) {
+    console.warn(
+      `[secondDraft.session] failed to update pending session after apply novelId=${input.novelId} error=${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 
   return {
