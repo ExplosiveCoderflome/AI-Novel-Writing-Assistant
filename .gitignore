@@ -82,6 +82,7 @@ services/presidio-worker/.venv/
 **/*.enc.zst
 *.lkg.exe
 services/ga-gateway/*.exe
+services/ga-gateway/*.exe~
 *.pid
 .ga-commit-msg.txt
 __pycache__/

@@ -33,6 +33,7 @@ type Config struct {
 	OwnerChatID     int64
 	APIBaseURL      string // Default: "https://api.telegram.org"
 	DaemonAddr      string // e.g., "127.0.0.1:18790"
+	ObserverAddr    string // e.g., "127.0.0.1:18792"
 	DataDir         string
 	PollTimeoutSecs int
 }
@@ -227,11 +228,18 @@ func (c *Client) routeOwnerCommand(env envelope.Envelope) (string, error) {
 		cmd = strings.ToLower(strings.Split(fields[0], "@")[0])
 	}
 
+	if reply, handled, err := c.handleV11Command(cmd, text, fields); handled {
+		return reply, err
+	}
+
 	switch cmd {
 	case "/start", "/help":
-		return "GeneralAgent Always-On v1.0 在线。\n" +
-			"直接发自然语言即可走 Lane B 隐私脱敏大脑对话。\n" +
-			"指令：/status 状态与显存 | /gpu 4090 显存 | /rsi 飞轮报告 | /steer <指令> 入队转向 | /halt 急停 | /resume 恢复", nil
+		return "GeneralAgent Always-On v1.1 在线。\n" +
+			"直接发自然语言走 Lane B 隐私脱敏大脑（含 L2 记忆与 xagent 知识库）。\n" +
+			"系统：/status | /gpu | /rsi | /steer <指令> | /halt | /resume\n" +
+			"记忆：/profile | /remember <k=v或经验> | /recall <词>\n" +
+			"自主：/autonomy [pause|resume|run <id>] | /approve <id> | /reject <id>\n" +
+			"备份与简报：/backup | /brief", nil
 	case "/status":
 		stRaw, err := c.daemonGet("/status", 3*time.Second)
 		if err != nil {

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
@@ -35,24 +35,31 @@ pub fn startup_shortcut_path() -> Result<PathBuf, String> {
         .join("GeneralAgent.lnk"))
 }
 
-/// Create a non-admin `.lnk` logon shortcut pointing to `target_exe`.
-pub fn install_autostart_shortcut(target_exe: &PathBuf) -> Result<PathBuf, String> {
+/// Create a non-admin `.lnk` logon shortcut pointing to `target_exe` with repo/data args.
+pub fn install_autostart_shortcut(
+    target_exe: &Path,
+    repo_root: &Path,
+    data_dir: &Path,
+) -> Result<PathBuf, String> {
     let lnk = startup_shortcut_path()?;
+    let args = format!(
+        "--repo-root \"{}\" --data-dir \"{}\"",
+        repo_root.display(),
+        data_dir.display()
+    );
     let script = format!(
         "$ws = New-Object -ComObject WScript.Shell; \
          $s = $ws.CreateShortcut('{}'); \
          $s.TargetPath = '{}'; \
+         $s.Arguments = '{}'; \
          $s.WorkingDirectory = '{}'; \
-         $s.Description = 'GeneralAgent Always-On Tray Watchdog'; \
+         $s.WindowStyle = 7; \
+         $s.Description = 'GeneralAgent Always-On v1.1 Tray Supervisor'; \
          $s.Save();",
         escape_ps_single(&lnk.display().to_string()),
         escape_ps_single(&target_exe.display().to_string()),
-        escape_ps_single(
-            &target_exe
-                .parent()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| ".".into())
-        ),
+        escape_ps_single(&args),
+        escape_ps_single(&repo_root.display().to_string()),
     );
     let out = Command::new("powershell")
         .args(["-NoProfile", "-Command", &script])

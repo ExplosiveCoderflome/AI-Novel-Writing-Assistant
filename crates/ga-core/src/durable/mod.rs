@@ -6,6 +6,9 @@
 //!
 //! No physical `DELETE` methods exist by constitutional design (Constitution 1).
 
+pub mod gates;
+pub use gates::{AutonomyTarget, DecisionGate};
+
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -167,6 +170,7 @@ impl DurableStore {
             );
             ",
         )?;
+        self.init_v11_gates_schema()?;
         Ok(())
     }
 

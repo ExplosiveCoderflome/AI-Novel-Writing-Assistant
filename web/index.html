@@ -3,54 +3,34 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>GeneralAgent v1.1 — Local Control Room</title>
+<title>GeneralAgent v1.1 — Always-On Control Room</title>
 <style>
   :root {
-    --bg: #0d1117;
-    --panel: #161b22;
-    --border: #30363d;
-    --text: #e6edf3;
-    --muted: #8b949e;
-    --ok: #3fb950;
-    --warn: #d29922;
-    --danger: #f85149;
-    --accent: #58a6ff;
+    --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #e6edf3;
+    --muted: #8b949e; --ok: #3fb950; --warn: #d29922; --danger: #f85149; --accent: #58a6ff;
   }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif;
-    background: var(--bg); color: var(--text); padding: 20px;
-  }
-  header {
-    display: flex; justify-content: space-between; align-items: center;
-    border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 18px;
-  }
-  h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); padding: 20px; }
+  header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px; }
+  h1 { margin: 0; font-size: 18px; }
+  h2 { margin: 0 0 8px 0; font-size: 12px; text-transform: uppercase; color: var(--muted); }
   .badge { padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
   .badge.ok { background: rgba(63,185,80,.18); color: var(--ok); }
   .badge.halt { background: rgba(248,81,73,.2); color: var(--danger); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .card {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px;
-  }
-  .label { font-size: 11px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
-  .value { font-size: 20px; font-weight: 600; }
-  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
-  button {
-    border: 1px solid var(--border); background: var(--panel); color: var(--text);
-    padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: 600;
-  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+  .value { font-size: 19px; font-weight: 600; }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  button { border: 1px solid var(--border); background: var(--panel); color: var(--text); padding: 7px 12px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 12px; }
   button.danger { background: rgba(248,81,73,.18); border-color: var(--danger); color: var(--danger); }
   button.primary { background: rgba(88,166,255,.18); border-color: var(--accent); color: var(--accent); }
-  input[type=text] {
-    flex: 1; min-width: 240px; padding: 8px 10px; border-radius: 6px;
-    border: 1px solid var(--border); background: var(--bg); color: var(--text);
-  }
-  pre {
-    margin: 0; font-size: 12px; overflow-x: auto; max-height: 260px; overflow-y: auto;
-    background: #010409; padding: 10px; border-radius: 6px; border: 1px solid var(--border);
-  }
-  .q-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  button.ok { background: rgba(63,185,80,.18); border-color: var(--ok); color: var(--ok); }
+  input[type=text] { flex: 1; min-width: 200px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+  .row:last-child { border-bottom: none; }
+  pre { margin: 0; font-size: 11px; overflow-x: auto; max-height: 220px; overflow-y: auto; background: #010409; padding: 10px; border-radius: 6px; border: 1px solid var(--border); }
 </style>
 </head>
 <body>
@@ -60,89 +40,117 @@
   </header>
 
   <section class="grid">
-    <div class="card"><div class="label">Daemon Status</div><div id="uptime" class="value">--</div></div>
-    <div class="card"><div class="label">RTX 4090 VRAM</div><div id="vram" class="value">--</div></div>
-    <div class="card"><div class="label">GPU Utilization</div><div id="gpuUtil" class="value">--</div></div>
-    <div class="card"><div class="label">Queued Steers</div><div id="steers" class="value">0</div></div>
+    <div class="card"><h2>Daemon Uptime</h2><div id="uptime" class="value">--</div><div id="steers" class="sub">Steers: 0</div></div>
+    <div class="card"><h2>RTX 4090 VRAM</h2><div id="vram" class="value">--</div><div id="gpuUtil" class="sub">Util: --</div></div>
+    <div class="card"><h2>L2 Memory &amp; xagent KB</h2><div id="kbDocs" class="value">--</div><div id="profileCounts" class="sub">Prefs/Lessons: --</div></div>
+    <div class="card"><h2>Autonomy &amp; Backup</h2><div id="autoState" class="value">--</div><div id="backupState" class="sub">Backup: --</div></div>
   </section>
 
   <section class="controls">
     <button class="danger" onclick="haltNow()">Emergency Halt (&lt;10ms)</button>
     <button class="primary" onclick="resumeNow()">Resume</button>
-    <button onclick="setGpuMode('Stop')">Yield 4090 (Stop)</button>
+    <button onclick="setGpuMode('Stop')">Yield 4090</button>
+    <button onclick="runBackup()">Run Backup Now</button>
+    <button onclick="triggerTarget('ca-ts-machine-b')">Ping Machine B</button>
     <input id="steerInput" type="text" placeholder="Owner steer instruction..." />
     <button class="primary" onclick="sendSteer()">Send Steer</button>
     <button onclick="refreshAll()">Refresh</button>
   </section>
 
-  <section class="card" style="margin-bottom:14px;">
-    <div class="label">Quarantine Review (False Positives become RSI Lessons)</div>
-    <div id="quarantineList" style="font-size:13px; color:var(--muted);">No quarantined events.</div>
+  <section class="two-col">
+    <div class="card">
+      <h2>Pending T Decision Gates</h2>
+      <div id="gateList" class="sub">No pending T decisions.</div>
+    </div>
+    <div class="card">
+      <h2>L2 Recall Search (Lessons + xagent KB)</h2>
+      <div class="controls" style="margin-bottom:8px;">
+        <input id="recallInput" type="text" placeholder="Search lessons or xagent notes..." />
+        <button class="primary" onclick="runRecall()">Recall</button>
+      </div>
+      <div id="recallResults" class="sub">Enter a keyword to search local memory.</div>
+    </div>
   </section>
 
-  <section class="card">
-    <div class="label">Flight Recorder (SHA-256 Hash-Chained)</div>
+  <section class="card" style="margin-bottom:14px;">
+    <h2>Flight Recorder (SHA-256 Hash-Chained)</h2>
     <pre id="traceBox">Loading...</pre>
   </section>
 
 <script>
-async function jget(url) {
-  const r = await fetch(url);
-  return r.json();
-}
+async function jget(url) { return (await fetch(url)).json(); }
 async function jpost(url, body) {
-  const r = await fetch(url, {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})
-  });
-  return r.json();
+  return (await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body || {}) })).json();
+}
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 async function refreshAll() {
   try {
     const st = await jget('/status');
-    const badge = document.getElementById('stateBadge');
-    badge.textContent = st.halted ? 'HALTED' : 'RUNNING';
-    badge.className = 'badge ' + (st.halted ? 'halt' : 'ok');
-    document.getElementById('uptime').textContent = (st.uptime_secs || 0).toFixed(1) + 's';
-    document.getElementById('steers').textContent = st.queued_steers || 0;
+    const b = document.getElementById('stateBadge');
+    b.textContent = st.halted ? 'HALTED' : 'RUNNING';
+    b.className = 'badge ' + (st.halted ? 'halt' : 'ok');
+    document.getElementById('uptime').textContent = (st.uptime_secs || 0).toFixed(0) + 's';
+    document.getElementById('steers').textContent = 'Queued steers: ' + (st.queued_steers || 0);
   } catch (e) {}
   try {
     const gpu = await jget('/gpu');
     if (gpu.used_mib !== undefined) {
       document.getElementById('vram').textContent = gpu.used_mib + ' / ' + gpu.total_mib + ' MiB';
-      document.getElementById('gpuUtil').textContent = gpu.utilization_pct + '%';
+      document.getElementById('gpuUtil').textContent = 'Util: ' + gpu.utilization_pct + '%';
     }
   } catch (e) {}
   try {
-    const tr = await jget('/trace?limit=25');
-    document.getElementById('traceBox').textContent = JSON.stringify(tr.entries || [], null, 2);
+    const prof = await jget('/memory/profile');
+    document.getElementById('kbDocs').textContent = (prof.kb_docs || 0) + ' docs';
+    document.getElementById('profileCounts').textContent = 'Prefs: ' + (prof.prefs || []).length + ' | Lessons: ' + (prof.lessons || []).length;
   } catch (e) {}
   try {
-    const q = await jget('/quarantine');
-    const box = document.getElementById('quarantineList');
-    const items = q.items || [];
-    if (!items.length) {
-      box.textContent = 'No quarantined events.';
+    const au = await jget('/autonomy');
+    document.getElementById('autoState').textContent = au.paused ? 'PAUSED' : ('Cycles: ' + (au.cycles_completed || 0));
+    const gates = au.pending_gates || [];
+    const box = document.getElementById('gateList');
+    if (!gates.length) {
+      box.textContent = 'No pending T decisions.';
     } else {
-      box.innerHTML = items.map(it =>
-        `<div class="q-item"><span>${it.id}: ${it.reason}</span>` +
-        `<button onclick="markFp('${it.id}')">Mark False Positive</button></div>`
+      box.innerHTML = gates.map(g =>
+        `<div class="row"><span><b>${esc(g.id)}</b> · ${esc(g.title)}</span><span>` +
+        `<button class="ok" onclick="decideGate('${esc(g.id)}','approved')">Approve</button> ` +
+        `<button class="danger" onclick="decideGate('${esc(g.id)}','rejected')">Reject</button></span></div>`
       ).join('');
     }
+  } catch (e) {}
+  try {
+    const bk = await jget('/backup/status');
+    const latest = (bk.recent_manifests || [])[0];
+    document.getElementById('backupState').textContent = latest ? ('Last: ' + (latest.file_count || 0) + ' files · encrypted') : (bk.dest_exists ? 'Drive ready (no backup yet)' : 'Drive missing');
+  } catch (e) {}
+  try {
+    const tr = await jget('/trace?limit=20');
+    document.getElementById('traceBox').textContent = JSON.stringify(tr.entries || [], null, 2);
   } catch (e) {}
 }
 async function haltNow() { await jpost('/halt'); refreshAll(); }
 async function resumeNow() { await jpost('/resume'); refreshAll(); }
 async function setGpuMode(mode) { await jpost('/telemetry/mode', { mode }); refreshAll(); }
+async function runBackup() { await jpost('/backup/run'); refreshAll(); }
+async function triggerTarget(id) { await jpost('/autonomy/trigger', { target_id: id }); refreshAll(); }
+async function decideGate(id, decision) { await jpost('/autonomy/decide', { gate_id: id, decision, note: 'web control room' }); refreshAll(); }
 async function sendSteer() {
   const el = document.getElementById('steerInput');
   if (!el.value.trim()) return;
   await jpost('/steer', { message: el.value.trim() });
-  el.value = '';
-  refreshAll();
+  el.value = ''; refreshAll();
 }
-async function markFp(id) {
-  await jpost('/quarantine/mark-fp', { id, note: 'owner marked false positive in Control Room' });
-  refreshAll();
+async function runRecall() {
+  const q = document.getElementById('recallInput').value.trim();
+  if (!q) return;
+  const r = await jget('/memory/recall?limit=5&q=' + encodeURIComponent(q));
+  const out = [];
+  for (const l of (r.lessons || [])) out.push(`<div class="row"><span>[Lesson/${esc(l.domain)}] ${esc(l.title)}</span></div>`);
+  for (const h of (r.kb_hits || [])) out.push(`<div class="row"><span>[KB/${esc(h.category)}] ${esc(h.title)}</span></div>`);
+  document.getElementById('recallResults').innerHTML = out.length ? out.join('') : 'No matches found.';
 }
 refreshAll();
 setInterval(refreshAll, 5000);
