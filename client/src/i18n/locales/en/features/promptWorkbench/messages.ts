@@ -580,6 +580,8 @@ export default {
   "flowExtractCheckupChapterSignals": "Extract full-book checkup chapter signals",
   "flowSummarizeFullBookCheckup": "Summarize full-book checkup priorities",
   "flowPreviewReviewCandidateRewrite": "Preview a review candidate rewrite",
+  "flowExpandDistantProseLookupClues": "Expand distant prose lookup clues",
+  "flowReviewChangeImpactCausality": "Review change-impact causality and motivation",
   "flowRunComparativeBookStudy": "Run a same-range comparative book study",
   "flowRunPostRevisionRecheck": "Run a post-revision before/after recheck",
   "flowPlanAdaptiveDirectorWindow": "Plan adaptive director window strategy",

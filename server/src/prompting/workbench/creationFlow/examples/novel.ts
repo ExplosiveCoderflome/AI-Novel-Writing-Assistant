@@ -602,4 +602,21 @@ export const novelExamples: Record<string, unknown> = {
       afterContent: "〈修改后正文〉",
     }],
   },
+  "novel.context.prose_query_expand@v1": {
+    queries: ["〈检索线索〉"],
+    chapterCountInScope: 12,
+  },
+  "novel.context.change_impact_causal@v1": {
+    sourceChapterOrder: 5,
+    changeKind: "edit",
+    previousExcerpt: "〈修改前正文片段〉",
+    nextExcerpt: "〈修改后正文片段〉",
+    changedFactTerms: ["〈变更线索词〉"],
+    affectedCharacterNames: ["〈角色名〉"],
+    candidateChapters: [{
+      chapterOrder: 12,
+      chapterTitle: "〈候选章名〉",
+      excerpt: "〈候选章节片段〉",
+    }],
+  },
 };

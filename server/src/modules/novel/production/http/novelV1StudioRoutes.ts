@@ -10,7 +10,10 @@ import {
   SECOND_DRAFT_PASS_TYPES,
   SECOND_DRAFT_PROPOSAL_STATUSES,
 } from "@ai-novel/shared/types/novel/secondDraftEdit";
-import { readConfirmedBookUnderstanding } from "../../../../services/novel/understanding";
+import {
+  previewBookGoalChangeImpact,
+  readConfirmedBookUnderstanding,
+} from "../../../../services/novel/understanding";
 import { analyzeHistoricalChapterManualEditImpact } from "../../../../services/novel/context";
 import { runIndependentReaderColdRead } from "../../../../services/novel/reader";
 import {
@@ -212,6 +215,13 @@ const branchingPreviewMergeBodySchema = z.object({
   targetChapterId: z.string().trim().min(1).optional(),
 });
 
+const goalChangePreviewBodySchema = z.object({
+  nextEndingDirection: z.string().trim().max(1000).nullable().optional(),
+  nextCoreConflict: z.string().trim().max(1000).nullable().optional(),
+  nextForbiddenDirections: z.array(z.string().trim().min(1).max(300)).max(40).optional(),
+  nextStyleTone: z.string().trim().max(500).nullable().optional(),
+});
+
 function paramStr(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 }
@@ -226,15 +236,40 @@ export function registerNovelV1StudioRoutes(deps: {
 }): void {
   const { router, idParamsSchema } = deps;
 
-  // D2: Confirmed book understanding summary
+  // D2: Confirmed book understanding summary (optionally scoped to asOfChapter)
   router.get("/:id/v1/understanding", validate({ params: idParamsSchema }), async (req, res, next) => {
     try {
-      const data = await readConfirmedBookUnderstanding(paramStr(req.params.id));
+      const asOfChapter = typeof req.query.asOfChapter === "string"
+        && Number.isInteger(Number(req.query.asOfChapter))
+        && Number(req.query.asOfChapter) >= 1
+        ? Number(req.query.asOfChapter)
+        : undefined;
+      const data = await readConfirmedBookUnderstanding(
+        paramStr(req.params.id),
+        asOfChapter !== undefined ? { asOfChapter } : undefined,
+      );
       res.json({ success: true, data });
     } catch (error) {
       next(error);
     }
   });
+
+  // D2: Read-only preview of how changing book goal affects already-written chapters & payoffs
+  router.post(
+    "/:id/v1/understanding/goal-change-preview",
+    validate({ params: idParamsSchema, body: goalChangePreviewBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await previewBookGoalChangeImpact({
+          novelId: paramStr(req.params.id),
+          ...req.body,
+        });
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
 
   // D1: Independent AI reader cold read & reading curve
   router.post(

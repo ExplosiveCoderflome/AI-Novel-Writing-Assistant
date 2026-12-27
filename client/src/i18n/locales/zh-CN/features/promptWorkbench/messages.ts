@@ -580,6 +580,8 @@ export default {
   "flowExtractCheckupChapterSignals": "全书体检逐章信号提取",
   "flowSummarizeFullBookCheckup": "全书体检汇总与优先项",
   "flowPreviewReviewCandidateRewrite": "生成体检问题候选改写预览",
+  "flowExpandDistantProseLookupClues": "扩展远期原文检索线索",
+  "flowReviewChangeImpactCausality": "复核改稿影响因果与动机",
   "flowRunComparativeBookStudy": "同范围拆书对比学习",
   "flowRunPostRevisionRecheck": "修后复查前后对照",
   "flowPlanAdaptiveDirectorWindow": "制定自适应导演窗口策略",

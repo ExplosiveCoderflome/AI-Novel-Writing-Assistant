@@ -501,6 +501,31 @@ function buildPreviewPromptInput(
     };
   }
 
+  if (prompt.id === "novel.context.prose_query_expand") {
+    return {
+      queries: ["青铜钥匙", "旧信"],
+      chapterCountInScope: previewChapter?.order ?? 12,
+    };
+  }
+
+  if (prompt.id === "novel.context.change_impact_causal") {
+    return {
+      sourceChapterOrder: previewChapter?.order ?? 5,
+      changeKind: "edit",
+      previousExcerpt: "原稿：阿木把钥匙交给周晚。",
+      nextExcerpt: previewChapter?.content?.trim() || "新稿：阿木把钥匙扔进江里。",
+      changedFactTerms: ["钥匙"],
+      affectedCharacterNames: ["周晚"],
+      candidateChapters: [
+        {
+          chapterOrder: (previewChapter?.order ?? 5) + 7,
+          chapterTitle: "后文候选",
+          excerpt: "林舟对周晚产生动摇，想起旧钥匙。",
+        },
+      ],
+    };
+  }
+
   if (prompt.id === "novel.learning.post_revision_recheck") {
     return {
       bookTitle: previewNovel?.title || "旧城暗号",

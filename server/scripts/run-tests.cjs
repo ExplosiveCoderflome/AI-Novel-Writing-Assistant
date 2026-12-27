@@ -74,6 +74,7 @@ const integrationTests = new Set([
   "novelContextReaderSqlite.test.js",
   "storyReadScopeSqlite.test.js",
   "bookUnderstandingD2Sqlite.test.js",
+  "historicalStateAndLedgerBatch1Sqlite.test.js",
   "independentReaderD1Sqlite.test.js",
   "authorPersonalizationD3Sqlite.test.js",
   "secondDraftD7Sqlite.test.js",

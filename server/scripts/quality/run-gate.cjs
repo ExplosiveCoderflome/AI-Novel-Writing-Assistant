@@ -162,6 +162,7 @@ const tests = [
   "tests/decisionReplayAndRecovery.test.js",
   "tests/storyReadScopeSqlite.test.js",
   "tests/bookUnderstandingD2Sqlite.test.js",
+  "tests/historicalStateAndLedgerBatch1Sqlite.test.js",
   "tests/independentReaderD1Sqlite.test.js",
   "tests/longFormExportR3Sqlite.test.js",
   "tests/chapterLayeredContext.test.js",

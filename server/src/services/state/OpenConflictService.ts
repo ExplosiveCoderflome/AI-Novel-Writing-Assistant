@@ -120,6 +120,7 @@ export class OpenConflictService {
         },
         data: {
           status: "resolved",
+          lastSeenChapterOrder: input.chapterOrder,
         },
       });
 
@@ -212,6 +213,7 @@ export class OpenConflictService {
           },
           data: {
             status: "resolved",
+            lastSeenChapterOrder: input.chapterOrder,
           },
         });
       }
@@ -229,6 +231,7 @@ export class OpenConflictService {
           },
           data: {
             status: "resolved",
+            lastSeenChapterOrder: input.chapterOrder,
           },
         });
 

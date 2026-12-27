@@ -22,3 +22,17 @@ export {
   analyzeHistoricalChapterManualEditImpact,
   type HistoricalChapterManualEditImpactResult,
 } from "./chapterManualEditImpact";
+export {
+  DERIVED_INVALIDATION_PREFIX,
+  persistDerivedArtifactInvalidation,
+  readPersistedDerivedInvalidations,
+  clearDerivedArtifactInvalidation,
+  clearDerivedArtifactInvalidationForSourceChapters,
+  clearRagChunkInvalidationForOwner,
+} from "./derivedArtifactInvalidation";
+export {
+  buildHistoricalAliasHistories,
+  groupAdjustmentsByCharacter,
+  resolveHistoricalCharacterName,
+  resolveHistoricalCharacterPatch,
+} from "./characterHistoricalHelpers";

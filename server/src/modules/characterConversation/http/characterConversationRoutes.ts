@@ -54,12 +54,14 @@ router.post("/sessions", validate({ body: subjectSchema }), async (req, res, nex
 const turnBodySchema = subjectSchema.extend({
   message: z.string().trim().min(1).max(800),
   deferInfluenceEvaluation: z.boolean().optional(),
+  asOfChapter: z.coerce.number().int().positive().optional(),
 });
 router.post("/sessions/:sessionId/turns", validate({ params: z.object({ sessionId: z.string().trim().min(1) }), body: turnBodySchema }), async (req, res, next) => {
   try {
-    const { message, deferInfluenceEvaluation, ...subject } = req.body as z.infer<typeof turnBodySchema>;
+    const { message, deferInfluenceEvaluation, asOfChapter, ...subject } = req.body as z.infer<typeof turnBodySchema>;
     const data = await characterConversationService.sendTurn(subject, String(req.params.sessionId), message, {
       deferInfluenceEvaluation,
+      ...(asOfChapter !== undefined ? { asOfChapter } : {}),
     });
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);
   } catch (error) { next(error); }
@@ -109,10 +111,13 @@ router.post("/sessions/:sessionId/influence/activate", validate({ params: z.obje
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);
   } catch (error) { next(error); }
 });
-router.post("/sessions/:sessionId/influence/retry", validate({ params: z.object({ sessionId: z.string().trim().min(1) }), body: subjectSchema.extend({ turnId: z.string().trim().min(1).optional() }) }), async (req, res, next) => {
+router.post("/sessions/:sessionId/influence/retry", validate({ params: z.object({ sessionId: z.string().trim().min(1) }), body: subjectSchema.extend({ turnId: z.string().trim().min(1).optional(), asOfChapter: z.coerce.number().int().positive().optional() }) }), async (req, res, next) => {
   try {
-    const { turnId, ...subject } = req.body as z.infer<typeof subjectSchema> & { turnId?: string };
-    const data = await characterConversationService.retryInfluenceEvaluation(subject, String(req.params.sessionId), { turnId });
+    const { turnId, asOfChapter, ...subject } = req.body as z.infer<typeof subjectSchema> & { turnId?: string; asOfChapter?: number };
+    const data = await characterConversationService.retryInfluenceEvaluation(subject, String(req.params.sessionId), {
+      turnId,
+      ...(asOfChapter !== undefined ? { asOfChapter } : {}),
+    });
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);
   } catch (error) { next(error); }
 });

@@ -12,7 +12,7 @@ import {
   independentReaderChapterPrompt,
   readingCurveDiagnosisPrompt,
 } from "../../../prompting/prompts/novel/reader/independentReader.prompts";
-import { readScopedStoryState } from "../context";
+import { clearDerivedArtifactInvalidation, readScopedStoryState } from "../context";
 import { verifyReaderEvidenceQuotes } from "./quoteVerification";
 
 export const INDEPENDENT_READER_DISCLAIMER =
@@ -201,6 +201,14 @@ export async function runIndependentReaderColdRead(
 
     chapterMemories.push(memory);
     priorMemory = memory;
+  }
+
+  if (chapterMemories.length > 0) {
+    await clearDerivedArtifactInvalidation({
+      novelId: input.novelId,
+      chapterIds: chapterMemories.map((memory) => memory.chapterId),
+      artifactKinds: ["reader_memory"],
+    });
   }
 
   const readingCurve: ReadingCurvePoint[] = chapterMemories.map((m) => ({
