@@ -31,7 +31,7 @@ function buildPlannerPlanAsset(input: {
           : undefined,
       preferredGroups:
         input.planLevel === "chapter"
-          ? ["book_plan", "arc_plans", "volume_summary", "story_mode"]
+          ? ["book_plan", "arc_plans", "volume_summary", "story_mode", "author_preferences"]
           : ["story_mode", "book_bible"],
       dropOrder: [
         "recent_decisions",

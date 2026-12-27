@@ -27,11 +27,18 @@ export async function readLocalReviews(db: PrismaClient, projectId: string, targ
   });
 }
 
+import type {
+  PromptDocumentAttachment,
+  PromptImageAttachment,
+} from "../../../../prompting/core/multimodal";
+
 interface ReviewInput {
   requestText: string;
   baseVersion: number;
   history: { author: string; assistant: string | null }[];
   priorProposal: unknown;
+  documentAttachments?: PromptDocumentAttachment[];
+  imageAttachments?: PromptImageAttachment[];
 }
 
 async function reviewFields(db: PrismaClient, projectId: string, target: ReviewTarget, turnId: string, document: OutlineDocument, input: ReviewInput) {

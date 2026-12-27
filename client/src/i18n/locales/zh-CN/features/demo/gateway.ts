@@ -46,6 +46,7 @@ export default {
   "DEMO_TURNSTILE_REQUIRED": "请先完成人机验证后再启用免费体验模型。",
   "DEMO_TURNSTILE_FAILED": "人机验证未通过，请重试或直接填写自己的 API Key。",
   "DEMO_TURNSTILE_UNAVAILABLE": "验证服务暂时不可用，请稍后重试或填写自己的 API Key。",
+  "DEMO_SENTRY_NOT_CONFIGURED": "当前 Demo 网关未配置 SENTRY_DSN。",
   "NOT_FOUND": "页面或文件不存在。",
   "METHOD_NOT_ALLOWED": "此页面仅支持读取。",
   "INVALID_PATH": "请求路径无效。"

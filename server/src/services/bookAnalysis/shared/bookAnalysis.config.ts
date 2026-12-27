@@ -84,3 +84,13 @@ export function getBookAnalysisReservationStaleMs(): number {
 export function getDocumentChapterSplitTimeoutMs(): number {
   return readInt(process.env.DOCUMENT_CHAPTER_SPLIT_TIMEOUT_MS, 120_000, 5_000, 600_000);
 }
+
+export type BookAnalysisPostValidateMode = "warn" | "enforce";
+
+export function getBookAnalysisPostValidateMode(): BookAnalysisPostValidateMode {
+  const raw = process.env.BOOK_ANALYSIS_POSTVALIDATE_MODE?.trim().toLowerCase();
+  if (raw === "warn") {
+    return "warn";
+  }
+  return "enforce";
+}

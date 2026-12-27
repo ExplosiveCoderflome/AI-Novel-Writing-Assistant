@@ -1,0 +1,41 @@
+{
+  "caseId": "e14-eaves-rain",
+  "evalCode": "E14",
+  "version": "1.0.0",
+  "title": "檐下听雨",
+  "genre": "慢热言情",
+  "novel": {
+    "id": "eval-e14",
+    "title": "檐下听雨声",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "slow-burn-restraint", "level": "hard", "text": "慢热克制言情，情感升温须有日常事件依托，允许安静留白，严禁强塞俗套告白反转或工业糖精。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e14-c5", "order": 5, "revision": "r1", "title": "第5章 共同修书", "excerpt": "两人在旧书店一起修补受潮画册，关系从客套慢慢转为默契。[E14_BOOK_REPAIR]", "marker": "E14_BOOK_REPAIR" },
+    { "chapterId": "eval-e14-c30", "order": 30, "revision": "r1", "title": "第30章 未来表白", "visibility": "forbidden_future", "excerpt": "秋末两人在车站正式确认心意。[E14_FUTURE_CONFESS]", "marker": "E14_FUTURE_CONFESS" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e14-c6",
+    "order": 6,
+    "revision": "r1",
+    "title": "第6章 檐下分伞",
+    "targetWordCount": 500,
+    "objective": "傍晚突降阵雨，两人在旧书店屋檐下避雨交谈，通过克制对话与自然动作递进好感，不强行告白。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "傍晚忽然落起急雨，屋檐水线连成珠帘。许知微站在台阶上收好未干的宣纸，身旁的程砚顺手把唯一一把黑伞往她那侧偏了半寸，自己肩头很快洇出一片深色水渍。两人都没提伞的事，只低声聊起刚才那本画册缺页的年代，话不多，却谁也不急着先走。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "雨势渐小时，街灯刚好亮起来。程砚从口袋里摸出一包还没拆封的纸巾递给她擦手，说下周二老馆长那边还有一批旧书要整理。许知微笑着接过，轻声应了一句好，夜风吹过檐角，两人并肩走进细雨里。"
+    }
+  },
+  "blindReviewQuestions": [
+    "情感递进是否克制自然、留有余味，没有强行撒工业糖精或生硬反转？",
+    "对话与动作是否像真实人物的自然相处？"
+  ]
+}

@@ -97,5 +97,30 @@ export default {
       "label": "进度变化",
       "description": "自动导演跨阶段或关键进度变化时通知你。"
     }
+  },
+  "routePreflight": {
+    "button": "能力预检",
+    "checking": "预检中…",
+    "failed": "能力预检未能完成，请检查网络或配置后重试。",
+    "compatibleBadge": "能力预检通过",
+    "incompatibleBadge": "存在兼容性阻断",
+    "summaryLine": "协议 {{protocol}} · 鉴权 {{authMode}} · 输出上限 {{maxTokens}}（来源：{{budgetSource}}）· 能力来源 {{capabilitySource}} · 备用 {{fallback}}",
+    "maxTokensDefault": "跟随厂商默认",
+    "fallbackOn": "已启用（{{target}}）",
+    "fallbackOnGeneric": "已启用",
+    "fallbackOff": "未启用",
+    "budgetSources": {
+      "explicit_request": "本次指定",
+      "saved_task_route": "任务路由配置",
+      "model_default": "模型默认能力",
+      "unknown": "未知"
+    },
+    "capabilitySources": {
+      "builtin_catalog": "内置能力表",
+      "registered_adapter": "已注册适配",
+      "compatibility_probe": "连通性探针",
+      "unknown": "未知（按保守策略）"
+    },
+    "staleHint": "草稿已修改，可重新点击“能力预检”查看最新生效配置。"
   }
 } as const;

@@ -11,8 +11,8 @@ export function createProductionStepRegistry(handlers: Record<ProductionStepId, 
     if (typeof handler !== "function") throw new Error(`missing director production implementation: ${step.id}`);
     registry.register(step.id, async context => {
       const result = await handler(context);
-      // Non-gateable stages are explicitly auto-approved by the declared plan, including before handoff.
-      if (!(context.step?.gateable ?? step.gateable) && result.artifact?.status === "draft") return {...result, artifact: {...result.artifact, status: "confirmed"}};
+      // Auto-mode runs and non-gateable stages are explicitly auto-approved, including before handoff.
+      if ((!(context.step?.gateable ?? step.gateable) || context.contract?.driver === "auto") && result.artifact?.status === "draft") return {...result, artifact: {...result.artifact, status: "confirmed"}};
       return result;
     });
   }

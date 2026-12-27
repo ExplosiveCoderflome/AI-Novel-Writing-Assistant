@@ -114,17 +114,31 @@ function harness(generate, deps = {}) {
   const scheduled = [];
   const delayed = [];
   const activeTimers = new Set();
+  const timerEvents = [];
   const trackedSetTimeout = (cb, ms, ...args) => {
+    const event = { ms, unrefCalled: false, cleared: false, fired: false, handle: null };
     let id;
     id = setTimeout(() => {
       activeTimers.delete(id);
+      event.fired = true;
       cb(...args);
     }, ms);
+    const origUnref = typeof id.unref === "function" ? id.unref.bind(id) : null;
+    if (origUnref) {
+      id.unref = () => {
+        event.unrefCalled = true;
+        return origUnref();
+      };
+    }
+    event.handle = id;
+    timerEvents.push(event);
     activeTimers.add(id);
     return id;
   };
   const trackedClearTimeout = (id) => {
     activeTimers.delete(id);
+    const event = timerEvents.find((item) => item.handle === id);
+    if (event) event.cleared = true;
     return clearTimeout(id);
   };
   const trackedSetInterval = (cb, ms, ...args) => {
@@ -216,7 +230,7 @@ function harness(generate, deps = {}) {
     production.schedule = (id) => scheduled.push(id);
     production.scheduleDelayed = (id, delayMs) => delayed.push({ id, delayMs });
   }
-  return { production, calls, scheduled, delayed, activeTimers };
+  return { production, calls, scheduled, delayed, activeTimers, timerEvents };
 }
 
 test("#533 unexpired generating segment waits for lease without skipping to segment 3 or failing task, then finishes after lease expires", async () => {
@@ -496,6 +510,23 @@ test("#533 a superseded full audit cannot change a newer checkpoint or saved aud
   assert.equal(result.checkpointType, "workflow_completed");
   const saved = await prisma.shortStoryPlan.findUniqueOrThrow({ where: { id: f.saved.id } });
   assert.equal(JSON.parse(saved.auditResultJson).summary, "当前审校");
+});
+
+test("#533 regression (NB-28): segment heartbeat stays ref'd during generation and is cleared afterwards", async () => {
+  const f = await fixture({ status: "pending" });
+  const h = harness(async (input) => {
+    if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "通过", issues: [] };
+    return { content: `第${input.promptInput.segment.order}段正文`, continuitySummary: `第${input.promptInput.segment.order}段摘要。` };
+  }, { segmentLeaseMs: 2_000, segmentHeartbeatMs: 500 });
+
+  await h.production.run(f.task.id);
+  const heartbeatTimers = h.timerEvents.filter((evt) => evt.ms === 500);
+  assert.ok(heartbeatTimers.length >= 1, "segment generation must register a heartbeat timer");
+  for (const evt of heartbeatTimers) {
+    assert.equal(evt.unrefCalled, false, "heartbeat timer must NOT call .unref() during generation");
+    assert.equal(evt.cleared || evt.fired, true, "heartbeat timer must be cleared after generation finishes");
+  }
+  assert.equal(h.activeTimers.size, 0, "no heartbeat timer may remain after generation finishes");
 });
 
 test("#533 heartbeat stops permanently after lease loss (updateMany count === 0)", async () => {

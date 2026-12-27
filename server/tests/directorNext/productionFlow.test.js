@@ -458,4 +458,10 @@ test("translates internal machine pause reason codes into author-facing zh-CN an
     pausedStoryReason("请先处理 execution_retry_budget_exhausted 之后再继续"),
     "请先处理 execution_retry_budget_exhausted 之后再继续",
   );
+  const restartedZh = pausedStoryReason("server_restarted");
+  assert.match(restartedZh, /服务重启/);
+  assert.match(restartedZh, /额度/);
+  const restartedEn = pausedStoryReason("server_restarted", { locale: "en" });
+  assert.match(restartedEn, /server restarted/i);
+  assert.doesNotMatch(restartedEn, /\p{Script=Han}/u);
 });

@@ -9,15 +9,24 @@ import { isProtectedHumanChapter } from "../../../../services/novel/chapterEdito
 import type { KernelBatchRuntime } from "../batch/step";
 import { createKernelOwnership, productionBatchOwnerKey } from "../execution/ownership";
 import { createKernelChapterBudget } from "../execution/chapterBudget";
+import { runKernelRequestScope } from "../execution/requestScope";
 import { bindKernelModelPolicy } from "../modelPolicy/binding";
 import { captureKernelModelPolicy, createKernelFrozenModelPolicy, type KernelModelPolicySources } from "../modelPolicy/source";
 import { createKernelPromptPreparer } from "../prompts/preflight";
 import { createNativeKernelStages } from "./stages";
 import {resolveLLMClientOptions} from "../../../../llm/factory";
-import {withoutLlmTaskOutputBudgets, resolveScopedTaskOutputTokens} from "../../../../platform/llm/execution";
+import {withoutLlmTaskOutputBudgets, withLlmExecutionPolicy, resolveScopedTaskOutputTokens} from "../../../../platform/llm/execution";
 import {captureKernelTaskOutputBudgets, createConfiguredKernelProfile, withKernelTaskOutputStages} from "../modelPolicy/outputBudgets";
 import type {KernelModelPolicy} from "../modelPolicy/types";
 import {configureManualChapterProfile, readManualChapterRequest} from "../manual/contract";
+import {
+  applyAdaptiveDecisionToProfile,
+  buildAdaptiveDistantProseQueriesMap,
+  buildAdaptiveModelCallCapMap,
+  resolveAdaptiveWindowForBatch,
+  resolveCharacterAgencyTriggerPoint,
+  runCharacterAgencyDraftForBatch,
+} from "../experimental";
 
 export interface NativeKernelRuntimeOptions {
   modelSources?: KernelModelPolicySources;
@@ -25,6 +34,8 @@ export interface NativeKernelRuntimeOptions {
    *  none, so the book switch alone never triggers a review until a real adapter exists. */
   postGenerationStyleReview?: PostGenerationStyleReviewPort;
 }
+
+const CORE_MODEL_CALL_STAGES = new Set(["draft", "accept", "repair", "verify"]);
 
 /** Captures one batch contract and worker lease. Construction performs no model request. */
 export async function createNativeKernelRuntime(db: PrismaClient, context: StepContext,
@@ -39,6 +50,7 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
   const outputBudgets = await captureKernelTaskOutputBudgets(modelPolicy, options.modelSources);
   const profile = configureManualChapterProfile(createConfiguredKernelProfile(outputBudgets), manual?.operation);
   if (manual?.options.artifactSyncMode) profile.reconcile = manual.options.artifactSyncMode;
+  const experimental = !manual ? contract.launchInput?.experimental : undefined;
   const existingProfiles = new Map((await db.productionUnitRun.findMany({where: {ownerKey: productionBatchOwnerKey(contract.runId), novelId: contract.novelId},
     select: {chapterId: true, profileSnapshotJson: true}})).map(row => [row.chapterId, JSON.parse(row.profileSnapshotJson) as ProductionProfile]));
   const preflight = createKernelPromptPreparer({ ...frozen, resolveModel: async (...args) => {
@@ -46,6 +58,19 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
     return {...current, maxTokens: resolveScopedTaskOutputTokens(current.provider, current.model, current.modelRoute ?? current.taskType, current.maxTokens)};
   } });
   const budget = createKernelChapterBudget(db, context), lifecycle = new ProductionChapterLifecycleService();
+  let adaptiveResolution: Awaited<ReturnType<typeof resolveAdaptiveWindowForBatch>> = null;
+  let adaptiveResolved = false;
+  let extraDistantProseQueriesByOrder: ReturnType<typeof buildAdaptiveDistantProseQueriesMap>;
+  let maxModelCallsByOrder: ReturnType<typeof buildAdaptiveModelCallCapMap>;
+  let agencyTrigger = experimental?.characterAgencyDraft && contract.chapterRange
+    ? resolveCharacterAgencyTriggerPoint({
+      from: contract.chapterRange.from,
+      to: contract.chapterRange.to,
+      adaptiveSnapshot: null,
+    })
+    : null;
+  const experimentalReserveTokens = (fallbackTokens: number) =>
+    Math.max(1, Math.min(fallbackTokens, Math.floor(contract.launchInput?.chapterTokenLimit ?? fallbackTokens)));
   const store = new PrismaUnitProgressStore(db, { assertOwnership: ownership,
     writeChapter: lifecycle.commit.bind(lifecycle), finalizeChapter: lifecycle.finalizeSelected.bind(lifecycle) });
   const modelIdentity = hashProductionContent(canonicalProductionJson(modelPolicy));
@@ -83,17 +108,101 @@ export async function createNativeKernelRuntime(db: PrismaClient, context: StepC
     return { content: chapter.content, updatedAt: chapter.updatedAt.toISOString(),
       protectedUserContent: isProtectedHumanChapter(chapter) };
   };
+  const hasExperimentalHooks = Boolean(experimental?.adaptiveWindowStrategy || experimental?.characterAgencyDraft);
+  const frozenFallbackPolicy = {
+    fallback: {
+      enabled: false,
+      provider: modelPolicy.provider,
+      model: modelPolicy.model,
+      temperature: 0.3,
+      retryCount: 0,
+      maxTokens: null,
+      requestProtocol: "auto" as const,
+      structuredResponseFormat: "auto" as const,
+      reasoningEffort: null,
+    },
+    assertConfiguration: (configuration: { provider: string; model: string }) => {
+      if (configuration.provider !== modelPolicy.provider || configuration.model !== modelPolicy.model) {
+        throw new ProductionVersionConflictError();
+      }
+    },
+    assertRequest: () => {},
+  };
   return {
-    request: unit => ({ ownerKey: productionBatchOwnerKey(contract.runId), unit: { ...unit }, profile: structuredClone(existingProfiles.get(unit.chapterId) ?? profile),
+    ...(hasExperimentalHooks ? {
+      beforeUnit: async (unit) => {
+        if (experimental?.adaptiveWindowStrategy && !adaptiveResolved) {
+          adaptiveResolved = true;
+          adaptiveResolution = await resolveAdaptiveWindowForBatch({
+            db,
+            context,
+            modelPolicy,
+            chapterId: unit.chapterId,
+            runModelCall: (fn) => runKernelRequestScope({
+              unit,
+              requestKey: `experimental:d4:${contract.runId}:${contract.chapterRange?.from ?? unit.order}-${contract.chapterRange?.to ?? unit.order}`,
+              maxRequests: 1,
+              countsTowardModelCallLimit: false,
+              reserveTokens: experimentalReserveTokens(4_096),
+              budget,
+              fence: async () => {
+                await db.$transaction((tx) => ownership(tx, { unit }));
+                await frozen.assertCurrent();
+              },
+            }, () => withLlmExecutionPolicy(frozenFallbackPolicy, fn)),
+          });
+          extraDistantProseQueriesByOrder = buildAdaptiveDistantProseQueriesMap(adaptiveResolution);
+          maxModelCallsByOrder = buildAdaptiveModelCallCapMap(adaptiveResolution);
+          if (experimental.characterAgencyDraft && contract.chapterRange) {
+            agencyTrigger = resolveCharacterAgencyTriggerPoint({
+              from: contract.chapterRange.from,
+              to: contract.chapterRange.to,
+              adaptiveSnapshot: adaptiveResolution?.snapshot ?? null,
+            });
+          }
+        }
+        if (agencyTrigger && unit.order === agencyTrigger.atChapterOrder) {
+          await runCharacterAgencyDraftForBatch({
+            db,
+            context,
+            modelPolicy,
+            adaptiveSnapshot: adaptiveResolution?.snapshot ?? null,
+            chapterId: unit.chapterId,
+            runModelCall: (meta, fn) => runKernelRequestScope({
+              unit,
+              requestKey: `experimental:d8:${contract.runId}:${unit.order}:r${meta.round}:c${meta.callIndex}:${meta.characterId}`,
+              maxRequests: 1,
+              countsTowardModelCallLimit: false,
+              reserveTokens: experimentalReserveTokens(2_048),
+              budget,
+              fence: async () => {
+                await db.$transaction((tx) => ownership(tx, { unit }));
+                await frozen.assertCurrent();
+              },
+            }, () => withLlmExecutionPolicy(frozenFallbackPolicy, fn)),
+          });
+        }
+      },
+    } : {}),
+    request: unit => ({ ownerKey: productionBatchOwnerKey(contract.runId), unit: { ...unit }, profile: structuredClone(
+      existingProfiles.get(unit.chapterId)
+        ?? (adaptiveResolution
+          ? applyAdaptiveDecisionToProfile(profile, adaptiveResolution.decisionByOrder.get(unit.order))
+          : profile),
+    ),
       policy: { blockingAction: contract.issuePolicy.mode === "quality_first" ? "pause_for_manual" : "continue_with_warning" },
       policySource: JSON.parse(JSON.stringify(policySource)), model: { provider: modelPolicy.provider, model: modelPolicy.model,
         promptVersion: "native-kernel@1", configVersion: modelIdentity, inputFingerprint: hashProductionContent(canonicalProductionJson(contract)) } }),
     ports(unit): UnitPorts {
       unit = { ...unit };
       return { store, fence, budget: { reserve: async input => ({ reservationKey: input.requestKey,
-        accepted: await budget.preflight(unit, input.requestKey, input.outputTokens) }) },
+        accepted: await budget.preflight(unit, input.requestKey, input.outputTokens, {
+          countsTowardModelCallLimit: CORE_MODEL_CALL_STAGES.has(input.stage),
+        }) }) },
         stages: withKernelTaskOutputStages(createNativeKernelStages({ db, context, ownership, preflight, budget, fence, readBaseline, unit,
-          ...(options.postGenerationStyleReview ? { postGenerationStyleReview: options.postGenerationStyleReview } : {}) }),
+          ...(options.postGenerationStyleReview ? { postGenerationStyleReview: options.postGenerationStyleReview } : {}),
+          ...(extraDistantProseQueriesByOrder ? { extraDistantProseQueriesByOrder } : {}),
+          ...(maxModelCallsByOrder ? { maxModelCallsByOrder } : {}) }),
           outputBudgets, modelPolicy.structuredThinking !== "default_off") };
     },
   };

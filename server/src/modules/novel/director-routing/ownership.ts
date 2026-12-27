@@ -14,13 +14,26 @@ export function directorSourceRoute(novelId: string, version: DirectorVersion): 
   return version === "v2" ? `/lab/director/${encodeURIComponent(novelId)}` : `/novels/${encodeURIComponent(novelId)}/edit`;
 }
 
+export function resolveNovelDirectorVersion(
+  directorVersion: string | null | undefined,
+  hasDirectorNextRun: boolean,
+): DirectorVersion | null {
+  if (directorVersion === "v1" || directorVersion === "v2") {
+    return directorVersion;
+  }
+  if (directorVersion) {
+    return null;
+  }
+  return hasDirectorNextRun ? "v2" : "v1";
+}
+
 export async function readNovelDirectorIdentity(novelId: string, db: Database = prisma): Promise<Pick<NovelDirectorIdentity, "novelId" | "version" | "epoch" | "sourceRoute">> {
   const book = await db.novel.findUnique({where: {id: novelId}, select: {directorVersion: true, directorEpoch: true, narrativeForm: true}});
   if (!book) throw new AppError("找不到这本小说。", 404, { uiMessage: { key: "serviceErrors:couldntFindThisNovel" } });
   if (book.narrativeForm === "short_story") throw new AppError("导演版本选择适用于长篇小说。", 400, { uiMessage: { key: "serviceErrors:directorVersionSelectionIsAvailableForLongNovels" } });
-  if (book.directorVersion && !["v1", "v2"].includes(book.directorVersion)) throw new AppError("小说导演归属无效，请检查运行记录。", 409, { uiMessage: { key: "serviceErrors:invalidBookDirectorAssignmentCheckTheRunHistory" } });
-  const version: DirectorVersion = book.directorVersion as DirectorVersion
-    || (await db.directorNextRun.findFirst({where: {novelId}, select: {id: true}}) ? "v2" : "v1");
+  const hasRun = book.directorVersion ? false : Boolean(await db.directorNextRun.findFirst({where: {novelId}, select: {id: true}}));
+  const version = resolveNovelDirectorVersion(book.directorVersion, hasRun);
+  if (!version) throw new AppError("小说导演归属无效，请检查运行记录。", 409, { uiMessage: { key: "serviceErrors:invalidBookDirectorAssignmentCheckTheRunHistory" } });
   return {novelId, version, epoch: book.directorEpoch, sourceRoute: directorSourceRoute(novelId, version)};
 }
 

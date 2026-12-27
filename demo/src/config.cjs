@@ -30,7 +30,9 @@ const DEFAULT_POLICY = Object.freeze({
   minFreeBytes: 512 * MiB, maxStorageBytes: 2048 * MiB, maxSandboxBytes: 128 * MiB,
   idleMs: 600000, sessionTtlMs: 86400000, creationWindowMs: 60000, maxCreatesPerIp: 5,
   maxSpacesPerNetwork: 8, maxRuntimesPerNetwork: 2,
-  maxBusinessBytes: 2 * MiB, requestsPerMinute: 360, concurrentRequests: 16,
+  // Accommodate base64 assistant attachment preparation payloads (up to 8 MiB image / 5 MiB doc)
+  // while staying below the 20 MiB policy cap, Express 20mb limit, and 128 MiB sandbox quota.
+  maxBusinessBytes: 12 * MiB, requestsPerMinute: 360, concurrentRequests: 16,
   maxModelConcurrency: 2, maxModelQueue: 16, maxVisitorRequests: 100, maxGlobalRequests: 1000,
   maxVisitorTokens: 2000000, maxGlobalTokens: 20000000, maxOutputTokens: 32768,
   hostedTrialEnabled: true,
@@ -101,7 +103,7 @@ function loadConfig(env = process.env) {
     cookieSecure: Boolean(publicOrigin) || (env.DEMO_COOKIE_SECURE === undefined ? !local : env.DEMO_COOKIE_SECURE === 'true'), adminToken: env.DEMO_ADMIN_TOKEN || '',
     devClientUrl: env.DEMO_DEV_CLIENT_URL || undefined,
     shutdownTimeoutMs: 15000, keyWaitMs: 30000, modelPollMs: 20000,
-    modelTimeoutMs: 180000, maxRequestBytes: MiB, maxResponseBytes: 32 * MiB,
+    modelTimeoutMs: 180000, maxRequestBytes: MiB, maxAssistantTurnBytes: 32 * MiB, maxResponseBytes: 32 * MiB,
   };
 }
 module.exports = {loadConfig, DEFAULT_POLICY};

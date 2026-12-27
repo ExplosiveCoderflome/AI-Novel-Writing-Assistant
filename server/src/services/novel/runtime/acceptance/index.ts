@@ -1,4 +1,10 @@
-export { buildAcceptanceCacheIdentity } from "./cacheIdentity";
+export {
+  buildAcceptanceCacheIdentity,
+  prepareAcceptanceExecution,
+  prepareAcceptancePromptInputs,
+  type PreparedAcceptanceExecution,
+  type PreparedAcceptancePromptInputs,
+} from "./cacheIdentity";
 export { describeAcceptanceFailure } from "./failure";
 export { buildInitialAcceptanceContextFingerprint } from "./initialAcceptanceFingerprint";
 export { currentChapterReviewRetryBudget, createPersistedChapterReviewRetryBudget,

@@ -28,9 +28,70 @@ interface AnthropicLLMOptions {
 
 type AnthropicRole = "user" | "assistant";
 
+type AnthropicContentBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
+
 interface AnthropicMessage {
   role: AnthropicRole;
-  content: {type:"text";text:string}[];
+  content: AnthropicContentBlock[];
+}
+
+function parseDataUrlForAnthropic(url: string): { mediaType: string; data: string } | null {
+  const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/i.exec(url.trim());
+  if (!match) return null;
+  return {
+    mediaType: match[1].toLowerCase(),
+    data: match[2],
+  };
+}
+
+function extractAnthropicContentBlocks(content: MessageContent | unknown): AnthropicContentBlock[] {
+  if (typeof content === "string") {
+    const trimmed = content.trim();
+    return trimmed ? [{ type: "text", text: trimmed }] : [];
+  }
+  if (!Array.isArray(content)) {
+    return [];
+  }
+  const blocks: AnthropicContentBlock[] = [];
+  for (const part of content) {
+    if (typeof part === "string") {
+      const trimmed = part.trim();
+      if (trimmed) blocks.push({ type: "text", text: trimmed });
+      continue;
+    }
+    if (!part || typeof part !== "object") continue;
+    const record = part as {
+      type?: unknown;
+      text?: unknown;
+      image_url?: { url?: unknown } | string;
+    };
+    if (typeof record.text === "string" && (record.type === undefined || record.type === "text")) {
+      const trimmed = record.text.trim();
+      if (trimmed) blocks.push({ type: "text", text: trimmed });
+      continue;
+    }
+    if (record.type === "image_url") {
+      const rawUrl = typeof record.image_url === "string"
+        ? record.image_url
+        : typeof record.image_url?.url === "string"
+          ? record.image_url.url
+          : "";
+      const parsed = rawUrl ? parseDataUrlForAnthropic(rawUrl) : null;
+      if (parsed) {
+        blocks.push({
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: parsed.mediaType,
+            data: parsed.data,
+          },
+        });
+      }
+    }
+  }
+  return blocks;
 }
 
 function stringifyMessageContent(content: MessageContent | unknown): string {
@@ -73,23 +134,27 @@ function convertMessages(messages: BaseMessage[]): { system?: {type:"text";text:
   const declared=getPromptCacheBoundary(messages);
   let cacheBoundary:import("../platform/llm/cache").PromptCacheBoundary|null=null;
   for (const [sourceIndex,message] of messages.entries()) {
-    const content = stringifyMessageContent(message.content).trim();
-    if (!content) {
-      continue;
-    }
     const role = detectRole(message);
     if (role === "system") {
+      const content = stringifyMessageContent(message.content).trim();
+      if (!content) {
+        continue;
+      }
       if(declared?.messageIndex===sourceIndex && (declared.contentBlockIndex??0)===0)cacheBoundary={messageIndex:0,contentBlockIndex:systemParts.length};
       systemParts.push(content);
+      continue;
+    }
+    const blocks = extractAnthropicContentBlocks(message.content);
+    if (blocks.length === 0) {
       continue;
     }
     const previous = converted[converted.length - 1];
     if (previous && previous.role === role) {
       if(declared?.messageIndex===sourceIndex && (declared.contentBlockIndex??0)===0)cacheBoundary={messageIndex:converted.length,contentBlockIndex:previous.content.length};
-      previous.content.push({type:"text",text:content});
+      previous.content.push(...blocks);
     } else {
       if(declared?.messageIndex===sourceIndex && (declared.contentBlockIndex??0)===0)cacheBoundary={messageIndex:converted.length+1,contentBlockIndex:0};
-      converted.push({ role, content:[{type:"text",text:content}] });
+      converted.push({ role, content: blocks });
     }
   }
 

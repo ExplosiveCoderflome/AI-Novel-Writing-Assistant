@@ -234,6 +234,7 @@ export const storyMacroDecompositionPrompt: PromptAsset<
     maxTokensBudget: NOVEL_PROMPT_BUDGETS.storyMacroDecomposition,
     requiredGroups: ["story_input"],
     preferredGroups: ["book_goal", "project_context"],
+    dropOrder: ["production_foundation"],
   },
   outputSchema: STORY_MACRO_RESPONSE_SCHEMA,
   render: (input, context) => {
@@ -262,6 +263,7 @@ export const storyMacroFieldRegenerationPrompt: PromptAsset<
     maxTokensBudget: NOVEL_PROMPT_BUDGETS.storyMacroFieldRegeneration,
     requiredGroups: ["story_input", "target_field", "decomposition_summary", "constraints"],
     preferredGroups: ["book_goal", "project_context", "expansion_summary", "locked_fields"],
+    dropOrder: ["production_foundation"],
   },
   outputSchema: storyMacroFieldRegenerationSchema,
   render: (input, context) => {

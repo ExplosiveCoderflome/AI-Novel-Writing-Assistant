@@ -115,3 +115,48 @@ Prompt Runner 的默认上下文提供者会加载 RAG 和章节生产能力。�
 ## 世界与标题的创作要求
 
 世界概念、参考改造、属性、骨架和标题使用同一份结构化创作要求。服务端按题材 ID 从父级到子级合并说明，遇到重复节点停止，旧请求仍能直接传入说明。世界骨架对缺少核对结果或仍有冲突的回答只允许再核对生成一次，JSON 不完整或数量错误不触发这次重试。小说标题从本书读取定位和全书目标，区分作者锁定、AI 建议与未决项。模型负责判断语义冲突，属性、骨架和标题在有要求时须返回核对结果，缺失或存在冲突时不得采纳。
+
+## 统一小说上下文只读门面（NovelContextReader）
+
+- **位置**：`server/src/services/novel/context/`（类型契约位于 `shared/types/novel/contextReader.ts`，由 `shared/types/novel.ts` 保持兼容导出）。
+- **六大独立只读领域**：`readCreativeIntent`（创作意图、阶段级红线与分层约束）、`readWorldFacts`（世界硬规则与禁止方向）、`readStoryFacts`（按章截止的已发生事实与已确认正文摘要）、`readCharacterKnowledge`（单角色截止视角与他者秘密隔离）、`readNarrativeState`（规划/浮现/已回收分离的伏笔与未决冲突）、`readAuthorPreferences`（严格按书隔离、不把单章临时要求提升为书级规则的作者偏好）。
+- **维护边界**：不执行模型调用、不持有可写副本、不一次加载整本书；仅对现有 Prisma 权威表做按需只读投影并返回来源、版本、完整度与缺失原因。
+- **创作约束分层与来源优先级**：区分硬性要求（已发生事实、明确创作禁区、锁定角色设定）、章节核心职责与弹性引导（节奏、写法与留白，允许如平静晚餐等非反转章节保留空间）。`readCreativeIntent` 过滤空字符串后再执行回退链，避免 `StoryMacroPlan` 默认空串（`EMPTY_DECOMPOSITION`）遮蔽 `author_locked` 的 `authorStatement` 或备选核心冲突；未确认的 `ai_suggested` 项（含 `avoid`、`protagonist_end_state`、`final_conflict`、`authorStatement`）不得硬化为全书禁区或终局方向。`readWorldFacts` 仅采纳 `author_locked` 的 `BookGoal.avoid`，并在 `NovelWorld` 缺少结构化内容（如空 `{}` 或 `null`）时保留 `coverSummary` 并回退旧 `World` 平铺字段、`structureJson.rules.axioms` 与 `taboo`；已绑定世界但尚无有效规则时标记 `completeness: "partial"` 并记录缺失原因。
+- **阶段级红线（stage-scoped red lines）解析与消费契约**：
+  - 全书级读取（未传 `chapterOrder` / `chapterOrders`）：`data.forbiddenRules` 严格保留全书级硬禁区（不把阶段级红线无标签扁平化进 `forbiddenRules` 或 `scope: "book"` 的 `tieredConstraints`），全部阶段红线放在 `data.stageScopedRedLines`。
+  - 单章级（`chapterOrder`）与多章范围级（`chapterOrders`）读取：将章号合并去重升序后按路线图映射 `matchedStageIds`。命中单一阶段时将该阶段红线原始文本并入 `forbiddenRules` 与 `tieredConstraints`（`source: "book_contract_stage", scope: "chapter"`）；跨多阶段时以 `[stage:<stageId>] <text>` 显式标注阶段边界；`data.stageScopedRedLines` 仅保留覆盖阶段（无覆盖时省略，避免泄露其他阶段或重复拼接）。缺少路线图或 `estimatedChapterCount` 无法映射阶段时，不盲目扁平化为裸文本，保留 `stageScopedRedLines` 供下游带标签兜底。
+  - 统一消费辅助函数：`formatStageScopedRedLine`、`collectCreativeIntentForbiddenRules` 与 `buildUnifiedAvoidanceDirective` 自动将尚未出现在 `forbiddenRules` 中的 `stageScopedRedLines` 格式化为 `[stage:<stageId>] <text>`（与 `bookContractRedLines.ts` 保持一致），确保全书级消费不丢失阶段约束、也不误判为全书永久禁令。
+- **已接入消费者**：
+  - 全书级带标签消费：标题生成（`TitleGenerationService.generateNovelTitles`）与关联小说的世界初稿生成（`worldDraftGeneration.createWorldDraftGenerateStream`）通过 `buildUnifiedAvoidanceDirective` 自动纳入 `[stage:<stageId>]` 红线；全书理解（`BookUnderstandingService.readConfirmedBookUnderstanding`）在 `absoluteForbiddenRedLines` 中保留带标签阶段红线并同步返回可选 `stageScopedRedLines`；全书改书快照（`bookEditAgent/snapshot`）已在 `bookContract.absoluteRedLines` 中通过 `formatScopedRedLinesForBookEdit` 保留 `[whole_book]` 与 `[stage:<stageId>]`，`unifiedHardForbiddenRules` 仅补充额外的全书级硬禁区而不重复写入阶段条目。
+  - 章节 / 范围级消费：`storyStateReader`（`author` 视角）在 `effectiveMaxChapterOrder >= 1` 时透传 `chapterOrder`；二稿精修（`SecondDraftService.generateSecondDraftPlan`）按实际可读章节（单章传 `chapterOrder`、多章传 `chapterOrders`）调用 `readCreativeIntent` 并经 `collectCreativeIntentForbiddenRules` 注入；剧情分支推演（`StoryBranchingService.exploreIsolatedStoryBranches`）按推演目标章范围（`forkAfterChapterOrder + 1` 至 `forkAfterChapterOrder + projectionChapters`）解析并注入对应阶段红线。
+
+## 历史读取范围、原文优先查证与三层修改影响（F4）
+
+- **轻量版本隔离决策（v1.0）**：不对全库引入整库事件溯源；对**正文与显式 `NovelSnapshot` 历史快照**执行严格版本隔离，对**章节摘要、角色认知与读者阅读记忆**采用“绑定来源章内容哈希（`computeProseHash`）的派生投影 + 修改标脏按需重算”。缺失指定 `revisionId` 时必须返回 `completeness: "incomplete"`，禁止用当前最新正文或最新角色档案冒充历史状态。
+- **四重视角隔离（`StoryReadScope`）**：位于 `shared/types/novel/storyReadScope.ts` 与 `server/src/services/novel/context/storyStateReader.ts`，统一约束 `asOfChapter`、`boundary("before"|"after")`、`branchId` 与 `perspective("author"|"world"|"character"|"reader")`：
+  - `reader` 视角仅可见截止范围内的已保存正文，禁止透传作者意图、书稿合同、任务单、场景卡、角色秘密与未来章节。
+  - `character` 视角必须指定 `characterId`，仅可见本人截止范围内的经历与认知，禁止继承世界真相或其他角色秘密。
+  - 实验分支通过 `branchId` 严格隔离，未采纳分支不得污染主线或跨分支可见。
+- **原文优先查证（`lookupScopedProseEvidence`）**：先按 `StoryReadScope` 过滤范围再检索；在预算内保留近期章节全量正文以留住语气与潜台词，对远期事件按场景锚点回读原文并附带精确偏移、来源哈希与截断原因；未命中线索如实记入 `missingReasons`，禁止虚构补全。
+- **三层修改影响分析（`analyzeThreeLayerChapterImpact` 与 `analyzeHistoricalChapterManualEditImpact`）**：修改前文后分别输出第一层确定性派生失效范围、第二层带原句引文与偏移的事实冲突、第三层标记 `needs_review` 且 `authorDecisionRequired: true` 的人物动机复核候选；绝不静默改写任何后文正文。普通编辑器（`ChapterEditorShell.tsx`）与导演阅读器内联编辑（`ChapterReader.tsx`）在手动保存历史旧章（非末章）成功后按需调用 `POST /api/novels/:id/v1/chapters/:chapterId/change-impact`，前端通过 `HistoricalChapterImpactBanner` 展示仅含原文证据的提醒，并支持忽略或一键带入改书助手 / 剧情分支推演（P0-3）。
+
+## 全书理解、独立读者模拟与作者个性化（Stage 4 · D2 / D1 / D3）
+
+- **D2 全书理解与多视角认知矩阵（`server/src/services/novel/understanding/`）**：基于 `NovelContextReader` 汇总作者确认的全书意图与红线（`absoluteForbiddenRedLines` 保留 `[stage:<stageId>]` 标签，非空时同步返回结构化 `stageScopedRedLines`），并通过 `resolveEpistemicPerspectiveView` 严格按截止章与视角投影真相、怀疑与误解，同步支持角色历史别名还原，避免早期章节泄露未来真名或跨角色秘密。
+- **D1 独立 AI 读者与读感曲线（`server/src/services/novel/reader/`）**：注册独立 PromptAsset（`novel.reader.chapter_cold_read@v1`、`novel.reader.curve_diagnosis@v1`），仅通过 `readScopedStoryState({ perspective: "reader" })` 读取截止范围纯正文与版本匹配的累积阅读记忆，严禁透传书稿合同、细纲、任务单、场景卡、角色秘密或未来章节；所有引文经 `verifyExactQuoteInProse` 确定性核验，拒绝意译与脑补，且全程严格只读不修改正文或台账。
+- **D3 作者个性化偏好（`server/src/services/novel/personalization/`）**：
+  - 存储与提取守卫：注册 `novel.author.preference_extract@v1`，规则持久化于 `CreativeDecision`（分类 `author_preference_rule`）；被动保留（`passive_retention`）、自动修复（`model_auto_repair`）及前后文本完全相同的空改信号绝不计入信号，主动修改/拒绝信号不足 2 条时不自动生成候选。
+  - 编辑器手动改稿观测闭环（P0-2）：`client/src/lib/authorPreferences/editObservationQueue.ts` 在 `ChapterEditorShell.tsx` / `ChapterReader.tsx` 手动保存正文后提取实质改动段（支持替换、纯插入与纯删除，纯插入/删除自动附带相邻未改动段落紧凑锚点；忽略版本/快照恢复保存、被动保留与重复指纹），累计 `>= 2` 条主动信号后异步调用 `/v1/preferences/propose`，经 `AuthorPreferenceCandidateBanner` 展示轻量「确认启用 / 忽略」卡；`once` 作用域自动指向下一章（当前保存章号 `+ 1`），确保与“从下一章开始生效”提示一致，并支持快捷撤销且零残留。
+  - 作用域优先级与例外隔离：`resolveEffectiveAuthorPreferencesFromRows` 按 `once > scene > character > book > author_long_term` 排序。`once` / `character` / `scene` 等局部作用域必须显式匹配当前 `chapterOrder`、`characterId` / `characterIds` 或 `sceneTag`，防止单章/角色/场景规则泄露到全书或多章查询。`matchesException` 支持按 `chapterOrder`、`characterId` / `characterIds` 与 `sceneTag` 组合条件局部抑制书级规则（至少含一项条件）。撤销规则立即置为 `active: false` 且不影响已写旧稿；跨书复用默认关闭，仅在 `crossBookOptIn === true` 且规则为 `author_long_term` + `crossBookAllowed === true` 时生效，导出时自动剥离来源书私稿例句。
+  - 主链路注入与隔离边界（P0-1）：
+    - `authorPreferencesReader` 将生效规则格式化为人类可读文本（禁止暴露原始 JSON 与已撤销规则），并排除未匹配当前 `chapterOrder` 的 `once` 规则。
+    - 章节规划（`planner/chapter/prepare.ts`、`readInputs.ts`、`plannerContextBlocks.ts`）：`resolveChapterPlanPreferenceCharacterIds` 仅传入 `characterDynamicsOverview` 中 `plannedChapterOrders` 明确包含当前章号且存在于本书角色表的角色 ID，缺失结构化出场信息时传空数组，避免未出场角色误触发角色级例外或泄露 `character` 作用域规则。`plannerChapterPlanPrompt` 将 `author_preferences` 纳入 `preferredGroups`，避免 2400 token 紧预算下已确认偏好被挤出。
+    - 写章主链（`GenerationContextAssembler` + `context/chapterV1ContextEnrichment.ts` + `chapterContextBlocks`）：对齐规划侧角色范围（使用本章 `resourceCharacterIds`），在 `full` 与 `repair` 模式按保底预算注入三项上下文并写入调用级回执（`contextGroupLabels.ts`）：`author_preferences`（400 tokens）、`distant_prose_evidence`（900 tokens，以 F4 `perspective: "reader"` + `boundary: "before"` 检索远期线索原文并去重上一章全文）、`character_epistemic_boundaries`（600 tokens，从真实生产表 `StoryStateSnapshot(InformationState/CharacterState)`、按章历史 `CharacterMindSnapshot` 与剧情内改名记录 `CharacterForwardAdjustment` 装配，经 D2 `resolveEpistemicPerspectiveView` 投射当前章参与者认知边界——认知事实严格截止本章前 `boundary: "before"`，角色称呼按当前章号 `chapterOrder` 解析以对齐剧情内改名 `effectiveFromChapterOrder`，并按规范化原始文本与格式化摘要跨数据源去重同一信念；严禁输出 `worldTruthSummary`、`authorMotivation`、未来更新、未到揭示章的显式事实 `subject` 或他者私密意图）；无相关数据的未绑定大纲自由写作作品保持零额外注入。`review`（验收）阶段保持三项全部隔离，防止扰动 `buildAcceptanceCacheIdentity` 缓存哈希。
+
+## 二稿编辑、自适应导演、隔离分支与角色自主推演（Stage 5 · D7 / D4 / D5 / D8）
+
+- **D7 核心二稿可回退闭环与安全整章重写（`server/src/services/novel/editing/`）**：注册 `novel.editing.second_draft_plan@v1`，单次精修硬限 20 章 / 120,000 字（超限返回带 `serviceErrors` 国际化键的 `AppError(400)`）。规划阶段先完成范围与上限校验，再按实际可读章号调用 `readCreativeIntent`（单章传 `chapterOrder`、多章传 `chapterOrders`）并经 `collectCreativeIntentForbiddenRules` 注入 `hardForbiddenRules`；单章二稿同时向偏好解析透传 `chapterOrder`。逐条核验 `targetQuote` 原句并绑定来源章内容哈希；批量采纳支持排除项、锁定保护与过期基线拒绝，写前自动落盘 `NovelSnapshot`（显式保留 `authorProvenance` 与 `humanEditedAt`），并在事务内持久化 `secondDraftUndoneProposalIds` 实现单条撤回后再整批撤回或重复提交的幂等跳过；同时提供安全整章重写候选预检（#647）。
+- **D4 V2 内自适应导演策略（`server/src/services/novel/director/adaptive/`）**：注册 `novel.director.adaptive_window_strategy@v1`，不另起 V3，仅在 V2 内按窗口风险为关键节点与安静日常章节建议不同规划/审校深度；每章建议经 F5 `validateAndNormalizeChapterExecutionPlan` 强校验预算上限、手改锁定与版本代次。
+- **D5 隔离多路线剧情推演（`server/src/services/novel/branching/`）**：注册 `novel.branching.explore_routes@v1`，推演时按目标章范围（`forkAfterChapterOrder + 1` 至 `forkAfterChapterOrder + projectionChapters`）调用 `readCreativeIntent` 并经 `collectCreativeIntentForbiddenRules` 注入硬性禁区（含带标签的阶段级红线）。草案阶段主线正文与台账零写入，各分支通过 F4 `branchId` 互不可见；合并前校验分叉基线哈希并提示前期铺垫前提，合入前自动创建 `NovelSnapshot` 并保存/还原原 `authorProvenance` 与 `humanEditedAt`。
+- **D8 角色自主行动草案实验（`server/src/services/novel/agency/`）**：注册 `novel.agency.character_turn@v1`，硬限单次最多 5 名核心角色、最多 2 轮，每名角色仅接收自身档案与公开动向（严格隔离其他角色秘密），全程纯草案零落库写入。
+- **HTTP 与工作台闭环及存量兼容（Stage 6 / R4）**：薄 HTTP 路由位于 `server/src/modules/novel/production/http/novelV1StudioRoutes.ts`（经 `novelRouteRegistration.ts` 挂载），前端在导演工作台按需懒加载「试读与精修」视图（`client/src/pages/directorNext/workspace/studio/`，整合 D1 读感曲线、D2 创作共识、D3 本书偏好、D5 隔离剧情推演与 D7 二稿精修/整章安全重写）；全部读写链路对无新字段的 v0.9.x 存量作品保持零强制迁移兼容。

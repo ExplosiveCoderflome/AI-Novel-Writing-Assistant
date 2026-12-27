@@ -1,5 +1,10 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
+import {
+  formatConversationSummaryBlock,
+  formatDocumentAttachmentsBlock,
+  type PromptDocumentAttachment,
+} from "../../../core/multimodal";
 import type { PromptAsset } from "../../../core/promptTypes";
 
 export const bookEditResearchToolCallSchema = z.discriminatedUnion("tool", [
@@ -34,6 +39,8 @@ export type BookEditResearchPlan = z.infer<typeof bookEditResearchOutputSchema>;
 
 export interface BookEditResearchPromptInput {
   snapshotText: string;
+  conversationSummary?: string;
+  documentAttachments?: PromptDocumentAttachment[];
   history: Array<{ requestText: string; replyText: string | null }>;
   focusContext?: string;
   requestText: string;
@@ -94,10 +101,14 @@ export const bookEditResearchPrompt: PromptAsset<BookEditResearchPromptInput, Bo
         "- rationale 用一句简短自然的中文说明为什么需要或不需要查证，不要暴露工具名或字段名。",
       ].join("\n");
 
+    const summaryBlock = formatConversationSummaryBlock(input.conversationSummary, isEnglish);
+    const docsBlock = formatDocumentAttachmentsBlock(input.documentAttachments, isEnglish);
     const humanContent = [
       "=== Book Snapshot ===",
       input.snapshotText,
       "",
+      summaryBlock ? `${summaryBlock}\n` : "",
+      docsBlock ? `${docsBlock}\n` : "",
       input.focusContext ? `=== Current Workspace Focus ===\n${input.focusContext}\n` : "",
       "=== Recent Conversation ===",
       historyBlock,

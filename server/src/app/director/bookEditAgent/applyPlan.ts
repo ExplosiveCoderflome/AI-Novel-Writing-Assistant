@@ -65,6 +65,7 @@ import {
   type ChapterPlanStructureOp,
   type OutlineRangeReplanOp,
 } from "./executors/outlineRangeExecutor";
+import { buildAssistantScopeKey } from "../../../modules/assistantSessions/scopes";
 import {
   addBookSteeringDirective,
   readBookSteeringDirectives,
@@ -873,6 +874,7 @@ async function applyOperationSet(params: {
   novelId: string;
   turnId: string;
   scopeKey: string;
+  sessionId?: string;
   operationIds: string[];
   mode?: "immediate" | "queue_if_busy";
   allowMissingDependencies?: boolean;
@@ -1020,6 +1022,7 @@ async function applyOperationSet(params: {
             }
             const queued = await enqueueBookEditBatch(novelId, {
               turnId,
+              sessionId: params.sessionId,
               summary: plan.summary,
               operations: unqueued,
               ...(Object.keys(scopedAck).length > 0 ? { acknowledgedMissingDependencies: scopedAck } : {}),
@@ -1165,6 +1168,7 @@ export async function executeBookEditOperations(params: {
   novelId: string;
   turnId: string;
   scopeKey: string;
+  sessionId?: string;
   operationIds: string[];
   mode?: "immediate" | "queue_if_busy";
   allowMissingDependencies?: boolean;
@@ -1182,10 +1186,24 @@ export async function drainQueuedBookEdits(
   batches: QueuedBookEditBatch[];
 }> {
   return drainQueuedBookEditsWithExecutor(novelId, async batch => {
+    let scopeKey = buildAssistantScopeKey("book_edit", novelId, batch.sessionId);
+    if (!batch.sessionId) {
+      const turn = await prisma.agentConversationTurn.findUnique({
+        where: { id: batch.turnId },
+        select: { scopeKey: true },
+      });
+      if (turn) {
+        const prefix = `["director-book-edit",${JSON.stringify(novelId)}`;
+        if (turn.scopeKey === `${prefix}]` || turn.scopeKey.startsWith(`${prefix},`)) {
+          scopeKey = turn.scopeKey;
+        }
+      }
+    }
     await applyOperationSet({
       novelId,
       turnId: batch.turnId,
-      scopeKey: JSON.stringify(["director-book-edit", novelId]),
+      scopeKey,
+      sessionId: batch.sessionId,
       operationIds: batch.operations.map(op => op.id),
       queuedBatchId: batch.id,
       allowActiveRunStepBoundary: options?.allowActiveRunStepBoundary,

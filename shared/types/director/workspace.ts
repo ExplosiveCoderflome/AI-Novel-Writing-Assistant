@@ -1,4 +1,4 @@
-import type {SimpleCreationShelfProjection} from "../novel.js";
+import type {AIFreedom, EmotionIntensity, NarrativePov, PacePreference, ProjectMode, SimpleCreationShelfProjection} from "../novel.js";
 import type {Character} from "../novelCharacter.js";
 import type {BookGoal} from "./bookGoal.js";
 import type {BookRoadmap} from "../storyMacro.js";
@@ -52,3 +52,29 @@ export type DirectorWorkspaceMaterials = Omit<ShelfMaterials, "world" | "charact
   macroCurrentPhase?: number | null;
   endingFlavor?: string | null;
 };
+
+/** Read-only summary of creation setup carried into Director V2 start screen (#641). */
+export interface DirectorStartSetupSummary {
+  genreName: string | null;
+  primaryStoryModeName: string | null;
+  secondaryStoryModeName: string | null;
+  estimatedChapterCount: number | null;
+  defaultChapterLength: number | null;
+  aiFreedom: AIFreedom | null;
+  projectMode: ProjectMode | null;
+  worldName: string | null;
+  writingMode: "original" | "continuation";
+  continuationSourceLabel: string | null;
+  writingPlatform: string | null;
+  writingPlatformLabel: string | null;
+  targetAudience: string | null;
+  bookSellingPoint: string | null;
+  competingFeel: string | null;
+  first30ChapterPromise: string | null;
+  styleTone: string | null;
+  emotionIntensity: EmotionIntensity | null;
+  narrativePov: NarrativePov | null;
+  pacePreference: PacePreference | null;
+}
+
+export type DirectorStartStoryInputSource = "saved" | "auto_draft" | "empty";

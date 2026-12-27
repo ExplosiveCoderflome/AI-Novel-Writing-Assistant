@@ -405,7 +405,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
     }
   }, [directorTask, executionRequested, needsOpeningRetry]);
 
-  const ensureWorkflowTask = async () => {
+  const ensureWorkflowTask = async (modeOverride?: DirectorRunMode) => {
     const nextIdea = requestIdea;
     if (!nextIdea) {
       throw createUiMessageError(authorFeedback("startingIdea"));
@@ -414,7 +414,8 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
       return workflowTaskId;
     }
 
-    const autoExecutionPlan = buildAutoExecutionPlanForRunMode();
+    const effectiveRunMode = modeOverride ?? runMode;
+    const autoExecutionPlan = buildAutoExecutionPlanForRunMode(effectiveRunMode);
     const response = await bootstrapNovelWorkflow({
       lane: "auto_director",
       title: directorBasicForm.title.trim() || undefined,
@@ -424,11 +425,11 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
           estimatedChapterCount: authorEstimatedChapterCount(directorBasicForm)},
         idea: nextIdea,
         batches,
-        runMode,
+        runMode: effectiveRunMode,
         worldSetupMode: directorBasicForm.worldId ? undefined : worldSetupMode,
         autoExecutionPlan,
         autoApproval: {
-          ...autoApprovalDraft.buildPayload(runMode),
+          ...autoApprovalDraft.buildPayload(effectiveRunMode),
         },
         styleProfileId: selectedStyleProfileId || null,
         styleIntentSummary: selectedStyleSummary ?? null,
@@ -504,7 +505,7 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
 
   const confirmMutation = useMutation({
     mutationFn: async (payload: { candidate: DirectorCandidate; batch: DirectorCandidateBatch; workflowTaskId?: string; mode: DirectorRunMode }) => {
-      const currentWorkflowTaskId = payload.workflowTaskId || await ensureWorkflowTask();
+      const currentWorkflowTaskId = payload.workflowTaskId || await ensureWorkflowTask(payload.mode);
       if (!requestIdea) {
         throw createUiMessageError(authorFeedback("startingIdea"));
       }
@@ -705,7 +706,10 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
     }
     confirmSubmitLockedRef.current = true;
     try {
-      const currentWorkflowTaskId = await ensureWorkflowTask();
+      if (mode !== runMode) {
+        setRunMode(mode);
+      }
+      const currentWorkflowTaskId = await ensureWorkflowTask(mode);
       setPendingTitleHint(candidate.workingTitle);
       setCandidateDialogOpen(false);
       setDialogMode("execution_progress");

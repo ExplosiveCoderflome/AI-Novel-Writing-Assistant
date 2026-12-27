@@ -60,6 +60,7 @@ import {
   readDesktopLanAccessPreference,
   writeDesktopLanAccessPreference,
 } from "./runtime/preferences/lanAccess";
+import { createDesktopDiagnosticsController } from "./runtime/diagnostics";
 
 const APP_USER_MODEL_ID = "com.ai-novel.desktop";
 const LIGHT_WINDOW_BACKGROUND = "#ffffff";
@@ -80,6 +81,9 @@ async function withBackupLimitMessage<T>(operation: () => T | Promise<T>): Promi
 const windowStateStore = createWindowStateStore(
   path.join(resolveDesktopAppDataDir(), "preferences", "window-state.json"),
 );
+const desktopDiagnostics = createDesktopDiagnosticsController({
+  appVersion: app.getVersion(),
+});
 
 function isDarkSystemAppearance(): boolean {
   try {
@@ -680,6 +684,26 @@ async function showBootstrapFailureDialog(error: unknown): Promise<void> {
   }
 }
 
+function validateSafeExternalHttpsUrl(rawUrl: unknown): string {
+  if (typeof rawUrl !== "string") {
+    throw new Error("无效的外部链接。");
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048 || /[\x00-\x1f\x7f]/.test(trimmed)) {
+    throw new Error("外部链接长度或格式不受支持。");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("外部链接格式无效。");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("仅允许通过外部浏览器打开 HTTPS 链接。");
+  }
+  return parsed.toString();
+}
+
 function registerDesktopIpcHandlers(): void {
   const onboardingTips = createOnboardingTipStore(
     path.join(resolveDesktopAppDataDir(), "preferences", "onboarding-tips.json"),
@@ -705,6 +729,18 @@ function registerDesktopIpcHandlers(): void {
     }
     writeDesktopLanAccessPreference({ enabled });
     return getDesktopLanAccessSnapshot();
+  });
+  ipcMain.handle("desktop:get-diagnostics-snapshot", () => desktopDiagnostics.getSnapshot());
+  ipcMain.handle("desktop:set-diagnostics-enabled", (_event, enabled: unknown) => {
+    if (typeof enabled !== "boolean") {
+      throw new Error("诊断上报开关无效。");
+    }
+    return desktopDiagnostics.setEnabled(enabled);
+  });
+  ipcMain.handle("desktop:open-external-url", async (_event, rawUrl: unknown) => {
+    const safeUrl = validateSafeExternalHttpsUrl(rawUrl);
+    await shell.openExternal(safeUrl);
+    return { opened: true };
   });
   ipcMain.handle("desktop:open-data-backup-directory", () => {
     const dir = resolveDesktopFullBackupRoot();
@@ -953,6 +989,7 @@ async function handleBootstrapFailure(error: unknown): Promise<void> {
   }));
 
   logDesktopError("desktop.main.bootstrap", error);
+  desktopDiagnostics.captureMainError("desktop.main.bootstrap", error);
   await startupRecovery.triggerRecovery("bootstrap-error", errorMessage);
 }
 
@@ -963,6 +1000,8 @@ registerStoreBroadcasts();
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
+} else {
+  desktopDiagnostics.initialize();
 }
 
 app.on("second-instance", () => {
@@ -977,6 +1016,7 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", () => {
   startupRecovery.dispose();
+  void desktopDiagnostics.shutdown();
   if (stopServer) {
     void stopServer();
   }

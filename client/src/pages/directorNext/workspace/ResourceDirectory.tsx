@@ -2,7 +2,7 @@ import {beatChapterLabel} from "./presentation";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
-  BookMarked, BookOpen, BookText, CalendarDays, FileText, Globe2, Layers, ListChecks,
+  BookMarked, BookOpen, BookOpenCheck, BookText, CalendarDays, FileText, Globe2, Layers, ListChecks,
   Lock, Map, Network, Package, Route, Users, Workflow, type LucideIcon,
 } from "lucide-react";
 import type { Selection, WorkspaceBook } from "./model";
@@ -75,6 +75,7 @@ export function ResourceDirectory({ book, selected, onSelect }: { book: Workspac
       <div className="mb-1 space-y-0.5">
         {row({kind: "book_overview"}, uiI18n.t("bookOverview.directoryLabel", {ns:"directorNext"}), BookText)}
         {row({kind: "production_flow"}, uiI18n.t("productionFlowTitle", {ns:"directorNext"}), Workflow)}
+        {row({kind: "reader_studio"}, uiI18n.t("readerStudio.directoryLabel", {ns:"directorNext"}), BookOpenCheck)}
         {row({kind: "volumes"}, uiI18n.t("volumeChapterPlan", {ns:"directorNext"}), Layers)}
       </div>
       <div className="mt-2 space-y-1">

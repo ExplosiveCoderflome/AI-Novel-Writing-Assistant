@@ -239,3 +239,42 @@ test("admin policy endpoint rate limits repeated invalid credentials per network
   assert.equal(limited.status, 429);
   assert.ok(Number(limited.headers.get("retry-after")) >= 1);
 });
+
+test("default business payload limit supports base64 assistant attachments within policy ceiling", () => {
+  const { DEFAULT_POLICY, loadConfig } = require("../src/config.cjs");
+  const { validatePatch } = require("../src/control/policy.cjs");
+  const maxEncodedSingleImageBytes = Math.ceil((8 * 1024 * 1024 * 4) / 3) + 64 * 1024;
+  assert.ok(DEFAULT_POLICY.maxBusinessBytes >= maxEncodedSingleImageBytes);
+  assert.equal(validatePatch({ maxBusinessBytes: DEFAULT_POLICY.maxBusinessBytes }), true);
+  assert.equal(validatePatch({ maxBusinessBytes: 20 * 1024 * 1024 + 1 }), false);
+  const config = loadConfig({});
+  assert.equal(config.maxAssistantTurnBytes, 32 * 1024 * 1024);
+  assert.ok(config.maxAssistantTurnBytes >= 4 * 6 * 1024 * 1024);
+});
+
+test("assistant turn POST routes use maxAssistantTurnBytes while other business routes keep maxBusinessBytes", async t => {
+  const f = await fixture(t, { maxBusinessBytes: 16, maxAssistantTurnBytes: 64 });
+  const cookie = credential(await f.create(), "ai_novel_demo");
+  const headers = { cookie, origin: f.url, "content-type": "application/json" };
+  const body32 = JSON.stringify({ text: "a".repeat(21) });
+  assert.equal(Buffer.byteLength(body32), 32);
+  const body65 = "x".repeat(65);
+
+  const regular = await f.request("/api/novels", { method: "POST", headers, body: body32 });
+  assert.equal(regular.status, 413);
+
+  const nonPost = await f.request("/api/outlines/o1/conversation/turns", { method: "PUT", headers, body: body32 });
+  assert.equal(nonPost.status, 413);
+
+  const assistantRoutes = [
+    "/api/director-next/book-opening-agent/sessions/s1/messages",
+    "/api/director-next/novels/n1/book-edit-agent/messages",
+    "/api/outlines/o1/conversation/turns",
+    "/api/outlines/o1/volumes/v1/conversation/turns",
+    "/api/outlines/o1/chapters/c1/conversation/turns",
+  ];
+  for (const route of assistantRoutes) {
+    assert.equal((await f.request(route, { method: "POST", headers, body: body32 })).status, 200, `expected 200 for ${route}`);
+    assert.equal((await f.request(route, { method: "POST", headers, body: body65 })).status, 413, `expected 413 for oversized ${route}`);
+  }
+});

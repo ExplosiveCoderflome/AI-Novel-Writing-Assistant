@@ -324,6 +324,9 @@ enum CharacterGender {
 model Novel {
   characterRenames CharacterRenameOperation[]
   finalReviewApproval DirectorFinalApproval?
+  manuscriptReviewTasks ManuscriptReviewTask[]
+  bookLearningSessions BookLearningSession[]
+  bookLearningRetrospectives BookLearningRetrospective[]
   manuscriptProject ManuscriptProject?
   outlineBookBinding OutlineBookBinding?
   shortStoryReferenceJson String?
@@ -794,6 +797,7 @@ model ManuscriptRevisionProposal {
 
 model Chapter {
   finalReviewChecks DirectorFinalChapterCheck[]
+  manuscriptReviewTaskChapters ManuscriptReviewTaskChapter[]
   id              String                 @id @default(cuid())
   productionUnitRuns ProductionUnitRun[]
   title           String
@@ -4806,4 +4810,99 @@ model BookAnalysisReservation {
   tokens Int
   heartbeatAt DateTime
   @@index([analysisId, heartbeatAt])
+}
+
+model ManuscriptReviewTask {
+  id                    String                        @id @default(cuid())
+  novelId               String
+  kind                  String
+  status                String                        @default("queued")
+  sourcePage            String                        @default("studio")
+  manuscriptVersion     String
+  planFingerprint       String
+  modelKey              String
+  userRequest           String?
+  planJson              String?
+  targetChapterIdsJson  String                        @default("[]")
+  summaryReportJson     String?
+  dispositionsJson      String                        @default("{}")
+  executionToken        String?
+  runEpoch              Int                           @default(1)
+  pendingManualRecovery Boolean                       @default(false)
+  pauseReason           String?
+  lastError             String?
+  heartbeatAt           DateTime?
+  startedAt             DateTime?
+  finishedAt            DateTime?
+  createdAt             DateTime                      @default(now())
+  updatedAt             DateTime                      @updatedAt
+  novel                 Novel                         @relation(fields: [novelId], references: [id], onDelete: Cascade)
+  chapters              ManuscriptReviewTaskChapter[]
+
+  @@index([novelId, kind, createdAt])
+  @@index([status, heartbeatAt])
+}
+
+model ManuscriptReviewTaskChapter {
+  id               String               @id @default(cuid())
+  taskId           String
+  novelId          String
+  chapterId        String
+  chapterOrder     Int
+  chapterTitle     String
+  sourceHash       String
+  cacheKey         String
+  status           String               @default("pending")
+  reusedFromTaskId String?
+  resultJson       String?
+  errorMessage     String?
+  attemptCount     Int                  @default(0)
+  checkedAt        DateTime?
+  updatedAt        DateTime             @updatedAt
+  task             ManuscriptReviewTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  chapter          Chapter              @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, chapterId])
+  @@index([novelId, cacheKey, status])
+  @@index([chapterId, sourceHash])
+}
+
+model BookLearningSession {
+  id               String    @id @default(cuid())
+  novelId          String
+  sessionType      String
+  status           String    @default("completed")
+  sourceType       String?
+  sourceRefId      String?
+  sourceTitle      String?
+  fromChapterOrder Int
+  toChapterOrder   Int
+  modelKey         String
+  question         String
+  requestJson      String    @default("{}")
+  resultJson       String?
+  cancelledAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  novel            Novel     @relation(fields: [novelId], references: [id], onDelete: Cascade)
+
+  @@index([novelId, sessionType, createdAt])
+}
+
+model BookLearningRetrospective {
+  id                  String   @id @default(cuid())
+  novelId             String
+  sessionId           String?
+  chapterOrder        Int?
+  keptWhat            String
+  whyChanged          String
+  outcome             String
+  outcomeSummary      String
+  lessonsJson         String   @default("[]")
+  promotedRuleIdsJson String   @default("[]")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  novel               Novel    @relation(fields: [novelId], references: [id], onDelete: Cascade)
+
+  @@index([novelId, createdAt])
 }

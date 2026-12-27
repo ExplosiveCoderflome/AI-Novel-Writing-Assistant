@@ -28,7 +28,9 @@ import { VolumeRhythm } from "./workspace/volumeRhythm/VolumeRhythm";
 import { OutlineLocalReview, type LocalReviewDraft } from "./workspace/OutlineLocalReview";
 import type { LocalTarget } from "./workspace/outlineReviewThread";
 import { OutlineFeedbackPanel, shouldShowOutlineFeedbackPanel } from "./OutlineFeedbackPanel";
+import { useAssistantAttachments } from "@/components/agentConversation/useAssistantAttachments";
 import { OutlineConversation } from "./workspace/OutlineConversation";
+import { AssistantSessionBar } from "@/components/agentConversation/AssistantSessionBar";
 import { OutlineRevisionPanel } from "./OutlineRevisionPanel";
 import { findOutlineNode, type OutlineNode } from "./outlineNodes";
 import { OutlineDirectory } from "./workspace/OutlineDirectory";
@@ -78,6 +80,23 @@ function OutlineWorkspace({ id }: { id: string }) {
   const [receipt, setReceipt] = useState<number | null>(null);
   const reviewId = params.get("proposalId");
   const [request, setRequest] = useState("");
+  const sessionStorageKey = `outline-conversation-session:${id}`;
+  const [activeSessionId, setActiveSessionId] = useState<string>(() => {
+    if (typeof window === "undefined") return "default";
+    try {
+      return window.localStorage.getItem(sessionStorageKey)?.trim() || "default";
+    } catch {
+      return "default";
+    }
+  });
+  function handleSelectSession(nextSessionId: string) {
+    setActiveSessionId(nextSessionId);
+    try {
+      window.localStorage.setItem(sessionStorageKey, nextSessionId);
+    } catch {
+      // ignore storage errors
+    }
+  }
   const [localDrafts, setLocalDrafts] = useState<Record<string, LocalReviewDraft>>({});
   const [draft, setDraft] = useState<{ baseVersion: number; document: OutlineDocument } | null>(null);
   const inspectorRef = useRef<HTMLElement>(null);
@@ -213,14 +232,28 @@ function OutlineWorkspace({ id }: { id: string }) {
     const localOwner = p.characterId ?? p.chapterId ?? p.volumeId;
     return localOwner ? localOwner === selected.nodeId && (p.kind === "volume_beats" || p.baseVersion === version) : p.targetNodeIds?.includes(selected.nodeId);
   });
+  const openingAttachments = useAssistantAttachments();
   const blank = !!document && isEmptyOutline(document);
   const starter = blank && !editing && !draft && !reviewId && selected === document?.story;
   const sideOpen = inspectorOpen && !(starter && activeInspector === "suggestions");
 
   function sendOpening(requestText: string, action?: "generate_initial") {
     const submitted = request;
-    turn.send({ requestText, action, baseVersion: version }, {
-      onSuccess: () => setRequest(current => current === submitted ? "" : current),
+    const sessionId = activeSessionId !== "default" ? activeSessionId : undefined;
+    const attachmentExtras = openingAttachments.attachments.length > 0
+      ? {
+        attachments: openingAttachments.attachments,
+        imageFallbackMode: openingAttachments.imageFallbackMode,
+      }
+      : {};
+    turn.send({ requestText, action, baseVersion: version, sessionId, ...attachmentExtras }, {
+      onSuccess: () => {
+        setRequest(current => current === submitted ? "" : current);
+        if (openingAttachments.attachments.length > 0) {
+          openingAttachments.clearAttachments();
+        }
+        void client.invalidateQueries({ queryKey: ["assistant-sessions", "outline_workbench", id] });
+      },
     });
   }
 
@@ -257,7 +290,10 @@ function OutlineWorkspace({ id }: { id: string }) {
 
   const localExpanded = !!localTarget && localEditorId === localTarget.id;
   const conversation = <OutlineConversation projectId={id} version={version} document={query.data!.document!} starting={fromIdea}
-    dirty={blockRevision || turn.busy} value={request} onChange={setRequest} onSent={turnId => { rememberDiscussion("story"); turn.track(turnId); }}
+    dirty={blockRevision || turn.busy} value={request} onChange={setRequest}
+    activeSessionId={activeSessionId} onSelectSession={handleSelectSession}
+    attachmentState={openingAttachments}
+    onSent={(turnId, sessionId) => { rememberDiscussion("story"); turn.track(turnId, undefined, sessionId); }}
     onOpenResult={prop => openReview(prop)} />;
   const reviewLabel = localExpanded ? uiI18n.t("currentCollapseChanges", {ns: "outlines"}) : localTarget?.kind === "character" ? uiI18n.t("currentModifyCharacter", {ns:"outlines",title:getOutlineNodeTitle(selected)})
     : localTarget?.kind === "volume" ? uiI18n.t("currentAdjustThisVolume", {ns: "outlines"}) : uiI18n.t("currentAdjustThisChapter", {ns: "outlines"});
@@ -319,15 +355,35 @@ function OutlineWorkspace({ id }: { id: string }) {
         {turn.error && <p className="outline-activity" role="alert">{turn.error}<button onClick={turn.clearError}>{uiI18n.t("currentDismissNotice", {ns: "outlines"})}</button></p>}
         {receipt && <div className="outline-activity" role="status"><Check size={16} />{" "}<UiText namespace="outlines" messageKey="currentReceiptVersion" values={{version:receipt}} />{" "}<button onClick={() => showInspector("history")}>{uiI18n.t("currentViewRevisionHistory", {ns: "outlines"})}</button></div>}
         {reviewId ? <div key={reviewId} className="outline-reading-scroll"><OutlineReviewReading projectId={id} proposalId={reviewId} document={query.data!.document!} version={version}
+          sessionId={activeSessionId}
           locked={blockRevision} busy={turn.busy} onReturn={ownerId => navigateContent(ownerId ?? nodeId)} onSelect={node => navigateContent(node, undefined, reviewId)}
-          onRequest={(requestText, priorId, target) => {
+          onRequest={(requestText, priorId, target, followUpSessionId) => {
             if (target && nodeId !== target.id) navigateContent(target.id, priorId);
-            turn.send({requestText, priorId, target, baseVersion:version});
+            const resolvedSessionId = !target ? (followUpSessionId ?? activeSessionId) : undefined;
+            if (!target && followUpSessionId && followUpSessionId !== activeSessionId) {
+              handleSelectSession(followUpSessionId);
+            }
+            const normalizedSession = resolvedSessionId && resolvedSessionId !== "default" ? resolvedSessionId : undefined;
+            turn.send({ requestText, priorId, target, baseVersion: version, sessionId: normalizedSession });
           }}
           onApplied={(appliedVersion, node) => { setReceipt(appliedVersion); setEditing(false); navigateContent(node ?? null); }} /></div>
         : !editing && selected ? <div className={starter ? "outline-reading-scroll outline-idea-page" : "outline-reading-scroll"} key={selected.nodeId}>
           {!localTarget && readingNotices}
-          {starter ? <IdeaStarter projectId={id} value={request} onChange={setRequest} busy={turn.busy || blockRevision}
+          {starter ? <IdeaStarter projectId={id} sessionId={activeSessionId} value={request} onChange={setRequest} busy={turn.busy || blockRevision}
+            sessionBar={(
+              <div className="mb-3 border-b border-border/50 pb-2">
+                <AssistantSessionBar
+                  assistantKind="outline_workbench"
+                  resourceId={id}
+                  activeSessionId={activeSessionId}
+                  onSelectSession={handleSelectSession}
+                  onSessionsChanged={() => {
+                    void client.invalidateQueries({ queryKey: ["agent-conversation", "outline-workbench", id] });
+                  }}
+                  compact
+                />
+              </div>
+            )}
             onGenerate={() => sendOpening(request.trim() || "根据我们讨论的故事方向，生成第一版大纲。", "generate_initial")}
             onDiscuss={() => sendOpening(request.trim() ? `我想写这样的故事，请先问我一个问题，帮我想清楚方向。\n${request.trim()}`.slice(0,6000) : "我还没有具体的故事想法，请先问我一个问题，帮我找到方向。")}
             onEdit={() => setEditing(true)}>{conversation}</IdeaStarter>

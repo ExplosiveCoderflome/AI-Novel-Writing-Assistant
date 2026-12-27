@@ -71,9 +71,16 @@ export function nativePreparation(deps: NativeStageDependencies) {
     invoke: (run, steps, assertSources) => createKernelPreparationPromptInvoker({ preflight: deps.preflight, budget: deps.budget,
       requestLimit: () => 32, fence: async current => { await deps.fence(current); await assertSources(); } }, run, steps),
     assembler: { assemble: async (...args) => {
-      const assembled = await assembler.assemble(...args);
+      const [novelId, chapterId, request, options] = args;
+      const extraQueries = deps.extraDistantProseQueriesByOrder?.get(deps.unit.order);
+      const assembled = await assembler.assemble(
+        novelId,
+        chapterId,
+        request,
+        extraQueries?.length ? { ...options, extraDistantSceneQueries: extraQueries } : options,
+      );
       // Native assembly no longer builds this read-only source; reconciliation requires the saved version.
-      assembled.contextPackage.timelineContext = await timeline.buildForChapter({ novelId: args[0], chapterId: args[1], chapterIndex: assembled.chapter.order });
+      assembled.contextPackage.timelineContext = await timeline.buildForChapter({ novelId, chapterId, chapterIndex: assembled.chapter.order });
       return assembled;
     } },
   });

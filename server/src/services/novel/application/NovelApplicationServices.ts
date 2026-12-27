@@ -26,8 +26,10 @@ import { novelHumanStyleFeedbackService } from "../../styleEngine/NovelHumanStyl
 import type { NovelApplicationServices } from "./NovelApplicationContracts";
 import type {
   NovelSnapshotListItem,
+  NovelSnapshotRestoreCopyOptions,
   NovelSnapshotRestoreOptions,
 } from "@ai-novel/shared/types/novel";
+import { restoreSnapshotToNewCopy as restoreNovelSnapshotToNewCopy } from "../snapshot/snapshotRestoreCopyService";
 import {
   buildEnrichedSnapshotData,
   executeGuardedSnapshotRestore,
@@ -215,7 +217,9 @@ export class DefaultNovelApplicationServices {
     metaInput?: SnapshotCreateMetaInput,
   ) {
     const snapshot = await this.core.createNovelSnapshot(novelId, triggerType, label);
-    const volumeWorkspace = await this.volumeService.getVolumes(novelId, { hydrateCanonical: false }).catch(() => null);
+    const volumeWorkspace = typeof this.volumeService?.getVolumes === "function"
+      ? await this.volumeService.getVolumes(novelId, { hydrateCanonical: false })
+      : null;
     const basePayload = JSON.parse(snapshot.snapshotData) as StoredNovelSnapshotPayload;
     const enrichedSnapshotData = await buildEnrichedSnapshotData({
       novelId,
@@ -301,6 +305,14 @@ export class DefaultNovelApplicationServices {
       ...result.novel,
       ...result,
     };
+  }
+
+  restoreSnapshotToNewCopy(
+    novelId: string,
+    snapshotId: string,
+    options?: NovelSnapshotRestoreCopyOptions,
+  ) {
+    return restoreNovelSnapshotToNewCopy(novelId, snapshotId, options);
   }
 
   listPendingSnapshotRestoreFollowUps(novelId: string, chapterIds?: string[]) {

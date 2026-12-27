@@ -6,9 +6,10 @@ const { Registry, GatewayError } = require("./registry.cjs");
 const { proxyRequest } = require("./proxy.cjs");
 const { serveStatic } = require("./static.cjs");
 
-const {RequestLimits, readBusinessBody} = require("./requestLimits.cjs");
+const {RequestLimits, readBusinessBody, resolveBusinessBodyLimit} = require("./requestLimits.cjs");
 const {validatePatch} = require("./policy.cjs");
 const {visitorNetwork} = require("./network.cjs");
+const {captureDemoGatewayError, sendDemoSentryTestEvent} = require("./diagnostics.cjs");
 const authCookie = "ai_novel_demo";
 const bootCookie = "ai_novel_demo_boot";
 const bootSeconds = 600;
@@ -161,11 +162,21 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
     if (req.headers["sec-fetch-site"] === "cross-site" || ((!read || req.headers.origin) && !sameOrigin(req, config))) {
       throw new GatewayError(403, "DEMO_ORIGIN_REQUIRED", "请从本体验站点打开操作页面。");
     }
-    if (resource === "/api/health" && read) { writeJson(req, res, 200, { success: true, demo: true }); return; }
+    if (resource === "/api/health" && read) {
+      writeJson(req, res, 200, {
+        success: true,
+        demo: true,
+        status: "ok",
+        timestamp: new Date().toISOString(),
+        uptimeSeconds: Math.floor(process.uptime()),
+      });
+      return;
+    }
     if (
       resource === "/api/demo/admin/policy"
       || resource === "/api/demo/admin/hosted/reset-cooldown"
       || resource === "/api/demo/admin/wipe"
+      || resource === "/api/demo/admin/sentry-test"
     ) {
       const network = visitorNetwork(req, config);
       checkAdminRate(network);
@@ -175,6 +186,13 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
         throw new GatewayError(403, "DEMO_ADMIN_REQUIRED", "需要有效的管理凭据。");
       }
       adminFailures.delete(network);
+      if (resource === "/api/demo/admin/sentry-test") {
+        if (req.method !== "POST") throw new GatewayError(405, "METHOD_NOT_ALLOWED", "此操作不支持。");
+        const result = await sendDemoSentryTestEvent();
+        if (!result) throw new GatewayError(503, "DEMO_SENTRY_NOT_CONFIGURED", "当前 Demo 网关未配置 SENTRY_DSN。");
+        writeJson(req, res, 200, { success: true, ...result });
+        return;
+      }
       if (resource === "/api/demo/admin/wipe") {
         if (req.method !== "POST") throw new GatewayError(405, "METHOD_NOT_ALLOWED", "此操作不支持。");
         if (!manager.wipeAllSandboxes) throw new GatewayError(503, "DEMO_UNAVAILABLE", "数据清空能力暂不可用。");
@@ -238,7 +256,7 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
     if (resource === "/api/demo" || resource.startsWith("/api/demo/") ||
         resource === "/api/access" || resource.startsWith("/api/access/"))
       throw new GatewayError(404, "NOT_FOUND", "接口不存在。");
-    const body = await readBusinessBody(req, read, config.maxBusinessBytes);
+    const body = await readBusinessBody(req, read, resolveBusinessBodyLimit(config, req.method, resource));
     if (res.destroyed || !ready(visitor)) throw new GatewayError(401, "DEMO_SESSION_EXPIRED", "本次体验已到期。");
     if (pending.has(visitor.id)) await pending.get(visitor.id);
     if (registry.needsWorkspace(visitor.id)) {
@@ -265,6 +283,9 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
       const statusCode = Number(error.statusCode ?? error.status);
       const known = [400, 401, 403, 404, 405, 409, 412, 413, 422, 429, 502, 503, 507].includes(statusCode);
       const responseCode = known ? statusCode : 503;
+      if (responseCode >= 500 && !(error instanceof GatewayError)) {
+        captureDemoGatewayError(error, { method: req.method, statusCode: responseCode });
+      }
       if (responseCode === 503 && !res.hasHeader("retry-after")) res.setHeader("retry-after", 5);
       const explanation = statusCode === 507 ? "体验存储空间已达上限，请稍后再试。" : statusCode === 412 ? "请在当前浏览器标签页配置自己的模型 API Key。" : "体验工作区暂时不可用，请稍后再试。";
       writeJson(req, res, responseCode, { success: false,

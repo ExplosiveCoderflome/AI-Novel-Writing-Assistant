@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import ts from 'typescript-legacy';
-import {updateLlmLiveSession} from '../src/lib/llmLive/sessionState.ts';
+import {isTerminalLlmLivePhase, updateLlmLiveSession} from '../src/lib/llmLive/sessionState.ts';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const session = (interactionId, phase = 'streaming', preview = '') => ({
@@ -86,12 +86,14 @@ function harness(initialFetchMode = 'stream') {
       '@/lib/storage/llmLiveCache': {
         llmLiveCacheKey: taskId => `scope:${taskId || 'global'}`, loadLlmLiveCache: async () => [],
         clearLlmLiveCache: async () => {}, saveLlmLiveCache: async () => {},
+        getLlmLiveCachePolicy: () => ({ enabled: true, maxReasoningChars: 64000, maxPromptChars: 64000, maxAttempts: 50 }),
+        setLlmLiveCachePolicy: patch => ({ enabled: patch.enabled ?? true, maxReasoningChars: 64000, maxPromptChars: 64000, maxAttempts: 50 }),
       },
     };
     vm.runInThisContext(`(function(require,exports,fetch,window,document,setTimeout,clearTimeout){${source}\n})`, { filename: sourcePath })(
       id => {
         if (id in imports) return imports[id];
-        if (id === '@/lib/llmLive') return {...load('lib/llmLive/stream'),updateLlmLiveSession};
+        if (id === '@/lib/llmLive') return {...load('lib/llmLive/stream'),isTerminalLlmLivePhase,updateLlmLiveSession};
         if (id.startsWith('@/lib/llmLive/')) return load(id.slice(2));
         throw new Error(`Unexpected dependency: ${id}`);
       }, exports, fetchStream, windowTarget, documentTarget, setTimer, clearTimer,

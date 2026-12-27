@@ -532,6 +532,11 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
         );
       case "user_requested_pause":
         return text("已按你的要求暂停，随时可从已保存进度继续。", "Paused at your request. Resume from saved progress anytime.");
+      case "server_restarted":
+        return text(
+          "服务重启前该创作仍在运行或排队，为避免后台静默消耗模型额度已自动暂停；核对进度后可手动继续。",
+          "This run was active or queued before the server restarted and was paused automatically to avoid silent model usage. Review your progress and resume manually when ready.",
+        );
       case "no_runnable_step":
         return text("当前没有可继续自动执行的步骤，请核对前置阶段状态后继续。", "No runnable step is available right now. Check earlier stages before resuming.");
       case "manual_check_required":

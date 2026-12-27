@@ -10,10 +10,12 @@ import { useLlmLiveFeed } from "@/hooks/useLlmLiveFeed";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { SessionAttemptsList } from "./SessionAttemptsList";
 
 function phaseLabel(phase: string): string {
   const labels: Record<string, string> = {
     requesting: uiI18n.t("presentation.connecting", {ns: "liveExecution"}),
+    waiting_retry: uiI18n.t("presentation.waitingRetry", {ns: "liveExecution"}),
     streaming: uiI18n.t("presentation.generating", {ns: "liveExecution"}),
     assembling: uiI18n.t("presentation.organizing", {ns: "liveExecution"}),
     validating: uiI18n.t("presentation.checking", {ns: "liveExecution"}),
@@ -133,7 +135,7 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
   const followLatestRef = useRef(true);
   const latestSessionIdRef = useRef<string | null>(null);
   const autoOpenedSessionIdsRef = useRef(new Set<string>());
-  const { clearSessions, connected, connectionState, sessions } = useLlmLiveFeed({
+  const { cacheEnabled, clearSessions, connected, connectionState, sessions, setCacheEnabled } = useLlmLiveFeed({
     enabled: true,
     taskId: props.taskId,
   });
@@ -486,12 +488,16 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                               <SessionModelRoute session={session} className="max-w-full" />
                             </div>
                             <div className="mb-2"><SessionMetrics session={session} nowMs={nowMs} /></div>
+                            <SessionAttemptsList session={session} />
                             {session.context.promptText ? (
                               <div className="mb-2">
                                 <button type="button" className="inline-flex items-center gap-1.5 text-[11px] text-emerald-200/80 hover:text-emerald-50" onClick={() => togglePrompt(interactionId)}>
                                   <Clipboard className="h-3 w-3" />
                                   {promptSessionIds.has(interactionId) ? uiI18n.t("collapseSentPrompt", {ns: "liveExecution"}) : uiI18n.t("viewSentPrompt", {ns: "liveExecution"})}
                                 </button>
+                                {session.context.promptTextTruncated ? (
+                                  <div className="mt-1 text-[10px] text-amber-200/80">{uiI18n.t("promptTextTruncatedNotice", {ns: "liveExecution"})}</div>
+                                ) : null}
                                 {promptSessionIds.has(interactionId) ? (
                                   <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-emerald-400/20 bg-black/20 p-2 text-[11px] leading-5 text-emerald-100/85">{session.context.promptText}</pre>
                                 ) : null}
@@ -500,6 +506,9 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                             {session.reasoning ? (
                               <div className="mb-3 border-l-2 border-amber-300/35 pl-3">
                                 <div className="mb-1 text-[11px] font-semibold text-amber-200/80"><UiText namespace="liveExecution" messageKey="presentation.reasoningCharacters" count={session.totalReasoningChars} values={{quantity:formatNumber(session.totalReasoningChars)}} /></div>
+                                {session.reasoningTruncated ? (
+                                  <div className="mb-1 text-[10px] text-amber-200/80">{uiI18n.t("reasoningTruncatedNotice", {ns: "liveExecution"})}</div>
+                                ) : null}
                                 <pre className="m-0 whitespace-pre-wrap break-words text-amber-100/80">{session.reasoning}</pre>
                               </div>
                             ) : null}
@@ -524,7 +533,19 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
             )}>
               <span>{followingLatest ? uiI18n.t("followingLatestOutput", {ns: "liveExecution"}) : uiI18n.t("pausedAtReadingPosition", {ns: "liveExecution"})}</span>
               {!briefMode ? (
-                <Button type="button" size="sm" variant="ghost" className="h-7 px-2 font-mono text-xs text-emerald-200 hover:bg-emerald-400/10 hover:text-emerald-50" onClick={scrollToLatest}>{uiI18n.t("backToLatestOutput", {ns: "liveExecution"})}</Button>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 font-mono text-[11px] text-emerald-200/80 hover:bg-emerald-400/10 hover:text-emerald-50"
+                    title={uiI18n.t("cacheToggleTitle", {ns: "liveExecution"})}
+                    onClick={() => setCacheEnabled?.(!(cacheEnabled ?? true))}
+                  >
+                    {(cacheEnabled ?? true) ? uiI18n.t("cachePersistedOn", {ns: "liveExecution"}) : uiI18n.t("cacheMemoryOnly", {ns: "liveExecution"})}
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" className="h-7 px-2 font-mono text-xs text-emerald-200 hover:bg-emerald-400/10 hover:text-emerald-50" onClick={scrollToLatest}>{uiI18n.t("backToLatestOutput", {ns: "liveExecution"})}</Button>
+                </div>
               ) : (
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-emerald-300/60">Live</span>
               )}

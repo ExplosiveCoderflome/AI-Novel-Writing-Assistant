@@ -119,5 +119,12 @@ export function describeWorkspaceFocus(
     };
   }
 
+  if (selection.kind === "reader_studio") {
+    return {
+      label: t("readerStudio.focusLabel"),
+      context: "作者当前正在查看本书的独立试读反馈、二稿精修建议与本书创作偏好。",
+    };
+  }
+
   return null;
 }

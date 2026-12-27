@@ -71,7 +71,7 @@ export function createKernelPreparationPromptInvoker(deps: PreparationPromptDepe
         contextBlocks: request.contextBlocks, options: nativeOptions }), outputTokens: prepared.description.outputTokens }, async (_saved, requestKey) => {
       await deps.fence(run);
       const generated = await prepared.execute(() => runKernelRequestScope({ unit: run.progress.unit, requestKey,
-        maxRequests: deps.requestLimit(run), reserveTokens: prepared.reserveTokens, budget: deps.budget,
+        maxRequests: deps.requestLimit(run), countsTowardModelCallLimit: false, reserveTokens: prepared.reserveTokens, budget: deps.budget,
         fence: () => deps.fence(run) }, () => (deps.invokePrompt ?? runStructuredPrompt)(actual)));
       if ((await deps.preflight.prepare(actual)).description.identity !== prepared.description.identity) throw new ProductionSnapshotConflictError();
       await deps.fence(run);

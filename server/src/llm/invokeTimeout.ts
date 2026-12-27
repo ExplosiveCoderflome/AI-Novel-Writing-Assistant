@@ -166,7 +166,14 @@ export function createStreamTimeoutController(input: {
         promise.catch(() => undefined);
         return Promise.reject(terminalError);
       }
-      return Promise.race([promise, terminalPromise]);
+      const raced = Promise.race([promise, terminalPromise]);
+      // When timeout/abort wins, the underlying work may stay pending forever
+      // (e.g. stalled iterator.next). Attach a quiet handler so later settlement
+      // cannot become an unhandledRejection after the consumer already moved on.
+      void raced.catch(() => {
+        promise.catch(() => undefined);
+      });
+      return raced;
     },
   };
 }

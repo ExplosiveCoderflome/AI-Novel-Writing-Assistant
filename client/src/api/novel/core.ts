@@ -65,6 +65,13 @@ export async function getNovelDetail(id: string) {
   return data;
 }
 
+export interface CreatedNovelFoundation {
+  aiRecommended: boolean;
+  recommendation: NovelCreateResourceRecommendation;
+  promptBlock: string;
+  foundationBrief: string;
+}
+
 export async function createNovel(payload: {
   manualWorkflowTaskId?: string;
   title: string;
@@ -77,6 +84,7 @@ export async function createNovel(payload: {
   genreId?: string;
   primaryStoryModeId?: string;
   secondaryStoryModeId?: string | null;
+  resourceRecommendation?: NovelCreateResourceRecommendation;
   powerSystemPreference?: "ai_recommend" | "none" | "soft" | "ranked";
   worldId?: string;
   writingLanguage?: WritingLanguage;
@@ -107,7 +115,7 @@ export async function createNovel(payload: {
   referenceBookAnalysisId?: string;
   referenceBookAnalysisSections?: BookAnalysisSectionKey[];
 }, errorPresentation?: "inline") {
-  const { data } = await apiClient.post<ApiResponse<Novel & NovelWorkspaceEntry>>("/novels", payload, {errorPresentation});
+  const { data } = await apiClient.post<ApiResponse<Novel & NovelWorkspaceEntry & { foundation?: CreatedNovelFoundation }>>("/novels", payload, {errorPresentation});
   return data;
 }
 

@@ -15,7 +15,11 @@ process.env.DATABASE_URL = `file:${database}`;
 process.env.AI_NOVEL_DATABASE_MODE = "sqlite";
 
 const { prisma } = loadTypeScript("../../src/db/prisma.ts", __filename);
-const { BookOpeningAgentService, bookOpeningScopeKey } = loadTypeScript("../../src/app/director/bookOpeningAgent/service.ts", __filename);
+const {
+  BOOK_OPENING_LIST_SESSIONS_LIMIT,
+  BookOpeningAgentService,
+  bookOpeningScopeKey,
+} = loadTypeScript("../../src/app/director/bookOpeningAgent/service.ts", __filename);
 
 let clock = Date.UTC(2026, 0, 1);
 
@@ -40,15 +44,17 @@ test.after(async () => {
   await prisma.$disconnect();
 });
 
-test("listSessions keeps the 15 most recent sessions and counts all of their turns", async () => {
+test("listSessions keeps the 30 most recent sessions and counts all of their turns", async () => {
   await prisma.agentConversationTurn.deleteMany({});
-  for (let index = 1; index <= 15; index += 1) {
+  assert.equal(BOOK_OPENING_LIST_SESSIONS_LIMIT, 30);
+  const totalSeeded = BOOK_OPENING_LIST_SESSIONS_LIMIT + 5;
+  for (let index = 1; index <= totalSeeded; index += 1) {
     await seedSession(`s${String(index).padStart(2, "0")}`, 12);
   }
   const sessions = await new BookOpeningAgentService(prisma).listSessions();
-  assert.equal(sessions.length, 15);
-  assert.equal(sessions[0].sessionId, "s15");
-  assert.equal(sessions[14].sessionId, "s01");
+  assert.equal(sessions.length, BOOK_OPENING_LIST_SESSIONS_LIMIT);
+  assert.equal(sessions[0].sessionId, `s${String(totalSeeded).padStart(2, "0")}`);
+  assert.equal(sessions[BOOK_OPENING_LIST_SESSIONS_LIMIT - 1].sessionId, "s06");
   assert.ok(sessions.every(session => session.turnCount === 12));
 });
 

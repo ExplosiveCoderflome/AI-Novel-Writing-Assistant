@@ -58,6 +58,9 @@ contextBridge.exposeInMainWorld("__AI_NOVEL_DESKTOP__", {
   getUpdaterSnapshot: () => ipcRenderer.invoke("desktop:get-updater-snapshot"),
   getLanAccessSnapshot: () => ipcRenderer.invoke("desktop:get-lan-access-snapshot"),
   setLanAccessEnabled: (enabled: boolean) => ipcRenderer.invoke("desktop:set-lan-access-enabled", enabled),
+  getDiagnosticsSnapshot: () => ipcRenderer.invoke("desktop:get-diagnostics-snapshot"),
+  setDiagnosticsEnabled: (enabled: boolean) => ipcRenderer.invoke("desktop:set-diagnostics-enabled", enabled),
+  openExternalUrl: (url: string) => ipcRenderer.invoke("desktop:open-external-url", url),
   subscribeUpdaterStatus: (listener: (snapshot: unknown) => void) => {
     const wrappedListener = (_event: unknown, snapshot: unknown) => {
       listener(snapshot);

@@ -7,6 +7,7 @@ import {
   type RunContract,
 } from "../../modules/director";
 import { StoryMacroPlanService } from "../../services/novel/storyMacro/StoryMacroPlanService";
+import { readNovelManualFoundationBrief } from "../../services/novel/director/foundationBrief";
 import type { DirectorBookContractPromptInput } from "../../prompting/prompts/novel/directorPlanning.prompts";
 import { parseBookGoalJson } from "@ai-novel/shared/types/director/bookGoal";
 import { buildDirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
@@ -64,8 +65,10 @@ export async function bookContractInput(context: StepContext, macroService: Stor
   const explicitEndingDirection = extractExplicitEndingDirection(input.storyInput);
   const bookGoal = parseBookGoalJson(novel.bookGoalJson);
   const writingLanguage = normalizeWritingLanguage(novel.writingLanguage);
+  const foundationBrief = await readNovelManualFoundationBrief(novel.id);
   return {idea: input.storyInput, targetChapterCount: input.estimatedChapterCount, storyMacroPlan: macro,
     ...(bookGoal ? { bookGoal } : {}), writingLanguage,
+    ...(foundationBrief ? { foundationBrief } : {}),
     context: {title: novel.title, description: novel.description ?? undefined, targetAudience: novel.targetAudience ?? undefined,
       bookSellingPoint: novel.bookSellingPoint ?? undefined, genreId: novel.genreId ?? undefined,
       writingMode: novel.writingMode === "continuation" ? "continuation" : "original",

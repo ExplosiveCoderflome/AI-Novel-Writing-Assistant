@@ -13,7 +13,10 @@ export interface CreativeDecisionInput {
 export class NovelDecisionService {
   async list(novelId: string) {
     return prisma.creativeDecision.findMany({
-      where: { novelId },
+      where: {
+        novelId,
+        category: { not: "author_preference_rule" },
+      },
       orderBy: [{ importance: "desc" }, { createdAt: "desc" }],
       take: 200,
     });

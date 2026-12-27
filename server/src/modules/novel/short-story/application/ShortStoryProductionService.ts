@@ -593,7 +593,8 @@ export class ShortStoryProductionService {
             scheduleHeartbeat();
           });
         }, this.segmentHeartbeatMs);
-        heartbeatTimer.unref();
+        // Keep the heartbeat ref'd for the duration of the model call (NB-28).
+        // stopHeartbeat() always clears it on lease loss (count === 0) and in finally.
       };
       scheduleHeartbeat();
       try {

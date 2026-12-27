@@ -9,6 +9,8 @@ export interface InvocationUsageRecord {
     chainId?: string | null;
     parentInvocationId?: string | null;
     structuredMode?: string | null;
+    routeDegraded?: boolean;
+    fallbackUsed?: boolean;
     budgetTrace?: LlmOutputBudgetTrace | null;
     finishReason?: string | null;
     provider: string | null;

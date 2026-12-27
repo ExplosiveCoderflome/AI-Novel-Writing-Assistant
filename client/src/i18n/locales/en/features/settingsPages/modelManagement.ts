@@ -101,5 +101,30 @@ export default {
       "label": "Progress update",
       "description": "Get notified when the director changes stages or reaches a milestone."
     }
+  },
+  "routePreflight": {
+    "button": "Preflight Check",
+    "checking": "Checking…",
+    "failed": "Route preflight check failed. Please try again.",
+    "compatibleBadge": "Route compatible",
+    "incompatibleBadge": "Compatibility issue found",
+    "summaryLine": "Protocol {{protocol}} · Auth {{authMode}} · Output cap {{maxTokens}} ({{budgetSource}}) · Capabilities {{capabilitySource}} · Fallback {{fallback}}",
+    "maxTokensDefault": "Provider default",
+    "fallbackOn": "Enabled ({{target}})",
+    "fallbackOnGeneric": "Enabled",
+    "fallbackOff": "Disabled",
+    "budgetSources": {
+      "explicit_request": "Explicit request",
+      "saved_task_route": "Task route",
+      "model_default": "Model default",
+      "unknown": "Unknown"
+    },
+    "capabilitySources": {
+      "builtin_catalog": "Built-in catalog",
+      "registered_adapter": "Registered adapter",
+      "compatibility_probe": "Compatibility probe",
+      "unknown": "Unknown (conservative)"
+    },
+    "staleHint": "Route fields changed since the last preflight. Run preflight again to refresh."
   }
 } as const;

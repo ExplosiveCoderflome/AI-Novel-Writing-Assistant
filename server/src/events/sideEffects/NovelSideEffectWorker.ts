@@ -79,9 +79,7 @@ export class NovelSideEffectWorker {
         await this.startupRecoveryPromise;
       }
       const sweepIntervalMs = Math.max(5_000, Math.floor(this.leaseMs / 2));
-      let sweptThisTick = false;
       const runExpirySweep = async (): Promise<number> => {
-        sweptThisTick = true;
         this.lastExpirySweepAt = Date.now();
         try {
           return await this.jobService.recoverExpiredRunningJobs();
@@ -97,15 +95,6 @@ export class NovelSideEffectWorker {
         workerId: this.workerId,
         leaseMs: this.leaseMs,
       });
-      if (!job && !sweptThisTick) {
-        const recovered = await runExpirySweep();
-        if (recovered > 0) {
-          job = await this.jobService.leaseNext({
-            workerId: this.workerId,
-            leaseMs: this.leaseMs,
-          });
-        }
-      }
       if (!job) {
         return;
       }

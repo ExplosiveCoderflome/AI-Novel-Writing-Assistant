@@ -18,6 +18,7 @@ import {saveChapterPlanEdit} from "./revisions/chapterPlan";
 import {authorizeChapterBudget, readPausedChapterBudget, readChapterUsageCounters, observeChapterUsage} from "../../services/novel/production/usage";
 import type {DirectorChapterBudgetGrant} from "@ai-novel/shared/types/director/chapterBudget";
 import {readProductionBatchImplementation,readKernelUnitOutcome,resumeKernelProduction,cancelKernelProduction} from "./productionKernel";
+import {NovelCorePipelineService} from "../../services/novel/novelCorePipelineService";
 
 /** Reads saved business assets in the same transaction as gate confirmation. */
 export async function readEditedArtifact(input: {contract: RunContract; type: string; contentRef: string; expectedVolumePlanVersionId?: string; proseReview?: import("@ai-novel/shared/types/director/proseReview/discussion").BatchProseReview; assetEdit?: ReviewAssetEdit; chapterPlanEdit?: import("@ai-novel/shared/types/director/revision").ChapterPlanRevision}, tx: Prisma.TransactionClient) {
@@ -139,9 +140,30 @@ export async function resumeBusiness(contract: RunContract, tx: Prisma.Transacti
 
 export async function cancelBusiness(contract: RunContract, tx: Prisma.TransactionClient) {
   if (await readProductionBatchImplementation(tx,contract) === "kernel") return cancelKernelProduction(contract,tx);
+  const now = new Date();
   const jobs = await tx.generationJob.findMany({where: {novelId: contract.novelId, status: {in: ["queued","running"]}}});
   for (const job of jobs) {
     if (parsePipelinePayload(job.payload).directorNext?.runId !== contract.runId) continue;
-    await tx.generationJob.update({where: {id: job.id}, data: {cancelRequestedAt: new Date(), ...(job.status === "queued" ? {status: "cancelled", pendingManualRecovery: false} : {})}});
+    const hasNoLiveLease = job.executionOwner === null
+      || job.executionLeaseExpiresAt === null
+      || (job.executionLeaseExpiresAt instanceof Date && job.executionLeaseExpiresAt.getTime() <= now.getTime());
+    const finalizeImmediately = job.status === "queued"
+      || (!NovelCorePipelineService.isJobActiveInProcess(job.id) && hasNoLiveLease);
+    await tx.generationJob.update({
+      where: {id: job.id},
+      data: {
+        cancelRequestedAt: now,
+        ...(finalizeImmediately
+          ? {
+              status: "cancelled",
+              finishedAt: now,
+              heartbeatAt: null,
+              executionOwner: null,
+              executionLeaseExpiresAt: null,
+              pendingManualRecovery: false,
+            }
+          : {}),
+      },
+    });
   }
 }

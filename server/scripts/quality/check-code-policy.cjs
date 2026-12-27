@@ -46,10 +46,36 @@ function listSources(directory) {
   });
 }
 
+const MAX_SERVER_SOURCE_LINES = 1300;
+const GRANDFATHERED_OVERSIZED_SERVER_FILES = new Set([
+  "services/world/worldStructure.ts",
+]);
+
+function inspectFileLineCount(source, filename = "source.ts", options = {}) {
+  const maxLines = options.maxLines ?? MAX_SERVER_SOURCE_LINES;
+  const grandfathered = options.grandfathered ?? GRANDFATHERED_OVERSIZED_SERVER_FILES;
+  const normalized = filename.replace(/\\/g, "/");
+  if (grandfathered.has(normalized)) {
+    return [];
+  }
+  const lineCount = source.split(/\r?\n/).length;
+  if (lineCount > maxLines) {
+    return [`${normalized}:${lineCount} 源码超过 ${maxLines} 行红线，须先按职责拆分再扩展功能`];
+  }
+  return [];
+}
+
 if (require.main === module) {
   const root = path.resolve(__dirname, "../../src");
   const files = listSources(root);
-  const errors = files.flatMap((file) => inspectSource(fs.readFileSync(file, "utf8"), path.relative(root, file)));
+  const errors = files.flatMap((file) => {
+    const content = fs.readFileSync(file, "utf8");
+    const rel = path.relative(root, file);
+    return [
+      ...inspectSource(content, rel),
+      ...inspectFileLineCount(content, rel),
+    ];
+  });
   if (errors.length) {
     console.error(errors.join("\n"));
     process.exitCode = 1;
@@ -58,4 +84,9 @@ if (require.main === module) {
   }
 }
 
-module.exports = { inspectSource };
+module.exports = {
+  inspectSource,
+  inspectFileLineCount,
+  MAX_SERVER_SOURCE_LINES,
+  GRANDFATHERED_OVERSIZED_SERVER_FILES,
+};

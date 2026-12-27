@@ -36,7 +36,7 @@ test("manual creation and draft restoration preserve platform and collaboration 
       assert.equal(Object.hasOwn(restored, "provider"), false);
     }
     const read = file => fs.readFileSync(path.join(root, "src", file), "utf8");
-    assert.match(read("pages/novels/NovelCreate.tsx"), /buildManualNovelCreatePayload\(basicForm, task\.data\.id, llmSelection\)/);
+    assert.match(read("pages/novels/NovelCreate.tsx"), /buildManualNovelCreatePayload\(basicForm, task\.data\.id, llmSelection(?:,\s*appliedRecommendation)?\)/);
     assert.match(read("pages/novels/hooks/useNovelEditInitialization.ts"), /writingPlatformPreference: detail\.writingPlatform \?\? "ai_recommend"/);
     assert.match(read("pages/novels/components/creationResources/recommendations/ResourceRecommendationCard.tsx"), /temperature: 0\.3/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

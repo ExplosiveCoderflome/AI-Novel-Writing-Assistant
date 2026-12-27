@@ -55,6 +55,9 @@ export interface ChapterEditorShellProps {
   /** When true, the host handles busy/unsaved leave confirmation instead of calling window.confirm. */
   externalLeaveGuard?: boolean;
   onChapterSaved?: () => Promise<void>;
+  hasDownstreamChapters?: boolean;
+  onHandoffToBookEdit?: (prompt: string) => void;
+  onHandoffToStoryBranching?: (request: { forkAfterChapterOrder: number; authorQuestion: string }) => void;
   initialImpact?: {
     key: string;
     paragraph: number;

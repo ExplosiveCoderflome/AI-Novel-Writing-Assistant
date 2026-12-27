@@ -78,6 +78,7 @@ export interface OutlineProposal {
   status: string;
   requestText?: string | null;
   proposalJson: string;
+  sessionId?: string;
 }
 
 export interface PendingOutlineProposal {

@@ -95,3 +95,25 @@ test('a non-confirmation pause keeps the saved reason without inventing unknown 
     return true;
   });
 });
+
+test('a server_restarted pause returns readable guidance and uiMessage while preserving internal pause.reason', async () => {
+  assert.equal(typeof api.createManualChapterEntry, 'function');
+  const deps = {db: {
+    novel: {findUnique: async () => null, findUniqueOrThrow: async () => null}, chapter: {findFirst: async () => null},
+    directorNextRunControl: {findUniqueOrThrow: async () => ({status: 'paused',
+      pauseJson: JSON.stringify({kind: 'manual_recovery', reason: 'server_restarted'})})},
+  }, enabled: () => true, commands: () => ({execute: async () => ({runId: 'manual-run'})}), wake: () => {}};
+  const entry = api.createManualChapterEntry(deps);
+  await assert.rejects(entry.waitForResult('book', 'chapter', 'manual-run'), error => {
+    assert.equal(error.statusCode, 409);
+    assert.equal(error.details.pauseKind, 'manual_recovery');
+    assert.equal(error.details.pause.reason, 'server_restarted');
+    assert.equal(error.details.unknownClaims, null);
+    assert.doesNotMatch(error.message, /server_restarted/);
+    assert.match(error.message, /服务重启/);
+    assert.match(error.message, /额度/);
+    assert.deepEqual(error.details.uiMessage, { key: 'serviceErrors:directorRunPausedAfterServerRestart' });
+    assert.deepEqual(error.details.sourceActionUiMessage, { key: 'serviceErrors:openBookDirectorWorkspace' });
+    return true;
+  });
+});

@@ -17,6 +17,9 @@ export async function withLlmExecutionPolicy<T>(policy: LlmExecutionPolicy, run:
     catch(error){throw state.unsafe ?? error;}
   });
 }
+export function hasActiveLlmExecutionPolicy(): boolean {
+  return Boolean(execution.getStore());
+}
 export function currentStructuredFallbackSnapshot(): StructuredFallbackSettings | undefined {
   const settings = execution.getStore()?.policy.fallback;
   return settings && structuredClone(settings);

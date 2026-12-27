@@ -70,6 +70,10 @@ test("the director module only imports files inside itself", () => {
   const chapterListProgressContractConsumers = new Set([
     "application/factsLoader.ts", "domain/projection.ts", "steps/planning/volumeChapterList.ts",
   ]);
+  // Opt-in experimental DTOs carry launch options and read-only telemetry snapshots.
+  const experimentalOptionsContractConsumers = new Set([
+    "application/factsLoader.ts", "domain/projection.ts", "domain/types.ts", "http/routes.ts",
+  ]);
   for (const file of listTsFiles(moduleRoot)) {
     const source = fs.readFileSync(file, "utf8");
     const isInfrastructure = file === infrastructureRoot || file.startsWith(`${infrastructureRoot}${path.sep}`);
@@ -91,6 +95,18 @@ test("the director module only imports files inside itself", () => {
           && relative.replace(/\\/g, "/") === "domain/projection.ts";
         const allowedChapterListProgressContract = specifier === "@ai-novel/shared/types/volumePlanning"
           && chapterListProgressContractConsumers.has(relative.replace(/\\/g, "/"));
+        const normalizedRelative = relative.replace(/\\/g, "/");
+        const allowedExperimentalOptionsContract = specifier === "@ai-novel/shared/types/director/experimentalOptions"
+          && experimentalOptionsContractConsumers.has(normalizedRelative);
+        if (allowedExperimentalOptionsContract) {
+          if (normalizedRelative === "http/routes.ts") {
+            assert.match(source, /import\s*\{\s*directorExperimentalOptionsSchema\s*\}\s*from\s*["']@ai-novel\/shared\/types\/director\/experimentalOptions["']/);
+          } else {
+            assert.match(source, /import\s+type\s*\{[\s\S]*?\}\s*from\s*["']@ai-novel\/shared\/types\/director\/experimentalOptions["']/);
+          }
+          assert.equal(importSpecifiers(source).filter(value => value === specifier).length, 1,
+            "experimental options permits one contract import per allowed consumer");
+        }
         if (allowedChapterListProgressContract) {
           assert.match(source, /import\s+type\s*\{\s*VolumeChapterListProgress\s*\}\s*from\s*["']@ai-novel\/shared\/types\/volumePlanning["']/);
           assert.equal(importSpecifiers(source).filter(value => value === specifier).length, 1,
@@ -129,7 +145,7 @@ test("the director module only imports files inside itself", () => {
           assert.match(source, /import\s+type\s*\{\s*OutlineBindingRef\s*\}\s*from/);
           assert.equal(importSpecifiers(source).filter(value => value === specifier).length, 1);
         }
-        if ((!isInfrastructure || !allowedInfrastructureImports.has(specifier)) && !allowedRuntimeImport && !allowedHttpImport && !allowedRevisionContract && !allowedChapterBudgetContract && !allowedUnknownClaimContract && !allowedWorkerContract && !allowedRuntimeStatusContract && !allowedChapterListProgressContract && !allowedOutlineBindingContract) {
+        if ((!isInfrastructure || !allowedInfrastructureImports.has(specifier)) && !allowedRuntimeImport && !allowedHttpImport && !allowedRevisionContract && !allowedChapterBudgetContract && !allowedUnknownClaimContract && !allowedWorkerContract && !allowedRuntimeStatusContract && !allowedChapterListProgressContract && !allowedExperimentalOptionsContract && !allowedOutlineBindingContract) {
           violations.push(`${relative} imports package or alias "${specifier}"`);
         }
         continue;

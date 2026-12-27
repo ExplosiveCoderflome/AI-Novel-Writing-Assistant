@@ -100,6 +100,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/agent/runtime.prompts").runtimeSetupIdeationPrompt as UnknownPromptAsset,
   },
   {
+    key: "agent.conversation.compress_summary@v1",
+    load: () => require("../prompts/agent/conversationSummary.prompt").conversationSummaryPrompt as UnknownPromptAsset,
+  },
+  {
     key: "audit.chapter.full@v3",
     load: () => require("../prompts/audit/audit.prompts").auditChapterPrompt as UnknownPromptAsset,
   },
@@ -318,6 +322,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
   {
     key: "novel.director.book_opening_agent@v2",
     load: () => require("../prompts/novel/director/bookOpeningAgent.prompt").bookOpeningAgentPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.director.book_opening_agent@v3",
+    load: () => require("../prompts/novel/director/bookOpeningAgent.prompt").bookOpeningAgentPromptV3 as UnknownPromptAsset,
   },
   {
     key: "novel.director.book_opening_trial_scene@v1",
@@ -782,5 +790,65 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
   {
     key: "world.axioms.suggest@v1",
     load: () => require("../prompts/world/world.prompts").worldAxiomSuggestionPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.reader.chapter_cold_read@v1",
+    load: () => require("../prompts/novel/reader/independentReader.prompts").independentReaderChapterPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.reader.curve_diagnosis@v1",
+    load: () => require("../prompts/novel/reader/independentReader.prompts").readingCurveDiagnosisPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.author.preference_extract@v1",
+    load: () => require("../prompts/novel/personalization/authorPreference.prompts").authorPreferenceExtractPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.review.focused_plan@v1",
+    load: () => require("../prompts/novel/review/manuscriptReview.prompts").focusedReviewPlanPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.review.focused_chapter_evidence@v1",
+    load: () => require("../prompts/novel/review/manuscriptReview.prompts").focusedChapterEvidencePrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.review.focused_cross_chapter_synthesis@v1",
+    load: () => require("../prompts/novel/review/manuscriptReview.prompts").focusedCrossChapterSynthesisPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.review.checkup_chapter_signals@v1",
+    load: () => require("../prompts/novel/review/manuscriptReview.prompts").checkupChapterSignalsPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.review.full_book_checkup_summary@v1",
+    load: () => require("../prompts/novel/review/manuscriptReview.prompts").fullBookCheckupSummaryPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.review.checkup_candidate_preview@v1",
+    load: () => require("../prompts/novel/review/manuscriptReview.prompts").reviewCandidatePreviewPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.learning.comparative_study@v1",
+    load: () => require("../prompts/novel/learning/bookLearning.prompts").comparativeStudyPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.learning.post_revision_recheck@v1",
+    load: () => require("../prompts/novel/learning/bookLearning.prompts").postRevisionRecheckPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.editing.second_draft_plan@v1",
+    load: () => require("../prompts/novel/editing/secondDraft.prompts").secondDraftPlanPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.director.adaptive_window_strategy@v1",
+    load: () => require("../prompts/novel/director/adaptiveStrategy.prompts").adaptiveWindowStrategyPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.branching.explore_routes@v1",
+    load: () => require("../prompts/novel/branching/storyBranching.prompts").storyBranchExplorePrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.agency.character_turn@v1",
+    load: () => require("../prompts/novel/agency/characterAgency.prompts").characterAgencyTurnPrompt as UnknownPromptAsset,
   },
 ];

@@ -163,6 +163,9 @@ export interface PromptExecutionMeta {
   resolvedProvider?: LLMProvider;
   resolvedModel?: string;
   fallbackUsed?: boolean;
+  routeDegraded?: boolean;
+  routeDegradedReason?: string | null;
+  primaryErrorSummary?: string | null;
   latencyMs: number;
   invocation: PromptInvocationMeta;
   tokenUsage?: LlmTokenUsageSnapshot | null;

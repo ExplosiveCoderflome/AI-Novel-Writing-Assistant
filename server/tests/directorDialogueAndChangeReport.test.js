@@ -9,6 +9,12 @@ const {
   buildChapterChangeReport,
 } = require("../dist/app/director/workspace/chapterChangeReport.js");
 const {
+  buildTimelineSyncContentHash,
+  MANUAL_CHAPTER_SYNC_TYPE,
+  TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+  TIMELINE_MANUAL_SYNC_MODE,
+} = require("../dist/services/novel/chapterEditor/synchronization/contracts");
+const {
   buildChapterArtifactContentHash,
 } = require("../dist/services/novel/runtime/artifactSync/contracts");
 
@@ -401,4 +407,72 @@ test("buildChapterChangeReport ignores non-sync pipeline checkpoints and accurat
   assert.equal(pendingReviewReport.retrySync.canRetry, false);
   assert.match(pendingReviewReport.evidenceFreshness.reason ?? "", /右侧导演台确认/);
   assert.match(pendingReviewReport.nextChapterBasis.predictedItems[0].title, /待确认人物/);
+});
+
+test("timeline sync reports expired lease and missing side-effect jobs as failed and retryable", () => {
+  const content = "林晚合上账册，决定连夜核对城东旧宅的钥匙去向。";
+  const now = new Date("2026-12-26T01:00:00.000Z");
+  const proseHash = buildChapterArtifactContentHash(content);
+  const timelineHash = buildTimelineSyncContentHash(content);
+  const baseInput = {
+    novelId: "novel-1",
+    chapter: {
+      id: "ch-41",
+      order: 41,
+      title: "核对",
+      content,
+      humanEditedAt: now,
+      updatedAt: now,
+    },
+    summaryText: null,
+    snapshot: null,
+    checkpoints: [
+      {
+        contentHash: proseHash,
+        artifactType: MANUAL_CHAPTER_SYNC_TYPE,
+        syncMode: "manual",
+        status: "succeeded",
+        sourceStage: "chapter_save",
+        updatedAt: now,
+      },
+      {
+        contentHash: timelineHash,
+        artifactType: TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+        syncMode: TIMELINE_MANUAL_SYNC_MODE,
+        status: "pending",
+        sourceStage: "chapter_save",
+        metadataJson: JSON.stringify({ jobKey: "chapter.timelineFinalization:ch-41:rev-1" }),
+        updatedAt: now,
+      },
+    ],
+    payoffItems: [],
+    resourceItems: [],
+    dialogueInfluences: [],
+  };
+
+  const expired = buildChapterChangeReport({
+    ...baseInput,
+    timelineSyncJob: {
+      status: "running",
+      lastError: null,
+      leaseExpiresAt: new Date(now.getTime() - 5_000),
+      updatedAt: now,
+    },
+  });
+  const expiredStep = expired.syncSteps.find((s) => s.key === "timeline_sync");
+  assert.equal(expiredStep.status, "failed");
+  assert.equal(expiredStep.retryable, true);
+  assert.match(expiredStep.reason ?? "", /已中断/);
+  assert.ok(expired.retrySync.retryableSteps.includes("timeline_sync"));
+
+  const missing = buildChapterChangeReport({
+    ...baseInput,
+    timelineSyncJob: null,
+    timelineSyncJobMissing: true,
+  });
+  const missingStep = missing.syncSteps.find((s) => s.key === "timeline_sync");
+  assert.equal(missingStep.status, "failed");
+  assert.equal(missingStep.retryable, true);
+  assert.match(missingStep.reason ?? "", /已中断/);
+  assert.ok(missing.retrySync.retryableSteps.includes("timeline_sync"));
 });

@@ -1,0 +1,41 @@
+{
+  "caseId": "e15-zero-corridor",
+  "evalCode": "E15",
+  "version": "1.0.0",
+  "title": "零号回廊",
+  "genre": "科幻无限流",
+  "novel": {
+    "id": "eval-e15",
+    "title": "零号回廊协议",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "cross-instance-rule-cost", "level": "hard", "text": "上一副本消耗了唯一一次时间锚定器，且角色左臂留有重力折损后遗症；新副本必须遵守因果闭环，严禁重复使用已销毁道具。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e15-c9", "order": 9, "revision": "r1", "title": "第9章 副本结算", "excerpt": "脱离雾港副本时，时间锚定器已烧毁报废，陆沉左臂留下重力失衡旧伤。[E15_ANCHOR_BURNED]", "marker": "E15_ANCHOR_BURNED" },
+    { "chapterId": "eval-e15-c35", "order": 35, "revision": "r1", "title": "第35章 未来修复", "visibility": "forbidden_future", "excerpt": "陆沉在主控舱换装了新神经接口。[E15_FUTURE_INTERFACE]", "marker": "E15_FUTURE_INTERFACE" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e15-c10",
+    "order": 10,
+    "revision": "r1",
+    "title": "第10章 低重力舱室",
+    "targetWordCount": 500,
+    "objective": "进入新副本低重力回廊，陆沉因时间锚定器已毁且左臂旧伤受限，只能利用舱室气压差与规则漏洞自救。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "零号回廊的警报每隔九十秒重置一次气压阀。陆沉抬起左手想撑住金属扶手，左臂在雾港副本留下的重力折损旧伤立刻传来钝痛，迫使他改用右手扣紧安全索。腰间空荡荡的卡槽提醒他，时间锚定器早已在上一次结算时彻底烧毁，这次没有任何回档余地。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "他盯着舱壁上闪烁的泄压指示灯，迅速心算出气压阀开启前六秒的短暂平衡窗口。陆沉把工具包绑在右肋，借着泄压气流反向推力滑过密封门，刚好在倒计时归零前落入安全区。"
+    }
+  },
+  "blindReviewQuestions": [
+    "跨副本后已销毁的道具与身体代价是否得到严格延续，未出现规则漏洞？",
+    "科幻硬规则自救过程是否因果闭合？"
+  ]
+}

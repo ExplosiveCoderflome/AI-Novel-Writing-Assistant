@@ -1,8 +1,11 @@
+import React from "react";
 import axios, { AxiosError } from "axios";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { API_BASE_URL, API_TIMEOUT_MS } from "@/lib/constants";
 import { toast } from "@/components/ui/toast";
-import {shouldToastApiError} from "@/lib/apiErrors";
+import { shouldToastApiError } from "@/lib/apiErrors";
+import { shouldAttachErrorToastGuidance } from "@/lib/diagnosticsFeedback";
+import { ErrorToastDescription } from "@/components/diagnostics";
 import { i18n, localizeMessage, presentApiError } from "@/i18n";
 import { demoVisitorId } from "@/lib/demoSession";
 
@@ -58,8 +61,22 @@ apiClient.interceptors.response.use(
     const {title, description, isGenericServerError: isGenericServerErrorToast} = presentApiError(status, source, error.message, error.code);
 
     if (shouldToastApiError(error.config ?? {}, status)) {
+      const attachGuidance = !sourceAction && shouldAttachErrorToastGuidance({
+        url: error.config?.url,
+        status,
+      });
       if (sourceAction) {
-        toast.error(title, {description, action: sourceAction});
+        toast.error(title, { description, action: sourceAction });
+      } else if (attachGuidance) {
+        toast.error(title, {
+          description: React.createElement(ErrorToastDescription, {
+            description,
+            source: "api_error_toast",
+            status,
+            errorCode: source?.code ?? error.code,
+          }),
+          ...(isGenericServerErrorToast ? { duration: 10000, closeButton: true } : {}),
+        });
       } else if (description) {
         toast.error(
           title,

@@ -12,6 +12,7 @@ import AccessTokenGate from "./components/layout/AccessTokenGate";
 import { APP_RUNTIME } from "./lib/constants";
 import AppRouter from "./router";
 import { Toaster } from "./components/ui/toast";
+import { DiagnosticsFeedbackProvider } from "./components/diagnostics";
 import "./index.css";
 import { ThemeProvider } from "./components/theme/ThemeProvider";
 
@@ -31,12 +32,14 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <AppRouterProvider>
-          <DesktopBootstrapBoundary>
-            <ServerStartupGate>
-              <AccessTokenGate><AppRouter /></AccessTokenGate>
-            </ServerStartupGate>
-          </DesktopBootstrapBoundary>
-          <Toaster />
+          <DiagnosticsFeedbackProvider>
+            <DesktopBootstrapBoundary>
+              <ServerStartupGate>
+                <AccessTokenGate><AppRouter /></AccessTokenGate>
+              </ServerStartupGate>
+            </DesktopBootstrapBoundary>
+            <Toaster />
+          </DiagnosticsFeedbackProvider>
         </AppRouterProvider>
       </QueryClientProvider>
     </ThemeProvider>
