@@ -20,6 +20,7 @@ import {
   saveDesktopExportFile,
   setDesktopDiagnosticsEnabled,
 } from "@/lib/desktop";
+import { syncDesktopDiagnosticsPreference } from "@/lib/desktopDiagnosticsToggle";
 import { copyTextToClipboard, openGithubBugIssueWithReport } from "@/lib/diagnosticsFeedback";
 import { useDiagnosticsFeedback } from "@/components/diagnostics";
 import { AUTO_DIRECTOR_MOBILE_CLASSES } from "@/mobile/autoDirector";
@@ -80,22 +81,25 @@ export default function DiagnosticsSettingsCard() {
     if (!isDesktop || isSaving) {
       return;
     }
+    const previousEnabled = telemetryEnabled;
     setIsSaving(true);
     try {
-      await Promise.all([
-        setDesktopDiagnosticsEnabled(nextEnabled),
-        setDesktopTelemetryEnabled(nextEnabled),
-      ]);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.settings.diagnostics }),
-        queryClient.invalidateQueries({ queryKey: ["desktop", "diagnostics"] }),
-      ]);
+      await syncDesktopDiagnosticsPreference({
+        nextEnabled,
+        previousEnabled,
+        setDesktopMainEnabled: setDesktopDiagnosticsEnabled,
+        setLocalServerEnabled: setDesktopTelemetryEnabled,
+      });
       toast.success(
         t(nextEnabled ? "diagnosticsTelemetryTurnedOn" : "diagnosticsTelemetryTurnedOff"),
       );
     } catch {
       toast.error(t("diagnosticsToggleFailed"));
     } finally {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.settings.diagnostics }),
+        queryClient.invalidateQueries({ queryKey: ["desktop", "diagnostics"] }),
+      ]);
       setIsSaving(false);
     }
   };

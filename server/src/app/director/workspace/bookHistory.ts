@@ -1,3 +1,4 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import type {
   DirectorBookHistoryChapter,
   DirectorBookHistoryChapterSummary,
@@ -162,6 +163,16 @@ function buildPlanningVersions(
       updatedAt: row.updatedAt.toISOString(),
       restorableItems: ["分卷结构", "章纲规划"],
       missingItems: ["章节正文", "角色状态与关系", "世界设定", "时间线与伏笔台账"],
+      restorableItemUiMessages: [
+        { key: "directorNext:historyAndCurve.planningRestorableVolumeStructure" },
+        { key: "directorNext:historyAndCurve.planningRestorableChapterPlans" },
+      ],
+      missingItemUiMessages: [
+        { key: "directorNext:historyAndCurve.planningMissingChapterProse" },
+        { key: "directorNext:historyAndCurve.planningMissingCharacters" },
+        { key: "directorNext:historyAndCurve.planningMissingWorld" },
+        { key: "directorNext:historyAndCurve.planningMissingLedgers" },
+      ],
     };
   });
 }
@@ -199,17 +210,65 @@ function buildRunCheckpoints(
     const status = row.control?.status ?? "unknown";
     const runEpoch = readHistoryRunExecutionEpoch(row.contractJson);
     const isCurrentEpoch = runEpoch !== null && runEpoch === currentEpoch;
-    const summaryParts = [
-      runEpoch === null ? "运行契约损坏（仅只读展示）" : null,
-      row.control?.cursorStepId ? `当前步骤：${row.control.cursorStepId}` : null,
-      gate?.stepId ? `待确认：${gate.stepId}` : null,
-      pause?.reason
-        ? pause.reason === SERVER_RESTARTED_DIRECTOR_PAUSE_REASON
-          ? "暂停原因：服务重启后已安全暂停，等待作者确认继续"
-          : `暂停原因：${pause.reason}`
-        : null,
-      row.control?.failureReason ? `中断原因：${row.control.failureReason}` : null,
-    ].filter(Boolean);
+    const summaryEntries: Array<{ text: string; uiMessage: UiMessage }> = [];
+    if (runEpoch === null) {
+      summaryEntries.push({
+        text: "运行契约损坏（仅只读展示）",
+        uiMessage: { key: "directorNext:historyAndCurve.checkpointPartCorruptContract" },
+      });
+    }
+    if (row.control?.cursorStepId) {
+      summaryEntries.push({
+        text: `当前步骤：${row.control.cursorStepId}`,
+        uiMessage: {
+          key: "directorNext:historyAndCurve.checkpointPartCursorStep",
+          params: { stepId: row.control.cursorStepId },
+        },
+      });
+    }
+    if (gate?.stepId) {
+      summaryEntries.push({
+        text: `待确认：${gate.stepId}`,
+        uiMessage: {
+          key: "directorNext:historyAndCurve.checkpointPartPendingGate",
+          params: { stepId: gate.stepId },
+        },
+      });
+    }
+    if (pause?.reason) {
+      if (pause.reason === SERVER_RESTARTED_DIRECTOR_PAUSE_REASON) {
+        summaryEntries.push({
+          text: "暂停原因：服务重启后已安全暂停，等待作者确认继续",
+          uiMessage: { key: "directorNext:historyAndCurve.checkpointPartPausedServerRestart" },
+        });
+      } else {
+        summaryEntries.push({
+          text: `暂停原因：${pause.reason}`,
+          uiMessage: {
+            key: "directorNext:historyAndCurve.checkpointPartPausedReason",
+            params: { reason: pause.reason },
+          },
+        });
+      }
+    }
+    if (row.control?.failureReason) {
+      summaryEntries.push({
+        text: `中断原因：${row.control.failureReason}`,
+        uiMessage: {
+          key: "directorNext:historyAndCurve.checkpointPartFailureReason",
+          params: { reason: row.control.failureReason },
+        },
+      });
+    }
+    const fallbackSummaryUiMessage: UiMessage = {
+      key: "directorNext:historyAndCurve.checkpointPartFallbackStatus",
+      params: { status, planVersion: row.planVersion },
+    };
+    const restorableItemUiMessages: UiMessage[] = runEpoch === null
+      ? [{ key: "directorNext:historyAndCurve.checkpointRestorableCorrupt" }]
+      : isCurrentEpoch
+        ? [{ key: "directorNext:historyAndCurve.checkpointRestorableCurrent" }]
+        : [{ key: "directorNext:historyAndCurve.checkpointRestorableStale" }];
     return {
       runId: row.id,
       driver: row.driver,
@@ -218,7 +277,12 @@ function buildRunCheckpoints(
       pauseKind: typeof pause?.kind === "string" ? pause.kind : null,
       pauseReason: typeof pause?.reason === "string" ? pause.reason : null,
       cursorStepId: row.control?.cursorStepId ?? null,
-      checkpointSummary: summaryParts.length > 0 ? summaryParts.join(" · ") : `状态：${status}（计划版本 ${row.planVersion}）`,
+      checkpointSummary: summaryEntries.length > 0
+        ? summaryEntries.map((item) => item.text).join(" · ")
+        : `状态：${status}（计划版本 ${row.planVersion}）`,
+      checkpointSummaryUiMessages: summaryEntries.length > 0
+        ? summaryEntries.map((item) => item.uiMessage)
+        : [fallbackSummaryUiMessage],
       affectedChapterRange,
       createdAt: row.createdAt.toISOString(),
       updatedAt: (row.control?.updatedAt ?? row.createdAt).toISOString(),
@@ -229,6 +293,11 @@ function buildRunCheckpoints(
           ? ["步骤检查点与运行记录（仅在导演台恢复）"]
           : ["运行历史记录（只读，不可复活旧代次）"],
       missingItems: ["完整历史正文副本（需通过作品快照取回）", "角色/世界完整回退"],
+      restorableItemUiMessages,
+      missingItemUiMessages: [
+        { key: "directorNext:historyAndCurve.checkpointMissingFullProse" },
+        { key: "directorNext:historyAndCurve.checkpointMissingCharacterWorld" },
+      ],
     };
   });
 }

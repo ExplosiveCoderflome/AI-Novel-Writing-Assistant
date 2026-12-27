@@ -1,3 +1,21 @@
+import { isDemoRouteAvailable } from "./demoRoutePolicy.ts";
+import { resolveMobileTerminalRoute } from "../mobile/terminal/routePolicy.ts";
+
+export const DIAGNOSTICS_SETTINGS_PATH = "/settings/maintenance";
+
+export function canOpenDiagnosticsSettings(input: {
+  isDemo: boolean;
+  isMobile: boolean;
+}): boolean {
+  if (input.isDemo && !isDemoRouteAvailable(DIAGNOSTICS_SETTINGS_PATH)) {
+    return false;
+  }
+  if (input.isMobile && resolveMobileTerminalRoute(DIAGNOSTICS_SETTINGS_PATH).kind === "desktop") {
+    return false;
+  }
+  return true;
+}
+
 const LLM_AND_GENERATION_PATH_PREFIXES = [
   "/llm/",
   "/novels/",

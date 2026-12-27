@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -186,13 +187,41 @@ export function readDesktopTelemetryPreference(appDataDir = resolveAppDataRoot()
   return { enabled: false };
 }
 
+const RETRYABLE_RENAME_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+const MAX_RENAME_ATTEMPTS = 5;
+const RENAME_BACKOFF_BASE_MS = 15;
+const RENAME_SLEEP_ARRAY = new Int32Array(new SharedArrayBuffer(4));
+
+function renamePreferenceWithRetry(tempPath: string, filePath: string): void {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= MAX_RENAME_ATTEMPTS; attempt += 1) {
+    try {
+      fs.renameSync(tempPath, filePath);
+      return;
+    } catch (error) {
+      lastError = error;
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (!code || !RETRYABLE_RENAME_CODES.has(code) || attempt === MAX_RENAME_ATTEMPTS) {
+        break;
+      }
+      Atomics.wait(RENAME_SLEEP_ARRAY, 0, 0, RENAME_BACKOFF_BASE_MS * attempt);
+    }
+  }
+  try {
+    fs.unlinkSync(tempPath);
+  } catch {
+    // Ignore cleanup error when propagating the original rename failure.
+  }
+  throw lastError;
+}
+
 export function writeDesktopTelemetryPreference(enabled: boolean, appDataDir = resolveAppDataRoot()): { enabled: boolean } {
   const filePath = resolveDesktopDiagnosticsPreferencePath(appDataDir);
   const directory = path.dirname(filePath);
   fs.mkdirSync(directory, { recursive: true });
-  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomUUID()}.tmp`;
   const payload = JSON.stringify({ version: PREFERENCE_VERSION, enabled: Boolean(enabled) }, null, 2);
   fs.writeFileSync(tempPath, `${payload}\n`, "utf8");
-  fs.renameSync(tempPath, filePath);
+  renamePreferenceWithRetry(tempPath, filePath);
   return { enabled: Boolean(enabled) };
 }

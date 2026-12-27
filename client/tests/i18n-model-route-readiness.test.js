@@ -6,6 +6,14 @@ import {createRequire} from "node:module";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import {nodeStyles} from "./support/nodeStyles.js";
 import {formatConnectivityStatus,formatStructuredStatus,buildRouteSavePayload,isSameRouteDraft,parseMaxTokens,parseStructuredRetryCount,resolveConnectivityState} from "../src/pages/settings/modelRoutes.utils.ts";
+import {
+  buildHealthCooldownPayload,
+  buildRouteFallbackSavePayload,
+  buildStructuredOverridesPatch,
+  moveArrayItem,
+  routeFallbackDraftHasErrors,
+  validateHealthCooldownDraft,
+} from "../src/pages/settings/models/routes/fallbackConfig.utils.ts";
 
 test("native route formatting and payload rules retain diagnostics, zero latency, retry bounds and protocol values",()=>{
   assert.equal(formatConnectivityStatus(),"尚未检测生效路由。");assert.equal(formatStructuredStatus(null),"结构化诊断：未执行");
@@ -21,6 +29,25 @@ test("native route formatting and payload rules retain diagnostics, zero latency
   assert.equal(parseMaxTokens("9000"),9000);
   assert.equal(isSameRouteDraft(draft,{...buildRouteSavePayload("planner",draft),model:"用户模型"}),true);
   assert.equal(isSameRouteDraft({...draft,maxTokens:""},{...buildRouteSavePayload("planner",draft),model:"用户模型",maxTokens:null}),true);
+
+  assert.deepEqual(validateHealthCooldownDraft({enabled:true,failureThreshold:"0",cooldownSeconds:"4"}),{failureThreshold:true,cooldownSeconds:true});
+  assert.deepEqual(validateHealthCooldownDraft({enabled:true,failureThreshold:"11",cooldownSeconds:"301"}),{failureThreshold:true,cooldownSeconds:true});
+  assert.deepEqual(validateHealthCooldownDraft({enabled:true,failureThreshold:"1",cooldownSeconds:"5"}),{});
+  assert.deepEqual(buildHealthCooldownPayload({enabled:true,failureThreshold:"3",cooldownSeconds:"30"}),{enabled:true,failureThreshold:3,cooldownMs:30000});
+  assert.deepEqual(moveArrayItem(["a","b","c"],2,-1),["a","c","b"]);
+  assert.equal(routeFallbackDraftHasErrors({enabled:true,healthCooldown:{enabled:true,failureThreshold:"2",cooldownSeconds:"60"},chains:{planner:[{...draft,model:""}]}}),true);
+  assert.deepEqual(buildRouteFallbackSavePayload({enabled:true,healthCooldown:{enabled:false,failureThreshold:"2",cooldownSeconds:"60"},chains:{planner:[{...draft,model:" m1 ",temperature:"",maxTokens:""}]}}),{
+    enabled:true,
+    healthCooldown:{enabled:false,failureThreshold:2,cooldownMs:60000},
+    chains:{planner:[{provider:"deepseek",model:"m1",requestProtocol:"anthropic",structuredResponseFormat:"prompt_json",reasoningEffort:null}]},
+  });
+  assert.deepEqual(
+    buildStructuredOverridesPatch(
+      {planner:{enabled:true,provider:"deepseek",model:"old"},writer:{enabled:false}},
+      {planner:{enabled:true,provider:"deepseek",model:"new",temperature:"",maxTokens:"",retryCount:"2",requestProtocol:"auto",structuredResponseFormat:"auto",reasoningEffort:"",overrideProtocol:false,overrideFormat:false,overrideEffort:false}},
+    ),
+    {writer:null,planner:{enabled:true,provider:"deepseek",model:"new",retryCount:2}},
+  );
 });
 
 test("route settings and opening readiness preserve drafts and requests across UI languages",async t=>{
@@ -41,13 +68,14 @@ const providers=[{provider:"deepseek",displayName:"用户中文服务商",isConf
 const routes={taskTypes:["planner","writer"],routes:["planner","writer"].map(taskType=>({taskType,provider:"deepseek",model:"model-stable",temperature:0.7,maxTokens:null,requestProtocol:"auto",structuredResponseFormat:"auto",reasoningEffort:null}))};
 const statuses={testedAt:"2026-12-01T12:34:56Z",statuses:["planner","writer"].map(taskType=>({taskType,provider:"deepseek",model:"model-stable",testedProtocol:"auto",testedFormat:"auto",testedReasoningEffort:null,requestProtocol:"auto",recommendation:{requestProtocol:"openai_compatible",structuredResponseFormat:"json_schema"},plain:{ok:taskType==="planner",latency:0,error:taskType==="writer"?"外部中文连接诊断":null},structured:{ok:true,requestProtocol:"auto",strategy:"prompt_json",reasoningForcedOff:true,fallbackAvailable:false}}))};
 const fallback={enabled:false,provider:"deepseek",model:"model-stable",temperature:0.2,maxTokens:null,retryCount:1,requestProtocol:"openai_responses",structuredResponseFormat:"json_schema",reasoningEffort:"high"};
-const policy=DIRECTOR_ISSUE_POLICY_PRESETS[0].policy,baseline=JSON.stringify({providers,routes,statuses,fallback,policy});let serverRoutes=routes,serverFallback=fallback;
-apiClient.defaults.adapter=async config=>{const body=config.data&&JSON.parse(config.data);calls.push({url:config.url,method:config.method,body});let data;if(config.url==="/llm/model-routes"||config.url==="/llm/model-routes/batch"){if(config.method==="put"){const updates=Array.isArray(body.routes)?body.routes:[body];serverRoutes={...serverRoutes,routes:serverRoutes.routes.map(row=>updates.find(update=>update.taskType===row.taskType)??row)};data=null;}else data=serverRoutes;}else if(config.url==="/llm/structured-fallback"){if(config.method==="put")serverFallback=body;data=serverFallback;}else if(config.url==="/llm/model-routes/connectivity")data=statuses;else if(config.url==="/settings/api-keys")data=providers;else throw new Error("Unexpected request: "+config.url);return{config,status:200,statusText:"OK",headers:{},data:{success:true,data}};};
-const cache=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:Infinity,staleTime:Infinity},mutations:{retry:false,gcTime:0}}});for(const[key,data]of [[queryKeys.settings.apiKeys,providers],[queryKeys.settings.modelRoutes,routes],[queryKeys.settings.modelRouteConnectivity,statuses],[queryKeys.settings.structuredFallback,fallback]])cache.setQueryData(key,{success:true,data});
+const routeFallback={enabled:false,healthCooldown:{enabled:false,failureThreshold:2,cooldownMs:60000},chains:{},coolingDownTargets:[]};
+const policy=DIRECTOR_ISSUE_POLICY_PRESETS[0].policy,baseline=JSON.stringify({providers,routes,statuses,fallback,routeFallback,policy});let serverRoutes=routes,serverFallback=fallback,serverRouteFallback=routeFallback;
+apiClient.defaults.adapter=async config=>{const body=config.data&&JSON.parse(config.data);calls.push({url:config.url,method:config.method,body});let data;if(config.url==="/llm/model-routes"||config.url==="/llm/model-routes/batch"){if(config.method==="put"){const updates=Array.isArray(body.routes)?body.routes:[body];serverRoutes={...serverRoutes,routes:serverRoutes.routes.map(row=>updates.find(update=>update.taskType===row.taskType)??row)};data=null;}else data=serverRoutes;}else if(config.url==="/llm/model-routes/fallback"){if(config.method==="put")serverRouteFallback={...serverRouteFallback,...body,coolingDownTargets:serverRouteFallback.coolingDownTargets};data=serverRouteFallback;}else if(config.url==="/llm/structured-fallback"){if(config.method==="put"){const nextOverrides={...(serverFallback.overrides??{})};if(body.overrides){for(const[k,v]of Object.entries(body.overrides)){if(v===null)delete nextOverrides[k];else nextOverrides[k]=v;}}serverFallback={...serverFallback,...body,...(body.overrides?{overrides:nextOverrides}:{})};}data=serverFallback;}else if(config.url==="/llm/model-routes/connectivity")data=statuses;else if(config.url==="/settings/api-keys")data=providers;else throw new Error("Unexpected request: "+config.url);return{config,status:200,statusText:"OK",headers:{},data:{success:true,data}};};
+const cache=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:Infinity,staleTime:Infinity},mutations:{retry:false,gcTime:0}}});for(const[key,data]of [[queryKeys.settings.apiKeys,providers],[queryKeys.settings.modelRoutes,routes],[queryKeys.settings.modelRouteConnectivity,statuses],[queryKeys.settings.structuredFallback,fallback],[queryKeys.settings.routeFallback,routeFallback]])cache.setQueryData(key,{success:true,data});
 const root=createRoot(document.querySelector("main"));let allow=false;
 function View(){const[version,setVersion]=useState("v2"),[form,setForm]=useState(()=>({...createDefaultNovelBasicFormState(),postGenerationStyleReviewEnabled:false}));return kind==="routes"?<Routes/>:<Stage directorVersion={version} availableDirectorVersions={["v1","v2"]} onDirectorVersionChange={value=>{selected.push({version:value});setVersion(value);}} basicForm={form} onBasicFormChange={patch=>{selected.push(patch);setForm(current=>({...current,...patch}));}} canGenerate={allow} generationDisabledReasons={["外部中文禁用原因"]} directorVersionsError={false} onRetryDirectorVersions={()=>selected.push({retry:true})} isGenerating={false} onBack={()=>selected.push({back:true})} onGenerate={()=>selected.push({generate:true})} issuePolicy={policy} issuePolicyLoading={false} onIssuePolicyChange={value=>selected.push({policy:value})}/>;}
 const render=()=>root.render(<MemoryRouter><QueryClientProvider client={cache}><View/></QueryClientProvider></MemoryRouter>),flush=fn=>act(async()=>{await fn?.();await new Promise(resolve=>setTimeout(resolve,20));});await flush(render);await flush();
-return{calls,selected,policy,flush,locale:value=>flush(()=>setLocale(value)),allow:value=>flush(()=>{allow=value;render();}),copy:(key,params={})=>i18n.t(key,{ns:kind==="routes"?"settingsPages":"novelSetup",...params}),label:taskType=>MODEL_ROUTE_LABELS[taskType].title,status:()=>formatConnectivityStatus(statuses.statuses[1]),keys:()=>cache.getQueryCache().getAll().map(query=>JSON.stringify(query.queryKey)),unchanged:()=>baseline===JSON.stringify({providers,routes,statuses,fallback,policy}),cleanup:async()=>{await flush(()=>root.unmount());cache.clear();await setLocale("zh-CN");}};
+return{calls,selected,policy,flush,locale:value=>flush(()=>setLocale(value)),allow:value=>flush(()=>{allow=value;render();}),copy:(key,params={})=>i18n.t(key,{ns:kind==="routes"?"settingsPages":"novelSetup",...params}),label:taskType=>MODEL_ROUTE_LABELS[taskType].title,status:()=>formatConnectivityStatus(statuses.statuses[1]),keys:()=>cache.getQueryCache().getAll().map(query=>JSON.stringify(query.queryKey)),unchanged:()=>baseline===JSON.stringify({providers,routes,statuses,fallback,routeFallback,policy}),cleanup:async()=>{await flush(()=>root.unmount());cache.clear();await setLocale("zh-CN");}};
 }
 `},bundle:true,platform:"node",format:"esm",packages:"external",jsx:"automatic",alias:{"@":path.join(client,"src")},define:{"import.meta.env":"{}"},outfile:output,logLevel:"silent",plugins:[nodeStyles,{name:"settings-test-leaves",setup(builder){
       builder.onResolve({filter:/^react(?:\/jsx-runtime)?$/},args=>({path:args.path,external:true}));
@@ -92,6 +120,65 @@ return{calls,selected,policy,flush,locale:value=>flush(()=>setLocale(value)),all
       await type(retry,"9");await type(fallback.querySelectorAll("input")[1],"fallback-model");await click(fallback.querySelector('[role="switch"]'));
       const control=fallback.querySelector('[role="switch"]');await h.locale("zh-CN");assert.equal(fallback.querySelector('[role="switch"]'),control);assert.equal(control.getAttribute("aria-checked"),"true");assert.equal(retry.value,"9");
       await click(button(h.copy("saveRecoverySettings"),fallback));assert.deepEqual(h.calls.filter(call=>call.method==="put").at(-1).body,{enabled:true,provider:"deepseek",model:"fallback-model",temperature:0.2,maxTokens:null,retryCount:3,requestProtocol:"openai_responses",structuredResponseFormat:"json_schema",reasoningEffort:"high"});
+    });
+    await run("route fallback chains (#618) and structured overrides/cooldown (#549) validate, preserve drafts across locales, and send exact payloads",async()=>{
+      h=await mount("routes");
+      const chainCard=card(h.copy("routeFallbackTitle"));
+      assert.ok(chainCard.textContent.includes(h.copy("routeFallbackStatusOff")));
+      const thresholdInput=chainCard.querySelector("#route-fallback-threshold");
+      const cooldownInput=chainCard.querySelector("#route-fallback-cooldown");
+      await type(thresholdInput,"99");
+      await click(button(h.copy("routeFallbackSaveButton"),chainCard));
+      assert.equal(h.calls.filter(c=>c.url==="/llm/model-routes/fallback").length,0);
+      assert.ok(chainCard.textContent.includes(h.copy("healthCooldownThresholdError",{min:1,max:10})));
+
+      await type(thresholdInput,"3");
+      await type(cooldownInput,"45");
+      await click(chainCard.querySelectorAll('[role="switch"]')[0]);
+      await click(chainCard.querySelectorAll('[role="switch"]')[1]);
+      await click(button(h.copy("routeFallbackAddChain"),chainCard));
+      await click(button(h.copy("routeFallbackAddTarget"),chainCard));
+      const modelInputs=[...chainCard.querySelectorAll('input[aria-label]')].filter(el=>el.getAttribute("aria-label")===h.copy("routesEnterAModelNameManually"));
+      assert.equal(modelInputs.length,2);
+      await type(modelInputs[0],"backup-first");
+      await type(modelInputs[1],"backup-second");
+      await click(chainCard.querySelectorAll(`button[aria-label="${h.copy("routeFallbackMoveUp")}"]`)[1]);
+      await h.locale("en");
+      assert.ok(chainCard.textContent.includes("Task route fallback chains"));
+      assert.equal(modelInputs[0].value,"backup-second");
+      assert.equal(modelInputs[1].value,"backup-first");
+      await click(button(h.copy("routeFallbackSaveButton"),chainCard));
+      const savedChain=h.calls.find(c=>c.method==="put"&&c.url==="/llm/model-routes/fallback");
+      assert.deepEqual(savedChain.body,{
+        enabled:true,
+        healthCooldown:{enabled:true,failureThreshold:3,cooldownMs:45000},
+        chains:{
+          planner:[
+            {provider:"deepseek",model:"backup-second",requestProtocol:"auto",structuredResponseFormat:"auto",reasoningEffort:null},
+            {provider:"deepseek",model:"backup-first",requestProtocol:"auto",structuredResponseFormat:"auto",reasoningEffort:null},
+          ],
+        },
+      });
+
+      const structuredCard=card(h.copy("structuredRequestRecovery"));
+      await type(structuredCard.querySelector("#structured-fallback-threshold"),"4");
+      await type(structuredCard.querySelector("#structured-fallback-cooldown"),"90");
+      const switches=structuredCard.querySelectorAll('[role="switch"]');
+      await click(switches[1]);
+      await click(button(h.copy("structuredOverridesAdd"),structuredCard));
+      const overrideRetry=structuredCard.querySelector(`input[aria-label="${h.copy("structuredOverridesRetryAria",{task:h.label("planner")})}"]`);
+      await type(overrideRetry,"2");
+      await click(button(h.copy("saveRecoverySettings"),structuredCard));
+      const savedStructured=h.calls.filter(c=>c.method==="put"&&c.url==="/llm/structured-fallback").at(-1);
+      assert.deepEqual(savedStructured.body.healthCooldown,{enabled:true,failureThreshold:4,cooldownMs:90000});
+      assert.deepEqual(savedStructured.body.overrides,{
+        planner:{enabled:true,provider:"deepseek",model:"model-stable",retryCount:2},
+      });
+
+      await click(button(h.copy("structuredOverridesRemove"),structuredCard));
+      await click(button(h.copy("saveRecoverySettings"),structuredCard));
+      const removedStructured=h.calls.filter(c=>c.method==="put"&&c.url==="/llm/structured-fallback").at(-1);
+      assert.deepEqual(removedStructured.body.overrides,{planner:null});
     });
     await run("opening readiness preserves its version, policy and generation gate",async()=>{
       h=await mount("stage");const version=document.querySelector("#opening-director-version"),toggle=document.querySelector('[role="switch"]'),details=document.querySelector("details");

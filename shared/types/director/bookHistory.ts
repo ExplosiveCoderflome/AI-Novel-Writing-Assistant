@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+export const directorBookHistoryUiMessageSchema = z.object({
+  key: z.string(),
+  params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+  fieldPath: z.array(z.union([z.string(), z.number()])).optional(),
+  fallback: z.string().optional(),
+});
+
 export const directorBookHistoryChapterSchema = z.object({
   chapterId: z.string(),
   chapterOrder: z.number().int().positive(),
@@ -42,6 +49,8 @@ export const directorBookHistoryChecklistItemSchema = z.object({
   affectedCount: z.number().int().nonnegative().optional(),
   detail: z.string(),
   legacyCaveat: z.string().nullable().optional(),
+  detailUiMessage: directorBookHistoryUiMessageSchema.optional(),
+  legacyCaveatUiMessage: directorBookHistoryUiMessageSchema.nullable().optional(),
 });
 
 export const directorBookHistorySnapshotSourceSchema = z.enum([
@@ -118,6 +127,8 @@ export const directorBookHistoryPlanningVersionSchema = z.object({
   updatedAt: z.string(),
   restorableItems: z.array(z.string()),
   missingItems: z.array(z.string()),
+  restorableItemUiMessages: z.array(directorBookHistoryUiMessageSchema).optional(),
+  missingItemUiMessages: z.array(directorBookHistoryUiMessageSchema).optional(),
 });
 
 export const directorBookHistoryRunCheckpointSchema = z.object({
@@ -129,6 +140,7 @@ export const directorBookHistoryRunCheckpointSchema = z.object({
   pauseReason: z.string().nullable(),
   cursorStepId: z.string().nullable(),
   checkpointSummary: z.string(),
+  checkpointSummaryUiMessages: z.array(directorBookHistoryUiMessageSchema).optional(),
   affectedChapterRange: z.object({
     from: z.number().int().positive(),
     to: z.number().int().positive(),
@@ -138,6 +150,8 @@ export const directorBookHistoryRunCheckpointSchema = z.object({
   isCurrentEpoch: z.boolean(),
   restorableItems: z.array(z.string()),
   missingItems: z.array(z.string()),
+  restorableItemUiMessages: z.array(directorBookHistoryUiMessageSchema).optional(),
+  missingItemUiMessages: z.array(directorBookHistoryUiMessageSchema).optional(),
 });
 
 export const directorBookHistoryLayersSchema = z.object({

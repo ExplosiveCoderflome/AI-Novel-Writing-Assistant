@@ -897,6 +897,7 @@ export default {
   "learningReferenceChaptersEmpty": "参考书稿在第 {{from}}～{{to}} 章范围内没有可读正文。",
   "learningTargetChaptersEmpty": "当前作品在第 {{from}}～{{to}} 章范围内没有已保存正文。",
   "learningSessionNotFound": "找不到指定的拆书学习记录。",
+  "learningSessionInterruptedOnRestart": "服务在拆书学习执行期间重启，本次后台任务已中断，请重新发起对比学习。",
   "learningRecheckQuestionRequired": "请填写需要复查的原始问题。",
   "learningRecheckChaptersRequired": "请提供修改前后均可读取的同范围章节正文。",
   "learningRetrospectiveNotFound": "找不到对应的改稿复盘记录。",

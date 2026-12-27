@@ -897,6 +897,7 @@ export default {
   "learningReferenceChaptersEmpty": "The reference manuscript has no readable prose in chapters {{from}}–{{to}}.",
   "learningTargetChaptersEmpty": "This book has no saved prose in chapters {{from}}–{{to}}.",
   "learningSessionNotFound": "Learning session not found.",
+  "learningSessionInterruptedOnRestart": "The server restarted while book learning was running. This background session was interrupted—please start the comparison again.",
   "learningRecheckQuestionRequired": "Enter the original review question to recheck.",
   "learningRecheckChaptersRequired": "Provide readable before-and-after prose within the selected chapter range.",
   "learningRetrospectiveNotFound": "Revision retrospective not found.",

@@ -145,7 +145,36 @@ function mapRetrospectiveRow(row: {
   };
 }
 
+export const SERVER_RESTARTED_LEARNING_FAILURE_MESSAGE =
+  "服务在拆书学习执行期间重启，本次后台任务已中断，请重新发起对比学习。";
+
 const activeLearningRuns = new Map<string, AbortController>();
+
+/**
+ * Startup recovery: marks any interrupted `running` BookLearningSession records as `failed`
+ * with a structured uiMessage so the client stops polling and explains the restart interruption.
+ * Never modifies completed, cancelled, or previously failed sessions, nor any book content.
+ */
+export async function recoverInterruptedLearningSessionsOnStartup(options?: {
+  startedAt?: Date;
+}): Promise<{ failedCount: number }> {
+  const failurePayload: StoredLearningFailure = {
+    __learningFailure: true,
+    errorMessage: SERVER_RESTARTED_LEARNING_FAILURE_MESSAGE,
+    errorUiMessage: { key: "serviceErrors:learningSessionInterruptedOnRestart" },
+  };
+  const updated = await prisma.bookLearningSession.updateMany({
+    where: {
+      status: "running",
+      ...(options?.startedAt ? { updatedAt: { lte: options.startedAt } } : {}),
+    },
+    data: {
+      status: "failed",
+      resultJson: JSON.stringify(failurePayload),
+    },
+  });
+  return { failedCount: updated.count };
+}
 
 export async function runComparativeStudy(input: {
   novelId: string;
