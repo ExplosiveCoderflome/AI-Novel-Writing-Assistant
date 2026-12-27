@@ -1,3 +1,4 @@
+import type { UiMessage } from "../api.js";
 import type {
   CharacterKnowledgeSnapshot,
   CreativeIntentSnapshot,
@@ -38,6 +39,8 @@ export interface StaleProjectionNotice {
   chapterOrder?: number;
   chapterId?: string;
   reason: string;
+  reasonUiMessage?: UiMessage;
+  persisted?: boolean;
 }
 
 export interface StoryStateReadResult {
@@ -46,6 +49,7 @@ export interface StoryStateReadResult {
   branchId: string;
   completeness: StoryReadCompleteness;
   missingReasons: string[];
+  missingReasonUiMessages?: UiMessage[];
   blockedCategories: string[];
   sourceChapterHashes: Record<number, string>;
   staleProjections: StaleProjectionNotice[];
@@ -70,6 +74,12 @@ export interface ProseEvidenceLookupQuery {
   maxTokenBudget?: number;
   /** Whether to include confirmed structural world hard rules (ignored for `reader` perspective). */
   includeHardWorldRules?: boolean;
+  /** Maximum distinct matched windows extracted per distant chapter per query. Defaults to 3. */
+  maxMatchesPerChapter?: number;
+  /** Optional AI-assisted semantic clue expansion using registered PromptAsset `novel.context.prose_query_expand@v1`. */
+  enableSemanticExpansion?: boolean;
+  provider?: string;
+  model?: string;
 }
 
 export interface ProseEvidenceExcerpt {
@@ -78,6 +88,7 @@ export interface ProseEvidenceExcerpt {
   chapterTitle: string;
   mode: "recent_full" | "distant_excerpt";
   matchedQuery?: string;
+  matchSource?: "literal" | "semantic_expansion";
   startOffset: number;
   endOffset: number;
   text: string;
@@ -92,10 +103,12 @@ export interface ProseEvidenceLookupResult {
   effectiveMaxChapterOrder: number;
   completeness: StoryReadCompleteness;
   missingReasons: string[];
+  missingReasonUiMessages?: UiMessage[];
   totalEstimatedTokens: number;
   excerpts: ProseEvidenceExcerpt[];
   confirmedHardWorldRules: string[];
   blockedCategories: string[];
+  expandedQueries?: string[];
 }
 
 export type ImpactCertainty = "high" | "medium" | "low";
@@ -105,6 +118,7 @@ export interface ChangeImpactInvalidationItem {
   chapterOrder: number;
   chapterId?: string;
   reason: string;
+  reasonUiMessage?: UiMessage;
 }
 
 export interface ChangeImpactFactualConflict {
@@ -116,8 +130,10 @@ export interface ChangeImpactFactualConflict {
   startOffset: number;
   endOffset: number;
   reason: string;
+  reasonUiMessage?: UiMessage;
   certainty: ImpactCertainty;
   suggestedAction: string;
+  suggestedActionUiMessage?: UiMessage;
 }
 
 export interface ChangeImpactMotivationCandidate {
@@ -126,7 +142,10 @@ export interface ChangeImpactMotivationCandidate {
   chapterTitle: string;
   relatedCharacters: string[];
   reason: string;
+  reasonUiMessage?: UiMessage;
   certainty: ImpactCertainty;
+  assessmentSource?: "literal_candidate" | "ai_causal_review";
+  suggestedAction?: string;
   status: "needs_review";
   authorDecisionRequired: true;
 }
@@ -144,4 +163,6 @@ export interface ThreeLayerChapterChangeImpactReport {
   layer2FactualConflicts: ChangeImpactFactualConflict[];
   layer3MotivationReview: ChangeImpactMotivationCandidate[];
   notes: string[];
+  noteUiMessages?: UiMessage[];
+  persistedInvalidationCount?: number;
 }

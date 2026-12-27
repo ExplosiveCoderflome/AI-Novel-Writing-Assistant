@@ -115,7 +115,9 @@ test("F2 CreativeIntent & WorldFacts: book goal update propagates, volume-1 scop
   assert.equal(updated.data.endingDirection, "林青独自翻开旧账本完成释怀");
 
   const worldFacts = await novelContextReader.readWorldFacts({ novelId });
-  assert.equal(worldFacts.data.hasSupernaturalProhibition, true);
+  assert.ok(worldFacts.data.forbiddenDirections.includes("严禁超自然力量"));
+  assert.ok(worldFacts.data.structuredProhibitions?.some((p) => p.source === "book_goal" && p.text.includes("严禁超自然力量")));
+  assert.equal("hasSupernaturalProhibition" in worldFacts.data, false);
   const unifiedAvoid = buildUnifiedAvoidanceDirective(updated.data, worldFacts.data);
   assert.ok(unifiedAvoid.includes("严禁超自然力量"));
   assert.ok(unifiedAvoid.includes("禁止强行凶杀惊悚转向"));
@@ -451,7 +453,8 @@ test("F2 Production data compatibility: scoped BookContract red lines, structure
     assert.equal(world.completeness, "complete");
     assert.equal(world.data.name, "青石老城现实世界");
     assert.ok(world.sources.some((s) => s.table === "NovelWorld"));
-    assert.equal(world.data.hasSupernaturalProhibition, true);
+    assert.ok(world.data.structuredProhibitions?.some((p) => p.source === "world_taboo" && p.text === "禁止引入异能或幽灵"));
+    assert.ok(world.data.structuredProhibitions?.some((p) => p.source === "book_goal" && p.text === "严禁超自然力量"));
     assert.ok(world.data.forbiddenDirections.includes("禁止引入异能或幽灵"));
     assert.ok(world.data.forbiddenDirections.includes("严禁超自然力量"));
   } finally {
@@ -571,7 +574,7 @@ test("F2 Edge cases: empty NovelWorld falls back to legacy World fields, stage r
     assert.equal(worldWithEmptyObj.completeness, "complete");
     assert.equal(worldWithEmptyObj.data.geography, "旧码头与雨巷");
     assert.equal(worldWithEmptyObj.data.factions, "港务局与老街坊");
-    assert.equal(worldWithEmptyObj.data.hasSupernaturalProhibition, true);
+    assert.ok(worldWithEmptyObj.data.structuredProhibitions?.some((p) => p.source === "world_taboo" && p.text === "禁止出现修仙或异能元素"));
     assert.ok(worldWithEmptyObj.data.rules.some((r) => r.includes("老城港口雨季背景")), "empty {} must still fall back to coverSummary");
     assert.ok(worldWithEmptyObj.data.rules.some((r) => r.includes("严禁出现超自然力量")));
     assert.ok(worldWithEmptyObj.data.forbiddenDirections.includes("禁止出现修仙或异能元素"));
@@ -583,7 +586,7 @@ test("F2 Edge cases: empty NovelWorld falls back to legacy World fields, stage r
       data: { structuredDataJson: null },
     });
     const worldWithNullJson = await novelContextReader.readWorldFacts({ novelId });
-    assert.equal(worldWithNullJson.data.hasSupernaturalProhibition, true);
+    assert.ok(worldWithNullJson.data.forbiddenDirections.includes("禁止出现修仙或异能元素"));
     assert.equal(worldWithNullJson.data.geography, "旧码头与雨巷");
 
     // 2. CreativeIntent: whole-book read must NOT flatten stage red line into forbiddenRules / scope:"book"

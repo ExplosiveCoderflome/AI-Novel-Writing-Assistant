@@ -531,11 +531,16 @@ export const novelExamples: Record<string, unknown> = {
     chapterTitle: "〈章节名〉",
     paragraphs: { "1": "〈本章段落原文〉" },
     characterNames: ["〈角色名〉"],
+    reviewMode: "cross_chapter",
+    targetChapterRange: { fromOrder: 1, toOrder: 3, totalTargetChapters: 3 },
+    peerChapterSummaries: [],
   },
   "novel.review.focused_cross_chapter_synthesis@v1": {
     bookTitle: "〈书名〉",
     userRequest: "〈作者自然语言专项审查要求〉",
     planObjective: "〈审查目标〉",
+    comparisonMethod: "〈跨章对比方法〉",
+    targets: ["〈检查对象〉"],
     coverageStats: {
       totalChapters: 3,
       checkedChapterOrders: [1],
@@ -545,6 +550,7 @@ export const novelExamples: Record<string, unknown> = {
       staleChapterOrders: [],
     },
     chapterObservations: [],
+    insufficientChapters: [],
   },
   "novel.review.checkup_chapter_signals@v1": {
     bookTitle: "〈书名〉",
@@ -568,6 +574,7 @@ export const novelExamples: Record<string, unknown> = {
       staleChapterOrders: [],
     },
     chapterSignals: [],
+    insufficientChapters: [],
   },
   "novel.review.checkup_candidate_preview@v1": {
     bookTitle: "〈书名〉",
@@ -600,6 +607,23 @@ export const novelExamples: Record<string, unknown> = {
       chapterTitle: "〈章节名〉",
       beforeContent: "〈修改前正文〉",
       afterContent: "〈修改后正文〉",
+    }],
+  },
+  "novel.context.prose_query_expand@v1": {
+    queries: ["〈检索线索〉"],
+    chapterCountInScope: 12,
+  },
+  "novel.context.change_impact_causal@v1": {
+    sourceChapterOrder: 5,
+    changeKind: "edit",
+    previousExcerpt: "〈修改前正文片段〉",
+    nextExcerpt: "〈修改后正文片段〉",
+    changedFactTerms: ["〈变更线索词〉"],
+    affectedCharacterNames: ["〈角色名〉"],
+    candidateChapters: [{
+      chapterOrder: 12,
+      chapterTitle: "〈候选章名〉",
+      excerpt: "〈候选章节片段〉",
     }],
   },
 };

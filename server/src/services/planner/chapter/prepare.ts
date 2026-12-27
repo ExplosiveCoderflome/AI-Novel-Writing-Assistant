@@ -181,14 +181,30 @@ export async function prepareChapterPlan(novelId: string, chapterId: string, opt
     openAuditIssueCount: openAuditIssues.length,
     hasRepairableDraft: Boolean(chapter.content?.trim()),
   });
+  const snapshotCharsById = new Map((resolvedStateDrivenContext.snapshot.characters ?? []).map((item) => [item.characterId, item]));
   const adjustedFields = new Map(resolvedStateDrivenContext.snapshot.characters?.flatMap(item => (
     item.forwardAdjustment ? [[item.characterId, item.forwardAdjustment] as const] : []
   )));
-  const characters = rawCharacters.map(item => ({ ...item, ...adjustedFields.get(item.id), name: adjustedFields.get(item.id)?.name ?? item.name }));
-  const chapterSummaries = adjustedFields.size ? await deps.db.chapterSummary.findMany({
-    where: { novelId, chapter: { order: { lt: chapter.order } } },
-    orderBy: { chapter: { order: "desc" } }, take: 4,
-  }) : summaries;
+  const characters = rawCharacters.map((item) => {
+    const snapChar = snapshotCharsById.get(item.id);
+    const forward = adjustedFields.get(item.id);
+    return {
+      ...item,
+      ...(snapChar?.currentGoal !== undefined ? { currentGoal: snapChar.currentGoal } : {}),
+      ...(snapChar?.currentState !== undefined ? { currentState: snapChar.currentState } : {}),
+      ...forward,
+      name: forward?.name ?? item.name,
+    };
+  });
+  // Unbound-outline / default auto-writing keeps the input summaries selection.
+  // Only when historical forward adjustments are active do we re-scope to prior chapters.
+  const chapterSummaries = adjustedFields.size
+    ? await deps.db.chapterSummary.findMany({
+      where: { novelId, chapter: { order: { lt: chapter.order } } },
+      orderBy: { chapter: { order: "desc" } },
+      take: 4,
+    }).catch(() => summaries)
+    : summaries;
   const plannerStateGoalText = buildPlannerStateGoalText({
     summary: resolvedStateDrivenContext.chapterStateGoal?.summary ?? null,
     targetConflicts: resolvedStateDrivenContext.chapterStateGoal?.targetConflicts ?? [],

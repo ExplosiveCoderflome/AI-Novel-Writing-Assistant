@@ -21,6 +21,7 @@ import {
 } from "./chunkFacets";
 import { runWithConcurrency } from "./utils";
 import { loadVersionedChapterSummaryDocuments, buildChapterArtifactContentHash } from "./facts";
+import { clearRagChunkInvalidationForOwner } from "../novel/context/derivedArtifactInvalidation";
 
 type ReindexScope = "novel" | "world" | "all";
 
@@ -722,6 +723,7 @@ export class RagIndexService {
         chunks: 0,
         percent: 1,
       });
+      await clearRagChunkInvalidationForOwner(ownerType, ownerId);
       return { chunks: 0 };
     }
 
@@ -802,6 +804,7 @@ export class RagIndexService {
         chunks: 0,
         percent: 1,
       });
+      await clearRagChunkInvalidationForOwner(ownerType, ownerId);
       return { chunks: 0 };
     }
     if (embedding.vectors.length !== candidates.length) {
@@ -947,6 +950,7 @@ export class RagIndexService {
       chunks: candidates.length,
       percent: 1,
     });
+    await clearRagChunkInvalidationForOwner(ownerType, ownerId);
     return { chunks: candidates.length };
   }
 

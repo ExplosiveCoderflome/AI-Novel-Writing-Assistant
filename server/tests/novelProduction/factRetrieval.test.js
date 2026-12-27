@@ -35,6 +35,7 @@ function fixture() {
     '../../platform/deployment/demo/config':{isDemoMode:()=>false,isDemoRuntime:()=>false},
     './EmbeddingService':{},'./VectorStoreService':{},'./RagContextualChunkService':{RagContextualChunkService:class{}},
     './embeddingModelLimits':{},'./utils':ragUtils,'./chunkFacets':facets,'./facts':{...documents,buildChapterArtifactContentHash:hash},
+    '../novel/context/derivedArtifactInvalidation':{clearRagChunkInvalidationForOwner:async()=>{}},
   });
   return {chapter,summary,prisma,documents,index:new RagIndexService({},{}),
     completeFacts:()=>{writtenFacts.push({text:'后门锁已更换。',category:'revealed'});},

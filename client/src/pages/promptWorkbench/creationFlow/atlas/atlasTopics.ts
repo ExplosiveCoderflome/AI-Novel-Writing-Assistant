@@ -243,6 +243,8 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.review.full_book_checkup_summary", "全书体检汇总与优先项"],
           ["novel.review.checkup_candidate_preview", "生成体检问题候选改写预览"],
           ["novel.learning.post_revision_recheck", "修后复查前后对照"],
+          ["novel.context.prose_query_expand", "扩展远期原文检索线索"],
+          ["novel.context.change_impact_causal", "复核改稿影响因果与动机"],
         ] },
       { id: "chapter-memory", title: "把变化带入后文", description: "正文保存后，对照原文维护摘要、人物状态、时间线和伏笔。", steps: ["extract"],
         prompts: [

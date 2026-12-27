@@ -49,6 +49,7 @@ test("NovelWorkspace mounts reader_studio lazily with zero nested card bloat and
   assert.match(directorySrc, /kind: "reader_studio"/);
 
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/understanding/);
+  assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/understanding\/goal-change-preview/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/reader\/cold-read/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/preferences/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/second-draft\/plan/);
@@ -57,6 +58,9 @@ test("NovelWorkspace mounts reader_studio lazily with zero nested card bloat and
   assert.match(apiSrc, /\/safe-rewrite-preview/);
 
   assert.match(viewSrc, /getNovelConfirmedUnderstanding/);
+  assert.match(viewSrc, /asOfChapter/);
+  assert.match(viewSrc, /previewNovelGoalChangeImpact/);
+  assert.match(viewSrc, /queryKey: \["novel-v1-understanding", book\.novel\.id, asOfChapter\]/);
   assert.match(readerSrc, /runNovelIndependentReader/);
   assert.match(readerSrc, /result\.disclaimer/);
   assert.match(readerSrc, /onHandoffToBookEdit/);
@@ -597,6 +601,95 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
   }
 });
 
+test("Batch 1 D2 understanding renders adoptedDomains and missingReasonUiMessages in zh-CN and en without leaking Chinese in en", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { ReaderAndRevisionStudioView } from './pages/directorNext/workspace/studio/ReaderAndRevisionStudioView';",
+    "export { apiClient } from './api/client';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  const origAdapter = components.apiClient.defaults.adapter;
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.includes("/v1/understanding")) {
+      return ok({
+        novelId: "novel-d2-i18n",
+        title: "Sample Book",
+        asOfChapter: 5,
+        whatAuthorWantsToExpress: "Family reconciliation",
+        desiredReaderExperience: "Quiet warmth",
+        absoluteForbiddenRedLines: ["No supernatural powers"],
+        currentStoryPosition: { latestWrittenChapterOrder: 5, openConflictCount: 2, pendingPayoffCount: 1 },
+        intentVersion: "v1",
+        provenanceSources: ["Novel"],
+        missingReasons: ["当前作品尚未绑定独立世界观记录。"],
+        missingReasonUiMessages: [
+          { key: "serviceErrors:understandingMissingWorld" },
+          { key: "serviceErrors:understandingMissingBookContract" },
+        ],
+        adoptedDomains: [
+          { domain: "creative_intent", completeness: "partial", asOfChapter: 5, adoptedSummary: "Family reconciliation", sourceTables: ["Novel"], missingReasons: [] },
+          { domain: "world_facts", completeness: "missing", asOfChapter: null, adoptedSummary: null, sourceTables: [], missingReasons: [] },
+          { domain: "narrative_state", completeness: "complete", asOfChapter: 5, adoptedSummary: "open:2 payoff:1", sourceTables: ["OpenConflict"], missingReasons: [] },
+        ],
+      });
+    }
+    return ok({});
+  };
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+  });
+
+  const book = {
+    novel: { id: "novel-d2-i18n", title: "Sample Book", estimatedChapterCount: 10, writingLanguage: "en" },
+    chapters: [{ id: "c1", order: 1, title: "Ch 1", content: "Prose", wordCount: 5, status: "completed", updatedAt: "2026-12-27T00:00:00Z", contentVersion: "v1", qualityDebt: null }],
+    materials: { description: "", characterCount: 0, volumeCount: 0, openQualityDebtCount: 0, story: {}, world: null, characters: [], volumes: [] },
+    planning: { volumes: [], beatSheets: [] },
+    reviewContexts: {},
+  };
+
+  for (const locale of ["zh-CN", "en"]) {
+    await components.setLocale(locale);
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } },
+    });
+    const root = createRoot(document.getElementById("root"));
+    await act(async () => {
+      root.render(createElement(
+        QueryClientProvider,
+        { client: qc },
+        createElement(components.ReaderAndRevisionStudioView, { book }),
+      ));
+    });
+    await flushUi(act);
+
+    const section = document.querySelector("section");
+    assert.ok(section, `understanding section must render in ${locale}`);
+    const text = section.textContent ?? "";
+    if (locale === "zh-CN") {
+      assert.ok(text.includes("当前采用资料"));
+      assert.ok(text.includes("创作意图 (部分)"));
+      assert.ok(text.includes("世界观设定 (缺失)"));
+      assert.ok(text.includes("叙事状态 (完整)"));
+      assert.ok(text.includes("尚未绑定独立世界观记录"));
+    } else {
+      assert.ok(text.includes("Adopted Sources"));
+      assert.ok(text.includes("Creative Intent (Partial)"));
+      assert.ok(text.includes("World Facts (Missing)"));
+      assert.ok(text.includes("Narrative State (Complete)"));
+      assert.ok(text.includes("not linked to a dedicated world record"));
+      assert.ok(!/[\u4e00-\u9fff]/.test(text), `English understanding section leaked Chinese text: ${text}`);
+    }
+    await act(async () => root.unmount());
+    qc.clear();
+  }
+});
+
 test("Batch 0A: bilingual read-only branching notice and localized SecondDraftSection English feedback", async (t) => {
   const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
     "export { StoryBranchingSection } from './pages/directorNext/workspace/studio/StoryBranchingSection';",
@@ -789,6 +882,273 @@ test("Batch 0A: bilingual read-only branching notice and localized SecondDraftSe
   await act(async () => { applyBtn2.click(); });
   await flushUi(act);
   assert.ok(toastErrors.some((msg) => /Chapter 1/.test(msg) && /concurrently/i.test(msg) && !/[\u4e00-\u9fff]/.test(msg)));
+
+  await act(async () => root.unmount());
+  qc.clear();
+});
+
+test("Batch 1 studio asOfChapter selector and goal-change preview call the matching APIs", async (t) => {
+  const { require, document, dom, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { ReaderAndRevisionStudioView } from './pages/directorNext/workspace/studio/ReaderAndRevisionStudioView';",
+    "export { apiClient } from './api/client';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  const origAdapter = components.apiClient.defaults.adapter;
+  const understandingCalls = [];
+  const previewCalls = [];
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.includes("/v1/understanding/goal-change-preview")) {
+      previewCalls.push({ url, body: typeof config.data === "string" ? JSON.parse(config.data) : config.data });
+      return ok({
+        novelId: "novel-asof-preview",
+        changedFields: [{ field: "endingDirection", before: "旧结局", after: "新结局方向" }],
+        writtenChapterCount: 2,
+        latestWrittenChapterOrder: 2,
+        affectedWrittenChapters: [{
+          chapterId: "ch-1",
+          chapterOrder: 1,
+          chapterTitle: "开篇",
+          impactKind: "goal_alignment_review",
+          matchedTerms: [],
+          reason: "第 1 章写于目标变更前，建议核对是否与新目标保持一致",
+          reasonUiMessage: { key: "serviceErrors:understandingGoalChangeChapterReview", params: { chapterOrder: 1 } },
+          authorDecisionRequired: true,
+        }],
+        affectedWrittenChapterCount: 1,
+        affectedWrittenChaptersTruncated: false,
+        affectedPayoffs: [],
+        openConflictCount: 0,
+        impactSummary: "检测到 1 项变更",
+        impactSummaryUiMessage: {
+          key: "serviceErrors:understandingGoalChangeSummary",
+          params: { changedCount: 1, writtenCount: 2, affectedChapterCount: 1, affectedPayoffCount: 0 },
+        },
+        notes: [],
+        noteUiMessages: [],
+      });
+    }
+    if (url.includes("/v1/understanding")) {
+      understandingCalls.push({ url, params: config.params ?? null });
+      return ok({
+        novelId: "novel-asof-preview",
+        title: "截止章样书",
+        asOfChapter: config.params?.asOfChapter ?? null,
+        whatAuthorWantsToExpress: "旧结局",
+        desiredReaderExperience: null,
+        absoluteForbiddenRedLines: [],
+        currentStoryPosition: { latestWrittenChapterOrder: 2, openConflictCount: 0, pendingPayoffCount: 0 },
+        intentVersion: "v1",
+        provenanceSources: ["Novel"],
+        missingReasons: [],
+        adoptedDomains: [],
+      });
+    }
+    return ok({});
+  };
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+  });
+
+  const book = {
+    novel: { id: "novel-asof-preview", title: "截止章样书", estimatedChapterCount: 2, writingLanguage: "zh-CN" },
+    chapters: [
+      { id: "ch-1", order: 1, title: "开篇", content: "第一章正文", wordCount: 5, status: "completed", updatedAt: "2026-12-27T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+      { id: "ch-2", order: 2, title: "转折", content: "第二章正文", wordCount: 5, status: "completed", updatedAt: "2026-12-27T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+    ],
+    materials: { description: "", characterCount: 0, volumeCount: 0, openQualityDebtCount: 0, story: {}, world: null, characters: [], volumes: [] },
+    planning: { volumes: [], beatSheets: [] },
+    reviewContexts: {},
+  };
+
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } },
+  });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: qc },
+      createElement(components.ReaderAndRevisionStudioView, { book }),
+    ));
+  });
+  await flushUi(act);
+
+  assert.ok(understandingCalls.length >= 1);
+  assert.equal(understandingCalls[0].params?.asOfChapter, undefined);
+
+  const select = document.querySelector("select");
+  assert.ok(select);
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set;
+    setter.call(select, "1");
+    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  await flushUi(act);
+  assert.ok(
+    understandingCalls.some((call) => Number(call.params?.asOfChapter) === 1),
+    "switching asOfChapter must request understanding with the selected cutoff",
+  );
+  assert.ok(
+    qc.getQueryCache().getAll().some((query) => (
+      Array.isArray(query.queryKey)
+      && query.queryKey[0] === "novel-v1-understanding"
+      && query.queryKey[2] === 1
+    )),
+    "queryKey must include the selected asOfChapter",
+  );
+
+  const endingInput = [...document.querySelectorAll("input")].find((input) => (
+    input.previousElementSibling?.textContent === zhReaderStudio.goalPreviewEndingLabel
+    || input.parentElement?.textContent?.includes(zhReaderStudio.goalPreviewEndingLabel)
+  ));
+  assert.ok(endingInput);
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
+    setter.call(endingInput, "新结局方向");
+    endingInput.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  const previewBtn = [...document.querySelectorAll("button")].find((button) => (
+    button.textContent?.includes(zhReaderStudio.goalPreviewAction)
+  ));
+  assert.ok(previewBtn);
+  await act(async () => { previewBtn.click(); });
+  await flushUi(act);
+
+  assert.equal(previewCalls.length, 1);
+  assert.equal(previewCalls[0].body.nextEndingDirection, "新结局方向");
+  assert.ok(document.body.textContent?.includes("检测到 1 项变更"));
+  assert.ok(document.body.textContent?.includes("第 1 章写于目标变更前"));
+
+  await act(async () => root.unmount());
+  qc.clear();
+});
+
+test("Batch 1 studio goal preview sends cleared fields and empty forbidden directions", async (t) => {
+  const { require, document, dom, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { ReaderAndRevisionStudioView } from './pages/directorNext/workspace/studio/ReaderAndRevisionStudioView';",
+    "export { apiClient } from './api/client';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  const origAdapter = components.apiClient.defaults.adapter;
+  const previewCalls = [];
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.includes("/v1/understanding/goal-change-preview")) {
+      previewCalls.push({ url, body: typeof config.data === "string" ? JSON.parse(config.data) : config.data });
+      return ok({
+        novelId: "novel-goal-clear",
+        changedFields: [{ field: "endingDirection", before: "旧结局", after: null }],
+        writtenChapterCount: 1,
+        latestWrittenChapterOrder: 1,
+        affectedWrittenChapters: [],
+        affectedWrittenChapterCount: 0,
+        affectedWrittenChaptersTruncated: false,
+        affectedPayoffs: [],
+        openConflictCount: 0,
+        impactSummary: "检测到清空变更",
+        impactSummaryUiMessage: {
+          key: "serviceErrors:understandingGoalChangeSummary",
+          params: { changedCount: 1, writtenCount: 1, affectedChapterCount: 0, affectedPayoffCount: 0 },
+        },
+        notes: [],
+        noteUiMessages: [],
+      });
+    }
+    if (url.includes("/v1/understanding")) {
+      return ok({
+        novelId: "novel-goal-clear",
+        title: "清空预览样书",
+        asOfChapter: null,
+        whatAuthorWantsToExpress: "旧结局",
+        desiredReaderExperience: "旧基调",
+        absoluteForbiddenRedLines: ["旧禁区"],
+        currentStoryPosition: { latestWrittenChapterOrder: 1, openConflictCount: 0, pendingPayoffCount: 0 },
+        intentVersion: "v1",
+        provenanceSources: ["Novel"],
+        missingReasons: [],
+        adoptedDomains: [],
+      });
+    }
+    return ok({});
+  };
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+  });
+
+  const book = {
+    novel: { id: "novel-goal-clear", title: "清空预览样书", estimatedChapterCount: 1, writingLanguage: "zh-CN" },
+    chapters: [
+      { id: "ch-1", order: 1, title: "开篇", content: "第一章正文", wordCount: 5, status: "completed", updatedAt: "2026-12-27T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+    ],
+    materials: { description: "", characterCount: 0, volumeCount: 0, openQualityDebtCount: 0, story: {}, world: null, characters: [], volumes: [] },
+    planning: { volumes: [], beatSheets: [] },
+    reviewContexts: {},
+  };
+
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } },
+  });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: qc },
+      createElement(components.ReaderAndRevisionStudioView, { book }),
+    ));
+  });
+  await flushUi(act);
+
+  const endingInput = [...document.querySelectorAll("input")].find((input) => (
+    input.previousElementSibling?.textContent === zhReaderStudio.goalPreviewEndingLabel
+    || input.parentElement?.textContent?.includes(zhReaderStudio.goalPreviewEndingLabel)
+  ));
+  const forbiddenInput = [...document.querySelectorAll("textarea")].find((input) => (
+    input.previousElementSibling?.textContent === zhReaderStudio.goalPreviewForbiddenLabel
+    || input.parentElement?.textContent?.includes(zhReaderStudio.goalPreviewForbiddenLabel)
+  ));
+  assert.ok(endingInput);
+  assert.ok(forbiddenInput);
+
+  const setInputValue = (element, value, proto) => {
+    const setter = Object.getOwnPropertyDescriptor(proto, "value").set;
+    setter.call(element, value);
+    element.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  };
+
+  await act(async () => {
+    setInputValue(endingInput, "临时结局", dom.window.HTMLInputElement.prototype);
+    setInputValue(forbiddenInput, "临时禁区", dom.window.HTMLTextAreaElement.prototype);
+  });
+  await act(async () => {
+    setInputValue(endingInput, "", dom.window.HTMLInputElement.prototype);
+    setInputValue(forbiddenInput, "", dom.window.HTMLTextAreaElement.prototype);
+  });
+
+  const previewBtn = [...document.querySelectorAll("button")].find((button) => (
+    button.textContent?.includes(zhReaderStudio.goalPreviewAction)
+  ));
+  assert.ok(previewBtn);
+  await act(async () => { previewBtn.click(); });
+  await flushUi(act);
+
+  assert.equal(previewCalls.length, 1);
+  assert.equal(previewCalls[0].body.nextEndingDirection, "");
+  assert.deepEqual(previewCalls[0].body.nextForbiddenDirections, []);
+  assert.equal(previewCalls[0].body.nextCoreConflict, undefined);
+  assert.equal(previewCalls[0].body.nextStyleTone, undefined);
+  assert.ok(document.body.textContent?.includes("检测到 1 项变更"));
+  assert.ok(document.body.textContent?.includes("结局方向"));
 
   await act(async () => root.unmount());
   qc.clear();

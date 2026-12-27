@@ -4,6 +4,7 @@ import type {
   AuthorPreferenceCandidate,
   AuthorPreferenceDimension,
   AuthorPreferenceScope,
+  BookGoalChangeImpactPreview,
   ConfirmedAuthorPreferenceRule,
   ConfirmedBookUnderstanding,
   IndependentReaderRunResult,
@@ -23,9 +24,29 @@ import type {
 } from "@ai-novel/shared/types/novel";
 import { apiClient } from "../client";
 
-export async function getNovelConfirmedUnderstanding(novelId: string) {
+export async function getNovelConfirmedUnderstanding(
+  novelId: string,
+  params?: { asOfChapter?: number },
+) {
   const { data } = await apiClient.get<ApiResponse<ConfirmedBookUnderstanding>>(
     `/novels/${novelId}/v1/understanding`,
+    { params },
+  );
+  return data;
+}
+
+export async function previewNovelGoalChangeImpact(
+  novelId: string,
+  payload: {
+    nextEndingDirection?: string | null;
+    nextCoreConflict?: string | null;
+    nextForbiddenDirections?: string[];
+    nextStyleTone?: string | null;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<BookGoalChangeImpactPreview>>(
+    `/novels/${novelId}/v1/understanding/goal-change-preview`,
+    payload,
   );
   return data;
 }

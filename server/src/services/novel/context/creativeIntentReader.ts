@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import type {
   CreativeIntentQuery,
   CreativeIntentSnapshot,
@@ -136,6 +137,7 @@ export async function readCreativeIntent(
   ]);
 
   const missingReasons: string[] = [];
+  const missingReasonUiMessages: UiMessage[] = [];
   const sources: NovelContextSourceRef[] = [];
 
   if (!novel) {
@@ -215,6 +217,7 @@ export async function readCreativeIntent(
     });
   } else {
     missingReasons.push("尚未建立正式书稿合同（BookContract），已回退到作品基础字段");
+    missingReasonUiMessages.push({ key: "serviceErrors:understandingMissingBookContract" });
   }
 
   if (macroPlan) {
@@ -409,6 +412,7 @@ export async function readCreativeIntent(
     },
     completeness,
     missingReasons,
+    ...(missingReasonUiMessages.length > 0 ? { missingReasonUiMessages } : {}),
     sources,
     data,
   };

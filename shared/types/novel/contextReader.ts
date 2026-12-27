@@ -1,3 +1,5 @@
+import type { UiMessage } from "../api.js";
+
 export type NovelContextDomain =
   | "creative_intent"
   | "world_facts"
@@ -39,6 +41,7 @@ export interface NovelContextReadResult<T> {
   };
   completeness: NovelContextCompleteness;
   missingReasons: string[];
+  missingReasonUiMessages?: UiMessage[];
   sources: NovelContextSourceRef[];
   data: T;
 }
@@ -80,6 +83,11 @@ export interface WorldFactsQuery {
   novelId: string;
 }
 
+export interface WorldProhibitionEntry {
+  source: "book_goal" | "world_taboo" | "world_forbidden_combination";
+  text: string;
+}
+
 export interface WorldFactsSnapshot {
   worldId: string | null;
   name: string | null;
@@ -89,7 +97,7 @@ export interface WorldFactsSnapshot {
   powerSystem: string | null;
   rules: string[];
   forbiddenDirections: string[];
-  hasSupernaturalProhibition: boolean;
+  structuredProhibitions?: WorldProhibitionEntry[];
 }
 
 export interface StoryFactsQuery {
@@ -112,7 +120,13 @@ export interface StoryResourceRecord {
   status: string;
   holderName: string | null;
   summary: string;
+  introducedChapterOrder?: number | null;
   lastTouchedChapterOrder: number | null;
+  historicalGap?: boolean;
+  mutatedAfterCutoff?: boolean;
+  historicalStateSource?: "live" | "unchanged_since_cutoff" | "reconstructed_from_events" | "historical_gap";
+  historicalGapReason?: string;
+  historicalGapUiMessage?: UiMessage;
 }
 
 export interface StoryFactsSnapshot {
@@ -160,6 +174,9 @@ export interface CharacterKnowledgeEntry {
     summary: string | null;
   }>;
   prohibitions: string[];
+  historicalGap?: boolean;
+  historicalGapFields?: Array<"currentState" | "currentGoal" | "relations" | "mindBeliefs">;
+  historicalGapUiMessages?: UiMessage[];
 }
 
 export interface CharacterKnowledgeSnapshot {
@@ -182,12 +199,15 @@ export interface NarrativeStateSnapshot {
     summary: string;
     severity: string;
     status: string;
+    introducedChapterOrder?: number | null;
+    resolvedChapterOrder?: number | null;
+    resolvedAfterCutoff?: boolean;
   }>;
   payoffs: {
-    planned: Array<{ id: string; title: string; ledgerKey: string; setupChapterOrder: number | null }>;
-    surfaced: Array<{ id: string; title: string; ledgerKey: string; setupChapterOrder: number | null }>;
-    paidOff: Array<{ id: string; title: string; ledgerKey: string; payoffChapterOrder: number | null }>;
-    overdue: Array<{ id: string; title: string; ledgerKey: string; setupChapterOrder: number | null }>;
+    planned: Array<{ id: string; title: string; ledgerKey: string; setupChapterOrder: number | null; historicalGap?: boolean }>;
+    surfaced: Array<{ id: string; title: string; ledgerKey: string; setupChapterOrder: number | null; historicalGap?: boolean }>;
+    paidOff: Array<{ id: string; title: string; ledgerKey: string; payoffChapterOrder: number | null; historicalGap?: boolean }>;
+    overdue: Array<{ id: string; title: string; ledgerKey: string; setupChapterOrder: number | null; historicalGap?: boolean }>;
   };
   timelineHooks: Array<{
     id: string;
