@@ -49,6 +49,7 @@ test("NovelWorkspace mounts reader_studio lazily with zero nested card bloat and
   assert.match(directorySrc, /kind: "reader_studio"/);
 
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/understanding/);
+  assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/understanding\/goal-change-preview/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/reader\/cold-read/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/preferences/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/second-draft\/plan/);
@@ -594,6 +595,95 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
 
     await act(async () => root.unmount());
     queryClient.clear();
+  }
+});
+
+test("Batch 1 D2 understanding renders adoptedDomains and missingReasonUiMessages in zh-CN and en without leaking Chinese in en", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { ReaderAndRevisionStudioView } from './pages/directorNext/workspace/studio/ReaderAndRevisionStudioView';",
+    "export { apiClient } from './api/client';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  const origAdapter = components.apiClient.defaults.adapter;
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.includes("/v1/understanding")) {
+      return ok({
+        novelId: "novel-d2-i18n",
+        title: "Sample Book",
+        asOfChapter: 5,
+        whatAuthorWantsToExpress: "Family reconciliation",
+        desiredReaderExperience: "Quiet warmth",
+        absoluteForbiddenRedLines: ["No supernatural powers"],
+        currentStoryPosition: { latestWrittenChapterOrder: 5, openConflictCount: 2, pendingPayoffCount: 1 },
+        intentVersion: "v1",
+        provenanceSources: ["Novel"],
+        missingReasons: ["当前作品尚未绑定独立世界观记录。"],
+        missingReasonUiMessages: [
+          { key: "serviceErrors:understandingMissingWorld" },
+          { key: "serviceErrors:understandingMissingBookContract" },
+        ],
+        adoptedDomains: [
+          { domain: "creative_intent", completeness: "partial", asOfChapter: 5, adoptedSummary: "Family reconciliation", sourceTables: ["Novel"], missingReasons: [] },
+          { domain: "world_facts", completeness: "missing", asOfChapter: null, adoptedSummary: null, sourceTables: [], missingReasons: [] },
+          { domain: "narrative_state", completeness: "complete", asOfChapter: 5, adoptedSummary: "open:2 payoff:1", sourceTables: ["OpenConflict"], missingReasons: [] },
+        ],
+      });
+    }
+    return ok({});
+  };
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+  });
+
+  const book = {
+    novel: { id: "novel-d2-i18n", title: "Sample Book", estimatedChapterCount: 10, writingLanguage: "en" },
+    chapters: [{ id: "c1", order: 1, title: "Ch 1", content: "Prose", wordCount: 5, status: "completed", updatedAt: "2026-12-27T00:00:00Z", contentVersion: "v1", qualityDebt: null }],
+    materials: { description: "", characterCount: 0, volumeCount: 0, openQualityDebtCount: 0, story: {}, world: null, characters: [], volumes: [] },
+    planning: { volumes: [], beatSheets: [] },
+    reviewContexts: {},
+  };
+
+  for (const locale of ["zh-CN", "en"]) {
+    await components.setLocale(locale);
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } },
+    });
+    const root = createRoot(document.getElementById("root"));
+    await act(async () => {
+      root.render(createElement(
+        QueryClientProvider,
+        { client: qc },
+        createElement(components.ReaderAndRevisionStudioView, { book }),
+      ));
+    });
+    await flushUi(act);
+
+    const section = document.querySelector("section");
+    assert.ok(section, `understanding section must render in ${locale}`);
+    const text = section.textContent ?? "";
+    if (locale === "zh-CN") {
+      assert.ok(text.includes("当前采用资料"));
+      assert.ok(text.includes("创作意图 (部分)"));
+      assert.ok(text.includes("世界观设定 (缺失)"));
+      assert.ok(text.includes("叙事状态 (完整)"));
+      assert.ok(text.includes("尚未绑定独立世界观记录"));
+    } else {
+      assert.ok(text.includes("Adopted Sources"));
+      assert.ok(text.includes("Creative Intent (Partial)"));
+      assert.ok(text.includes("World Facts (Missing)"));
+      assert.ok(text.includes("Narrative State (Complete)"));
+      assert.ok(text.includes("not linked to a dedicated world record"));
+      assert.ok(!/[\u4e00-\u9fff]/.test(text), `English understanding section leaked Chinese text: ${text}`);
+    }
+    await act(async () => root.unmount());
+    qc.clear();
   }
 });
 

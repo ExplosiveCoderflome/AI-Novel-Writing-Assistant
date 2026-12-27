@@ -851,4 +851,12 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     key: "novel.agency.character_turn@v1",
     load: () => require("../prompts/novel/agency/characterAgency.prompts").characterAgencyTurnPrompt as UnknownPromptAsset,
   },
+  {
+    key: "novel.context.prose_query_expand@v1",
+    load: () => require("../prompts/novel/context/historicalContext.prompts").proseQueryExpandPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.context.change_impact_causal@v1",
+    load: () => require("../prompts/novel/context/historicalContext.prompts").changeImpactCausalPrompt as UnknownPromptAsset,
+  },
 ];

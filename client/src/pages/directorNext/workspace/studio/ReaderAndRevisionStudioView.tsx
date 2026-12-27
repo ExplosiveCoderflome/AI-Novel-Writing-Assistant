@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getNovelConfirmedUnderstanding } from "@/api/novel";
-import { useTranslation } from "@/i18n";
+import { localizeMessage, useTranslation } from "@/i18n";
 import { readableChapter, type WorkspaceBook } from "../model";
 import { ReaderCurveSection } from "./ReaderCurveSection";
 import { SecondDraftSection } from "./SecondDraftSection";
@@ -135,6 +135,47 @@ export function ReaderAndRevisionStudioView({
           ) : (
             <p className="text-muted-foreground">{t("readerStudio.understandingEmpty")}</p>
           )}
+          <p className="text-muted-foreground">
+            {t("readerStudio.understandingPositionLine", {
+              latest: understanding.currentStoryPosition.latestWrittenChapterOrder,
+              conflicts: understanding.currentStoryPosition.openConflictCount,
+              payoffs: understanding.currentStoryPosition.pendingPayoffCount,
+            })}
+          </p>
+          {understanding.adoptedDomains && understanding.adoptedDomains.length > 0 ? (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+              <span className="font-medium">{t("readerStudio.understandingAdoptedSources")}{t("readerStudio.punctuation.colon")}</span>
+              {understanding.adoptedDomains.map((domain) => {
+                const domainLabel = domain.domain === "creative_intent"
+                  ? t("readerStudio.understandingDomainCreativeIntent")
+                  : domain.domain === "world_facts"
+                    ? t("readerStudio.understandingDomainWorldFacts")
+                    : t("readerStudio.understandingDomainNarrativeState");
+                const statusLabel = domain.completeness === "complete"
+                  ? t("readerStudio.understandingStatusComplete")
+                  : domain.completeness === "partial"
+                    ? t("readerStudio.understandingStatusPartial")
+                    : t("readerStudio.understandingStatusMissing");
+                return (
+                  <span key={domain.domain} data-domain={domain.domain} data-completeness={domain.completeness}>
+                    {domainLabel} ({statusLabel})
+                  </span>
+                );
+              })}
+            </div>
+          ) : null}
+          {(() => {
+            const items = understanding.missingReasonUiMessages?.length
+              ? understanding.missingReasonUiMessages.map((msg) => localizeMessage(msg))
+              : understanding.missingReasons;
+            if (!items || items.length === 0) return null;
+            return (
+              <p className="text-amber-700 dark:text-amber-300">
+                <span className="font-medium">{t("readerStudio.understandingMissingHeading")}{t("readerStudio.punctuation.colon")}</span>
+                {items.join(t("readerStudio.punctuation.semicolon"))}
+              </p>
+            );
+          })()}
         </section>
       ) : null}
 

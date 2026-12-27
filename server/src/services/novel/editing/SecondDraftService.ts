@@ -718,6 +718,7 @@ export async function applySecondDraftProposals(input: {
         previousContent: meta.prev,
         nextContent: meta.next,
         changeKind: "edit",
+        persistInvalidation: true,
       });
       impactedDownstreamChapterCounts[order] = impact.layer1Invalidation.length;
     } catch (error) {

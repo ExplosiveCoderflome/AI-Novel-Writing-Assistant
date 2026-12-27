@@ -1,3 +1,4 @@
+import type { UiMessage } from "../api.js";
 import type { StoryPerspective, StoryReadBoundary } from "./storyReadScope.js";
 
 export type EpistemicEvidenceOrigin = "prose" | "confirmed_archive" | "inferred";
@@ -57,9 +58,20 @@ export interface EpistemicPerspectiveView {
   aliasResolvedNames: Record<string, string>;
 }
 
+export interface BookUnderstandingDomainAdoption {
+  domain: "creative_intent" | "world_facts" | "narrative_state";
+  completeness: "complete" | "partial" | "missing";
+  asOfChapter: number | null;
+  adoptedSummary: string | null;
+  sourceTables: string[];
+  missingReasons: string[];
+  missingReasonUiMessages?: UiMessage[];
+}
+
 export interface ConfirmedBookUnderstanding {
   novelId: string;
   title: string;
+  asOfChapter?: number | null;
   whatAuthorWantsToExpress: string | null;
   desiredReaderExperience: string | null;
   absoluteForbiddenRedLines: string[];
@@ -75,4 +87,45 @@ export interface ConfirmedBookUnderstanding {
   intentVersion: string;
   provenanceSources: string[];
   missingReasons: string[];
+  missingReasonUiMessages?: UiMessage[];
+  adoptedDomains?: BookUnderstandingDomainAdoption[];
+}
+
+export interface BookGoalChangedField {
+  field: "endingDirection" | "coreConflict" | "forbiddenDirections" | "styleTone";
+  before: string | null;
+  after: string | null;
+}
+
+export interface BookGoalAffectedChapterPreview {
+  chapterId: string;
+  chapterOrder: number;
+  chapterTitle: string;
+  impactKind: "new_forbidden_violation_candidate" | "goal_alignment_review" | "payoff_realignment";
+  matchedTerms: string[];
+  reason: string;
+  reasonUiMessage: UiMessage;
+  authorDecisionRequired: true;
+}
+
+export interface BookGoalAffectedPayoffPreview {
+  id: string;
+  title: string;
+  setupChapterOrder: number | null;
+  reason: string;
+  reasonUiMessage: UiMessage;
+}
+
+export interface BookGoalChangeImpactPreview {
+  novelId: string;
+  changedFields: BookGoalChangedField[];
+  writtenChapterCount: number;
+  latestWrittenChapterOrder: number;
+  affectedWrittenChapters: BookGoalAffectedChapterPreview[];
+  affectedPayoffs: BookGoalAffectedPayoffPreview[];
+  openConflictCount: number;
+  impactSummary: string;
+  impactSummaryUiMessage: UiMessage;
+  notes: string[];
+  noteUiMessages: UiMessage[];
 }
