@@ -17,3 +17,4 @@ export {
   removeAuthorPreferenceException,
 } from "./authorPreferenceManagement";
 export { deriveChapterSceneTags } from "./chapterSceneTags";
+export { resolveSecondDraftAuthorPreferenceLines } from "./secondDraftAuthorPreferences";

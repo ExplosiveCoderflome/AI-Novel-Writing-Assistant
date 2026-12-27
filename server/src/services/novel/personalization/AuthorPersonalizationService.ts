@@ -195,7 +195,7 @@ export async function addAuthorPreferenceException(
   if (!row || row.category !== AUTHOR_PREFERENCE_DECISION_CATEGORY) return null;
   if (options?.novelId && row.novelId !== options.novelId) return null;
   const parsed = parseRule(row.id, row.content);
-  if (!parsed) return null;
+  if (!parsed?.active) return null;
   if (options?.novelId && parsed.novelId && parsed.novelId !== options.novelId) return null;
 
   const updated: Omit<ConfirmedAuthorPreferenceRule, "id"> = {

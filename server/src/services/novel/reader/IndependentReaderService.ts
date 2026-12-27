@@ -249,10 +249,14 @@ export async function runIndependentReaderColdRead(
   const savedMemories = historical
     ? []
     : await loadPersistedReaderMemories({ novelId: input.novelId, persona });
-  const readChapterOrders = new Set(chapterMemories.map((memory) => memory.chapterOrder));
+  // Standalone reads write a separate memory and do not refresh the cumulative one,
+  // so they must not hide a stale cumulative reading of the same chapter.
+  const refreshedCumulativeOrders = new Set(
+    chapterMemories.filter((memory) => !memory.standalone).map((memory) => memory.chapterOrder),
+  );
   const staleChapterOrders = [...new Set(
     [...checkedExisting, ...savedMemories.filter((memory) => !memory.standalone)]
-      .filter((memory) => memory.stale && !readChapterOrders.has(memory.chapterOrder))
+      .filter((memory) => memory.stale && !refreshedCumulativeOrders.has(memory.chapterOrder))
       .map((memory) => memory.chapterOrder),
   )].sort((a, b) => a - b);
 
@@ -346,7 +350,9 @@ export async function runIndependentReaderColdRead(
     curveInsufficientDataReason,
     curveInsufficientDataReasonUiMessage,
     missingChapterOrders: continuity.missingChapterOrders,
-    continuityBlocked: continuity.blockedChapterOrder !== undefined,
+    continuityBlocked: continuity.blockedChapterOrder !== undefined
+      || (continuity.missingChapterOrders.length > 0 && continuity.chapterOrdersToRead.length > 0),
+    blockedChapterOrder: continuity.blockedChapterOrder,
     continuityWarning: continuity.warning?.fallback,
     continuityWarningUiMessage: continuity.warning?.uiMessage,
     standaloneMode: standalone,

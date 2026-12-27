@@ -377,6 +377,9 @@ test("P0-2 & P0-3 static wiring covers ChapterEditorShell, ChapterReader, NovelW
   const branchingSrc = read("../src/pages/directorNext/workspace/studio/StoryBranchingSection.tsx");
   const editPageSrc = read("../src/pages/novels/NovelChapterEdit.tsx");
 
+  assert.match(branchingSrc, /useManualEditPreferenceProposal/);
+  assert.match(branchingSrc, /recordSignal/);
+  assert.match(branchingSrc, /AuthorPreferenceCandidateBanner/);
   for (const src of [shellSrc, readerSrc]) {
     assert.match(src, /useManualEditPreferenceProposal/);
     assert.match(src, /AuthorPreferenceCandidateBanner/);

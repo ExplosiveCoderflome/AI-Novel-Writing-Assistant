@@ -1,6 +1,6 @@
 import type { Chapter } from "@ai-novel/shared/types/novel";
 import type { DirectorWorkspaceChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
-import { chapterParagraphs } from "@ai-novel/shared/types/chapterEditor/document";
+import { chapterParagraphs, normalizeChapterText } from "@ai-novel/shared/types/chapterEditor/document";
 import { locateEvidenceParagraph } from "../changes/proseEvidenceLocate.ts";
 
 export interface DirectorEditorRevisionFocus {
@@ -90,9 +90,17 @@ export function resolveRevisionFocusParagraph(
 
   const quote = focus.quote?.trim();
   if (quote && focus.quoteOccurrenceIndex !== undefined) {
-    const hits = editorParagraphs.flatMap((item) => (
-      Array<number>(item.text.split(quote).length - 1).fill(item.index)
-    ));
+    // Match verifyExactQuoteInProse: every overlapping start counts, including "哈哈" inside "哈哈哈".
+    const normalized = normalizeChapterText(content);
+    const hits: number[] = [];
+    let cursor = 0;
+    while (cursor <= normalized.length - quote.length) {
+      const idx = normalized.indexOf(quote, cursor);
+      if (idx < 0) break;
+      const paragraph = editorParagraphs.find((item) => idx >= item.from && idx < item.to);
+      if (paragraph) hits.push(paragraph.index);
+      cursor = idx + 1;
+    }
     if (hits.length > 0) {
       return { paragraph: hits[focus.quoteOccurrenceIndex % hits.length], matchedByQuote: true };
     }

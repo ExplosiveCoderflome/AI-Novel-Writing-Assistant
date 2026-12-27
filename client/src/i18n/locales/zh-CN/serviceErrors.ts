@@ -1010,6 +1010,7 @@ export default {
   "readerMiniColdReadRangeExceeded": "开篇冷读仅支持第 {{min}}～{{max}} 章，请调整章节范围。",
   "readerStandaloneSingleChapterOnly": "单章独立试读一次只能选择一章，请把起始章和结束章设为同一章。",
   "readerContinuityMissingChapters": "第 {{missingChapters}} 章没有已保存正文，连续试读停在缺章处，第 {{blockedChapterOrder}} 章未承接此前的阅读记忆。请先补齐缺失章节后再读，或改用单章独立试读（不承接前文记忆）。",
+  "readerContinuityTrailingMissingChapters": "第 {{missingChapters}} 章没有已保存正文，连续试读停在缺章处。请先补齐缺失章节后再读。",
   "readerChapterProseMissing": "第 {{chapterOrder}} 章没有已保存正文，无法试读。",
   "readerRangeProseMissing": "第 {{fromChapterOrder}}～{{toChapterOrder}} 章没有已保存正文，无法试读。",
   "readerMemoryChapterMissing": "第 {{chapterOrder}} 章正文缺失或已移除，该章阅读记忆已过期。",

@@ -97,6 +97,22 @@ export function planReaderContinuity(input: {
       chapterOrdersToRead.push(order);
       expected = order + 1;
     }
+    // A requested range can end on a chapter with no saved prose, even when a later chapter exists.
+    if (chapterOrdersToRead.length > 0 && expected <= to) {
+      const missingChapterOrders = Array.from({ length: to - expected + 1 }, (_, index) => expected + index);
+      const missingChapters = formatChapterOrders(missingChapterOrders);
+      return {
+        chapterOrdersToRead,
+        missingChapterOrders,
+        warning: {
+          fallback: `第 ${missingChapters} 章没有已保存正文，连续试读停在缺章处。请先补齐缺失章节后再读。`,
+          uiMessage: {
+            key: "serviceErrors:readerContinuityTrailingMissingChapters",
+            params: { missingChapters },
+          },
+        },
+      };
+    }
   } else {
     chapterOrdersToRead.push(...inRange);
   }

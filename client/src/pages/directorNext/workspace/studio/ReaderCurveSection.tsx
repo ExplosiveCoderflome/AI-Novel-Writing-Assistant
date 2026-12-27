@@ -123,8 +123,12 @@ export function ReaderCurveSection({
     });
   };
 
-  const gapChapterOrder = result?.continuityBlocked && result.missingChapterOrders?.length
-    ? result.missingChapterOrders[result.missingChapterOrders.length - 1] + 1
+  const gapChapterOrder = result?.continuityBlocked
+    ? (result.blockedChapterOrder
+      ?? (result.missingChapterOrders?.length
+        && result.continuityWarningUiMessage?.key === "serviceErrors:readerContinuityMissingChapters"
+        ? result.missingChapterOrders[result.missingChapterOrders.length - 1] + 1
+        : null))
     : null;
 
   if (maxReadableChapterOrder < 1) {

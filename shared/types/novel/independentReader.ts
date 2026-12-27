@@ -152,6 +152,8 @@ export interface IndependentReaderRunResult {
   /** Chapters without saved prose that interrupt cumulative reading. */
   missingChapterOrders?: number[];
   continuityBlocked?: boolean;
+  /** Later chapter that was not read because an earlier gap stopped cumulative reading. */
+  blockedChapterOrder?: number;
   continuityWarning?: string;
   continuityWarningUiMessage?: UiMessage;
   standaloneMode?: boolean;

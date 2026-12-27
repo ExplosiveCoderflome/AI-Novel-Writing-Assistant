@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { presentErrorMessage, useTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
-import { buildRouteChoiceSignal, recordAuthorDecisionSignal } from "@/lib/authorPreferences/authorSignals";
+import { AuthorPreferenceCandidateBanner, useManualEditPreferenceProposal } from "@/components/chapterEditing";
+import { buildRouteChoiceSignal } from "@/lib/authorPreferences/authorSignals";
 import { readableChapter, type WorkspaceChapter } from "../model";
 
 interface StoryBranchingSectionProps {
@@ -35,6 +36,11 @@ export function StoryBranchingSection({
     [chapters],
   );
   const [forkOrder, setForkOrder] = useState<number>(() => readableChapters[readableChapters.length - 1]?.order ?? 1);
+  const preferenceProposal = useManualEditPreferenceProposal({
+    novelId,
+    chapterOrder: forkOrder,
+    enabled: !preview && novelId !== "preview",
+  });
   const [question, setQuestion] = useState("");
   const [includeTrialScene, setIncludeTrialScene] = useState(true);
   const [session, setSession] = useState<StoryBranchSession | null>(null);
@@ -89,7 +95,7 @@ export function StoryBranchingSection({
   const preferRoute = (current: StoryBranchSession, branchId: string) => {
     const signal = buildRouteChoiceSignal(current, branchId);
     if (!signal) return;
-    recordAuthorDecisionSignal(novelId, signal);
+    void preferenceProposal.recordSignal(signal);
     setPreferredBranchId(branchId);
   };
 
@@ -103,6 +109,19 @@ export function StoryBranchingSection({
 
   return (
     <div className="space-y-6">
+      {!preview ? (
+        <AuthorPreferenceCandidateBanner
+          candidates={preferenceProposal.candidates}
+          recentlyConfirmed={preferenceProposal.recentlyConfirmed}
+          targets={preferenceProposal.scopeTargets}
+          isConfirming={preferenceProposal.isConfirming}
+          isRevoking={preferenceProposal.isRevoking}
+          onConfirm={preferenceProposal.confirmCandidate}
+          onDismiss={preferenceProposal.dismissCandidate}
+          onRevoke={preferenceProposal.revokeConfirmedRule}
+          onDismissConfirmed={preferenceProposal.dismissConfirmedNotice}
+        />
+      ) : null}
       <div className="space-y-1 rounded-md bg-muted/40 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
         <p>{t("readerStudio.branching.intro")}</p>
         <p className="font-medium text-foreground/85">{t("readerStudio.branching.readOnlyNotice")}</p>

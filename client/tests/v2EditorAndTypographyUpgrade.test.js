@@ -148,6 +148,15 @@ test("resolveRevisionFocusParagraph aligns with chapterParagraphs indexing and d
     )),
     [1, 3, 3, 1],
   );
+
+  // Overlapping hits use the same start positions as quote verification, not non-overlapping splits.
+  const overlapping = ["哈哈哈她笑了。", "中间段落。", "结尾哈哈。"].join("\n\n");
+  assert.deepEqual(
+    [0, 1, 2].map((quoteOccurrenceIndex) => (
+      resolveRevisionFocusParagraph(overlapping, { quote: "哈哈", quoteOccurrenceIndex })?.paragraph
+    )),
+    [1, 1, 3],
+  );
 });
 
 test("stageSummaryTriage persists valid statuses, ignores corrupt storage, and flags needsRecheck when affected chapters change", () => {

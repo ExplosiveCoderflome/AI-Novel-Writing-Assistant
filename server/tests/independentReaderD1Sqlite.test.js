@@ -343,11 +343,24 @@ test("D1 continuity: a missing chapter stops inheritance and only a standalone r
     assert.equal(prompts.length, 3, "chapter 5 must not be sent with chapter 3 memory");
     assert.ok(!prompts.join("\n").includes("CHAPTER_MARK_5"));
 
+    const trailing = await runIndependentReaderColdRead({ novelId, fromChapterOrder: 1, toChapterOrder: 4 });
+    assert.deepEqual(trailing.chapterMemories.map((m) => m.chapterOrder), [1, 2, 3]);
+    assert.equal(trailing.continuityBlocked, true);
+    assert.deepEqual(trailing.missingChapterOrders, [4]);
+    assert.equal(trailing.blockedChapterOrder, undefined);
+    assert.deepEqual(trailing.continuityWarningUiMessage, {
+      key: "serviceErrors:readerContinuityTrailingMissingChapters",
+      params: { missingChapters: "4" },
+    });
+    assert.ok(!prompts.join("\n").includes("CHAPTER_MARK_5"), "a trailing gap must not read past the requested range");
+
+    const promptsBeforeDirect = prompts.length;
     const direct = await runIndependentReaderColdRead({ novelId, fromChapterOrder: 5, toChapterOrder: 5 });
     assert.equal(direct.continuityBlocked, true);
+    assert.equal(direct.blockedChapterOrder, 5);
     assert.deepEqual(direct.missingChapterOrders, [4]);
     assert.equal(direct.chapterMemories.length, 0);
-    assert.equal(prompts.length, 3);
+    assert.equal(prompts.length, promptsBeforeDirect);
 
     const standalone = await runIndependentReaderColdRead({
       novelId,
@@ -396,6 +409,9 @@ test("D1-mini only reads chapters 1-10", async () => {
       mode: "d1_mini_cold_read",
     });
     assert.equal(boundary.chapterMemories.length, 1);
+    assert.equal(boundary.continuityBlocked, true);
+    assert.deepEqual(boundary.missingChapterOrders, [2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.equal(boundary.continuityWarningUiMessage.key, "serviceErrors:readerContinuityTrailingMissingChapters");
   } finally {
     promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
     await cleanupNovel(novelId);
@@ -443,6 +459,21 @@ test("D1 reading memory is saved, goes stale after an earlier edit, and is only 
 
     const reread = await runIndependentReaderColdRead({ novelId, fromChapterOrder: 1, toChapterOrder: 3 });
     assert.deepEqual(reread.staleChapterOrders, []);
+
+    await prisma.chapter.update({
+      where: { id: `${novelId}-c1` },
+      data: { content: "CHAPTER_MARK_1 再次改过的正文。" },
+    });
+    const standaloneAfterEdit = await runIndependentReaderColdRead({
+      novelId,
+      fromChapterOrder: 3,
+      toChapterOrder: 3,
+      standaloneMode: true,
+    });
+    assert.ok(
+      standaloneAfterEdit.staleChapterOrders.includes(3),
+      "standalone read must not hide the stale cumulative memory of the same chapter",
+    );
 
     await prisma.novelSnapshot.create({
       data: {

@@ -1204,6 +1204,7 @@ test("Batch3 D1 reader: gap warning offers a standalone read, quotes cycle occur
       curveInsufficientDataReason: "中文原因",
       curveInsufficientDataReasonUiMessage: { key: "serviceErrors:readerCurveInsufficientData", params: { chapterCount: 1 } },
       continuityBlocked: gap,
+      blockedChapterOrder: gap ? 3 : undefined,
       missingChapterOrders: gap ? [2] : [],
       continuityWarning: gap ? "中文缺章" : undefined,
       continuityWarningUiMessage: gap

@@ -1010,6 +1010,7 @@ export default {
   "readerMiniColdReadRangeExceeded": "The opening cold read covers chapters {{min}} to {{max}} only. Adjust the chapter range.",
   "readerStandaloneSingleChapterOnly": "A standalone read covers one chapter at a time. Set the start and end to the same chapter.",
   "readerContinuityMissingChapters": "No saved prose for chapter(s) {{missingChapters}}. Continuous reading stopped at the gap, so chapter {{blockedChapterOrder}} did not inherit the earlier reading memory. Write the missing chapter(s) first, or use a standalone single-chapter read without prior memory.",
+  "readerContinuityTrailingMissingChapters": "No saved prose for chapter(s) {{missingChapters}}. Continuous reading stopped at the gap. Write the missing chapter(s) first.",
   "readerChapterProseMissing": "Chapter {{chapterOrder}} has no saved prose to read.",
   "readerRangeProseMissing": "Chapters {{fromChapterOrder}} to {{toChapterOrder}} have no saved prose to read.",
   "readerMemoryChapterMissing": "Chapter {{chapterOrder}} prose is missing or was removed, so its reading memory is out of date.",

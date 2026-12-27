@@ -1020,10 +1020,63 @@ test("D3 management view lists every active rule and supports correction, except
       assert.equal((await sendJson(`${root}/${book.id}`, "DELETE")).status, 200);
       assert.equal((await listing()).totalActive, 4);
       assert.equal((await sendJson(`${root}/${book.id}`, "PATCH", { title: "已撤销" })).status, 404);
+      assert.equal((await sendJson(`${root}/${book.id}/exceptions`, "POST", { chapterOrder: 2, note: "撤销后例外" })).status, 404);
     });
     const chapter = await prisma.chapter.findUnique({ where: { id: `${novelId}-c2` } });
     assert.equal(chapter.content, "旧稿保持原样。");
   } finally {
+    await prisma.character.deleteMany({ where: { novelId } });
+    await cleanupNovel(novelId);
+  }
+});
+
+test("D3 second draft plan applies scene and character preferences only to matching chapters", async () => {
+  const { generateSecondDraftPlan } = require("../dist/services/novel/editing/index.js");
+  const novelId = "d3-second-draft-prefs";
+  await prisma.character.deleteMany({ where: { novelId } });
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "二稿偏好书" } });
+  try {
+    const characterA = await prisma.character.create({ data: { id: `${novelId}-a`, novelId, name: "陈默", role: "主角" } });
+    const characterB = await prisma.character.create({ data: { id: `${novelId}-b`, novelId, name: "林晚", role: "配角" } });
+    await prisma.chapter.create({
+      data: {
+        id: `${novelId}-c1`,
+        novelId,
+        order: 1,
+        title: "审讯",
+        content: "陈默在雨夜审讯里只回了一句。",
+        sceneCards: sceneCardsJson(["雨夜审讯", "走廊对话", "天台告别"]),
+        targetWordCount: 3000,
+      },
+    });
+    await confirmAuthorPreference({
+      novelId, dimension: "dialogue", title: "审讯短句", ruleStatement: "SECOND_DRAFT_SCENE_RULE", scope: "scene", sceneTag: "雨夜审讯",
+    });
+    await confirmAuthorPreference({
+      novelId, dimension: "dialogue", title: "海边长句", ruleStatement: "SECOND_DRAFT_OTHER_SCENE", scope: "scene", sceneTag: "海边重逢",
+    });
+    await confirmAuthorPreference({
+      novelId, dimension: "dialogue", title: "陈默冷幽默", ruleStatement: "SECOND_DRAFT_CHAR_A", scope: "character", characterId: characterA.id,
+    });
+    await confirmAuthorPreference({
+      novelId, dimension: "dialogue", title: "林晚克制", ruleStatement: "SECOND_DRAFT_CHAR_B", scope: "character", characterId: characterB.id,
+    });
+
+    let captured = "";
+    promptRunner.setPromptRunnerStructuredInvokerForTests(async ({ messages }) => {
+      captured = messages.map((message) => String(message.content)).join("\n");
+      return { data: { summary: "ok", proposals: [] }, tokenUsage: null, repairUsed: false, repairAttempts: 0, diagnostics: {} };
+    });
+    await generateSecondDraftPlan({ novelId, fromChapterOrder: 1, toChapterOrder: 1, passes: ["language"] });
+    assert.match(captured, /SECOND_DRAFT_SCENE_RULE/);
+    assert.match(captured, /SECOND_DRAFT_CHAR_A/);
+    assert.match(captured, /仅限场景「雨夜审讯」/);
+    assert.match(captured, /仅限角色「陈默」/);
+    assert.doesNotMatch(captured, /SECOND_DRAFT_OTHER_SCENE/);
+    assert.doesNotMatch(captured, /SECOND_DRAFT_CHAR_B/);
+  } finally {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
     await prisma.character.deleteMany({ where: { novelId } });
     await cleanupNovel(novelId);
   }
