@@ -166,6 +166,26 @@ pub fn try_handle_v11(
                 Err(e) => Some(write_json(stream, 500, json!({"error": e}))),
             }
         }
+        ("POST", "/autonomy/target") => {
+            let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
+            let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let kind = val.get("kind").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let enabled = val.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+            let cadence_secs = val.get("cadence_secs").and_then(|v| v.as_i64()).unwrap_or(3600);
+            let cfg_json = val
+                .get("config")
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "{}".to_string());
+            if id.is_empty() || kind.is_empty() {
+                return Some(write_json(stream, 400, json!({"error": "id and kind required"})));
+            }
+            match ga_core::durable::DurableStore::open(&state.data_dir.join("control.sqlite"))
+                .and_then(|s| s.upsert_autonomy_target(id, kind, &cfg_json, enabled, cadence_secs))
+            {
+                Ok(()) => Some(write_json(stream, 200, json!({"saved": true, "id": id, "kind": kind}))),
+                Err(e) => Some(write_json(stream, 500, json!({"error": e.to_string()}))),
+            }
+        }
         ("POST", "/autonomy/decide") => {
             let val: Value = serde_json::from_slice(body).unwrap_or_else(|_| json!({}));
             let gate_id = val.get("gate_id").and_then(|v| v.as_str()).unwrap_or("");
@@ -175,7 +195,11 @@ pub fn try_handle_v11(
                 return Some(write_json(stream, 400, json!({"error": "gate_id and decision required"})));
             }
             match decide_gate(state, gate_id, decision, note) {
-                Ok(gate) => Some(write_json(stream, 200, json!({"resolved": true, "gate": gate}))),
+                Ok((gate, action_result)) => Some(write_json(
+                    stream,
+                    200,
+                    json!({"resolved": true, "gate": gate, "action_result": action_result}),
+                )),
                 Err(e) => Some(write_json(stream, 400, json!({"error": e}))),
             }
         }

@@ -175,6 +175,36 @@ func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bo
 		}
 		return fmt.Sprintf("加密冷备份完成\nFiles=%d | Bytes=%d | VaultExcluded=true\n%s", m.FileCount, m.EncryptedBytes, m.ArchivePath), true, nil
 
+	case "/social":
+		cli := &http.Client{Timeout: 30 * time.Second}
+		resp, err := cli.Post(c.observerBaseURL()+"/feeds/poll", "application/json", strings.NewReader("{}"))
+		if err != nil {
+			return envelope.FormatPyramid("Social poll failed", err.Error(), "Check observer :18792"), true, err
+		}
+		defer resp.Body.Close()
+		var pr struct {
+			BgFeedsAdded  int    `json:"bgfeeds_added"`
+			BgFeedsStatus string `json:"bgfeeds_status"`
+			FeedsAdded    int    `json:"feeds_added"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&pr)
+		bResp, bErr := cli.Get(c.observerBaseURL() + "/brief?limit=5")
+		digest := ""
+		if bErr == nil {
+			defer bResp.Body.Close()
+			var b struct {
+				Digest string `json:"digest"`
+			}
+			if json.NewDecoder(bResp.Body).Decode(&b) == nil {
+				digest = b.Digest
+			}
+		}
+		header := fmt.Sprintf("只读社媒同步完成（bg=%d/%s, rss=%d）", pr.BgFeedsAdded, pr.BgFeedsStatus, pr.FeedsAdded)
+		if digest != "" {
+			return header + "\n" + digest, true, nil
+		}
+		return header, true, nil
+
 	case "/brief":
 		cli := &http.Client{Timeout: 5 * time.Second}
 		resp, err := cli.Get(c.observerBaseURL() + "/brief?limit=5")

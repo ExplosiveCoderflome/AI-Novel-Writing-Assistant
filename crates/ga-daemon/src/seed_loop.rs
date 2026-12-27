@@ -218,7 +218,7 @@ pub fn run_evolve_attempt(req: &EvolveRequest) -> Result<EvolveOutcome, SeedLoop
         }),
     )?;
 
-    // L1Repro: capture baseline dev failure trace & FADE balanced replay.
+    // L1Repro: capture baseline dev failure trace, FADE balanced replay & L2 personal/KB context.
     let (_l1_code, l1_out, l1_err) =
         run_scrubbed_shell(&req.repo_root, &req.repo_root, &req.dev_eval_cmd)?;
     let baseline_eval_summary = if !l1_out.trim().is_empty() {
@@ -227,6 +227,21 @@ pub fn run_evolve_attempt(req: &EvolveRequest) -> Result<EvolveOutcome, SeedLoop
         l1_err.trim().to_string()
     };
     let fade = store.list_balanced_replay(2, 3)?;
+    let (l2_ctx, kb_hits) = crate::privacy_relay::build_l2_context(
+        &req.data_dir,
+        &format!("{} {}", req.target_rel_path, req.scope.label()),
+    );
+    let l2_context_chars = l2_ctx.chars().count();
+    ledger.append(
+        &attempt_id,
+        "evolve_l2_context_attached",
+        "seed_loop",
+        json!({
+            "l2_context_chars": l2_context_chars,
+            "kb_hits": kb_hits,
+            "target": req.target_rel_path,
+        }),
+    )?;
     advance_gate(&mut fsm, GateStage::L1Repro);
 
     let target_abs = req.repo_root.join(&req.target_rel_path);
@@ -253,6 +268,11 @@ pub fn run_evolve_attempt(req: &EvolveRequest) -> Result<EvolveOutcome, SeedLoop
         fade.losses.len(),
         serde_json::to_string_pretty(&fade).unwrap_or_default()
     ));
+    if !l2_ctx.is_empty() {
+        prompt_builder.push_delta(format!(
+            "L2 Personal Profile, Lessons & Local xagent KB (kb_hits={kb_hits}):\n{l2_ctx}"
+        ));
+    }
 
     let proposal: EvolutionProposal = match &req.source {
         ProposalSource::ProposalFile(path) => {

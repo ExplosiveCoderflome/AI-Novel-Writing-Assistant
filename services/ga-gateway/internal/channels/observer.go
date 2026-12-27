@@ -37,7 +37,7 @@ type ObservedEvent struct {
 func ObservePayload(channel, sender, subject, body string) (ObservedEvent, error) {
 	ch := strings.ToLower(strings.TrimSpace(channel))
 	switch ch {
-	case "whatsapp", "wechat", "imap", "feed":
+	case "whatsapp", "wechat", "imap", "feed", "x":
 	default:
 		return ObservedEvent{}, fmt.Errorf("%w: %s", ErrUnsupportedChannel, channel)
 	}
@@ -108,16 +108,18 @@ func NewObserverMuxWithNotify(dataDir string, ownerNotify func(string) error) *h
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		_, imapOn := LoadImapConfigFromEnv()
+		bgStatus := BgFeedsStatus(ResolveBgFeedsBin())
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":            true,
-			"channels":      []string{"whatsapp", "wechat", "imap", "feed"},
+			"channels":      []string{"whatsapp", "wechat", "imap", "feed", "x"},
 			"mode":          "read_only_observer_and_draft_only_mail",
 			"imap_enabled":  imapOn,
 			"feeds_enabled": len(LoadFeedURLsFromEnv()) > 0,
+			"bg_feeds":      bgStatus,
 		})
 	})
 
-	for _, ch := range []string{"whatsapp", "wechat", "imap", "feed"} {
+	for _, ch := range []string{"whatsapp", "wechat", "imap", "feed", "x"} {
 		channelName := ch
 		mux.HandleFunc("/observe/"+channelName, func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodPost {
@@ -201,6 +203,7 @@ func NewObserverMuxWithNotify(dataDir string, ownerNotify func(string) error) *h
 			return
 		}
 		addedFeeds, _ := PollFeeds(dataDir, LoadFeedURLsFromEnv())
+		bgAdded, bgStatus, _ := PollBgFeeds(dataDir, ResolveBgFeedsBin(), 20)
 		addedImap := 0
 		if cfg, ok := LoadImapConfigFromEnv(); ok {
 			if evs, err := NewImapReadOnlyClient(cfg, dataDir).PollRecent(10); err == nil {
@@ -208,9 +211,11 @@ func NewObserverMuxWithNotify(dataDir string, ownerNotify func(string) error) *h
 			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":          true,
-			"feeds_added": len(addedFeeds),
-			"imap_added":  addedImap,
+			"ok":             true,
+			"feeds_added":    len(addedFeeds),
+			"bgfeeds_added":  len(bgAdded),
+			"bgfeeds_status": bgStatus,
+			"imap_added":     addedImap,
 		})
 	})
 
