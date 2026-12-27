@@ -1315,3 +1315,86 @@ test("Batch 2B: completed cross-chapter review stays completed after all target 
   assert.ok(staleView.chapters.every((ch) => ch.status === "stale" && ch.isStale));
   assert.equal(staleView.focusedSummary?.conclusion, completedView.focusedSummary.conclusion);
 });
+
+test("Batch 2B: in-flight chapter drift on a new run with no prior summary persists as insufficient_evidence", async (t) => {
+  const novelId = "b2b-inflight-drift";
+  await seedNovel(novelId, [
+    { order: 1, title: "第一章", content: "“这事没得商量。”林舟冷声说道。\n\n他转身合上账册。" },
+    { order: 2, title: "第二章", content: "“这事没得商量。”周宁冷声说道。\n\n桌上茶水已凉。" },
+  ]);
+
+  let editedDuringRun = false;
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    if (asset.id === "novel.review.focused_plan") {
+      return {
+        output: {
+          objective: "对比两章对白",
+          reviewMode: "cross_chapter",
+          targets: ["林舟", "周宁"],
+          chapterRange: { fromOrder: 1, toOrder: 2, rationale: "前两章" },
+          comparisonMethod: "提取对白原句对比",
+          requiredEvidence: ["角色对白原句"],
+          uncertainties: [],
+          needsClarification: false,
+          clarificationQuestions: [],
+          focusDimensions: ["dialogue_voice"],
+        },
+      };
+    }
+    if (asset.id === "novel.review.focused_chapter_evidence") {
+      if (!editedDuringRun && promptInput.chapterOrder === 1) {
+        editedDuringRun = true;
+        await prisma.chapter.update({
+          where: { id: `${novelId}-ch-1` },
+          data: { content: "“这事还可以再议。”林舟改口说道。\n\n他转身合上账册。" },
+        });
+        await prisma.chapter.update({
+          where: { id: `${novelId}-ch-2` },
+          data: { content: "“这事还可以再议。”周宁改口说道。\n\n桌上茶水已凉。" },
+        });
+      }
+      return {
+        output: {
+          evidenceStatus: "matched",
+          summary: `第 ${promptInput.chapterOrder} 章已核验。`,
+          observations: [{
+            paragraph: 1,
+            quote: "这事没得商量。",
+            observation: "已核验",
+            dimension: "dialogue_voice",
+            groupKey: "声线",
+            severity: "low",
+            characterNames: [],
+            suggestion: "保持",
+          }],
+        },
+      };
+    }
+    if (asset.id === "novel.review.focused_cross_chapter_synthesis") {
+      throw new Error("synthesis must not run when zero chapters remain checked after in-flight drift");
+    }
+    throw new Error(`Unexpected asset: ${asset.id}`);
+  });
+
+  const created = await createAndStartReviewTask({
+    novelId,
+    kind: "focused_review",
+    userRequest: "检查两章对白",
+  });
+  await waitForReviewTaskIdleForTest(created.id);
+  const view = await projectTaskView(novelId, created.id);
+  assert.equal(view.coverage.checkedCount, 0);
+  assert.ok(view.coverage.staleCount >= 1, "in-flight edits must mark chapters stale");
+  assert.equal(view.status, "insufficient_evidence", "new run with no prior summary must not persist as completed");
+  assert.ok(view.focusedSummary);
+  assert.equal(view.focusedSummary.outcome, "insufficient_evidence");
+  assert.equal(
+    view.focusedSummary.conclusionUiMessage?.key,
+    "directorNext:readerStudio.manuscriptReview.focusedInFlightDriftConclusion",
+  );
+  assert.equal(
+    view.lastErrorUiMessage?.key,
+    "directorNext:readerStudio.manuscriptReview.focusedInFlightDriftConclusion",
+  );
+  assert.ok(view.lastError && view.lastError.length > 0);
+});

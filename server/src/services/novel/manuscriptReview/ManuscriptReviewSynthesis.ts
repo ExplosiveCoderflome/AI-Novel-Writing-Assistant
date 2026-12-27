@@ -21,11 +21,13 @@ import {
 import { anchorAndVerifyQuoteInParagraphs } from "./quoteAnchoring";
 import {
   checkupAllInsufficientSummaryMessage,
+  checkupInFlightDriftSummaryMessage,
   coverageNoteZeroCheckedMessage,
   dimNoCheckedEvidenceMessage,
   dimSynthesisOmittedMessage,
   evidenceChapterOutOfScopeMessage,
   focusedAllInsufficientConclusionMessage,
+  focusedInFlightDriftConclusionMessage,
 } from "./reviewMessages";
 
 export interface CoverageOrderBuckets {
@@ -186,12 +188,19 @@ function extractInsufficientChapters(chapters: ManuscriptReviewTaskChapterView[]
 export function buildInsufficientFocusedSummaryReport(
   buckets: CoverageOrderBuckets,
 ): FocusedReviewSummaryReport {
-  const conclusion = focusedAllInsufficientConclusionMessage({
-    total: buckets.totalChapters,
-    insufficient: buckets.insufficientChapterOrders.length,
-    uncovered: buckets.uncoveredChapterOrders.length,
-    stale: buckets.staleChapterOrders.length,
-  });
+  const inFlightDrift = buckets.staleChapterOrders.length > 0
+    && buckets.checkedChapterOrders.length === 0;
+  const conclusion = inFlightDrift
+    ? focusedInFlightDriftConclusionMessage({
+      total: buckets.totalChapters,
+      stale: buckets.staleChapterOrders.length,
+    })
+    : focusedAllInsufficientConclusionMessage({
+      total: buckets.totalChapters,
+      insufficient: buckets.insufficientChapterOrders.length,
+      uncovered: buckets.uncoveredChapterOrders.length,
+      stale: buckets.staleChapterOrders.length,
+    });
   const coverageNote = coverageNoteZeroCheckedMessage({
     uncovered: buckets.uncoveredChapterOrders.length,
     insufficient: buckets.insufficientChapterOrders.length,
@@ -218,12 +227,19 @@ export function buildInsufficientFocusedSummaryReport(
 export function buildInsufficientFullBookCheckupReport(
   buckets: CoverageOrderBuckets,
 ): FullBookCheckupReport {
-  const summary = checkupAllInsufficientSummaryMessage({
-    total: buckets.totalChapters,
-    insufficient: buckets.insufficientChapterOrders.length,
-    uncovered: buckets.uncoveredChapterOrders.length,
-    stale: buckets.staleChapterOrders.length,
-  });
+  const inFlightDrift = buckets.staleChapterOrders.length > 0
+    && buckets.checkedChapterOrders.length === 0;
+  const summary = inFlightDrift
+    ? checkupInFlightDriftSummaryMessage({
+      total: buckets.totalChapters,
+      stale: buckets.staleChapterOrders.length,
+    })
+    : checkupAllInsufficientSummaryMessage({
+      total: buckets.totalChapters,
+      insufficient: buckets.insufficientChapterOrders.length,
+      uncovered: buckets.uncoveredChapterOrders.length,
+      stale: buckets.staleChapterOrders.length,
+    });
   const coverageNote = coverageNoteZeroCheckedMessage({
     uncovered: buckets.uncoveredChapterOrders.length,
     insufficient: buckets.insufficientChapterOrders.length,

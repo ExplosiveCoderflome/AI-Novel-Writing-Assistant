@@ -187,6 +187,8 @@ export default {
     allInsufficientBannerHint: "本次范围内没有任何章节形成有效核验证据，可查看下方逐章原因并重试单章或补充正文后复查。",
     focusedAllInsufficientConclusion: "本次专项审查目标范围内共 {{total}} 章，已检查 0 章（证据不足 {{insufficient}} / 未覆盖 {{uncovered}} / 过期 {{stale}}），未能形成有效的跨章结论。",
     checkupAllInsufficientSummary: "本次全书体检目标范围内共 {{total}} 章，已检查 0 章（证据不足 {{insufficient}} / 未覆盖 {{uncovered}} / 过期 {{stale}}），未能形成有效的体检结论。",
+    focusedInFlightDriftConclusion: "审查进行中有 {{stale}} 章内容已变更（目标共 {{total}} 章），当前结果已过期，未能形成结论，请复查后再继续。",
+    checkupInFlightDriftSummary: "体检进行中有 {{stale}} 章内容已变更（目标共 {{total}} 章），当前结果已过期，未能形成结论，请复查后再继续。",
     coverageNoteZeroChecked: "已检查 0 章，未能形成审查结论（未覆盖 {{uncovered}} / 证据不足 {{insufficient}} / 失败 {{failed}} / 过期 {{stale}}）。",
     restartRecoveryNotice: "检测到上次服务重启中断了本任务，已完成章节结果已保留，点击继续即可从断点恢复。",
     coverageChecked: "已检查 {{count}}",

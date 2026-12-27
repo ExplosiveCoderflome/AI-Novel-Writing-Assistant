@@ -19,8 +19,10 @@ const {
 const {
   chapterInsufficientDefaultMessage,
   checkupAllInsufficientSummaryMessage,
+  checkupInFlightDriftSummaryMessage,
   coverageNoteZeroCheckedMessage,
   focusedAllInsufficientConclusionMessage,
+  focusedInFlightDriftConclusionMessage,
   resolveReviewChapterErrorUiMessage,
   resolveReviewTaskLastErrorUiMessage,
 } = require("../dist/services/novel/manuscriptReview/reviewMessages");
@@ -168,6 +170,10 @@ test("quoteAnchoring and reviewMessages return structured bilingual UiMessage ke
   assert.equal(focusedAllIns.uiMessage.key, "directorNext:readerStudio.manuscriptReview.focusedAllInsufficientConclusion");
   const checkupAllIns = checkupAllInsufficientSummaryMessage({ total: 3, insufficient: 3, uncovered: 0, stale: 0 });
   assert.equal(checkupAllIns.uiMessage.key, "directorNext:readerStudio.manuscriptReview.checkupAllInsufficientSummary");
+  const focusedDrift = focusedInFlightDriftConclusionMessage({ total: 3, stale: 3 });
+  assert.equal(focusedDrift.uiMessage.key, "directorNext:readerStudio.manuscriptReview.focusedInFlightDriftConclusion");
+  const checkupDrift = checkupInFlightDriftSummaryMessage({ total: 3, stale: 3 });
+  assert.equal(checkupDrift.uiMessage.key, "directorNext:readerStudio.manuscriptReview.checkupInFlightDriftSummary");
   const zeroCov = coverageNoteZeroCheckedMessage({ uncovered: 0, insufficient: 3, failed: 0, stale: 0 });
   assert.equal(zeroCov.uiMessage.key, "directorNext:readerStudio.manuscriptReview.coverageNoteZeroChecked");
 

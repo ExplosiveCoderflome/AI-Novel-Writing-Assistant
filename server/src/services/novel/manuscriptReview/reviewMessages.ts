@@ -193,6 +193,38 @@ export function checkupAllInsufficientSummaryMessage(params: {
   };
 }
 
+export function focusedInFlightDriftConclusionMessage(params: {
+  total: number;
+  stale: number;
+}): ReviewMessagePair {
+  return {
+    text: `审查进行中有 ${params.stale} 章内容已变更（目标共 ${params.total} 章），当前结果已过期，未能形成结论，请复查后再继续。`,
+    uiMessage: {
+      key: `${KEY_PREFIX}.focusedInFlightDriftConclusion`,
+      params: {
+        total: params.total,
+        stale: params.stale,
+      },
+    },
+  };
+}
+
+export function checkupInFlightDriftSummaryMessage(params: {
+  total: number;
+  stale: number;
+}): ReviewMessagePair {
+  return {
+    text: `体检进行中有 ${params.stale} 章内容已变更（目标共 ${params.total} 章），当前结果已过期，未能形成结论，请复查后再继续。`,
+    uiMessage: {
+      key: `${KEY_PREFIX}.checkupInFlightDriftSummary`,
+      params: {
+        total: params.total,
+        stale: params.stale,
+      },
+    },
+  };
+}
+
 export function coverageNoteZeroCheckedMessage(params: {
   uncovered: number;
   insufficient: number;

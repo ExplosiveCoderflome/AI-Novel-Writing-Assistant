@@ -187,6 +187,8 @@ export default {
     allInsufficientBannerHint: "No chapters in this range produced verified evidence. Review the chapter reasons below and retry individual chapters or recheck after editing.",
     focusedAllInsufficientConclusion: "0 of {{total}} target chapters were checked (insufficient {{insufficient}} / uncovered {{uncovered}} / stale {{stale}}); no valid cross-chapter review conclusion could be formed.",
     checkupAllInsufficientSummary: "0 of {{total}} target chapters were checked (insufficient {{insufficient}} / uncovered {{uncovered}} / stale {{stale}}); no valid full-book checkup conclusion could be formed.",
+    focusedInFlightDriftConclusion: "{{stale}} of {{total}} target chapters changed while the review was running; results are stale and no conclusion was formed. Recheck after the edits settle.",
+    checkupInFlightDriftSummary: "{{stale}} of {{total}} target chapters changed while the checkup was running; results are stale and no conclusion was formed. Recheck after the edits settle.",
     coverageNoteZeroChecked: "0 chapters checked; no conclusion could be formed (uncovered {{uncovered}} / insufficient {{insufficient}} / failed {{failed}} / stale {{stale}}).",
     restartRecoveryNotice: "This task was interrupted by a server restart. Completed chapter checks are preserved—click Resume to continue.",
     coverageChecked: "Checked {{count}}",

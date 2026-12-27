@@ -529,7 +529,12 @@ async function executeTaskLoop(
     } else if (viewBeforeSummary.coverage.failedCount > 0) {
       finalStatus = "failed";
       lastError = taskAllFailedFocusedMessage().text;
-    } else if (viewBeforeSummary.coverage.staleCount === 0) {
+    } else if (
+      viewBeforeSummary.coverage.staleCount === 0
+      || !taskRecord.summaryReportJson
+    ) {
+      // Zero checked: classic insufficient, or in-flight drift on a new run with no prior summary.
+      // Already-completed tasks that later go stale keep their summary via projectTaskView, not here.
       finalStatus = "insufficient_evidence";
       const report = buildInsufficientFocusedSummaryReport(
         buildCoverageOrderBuckets(viewBeforeSummary.chapters),
@@ -557,7 +562,10 @@ async function executeTaskLoop(
     } else if (viewBeforeSummary.coverage.failedCount > 0) {
       finalStatus = "failed";
       lastError = taskAllFailedCheckupMessage().text;
-    } else if (viewBeforeSummary.coverage.staleCount === 0) {
+    } else if (
+      viewBeforeSummary.coverage.staleCount === 0
+      || !taskRecord.summaryReportJson
+    ) {
       finalStatus = "insufficient_evidence";
       const report = buildInsufficientFullBookCheckupReport(
         buildCoverageOrderBuckets(viewBeforeSummary.chapters),
