@@ -18,6 +18,7 @@ export function ErrorToastDescription({
         compact
         showCopy={false}
         source={source}
+        resetKey={description ?? ""}
         context={{
           ...(typeof status === "number" ? { httpStatus: status } : {}),
           ...(errorCode ? { errorCode } : {}),

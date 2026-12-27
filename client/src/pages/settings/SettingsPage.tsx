@@ -39,7 +39,9 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     requestIntervalMs: "0",
   });
   const [dialogTestResult, setDialogTestResult] = useState<ProviderTestResult>(null);
+  const [dialogTestAttempt, setDialogTestAttempt] = useState(0);
   const [providerTestResults, setProviderTestResults] = useState<Record<string, ProviderTestResult>>({});
+  const [providerTestAttempts, setProviderTestAttempts] = useState<Record<string, number>>({});
   const [actionResult, setResult] = useState<UiFeedback>("");
   const [refreshWarning, setRefreshWarning] = useState(false);
   const setActionResult = (feedback: UiFeedback) => {
@@ -83,6 +85,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       requestIntervalMs: "0",
     });
     setDialogTestResult(null);
+    setDialogTestAttempt((prev) => prev + 1);
     setPreviewModels([]);
     setPreviewModelsResult("");
   };
@@ -298,6 +301,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       requestIntervalMs: String(config.requestIntervalMs ?? 0),
     });
     setDialogTestResult(null);
+    setDialogTestAttempt((prev) => prev + 1);
     setActionResult("");
     setPreviewModels([]);
     setPreviewModelsResult("");
@@ -318,6 +322,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       requestIntervalMs: "0",
     });
     setDialogTestResult(null);
+    setDialogTestAttempt((prev) => prev + 1);
     setActionResult("");
     setPreviewModels([]);
     setPreviewModelsResult("");
@@ -376,6 +381,10 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       ...prev,
       [provider.provider]: null,
     }));
+    setProviderTestAttempts((prev) => ({
+      ...prev,
+      [provider.provider]: (prev[provider.provider] ?? 0) + 1,
+    }));
     testMutation.mutate(
       {
         provider: provider.provider,
@@ -402,6 +411,8 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
   };
 
   const handleTestProviderDialog = () => {
+    setDialogTestResult(null);
+    setDialogTestAttempt((prev) => prev + 1);
     const supportsProtocolSelection = isCustomDialog
       || (editingProvider !== "anthropic" && editingProvider !== "ollama");
     testMutation.mutate(
@@ -464,6 +475,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
           testingProvider={testMutation.isPending ? testMutation.variables?.provider : undefined}
           providerTestResults={Object.fromEntries(Object.entries(providerTestResults).map(([provider, result]) => [provider, presentProviderTest(result)]))}
           providerTestFailures={Object.fromEntries(Object.entries(providerTestResults).map(([provider, result]) => [provider, isProviderTestFailure(result)]))}
+          providerTestAttempts={providerTestAttempts}
           refreshingModelProvider={refreshModelsMutation.isPending ? refreshModelsMutation.variables : undefined}
           refreshingBalanceProvider={refreshBalanceMutation.isPending ? refreshBalanceMutation.variables : undefined}
           reasoningProvider={modelControlsMutation.isPending ? modelControlsMutation.variables?.provider : undefined}
@@ -536,6 +548,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         testDisabled={testMutation.isPending || !form.model.trim() || !form.baseURL.trim()}
         testResult={presentProviderTest(dialogTestResult)}
         testFailed={isProviderTestFailure(dialogTestResult)}
+        testAttempt={dialogTestAttempt}
         onDeleteCustomProvider={handleDeleteCustomProvider}
         deleteDisabled={deleteCustomProviderMutation.isPending}
         deleteLabel={deleteCustomProviderMutation.isPending ? t("modelManagement.deleting") : t("delete")}

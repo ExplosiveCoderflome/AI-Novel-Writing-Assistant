@@ -42,6 +42,7 @@ interface ProviderConfigDialogProps {
   testDisabled: boolean;
   testResult: string;
   testFailed?: boolean;
+  testAttempt?: number;
   onDeleteCustomProvider: () => void;
   deleteDisabled: boolean;
   deleteLabel: string;
@@ -67,6 +68,7 @@ export default function ProviderConfigDialog({
   testDisabled,
   testResult,
   testFailed,
+  testAttempt,
   onDeleteCustomProvider,
   deleteDisabled,
   deleteLabel,
@@ -295,6 +297,7 @@ export default function ProviderConfigDialog({
                 <ErrorDiagnosticsGuidance
                   compact
                   source="provider_dialog_test"
+                  resetKey={`${testAttempt ?? 0}:${testResult}`}
                   context={{
                     provider: editingConfig?.provider || "custom_preview",
                     model: form.model.trim() || null,

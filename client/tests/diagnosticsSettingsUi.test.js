@@ -4,6 +4,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { nodeStyles } from "./support/nodeStyles.js";
 import zhSettings from "../src/i18n/locales/zh-CN/features/settingsPages/messages.ts";
 import enSettings from "../src/i18n/locales/en/features/settingsPages/messages.ts";
 
@@ -364,4 +365,334 @@ test("diagnostics card, error guidance, toast description, and bug feedback dial
       fs.unlinkSync(output);
     }
   }
+});
+
+test("ErrorDiagnosticsGuidance resets on context/resetKey changes, ignores stale responses, and re-enables after ProviderConfigDialog, ProviderStatusCard, and DirectorPanel updates", async (t) => {
+  const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
+  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  const { document } = dom.window;
+  const restore = [];
+  let rootInstance = null;
+  t.after(async () => {
+    if (rootInstance) {
+      await act(async () => {
+        rootInstance.unmount();
+      });
+      rootInstance = null;
+    }
+    restore.reverse().forEach((fn) => fn());
+    dom.window.close();
+  });
+  for (const [name, value] of Object.entries({ window: dom.window, document, IS_REACT_ACT_ENVIRONMENT: true })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    restore.push(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
+  }
+
+  const clientDir = fileURLToPath(new URL("..", import.meta.url));
+  const output = path.join(clientDir, "tests", `.diagnostics-reset-dom-${process.pid}-${Date.now()}.mjs`);
+  const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
+  await build({
+    stdin: {
+      resolveDir: root,
+      loader: "tsx",
+      contents: `
+        export { ErrorDiagnosticsGuidance } from "./components/diagnostics";
+        export { default as SettingsPage } from "./pages/settings/SettingsPage";
+        export { default as ProviderStatusCard } from "./pages/settings/components/ProviderStatusCard";
+        export { default as DirectorPanel } from "./components/directorNext/DirectorPanel";
+        export { apiClient } from "./api/client";
+        export { queryKeys } from "./api/queryKeys";
+        export { setLocale, i18n } from "./i18n";
+      `,
+    },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    packages: "external",
+    jsx: "automatic",
+    alias: { "@": root },
+    define: { "import.meta.env": "{}" },
+    logLevel: "silent",
+    plugins: [
+      nodeStyles,
+      {
+        name: "in-place-dialog",
+        setup(builder) {
+          builder.onResolve({ filter: /^@\/components\/ui\/dialog$/ }, () => ({ path: "dialog", namespace: "test" }));
+          builder.onLoad({ filter: /.*/, namespace: "test" }, () => ({
+            loader: "jsx",
+            resolveDir: root,
+            contents: `
+              export const Dialog = ({ open, children }) => open ? children : null;
+              export const AppDialogContent = ({ children, footer, title }) => (
+                <section role="dialog" aria-label={typeof title === "string" ? title : undefined}>
+                  {children}
+                  <footer>{footer}</footer>
+                </section>
+              );
+              const Box = ({ children }) => <div>{children}</div>;
+              export const DialogTrigger = Box;
+              export const DialogPortal = Box;
+              export const DialogClose = Box;
+              export const DialogOverlay = Box;
+              export const DialogContent = Box;
+              export const DialogHeader = Box;
+              export const DialogFooter = Box;
+              export const DialogTitle = Box;
+              export const DialogDescription = Box;
+            `,
+          }));
+        },
+      },
+    ],
+    outfile: output,
+  });
+  t.after(() => {
+    if (fs.existsSync(output)) fs.unlinkSync(output);
+  });
+
+  const mod = await import(pathToFileURL(output).href);
+  await mod.setLocale("zh-CN");
+  const { act, createElement: h } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+  const { MemoryRouter } = await import("react-router-dom");
+  const { I18nextProvider } = await import("react-i18next");
+
+  const findButton = (text) => [...document.querySelectorAll("button")].find((btn) => btn.textContent?.includes(text));
+  const flush = (fn) => act(async () => {
+    await fn?.();
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  });
+
+  // 1) Direct ErrorDiagnosticsGuidance reset & stale response guard
+  let sendCalls = [];
+  let deferredResolve = null;
+  mod.apiClient.defaults.adapter = async (config) => {
+    if (config.url === "/diagnostics/send-once") {
+      sendCalls.push(JSON.parse(config.data));
+      if (sendCalls.length === 3) {
+        return new Promise((resolve) => {
+          deferredResolve = () => resolve({
+            data: { success: true, data: { sent: true, eventId: "cccccccccccccccccccccccccccccccc" } },
+            status: 200,
+            statusText: "OK",
+            headers: {},
+            config,
+          });
+        });
+      }
+      return {
+        data: { success: true, data: { sent: true, eventId: `${String(sendCalls.length).repeat(32)}` } },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    }
+    return { data: { success: true, data: null }, status: 200, statusText: "OK", headers: {}, config };
+  };
+
+  const rootEl = document.querySelector("#root");
+  rootInstance = createRoot(rootEl);
+
+  const renderGuidance = (props) => flush(() => rootInstance.render(
+    h(I18nextProvider, { i18n: mod.i18n }, h(mod.ErrorDiagnosticsGuidance, props)),
+  ));
+
+  await renderGuidance({ source: "unit_test", context: { provider: "deepseek", model: "deepseek-chat" }, resetKey: "a" });
+  await flush(() => findButton(zhSettings.diagnosticsSendOnceButton).click());
+  let sentBtn = findButton(zhSettings.diagnosticsGuidanceSentShort);
+  assert.ok(sentBtn, "button should show sent label after successful send");
+  assert.equal(sentBtn.disabled, true, "button should be disabled after successful send");
+
+  // Fresh inline context object with identical values must NOT reset sent state.
+  await renderGuidance({ source: "unit_test", context: { provider: "deepseek", model: "deepseek-chat" }, resetKey: "a" });
+  assert.equal(findButton(zhSettings.diagnosticsGuidanceSentShort)?.disabled, true);
+
+  // Changing context.model resets state to idle & re-enables button.
+  await renderGuidance({ source: "unit_test", context: { provider: "deepseek", model: "deepseek-reasoner" }, resetKey: "a" });
+  let sendBtn = findButton(zhSettings.diagnosticsSendOnceButton);
+  assert.ok(sendBtn && !sendBtn.disabled, "changing context.model must re-enable send button");
+  await flush(() => sendBtn.click());
+  assert.equal(sendCalls.length, 2);
+  assert.equal(findButton(zhSettings.diagnosticsGuidanceSentShort)?.disabled, true);
+
+  // Start a pending send, change resetKey before resolve, then resolve stale response -> must stay enabled.
+  await renderGuidance({ source: "unit_test", context: { provider: "deepseek", model: "deepseek-reasoner" }, resetKey: "b" });
+  await flush(() => findButton(zhSettings.diagnosticsSendOnceButton).click());
+  assert.equal(sendCalls.length, 3);
+  await renderGuidance({ source: "unit_test", context: { provider: "deepseek", model: "deepseek-reasoner" }, resetKey: "c" });
+  await flush(() => deferredResolve?.());
+  sendBtn = findButton(zhSettings.diagnosticsSendOnceButton);
+  assert.ok(sendBtn && !sendBtn.disabled, "stale in-flight response must not disable new error guidance");
+
+  // 2) ProviderConfigDialog re-test via SettingsPage clears old result and re-enables button on second failure.
+  let dialogSendOnceCalls = 0;
+  let llmTestCalls = 0;
+  const provider = {
+    provider: "custom_example",
+    name: "测试厂商",
+    kind: "custom",
+    isConfigured: true,
+    isActive: true,
+    currentModel: "model-alpha",
+    currentBaseURL: "https://provider.example/v1",
+    currentAuthMode: "bearer",
+    requestProtocol: "openai_compatible",
+    models: ["model-alpha"],
+    hiddenModels: [],
+  };
+  mod.apiClient.defaults.adapter = async (config) => {
+    if (config.url === "/settings/api-keys") {
+      return { data: { success: true, data: [provider] }, status: 200, statusText: "OK", headers: {}, config };
+    }
+    if (config.url === "/settings/api-keys/balances") {
+      return { data: { success: true, data: [] }, status: 200, statusText: "OK", headers: {}, config };
+    }
+    if (config.url === "/llm/test") {
+      llmTestCalls += 1;
+      return {
+        data: {
+          success: true,
+          data: {
+            success: false,
+            latency: 15,
+            plain: { ok: false, error: `bad key #${llmTestCalls}` },
+            structured: null,
+          },
+        },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    }
+    if (config.url === "/diagnostics/send-once") {
+      dialogSendOnceCalls += 1;
+      return {
+        data: { success: true, data: { sent: true, eventId: `${String(dialogSendOnceCalls).repeat(32)}` } },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    }
+    return { data: { success: true, data: null }, status: 200, statusText: "OK", headers: {}, config };
+  };
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity }, mutations: { retry: false } },
+  });
+  queryClient.setQueryData(mod.queryKeys.settings.apiKeys, { success: true, data: [provider] });
+  queryClient.setQueryData(mod.queryKeys.settings.apiKeyBalances, { success: true, data: [] });
+  await flush(() => rootInstance.render(
+    h(I18nextProvider, { i18n: mod.i18n }, h(QueryClientProvider, { client: queryClient }, h(MemoryRouter, null, h(mod.SettingsPage)))),
+  ));
+
+  const openDialogBtn = findButton("管理连接");
+  assert.ok(openDialogBtn, `should find button to open provider dialog; found: ${[...document.querySelectorAll("button")].map((b) => b.textContent?.trim()).join(" | ")}`);
+  await flush(() => openDialogBtn.click());
+
+  const dialog = document.querySelector('[role="dialog"]');
+  assert.ok(dialog, "provider config dialog should be open");
+  const findDialogButton = (text) => [...dialog.querySelectorAll("button")].find((btn) => btn.textContent?.includes(text));
+
+  // First test failure -> send once -> becomes sent & disabled.
+  await flush(() => findDialogButton("测试连接").click());
+  await flush(() => findDialogButton(zhSettings.diagnosticsSendOnceButton).click());
+  assert.equal(dialogSendOnceCalls, 1);
+  assert.equal(findDialogButton(zhSettings.diagnosticsGuidanceSentShort)?.disabled, true);
+
+  // Second test failure inside the SAME dialog -> send button is reset & enabled again.
+  await flush(() => findDialogButton("测试连接").click());
+  assert.equal(llmTestCalls, 2);
+  const reenabledDialogSendBtn = findDialogButton(zhSettings.diagnosticsSendOnceButton);
+  assert.ok(reenabledDialogSendBtn && !reenabledDialogSendBtn.disabled, "re-testing in ProviderConfigDialog must re-enable send button");
+  await flush(() => reenabledDialogSendBtn.click());
+  assert.equal(dialogSendOnceCalls, 2);
+  assert.equal(findDialogButton(zhSettings.diagnosticsGuidanceSentShort)?.disabled, true);
+
+  // 3) ProviderStatusCard re-test with new testAttempt re-enables send button even with identical testResult text.
+  let cardSendCalls = 0;
+  mod.apiClient.defaults.adapter = async (config) => {
+    if (config.url === "/diagnostics/send-once") {
+      cardSendCalls += 1;
+      return {
+        data: { success: true, data: { sent: true, eventId: `${String(cardSendCalls).repeat(32)}` } },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    }
+    return { data: { success: true, data: null }, status: 200, statusText: "OK", headers: {}, config };
+  };
+  const noop = () => {};
+  const renderCard = (attempt) => flush(() => rootInstance.render(
+    h(
+      I18nextProvider,
+      { i18n: mod.i18n },
+      h(
+        QueryClientProvider,
+        { client: queryClient },
+        h(mod.ProviderStatusCard, {
+          item: {
+            provider,
+            isBalanceLoading: false,
+            isBalanceRefreshing: false,
+            canRefreshBalance: false,
+            isReasoningUpdating: false,
+            isTesting: false,
+            testResult: "Connection failed",
+            testFailed: true,
+            testAttempt: attempt,
+          },
+          onOpenConfig: noop,
+          onTest: noop,
+          onRefreshModels: noop,
+          onRefreshBalance: noop,
+          onSetReasoning: noop,
+          onSetHiddenModels: noop,
+          onRemove: noop,
+          isRemoving: false,
+          isRefreshingModels: false,
+        }),
+      ),
+    ),
+  ));
+
+  await renderCard(1);
+  await flush(() => findButton(zhSettings.diagnosticsSendOnceButton).click());
+  assert.equal(findButton(zhSettings.diagnosticsGuidanceSentShort)?.disabled, true);
+  await renderCard(2);
+  assert.equal(findButton(zhSettings.diagnosticsSendOnceButton)?.disabled, false);
+
+  // 4) DirectorPanel transition to a new failed runId/controlVersion/detail re-enables send button.
+  const directorQueryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
+  });
+  const baseView = (runId, controlVersion, detail) => ({
+    runId,
+    mode: "failed",
+    driver: "auto",
+    headline: "Failed",
+    nextActionGuidance: "Retry",
+    detail,
+    progress: { done: 1, total: 5 },
+    debts: { count: 0, chapterOrders: [] },
+    availableActions: [],
+    sourceTrace: { planVersion: 1, controlVersion },
+  });
+  const renderDirector = (view) => flush(() => rootInstance.render(
+    h(I18nextProvider, { i18n: mod.i18n }, h(QueryClientProvider, { client: directorQueryClient }, h(MemoryRouter, null, h(mod.DirectorPanel, { view, novelId: "novel-1" })))),
+  ));
+
+  await renderDirector(baseView("run-1", 1, "Timeout error A"));
+  await flush(() => findButton(zhSettings.diagnosticsSendOnceButton).click());
+  assert.equal(findButton(zhSettings.diagnosticsGuidanceSentShort)?.disabled, true);
+
+  await renderDirector(baseView("run-2", 2, "Timeout error B"));
+  assert.equal(findButton(zhSettings.diagnosticsSendOnceButton)?.disabled, false);
 });

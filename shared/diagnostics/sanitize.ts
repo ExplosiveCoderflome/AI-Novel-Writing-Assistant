@@ -110,7 +110,26 @@ const REPO_PATH_SEGMENTS = [
 const SAFE_OS_KEYS = new Set(["name", "version"]);
 const SAFE_RUNTIME_KEYS = new Set(["name", "version"]);
 
-const SECRET_KEY_VALUE_RE = /\b((?:api[-_]?key|access[-_]?token|auth[-_]?token|proxy[-_]?authorization|authorization|x-api-key|x-diagnostics-token|x-demo-visitor|secret|password|cookie|set-cookie|sentry[_-]?dsn|dsn)\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi;
+const SECRET_KEY_NAMES = [
+  "(?:api|private|secret|access)[-_]?key",
+  "(?:(?:access|auth|refresh|session|api|id|bearer|csrf)[-_]?)?token",
+  "(?:(?:client|api|app|webhook|signing)[-_]?)?secret(?:[-_]?key)?",
+  "proxy[-_]?authorization",
+  "authorization",
+  "x-api-key",
+  "x-diagnostics-token",
+  "x-demo-visitor",
+  "pass(?:word|wd)",
+  "cookie",
+  "set-cookie",
+  "sentry[_-]?dsn",
+  "dsn",
+].join("|");
+
+const SECRET_KEY_VALUE_RE = new RegExp(
+  `(((?:\\\\?["'])?)\\b(?:${SECRET_KEY_NAMES})\\b\\2\\s*[:=]\\s*)(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|\\\\"(?:[^"\\\\]|\\\\(?!"))*\\\\"|[^\\s,;}\\]"']+)`,
+  "gi",
+);
 const BEARER_OR_BASIC_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi;
 const API_KEY_PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{8,}/g,

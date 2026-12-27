@@ -83,6 +83,109 @@ type SentryNodeClientOptions = ConstructorParameters<typeof Sentry.NodeClient>[0
 type SentryTransport = NonNullable<ReturnType<typeof Sentry.makeNodeTransport>>;
 type SentryIntegration = ReturnType<typeof Sentry.getDefaultIntegrations>[number];
 
+type DeliveryOutcome = "pending" | "delivered" | "failed";
+
+interface EventDeliveryTracker {
+  begin: (eventId: string) => void;
+  recordEnvelopeResult: (envelope: unknown, delivered: boolean) => void;
+  waitForOutcome: (eventId: string, timeoutMs: number) => Promise<boolean>;
+  finish: (eventId: string) => void;
+}
+
+interface PendingDelivery {
+  outcome: DeliveryOutcome;
+  resolve: ((delivered: boolean) => void) | null;
+  promise: Promise<boolean>;
+}
+
+function extractEnvelopeEventIds(envelope: unknown): string[] {
+  if (!Array.isArray(envelope)) {
+    return [];
+  }
+  const ids = new Set<string>();
+  const header = envelope[0];
+  if (header && typeof header === "object" && "event_id" in header && typeof header.event_id === "string") {
+    const normalized = header.event_id.trim().toLowerCase();
+    if (normalized) {
+      ids.add(normalized);
+    }
+  }
+  const items = envelope[1];
+  if (Array.isArray(items)) {
+    for (const item of items) {
+      if (!Array.isArray(item)) {
+        continue;
+      }
+      const payload = item[1];
+      if (payload && typeof payload === "object" && "event_id" in payload && typeof payload.event_id === "string") {
+        const normalized = payload.event_id.trim().toLowerCase();
+        if (normalized) {
+          ids.add(normalized);
+        }
+      }
+    }
+  }
+  return [...ids];
+}
+
+function createEventDeliveryTracker(): EventDeliveryTracker {
+  const outcomes = new Map<string, PendingDelivery>();
+  return {
+    begin(eventId: string) {
+      let resolveFn: ((delivered: boolean) => void) | null = null;
+      const promise = new Promise<boolean>((resolve) => {
+        resolveFn = resolve;
+      });
+      outcomes.set(eventId.toLowerCase(), {
+        outcome: "pending",
+        resolve: resolveFn,
+        promise,
+      });
+    },
+    recordEnvelopeResult(envelope: unknown, delivered: boolean) {
+      const eventIds = extractEnvelopeEventIds(envelope);
+      for (const id of eventIds) {
+        const entry = outcomes.get(id);
+        if (!entry || entry.outcome !== "pending") {
+          continue;
+        }
+        entry.outcome = delivered ? "delivered" : "failed";
+        const resolve = entry.resolve;
+        entry.resolve = null;
+        resolve?.(delivered);
+      }
+    },
+    waitForOutcome(eventId: string, timeoutMs: number): Promise<boolean> {
+      const entry = outcomes.get(eventId.toLowerCase());
+      if (!entry) {
+        return Promise.resolve(false);
+      }
+      if (entry.outcome !== "pending") {
+        return Promise.resolve(entry.outcome === "delivered");
+      }
+      return new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => {
+          resolve(false);
+        }, timeoutMs);
+        timer.unref?.();
+        void entry.promise.then((delivered) => {
+          clearTimeout(timer);
+          resolve(delivered);
+        });
+      });
+    },
+    finish(eventId: string) {
+      const key = eventId.toLowerCase();
+      const entry = outcomes.get(key);
+      if (entry?.resolve) {
+        entry.resolve(false);
+        entry.resolve = null;
+      }
+      outcomes.delete(key);
+    },
+  };
+}
+
 const ZERO_PII_DATA_COLLECTION = {
   userInfo: false,
   cookies: false,
@@ -116,6 +219,7 @@ export class ServerSentryRuntime {
   private readonly useGlobalClient: boolean;
 
   private client: Sentry.NodeClient | null = null;
+  private clientDeliveryTracker: EventDeliveryTracker | null = null;
   private scope: Sentry.Scope | null = null;
   private activeConfig: DiagnosticsConfig | null = null;
   private telemetryEnabledOverride: boolean | null = null;
@@ -150,8 +254,8 @@ export class ServerSentryRuntime {
     return true;
   }
 
-  private wrapTransportWithFailureTracker(
-    onFailure: () => void,
+  private wrapTransportWithDeliveryTracker(
+    tracker: EventDeliveryTracker,
   ): (options: Parameters<typeof Sentry.makeNodeTransport>[0]) => SentryTransport {
     const baseFactory = this.transportFactory
       ? (transportOpts: unknown) => this.transportFactory!(transportOpts)
@@ -162,12 +266,16 @@ export class ServerSentryRuntime {
         send: async (envelope) => {
           try {
             const response = await inner.send(envelope);
-            if (response && typeof response.statusCode === "number" && response.statusCode >= 400) {
-              onFailure();
-            }
+            const delivered = Boolean(
+              response
+              && typeof response.statusCode === "number"
+              && response.statusCode >= 200
+              && response.statusCode < 300,
+            );
+            tracker.recordEnvelopeResult(envelope, delivered);
             return response;
           } catch (error) {
-            onFailure();
+            tracker.recordEnvelopeResult(envelope, false);
             throw error;
           }
         },
@@ -179,9 +287,9 @@ export class ServerSentryRuntime {
   private createEphemeralClient(config: DiagnosticsConfig): {
     client: Sentry.NodeClient;
     scope: Sentry.Scope;
-    didFailTransport: () => boolean;
+    deliveryTracker: EventDeliveryTracker;
   } {
-    let transportFailed = false;
+    const deliveryTracker = createEventDeliveryTracker();
     const client = new Sentry.NodeClient({
       dsn: config.sentryDsn,
       release: config.release,
@@ -190,9 +298,7 @@ export class ServerSentryRuntime {
       dataCollection: ZERO_PII_DATA_COLLECTION,
       includeServerName: false,
       maxBreadcrumbs: 0,
-      transport: this.wrapTransportWithFailureTracker(() => {
-        transportFailed = true;
-      }),
+      transport: this.wrapTransportWithDeliveryTracker(deliveryTracker),
       beforeSend: (event) => sanitizeSentryEvent(event as unknown as Record<string, unknown>) as unknown as typeof event,
       stackParser: Sentry.defaultStackParser,
       integrations: [],
@@ -210,7 +316,7 @@ export class ServerSentryRuntime {
     scope.setTag("platform", config.platform);
     scope.setTag("app_component", config.runtime === "desktop" ? "desktop-server" : config.runtime);
     client.init();
-    return { client, scope, didFailTransport: () => transportFailed };
+    return { client, scope, deliveryTracker };
   }
 
   private activateClient(config: DiagnosticsConfig): void {
@@ -220,6 +326,7 @@ export class ServerSentryRuntime {
     void this.deactivateClient();
     const filteredIntegrations: SentryIntegration[] = Sentry.getDefaultIntegrations({})
       .filter((integration) => !EXCLUDED_INTEGRATIONS.has(integration.name));
+    const deliveryTracker = createEventDeliveryTracker();
 
     const clientOptions: SentryNodeClientOptions = {
       dsn: config.sentryDsn,
@@ -230,9 +337,7 @@ export class ServerSentryRuntime {
       dataCollection: ZERO_PII_DATA_COLLECTION,
       includeServerName: false,
       maxBreadcrumbs: 30,
-      transport: this.transportFactory
-        ? (transportOpts) => this.transportFactory!(transportOpts)
-        : Sentry.makeNodeTransport,
+      transport: this.wrapTransportWithDeliveryTracker(deliveryTracker),
       beforeSend: (event) => {
         if (!this.client) {
           return null;
@@ -272,6 +377,7 @@ export class ServerSentryRuntime {
       Sentry.setCurrentClient(client);
     }
     this.client = client;
+    this.clientDeliveryTracker = deliveryTracker;
     this.scope = scope;
     this.activeConfig = config;
   }
@@ -279,6 +385,7 @@ export class ServerSentryRuntime {
   private async deactivateClient(): Promise<void> {
     const previous = this.client;
     this.client = null;
+    this.clientDeliveryTracker = null;
     this.scope = null;
     this.activeConfig = null;
     if (previous) {
@@ -693,9 +800,10 @@ export class ServerSentryRuntime {
       runtime: config.runtime,
     });
 
-    const useActiveClient = Boolean(this.isActive() && this.client && this.scope);
+    const useActiveClient = Boolean(this.isActive() && this.client && this.scope && this.clientDeliveryTracker);
     const ephemeral = useActiveClient ? null : this.createEphemeralClient(config);
     const targetClient = useActiveClient ? this.client! : ephemeral!.client;
+    const deliveryTracker = useActiveClient ? this.clientDeliveryTracker! : ephemeral!.deliveryTracker;
     const targetScope = (useActiveClient ? this.scope! : ephemeral!.scope).clone();
 
     targetScope.setTag("one_shot_diagnostic", "true");
@@ -755,12 +863,13 @@ export class ServerSentryRuntime {
       recentFailureCount: summary.failureCount,
     });
 
+    const plannedEventId = randomUUID().replace(/-/g, "");
+    deliveryTracker.begin(plannedEventId);
     try {
       const syntheticError = createSanitizedModelFailureError(record);
-      const eventId = targetClient.captureException(syntheticError, undefined, targetScope) ?? null;
-      const flushed = await targetClient.flush(3000);
-      const failed = !flushed || Boolean(ephemeral?.didFailTransport());
-      if (failed) {
+      const eventId = targetClient.captureException(syntheticError, { event_id: plannedEventId }, targetScope) ?? null;
+      const delivered = Boolean(eventId && await deliveryTracker.waitForOutcome(plannedEventId, 3000));
+      if (!delivered) {
         return {
           sent: false,
           reason: "send_failed",
@@ -787,6 +896,7 @@ export class ServerSentryRuntime {
         telemetryEnabled,
       };
     } finally {
+      deliveryTracker.finish(plannedEventId);
       if (ephemeral) {
         try {
           await ephemeral.client.close(1000);
@@ -840,9 +950,10 @@ export class ServerSentryRuntime {
       ? `${description}\n\n[Diagnostics Metadata]\n${compactSummary}`
       : description;
 
-    const useActiveClient = Boolean(this.isActive() && this.client && this.scope);
+    const useActiveClient = Boolean(this.isActive() && this.client && this.scope && this.clientDeliveryTracker);
     const ephemeral = useActiveClient ? null : this.createEphemeralClient(config);
     const targetClient = useActiveClient ? this.client! : ephemeral!.client;
+    const deliveryTracker = useActiveClient ? this.clientDeliveryTracker! : ephemeral!.deliveryTracker;
     const targetScope = (useActiveClient ? this.scope! : ephemeral!.scope).clone();
 
     targetScope.setTag("user_initiated", "true");
@@ -872,6 +983,8 @@ export class ServerSentryRuntime {
       });
     }
 
+    const plannedEventId = randomUUID().replace(/-/g, "");
+    deliveryTracker.begin(plannedEventId);
     try {
       const eventId = Sentry.captureFeedback(
         {
@@ -881,12 +994,11 @@ export class ServerSentryRuntime {
           source,
           ...(associatedEventId ? { associatedEventId } : {}),
         },
-        {},
+        { event_id: plannedEventId },
         targetScope,
       ) ?? null;
-      const flushed = await targetClient.flush(3000);
-      const failed = !flushed || Boolean(ephemeral?.didFailTransport());
-      if (failed) {
+      const delivered = Boolean(eventId && await deliveryTracker.waitForOutcome(plannedEventId, 3000));
+      if (!delivered) {
         return {
           sent: false,
           reason: "send_failed",
@@ -913,6 +1025,7 @@ export class ServerSentryRuntime {
         includedDiagnosticsSummary: includeSummary,
       };
     } finally {
+      deliveryTracker.finish(plannedEventId);
       if (ephemeral) {
         try {
           await ephemeral.client.close(1000);

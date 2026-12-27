@@ -28,8 +28,8 @@
 - `GET /api/diagnostics/status`：返回运行态、版本、`sentryConfigured`、`telemetryEnabled`、`telemetryActive`、`canToggleTelemetry`、`tracesSampleRate` 与本地统计摘要。
 - `PUT /api/diagnostics/telemetry`：仅桌面端运行模式可用（服务端返回 `404`），持久化并同步切换桌面服务端 Sentry 采集状态。
 - `GET /api/diagnostics/export`：返回脱敏后的 `text/markdown` 诊断报告（`Cache-Control: no-store`）。
-- `POST /api/diagnostics/send-once`：用户主动触发的单次脱敏诊断事件上报。即使桌面端处于默认关闭状态也可按需创建临时 `NodeClient` 发送本次事件，**绝不修改** `telemetryEnabled` 或 `preferences/diagnostics.json`。受 `16 KB` 请求体限制与每分钟 5 次滑动窗口限流保护（超限返回 `429` 与 `Retry-After`）；未配置 DSN 时优雅返回 `200 { sent: false, reason: "sentry_not_configured" }`。
-- `POST /api/diagnostics/feedback`：应用内「直接反馈 Bug」表单，直连 Sentry User Feedback（`Sentry.captureFeedback`）。由于 `@sentry/node` 的 `captureFeedback` 绕过 `beforeSend`，所有客户端（含常驻与临时）均挂载 `eventProcessor` 对 `type: "feedback"` 事件执行 `sanitizeSentryEvent`（脱敏 API Key、Bearer、DSN、本地文件路径，剥离 `user`/`server_name`/`request`/`breadcrumbs`）。支持可选附带近期脱敏诊断元数据摘要（`formatDiagnosticsCompactSummary`），受 `16 KB` 请求体限制、描述 `5..2000` 字符校验与每分钟 3 次限流保护；未配置 DSN 时优雅返回 `200 { sent: false, reason: "sentry_not_configured" }`。
+- `POST /api/diagnostics/send-once`：用户主动触发的单次脱敏诊断事件上报。即使桌面端处于默认关闭状态也可按需创建临时 `NodeClient` 发送本次事件，**绝不修改** `telemetryEnabled` 或 `preferences/diagnostics.json`。受 `16 KB` 请求体限制与每分钟 5 次滑动窗口限流保护（超限返回 `429` 与 `Retry-After`）；限流键按 `TRUST_PROXY` 策略（默认 `loopback`，Demo 沙盒默认 `false`）安全解析客户端 IP，支持 `X-Forwarded-For` 与无 `X-Forwarded-For` 时的受信任代理 `X-Real-IP` 回退，并对 `::ffff:` IPv4 映射地址归一化、对 IPv6 按 `/64` 归组。未配置 DSN 时优雅返回 `200 { sent: false, reason: "sentry_not_configured" }`；常驻与临时客户端均按 `event_id` 统一校验真实传输结果，仅 HTTP 2xx 返回 `sent: true`，4xx/5xx、网络异常或 SDK 退避丢弃（无状态码）均如实返回 `sent: false, reason: "send_failed"`。
+- `POST /api/diagnostics/feedback`：应用内「直接反馈 Bug」表单，直连 Sentry User Feedback（`Sentry.captureFeedback`）。由于 `@sentry/node` 的 `captureFeedback` 绕过 `beforeSend`，所有客户端（含常驻与临时）均挂载 `eventProcessor` 对 `type: "feedback"` 事件执行 `sanitizeSentryEvent`（脱敏 API Key、Bearer、DSN、本地文件路径以及 JSON 单/双引号或转义键名中的常见密钥字段，剥离 `user`/`server_name`/`request`/`breadcrumbs`，同时保留 `max_tokens`/`total_tokens` 等非密钥统计字段）。支持可选附带近期脱敏诊断元数据摘要（`formatDiagnosticsCompactSummary`），受 `16 KB` 请求体限制、描述 `5..2000` 字符校验与每分钟 3 次限流保护（限流键规则同 `/send-once`）；发送结果按 `event_id` 统一校验传输状态（仅 HTTP 2xx 返回 `sent: true`）；未配置 DSN 时优雅返回 `200 { sent: false, reason: "sentry_not_configured" }`。
 - `POST /api/diagnostics/sentry-test`：仅在配置 `SENTRY_TEST_EVENT_TOKEN` 且请求头（`X-Diagnostics-Token` 或 `Authorization: Bearer`）通过常量时间校验时启用；未配置令牌返回 `403`，口令错误返回 `401`，未配置 DSN 或未启用返回 `503`。
 - Demo 沙盒与网关：`server/src/platform/deployment/demo/http.ts` 放行 `POST /diagnostics/send-once` 与 `POST /diagnostics/feedback`（含只读 Demo 态），其余未授权请求仍由网关拦截。
 - Demo 网关 `POST /api/demo/admin/sentry-test`：仅限 Demo 管理员令牌校验后触发验证事件；未配置 `SENTRY_DSN` 返回 `503`（`DEMO_SENTRY_NOT_CONFIGURED`）。
@@ -50,6 +50,7 @@
 | `SENTRY_RELEASE` | Server / Demo / Desktop | 版本标识（默认 `anwa-<runtime>@<version>`） |
 | `SENTRY_TRACES_SAMPLE_RATE` | Server / Demo | 链路采样率，范围 `0..1`，默认 `0.05` |
 | `SENTRY_TEST_EVENT_TOKEN` | Server | 保护 `POST /api/diagnostics/sentry-test` 的可选口令；留空禁用 |
+| `TRUST_PROXY` | Server | Express `trust proxy` 设置（默认 `loopback`，Demo 沙盒默认 `false`）；支持跳数（如 `1`）、子网/代理 IP（如 `loopback,uniquelocal`）或 `false` 禁用，用于诊断与反馈接口的客户端限流 IP 解析 |
 | `AI_NOVEL_DESKTOP_SENTRY_DSN`（或 `SENTRY_DESKTOP_DSN`） | Desktop 构建期/运行期 | 由发布工作流通过 Secret 注入并在 `desktop/scripts/stage-desktop.cjs` 写入 `resources/diagnostics-config.json`（仅配置可用性，默认仍需用户显式开启） |
 
 ### 三端集成排除对齐

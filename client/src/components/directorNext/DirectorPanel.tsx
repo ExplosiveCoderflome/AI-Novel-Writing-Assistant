@@ -155,6 +155,7 @@ export default function DirectorPanel({ view, novelId, timeline = [], preview = 
               <ErrorDiagnosticsGuidance
                 compact
                 source="director_failure"
+                resetKey={`${view.runId}:${view.sourceTrace.controlVersion}:${view.detail}`}
                 context={{ operation: "director.run" }}
               />
             ) : null}

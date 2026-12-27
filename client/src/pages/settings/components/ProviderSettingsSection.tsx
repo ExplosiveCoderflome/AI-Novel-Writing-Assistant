@@ -21,6 +21,7 @@ export default function ProviderSettingsSection(props: {
   testingProvider?: string;
   providerTestResults: Record<string, string>;
   providerTestFailures?: Record<string, boolean>;
+  providerTestAttempts?: Record<string, number>;
   refreshingModelProvider?: string;
   refreshingBalanceProvider?: string;
   reasoningProvider?: string;
@@ -43,6 +44,7 @@ export default function ProviderSettingsSection(props: {
     testingProvider,
     providerTestResults,
     providerTestFailures,
+    providerTestAttempts,
     refreshingModelProvider,
     refreshingBalanceProvider,
     reasoningProvider,
@@ -75,6 +77,7 @@ export default function ProviderSettingsSection(props: {
       isTesting: testingProvider === provider.provider,
       testResult: providerTestResults[provider.provider],
       testFailed: Boolean(providerTestFailures?.[provider.provider]),
+      testAttempt: providerTestAttempts?.[provider.provider],
     };
   });
   const visibleViewModels = useMemo(

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { OneShotDiagnosticSendInput } from "@ai-novel/shared/diagnostics";
 import { useTranslation } from "@/i18n";
 import { toast } from "@/components/ui/toast";
@@ -13,6 +13,7 @@ import {
 export interface ErrorDiagnosticsGuidanceProps {
   source: string;
   context?: Omit<OneShotDiagnosticSendInput, "source">;
+  resetKey?: string | number | null;
   initialHint?: string;
   compact?: boolean;
   showCopy?: boolean;
@@ -24,6 +25,7 @@ type SendState = "idle" | "sending" | "sent" | "unavailable" | "error";
 export function ErrorDiagnosticsGuidance({
   source,
   context,
+  resetKey,
   initialHint,
   compact = false,
   showCopy = true,
@@ -33,17 +35,44 @@ export function ErrorDiagnosticsGuidance({
   const [sendState, setSendState] = useState<SendState>("idle");
   const [lastEventId, setLastEventId] = useState<string | null>(null);
   const [isCopying, setIsCopying] = useState(false);
+  const diagnosticKey = [
+    source,
+    resetKey ?? "",
+    context?.provider ?? "",
+    context?.model ?? "",
+    context?.category ?? "",
+    context?.httpStatus ?? "",
+    context?.errorCode ?? "",
+    context?.requestProtocol ?? "",
+    context?.operation ?? "",
+  ].join("\u0000");
+  const previousKeyRef = useRef(diagnosticKey);
+  const requestTokenRef = useRef(0);
+
+  useEffect(() => {
+    if (previousKeyRef.current !== diagnosticKey) {
+      previousKeyRef.current = diagnosticKey;
+      requestTokenRef.current += 1;
+      setSendState("idle");
+      setLastEventId(null);
+    }
+  }, [diagnosticKey]);
 
   const handleSendOnce = async () => {
     if (sendState === "sending" || sendState === "sent") {
       return;
     }
+    const token = requestTokenRef.current + 1;
+    requestTokenRef.current = token;
     setSendState("sending");
     try {
       const response = await sendOneShotDiagnostic({
         ...context,
         source,
       });
+      if (requestTokenRef.current !== token) {
+        return;
+      }
       const result = response.data;
       if (result?.sent) {
         setSendState("sent");
@@ -59,6 +88,9 @@ export function ErrorDiagnosticsGuidance({
       setSendState("error");
       toast.error(t("diagnosticsSendOnceFailed"));
     } catch {
+      if (requestTokenRef.current !== token) {
+        return;
+      }
       setSendState("error");
       toast.error(t("diagnosticsSendOnceFailed"));
     }

@@ -26,6 +26,7 @@ export interface ProviderCardViewModel {
   isTesting: boolean;
   testResult?: string;
   testFailed?: boolean;
+  testAttempt?: number;
 }
 
 function getBalanceSummary(input: {
@@ -143,6 +144,7 @@ export default function ProviderStatusCard(props: {
             <ErrorDiagnosticsGuidance
               compact
               source="provider_test"
+              resetKey={`${item.testAttempt ?? 0}:${item.testResult ?? ""}`}
               context={{
                 provider: provider.provider,
                 model: provider.currentModel || null,

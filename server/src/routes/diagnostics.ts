@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import { Router, type Request } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {
@@ -90,8 +91,54 @@ export function resetDiagnosticsRateLimits(): void {
   feedbackLimiter.reset();
 }
 
-function resolveRateLimitKey(req: Request): string {
-  return req.ip?.trim() || req.socket?.remoteAddress?.trim() || "local";
+export function normalizeClientIpForRateLimit(raw: string | undefined): string | null {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) {
+    return null;
+  }
+  const version = isIP(trimmed);
+  if (version === 0) {
+    return null;
+  }
+  if (version === 4) {
+    return trimmed;
+  }
+  let canonical: string;
+  try {
+    canonical = new URL(`http://[${trimmed}]`).hostname.slice(1, -1).toLowerCase();
+  } catch {
+    return null;
+  }
+  const mapped = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/i.exec(canonical);
+  if (mapped) {
+    const hi = Number.parseInt(mapped[1], 16);
+    const lo = Number.parseInt(mapped[2], 16);
+    return [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
+  }
+  if (canonical === "::1") {
+    return "::1";
+  }
+  const [head, tail] = canonical.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const missing = Math.max(0, 8 - left.length - right.length);
+  const expanded = [...left, ...Array<string>(missing).fill("0"), ...right];
+  return `${expanded.slice(0, 4).join(":")}::/64`;
+}
+
+export function resolveRateLimitKey(req: Request): string {
+  const peer = req.socket?.remoteAddress?.trim() || "";
+  const normalizedPeer = normalizeClientIpForRateLimit(peer);
+  const trustProxyFn = typeof req.app?.get === "function" ? req.app.get("trust proxy fn") : undefined;
+  const hasXff = Boolean(req.get("x-forwarded-for")?.trim());
+  if (!hasXff && typeof trustProxyFn === "function" && peer && trustProxyFn(peer, 0)) {
+    const normalizedRealIp = normalizeClientIpForRateLimit(req.get("x-real-ip"));
+    if (normalizedRealIp) {
+      return normalizedRealIp;
+    }
+  }
+  const normalizedReqIp = normalizeClientIpForRateLimit(req.ip);
+  return normalizedReqIp || normalizedPeer || "local";
 }
 
 function extractVerificationToken(req: Request): string {
