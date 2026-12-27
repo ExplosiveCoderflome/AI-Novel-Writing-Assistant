@@ -13,6 +13,8 @@ import {
   quitAndInstallDesktopUpdate,
   type DesktopUpdaterSnapshot,
 } from "@/lib/desktop";
+import { formatAppDisplayVersion } from "@ai-novel/shared/diagnostics";
+import { APP_BUILD_CHANNEL, APP_BUILD_SHA } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import {
   formatDesktopVersion,
@@ -95,7 +97,12 @@ export default function DesktopUpdatePanel({ updater, showEnvironment = true }: 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border bg-muted/25 p-3">
           <div className="text-xs text-muted-foreground">{uiI18n.t("localVersion", {ns: "layout"})}</div>
-          <div className="mt-1 font-semibold">{formatDesktopVersion(updater.currentVersion)}</div>
+          <div className="mt-1 font-semibold">
+            {formatAppDisplayVersion(updater.currentVersion, {
+              channel: APP_BUILD_CHANNEL || updater.channel,
+              sha: APP_BUILD_SHA,
+            })}
+          </div>
         </div>
         <div className="rounded-xl border bg-muted/25 p-3">
           <div className="text-xs text-muted-foreground">{uiI18n.t("updateStatus", {ns: "layout"})}</div>

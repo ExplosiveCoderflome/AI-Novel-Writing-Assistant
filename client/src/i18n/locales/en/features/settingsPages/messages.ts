@@ -461,6 +461,7 @@ export default {
   "diagnosticsNeverReportedItem3": "Local file paths, drive letters, or system usernames",
   "diagnosticsTotalRequests": "Recorded requests: {{quantity}}",
   "diagnosticsFailureCount": "Failures: {{quantity}}",
+  "diagnosticsVersionLabel": "Version: {{version}}",
   "diagnosticsReleaseLabel": "Release: {{release}}",
   "diagnosticsExportButton": "Export diagnostic report",
   "diagnosticsExporting": "Exporting…",

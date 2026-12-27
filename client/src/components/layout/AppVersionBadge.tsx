@@ -1,11 +1,12 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Download, RefreshCw, RotateCw } from "lucide-react";
-import { APP_RUNTIME, APP_VERSION } from "@/lib/constants";
+import { formatAppDisplayVersion } from "@ai-novel/shared/diagnostics";
+import { APP_BUILD_CHANNEL, APP_BUILD_SHA, APP_DISPLAY_VERSION, APP_RUNTIME, APP_VERSION } from "@/lib/constants";
 import { useDesktopUpdater } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 import DesktopReleaseNotesDialog from "./DesktopReleaseNotesDialog";
 import DesktopUpdateDialog from "./DesktopUpdateDialog";
-import { formatDesktopVersion, getDesktopUpdateBadgeLabel } from "./desktopUpdaterPresentation";
+import { getDesktopUpdateBadgeLabel } from "./desktopUpdaterPresentation";
 
 interface AppVersionBadgeProps {
   className?: string;
@@ -14,9 +15,13 @@ interface AppVersionBadgeProps {
 export default function AppVersionBadge({ className }: AppVersionBadgeProps) {
   useUiTranslation("layout");
   const updater = useDesktopUpdater();
-  const versionLabel = formatDesktopVersion(APP_VERSION);
+  const versionLabel = APP_DISPLAY_VERSION;
   const isDesktop = APP_RUNTIME === "desktop";
-  const currentDesktopVersion = updater.currentVersion === "0.0.0" ? versionLabel : formatDesktopVersion(updater.currentVersion);
+  const baseDesktopVersion = updater.currentVersion === "0.0.0" ? APP_VERSION : updater.currentVersion;
+  const currentDesktopVersion = formatAppDisplayVersion(baseDesktopVersion, {
+    channel: APP_BUILD_CHANNEL || updater.channel,
+    sha: APP_BUILD_SHA,
+  });
 
   if (isDesktop) {
     const isAvailable = updater.status === "update-available";

@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { useTranslation } from "@/i18n";
 import { AppDialogContent, Dialog, DialogTrigger } from "@/components/ui/dialog";
-import { APP_RUNTIME } from "@/lib/constants";
+import { formatAppDisplayVersion } from "@ai-novel/shared/diagnostics";
+import { APP_BUILD_CHANNEL, APP_BUILD_SHA, APP_RUNTIME } from "@/lib/constants";
 import { CURRENT_DESKTOP_RELEASE_NOTES as notes } from "./desktopReleaseNotes";
-import { formatDesktopVersion } from "./desktopUpdaterPresentation";
 
 const SEEN_PREFIX = "ai-novel.desktop.release-notes.seen.";
 
@@ -41,7 +41,10 @@ export default function DesktopReleaseNotesDialog({ trigger }: { trigger?: React
   }, [autoShow]);
 
   if (!trigger && !autoShow) return null;
-  const versionLabel = formatDesktopVersion(notes.version);
+  const versionLabel = formatAppDisplayVersion(notes.version, {
+    channel: APP_BUILD_CHANNEL,
+    sha: APP_BUILD_SHA,
+  });
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}

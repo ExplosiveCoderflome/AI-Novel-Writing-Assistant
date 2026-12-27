@@ -29,6 +29,7 @@ test("diagnostics settings copy exists in both locales with matching placeholder
     "diagnosticsExportAlwaysAvailableHint",
     "diagnosticsTotalRequests",
     "diagnosticsFailureCount",
+    "diagnosticsVersionLabel",
     "diagnosticsReleaseLabel",
   ];
 
