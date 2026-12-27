@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { UiMessage } from "../api.js";
 
 export const MANUSCRIPT_REVIEW_TASK_KINDS = [
   "final_review",
@@ -167,6 +168,7 @@ export interface FocusedReviewSummaryReport {
   kind: "focused_review";
   conclusion: string;
   coverageNote: string;
+  coverageNoteUiMessage?: UiMessage | null;
   groups: FocusedReviewGroup[];
   checkedChapterOrders: number[];
   uncoveredChapterOrders: number[];
@@ -201,6 +203,7 @@ export interface FullBookCheckupReport {
   kind: "full_book_checkup";
   overallHealthSummary: string;
   coverageNote: string;
+  coverageNoteUiMessage?: UiMessage | null;
   dimensions: FullBookCheckupDimensionReport[];
   topPriorities: FullBookCheckupPriorityItem[];
   checkedChapterOrders: number[];

@@ -97,30 +97,40 @@ function createUnifiedAcceptanceFixture() {
     },
   });
 
-  const assessmentService = {
-    async prepareExecution(input) {
-      return cacheModule.prepareAcceptanceExecution(input);
+  const {
+    assessmentService = {
+      async prepareExecution(input) {
+        return cacheModule.prepareAcceptanceExecution(input);
+      },
+      async getCacheIdentity(input) {
+        // Match production ChapterAcceptanceAssessmentService.getCacheIdentity:
+        // short-circuit directly to preparedExecution.cacheIdentity when provided.
+        if (input.preparedExecution) {
+          return input.preparedExecution.cacheIdentity;
+        }
+        return cacheModule.buildAcceptanceCacheIdentity(input);
+      },
+      async assess(input) {
+        // Must reuse passed preparedExecution without re-running context/prompt preparation!
+        const prepared = input.preparedExecution ?? await cacheModule.prepareAcceptanceExecution(input);
+        assert.ok(prepared.cacheIdentity);
+        counts.transportSend += 1;
+        if (typeof state.onAssess === "function") {
+          await state.onAssess(input);
+        }
+        return {
+          assessment: {
+            status: state.unavailable ? "needs_manual_review" : "passed",
+            riskTags: state.unavailable ? ["acceptance_gate_unavailable"] : [],
+            blockingIssues: [],
+          },
+          score: { overall: 90 },
+          issues: [],
+          auditReports: [],
+        };
+      },
     },
-    async getCacheIdentity(input) {
-      return cacheModule.buildAcceptanceCacheIdentity(input);
-    },
-    async assess(input) {
-      // Must reuse passed preparedExecution without re-running context/prompt preparation!
-      const prepared = input.preparedExecution ?? await cacheModule.prepareAcceptanceExecution(input);
-      assert.ok(prepared.cacheIdentity);
-      counts.transportSend += 1;
-      return {
-        assessment: {
-          status: state.unavailable ? "needs_manual_review" : "passed",
-          riskTags: state.unavailable ? ["acceptance_gate_unavailable"] : [],
-          blockingIssues: [],
-        },
-        score: { overall: 90 },
-        issues: [],
-        auditReports: [],
-      };
-    },
-  };
+  } = {};
 
   const makeGate = (opts = {}) => new ChapterQualityGateService({
     acceptanceAssessmentService: assessmentService,
@@ -212,4 +222,37 @@ test("F1.4 unified acceptance preparation: cacheEnabled=false bypasses cache cle
   await uncachedGate.runAcceptanceGate(f.makeInput());
   assert.equal(f.counts.transportSend, 4);
   assert.equal(f.persistedRows.size, 0);
+});
+
+test("F1.4 regression (B-2): config drift during assess prevents publishing under stale preparedExecution identity", async () => {
+  const f = createUnifiedAcceptanceFixture();
+  const gate = f.makeGate();
+
+  f.state.onAssess = () => {
+    f.state.model = "model-drifted-during-assess";
+    f.state.template = "template-drifted-during-assess";
+    f.state.onAssess = null;
+  };
+
+  await gate.runAcceptanceGate(f.makeInput());
+  assert.equal(f.counts.transportSend, 1);
+  assert.equal(f.persistedRows.size, 0, "stale identity must NOT be persisted when config drifted during assess");
+
+  // Re-running with the original config must re-assess rather than hitting a poisoned cache entry.
+  f.state.model = "model-v1";
+  f.state.template = "official-template-v1";
+  await gate.runAcceptanceGate(f.makeInput());
+  assert.equal(f.counts.transportSend, 2, "must not reuse uncached/drifted assessment");
+  assert.equal(f.persistedRows.size, 1, "clean run after drift persists normally");
+});
+
+test("F1.4 regression (B-2 / NB-1): chapter_invocation_receipt_log is registered as an auxiliary director artifact", () => {
+  const {
+    AUXILIARY_DIRECTOR_ARTIFACT_TYPES,
+    CHAPTER_INVOCATION_RECEIPT_LOG_TYPE,
+    isAuxiliaryDirectorArtifactType,
+  } = require("../../dist/modules/director/domain/auxiliaryArtifacts.js");
+  assert.equal(CHAPTER_INVOCATION_RECEIPT_LOG_TYPE, "chapter_invocation_receipt_log");
+  assert.ok(AUXILIARY_DIRECTOR_ARTIFACT_TYPES.includes("chapter_invocation_receipt_log"));
+  assert.equal(isAuxiliaryDirectorArtifactType("chapter_invocation_receipt_log"), true);
 });

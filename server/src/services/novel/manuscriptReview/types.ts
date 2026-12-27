@@ -22,6 +22,34 @@ export function parseModelKey(modelKey: string): { provider?: string; model?: st
   };
 }
 
+export async function resolveEffectiveReviewModelKey(input: {
+  taskType: "planner" | "review" | "writer";
+  provider?: string | null;
+  model?: string | null;
+}): Promise<{ provider?: string; model?: string; modelKey: string }> {
+  let provider = input.provider?.trim() || undefined;
+  let model = input.model?.trim() || undefined;
+  if (!provider || !model) {
+    try {
+      const { resolveModel } = require("../../../llm/modelRouter") as typeof import("../../../llm/modelRouter");
+      const resolved = await resolveModel(input.taskType);
+      provider = provider ?? resolved?.provider;
+      model = model ?? resolved?.model;
+    } catch (error) {
+      // Fall back to placeholder key only when running without DB/model configuration (e.g. isolated unit tests).
+      console.warn("[manuscript-review] unable to resolve effective model route; using fallback modelKey", {
+        taskType: input.taskType,
+        error,
+      });
+    }
+  }
+  return {
+    provider,
+    model,
+    modelKey: buildModelKey(provider, model),
+  };
+}
+
 export function computeChapterReviewSourceHash(input: {
   novelId: string;
   chapterId: string;

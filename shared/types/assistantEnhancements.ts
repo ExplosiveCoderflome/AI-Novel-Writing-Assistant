@@ -186,6 +186,7 @@ export const assistantSessionSummarySchema = z.object({
   resourceId: z.string().trim().min(1).max(160),
   title: z.string(),
   customTitle: z.string().nullable().default(null),
+  fallbackTitleKind: z.enum(["default", "new"]).optional(),
   previewText: z.string(),
   turnCount: z.number().int().nonnegative(),
   createdAt: z.string(),

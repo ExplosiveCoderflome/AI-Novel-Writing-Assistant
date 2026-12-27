@@ -104,7 +104,12 @@ export function parseAssistantScopeKey(scopeKey: string): ParsedAssistantScopeKe
 
 export const ASSISTANT_SESSION_META_PREFIX = "assistant.session.meta:";
 export const ASSISTANT_TURN_ATTACHMENTS_PREFIX = "assistant.turn.attachments:";
+export const ASSISTANT_DELETED_OUTLINE_PROPOSALS_PREFIX = "assistant.outline.deleted_proposals:";
 export const ASSISTANT_RETENTION_POLICY_KEY = "assistant.session.retention";
+
+export function deletedOutlineProposalsKey(projectId: string): string {
+  return `${ASSISTANT_DELETED_OUTLINE_PROPOSALS_PREFIX}${projectId}`;
+}
 
 export function sessionMetaKey(scopeKey: string): string {
   return `${ASSISTANT_SESSION_META_PREFIX}${scopeKey}`;

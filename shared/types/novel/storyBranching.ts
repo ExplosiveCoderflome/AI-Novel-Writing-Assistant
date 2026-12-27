@@ -58,6 +58,9 @@ export interface StoryBranchMergePreview {
   baselineError?: string;
   prerequisiteWarnings: string[];
   targetChapterOrders: number[];
+  targetChapterId?: string | null;
+  targetChapterOrder?: number | null;
+  targetChapterHash?: string | null;
 }
 
 export interface StoryBranchMergeResult {

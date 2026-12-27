@@ -940,7 +940,14 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
         );
       }
       const reason = primaryError instanceof StructuredOutputError ? primaryError.diagnostics.response?.failureReason : null;
-      if (reason === "blocked" || reason === "cancelled" || input.signal?.aborted || !fallbackEnabled || currentModelRequestBudget()?.remaining() === 0) {
+      if (
+        isTerminalFallbackError(primaryError, input.signal)
+        || reason === "blocked"
+        || reason === "cancelled"
+        || input.signal?.aborted
+        || !fallbackEnabled
+        || currentModelRequestBudget()?.remaining() === 0
+      ) {
         throw primaryError;
       }
     }

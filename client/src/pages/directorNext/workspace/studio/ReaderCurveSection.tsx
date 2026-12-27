@@ -205,27 +205,29 @@ export function ReaderCurveSection({
                   <p className="text-xs leading-5 text-muted-foreground">{mem.emotionalShift} — {mem.continueReadingReason}</p>
                   {mem.understoodEvents.length > 0 ? (
                     <p className="text-xs leading-5 text-foreground/90">
-                      <span className="font-medium">{t("readerStudio.reader.understoodLabel")}：</span>
-                      {mem.understoodEvents.join("；")}
+                      <span className="font-medium">{t("readerStudio.reader.understoodLabel")}{t("readerStudio.punctuation.colon")}</span>
+                      {mem.understoodEvents.join(t("readerStudio.punctuation.semicolon"))}
                     </p>
                   ) : null}
                   {mem.openQuestions.length > 0 ? (
                     <p className="text-xs leading-5 text-foreground/90">
-                      <span className="font-medium">{t("readerStudio.reader.questionsLabel")}：</span>
-                      {mem.openQuestions.join("；")}
+                      <span className="font-medium">{t("readerStudio.reader.questionsLabel")}{t("readerStudio.punctuation.colon")}</span>
+                      {mem.openQuestions.join(t("readerStudio.punctuation.semicolon"))}
                     </p>
                   ) : null}
                   {mem.speculationsAndMisunderstandings.length > 0 ? (
                     <p className="text-xs leading-5 text-muted-foreground">
-                      <span className="font-medium text-foreground/80">{t("readerStudio.reader.speculationsLabel")}：</span>
-                      {mem.speculationsAndMisunderstandings.join("；")}
+                      <span className="font-medium text-foreground/80">{t("readerStudio.reader.speculationsLabel")}{t("readerStudio.punctuation.colon")}</span>
+                      {mem.speculationsAndMisunderstandings.join(t("readerStudio.punctuation.semicolon"))}
                     </p>
                   ) : null}
                   {mem.verifiedQuotes.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5 pt-1">
-                      <span className="text-xs font-medium text-muted-foreground">{t("readerStudio.reader.verifiedQuotesLabel")}：</span>
+                      <span className="text-xs font-medium text-muted-foreground">{t("readerStudio.reader.verifiedQuotesLabel")}{t("readerStudio.punctuation.colon")}</span>
                       {mem.verifiedQuotes.map((q, idx) => (
-                        <span key={idx} className="rounded bg-muted/60 px-2 py-0.5 text-xs text-foreground">“{q.exactQuote}”</span>
+                        <span key={idx} className="rounded bg-muted/60 px-2 py-0.5 text-xs text-foreground">
+                          {t("readerStudio.punctuation.quoteOpen")}{q.exactQuote}{t("readerStudio.punctuation.quoteClose")}
+                        </span>
                       ))}
                     </div>
                   ) : null}

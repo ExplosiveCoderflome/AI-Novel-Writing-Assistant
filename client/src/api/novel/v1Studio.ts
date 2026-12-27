@@ -196,6 +196,7 @@ export async function previewNovelStoryBranchMerge(
     session: StoryBranchSession;
     branchId: string;
     mode: "whole_route" | "single_trial_scene";
+    targetChapterId?: string;
   },
 ) {
   const { data } = await apiClient.post<ApiResponse<StoryBranchMergePreview>>(
@@ -212,6 +213,7 @@ export async function mergeNovelStoryBranchScene(
     branchId: string;
     targetChapterId: string;
     mode: "whole_route" | "single_trial_scene";
+    expectedTargetChapterHash?: string;
   },
 ) {
   const { data } = await apiClient.post<ApiResponse<StoryBranchMergeResult>>(

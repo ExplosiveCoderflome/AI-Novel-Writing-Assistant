@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, BookOpen, CheckCircle2, Loader2, ShieldCheck, XCircle } from "lucide-react";
 import type {
@@ -25,7 +25,7 @@ import {
 } from "@/api/novel";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
-import { presentErrorMessage, useTranslation } from "@/i18n";
+import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 
 interface BookLearningSectionProps {
   novelId: string;
@@ -67,6 +67,7 @@ export function BookLearningSection({
   const [lessonDimension, setLessonDimension] = useState<AuthorPreferenceDimension>("structure");
   const [selectedLessonMap, setSelectedLessonMap] = useState<Record<string, string[]>>({});
   const [activeRecheckSession, setActiveRecheckSession] = useState<BookLearningSessionView | null>(null);
+  const watchedComparativeIdRef = useRef<string | null>(null);
 
   const sourcesQuery = useQuery({
     queryKey: ["novel-learning-sources", novelId],
@@ -78,6 +79,11 @@ export function BookLearningSection({
     queryKey: sessionsQueryKey,
     queryFn: async () => (await listNovelLearningSessions(novelId)).data ?? [],
     enabled: Boolean(novelId) && !preview,
+    refetchInterval: (query) => (
+      query.state.data?.some((s) => s.sessionType === "comparative_study" && s.status === "running")
+        ? 1500
+        : false
+    ),
   });
   const retrosQueryKey = ["novel-learning-retrospectives", novelId] as const;
   const retrosQuery = useQuery({
@@ -116,13 +122,17 @@ export function BookLearningSection({
         fromChapterOrder,
         toChapterOrder,
         focusQuestion: focusQuestion.trim() || undefined,
+        async: true,
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || t("readerStudio.bookLearning.runError"));
       }
       return response.data;
     },
-    onSuccess: async () => {
+    onSuccess: async (created) => {
+      if (created.status === "running") {
+        watchedComparativeIdRef.current = created.id;
+      }
       await queryClient.invalidateQueries({ queryKey: sessionsQueryKey });
     },
     onError: (error) => {
@@ -297,7 +307,7 @@ export function BookLearningSection({
     if (!quote?.trim()) return null;
     return (
       <p className="mt-0.5 text-muted-foreground">
-        <span>{label}：</span>
+        <span>{label}{t("readerStudio.punctuation.colon")}</span>
         <q className="text-foreground/90">{quote}</q>
         {verified !== undefined ? (
           <span className={`ml-1.5 ${verified ? "text-primary" : "text-warning"}`}>
@@ -311,14 +321,33 @@ export function BookLearningSection({
   const renderRecheckItem = (item: PostRevisionRecheckItem, muted = false) => (
     <div key={item.itemId} className="mt-1.5 space-y-0.5">
       <p className={muted ? "text-muted-foreground" : "text-foreground/90"}>
-        <span className="font-medium">{item.title}</span>：{muted ? (item.uncertaintyReason || item.detail) : item.detail}
+        <span className="font-medium">{item.title}</span>{t("readerStudio.punctuation.colon")}{muted ? (item.uncertaintyReason || item.detail) : item.detail}
       </p>
       {renderQuoteLine(t("readerStudio.bookLearning.beforeQuoteLabel"), item.beforeQuote, item.beforeQuoteVerified)}
       {renderQuoteLine(t("readerStudio.bookLearning.afterQuoteLabel"), item.afterQuote, item.afterQuoteVerified)}
     </div>
   );
 
+  const runningComparative = sessions.find((s) => s.sessionType === "comparative_study" && s.status === "running") ?? null;
   const latestComparative = sessions.find((s) => s.sessionType === "comparative_study");
+  const resolveComparativeFailureMessage = (session: BookLearningSessionView): string => (
+    localizeMessage(session.errorUiMessage ?? undefined, session.errorMessage ?? "")
+    || t("readerStudio.bookLearning.comparativeFailedFallback")
+  );
+  useEffect(() => {
+    if (runningComparative) {
+      watchedComparativeIdRef.current = runningComparative.id;
+      return;
+    }
+    const watchedId = watchedComparativeIdRef.current;
+    if (!watchedId) return;
+    const watched = sessions.find((s) => s.id === watchedId);
+    if (!watched || watched.status === "running") return;
+    watchedComparativeIdRef.current = null;
+    if (watched.status === "failed") {
+      toast.error(resolveComparativeFailureMessage(watched));
+    }
+  }, [runningComparative, sessions, t]);
   const latestRecheck = resolvedActiveRecheck
     ?? sessions.find((s) => isCompletedRecheckSession(s))
     ?? null;
@@ -366,6 +395,15 @@ export function BookLearningSection({
                   </option>
                 ))}
               </select>
+              {(() => {
+                const selected = sources.find((src) => `${src.sourceType}::${src.sourceRefId}` === selectedSourceKey);
+                if (!selected) return null;
+                return (
+                  <span className="text-[11px] font-normal text-muted-foreground">
+                    {localizeMessage(selected.subtitleUiMessage, selected.subtitle)}
+                  </span>
+                );
+              })()}
             </label>
             <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
               <span>{t("readerStudio.bookLearning.fromChapterLabel")}</span>
@@ -410,25 +448,61 @@ export function BookLearningSection({
               <Button
                 type="button"
                 size="sm"
-                disabled={!selectedSourceKey || studyMutation.isPending}
+                disabled={!selectedSourceKey || studyMutation.isPending || Boolean(runningComparative)}
                 onClick={() => studyMutation.mutate()}
               >
-                {studyMutation.isPending ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : null}
-                <span>{studyMutation.isPending ? t("readerStudio.bookLearning.runningComparative") : t("readerStudio.bookLearning.runComparativeAction")}</span>
+                {studyMutation.isPending || runningComparative ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : null}
+                <span>
+                  {studyMutation.isPending || runningComparative
+                    ? t("readerStudio.bookLearning.runningComparative")
+                    : t("readerStudio.bookLearning.runComparativeAction")}
+                </span>
               </Button>
+              {runningComparative ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-1 text-destructive hover:text-destructive"
+                  disabled={cancelMutation.isPending}
+                  onClick={() => cancelMutation.mutate(runningComparative.id)}
+                >
+                  <XCircle className="size-3.5" />
+                  <span>{t("readerStudio.bookLearning.cancelSessionAction")}</span>
+                </Button>
+              ) : null}
             </div>
           </>
         ) : null}
 
-        {latestComparative && comparativeResult ? (
+        {latestComparative && latestComparative.status === "cancelled" && !runningComparative ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3 text-xs">
+            <span className="rounded bg-muted px-2 py-0.5 text-muted-foreground">
+              {t("readerStudio.bookLearning.sessionCancelledBadge")}
+            </span>
+          </div>
+        ) : null}
+
+        {latestComparative && latestComparative.status === "failed" && !runningComparative ? (
+          <div
+            role="alert"
+            className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive"
+          >
+            <p className="flex items-center gap-1.5 font-medium">
+              <AlertTriangle className="size-3.5 shrink-0" />
+              <span>{t("readerStudio.bookLearning.comparativeFailedHeading")}</span>
+            </p>
+            <p className="text-foreground/90">
+              {resolveComparativeFailureMessage(latestComparative)}
+            </p>
+          </div>
+        ) : null}
+
+        {latestComparative && latestComparative.status !== "cancelled" && comparativeResult ? (
           <div className="space-y-3 border-t border-border/60 pt-3 text-xs leading-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-medium text-foreground">{comparativeResult.summary}</p>
-              {latestComparative.status === "cancelled" ? (
-                <span className="rounded bg-muted px-2 py-0.5 text-muted-foreground">
-                  {t("readerStudio.bookLearning.sessionCancelledBadge")}
-                </span>
-              ) : !preview ? (
+              {!preview ? (
                 <Button
                   type="button"
                   size="sm"
@@ -463,21 +537,21 @@ export function BookLearningSection({
               {comparativeResult.dimensions.map((dim) => (
                 <div key={dim.dimension} className="space-y-1 rounded-md bg-background/85 p-3">
                   <p className="font-semibold text-foreground">{t(DIM_LABEL_MAP[dim.dimension])}</p>
-                  <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.refApproachLabel")}：</span>{dim.referenceApproach}</p>
-                  <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.targetApproachLabel")}：</span>{dim.targetApproach}</p>
-                  <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.diffReasonLabel")}：</span>{dim.reasonForDifference}</p>
+                  <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.refApproachLabel")}{t("readerStudio.punctuation.colon")}</span>{dim.referenceApproach}</p>
+                  <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.targetApproachLabel")}{t("readerStudio.punctuation.colon")}</span>{dim.targetApproach}</p>
+                  <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.diffReasonLabel")}{t("readerStudio.punctuation.colon")}</span>{dim.reasonForDifference}</p>
                   {dim.applicableConditions.length > 0 ? (
-                    <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.conditionsLabel")}：</span>{dim.applicableConditions.join("；")}</p>
+                    <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.conditionsLabel")}{t("readerStudio.punctuation.colon")}</span>{dim.applicableConditions.join(t("readerStudio.punctuation.semicolon"))}</p>
                   ) : null}
-                  <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.adjustmentLabel")}：</span>{dim.suggestedAdjustment}</p>
+                  <p><span className="text-muted-foreground">{t("readerStudio.bookLearning.adjustmentLabel")}{t("readerStudio.punctuation.colon")}</span>{dim.suggestedAdjustment}</p>
                 </div>
               ))}
             </div>
 
             {comparativeResult.doNotCopyGuardrails.length > 0 ? (
               <p className="text-muted-foreground">
-                <span className="font-medium">{t("readerStudio.bookLearning.guardrailsHeading")}：</span>
-                {comparativeResult.doNotCopyGuardrails.join("；")}
+                <span className="font-medium">{t("readerStudio.bookLearning.guardrailsHeading")}{t("readerStudio.punctuation.colon")}</span>
+                {comparativeResult.doNotCopyGuardrails.join(t("readerStudio.punctuation.semicolon"))}
               </p>
             ) : null}
 
@@ -683,7 +757,7 @@ export function BookLearningSection({
                 <div key={retro.id} className="space-y-2 rounded-md bg-background/85 p-3">
                   <p className="font-medium text-foreground">{retro.outcomeSummary}</p>
                   <p className="text-muted-foreground">
-                    {t("readerStudio.bookLearning.keptWhatLabel")}：{retro.keptWhat} · {t("readerStudio.bookLearning.whyChangedLabel")}：{retro.whyChanged}
+                    {t("readerStudio.bookLearning.keptWhatLabel")}{t("readerStudio.punctuation.colon")}{retro.keptWhat} · {t("readerStudio.bookLearning.whyChangedLabel")}{t("readerStudio.punctuation.colon")}{retro.whyChanged}
                   </p>
                   {retro.lessons.map((lesson) => {
                     const checked = Boolean(lesson.promotedRuleId) || selectedIds.includes(lesson.lessonId);
@@ -697,7 +771,7 @@ export function BookLearningSection({
                           className="mt-1"
                         />
                         <span className="flex-1">
-                          <span className="font-medium text-foreground">{lesson.title}</span>：{lesson.ruleStatement}
+                          <span className="font-medium text-foreground">{lesson.title}</span>{t("readerStudio.punctuation.colon")}{lesson.ruleStatement}
                           {lesson.promotedRuleId ? (
                             <span className="ml-2 inline-flex items-center gap-0.5 text-primary">
                               <CheckCircle2 className="size-3" />

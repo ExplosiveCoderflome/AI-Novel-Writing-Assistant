@@ -24,6 +24,22 @@ interface StoryBranchingSectionProps {
   } | null;
 }
 
+export function resolveDefaultMergeTargetChapterId(
+  readableChapters: readonly WorkspaceChapter[],
+  forkOrder: number,
+  previewTargetOrders?: readonly number[],
+): string {
+  const afterFork = readableChapters.filter((ch) => ch.order > forkOrder);
+  if (afterFork.length === 0) return "";
+  if (previewTargetOrders && previewTargetOrders.length > 0) {
+    const exactPreview = afterFork.find((ch) => ch.order === previewTargetOrders[0]);
+    if (exactPreview) return exactPreview.id;
+  }
+  const nextChapter = afterFork.find((ch) => ch.order === forkOrder + 1);
+  if (nextChapter) return nextChapter.id;
+  return afterFork[0]?.id ?? "";
+}
+
 export function StoryBranchingSection({
   novelId,
   chapters,
@@ -43,10 +59,25 @@ export function StoryBranchingSection({
   const [includeTrialScene, setIncludeTrialScene] = useState(true);
   const [session, setSession] = useState<StoryBranchSession | null>(null);
   const [mergePreview, setMergePreview] = useState<StoryBranchMergePreview | null>(null);
-  const [targetChapterId, setTargetChapterId] = useState<string>(() => readableChapters[readableChapters.length - 1]?.id ?? "");
-  const effectiveTargetChapterId = readableChapters.some((ch) => ch.id === targetChapterId)
+  const [targetChapterId, setTargetChapterId] = useState<string>(() => (
+    resolveDefaultMergeTargetChapterId(
+      readableChapters,
+      readableChapters[readableChapters.length - 1]?.order ?? 1,
+    )
+  ));
+
+  const mergeableChapters = useMemo(() => {
+    const activeForkOrder = session?.forkAfterChapterOrder ?? forkOrder;
+    return readableChapters.filter((ch) => ch.order > activeForkOrder);
+  }, [forkOrder, readableChapters, session?.forkAfterChapterOrder]);
+
+  const effectiveTargetChapterId = mergeableChapters.some((ch) => ch.id === targetChapterId)
     ? targetChapterId
-    : (readableChapters[readableChapters.length - 1]?.id ?? "");
+    : resolveDefaultMergeTargetChapterId(
+      readableChapters,
+      session?.forkAfterChapterOrder ?? forkOrder,
+      mergePreview?.targetChapterOrders,
+    );
 
   const appliedQuestionNonceRef = useRef<number | null>(null);
   const appliedForkNonceRef = useRef<number | null>(null);
@@ -64,7 +95,11 @@ export function StoryBranchingSection({
       && readableChapters.some((ch) => ch.order === initialPrefill.forkAfterChapterOrder)
     ) {
       appliedForkNonceRef.current = initialPrefill.nonce;
-      setForkOrder(initialPrefill.forkAfterChapterOrder);
+      const nextFork = initialPrefill.forkAfterChapterOrder;
+      setForkOrder(nextFork);
+      setSession((prev) => (prev && prev.forkAfterChapterOrder !== nextFork ? null : prev));
+      setMergePreview(null);
+      setTargetChapterId(resolveDefaultMergeTargetChapterId(readableChapters, nextFork));
     }
   }, [initialPrefill?.nonce, readableChapters]);
 
@@ -86,6 +121,7 @@ export function StoryBranchingSection({
     onSuccess: (data) => {
       setSession(data);
       setMergePreview(null);
+      setTargetChapterId(resolveDefaultMergeTargetChapterId(readableChapters, data.forkAfterChapterOrder));
     },
     onError: (error) => {
       toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.branching.runError"));
@@ -93,12 +129,19 @@ export function StoryBranchingSection({
   });
 
   const previewMergeMutation = useMutation({
-    mutationFn: async (branchId: string) => {
+    mutationFn: async (params: { branchId: string; targetChapterId?: string }) => {
       if (!session) throw new Error(t("readerStudio.branching.runError"));
+      const requestedTargetId = params.targetChapterId
+        || effectiveTargetChapterId
+        || resolveDefaultMergeTargetChapterId(
+          readableChapters,
+          session.forkAfterChapterOrder,
+        );
       const response = await previewNovelStoryBranchMerge(novelId, {
         session,
-        branchId,
+        branchId: params.branchId,
         mode: "single_trial_scene",
+        ...(requestedTargetId ? { targetChapterId: requestedTargetId } : {}),
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || t("readerStudio.branching.runError"));
@@ -107,6 +150,15 @@ export function StoryBranchingSection({
     },
     onSuccess: (data) => {
       setMergePreview(data);
+      if (data.targetChapterId && mergeableChapters.some((ch) => ch.id === data.targetChapterId)) {
+        setTargetChapterId(data.targetChapterId);
+      } else {
+        setTargetChapterId(resolveDefaultMergeTargetChapterId(
+          readableChapters,
+          session?.forkAfterChapterOrder ?? forkOrder,
+          data.targetChapterOrders,
+        ));
+      }
     },
     onError: (error) => {
       toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.branching.runError"));
@@ -116,11 +168,15 @@ export function StoryBranchingSection({
   const mergeMutation = useMutation({
     mutationFn: async (branchId: string) => {
       if (!session) throw new Error(t("readerStudio.branching.runError"));
+      const activePreview = mergePreview?.branchId === branchId ? mergePreview : null;
       const response = await mergeNovelStoryBranchScene(novelId, {
         session,
         branchId,
         targetChapterId: effectiveTargetChapterId,
         mode: "single_trial_scene",
+        ...(activePreview?.targetChapterId === effectiveTargetChapterId && activePreview.targetChapterHash
+          ? { expectedTargetChapterHash: activePreview.targetChapterHash }
+          : {}),
       });
       if (!response.success || !response.data?.merged) {
         throw new Error(response.error || response.data?.reason || t("readerStudio.branching.runError"));
@@ -164,7 +220,11 @@ export function StoryBranchingSection({
               disabled={preview || exploreMutation.isPending}
               onChange={(e) => {
                 appliedForkNonceRef.current = initialPrefill?.nonce ?? null;
-                setForkOrder(Number(e.target.value) || 1);
+                const nextFork = Number(e.target.value) || 1;
+                setForkOrder(nextFork);
+                setSession((prev) => (prev && prev.forkAfterChapterOrder !== nextFork ? null : prev));
+                setMergePreview(null);
+                setTargetChapterId(resolveDefaultMergeTargetChapterId(readableChapters, nextFork));
               }}
               className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
@@ -220,6 +280,10 @@ export function StoryBranchingSection({
           <div className="divide-y divide-border/60">
             {session.routes.map((route) => {
               const activePreview = mergePreview?.branchId === route.branchId ? mergePreview : null;
+              const previewMatchesTarget = Boolean(
+                activePreview
+                && (!activePreview.targetChapterId || activePreview.targetChapterId === effectiveTargetChapterId),
+              );
               return (
                 <article key={route.branchId} className="space-y-3 py-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -231,7 +295,7 @@ export function StoryBranchingSection({
                         variant="outline"
                         className="h-8 gap-1.5 text-xs"
                         disabled={previewMergeMutation.isPending}
-                        onClick={() => previewMergeMutation.mutate(route.branchId)}
+                        onClick={() => previewMergeMutation.mutate({ branchId: route.branchId })}
                       >
                         <Merge className="size-3.5" />
                         <span>{t("readerStudio.branching.previewMergeAction")}</span>
@@ -255,8 +319,8 @@ export function StoryBranchingSection({
                   </div>
                   {route.requiredEarlierSetups.length > 0 ? (
                     <p className="text-xs text-amber-700 dark:text-amber-300">
-                      <span className="font-medium">{t("readerStudio.branching.setupsLabel")}：</span>
-                      {route.requiredEarlierSetups.join("；")}
+                      <span className="font-medium">{t("readerStudio.branching.setupsLabel")}{t("readerStudio.punctuation.colon")}</span>
+                      {route.requiredEarlierSetups.join(t("readerStudio.punctuation.semicolon"))}
                     </p>
                   ) : null}
                   {route.trialSceneDraft ? (
@@ -280,29 +344,40 @@ export function StoryBranchingSection({
                               {activePreview.prerequisiteWarnings.map((w, idx) => <li key={idx}>{w}</li>)}
                             </ul>
                           ) : null}
-                          <div className="flex flex-wrap items-center gap-2">
-                            <select
-                              value={effectiveTargetChapterId}
-                              onChange={(e) => setTargetChapterId(e.target.value)}
-                              className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-                            >
-                              {readableChapters.map((ch) => (
-                                <option key={ch.id} value={ch.id}>
-                                  {t("readerStudio.reader.chapterTitleLine", { order: ch.order, title: ch.title })}
-                                </option>
-                              ))}
-                            </select>
-                            <Button
-                              type="button"
-                              size="sm"
-                              className="h-8 text-xs"
-                              disabled={!effectiveTargetChapterId || mergeMutation.isPending}
-                              onClick={() => mergeMutation.mutate(route.branchId)}
-                            >
-                              {mergeMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}
-                              <span>{t("readerStudio.branching.confirmMergeAction")}</span>
-                            </Button>
-                          </div>
+                          {mergeableChapters.length === 0 ? (
+                            <p className="text-muted-foreground">{t("readerStudio.branching.noMergeTargetChapter")}</p>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                value={effectiveTargetChapterId}
+                                disabled={previewMergeMutation.isPending || mergeMutation.isPending}
+                                onChange={(e) => {
+                                  const nextTargetId = e.target.value;
+                                  setTargetChapterId(nextTargetId);
+                                  if (nextTargetId && session) {
+                                    previewMergeMutation.mutate({ branchId: route.branchId, targetChapterId: nextTargetId });
+                                  }
+                                }}
+                                className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                              >
+                                {mergeableChapters.map((ch) => (
+                                  <option key={ch.id} value={ch.id}>
+                                    {t("readerStudio.reader.chapterTitleLine", { order: ch.order, title: ch.title })}
+                                  </option>
+                                ))}
+                              </select>
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="h-8 text-xs"
+                                disabled={!effectiveTargetChapterId || !previewMatchesTarget || previewMergeMutation.isPending || mergeMutation.isPending}
+                                onClick={() => mergeMutation.mutate(route.branchId)}
+                              >
+                                {mergeMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                                <span>{t("readerStudio.branching.confirmMergeAction")}</span>
+                              </Button>
+                            </div>
+                          )}
                         </>
                       )}
                     </div>

@@ -29,6 +29,16 @@ export async function simulateCharacterAgencyDraft(input: {
   rounds?: number;
   provider?: LLMProvider;
   model?: string;
+  taskId?: string;
+  runId?: string;
+  chapterId?: string;
+  stage?: string;
+  entrypoint?: string;
+  signal?: AbortSignal;
+  runModelCall?: <T>(
+    meta: { round: number; characterId: string; callIndex: number },
+    fn: () => Promise<T>,
+  ) => Promise<T>;
 }): Promise<CharacterAgencySimulationResult> {
   const roundsToRun = Math.max(1, Math.min(MAX_AGENCY_SIMULATION_ROUNDS, Math.floor(input.rounds ?? 1)));
   const activeCharacters = input.characters.slice(0, MAX_AGENCY_SIMULATION_CHARACTERS);
@@ -51,7 +61,8 @@ export async function simulateCharacterAgencyDraft(input: {
     const roundTurns: CharacterAgencyRoundTurn[] = [];
     for (const character of activeCharacters) {
       totalModelCalls += 1;
-      const result = await runStructuredPrompt({
+      const callIndex = totalModelCalls;
+      const invoke = () => runStructuredPrompt({
         asset: characterAgencyTurnPrompt,
         promptInput: {
           bookTitle,
@@ -63,11 +74,20 @@ export async function simulateCharacterAgencyDraft(input: {
         },
         options: {
           novelId: input.novelId,
+          ...(input.taskId ? { taskId: input.taskId } : {}),
+          ...(input.runId ? { runId: input.runId } : {}),
+          ...(input.chapterId ? { chapterId: input.chapterId } : {}),
+          stage: input.stage ?? "experimental_character_agency",
+          entrypoint: input.entrypoint ?? "director_v2",
+          ...(input.signal ? { signal: input.signal } : {}),
           provider: input.provider,
           model: input.model,
           temperature: 0.45,
         },
       });
+      const result = input.runModelCall
+        ? await input.runModelCall({ round, characterId: character.characterId, callIndex }, invoke)
+        : await invoke();
 
       const out = result.output;
       roundTurns.push({

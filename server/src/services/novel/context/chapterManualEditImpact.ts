@@ -127,18 +127,24 @@ export async function analyzeHistoricalChapterManualEditImpact(input: {
   }
 
   const [characters, payoffs, resources] = await Promise.all([
-    prisma.character.findMany({
-      where: { novelId: input.novelId },
-      select: { name: true, aliasesJson: true },
-    }).catch(() => []),
-    prisma.payoffLedgerItem.findMany({
-      where: { novelId: input.novelId },
-      select: { title: true },
-    }).catch(() => []),
-    prisma.characterResourceLedgerItem.findMany({
-      where: { novelId: input.novelId },
-      select: { name: true },
-    }).catch(() => []),
+    typeof prisma.character?.findMany === "function"
+      ? prisma.character.findMany({
+        where: { novelId: input.novelId },
+        select: { name: true, aliasesJson: true },
+      })
+      : Promise.resolve([]),
+    typeof prisma.payoffLedgerItem?.findMany === "function"
+      ? prisma.payoffLedgerItem.findMany({
+        where: { novelId: input.novelId },
+        select: { title: true },
+      })
+      : Promise.resolve([]),
+    typeof prisma.characterResourceLedgerItem?.findMany === "function"
+      ? prisma.characterResourceLedgerItem.findMany({
+        where: { novelId: input.novelId },
+        select: { name: true },
+      })
+      : Promise.resolve([]),
   ]);
 
   const { removedText, addedText } = computeChangedSegments(input.previousContent, input.nextContent);

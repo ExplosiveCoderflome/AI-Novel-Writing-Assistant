@@ -153,6 +153,7 @@ export async function previewStoryBranchMerge(input: {
   session: StoryBranchSession;
   branchId: string;
   mode: "whole_route" | "single_trial_scene";
+  targetChapterId?: string;
 }): Promise<StoryBranchMergePreview> {
   const expectedNovelId = input.novelId ?? input.session.novelId;
   const route = input.session.routes.find((r) => r.branchId === input.branchId);
@@ -170,10 +171,34 @@ export async function previewStoryBranchMerge(input: {
       targetChapterOrders: [],
     };
   }
-  const currentFork = await prisma.chapter.findFirst({
-    where: { id: input.session.forkChapterId, novelId: expectedNovelId },
-    select: { content: true },
-  });
+  const defaultTargetOrder = input.session.forkAfterChapterOrder + 1;
+  const [currentFork, resolvedTargetChapter] = await Promise.all([
+    prisma.chapter.findFirst({
+      where: { id: input.session.forkChapterId, novelId: expectedNovelId },
+      select: { content: true },
+    }),
+    input.targetChapterId
+      ? prisma.chapter.findFirst({
+        where: { id: input.targetChapterId, novelId: expectedNovelId },
+        select: { id: true, order: true, content: true },
+      })
+      : prisma.chapter.findFirst({
+        where: {
+          novelId: expectedNovelId,
+          order: input.mode === "single_trial_scene"
+            ? defaultTargetOrder
+            : (route.futureChapterProjections[0]?.chapterOrder ?? defaultTargetOrder),
+        },
+        select: { id: true, order: true, content: true },
+      }),
+  ]);
+  const validResolvedTarget = resolvedTargetChapter
+    && resolvedTargetChapter.order > input.session.forkAfterChapterOrder
+    ? resolvedTargetChapter
+    : null;
+  const targetChapterOrders = input.mode === "single_trial_scene"
+    ? [validResolvedTarget ? validResolvedTarget.order : defaultTargetOrder]
+    : route.futureChapterProjections.map((p) => p.chapterOrder);
   const currentHash = computeProseHash(currentFork?.content);
   const baselineValid = Boolean(currentFork && currentHash === input.session.baselineChapterHash);
   const prerequisiteWarnings = route.requiredEarlierSetups.map((setup) => (
@@ -191,9 +216,12 @@ export async function previewStoryBranchMerge(input: {
       ? undefined
       : `分叉基线第 ${input.session.forkAfterChapterOrder} 章已发生变更（基线 ${input.session.baselineChapterHash} != 当前 ${currentHash}），请先重新比较推演`,
     prerequisiteWarnings,
-    targetChapterOrders: input.mode === "single_trial_scene"
-      ? [input.session.forkAfterChapterOrder + 1]
-      : route.futureChapterProjections.map((p) => p.chapterOrder),
+    targetChapterOrders,
+    ...(validResolvedTarget ? {
+      targetChapterId: validResolvedTarget.id,
+      targetChapterOrder: validResolvedTarget.order,
+      targetChapterHash: computeProseHash(validResolvedTarget.content),
+    } : {}),
   };
 }
 
@@ -207,6 +235,7 @@ export async function mergeStoryBranchSceneToChapter(input: {
   branchId: string;
   targetChapterId: string;
   mode: "whole_route" | "single_trial_scene";
+  expectedTargetChapterHash?: string;
 }): Promise<StoryBranchMergeResult> {
   const expectedNovelId = input.novelId ?? input.session.novelId;
   const preview = await previewStoryBranchMerge({
@@ -214,6 +243,7 @@ export async function mergeStoryBranchSceneToChapter(input: {
     session: input.session,
     branchId: input.branchId,
     mode: input.mode,
+    targetChapterId: input.targetChapterId,
   });
   if (!preview.baselineValid) {
     return {
@@ -231,8 +261,36 @@ export async function mergeStoryBranchSceneToChapter(input: {
   if (!targetChapter) {
     return { merged: false, reason: "目标章节不存在", prerequisiteWarnings: preview.prerequisiteWarnings };
   }
+  if (targetChapter.order <= input.session.forkAfterChapterOrder) {
+    return {
+      merged: false,
+      reason: `目标章节第 ${targetChapter.order} 章不在分叉点第 ${input.session.forkAfterChapterOrder} 章之后，拒绝覆盖历史章节`,
+      prerequisiteWarnings: preview.prerequisiteWarnings,
+    };
+  }
+  if (
+    input.mode === "single_trial_scene"
+    && preview.targetChapterOrders.length > 0
+    && !preview.targetChapterOrders.includes(targetChapter.order)
+  ) {
+    return {
+      merged: false,
+      reason: `当前试写场景预览合入第 ${preview.targetChapterOrders.join("、")} 章，与目标第 ${targetChapter.order} 章不一致，请重新预览确认`,
+      prerequisiteWarnings: preview.prerequisiteWarnings,
+    };
+  }
   if (targetChapter.authorProvenance === "human_locked") {
     return { merged: false, reason: "目标章节已被作者定稿锁定，禁止合入分支内容", prerequisiteWarnings: preview.prerequisiteWarnings };
+  }
+  if (input.expectedTargetChapterHash) {
+    const actualTargetHash = computeProseHash(targetChapter.content);
+    if (actualTargetHash !== input.expectedTargetChapterHash) {
+      return {
+        merged: false,
+        reason: `目标章节第 ${targetChapter.order} 章在预览后已发生新修改，拒绝覆盖，请重新预览确认`,
+        prerequisiteWarnings: preview.prerequisiteWarnings,
+      };
+    }
   }
 
   const mergedText = input.mode === "single_trial_scene"

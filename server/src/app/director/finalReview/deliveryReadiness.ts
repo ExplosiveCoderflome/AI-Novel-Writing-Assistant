@@ -33,7 +33,7 @@ import {
   hashProductionContent,
   projectSyncCheckpoints,
 } from "../../../services/novel/chapterEditor/synchronization/contracts";
-import { readBookCompletionActivity } from "../../../services/novel/production/completion";
+import { projectBookCompletion, readBookCompletionActivity } from "../../../services/novel/production/completion";
 import { buildChapterArtifactContentHash } from "../../../services/novel/runtime/artifactSync/ChapterArtifactContentVersion";
 import {
   buildFinalReviewInspection,
@@ -417,6 +417,23 @@ function readRunExecutionEpochSafe(contractJson: string): number | null {
   }
 }
 
+function attachDeliveryIssueUiMessages(issue: FinalDeliveryIssue): FinalDeliveryIssue {
+  const baseKey = `directorNext:deliveryIssues.${issue.code}`;
+  const ordersParam = issue.affectedChapterOrders.length > 0
+    ? issue.affectedChapterOrders.slice(0, 12).join(", ")
+    : "";
+  return {
+    ...issue,
+    titleUiMessage: { key: `${baseKey}.title` },
+    detailUiMessage: {
+      key: `${baseKey}.detail`,
+      ...(ordersParam ? { params: { orders: ordersParam, count: issue.affectedChapterOrders.length } } : {}),
+    },
+    impactUiMessage: { key: `${baseKey}.impact` },
+    nextStepUiMessage: { key: `${baseKey}.nextStep` },
+  };
+}
+
 /**
  * Pure read-only pre-delivery readiness check for V2 books.
  * Never mutates chapters, tasks, approvals, or export state.
@@ -550,7 +567,9 @@ export async function readFinalDeliveryReadiness(
     : rawChapters;
 
   const currentEpoch = novel.directorEpoch ?? 0;
-  const currentRun = latestRun && readRunExecutionEpochSafe(latestRun.contractJson) === currentEpoch
+  const latestRunEpoch = latestRun ? readRunExecutionEpochSafe(latestRun.contractJson) : null;
+  const hasCorruptLatestRunContract = Boolean(latestRun && latestRunEpoch === null);
+  const currentRun = latestRun && latestRunEpoch === currentEpoch
     ? latestRun
     : null;
   const activity = readBookCompletionActivity(currentRun?.control?.status);
@@ -779,6 +798,81 @@ export async function readFinalDeliveryReadiness(
 
   const blockingErrors: FinalDeliveryIssue[] = [];
   const resolvedDirectorVersion = resolveNovelDirectorVersion(novel.directorVersion, Boolean(latestRun));
+  if (hasCorruptLatestRunContract) {
+    blockingErrors.push({
+      code: "corrupt_director_run_contract",
+      severity: "blocking",
+      title: "最新导演任务记录异常",
+      detail: "检测到最新导演任务的执行契约损坏，无法确认当前运行代次是否已结束。",
+      impact: "为防止交付冲突，暂不能启动完稿检查或正式确认交付。",
+      affectedChapterOrders: [],
+      nextStep: "请先在导演台确认并修复任务状态后再重试。",
+      actionKind: "open_director",
+    });
+  }
+  if (novel.estimatedChapterCount && novel.estimatedChapterCount > 0 && rows.length > 0) {
+    const completion = projectBookCompletion({ target, chapters: rows, activity: null });
+    const activeRowIds = new Set(rows.map((row) => row.id));
+    const activeRawChapters = novel.manuscriptProject
+      ? rawChapters.filter((row) => activeRowIds.has(row.id))
+      : rows;
+    const activeRawOrderGapOrders: number[] = [];
+    if (
+      novel.manuscriptProject
+      && activeRawChapters.some((row, idx) => row.order !== idx + 1)
+    ) {
+      const activePositiveOrders = new Set(
+        activeRawChapters
+          .map((row) => row.order)
+          .filter((order) => Number.isInteger(order) && order > 0),
+      );
+      const maxPositiveRawOrder = activePositiveOrders.size > 0
+        ? Math.max(...activePositiveOrders)
+        : 0;
+      const checkMax = Math.max(target, activeRawChapters.length, maxPositiveRawOrder);
+      for (let order = 1; order <= checkMax; order += 1) {
+        if (!activePositiveOrders.has(order)) {
+          activeRawOrderGapOrders.push(order);
+        }
+      }
+    }
+    const unsettledOrders = rows
+      .filter((row) => {
+        const hasProse = countChars(row.content) > 0;
+        if (!hasProse) return false;
+        if (hasChapterQualityLoopReplanRequiredRiskFlags(row.riskFlags)) return false;
+        return !(
+          row.chapterStatus === "completed"
+          || row.generationState === "approved"
+          || row.generationState === "published"
+          || Boolean(readChapterQualityDebtDetails(row.riskFlags))
+        );
+      })
+      .map((row) => row.order);
+    if (completion?.status !== "completed" && unsettledOrders.length > 0) {
+      blockingErrors.push({
+        code: "incomplete_chapter_closure",
+        severity: "blocking",
+        title: "部分章节尚未完成收口",
+        detail: `第 ${unsettledOrders.slice(0, 12).join("、")}${unsettledOrders.length > 12 ? ` 等 ${unsettledOrders.length}` : ""} 章虽有正文，但尚未进入已定稿或质量债记录状态。`,
+        impact: "与完稿检查接口口径一致，暂不能启动正式完稿检查。",
+        affectedChapterOrders: unsettledOrders,
+        nextStep: "回到导演台完成章节收口或先备份导出已保存正文。",
+        actionKind: "open_director",
+      });
+    } else if (activeRawOrderGapOrders.length > 0 && missingOrders.length === 0) {
+      blockingErrors.push({
+        code: "chapter_order_gap",
+        severity: "blocking",
+        title: "章节目录存在缺章",
+        detail: `底层章节顺序不连续，缺失第 ${activeRawOrderGapOrders.slice(0, 12).join("、")}${activeRawOrderGapOrders.length > 12 ? ` 等 ${activeRawOrderGapOrders.length}` : ""} 章。`,
+        impact: "与完稿检查接口口径一致，暂不能启动正式完稿检查。",
+        affectedChapterOrders: activeRawOrderGapOrders,
+        nextStep: "先整理章节顺序后再发起完稿检查。",
+        actionKind: "open_director",
+      });
+    }
+  }
   if (resolvedDirectorVersion !== "v2") {
     blockingErrors.push({
       code: "director_version_mismatch",
@@ -928,7 +1022,10 @@ export async function readFinalDeliveryReadiness(
     });
   }
 
-  const canStartFinalReview = blockingErrors.length === 0;
+  const localizedBlockingErrors = blockingErrors.map(attachDeliveryIssueUiMessages);
+  const localizedAdvisories = advisories.map(attachDeliveryIssueUiMessages);
+
+  const canStartFinalReview = localizedBlockingErrors.length === 0;
   const canDeliver = canStartFinalReview && pendingReviewCount === 0 && approvalState.status === "confirmed";
 
   return {
@@ -945,8 +1042,8 @@ export async function readFinalDeliveryReadiness(
       emptyOrders,
       duplicateOrders,
     },
-    blockingErrors,
-    advisories,
+    blockingErrors: localizedBlockingErrors,
+    advisories: localizedAdvisories,
     savedOutcome: {
       savedChapterCount: savedCount,
       totalWordCount,

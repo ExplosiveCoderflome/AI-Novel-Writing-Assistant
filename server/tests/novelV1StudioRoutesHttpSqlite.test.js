@@ -313,6 +313,16 @@ test("Stage 6 HTTP API routes: D5 isolated story branching explore -> preview-me
       authorProvenance: "ai_generated",
     },
   });
+  const ch2 = await prisma.chapter.create({
+    data: {
+      id: `${novelId}-c2`,
+      novelId,
+      order: 2,
+      title: "第2章 暗室微光",
+      content: "她把信纸折回衣袋，抬头看向窗外雨幕。",
+      authorProvenance: "ai_generated",
+    },
+  });
 
   promptRunner.setPromptRunnerStructuredInvokerForTests(async () => ({
     data: {
@@ -390,7 +400,8 @@ test("Stage 6 HTTP API routes: D5 isolated story branching explore -> preview-me
     assert.equal(prevJson.data.baselineValid, true);
     assert.ok(prevJson.data.prerequisiteWarnings.length >= 1);
 
-    const mergeRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/branching/merge`, {
+    // Merging into historical fork chapter (order <= forkAfterChapterOrder) must be rejected (B-1)
+    const historicalMergeRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/branching/merge`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -400,11 +411,25 @@ test("Stage 6 HTTP API routes: D5 isolated story branching explore -> preview-me
         mode: "single_trial_scene",
       }),
     });
+    assert.equal(historicalMergeRes.status, 409);
+
+    const mergeRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/branching/merge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session: expJson.data,
+        branchId,
+        targetChapterId: ch2.id,
+        mode: "single_trial_scene",
+        expectedTargetChapterHash: prevJson.data.targetChapterHash,
+      }),
+    });
     assert.equal(mergeRes.status, 200);
     const mergeJson = await mergeRes.json();
     assert.equal(mergeJson.data.merged, true);
     assert.ok(mergeJson.data.snapshotId);
-    const updated = await prisma.chapter.findUnique({ where: { id: ch1.id } });
+    assert.equal((await prisma.chapter.findUnique({ where: { id: ch1.id } })).content, "她在窗边拆开旧信封，手指停在泛黄的邮戳上。");
+    const updated = await prisma.chapter.findUnique({ where: { id: ch2.id } });
     assert.match(updated.content, /打火机按响/);
 
     // Malformed branching session must be rejected with HTTP 400

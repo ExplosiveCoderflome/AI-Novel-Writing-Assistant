@@ -608,10 +608,12 @@ export function resolveCharacterEpistemicBoundariesForWriter(input: {
   }
 
   // 3. Real production `CharacterMindSnapshot` (latest pre-chapter snapshot per character).
+  // Strictly skip snapshots without a concrete source chapter order so null-source
+  // whole-book refreshes/bootstraps can never leak future knowledge into earlier chapters.
   const latestMindByChar = new Map<string, EpistemicMindRowInput>();
   for (const row of input.characterMindRows) {
     const sourceOrder = row.sourceChapter?.order ?? null;
-    if (sourceOrder !== null && sourceOrder > effectiveMaxOrder) {
+    if (sourceOrder === null || sourceOrder > effectiveMaxOrder) {
       continue;
     }
     const prev = latestMindByChar.get(row.characterId);
@@ -620,7 +622,7 @@ export function resolveCharacterEpistemicBoundariesForWriter(input: {
       continue;
     }
     const prevOrder = prev.sourceChapter?.order ?? 0;
-    const currOrder = sourceOrder ?? 0;
+    const currOrder = sourceOrder;
     if (currOrder > prevOrder) {
       latestMindByChar.set(row.characterId, row);
     } else if (currOrder === prevOrder) {
@@ -632,8 +634,9 @@ export function resolveCharacterEpistemicBoundariesForWriter(input: {
     }
   }
   for (const [characterId, row] of latestMindByChar) {
-    const sourceOrder = row.sourceChapter?.order ?? null;
-    const effectiveChapter = sourceOrder ?? 1;
+    const sourceOrder = row.sourceChapter?.order;
+    if (sourceOrder == null) continue;
+    const effectiveChapter = sourceOrder;
     const ownerLabel = characterNameById.get(characterId) ?? "角色";
     const beliefs = parseStringArray(row.beliefsJson, 3);
     const misbeliefs = parseStringArray(row.misbeliefsJson, 3);

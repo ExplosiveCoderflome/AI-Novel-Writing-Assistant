@@ -412,12 +412,6 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
   void shortStoryProductionService.recoverPending().catch((error) => {
     console.warn("[short-story] failed to resume pending production.", error);
   });
-  if (!demo) {
-    const { recoverInterruptedReviewTasksOnStartup } = require("./services/novel/manuscriptReview") as typeof import("./services/novel/manuscriptReview");
-    void recoverInterruptedReviewTasksOnStartup().catch((error) => {
-      console.warn("[manuscript-review] failed to mark interrupted review tasks for manual recovery.", error);
-    });
-  }
 
   if (!demo) void loadProviderApiKeys().catch((error) => {
     console.warn("数据库中的模型密钥加载失败，已回退到环境变量。", error);
@@ -498,6 +492,13 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
       const jobResult = await reconcileOrphanDirectorNextGenerationJobs({ isStartup: true });
       if (jobResult.cancelled > 0 || jobResult.failed > 0 || jobResult.leaseCleared > 0) {
         console.info("[director-next.worker] reconciled orphan generation jobs on startup.", jobResult);
+      }
+    }
+    if (!isDemoSandbox()) {
+      const { recoverInterruptedReviewTasksOnStartup } = require("./services/novel/manuscriptReview") as typeof import("./services/novel/manuscriptReview");
+      const reviewRecovery = await recoverInterruptedReviewTasksOnStartup();
+      if (reviewRecovery.pausedCount > 0) {
+        console.info("[manuscript-review] paused interrupted review tasks on startup.", reviewRecovery);
       }
     }
   }

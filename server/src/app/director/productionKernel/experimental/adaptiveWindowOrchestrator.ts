@@ -4,6 +4,8 @@ import type {
   DirectorAdaptiveWindowDecisionSnapshot,
   DirectorAdaptiveWindowSnapshot,
 } from "@ai-novel/shared/types/director/experimentalOptions";
+import { ProductionSnapshotConflictError } from "../../../../modules/production";
+import { ProductionVersionConflictError } from "../../../../modules/production/common";
 import { PrismaEventLog, type EventLog, type StepContext } from "../../../../modules/director";
 import { defineProfile, type ProductionProfile } from "../../../../modules/production";
 import { checkModelRouteCompatibility } from "../../../../llm/modelCapabilities";
@@ -43,6 +45,8 @@ export async function resolveAdaptiveWindowForBatch(input: {
   eventLog?: Pick<EventLog, "list" | "append">;
   planWindow?: typeof planAdaptiveDirectorWindow;
   checkCompatibility?: typeof checkModelRouteCompatibility;
+  chapterId?: string;
+  runModelCall?: <T>(fn: () => Promise<T>) => Promise<T>;
 }): Promise<AdaptiveWindowResolution | null> {
   const { context, modelPolicy } = input;
   const contract = context.contract;
@@ -139,6 +143,12 @@ export async function resolveAdaptiveWindowForBatch(input: {
       authorizedPerChapterCallCap: DEFAULT_ADAPTIVE_PER_CHAPTER_CALL_CAP,
       provider: modelPolicy.provider as LLMProvider,
       model: modelPolicy.model,
+      taskId: context.runId,
+      runId: context.runId,
+      ...(input.chapterId ? { chapterId: input.chapterId } : {}),
+      stage: "experimental_adaptive_window",
+      entrypoint: "director_v2",
+      ...(input.runModelCall ? { runModelCall: input.runModelCall } : {}),
     });
     const decisions: DirectorAdaptiveWindowDecisionSnapshot[] = windowPlan.decisions.map((decision) => ({
       chapterOrder: decision.chapterOrder,
@@ -205,6 +215,9 @@ export async function resolveAdaptiveWindowForBatch(input: {
     }
     return { snapshot, decisionByOrder: buildDecisionMap(decisions) };
   } catch (error) {
+    if (error instanceof ProductionVersionConflictError || error instanceof ProductionSnapshotConflictError) {
+      throw error;
+    }
     const fallbackReason = error instanceof Error ? error.message : String(error);
     console.warn("[director-v2][D4] adaptive window planning failed, falling back to standard plan", {
       runId: context.runId,

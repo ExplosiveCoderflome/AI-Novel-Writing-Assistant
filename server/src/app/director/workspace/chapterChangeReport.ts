@@ -254,23 +254,37 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
   const timelineJobKey = parseJsonRecord(timelineMarker?.metadataJson)?.jobKey;
 
   const canLookupSideEffectJob = typeof prisma.novelSideEffectJob?.findUnique === "function";
-  const [manualSyncJob, timelineSyncJob, nextChapterDeliveryReceipt] = await Promise.all([
+  const [manualSyncLookup, timelineSyncLookup, nextChapterDeliveryReceipt] = await Promise.all([
     manualPayload?.revision && canLookupSideEffectJob
       ? prisma.novelSideEffectJob.findUnique({
         where: { idempotencyKey: manualSyncJobKey(chapterId, manualPayload.revision, manualPayload.resumedReviewId) },
         select: { status: true, lastError: true, leaseExpiresAt: true, updatedAt: true },
-      }).catch(() => null)
-      : Promise.resolve(null),
+      }).then(
+        (job) => ({ job, failed: false }),
+        (error: unknown) => {
+          console.warn("[chapter-change-report] manual sync job lookup failed", { novelId, chapterId, error });
+          return { job: null, failed: true };
+        },
+      )
+      : Promise.resolve({ job: null, failed: false }),
     typeof timelineJobKey === "string" && timelineJobKey && canLookupSideEffectJob
       ? prisma.novelSideEffectJob.findUnique({
         where: { idempotencyKey: timelineJobKey },
         select: { status: true, lastError: true, leaseExpiresAt: true, updatedAt: true },
-      }).catch(() => null)
-      : Promise.resolve(null),
+      }).then(
+        (job) => ({ job, failed: false }),
+        (error: unknown) => {
+          console.warn("[chapter-change-report] timeline sync job lookup failed", { novelId, chapterId, error });
+          return { job: null, failed: true };
+        },
+      )
+      : Promise.resolve({ job: null, failed: false }),
     nextChapterRow?.content?.trim()
       ? readChapterContextDeliveryReceipt(novelId, nextChapterRow.id)
       : Promise.resolve(null),
   ]);
+  const manualSyncJob = manualSyncLookup.job;
+  const timelineSyncJob = timelineSyncLookup.job;
 
   const pendingArtifactFailure = pendingFollowUp
     && currentContentHash
@@ -297,13 +311,14 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
       latestDirectorRun?.control?.status === "running"
       || latestDirectorRun?.control?.status === "queued",
     manualSyncJob,
-    manualSyncJobMissing: Boolean(manualPayload?.revision && !manualSyncJob && canLookupSideEffectJob),
+    manualSyncJobMissing: Boolean(manualPayload?.revision && !manualSyncJob && canLookupSideEffectJob && !manualSyncLookup.failed),
     timelineSyncJob,
     timelineSyncJobMissing: Boolean(
       typeof timelineJobKey === "string"
       && timelineJobKey
       && !timelineSyncJob
       && canLookupSideEffectJob
+      && !timelineSyncLookup.failed
     ),
     nextChapter: nextChapterRow
       ? {

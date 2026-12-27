@@ -1,3 +1,4 @@
+import type { UiMessage } from "./api.js";
 import type { WriteGuardSummary } from "./writeGuard.js";
 
 export type NovelSnapshotSource =
@@ -193,6 +194,8 @@ export interface SnapshotRestoreChecklistItem {
   affectedCount?: number;
   detail: string;
   legacyCaveat?: string | null;
+  detailUiMessage?: UiMessage;
+  legacyCaveatUiMessage?: UiMessage | null;
 }
 
 export type NovelSnapshotPreservedItemKey =

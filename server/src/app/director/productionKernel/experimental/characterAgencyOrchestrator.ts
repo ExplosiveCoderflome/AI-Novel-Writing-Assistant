@@ -5,6 +5,8 @@ import type {
   DirectorCharacterAgencyDraftSnapshot,
 } from "@ai-novel/shared/types/director/experimentalOptions";
 import type { CharacterAgencyProfile } from "@ai-novel/shared/types/novel/characterAgency";
+import { ProductionSnapshotConflictError } from "../../../../modules/production";
+import { ProductionVersionConflictError } from "../../../../modules/production/common";
 import { PrismaEventLog, type EventLog, type StepContext } from "../../../../modules/director";
 import { simulateCharacterAgencyDraft } from "../../../../services/novel/agency";
 import type { KernelModelPolicy } from "../modelPolicy/types";
@@ -69,6 +71,11 @@ export async function runCharacterAgencyDraftForBatch(input: {
   adaptiveSnapshot?: DirectorAdaptiveWindowSnapshot | null;
   eventLog?: Pick<EventLog, "list" | "append">;
   simulateDraft?: typeof simulateCharacterAgencyDraft;
+  chapterId?: string;
+  runModelCall?: <T>(
+    meta: { round: number; characterId: string; callIndex: number },
+    fn: () => Promise<T>,
+  ) => Promise<T>;
 }): Promise<DirectorCharacterAgencyDraftSnapshot | null> {
   const { db, context, modelPolicy } = input;
   const contract = context.contract;
@@ -150,10 +157,7 @@ export async function runCharacterAgencyDraftForBatch(input: {
       db.characterMindSnapshot.findMany({
         where: {
           novelId: contract.novelId,
-          OR: [
-            { sourceChapter: { is: { order: { lt: atChapterOrder } } } },
-            { sourceChapterId: null },
-          ],
+          sourceChapter: { is: { order: { lt: atChapterOrder } } },
         },
         orderBy: [{ updatedAt: "desc" }],
         take: 40,
@@ -278,6 +282,12 @@ export async function runCharacterAgencyDraftForBatch(input: {
       rounds,
       provider: modelPolicy.provider as LLMProvider,
       model: modelPolicy.model,
+      taskId: context.runId,
+      runId: context.runId,
+      ...(input.chapterId ? { chapterId: input.chapterId } : {}),
+      stage: "experimental_character_agency",
+      entrypoint: "director_v2",
+      ...(input.runModelCall ? { runModelCall: input.runModelCall } : {}),
     });
 
     const snapshot: DirectorCharacterAgencyDraftSnapshot = {
@@ -301,6 +311,9 @@ export async function runCharacterAgencyDraftForBatch(input: {
     }, "D8");
     return snapshot;
   } catch (error) {
+    if (error instanceof ProductionVersionConflictError || error instanceof ProductionSnapshotConflictError) {
+      throw error;
+    }
     const message = error instanceof Error ? error.message : String(error);
     console.warn("[director-v2][D8] character agency draft failed, continuing without interrupting main chain", {
       runId: context.runId,

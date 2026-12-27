@@ -33,7 +33,7 @@ import {
 } from "@/api/novel";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
-import { presentErrorMessage, useTranslation } from "@/i18n";
+import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 
 export interface ManuscriptReviewPanelProps {
   novelId: string;
@@ -351,15 +351,15 @@ export function ManuscriptReviewPanel({
                   })}
                 </span>
               </div>
-              <p><span className="font-medium text-muted-foreground">{t("readerStudio.manuscriptReview.planObjective")}：</span>{draftPlan.objective}</p>
-              <p><span className="font-medium text-muted-foreground">{t("readerStudio.manuscriptReview.planTargets")}：</span>{draftPlan.targets.join("、")}</p>
+              <p><span className="font-medium text-muted-foreground">{t("readerStudio.manuscriptReview.planObjective")}{t("readerStudio.punctuation.colon")}</span>{draftPlan.objective}</p>
+              <p><span className="font-medium text-muted-foreground">{t("readerStudio.manuscriptReview.planTargets")}{t("readerStudio.punctuation.colon")}</span>{draftPlan.targets.join(t("readerStudio.punctuation.comma"))}</p>
               <p>{t("readerStudio.manuscriptReview.planRange", { from: draftPlan.chapterRange.fromOrder, to: draftPlan.chapterRange.toOrder })} · {draftPlan.chapterRange.rationale}</p>
-              <p><span className="font-medium text-muted-foreground">{t("readerStudio.manuscriptReview.planMethod")}：</span>{draftPlan.comparisonMethod}</p>
-              <p><span className="font-medium text-muted-foreground">{t("readerStudio.manuscriptReview.planEvidence")}：</span>{draftPlan.requiredEvidence.join("、")}</p>
+              <p><span className="font-medium text-muted-foreground">{t("readerStudio.manuscriptReview.planMethod")}{t("readerStudio.punctuation.colon")}</span>{draftPlan.comparisonMethod}</p>
+              <p><span className="font-medium text-muted-foreground">{t("readerStudio.manuscriptReview.planEvidence")}{t("readerStudio.punctuation.colon")}</span>{draftPlan.requiredEvidence.join(t("readerStudio.punctuation.comma"))}</p>
               {draftPlan.uncertainties.length > 0 ? (
                 <p className="text-muted-foreground">
-                  <span className="font-medium">{t("readerStudio.manuscriptReview.planUncertainties")}：</span>
-                  {draftPlan.uncertainties.join("；")}
+                  <span className="font-medium">{t("readerStudio.manuscriptReview.planUncertainties")}{t("readerStudio.punctuation.colon")}</span>
+                  {draftPlan.uncertainties.join(t("readerStudio.punctuation.semicolon"))}
                 </p>
               ) : null}
 
@@ -526,7 +526,9 @@ export function ManuscriptReviewPanel({
                 <div className="space-y-3 border-t border-border/60 pt-3">
                   <h4 className="text-sm font-semibold text-foreground">{t("readerStudio.manuscriptReview.focusedConclusionHeading")}</h4>
                   <p className="text-foreground/90">{activeTask.focusedSummary.conclusion}</p>
-                  <p className="text-muted-foreground">{activeTask.focusedSummary.coverageNote}</p>
+                  <p className="text-muted-foreground">
+                    {localizeMessage(activeTask.focusedSummary.coverageNoteUiMessage ?? undefined, activeTask.focusedSummary.coverageNote)}
+                  </p>
                   {activeTask.focusedSummary.groups.length > 0 ? (
                     <div className="space-y-2.5">
                       <h5 className="font-medium text-foreground">
@@ -538,7 +540,9 @@ export function ManuscriptReviewPanel({
                           <div key={group.groupId} className="space-y-1.5 rounded-md bg-background/85 p-3">
                             <p className="font-semibold text-foreground">{group.title}</p>
                             <p className="text-foreground/90">{group.summary}</p>
-                            <p className="text-muted-foreground">{t("readerStudio.manuscriptReview.impactLabel")}：{group.impact} · {t("readerStudio.manuscriptReview.editScopeLabel")}：{group.editScope}</p>
+                            <p className="text-muted-foreground">
+                              {t("readerStudio.manuscriptReview.impactLabel")}{t("readerStudio.punctuation.colon")}{group.impact} · {t("readerStudio.manuscriptReview.editScopeLabel")}{t("readerStudio.punctuation.colon")}{group.editScope}
+                            </p>
                             {group.evidences.map((ev, idx) => (
                               <div key={idx} className="rounded bg-muted/40 px-2.5 py-1.5 text-xs">
                                 <span className="font-medium">#{ev.chapterOrder} P{ev.paragraph}</span>{" "}
@@ -575,7 +579,7 @@ export function ManuscriptReviewPanel({
                                   size="sm"
                                   variant="outline"
                                   className="h-7 px-2 text-xs"
-                                  onClick={() => onHandoffToBookEdit(`${group.title}：${group.recommendedAction}`)}
+                                  onClick={() => onHandoffToBookEdit(`${group.title}${t("readerStudio.punctuation.colon")}${group.recommendedAction}`)}
                                 >
                                   {t("readerStudio.manuscriptReview.actionHandoffBookEdit")}
                                 </Button>
@@ -594,7 +598,9 @@ export function ManuscriptReviewPanel({
                   <div className="space-y-1">
                     <h4 className="text-sm font-semibold text-foreground">{t("readerStudio.manuscriptReview.checkupHeading")}</h4>
                     <p className="text-foreground/90">{activeTask.checkupReport.overallHealthSummary}</p>
-                    <p className="text-muted-foreground">{activeTask.checkupReport.coverageNote}</p>
+                    <p className="text-muted-foreground">
+                      {localizeMessage(activeTask.checkupReport.coverageNoteUiMessage ?? undefined, activeTask.checkupReport.coverageNote)}
+                    </p>
                   </div>
 
                   <div className="space-y-2">
@@ -627,8 +633,8 @@ export function ManuscriptReviewPanel({
                                 {t(CHECKUP_DIM_KEY_MAP[item.dimension])}
                               </span>
                             </div>
-                            <p className="text-foreground/90"><span className="font-medium text-muted-foreground">{t("readerStudio.manuscriptReview.impactLabel")}：</span>{item.impact}</p>
-                            <p className="text-muted-foreground"><span className="font-medium">{t("readerStudio.manuscriptReview.editScopeLabel")}：</span>{item.editScope}</p>
+                            <p className="text-foreground/90"><span className="font-medium text-muted-foreground">{t("readerStudio.manuscriptReview.impactLabel")}{t("readerStudio.punctuation.colon")}</span>{item.impact}</p>
+                            <p className="text-muted-foreground"><span className="font-medium">{t("readerStudio.manuscriptReview.editScopeLabel")}{t("readerStudio.punctuation.colon")}</span>{item.editScope}</p>
                             {item.evidences.map((ev, idx) => (
                               <div key={idx} className="rounded bg-muted/40 px-2.5 py-1.5 text-xs">
                                 <span className="font-medium">#{ev.chapterOrder} P{ev.paragraph}</span>{" "}
@@ -715,7 +721,7 @@ export function ManuscriptReviewPanel({
                       <p className="whitespace-pre-wrap">{candidatePreview.candidateText}</p>
                     </div>
                   </div>
-                  <p className="text-muted-foreground">{t("readerStudio.manuscriptReview.candidateRationale")}：{candidatePreview.rationale}</p>
+                  <p className="text-muted-foreground">{t("readerStudio.manuscriptReview.candidateRationale")}{t("readerStudio.punctuation.colon")}{candidatePreview.rationale}</p>
                 </div>
               ) : null}
 

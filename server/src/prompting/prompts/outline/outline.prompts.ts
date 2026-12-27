@@ -1,3 +1,8 @@
+import {
+  buildHumanMessageWithAttachments,
+  type PromptDocumentAttachment,
+  type PromptImageAttachment,
+} from "../../core/multimodal";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import type { PromptAsset } from "../../core/promptTypes";
@@ -149,7 +154,15 @@ export const editSchema = z.object({ operations: z.array(operationSchema).min(1)
 });
 const importSchema = z.object({ nodes: z.array(nodeSchema.extend({ nodeType: z.enum(["volume", "chapter", "character", "payoff", "fact"]), parentRef: z.string().optional(), sourceFragment: z.string() })), unclassifiedFragments: z.array(z.string()), coverageNotes: z.array(z.string()) });
 
-type InitialInput = { idea: string; genre?: string; audience?: string; rough: boolean };
+type InitialInput = {
+  idea: string;
+  genre?: string;
+  audience?: string;
+  rough: boolean;
+  conversationSummary?: string;
+  documentAttachments?: PromptDocumentAttachment[];
+  imageAttachments?: PromptImageAttachment[];
+};
 export const outlineInitialGenerateV1 = {
   id: "outline.initial_generate", version: "v1", taskType: "planner", mode: "structured", language: "zh", contextPolicy: { maxTokensBudget: 8000 }, outputSchema: initialSchema,
   render: input => [new SystemMessage("你是帮助写作新手完成长篇小说大纲的规划助手。根据想法生成完整总纲、适量卷与首批章节；远期章节保持粗纲。卷数与章节数按内容需要决定，不要固定五卷。节点只给 clientRef，不要生成稳定 ID。输出严格符合结构。"), new HumanMessage(JSON.stringify(input))],
@@ -159,10 +172,25 @@ export const outlineInitialGenerateV2: PromptAsset<InitialInput & { conversation
   priorProposal: { status: string; kind: string; payload: unknown } | null; draftDirection: string;
 } }, z.infer<typeof initialDraftSchema>> = {
   ...outlineInitialGenerateV1, version: "v2", outputSchema: initialDraftSchema,
-  render: input => [new SystemMessage([
-    "为作者生成一份可采纳的完整小说初稿。结合创作要求、已保存的大纲、对话中的决定及上一份提案，把总纲、分卷、首批章节、人物、伏笔和设定直接写入相应字段。近期章节具体，远期可保留粗纲；按故事需要决定数量。",
-    "每个节点使用唯一的 clientRef，章节 volumeRef 指向本次生成的卷。", initialCastInstruction,
-  ].join("\n")), new HumanMessage(JSON.stringify(input))],
+  render: input => {
+    const { imageAttachments, ...rest } = input;
+    const payload = {
+      ...rest,
+      ...(input.conversationSummary ? { conversationSummary: input.conversationSummary } : {}),
+      ...(input.documentAttachments?.length ? {
+        documentAttachments: input.documentAttachments.map((doc) => ({
+          fileName: doc.fileName,
+          charCount: doc.charCount,
+          ...(doc.truncated ? { truncated: true, originalCharCount: doc.originalCharCount } : {}),
+          textContent: doc.textContent,
+        })),
+      } : {}),
+    };
+    return [new SystemMessage([
+      "为作者生成一份可采纳的完整小说初稿。结合创作要求、已保存的大纲、对话中的决定、参考附件及上一份提案，把总纲、分卷、首批章节、人物、伏笔和设定直接写入相应字段。近期章节具体，远期可保留粗纲；按故事需要决定数量。",
+      "每个节点使用唯一的 clientRef，章节 volumeRef 指向本次生成的卷。", initialCastInstruction,
+    ].join("\n")), buildHumanMessageWithAttachments(JSON.stringify(payload), imageAttachments)];
+  },
 };
 export const outlineInitialGeneratePrompt = {
   ...outlineInitialGenerateV1, version:"v3", outputSchema:pacedInitialDraftSchema,

@@ -5,7 +5,16 @@ import { createOutlineId } from "../outlineNodes";
 import { scopedBrowserKey } from "@/lib/demoSession";
 
 type TrackedTurn = { turnId: string; target?: LocalTarget; sessionId?: string };
-type Request = { requestText: string; baseVersion: number; target?: LocalTarget; priorId?: string; action?: "generate_initial"; sessionId?: string };
+type Request = {
+  requestText: string;
+  baseVersion: number;
+  target?: LocalTarget;
+  priorId?: string;
+  action?: "generate_initial";
+  sessionId?: string;
+  attachments?: unknown[];
+  imageFallbackMode?: string;
+};
 
 export function useOutlineReviewTurn(projectId: string, onFinish: (proposalId: string | undefined, target?: LocalTarget) => void) {
   const cache = useQueryClient();

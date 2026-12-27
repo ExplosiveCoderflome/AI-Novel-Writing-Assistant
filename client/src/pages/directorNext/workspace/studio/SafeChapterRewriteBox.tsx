@@ -182,7 +182,10 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
               type="text"
               value={reason}
               disabled={preview || previewMutation.isPending}
-              onChange={(e) => setReason(e.target.value)}
+              onChange={(e) => {
+                setReason(e.target.value);
+                setPreviewData(null);
+              }}
               placeholder={t("readerStudio.safeRewrite.reasonPlaceholder")}
               className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
             />
@@ -195,7 +198,10 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
             rows={4}
             value={candidateContent}
             disabled={preview || previewMutation.isPending}
-            onChange={(e) => setCandidateContent(e.target.value)}
+            onChange={(e) => {
+              setCandidateContent(e.target.value);
+              setPreviewData(null);
+            }}
             placeholder={t("readerStudio.safeRewrite.candidatePlaceholder")}
             className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
           />

@@ -128,18 +128,21 @@ export async function proposeAuthorPreferencesFromEdits(input: {
  * Confirms an author-approved preference rule and stores it in `CreativeDecision`
  * (zero destructive schema migration; strictly book-scoped unless explicitly opted in).
  */
-export async function confirmAuthorPreference(input: {
-  novelId: string;
-  dimension: AuthorPreferenceDimension;
-  title: string;
-  ruleStatement: string;
-  scope: AuthorPreferenceScope;
-  characterId?: string | null;
-  sceneTag?: string | null;
-  chapterOrder?: number | null;
-  examples?: Array<{ beforeText: string; afterText: string; chapterOrder: number }>;
-  crossBookAllowed?: boolean;
-}): Promise<ConfirmedAuthorPreferenceRule> {
+export async function confirmAuthorPreference(
+  input: {
+    novelId: string;
+    dimension: AuthorPreferenceDimension;
+    title: string;
+    ruleStatement: string;
+    scope: AuthorPreferenceScope;
+    characterId?: string | null;
+    sceneTag?: string | null;
+    chapterOrder?: number | null;
+    examples?: Array<{ beforeText: string; afterText: string; chapterOrder: number }>;
+    crossBookAllowed?: boolean;
+  },
+  tx?: { creativeDecision: Pick<typeof prisma.creativeDecision, "create"> },
+): Promise<ConfirmedAuthorPreferenceRule> {
   const crossBookAllowed = input.scope === "author_long_term" && input.crossBookAllowed === true;
   const payload: Omit<ConfirmedAuthorPreferenceRule, "id"> = {
     novelId: input.novelId,
@@ -158,7 +161,8 @@ export async function confirmAuthorPreference(input: {
     revokedAt: null,
   };
 
-  const row = await prisma.creativeDecision.create({
+  const decisionDb = tx?.creativeDecision ?? prisma.creativeDecision;
+  const row = await decisionDb.create({
     data: {
       novelId: input.novelId,
       category: AUTHOR_PREFERENCE_DECISION_CATEGORY,

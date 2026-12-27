@@ -18,7 +18,17 @@ export function outlineReviewThread(projectId: string, target?: LocalTarget, ses
   return {
     queryKey,
     load: async () => (await apiClient.get(url, { ...inline, params })).data.data as ReviewTurn[],
-    send: async (requestId: string, input: { requestText: string; baseVersion: number; action?: "generate_initial" }, priorId?: string) => {
+    send: async (
+      requestId: string,
+      input: {
+        requestText: string;
+        baseVersion: number;
+        action?: "generate_initial";
+        attachments?: unknown[];
+        imageFallbackMode?: string;
+      },
+      priorId?: string,
+    ) => {
       const parent = personId ? { characterId: personId, priorProposalId: priorId } : { parentResultId: priorId };
       const sessionPayload = nonDefaultSession ? { sessionId: nonDefaultSession } : undefined;
       return (await apiClient.post(url + "/turns", { ...input, ...parent, ...sessionPayload, requestId }, inline)).data.data.turnId as string;

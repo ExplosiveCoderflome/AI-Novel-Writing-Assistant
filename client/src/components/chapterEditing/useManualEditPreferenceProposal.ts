@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   AuthorPreferenceCandidate,
@@ -40,8 +40,16 @@ export function useManualEditPreferenceProposal({
   const [candidates, setCandidates] = useState<AuthorPreferenceCandidate[]>([]);
   const [recentlyConfirmed, setRecentlyConfirmed] = useState<ConfirmedAuthorPreferenceRule[]>([]);
   const [isProposing, setIsProposing] = useState(false);
+  const requestSeqRef = useRef(0);
+  const inFlightRef = useRef(false);
+  const activeNovelIdRef = useRef(novelId);
+  const activeBatchIdsRef = useRef<string[]>([]);
 
   useEffect(() => {
+    activeNovelIdRef.current = novelId;
+    requestSeqRef.current += 1;
+    inFlightRef.current = false;
+    activeBatchIdsRef.current = [];
     setCandidates([]);
     setRecentlyConfirmed([]);
     setIsProposing(false);
@@ -65,18 +73,27 @@ export function useManualEditPreferenceProposal({
     if (!observation) return;
 
     const nextState = recordEditObservation(novelId, observation);
+    if (inFlightRef.current) return;
     const readyBatch = getProposalReadyObservations(nextState);
     if (!readyBatch) return;
 
+    const batchIds = readyBatch.map((item) => item.observationId);
+    const requestSeq = ++requestSeqRef.current;
+    const requestNovelId = novelId;
+    inFlightRef.current = true;
+    activeBatchIdsRef.current = batchIds;
     setIsProposing(true);
     try {
-      const response = await proposeNovelAuthorPreferences(novelId, {
+      const response = await proposeNovelAuthorPreferences(requestNovelId, {
         observations: readyBatch.map(({ fingerprint: _fp, recordedAt: _at, ...obs }) => obs),
         provider: llm.provider,
         model: llm.model,
       });
+      if (activeNovelIdRef.current !== requestNovelId || requestSeqRef.current !== requestSeq) {
+        return;
+      }
       const rawCandidates = response.data?.candidates ?? [];
-      const latestState = loadEditObservationState(novelId);
+      const latestState = loadEditObservationState(requestNovelId);
       const visible = filterDismissedCandidates(rawCandidates, latestState.dismissedSignatures);
       if (visible.length > 0) {
         setCandidates(visible);
@@ -84,7 +101,13 @@ export function useManualEditPreferenceProposal({
     } catch {
       // Never block or fail a manual chapter save when preference extraction fails.
     } finally {
-      setIsProposing(false);
+      // Consume only the exact observations dispatched in this request so empty results
+      // or transient failures never loop forever, while newer edits remain queued.
+      markObservationsConsumed(requestNovelId, batchIds);
+      if (activeNovelIdRef.current === requestNovelId && requestSeqRef.current === requestSeq) {
+        inFlightRef.current = false;
+        setIsProposing(false);
+      }
     }
   }, [enabled, llm.model, llm.provider, novelId]);
 
@@ -107,7 +130,9 @@ export function useManualEditPreferenceProposal({
     onSuccess: async ({ rule, candidate }) => {
       const signature = buildCandidateSignature(candidate);
       dismissPreferenceCandidate(novelId, candidate);
-      markObservationsConsumed(novelId);
+      if (activeBatchIdsRef.current.length > 0) {
+        markObservationsConsumed(novelId, activeBatchIdsRef.current);
+      }
       setCandidates((prev) => prev.filter((item) => buildCandidateSignature(item) !== signature));
       setRecentlyConfirmed((prev) => [rule, ...prev.filter((item) => item.id !== rule.id)].slice(0, 3));
       await queryClient.invalidateQueries({ queryKey: ["novel-v1-preferences", novelId] });
@@ -141,8 +166,8 @@ export function useManualEditPreferenceProposal({
     dismissPreferenceCandidate(novelId, candidate);
     setCandidates((prev) => {
       const remaining = prev.filter((item) => buildCandidateSignature(item) !== signature);
-      if (remaining.length === 0) {
-        markObservationsConsumed(novelId);
+      if (remaining.length === 0 && activeBatchIdsRef.current.length > 0) {
+        markObservationsConsumed(novelId, activeBatchIdsRef.current);
       }
       return remaining;
     });

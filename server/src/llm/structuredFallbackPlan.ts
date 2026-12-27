@@ -87,8 +87,14 @@ export async function resolveStructuredFallbackPlan(input: {
   const [structuredCooldown, routeSettings] = inExecutionPolicy
     ? [{ ...DEFAULT_TARGET_HEALTH_COOLDOWN_CONFIG }, null]
     : await Promise.all([
-      getStructuredFallbackHealthCooldown().catch(() => ({ ...DEFAULT_TARGET_HEALTH_COOLDOWN_CONFIG })),
-      getRouteFallbackSettings().catch(() => null),
+      getStructuredFallbackHealthCooldown().catch((error: unknown) => {
+        console.warn("[llm][structured-fallback] failed to load health cooldown settings", error);
+        return { ...DEFAULT_TARGET_HEALTH_COOLDOWN_CONFIG };
+      }),
+      getRouteFallbackSettings().catch((error: unknown) => {
+        console.warn("[llm][structured-fallback] failed to load route fallback settings", error);
+        return null;
+      }),
     ]);
 
   const seen = new Set<string>([targetKey(input.primaryTarget)]);

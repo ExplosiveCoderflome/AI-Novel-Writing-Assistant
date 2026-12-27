@@ -146,10 +146,13 @@ export class OutlineWorkbenchConversation {
     }));
     if (isDefaultSession) {
       const scopePrefix = buildAssistantScopePrefix("outline_workbench", projectId);
-      const allProjectTurns = await this.db.agentConversationTurn.findMany({
-        where: { scopeKey: { startsWith: scopePrefix }, resultId: { not: null } },
-        select: { scopeKey: true, resultId: true },
-      });
+      const [allProjectTurns, deletedProposalIds] = await Promise.all([
+        this.db.agentConversationTurn.findMany({
+          where: { scopeKey: { startsWith: scopePrefix }, resultId: { not: null } },
+          select: { scopeKey: true, resultId: true },
+        }),
+        sessionStore.readDeletedOutlineProposalIds(projectId),
+      ]);
       const defaultScope = outlineConversationScope(projectId);
       const linked = new Set(rows.map(row => row.resultId));
       for (const turn of allProjectTurns) {
@@ -157,7 +160,7 @@ export class OutlineWorkbenchConversation {
           linked.add(turn.resultId);
         }
       }
-      for (const row of proposals) if (!linked.has(row.id)) turns.push({
+      for (const row of proposals) if (!linked.has(row.id) && !deletedProposalIds.has(row.id)) turns.push({
         id: row.id, requestText: row.requestText ?? "", createdAt: row.createdAt.toISOString(), contextVersion: String(row.baseVersion),
         status: "completed", replyText: null,
         parentResultId: null, result: results.get(row.id)!,
@@ -265,7 +268,14 @@ export class OutlineWorkbenchConversation {
       ? `${input.requestText}\n\n[Note: ${attachmentDelivery.degradedNote}]`
       : input.requestText;
     const { answer, invocation, replyText } = target
-      ? await generateLocalReview(this.db, projectId, target, input.requestId, document, { requestText: effectiveRequestText, baseVersion: input.baseVersion, history, priorProposal })
+      ? await generateLocalReview(this.db, projectId, target, input.requestId, document, {
+        requestText: effectiveRequestText,
+        baseVersion: input.baseVersion,
+        history,
+        priorProposal,
+        ...(attachmentDelivery?.documents?.length ? { documentAttachments: attachmentDelivery.documents } : {}),
+        ...(attachmentDelivery?.images?.length ? { imageAttachments: attachmentDelivery.images } : {}),
+      })
       : await this.generateWhole(
         { ...input, requestText: effectiveRequestText },
         filteredDocument,
@@ -328,7 +338,14 @@ export class OutlineWorkbenchConversation {
         runOutlineProposalStructuredCall({
           // This is already the contextual regeneration. A context-free repair cannot supply a missing story.
           asset: { ...outlineInitialGeneratePrompt, repairPolicy: { maxAttempts: 0 } }, options: { itemKey },
-          promptInput: { idea: input.requestText, rough: true, conversation: { document, history, priorProposal, draftDirection: replyText } },
+          promptInput: {
+            idea: input.requestText,
+            rough: true,
+            conversation: { document, history, priorProposal, draftDirection: replyText },
+            ...(extras?.conversationSummary ? { conversationSummary: extras.conversationSummary } : {}),
+            ...(extras?.documentAttachments ? { documentAttachments: extras.documentAttachments } : {}),
+            ...(extras?.imageAttachments ? { imageAttachments: extras.imageAttachments } : {}),
+          },
         })).catch(error => { throw mapOutlineGenerateFailure(error, "initial_generation"); });
       answer = { kind: "initial_generation", payload: draft.output };
       invocation = draft.meta.invocation;

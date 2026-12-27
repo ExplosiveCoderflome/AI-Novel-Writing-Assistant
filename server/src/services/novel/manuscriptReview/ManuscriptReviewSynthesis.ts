@@ -1,3 +1,4 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import {
   CHECKUP_DIMENSIONS,
@@ -85,7 +86,10 @@ function verifyEvidenceList(
   });
 }
 
-function buildHonestCoverageNote(buckets: CoverageOrderBuckets, modelNote: string): string {
+function buildHonestCoverageNote(
+  buckets: CoverageOrderBuckets,
+  modelNote: string,
+): { text: string; uiMessage: UiMessage | null } {
   const gaps: string[] = [];
   if (buckets.uncoveredChapterOrders.length > 0) {
     gaps.push(`未覆盖 ${buckets.uncoveredChapterOrders.length} 章`);
@@ -100,9 +104,36 @@ function buildHonestCoverageNote(buckets: CoverageOrderBuckets, modelNote: strin
     gaps.push(`内容过期 ${buckets.staleChapterOrders.length} 章`);
   }
   if (gaps.length === 0) {
-    return modelNote || `已完整检查全部 ${buckets.checkedChapterOrders.length} 章。`;
+    if (modelNote) {
+      return { text: modelNote, uiMessage: null };
+    }
+    return {
+      text: `已完整检查全部 ${buckets.checkedChapterOrders.length} 章。`,
+      uiMessage: {
+        key: "directorNext:readerStudio.manuscriptReview.coverageNoteFull",
+        params: { count: buckets.checkedChapterOrders.length },
+      },
+    };
   }
-  return `仅基于已检查的 ${buckets.checkedChapterOrders.length} 章得出结论；另有 ${gaps.join("、")}未纳入结论。${modelNote ? ` ${modelNote}` : ""}`;
+  const gapCount = buckets.uncoveredChapterOrders.length
+    + buckets.insufficientChapterOrders.length
+    + buckets.failedChapterOrders.length
+    + buckets.staleChapterOrders.length;
+  return {
+    text: `仅基于已检查的 ${buckets.checkedChapterOrders.length} 章得出结论；另有 ${gaps.join("、")}未纳入结论。${modelNote ? ` ${modelNote}` : ""}`,
+    uiMessage: {
+      key: "directorNext:readerStudio.manuscriptReview.coverageNotePartial",
+      params: {
+        checked: buckets.checkedChapterOrders.length,
+        gaps: gapCount,
+        uncovered: buckets.uncoveredChapterOrders.length,
+        insufficient: buckets.insufficientChapterOrders.length,
+        failed: buckets.failedChapterOrders.length,
+        stale: buckets.staleChapterOrders.length,
+        note: modelNote ? ` ${modelNote}` : "",
+      },
+    },
+  };
 }
 
 export async function synthesizeFocusedSummaryReport(input: {
@@ -175,10 +206,12 @@ export async function synthesizeFocusedSummaryReport(input: {
     evidences: verifyEvidenceList(group.evidences, checkedMap),
   }));
 
+  const coverageNote = buildHonestCoverageNote(buckets, response.output.coverageNote);
   return {
     kind: "focused_review",
     conclusion: response.output.conclusion,
-    coverageNote: buildHonestCoverageNote(buckets, response.output.coverageNote),
+    coverageNote: coverageNote.text,
+    coverageNoteUiMessage: coverageNote.uiMessage,
     groups,
     checkedChapterOrders: buckets.checkedChapterOrders,
     uncoveredChapterOrders: buckets.uncoveredChapterOrders,
@@ -286,10 +319,12 @@ export async function synthesizeFullBookCheckupReport(input: {
       handoffPrompt: item.handoffPrompt,
     }));
 
+  const coverageNote = buildHonestCoverageNote(buckets, response.output.coverageNote);
   return {
     kind: "full_book_checkup",
     overallHealthSummary: response.output.overallHealthSummary,
-    coverageNote: buildHonestCoverageNote(buckets, response.output.coverageNote),
+    coverageNote: coverageNote.text,
+    coverageNoteUiMessage: coverageNote.uiMessage,
     dimensions,
     topPriorities,
     checkedChapterOrders: buckets.checkedChapterOrders,

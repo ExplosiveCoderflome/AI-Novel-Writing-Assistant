@@ -30,9 +30,9 @@ import { deriveNovelSnapshotCoverage } from "./snapshotCoverage";
 import { buildRestorePreviewSafetySummary, buildSnapshotRestoreChecklist } from "./snapshotRestoreChecklist";
 import {
   assertNoActiveBackgroundExecution,
+  createAndVerifyPreRestoreBackup,
   fenceStaleExecutionsAfterRestore,
   inspectActiveBackgroundExecutions,
-  verifyBackupSnapshotOrThrow,
 } from "./snapshotRestoreSafety";
 import { runChapterPostRestoreFollowUps } from "./snapshotPostRestoreFollowUp";
 import {
@@ -580,26 +580,20 @@ export async function executeGuardedSnapshotRestore(params: {
     : null;
 
   const activeExecutionCheck = await assertNoActiveBackgroundExecution(novelId);
-  const preBackupChapterCount = typeof prisma.chapter?.count === "function"
-    ? await prisma.chapter.count({ where: { novelId } })
-    : 0;
   // Create pre-restore backup BEFORE reading the authoritative execution state so any author edits/locks
   // saved after backup are detected against the backup payload and never overwritten without a backup.
-  const backup = await createBackupSnapshot(
+  const { backup, backupRow, backupVerification } = await createAndVerifyPreRestoreBackup({
     novelId,
-    `before-restore-${snapshotId.slice(0, 8)}`,
-    {
+    snapshotId,
+    snapshotLabel: snapshot.label,
+    requireVolumeCount: Array.isArray(payload.volumes) && payload.volumes.length > 0 && Boolean(restoreVolumes),
+    createBackupSnapshot,
+    meta: {
       source: "before_restore",
       scopeSummary: `恢复版本 ${snapshot.label || snapshotId.slice(0, 8)} 前自动备份`,
       changesSummary: `备份恢复前状态（目标快照 ${snapshot.id}）`,
     },
-  );
-  const backupVerification = await verifyBackupSnapshotOrThrow({
-    novelId,
-    backupId: backup.id,
-    expectedChapterCount: preBackupChapterCount,
   });
-  const backupRow = backupVerification.backupRow;
 
   const [currentNovel, currentActiveVersion] = await Promise.all([
     prisma.novel.findUnique({
@@ -658,6 +652,18 @@ export async function executeGuardedSnapshotRestore(params: {
 
   const outcomes: WriteGuardItemOutcome[] = [];
 
+  let fenceResult: Awaited<ReturnType<typeof fenceStaleExecutionsAfterRestore>> | null = null;
+  const ensureFenced = async () => {
+    if (!fenceResult) {
+      fenceResult = await fenceStaleExecutionsAfterRestore({
+        novelId,
+        shouldFence: true,
+        pausedOrWaitingCount: activeExecutionCheck.pausedOrWaitingCount,
+      });
+    }
+    return fenceResult;
+  };
+
   // Apply outline and structuredOutline via independent conditional CAS updateMany so concurrent
   // saves right before final write are never overwritten and the two fields never block each other.
   const applyGuardedNovelField = async (
@@ -685,6 +691,7 @@ export async function executeGuardedSnapshotRestore(params: {
       outcomes.push(outcome);
       return;
     }
+    await ensureFenced();
     const casRes = typeof prisma.novel?.updateMany === "function"
       ? await prisma.novel.updateMany({
         where: field === "outline"
@@ -1020,6 +1027,7 @@ export async function executeGuardedSnapshotRestore(params: {
       continue;
     }
 
+    await ensureFenced();
     const updateResult = await prisma.chapter.updateMany({
       where: {
         id: current.id,
@@ -1181,6 +1189,7 @@ export async function executeGuardedSnapshotRestore(params: {
       }));
     } else {
       try {
+        await ensureFenced();
         await restoreVolumes(novelId, payload.volumes!, {
           expectedActiveVersionId,
           expectedVolumeContentDigest,
@@ -1232,10 +1241,9 @@ export async function executeGuardedSnapshotRestore(params: {
 
   const novel = (await loadNovelById(novelId)) ?? { id: novelId };
   const writeGuardSummary = summarizeWriteGuardOutcomes("snapshot_restore", outcomes);
-  const hadMutations = writeGuardSummary.appliedCount > 0 || restoredVolumePlan;
-  const fence = await fenceStaleExecutionsAfterRestore({
+  const fence = fenceResult ?? await fenceStaleExecutionsAfterRestore({
     novelId,
-    shouldFence: hadMutations || activeExecutionCheck.pausedOrWaitingCount > 0,
+    shouldFence: writeGuardSummary.appliedCount > 0 || restoredVolumePlan || activeExecutionCheck.pausedOrWaitingCount > 0,
     pausedOrWaitingCount: activeExecutionCheck.pausedOrWaitingCount,
   });
   const finalApprovalRow = typeof prisma.directorFinalApproval?.findUnique === "function"

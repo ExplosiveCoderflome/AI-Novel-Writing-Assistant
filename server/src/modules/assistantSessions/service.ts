@@ -92,6 +92,7 @@ export class AssistantSessionService {
       resourceId: normalizedResource,
       title: meta.title || "新对话",
       customTitle: meta.title,
+      ...(!meta.title ? { fallbackTitleKind: "new" as const } : {}),
       contextConfig: meta.contextConfig,
       createdAt: meta.createdAt,
       updatedAt: meta.updatedAt,
@@ -164,9 +165,13 @@ export class AssistantSessionService {
         model = model ?? contract?.modelConfig?.model;
       }
       if (!provider || !model) {
-        const fallback = await resolveModel("planner").catch(() => null);
-        provider = provider ?? fallback?.provider;
-        model = model ?? fallback?.model;
+        try {
+          const fallback = await resolveModel("planner");
+          provider = provider ?? fallback.provider;
+          model = model ?? fallback.model;
+        } catch (error) {
+          console.warn("[assistant-sessions] planner model route unavailable for compression", error);
+        }
       }
     }
 

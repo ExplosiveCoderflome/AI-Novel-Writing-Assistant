@@ -208,6 +208,7 @@ const branchingPreviewMergeBodySchema = z.object({
   session: storyBranchSessionSchema,
   branchId: z.string().trim().min(1),
   mode: z.enum(["whole_route", "single_trial_scene"]),
+  targetChapterId: z.string().trim().min(1).optional(),
 });
 
 const branchingMergeBodySchema = z.object({
@@ -215,6 +216,7 @@ const branchingMergeBodySchema = z.object({
   branchId: z.string().trim().min(1),
   targetChapterId: z.string().trim().min(1),
   mode: z.enum(["whole_route", "single_trial_scene"]),
+  expectedTargetChapterHash: z.string().trim().min(1).optional(),
 });
 
 function paramStr(value: string | string[] | undefined): string {
