@@ -626,6 +626,10 @@ const {
   directorAutomationLedgerEventService,
 } = require("../dist/services/novel/director/runtime/DirectorAutomationLedgerEventService.js");
 const {
+  buildDirectorWorkspaceArtifactInventory,
+  chapterNeedsRepairTicket,
+} = require("../dist/services/novel/director/runtime/DirectorWorkspaceArtifactInventory.js");
+const {
   isCurrentChapterProductionCompleted,
 } = require("../dist/services/novel/production/completion/ChapterProductionCompletionPolicy.js");
 const {
@@ -781,10 +785,13 @@ test("patched manual repair clears quality debt flags when repair cleanly passes
   assert.equal(qualityLoop.chapterOrder, 3);
   assert.equal(qualityLoop.recommendedAction, "continue");
   assert.equal(Object.hasOwn(qualityLoop, "terminalAction"), false);
+  assert.equal(Object.hasOwn(qualityLoop, "completionBlocked"), false);
   assert.equal(classifyChapterQualityLoopRiskFlags(persisted.riskFlags), "none");
+  assert.equal(hasContinuableChapterQualityLoopRiskFlags(persisted.riskFlags), true);
   assert.equal(readChapterQualityDebtDetails(persisted.riskFlags), null);
   assert.equal(persisted.chapterStatus, "completed");
   assert.equal(persisted.generationState, "approved");
+  assert.equal(chapterNeedsRepairTicket({ chapterStatus: persisted.chapterStatus, riskFlags: persisted.riskFlags }), false);
   assert.deepEqual(h.calls.states, [{ chapterId: "c", state: "approved" }]);
   assert.deepEqual(h.calls.resolved, [{ novelId: "n", ids: ["issue-1"] }]);
 });
@@ -832,22 +839,37 @@ test("patched manual repair records failed assessment without approving or compl
   );
 });
 
-test("patched manual repair stays needs_repair when acceptance fails even if quality loop recommends continue", async (t) => {
+test("patched manual repair stays needs_repair and blocking when acceptance fails even if raw assessment recommends continue", async (t) => {
   const h = patchedRepairFixture(t, {
     pass: false,
     needsRepair: false,
     score: { coherence: 84, repetition: 82, pacing: 82, voice: 82, engagement: 82, overall: 84 },
     timelineStatus: "failed",
+    initialRiskFlags: JSON.stringify({
+      qualityLoop: {
+        overallStatus: "risk",
+        recommendedAction: "patch_repair",
+        terminalAction: "defer_and_continue",
+      },
+    }),
   });
   const frames = await drainRepairStream(h.runtime, { auditIssueIds: ["issue-3"] });
   assert.equal(h.calls.updates.length, 1);
   const persisted = h.calls.updates[0];
   const qualityLoop = JSON.parse(persisted.riskFlags).qualityLoop;
   assert.equal(qualityLoop.source, "repair_recheck");
-  assert.equal(qualityLoop.recommendedAction, "continue");
+  assert.equal(qualityLoop.overallStatus, "risk");
+  assert.equal(qualityLoop.recommendedAction, "patch_repair");
+  assert.equal(qualityLoop.patchFirstRequired, true);
+  assert.equal(qualityLoop.recheckRequired, true);
+  assert.equal(qualityLoop.completionBlocked, true);
   assert.equal(Object.hasOwn(qualityLoop, "terminalAction"), false);
   assert.equal(persisted.chapterStatus, "needs_repair");
   assert.equal(persisted.generationState, "reviewed");
+  assert.equal(classifyChapterQualityLoopRiskFlags(persisted.riskFlags), "blocking");
+  assert.equal(hasContinuableChapterQualityLoopRiskFlags(persisted.riskFlags), false);
+  assert.equal(readChapterQualityDebtDetails(persisted.riskFlags), null);
+  assert.equal(chapterNeedsRepairTicket({ chapterStatus: persisted.chapterStatus, riskFlags: persisted.riskFlags }), true);
   assert.deepEqual(h.calls.states, []);
   assert.deepEqual(h.calls.resolved, []);
   const status = frames.find(frame => frame.type === "run_status" && frame.phase === "completed");
@@ -862,7 +884,79 @@ test("patched manual repair stays needs_repair when acceptance fails even if qua
     }),
     false,
   );
+  const inventory = buildDirectorWorkspaceArtifactInventory({
+    novelId: "n",
+    hasWorldBinding: false,
+    hasSourceKnowledge: false,
+    hasContinuationAnalysis: false,
+    bookContract: null,
+    storyMacro: null,
+    characterCount: 0,
+    latestCharacter: null,
+    volumePlans: [],
+    chapterPlanCount: 0,
+    volumeChapterPlans: [],
+    world: null,
+    sourceKnowledgeDocument: null,
+    continuationBookAnalysis: null,
+    chapters: [{
+      id: "c",
+      order: 3,
+      content: h.chapter.content,
+      generationState: persisted.generationState,
+      chapterStatus: persisted.chapterStatus,
+      riskFlags: persisted.riskFlags,
+      repairHistory: persisted.repairHistory ?? null,
+      updatedAt: "2026-12-26T00:00:00.000Z",
+    }],
+    qualityReports: [],
+    auditReports: [],
+    storyStateSnapshots: [],
+    payoffLedgerItems: [],
+    characterResourceItems: [],
+    draftedChapterCount: 1,
+    pendingRepairChapterCount: 1,
+  });
+  assert.equal(inventory.artifacts.some((artifact) => artifact.artifactType === "repair_ticket"), true);
 });
+
+for (const preparedKind of ["patched", "no_change"]) {
+  for (const acceptanceStatus of ["repairable", "needs_manual_review"]) {
+    test(`${preparedKind} manual repair blocks completion when acceptanceStatus is ${acceptanceStatus} despite high score`, async (t) => {
+      const h = patchedRepairFixture(t, {
+        preparedKind,
+        pass: false,
+        needsRepair: false,
+        score: { coherence: 88, repetition: 86, pacing: 86, voice: 86, engagement: 86, overall: 87 },
+        acceptanceStatus,
+        continuePolicy: acceptanceStatus === "needs_manual_review" ? "pause" : "repair_once",
+        initialRiskFlags: JSON.stringify({
+          qualityLoop: {
+            overallStatus: "risk",
+            recommendedAction: "patch_repair",
+            terminalAction: "defer_and_continue",
+          },
+        }),
+      });
+      await drainRepairStream(h.runtime, { auditIssueIds: [`issue-${preparedKind}-${acceptanceStatus}`] });
+      assert.equal(h.calls.updates.length, 1);
+      const persisted = h.calls.updates[0];
+      const qualityLoop = JSON.parse(persisted.riskFlags).qualityLoop;
+      assert.equal(qualityLoop.overallStatus, "risk");
+      assert.equal(qualityLoop.recommendedAction, "patch_repair");
+      assert.equal(qualityLoop.completionBlocked, true);
+      assert.equal(Object.hasOwn(qualityLoop, "terminalAction"), false);
+      assert.equal(persisted.chapterStatus, "needs_repair");
+      assert.equal(persisted.generationState, "reviewed");
+      assert.equal(classifyChapterQualityLoopRiskFlags(persisted.riskFlags), "blocking");
+      assert.equal(hasContinuableChapterQualityLoopRiskFlags(persisted.riskFlags), false);
+      assert.equal(readChapterQualityDebtDetails(persisted.riskFlags), null);
+      assert.equal(chapterNeedsRepairTicket({ chapterStatus: persisted.chapterStatus, riskFlags: persisted.riskFlags }), true);
+      assert.deepEqual(h.calls.states, []);
+      assert.deepEqual(h.calls.resolved, []);
+    });
+  }
+}
 
 test("no_change manual repair clears stale quality debt flags when recheck cleanly passes", async (t) => {
   const staleEvaluatedAt = "2026-01-01T00:00:00.000Z";
@@ -890,11 +984,14 @@ test("no_change manual repair clears stale quality debt flags when recheck clean
   assert.equal(qualityLoop.chapterOrder, 3);
   assert.equal(qualityLoop.recommendedAction, "continue");
   assert.equal(Object.hasOwn(qualityLoop, "terminalAction"), false);
+  assert.equal(Object.hasOwn(qualityLoop, "completionBlocked"), false);
   assert.notEqual(qualityLoop.evaluatedAt, staleEvaluatedAt);
   assert.equal(classifyChapterQualityLoopRiskFlags(persisted.riskFlags), "none");
+  assert.equal(hasContinuableChapterQualityLoopRiskFlags(persisted.riskFlags), true);
   assert.equal(readChapterQualityDebtDetails(persisted.riskFlags), null);
   assert.equal(persisted.chapterStatus, "completed");
   assert.equal(persisted.generationState, "approved");
+  assert.equal(chapterNeedsRepairTicket({ chapterStatus: persisted.chapterStatus, riskFlags: persisted.riskFlags }), false);
   assert.deepEqual(h.calls.states, [{ chapterId: "c", state: "approved" }]);
   assert.deepEqual(h.calls.resolved, [{ novelId: "n", ids: ["issue-nc-pass"] }]);
   const status = frames.find(frame => frame.type === "run_status" && frame.phase === "completed");

@@ -92,14 +92,22 @@ export class BookOpeningAgentService {
 
   async listSessions(): Promise<BookOpeningSessionSummary[]> {
     const sessionStore = new AssistantSessionStore(this.db);
-    const [rows, metaMap] = await Promise.all([
-      this.db.agentConversationTurn.findMany({
+    const [recentScopes, metaMap] = await Promise.all([
+      this.db.agentConversationTurn.groupBy({
+        by: ["scopeKey"],
         where: { scopeKey: { startsWith: SCOPE_PREFIX } },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 240,
+        _max: { createdAt: true },
+        orderBy: [{ _max: { createdAt: "desc" } }, { scopeKey: "desc" }],
+        take: 30,
       }),
       sessionStore.listSessionMetaByPrefix(SCOPE_PREFIX),
     ]);
+    const rows = recentScopes.length === 0
+      ? []
+      : await this.db.agentConversationTurn.findMany({
+        where: { scopeKey: { in: recentScopes.map(scope => scope.scopeKey) } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      });
 
     const grouped = new Map<string, {
       sessionId: string;
@@ -132,7 +140,6 @@ export class BookOpeningAgentService {
     }
 
     return Array.from(grouped.values())
-      .slice(0, 30)
       .map(item => {
         const meta = metaMap.get(bookOpeningScopeKey(item.sessionId));
         const customTitle = meta?.title ?? null;

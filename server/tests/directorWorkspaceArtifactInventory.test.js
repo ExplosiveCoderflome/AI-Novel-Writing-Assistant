@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 
 const {
   buildDirectorWorkspaceArtifactInventory,
+  chapterNeedsRepairTicket,
   hasContinuableQualityLoopRiskFlags,
 } = require("../dist/services/novel/director/runtime/DirectorWorkspaceArtifactInventory.js");
 
@@ -264,6 +265,33 @@ test("workspace artifact inventory keeps repair tickets for deferred replan-requ
   assert.equal(result.ledgerSummary.needsRepairArtifacts.length, 1);
 });
 
+
+test("workspace artifact inventory keeps repair tickets when completion is blocked even if raw status is valid/continue", () => {
+  for (const qualityLoop of [
+    { overallStatus: "risk", recommendedAction: "patch_repair", completionBlocked: true },
+    { overallStatus: "valid", recommendedAction: "continue", completionBlocked: true },
+  ]) {
+    const riskFlags = JSON.stringify({ qualityLoop });
+    const chapter = {
+      id: "chapter-ai-completion-blocked",
+      order: 10,
+      content: "AI repaired draft content rejected by acceptance gate",
+      taskSheet: "task sheet",
+      generationState: "reviewed",
+      chapterStatus: "needs_repair",
+      riskFlags,
+      updatedAt: "2026-04-28T02:00:00.000Z",
+    };
+    const result = buildDirectorWorkspaceArtifactInventory(emptyInventoryInput({
+      chapters: [chapter],
+    }));
+
+    assert.equal(hasContinuableQualityLoopRiskFlags(riskFlags), false);
+    assert.equal(chapterNeedsRepairTicket(chapter), true);
+    assert.equal(result.artifacts.some((artifact) => artifact.artifactType === "repair_ticket"), true);
+    assert.equal(result.ledgerSummary.needsRepairArtifacts.length, 1);
+  }
+});
 
 test("workspace artifact inventory uses persisted ledger artifacts before legacy backfill", () => {
   const persistedDraft = {

@@ -3,6 +3,7 @@ import { LLM_LIVE_SYSTEM_MESSAGES, type LlmLiveAttempt, type LlmLiveEvent, type 
 const MAX_PREVIEW_CHARS = 16_000;
 export const DEFAULT_MAX_REASONING_CHARS = 64_000;
 export const DEFAULT_MAX_ATTEMPTS = 50;
+const warnedUnknownEventTypes = new Set<string>();
 
 export function isTerminalLlmLivePhase(phase: string): boolean {
   return phase === "completed" || phase === "failed" || phase === "cancelled";
@@ -165,6 +166,11 @@ export function updateLlmLiveSession(
       completedAt: event.at,
     };
   }
-  // Unknown future event types must be ignored safely instead of marking the session failed (#629).
+  // Events from a newer server are ignored so they cannot terminate the session (#629, #669).
+  const unknownType = String((event as { type?: unknown }).type);
+  if (import.meta.env?.DEV && !warnedUnknownEventTypes.has(unknownType)) {
+    warnedUnknownEventTypes.add(unknownType);
+    console.warn(`[llmLive] Ignoring unknown live event type: ${unknownType}`);
+  }
   return current;
 }

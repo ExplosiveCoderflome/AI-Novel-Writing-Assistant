@@ -527,7 +527,9 @@ function resolveChapterDraftSource(
   return "user_edited";
 }
 
-function chapterNeedsRepairTicket(chapter: DirectorWorkspaceArtifactInventoryInput["chapters"][number]): boolean {
+export function chapterNeedsRepairTicket(
+  chapter: Pick<DirectorWorkspaceArtifactInventoryInput["chapters"][number], "chapterStatus" | "riskFlags">,
+): boolean {
   return chapter.chapterStatus === "needs_repair"
     && !hasContinuableQualityLoopRiskFlags(chapter.riskFlags);
 }
