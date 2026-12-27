@@ -119,6 +119,124 @@ test("classifyDesktopUpdaterError distinguishes manifest-missing, network, and u
   assert.equal(isMissingReleaseManifestError(new Error("checksum mismatch")), false);
 });
 
+test("classifyDesktopUpdaterError unwraps upstream GitHubProvider feed/latest errors without misclassifying network or 4xx errors", () => {
+  const { exports } = loadUpdaterModule({ autoUpdater: createFakeAutoUpdater() });
+  const { classifyDesktopUpdaterError, isMissingReleaseManifestError } = exports;
+
+  const feedXmlWithNoise = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<feed xmlns="http://www.w3.org/2005/Atom">',
+    "  <entry>",
+    "    <title>v0.9.10</title>",
+    "    <link href=\"https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/tag/v0.9.10\"/>",
+    "    <content>Fixed timeout and 404 when checking latest.yml in older release</content>",
+    "  </entry>",
+    "</feed>",
+  ].join("\n");
+
+  const wrapped503 = Object.assign(
+    new Error(
+      `Cannot parse releases feed: Error: Unable to find latest version on GitHub (https://github.com/org/repo/releases/latest): HttpError: 503 Service Unavailable\nXML:\n${feedXmlWithNoise}`,
+    ),
+    { code: "ERR_UPDATER_INVALID_RELEASE_FEED" },
+  );
+  assert.equal(classifyDesktopUpdaterError(wrapped503), "network");
+  assert.equal(isMissingReleaseManifestError(wrapped503), false);
+
+  const wrapped429 = Object.assign(
+    new Error("Cannot parse releases feed: HttpError: 429 Too Many Requests,\nXML:\n<feed/>"),
+    { code: "ERR_UPDATER_INVALID_RELEASE_FEED" },
+  );
+  assert.equal(classifyDesktopUpdaterError(wrapped429), "network");
+  assert.equal(isMissingReleaseManifestError(wrapped429), false);
+
+  const wrapped408 = Object.assign(
+    new Error("Cannot parse releases feed: HttpError: 408 Request Timeout,\nXML:\n<feed/>"),
+    { code: "ERR_UPDATER_INVALID_RELEASE_FEED" },
+  );
+  assert.equal(classifyDesktopUpdaterError(wrapped408), "network");
+  assert.equal(isMissingReleaseManifestError(wrapped408), false);
+
+  const wrappedNetErr = Object.assign(
+    new Error("Cannot parse releases feed: Error: net::ERR_CONNECTION_TIMED_OUT,\nXML:\n<feed/>"),
+    { code: "ERR_UPDATER_INVALID_RELEASE_FEED" },
+  );
+  assert.equal(classifyDesktopUpdaterError(wrappedNetErr), "network");
+  assert.equal(isMissingReleaseManifestError(wrappedNetErr), false);
+
+  const wrappedLatestTimeout = Object.assign(
+    new Error("Unable to find latest version on GitHub: connect ETIMEDOUT 140.82.121.4:443"),
+    { code: "ERR_UPDATER_LATEST_VERSION_NOT_FOUND" },
+  );
+  assert.equal(classifyDesktopUpdaterError(wrappedLatestTimeout), "network");
+  assert.equal(isMissingReleaseManifestError(wrappedLatestTimeout), false);
+
+  const wrappedLatestDns = Object.assign(
+    new Error("Unable to find latest version on GitHub: net::ERR_NAME_NOT_RESOLVED"),
+    { code: "ERR_UPDATER_LATEST_VERSION_NOT_FOUND" },
+  );
+  assert.equal(classifyDesktopUpdaterError(wrappedLatestDns), "network");
+  assert.equal(isMissingReleaseManifestError(wrappedLatestDns), false);
+
+  // Embedded XML containing "timeout" must not flip a genuine 404 manifest-missing error into network.
+  const wrapped404WithNoise = Object.assign(
+    new Error(
+      `Cannot parse releases feed: HttpError: 404 Not Found for latest.yml,\nXML:\n${feedXmlWithNoise}`,
+    ),
+    { code: "ERR_UPDATER_INVALID_RELEASE_FEED" },
+  );
+  assert.equal(classifyDesktopUpdaterError(wrapped404WithNoise), "manifest-missing");
+  assert.equal(isMissingReleaseManifestError(wrapped404WithNoise), true);
+
+  // Non-404 4xx (without rate limit text) must not be classified as manifest-missing.
+  const wrapped403Forbidden = Object.assign(
+    new Error("Cannot parse releases feed: HttpError: 403 Forbidden,\nXML:\n<feed/>"),
+    { code: "ERR_UPDATER_INVALID_RELEASE_FEED" },
+  );
+  assert.equal(classifyDesktopUpdaterError(wrapped403Forbidden), "unknown");
+  assert.equal(isMissingReleaseManifestError(wrapped403Forbidden), false);
+
+  const httpError502Code = Object.assign(new Error("Bad gateway"), { code: "HTTP_ERROR_502" });
+  assert.equal(classifyDesktopUpdaterError(httpError502Code), "network");
+});
+
+test("wrapped ERR_UPDATER_INVALID_RELEASE_FEED with 503/timeout does not trigger fallback", async () => {
+  for (const [locale, pattern] of [["zh-CN", /网络|连接/], ["en", /network|reach/i]]) {
+    let fetchCalls = 0;
+    const updater = createFakeAutoUpdater();
+    updater.checkForUpdates = async () => {
+      const error = Object.assign(
+        new Error(
+          "Cannot parse releases feed: Error: Unable to find latest version on GitHub: HttpError: 503 Service Unavailable,\nXML:\n<feed><entry><content>latest.yml 404</content></entry></feed>",
+        ),
+        { code: "ERR_UPDATER_INVALID_RELEASE_FEED" },
+      );
+      updater.emit("error", error);
+      throw error;
+    };
+    const { exports, getSnapshot } = loadUpdaterModule({ autoUpdater: updater });
+    const controller = exports.initializeDesktopUpdater({
+      currentVersion: "0.9.1",
+      updateChannel: "release",
+      isPackaged: true,
+      isPortable: false,
+      platform: "win32",
+      arch: "x64",
+      translate: createTranslate(locale),
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        return { ok: true, json: async () => [] };
+      },
+    });
+
+    await assert.rejects(controller.checkForUpdates());
+    assert.equal(fetchCalls, 0);
+    assert.equal(getSnapshot().status, "error");
+    assert.equal(getSnapshot().errorCode, "network");
+    assert.match(getSnapshot().message, pattern);
+  }
+});
+
 test("empty tag 404 falls back to latest complete release without flashing error and restores GitHub feed", async () => {
   const updater = createFakeAutoUpdater();
   let checkCount = 0;
@@ -221,71 +339,85 @@ test("empty tag 404 falls back to latest complete release without flashing error
   });
 });
 
-test("fallback respects staging rollout decisions from autoUpdater", async () => {
-  const updater = createFakeAutoUpdater();
-  let checks = 0;
-  updater.checkForUpdates = async () => {
-    checks += 1;
-    if (checks === 1) throw make404Error("latest.yml", "v0.9.11");
-    // Outside stagingPercentage cohort: autoUpdater emits update-not-available.
-    updater.emit("update-not-available", { version: "0.9.10" });
-  };
-
-  const { exports, getSnapshot } = loadUpdaterModule({ autoUpdater: updater });
-  const controller = exports.initializeDesktopUpdater({
-    currentVersion: "0.9.1",
-    updateChannel: "release",
-    isPackaged: true,
-    isPortable: false,
-    platform: "win32",
-    arch: "x64",
-    fetchImpl: async () => ({
-      ok: true,
-      json: async () => [
-        { tag_name: "v0.9.11", draft: false, prerelease: false, assets: [] },
-        { tag_name: "v0.9.10", draft: false, prerelease: false, assets: [{ name: "latest.yml" }] },
-      ],
-    }),
-  });
-
-  await controller.checkForUpdates();
-  assert.equal(checks, 2);
-  assert.equal(getSnapshot().status, "not-available");
-  assert.equal(getSnapshot().availableVersion, null);
-  assert.equal(getSnapshot().errorCode, null);
-});
-
-test("fallback reports up to date when on latest complete release and never downgrades newer builds", async () => {
-  for (const currentVersion of ["0.9.10", "0.9.11"]) {
+test("fallback respects staging rollout decisions from autoUpdater with neutral bilingual copy", async () => {
+  for (const [locale, expectedPattern, forbiddenPattern] of [
+    ["zh-CN", /暂无适用于此设备的可用更新/, /最新完整版本/],
+    ["en", /No update is currently available for this device/i, /latest complete version/i],
+  ]) {
     const updater = createFakeAutoUpdater();
+    let checks = 0;
     updater.checkForUpdates = async () => {
-      throw make404Error("latest.yml", "v0.9.12");
+      checks += 1;
+      if (checks === 1) throw make404Error("latest.yml", "v0.9.11");
+      // Outside stagingPercentage cohort: autoUpdater emits update-not-available.
+      updater.emit("update-not-available", { version: "0.9.10" });
     };
 
     const { exports, getSnapshot } = loadUpdaterModule({ autoUpdater: updater });
     const controller = exports.initializeDesktopUpdater({
-      currentVersion,
+      currentVersion: "0.9.1",
       updateChannel: "release",
       isPackaged: true,
       isPortable: false,
       platform: "win32",
       arch: "x64",
-      translate: createTranslate("zh-CN"),
+      translate: createTranslate(locale),
       fetchImpl: async () => ({
         ok: true,
         json: async () => [
-          { tag_name: "v0.9.12", draft: false, prerelease: false, assets: [] },
+          { tag_name: "v0.9.11", draft: false, prerelease: false, assets: [] },
           { tag_name: "v0.9.10", draft: false, prerelease: false, assets: [{ name: "latest.yml" }] },
         ],
       }),
     });
 
     await controller.checkForUpdates();
-    assert.equal(updater.feedHistory.length, 0);
+    assert.equal(checks, 2);
     assert.equal(getSnapshot().status, "not-available");
     assert.equal(getSnapshot().availableVersion, null);
     assert.equal(getSnapshot().errorCode, null);
-    assert.match(getSnapshot().message, /最新完整版本/);
+    assert.match(getSnapshot().message, expectedPattern);
+    assert.doesNotMatch(getSnapshot().message, forbiddenPattern);
+  }
+});
+
+test("fallback reports neutral message when on latest complete release and never downgrades newer builds", async () => {
+  for (const currentVersion of ["0.9.10", "0.9.11"]) {
+    for (const [locale, expectedPattern, forbiddenPattern] of [
+      ["zh-CN", /暂无适用于此设备的可用更新/, /最新完整版本/],
+      ["en", /No update is currently available for this device/i, /latest complete version/i],
+    ]) {
+      const updater = createFakeAutoUpdater();
+      updater.checkForUpdates = async () => {
+        throw make404Error("latest.yml", "v0.9.12");
+      };
+
+      const { exports, getSnapshot } = loadUpdaterModule({ autoUpdater: updater });
+      const controller = exports.initializeDesktopUpdater({
+        currentVersion,
+        updateChannel: "release",
+        isPackaged: true,
+        isPortable: false,
+        platform: "win32",
+        arch: "x64",
+        translate: createTranslate(locale),
+        fetchImpl: async () => ({
+          ok: true,
+          json: async () => [
+            { tag_name: "v0.9.12", draft: false, prerelease: false, assets: [] },
+            { tag_name: "v0.9.10", draft: false, prerelease: false, assets: [{ name: "latest.yml" }] },
+          ],
+        }),
+      });
+
+      await controller.checkForUpdates();
+      assert.equal(updater.feedHistory.length, 0);
+      assert.equal(getSnapshot().status, "not-available");
+      assert.equal(getSnapshot().availableVersion, null);
+      assert.equal(getSnapshot().errorCode, null);
+      assert.match(getSnapshot().message, expectedPattern);
+      assert.doesNotMatch(getSnapshot().message, forbiddenPattern);
+    }
   }
 });
 
@@ -360,6 +492,161 @@ test("API 403 rate limit falls back to /releases/latest JSON plus HEAD latest.ym
   assert.equal(candidate.manifestFile, "latest.yml");
   assert.equal(candidate.manifestChannel, "latest");
   assert.equal(calls.length, 3);
+});
+
+function buildAtomFeed(entries) {
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<feed xmlns="http://www.w3.org/2005/Atom">',
+    ...entries.map(
+      ({ tag, content = "" }) =>
+        `<entry><title>${tag}</title><link rel="alternate" type="text/html" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/tag/${tag}"/><content type="html">${content}</content></entry>`,
+    ),
+    "</feed>",
+  ].join("\n");
+}
+
+test("API 403 rate limit walks releases.atom when /releases/latest lacks manifest (including 405->GET fallback)", async () => {
+  const { exports } = loadUpdaterModule({ autoUpdater: createFakeAutoUpdater() });
+  const probedUrls = [];
+  const atomXml = buildAtomFeed([
+    { tag: "v0.9.12-beta.1" },
+    { tag: "v0.9.11", content: '<a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/tag/v9.9.9">noise</a>' },
+    { tag: "v0.9.10" },
+    { tag: "v0.9.9" },
+  ]);
+
+  const candidate = await exports.findLatestCompleteGithubRelease({
+    updateChannel: "release",
+    platform: "win32",
+    arch: "x64",
+    fetchImpl: async (url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.startsWith("https://api.github.com/")) {
+        return { ok: false, status: 403, json: async () => ({}) };
+      }
+      if (url.endsWith("/releases/latest")) {
+        return { ok: true, status: 200, json: async () => ({ tag_name: "v0.9.11" }) };
+      }
+      if (url.endsWith("/releases.atom")) {
+        return { ok: true, status: 200, text: async () => atomXml };
+      }
+      probedUrls.push(`${method} ${url}`);
+      if (url.endsWith("/download/v0.9.11/latest.yml")) {
+        return { ok: false, status: 404 };
+      }
+      if (url.endsWith("/download/v0.9.10/latest.yml")) {
+        return method === "HEAD" ? { ok: false, status: 405 } : { ok: true, status: 200 };
+      }
+      return { ok: false, status: 404 };
+    },
+  });
+
+  assert.equal(candidate.version, "0.9.10");
+  assert.equal(candidate.manifestFile, "latest.yml");
+  assert.equal(candidate.manifestChannel, "latest");
+  assert.deepEqual(probedUrls, [
+    "HEAD https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.11/latest.yml",
+    "HEAD https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.10/latest.yml",
+    "GET https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.10/latest.yml",
+  ]);
+});
+
+test("API 403 rate limit on beta channel walks releases.atom in SemVer order and checks beta platform manifests", async () => {
+  const { exports } = loadUpdaterModule({ autoUpdater: createFakeAutoUpdater() });
+  const probedUrls = [];
+  const atomXml = buildAtomFeed([
+    { tag: "v0.9.12-alpha.1" },
+    { tag: "v0.9.12-beta.2" },
+    { tag: "v0.9.12-beta.10" },
+    { tag: "v0.9.12-beta.9" },
+    { tag: "v0.9.11" },
+  ]);
+
+  const candidate = await exports.findLatestCompleteGithubRelease({
+    updateChannel: "beta",
+    platform: "linux",
+    arch: "x64",
+    fetchImpl: async (url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.startsWith("https://api.github.com/")) {
+        return { ok: false, status: 403, json: async () => ({}) };
+      }
+      if (url.endsWith("/releases.atom")) {
+        return { ok: true, status: 200, text: async () => atomXml };
+      }
+      probedUrls.push(`${method} ${url}`);
+      if (url.endsWith("/download/v0.9.12-beta.9/beta-linux.yml")) {
+        return { ok: true, status: 200 };
+      }
+      return { ok: false, status: 404 };
+    },
+  });
+
+  assert.equal(candidate.version, "0.9.12-beta.9");
+  assert.equal(candidate.manifestFile, "beta-linux.yml");
+  assert.equal(candidate.manifestChannel, "beta");
+  assert.deepEqual(probedUrls, [
+    "HEAD https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.12-beta.10/beta-linux.yml",
+    "HEAD https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.12-beta.10/latest-linux.yml",
+    "HEAD https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.12-beta.9/beta-linux.yml",
+  ]);
+});
+
+test("compareSemver follows SemVer 2.0.0 prerelease precedence including numeric identifiers", () => {
+  const { exports } = loadUpdaterModule({ autoUpdater: createFakeAutoUpdater() });
+  const { compareSemver } = exports;
+
+  assert.equal(compareSemver("0.9.12-beta.10", "0.9.12-beta.2"), 1);
+  assert.equal(compareSemver("0.9.12-beta.2", "0.9.12-beta.10"), -1);
+  assert.equal(compareSemver("0.9.12-beta.1", "0.9.12-beta"), 1);
+  assert.equal(compareSemver("0.9.12-beta.1", "0.9.12-beta.alpha"), -1);
+  assert.equal(compareSemver("0.9.12-alpha.1", "0.9.12-beta.1"), -1);
+  assert.equal(compareSemver("0.9.12-beta.10", "0.9.12"), -1);
+  assert.equal(compareSemver("0.9.12-beta.10", "0.9.12-beta.10"), 0);
+});
+
+test("beta fallback picks beta.10 over beta.2 and refuses to downgrade from beta.10 to beta.2", async () => {
+  const { exports } = loadUpdaterModule({ autoUpdater: createFakeAutoUpdater() });
+  const selected = await exports.findLatestCompleteGithubRelease({
+    updateChannel: "beta",
+    platform: "win32",
+    arch: "x64",
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => [
+        { tag_name: "v0.9.12-beta.2", draft: false, prerelease: true, assets: [{ name: "beta.yml" }] },
+        { tag_name: "v0.9.12-beta.10", draft: false, prerelease: true, assets: [{ name: "beta.yml" }] },
+      ],
+    }),
+  });
+  assert.equal(selected.version, "0.9.12-beta.10");
+
+  const updater = createFakeAutoUpdater();
+  updater.checkForUpdates = async () => {
+    throw make404Error("beta.yml", "v0.9.12-beta.11");
+  };
+  const harness = loadUpdaterModule({ autoUpdater: updater });
+  const controller = harness.exports.initializeDesktopUpdater({
+    currentVersion: "0.9.12-beta.10",
+    updateChannel: "beta",
+    isPackaged: true,
+    isPortable: false,
+    platform: "win32",
+    arch: "x64",
+    translate: createTranslate("zh-CN"),
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => [
+        { tag_name: "v0.9.12-beta.11", draft: false, prerelease: true, assets: [] },
+        { tag_name: "v0.9.12-beta.2", draft: false, prerelease: true, assets: [{ name: "beta.yml" }] },
+      ],
+    }),
+  });
+  await controller.checkForUpdates();
+  assert.equal(updater.feedHistory.length, 0);
+  assert.equal(harness.getSnapshot().status, "not-available");
+  assert.equal(harness.getSnapshot().availableVersion, null);
 });
 
 test("manifest-missing error when no complete release exists sets bilingual message and errorCode", async () => {

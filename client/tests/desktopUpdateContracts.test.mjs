@@ -21,7 +21,7 @@ test("desktop updates retain version facts and localize actions and release head
   try {
     await build({stdin:{resolveDir:root,loader:'ts',contents:`
 import {setLocale} from './src/i18n';
-import {getDesktopUpdateBadgeLabel, getDesktopUpdaterHint, getDesktopUpdaterErrorToastKey} from './src/components/layout/desktopUpdaterPresentation';
+import {getDesktopUpdateBadgeLabel, getDesktopUpdaterHint, getDesktopUpdaterErrorToastKey, getDesktopUpdaterStatusLabel} from './src/components/layout/desktopUpdaterPresentation';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import AppVersionBadge from './src/components/layout/AppVersionBadge';
@@ -43,6 +43,8 @@ export async function present(locale){
     hintNetwork:getDesktopUpdaterHint(snapshot({errorCode:'network'})),
     hintUnknown:getDesktopUpdaterHint(snapshot({errorCode:'unknown'})),
     hintLegacy:getDesktopUpdaterHint(snapshot({})),
+    hintNotAvailable:getDesktopUpdaterHint(snapshot({status:'not-available'})),
+    statusNotAvailable:getDesktopUpdaterStatusLabel('not-available'),
     toastManifestMissing:getDesktopUpdaterErrorToastKey('manifest-missing'),
     toastNetwork:getDesktopUpdaterErrorToastKey('network'),
     toastUnknown:getDesktopUpdaterErrorToastKey('unknown'),
@@ -69,6 +71,12 @@ export async function present(locale){
     assert.match(english.hintUnknown,/Unable to complete the update check or download/i);
     assert.match(chinese.hintLegacy,/确认网络连接后重试/);
     assert.match(english.hintLegacy,/Check your network connection/i);
+    assert.match(chinese.hintNotAvailable,/暂无适用于此设备的可用更新/);
+    assert.doesNotMatch(chinese.hintNotAvailable,/最新完整版本|符合此更新通道的最新版本/);
+    assert.match(english.hintNotAvailable,/No update is currently available for this device/i);
+    assert.doesNotMatch(english.hintNotAvailable,/up to date|latest complete version/i);
+    assert.equal(chinese.statusNotAvailable,'暂无更新');
+    assert.equal(english.statusNotAvailable,'No updates');
     assert.equal(chinese.toastManifestMissing,'updateManifestMissing');
     assert.equal(chinese.toastNetwork,'updateNetworkFailed');
     assert.equal(chinese.toastUnknown,'updateFailed');

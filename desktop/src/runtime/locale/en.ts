@@ -80,7 +80,7 @@ export default {
   updaterIdle: "Ready to check for desktop updates.",
   updaterChecking: "Checking for desktop updates.",
   updaterAvailable: "Desktop v{{version}} is available. Download starts after your confirmation.",
-  updaterNotAvailable: "Your installation is already on the latest complete version for this channel.",
+  updaterNotAvailable: "No update is currently available for this device on this channel.",
   updaterDownloading: "Downloading the desktop update.",
   updaterDownloaded: "Desktop v{{version}} is ready to install after restarting the app.",
   updaterErrorManifestMissing: "Release files are still syncing or the update manifest is missing. Try again later, or download manually from GitHub Releases.",

@@ -32,7 +32,7 @@ const DEFAULT_UPDATER_MESSAGES: Record<DesktopUpdaterMessageKey, string> = {
   updaterIdle: "Ready to check for desktop updates.",
   updaterChecking: "Checking for desktop updates.",
   updaterAvailable: "Desktop v{{version}} is available. Download starts after your confirmation.",
-  updaterNotAvailable: "Your installation is already on the latest complete version for this channel.",
+  updaterNotAvailable: "No update is currently available for this device on this channel.",
   updaterDownloading: "Downloading the desktop update.",
   updaterDownloaded: "Desktop v{{version}} is ready to install after restarting the app.",
   updaterErrorManifestMissing:
@@ -129,13 +129,23 @@ const NETWORK_ERROR_CODES = new Set([
   "ABORT_ERR",
 ]);
 
-const NETWORK_HTTP_STATUS_CODES = new Set([408, 429, 500, 502, 503, 504]);
+const NETWORK_HTTP_ERROR_CODE_PATTERN = /^HTTP_ERROR_(?:408|429|5\d\d)$/i;
+
+const MAX_NON_API_PROBE_RELEASES = 15;
 
 const NETWORK_CODE_PATTERN =
   /^ERR_(?:INTERNET_DISCONNECTED|NETWORK_CHANGED|NAME_NOT_RESOLVED|CONNECTION_REFUSED|CONNECTION_RESET|CONNECTION_CLOSED|CONNECTION_ABORTED|CONNECTION_TIMED_OUT|TIMED_OUT|PROXY_CONNECTION_FAILED|TUNNEL_CONNECTION_FAILED|SSL_|CERT_|ADDRESS_UNREACHABLE)/i;
 
 const NETWORK_MESSAGE_CODES_PATTERN =
   /\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ECONNABORTED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EPIPE|ESOCKETTIMEDOUT|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|ABORT_ERR)\b/i;
+
+function isNetworkHttpStatus(status: number): boolean {
+  return status === 408 || status === 429 || (status >= 500 && status <= 599);
+}
+
+function stripEmbeddedFeedXml(text: string): string {
+  return text.replace(/,?\r?\nXML:\r?\n[\s\S]*$/i, "");
+}
 
 function extractErrorDetails(error: unknown): {
   codes: string[];
@@ -161,14 +171,20 @@ function extractErrorDetails(error: unknown): {
         statusCodes.push(record.status);
       }
       if (current instanceof Error) {
-        if (current.message) textParts.push(current.message);
-        if (current.stack) textParts.push(current.stack);
+        const message = current.message ?? "";
+        if (message) textParts.push(stripEmbeddedFeedXml(message));
+        if (current.stack) {
+          const stackWithoutMessage = message && current.stack.includes(message)
+            ? current.stack.replace(message, "")
+            : stripEmbeddedFeedXml(current.stack);
+          if (stackWithoutMessage.trim()) textParts.push(stackWithoutMessage);
+        }
       } else if (typeof record.message === "string" && record.message) {
-        textParts.push(record.message);
+        textParts.push(stripEmbeddedFeedXml(record.message));
       }
       current = record.cause;
     } else {
-      textParts.push(String(current));
+      textParts.push(stripEmbeddedFeedXml(String(current)));
       break;
     }
   }
@@ -180,27 +196,52 @@ export function classifyDesktopUpdaterError(error: unknown): DesktopUpdaterError
   const { codes, statusCodes, text } = extractErrorDetails(error);
 
   if (
-    codes.some((code) => MANIFEST_MISSING_CODES.has(code))
+    codes.some(
+      (code) =>
+        NETWORK_ERROR_CODES.has(code)
+        || NETWORK_CODE_PATTERN.test(code)
+        || NETWORK_HTTP_ERROR_CODE_PATTERN.test(code),
+    )
+    || statusCodes.some((status) => isNetworkHttpStatus(status))
+    || /net::ERR_/i.test(text)
+    || NETWORK_MESSAGE_CODES_PATTERN.test(text)
+    || /\b(?:fetch failed|network error|network down|socket hang up|timed out|timeout|aborted|too many requests|rate limit(?:ed| exceeded)?)\b/i.test(text)
+    || /\bhttp(?:error|\s+error)?\s*[: ]*(?:408|429|5\d\d)\b/i.test(text)
+    || /\bHTTP_ERROR_(?:408|429|5\d\d)\b/i.test(text)
+  ) {
+    return "network";
+  }
+
+  const has404Signal =
+    statusCodes.includes(404)
+    || codes.some((code) => /^HTTP_ERROR_404$/i.test(code))
+    || /\bhttp(?:error|\s+error)?\s*[: ]*404\b/i.test(text)
+    || /\bHTTP_ERROR_404\b/i.test(text);
+
+  if (
+    !has404Signal
+    && (
+      statusCodes.some((status) => status >= 400 && status !== 404)
+      || codes.some((code) => /^HTTP_ERROR_4(?:0[0-35-9]|[1-9]\d)$/i.test(code))
+      || /\bhttp(?:error|\s+error)?\s*[: ]*4(?:0[0-35-9]|[1-9]\d)\b/i.test(text)
+      || /\bHTTP_ERROR_4(?:0[0-35-9]|[1-9]\d)\b/i.test(text)
+    )
+  ) {
+    return "unknown";
+  }
+
+  if (
+    codes.some((code) => MANIFEST_MISSING_CODES.has(code) || /^HTTP_ERROR_404$/i.test(code))
     || statusCodes.includes(404)
     || /ERR_UPDATER_(?:CHANNEL_FILE_NOT_FOUND|LATEST_VERSION_NOT_FOUND|NO_PUBLISHED_VERSIONS|INVALID_RELEASE_FEED)/i.test(text)
     || /cannot find\s+\S+\.yml/i.test(text)
     || /missing platform update metadata/i.test(text)
     || /\b404\b.*(?:latest(?:-[\w-]+)?\.yml|beta(?:-[\w-]+)?\.yml|releases\/download|releases\/latest|releases\.atom)/i.test(text)
     || /(?:latest(?:-[\w-]+)?\.yml|beta(?:-[\w-]+)?\.yml|releases\/download).*\b404\b/i.test(text)
-    || /\bhttp(?:error)?\s*[: ]*404\b/i.test(text)
+    || /\bhttp(?:error|\s+error)?\s*[: ]*404\b/i.test(text)
+    || /\bHTTP_ERROR_404\b/i.test(text)
   ) {
     return "manifest-missing";
-  }
-
-  if (
-    codes.some((code) => NETWORK_ERROR_CODES.has(code) || NETWORK_CODE_PATTERN.test(code))
-    || statusCodes.some((status) => NETWORK_HTTP_STATUS_CODES.has(status))
-    || /net::ERR_/i.test(text)
-    || NETWORK_MESSAGE_CODES_PATTERN.test(text)
-    || /\b(?:fetch failed|network error|network down|socket hang up|timed out|timeout|aborted)\b/i.test(text)
-    || /\bhttp(?:error)?\s*[: ]*(?:408|429|500|502|503|504)\b/i.test(text)
-  ) {
-    return "network";
   }
 
   return "unknown";
@@ -219,6 +260,33 @@ function parseSemver(raw: string): [number, number, number, string] | null {
   return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] || ""];
 }
 
+function comparePrereleaseIdentifiers(left: string, right: string): number {
+  const leftIds = left.split(".");
+  const rightIds = right.split(".");
+  const numericPattern = /^\d+$/;
+  const limit = Math.min(leftIds.length, rightIds.length);
+
+  for (let index = 0; index < limit; index += 1) {
+    const a = leftIds[index] ?? "";
+    const b = rightIds[index] ?? "";
+    if (a === b) continue;
+    const aIsNum = numericPattern.test(a);
+    const bIsNum = numericPattern.test(b);
+    if (aIsNum && bIsNum) {
+      const aVal = BigInt(a);
+      const bVal = BigInt(b);
+      if (aVal !== bVal) return aVal > bVal ? 1 : -1;
+      continue;
+    }
+    if (aIsNum) return -1;
+    if (bIsNum) return 1;
+    return a < b ? -1 : 1;
+  }
+
+  if (leftIds.length === rightIds.length) return 0;
+  return leftIds.length > rightIds.length ? 1 : -1;
+}
+
 export function compareSemver(left: string, right: string): number {
   const parsedLeft = parseSemver(left);
   const parsedRight = parseSemver(right);
@@ -235,7 +303,7 @@ export function compareSemver(left: string, right: string): number {
   }
   if (!parsedLeft[3]) return 1;
   if (!parsedRight[3]) return -1;
-  return parsedLeft[3].localeCompare(parsedRight[3]);
+  return comparePrereleaseIdentifiers(parsedLeft[3], parsedRight[3]);
 }
 
 export function buildGithubReleasesUrl(owner = DEFAULT_GITHUB_OWNER, repo = DEFAULT_GITHUB_REPO): string {
@@ -316,6 +384,101 @@ function createRequestSignal(timeoutMs = 10_000): AbortSignal | undefined {
     : undefined;
 }
 
+export function extractReleaseTagsFromAtomFeed(xml: string): string[] {
+  const withoutContent = xml.replace(/<content\b[\s\S]*?<\/content>/gi, "");
+  const entryPattern = /<entry\b[\s\S]*?<\/entry>/gi;
+  const linkTagPattern = /<link\b[^>]*\bhref=["'][^"']*\/releases\/tag\/([^"'?#/\s]+)["']/i;
+  const seen = new Set<string>();
+  const tags: string[] = [];
+
+  for (const entryMatch of withoutContent.matchAll(entryPattern)) {
+    const tagMatch = linkTagPattern.exec(entryMatch[0]);
+    if (!tagMatch?.[1]) continue;
+    let decoded = tagMatch[1];
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      // Keep raw tag segment if percent-decoding fails.
+    }
+    if (decoded && !seen.has(decoded)) {
+      seen.add(decoded);
+      tags.push(decoded);
+    }
+  }
+
+  return tags;
+}
+
+async function probeGithubManifestUrl(
+  fetchFn: typeof fetch,
+  url: string,
+): Promise<"found" | "missing" | "error"> {
+  try {
+    let response = await fetchFn(url, {
+      method: "HEAD",
+      cache: "no-store",
+      signal: createRequestSignal(),
+    });
+    if (response.status === 405) {
+      response = await fetchFn(url, {
+        method: "GET",
+        cache: "no-store",
+        signal: createRequestSignal(),
+      });
+    }
+    if (response.ok) return "found";
+    if (response.status === 404 || response.status === 410) return "missing";
+    return "error";
+  } catch {
+    return "error";
+  }
+}
+
+async function probeReleaseManifestCandidate(
+  fetchFn: typeof fetch,
+  releasesBase: string,
+  eligible: { version: string; isPrerelease: boolean },
+  options: { platform: string; arch: string; allowPrerelease: boolean },
+): Promise<{ status: "found"; candidate: CompleteGithubReleaseCandidate } | { status: "missing" | "error" }> {
+  const suffix = getPlatformManifestSuffix(options.platform, options.arch);
+  const tagName = `v${eligible.version}`;
+  const channels: Array<"beta" | "latest"> = !options.allowPrerelease
+    ? ["latest"]
+    : eligible.isPrerelease
+      ? ["beta", "latest"]
+      : ["latest", "beta"];
+
+  for (const manifestChannel of channels) {
+    const manifestFile = `${manifestChannel}${suffix}.yml`;
+    const manifestUrl = `${releasesBase}/download/${tagName}/${manifestFile}`;
+    const result = await probeGithubManifestUrl(fetchFn, manifestUrl);
+    if (result === "found") {
+      return {
+        status: "found",
+        candidate: {
+          version: eligible.version,
+          tagName,
+          manifestFile,
+          manifestChannel,
+          downloadBaseUrl: `${releasesBase}/download/${tagName}/`,
+          releaseUrl: `${releasesBase}/tag/${tagName}`,
+          release: {
+            tag_name: tagName,
+            draft: false,
+            prerelease: eligible.isPrerelease,
+            assets: [{ name: manifestFile }],
+          },
+        },
+      };
+    }
+    if (result === "error") {
+      return { status: "error" };
+    }
+  }
+
+  return { status: "missing" };
+}
+
 export async function findLatestCompleteGithubRelease(options: {
   updateChannel: string;
   githubOwner?: string;
@@ -376,62 +539,85 @@ export async function findLatestCompleteGithubRelease(options: {
       return null;
     }
   } catch {
-    // Fall through to the non-API GitHub latest release endpoint below.
+    // Fall through to the non-API GitHub release endpoints below.
   }
 
   if (apiSucceeded) return null;
 
-  try {
-    const latestResponse = await fetchFn(`${releasesBase}/latest`, {
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "Biz-Novel-Studio-Desktop-Updater",
-      },
-      signal: createRequestSignal(),
-    });
-    if (!latestResponse.ok) return null;
-    const latestPayload = (await latestResponse.json()) as { tag_name?: unknown };
-    const rawTag = typeof latestPayload?.tag_name === "string" ? latestPayload.tag_name.trim() : "";
-    const eligible = isEligibleReleaseForChannel(
-      { tag_name: rawTag, draft: false, prerelease: false },
-      allowPrerelease,
-    );
-    if (!eligible) return null;
-
-    const tagName = `v${eligible.version}`;
-    const manifestFile = `latest${getPlatformManifestSuffix(platform, arch)}.yml`;
-    const manifestUrl = `${releasesBase}/download/${tagName}/${manifestFile}`;
-    let manifestResponse = await fetchFn(manifestUrl, {
-      method: "HEAD",
-      cache: "no-store",
-      signal: createRequestSignal(),
-    });
-    if (manifestResponse.status === 405) {
-      manifestResponse = await fetchFn(manifestUrl, {
-        method: "GET",
-        cache: "no-store",
+  const probedVersions = new Set<string>();
+  const tryLatestEndpoint = async (): Promise<CompleteGithubReleaseCandidate | null> => {
+    try {
+      const latestResponse = await fetchFn(`${releasesBase}/latest`, {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "Biz-Novel-Studio-Desktop-Updater",
+        },
         signal: createRequestSignal(),
       });
+      if (!latestResponse.ok) return null;
+      const latestPayload = (await latestResponse.json()) as { tag_name?: unknown };
+      const rawTag = typeof latestPayload?.tag_name === "string" ? latestPayload.tag_name.trim() : "";
+      const eligible = isEligibleReleaseForChannel(
+        { tag_name: rawTag, draft: false, prerelease: false },
+        allowPrerelease,
+      );
+      if (!eligible || probedVersions.has(eligible.version)) return null;
+      probedVersions.add(eligible.version);
+      const probed = await probeReleaseManifestCandidate(fetchFn, releasesBase, eligible, {
+        platform,
+        arch,
+        allowPrerelease,
+      });
+      return probed.status === "found" ? probed.candidate : null;
+    } catch {
+      return null;
     }
-    if (!manifestResponse.ok) return null;
+  };
 
-    return {
-      version: eligible.version,
-      tagName,
-      manifestFile,
-      manifestChannel: "latest",
-      downloadBaseUrl: `${releasesBase}/download/${tagName}/`,
-      releaseUrl: `${releasesBase}/tag/${tagName}`,
-      release: {
-        tag_name: tagName,
-        draft: false,
-        prerelease: false,
-        assets: [{ name: manifestFile }],
-      },
-    };
-  } catch {
-    return null;
+  const tryAtomFeed = async (): Promise<CompleteGithubReleaseCandidate | null> => {
+    try {
+      const atomResponse = await fetchFn(`${releasesBase}.atom`, {
+        headers: {
+          Accept: "application/atom+xml, application/xml, text/xml, */*",
+          "User-Agent": "Biz-Novel-Studio-Desktop-Updater",
+        },
+        signal: createRequestSignal(),
+      });
+      if (!atomResponse.ok) return null;
+      const xml = await atomResponse.text();
+      const eligibleByVersion = new Map<string, { version: string; isPrerelease: boolean }>();
+      for (const rawTag of extractReleaseTagsFromAtomFeed(xml)) {
+        const eligible = isEligibleReleaseForChannel({ tag_name: rawTag, draft: false }, allowPrerelease);
+        if (!eligible || probedVersions.has(eligible.version) || eligibleByVersion.has(eligible.version)) {
+          continue;
+        }
+        eligibleByVersion.set(eligible.version, eligible);
+      }
+
+      const sortedCandidates = [...eligibleByVersion.values()]
+        .sort((left, right) => compareSemver(right.version, left.version))
+        .slice(0, MAX_NON_API_PROBE_RELEASES);
+
+      for (const eligible of sortedCandidates) {
+        probedVersions.add(eligible.version);
+        const probed = await probeReleaseManifestCandidate(fetchFn, releasesBase, eligible, {
+          platform,
+          arch,
+          allowPrerelease,
+        });
+        if (probed.status === "found") return probed.candidate;
+        if (probed.status === "error") return null;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  if (allowPrerelease) {
+    return (await tryAtomFeed()) ?? (await tryLatestEndpoint());
   }
+  return (await tryLatestEndpoint()) ?? (await tryAtomFeed());
 }
 
 // Use the installed updater's persistent cohort even on manual-only platforms.

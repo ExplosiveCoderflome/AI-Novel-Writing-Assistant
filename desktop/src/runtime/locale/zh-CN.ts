@@ -78,7 +78,7 @@ export default {
   updaterIdle: "可以检查桌面版更新。",
   updaterChecking: "正在检查桌面版更新。",
   updaterAvailable: "桌面版 v{{version}} 可用，由你确认后开始下载。",
-  updaterNotAvailable: "当前安装包已是此更新通道的最新完整版本。",
+  updaterNotAvailable: "当前更新通道暂无适用于此设备的可用更新。",
   updaterDownloading: "正在下载桌面版更新。",
   updaterDownloaded: "桌面版 v{{version}} 准备完成，重启应用后安装。",
   updaterErrorManifestMissing: "新版本发布资源正在同步或缺少更新清单，请稍后重试，或前往 GitHub Releases 手动下载。",
