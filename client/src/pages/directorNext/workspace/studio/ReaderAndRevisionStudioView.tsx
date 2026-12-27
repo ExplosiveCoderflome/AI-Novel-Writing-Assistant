@@ -90,6 +90,12 @@ export function ReaderAndRevisionStudioView({
   const [goalConflict, setGoalConflict] = useState("");
   const [goalStyle, setGoalStyle] = useState("");
   const [goalForbidden, setGoalForbidden] = useState("");
+  const [goalTouched, setGoalTouched] = useState({
+    ending: false,
+    conflict: false,
+    style: false,
+    forbidden: false,
+  });
   const [goalPreview, setGoalPreview] = useState<BookGoalChangeImpactPreview | null>(null);
 
   const understandingQuery = useQuery({
@@ -113,10 +119,10 @@ export function ReaderAndRevisionStudioView({
         .map((line) => line.trim())
         .filter(Boolean);
       const payload = {
-        ...(goalEnding.trim() ? { nextEndingDirection: goalEnding.trim() } : {}),
-        ...(goalConflict.trim() ? { nextCoreConflict: goalConflict.trim() } : {}),
-        ...(goalStyle.trim() ? { nextStyleTone: goalStyle.trim() } : {}),
-        ...(nextForbiddenDirections.length > 0 ? { nextForbiddenDirections } : {}),
+        ...(goalTouched.ending ? { nextEndingDirection: goalEnding.trim() } : {}),
+        ...(goalTouched.conflict ? { nextCoreConflict: goalConflict.trim() } : {}),
+        ...(goalTouched.style ? { nextStyleTone: goalStyle.trim() } : {}),
+        ...(goalTouched.forbidden ? { nextForbiddenDirections } : {}),
       };
       if (Object.keys(payload).length === 0) {
         throw new Error(t("readerStudio.goalPreviewNeedInput"));
@@ -257,7 +263,10 @@ export function ReaderAndRevisionStudioView({
               <span>{t("readerStudio.goalPreviewEndingLabel")}</span>
               <input
                 value={goalEnding}
-                onChange={(event) => setGoalEnding(event.target.value)}
+                onChange={(event) => {
+                  setGoalEnding(event.target.value);
+                  setGoalTouched((prev) => ({ ...prev, ending: true }));
+                }}
                 className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
               />
             </label>
@@ -265,7 +274,10 @@ export function ReaderAndRevisionStudioView({
               <span>{t("readerStudio.goalPreviewConflictLabel")}</span>
               <input
                 value={goalConflict}
-                onChange={(event) => setGoalConflict(event.target.value)}
+                onChange={(event) => {
+                  setGoalConflict(event.target.value);
+                  setGoalTouched((prev) => ({ ...prev, conflict: true }));
+                }}
                 className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
               />
             </label>
@@ -273,7 +285,10 @@ export function ReaderAndRevisionStudioView({
               <span>{t("readerStudio.goalPreviewStyleLabel")}</span>
               <input
                 value={goalStyle}
-                onChange={(event) => setGoalStyle(event.target.value)}
+                onChange={(event) => {
+                  setGoalStyle(event.target.value);
+                  setGoalTouched((prev) => ({ ...prev, style: true }));
+                }}
                 className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
               />
             </label>
@@ -281,7 +296,10 @@ export function ReaderAndRevisionStudioView({
               <span>{t("readerStudio.goalPreviewForbiddenLabel")}</span>
               <textarea
                 value={goalForbidden}
-                onChange={(event) => setGoalForbidden(event.target.value)}
+                onChange={(event) => {
+                  setGoalForbidden(event.target.value);
+                  setGoalTouched((prev) => ({ ...prev, forbidden: true }));
+                }}
                 rows={3}
                 className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
               />

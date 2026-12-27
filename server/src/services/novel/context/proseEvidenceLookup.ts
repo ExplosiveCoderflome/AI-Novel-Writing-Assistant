@@ -17,6 +17,36 @@ import { readWorldFacts } from "./worldAndStoryFactsReader";
 
 const DISTANT_CHAPTER_BATCH_SIZE = 20;
 
+type ChapterMetaRow = { id: string; order: number; title: string };
+
+function hasWrittenProse(content: string | null | undefined): boolean {
+  return typeof content === "string" && content.trim().length > 0;
+}
+
+async function collectWrittenChapterMeta(
+  novelId: string,
+  metaRows: ChapterMetaRow[],
+): Promise<ChapterMetaRow[]> {
+  const written: ChapterMetaRow[] = [];
+  for (let end = metaRows.length; end > 0; end -= DISTANT_CHAPTER_BATCH_SIZE) {
+    const start = Math.max(0, end - DISTANT_CHAPTER_BATCH_SIZE);
+    const batch = metaRows.slice(start, end);
+    const rows = await prisma.chapter.findMany({
+      where: { novelId, id: { in: batch.map((row) => row.id) } },
+      select: { id: true, content: true },
+    });
+    const contentById = new Map(rows.map((row) => [row.id, row.content]));
+    const batchWritten: ChapterMetaRow[] = [];
+    for (const row of batch) {
+      if (hasWrittenProse(contentById.get(row.id))) {
+        batchWritten.push(row);
+      }
+    }
+    written.unshift(...batchWritten);
+  }
+  return written;
+}
+
 function estimateTokens(text: string): number {
   if (!text) return 0;
   let cjk = 0;
@@ -188,16 +218,19 @@ export async function lookupScopedProseEvidence(
       where: {
         novelId: query.scope.novelId,
         order: { lte: effectiveMaxChapterOrder },
+        AND: [
+          { content: { not: null } },
+          { content: { not: "" } },
+        ],
       },
       orderBy: { order: "asc" },
       select: {
         id: true,
         order: true,
         title: true,
-        content: true,
       },
     });
-    const writtenMeta = metaRows.filter((row) => typeof row.content === "string" && row.content.trim().length > 0);
+    const writtenMeta = await collectWrittenChapterMeta(query.scope.novelId, metaRows);
 
     if (effectiveMaxChapterOrder > 0 && writtenMeta.length === 0) {
       missingReasons.push(`截至第 ${effectiveMaxChapterOrder} 章尚无已保存正文`);

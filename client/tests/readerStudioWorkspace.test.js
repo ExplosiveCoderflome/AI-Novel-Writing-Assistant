@@ -1028,3 +1028,128 @@ test("Batch 1 studio asOfChapter selector and goal-change preview call the match
   await act(async () => root.unmount());
   qc.clear();
 });
+
+test("Batch 1 studio goal preview sends cleared fields and empty forbidden directions", async (t) => {
+  const { require, document, dom, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { ReaderAndRevisionStudioView } from './pages/directorNext/workspace/studio/ReaderAndRevisionStudioView';",
+    "export { apiClient } from './api/client';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  const origAdapter = components.apiClient.defaults.adapter;
+  const previewCalls = [];
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.includes("/v1/understanding/goal-change-preview")) {
+      previewCalls.push({ url, body: typeof config.data === "string" ? JSON.parse(config.data) : config.data });
+      return ok({
+        novelId: "novel-goal-clear",
+        changedFields: [{ field: "endingDirection", before: "旧结局", after: null }],
+        writtenChapterCount: 1,
+        latestWrittenChapterOrder: 1,
+        affectedWrittenChapters: [],
+        affectedWrittenChapterCount: 0,
+        affectedWrittenChaptersTruncated: false,
+        affectedPayoffs: [],
+        openConflictCount: 0,
+        impactSummary: "检测到清空变更",
+        impactSummaryUiMessage: {
+          key: "serviceErrors:understandingGoalChangeSummary",
+          params: { changedCount: 1, writtenCount: 1, affectedChapterCount: 0, affectedPayoffCount: 0 },
+        },
+        notes: [],
+        noteUiMessages: [],
+      });
+    }
+    if (url.includes("/v1/understanding")) {
+      return ok({
+        novelId: "novel-goal-clear",
+        title: "清空预览样书",
+        asOfChapter: null,
+        whatAuthorWantsToExpress: "旧结局",
+        desiredReaderExperience: "旧基调",
+        absoluteForbiddenRedLines: ["旧禁区"],
+        currentStoryPosition: { latestWrittenChapterOrder: 1, openConflictCount: 0, pendingPayoffCount: 0 },
+        intentVersion: "v1",
+        provenanceSources: ["Novel"],
+        missingReasons: [],
+        adoptedDomains: [],
+      });
+    }
+    return ok({});
+  };
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+  });
+
+  const book = {
+    novel: { id: "novel-goal-clear", title: "清空预览样书", estimatedChapterCount: 1, writingLanguage: "zh-CN" },
+    chapters: [
+      { id: "ch-1", order: 1, title: "开篇", content: "第一章正文", wordCount: 5, status: "completed", updatedAt: "2026-12-27T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+    ],
+    materials: { description: "", characterCount: 0, volumeCount: 0, openQualityDebtCount: 0, story: {}, world: null, characters: [], volumes: [] },
+    planning: { volumes: [], beatSheets: [] },
+    reviewContexts: {},
+  };
+
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } },
+  });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: qc },
+      createElement(components.ReaderAndRevisionStudioView, { book }),
+    ));
+  });
+  await flushUi(act);
+
+  const endingInput = [...document.querySelectorAll("input")].find((input) => (
+    input.previousElementSibling?.textContent === zhReaderStudio.goalPreviewEndingLabel
+    || input.parentElement?.textContent?.includes(zhReaderStudio.goalPreviewEndingLabel)
+  ));
+  const forbiddenInput = [...document.querySelectorAll("textarea")].find((input) => (
+    input.previousElementSibling?.textContent === zhReaderStudio.goalPreviewForbiddenLabel
+    || input.parentElement?.textContent?.includes(zhReaderStudio.goalPreviewForbiddenLabel)
+  ));
+  assert.ok(endingInput);
+  assert.ok(forbiddenInput);
+
+  const setInputValue = (element, value, proto) => {
+    const setter = Object.getOwnPropertyDescriptor(proto, "value").set;
+    setter.call(element, value);
+    element.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  };
+
+  await act(async () => {
+    setInputValue(endingInput, "临时结局", dom.window.HTMLInputElement.prototype);
+    setInputValue(forbiddenInput, "临时禁区", dom.window.HTMLTextAreaElement.prototype);
+  });
+  await act(async () => {
+    setInputValue(endingInput, "", dom.window.HTMLInputElement.prototype);
+    setInputValue(forbiddenInput, "", dom.window.HTMLTextAreaElement.prototype);
+  });
+
+  const previewBtn = [...document.querySelectorAll("button")].find((button) => (
+    button.textContent?.includes(zhReaderStudio.goalPreviewAction)
+  ));
+  assert.ok(previewBtn);
+  await act(async () => { previewBtn.click(); });
+  await flushUi(act);
+
+  assert.equal(previewCalls.length, 1);
+  assert.equal(previewCalls[0].body.nextEndingDirection, "");
+  assert.deepEqual(previewCalls[0].body.nextForbiddenDirections, []);
+  assert.equal(previewCalls[0].body.nextCoreConflict, undefined);
+  assert.equal(previewCalls[0].body.nextStyleTone, undefined);
+  assert.ok(document.body.textContent?.includes("检测到 1 项变更"));
+  assert.ok(document.body.textContent?.includes("结局方向"));
+
+  await act(async () => root.unmount());
+  qc.clear();
+});

@@ -1442,6 +1442,78 @@ test("Batch1 regression: second-draft undo and derived recompute clear persisted
   }
 });
 
+test("Batch1 regression: refreshing chapter 6 mind snapshot leaves chapter 5 stale marker", async () => {
+  const novelId = "b1-mind-clear-written-chapter-only";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "角色认知按写入章收口书" } });
+  const c5Content = "第5章正文。";
+  const c6Content = "第6章正文。";
+  const c5 = await prisma.chapter.create({
+    data: { id: `${novelId}-c5`, novelId, order: 5, title: "第5章", content: c5Content },
+  });
+  const c6 = await prisma.chapter.create({
+    data: { id: `${novelId}-c6`, novelId, order: 6, title: "第6章", content: c6Content },
+  });
+  const heroine = await prisma.character.create({
+    data: { id: `${novelId}-heroine`, novelId, name: "周晚", role: "配角" },
+  });
+  await prisma.characterMindSnapshot.create({
+    data: {
+      novelId,
+      characterId: heroine.id,
+      sourceChapterId: c5.id,
+      sourceType: "artifact_delta",
+      currentInterpretation: "第5章时的判断",
+      evidenceJson: JSON.stringify(["第5章正文"]),
+      isCurrent: true,
+    },
+  });
+
+  try {
+    await analyzeThreeLayerChapterImpact({
+      novelId,
+      sourceChapterId: c5.id,
+      sourceChapterOrder: 5,
+      previousContent: c5Content,
+      nextContent: "第5章改写后的正文。",
+      changeKind: "edit",
+      persistInvalidation: true,
+    });
+    const afterInvalidate = await readScopedStoryState({
+      novelId, asOfChapter: 6, boundary: "after", perspective: "reader",
+    });
+    assert.ok(afterInvalidate.staleProjections.some((item) => (
+      item.persisted && item.kind === "character_mind_snapshot" && item.chapterOrder === 5
+    )));
+
+    await characterMindService.applyChapterMindDeltas({
+      novelId,
+      chapterId: c6.id,
+      expectedChapterContent: c6Content,
+      deltas: [{
+        characterName: "周晚",
+        currentInterpretation: "第6章时的新判断",
+        evidence: ["第6章正文"],
+        confidence: 0.8,
+        beliefs: [],
+        misbeliefs: [],
+      }],
+    });
+
+    const afterChapter6 = await readScopedStoryState({
+      novelId, asOfChapter: 6, boundary: "after", perspective: "reader",
+    });
+    assert.ok(
+      afterChapter6.staleProjections.some((item) => (
+        item.persisted && item.kind === "character_mind_snapshot" && item.chapterOrder === 5
+      )),
+      "writing a chapter 6 mind snapshot must not mark chapter 5 character_mind_snapshot as recomputed",
+    );
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});
+
 test("Batch1 regression: goal-change preview counts all affected chapters and marks truncation", async () => {
   const novelId = "b1-goal-preview-truncation";
   await cleanupNovel(novelId);

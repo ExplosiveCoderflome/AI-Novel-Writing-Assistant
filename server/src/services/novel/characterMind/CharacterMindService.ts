@@ -237,14 +237,6 @@ export class CharacterMindService {
     if (items.length === 0) {
       return [];
     }
-    const previousSourceChapterIds = (await prisma.characterMindSnapshot.findMany({
-      where: {
-        novelId: inputNovelId,
-        characterId: { in: items.map((item) => item.characterId) },
-        isCurrent: true,
-      },
-      select: { sourceChapterId: true },
-    })).map((row) => row.sourceChapterId).filter((id): id is string => Boolean(id));
     const rows = await prisma.$transaction(async (tx) => {
       await options.assertWriteOwnership?.(tx);
       const created = [];
@@ -316,10 +308,11 @@ export class CharacterMindService {
       }
       return created;
     });
-    const recomputedChapterIds = Array.from(new Set([
-      ...previousSourceChapterIds,
-      ...items.map((item) => item.sourceChapterId).filter((id): id is string => Boolean(id)),
-    ]));
+    const recomputedChapterIds = Array.from(new Set(
+      rows
+        .map((row) => row.sourceChapterId)
+        .filter((id): id is string => Boolean(id)),
+    ));
     if (recomputedChapterIds.length > 0) {
       await clearDerivedArtifactInvalidation({
         novelId: inputNovelId,
