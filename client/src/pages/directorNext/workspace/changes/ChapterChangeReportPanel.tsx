@@ -397,6 +397,68 @@ export function ChapterChangeReportPanel({
                         </ul>
                       </div>
                     ) : null}
+                    {(nextBasis.actualDelivery.invocationAttempts?.length ?? 0) > 0 ? (
+                      <div className="space-y-1.5 border-t border-border/30 pt-2">
+                        <p className="font-medium text-foreground">
+                          {uiI18n.t("dialogueAndChanges.invocationAttemptsHeading", { ns: "directorNext" })}
+                        </p>
+                        <ul className="space-y-1 text-[11px] text-muted-foreground">
+                          {nextBasis.actualDelivery.invocationAttempts.map((attempt) => (
+                            <li key={attempt.invocationId} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <span>
+                                {uiI18n.t("dialogueAndChanges.invocationAttemptLabel", {
+                                  ns: "directorNext",
+                                  attempt: attempt.attemptNumber,
+                                  stage: attempt.stage ?? "—",
+                                })}
+                              </span>
+                              {attempt.status === "failed" ? (
+                                <span className="text-destructive">
+                                  {uiI18n.t("dialogueAndChanges.invocationAttemptFailed", { ns: "directorNext" })}
+                                </span>
+                              ) : null}
+                              {attempt.fallbackUsed ? (
+                                <span>
+                                  {uiI18n.t("dialogueAndChanges.invocationAttemptFallback", { ns: "directorNext" })}
+                                </span>
+                              ) : null}
+                              {attempt.model ? <span className="tabular-nums">{attempt.model}</span> : null}
+                              {attempt.sourceRoute ? (
+                                <a
+                                  href={attempt.sourceRoute}
+                                  className="text-primary underline-offset-2 hover:underline"
+                                >
+                                  {uiI18n.t("dialogueAndChanges.invocationAttemptOpenSource", { ns: "directorNext" })}
+                                </a>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                        {(nextBasis.actualDelivery.attemptDiffs?.length ?? 0) > 0 ? (
+                          <div className="space-y-1 pt-1">
+                            <p className="font-medium text-foreground">
+                              {uiI18n.t("dialogueAndChanges.invocationAttemptDiffHeading", { ns: "directorNext" })}
+                            </p>
+                            <ul className="space-y-1 text-[11px] text-muted-foreground">
+                              {nextBasis.actualDelivery.attemptDiffs.map((diff) => (
+                                <li key={`${diff.leftInvocationId}:${diff.rightInvocationId}`}>
+                                  {uiI18n.t("dialogueAndChanges.invocationAttemptDiffStage", {
+                                    ns: "directorNext",
+                                    change: diff.stageChange,
+                                  })}
+                                  {diff.modelChanged
+                                    ? ` · ${uiI18n.t("dialogueAndChanges.invocationAttemptDiffModelChanged", { ns: "directorNext" })}`
+                                    : ""}
+                                  {diff.contextFingerprintChanged
+                                    ? ` · ${uiI18n.t("dialogueAndChanges.invocationAttemptDiffContextChanged", { ns: "directorNext" })}`
+                                    : ""}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </>
                 )}
               </div>

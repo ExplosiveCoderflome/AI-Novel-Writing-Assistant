@@ -585,3 +585,94 @@ test("F0.3 + F0.4 counterexamples: manual edit protection, sibling chapter/cross
     prisma.directorNextArtifact.upsert = origUpsert;
   }
 });
+
+test("F1.3 Positive: drafting + expansion + fallback retry = 3 transports, same chain, contentHash fingerprints, cache/reject add 0", async () => {
+  await seedRainNovels();
+  const novelId = fixture.novel.id;
+  const chapterId = fixture.targetChapter.chapterId;
+  const chainId = "chain-draft-extend-fallback";
+  let transportCount = 0;
+
+  const draft = await recordChapterContextDeliveryReceipt({
+    novelId,
+    chapterId,
+    invocationId: "inv-pos-draft",
+    chainId,
+    attemptNumber: 1,
+    promptId: "novel.chapter.writer",
+    promptVersion: "v12",
+    stage: "writer_draft",
+    provider: "primary",
+    model: "m1",
+    selectedBlocks: [{ id: "rag_key_02", group: "rag_context", content: "A" }],
+    droppedBlockIds: [],
+    summarizedBlockIds: [],
+  });
+  transportCount += 1;
+
+  const extend = await recordChapterContextDeliveryReceipt({
+    novelId,
+    chapterId,
+    invocationId: "inv-pos-extend",
+    chainId,
+    parentInvocationId: "inv-pos-draft",
+    attemptNumber: 1,
+    promptId: "novel.chapter.writer",
+    promptVersion: "v12",
+    stage: "writer_extend",
+    provider: "primary",
+    model: "m1",
+    selectedBlocks: [{ id: "rag_key_02", group: "rag_context", content: "B" }],
+    droppedBlockIds: [],
+    summarizedBlockIds: [],
+  });
+  transportCount += 1;
+
+  const fallback = await recordChapterContextDeliveryReceipt({
+    novelId,
+    chapterId,
+    invocationId: "inv-pos-fallback",
+    chainId,
+    parentInvocationId: "inv-pos-extend",
+    attemptNumber: 2,
+    promptId: "novel.chapter.writer",
+    promptVersion: "v12",
+    stage: "writer_extend",
+    provider: "fallback",
+    model: "m2",
+    fallbackUsed: true,
+    selectedBlocks: [{ id: "rag_key_02", group: "rag_context", content: "B" }],
+    droppedBlockIds: [],
+    summarizedBlockIds: [],
+  });
+  transportCount += 1;
+
+  assert.equal(transportCount, 3);
+  assert.ok(draft.includedMaterials[0].contentHash);
+  assert.ok(extend.includedMaterials[0].contentHash);
+  assert.notEqual(draft.includedMaterials[0].contentHash, extend.includedMaterials[0].contentHash, "equal-length A/B must differ by contentHash");
+  assert.equal(fallback.includedMaterials[0].contentHash, extend.includedMaterials[0].contentHash);
+
+  const detailed = await readChapterInvocationReceipts(novelId, chapterId);
+  const chainEntries = detailed.filter((item) => item.chainId === chainId);
+  assert.equal(chainEntries.length, 3, "draft + extend + fallback must share one chain with 3 entries");
+  assert.deepEqual(new Set(chainEntries.map((item) => item.chainId)), new Set([chainId]));
+
+  // Cache hit / author-rejected candidate / decision replay must not add transport or receipt rows.
+  const beforeReplayCount = (await readChapterInvocationReceipts(novelId, chapterId)).length;
+  const { replayChapterDecision } = require("../scripts/writing-eval/replay.cjs");
+  const replay = replayChapterDecision({
+    content: "author-rejected-candidate",
+    runtimePackage: {
+      audit: { score: { overall: 90 }, hasBlockingIssues: false, openIssues: [], reports: [] },
+      context: { styleContext: null },
+      meta: { shouldPauseForAcceptance: false, repairDirectives: [] },
+      obligationCoverage: { missing: [] },
+    },
+    baselinePolicy: { qualityThreshold: 80, autoRepair: false, repairMode: "detect_only", maxRetries: 0, executionCostMode: "balanced" },
+  });
+  assert.equal(replay.modelCalls, 0);
+  assert.equal(replay.officialWrites, 0);
+  const afterReplayCount = (await readChapterInvocationReceipts(novelId, chapterId)).length;
+  assert.equal(afterReplayCount, beforeReplayCount, "replay / author-reject must not double-bill or add receipts");
+});

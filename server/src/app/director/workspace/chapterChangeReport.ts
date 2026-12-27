@@ -13,7 +13,10 @@ import {
   type ManualChapterSyncPayload,
 } from "../../../services/novel/chapterEditor/synchronization/contracts";
 import { buildChapterArtifactContentHash } from "../../../services/novel/runtime/artifactSync/contracts";
-import { readChapterContextDeliveryReceipt } from "../../../services/novel/runtime/chapterContextDeliveryReceipt";
+import {
+  readChapterContextDeliveryReceipt,
+  readChapterInvocationReceipts,
+} from "../../../services/novel/runtime/chapterContextDeliveryReceipt";
 import { readPendingPostRestoreFollowUp } from "../../../services/novel/snapshot/snapshotPostRestoreFollowUp";
 import { parseJsonRecord } from "./chapterChangeReport/contracts";
 import { buildChapterChangeReport } from "./chapterChangeReport/reportBuilder";
@@ -254,7 +257,7 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
   const timelineJobKey = parseJsonRecord(timelineMarker?.metadataJson)?.jobKey;
 
   const canLookupSideEffectJob = typeof prisma.novelSideEffectJob?.findUnique === "function";
-  const [manualSyncLookup, timelineSyncLookup, nextChapterDeliveryReceipt] = await Promise.all([
+  const [manualSyncLookup, timelineSyncLookup, nextChapterDeliveryReceipt, nextChapterInvocationReceipts] = await Promise.all([
     manualPayload?.revision && canLookupSideEffectJob
       ? prisma.novelSideEffectJob.findUnique({
         where: { idempotencyKey: manualSyncJobKey(chapterId, manualPayload.revision, manualPayload.resumedReviewId) },
@@ -282,6 +285,9 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
     nextChapterRow?.content?.trim()
       ? readChapterContextDeliveryReceipt(novelId, nextChapterRow.id)
       : Promise.resolve(null),
+    nextChapterRow?.content?.trim()
+      ? readChapterInvocationReceipts(novelId, nextChapterRow.id)
+      : Promise.resolve([]),
   ]);
   const manualSyncJob = manualSyncLookup.job;
   const timelineSyncJob = timelineSyncLookup.job;
@@ -331,6 +337,7 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
       }
       : null,
     nextChapterDeliveryReceipt,
+    nextChapterInvocationReceipts,
     snapshot: snapshotRow
       ? {
           summary: snapshotRow.summary,

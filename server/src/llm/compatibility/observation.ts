@@ -4,10 +4,23 @@ import type { LlmInvocationPayloadData } from "@ai-novel/shared/types/llmUsage";
 import { invocationPayloadStore } from "../../platform/llm/usage";
 import { prisma } from "../../db/prisma";
 
-interface AttemptChain { id: string; next: number; parentId: string | null }
+interface AttemptChain {
+  id: string;
+  next: number;
+  parentId: string | null;
+  lastIdentity?: TransportInvocationIdentity;
+}
+export interface TransportInvocationIdentity {
+  invocationId: string;
+  chainId: string;
+  parentInvocationId: string | null;
+  attemptNumber: number;
+}
 interface ParseScope { attempt?: { id: string; secrets: readonly string[]; hasPayload: boolean }; recorded?: boolean }
 const chains = new AsyncLocalStorage<AttemptChain>();
 const parses = new AsyncLocalStorage<ParseScope>();
+/** Fallback ALS for writers/streaming paths that are not inside runWithInvocationChain. */
+const latestTransportIdentity = new AsyncLocalStorage<{ current: TransportInvocationIdentity | null }>();
 
 export function runWithInvocationChain<T>(run: () => Promise<T>): Promise<T> {
   return chains.getStore() ? run() : chains.run({ id: randomUUID(), next: 0, parentId: null }, run);
@@ -15,8 +28,37 @@ export function runWithInvocationChain<T>(run: () => Promise<T>): Promise<T> {
 export function nextInvocationAttempt(id: string) {
   const chain = chains.getStore();
   const identity = { chainId: chain?.id ?? id, attemptNumber: chain ? ++chain.next : 1, parentInvocationId: chain?.parentId ?? null };
-  if (chain) chain.parentId = id;
+  const transportIdentity: TransportInvocationIdentity = {
+    invocationId: id,
+    chainId: identity.chainId,
+    parentInvocationId: identity.parentInvocationId,
+    attemptNumber: identity.attemptNumber,
+  };
+  if (chain) {
+    chain.parentId = id;
+    chain.lastIdentity = transportIdentity;
+  }
+  const slot = latestTransportIdentity.getStore();
+  if (slot) {
+    slot.current = transportIdentity;
+  } else {
+    // Propagate into the current async resource so receipt writers in the same turn can peek it.
+    latestTransportIdentity.enterWith({ current: transportIdentity });
+  }
   return identity;
+}
+
+/** Capture the latest transport invocation identity for receipt correlation. */
+export function runWithTransportInvocationCapture<T>(run: () => T): T {
+  const existing = latestTransportIdentity.getStore();
+  if (existing) return run();
+  return latestTransportIdentity.run({ current: null }, run);
+}
+
+export function peekLastTransportInvocationIdentity(): TransportInvocationIdentity | null {
+  const slot = latestTransportIdentity.getStore();
+  if (slot?.current) return slot.current;
+  return chains.getStore()?.lastIdentity ?? null;
 }
 export function captureInvocationParse(id: string, secrets: readonly string[]): (hasPayload: boolean) => void {
   const scope = parses.getStore();

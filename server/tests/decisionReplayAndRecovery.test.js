@@ -7,11 +7,17 @@ const {
   ChapterContentVersionConflictError,
   hashChapterContent,
 } = require("../dist/services/novel/runtime/lifecycle/ChapterLifecycleService.js");
+const { createHash } = require("node:crypto");
 const {
   reconstructContextReplay,
   replayChapterDecision,
   guardAndPreviewLiveRerun,
+  executeAuthorizedLiveRerun,
 } = require("../scripts/writing-eval/replay.cjs");
+
+function hashText(text) {
+  return createHash("sha256").update(String(text ?? "")).digest("hex").slice(0, 24);
+}
 
 function buildRuntimePackageFixture({
   overall = 72,
@@ -50,18 +56,19 @@ function buildRuntimePackageFixture({
 }
 
 test("F1.5 Level 1 Replay: context reconstruction diffs identical/changed/stale/missing with 0 model calls and no raw-text fabrication", () => {
+  const identicalContent = "1234567890";
   const result = reconstructContextReplay({
     recordedReceipt: {
       includedMaterials: [
-        { id: "writing_platform", group: "writing_platform", chars: 10 },
-        { id: "rag_key_02", group: "rag_context", chars: 12 },
-        { id: "chapter_mission", group: "chapter_mission", chars: 8 },
-        { id: "old_letter_excerpt", group: "rag_context", chars: 20 },
+        { id: "writing_platform", group: "writing_platform", chars: 10, contentHash: hashText(identicalContent) },
+        { id: "rag_key_02", group: "rag_context", chars: 12, contentHash: hashText("123456789012") },
+        { id: "chapter_mission", group: "chapter_mission", chars: 8, contentHash: hashText("12345678") },
+        { id: "old_letter_excerpt", group: "rag_context", chars: 20, contentHash: hashText("old-letter") },
       ],
       omittedMaterials: [],
     },
     currentBlocks: [
-      { id: "writing_platform", group: "writing_platform", priority: 105, required: true, content: "1234567890", estimatedTokens: 5 },
+      { id: "writing_platform", group: "writing_platform", priority: 105, required: true, content: identicalContent, estimatedTokens: 5 },
       { id: "rag_key_02", group: "rag_context", priority: 80, required: false, content: "1234567890123456", estimatedTokens: 8 },
       { id: "chapter_mission", group: "chapter_mission", priority: 100, required: true, content: "12345678", estimatedTokens: 4 },
       { id: "new_block", group: "local_state", priority: 70, required: false, content: "extra", estimatedTokens: 2 },
@@ -80,6 +87,60 @@ test("F1.5 Level 1 Replay: context reconstruction diffs identical/changed/stale/
   assert.equal(result.summary.added, 1);
   const missing = result.blocks.find((b) => b.id === "old_letter_excerpt");
   assert.ok(missing.note.includes("无法还原丢失原文"));
+});
+
+test("F1.5 Level 1 Negative: equal-length A→B is changed when fingerprinted, unknown without contentHash, never identical", () => {
+  const fingerprinted = reconstructContextReplay({
+    recordedReceipt: {
+      includedMaterials: [{ id: "block", group: "rag_context", chars: 1, contentHash: hashText("A") }],
+      omittedMaterials: [],
+    },
+    currentBlocks: [
+      { id: "block", group: "rag_context", priority: 80, required: false, content: "B", estimatedTokens: 1 },
+    ],
+  });
+  assert.equal(fingerprinted.summary.changed, 1);
+  assert.equal(fingerprinted.summary.identical, 0);
+  assert.equal(fingerprinted.blocks[0].status, "changed");
+  assert.ok(fingerprinted.blocks[0].note.includes("等长"));
+
+  const legacy = reconstructContextReplay({
+    recordedReceipt: {
+      includedMaterials: [{ id: "block", group: "rag_context", chars: 1 }],
+      omittedMaterials: [],
+    },
+    currentBlocks: [
+      { id: "block", group: "rag_context", priority: 80, required: false, content: "B", estimatedTokens: 1 },
+    ],
+  });
+  assert.equal(legacy.summary.unknown, 1);
+  assert.equal(legacy.summary.identical, 0);
+  assert.equal(legacy.blocks[0].status, "unknown");
+  assert.ok(legacy.blocks[0].note.includes("缺少内容指纹"));
+});
+
+test("F1.5 Level 3 live rerun: authorized offline step runner stops at budget limit", async () => {
+  let calls = 0;
+  const result = await executeAuthorizedLiveRerun({
+    sampleOrigin: "authorized",
+    hasCompletePayload: true,
+    explicitAuthorization: true,
+    maxCostUsd: 0.05,
+    plannedRequests: 5,
+    estimatedCostPerRequestUsd: 0.02,
+    targetModel: "offline-stub",
+    runStep: async ({ attemptNumber }) => {
+      calls += 1;
+      return { attemptNumber, output: `step-${attemptNumber}` };
+    },
+  });
+  assert.equal(result.allowed, true);
+  assert.equal(result.executedRequests, 2);
+  assert.equal(result.stoppedAtLimit, true);
+  assert.equal(result.modelCalls, 2);
+  assert.equal(result.officialWrites, 0);
+  assert.equal(calls, 2);
+  assert.equal(result.writesOfficialManuscript, false);
 });
 
 test("F1.5 Level 2 Replay: official pure decision engine reproduces decisions and explains policy diffs with 0 model calls and 0 DB writes", () => {
@@ -166,11 +227,19 @@ test("F1.5 Interruption & Boundary Recovery: ch.6->7 & ch.79->80 preserve commit
   await prisma.auditReport.deleteMany({ where: { novelId } });
   await prisma.openConflict.deleteMany({ where: { novelId } });
   await prisma.payoffLedgerItem.deleteMany({ where: { novelId } });
+  await prisma.novelWorkflowTask.deleteMany({ where: { novelId } });
+  await prisma.directorNextArtifact.deleteMany({ where: { novelId } }).catch(() => undefined);
   await prisma.chapter.deleteMany({ where: { novelId } });
   await prisma.novel.deleteMany({ where: { id: novelId } });
 
   await prisma.novel.create({
-    data: { id: novelId, title: "中断恢复验证样本", writingLanguage: "zh-CN", directorEpoch: 2 },
+    data: {
+      id: novelId,
+      title: "中断恢复验证样本",
+      writingLanguage: "zh-CN",
+      directorVersion: "v1",
+      directorEpoch: 0,
+    },
   });
   const chapters = [
     { id: `${novelId}-c6`, order: 6, title: "第6章 已提交" },
@@ -302,4 +371,81 @@ test("F1.5 Interruption & Boundary Recovery: ch.6->7 & ch.79->80 preserve commit
 
   const afterFocused = await snapshotLedgerState();
   assert.equal(afterFocused, beforeFocused, "focused inspection / replay must not pollute official AuditReport, OpenConflict, or PayoffLedgerItem");
+
+  // Actual focused-review write path must also keep official ledgers unchanged.
+  const { auditService } = require("../dist/services/audit/AuditService.js");
+  const runner = require("../dist/prompting/core/promptRunner.js");
+  const originalRunStructured = runner.runStructuredPrompt;
+  runner.runStructuredPrompt = async () => ({
+    output: {
+      score: { coherence: 80, repetition: 80, pacing: 80, voice: 80, engagement: 80, overall: 80 },
+      issues: [],
+      auditReports: [{
+        auditType: "continuity",
+        overallScore: 80,
+        summary: "focused ephemeral",
+        issues: [{ severity: "low", code: "focused_only", description: "临时专项问题", evidence: "x", fixSuggestion: "y" }],
+      }],
+    },
+    meta: { latencyMs: 1, invocation: { promptId: "audit", promptVersion: "v1", taskType: "review", contextBlockIds: [], droppedContextBlockIds: [], summarizedContextBlockIds: [], customAddendumBlockIds: [], estimatedInputTokens: 1, repairUsed: false, repairAttempts: 0, semanticRetryUsed: false, semanticRetryAttempts: 0 } },
+    context: { blocks: [], selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [], estimatedInputTokens: 1 },
+  });
+  try {
+    await auditService.auditChapter(novelId, `${novelId}-c6`, "continuity", {
+      focusRequest: "核对钥匙下落",
+      content: c6ManualR2,
+    });
+  } finally {
+    runner.runStructuredPrompt = originalRunStructured;
+  }
+  const afterFocusedWrite = await snapshotLedgerState();
+  assert.equal(afterFocusedWrite, beforeFocused, "focused-review write path must not pollute AuditReport, OpenConflict, or PayoffLedgerItem");
+
+  // Persist-before-progress: Ch.7 draft saved to DB, progress still points at unfinished orders.
+  const c7Draft = "第7章流中断前已落库的草稿，尚未刷新进度。";
+  await lifecycle.saveWorkingContent({
+    novelId,
+    chapterId: `${novelId}-c7`,
+    content: c7Draft,
+    generationState: "drafted",
+  });
+  const progressAfterPersist = await prisma.chapter.findMany({
+    where: { novelId, generationState: { not: "approved" } },
+    orderBy: { order: "asc" },
+    select: { order: true, content: true, generationState: true },
+  });
+  assert.deepEqual(progressAfterPersist.map((c) => c.order), [7, 80]);
+  assert.equal(progressAfterPersist[0].content, c7Draft);
+  assert.equal(progressAfterPersist[0].generationState, "drafted");
+
+  // Checkpoint recovery across restart: waiting_recovery task remains discoverable without URL directorTaskId.
+  const taskId = `${novelId}-director-task`;
+  await prisma.novelWorkflowTask.create({
+    data: {
+      id: taskId,
+      novelId,
+      title: "中断恢复导演任务",
+      lane: "auto_director",
+      status: "failed",
+      directorEpoch: 0,
+      directorVersion: "v1",
+      pendingManualRecovery: true,
+      checkpointSummary: "第7章流中断，已保存草稿与检查点",
+      currentItemLabel: "第7章",
+      lastError: "stream_interrupted_after_persist",
+    },
+  });
+  const { resolveCurrentDirectorTask } = require("../dist/services/novel/director/state/index.js");
+  const latest = await resolveCurrentDirectorTask(novelId);
+  assert.ok(latest, "book-level recovery must resolve the latest director task without URL directorTaskId");
+  assert.equal(latest.id, taskId);
+  assert.equal(latest.pendingManualRecovery, true);
+  assert.equal(latest.checkpointSummary, "第7章流中断，已保存草稿与检查点");
+  // Explicitly ensure we never substitute a workspace/manual task id.
+  assert.notEqual(latest.id, "workspace-manual-task");
+
+  const { DirectorBookAutomationProjectionService } = require("../dist/services/novel/director/projections/DirectorBookAutomationProjectionService.js");
+  const projection = await new DirectorBookAutomationProjectionService().getProjection(novelId);
+  assert.equal(projection.latestTask?.id, taskId, "cockpit projection must surface the recovery task even when URL lacks directorTaskId");
+  assert.equal(projection.requiresUserAction, true);
 });

@@ -511,13 +511,43 @@ export async function runStructuredPrompt<I, O, R = O>(input: {
   promptInput: I;
   contextBlocks?: PromptContextBlock[];
   options?: PromptExecutionOptions;
+  /**
+   * When provided, skip a second prompt render and reuse these frozen messages.
+   * Used by unified acceptance prepare/execute to eliminate prepare/execute drift.
+   */
+  frozenMessages?: BaseMessage[];
 }): Promise<PromptRunResult<O>> {
   if (input.asset.mode !== "structured" || !input.asset.outputSchema) {
     throw new Error(`Prompt asset ${input.asset.id}@${input.asset.version} is not a structured prompt.`);
   }
 
   const outputSchema = input.asset.outputSchema;
-  const prepared = await prepareEffectivePromptExecution(input);
+  const prepared = input.frozenMessages
+    ? (() => {
+      const blocks = input.contextBlocks ?? [];
+      const context = {
+        blocks,
+        selectedBlockIds: blocks.map((block) => block.id),
+        droppedBlockIds: [] as string[],
+        summarizedBlockIds: [] as string[],
+        estimatedInputTokens: blocks.reduce((sum, block) => sum + (block.estimatedTokens || 0), 0),
+        writingLanguage: input.options?.writingLanguage,
+      };
+      return {
+        messages: input.frozenMessages!,
+        context,
+        invocation: buildPromptInvocationMeta(
+          input.asset as PromptAsset<unknown, unknown, unknown>,
+          context,
+          false,
+          0,
+          false,
+          0,
+          input.options,
+        ),
+      };
+    })()
+    : await prepareEffectivePromptExecution(input);
   const { messages } = prepared;
   logPromptEvent({
     event: "started",
@@ -535,8 +565,12 @@ export async function runStructuredPrompt<I, O, R = O>(input: {
       model: input.options?.model,
       temperature: input.options?.temperature,
       reasoningEnabled: input.options?.reasoningEnabled,
+      reasoningEffort: input.options?.reasoningEffort as never,
       maxTokens: input.options?.maxTokens,
       automaticMaxTokens: input.options?.automaticMaxTokens,
+      baseURL: input.options?.baseURL,
+      requestProtocol: input.options?.requestProtocol as never,
+      structuredStrategy: input.options?.structuredStrategy as never,
       diagnosticContext: input.options?.structuredDiagnosticContext,
       transportRetryCount: input.options?.structuredTransportRetryCount,
       timeoutMs: input.options?.timeoutMs,

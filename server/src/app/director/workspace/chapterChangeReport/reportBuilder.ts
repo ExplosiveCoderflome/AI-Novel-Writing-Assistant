@@ -13,7 +13,10 @@ import type {
   ChapterNextActualDelivery,
   ChapterNextBasisItem,
   ChapterNextChapterBasis,
+  ChapterNextInvocationAttempt,
+  ChapterNextInvocationAttemptDiff,
 } from "@ai-novel/shared/types/director/chapterChangeReport";
+import { diffChapterInvocationReceipts } from "../../../../services/novel/runtime/chapterContextDeliveryReceipt";
 import {
   hashProductionContent,
   buildTimelineSyncContentHash,
@@ -514,6 +517,28 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   let actualDelivery: ChapterNextActualDelivery | null = null;
   if (input.nextChapter?.hasProse) {
     const receipt = input.nextChapterDeliveryReceipt ?? null;
+    const invocationReceipts = input.nextChapterInvocationReceipts ?? [];
+    const sourceRoute = `/novels/${encodeURIComponent(input.novelId)}/workspace?chapterId=${encodeURIComponent(input.nextChapter.id)}`;
+    const invocationAttempts: ChapterNextInvocationAttempt[] = invocationReceipts.map((entry) => ({
+      invocationId: entry.invocationId,
+      chainId: entry.chainId,
+      parentInvocationId: entry.parentInvocationId,
+      attemptNumber: entry.attemptNumber,
+      stage: entry.stage,
+      provider: entry.provider,
+      model: entry.model,
+      fallbackUsed: entry.fallbackUsed,
+      status: entry.status,
+      contextFingerprint: entry.contextFingerprint || undefined,
+      triggerReason: entry.triggerReason,
+      recordedAt: entry.recordedAt || undefined,
+      errorSummary: entry.errorSummary,
+      sourceRoute,
+    }));
+    const attemptDiffs: ChapterNextInvocationAttemptDiff[] = [];
+    for (let index = 1; index < invocationReceipts.length; index += 1) {
+      attemptDiffs.push(diffChapterInvocationReceipts(invocationReceipts[index - 1], invocationReceipts[index]));
+    }
     if (receipt) {
       const omitted = [...receipt.omittedMaterials];
       const receiptTime = Date.parse(receipt.recordedAt);
@@ -536,6 +561,8 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
         includedMaterials: receipt.includedMaterials,
         omittedMaterials: omitted,
         note: null,
+        invocationAttempts,
+        attemptDiffs,
       };
     } else {
       actualDelivery = {
@@ -545,6 +572,8 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
         includedMaterials: [],
         omittedMaterials: [],
         note: `第 ${targetChapterOrder} 章正文已保存，暂无模型上下文送入回执（可能为手工编写或旧版本生成）。`,
+        invocationAttempts,
+        attemptDiffs,
       };
     }
   }

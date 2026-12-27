@@ -22,10 +22,14 @@ function createUnifiedAcceptanceFixture() {
   const persistedRows = new Map();
 
   const styleReview = require("../../dist/services/novel/runtime/acceptance/styleReview");
+  state.schemaShape = { status: { _def: { typeName: "ZodString" } } };
   const asset = {
     id: "novel.chapter.acceptance_assessment",
     get version() {
       return state.promptVersion;
+    },
+    get outputSchema() {
+      return { _def: { typeName: "ZodObject", shape: () => state.schemaShape } };
     },
     slots: [{}],
     taskType: "review",
@@ -202,6 +206,31 @@ test("F1.4 unified acceptance preparation: changing prose, model, pruned context
   f.state.promptVersion = "v4";
   await gate.runAcceptanceGate(f.makeInput());
   assert.equal(f.counts.transportSend, 6);
+
+  // 6. outputSchema structural digest change (version unchanged) invalidates cache
+  f.state.schemaShape = { status: { _def: { typeName: "ZodString" } }, extra: { _def: { typeName: "ZodNumber" } } };
+  await gate.runAcceptanceGate(f.makeInput());
+  assert.equal(f.counts.transportSend, 7, "outputSchema digest change must invalidate acceptance cache");
+});
+
+test("F1.4 Negative/Positive: outputSchema or template invalidates; trace-only change hits cache with 0 new transports", async () => {
+  const f = createUnifiedAcceptanceFixture();
+  const gate = f.makeGate();
+
+  await gate.runAcceptanceGate(f.makeInput());
+  assert.equal(f.counts.transportSend, 1);
+
+  f.state.traceId = "trace-only-change";
+  await gate.runAcceptanceGate(f.makeInput());
+  assert.equal(f.counts.transportSend, 1, "trace-only change must hit cache with 0 new transport calls");
+
+  f.state.template = "custom-template-invalidates";
+  await gate.runAcceptanceGate(f.makeInput());
+  assert.equal(f.counts.transportSend, 2, "custom template change must invalidate cache");
+
+  f.state.schemaShape = { verdict: { _def: { typeName: "ZodString" } } };
+  await gate.runAcceptanceGate(f.makeInput());
+  assert.equal(f.counts.transportSend, 3, "outputSchema structural change must invalidate cache");
 });
 
 test("F1.4 unified acceptance preparation: cacheEnabled=false bypasses cache cleanly and unavailable results are never cached", async () => {

@@ -58,6 +58,55 @@ function canonicalize(value: unknown): unknown {
 }
 
 /**
+ * Structural digest of a Zod (or Zod-like) output schema so cache identity
+ * invalidates when the schema shape changes even if promptVersion is unchanged.
+ */
+export function digestOutputSchema(schema: unknown, depth = 0): string {
+  const walk = (node: unknown, level: number): unknown => {
+    if (node == null || level > 10) return null;
+    if (typeof node !== "object") return typeof node;
+    const candidate = node as {
+      _def?: {
+        typeName?: string;
+        type?: unknown;
+        innerType?: unknown;
+        schema?: unknown;
+        values?: unknown;
+        shape?: (() => Record<string, unknown>) | Record<string, unknown>;
+      };
+      shape?: Record<string, unknown>;
+      constructor?: { name?: string };
+    };
+    const typeName = candidate._def?.typeName ?? candidate.constructor?.name ?? "object";
+    const rawShape = typeof candidate.shape === "object" && candidate.shape
+      ? candidate.shape
+      : typeof candidate._def?.shape === "function"
+        ? candidate._def.shape()
+        : candidate._def?.shape;
+    if (rawShape && typeof rawShape === "object") {
+      return {
+        t: "object",
+        k: Object.keys(rawShape).sort().map((key) => [key, walk((rawShape as Record<string, unknown>)[key], level + 1)]),
+      };
+    }
+    if (candidate._def?.type) {
+      return { t: typeName, i: walk(candidate._def.type, level + 1) };
+    }
+    if (candidate._def?.innerType) {
+      return { t: typeName, i: walk(candidate._def.innerType, level + 1) };
+    }
+    if (candidate._def?.schema) {
+      return { t: typeName, i: walk(candidate._def.schema, level + 1) };
+    }
+    if (Array.isArray(candidate._def?.values)) {
+      return { t: typeName, v: [...candidate._def.values].map(String).sort() };
+    }
+    return { t: typeName };
+  };
+  return createHash("sha256").update(JSON.stringify(canonicalize(walk(schema, depth)))).digest("hex").slice(0, 24);
+}
+
+/**
  * Prepares acceptance prompt inputs and resolved context blocks without requiring
  * live provider credentials, allowing direct/uncached execution to delegate model
  * resolution to `runStructuredPrompt`.
@@ -145,9 +194,10 @@ export async function prepareAcceptanceExecution(
     modelKwargs: resolved.modelKwargs,
   };
   const identity = {
-    version: 2,
+    version: 3,
     promptId: asset.id,
     promptVersion: asset.version,
+    outputSchemaDigest: digestOutputSchema(asset.outputSchema),
     styleSignalPolicy: input.contextPackage.styleSignalPolicy,
     adaptationForbiddenSourceProperNouns: input.contextPackage.adaptationForbiddenSourceProperNouns,
     messages: messages.map((message) => ({ role: message.getType(), content: message.content })),

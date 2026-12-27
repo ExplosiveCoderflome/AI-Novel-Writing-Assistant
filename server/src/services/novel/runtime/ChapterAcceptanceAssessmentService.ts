@@ -75,6 +75,33 @@ const ALL_LENGTH_CODE_SET = new Set<string>([
   ...CHAPTER_UNDER_LENGTH_ISSUE_CODES,
   ...CHAPTER_OVER_LENGTH_ISSUE_CODES,
 ]);
+
+let acceptanceSideEffectWarningCount = 0;
+
+function warnAcceptanceSideEffectFailure(
+  operation: string,
+  input: Pick<ChapterAcceptanceAssessmentInput, "novelId" | "chapterId">,
+  error: unknown,
+): void {
+  acceptanceSideEffectWarningCount += 1;
+  const message = error instanceof Error ? error.message : String(error);
+  const sanitized = message
+    .replace(/(Bearer\s+)[A-Za-z0-9._\-+/=]+/gi, "$1[REDACTED]")
+    .replace(/\b(sk-[A-Za-z0-9_\-]{8,})\b/g, "[REDACTED_KEY]")
+    .slice(0, 240);
+  console.warn(
+    `[chapter-runtime] acceptance_side_effect_failed operation=${operation} count=${acceptanceSideEffectWarningCount} novelId=${input.novelId} chapterId=${input.chapterId} error=${JSON.stringify(sanitized)}`,
+  );
+}
+
+export function getAcceptanceSideEffectWarningCount(): number {
+  return acceptanceSideEffectWarningCount;
+}
+
+export function resetAcceptanceSideEffectWarningCountForTests(): void {
+  acceptanceSideEffectWarningCount = 0;
+}
+
 const ISSUE_SEVERITY_RANK: Record<AcceptanceIssue["severity"], number> = {
   critical: 0,
   high: 1,
@@ -762,7 +789,10 @@ export class ChapterAcceptanceAssessmentService {
         chapterOrder: input.chapterOrder,
         sourceSnapshotId: null,
         auditReports,
-      }).catch(() => null);
+      }).catch((error: unknown) => {
+        warnAcceptanceSideEffectFailure("open_conflict_sync", input, error);
+        return null;
+      });
     }
     return {
       assessment: normalized,
@@ -785,12 +815,46 @@ export class ChapterAcceptanceAssessmentService {
       chapterOrder: input.chapterOrder,
       sourceSnapshotId: null,
       auditReports,
-    }).catch(() => null);
+    }).catch((error: unknown) => {
+      warnAcceptanceSideEffectFailure("open_conflict_sync_persist", input, error);
+      return null;
+    });
     return { ...result, auditReports };
   }
 
   private async invokeAssessment(input: ChapterAcceptanceAssessmentInput): Promise<ChapterAcceptanceAssessmentOutput> {
-    const prepared = input.preparedExecution ?? await prepareAcceptancePromptInputs(input);
+    // Unified path: when quality-gate (or callers) pass preparedExecution, reuse frozen
+    // messages + resolvedModel with no second prompt render or route resolution.
+    if (input.preparedExecution) {
+      const prepared = input.preparedExecution;
+      const result = await runStructuredPrompt({
+        asset: chapterAcceptanceAssessmentPrompt,
+        promptInput: prepared.promptInput,
+        contextBlocks: prepared.contextBlocks,
+        frozenMessages: prepared.messages,
+        options: {
+          provider: prepared.resolvedModel.provider ?? input.provider,
+          model: prepared.resolvedModel.model ?? input.model,
+          temperature: prepared.resolvedModel.temperature ?? prepared.temperature,
+          maxTokens: prepared.resolvedModel.maxTokens,
+          automaticMaxTokens: prepared.automaticMaxTokens,
+          reasoningEnabled: prepared.resolvedModel.reasoningEnabled,
+          reasoningEffort: prepared.resolvedModel.reasoningEffort ?? null,
+          baseURL: prepared.resolvedModel.baseURL,
+          requestProtocol: prepared.resolvedModel.requestProtocol ?? null,
+          structuredStrategy: prepared.resolvedModel.structuredStrategy ?? null,
+          novelId: input.novelId,
+          chapterId: input.chapterId,
+          stage: "chapter_acceptance",
+          triggerReason: "chapter_acceptance_assessment",
+        },
+      });
+      return result.output;
+    }
+
+    // Direct assess() callers (tests / legacy) still prepare prompt inputs once and let the
+    // runner resolve the model on the real send path.
+    const prepared = await prepareAcceptancePromptInputs(input);
     const result = await runStructuredPrompt({
       asset: chapterAcceptanceAssessmentPrompt,
       promptInput: prepared.promptInput,

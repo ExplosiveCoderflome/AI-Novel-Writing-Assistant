@@ -102,4 +102,13 @@ export default {
   actualDeliveryIncludedHeading: "Materials included in prompt",
   actualDeliveryOmittedHeading: "Omitted or excluded materials",
   actualDeliverySummarizedTag: "Summarized",
+  invocationAttemptsHeading: "Model call attempts for this chapter",
+  invocationAttemptLabel: "Attempt {{attempt}} · {{stage}}",
+  invocationAttemptFailed: "Failed",
+  invocationAttemptFallback: "Fallback model",
+  invocationAttemptOpenSource: "Open source workspace",
+  invocationAttemptDiffHeading: "Diffs between consecutive attempts",
+  invocationAttemptDiffStage: "Stage change: {{change}}",
+  invocationAttemptDiffModelChanged: "Model changed",
+  invocationAttemptDiffContextChanged: "Context fingerprint changed",
 } as const;
