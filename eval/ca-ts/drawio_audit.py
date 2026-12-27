@@ -11,6 +11,23 @@ from pathlib import Path
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 PNG_IEND = b"\x00\x00\x00\x00IEND\xaeB`\x82"
 DRAWIO_BIN = Path(r"C:\Program Files\draw.io\draw.io.exe")
+NON_VPC_ICON_TOKENS = (
+    "resIcon=mxgraph.aws4.s3;",
+    "mxgraph.aws4.bucket;",
+    "resIcon=mxgraph.aws4.s3_vectors;",
+    "resIcon=mxgraph.aws4.dynamodb;",
+    "resIcon=mxgraph.aws4.key_management_service;",
+    "resIcon=mxgraph.aws4.secrets_manager;",
+    "resIcon=mxgraph.aws4.cloudwatch_2;",
+    "resIcon=mxgraph.aws4.cloudfront;",
+    "resIcon=mxgraph.aws4.waf;",
+    "mxgraph.aws4.users;",
+    "mxgraph.aws4.user;",
+    "mxgraph.aws4.client;",
+    "Entra_Identity.svg",
+    "resIcon=mxgraph.aws4.bedrock;",
+    "resIcon=mxgraph.aws4.bedrock_agentcore;",
+)
 
 
 def parse_geom(cell: ET.Element) -> tuple[float, float, float, float] | None:
@@ -82,6 +99,7 @@ def audit_drawio(path: Path, profile: str = "isbd", export_png_dir: Path | None 
     diagonal_segments = 0
     labeled_edges = 0
     empty_labels = 0
+    vpc_placement_violations = 0
     dangling_edges: list[dict] = []
     overlaps: list[dict] = []
 
@@ -166,6 +184,40 @@ def audit_drawio(path: Path, profile: str = "isbd", export_png_dir: Path | None 
                     if r > 0.15:
                         overlaps.append({"parent": parent, "a": id1, "b": id2, "ratio": round(r, 3)})
 
+        # Check AWS placement law per diagram: non-VPC icons must never sit inside a VPC/subnet container.
+        if profile == "tra":
+            parent_map: dict[str, str] = {}
+            vpc_ids: set[str] = set()
+            for c in cells:
+                cid = c.attrib.get("id", "")
+                p = c.attrib.get("parent", "")
+                st = c.attrib.get("style", "")
+                if cid and p:
+                    parent_map[cid] = p
+                if (
+                    "group_vpc" in st
+                    or "group_private_subnet" in st
+                    or "group_public_subnet" in st
+                    or cid.endswith("--grp_vpc")
+                    or cid.endswith("--vpc")
+                    or "--sn-" in cid
+                ):
+                    vpc_ids.add(cid)
+            for c in cells:
+                if c.attrib.get("vertex") != "1":
+                    continue
+                st = c.attrib.get("style", "")
+                if not any(tok in st for tok in NON_VPC_ICON_TOKENS):
+                    continue
+                cur = parent_map.get(c.attrib.get("id", ""))
+                seen_anc: set[str] = set()
+                while cur and cur not in seen_anc:
+                    seen_anc.add(cur)
+                    if cur in vpc_ids:
+                        vpc_placement_violations += 1
+                        break
+                    cur = parent_map.get(cur)
+
     labeled_ratio = round(labeled_edges / edges, 3) if edges > 0 else 0.0
     png_exported = 0
     png_errors: list[str] = []
@@ -201,6 +253,8 @@ def audit_drawio(path: Path, profile: str = "isbd", export_png_dir: Path | None 
             score += max(0.0, 10.0 - len(overlaps) * 3.0)
         if diagonal_segments == 0:
             score += 5.0
+        if vpc_placement_violations > 0:
+            score = max(0.0, score - vpc_placement_violations * 15.0)
     else:
         score = 0.0
         if swimlanes >= 2:
@@ -243,6 +297,7 @@ def audit_drawio(path: Path, profile: str = "isbd", export_png_dir: Path | None 
         "dangling_details": dangling_edges[:10],
         "overlap_count": len(overlaps),
         "overlap_details": overlaps[:10],
+        "vpc_placement_violations": vpc_placement_violations,
         "empty_label_count": empty_labels,
         "png_exported_count": png_exported,
         "png_export_errors": png_errors,

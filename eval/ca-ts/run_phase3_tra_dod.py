@@ -90,6 +90,7 @@ def main() -> int:
             and vb_drawio["aws_icon_count"] >= 10
             and vb_drawio["nofill_aws_group_count"] >= 3
             and vb_drawio["dangling_edges"] == 0
+            and vb_drawio.get("vpc_placement_violations", 0) == 0
             and vb_drawio["composite_drawio_score"] >= 95.0
             and vb_summary.get("pngExported") == vb_drawio["diagram_count"]
         )
@@ -104,6 +105,7 @@ def main() -> int:
         "tra_drawio_score_ge_95": drawio_audit["composite_drawio_score"] >= 95.0,
         "tra_all_pages_exported_png": syn_summary.get("pngExported") == drawio_audit["diagram_count"],
         "tra_zero_drawio_warnings": syn_summary.get("drawioWarnings") == 0,
+        "tra_zero_vpc_placement_violations": drawio_audit.get("vpc_placement_violations", 0) == 0,
         "tra_xlsx_3_cost_sheets": set(xlsx_audit["sheet_names"]) == {"Summary", "Line items", "Assumptions"},
         "tra_xlsx_excel_com_verified": xlsx_audit["excel_com_verified"] is True,
         "tra_xlsx_zero_formula_errors": xlsx_audit["formula_error_count"] == 0,
@@ -129,6 +131,7 @@ def main() -> int:
         "gates": gates,
         "drawio_score": drawio_audit["composite_drawio_score"],
         "drawio_warnings": syn_summary.get("drawioWarnings"),
+        "vpc_placement_violations": drawio_audit.get("vpc_placement_violations", 0),
         "png_exported": syn_summary.get("pngExported"),
         "labeled_edge_ratio": drawio_audit.get("labeled_edge_ratio"),
         "aws_icons": drawio_audit["aws_icon_count"],

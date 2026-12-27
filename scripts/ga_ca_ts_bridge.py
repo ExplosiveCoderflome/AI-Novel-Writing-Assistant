@@ -256,6 +256,7 @@ def sanitize_artifacts_feedback(job_id: str, d_audit: dict, x_audit: dict, deck_
             "diagonal_segments": int(d_audit.get("diagonal_segments", 0)),
             "dangling_edges": int(d_audit.get("dangling_edges", 0)),
             "overlap_count": int(d_audit.get("overlap_count", 0)),
+            "vpc_placement_violations": int(d_audit.get("vpc_placement_violations", 0)),
             "composite_drawio_score": float(d_audit.get("composite_drawio_score", 0.0)),
         },
         "xlsx": {
@@ -284,7 +285,7 @@ def sanitize_artifacts_feedback(job_id: str, d_audit: dict, x_audit: dict, deck_
             f"Draw.io {fb['drawio']['composite_drawio_score']:.1f} "
             f"(P={fb['drawio']['diagram_count']} AWS={fb['drawio']['aws_icon_count']} "
             f"G={fb['drawio']['nofill_aws_group_count']} B={fb['drawio']['step_badge_count']} "
-            f"Dang={fb['drawio']['dangling_edges']}) | "
+            f"VpcV={fb['drawio']['vpc_placement_violations']} Dang={fb['drawio']['dangling_edges']}) | "
             f"XLSX {fb['xlsx']['composite_xlsx_score']:.1f} "
             f"(Sh={fb['xlsx']['sheet_count']} F={fb['xlsx']['excel_formula_count']} Err={fb['xlsx']['formula_error_count']}) | "
             f"Deck {fb['deck']['slide_count']}sl ({fb['deck']['embedded_media_count']} PNG)"
