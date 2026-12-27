@@ -4,6 +4,7 @@ import { ZodError } from "zod";
 import {randomUUID} from "node:crypto";
 import { validationUiMessage } from "./errors/validationUiMessage";
 import { explainModelError } from "@ai-novel/shared/errors";
+import { serverDiagnosticsRuntime } from "../platform/diagnostics";
 import { findConnectionCause } from "./errors/connectionDetails";
 
 export class AppError extends Error {
@@ -136,6 +137,11 @@ export function errorHandler(
     setRequestErrorMessage(res, error.message, detail);
     if (error.statusCode >= 500) {
       logServerError(req, error);
+      serverDiagnosticsRuntime.captureServerException(error, {
+        route: req.path,
+        method: req.method,
+        statusCode: error.statusCode,
+      });
     }
     res.status(error.statusCode).json({
       success: false,
@@ -173,6 +179,11 @@ export function errorHandler(
     logServerError(req, error);
     const status = modelError.code === "model_request_timeout" ? 504
       : modelError.httpStatus === 402 || modelError.httpStatus === 429 ? modelError.httpStatus : 502;
+    serverDiagnosticsRuntime.captureServerException(error, {
+      route: req.path,
+      method: req.method,
+      statusCode: status,
+    });
     res.status(status).json({
       success: false,
       error: publicMessage,
@@ -185,6 +196,11 @@ export function errorHandler(
 
   setRequestErrorMessage(res, message);
   logServerError(req, error);
+  serverDiagnosticsRuntime.captureServerException(error, {
+    route: req.path,
+    method: req.method,
+    statusCode: 500,
+  });
   res.status(500).json({
     success: false,
     error: message,

@@ -1,4 +1,5 @@
 import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
+import type { DiagnosticsStatusSnapshot } from "@ai-novel/shared/diagnostics";
 import type {
   DirectorAutoApprovalPreferenceSettings,
 } from "@ai-novel/shared/types/autoDirectorApproval";
@@ -27,6 +28,21 @@ export async function getModelProxySettings() {
 
 export async function saveModelProxySettings(proxyUrl: string) {
   return (await apiClient.put<ApiResponse<{ proxyUrl: string }>>("/settings/model-proxy", { proxyUrl })).data;
+}
+
+export async function getDiagnosticsStatus() {
+  return (await apiClient.get<ApiResponse<DiagnosticsStatusSnapshot>>("/diagnostics/status")).data;
+}
+
+export async function setDesktopTelemetryEnabled(enabled: boolean) {
+  return (await apiClient.put<ApiResponse<DiagnosticsStatusSnapshot>>("/diagnostics/telemetry", { enabled })).data;
+}
+
+export async function exportDiagnosticsReport() {
+  const response = await apiClient.get<string>("/diagnostics/export", {
+    responseType: "text",
+  });
+  return response.data;
 }
 
 export async function getDirectorChapterBudgetSettings() {

@@ -188,6 +188,19 @@ function loadMain(directory, systemLocaleOptions = {}) {
       },
     },
     "./runtime/dataImport":{extractPendingDatabaseImportPath:()=>null,resolveSuggestedLegacyDatabasePath:()=>null,getDesktopDataImportSnapshot:()=>({currentDatabasePath:databasePath,backupDirectory}),importLegacyDatabaseFromPath(){throw Error("Unexpected database import");}},
+    "./runtime/preferences/lanAccess": {
+      readDesktopLanAccessPreference: () => ({ enabled: false }),
+      writeDesktopLanAccessPreference: (value) => value,
+    },
+    "./runtime/diagnostics": {
+      createDesktopDiagnosticsController: () => ({
+        initialize: () => ({ enabled: false, sentryConfigured: false, active: false, release: "anwa-desktop@0.9.10", platform: `${process.platform}-${process.arch}` }),
+        getSnapshot: () => ({ enabled: false, sentryConfigured: false, active: false, release: "anwa-desktop@0.9.10", platform: `${process.platform}-${process.arch}` }),
+        setEnabled: async (enabled) => ({ enabled: Boolean(enabled), sentryConfigured: false, active: false, release: "anwa-desktop@0.9.10", platform: `${process.platform}-${process.arch}` }),
+        captureMainError: () => null,
+        shutdown: async () => undefined,
+      }),
+    },
     "./runtime/dataBackup": {
       BackupLimitError,
       extractPendingBackupRestorePath: () => null,

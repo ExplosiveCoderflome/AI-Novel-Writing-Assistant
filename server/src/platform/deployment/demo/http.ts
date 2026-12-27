@@ -72,7 +72,7 @@ export const demoRequestPolicy: RequestHandler = (req, res, next) => {
       res.json({success: true, data: {taskTypes: MODEL_ROUTE_TASK_TYPES, useProviderDefaultOutputLimit: false, routes: readOnly ? [] : MODEL_ROUTE_TASK_TYPES.map(taskType => ({
         taskType, ...demoModel(), temperature: 0.7, maxTokens: null, requestProtocol: "openai_compatible", structuredResponseFormat: "auto"}))}}); return;
     }
-    if (readonlySettings.has(path) || ["/health", "/runtime/capabilities", "/access/session", "/llm-live/stream",
+    if (readonlySettings.has(path) || ["/health", "/diagnostics/status", "/diagnostics/export", "/runtime/capabilities", "/access/session", "/llm-live/stream",
       "/settings/quick-setup/status", "/onboarding/first-novel"].includes(path)) {next(); return;}
   }
   if (creative || taskRecovery || (area === "tasks" && reading)) {next(); return;}

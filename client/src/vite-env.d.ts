@@ -92,6 +92,20 @@ interface Window {
       url: string | null;
       accessToken: string | null;
     }>;
+    getDiagnosticsSnapshot?: () => Promise<{
+      enabled: boolean;
+      sentryConfigured: boolean;
+      active: boolean;
+      release: string;
+      platform: string;
+    }>;
+    setDiagnosticsEnabled?: (enabled: boolean) => Promise<{
+      enabled: boolean;
+      sentryConfigured: boolean;
+      active: boolean;
+      release: string;
+      platform: string;
+    }>;
     subscribeUpdaterStatus?: (
       listener: (snapshot: {
         status: "disabled" | "idle" | "checking" | "update-available" | "downloading" | "downloaded" | "not-available" | "error";

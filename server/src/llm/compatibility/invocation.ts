@@ -9,6 +9,7 @@ import { readResponseFinishReason } from "../../platform/llm/diagnostics/structu
 import {trackDemoModelRequest} from "../../platform/deployment/demo/activity";
 import { isLlmLiveFactoryObservationEnabled } from "../../platform/llm/live/liveConfig";
 import { getActiveLlmLiveContext } from "../../platform/llm/live/liveContext";
+import { serverDiagnosticsRuntime } from "../../platform/diagnostics";
 const LLM_USAGE_PATCHED = Symbol("LLM_USAGE_PATCHED");
 type PatchableChatOpenAI = ChatOpenAI & { [LLM_USAGE_PATCHED]?: boolean };
 // Object identity distinguishes SDK batch children already observed through invoke.
@@ -57,6 +58,20 @@ function beginAttempt(meta: LlmUsageTrackingMeta | undefined, input: unknown, se
                 workflowTaskId: context?.workflowTaskId ?? null, novelId: context?.novelId ?? meta?.promptMeta?.novelId ?? null,
                 chapterId: meta?.promptMeta?.chapterId ?? null, stage: meta?.promptMeta?.stage ?? context?.stage ?? null,
                 promptId: meta?.promptMeta?.promptId ?? null, promptVersion: meta?.promptMeta?.promptVersion ?? null };
+            try {
+                serverDiagnosticsRuntime.recordLlmOutcome({
+                    provider: record.provider,
+                    model: record.model,
+                    durationMs: record.durationMs ?? 0,
+                    status: record.status,
+                    error,
+                    requestProtocol: record.requestProtocol,
+                    operation: record.stage ?? meta?.taskType ?? "llm",
+                    secrets,
+                });
+            } catch {
+                // Diagnostics recording must never disrupt model invocation completion.
+            }
             if (activeLive) {
                 activeLive.session.recordAttempt({
                     invocationId,
@@ -95,28 +110,40 @@ export function attachLLMUsageTracking(llm: ChatOpenAI, meta?: LlmUsageTrackingM
     const invoke = llm.invoke.bind(llm), stream = llm.stream.bind(llm), batch = llm.batch.bind(llm);
     patchable.invoke = (async (...args: Parameters<ChatOpenAI["invoke"]>) => {
         const attempt = beginAttempt(meta, args[0], secrets);
-        try {
-            const result = await invoke(...args);
-            if (result && typeof result === 'object')
-                for (const scope of batchObservations.getStore() ?? [])
-                    scope.add(result);
-            await attempt.observe(result, false);
-            await attempt.finish(attempt.decode(result), "completed");
-            return result;
-        }
-        catch (error) {
-            if (error && typeof error === "object")
-                for (const scope of batchObservations.getStore() ?? [])
-                    scope.add(error);
-            await attempt.finish(null, "failed", error);
-            throw error;
-        }
+        return serverDiagnosticsRuntime.traceLlmOperation({
+            provider: meta?.provider ? String(meta.provider) : null,
+            model: meta?.model ?? null,
+            requestProtocol: meta?.requestProtocol === "anthropic" ? "anthropic" : "openai-compatible",
+            operation: meta?.promptMeta?.stage ?? meta?.taskType ?? "invoke",
+        }, async () => {
+            try {
+                const result = await invoke(...args);
+                if (result && typeof result === 'object')
+                    for (const scope of batchObservations.getStore() ?? [])
+                        scope.add(result);
+                await attempt.observe(result, false);
+                await attempt.finish(attempt.decode(result), "completed");
+                return result;
+            }
+            catch (error) {
+                if (error && typeof error === "object")
+                    for (const scope of batchObservations.getStore() ?? [])
+                        scope.add(error);
+                await attempt.finish(null, "failed", error);
+                throw error;
+            }
+        });
     }) as ChatOpenAI["invoke"];
     patchable.stream = (async (...args: Parameters<ChatOpenAI["stream"]>) => {
         const attempt = beginAttempt(meta, args[0], secrets);
         let raw: AsyncIterable<unknown>;
         try {
-            raw = await stream(...args);
+            raw = await serverDiagnosticsRuntime.traceLlmOperation({
+                provider: meta?.provider ? String(meta.provider) : null,
+                model: meta?.model ?? null,
+                requestProtocol: meta?.requestProtocol === "anthropic" ? "anthropic" : "openai-compatible",
+                operation: meta?.promptMeta?.stage ?? meta?.taskType ?? "stream",
+            }, () => stream(...args));
         }
         catch (error) {
             await attempt.finish(null, "failed", error);

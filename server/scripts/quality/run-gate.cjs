@@ -255,6 +255,7 @@ const tests = [
   "tests/directorNext/issue417Batch5A4TimeMachineSqlite.test.js",
   "tests/directorNext/issue417Batch5C2DeliveryAndRecoverySqlite.test.js",
   "tests/pr660ReviewCleanupRegressionsSqlite.test.js",
+  "tests/diagnosticsSanitizationAndSentry.test.js",
 ];
 
 for (const args of [

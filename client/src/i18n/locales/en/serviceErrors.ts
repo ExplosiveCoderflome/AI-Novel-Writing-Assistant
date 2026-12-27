@@ -939,5 +939,9 @@ export default {
   "snapshotBackupVerificationFailed": "Automatic pre-restore backup verification failed. Restore was aborted and the original book remains intact.",
   "exportVersionMismatchReopenReview": "The selected version does not match the current manuscript. Reopen final review to confirm before downloading.",
   "directorRunPausedAfterServerRestart": "This writing run was active or queued before the server restarted and was paused automatically to avoid silent model usage. Review progress and confirm resume in the Director workspace when ready.",
-  "openBookDirectorWorkspace": "Open Book Director Workspace"
+  "openBookDirectorWorkspace": "Open Book Director Workspace",
+  "diagnosticsDesktopOnly": "Anonymous diagnostic reporting toggle is only available in the desktop app.",
+  "diagnosticsTestDisabled": "The diagnostics test event endpoint is disabled. Set SENTRY_TEST_EVENT_TOKEN first.",
+  "diagnosticsTestUnauthorized": "Invalid diagnostics test event verification token.",
+  "diagnosticsSentryNotConfigured": "Sentry DSN is not configured or reporting is currently inactive."
 } as const;
