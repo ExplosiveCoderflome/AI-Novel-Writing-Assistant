@@ -3,7 +3,7 @@ import {
   type DiagnosticRuntimeKind,
 } from "@ai-novel/shared/diagnostics";
 import { exportDiagnosticsReport, getDiagnosticsStatus } from "../api/settings.ts";
-import { APP_RUNTIME, APP_VERSION } from "./constants.ts";
+import { APP_DISPLAY_VERSION, APP_RUNTIME, APP_VERSION } from "./constants.ts";
 import { openDesktopExternalUrl } from "./desktop.ts";
 export { shouldAttachErrorToastGuidance } from "./diagnosticsGuidancePolicy.ts";
 
@@ -76,7 +76,8 @@ export async function openGithubBugIssueWithReport(options: {
   const statusData = statusResult.status === "fulfilled" ? statusResult.value?.data : undefined;
   const runtime: DiagnosticRuntimeKind = statusData?.runtime
     ?? (APP_RUNTIME === "desktop" ? "desktop" : "server");
-  const version = statusData?.version || APP_VERSION;
+  const version = statusData?.displayVersion
+    || (statusData?.version && statusData.version !== APP_VERSION ? statusData.version : APP_DISPLAY_VERSION);
   const platform = statusData?.platform;
 
   const url = buildGithubBugIssueUrl({

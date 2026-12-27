@@ -172,7 +172,7 @@ function loadMain(directory, systemLocaleOptions = {}) {
     "./runtime/preferences/onboardingTips":require("../dist/runtime/preferences/onboardingTips"),
     "./runtime/preferences/windowState":require("../dist/runtime/preferences/windowState"),
     "./runtime/state":require(stateModule),
-    "./runtime/paths":{resolveDesktopAppDataDir:()=>directory,resolveDesktopLogsDir:()=>directory,resolveDesktopMainLogFile:()=>path.join(directory,"desktop-main.log"),resolveDesktopWindowIcon:()=>"icon.ico",resolveDesktopUpdateChannel:()=>"beta",readDesktopUpdateFeedConfig:()=>({owner:"ExplosiveCoderflome",repo:"AI-Novel-Writing-Assistant",channel:"beta",releaseType:"prerelease"}),isPortableDesktopRuntime:()=>false,resolveRendererClientDistDir:()=>directory,resolveRendererIndexHtml:()=>"index.html",resolveDesktopRuntimeConfig:()=>({mode:"desktop"})},
+    "./runtime/paths":{resolveDesktopAppDataDir:()=>directory,resolveDesktopLogsDir:()=>directory,resolveDesktopMainLogFile:()=>path.join(directory,"desktop-main.log"),resolveDesktopWindowIcon:()=>"icon.ico",resolveDesktopUpdateChannel:()=>"beta",readDesktopUpdateFeedConfig:()=>({owner:"ExplosiveCoderflome",repo:"AI-Novel-Writing-Assistant",channel:"beta",releaseType:"prerelease"}),isPortableDesktopRuntime:()=>false,resolveRendererClientDistDir:()=>directory,resolveRendererIndexHtml:()=>"index.html",resolveDesktopResourcesDir:()=>directory,resolveDesktopRuntimeConfig:()=>({mode:"desktop"})},
     "./runtime/access":{configureDesktopAccessToken:()=>undefined},
     "./runtime/logging":{appendDesktopLog(){},cleanupDesktopLogs(){},logDesktopError:()=>path.join(directory,"中文诊断.log")},
     "./runtime/logBundle":{},
@@ -193,6 +193,7 @@ function loadMain(directory, systemLocaleOptions = {}) {
       writeDesktopLanAccessPreference: (value) => value,
     },
     "./runtime/diagnostics": {
+      readDesktopDiagnosticsBuildConfig: () => ({ sentryDsn: "", release: "anwa-desktop@0.9.10", environment: "beta", buildChannel: "beta", buildSha: "" }),
       createDesktopDiagnosticsController: () => ({
         initialize: () => ({ enabled: false, sentryConfigured: false, active: false, release: "anwa-desktop@0.9.10", platform: `${process.platform}-${process.arch}` }),
         getSnapshot: () => ({ enabled: false, sentryConfigured: false, active: false, release: "anwa-desktop@0.9.10", platform: `${process.platform}-${process.arch}` }),

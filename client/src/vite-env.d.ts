@@ -5,6 +5,8 @@ interface ImportMetaEnv {
   readonly VITE_API_BASE_URL?: string;
   readonly VITE_API_TIMEOUT_MS?: string;
   readonly VITE_APP_VERSION?: string;
+  readonly VITE_APP_BUILD_CHANNEL?: string;
+  readonly VITE_APP_BUILD_SHA?: string;
   readonly VITE_WORLD_WIZARD_ENABLED?: string;
   readonly VITE_WORLD_VIS_ENABLED?: string;
   readonly VITE_MANUSCRIPT_REVISION_ENABLED?: string;
@@ -20,6 +22,8 @@ interface Window {
     apiTimeoutMs?: number | string;
     isPackaged?: boolean;
     appVersion?: string;
+    buildChannel?: string;
+    buildSha?: string;
     isPortable?: boolean;
     updateChannel?: string;
     uiLocale?: import("./i18n/locale").UiLocale;

@@ -461,6 +461,7 @@ export default {
   "diagnosticsNeverReportedItem3": "你的本地文件路径、磁盘盘符与系统用户名",
   "diagnosticsTotalRequests": "已记录请求：{{quantity}}",
   "diagnosticsFailureCount": "异常次数：{{quantity}}",
+  "diagnosticsVersionLabel": "当前版本：{{version}}",
   "diagnosticsReleaseLabel": "版本标识：{{release}}",
   "diagnosticsExportButton": "导出诊断报告",
   "diagnosticsExporting": "正在导出…",

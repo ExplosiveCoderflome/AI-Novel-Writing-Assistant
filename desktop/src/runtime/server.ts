@@ -236,6 +236,14 @@ function buildDiagnosticsEnv(): Record<string, string> {
     AI_NOVEL_APP_VERSION: process.env.AI_NOVEL_APP_VERSION?.trim() || readDesktopPackageVersion(),
     AI_NOVEL_UPDATE_CHANNEL: process.env.AI_NOVEL_UPDATE_CHANNEL?.trim() || buildConfig.environment,
   };
+  const buildChannel = process.env.AI_NOVEL_BUILD_CHANNEL?.trim() || buildConfig.buildChannel || "";
+  if (buildChannel) {
+    env.AI_NOVEL_BUILD_CHANNEL = buildChannel;
+  }
+  const buildSha = process.env.AI_NOVEL_BUILD_SHA?.trim() || buildConfig.buildSha || "";
+  if (buildSha) {
+    env.AI_NOVEL_BUILD_SHA = buildSha;
+  }
   if (buildConfig.sentryDsn) {
     env.AI_NOVEL_DESKTOP_SENTRY_DSN = buildConfig.sentryDsn;
   }

@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { resolveBuildMetadataFromSources } from "../shared/diagnostics/buildIdentity.ts";
 import { createStartupLocaleScript } from "./src/i18n/bootstrap";
 
 interface DesktopPackageJson {
@@ -58,10 +60,37 @@ function resolveDesktopAppVersion(): string {
   return version;
 }
 
+function readGitCommand(repoRoot: string, args: string[]): string {
+  try {
+    return execFileSync("git", args, {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 2000,
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+
+function readGitBuildMetadata(repoRoot: string): { branch: string; tags: string[]; sha: string } {
+  const sha = readGitCommand(repoRoot, ["rev-parse", "--short=8", "HEAD"]);
+  const branch = readGitCommand(repoRoot, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const rawTags = readGitCommand(repoRoot, ["tag", "--points-at", "HEAD"]);
+  const tags = rawTags ? rawTags.split(/\r?\n/).map((tag) => tag.trim()).filter(Boolean) : [];
+  return { branch, tags, sha };
+}
+
 clearStaleOptimizeCache(__dirname);
 
 const isDesktopRelativeBaseBuild = process.env.AI_NOVEL_CLIENT_BASE === "relative";
+const repoRoot = path.resolve(__dirname, "..");
 const appVersion = resolveDesktopAppVersion();
+const buildMetadata = resolveBuildMetadataFromSources({
+  env: process.env,
+  git: readGitBuildMetadata(repoRoot),
+  includeViteEnv: true,
+});
 
 export default defineConfig({
   base: isDesktopRelativeBaseBuild ? "./" : "/",
@@ -73,6 +102,8 @@ export default defineConfig({
   }],
   define: {
     "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion),
+    "import.meta.env.VITE_APP_BUILD_CHANNEL": JSON.stringify(buildMetadata.channel),
+    "import.meta.env.VITE_APP_BUILD_SHA": JSON.stringify(buildMetadata.sha),
   },
   resolve: {
     alias: {

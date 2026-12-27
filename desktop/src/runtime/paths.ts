@@ -13,6 +13,8 @@ export interface DesktopRuntimeConfig {
   apiTimeoutMs: number;
   isPackaged: boolean;
   appVersion: string;
+  buildChannel?: string;
+  buildSha?: string;
   isPortable: boolean;
   updateChannel: string;
   uiLocale?: DesktopUiLocale;
@@ -133,14 +135,20 @@ export function resolveDesktopRuntimeConfig(options: {
   port: number;
   isPackaged: boolean;
   appVersion: string;
+  buildChannel?: string;
+  buildSha?: string;
   updateChannel?: string;
 }): DesktopRuntimeConfig {
+  const buildChannel = options.buildChannel?.trim() || "";
+  const buildSha = options.buildSha?.trim() || "";
   return {
     mode: "desktop",
     apiBaseUrl: `http://127.0.0.1:${options.port}/api`,
     apiTimeoutMs: 10 * 60 * 1000,
     isPackaged: options.isPackaged,
     appVersion: options.appVersion,
+    ...(buildChannel ? { buildChannel } : {}),
+    ...(buildSha ? { buildSha } : {}),
     isPortable: isPortableDesktopRuntime(),
     updateChannel: options.updateChannel ?? resolveDesktopUpdateChannel(),
   };

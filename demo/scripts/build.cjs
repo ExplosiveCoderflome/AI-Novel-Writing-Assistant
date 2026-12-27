@@ -6,7 +6,18 @@ const {loadConfig} = require('../src/config.cjs');
 async function buildDemo() {
   const config=loadConfig();
   const pnpm=process.platform==='win32'?'pnpm.cmd':'pnpm';
-  const env={...process.env,NODE_OPTIONS:process.env.NODE_OPTIONS||'--max-old-space-size=4096',AI_NOVEL_DATABASE_MODE:'sqlite',DATABASE_URL:'file:./demo-build-unused.db',VITE_API_BASE_URL:'/api',AI_NOVEL_CLIENT_BASE:'absolute'};
+  const commit=process.env.DEMO_BUILD_COMMIT?.trim()||spawnSync('git',['rev-parse','HEAD'],{cwd:config.rootDir,encoding:'utf8'}).stdout?.trim();
+  if(!/^[a-f0-9]{40,64}$/.test(commit||''))throw new Error('Set DEMO_BUILD_COMMIT to the source commit when building outside a Git checkout.');
+  const env={
+    ...process.env,
+    NODE_OPTIONS:process.env.NODE_OPTIONS||'--max-old-space-size=4096',
+    AI_NOVEL_DATABASE_MODE:'sqlite',
+    DATABASE_URL:'file:./demo-build-unused.db',
+    VITE_API_BASE_URL:'/api',
+    AI_NOVEL_CLIENT_BASE:'absolute',
+    AI_NOVEL_BUILD_CHANNEL:process.env.AI_NOVEL_BUILD_CHANNEL||'demo',
+    AI_NOVEL_BUILD_SHA:commit,
+  };
   for(const args of [
     ['--filter','@ai-novel/shared','build'],
     ['--filter','@ai-novel/server','prisma:generate'],
@@ -17,8 +28,6 @@ async function buildDemo() {
     if(result.error || result.status!==0) throw new Error(`Demo build failed: ${args.join(' ')} (${result.error?.message||result.status})`);
   }
   const {buildTemplate}=require('../src/build/template.cjs');
-  const commit=process.env.DEMO_BUILD_COMMIT?.trim()||spawnSync('git',['rev-parse','HEAD'],{cwd:config.rootDir,encoding:'utf8'}).stdout?.trim();
-  if(!/^[a-f0-9]{40,64}$/.test(commit||''))throw new Error('Set DEMO_BUILD_COMMIT to the source commit when building outside a Git checkout.');
   const result=await buildTemplate({...config,appCommit:commit});
   fs.mkdirSync(path.dirname(config.templateManifestPath),{recursive:true});
   fs.writeFileSync(path.join(path.dirname(config.templateManifestPath),'build.json'),JSON.stringify({

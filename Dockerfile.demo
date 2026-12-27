@@ -44,11 +44,13 @@ fs.cpSync("/app/shared/dist", path.join(dest, "node_modules/@ai-novel/shared/dis
 JS
 
 FROM node:24-bookworm-slim AS runtime
-ENV NODE_ENV=production DEMO_HOST=0.0.0.0 DEMO_PORT=3100 DEMO_DATA_DIR=/app/demo/.state
+ARG APP_COMMIT=
+ENV NODE_ENV=production DEMO_HOST=0.0.0.0 DEMO_PORT=3100 DEMO_DATA_DIR=/app/demo/.state AI_NOVEL_BUILD_SHA=${APP_COMMIT}
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/* && mkdir -p /app/demo/.state && chown node:node /app/demo/.state
 COPY --from=build /opt/runtime/server ./server
+COPY --from=build /app/desktop/package.json ./desktop/package.json
 COPY --from=build /app/client/dist ./client/dist
 COPY --from=build /app/demo/src ./demo/src
 COPY --from=build /app/demo/public ./demo/public
