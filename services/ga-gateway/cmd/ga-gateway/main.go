@@ -129,7 +129,7 @@ func runSelfTest(daemonAddr, dataDir string) error {
 		Message: &telegram.Message{
 			MessageID:      102,
 			Chat:           telegram.Chat{ID: 777001},
-			Text:           "Stage 2 co-run telegram gateway verified",
+			Text:           "/steer Stage 2 co-run telegram gateway verified",
 			ReplyToMessage: &telegram.Message{MessageID: 99},
 		},
 	})

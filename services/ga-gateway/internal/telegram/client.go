@@ -152,53 +152,190 @@ func (c *Client) HandleUpdate(u Update) (float64, envelope.Envelope, error) {
 	}
 	ackMs := float64(time.Since(t0).Microseconds()) / 1000.0
 
-	daemonResp, err := c.forwardSteer(env.Body)
-	if err != nil {
-		errReply := envelope.FormatPyramid(
-			"Command queued locally, daemon unreachable",
-			err.Error(),
-			"Check ga-daemon status",
-		)
-		if sendErr := c.SendToOwner(msg.Chat.ID, msg.MessageID, errReply); sendErr != nil {
-			log.Printf("telegram error reply failed: %v", sendErr)
-		}
+	reply, routeErr := c.routeOwnerCommand(env)
+	if len([]rune(reply)) > envelope.MaxPyramidRunes {
+		reply = truncateRunes(reply, envelope.MaxPyramidRunes)
+	}
+	if err := c.SendToOwner(msg.Chat.ID, msg.MessageID, reply); err != nil {
 		return ackMs, env, err
 	}
-
-	pyramid := envelope.FormatPyramid(
-		"Steer accepted by ga-daemon",
-		fmt.Sprintf("msg=%s in_reply_to=%s daemon=%s", env.MessageID, env.InReplyTo, truncateRunes(daemonResp, 160)),
-		"Use /status or reply to this thread to refine",
-	)
-	if err := c.SendToOwner(msg.Chat.ID, msg.MessageID, pyramid); err != nil {
-		return ackMs, env, err
-	}
-	return ackMs, env, nil
+	return ackMs, env, routeErr
 }
 
-func (c *Client) forwardSteer(message string) (string, error) {
-	if strings.TrimSpace(c.cfg.DaemonAddr) == "" {
-		return `{"accepted":false,"reason":"no daemon_addr configured"}`, nil
+func (c *Client) daemonBaseURL() string {
+	addr := strings.TrimSpace(c.cfg.DaemonAddr)
+	if addr == "" {
+		return ""
 	}
-	url := fmt.Sprintf("http://%s/steer", strings.TrimPrefix(strings.TrimPrefix(c.cfg.DaemonAddr, "http://"), "https://"))
-	raw, err := json.Marshal(map[string]string{"message": message})
-	if err != nil {
-		return "", err
+	if strings.HasPrefix(addr, "http://") || strings.HasPrefix(addr, "https://") {
+		return strings.TrimRight(addr, "/")
 	}
-	cli := &http.Client{Timeout: 3 * time.Second}
-	resp, err := cli.Post(url, "application/json", bytes.NewReader(raw))
+	return "http://" + strings.TrimRight(addr, "/")
+}
+
+func (c *Client) daemonGet(path string, timeout time.Duration) ([]byte, error) {
+	base := c.daemonBaseURL()
+	if base == "" {
+		return nil, errors.New("daemon_addr not configured")
+	}
+	cli := &http.Client{Timeout: timeout}
+	resp, err := cli.Get(base + path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if resp.StatusCode >= 300 {
-		return "", fmt.Errorf("daemon /steer status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("daemon GET %s status %d: %s", path, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	return strings.TrimSpace(string(body)), nil
+	return body, nil
+}
+
+func (c *Client) daemonPost(path string, payload any, timeout time.Duration) ([]byte, error) {
+	base := c.daemonBaseURL()
+	if base == "" {
+		return nil, errors.New("daemon_addr not configured")
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	cli := &http.Client{Timeout: timeout}
+	resp, err := cli.Post(base+path, "application/json", bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("daemon POST %s status %d: %s", path, resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return body, nil
+}
+
+func (c *Client) routeOwnerCommand(env envelope.Envelope) (string, error) {
+	text := strings.TrimSpace(env.Body)
+	fields := strings.Fields(text)
+	cmd := ""
+	if len(fields) > 0 && strings.HasPrefix(fields[0], "/") {
+		cmd = strings.ToLower(strings.Split(fields[0], "@")[0])
+	}
+
+	switch cmd {
+	case "/start", "/help":
+		return "GeneralAgent Always-On v1.0 在线。\n" +
+			"直接发自然语言即可走 Lane B 隐私脱敏大脑对话。\n" +
+			"指令：/status 状态与显存 | /gpu 4090 显存 | /rsi 飞轮报告 | /steer <指令> 入队转向 | /halt 急停 | /resume 恢复", nil
+	case "/status":
+		stRaw, err := c.daemonGet("/status", 3*time.Second)
+		if err != nil {
+			return envelope.FormatPyramid("Daemon unreachable", err.Error(), "Check ga-daemon"), err
+		}
+		var st struct {
+			Halted       bool    `json:"halted"`
+			UptimeSecs   float64 `json:"uptime_secs"`
+			QueuedSteers int     `json:"queued_steers"`
+			Version      string  `json:"version"`
+		}
+		if err := json.Unmarshal(stRaw, &st); err != nil {
+			return envelope.FormatPyramid("Invalid status payload", err.Error(), "Check ga-daemon"), err
+		}
+		state := "RUNNING"
+		if st.Halted {
+			state = "HALTED"
+		}
+		gpuLine := ""
+		if gRaw, gErr := c.daemonGet("/gpu", 3*time.Second); gErr == nil {
+			var g struct {
+				UsedMiB  uint64 `json:"used_mib"`
+				TotalMiB uint64 `json:"total_mib"`
+				UtilPct  uint64 `json:"utilization_pct"`
+			}
+			if json.Unmarshal(gRaw, &g) == nil && g.TotalMiB > 0 {
+				gpuLine = fmt.Sprintf(" | GPU=%d/%d MiB (%d%%)", g.UsedMiB, g.TotalMiB, g.UtilPct)
+			}
+		}
+		return fmt.Sprintf("GeneralAgent v%s · %s\nUptime=%.0fs | Steers=%d%s", st.Version, state, st.UptimeSecs, st.QueuedSteers, gpuLine), nil
+	case "/gpu":
+		gRaw, err := c.daemonGet("/gpu", 3*time.Second)
+		if err != nil {
+			return envelope.FormatPyramid("GPU probe failed", err.Error(), "Check nvidia-smi"), err
+		}
+		var g struct {
+			Name     string `json:"name"`
+			UsedMiB  uint64 `json:"used_mib"`
+			TotalMiB uint64 `json:"total_mib"`
+			UtilPct  uint64 `json:"utilization_pct"`
+			Within   bool   `json:"within_22gb_cap"`
+		}
+		if err := json.Unmarshal(gRaw, &g); err != nil {
+			return envelope.FormatPyramid("Invalid GPU payload", err.Error(), "Check ga-daemon"), err
+		}
+		return fmt.Sprintf("%s\nVRAM: %d / %d MiB (util=%d%%, cap_ok=%v)", g.Name, g.UsedMiB, g.TotalMiB, g.UtilPct, g.Within), nil
+	case "/rsi":
+		rRaw, err := c.daemonGet("/rsi", 3*time.Second)
+		if err != nil {
+			return envelope.FormatPyramid("RSI report failed", err.Error(), "Check ga-daemon"), err
+		}
+		var r struct {
+			Promoted int    `json:"promoted_count"`
+			Refuted  int    `json:"refuted_count"`
+			NextSlot string `json:"next_slot"`
+		}
+		if err := json.Unmarshal(rRaw, &r); err != nil {
+			return envelope.FormatPyramid("Invalid RSI payload", err.Error(), "Check ga-daemon"), err
+		}
+		return fmt.Sprintf("RSI Flywheel\nPromoted=%d | Refuted=%d | Next=%s", r.Promoted, r.Refuted, r.NextSlot), nil
+	case "/halt":
+		if _, err := c.daemonPost("/halt", map[string]any{}, 3*time.Second); err != nil {
+			return envelope.FormatPyramid("Halt failed", err.Error(), "Use ga-cli halt locally"), err
+		}
+		return "HALT_OK · 已触发 P0 紧急暂停，发送 /resume 恢复。", nil
+	case "/resume":
+		if _, err := c.daemonPost("/resume", map[string]any{}, 3*time.Second); err != nil {
+			return envelope.FormatPyramid("Resume failed", err.Error(), "Check ga-daemon"), err
+		}
+		return "RESUMED · ga-daemon 已恢复运行。", nil
+	case "/steer":
+		body := strings.TrimSpace(strings.TrimPrefix(text, fields[0]))
+		if body == "" {
+			return "用法：/steer <转向指令>", nil
+		}
+		if _, err := c.daemonPost("/steer", map[string]string{"message": body}, 3*time.Second); err != nil {
+			return envelope.FormatPyramid("Steer failed", err.Error(), "Check ga-daemon"), err
+		}
+		if env.InReplyTo != "" {
+			return fmt.Sprintf("Steer 已入队（%s）：%s", env.InReplyTo, truncateRunes(body, 180)), nil
+		}
+		return fmt.Sprintf("Steer 已入队：%s", truncateRunes(body, 220)), nil
+	default:
+		// Route natural-language chat through Lane B privacy relay -> live agy.EXE brain -> local restore.
+		raw, err := c.daemonPost("/relay", map[string]any{
+			"prompt":           text,
+			"require_presidio": true,
+			"presidio_url":     "http://127.0.0.1:18791",
+		}, 180*time.Second)
+		if err != nil {
+			return envelope.FormatPyramid("Lane B brain unavailable", err.Error(), "Check presidio-worker & ga-daemon"), err
+		}
+		var out struct {
+			RestoredReply string `json:"restored_reply"`
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return envelope.FormatPyramid("Invalid relay response", err.Error(), "Check ga-daemon"), err
+		}
+		reply := strings.TrimSpace(out.RestoredReply)
+		if reply == "" {
+			return "大脑已响应，但未返回文本内容。", nil
+		}
+		return reply, nil
+	}
 }
 
 func (c *Client) appendAudit(entry map[string]any) {
@@ -254,9 +391,12 @@ func (c *Client) PollLoop(ctx context.Context) error {
 			if u.UpdateID >= offset {
 				offset = u.UpdateID + 1
 			}
-			if _, _, err := c.HandleUpdate(u); err != nil && !errors.Is(err, ErrUnauthorizedSender) {
-				log.Printf("telegram handle update %d failed: %v", u.UpdateID, err)
-			}
+			// Dispatch concurrently so /halt or /status never blocks behind an active /relay turn.
+			go func(upd Update) {
+				if _, _, err := c.HandleUpdate(upd); err != nil && !errors.Is(err, ErrUnauthorizedSender) {
+					log.Printf("telegram handle update %d failed: %v", upd.UpdateID, err)
+				}
+			}(u)
 		}
 	}
 }
