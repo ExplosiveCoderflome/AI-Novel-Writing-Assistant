@@ -2,6 +2,7 @@ import type { ChatOpenAI } from "@langchain/openai";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ModelRouteStructuredResponseFormat } from "@ai-novel/shared/types/novel";
 import type { RouteFallbackChainEntry, TargetHealthCooldownConfig } from "@ai-novel/shared/types/novel/executionPlan";
+import { isPrismaMissingTableError } from "../db/prismaErrors";
 import { hasActiveLlmExecutionPolicy } from "../platform/llm/execution";
 import { runWithLlmLiveAttemptKind } from "../platform/llm/live/liveContext";
 import { redactInvocationPayload } from "../platform/llm/usage";
@@ -236,13 +237,29 @@ function toFallbackMeta(
   };
 }
 
+async function readFallbackConfigOrLog<T>(
+  label: string,
+  operation: () => Promise<T>,
+  fallback: T,
+): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (isPrismaMissingTableError(error)) {
+      return fallback;
+    }
+    console.warn(`[llm][route-fallback] failed to load ${label}; falling back to default`, error);
+    return fallback;
+  }
+}
+
 async function resolvePrimaryIdentity(
   taskType: TaskType,
   primaryProvider?: LLMProvider,
   primaryModel?: string,
 ): Promise<{ provider: LLMProvider; model: string }> {
   const routeIdentity = (!primaryProvider || !primaryModel)
-    ? await resolveModel(taskType).catch(() => null)
+    ? await readFallbackConfigOrLog(`model route for ${taskType}`, () => resolveModel(taskType), null)
     : null;
   return {
     provider: primaryProvider ?? routeIdentity?.provider ?? "deepseek",
@@ -289,7 +306,7 @@ export async function executeWithRouteFallback<T>(input: {
     };
   }
 
-  const settings = await getRouteFallbackSettings().catch(() => null);
+  const settings = await readFallbackConfigOrLog("route fallback settings", () => getRouteFallbackSettings(), null);
   const rawChain = settings?.enabled
     ? getRouteFallbackChainForTask(input.taskType, input.stage, settings)
     : [];
@@ -490,7 +507,7 @@ export async function executeStreamWithRouteFallback<TChunk, TState = undefined>
 
   if (!inExecutionPolicy) {
     if (input.mode === "text") {
-      const settings = await getRouteFallbackSettings().catch(() => null);
+      const settings = await readFallbackConfigOrLog("route fallback settings", () => getRouteFallbackSettings(), null);
       const rawChain = settings?.enabled
         ? getRouteFallbackChainForTask(input.taskType, input.stage, settings)
         : [];
@@ -506,10 +523,14 @@ export async function executeStreamWithRouteFallback<TChunk, TState = undefined>
       }
     } else {
       const [baseStructured, overrides, structuredCooldown, routeSettings] = await Promise.all([
-        getStructuredFallbackSettings().catch(() => null),
-        getStructuredFallbackOverrides().catch(() => ({})),
-        getStructuredFallbackHealthCooldown().catch(() => ({ ...DEFAULT_TARGET_HEALTH_COOLDOWN_CONFIG })),
-        getRouteFallbackSettings().catch(() => null),
+        readFallbackConfigOrLog("structured fallback settings", () => getStructuredFallbackSettings(), null),
+        readFallbackConfigOrLog("structured fallback overrides", () => getStructuredFallbackOverrides(), {}),
+        readFallbackConfigOrLog(
+          "structured fallback health cooldown",
+          () => getStructuredFallbackHealthCooldown(),
+          { ...DEFAULT_TARGET_HEALTH_COOLDOWN_CONFIG },
+        ),
+        readFallbackConfigOrLog("route fallback settings", () => getRouteFallbackSettings(), null),
       ]);
       const hasEnabledOverride = Object.values(overrides).some((item) => item?.enabled);
       const anyEnabled = Boolean(

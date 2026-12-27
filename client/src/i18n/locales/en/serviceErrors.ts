@@ -900,6 +900,7 @@ export default {
   "learningRecheckQuestionRequired": "Enter the original review question to recheck.",
   "learningRecheckChaptersRequired": "Provide readable before-and-after prose within the selected chapter range.",
   "learningRetrospectiveNotFound": "Revision retrospective not found.",
+  "learningRetrospectiveConflict": "Retrospective is being updated concurrently. Please try again.",
   "learningReferenceCannotBeSelf": "Choose a reference manuscript other than the current book.",
   "learningReferenceBookNotFound": "Selected reference book not found.",
   "learningReferenceVersionNotFound": "No available version was found for the selected reference manuscript.",

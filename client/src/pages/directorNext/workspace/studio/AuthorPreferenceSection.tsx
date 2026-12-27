@@ -33,7 +33,7 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
       const response = await getNovelAuthorPreferences(novelId);
       return response.data ?? null;
     },
-    enabled: Boolean(novelId) && !preview,
+    enabled: Boolean(novelId) && !preview && novelId !== "preview",
   });
 
   const confirmMutation = useMutation({

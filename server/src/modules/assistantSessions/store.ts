@@ -17,6 +17,7 @@ import {
 import {
   ASSISTANT_RETENTION_POLICY_KEY,
   ASSISTANT_SESSION_META_PREFIX,
+  deletedOutlineProposalsKey,
   parseScopeKeyFromMetaKey,
   sessionMetaKey,
   turnAttachmentsKey,
@@ -219,5 +220,31 @@ export class AssistantSessionStore {
       update: { value },
     });
     return validated;
+  }
+
+  async readDeletedOutlineProposalIds(projectId: string): Promise<Set<string>> {
+    if (!projectId || !hasAppSetting(this.db)) return new Set();
+    const row = await this.db.appSetting.findUnique({ where: { key: deletedOutlineProposalsKey(projectId) } });
+    if (!row?.value) return new Set();
+    try {
+      const parsed: unknown = JSON.parse(row.value);
+      return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string" && id.trim().length > 0) : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  async addDeletedOutlineProposalIds(projectId: string, proposalIds: ReadonlyArray<string>): Promise<void> {
+    const cleaned = proposalIds.map((id) => id.trim()).filter(Boolean);
+    if (!projectId || cleaned.length === 0 || !hasAppSetting(this.db)) return;
+    const existing = await this.readDeletedOutlineProposalIds(projectId);
+    for (const id of cleaned) existing.add(id);
+    const key = deletedOutlineProposalsKey(projectId);
+    const value = JSON.stringify(Array.from(existing));
+    await this.db.appSetting.upsert({
+      where: { key },
+      create: { key, value },
+      update: { value },
+    });
   }
 }

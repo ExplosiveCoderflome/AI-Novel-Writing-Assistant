@@ -13,7 +13,63 @@ export interface ScopedReadableChapter {
   chapterId?: string;
 }
 
-const CHAPTER_HEADING_RE = /(?:^|\n)[ \t]*((?:第[零一二三四五六七八九十百千万0-9]+[章回节卷]|chapter[ \t]+[0-9]+)[^\n]*)/gi;
+const CHAPTER_HEADING_RE = /(?:^|\n)[ \t]*((?:第[零一二三四五六七八九十百千万0-9]+[章回]|chapter[ \t]+[0-9]+)[^\n]*)/gi;
+const LEARNING_CHAPTER_COUNT_CACHE_PREFIX = "learning.source.chapter_count:";
+
+async function resolveUncachedVersionChapterCounts(
+  versions: ReadonlyArray<{ id: string; contentHash: string }>,
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  if (versions.length === 0) return counts;
+  const unique = new Map<string, { id: string; contentHash: string }>();
+  for (const v of versions) {
+    if (v.id && v.contentHash) unique.set(v.id, v);
+  }
+  if (unique.size === 0) return counts;
+
+  const keyByVersionId = new Map<string, string>();
+  for (const [id, v] of unique.entries()) {
+    keyByVersionId.set(id, `${LEARNING_CHAPTER_COUNT_CACHE_PREFIX}${id}:${v.contentHash}`);
+  }
+
+  const hasAppSetting = typeof prisma.appSetting?.findMany === "function"
+    && typeof prisma.appSetting?.upsert === "function";
+  if (hasAppSetting) {
+    const cachedRows = await prisma.appSetting.findMany({
+      where: { key: { in: Array.from(keyByVersionId.values()) } },
+      select: { key: true, value: true },
+    });
+    const cachedByKey = new Map(cachedRows.map((row) => [row.key, row.value]));
+    for (const [id, key] of keyByVersionId.entries()) {
+      const raw = cachedByKey.get(key);
+      if (raw !== undefined) {
+        const parsed = Number(raw);
+        if (Number.isInteger(parsed) && parsed >= 0) {
+          counts.set(id, parsed);
+        }
+      }
+    }
+  }
+
+  const missingIds = Array.from(unique.keys()).filter((id) => !counts.has(id));
+  for (const versionId of missingIds) {
+    const row = await prisma.knowledgeDocumentVersion.findUnique({
+      where: { id: versionId },
+      select: { content: true },
+    });
+    const computed = countDeterministicChapters(row?.content ?? "");
+    counts.set(versionId, computed);
+    if (hasAppSetting) {
+      const key = keyByVersionId.get(versionId)!;
+      await prisma.appSetting.upsert({
+        where: { key },
+        create: { key, value: String(computed) },
+        update: { value: String(computed) },
+      });
+    }
+  }
+  return counts;
+}
 
 export function countDeterministicChapters(fullText: string): number {
   if (!fullText.trim()) return 0;
@@ -78,7 +134,8 @@ export async function listAuthorizedReferenceSources(novelId: string): Promise<C
         documentVersionId: true,
         documentVersion: {
           select: {
-            content: true,
+            id: true,
+            contentHash: true,
             _count: { select: { chapters: true } },
           },
         },
@@ -94,7 +151,8 @@ export async function listAuthorizedReferenceSources(novelId: string): Promise<C
         kind: true,
         activeVersion: {
           select: {
-            content: true,
+            id: true,
+            contentHash: true,
             _count: { select: { chapters: true } },
           },
         },
@@ -102,11 +160,26 @@ export async function listAuthorizedReferenceSources(novelId: string): Promise<C
     }),
   ]);
 
+  const unsplitVersions: Array<{ id: string; contentHash: string }> = [];
+  for (const item of documents) {
+    if (item.activeVersion && item.activeVersion._count.chapters === 0) {
+      unsplitVersions.push({ id: item.activeVersion.id, contentHash: item.activeVersion.contentHash });
+    }
+  }
+  for (const item of analyses) {
+    if (item.documentVersion && item.documentVersion._count.chapters === 0) {
+      unsplitVersions.push({ id: item.documentVersion.id, contentHash: item.documentVersion.contentHash });
+    }
+  }
+  const fallbackCounts = await resolveUncachedVersionChapterCounts(unsplitVersions);
+
   const options: ComparativeSourceOption[] = [];
 
   for (const item of documents) {
     const cachedCount = item.activeVersion?._count.chapters ?? 0;
-    const chapterCount = cachedCount > 0 ? cachedCount : countDeterministicChapters(item.activeVersion?.content ?? "");
+    const chapterCount = cachedCount > 0
+      ? cachedCount
+      : (item.activeVersion ? (fallbackCounts.get(item.activeVersion.id) ?? 0) : 0);
     const baseLabel = item.kind === "analysis_published" ? "已发布拆书资料" : "知识库已启用参考文档";
     options.push({
       sourceType: "knowledge_document",
@@ -115,18 +188,33 @@ export async function listAuthorizedReferenceSources(novelId: string): Promise<C
       chapterCount,
       subtitle: chapterCount > 0
         ? `${baseLabel} · 已识别 ${chapterCount} 章（原文直读）`
-        : `${baseLabel}（未识别章节标题，支持按原文直读）`,
+        : `${baseLabel}（未识别章节标题，需先完成分章后才可按范围直读）`,
+      subtitleUiMessage: chapterCount > 0
+        ? {
+          key: item.kind === "analysis_published"
+            ? "directorNext:readerStudio.bookLearning.sourceSubtitlePublishedWithChapters"
+            : "directorNext:readerStudio.bookLearning.sourceSubtitleKnowledgeWithChapters",
+          params: { count: chapterCount },
+        }
+        : {
+          key: item.kind === "analysis_published"
+            ? "directorNext:readerStudio.bookLearning.sourceSubtitlePublishedUnsplit"
+            : "directorNext:readerStudio.bookLearning.sourceSubtitleKnowledgeUnsplit",
+        },
     });
   }
   for (const item of analyses) {
     const cachedCount = item.documentVersion?._count.chapters ?? 0;
-    const chapterCount = cachedCount > 0 ? cachedCount : countDeterministicChapters(item.documentVersion?.content ?? "");
+    const chapterCount = cachedCount > 0
+      ? cachedCount
+      : (item.documentVersion ? (fallbackCounts.get(item.documentVersion.id) ?? 0) : 0);
     options.push({
       sourceType: "book_analysis",
       sourceRefId: item.id,
       title: item.title,
       chapterCount,
       subtitle: "已有拆书源稿",
+      subtitleUiMessage: { key: "directorNext:readerStudio.bookLearning.sourceSubtitleAnalysis" },
     });
   }
   for (const item of novels) {
@@ -137,6 +225,7 @@ export async function listAuthorizedReferenceSources(novelId: string): Promise<C
       title: item.title,
       chapterCount: item._count.chapters,
       subtitle: "工作台内其他作品",
+      subtitleUiMessage: { key: "directorNext:readerStudio.bookLearning.sourceSubtitleNovel" },
     });
   }
 

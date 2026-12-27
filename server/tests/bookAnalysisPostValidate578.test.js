@@ -338,9 +338,14 @@ test("remaining 11 bookAnalysis assets enforce high-confidence semantic invarian
       /summary/,
     );
     assert.throws(
-      () => sourceNote.postValidate({ summary: "主角连夜查账发现缺口", plotPoints: [], evidence: [] }, { segmentLabel: "片段 1", segmentContent: "原文" }, {}),
+      () => sourceNote.postValidate({ summary: "主角连夜查账发现缺口", plotPoints: [], evidence: [] }, { segmentLabel: "片段 1", segmentContent: "原文".repeat(120) }, {}),
       /不能全部为空/,
     );
+    assert.doesNotThrow(() => sourceNote.postValidate(
+      { summary: "主角连夜查账发现缺口", plotPoints: [], evidence: [] },
+      { segmentLabel: "片段 1", segmentContent: "原文" },
+      {},
+    ));
     assert.doesNotThrow(() => sourceNote.postValidate(
       { summary: "主角连夜查账发现缺口", plotPoints: ["账册亏空"], evidence: [{ label: "缺口", excerpt: "少了三千石" }] },
       { segmentLabel: "片段 1", segmentContent: "原文" },

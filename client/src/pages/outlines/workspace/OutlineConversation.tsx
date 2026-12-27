@@ -9,7 +9,6 @@ import { AgentConversation, type AgentConversationAdapter } from "@/components/a
 import { AssistantAttachmentBar } from "@/components/agentConversation/AssistantAttachmentBar";
 import { AssistantContextPanel } from "@/components/agentConversation/AssistantContextPanel";
 import { AssistantSessionBar } from "@/components/agentConversation/AssistantSessionBar";
-import { useAssistantAttachments } from "@/components/agentConversation/useAssistantAttachments";
 
 const inline = { errorPresentation: "inline" } as const;
 const labels: Record<string, string> = { get pending() { return uiI18n.t("currentAwaitingConfirmation", {ns: "outlines"}); }, get superseded() { return uiI18n.t("currentFollowUpProposalAvailable", {ns: "outlines"}); }, get applied() { return uiI18n.t("currentAccepted", {ns: "outlines"}); }, get partially_applied() { return uiI18n.t("currentPartiallyAccepted", {ns: "outlines"}); }, get rejected() { return uiI18n.t("currentDiscarded", {ns: "outlines"}); }, get stale() { return uiI18n.t("currentANewerOutlineRevisionIsAvailable", {ns: "outlines"}); } };
@@ -26,14 +25,18 @@ const welcomeEdit = { get title() { return uiI18n.t("currentHowWouldYouLikeToAdj
   starters: [{ get label() { return uiI18n.t("currentCheckWhetherTheOpeningEngagesReaders", {ns: "outlines"}); }, text: "请读一遍开篇，告诉我哪里最吸引人，哪里还可以改。先聊思路。" },
     { get label() { return uiI18n.t("currentReviewSetupsAndPayoffs", {ns: "outlines"}); }, text: "帮我梳理大纲里还没有回收的伏笔，提出可以落到具体卷章的调整。" }] };
 
+import { useAssistantAttachments } from "@/components/agentConversation/useAssistantAttachments";
+
 interface Props {
   projectId: string; version: number; document: OutlineDocument; starting: boolean; dirty: boolean;
   value: string; onChange: (value: string) => void; onSent: (turnId: string, sessionId?: string) => void; onOpenResult: (id: string) => void;
   activeSessionId?: string; onSelectSession?: (sessionId: string) => void;
+  attachmentState?: ReturnType<typeof useAssistantAttachments>;
 }
 export function OutlineConversation({
   projectId, version, document, starting, dirty, value, onChange, onSent, onOpenResult,
   activeSessionId: controlledSessionId, onSelectSession: controlledOnSelectSession,
+  attachmentState: controlledAttachmentState,
 }: Props) {
   useUiTranslation("outlines");
   const queryClient = useQueryClient();
@@ -48,7 +51,8 @@ export function OutlineConversation({
   });
   const activeSessionId = controlledSessionId ?? uncontrolledSessionId;
   const [contextPanelOpen, setContextPanelOpen] = useState(false);
-  const attachmentState = useAssistantAttachments();
+  const internalAttachmentState = useAssistantAttachments();
+  const attachmentState = controlledAttachmentState ?? internalAttachmentState;
 
   useEffect(() => {
     if (controlledSessionId !== undefined || typeof window === "undefined") return;

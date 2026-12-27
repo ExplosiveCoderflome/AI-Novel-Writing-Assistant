@@ -398,12 +398,15 @@ test("ManuscriptReviewPanel & BookLearningSection interactive flows: plan, check
     assert.ok(document.body.textContent?.includes("参考稿开篇更紧凑"));
     assert.ok(document.body.textContent?.includes("连载前三章需要强留存"), "applicableConditions must render");
     assert.ok(document.body.textContent?.includes("前置异常信号"), "comparative suggestedLessons must render");
+    const preCancelDraftBtns = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes(zhReaderStudio.bookLearning.useLessonDraftAction));
+    assert.equal(preCancelDraftBtns.length, 1);
 
     const cancelBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.bookLearning.cancelSessionAction));
     assert.ok(cancelBtn);
     await act(async () => { cancelBtn.click(); });
     await flushUi(act);
     assert.ok(document.body.textContent?.includes(zhReaderStudio.bookLearning.sessionCancelledBadge));
+    assert.ok(!document.body.textContent?.includes("前置异常信号"), "cancelled comparative result must stay hidden (NB-47)");
 
     // Helper to set controlled input/textarea values reliably in React
     const setControlValue = (el, val) => {
@@ -453,9 +456,9 @@ test("ManuscriptReviewPanel & BookLearningSection interactive flows: plan, check
     assert.ok(bodyText.includes("汽笛响起。"), "afterQuote must render");
     assert.ok(bodyText.includes("动作开篇配环境锚点"), "recheck suggestedLessons must render");
 
-    // Apply suggested lesson draft, mutate recheckChapterOrder to 9, save retro -> must still bind recheck-1 and chapter 2!
+    // Apply suggested lesson draft from active recheck-1 (cancelled comparative result stays hidden per NB-47)
     const useDraftBtns = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes(zhReaderStudio.bookLearning.useLessonDraftAction));
-    assert.ok(useDraftBtns.length >= 2);
+    assert.equal(useDraftBtns.length, 1);
     await act(async () => {
       useDraftBtns[useDraftBtns.length - 1].click();
       setControlValue(getLabeledControl(zhReaderStudio.bookLearning.recheckChapterLabel), "9");

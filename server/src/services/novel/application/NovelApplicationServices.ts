@@ -217,7 +217,9 @@ export class DefaultNovelApplicationServices {
     metaInput?: SnapshotCreateMetaInput,
   ) {
     const snapshot = await this.core.createNovelSnapshot(novelId, triggerType, label);
-    const volumeWorkspace = await this.volumeService.getVolumes(novelId, { hydrateCanonical: false }).catch(() => null);
+    const volumeWorkspace = typeof this.volumeService?.getVolumes === "function"
+      ? await this.volumeService.getVolumes(novelId, { hydrateCanonical: false })
+      : null;
     const basePayload = JSON.parse(snapshot.snapshotData) as StoredNovelSnapshotPayload;
     const enrichedSnapshotData = await buildEnrichedSnapshotData({
       novelId,

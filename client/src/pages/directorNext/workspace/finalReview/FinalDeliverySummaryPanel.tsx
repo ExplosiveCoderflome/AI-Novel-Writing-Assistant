@@ -6,7 +6,7 @@ import type {
 } from "@ai-novel/shared/types/director/finalReview/contract";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { formatNumber, i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation } from "@/i18n";
 
 function changeKindLabel(kind: FinalApprovalStaleChapter["changeKind"]): string {
   const keyMap = {
@@ -151,13 +151,13 @@ export function FinalDeliverySummaryPanel({
           <ul className="space-y-1.5 text-[11px] leading-5">
             {summary.blockingErrors.map((issue) => (
               <li key={issue.code} className="rounded-md bg-background/70 px-2 py-1.5 text-foreground">
-                <div className="font-medium text-destructive">{issue.title}</div>
-                <div className="text-muted-foreground">{issue.detail}</div>
+                <div className="font-medium text-destructive">{localizeMessage(issue.titleUiMessage, issue.title)}</div>
+                <div className="text-muted-foreground">{localizeMessage(issue.detailUiMessage, issue.detail)}</div>
                 <div className="text-muted-foreground">
-                  {uiI18n.t("deliveryIssueImpactLabel", { ns: "directorNext" })}: {issue.impact}
+                  {uiI18n.t("deliveryIssueImpactLabel", { ns: "directorNext" })}: {localizeMessage(issue.impactUiMessage, issue.impact)}
                 </div>
                 <div className="font-medium text-foreground">
-                  {uiI18n.t("deliveryIssueNextStepLabel", { ns: "directorNext" })}: {issue.nextStep}
+                  {uiI18n.t("deliveryIssueNextStepLabel", { ns: "directorNext" })}: {localizeMessage(issue.nextStepUiMessage, issue.nextStep)}
                 </div>
               </li>
             ))}
@@ -174,7 +174,7 @@ export function FinalDeliverySummaryPanel({
           <ul className="space-y-1 text-[11px] leading-5 text-muted-foreground">
             {summary.advisories.map((issue) => (
               <li key={issue.code}>
-                <span className="font-medium text-foreground">{issue.title}</span> — {issue.detail} ({issue.nextStep})
+                <span className="font-medium text-foreground">{localizeMessage(issue.titleUiMessage, issue.title)}</span> — {localizeMessage(issue.detailUiMessage, issue.detail)} ({localizeMessage(issue.nextStepUiMessage, issue.nextStep)})
               </li>
             ))}
           </ul>

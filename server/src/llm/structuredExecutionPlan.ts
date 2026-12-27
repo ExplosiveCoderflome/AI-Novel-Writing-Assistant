@@ -63,7 +63,7 @@ export function buildStructuredFallbackTargetOptions(input: {
     taskType: input.taskType ?? ("planner" as TaskType),
     requestProtocol: input.fallback.requestProtocol ?? ("auto" as ModelRouteRequestProtocol),
     structuredStrategy: toStructuredOutputStrategy(input.fallback.structuredResponseFormat) ?? undefined,
-    reasoningEffort: input.fallback.reasoningEffort ?? undefined,
+    reasoningEffort: input.fallback.reasoningEffort,
   };
 }
 

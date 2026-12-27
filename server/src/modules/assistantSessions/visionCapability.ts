@@ -39,8 +39,8 @@ export async function resolveAssistantVisionCapability(input: {
         provider = provider || contract?.modelConfig?.route || "";
         model = model || contract?.modelConfig?.model || "";
       }
-    } catch {
-      // Fall through to planner route resolution.
+    } catch (error) {
+      console.warn("[assistant-vision] failed to resolve assistant-specific model selection", error);
     }
   }
 
@@ -49,8 +49,8 @@ export async function resolveAssistantVisionCapability(input: {
       const route = await resolveModel("planner");
       provider = provider || route.provider || "";
       model = model || route.model || "";
-    } catch {
-      // Leave empty if no model is configured yet.
+    } catch (error) {
+      console.warn("[assistant-vision] planner route unavailable while resolving vision capability", error);
     }
   }
 
@@ -63,7 +63,10 @@ export async function resolveAssistantVisionCapability(input: {
     };
   }
 
-  const secret = await secretStore.getProvider(provider as LLMProvider).catch(() => null);
+  const secret = await secretStore.getProvider(provider as LLMProvider).catch((error: unknown) => {
+    console.warn("[assistant-vision] failed to load provider settings for vision lookup", { provider, error });
+    return null;
+  });
   const capabilities = resolveModelCapabilities({
     provider: provider as LLMProvider,
     model,

@@ -34,6 +34,13 @@ export async function planAdaptiveDirectorWindow(input: {
   recentReaderFeedbackSummary?: string | null;
   provider?: LLMProvider;
   model?: string;
+  taskId?: string;
+  runId?: string;
+  chapterId?: string;
+  stage?: string;
+  entrypoint?: string;
+  signal?: AbortSignal;
+  runModelCall?: <T>(fn: () => Promise<T>) => Promise<T>;
 }): Promise<AdaptiveDirectorWindowPlan> {
   const fromOrder = Math.max(1, Math.floor(input.fromChapterOrder));
   const toOrder = Math.max(fromOrder, Math.floor(input.toChapterOrder));
@@ -61,7 +68,7 @@ export async function planAdaptiveDirectorWindow(input: {
   ]);
 
   const chapterByOrder = new Map(chapters.map((c) => [c.order, c]));
-  const plannedChapters = [];
+  const plannedChapters: Array<{ order: number; title: string; summary: string | null }> = [];
   for (let order = fromOrder; order <= toOrder; order += 1) {
     const ch = chapterByOrder.get(order);
     plannedChapters.push({
@@ -71,7 +78,7 @@ export async function planAdaptiveDirectorWindow(input: {
     });
   }
 
-  const aiResult = await runStructuredPrompt({
+  const invoke = () => runStructuredPrompt({
     asset: adaptiveWindowStrategyPrompt,
     promptInput: {
       bookTitle: novel?.title ?? "当前作品",
@@ -83,11 +90,18 @@ export async function planAdaptiveDirectorWindow(input: {
     },
     options: {
       novelId: input.novelId,
+      ...(input.taskId ? { taskId: input.taskId } : {}),
+      ...(input.runId ? { runId: input.runId } : {}),
+      ...(input.chapterId ? { chapterId: input.chapterId } : {}),
+      stage: input.stage ?? "experimental_adaptive_window",
+      entrypoint: input.entrypoint ?? "director_v2",
+      ...(input.signal ? { signal: input.signal } : {}),
       provider: input.provider,
       model: input.model,
       temperature: 0.25,
     },
   });
+  const aiResult = input.runModelCall ? await input.runModelCall(invoke) : await invoke();
 
   const proposalByOrder = new Map(aiResult.output.chapterPlans.map((p) => [p.chapterOrder, p]));
   const decisions: GuardedAdaptiveChapterDecision[] = [];

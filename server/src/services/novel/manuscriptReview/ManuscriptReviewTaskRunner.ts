@@ -33,6 +33,7 @@ import {
   computePlanFingerprint,
   countReadableChars,
   parseModelKey,
+  resolveEffectiveReviewModelKey,
   safeJsonParse,
   sha256Hex,
 } from "./types";
@@ -79,7 +80,12 @@ export async function createAndStartReviewTask(
   input: CreateReviewTaskInput,
 ): Promise<ManuscriptReviewTaskView> {
   const sourcePage = input.sourcePage ?? "studio";
-  const modelKey = buildModelKey(input.provider, input.model);
+  const resolvedModel = await resolveEffectiveReviewModelKey({
+    taskType: "review",
+    provider: input.provider,
+    model: input.model,
+  });
+  const modelKey = resolvedModel.modelKey || buildModelKey(input.provider, input.model);
 
   const novel = await prisma.novel.findUnique({
     where: { id: input.novelId },
@@ -287,7 +293,13 @@ function scheduleTaskExecution(taskId: string, executionToken: string): void {
           executionToken: null,
           finishedAt: new Date(),
         },
-      }).catch(() => undefined);
+      }).catch((persistError: unknown) => {
+        console.error("[manuscript-review] failed to persist task failure state", {
+          taskId,
+          executionToken,
+          error: persistError,
+        });
+      });
     })
     .finally(() => {
       const current = activeExecutions.get(taskId);
@@ -733,8 +745,8 @@ export async function pauseReviewTask(novelId: string, taskId: string): Promise<
       },
     });
     await tx.manuscriptReviewTaskChapter.updateMany({
-      where: { taskId: task.id, status: "running" },
-      data: { status: "pending" },
+      where: { taskId: task.id, status: { in: ["running", "failed"] } },
+      data: { status: "pending", errorMessage: null },
     });
     return task.executionToken;
   });
@@ -764,8 +776,8 @@ export async function cancelReviewTask(novelId: string, taskId: string): Promise
       },
     });
     await tx.manuscriptReviewTaskChapter.updateMany({
-      where: { taskId: task.id, status: "running" },
-      data: { status: "pending" },
+      where: { taskId: task.id, status: { in: ["running", "failed"] } },
+      data: { status: "pending", errorMessage: null },
     });
     return task.executionToken;
   });
@@ -789,8 +801,8 @@ export async function resumeReviewTask(novelId: string, taskId: string): Promise
       return false;
     }
     await tx.manuscriptReviewTaskChapter.updateMany({
-      where: { taskId: task.id, status: "running" },
-      data: { status: "pending" },
+      where: { taskId: task.id, status: { in: ["running", "failed"] } },
+      data: { status: "pending", errorMessage: null },
     });
     await tx.manuscriptReviewTask.update({
       where: { id: task.id },
@@ -876,8 +888,8 @@ export async function retryReviewTaskChapter(
         checkedAt: null,
       },
     });
-    await tx.manuscriptReviewTask.update({
-      where: { id: taskId },
+    const claimed = await tx.manuscriptReviewTask.updateMany({
+      where: { id: taskId, novelId, status: { not: "cancelled" } },
       data: {
         status: "running",
         executionToken: newToken,
@@ -890,6 +902,9 @@ export async function retryReviewTaskChapter(
         finishedAt: null,
       },
     });
+    if (claimed.count !== 1) {
+      throw new AppError("已取消的任务不能增量复查。", 409, { uiMessage: { key: "serviceErrors:reviewTaskCancelledCannotRecheck" } });
+    }
     return task.executionToken;
   });
 
@@ -951,9 +966,12 @@ export async function recheckAffectedChapters(
   const previousToken = await prisma.$transaction(async (tx) => {
     const task = await tx.manuscriptReviewTask.findFirst({
       where: { id: taskId, novelId },
-      select: { id: true, kind: true, executionToken: true, runEpoch: true, planFingerprint: true, modelKey: true },
+      select: { id: true, kind: true, status: true, executionToken: true, runEpoch: true, planFingerprint: true, modelKey: true },
     });
     if (!task) throw new AppError("找不到指定的审查任务。", 404, { uiMessage: { key: "serviceErrors:reviewTaskNotFound" } });
+    if (task.status === "cancelled") {
+      throw new AppError("已取消的任务不能增量复查。", 409, { uiMessage: { key: "serviceErrors:reviewTaskCancelledCannotRecheck" } });
+    }
     const kind = task.kind as ManuscriptReviewTaskKind;
     let updatedManuscriptVersion: string | undefined;
 
@@ -1050,8 +1068,8 @@ export async function recheckAffectedChapters(
       }
     }
 
-    await tx.manuscriptReviewTask.update({
-      where: { id: taskId },
+    const claimed = await tx.manuscriptReviewTask.updateMany({
+      where: { id: taskId, novelId, status: { not: "cancelled" } },
       data: {
         status: "running",
         executionToken: newToken,
@@ -1064,6 +1082,9 @@ export async function recheckAffectedChapters(
         finishedAt: null,
       },
     });
+    if (claimed.count !== 1) {
+      throw new AppError("已取消的任务不能增量复查。", 409, { uiMessage: { key: "serviceErrors:reviewTaskCancelledCannotRecheck" } });
+    }
     return task.executionToken;
   });
 
@@ -1131,7 +1152,7 @@ export async function generateReviewCandidatePreview(input: {
       taskId: input.taskId,
       itemKey: input.itemKey,
       status: "candidate_generated",
-    }).catch(() => undefined);
+    });
   }
 
   return {
@@ -1151,10 +1172,15 @@ export async function generateReviewCandidatePreview(input: {
  * with `pendingManualRecovery = true` so completed chapter results are preserved and
  * the author can explicitly resume from the source review page.
  */
-export async function recoverInterruptedReviewTasksOnStartup(): Promise<{ pausedCount: number }> {
+export async function recoverInterruptedReviewTasksOnStartup(options?: {
+  startedAt?: Date;
+}): Promise<{ pausedCount: number }> {
   const result = await prisma.$transaction(async (tx) => {
     const staleTasks = await tx.manuscriptReviewTask.findMany({
-      where: { status: { in: ["queued", "running"] } },
+      where: {
+        status: { in: ["queued", "running"] },
+        ...(options?.startedAt ? { updatedAt: { lte: options.startedAt } } : {}),
+      },
       select: { id: true },
     });
     if (staleTasks.length === 0) return { pausedCount: 0 };

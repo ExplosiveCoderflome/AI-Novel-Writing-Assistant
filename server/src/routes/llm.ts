@@ -215,13 +215,13 @@ router.post(
       const providerKey = await prisma.aPIKey.findUnique({
         where: { provider: body.provider },
         select: { baseURL: true, authMode: true },
-      }).catch(() => null);
+      });
       const effectiveBaseUrl = body.baseURL ?? providerKey?.baseURL ?? undefined;
       const effectiveAuthMode = body.authMode
         ?? (providerKey?.authMode === "x-api-key" || providerKey?.authMode === "none" || providerKey?.authMode === "bearer"
           ? providerKey.authMode
           : undefined);
-      const fallbackCfg = await getStructuredFallbackSettings().catch(() => null);
+      const fallbackCfg = await getStructuredFallbackSettings();
       const requiresStructured = body.taskType !== "writer" && body.taskType !== "chat";
       const strictJsonSchema = body.structuredResponseFormat === "json_schema";
 

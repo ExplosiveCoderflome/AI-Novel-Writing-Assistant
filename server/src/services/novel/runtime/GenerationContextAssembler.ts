@@ -224,85 +224,102 @@ export class GenerationContextAssembler {
         take: 12,
       }),
       chapter.order > 1
-        ? Promise.resolve().then(() => prisma.informationState.findMany({
-          where: {
-            snapshot: {
+        ? (typeof prisma.informationState?.findMany === "function"
+          ? prisma.informationState.findMany({
+            where: {
+              snapshot: {
+                novelId,
+                sourceChapter: { is: { order: { lt: chapter.order } } },
+              },
+            },
+            select: {
+              holderType: true,
+              holderRefId: true,
+              fact: true,
+              status: true,
+              summary: true,
+              snapshot: { select: { sourceChapter: { select: { order: true } } } },
+            },
+            orderBy: [
+              { snapshot: { sourceChapter: { order: "desc" } } },
+              { createdAt: "desc" },
+            ],
+            take: 120,
+          }).catch((error: unknown) => {
+            console.warn("[chapter-runtime] informationState enrichment degraded", { novelId, chapterId, error });
+            return [];
+          })
+          : Promise.resolve([]))
+        : Promise.resolve([]),
+      chapter.order > 1
+        ? (typeof prisma.characterState?.findMany === "function"
+          ? prisma.characterState.findMany({
+            where: {
+              snapshot: {
+                novelId,
+                sourceChapter: { is: { order: { lt: chapter.order } } },
+              },
+              OR: [
+                { AND: [{ knownFactsJson: { not: null } }, { knownFactsJson: { not: "" } }, { knownFactsJson: { not: "[]" } }] },
+                { AND: [{ misbeliefsJson: { not: null } }, { misbeliefsJson: { not: "" } }, { misbeliefsJson: { not: "[]" } }] },
+              ],
+            },
+            select: {
+              characterId: true,
+              knownFactsJson: true,
+              misbeliefsJson: true,
+              snapshot: { select: { sourceChapter: { select: { order: true } } } },
+            },
+            orderBy: [
+              { snapshot: { sourceChapter: { order: "desc" } } },
+              { createdAt: "desc" },
+            ],
+            take: 60,
+          }).catch((error: unknown) => {
+            console.warn("[chapter-runtime] characterState enrichment degraded", { novelId, chapterId, error });
+            return [];
+          })
+          : Promise.resolve([]))
+        : Promise.resolve([]),
+      chapter.order > 1
+        ? (typeof prisma.characterMindSnapshot?.findMany === "function"
+          ? prisma.characterMindSnapshot.findMany({
+            where: {
               novelId,
               sourceChapter: { is: { order: { lt: chapter.order } } },
             },
-          },
-          select: {
-            holderType: true,
-            holderRefId: true,
-            fact: true,
-            status: true,
-            summary: true,
-            snapshot: { select: { sourceChapter: { select: { order: true } } } },
-          },
-          orderBy: [
-            { snapshot: { sourceChapter: { order: "desc" } } },
-            { createdAt: "desc" },
-          ],
-          take: 120,
-        })).catch(() => [])
-        : Promise.resolve([]),
-      chapter.order > 1
-        ? Promise.resolve().then(() => prisma.characterState.findMany({
-          where: {
-            snapshot: {
-              novelId,
-              sourceChapter: { is: { order: { lt: chapter.order } } },
+            select: {
+              characterId: true,
+              privateIntent: true,
+              beliefsJson: true,
+              misbeliefsJson: true,
+              updatedAt: true,
+              sourceChapter: { select: { order: true } },
             },
-            OR: [
-              { AND: [{ knownFactsJson: { not: null } }, { knownFactsJson: { not: "" } }, { knownFactsJson: { not: "[]" } }] },
-              { AND: [{ misbeliefsJson: { not: null } }, { misbeliefsJson: { not: "" } }, { misbeliefsJson: { not: "[]" } }] },
-            ],
-          },
+            orderBy: [{ updatedAt: "desc" }],
+            take: 60,
+          }).catch((error: unknown) => {
+            console.warn("[chapter-runtime] characterMindSnapshot enrichment degraded", { novelId, chapterId, error });
+            return [];
+          })
+          : Promise.resolve([]))
+        : Promise.resolve([]),
+      typeof prisma.characterForwardAdjustment?.findMany === "function"
+        ? prisma.characterForwardAdjustment.findMany({
+          where: { novelId },
           select: {
             characterId: true,
-            knownFactsJson: true,
-            misbeliefsJson: true,
-            snapshot: { select: { sourceChapter: { select: { order: true } } } },
+            revision: true,
+            effectiveFromChapterOrder: true,
+            beforeJson: true,
+            afterJson: true,
           },
-          orderBy: [
-            { snapshot: { sourceChapter: { order: "desc" } } },
-            { createdAt: "desc" },
-          ],
-          take: 60,
-        })).catch(() => [])
+          orderBy: [{ effectiveFromChapterOrder: "asc" }, { revision: "asc" }],
+        }).catch((error: unknown) => {
+          console.warn("[chapter-runtime] characterForwardAdjustment enrichment degraded", { novelId, chapterId, error });
+          return [];
+        })
         : Promise.resolve([]),
-      chapter.order > 1
-        ? Promise.resolve().then(() => prisma.characterMindSnapshot.findMany({
-          where: {
-            novelId,
-            OR: [
-              { sourceChapter: { is: { order: { lt: chapter.order } } } },
-              { sourceChapterId: null },
-            ],
-          },
-          select: {
-            characterId: true,
-            privateIntent: true,
-            beliefsJson: true,
-            misbeliefsJson: true,
-            updatedAt: true,
-            sourceChapter: { select: { order: true } },
-          },
-          orderBy: [{ updatedAt: "desc" }],
-          take: 60,
-        })).catch(() => [])
-        : Promise.resolve([]),
-      Promise.resolve().then(() => prisma.characterForwardAdjustment.findMany({
-        where: { novelId },
-        select: {
-          characterId: true,
-          revision: true,
-          effectiveFromChapterOrder: true,
-          beforeJson: true,
-          afterJson: true,
-        },
-        orderBy: [{ effectiveFromChapterOrder: "asc" }, { revision: "asc" }],
-      })).catch(() => []),
       resolveEffectiveAuthorPreferences({
         novelId,
         chapterOrder: chapter.order,
@@ -310,7 +327,10 @@ export class GenerationContextAssembler {
       }),
       characterDynamicsQueryService.getOverview(novelId, {
         chapterOrder: chapter.order,
-      }).catch(() => null),
+      }).catch((error: unknown) => {
+        console.warn("[chapter-runtime] characterDynamics overview degraded", { novelId, chapterId, error });
+        return null;
+      }),
       prisma.characterMindSnapshot.findMany({
         where: { novelId, isCurrent: true },
         select: {

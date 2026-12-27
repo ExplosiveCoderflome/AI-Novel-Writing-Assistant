@@ -5,7 +5,7 @@ import type {
   SnapshotRestoreChecklistItemKey,
 } from "@ai-novel/shared/types/novelSnapshot";
 import { Badge } from "@/components/ui/badge";
-import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation } from "@/i18n";
 
 const ITEM_LABEL_KEYS = {
   chapter_directory: "historyAndCurve.checklistKeyChapterDirectory",
@@ -113,9 +113,13 @@ export function SnapshotRestoreChecklistPanel({
                     </span>
                     <CategoryBadge category={item.category} needsRebuild={item.needsRebuild} />
                   </div>
-                  <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{item.detail}</p>
+                  <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+                    {localizeMessage(item.detailUiMessage, item.detail)}
+                  </p>
                   {item.legacyCaveat ? (
-                    <p className="mt-0.5 text-[11px] leading-4 text-warning">{item.legacyCaveat}</p>
+                    <p className="mt-0.5 text-[11px] leading-4 text-warning">
+                      {localizeMessage(item.legacyCaveatUiMessage ?? undefined, item.legacyCaveat)}
+                    </p>
                   ) : null}
                 </li>
               ))}

@@ -32,6 +32,8 @@ export interface FinalChapter {
   sourceHash: string;
   findings: FinalFinding[] | null;
 }
+import type { UiMessage } from "../../api.js";
+
 export type FinalDeliveryIssueSeverity = "blocking" | "advisory";
 
 export type FinalDeliveryIssueActionKind =
@@ -51,6 +53,10 @@ export interface FinalDeliveryIssue {
   affectedChapterOrders: number[];
   nextStep: string;
   actionKind?: FinalDeliveryIssueActionKind;
+  titleUiMessage?: UiMessage;
+  detailUiMessage?: UiMessage;
+  impactUiMessage?: UiMessage;
+  nextStepUiMessage?: UiMessage;
 }
 
 export interface FinalDeliveryChapterScope {

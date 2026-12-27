@@ -121,8 +121,18 @@ export function buildSnapshotRestoreChecklist(
       category: "no_record",
       group: "content",
       needsRebuild: false,
-      detail: "作品快照不保存角色状态、人物资料与关系网络，原书恢复时会完整保留当前数据。",
+      detail: isNewCopy
+        ? "作品快照不保存角色状态、人物资料与关系网络，新副本不会继承这部分数据；原书现值保持不变。"
+        : "作品快照不保存角色状态、人物资料与关系网络，原书恢复时会完整保留当前数据。",
       legacyCaveat: "新旧快照均不包含角色与关系数据。",
+      detailUiMessage: {
+        key: isNewCopy
+          ? "directorNext:historyAndCurve.checklistDetail.charactersAndRelationsNewCopy"
+          : "directorNext:historyAndCurve.checklistDetail.charactersAndRelationsRestore",
+      },
+      legacyCaveatUiMessage: {
+        key: "directorNext:historyAndCurve.checklistDetail.charactersAndRelationsCaveat",
+      },
     },
     {
       key: "world",
@@ -130,49 +140,102 @@ export function buildSnapshotRestoreChecklist(
       group: "content",
       needsRebuild: false,
       detail: coverage.hasWorldSliceChecksum
-        ? "仅保存世界切片校验摘要用于变更提示，不包含完整世界设定。"
-        : "作品快照不保存世界设定，原书恢复时会完整保留当前世界设定。",
+        ? (isNewCopy
+          ? "仅保存世界切片校验摘要，新副本不会继承完整世界设定；原书现值保持不变。"
+          : "仅保存世界切片校验摘要用于变更提示，不包含完整世界设定。")
+        : (isNewCopy
+          ? "作品快照不保存世界设定，新副本不会继承世界设定；原书现值保持不变。"
+          : "作品快照不保存世界设定，原书恢复时会完整保留当前世界设定。"),
       legacyCaveat: worldLegacyCaveat,
+      detailUiMessage: {
+        key: coverage.hasWorldSliceChecksum
+          ? (isNewCopy
+            ? "directorNext:historyAndCurve.checklistDetail.worldChecksumNewCopy"
+            : "directorNext:historyAndCurve.checklistDetail.worldChecksumRestore")
+          : (isNewCopy
+            ? "directorNext:historyAndCurve.checklistDetail.worldNewCopy"
+            : "directorNext:historyAndCurve.checklistDetail.worldRestore"),
+      },
+      legacyCaveatUiMessage: {
+        key: coverage.hasWorldSliceChecksum
+          ? "directorNext:historyAndCurve.checklistDetail.worldCaveatChecksum"
+          : "directorNext:historyAndCurve.checklistDetail.worldCaveatNone",
+      },
     },
     {
       key: "events",
       category: "no_record",
       group: "content",
       needsRebuild: false,
-      detail: "作品快照不保存时间线事件账本，需保留现有记录或基于正文重新整理。",
+      detail: isNewCopy
+        ? "作品快照不保存时间线事件账本，新副本不会继承这些记录；原书现值保持不变。"
+        : "作品快照不保存时间线事件账本，需保留现有记录或基于正文重新整理。",
       legacyCaveat: null,
+      detailUiMessage: {
+        key: isNewCopy
+          ? "directorNext:historyAndCurve.checklistDetail.eventsNewCopy"
+          : "directorNext:historyAndCurve.checklistDetail.eventsRestore",
+      },
     },
     {
       key: "resources",
       category: "no_record",
       group: "content",
       needsRebuild: false,
-      detail: "作品快照不保存角色与道具资源账本，原书恢复时会完整保留现有记录。",
+      detail: isNewCopy
+        ? "作品快照不保存角色与道具资源账本，新副本不会继承这些记录；原书现值保持不变。"
+        : "作品快照不保存角色与道具资源账本，原书恢复时会完整保留现有记录。",
       legacyCaveat: null,
+      detailUiMessage: {
+        key: isNewCopy
+          ? "directorNext:historyAndCurve.checklistDetail.resourcesNewCopy"
+          : "directorNext:historyAndCurve.checklistDetail.resourcesRestore",
+      },
     },
     {
       key: "foreshadowing",
       category: "no_record",
       group: "content",
       needsRebuild: false,
-      detail: "作品快照不保存伏笔台账与回收状态，原书恢复时会完整保留现有记录。",
+      detail: isNewCopy
+        ? "作品快照不保存伏笔台账与回收状态，新副本不会继承这些记录；原书现值保持不变。"
+        : "作品快照不保存伏笔台账与回收状态，原书恢复时会完整保留现有记录。",
       legacyCaveat: null,
+      detailUiMessage: {
+        key: isNewCopy
+          ? "directorNext:historyAndCurve.checklistDetail.foreshadowingNewCopy"
+          : "directorNext:historyAndCurve.checklistDetail.foreshadowingRestore",
+      },
     },
     {
       key: "preferences",
       category: "no_record",
       group: "content",
       needsRebuild: false,
-      detail: "作品快照不保存作者偏好、反 AI 规则与审批偏好，恢复时会保留当前设置。",
+      detail: isNewCopy
+        ? "作品快照不保存作者偏好、反 AI 规则与审批偏好，新副本不会继承原书设置；原书现值保持不变。"
+        : "作品快照不保存作者偏好、反 AI 规则与审批偏好，恢复时会保留当前设置。",
       legacyCaveat: null,
+      detailUiMessage: {
+        key: isNewCopy
+          ? "directorNext:historyAndCurve.checklistDetail.preferencesNewCopy"
+          : "directorNext:historyAndCurve.checklistDetail.preferencesRestore",
+      },
     },
     {
       key: "confirmed_impacts",
       category: "no_record",
       group: "content",
       needsRebuild: false,
-      detail: "作品快照不保存已确认的角色/改书影响提案，原书恢复时会保留既有记录。",
+      detail: isNewCopy
+        ? "作品快照不保存已确认的角色/改书影响提案，新副本不会继承这些记录；原书现值保持不变。"
+        : "作品快照不保存已确认的角色/改书影响提案，原书恢复时会保留既有记录。",
       legacyCaveat: null,
+      detailUiMessage: {
+        key: isNewCopy
+          ? "directorNext:historyAndCurve.checklistDetail.confirmedImpactsNewCopy"
+          : "directorNext:historyAndCurve.checklistDetail.confirmedImpactsRestore",
+      },
     },
     {
       key: "search_index",

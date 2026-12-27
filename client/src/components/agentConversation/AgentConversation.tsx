@@ -47,6 +47,17 @@ interface Props<Result extends { id: string; status: string }> {
   onAfterSend?: () => void;
 }
 
+function buildExtrasSignature(extras: Partial<AgentTurnInput>): string {
+  const attachments = extras.attachments ?? [];
+  const attParts = attachments.map((att) => {
+    if (att.kind === "document") {
+      return `d:${att.id}:${att.fileName}:${att.mimeType}:${att.sizeBytes}:${att.textContent.length}:${att.textContent.slice(0, 32)}:${att.textContent.slice(-32)}`;
+    }
+    return `i:${att.id}:${att.fileName}:${att.mimeType}:${att.sizeBytes}:${att.dataUrl.length}:${att.dataUrl.slice(0, 32)}:${att.dataUrl.slice(-32)}`;
+  });
+  return `${extras.imageFallbackMode ?? ""}|${attParts.join("|")}`;
+}
+
 export function AgentConversation<Result extends { id: string; status: string }>({
   adapter, title, context, confirmationHint, welcome, inputLabel, placeholder, followUpPlaceholder, initialAction, followUpAction, versionLabel,
   maxLength, disabled, value, onChange, canContinue, describeResult, draftPreview, followUpTopic, renderResult, onOpenResult,
@@ -94,10 +105,19 @@ export function AgentConversation<Result extends { id: string; status: string }>
     if (!canSend) return;
     const requestText = value.trim(), parentResultId = parent?.result.id;
     const extras = buildExtraSendInput?.() ?? {};
-    const previous = attempted.current;
-    const input = !extras.attachments?.length && previous && previous.requestText === requestText && previous.parentResultId === parentResultId
-      ? { ...previous, ...extras } : { requestId: Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""), requestText, parentResultId, ...extras };
-    attempted.current = input;
+    const extrasSignature = buildExtrasSignature(extras);
+    const previous = attempted.current as (AgentTurnInput & { __extrasSignature?: string }) | null;
+    const isExactRetry = Boolean(
+      previous
+      && previous.requestText === requestText
+      && previous.parentResultId === parentResultId
+      && previous.__extrasSignature === extrasSignature,
+    );
+    const requestId = isExactRetry
+      ? previous!.requestId
+      : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+    const input: AgentTurnInput = { requestId, requestText, parentResultId, ...extras };
+    attempted.current = Object.assign({ ...input }, { __extrasSignature: extrasSignature });
     send.mutate(input);
   }
   function compose(text: string) { onChange(text); editor.current?.focus(); }

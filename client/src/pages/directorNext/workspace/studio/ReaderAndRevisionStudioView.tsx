@@ -115,20 +115,20 @@ export function ReaderAndRevisionStudioView({
             <div className="space-y-1.5 text-foreground/90">
               {understanding.whatAuthorWantsToExpress ? (
                 <p>
-                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingExpress")}：</span>
+                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingExpress")}{t("readerStudio.punctuation.colon")}</span>
                   {understanding.whatAuthorWantsToExpress}
                 </p>
               ) : null}
               {understanding.desiredReaderExperience ? (
                 <p>
-                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingExperience")}：</span>
+                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingExperience")}{t("readerStudio.punctuation.colon")}</span>
                   {understanding.desiredReaderExperience}
                 </p>
               ) : null}
               {understanding.absoluteForbiddenRedLines.length > 0 ? (
                 <p>
-                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingRedLines")}：</span>
-                  {understanding.absoluteForbiddenRedLines.join("；")}
+                  <span className="font-medium text-muted-foreground">{t("readerStudio.understandingRedLines")}{t("readerStudio.punctuation.colon")}</span>
+                  {understanding.absoluteForbiddenRedLines.join(t("readerStudio.punctuation.semicolon"))}
                 </p>
               ) : null}
             </div>

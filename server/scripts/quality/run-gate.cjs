@@ -156,6 +156,14 @@ const tests = [
   "tests/novelProduction/directorResourceConfirmation.test.js",
   "tests/novelProduction/qualityGradeAvailability.test.js",
   "tests/novelProduction/acceptanceCache.test.js",
+  "tests/novelProduction/acceptanceUnifiedPrep.test.js",
+  "tests/chapterInvocationReceipt.test.js",
+  "tests/writingEvalHarness.test.js",
+  "tests/decisionReplayAndRecovery.test.js",
+  "tests/storyReadScopeSqlite.test.js",
+  "tests/bookUnderstandingD2Sqlite.test.js",
+  "tests/independentReaderD1Sqlite.test.js",
+  "tests/longFormExportR3Sqlite.test.js",
   "tests/chapterLayeredContext.test.js",
   "tests/promptContextBrokerRuntime.test.js",
   "tests/chapterAcceptanceAssessmentService.test.js",
@@ -246,6 +254,7 @@ const tests = [
   "tests/assistantEnhancements508Sqlite.test.js",
   "tests/directorNext/issue417Batch5A4TimeMachineSqlite.test.js",
   "tests/directorNext/issue417Batch5C2DeliveryAndRecoverySqlite.test.js",
+  "tests/pr660ReviewCleanupRegressionsSqlite.test.js",
 ];
 
 for (const args of [

@@ -223,10 +223,14 @@ export async function loadAssistantSessionSummaries(
     }
 
     const customTitle = meta?.title ?? null;
-    const fallbackTitle = item?.launchedTitle
+    const derivedTitle = item?.launchedTitle
       || item?.briefTitle
       || item?.firstRequestText?.slice(0, 28)
-      || (isDefault ? "默认会话" : "新对话");
+      || null;
+    const fallbackTitleKind: "default" | "new" | undefined = !customTitle && !derivedTitle
+      ? (isDefault ? "default" : "new")
+      : undefined;
+    const fallbackTitle = derivedTitle || (isDefault ? "默认会话" : "新对话");
     const createdAt = item?.earliestAt.toISOString() ?? meta?.createdAt ?? new Date(0).toISOString();
     const updatedAt = item
       ? new Date(Math.max(item.latestRow.createdAt.getTime(), meta ? Date.parse(meta.updatedAt) || 0 : 0)).toISOString()
@@ -238,6 +242,7 @@ export async function loadAssistantSessionSummaries(
       resourceId: parsed.resourceId,
       title: customTitle || fallbackTitle,
       customTitle,
+      ...(fallbackTitleKind ? { fallbackTitleKind } : {}),
       previewText: item?.briefLogline || item?.latestRow.requestText.slice(0, 80) || "",
       turnCount: item?.turnCount ?? 0,
       createdAt,
@@ -313,6 +318,38 @@ export async function deleteAssistantSessionByScope(
     : [];
 
   const allTurnIds = [...rows.map((row) => row.id), ...trialTurnIds];
+  const deletedOutlineProposalIds = new Set<string>();
+  if (kind === "outline_workbench") {
+    for (const row of rows) {
+      if (row.resultId) deletedOutlineProposalIds.add(row.resultId);
+    }
+    if (sessionId === DEFAULT_ASSISTANT_SESSION_ID) {
+      const scopePrefix = buildAssistantScopePrefix("outline_workbench", resourceId);
+      const [otherTurns, projectProposals] = await Promise.all([
+        db.agentConversationTurn.findMany({
+          where: {
+            scopeKey: { startsWith: scopePrefix, not: scopeKey },
+            resultId: { not: null },
+          },
+          select: { scopeKey: true, resultId: true },
+        }),
+        db.outlineProposal.findMany({
+          where: { projectId: resourceId, kind: { in: ["edit", "initial_generation"] } },
+          select: { id: true },
+        }),
+      ]);
+      const referencedByOthers = new Set(
+        otherTurns
+          .filter((turn) => turn.scopeKey.startsWith(`${scopePrefix},`) && turn.resultId)
+          .map((turn) => turn.resultId!),
+      );
+      for (const proposal of projectProposals) {
+        if (!referencedByOthers.has(proposal.id)) {
+          deletedOutlineProposalIds.add(proposal.id);
+        }
+      }
+    }
+  }
 
   await db.$transaction(async (tx) => {
     await tx.agentConversationTurn.deleteMany({ where: { scopeKey } });
@@ -320,6 +357,9 @@ export async function deleteAssistantSessionByScope(
       await tx.agentConversationTurn.deleteMany({ where: { scopeKey: trialScopeKey } });
     }
   });
+  if (deletedOutlineProposalIds.size > 0) {
+    await store.addDeletedOutlineProposalIds(resourceId, Array.from(deletedOutlineProposalIds));
+  }
   await store.deleteSessionMeta(scopeKey);
   await store.deleteTurnAttachments(allTurnIds);
 }
@@ -361,8 +401,12 @@ export async function runAssistantSessionCleanup(
     for (let index = 0; index < sorted.length; index += 1) {
       const session = sorted[index];
       const uniqueKey = `${session.assistantKind}:${session.resourceId}:${session.sessionId}`;
+      // Honor "keep at least N latest sessions": newest N sessions are never marked for cleanup even if expired.
+      if (typeof keepLatestCount === "number" && index < keepLatestCount) {
+        continue;
+      }
       const isExpired = cutoffMs !== null && Date.parse(session.updatedAt) < cutoffMs;
-      const isOverLimit = typeof keepLatestCount === "number" && index >= keepLatestCount;
+      const isOverLimit = cutoffMs === null && typeof keepLatestCount === "number" && index >= keepLatestCount;
       if (!isExpired && !isOverLimit) continue;
 
       if (isSessionProtectedFromAutoCleanup(session, keepLaunched)) {

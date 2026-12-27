@@ -75,6 +75,28 @@ function harness(generate, deps = {}) {
   const cache = new Map();
   const scheduled = [];
   const delayed = [];
+  const intervalEvents = [];
+  const trackedSetInterval = (fn, ms, ...args) => {
+    const raw = setInterval(fn, ms, ...args);
+    const event = { ms, unrefCalled: false, cleared: false, handle: raw };
+    intervalEvents.push(event);
+    const wrapped = {
+      unref() {
+        event.unrefCalled = true;
+        return typeof raw.unref === "function" ? raw.unref() : wrapped;
+      },
+      ref() {
+        return typeof raw.ref === "function" ? raw.ref() : wrapped;
+      },
+    };
+    wrapped.__raw = raw;
+    return wrapped;
+  };
+  const trackedClearInterval = (timer) => {
+    const event = intervalEvents.find((item) => item.handle === (timer?.__raw ?? timer));
+    if (event) event.cleared = true;
+    clearInterval(timer?.__raw ?? timer);
+  };
   class AppError extends Error { constructor(message, statusCode) { super(message); this.statusCode = statusCode; } }
   class Workflow {
     async markTaskRunning(id, input) {
@@ -139,7 +161,7 @@ function harness(generate, deps = {}) {
       throw new Error("Unexpected dependency: " + id);
     };
     vm.runInNewContext(code, { module, exports: module.exports, require: requireStub, console, Date,
-      setImmediate: (cb) => scheduled.push(cb), setInterval, clearInterval, setTimeout, clearTimeout }, { filename: file });
+      setImmediate: (cb) => scheduled.push(cb), setInterval: trackedSetInterval, clearInterval: trackedClearInterval, setTimeout, clearTimeout }, { filename: file });
     return module.exports;
   }
   const Production = load(path.join(moduleRoot, "application/ShortStoryProductionService.ts")).ShortStoryProductionService;
@@ -148,7 +170,7 @@ function harness(generate, deps = {}) {
     production.schedule = (id) => scheduled.push(id);
     production.scheduleDelayed = (id, delayMs) => delayed.push({ id, delayMs });
   }
-  return { production, calls, scheduled, delayed };
+  return { production, calls, scheduled, delayed, intervalEvents };
 }
 
 test("#533 unexpired generating segment waits for lease without skipping to segment 3 or failing task, then finishes after lease expires", async () => {
@@ -408,4 +430,19 @@ test("#533 a superseded full audit cannot change a newer checkpoint or saved aud
   assert.equal(result.checkpointType, "workflow_completed");
   const saved = await prisma.shortStoryPlan.findUniqueOrThrow({ where: { id: f.saved.id } });
   assert.equal(JSON.parse(saved.auditResultJson).summary, "当前审校");
+});
+
+test("#533 regression (NB-28): segment heartbeat stays ref'd during generation and is cleared afterwards", async () => {
+  const f = await fixture({ status: "pending" });
+  const h = harness(async (input) => {
+    if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "通过", issues: [] };
+    return { content: `第${input.promptInput.segment.order}段正文`, continuitySummary: `第${input.promptInput.segment.order}段摘要。` };
+  }, { segmentLeaseMs: 2_000, segmentHeartbeatMs: 500 });
+
+  await h.production.run(f.task.id);
+  assert.ok(h.intervalEvents.length >= 1, "segment generation must register a heartbeat interval");
+  for (const evt of h.intervalEvents) {
+    assert.equal(evt.unrefCalled, false, "heartbeat interval must NOT call .unref() during generation");
+    assert.equal(evt.cleared, true, "heartbeat interval must be cleared after generation finishes");
+  }
 });

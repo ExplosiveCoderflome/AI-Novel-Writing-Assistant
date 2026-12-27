@@ -900,6 +900,7 @@ export default {
   "learningRecheckQuestionRequired": "请填写需要复查的原始问题。",
   "learningRecheckChaptersRequired": "请提供修改前后均可读取的同范围章节正文。",
   "learningRetrospectiveNotFound": "找不到对应的改稿复盘记录。",
+  "learningRetrospectiveConflict": "复盘记录正在同步中，请稍后重试。",
   "learningReferenceCannotBeSelf": "请选择不同于当前作品的参考书稿。",
   "learningReferenceBookNotFound": "找不到所选参考作品。",
   "learningReferenceVersionNotFound": "找不到可用的参考书稿版本。",

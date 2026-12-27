@@ -12,35 +12,68 @@ import { buildPlannerPromptRequest } from "../plannerLlm";
 import { readChapterPlanInputs } from "./readInputs";
 import type { ChapterPlanPreparationDependencies,GenerateChapterPlanOptions } from "./types";
 
+function parseCharacterAliases(aliasesJson: string | null | undefined): string[] {
+  if (!aliasesJson?.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(aliasesJson);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((s) => s.trim())
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Resolves only characters explicitly scheduled to appear in `chapterOrder`
  * (validated against the novel's character roster). Never falls back to the
  * whole-book roster or volume-wide core flags so absent characters cannot
  * falsely trigger character-level exceptions or leak character-scoped rules.
+ *
+ * When `CharacterDynamicsMutationService.rebuildDynamics` backfills an omitted
+ * `plannedChapterOrders` array with every chapter in the volume, treat it as a
+ * full-volume backfill and only include the character if their name or alias is
+ * explicitly mentioned in this chapter's own planning text.
  */
 export function resolveChapterPlanPreferenceCharacterIds(input: {
   chapterOrder: number;
-  characters: ReadonlyArray<{ id: string }>;
+  characters: ReadonlyArray<{ id: string; name?: string; aliasesJson?: string | null }>;
   characterDynamicsOverview?: {
     characters?: ReadonlyArray<{
       characterId: string;
       plannedChapterOrders?: ReadonlyArray<number>;
     }>;
   } | null;
+  volumeChapterOrders?: ReadonlyArray<number>;
+  chapterMentionText?: string | null;
 }): string[] {
-  const validCharacterIds = new Set(input.characters.map((item) => item.id));
-  if (validCharacterIds.size === 0 || !input.characterDynamicsOverview?.characters?.length) {
+  const characterById = new Map(input.characters.map((item) => [item.id, item]));
+  if (characterById.size === 0 || !input.characterDynamicsOverview?.characters?.length) {
     return [];
   }
+  const volumeOrders = Array.isArray(input.volumeChapterOrders)
+    ? Array.from(new Set(input.volumeChapterOrders))
+    : [];
+  const mentionText = (input.chapterMentionText ?? "").toLocaleLowerCase("zh-Hans-CN");
   const plannedIds = new Set<string>();
   for (const item of input.characterDynamicsOverview.characters) {
-    if (
-      validCharacterIds.has(item.characterId)
-      && Array.isArray(item.plannedChapterOrders)
-      && item.plannedChapterOrders.includes(input.chapterOrder)
-    ) {
-      plannedIds.add(item.characterId);
+    const char = characterById.get(item.characterId);
+    if (!char || !Array.isArray(item.plannedChapterOrders) || !item.plannedChapterOrders.includes(input.chapterOrder)) {
+      continue;
     }
+    const plannedSet = new Set(item.plannedChapterOrders);
+    const isFullVolumeBackfill = volumeOrders.length > 1
+      && volumeOrders.every((order) => plannedSet.has(order));
+    if (isFullVolumeBackfill) {
+      if (!mentionText) continue;
+      const names = [char.name ?? "", ...parseCharacterAliases(char.aliasesJson)]
+        .map((n) => n.trim().toLocaleLowerCase("zh-Hans-CN"))
+        .filter((n) => n.length > 0);
+      if (names.length === 0 || !names.some((n) => mentionText.includes(n))) {
+        continue;
+      }
+    }
+    plannedIds.add(item.characterId);
   }
   return Array.from(plannedIds);
 }
@@ -192,10 +225,29 @@ export async function prepareChapterPlan(novelId: string, chapterId: string, opt
           : "",
       ].filter(Boolean).join("\n")
     : "无";
+  const currentVolume = mappedVolumes.find((volume) =>
+    volume.chapters.some((item) => item.chapterOrder === chapter.order),
+  );
+  const currentVolumeChapter = currentVolume?.chapters.find((item) => item.chapterOrder === chapter.order);
+  const chapterPlotBeatText = plotBeats
+    .filter((item) => item.chapterOrder === chapter.order)
+    .map((item) => `${item.title} ${item.content}`)
+    .join(" ");
+  const chapterMentionText = [
+    chapter.title,
+    chapter.taskSheet,
+    chapter.expectation,
+    currentVolumeChapter?.title,
+    currentVolumeChapter?.summary,
+    currentVolumeChapter?.taskSheet,
+    chapterPlotBeatText,
+  ].filter(Boolean).join("\n");
   const chapterPreferenceCharacterIds = resolveChapterPlanPreferenceCharacterIds({
     chapterOrder: chapter.order,
     characters,
     characterDynamicsOverview,
+    volumeChapterOrders: currentVolume?.chapters.map((item) => item.chapterOrder),
+    chapterMentionText,
   });
   const effectiveAuthorPreferences = resolveEffectiveAuthorPreferencesFromRows(authorPreferenceRows, {
     novelId,

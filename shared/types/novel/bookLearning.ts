@@ -1,3 +1,4 @@
+import type { UiMessage } from "../api.js";
 import type { AuthorPreferenceDimension, AuthorPreferenceScope } from "./authorPersonalization.js";
 
 export const COMPARATIVE_STUDY_DIMENSIONS = [
@@ -22,6 +23,7 @@ export const BOOK_LEARNING_SESSION_TYPES = [
 export type BookLearningSessionType = (typeof BOOK_LEARNING_SESSION_TYPES)[number];
 
 export const BOOK_LEARNING_SESSION_STATUSES = [
+  "running",
   "completed",
   "cancelled",
   "failed",
@@ -42,6 +44,7 @@ export interface ComparativeSourceOption {
   title: string;
   chapterCount: number;
   subtitle?: string;
+  subtitleUiMessage?: UiMessage;
 }
 
 export interface ComparativeIsolationAudit {

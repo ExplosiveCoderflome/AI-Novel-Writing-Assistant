@@ -35,6 +35,7 @@ export async function runNovelComparativeStudy(
     focusQuestion?: string;
     provider?: string;
     model?: string;
+    async?: boolean;
   },
 ) {
   const { data } = await apiClient.post<ApiResponse<BookLearningSessionView>>(

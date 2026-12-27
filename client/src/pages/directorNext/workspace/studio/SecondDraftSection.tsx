@@ -46,9 +46,19 @@ export function SecondDraftSection({
   const [undoReceipt, setUndoReceipt] = useState<SecondDraftUndoReceipt | null>(null);
 
   const passLabel = (pass: SecondDraftPassType) => {
-    if (pass === "continuity") return t("readerStudio.secondDraft.passContinuity");
-    if (pass === "structure") return t("readerStudio.secondDraft.passStructure");
-    return t("readerStudio.secondDraft.passLanguage");
+    switch (pass) {
+      case "continuity":
+        return t("readerStudio.secondDraft.passContinuity");
+      case "structure":
+        return t("readerStudio.secondDraft.passStructure");
+      case "character":
+        return t("readerStudio.secondDraft.passCharacter");
+      case "final_reading":
+        return t("readerStudio.secondDraft.passFinalReading");
+      case "language":
+      default:
+        return t("readerStudio.secondDraft.passLanguage");
+    }
   };
 
   const togglePass = (pass: SecondDraftPassType) => {
@@ -110,8 +120,17 @@ export function SecondDraftSection({
       if (data.undoReceipt) {
         setUndoReceipt(data.undoReceipt);
       }
-      toast.success(t("readerStudio.secondDraft.applySuccess", { applied: data.appliedIds.length }));
-      if (data.skippedIds.length > 0 || data.failedItems.length > 0) {
+      if (data.appliedIds.length > 0) {
+        toast.success(t("readerStudio.secondDraft.applySuccess", { applied: data.appliedIds.length }));
+      } else {
+        const firstReason = data.failedItems[0]?.reason ?? "";
+        toast.error(t("readerStudio.secondDraft.applyNoneApplied", {
+          skipped: data.skippedIds.length,
+          failed: data.failedItems.length,
+          reason: firstReason,
+        }));
+      }
+      if (data.appliedIds.length > 0 && (data.skippedIds.length > 0 || data.failedItems.length > 0)) {
         toast.info(t("readerStudio.secondDraft.applySkippedAndFailed", {
           skipped: data.skippedIds.length,
           failed: data.failedItems.length,
@@ -336,7 +355,7 @@ export function SecondDraftSection({
                   </div>
                   {prop.impactWarning ? (
                     <p className="text-xs text-amber-700 dark:text-amber-300">
-                      {t("readerStudio.secondDraft.impactLabel")}：{prop.impactWarning}
+                      {t("readerStudio.secondDraft.impactLabel")}{t("readerStudio.punctuation.colon")}{prop.impactWarning}
                     </p>
                   ) : null}
                 </div>

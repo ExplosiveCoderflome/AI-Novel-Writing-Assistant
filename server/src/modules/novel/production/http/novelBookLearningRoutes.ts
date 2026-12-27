@@ -38,6 +38,7 @@ const comparativeStudyBodySchema = z.object({
   focusQuestion: z.string().trim().max(800).optional(),
   provider: z.string().trim().min(1).optional(),
   model: z.string().trim().min(1).optional(),
+  async: z.boolean().optional(),
 }).refine((v) => v.toChapterOrder >= v.fromChapterOrder, {
   message: "结束章号不能小于起始章号",
 });
@@ -123,7 +124,7 @@ export function registerNovelBookLearningRoutes(deps: {
           novelId: paramStr(req.params.id),
           ...req.body,
         });
-        res.status(201).json({ success: true, data });
+        res.status(req.body.async ? 202 : 201).json({ success: true, data });
       } catch (error) {
         next(error);
       }

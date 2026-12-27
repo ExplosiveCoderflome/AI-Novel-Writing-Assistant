@@ -27,6 +27,19 @@ import {
 import { toast } from "@/components/ui/toast";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 
+function resolveSessionDisplayTitle(
+  session: Pick<AssistantSessionSummary, "title" | "customTitle" | "fallbackTitleKind">,
+): string {
+  if (session.customTitle) return session.customTitle;
+  if (session.fallbackTitleKind === "default") {
+    return uiI18n.t("sessionDefaultTitle", { ns: "agentConversation" });
+  }
+  if (session.fallbackTitleKind === "new") {
+    return uiI18n.t("sessionNewClean", { ns: "agentConversation" });
+  }
+  return session.title;
+}
+
 export function AssistantSessionBar({
   assistantKind,
   resourceId,
@@ -217,7 +230,7 @@ export function AssistantSessionBar({
     const needsForce = session.protectionReason === "launched_book" || session.protectionReason === "pending_proposal";
     const promptText = needsForce
       ? uiI18n.t("sessionForceDeleteConfirm", { ns: "agentConversation" })
-      : uiI18n.t("sessionDeleteConfirm", { ns: "agentConversation", title: session.title });
+      : uiI18n.t("sessionDeleteConfirm", { ns: "agentConversation", title: resolveSessionDisplayTitle(session) });
     if (!window.confirm(promptText)) return;
     deleteMutation.mutate({ sessionId: session.sessionId, force: needsForce });
   };
@@ -252,7 +265,7 @@ export function AssistantSessionBar({
           ) : null}
           {sessions.map((item) => (
             <option key={item.sessionId} value={item.sessionId}>
-              {item.title} ({uiI18n.t("sessionTurnCount", { ns: "agentConversation", count: item.turnCount })})
+              {resolveSessionDisplayTitle(item)} ({uiI18n.t("sessionTurnCount", { ns: "agentConversation", count: item.turnCount })})
             </option>
           ))}
         </select>
@@ -351,7 +364,7 @@ export function AssistantSessionBar({
                               className="block w-full text-left"
                             >
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="truncate font-medium text-foreground">{item.title}</span>
+                                <span className="truncate font-medium text-foreground">{resolveSessionDisplayTitle(item)}</span>
                                 <span className="text-[10px] text-muted-foreground">
                                   {uiI18n.t("sessionTurnCount", { ns: "agentConversation", count: item.turnCount })}
                                 </span>
@@ -382,7 +395,7 @@ export function AssistantSessionBar({
                               aria-label={uiI18n.t("sessionRename", { ns: "agentConversation" })}
                               onClick={() => {
                                 setEditingId(item.sessionId);
-                                setEditingTitle(item.customTitle || item.title);
+                                setEditingTitle(item.customTitle || resolveSessionDisplayTitle(item));
                               }}
                             >
                               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />

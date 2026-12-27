@@ -28,6 +28,7 @@ import { VolumeRhythm } from "./workspace/volumeRhythm/VolumeRhythm";
 import { OutlineLocalReview, type LocalReviewDraft } from "./workspace/OutlineLocalReview";
 import type { LocalTarget } from "./workspace/outlineReviewThread";
 import { OutlineFeedbackPanel, shouldShowOutlineFeedbackPanel } from "./OutlineFeedbackPanel";
+import { useAssistantAttachments } from "@/components/agentConversation/useAssistantAttachments";
 import { OutlineConversation } from "./workspace/OutlineConversation";
 import { AssistantSessionBar } from "@/components/agentConversation/AssistantSessionBar";
 import { OutlineRevisionPanel } from "./OutlineRevisionPanel";
@@ -231,6 +232,7 @@ function OutlineWorkspace({ id }: { id: string }) {
     const localOwner = p.characterId ?? p.chapterId ?? p.volumeId;
     return localOwner ? localOwner === selected.nodeId && (p.kind === "volume_beats" || p.baseVersion === version) : p.targetNodeIds?.includes(selected.nodeId);
   });
+  const openingAttachments = useAssistantAttachments();
   const blank = !!document && isEmptyOutline(document);
   const starter = blank && !editing && !draft && !reviewId && selected === document?.story;
   const sideOpen = inspectorOpen && !(starter && activeInspector === "suggestions");
@@ -238,9 +240,18 @@ function OutlineWorkspace({ id }: { id: string }) {
   function sendOpening(requestText: string, action?: "generate_initial") {
     const submitted = request;
     const sessionId = activeSessionId !== "default" ? activeSessionId : undefined;
-    turn.send({ requestText, action, baseVersion: version, sessionId }, {
+    const attachmentExtras = openingAttachments.attachments.length > 0
+      ? {
+        attachments: openingAttachments.attachments,
+        imageFallbackMode: openingAttachments.imageFallbackMode,
+      }
+      : {};
+    turn.send({ requestText, action, baseVersion: version, sessionId, ...attachmentExtras }, {
       onSuccess: () => {
         setRequest(current => current === submitted ? "" : current);
+        if (openingAttachments.attachments.length > 0) {
+          openingAttachments.clearAttachments();
+        }
         void client.invalidateQueries({ queryKey: ["assistant-sessions", "outline_workbench", id] });
       },
     });
@@ -281,6 +292,7 @@ function OutlineWorkspace({ id }: { id: string }) {
   const conversation = <OutlineConversation projectId={id} version={version} document={query.data!.document!} starting={fromIdea}
     dirty={blockRevision || turn.busy} value={request} onChange={setRequest}
     activeSessionId={activeSessionId} onSelectSession={handleSelectSession}
+    attachmentState={openingAttachments}
     onSent={(turnId, sessionId) => { rememberDiscussion("story"); turn.track(turnId, undefined, sessionId); }}
     onOpenResult={prop => openReview(prop)} />;
   const reviewLabel = localExpanded ? uiI18n.t("currentCollapseChanges", {ns: "outlines"}) : localTarget?.kind === "character" ? uiI18n.t("currentModifyCharacter", {ns:"outlines",title:getOutlineNodeTitle(selected)})

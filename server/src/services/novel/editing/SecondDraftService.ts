@@ -78,10 +78,8 @@ export async function generateSecondDraftPlan(input: {
   const skipped = new Set<SecondDraftPassType>(input.skippedPasses ?? []);
   const requestedPasses = (input.passes?.length ? input.passes : CORE_SECOND_DRAFT_PASSES)
     .filter((p) => !skipped.has(p));
+  const requestedPassSet = new Set<SecondDraftPassType>(requestedPasses);
 
-  const singleChapterOrder = typeof input.fromChapterOrder === "number" && input.fromChapterOrder === input.toChapterOrder
-    ? input.fromChapterOrder
-    : undefined;
   const [novel, chapters] = await Promise.all([
     prisma.novel.findUnique({ where: { id: input.novelId }, select: { title: true } }),
     prisma.chapter.findMany({
@@ -148,6 +146,7 @@ export async function generateSecondDraftPlan(input: {
   }
 
   const chapterOrders = readableChapters.map((c) => c.order);
+  const singleReadableChapterOrder = chapterOrders.length === 1 ? chapterOrders[0] : undefined;
   const [intentRes, prefsRes] = await Promise.all([
     novelContextReader.readCreativeIntent(
       chapterOrders.length === 1
@@ -156,7 +155,7 @@ export async function generateSecondDraftPlan(input: {
     ),
     resolveEffectiveAuthorPreferences({
       novelId: input.novelId,
-      ...(singleChapterOrder !== undefined ? { chapterOrder: singleChapterOrder } : {}),
+      ...(singleReadableChapterOrder !== undefined ? { chapterOrder: singleReadableChapterOrder } : {}),
     }),
   ]);
 
@@ -186,6 +185,10 @@ export async function generateSecondDraftPlan(input: {
   let rejectedUnverifiedCount = 0;
 
   for (const raw of result.output.proposals) {
+    if (!requestedPassSet.has(raw.pass)) {
+      rejectedUnverifiedCount += 1;
+      continue;
+    }
     const ch = chapterByOrder.get(raw.chapterOrder);
     if (!ch || !ch.content) {
       rejectedUnverifiedCount += 1;

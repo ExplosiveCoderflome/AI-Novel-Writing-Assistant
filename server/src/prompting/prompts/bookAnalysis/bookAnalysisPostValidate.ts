@@ -98,6 +98,18 @@ function hasAnyNonEmptyObjectField(obj: Record<string, unknown> | null | undefin
   return Object.values(obj).some(hasNonEmptyValue);
 }
 
+const NO_APPEARANCE_CAPTION_REGEX = /^(?:本章|本段|该章|本节|文中|当前章节|本回)?\s*(?:并)?(?:未提及|未描写|未出现|未涉及|没有提及|没有描写|没有出现|无|暂无|没有)\s*(?:任何|明确|具体|相关|明显)?\s*(?:外貌|形象|外型|外形|服饰|穿着|衣着|长相|外观|体貌|容貌|描写)/i;
+const NO_APPEARANCE_SUBSTRING_REGEX = /(?:未提及|未描写|没有提及|没有描写|无明确|暂无)(?:任何|明确|具体|相关)?(?:外貌|形象|外型|外形|服饰|长相|外观)/i;
+
+function isPlaceholderOrAbsenceSummary(value: string): boolean {
+  const normalized = value.trim();
+  if (!normalized) return true;
+  if (PLACEHOLDER_SUMMARIES.has(normalized.toLowerCase())) return true;
+  if (NO_APPEARANCE_CAPTION_REGEX.test(normalized)) return true;
+  if (normalized.length <= 28 && NO_APPEARANCE_SUBSTRING_REGEX.test(normalized)) return true;
+  return false;
+}
+
 function hasSubstantiveAppearanceSnapshots(snapshotsText: string): boolean {
   const trimmed = snapshotsText.trim();
   if (!trimmed || trimmed === "暂无章节快照。") {
@@ -106,13 +118,13 @@ function hasSubstantiveAppearanceSnapshots(snapshotsText: string): boolean {
   const lines = trimmed.split(/\r?\n/);
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i].trim();
-    if (!line || CHAPTER_SNAPSHOT_HEADING_REGEX.test(line)) {
+    if (!line || CHAPTER_SNAPSHOT_HEADING_REGEX.test(line) || /^#+\s/.test(line)) {
       continue;
     }
     const summaryMatch = line.match(/^摘要[：:](.*)$/);
     if (summaryMatch) {
       const value = summaryMatch[1].trim();
-      if (value && !PLACEHOLDER_SUMMARIES.has(value.toLowerCase())) {
+      if (!isPlaceholderOrAbsenceSummary(value)) {
         return true;
       }
       continue;
@@ -163,7 +175,7 @@ function hasSubstantiveAppearanceSnapshots(snapshotsText: string): boolean {
       }
       return true;
     }
-    if (!PLACEHOLDER_SUMMARIES.has(line.toLowerCase())) {
+    if (!isPlaceholderOrAbsenceSummary(line)) {
       return true;
     }
   }
@@ -217,42 +229,70 @@ export function enforceOrWarnBookAnalysisValidation<T>(meta: {
   throw new Error(meta.reason);
 }
 
+const THIN_SOURCE_SEGMENT_CHAR_THRESHOLD = 200;
+
 function collectSourceNoteIssues(
   output: z.infer<typeof bookAnalysisSourceNoteOutputSchema>,
   labelDesc: string,
-): string | null {
+): { hard: string | null; emptySignals: string | null } {
   const summary = typeof output.summary === "string" ? output.summary.trim() : "";
   if (summary.length < 4 || PLACEHOLDER_SUMMARIES.has(summary.toLowerCase())) {
-    return `${labelDesc}的 summary 过短或为空占位符，请用 1-2 句具体中文概括本段内容。`;
+    return {
+      hard: `${labelDesc}的 summary 过短或为空占位符，请用 1-2 句具体中文概括本段内容。`,
+      emptySignals: null,
+    };
+  }
+  const evidence = Array.isArray(output.evidence) ? output.evidence : [];
+  for (let i = 0; i < evidence.length; i += 1) {
+    const item = evidence[i];
+    if (!item?.excerpt?.trim()) {
+      return {
+        hard: `${labelDesc}的第 ${i + 1} 条 evidence 缺少非空 excerpt 摘录。`,
+        emptySignals: null,
+      };
+    }
   }
   const hasAnySignal = SOURCE_NOTE_CONTENT_KEYS.some((key) => {
     const list = output[key];
     return Array.isArray(list) && list.some((item) => typeof item === "string" && item.trim().length > 0);
   });
-  const evidence = Array.isArray(output.evidence) ? output.evidence : [];
   if (!hasAnySignal && evidence.length === 0) {
-    return `${labelDesc}的提取字段和 evidence 不能全部为空，请至少提取有依据的要点或证据摘录。`;
+    return {
+      hard: null,
+      emptySignals: `${labelDesc}的提取字段和 evidence 不能全部为空，请至少提取有依据的要点或证据摘录。`,
+    };
   }
-  for (let i = 0; i < evidence.length; i += 1) {
-    const item = evidence[i];
-    if (!item?.excerpt?.trim()) {
-      return `${labelDesc}的第 ${i + 1} 条 evidence 缺少非空 excerpt 摘录。`;
-    }
-  }
-  return null;
+  return { hard: null, emptySignals: null };
 }
 
 export function validateBookAnalysisSourceNote(
   output: z.infer<typeof bookAnalysisSourceNoteOutputSchema>,
   input: BookAnalysisSourceNotePromptInput,
 ): z.infer<typeof bookAnalysisSourceNoteOutputSchema> {
-  const issue = collectSourceNoteIssues(output, `片段「${input.segmentLabel}」笔记`);
-  if (issue) {
+  const { hard, emptySignals } = collectSourceNoteIssues(output, `片段「${input.segmentLabel}」笔记`);
+  if (hard) {
     return enforceOrWarnBookAnalysisValidation({
       promptId: "bookAnalysis.source.note",
       promptVersion: "v1",
       output,
-      reason: issue,
+      reason: hard,
+    });
+  }
+  if (emptySignals) {
+    const segmentChars = String(input.segmentContent ?? "").replace(/\s+/g, "").length;
+    if (segmentChars < THIN_SOURCE_SEGMENT_CHAR_THRESHOLD) {
+      warnBookAnalysisSoftIssue({
+        promptId: "bookAnalysis.source.note",
+        promptVersion: "v1",
+        reason: `${emptySignals}（本段有效正文字数较少：${segmentChars} 字，已按提示词“不要硬编”规则保留为空并仅记录告警）`,
+      });
+      return output;
+    }
+    return enforceOrWarnBookAnalysisValidation({
+      promptId: "bookAnalysis.source.note",
+      promptVersion: "v1",
+      output,
+      reason: emptySignals,
     });
   }
   return output;
@@ -262,7 +302,8 @@ export function validateBookAnalysisSourceNoteMerge(
   output: z.infer<typeof bookAnalysisSourceNoteOutputSchema>,
   input: BookAnalysisSourceNoteMergePromptInput,
 ): z.infer<typeof bookAnalysisSourceNoteOutputSchema> {
-  const issue = collectSourceNoteIssues(output, `阶段「${input.stageLabel}」汇总笔记`);
+  const { hard, emptySignals } = collectSourceNoteIssues(output, `阶段「${input.stageLabel}」汇总笔记`);
+  const issue = hard ?? emptySignals;
   if (issue) {
     return enforceOrWarnBookAnalysisValidation({
       promptId: "bookAnalysis.source.merge",
