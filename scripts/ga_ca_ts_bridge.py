@@ -235,17 +235,25 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
-def sanitize_artifacts_feedback(job_id: str, d_audit: dict, x_audit: dict) -> dict:
+def sanitize_artifacts_feedback(job_id: str, d_audit: dict, x_audit: dict, deck_info: dict | None = None) -> dict:
     # Strictly numeric/structural aggregates ONLY — zero raw text, zero sheet/node names, zero private paths.
     fb = {
         "job_id": re.sub(r"[^A-Za-z0-9_.\-]", "_", job_id),
         "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "drawio": {
             "valid_xml": bool(d_audit.get("valid_xml", False)),
+            "diagram_count": int(d_audit.get("diagram_count", 0)),
             "swimlane_count": int(d_audit.get("swimlane_count", 0)),
+            "nested_container_count": int(d_audit.get("nested_container_count", 0)),
+            "aws_icon_count": int(d_audit.get("aws_icon_count", 0)),
+            "nofill_aws_group_count": int(d_audit.get("nofill_aws_group_count", 0)),
+            "step_badge_count": int(d_audit.get("step_badge_count", 0)),
+            "legend_count": int(d_audit.get("legend_count", 0)),
             "node_count": int(d_audit.get("node_count", 0)),
             "edge_count": int(d_audit.get("edge_count", 0)),
             "orthogonal_edge_count": int(d_audit.get("orthogonal_edge_count", 0)),
+            "routed_waypoint_edges": int(d_audit.get("routed_waypoint_edges", 0)),
+            "diagonal_segments": int(d_audit.get("diagonal_segments", 0)),
             "dangling_edges": int(d_audit.get("dangling_edges", 0)),
             "overlap_count": int(d_audit.get("overlap_count", 0)),
             "composite_drawio_score": float(d_audit.get("composite_drawio_score", 0.0)),
@@ -265,17 +273,44 @@ def sanitize_artifacts_feedback(job_id: str, d_audit: dict, x_audit: dict) -> di
             "composite_xlsx_score": float(x_audit.get("composite_xlsx_score", 0.0)),
         },
     }
-    summary = (
-        f"[ca-ts artifacts {fb['job_id']}] "
-        f"Draw.io {fb['drawio']['composite_drawio_score']:.1f} "
-        f"(L={fb['drawio']['swimlane_count']} N={fb['drawio']['node_count']} E={fb['drawio']['edge_count']} "
-        f"Ov={fb['drawio']['overlap_count']} Dang={fb['drawio']['dangling_edges']}) | "
-        f"XLSX {fb['xlsx']['composite_xlsx_score']:.1f} "
-        f"(Sh={fb['xlsx']['sheet_count']} F={fb['xlsx']['excel_formula_count']} "
-        f"Err={fb['xlsx']['formula_error_count']} Der={fb['xlsx']['derived_marker_count']} Miss={fb['xlsx']['missing_marker_count']})"
-    )
+    if deck_info is not None:
+        fb["deck"] = {
+            "slide_count": int(deck_info.get("slide_count", 0)),
+            "embedded_media_count": int(deck_info.get("embedded_media_count", 0)),
+            "png_exported_count": int(deck_info.get("png_exported_count", 0)),
+        }
+        summary = (
+            f"[ca-ts TRA {fb['job_id']}] "
+            f"Draw.io {fb['drawio']['composite_drawio_score']:.1f} "
+            f"(P={fb['drawio']['diagram_count']} AWS={fb['drawio']['aws_icon_count']} "
+            f"G={fb['drawio']['nofill_aws_group_count']} B={fb['drawio']['step_badge_count']} "
+            f"Dang={fb['drawio']['dangling_edges']}) | "
+            f"XLSX {fb['xlsx']['composite_xlsx_score']:.1f} "
+            f"(Sh={fb['xlsx']['sheet_count']} F={fb['xlsx']['excel_formula_count']} Err={fb['xlsx']['formula_error_count']}) | "
+            f"Deck {fb['deck']['slide_count']}sl ({fb['deck']['embedded_media_count']} PNG)"
+        )
+    else:
+        summary = (
+            f"[ca-ts artifacts {fb['job_id']}] "
+            f"Draw.io {fb['drawio']['composite_drawio_score']:.1f} "
+            f"(L={fb['drawio']['swimlane_count']} N={fb['drawio']['node_count']} E={fb['drawio']['edge_count']} "
+            f"Ov={fb['drawio']['overlap_count']} Dang={fb['drawio']['dangling_edges']}) | "
+            f"XLSX {fb['xlsx']['composite_xlsx_score']:.1f} "
+            f"(Sh={fb['xlsx']['sheet_count']} F={fb['xlsx']['excel_formula_count']} "
+            f"Err={fb['xlsx']['formula_error_count']} Der={fb['xlsx']['derived_marker_count']} Miss={fb['xlsx']['missing_marker_count']})"
+        )
     fb["telegram_summary"] = summary[:450]
     return fb
+
+
+def _count_pptx_media(pptx_path: Path) -> tuple[int, int]:
+    import zipfile
+    if not pptx_path.is_file():
+        return 0, 0
+    with zipfile.ZipFile(pptx_path, "r") as zf:
+        slides = sum(1 for n in zf.namelist() if n.startswith("ppt/slides/slide") and n.endswith(".xml"))
+        media = sum(1 for n in zf.namelist() if n.startswith("ppt/media/") and n.endswith((".png", ".jpg", ".jpeg")))
+    return slides, media
 
 
 def cmd_evaluate_artifacts(args: argparse.Namespace) -> int:
@@ -304,6 +339,38 @@ def cmd_evaluate_artifacts(args: argparse.Namespace) -> int:
     shutil.copy2(drawio_src, local_drawio)
     shutil.copy2(xlsx_src, local_xlsx)
 
+    for extra in ("architecture.drawio.pages.json", "tra-spec.json", "tra-deck.pptx", "artifacts_summary.json"):
+        src_extra = art_dir / extra
+        if src_extra.is_file():
+            shutil.copy2(src_extra, local_dir / extra)
+
+    deck_info: dict | None = None
+    if args.profile == "tra":
+        local_spec = local_dir / "tra-spec.json"
+        mirror_dir = Path(__file__).resolve().parents[1] / ".ga-data" / "workspaces" / "ca-ts"
+        drawio_bin = Path(r"C:\Program Files\draw.io\draw.io.exe")
+        png_exported = 0
+        if local_spec.is_file() and drawio_bin.is_file() and (mirror_dir / "src" / "cli" / "run_artifacts.ts").is_file():
+            # 100% offline local rebuild with draw.io.exe PNG export + crisp PPTX embedding (0 LLM calls).
+            r_proc = subprocess.run(
+                [
+                    "node", "--import", "tsx", str(mirror_dir / "src" / "cli" / "run_artifacts.ts"),
+                    "--profile", "tra",
+                    "--spec-json", str(local_spec),
+                    "--out-dir", str(local_dir),
+                ],
+                cwd=str(mirror_dir),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=180,
+            )
+            if r_proc.returncode == 0 and (local_dir / "artifacts_summary.json").is_file():
+                s_data = json.loads((local_dir / "artifacts_summary.json").read_text(encoding="utf-8"))
+                png_exported = int(s_data.get("pngExported", 0))
+        slides, media = _count_pptx_media(local_dir / "tra-deck.pptx")
+        deck_info = {"slide_count": slides, "embedded_media_count": media, "png_exported_count": png_exported}
+
     d_proc = subprocess.run(
         [sys.executable, str(EVAL_DIR / "drawio_audit.py"), "--drawio", str(local_drawio), "--profile", args.profile],
         capture_output=True,
@@ -316,7 +383,7 @@ def cmd_evaluate_artifacts(args: argparse.Namespace) -> int:
         return 1
     d_audit = json.loads(d_proc.stdout)
 
-    x_cmd = [sys.executable, str(EVAL_DIR / "xlsx_audit.py"), "--xlsx", str(local_xlsx)]
+    x_cmd = [sys.executable, str(EVAL_DIR / "xlsx_audit.py"), "--xlsx", str(local_xlsx), "--profile", args.profile]
     if args.skip_excel_com:
         x_cmd.append("--skip-excel-com")
     x_proc = subprocess.run(x_cmd, capture_output=True, text=True, encoding="utf-8", timeout=120)
@@ -325,7 +392,7 @@ def cmd_evaluate_artifacts(args: argparse.Namespace) -> int:
         return 1
     x_audit = json.loads(x_proc.stdout)
 
-    feedback = sanitize_artifacts_feedback(args.job_id, d_audit, x_audit)
+    feedback = sanitize_artifacts_feedback(args.job_id, d_audit, x_audit, deck_info=deck_info)
     out_path = Path(args.out_json) if args.out_json else (local_dir / "sanitized_artifacts_feedback.json")
     out_path.write_text(json.dumps(feedback, indent=2), encoding="utf-8")
     print(json.dumps({"ok": True, "feedback_path": str(out_path), "feedback": feedback}, indent=2))

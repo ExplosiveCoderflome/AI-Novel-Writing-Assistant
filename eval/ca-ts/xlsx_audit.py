@@ -154,11 +154,17 @@ try {{
     }
 
 
-def score_xlsx(m: dict) -> float:
+def score_xlsx(m: dict, profile: str = "isbd") -> float:
     s = 0.0
     if m["has_styles_xml"]:
         s += 15.0
-    if m["has_index_sheet"] and m["has_traceability_sheet"]:
+    if profile == "tra":
+        names = set(m.get("sheet_names", []))
+        if {"Summary", "Line items", "Assumptions"}.issubset(names):
+            s += 20.0
+        elif "Summary" in names:
+            s += 10.0
+    elif m["has_index_sheet"] and m["has_traceability_sheet"]:
         s += 20.0
     if m["has_full_calc_on_load"] and m["formula_count"] > 0:
         s += 20.0
@@ -177,6 +183,7 @@ def score_xlsx(m: dict) -> float:
 def main() -> int:
     ap = argparse.ArgumentParser(description="OOXML + live Excel COM auditor for .xlsx")
     ap.add_argument("--xlsx", required=True)
+    ap.add_argument("--profile", default="isbd", choices=["isbd", "tra"])
     ap.add_argument("--skip-excel-com", action="store_true")
     args = ap.parse_args()
 
@@ -187,7 +194,8 @@ def main() -> int:
     else:
         metrics["excel_com_verified"] = False
         metrics["formula_error_count"] = 0
-    metrics["composite_xlsx_score"] = score_xlsx(metrics)
+    metrics["profile"] = args.profile
+    metrics["composite_xlsx_score"] = score_xlsx(metrics, profile=args.profile)
     print(json.dumps(metrics, indent=2))
     return 0
 
