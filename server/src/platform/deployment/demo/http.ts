@@ -50,6 +50,10 @@ export const demoRequestPolicy: RequestHandler = (req, res, next) => {
   const creative = creativeAreas.has(area) || (area === "auto-director" && segments[2] === "follow-ups");
   const taskRecovery = area === "tasks" && req.method === "POST" && segments.length === 6 &&
     segments[2] === "recovery-candidates" && ["novel_pipeline", "novel_workflow"].includes(segments[3]) && segments[5] === "resume";
+  if (req.method === "POST" && (path === "/diagnostics/send-once" || path === "/diagnostics/feedback")) {
+    next();
+    return;
+  }
   const readOnly = isDemoReadOnly();
   const allowed = readOnly ? null : demoModel();
   if (readOnly && !reading && (creative || taskRecovery)) {

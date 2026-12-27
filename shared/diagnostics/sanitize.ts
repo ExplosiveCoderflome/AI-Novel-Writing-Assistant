@@ -1,5 +1,10 @@
 import { classifyDiagnosticError } from "./classify.js";
-import { DIAGNOSTIC_RESULT_CATEGORIES, type DiagnosticRequestRecord, type DiagnosticResultCategory } from "./types.js";
+import {
+  DIAGNOSTICS_FEEDBACK_LIMITS,
+  DIAGNOSTIC_RESULT_CATEGORIES,
+  type DiagnosticRequestRecord,
+  type DiagnosticResultCategory,
+} from "./types.js";
 
 export const COMMON_EXCLUDED_SENTRY_INTEGRATIONS: readonly string[] = [
   "Console",
@@ -35,6 +40,9 @@ const ALLOWED_TAG_KEYS = new Set([
   "platform",
   "app_component",
   "diagnostics_test",
+  "one_shot_diagnostic",
+  "user_initiated",
+  "feedback_source",
 ]);
 
 const ALLOWED_EXTRA_KEYS = new Set([
@@ -54,6 +62,13 @@ const ALLOWED_EXTRA_KEYS = new Set([
   "route",
   "method",
   "statusCode",
+  "oneShot",
+  "userInitiated",
+  "source",
+  "diagnosticsSummary",
+  "recentFailureCount",
+  "totalRequests",
+  "includedDiagnosticsSummary",
 ]);
 
 const ALLOWED_BREADCRUMB_DATA_KEYS = new Set([
@@ -95,7 +110,26 @@ const REPO_PATH_SEGMENTS = [
 const SAFE_OS_KEYS = new Set(["name", "version"]);
 const SAFE_RUNTIME_KEYS = new Set(["name", "version"]);
 
-const SECRET_KEY_VALUE_RE = /\b((?:api[-_]?key|access[-_]?token|auth[-_]?token|proxy[-_]?authorization|authorization|x-api-key|x-diagnostics-token|x-demo-visitor|secret|password|cookie|set-cookie|sentry[_-]?dsn|dsn)\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi;
+const SECRET_KEY_NAMES = [
+  "(?:api|private|secret|access)[-_]?key",
+  "(?:(?:access|auth|refresh|session|api|id|bearer|csrf)[-_]?)?token",
+  "(?:(?:client|api|app|webhook|signing)[-_]?)?secret(?:[-_]?key)?",
+  "proxy[-_]?authorization",
+  "authorization",
+  "x-api-key",
+  "x-diagnostics-token",
+  "x-demo-visitor",
+  "pass(?:word|wd)",
+  "cookie",
+  "set-cookie",
+  "sentry[_-]?dsn",
+  "dsn",
+].join("|");
+
+const SECRET_KEY_VALUE_RE = new RegExp(
+  `(((?:\\\\?["'])?)\\b(?:${SECRET_KEY_NAMES})\\b\\2\\s*[:=]\\s*)(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|\\\\"(?:[^"\\\\]|\\\\(?!"))*\\\\"|[^\\s,;}\\]"']+)`,
+  "gi",
+);
 const BEARER_OR_BASIC_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi;
 const API_KEY_PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{8,}/g,
@@ -172,6 +206,66 @@ export function redactSensitiveText(
     return `${text.slice(0, Math.max(1, maxLength - 3))}...`;
   }
   return text;
+}
+
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SENTRY_EVENT_ID_RE = /^[0-9a-f]{32}$/i;
+
+export function sanitizeUserFeedbackText(
+  input: string,
+  maxLength: number = DIAGNOSTICS_FEEDBACK_LIMITS.maxDescriptionLength,
+  extraSecrets: readonly string[] = [],
+): string {
+  if (!input) {
+    return "";
+  }
+  let text = String(input);
+
+  for (const rawSecret of extraSecrets) {
+    const secret = rawSecret?.trim();
+    if (secret && secret.length >= 4) {
+      text = text.split(secret).join(REDACTED);
+    }
+  }
+
+  text = text.replace(SENTRY_DSN_RE, "[REDACTED_DSN]");
+  text = text.replace(BEARER_OR_BASIC_RE, `$1 ${REDACTED}`);
+  text = text.replace(SECRET_KEY_VALUE_RE, `$1${REDACTED}`);
+
+  for (const pattern of API_KEY_PATTERNS) {
+    text = text.replace(pattern, REDACTED);
+  }
+
+  text = text.replace(URL_WITH_QUERY_OR_CRED_RE, (match) => scrubUrl(match));
+  text = text.replace(FILE_URL_RE, REDACTED_PATH);
+  text = text.replace(WINDOWS_UNC_PATH_RE, REDACTED_PATH);
+  text = text.replace(WINDOWS_DRIVE_PATH_RE, REDACTED_PATH);
+  text = text.replace(POSIX_SENSITIVE_PATH_RE, REDACTED_PATH);
+
+  // Preserve readable line breaks while normalizing excessive whitespace.
+  text = text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/[\t ]{2,}/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  if (maxLength > 0 && text.length > maxLength) {
+    return `${text.slice(0, Math.max(1, maxLength - 3))}...`;
+  }
+  return text;
+}
+
+export function sanitizeFeedbackContact(input: string | undefined): { email?: string; name?: string } {
+  const scrubbed = redactSensitiveText(input ?? "", [], DIAGNOSTICS_FEEDBACK_LIMITS.maxContactLength);
+  if (!scrubbed || scrubbed === REDACTED) {
+    return {};
+  }
+  if (SIMPLE_EMAIL_RE.test(scrubbed) && !scrubbed.includes("[REDACTED")) {
+    return { email: scrubbed };
+  }
+  return { name: scrubbed };
 }
 
 export function sanitizeStackFramePath(filePath: string | undefined): string | undefined {
@@ -505,6 +599,35 @@ export function sanitizeSentryEvent<T extends Record<string, unknown>>(
 
   if (isPlainRecord(clone.contexts)) {
     const safeContexts: Record<string, unknown> = {};
+    if (clone.type === "feedback" && isPlainRecord(clone.contexts.feedback)) {
+      const rawFeedback = clone.contexts.feedback;
+      const safeFeedback: Record<string, unknown> = {};
+      if (typeof rawFeedback.message === "string") {
+        const maxFeedbackLen = DIAGNOSTICS_FEEDBACK_LIMITS.maxDescriptionLength
+          + DIAGNOSTICS_FEEDBACK_LIMITS.maxMetadataSummaryLength
+          + 200;
+        safeFeedback.message = sanitizeUserFeedbackText(rawFeedback.message, maxFeedbackLen, extraSecrets);
+      }
+      if (typeof rawFeedback.contact_email === "string") {
+        const contact = sanitizeFeedbackContact(rawFeedback.contact_email);
+        if (contact.email) {
+          safeFeedback.contact_email = contact.email;
+        }
+      }
+      if (typeof rawFeedback.name === "string") {
+        const safeName = redactSensitiveText(rawFeedback.name, extraSecrets, DIAGNOSTICS_FEEDBACK_LIMITS.maxContactLength);
+        if (safeName && safeName !== REDACTED) {
+          safeFeedback.name = safeName;
+        }
+      }
+      if (typeof rawFeedback.source === "string") {
+        safeFeedback.source = sanitizeDiagnosticToken(rawFeedback.source, "in_app_feedback", 64);
+      }
+      if (typeof rawFeedback.associated_event_id === "string" && SENTRY_EVENT_ID_RE.test(rawFeedback.associated_event_id.trim())) {
+        safeFeedback.associated_event_id = rawFeedback.associated_event_id.trim().toLowerCase();
+      }
+      safeContexts.feedback = safeFeedback;
+    }
     if (isPlainRecord(clone.contexts.diagnostics)) {
       safeContexts.diagnostics = sanitizePrimitiveRecord(
         clone.contexts.diagnostics,
@@ -531,6 +654,11 @@ export function sanitizeSentryEvent<T extends Record<string, unknown>>(
       safeContexts.trace = traceCopy;
     }
     clone.contexts = safeContexts;
+  }
+
+  if (clone.type === "feedback") {
+    delete clone.request;
+    delete clone.breadcrumbs;
   }
 
   if (isPlainRecord(clone.exception) && Array.isArray(clone.exception.values)) {

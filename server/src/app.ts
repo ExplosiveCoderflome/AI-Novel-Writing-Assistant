@@ -17,6 +17,7 @@ import helmet from "helmet";
 import morgan from "morgan";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { ASSISTANT_ATTACHMENT_LIMITS } from "@ai-novel/shared/types/assistantEnhancements";
+import { DIAGNOSTICS_FEEDBACK_LIMITS } from "@ai-novel/shared/diagnostics";
 import { ensureRuntimeDatabaseReady } from "./db/runtimeMigrations";
 import { TimelineFinalizationStore } from "./modules/timeline";
 import { recoverInterruptedChapterArtifactSyncsOnStartup } from "./services/novel/chapterEditor/synchronization";
@@ -105,9 +106,31 @@ function parseEnvFlag(value: string | undefined, defaultValue: boolean): boolean
   return value === "true" || value === "1";
 }
 
+export function resolveTrustProxySetting(
+  raw: string | undefined = process.env.TRUST_PROXY,
+  demoSandbox = isDemoSandbox(),
+): boolean | number | string {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) {
+    return demoSandbox ? false : "loopback";
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower === "false" || lower === "0" || lower === "off" || lower === "none") {
+    return false;
+  }
+  if (lower === "true") {
+    return true;
+  }
+  if (/^\d+$/.test(trimmed)) {
+    return Number(trimmed);
+  }
+  return trimmed;
+}
+
 export function createApp() {
   getSharedNovelServices();
   const app = express();
+  app.set("trust proxy", resolveTrustProxySetting(process.env.TRUST_PROXY, isDemoSandbox()));
   let taskRouterForApp = tasksRouter;
   const jsonBodyLimit = process.env.API_JSON_LIMIT ?? "20mb";
   const corsOriginEnv = process.env.CORS_ORIGIN;
@@ -155,6 +178,9 @@ export function createApp() {
   app.post("/api/outlines/:id/conversation/turns", assistantTurnJsonParser);
   app.post("/api/outlines/:id/volumes/:nodeId/conversation/turns", assistantTurnJsonParser);
   app.post("/api/outlines/:id/chapters/:nodeId/conversation/turns", assistantTurnJsonParser);
+  const diagnosticsFeedbackJsonParser = express.json({ limit: DIAGNOSTICS_FEEDBACK_LIMITS.maxRequestBodyBytes });
+  app.post("/api/diagnostics/send-once", diagnosticsFeedbackJsonParser);
+  app.post("/api/diagnostics/feedback", diagnosticsFeedbackJsonParser);
   app.use(express.json({ limit: jsonBodyLimit }));
 
   app.use("/api", authMiddleware);

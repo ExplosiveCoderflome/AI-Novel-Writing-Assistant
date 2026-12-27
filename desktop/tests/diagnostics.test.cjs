@@ -522,4 +522,126 @@ test("compiled preload script remains strictly sandbox-safe (electron-only runti
   assert.deepEqual(modules, ["electron"]);
   assert.match(source, /desktop:get-diagnostics-snapshot/);
   assert.match(source, /desktop:set-diagnostics-enabled/);
+  assert.match(source, /desktop:open-external-url/);
+});
+
+test("desktop main IPC desktop:open-external-url permits only valid HTTPS URLs", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "anw-main-exturl-"));
+  try {
+    const handlers = new Map();
+    const openedUrls = [];
+    const electron = {
+      app: {
+        runningUnderARM64Translation: false,
+        isPackaged: true,
+        isReady: () => false,
+        getPath: () => dir,
+        setPath() {},
+        setAppUserModelId() {},
+        requestSingleInstanceLock: () => false,
+        on() {},
+        whenReady: () => ({ then() { return { catch() {} }; } }),
+        getVersion: () => "0.9.10",
+        exit() {},
+        quit() {},
+        relaunch() {},
+      },
+      ipcMain: {
+        handle(channel, fn) { handlers.set(channel, fn); },
+        on() {},
+      },
+      dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showMessageBox: async () => ({ response: 1 }), showSaveDialog: async () => ({ canceled: true }) },
+      clipboard: { writeText() {} },
+      shell: {
+        openPath: async () => "",
+        openExternal: async (url) => { openedUrls.push(url); },
+      },
+      BrowserWindow: class {},
+    };
+    const stateModule = require.resolve("../dist/runtime/state");
+    delete require.cache[stateModule];
+    const modules = {
+      electron,
+      "./runtime/saveNovelExport": { saveNovelExport: async () => ({ cancelled: true }) },
+      "./runtime/locale": {
+        createDesktopLocalePreference: () => ({
+          get: () => "zh-CN", set: () => "zh-CN", getFontSize: () => "medium", setFontSize: () => "medium",
+          applySystemLocalesIfUnset() {}, text: (key) => key,
+        }),
+      },
+      "./runtime/preferences/lanAccess": { readDesktopLanAccessPreference: () => ({ enabled: false }), writeDesktopLanAccessPreference: (v) => v },
+      "./runtime/preferences/onboardingTips": { createOnboardingTipStore: () => ({ read: () => [], dismiss: () => [] }) },
+      "./runtime/preferences/windowState": {
+        createDebouncedWindowStateSaver: () => ({ schedule() {}, flush() {} }),
+        createWindowStateStore: () => ({ read: () => ({ width: 1200, height: 800, isMaximized: false }), write: () => true }),
+        MIN_WINDOW_HEIGHT: 600, MIN_WINDOW_WIDTH: 800,
+      },
+      "./runtime/state": require(stateModule),
+      "./runtime/paths": {
+        resolveDesktopAppDataDir: () => dir, resolveDesktopLogsDir: () => dir,
+        resolveDesktopMainLogFile: () => path.join(dir, "desktop-main.log"),
+        resolveDesktopWindowIcon: () => "icon.ico", resolveDesktopUpdateChannel: () => "beta",
+        readDesktopUpdateFeedConfig: () => ({ owner: "ExplosiveCoderflome", repo: "AI-Novel-Writing-Assistant", channel: "beta", releaseType: "prerelease" }),
+        isPortableDesktopRuntime: () => false, resolveRendererClientDistDir: () => dir,
+        resolveRendererIndexHtml: () => "index.html", resolveDesktopRuntimeConfig: () => ({ mode: "desktop" }),
+      },
+      "./runtime/access": { configureDesktopAccessToken: () => undefined },
+      "./runtime/logging": { appendDesktopLog() {}, cleanupDesktopLogs() {}, logDesktopError: () => path.join(dir, "err.log") },
+      "./runtime/logBundle": { createDesktopLogBundle: () => path.join(dir, "bundle.zip") },
+      "./runtime/updater": { initializeDesktopUpdater: () => ({ scheduleInitialCheck() {}, checkForUpdates: async () => {}, downloadUpdate: async () => {}, probeManualUpdate: async () => ({ status: "not-available" }), quitAndInstall() {} }) },
+      "./runtime/startupRecovery": {
+        createStartupRecoveryController: () => ({
+          dispose() {}, attachMainWindowWatchers() {}, startWatchdog() {}, isRecoveryActive: () => false,
+          getRecoveryWindow: () => null, triggerRecovery: async () => {}, openDownloadPage: async () => {},
+          markRecoveryReady() {}, getState: () => ({}), checkForUpdates: async () => {},
+          downloadAndInstallUpdate: async () => {}, markRendererReady() {}, markAppShellReady() {},
+        }),
+      },
+      "./runtime/server": { resolveDesktopServerPort: async () => 4012, startDesktopServer: async () => ({ host: "127.0.0.1", port: 4012, stop: async () => {} }) },
+      "./runtime/dataImport": { extractPendingDatabaseImportPath: () => null, resolveSuggestedLegacyDatabasePath: () => null, getDesktopDataImportSnapshot: () => ({}), importLegacyDatabaseFromPath() {} },
+      "./runtime/dataBackup": {
+        BackupLimitError: class BackupLimitError extends Error {}, extractPendingBackupRestorePath: () => null,
+        getDesktopDataBackupSnapshot: () => ({}), resolveDesktopFullBackupRoot: () => dir,
+        exportDesktopDataBackup: async () => ({}), inspectDesktopDataBackup: async () => ({}),
+        createBackupRestoreRelaunchArgs: () => [], restoreDesktopDataBackupFromPath() {},
+      },
+      "./runtime/diagnostics": {
+        createDesktopDiagnosticsController: () => ({
+          initialize: () => ({ enabled: false, sentryConfigured: false, active: false, release: "anwa-desktop@0.9.10", platform: `${process.platform}-${process.arch}` }),
+          getSnapshot: () => ({ enabled: false, sentryConfigured: false, active: false, release: "anwa-desktop@0.9.10", platform: `${process.platform}-${process.arch}` }),
+          setEnabled: async (enabled) => ({ enabled: Boolean(enabled), sentryConfigured: false, active: false, release: "anwa-desktop@0.9.10", platform: `${process.platform}-${process.arch}` }),
+          captureMainError: () => null, shutdown: async () => undefined,
+        }),
+      },
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../dist/main.js"), "utf8"), {
+      require: (name) => Object.hasOwn(modules, name) ? modules[name] : require(name),
+      exports: {}, __dirname: path.join(__dirname, "../dist"),
+      process: { env: {}, argv: ["desktop.exe"], platform: process.platform, arch: process.arch },
+      console: { error() {} }, setTimeout() {}, URL,
+    });
+
+    const openExternalHandler = handlers.get("desktop:open-external-url");
+    assert.equal(typeof openExternalHandler, "function");
+
+    const ok = await openExternalHandler({}, "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/new?template=bug_report.yml");
+    assert.equal(ok.opened, true);
+    assert.equal(openedUrls.length, 1);
+
+    for (const badUrl of [
+      "javascript:alert(1)",
+      "file:///etc/passwd",
+      "http://example.com/issue",
+      "data:text/html,<script>alert(1)</script>",
+      `https://example.com/${"a".repeat(2100)}`,
+      "https://example.com/a\nb",
+      "",
+      null,
+    ]) {
+      await assert.rejects(() => openExternalHandler({}, badUrl));
+    }
+    assert.equal(openedUrls.length, 1, "Unsafe URLs must never reach shell.openExternal");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -1,4 +1,5 @@
 import {
+  DIAGNOSTICS_FEEDBACK_LIMITS,
   DIAGNOSTIC_RESULT_CATEGORIES,
   type DiagnosticCategoryCounts,
   type DiagnosticRequestRecord,
@@ -76,7 +77,7 @@ export function formatDiagnosticsIssueReport(input: {
   const lines: string[] = [
     "## AI Novel Writing Assistant - Diagnostics Report",
     "",
-    "> Automatically sanitized metadata only. Contains NO API keys, authorization headers, prompts, novel prose, or local file paths.",
+    "> Automatically sanitized metadata only, for error troubleshooting and bug fixes only. Contains NO API keys, authorization headers, prompts, novel prose, or local file paths.",
     "",
     "### Environment",
     "",
@@ -123,4 +124,49 @@ export function formatDiagnosticsIssueReport(input: {
 
   lines.push("");
   return lines.join("\n");
+}
+
+export function formatDiagnosticsCompactSummary(input: {
+  meta: DiagnosticsExportMeta;
+  records: readonly DiagnosticRequestRecord[];
+  maxRecentFailures?: number;
+  maxLength?: number;
+}): string {
+  const maxRecentFailures = Math.max(1, Math.min(10, input.maxRecentFailures ?? 5));
+  const maxLength = Math.max(120, Math.min(4000, input.maxLength ?? DIAGNOSTICS_FEEDBACK_LIMITS.maxMetadataSummaryLength));
+  const sanitizedRecords = input.records
+    .map((record) => sanitizeDiagnosticRecord(record))
+    .sort((left, right) => right.timestamp.localeCompare(left.timestamp));
+  const summary = summarizeDiagnosticRecords(sanitizedRecords);
+  const recentFailures = sanitizedRecords
+    .filter((record) => record.category !== "success")
+    .slice(0, maxRecentFailures);
+
+  const lines: string[] = [
+    `release=${redactSensitiveText(input.meta.release, [], 80)}`,
+    `version=${redactSensitiveText(input.meta.version, [], 40)}`,
+    `runtime=${input.meta.runtime}`,
+    `platform=${redactSensitiveText(input.meta.platform, [], 64)}`,
+    `total=${summary.totalRequests} failures=${summary.failureCount} medianMs=${summary.medianDurationMs ?? "-"} maxMs=${summary.maxDurationMs ?? "-"}`,
+    `categories=${DIAGNOSTIC_RESULT_CATEGORIES.map((category) => `${category}:${summary.countsByCategory[category]}`).join(",")}`,
+  ];
+
+  if (recentFailures.length > 0) {
+    lines.push("recentFailures:");
+    for (const record of recentFailures) {
+      const statusToken = [
+        record.httpStatus !== null ? String(record.httpStatus) : null,
+        record.errorCode,
+      ].filter(Boolean).join("/") || "-";
+      lines.push(
+        `- ${record.timestamp} ${record.provider}/${record.model} proto=${record.requestProtocol ?? "-"} op=${record.operation ?? "-"} ${record.durationMs}ms ${record.category} (${statusToken})`,
+      );
+    }
+  }
+
+  const combined = lines.join("\n");
+  if (combined.length > maxLength) {
+    return `${combined.slice(0, Math.max(1, maxLength - 3))}...`;
+  }
+  return combined;
 }

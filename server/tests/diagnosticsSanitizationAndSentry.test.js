@@ -6,17 +6,27 @@ const os = require("node:os");
 const path = require("node:path");
 const {
   COMMON_EXCLUDED_SENTRY_INTEGRATIONS,
+  DIAGNOSTICS_FEEDBACK_LIMITS,
+  MAX_GITHUB_ISSUE_URL_LENGTH,
+  buildGithubBugIssueUrl,
   classifyDiagnosticError,
   classifyDiagnosticOutcome,
   redactSensitiveText,
   sanitizeSentryBreadcrumb,
   sanitizeSentryEvent,
   sanitizeStackFramePath,
+  sanitizeUserFeedbackText,
 } = require("@ai-novel/shared/diagnostics");
 const { LocalDiagnosticStore, ServerSentryRuntime } = require("../dist/platform/diagnostics");
 const { attachLLMUsageTracking } = require("../dist/llm/compatibility/invocation");
+const { demoRequestPolicy } = require("../dist/platform/deployment/demo/http");
+const {
+  normalizeClientIpForRateLimit,
+  resetDiagnosticsRateLimits,
+  resolveRateLimitKey,
+} = require("../dist/routes/diagnostics");
 const { prisma } = require("../dist/db/prisma");
-const { createApp } = require("../dist/app");
+const { createApp, resolveTrustProxySetting } = require("../dist/app");
 
 const FAKE_DSN = "https://examplePublicKey@o0.ingest.sentry.io/0";
 
@@ -656,4 +666,640 @@ test("HTTP health, export, and protected sentry-test endpoints enforce security 
     headers: { "X-Diagnostics-Token": "very-secret-test-token" },
   });
   assert.equal(noDsnRes.status, 503);
+});
+
+test("one-shot active diagnostic send works when desktop telemetry is OFF without mutating preference or leaking secrets", async (t) => {
+  const dir = makeTempDir("anw-oneshot-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  let persistedPref = { enabled: false };
+  let writePrefCalls = 0;
+  const { envelopes, transportFactory } = createMemoryTransport();
+  const store = new LocalDiagnosticStore({ filePath: path.join(dir, "req.ndjson") });
+  const runtime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ runtime: "desktop", release: "anwa-desktop@0.9.10" }),
+    readTelemetryPreference: () => persistedPref,
+    writeTelemetryPreference: (enabled) => {
+      writePrefCalls += 1;
+      persistedPref = { enabled };
+      return persistedPref;
+    },
+    transportFactory,
+    useGlobalClient: false,
+  });
+
+  t.after(() => runtime.shutdown());
+
+  const initialStatus = runtime.initialize();
+  assert.equal(initialStatus.telemetryEnabled, false);
+  assert.equal(initialStatus.telemetryActive, false);
+
+  runtime.recordLlmOutcome({
+    provider: "deepseek",
+    model: "deepseek-chat",
+    durationMs: 4200,
+    status: "failed",
+    requestProtocol: "openai_compatible",
+    operation: "chapter_draft",
+    error: Object.assign(new Error("林晚推开青铜古门 sk-secret-1234567890 C:\\Users\\Alice\\ws.db"), { status: 502 }),
+    secrets: ["sk-secret-1234567890"],
+  });
+  assert.equal(envelopes.length, 0, "default OFF desktop must not auto-send on error");
+
+  const oneShotResult = await runtime.sendOneShotDiagnostic({
+    source: "api_error_toast",
+    provider: "deepseek",
+    model: "deepseek-chat",
+  });
+  assert.equal(oneShotResult.sent, true);
+  assert.ok(oneShotResult.eventId);
+  assert.equal(oneShotResult.telemetryEnabled, false);
+  assert.equal(persistedPref.enabled, false);
+  assert.equal(writePrefCalls, 0);
+  assert.equal(runtime.isActive(), false);
+  assert.equal(runtime.getStatusSnapshot().telemetryEnabled, false);
+  assert.equal(envelopes.length, 1);
+
+  const payloadJson = JSON.stringify(envelopes[0]);
+  assert.equal(payloadJson.includes("sk-secret-1234567890"), false);
+  assert.equal(payloadJson.includes("林晚推开青铜古门"), false);
+  assert.equal(payloadJson.includes("Alice"), false);
+  assert.match(payloadJson, /one_shot_diagnostic/);
+  assert.match(payloadJson, /deepseek-chat/);
+
+  // Graceful fallback when DSN is not configured.
+  const noDsnRuntime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ runtime: "desktop", sentryDsn: "" }),
+    readTelemetryPreference: () => ({ enabled: false }),
+    transportFactory,
+    useGlobalClient: false,
+  });
+  const missingResult = await noDsnRuntime.sendOneShotDiagnostic({ source: "settings_card" });
+  assert.equal(missingResult.sent, false);
+  assert.equal(missingResult.reason, "sentry_not_configured");
+  assert.equal(missingResult.telemetryEnabled, false);
+  assert.equal(envelopes.length, 1);
+});
+
+test("in-app bug feedback sends sanitized Sentry feedback envelope even when telemetry is OFF and honors summary toggle", async (t) => {
+  const dir = makeTempDir("anw-feedback-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  let persistedPref = { enabled: false };
+  const { envelopes, transportFactory } = createMemoryTransport();
+  const store = new LocalDiagnosticStore({ filePath: path.join(dir, "req.ndjson") });
+  const runtime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ runtime: "desktop", release: "anwa-desktop@0.9.10" }),
+    readTelemetryPreference: () => persistedPref,
+    writeTelemetryPreference: (enabled) => {
+      persistedPref = { enabled };
+      return persistedPref;
+    },
+    transportFactory,
+    useGlobalClient: false,
+  });
+  t.after(() => runtime.shutdown());
+
+  runtime.initialize();
+  runtime.recordLlmOutcome({
+    provider: "openai",
+    model: "gpt-4o-mini",
+    durationMs: 1234,
+    status: "failed",
+    requestProtocol: "openai_compatible",
+    operation: "outline_plan",
+    error: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }),
+  });
+
+  const secretKey = "sk-proj-FEEDBACK_SECRET_KEY_123456";
+  const fakeDsn = "https://abc123def456@o123456.ingest.sentry.io/999999";
+  const winPath = "C:\\Users\\AliceSmith\\AppData\\Local\\secret.db";
+  const linuxPath = "/home/bobsmith/novel/draft.txt";
+
+  // 1) With summary attached
+  const withSummary = await runtime.submitBugFeedback({
+    description: `Generating outline failed. Bearer ${secretKey} dsn=${fakeDsn} win=${winPath} linux=${linuxPath}`,
+    contact: "author@example.com",
+    includeDiagnosticsSummary: true,
+    source: "error_guidance",
+  });
+  assert.equal(withSummary.sent, true);
+  assert.equal(withSummary.includedDiagnosticsSummary, true);
+  assert.equal(persistedPref.enabled, false);
+  assert.equal(runtime.isActive(), false);
+  assert.equal(envelopes.length, 1);
+
+  const feedbackItem = envelopes[0][1][0];
+  assert.equal(feedbackItem[0].type, "feedback");
+  const feedbackEvent = feedbackItem[1];
+  assert.equal(feedbackEvent.type, "feedback");
+  assert.equal(feedbackEvent.server_name, undefined);
+  assert.equal(feedbackEvent.user, undefined);
+  assert.equal(feedbackEvent.contexts.feedback.contact_email, "author@example.com");
+  assert.match(feedbackEvent.contexts.feedback.message, /\[Diagnostics Metadata\]/);
+  assert.match(feedbackEvent.contexts.feedback.message, /gpt-4o-mini/);
+  const jsonWithSummary = JSON.stringify(feedbackEvent);
+  for (const forbidden of [secretKey, fakeDsn, "AliceSmith", "bobsmith", "secret.db", "draft.txt"]) {
+    assert.equal(jsonWithSummary.includes(forbidden), false, `feedback envelope leaked: ${forbidden}`);
+  }
+
+  // 2) Without summary attached
+  const withoutSummary = await runtime.submitBugFeedback({
+    description: "Settings toggle button flickers when clicked quickly.",
+    includeDiagnosticsSummary: false,
+    source: "settings_card",
+  });
+  assert.equal(withoutSummary.sent, true);
+  assert.equal(withoutSummary.includedDiagnosticsSummary, false);
+  const secondEvent = envelopes[1][1][0][1];
+  assert.equal(secondEvent.contexts.feedback.message.includes("[Diagnostics Metadata]"), false);
+  assert.equal(secondEvent.contexts.diagnostics, undefined);
+
+  // 3) Unconfigured DSN degrades gracefully
+  const noDsnRuntime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ sentryDsn: "" }),
+    transportFactory,
+    useGlobalClient: false,
+  });
+  const unconfigured = await noDsnRuntime.submitBugFeedback({
+    description: "Testing unconfigured DSN fallback behavior.",
+  });
+  assert.equal(unconfigured.sent, false);
+  assert.equal(unconfigured.reason, "sentry_not_configured");
+});
+
+test("HTTP /api/diagnostics/send-once and /api/diagnostics/feedback enforce validation, body size limits, rate limits, and DSN-free fallback", async (t) => {
+  const prevDsn = process.env.SENTRY_DSN;
+  const prevAccessToken = process.env.AI_NOVEL_ACCESS_TOKEN;
+  delete process.env.SENTRY_DSN;
+  delete process.env.AI_NOVEL_ACCESS_TOKEN;
+  resetDiagnosticsRateLimits();
+  t.after(() => {
+    resetDiagnosticsRateLimits();
+    if (prevDsn === undefined) delete process.env.SENTRY_DSN; else process.env.SENTRY_DSN = prevDsn;
+    if (prevAccessToken === undefined) delete process.env.AI_NOVEL_ACCESS_TOKEN; else process.env.AI_NOVEL_ACCESS_TOKEN = prevAccessToken;
+  });
+
+  const server = await startJsonServer(createApp());
+  t.after(() => server.close());
+
+  // Validation: too short description -> 400
+  const tooShortRes = await fetch(`${server.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ description: "hi" }),
+  });
+  assert.equal(tooShortRes.status, 400);
+
+  // Oversized body (>16KB) -> 413
+  const hugePayload = JSON.stringify({
+    description: "x".repeat(DIAGNOSTICS_FEEDBACK_LIMITS.maxRequestBodyBytes + 1024),
+  });
+  const oversizedRes = await fetch(`${server.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: hugePayload,
+  });
+  assert.equal(oversizedRes.status, 413);
+
+  // Feedback rate limit: 3 allowed, 4th -> 429 with Retry-After
+  for (let i = 0; i < 3; i += 1) {
+    const res = await fetch(`${server.url}/api/diagnostics/feedback`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ description: `Valid feedback report #${i + 1}`, includeDiagnosticsSummary: true }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.success, true);
+    assert.equal(body.data.sent, false);
+    assert.equal(body.data.reason, "sentry_not_configured");
+  }
+  const limitedFeedbackRes = await fetch(`${server.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ description: "Fourth feedback should be rate limited" }),
+  });
+  assert.equal(limitedFeedbackRes.status, 429);
+  assert.ok(Number(limitedFeedbackRes.headers.get("retry-after")) >= 1);
+
+  // One-shot rate limit: 5 allowed, 6th -> 429 with Retry-After
+  for (let i = 0; i < 5; i += 1) {
+    const res = await fetch(`${server.url}/api/diagnostics/send-once`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ source: "error_guidance", provider: "deepseek", model: "deepseek-chat" }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.data.sent, false);
+    assert.equal(body.data.reason, "sentry_not_configured");
+  }
+  const limitedSendOnceRes = await fetch(`${server.url}/api/diagnostics/send-once`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ source: "error_guidance" }),
+  });
+  assert.equal(limitedSendOnceRes.status, 429);
+  assert.ok(Number(limitedSendOnceRes.headers.get("retry-after")) >= 1);
+});
+
+test("GitHub issue URL builder keeps URL length bounded, redacts secrets, and never embeds full reports", () => {
+  const secret = "sk-proj-URL_SECRET_TOKEN_99999999";
+  const url = buildGithubBugIssueUrl({
+    title: `Crash with Bearer ${secret} ${"A".repeat(300)}`,
+    version: "0.9.10",
+    runtime: "desktop",
+    platform: "win32-x64",
+    summaryHint: `Long hint ${"B".repeat(500)} C:\\Users\\Alice\\file.db`,
+    locale: "zh-CN",
+  });
+  assert.ok(url.startsWith("https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/new?"));
+  assert.ok(url.length <= MAX_GITHUB_ISSUE_URL_LENGTH, `URL too long: ${url.length}`);
+  assert.equal(url.includes(secret), false);
+  assert.equal(url.includes("Alice"), false);
+
+  const parsed = new URL(url);
+  assert.equal(parsed.searchParams.get("template"), "bug_report.yml");
+  assert.equal(parsed.searchParams.get("labels"), "bug");
+  assert.equal(parsed.searchParams.get("version"), "v0.9.10");
+  assert.equal(parsed.searchParams.get("platform"), "Windows desktop 桌面版");
+
+  const scrubbed = sanitizeUserFeedbackText(`Line 1\n\n\nLine 2 sk-abc1234567890`);
+  assert.match(scrubbed, /Line 1\n\nLine 2/);
+  assert.equal(scrubbed.includes("sk-abc1234567890"), false);
+});
+
+test("demoRequestPolicy allows POST /diagnostics/send-once and /diagnostics/feedback even in read-only mode", (t) => {
+  const prevReadOnly = process.env.AI_NOVEL_DEMO_READ_ONLY;
+  const prevProvider = process.env.AI_NOVEL_DEMO_PROVIDER;
+  const prevModel = process.env.AI_NOVEL_DEMO_MODEL;
+  process.env.AI_NOVEL_DEMO_READ_ONLY = "true";
+  delete process.env.AI_NOVEL_DEMO_PROVIDER;
+  delete process.env.AI_NOVEL_DEMO_MODEL;
+  t.after(() => {
+    if (prevReadOnly === undefined) delete process.env.AI_NOVEL_DEMO_READ_ONLY; else process.env.AI_NOVEL_DEMO_READ_ONLY = prevReadOnly;
+    if (prevProvider === undefined) delete process.env.AI_NOVEL_DEMO_PROVIDER; else process.env.AI_NOVEL_DEMO_PROVIDER = prevProvider;
+    if (prevModel === undefined) delete process.env.AI_NOVEL_DEMO_MODEL; else process.env.AI_NOVEL_DEMO_MODEL = prevModel;
+  });
+
+  for (const [reqPath, body] of [
+    ["/diagnostics/send-once", { source: "api_error_toast", provider: "deepseek", model: "deepseek-chat" }],
+    ["/diagnostics/feedback", { description: "Demo feedback test message", includeDiagnosticsSummary: true }],
+  ]) {
+    let calledNext = false;
+    let statusCode = null;
+    const req = { method: "POST", path: reqPath, body, query: {} };
+    const res = {
+      status(code) { statusCode = code; return this; },
+      json() { return this; },
+      end() { return this; },
+    };
+    demoRequestPolicy(req, res, () => { calledNext = true; });
+    assert.equal(calledNext, true, `demoRequestPolicy should allow POST ${reqPath}`);
+    assert.equal(statusCode, null);
+  }
+});
+
+test("reverse-proxy rate limit keys isolate clients behind trusted proxy, prevent spoofing, and normalize IPv6", async (t) => {
+  const prevTrustProxy = process.env.TRUST_PROXY;
+  const prevDsn = process.env.SENTRY_DSN;
+  const prevAccessToken = process.env.AI_NOVEL_ACCESS_TOKEN;
+  delete process.env.TRUST_PROXY;
+  delete process.env.SENTRY_DSN;
+  delete process.env.AI_NOVEL_ACCESS_TOKEN;
+  resetDiagnosticsRateLimits();
+  t.after(() => {
+    resetDiagnosticsRateLimits();
+    if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY; else process.env.TRUST_PROXY = prevTrustProxy;
+    if (prevDsn === undefined) delete process.env.SENTRY_DSN; else process.env.SENTRY_DSN = prevDsn;
+    if (prevAccessToken === undefined) delete process.env.AI_NOVEL_ACCESS_TOKEN; else process.env.AI_NOVEL_ACCESS_TOKEN = prevAccessToken;
+  });
+
+  assert.equal(resolveTrustProxySetting(undefined, false), "loopback");
+  assert.equal(resolveTrustProxySetting(undefined, true), false);
+  assert.equal(resolveTrustProxySetting("false", false), false);
+  assert.equal(resolveTrustProxySetting("0", false), false);
+  assert.equal(resolveTrustProxySetting("true", false), true);
+  assert.equal(resolveTrustProxySetting("1", false), 1);
+  assert.equal(resolveTrustProxySetting("loopback, uniquelocal", false), "loopback, uniquelocal");
+
+  assert.equal(normalizeClientIpForRateLimit("203.0.113.10"), "203.0.113.10");
+  assert.equal(normalizeClientIpForRateLimit("::ffff:203.0.113.10"), "203.0.113.10");
+  assert.equal(normalizeClientIpForRateLimit("::1"), "::1");
+  assert.equal(
+    normalizeClientIpForRateLimit("2001:db8:0:1::10"),
+    normalizeClientIpForRateLimit("2001:db8:0:1::abcd"),
+  );
+  assert.equal(normalizeClientIpForRateLimit("not-an-ip"), null);
+
+  // Untrusted public peer must ignore both X-Forwarded-For and X-Real-IP.
+  const untrustedKey = resolveRateLimitKey({
+    ip: "198.51.100.99",
+    socket: { remoteAddress: "198.51.100.99" },
+    app: { get: (name) => (name === "trust proxy fn" ? (addr) => addr === "127.0.0.1" : undefined) },
+    get: (name) => {
+      const lower = name.toLowerCase();
+      if (lower === "x-forwarded-for") return "";
+      if (lower === "x-real-ip") return "203.0.113.7";
+      return undefined;
+    },
+  });
+  assert.equal(untrustedKey, "198.51.100.99");
+
+  // Invalid X-Forwarded-For falls back to normalized peer IP.
+  const invalidHeaderKey = resolveRateLimitKey({
+    ip: "not-an-ip",
+    socket: { remoteAddress: "::ffff:127.0.0.1" },
+    app: { get: (name) => (name === "trust proxy fn" ? () => true : undefined) },
+    get: (name) => (name.toLowerCase() === "x-forwarded-for" ? "not-an-ip" : undefined),
+  });
+  assert.equal(invalidHeaderKey, "127.0.0.1");
+
+  // 1) Default TRUST_PROXY="loopback": clients behind local reverse proxy get independent buckets.
+  const server = await startJsonServer(createApp());
+  t.after(() => server.close());
+
+  for (let i = 0; i < 3; i += 1) {
+    const res = await fetch(`${server.url}/api/diagnostics/feedback`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.10" },
+      body: JSON.stringify({ description: `Client A feedback #${i + 1}` }),
+    });
+    assert.equal(res.status, 200);
+  }
+  const clientALimited = await fetch(`${server.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.10" },
+    body: JSON.stringify({ description: "Client A fourth feedback" }),
+  });
+  assert.equal(clientALimited.status, 429);
+
+  // Spoofing leftmost X-Forwarded-For cannot bypass Client A's limit.
+  const spoofedLeftmost = await fetch(`${server.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "1.2.3.4, 203.0.113.10" },
+    body: JSON.stringify({ description: "Client A spoofed leftmost XFF" }),
+  });
+  assert.equal(spoofedLeftmost.status, 429);
+
+  // Client B behind the same reverse proxy still has full feedback quota.
+  const clientBOk = await fetch(`${server.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.20" },
+    body: JSON.stringify({ description: "Client B first feedback" }),
+  });
+  assert.equal(clientBOk.status, 200);
+
+  // Send-once also isolates clients behind local reverse proxy.
+  for (let i = 0; i < 5; i += 1) {
+    const res = await fetch(`${server.url}/api/diagnostics/send-once`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.10" },
+      body: JSON.stringify({ source: "error_guidance" }),
+    });
+    assert.equal(res.status, 200);
+  }
+  const clientASendOnceLimited = await fetch(`${server.url}/api/diagnostics/send-once`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.10" },
+    body: JSON.stringify({ source: "error_guidance" }),
+  });
+  assert.equal(clientASendOnceLimited.status, 429);
+  const clientBSendOnceOk = await fetch(`${server.url}/api/diagnostics/send-once`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.20" },
+    body: JSON.stringify({ source: "error_guidance" }),
+  });
+  assert.equal(clientBSendOnceOk.status, 200);
+
+  // X-Real-IP fallback when X-Forwarded-For is absent from trusted loopback proxy.
+  resetDiagnosticsRateLimits();
+  for (let i = 0; i < 3; i += 1) {
+    const res = await fetch(`${server.url}/api/diagnostics/feedback`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.55" },
+      body: JSON.stringify({ description: `Real-IP client feedback #${i + 1}` }),
+    });
+    assert.equal(res.status, 200);
+  }
+  const realIpLimited = await fetch(`${server.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-real-ip": "203.0.113.55" },
+    body: JSON.stringify({ description: "Real-IP client fourth feedback" }),
+  });
+  assert.equal(realIpLimited.status, 429);
+  const realIpOther = await fetch(`${server.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-real-ip": "203.0.113.66" },
+    body: JSON.stringify({ description: "Another Real-IP client feedback" }),
+  });
+  assert.equal(realIpOther.status, 200);
+
+  // 2) TRUST_PROXY=false ignores both X-Forwarded-For and X-Real-IP.
+  process.env.TRUST_PROXY = "false";
+  resetDiagnosticsRateLimits();
+  const directServer = await startJsonServer(createApp());
+  t.after(() => directServer.close());
+  for (let i = 0; i < 3; i += 1) {
+    const res = await fetch(`${directServer.url}/api/diagnostics/feedback`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": `203.0.113.${i + 1}`,
+        "x-real-ip": `198.51.100.${i + 1}`,
+      },
+      body: JSON.stringify({ description: `Direct mode feedback #${i + 1}` }),
+    });
+    assert.equal(res.status, 200);
+  }
+  const directLimited = await fetch(`${directServer.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-forwarded-for": "203.0.113.250",
+      "x-real-ip": "198.51.100.250",
+    },
+    body: JSON.stringify({ description: "Direct mode spoofed fourth feedback" }),
+  });
+  assert.equal(directLimited.status, 429);
+});
+
+test("sanitizeUserFeedbackText and redactSensitiveText scrub quoted and escaped JSON secret keys without masking token counts", async (t) => {
+  const secrets = [
+    "custom-json-api-key-9988",
+    "my-super-secret-password-7766",
+    "custom-opaque-token-5544",
+    "custom-signing-secret-3322",
+    "single-quoted-key-1122",
+    "single-quoted-pass-3344",
+    "single-quoted-tok-5566",
+    "single-quoted-sec-7788",
+    "escaped-val-quote-9900",
+    "client-secret-value-4455",
+    "escaped-json-key-6677",
+    "escaped-json-pass-8899",
+  ];
+
+  const doubleQuoted = `{"apiKey": "${secrets[0]}", "password": "${secrets[1]}", "token": "${secrets[2]}", "secret": "${secrets[3]}", "model": "gpt-4o", "max_tokens": 16, "total_tokens": 500}`;
+  const singleQuoted = `{'apiKey': '${secrets[4]}', 'password': '${secrets[5]}', 'token': '${secrets[6]}', 'secret': '${secrets[7]}'}`;
+  const spacedAndEscapedValue = `{"api_key" : "val with \\"quoted\\" ${secrets[8]}", "clientSecret": "${secrets[9]}"}`;
+  const escapedJson = `{\\"apiKey\\": \\"${secrets[10]}\\", \\"password\\": \\"${secrets[11]}\\"}`;
+  const combined = [doubleQuoted, singleQuoted, spacedAndEscapedValue, escapedJson].join("\n");
+
+  for (const scrubbed of [
+    sanitizeUserFeedbackText(combined, 4000),
+    redactSensitiveText(combined, [], 4000),
+  ]) {
+    for (const secret of secrets) {
+      assert.equal(scrubbed.includes(secret), false, `secret leaked: ${secret}\noutput: ${scrubbed}`);
+    }
+    assert.match(scrubbed, /"model": "gpt-4o"/);
+    assert.match(scrubbed, /"max_tokens": 16/);
+    assert.match(scrubbed, /"total_tokens": 500/);
+    assert.match(scrubbed, /\[REDACTED\]/);
+  }
+
+  // End-to-end check: submitBugFeedback emits sanitized envelope with zero custom JSON secrets.
+  const dir = makeTempDir("anw-feedback-json-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { envelopes, transportFactory } = createMemoryTransport();
+  const runtime = new ServerSentryRuntime({
+    store: new LocalDiagnosticStore({ filePath: path.join(dir, "req.ndjson") }),
+    resolveConfig: () => createTestConfig({ runtime: "server" }),
+    transportFactory,
+    useGlobalClient: false,
+  });
+  runtime.initialize();
+  t.after(() => runtime.shutdown());
+
+  const res = await runtime.submitBugFeedback({
+    description: `Config snippet: ${doubleQuoted} ${singleQuoted}`,
+    includeDiagnosticsSummary: false,
+    source: "in_app_bug_form",
+  });
+  assert.equal(res.sent, true);
+  assert.equal(envelopes.length, 1);
+  const serialized = JSON.stringify(envelopes[0]);
+  for (const secret of secrets.slice(0, 8)) {
+    assert.equal(serialized.includes(secret), false, `feedback envelope leaked JSON secret: ${secret}`);
+  }
+  assert.match(serialized, /max_tokens/);
+});
+
+test("persistent and ephemeral Sentry clients report real transport delivery failures (4xx/5xx/network/empty) instead of false sent:true", async (t) => {
+  const dir = makeTempDir("anw-transport-delivery-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const store = new LocalDiagnosticStore({ filePath: path.join(dir, "req.ndjson") });
+  let nextBehavior = () => Promise.resolve({ statusCode: 200 });
+  const persistentRuntime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ runtime: "server" }),
+    transportFactory: () => ({
+      send: (envelope) => nextBehavior(envelope),
+      flush: async () => true,
+    }),
+    useGlobalClient: false,
+  });
+  persistentRuntime.initialize();
+  t.after(() => persistentRuntime.shutdown());
+
+  for (const [label, behavior] of [
+    ["HTTP 400", () => Promise.resolve({ statusCode: 400 })],
+    ["HTTP 429", () => Promise.resolve({ statusCode: 429 })],
+    ["HTTP 500", () => Promise.resolve({ statusCode: 500 })],
+    ["HTTP 502", () => Promise.resolve({ statusCode: 502 })],
+    ["network reject", () => Promise.reject(new Error("ECONNREFUSED"))],
+    ["empty backoff response", () => Promise.resolve({})],
+  ]) {
+    nextBehavior = behavior;
+    const oneShot = await persistentRuntime.sendOneShotDiagnostic({
+      source: "error_guidance",
+      operation: `delivery_check_${label.replace(/[^a-z0-9]+/gi, "_").toLowerCase()}`,
+    });
+    assert.equal(oneShot.sent, false, `persistent sendOneShot should fail on ${label}`);
+    assert.equal(oneShot.reason, "send_failed", `persistent sendOneShot reason on ${label}`);
+    assert.equal(oneShot.eventId, null, `persistent sendOneShot eventId on ${label}`);
+
+    const feedback = await persistentRuntime.submitBugFeedback({
+      description: `Testing persistent client failure: ${label}`,
+      includeDiagnosticsSummary: false,
+    });
+    assert.equal(feedback.sent, false, `persistent submitBugFeedback should fail on ${label}`);
+    assert.equal(feedback.reason, "send_failed", `persistent submitBugFeedback reason on ${label}`);
+    assert.equal(feedback.eventId, null, `persistent submitBugFeedback eventId on ${label}`);
+  }
+
+  // HTTP 200 succeeds on the same persistent client.
+  nextBehavior = () => Promise.resolve({ statusCode: 200 });
+  const okOneShot = await persistentRuntime.sendOneShotDiagnostic({ source: "error_guidance", operation: "delivery_check_ok" });
+  assert.equal(okOneShot.sent, true);
+  assert.match(okOneShot.eventId ?? "", /^[0-9a-f]{32}$/);
+  const okFeedback = await persistentRuntime.submitBugFeedback({
+    description: "Testing persistent client success after failures",
+    includeDiagnosticsSummary: false,
+  });
+  assert.equal(okFeedback.sent, true);
+  assert.match(okFeedback.eventId ?? "", /^[0-9a-f]{32}$/);
+
+  // Concurrent isolation on the persistent client: first fails (500), second succeeds (200).
+  let sendCount = 0;
+  nextBehavior = async (envelope) => {
+    sendCount += 1;
+    const current = sendCount;
+    const eventId = envelope?.[0]?.event_id;
+    await new Promise((resolve) => setTimeout(resolve, current === 1 ? 30 : 5));
+    if (current === 1) {
+      return { statusCode: 500 };
+    }
+    assert.ok(eventId);
+    return { statusCode: 200 };
+  };
+  const [firstConcurrent, secondConcurrent] = await Promise.all([
+    persistentRuntime.sendOneShotDiagnostic({ source: "concurrent_fail", operation: "concurrent_op_1" }),
+    persistentRuntime.sendOneShotDiagnostic({ source: "concurrent_ok", operation: "concurrent_op_2" }),
+  ]);
+  assert.equal(firstConcurrent.sent, false);
+  assert.equal(firstConcurrent.reason, "send_failed");
+  assert.equal(secondConcurrent.sent, true);
+  assert.match(secondConcurrent.eventId ?? "", /^[0-9a-f]{32}$/);
+
+  // Ephemeral client path (desktop default OFF): 500 / network error -> send_failed, preference stays OFF.
+  let persistedPref = { enabled: false };
+  let ephemeralBehavior = () => Promise.resolve({ statusCode: 500 });
+  const ephemeralRuntime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ runtime: "desktop", release: "anwa-desktop@0.9.10" }),
+    readTelemetryPreference: () => persistedPref,
+    writeTelemetryPreference: (enabled) => {
+      persistedPref = { enabled };
+      return persistedPref;
+    },
+    transportFactory: () => ({
+      send: (envelope) => ephemeralBehavior(envelope),
+      flush: async () => true,
+    }),
+    useGlobalClient: false,
+  });
+  t.after(() => ephemeralRuntime.shutdown());
+
+  const eph500 = await ephemeralRuntime.sendOneShotDiagnostic({ source: "error_guidance" });
+  assert.equal(eph500.sent, false);
+  assert.equal(eph500.reason, "send_failed");
+  assert.equal(eph500.telemetryEnabled, false);
+  assert.equal(persistedPref.enabled, false);
+
+  ephemeralBehavior = () => Promise.reject(new Error("ETIMEDOUT"));
+  const ephNetwork = await ephemeralRuntime.submitBugFeedback({
+    description: "Testing ephemeral network failure",
+    includeDiagnosticsSummary: false,
+  });
+  assert.equal(ephNetwork.sent, false);
+  assert.equal(ephNetwork.reason, "send_failed");
+  assert.equal(persistedPref.enabled, false);
 });

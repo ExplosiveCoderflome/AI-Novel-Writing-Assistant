@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, ShieldCheck } from "lucide-react";
+import { Copy, Download, ExternalLink, MessageSquarePlus, Send, ShieldCheck } from "lucide-react";
 import { formatNumber, useTranslation } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { toast } from "@/components/ui/toast";
 import {
   exportDiagnosticsReport,
   getDiagnosticsStatus,
+  sendOneShotDiagnostic,
   setDesktopTelemetryEnabled,
 } from "@/api/settings";
 import { queryKeys } from "@/api/queryKeys";
@@ -19,30 +20,9 @@ import {
   saveDesktopExportFile,
   setDesktopDiagnosticsEnabled,
 } from "@/lib/desktop";
+import { copyTextToClipboard, openGithubBugIssueWithReport } from "@/lib/diagnosticsFeedback";
+import { useDiagnosticsFeedback } from "@/components/diagnostics";
 import { AUTO_DIRECTOR_MOBILE_CLASSES } from "@/mobile/autoDirector";
-
-async function copyPlainText(text: string): Promise<void> {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return;
-    } catch {
-      // Fallback for non-secure LAN contexts.
-    }
-  }
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "true");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.select();
-  const ok = document.execCommand("copy");
-  textarea.remove();
-  if (!ok) {
-    throw new Error("copy_failed");
-  }
-}
 
 function downloadMarkdownFile(content: string, fileName: string): void {
   const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
@@ -62,12 +42,17 @@ function buildExportFileName(): string {
 }
 
 export default function DiagnosticsSettingsCard() {
-  const { t } = useTranslation("settingsPages");
+  const { t, i18n } = useTranslation("settingsPages");
   const queryClient = useQueryClient();
+  const { openBugFeedback } = useDiagnosticsFeedback();
   const isDesktop = APP_RUNTIME === "desktop";
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isCopying, setIsCopying] = useState(false);
+  const [isSendingOnce, setIsSendingOnce] = useState(false);
+  const [isOpeningGithub, setIsOpeningGithub] = useState(false);
+  const [lastOneShotEventId, setLastOneShotEventId] = useState<string | null>(null);
+  const [oneShotUnavailable, setOneShotUnavailable] = useState(false);
 
   const statusQuery = useQuery({
     queryKey: queryKeys.settings.diagnostics,
@@ -89,6 +74,7 @@ export default function DiagnosticsSettingsCard() {
     : Boolean(status?.telemetryEnabled ?? false);
   const sentryConfigured = Boolean(desktopSnapshot?.sentryConfigured || status?.sentryConfigured);
   const summary = status?.summary;
+  const locale = i18n.language === "en" ? "en" : "zh-CN";
 
   const handleToggle = async (nextEnabled: boolean) => {
     if (!isDesktop || isSaving) {
@@ -149,12 +135,58 @@ export default function DiagnosticsSettingsCard() {
     setIsCopying(true);
     try {
       const markdown = await exportDiagnosticsReport();
-      await copyPlainText(markdown);
+      await copyTextToClipboard(markdown);
       toast.success(t("diagnosticsCopySuccess"));
     } catch {
       toast.error(t("diagnosticsCopyFailed"));
     } finally {
       setIsCopying(false);
+    }
+  };
+
+  const handleSendOnce = async () => {
+    if (isSendingOnce) {
+      return;
+    }
+    setIsSendingOnce(true);
+    setOneShotUnavailable(false);
+    try {
+      const response = await sendOneShotDiagnostic({ source: "settings_card" });
+      const result = response.data;
+      if (result?.sent) {
+        setLastOneShotEventId(result.eventId ?? null);
+        toast.success(t("diagnosticsSendOnceSuccess"));
+      } else if (result?.reason === "sentry_not_configured") {
+        setOneShotUnavailable(true);
+        toast.info(t("diagnosticsSendOnceUnavailable"));
+      } else {
+        toast.error(t("diagnosticsSendOnceFailed"));
+      }
+    } catch {
+      toast.error(t("diagnosticsSendOnceFailed"));
+    } finally {
+      setIsSendingOnce(false);
+    }
+  };
+
+  const handleOpenGithub = async () => {
+    if (isOpeningGithub) {
+      return;
+    }
+    setIsOpeningGithub(true);
+    try {
+      const result = await openGithubBugIssueWithReport({ locale });
+      if (!result.opened) {
+        toast.error(t("diagnosticsGithubOpenFailed"));
+      } else if (result.copied) {
+        toast.success(t("diagnosticsGithubOpenedCopied"));
+      } else {
+        toast.warning(t("diagnosticsGithubOpenedCopyFailed"));
+      }
+    } catch {
+      toast.error(t("diagnosticsGithubOpenFailed"));
+    } finally {
+      setIsOpeningGithub(false);
     }
   };
 
@@ -205,6 +237,13 @@ export default function DiagnosticsSettingsCard() {
               : t("diagnosticsServerNotConfiguredHint")}
           </div>
         )}
+
+        <div className="flex items-start gap-2 rounded-lg bg-primary/5 px-4 py-2.5 text-xs leading-relaxed text-foreground">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <span className={AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}>
+            {t("diagnosticsDataPurposeNotice")}
+          </span>
+        </div>
 
         <div className="grid gap-3 md:grid-cols-2">
           <div className="space-y-1.5 rounded-lg bg-muted/40 px-4 py-3 text-xs leading-relaxed">
@@ -261,10 +300,45 @@ export default function DiagnosticsSettingsCard() {
             <Copy className="mr-1.5 size-4" aria-hidden="true" />
             {isCopying ? t("diagnosticsCopying") : t("diagnosticsCopyButton")}
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isSendingOnce}
+            onClick={() => void handleSendOnce()}
+          >
+            <Send className="mr-1.5 size-4" aria-hidden="true" />
+            {isSendingOnce ? t("diagnosticsSendingOnce") : t("diagnosticsSendOnceButton")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => openBugFeedback({
+              source: "settings_card",
+              associatedEventId: lastOneShotEventId,
+            })}
+          >
+            <MessageSquarePlus className="mr-1.5 size-4" aria-hidden="true" />
+            {t("diagnosticsFeedbackButton")}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={isOpeningGithub}
+            onClick={() => void handleOpenGithub()}
+          >
+            <ExternalLink className="mr-1.5 size-4" aria-hidden="true" />
+            {isOpeningGithub ? t("diagnosticsGithubOpening") : t("diagnosticsGithubIssueButton")}
+          </Button>
         </div>
 
+        {oneShotUnavailable ? (
+          <p role="status" className={`rounded-lg bg-muted/40 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
+            {t("diagnosticsSendOnceUnavailable")}
+          </p>
+        ) : null}
+
         <p className={`text-xs leading-relaxed text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
-          {t("diagnosticsExportAlwaysAvailableHint")}
+          {t("diagnosticsSendOnceHint")} {t("diagnosticsExportAlwaysAvailableHint")}
         </p>
       </CardContent>
     </Card>

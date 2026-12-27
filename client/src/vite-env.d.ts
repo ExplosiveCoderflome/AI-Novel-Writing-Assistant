@@ -106,6 +106,7 @@ interface Window {
       release: string;
       platform: string;
     }>;
+    openExternalUrl?: (url: string) => Promise<{ opened: boolean }>;
     subscribeUpdaterStatus?: (
       listener: (snapshot: {
         status: "disabled" | "idle" | "checking" | "update-available" | "downloading" | "downloaded" | "not-available" | "error";

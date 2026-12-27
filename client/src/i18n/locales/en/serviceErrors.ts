@@ -943,5 +943,7 @@ export default {
   "diagnosticsDesktopOnly": "Anonymous diagnostic reporting toggle is only available in the desktop app.",
   "diagnosticsTestDisabled": "The diagnostics test event endpoint is disabled. Set SENTRY_TEST_EVENT_TOKEN first.",
   "diagnosticsTestUnauthorized": "Invalid diagnostics test event verification token.",
-  "diagnosticsSentryNotConfigured": "Sentry DSN is not configured or reporting is currently inactive."
+  "diagnosticsSentryNotConfigured": "Sentry DSN is not configured or reporting is currently inactive.",
+  "diagnosticsRateLimited": "Too many requests. Please wait a moment and try again.",
+  "diagnosticsFeedbackDescriptionRequired": "Please enter a valid issue description before submitting."
 } as const;
