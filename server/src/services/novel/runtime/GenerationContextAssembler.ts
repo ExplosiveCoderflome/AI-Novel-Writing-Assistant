@@ -80,6 +80,7 @@ import { readConfirmedPageChapter, assertPageContractSynchronized } from "../vol
 import { mapRuntimePlan as mapPlan } from "./chapterContract";
 import {
   AUTHOR_PREFERENCE_DECISION_CATEGORY,
+  deriveChapterSceneTags,
   formatAuthorPreferenceRuleForPrompt,
   resolveEffectiveAuthorPreferences,
 } from "../personalization";
@@ -324,6 +325,7 @@ export class GenerationContextAssembler {
         novelId,
         chapterOrder: chapter.order,
         characterIds: resourceCharacterIds,
+        sceneTags: deriveChapterSceneTags(chapter.sceneCards, chapter.targetWordCount),
       }),
       characterDynamicsQueryService.getOverview(novelId, {
         chapterOrder: chapter.order,
@@ -587,8 +589,9 @@ export class GenerationContextAssembler {
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
     }));
+    const preferenceCharacterNames = new Map(novel.characters.map((item) => [item.id, item.name]));
     const formattedAuthorPreferences = resolvedAuthorPreferences.effectiveRules.map(
-      formatAuthorPreferenceRuleForPrompt,
+      (rule) => formatAuthorPreferenceRuleForPrompt(rule, { characterNames: preferenceCharacterNames }),
     );
     const mappedOpenAuditIssues = openAuditIssues.map((item) => ({
       id: item.id,

@@ -917,6 +917,13 @@ export default {
   "secondDraftUndoConcurrentConflict": "The chapter was modified or locked concurrently during undo. Refused to overwrite newer edits.",
   "secondDraftUndoSnapshotConcurrentConflict": "The second-draft undo snapshot was updated concurrently. Aborted this undo to prevent losing undo history—refresh and try again.",
   "storyBranchMergeDisabled": "Story branching is currently read-only for route comparison and trial scenes. Direct merging into canonical chapters is disabled to protect your manuscript.",
+  // Batch3-D3
+  "authorPreferenceSceneTagRequired": "A scene-specific preference needs a scene name.",
+  "authorPreferenceCharacterRequired": "A character-specific preference needs a character.",
+  "authorPreferenceChapterRequired": "A single-chapter preference needs a target chapter.",
+  "authorPreferenceExceptionTargetRequired": "An exception needs at least one character, scene, or chapter.",
+  "authorPreferenceExceptionNotFound": "This exception was not found. Refresh and try again.",
+  "authorPreferenceNotFound": "This preference was not found. It may have been revoked.",
   "storyBranchForkChapterEmpty": "Chapter {{chapterOrder}} has no readable prose yet and cannot be used as a branching fork point.",
   "storyBranchNotFound": "The selected experimental branch was not found.",
   "storyBranchNovelMismatch": "The branching session does not belong to this book. Cross-book preview or merge was refused.",

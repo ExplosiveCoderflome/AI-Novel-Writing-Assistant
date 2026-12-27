@@ -917,6 +917,13 @@ export default {
   "secondDraftUndoConcurrentConflict": "章节在撤回期间发生并发修改或锁定，已拒绝盲目覆盖新稿。",
   "secondDraftUndoSnapshotConcurrentConflict": "同批二稿撤回快照发生并发更新，已中止本次撤回以防止撤回记录丢失，请刷新后重试。",
   "storyBranchMergeDisabled": "剧情推演当前仅开放只读试演与路线对比，为保护正式稿件，暂不支持直接合入章节。",
+  // Batch3-D3
+  "authorPreferenceSceneTagRequired": "指定场景的偏好必须填写场景名称。",
+  "authorPreferenceCharacterRequired": "指定角色的偏好必须选择角色。",
+  "authorPreferenceChapterRequired": "单章偏好必须指定生效章节。",
+  "authorPreferenceExceptionTargetRequired": "例外至少需要指定一个角色、场景或章节。",
+  "authorPreferenceExceptionNotFound": "找不到这条例外，请刷新后重试。",
+  "authorPreferenceNotFound": "找不到这条偏好，可能已经撤销。",
   "storyBranchForkChapterEmpty": "第 {{chapterOrder}} 章尚无可用正文，无法以此作为剧情分支推演起点。",
   "storyBranchNotFound": "未找到指定的实验分支。",
   "storyBranchNovelMismatch": "分支推演会话与当前作品不匹配，拒绝跨书预览或合入。",

@@ -9,3 +9,11 @@ export {
   formatAuthorPreferenceRuleForPrompt,
   exportAuthorPreferences,
 } from "./AuthorPersonalizationService";
+export {
+  listManagedAuthorPreferences,
+  updateAuthorPreference,
+  createAuthorPreferenceException,
+  updateAuthorPreferenceException,
+  removeAuthorPreferenceException,
+} from "./authorPreferenceManagement";
+export { deriveChapterSceneTags } from "./chapterSceneTags";
