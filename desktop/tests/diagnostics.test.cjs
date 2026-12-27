@@ -23,6 +23,7 @@ test("desktop diagnostics preference defaults to OFF, persists toggles, and reco
   assert.deepEqual(readDesktopDiagnosticsPreference(appDataDir), { enabled: true });
 
   const filePath = path.join(appDataDir, "preferences", "diagnostics.json");
+  assert.deepEqual(fs.readdirSync(path.join(appDataDir, "preferences")), ["diagnostics.json"]);
   fs.writeFileSync(filePath, "{invalid-json", "utf8");
   assert.deepEqual(readDesktopDiagnosticsPreference(appDataDir), { enabled: false });
 });

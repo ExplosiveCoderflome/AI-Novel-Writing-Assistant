@@ -1,5 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
+import { useIsMobileViewport } from "@/components/layout/mobile/useIsMobileViewport";
+import { demoVisitorId } from "@/lib/demoSession";
+import {
+  canOpenDiagnosticsSettings,
+  DIAGNOSTICS_SETTINGS_PATH,
+} from "@/lib/diagnosticsGuidancePolicy";
 import { BugFeedbackDialog } from "./BugFeedbackDialog";
 
 export interface OpenBugFeedbackOptions {
@@ -18,6 +24,13 @@ const DiagnosticsFeedbackContext = createContext<DiagnosticsFeedbackContextValue
 let imperativeOpenBugFeedback: ((options?: OpenBugFeedbackOptions) => void) | null = null;
 let imperativeNavigateToDiagnostics: (() => void) | null = null;
 
+function isCurrentViewportMobile(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(max-width: 767px)").matches;
+}
+
 export function requestOpenBugFeedbackDialog(options?: OpenBugFeedbackOptions): void {
   imperativeOpenBugFeedback?.(options);
 }
@@ -27,13 +40,18 @@ export function requestNavigateToDiagnosticsSettings(): void {
     imperativeNavigateToDiagnostics();
     return;
   }
+  if (!canOpenDiagnosticsSettings({ isDemo: Boolean(demoVisitorId()), isMobile: isCurrentViewportMobile() })) {
+    requestOpenBugFeedbackDialog({ source: "diagnostics_settings_fallback" });
+    return;
+  }
   if (typeof window !== "undefined") {
-    window.location.hash = "#/settings/maintenance";
+    window.location.hash = `#${DIAGNOSTICS_SETTINGS_PATH}`;
   }
 }
 
 export function DiagnosticsFeedbackProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
+  const isMobile = useIsMobileViewport();
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<OpenBugFeedbackOptions>({});
 
@@ -43,8 +61,12 @@ export function DiagnosticsFeedbackProvider({ children }: { children: ReactNode 
   }, []);
 
   const navigateToDiagnosticsSettings = useCallback(() => {
-    navigate("/settings/maintenance");
-  }, [navigate]);
+    if (!canOpenDiagnosticsSettings({ isDemo: Boolean(demoVisitorId()), isMobile })) {
+      openBugFeedback({ source: "diagnostics_settings_fallback" });
+      return;
+    }
+    navigate(DIAGNOSTICS_SETTINGS_PATH);
+  }, [isMobile, navigate, openBugFeedback]);
 
   useEffect(() => {
     imperativeOpenBugFeedback = openBugFeedback;

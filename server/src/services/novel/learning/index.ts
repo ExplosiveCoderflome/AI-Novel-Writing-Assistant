@@ -2,6 +2,7 @@ export {
   listAuthorizedReferenceSources,
   runComparativeStudy,
   cancelLearningSession,
+  recoverInterruptedLearningSessionsOnStartup,
   runPostRevisionRecheck,
   createRetrospective,
   promoteRetrospectiveLessonsToPreferences,

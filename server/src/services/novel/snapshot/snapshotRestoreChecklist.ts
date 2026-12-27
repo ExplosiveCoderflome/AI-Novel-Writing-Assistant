@@ -52,6 +52,13 @@ export function buildSnapshotRestoreChecklist(
       : coverage.hasOutlineBinding
         ? "独立大纲关联仅记录版本引用，恢复时只做版本校验，不回写独立大纲项目。"
         : null;
+  const planningLegacyCaveatUiMessage = legacy && !coverage.hasVolumePlan
+    ? { key: "directorNext:historyAndCurve.checklistDetail.planningCaveatLegacy" }
+    : !coverage.hasVolumePlan
+      ? { key: "directorNext:historyAndCurve.checklistDetail.planningCaveatNoVolume" }
+      : coverage.hasOutlineBinding
+        ? { key: "directorNext:historyAndCurve.checklistDetail.planningCaveatOutlineBinding" }
+        : null;
 
   const worldLegacyCaveat = coverage.hasWorldSliceChecksum
     ? "仅保存世界切片校验值与摘要，不含完整世界设定，无法直接还原。"
@@ -78,6 +85,12 @@ export function buildSnapshotRestoreChecklist(
         ? `记录 ${coverage.chapterEntryCount} 个章节条目，可直接还原目录结构。`
         : "快照中未包含章节目录条目。",
       legacyCaveat: null,
+      detailUiMessage: coverage.chapterEntryCount > 0
+        ? {
+          key: "directorNext:historyAndCurve.checklistDetail.chapterDirectoryDirect",
+          params: { count: coverage.chapterEntryCount },
+        }
+        : { key: "directorNext:historyAndCurve.checklistDetail.chapterDirectoryEmpty" },
     },
     {
       key: "chapter_titles",
@@ -89,6 +102,12 @@ export function buildSnapshotRestoreChecklist(
         ? `记录 ${coverage.chapterEntryCount} 个章节标题，可直接还原。`
         : "快照中未包含章节标题。",
       legacyCaveat: null,
+      detailUiMessage: coverage.chapterEntryCount > 0
+        ? {
+          key: "directorNext:historyAndCurve.checklistDetail.chapterTitlesDirect",
+          params: { count: coverage.chapterEntryCount },
+        }
+        : { key: "directorNext:historyAndCurve.checklistDetail.chapterTitlesEmpty" },
     },
     {
       key: "chapter_prose",
@@ -100,6 +119,15 @@ export function buildSnapshotRestoreChecklist(
         ? `记录 ${coverage.writtenChapterCount} 章非空正文（另有 ${coverage.emptyChapterCount} 章为空），可直接还原。`
         : `快照含 ${coverage.chapterEntryCount} 章条目，但均无正文。`,
       legacyCaveat: null,
+      detailUiMessage: coverage.writtenChapterCount > 0
+        ? {
+          key: "directorNext:historyAndCurve.checklistDetail.chapterProseDirect",
+          params: { written: coverage.writtenChapterCount, empty: coverage.emptyChapterCount },
+        }
+        : {
+          key: "directorNext:historyAndCurve.checklistDetail.chapterProseEmpty",
+          params: { entries: coverage.chapterEntryCount },
+        },
     },
     {
       key: "planning",
@@ -115,6 +143,20 @@ export function buildSnapshotRestoreChecklist(
             ? "仅包含作品大纲/结构化大纲，不包含分卷规划或独立大纲绑定。"
             : "未记录大纲与分卷规划。",
       legacyCaveat: planningLegacyCaveat,
+      detailUiMessage: coverage.hasVolumePlan && hasOutlineData
+        ? {
+          key: "directorNext:historyAndCurve.checklistDetail.planningOutlineAndVolumes",
+          params: { volumes: coverage.volumeCount },
+        }
+        : coverage.hasVolumePlan
+          ? {
+            key: "directorNext:historyAndCurve.checklistDetail.planningVolumesOnly",
+            params: { volumes: coverage.volumeCount },
+          }
+          : hasOutlineData
+            ? { key: "directorNext:historyAndCurve.checklistDetail.planningOutlineOnly" }
+            : { key: "directorNext:historyAndCurve.checklistDetail.planningNone" },
+      legacyCaveatUiMessage: planningLegacyCaveatUiMessage,
     },
     {
       key: "characters_and_relations",
@@ -247,6 +289,11 @@ export function buildSnapshotRestoreChecklist(
         ? "正文或大纲变化后，检索索引需按最新内容后台重建。"
         : "当前范围内无需重建检索索引。",
       legacyCaveat: null,
+      detailUiMessage: {
+        key: rebuildSearch
+          ? "directorNext:historyAndCurve.checklistDetail.searchIndexNeedsRebuild"
+          : "directorNext:historyAndCurve.checklistDetail.searchIndexClean",
+      },
     },
     {
       key: "memory",
@@ -258,6 +305,11 @@ export function buildSnapshotRestoreChecklist(
         ? "长期记忆与摘要需在正文还原后按章节重新同步。"
         : "当前范围内无需重建记忆数据。",
       legacyCaveat: null,
+      detailUiMessage: {
+        key: rebuildMemory
+          ? "directorNext:historyAndCurve.checklistDetail.memoryNeedsRebuild"
+          : "directorNext:historyAndCurve.checklistDetail.memoryClean",
+      },
     },
     {
       key: "voice_evidence",
@@ -271,6 +323,13 @@ export function buildSnapshotRestoreChecklist(
           ? "受影响章节的正文回退后，相关角色声线原句将重新核验。"
           : "未命中需重验的角色声线证据。",
       legacyCaveat: null,
+      detailUiMessage: {
+        key: isNewCopy
+          ? "directorNext:historyAndCurve.checklistDetail.voiceEvidenceNewCopy"
+          : rebuildVoice
+            ? "directorNext:historyAndCurve.checklistDetail.voiceEvidenceNeedsRebuild"
+            : "directorNext:historyAndCurve.checklistDetail.voiceEvidenceClean",
+      },
     },
     {
       key: "chapter_receipts",
@@ -284,6 +343,13 @@ export function buildSnapshotRestoreChecklist(
           ? "恢复后的章节将重新登记资料整理回执，若失败可单独补做。"
           : "当前无待重建的章节回执。",
       legacyCaveat: null,
+      detailUiMessage: {
+        key: isNewCopy
+          ? "directorNext:historyAndCurve.checklistDetail.chapterReceiptsNewCopy"
+          : rebuildReceipts
+            ? "directorNext:historyAndCurve.checklistDetail.chapterReceiptsNeedsRebuild"
+            : "directorNext:historyAndCurve.checklistDetail.chapterReceiptsClean",
+      },
     },
     {
       key: "final_approval",
@@ -298,6 +364,15 @@ export function buildSnapshotRestoreChecklist(
             ? "未影响当前已确认的稿件版本。"
             : "当前作品尚无已生效的完稿确认记录。",
       legacyCaveat: null,
+      detailUiMessage: {
+        key: isNewCopy
+          ? "directorNext:historyAndCurve.checklistDetail.finalApprovalNewCopy"
+          : rebuildFinalApproval
+            ? "directorNext:historyAndCurve.checklistDetail.finalApprovalNeedsRebuild"
+            : input.hasExistingFinalApproval
+              ? "directorNext:historyAndCurve.checklistDetail.finalApprovalUnchanged"
+              : "directorNext:historyAndCurve.checklistDetail.finalApprovalNone",
+      },
     },
   ];
 }

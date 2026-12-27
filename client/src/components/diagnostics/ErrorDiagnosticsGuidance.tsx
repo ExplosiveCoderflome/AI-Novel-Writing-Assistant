@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { OneShotDiagnosticSendInput } from "@ai-novel/shared/diagnostics";
 import { useTranslation } from "@/i18n";
 import { toast } from "@/components/ui/toast";
 import { exportDiagnosticsReport, sendOneShotDiagnostic } from "@/api/settings";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
+import { useIsMobileViewport } from "@/components/layout/mobile/useIsMobileViewport";
+import { demoVisitorId, subscribeDemoVisitor } from "@/lib/demoSession";
 import { copyTextToClipboard } from "@/lib/diagnosticsFeedback";
+import { canOpenDiagnosticsSettings } from "@/lib/diagnosticsGuidancePolicy";
 import { cn } from "@/lib/utils";
 import {
   requestNavigateToDiagnosticsSettings,
@@ -17,6 +21,7 @@ export interface ErrorDiagnosticsGuidanceProps {
   initialHint?: string;
   compact?: boolean;
   showCopy?: boolean;
+  showSettingsLink?: boolean;
   className?: string;
 }
 
@@ -29,9 +34,17 @@ export function ErrorDiagnosticsGuidance({
   initialHint,
   compact = false,
   showCopy = true,
+  showSettingsLink = true,
   className,
 }: ErrorDiagnosticsGuidanceProps) {
   const { t } = useTranslation("settingsPages");
+  const demoSession = useDemoSession();
+  const demoVisitor = useSyncExternalStore(subscribeDemoVisitor, demoVisitorId, demoVisitorId);
+  const isMobile = useIsMobileViewport();
+  const canShowSettingsLink = showSettingsLink && canOpenDiagnosticsSettings({
+    isDemo: Boolean(demoSession || demoVisitor),
+    isMobile,
+  });
   const [sendState, setSendState] = useState<SendState>("idle");
   const [lastEventId, setLastEventId] = useState<string | null>(null);
   const [isCopying, setIsCopying] = useState(false);
@@ -165,14 +178,18 @@ export function ErrorDiagnosticsGuidance({
             </button>
           </>
         ) : null}
-        <span aria-hidden="true" className="opacity-40">·</span>
-        <button
-          type="button"
-          className={linkClass}
-          onClick={requestNavigateToDiagnosticsSettings}
-        >
-          {t("diagnosticsGuidanceSettings")}
-        </button>
+        {canShowSettingsLink ? (
+          <>
+            <span aria-hidden="true" className="opacity-40">·</span>
+            <button
+              type="button"
+              className={linkClass}
+              onClick={requestNavigateToDiagnosticsSettings}
+            >
+              {t("diagnosticsGuidanceSettings")}
+            </button>
+          </>
+        ) : null}
       </div>
       <p className="text-[11px] leading-snug text-current/65">
         {t("diagnosticsGuidancePurposeNote")}

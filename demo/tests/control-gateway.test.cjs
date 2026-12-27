@@ -239,3 +239,12 @@ test("admin policy endpoint rate limits repeated invalid credentials per network
   assert.equal(limited.status, 429);
   assert.ok(Number(limited.headers.get("retry-after")) >= 1);
 });
+
+test("default business payload limit supports base64 assistant attachments within policy ceiling", () => {
+  const { DEFAULT_POLICY } = require("../src/config.cjs");
+  const { validatePatch } = require("../src/control/policy.cjs");
+  const maxEncodedSingleImageBytes = Math.ceil((8 * 1024 * 1024 * 4) / 3) + 64 * 1024;
+  assert.ok(DEFAULT_POLICY.maxBusinessBytes >= maxEncodedSingleImageBytes);
+  assert.equal(validatePatch({ maxBusinessBytes: DEFAULT_POLICY.maxBusinessBytes }), true);
+  assert.equal(validatePatch({ maxBusinessBytes: 20 * 1024 * 1024 + 1 }), false);
+});

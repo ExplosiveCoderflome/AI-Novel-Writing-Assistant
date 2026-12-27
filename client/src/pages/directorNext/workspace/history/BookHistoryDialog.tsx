@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
-import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { formatNumber, i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation } from "@/i18n";
 import { ParagraphCompareView } from "./ParagraphCompareView";
 import { SnapshotRestoreChecklistPanel } from "./SnapshotRestoreChecklistPanel";
 import { SnapshotRestoreGuardModal } from "./SnapshotRestoreGuardModal";
@@ -53,6 +53,48 @@ function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleString(uiI18n.resolvedLanguage);
+}
+
+const PLANNING_STATUS_KEYS = {
+  active: "historyAndCurve.planningStatusActive",
+  draft: "historyAndCurve.planningStatusDraft",
+  archived: "historyAndCurve.planningStatusArchived",
+  superseded: "historyAndCurve.planningStatusSuperseded",
+} as const;
+
+function planningStatusLabel(status: string): string {
+  if (Object.prototype.hasOwnProperty.call(PLANNING_STATUS_KEYS, status)) {
+    return uiI18n.t(PLANNING_STATUS_KEYS[status as keyof typeof PLANNING_STATUS_KEYS], { ns: "directorNext" });
+  }
+  return status;
+}
+
+const CHECKPOINT_STATUS_KEYS = {
+  running: "historyAndCurve.checkpointStatusRunning",
+  paused: "historyAndCurve.checkpointStatusPaused",
+  completed: "historyAndCurve.checkpointStatusCompleted",
+  failed: "historyAndCurve.checkpointStatusFailed",
+  cancelled: "historyAndCurve.checkpointStatusCancelled",
+  queued: "historyAndCurve.checkpointStatusQueued",
+  waiting_gate: "historyAndCurve.checkpointStatusWaitingGate",
+  unknown: "historyAndCurve.checkpointStatusUnknown",
+} as const;
+
+function checkpointStatusLabel(status: string): string {
+  if (Object.prototype.hasOwnProperty.call(CHECKPOINT_STATUS_KEYS, status)) {
+    return uiI18n.t(CHECKPOINT_STATUS_KEYS[status as keyof typeof CHECKPOINT_STATUS_KEYS], { ns: "directorNext" });
+  }
+  return status;
+}
+
+function localizeItemList(
+  messages: ReadonlyArray<{ key: string; params?: Record<string, string | number | boolean>; fieldPath?: Array<string | number>; fallback?: string }> | undefined,
+  fallbacks: readonly string[],
+): string {
+  if (messages && messages.length > 0) {
+    return messages.map((msg, index) => localizeMessage(msg, fallbacks[index] ?? "")).join(" / ");
+  }
+  return fallbacks.join(" / ");
 }
 
 function formatHistoryScopeSummary(snapshot: DirectorBookHistorySnapshot): string | null {
@@ -459,7 +501,7 @@ export function BookHistoryDialog({
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-foreground">v{plan.version}</span>
                         <Badge variant={plan.status === "active" ? "secondary" : "outline"} className="text-[10px]">
-                          {plan.status}
+                          {planningStatusLabel(plan.status)}
                         </Badge>
                         <span className="text-muted-foreground">{formatTime(plan.updatedAt)}</span>
                       </div>
@@ -473,7 +515,7 @@ export function BookHistoryDialog({
                     </div>
                     {plan.diffSummary ? <p className="text-foreground/85">{plan.diffSummary}</p> : null}
                     <p className="text-[11px] text-muted-foreground">
-                      {uiI18n.t("historyAndCurve.snapshotRestorableLabel", { ns: "directorNext" })}: {plan.restorableItems.join(" / ")} · {uiI18n.t("historyAndCurve.snapshotNotIncludedLabel", { ns: "directorNext" })}: {plan.missingItems.join(" / ")}
+                      {uiI18n.t("historyAndCurve.snapshotRestorableLabel", { ns: "directorNext" })}: {localizeItemList(plan.restorableItemUiMessages, plan.restorableItems)} · {uiI18n.t("historyAndCurve.snapshotNotIncludedLabel", { ns: "directorNext" })}: {localizeItemList(plan.missingItemUiMessages, plan.missingItems)}
                     </p>
                   </li>
                 ))}
@@ -492,7 +534,7 @@ export function BookHistoryDialog({
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono font-semibold text-foreground">{cp.runId.slice(0, 10)}</span>
                         <Badge variant={cp.isCurrentEpoch ? "secondary" : "outline"} className="text-[10px]">
-                          {cp.status}
+                          {checkpointStatusLabel(cp.status)}
                         </Badge>
                         <Badge variant="outline" className="text-[10px]">
                           {cp.isCurrentEpoch
@@ -502,9 +544,13 @@ export function BookHistoryDialog({
                       </div>
                       <span className="text-muted-foreground">{formatTime(cp.updatedAt)}</span>
                     </div>
-                    <p className="text-foreground/85">{cp.checkpointSummary}</p>
+                    <p className="text-foreground/85">
+                      {cp.checkpointSummaryUiMessages?.length
+                        ? cp.checkpointSummaryUiMessages.map((msg) => localizeMessage(msg, cp.checkpointSummary)).join(" · ")
+                        : cp.checkpointSummary}
+                    </p>
                     <p className="text-[11px] text-muted-foreground">
-                      {uiI18n.t("historyAndCurve.snapshotRestorableLabel", { ns: "directorNext" })}: {cp.restorableItems.join(" / ")} · {uiI18n.t("historyAndCurve.snapshotNotIncludedLabel", { ns: "directorNext" })}: {cp.missingItems.join(" / ")}
+                      {uiI18n.t("historyAndCurve.snapshotRestorableLabel", { ns: "directorNext" })}: {localizeItemList(cp.restorableItemUiMessages, cp.restorableItems)} · {uiI18n.t("historyAndCurve.snapshotNotIncludedLabel", { ns: "directorNext" })}: {localizeItemList(cp.missingItemUiMessages, cp.missingItems)}
                     </p>
                   </li>
                 ))}

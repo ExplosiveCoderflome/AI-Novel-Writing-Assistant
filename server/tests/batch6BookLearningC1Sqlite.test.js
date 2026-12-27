@@ -21,6 +21,8 @@ const {
   listAuthorizedReferenceSources,
   runComparativeStudy,
   cancelLearningSession,
+  recoverInterruptedLearningSessionsOnStartup,
+  listLearningSessions,
   runPostRevisionRecheck,
   createRetrospective,
   promoteRetrospectiveLessonsToPreferences,
@@ -596,4 +598,70 @@ test("C1 counts Chinese chapter headings directly on enabled unindexed TXT knowl
   assert.equal(study.status, "completed");
   assert.equal(study.fromChapterOrder, 1);
   assert.equal(study.toChapterOrder, 3);
+});
+
+test("C1 recoverInterruptedLearningSessionsOnStartup marks stale running sessions failed without touching terminal or newer ones", async () => {
+  const cutoff = new Date(Date.now() - 1_000);
+  const staleRunning = await prisma.bookLearningSession.create({
+    data: {
+      novelId: "c1-target",
+      sessionType: "comparative_study",
+      status: "running",
+      fromChapterOrder: 1,
+      toChapterOrder: 2,
+      modelKey: "default_route::default_model",
+      question: "重启中断测试",
+      requestJson: "{}",
+      updatedAt: new Date(cutoff.getTime() - 10_000),
+    },
+  });
+  const newerRunning = await prisma.bookLearningSession.create({
+    data: {
+      novelId: "c1-target",
+      sessionType: "comparative_study",
+      status: "running",
+      fromChapterOrder: 1,
+      toChapterOrder: 2,
+      modelKey: "default_route::default_model",
+      question: "新启动运行中会话",
+      requestJson: "{}",
+      updatedAt: new Date(cutoff.getTime() + 60_000),
+    },
+  });
+  const completedSession = await prisma.bookLearningSession.create({
+    data: {
+      novelId: "c1-target",
+      sessionType: "comparative_study",
+      status: "completed",
+      fromChapterOrder: 1,
+      toChapterOrder: 2,
+      modelKey: "default_route::default_model",
+      question: "已完成会话不应改动",
+      requestJson: "{}",
+      resultJson: JSON.stringify({ summary: "ok" }),
+      updatedAt: new Date(cutoff.getTime() - 10_000),
+    },
+  });
+
+  const recovered = await recoverInterruptedLearningSessionsOnStartup({ startedAt: cutoff });
+  assert.equal(recovered.failedCount, 1);
+
+  const sessions = await listLearningSessions("c1-target");
+  const recoveredView = sessions.find((s) => s.id === staleRunning.id);
+  const newerView = sessions.find((s) => s.id === newerRunning.id);
+  const completedView = sessions.find((s) => s.id === completedSession.id);
+
+  assert.equal(recoveredView?.status, "failed");
+  assert.equal(recoveredView?.result, null);
+  assert.match(recoveredView?.errorMessage ?? "", /重启/);
+  assert.deepEqual(recoveredView?.errorUiMessage, {
+    key: "serviceErrors:learningSessionInterruptedOnRestart",
+  });
+  assert.equal(newerView?.status, "running");
+  assert.equal(completedView?.status, "completed");
+
+  const finalSweep = await recoverInterruptedLearningSessionsOnStartup();
+  assert.equal(finalSweep.failedCount, 1);
+  const sweptView = await prisma.bookLearningSession.findUnique({ where: { id: newerRunning.id } });
+  assert.equal(sweptView?.status, "failed");
 });

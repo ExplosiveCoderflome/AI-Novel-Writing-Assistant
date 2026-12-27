@@ -696,3 +696,167 @@ test("ErrorDiagnosticsGuidance resets on context/resetKey changes, ignores stale
   await renderDirector(baseView("run-2", 2, "Timeout error B"));
   assert.equal(findButton(zhSettings.diagnosticsSendOnceButton)?.disabled, false);
 });
+
+test("diagnostics guidance settings link policy hides dead links in demo and mobile while keeping desktop/web intact", async () => {
+  const guidanceMod = await import("../src/lib/diagnosticsGuidancePolicy.ts");
+  assert.equal(guidanceMod.canOpenDiagnosticsSettings({ isDemo: false, isMobile: false }), true);
+  assert.equal(guidanceMod.canOpenDiagnosticsSettings({ isDemo: true, isMobile: false }), false);
+  assert.equal(guidanceMod.canOpenDiagnosticsSettings({ isDemo: false, isMobile: true }), false);
+  assert.equal(guidanceMod.canOpenDiagnosticsSettings({ isDemo: true, isMobile: true }), false);
+
+  const clientDir = fileURLToPath(new URL("..", import.meta.url));
+  const output = path.join(clientDir, "tests", `.diagnostics-guidance-routes-${process.pid}-${Date.now()}.mjs`);
+  const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
+  const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, "window");
+  const previousWindow = globalThis.window;
+
+  let isMobileMatches = false;
+  const mockWindow = {
+    location: { href: "http://localhost/", origin: "http://localhost", hash: "", pathname: "/novels" },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    fetch: async () => { throw new Error("unexpected fetch"); },
+    matchMedia: (query) => ({
+      matches: query.includes("767px") ? isMobileMatches : false,
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+    }),
+  };
+  globalThis.window = mockWindow;
+
+  try {
+    await build({
+      stdin: {
+        resolveDir: clientDir,
+        loader: "tsx",
+        contents: `
+          export { renderToStaticMarkup } from "react-dom/server";
+          export { createElement } from "react";
+          export { I18nextProvider } from "react-i18next";
+          export { i18n, setLocale } from "@/i18n";
+          export { ErrorDiagnosticsGuidance } from "@/components/diagnostics/ErrorDiagnosticsGuidance";
+          export { setDemoVisitorNamespace } from "@/lib/demoSession";
+        `,
+      },
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      packages: "external",
+      jsx: "automatic",
+      alias: { "@": path.join(clientDir, "src") },
+      define: { "import.meta.env": "{}" },
+      outfile: output,
+      logLevel: "silent",
+      plugins: [nodeStyles],
+    });
+    const mod = await import(pathToFileURL(output).href);
+    await mod.setLocale("zh-CN");
+    const renderGuidance = () => mod.renderToStaticMarkup(
+      mod.createElement(
+        mod.I18nextProvider,
+        { i18n: mod.i18n },
+        mod.createElement(mod.ErrorDiagnosticsGuidance, { source: "toast_error" }),
+      ),
+    );
+
+    // 1) Desktop / standard web: settings link visible.
+    mod.setDemoVisitorNamespace("");
+    isMobileMatches = false;
+    const desktopHtml = renderGuidance();
+    assert.ok(desktopHtml.includes(zhSettings.diagnosticsGuidanceSettings));
+    assert.ok(desktopHtml.includes(zhSettings.diagnosticsSendOnceButton));
+    assert.ok(desktopHtml.includes(zhSettings.diagnosticsGuidanceFeedback));
+
+    // 2) Demo mode (even outside DemoRuntime provider, matching <Toaster />): settings link hidden.
+    mod.setDemoVisitorNamespace("visitor-demo-1");
+    isMobileMatches = false;
+    const demoHtml = renderGuidance();
+    assert.equal(demoHtml.includes(zhSettings.diagnosticsGuidanceSettings), false);
+    assert.ok(demoHtml.includes(zhSettings.diagnosticsSendOnceButton));
+    assert.ok(demoHtml.includes(zhSettings.diagnosticsGuidanceFeedback));
+    assert.ok(demoHtml.includes(zhSettings.diagnosticsGuidancePurposeNote));
+
+    // 3) Mobile viewport: settings link hidden, local actions remain.
+    mod.setDemoVisitorNamespace("");
+    isMobileMatches = true;
+    const mobileHtml = renderGuidance();
+    assert.equal(mobileHtml.includes(zhSettings.diagnosticsGuidanceSettings), false);
+    assert.ok(mobileHtml.includes(zhSettings.diagnosticsSendOnceButton));
+    assert.ok(mobileHtml.includes(zhSettings.diagnosticsGuidanceFeedback));
+    assert.ok(mobileHtml.includes(zhSettings.diagnosticsGuidancePurposeNote));
+
+    mod.setDemoVisitorNamespace("");
+  } finally {
+    if (hadWindow) {
+      globalThis.window = previousWindow;
+    } else {
+      delete globalThis.window;
+    }
+    if (fs.existsSync(output)) {
+      fs.unlinkSync(output);
+    }
+  }
+});
+
+test("desktop diagnostics preference toggle writes strictly sequentially and rolls back on server failure", async () => {
+  const cardSource = fs.readFileSync(path.join(root, "components/layout/DiagnosticsSettingsCard.tsx"), "utf8");
+  assert.doesNotMatch(cardSource, /Promise\.all\(\[\s*setDesktopDiagnosticsEnabled/);
+  assert.match(cardSource, /syncDesktopDiagnosticsPreference/);
+
+  const { syncDesktopDiagnosticsPreference } = await import("../src/lib/desktopDiagnosticsToggle.ts");
+
+  // 1) Strict serialization: server write starts only after main write resolves.
+  const events = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  await syncDesktopDiagnosticsPreference({
+    nextEnabled: true,
+    previousEnabled: false,
+    setDesktopMainEnabled: async (value) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      events.push(`main:${value}:start`);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      events.push(`main:${value}:end`);
+      inFlight -= 1;
+    },
+    setLocalServerEnabled: async (value) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      events.push(`server:${value}:start`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      events.push(`server:${value}:end`);
+      inFlight -= 1;
+    },
+  });
+  assert.equal(maxInFlight, 1);
+  assert.deepEqual(events, ["main:true:start", "main:true:end", "server:true:start", "server:true:end"]);
+
+  // 2) Main write failure aborts before touching local server.
+  let serverCalled = false;
+  await assert.rejects(
+    () => syncDesktopDiagnosticsPreference({
+      nextEnabled: true,
+      previousEnabled: false,
+      setDesktopMainEnabled: async () => { throw new Error("main-write-failed"); },
+      setLocalServerEnabled: async () => { serverCalled = true; },
+    }),
+    /main-write-failed/,
+  );
+  assert.equal(serverCalled, false);
+
+  // 3) Server write failure rolls back main preference to previousEnabled and rethrows original error.
+  const rollbackCalls = [];
+  await assert.rejects(
+    () => syncDesktopDiagnosticsPreference({
+      nextEnabled: true,
+      previousEnabled: false,
+      setDesktopMainEnabled: async (value) => { rollbackCalls.push(value); },
+      setLocalServerEnabled: async () => { throw new Error("server-sync-failed"); },
+    }),
+    /server-sync-failed/,
+  );
+  assert.deepEqual(rollbackCalls, [true, false]);
+});

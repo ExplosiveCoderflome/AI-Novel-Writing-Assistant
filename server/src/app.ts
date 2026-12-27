@@ -531,6 +531,11 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
         console.info("[manuscript-review] paused interrupted review tasks on startup.", reviewRecovery);
       }
     }
+    const { recoverInterruptedLearningSessionsOnStartup } = require("./services/novel/learning") as typeof import("./services/novel/learning");
+    const learningRecovery = await recoverInterruptedLearningSessionsOnStartup();
+    if (learningRecovery.failedCount > 0) {
+      console.info("[book-learning] marked interrupted learning sessions as failed on startup.", learningRecovery);
+    }
   }
 
   const ragCompatibilityReport = isDemoSandbox() ? null : await initializeRagSettingsCompatibility();
