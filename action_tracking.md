@@ -59,12 +59,12 @@
 - [x] `ga-daemon::rsi_flywheel` (`GET /rsi`, `ga-cli rsi-report`, `ga-daemon rsi-verify-flywheel`) verified via 5-round SQLite WAL + SHA-256 `FlightRecorder` proof + `eval/dev/stage4_flywheel_dod.py`
 - [x] Wiki contract recorded (`docs/wiki/stage4-rsi-flywheel.md`); `docs/releases/release-notes.md` skipped (purely internal refactor)
 
-### Optional Opt-In Plugins (User-Activated When Needed)
+### Optional Opt-In Plug-Ins (Implemented & Safe-Gated)
 
-- [ ] `ga-gateway` WhatsApp (`whatsmeow`), WeChat, and IMAP draft-only mail
-- [ ] `presidio-worker` Rust `ort` ONNX merge into `ga-daemon.exe` (6 -> 5 resident processes)
-- [ ] Machine B (`Z:\ca-ts`, `\\IBM-69VX8J4\dev`) `scripts/runner.mjs` plug-in after host permission
-- [ ] Target A L4 self-edits on `ga-daemon` after `>= 2` weeks unattended soak
+- [x] `ga-gateway` read-only WhatsApp/WeChat/IMAP observer (`--observer-addr 127.0.0.1:18792`) + draft-only `/draft/email` (compile-time no `Send()`)
+- [x] `ga-core::privacy::ner_slot` (`LocalNerProvider` + `InProcessHeuristicNer` + CPU-only `OnnxModelManifest` SHA-256 verifier for future 6 -> 5 process merge)
+- [x] Machine B (`Z:\ca-ts`) decoupled `.runner/` contract (`remote_runner.rs`) + zero-dep `scripts/machine_b_runner.mjs` template (no writes to `Z:\ca-ts`)
+- [x] Target A L4 `SoakGate` (`>= 14d`, `0` crashes, `0` constitutional violations)
 
 ## Active Risks & Notes
 

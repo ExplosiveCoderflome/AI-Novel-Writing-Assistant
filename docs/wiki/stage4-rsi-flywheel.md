@@ -19,9 +19,9 @@ Pure deterministic Rust module (zero I/O) providing:
 - `ga-cli rsi-report [--data-dir <dir>]`
 - `ga-daemon rsi-verify-flywheel [--data-dir <dir>]` (deterministic 5-round SQLite WAL + SHA-256 FlightRecorder proof)
 
-## 3. Optional Opt-In Plugins (Explicitly Deferred Until User Activation)
+## 3. Optional Opt-In Plug-Ins (Landed Behind Safe Contracts)
 
-1. `services/ga-gateway` expansion: WhatsApp (`whatsmeow`), WeChat, and IMAP read-only draft-only mail (never compile `send()`).
-2. `presidio-worker` Rust `ort` ONNX merge into `ga-daemon.exe` (6 → 5 resident processes).
-3. Remote Node Machine B (`Z:\ca-ts`, `\\IBM-69VX8J4\dev`) ~150-line `scripts/runner.mjs` activation after explicit host permission.
-4. Target A L4 self-edits on `ga-daemon` source inside isolated worktrees after `>= 2` weeks of unattended soak (keeping `eval/`, `constitution/`, `scope_guard/`, and `ledger/` permanently immutable).
+1. `services/ga-gateway/internal/channels/observer.go`: loopback read-only WhatsApp / WeChat / IMAP observer (`--observer-addr 127.0.0.1:18792`, strictly `Tainted=true` `<untrusted_data>`) + draft-only email (`/draft/email` -> `DraftOnlyMailbox.SaveDraft`, zero `Send()` compiled).
+2. `crates/ga-core/src/privacy/ner_slot.rs`: `LocalNerProvider` trait + `InProcessHeuristicNer` + CPU-only `OnnxModelManifest` SHA-256 verifier preparing future 6 → 5 process Rust `ort` ONNX consolidation.
+3. `crates/ga-daemon/src/remote_runner.rs` + `scripts/machine_b_runner.mjs`: atomic `.runner/inbox/` -> `.runner/outbox/` contract with 3s SMB guard & SHA-256 artifact checks (deferred from writing to `Z:\ca-ts` until explicit host approval).
+4. `SoakGate` (`crates/ga-core/src/rsi/mod.rs`): blocks Target A L4 self-edits until `soak_days >= 14`, `unhandled_crashes == 0`, and `constitutional_violations == 0`.

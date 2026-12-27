@@ -10,6 +10,7 @@ mod mousa_mirror;
 mod odco_client;
 mod privacy_relay;
 mod prompt_cache;
+mod remote_runner;
 mod rsi_flywheel;
 mod seed_loop;
 mod web_research;

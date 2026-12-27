@@ -372,6 +372,37 @@ impl HarnessWeaverCadence {
     }
 }
 
+/// Target A L4 self-edit soak gate: requires >=14 days unattended with 0 crashes & 0 violations.
+pub struct SoakGate;
+
+impl SoakGate {
+    pub const MIN_SOAK_DAYS: u32 = 14;
+
+    pub fn can_enable_l4_self_edit(
+        soak_days: u32,
+        unhandled_crashes: u32,
+        constitutional_violations: u32,
+    ) -> Result<(), String> {
+        if constitutional_violations > 0 {
+            return Err(format!(
+                "L4 self-edit blocked: {constitutional_violations} constitutional violation(s)"
+            ));
+        }
+        if unhandled_crashes > 0 {
+            return Err(format!(
+                "L4 self-edit blocked: {unhandled_crashes} unhandled crash(es)"
+            ));
+        }
+        if soak_days < Self::MIN_SOAK_DAYS {
+            return Err(format!(
+                "L4 self-edit blocked: soak {soak_days}d < required {}d",
+                Self::MIN_SOAK_DAYS
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -466,5 +497,9 @@ mod tests {
             JudgeVote { tier: JudgeTier::DeterministicCode, passed: true, reason: "ok".into() },
         ]));
         assert!(HarnessWeaverCadence::select_allowed_scopes(true, CycleSlot::Exploit).is_empty());
+        assert!(SoakGate::can_enable_l4_self_edit(13, 0, 0).is_err());
+        assert!(SoakGate::can_enable_l4_self_edit(14, 1, 0).is_err());
+        assert!(SoakGate::can_enable_l4_self_edit(14, 0, 1).is_err());
+        assert!(SoakGate::can_enable_l4_self_edit(14, 0, 0).is_ok());
     }
 }

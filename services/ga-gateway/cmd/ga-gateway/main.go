@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/generalagent/ga-gateway/internal/channels"
 	"github.com/generalagent/ga-gateway/internal/envelope"
 	"github.com/generalagent/ga-gateway/internal/telegram"
 )
@@ -22,6 +23,7 @@ func main() {
 	daemonAddr := flag.String("daemon-addr", "127.0.0.1:18790", "ga-daemon loopback control address")
 	dataDir := flag.String("data-dir", ".ga-data", "directory for scrubbed audit logs and mail drafts")
 	apiBase := flag.String("api-base", "https://api.telegram.org", "Telegram Bot API base URL")
+	observerAddr := flag.String("observer-addr", "", "optional loopback HTTP addr for read-only WA/WeChat/IMAP observer (e.g. 127.0.0.1:18792)")
 	selfTest := flag.Bool("self-test", false, "run loopback self-test against live ga-daemon")
 	flag.Parse()
 
@@ -53,6 +55,22 @@ func main() {
 	})
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if *observerAddr != "" {
+		obsSrv := &http.Server{
+			Addr:    *observerAddr,
+			Handler: channels.NewObserverMux(*dataDir),
+		}
+		go func() {
+			fmt.Printf("ga-gateway read-only observer listening on http://%s\n", *observerAddr)
+			if err := obsSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				fmt.Fprintf(os.Stderr, "observer server error: %v\n", err)
+			}
+		}()
+		go func() {
+			<-ctx.Done()
+			_ = obsSrv.Close()
+		}()
+	}
 	fmt.Printf("ga-gateway polling Telegram for owner_chat_id=%d -> daemon=%s\n", ownerID, *daemonAddr)
 	if err := cli.PollLoop(ctx); err != nil && err != context.Canceled {
 		fmt.Fprintf(os.Stderr, "poll error: %v\n", err)
