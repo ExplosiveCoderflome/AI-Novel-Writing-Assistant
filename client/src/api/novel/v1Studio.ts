@@ -15,6 +15,7 @@ import type {
   SecondDraftPlan,
   SecondDraftProposalItem,
   SecondDraftUndoReceipt,
+  SecondDraftUndoResult,
   StoryBranchMergePreview,
   StoryBranchMergeResult,
   StoryBranchSession,
@@ -149,10 +150,10 @@ export async function undoNovelSecondDraftReceipt(
     proposalId?: string;
   },
 ) {
-  const { data } = await apiClient.post<ApiResponse<{
-    restoredProposalIds: string[];
-    blockedItems: Array<{ proposalId: string; reason: string }>;
-  }>>(`/novels/${novelId}/v1/second-draft/undo`, payload);
+  const { data } = await apiClient.post<ApiResponse<SecondDraftUndoResult>>(
+    `/novels/${novelId}/v1/second-draft/undo`,
+    payload,
+  );
   return data;
 }
 

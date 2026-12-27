@@ -149,6 +149,27 @@ test("Stage 6 P0 HTTP API routes: D2 understanding, D1 reader cold-read, D3 pref
     assert.equal((await undoRes.json()).data.restoredProposalIds.length, 1);
     assert.equal((await prisma.chapter.findUnique({ where: { id: ch1.id } })).content, "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。");
 
+    // 4b. Safe whole-chapter rewrite preview on locked chapter returns 409 with bilingual uiMessage
+    const lockedCh = await prisma.chapter.create({
+      data: {
+        id: `${novelId}-c-locked`,
+        novelId,
+        order: 9,
+        title: "锁定章",
+        content: "作者定稿正文。",
+        authorProvenance: "human_locked",
+      },
+    });
+    const lockedPrevRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/chapters/${lockedCh.id}/safe-rewrite-preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ candidateContent: "试图覆盖锁定章", reason: "测试" }),
+    });
+    assert.equal(lockedPrevRes.status, 409);
+    const lockedPrevJson = await lockedPrevRes.json();
+    assert.equal(lockedPrevJson.success, false);
+    assert.equal(lockedPrevJson.uiMessage?.key, "serviceErrors:secondDraftSafeRewriteChapterLocked");
+
     // 5. Security & schema validation guards: cross-novel isolation + strict Zod + DB-backed undo verification
     const victimNovelId = "v1-studio-http-victim";
     await cleanupNovel(victimNovelId);
@@ -292,7 +313,7 @@ test("Stage 6 P0 HTTP API routes: D2 understanding, D1 reader cold-read, D3 pref
   }
 });
 
-test("Stage 6 HTTP API routes: D5 isolated story branching explore -> preview-merge -> safe merge", async () => {
+test("Stage 6 HTTP API routes: D5 isolated story branching explore & preview-merge stay read-only while merge is disabled with 403 uiMessage", async () => {
   const novelId = "v1-branching-http-novel";
   await cleanupNovel(novelId);
 
@@ -400,67 +421,43 @@ test("Stage 6 HTTP API routes: D5 isolated story branching explore -> preview-me
     assert.equal(prevJson.data.baselineValid, true);
     assert.ok(prevJson.data.prerequisiteWarnings.length >= 1);
 
-    // Merging into historical fork chapter (order <= forkAfterChapterOrder) must be rejected (B-1)
-    const historicalMergeRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/branching/merge`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        session: expJson.data,
-        branchId,
-        targetChapterId: ch1.id,
-        mode: "single_trial_scene",
-      }),
-    });
-    assert.equal(historicalMergeRes.status, 409);
+    // Direct calls to POST /:id/v1/branching/merge MUST ALL be rejected with 403 + bilingual uiMessage
+    // and leave target chapter content, provenance, humanEditedAt, and snapshots completely untouched.
+    const ch2Before = await prisma.chapter.findUniqueOrThrow({ where: { id: ch2.id } });
+    const sessionWithoutTrialScene = {
+      ...expJson.data,
+      routes: expJson.data.routes.map((route) => ({ ...route, trialSceneDraft: "" })),
+    };
 
-    const mergeRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/branching/merge`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        session: expJson.data,
-        branchId,
-        targetChapterId: ch2.id,
-        mode: "single_trial_scene",
-        expectedTargetChapterHash: prevJson.data.targetChapterHash,
-      }),
-    });
-    assert.equal(mergeRes.status, 200);
-    const mergeJson = await mergeRes.json();
-    assert.equal(mergeJson.data.merged, true);
-    assert.ok(mergeJson.data.snapshotId);
-    assert.equal((await prisma.chapter.findUnique({ where: { id: ch1.id } })).content, "她在窗边拆开旧信封，手指停在泛黄的邮戳上。");
-    const updated = await prisma.chapter.findUnique({ where: { id: ch2.id } });
-    assert.match(updated.content, /打火机按响/);
+    const mergePayloads = [
+      { label: "valid with hash", novel: novelId, body: { session: expJson.data, branchId, targetChapterId: ch2.id, mode: "single_trial_scene", expectedTargetChapterHash: prevJson.data.targetChapterHash } },
+      { label: "omitted hash", novel: novelId, body: { session: expJson.data, branchId, targetChapterId: ch2.id, mode: "single_trial_scene" } },
+      { label: "empty trialSceneDraft", novel: novelId, body: { session: sessionWithoutTrialScene, branchId, targetChapterId: ch2.id, mode: "single_trial_scene" } },
+      { label: "historical target", novel: novelId, body: { session: expJson.data, branchId, targetChapterId: ch1.id, mode: "single_trial_scene" } },
+      { label: "malformed body", novel: novelId, body: { session: { invalid: true } } },
+      { label: "cross-novel target", novel: "v1-branching-http-other", body: { session: expJson.data, branchId, targetChapterId: ch2.id, mode: "single_trial_scene" } },
+    ];
 
-    // Malformed branching session must be rejected with HTTP 400
-    const badBranchRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/branching/merge`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        session: { invalid: true },
-        branchId,
-        targetChapterId: ch1.id,
-        mode: "single_trial_scene",
-      }),
-    });
-    assert.equal(badBranchRes.status, 400);
+    for (const testCase of mergePayloads) {
+      const mergeRes = await fetch(`${baseUrl}/api/novels/${testCase.novel}/v1/branching/merge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(testCase.body),
+      });
+      assert.equal(mergeRes.status, 403, `${testCase.label} must return 403`);
+      const mergeJson = await mergeRes.json();
+      assert.equal(mergeJson.success, false, testCase.label);
+      assert.equal(mergeJson.code, "STORY_BRANCH_MERGE_DISABLED", testCase.label);
+      assert.equal(mergeJson.uiMessage?.key, "serviceErrors:storyBranchMergeDisabled", testCase.label);
+      assert.equal(mergeJson.data?.merged, false, testCase.label);
+    }
 
-    // Cross-novel branching merge attempt must be rejected with HTTP 409 and never mutate victim book
-    const otherNovelId = "v1-branching-http-other";
-    const crossMergeRes = await fetch(`${baseUrl}/api/novels/${otherNovelId}/v1/branching/merge`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        session: expJson.data,
-        branchId,
-        targetChapterId: ch1.id,
-        mode: "single_trial_scene",
-      }),
-    });
-    assert.equal(crossMergeRes.status, 409);
-    const crossMergeJson = await crossMergeRes.json();
-    assert.equal(crossMergeJson.success, false);
-    assert.match(crossMergeJson.error, /跨书/);
+    assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: ch1.id } })).content, "她在窗边拆开旧信封，手指停在泛黄的邮戳上。");
+    const ch2After = await prisma.chapter.findUniqueOrThrow({ where: { id: ch2.id } });
+    assert.equal(ch2After.content, ch2Before.content);
+    assert.equal(ch2After.authorProvenance, ch2Before.authorProvenance);
+    assert.equal(ch2After.humanEditedAt, ch2Before.humanEditedAt);
+    assert.equal(await prisma.novelSnapshot.count({ where: { novelId } }), 0);
   } finally {
     server.close();
     promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);

@@ -77,8 +77,9 @@ test("NovelWorkspace mounts reader_studio lazily with zero nested card bloat and
   assert.match(safeRewriteSrc, /previewSafeWholeChapterRewrite/);
   assert.match(safeRewriteSrc, /undoNovelSecondDraftReceipt/);
   assert.match(branchingSrc, /exploreNovelStoryBranches/);
-  assert.match(branchingSrc, /previewNovelStoryBranchMerge/);
-  assert.match(branchingSrc, /mergeNovelStoryBranchScene/);
+  assert.doesNotMatch(branchingSrc, /previewNovelStoryBranchMerge/);
+  assert.doesNotMatch(branchingSrc, /mergeNovelStoryBranchScene/);
+  assert.match(branchingSrc, /readerStudio\.branching\.readOnlyNotice/);
   assert.match(viewSrc, /visitedTabs/, "inactive tabs must stay mounted so second-draft plan and undo receipt survive tab switches");
   assert.match(viewSrc, /hidden=\{activeTab !== "second_draft"\}/);
 });
@@ -514,16 +515,11 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
     queryClient.clear();
   }
 
-  // 4. StoryBranchingSection: confirm merge invalidates history & chapter prose caches
+  // 4. StoryBranchingSection: read-only route exploration shows readOnlyNotice and hides merge controls
   {
     const queryClient = createTestQueryClient();
-    const invalidatedKeys = [];
-    const origInvalidate = queryClient.invalidateQueries.bind(queryClient);
-    queryClient.invalidateQueries = async (filters, options) => {
-      if (filters?.queryKey) invalidatedKeys.push(JSON.stringify(filters.queryKey));
-      return origInvalidate(filters, options);
-    };
     const root = createRoot(document.getElementById("root"));
+    requests.length = 0;
 
     await act(async () => {
       root.render(createElement(
@@ -533,6 +529,7 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
       ));
     });
 
+    assert.ok(document.body.textContent?.includes(zhReaderStudio.branching.readOnlyNotice));
     const input = document.querySelector("input[type='text']");
     assert.ok(input);
     await act(async () => {
@@ -545,19 +542,10 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
     await act(async () => { exploreBtn.click(); });
     await flushUi(act);
 
-    const previewMergeBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.branching.previewMergeAction));
-    assert.ok(previewMergeBtn);
-    await act(async () => { previewMergeBtn.click(); });
-    await flushUi(act);
-
-    const confirmMergeBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.branching.confirmMergeAction));
-    assert.ok(confirmMergeBtn);
-    invalidatedKeys.length = 0;
-    await act(async () => { confirmMergeBtn.click(); });
-    await flushUi(act);
-
-    assert.ok(invalidatedKeys.includes(JSON.stringify(["director-book-history", "novel-studio-1"])), "branch merge must invalidate history cache");
-    assert.ok(invalidatedKeys.includes(JSON.stringify(["director-workspace-chapter-prose", "novel-studio-1"])), "branch merge must invalidate chapter prose cache");
+    assert.ok(document.body.textContent?.includes("路线 A：隐瞒真相"));
+    assert.equal([...document.querySelectorAll("button")].some((b) => b.textContent?.includes(zhReaderStudio.branching.previewMergeAction)), false);
+    assert.equal([...document.querySelectorAll("button")].some((b) => b.textContent?.includes(zhReaderStudio.branching.confirmMergeAction)), false);
+    assert.equal(requests.some((r) => r.url.includes("/v1/branching/merge")), false);
 
     await act(async () => root.unmount());
     queryClient.clear();
@@ -609,161 +597,198 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
   }
 });
 
-test("PR #677 NB-1: StoryBranchingSection re-previews when changing target chapter and sends matching hash on merge", async (t) => {
-  const { require, document, dom, components } = await mountEnvironment(t, "http://localhost/", [
+test("Batch 0A: bilingual read-only branching notice and localized SecondDraftSection English feedback", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
     "export { StoryBranchingSection } from './pages/directorNext/workspace/studio/StoryBranchingSection';",
+    "export { SecondDraftSection } from './pages/directorNext/workspace/studio/SecondDraftSection';",
     "export { apiClient } from './api/client';",
     "export { toast } from './components/ui/toast';",
-    "export { setLocale } from './i18n';",
+    "export { localizeMessage, setLocale } from './i18n';",
   ], { visual: true });
 
   const { act, createElement } = require("react");
   const { createRoot } = require("react-dom/client");
   const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
-  await components.setLocale("zh-CN");
 
-  const previewRequests = [];
-  const mergeRequests = [];
-  const origAdapter = components.apiClient.defaults.adapter;
-  const origToastSuccess = components.toast.success;
-  components.toast.success = () => "ok";
+  await components.setLocale("en");
+  t.after(() => components.setLocale("zh-CN"));
 
-  const chapters = [
-    { id: "ch-1", order: 1, title: "第一章", content: "第一章正文内容", chapterStatus: "completed", generationState: "approved", updatedAt: "2026-12-27T00:00:00Z" },
-    { id: "ch-2", order: 2, title: "第二章", content: "第二章正文内容", chapterStatus: "completed", generationState: "approved", updatedAt: "2026-12-27T00:00:00Z" },
-    { id: "ch-3", order: 3, title: "第三章", content: "第三章正文内容", chapterStatus: "completed", generationState: "approved", updatedAt: "2026-12-27T00:00:00Z" },
+  // Check all Batch 0A serviceErrors keys localize cleanly in English with zero leaked CJK
+  const checks = [
+    [{ key: "serviceErrors:storyBranchMergeDisabled" }, /read-only/i],
+    [{ key: "serviceErrors:secondDraftApplyChapterLocked" }, /locked/i],
+    [{ key: "serviceErrors:secondDraftApplyConcurrentConflict", params: { chapterOrder: 3 } }, /Chapter 3/],
+    [{ key: "serviceErrors:secondDraftApplyImpactAnalysisDegraded" }, /undo receipt/i],
+    [{ key: "serviceErrors:secondDraftUndoOverlapDependency" }, /overlaps/i],
+    [{ key: "serviceErrors:secondDraftUndoChapterLocked" }, /locked/i],
+    [{ key: "serviceErrors:secondDraftUndoChapterModified", params: { currentHash: "a1", expectedHash: "b2" } }, /modified/i],
+    [{ key: "serviceErrors:secondDraftUndoConcurrentConflict" }, /concurrently/i],
+    [{ key: "serviceErrors:secondDraftUndoSnapshotConcurrentConflict" }, /snapshot.*concurrently|concurrently/i],
+    [{ key: "serviceErrors:secondDraftSafeRewriteChapterLocked" }, /locked/i],
+    [{ key: "serviceErrors:storyBranchBaselineChanged", params: { chapterOrder: 2, baselineHash: "a1", currentHash: "b2" } }, /chapter 2/i],
   ];
-  const hashById = { "ch-2": "hash-ch2", "ch-3": "hash-ch3" };
-  const orderById = { "ch-2": 2, "ch-3": 3 };
+  for (const [descriptor, pattern] of checks) {
+    const rendered = components.localizeMessage(descriptor, "中文回退");
+    assert.match(rendered, pattern, descriptor.key);
+    assert.doesNotMatch(rendered, /[\u4e00-\u9fff]/, `${descriptor.key} must not leak Chinese in English locale`);
+  }
 
+  const toastErrors = [];
+  const toastInfos = [];
+  const origAdapter = components.apiClient.defaults.adapter;
+  const origToastError = components.toast.error;
+  const origToastInfo = components.toast.info;
+  components.toast.error = (msg) => { toastErrors.push(String(msg)); return "err"; };
+  components.toast.info = (msg) => { toastInfos.push(String(msg)); return "info"; };
+
+  let applyMode = "degraded";
   components.apiClient.defaults.adapter = async (config) => {
     const url = String(config.url ?? "");
-    const method = String(config.method ?? "get").toUpperCase();
-    const body = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
     const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
-    if (url.endsWith("/v1/branching/explore")) {
+    if (url.endsWith("/v1/second-draft/plan")) {
       return ok({
-        sessionId: "sess-nb1",
-        novelId: "novel-nb1",
-        forkAfterChapterOrder: 1,
-        forkChapterId: "ch-1",
-        baselineChapterHash: "hash-ch1",
-        authorQuestion: "分叉到第三章测试",
-        comparisonSummary: "两条路线对比",
-        status: "draft",
-        mainlineUntouched: true,
+        planId: "plan-en",
+        novelId: "novel-en",
+        summary: "中文摘要回退",
+        summaryUiMessage: { key: "serviceErrors:secondDraftPlanNoReadableChaptersOrPasses" },
+        passesExecuted: ["language"],
+        skippedPasses: [],
+        rejectedUnverifiedCount: 0,
         createdAt: "2026-12-27T00:00:00Z",
-        routes: [{
-          branchId: "sess-nb1:a",
-          routeKey: "a",
-          label: "路线 A",
-          summary: "摘要",
-          advantages: ["优点"],
-          risksAndCosts: ["风险"],
-          requiredEarlierSetups: [],
-          futureChapterProjections: [{ chapterOrder: 2, beatSummary: "推进" }],
-          endingImpact: "收束",
-          trialSceneDraft: "新试写正文",
+        proposals: [{
+          proposalId: "p-en-1",
+          pass: "language",
+          priority: "p0",
+          chapterId: "ch-1",
+          chapterOrder: 1,
+          chapterTitle: "Ch 1",
+          sourceContentHash: "h1",
+          isWholeChapterRewrite: false,
+          targetQuote: "old",
+          replacementText: "new",
+          quoteVerified: true,
+          quoteOccurrencesCount: 1,
+          reason: "tighten",
+          impactWarning: "中文警告回退",
+          impactWarningUiMessage: { key: "serviceErrors:secondDraftSafeRewriteImpactWarning" },
+          dependsOnChapterOrders: [],
+          status: "pending",
         }],
       });
     }
-    if (url.endsWith("/v1/branching/preview-merge")) {
-      previewRequests.push(body);
-      const tid = body.targetChapterId ?? "ch-2";
+    if (url.endsWith("/v1/second-draft/apply")) {
+      if (applyMode === "degraded") {
+        return ok({
+          appliedIds: ["p-en-1"],
+          skippedIds: [],
+          failedItems: [],
+          impactedDownstreamChapterCounts: {},
+          impactAnalysisDegraded: true,
+          warnings: [{
+            message: "中文降级警告",
+            uiMessage: { key: "serviceErrors:secondDraftApplyImpactAnalysisDegraded" },
+          }],
+          undoReceipt: {
+            receiptId: "rcpt-en",
+            novelId: "novel-en",
+            snapshotId: "snap-en",
+            appliedAt: "2026-12-27T00:00:00Z",
+            entries: [{
+              proposalId: "p-en-1",
+              chapterId: "ch-1",
+              chapterOrder: 1,
+              beforeContent: "old",
+              afterContent: "new",
+              beforeContentHash: "h1",
+              afterContentHash: "h2",
+            }],
+          },
+        });
+      }
       return ok({
-        sessionId: "sess-nb1",
-        branchId: body.branchId,
-        mode: body.mode,
-        baselineValid: true,
-        prerequisiteWarnings: [],
-        targetChapterOrders: [orderById[tid]],
-        targetChapterId: tid,
-        targetChapterOrder: orderById[tid],
-        targetChapterHash: hashById[tid],
+        appliedIds: [],
+        skippedIds: [],
+        failedItems: [{
+          proposalId: "p-en-1",
+          chapterOrder: 1,
+          reason: "中文并发冲突",
+          uiMessage: { key: "serviceErrors:secondDraftApplyConcurrentConflict", params: { chapterOrder: 1 } },
+        }],
+        impactedDownstreamChapterCounts: {},
+        undoReceipt: null,
       });
     }
-    if (url.endsWith("/v1/branching/merge")) {
-      mergeRequests.push(body);
+    if (url.endsWith("/v1/second-draft/undo")) {
       return ok({
-        merged: true,
-        snapshotId: "snap-nb1",
-        mergedChapterOrder: orderById[body.targetChapterId],
-        previousContent: "旧正文",
-        mergedContent: "新试写正文",
-        prerequisiteWarnings: [],
+        restoredProposalIds: [],
+        blockedItems: [{
+          proposalId: "p-en-1",
+          reason: "中文重叠依赖",
+          uiMessage: { key: "serviceErrors:secondDraftUndoOverlapDependency" },
+        }],
       });
     }
-    throw new Error(`Unexpected API call: ${method} ${url}`);
+    throw new Error(`Unexpected URL: ${url}`);
   };
   t.after(() => {
     components.apiClient.defaults.adapter = origAdapter;
-    components.toast.success = origToastSuccess;
+    components.toast.error = origToastError;
+    components.toast.info = origToastInfo;
   });
 
-  const qc = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, gcTime: 0 },
-      mutations: { retry: false, gcTime: 0 },
-    },
+  const chapters = [
+    { id: "ch-1", order: 1, title: "Ch 1", content: "old", wordCount: 1, status: "completed", updatedAt: "2026-12-27T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+  ];
+
+  // StoryBranchingSection renders English readOnlyNotice
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
+  const root1 = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root1.render(createElement(
+      QueryClientProvider,
+      { client: qc },
+      createElement(components.StoryBranchingSection, { novelId: "novel-en", chapters }),
+    ));
   });
+  await flushUi(act);
+  assert.ok(document.body.textContent?.includes(enReaderStudio.branching.readOnlyNotice));
+  await act(async () => root1.unmount());
+
+  // SecondDraftSection renders English uiMessage for degraded warning and blocked undo
   const root = createRoot(document.getElementById("root"));
   await act(async () => {
     root.render(createElement(
       QueryClientProvider,
       { client: qc },
-      createElement(components.StoryBranchingSection, { novelId: "novel-nb1", chapters }),
+      createElement(components.SecondDraftSection, { novelId: "novel-en", chapters, maxReadableChapterOrder: 1 }),
     ));
   });
+  const genBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(enReaderStudio.secondDraft.generateAction));
+  assert.ok(genBtn);
+  await act(async () => { genBtn.click(); });
   await flushUi(act);
+  assert.ok(document.body.textContent?.includes("No readable prose or revision pass"));
+  assert.ok(document.body.textContent?.includes("automatically backs up the previous draft"));
 
-  // Set fork chapter to ch-1
-  const forkSelect = document.querySelector("select");
-  assert.ok(forkSelect);
-  await act(async () => {
-    forkSelect.value = "1";
-    forkSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-  });
-  const input = document.querySelector("input[type='text']");
-  assert.ok(input);
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
-    setter.call(input, "如果推迟到第三章发生？");
-    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-  });
-  const exploreBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.branching.exploreAction));
-  assert.ok(exploreBtn);
-  await act(async () => { exploreBtn.click(); });
+  const applyBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Apply Selected"));
+  assert.ok(applyBtn);
+  await act(async () => { applyBtn.click(); });
   await flushUi(act);
+  assert.ok(toastInfos.some((msg) => /undo receipt/i.test(msg) && !/[\u4e00-\u9fff]/.test(msg)));
 
-  const previewBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.branching.previewMergeAction));
-  assert.ok(previewBtn);
-  await act(async () => { previewBtn.click(); });
+  const undoBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(enReaderStudio.secondDraft.undoBatch));
+  assert.ok(undoBtn);
+  await act(async () => { undoBtn.click(); });
   await flushUi(act);
+  assert.ok(toastErrors.some((msg) => /overlaps/i.test(msg) && !/[\u4e00-\u9fff]/.test(msg)));
 
-  assert.equal(previewRequests.length, 1);
-  assert.equal(previewRequests[0].targetChapterId, "ch-2");
-
-  // Select ch-3 in the target chapter dropdown -> must re-preview ch-3
-  const selects = [...document.querySelectorAll("select")];
-  const targetSelect = selects[1];
-  assert.ok(targetSelect, "merge target select must be rendered");
-  await act(async () => {
-    targetSelect.value = "ch-3";
-    targetSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-  });
+  applyMode = "conflict";
+  toastErrors.length = 0;
+  const applyBtn2 = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Apply Selected"));
+  assert.ok(applyBtn2);
+  await act(async () => { applyBtn2.click(); });
   await flushUi(act);
-
-  assert.equal(previewRequests.length, 2, "changing target chapter must trigger re-preview");
-  assert.equal(previewRequests[1].targetChapterId, "ch-3");
-
-  const confirmBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.branching.confirmMergeAction));
-  assert.ok(confirmBtn);
-  await act(async () => { confirmBtn.click(); });
-  await flushUi(act);
-
-  assert.equal(mergeRequests.length, 1);
-  assert.equal(mergeRequests[0].targetChapterId, "ch-3");
-  assert.equal(mergeRequests[0].expectedTargetChapterHash, "hash-ch3");
+  assert.ok(toastErrors.some((msg) => /Chapter 1/.test(msg) && /concurrently/i.test(msg) && !/[\u4e00-\u9fff]/.test(msg)));
 
   await act(async () => root.unmount());
   qc.clear();

@@ -53,8 +53,6 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
   const scopeId = useId();
   const [issuePolicyMode, setIssuePolicyMode] = useState<"inherit" | "quality_first" | "completion_first">("inherit");
   const [polishChapterTitles, setPolishChapterTitles] = useState(false);
-  const [adaptiveWindowStrategy, setAdaptiveWindowStrategy] = useState(false);
-  const [characterAgencyDraft, setCharacterAgencyDraft] = useState(false);
   const storyIsEmpty = !story.trim();
   const focusStoryDirection = () => {
     if (settingsDetailsRef.current) settingsDetailsRef.current.open = true;
@@ -111,15 +109,9 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
     if (!validVolumeCount) throw createUiMessageError({key:"directorNext:navigationUseAnIntegerFrom1To24For",fallback:"固定卷数须为 1–24 之间的整数，或留空由 AI 推荐。"});
     if (!validChapterLength) throw createUiMessageError({key:"directorNext:directorDefaultChapterLengthInvalid",fallback:`每章目标字数须为 ${MIN_BOOK_DEFAULT_CHAPTER_LENGTH} 至 ${MAX_BOOK_DEFAULT_CHAPTER_LENGTH} 之间的整数，或留空沿用当前设置。`,params:{min:MIN_BOOK_DEFAULT_CHAPTER_LENGTH,max:MAX_BOOK_DEFAULT_CHAPTER_LENGTH}});
     if (!validBudget) throw createUiMessageError({key:"directorNext:navigationTheChapterAiLimitMustBeAnInteger",fallback:"单章 AI 用量上限须为 16,001 至 10,000,000 之间的整数。"});
-    const experimentalPayload = (adaptiveWindowStrategy || characterAgencyDraft)
-      ? {
-        ...(adaptiveWindowStrategy ? { adaptiveWindowStrategy: true } : {}),
-        ...(characterAgencyDraft ? { characterAgencyDraft: true } : {}),
-      }
-      : undefined;
     return submitDirectorCommand({type:"open_run",novelId,driver:assisted ? "assisted" : "auto",stepIdsInScope:null,idempotencyKey:createDirectorCommandKey(),
       launchInput:{storyInput:story.trim(),estimatedChapterCount:count,...(parsedChapterLength !== null ? {defaultChapterLength: parsedChapterLength} : {}),...(volumeCount ? {userPreferredVolumeCount:Number(volumeCount)} : {}),worldMode:world,targetMode:"opening",provider:model.provider,model:model.model,temperature:model.temperature,
-        issuePolicyMode: issuePolicyMode === "inherit" ? undefined : issuePolicyMode,...(polishChapterTitles ? {polishChapterTitles: true} : {}),...(chapterBudget.trim() ? {chapterTokenLimit:Number(chapterBudget)} : {}),...(production ? {executionRange:{from,to}} : {}),...(experimentalPayload ? {experimental: experimentalPayload} : {})}});
+        issuePolicyMode: issuePolicyMode === "inherit" ? undefined : issuePolicyMode,...(polishChapterTitles ? {polishChapterTitles: true} : {}),...(chapterBudget.trim() ? {chapterTokenLimit:Number(chapterBudget)} : {}),...(production ? {executionRange:{from,to}} : {})}});
   },onSuccess: async()=>{await Promise.all([queries.invalidateQueries({queryKey:queryKeys.directorNext.summary(novelId)}),queries.invalidateQueries({queryKey:queryKeys.directorNext.detail(novelId)}),queries.invalidateQueries({queryKey:["directorBookWorkspace",novelId]})]);}});
   const [cancellingConflict, setCancellingConflict] = useState(false);
   const [cancelConflictError, setCancelConflictError] = useState<string | null>(null);
@@ -391,46 +383,6 @@ export default function DirectorStart({novelId, estimatedChapterCount, defaultCh
                 onChange={event => setPolishChapterTitles(event.target.checked)}
               />
             </label>
-            <details className="rounded-lg bg-background/60 px-3 py-2" data-testid="director-experimental-options">
-              <summary className="cursor-pointer select-none text-xs font-medium text-muted-foreground hover:text-foreground">
-                {uiI18n.t("experimental.sectionTitle", {ns: "directorNext"})}
-              </summary>
-              <div className="mt-3 grid gap-3">
-                <p className="text-xs leading-5 text-muted-foreground">
-                  {uiI18n.t("experimental.sectionHint", {ns: "directorNext"})}
-                </p>
-                <label className="flex min-h-10 cursor-pointer items-center justify-between gap-4">
-                  <span className="grid gap-0.5 text-sm font-medium">
-                    {uiI18n.t("experimental.adaptiveWindowLabel", {ns: "directorNext"})}
-                    <span className="text-xs font-normal leading-5 text-muted-foreground">
-                      {uiI18n.t("experimental.adaptiveWindowHint", {ns: "directorNext"})}
-                    </span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    data-experimental-switch="adaptiveWindowStrategy"
-                    className="size-4 shrink-0 accent-primary"
-                    checked={adaptiveWindowStrategy}
-                    onChange={event => setAdaptiveWindowStrategy(event.target.checked)}
-                  />
-                </label>
-                <label className="flex min-h-10 cursor-pointer items-center justify-between gap-4">
-                  <span className="grid gap-0.5 text-sm font-medium">
-                    {uiI18n.t("experimental.characterAgencyLabel", {ns: "directorNext"})}
-                    <span className="text-xs font-normal leading-5 text-muted-foreground">
-                      {uiI18n.t("experimental.characterAgencyHint", {ns: "directorNext"})}
-                    </span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    data-experimental-switch="characterAgencyDraft"
-                    className="size-4 shrink-0 accent-primary"
-                    checked={characterAgencyDraft}
-                    onChange={event => setCharacterAgencyDraft(event.target.checked)}
-                  />
-                </label>
-              </div>
-            </details>
           </section>
         </div>
       </PanelDisclosure>

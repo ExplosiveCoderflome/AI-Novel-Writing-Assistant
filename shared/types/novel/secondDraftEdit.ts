@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { UiMessage } from "../api.js";
 
 export const SECOND_DRAFT_PASS_TYPES = [
   "structure",
@@ -53,6 +54,7 @@ export interface SecondDraftProposalItem {
   quoteOccurrencesCount: number;
   reason: string;
   impactWarning?: string | null;
+  impactWarningUiMessage?: UiMessage | null;
   dependsOnChapterOrders: number[];
   status: SecondDraftProposalStatus;
 }
@@ -61,6 +63,7 @@ export interface SecondDraftPlan {
   planId: string;
   novelId: string;
   summary: string;
+  summaryUiMessage?: UiMessage;
   passesExecuted: SecondDraftPassType[];
   skippedPasses: SecondDraftPassType[];
   proposals: SecondDraftProposalItem[];
@@ -102,7 +105,14 @@ export interface SecondDraftUndoReceipt {
 export interface SecondDraftBatchApplyResult {
   appliedIds: string[];
   skippedIds: string[];
-  failedItems: Array<{ proposalId: string; chapterOrder: number; reason: string }>;
+  failedItems: Array<{ proposalId: string; chapterOrder: number; reason: string; uiMessage?: UiMessage }>;
   undoReceipt: SecondDraftUndoReceipt | null;
   impactedDownstreamChapterCounts: Record<number, number>;
+  impactAnalysisDegraded?: boolean;
+  warnings?: Array<{ message: string; uiMessage?: UiMessage }>;
+}
+
+export interface SecondDraftUndoResult {
+  restoredProposalIds: string[];
+  blockedItems: Array<{ proposalId: string; reason: string; uiMessage?: UiMessage }>;
 }
