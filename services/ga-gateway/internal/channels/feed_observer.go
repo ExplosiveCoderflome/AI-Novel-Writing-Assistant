@@ -266,7 +266,15 @@ func BuildSanitizedDigest(dataDir string, limit int) string {
 	lines := []string{fmt.Sprintf("Brief (%d latest observations):", len(events))}
 	for i := len(events) - 1; i >= 0; i-- {
 		ev := events[i]
-		lines = append(lines, fmt.Sprintf("- [%s] %s (%s)", ev.Channel, ev.Subject, ev.Sender))
+		urlSuffix := ""
+		for _, bl := range strings.Split(ev.Body, "\n") {
+			bl = strings.TrimSpace(bl)
+			if strings.HasPrefix(bl, "URL: http") {
+				urlSuffix = " " + strings.TrimPrefix(bl, "URL: ")
+				break
+			}
+		}
+		lines = append(lines, fmt.Sprintf("- [%s] %s (%s)%s", ev.Channel, ev.Subject, ev.Sender, urlSuffix))
 	}
 	out := strings.Join(lines, "\n")
 	runes := []rune(out)

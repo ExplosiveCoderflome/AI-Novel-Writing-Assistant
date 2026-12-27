@@ -92,6 +92,21 @@ func main() {
 			}
 		}()
 	}
+	if bgBin := channels.ResolveBgFeedsBin(); bgBin != "" {
+		go func() {
+			ticker := time.NewTicker(30 * time.Minute)
+			defer ticker.Stop()
+			_, _, _ = channels.PollBgFeeds(*dataDir, bgBin, 20)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					_, _, _ = channels.PollBgFeeds(*dataDir, bgBin, 20)
+				}
+			}
+		}()
+	}
 	if imapCfg, ok := channels.LoadImapConfigFromEnv(); ok {
 		go func() {
 			imapCli := channels.NewImapReadOnlyClient(imapCfg, *dataDir)

@@ -8,6 +8,7 @@
 //! - Periodic foreground telemetry push to `POST /telemetry/mode`
 
 use crate::autostart::{sample_foreground_telemetry, TelemetryMode};
+use crate::tray_icon::{TrayIconGuard, TrayMenuAction};
 use crate::watchdog::{append_watchdog_log, trigger_instant_halt, CrashWindow, JobGuard};
 use chrono::Utc;
 use serde_json::json;
@@ -25,7 +26,9 @@ use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_SHIFT,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{PeekMessageW, MSG, PM_REMOVE, WM_HOTKEY};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE, WM_HOTKEY,
+};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const HOTKEY_ID_HALT: i32 = 1;
@@ -292,6 +295,26 @@ fn backoff_duration(attempt: u32) -> Duration {
     }
 }
 
+fn push_empty_post(addr: &str, path: &str) {
+    let Ok(sock) = addr.parse::<SocketAddr>() else {
+        return;
+    };
+    if let Ok(mut s) = TcpStream::connect_timeout(&sock, Duration::from_millis(500)) {
+        let req = format!(
+            "POST {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+        );
+        let _ = s.write_all(req.as_bytes());
+    }
+}
+
+fn open_control_room_url(addr: &str) {
+    let url = format!("http://{addr}");
+    let _ = Command::new("cmd")
+        .args(["/C", "start", "", &url])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+}
+
 pub fn run_full_stack_supervisor(cfg: StackConfig) {
     let _ = fs::create_dir_all(cfg.data_dir.join("logs"));
     let log_path = cfg.data_dir.join("tray_watchdog.log");
@@ -325,10 +348,12 @@ pub fn run_full_stack_supervisor(cfg: StackConfig) {
             VK_H,
         ) != 0
     };
+    let tray_icon = TrayIconGuard::try_create("GeneralAgent Always-On v1.1 (Ctrl+Alt+Shift+H)").ok();
+    let tray_icon_added = tray_icon.as_ref().map(|t| t.added).unwrap_or(false);
     append_watchdog_log(
         &log_path,
         &format!(
-            "tray_v11_started hotkey={hotkey_ok} daemon={} tg_token_loaded={}",
+            "tray_v11_started hotkey={hotkey_ok} tray_icon_added={tray_icon_added} daemon={} tg_token_loaded={}",
             cfg.daemon_addr,
             env_map.contains_key("GA_TELEGRAM_BOT_TOKEN")
         ),
@@ -353,7 +378,7 @@ pub fn run_full_stack_supervisor(cfg: StackConfig) {
     let mut gateway_next_try = Instant::now();
 
     loop {
-        // Pump global kill-switch hotkey: Ctrl+Alt+Shift+H (<10ms).
+        // Pump global kill-switch hotkey (Ctrl+Alt+Shift+H) and tray icon menu messages.
         let mut msg: MSG = unsafe { std::mem::zeroed() };
         while unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
             if msg.message == WM_HOTKEY && msg.wParam == HOTKEY_ID_HALT as usize {
@@ -366,6 +391,40 @@ pub fn run_full_stack_supervisor(cfg: StackConfig) {
                     unsafe { UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID_HALT) };
                 }
                 return;
+            }
+            unsafe {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        if let Some(ref icon) = tray_icon {
+            for act in icon.drain_actions() {
+                match act {
+                    TrayMenuAction::OpenControlRoom => open_control_room_url(&cfg.daemon_addr),
+                    TrayMenuAction::RunBackup => {
+                        append_watchdog_log(&log_path, "TRAY_MENU_BACKUP");
+                        push_empty_post(&cfg.daemon_addr, "/backup/run");
+                    }
+                    TrayMenuAction::EmergencyHalt => {
+                        let elapsed = trigger_instant_halt(&cfg.daemon_addr, Some(&job));
+                        append_watchdog_log(
+                            &log_path,
+                            &format!("TRAY_MENU_HALT ms={:.3}", elapsed.as_secs_f64() * 1000.0),
+                        );
+                        if hotkey_ok {
+                            unsafe { UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID_HALT) };
+                        }
+                        return;
+                    }
+                    TrayMenuAction::QuitSupervisor => {
+                        append_watchdog_log(&log_path, "TRAY_MENU_QUIT");
+                        job.terminate_all(0);
+                        if hotkey_ok {
+                            unsafe { UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID_HALT) };
+                        }
+                        return;
+                    }
+                }
             }
         }
 

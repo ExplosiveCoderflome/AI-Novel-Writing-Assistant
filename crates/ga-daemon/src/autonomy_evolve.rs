@@ -1,0 +1,446 @@
+//! Real autonomous evolution executors for `autonomy.rs`:
+//! - `seed_evolve`: runs `seed_loop::run_evolve_attempt` in an isolated git worktree with
+//!   L2 memory + xagent KB context, `eval/` dual SHA-256 lock, and auto `T`-gate escalation.
+//! - `ca_ts_evolve`: full hands-off director cycle — Machine B health ping -> allowlisted
+//!   Machine B `dispatch` -> local objective verifier (`run_phase3_tra_dod.py`) -> BenchCard
+//!   vs historical best -> optional local mirror `seed_loop` evolution -> `T`-gate before `Z:\ca-ts`.
+//! - `execute_approved_gate_action`: runs real patch check/apply or sync readiness verification
+//!   when the owner approves a `T` decision gate.
+
+use crate::autonomy::create_gate_and_notify;
+use crate::ipc::ControlState;
+use crate::rsi_flywheel::build_rsi_report;
+use crate::seed_loop::{run_evolve_attempt, EvolveRequest, ProposalSource};
+use chrono::Utc;
+use ga_core::durable::{DecisionGate, DurableStore};
+use ga_core::ledger::FlightRecorder;
+use ga_core::memory::{BenchCard, MemoryStore};
+use ga_core::scope_guard::MutationScope;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use uuid::Uuid;
+
+/// Execute a real `seed_evolve` cycle guarded by BrierBrake and `T` decision gates.
+pub fn run_seed_evolve_target(
+    state: &ControlState,
+    target_id: &str,
+    cfg_val: &Value,
+    dry_run: bool,
+) -> Result<Value, String> {
+    if let Ok(rep) = build_rsi_report(&state.data_dir) {
+        if rep.brier_verdict.is_tripped() {
+            let (gate, notified) = create_gate_and_notify(
+                state,
+                target_id,
+                "brier_brake_reset",
+                "BrierBrake tripped before evolution",
+                "Overconfident recent RSI failures tripped calibration brake.",
+                "Target paused until owner reviews.",
+                json!({"brier": rep.brier_verdict}),
+            )?;
+            return Ok(json!({
+                "ok": false,
+                "blocked_by": "brier_brake",
+                "gate_id": gate.id,
+                "telegram_notified": notified,
+            }));
+        }
+    }
+
+    let target_repo = cfg_val
+        .get("repo_root")
+        .and_then(|v| v.as_str())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| state.repo_root.clone());
+    let target_rel_path = cfg_val
+        .get("target_rel_path")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "seed_evolve config missing target_rel_path".to_string())?
+        .to_string();
+    let scope_spec = cfg_val
+        .get("scope")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "seed_evolve config missing scope".to_string())?;
+    let scope = MutationScope::parse(scope_spec).map_err(|e| format!("invalid scope: {e}"))?;
+    let dev_eval_cmd = cfg_val
+        .get("dev_eval_cmd")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "seed_evolve config missing dev_eval_cmd".to_string())?
+        .to_string();
+    let blind_eval_cmd = cfg_val
+        .get("blind_eval_cmd")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "seed_evolve config missing blind_eval_cmd".to_string())?
+        .to_string();
+    let lint_cmd = cfg_val
+        .get("lint_cmd")
+        .and_then(|v| v.as_str())
+        .unwrap_or("python eval/check_spec_freshness.py")
+        .to_string();
+    let baseline_dev_score = cfg_val
+        .get("baseline_dev_score")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0);
+    let baseline_blind_pass_rate = cfg_val
+        .get("baseline_blind_pass_rate")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(baseline_dev_score);
+    let allow_apply_promotion = cfg_val
+        .get("allow_apply_promotion")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let source = match cfg_val.get("proposal_file").and_then(|v| v.as_str()) {
+        Some(p) if !p.trim().is_empty() => ProposalSource::ProposalFile(PathBuf::from(p)),
+        _ => ProposalSource::LiveAgy,
+    };
+
+    if dry_run {
+        return Ok(json!({
+            "dry_run": true,
+            "target_repo": target_repo.display().to_string(),
+            "target_rel_path": target_rel_path,
+            "scope": scope.label(),
+            "allow_apply_promotion": allow_apply_promotion,
+        }));
+    }
+
+    let req = EvolveRequest {
+        repo_root: target_repo.clone(),
+        data_dir: state.data_dir.clone(),
+        target_rel_path: target_rel_path.clone(),
+        scope,
+        dev_eval_cmd,
+        blind_eval_cmd,
+        lint_cmd,
+        baseline_dev_score,
+        baseline_blind_pass_rate,
+        source,
+        allow_apply_promotion,
+        tamper_eval_after_write_for_test: false,
+    };
+    let outcome = run_evolve_attempt(&req).map_err(|e| e.to_string())?;
+
+    if let Ok(mem) = MemoryStore::open(&state.data_dir.join("memory.sqlite")) {
+        let _ = mem.record_bench_card(&BenchCard {
+            id: format!("bc-{}", Uuid::new_v4().simple()),
+            asset_kind: "evolve".into(),
+            asset_name: target_id.to_string(),
+            metric_name: "dev_score".into(),
+            score: outcome.dev_score.unwrap_or(0.0),
+            latency_ms: 0.0,
+            recorded_at: Utc::now().to_rfc3339(),
+        });
+    }
+
+    let mut gate_info = Value::Null;
+    if outcome.status == "promoted" && !allow_apply_promotion {
+        let dry_apply = cfg_val
+            .get("dry_run_apply_gate")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let title = format!("Promote patch for {target_rel_path}");
+        let rationale = outcome.reason.clone();
+        let impact = format!(
+            "Applies verified patch from attempt {} to {} after owner approval.",
+            outcome.attempt_id,
+            target_repo.display()
+        );
+        let payload = json!({
+            "attempt_id": outcome.attempt_id,
+            "target_repo": target_repo.display().to_string(),
+            "target_rel_path": target_rel_path,
+            "promoted_patch": outcome.promoted_patch,
+            "dev_score": outcome.dev_score,
+            "blind_pass_rate": outcome.blind_pass_rate,
+            "dry_run_apply": dry_apply,
+        });
+        if let Ok((gate, notified)) = create_gate_and_notify(
+            state,
+            target_id,
+            "promote_patch",
+            &title,
+            &rationale,
+            &impact,
+            payload,
+        ) {
+            gate_info = json!({"gate_id": gate.id, "telegram_notified": notified});
+        }
+    } else if let Ok(store) = DurableStore::open(&state.data_dir.join("control.sqlite")) {
+        let now = Utc::now().timestamp();
+        let _ = store.mark_target_run(target_id, now, &outcome.status, None);
+    }
+
+    Ok(json!({
+        "ok": outcome.status == "promoted",
+        "outcome": outcome,
+        "gate": gate_info,
+    }))
+}
+
+/// Execute a real hands-off `ca-ts` director cycle:
+/// Machine B ping -> allowlisted dispatch -> local objective verifier -> optional evolution + `T` gate.
+pub fn run_ca_ts_evolve_target(
+    state: &ControlState,
+    target_id: &str,
+    cfg_val: &Value,
+    dry_run: bool,
+) -> Result<Value, String> {
+    let runner_root = cfg_val
+        .get("runner_root")
+        .and_then(|v| v.as_str())
+        .unwrap_or(r"Z:\ca-ts\.runner");
+    let dispatch_action = cfg_val
+        .get("dispatch_action")
+        .and_then(|v| v.as_str())
+        .unwrap_or("test");
+    let dispatch_args = cfg_val
+        .get("dispatch_args_json")
+        .and_then(|v| v.as_str())
+        .unwrap_or("[]");
+    let skip_excel_com = cfg_val
+        .get("skip_excel_com")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let target_score = cfg_val
+        .get("target_score")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(100.0);
+    let mirror_dir = cfg_val
+        .get("mirror_dir")
+        .and_then(|v| v.as_str())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| state.data_dir.join("workspaces").join("ca-ts"));
+
+    let bridge = state.repo_root.join("scripts").join("ga_ca_ts_bridge.py");
+    let tra_dod = state.repo_root.join("eval").join("ca-ts").join("run_phase3_tra_dod.py");
+
+    if dry_run {
+        return Ok(json!({
+            "dry_run": true,
+            "runner_root": runner_root,
+            "dispatch_action": dispatch_action,
+            "mirror_dir": mirror_dir.display().to_string(),
+            "target_score": target_score,
+        }));
+    }
+
+    // Stage 1: Ping & allowlisted Machine B dispatch.
+    let ping = run_python_json(&bridge, &["ping", "--runner-root", runner_root]);
+    let mb_live = ping.get("live").and_then(|v| v.as_bool()).unwrap_or(false);
+    let mut dispatch_res = json!({"skipped": true, "reason": "machine_b_offline"});
+    let mut mb_ok = false;
+    if mb_live {
+        dispatch_res = run_python_json(
+            &bridge,
+            &[
+                "dispatch",
+                "--runner-root",
+                runner_root,
+                "--action",
+                dispatch_action,
+                "--args-json",
+                dispatch_args,
+                "--wait-secs",
+                "180",
+            ],
+        );
+        mb_ok = dispatch_res.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+    }
+
+    // Stage 2: Objective local TRA verifier (Draw.io + XLSX + VPC placement law).
+    let mut dod_args: Vec<&str> = Vec::new();
+    if skip_excel_com {
+        dod_args.push("--skip-excel-com");
+    }
+    let dod_res = run_python_json(&tra_dod, &dod_args);
+    let dod_passed = dod_res
+        .get("all_gates_passed")
+        .or_else(|| dod_res.get("ok"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let drawio_score = dod_res
+        .get("drawio_score")
+        .or_else(|| dod_res.get("summary").and_then(|s| s.get("drawio_score")))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(if dod_passed { 100.0 } else { 0.0 });
+    let xlsx_score = dod_res
+        .get("xlsx_score")
+        .or_else(|| dod_res.get("summary").and_then(|s| s.get("xlsx_score")))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(if dod_passed { 100.0 } else { 0.0 });
+    let vpc_violations = dod_res
+        .get("vpc_placement_violations")
+        .or_else(|| dod_res.get("summary").and_then(|s| s.get("vpc_placement_violations")))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let composite = (drawio_score + xlsx_score) / 2.0;
+
+    if let Ok(mem) = MemoryStore::open(&state.data_dir.join("memory.sqlite")) {
+        let _ = mem.record_bench_card(&BenchCard {
+            id: format!("bc-{}", Uuid::new_v4().simple()),
+            asset_kind: "ca-ts".into(),
+            asset_name: "ca_ts_tra_composite".into(),
+            metric_name: "composite_score".into(),
+            score: composite,
+            latency_ms: ping.get("age_secs").and_then(|v| v.as_f64()).unwrap_or(-1.0),
+            recorded_at: Utc::now().to_rfc3339(),
+        });
+    }
+
+    let now = Utc::now().timestamp();
+    let needs_attention = !mb_ok || !dod_passed || composite < target_score || vpc_violations > 0;
+    let status = if needs_attention {
+        "needs_evolution"
+    } else {
+        "verified_pass"
+    };
+    if let Ok(store) = DurableStore::open(&state.data_dir.join("control.sqlite")) {
+        let _ = store.mark_target_run(target_id, now, status, None);
+    }
+
+    let mut evolution = Value::Null;
+    let mut gate_info = Value::Null;
+
+    // Stage 3: Autonomous mirror evolution (never touches Z:\ca-ts directly) + T gate.
+    if needs_attention {
+        if let (Some(rel), Some(sc)) = (
+            cfg_val.get("evolve_target_rel_path").and_then(|v| v.as_str()),
+            cfg_val.get("evolve_scope").and_then(|v| v.as_str()),
+        ) {
+            let ev_cfg = json!({
+                "repo_root": mirror_dir.display().to_string(),
+                "target_rel_path": rel,
+                "scope": sc,
+                "dev_eval_cmd": cfg_val.get("dev_eval_cmd").and_then(|v| v.as_str()).unwrap_or("npm test"),
+                "blind_eval_cmd": cfg_val.get("blind_eval_cmd").and_then(|v| v.as_str()).unwrap_or("npm test"),
+                "lint_cmd": cfg_val.get("lint_cmd").and_then(|v| v.as_str()).unwrap_or("npx tsc -p tsconfig.json --noEmit"),
+                "baseline_dev_score": composite,
+                "baseline_blind_pass_rate": if dod_passed { 1.0 } else { 0.0 },
+                "allow_apply_promotion": false,
+            });
+            if let Ok(ev_out) = run_seed_evolve_target(state, target_id, &ev_cfg, false) {
+                evolution = ev_out;
+            }
+        } else if let Ok((gate, notified)) = create_gate_and_notify(
+            state,
+            target_id,
+            "ca_ts_alert",
+            "ca-ts director check detected gap",
+            &format!(
+                "mb_ok={mb_ok} dod_passed={dod_passed} composite={composite:.1} vpc_violations={vpc_violations}"
+            ),
+            "No evolve_target_rel_path configured; owner review requested before modifying Z:\\ca-ts.",
+            json!({"ping": ping, "dispatch_ok": mb_ok, "composite": composite, "vpc_violations": vpc_violations}),
+        ) {
+            gate_info = json!({"gate_id": gate.id, "telegram_notified": notified});
+        }
+    }
+
+    let _ledger_guard = state.ledger_lock.lock();
+    if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+        let _ = rec.append(
+            target_id,
+            "autonomy_ca_ts_cycle",
+            "autonomy_evolve",
+            json!({
+                "mb_live": mb_live,
+                "mb_ok": mb_ok,
+                "dispatch_action": dispatch_action,
+                "dod_passed": dod_passed,
+                "drawio_score": drawio_score,
+                "xlsx_score": xlsx_score,
+                "composite": composite,
+                "vpc_violations": vpc_violations,
+                "status": status,
+            }),
+        );
+    }
+
+    Ok(json!({
+        "ok": !needs_attention,
+        "status": status,
+        "machine_b": { "live": mb_live, "dispatch_ok": mb_ok, "action": dispatch_action, "detail": dispatch_res },
+        "verifier": { "ok": dod_passed, "drawio_score": drawio_score, "xlsx_score": xlsx_score, "composite": composite, "vpc_violations": vpc_violations },
+        "evolution": evolution,
+        "gate": gate_info,
+    }))
+}
+
+/// Execute follow-up action when an owner approves a `T` decision gate.
+pub fn execute_approved_gate_action(state: &ControlState, gate: &DecisionGate) -> Value {
+    let payload: Value = serde_json::from_str(&gate.payload_json).unwrap_or_else(|_| json!({}));
+    match gate.category.as_str() {
+        "promote_patch" => {
+            let patch_path = payload.get("promoted_patch").and_then(|v| v.as_str());
+            let target_repo = payload
+                .get("target_repo")
+                .and_then(|v| v.as_str())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| state.repo_root.clone());
+            let dry_apply = payload.get("dry_run_apply").and_then(|v| v.as_bool()).unwrap_or(false);
+            let Some(p) = patch_path.filter(|s| Path::new(s).is_file()) else {
+                return json!({"executed": false, "reason": "patch_file_missing"});
+            };
+            let check = Command::new("git")
+                .current_dir(&target_repo)
+                .args(["apply", "--check", p])
+                .output();
+            let check_ok = check.as_ref().map(|o| o.status.success()).unwrap_or(false);
+            if !check_ok {
+                return json!({"executed": false, "reason": "git_apply_check_failed"});
+            }
+            if dry_apply {
+                return json!({"executed": true, "mode": "dry_run_check_passed", "patch": p});
+            }
+            let apply = Command::new("git")
+                .current_dir(&target_repo)
+                .args(["apply", p])
+                .output();
+            let applied = apply.as_ref().map(|o| o.status.success()).unwrap_or(false);
+            json!({"executed": applied, "mode": "git_apply", "patch": p})
+        }
+        "ca_ts_sync_to_z" => {
+            let mirror = payload
+                .get("mirror_dir")
+                .and_then(|v| v.as_str())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| state.data_dir.join("workspaces").join("ca-ts"));
+            let status_out = Command::new("git")
+                .current_dir(&mirror)
+                .args(["status", "--short"])
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+            json!({"executed": true, "mode": "sync_approved_ready", "mirror_clean": status_out.is_empty()})
+        }
+        _ => json!({"executed": false, "reason": "no_automated_action_for_category"}),
+    }
+}
+
+fn run_python_json(script: &Path, args: &[&str]) -> Value {
+    let output = Command::new("python").arg(script).args(args).output();
+    match output {
+        Ok(out) => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let trimmed = stdout.trim();
+            if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
+                return v;
+            }
+            // Fallback: try parsing the final JSON object block printed by the script.
+            if let Some(pos) = trimmed.rfind("\n{") {
+                if let Ok(v) = serde_json::from_str::<Value>(&trimmed[pos + 1..]) {
+                    return v;
+                }
+            }
+            json!({
+                "ok": out.status.success(),
+                "exit_code": out.status.code(),
+                "stdout_tail": trimmed.chars().rev().take(240).collect::<String>().chars().rev().collect::<String>(),
+                "stderr_tail": String::from_utf8_lossy(&out.stderr).chars().rev().take(240).collect::<String>().chars().rev().collect::<String>(),
+            })
+        }
+        Err(e) => json!({"ok": false, "error": e.to_string()}),
+    }
+}
