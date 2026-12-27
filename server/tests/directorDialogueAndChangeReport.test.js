@@ -527,4 +527,13 @@ test("buildChapterChangeReport invocation sourceRoute uses the registered chapte
     report.nextChapterBasis.actualDelivery.invocationAttempts[0].sourceRoute,
     /\/workspace/,
   );
+  const routerSource = require("node:fs").readFileSync(
+    require("node:path").resolve(__dirname, "../../client/src/router/index.tsx"),
+    "utf8",
+  );
+  assert.match(routerSource, /path:\s*"novels\/:id\/chapters\/:chapterId"/);
+  assert.match(
+    report.nextChapterBasis.actualDelivery.invocationAttempts[0].sourceRoute,
+    /^\/novels\/[^/]+\/chapters\/[^/]+$/,
+  );
 });
