@@ -157,11 +157,25 @@ def parse_rubric_json(raw: str) -> dict:
     return out
 
 
+def select_stratified_indices(total: int, max_slides: int) -> list[int]:
+    if max_slides <= 0 or total <= max_slides:
+        return list(range(total))
+    if max_slides == 1:
+        return [0]
+    chosen: list[int] = []
+    for k in range(max_slides):
+        idx = round(k * (total - 1) / (max_slides - 1))
+        if idx not in chosen:
+            chosen.append(idx)
+    return sorted(chosen)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Local RTX 4090 visual judge for PPTX")
     ap.add_argument("--pptx", required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--skip-vlm", action="store_true")
+    ap.add_argument("--max-vlm-slides", type=int, default=12, help="Stratified cap for VLM judging; all PNGs are always exported")
     ap.add_argument("--ocr-model", default="ovisocr3:latest")
     ap.add_argument("--judge-model", default="gemma4:e4b")
     args = ap.parse_args()
@@ -169,11 +183,16 @@ def main() -> int:
     pptx_path = Path(args.pptx).resolve()
     out_dir = Path(args.out_dir).resolve()
     slides = export_slides_com(pptx_path, out_dir)
+    eval_indices = select_stratified_indices(len(slides), args.max_vlm_slides)
+    eval_slides = [slides[i] for i in eval_indices]
 
     scorecard: dict = {
         "pptx": str(pptx_path),
         "out_dir": str(out_dir),
         "slide_count": len(slides),
+        "total_slides": len(slides),
+        "vlm_evaluated_slides": len(eval_slides),
+        "vlm_evaluated_indices": [i + 1 for i in eval_indices],
         "png_files": [str(p) for p in slides],
         "vlm_ran": not args.skip_vlm,
         "slides": [],
@@ -192,7 +211,7 @@ def main() -> int:
             "or flattened/missing table borders heavily."
         )
         try:
-            for sp in slides:
+            for sp in eval_slides:
                 ocr_text = ollama_chat_vision(args.ocr_model, ocr_prompt, sp, json_mode=False, keep_alive="5m")
                 ocr_sc, ocr_issues = score_ocr_text(ocr_text)
                 ocr_scores.append(ocr_sc)
@@ -206,7 +225,7 @@ def main() -> int:
             unload_model(args.ocr_model)
 
         try:
-            for idx, sp in enumerate(slides):
+            for idx, sp in enumerate(eval_slides):
                 raw = ollama_chat_vision(args.judge_model, judge_prompt, sp, json_mode=True, keep_alive="5m")
                 rubric = parse_rubric_json(raw)
                 dims_avg = sum(rubric[k] for k in (

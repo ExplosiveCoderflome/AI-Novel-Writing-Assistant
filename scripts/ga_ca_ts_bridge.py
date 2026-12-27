@@ -219,8 +219,10 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
             str(local_pptx),
             "--out-dir",
             str(local_dir / "png"),
+            "--max-vlm-slides",
+            str(args.max_vlm_slides),
         ]
-        vis_proc = subprocess.run(vis_cmd, capture_output=True, text=True, encoding="utf-8", timeout=300)
+        vis_proc = subprocess.run(vis_cmd, capture_output=True, text=True, encoding="utf-8", timeout=900)
         if vis_proc.returncode != 0:
             print(json.dumps({"ok": False, "error": "visual_judge_failed", "stderr": vis_proc.stderr[-500:]}))
             return 1
@@ -257,6 +259,7 @@ def main() -> int:
     p_eval.add_argument("--job-id", required=True)
     p_eval.add_argument("--template")
     p_eval.add_argument("--skip-vlm", action="store_true")
+    p_eval.add_argument("--max-vlm-slides", type=int, default=12)
     p_eval.add_argument("--out-json")
     p_eval.set_defaults(func=cmd_evaluate)
 
