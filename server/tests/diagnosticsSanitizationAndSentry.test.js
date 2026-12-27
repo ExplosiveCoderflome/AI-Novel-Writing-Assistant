@@ -5,6 +5,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const {
+  COMMON_EXCLUDED_SENTRY_INTEGRATIONS,
   classifyDiagnosticError,
   classifyDiagnosticOutcome,
   redactSensitiveText,
@@ -13,6 +14,8 @@ const {
   sanitizeStackFramePath,
 } = require("@ai-novel/shared/diagnostics");
 const { LocalDiagnosticStore, ServerSentryRuntime } = require("../dist/platform/diagnostics");
+const { attachLLMUsageTracking } = require("../dist/llm/compatibility/invocation");
+const { prisma } = require("../dist/db/prisma");
 const { createApp } = require("../dist/app");
 
 const FAKE_DSN = "https://examplePublicKey@o0.ingest.sentry.io/0";
@@ -413,6 +416,195 @@ test("desktop-mode server strictly enforces default-off opt-in and stops sending
   await runtime.flush(1000);
   assert.equal(envelopes.length, 1);
   assert.equal(store.getSummary().totalRequests, 3);
+});
+
+test("uncaught exceptions and top-level messages never leak novel prose or prompt text", () => {
+  const novelText = "林晚推开青铜古门，看见长夜尽头的星塔正在崩塌。";
+  const promptText = "SYSTEM_PROMPT: You are an expert Chinese fantasy novelist.";
+  const apiKey = "sk-uncaught-secret-123456789";
+
+  assert.equal(COMMON_EXCLUDED_SENTRY_INTEGRATIONS.includes("NodeFetch"), true);
+  assert.equal(COMMON_EXCLUDED_SENTRY_INTEGRATIONS.includes("ChildProcess"), true);
+
+  const sanitized = sanitizeSentryEvent({
+    message: `${promptText} ${novelText} Bearer ${apiKey}`,
+    logentry: {
+      formatted: `${promptText} ${novelText}`,
+      message: `${promptText} %s`,
+      params: [novelText, apiKey],
+    },
+    exception: {
+      values: [
+        {
+          type: "Error with unexpected prose: " + novelText,
+          value: `JSON parse failed: ${promptText} ${novelText} Bearer ${apiKey}`,
+          mechanism: { type: "onuncaughtexception", handled: false, data: { prompt: promptText, body: novelText } },
+          stacktrace: {
+            frames: [
+              {
+                filename: "/home/author/repo/server/src/app.ts",
+                function: `parseNovel(${novelText})`,
+                raw_function: novelText,
+                vars: { promptText, novelText },
+              },
+            ],
+          },
+        },
+      ],
+    },
+    tags: {
+      app_component: "server",
+    },
+  }, [apiKey]);
+
+  const serialized = JSON.stringify(sanitized);
+  for (const forbidden of [novelText, promptText, apiKey, "raw_function", "parseNovel(", "params"]) {
+    assert.equal(serialized.includes(forbidden), false, `uncaught event leaked: ${forbidden}`);
+  }
+  assert.equal(sanitized.exception.values[0].type, "Error");
+  assert.match(sanitized.exception.values[0].value, /^Server exception \(Error: category=local_exception, code=/);
+  assert.match(sanitized.message, /^Diagnostic event \(category=local_exception, code=/);
+  assert.equal(sanitized.logentry.formatted, sanitized.logentry.message);
+  assert.deepEqual(sanitized.exception.values[0].mechanism, { type: "onuncaughtexception", handled: false });
+});
+
+test("streaming LLM Sentry span stays open until full consumption, mid-stream error, or cancellation", async (t) => {
+  const dir = makeTempDir("anw-diag-stream-span-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new LocalDiagnosticStore({ filePath: path.join(dir, "diag.ndjson") });
+  const { envelopes, transportFactory } = createMemoryTransport();
+  const runtime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ tracesSampleRate: 1 }),
+    transportFactory,
+    useGlobalClient: false,
+  });
+  runtime.initialize();
+  t.after(() => runtime.shutdown());
+
+  const originalCreate = prisma.llmInvocationUsageRecord.create;
+  prisma.llmInvocationUsageRecord.create = async ({ data }) => data;
+  t.after(() => {
+    prisma.llmInvocationUsageRecord.create = originalCreate;
+  });
+
+  const getTransactions = () => envelopes
+    .flatMap((env) => env[1])
+    .filter(([header]) => header?.type === "transaction")
+    .map(([, payload]) => payload);
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // 1) Normal stream: span must NOT end when stream() resolves, only after last chunk.
+  const normalLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => ({
+      async *[Symbol.asyncIterator]() {
+        await sleep(20);
+        yield { content: "chunk-1" };
+        await sleep(20);
+        yield { content: "chunk-2", usage_metadata: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } };
+      },
+    }),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  const streamIter = await normalLlm.stream([]);
+  await runtime.flush(1000);
+  assert.equal(getTransactions().length, 0, "span must remain open after stream() returns iterator");
+  const iterator = streamIter[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  assert.equal(first.value.content, "chunk-1");
+  await runtime.flush(1000);
+  assert.equal(getTransactions().length, 0, "span must remain open while chunks are still being consumed");
+  const second = await iterator.next();
+  assert.equal(second.value.content, "chunk-2");
+  const done = await iterator.next();
+  assert.equal(done.done, true);
+  await runtime.flush(2000);
+  assert.equal(getTransactions().length, 1);
+  const okTx = getTransactions()[0];
+  assert.equal(okTx.contexts.trace.data.category, "success");
+  assert.equal(okTx.contexts.trace.status, "ok");
+  assert.ok(okTx.contexts.trace.data.durationMs >= 30, `expected full stream duration >= 30ms, got ${okTx.contexts.trace.data.durationMs}`);
+  assert.ok((okTx.timestamp - okTx.start_timestamp) * 1000 >= 30);
+
+  // 2) Mid-stream error: span ends on throw with connection_reset status and scrubbed exception.
+  const secretNovel = "林晚推开青铜古门秘密段落";
+  const errorLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => ({
+      async *[Symbol.asyncIterator]() {
+        yield { content: "partial" };
+        await sleep(10);
+        throw Object.assign(new Error(`socket hang up ${secretNovel}`), { code: "ECONNRESET" });
+      },
+    }),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  const errStream = await errorLlm.stream([]);
+  await runtime.flush(1000);
+  assert.equal(getTransactions().length, 1);
+  await assert.rejects(async () => {
+    for await (const _chunk of errStream) {
+      // consume until failure
+    }
+  }, /socket hang up/);
+  await runtime.flush(2000);
+  assert.equal(getTransactions().length, 2);
+  const errTx = getTransactions()[1];
+  assert.equal(errTx.contexts.trace.data.category, "connection_reset");
+  assert.equal(errTx.contexts.trace.data.errorCode, "ECONNRESET");
+  assert.notEqual(errTx.contexts.trace.status, "ok");
+  assert.equal(JSON.stringify(envelopes).includes(secretNovel), false);
+
+  // 3a) Early break after output -> cancelled partial stream.
+  const partialLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => ({
+      async *[Symbol.asyncIterator]() {
+        yield { content: "first" };
+        yield { content: "second" };
+      },
+    }),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  const partialStream = await partialLlm.stream([]);
+  for await (const _chunk of partialStream) {
+    break;
+  }
+  await runtime.flush(2000);
+  assert.equal(getTransactions().length, 3);
+  const partialTx = getTransactions()[2];
+  assert.equal(partialTx.contexts.trace.data.category, "connection_reset");
+  assert.equal(partialTx.contexts.trace.data.errorCode, "stream_partial");
+  assert.equal(partialTx.contexts.trace.status, "cancelled");
+
+  // 3b) Early return before any chunk -> cancelled stream_cancelled.
+  const cancelStream = await partialLlm.stream([]);
+  const cancelIterator = cancelStream[Symbol.asyncIterator]();
+  await cancelIterator.return();
+  await runtime.flush(2000);
+  assert.equal(getTransactions().length, 4);
+  const cancelTx = getTransactions()[3];
+  assert.equal(cancelTx.contexts.trace.data.errorCode, "stream_cancelled");
+  assert.equal(cancelTx.contexts.trace.status, "cancelled");
+
+  // 4) Initial stream() rejection ends span immediately with failure classification.
+  const failInitLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => {
+      throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
+    },
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+  await assert.rejects(() => failInitLlm.stream([]), /timeout/);
+  await runtime.flush(2000);
+  assert.equal(getTransactions().length, 5);
+  assert.equal(getTransactions()[4].contexts.trace.data.category, "network_timeout");
+  assert.equal(getTransactions()[4].contexts.trace.status, "deadline_exceeded");
 });
 
 test("HTTP health, export, and protected sentry-test endpoints enforce security and never expose DSN", async (t) => {

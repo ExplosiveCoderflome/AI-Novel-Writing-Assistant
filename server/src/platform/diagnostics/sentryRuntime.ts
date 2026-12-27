@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as Sentry from "@sentry/node";
 import {
+  COMMON_EXCLUDED_SENTRY_INTEGRATIONS,
   classifyDiagnosticError,
   classifyDiagnosticOutcome,
   createSanitizedModelFailureError,
@@ -20,26 +21,16 @@ import {
 import { LocalDiagnosticStore, localDiagnosticStore } from "./localDiagnosticStore";
 
 const EXCLUDED_INTEGRATIONS = new Set([
-  "Console",
-  "ContextLines",
-  "LocalVariablesAsync",
-  "LocalVariables",
-  "RequestData",
-  "Http",
-  "NodeFetch",
+  ...COMMON_EXCLUDED_SENTRY_INTEGRATIONS,
   "Express",
   "Fastify",
   "Hapi",
   "Hono",
   "Koa",
   "Nitro",
-  "Modules",
   "McpServer",
   "ORPC",
   "AwsLambdaWeb",
-  "ChildProcess",
-  "WorkerThreads",
-  "ProcessSession",
 ]);
 
 export interface LlmOutcomeInput {
@@ -58,6 +49,18 @@ export interface LlmTraceMeta {
   model?: string | null;
   requestProtocol?: string | null;
   operation?: string | null;
+}
+
+export interface LlmSpanCompletionInput {
+  status: string;
+  durationMs?: number;
+  error?: unknown;
+  cancelled?: boolean;
+}
+
+export interface ManualLlmSpanHandle {
+  finish: (outcome: LlmSpanCompletionInput) => void;
+  isFinished: () => boolean;
 }
 
 export interface ServerExceptionContext {
@@ -373,6 +376,106 @@ export class ServerSentryRuntime {
       },
       fn,
     ));
+  }
+
+  startManualLlmSpan(meta: LlmTraceMeta): ManualLlmSpanHandle {
+    const startedAtMs = Date.now();
+    let finished = false;
+    if (!this.isActive() || !this.activeConfig || !this.client || !this.scope) {
+      return {
+        finish: () => {
+          finished = true;
+        },
+        isFinished: () => finished,
+      };
+    }
+
+    const config = this.activeConfig;
+    const scope = this.scope.clone();
+    const provider = redactSensitiveText(meta.provider ?? "unknown", [], 64) || "unknown";
+    const model = redactSensitiveText(meta.model ?? "unknown", [], 96) || "unknown";
+    const operation = redactSensitiveText(meta.operation ?? "llm.stream", [], 64) || "llm.stream";
+    const protocol = meta.requestProtocol ? redactSensitiveText(meta.requestProtocol, [], 48) : "unknown";
+
+    let capturedSpan: ReturnType<typeof Sentry.getActiveSpan> | undefined;
+    let endSpan: (() => void) | undefined;
+    try {
+      Sentry.withScope(scope, () => {
+        Sentry.startSpanManual(
+          {
+            name: `llm.${operation}`,
+            op: "llm.request",
+            forceTransaction: true,
+            attributes: {
+              provider,
+              model,
+              requestProtocol: protocol,
+              operation,
+              runtime: config.runtime,
+              platform: config.platform,
+            },
+          },
+          (span, end) => {
+            capturedSpan = span;
+            endSpan = end;
+          },
+        );
+      });
+    } catch {
+      return {
+        finish: () => {
+          finished = true;
+        },
+        isFinished: () => finished,
+      };
+    }
+
+    return {
+      finish: (outcome: LlmSpanCompletionInput) => {
+        if (finished) {
+          return;
+        }
+        finished = true;
+        try {
+          if (capturedSpan) {
+            const durationMs = outcome.durationMs !== undefined && Number.isFinite(outcome.durationMs)
+              ? Math.max(0, Math.round(outcome.durationMs))
+              : Math.max(0, Date.now() - startedAtMs);
+            const classification = outcome.cancelled && outcome.error == null && outcome.status !== "partial"
+              ? { category: "local_exception" as const, httpStatus: null, errorCode: "stream_cancelled" }
+              : classifyDiagnosticOutcome(outcome.status, outcome.error);
+            capturedSpan.setAttribute("durationMs", durationMs);
+            capturedSpan.setAttribute("category", classification.category);
+            if (classification.httpStatus !== null) {
+              capturedSpan.setAttribute("httpStatus", classification.httpStatus);
+            }
+            if (classification.errorCode) {
+              capturedSpan.setAttribute("errorCode", classification.errorCode);
+            }
+            if (classification.category === "success") {
+              capturedSpan.setStatus({ code: 1 });
+            } else if (outcome.cancelled && outcome.error == null) {
+              capturedSpan.setStatus({ code: 2, message: "cancelled" });
+            } else if (classification.category === "network_timeout") {
+              capturedSpan.setStatus({ code: 2, message: "deadline_exceeded" });
+            } else if (classification.httpStatus !== null) {
+              Sentry.setHttpStatus(capturedSpan, classification.httpStatus);
+            } else {
+              capturedSpan.setStatus({ code: 2, message: "internal_error" });
+            }
+          }
+        } catch {
+          // Telemetry errors must never interfere with stream finalization.
+        } finally {
+          try {
+            endSpan?.();
+          } catch {
+            // Ignore span end failures.
+          }
+        }
+      },
+      isFinished: () => finished,
+    };
   }
 
   captureServerException(error: unknown, context: ServerExceptionContext = {}): string | null {

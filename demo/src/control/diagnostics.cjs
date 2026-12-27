@@ -3,7 +3,7 @@
 const { createRequire } = require("node:module");
 const path = require("node:path");
 
-const EXCLUDED_INTEGRATIONS = new Set([
+const FALLBACK_COMMON_EXCLUDED_INTEGRATIONS = [
   "Console",
   "ContextLines",
   "LocalVariablesAsync",
@@ -11,20 +11,31 @@ const EXCLUDED_INTEGRATIONS = new Set([
   "RequestData",
   "Http",
   "NodeFetch",
+  "ChildProcess",
+  "WorkerThreads",
+  "Modules",
+  "ProcessSession",
+  "ConversationId",
+];
+
+const FRAMEWORK_EXCLUDED_INTEGRATIONS = [
   "Express",
   "Fastify",
   "Hapi",
   "Hono",
   "Koa",
   "Nitro",
-  "Modules",
   "McpServer",
   "ORPC",
   "AwsLambdaWeb",
-  "ChildProcess",
-  "WorkerThreads",
-  "ProcessSession",
-]);
+];
+
+function buildExcludedIntegrations(diagnostics) {
+  const common = Array.isArray(diagnostics?.COMMON_EXCLUDED_SENTRY_INTEGRATIONS)
+    ? diagnostics.COMMON_EXCLUDED_SENTRY_INTEGRATIONS
+    : FALLBACK_COMMON_EXCLUDED_INTEGRATIONS;
+  return new Set([...common, ...FRAMEWORK_EXCLUDED_INTEGRATIONS]);
+}
 
 let state = null;
 
@@ -66,8 +77,9 @@ function initDemoSentry(config, options = {}) {
     const environment = (env.SENTRY_ENVIRONMENT && env.SENTRY_ENVIRONMENT.trim()) || "demo";
     const tracesSampleRate = parseSampleRate(env.SENTRY_TRACES_SAMPLE_RATE);
 
+    const excludedIntegrations = buildExcludedIntegrations(diagnostics);
     const filteredIntegrations = Sentry.getDefaultIntegrations({})
-      .filter((integration) => !EXCLUDED_INTEGRATIONS.has(integration.name));
+      .filter((integration) => !excludedIntegrations.has(integration.name));
 
     const client = new Sentry.NodeClient({
       dsn,

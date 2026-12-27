@@ -8,6 +8,7 @@ const path = require("node:path");
 const { startGateway } = require("../src/control/index.cjs");
 const { loadConfig } = require("../src/config.cjs");
 const { childEnvironment } = require("../src/sandboxes/runtime.cjs");
+const { initDemoSentry, closeDemoSentry } = require("../src/control/diagnostics.cjs");
 
 test("demo childEnvironment forwards only non-empty SENTRY_* configuration", () => {
   const prev = {
@@ -77,4 +78,52 @@ test("demo gateway health endpoint and admin sentry-test protection", async (t) 
   assert.equal(unconfiguredRes.status, 503);
   const body = await unconfiguredRes.json();
   assert.equal(body.code, "DEMO_SENTRY_NOT_CONFIGURED");
+});
+
+test("demo sentry aligns excluded integrations and strips uncaught prose/prompts", async (t) => {
+  let capturedOptions = null;
+  const fakeSentry = {
+    getDefaultIntegrations: () => [
+      { name: "OnUncaughtException" },
+      { name: "NodeFetch" },
+      { name: "ChildProcess" },
+      { name: "ConversationId" },
+      { name: "Http" },
+      { name: "Modules" },
+    ],
+    NodeClient: class {
+      constructor(options) {
+        capturedOptions = options;
+      }
+      init() {}
+      close() { return Promise.resolve(true); }
+    },
+    Scope: class {
+      setClient() {}
+      setTag() {}
+    },
+    makeNodeTransport: () => ({ send: async () => ({ statusCode: 200 }), flush: async () => true }),
+    defaultStackParser: () => [],
+  };
+
+  t.after(() => closeDemoSentry());
+
+  const initResult = initDemoSentry({}, {
+    env: { SENTRY_DSN: "https://examplePublicKey@o0.ingest.sentry.io/0", SENTRY_ENVIRONMENT: "demo" },
+    sentry: fakeSentry,
+  });
+  assert.equal(initResult.configured, true);
+  assert.deepEqual(capturedOptions.integrations.map((item) => item.name), ["OnUncaughtException"]);
+
+  const sanitized = capturedOptions.beforeSend({
+    message: "林晚推开青铜古门 SYSTEM_PROMPT: DEMO_SECRET",
+    exception: {
+      values: [{ type: "Error", value: "林晚推开青铜古门 SYSTEM_PROMPT: DEMO_SECRET" }],
+    },
+    tags: { app_component: "demo-gateway" },
+  });
+  const serialized = JSON.stringify(sanitized);
+  assert.equal(serialized.includes("林晚推开青铜古门"), false);
+  assert.equal(serialized.includes("DEMO_SECRET"), false);
+  assert.match(serialized, /Demo gateway error/);
 });

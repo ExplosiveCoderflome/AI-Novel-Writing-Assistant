@@ -14,7 +14,13 @@ const LLM_USAGE_PATCHED = Symbol("LLM_USAGE_PATCHED");
 type PatchableChatOpenAI = ChatOpenAI & { [LLM_USAGE_PATCHED]?: boolean };
 // Object identity distinguishes SDK batch children already observed through invoke.
 const batchObservations = new AsyncLocalStorage<readonly WeakSet<object>[]>();
-function beginAttempt(meta: LlmUsageTrackingMeta | undefined, input: unknown, secrets: readonly string[], startedAt = new Date()) {
+function beginAttempt(
+  meta: LlmUsageTrackingMeta | undefined,
+  input: unknown,
+  secrets: readonly string[],
+  startedAt = new Date(),
+  diagnosticsRuntime = serverDiagnosticsRuntime,
+) {
     const context = getLlmUsageTrackingContext();
     const notify = captureInvocationUsageObserver();
     const activeLive = isLlmLiveFactoryObservationEnabled() ? getActiveLlmLiveContext() : undefined;
@@ -59,7 +65,7 @@ function beginAttempt(meta: LlmUsageTrackingMeta | undefined, input: unknown, se
                 chapterId: meta?.promptMeta?.chapterId ?? null, stage: meta?.promptMeta?.stage ?? context?.stage ?? null,
                 promptId: meta?.promptMeta?.promptId ?? null, promptVersion: meta?.promptMeta?.promptVersion ?? null };
             try {
-                serverDiagnosticsRuntime.recordLlmOutcome({
+                diagnosticsRuntime.recordLlmOutcome({
                     provider: record.provider,
                     model: record.model,
                     durationMs: record.durationMs ?? 0,
@@ -103,14 +109,19 @@ function beginAttempt(meta: LlmUsageTrackingMeta | undefined, input: unknown, se
             await runWithLlmUsageTracking(context ?? {}, () => recordTrackedLlmUsage(usage, { ...identity, invocationId, firstTokenMs, structuredMode: meta?.structuredMode, meta, status, durationMs: record.durationMs }));
         } };
 }
-export function attachLLMUsageTracking(llm: ChatOpenAI, meta?: LlmUsageTrackingMeta, secrets: readonly string[] = []): ChatOpenAI {
+export function attachLLMUsageTracking(
+  llm: ChatOpenAI,
+  meta?: LlmUsageTrackingMeta,
+  secrets: readonly string[] = [],
+  diagnosticsRuntime = serverDiagnosticsRuntime,
+): ChatOpenAI {
     const patchable = llm as PatchableChatOpenAI;
     if (patchable[LLM_USAGE_PATCHED])
         return llm;
     const invoke = llm.invoke.bind(llm), stream = llm.stream.bind(llm), batch = llm.batch.bind(llm);
     patchable.invoke = (async (...args: Parameters<ChatOpenAI["invoke"]>) => {
-        const attempt = beginAttempt(meta, args[0], secrets);
-        return serverDiagnosticsRuntime.traceLlmOperation({
+        const attempt = beginAttempt(meta, args[0], secrets, new Date(), diagnosticsRuntime);
+        return diagnosticsRuntime.traceLlmOperation({
             provider: meta?.provider ? String(meta.provider) : null,
             model: meta?.model ?? null,
             requestProtocol: meta?.requestProtocol === "anthropic" ? "anthropic" : "openai-compatible",
@@ -135,39 +146,100 @@ export function attachLLMUsageTracking(llm: ChatOpenAI, meta?: LlmUsageTrackingM
         });
     }) as ChatOpenAI["invoke"];
     patchable.stream = (async (...args: Parameters<ChatOpenAI["stream"]>) => {
-        const attempt = beginAttempt(meta, args[0], secrets);
+        const startedAt = new Date();
+        const attempt = beginAttempt(meta, args[0], secrets, startedAt, diagnosticsRuntime);
+        const streamSpan = diagnosticsRuntime.startManualLlmSpan({
+            provider: meta?.provider ? String(meta.provider) : null,
+            model: meta?.model ?? null,
+            requestProtocol: meta?.requestProtocol === "anthropic" ? "anthropic" : "openai-compatible",
+            operation: meta?.promptMeta?.stage ?? meta?.taskType ?? "stream",
+        });
         let raw: AsyncIterable<unknown>;
         try {
-            raw = await serverDiagnosticsRuntime.traceLlmOperation({
-                provider: meta?.provider ? String(meta.provider) : null,
-                model: meta?.model ?? null,
-                requestProtocol: meta?.requestProtocol === "anthropic" ? "anthropic" : "openai-compatible",
-                operation: meta?.promptMeta?.stage ?? meta?.taskType ?? "stream",
-            }, () => stream(...args));
+            raw = await stream(...args);
         }
         catch (error) {
+            streamSpan.finish({
+                status: "failed",
+                durationMs: Date.now() - startedAt.getTime(),
+                error,
+            });
             await attempt.finish(null, "failed", error);
             throw error;
         }
-        return { async *[Symbol.asyncIterator]() {
+        return {
+            [Symbol.asyncIterator]() {
                 let usage: LlmTokenUsageSnapshot | null = null;
                 let completed = false;
                 let streamError: unknown;
                 let hasOutput = false;
-                try {
-                    for await (const chunk of raw) {
-                        hasOutput ||= hasInvocationToken(chunk);
-                        await attempt.observe(chunk);
-                        usage = mergeStreamTokenUsage(usage, attempt.decode(chunk));
-                        yield chunk;
+                let finalized = false;
+                let rawIterator: AsyncIterator<unknown> | null = null;
+                const finalize = async (cancelled: boolean) => {
+                    if (finalized) {
+                        return;
                     }
-                    completed = true;
-                }
-                catch (error) { streamError = error; throw error; }
-                finally {
-                    await attempt.finish(usage, completed ? "completed" : hasOutput || usage ? "partial" : "failed", streamError);
-                }
-            } } as Awaited<ReturnType<ChatOpenAI["stream"]>>;
+                    finalized = true;
+                    const finalStatus = completed ? "completed" : hasOutput || usage ? "partial" : "failed";
+                    streamSpan.finish({
+                        status: finalStatus,
+                        durationMs: Date.now() - startedAt.getTime(),
+                        error: streamError,
+                        cancelled: cancelled && streamError === undefined,
+                    });
+                    await attempt.finish(usage, finalStatus, streamError);
+                };
+                const ensureIterator = () => {
+                    rawIterator ??= raw[Symbol.asyncIterator]();
+                    return rawIterator;
+                };
+                return {
+                    async next() {
+                        try {
+                            const result = await ensureIterator().next();
+                            if (result.done) {
+                                completed = true;
+                                await finalize(false);
+                                return { value: undefined, done: true as const };
+                            }
+                            const chunk = result.value;
+                            hasOutput ||= hasInvocationToken(chunk);
+                            await attempt.observe(chunk);
+                            usage = mergeStreamTokenUsage(usage, attempt.decode(chunk));
+                            return { value: chunk, done: false as const };
+                        }
+                        catch (error) {
+                            streamError = error;
+                            await finalize(false);
+                            throw error;
+                        }
+                    },
+                    async return(value?: unknown) {
+                        try {
+                            if (rawIterator?.return) {
+                                await rawIterator.return(value);
+                            }
+                        }
+                        finally {
+                            await finalize(!completed);
+                        }
+                        return { value, done: true as const };
+                    },
+                    async throw(error?: unknown) {
+                        streamError = error;
+                        try {
+                            if (rawIterator?.throw) {
+                                return await rawIterator.throw(error);
+                            }
+                            throw error;
+                        }
+                        finally {
+                            await finalize(false);
+                        }
+                    },
+                };
+            },
+        } as Awaited<ReturnType<ChatOpenAI["stream"]>>;
     }) as ChatOpenAI["stream"];
     patchable.batch = (async (...args: Parameters<ChatOpenAI["batch"]>) => {
         const startedAt = new Date();
@@ -177,7 +249,7 @@ export function attachLLMUsageTracking(llm: ChatOpenAI, meta?: LlmUsageTrackingM
         for (const [index, item] of result.entries()) {
             if (item && typeof item === 'object' && observedResults.has(item))
                 continue;
-            const attempt = beginAttempt(meta, args[0][index], secrets, startedAt);
+            const attempt = beginAttempt(meta, args[0][index], secrets, startedAt, diagnosticsRuntime);
             await attempt.observe(item, false);
             await attempt.finish(attempt.decode(item), item instanceof Error ? "failed" : "completed", item instanceof Error ? item : undefined);
             if (item && typeof item === 'object')

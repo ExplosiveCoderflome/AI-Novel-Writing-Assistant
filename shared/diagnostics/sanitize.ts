@@ -1,4 +1,20 @@
-import type { DiagnosticRequestRecord } from "./types.js";
+import { classifyDiagnosticError } from "./classify.js";
+import { DIAGNOSTIC_RESULT_CATEGORIES, type DiagnosticRequestRecord, type DiagnosticResultCategory } from "./types.js";
+
+export const COMMON_EXCLUDED_SENTRY_INTEGRATIONS: readonly string[] = [
+  "Console",
+  "ContextLines",
+  "LocalVariablesAsync",
+  "LocalVariables",
+  "RequestData",
+  "Http",
+  "NodeFetch",
+  "ChildProcess",
+  "WorkerThreads",
+  "Modules",
+  "ProcessSession",
+  "ConversationId",
+];
 
 const REDACTED = "[REDACTED]";
 const REDACTED_PATH = "[REDACTED_PATH]";
@@ -320,6 +336,129 @@ export function sanitizeSentryBreadcrumb<T extends Record<string, unknown>>(
   return sanitized as T;
 }
 
+const DIAGNOSTIC_CATEGORY_SET = new Set<string>(DIAGNOSTIC_RESULT_CATEGORIES);
+const ERROR_TYPE_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+function sanitizeErrorType(rawType: unknown): string {
+  if (typeof rawType !== "string") {
+    return "Error";
+  }
+  const trimmed = rawType.trim();
+  if (!trimmed || !ERROR_TYPE_RE.test(trimmed)) {
+    return "Error";
+  }
+  return trimmed;
+}
+
+function sanitizeMachineToken(rawValue: unknown): string | null {
+  if (typeof rawValue !== "string") {
+    return null;
+  }
+  const cleaned = rawValue.trim().replace(/[^A-Za-z0-9._-]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
+  return cleaned ? cleaned.slice(0, 64) : null;
+}
+
+function resolveValidHttpStatus(value: unknown): number | null {
+  const parsed = typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
+  if (Number.isInteger(parsed) && parsed >= 400 && parsed <= 599) {
+    return parsed;
+  }
+  return null;
+}
+
+function resolveEventClassification(
+  rawType: string,
+  rawMessage: string,
+  cleanTags: Record<string, string>,
+  cleanExtra: Record<string, string | number | boolean | null>,
+): { category: DiagnosticResultCategory; errorCode: string; httpStatus: number | null } {
+  // Use raw error metadata only for deterministic classification; never emit rawMessage itself.
+  const classified = classifyDiagnosticError({ name: rawType, message: rawMessage });
+  const tagCategory = cleanTags.category ?? cleanTags.result_category ?? (typeof cleanExtra.category === "string" ? cleanExtra.category : undefined);
+  const category: DiagnosticResultCategory = tagCategory && DIAGNOSTIC_CATEGORY_SET.has(tagCategory)
+    ? tagCategory as DiagnosticResultCategory
+    : classified.category;
+  const errorCode = sanitizeMachineToken(cleanTags.error_code ?? cleanExtra.errorCode)
+    ?? sanitizeMachineToken(classified.errorCode)
+    ?? "unknown";
+  const httpStatus = resolveValidHttpStatus(cleanExtra.httpStatus ?? cleanExtra.statusCode ?? cleanTags.http_status)
+    ?? classified.httpStatus;
+  return { category, errorCode, httpStatus };
+}
+
+function buildSafeExceptionSummary(
+  safeType: string,
+  rawValue: string,
+  cleanTags: Record<string, string>,
+  cleanExtra: Record<string, string | number | boolean | null>,
+): string {
+  const { category, errorCode, httpStatus } = resolveEventClassification(safeType, rawValue, cleanTags, cleanExtra);
+  if (safeType === "DiagnosticModelFailure") {
+    const provider = sanitizeDiagnosticToken(
+      cleanTags.provider ?? (typeof cleanExtra.provider === "string" ? cleanExtra.provider : undefined),
+      "unknown",
+      64,
+    );
+    const model = sanitizeDiagnosticToken(
+      cleanTags.model ?? (typeof cleanExtra.model === "string" ? cleanExtra.model : undefined),
+      "unknown",
+      96,
+    );
+    const durationMs = typeof cleanExtra.durationMs === "number" && Number.isFinite(cleanExtra.durationMs)
+      ? Math.max(0, Math.round(cleanExtra.durationMs))
+      : 0;
+    const parts = [
+      `category=${category}`,
+      `provider=${provider}`,
+      `model=${model}`,
+      `durationMs=${durationMs}`,
+    ];
+    if (httpStatus !== null) {
+      parts.push(`httpStatus=${httpStatus}`);
+    }
+    if (errorCode && errorCode !== "unknown") {
+      parts.push(`errorCode=${errorCode}`);
+    }
+    const protocol = sanitizeMachineToken(cleanTags.request_protocol ?? cleanExtra.requestProtocol);
+    if (protocol) {
+      parts.push(`protocol=${protocol}`);
+    }
+    const operation = sanitizeMachineToken(cleanTags.operation ?? cleanExtra.operation);
+    if (operation) {
+      parts.push(`operation=${operation}`);
+    }
+    return `LLM request failed (${parts.join(", ")})`;
+  }
+
+  const component = cleanTags.app_component;
+  const statusPart = httpStatus !== null ? `, status=${httpStatus}` : "";
+  if (component === "desktop-main") {
+    const source = sanitizeMachineToken(cleanTags.operation ?? cleanExtra.operation) ?? "desktop-main";
+    return `Desktop main error (${safeType}: source=${source}, category=${category}, code=${errorCode}${statusPart})`;
+  }
+  if (component === "demo-gateway") {
+    return `Demo gateway error (${safeType}: category=${category}, code=${errorCode}${statusPart})`;
+  }
+  if (component === "server" || component === "desktop-server" || component === "demo") {
+    return `Server exception (${safeType}: category=${category}, code=${errorCode}${statusPart})`;
+  }
+  return `Diagnostic exception (${safeType}: category=${category}, code=${errorCode}${statusPart})`;
+}
+
+function buildSafeMessageSummary(
+  rawMessage: string,
+  cleanTags: Record<string, string>,
+  cleanExtra: Record<string, string | number | boolean | null>,
+): string {
+  if (cleanTags.diagnostics_test === "true" || cleanExtra.testEvent === true) {
+    const target = sanitizeDiagnosticToken(cleanTags.app_component ?? cleanTags.runtime, "runtime", 32);
+    return `Sentry diagnostics verification event (${target})`;
+  }
+  const { category, errorCode, httpStatus } = resolveEventClassification("Error", rawMessage, cleanTags, cleanExtra);
+  const statusPart = httpStatus !== null ? `, status=${httpStatus}` : "";
+  return `Diagnostic event (category=${category}, code=${errorCode}${statusPart})`;
+}
+
 export function sanitizeSentryEvent<T extends Record<string, unknown>>(
   event: T,
   extraSecrets: readonly string[] = [],
@@ -347,8 +486,8 @@ export function sanitizeSentryEvent<T extends Record<string, unknown>>(
     }
   }
 
+  let cleanTags: Record<string, string> = {};
   if (isPlainRecord(clone.tags)) {
-    const cleanTags: Record<string, string> = {};
     for (const [key, value] of Object.entries(clone.tags)) {
       if (!ALLOWED_TAG_KEYS.has(key) || value == null) {
         continue;
@@ -358,8 +497,10 @@ export function sanitizeSentryEvent<T extends Record<string, unknown>>(
     clone.tags = cleanTags;
   }
 
+  let cleanExtra: Record<string, string | number | boolean | null> = {};
   if (isPlainRecord(clone.extra)) {
-    clone.extra = sanitizePrimitiveRecord(clone.extra, ALLOWED_EXTRA_KEYS, extraSecrets);
+    cleanExtra = sanitizePrimitiveRecord(clone.extra, ALLOWED_EXTRA_KEYS, extraSecrets);
+    clone.extra = cleanExtra;
   }
 
   if (isPlainRecord(clone.contexts)) {
@@ -400,11 +541,20 @@ export function sanitizeSentryEvent<T extends Record<string, unknown>>(
           return rawItem;
         }
         const item: Record<string, unknown> = { ...rawItem };
-        if (typeof item.type === "string") {
-          item.type = redactSensitiveText(item.type, extraSecrets, 80);
-        }
-        if (typeof item.value === "string") {
-          item.value = redactSensitiveText(item.value, extraSecrets, 240);
+        const safeType = sanitizeErrorType(item.type);
+        const rawValue = typeof item.value === "string" ? item.value : "";
+        item.type = safeType;
+        // Always replace raw exception messages with a fixed classification summary to prevent prompt/prose leakage.
+        item.value = buildSafeExceptionSummary(safeType, rawValue, cleanTags, cleanExtra);
+        if (isPlainRecord(item.mechanism)) {
+          const safeMechanism: Record<string, unknown> = {};
+          if (typeof item.mechanism.type === "string") {
+            safeMechanism.type = sanitizeDiagnosticToken(item.mechanism.type, "generic", 32);
+          }
+          if (typeof item.mechanism.handled === "boolean") {
+            safeMechanism.handled = item.mechanism.handled;
+          }
+          item.mechanism = safeMechanism;
         }
         if (isPlainRecord(item.stacktrace) && Array.isArray(item.stacktrace.frames)) {
           item.stacktrace = {
@@ -418,6 +568,7 @@ export function sanitizeSentryEvent<T extends Record<string, unknown>>(
               delete frame.context_line;
               delete frame.post_context;
               delete frame.vars;
+              delete frame.raw_function;
               if (typeof frame.filename === "string") {
                 frame.filename = sanitizeStackFramePath(frame.filename);
               }
@@ -426,6 +577,10 @@ export function sanitizeSentryEvent<T extends Record<string, unknown>>(
               }
               if (typeof frame.module === "string") {
                 frame.module = redactSensitiveText(frame.module, extraSecrets, 120);
+              }
+              if (typeof frame.function === "string") {
+                const rawFn = frame.function.trim();
+                frame.function = /^[A-Za-z0-9_.$<>[\]]{1,120}$/.test(rawFn) ? rawFn : "<anonymous>";
               }
               return frame;
             }),
@@ -437,17 +592,19 @@ export function sanitizeSentryEvent<T extends Record<string, unknown>>(
   }
 
   if (typeof clone.message === "string") {
-    clone.message = redactSensitiveText(clone.message, extraSecrets, 240);
+    clone.message = buildSafeMessageSummary(clone.message, cleanTags, cleanExtra);
   }
   if (isPlainRecord(clone.logentry)) {
-    const safeLogentry: Record<string, unknown> = {};
-    if (typeof clone.logentry.formatted === "string") {
-      safeLogentry.formatted = redactSensitiveText(clone.logentry.formatted, extraSecrets, 240);
-    }
-    if (typeof clone.logentry.message === "string") {
-      safeLogentry.message = redactSensitiveText(clone.logentry.message, extraSecrets, 240);
-    }
-    clone.logentry = safeLogentry;
+    const rawLogMessage = typeof clone.logentry.formatted === "string"
+      ? clone.logentry.formatted
+      : typeof clone.logentry.message === "string"
+        ? clone.logentry.message
+        : "";
+    const summary = buildSafeMessageSummary(rawLogMessage, cleanTags, cleanExtra);
+    clone.logentry = {
+      formatted: summary,
+      message: summary,
+    };
   }
 
   if (typeof clone.transaction === "string") {

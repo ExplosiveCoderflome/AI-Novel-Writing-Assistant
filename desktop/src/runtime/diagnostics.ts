@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  COMMON_EXCLUDED_SENTRY_INTEGRATIONS,
   classifyDiagnosticError,
   redactSensitiveText,
   sanitizeSentryBreadcrumb,
@@ -10,13 +11,11 @@ import { resolveDesktopAppDataDir, resolveDesktopResourcesDir, resolveDesktopUpd
 import { readDesktopDiagnosticsPreference, writeDesktopDiagnosticsPreference } from "./preferences/diagnostics";
 
 const EXCLUDED_ELECTRON_INTEGRATIONS = new Set([
-  "Console",
-  "ContextLines",
-  "LocalVariablesAsync",
-  "LocalVariables",
+  ...COMMON_EXCLUDED_SENTRY_INTEGRATIONS,
   "PreloadInjection",
   "Screenshots",
   "RendererProfiling",
+  "RendererEventLoopBlock",
   "ElectronBreadcrumbs",
   "ElectronNet",
   "NetBreadcrumbs",
@@ -25,6 +24,15 @@ const EXCLUDED_ELECTRON_INTEGRATIONS = new Set([
   "BrowserWindowSession",
   "SentryMinidump",
 ]);
+
+/**
+ * @sentry/electron@8.6.0 defaults `ipcMode` to `IPCMode.Both` (3), which:
+ * 1) calls `configureProtocol()` and throws when `app.isReady()` is already true (breaking post-ready opt-in), and
+ * 2) calls `configureClassic()` and registers `ipcMain.handle('sentry-ipc.feedback')` (throwing on OFF->ON re-enable).
+ * Because renderer Sentry SDK and `PreloadInjection` are intentionally disabled, disabling both renderer IPC bridges
+ * (`ipcMode: 0`) keeps main-process diagnostics working cleanly before and after `app.whenReady()`.
+ */
+const ELECTRON_IPC_MODE_DISABLED = 0;
 
 export interface DesktopDiagnosticsBuildConfig {
   sentryDsn: string;
@@ -44,6 +52,7 @@ export interface SentryElectronLike {
   init: (options: Record<string, unknown>) => void;
   getDefaultIntegrations: (options: Record<string, unknown>) => Array<{ name: string }>;
   captureException: (error: unknown, hint?: Record<string, unknown>) => string | undefined;
+  getClient?: () => { close?: (timeout?: number) => Promise<boolean> } | undefined;
   flush?: (timeout?: number) => Promise<boolean>;
   close?: (timeout?: number) => Promise<boolean>;
 }
@@ -57,6 +66,7 @@ export interface DesktopDiagnosticsControllerOptions {
   loadPreference?: () => { enabled: boolean };
   savePreference?: (enabled: boolean) => { enabled: boolean };
   loadSentrySdk?: () => SentryElectronLike;
+  transport?: (options: Record<string, unknown>) => unknown;
 }
 
 export function readDesktopDiagnosticsBuildConfig(
@@ -114,7 +124,31 @@ export function createDesktopDiagnosticsController(options: DesktopDiagnosticsCo
   let active = false;
   let sdk: SentryElectronLike | null = null;
   let initializedOnce = false;
+  let pendingCleanup: Promise<void> | null = null;
   let enabled = loadPreference().enabled === true;
+
+  function scheduleClientCleanup(current: SentryElectronLike | null): Promise<void> | null {
+    if (!current) {
+      return null;
+    }
+    const closeFn = typeof current.close === "function"
+      ? () => current.close!(1500)
+      : (() => {
+        const client = current.getClient?.();
+        return typeof client?.close === "function" ? () => client.close!(1500) : null;
+      })();
+    if (!closeFn) {
+      return null;
+    }
+    const promise = Promise.resolve()
+      .then(() => closeFn())
+      .then(
+        () => undefined,
+        () => undefined,
+      );
+    pendingCleanup = promise;
+    return promise;
+  }
 
   function activateIfAllowed(): void {
     const config = loadBuildConfig();
@@ -122,11 +156,12 @@ export function createDesktopDiagnosticsController(options: DesktopDiagnosticsCo
       active = false;
       return;
     }
-    if (active && sdk) {
+    if (active && initializedOnce && sdk) {
       return;
     }
+    let sentry: SentryElectronLike | null = sdk;
     try {
-      const sentry = sdk ?? loadSentrySdk();
+      sentry = sdk ?? loadSentrySdk();
       sdk = sentry;
       const defaultIntegrations = sentry
         .getDefaultIntegrations({ dsn: config.sentryDsn })
@@ -136,6 +171,15 @@ export function createDesktopDiagnosticsController(options: DesktopDiagnosticsCo
         dsn: config.sentryDsn,
         release: config.release,
         environment: config.environment,
+        ipcMode: ELECTRON_IPC_MODE_DISABLED,
+        initialScope: {
+          tags: {
+            app_component: "desktop-main",
+            runtime: "desktop",
+            platform: `${process.platform}-${process.arch}`,
+          },
+        },
+        ...(options.transport ? { transport: options.transport } : {}),
         dataCollection: {
           userInfo: false,
           cookies: false,
@@ -179,18 +223,29 @@ export function createDesktopDiagnosticsController(options: DesktopDiagnosticsCo
       active = true;
     } catch {
       active = false;
+      initializedOnce = false;
+      scheduleClientCleanup(sentry);
+    }
+  }
+
+  async function flushPendingCleanup(): Promise<void> {
+    if (pendingCleanup) {
+      const cleanup = pendingCleanup;
+      pendingCleanup = null;
+      await cleanup;
     }
   }
 
   async function deactivate(): Promise<void> {
+    await flushPendingCleanup();
     active = false;
     const current = sdk;
-    if (current && initializedOnce && typeof current.close === "function") {
-      try {
-        await current.close(1500);
-      } catch {
-        // Ignore teardown failures on opt-out or app quit.
+    if (current && (initializedOnce || Boolean(current.getClient?.()))) {
+      const cleanup = scheduleClientCleanup(current);
+      if (cleanup) {
+        await cleanup;
       }
+      pendingCleanup = null;
     }
     initializedOnce = false;
   }
@@ -216,10 +271,12 @@ export function createDesktopDiagnosticsController(options: DesktopDiagnosticsCo
     },
     getSnapshot,
     async setEnabled(nextEnabled: boolean): Promise<DesktopDiagnosticsSnapshot> {
+      await flushPendingCleanup();
       const persisted = savePreference(Boolean(nextEnabled));
       enabled = persisted.enabled;
       if (enabled) {
         activateIfAllowed();
+        await flushPendingCleanup();
       } else {
         await deactivate();
       }

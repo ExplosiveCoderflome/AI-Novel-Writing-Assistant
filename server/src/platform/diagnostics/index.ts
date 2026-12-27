@@ -6,7 +6,9 @@ export {
 } from "./sentryRuntime";
 export type {
   LlmOutcomeInput,
+  LlmSpanCompletionInput,
   LlmTraceMeta,
+  ManualLlmSpanHandle,
   ServerExceptionContext,
   ServerSentryRuntimeOptions,
 } from "./sentryRuntime";

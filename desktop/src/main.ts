@@ -563,7 +563,6 @@ async function bootstrapDesktopApp(): Promise<void> {
     return;
   }
   appendBootstrapStage("app-ready", "Electron app reported ready.");
-  desktopDiagnostics.initialize();
   cleanupDesktopLogs();
   setBootstrapSnapshot(createBootstrapSnapshot({
     state: "launching",
@@ -973,6 +972,8 @@ registerStoreBroadcasts();
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
+} else {
+  desktopDiagnostics.initialize();
 }
 
 app.on("second-instance", () => {
