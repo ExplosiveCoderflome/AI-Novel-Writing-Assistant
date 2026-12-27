@@ -23,4 +23,6 @@ export {
 export {
   generateAiSafeChapterRewrite,
   previewSafeChapterRewriteWithImpact,
+  trimChapterHeadSnippet,
+  trimChapterTailSnippet,
 } from "./SafeChapterRewriteAiService";

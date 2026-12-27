@@ -7,6 +7,7 @@ import type {
   SecondDraftSessionView,
   SecondDraftUndoEntry,
   SecondDraftUndoReceipt,
+  SecondDraftUndoReceiptSummary,
 } from "@ai-novel/shared/types/novel/secondDraftEdit";
 import { prisma } from "../../../db/prisma";
 import { withSqliteRetry } from "../../../db/sqliteRetry";
@@ -94,6 +95,30 @@ function parseUndoReceiptFromSnapshot(input: {
   } catch {
     return null;
   }
+}
+
+function toUndoReceiptSummary(
+  receipt: SecondDraftUndoReceipt,
+  createdAt: Date,
+): SecondDraftUndoReceiptSummary {
+  const affectedChapterOrders = Array.from(new Set(receipt.entries.map((entry) => entry.chapterOrder)))
+    .sort((left, right) => left - right);
+  return {
+    receiptId: receipt.receiptId,
+    novelId: receipt.novelId,
+    snapshotId: receipt.snapshotId,
+    appliedAt: receipt.appliedAt,
+    createdAt: createdAt.toISOString(),
+    chapterCount: affectedChapterOrders.length,
+    affectedChapterOrders,
+    entries: receipt.entries.map((entry) => ({
+      proposalId: entry.proposalId,
+      chapterId: entry.chapterId,
+      chapterOrder: entry.chapterOrder,
+      beforeContentHash: entry.beforeContentHash,
+      afterContentHash: entry.afterContentHash,
+    })),
+  };
 }
 
 export function deriveNextPassHint(input: {
@@ -274,7 +299,7 @@ export async function readSecondDraftPendingSession(novelId: string): Promise<Se
 export async function listSecondDraftUndoableReceipts(
   novelId: string,
   options?: { limit?: number },
-): Promise<SecondDraftUndoReceipt[]> {
+): Promise<SecondDraftUndoReceiptSummary[]> {
   const limit = Math.max(1, Math.min(options?.limit ?? MAX_UNDOABLE_RECEIPTS, 30));
   const rows = await prisma.novelSnapshot.findMany({
     where: { novelId, triggerType: SECOND_DRAFT_APPLY_TRIGGER },
@@ -282,7 +307,7 @@ export async function listSecondDraftUndoableReceipts(
     take: limit * 2,
     select: { id: true, snapshotData: true, createdAt: true },
   });
-  const receipts: SecondDraftUndoReceipt[] = [];
+  const receipts: SecondDraftUndoReceiptSummary[] = [];
   for (const row of rows) {
     const receipt = parseUndoReceiptFromSnapshot({
       novelId,
@@ -291,7 +316,7 @@ export async function listSecondDraftUndoableReceipts(
       createdAt: row.createdAt,
     });
     if (receipt) {
-      receipts.push(receipt);
+      receipts.push(toUndoReceiptSummary(receipt, row.createdAt));
     }
     if (receipts.length >= limit) {
       break;

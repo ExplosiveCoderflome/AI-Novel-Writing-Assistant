@@ -142,8 +142,8 @@ const secondDraftUndoEntrySchema = z.object({
   proposalId: z.string().trim().min(1),
   chapterId: z.string().trim().min(1),
   chapterOrder: z.number().int().min(1),
-  beforeContent: z.string(),
-  afterContent: z.string(),
+  beforeContent: z.string().optional(),
+  afterContent: z.string().optional(),
   beforeContentHash: z.string().trim().min(1),
   afterContentHash: z.string().trim().min(1),
 });

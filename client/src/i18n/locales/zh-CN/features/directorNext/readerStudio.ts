@@ -84,6 +84,7 @@ export default {
     generating: "正在审读草稿…",
     emptyHint: "选择要检查的章节范围和重点，AI 会逐条列出带原文定位的修改建议，全部由你确认后再应用。刷新或重启后会自动恢复未完成的批次。",
     restoredSessionHint: "已恢复未完成的二稿批次（{{count}} 条建议仍待处理）。",
+    batchCompletedHint: "本轮建议已处理完毕。可撤回刚才的修改，或重新生成建议后再继续。",
     applySelected: "采纳所选修改（{{count}}）",
     applying: "正在备份并应用…",
     selectedCount: "已选 {{selected}} / {{total}} 项",

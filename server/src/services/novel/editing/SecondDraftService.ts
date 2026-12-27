@@ -9,6 +9,7 @@ import type {
   SecondDraftProposalItem,
   SecondDraftUndoEntry,
   SecondDraftUndoReceipt,
+  SecondDraftUndoReceiptSummary,
   SecondDraftUndoResult,
 } from "@ai-novel/shared/types/novel/secondDraftEdit";
 import { prisma } from "../../../db/prisma";
@@ -804,7 +805,7 @@ export async function applySecondDraftProposals(input: {
  */
 export async function undoSecondDraftReceipt(input: {
   novelId?: string;
-  receipt: SecondDraftUndoReceipt;
+  receipt: SecondDraftUndoReceipt | SecondDraftUndoReceiptSummary;
   proposalId?: string;
 }): Promise<SecondDraftUndoResult> {
   const expectedNovelId = input.novelId ?? input.receipt.novelId;

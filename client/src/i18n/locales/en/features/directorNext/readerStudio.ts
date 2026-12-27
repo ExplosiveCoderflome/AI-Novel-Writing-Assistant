@@ -84,6 +84,7 @@ export default {
     generating: "Reviewing manuscript…",
     emptyHint: "Choose a chapter range and focus areas. Every suggestion is anchored to exact prose and requires your confirmation before saving. Unfinished batches restore after refresh or restart.",
     restoredSessionHint: "Restored an unfinished second-draft batch ({{count}} suggestion(s) still pending).",
+    batchCompletedHint: "This batch is finished. You can undo the recent edits, or generate a new plan to continue.",
     applySelected: "Apply Selected ({{count}})",
     applying: "Backing up & applying…",
     selectedCount: "{{selected}} / {{total}} selected",

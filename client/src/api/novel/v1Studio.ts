@@ -19,6 +19,7 @@ import type {
   SecondDraftProposalStatus,
   SecondDraftSessionView,
   SecondDraftUndoReceipt,
+  SecondDraftUndoReceiptSummary,
   SecondDraftUndoResult,
   StoryBranchMergePreview,
   StoryBranchMergeResult,
@@ -192,7 +193,7 @@ export async function applyNovelSecondDraftProposals(
 export async function undoNovelSecondDraftReceipt(
   novelId: string,
   payload: {
-    receipt: SecondDraftUndoReceipt;
+    receipt: SecondDraftUndoReceipt | SecondDraftUndoReceiptSummary;
     proposalId?: string;
   },
 ) {

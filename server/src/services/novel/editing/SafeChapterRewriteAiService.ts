@@ -6,6 +6,7 @@ import { safeChapterRewritePrompt } from "../../../prompting/prompts/novel/editi
 import { prisma } from "../../../db/prisma";
 import {
   collectCreativeIntentForbiddenRules,
+  computeProseHash,
   novelContextReader,
 } from "../context";
 import { resolveEffectiveAuthorPreferences } from "../personalization";
@@ -14,10 +15,16 @@ import {
   resolveSecondDraftImpactAnalyzer,
 } from "./SecondDraftService";
 
-function trimNeighborSnippet(content: string | null | undefined, maxChars = 600): string | null {
+export function trimChapterTailSnippet(content: string | null | undefined, maxChars = 600): string | null {
   const text = content?.trim() ?? "";
   if (!text) return null;
-  return text.length > maxChars ? `${text.slice(-maxChars)}` : text;
+  return text.length > maxChars ? text.slice(-maxChars) : text;
+}
+
+export function trimChapterHeadSnippet(content: string | null | undefined, maxChars = 600): string | null {
+  const text = content?.trim() ?? "";
+  if (!text) return null;
+  return text.length > maxChars ? text.slice(0, maxChars) : text;
 }
 
 /**
@@ -71,6 +78,7 @@ export async function generateAiSafeChapterRewrite(input: {
       uiMessage: { key: "serviceErrors:secondDraftSafeRewriteEmptyProse" },
     };
   }
+  const initialContentHash = computeProseHash(previousContent);
 
   const [novel, neighbors, intentRes, prefsRes] = await Promise.all([
     prisma.novel.findUnique({ where: { id: input.novelId }, select: { title: true } }),
@@ -97,8 +105,8 @@ export async function generateAiSafeChapterRewrite(input: {
       reason: input.reason.trim() || "整理可读性并改善表达",
       hardForbiddenRules: collectCreativeIntentForbiddenRules(intentRes.data),
       authorPreferences: prefsRes.effectiveRules.map((rule) => `${rule.title}：${rule.ruleStatement}`),
-      previousChapterTail: trimNeighborSnippet(prevNeighbor?.content),
-      nextChapterHead: trimNeighborSnippet(nextNeighbor?.content),
+      previousChapterTail: trimChapterTailSnippet(prevNeighbor?.content),
+      nextChapterHead: trimChapterHeadSnippet(nextNeighbor?.content),
       chapterContent: previousContent,
     },
     options: {
@@ -118,6 +126,39 @@ export async function generateAiSafeChapterRewrite(input: {
     };
   }
 
+  const latestChapter = await prisma.chapter.findFirst({
+    where: { id: input.chapterId, novelId: input.novelId },
+    select: { content: true, authorProvenance: true },
+  });
+  if (!latestChapter) {
+    return {
+      ok: false,
+      reason: "章节不存在",
+      uiMessage: { key: "serviceErrors:secondDraftChapterNotFound" },
+    };
+  }
+  if (latestChapter.authorProvenance === "human_locked") {
+    return {
+      ok: false,
+      reason: "该章节已被作者定稿锁定，禁止发起整章重写，请先手动解锁",
+      uiMessage: { key: "serviceErrors:secondDraftSafeRewriteChapterLocked" },
+    };
+  }
+  const currentContentHash = computeProseHash(latestChapter.content ?? "");
+  if (currentContentHash !== initialContentHash) {
+    return {
+      ok: false,
+      reason: `章节基线已过期（提案基于 ${initialContentHash}，当前为 ${currentContentHash}），拒绝强写`,
+      uiMessage: {
+        key: "serviceErrors:secondDraftApplyBaselineStale",
+        params: {
+          expectedHash: initialContentHash,
+          currentHash: currentContentHash,
+        },
+      },
+    };
+  }
+
   const prepared = await prepareSafeChapterRewriteCandidate({
     novelId: input.novelId,
     chapterId: input.chapterId,
@@ -126,6 +167,19 @@ export async function generateAiSafeChapterRewrite(input: {
   });
   if (!prepared.ok) {
     return prepared;
+  }
+  if (prepared.candidate.sourceContentHash !== initialContentHash) {
+    return {
+      ok: false,
+      reason: `章节基线已过期（提案基于 ${initialContentHash}，当前为 ${prepared.candidate.sourceContentHash}），拒绝强写`,
+      uiMessage: {
+        key: "serviceErrors:secondDraftApplyBaselineStale",
+        params: {
+          expectedHash: initialContentHash,
+          currentHash: prepared.candidate.sourceContentHash,
+        },
+      },
+    };
   }
 
   let impactReport: SafeChapterRewritePreviewResult["impactReport"] = null;

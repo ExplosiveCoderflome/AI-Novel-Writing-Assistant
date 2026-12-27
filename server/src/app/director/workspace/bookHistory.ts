@@ -22,6 +22,7 @@ import {
 } from "../../../services/novel/snapshot/novelSnapshotChapterManifest";
 import { readSnapshotMetaIndex } from "../../../services/novel/snapshot/novelSnapshotMetaIndex";
 import { parseSnapshotJsonSafe } from "../../../services/novel/snapshot/novelSnapshotPayload";
+import { authorVisibleNovelSnapshotWhere } from "../../../services/novel/snapshot/internalNovelSnapshots";
 import {
   buildSnapshotRestoreChecklist,
   isLegacyNovelSnapshot,
@@ -458,12 +459,12 @@ export async function readDirectorBookHistory(novelId: string): Promise<Director
       select: { id: true, order: true, title: true, content: true },
     }),
     prisma.novelSnapshot.findMany({
-      where: { novelId },
+      where: authorVisibleNovelSnapshotWhere(novelId),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 30,
       select: { id: true, novelId: true, label: true, triggerType: true, createdAt: true },
     }),
-    prisma.novelSnapshot.count({ where: { novelId } }),
+    prisma.novelSnapshot.count({ where: authorVisibleNovelSnapshotWhere(novelId) }),
     typeof prisma.volumePlanVersion?.findMany === "function"
       ? prisma.volumePlanVersion.findMany({
         where: { novelId },

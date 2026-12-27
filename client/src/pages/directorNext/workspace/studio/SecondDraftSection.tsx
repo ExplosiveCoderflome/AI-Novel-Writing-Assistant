@@ -6,6 +6,7 @@ import type {
   SecondDraftPlan,
   SecondDraftProposalStatus,
   SecondDraftUndoReceipt,
+  SecondDraftUndoReceiptSummary,
 } from "@ai-novel/shared/types/novel";
 import {
   applyNovelSecondDraftProposals,
@@ -38,6 +39,27 @@ function formatAppliedAt(value: string): string {
   return date.toLocaleString();
 }
 
+function toUndoReceiptSummary(receipt: SecondDraftUndoReceipt): SecondDraftUndoReceiptSummary {
+  const affectedChapterOrders = Array.from(new Set(receipt.entries.map((entry) => entry.chapterOrder)))
+    .sort((left, right) => left - right);
+  return {
+    receiptId: receipt.receiptId,
+    novelId: receipt.novelId,
+    snapshotId: receipt.snapshotId,
+    appliedAt: receipt.appliedAt,
+    createdAt: receipt.appliedAt,
+    chapterCount: affectedChapterOrders.length,
+    affectedChapterOrders,
+    entries: receipt.entries.map((entry) => ({
+      proposalId: entry.proposalId,
+      chapterId: entry.chapterId,
+      chapterOrder: entry.chapterOrder,
+      beforeContentHash: entry.beforeContentHash,
+      afterContentHash: entry.afterContentHash,
+    })),
+  };
+}
+
 export function SecondDraftSection({
   novelId,
   chapters,
@@ -56,7 +78,8 @@ export function SecondDraftSection({
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
   const [proposalStatuses, setProposalStatuses] = useState<Record<string, SecondDraftProposalStatus>>({});
   const [nextPassHint, setNextPassHint] = useState<SecondDraftPassType[] | null>(null);
-  const [undoReceipts, setUndoReceipts] = useState<SecondDraftUndoReceipt[]>([]);
+  const [undoReceipts, setUndoReceipts] = useState<SecondDraftUndoReceiptSummary[]>([]);
+  const [batchCompleted, setBatchCompleted] = useState(false);
   const [activeUndoReceiptId, setActiveUndoReceiptId] = useState<string | null>(null);
   const [sessionHydrated, setSessionHydrated] = useState(false);
 
@@ -113,6 +136,7 @@ export function SecondDraftSection({
         setToOrder(pendingSession.toChapterOrder);
       }
       setNextPassHint(pendingSession.nextPassHint);
+      setBatchCompleted(false);
       if (pendingSession.plan.proposals.some((item) => (pendingSession.proposalStatuses[item.proposalId] ?? item.status) === "pending")) {
         toast.info(t("readerStudio.secondDraft.restoredSessionHint", {
           count: pendingSession.plan.proposals.filter((item) => (pendingSession.proposalStatuses[item.proposalId] ?? item.status) === "pending").length,
@@ -124,9 +148,13 @@ export function SecondDraftSection({
 
   const persistExclusions = async (nextExcluded: Set<string>) => {
     if (preview || !plan) return;
-    await updateNovelSecondDraftSession(novelId, {
+    const updated = await updateNovelSecondDraftSession(novelId, {
       excludedProposalIds: Array.from(nextExcluded),
     });
+    if (updated.success && updated.data) {
+      setExcludedIds(new Set(updated.data.excludedProposalIds));
+      setProposalStatuses(updated.data.proposalStatuses);
+    }
     await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
   };
 
@@ -141,8 +169,13 @@ export function SecondDraftSection({
   const toggleProposal = (proposalId: string) => {
     setExcludedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(proposalId)) next.delete(proposalId);
-      else next.add(proposalId);
+      const excluding = !next.has(proposalId);
+      if (excluding) next.add(proposalId);
+      else next.delete(proposalId);
+      setProposalStatuses((statuses) => ({
+        ...statuses,
+        [proposalId]: excluding ? "skipped" : "pending",
+      }));
       void persistExclusions(next).catch((error) => {
         toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
       });
@@ -164,8 +197,13 @@ export function SecondDraftSection({
             ? response.data.pendingSession.selectedPasses
             : CORE_PASSES,
         );
+        setBatchCompleted(false);
       } else {
+        setPlan(null);
+        setExcludedIds(new Set());
+        setProposalStatuses({});
         setNextPassHint(null);
+        setBatchCompleted(true);
       }
       if (response.data.undoableReceipts[0]) {
         setActiveUndoReceiptId(response.data.undoableReceipts[0].receiptId);
@@ -199,6 +237,7 @@ export function SecondDraftSection({
       setProposalStatuses(Object.fromEntries(data.proposals.map((item) => [item.proposalId, "pending" as const])));
       setSelectedPasses(passes);
       setNextPassHint(null);
+      setBatchCompleted(false);
       await refreshSessionState();
     },
     onError: (error) => {
@@ -209,9 +248,15 @@ export function SecondDraftSection({
   const applyMutation = useMutation({
     mutationFn: async () => {
       if (!plan) throw new Error(t("readerStudio.secondDraft.runError"));
+      const selectedProposals = plan.proposals.filter((proposal) => {
+        const status = proposalStatuses[proposal.proposalId] ?? proposal.status;
+        return status === "pending" && !excludedIds.has(proposal.proposalId);
+      });
+      if (selectedProposals.length === 0) {
+        throw new Error(t("readerStudio.secondDraft.runError"));
+      }
       const response = await applyNovelSecondDraftProposals(novelId, {
-        proposals: plan.proposals,
-        excludeProposalIds: Array.from(excludedIds),
+        proposals: selectedProposals,
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || t("readerStudio.secondDraft.runError"));
@@ -220,7 +265,7 @@ export function SecondDraftSection({
     },
     onSuccess: async (data) => {
       if (data.undoReceipt) {
-        setUndoReceipts((prev) => [data.undoReceipt!, ...prev.filter((item) => item.receiptId !== data.undoReceipt!.receiptId)]);
+        setUndoReceipts((prev) => [toUndoReceiptSummary(data.undoReceipt!), ...prev.filter((item) => item.receiptId !== data.undoReceipt!.receiptId)]);
         setActiveUndoReceiptId(data.undoReceipt.receiptId);
       }
       if (data.appliedIds.length > 0) {
@@ -259,7 +304,7 @@ export function SecondDraftSection({
   });
 
   const undoMutation = useMutation({
-    mutationFn: async (input: { receipt: SecondDraftUndoReceipt; proposalId?: string }) => {
+    mutationFn: async (input: { receipt: SecondDraftUndoReceiptSummary; proposalId?: string }) => {
       const response = await undoNovelSecondDraftReceipt(novelId, {
         receipt: input.receipt,
         proposalId: input.proposalId,
@@ -286,7 +331,7 @@ export function SecondDraftSection({
           const remaining = receipt.entries.filter((entry) => !data.restoredProposalIds.includes(entry.proposalId));
           return remaining.length > 0 ? { ...receipt, entries: remaining } : null;
         })
-        .filter((receipt): receipt is SecondDraftUndoReceipt => Boolean(receipt)));
+        .filter((receipt): receipt is SecondDraftUndoReceiptSummary => Boolean(receipt)));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["director-book-history", novelId] }),
@@ -460,7 +505,11 @@ export function SecondDraftSection({
       ) : null}
 
       {!plan ? (
-        <p className="text-xs leading-6 text-muted-foreground">{t("readerStudio.secondDraft.emptyHint")}</p>
+        <p className="text-xs leading-6 text-muted-foreground">
+          {batchCompleted && undoReceipts.length > 0
+            ? t("readerStudio.secondDraft.batchCompletedHint")
+            : t("readerStudio.secondDraft.emptyHint")}
+        </p>
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
@@ -506,6 +555,7 @@ export function SecondDraftSection({
           <div className="divide-y divide-border/60">
             {plan.proposals.map((prop) => {
               const status = proposalStatuses[prop.proposalId] ?? prop.status;
+              const canToggle = status === "pending" || status === "skipped";
               const checked = status === "pending" && !excludedIds.has(prop.proposalId);
               const undoEntry = activeUndoReceipt?.entries.find((e) => e.proposalId === prop.proposalId);
               return (
@@ -515,7 +565,7 @@ export function SecondDraftSection({
                       <input
                         type="checkbox"
                         checked={checked}
-                        disabled={preview || applyMutation.isPending || status !== "pending"}
+                        disabled={preview || applyMutation.isPending || !canToggle}
                         onChange={() => toggleProposal(prop.proposalId)}
                         className="size-4 rounded border-input"
                       />

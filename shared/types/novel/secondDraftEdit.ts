@@ -103,6 +103,30 @@ export interface SecondDraftUndoReceipt {
   entries: SecondDraftUndoEntry[];
 }
 
+/** Lightweight undo-entry metadata for session listing; never includes full prose. */
+export interface SecondDraftUndoReceiptSummaryEntry {
+  proposalId: string;
+  chapterId: string;
+  chapterOrder: number;
+  beforeContentHash: string;
+  afterContentHash: string;
+}
+
+/**
+ * Session-list receipt: enough to display and undo, without shipping
+ * `beforeContent` / `afterContent` for every historical batch.
+ */
+export interface SecondDraftUndoReceiptSummary {
+  receiptId: string;
+  novelId: string;
+  snapshotId: string;
+  appliedAt: string;
+  createdAt: string;
+  chapterCount: number;
+  affectedChapterOrders: number[];
+  entries: SecondDraftUndoReceiptSummaryEntry[];
+}
+
 export interface SecondDraftBatchApplyResult {
   appliedIds: string[];
   skippedIds: string[];
@@ -136,7 +160,7 @@ export interface SecondDraftPendingSession {
 
 export interface SecondDraftSessionView {
   pendingSession: SecondDraftPendingSession | null;
-  undoableReceipts: SecondDraftUndoReceipt[];
+  undoableReceipts: SecondDraftUndoReceiptSummary[];
 }
 
 export interface SafeChapterRewritePreviewResult {
