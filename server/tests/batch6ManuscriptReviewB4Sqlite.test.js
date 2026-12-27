@@ -443,20 +443,22 @@ test("B4 resumable task lifecycle: pause/resume, server restart recovery, single
   assert.equal(afterRetry.coverage.checkedCount, 3);
   assert.equal(afterRetry.coverage.failedCount, 0);
 
-  // 3. Edit chapter 1 -> ch 1 becomes stale, ch 2 & ch 3 stay valid; incremental recheck refreshes ch 1 + linked ch 3, NOT ch 2!
+  // 3. Edit chapter 1 -> in cross-chapter focused review, all peer chapters (1, 2, 3) become stale with localized uiMessage!
   await prisma.chapter.update({
     where: { id: "b4-lifecycle-ch-1" },
     data: { content: "第一章修改后的新正文内容。" },
   });
   const staleView = await projectTaskView("b4-lifecycle", created.id);
-  assert.equal(staleView.coverage.staleCount, 1);
+  assert.equal(staleView.coverage.staleCount, 3, "cross-chapter peer hashes must expire when ch 1 changes");
   assert.equal(staleView.chapters[0].status, "stale");
-  assert.equal(staleView.chapters[1].status, "checked");
+  assert.equal(staleView.chapters[1].status, "stale");
+  assert.equal(staleView.chapters[2].status, "stale");
+  assert.equal(staleView.chapters[1].errorMessageUiMessage?.key, "directorNext:readerStudio.manuscriptReview.chapterStaleNotice");
 
   executedOrders.length = 0;
   await recheckAffectedChapters("b4-lifecycle", created.id);
   await waitForReviewTaskIdleForTest(created.id);
-  assert.deepEqual(executedOrders.sort(), [1, 3], "incremental recheck must only re-run stale ch 1 and linked ch 3");
+  assert.deepEqual(executedOrders.sort(), [1, 2, 3]);
 
   // 4. Server restart recovery: simulate task left running in DB
   await prisma.manuscriptReviewTask.update({
@@ -781,5 +783,444 @@ test("B4 excludes empty planned and out-of-range chapters from uncovered counts,
   const midrunView = await projectTaskView("b4-emptied-midrun", midrunTask.id);
   assert.equal(midrunView.coverage.uncoveredCount, 1);
   assert.equal(midrunView.chapters[0].status, "uncovered");
+  assert.equal(midrunView.status, "insufficient_evidence", "all-uncovered task must not masquerade as completed");
+  assert.equal(midrunView.focusedSummary?.outcome, "insufficient_evidence");
   void runnerOriginal;
+});
+
+test("Batch 2B: 3-chapter cross-chapter context injection, partial insufficient gap propagation, adjacent sourceHash expiration, and ledger isolation", async (t) => {
+  const novelId = "b2b-cross-chapter";
+  await seedNovel(novelId, [
+    { order: 1, title: "第一章 争执", content: "“这事没得商量。”林舟冷声说道。\n\n他转身合上账册。" },
+    { order: 2, title: "第二章 复述", content: "“这事没得商量。”周宁冷声说道。\n\n桌上茶水已凉。" },
+    { order: 3, title: "第三章 结尾", content: "林舟把旧信收入袖中，没有再说话。\n\n窗外天色渐暗。" },
+    { order: 4, title: "第四章 范围外", content: "第四章位于审查范围之外。" },
+  ]);
+
+  const evidenceInputs = [];
+  let synthesisInput = null;
+  const ch3ReturnsInsufficientOnce = { value: true };
+
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    if (asset.id === "novel.review.focused_plan") {
+      return {
+        output: {
+          objective: "对比前三章角色对白声线是否趋同",
+          reviewMode: "cross_chapter",
+          targets: ["林舟", "周宁"],
+          chapterRange: { fromOrder: 1, toOrder: 3, rationale: "锁定前三章" },
+          comparisonMethod: "提取每章对白原句并横向对比语气与句式",
+          requiredEvidence: ["角色对白原句"],
+          uncertainties: [],
+          needsClarification: false,
+          clarificationQuestions: [],
+          focusDimensions: ["dialogue_voice"],
+        },
+      };
+    }
+    if (asset.id === "novel.review.focused_chapter_evidence") {
+      evidenceInputs.push(promptInput);
+      if (promptInput.chapterOrder === 1) {
+        return {
+          output: {
+            evidenceStatus: "matched",
+            summary: "林舟采用冷硬短句。",
+            observations: [{
+              paragraph: 1,
+              quote: "这事没得商量。",
+              observation: "林舟对白强硬",
+              dimension: "dialogue_voice",
+              groupKey: "口吻趋同",
+              severity: "medium",
+              characterNames: ["林舟"],
+              suggestion: "保持主角特征",
+            }],
+          },
+        };
+      }
+      if (promptInput.chapterOrder === 2) {
+        return {
+          output: {
+            evidenceStatus: "matched",
+            summary: "周宁复用了完全相同的句式。",
+            observations: [{
+              paragraph: 1,
+              quote: "这事没得商量。",
+              observation: "周宁与林舟句式完全一致",
+              dimension: "dialogue_voice",
+              groupKey: "口吻趋同",
+              severity: "high",
+              characterNames: ["周宁"],
+              suggestion: "调整周宁语气",
+            }],
+          },
+        };
+      }
+      if (ch3ReturnsInsufficientOnce.value) {
+        ch3ReturnsInsufficientOnce.value = false;
+        return {
+          output: {
+            evidenceStatus: "insufficient_evidence",
+            summary: "第三章无直接引语样本。",
+            insufficientReason: "本章未出现角色对白",
+            observations: [],
+          },
+        };
+      }
+      return {
+        output: {
+          evidenceStatus: "no_relevant_signal",
+          summary: "第三章沉默收尾，无趋同对白。",
+          observations: [],
+        },
+      };
+    }
+    if (asset.id === "novel.review.focused_cross_chapter_synthesis") {
+      synthesisInput = promptInput;
+      return {
+        output: {
+          conclusion: "前两章存在明确的跨章对白趋同问题。",
+          coverageNote: "已按覆盖范围汇总。",
+          groups: [{
+            groupId: "g-voice",
+            title: "对白口吻跨章趋同",
+            summary: "第 1、2 章出现相同台词。",
+            severity: "high",
+            impact: "降低角色辨识度",
+            editScope: "第 1、2 章第 1 段",
+            chapterOrders: [1, 2, 3],
+            evidences: [
+              { chapterOrder: 1, paragraph: 1, quote: "这事没得商量。", note: "第 1 章" },
+              { chapterOrder: 2, paragraph: 1, quote: "这事没得商量。", note: "第 2 章" },
+            ],
+            recommendedAction: "拉开两人语气差异",
+          }],
+        },
+      };
+    }
+    throw new Error(`Unexpected asset: ${asset.id}`);
+  });
+
+  const beforeChSnapshot = await prisma.chapter.findMany({
+    where: { novelId },
+    orderBy: { order: "asc" },
+    select: { id: true, content: true, chapterStatus: true, generationState: true, authorProvenance: true },
+  });
+
+  const plan = await planFocusedReview({ novelId, userRequest: "对比前三章角色说话是否太像？" });
+  assert.equal(plan.reviewMode, "cross_chapter");
+
+  const partialTask = await createAndStartReviewTask({
+    novelId,
+    kind: "focused_review",
+    sourcePage: "studio",
+    userRequest: "对比前三章角色说话是否太像？",
+    plan,
+  });
+  await waitForReviewTaskIdleForTest(partialTask.id);
+  const partialView = await projectTaskView(novelId, partialTask.id);
+
+  // Verify every chapter evidence call got cross-chapter context (peerChapterSummaries)
+  assert.equal(evidenceInputs.length, 3);
+  const ch1Input = evidenceInputs.find((e) => e.chapterOrder === 1);
+  assert.equal(ch1Input.reviewMode, "cross_chapter");
+  assert.deepEqual(ch1Input.targetChapterRange, { fromOrder: 1, toOrder: 3, totalTargetChapters: 3 });
+  assert.deepEqual(ch1Input.peerChapterSummaries.map((p) => p.chapterOrder), [2, 3]);
+  assert.ok(ch1Input.peerChapterSummaries[0].summary.includes("周宁冷声说道"));
+
+  // Verify synthesis received comparisonMethod, targets, and insufficientChapters with summary + reason
+  assert.equal(partialView.status, "completed");
+  assert.equal(partialView.focusedSummary.outcome, "partial_evidence");
+  assert.equal(partialView.focusedSummary.coverageNoteUiMessage?.key, "directorNext:readerStudio.manuscriptReview.coverageNotePartial");
+  assert.deepEqual(partialView.focusedSummary.groups[0].chapterOrders, [1, 2], "insufficient ch 3 must not leak into verified finding orders");
+  assert.equal(synthesisInput.comparisonMethod, plan.comparisonMethod);
+  assert.deepEqual(synthesisInput.targets, plan.targets);
+  assert.equal(synthesisInput.insufficientChapters.length, 1);
+  assert.equal(synthesisInput.insufficientChapters[0].chapterOrder, 3);
+  assert.equal(synthesisInput.insufficientChapters[0].summary, "第三章无直接引语样本。");
+  assert.equal(synthesisInput.insufficientChapters[0].insufficientReason, "本章未出现角色对白");
+
+  // Single-chapter retry on insufficient_evidence ch 3 -> transitions task to conclusive
+  await retryReviewTaskChapter(novelId, partialTask.id, `${novelId}-ch-3`);
+  await waitForReviewTaskIdleForTest(partialTask.id);
+  const conclusiveView = await projectTaskView(novelId, partialTask.id);
+  assert.equal(conclusiveView.status, "completed");
+  assert.equal(conclusiveView.coverage.checkedCount, 3);
+  assert.equal(conclusiveView.coverage.insufficientEvidenceCount, 0);
+  assert.equal(conclusiveView.focusedSummary.outcome, "conclusive");
+
+  // Editing out-of-range ch 4 must NOT expire ch 1-3
+  await prisma.chapter.update({
+    where: { id: `${novelId}-ch-4` },
+    data: { content: "第四章修改了，但不在审查范围内。" },
+  });
+  const afterCh4Edit = await projectTaskView(novelId, partialTask.id);
+  assert.equal(afterCh4Edit.coverage.staleCount, 0);
+
+  // Editing ch 1 MUST expire ch 1, adjacent ch 2, and peer ch 3
+  await prisma.chapter.update({
+    where: { id: `${novelId}-ch-1` },
+    data: { content: "“这事还可以再议。”林舟改口说道。\n\n他转身合上账册。" },
+  });
+  const afterCh1Edit = await projectTaskView(novelId, partialTask.id);
+  assert.equal(afterCh1Edit.coverage.staleCount, 3);
+  assert.ok(afterCh1Edit.chapters.every((ch) => ch.status === "stale"));
+  assert.ok(afterCh1Edit.chapters.every((ch) => ch.errorMessageUiMessage?.key === "directorNext:readerStudio.manuscriptReview.chapterStaleNotice"));
+
+  // Formal ledger isolation (#691 F1.5): zero writes to formal tables or chapter fields
+  assert.equal(await prisma.directorFinalChapterCheck.count({ where: { chapterId: { startsWith: novelId } } }), 0);
+  assert.equal(await prisma.auditReport.count({ where: { novelId } }), 0);
+  assert.equal(await prisma.openConflict.count({ where: { novelId } }), 0);
+  assert.equal(await prisma.payoffLedgerItem.count({ where: { novelId } }), 0);
+  const afterChSnapshot = await prisma.chapter.findMany({
+    where: { novelId },
+    orderBy: { order: "asc" },
+    select: { id: true, content: true, chapterStatus: true, generationState: true, authorProvenance: true },
+  });
+  assert.deepEqual(
+    afterChSnapshot.map(({ id, chapterStatus, generationState, authorProvenance }) => ({
+      id,
+      chapterStatus,
+      generationState,
+      authorProvenance,
+    })),
+    beforeChSnapshot.map(({ id, chapterStatus, generationState, authorProvenance }) => ({
+      id,
+      chapterStatus,
+      generationState,
+      authorProvenance,
+    })),
+  );
+});
+
+test("Batch 2B: all-insufficient focused_review and full_book_checkup never persist as completed, project legacy rows honestly, and support single-chapter retry", async (t) => {
+  const novelId = "b2b-all-insufficient";
+  await seedNovel(novelId, [
+    { order: 1, title: "一", content: "第一章正文。" },
+    { order: 2, title: "二", content: "第二章正文。" },
+    { order: 3, title: "三", content: "第三章正文。" },
+  ]);
+
+  let ch1RetryFixed = false;
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    if (asset.id === "novel.review.focused_chapter_evidence") {
+      if (ch1RetryFixed && promptInput.chapterOrder === 1) {
+        return {
+          output: {
+            evidenceStatus: "matched",
+            summary: "重试后成功提取第一章事实。",
+            observations: [{
+              paragraph: 1,
+              quote: "第一章正文。",
+              observation: "已核验",
+              dimension: "continuity",
+              groupKey: "g1",
+              severity: "low",
+              characterNames: [],
+              suggestion: "继续保持",
+            }],
+          },
+        };
+      }
+      return {
+        output: {
+          evidenceStatus: "insufficient_evidence",
+          summary: "无法提取有效证据。",
+          insufficientReason: "本章缺少可比对片段",
+          observations: [],
+        },
+      };
+    }
+    if (asset.id === "novel.review.focused_cross_chapter_synthesis") {
+      return {
+        output: {
+          conclusion: "重试第 1 章后已形成局部结论。",
+          coverageNote: "仅第 1 章已检查，其余 2 章证据不足。",
+          groups: [],
+        },
+      };
+    }
+    if (asset.id === "novel.review.checkup_chapter_signals") {
+      return {
+        output: {
+          evidenceStatus: "insufficient_evidence",
+          summary: "体检证据不足。",
+          insufficientReason: "缺少可核验信号",
+          signals: [],
+        },
+      };
+    }
+    throw new Error(`Unexpected asset: ${asset.id}`);
+  });
+
+  // 1. All-insufficient focused_review
+  const focused = await createAndStartReviewTask({
+    novelId,
+    kind: "focused_review",
+    userRequest: "检查跨章伏笔",
+  });
+  await waitForReviewTaskIdleForTest(focused.id);
+  const focusedView = await projectTaskView(novelId, focused.id);
+  assert.equal(focusedView.status, "insufficient_evidence");
+  assert.notEqual(focusedView.status, "completed");
+  assert.ok(focusedView.focusedSummary);
+  assert.equal(focusedView.focusedSummary.outcome, "insufficient_evidence");
+  assert.equal(focusedView.focusedSummary.conclusionUiMessage?.key, "directorNext:readerStudio.manuscriptReview.focusedAllInsufficientConclusion");
+  assert.equal(focusedView.focusedSummary.coverageNoteUiMessage?.key, "directorNext:readerStudio.manuscriptReview.coverageNoteZeroChecked");
+  assert.equal(focusedView.lastErrorUiMessage?.key, "directorNext:readerStudio.manuscriptReview.focusedAllInsufficientConclusion");
+  assert.equal(focusedView.coverage.checkedCount, 0);
+  assert.equal(focusedView.coverage.insufficientEvidenceCount, 3);
+
+  // 2. Single-chapter retry on ch 1 upgrades task from insufficient_evidence to completed with partial_evidence
+  ch1RetryFixed = true;
+  await retryReviewTaskChapter(novelId, focused.id, `${novelId}-ch-1`);
+  await waitForReviewTaskIdleForTest(focused.id);
+  const afterRetry = await projectTaskView(novelId, focused.id);
+  assert.equal(afterRetry.status, "completed");
+  assert.equal(afterRetry.coverage.checkedCount, 1);
+  assert.equal(afterRetry.coverage.insufficientEvidenceCount, 2);
+  assert.equal(afterRetry.focusedSummary.outcome, "partial_evidence");
+
+  // 3. All-insufficient full_book_checkup
+  const checkup = await createAndStartReviewTask({
+    novelId,
+    kind: "full_book_checkup",
+    sourcePage: "studio",
+  });
+  await waitForReviewTaskIdleForTest(checkup.id);
+  const checkupView = await projectTaskView(novelId, checkup.id);
+  assert.equal(checkupView.status, "insufficient_evidence");
+  assert.notEqual(checkupView.status, "completed");
+  assert.ok(checkupView.checkupReport);
+  assert.equal(checkupView.checkupReport.outcome, "insufficient_evidence");
+  assert.equal(checkupView.checkupReport.overallHealthSummaryUiMessage?.key, "directorNext:readerStudio.manuscriptReview.checkupAllInsufficientSummary");
+  assert.equal(checkupView.checkupReport.coverageNoteUiMessage?.key, "directorNext:readerStudio.manuscriptReview.coverageNoteZeroChecked");
+  assert.equal(checkupView.lastErrorUiMessage?.key, "directorNext:readerStudio.manuscriptReview.checkupAllInsufficientSummary");
+  assert.equal(checkupView.checkupReport.dimensions.length, 5);
+  assert.ok(checkupView.checkupReport.dimensions.every((d) => (
+    d.status === "insufficient_evidence"
+    && d.summaryUiMessage?.key === "directorNext:readerStudio.manuscriptReview.dimNoCheckedEvidence"
+  )));
+
+  // 4. Legacy DB compatibility: old row stored as status="completed" with 0 checked must project as insufficient_evidence
+  const legacyTask = await prisma.manuscriptReviewTask.create({
+    data: {
+      novelId,
+      kind: "focused_review",
+      status: "completed",
+      sourcePage: "studio",
+      manuscriptVersion: "legacy-v1",
+      planFingerprint: "legacy-fp",
+      modelKey: "default_route::default_model",
+      userRequest: "旧任务",
+      targetChapterIdsJson: JSON.stringify([`${novelId}-ch-1`]),
+      summaryReportJson: null,
+      lastError: null,
+      chapters: {
+        create: [{
+          novelId,
+          chapterId: `${novelId}-ch-1`,
+          chapterOrder: 1,
+          chapterTitle: "一",
+          sourceHash: (await projectTaskView(novelId, checkup.id)).chapters[0].currentSourceHash,
+          cacheKey: "legacy-ck",
+          status: "insufficient_evidence",
+          errorMessage: "证据不足",
+        }],
+      },
+    },
+  });
+  const legacyView = await projectTaskView(novelId, legacyTask.id);
+  // Adjust sourceHash match for focused_review single-chapter mode
+  assert.ok(
+    legacyView.status === "insufficient_evidence",
+    `legacy zero-checked completed row must project as insufficient_evidence, got ${legacyView.status}`,
+  );
+  assert.ok(legacyView.focusedSummary);
+  assert.equal(legacyView.focusedSummary.outcome, "insufficient_evidence");
+  assert.equal(legacyView.lastErrorUiMessage?.key, "directorNext:readerStudio.manuscriptReview.focusedAllInsufficientConclusion");
+
+  // 5. Formal ledger isolation (#691 F1.5) for all-insufficient checkup & focused_review
+  assert.equal(await prisma.directorFinalChapterCheck.count({ where: { chapterId: { startsWith: novelId } } }), 0);
+  assert.equal(await prisma.auditReport.count({ where: { novelId } }), 0);
+  assert.equal(await prisma.openConflict.count({ where: { novelId } }), 0);
+  assert.equal(await prisma.payoffLedgerItem.count({ where: { novelId } }), 0);
+});
+
+test("Batch 2B: 4-chapter full_book_checkup incremental recheck refreshes stale + adjacent + priority-linked chapters while preserving unaffected chapter", async (t) => {
+  const novelId = "b2b-checkup-incremental";
+  await seedNovel(novelId, [
+    { order: 1, title: "第一章", content: "林舟在门口收起铜钥匙。" },
+    { order: 2, title: "第二章", content: "周宁倒了杯热茶。" },
+    { order: 3, title: "第三章", content: "窗外雨势平稳，无人谈及钥匙。" },
+    { order: 4, title: "第四章", content: "林舟在结尾重新提起铜钥匙。" },
+  ]);
+
+  const scannedOrders = [];
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    if (asset.id === "novel.review.checkup_chapter_signals") {
+      scannedOrders.push(promptInput.chapterOrder);
+      return {
+        output: {
+          evidenceStatus: "no_relevant_signal",
+          summary: `第 ${promptInput.chapterOrder} 章体检正常。`,
+          signals: [],
+        },
+      };
+    }
+    if (asset.id === "novel.review.full_book_checkup_summary") {
+      return {
+        output: {
+          overallHealthSummary: "整体稳健，需核对首尾铜钥匙呼应。",
+          coverageNote: "已检查全部 4 章。",
+          dimensions: [
+            { dimension: "setting_and_resources", status: "watch", summary: "首尾道具关联", issueCount: 1, chapterOrders: [1, 4] },
+          ],
+          topPriorities: [{
+            priorityId: "prio-link-1-4",
+            rank: 1,
+            dimension: "setting_and_resources",
+            title: "核对首尾铜钥匙呼应",
+            impact: "影响道具连续性",
+            editScope: "第 1、4 章",
+            chapterOrders: [1, 4],
+            evidences: [],
+            suggestedDirection: "确认钥匙来源一致",
+            handoffPrompt: "核对第 1 章与第 4 章的铜钥匙描述",
+          }],
+        },
+      };
+    }
+    throw new Error(`Unexpected asset: ${asset.id}`);
+  });
+
+  const task = await createAndStartReviewTask({
+    novelId,
+    kind: "full_book_checkup",
+    sourcePage: "studio",
+  });
+  await waitForReviewTaskIdleForTest(task.id);
+  const initialView = await projectTaskView(novelId, task.id);
+  assert.equal(initialView.coverage.checkedCount, 4);
+
+  // Edit chapter 1 -> ch 1 & adjacent ch 2 expire; ch 3 & ch 4 stay checked
+  await prisma.chapter.update({
+    where: { id: `${novelId}-ch-1` },
+    data: { content: "林舟在门口收起黄铜钥匙。" },
+  });
+  const staleView = await projectTaskView(novelId, task.id);
+  assert.equal(staleView.chapters[0].status, "stale");
+  assert.equal(staleView.chapters[1].status, "stale");
+  assert.equal(staleView.chapters[2].status, "checked");
+  assert.equal(staleView.chapters[3].status, "checked");
+
+  // Incremental recheck refreshes stale [1, 2] + priority-linked [4], preserving unaffected [3]
+  scannedOrders.length = 0;
+  await recheckAffectedChapters(novelId, task.id);
+  await waitForReviewTaskIdleForTest(task.id);
+  assert.deepEqual([...scannedOrders].sort((a, b) => a - b), [1, 2, 4]);
+  const refreshedView = await projectTaskView(novelId, task.id);
+  assert.equal(refreshedView.status, "completed");
+  assert.equal(refreshedView.coverage.checkedCount, 4);
+  assert.equal(refreshedView.coverage.staleCount, 0);
 });
