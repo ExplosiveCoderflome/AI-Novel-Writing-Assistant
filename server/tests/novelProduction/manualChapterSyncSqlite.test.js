@@ -383,3 +383,187 @@ async function verifyCharacterSync(t, status) {
   });
   assert.equal(isCurrentV2ChapterProductionCompleted(updatedChapter), true);
 }
+
+test('startup recovery unblocks interrupted running manual sync jobs, leases, markers, and sub-checkpoints (#667)', async t => {
+  const {
+    recoverInterruptedChapterArtifactSyncsOnStartup,
+    MANUAL_SYNC_LEASE_ARTIFACT_TYPE,
+    STALE_RUNNING_STARTUP_REASON,
+  } = require('../../dist/services/novel/chapterEditor/synchronization');
+  const { ChapterExecutionProgressInspector } = require('../../dist/services/novel/director/runtime/ChapterExecutionProgressInspector');
+  const { MANUAL_CHAPTER_SYNC_TYPE, manualSyncJobKey } = require('../../dist/services/novel/chapterEditor/synchronization/contracts');
+  const b = await book({ content: '旧版本正文' });
+  const calls = extraction(t);
+  await save(b, '新修订正文');
+  const p = await payload(b);
+  const past = new Date(Date.now() - 10_000);
+  const futureLease = new Date(Date.now() + 120_000);
+  const contentHash = hash('新修订正文');
+
+  // Simulate process crash while job, lease, marker, and sub-checkpoints are all running.
+  await prisma.novelSideEffectJob.updateMany({
+    where: { idempotencyKey: manualSyncJobKey(b.chapter.id, p.revision) },
+    data: { status: 'running', leaseOwner: 'dead-worker', leaseExpiresAt: futureLease, updatedAt: past },
+  });
+  await prisma.chapterArtifactSyncCheckpoint.create({
+    data: {
+      novelId: b.novelId,
+      chapterId: b.chapter.id,
+      contentHash: 'chapter',
+      artifactType: MANUAL_SYNC_LEASE_ARTIFACT_TYPE,
+      syncMode: 'manual',
+      status: 'running',
+      metadataJson: JSON.stringify({ owner: 'dead-owner' }),
+      updatedAt: past,
+    },
+  });
+  await prisma.chapterArtifactSyncCheckpoint.updateMany({
+    where: {
+      novelId: b.novelId,
+      chapterId: b.chapter.id,
+      contentHash,
+      artifactType: MANUAL_CHAPTER_SYNC_TYPE,
+    },
+    data: { status: 'running', metadataJson: JSON.stringify({ ...p, attemptId: 'dead-attempt' }), updatedAt: past },
+  });
+  for (const artifactType of ['artifact_delta_recoverable:v1', 'artifact_delta_extraction:v1', 'artifact_delta_apply:v1:payoff']) {
+    await prisma.chapterArtifactSyncCheckpoint.create({
+      data: {
+        novelId: b.novelId,
+        chapterId: b.chapter.id,
+        contentHash,
+        artifactType,
+        syncMode: `manual:${p.revision}`,
+        status: 'running',
+        metadataJson: JSON.stringify({ attemptCount: 1 }),
+        updatedAt: past,
+      },
+    });
+  }
+  // Old revision pending marker should be marked superseded.
+  await prisma.chapterArtifactSyncCheckpoint.create({
+    data: {
+      novelId: b.novelId,
+      chapterId: b.chapter.id,
+      contentHash: hash('旧版本正文'),
+      artifactType: MANUAL_CHAPTER_SYNC_TYPE,
+      syncMode: 'manual',
+      status: 'pending',
+      metadataJson: JSON.stringify({ novelId: b.novelId, chapterId: b.chapter.id, contentHash: hash('旧版本正文'), revision: 'old-rev' }),
+      updatedAt: past,
+    },
+  });
+
+  const recovery = await recoverInterruptedChapterArtifactSyncsOnStartup({ startedAt: new Date() });
+  assert.ok(recovery.jobsRecovered >= 1);
+  assert.ok(recovery.leasesReleased >= 1);
+  assert.ok(recovery.markersRequeued >= 1);
+  assert.ok(recovery.markersSuperseded >= 1);
+  assert.ok(recovery.subCheckpointsReset >= 3);
+
+  const subRow = await prisma.chapterArtifactSyncCheckpoint.findFirst({
+    where: { novelId: b.novelId, chapterId: b.chapter.id, artifactType: 'artifact_delta_extraction:v1' },
+  });
+  assert.equal(subRow.status, 'failed');
+  assert.equal(JSON.parse(subRow.metadataJson).attemptCount, 0);
+  assert.equal(JSON.parse(subRow.metadataJson).reason, STALE_RUNNING_STARTUP_REASON);
+
+  const job = await prisma.novelSideEffectJob.findUnique({ where: { idempotencyKey: manualSyncJobKey(b.chapter.id, p.revision) } });
+  assert.equal(job.status, 'failed');
+  const handler = new NovelSideEffectJobHandlers();
+  await handler.execute(job);
+  assert.equal(calls.extract, 1);
+  assert.equal((await marker(b)).status, 'succeeded');
+  assert.equal(hasBoundary('新修订正文', await boundaries(b), { requireAppliedDelta: true }), true);
+
+  const summary = await new ChapterExecutionProgressInspector().inspectNovel(b.novelId);
+  assert.equal(summary.chapters[0].status, 'approved');
+});
+
+test('startup recovery marks orphaned running marker without live job as failed so continuation can finish (#667)', async t => {
+  const { recoverInterruptedChapterArtifactSyncsOnStartup } = require('../../dist/services/novel/chapterEditor/synchronization');
+  const { readManualChapterSyncState } = require('../../dist/services/novel/chapterEditor/synchronization/ManualChapterSyncStore');
+  const { MANUAL_CHAPTER_SYNC_TYPE, manualSyncJobKey } = require('../../dist/services/novel/chapterEditor/synchronization/contracts');
+  const b = await book({ content: '初稿' });
+  extraction(t);
+  await save(b, '孤儿同步正文');
+  const p = await payload(b);
+  const past = new Date(Date.now() - 10_000);
+  await prisma.novelSideEffectJob.updateMany({
+    where: { idempotencyKey: manualSyncJobKey(b.chapter.id, p.revision) },
+    data: { status: 'dead', updatedAt: past },
+  });
+  await prisma.chapterArtifactSyncCheckpoint.updateMany({
+    where: { novelId: b.novelId, chapterId: b.chapter.id, contentHash: hash('孤儿同步正文'), artifactType: MANUAL_CHAPTER_SYNC_TYPE },
+    data: { status: 'running', metadataJson: JSON.stringify({ ...p, attemptId: 'dead-attempt' }), updatedAt: past },
+  });
+
+  const recovery = await recoverInterruptedChapterArtifactSyncsOnStartup({ startedAt: new Date() });
+  assert.ok(recovery.markersFailed >= 1);
+  assert.equal(await readManualChapterSyncState(b.novelId, b.chapter.id, '孤儿同步正文'), 'failed');
+
+  await new ManualChapterSyncService().ensureCurrent(b.novelId, b.chapter.id);
+  assert.equal((await marker(b)).status, 'succeeded');
+  assert.equal(hasBoundary('孤儿同步正文', await boundaries(b), { requireAppliedDelta: true }), true);
+});
+
+test('expired lease and marker beyond 2 minutes (under 15 minutes) are reclaimed and reset running sub-checkpoints (#667)', async t => {
+  const { MANUAL_SYNC_LEASE_ARTIFACT_TYPE } = require('../../dist/services/novel/chapterEditor/synchronization');
+  const { claimManualChapterSyncLease, MANUAL_SYNC_LEASE_STALE_MS } = require('../../dist/services/novel/chapterEditor/synchronization/ManualChapterSyncLease');
+  const { readManualChapterSyncState } = require('../../dist/services/novel/chapterEditor/synchronization/ManualChapterSyncStore');
+  const { MANUAL_CHAPTER_SYNC_TYPE, manualSyncJobKey } = require('../../dist/services/novel/chapterEditor/synchronization/contracts');
+  const b = await book({ content: '旧正文' });
+  const calls = extraction(t);
+  await save(b, '待接管正文');
+  const p = await payload(b);
+  const contentHash = hash('待接管正文');
+  const staleAt = new Date(Date.now() - (MANUAL_SYNC_LEASE_STALE_MS + 30_000));
+
+  await prisma.novelSideEffectJob.updateMany({
+    where: { idempotencyKey: manualSyncJobKey(b.chapter.id, p.revision) },
+    data: { status: 'running', leaseOwner: 'dead-worker', leaseExpiresAt: new Date(Date.now() - 5_000), updatedAt: staleAt },
+  });
+  assert.equal(await readManualChapterSyncState(b.novelId, b.chapter.id, '待接管正文'), 'failed');
+
+  await prisma.chapterArtifactSyncCheckpoint.create({
+    data: {
+      novelId: b.novelId,
+      chapterId: b.chapter.id,
+      contentHash: 'chapter',
+      artifactType: MANUAL_SYNC_LEASE_ARTIFACT_TYPE,
+      syncMode: 'manual',
+      status: 'running',
+      metadataJson: JSON.stringify({ owner: 'stale-owner' }),
+      updatedAt: staleAt,
+    },
+  });
+  await prisma.chapterArtifactSyncCheckpoint.updateMany({
+    where: { novelId: b.novelId, chapterId: b.chapter.id, contentHash, artifactType: MANUAL_CHAPTER_SYNC_TYPE },
+    data: { status: 'running', metadataJson: JSON.stringify({ ...p, attemptId: 'stale-attempt' }), updatedAt: staleAt },
+  });
+  await prisma.chapterArtifactSyncCheckpoint.create({
+    data: {
+      novelId: b.novelId,
+      chapterId: b.chapter.id,
+      contentHash,
+      artifactType: 'artifact_delta_extraction:v1',
+      syncMode: `manual:${p.revision}`,
+      status: 'running',
+      metadataJson: JSON.stringify({ attemptCount: 0 }),
+      updatedAt: staleAt,
+    },
+  });
+
+  const result = await new ManualChapterSyncService().run(p);
+  assert.equal(result.status, 'completed');
+  assert.equal(calls.extract, 1);
+  assert.equal(hasBoundary('待接管正文', await boundaries(b), { requireAppliedDelta: true }), true);
+
+  // Repeated lease acquire/release succeeds cleanly without colliding via create().
+  const release1 = await claimManualChapterSyncLease(b.novelId, b.chapter.id);
+  assert.ok(release1);
+  await release1();
+  const release2 = await claimManualChapterSyncLease(b.novelId, b.chapter.id);
+  assert.ok(release2);
+  await release2();
+});

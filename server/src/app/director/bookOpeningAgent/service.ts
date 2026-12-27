@@ -80,11 +80,19 @@ export class BookOpeningAgentService {
   }
 
   async listSessions(): Promise<BookOpeningSessionSummary[]> {
-    const rows = await this.db.agentConversationTurn.findMany({
+    const recentScopes = await this.db.agentConversationTurn.groupBy({
+      by: ["scopeKey"],
       where: { scopeKey: { startsWith: SCOPE_PREFIX } },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 120,
+      _max: { createdAt: true },
+      orderBy: [{ _max: { createdAt: "desc" } }, { scopeKey: "desc" }],
+      take: 15,
     });
+    const rows = recentScopes.length === 0
+      ? []
+      : await this.db.agentConversationTurn.findMany({
+        where: { scopeKey: { in: recentScopes.map(scope => scope.scopeKey) } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      });
 
     const grouped = new Map<string, {
       sessionId: string;
@@ -117,7 +125,6 @@ export class BookOpeningAgentService {
     }
 
     return Array.from(grouped.values())
-      .slice(0, 15)
       .map(item => {
         const title = item.latestPayload?.launchedTitle
           || item.latestPayload?.brief.workingTitle

@@ -1,0 +1,16 @@
+{
+  "zh": [
+    "修复了手动保存正文后关闭或重启应用时，章节资料同步可能一直停留在“同步中”的问题；重启后会自动恢复未完成的同步，同步异常或中断后会明确提示失败并支持手动重试重新同步。",
+    "修复了手动执行章节修复后，质量提示与待修状态未重新评估的问题；无论是生成修复稿还是 AI 复核确认保留原稿，都会重新审校当前正文并刷新章节质量状态，避免已解决的质量提醒一直残留，复审未通过或审校暂不可用时也不会误标通过。",
+    "修复了 AI 实况在收到客户端尚未识别的实况事件时误将正常会话标记为失败的问题；现在客户端会安全忽略未知事件类型，仅在收到真正的失败事件时才判定会话失败。",
+    "修复了 AI 对话开书会话列表因先截断对话记录再分组，导致多轮长会话挤掉其他近期会话或轮次计数偏小的问题；现在会先按最近活跃时间选出最近 15 个开书会话，再完整统计各会话轮次。",
+    "感谢 @ducnt3 提交 PR #669（#630）与 PR #621（#593）及对应回归测试，分别修复了 AI 实况忽略未知事件以保持前向兼容、以及开书会话列表先选最近会话再统计轮次的问题。"
+  ],
+  "en": [
+    "Fixed an issue where chapter material sync could stay stuck in a syncing state if the app was closed or restarted after a manual chapter save; incomplete sync jobs now recover automatically on restart, and interrupted or failed syncs report clear failure states that can be manually retried.",
+    "Fixed an issue where quality alerts and needs-repair states were not re-evaluated after manual chapter repair; whether saving a repaired draft or keeping the original text after AI review, the current manuscript is now re-checked to refresh chapter quality status without leaving resolved alerts behind or falsely marking unverified or failed reviews as passed.",
+    "Fixed an issue where AI Live falsely marked healthy sessions as failed upon receiving unrecognized server event types; unknown live events are now safely ignored so only explicit session failures mark a session as failed.",
+    "Fixed an issue where the AI dialogue book-opening session list truncated recent turn rows before grouping, causing long multi-turn sessions to crowd out other recent sessions or show truncated turn counts; the list now selects the 15 most recently active sessions first and counts all turns accurately.",
+    "Thanks to @ducnt3 for submitting PR #669 (#630) and PR #621 (#593) along with regression tests, making AI Live forward-compatible with unknown events and ensuring the book-opening session list selects the most recently active sessions before counting turns."
+  ]
+}
