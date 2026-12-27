@@ -20,6 +20,10 @@ import {
   previewRestoreFromSnapshot as previewNovelSnapshotRestore,
 } from "./snapshot/novelSnapshotRestoreService";
 import { deriveNovelSnapshotCoverage } from "./snapshot/snapshotCoverage";
+import {
+  authorVisibleNovelSnapshotWhere,
+  isInternalNovelSnapshotTrigger,
+} from "./snapshot/internalNovelSnapshots";
 import type {
   NovelChapterSnapshot,
   NovelChapterSnapshotListItem,
@@ -223,7 +227,7 @@ export class NovelCoreSnapshotService {
     // Select metadata columns only; never load or JSON.parse full-book snapshotData
     // (which can be tens of MB per snapshot on 2000-chapter novels) when listing version history.
     const rows = await prisma.novelSnapshot.findMany({
-      where: { novelId },
+      where: authorVisibleNovelSnapshotWhere(novelId),
       select: {
         id: true,
         novelId: true,
@@ -262,7 +266,7 @@ export class NovelCoreSnapshotService {
     // (lazily backfilled for legacy snapshots) so listing chapter versions never parses
     // up to 50 full-book snapshotData blobs on long novels.
     const snapshots = await prisma.novelSnapshot.findMany({
-      where: { novelId },
+      where: authorVisibleNovelSnapshotWhere(novelId),
       select: { id: true, novelId: true, label: true, triggerType: true, createdAt: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 50,
@@ -304,7 +308,9 @@ export class NovelCoreSnapshotService {
       }),
     ]);
     if (!novel) throw new AppError("小说不存在", 404, { uiMessage: { key: "serviceErrors:theBookCouldntBeFound" } });
-    if (!snapshot) throw new AppError("版本不存在", 404, { uiMessage: { key: "serviceErrors:versionNotFound" } });
+    if (!snapshot || isInternalNovelSnapshotTrigger(snapshot.triggerType)) {
+      throw new AppError("版本不存在", 404, { uiMessage: { key: "serviceErrors:versionNotFound" } });
+    }
     const entry = readChapterSnapshotEntry(snapshot.snapshotData, chapterId);
     if (!entry) throw new AppError("这个版本没有当前章节正文", 404, { uiMessage: { key: "serviceErrors:thisVersionHasNoTextForTheCurrentChapter" } });
     return {

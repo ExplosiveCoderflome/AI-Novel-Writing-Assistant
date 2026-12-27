@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AlertCircle, BookOpenCheck, Loader2, Sparkles } from "lucide-react";
@@ -27,6 +27,11 @@ interface ReaderCurveSectionProps {
   maxReadableChapterOrder: number;
   preview?: boolean;
   onHandoffToBookEdit?: (prompt: string) => void;
+  rangePrefill?: {
+    fromChapterOrder: number;
+    toChapterOrder: number;
+    nonce: number;
+  } | null;
   /** Only called from an explicit click; the parent decides whether moving focus is appropriate. */
   onLocateQuote?: (request: ReaderQuoteLocateRequest) => void;
 }
@@ -53,6 +58,7 @@ export function ReaderCurveSection({
   maxReadableChapterOrder,
   preview = false,
   onHandoffToBookEdit,
+  rangePrefill = null,
   onLocateQuote,
 }: ReaderCurveSectionProps) {
   const { t } = useTranslation("directorNext");
@@ -69,6 +75,14 @@ export function ReaderCurveSection({
   const [quoteCursors, setQuoteCursors] = useState<Record<string, number>>({});
   const result = run?.result ?? null;
   const baselineMemories = new Map(run?.baseline?.chapterMemories.map((mem) => [mem.chapterId, mem]));
+
+  useEffect(() => {
+    if (!rangePrefill) return;
+    const safeFrom = Math.max(1, Math.min(rangePrefill.fromChapterOrder, maxReadableChapterOrder || 1));
+    const safeTo = Math.max(safeFrom, Math.min(rangePrefill.toChapterOrder, maxReadableChapterOrder || safeFrom));
+    setFromOrder(safeFrom);
+    setToOrder(safeTo);
+  }, [rangePrefill?.nonce, maxReadableChapterOrder]);
 
   const runMutation = useMutation({
     mutationFn: async (request: ReaderRunRequest) => {

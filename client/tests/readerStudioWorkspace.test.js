@@ -52,10 +52,14 @@ test("NovelWorkspace mounts reader_studio lazily with zero nested card bloat and
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/understanding\/goal-change-preview/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/reader\/cold-read/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/preferences/);
+  assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/second-draft\/session/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/second-draft\/plan/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/second-draft\/apply/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/second-draft\/undo/);
   assert.match(apiSrc, /\/safe-rewrite-preview/);
+  assert.match(apiSrc, /\/safe-rewrite-generate/);
+  assert.match(secondDraftSrc, /getNovelSecondDraftSession/);
+  assert.match(secondDraftSrc, /nextPassAction|jumpToReaderAction/);
 
   assert.match(viewSrc, /getNovelConfirmedUnderstanding/);
   assert.match(viewSrc, /asOfChapter/);
@@ -65,6 +69,10 @@ test("NovelWorkspace mounts reader_studio lazily with zero nested card bloat and
   assert.match(readerSrc, /result\.disclaimer/);
   assert.match(readerSrc, /onHandoffToBookEdit/);
   assert.match(secondDraftSrc, /applyNovelSecondDraftProposals/);
+  assert.match(secondDraftSrc, /status === "pending" && !excludedIds.has/);
+  assert.match(secondDraftSrc, /excludeProposalIds: Array.from\(currentExcluded\)/);
+  assert.doesNotMatch(secondDraftSrc, /setExcludedIds\(\(prev\) => \{/);
+  assert.match(secondDraftSrc, /setPlan\(null\)/);
   assert.match(secondDraftSrc, /undoNovelSecondDraftReceipt/);
   assert.match(secondDraftSrc, /SafeChapterRewriteBox/);
   assert.match(prefsSrc, /confirmNovelAuthorPreference/);
@@ -79,6 +87,7 @@ test("NovelWorkspace mounts reader_studio lazily with zero nested card bloat and
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/branching\/preview-merge/);
   assert.match(apiSrc, /\/novels\/\$\{novelId\}\/v1\/branching\/merge/);
   assert.match(safeRewriteSrc, /previewSafeWholeChapterRewrite/);
+  assert.match(safeRewriteSrc, /generateSafeWholeChapterRewrite/);
   assert.match(safeRewriteSrc, /undoNovelSecondDraftReceipt/);
   assert.match(branchingSrc, /exploreNovelStoryBranches/);
   assert.doesNotMatch(branchingSrc, /previewNovelStoryBranchMerge/);
@@ -155,6 +164,27 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
   const origToastSuccess = components.toast.success;
 
   let undoResponseFactory = () => ({ restoredProposalIds: [], blockedItems: [] });
+  let sessionUndoableReceipts = [];
+  let sessionPending = null;
+  const toReceiptSummary = (receipt) => {
+    const affectedChapterOrders = [...new Set((receipt.entries ?? []).map((entry) => entry.chapterOrder))].sort((a, b) => a - b);
+    return {
+      receiptId: receipt.receiptId,
+      novelId: receipt.novelId,
+      snapshotId: receipt.snapshotId,
+      appliedAt: receipt.appliedAt,
+      createdAt: receipt.appliedAt,
+      chapterCount: affectedChapterOrders.length,
+      affectedChapterOrders,
+      entries: (receipt.entries ?? []).map((entry) => ({
+        proposalId: entry.proposalId,
+        chapterId: entry.chapterId,
+        chapterOrder: entry.chapterOrder,
+        beforeContentHash: entry.beforeContentHash,
+        afterContentHash: entry.afterContentHash,
+      })),
+    };
+  };
 
   components.toast.error = (msg) => {
     toastErrors.push(String(msg));
@@ -206,12 +236,44 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
         suppressedByHardConstraintNote: "",
       });
     }
-    if (url.endsWith("/v1/second-draft/plan")) {
+    if (url.endsWith("/v1/second-draft/session") && method === "GET") {
       return ok({
+        pendingSession: sessionPending,
+        undoableReceipts: sessionUndoableReceipts.map(toReceiptSummary),
+      });
+    }
+    if (url.endsWith("/v1/second-draft/session") && method === "PUT") {
+      if (!sessionPending) return ok(null);
+      const excludedProposalIds = Array.isArray(body?.excludedProposalIds) ? body.excludedProposalIds : sessionPending.excludedProposalIds;
+      const proposalStatuses = { ...sessionPending.proposalStatuses };
+      for (const proposal of sessionPending.plan.proposals) {
+        if (excludedProposalIds.includes(proposal.proposalId) && proposalStatuses[proposal.proposalId] === "pending") {
+          proposalStatuses[proposal.proposalId] = "skipped";
+        }
+        if (!excludedProposalIds.includes(proposal.proposalId) && proposalStatuses[proposal.proposalId] === "skipped") {
+          proposalStatuses[proposal.proposalId] = "pending";
+        }
+      }
+      sessionPending = {
+        ...sessionPending,
+        excludedProposalIds,
+        proposalStatuses,
+        plan: {
+          ...sessionPending.plan,
+          proposals: sessionPending.plan.proposals.map((proposal) => ({
+            ...proposal,
+            status: proposalStatuses[proposal.proposalId] ?? proposal.status,
+          })),
+        },
+      };
+      return ok(sessionPending);
+    }
+    if (url.endsWith("/v1/second-draft/plan")) {
+      const plan = {
         planId: "plan-1",
         novelId: "novel-studio-1",
         summary: "发现 2 条可精修建议",
-        passesExecuted: ["continuity", "structure", "language"],
+        passesExecuted: Array.isArray(body?.passes) && body.passes.length ? body.passes : ["continuity", "structure", "language"],
         skippedPasses: [],
         rejectedUnverifiedCount: 0,
         createdAt: "2026-12-25T00:00:00Z",
@@ -251,38 +313,91 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
             status: "pending",
           },
         ],
-      });
+      };
+      sessionPending = {
+        sessionId: "sd-session-1",
+        novelId: "novel-studio-1",
+        plan,
+        excludedProposalIds: [],
+        proposalStatuses: Object.fromEntries(plan.proposals.map((item) => [item.proposalId, "pending"])),
+        fromChapterOrder: 1,
+        toChapterOrder: 2,
+        selectedPasses: plan.passesExecuted,
+        completedPasses: [],
+        nextPassHint: null,
+        updatedAt: "2026-12-25T00:00:00Z",
+      };
+      return ok(plan);
     }
     if (url.endsWith("/v1/second-draft/apply")) {
       const proposals = body.proposals ?? [];
+      const undoReceipt = {
+        receiptId: `rcpt-${sessionUndoableReceipts.length + 1}`,
+        novelId: "novel-studio-1",
+        snapshotId: `snap-${sessionUndoableReceipts.length + 1}`,
+        appliedAt: "2026-12-25T00:00:00Z",
+        entries: proposals.map((p) => ({
+          proposalId: p.proposalId,
+          chapterId: p.chapterId,
+          chapterOrder: p.chapterOrder,
+          beforeContent: p.targetQuote,
+          afterContent: p.replacementText,
+          beforeContentHash: `before-${p.proposalId}`,
+          afterContentHash: `after-${p.proposalId}`,
+        })),
+      };
+      sessionUndoableReceipts = [undoReceipt, ...sessionUndoableReceipts.filter((item) => item.receiptId !== undoReceipt.receiptId)];
+      if (sessionPending) {
+        const proposalStatuses = { ...sessionPending.proposalStatuses };
+        for (const proposal of proposals) proposalStatuses[proposal.proposalId] = "accepted";
+        const completedPasses = Array.from(new Set([...(sessionPending.completedPasses ?? []), ...sessionPending.plan.passesExecuted]));
+        const remainingPasses = ["continuity", "structure", "language"].filter((pass) => !completedPasses.includes(pass));
+        const allSettled = sessionPending.plan.proposals.every((proposal) => {
+          const status = proposalStatuses[proposal.proposalId] ?? proposal.status;
+          return status === "accepted" || status === "skipped";
+        });
+        if (allSettled && remainingPasses.length === 0) {
+          sessionPending = null;
+        } else {
+          sessionPending = {
+            ...sessionPending,
+            proposalStatuses,
+            completedPasses,
+            nextPassHint: remainingPasses.length ? remainingPasses : null,
+            plan: {
+              ...sessionPending.plan,
+              proposals: sessionPending.plan.proposals.map((proposal) => ({
+                ...proposal,
+                status: proposalStatuses[proposal.proposalId] ?? proposal.status,
+              })),
+            },
+          };
+        }
+      }
       return ok({
         appliedIds: proposals.map((p) => p.proposalId),
         skippedIds: [],
         failedItems: [],
         impactedDownstreamChapterCounts: {},
-        undoReceipt: {
-          receiptId: "rcpt-1",
-          novelId: "novel-studio-1",
-          snapshotId: "snap-1",
-          appliedAt: "2026-12-25T00:00:00Z",
-          entries: proposals.map((p) => ({
-            proposalId: p.proposalId,
-            chapterId: p.chapterId,
-            chapterOrder: p.chapterOrder,
-            beforeContent: p.targetQuote,
-            afterContent: p.replacementText,
-            beforeContentHash: `before-${p.proposalId}`,
-            afterContentHash: `after-${p.proposalId}`,
-          })),
-        },
+        undoReceipt,
       });
     }
     if (url.endsWith("/v1/second-draft/undo")) {
-      return ok(undoResponseFactory(body));
+      const result = undoResponseFactory(body);
+      const receiptId = body?.receipt?.receiptId;
+      if (receiptId && Array.isArray(result.restoredProposalIds)) {
+        sessionUndoableReceipts = sessionUndoableReceipts
+          .map((receipt) => {
+            if (receipt.receiptId !== receiptId) return receipt;
+            const remaining = receipt.entries.filter((entry) => !result.restoredProposalIds.includes(entry.proposalId));
+            return remaining.length > 0 ? { ...receipt, entries: remaining } : null;
+          })
+          .filter(Boolean);
+      }
+      return ok(result);
     }
-    if (url.includes("/safe-rewrite-preview")) {
+    if (url.includes("/safe-rewrite-preview") || url.includes("/safe-rewrite-generate")) {
       return ok({
-        ok: true,
         candidate: {
           candidateId: "rw-1",
           novelId: "novel-studio-1",
@@ -311,6 +426,20 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
           reason: "强化主角动作",
           dependsOnChapterOrders: [],
           status: "pending",
+        },
+        impactReport: {
+          novelId: "novel-studio-1",
+          sourceChapterId: "ch-1",
+          sourceChapterOrder: 1,
+          previousContentHash: "h1",
+          nextContentHash: "h2",
+          changeKind: "edit",
+          scannedDownstreamChapterCount: 0,
+          unchangedDownstreamChapterCount: 0,
+          layer1Invalidation: [],
+          layer2FactualConflicts: [],
+          layer3MotivationReview: [],
+          notes: [],
         },
       });
     }
@@ -436,6 +565,10 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
 
     assert.ok(invalidatedKeys.includes(JSON.stringify(["director-book-history", "novel-studio-1"])), "second-draft apply must invalidate history cache");
     assert.ok(invalidatedKeys.includes(JSON.stringify(["director-workspace-chapter-prose", "novel-studio-1"])), "second-draft apply must invalidate chapter prose cache");
+    assert.equal(document.body.textContent?.includes("发现 2 条可精修建议"), false, "cleared session must drop the stale plan from the UI");
+    assert.ok(document.body.textContent?.includes(zhReaderStudio.secondDraft.batchCompletedHint), "cleared session must show the completed-batch hint");
+    const applyReq = requests.filter((r) => r.url.endsWith("/v1/second-draft/apply")).at(-1);
+    assert.deepEqual((applyReq?.body?.proposals ?? []).map((item) => item.proposalId).sort(), ["p-1", "p-2"]);
 
     // Trigger batch undo where p-1 restores cleanly and p-2 is blocked due to subsequent manual edit
     undoResponseFactory = () => ({
@@ -601,6 +734,478 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
   }
 });
 
+test("Batch 4 second-draft UI: exclusion badge, pending-only apply, and remaining-item apply", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { SecondDraftSection } from './pages/directorNext/workspace/studio/SecondDraftSection';",
+    "export { apiClient } from './api/client';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("zh-CN");
+
+  const requests = [];
+  const origAdapter = components.apiClient.defaults.adapter;
+  let sessionPending = null;
+  let sessionUndoableReceipts = [];
+  let applyCalls = 0;
+  const plan = {
+    planId: "plan-partial",
+    novelId: "novel-studio-1",
+    summary: "发现 2 条可精修建议",
+    passesExecuted: ["continuity"],
+    skippedPasses: [],
+    rejectedUnverifiedCount: 0,
+    createdAt: "2026-12-25T00:00:00Z",
+    proposals: [
+      {
+        proposalId: "p-1",
+        pass: "continuity",
+        priority: "p0",
+        chapterId: "ch-1",
+        chapterOrder: 1,
+        chapterTitle: "雨夜旧信",
+        sourceContentHash: "h1",
+        isWholeChapterRewrite: false,
+        targetQuote: "原句一",
+        replacementText: "新句一",
+        quoteVerified: true,
+        quoteOccurrencesCount: 1,
+        reason: "更克制",
+        dependsOnChapterOrders: [],
+        status: "pending",
+      },
+      {
+        proposalId: "p-2",
+        pass: "continuity",
+        priority: "p1",
+        chapterId: "ch-2",
+        chapterOrder: 2,
+        chapterTitle: "柜台对质",
+        sourceContentHash: "h2",
+        isWholeChapterRewrite: false,
+        targetQuote: "原句二",
+        replacementText: "新句二",
+        quoteVerified: true,
+        quoteOccurrencesCount: 1,
+        reason: "衔接前章",
+        dependsOnChapterOrders: [],
+        status: "pending",
+      },
+    ],
+  };
+
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+  });
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const method = String(config.method ?? "get").toUpperCase();
+    const body = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
+    requests.push({ method, url, body });
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.endsWith("/v1/second-draft/session") && method === "GET") {
+      return ok({ pendingSession: sessionPending, undoableReceipts: sessionUndoableReceipts });
+    }
+    if (url.endsWith("/v1/second-draft/session") && method === "PUT") {
+      const excludedProposalIds = Array.isArray(body?.excludedProposalIds) ? body.excludedProposalIds : [];
+      const proposalStatuses = { ...(sessionPending?.proposalStatuses ?? {}) };
+      for (const proposal of plan.proposals) {
+        if (excludedProposalIds.includes(proposal.proposalId) && proposalStatuses[proposal.proposalId] === "pending") {
+          proposalStatuses[proposal.proposalId] = "skipped";
+        }
+        if (!excludedProposalIds.includes(proposal.proposalId) && proposalStatuses[proposal.proposalId] === "skipped") {
+          proposalStatuses[proposal.proposalId] = "pending";
+        }
+      }
+      sessionPending = {
+        sessionId: "sd-session-partial",
+        novelId: "novel-studio-1",
+        plan: {
+          ...plan,
+          proposals: plan.proposals.map((proposal) => ({
+            ...proposal,
+            status: proposalStatuses[proposal.proposalId] ?? proposal.status,
+          })),
+        },
+        excludedProposalIds,
+        proposalStatuses,
+        fromChapterOrder: 1,
+        toChapterOrder: 2,
+        selectedPasses: ["continuity"],
+        completedPasses: sessionPending?.completedPasses ?? [],
+        nextPassHint: sessionPending?.nextPassHint ?? null,
+        updatedAt: "2026-12-25T00:00:00Z",
+      };
+      return ok(sessionPending);
+    }
+    if (url.endsWith("/v1/second-draft/plan")) {
+      sessionPending = {
+        sessionId: "sd-session-partial",
+        novelId: "novel-studio-1",
+        plan,
+        excludedProposalIds: [],
+        proposalStatuses: { "p-1": "pending", "p-2": "pending" },
+        fromChapterOrder: 1,
+        toChapterOrder: 2,
+        selectedPasses: ["continuity"],
+        completedPasses: [],
+        nextPassHint: null,
+        updatedAt: "2026-12-25T00:00:00Z",
+      };
+      return ok(plan);
+    }
+    if (url.endsWith("/v1/second-draft/apply")) {
+      applyCalls += 1;
+      const proposals = body.proposals ?? [];
+      const proposalStatuses = { ...(sessionPending?.proposalStatuses ?? {}) };
+      const appliedIds = [];
+      const failedItems = [];
+      for (const proposal of proposals) {
+        if (applyCalls === 1 && proposal.proposalId === "p-2") {
+          failedItems.push({ proposalId: "p-2", chapterOrder: 2, reason: "first pass leaves p-2 pending" });
+          continue;
+        }
+        proposalStatuses[proposal.proposalId] = "accepted";
+        appliedIds.push(proposal.proposalId);
+      }
+      sessionPending = {
+        ...(sessionPending ?? {}),
+        proposalStatuses,
+        completedPasses: ["continuity"],
+        nextPassHint: ["structure", "language"],
+        plan: {
+          ...plan,
+          proposals: plan.proposals.map((proposal) => ({
+            ...proposal,
+            status: proposalStatuses[proposal.proposalId] ?? proposal.status,
+          })),
+        },
+      };
+      const undoReceipt = {
+        receiptId: `rcpt-partial-${sessionUndoableReceipts.length + 1}`,
+        novelId: "novel-studio-1",
+        snapshotId: `snap-partial-${sessionUndoableReceipts.length + 1}`,
+        appliedAt: "2026-12-25T00:00:00Z",
+        createdAt: "2026-12-25T00:00:00Z",
+        chapterCount: 1,
+        affectedChapterOrders: proposals.map((item) => item.chapterOrder),
+        entries: proposals.map((item) => ({
+          proposalId: item.proposalId,
+          chapterId: item.chapterId,
+          chapterOrder: item.chapterOrder,
+          beforeContentHash: `before-${item.proposalId}`,
+          afterContentHash: `after-${item.proposalId}`,
+        })),
+      };
+      sessionUndoableReceipts = [undoReceipt, ...sessionUndoableReceipts];
+      return ok({
+        appliedIds,
+        skippedIds: [],
+        failedItems,
+        impactedDownstreamChapterCounts: {},
+        undoReceipt: {
+          ...undoReceipt,
+          entries: undoReceipt.entries.map((entry) => ({
+            ...entry,
+            beforeContent: "before",
+            afterContent: "after",
+          })),
+        },
+      });
+    }
+    throw new Error(`Unexpected API call: ${method} ${url}`);
+  };
+
+  const chapters = [
+    { id: "ch-1", order: 1, title: "雨夜旧信", content: "旧正文内容", wordCount: 5, status: "completed", updatedAt: "2026-12-25T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+    { id: "ch-2", order: 2, title: "柜台对质", content: "旧二章正文", wordCount: 5, status: "completed", updatedAt: "2026-12-25T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+  ];
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(components.SecondDraftSection, { novelId: "novel-studio-1", chapters, maxReadableChapterOrder: 2 }),
+    ));
+  });
+  await flushUi(act);
+
+  const genBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.secondDraft.generateAction));
+  assert.ok(genBtn);
+  await act(async () => { genBtn.click(); });
+  await flushUi(act);
+
+  const p2Checkbox = [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("柜台对质"))?.querySelector("input");
+  assert.ok(p2Checkbox);
+  await act(async () => { p2Checkbox.click(); });
+  await flushUi(act);
+  const p2Label = [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("柜台对质"));
+  assert.ok(p2Label?.textContent?.includes(zhReaderStudio.secondDraft.statusSkipped), "excluding an item must immediately show the skipped badge");
+  await act(async () => { p2Checkbox.click(); });
+  await flushUi(act);
+  const p2LabelRestored = [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("柜台对质"));
+  assert.ok(p2LabelRestored?.textContent?.includes(zhReaderStudio.secondDraft.statusPending), "re-including an item must immediately restore the pending badge");
+
+  const applyBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("采纳所选修改"));
+  assert.ok(applyBtn);
+  await act(async () => { applyBtn.click(); });
+  await flushUi(act);
+  const firstApply = requests.filter((item) => item.url.endsWith("/v1/second-draft/apply")).at(-1);
+  assert.deepEqual((firstApply?.body?.proposals ?? []).map((item) => item.proposalId).sort(), ["p-1", "p-2"]);
+  assert.ok(document.body.textContent?.includes(zhReaderStudio.secondDraft.statusAccepted), "accepted items must stay visible after partial apply");
+
+  const applyRemaining = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("采纳所选修改"));
+  assert.ok(applyRemaining);
+  await act(async () => { applyRemaining.click(); });
+  await flushUi(act);
+  const secondApply = requests.filter((item) => item.url.endsWith("/v1/second-draft/apply")).at(-1);
+  assert.deepEqual((secondApply?.body?.proposals ?? []).map((item) => item.proposalId), ["p-2"]);
+
+  await act(async () => root.unmount());
+  queryClient.clear();
+});
+
+test("Batch 4 second-draft UI: exclusion persist is not issued from a state updater, apply sends exclude ids, and failed persist rolls back", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { SecondDraftSection } from './pages/directorNext/workspace/studio/SecondDraftSection';",
+    "export { apiClient } from './api/client';",
+    "export { setLocale } from './i18n';",
+    "export { toast } from './components/ui/toast';",
+  ], { visual: true });
+
+  const { act, createElement, StrictMode } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("zh-CN");
+
+  const requests = [];
+  const origAdapter = components.apiClient.defaults.adapter;
+  const origToastError = components.toast.error;
+  const toastErrors = [];
+  let sessionPending = null;
+  let failNextPut = false;
+  const plan = {
+    planId: "plan-exclude-apply",
+    novelId: "novel-studio-1",
+    summary: "发现 2 条可精修建议",
+    passesExecuted: ["continuity"],
+    skippedPasses: [],
+    rejectedUnverifiedCount: 0,
+    createdAt: "2026-12-25T00:00:00Z",
+    proposals: [
+      {
+        proposalId: "p-1",
+        pass: "continuity",
+        priority: "p0",
+        chapterId: "ch-1",
+        chapterOrder: 1,
+        chapterTitle: "雨夜旧信",
+        sourceContentHash: "h1",
+        isWholeChapterRewrite: false,
+        targetQuote: "原句一",
+        replacementText: "新句一",
+        quoteVerified: true,
+        quoteOccurrencesCount: 1,
+        reason: "更克制",
+        dependsOnChapterOrders: [],
+        status: "pending",
+      },
+      {
+        proposalId: "p-2",
+        pass: "continuity",
+        priority: "p1",
+        chapterId: "ch-2",
+        chapterOrder: 2,
+        chapterTitle: "柜台对质",
+        sourceContentHash: "h2",
+        isWholeChapterRewrite: false,
+        targetQuote: "原句二",
+        replacementText: "新句二",
+        quoteVerified: true,
+        quoteOccurrencesCount: 1,
+        reason: "衔接前章",
+        dependsOnChapterOrders: [],
+        status: "pending",
+      },
+    ],
+  };
+
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+    components.toast.error = origToastError;
+  });
+  components.toast.error = (msg) => {
+    toastErrors.push(String(msg));
+    return "err";
+  };
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const method = String(config.method ?? "get").toUpperCase();
+    const body = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
+    requests.push({ method, url, body });
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.endsWith("/v1/second-draft/session") && method === "GET") {
+      return ok({ pendingSession: sessionPending, undoableReceipts: [] });
+    }
+    if (url.endsWith("/v1/second-draft/session") && method === "PUT") {
+      if (failNextPut) {
+        failNextPut = false;
+        throw new Error("session persist failed");
+      }
+      const excludedProposalIds = Array.isArray(body?.excludedProposalIds) ? body.excludedProposalIds : [];
+      const proposalStatuses = { ...(sessionPending?.proposalStatuses ?? { "p-1": "pending", "p-2": "pending" }) };
+      for (const proposal of plan.proposals) {
+        if (excludedProposalIds.includes(proposal.proposalId) && proposalStatuses[proposal.proposalId] === "pending") {
+          proposalStatuses[proposal.proposalId] = "skipped";
+        }
+        if (!excludedProposalIds.includes(proposal.proposalId) && proposalStatuses[proposal.proposalId] === "skipped") {
+          proposalStatuses[proposal.proposalId] = "pending";
+        }
+      }
+      sessionPending = {
+        sessionId: "sd-session-exclude",
+        novelId: "novel-studio-1",
+        plan: {
+          ...plan,
+          proposals: plan.proposals.map((proposal) => ({
+            ...proposal,
+            status: proposalStatuses[proposal.proposalId] ?? proposal.status,
+          })),
+        },
+        excludedProposalIds,
+        proposalStatuses,
+        fromChapterOrder: 1,
+        toChapterOrder: 2,
+        selectedPasses: ["continuity"],
+        completedPasses: sessionPending?.completedPasses ?? [],
+        nextPassHint: sessionPending?.nextPassHint ?? null,
+        updatedAt: "2026-12-25T00:00:00Z",
+      };
+      return ok(sessionPending);
+    }
+    if (url.endsWith("/v1/second-draft/plan")) {
+      sessionPending = {
+        sessionId: "sd-session-exclude",
+        novelId: "novel-studio-1",
+        plan,
+        excludedProposalIds: [],
+        proposalStatuses: { "p-1": "pending", "p-2": "pending" },
+        fromChapterOrder: 1,
+        toChapterOrder: 2,
+        selectedPasses: ["continuity"],
+        completedPasses: [],
+        nextPassHint: null,
+        updatedAt: "2026-12-25T00:00:00Z",
+      };
+      return ok(plan);
+    }
+    if (url.endsWith("/v1/second-draft/apply")) {
+      const proposals = body.proposals ?? [];
+      const excludeProposalIds = body.excludeProposalIds ?? [];
+      const proposalStatuses = { ...(sessionPending?.proposalStatuses ?? {}) };
+      const appliedIds = [];
+      for (const proposal of proposals) {
+        if (excludeProposalIds.includes(proposal.proposalId)) continue;
+        proposalStatuses[proposal.proposalId] = "accepted";
+        appliedIds.push(proposal.proposalId);
+      }
+      for (const proposalId of excludeProposalIds) {
+        proposalStatuses[proposalId] = "skipped";
+      }
+      sessionPending = sessionPending
+        ? {
+          ...sessionPending,
+          excludedProposalIds: excludeProposalIds,
+          proposalStatuses,
+          completedPasses: ["continuity"],
+          nextPassHint: ["structure", "language"],
+        }
+        : sessionPending;
+      return ok({
+        appliedIds,
+        skippedIds: excludeProposalIds,
+        failedItems: [],
+        impactedDownstreamChapterCounts: {},
+        undoReceipt: {
+          receiptId: "rcpt-exclude-apply",
+          novelId: "novel-studio-1",
+          snapshotId: "snap-exclude-apply",
+          appliedAt: "2026-12-25T00:00:00Z",
+          createdAt: "2026-12-25T00:00:00Z",
+          chapterCount: 1,
+          affectedChapterOrders: [1],
+          entries: appliedIds.map((proposalId) => ({
+            proposalId,
+            chapterId: "ch-1",
+            chapterOrder: 1,
+            beforeContentHash: "before",
+            afterContentHash: "after",
+            beforeContent: "before",
+            afterContent: "after",
+          })),
+        },
+      });
+    }
+    throw new Error(`Unexpected API call: ${method} ${url}`);
+  };
+
+  const chapters = [
+    { id: "ch-1", order: 1, title: "雨夜旧信", content: "旧正文内容", wordCount: 5, status: "completed", updatedAt: "2026-12-25T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+    { id: "ch-2", order: 2, title: "柜台对质", content: "旧二章正文", wordCount: 5, status: "completed", updatedAt: "2026-12-25T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+  ];
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(createElement(
+      StrictMode,
+      null,
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(components.SecondDraftSection, { novelId: "novel-studio-1", chapters, maxReadableChapterOrder: 2 }),
+      ),
+    ));
+  });
+  await flushUi(act);
+
+  const genBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.secondDraft.generateAction));
+  assert.ok(genBtn);
+  await act(async () => { genBtn.click(); });
+  await flushUi(act);
+
+  failNextPut = true;
+  const p2Checkbox = [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("柜台对质"))?.querySelector("input");
+  assert.ok(p2Checkbox);
+  await act(async () => { p2Checkbox.click(); });
+  await flushUi(act, 8);
+  const p2AfterFail = [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("柜台对质"));
+  assert.ok(p2AfterFail?.textContent?.includes(zhReaderStudio.secondDraft.statusPending), "failed exclusion persist must roll the badge back to pending");
+  assert.ok(toastErrors.length > 0, "failed exclusion persist must surface an error");
+
+  const putCountBeforeToggle = requests.filter((item) => item.method === "PUT" && item.url.endsWith("/v1/second-draft/session")).length;
+  await act(async () => { p2Checkbox.click(); });
+  await flushUi(act);
+  const putCountAfterToggle = requests.filter((item) => item.method === "PUT" && item.url.endsWith("/v1/second-draft/session")).length;
+  assert.equal(putCountAfterToggle, putCountBeforeToggle + 1, "one exclusion toggle must persist once under StrictMode");
+  const p2Skipped = [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("柜台对质"));
+  assert.ok(p2Skipped?.textContent?.includes(zhReaderStudio.secondDraft.statusSkipped));
+
+  const applyBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("采纳所选修改"));
+  assert.ok(applyBtn);
+  await act(async () => { applyBtn.click(); });
+  await flushUi(act, 8);
+  const applyReq = requests.filter((item) => item.url.endsWith("/v1/second-draft/apply")).at(-1);
+  assert.deepEqual((applyReq?.body?.proposals ?? []).map((item) => item.proposalId), ["p-1"]);
+  assert.deepEqual(applyReq?.body?.excludeProposalIds ?? [], ["p-2"]);
+
+  await act(async () => root.unmount());
+  queryClient.clear();
+});
+
 test("Batch 1 D2 understanding renders adoptedDomains and missingReasonUiMessages in zh-CN and en without leaking Chinese in en", async (t) => {
   const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
     "export { ReaderAndRevisionStudioView } from './pages/directorNext/workspace/studio/ReaderAndRevisionStudioView';",
@@ -735,11 +1340,43 @@ test("Batch 0A: bilingual read-only branching notice and localized SecondDraftSe
   components.toast.info = (msg) => { toastInfos.push(String(msg)); return "info"; };
 
   let applyMode = "degraded";
+  let sessionUndoableReceiptsEn = [];
+  let sessionPendingEn = null;
+  const toReceiptSummaryEn = (receipt) => {
+    const affectedChapterOrders = [...new Set((receipt.entries ?? []).map((entry) => entry.chapterOrder))].sort((a, b) => a - b);
+    return {
+      receiptId: receipt.receiptId,
+      novelId: receipt.novelId,
+      snapshotId: receipt.snapshotId,
+      appliedAt: receipt.appliedAt,
+      createdAt: receipt.appliedAt,
+      chapterCount: affectedChapterOrders.length,
+      affectedChapterOrders,
+      entries: (receipt.entries ?? []).map((entry) => ({
+        proposalId: entry.proposalId,
+        chapterId: entry.chapterId,
+        chapterOrder: entry.chapterOrder,
+        beforeContentHash: entry.beforeContentHash,
+        afterContentHash: entry.afterContentHash,
+      })),
+    };
+  };
   components.apiClient.defaults.adapter = async (config) => {
     const url = String(config.url ?? "");
+    const method = String(config.method || "get").toLowerCase();
+    const body = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
     const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
-    if (url.endsWith("/v1/second-draft/plan")) {
+    if (url.endsWith("/v1/second-draft/session") && method === "get") {
       return ok({
+        pendingSession: sessionPendingEn,
+        undoableReceipts: sessionUndoableReceiptsEn.map(toReceiptSummaryEn),
+      });
+    }
+    if (url.endsWith("/v1/second-draft/session") && method === "put") {
+      return ok(sessionPendingEn);
+    }
+    if (url.endsWith("/v1/second-draft/plan")) {
+      const plan = {
         planId: "plan-en",
         novelId: "novel-en",
         summary: "中文摘要回退",
@@ -767,10 +1404,40 @@ test("Batch 0A: bilingual read-only branching notice and localized SecondDraftSe
           dependsOnChapterOrders: [],
           status: "pending",
         }],
-      });
+      };
+      sessionPendingEn = {
+        sessionId: "sd-session-en",
+        novelId: "novel-en",
+        plan,
+        excludedProposalIds: [],
+        proposalStatuses: { "p-en-1": "pending" },
+        fromChapterOrder: 1,
+        toChapterOrder: 1,
+        selectedPasses: ["language"],
+        completedPasses: [],
+        nextPassHint: null,
+        updatedAt: "2026-12-27T00:00:00Z",
+      };
+      return ok(plan);
     }
     if (url.endsWith("/v1/second-draft/apply")) {
       if (applyMode === "degraded") {
+        const undoReceipt = {
+          receiptId: "rcpt-en",
+          novelId: "novel-en",
+          snapshotId: "snap-en",
+          appliedAt: "2026-12-27T00:00:00Z",
+          entries: [{
+            proposalId: "p-en-1",
+            chapterId: "ch-1",
+            chapterOrder: 1,
+            beforeContent: "old",
+            afterContent: "new",
+            beforeContentHash: "h1",
+            afterContentHash: "h2",
+          }],
+        };
+        sessionUndoableReceiptsEn = [undoReceipt];
         return ok({
           appliedIds: ["p-en-1"],
           skippedIds: [],
@@ -781,21 +1448,7 @@ test("Batch 0A: bilingual read-only branching notice and localized SecondDraftSe
             message: "中文降级警告",
             uiMessage: { key: "serviceErrors:secondDraftApplyImpactAnalysisDegraded" },
           }],
-          undoReceipt: {
-            receiptId: "rcpt-en",
-            novelId: "novel-en",
-            snapshotId: "snap-en",
-            appliedAt: "2026-12-27T00:00:00Z",
-            entries: [{
-              proposalId: "p-en-1",
-              chapterId: "ch-1",
-              chapterOrder: 1,
-              beforeContent: "old",
-              afterContent: "new",
-              beforeContentHash: "h1",
-              afterContentHash: "h2",
-            }],
-          },
+          undoReceipt,
         });
       }
       return ok({

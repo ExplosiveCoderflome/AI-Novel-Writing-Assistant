@@ -131,6 +131,15 @@ test("Stage 6 P0 HTTP API routes: D2 understanding, D1 reader cold-read, D3 pref
     });
     assert.equal(prevRes.status, 200);
     const prevJson = await prevRes.json();
+    assert.ok(prevJson.data.proposal);
+    assert.ok(prevJson.data.candidate);
+    assert.ok("impactReport" in prevJson.data, "safe-rewrite preview must include three-layer impact report field");
+
+    const sessionBeforeRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/second-draft/session`);
+    assert.equal(sessionBeforeRes.status, 200);
+    const sessionBeforeJson = await sessionBeforeRes.json();
+    assert.ok(sessionBeforeJson.data);
+    assert.ok(Array.isArray(sessionBeforeJson.data.undoableReceipts));
 
     const applyRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/second-draft/apply`, {
       method: "POST",
@@ -141,10 +150,17 @@ test("Stage 6 P0 HTTP API routes: D2 understanding, D1 reader cold-read, D3 pref
     assert.equal(applyJson.data.appliedIds.length, 1);
     assert.equal((await prisma.chapter.findUnique({ where: { id: ch1.id } })).content, "新版第1章正文：雨停了，她在柜台放下一枚旧邮戳。");
 
+    const sessionAfterRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/second-draft/session`);
+    const sessionAfterJson = await sessionAfterRes.json();
+    const listedReceipt = sessionAfterJson.data.undoableReceipts[0];
+    assert.ok(listedReceipt);
+    assert.equal("beforeContent" in (listedReceipt.entries[0] ?? {}), false);
+    assert.equal("afterContent" in (listedReceipt.entries[0] ?? {}), false);
+
     const undoRes = await fetch(`${baseUrl}/api/novels/${novelId}/v1/second-draft/undo`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ receipt: applyJson.data.undoReceipt }),
+      body: JSON.stringify({ receipt: listedReceipt }),
     });
     assert.equal((await undoRes.json()).data.restoredProposalIds.length, 1);
     assert.equal((await prisma.chapter.findUnique({ where: { id: ch1.id } })).content, "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。");

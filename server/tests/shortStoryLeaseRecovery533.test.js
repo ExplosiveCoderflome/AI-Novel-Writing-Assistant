@@ -287,24 +287,27 @@ test("#533 long-running segment generation renews its lease heartbeat so another
       assert.equal(initial.status, "generating");
       assert.ok(initial.leaseToken, "generating segment must hold a leaseToken");
       assert.ok(initial.leaseExpiresAt, "generating segment must hold a leaseExpiresAt");
-      const originalLeaseAt = initial.leaseExpiresAt.getTime();
-      // Wait until a heartbeat has actually extended the lease AND wall-clock has passed the
-      // original expiry — do not assume timers fire on schedule under suite load.
-      const waitDeadline = Date.now() + 8000;
+      const pastOriginalLeaseAt = initial.leaseExpiresAt.getTime() + 40;
+      // Wait until we are past the original lease window AND a heartbeat has extended it,
+      // instead of assuming the first interval always fires before wall-clock expiry.
+      const renewDeadline = Math.max(pastOriginalLeaseAt, Date.now()) + 8_000;
       let during = initial;
-      while (Date.now() < waitDeadline) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
+      while (Date.now() < renewDeadline) {
         during = await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } });
+        const pastOriginal = Date.now() >= pastOriginalLeaseAt;
         const renewed = Boolean(
-          during.leaseExpiresAt
-          && during.leaseExpiresAt.getTime() > originalLeaseAt
-          && during.updatedAt.getTime() > initial.updatedAt.getTime(),
+          during.leaseToken === initial.leaseToken
+          && during.updatedAt.getTime() > initial.updatedAt.getTime()
+          && during.leaseExpiresAt
+          && during.leaseExpiresAt.getTime() > initial.leaseExpiresAt.getTime()
+          && during.leaseExpiresAt.getTime() > Date.now(),
         );
-        if (renewed && Date.now() > originalLeaseAt) break;
+        if (pastOriginal && renewed) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
       }
       assert.equal(during.leaseToken, initial.leaseToken);
       assert.ok(during.updatedAt.getTime() > initial.updatedAt.getTime(), "heartbeat must renew generating segment updatedAt during long model calls");
-      assert.ok(during.leaseExpiresAt && during.leaseExpiresAt.getTime() > originalLeaseAt, "heartbeat must extend generating segment leaseExpiresAt during long model calls");
+      assert.ok(during.leaseExpiresAt && during.leaseExpiresAt.getTime() > initial.leaseExpiresAt.getTime(), "heartbeat must extend generating segment leaseExpiresAt during long model calls");
       assert.ok(during.leaseExpiresAt.getTime() > Date.now(), "renewed leaseExpiresAt must remain in the future past the original lease window");
 
       const workerB = harness(async () => {

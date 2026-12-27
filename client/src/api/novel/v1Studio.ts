@@ -10,12 +10,16 @@ import type {
   IndependentReaderRunResult,
   ReaderPersonaType,
   ResolvedAuthorPreferenceStack,
-  SafeChapterRewriteCandidate,
+  SafeChapterRewritePreviewResult,
   SecondDraftBatchApplyResult,
   SecondDraftPassType,
+  SecondDraftPendingSession,
   SecondDraftPlan,
   SecondDraftProposalItem,
+  SecondDraftProposalStatus,
+  SecondDraftSessionView,
   SecondDraftUndoReceipt,
+  SecondDraftUndoReceiptSummary,
   SecondDraftUndoResult,
   StoryBranchMergePreview,
   StoryBranchMergeResult,
@@ -134,6 +138,28 @@ export async function revokeNovelAuthorPreference(novelId: string, ruleId: strin
   return data;
 }
 
+export async function getNovelSecondDraftSession(novelId: string) {
+  const { data } = await apiClient.get<ApiResponse<SecondDraftSessionView>>(
+    `/novels/${novelId}/v1/second-draft/session`,
+  );
+  return data;
+}
+
+export async function updateNovelSecondDraftSession(
+  novelId: string,
+  payload: {
+    excludedProposalIds?: string[];
+    proposalStatuses?: Record<string, SecondDraftProposalStatus>;
+    clearSession?: boolean;
+  },
+) {
+  const { data } = await apiClient.put<ApiResponse<SecondDraftPendingSession | null>>(
+    `/novels/${novelId}/v1/second-draft/session`,
+    payload,
+  );
+  return data;
+}
+
 export async function generateNovelSecondDraftPlan(
   novelId: string,
   payload: {
@@ -170,7 +196,7 @@ export async function applyNovelSecondDraftProposals(
 export async function undoNovelSecondDraftReceipt(
   novelId: string,
   payload: {
-    receipt: SecondDraftUndoReceipt;
+    receipt: SecondDraftUndoReceipt | SecondDraftUndoReceiptSummary;
     proposalId?: string;
   },
 ) {
@@ -189,11 +215,26 @@ export async function previewSafeWholeChapterRewrite(
     reason: string;
   },
 ) {
-  const { data } = await apiClient.post<ApiResponse<{
-    ok: true;
-    candidate: SafeChapterRewriteCandidate;
-    proposal: SecondDraftProposalItem;
-  }>>(`/novels/${novelId}/v1/chapters/${chapterId}/safe-rewrite-preview`, payload);
+  const { data } = await apiClient.post<ApiResponse<SafeChapterRewritePreviewResult>>(
+    `/novels/${novelId}/v1/chapters/${chapterId}/safe-rewrite-preview`,
+    payload,
+  );
+  return data;
+}
+
+export async function generateSafeWholeChapterRewrite(
+  novelId: string,
+  chapterId: string,
+  payload: {
+    reason: string;
+    provider?: string;
+    model?: string;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<SafeChapterRewritePreviewResult>>(
+    `/novels/${novelId}/v1/chapters/${chapterId}/safe-rewrite-generate`,
+    payload,
+  );
   return data;
 }
 

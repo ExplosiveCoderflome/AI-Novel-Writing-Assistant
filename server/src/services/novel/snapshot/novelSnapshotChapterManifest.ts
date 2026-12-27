@@ -11,6 +11,7 @@ import {
   deriveNovelSnapshotCoverage,
   hasNonEmptySnapshotProse,
 } from "./snapshotCoverage";
+import { isInternalNovelSnapshotTrigger } from "./internalNovelSnapshots";
 
 export const SNAPSHOT_CHAPTER_MANIFEST_ARTIFACT_TYPE = NOVEL_SNAPSHOT_CHAPTER_MANIFEST_TYPE;
 export const SNAPSHOT_CHAPTER_MANIFEST_VERSION = 1 as const;
@@ -318,6 +319,9 @@ export async function ensureSnapshotChapterManifests(
 
   const snapshotById = new Map<string, SnapshotManifestLookupRow>();
   for (const snapshot of snapshots) {
+    if (isInternalNovelSnapshotTrigger(snapshot.triggerType)) {
+      continue;
+    }
     if (!snapshotById.has(snapshot.id)) {
       snapshotById.set(snapshot.id, snapshot);
     }

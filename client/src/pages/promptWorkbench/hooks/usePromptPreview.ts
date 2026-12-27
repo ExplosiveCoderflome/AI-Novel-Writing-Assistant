@@ -334,6 +334,20 @@ function buildPreviewPromptInput(
     };
   }
 
+  if (prompt.id === "novel.editing.safe_chapter_rewrite") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      reason: "理顺格式并压缩解释腔，保持事实不变",
+      hardForbiddenRules: ["严禁超自然力量"],
+      authorPreferences: ["用具体动作传达情绪"],
+      previousChapterTail: "她把旧信塞进外套内侧，没回头。",
+      nextChapterHead: "天亮后，柜台仍挂着那块掉漆的铜牌。",
+      chapterContent: previewChapter?.content?.trim() || "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。",
+    };
+  }
+
   if (prompt.id === "novel.director.adaptive_window_strategy") {
     return {
       bookTitle: previewNovel?.title || "旧城暗号",

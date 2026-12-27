@@ -24,9 +24,12 @@ import {
 } from "../../../../services/novel/personalization";
 import {
   applySecondDraftProposals,
+  generateAiSafeChapterRewrite,
   generateSecondDraftPlan,
-  prepareSafeChapterRewriteCandidate,
+  getSecondDraftSessionView,
+  previewSafeChapterRewriteWithImpact,
   undoSecondDraftReceipt,
+  updateSecondDraftPendingSession,
 } from "../../../../services/novel/editing";
 import {
   exploreIsolatedStoryBranches,
@@ -148,8 +151,8 @@ const secondDraftUndoEntrySchema = z.object({
   proposalId: z.string().trim().min(1),
   chapterId: z.string().trim().min(1),
   chapterOrder: z.number().int().min(1),
-  beforeContent: z.string(),
-  afterContent: z.string(),
+  beforeContent: z.string().optional(),
+  afterContent: z.string().optional(),
   beforeContentHash: z.string().trim().min(1),
   afterContentHash: z.string().trim().min(1),
 });
@@ -176,6 +179,18 @@ const secondDraftUndoBodySchema = z.object({
 const safeRewritePreviewBodySchema = z.object({
   candidateContent: z.string().min(1),
   reason: z.string().trim().min(1).max(400),
+});
+
+const safeRewriteGenerateBodySchema = z.object({
+  reason: z.string().trim().min(1).max(400),
+  provider: z.string().trim().min(1).optional(),
+  model: z.string().trim().min(1).optional(),
+});
+
+const secondDraftSessionUpdateBodySchema = z.object({
+  excludedProposalIds: z.array(z.string().trim().min(1)).max(50).optional(),
+  proposalStatuses: z.record(z.string().trim().min(1), z.enum(SECOND_DRAFT_PROPOSAL_STATUSES)).optional(),
+  clearSession: z.boolean().optional(),
 });
 
 const branchingExploreBodySchema = z.object({
@@ -379,7 +394,32 @@ export function registerNovelV1StudioRoutes(deps: {
     }
   });
 
-  // D7: Core second-draft plan, selective apply, undo, and safe whole-chapter rewrite preview (#647)
+  // D7: Core second-draft plan, selective apply, undo, session persistence, and safe whole-chapter rewrite (#647)
+  router.get("/:id/v1/second-draft/session", validate({ params: idParamsSchema }), async (req, res, next) => {
+    try {
+      const data = await getSecondDraftSessionView(paramStr(req.params.id));
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put(
+    "/:id/v1/second-draft/session",
+    validate({ params: idParamsSchema, body: secondDraftSessionUpdateBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await updateSecondDraftPendingSession({
+          novelId: paramStr(req.params.id),
+          ...req.body,
+        });
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
   router.post(
     "/:id/v1/second-draft/plan",
     validate({ params: idParamsSchema, body: secondDraftPlanBodySchema }),
@@ -433,7 +473,7 @@ export function registerNovelV1StudioRoutes(deps: {
     validate({ params: chapterTargetParamsSchema, body: safeRewritePreviewBodySchema }),
     async (req, res, next) => {
       try {
-        const data = await prepareSafeChapterRewriteCandidate({
+        const data = await previewSafeChapterRewriteWithImpact({
           novelId: paramStr(req.params.id),
           chapterId: paramStr(req.params.chapterId),
           candidateContent: req.body.candidateContent,
@@ -443,7 +483,30 @@ export function registerNovelV1StudioRoutes(deps: {
           res.status(409).json({ success: false, error: data.reason, uiMessage: data.uiMessage });
           return;
         }
-        res.json({ success: true, data });
+        res.json({ success: true, data: data.preview });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:id/v1/chapters/:chapterId/safe-rewrite-generate",
+    validate({ params: chapterTargetParamsSchema, body: safeRewriteGenerateBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await generateAiSafeChapterRewrite({
+          novelId: paramStr(req.params.id),
+          chapterId: paramStr(req.params.chapterId),
+          reason: req.body.reason,
+          provider: req.body.provider,
+          model: req.body.model,
+        });
+        if (!data.ok) {
+          res.status(409).json({ success: false, error: data.reason, uiMessage: data.uiMessage });
+          return;
+        }
+        res.json({ success: true, data: data.preview });
       } catch (error) {
         next(error);
       }
