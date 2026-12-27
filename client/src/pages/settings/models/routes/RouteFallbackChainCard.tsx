@@ -60,6 +60,9 @@ export function RouteFallbackChainCard({
   });
 
   const savedData = fallbackQuery.data?.data;
+  const isConfigReady = fallbackQuery.isSuccess && savedData != null;
+  const isLoadError = fallbackQuery.isError || (fallbackQuery.isSuccess && savedData == null);
+  const isConfigLoading = !isConfigReady && !isLoadError;
   const activeDraft = useMemo(
     () => draft ?? routeFallbackSettingsToDraft(savedData),
     [draft, savedData],
@@ -99,6 +102,7 @@ export function RouteFallbackChainCard({
   });
 
   const updateDraft = (updater: (current: RouteFallbackSettingsDraft) => RouteFallbackSettingsDraft) => {
+    if (!isConfigReady) return;
     setDraft((prev) => updater(prev ?? routeFallbackSettingsToDraft(savedData)));
   };
 
@@ -110,7 +114,7 @@ export function RouteFallbackChainCard({
   };
 
   const handleAddChain = () => {
-    if (!addTargetKey) return;
+    if (!isConfigReady || !addTargetKey) return;
     updateDraft((current) => ({
       ...current,
       chains: {
@@ -178,6 +182,7 @@ export function RouteFallbackChainCard({
   );
 
   const handleSave = () => {
+    if (!isConfigReady) return;
     if (routeFallbackDraftHasErrors(activeDraft)) {
       setFeedback({
         key: "settingsPages:routeFallbackValidationFailed",
@@ -207,9 +212,11 @@ export function RouteFallbackChainCard({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="flex flex-wrap items-center gap-2">
             <span>{uiI18n.t("routeFallbackTitle", { ns: "settingsPages" })}</span>
-            <Badge variant={activeDraft.enabled ? "secondary" : "outline"}>
-              {uiI18n.t(activeDraft.enabled ? "enabled" : "routeFallbackStatusOff", { ns: "settingsPages" })}
-            </Badge>
+            {isConfigReady ? (
+              <Badge variant={activeDraft.enabled ? "secondary" : "outline"}>
+                {uiI18n.t(activeDraft.enabled ? "enabled" : "routeFallbackStatusOff", { ns: "settingsPages" })}
+              </Badge>
+            ) : null}
             {draft ? <Badge variant="secondary">{uiI18n.t("unsaved", { ns: "settingsPages" })}</Badge> : null}
           </CardTitle>
         </div>
@@ -223,6 +230,7 @@ export function RouteFallbackChainCard({
           </div>
           <Switch
             checked={activeDraft.enabled}
+            disabled={!isConfigReady}
             aria-label={uiI18n.t("routeFallbackEnableLabel", { ns: "settingsPages" })}
             onCheckedChange={(checked) => updateDraft((current) => ({ ...current, enabled: checked }))}
           />
@@ -236,6 +244,7 @@ export function RouteFallbackChainCard({
             </div>
             <Switch
               checked={activeDraft.healthCooldown.enabled}
+              disabled={!isConfigReady}
               aria-label={uiI18n.t("healthCooldownEnableLabel", { ns: "settingsPages" })}
               onCheckedChange={(checked) => patchCooldown({ enabled: checked })}
             />
@@ -251,6 +260,7 @@ export function RouteFallbackChainCard({
                 min={MIN_FAILURE_THRESHOLD}
                 max={MAX_FAILURE_THRESHOLD}
                 step={1}
+                disabled={!isConfigReady}
                 value={activeDraft.healthCooldown.failureThreshold}
                 aria-invalid={cooldownErrors.failureThreshold ? true : undefined}
                 onChange={(event) => patchCooldown({ failureThreshold: event.target.value })}
@@ -267,6 +277,7 @@ export function RouteFallbackChainCard({
                 min={MIN_COOLDOWN_SECONDS}
                 max={MAX_COOLDOWN_SECONDS}
                 step={1}
+                disabled={!isConfigReady}
                 value={activeDraft.healthCooldown.cooldownSeconds}
                 aria-invalid={cooldownErrors.cooldownSeconds ? true : undefined}
                 onChange={(event) => patchCooldown({ cooldownSeconds: event.target.value })}
@@ -306,7 +317,7 @@ export function RouteFallbackChainCard({
             </div>
             {availableTaskTypes.length > 0 ? (
               <div className="flex items-center gap-2">
-                <Select value={addTargetKey} onValueChange={setSelectedTaskToAdd}>
+                <Select value={addTargetKey} disabled={!isConfigReady} onValueChange={setSelectedTaskToAdd}>
                   <SelectTrigger className="w-44" aria-label={uiI18n.t("routeFallbackSelectTask", { ns: "settingsPages" })}>
                     <SelectValue placeholder={uiI18n.t("routeFallbackSelectTask", { ns: "settingsPages" })} />
                   </SelectTrigger>
@@ -318,7 +329,7 @@ export function RouteFallbackChainCard({
                     ))}
                   </SelectContent>
                 </Select>
-                <Button type="button" size="sm" variant="outline" onClick={handleAddChain}>
+                <Button type="button" size="sm" variant="outline" disabled={!isConfigReady || !addTargetKey} onClick={handleAddChain}>
                   <Plus className="h-4 w-4" />
                   {uiI18n.t("routeFallbackAddChain", { ns: "settingsPages" })}
                 </Button>
@@ -342,11 +353,11 @@ export function RouteFallbackChainCard({
                         <span className="text-xs text-muted-foreground">{key}</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Button type="button" size="sm" variant="outline" onClick={() => handleAddEntry(key)}>
+                        <Button type="button" size="sm" variant="outline" disabled={!isConfigReady} onClick={() => handleAddEntry(key)}>
                           <Plus className="h-3.5 w-3.5" />
                           {uiI18n.t("routeFallbackAddTarget", { ns: "settingsPages" })}
                         </Button>
-                        <Button type="button" size="sm" variant="ghost" onClick={() => handleRemoveChain(key)}>
+                        <Button type="button" size="sm" variant="ghost" disabled={!isConfigReady} onClick={() => handleRemoveChain(key)}>
                           <Trash2 className="h-3.5 w-3.5" />
                           {uiI18n.t("routeFallbackRemoveChain", { ns: "settingsPages" })}
                         </Button>
@@ -367,7 +378,7 @@ export function RouteFallbackChainCard({
                                   type="button"
                                   size="sm"
                                   variant="ghost"
-                                  disabled={index === 0}
+                                  disabled={!isConfigReady || index === 0}
                                   aria-label={uiI18n.t("routeFallbackMoveUp", { ns: "settingsPages" })}
                                   onClick={() => handleMoveEntry(key, index, -1)}
                                 >
@@ -377,7 +388,7 @@ export function RouteFallbackChainCard({
                                   type="button"
                                   size="sm"
                                   variant="ghost"
-                                  disabled={index === entries.length - 1}
+                                  disabled={!isConfigReady || index === entries.length - 1}
                                   aria-label={uiI18n.t("routeFallbackMoveDown", { ns: "settingsPages" })}
                                   onClick={() => handleMoveEntry(key, index, 1)}
                                 >
@@ -387,6 +398,7 @@ export function RouteFallbackChainCard({
                                   type="button"
                                   size="sm"
                                   variant="ghost"
+                                  disabled={!isConfigReady}
                                   aria-label={uiI18n.t("routeFallbackRemoveTarget", { ns: "settingsPages" })}
                                   onClick={() => handleRemoveEntry(key, index)}
                                 >
@@ -397,6 +409,7 @@ export function RouteFallbackChainCard({
                             <ModelRouteFields
                               useProviderDefaultOutputLimit={useProviderDefaultOutputLimit}
                               draft={entry}
+                              disabled={!isConfigReady}
                               providerConfigs={providerConfigs}
                               providerOptions={providerOptions}
                               onPatch={(patch) => handlePatchEntry(key, index, patch)}
@@ -424,19 +437,40 @@ export function RouteFallbackChainCard({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
-          <div className="text-xs text-muted-foreground">
-            {fallbackQuery.isError
-              ? uiI18n.t("routeFallbackLoadFailed", { ns: "settingsPages" })
-              : feedback
-                ? presentUiFeedback(feedback)
-                : null}
+          {isLoadError ? (
+            <p role="alert" className="text-xs text-destructive">
+              {uiI18n.t("routeFallbackLoadFailed", { ns: "settingsPages" })}
+            </p>
+          ) : isConfigLoading ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              {uiI18n.t("routeFallbackLoading", { ns: "settingsPages" })}
+            </p>
+          ) : feedback ? (
+            <div className="text-xs text-muted-foreground">{presentUiFeedback(feedback)}</div>
+          ) : (
+            <div />
+          )}
+          <div className="flex items-center gap-2">
+            {isLoadError ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={fallbackQuery.isFetching}
+                onClick={() => {
+                  void fallbackQuery.refetch();
+                }}
+              >
+                {uiI18n.t("reload", { ns: "settingsPages" })}
+              </Button>
+            ) : null}
+            <Button type="button" size="sm" disabled={!isConfigReady || saveMutation.isPending} onClick={handleSave}>
+              <Save className="h-4 w-4" />
+              {saveMutation.isPending
+                ? uiI18n.t("savingEllipsis", { ns: "settingsPages" })
+                : uiI18n.t("routeFallbackSaveButton", { ns: "settingsPages" })}
+            </Button>
           </div>
-          <Button type="button" size="sm" disabled={saveMutation.isPending} onClick={handleSave}>
-            <Save className="h-4 w-4" />
-            {saveMutation.isPending
-              ? uiI18n.t("savingEllipsis", { ns: "settingsPages" })
-              : uiI18n.t("routeFallbackSaveButton", { ns: "settingsPages" })}
-          </Button>
         </div>
       </CardContent>
     </Card>

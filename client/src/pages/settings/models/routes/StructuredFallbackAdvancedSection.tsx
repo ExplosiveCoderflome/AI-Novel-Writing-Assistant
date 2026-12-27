@@ -29,6 +29,7 @@ interface StructuredFallbackAdvancedSectionProps {
   useProviderDefaultOutputLimit: boolean;
   healthCooldown: HealthCooldownDraft;
   overrides: Record<string, StructuredOverrideDraft>;
+  disabled?: boolean;
   onPatchHealthCooldown: (patch: Partial<HealthCooldownDraft>) => void;
   onAddOverride: (key: string, draft: StructuredOverrideDraft) => void;
   onPatchOverride: (key: string, patch: Partial<StructuredOverrideDraft>) => void;
@@ -44,6 +45,7 @@ export function StructuredFallbackAdvancedSection({
   useProviderDefaultOutputLimit,
   healthCooldown,
   overrides,
+  disabled = false,
   onPatchHealthCooldown,
   onAddOverride,
   onPatchOverride,
@@ -78,7 +80,7 @@ export function StructuredFallbackAdvancedSection({
   );
 
   const handleAdd = () => {
-    if (!addKey) return;
+    if (disabled || !addKey) return;
     onAddOverride(addKey, {
       enabled: true,
       provider: defaultProvider,
@@ -106,6 +108,7 @@ export function StructuredFallbackAdvancedSection({
           </div>
           <Switch
             checked={healthCooldown.enabled}
+            disabled={disabled}
             aria-label={uiI18n.t("structuredCooldownEnableLabel", { ns: "settingsPages" })}
             onCheckedChange={(checked) => onPatchHealthCooldown({ enabled: checked })}
           />
@@ -121,6 +124,7 @@ export function StructuredFallbackAdvancedSection({
               min={MIN_FAILURE_THRESHOLD}
               max={MAX_FAILURE_THRESHOLD}
               step={1}
+              disabled={disabled}
               value={healthCooldown.failureThreshold}
               aria-invalid={cooldownErrors.failureThreshold ? true : undefined}
               onChange={(event) => onPatchHealthCooldown({ failureThreshold: event.target.value })}
@@ -137,6 +141,7 @@ export function StructuredFallbackAdvancedSection({
               min={MIN_COOLDOWN_SECONDS}
               max={MAX_COOLDOWN_SECONDS}
               step={1}
+              disabled={disabled}
               value={healthCooldown.cooldownSeconds}
               aria-invalid={cooldownErrors.cooldownSeconds ? true : undefined}
               onChange={(event) => onPatchHealthCooldown({ cooldownSeconds: event.target.value })}
@@ -154,7 +159,7 @@ export function StructuredFallbackAdvancedSection({
           </div>
           {availableTaskTypes.length > 0 ? (
             <div className="flex items-center gap-2">
-              <Select value={addKey} onValueChange={setSelectedTask}>
+              <Select value={addKey} disabled={disabled} onValueChange={setSelectedTask}>
                 <SelectTrigger className="w-44" aria-label={uiI18n.t("structuredOverridesSelectTask", { ns: "settingsPages" })}>
                   <SelectValue placeholder={uiI18n.t("structuredOverridesSelectTask", { ns: "settingsPages" })} />
                 </SelectTrigger>
@@ -166,7 +171,7 @@ export function StructuredFallbackAdvancedSection({
                   ))}
                 </SelectContent>
               </Select>
-              <Button type="button" size="sm" variant="outline" onClick={handleAdd}>
+              <Button type="button" size="sm" variant="outline" disabled={disabled || !addKey} onClick={handleAdd}>
                 <Plus className="h-4 w-4" />
                 {uiI18n.t("structuredOverridesAdd", { ns: "settingsPages" })}
               </Button>
@@ -195,6 +200,7 @@ export function StructuredFallbackAdvancedSection({
                         <span>{uiI18n.t("structuredOverridesEnabledLabel", { ns: "settingsPages" })}</span>
                         <Switch
                           checked={item.enabled}
+                          disabled={disabled}
                           aria-label={uiI18n.t("structuredOverridesToggleAria", {
                             ns: "settingsPages",
                             task: resolveTaskTitle(key),
@@ -206,6 +212,7 @@ export function StructuredFallbackAdvancedSection({
                         type="button"
                         size="sm"
                         variant="ghost"
+                        disabled={disabled}
                         aria-label={uiI18n.t("structuredOverridesRemove", { ns: "settingsPages" })}
                         onClick={() => onRemoveOverride(key)}
                       >
@@ -219,6 +226,7 @@ export function StructuredFallbackAdvancedSection({
                     <ModelRouteFields
                       useProviderDefaultOutputLimit={useProviderDefaultOutputLimit}
                       draft={item}
+                      disabled={disabled}
                       providerConfigs={providerConfigs}
                       providerOptions={providerOptions}
                       onPatch={(patch) => onPatchOverride(key, {
@@ -242,6 +250,7 @@ export function StructuredFallbackAdvancedSection({
                           min={0}
                           max={3}
                           step={1}
+                          disabled={disabled}
                           className="h-8 w-20"
                           value={item.retryCount}
                           placeholder={uiI18n.t("routeFallbackInheritPlaceholder", { ns: "settingsPages" })}

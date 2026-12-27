@@ -253,6 +253,7 @@ const tests = [
   "tests/batch6BookLearningC1Sqlite.test.js",
   "tests/assistantEnhancements508Sqlite.test.js",
   "tests/directorNext/issue417Batch5A4TimeMachineSqlite.test.js",
+  "tests/directorBookHistory.test.js",
   "tests/directorNext/issue417Batch5C2DeliveryAndRecoverySqlite.test.js",
   "tests/pr660ReviewCleanupRegressionsSqlite.test.js",
   "tests/diagnosticsSanitizationAndSentry.test.js",

@@ -63,19 +63,21 @@ import{i18n,setLocale}from"./src/i18n";import{apiClient}from"./src/api/client";i
 import Routes from"./src/pages/settings/ModelRoutesPage";import Stage from"./src/pages/novels/autoDirector/StageModelRun";
 import{MODEL_ROUTE_LABELS}from"./src/pages/settings/modelRouteLabels";import{formatConnectivityStatus}from"./src/pages/settings/models/routes/presentation";
 import{createDefaultNovelBasicFormState}from"./src/pages/novels/novelBasicInfo.shared";import{DIRECTOR_ISSUE_POLICY_PRESETS}from"@ai-novel/shared/types/directorIssue";
-export async function mount(kind){await setLocale("zh-CN");const calls=[],selected=[];
+export async function mount(kind,options={}){await setLocale("zh-CN");const fallbackMode=options.fallbackMode??"ready";const calls=[],selected=[];
 const providers=[{provider:"deepseek",displayName:"用户中文服务商",isConfigured:true,isActive:true,currentModel:"model-stable",models:["model-stable","model-other"]}];
 const routes={taskTypes:["planner","writer"],routes:["planner","writer"].map(taskType=>({taskType,provider:"deepseek",model:"model-stable",temperature:0.7,maxTokens:null,requestProtocol:"auto",structuredResponseFormat:"auto",reasoningEffort:null}))};
 const statuses={testedAt:"2026-12-01T12:34:56Z",statuses:["planner","writer"].map(taskType=>({taskType,provider:"deepseek",model:"model-stable",testedProtocol:"auto",testedFormat:"auto",testedReasoningEffort:null,requestProtocol:"auto",recommendation:{requestProtocol:"openai_compatible",structuredResponseFormat:"json_schema"},plain:{ok:taskType==="planner",latency:0,error:taskType==="writer"?"外部中文连接诊断":null},structured:{ok:true,requestProtocol:"auto",strategy:"prompt_json",reasoningForcedOff:true,fallbackAvailable:false}}))};
 const fallback={enabled:false,provider:"deepseek",model:"model-stable",temperature:0.2,maxTokens:null,retryCount:1,requestProtocol:"openai_responses",structuredResponseFormat:"json_schema",reasoningEffort:"high"};
 const routeFallback={enabled:false,healthCooldown:{enabled:false,failureThreshold:2,cooldownMs:60000},chains:{},coolingDownTargets:[]};
-const policy=DIRECTOR_ISSUE_POLICY_PRESETS[0].policy,baseline=JSON.stringify({providers,routes,statuses,fallback,routeFallback,policy});let serverRoutes=routes,serverFallback=fallback,serverRouteFallback=routeFallback;
-apiClient.defaults.adapter=async config=>{const body=config.data&&JSON.parse(config.data);calls.push({url:config.url,method:config.method,body});let data;if(config.url==="/llm/model-routes"||config.url==="/llm/model-routes/batch"){if(config.method==="put"){const updates=Array.isArray(body.routes)?body.routes:[body];serverRoutes={...serverRoutes,routes:serverRoutes.routes.map(row=>updates.find(update=>update.taskType===row.taskType)??row)};data=null;}else data=serverRoutes;}else if(config.url==="/llm/model-routes/fallback"){if(config.method==="put")serverRouteFallback={...serverRouteFallback,...body,coolingDownTargets:serverRouteFallback.coolingDownTargets};data=serverRouteFallback;}else if(config.url==="/llm/structured-fallback"){if(config.method==="put"){const nextOverrides={...(serverFallback.overrides??{})};if(body.overrides){for(const[k,v]of Object.entries(body.overrides)){if(v===null)delete nextOverrides[k];else nextOverrides[k]=v;}}serverFallback={...serverFallback,...body,...(body.overrides?{overrides:nextOverrides}:{})};}data=serverFallback;}else if(config.url==="/llm/model-routes/connectivity")data=statuses;else if(config.url==="/settings/api-keys")data=providers;else throw new Error("Unexpected request: "+config.url);return{config,status:200,statusText:"OK",headers:{},data:{success:true,data}};};
-const cache=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:Infinity,staleTime:Infinity},mutations:{retry:false,gcTime:0}}});for(const[key,data]of [[queryKeys.settings.apiKeys,providers],[queryKeys.settings.modelRoutes,routes],[queryKeys.settings.modelRouteConnectivity,statuses],[queryKeys.settings.structuredFallback,fallback],[queryKeys.settings.routeFallback,routeFallback]])cache.setQueryData(key,{success:true,data});
+const loadedFallback={enabled:true,provider:"deepseek",model:"saved-structured-model",temperature:0.4,maxTokens:4096,retryCount:2,requestProtocol:"openai_compatible",structuredResponseFormat:"json_schema",reasoningEffort:"low",healthCooldown:{enabled:true,failureThreshold:3,cooldownMs:45000},overrides:{writer:{enabled:true,provider:"deepseek",model:"saved-override-model",retryCount:1}}};
+const loadedRouteFallback={enabled:true,healthCooldown:{enabled:true,failureThreshold:5,cooldownMs:120000},chains:{writer:[{provider:"deepseek",model:"saved-backup-model",requestProtocol:"auto",structuredResponseFormat:"auto",reasoningEffort:null}]},coolingDownTargets:[]};
+const policy=DIRECTOR_ISSUE_POLICY_PRESETS[0].policy,baseline=JSON.stringify({providers,routes,statuses,fallback,routeFallback,policy});let serverRoutes=routes,serverFallback=fallbackMode==="ready"?fallback:loadedFallback,serverRouteFallback=fallbackMode==="ready"?routeFallback:loadedRouteFallback;let failFallbackGets=fallbackMode==="error";const deferredResolvers=[];
+apiClient.defaults.adapter=async config=>{const body=config.data&&JSON.parse(config.data);calls.push({url:config.url,method:config.method,body});let data;if(config.url==="/llm/model-routes"||config.url==="/llm/model-routes/batch"){if(config.method==="put"){const updates=Array.isArray(body.routes)?body.routes:[body];serverRoutes={...serverRoutes,routes:serverRoutes.routes.map(row=>updates.find(update=>update.taskType===row.taskType)??row)};data=null;}else data=serverRoutes;}else if(config.url==="/llm/model-routes/fallback"){if(config.method==="put"){serverRouteFallback={...serverRouteFallback,...body,coolingDownTargets:serverRouteFallback.coolingDownTargets};data=serverRouteFallback;}else if(fallbackMode==="loading"&&deferredResolvers.length<2){return await new Promise(resolve=>{deferredResolvers.push(()=>resolve({config,status:200,statusText:"OK",headers:{},data:{success:true,data:serverRouteFallback}}));});}else if(failFallbackGets){throw new Error("route fallback GET failed");}else data=serverRouteFallback;}else if(config.url==="/llm/structured-fallback"){if(config.method==="put"){const nextOverrides={...(serverFallback.overrides??{})};if(body.overrides){for(const[k,v]of Object.entries(body.overrides)){if(v===null)delete nextOverrides[k];else nextOverrides[k]=v;}}serverFallback={...serverFallback,...body,...(body.overrides?{overrides:nextOverrides}:{})};data=serverFallback;}else if(fallbackMode==="loading"&&deferredResolvers.length<2){return await new Promise(resolve=>{deferredResolvers.push(()=>resolve({config,status:200,statusText:"OK",headers:{},data:{success:true,data:serverFallback}}));});}else if(failFallbackGets){throw new Error("structured fallback GET failed");}else data=serverFallback;}else if(config.url==="/llm/model-routes/connectivity")data=statuses;else if(config.url==="/settings/api-keys")data=providers;else throw new Error("Unexpected request: "+config.url);return{config,status:200,statusText:"OK",headers:{},data:{success:true,data}};};
+const cache=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:Infinity,staleTime:Infinity},mutations:{retry:false,gcTime:0}}});const seeded=[[queryKeys.settings.apiKeys,providers],[queryKeys.settings.modelRoutes,routes],[queryKeys.settings.modelRouteConnectivity,statuses]];if(fallbackMode==="ready")seeded.push([queryKeys.settings.structuredFallback,fallback],[queryKeys.settings.routeFallback,routeFallback]);for(const[key,data]of seeded)cache.setQueryData(key,{success:true,data});
 const root=createRoot(document.querySelector("main"));let allow=false;
 function View(){const[version,setVersion]=useState("v2"),[form,setForm]=useState(()=>({...createDefaultNovelBasicFormState(),postGenerationStyleReviewEnabled:false}));return kind==="routes"?<Routes/>:<Stage directorVersion={version} availableDirectorVersions={["v1","v2"]} onDirectorVersionChange={value=>{selected.push({version:value});setVersion(value);}} basicForm={form} onBasicFormChange={patch=>{selected.push(patch);setForm(current=>({...current,...patch}));}} canGenerate={allow} generationDisabledReasons={["外部中文禁用原因"]} directorVersionsError={false} onRetryDirectorVersions={()=>selected.push({retry:true})} isGenerating={false} onBack={()=>selected.push({back:true})} onGenerate={()=>selected.push({generate:true})} issuePolicy={policy} issuePolicyLoading={false} onIssuePolicyChange={value=>selected.push({policy:value})}/>;}
 const render=()=>root.render(<MemoryRouter><QueryClientProvider client={cache}><View/></QueryClientProvider></MemoryRouter>),flush=fn=>act(async()=>{await fn?.();await new Promise(resolve=>setTimeout(resolve,20));});await flush(render);await flush();
-return{calls,selected,policy,flush,locale:value=>flush(()=>setLocale(value)),allow:value=>flush(()=>{allow=value;render();}),copy:(key,params={})=>i18n.t(key,{ns:kind==="routes"?"settingsPages":"novelSetup",...params}),label:taskType=>MODEL_ROUTE_LABELS[taskType].title,status:()=>formatConnectivityStatus(statuses.statuses[1]),keys:()=>cache.getQueryCache().getAll().map(query=>JSON.stringify(query.queryKey)),unchanged:()=>baseline===JSON.stringify({providers,routes,statuses,fallback,routeFallback,policy}),cleanup:async()=>{await flush(()=>root.unmount());cache.clear();await setLocale("zh-CN");}};
+return{calls,selected,policy,flush,resolveFallbackLoads:()=>flush(()=>{while(deferredResolvers.length)deferredResolvers.shift()();}),setFailFallbackGets:value=>{failFallbackGets=value;},locale:value=>flush(()=>setLocale(value)),allow:value=>flush(()=>{allow=value;render();}),copy:(key,params={})=>i18n.t(key,{ns:kind==="routes"?"settingsPages":"novelSetup",...params}),label:taskType=>MODEL_ROUTE_LABELS[taskType].title,status:()=>formatConnectivityStatus(statuses.statuses[1]),keys:()=>cache.getQueryCache().getAll().map(query=>JSON.stringify(query.queryKey)),unchanged:()=>baseline===JSON.stringify({providers,routes,statuses,fallback,routeFallback,policy}),cleanup:async()=>{await flush(()=>root.unmount());cache.clear();await setLocale("zh-CN");}};
 }
 `},bundle:true,platform:"node",format:"esm",packages:"external",jsx:"automatic",alias:{"@":path.join(client,"src")},define:{"import.meta.env":"{}"},outfile:output,logLevel:"silent",plugins:[nodeStyles,{name:"settings-test-leaves",setup(builder){
       builder.onResolve({filter:/^react(?:\/jsx-runtime)?$/},args=>({path:args.path,external:true}));
@@ -84,8 +86,8 @@ return{calls,selected,policy,flush,locale:value=>flush(()=>setLocale(value)),all
       builder.onResolve({filter:/^@\/components\/common\/LLMSelector$/},()=>({path:"model",namespace:"fixture"}));
       builder.onResolve({filter:/^@\/components\/ui\/dialog$/},()=>({path:"dialog",namespace:"fixture"}));
       builder.onLoad({filter:/.*/,namespace:"fixture"},({path:fixture})=>({loader:"jsx",contents:fixture==="select"?
-       'import React from"react";export function Select({value,onValueChange,children}){return <select value={value} onChange={event=>onValueChange(event.target.value)}>{children}</select>;}export const SelectTrigger=()=>null,SelectValue=()=>null;export function SelectContent({children}){return <>{children}</>;}export function SelectItem({value,children}){return <option value={value}>{children}</option>;}':fixture==="search"?
-       'import React from"react";export default function Search({value,onValueChange,options,placeholder}){return <select value={value??""} onChange={event=>onValueChange(event.target.value)}><option value="">{placeholder}</option>{options.map(row=><option key={row.value} value={row.value}>{row.label??row.value}</option>)}</select>;}':fixture==="model"?
+       'import React from"react";export function Select({value,onValueChange,disabled,children}){return <select value={value} disabled={disabled} onChange={event=>onValueChange(event.target.value)}>{children}</select>;}export const SelectTrigger=()=>null,SelectValue=()=>null;export function SelectContent({children}){return <>{children}</>;}export function SelectItem({value,children}){return <option value={value}>{children}</option>;}':fixture==="search"?
+       'import React from"react";export default function Search({value,onValueChange,options,placeholder,disabled}){return <select value={value??""} disabled={disabled} onChange={event=>onValueChange(event.target.value)}><option value="">{placeholder}</option>{options.map(row=><option key={row.value} value={row.value}>{row.label??row.value}</option>)}</select>;}':fixture==="model"?
        'import React from"react";export default function Model(){return <p>用户中文模型参数</p>;}':
        'import React from"react";export function Dialog({open,children}){return open?<div>{children}</div>:null;}const Box=({children})=><div>{children}</div>;export const DialogContent=Box,DialogDescription=Box,DialogHeader=Box,DialogTitle=Box,AppDialogContent=({title,description,children,footer})=><div><div>{title}</div>{description?<div>{description}</div>:null}{children}{footer}</div>;'}));
     }}]});
@@ -179,6 +181,71 @@ return{calls,selected,policy,flush,locale:value=>flush(()=>setLocale(value)),all
       await click(button(h.copy("saveRecoverySettings"),structuredCard));
       const removedStructured=h.calls.filter(c=>c.method==="put"&&c.url==="/llm/structured-fallback").at(-1);
       assert.deepEqual(removedStructured.body.overrides,{planner:null});
+    });
+    await run("fallback and structured recovery cards block editing and saving while loading until GET succeeds",async()=>{
+      h=await mount("routes",{fallbackMode:"loading"});
+      const chainCard=card(h.copy("routeFallbackTitle"));
+      const structuredCard=card(h.copy("structuredRequestRecovery"));
+      assert.ok(chainCard.querySelector('[role="status"]').textContent.includes(h.copy("routeFallbackLoading")));
+      assert.ok(structuredCard.querySelector('[role="status"]').textContent.includes(h.copy("structuredFallbackLoading")));
+      assert.equal(chainCard.querySelector("h3").textContent.includes(h.copy("routeFallbackStatusOff")),false);
+      assert.equal(button(h.copy("routeFallbackSaveButton"),chainCard).disabled,true);
+      assert.equal(button(h.copy("saveRecoverySettings"),structuredCard).disabled,true);
+      assert.equal(button(h.copy("routeFallbackAddChain"),chainCard).disabled,true);
+      assert.equal(button(h.copy("structuredOverridesAdd"),structuredCard).disabled,true);
+      for(const el of [...chainCard.querySelectorAll("input,select,[role='switch']"),...structuredCard.querySelectorAll("input,select,[role='switch']")]){
+        assert.equal(el.disabled,true);
+      }
+      await h.locale("en");
+      assert.ok(chainCard.querySelector('[role="status"]').textContent.includes("Loading task route fallback chain settings"));
+      assert.ok(structuredCard.querySelector('[role="status"]').textContent.includes("Loading structured request recovery settings"));
+      await click(button(h.copy("routeFallbackSaveButton"),chainCard));
+      await click(button(h.copy("saveRecoverySettings"),structuredCard));
+      assert.equal(h.calls.filter(c=>c.method==="put").length,0);
+
+      await h.resolveFallbackLoads();
+      assert.equal(chainCard.querySelector('[role="status"]'),null);
+      assert.equal(structuredCard.querySelector('[role="status"]'),null);
+      assert.equal(button(h.copy("routeFallbackSaveButton"),chainCard).disabled,false);
+      assert.equal(button(h.copy("saveRecoverySettings"),structuredCard).disabled,false);
+      assert.equal(chainCard.querySelectorAll('[role="switch"]')[0].getAttribute("aria-checked"),"true");
+      assert.equal(chainCard.querySelector("#route-fallback-threshold").value,"5");
+      assert.ok([...chainCard.querySelectorAll("input")].some(el=>el.value==="saved-backup-model"));
+      assert.equal(structuredCard.querySelector('[role="switch"]').getAttribute("aria-checked"),"true");
+      assert.ok([...structuredCard.querySelectorAll("input")].some(el=>el.value==="saved-structured-model"));
+      assert.ok([...structuredCard.querySelectorAll("input")].some(el=>el.value==="saved-override-model"));
+    });
+    await run("fallback and structured recovery cards block editing and saving on load failure and recover on reload",async()=>{
+      h=await mount("routes",{fallbackMode:"error"});
+      const chainCard=card(h.copy("routeFallbackTitle"));
+      const structuredCard=card(h.copy("structuredRequestRecovery"));
+      assert.ok(chainCard.querySelector('[role="alert"]').textContent.includes(h.copy("routeFallbackLoadFailed")));
+      assert.ok(structuredCard.querySelector('[role="alert"]').textContent.includes(h.copy("structuredFallbackLoadFailed")));
+      assert.equal(chainCard.querySelector("h3").textContent.includes(h.copy("routeFallbackStatusOff")),false);
+      assert.equal(button(h.copy("routeFallbackSaveButton"),chainCard).disabled,true);
+      assert.equal(button(h.copy("saveRecoverySettings"),structuredCard).disabled,true);
+      assert.equal(button(h.copy("routeFallbackAddChain"),chainCard).disabled,true);
+      assert.equal(button(h.copy("structuredOverridesAdd"),structuredCard).disabled,true);
+      for(const el of [...chainCard.querySelectorAll("input,select,[role='switch']"),...structuredCard.querySelectorAll("input,select,[role='switch']")]){
+        assert.equal(el.disabled,true);
+      }
+      await h.locale("en");
+      assert.ok(chainCard.querySelector('[role="alert"]').textContent.includes("Failed to load task route fallback chain settings"));
+      assert.ok(structuredCard.querySelector('[role="alert"]').textContent.includes("Failed to load structured request recovery settings"));
+      await click(button(h.copy("routeFallbackSaveButton"),chainCard));
+      await click(button(h.copy("saveRecoverySettings"),structuredCard));
+      assert.equal(h.calls.filter(c=>c.method==="put").length,0);
+
+      h.setFailFallbackGets(false);
+      await click(button(h.copy("reload"),chainCard));
+      await click(button(h.copy("reload"),structuredCard));
+      assert.equal(chainCard.querySelector('[role="alert"]'),null);
+      assert.equal(structuredCard.querySelector('[role="alert"]'),null);
+      assert.equal(button(h.copy("routeFallbackSaveButton"),chainCard).disabled,false);
+      assert.equal(button(h.copy("saveRecoverySettings"),structuredCard).disabled,false);
+      assert.ok([...chainCard.querySelectorAll("input")].some(el=>el.value==="saved-backup-model"));
+      assert.ok([...structuredCard.querySelectorAll("input")].some(el=>el.value==="saved-structured-model"));
+      assert.ok([...structuredCard.querySelectorAll("input")].some(el=>el.value==="saved-override-model"));
     });
     await run("opening readiness preserves its version, policy and generation gate",async()=>{
       h=await mount("stage");const version=document.querySelector("#opening-director-version"),toggle=document.querySelector('[role="switch"]'),details=document.querySelector("details");

@@ -163,6 +163,10 @@ export default function ModelRoutesPage() {
   const useProviderDefaultOutputLimit = modelRoutes?.useProviderDefaultOutputLimit ?? false;
   const modelRouteConnectivity = modelRouteConnectivityQuery.data?.data;
   const structuredFallback = structuredFallbackQuery.data?.data;
+  const isStructuredFallbackReady = structuredFallbackQuery.isSuccess && structuredFallback != null;
+  const isStructuredFallbackLoadError = structuredFallbackQuery.isError
+    || (structuredFallbackQuery.isSuccess && structuredFallback == null);
+  const isStructuredFallbackLoading = !isStructuredFallbackReady && !isStructuredFallbackLoadError;
   const taskTypes = modelRoutes?.taskTypes ?? [];
   const providerOptions = useMemo(() => providerConfigs.map((item) => item.provider), [providerConfigs]);
   const routeMap = useMemo(() => new Map((modelRoutes?.routes ?? []).map((item) => [item.taskType, item])), [modelRoutes?.routes]);
@@ -297,6 +301,7 @@ export default function ModelRoutesPage() {
   }
 
   function patchStructuredFallbackDraft(patch: Partial<StructuredFallbackDraft>) {
+    if (!isStructuredFallbackReady) return;
     const current = getStructuredFallbackDraft();
     setStructuredFallbackDraft({
       ...current,
@@ -491,9 +496,10 @@ export default function ModelRoutesPage() {
                 min="0"
                 max="3"
                 step="1"
+                disabled={!isStructuredFallbackReady}
                 value={fallbackDraft.retryCount}
                 onChange={(event) => patchStructuredFallbackDraft({ retryCount: event.target.value })}
-                className="h-9 w-20 rounded-md border border-input bg-background px-2 text-sm"
+                className="h-9 w-20 rounded-md border border-input bg-background px-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label={uiI18n.t("retriesForServerErrors", {ns: "settingsPages"})}
               />
               <span className="text-sm text-muted-foreground">{uiI18n.t("times", {ns: "settingsPages"})}</span>
@@ -507,6 +513,7 @@ export default function ModelRoutesPage() {
             </div>
             <Switch
               checked={fallbackDraft.enabled}
+              disabled={!isStructuredFallbackReady}
               onCheckedChange={(checked) => patchStructuredFallbackDraft({ enabled: checked })}
             />
           </div>
@@ -514,6 +521,7 @@ export default function ModelRoutesPage() {
           <ModelRouteFields
             useProviderDefaultOutputLimit={useProviderDefaultOutputLimit}
             draft={fallbackDraft}
+            disabled={!isStructuredFallbackReady}
             providerConfigs={providerConfigs}
             providerOptions={providerOptions}
             onPatch={patchStructuredFallbackDraft}
@@ -534,63 +542,104 @@ export default function ModelRoutesPage() {
             useProviderDefaultOutputLimit={useProviderDefaultOutputLimit}
             healthCooldown={activeStructuredCooldownDraft}
             overrides={activeStructuredOverridesDraft}
-            onPatchHealthCooldown={(patch) => setStructuredCooldownDraft((prev) => ({
-              ...(prev ?? healthCooldownToDraft(structuredFallback?.healthCooldown)),
-              ...patch,
-            }))}
-            onAddOverride={(key, entry) => setStructuredOverridesDraft((prev) => ({
-              ...(prev ?? activeStructuredOverridesDraft),
-              [key]: entry,
-            }))}
-            onPatchOverride={(key, patch) => setStructuredOverridesDraft((prev) => {
-              const current = prev ?? activeStructuredOverridesDraft;
-              if (!current[key]) return current;
-              return { ...current, [key]: { ...current[key], ...patch } };
-            })}
-            onRemoveOverride={(key) => setStructuredOverridesDraft((prev) => {
-              const next = { ...(prev ?? activeStructuredOverridesDraft) };
-              delete next[key];
-              return next;
-            })}
+            disabled={!isStructuredFallbackReady}
+            onPatchHealthCooldown={(patch) => {
+              if (!isStructuredFallbackReady) return;
+              setStructuredCooldownDraft((prev) => ({
+                ...(prev ?? healthCooldownToDraft(structuredFallback?.healthCooldown)),
+                ...patch,
+              }));
+            }}
+            onAddOverride={(key, entry) => {
+              if (!isStructuredFallbackReady) return;
+              setStructuredOverridesDraft((prev) => ({
+                ...(prev ?? activeStructuredOverridesDraft),
+                [key]: entry,
+              }));
+            }}
+            onPatchOverride={(key, patch) => {
+              if (!isStructuredFallbackReady) return;
+              setStructuredOverridesDraft((prev) => {
+                const current = prev ?? activeStructuredOverridesDraft;
+                if (!current[key]) return current;
+                return { ...current, [key]: { ...current[key], ...patch } };
+              });
+            }}
+            onRemoveOverride={(key) => {
+              if (!isStructuredFallbackReady) return;
+              setStructuredOverridesDraft((prev) => {
+                const next = { ...(prev ?? activeStructuredOverridesDraft) };
+                delete next[key];
+                return next;
+              });
+            }}
           />
 
-          <div className="flex items-center justify-end gap-2">
-            <Button
-              size="sm"
-              onClick={() => {
-                const hasOverrideErrors = structuredOverridesDraft
-                  ? Object.values(structuredOverridesDraft).some((item) => Object.keys(validateStructuredOverrideDraft(item)).length > 0)
-                  : false;
-                const hasCooldownErrors = structuredCooldownDraft
-                  ? healthCooldownHasErrors(structuredCooldownDraft)
-                  : false;
-                if (routeDraftHasErrors(fallbackDraft) || hasOverrideErrors || hasCooldownErrors) {
-                  setActionResult({key:"settingsPages:routesFixInvalidRouteValuesBeforeSaving",fallback:"请先改正无效的温度或输出上限，再保存。"});
-                  return;
-                }
-                const payload: SaveStructuredFallbackPayload = {
-                  enabled: fallbackDraft.enabled,
-                  provider: fallbackDraft.provider,
-                  model: fallbackDraft.model,
-                  temperature: fallbackDraft.temperature.trim() ? Number(fallbackDraft.temperature) : 0.2,
-                  maxTokens: fallbackDraft.maxTokens.trim() ? Number(fallbackDraft.maxTokens) : null,
-                  retryCount: parseStructuredRetryCount(fallbackDraft.retryCount),
-                  requestProtocol: fallbackDraft.requestProtocol,
-                  structuredResponseFormat: fallbackDraft.structuredResponseFormat,
-                  reasoningEffort: fallbackDraft.reasoningEffort || null,
-                  ...(structuredOverridesDraft !== null
-                    ? { overrides: buildStructuredOverridesPatch(structuredFallback?.overrides, structuredOverridesDraft) }
-                    : {}),
-                  ...(structuredCooldownDraft !== null
-                    ? { healthCooldown: buildHealthCooldownPayload(structuredCooldownDraft) }
-                    : {}),
-                };
-                saveStructuredFallbackMutation.mutate(payload);
-              }}
-              disabled={saveStructuredFallbackMutation.isPending || !fallbackDraft.provider.trim() || !fallbackDraft.model.trim()}
-            >
-              {saveStructuredFallbackMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "settingsPages"}) : uiI18n.t("saveRecoverySettings", {ns: "settingsPages"})}
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+            {isStructuredFallbackLoadError ? (
+              <p role="alert" className="text-xs text-destructive">
+                {uiI18n.t("structuredFallbackLoadFailed", { ns: "settingsPages" })}
+              </p>
+            ) : isStructuredFallbackLoading ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                {uiI18n.t("structuredFallbackLoading", { ns: "settingsPages" })}
+              </p>
+            ) : (
+              <div />
+            )}
+            <div className="flex items-center gap-2">
+              {isStructuredFallbackLoadError ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={structuredFallbackQuery.isFetching}
+                  onClick={() => {
+                    void structuredFallbackQuery.refetch();
+                  }}
+                >
+                  {uiI18n.t("reload", { ns: "settingsPages" })}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  if (!isStructuredFallbackReady) return;
+                  const hasOverrideErrors = structuredOverridesDraft
+                    ? Object.values(structuredOverridesDraft).some((item) => Object.keys(validateStructuredOverrideDraft(item)).length > 0)
+                    : false;
+                  const hasCooldownErrors = structuredCooldownDraft
+                    ? healthCooldownHasErrors(structuredCooldownDraft)
+                    : false;
+                  if (routeDraftHasErrors(fallbackDraft) || hasOverrideErrors || hasCooldownErrors) {
+                    setActionResult({key:"settingsPages:routesFixInvalidRouteValuesBeforeSaving",fallback:"请先改正无效的温度或输出上限，再保存。"});
+                    return;
+                  }
+                  const payload: SaveStructuredFallbackPayload = {
+                    enabled: fallbackDraft.enabled,
+                    provider: fallbackDraft.provider,
+                    model: fallbackDraft.model,
+                    temperature: fallbackDraft.temperature.trim() ? Number(fallbackDraft.temperature) : 0.2,
+                    maxTokens: fallbackDraft.maxTokens.trim() ? Number(fallbackDraft.maxTokens) : null,
+                    retryCount: parseStructuredRetryCount(fallbackDraft.retryCount),
+                    requestProtocol: fallbackDraft.requestProtocol,
+                    structuredResponseFormat: fallbackDraft.structuredResponseFormat,
+                    reasoningEffort: fallbackDraft.reasoningEffort || null,
+                    ...(structuredOverridesDraft !== null
+                      ? { overrides: buildStructuredOverridesPatch(structuredFallback?.overrides, structuredOverridesDraft) }
+                      : {}),
+                    ...(structuredCooldownDraft !== null
+                      ? { healthCooldown: buildHealthCooldownPayload(structuredCooldownDraft) }
+                      : {}),
+                  };
+                  saveStructuredFallbackMutation.mutate(payload);
+                }}
+                disabled={!isStructuredFallbackReady || saveStructuredFallbackMutation.isPending || !fallbackDraft.provider.trim() || !fallbackDraft.model.trim()}
+              >
+                {saveStructuredFallbackMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "settingsPages"}) : uiI18n.t("saveRecoverySettings", {ns: "settingsPages"})}
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
