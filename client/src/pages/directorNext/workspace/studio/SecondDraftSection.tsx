@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpenCheck, Check, Loader2, RotateCcw, Wand2 } from "lucide-react";
 import type {
@@ -82,6 +82,12 @@ export function SecondDraftSection({
   const [batchCompleted, setBatchCompleted] = useState(false);
   const [activeUndoReceiptId, setActiveUndoReceiptId] = useState<string | null>(null);
   const [sessionHydrated, setSessionHydrated] = useState(false);
+  const persistSeqRef = useRef(0);
+  const persistChainRef = useRef(Promise.resolve());
+  const excludedIdsRef = useRef(excludedIds);
+  const proposalStatusesRef = useRef(proposalStatuses);
+  excludedIdsRef.current = excludedIds;
+  proposalStatusesRef.current = proposalStatuses;
 
   const passLabel = (pass: SecondDraftPassType) => {
     switch (pass) {
@@ -146,16 +152,37 @@ export function SecondDraftSection({
     setSessionHydrated(true);
   }, [sessionQuery.data, sessionHydrated, t]);
 
-  const persistExclusions = async (nextExcluded: Set<string>) => {
-    if (preview || !plan) return;
-    const updated = await updateNovelSecondDraftSession(novelId, {
-      excludedProposalIds: Array.from(nextExcluded),
-    });
-    if (updated.success && updated.data) {
-      setExcludedIds(new Set(updated.data.excludedProposalIds));
-      setProposalStatuses(updated.data.proposalStatuses);
-    }
-    await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
+  const persistExclusions = (
+    nextExcluded: Set<string>,
+    rollback: {
+      excludedIds: Set<string>;
+      proposalStatuses: Record<string, SecondDraftProposalStatus>;
+    },
+  ) => {
+    if (preview || !plan) return persistChainRef.current;
+    const seq = persistSeqRef.current;
+    const run = async () => {
+      try {
+        const updated = await updateNovelSecondDraftSession(novelId, {
+          excludedProposalIds: Array.from(nextExcluded),
+        });
+        if (seq !== persistSeqRef.current) return;
+        if (!updated.success || !updated.data) {
+          throw new Error(updated.error || t("readerStudio.secondDraft.runError"));
+        }
+        setExcludedIds(new Set(updated.data.excludedProposalIds));
+        setProposalStatuses(updated.data.proposalStatuses);
+        await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
+      } catch (error) {
+        if (seq === persistSeqRef.current) {
+          setExcludedIds(new Set(rollback.excludedIds));
+          setProposalStatuses(rollback.proposalStatuses);
+        }
+        throw error;
+      }
+    };
+    persistChainRef.current = persistChainRef.current.then(run, run);
+    return persistChainRef.current;
   };
 
   const togglePass = (pass: SecondDraftPassType) => {
@@ -167,19 +194,22 @@ export function SecondDraftSection({
   };
 
   const toggleProposal = (proposalId: string) => {
-    setExcludedIds((prev) => {
-      const next = new Set(prev);
-      const excluding = !next.has(proposalId);
-      if (excluding) next.add(proposalId);
-      else next.delete(proposalId);
-      setProposalStatuses((statuses) => ({
-        ...statuses,
-        [proposalId]: excluding ? "skipped" : "pending",
-      }));
-      void persistExclusions(next).catch((error) => {
-        toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
-      });
-      return next;
+    const excluding = !excludedIds.has(proposalId);
+    const next = new Set(excludedIds);
+    if (excluding) next.add(proposalId);
+    else next.delete(proposalId);
+    const rollback = {
+      excludedIds: new Set(excludedIds),
+      proposalStatuses: { ...proposalStatuses },
+    };
+    persistSeqRef.current += 1;
+    setExcludedIds(next);
+    setProposalStatuses((statuses) => ({
+      ...statuses,
+      [proposalId]: excluding ? "skipped" : "pending",
+    }));
+    void persistExclusions(next, rollback).catch((error) => {
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
     });
   };
 
@@ -248,15 +278,19 @@ export function SecondDraftSection({
   const applyMutation = useMutation({
     mutationFn: async () => {
       if (!plan) throw new Error(t("readerStudio.secondDraft.runError"));
+      await persistChainRef.current.catch(() => undefined);
+      const currentExcluded = excludedIdsRef.current;
+      const currentStatuses = proposalStatusesRef.current;
       const selectedProposals = plan.proposals.filter((proposal) => {
-        const status = proposalStatuses[proposal.proposalId] ?? proposal.status;
-        return status === "pending" && !excludedIds.has(proposal.proposalId);
+        const status = currentStatuses[proposal.proposalId] ?? proposal.status;
+        return status === "pending" && !currentExcluded.has(proposal.proposalId);
       });
       if (selectedProposals.length === 0) {
         throw new Error(t("readerStudio.secondDraft.runError"));
       }
       const response = await applyNovelSecondDraftProposals(novelId, {
         proposals: selectedProposals,
+        excludeProposalIds: Array.from(currentExcluded),
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || t("readerStudio.secondDraft.runError"));

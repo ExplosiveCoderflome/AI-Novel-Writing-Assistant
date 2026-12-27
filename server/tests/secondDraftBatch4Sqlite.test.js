@@ -518,3 +518,88 @@ test("Batch 4 #647: neighbor snippets use previous tail and next head; concurren
     await cleanupNovel(novelId);
   }
 });
+
+test("Batch 4: apply marks excludeProposalIds skipped even when those items are omitted from proposals", async () => {
+  const novelId = "d7-batch4-apply-exclude-omitted";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "排除项随应用收口" } });
+  await prisma.chapter.create({
+    data: {
+      id: `${novelId}-c1`,
+      novelId,
+      order: 1,
+      title: "第1章",
+      content: "林舟心里涌起一阵难以言喻的难过，他盯着桌上的旧信沉默了许久。",
+      authorProvenance: "ai_generated",
+    },
+  });
+  await prisma.chapter.create({
+    data: {
+      id: `${novelId}-c2`,
+      novelId,
+      order: 2,
+      title: "第2章",
+      content: "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。",
+      authorProvenance: "ai_generated",
+    },
+  });
+
+  promptRunner.setPromptRunnerStructuredInvokerForTests(async () => ({
+    data: {
+      summary: "两章各有一处可精修建议。",
+      proposals: [
+        {
+          pass: "continuity",
+          priority: "p0",
+          chapterOrder: 1,
+          targetQuote: "林舟心里涌起一阵难以言喻的难过",
+          replacementText: "林舟把茶杯推远半寸，指节慢慢收紧",
+          reason: "用具体动作替代内心解释腔",
+          dependsOnChapterOrders: [],
+        },
+        {
+          pass: "continuity",
+          priority: "p1",
+          chapterOrder: 2,
+          targetQuote: "雨夜里她推开旧邮局木门",
+          replacementText: "雨停后她推开旧邮局木门",
+          reason: "时间线更清楚",
+          dependsOnChapterOrders: [],
+        },
+      ],
+    },
+    tokenUsage: null,
+    repairUsed: false,
+    repairAttempts: 0,
+    diagnostics: {},
+  }));
+
+  try {
+    const plan = await generateSecondDraftPlan({
+      novelId,
+      fromChapterOrder: 1,
+      toChapterOrder: 2,
+      passes: ["continuity"],
+    });
+    assert.equal(plan.proposals.length, 2);
+    const keep = plan.proposals.find((item) => item.chapterOrder === 1);
+    const excluded = plan.proposals.find((item) => item.chapterOrder === 2);
+    assert.ok(keep && excluded);
+
+    const applied = await applySecondDraftProposals({
+      novelId,
+      proposals: [keep],
+      excludeProposalIds: [excluded.proposalId],
+    });
+    assert.deepEqual(applied.appliedIds, [keep.proposalId]);
+    assert.deepEqual(applied.skippedIds, [excluded.proposalId]);
+
+    const session = await getSecondDraftSessionView(novelId);
+    assert.ok(session.pendingSession);
+    assert.equal(session.pendingSession.proposalStatuses[keep.proposalId], "accepted");
+    assert.equal(session.pendingSession.proposalStatuses[excluded.proposalId], "skipped");
+  } finally {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    await cleanupNovel(novelId);
+  }
+});

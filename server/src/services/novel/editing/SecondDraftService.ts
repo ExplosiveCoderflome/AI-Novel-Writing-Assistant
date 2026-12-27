@@ -449,14 +449,8 @@ export async function applySecondDraftProposals(input: {
   label?: string;
 }): Promise<SecondDraftBatchApplyResult> {
   const excluded = new Set(input.excludeProposalIds ?? []);
-  const skippedIds: string[] = [];
-  const selected = input.proposals.filter((p) => {
-    if (excluded.has(p.proposalId)) {
-      skippedIds.push(p.proposalId);
-      return false;
-    }
-    return true;
-  });
+  const skippedIds: string[] = Array.from(excluded);
+  const selected = input.proposals.filter((p) => !excluded.has(p.proposalId));
 
   if (selected.length === 0) {
     return {

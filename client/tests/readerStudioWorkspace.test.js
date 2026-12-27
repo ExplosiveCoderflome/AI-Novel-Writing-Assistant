@@ -70,6 +70,8 @@ test("NovelWorkspace mounts reader_studio lazily with zero nested card bloat and
   assert.match(readerSrc, /onHandoffToBookEdit/);
   assert.match(secondDraftSrc, /applyNovelSecondDraftProposals/);
   assert.match(secondDraftSrc, /status === "pending" && !excludedIds.has/);
+  assert.match(secondDraftSrc, /excludeProposalIds: Array.from\(currentExcluded\)/);
+  assert.doesNotMatch(secondDraftSrc, /setExcludedIds\(\(prev\) => \{/);
   assert.match(secondDraftSrc, /setPlan\(null\)/);
   assert.match(secondDraftSrc, /undoNovelSecondDraftReceipt/);
   assert.match(secondDraftSrc, /SafeChapterRewriteBox/);
@@ -962,6 +964,243 @@ test("Batch 4 second-draft UI: exclusion badge, pending-only apply, and remainin
   await flushUi(act);
   const secondApply = requests.filter((item) => item.url.endsWith("/v1/second-draft/apply")).at(-1);
   assert.deepEqual((secondApply?.body?.proposals ?? []).map((item) => item.proposalId), ["p-2"]);
+
+  await act(async () => root.unmount());
+  queryClient.clear();
+});
+
+test("Batch 4 second-draft UI: exclusion persist is not issued from a state updater, apply sends exclude ids, and failed persist rolls back", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { SecondDraftSection } from './pages/directorNext/workspace/studio/SecondDraftSection';",
+    "export { apiClient } from './api/client';",
+    "export { setLocale } from './i18n';",
+    "export { toast } from './components/ui/toast';",
+  ], { visual: true });
+
+  const { act, createElement, StrictMode } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("zh-CN");
+
+  const requests = [];
+  const origAdapter = components.apiClient.defaults.adapter;
+  const origToastError = components.toast.error;
+  const toastErrors = [];
+  let sessionPending = null;
+  let failNextPut = false;
+  const plan = {
+    planId: "plan-exclude-apply",
+    novelId: "novel-studio-1",
+    summary: "发现 2 条可精修建议",
+    passesExecuted: ["continuity"],
+    skippedPasses: [],
+    rejectedUnverifiedCount: 0,
+    createdAt: "2026-12-25T00:00:00Z",
+    proposals: [
+      {
+        proposalId: "p-1",
+        pass: "continuity",
+        priority: "p0",
+        chapterId: "ch-1",
+        chapterOrder: 1,
+        chapterTitle: "雨夜旧信",
+        sourceContentHash: "h1",
+        isWholeChapterRewrite: false,
+        targetQuote: "原句一",
+        replacementText: "新句一",
+        quoteVerified: true,
+        quoteOccurrencesCount: 1,
+        reason: "更克制",
+        dependsOnChapterOrders: [],
+        status: "pending",
+      },
+      {
+        proposalId: "p-2",
+        pass: "continuity",
+        priority: "p1",
+        chapterId: "ch-2",
+        chapterOrder: 2,
+        chapterTitle: "柜台对质",
+        sourceContentHash: "h2",
+        isWholeChapterRewrite: false,
+        targetQuote: "原句二",
+        replacementText: "新句二",
+        quoteVerified: true,
+        quoteOccurrencesCount: 1,
+        reason: "衔接前章",
+        dependsOnChapterOrders: [],
+        status: "pending",
+      },
+    ],
+  };
+
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+    components.toast.error = origToastError;
+  });
+  components.toast.error = (msg) => {
+    toastErrors.push(String(msg));
+    return "err";
+  };
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const method = String(config.method ?? "get").toUpperCase();
+    const body = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
+    requests.push({ method, url, body });
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.endsWith("/v1/second-draft/session") && method === "GET") {
+      return ok({ pendingSession: sessionPending, undoableReceipts: [] });
+    }
+    if (url.endsWith("/v1/second-draft/session") && method === "PUT") {
+      if (failNextPut) {
+        failNextPut = false;
+        throw new Error("session persist failed");
+      }
+      const excludedProposalIds = Array.isArray(body?.excludedProposalIds) ? body.excludedProposalIds : [];
+      const proposalStatuses = { ...(sessionPending?.proposalStatuses ?? { "p-1": "pending", "p-2": "pending" }) };
+      for (const proposal of plan.proposals) {
+        if (excludedProposalIds.includes(proposal.proposalId) && proposalStatuses[proposal.proposalId] === "pending") {
+          proposalStatuses[proposal.proposalId] = "skipped";
+        }
+        if (!excludedProposalIds.includes(proposal.proposalId) && proposalStatuses[proposal.proposalId] === "skipped") {
+          proposalStatuses[proposal.proposalId] = "pending";
+        }
+      }
+      sessionPending = {
+        sessionId: "sd-session-exclude",
+        novelId: "novel-studio-1",
+        plan: {
+          ...plan,
+          proposals: plan.proposals.map((proposal) => ({
+            ...proposal,
+            status: proposalStatuses[proposal.proposalId] ?? proposal.status,
+          })),
+        },
+        excludedProposalIds,
+        proposalStatuses,
+        fromChapterOrder: 1,
+        toChapterOrder: 2,
+        selectedPasses: ["continuity"],
+        completedPasses: sessionPending?.completedPasses ?? [],
+        nextPassHint: sessionPending?.nextPassHint ?? null,
+        updatedAt: "2026-12-25T00:00:00Z",
+      };
+      return ok(sessionPending);
+    }
+    if (url.endsWith("/v1/second-draft/plan")) {
+      sessionPending = {
+        sessionId: "sd-session-exclude",
+        novelId: "novel-studio-1",
+        plan,
+        excludedProposalIds: [],
+        proposalStatuses: { "p-1": "pending", "p-2": "pending" },
+        fromChapterOrder: 1,
+        toChapterOrder: 2,
+        selectedPasses: ["continuity"],
+        completedPasses: [],
+        nextPassHint: null,
+        updatedAt: "2026-12-25T00:00:00Z",
+      };
+      return ok(plan);
+    }
+    if (url.endsWith("/v1/second-draft/apply")) {
+      const proposals = body.proposals ?? [];
+      const excludeProposalIds = body.excludeProposalIds ?? [];
+      const proposalStatuses = { ...(sessionPending?.proposalStatuses ?? {}) };
+      const appliedIds = [];
+      for (const proposal of proposals) {
+        if (excludeProposalIds.includes(proposal.proposalId)) continue;
+        proposalStatuses[proposal.proposalId] = "accepted";
+        appliedIds.push(proposal.proposalId);
+      }
+      for (const proposalId of excludeProposalIds) {
+        proposalStatuses[proposalId] = "skipped";
+      }
+      sessionPending = sessionPending
+        ? {
+          ...sessionPending,
+          excludedProposalIds: excludeProposalIds,
+          proposalStatuses,
+          completedPasses: ["continuity"],
+          nextPassHint: ["structure", "language"],
+        }
+        : sessionPending;
+      return ok({
+        appliedIds,
+        skippedIds: excludeProposalIds,
+        failedItems: [],
+        impactedDownstreamChapterCounts: {},
+        undoReceipt: {
+          receiptId: "rcpt-exclude-apply",
+          novelId: "novel-studio-1",
+          snapshotId: "snap-exclude-apply",
+          appliedAt: "2026-12-25T00:00:00Z",
+          createdAt: "2026-12-25T00:00:00Z",
+          chapterCount: 1,
+          affectedChapterOrders: [1],
+          entries: appliedIds.map((proposalId) => ({
+            proposalId,
+            chapterId: "ch-1",
+            chapterOrder: 1,
+            beforeContentHash: "before",
+            afterContentHash: "after",
+            beforeContent: "before",
+            afterContent: "after",
+          })),
+        },
+      });
+    }
+    throw new Error(`Unexpected API call: ${method} ${url}`);
+  };
+
+  const chapters = [
+    { id: "ch-1", order: 1, title: "雨夜旧信", content: "旧正文内容", wordCount: 5, status: "completed", updatedAt: "2026-12-25T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+    { id: "ch-2", order: 2, title: "柜台对质", content: "旧二章正文", wordCount: 5, status: "completed", updatedAt: "2026-12-25T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+  ];
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(createElement(
+      StrictMode,
+      null,
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(components.SecondDraftSection, { novelId: "novel-studio-1", chapters, maxReadableChapterOrder: 2 }),
+      ),
+    ));
+  });
+  await flushUi(act);
+
+  const genBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.secondDraft.generateAction));
+  assert.ok(genBtn);
+  await act(async () => { genBtn.click(); });
+  await flushUi(act);
+
+  failNextPut = true;
+  const p2Checkbox = [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("柜台对质"))?.querySelector("input");
+  assert.ok(p2Checkbox);
+  await act(async () => { p2Checkbox.click(); });
+  await flushUi(act, 8);
+  const p2AfterFail = [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("柜台对质"));
+  assert.ok(p2AfterFail?.textContent?.includes(zhReaderStudio.secondDraft.statusPending), "failed exclusion persist must roll the badge back to pending");
+  assert.ok(toastErrors.length > 0, "failed exclusion persist must surface an error");
+
+  const putCountBeforeToggle = requests.filter((item) => item.method === "PUT" && item.url.endsWith("/v1/second-draft/session")).length;
+  await act(async () => { p2Checkbox.click(); });
+  await flushUi(act);
+  const putCountAfterToggle = requests.filter((item) => item.method === "PUT" && item.url.endsWith("/v1/second-draft/session")).length;
+  assert.equal(putCountAfterToggle, putCountBeforeToggle + 1, "one exclusion toggle must persist once under StrictMode");
+  const p2Skipped = [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("柜台对质"));
+  assert.ok(p2Skipped?.textContent?.includes(zhReaderStudio.secondDraft.statusSkipped));
+
+  const applyBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("采纳所选修改"));
+  assert.ok(applyBtn);
+  await act(async () => { applyBtn.click(); });
+  await flushUi(act, 8);
+  const applyReq = requests.filter((item) => item.url.endsWith("/v1/second-draft/apply")).at(-1);
+  assert.deepEqual((applyReq?.body?.proposals ?? []).map((item) => item.proposalId), ["p-1"]);
+  assert.deepEqual(applyReq?.body?.excludeProposalIds ?? [], ["p-2"]);
 
   await act(async () => root.unmount());
   queryClient.clear();
