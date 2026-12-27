@@ -3,4 +3,5 @@ export {
   prepareSafeChapterRewriteCandidate,
   applySecondDraftProposals,
   undoSecondDraftReceipt,
+  setSecondDraftImpactAnalyzerForTests,
 } from "./SecondDraftService";

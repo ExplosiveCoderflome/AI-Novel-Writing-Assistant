@@ -111,7 +111,8 @@ export default {
     undoneToast: "已恢复整章重写前的原始正文。",
   },
   branching: {
-    intro: "在不改动当前正式正文的前提下，以指定章节为分叉点推演多条走向、评估收益与代价，支持试写关键场景并在确认后安全合入。",
+    intro: "在不改动当前正式正文的前提下，以指定章节为分叉点推演多条走向、评估收益与代价，并试写关键场景进行只读对比。",
+    readOnlyNotice: "当前仅开放只读推演与路线对比，不会改动你的正式章节。",
     forkChapterLabel: "分叉章节",
     questionLabel: "你想探索的剧情假设",
     questionPlaceholder: "例如：如果主角在这里没有救下同伴，后续会怎样发展？",

@@ -118,27 +118,29 @@ export async function buildEnrichedSnapshotData(params: {
   volumes?: VolumePlan[] | null;
   activeVolumeVersionId?: string | null;
   metaInput?: SnapshotCreateMetaInput;
+  db?: Pick<typeof prisma, "novel" | "volumePlanVersion" | "outlineBookBinding" | "chapter">;
 }): Promise<string> {
   const { novelId, basePayload, triggerType, label, volumes, activeVolumeVersionId, metaInput } = params;
+  const db = params.db ?? prisma;
   const [novelRow, activeVersionRow, outlineBindingRow, chapterMetaRows] = await Promise.all([
-    prisma.novel.findUnique({
+    db.novel.findUnique({
       where: { id: novelId },
       select: { storyWorldSliceJson: true, storyWorldSliceSchemaVersion: true },
     }),
-    typeof prisma.volumePlanVersion?.findFirst === "function"
-      ? prisma.volumePlanVersion.findFirst({
+    typeof db.volumePlanVersion?.findFirst === "function"
+      ? db.volumePlanVersion.findFirst({
         where: { novelId, status: "active" },
         orderBy: [{ version: "desc" }],
         select: { id: true, version: true },
       })
       : Promise.resolve(null),
-    typeof prisma.outlineBookBinding?.findUnique === "function"
-      ? prisma.outlineBookBinding.findUnique({
+    typeof db.outlineBookBinding?.findUnique === "function"
+      ? db.outlineBookBinding.findUnique({
         where: { novelId },
         select: { projectId: true, revisionId: true, revisionVersion: true },
       })
       : Promise.resolve(null),
-    prisma.chapter.findMany({
+    db.chapter.findMany({
       where: { novelId },
       select: { id: true, authorProvenance: true, humanEditedAt: true },
     }),

@@ -7,13 +7,13 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (rel) => fs.readFileSync(path.resolve(here, rel), "utf8");
 
-test("B-1: StoryBranchingSection syncs merge target chapter with forkOrder and excludes historical chapters", () => {
+test("B-1: StoryBranchingSection stays read-only with merge controls hidden", () => {
   const src = read("../src/pages/directorNext/workspace/studio/StoryBranchingSection.tsx");
-  assert.match(src, /export function resolveDefaultMergeTargetChapterId/);
-  assert.match(src, /const mergeableChapters = useMemo/);
-  assert.match(src, /ch\.order > activeForkOrder/);
-  assert.match(src, /expectedTargetChapterHash/);
-  assert.doesNotMatch(src, /setTargetChapterId\([^)]*readableChapters\[readableChapters\.length - 1\]/);
+  assert.match(src, /readerStudio\.branching\.readOnlyNotice/);
+  assert.doesNotMatch(src, /mergeNovelStoryBranchScene/);
+  assert.doesNotMatch(src, /previewNovelStoryBranchMerge/);
+  assert.doesNotMatch(src, /confirmMergeAction/);
+  assert.doesNotMatch(src, /previewMergeAction/);
 });
 
 test("B-3: useManualEditPreferenceProposal consumes dispatched batch IDs and guards concurrency", () => {
@@ -65,31 +65,6 @@ test("NB-40 / NB-42 / NB-47: AgentConversation retry dedup, bilingual fallback t
   assert.match(learning, /runningComparative/);
   assert.match(learning, /cancelMutation\.mutate\(runningComparative\.id\)/);
   assert.match(learning, /latestComparative\.status !== "cancelled" && comparativeResult/);
-});
-
-test("B-1 behavioral: resolveDefaultMergeTargetChapterId picks next chapter after fork and never falls back to historical/last chapter", () => {
-  const src = read("../src/pages/directorNext/workspace/studio/StoryBranchingSection.tsx");
-  const match = src.match(/export function resolveDefaultMergeTargetChapterId\([\s\S]*?\n\}/);
-  assert.ok(match, "resolveDefaultMergeTargetChapterId must remain exported");
-  const jsBody = match[0]
-    .replace(/^export function /, "function ")
-    .replace(/previewTargetOrders\?:\s*readonly\s+number\[\]/g, "previewTargetOrders")
-    .replace(/readableChapters:\s*readonly\s+WorkspaceChapter\[\]/g, "readableChapters")
-    .replace(/forkOrder:\s*number/g, "forkOrder")
-    .replace(/\):\s*string\s*\{/, ") {");
-  const resolve = new Function(`${jsBody}; return resolveDefaultMergeTargetChapterId;`)();
-  const chapters = [
-    { id: "c1", order: 1 },
-    { id: "c2", order: 2 },
-    { id: "c3", order: 3 },
-    { id: "c4", order: 4 },
-    { id: "c5", order: 5 },
-  ];
-  assert.equal(resolve(chapters, 2), "c3");
-  assert.equal(resolve(chapters, 1), "c2");
-  assert.equal(resolve(chapters, 5), "");
-  assert.equal(resolve(chapters, 2, [4]), "c4");
-  assert.equal(resolve(chapters, 2, [1]), "c3");
 });
 
 test("B-3 behavioral: selective markObservationsConsumed preserves newer manual edits saved while proposal is in flight", async () => {
@@ -147,10 +122,11 @@ test("B-3 behavioral: selective markObservationsConsumed preserves newer manual 
   assert.equal(after.pending[0].chapterOrder, 3);
 });
 
-test("PR #677 NB-1 / NB-2 / NB-3: UI contracts and English localization of chapter_order_gap", async (t) => {
+test("PR #677 NB-2 / NB-3 & Batch 0A: StoryBranching read-only UI and English localization of chapter_order_gap", async (t) => {
   const branchingSrc = read("../src/pages/directorNext/workspace/studio/StoryBranchingSection.tsx");
-  assert.match(branchingSrc, /previewMergeMutation\.mutate\(\{\s*branchId:\s*route\.branchId,\s*targetChapterId:\s*nextTargetId\s*\}\)/);
-  assert.match(branchingSrc, /previewMatchesTarget/);
+  assert.match(branchingSrc, /exploreNovelStoryBranches/);
+  assert.doesNotMatch(branchingSrc, /mergeNovelStoryBranchScene/);
+  assert.doesNotMatch(branchingSrc, /confirmMergeAction/);
 
   const learningSrc = read("../src/pages/directorNext/workspace/studio/BookLearningSection.tsx");
   assert.match(learningSrc, /latestComparative\.status === "failed"/);

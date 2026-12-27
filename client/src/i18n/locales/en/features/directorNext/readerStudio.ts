@@ -111,7 +111,8 @@ export default {
     undoneToast: "Restored the chapter prose from before the rewrite.",
   },
   branching: {
-    intro: "Explore alternate story paths from any saved chapter without touching your canonical manuscript. Compare trade-offs, test key scenes, and merge only after previewing.",
+    intro: "Explore alternate story paths from any saved chapter without touching your canonical manuscript. Compare trade-offs and preview trial scenes read-only.",
+    readOnlyNotice: "Story branching is currently read-only for route comparison and trial scenes. Your canonical chapters remain untouched.",
     forkChapterLabel: "Fork After Chapter",
     questionLabel: "What-If Story Question",
     questionPlaceholder: "e.g., What if the protagonist fails to rescue the ally here?",

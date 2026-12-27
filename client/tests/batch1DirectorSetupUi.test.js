@@ -222,24 +222,14 @@ export async function mount(mode) {
     assert.ok(doc.body.textContent.includes("尚未填写「故事方向」"));
     assert.ok(doc.body.textContent.includes("去填写故事方向"));
 
-    // Restore story and submit with experimental switches OFF -> omitted from launchInput
+    // Restore story and submit -> experimental switches are hidden and omitted from launchInput
     await handle.flush(() => changeTextarea(textarea, "修改后的故事方向"));
+    assert.equal(doc.querySelector('[data-testid="director-experimental-options"]'), null);
+    assert.equal(doc.querySelector('input[data-experimental-switch="adaptiveWindowStrategy"]'), null);
+    assert.equal(doc.querySelector('input[data-experimental-switch="characterAgencyDraft"]'), null);
     await handle.flush(() => doc.querySelector("#director-start > button").click());
     const offLaunch = handle.calls.find((c) => c.method === "post").body;
     assert.equal(offLaunch.launchInput.experimental, undefined);
-
-    // Toggle D4 + D8 ON -> included in launchInput.experimental
-    const d4 = doc.querySelector('input[data-experimental-switch="adaptiveWindowStrategy"]');
-    const d8 = doc.querySelector('input[data-experimental-switch="characterAgencyDraft"]');
-    assert.equal(d4.checked, false);
-    assert.equal(d8.checked, false);
-    await handle.flush(() => { d4.click(); d8.click(); });
-    await handle.flush(() => doc.querySelector("#director-start > button").click());
-    const onPosts = handle.calls.filter((c) => c.method === "post");
-    assert.deepEqual(onPosts[1].body.launchInput.experimental, {
-      adaptiveWindowStrategy: true,
-      characterAgencyDraft: true,
-    });
     await handle.cleanup();
     handle = null;
 

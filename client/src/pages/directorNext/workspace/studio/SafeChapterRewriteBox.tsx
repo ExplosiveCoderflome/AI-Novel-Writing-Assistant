@@ -13,7 +13,7 @@ import {
 } from "@/api/novel";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
-import { presentErrorMessage, useTranslation } from "@/i18n";
+import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 import { readableChapter, type WorkspaceChapter } from "../model";
 
 interface SafeChapterRewriteBoxProps {
@@ -70,7 +70,8 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
         label: `safe-rewrite:ch${previewData.candidate.chapterOrder}`,
       });
       if (!response.success || !response.data || response.data.appliedIds.length === 0) {
-        const failReason = response.data?.failedItems?.[0]?.reason;
+        const firstFailed = response.data?.failedItems?.[0];
+        const failReason = firstFailed ? localizeMessage(firstFailed.uiMessage, firstFailed.reason) : undefined;
         throw new Error(failReason || response.error || t("readerStudio.secondDraft.runError"));
       }
       return response.data;
@@ -80,6 +81,11 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
       setCandidateContent("");
       setReason("");
       if (data.undoReceipt) setUndoReceipt(data.undoReceipt);
+      if (data.warnings?.length) {
+        for (const warning of data.warnings) {
+          toast.info(localizeMessage(warning.uiMessage, warning.message));
+        }
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["director-book-history", novelId] }),
@@ -106,9 +112,10 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
         toast.success(t("readerStudio.safeRewrite.undoneToast"));
       }
       if (data.blockedItems.length > 0) {
+        const firstBlocked = data.blockedItems[0];
         toast.error(t("readerStudio.secondDraft.undoBlocked", {
           count: data.blockedItems.length,
-          reason: data.blockedItems[0]?.reason ?? "",
+          reason: firstBlocked ? localizeMessage(firstBlocked.uiMessage, firstBlocked.reason) : "",
         }));
       }
       setUndoReceipt((prev) => {
