@@ -1,6 +1,7 @@
 import { buildStateContextBlockFromCanonical } from "../../novel/state/CanonicalStateService";
 import { mapRowToPlan } from "../../novel/storyMacro/storyMacroPlanPersistence";
 import {
+  deriveChapterSceneTags,
   formatAuthorPreferenceRuleForPrompt,
   resolveEffectiveAuthorPreferencesFromRows,
 } from "../../novel/personalization";
@@ -265,11 +266,13 @@ export async function prepareChapterPlan(novelId: string, chapterId: string, opt
     volumeChapterOrders: currentVolume?.chapters.map((item) => item.chapterOrder),
     chapterMentionText,
   });
+  const preferenceCharacterNames = new Map(characters.map((item) => [item.id, item.name]));
   const effectiveAuthorPreferences = resolveEffectiveAuthorPreferencesFromRows(authorPreferenceRows, {
     novelId,
     chapterOrder: chapter.order,
     characterIds: chapterPreferenceCharacterIds,
-  }).effectiveRules.map(formatAuthorPreferenceRuleForPrompt);
+    sceneTags: deriveChapterSceneTags(chapter.sceneCards, chapter.targetWordCount),
+  }).effectiveRules.map((rule) => formatAuthorPreferenceRuleForPrompt(rule, { characterNames: preferenceCharacterNames }));
   const contextBlocks = buildChapterPlanContextBlocks({
     novelTitle: novel.title,
     description: novel.description,

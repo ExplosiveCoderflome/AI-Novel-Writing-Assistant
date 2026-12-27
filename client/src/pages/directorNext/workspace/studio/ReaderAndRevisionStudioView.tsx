@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 import { readableChapter, type WorkspaceBook } from "../model";
-import { ReaderCurveSection } from "./ReaderCurveSection";
+import { ReaderCurveSection, type ReaderQuoteLocateRequest } from "./ReaderCurveSection";
 import { SecondDraftSection } from "./SecondDraftSection";
 import { AuthorPreferenceSection } from "./AuthorPreferenceSection";
 import { StoryBranchingSection } from "./StoryBranchingSection";
@@ -19,6 +19,7 @@ interface ReaderAndRevisionStudioViewProps {
   book: WorkspaceBook;
   preview?: boolean;
   onHandoffToBookEdit?: (prompt: string) => void;
+  onLocateQuote?: (request: ReaderQuoteLocateRequest) => void;
   onChapterContentUpdated?: () => Promise<void> | void;
   initialStudioRequest?: {
     tab: StudioTab;
@@ -36,6 +37,7 @@ export function ReaderAndRevisionStudioView({
   book,
   preview = false,
   onHandoffToBookEdit,
+  onLocateQuote,
   onChapterContentUpdated,
   initialStudioRequest = null,
   onConsumeStudioRequest,
@@ -393,6 +395,7 @@ export function ReaderAndRevisionStudioView({
               maxReadableChapterOrder={maxReadableChapterOrder}
               preview={preview}
               onHandoffToBookEdit={onHandoffToBookEdit}
+              onLocateQuote={onLocateQuote}
             />
           </div>
         ) : null}

@@ -11,9 +11,15 @@ import {
   markObservationsConsumed,
   dismissPreferenceCandidate,
   filterDismissedCandidates,
+  isProposalRetryDue,
+  markProposalFailed,
   normalizeConfirmPreferenceScope,
   recordEditObservation,
 } from "../src/lib/authorPreferences/editObservationQueue.ts";
+import {
+  buildRouteChoiceSignal,
+  recordAuthorDecisionSignal,
+} from "../src/lib/authorPreferences/authorSignals.ts";
 import {
   buildHistoricalImpactBookEditPrompt,
   buildHistoricalImpactBranchingPrefill,
@@ -57,7 +63,7 @@ test("P0-2 & P0-3 chapterEditor zh-CN and en i18n keys match 1:1 with author-fac
   }
 });
 
-test("P0-2 editObservationQueue: ignores passive/no-op/snapshot saves, requires >= 2 active edits, deduplicates, and normalizes scope", () => {
+test("P0-2 editObservationQueue: ignores passive/no-op/snapshot saves, requires >= 2 active edits, deduplicates, and never widens scope", () => {
   const storage = createMemoryStorage();
   const novelId = "queue-novel-1";
 
@@ -123,12 +129,35 @@ test("P0-2 editObservationQueue: ignores passive/no-op/snapshot saves, requires 
   const ready = getProposalReadyObservations(state);
   assert.ok(ready && ready.length === 2);
 
-  // Scope normalization ensures character/scene without explicit ids confirm as book scope,
-  // and `once` targets the NEXT chapter (chapterOrder + 1) rather than the saved chapter.
-  assert.deepEqual(normalizeConfirmPreferenceScope({ recommendedScope: "character" }, 2), { scope: "book", chapterOrder: null });
-  assert.deepEqual(normalizeConfirmPreferenceScope({ recommendedScope: "once" }, 3), { scope: "once", chapterOrder: 4 });
-  assert.deepEqual(normalizeConfirmPreferenceScope({ recommendedScope: "once" }, 0), { scope: "book", chapterOrder: null });
-  assert.deepEqual(normalizeConfirmPreferenceScope({ recommendedScope: "once" }, null), { scope: "book", chapterOrder: null });
+  // Narrow scopes without their target are rejected, never widened to the whole book.
+  assert.deepEqual(
+    normalizeConfirmPreferenceScope({ recommendedScope: "character" }, 2),
+    { ok: false, scope: "character", missing: "characterId" },
+  );
+  assert.deepEqual(
+    normalizeConfirmPreferenceScope({ recommendedScope: "scene" }, 2, { scope: "scene", sceneTag: "  " }),
+    { ok: false, scope: "scene", missing: "sceneTag" },
+  );
+  for (const order of [0, null, undefined, 1.5]) {
+    assert.deepEqual(
+      normalizeConfirmPreferenceScope({ recommendedScope: "once" }, order),
+      { ok: false, scope: "once", missing: "chapterOrder" },
+    );
+  }
+  assert.deepEqual(normalizeConfirmPreferenceScope({ recommendedScope: "once" }, 3), { ok: true, scope: "once", chapterOrder: 4 });
+  assert.deepEqual(
+    normalizeConfirmPreferenceScope({ recommendedScope: "once" }, 3, { scope: "once", chapterOrder: 7 }),
+    { ok: true, scope: "once", chapterOrder: 7 },
+  );
+  assert.deepEqual(
+    normalizeConfirmPreferenceScope({ recommendedScope: "book" }, 3, { scope: "scene", sceneTag: " 雨夜审讯 " }),
+    { ok: true, scope: "scene", sceneTag: "雨夜审讯" },
+  );
+  assert.deepEqual(
+    normalizeConfirmPreferenceScope({ recommendedScope: "character" }, 3, { scope: "character", characterId: "char-a" }),
+    { ok: true, scope: "character", characterId: "char-a" },
+  );
+  assert.deepEqual(normalizeConfirmPreferenceScope({ recommendedScope: "character" }, 3, { scope: "book" }), { ok: true, scope: "book" });
 
   // Dismiss filters candidate and consume clears queue
   const candidate = { dimension: "emotion", title: "克制情绪", ruleStatement: "优先写动作", recommendedScope: "book", supportingExamples: [] };
@@ -137,6 +166,58 @@ test("P0-2 editObservationQueue: ignores passive/no-op/snapshot saves, requires 
 
   markObservationsConsumed(novelId, undefined, storage);
   assert.equal(loadEditObservationState(novelId, storage).pending.length, 0);
+});
+
+test("D3 queue keeps a failed batch and backs off before the next attempt", () => {
+  const storage = createMemoryStorage();
+  const novelId = "queue-retry-novel";
+  for (const [order, before, after] of [[1, "她心里很紧张。", "她把茶杯推远。"], [2, "他十分生气地说话。", "他把门带上了。"]]) {
+    recordEditObservation(novelId, extractManualEditObservation({
+      chapterId: `c${order}`, chapterOrder: order, beforeContent: before, afterContent: after,
+    }), storage);
+  }
+  const ids = loadEditObservationState(novelId, storage).pending.map((item) => item.observationId);
+
+  const first = markProposalFailed(novelId, ids, 1_000, storage);
+  assert.equal(first.pending.length, 2);
+  assert.deepEqual(first.proposalRetry, { failedBatchIds: ids, attempts: 1, nextRetryAt: 31_000 });
+  assert.equal(isProposalRetryDue(first, 30_999), false);
+  assert.equal(isProposalRetryDue(first, 31_000), true);
+  assert.equal(markProposalFailed(novelId, ids, 31_000, storage).proposalRetry.nextRetryAt, 91_000);
+
+  // Recording more edits keeps the backoff; consuming after a success clears it.
+  const afterRecord = recordEditObservation(novelId, extractManualEditObservation({
+    chapterId: "c3", chapterOrder: 3, beforeContent: "天气非常寒冷。", afterContent: "她呵出一团白气。",
+  }), storage);
+  assert.equal(afterRecord.proposalRetry.attempts, 2);
+  assert.equal(markObservationsConsumed(novelId, ids, storage).proposalRetry, undefined);
+});
+
+test("D3 explicit approvals, rejections and route choices are queued apart from passive signals", () => {
+  const storage = createMemoryStorage();
+  const novelId = "queue-signal-novel";
+  const base = { chapterId: "c1", chapterOrder: 1, beforeText: "她很难过地离开了。", afterText: "她把钥匙放下，带上了门。" };
+  for (const signalSource of ["passive_retention", "model_auto_repair"]) {
+    assert.equal(recordAuthorDecisionSignal(novelId, { ...base, signalSource }, storage), null);
+  }
+  const approved = recordAuthorDecisionSignal(novelId, { ...base, signalSource: "active_approval" }, storage);
+  assert.equal(approved.pending[0].signalSource, "active_approval");
+  assert.equal(getProposalReadyObservations(approved), null);
+
+  const session = {
+    forkChapterId: "c2",
+    forkAfterChapterOrder: 2,
+    routes: [
+      { branchId: "a", label: "正面对质", summary: "当场揭穿旧信真相。" },
+      { branchId: "b", label: "暗中调查", summary: "先藏起旧信再追查。" },
+    ],
+  };
+  assert.equal(buildRouteChoiceSignal({ ...session, routes: [session.routes[0]] }, "a"), null);
+  const choice = buildRouteChoiceSignal(session, "b");
+  assert.match(choice.afterText, /暗中调查/);
+  assert.match(choice.beforeText, /正面对质/);
+  const state = recordAuthorDecisionSignal(novelId, choice, storage);
+  assert.deepEqual(getProposalReadyObservations(state).map((item) => item.signalSource), ["active_approval", "route_choice"]);
 });
 
 test("P2-3 editObservationQueue: captures pure-insert and pure-delete paragraph edits with compact anchors", () => {
@@ -296,6 +377,10 @@ test("P0-2 & P0-3 static wiring covers ChapterEditorShell, ChapterReader, NovelW
   const branchingSrc = read("../src/pages/directorNext/workspace/studio/StoryBranchingSection.tsx");
   const editPageSrc = read("../src/pages/novels/NovelChapterEdit.tsx");
 
+  assert.match(branchingSrc, /useManualEditPreferenceProposal/);
+  assert.match(branchingSrc, /recordSignal/);
+  assert.match(branchingSrc, /sceneChapterOrder:\s*forkOrder \+ 1/);
+  assert.match(branchingSrc, /AuthorPreferenceCandidateBanner/);
   for (const src of [shellSrc, readerSrc]) {
     assert.match(src, /useManualEditPreferenceProposal/);
     assert.match(src, /AuthorPreferenceCandidateBanner/);
@@ -308,6 +393,10 @@ test("P0-2 & P0-3 static wiring covers ChapterEditorShell, ChapterReader, NovelW
   assert.match(pageSrc, /bookEditPrefillPrompt/);
   assert.match(studioSrc, /initialStudioRequest/);
   assert.match(branchingSrc, /initialPrefill/);
+  assert.match(branchingSrc, /buildRouteChoiceSignal/);
+  assert.match(shellSrc, /recordRevisionDecision\("accepted"/);
+  assert.match(shellSrc, /recordRevisionDecision\("rejected"/);
+  assert.ok(shellSrc.split("\n").length <= 1300, "ChapterEditorShell must stay within the file size limit");
   assert.match(editPageSrc, /hasDownstreamChapters/);
   assert.match(editPageSrc, /onHandoffToBookEdit/);
   assert.match(editPageSrc, /onHandoffToStoryBranching/);
@@ -704,6 +793,128 @@ test("P2-5 & P2-6 ReaderAndRevisionStudioView consumes studioRequest once and St
     await act(async () => {
       root.unmount();
     });
+    queryClient.clear();
+    container.remove();
+  }
+});
+
+test("D3 hook keeps queued edits when proposing fails, retries after the backoff, and confirms the chosen scope", async (t) => {
+  const { require, document, window, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { useManualEditPreferenceProposal } from './components/chapterEditing/useManualEditPreferenceProposal';",
+    "export { AuthorPreferenceCandidateBanner } from './components/chapterEditing/AuthorPreferenceCandidateBanner';",
+    "export { apiClient } from './api/client';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("zh-CN");
+
+  const storage = createMemoryStorage();
+  const win = window ?? globalThis.window;
+  Object.defineProperty(win, "localStorage", { configurable: true, value: storage });
+
+  const originalNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  const originalGet = components.apiClient.get;
+  const originalPost = components.apiClient.post;
+  const posts = [];
+  let proposeFails = true;
+  const candidate = {
+    dimension: "emotion",
+    title: "克制情绪表达",
+    ruleStatement: "多用具体动作呈现情绪波动",
+    recommendedScope: "character",
+    supportingExamples: [{ beforeText: "她很难过", afterText: "她擦了两遍杯子", chapterOrder: 1 }],
+  };
+  const managedGets = [];
+  components.apiClient.get = async (url, config) => {
+    managedGets.push({ url, params: config?.params });
+    return { data: { success: true, data: { characters: [{ id: "char-a", name: "陈默" }], sceneTagOptions: ["雨夜审讯"], groups: [], totalActive: 0 } } };
+  };
+  components.apiClient.post = async (url, payload) => {
+    posts.push({ url, payload });
+    if (url.endsWith("/preferences/propose")) {
+      if (proposeFails) throw new Error("offline");
+      return { data: { success: true, data: { candidates: [candidate] } } };
+    }
+    return { data: { success: true, data: { id: "rule-1", ...payload } } };
+  };
+  t.after(() => {
+    Date.now = originalNow;
+    components.apiClient.get = originalGet;
+    components.apiClient.post = originalPost;
+  });
+
+  let hook = null;
+  function Harness() {
+    hook = components.useManualEditPreferenceProposal({ novelId: "hook-novel", chapterOrder: 3, sceneChapterOrder: 4 });
+    return createElement(components.AuthorPreferenceCandidateBanner, {
+      candidates: hook.candidates,
+      recentlyConfirmed: hook.recentlyConfirmed,
+      targets: hook.scopeTargets,
+      onConfirm: hook.confirmCandidate,
+      onDismiss: hook.dismissCandidate,
+    });
+  }
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
+  const save = (order, beforeContent, afterContent) => act(async () => {
+    await hook.recordManualSave({ chapterId: `c${order}`, chapterOrder: order, beforeContent, afterContent });
+  });
+  const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  const pending = () => loadEditObservationState("hook-novel", storage).pending.length;
+  const proposals = () => posts.filter((item) => item.url.endsWith("/preferences/propose"));
+
+  try {
+    await act(async () => {
+      root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(Harness)));
+    });
+    await save(1, "她心里很紧张。", "她把茶杯推远。");
+    await save(2, "他十分生气地说话。", "他把门带上了。");
+    assert.equal(proposals().length, 1);
+    assert.equal(pending(), 2, "a failed proposal must keep the queued edits");
+
+    now += 1_000;
+    await save(3, "天气非常寒冷。", "她呵出一团白气。");
+    assert.equal(proposals().length, 1, "no retry before the backoff elapses");
+    assert.equal(pending(), 3);
+
+    now += 60_000;
+    proposeFails = false;
+    await save(3, "屋里十分安静。", "只剩挂钟在走。");
+    await flush();
+    assert.equal(proposals().length, 2);
+    assert.equal(proposals()[1].payload.observations.length, 4);
+    assert.equal(pending(), 0, "a successful proposal consumes its batch");
+    await flush();
+    const managed = managedGets.find((item) => String(item.url).includes("/preferences/managed"));
+    assert.equal(managed?.params?.chapterOrder, 4, "scene suggestions must use sceneChapterOrder, not the once-scope chapter");
+
+    assert.match(container.textContent, /改前：她很难过/);
+    assert.match(container.textContent, /改后：她擦了两遍杯子/);
+    const confirmButton = () => Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("确认启用"));
+    assert.equal(confirmButton().disabled, true, "a character rule cannot be confirmed before choosing the character");
+    const selects = container.querySelectorAll("select");
+    assert.equal(selects[0].value, "character");
+    const setSelect = Object.getOwnPropertyDescriptor(document.defaultView.HTMLSelectElement.prototype, "value").set;
+    await act(async () => {
+      setSelect.call(selects[1], "char-a");
+      selects[1].dispatchEvent(new document.defaultView.Event("change", { bubbles: true }));
+    });
+    assert.equal(confirmButton().disabled, false);
+    await act(async () => { confirmButton().click(); });
+    await flush();
+    const confirm = posts.find((item) => item.url.endsWith("/preferences/confirm"));
+    assert.equal(confirm.payload.scope, "character");
+    assert.equal(confirm.payload.characterId, "char-a");
+    assert.equal(confirm.payload.chapterOrder, null);
+    assert.match(container.textContent, /仅在角色「陈默」出场的章节生效/);
+  } finally {
+    await act(async () => { root.unmount(); });
     queryClient.clear();
     container.remove();
   }

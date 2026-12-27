@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   AuthorPreferenceCandidate,
   ConfirmedAuthorPreferenceRule,
@@ -9,6 +9,7 @@ import {
   proposeNovelAuthorPreferences,
   revokeNovelAuthorPreference,
 } from "@/api/novel";
+import { getManagedNovelAuthorPreferences } from "@/api/novel/authorPreferences";
 import { toast } from "@/components/ui/toast";
 import { i18n as uiI18n, presentErrorMessage } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
@@ -18,21 +19,32 @@ import {
   extractManualEditObservation,
   filterDismissedCandidates,
   getProposalReadyObservations,
+  isProposalRetryDue,
   loadEditObservationState,
   markObservationsConsumed,
+  markProposalFailed,
   normalizeConfirmPreferenceScope,
   recordEditObservation,
+  type ConfirmPreferenceScopeSelection,
+  type EditObservationQueueState,
 } from "@/lib/authorPreferences/editObservationQueue";
+import {
+  recordAuthorDecisionSignal,
+  type AuthorDecisionSignal,
+} from "@/lib/authorPreferences/authorSignals";
 
 export interface UseManualEditPreferenceProposalOptions {
   novelId: string;
   chapterOrder?: number;
+  /** Chapter whose scene cards are offered as scene targets. Defaults to `chapterOrder`. */
+  sceneChapterOrder?: number;
   enabled?: boolean;
 }
 
 export function useManualEditPreferenceProposal({
   novelId,
   chapterOrder,
+  sceneChapterOrder,
   enabled = true,
 }: UseManualEditPreferenceProposalOptions) {
   const llm = useLLMStore();
@@ -55,6 +67,46 @@ export function useManualEditPreferenceProposal({
     setIsProposing(false);
   }, [novelId]);
 
+  const proposeFromQueue = useCallback(async (state: EditObservationQueueState) => {
+    if (inFlightRef.current || !isProposalRetryDue(state)) return;
+    const readyBatch = getProposalReadyObservations(state);
+    if (!readyBatch) return;
+
+    const batchIds = readyBatch.map((item) => item.observationId);
+    const requestSeq = ++requestSeqRef.current;
+    const requestNovelId = novelId;
+    inFlightRef.current = true;
+    setIsProposing(true);
+    try {
+      const response = await proposeNovelAuthorPreferences(requestNovelId, {
+        observations: readyBatch.map(({ fingerprint: _fp, recordedAt: _at, ...obs }) => obs),
+        provider: llm.provider,
+        model: llm.model,
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error);
+      }
+      if (activeNovelIdRef.current !== requestNovelId || requestSeqRef.current !== requestSeq) {
+        return;
+      }
+      const latestState = loadEditObservationState(requestNovelId);
+      const visible = filterDismissedCandidates(response.data.candidates, latestState.dismissedSignatures);
+      if (visible.length > 0) {
+        activeBatchIdsRef.current = batchIds;
+        setCandidates(visible);
+      }
+      markObservationsConsumed(requestNovelId, batchIds);
+    } catch {
+      // Extraction never blocks a save; the queued edits are retried after the backoff.
+      markProposalFailed(requestNovelId, batchIds);
+    } finally {
+      if (activeNovelIdRef.current === requestNovelId && requestSeqRef.current === requestSeq) {
+        inFlightRef.current = false;
+        setIsProposing(false);
+      }
+    }
+  }, [llm.model, llm.provider, novelId]);
+
   const recordManualSave = useCallback(async (input: {
     chapterId: string;
     chapterOrder: number;
@@ -71,55 +123,58 @@ export function useManualEditPreferenceProposal({
       isSnapshotRestore: input.isSnapshotRestore,
     });
     if (!observation) return;
+    await proposeFromQueue(recordEditObservation(novelId, observation));
+  }, [enabled, novelId, proposeFromQueue]);
 
-    const nextState = recordEditObservation(novelId, observation);
-    if (inFlightRef.current) return;
-    const readyBatch = getProposalReadyObservations(nextState);
-    if (!readyBatch) return;
+  const recordSignal = useCallback(async (signal: AuthorDecisionSignal) => {
+    if (!enabled || !novelId) return;
+    const state = recordAuthorDecisionSignal(novelId, signal);
+    if (state) await proposeFromQueue(state);
+  }, [enabled, novelId, proposeFromQueue]);
 
-    const batchIds = readyBatch.map((item) => item.observationId);
-    const requestSeq = ++requestSeqRef.current;
-    const requestNovelId = novelId;
-    inFlightRef.current = true;
-    activeBatchIdsRef.current = batchIds;
-    setIsProposing(true);
-    try {
-      const response = await proposeNovelAuthorPreferences(requestNovelId, {
-        observations: readyBatch.map(({ fingerprint: _fp, recordedAt: _at, ...obs }) => obs),
-        provider: llm.provider,
-        model: llm.model,
-      });
-      if (activeNovelIdRef.current !== requestNovelId || requestSeqRef.current !== requestSeq) {
-        return;
-      }
-      const rawCandidates = response.data?.candidates ?? [];
-      const latestState = loadEditObservationState(requestNovelId);
-      const visible = filterDismissedCandidates(rawCandidates, latestState.dismissedSignatures);
-      if (visible.length > 0) {
-        setCandidates(visible);
-      }
-    } catch {
-      // Never block or fail a manual chapter save when preference extraction fails.
-    } finally {
-      // Consume only the exact observations dispatched in this request so empty results
-      // or transient failures never loop forever, while newer edits remain queued.
-      markObservationsConsumed(requestNovelId, batchIds);
-      if (activeNovelIdRef.current === requestNovelId && requestSeqRef.current === requestSeq) {
-        inFlightRef.current = false;
-        setIsProposing(false);
-      }
-    }
-  }, [enabled, llm.model, llm.provider, novelId]);
+  /** Records the author's accept/reject of an AI rewrite of selected text. */
+  const recordRevisionDecision = useCallback((
+    decision: "accepted" | "rejected",
+    chapter: { id: string; order: number } | null | undefined,
+    revision: { mode?: string; targetRange?: { text: string } | null },
+    suggestedText: string | null | undefined,
+  ) => {
+    const originalText = revision.targetRange?.text;
+    if (!chapter || revision.mode !== "revision" || !originalText || !suggestedText) return;
+    const accepted = decision === "accepted";
+    void recordSignal({
+      signalSource: accepted ? "active_approval" : "rejected_suggestion",
+      chapterId: chapter.id,
+      chapterOrder: chapter.order,
+      beforeText: accepted ? originalText : suggestedText,
+      afterText: accepted ? suggestedText : originalText,
+    });
+  }, [recordSignal]);
+
+  const sceneTargetChapterOrder = sceneChapterOrder ?? chapterOrder;
+  const targetsQuery = useQuery({
+    queryKey: ["novel-v1-preferences", novelId, "managed", sceneTargetChapterOrder ?? null],
+    queryFn: async () => (await getManagedNovelAuthorPreferences(novelId, { chapterOrder: sceneTargetChapterOrder })).data ?? null,
+    enabled: enabled && Boolean(novelId) && candidates.length > 0,
+  });
 
   const confirmMutation = useMutation({
-    mutationFn: async (candidate: AuthorPreferenceCandidate) => {
-      const scopeInfo = normalizeConfirmPreferenceScope(candidate, chapterOrder);
+    mutationFn: async ({ candidate, selection }: {
+      candidate: AuthorPreferenceCandidate;
+      selection?: ConfirmPreferenceScopeSelection;
+    }) => {
+      const target = normalizeConfirmPreferenceScope(candidate, chapterOrder, selection);
+      if (!target.ok) {
+        throw new Error(uiI18n.t(`preferenceProposal.missingTarget.${target.missing}`, { ns: "chapterEditor" }));
+      }
       const response = await confirmNovelAuthorPreference(novelId, {
         dimension: candidate.dimension,
         title: candidate.title,
         ruleStatement: candidate.ruleStatement,
-        scope: scopeInfo.scope,
-        chapterOrder: scopeInfo.chapterOrder,
+        scope: target.scope,
+        chapterOrder: target.scope === "once" ? target.chapterOrder : null,
+        sceneTag: target.scope === "scene" ? target.sceneTag : null,
+        characterId: target.scope === "character" ? target.characterId : null,
         examples: candidate.supportingExamples,
       });
       if (!response.success || !response.data) {
@@ -136,7 +191,10 @@ export function useManualEditPreferenceProposal({
       setCandidates((prev) => prev.filter((item) => buildCandidateSignature(item) !== signature));
       setRecentlyConfirmed((prev) => [rule, ...prev.filter((item) => item.id !== rule.id)].slice(0, 3));
       await queryClient.invalidateQueries({ queryKey: ["novel-v1-preferences", novelId] });
-      toast.success(uiI18n.t("preferenceProposal.confirmedToast", { ns: "chapterEditor" }));
+      const toastKey = rule.scope === "scene" || rule.scope === "character"
+        ? "preferenceProposal.confirmedScopedToast"
+        : "preferenceProposal.confirmedToast";
+      toast.success(uiI18n.t(toastKey, { ns: "chapterEditor" }));
     },
     onError: (error) => {
       toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("preferenceProposal.confirmError", { ns: "chapterEditor" }));
@@ -184,7 +242,15 @@ export function useManualEditPreferenceProposal({
     isConfirming: confirmMutation.isPending,
     isRevoking: revokeMutation.isPending,
     recordManualSave,
-    confirmCandidate: (candidate: AuthorPreferenceCandidate) => confirmMutation.mutate(candidate),
+    recordSignal,
+    recordRevisionDecision,
+    scopeTargets: {
+      characters: targetsQuery.data?.characters ?? [],
+      sceneTags: targetsQuery.data?.sceneTagOptions ?? [],
+    },
+    confirmCandidate: (candidate: AuthorPreferenceCandidate, selection?: ConfirmPreferenceScopeSelection) => (
+      confirmMutation.mutate({ candidate, selection })
+    ),
     revokeConfirmedRule: (ruleId: string) => revokeMutation.mutate(ruleId),
     dismissCandidate,
     dismissConfirmedNotice,
