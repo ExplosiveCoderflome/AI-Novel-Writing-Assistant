@@ -14,7 +14,14 @@ import {
 import { getRouteFallbackSettings, saveRouteFallbackSettings } from "../llm/routeFallbackSettings";
 import { targetHealthRegistry, MIN_COOLDOWN_MS, MAX_COOLDOWN_MS, MIN_FAILURE_THRESHOLD, MAX_FAILURE_THRESHOLD } from "../llm/targetHealthRegistry";
 import { filterHiddenModels, getProviderModels, parseHiddenModels } from "../llm/modelCatalog";
-import { listModelRouteConfigs, MODEL_ROUTE_TASK_TYPES, upsertModelRouteConfig, upsertModelRouteConfigs, normalizeTaskType } from "../llm/modelRouter";
+import {
+  listEffectiveModelRoutes,
+  listModelRouteConfigs,
+  MODEL_ROUTE_TASK_TYPES,
+  upsertModelRouteConfig,
+  upsertModelRouteConfigs,
+  normalizeTaskType,
+} from "../llm/modelRouter";
 import { buildEffectiveModelConfigSummary, checkModelRouteCompatibility } from "../llm/modelCapabilities";
 import { llmProviderSchema } from "../llm/providerSchema";
 import { getProviderEnvApiKey, getProviderEnvModel, isBuiltInProvider, PROVIDERS } from "../llm/providers";
@@ -159,9 +166,11 @@ router.get("/providers", async (_req, res, next) => {
 router.get("/model-routes", async (_req, res, next) => {
   try {
     const [routes, useProviderDefaultOutputLimit] = await Promise.all([listModelRouteConfigs(), getUseProviderDefaultOutputLimit()]);
+    const effectiveRoutes = await listEffectiveModelRoutes(routes);
     const data = {
       taskTypes: MODEL_ROUTE_TASK_TYPES,
       routes,
+      effectiveRoutes,
       useProviderDefaultOutputLimit,
     };
     res.status(200).json({

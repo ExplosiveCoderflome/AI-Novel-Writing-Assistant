@@ -757,6 +757,28 @@ export interface ModelRouteConfig {
   reasoningEffort?: ReasoningEffort | null;
 }
 
+export type EffectiveModelRouteSource = "saved" | "default";
+
+export type EffectiveModelRouteMissingReason =
+  | "missing_provider"
+  | "missing_model"
+  | "missing_api_key"
+  | "missing_base_url";
+
+export interface EffectiveModelRoute {
+  taskType: ModelRouteTaskType;
+  source: EffectiveModelRouteSource;
+  provider: string;
+  model: string;
+  temperature: number;
+  maxTokens: number | null;
+  requestProtocol: ModelRouteRequestProtocol;
+  structuredResponseFormat: ModelRouteStructuredResponseFormat;
+  reasoningEffort: ReasoningEffort | null;
+  available: boolean;
+  missingConfigReasons: EffectiveModelRouteMissingReason[];
+}
+
 export const MODEL_ROUTE_REQUEST_PROTOCOLS = [
   "auto",
   "openai_compatible",
