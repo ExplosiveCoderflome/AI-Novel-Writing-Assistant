@@ -92,6 +92,14 @@ export interface DesktopLanAccessSnapshot {
   accessToken: string | null;
 }
 
+export interface DesktopDiagnosticsSnapshot {
+  enabled: boolean;
+  sentryConfigured: boolean;
+  active: boolean;
+  release: string;
+  platform: string;
+}
+
 const DEFAULT_BOOTSTRAP_SNAPSHOT: DesktopBootstrapSnapshot = {
   state: "launching",
   stage: "launching",
@@ -196,6 +204,14 @@ export async function getDesktopLanAccessSnapshot(): Promise<DesktopLanAccessSna
 
 export async function setDesktopLanAccessEnabled(enabled: boolean): Promise<DesktopLanAccessSnapshot | null> {
   return getDesktopBridge()?.setLanAccessEnabled?.(enabled) ?? null;
+}
+
+export async function getDesktopDiagnosticsSnapshot(): Promise<DesktopDiagnosticsSnapshot | null> {
+  return getDesktopBridge()?.getDiagnosticsSnapshot?.() ?? null;
+}
+
+export async function setDesktopDiagnosticsEnabled(enabled: boolean): Promise<DesktopDiagnosticsSnapshot | null> {
+  return getDesktopBridge()?.setDiagnosticsEnabled?.(enabled) ?? null;
 }
 
 export function useDesktopBootstrap(): DesktopBootstrapSnapshot {

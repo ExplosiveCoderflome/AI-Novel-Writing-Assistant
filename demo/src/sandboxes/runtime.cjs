@@ -8,7 +8,7 @@ const { unavailable } = require("./files.cjs");
 
 function childEnvironment(visitor, model, token) {
   const env = {};
-  for (const key of ["SystemRoot", "WINDIR", "LANG", "LC_ALL", "TZ"]) {
+  for (const key of ["SystemRoot", "WINDIR", "LANG", "LC_ALL", "TZ", "SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_RELEASE", "SENTRY_TRACES_SAMPLE_RATE"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
   const tmp = path.join(visitor.directory, "tmp");

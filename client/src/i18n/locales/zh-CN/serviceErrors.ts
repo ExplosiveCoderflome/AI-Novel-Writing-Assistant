@@ -939,5 +939,9 @@ export default {
   "snapshotBackupVerificationFailed": "恢复前自动备份校验失败，已中止恢复并保持原书完整可用。",
   "exportVersionMismatchReopenReview": "选定版本与当前书稿不一致，请重新打开完稿检查核对后再下载。",
   "directorRunPausedAfterServerRestart": "服务重启前该创作仍在运行或排队，为避免重启或迁移数据库后在后台静默消耗模型额度，系统已自动暂停。核对当前进度后点击“从保存进度继续”即可接着推进。",
-  "openBookDirectorWorkspace": "打开本书导演台"
+  "openBookDirectorWorkspace": "打开本书导演台",
+  "diagnosticsDesktopOnly": "匿名诊断上报开关仅在桌面版设置中可用。",
+  "diagnosticsTestDisabled": "诊断测试事件接口未启用，请先配置 SENTRY_TEST_EVENT_TOKEN。",
+  "diagnosticsTestUnauthorized": "诊断测试事件验证口令无效。",
+  "diagnosticsSentryNotConfigured": "Sentry 尚未配置 DSN 或当前未处于启用状态。"
 } as const;

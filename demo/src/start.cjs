@@ -7,8 +7,10 @@ async function startDemo(config = loadConfig(), {modelNetwork} = {}) {
   }
   if (!config.adminToken || config.adminToken.length < 32) throw new Error('Set DEMO_ADMIN_TOKEN to a random secret of at least 32 characters.');
   const {Registry,createGateway} = require('./control/index.cjs');
+  const {initDemoSentry, closeDemoSentry} = require('./control/diagnostics.cjs');
   const {SandboxManager} = require('./sandboxes/index.cjs');
   const {createModelGateway} = require('./models/gateway.cjs');
+  initDemoSentry(config);
   const registry = new Registry(config);
   const models = createModelGateway(config,registry,modelNetwork);
   config.modelAccess=models.modelAccess;
@@ -36,6 +38,7 @@ async function startDemo(config = loadConfig(), {modelNetwork} = {}) {
     server.closeAllConnections();
     await stopped;
     await models.close();registry.close();
+    await closeDemoSentry();
   })();
   return {server,registry,manager,url:`http://${config.host}:${port}`,close};
 }

@@ -35,7 +35,9 @@ import visualAssetRouter from "./modules/visualAssets/http/visualAssetRoutes";
 import chatRouter from "./routes/chat";
 import creativeHubRouter from "./routes/creativeHub";
 import genreRouter from "./routes/genre";
+import diagnosticsRouter from "./routes/diagnostics";
 import healthRouter from "./routes/health";
+import { serverDiagnosticsRuntime } from "./platform/diagnostics";
 import imagesRouter from "./routes/images";
 import knowledgeRouter from "./routes/knowledge";
 import llmRouter from "./routes/llm";
@@ -165,6 +167,7 @@ export function createApp() {
   app.post("/api/access/session", establishAccessSession);
 
   app.use("/api/health", healthRouter);
+  app.use("/api/diagnostics", diagnosticsRouter);
   app.use("/api/manuscripts", require("./modules/novel/manuscript/http/manuscriptRoutes").manuscriptRouter);
   app.use("/api/outlines", outlineRouter);
   app.use("/api/agent-catalog", agentCatalogRouter);
@@ -457,6 +460,7 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
 
 export async function startServer(options?: ServerStartOptions): Promise<StartedServer> {
   validateDemoEnvironment();
+  serverDiagnosticsRuntime.initialize();
   if (isDemoSandbox()) options = {...options, host: "127.0.0.1", allowLan: false};
   const readOnly = isDemoReadOnly();
   if (!readOnly) scheduleLogRetentionCleanup();
@@ -536,6 +540,7 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
     url: createServerUrl(host, listeningPort),
     close: async () => {
       await backgroundServices?.stop();
+      await serverDiagnosticsRuntime.shutdown();
       await new Promise<void>((resolve, reject) => {
         server.close((error) => {
           if (error) {

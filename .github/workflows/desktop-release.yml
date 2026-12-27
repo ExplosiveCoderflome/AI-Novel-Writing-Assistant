@@ -95,6 +95,7 @@ jobs:
     env:
       AI_NOVEL_RELEASE_CHANNEL: release
       AI_NOVEL_ALLOW_UNSIGNED_RELEASE: "true"
+      AI_NOVEL_DESKTOP_SENTRY_DSN: ${{ secrets.SENTRY_DESKTOP_DSN }}
       AI_NOVEL_DATABASE_MODE: sqlite
       DATABASE_URL: file:./dev.db
       CSC_LINK: ${{ (github.event_name == 'push' || github.ref == 'refs/heads/beta') && secrets.WINDOWS_CSC_LINK || '' }}
@@ -166,6 +167,7 @@ jobs:
         arch: [x64, arm64]
     env:
       AI_NOVEL_RELEASE_CHANNEL: release
+      AI_NOVEL_DESKTOP_SENTRY_DSN: ${{ secrets.SENTRY_DESKTOP_DSN }}
       AI_NOVEL_DATABASE_MODE: sqlite
       DATABASE_URL: file:./dev.db
       NODE_OPTIONS: --max-old-space-size=6144
@@ -215,6 +217,7 @@ jobs:
       contents: read
     env:
       AI_NOVEL_RELEASE_CHANNEL: release
+      AI_NOVEL_DESKTOP_SENTRY_DSN: ${{ secrets.SENTRY_DESKTOP_DSN }}
       AI_NOVEL_DATABASE_MODE: sqlite
       DATABASE_URL: file:./dev.db
     steps:

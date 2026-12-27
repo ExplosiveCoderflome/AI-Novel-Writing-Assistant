@@ -46,6 +46,7 @@ export default {
   "DEMO_TURNSTILE_REQUIRED": "Complete the verification check before enabling the free trial model.",
   "DEMO_TURNSTILE_FAILED": "Verification did not pass. Try again or connect your own API Key.",
   "DEMO_TURNSTILE_UNAVAILABLE": "Verification service is temporarily unavailable. Try again shortly or connect your own API Key.",
+  "DEMO_SENTRY_NOT_CONFIGURED": "SENTRY_DSN is not configured on this demo gateway.",
   "NOT_FOUND": "The page or file could not be found.",
   "METHOD_NOT_ALLOWED": "This page only supports read requests.",
   "INVALID_PATH": "The request path is invalid."

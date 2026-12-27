@@ -69,6 +69,10 @@ module.exports = {
       to: "app-update.yml",
     },
     {
+      from: "build/resources/diagnostics-config.json",
+      to: "diagnostics-config.json",
+    },
+    {
       from: "build/resources/client",
       to: "client",
       filter: ["**/*"],

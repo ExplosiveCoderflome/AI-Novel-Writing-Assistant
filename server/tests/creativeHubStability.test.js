@@ -34,6 +34,7 @@ const connectionDetails = load('server/src/middleware/errors/connectionDetails.t
 const errors = load('server/src/middleware/errorHandler.ts', {
   './errors/validationUiMessage': validationUiMessage,
   './errors/connectionDetails': connectionDetails,
+  '../platform/diagnostics': { serverDiagnosticsRuntime: { captureServerException() { return null; } } },
 }, { process: { env: {} } });
 const helpers = load('server/src/creativeHub/creativeHubRuntimeHelpers.ts');
 const routeRegistrations = [];

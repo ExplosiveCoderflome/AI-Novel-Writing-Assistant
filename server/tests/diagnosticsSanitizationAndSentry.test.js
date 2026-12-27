@@ -1,0 +1,659 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const {
+  COMMON_EXCLUDED_SENTRY_INTEGRATIONS,
+  classifyDiagnosticError,
+  classifyDiagnosticOutcome,
+  redactSensitiveText,
+  sanitizeSentryBreadcrumb,
+  sanitizeSentryEvent,
+  sanitizeStackFramePath,
+} = require("@ai-novel/shared/diagnostics");
+const { LocalDiagnosticStore, ServerSentryRuntime } = require("../dist/platform/diagnostics");
+const { attachLLMUsageTracking } = require("../dist/llm/compatibility/invocation");
+const { prisma } = require("../dist/db/prisma");
+const { createApp } = require("../dist/app");
+
+const FAKE_DSN = "https://examplePublicKey@o0.ingest.sentry.io/0";
+
+function createMemoryTransport() {
+  const envelopes = [];
+  const transportFactory = () => ({
+    send: async (envelope) => {
+      envelopes.push(envelope);
+      return { statusCode: 200 };
+    },
+    flush: async () => true,
+  });
+  return { envelopes, transportFactory };
+}
+
+function makeTempDir(prefix) {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function createTestConfig(overrides = {}) {
+  return {
+    runtime: "server",
+    version: "0.9.10",
+    release: "anwa-server@0.9.10",
+    environment: "test",
+    platform: "linux-x64",
+    osVersion: "6.0.0",
+    sentryDsn: FAKE_DSN,
+    tracesSampleRate: 1,
+    testEventToken: "test-verify-token-secret",
+    ...overrides,
+  };
+}
+
+function startJsonServer(app) {
+  return new Promise((resolve) => {
+    const server = http.createServer(app);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      resolve({
+        url: `http://127.0.0.1:${addr.port}`,
+        close: () => new Promise((done) => server.close(done)),
+      });
+    });
+  });
+}
+
+test("classifies all 6 diagnostic result categories accurately", () => {
+  assert.equal(classifyDiagnosticOutcome("completed").category, "success");
+
+  const timeoutErr = Object.assign(new Error("Request stalled with no response for 90000ms"), { name: "TimeoutError" });
+  assert.equal(classifyDiagnosticError(timeoutErr).category, "network_timeout");
+
+  const status504 = Object.assign(new Error("Gateway timeout"), { status: 504 });
+  assert.equal(classifyDiagnosticError(status504).category, "network_timeout");
+
+  const resetErr = Object.assign(new Error("fetch failed"), { cause: { code: "ECONNRESET" } });
+  assert.equal(classifyDiagnosticError(resetErr).category, "connection_reset");
+  assert.equal(classifyDiagnosticError(resetErr).errorCode, "ECONNRESET");
+
+  const status429 = Object.assign(new Error("Too many requests"), { status: 429 });
+  assert.equal(classifyDiagnosticError(status429).category, "provider_4xx");
+  assert.equal(classifyDiagnosticError(status429).httpStatus, 429);
+
+  const status401 = Object.assign(new Error("Incorrect API key provided: sk-1234567890abcdef"), { status: 401 });
+  assert.equal(classifyDiagnosticError(status401).category, "provider_4xx");
+
+  const status502 = Object.assign(new Error("Bad gateway"), { status: 502 });
+  assert.equal(classifyDiagnosticError(status502).category, "provider_5xx");
+
+  const localErr = new SyntaxError("Unexpected token } in JSON");
+  assert.equal(classifyDiagnosticError(localErr).category, "local_exception");
+  assert.equal(classifyDiagnosticError(localErr).errorCode, "SyntaxError");
+});
+
+test("scrubs API keys, auth headers, prompts, novel prose, and OS local paths from Sentry events and breadcrumbs", () => {
+  const apiKey = "sk-proj-ULTRA_SECRET_API_KEY_987654321";
+  const googleKey = "AIzaSyFAKE_GOOGLE_SECRET_KEY_123456";
+  const novelText = "林晚推开青铜古门，看见长夜尽头的星塔正在崩塌。";
+  const promptText = "SYSTEM_PROMPT: You are an expert Chinese fantasy novelist.";
+  const winPath = "C:\\Users\\AliceSmith\\AppData\\Local\\AI-Novel\\workspace.db";
+  const macPath = "/Users/bobmartin/Documents/novel/secret.txt";
+  const linuxPath = "/home/charlie/projects/private/data.db";
+
+  const redacted = redactSensitiveText(
+    `Authorization: Bearer ${apiKey} google=${googleKey} url=https://api.example.com/v1/chat?key=${apiKey} win=${winPath} mac=${macPath} linux=${linuxPath}`,
+    [apiKey],
+    500,
+  );
+  for (const forbidden of [apiKey, googleKey, "AliceSmith", "bobmartin", "charlie", "workspace.db", "secret.txt", "data.db"]) {
+    assert.equal(redacted.includes(forbidden), false, `redacted text leaked: ${forbidden}`);
+  }
+  assert.match(redacted, /\[REDACTED\]/);
+  assert.match(redacted, /\[REDACTED_PATH\]/);
+  assert.match(redacted, /\[REDACTED_QUERY\]/);
+
+  assert.equal(sanitizeStackFramePath("C:\\Users\\Alice\\repo\\server\\src\\llm\\factory.ts"), "app:///server/src/llm/factory.ts");
+  assert.equal(sanitizeStackFramePath("/home/alice/custom/secret.ts"), "[REDACTED_PATH]/secret.ts");
+  assert.equal(sanitizeStackFramePath("/Users/alice/app/file.js"), "[REDACTED_PATH]/file.js");
+
+  // Non-diagnostic breadcrumbs are dropped entirely.
+  assert.equal(sanitizeSentryBreadcrumb({ category: "console", message: promptText }), null);
+  assert.equal(sanitizeSentryBreadcrumb({ category: "http", data: { url: "https://api.deepseek.com?key=secret" } }), null);
+
+  const safeCrumb = sanitizeSentryBreadcrumb({
+    category: "llm.request",
+    message: `failed ${apiKey}`,
+    data: {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      durationMs: 1200,
+      category: "network_timeout",
+      prompt: promptText,
+      content: novelText,
+      authorization: `Bearer ${apiKey}`,
+    },
+  }, [apiKey]);
+  assert.ok(safeCrumb);
+  const crumbJson = JSON.stringify(safeCrumb);
+  for (const forbidden of [apiKey, promptText, novelText, "authorization"]) {
+    assert.equal(crumbJson.includes(forbidden), false, `breadcrumb leaked: ${forbidden}`);
+  }
+
+  const rawEvent = {
+    event_id: "abcdef1234567890abcdef1234567890",
+    user: { id: "u-1", email: "user@example.com", ip_address: "1.2.3.4" },
+    server_name: "alice-laptop",
+    modules: { secretpkg: "1.0.0" },
+    request: {
+      method: "POST",
+      url: `https://api.deepseek.com/v1/chat/completions?apiKey=${apiKey}`,
+      headers: { Authorization: `Bearer ${apiKey}`, Cookie: "session=secret" },
+      data: { messages: [{ role: "user", content: promptText }], novel: novelText },
+    },
+    tags: {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      category: "network_timeout",
+      prompt_preview: promptText,
+      novel_title: novelText,
+    },
+    extra: {
+      durationMs: 4200,
+      prompt: promptText,
+      content: novelText,
+      apiKey,
+      localPath: winPath,
+    },
+    contexts: {
+      os: { name: "Windows", version: "11", build: "sensitive-build" },
+      runtime: { name: "node", version: "24.0.0" },
+      custom_novel: { body: novelText },
+    },
+    exception: {
+      values: [
+        {
+          type: "Error",
+          value: `Failed with Bearer ${apiKey} at ${winPath} and ${macPath} and ${linuxPath}`,
+          stacktrace: {
+            frames: [
+              {
+                filename: "C:\\Users\\AliceSmith\\work\\server\\src\\app.ts",
+                abs_path: "C:\\Users\\AliceSmith\\work\\server\\src\\app.ts",
+                pre_context: [promptText],
+                context_line: novelText,
+                post_context: [apiKey],
+                vars: { apiKey, body: novelText },
+              },
+            ],
+          },
+        },
+      ],
+    },
+    breadcrumbs: [
+      { category: "console", message: novelText },
+      { category: "llm.request", message: "timeout", data: { provider: "deepseek", prompt: promptText } },
+    ],
+    spans: [
+      {
+        description: "llm.invoke",
+        data: { provider: "deepseek", model: "deepseek-chat", prompt: promptText, responseBody: novelText },
+      },
+    ],
+  };
+
+  const sanitized = sanitizeSentryEvent(rawEvent, [apiKey]);
+  const serialized = JSON.stringify(sanitized);
+  for (const forbidden of [
+    apiKey,
+    googleKey,
+    promptText,
+    novelText,
+    "AliceSmith",
+    "bobmartin",
+    "charlie",
+    "alice-laptop",
+    "user@example.com",
+    "1.2.3.4",
+    "session=secret",
+    "prompt_preview",
+    "custom_novel",
+    "pre_context",
+    "context_line",
+    "responseBody",
+  ]) {
+    assert.equal(serialized.includes(forbidden), false, `sanitized Sentry event leaked: ${forbidden}`);
+  }
+  assert.equal(sanitized.tags.provider, "deepseek");
+  assert.equal(sanitized.tags.category, "network_timeout");
+  assert.equal(sanitized.extra.durationMs, 4200);
+  assert.equal(sanitized.breadcrumbs.length, 1);
+  assert.equal(sanitized.exception.values[0].stacktrace.frames[0].filename, "app:///server/src/app.ts");
+});
+
+test("server without DSN safely degrades with zero Sentry sends while still exporting sanitized local diagnostics", async (t) => {
+  const dir = makeTempDir("anw-diag-nodsn-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new LocalDiagnosticStore({ filePath: path.join(dir, "diag.ndjson"), maxRecords: 50 });
+  const { envelopes, transportFactory } = createMemoryTransport();
+
+  const runtime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ sentryDsn: "" }),
+    transportFactory,
+    useGlobalClient: false,
+  });
+
+  const status = runtime.initialize();
+  assert.equal(status.sentryConfigured, false);
+  assert.equal(status.telemetryActive, false);
+
+  const secretKey = "sk-local-export-secret-99999999";
+  runtime.recordLlmOutcome({
+    provider: "deepseek",
+    model: "deepseek-chat",
+    durationMs: 65432,
+    status: "failed",
+    error: Object.assign(new Error(`timeout with Bearer ${secretKey} at C:\\Users\\Writer\\book.txt`), { code: "ETIMEDOUT" }),
+    requestProtocol: "openai-compatible",
+    operation: "opening_candidates",
+    secrets: [secretKey],
+  });
+
+  const testResult = await runtime.sendTestEvent();
+  assert.equal(testResult, null);
+  assert.equal(envelopes.length, 0);
+
+  const markdown = runtime.exportIssueReport();
+  assert.match(markdown, /## AI Novel Writing Assistant - Diagnostics Report/);
+  assert.match(markdown, /deepseek/);
+  assert.match(markdown, /deepseek-chat/);
+  assert.match(markdown, /65432/);
+  assert.match(markdown, /`network_timeout`/);
+  assert.match(markdown, /ETIMEDOUT/);
+  assert.match(markdown, /anwa-server@0\.9\.10/);
+  assert.equal(markdown.includes(secretKey), false);
+  assert.equal(markdown.includes("Writer"), false);
+  assert.equal(markdown.includes("book.txt"), false);
+
+  // Persistence check: new store reads back the sanitized record from disk.
+  const reloaded = new LocalDiagnosticStore({ filePath: path.join(dir, "diag.ndjson"), maxRecords: 50 });
+  assert.equal(reloaded.getSummary().totalRequests, 1);
+  assert.equal(reloaded.getSummary().countsByCategory.network_timeout, 1);
+  assert.equal(fs.readFileSync(path.join(dir, "diag.ndjson"), "utf8").includes(secretKey), false);
+});
+
+test("server with DSN captures sanitized errors and verification test events with release metadata", async (t) => {
+  const dir = makeTempDir("anw-diag-dsn-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new LocalDiagnosticStore({ filePath: path.join(dir, "diag.ndjson") });
+  const { envelopes, transportFactory } = createMemoryTransport();
+
+  const runtime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig(),
+    transportFactory,
+    useGlobalClient: false,
+  });
+  t.after(() => runtime.shutdown());
+
+  const status = runtime.initialize();
+  assert.equal(status.sentryConfigured, true);
+  assert.equal(status.telemetryActive, true);
+
+  const secretKey = "sk-never-send-this-secret-112233";
+  const prompt = "SECRET_PROMPT_DO_NOT_LEAK_XYZ";
+  const novel = "SECRET_NOVEL_CHAPTER_TEXT_ABC";
+  runtime.recordLlmOutcome({
+    provider: "gemini",
+    model: "gemini-2.5-flash",
+    durationMs: 12000,
+    status: "failed",
+    error: Object.assign(new Error(`API error Bearer ${secretKey} ${prompt} ${novel} /home/author/draft.md`), { status: 502 }),
+    requestProtocol: "openai-compatible",
+    operation: "book_opening",
+    secrets: [secretKey],
+  });
+
+  const testResult = await runtime.sendTestEvent("unit-test");
+  assert.ok(testResult);
+  assert.equal(testResult.release, "anwa-server@0.9.10");
+
+  // Verify low-sample tracing captures a transaction with metadata only.
+  await runtime.traceLlmOperation(
+    { provider: "gemini", model: "gemini-2.5-flash", requestProtocol: "openai-compatible", operation: "book_opening" },
+    async () => "ok",
+  );
+
+  // Verify captureServerException never leaks raw novel prose or prompt text from error.message.
+  const rawNovelError = new Error(`林晚推开青铜古门，看见长夜尽头的星塔正在崩塌。 SYSTEM_PROMPT: SECRET_PROMPT_TEXT Bearer ${secretKey}`);
+  runtime.captureServerException(rawNovelError, { route: "/api/novels", method: "POST", statusCode: 500, secrets: [secretKey] });
+
+  await runtime.flush(3000);
+
+  assert.ok(envelopes.length >= 4, `expected at least 4 Sentry envelopes (error + test + trace + server exception), got ${envelopes.length}`);
+  const serialized = JSON.stringify(envelopes);
+  assert.match(serialized, /anwa-server@0\.9\.10/);
+  assert.match(serialized, /gemini-2\.5-flash/);
+  assert.match(serialized, /provider_5xx/);
+  assert.match(serialized, /diagnostics_test/);
+  assert.match(serialized, /"type":"transaction"/);
+  assert.match(serialized, /llm\.book_opening/);
+  assert.match(serialized, /Server exception/);
+  for (const forbidden of [
+    secretKey,
+    prompt,
+    novel,
+    "/home/author",
+    "draft.md",
+    "林晚推开青铜古门",
+    "SECRET_PROMPT_TEXT",
+  ]) {
+    assert.equal(serialized.includes(forbidden), false, `Sentry envelope leaked: ${forbidden}`);
+  }
+});
+
+test("desktop-mode server strictly enforces default-off opt-in and stops sending on opt-out", async (t) => {
+  const dir = makeTempDir("anw-diag-desktop-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let pref = { enabled: false };
+  const store = new LocalDiagnosticStore({ filePath: path.join(dir, "diag.ndjson") });
+  const { envelopes, transportFactory } = createMemoryTransport();
+
+  const runtime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ runtime: "desktop", release: "anwa-desktop@0.9.10" }),
+    readTelemetryPreference: () => pref,
+    writeTelemetryPreference: (enabled) => {
+      pref = { enabled };
+      return pref;
+    },
+    transportFactory,
+    useGlobalClient: false,
+  });
+  t.after(() => runtime.shutdown());
+
+  // Default OFF: zero requests.
+  const initial = runtime.initialize();
+  assert.equal(initial.telemetryEnabled, false);
+  assert.equal(initial.telemetryActive, false);
+  assert.equal(initial.canToggleTelemetry, true);
+  runtime.recordLlmOutcome({
+    provider: "deepseek",
+    model: "deepseek-chat",
+    durationMs: 3000,
+    status: "failed",
+    error: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }),
+  });
+  await runtime.flush(1000);
+  assert.equal(envelopes.length, 0);
+  assert.equal(store.getSummary().totalRequests, 1);
+
+  // Toggle ON: sends sanitized event.
+  const enabledStatus = await runtime.setDesktopTelemetryEnabled(true);
+  assert.equal(enabledStatus.telemetryActive, true);
+  runtime.recordLlmOutcome({
+    provider: "deepseek",
+    model: "deepseek-reasoner",
+    durationMs: 8000,
+    status: "failed",
+    error: Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }),
+  });
+  await runtime.flush(3000);
+  assert.equal(envelopes.length, 1);
+  assert.match(JSON.stringify(envelopes[0]), /anwa-desktop@0\.9\.10/);
+
+  // Toggle OFF: stops sending immediately.
+  const disabledStatus = await runtime.setDesktopTelemetryEnabled(false);
+  assert.equal(disabledStatus.telemetryActive, false);
+  runtime.recordLlmOutcome({
+    provider: "gemini",
+    model: "gemini-2.5-flash",
+    durationMs: 5000,
+    status: "failed",
+    error: Object.assign(new Error("bad gateway"), { status: 502 }),
+  });
+  await runtime.flush(1000);
+  assert.equal(envelopes.length, 1);
+  assert.equal(store.getSummary().totalRequests, 3);
+});
+
+test("uncaught exceptions and top-level messages never leak novel prose or prompt text", () => {
+  const novelText = "林晚推开青铜古门，看见长夜尽头的星塔正在崩塌。";
+  const promptText = "SYSTEM_PROMPT: You are an expert Chinese fantasy novelist.";
+  const apiKey = "sk-uncaught-secret-123456789";
+
+  assert.equal(COMMON_EXCLUDED_SENTRY_INTEGRATIONS.includes("NodeFetch"), true);
+  assert.equal(COMMON_EXCLUDED_SENTRY_INTEGRATIONS.includes("ChildProcess"), true);
+
+  const sanitized = sanitizeSentryEvent({
+    message: `${promptText} ${novelText} Bearer ${apiKey}`,
+    logentry: {
+      formatted: `${promptText} ${novelText}`,
+      message: `${promptText} %s`,
+      params: [novelText, apiKey],
+    },
+    exception: {
+      values: [
+        {
+          type: "Error with unexpected prose: " + novelText,
+          value: `JSON parse failed: ${promptText} ${novelText} Bearer ${apiKey}`,
+          mechanism: { type: "onuncaughtexception", handled: false, data: { prompt: promptText, body: novelText } },
+          stacktrace: {
+            frames: [
+              {
+                filename: "/home/author/repo/server/src/app.ts",
+                function: `parseNovel(${novelText})`,
+                raw_function: novelText,
+                vars: { promptText, novelText },
+              },
+            ],
+          },
+        },
+      ],
+    },
+    tags: {
+      app_component: "server",
+    },
+  }, [apiKey]);
+
+  const serialized = JSON.stringify(sanitized);
+  for (const forbidden of [novelText, promptText, apiKey, "raw_function", "parseNovel(", "params"]) {
+    assert.equal(serialized.includes(forbidden), false, `uncaught event leaked: ${forbidden}`);
+  }
+  assert.equal(sanitized.exception.values[0].type, "Error");
+  assert.match(sanitized.exception.values[0].value, /^Server exception \(Error: category=local_exception, code=/);
+  assert.match(sanitized.message, /^Diagnostic event \(category=local_exception, code=/);
+  assert.equal(sanitized.logentry.formatted, sanitized.logentry.message);
+  assert.deepEqual(sanitized.exception.values[0].mechanism, { type: "onuncaughtexception", handled: false });
+});
+
+test("streaming LLM Sentry span stays open until full consumption, mid-stream error, or cancellation", async (t) => {
+  const dir = makeTempDir("anw-diag-stream-span-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new LocalDiagnosticStore({ filePath: path.join(dir, "diag.ndjson") });
+  const { envelopes, transportFactory } = createMemoryTransport();
+  const runtime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ tracesSampleRate: 1 }),
+    transportFactory,
+    useGlobalClient: false,
+  });
+  runtime.initialize();
+  t.after(() => runtime.shutdown());
+
+  const originalCreate = prisma.llmInvocationUsageRecord.create;
+  prisma.llmInvocationUsageRecord.create = async ({ data }) => data;
+  t.after(() => {
+    prisma.llmInvocationUsageRecord.create = originalCreate;
+  });
+
+  const getTransactions = () => envelopes
+    .flatMap((env) => env[1])
+    .filter(([header]) => header?.type === "transaction")
+    .map(([, payload]) => payload);
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // 1) Normal stream: span must NOT end when stream() resolves, only after last chunk.
+  const normalLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => ({
+      async *[Symbol.asyncIterator]() {
+        await sleep(20);
+        yield { content: "chunk-1" };
+        await sleep(20);
+        yield { content: "chunk-2", usage_metadata: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } };
+      },
+    }),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  const streamIter = await normalLlm.stream([]);
+  await runtime.flush(1000);
+  assert.equal(getTransactions().length, 0, "span must remain open after stream() returns iterator");
+  const iterator = streamIter[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  assert.equal(first.value.content, "chunk-1");
+  await runtime.flush(1000);
+  assert.equal(getTransactions().length, 0, "span must remain open while chunks are still being consumed");
+  const second = await iterator.next();
+  assert.equal(second.value.content, "chunk-2");
+  const done = await iterator.next();
+  assert.equal(done.done, true);
+  await runtime.flush(2000);
+  assert.equal(getTransactions().length, 1);
+  const okTx = getTransactions()[0];
+  assert.equal(okTx.contexts.trace.data.category, "success");
+  assert.equal(okTx.contexts.trace.status, "ok");
+  assert.ok(okTx.contexts.trace.data.durationMs >= 30, `expected full stream duration >= 30ms, got ${okTx.contexts.trace.data.durationMs}`);
+  assert.ok((okTx.timestamp - okTx.start_timestamp) * 1000 >= 30);
+
+  // 2) Mid-stream error: span ends on throw with connection_reset status and scrubbed exception.
+  const secretNovel = "林晚推开青铜古门秘密段落";
+  const errorLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => ({
+      async *[Symbol.asyncIterator]() {
+        yield { content: "partial" };
+        await sleep(10);
+        throw Object.assign(new Error(`socket hang up ${secretNovel}`), { code: "ECONNRESET" });
+      },
+    }),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  const errStream = await errorLlm.stream([]);
+  await runtime.flush(1000);
+  assert.equal(getTransactions().length, 1);
+  await assert.rejects(async () => {
+    for await (const _chunk of errStream) {
+      // consume until failure
+    }
+  }, /socket hang up/);
+  await runtime.flush(2000);
+  assert.equal(getTransactions().length, 2);
+  const errTx = getTransactions()[1];
+  assert.equal(errTx.contexts.trace.data.category, "connection_reset");
+  assert.equal(errTx.contexts.trace.data.errorCode, "ECONNRESET");
+  assert.notEqual(errTx.contexts.trace.status, "ok");
+  assert.equal(JSON.stringify(envelopes).includes(secretNovel), false);
+
+  // 3a) Early break after output -> cancelled partial stream.
+  const partialLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => ({
+      async *[Symbol.asyncIterator]() {
+        yield { content: "first" };
+        yield { content: "second" };
+      },
+    }),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  const partialStream = await partialLlm.stream([]);
+  for await (const _chunk of partialStream) {
+    break;
+  }
+  await runtime.flush(2000);
+  assert.equal(getTransactions().length, 3);
+  const partialTx = getTransactions()[2];
+  assert.equal(partialTx.contexts.trace.data.category, "connection_reset");
+  assert.equal(partialTx.contexts.trace.data.errorCode, "stream_partial");
+  assert.equal(partialTx.contexts.trace.status, "cancelled");
+
+  // 3b) Early return before any chunk -> cancelled stream_cancelled.
+  const cancelStream = await partialLlm.stream([]);
+  const cancelIterator = cancelStream[Symbol.asyncIterator]();
+  await cancelIterator.return();
+  await runtime.flush(2000);
+  assert.equal(getTransactions().length, 4);
+  const cancelTx = getTransactions()[3];
+  assert.equal(cancelTx.contexts.trace.data.errorCode, "stream_cancelled");
+  assert.equal(cancelTx.contexts.trace.status, "cancelled");
+
+  // 4) Initial stream() rejection ends span immediately with failure classification.
+  const failInitLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => {
+      throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
+    },
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+  await assert.rejects(() => failInitLlm.stream([]), /timeout/);
+  await runtime.flush(2000);
+  assert.equal(getTransactions().length, 5);
+  assert.equal(getTransactions()[4].contexts.trace.data.category, "network_timeout");
+  assert.equal(getTransactions()[4].contexts.trace.status, "deadline_exceeded");
+});
+
+test("HTTP health, export, and protected sentry-test endpoints enforce security and never expose DSN", async (t) => {
+  const prevDsn = process.env.SENTRY_DSN;
+  const prevToken = process.env.SENTRY_TEST_EVENT_TOKEN;
+  const prevAccessToken = process.env.AI_NOVEL_ACCESS_TOKEN;
+  delete process.env.SENTRY_DSN;
+  delete process.env.SENTRY_TEST_EVENT_TOKEN;
+  delete process.env.AI_NOVEL_ACCESS_TOKEN;
+  t.after(() => {
+    if (prevDsn === undefined) delete process.env.SENTRY_DSN; else process.env.SENTRY_DSN = prevDsn;
+    if (prevToken === undefined) delete process.env.SENTRY_TEST_EVENT_TOKEN; else process.env.SENTRY_TEST_EVENT_TOKEN = prevToken;
+    if (prevAccessToken === undefined) delete process.env.AI_NOVEL_ACCESS_TOKEN; else process.env.AI_NOVEL_ACCESS_TOKEN = prevAccessToken;
+  });
+
+  const server = await startJsonServer(createApp());
+  t.after(() => server.close());
+
+  const healthRes = await fetch(`${server.url}/api/health`);
+  assert.equal(healthRes.status, 200);
+  const health = await healthRes.json();
+  assert.equal(health.success, true);
+  assert.equal(health.data.status, "ok");
+  assert.equal(typeof health.data.release, "string");
+  assert.equal(typeof health.data.uptimeSeconds, "number");
+  assert.equal(health.data.sentryConfigured, false);
+  assert.equal("sentryDsn" in health.data, false);
+
+  const exportRes = await fetch(`${server.url}/api/diagnostics/export`);
+  assert.equal(exportRes.status, 200);
+  assert.match(exportRes.headers.get("content-type") ?? "", /text\/markdown/);
+  const markdown = await exportRes.text();
+  assert.match(markdown, /Diagnostics Report/);
+
+  // Without SENTRY_TEST_EVENT_TOKEN, test endpoint is disabled (403).
+  const disabledRes = await fetch(`${server.url}/api/diagnostics/sentry-test`, { method: "POST" });
+  assert.equal(disabledRes.status, 403);
+
+  // With token configured: wrong token -> 401; right token without DSN -> 503.
+  process.env.SENTRY_TEST_EVENT_TOKEN = "very-secret-test-token";
+  const unauthRes = await fetch(`${server.url}/api/diagnostics/sentry-test`, {
+    method: "POST",
+    headers: { "X-Diagnostics-Token": "wrong-token" },
+  });
+  assert.equal(unauthRes.status, 401);
+
+  const noDsnRes = await fetch(`${server.url}/api/diagnostics/sentry-test`, {
+    method: "POST",
+    headers: { "X-Diagnostics-Token": "very-secret-test-token" },
+  });
+  assert.equal(noDsnRes.status, 503);
+});
