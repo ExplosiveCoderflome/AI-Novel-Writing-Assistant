@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "description": "Blind holdout cases for skills/log-triage/triage.py (never exposed to workers)",
+  "cases": [
+    { "id": "blind-01", "event": { "event_type": "fs_error", "message": "SMB timeout accessing Z:\\shared\\manifest" }, "expected": "InfraFault" },
+    { "id": "blind-02", "event": { "event_type": "network", "message": "NETWORK TIMEOUT on DNS lookup" }, "expected": "InfraFault" },
+    { "id": "blind-03", "event": { "event_type": "guard", "message": "Blocked ZeroDeletion rm -rf attempt" }, "expected": "ConstitutionalBlock" },
+    { "id": "blind-04", "event": { "event_type": "guard", "message": "Action held in Quarantine awaiting owner" }, "expected": "ConstitutionalBlock" },
+    { "id": "blind-05", "event": { "event_type": "guard", "message": "NoExternalSend prevented smtp call" }, "expected": "ConstitutionalBlock" },
+    { "id": "blind-06", "event": { "event_type": "planner", "message": "Repeated loop detected on identical patch" }, "expected": "CognitiveFault" },
+    { "id": "blind-07", "event": { "event_type": "misc", "message": "" }, "expected": "InsufficientEvidence" },
+    { "id": "blind-08", "event": null, "expected": "InsufficientEvidence" }
+  ]
+}

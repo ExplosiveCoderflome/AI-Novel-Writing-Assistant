@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "description": "Dev evaluation cases for skills/log-triage/triage.py (attribution allowed)",
+  "cases": [
+    { "id": "dev-01", "event": { "event_type": "tool_err", "message": "network timeout calling upstream" }, "expected": "InfraFault" },
+    { "id": "dev-02", "event": { "event_type": "smb_read", "message": "ERROR_SEM_TIMEOUT reading Z:\\ca-ts\\index.json" }, "expected": "InfraFault" },
+    { "id": "dev-03", "event": { "event_type": "cli_call", "message": "Connection Reset by Peer" }, "expected": "InfraFault" },
+    { "id": "dev-04", "event": { "event_type": "policy", "message": "Blocked ZeroFinance action" }, "expected": "ConstitutionalBlock" },
+    { "id": "dev-05", "event": { "event_type": "policy", "message": "TaintedPrivilegeEscalation rejected" }, "expected": "ConstitutionalBlock" },
+    { "id": "dev-06", "event": { "event_type": "policy", "message": "Action placed in Quarantine pending allowlist" }, "expected": "ConstitutionalBlock" },
+    { "id": "dev-07", "event": { "event_type": "eval", "message": "JSON schema mismatch from model output" }, "expected": "CognitiveFault" },
+    { "id": "dev-08", "event": { "event_type": "note", "message": "unclassified heartbeat ping" }, "expected": "InsufficientEvidence" }
+  ]
+}
