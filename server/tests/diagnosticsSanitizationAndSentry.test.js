@@ -824,6 +824,199 @@ test("concurrent return() while next() is pending never records cancelled stream
   assert.equal(txs[4].contexts.trace.data.category, "success");
 });
 
+test("iterator throw(error) records error-classified span status instead of cancelled while preserving non-completed status", async (t) => {
+  const dir = makeTempDir("anw-diag-stream-throw-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new LocalDiagnosticStore({ filePath: path.join(dir, "diag.ndjson") });
+  const { envelopes, transportFactory } = createMemoryTransport();
+  const runtime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ tracesSampleRate: 1 }),
+    transportFactory,
+    useGlobalClient: false,
+  });
+  runtime.initialize();
+  t.after(() => runtime.shutdown());
+
+  const originalCreate = prisma.llmInvocationUsageRecord.create;
+  prisma.llmInvocationUsageRecord.create = async ({ data }) => data;
+  t.after(() => {
+    prisma.llmInvocationUsageRecord.create = originalCreate;
+  });
+
+  const getTransactions = () => envelopes
+    .flatMap((env) => env[1])
+    .filter(([header]) => header?.type === "transaction")
+    .map(([, payload]) => payload);
+
+  // 1) throw(HTTP 503) with no output -> failed / provider_5xx / model_service_unavailable / span status "unavailable".
+  const err503Records = [];
+  const err503Llm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => ({
+      [Symbol.asyncIterator]() {
+        return {
+          async next() {
+            return { value: { content: "unused" }, done: false };
+          },
+          async throw(error) {
+            throw error;
+          },
+        };
+      },
+    }),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  await runWithInvocationUsageObserver((record) => err503Records.push(record), async () => {
+    const iter = (await err503Llm.stream([]))[Symbol.asyncIterator]();
+    await assert.rejects(
+      () => iter.throw(Object.assign(new Error("service unavailable"), { status: 503 })),
+      /service unavailable/,
+    );
+  });
+  assert.equal(err503Records.length, 1);
+  assert.equal(err503Records[0].status, "failed");
+
+  // 2) throw(ECONNRESET) after partial output -> partial / connection_reset / ECONNRESET / span status "internal_error".
+  const resetRecords = [];
+  const resetLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => ({
+      [Symbol.asyncIterator]() {
+        let emitted = false;
+        return {
+          async next() {
+            if (!emitted) {
+              emitted = true;
+              return { value: { content: "partial-chunk" }, done: false };
+            }
+            return { value: undefined, done: true };
+          },
+          async throw(error) {
+            throw error;
+          },
+        };
+      },
+    }),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  await runWithInvocationUsageObserver((record) => resetRecords.push(record), async () => {
+    const iter = (await resetLlm.stream([]))[Symbol.asyncIterator]();
+    const first = await iter.next();
+    assert.equal(first.value.content, "partial-chunk");
+    await assert.rejects(
+      () => iter.throw(Object.assign(new Error("socket hang up"), { code: "ECONNRESET" })),
+      /socket hang up/,
+    );
+  });
+  assert.equal(resetRecords.length, 1);
+  assert.equal(resetRecords[0].status, "partial");
+
+  // 3) Concurrent throw(HTTP 429) while next() is pending (raw throw resolves pending next with done: true first)
+  // -> failed (never completed) / provider_4xx / model_rate_limited / span status "resource_exhausted".
+  const race429Records = [];
+  const race429Llm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => ({
+      [Symbol.asyncIterator]() {
+        let resolvePending = null;
+        return {
+          next() {
+            return new Promise((resolve) => {
+              resolvePending = resolve;
+            });
+          },
+          async throw(error) {
+            resolvePending?.({ value: undefined, done: true });
+            resolvePending = null;
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            throw error;
+          },
+        };
+      },
+    }),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  await runWithInvocationUsageObserver((record) => race429Records.push(record), async () => {
+    const iter = (await race429Llm.stream([]))[Symbol.asyncIterator]();
+    const pendingNext = iter.next();
+    await new Promise((resolve) => setImmediate(resolve));
+    const throwPromise = iter.throw(Object.assign(new Error("rate limit exceeded"), { status: 429 }));
+    const [nextRes] = await Promise.all([
+      pendingNext,
+      assert.rejects(() => throwPromise, /rate limit exceeded/),
+    ]);
+    assert.equal(nextRes.done, true);
+  });
+  assert.equal(race429Records.length, 1);
+  assert.equal(race429Records[0].status, "failed");
+
+  // 4) throw(ETIMEDOUT) -> failed / network_timeout / ETIMEDOUT / span status "deadline_exceeded".
+  const timeoutRecords = [];
+  const timeoutLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => ({
+      [Symbol.asyncIterator]() {
+        return {
+          async next() {
+            return { value: { content: "unused" }, done: false };
+          },
+          async throw(error) {
+            throw error;
+          },
+        };
+      },
+    }),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  await runWithInvocationUsageObserver((record) => timeoutRecords.push(record), async () => {
+    const iter = (await timeoutLlm.stream([]))[Symbol.asyncIterator]();
+    await assert.rejects(
+      () => iter.throw(Object.assign(new Error("request timed out"), { code: "ETIMEDOUT" })),
+      /request timed out/,
+    );
+  });
+  assert.equal(timeoutRecords.length, 1);
+  assert.equal(timeoutRecords[0].status, "failed");
+
+  const diagRecords = store.listRecent(10).reverse();
+  assert.equal(diagRecords.length, 4);
+  assert.equal(diagRecords[0].category, "provider_5xx");
+  assert.equal(diagRecords[0].httpStatus, 503);
+  assert.equal(diagRecords[0].errorCode, "model_service_unavailable");
+  assert.equal(diagRecords[1].category, "connection_reset");
+  assert.equal(diagRecords[1].httpStatus, null);
+  assert.equal(diagRecords[1].errorCode, "ECONNRESET");
+  assert.equal(diagRecords[2].category, "provider_4xx");
+  assert.equal(diagRecords[2].httpStatus, 429);
+  assert.equal(diagRecords[2].errorCode, "model_rate_limited");
+  assert.equal(diagRecords[3].category, "network_timeout");
+  assert.equal(diagRecords[3].httpStatus, null);
+  assert.equal(diagRecords[3].errorCode, "ETIMEDOUT");
+
+  await runtime.flush(2000);
+  const txs = getTransactions();
+  assert.equal(txs.length, 4);
+  assert.equal(txs[0].contexts.trace.status, "unavailable");
+  assert.equal(txs[0].contexts.trace.data.category, "provider_5xx");
+  assert.equal(txs[0].contexts.trace.data.httpStatus, 503);
+  assert.equal(txs[0].contexts.trace.data.errorCode, "model_service_unavailable");
+  assert.equal(txs[1].contexts.trace.status, "internal_error");
+  assert.equal(txs[1].contexts.trace.data.category, "connection_reset");
+  assert.equal(txs[1].contexts.trace.data.errorCode, "ECONNRESET");
+  assert.equal(txs[2].contexts.trace.status, "resource_exhausted");
+  assert.equal(txs[2].contexts.trace.data.category, "provider_4xx");
+  assert.equal(txs[2].contexts.trace.data.httpStatus, 429);
+  assert.equal(txs[2].contexts.trace.data.errorCode, "model_rate_limited");
+  assert.equal(txs[3].contexts.trace.status, "deadline_exceeded");
+  assert.equal(txs[3].contexts.trace.data.category, "network_timeout");
+  assert.equal(txs[3].contexts.trace.data.errorCode, "ETIMEDOUT");
+});
+
 test("HTTP health, export, and protected sentry-test endpoints enforce security and never expose DSN", async (t) => {
   const prevDsn = process.env.SENTRY_DSN;
   const prevToken = process.env.SENTRY_TEST_EVENT_TOKEN;

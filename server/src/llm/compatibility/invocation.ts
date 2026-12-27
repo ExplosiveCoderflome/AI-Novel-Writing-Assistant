@@ -179,6 +179,7 @@ export function attachLLMUsageTracking(
                 let usage: LlmTokenUsageSnapshot | null = null;
                 let completed = false;
                 let cancelled = false;
+                let thrown = false;
                 let streamError: unknown;
                 let hasOutput = false;
                 let finalizePromise: Promise<void> | null = null;
@@ -189,7 +190,7 @@ export function attachLLMUsageTracking(
                     }
                     const abortedBySignal = !completed && Boolean(streamSignal?.aborted);
                     const effectiveError = streamError ?? (abortedBySignal && streamSignal?.reason !== undefined ? streamSignal.reason : undefined);
-                    const effectiveCancelled = (wasCancelled || cancelled || abortedBySignal) && !completed;
+                    const effectiveCancelled = (wasCancelled || cancelled || (!thrown && abortedBySignal)) && !completed;
                     const finalStatus = completed ? "completed" : hasOutput || usage ? "partial" : "failed";
                     finalizePromise = (async () => {
                         streamSpan.finish({
@@ -208,21 +209,21 @@ export function attachLLMUsageTracking(
                 };
                 return {
                     async next() {
-                        if (cancelled) {
-                            await finalize(true);
+                        if (cancelled || thrown) {
+                            await finalize(cancelled);
                             return { value: undefined, done: true as const };
                         }
                         try {
                             const result = await ensureIterator().next();
                             if (result.done) {
-                                if (!cancelled && !streamSignal?.aborted && streamError === undefined) {
+                                if (!cancelled && !thrown && !streamSignal?.aborted && streamError === undefined) {
                                     completed = true;
                                 }
-                                await finalize(cancelled || Boolean(streamSignal?.aborted));
+                                await finalize(cancelled || (!thrown && Boolean(streamSignal?.aborted)));
                                 return { value: undefined, done: true as const };
                             }
-                            if (cancelled) {
-                                await finalize(true);
+                            if (cancelled || thrown) {
+                                await finalize(cancelled);
                                 return { value: undefined, done: true as const };
                             }
                             const chunk = result.value;
@@ -257,14 +258,20 @@ export function attachLLMUsageTracking(
                     },
                     async throw(error?: unknown) {
                         if (!completed) {
-                            cancelled = true;
+                            thrown = true;
+                            streamError ??= error;
                         }
-                        streamError ??= error;
                         try {
                             if (rawIterator?.throw) {
                                 return await rawIterator.throw(error);
                             }
                             throw error;
+                        }
+                        catch (caught) {
+                            if (!completed) {
+                                streamError ??= caught;
+                            }
+                            throw caught;
                         }
                         finally {
                             await finalize(false);
