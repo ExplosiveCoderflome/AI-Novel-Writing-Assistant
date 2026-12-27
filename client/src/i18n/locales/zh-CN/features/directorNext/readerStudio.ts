@@ -246,6 +246,8 @@ export default {
     cancelSessionAction: "取消本次学习",
     sessionCancelledBadge: "已取消（本书未变动）",
     cancelledToast: "已取消本次学习，本书稿件、人物、规则与偏好保持不变。",
+    comparativeFailedHeading: "同范围对比未能完成",
+    comparativeFailedFallback: "后台对比学习执行失败，本书稿件与设定未受影响，请检查模型连接后重试。",
     dimensionOpening: "开篇冲突",
     dimensionCharacter: "人物出场",
     dimensionDensity: "信息密度",

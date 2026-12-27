@@ -129,17 +129,19 @@ export function StoryBranchingSection({
   });
 
   const previewMergeMutation = useMutation({
-    mutationFn: async (branchId: string) => {
+    mutationFn: async (params: { branchId: string; targetChapterId?: string }) => {
       if (!session) throw new Error(t("readerStudio.branching.runError"));
-      const suggestedTargetId = resolveDefaultMergeTargetChapterId(
-        readableChapters,
-        session.forkAfterChapterOrder,
-      );
+      const requestedTargetId = params.targetChapterId
+        || effectiveTargetChapterId
+        || resolveDefaultMergeTargetChapterId(
+          readableChapters,
+          session.forkAfterChapterOrder,
+        );
       const response = await previewNovelStoryBranchMerge(novelId, {
         session,
-        branchId,
+        branchId: params.branchId,
         mode: "single_trial_scene",
-        ...(suggestedTargetId ? { targetChapterId: suggestedTargetId } : {}),
+        ...(requestedTargetId ? { targetChapterId: requestedTargetId } : {}),
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || t("readerStudio.branching.runError"));
@@ -278,6 +280,10 @@ export function StoryBranchingSection({
           <div className="divide-y divide-border/60">
             {session.routes.map((route) => {
               const activePreview = mergePreview?.branchId === route.branchId ? mergePreview : null;
+              const previewMatchesTarget = Boolean(
+                activePreview
+                && (!activePreview.targetChapterId || activePreview.targetChapterId === effectiveTargetChapterId),
+              );
               return (
                 <article key={route.branchId} className="space-y-3 py-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -289,7 +295,7 @@ export function StoryBranchingSection({
                         variant="outline"
                         className="h-8 gap-1.5 text-xs"
                         disabled={previewMergeMutation.isPending}
-                        onClick={() => previewMergeMutation.mutate(route.branchId)}
+                        onClick={() => previewMergeMutation.mutate({ branchId: route.branchId })}
                       >
                         <Merge className="size-3.5" />
                         <span>{t("readerStudio.branching.previewMergeAction")}</span>
@@ -344,7 +350,14 @@ export function StoryBranchingSection({
                             <div className="flex flex-wrap items-center gap-2">
                               <select
                                 value={effectiveTargetChapterId}
-                                onChange={(e) => setTargetChapterId(e.target.value)}
+                                disabled={previewMergeMutation.isPending || mergeMutation.isPending}
+                                onChange={(e) => {
+                                  const nextTargetId = e.target.value;
+                                  setTargetChapterId(nextTargetId);
+                                  if (nextTargetId && session) {
+                                    previewMergeMutation.mutate({ branchId: route.branchId, targetChapterId: nextTargetId });
+                                  }
+                                }}
                                 className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                               >
                                 {mergeableChapters.map((ch) => (
@@ -357,7 +370,7 @@ export function StoryBranchingSection({
                                 type="button"
                                 size="sm"
                                 className="h-8 text-xs"
-                                disabled={!effectiveTargetChapterId || mergeMutation.isPending}
+                                disabled={!effectiveTargetChapterId || !previewMatchesTarget || previewMergeMutation.isPending || mergeMutation.isPending}
                                 onClick={() => mergeMutation.mutate(route.branchId)}
                               >
                                 {mergeMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}

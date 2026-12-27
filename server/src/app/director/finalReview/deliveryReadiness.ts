@@ -811,11 +811,32 @@ export async function readFinalDeliveryReadiness(
     });
   }
   if (novel.estimatedChapterCount && novel.estimatedChapterCount > 0 && rows.length > 0) {
-    const completionRows = novel.manuscriptProject ? rawChapters : rows;
-    const completion = projectBookCompletion({ target, chapters: completionRows, activity: null });
-    const hasRawOrderGap = novel.manuscriptProject
-      && rawChapters.some((row, idx) => row.order !== idx + 1);
-    const unsettledOrders = completionRows
+    const completion = projectBookCompletion({ target, chapters: rows, activity: null });
+    const activeRowIds = new Set(rows.map((row) => row.id));
+    const activeRawChapters = novel.manuscriptProject
+      ? rawChapters.filter((row) => activeRowIds.has(row.id))
+      : rows;
+    const activeRawOrderGapOrders: number[] = [];
+    if (
+      novel.manuscriptProject
+      && activeRawChapters.some((row, idx) => row.order !== idx + 1)
+    ) {
+      const activePositiveOrders = new Set(
+        activeRawChapters
+          .map((row) => row.order)
+          .filter((order) => Number.isInteger(order) && order > 0),
+      );
+      const maxPositiveRawOrder = activePositiveOrders.size > 0
+        ? Math.max(...activePositiveOrders)
+        : 0;
+      const checkMax = Math.max(target, activeRawChapters.length, maxPositiveRawOrder);
+      for (let order = 1; order <= checkMax; order += 1) {
+        if (!activePositiveOrders.has(order)) {
+          activeRawOrderGapOrders.push(order);
+        }
+      }
+    }
+    const unsettledOrders = rows
       .filter((row) => {
         const hasProse = countChars(row.content) > 0;
         if (!hasProse) return false;
@@ -839,14 +860,14 @@ export async function readFinalDeliveryReadiness(
         nextStep: "回到导演台完成章节收口或先备份导出已保存正文。",
         actionKind: "open_director",
       });
-    } else if (hasRawOrderGap) {
+    } else if (activeRawOrderGapOrders.length > 0 && missingOrders.length === 0) {
       blockingErrors.push({
         code: "chapter_order_gap",
         severity: "blocking",
         title: "章节目录存在缺章",
-        detail: "底层章节顺序不连续，无法直接启动完稿检查。",
+        detail: `底层章节顺序不连续，缺失第 ${activeRawOrderGapOrders.slice(0, 12).join("、")}${activeRawOrderGapOrders.length > 12 ? ` 等 ${activeRawOrderGapOrders.length}` : ""} 章。`,
         impact: "与完稿检查接口口径一致，暂不能启动正式完稿检查。",
-        affectedChapterOrders: [],
+        affectedChapterOrders: activeRawOrderGapOrders,
         nextStep: "先整理章节顺序后再发起完稿检查。",
         actionKind: "open_director",
       });

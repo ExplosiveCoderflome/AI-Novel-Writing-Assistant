@@ -132,6 +132,8 @@ export interface BookLearningSessionView {
   modelKey: string;
   question: string;
   result: ComparativeStudyResult | PostRevisionRecheckResult | null;
+  errorMessage?: string | null;
+  errorUiMessage?: UiMessage | null;
   cancelledAt: string | null;
   createdAt: string;
   updatedAt: string;

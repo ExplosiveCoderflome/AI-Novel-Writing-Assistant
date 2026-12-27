@@ -608,3 +608,163 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
     queryClient.clear();
   }
 });
+
+test("PR #677 NB-1: StoryBranchingSection re-previews when changing target chapter and sends matching hash on merge", async (t) => {
+  const { require, document, dom, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { StoryBranchingSection } from './pages/directorNext/workspace/studio/StoryBranchingSection';",
+    "export { apiClient } from './api/client';",
+    "export { toast } from './components/ui/toast';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("zh-CN");
+
+  const previewRequests = [];
+  const mergeRequests = [];
+  const origAdapter = components.apiClient.defaults.adapter;
+  const origToastSuccess = components.toast.success;
+  components.toast.success = () => "ok";
+
+  const chapters = [
+    { id: "ch-1", order: 1, title: "第一章", content: "第一章正文内容", chapterStatus: "completed", generationState: "approved", updatedAt: "2026-12-27T00:00:00Z" },
+    { id: "ch-2", order: 2, title: "第二章", content: "第二章正文内容", chapterStatus: "completed", generationState: "approved", updatedAt: "2026-12-27T00:00:00Z" },
+    { id: "ch-3", order: 3, title: "第三章", content: "第三章正文内容", chapterStatus: "completed", generationState: "approved", updatedAt: "2026-12-27T00:00:00Z" },
+  ];
+  const hashById = { "ch-2": "hash-ch2", "ch-3": "hash-ch3" };
+  const orderById = { "ch-2": 2, "ch-3": 3 };
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const method = String(config.method ?? "get").toUpperCase();
+    const body = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.endsWith("/v1/branching/explore")) {
+      return ok({
+        sessionId: "sess-nb1",
+        novelId: "novel-nb1",
+        forkAfterChapterOrder: 1,
+        forkChapterId: "ch-1",
+        baselineChapterHash: "hash-ch1",
+        authorQuestion: "分叉到第三章测试",
+        comparisonSummary: "两条路线对比",
+        status: "draft",
+        mainlineUntouched: true,
+        createdAt: "2026-12-27T00:00:00Z",
+        routes: [{
+          branchId: "sess-nb1:a",
+          routeKey: "a",
+          label: "路线 A",
+          summary: "摘要",
+          advantages: ["优点"],
+          risksAndCosts: ["风险"],
+          requiredEarlierSetups: [],
+          futureChapterProjections: [{ chapterOrder: 2, beatSummary: "推进" }],
+          endingImpact: "收束",
+          trialSceneDraft: "新试写正文",
+        }],
+      });
+    }
+    if (url.endsWith("/v1/branching/preview-merge")) {
+      previewRequests.push(body);
+      const tid = body.targetChapterId ?? "ch-2";
+      return ok({
+        sessionId: "sess-nb1",
+        branchId: body.branchId,
+        mode: body.mode,
+        baselineValid: true,
+        prerequisiteWarnings: [],
+        targetChapterOrders: [orderById[tid]],
+        targetChapterId: tid,
+        targetChapterOrder: orderById[tid],
+        targetChapterHash: hashById[tid],
+      });
+    }
+    if (url.endsWith("/v1/branching/merge")) {
+      mergeRequests.push(body);
+      return ok({
+        merged: true,
+        snapshotId: "snap-nb1",
+        mergedChapterOrder: orderById[body.targetChapterId],
+        previousContent: "旧正文",
+        mergedContent: "新试写正文",
+        prerequisiteWarnings: [],
+      });
+    }
+    throw new Error(`Unexpected API call: ${method} ${url}`);
+  };
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+    components.toast.success = origToastSuccess;
+  });
+
+  const qc = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: 0 },
+      mutations: { retry: false, gcTime: 0 },
+    },
+  });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: qc },
+      createElement(components.StoryBranchingSection, { novelId: "novel-nb1", chapters }),
+    ));
+  });
+  await flushUi(act);
+
+  // Set fork chapter to ch-1
+  const forkSelect = document.querySelector("select");
+  assert.ok(forkSelect);
+  await act(async () => {
+    forkSelect.value = "1";
+    forkSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  const input = document.querySelector("input[type='text']");
+  assert.ok(input);
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
+    setter.call(input, "如果推迟到第三章发生？");
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  const exploreBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.branching.exploreAction));
+  assert.ok(exploreBtn);
+  await act(async () => { exploreBtn.click(); });
+  await flushUi(act);
+
+  const previewBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.branching.previewMergeAction));
+  assert.ok(previewBtn);
+  await act(async () => { previewBtn.click(); });
+  await flushUi(act);
+
+  assert.equal(previewRequests.length, 1);
+  assert.equal(previewRequests[0].targetChapterId, "ch-2");
+
+  // Select ch-3 in the target chapter dropdown -> must re-preview ch-3
+  const selects = [...document.querySelectorAll("select")];
+  const targetSelect = selects[1];
+  assert.ok(targetSelect, "merge target select must be rendered");
+  await act(async () => {
+    targetSelect.value = "ch-3";
+    targetSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  await flushUi(act);
+
+  assert.equal(previewRequests.length, 2, "changing target chapter must trigger re-preview");
+  assert.equal(previewRequests[1].targetChapterId, "ch-3");
+
+  const confirmBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.branching.confirmMergeAction));
+  assert.ok(confirmBtn);
+  await act(async () => { confirmBtn.click(); });
+  await flushUi(act);
+
+  assert.equal(mergeRequests.length, 1);
+  assert.equal(mergeRequests[0].targetChapterId, "ch-3");
+  assert.equal(mergeRequests[0].expectedTargetChapterHash, "hash-ch3");
+
+  await act(async () => root.unmount());
+  qc.clear();
+});

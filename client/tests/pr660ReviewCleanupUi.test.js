@@ -146,3 +146,36 @@ test("B-3 behavioral: selective markObservationsConsumed preserves newer manual 
   assert.equal(after.pending.length, 1);
   assert.equal(after.pending[0].chapterOrder, 3);
 });
+
+test("PR #677 NB-1 / NB-2 / NB-3: UI contracts and English localization of chapter_order_gap", async (t) => {
+  const branchingSrc = read("../src/pages/directorNext/workspace/studio/StoryBranchingSection.tsx");
+  assert.match(branchingSrc, /previewMergeMutation\.mutate\(\{\s*branchId:\s*route\.branchId,\s*targetChapterId:\s*nextTargetId\s*\}\)/);
+  assert.match(branchingSrc, /previewMatchesTarget/);
+
+  const learningSrc = read("../src/pages/directorNext/workspace/studio/BookLearningSection.tsx");
+  assert.match(learningSrc, /latestComparative\.status === "failed"/);
+  assert.match(learningSrc, /comparativeFailedHeading/);
+  assert.match(learningSrc, /comparativeFailedFallback/);
+
+  const { mountEnvironment } = await import("./support/strictComponentHarness.js");
+  const { components } = await mountEnvironment(t, "http://localhost/", [
+    "export { localizeMessage, setLocale } from './i18n';",
+  ], { visual: false });
+
+  await components.setLocale("en");
+  const localizedEn = components.localizeMessage(
+    {
+      key: "directorNext:deliveryIssues.chapter_order_gap.detail",
+      params: { orders: "2", count: 1 },
+    },
+    "底层章节顺序不连续，缺失第 2 章。",
+  );
+  assert.match(localizedEn, /2/);
+  assert.doesNotMatch(localizedEn, /[\u4e00-\u9fff]/, "English locale must not fall back to Chinese when orders param is provided");
+
+  const fallbackWithoutParams = components.localizeMessage(
+    { key: "directorNext:deliveryIssues.chapter_order_gap.detail" },
+    "底层章节顺序不连续。",
+  );
+  assert.equal(fallbackWithoutParams, "底层章节顺序不连续。");
+});

@@ -819,3 +819,125 @@ test("BookLearningSection preserves active post-revision recheck across comparat
   await act(async () => root.unmount());
   qc.clear();
 });
+
+test("PR #677 NB-3: BookLearningSection surfaces failed background comparative study alert and toast", async (t) => {
+  const { require, document, dom, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { BookLearningSection } from './pages/directorNext/workspace/studio/BookLearningSection';",
+    "export { apiClient } from './api/client';",
+    "export { toast } from './components/ui/toast';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("zh-CN");
+
+  const origAdapter = components.apiClient.defaults.adapter;
+  const origToastError = components.toast.error;
+  const toastErrors = [];
+  components.toast.error = (msg) => {
+    toastErrors.push(String(msg));
+    return "err";
+  };
+
+  let sessions = [];
+  let failWithoutMessage = false;
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const method = String(config.method ?? "get").toUpperCase();
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.endsWith("/v1/learning/sources")) {
+      return ok([{
+        sourceType: "novel",
+        sourceRefId: "ref-fail-1",
+        title: "参考样书",
+        chapterCount: 3,
+      }]);
+    }
+    if (url.endsWith("/v1/learning/retrospectives")) {
+      return ok([]);
+    }
+    if (url.endsWith("/v1/learning/sessions") && method === "GET") {
+      return ok(sessions);
+    }
+    if (url.endsWith("/v1/learning/comparative-study") && method === "POST") {
+      const running = {
+        id: "comp-fail-1",
+        novelId: "n1",
+        sessionType: "comparative_study",
+        status: "running",
+        sourceType: "novel",
+        sourceRefId: "ref-fail-1",
+        sourceTitle: "参考样书",
+        fromChapterOrder: 1,
+        toChapterOrder: 2,
+        modelKey: "default_route::default_model",
+        question: "对比节奏",
+        result: null,
+        cancelledAt: null,
+        createdAt: "2026-12-27T00:00:00Z",
+        updatedAt: "2026-12-27T00:00:00Z",
+      };
+      sessions = [{
+        ...running,
+        status: "failed",
+        ...(failWithoutMessage ? {} : { errorMessage: "模型服务超时，请重试" }),
+        updatedAt: "2026-12-27T00:00:02Z",
+      }];
+      return ok(running);
+    }
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  };
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+    components.toast.error = origToastError;
+  });
+
+  const qc = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: 0 },
+      mutations: { retry: false, gcTime: 0 },
+    },
+  });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: qc },
+      createElement(components.BookLearningSection, { novelId: "n1", maxReadableChapterOrder: 3 }),
+    ));
+  });
+  await flushUi(act);
+
+  const select = document.querySelector("select");
+  assert.ok(select);
+  await act(async () => {
+    select.value = "novel::ref-fail-1";
+    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  const runBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.bookLearning.runComparativeAction));
+  assert.ok(runBtn);
+  await act(async () => { runBtn.click(); });
+  await flushUi(act, 8);
+
+  const alertEl = document.querySelector("[role='alert']");
+  assert.ok(alertEl, "failed comparative study must render role=alert banner");
+  assert.ok(alertEl.textContent?.includes(zhReaderStudio.bookLearning.comparativeFailedHeading));
+  assert.ok(alertEl.textContent?.includes("模型服务超时，请重试"));
+  assert.ok(toastErrors.some((msg) => msg.includes("模型服务超时，请重试")), "toast.error must fire when watched study transitions to failed");
+
+  // Also verify fallback copy when errorMessage is absent
+  failWithoutMessage = true;
+  toastErrors.length = 0;
+  await act(async () => { runBtn.click(); });
+  await flushUi(act, 8);
+
+  const fallbackAlert = document.querySelector("[role='alert']");
+  assert.ok(fallbackAlert);
+  assert.ok(fallbackAlert.textContent?.includes(zhReaderStudio.bookLearning.comparativeFailedFallback));
+  assert.ok(toastErrors.some((msg) => msg.includes(zhReaderStudio.bookLearning.comparativeFailedFallback)));
+
+  await act(async () => root.unmount());
+  qc.clear();
+});

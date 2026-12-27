@@ -1,3 +1,5 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
+import { explainModelError } from "@ai-novel/shared/errors";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
   BookLearningRetrospectiveRecord,
@@ -29,6 +31,45 @@ import {
   loadScopedTargetBookChapters,
 } from "./sourceIsolation";
 
+interface StoredLearningFailure {
+  __learningFailure: true;
+  errorMessage: string;
+  errorUiMessage?: UiMessage;
+}
+
+function isStoredLearningFailure(value: unknown): value is StoredLearningFailure {
+  return Boolean(
+    value
+    && typeof value === "object"
+    && (value as { __learningFailure?: unknown }).__learningFailure === true,
+  );
+}
+
+function extractLearningFailure(error: unknown): StoredLearningFailure {
+  const modelError = explainModelError(error);
+  const appUiMessage = error instanceof AppError
+    ? (
+      error.display?.uiMessage
+      ?? (
+        error.details && typeof error.details === "object" && !Array.isArray(error.details)
+          ? (error.details as { uiMessage?: UiMessage }).uiMessage
+          : undefined
+      )
+    )
+    : undefined;
+  const errorUiMessage = appUiMessage ?? modelError?.uiMessage;
+  const rawMessage = modelError
+    ? [modelError.title, modelError.description].filter(Boolean).join(" ")
+    : error instanceof Error && error.message.trim()
+      ? error.message.trim()
+      : "同范围对比学习未能完成，请稍后重试。";
+  return {
+    __learningFailure: true,
+    errorMessage: rawMessage.slice(0, 500),
+    ...(errorUiMessage ? { errorUiMessage } : {}),
+  };
+}
+
 function mapSessionRow(row: {
   id: string;
   novelId: string;
@@ -46,6 +87,11 @@ function mapSessionRow(row: {
   createdAt: Date;
   updatedAt: Date;
 }): BookLearningSessionView {
+  const parsedResult = safeJsonParse<unknown>(row.resultJson, null);
+  const storedFailure = isStoredLearningFailure(parsedResult) ? parsedResult : null;
+  const result = storedFailure || row.status === "failed"
+    ? null
+    : (parsedResult as ComparativeStudyResult | PostRevisionRecheckResult | null);
   return {
     id: row.id,
     novelId: row.novelId,
@@ -58,7 +104,11 @@ function mapSessionRow(row: {
     toChapterOrder: row.toChapterOrder,
     modelKey: row.modelKey,
     question: row.question,
-    result: safeJsonParse<ComparativeStudyResult | PostRevisionRecheckResult | null>(row.resultJson, null),
+    result,
+    ...(storedFailure ? {
+      errorMessage: storedFailure.errorMessage,
+      errorUiMessage: storedFailure.errorUiMessage ?? null,
+    } : {}),
     cancelledAt: row.cancelledAt ? row.cancelledAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -238,7 +288,10 @@ export async function runComparativeStudy(input: {
       }
       await prisma.bookLearningSession.updateMany({
         where: { id: running.id, status: "running" },
-        data: { status: "failed" },
+        data: {
+          status: "failed",
+          resultJson: JSON.stringify(extractLearningFailure(error)),
+        },
       }).catch((persistError: unknown) => {
         console.error("[book-learning] failed to mark comparative session failed", {
           sessionId: running.id,

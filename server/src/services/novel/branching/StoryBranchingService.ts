@@ -171,9 +171,7 @@ export async function previewStoryBranchMerge(input: {
       targetChapterOrders: [],
     };
   }
-  const targetChapterOrders = input.mode === "single_trial_scene"
-    ? [input.session.forkAfterChapterOrder + 1]
-    : route.futureChapterProjections.map((p) => p.chapterOrder);
+  const defaultTargetOrder = input.session.forkAfterChapterOrder + 1;
   const [currentFork, resolvedTargetChapter] = await Promise.all([
     prisma.chapter.findFirst({
       where: { id: input.session.forkChapterId, novelId: expectedNovelId },
@@ -187,11 +185,20 @@ export async function previewStoryBranchMerge(input: {
       : prisma.chapter.findFirst({
         where: {
           novelId: expectedNovelId,
-          order: targetChapterOrders[0] ?? (input.session.forkAfterChapterOrder + 1),
+          order: input.mode === "single_trial_scene"
+            ? defaultTargetOrder
+            : (route.futureChapterProjections[0]?.chapterOrder ?? defaultTargetOrder),
         },
         select: { id: true, order: true, content: true },
       }),
   ]);
+  const validResolvedTarget = resolvedTargetChapter
+    && resolvedTargetChapter.order > input.session.forkAfterChapterOrder
+    ? resolvedTargetChapter
+    : null;
+  const targetChapterOrders = input.mode === "single_trial_scene"
+    ? [validResolvedTarget ? validResolvedTarget.order : defaultTargetOrder]
+    : route.futureChapterProjections.map((p) => p.chapterOrder);
   const currentHash = computeProseHash(currentFork?.content);
   const baselineValid = Boolean(currentFork && currentHash === input.session.baselineChapterHash);
   const prerequisiteWarnings = route.requiredEarlierSetups.map((setup) => (
@@ -210,10 +217,10 @@ export async function previewStoryBranchMerge(input: {
       : `分叉基线第 ${input.session.forkAfterChapterOrder} 章已发生变更（基线 ${input.session.baselineChapterHash} != 当前 ${currentHash}），请先重新比较推演`,
     prerequisiteWarnings,
     targetChapterOrders,
-    ...(resolvedTargetChapter ? {
-      targetChapterId: resolvedTargetChapter.id,
-      targetChapterOrder: resolvedTargetChapter.order,
-      targetChapterHash: computeProseHash(resolvedTargetChapter.content),
+    ...(validResolvedTarget ? {
+      targetChapterId: validResolvedTarget.id,
+      targetChapterOrder: validResolvedTarget.order,
+      targetChapterHash: computeProseHash(validResolvedTarget.content),
     } : {}),
   };
 }

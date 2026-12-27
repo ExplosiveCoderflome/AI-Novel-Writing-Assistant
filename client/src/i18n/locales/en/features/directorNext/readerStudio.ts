@@ -246,6 +246,8 @@ export default {
     cancelSessionAction: "Cancel Study",
     sessionCancelledBadge: "Cancelled (Book Unchanged)",
     cancelledToast: "Study cancelled. Your chapters, characters, rules, and preferences remain unchanged.",
+    comparativeFailedHeading: "Comparative study failed",
+    comparativeFailedFallback: "The background comparative study failed. Your manuscript and settings are unchanged; check your model connection and retry.",
     dimensionOpening: "Opening Conflict",
     dimensionCharacter: "Character Entrance",
     dimensionDensity: "Information Density",

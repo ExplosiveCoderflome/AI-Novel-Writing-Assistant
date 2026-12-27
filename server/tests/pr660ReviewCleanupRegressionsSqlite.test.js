@@ -56,6 +56,7 @@ const {
 } = require("../dist/services/novel/learning/sourceIsolation.js");
 const {
   cancelLearningSession,
+  listLearningSessions,
   promoteRetrospectiveLessonsToPreferences,
   runComparativeStudy,
 } = require("../dist/services/novel/learning/BookLearningService.js");
@@ -136,17 +137,32 @@ test("B-1 / NB-6: mergeStoryBranchSceneToChapter rejects historical/mismatched t
     });
     assert.equal(historical.merged, false);
 
-    // Reject single_trial_scene targeting chapter 4 instead of previewed chapter 3
-    const mismatch = await mergeStoryBranchSceneToChapter({
+    // Previewing a historical chapter must not advertise it as a valid merge target
+    const historicalPreview = await previewStoryBranchMerge({
       novelId,
       session,
       branchId: "sess-b1:a",
-      targetChapterId: c4.id,
       mode: "single_trial_scene",
+      targetChapterId: c1.id,
     });
-    assert.equal(mismatch.merged, false);
+    assert.equal(historicalPreview.targetChapterId, undefined);
+    assert.deepEqual(historicalPreview.targetChapterOrders, [3]);
 
-    // Reject stale expectedTargetChapterHash
+    // PR #677 NB-1: previewing another future chapter (chapter 4) aligns targetChapterOrders with targetChapterId
+    const previewC4 = await previewStoryBranchMerge({
+      novelId,
+      session,
+      branchId: "sess-b1:a",
+      mode: "single_trial_scene",
+      targetChapterId: c4.id,
+    });
+    assert.equal(previewC4.baselineValid, true);
+    assert.deepEqual(previewC4.targetChapterOrders, [4]);
+    assert.equal(previewC4.targetChapterId, c4.id);
+    assert.equal(previewC4.targetChapterOrder, 4);
+    assert.equal(previewC4.targetChapterHash, computeProseHash(c4.content));
+
+    // Reject stale expectedTargetChapterHash (including chapter 3's hash when targeting chapter 4)
     const staleTarget = await mergeStoryBranchSceneToChapter({
       novelId,
       session,
@@ -156,6 +172,30 @@ test("B-1 / NB-6: mergeStoryBranchSceneToChapter rejects historical/mismatched t
       expectedTargetChapterHash: "deadbeef",
     });
     assert.equal(staleTarget.merged, false);
+
+    const mismatchedHashC4 = await mergeStoryBranchSceneToChapter({
+      novelId,
+      session,
+      branchId: "sess-b1:a",
+      targetChapterId: c4.id,
+      mode: "single_trial_scene",
+      expectedTargetChapterHash: preview.targetChapterHash,
+    });
+    assert.equal(mismatchedHashC4.merged, false);
+
+    // Accept merging single trial scene into selected future chapter 4 with its previewed hash
+    const okC4 = await mergeStoryBranchSceneToChapter({
+      novelId,
+      session,
+      branchId: "sess-b1:a",
+      targetChapterId: c4.id,
+      mode: "single_trial_scene",
+      expectedTargetChapterHash: previewC4.targetChapterHash,
+    });
+    assert.equal(okC4.merged, true);
+    assert.equal(okC4.mergedChapterOrder, 4);
+    assert.equal((await prisma.chapter.findUnique({ where: { id: c4.id } })).content, "分叉试写正文");
+    assert.equal((await prisma.chapter.findUnique({ where: { id: c3.id } })).content, "第三章正文");
 
     // Accept valid target chapter 3 with matching hash
     const ok = await mergeStoryBranchSceneToChapter({
@@ -168,7 +208,7 @@ test("B-1 / NB-6: mergeStoryBranchSceneToChapter rejects historical/mismatched t
     });
     assert.equal(ok.merged, true);
     assert.equal((await prisma.chapter.findUnique({ where: { id: c3.id } })).content, "分叉试写正文");
-    assert.equal((await prisma.chapter.findUnique({ where: { id: c4.id } })).content, "第四章正文");
+    assert.equal((await prisma.chapter.findUnique({ where: { id: c4.id } })).content, "分叉试写正文");
   } finally {
     await prisma.novelSnapshot.deleteMany({ where: { novelId } });
     await prisma.chapter.deleteMany({ where: { novelId } });
@@ -952,6 +992,155 @@ test("NB-52: real startServer pauses pre-existing running DirectorNext run and r
     await prisma.directorNextEvent.deleteMany({ where: { runId } });
     await prisma.directorNextRunControl.deleteMany({ where: { runId } });
     await prisma.directorNextRun.deleteMany({ where: { id: runId } });
+    await prisma.chapter.deleteMany({ where: { novelId } });
+    await prisma.novel.deleteMany({ where: { id: novelId } });
+  }
+});
+
+test("PR #677 P1 / NB-2: delivery readiness ignores inactive manuscript chapters and populates gap orders", async () => {
+  const novelId = "pr677-p1-manuscript-readiness";
+  const projectId = `${novelId}-proj`;
+  await prisma.manuscriptUnit.deleteMany({ where: { projectId } });
+  await prisma.manuscriptProject.deleteMany({ where: { id: projectId } });
+  await prisma.chapter.deleteMany({ where: { novelId } });
+  await prisma.novel.deleteMany({ where: { id: novelId } });
+
+  try {
+    await prisma.novel.create({
+      data: {
+        id: novelId,
+        title: "归档章节完稿核对书",
+        directorVersion: "v2",
+        directorEpoch: 0,
+        estimatedChapterCount: 2,
+      },
+    });
+    const c1 = await prisma.chapter.create({
+      data: {
+        id: `${novelId}-c1`,
+        novelId,
+        order: 1,
+        title: "第一章",
+        content: "第一章完整正文内容。",
+        chapterStatus: "completed",
+        generationState: "approved",
+      },
+    });
+    const c2 = await prisma.chapter.create({
+      data: {
+        id: `${novelId}-c2`,
+        novelId,
+        order: 2,
+        title: "第二章",
+        content: "第二章完整正文内容。",
+        chapterStatus: "completed",
+        generationState: "approved",
+      },
+    });
+    const archived = await prisma.chapter.create({
+      data: {
+        id: `${novelId}-archived`,
+        novelId,
+        order: -1,
+        title: "已停用合并来源章",
+        content: "已停用章节的原始旧正文。",
+        chapterStatus: "pending_review",
+        generationState: "drafted",
+      },
+    });
+    await prisma.manuscriptProject.create({
+      data: { id: projectId, novelId, narrativeForm: "long_novel", status: "active" },
+    });
+    await prisma.manuscriptUnit.createMany({
+      data: [
+        { id: `${projectId}-u1`, projectId, chapterId: c1.id, originalTitle: "第一章", displayOrder: 1, status: "active" },
+        { id: `${projectId}-u2`, projectId, chapterId: c2.id, originalTitle: "第二章", displayOrder: 2, status: "active" },
+        { id: `${projectId}-u-arch`, projectId, chapterId: archived.id, originalTitle: "已停用合并来源章", displayOrder: -1, status: "inactive" },
+      ],
+    });
+
+    // P1: inactive/archived manuscript unit (negative order, unclosed status) must NOT block readiness
+    const cleanReadiness = await readFinalDeliveryReadiness(prisma, novelId);
+    assert.equal(cleanReadiness.canStartFinalReview, true, `unexpected blockingErrors: ${JSON.stringify(cleanReadiness.blockingErrors)}`);
+    assert.equal(cleanReadiness.blockingErrors.length, 0);
+
+    // NB-2: a real underlying order gap among ACTIVE chapters must emit chapter_order_gap with affectedChapterOrders populated
+    await prisma.chapter.update({ where: { id: c2.id }, data: { order: 3 } });
+    const gappedReadiness = await readFinalDeliveryReadiness(prisma, novelId);
+    assert.equal(gappedReadiness.canStartFinalReview, false);
+    const gapErrors = gappedReadiness.blockingErrors.filter((item) => item.code === "chapter_order_gap");
+    assert.equal(gapErrors.length, 1);
+    assert.deepEqual(gapErrors[0].affectedChapterOrders, [2]);
+    assert.deepEqual(gapErrors[0].detailUiMessage, {
+      key: "directorNext:deliveryIssues.chapter_order_gap.detail",
+      params: { orders: "2", count: 1 },
+    });
+  } finally {
+    await prisma.manuscriptUnit.deleteMany({ where: { projectId } });
+    await prisma.manuscriptProject.deleteMany({ where: { id: projectId } });
+    await prisma.chapter.deleteMany({ where: { novelId } });
+    await prisma.novel.deleteMany({ where: { id: novelId } });
+  }
+});
+
+test("PR #677 NB-3: async comparative study persists failure details when model invocation fails", async () => {
+  const novelId = "pr677-nb3-learning-fail";
+  const docId = `${novelId}-doc`;
+  const verId = `${novelId}-ver`;
+  await prisma.bookLearningSession.deleteMany({ where: { novelId } });
+  await prisma.knowledgeDocument.deleteMany({ where: { id: docId } });
+  await prisma.knowledgeDocumentVersion.deleteMany({ where: { id: verId } });
+  await prisma.chapter.deleteMany({ where: { novelId } });
+  await prisma.novel.deleteMany({ where: { id: novelId } });
+
+  try {
+    await prisma.novel.create({ data: { id: novelId, title: "拆书学习失败持久化书" } });
+    await prisma.chapter.create({
+      data: { id: `${novelId}-c1`, novelId, order: 1, title: "第一章", content: "林舟站在桥头看雨。" },
+    });
+    await prisma.knowledgeDocument.create({
+      data: { id: docId, title: "分章参考文", fileName: "ref.txt", kind: "user_upload", status: "enabled" },
+    });
+    await prisma.knowledgeDocumentVersion.create({
+      data: { id: verId, documentId: docId, versionNumber: 1, content: "第一章 起\n参考正文。", contentHash: "hash-nb3-fail", charCount: 12 },
+    });
+    await prisma.knowledgeDocument.update({ where: { id: docId }, data: { activeVersionId: verId } });
+
+    promptRunner.setPromptRunnerStructuredInvokerForTests(async () => {
+      throw new Error("model upstream timeout");
+    });
+
+    const started = await runComparativeStudy({
+      novelId,
+      sourceType: "knowledge_document",
+      sourceRefId: docId,
+      fromChapterOrder: 1,
+      toChapterOrder: 1,
+      async: true,
+    });
+    assert.equal(started.status, "running");
+
+    let failed = null;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const list = await listLearningSessions(novelId);
+      const found = list.find((item) => item.id === started.id);
+      if (found && found.status !== "running") {
+        failed = found;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+
+    assert.ok(failed, "async comparative study should settle out of running state");
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.result, null);
+    assert.ok(typeof failed.errorMessage === "string" && failed.errorMessage.trim().length > 0, "errorMessage must be persisted and exposed");
+    assert.match(failed.errorMessage, /timeout|超时/i);
+  } finally {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    await prisma.bookLearningSession.deleteMany({ where: { novelId } });
+    await prisma.knowledgeDocument.deleteMany({ where: { id: docId } });
+    await prisma.knowledgeDocumentVersion.deleteMany({ where: { id: verId } });
     await prisma.chapter.deleteMany({ where: { novelId } });
     await prisma.novel.deleteMany({ where: { id: novelId } });
   }

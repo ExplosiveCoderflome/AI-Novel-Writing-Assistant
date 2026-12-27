@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, BookOpen, CheckCircle2, Loader2, ShieldCheck, XCircle } from "lucide-react";
 import type {
@@ -67,6 +67,7 @@ export function BookLearningSection({
   const [lessonDimension, setLessonDimension] = useState<AuthorPreferenceDimension>("structure");
   const [selectedLessonMap, setSelectedLessonMap] = useState<Record<string, string[]>>({});
   const [activeRecheckSession, setActiveRecheckSession] = useState<BookLearningSessionView | null>(null);
+  const watchedComparativeIdRef = useRef<string | null>(null);
 
   const sourcesQuery = useQuery({
     queryKey: ["novel-learning-sources", novelId],
@@ -128,7 +129,10 @@ export function BookLearningSection({
       }
       return response.data;
     },
-    onSuccess: async () => {
+    onSuccess: async (created) => {
+      if (created.status === "running") {
+        watchedComparativeIdRef.current = created.id;
+      }
       await queryClient.invalidateQueries({ queryKey: sessionsQueryKey });
     },
     onError: (error) => {
@@ -326,6 +330,24 @@ export function BookLearningSection({
 
   const runningComparative = sessions.find((s) => s.sessionType === "comparative_study" && s.status === "running") ?? null;
   const latestComparative = sessions.find((s) => s.sessionType === "comparative_study");
+  const resolveComparativeFailureMessage = (session: BookLearningSessionView): string => (
+    localizeMessage(session.errorUiMessage ?? undefined, session.errorMessage ?? "")
+    || t("readerStudio.bookLearning.comparativeFailedFallback")
+  );
+  useEffect(() => {
+    if (runningComparative) {
+      watchedComparativeIdRef.current = runningComparative.id;
+      return;
+    }
+    const watchedId = watchedComparativeIdRef.current;
+    if (!watchedId) return;
+    const watched = sessions.find((s) => s.id === watchedId);
+    if (!watched || watched.status === "running") return;
+    watchedComparativeIdRef.current = null;
+    if (watched.status === "failed") {
+      toast.error(resolveComparativeFailureMessage(watched));
+    }
+  }, [runningComparative, sessions, t]);
   const latestRecheck = resolvedActiveRecheck
     ?? sessions.find((s) => isCompletedRecheckSession(s))
     ?? null;
@@ -458,6 +480,21 @@ export function BookLearningSection({
             <span className="rounded bg-muted px-2 py-0.5 text-muted-foreground">
               {t("readerStudio.bookLearning.sessionCancelledBadge")}
             </span>
+          </div>
+        ) : null}
+
+        {latestComparative && latestComparative.status === "failed" && !runningComparative ? (
+          <div
+            role="alert"
+            className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive"
+          >
+            <p className="flex items-center gap-1.5 font-medium">
+              <AlertTriangle className="size-3.5 shrink-0" />
+              <span>{t("readerStudio.bookLearning.comparativeFailedHeading")}</span>
+            </p>
+            <p className="text-foreground/90">
+              {resolveComparativeFailureMessage(latestComparative)}
+            </p>
           </div>
         ) : null}
 
