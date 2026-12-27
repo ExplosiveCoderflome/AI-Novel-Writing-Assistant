@@ -4,7 +4,7 @@ import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { resolveLLMClientOptions } from "../../../../llm/factory";
 import { prepareEffectivePromptExecution } from "../../../../prompting/execution";
 import { resolvePromptContextBlocksForAsset } from "../../../../prompting/context/promptContextResolution";
-import type { PromptContextBlock } from "../../../../prompting/core/promptTypes";
+import type { PromptContextBlock, PromptRenderContext } from "../../../../prompting/core/promptTypes";
 import { buildChapterReviewContextBlocks } from "../../../../prompting/prompts/novel/chapterLayeredContext";
 import { chapterAcceptanceAssessmentPrompt, resolveChapterAcceptanceOutputTokens } from "../../../../prompting/prompts/novel/chapterAcceptance.prompts";
 import type { ChapterAcceptanceAssessmentInput } from "../ChapterAcceptanceAssessmentService";
@@ -33,6 +33,7 @@ export interface PreparedAcceptancePromptInputs {
 export interface PreparedAcceptanceExecution extends PreparedAcceptancePromptInputs {
   readonly cacheIdentity: string;
   readonly messages: BaseMessage[];
+  readonly context: PromptRenderContext;
   readonly resolvedModel: {
     provider?: LLMProvider;
     model?: string;
@@ -70,36 +71,52 @@ export function digestOutputSchema(schema: unknown, depth = 0): string {
         typeName?: string;
         type?: unknown;
         innerType?: unknown;
+        element?: unknown;
         schema?: unknown;
         values?: unknown;
+        entries?: unknown;
+        options?: unknown[];
         shape?: (() => Record<string, unknown>) | Record<string, unknown>;
       };
       shape?: Record<string, unknown>;
       constructor?: { name?: string };
     };
-    const typeName = candidate._def?.typeName ?? candidate.constructor?.name ?? "object";
+    const def = candidate._def;
+    const typeName = (typeof def?.type === "string" ? def.type : def?.typeName)
+      ?? candidate.constructor?.name
+      ?? "object";
     const rawShape = typeof candidate.shape === "object" && candidate.shape
       ? candidate.shape
-      : typeof candidate._def?.shape === "function"
-        ? candidate._def.shape()
-        : candidate._def?.shape;
+      : typeof def?.shape === "function"
+        ? def.shape()
+        : def?.shape;
     if (rawShape && typeof rawShape === "object") {
       return {
-        t: "object",
+        t: typeName === "object" ? "object" : typeName,
         k: Object.keys(rawShape).sort().map((key) => [key, walk((rawShape as Record<string, unknown>)[key], level + 1)]),
       };
     }
-    if (candidate._def?.type) {
-      return { t: typeName, i: walk(candidate._def.type, level + 1) };
+    if (def?.innerType) {
+      return { t: typeName, i: walk(def.innerType, level + 1) };
     }
-    if (candidate._def?.innerType) {
-      return { t: typeName, i: walk(candidate._def.innerType, level + 1) };
+    if (def && "element" in def && def.element) {
+      return { t: typeName, e: walk(def.element, level + 1) };
     }
-    if (candidate._def?.schema) {
-      return { t: typeName, i: walk(candidate._def.schema, level + 1) };
+    if (def?.entries && typeof def.entries === "object") {
+      return { t: typeName, v: Object.values(def.entries as Record<string, unknown>).map(String).sort() };
     }
-    if (Array.isArray(candidate._def?.values)) {
-      return { t: typeName, v: [...candidate._def.values].map(String).sort() };
+    if (Array.isArray(def?.options)) {
+      return { t: typeName, o: def.options.map((option) => walk(option, level + 1)) };
+    }
+    if (Array.isArray(def?.values)) {
+      return { t: typeName, v: [...def.values].map(String).sort() };
+    }
+    if (def?.schema) {
+      return { t: typeName, i: walk(def.schema, level + 1) };
+    }
+    // Zod v3 wrappers stored the nested schema on `_def.type` as an object.
+    if (def?.type && typeof def.type === "object") {
+      return { t: typeName, i: walk(def.type, level + 1) };
     }
     return { t: typeName };
   };
@@ -167,7 +184,7 @@ export async function prepareAcceptanceExecution(
   const asset = chapterAcceptanceAssessmentPrompt;
   const base = await prepareAcceptancePromptInputs(input);
   const { promptInput, contextBlocks, temperature, automaticMaxTokens } = base;
-  const { messages } = await prepareEffectivePromptExecution({
+  const { messages, context } = await prepareEffectivePromptExecution({
     asset,
     promptInput,
     contextBlocks,
@@ -210,6 +227,7 @@ export async function prepareAcceptanceExecution(
     promptInput,
     contextBlocks,
     messages,
+    context,
     temperature,
     automaticMaxTokens,
     resolvedModel,

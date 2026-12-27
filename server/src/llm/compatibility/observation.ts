@@ -4,7 +4,7 @@ import type { LlmInvocationPayloadData } from "@ai-novel/shared/types/llmUsage";
 import { invocationPayloadStore } from "../../platform/llm/usage";
 import { prisma } from "../../db/prisma";
 
-interface AttemptChain {
+export interface AttemptChain {
   id: string;
   next: number;
   parentId: string | null;
@@ -16,14 +16,24 @@ export interface TransportInvocationIdentity {
   parentInvocationId: string | null;
   attemptNumber: number;
 }
+export interface PromptInvocationScope {
+  chain: AttemptChain | null;
+  transport: { current: TransportInvocationIdentity | null } | null;
+}
 interface ParseScope { attempt?: { id: string; secrets: readonly string[]; hasPayload: boolean }; recorded?: boolean }
 const chains = new AsyncLocalStorage<AttemptChain>();
 const parses = new AsyncLocalStorage<ParseScope>();
-/** Fallback ALS for writers/streaming paths that are not inside runWithInvocationChain. */
+/** Per-prompt capture slot. Reset at each prompt execution so later failures cannot reuse a prior identity. */
 const latestTransportIdentity = new AsyncLocalStorage<{ current: TransportInvocationIdentity | null }>();
 
-export function runWithInvocationChain<T>(run: () => Promise<T>): Promise<T> {
+export function runWithInvocationChain<T>(run: () => T): T {
   return chains.getStore() ? run() : chains.run({ id: randomUUID(), next: 0, parentId: null }, run);
+}
+export function getCurrentInvocationChain(): AttemptChain | null {
+  return chains.getStore() ?? null;
+}
+export function runWithCapturedInvocationChain<T>(chain: AttemptChain | null, run: () => T): T {
+  return chain ? chains.run(chain, run) : run();
 }
 export function nextInvocationAttempt(id: string) {
   const chain = chains.getStore();
@@ -41,24 +51,29 @@ export function nextInvocationAttempt(id: string) {
   const slot = latestTransportIdentity.getStore();
   if (slot) {
     slot.current = transportIdentity;
-  } else {
-    // Propagate into the current async resource so receipt writers in the same turn can peek it.
-    latestTransportIdentity.enterWith({ current: transportIdentity });
   }
   return identity;
 }
 
-/** Capture the latest transport invocation identity for receipt correlation. */
+/** Capture the latest transport invocation identity for receipt correlation. Always resets the slot. */
 export function runWithTransportInvocationCapture<T>(run: () => T): T {
-  const existing = latestTransportIdentity.getStore();
-  if (existing) return run();
   return latestTransportIdentity.run({ current: null }, run);
 }
 
+export function capturePromptInvocationScope(): PromptInvocationScope {
+  return {
+    chain: chains.getStore() ?? null,
+    transport: latestTransportIdentity.getStore() ?? null,
+  };
+}
+
+export function resumePromptInvocationScope<T>(scope: PromptInvocationScope, run: () => T): T {
+  const withTransport = () => (scope.transport ? latestTransportIdentity.run(scope.transport, run) : run());
+  return scope.chain ? chains.run(scope.chain, withTransport) : withTransport();
+}
+
 export function peekLastTransportInvocationIdentity(): TransportInvocationIdentity | null {
-  const slot = latestTransportIdentity.getStore();
-  if (slot?.current) return slot.current;
-  return chains.getStore()?.lastIdentity ?? null;
+  return latestTransportIdentity.getStore()?.current ?? null;
 }
 export function captureInvocationParse(id: string, secrets: readonly string[]): (hasPayload: boolean) => void {
   const scope = parses.getStore();

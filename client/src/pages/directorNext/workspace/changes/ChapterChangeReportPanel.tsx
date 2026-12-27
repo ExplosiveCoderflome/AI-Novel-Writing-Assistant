@@ -1,5 +1,6 @@
 import { authorFeedback, createUiMessageError } from "../../../../i18n/index.ts";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronDown, ChevronUp, LocateFixed, MessageCircle, RefreshCw, Sparkles } from "lucide-react";
 import type {
@@ -34,6 +35,28 @@ function sourceKindLabel(kind: ChapterNextBasisSourceKind): string {
   if (kind === "confirmed_fact") return uiI18n.t("dialogueAndChanges.sourceKindConfirmedFact", { ns: "directorNext" });
   if (kind === "planned") return uiI18n.t("dialogueAndChanges.sourceKindPlanned", { ns: "directorNext" });
   return uiI18n.t("dialogueAndChanges.sourceKindPendingCheck", { ns: "directorNext" });
+}
+
+function invocationStageLabel(stage: string | null | undefined): string {
+  if (stage === "writer_draft" || stage === "chapter_initial_draft") {
+    return uiI18n.t("dialogueAndChanges.invocationStageDraft", { ns: "directorNext" });
+  }
+  if (stage === "writer_extend" || stage === "length_recovery") {
+    return uiI18n.t("dialogueAndChanges.invocationStageExtend", { ns: "directorNext" });
+  }
+  if (stage === "chapter_repair" || stage === "writer_repair" || stage === "chapter_patch") {
+    return uiI18n.t("dialogueAndChanges.invocationStageRepair", { ns: "directorNext" });
+  }
+  if (stage === "chapter_acceptance") {
+    return uiI18n.t("dialogueAndChanges.invocationStageAcceptance", { ns: "directorNext" });
+  }
+  return uiI18n.t("dialogueAndChanges.invocationStageOther", { ns: "directorNext" });
+}
+
+function invocationStageChangeLabel(change: string): string {
+  const [left, right] = change.split(" -> ");
+  if (!right) return invocationStageLabel(left);
+  return `${invocationStageLabel(left)} → ${invocationStageLabel(right)}`;
 }
 
 export function ChapterChangeReportPanel({
@@ -409,7 +432,7 @@ export function ChapterChangeReportPanel({
                                 {uiI18n.t("dialogueAndChanges.invocationAttemptLabel", {
                                   ns: "directorNext",
                                   attempt: attempt.attemptNumber,
-                                  stage: attempt.stage ?? "—",
+                                  stage: invocationStageLabel(attempt.stage),
                                 })}
                               </span>
                               {attempt.status === "failed" ? (
@@ -424,12 +447,12 @@ export function ChapterChangeReportPanel({
                               ) : null}
                               {attempt.model ? <span className="tabular-nums">{attempt.model}</span> : null}
                               {attempt.sourceRoute ? (
-                                <a
-                                  href={attempt.sourceRoute}
+                                <Link
+                                  to={attempt.sourceRoute}
                                   className="text-primary underline-offset-2 hover:underline"
                                 >
                                   {uiI18n.t("dialogueAndChanges.invocationAttemptOpenSource", { ns: "directorNext" })}
-                                </a>
+                                </Link>
                               ) : null}
                             </li>
                           ))}
@@ -444,7 +467,7 @@ export function ChapterChangeReportPanel({
                                 <li key={`${diff.leftInvocationId}:${diff.rightInvocationId}`}>
                                   {uiI18n.t("dialogueAndChanges.invocationAttemptDiffStage", {
                                     ns: "directorNext",
-                                    change: diff.stageChange,
+                                    change: invocationStageChangeLabel(diff.stageChange),
                                   })}
                                   {diff.modelChanged
                                     ? ` · ${uiI18n.t("dialogueAndChanges.invocationAttemptDiffModelChanged", { ns: "directorNext" })}`

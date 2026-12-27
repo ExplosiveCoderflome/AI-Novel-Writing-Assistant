@@ -832,6 +832,7 @@ export class ChapterAcceptanceAssessmentService {
         promptInput: prepared.promptInput,
         contextBlocks: prepared.contextBlocks,
         frozenMessages: prepared.messages,
+        frozenContext: prepared.context,
         options: {
           provider: prepared.resolvedModel.provider ?? input.provider,
           model: prepared.resolvedModel.model ?? input.model,

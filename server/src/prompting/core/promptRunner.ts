@@ -1,6 +1,6 @@
 import { LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import { finishStructuredDiagnostic, recordStructuredBusinessFailure } from "../../platform/llm/diagnostics/StructuredDiagnosticStore";
-import { classifyResponseEvidence, emptyResponseEvidence, observeStructuredChunk, terminalResponseReason } from "../../platform/llm/diagnostics/structuredEvidence";
+import { classifyResponseEvidence, emptyResponseEvidence, terminalResponseReason } from "../../platform/llm/diagnostics/structuredEvidence";
 import type { StructuredResponseEvidence } from "@ai-novel/shared/types/structuredDiagnostics";
 import { claimModelRequest, currentModelRequestBudget } from "../../platform/llm/retries";
 import { HumanMessage, type BaseMessage, type BaseMessageChunk } from "@langchain/core/messages";
@@ -10,9 +10,13 @@ import {
   createStreamTimeoutController,
   resolveDefaultStreamIdleTimeoutMs,
   runWithEnforcedTimeout,
-  type StreamTimeoutController,
 } from "../../llm/invokeTimeout";
 import { createInvocationParseScope } from "../../llm/compatibility";
+import {
+  captureCurrentPromptInvocationScope,
+  resumeCurrentPromptInvocationScope,
+  runWithPromptInvocationScope,
+} from "./promptInvocationScope";
 import {
   invokeStructuredLlmDetailed,
   parseStructuredLlmRawContentDetailed,
@@ -35,9 +39,10 @@ import { toText } from "../../services/novel/novelP0Utils";
 import { beginLlmLiveSession } from "../../platform/llm/live/llmLiveSession";
 import { isLlmLiveFactoryObservationEnabled } from "../../platform/llm/live/liveConfig";
 import { runWithActiveLlmLiveSession, runWithLlmLiveAttemptKind } from "../../platform/llm/live/liveContext";
-import { closeStreamIteratorBounded, executeStreamWithRouteFallback, executeWithRouteFallback } from "../../llm/routeFallbackExecutor";
+import { executeStreamWithRouteFallback, executeWithRouteFallback } from "../../llm/routeFallbackExecutor";
 import { ReasoningStreamCollector } from "../../llm/reasoning";
 import { resolveStructuredRepairGuidance } from "./writingLanguageRepair";
+import { captureStreamOutput } from "./promptStreamCapture";
 import { prepareEffectivePromptExecution } from "../execution/describePrompt";
 import { buildPromptInvocationMeta } from "../execution/preparePrompt";
 export { preparePromptExecution, resolvePromptOverlaysForAsset } from "../execution/preparePrompt";
@@ -130,134 +135,6 @@ function buildSemanticRetryMessages<I, O, R>(input: {
     parsedOutput: input.parsedOutput,
     validationError: input.validationError,
   }) ?? buildDefaultSemanticRetryMessages(input);
-}
-
-function createStreamAbortedError(): Error {
-  const error = new Error("模型流式输出在完成前已中断。");
-  error.name = "AbortError";
-  return error;
-}
-
-function captureStreamOutput(
-  rawStream: AsyncIterable<BaseMessageChunk>,
-  onChunk?: (content: string) => void,
-  onReasoning?: (content: string) => void,
-  evidence?: StructuredResponseEvidence | (() => StructuredResponseEvidence | undefined),
-  timeoutGuard?: StreamTimeoutController,
-): {
-  stream: AsyncIterable<BaseMessageChunk>;
-  completedText: Promise<string>;
-  completedUsage: Promise<LlmTokenUsageSnapshot | null>;
-} {
-  let resolveText!: (value: string) => void;
-  let rejectText!: (reason?: unknown) => void;
-  let resolveUsage!: (value: LlmTokenUsageSnapshot | null) => void;
-  let rejectUsage!: (reason?: unknown) => void;
-  let settled = false;
-  const completedText = new Promise<string>((resolve, reject) => {
-    resolveText = resolve;
-    rejectText = reject;
-  });
-  const completedUsage = new Promise<LlmTokenUsageSnapshot | null>((resolve, reject) => {
-    resolveUsage = resolve;
-    rejectUsage = reject;
-  });
-  // Attach quiet rejection observers so callers catching stream errors without
-  // awaiting completedText/completedUsage never trigger unhandledRejection.
-  completedText.catch(() => undefined);
-  completedUsage.catch(() => undefined);
-
-  const settleSuccess = (text: string, usage: LlmTokenUsageSnapshot | null) => {
-    if (settled) return;
-    settled = true;
-    resolveText(text);
-    resolveUsage(usage);
-  };
-  const settleFailure = (error: unknown) => {
-    if (settled) return;
-    settled = true;
-    rejectText(error);
-    rejectUsage(error);
-  };
-
-  const stream: AsyncIterable<BaseMessageChunk> = {
-    [Symbol.asyncIterator]() {
-      const chunks: string[] = [];
-      let usage: LlmTokenUsageSnapshot | null = null;
-      const reasoningCollector = new ReasoningStreamCollector();
-      const iterator = rawStream[Symbol.asyncIterator]();
-      let iteratorClosed = false;
-      const closeOnce = () => {
-        if (iteratorClosed) return Promise.resolve();
-        iteratorClosed = true;
-        return closeStreamIteratorBounded(iterator);
-      };
-      return {
-        async next() {
-          try {
-            const step = timeoutGuard
-              ? await timeoutGuard.raceWithTimeout(iterator.next())
-              : await iterator.next();
-            if (step.done) {
-              iteratorClosed = true;
-              timeoutGuard?.dispose();
-              const tail = reasoningCollector.flush();
-              onReasoning?.(tail);
-              const text = chunks.join("");
-              const activeEvidence = typeof evidence === "function" ? evidence() : evidence;
-              if (activeEvidence) {
-                activeEvidence.reasoningChars += tail.length;
-                activeEvidence.contentChars = text.trim().length;
-              }
-              settleSuccess(text, usage);
-              return { done: true as const, value: undefined };
-            }
-            timeoutGuard?.touchActivity();
-            const chunk = step.value;
-            const content = toText(chunk.content);
-            chunks.push(content);
-            onChunk?.(content);
-            const reasoning = reasoningCollector.push(chunk, content);
-            onReasoning?.(reasoning);
-            const activeEvidence = typeof evidence === "function" ? evidence() : evidence;
-            if (activeEvidence) {
-              observeStructuredChunk(activeEvidence, chunk);
-              activeEvidence.reasoningChars += reasoning.length;
-              usage = activeEvidence.tokenUsage;
-            } else {
-              usage = mergeStreamTokenUsage(usage, extractLlmTokenUsage(chunk));
-            }
-            return { done: false as const, value: chunk };
-          } catch (error) {
-            timeoutGuard?.dispose();
-            settleFailure(error);
-            await closeOnce();
-            throw error;
-          }
-        },
-        async return(value?: unknown) {
-          timeoutGuard?.dispose();
-          if (!settled) {
-            settleFailure(createStreamAbortedError());
-          }
-          await closeOnce();
-          return { done: true as const, value };
-        },
-        async throw(error?: unknown) {
-          timeoutGuard?.dispose();
-          settleFailure(error);
-          await closeOnce();
-          throw error;
-        },
-      };
-    },
-  };
-
-  return {
-    stream,
-    completedText,
-    completedUsage,
-  };
 }
 
 function applyPromptPostValidate<I, O, R = O>(input: {
@@ -431,8 +308,12 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
           model: input.options?.model,
           temperature: input.options?.temperature,
           reasoningEnabled: input.options?.reasoningEnabled,
+          reasoningEffort: input.options?.reasoningEffort as never,
           maxTokens: input.options?.maxTokens,
           automaticMaxTokens: input.options?.automaticMaxTokens,
+          baseURL: input.options?.baseURL,
+          requestProtocol: input.options?.requestProtocol as never,
+          structuredStrategy: input.options?.structuredStrategy as never,
           diagnosticContext: input.options?.structuredDiagnosticContext,
           transportRetryCount: input.options?.structuredTransportRetryCount,
           timeoutMs: input.options?.timeoutMs,
@@ -516,6 +397,19 @@ export async function runStructuredPrompt<I, O, R = O>(input: {
    * Used by unified acceptance prepare/execute to eliminate prepare/execute drift.
    */
   frozenMessages?: BaseMessage[];
+  /** Frozen render context from prepare; used with frozenMessages to keep telemetry aligned. */
+  frozenContext?: PromptRenderContext;
+}): Promise<PromptRunResult<O>> {
+  return runWithPromptInvocationScope(() => runStructuredPromptInScope(input));
+}
+
+async function runStructuredPromptInScope<I, O, R = O>(input: {
+  asset: PromptAsset<I, O, R>;
+  promptInput: I;
+  contextBlocks?: PromptContextBlock[];
+  options?: PromptExecutionOptions;
+  frozenMessages?: BaseMessage[];
+  frozenContext?: PromptRenderContext;
 }): Promise<PromptRunResult<O>> {
   if (input.asset.mode !== "structured" || !input.asset.outputSchema) {
     throw new Error(`Prompt asset ${input.asset.id}@${input.asset.version} is not a structured prompt.`);
@@ -525,7 +419,7 @@ export async function runStructuredPrompt<I, O, R = O>(input: {
   const prepared = input.frozenMessages
     ? (() => {
       const blocks = input.contextBlocks ?? [];
-      const context = {
+      const context = input.frozenContext ?? {
         blocks,
         selectedBlockIds: blocks.map((block) => block.id),
         droppedBlockIds: [] as string[],
@@ -691,6 +585,15 @@ export async function runTextPrompt<I>(input: {
   contextBlocks?: PromptContextBlock[];
   options?: PromptExecutionOptions;
 }): Promise<PromptRunResult<string>> {
+  return runWithPromptInvocationScope(() => runTextPromptInScope(input));
+}
+
+async function runTextPromptInScope<I>(input: {
+  asset: PromptAsset<I, string, string>;
+  promptInput: I;
+  contextBlocks?: PromptContextBlock[];
+  options?: PromptExecutionOptions;
+}): Promise<PromptRunResult<string>> {
   if (input.asset.mode !== "text") {
     throw new Error(`Prompt asset ${input.asset.id}@${input.asset.version} is not a text prompt.`);
   }
@@ -831,6 +734,15 @@ export async function streamTextPrompt<I>(input: {
   contextBlocks?: PromptContextBlock[];
   options?: PromptExecutionOptions;
 }): Promise<PromptStreamRunResult<string>> {
+  return runWithPromptInvocationScope(() => streamTextPromptInScope(input));
+}
+
+async function streamTextPromptInScope<I>(input: {
+  asset: PromptAsset<I, string, string>;
+  promptInput: I;
+  contextBlocks?: PromptContextBlock[];
+  options?: PromptExecutionOptions;
+}): Promise<PromptStreamRunResult<string>> {
   if (input.asset.mode !== "text") {
     throw new Error(`Prompt asset ${input.asset.id}@${input.asset.version} is not a text prompt.`);
   }
@@ -933,7 +845,8 @@ export async function streamTextPrompt<I>(input: {
     throw error;
   }
 
-  const complete = captured.completedText.then(async (content) => {
+  const invocationScope = captureCurrentPromptInvocationScope();
+  const complete = captured.completedText.then((content) => resumeCurrentPromptInvocationScope(invocationScope, async () => {
       liveSession.phase("validating", "正在整理生成结果", LLM_LIVE_SYSTEM_MESSAGES.organizing);
       const output = applyPromptPostValidate({
         asset: input.asset,
@@ -973,7 +886,7 @@ export async function streamTextPrompt<I>(input: {
       }
       liveSession.complete();
       return result;
-    }).catch((error) => {
+    })).catch((error) => resumeCurrentPromptInvocationScope(invocationScope, async () => {
       liveSession.fail(error);
       recordPromptFailure({
         asset: input.asset as PromptAsset<unknown, unknown, unknown>,
@@ -986,7 +899,7 @@ export async function streamTextPrompt<I>(input: {
         error,
       });
       throw error;
-    });
+    }));
   complete.catch(() => undefined);
 
   return {
@@ -1014,6 +927,15 @@ function toPromptStreamModelSummary(
 }
 
 export async function streamStructuredPrompt<I, O, R = O>(input: {
+  asset: PromptAsset<I, O, R>;
+  promptInput: I;
+  contextBlocks?: PromptContextBlock[];
+  options?: PromptExecutionOptions;
+}): Promise<PromptStreamRunResult<O>> {
+  return runWithPromptInvocationScope(() => streamStructuredPromptInScope(input));
+}
+
+async function streamStructuredPromptInScope<I, O, R = O>(input: {
   asset: PromptAsset<I, O, R>;
   promptInput: I;
   contextBlocks?: PromptContextBlock[];
@@ -1149,7 +1071,8 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
     throw error;
   }
 
-  const complete = captured.completedText.then((rawContent) => parseScope.run(async () => {
+  const invocationScope = captureCurrentPromptInvocationScope();
+  const complete = captured.completedText.then((rawContent) => resumeCurrentPromptInvocationScope(invocationScope, () => parseScope.run(async () => {
       liveSession.phase("validating", "正在检查生成结果", LLM_LIVE_SYSTEM_MESSAGES.checking);
       let repairStarted = false;
       const finalResolved = execution.getResolved();
@@ -1252,7 +1175,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
       return isLlmLiveFactoryObservationEnabled()
         ? runWithActiveLlmLiveSession(liveSession, runComplete, { attemptKind: routeMeta.fallbackUsed ? "fallback" : "main" })
         : runComplete();
-    })).catch(async (error) => {
+    }))).catch((error) => resumeCurrentPromptInvocationScope(invocationScope, async () => {
       await parseScope.save(null, error instanceof Error ? error.message : String(error));
       liveSession.fail(error);
       recordPromptFailure({
@@ -1266,7 +1189,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
         error,
       });
       throw error;
-    });
+    }));
   complete.catch(() => undefined);
 
   return {

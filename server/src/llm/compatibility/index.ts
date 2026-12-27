@@ -7,9 +7,13 @@ export {
   runWithInvocationChain,
   runWithTransportInvocationCapture,
   peekLastTransportInvocationIdentity,
+  getCurrentInvocationChain,
+  runWithCapturedInvocationChain,
+  capturePromptInvocationScope,
+  resumePromptInvocationScope,
   createInvocationParseScope,
   observeInvocationParse,
   recordInvocationParseFailure,
 } from "./observation";
-export type { TransportInvocationIdentity } from "./observation";
+export type { TransportInvocationIdentity, PromptInvocationScope, AttemptChain } from "./observation";
 export { attachLLMUsageTracking } from "./invocation";

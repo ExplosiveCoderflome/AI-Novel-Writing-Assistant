@@ -20,6 +20,7 @@ import {
   type ChapterStageModule,
   type ChapterStageTraceEntry,
 } from "./pipeline";
+import { runWithInvocationChain } from "../../../llm/compatibility";
 
 // Keep a small headroom before each internal AI call so the outer usage counter
 // can stop the pipeline before a large next response crosses the chapter limit.
@@ -234,17 +235,19 @@ export async function runPipelineChapterWithRuntime(
   options: PipelineRuntimeInput = {},
   hooks: PipelineRuntimeHooks = {},
 ): Promise<PipelineRuntimeResult> {
-  if (options.artifactSyncPolicy === "director_v2") {
-    await hooks.onCheckCancelled?.();
-    const saved = await deps.loadFinalizedChapterResult?.(novelId, chapterId);
-    if (saved) return resumeFinalizedPipelineChapter(deps, novelId, chapterId, saved, options, hooks);
-  }
-  return runChapterStagePipeline({
-    deps,
-    novelId,
-    chapterId,
-    options,
-    hooks,
+  return runWithInvocationChain(async () => {
+    if (options.artifactSyncPolicy === "director_v2") {
+      await hooks.onCheckCancelled?.();
+      const saved = await deps.loadFinalizedChapterResult?.(novelId, chapterId);
+      if (saved) return resumeFinalizedPipelineChapter(deps, novelId, chapterId, saved, options, hooks);
+    }
+    return runChapterStagePipeline({
+      deps,
+      novelId,
+      chapterId,
+      options,
+      hooks,
+    });
   });
 }
 

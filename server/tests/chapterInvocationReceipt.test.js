@@ -7,6 +7,10 @@ const { prisma } = require("../dist/db/prisma.js");
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const modelRouter = require("../dist/llm/modelRouter.js");
 const { ChapterWritingGraph } = require("../dist/services/novel/chapterWritingGraph.js");
+const { attachLLMUsageTracking, runWithCapturedInvocationChain } = require("../dist/llm/compatibility/index.js");
+const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
+const { buildChapterWriterContextBlocks } = require("../dist/prompting/prompts/novel/chapterLayeredContext.js");
+const { buildChapterChangeReport } = require("../dist/app/director/workspace/chapterChangeReport.js");
 const {
   CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE,
   CHAPTER_INVOCATION_RECEIPT_LOG_TYPE,
@@ -214,6 +218,16 @@ function flattenMessages(messages) {
     .join("\n---\n");
 }
 
+function trackMockClient(client) {
+  if (typeof client.batch !== "function") {
+    client.batch = async () => [];
+  }
+  return attachLLMUsageTracking(client, {
+    provider: "offline_mock",
+    model: "rain-mailbox-stub",
+  });
+}
+
 test("F0.3 baseline: rain-mailbox triggers writer_draft + writer_extend on mock transport and records current receipt overwrite", async () => {
   await seedRainNovels();
 
@@ -240,7 +254,7 @@ test("F0.3 baseline: rain-mailbox triggers writer_draft + writer_extend on mock 
     routeMaxTokens: 2048,
   });
 
-  promptRunner.setPromptRunnerLLMFactoryForTests(async () => ({
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => trackMockClient({
     async *stream(messages) {
       const idx = capturedCalls.length;
       const text = flattenMessages(messages);
@@ -320,6 +334,11 @@ test("F0.3 baseline: rain-mailbox triggers writer_draft + writer_extend on mock 
     assert.equal(detailed.length, 2, "expected 2 detailed invocation receipts (writer_draft + writer_extend)");
     assert.deepEqual(detailed.map((item) => item.stage), ["writer_draft", "writer_extend"]);
     assert.notEqual(detailed[0].invocationId, detailed[1].invocationId);
+    assert.ok(detailed[0].chainId, "draft receipt must capture a real chainId");
+    assert.equal(detailed[0].chainId, detailed[1].chainId, "draft and extend must share one chain");
+    assert.equal(detailed[0].attemptNumber, 1);
+    assert.equal(detailed[1].attemptNumber, 2);
+    assert.equal(detailed[1].parentInvocationId, detailed[0].invocationId);
     assert.ok(detailed[0].contextFingerprint.length > 0);
     assert.ok(detailed[1].contextFingerprint.length > 0);
 
@@ -675,4 +694,233 @@ test("F1.3 Positive: drafting + expansion + fallback retry = 3 transports, same 
   assert.equal(replay.officialWrites, 0);
   const afterReplayCount = (await readChapterInvocationReceipts(novelId, chapterId)).length;
   assert.equal(afterReplayCount, beforeReplayCount, "replay / author-reject must not double-bill or add receipts");
+});
+
+test("F1.3 chain capture: drafting + expansion + fallback retry share one chain through real transport identity", async () => {
+  await seedRainNovels();
+  const novelId = fixture.novel.id;
+  const chapterId = fixture.targetChapter.chapterId;
+  await prisma.directorNextArtifact.deleteMany({
+    where: { novelId, type: { in: [CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE, CHAPTER_INVOCATION_RECEIPT_LOG_TYPE] } },
+  });
+
+  const origResolveModel = modelRouter.resolveModel;
+  modelRouter.resolveModel = async () => ({
+    provider: "offline_mock",
+    model: "rain-mailbox-stub",
+    temperature: 0.7,
+    maxTokens: 2048,
+    routeMaxTokens: 2048,
+  });
+
+  let transportCount = 0;
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => trackMockClient({
+    async *stream() {
+      transportCount += 1;
+      const output = transportCount === 1
+        ? fixture.mockTransport.writerDraft.output
+        : fixture.mockTransport.writerExtend.output;
+      yield { content: output };
+    },
+    async invoke() {
+      transportCount += 1;
+      return { content: fixture.mockTransport.writerExtend.output };
+    },
+  }));
+
+  try {
+    const graph = new ChapterWritingGraph({
+      enforceOpeningDiversity: async (_novelId, _order, _title, content) => ({
+        content,
+        rewritten: false,
+        maxSimilarity: 0,
+      }),
+      saveDraftAndArtifacts: async () => {},
+      logInfo: () => {},
+      logWarn: () => {},
+    });
+    const result = await graph.createChapterStream({
+      novelId,
+      novelTitle: fixture.novel.title,
+      chapter: {
+        id: chapterId,
+        title: fixture.targetChapter.title,
+        order: fixture.targetChapter.order,
+        targetWordCount: fixture.targetChapter.targetWordCount,
+      },
+      contextPackage: buildRainMailboxContextPackage(),
+      options: { provider: "offline_mock", model: "rain-mailbox-stub" },
+    });
+    let streamedDraft = "";
+    for await (const chunk of result.stream) {
+      streamedDraft += typeof chunk.content === "string" ? chunk.content : "";
+    }
+    await result.onDone(streamedDraft);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const afterWriter = await readChapterInvocationReceipts(novelId, chapterId);
+    assert.equal(afterWriter.length, 2, "draft + extend must record two real transport receipts");
+    const chain = {
+      id: afterWriter[1].chainId,
+      next: afterWriter[1].attemptNumber,
+      parentId: afterWriter[1].invocationId,
+    };
+    assert.ok(chain.id);
+
+    await runWithCapturedInvocationChain(chain, () => promptRunner.runTextPrompt({
+      asset: chapterWriterPrompt,
+      promptInput: {
+        novelTitle: fixture.novel.title,
+        chapterOrder: fixture.targetChapter.order,
+        chapterTitle: fixture.targetChapter.title,
+        mode: "draft",
+      },
+      contextBlocks: buildChapterWriterContextBlocks(buildRainMailboxContextPackage().chapterWriteContext),
+      options: {
+        provider: "offline_mock",
+        model: "rain-mailbox-stub",
+        novelId,
+        chapterId,
+        stage: "chapter_repair",
+        triggerReason: "fallback_retry",
+      },
+    }));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const detailed = await readChapterInvocationReceipts(novelId, chapterId);
+    assert.equal(transportCount, 3, "drafting + expansion + fallback retry must produce 3 transports");
+    assert.equal(detailed.length, 3);
+    assert.equal(new Set(detailed.map((item) => item.chainId)).size, 1);
+    assert.deepEqual(detailed.map((item) => item.attemptNumber), [1, 2, 3]);
+    assert.equal(detailed[2].parentInvocationId, detailed[1].invocationId);
+    assert.notEqual(detailed[0].invocationId, detailed[2].invocationId);
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+    modelRouter.resolveModel = origResolveModel;
+  }
+});
+
+test("F1.3 capture: pre-transport failure must not reuse the previous invocation identity", async () => {
+  await seedRainNovels();
+  const novelId = fixture.novel.id;
+  const chapterId = fixture.targetChapter.chapterId;
+  await prisma.directorNextArtifact.deleteMany({
+    where: { novelId, type: { in: [CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE, CHAPTER_INVOCATION_RECEIPT_LOG_TYPE] } },
+  });
+
+  const origResolveModel = modelRouter.resolveModel;
+  modelRouter.resolveModel = async () => ({
+    provider: "offline_mock",
+    model: "rain-mailbox-stub",
+    temperature: 0.7,
+    maxTokens: 2048,
+    routeMaxTokens: 2048,
+  });
+
+  let shouldFail = false;
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => {
+    if (shouldFail) {
+      throw new Error("simulated resolve failure before transport");
+    }
+    return trackMockClient({
+      async *stream() {
+        yield { content: fixture.mockTransport.writerDraft.output };
+      },
+      async invoke() {
+        return { content: fixture.mockTransport.writerDraft.output };
+      },
+    });
+  });
+
+  const writerRequest = {
+    asset: chapterWriterPrompt,
+    promptInput: {
+      novelTitle: fixture.novel.title,
+      chapterOrder: fixture.targetChapter.order,
+      chapterTitle: fixture.targetChapter.title,
+      mode: "draft",
+    },
+    contextBlocks: buildChapterWriterContextBlocks(buildRainMailboxContextPackage().chapterWriteContext),
+    options: {
+      provider: "offline_mock",
+      model: "rain-mailbox-stub",
+      novelId,
+      chapterId,
+      stage: "writer_draft",
+      triggerReason: "chapter_initial_draft",
+    },
+  };
+
+  try {
+    await promptRunner.runTextPrompt(writerRequest);
+    await new Promise((resolve) => setImmediate(resolve));
+    const afterSuccess = await readChapterInvocationReceipts(novelId, chapterId);
+    assert.equal(afterSuccess.length, 1);
+    const successId = afterSuccess[0].invocationId;
+    assert.ok(successId);
+
+    shouldFail = true;
+    await assert.rejects(() => promptRunner.runTextPrompt({
+      ...writerRequest,
+      options: { ...writerRequest.options, stage: "writer_extend", triggerReason: "length_recovery" },
+    }), /simulated resolve failure before transport/);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const afterFailure = await readChapterInvocationReceipts(novelId, chapterId);
+    assert.equal(afterFailure.length, 2);
+    const failed = afterFailure.find((item) => item.status === "failed");
+    const succeeded = afterFailure.find((item) => item.status === "completed");
+    assert.ok(failed);
+    assert.ok(succeeded);
+    assert.equal(succeeded.invocationId, successId, "successful receipt must remain addressable");
+    assert.notEqual(failed.invocationId, successId, "pre-transport failure must not reuse prior invocationId");
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+    modelRouter.resolveModel = origResolveModel;
+  }
+});
+
+test("F1.3 change report sourceRoute points at the registered chapter workspace", () => {
+  const now = new Date("2026-12-12T10:00:00.000Z");
+  const report = buildChapterChangeReport({
+    novelId: "novel-1",
+    chapter: { id: "ch-5", order: 5, title: "后厨报到", content: "正文", humanEditedAt: null, updatedAt: now },
+    summaryText: null,
+    snapshot: null,
+    checkpoints: [],
+    payoffItems: [],
+    resourceItems: [],
+    dialogueInfluences: [],
+    nextChapter: {
+      id: "ch-6",
+      order: 6,
+      title: "夜班",
+      hasProse: true,
+      taskSheet: null,
+      updatedAt: now,
+    },
+    nextChapterInvocationReceipts: [{
+      invocationId: "inv-1",
+      chainId: "chain-1",
+      parentInvocationId: null,
+      attemptNumber: 1,
+      chapterId: "ch-6",
+      promptId: "novel.chapter.writer",
+      promptVersion: "v12",
+      stage: "writer_draft",
+      recordedAt: now.toISOString(),
+      includedMaterials: [],
+      omittedMaterials: [],
+      triggerReason: "chapter_initial_draft",
+      provider: "p1",
+      model: "m1",
+      fallbackUsed: false,
+      status: "completed",
+      contextFingerprint: "fp",
+      inputFingerprint: "ifp",
+      renderedPromptChars: 10,
+      errorSummary: null,
+    }],
+  });
+  assert.equal(report.nextChapterBasis.actualDelivery.invocationAttempts[0].sourceRoute, "/novels/novel-1/chapters/ch-6");
 });

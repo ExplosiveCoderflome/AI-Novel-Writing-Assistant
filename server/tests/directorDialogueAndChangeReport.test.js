@@ -476,3 +476,55 @@ test("timeline sync reports expired lease and missing side-effect jobs as failed
   assert.match(missingStep.reason ?? "", /已中断/);
   assert.ok(missing.retrySync.retryableSteps.includes("timeline_sync"));
 });
+
+test("buildChapterChangeReport invocation sourceRoute uses the registered chapter workspace path", () => {
+  const now = new Date("2026-12-12T10:00:00.000Z");
+  const report = buildChapterChangeReport({
+    novelId: "novel-1",
+    chapter: { id: "ch-5", order: 5, title: "后厨报到", content: "正文", humanEditedAt: null, updatedAt: now },
+    summaryText: null,
+    snapshot: null,
+    checkpoints: [],
+    payoffItems: [],
+    resourceItems: [],
+    dialogueInfluences: [],
+    nextChapter: {
+      id: "ch-6",
+      order: 6,
+      title: "夜班",
+      hasProse: true,
+      taskSheet: null,
+      updatedAt: now,
+    },
+    nextChapterInvocationReceipts: [{
+      invocationId: "inv-1",
+      chainId: "chain-1",
+      parentInvocationId: null,
+      attemptNumber: 1,
+      chapterId: "ch-6",
+      promptId: "novel.chapter.writer",
+      promptVersion: "v12",
+      stage: "writer_draft",
+      recordedAt: now.toISOString(),
+      includedMaterials: [],
+      omittedMaterials: [],
+      triggerReason: "chapter_initial_draft",
+      provider: "p1",
+      model: "m1",
+      fallbackUsed: false,
+      status: "completed",
+      contextFingerprint: "fp",
+      inputFingerprint: "ifp",
+      renderedPromptChars: 10,
+      errorSummary: null,
+    }],
+  });
+  assert.equal(
+    report.nextChapterBasis.actualDelivery.invocationAttempts[0].sourceRoute,
+    "/novels/novel-1/chapters/ch-6",
+  );
+  assert.doesNotMatch(
+    report.nextChapterBasis.actualDelivery.invocationAttempts[0].sourceRoute,
+    /\/workspace/,
+  );
+});

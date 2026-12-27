@@ -117,6 +117,19 @@ test("F1.5 Level 1 Negative: equal-length A→B is changed when fingerprinted, u
   assert.equal(legacy.summary.identical, 0);
   assert.equal(legacy.blocks[0].status, "unknown");
   assert.ok(legacy.blocks[0].note.includes("缺少内容指纹"));
+
+  const legacyLengthChanged = reconstructContextReplay({
+    recordedReceipt: {
+      includedMaterials: [{ id: "block", group: "rag_context", chars: 1 }],
+      omittedMaterials: [],
+    },
+    currentBlocks: [
+      { id: "block", group: "rag_context", priority: 80, required: false, content: "BB", estimatedTokens: 1 },
+    ],
+  });
+  assert.equal(legacyLengthChanged.summary.changed, 1);
+  assert.equal(legacyLengthChanged.summary.unknown, 0);
+  assert.equal(legacyLengthChanged.blocks[0].status, "changed");
 });
 
 test("F1.5 Level 3 live rerun: authorized offline step runner stops at budget limit", async () => {

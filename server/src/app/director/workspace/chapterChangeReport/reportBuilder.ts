@@ -518,7 +518,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   if (input.nextChapter?.hasProse) {
     const receipt = input.nextChapterDeliveryReceipt ?? null;
     const invocationReceipts = input.nextChapterInvocationReceipts ?? [];
-    const sourceRoute = `/novels/${encodeURIComponent(input.novelId)}/workspace?chapterId=${encodeURIComponent(input.nextChapter.id)}`;
+    const sourceRoute = `/novels/${encodeURIComponent(input.novelId)}/chapters/${encodeURIComponent(input.nextChapter.id)}`;
     const invocationAttempts: ChapterNextInvocationAttempt[] = invocationReceipts.map((entry) => ({
       invocationId: entry.invocationId,
       chainId: entry.chainId,

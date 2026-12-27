@@ -71,8 +71,12 @@ function reconstructContextReplay({
           ? "等长内容指纹已变化"
           : `长度变化 ${rec.chars} -> ${cur.content.length}`;
       }
+    } else if (rec.chars !== cur.content.length) {
+      // Length change is conclusive even without a fingerprint.
+      status = "changed";
+      note = `长度变化 ${rec.chars} -> ${cur.content.length}`;
     } else {
-      // Legacy receipt without contentHash cannot prove unchanged, even if chars match.
+      // Legacy receipt without contentHash cannot prove unchanged when length matches.
       status = "unknown";
       note = "缺少内容指纹，无法证明未变化";
     }

@@ -63,6 +63,13 @@ function createUnifiedAcceptanceFixture() {
             { getType: () => "system", content: state.template },
             { getType: () => "human", content: JSON.stringify({ promptInput, contextBlocks }) },
           ],
+          context: {
+            blocks: contextBlocks ?? [],
+            selectedBlockIds: (contextBlocks ?? []).map((block) => block.id),
+            droppedBlockIds: [],
+            summarizedBlockIds: [],
+            estimatedInputTokens: 0,
+          },
         };
       },
     },
@@ -273,6 +280,35 @@ test("F1.4 regression (B-2): config drift during assess prevents publishing unde
   await gate.runAcceptanceGate(f.makeInput());
   assert.equal(f.counts.transportSend, 2, "must not reuse uncached/drifted assessment");
   assert.equal(f.persistedRows.size, 1, "clean run after drift persists normally");
+});
+
+test("F1.4 zod v4 outputSchema digest changes for optional/array/enum/union/literal inner shape", () => {
+  const { z } = require("zod");
+  const { digestOutputSchema } = require("../../dist/services/novel/runtime/acceptance/cacheIdentity.js");
+
+  const optionalString = digestOutputSchema(z.object({ status: z.string().optional() }));
+  const optionalNumber = digestOutputSchema(z.object({ status: z.number().optional() }));
+  assert.notEqual(optionalString, optionalNumber, "optional inner type must change digest");
+
+  const arrayString = digestOutputSchema(z.object({ items: z.array(z.string()) }));
+  const arrayNumber = digestOutputSchema(z.object({ items: z.array(z.number()) }));
+  assert.notEqual(arrayString, arrayNumber, "array element type must change digest");
+
+  const enumXY = digestOutputSchema(z.object({ kind: z.enum(["x", "y"]) }));
+  const enumXZ = digestOutputSchema(z.object({ kind: z.enum(["x", "z"]) }));
+  assert.notEqual(enumXY, enumXZ, "enum values must change digest");
+
+  const unionStringNumber = digestOutputSchema(z.object({ value: z.union([z.string(), z.number()]) }));
+  const unionStringBoolean = digestOutputSchema(z.object({ value: z.union([z.string(), z.boolean()]) }));
+  assert.notEqual(unionStringNumber, unionStringBoolean, "union options must change digest");
+
+  const literalX = digestOutputSchema(z.object({ tag: z.literal("x") }));
+  const literalY = digestOutputSchema(z.object({ tag: z.literal("y") }));
+  assert.notEqual(literalX, literalY, "literal values must change digest");
+
+  const nullableString = digestOutputSchema(z.object({ note: z.string().nullable() }));
+  const nullableNumber = digestOutputSchema(z.object({ note: z.number().nullable() }));
+  assert.notEqual(nullableString, nullableNumber, "nullable inner type must change digest");
 });
 
 test("F1.4 regression (B-2 / NB-1): chapter_invocation_receipt_log is registered as an auxiliary director artifact", () => {

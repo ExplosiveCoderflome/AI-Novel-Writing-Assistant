@@ -158,6 +158,7 @@ const tests = [
   "tests/novelProduction/acceptanceCache.test.js",
   "tests/novelProduction/acceptanceUnifiedPrep.test.js",
   "tests/chapterInvocationReceipt.test.js",
+  "tests/directorDialogueAndChangeReport.test.js",
   "tests/writingEvalHarness.test.js",
   "tests/decisionReplayAndRecovery.test.js",
   "tests/storyReadScopeSqlite.test.js",
