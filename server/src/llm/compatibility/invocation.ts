@@ -39,7 +39,12 @@ function beginAttempt(
             if (streaming && firstTokenMs === null && hasInvocationToken(chunk)) firstTokenMs = Date.now() - startedAt.getTime();
             if ((await settings).enabled) response += invocationChunkText(chunk);
         }, decode: (output: unknown) => extractLlmTokenUsage(output, { protocol }),
-        async finish(usage: LlmTokenUsageSnapshot | null, status: InvocationUsageRecord["status"], error?: unknown) {
+        async finish(
+          usage: LlmTokenUsageSnapshot | null,
+          status: InvocationUsageRecord["status"],
+          error?: unknown,
+          options?: { cancelled?: boolean },
+        ) {
             if (finished)
                 return;
             finished = true;
@@ -71,6 +76,7 @@ function beginAttempt(
                     durationMs: record.durationMs ?? 0,
                     status: record.status,
                     error,
+                    cancelled: options?.cancelled,
                     requestProtocol: record.requestProtocol,
                     operation: record.stage ?? meta?.taskType ?? "llm",
                     secrets,
@@ -154,6 +160,7 @@ export function attachLLMUsageTracking(
             requestProtocol: meta?.requestProtocol === "anthropic" ? "anthropic" : "openai-compatible",
             operation: meta?.promptMeta?.stage ?? meta?.taskType ?? "stream",
         });
+        const streamSignal = (args[1] as { signal?: AbortSignal } | undefined)?.signal;
         let raw: AsyncIterable<unknown>;
         try {
             raw = await stream(...args);
@@ -171,23 +178,29 @@ export function attachLLMUsageTracking(
             [Symbol.asyncIterator]() {
                 let usage: LlmTokenUsageSnapshot | null = null;
                 let completed = false;
+                let cancelled = false;
                 let streamError: unknown;
                 let hasOutput = false;
-                let finalized = false;
+                let finalizePromise: Promise<void> | null = null;
                 let rawIterator: AsyncIterator<unknown> | null = null;
-                const finalize = async (cancelled: boolean) => {
-                    if (finalized) {
-                        return;
+                const finalize = (wasCancelled: boolean) => {
+                    if (finalizePromise) {
+                        return finalizePromise;
                     }
-                    finalized = true;
+                    const abortedBySignal = !completed && Boolean(streamSignal?.aborted);
+                    const effectiveError = streamError ?? (abortedBySignal && streamSignal?.reason !== undefined ? streamSignal.reason : undefined);
+                    const effectiveCancelled = (wasCancelled || cancelled || abortedBySignal) && !completed;
                     const finalStatus = completed ? "completed" : hasOutput || usage ? "partial" : "failed";
-                    streamSpan.finish({
-                        status: finalStatus,
-                        durationMs: Date.now() - startedAt.getTime(),
-                        error: streamError,
-                        cancelled: cancelled && streamError === undefined,
-                    });
-                    await attempt.finish(usage, finalStatus, streamError);
+                    finalizePromise = (async () => {
+                        streamSpan.finish({
+                            status: finalStatus,
+                            durationMs: Date.now() - startedAt.getTime(),
+                            error: effectiveError,
+                            cancelled: effectiveCancelled,
+                        });
+                        await attempt.finish(usage, finalStatus, effectiveError, { cancelled: effectiveCancelled });
+                    })();
+                    return finalizePromise;
                 };
                 const ensureIterator = () => {
                     rawIterator ??= raw[Symbol.asyncIterator]();
@@ -195,11 +208,21 @@ export function attachLLMUsageTracking(
                 };
                 return {
                     async next() {
+                        if (cancelled) {
+                            await finalize(true);
+                            return { value: undefined, done: true as const };
+                        }
                         try {
                             const result = await ensureIterator().next();
                             if (result.done) {
-                                completed = true;
-                                await finalize(false);
+                                if (!cancelled && !streamSignal?.aborted && streamError === undefined) {
+                                    completed = true;
+                                }
+                                await finalize(cancelled || Boolean(streamSignal?.aborted));
+                                return { value: undefined, done: true as const };
+                            }
+                            if (cancelled) {
+                                await finalize(true);
                                 return { value: undefined, done: true as const };
                             }
                             const chunk = result.value;
@@ -209,16 +232,23 @@ export function attachLLMUsageTracking(
                             return { value: chunk, done: false as const };
                         }
                         catch (error) {
-                            streamError = error;
-                            await finalize(false);
+                            streamError ??= error;
+                            await finalize(cancelled);
                             throw error;
                         }
                     },
                     async return(value?: unknown) {
+                        if (!completed) {
+                            cancelled = true;
+                        }
                         try {
                             if (rawIterator?.return) {
                                 await rawIterator.return(value);
                             }
+                        }
+                        catch (error) {
+                            streamError ??= error;
+                            throw error;
                         }
                         finally {
                             await finalize(!completed);
@@ -226,7 +256,10 @@ export function attachLLMUsageTracking(
                         return { value, done: true as const };
                     },
                     async throw(error?: unknown) {
-                        streamError = error;
+                        if (!completed) {
+                            cancelled = true;
+                        }
+                        streamError ??= error;
                         try {
                             if (rawIterator?.throw) {
                                 return await rawIterator.throw(error);

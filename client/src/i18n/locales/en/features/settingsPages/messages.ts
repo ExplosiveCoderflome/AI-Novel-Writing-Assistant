@@ -562,5 +562,11 @@ export default {
   "structuredOverridesRetryLabel": "Retries (0–3)",
   "structuredOverridesRetryAria": "Structured retry count for {{task}}",
   "structuredOverridesRetryError": "Enter an integer between 0 and 3.",
+  "structuredOverridesMaxTokensModeLabel": "Output limit mode",
+  "structuredOverridesMaxTokensModeAria": "Structured fallback output limit mode for {{task}}",
+  "structuredOverridesMaxTokensModeInherit": "Inherit base limit when blank",
+  "structuredOverridesMaxTokensModeSystemDefault": "Use system default when blank",
+  "structuredOverridesMaxTokensModeCustom": "Custom limit",
+  "structuredOverridesMaxTokensInheritHelp": "Leave blank to inherit the default structured recovery output limit above; switch Output limit mode to \"Use system default when blank\" to clear it to the system default.",
 
 } as const;

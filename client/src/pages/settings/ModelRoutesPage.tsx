@@ -606,14 +606,23 @@ export default function ModelRoutesPage() {
                 size="sm"
                 onClick={() => {
                   if (!isStructuredFallbackReady) return;
-                  const hasOverrideErrors = structuredOverridesDraft
-                    ? Object.values(structuredOverridesDraft).some((item) => Object.keys(validateStructuredOverrideDraft(item)).length > 0)
-                    : false;
-                  const hasCooldownErrors = structuredCooldownDraft
-                    ? healthCooldownHasErrors(structuredCooldownDraft)
-                    : false;
-                  if (routeDraftHasErrors(fallbackDraft) || hasOverrideErrors || hasCooldownErrors) {
-                    setActionResult({key:"settingsPages:routesFixInvalidRouteValuesBeforeSaving",fallback:"请先改正无效的温度或输出上限，再保存。"});
+                  const hasBaseRouteErrors = routeDraftHasErrors(fallbackDraft);
+                  const overrideErrorsList = Object.values(activeStructuredOverridesDraft).map(validateStructuredOverrideDraft);
+                  const hasOverrideRouteFieldErrors = overrideErrorsList.some((err) => Boolean(err.temperature || err.maxTokens));
+                  const hasOverrideRetryErrors = overrideErrorsList.some((err) => Boolean(err.retryCount));
+                  const hasCooldownErrors = healthCooldownHasErrors(activeStructuredCooldownDraft);
+                  if (hasCooldownErrors || hasOverrideRetryErrors) {
+                    setActionResult({
+                      key: "settingsPages:routeFallbackValidationFailed",
+                      fallback: "请先修正降级链或冷却参数中的无效内容再保存。",
+                    });
+                    return;
+                  }
+                  if (hasBaseRouteErrors || hasOverrideRouteFieldErrors) {
+                    setActionResult({
+                      key: "settingsPages:routesFixInvalidRouteValuesBeforeSaving",
+                      fallback: "请先改正无效的温度或输出上限，再保存。",
+                    });
                     return;
                   }
                   const payload: SaveStructuredFallbackPayload = {

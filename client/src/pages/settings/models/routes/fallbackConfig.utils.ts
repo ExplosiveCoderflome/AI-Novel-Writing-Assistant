@@ -41,9 +41,12 @@ export interface RouteFallbackSettingsDraft {
   chains: Record<string, RouteDraft[]>;
 }
 
+export type StructuredOverrideMaxTokensMode = "inherit" | "system_default";
+
 export interface StructuredOverrideDraft extends RouteDraft {
   enabled: boolean;
   retryCount: string;
+  maxTokensMode?: StructuredOverrideMaxTokensMode;
   overrideProtocol: boolean;
   overrideFormat: boolean;
   overrideEffort: boolean;
@@ -188,6 +191,7 @@ export function structuredOverrideToDraft(override: StructuredFallbackTaskOverri
     model: override.model ?? "",
     temperature: override.temperature != null ? String(override.temperature) : "",
     maxTokens: override.maxTokens != null ? String(override.maxTokens) : "",
+    maxTokensMode: override.maxTokens === null ? "system_default" : "inherit",
     retryCount: override.retryCount != null ? String(override.retryCount) : "",
     requestProtocol: (override.requestProtocol ?? "auto") as ModelRouteRequestProtocol,
     structuredResponseFormat: (override.structuredResponseFormat ?? "auto") as ModelRouteStructuredResponseFormat,
@@ -229,12 +233,18 @@ export function buildStructuredOverridesPatch(
     if (!key) continue;
     const temperature = parseTemperature(draft.temperature);
     const maxTokens = parseMaxTokens(draft.maxTokens);
+    const hasCustomMaxTokens = draft.maxTokens.trim().length > 0 && maxTokens !== undefined;
+    const maxTokensPatch = hasCustomMaxTokens
+      ? { maxTokens }
+      : draft.maxTokensMode === "system_default"
+        ? { maxTokens: null }
+        : {};
     const override: StructuredFallbackTaskOverride = {
       enabled: draft.enabled,
       ...(draft.provider.trim() ? { provider: draft.provider.trim() as LLMProvider } : {}),
       ...(draft.model.trim() ? { model: draft.model.trim() } : {}),
       ...(temperature !== undefined ? { temperature } : {}),
-      ...(draft.maxTokens.trim() && maxTokens !== undefined ? { maxTokens } : {}),
+      ...maxTokensPatch,
       ...(draft.retryCount.trim() ? { retryCount: parseStructuredRetryCount(draft.retryCount) } : {}),
       ...(draft.overrideProtocol ? { requestProtocol: draft.requestProtocol } : {}),
       ...(draft.overrideFormat ? { structuredResponseFormat: draft.structuredResponseFormat } : {}),

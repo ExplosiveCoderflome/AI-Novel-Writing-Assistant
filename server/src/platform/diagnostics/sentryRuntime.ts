@@ -48,6 +48,7 @@ export interface LlmOutcomeInput {
   durationMs: number;
   status: string;
   error?: unknown;
+  cancelled?: boolean;
   requestProtocol?: string | null;
   operation?: string | null;
   secrets?: readonly string[];
@@ -443,7 +444,9 @@ export class ServerSentryRuntime {
 
   recordLlmOutcome(input: LlmOutcomeInput): DiagnosticRequestRecord {
     const config = this.activeConfig ?? this.resolveConfigFn();
-    const classification = classifyDiagnosticOutcome(input.status, input.error);
+    const classification = input.cancelled && input.error == null && input.status !== "partial"
+      ? { category: "local_exception" as const, httpStatus: null, errorCode: "stream_cancelled" }
+      : classifyDiagnosticOutcome(input.status, input.error);
     const secrets = input.secrets ?? [];
     const record = this.store.record({
       id: randomUUID(),
@@ -642,10 +645,10 @@ export class ServerSentryRuntime {
             }
             if (classification.category === "success") {
               capturedSpan.setStatus({ code: 1 });
-            } else if (outcome.cancelled && outcome.error == null) {
-              capturedSpan.setStatus({ code: 2, message: "cancelled" });
             } else if (classification.category === "network_timeout") {
               capturedSpan.setStatus({ code: 2, message: "deadline_exceeded" });
+            } else if (outcome.cancelled) {
+              capturedSpan.setStatus({ code: 2, message: "cancelled" });
             } else if (classification.httpStatus !== null) {
               Sentry.setHttpStatus(capturedSpan, classification.httpStatus);
             } else {

@@ -562,5 +562,11 @@ export default {
   "structuredOverridesRetryLabel": "重试次数（0–3）",
   "structuredOverridesRetryAria": "{{task}} 的结构化重试次数",
   "structuredOverridesRetryError": "请输入 0 到 3 之间的整数。",
+  "structuredOverridesMaxTokensModeLabel": "输出上限模式",
+  "structuredOverridesMaxTokensModeAria": "{{task}} 的结构化备用输出上限模式",
+  "structuredOverridesMaxTokensModeInherit": "留空时继承默认备用",
+  "structuredOverridesMaxTokensModeSystemDefault": "留空时使用系统默认",
+  "structuredOverridesMaxTokensModeCustom": "自定义上限",
+  "structuredOverridesMaxTokensInheritHelp": "留空将继承上方默认结构化容错配置的输出上限；如需改用系统默认，请将输出上限模式切为「留空时使用系统默认」。",
 
 } as const;

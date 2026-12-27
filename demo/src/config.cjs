@@ -103,7 +103,7 @@ function loadConfig(env = process.env) {
     cookieSecure: Boolean(publicOrigin) || (env.DEMO_COOKIE_SECURE === undefined ? !local : env.DEMO_COOKIE_SECURE === 'true'), adminToken: env.DEMO_ADMIN_TOKEN || '',
     devClientUrl: env.DEMO_DEV_CLIENT_URL || undefined,
     shutdownTimeoutMs: 15000, keyWaitMs: 30000, modelPollMs: 20000,
-    modelTimeoutMs: 180000, maxRequestBytes: MiB, maxResponseBytes: 32 * MiB,
+    modelTimeoutMs: 180000, maxRequestBytes: MiB, maxAssistantTurnBytes: 32 * MiB, maxResponseBytes: 32 * MiB,
   };
 }
 module.exports = {loadConfig, DEFAULT_POLICY};

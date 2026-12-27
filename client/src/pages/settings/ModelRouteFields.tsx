@@ -25,6 +25,7 @@ interface ModelRouteFieldsProps {
   onPatch: (patch: Partial<RouteDraft>) => void;
   temperaturePlaceholder: string;
   maxTokensPlaceholder: string;
+  maxTokensHelpText?: string;
   useProviderDefaultOutputLimit?: boolean;
   modelEmptyText: string;
   manualModelPlaceholder: string;
@@ -41,6 +42,7 @@ export default function ModelRouteFields({
   onPatch,
   temperaturePlaceholder,
   maxTokensPlaceholder,
+  maxTokensHelpText,
   useProviderDefaultOutputLimit,
   modelEmptyText,
   manualModelPlaceholder,
@@ -132,9 +134,11 @@ export default function ModelRouteFields({
         />
         {maxTokensError ? <p role="alert" className="text-xs text-destructive">{maxTokensError}</p> : null}
         <p className="text-xs text-muted-foreground">
-          {useProviderDefaultOutputLimit && draft.requestProtocol !== "anthropic"
-            ? uiI18n.t("routesProviderDefaultOutputFieldHelp", { ns: "settingsPages" })
-            : <UiText namespace="settingsPages" messageKey="routesLeaveBlankForAutomaticAllocationUsuallyStartingAt" values={{ value1: formatNumber(DEFAULT_MODEL_OUTPUT_TOKENS) }} />}
+          {maxTokensHelpText
+            ? maxTokensHelpText
+            : useProviderDefaultOutputLimit && draft.requestProtocol !== "anthropic"
+              ? uiI18n.t("routesProviderDefaultOutputFieldHelp", { ns: "settingsPages" })
+              : <UiText namespace="settingsPages" messageKey="routesLeaveBlankForAutomaticAllocationUsuallyStartingAt" values={{ value1: formatNumber(DEFAULT_MODEL_OUTPUT_TOKENS) }} />}
         </p>
       </div>
 

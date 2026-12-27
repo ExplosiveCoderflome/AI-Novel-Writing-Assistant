@@ -66,6 +66,7 @@ import {
 } from "./trial";
 
 const SCOPE_PREFIX = '["director-book-opening",';
+export const BOOK_OPENING_LIST_SESSIONS_LIMIT = 30;
 
 export function bookOpeningScopeKey(sessionId: string): string {
   return JSON.stringify(["director-book-opening", sessionId]);
@@ -98,7 +99,7 @@ export class BookOpeningAgentService {
         where: { scopeKey: { startsWith: SCOPE_PREFIX } },
         _max: { createdAt: true },
         orderBy: [{ _max: { createdAt: "desc" } }, { scopeKey: "desc" }],
-        take: 30,
+        take: BOOK_OPENING_LIST_SESSIONS_LIMIT,
       }),
       sessionStore.listSessionMetaByPrefix(SCOPE_PREFIX),
     ]);

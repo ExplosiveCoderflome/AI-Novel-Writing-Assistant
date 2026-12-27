@@ -12,7 +12,7 @@
 
 ## Current Rule
 
-- **会话作用域与持久化**：每场对话使用 `scopeKey = JSON.stringify(["director-book-opening", sessionId])` 存入 `AgentConversationTurn`，最近会话列表通过前缀查询聚合返回。
+- **会话作用域与持久化**：每场对话使用 `scopeKey = JSON.stringify(["director-book-opening", sessionId])` 存入 `AgentConversationTurn`。`listSessions` 先通过前缀 `groupBy` 按最近活跃时间选取最近 30 个会话（`BOOK_OPENING_LIST_SESSIONS_LIMIT = 30`，自 v0.9.11 的 15 个上限扩展以适配多会话管理），再完整统计这批会话的轮次，避免长会话挤掉近期会话或轮次计数偏小。
 - **入口恢复与会话隔离**：裸 `/novels/opening-chat` 在最近会话读取结束后恢复最近未立项对话；没有可恢复会话时创建新身份。参考开书必须使用新的会话身份。身份在进入时写入 URL，保留参考 ID 与贴近方式，不等首次发送。方案面板只读当前会话；其他会话的方案只能通过显式导航查看，不能把其内容借给当前会话立项。
 - **流结束与持久化顺序**：方案合并与轮次提交在 `agentReplyLive.during` 的完整回调内完成，`AgentConversationStore.startReply` 等待回调或失败状态保存后才发送终帧。`during` 自身只负责流内容采集与订阅清理，并不发送 `done`。终帧触发的读取必须能看到已提交方案或已保存失败状态；不能把模型停止输出当作业务提交完成。用延迟提交与提交失败场景验证这个合同。
 - **短篇与长篇边界**：AI 通过结构化 `narrativeForm` 判断作品形态，不使用关键词兜底。短篇方案没有长篇章数、每章目标字数和前 30 章承诺，由右侧入口携带故事方向、作者约束、创作语言与参考拆书转到短篇创作，服务端拒绝将其立项为 V2 长篇。长篇的方案、确认输入和最终请求统一使用至少 12 章；读取旧的 10/11 章会话时只规范章数，保留对话与方案。

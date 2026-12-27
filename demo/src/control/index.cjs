@@ -6,7 +6,7 @@ const { Registry, GatewayError } = require("./registry.cjs");
 const { proxyRequest } = require("./proxy.cjs");
 const { serveStatic } = require("./static.cjs");
 
-const {RequestLimits, readBusinessBody} = require("./requestLimits.cjs");
+const {RequestLimits, readBusinessBody, resolveBusinessBodyLimit} = require("./requestLimits.cjs");
 const {validatePatch} = require("./policy.cjs");
 const {visitorNetwork} = require("./network.cjs");
 const {captureDemoGatewayError, sendDemoSentryTestEvent} = require("./diagnostics.cjs");
@@ -256,7 +256,7 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
     if (resource === "/api/demo" || resource.startsWith("/api/demo/") ||
         resource === "/api/access" || resource.startsWith("/api/access/"))
       throw new GatewayError(404, "NOT_FOUND", "接口不存在。");
-    const body = await readBusinessBody(req, read, config.maxBusinessBytes);
+    const body = await readBusinessBody(req, read, resolveBusinessBodyLimit(config, req.method, resource));
     if (res.destroyed || !ready(visitor)) throw new GatewayError(401, "DEMO_SESSION_EXPIRED", "本次体验已到期。");
     if (pending.has(visitor.id)) await pending.get(visitor.id);
     if (registry.needsWorkspace(visitor.id)) {

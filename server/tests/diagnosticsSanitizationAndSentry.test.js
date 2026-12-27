@@ -19,6 +19,8 @@ const {
 } = require("@ai-novel/shared/diagnostics");
 const { LocalDiagnosticStore, ServerSentryRuntime } = require("../dist/platform/diagnostics");
 const { attachLLMUsageTracking } = require("../dist/llm/compatibility/invocation");
+const { runWithInvocationUsageObserver } = require("../dist/platform/llm/usage");
+const { IterableReadableStream } = require("@langchain/core/utils/stream");
 const { demoRequestPolicy } = require("../dist/platform/deployment/demo/http");
 const {
   normalizeClientIpForRateLimit,
@@ -615,6 +617,211 @@ test("streaming LLM Sentry span stays open until full consumption, mid-stream er
   assert.equal(getTransactions().length, 5);
   assert.equal(getTransactions()[4].contexts.trace.data.category, "network_timeout");
   assert.equal(getTransactions()[4].contexts.trace.status, "deadline_exceeded");
+});
+
+test("concurrent return() while next() is pending never records cancelled streams as completed or success", async (t) => {
+  const dir = makeTempDir("anw-diag-stream-cancel-race-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new LocalDiagnosticStore({ filePath: path.join(dir, "diag.ndjson") });
+  const { envelopes, transportFactory } = createMemoryTransport();
+  const runtime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ tracesSampleRate: 1 }),
+    transportFactory,
+    useGlobalClient: false,
+  });
+  runtime.initialize();
+  t.after(() => runtime.shutdown());
+
+  const originalCreate = prisma.llmInvocationUsageRecord.create;
+  prisma.llmInvocationUsageRecord.create = async ({ data }) => data;
+  t.after(() => {
+    prisma.llmInvocationUsageRecord.create = originalCreate;
+  });
+
+  const getTransactions = () => envelopes
+    .flatMap((env) => env[1])
+    .filter(([header]) => header?.type === "transaction")
+    .map(([, payload]) => payload);
+
+  const createPendingIterableStream = (initialChunks = []) => {
+    let index = 0;
+    return new IterableReadableStream({
+      pull(controller) {
+        if (index < initialChunks.length) {
+          controller.enqueue(initialChunks[index++]);
+        }
+        // Otherwise stay pending until reader.cancel() resolves reader.read() with { done: true }.
+      },
+      cancel() {
+        // Resolve after cancel finishes (simulates LangChain IterableReadableStream.return()).
+      },
+    });
+  };
+
+  // Helper that explicitly simulates rawIterator.return() resolving a pending next() with { done: true }
+  // BEFORE return() itself finishes.
+  const createEarlyDoneIteratorStream = (initialChunks = []) => ({
+    [Symbol.asyncIterator]() {
+      let index = 0;
+      let resolvePending = null;
+      return {
+        next() {
+          if (index < initialChunks.length) {
+            return Promise.resolve({ value: initialChunks[index++], done: false });
+          }
+          return new Promise((resolve) => {
+            resolvePending = resolve;
+          });
+        },
+        async return() {
+          resolvePending?.({ value: undefined, done: true });
+          resolvePending = null;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          return { value: undefined, done: true };
+        },
+      };
+    },
+  });
+
+  // 1) Concurrent return() with NO output -> failed / local_exception / stream_cancelled.
+  const noOutputRecords = [];
+  const noOutputLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => createPendingIterableStream(),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  await runWithInvocationUsageObserver((record) => noOutputRecords.push(record), async () => {
+    const iter = (await noOutputLlm.stream([]))[Symbol.asyncIterator]();
+    const pendingNext = iter.next();
+    await new Promise((resolve) => setImmediate(resolve));
+    const returnPromise = iter.return();
+    const [nextStep, returnStep] = await Promise.all([pendingNext, returnPromise]);
+    assert.equal(nextStep.done, true);
+    assert.equal(returnStep.done, true);
+  });
+  assert.equal(noOutputRecords.length, 1);
+  assert.equal(noOutputRecords[0].status, "failed");
+
+  // 2) Concurrent return() with prior output -> partial / connection_reset / stream_partial.
+  const partialRecords = [];
+  const partialLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => createEarlyDoneIteratorStream([{ content: "hello" }]),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  await runWithInvocationUsageObserver((record) => partialRecords.push(record), async () => {
+    const iter = (await partialLlm.stream([]))[Symbol.asyncIterator]();
+    const first = await iter.next();
+    assert.equal(first.value.content, "hello");
+    const pendingNext = iter.next();
+    await new Promise((resolve) => setImmediate(resolve));
+    const returnPromise = iter.return();
+    const [nextStep, returnStep] = await Promise.all([pendingNext, returnPromise]);
+    assert.equal(nextStep.done, true);
+    assert.equal(returnStep.done, true);
+  });
+  assert.equal(partialRecords.length, 1);
+  assert.equal(partialRecords[0].status, "partial");
+
+  // 3a) Concurrent return() with timeout AbortSignal reason and NO output -> failed / network_timeout / ETIMEDOUT / deadline_exceeded.
+  const timeoutNoOutputRecords = [];
+  const timeoutNoOutputController = new AbortController();
+  const timeoutNoOutputLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => createPendingIterableStream(),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  await runWithInvocationUsageObserver((record) => timeoutNoOutputRecords.push(record), async () => {
+    const iter = (await timeoutNoOutputLlm.stream([], { signal: timeoutNoOutputController.signal }))[Symbol.asyncIterator]();
+    const pendingNext = iter.next();
+    await new Promise((resolve) => setImmediate(resolve));
+    timeoutNoOutputController.abort(Object.assign(new Error("request timed out"), { code: "ETIMEDOUT" }));
+    const returnPromise = iter.return();
+    await Promise.all([pendingNext, returnPromise]);
+  });
+  assert.equal(timeoutNoOutputRecords.length, 1);
+  assert.equal(timeoutNoOutputRecords[0].status, "failed");
+
+  // 3b) Concurrent return() with timeout AbortSignal reason and prior output -> partial / network_timeout / ETIMEDOUT / deadline_exceeded.
+  const timeoutPartialRecords = [];
+  const timeoutPartialController = new AbortController();
+  const timeoutPartialLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => createPendingIterableStream([{ content: "chunk-a" }]),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  await runWithInvocationUsageObserver((record) => timeoutPartialRecords.push(record), async () => {
+    const iter = (await timeoutPartialLlm.stream([], { signal: timeoutPartialController.signal }))[Symbol.asyncIterator]();
+    const first = await iter.next();
+    assert.equal(first.value.content, "chunk-a");
+    const pendingNext = iter.next();
+    await new Promise((resolve) => setImmediate(resolve));
+    timeoutPartialController.abort(Object.assign(new Error("request timed out"), { code: "ETIMEDOUT" }));
+    const returnPromise = iter.return();
+    await Promise.all([pendingNext, returnPromise]);
+  });
+  assert.equal(timeoutPartialRecords.length, 1);
+  assert.equal(timeoutPartialRecords[0].status, "partial");
+
+  // 4) Natural completion of IterableReadableStream still records completed / success / ok.
+  const completedRecords = [];
+  const completedLlm = attachLLMUsageTracking({
+    invoke: async () => ({ content: "unused" }),
+    batch: async () => [],
+    stream: async () => new IterableReadableStream({
+      start(controller) {
+        controller.enqueue({ content: "done-1" });
+        controller.enqueue({ content: "done-2", usage_metadata: { input_tokens: 4, output_tokens: 2, total_tokens: 6 } });
+        controller.close();
+      },
+    }),
+  }, { provider: "deepseek", model: "deepseek-chat", requestProtocol: "openai-compatible", promptMeta: { stage: "chapter_draft" } }, [], runtime);
+
+  await runWithInvocationUsageObserver((record) => completedRecords.push(record), async () => {
+    const chunks = [];
+    for await (const chunk of await completedLlm.stream([])) {
+      chunks.push(chunk.content);
+    }
+    assert.deepEqual(chunks, ["done-1", "done-2"]);
+  });
+  assert.equal(completedRecords.length, 1);
+  assert.equal(completedRecords[0].status, "completed");
+
+  const diagRecords = store.listRecent(10).reverse();
+  assert.equal(diagRecords.length, 5);
+  assert.equal(diagRecords[0].category, "local_exception");
+  assert.equal(diagRecords[0].errorCode, "stream_cancelled");
+  assert.equal(diagRecords[1].category, "connection_reset");
+  assert.equal(diagRecords[1].errorCode, "stream_partial");
+  assert.equal(diagRecords[2].category, "network_timeout");
+  assert.equal(diagRecords[2].errorCode, "ETIMEDOUT");
+  assert.equal(diagRecords[3].category, "network_timeout");
+  assert.equal(diagRecords[3].errorCode, "ETIMEDOUT");
+  assert.equal(diagRecords[4].category, "success");
+  assert.equal(diagRecords[4].errorCode, null);
+
+  await runtime.flush(2000);
+  const txs = getTransactions();
+  assert.equal(txs.length, 5);
+  assert.equal(txs[0].contexts.trace.status, "cancelled");
+  assert.equal(txs[0].contexts.trace.data.category, "local_exception");
+  assert.equal(txs[0].contexts.trace.data.errorCode, "stream_cancelled");
+  assert.equal(txs[1].contexts.trace.status, "cancelled");
+  assert.equal(txs[1].contexts.trace.data.category, "connection_reset");
+  assert.equal(txs[1].contexts.trace.data.errorCode, "stream_partial");
+  assert.equal(txs[2].contexts.trace.status, "deadline_exceeded");
+  assert.equal(txs[2].contexts.trace.data.category, "network_timeout");
+  assert.equal(txs[2].contexts.trace.data.errorCode, "ETIMEDOUT");
+  assert.equal(txs[3].contexts.trace.status, "deadline_exceeded");
+  assert.equal(txs[3].contexts.trace.data.category, "network_timeout");
+  assert.equal(txs[3].contexts.trace.data.errorCode, "ETIMEDOUT");
+  assert.equal(txs[4].contexts.trace.status, "ok");
+  assert.equal(txs[4].contexts.trace.data.category, "success");
 });
 
 test("HTTP health, export, and protected sentry-test endpoints enforce security and never expose DSN", async (t) => {

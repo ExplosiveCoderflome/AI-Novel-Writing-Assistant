@@ -87,6 +87,7 @@ export function StructuredFallbackAdvancedSection({
       model: defaultModel,
       temperature: "",
       maxTokens: "",
+      maxTokensMode: "inherit",
       retryCount: "",
       requestProtocol: "auto",
       structuredResponseFormat: "auto",
@@ -188,6 +189,10 @@ export function StructuredFallbackAdvancedSection({
             {configuredKeys.map((key) => {
               const item = overrides[key];
               const itemErrors = validateStructuredOverrideDraft(item);
+              const isSystemDefaultMaxTokens = !item.maxTokens.trim() && item.maxTokensMode === "system_default";
+              const effectiveMaxTokensMode = item.maxTokens.trim()
+                ? "custom"
+                : (item.maxTokensMode ?? "inherit");
               return (
                 <div key={key} className="space-y-3 rounded-lg bg-muted/25 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -236,13 +241,54 @@ export function StructuredFallbackAdvancedSection({
                         ...(patch.reasoningEffort !== undefined ? { overrideEffort: true } : {}),
                       })}
                       temperaturePlaceholder={uiI18n.t("routeFallbackInheritPlaceholder", { ns: "settingsPages" })}
-                      maxTokensPlaceholder={uiI18n.t("routesLeaveBlankForTheSystemDefault", { ns: "settingsPages" })}
+                      maxTokensPlaceholder={uiI18n.t(
+                        isSystemDefaultMaxTokens ? "routesLeaveBlankForTheSystemDefault" : "routeFallbackInheritPlaceholder",
+                        { ns: "settingsPages" },
+                      )}
+                      maxTokensHelpText={isSystemDefaultMaxTokens
+                        ? undefined
+                        : uiI18n.t("structuredOverridesMaxTokensInheritHelp", { ns: "settingsPages" })}
                       modelEmptyText={uiI18n.t("routesNoModelsAvailableForThisProvider", { ns: "settingsPages" })}
                       manualModelPlaceholder={uiI18n.t("routesYouCanAlsoEnterAModelName", { ns: "settingsPages" })}
                       temperatureError={itemErrors.temperature ? temperatureErrorText : undefined}
                       maxTokensError={itemErrors.maxTokens ? maxTokensErrorText : undefined}
                     />
                     <div className="flex flex-wrap items-center gap-3">
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span>{uiI18n.t("structuredOverridesMaxTokensModeLabel", { ns: "settingsPages" })}</span>
+                        <Select
+                          value={effectiveMaxTokensMode}
+                          disabled={disabled}
+                          onValueChange={(value) => {
+                            if (value === "inherit" || value === "system_default") {
+                              onPatchOverride(key, { maxTokens: "", maxTokensMode: value });
+                            }
+                          }}
+                        >
+                          <SelectTrigger
+                            className="h-8 w-48"
+                            aria-label={uiI18n.t("structuredOverridesMaxTokensModeAria", {
+                              ns: "settingsPages",
+                              task: resolveTaskTitle(key),
+                            })}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="inherit">
+                              {uiI18n.t("structuredOverridesMaxTokensModeInherit", { ns: "settingsPages" })}
+                            </SelectItem>
+                            <SelectItem value="system_default">
+                              {uiI18n.t("structuredOverridesMaxTokensModeSystemDefault", { ns: "settingsPages" })}
+                            </SelectItem>
+                            {item.maxTokens.trim() ? (
+                              <SelectItem value="custom">
+                                {uiI18n.t("structuredOverridesMaxTokensModeCustom", { ns: "settingsPages" })}
+                              </SelectItem>
+                            ) : null}
+                          </SelectContent>
+                        </Select>
+                      </label>
                       <label className="flex items-center gap-2 text-xs text-muted-foreground">
                         <span>{uiI18n.t("structuredOverridesRetryLabel", { ns: "settingsPages" })}</span>
                         <Input
