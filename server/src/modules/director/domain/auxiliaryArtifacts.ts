@@ -13,6 +13,7 @@
  * - batchStageSummary/store: director_batch_stage_summary(_settings)
  * - deferredQueue: book_edit_queue
  * - finalReview/deliveryReadiness: director_final_approval_receipt
+ * - novel/reader/readerMemoryStore: independent_reader_memory
  * - prismaArtifactLedger, prismaCommandRepository, gateResolution, missingPlanning:
  *   genuine director artifacts; statuses stay inside the ledger set
  */
@@ -29,6 +30,7 @@ export const BATCH_STAGE_SUMMARY_ARTIFACT_TYPE = "director_batch_stage_summary";
 export const BATCH_STAGE_SUMMARY_SETTINGS_TYPE = "director_batch_stage_summary_settings";
 export const BOOK_EDIT_QUEUE_ARTIFACT_TYPE = "book_edit_queue";
 export const FINAL_APPROVAL_RECEIPT_TYPE = "director_final_approval_receipt";
+export const INDEPENDENT_READER_MEMORY_TYPE = "independent_reader_memory";
 
 export const AUXILIARY_DIRECTOR_ARTIFACT_TYPES = [
   CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE,
@@ -44,6 +46,7 @@ export const AUXILIARY_DIRECTOR_ARTIFACT_TYPES = [
   BATCH_STAGE_SUMMARY_SETTINGS_TYPE,
   BOOK_EDIT_QUEUE_ARTIFACT_TYPE,
   FINAL_APPROVAL_RECEIPT_TYPE,
+  INDEPENDENT_READER_MEMORY_TYPE,
 ] as const;
 
 export type AuxiliaryDirectorArtifactType = (typeof AUXILIARY_DIRECTOR_ARTIFACT_TYPES)[number];

@@ -15,6 +15,7 @@ import type {
   CheckupDimension,
   FocusedReviewPlan,
   FullBookCheckupPriorityItem,
+  ManuscriptReviewChapterStatus,
   ManuscriptReviewTaskView,
   ReviewCandidatePreviewResult,
 } from "@ai-novel/shared/types/novel";
@@ -51,6 +52,26 @@ const CHECKUP_DIM_KEY_MAP = {
   foreshadowing_and_promises: "readerStudio.manuscriptReview.checkupDimForeshadowing",
   pacing_and_ending_payoff: "readerStudio.manuscriptReview.checkupDimPacing",
 } as const satisfies Record<CheckupDimension, string>;
+
+const CHAPTER_STATUS_KEY_MAP = {
+  pending: "readerStudio.manuscriptReview.chapterStatusPending",
+  running: "readerStudio.manuscriptReview.chapterStatusRunning",
+  checked: "readerStudio.manuscriptReview.chapterStatusChecked",
+  insufficient_evidence: "readerStudio.manuscriptReview.chapterStatusInsufficientEvidence",
+  failed: "readerStudio.manuscriptReview.chapterStatusFailed",
+  stale: "readerStudio.manuscriptReview.chapterStatusStale",
+  uncovered: "readerStudio.manuscriptReview.chapterStatusUncovered",
+} as const satisfies Record<ManuscriptReviewChapterStatus, string>;
+
+const CHAPTER_STATUS_TONE_MAP = {
+  pending: "text-muted-foreground",
+  running: "text-muted-foreground",
+  checked: "text-primary",
+  insufficient_evidence: "text-warning",
+  failed: "text-destructive",
+  stale: "text-warning",
+  uncovered: "text-muted-foreground",
+} as const satisfies Record<ManuscriptReviewChapterStatus, string>;
 
 export function ManuscriptReviewPanel({
   novelId,
@@ -264,10 +285,13 @@ export function ManuscriptReviewPanel({
       case "running": return t("readerStudio.manuscriptReview.statusRunning");
       case "paused": return t("readerStudio.manuscriptReview.statusPaused");
       case "completed": return t("readerStudio.manuscriptReview.statusCompleted");
+      case "insufficient_evidence": return t("readerStudio.manuscriptReview.statusInsufficientEvidence");
       case "failed": return t("readerStudio.manuscriptReview.statusFailed");
       default: return t("readerStudio.manuscriptReview.statusCancelled");
     }
   };
+
+  const chapterStatusLabel = (status: ManuscriptReviewChapterStatus) => t(CHAPTER_STATUS_KEY_MAP[status]);
 
   const kindLabel = (kind: ManuscriptReviewTaskView["kind"]) => {
     if (kind === "focused_review") return t("readerStudio.manuscriptReview.kindFocused");
@@ -444,6 +468,36 @@ export function ManuscriptReviewPanel({
                 </div>
               ) : null}
 
+              {activeTask.status === "insufficient_evidence" ? (
+                <div
+                  data-insufficient-evidence-banner
+                  className="flex items-start gap-2 rounded-md bg-warning/15 px-3 py-2 text-foreground"
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+                  <div className="space-y-0.5">
+                    <p className="font-semibold text-foreground">
+                      {t("readerStudio.manuscriptReview.allInsufficientBannerHeading")}
+                    </p>
+                    <p className="text-foreground/90">
+                      {localizeMessage(
+                        activeTask.lastErrorUiMessage ?? undefined,
+                        activeTask.lastError ?? t("readerStudio.manuscriptReview.allInsufficientBannerHint"),
+                      )}
+                    </p>
+                    <p className="text-muted-foreground">
+                      {t("readerStudio.manuscriptReview.allInsufficientBannerHint")}
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
+              {activeTask.status === "failed" && activeTask.lastError ? (
+                <div className="flex items-start gap-2 rounded-md bg-destructive/10 px-3 py-2 text-destructive">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>{localizeMessage(activeTask.lastErrorUiMessage ?? undefined, activeTask.lastError)}</span>
+                </div>
+              ) : null}
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="space-y-0.5">
                   <p className="text-sm font-semibold text-foreground">
@@ -480,7 +534,7 @@ export function ManuscriptReviewPanel({
                       {t("readerStudio.manuscriptReview.resumeAction")}
                     </Button>
                   ) : null}
-                  {activeTask.status !== "completed" && activeTask.status !== "cancelled" ? (
+                  {activeTask.status !== "completed" && activeTask.status !== "cancelled" && activeTask.status !== "insufficient_evidence" ? (
                     <Button
                       type="button"
                       size="sm"
@@ -493,7 +547,7 @@ export function ManuscriptReviewPanel({
                       {t("readerStudio.manuscriptReview.cancelAction")}
                     </Button>
                   ) : null}
-                  {(activeTask.coverage.staleCount > 0 || activeTask.coverage.failedCount > 0) && activeTask.status !== "cancelled" ? (
+                  {(activeTask.coverage.staleCount > 0 || activeTask.coverage.failedCount > 0 || activeTask.coverage.insufficientEvidenceCount > 0) && activeTask.status !== "cancelled" ? (
                     <Button
                       type="button"
                       size="sm"
@@ -525,7 +579,9 @@ export function ManuscriptReviewPanel({
               {activeTask.focusedSummary ? (
                 <div className="space-y-3 border-t border-border/60 pt-3">
                   <h4 className="text-sm font-semibold text-foreground">{t("readerStudio.manuscriptReview.focusedConclusionHeading")}</h4>
-                  <p className="text-foreground/90">{activeTask.focusedSummary.conclusion}</p>
+                  <p className="text-foreground/90">
+                    {localizeMessage(activeTask.focusedSummary.conclusionUiMessage ?? undefined, activeTask.focusedSummary.conclusion)}
+                  </p>
                   <p className="text-muted-foreground">
                     {localizeMessage(activeTask.focusedSummary.coverageNoteUiMessage ?? undefined, activeTask.focusedSummary.coverageNote)}
                   </p>
@@ -597,7 +653,9 @@ export function ManuscriptReviewPanel({
                 <div className="space-y-4 border-t border-border/60 pt-3">
                   <div className="space-y-1">
                     <h4 className="text-sm font-semibold text-foreground">{t("readerStudio.manuscriptReview.checkupHeading")}</h4>
-                    <p className="text-foreground/90">{activeTask.checkupReport.overallHealthSummary}</p>
+                    <p className="text-foreground/90">
+                      {localizeMessage(activeTask.checkupReport.overallHealthSummaryUiMessage ?? undefined, activeTask.checkupReport.overallHealthSummary)}
+                    </p>
                     <p className="text-muted-foreground">
                       {localizeMessage(activeTask.checkupReport.coverageNoteUiMessage ?? undefined, activeTask.checkupReport.coverageNote)}
                     </p>
@@ -612,7 +670,9 @@ export function ManuscriptReviewPanel({
                             <span className="font-medium text-foreground">{t(CHECKUP_DIM_KEY_MAP[dim.dimension])}</span>
                             <span className="text-xs text-muted-foreground">{dimStatusLabel(dim.status)}</span>
                           </div>
-                          <p className="mt-1 text-muted-foreground">{dim.summary}</p>
+                          <p className="mt-1 text-muted-foreground">
+                            {localizeMessage(dim.summaryUiMessage ?? undefined, dim.summary)}
+                          </p>
                         </div>
                       ))}
                     </div>
@@ -736,12 +796,16 @@ export function ManuscriptReviewPanel({
                         <span className="font-medium text-foreground">
                           {t("readerStudio.manuscriptReview.chapterLine", { order: ch.chapterOrder, title: ch.chapterTitle })}
                         </span>
-                        <span className="ml-2 text-muted-foreground">{ch.status}</span>
+                        <span className={`ml-2 ${CHAPTER_STATUS_TONE_MAP[ch.status]}`}>
+                          {chapterStatusLabel(ch.status)}
+                        </span>
                         {ch.errorMessage ? (
-                          <p className="text-destructive">{ch.errorMessage}</p>
+                          <p className="text-destructive">
+                            {localizeMessage(ch.errorMessageUiMessage ?? undefined, ch.errorMessage)}
+                          </p>
                         ) : null}
                       </div>
-                      {(ch.status === "failed" || ch.status === "stale") && activeTask.status !== "cancelled" ? (
+                      {(ch.status === "failed" || ch.status === "stale" || ch.status === "insufficient_evidence") && activeTask.status !== "cancelled" ? (
                         <Button
                           type="button"
                           size="sm"

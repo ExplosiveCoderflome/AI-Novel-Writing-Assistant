@@ -22,6 +22,7 @@ export interface FocusedReviewPlanPromptInput {
 
 export const focusedReviewPlanOutputSchema = z.object({
   objective: z.string().trim().min(1).max(600),
+  reviewMode: z.enum(["single_chapter", "cross_chapter"]).optional(),
   targets: z.array(z.string().trim().min(1).max(160)).max(12),
   chapterRange: z.object({
     fromOrder: z.number().int().min(1),
@@ -68,8 +69,9 @@ export const focusedReviewPlanPrompt: PromptAsset<
           "要求：",
           "1. 优先给出合理默认值（例如未指明范围时默认覆盖全部已写章节；若要求提到“前二十章”“男女主”“全书”等则据此确定章节范围与审查对象）。",
           "2. 仅当要求存在明显歧义且会导致审错对象或漏查大段正文时，才把 needsClarification 设为 true 并给出最多 3 个简短追问；否则设为 false、clarificationQuestions 为空数组。",
-          "3. 明确列出 targets（审查对象/角色/主题）、chapterRange（起止章号与理由）、comparisonMethod（逐章取证与跨章对比方法）、requiredEvidence（需要核验的原文证据类型）、uncertainties（当前信息下的不确定项）和 focusDimensions（关注维度标签）。",
-          "4. 不得凭空捏造书名或章节中不存在的人物；不得修改正文。",
+          "3. 明确给出 reviewMode（仅查单章设为 \"single_chapter\"；涉及 2 章及以上或跨章对比设为 \"cross_chapter\"）。执行链分为两阶段：逐章阶段结合预算内其他目标章摘要提取本章相关事实画像与可锚定原句，汇总阶段真正完成跨章比对并纳入证据不足章节缺口说明。",
+          "4. 明确列出 targets（审查对象/角色/主题）、chapterRange（起止章号与理由，必须落在 chapterDirectory 实际已写章节范围内，不得承诺超出目录的能力或章节）、comparisonMethod（逐章取证与跨章对比方法）、requiredEvidence（需要核验的原文证据类型）、uncertainties（当前信息下的不确定项）和 focusDimensions（关注维度标签）。",
+          "5. 不得凭空捏造书名或章节中不存在的人物；不得修改正文。",
         ].join("\n"),
       ),
       new HumanMessage(JSON.stringify(payload)),
@@ -89,6 +91,17 @@ export interface FocusedChapterEvidencePromptInput {
   chapterTitle: string;
   paragraphs: Record<string, string>;
   characterNames: string[];
+  reviewMode?: "single_chapter" | "cross_chapter";
+  targetChapterRange?: {
+    fromOrder: number;
+    toOrder: number;
+    totalTargetChapters: number;
+  };
+  peerChapterSummaries?: Array<{
+    chapterOrder: number;
+    chapterTitle: string;
+    summary: string;
+  }>;
 }
 
 export const focusedChapterEvidenceOutputSchema = z.object({
@@ -120,6 +133,9 @@ const PREVIEW_FOCUSED_CHAPTER_INPUT: FocusedChapterEvidencePromptInput = {
   chapterTitle: "第一章",
   paragraphs: { "1": "“这事没得商量。”他冷声说道。" },
   characterNames: ["主角"],
+  reviewMode: "cross_chapter",
+  targetChapterRange: { fromOrder: 1, toOrder: 3, totalTargetChapters: 3 },
+  peerChapterSummaries: [{ chapterOrder: 2, chapterTitle: "第二章", summary: "配角在议事时也使用了强硬短句。" }],
 };
 
 export const focusedChapterEvidencePrompt: PromptAsset<
@@ -139,13 +155,14 @@ export const focusedChapterEvidencePrompt: PromptAsset<
     return [
       new SystemMessage(
         [
-          "你是负责逐章取证的小说专项审校员。请严格围绕给定的审查计划，只依据本章提供的段落原文提取客观证据。",
+          "你是负责逐章取证的小说专项审校员。请严格围绕给定的审查计划，从本章 paragraphs 原文中提取与审查对象相关的事实画像和可锚定原句。",
           "硬性规则：",
-          "1. 每条 observation 的 quote 必须是对应 paragraph 中逐字连续存在的原句，禁止改写、拼凑或省略拼接。",
-          "2. 若本章与专项要求完全无关且无异常，设 evidenceStatus = \"no_relevant_signal\"，observations 为空数组。",
-          "3. 若本章正文不足以支持判断（例如相关人物未出场但需要对比、关键上下文缺失），设 evidenceStatus = \"insufficient_evidence\" 并说明 insufficientReason。",
-          "4. groupKey 用简短稳定的中文标签标识同类问题，方便跨章归组。",
-          "5. 保持客观克制，不要改写正文，不要猜测未提供章节的内容。",
+          "1. 每条 observation 的 quote 必须是本章对应 paragraph 中逐字连续存在的原句，禁止改写、拼凑或省略拼接；peerChapterSummaries 仅作跨章参考上下文，绝不能把 peerChapterSummaries 中的句子当作本章 quote。",
+          "2. 跨章审查（reviewMode = \"cross_chapter\"）由汇总阶段统一完成最终跨章比对！在本阶段，只要本章提供了与审查对象相关的正文事实、行为、设定或对白，就应设 evidenceStatus = \"matched\" 并提取本章锚定原句与客观事实（即使单看本章尚不足以得出跨章矛盾或重复结论）。",
+          "3. 若本章正文完整可读、但与专项要求完全无相关内容或线索，设 evidenceStatus = \"no_relevant_signal\"，observations 为空数组；并在 summary 中简述本章未出现相关信号。",
+          "4. 仅当本章自身正文残缺、内容不可读或无法核验时，才设 evidenceStatus = \"insufficient_evidence\" 并说明 insufficientReason。绝不得仅仅因为看不到其他章全文或单章不足以做跨章比对而判 insufficient_evidence。",
+          "5. groupKey 用简短稳定的中文标签标识同类事实或问题维度，方便汇总阶段跨章归组与比对。",
+          "6. 保持客观克制，不要改写正文，不要凭空编造未提供章节的细节。",
         ].join("\n"),
       ),
       new HumanMessage(JSON.stringify(payload)),
@@ -158,6 +175,8 @@ export interface FocusedCrossChapterSynthesisPromptInput {
   bookTitle: string;
   userRequest: string;
   planObjective: string;
+  comparisonMethod?: string;
+  targets?: string[];
   coverageStats: {
     totalChapters: number;
     checkedChapterOrders: number[];
@@ -181,6 +200,12 @@ export interface FocusedCrossChapterSynthesisPromptInput {
       characterNames: string[];
       suggestion: string;
     }>;
+  }>;
+  insufficientChapters?: Array<{
+    chapterOrder: number;
+    chapterTitle: string;
+    summary: string;
+    insufficientReason: string | null;
   }>;
 }
 
@@ -211,6 +236,8 @@ const PREVIEW_SYNTHESIS_INPUT: FocusedCrossChapterSynthesisPromptInput = {
   bookTitle: "示例作品",
   userRequest: "检查主角说话是否同质化",
   planObjective: "跨章汇总角色对白差异",
+  comparisonMethod: "对比各章角色口癖、句式与信息表达方式",
+  targets: ["主角", "配角"],
   coverageStats: {
     totalChapters: 3,
     checkedChapterOrders: [1],
@@ -220,6 +247,7 @@ const PREVIEW_SYNTHESIS_INPUT: FocusedCrossChapterSynthesisPromptInput = {
     staleChapterOrders: [],
   },
   chapterObservations: [],
+  insufficientChapters: [],
 };
 
 export const focusedCrossChapterSynthesisPrompt: PromptAsset<
@@ -239,12 +267,13 @@ export const focusedCrossChapterSynthesisPrompt: PromptAsset<
     return [
       new SystemMessage(
         [
-          "你是长篇小说专项审查总编辑。请基于已经核验过的逐章证据进行跨章归组与总结。",
+          "你是长篇小说专项审查总编辑。请基于全部已检查章节的事实画像与核验原句，真正执行跨章比对、归组与总结，并显式说明证据不足章节的缺口。",
           "硬性规则：",
-          "1. 结论必须严格限定在 coverageStats.checkedChapterOrders 已检查章节范围内！不得把 uncoveredChapterOrders、insufficientChapterOrders、failedChapterOrders 或 staleChapterOrders 混入结论，也不得声称“全书均无问题”除非未覆盖/不足/失败/过期全部为空。",
-          "2. coverageNote 须用直白的作者视角说明实际检查了哪些章、还有哪些章未覆盖或证据不足。",
-          "3. 同一类跨章模式归入同一个 group，保留可回查的 chapterOrder、paragraph 和原始 quote。",
-          "4. 如实区分“存在明确重复/偏差”“偶发可保留”“证据不足无法下结论”。",
+          "1. 依据 comparisonMethod 与 targets 横向比对 chapterObservations 中的各章事实与原句，明确判断是否存在跨章重复、前后矛盾、设定偏移或表现一致。",
+          "2. 已核验问题结论必须严格限定在 coverageStats.checkedChapterOrders 已检查章节范围内！不得把 uncoveredChapterOrders、insufficientChapterOrders、failedChapterOrders 或 staleChapterOrders 混入 groups 的 chapterOrders 或 evidences，也不得声称“全书均无问题”除非未覆盖/不足/失败/过期全部为空。",
+          "3. 若 insufficientChapters 非空，必须结合其中各章的 summary 与 insufficientReason，在 coverageNote（及必要的 conclusion 说明）中如实交代这些章节的具体缺口，不得直接忽略或隐瞒。",
+          "4. 同一类跨章模式归入同一个 group，保留可回查的 chapterOrder、paragraph 和原始 quote。",
+          "5. 如实区分“存在明确重复/偏差”“表现一致/偶发可保留”“证据不足无法下结论”。",
         ].join("\n"),
       ),
       new HumanMessage(JSON.stringify(payload)),
@@ -353,6 +382,12 @@ export interface FullBookCheckupSummaryPromptInput {
       suggestion: string;
     }>;
   }>;
+  insufficientChapters?: Array<{
+    chapterOrder: number;
+    chapterTitle: string;
+    summary: string;
+    insufficientReason: string | null;
+  }>;
 }
 
 export const fullBookCheckupSummaryOutputSchema = z.object({
@@ -398,6 +433,7 @@ const PREVIEW_CHECKUP_SUMMARY_INPUT: FullBookCheckupSummaryPromptInput = {
     staleChapterOrders: [],
   },
   chapterSignals: [],
+  insufficientChapters: [],
 };
 
 export const fullBookCheckupSummaryPrompt: PromptAsset<
@@ -421,7 +457,7 @@ export const fullBookCheckupSummaryPrompt: PromptAsset<
           "固定五个维度（dimensions 必须逐一覆盖）：",
           "character_motivation_voice / time_and_space / setting_and_resources / foreshadowing_and_promises / pacing_and_ending_payoff。",
           "硬性规则：",
-          "1. 结论必须严格限定在 coverageStats.checkedChapterOrders 已检查章节内，未覆盖、证据不足、失败、过期章节必须如实写入 coverageNote，不得虚报全书无问题。",
+          "1. 结论必须严格限定在 coverageStats.checkedChapterOrders 已检查章节内，未覆盖、证据不足、失败、过期章节必须如实写入 coverageNote（若 insufficientChapters 非空，须结合具体缺口原因说明），不得虚报全书无问题。",
           "2. topPriorities 最多 3 项，按影响阅读的程度排序为 rank 1/2/3；每项写清 impact（对读者的影响）、evidences（核验原句）、editScope（需要动哪些章或段落）、suggestedDirection（建议方向）以及 handoffPrompt（可直接交给改书助手的简洁指令）。",
           "3. 若当前材料无明显高优先级问题，topPriorities 可为空数组或仅列真正值得处理的项，不要凑数。",
         ].join("\n"),

@@ -1,8 +1,11 @@
 export {
   INDEPENDENT_READER_DISCLAIMER,
-  evaluateReaderMemoryStaleness,
+  INDEPENDENT_READER_DISCLAIMER_UI_MESSAGE,
+  readSavedReaderMemories,
   runIndependentReaderColdRead,
 } from "./IndependentReaderService";
+export { evaluateReaderMemoryStaleness } from "./readerMemoryStaleness";
+export { loadPersistedReaderMemories, persistReaderMemories } from "./readerMemoryStore";
 export {
   verifyExactQuoteInProse,
   verifyReaderEvidenceQuotes,

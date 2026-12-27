@@ -17,7 +17,19 @@ import type {
 import { readFinalManuscript } from "../../../app/director/finalReview/manuscript";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
-import { computeChapterReviewSourceHash, safeJsonParse } from "./types";
+import { safeJsonParse } from "./types";
+import { computeTaskChapterSourceHashMap } from "./crossChapterContext";
+import {
+  chapterDriftedDuringCheckMessage,
+  chapterStaleNoticeMessage,
+  resolveReviewChapterErrorUiMessage,
+  resolveReviewTaskLastErrorUiMessage,
+} from "./reviewMessages";
+import {
+  buildCoverageOrderBuckets,
+  buildInsufficientFocusedSummaryReport,
+  buildInsufficientFullBookCheckupReport,
+} from "./ManuscriptReviewSynthesis";
 
 export interface ReusableChapterCacheHit {
   sourceHash: string;
@@ -98,11 +110,15 @@ export async function computeFinalReviewSourceHashes(
 export async function computeCurrentChapterSourceHashesForNovel(
   novelId: string,
   kind: ManuscriptReviewTaskKind,
-  finalReviewHashes?: Map<string, string>,
+  options?: {
+    finalReviewHashes?: Map<string, string>;
+    targetChapterIds?: string[];
+    plan?: FocusedReviewPlan | null;
+  },
 ): Promise<Map<string, string>> {
   if (kind === "final_review") {
-    if (finalReviewHashes) {
-      return finalReviewHashes;
+    if (options?.finalReviewHashes) {
+      return options.finalReviewHashes;
     }
     try {
       return await computeFinalReviewSourceHashes(novelId);
@@ -118,21 +134,13 @@ export async function computeCurrentChapterSourceHashesForNovel(
     orderBy: { order: "asc" },
     select: { id: true, title: true, content: true, order: true },
   });
-  const map = new Map<string, string>();
-  for (let i = 0; i < chapters.length; i += 1) {
-    const ch = chapters[i];
-    const prev = chapters[i - 1];
-    const next = chapters[i + 1];
-    map.set(ch.id, computeChapterReviewSourceHash({
-      novelId,
-      chapterId: ch.id,
-      title: ch.title,
-      content: ch.content ?? "",
-      previousEnding: kind === "full_book_checkup" ? prev?.content : null,
-      nextOpening: kind === "full_book_checkup" ? next?.content : null,
-    }));
-  }
-  return map;
+  return computeTaskChapterSourceHashMap({
+    novelId,
+    kind,
+    allChapters: chapters,
+    targetChapterIds: options?.targetChapterIds,
+    plan: options?.plan,
+  });
 }
 
 export async function projectTaskView(
@@ -154,10 +162,19 @@ export async function projectTaskView(
   }
 
   const kind = task.kind as ManuscriptReviewTaskKind;
+  const plan = safeJsonParse<FocusedReviewPlan | null>(task.planJson, null);
+  const storedTargetIds = safeJsonParse<string[]>(task.targetChapterIdsJson, []);
+  const targetChapterIds = storedTargetIds.length > 0
+    ? storedTargetIds
+    : task.chapters.map((row) => row.chapterId);
   const currentHashes = await computeCurrentChapterSourceHashesForNovel(
     novelId,
     kind,
-    options?.finalReviewHashes,
+    {
+      finalReviewHashes: options?.finalReviewHashes,
+      targetChapterIds,
+      plan,
+    },
   );
 
   let checkedCount = 0;
@@ -184,6 +201,16 @@ export async function projectTaskView(
 
     if (row.reusedFromTaskId) reusedCount += 1;
 
+    const result = safeJsonParse<ManuscriptReviewChapterResultPayload | null>(row.resultJson, null);
+    const errorMessage = isStale
+      ? chapterStaleNoticeMessage().text
+      : (row.errorMessage ?? null);
+    const errorMessageUiMessage = resolveReviewChapterErrorUiMessage({
+      isStale,
+      errorMessage,
+      result,
+    });
+
     return {
       chapterId: row.chapterId,
       chapterOrder: row.chapterOrder,
@@ -195,11 +222,10 @@ export async function projectTaskView(
       isStale,
       reusedFromTaskId: row.reusedFromTaskId ?? null,
       attemptCount: row.attemptCount,
-      errorMessage: isStale
-        ? "该章或相邻章节已更新，原有审查结果已过期，需复查"
-        : (row.errorMessage ?? null),
+      errorMessage,
+      errorMessageUiMessage,
       checkedAt: row.checkedAt ? row.checkedAt.toISOString() : null,
-      result: safeJsonParse<ManuscriptReviewChapterResultPayload | null>(row.resultJson, null),
+      result,
     };
   });
 
@@ -225,20 +251,51 @@ export async function projectTaskView(
     task.summaryReportJson,
     null,
   );
-  const focusedSummary = parsedSummary?.kind === "focused_review" ? parsedSummary : null;
-  const checkupReport = parsedSummary?.kind === "full_book_checkup" ? parsedSummary : null;
+  let focusedSummary = parsedSummary?.kind === "focused_review" ? parsedSummary : null;
+  let checkupReport = parsedSummary?.kind === "full_book_checkup" ? parsedSummary : null;
+
+  let effectiveTaskStatus = task.status as ManuscriptReviewTaskStatus;
+  let effectiveLastError = task.lastError ?? null;
+  if (
+    effectiveTaskStatus === "completed"
+    && (kind === "focused_review" || kind === "full_book_checkup")
+    && checkedCount === 0
+    && failedCount === 0
+    && pendingCount === 0
+    && staleCount === 0
+    && chapters.length > 0
+  ) {
+    effectiveTaskStatus = "insufficient_evidence";
+    const buckets = buildCoverageOrderBuckets(chapters);
+    if (kind === "focused_review" && !focusedSummary) {
+      focusedSummary = buildInsufficientFocusedSummaryReport(buckets);
+      effectiveLastError = effectiveLastError ?? focusedSummary.conclusion;
+    } else if (kind === "full_book_checkup" && !checkupReport) {
+      checkupReport = buildInsufficientFullBookCheckupReport(buckets);
+      effectiveLastError = effectiveLastError ?? checkupReport.overallHealthSummary;
+    }
+  }
+
+  const lastErrorUiMessage = resolveReviewTaskLastErrorUiMessage({
+    kind,
+    status: effectiveTaskStatus,
+    lastError: effectiveLastError,
+    coverage,
+    focusedSummary,
+    checkupReport,
+  });
 
   return {
     id: task.id,
     novelId: task.novelId,
     kind,
-    status: task.status as ManuscriptReviewTaskStatus,
+    status: effectiveTaskStatus,
     sourcePage: (task.sourcePage as "final_review" | "reader" | "studio") || "studio",
     manuscriptVersion: task.manuscriptVersion,
     planFingerprint: task.planFingerprint,
     modelKey: task.modelKey,
     userRequest: task.userRequest ?? null,
-    plan: safeJsonParse<FocusedReviewPlan | null>(task.planJson, null),
+    plan,
     coverage,
     chapters,
     focusedSummary,
@@ -246,7 +303,8 @@ export async function projectTaskView(
     dispositions: safeJsonParse<Record<string, ReviewItemDispositionEntry>>(task.dispositionsJson, {}),
     pendingManualRecovery: task.pendingManualRecovery,
     pauseReason: task.pauseReason ?? null,
-    lastError: task.lastError ?? null,
+    lastError: effectiveLastError,
+    lastErrorUiMessage,
     runEpoch: task.runEpoch,
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString(),
@@ -319,7 +377,7 @@ export async function commitChapterResultWithFence(input: {
         where: { taskId: input.taskId, chapterId: input.chapterId },
         data: {
           status: "stale",
-          errorMessage: "检查期间正文或相邻章节已更新，已丢弃过期结果",
+          errorMessage: chapterDriftedDuringCheckMessage().text,
         },
       });
       return { committed: false, reason: "source_drifted" as const };

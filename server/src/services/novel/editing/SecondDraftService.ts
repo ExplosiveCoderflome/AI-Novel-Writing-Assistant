@@ -26,7 +26,7 @@ import {
   novelContextReader,
 } from "../context";
 import { verifyExactQuoteInProse } from "../reader";
-import { resolveEffectiveAuthorPreferences } from "../personalization";
+import { resolveSecondDraftAuthorPreferenceLines } from "../personalization";
 import {
   persistSecondDraftPendingSession,
   readSecondDraftPendingSession,
@@ -177,7 +177,7 @@ export async function generateSecondDraftPlan(input: {
           : {}),
       },
       orderBy: { order: "asc" },
-      select: { id: true, order: true, title: true, content: true },
+      select: { id: true, order: true, title: true, content: true, sceneCards: true, targetWordCount: true },
     }),
   ]);
 
@@ -240,16 +240,15 @@ export async function generateSecondDraftPlan(input: {
   }
 
   const chapterOrders = readableChapters.map((c) => c.order);
-  const singleReadableChapterOrder = chapterOrders.length === 1 ? chapterOrders[0] : undefined;
-  const [intentRes, prefsRes] = await Promise.all([
+  const [intentRes, authorPreferences] = await Promise.all([
     novelContextReader.readCreativeIntent(
       chapterOrders.length === 1
         ? { novelId: input.novelId, chapterOrder: chapterOrders[0] }
         : { novelId: input.novelId, chapterOrders },
     ),
-    resolveEffectiveAuthorPreferences({
+    resolveSecondDraftAuthorPreferenceLines({
       novelId: input.novelId,
-      ...(singleReadableChapterOrder !== undefined ? { chapterOrder: singleReadableChapterOrder } : {}),
+      chapters: readableChapters,
     }),
   ]);
 
@@ -260,7 +259,7 @@ export async function generateSecondDraftPlan(input: {
       bookTitle: novel?.title ?? "当前作品",
       passes: requestedPasses,
       hardForbiddenRules: collectCreativeIntentForbiddenRules(intentRes.data),
-      authorPreferences: prefsRes.effectiveRules.map((r) => `${r.title}：${r.ruleStatement}`),
+      authorPreferences,
       chapters: readableChapters.map((c) => ({
         order: c.order,
         title: c.title,

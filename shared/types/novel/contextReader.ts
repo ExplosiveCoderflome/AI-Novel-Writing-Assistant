@@ -226,6 +226,9 @@ export interface NarrativeStateSnapshot {
 export interface AuthorPreferencesQuery {
   novelId: string;
   chapterOrder?: number | null;
+  /** Scene-scoped preferences apply only when one of these names their scene. */
+  sceneTag?: string;
+  sceneTags?: string[];
   allowCrossBook?: boolean;
 }
 

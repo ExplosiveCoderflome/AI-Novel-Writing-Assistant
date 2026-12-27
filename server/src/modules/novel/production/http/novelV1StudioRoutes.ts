@@ -15,7 +15,7 @@ import {
   readConfirmedBookUnderstanding,
 } from "../../../../services/novel/understanding";
 import { analyzeHistoricalChapterManualEditImpact } from "../../../../services/novel/context";
-import { runIndependentReaderColdRead } from "../../../../services/novel/reader";
+import { readSavedReaderMemories, runIndependentReaderColdRead } from "../../../../services/novel/reader";
 import {
   confirmAuthorPreference,
   proposeAuthorPreferencesFromEdits,
@@ -37,6 +37,7 @@ import {
   STORY_BRANCH_MERGE_DISABLED_CODE,
   STORY_BRANCH_MERGE_DISABLED_MESSAGE,
 } from "../../../../services/novel/branching";
+import { registerNovelV1PreferenceRoutes } from "./novelV1PreferenceRoutes"; // Batch3-D3
 
 const ruleParamsSchema = z.object({
   id: z.string().trim().min(1),
@@ -56,10 +57,18 @@ const readerColdReadBodySchema = z.object({
   includeCurveDiagnosis: z.boolean().optional(),
   provider: z.string().trim().min(1).optional(),
   model: z.string().trim().min(1).optional(),
+  // Batch3-D1
+  revisionId: z.string().trim().min(1).optional(),
+  branchId: z.string().trim().min(1).optional(),
+  standaloneMode: z.boolean().optional(),
+  allowStandaloneSingleChapter: z.boolean().optional(),
 }).refine(
   (v) => v.fromChapterOrder == null || v.toChapterOrder >= v.fromChapterOrder,
   { message: "结束章节号不能小于起始章节号" },
 );
+
+// Batch3-D1
+const readerPersonaQuerySchema = z.enum(READER_PERSONA_TYPES).default("target_reader");
 
 const confirmPreferenceBodySchema = z.object({
   dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS),
@@ -303,7 +312,21 @@ export function registerNovelV1StudioRoutes(deps: {
     },
   );
 
+  // Batch3-D1: saved reading memories with staleness against the current manuscript
+  router.get("/:id/v1/reader/memories", validate({ params: idParamsSchema }), async (req, res, next) => {
+    try {
+      const data = await readSavedReaderMemories({
+        novelId: paramStr(req.params.id),
+        persona: readerPersonaQuerySchema.parse(req.query.persona),
+      });
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // D3: Author preference stack read, propose, confirm, revoke
+  registerNovelV1PreferenceRoutes({ router, idParamsSchema }); // Batch3-D3
   router.get("/:id/v1/preferences", validate({ params: idParamsSchema }), async (req, res, next) => {
     try {
       const chapterOrder = typeof req.query.chapterOrder === "string" && Number.isFinite(Number(req.query.chapterOrder))

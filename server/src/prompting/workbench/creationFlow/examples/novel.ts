@@ -542,11 +542,16 @@ export const novelExamples: Record<string, unknown> = {
     chapterTitle: "〈章节名〉",
     paragraphs: { "1": "〈本章段落原文〉" },
     characterNames: ["〈角色名〉"],
+    reviewMode: "cross_chapter",
+    targetChapterRange: { fromOrder: 1, toOrder: 3, totalTargetChapters: 3 },
+    peerChapterSummaries: [],
   },
   "novel.review.focused_cross_chapter_synthesis@v1": {
     bookTitle: "〈书名〉",
     userRequest: "〈作者自然语言专项审查要求〉",
     planObjective: "〈审查目标〉",
+    comparisonMethod: "〈跨章对比方法〉",
+    targets: ["〈检查对象〉"],
     coverageStats: {
       totalChapters: 3,
       checkedChapterOrders: [1],
@@ -556,6 +561,7 @@ export const novelExamples: Record<string, unknown> = {
       staleChapterOrders: [],
     },
     chapterObservations: [],
+    insufficientChapters: [],
   },
   "novel.review.checkup_chapter_signals@v1": {
     bookTitle: "〈书名〉",
@@ -579,6 +585,7 @@ export const novelExamples: Record<string, unknown> = {
       staleChapterOrders: [],
     },
     chapterSignals: [],
+    insufficientChapters: [],
   },
   "novel.review.checkup_candidate_preview@v1": {
     bookTitle: "〈书名〉",
