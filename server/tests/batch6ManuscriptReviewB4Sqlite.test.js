@@ -1139,6 +1139,10 @@ test("Batch 2B: all-insufficient focused_review and full_book_checkup never pers
   });
   const legacyView = await projectTaskView(novelId, legacyTask.id);
   assert.equal(legacyView.coverage.staleCount, 0, "legacy insufficient row must match current focused_review hash");
+  assert.equal(legacyView.coverage.checkedCount, 0);
+  assert.equal(legacyView.coverage.insufficientEvidenceCount, 1);
+  assert.equal(legacyView.chapters[0].status, "insufficient_evidence");
+  assert.equal(legacyView.chapters[0].sourceHash, legacyView.chapters[0].currentSourceHash);
   assert.equal(
     legacyView.status,
     "insufficient_evidence",
@@ -1231,4 +1235,83 @@ test("Batch 2B: 4-chapter full_book_checkup incremental recheck refreshes stale 
   assert.equal(refreshedView.status, "completed");
   assert.equal(refreshedView.coverage.checkedCount, 4);
   assert.equal(refreshedView.coverage.staleCount, 0);
+});
+
+test("Batch 2B: completed cross-chapter review stays completed after all target chapters become stale", async (t) => {
+  const novelId = "b2b-completed-all-stale";
+  await seedNovel(novelId, [
+    { order: 1, title: "第一章", content: "“这事没得商量。”林舟冷声说道。\n\n他转身合上账册。" },
+    { order: 2, title: "第二章", content: "“这事没得商量。”周宁冷声说道。\n\n桌上茶水已凉。" },
+    { order: 3, title: "第三章", content: "林舟把旧信收入袖中，没有再说话。" },
+  ]);
+
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    if (asset.id === "novel.review.focused_plan") {
+      return {
+        output: {
+          objective: "对比三章对白声线",
+          reviewMode: "cross_chapter",
+          targets: ["林舟", "周宁"],
+          chapterRange: { fromOrder: 1, toOrder: 3, rationale: "全书三章" },
+          comparisonMethod: "提取对白原句并横向对比",
+          requiredEvidence: ["角色对白原句"],
+          uncertainties: [],
+          needsClarification: false,
+          clarificationQuestions: [],
+          focusDimensions: ["dialogue_voice"],
+        },
+      };
+    }
+    if (asset.id === "novel.review.focused_chapter_evidence") {
+      return {
+        output: {
+          evidenceStatus: "matched",
+          summary: `第 ${promptInput.chapterOrder} 章已核验对白。`,
+          observations: [{
+            paragraph: 1,
+            quote: promptInput.chapterOrder === 3 ? "林舟把旧信收入袖中" : "这事没得商量。",
+            observation: "已核验",
+            dimension: "dialogue_voice",
+            groupKey: "声线",
+            severity: "low",
+            characterNames: [],
+            suggestion: "保持",
+          }],
+        },
+      };
+    }
+    if (asset.id === "novel.review.focused_cross_chapter_synthesis") {
+      return {
+        output: {
+          conclusion: "三章对白已形成跨章结论。",
+          coverageNote: "已检查全部 3 章。",
+          groups: [],
+        },
+      };
+    }
+    throw new Error(`Unexpected asset: ${asset.id}`);
+  });
+
+  const created = await createAndStartReviewTask({
+    novelId,
+    kind: "focused_review",
+    userRequest: "检查三章对白",
+  });
+  await waitForReviewTaskIdleForTest(created.id);
+  const completedView = await projectTaskView(novelId, created.id);
+  assert.equal(completedView.status, "completed");
+  assert.equal(completedView.coverage.checkedCount, 3);
+  assert.equal(completedView.coverage.staleCount, 0);
+  assert.ok(completedView.focusedSummary);
+
+  await prisma.chapter.update({
+    where: { id: `${novelId}-ch-1` },
+    data: { content: "“这事还可以再议。”林舟改口说道。\n\n他转身合上账册。" },
+  });
+  const staleView = await projectTaskView(novelId, created.id);
+  assert.equal(staleView.coverage.checkedCount, 0);
+  assert.equal(staleView.coverage.staleCount, 3);
+  assert.equal(staleView.status, "completed", "completed -> chapter edited -> all stale must remain completed");
+  assert.ok(staleView.chapters.every((ch) => ch.status === "stale" && ch.isStale));
+  assert.equal(staleView.focusedSummary?.conclusion, completedView.focusedSummary.conclusion);
 });
