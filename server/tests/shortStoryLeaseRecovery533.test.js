@@ -155,7 +155,7 @@ test("#533 unexpired generating segment waits for lease without skipping to segm
   const h = harness(async (input) => {
     if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "全篇通过", issues: [] };
     return { content: `第${input.promptInput.segment.order}段正文`, continuitySummary: `第${input.promptInput.segment.order}段摘要：核心线索已推进。` };
-  }, { segmentLeaseMs: 300, segmentHeartbeatMs: 100, captureSchedule: true });
+  }, { segmentLeaseMs: 500, segmentHeartbeatMs: 100, captureSchedule: true });
   const f = await fixture();
 
   // Startup recovery delays instead of immediately scheduling while segment 2 lease is active
@@ -173,7 +173,8 @@ test("#533 unexpired generating segment waits for lease without skipping to segm
   assert.ok(h.delayed.some((item) => item.id === f.task.id));
 
   // Once the lease expires, running resumes segment 2 then segment 3 in order and succeeds
-  await new Promise((resolve) => setTimeout(resolve, 360));
+  const remaining = f.saved.segments[1].updatedAt.getTime() + 550 - Date.now();
+  if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
   await h.production.run(f.task.id);
   assert.deepEqual(h.calls.map((c) => `${c.asset}:${c.order ?? ""}`), [
     "shortStorySegmentWritePrompt:2",
@@ -189,15 +190,32 @@ test("#533 long-running segment generation renews its lease heartbeat so another
   const f = await fixture({ status: "pending" });
   const h = harness(async (input) => {
     if (input.asset.id === "shortStorySegmentWritePrompt" && input.promptInput.segment.order === 2) {
-      const before = (await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } })).updatedAt;
-      await new Promise((resolve) => setTimeout(resolve, 160));
-      const during = (await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } })).updatedAt;
-      assert.ok(during.getTime() > before.getTime(), "heartbeat must renew generating segment updatedAt during long model calls");
+      const initial = await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } });
+      assert.equal(initial.status, "generating");
+      assert.ok(initial.leaseToken, "generating segment must hold a leaseToken");
+      assert.ok(initial.leaseExpiresAt, "generating segment must hold a leaseExpiresAt");
+      const pastOriginalLeaseAt = initial.leaseExpiresAt.getTime() + 40;
+      while (Date.now() < pastOriginalLeaseAt) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      const during = await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } });
+      assert.equal(during.leaseToken, initial.leaseToken);
+      assert.ok(during.updatedAt.getTime() > initial.updatedAt.getTime(), "heartbeat must renew generating segment updatedAt during long model calls");
+      assert.ok(during.leaseExpiresAt && during.leaseExpiresAt.getTime() > initial.leaseExpiresAt.getTime(), "heartbeat must extend generating segment leaseExpiresAt during long model calls");
+      assert.ok(during.leaseExpiresAt.getTime() > Date.now(), "renewed leaseExpiresAt must remain in the future past the original lease window");
+
+      const workerB = harness(async () => {
+        assert.fail("competing worker must not generate while worker A's heartbeat keeps the lease alive");
+      }, { segmentLeaseMs: 800, segmentHeartbeatMs: 50, captureSchedule: true });
+      await workerB.production.run(f.task.id);
+      assert.equal(workerB.calls.length, 0, "competing worker must not reclaim segment 2 while heartbeat renews lease");
+      assert.ok(workerB.delayed.some((item) => item.id === f.task.id && item.delayMs > 0), "competing worker must defer until renewed lease expires");
+
       return { content: "长耗时生成的第二段正文", continuitySummary: "第二段摘要：主角在地下室找到档案。" };
     }
     if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "通过", issues: [] };
     return { content: "第三段正文", continuitySummary: "第三段摘要：真相大白并圆满收束。" };
-  }, { segmentLeaseMs: 120, segmentHeartbeatMs: 35 });
+  }, { segmentLeaseMs: 800, segmentHeartbeatMs: 50 });
 
   await h.production.run(f.task.id);
   const done = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
