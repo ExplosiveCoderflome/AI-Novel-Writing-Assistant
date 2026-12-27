@@ -915,6 +915,7 @@ export default {
   "secondDraftUndoChapterModified": "章节在应用后又发生了新修改（当前哈希 {{currentHash}} != 应用后哈希 {{expectedHash}}），拒绝盲目覆盖。",
   "secondDraftUndoOverlapDependency": "该条修改与同章后续修改存在重叠依赖，请先撤回相关修改或整批撤回。",
   "secondDraftUndoConcurrentConflict": "章节在撤回期间发生并发修改或锁定，已拒绝盲目覆盖新稿。",
+  "secondDraftUndoSnapshotConcurrentConflict": "同批二稿撤回快照发生并发更新，已中止本次撤回以防止撤回记录丢失，请刷新后重试。",
   "storyBranchMergeDisabled": "剧情推演当前仅开放只读试演与路线对比，为保护正式稿件，暂不支持直接合入章节。",
   "storyBranchForkChapterEmpty": "第 {{chapterOrder}} 章尚无可用正文，无法以此作为剧情分支推演起点。",
   "storyBranchNotFound": "未找到指定的实验分支。",

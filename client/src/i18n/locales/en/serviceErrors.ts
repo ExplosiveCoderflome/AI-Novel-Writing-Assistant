@@ -915,6 +915,7 @@ export default {
   "secondDraftUndoChapterModified": "This chapter was modified again after applying (current hash {{currentHash}} != expected hash {{expectedHash}}). Refused to overwrite newer edits.",
   "secondDraftUndoOverlapDependency": "This edit overlaps with a later edit in the same chapter. Undo the dependent edit first or undo the entire batch.",
   "secondDraftUndoConcurrentConflict": "The chapter was modified or locked concurrently during undo. Refused to overwrite newer edits.",
+  "secondDraftUndoSnapshotConcurrentConflict": "The second-draft undo snapshot was updated concurrently. Aborted this undo to prevent losing undo history—refresh and try again.",
   "storyBranchMergeDisabled": "Story branching is currently read-only for route comparison and trial scenes. Direct merging into canonical chapters is disabled to protect your manuscript.",
   "storyBranchForkChapterEmpty": "Chapter {{chapterOrder}} has no readable prose yet and cannot be used as a branching fork point.",
   "storyBranchNotFound": "The selected experimental branch was not found.",

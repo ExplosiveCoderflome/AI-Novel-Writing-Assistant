@@ -70,8 +70,13 @@ class SecondDraftUndoConcurrentConflictError extends Error {
   constructor(
     readonly conflictedProposalIds: string[],
     readonly collectedBlockedItems: Array<{ proposalId: string; reason: string; uiMessage?: UiMessage }>,
+    readonly conflictKind: "chapter" | "snapshot" = "chapter",
   ) {
-    super("Concurrent conflict while undoing second-draft proposals");
+    super(
+      conflictKind === "snapshot"
+        ? "Concurrent conflict while updating second-draft undo snapshot"
+        : "Concurrent conflict while undoing second-draft proposals",
+    );
     this.name = "SecondDraftUndoConcurrentConflictError";
   }
 }
@@ -744,7 +749,8 @@ export async function applySecondDraftProposals(input: {
  * Undoes either a single proposal (`proposalId`) or the entire batch (`proposalId` omitted)
  * from a `SecondDraftUndoReceipt`, verifying ownership and authoritative content from the
  * persisted `NovelSnapshot`, supporting non-last-item undo on the same chapter when edits
- * are independent, and rejecting concurrent edits or locked chapters safely via `updateMany`.
+ * are independent, rejecting concurrent chapter edits or locks via conditional `chapter.updateMany`,
+ * and guarding `secondDraftUndoneProposalIds` persistence via optimistic `novelSnapshot.updateMany`.
  */
 export async function undoSecondDraftReceipt(input: {
   novelId?: string;
@@ -807,6 +813,7 @@ export async function undoSecondDraftReceipt(input: {
           return { restoredProposalIds, blockedItems };
         }
 
+        const originalSnapshotData = snapshotRow.snapshotData;
         const { payload: snapshotPayload, entries: persistedEntries, undoneProposalIds } = parsedSnapshot;
         const persistedByProposalId = new Map(persistedEntries.map((e) => [e.proposalId, e]));
         const undoneSet = new Set(undoneProposalIds);
@@ -1013,10 +1020,21 @@ export async function undoSecondDraftReceipt(input: {
 
         if (restoredProposalIds.length > 0) {
           snapshotPayload.secondDraftUndoneProposalIds = Array.from(undoneSet);
-          await tx.novelSnapshot.update({
-            where: { id: snapshotRow.id },
+          const updatedSnapshot = await tx.novelSnapshot.updateMany({
+            where: {
+              id: snapshotRow.id,
+              novelId: expectedNovelId,
+              snapshotData: originalSnapshotData,
+            },
             data: { snapshotData: JSON.stringify(snapshotPayload) },
           });
+          if (updatedSnapshot.count !== 1) {
+            throw new SecondDraftUndoConcurrentConflictError(
+              restoredProposalIds,
+              blockedItems,
+              "snapshot",
+            );
+          }
         }
 
         return { restoredProposalIds, blockedItems };
@@ -1025,14 +1043,21 @@ export async function undoSecondDraftReceipt(input: {
     );
   } catch (error) {
     if (error instanceof SecondDraftUndoConcurrentConflictError) {
+      const isSnapshotConflict = error.conflictKind === "snapshot";
+      const conflictReason = isSnapshotConflict
+        ? "同批二稿撤回快照发生并发更新，已中止本次撤回以防止撤回记录丢失，请刷新后重试。"
+        : "章节在撤回期间发生并发修改或锁定，已拒绝盲目覆盖新稿。";
+      const conflictUiMessage: UiMessage = isSnapshotConflict
+        ? { key: "serviceErrors:secondDraftUndoSnapshotConcurrentConflict" }
+        : { key: "serviceErrors:secondDraftUndoConcurrentConflict" };
       return {
         restoredProposalIds: [],
         blockedItems: [
           ...error.collectedBlockedItems,
           ...error.conflictedProposalIds.map((proposalId) => ({
             proposalId,
-            reason: "章节在撤回期间发生并发修改或锁定，已拒绝盲目覆盖新稿。",
-            uiMessage: { key: "serviceErrors:secondDraftUndoConcurrentConflict" },
+            reason: conflictReason,
+            uiMessage: conflictUiMessage,
           })),
         ],
       };

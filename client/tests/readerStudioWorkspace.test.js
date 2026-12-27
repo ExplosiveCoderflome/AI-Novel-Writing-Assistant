@@ -620,6 +620,10 @@ test("Batch 0A: bilingual read-only branching notice and localized SecondDraftSe
     [{ key: "serviceErrors:secondDraftApplyConcurrentConflict", params: { chapterOrder: 3 } }, /Chapter 3/],
     [{ key: "serviceErrors:secondDraftApplyImpactAnalysisDegraded" }, /undo receipt/i],
     [{ key: "serviceErrors:secondDraftUndoOverlapDependency" }, /overlaps/i],
+    [{ key: "serviceErrors:secondDraftUndoChapterLocked" }, /locked/i],
+    [{ key: "serviceErrors:secondDraftUndoChapterModified", params: { currentHash: "a1", expectedHash: "b2" } }, /modified/i],
+    [{ key: "serviceErrors:secondDraftUndoConcurrentConflict" }, /concurrently/i],
+    [{ key: "serviceErrors:secondDraftUndoSnapshotConcurrentConflict" }, /snapshot.*concurrently|concurrently/i],
     [{ key: "serviceErrors:secondDraftSafeRewriteChapterLocked" }, /locked/i],
     [{ key: "serviceErrors:storyBranchBaselineChanged", params: { chapterOrder: 2, baselineHash: "a1", currentHash: "b2" } }, /chapter 2/i],
   ];
