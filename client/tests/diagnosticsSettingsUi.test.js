@@ -36,7 +36,12 @@ test("diagnostics settings copy exists in both locales with matching placeholder
   for (const key of requiredKeys) {
     assert.ok(zhSettings[key], `missing zh-CN settingsPages.${key}`);
     assert.ok(enSettings[key], `missing en settingsPages.${key}`);
+    const zhParams = [...zhSettings[key].matchAll(/{{(\w+)}}/g)].map((m) => m[1]).sort();
+    const enParams = [...enSettings[key].matchAll(/{{(\w+)}}/g)].map((m) => m[1]).sort();
+    assert.deepEqual(enParams, zhParams, `mismatched placeholders for ${key}`);
   }
+  assert.match(zhSettings.diagnosticsVersionLabel, /{{version}}/);
+  assert.match(enSettings.diagnosticsVersionLabel, /{{version}}/);
   assert.match(zhSettings.diagnosticsDescription, /默认关闭/);
   assert.match(enSettings.diagnosticsDescription, /off by default/i);
   assert.match(zhSettings.diagnosticsNeverReportedItem1, /API Key/i);
@@ -59,6 +64,9 @@ test("diagnostics card is mounted for both web and desktop maintenance views", (
   assert.match(card, /sendOneShotDiagnostic/);
   assert.match(card, /openBugFeedback/);
   assert.match(card, /openGithubBugIssueWithReport/);
+  assert.match(card, /diagnosticsVersionLabel/);
+  assert.match(card, /displayVersion/);
+  assert.match(card, /APP_DISPLAY_VERSION/);
 });
 
 test("error guidance, one-shot send, bug feedback dialog, and GitHub issue copy exist in both locales", () => {
@@ -237,8 +245,9 @@ test("diagnostics card, error guidance, toast description, and bug feedback dial
             ErrorToastDescription,
           } from "./src/components/diagnostics";
 
-          export async function renderAll(locale) {
+          export async function renderAll(locale, options = {}) {
             await setLocale(locale);
+            const includeDisplayVersion = options.includeDisplayVersion !== false;
             const queryClient = new QueryClient({
               defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
             });
@@ -246,8 +255,9 @@ test("diagnostics card, error guidance, toast description, and bug feedback dial
               success: true,
               data: {
                 runtime: "desktop",
-                version: "0.9.10",
-                release: "anwa-desktop@0.9.10",
+                version: "0.9.11",
+                ...(includeDisplayVersion ? { displayVersion: "v0.9.11 (beta · 2ee2deb6)" } : {}),
+                release: "anwa-desktop@0.9.11-beta+2ee2deb6",
                 sentryConfigured: false,
                 telemetryEnabled: false,
                 telemetryActive: false,
@@ -273,7 +283,7 @@ test("diagnostics card, error guidance, toast description, and bug feedback dial
             queryClient.setQueryData(["desktop", "diagnostics"], {
               enabled: false,
               sentryConfigured: false,
-              release: "anwa-desktop@0.9.10",
+              release: "anwa-desktop@0.9.11-beta+2ee2deb6",
             });
 
             const wrap = (child) => renderToStaticMarkup(
@@ -308,7 +318,13 @@ test("diagnostics card, error guidance, toast description, and bug feedback dial
       jsx: "automatic",
       plugins: [dialogStubPlugin],
       alias: { "@": path.join(clientDir, "src") },
-      define: { "import.meta.env": "{}" },
+      define: {
+        "import.meta.env": JSON.stringify({
+          VITE_APP_VERSION: "0.9.11",
+          VITE_APP_BUILD_CHANNEL: "beta",
+          VITE_APP_BUILD_SHA: "deadbeef",
+        }),
+      },
       outfile: output,
     });
 
@@ -320,6 +336,19 @@ test("diagnostics card, error guidance, toast description, and bug feedback dial
       assert.ok(
         rendered.settingsCard.includes(catalog.diagnosticsDataPurposeNotice),
         `${locale} web DiagnosticsSettingsCard missing data-use notice`,
+      );
+      assert.ok(
+        rendered.settingsCard.includes(
+          catalog.diagnosticsVersionLabel.replace("{{version}}", "v0.9.11 (beta · 2ee2deb6)"),
+        ),
+        `${locale} web DiagnosticsSettingsCard missing status.displayVersion label`,
+      );
+      const fallbackRendered = await webMod.renderAll(locale, { includeDisplayVersion: false });
+      assert.ok(
+        fallbackRendered.settingsCard.includes(
+          catalog.diagnosticsVersionLabel.replace("{{version}}", "v0.9.11 (beta · deadbeef)"),
+        ),
+        `${locale} web DiagnosticsSettingsCard missing APP_DISPLAY_VERSION fallback label`,
       );
       assert.ok(
         rendered.guidanceFull.includes(catalog.diagnosticsGuidancePurposeNote),
@@ -343,7 +372,14 @@ test("diagnostics card, error guidance, toast description, and bug feedback dial
       );
     }
 
-    globalThis.window = { __AI_NOVEL_RUNTIME__: { mode: "desktop" } };
+    globalThis.window = {
+      __AI_NOVEL_RUNTIME__: {
+        mode: "desktop",
+        appVersion: "0.9.11",
+        buildChannel: "beta",
+        buildSha: "cafebabe",
+      },
+    };
     const desktopMod = await import(`${baseHref}?desktop=1`);
     for (const [locale, catalog] of [["zh-CN", zhSettings], ["en", enSettings]]) {
       const rendered = await desktopMod.renderAll(locale);
@@ -354,6 +390,19 @@ test("diagnostics card, error guidance, toast description, and bug feedback dial
       assert.ok(
         rendered.settingsCard.includes(catalog.diagnosticsDsnUnavailableHint),
         `${locale} desktop DiagnosticsSettingsCard missing desktop DSN hint`,
+      );
+      assert.ok(
+        rendered.settingsCard.includes(
+          catalog.diagnosticsVersionLabel.replace("{{version}}", "v0.9.11 (beta · 2ee2deb6)"),
+        ),
+        `${locale} desktop DiagnosticsSettingsCard missing status.displayVersion label`,
+      );
+      const fallbackRendered = await desktopMod.renderAll(locale, { includeDisplayVersion: false });
+      assert.ok(
+        fallbackRendered.settingsCard.includes(
+          catalog.diagnosticsVersionLabel.replace("{{version}}", "v0.9.11 (beta · cafebabe)"),
+        ),
+        `${locale} desktop DiagnosticsSettingsCard missing desktop APP_DISPLAY_VERSION fallback label`,
       );
     }
   } finally {
