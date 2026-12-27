@@ -1,6 +1,7 @@
 //! GeneralAgent v1.1 core daemon binary (`serve`, `evolve`, `--simulate-crash`).
 
 mod autonomy;
+mod autonomy_evolve;
 mod backup;
 mod cage;
 mod capability_bus;

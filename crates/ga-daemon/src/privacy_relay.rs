@@ -235,6 +235,51 @@ pub struct RelayOutcome {
     pub l2_context_chars: usize,
     #[serde(default)]
     pub kb_hits: usize,
+    #[serde(default)]
+    pub distilled_lesson_id: Option<String>,
+}
+
+/// Deterministic detector for explicit owner corrections or durable rules in chat.
+/// Returns `Some(lesson_id)` when a new L2 `LessonCard` is persisted; `None` for normal chat.
+pub fn maybe_distill_owner_correction(
+    data_dir: &Path,
+    prompt: &str,
+    trace_id: &str,
+    ledger: &mut FlightRecorder,
+) -> Option<String> {
+    let trimmed = prompt.trim();
+    if trimmed.chars().count() < 10 {
+        return None;
+    }
+    let lc = trimmed.to_ascii_lowercase();
+    const CN_MARKERS: &[&str] = &[
+        "记住：", "记住:", "以后必须", "以后不要", "禁止", "致命问题", "位置不对", "不要放在", "绝对不能",
+    ];
+    const EN_MARKERS: &[&str] = &["remember:", "always ", "never ", "must not ", "do not put "];
+    let matched = CN_MARKERS.iter().any(|m| trimmed.contains(m))
+        || EN_MARKERS.iter().any(|m| lc.contains(m));
+    if !matched {
+        return None;
+    }
+    let rule_body = trimmed
+        .trim_start_matches("记住：")
+        .trim_start_matches("记住:")
+        .trim();
+    if rule_body.is_empty() {
+        return None;
+    }
+    let title: String = rule_body.chars().take(48).collect();
+    let store = MemoryStore::open(&data_dir.join("memory.sqlite")).ok()?;
+    let card = store
+        .add_lesson_card("owner_correction", &title, rule_body, trace_id, 0.92)
+        .ok()?;
+    let _ = ledger.append(
+        trace_id,
+        "owner_correction_distilled",
+        "privacy_relay",
+        json!({"lesson_id": card.id, "domain": card.domain}),
+    );
+    Some(card.id)
 }
 
 /// Gather compact L2 personal profile preferences, matching lesson cards, and local KB hits.
@@ -404,6 +449,11 @@ Return a JSON object with field `reply`.\n\nUser message:\n{redacted_prompt}"
     let restored = vault.restore_tokens(&raw_online_reply);
     let exempt_total = report.exempt_preserved.max(presidio_exempt);
 
+    // Automatically distill explicit owner corrections into L2 LessonCards
+    // using the SAME FlightRecorder handle to preserve strict monotonic seq/hash chain.
+    let distilled_lesson_id =
+        maybe_distill_owner_correction(&req.data_dir, &req.prompt, &relay_trace_id, &mut ledger);
+
     // Best-effort LCM lossless turn recording (never blocks relay response).
     if let Ok(store) = MemoryStore::open(&req.data_dir.join("memory.sqlite")) {
         let user_tok = (req.prompt.chars().count() / 4).max(1) as i64;
@@ -454,6 +504,7 @@ Return a JSON object with field `reply`.\n\nUser message:\n{redacted_prompt}"
         provider,
         l2_context_chars,
         kb_hits,
+        distilled_lesson_id,
     })
 }
 
@@ -507,6 +558,32 @@ mod tests {
             run_lane_b_relay(&req),
             Err(RelayError::PresidioUnavailable(_))
         ));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn distills_explicit_correction_and_ignores_normal_chat() {
+        let dir = std::env::temp_dir().join(format!("ga_distill_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let ledger_path = dir.join("flight_recorder.jsonl");
+        let mut ledger = FlightRecorder::open(&ledger_path).unwrap();
+        assert!(maybe_distill_owner_correction(&dir, "你活着吗", "t1", &mut ledger).is_none());
+        let id = maybe_distill_owner_correction(
+            &dir,
+            "记住：所有外部 S3 静态站点绝对不能画进 VPC 子网",
+            "t2",
+            &mut ledger,
+        );
+        assert!(id.is_some());
+        ledger
+            .append("t2", "after_distill", "test", json!({"ok": true}))
+            .unwrap();
+        let verified = ga_core::ledger::verify_chain(&ledger_path).unwrap();
+        assert_eq!(verified.entries, 2);
+        let store = MemoryStore::open(&dir.join("memory.sqlite")).unwrap();
+        let lessons = store.list_active_lessons(10).unwrap();
+        assert_eq!(lessons.len(), 1);
+        assert_eq!(lessons[0].domain, "owner_correction");
         let _ = fs::remove_dir_all(&dir);
     }
 }

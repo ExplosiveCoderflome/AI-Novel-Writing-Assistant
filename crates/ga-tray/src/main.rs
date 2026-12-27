@@ -9,6 +9,7 @@
 
 mod autostart;
 mod supervisor;
+mod tray_icon;
 mod watchdog;
 
 use autostart::{install_autostart_shortcut, sample_foreground_telemetry, startup_shortcut_path};

@@ -62,31 +62,52 @@ fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
-/// Seed default autonomous targets once if `autonomy_targets` is empty.
+/// Seed missing default autonomous targets idempotently (safe on existing databases).
 pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(), String> {
     let store = DurableStore::open(&data_dir.join("control.sqlite")).map_err(|e| e.to_string())?;
     let existing = store.list_autonomy_targets().map_err(|e| e.to_string())?;
-    if !existing.is_empty() {
-        return Ok(());
+    let has_id = |id: &str| existing.iter().any(|t| t.id == id);
+
+    if !has_id("ca-ts-machine-b") {
+        store
+            .upsert_autonomy_target(
+                "ca-ts-machine-b",
+                "machine_b_health",
+                &json!({"runner_root": r"Z:\ca-ts\.runner", "bridge": "scripts/ga_ca_ts_bridge.py"}).to_string(),
+                true,
+                1800,
+            )
+            .map_err(|e| e.to_string())?;
     }
-    store
-        .upsert_autonomy_target(
-            "ca-ts-machine-b",
-            "machine_b_health",
-            &json!({"runner_root": r"Z:\ca-ts\.runner", "bridge": "scripts/ga_ca_ts_bridge.py"}).to_string(),
-            true,
-            1800,
-        )
-        .map_err(|e| e.to_string())?;
-    store
-        .upsert_autonomy_target(
-            "daily-cold-backup",
-            "cold_backup",
-            &json!({"dest": cfg.backup_dest.display().to_string()}).to_string(),
-            true,
-            cfg.backup_interval_secs as i64,
-        )
-        .map_err(|e| e.to_string())?;
+    if !has_id("ca-ts-evolve") {
+        store
+            .upsert_autonomy_target(
+                "ca-ts-evolve",
+                "ca_ts_evolve",
+                &json!({
+                    "runner_root": r"Z:\ca-ts\.runner",
+                    "mirror_dir": r".ga-data\workspaces\ca-ts",
+                    "dispatch_action": "test",
+                    "skip_excel_com": false,
+                    "target_score": 100.0
+                })
+                .to_string(),
+                true,
+                3600,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    if !has_id("daily-cold-backup") {
+        store
+            .upsert_autonomy_target(
+                "daily-cold-backup",
+                "cold_backup",
+                &json!({"dest": cfg.backup_dest.display().to_string()}).to_string(),
+                true,
+                cfg.backup_interval_secs as i64,
+            )
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -187,6 +208,7 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
                     recorded_at: Utc::now().to_rfc3339(),
                 });
             }
+            let _lg = state.ledger_lock.lock();
             if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
                 let _ = rec.append(
                     target_id,
@@ -215,6 +237,8 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
                 serde_json::to_value(manifest).unwrap_or_else(|_| json!({"ok": true}))
             }
         }
+        "seed_evolve" => crate::autonomy_evolve::run_seed_evolve_target(state, target_id, &cfg_val, dry_run)?,
+        "ca_ts_evolve" => crate::autonomy_evolve::run_ca_ts_evolve_target(state, target_id, &cfg_val, dry_run)?,
         other => {
             let _ = store.mark_target_run(&target.id, now, "unsupported_kind", None);
             return Err(format!("unsupported target kind: {other}"));
@@ -269,13 +293,16 @@ pub fn create_gate_and_notify(
         .map_err(|e| e.to_string())?;
 
     let _ = store.mark_target_run(target_id, now_unix(), "awaiting_gate", Some(&gate.id));
-    if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
-        let _ = rec.append(
-            &gate.id,
-            "t_gate_created",
-            "autonomy",
-            json!({"target_id": target_id, "category": category, "title": title}),
-        );
+    {
+        let _lg = state.ledger_lock.lock();
+        if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+            let _ = rec.append(
+                &gate.id,
+                "t_gate_created",
+                "autonomy",
+                json!({"target_id": target_id, "category": category, "title": title}),
+            );
+        }
     }
 
     let card = format!(
@@ -286,13 +313,14 @@ pub fn create_gate_and_notify(
     Ok((gate, notified))
 }
 
-/// Resolve a `T` decision gate; rejections with a note automatically become L2 `LessonCard`s.
+/// Resolve a `T` decision gate; rejections with a note automatically become L2 `LessonCard`s,
+/// and approvals execute follow-up patch checks/applies via `autonomy_evolve`.
 pub fn decide_gate(
     state: &ControlState,
     gate_id: &str,
     decision: &str,
     note: &str,
-) -> Result<DecisionGate, String> {
+) -> Result<(DecisionGate, Value), String> {
     let norm = decision.trim().to_ascii_lowercase();
     let status = match norm.as_str() {
         "approve" | "approved" => "approved",
@@ -305,7 +333,19 @@ pub fn decide_gate(
         .resolve_decision_gate(gate_id, status, note)
         .map_err(|e| e.to_string())?;
 
-    if status == "rejected" && !note.trim().is_empty() {
+    let mut action_result = Value::Null;
+    if status == "approved" {
+        action_result = crate::autonomy_evolve::execute_approved_gate_action(state, &resolved);
+        let _lg = state.ledger_lock.lock();
+        if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+            let _ = rec.append(
+                &resolved.id,
+                "gate_action_executed",
+                "autonomy_evolve",
+                action_result.clone(),
+            );
+        }
+    } else if !note.trim().is_empty() {
         if let Ok(mem) = MemoryStore::open(&state.data_dir.join("memory.sqlite")) {
             let _ = mem.add_lesson_card(
                 &resolved.category,
@@ -317,15 +357,18 @@ pub fn decide_gate(
         }
     }
 
-    if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
-        let _ = rec.append(
-            &resolved.id,
-            "t_gate_resolved",
-            "owner",
-            json!({"status": status, "note": note, "target_id": resolved.target_id}),
-        );
+    {
+        let _lg = state.ledger_lock.lock();
+        if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+            let _ = rec.append(
+                &resolved.id,
+                "t_gate_resolved",
+                "owner",
+                json!({"status": status, "note": note, "target_id": resolved.target_id}),
+            );
+        }
     }
-    Ok(resolved)
+    Ok((resolved, action_result))
 }
 
 /// Best-effort loopback push to `ga-gateway /notify/owner` (Constitution 3: owner-only).
