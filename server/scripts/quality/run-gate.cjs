@@ -260,6 +260,7 @@ const tests = [
   "tests/pr660ReviewCleanupRegressionsSqlite.test.js",
   "tests/diagnosticsSanitizationAndSentry.test.js",
   "tests/diagnosticsVersionAlignment.test.js",
+  "tests/batch2cPreflightAndVision.test.js",
 ];
 
 for (const args of [

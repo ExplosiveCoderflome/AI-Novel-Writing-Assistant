@@ -82,8 +82,47 @@ export const demoRequestPolicy: RequestHandler = (req, res, next) => {
       res.json({success: true, data: {[item.provider]: {name: item.name, defaultModel: item.currentModel, models: item.models}}}); return;
     }
     if (path === "/llm/model-routes") {
-      res.json({success: true, data: {taskTypes: MODEL_ROUTE_TASK_TYPES, useProviderDefaultOutputLimit: false, routes: readOnly ? [] : MODEL_ROUTE_TASK_TYPES.map(taskType => ({
-        taskType, ...demoModel(), temperature: 0.7, maxTokens: null, requestProtocol: "openai_compatible", structuredResponseFormat: "auto"}))}}); return;
+      const demoRoutes = readOnly
+        ? []
+        : MODEL_ROUTE_TASK_TYPES.map((taskType) => ({
+          taskType,
+          ...demoModel(),
+          temperature: 0.7,
+          maxTokens: null,
+          requestProtocol: "openai_compatible" as const,
+          structuredResponseFormat: "auto" as const,
+        }));
+      const effectiveRoutes = readOnly
+        ? MODEL_ROUTE_TASK_TYPES.map((taskType) => ({
+          taskType,
+          source: "default" as const,
+          provider: "",
+          model: "",
+          temperature: 0.7,
+          maxTokens: null,
+          requestProtocol: "auto" as const,
+          structuredResponseFormat: "auto" as const,
+          reasoningEffort: null,
+          available: false,
+          missingConfigReasons: ["missing_provider", "missing_model"],
+        }))
+        : demoRoutes.map((route) => ({
+          ...route,
+          source: "saved" as const,
+          reasoningEffort: null,
+          available: true,
+          missingConfigReasons: [],
+        }));
+      res.json({
+        success: true,
+        data: {
+          taskTypes: MODEL_ROUTE_TASK_TYPES,
+          useProviderDefaultOutputLimit: false,
+          routes: demoRoutes,
+          effectiveRoutes,
+        },
+      });
+      return;
     }
     if (readonlySettings.has(path) || ["/health", "/diagnostics/status", "/diagnostics/export", "/runtime/capabilities", "/access/session", "/llm-live/stream",
       "/settings/quick-setup/status", "/onboarding/first-novel", "/assistant-sessions/retention-policy", "/assistant-sessions/vision-capability"].includes(path)) {next(); return;}

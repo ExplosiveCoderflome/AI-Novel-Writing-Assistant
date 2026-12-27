@@ -1,5 +1,7 @@
 import {DEFAULT_MODEL_OUTPUT_TOKENS, type LLMProvider, type ReasoningEffort} from "@ai-novel/shared/types/llm";
 import type {
+  EffectiveModelRoute,
+  EffectiveModelRouteMissingReason,
   ModelRouteRequestProtocol,
   ModelRouteStructuredResponseFormat,
   ModelRouteTaskType,
@@ -12,7 +14,12 @@ import {
   listModelRouteReasoningEfforts,
   saveModelRouteReasoningEffort,
 } from "../services/settings/ProviderProtocolSettingsService";
-import { PROVIDERS } from "./providers";
+import {
+  getProviderEnvApiKey,
+  providerRequiresApiKey,
+  PROVIDERS,
+  resolveProviderBaseUrl,
+} from "./providers";
 import type { StructuredOutputStrategy } from "./structuredOutput";
 
 export type TaskType =
@@ -388,6 +395,108 @@ export async function listModelRouteConfigs(): Promise<Array<{
   }
 }
 
+export async function listEffectiveModelRoutes(
+  savedRoutes?: Awaited<ReturnType<typeof listModelRouteConfigs>>,
+): Promise<EffectiveModelRoute[]> {
+  const routes = savedRoutes ?? await listModelRouteConfigs();
+  const savedMap = new Map(routes.map((row) => [row.taskType, row]));
+
+  let apiKeys: Array<{
+    provider: string;
+    key: string | null;
+    model: string | null;
+    baseURL: string | null;
+    isActive: boolean;
+  }> = [];
+  if (!isDemoSandbox()) {
+    try {
+      apiKeys = await prisma.aPIKey.findMany({
+        select: {
+          provider: true,
+          key: true,
+          model: true,
+          baseURL: true,
+          isActive: true,
+        },
+      });
+    } catch (error) {
+      if (!isPrismaMissingTableError(error)) {
+        throw error;
+      }
+    }
+  }
+  const apiKeyMap = new Map(
+    apiKeys
+      .filter((item) => item.isActive)
+      .map((item) => [item.provider, item]),
+  );
+
+  return MODEL_ROUTE_TASK_TYPES.map((taskType) => {
+    const base = DEFAULT_ROUTES[taskType];
+    if (isDemoSandbox()) {
+      const demo = demoModel();
+      return {
+        taskType,
+        source: "saved",
+        provider: demo.provider,
+        model: demo.model,
+        temperature: base.temperature,
+        maxTokens: null,
+        requestProtocol: "openai_compatible",
+        structuredResponseFormat: "auto",
+        reasoningEffort: null,
+        available: true,
+        missingConfigReasons: [],
+      };
+    }
+
+    const saved = savedMap.get(taskType);
+    const provider = (saved ? normalizeProviderId(saved.provider) : base.provider).trim();
+    const model = (saved ? saved.model : base.model).trim();
+    const temperature = saved ? saved.temperature : base.temperature;
+    const maxTokens = saved ? saved.maxTokens : null;
+    const requestProtocol = saved ? saved.requestProtocol : base.requestProtocol;
+    const structuredResponseFormat = saved ? saved.structuredResponseFormat : base.structuredResponseFormat;
+    const reasoningEffort = saved ? saved.reasoningEffort : null;
+
+    const missingConfigReasons: EffectiveModelRouteMissingReason[] = [];
+    if (!provider) {
+      missingConfigReasons.push("missing_provider");
+    }
+    const dbKey = provider ? apiKeyMap.get(provider) : undefined;
+    if (!model) {
+      missingConfigReasons.push("missing_model");
+    }
+    if (
+      provider
+      && providerRequiresApiKey(provider)
+      && !(dbKey?.key?.trim() || getProviderEnvApiKey(provider))
+    ) {
+      missingConfigReasons.push("missing_api_key");
+    }
+    if (
+      provider
+      && !resolveProviderBaseUrl(provider, dbKey?.baseURL ?? undefined, dbKey?.baseURL ?? undefined)
+    ) {
+      missingConfigReasons.push("missing_base_url");
+    }
+
+    return {
+      taskType,
+      source: saved ? "saved" : "default",
+      provider,
+      model,
+      temperature,
+      maxTokens,
+      requestProtocol,
+      structuredResponseFormat,
+      reasoningEffort,
+      available: missingConfigReasons.length === 0,
+      missingConfigReasons,
+    };
+  });
+}
+
 export async function upsertModelRouteConfig(
   taskType: string,
   data: {
@@ -422,7 +531,7 @@ export async function upsertModelRouteConfigs(
       const values = {
         provider: normalizeProviderId(data.provider),
         model: data.model,
-        temperature: data.temperature ?? 0.7,
+        temperature: data.temperature ?? DEFAULT_ROUTES[taskType].temperature,
         maxTokens: normalizeMaxTokens(data.maxTokens ?? undefined) ?? null,
         ...normalizeRoutePreferences(data),
       };

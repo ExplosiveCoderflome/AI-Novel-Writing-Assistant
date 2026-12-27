@@ -34,6 +34,7 @@ import { useAgentReplyPreview } from "@/components/agentConversation/useAgentRep
 import { Button } from "@/components/ui/button";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { queryKeys } from "@/api/queryKeys";
+import { useLLMStore } from "@/store/llmStore";
 import { BookEditComposer } from "./BookEditComposer";
 import { BookEditPlanCard } from "./BookEditPlanCard";
 import {
@@ -266,10 +267,26 @@ export function BookEditAgentDrawer({
     retry: false,
   });
 
+  const selectedProvider = useLLMStore((state) => state.provider.trim());
+  const selectedModel = useLLMStore((state) => state.model.trim());
+  const selectedModelSelection = selectedProvider && selectedModel
+    ? { provider: selectedProvider, model: selectedModel }
+    : undefined;
+
   const visionQuery = useQuery({
-    queryKey: ["assistant-vision-capability", "book_edit", novelId],
+    queryKey: [
+      "assistant-vision-capability",
+      "book_edit",
+      novelId,
+      selectedModelSelection?.provider ?? "",
+      selectedModelSelection?.model ?? "",
+    ],
     queryFn: async () => {
-      const response = await getAssistantVisionCapability({ assistantKind: "book_edit", novelId });
+      const response = await getAssistantVisionCapability({
+        assistantKind: "book_edit",
+        novelId,
+        ...selectedModelSelection,
+      });
       return response.success ? response.data ?? null : null;
     },
     enabled: open && Boolean(novelId),
@@ -358,6 +375,7 @@ export function BookEditAgentDrawer({
         requestId: randomRequestId(),
         requestText,
         sessionId: activeSessionId,
+        ...(selectedModelSelection ?? {}),
         ...(activeFocus ? { focusContext: activeFocus.context } : {}),
         reasoningEnabled,
         ...(attachmentState.attachments.length > 0 ? {

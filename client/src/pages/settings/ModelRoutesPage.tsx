@@ -42,6 +42,7 @@ import {
   validateRouteDraft,
   routeDraftHasErrors,
   getPreferredModel,
+  getProviderConfig,
   getProviderDisplayName,
   isSameRouteDraft,
   parseStructuredRetryCount,
@@ -170,6 +171,10 @@ export default function ModelRoutesPage() {
   const taskTypes = modelRoutes?.taskTypes ?? [];
   const providerOptions = useMemo(() => providerConfigs.map((item) => item.provider), [providerConfigs]);
   const routeMap = useMemo(() => new Map((modelRoutes?.routes ?? []).map((item) => [item.taskType, item])), [modelRoutes?.routes]);
+  const effectiveRouteMap = useMemo(
+    () => new Map((modelRoutes?.effectiveRoutes ?? []).map((item) => [item.taskType, item])),
+    [modelRoutes?.effectiveRoutes],
+  );
   const connectivityMap = useMemo(
     () => new Map((modelRouteConnectivity?.statuses ?? []).map((item) => [item.taskType, item])),
     [modelRouteConnectivity?.statuses],
@@ -191,12 +196,21 @@ export default function ModelRoutesPage() {
   );
   const defaultProvider = preferredProviderConfig?.provider ?? "deepseek";
   const defaultModel = getPreferredModel(preferredProviderConfig);
+  function getRouteDefaultTemperature(taskType: ModelRouteTaskType): number {
+    return effectiveRouteMap.get(taskType)?.temperature ?? routeMap.get(taskType)?.temperature ?? 0.7;
+  }
   const dirtyTaskTypes = useMemo(
     () => taskTypes.filter((taskType) => {
       const draft = routeDrafts[taskType];
-      return draft ? !isSameRouteDraft(draft, routeMap.get(taskType)) : false;
+      return draft
+        ? !isSameRouteDraft(
+          draft,
+          routeMap.get(taskType) ?? effectiveRouteMap.get(taskType),
+          effectiveRouteMap.get(taskType)?.temperature ?? routeMap.get(taskType)?.temperature ?? 0.7,
+        )
+        : false;
     }),
-    [routeDrafts, routeMap, taskTypes],
+    [effectiveRouteMap, routeDrafts, routeMap, taskTypes],
   );
   const dirtyTaskTypeSet = useMemo(() => new Set(dirtyTaskTypes), [dirtyTaskTypes]);
   const failedTaskTypes = useMemo(
@@ -205,10 +219,10 @@ export default function ModelRoutesPage() {
   );
   const emptyRouteTaskTypes = useMemo(
     () => taskTypes.filter((taskType) => {
-      const route = routeMap.get(taskType);
-      return !route?.provider || !route?.model;
+      const route = routeMap.get(taskType) ?? effectiveRouteMap.get(taskType);
+      return !route?.provider?.trim() || !route?.model?.trim();
     }),
-    [routeMap, taskTypes],
+    [effectiveRouteMap, routeMap, taskTypes],
   );
   const isSavingRoutes = saveModelRouteMutation.isPending || saveAllModelRoutesMutation.isPending;
 
@@ -217,7 +231,7 @@ export default function ModelRoutesPage() {
     if (existing) {
       return existing;
     }
-    const route = routeMap.get(taskType);
+    const route = routeMap.get(taskType) ?? effectiveRouteMap.get(taskType);
     return {
       provider: route?.provider ?? "deepseek",
       model: route?.model ?? "",
@@ -466,7 +480,7 @@ export default function ModelRoutesPage() {
                     return;
                   }
                   saveAllModelRoutesMutation.mutate(
-                    dirtyTaskTypes.map((taskType) => buildRouteSavePayload(taskType, getRouteDraft(taskType))),
+                    dirtyTaskTypes.map((taskType) => buildRouteSavePayload(taskType, getRouteDraft(taskType), getRouteDefaultTemperature(taskType))),
                   );
                 }}
                 disabled={isSavingRoutes || dirtyTaskTypes.length === 0}
@@ -666,7 +680,10 @@ export default function ModelRoutesPage() {
         const draft = getRouteDraft(taskType);
         const draftErrors = validateRouteDraft(draft);
         const label = MODEL_ROUTE_LABELS[taskType];
+        const providerConfig = getProviderConfig(providerConfigs, draft.provider);
         const providerName = getProviderDisplayName(providerConfigs, draft.provider);
+        const effectiveRoute = effectiveRouteMap.get(taskType);
+        const isUsingDefaultRoute = !routeMap.has(taskType) && effectiveRoute?.source === "default";
         const connectivity = connectivityMap.get(taskType);
         const connectivityState = resolveConnectivityState(
           connectivity,
@@ -687,6 +704,11 @@ export default function ModelRoutesPage() {
             <CardHeader>
               <CardTitle className="flex flex-wrap items-center gap-2">
                 <span>{label.title}</span>
+                {isUsingDefaultRoute ? (
+                  <Badge variant="outline">
+                    {uiI18n.t("modelManagement.routePreflight.usingDefaultBadge", { ns: "settingsPages" })}
+                  </Badge>
+                ) : null}
                 <span className="inline-flex items-center gap-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
                   <RouteStatusDot state={connectivityState} />
                   {connectivityState === "healthy"
@@ -711,7 +733,7 @@ export default function ModelRoutesPage() {
                 providerConfigs={providerConfigs}
                 providerOptions={providerOptions}
                 onPatch={(patch) => patchDraft(taskType, patch)}
-                temperaturePlaceholder="0.7"
+                temperaturePlaceholder={String(getRouteDefaultTemperature(taskType))}
                 maxTokensPlaceholder={uiI18n.t("routesLeaveBlankForTheSystemDefault",{ns:"settingsPages"})}
                 modelEmptyText={uiI18n.t("routesNoModelsAvailableForThisProvider",{ns:"settingsPages"})}
                 manualModelPlaceholder={uiI18n.t("routesYouCanAlsoEnterAModelName",{ns:"settingsPages"})}
@@ -721,7 +743,17 @@ export default function ModelRoutesPage() {
 
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-1 text-xs text-muted-foreground">
-                  <div>{isDirty ? uiI18n.t("formChangesTakeEffectAfterSaving", {ns: "settingsPages"}) : uiI18n.t("taskProvider", {ns: "settingsPages", providerName: uiTextValue((providerName), "template")})}</div>
+                  <div>
+                    {isDirty
+                      ? uiI18n.t("formChangesTakeEffectAfterSaving", { ns: "settingsPages" })
+                      : isUsingDefaultRoute && draft.provider.trim() && draft.model.trim()
+                        ? uiI18n.t("modelManagement.routePreflight.usingDefaultHint", {
+                          ns: "settingsPages",
+                          provider: uiTextValue(providerName, "template"),
+                          model: uiTextValue(draft.model.trim(), "template"),
+                        })
+                        : uiI18n.t("taskProvider", { ns: "settingsPages", providerName: uiTextValue((providerName), "template") })}
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <RouteStatusDot state={connectivityState} />
                     <span>{formatConnectivityStatus(connectivity)}</span>
@@ -742,7 +774,7 @@ export default function ModelRoutesPage() {
                   size="sm"
                   onClick={() => {
                     if (!routeDraftHasErrors(draft)) {
-                      saveModelRouteMutation.mutate(buildRouteSavePayload(taskType, draft));
+                      saveModelRouteMutation.mutate(buildRouteSavePayload(taskType, draft, getRouteDefaultTemperature(taskType)));
                     } else {
                       setActionResult({key:"settingsPages:routesFixInvalidRouteValuesBeforeSaving",fallback:"请先改正无效的温度或输出上限，再保存。"});
                     }
@@ -756,6 +788,9 @@ export default function ModelRoutesPage() {
                 taskType={taskType}
                 draft={draft}
                 disabled={isSavingRoutes}
+                providerConfig={providerConfig}
+                providerName={providerName}
+                effectiveRoute={effectiveRoute}
               />
             </CardContent>
           </Card>

@@ -9,6 +9,7 @@ import { AgentConversation, type AgentConversationAdapter } from "@/components/a
 import { AssistantAttachmentBar } from "@/components/agentConversation/AssistantAttachmentBar";
 import { AssistantContextPanel } from "@/components/agentConversation/AssistantContextPanel";
 import { AssistantSessionBar } from "@/components/agentConversation/AssistantSessionBar";
+import { useLLMStore } from "@/store/llmStore";
 
 const inline = { errorPresentation: "inline" } as const;
 const labels: Record<string, string> = { get pending() { return uiI18n.t("currentAwaitingConfirmation", {ns: "outlines"}); }, get superseded() { return uiI18n.t("currentFollowUpProposalAvailable", {ns: "outlines"}); }, get applied() { return uiI18n.t("currentAccepted", {ns: "outlines"}); }, get partially_applied() { return uiI18n.t("currentPartiallyAccepted", {ns: "outlines"}); }, get rejected() { return uiI18n.t("currentDiscarded", {ns: "outlines"}); }, get stale() { return uiI18n.t("currentANewerOutlineRevisionIsAvailable", {ns: "outlines"}); } };
@@ -86,10 +87,24 @@ export function OutlineConversation({
     staleTime: 10_000,
   });
 
+  const selectedProvider = useLLMStore((state) => state.provider.trim());
+  const selectedModel = useLLMStore((state) => state.model.trim());
+  const selectedModelSelection = selectedProvider && selectedModel
+    ? { provider: selectedProvider, model: selectedModel }
+    : undefined;
+
   const visionQuery = useQuery({
-    queryKey: ["assistant-vision-capability", "outline_workbench"],
+    queryKey: [
+      "assistant-vision-capability",
+      "outline_workbench",
+      selectedModelSelection?.provider ?? "",
+      selectedModelSelection?.model ?? "",
+    ],
     queryFn: async () => {
-      const response = await getAssistantVisionCapability({ assistantKind: "outline_workbench" });
+      const response = await getAssistantVisionCapability({
+        assistantKind: "outline_workbench",
+        ...selectedModelSelection,
+      });
       return response.success ? response.data ?? null : null;
     },
     staleTime: 60_000,
@@ -109,7 +124,11 @@ export function OutlineConversation({
     queryKey,
     load: async () => (await apiClient.get(url, { ...inline, params: sessionParam })).data.data as OutlineConversationTurn[],
     send: async input => {
-      const response = await apiClient.post(url + "/turns", { ...input, ...sessionParam, baseVersion: version }, inline);
+      const response = await apiClient.post(
+        url + "/turns",
+        { ...input, ...sessionParam, ...(selectedModelSelection ?? {}), baseVersion: version },
+        inline,
+      );
       onSent(response.data.data.turnId, activeSessionId);
     },
     interrupt: turnId => apiClient.post(url + "/interrupt", { turnId, ...sessionParam }, inline),
