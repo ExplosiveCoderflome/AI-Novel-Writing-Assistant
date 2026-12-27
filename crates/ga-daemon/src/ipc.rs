@@ -42,7 +42,11 @@ pub fn serve_control_loop(listen_addr: &str, state: Arc<ControlState>) -> std::i
     for stream in listener.incoming() {
         match stream {
             Ok(s) => {
-                let _ = handle_connection(s, &state);
+                // Spawn a worker thread per request so P0 /halt and /status never wait behind /relay.
+                let st = Arc::clone(&state);
+                std::thread::spawn(move || {
+                    let _ = handle_connection(s, &st);
+                });
             }
             Err(e) => eprintln!("control accept error: {e}"),
         }

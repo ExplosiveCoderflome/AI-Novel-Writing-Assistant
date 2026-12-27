@@ -301,7 +301,10 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
         RelayModelMode::MockReply(text) => (text.clone(), "MockReply".to_string()),
         RelayModelMode::LiveAgy => {
             let instruction = format!(
-                "You are responding through a privacy relay. Preserve every placeholder token like «ENT_01» verbatim (do NOT invent or translate tokens) and return a JSON object with field `reply`.\n\nUser request:\n{redacted_prompt}"
+                "You are GeneralAgent Always-On v1.0 running locally on Machine A (RTX 4090, Lane B privacy relay). \
+Reply concisely (<= 400 characters) in the user's language with a natural, direct answer. \
+Preserve every placeholder token like «ENT_01» verbatim (do NOT invent, translate, or alter tokens). \
+Return a JSON object with field `reply`.\n\nUser message:\n{redacted_prompt}"
             );
             let schema = json!({
                 "type": "object",
