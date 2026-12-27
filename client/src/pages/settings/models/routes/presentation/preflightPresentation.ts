@@ -72,6 +72,48 @@ export function resolveRouteMissingConfigHints(input: {
   }
 
   if (input.providerConfig) {
+    if (input.providerConfig.isActive === false) {
+      if (input.effectiveRoute && input.effectiveRoute.provider.trim() === provider) {
+        if (input.effectiveRoute.missingConfigReasons.includes("missing_api_key")) {
+          return {
+            blockingReason: null,
+            providerWarning: {
+              key: "settingsPages:modelManagement.routePreflight.missingApiKeyHint",
+              params: { provider: providerDisplay },
+            },
+          };
+        }
+        if (input.effectiveRoute.missingConfigReasons.includes("missing_base_url")) {
+          return {
+            blockingReason: null,
+            providerWarning: {
+              key: "settingsPages:modelManagement.routePreflight.missingBaseUrlHint",
+              params: { provider: providerDisplay },
+            },
+          };
+        }
+        return { blockingReason: null, providerWarning: null };
+      }
+      if (input.providerConfig.requiresApiKey) {
+        return {
+          blockingReason: null,
+          providerWarning: {
+            key: "settingsPages:modelManagement.routePreflight.missingApiKeyHint",
+            params: { provider: providerDisplay },
+          },
+        };
+      }
+      if (input.providerConfig.kind === "custom" || !input.providerConfig.currentBaseURL?.trim()) {
+        return {
+          blockingReason: null,
+          providerWarning: {
+            key: "settingsPages:modelManagement.routePreflight.missingBaseUrlHint",
+            params: { provider: providerDisplay },
+          },
+        };
+      }
+      return { blockingReason: null, providerWarning: null };
+    }
     if (input.providerConfig.requiresApiKey && !input.providerConfig.isConfigured) {
       return {
         blockingReason: null,

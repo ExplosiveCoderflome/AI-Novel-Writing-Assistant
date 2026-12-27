@@ -45,22 +45,40 @@ interface ReviewInput {
 }
 
 async function reviewFields(db: PrismaClient, projectId: string, target: ReviewTarget, turnId: string, document: OutlineDocument, input: ReviewInput) {
+  const {
+    provider,
+    model,
+    requestText,
+    baseVersion,
+    history,
+    priorProposal,
+    documentAttachments,
+    imageAttachments,
+  } = input;
   const modelOptions = {
-    ...(input.provider ? { provider: input.provider as LLMProvider } : {}),
-    ...(input.model ? { model: input.model } : {}),
+    ...(provider ? { provider: provider as LLMProvider } : {}),
+    ...(model ? { model } : {}),
+  };
+  const sharedPromptInput = {
+    requestText,
+    baseVersion,
+    history,
+    priorProposal,
+    ...(documentAttachments ? { documentAttachments } : {}),
+    ...(imageAttachments ? { imageAttachments } : {}),
   };
   if (target.kind === "volume") {
     const volume = document.volumes.find(item => item.nodeId === target.id);
     if (!volume) throw new AppError("当前大纲中找不到这卷。", 404, { uiMessage: { key: "serviceErrors:volumeNotFoundInTheCurrentOutline" } });
     const result = await agentReplyLive.during(turnId, "正在对照本卷与前后卷的安排…", true, itemKey =>
-      runOutlineProposalStructuredCall({ asset: outlineVolumeReviewPrompt, promptInput: { volume, document, ...input }, options: { itemKey, ...modelOptions } }));
+      runOutlineProposalStructuredCall({ asset: outlineVolumeReviewPrompt, promptInput: { volume, document, ...sharedPromptInput }, options: { itemKey, ...modelOptions } }));
     return { node: volume, result };
   }
   const chapter = document.chapters.find(item => item.nodeId === target.id);
   if (!chapter) throw new AppError("当前大纲中找不到这章。", 404, { uiMessage: { key: "serviceErrors:chapterNotFoundInTheCurrentOutline" } });
   if ((await readWrittenChapterIds(db, projectId)).includes(target.id)) throw new AppError("这章已有正文，请从正文编辑页调整。", 409, { uiMessage: { key: "serviceErrors:thisChapterAlreadyHasTextEditItInTheManuscript" } });
   const result = await agentReplyLive.during(turnId, "正在对照本章与前后情节…", true, itemKey =>
-    runOutlineProposalStructuredCall({ asset: outlineChapterReviewPrompt, promptInput: { chapter, document, ...input }, options: { itemKey, ...modelOptions } }));
+    runOutlineProposalStructuredCall({ asset: outlineChapterReviewPrompt, promptInput: { chapter, document, ...sharedPromptInput }, options: { itemKey, ...modelOptions } }));
   return { node: chapter, result };
 }
 

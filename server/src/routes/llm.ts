@@ -223,12 +223,13 @@ router.post(
       const body = req.body as z.infer<typeof modelRoutePreflightSchema>;
       const providerKey = await prisma.aPIKey.findUnique({
         where: { provider: body.provider },
-        select: { baseURL: true, authMode: true },
+        select: { baseURL: true, authMode: true, isActive: true },
       });
-      const effectiveBaseUrl = body.baseURL ?? providerKey?.baseURL ?? undefined;
+      const activeProviderKey = providerKey?.isActive !== false ? providerKey : null;
+      const effectiveBaseUrl = body.baseURL ?? activeProviderKey?.baseURL ?? undefined;
       const effectiveAuthMode = body.authMode
-        ?? (providerKey?.authMode === "x-api-key" || providerKey?.authMode === "none" || providerKey?.authMode === "bearer"
-          ? providerKey.authMode
+        ?? (activeProviderKey?.authMode === "x-api-key" || activeProviderKey?.authMode === "none" || activeProviderKey?.authMode === "bearer"
+          ? activeProviderKey.authMode
           : undefined);
       const fallbackCfg = await getStructuredFallbackSettings();
       const requiresStructured = body.taskType !== "writer" && body.taskType !== "chat";

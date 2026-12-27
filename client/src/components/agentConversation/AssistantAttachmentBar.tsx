@@ -6,7 +6,7 @@ import type {
   AssistantVisionCapability,
 } from "@ai-novel/shared/types/assistantEnhancements";
 import { Button } from "@/components/ui/button";
-import { i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation } from "@/i18n";
+import { getLocale, i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation } from "@/i18n";
 
 const ACCEPT_ATTR = ".txt,.md,.markdown,.json,.csv,.docx,image/png,image/jpeg,image/webp,image/gif";
 
@@ -35,9 +35,18 @@ export function AssistantAttachmentBar({
   const modelDisplay = visionCapability?.provider && visionCapability?.model
     ? `${visionCapability.provider}/${visionCapability.model}`
     : (visionCapability?.model || visionCapability?.provider || uiI18n.t("visionCurrentModelFallback", { ns: "agentConversation" }));
-  const visionReasonText = visionCapability
-    ? localizeMessage(visionCapability.reasonUiMessage, visionCapability.reason)
+  const isZhLocale = getLocale().startsWith("zh");
+  const localizedReason = visionCapability?.reasonUiMessage
+    ? localizeMessage(
+      {
+        ...visionCapability.reasonUiMessage,
+        fallback: isZhLocale ? visionCapability.reasonUiMessage.fallback : undefined,
+      },
+      "",
+    )
     : "";
+  const visionReasonText = localizedReason
+    || (isZhLocale ? visionCapability?.reason?.trim() ?? "" : "");
   const visionBadgeClass = visionCapability?.state === "supported"
     ? "rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300"
     : visionCapability?.state === "unsupported"

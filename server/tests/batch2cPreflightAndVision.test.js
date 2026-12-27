@@ -328,3 +328,184 @@ test("Batch 2C: outline conversation route accepts optional provider/model witho
     { provider: undefined, model: undefined, requestText: "无显式模型" },
   ]);
 });
+
+test("Batch 2C R2: inactive provider keys are treated as unavailable for default routes", async (t) => {
+  const origFindManyRoutes = prisma.modelRouteConfig.findMany;
+  const origFindManyKeys = prisma.aPIKey.findMany;
+  const origDeepseekKey = process.env.DEEPSEEK_API_KEY;
+  delete process.env.DEEPSEEK_API_KEY;
+  t.after(() => {
+    prisma.modelRouteConfig.findMany = origFindManyRoutes;
+    prisma.aPIKey.findMany = origFindManyKeys;
+    if (origDeepseekKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = origDeepseekKey;
+  });
+
+  prisma.modelRouteConfig.findMany = async () => [];
+  prisma.aPIKey.findMany = async () => ([
+    { provider: "deepseek", key: "sk-inactive", model: "deepseek-flash", baseURL: null, isActive: false },
+  ]);
+
+  const effective = await listEffectiveModelRoutes();
+  assert.ok(effective.every((item) => item.available === false));
+  assert.ok(effective.every((item) => item.missingConfigReasons.includes("missing_api_key")));
+});
+
+test("Batch 2C R2: omitting temperature on save uses task DEFAULT_ROUTES temperature", async (t) => {
+  const savedRows = [];
+  const origFindManyRoutes = prisma.modelRouteConfig.findMany;
+  const origFindManyKeys = prisma.aPIKey.findMany;
+  const origUpsert = prisma.modelRouteConfig.upsert;
+  const origTx = prisma.$transaction;
+  const origDeepseekKey = process.env.DEEPSEEK_API_KEY;
+  process.env.DEEPSEEK_API_KEY = "sk-env";
+  t.after(() => {
+    prisma.modelRouteConfig.findMany = origFindManyRoutes;
+    prisma.aPIKey.findMany = origFindManyKeys;
+    prisma.modelRouteConfig.upsert = origUpsert;
+    prisma.$transaction = origTx;
+    if (origDeepseekKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = origDeepseekKey;
+  });
+
+  prisma.modelRouteConfig.findMany = async () => savedRows;
+  prisma.aPIKey.findMany = async () => ([
+    { provider: "deepseek", key: "sk-test", model: "deepseek-flash", baseURL: null, isActive: true },
+  ]);
+  prisma.modelRouteConfig.upsert = async ({ create }) => {
+    savedRows.push(create);
+    return create;
+  };
+  prisma.$transaction = async (cb) => cb({ modelRouteConfig: prisma.modelRouteConfig, appSetting: prisma.appSetting });
+
+  const { baseUrl, close } = await startTestApp((app) => app.use("/llm", llmRouter));
+  t.after(close);
+
+  const saveRes = await fetch(`${baseUrl}/llm/model-routes`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      taskType: "planner",
+      provider: "deepseek",
+      model: "deepseek-flash",
+      requestProtocol: "auto",
+      structuredResponseFormat: "auto",
+    }),
+  });
+  assert.equal(saveRes.status, 200);
+  assert.equal(savedRows[0].temperature, 0.3);
+});
+
+test("Batch 2C R2: localReview keeps provider/model out of promptInput while forwarding them as options", async () => {
+  const source = require("node:fs").readFileSync(
+    require("node:path").join(__dirname, "../src/modules/planning/outline/conversation/localReview.ts"),
+    "utf8",
+  );
+  assert.match(source, /const\s*\{\s*provider,\s*model,/);
+  assert.match(source, /const sharedPromptInput = \{/);
+  assert.match(source, /options:\s*\{\s*itemKey,\s*\.\.\.modelOptions\s*\}/);
+  assert.doesNotMatch(source, /promptInput:\s*\{[^}]*\.\.\.input/);
+  assert.doesNotMatch(source, /sharedPromptInput[\s\S]{0,120}provider/);
+});
+
+test("Batch 2C R2: volume/chapter and character-impact conversation turns forward provider/model", async (t) => {
+  const workbenchCaptured = [];
+  const impactCaptured = [];
+  const { CharacterImpactConversation } = require("../dist/modules/planning/outline/characterImpact/CharacterImpactConversation");
+
+  t.mock.method(OutlineWorkbenchConversation.prototype, "send", async (_projectId, input) => {
+    workbenchCaptured.push({
+      provider: input.provider,
+      model: input.model,
+      target: input.target,
+      requestText: input.requestText,
+    });
+    return { turnId: input.requestId };
+  });
+  t.mock.method(CharacterImpactConversation.prototype, "send", async (_projectId, input) => {
+    impactCaptured.push({
+      provider: input.provider,
+      model: input.model,
+      characterId: input.characterId,
+      requestText: input.requestText,
+    });
+    return { turnId: input.requestId };
+  });
+
+  const { baseUrl, close } = await startTestApp((app) => app.use("/outlines", outlineRoutes));
+  t.after(close);
+
+  const volumeRes = await fetch(`${baseUrl}/outlines/p1/volumes/v1/conversation/turns`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      requestId: "vol-1",
+      requestText: "评审本卷",
+      baseVersion: 1,
+      provider: "openai",
+      model: "gpt-5",
+    }),
+  });
+  assert.equal(volumeRes.status, 200);
+
+  const chapterRes = await fetch(`${baseUrl}/outlines/p1/chapters/c1/conversation/turns`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      requestId: "ch-1",
+      requestText: "评审本章",
+      baseVersion: 1,
+      provider: "openai",
+      model: "gpt-5",
+    }),
+  });
+  assert.equal(chapterRes.status, 200);
+
+  const impactRes = await fetch(`${baseUrl}/outlines/p1/character-impact/conversation/turns`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      requestId: "ci-1",
+      characterId: "char-1",
+      requestText: "人物联动",
+      baseVersion: 1,
+      provider: "openai",
+      model: "gpt-5",
+    }),
+  });
+  assert.equal(impactRes.status, 200);
+
+  assert.deepEqual(workbenchCaptured, [
+    {
+      provider: "openai",
+      model: "gpt-5",
+      target: { kind: "volume", id: "v1" },
+      requestText: "评审本卷",
+    },
+    {
+      provider: "openai",
+      model: "gpt-5",
+      target: { kind: "chapter", id: "c1" },
+      requestText: "评审本章",
+    },
+  ]);
+  assert.deepEqual(impactCaptured, [
+    {
+      provider: "openai",
+      model: "gpt-5",
+      characterId: "char-1",
+      requestText: "人物联动",
+    },
+  ]);
+});
+
+test("Batch 2C R2: OutlineWorkbenchConversation passes provider/model into history compression", async () => {
+  const source = require("node:fs").readFileSync(
+    require("node:path").join(__dirname, "../src/modules/planning/outline/conversation/OutlineWorkbenchConversation.ts"),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /prepareConversationHistoryWindow\(\{[\s\S]*?\.\.\.\(input\.provider \? \{ provider: input\.provider as LLMProvider \} : \{\}\)[\s\S]*?\.\.\.\(input\.model \? \{ model: input\.model \} : \{\}\)/,
+  );
+});

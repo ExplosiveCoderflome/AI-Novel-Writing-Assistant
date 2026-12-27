@@ -252,6 +252,8 @@ export class OutlineWorkbenchConversation {
         rows,
         contextConfig,
         existingSummary: sessionMeta?.compressedSummary ?? null,
+        ...(input.provider ? { provider: input.provider as LLMProvider } : {}),
+        ...(input.model ? { model: input.model } : {}),
         writingLanguage: "zh-CN",
       })
       : { recentRows: rows, compressedSummary: null, summaryText: "" };

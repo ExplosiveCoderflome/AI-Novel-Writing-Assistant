@@ -5,7 +5,12 @@ import { AppError } from "../../../../middleware/errorHandler";
 import { CharacterImpactService } from "./CharacterImpactService";
 
 export const characterConversationScope = (projectId: string, characterId: string) => JSON.stringify(["outline-character", projectId, characterId]);
-type Input = ImpactRequest & { requestId: string; priorProposalId?: string };
+type Input = ImpactRequest & {
+  requestId: string;
+  priorProposalId?: string;
+  provider?: string;
+  model?: string;
+};
 
 export class CharacterImpactConversation {
   private readonly turns: AgentConversationStore;

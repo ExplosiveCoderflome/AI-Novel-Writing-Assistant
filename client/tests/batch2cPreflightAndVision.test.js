@@ -12,6 +12,10 @@ import {
   localizePreflightItems,
   resolveRouteMissingConfigHints,
 } from "../src/pages/settings/models/routes/presentation/preflightPresentation.ts";
+import {
+  buildRouteSavePayload,
+  isSameRouteDraft,
+} from "../src/pages/settings/modelRoutes.utils.ts";
 
 const HAS_HAN = /\p{Script=Han}/u;
 
@@ -84,6 +88,100 @@ test("Batch 2C i18n: preflight issues, warnings, protocols, authModes, hints, an
   });
   assert.equal(missingKey.blockingReason, null);
   assert.equal(missingKey.providerWarning?.key, "settingsPages:modelManagement.routePreflight.missingApiKeyHint");
+
+  const inactiveProvider = resolveRouteMissingConfigHints({
+    provider: "deepseek",
+    model: "deepseek-flash",
+    providerConfig: {
+      requiresApiKey: true,
+      isConfigured: true,
+      isActive: false,
+      currentBaseURL: "https://api.deepseek.com/v1",
+    },
+    providerName: "DeepSeek",
+  });
+  assert.equal(inactiveProvider.blockingReason, null);
+  assert.equal(inactiveProvider.providerWarning?.key, "settingsPages:modelManagement.routePreflight.missingApiKeyHint");
+});
+
+test("Batch 2C R2: outline review entrypoints forward selected provider/model", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const workspace = fs.readFileSync(path.join(root, "src/pages/outlines/OutlineWorkspacePage.tsx"), "utf8");
+  const reviewTurn = fs.readFileSync(path.join(root, "src/pages/outlines/workspace/useOutlineReviewTurn.ts"), "utf8");
+  const reviewThread = fs.readFileSync(path.join(root, "src/pages/outlines/workspace/outlineReviewThread.ts"), "utf8");
+  assert.match(workspace, /selectedModelSelection/);
+  assert.match(workspace, /\.\.\.\(selectedModelSelection \?\? \{\}\)/);
+  assert.match(reviewTurn, /useLLMStore\.getState\(\)/);
+  assert.match(reviewTurn, /provider:\s*storeProvider,\s*model:\s*storeModel/);
+  assert.match(reviewThread, /provider\?:\s*string;/);
+  assert.match(reviewThread, /model\?:\s*string;/);
+});
+
+test("Batch 2C R2: empty temperature save/compare uses task default, and emptyRouteTaskTypes ignores effective defaults", () => {
+  const draft = {
+    provider: "deepseek",
+    model: "deepseek-flash",
+    temperature: "",
+    maxTokens: "",
+    requestProtocol: "auto",
+    structuredResponseFormat: "auto",
+    reasoningEffort: "",
+  };
+  assert.deepEqual(buildRouteSavePayload("planner", draft, 0.3), {
+    taskType: "planner",
+    provider: "deepseek",
+    model: "deepseek-flash",
+    temperature: 0.3,
+    maxTokens: undefined,
+    requestProtocol: "auto",
+    structuredResponseFormat: "auto",
+    reasoningEffort: null,
+  });
+  assert.equal(
+    isSameRouteDraft(
+      draft,
+      {
+        taskType: "planner",
+        provider: "deepseek",
+        model: "deepseek-flash",
+        temperature: 0.3,
+        maxTokens: null,
+        requestProtocol: "auto",
+        structuredResponseFormat: "auto",
+        reasoningEffort: null,
+      },
+      0.3,
+    ),
+    true,
+  );
+  assert.equal(
+    isSameRouteDraft(
+      draft,
+      {
+        taskType: "planner",
+        provider: "deepseek",
+        model: "deepseek-flash",
+        temperature: 0.7,
+        maxTokens: null,
+        requestProtocol: "auto",
+        structuredResponseFormat: "auto",
+        reasoningEffort: null,
+      },
+      0.3,
+    ),
+    false,
+  );
+
+  const routeMap = new Map();
+  const effectiveRouteMap = new Map([
+    ["planner", { provider: "deepseek", model: "deepseek-flash" }],
+    ["writer", { provider: "deepseek", model: "deepseek-flash" }],
+  ]);
+  const emptyRouteTaskTypes = ["planner", "writer"].filter((taskType) => {
+    const route = routeMap.get(taskType) ?? effectiveRouteMap.get(taskType);
+    return !route?.provider?.trim() || !route?.model?.trim();
+  });
+  assert.deepEqual(emptyRouteTaskTypes, []);
 });
 
 test("Batch 2C DOM: default-route prefill, preflight, override save, missing config hints, and assistant vision hints", async (t) => {
@@ -377,6 +475,11 @@ test("Batch 2C DOM: default-route prefill, preflight, override save, missing con
       assert.ok(plannerCard.textContent.includes("沿用默认路由"));
       // Missing API key warning is explicitly shown even though default preflight button is enabled
       assert.ok(plannerCard.textContent.includes("API Key"));
+      assert.ok(
+        document.body.textContent.includes("空白路由 0 个")
+          || document.body.textContent.includes("Empty routes: 0"),
+        "effective default routes must not count as empty",
+      );
 
       const preflightBtn = button("能力预检", plannerCard);
       assert.equal(preflightBtn.disabled, false, "preflight must be enabled on default routes");
@@ -407,6 +510,13 @@ test("Batch 2C DOM: default-route prefill, preflight, override save, missing con
       assert.equal(putCall.body.taskType, "planner");
       assert.equal(putCall.body.temperature, 0.5);
       assert.equal(putCall.body.model, "deepseek-flash");
+
+      // Clearing temperature must save the real default temperature, not 0.7
+      await type(inputs[1], "");
+      await click(button(runtime.i18n.t("saveRoute", { ns: "settingsPages" }), plannerCard));
+      const clearedTempPuts = calls.filter((c) => c.url === "/llm/model-routes" && c.method === "put");
+      const clearedTempPut = clearedTempPuts[clearedTempPuts.length - 1];
+      assert.equal(clearedTempPut.body.temperature, 0.3);
 
       // Clearing model disables preflight and displays explicit missing-model explanation
       await type(inputs[0], "");
@@ -457,6 +567,25 @@ test("Batch 2C DOM: default-route prefill, preflight, override save, missing con
       assert.ok(document.body.textContent.includes("Vision unverified"));
       assert.ok(document.body.textContent.includes("silently ignore them"));
       assert.ok(!HAS_HAN.test(document.body.textContent));
+
+      await unmount();
+
+      // Missing reasonUiMessage must not leak Chinese reason into English UI
+      await flush(() => runtime.setLocale("en"));
+      await flush(() => {
+        mounted = runtime.mountElement(runtime.React.createElement(runtime.components.AssistantAttachmentBar, {
+          ...props,
+          visionCapability: {
+            state: "unknown",
+            provider: "deepseek",
+            model: "deepseek-flash",
+            reason: "当前模型 deepseek/deepseek-flash 的视觉能力尚未确认，图片可能被静默忽略。",
+          },
+        }));
+      });
+      assert.ok(document.body.textContent.includes("Vision unverified"));
+      assert.ok(document.body.textContent.includes("silently ignore them"));
+      assert.ok(!HAS_HAN.test(document.body.textContent), "English UI must not fall back to Chinese reason text");
 
       await unmount();
     });

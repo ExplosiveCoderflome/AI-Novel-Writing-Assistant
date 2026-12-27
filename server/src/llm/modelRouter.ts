@@ -425,7 +425,11 @@ export async function listEffectiveModelRoutes(
       }
     }
   }
-  const apiKeyMap = new Map(apiKeys.map((item) => [item.provider, item]));
+  const apiKeyMap = new Map(
+    apiKeys
+      .filter((item) => item.isActive)
+      .map((item) => [item.provider, item]),
+  );
 
   return MODEL_ROUTE_TASK_TYPES.map((taskType) => {
     const base = DEFAULT_ROUTES[taskType];
@@ -527,7 +531,7 @@ export async function upsertModelRouteConfigs(
       const values = {
         provider: normalizeProviderId(data.provider),
         model: data.model,
-        temperature: data.temperature ?? 0.7,
+        temperature: data.temperature ?? DEFAULT_ROUTES[taskType].temperature,
         maxTokens: normalizeMaxTokens(data.maxTokens ?? undefined) ?? null,
         ...normalizeRoutePreferences(data),
       };

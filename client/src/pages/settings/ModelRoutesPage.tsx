@@ -196,10 +196,19 @@ export default function ModelRoutesPage() {
   );
   const defaultProvider = preferredProviderConfig?.provider ?? "deepseek";
   const defaultModel = getPreferredModel(preferredProviderConfig);
+  function getRouteDefaultTemperature(taskType: ModelRouteTaskType): number {
+    return effectiveRouteMap.get(taskType)?.temperature ?? routeMap.get(taskType)?.temperature ?? 0.7;
+  }
   const dirtyTaskTypes = useMemo(
     () => taskTypes.filter((taskType) => {
       const draft = routeDrafts[taskType];
-      return draft ? !isSameRouteDraft(draft, routeMap.get(taskType) ?? effectiveRouteMap.get(taskType)) : false;
+      return draft
+        ? !isSameRouteDraft(
+          draft,
+          routeMap.get(taskType) ?? effectiveRouteMap.get(taskType),
+          effectiveRouteMap.get(taskType)?.temperature ?? routeMap.get(taskType)?.temperature ?? 0.7,
+        )
+        : false;
     }),
     [effectiveRouteMap, routeDrafts, routeMap, taskTypes],
   );
@@ -210,10 +219,10 @@ export default function ModelRoutesPage() {
   );
   const emptyRouteTaskTypes = useMemo(
     () => taskTypes.filter((taskType) => {
-      const route = routeMap.get(taskType);
-      return !route?.provider || !route?.model;
+      const route = routeMap.get(taskType) ?? effectiveRouteMap.get(taskType);
+      return !route?.provider?.trim() || !route?.model?.trim();
     }),
-    [routeMap, taskTypes],
+    [effectiveRouteMap, routeMap, taskTypes],
   );
   const isSavingRoutes = saveModelRouteMutation.isPending || saveAllModelRoutesMutation.isPending;
 
@@ -471,7 +480,7 @@ export default function ModelRoutesPage() {
                     return;
                   }
                   saveAllModelRoutesMutation.mutate(
-                    dirtyTaskTypes.map((taskType) => buildRouteSavePayload(taskType, getRouteDraft(taskType))),
+                    dirtyTaskTypes.map((taskType) => buildRouteSavePayload(taskType, getRouteDraft(taskType), getRouteDefaultTemperature(taskType))),
                   );
                 }}
                 disabled={isSavingRoutes || dirtyTaskTypes.length === 0}
@@ -724,7 +733,7 @@ export default function ModelRoutesPage() {
                 providerConfigs={providerConfigs}
                 providerOptions={providerOptions}
                 onPatch={(patch) => patchDraft(taskType, patch)}
-                temperaturePlaceholder={effectiveRoute ? String(effectiveRoute.temperature) : "0.7"}
+                temperaturePlaceholder={String(getRouteDefaultTemperature(taskType))}
                 maxTokensPlaceholder={uiI18n.t("routesLeaveBlankForTheSystemDefault",{ns:"settingsPages"})}
                 modelEmptyText={uiI18n.t("routesNoModelsAvailableForThisProvider",{ns:"settingsPages"})}
                 manualModelPlaceholder={uiI18n.t("routesYouCanAlsoEnterAModelName",{ns:"settingsPages"})}
@@ -765,7 +774,7 @@ export default function ModelRoutesPage() {
                   size="sm"
                   onClick={() => {
                     if (!routeDraftHasErrors(draft)) {
-                      saveModelRouteMutation.mutate(buildRouteSavePayload(taskType, draft));
+                      saveModelRouteMutation.mutate(buildRouteSavePayload(taskType, draft, getRouteDefaultTemperature(taskType)));
                     } else {
                       setActionResult({key:"settingsPages:routesFixInvalidRouteValuesBeforeSaving",fallback:"请先改正无效的温度或输出上限，再保存。"});
                     }
