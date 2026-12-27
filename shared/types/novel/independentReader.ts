@@ -1,4 +1,9 @@
 import { z } from "zod";
+import type { UiMessage } from "../api.js";
+
+/** D1-mini probes the opening of a book only: chapters 1 through 10. */
+export const D1_MINI_COLD_READ_MIN_CHAPTER = 1;
+export const D1_MINI_COLD_READ_MAX_CHAPTER = 10;
 
 export const READER_PERSONA_TYPES = [
   "target_reader",
@@ -78,6 +83,13 @@ export interface IndependentReaderChapterMemory {
   persona: ReaderPersonaType;
   stale: boolean;
   staleReason?: string;
+  staleReasonUiMessage?: UiMessage;
+  /** First chapter of the cumulative chain this memory was built on. */
+  chainStartChapterOrder?: number;
+  /** Digest of every upstream chapter in that chain; null when nothing was inherited. */
+  upstreamChainHash?: string | null;
+  /** Produced by a single-chapter read that inherited no prior memory. */
+  standalone?: boolean;
   understoodEvents: string[];
   openQuestions: string[];
   speculationsAndMisunderstandings: string[];
@@ -127,11 +139,33 @@ export interface IndependentReaderRunResult {
   mode: "d1_mini_cold_read" | "cumulative_chapter_read";
   /** Explicit product disclaimer: simulated feedback, never a retention/contract prediction. */
   disclaimer: string;
+  disclaimerUiMessage?: UiMessage;
   strictZeroPlanningInput: true;
   blockedSpoilerCategories: string[];
   chapterMemories: IndependentReaderChapterMemory[];
   readingCurve: ReadingCurvePoint[];
   dropZones: ReadingFatigueDropZone[];
+  /** Chapters whose saved reading memory is still out of date after this run. */
   staleChapterOrders: number[];
   curveInsufficientDataReason?: string;
+  curveInsufficientDataReasonUiMessage?: UiMessage;
+  /** Chapters without saved prose that interrupt cumulative reading. */
+  missingChapterOrders?: number[];
+  continuityBlocked?: boolean;
+  continuityWarning?: string;
+  continuityWarningUiMessage?: UiMessage;
+  standaloneMode?: boolean;
+  /** Set when the first chapter continued from a previously saved reading memory. */
+  inheritedMemoryChapterOrder?: number;
+  /** Set for historical snapshot reads, which never write reading memory. */
+  revisionId?: string;
+}
+
+export interface IndependentReaderSavedMemories {
+  novelId: string;
+  persona: ReaderPersonaType;
+  disclaimer: string;
+  disclaimerUiMessage?: UiMessage;
+  memories: IndependentReaderChapterMemory[];
+  staleChapterOrders: number[];
 }

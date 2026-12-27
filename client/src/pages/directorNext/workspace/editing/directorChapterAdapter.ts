@@ -10,6 +10,8 @@ export interface DirectorEditorRevisionFocus {
   instruction: string;
   quote?: string | null;
   paragraph?: number | null;
+  /** Zero-based occurrence to select when the quote appears more than once. */
+  quoteOccurrenceIndex?: number;
 }
 
 export type DirectorEditorLeaveAction =
@@ -76,7 +78,7 @@ export function toEditorChapterFromWorkspaceProse(
  */
 export function resolveRevisionFocusParagraph(
   content: string,
-  focus: Pick<DirectorEditorRevisionFocus, "quote" | "paragraph">,
+  focus: Pick<DirectorEditorRevisionFocus, "quote" | "paragraph" | "quoteOccurrenceIndex">,
 ): { paragraph: number; matchedByQuote: boolean } | null {
   const editorParagraphs = chapterParagraphs(content);
   const nonEmptyParagraphs = editorParagraphs
@@ -87,6 +89,14 @@ export function resolveRevisionFocusParagraph(
   }
 
   const quote = focus.quote?.trim();
+  if (quote && focus.quoteOccurrenceIndex !== undefined) {
+    const hits = editorParagraphs.flatMap((item) => (
+      Array<number>(item.text.split(quote).length - 1).fill(item.index)
+    ));
+    if (hits.length > 0) {
+      return { paragraph: hits[focus.quoteOccurrenceIndex % hits.length], matchedByQuote: true };
+    }
+  }
   if (quote) {
     const located = locateEvidenceParagraph(nonEmptyParagraphs, [quote]);
     if (located && Number.isInteger(located.paragraphIndex)) {

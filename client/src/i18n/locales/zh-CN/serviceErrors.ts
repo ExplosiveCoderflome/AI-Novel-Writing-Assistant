@@ -997,5 +997,19 @@ export default {
   "understandingGoalChangeReadOnlyNote": "本次影响预览为严格只读计算，不会自动修改任何已写正文或全书目标。",
   "understandingGoalChangeChapterForbidden": "第 {{chapterOrder}} 章已写正文包含新增禁区内容：{{terms}}，建议人工复核。",
   "understandingGoalChangeChapterReview": "第 {{chapterOrder}} 章写于目标变更前，建议核对是否与新目标保持一致。",
-  "understandingGoalChangePayoffReview": "未回收伏笔「{{title}}」可能需要对齐新的终局或核心冲突。"
+  "understandingGoalChangePayoffReview": "未回收伏笔「{{title}}」可能需要对齐新的终局或核心冲突。",
+  // Batch3-D1
+  "independentReaderDisclaimer": "本结果由独立 AI 模拟读者仅凭已保存正文生成，用于辅助发现理解偏差与阅读疲劳，不代表真实读者留存率、签约概率或市场表现。",
+  "readerMiniColdReadRangeExceeded": "开篇冷读仅支持第 {{min}}～{{max}} 章，请调整章节范围。",
+  "readerStandaloneSingleChapterOnly": "单章独立试读一次只能选择一章，请把起始章和结束章设为同一章。",
+  "readerContinuityMissingChapters": "第 {{missingChapters}} 章没有已保存正文，连续试读停在缺章处，第 {{blockedChapterOrder}} 章未承接此前的阅读记忆。请先补齐缺失章节后再读，或改用单章独立试读（不承接前文记忆）。",
+  "readerChapterProseMissing": "第 {{chapterOrder}} 章没有已保存正文，无法试读。",
+  "readerRangeProseMissing": "第 {{fromChapterOrder}}～{{toChapterOrder}} 章没有已保存正文，无法试读。",
+  "readerMemoryChapterMissing": "第 {{chapterOrder}} 章正文缺失或已移除，该章阅读记忆已过期。",
+  "readerMemoryChapterChanged": "第 {{chapterOrder}} 章正文已修改，需重新试读。",
+  "readerMemoryUpstreamChanged": "前面章节的正文已修改，第 {{chapterOrder}} 章的累积阅读记忆已过期，请从改动的章节起重新试读，或单章重读。",
+  "readerMemoryChapterMoved": "第 {{chapterOrder}} 章的章节顺序已调整，该章阅读记忆已过期。",
+  "readerMemoryInvalidated": "第 {{chapterOrder}} 章的阅读记忆受前文改动影响，需重新试读。",
+  "readerCurveInsufficientData": "当前只有 {{chapterCount}} 章独立阅读记录（少于 3 章），暂不绘制趋势曲线或下降区间。",
+  "readerBranchDraftUnavailable": "该实验分支没有可试读的正文草案，请改读主线正文。"
 } as const;
