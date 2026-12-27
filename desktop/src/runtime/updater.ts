@@ -544,8 +544,13 @@ export async function findLatestCompleteGithubRelease(options: {
 
   if (apiSucceeded) return null;
 
+  type LatestEndpointResult =
+    | { status: "found"; candidate: CompleteGithubReleaseCandidate; version: string }
+    | { status: "missing"; version: string }
+    | { status: "error"; version: string | null };
+
   const probedVersions = new Set<string>();
-  const tryLatestEndpoint = async (): Promise<CompleteGithubReleaseCandidate | null> => {
+  const tryLatestEndpoint = async (): Promise<LatestEndpointResult> => {
     try {
       const latestResponse = await fetchFn(`${releasesBase}/latest`, {
         headers: {
@@ -554,27 +559,41 @@ export async function findLatestCompleteGithubRelease(options: {
         },
         signal: createRequestSignal(),
       });
-      if (!latestResponse.ok) return null;
-      const latestPayload = (await latestResponse.json()) as { tag_name?: unknown };
+      if (!latestResponse.ok) return { status: "error", version: null };
+      const latestPayload = (await latestResponse.json()) as {
+        tag_name?: unknown;
+        draft?: unknown;
+        prerelease?: unknown;
+      };
       const rawTag = typeof latestPayload?.tag_name === "string" ? latestPayload.tag_name.trim() : "";
       const eligible = isEligibleReleaseForChannel(
-        { tag_name: rawTag, draft: false, prerelease: false },
+        {
+          tag_name: rawTag,
+          draft: latestPayload?.draft === true,
+          prerelease: latestPayload?.prerelease === true,
+        },
         allowPrerelease,
       );
-      if (!eligible || probedVersions.has(eligible.version)) return null;
+      if (!eligible) return { status: "error", version: null };
+      if (probedVersions.has(eligible.version)) {
+        return { status: "missing", version: eligible.version };
+      }
       probedVersions.add(eligible.version);
       const probed = await probeReleaseManifestCandidate(fetchFn, releasesBase, eligible, {
         platform,
         arch,
         allowPrerelease,
       });
-      return probed.status === "found" ? probed.candidate : null;
+      if (probed.status === "found") {
+        return { status: "found", candidate: probed.candidate, version: eligible.version };
+      }
+      return { status: probed.status, version: eligible.version };
     } catch {
-      return null;
+      return { status: "error", version: null };
     }
   };
 
-  const tryAtomFeed = async (): Promise<CompleteGithubReleaseCandidate | null> => {
+  const tryAtomFeed = async (maxVersion?: string): Promise<CompleteGithubReleaseCandidate | null> => {
     try {
       const atomResponse = await fetchFn(`${releasesBase}.atom`, {
         headers: {
@@ -589,6 +608,11 @@ export async function findLatestCompleteGithubRelease(options: {
       for (const rawTag of extractReleaseTagsFromAtomFeed(xml)) {
         const eligible = isEligibleReleaseForChannel({ tag_name: rawTag, draft: false }, allowPrerelease);
         if (!eligible || probedVersions.has(eligible.version) || eligibleByVersion.has(eligible.version)) {
+          continue;
+        }
+        // releases.atom omits the prerelease flag, so cap stable-channel candidates at the
+        // latest confirmed stable tag from /releases/latest to avoid serving stable-tagged betas.
+        if (maxVersion && compareSemver(eligible.version, maxVersion) > 0) {
           continue;
         }
         eligibleByVersion.set(eligible.version, eligible);
@@ -615,9 +639,15 @@ export async function findLatestCompleteGithubRelease(options: {
   };
 
   if (allowPrerelease) {
-    return (await tryAtomFeed()) ?? (await tryLatestEndpoint());
+    const atomCandidate = await tryAtomFeed();
+    if (atomCandidate) return atomCandidate;
+    const latestResult = await tryLatestEndpoint();
+    return latestResult.status === "found" ? latestResult.candidate : null;
   }
-  return (await tryLatestEndpoint()) ?? (await tryAtomFeed());
+  const latestResult = await tryLatestEndpoint();
+  if (latestResult.status === "found") return latestResult.candidate;
+  if (latestResult.status !== "missing") return null;
+  return tryAtomFeed(latestResult.version);
 }
 
 // Use the installed updater's persistent cohort even on manual-only platforms.

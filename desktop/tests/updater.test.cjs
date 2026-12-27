@@ -593,6 +593,243 @@ test("API 403 rate limit on beta channel walks releases.atom in SemVer order and
   ]);
 });
 
+test("release channel Atom fallback caps candidates at /releases/latest to skip stable-tagged beta prereleases", async () => {
+  const { exports } = loadUpdaterModule({ autoUpdater: createFakeAutoUpdater() });
+  const atomXml = buildAtomFeed([
+    { tag: "v0.9.12" },
+    { tag: "v0.9.11" },
+    { tag: "v0.9.10" },
+  ]);
+
+  const probedUrls = [];
+  const candidate = await exports.findLatestCompleteGithubRelease({
+    updateChannel: "release",
+    platform: "win32",
+    arch: "x64",
+    fetchImpl: async (url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.startsWith("https://api.github.com/")) {
+        return { ok: false, status: 403, json: async () => ({}) };
+      }
+      if (url.endsWith("/releases/latest")) {
+        return { ok: true, status: 200, json: async () => ({ tag_name: "v0.9.11", draft: false, prerelease: false }) };
+      }
+      if (url.endsWith("/releases.atom")) {
+        return { ok: true, status: 200, text: async () => atomXml };
+      }
+      probedUrls.push(`${method} ${url}`);
+      if (url.endsWith("/download/v0.9.12/latest.yml") || url.endsWith("/download/v0.9.10/latest.yml")) {
+        return { ok: true, status: 200 };
+      }
+      return { ok: false, status: 404 };
+    },
+  });
+
+  assert.equal(candidate.version, "0.9.10");
+  assert.equal(candidate.manifestFile, "latest.yml");
+  assert.equal(candidate.manifestChannel, "latest");
+  assert.deepEqual(probedUrls, [
+    "HEAD https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.11/latest.yml",
+    "HEAD https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.10/latest.yml",
+  ]);
+
+  // When no release <= /releases/latest has a manifest, return null without probing v0.9.12.
+  const onlyBetaProbed = [];
+  const noStableCandidate = await exports.findLatestCompleteGithubRelease({
+    updateChannel: "release",
+    platform: "win32",
+    arch: "x64",
+    fetchImpl: async (url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.startsWith("https://api.github.com/")) {
+        return { ok: false, status: 403, json: async () => ({}) };
+      }
+      if (url.endsWith("/releases/latest")) {
+        return { ok: true, status: 200, json: async () => ({ tag_name: "v0.9.11", draft: false, prerelease: false }) };
+      }
+      if (url.endsWith("/releases.atom")) {
+        return { ok: true, status: 200, text: async () => atomXml };
+      }
+      onlyBetaProbed.push(`${method} ${url}`);
+      if (url.endsWith("/download/v0.9.12/latest.yml")) {
+        return { ok: true, status: 200 };
+      }
+      return { ok: false, status: 404 };
+    },
+  });
+
+  assert.equal(noStableCandidate, null);
+  assert.deepEqual(onlyBetaProbed, [
+    "HEAD https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.11/latest.yml",
+    "HEAD https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.10/latest.yml",
+  ]);
+});
+
+test("release channel does not walk releases.atom when /releases/latest fails or hits non-404 probe error", async () => {
+  const { exports } = loadUpdaterModule({ autoUpdater: createFakeAutoUpdater() });
+  const atomXml = buildAtomFeed([{ tag: "v0.9.12" }, { tag: "v0.9.11" }]);
+
+  // Subcase A: /releases/latest returns 404 (e.g. only prereleases exist).
+  let atomFetchedWhenLatest404 = false;
+  const resultLatest404 = await exports.findLatestCompleteGithubRelease({
+    updateChannel: "release",
+    platform: "win32",
+    arch: "x64",
+    fetchImpl: async (url) => {
+      if (url.startsWith("https://api.github.com/")) {
+        return { ok: false, status: 403, json: async () => ({}) };
+      }
+      if (url.endsWith("/releases/latest")) {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
+      if (url.endsWith("/releases.atom")) {
+        atomFetchedWhenLatest404 = true;
+        return { ok: true, status: 200, text: async () => atomXml };
+      }
+      if (url.endsWith("/download/v0.9.12/latest.yml")) {
+        return { ok: true, status: 200 };
+      }
+      return { ok: false, status: 404 };
+    },
+  });
+  assert.equal(resultLatest404, null);
+  assert.equal(atomFetchedWhenLatest404, false);
+
+  // Subcase B: /releases/latest succeeds but probing its manifest returns 503.
+  let atomFetchedWhenProbe503 = false;
+  const resultProbe503 = await exports.findLatestCompleteGithubRelease({
+    updateChannel: "release",
+    platform: "win32",
+    arch: "x64",
+    fetchImpl: async (url) => {
+      if (url.startsWith("https://api.github.com/")) {
+        return { ok: false, status: 403, json: async () => ({}) };
+      }
+      if (url.endsWith("/releases/latest")) {
+        return { ok: true, status: 200, json: async () => ({ tag_name: "v0.9.11", draft: false, prerelease: false }) };
+      }
+      if (url.endsWith("/download/v0.9.11/latest.yml")) {
+        return { ok: false, status: 503 };
+      }
+      if (url.endsWith("/releases.atom")) {
+        atomFetchedWhenProbe503 = true;
+        return { ok: true, status: 200, text: async () => atomXml };
+      }
+      if (url.endsWith("/download/v0.9.12/latest.yml")) {
+        return { ok: true, status: 200 };
+      }
+      return { ok: false, status: 404 };
+    },
+  });
+  assert.equal(resultProbe503, null);
+  assert.equal(atomFetchedWhenProbe503, false);
+});
+
+test("beta channel Atom fallback still picks stable-tagged beta prerelease above /releases/latest", async () => {
+  const { exports } = loadUpdaterModule({ autoUpdater: createFakeAutoUpdater() });
+  const atomXml = buildAtomFeed([
+    { tag: "v0.9.12" },
+    { tag: "v0.9.11" },
+  ]);
+
+  const candidate = await exports.findLatestCompleteGithubRelease({
+    updateChannel: "beta",
+    platform: "win32",
+    arch: "x64",
+    fetchImpl: async (url) => {
+      if (url.startsWith("https://api.github.com/")) {
+        return { ok: false, status: 403, json: async () => ({}) };
+      }
+      if (url.endsWith("/releases.atom")) {
+        return { ok: true, status: 200, text: async () => atomXml };
+      }
+      if (url.endsWith("/download/v0.9.12/latest.yml") || url.endsWith("/download/v0.9.11/latest.yml")) {
+        return { ok: true, status: 200 };
+      }
+      return { ok: false, status: 404 };
+    },
+  });
+
+  assert.equal(candidate.version, "0.9.12");
+  assert.equal(candidate.manifestFile, "latest.yml");
+  assert.equal(candidate.manifestChannel, "latest");
+});
+
+test("initializeDesktopUpdater on release channel under API 403 never offers stable-tagged beta prerelease", async () => {
+  const atomXml = buildAtomFeed([
+    { tag: "v0.9.12" },
+    { tag: "v0.9.11" },
+    { tag: "v0.9.10" },
+  ]);
+  const makeFetch = () => async (url) => {
+    if (url.startsWith("https://api.github.com/")) {
+      return { ok: false, status: 403, json: async () => ({}) };
+    }
+    if (url.endsWith("/releases/latest")) {
+      return { ok: true, status: 200, json: async () => ({ tag_name: "v0.9.11", draft: false, prerelease: false }) };
+    }
+    if (url.endsWith("/releases.atom")) {
+      return { ok: true, status: 200, text: async () => atomXml };
+    }
+    if (url.endsWith("/download/v0.9.12/latest.yml") || url.endsWith("/download/v0.9.10/latest.yml")) {
+      return { ok: true, status: 200 };
+    }
+    return { ok: false, status: 404 };
+  };
+
+  // On v0.9.10: must stay not-available and never switch feed or offer v0.9.12.
+  const currentUpdater = createFakeAutoUpdater();
+  currentUpdater.checkForUpdates = async () => {
+    throw make404Error("latest.yml", "v0.9.11");
+  };
+  const currentHarness = loadUpdaterModule({ autoUpdater: currentUpdater });
+  const currentController = currentHarness.exports.initializeDesktopUpdater({
+    currentVersion: "0.9.10",
+    updateChannel: "release",
+    isPackaged: true,
+    isPortable: false,
+    platform: "win32",
+    arch: "x64",
+    translate: createTranslate("zh-CN"),
+    fetchImpl: makeFetch(),
+  });
+  await currentController.checkForUpdates();
+  assert.equal(currentUpdater.feedHistory.length, 0);
+  assert.equal(currentHarness.getSnapshot().status, "not-available");
+  assert.equal(currentHarness.getSnapshot().availableVersion, null);
+  assert.match(currentHarness.getSnapshot().message, /暂无适用于此设备的可用更新/);
+
+  // On v0.9.9: must fall back to v0.9.10 (channel: latest), never v0.9.12.
+  const olderUpdater = createFakeAutoUpdater();
+  let olderChecks = 0;
+  olderUpdater.checkForUpdates = async () => {
+    olderChecks += 1;
+    if (olderChecks === 1) throw make404Error("latest.yml", "v0.9.11");
+    olderUpdater.emit("update-available", { version: "0.9.10" });
+  };
+  const olderHarness = loadUpdaterModule({ autoUpdater: olderUpdater });
+  const olderController = olderHarness.exports.initializeDesktopUpdater({
+    currentVersion: "0.9.9",
+    updateChannel: "release",
+    isPackaged: true,
+    isPortable: false,
+    platform: "win32",
+    arch: "x64",
+    translate: createTranslate("zh-CN"),
+    fetchImpl: makeFetch(),
+  });
+  await olderController.checkForUpdates();
+  assert.equal(olderChecks, 2);
+  assert.equal(olderHarness.getSnapshot().status, "update-available");
+  assert.equal(olderHarness.getSnapshot().availableVersion, "0.9.10");
+  assert.deepEqual({ ...olderUpdater.feedHistory[0] }, {
+    provider: "generic",
+    url: "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/download/v0.9.10/",
+    channel: "latest",
+    useMultipleRangeRequest: false,
+  });
+});
+
 test("compareSemver follows SemVer 2.0.0 prerelease precedence including numeric identifiers", () => {
   const { exports } = loadUpdaterModule({ autoUpdater: createFakeAutoUpdater() });
   const { compareSemver } = exports;
