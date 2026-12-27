@@ -1398,3 +1398,101 @@ test("Batch 2B: in-flight chapter drift on a new run with no prior summary persi
   );
   assert.ok(view.lastError && view.lastError.length > 0);
 });
+
+test("Batch 2B: rerunning an insufficient_evidence task with in-flight drift does not persist as completed", async (t) => {
+  const novelId = "b2b-insuff-rerun-drift";
+  await seedNovel(novelId, [
+    { order: 1, title: "第一章", content: "“这事没得商量。”林舟冷声说道。\n\n他转身合上账册。" },
+    { order: 2, title: "第二章", content: "“这事没得商量。”周宁冷声说道。\n\n桌上茶水已凉。" },
+  ]);
+
+  let rerunStarted = false;
+  let editedDuringRerun = false;
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    if (asset.id === "novel.review.focused_plan") {
+      return {
+        output: {
+          objective: "对比两章对白",
+          reviewMode: "cross_chapter",
+          targets: ["林舟", "周宁"],
+          chapterRange: { fromOrder: 1, toOrder: 2, rationale: "前两章" },
+          comparisonMethod: "提取对白原句对比",
+          requiredEvidence: ["角色对白原句"],
+          uncertainties: [],
+          needsClarification: false,
+          clarificationQuestions: [],
+          focusDimensions: ["dialogue_voice"],
+        },
+      };
+    }
+    if (asset.id === "novel.review.focused_chapter_evidence") {
+      if (rerunStarted && !editedDuringRerun && promptInput.chapterOrder === 1) {
+        editedDuringRerun = true;
+        await prisma.chapter.update({
+          where: { id: `${novelId}-ch-1` },
+          data: { content: "“这事还可以再议。”林舟改口说道。\n\n他转身合上账册。" },
+        });
+        await prisma.chapter.update({
+          where: { id: `${novelId}-ch-2` },
+          data: { content: "“这事还可以再议。”周宁改口说道。\n\n桌上茶水已凉。" },
+        });
+      }
+      if (!rerunStarted) {
+        return {
+          output: {
+            evidenceStatus: "insufficient_evidence",
+            summary: "无法提取有效证据。",
+            insufficientReason: "本章缺少可比对片段",
+            observations: [],
+          },
+        };
+      }
+      return {
+        output: {
+          evidenceStatus: "matched",
+          summary: `第 ${promptInput.chapterOrder} 章已核验。`,
+          observations: [{
+            paragraph: 1,
+            quote: "这事没得商量。",
+            observation: "已核验",
+            dimension: "dialogue_voice",
+            groupKey: "声线",
+            severity: "low",
+            characterNames: [],
+            suggestion: "保持",
+          }],
+        },
+      };
+    }
+    if (asset.id === "novel.review.focused_cross_chapter_synthesis") {
+      throw new Error("synthesis must not run when zero chapters remain checked after insufficient-task rerun drift");
+    }
+    throw new Error(`Unexpected asset: ${asset.id}`);
+  });
+
+  const created = await createAndStartReviewTask({
+    novelId,
+    kind: "focused_review",
+    userRequest: "检查两章对白",
+  });
+  await waitForReviewTaskIdleForTest(created.id);
+  const firstView = await projectTaskView(novelId, created.id);
+  assert.equal(firstView.status, "insufficient_evidence");
+  assert.ok(firstView.focusedSummary);
+  assert.equal(firstView.focusedSummary.outcome, "insufficient_evidence");
+
+  rerunStarted = true;
+  await resumeReviewTask(novelId, created.id);
+  await waitForReviewTaskIdleForTest(created.id);
+  const view = await projectTaskView(novelId, created.id);
+  assert.equal(view.coverage.checkedCount, 0);
+  assert.ok(view.coverage.staleCount >= 1, "in-flight edits during rerun must mark chapters stale");
+  assert.equal(view.status, "insufficient_evidence", "rerun of insufficient_evidence must not persist as completed");
+  assert.ok(view.focusedSummary);
+  assert.equal(view.focusedSummary.outcome, "insufficient_evidence");
+  assert.equal(
+    view.focusedSummary.conclusionUiMessage?.key,
+    "directorNext:readerStudio.manuscriptReview.focusedInFlightDriftConclusion",
+  );
+  assert.ok(view.lastError && view.lastError.length > 0);
+});

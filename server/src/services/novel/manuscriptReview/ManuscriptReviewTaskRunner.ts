@@ -61,6 +61,14 @@ interface ActiveTaskExecution {
 
 const activeExecutions = new Map<string, ActiveTaskExecution>();
 
+/** Prior summaries with a conclusive / partial_evidence outcome count as a completed conclusion.
+ *  insufficient_evidence reports must not be treated as completed just because JSON was persisted. */
+function hasCompletedReviewSummary(summaryReportJson: string | null): boolean {
+  if (!summaryReportJson) return false;
+  const parsed = safeJsonParse<{ outcome?: string } | null>(summaryReportJson, null);
+  return parsed?.outcome === "conclusive" || parsed?.outcome === "partial_evidence";
+}
+
 function abortActiveExecution(taskId: string, expectedToken?: string | null): void {
   const active = activeExecutions.get(taskId);
   if (!active) return;
@@ -531,9 +539,10 @@ async function executeTaskLoop(
       lastError = taskAllFailedFocusedMessage().text;
     } else if (
       viewBeforeSummary.coverage.staleCount === 0
-      || !taskRecord.summaryReportJson
+      || !hasCompletedReviewSummary(taskRecord.summaryReportJson)
     ) {
-      // Zero checked: classic insufficient, or in-flight drift on a new run with no prior summary.
+      // Zero checked: classic insufficient, or in-flight drift without a prior completed conclusion.
+      // A previously completed (conclusive / partial_evidence) summary is preserved here.
       // Already-completed tasks that later go stale keep their summary via projectTaskView, not here.
       finalStatus = "insufficient_evidence";
       const report = buildInsufficientFocusedSummaryReport(
@@ -564,7 +573,7 @@ async function executeTaskLoop(
       lastError = taskAllFailedCheckupMessage().text;
     } else if (
       viewBeforeSummary.coverage.staleCount === 0
-      || !taskRecord.summaryReportJson
+      || !hasCompletedReviewSummary(taskRecord.summaryReportJson)
     ) {
       finalStatus = "insufficient_evidence";
       const report = buildInsufficientFullBookCheckupReport(
