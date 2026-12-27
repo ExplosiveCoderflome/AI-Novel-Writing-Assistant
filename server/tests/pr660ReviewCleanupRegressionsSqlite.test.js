@@ -948,7 +948,8 @@ test("NB-52: real startServer pauses pre-existing running DirectorNext run and r
       cwd: path.resolve(__dirname, ".."),
       env: { ...process.env, NODE_ENV: "test", DIRECTOR_NEXT_ENABLED: "true" },
       stdio: "pipe",
-      timeout: 30_000,
+      // Cold start of the compiled server can exceed 30s under full quality-suite load.
+      timeout: 60_000,
     });
 
     const runAfter = await prisma.directorNextRunControl.findUniqueOrThrow({ where: { runId } });
