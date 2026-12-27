@@ -34,6 +34,7 @@ export default {
   "checking": "正在检查",
   "recheck": "重新检查",
   "checkForUpdates": "检查更新",
+  "openGithubReleases": "前往 GitHub Releases 下载",
   "downloadUpdate": "下载更新",
   "saveAndRestartInstall": "保存工作并重启安装",
   "aiNovelWritingWorkbench": "AI 小说创作工作台",

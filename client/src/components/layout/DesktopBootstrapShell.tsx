@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Download, RefreshCw, RotateCw } from "lucide-react";
+import { Download, ExternalLink, RefreshCw, RotateCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   checkForDesktopUpdates,
   copyDesktopLogPath,
   openDesktopLogsDirectory,
+  openDesktopReleasesPage,
   restartDesktopApp,
   quitAndInstallDesktopUpdate,
   bundleDesktopLogs,
@@ -105,6 +106,12 @@ function resolveUpdaterHint(updater: DesktopUpdaterSnapshot, bootstrapState: Des
     case "not-available":
       return i18n.t("updateCurrentHint", {ns: "desktop"});
     case "error":
+      if (updater.errorCode === "manifest-missing") {
+        return i18n.t("updateManifestMissingHint", { ns: "desktop" });
+      }
+      if (updater.errorCode === "network") {
+        return i18n.t("updateNetworkFailedHint", { ns: "desktop" });
+      }
       return updater.message || i18n.t("updateFailedHint", {ns: "desktop"});
     default:
       return updater.message;
@@ -229,6 +236,19 @@ function DesktopBootstrapUpdatePanel({ snapshot }: { snapshot: DesktopBootstrapS
           >
             <RotateCw className="h-4 w-4" aria-hidden="true" />
             {t("restartInstall")}
+          </Button>
+        ) : null}
+        {updater.status === "error" ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="border-border bg-background text-foreground hover:bg-muted"
+            disabled={isBusy}
+            onClick={() => void openDesktopReleasesPage(updater.releaseUrl)}
+          >
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            {t("openGithubReleases")}
           </Button>
         ) : null}
       </div>

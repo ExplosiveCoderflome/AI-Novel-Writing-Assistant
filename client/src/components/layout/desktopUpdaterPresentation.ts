@@ -57,10 +57,31 @@ export function getDesktopUpdaterHint(updater: DesktopUpdaterSnapshot): string {
     case "not-available":
       return i18n.t("presentation.updaterHints.current", {ns:"layout"});
     case "error":
+      if (updater.errorCode === "manifest-missing") {
+        return i18n.t("presentation.updaterHints.errorManifestMissing", { ns: "layout" });
+      }
+      if (updater.errorCode === "network") {
+        return i18n.t("presentation.updaterHints.errorNetwork", { ns: "layout" });
+      }
+      if (updater.errorCode === "unknown") {
+        return i18n.t("presentation.updaterHints.errorUnknown", { ns: "layout" });
+      }
       return i18n.t("presentation.updaterHints.error", {ns:"layout"});
     default:
       return i18n.t("presentation.updaterHints.default", {ns:"layout"});
   }
+}
+
+export function getDesktopUpdaterErrorToastKey(
+  errorCode?: DesktopUpdaterSnapshot["errorCode"],
+): "updateManifestMissing" | "updateNetworkFailed" | "updateFailed" {
+  if (errorCode === "manifest-missing") {
+    return "updateManifestMissing";
+  }
+  if (errorCode === "network") {
+    return "updateNetworkFailed";
+  }
+  return "updateFailed";
 }
 
 export function getDesktopInstallModeLabel(updater: DesktopUpdaterSnapshot): string {

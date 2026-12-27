@@ -12,6 +12,16 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2026-12-27" description="v0.9.11">
+
+- Fixed an issue where chapter material sync could stay stuck in a syncing state if the app was closed or restarted after a manual chapter save; incomplete sync jobs now recover automatically on restart, and interrupted or failed syncs report clear failure states that can be manually retried.
+- Fixed an issue where quality alerts and needs-repair states were not re-evaluated after manual chapter repair; whether saving a repaired draft or keeping the original text after AI review, the current manuscript is now re-checked to refresh chapter quality status without leaving resolved alerts behind or falsely marking unverified or failed reviews as passed.
+- Fixed an issue where AI Live falsely marked healthy sessions as failed upon receiving unrecognized server event types; unknown live events are now safely ignored so only explicit session failures mark a session as failed.
+- Fixed an issue where the AI dialogue book-opening session list truncated recent turn rows before grouping, causing long multi-turn sessions to crowd out other recent sessions or show truncated turn counts; the list now selects the 15 most recently active sessions first and counts all turns accurately.
+- Thanks to @ducnt3 for submitting PR #669 (#630) and PR #621 (#593) along with regression tests, making AI Live forward-compatible with unknown events and ensuring the book-opening session list selects the most recently active sessions before counting turns.
+
+</Update>
+
 <Update label="2026-12-25" description="v0.9.10">
 
 - Model routes now apply protocol, reasoning effort, and output caps strictly to matching provider/model identities, including during chapter continuation. Structured fallback models persist independent protocol, format, and reasoning effort settings, support clearing output caps back to default, and preserve cancellation errors instead of wrapping them as primary failures. Route lookup database errors now surface clearly instead of silently falling back to defaults.

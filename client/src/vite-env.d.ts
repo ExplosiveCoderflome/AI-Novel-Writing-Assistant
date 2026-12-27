@@ -73,6 +73,8 @@ interface Window {
       isPackaged: boolean;
       isSupported: boolean;
       canInstall: boolean;
+      errorCode?: "manifest-missing" | "network" | "unknown" | null;
+      releaseUrl?: string | null;
       updatedAt: string;
       lastCheckedAt: string | null;
     }>;
@@ -120,11 +122,14 @@ interface Window {
         isPackaged: boolean;
         isSupported: boolean;
         canInstall: boolean;
+        errorCode?: "manifest-missing" | "network" | "unknown" | null;
+        releaseUrl?: string | null;
         updatedAt: string;
         lastCheckedAt: string | null;
       }) => void,
     ) => (() => void) | void;
     checkForUpdates?: (approvedVersion?: string | null) => Promise<unknown>;
+    openReleasesPage?: () => Promise<string | void>;
     quitAndInstall?: () => Promise<unknown>;
     openLogsDirectory?: () => Promise<unknown>;
     copyLogPath?: () => Promise<string | undefined>;
