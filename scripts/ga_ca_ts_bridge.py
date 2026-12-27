@@ -235,6 +235,95 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
+def sanitize_artifacts_feedback(job_id: str, d_audit: dict, x_audit: dict) -> dict:
+    # Strictly numeric/structural aggregates ONLY — zero raw text, zero sheet/node names, zero private paths.
+    fb = {
+        "job_id": re.sub(r"[^A-Za-z0-9_.\-]", "_", job_id),
+        "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "drawio": {
+            "valid_xml": bool(d_audit.get("valid_xml", False)),
+            "swimlane_count": int(d_audit.get("swimlane_count", 0)),
+            "node_count": int(d_audit.get("node_count", 0)),
+            "edge_count": int(d_audit.get("edge_count", 0)),
+            "orthogonal_edge_count": int(d_audit.get("orthogonal_edge_count", 0)),
+            "dangling_edges": int(d_audit.get("dangling_edges", 0)),
+            "overlap_count": int(d_audit.get("overlap_count", 0)),
+            "composite_drawio_score": float(d_audit.get("composite_drawio_score", 0.0)),
+        },
+        "xlsx": {
+            "sheet_count": int(x_audit.get("sheet_count", 0)),
+            "has_styles_xml": bool(x_audit.get("has_styles_xml", False)),
+            "has_full_calc_on_load": bool(x_audit.get("has_full_calc_on_load", False)),
+            "has_index_sheet": bool(x_audit.get("has_index_sheet", False)),
+            "has_traceability_sheet": bool(x_audit.get("has_traceability_sheet", False)),
+            "formula_count": int(x_audit.get("formula_count", 0)),
+            "excel_com_verified": bool(x_audit.get("excel_com_verified", False)),
+            "excel_formula_count": int(x_audit.get("excel_formula_count", 0)),
+            "formula_error_count": int(x_audit.get("formula_error_count", 0)),
+            "missing_marker_count": int(x_audit.get("missing_marker_count", 0)),
+            "composite_xlsx_score": float(x_audit.get("composite_xlsx_score", 0.0)),
+        },
+    }
+    summary = (
+        f"[ca-ts artifacts {fb['job_id']}] "
+        f"Draw.io {fb['drawio']['composite_drawio_score']:.1f} "
+        f"(L={fb['drawio']['swimlane_count']} N={fb['drawio']['node_count']} E={fb['drawio']['edge_count']} "
+        f"Ov={fb['drawio']['overlap_count']} Dang={fb['drawio']['dangling_edges']}) | "
+        f"XLSX {fb['xlsx']['composite_xlsx_score']:.1f} "
+        f"(Sh={fb['xlsx']['sheet_count']} F={fb['xlsx']['excel_formula_count']} Err={fb['xlsx']['formula_error_count']})"
+    )
+    fb["telegram_summary"] = summary[:450]
+    return fb
+
+
+def cmd_evaluate_artifacts(args: argparse.Namespace) -> int:
+    runner_root = Path(args.runner_root)
+    art_dir = runner_root / "artifacts" / args.job_id
+    outbox_path = runner_root / "outbox" / f"{args.job_id}.result.json"
+    if not outbox_path.is_file():
+        print(json.dumps({"ok": False, "error": "result_json_missing"}))
+        return 1
+    result = json.loads(read_text_with_timeout(outbox_path, timeout_secs=3.0))
+    art_errors = verify_artifacts(art_dir, result.get("artifact_sha256", {}))
+    if art_errors:
+        print(json.dumps({"ok": False, "error": "artifact_verification_failed", "details": art_errors}))
+        return 1
+
+    drawio_src = art_dir / "architecture.drawio"
+    xlsx_src = art_dir / "deliverable.xlsx"
+    if not drawio_src.is_file() or not xlsx_src.is_file():
+        print(json.dumps({"ok": False, "error": "missing_drawio_or_xlsx_artifact"}))
+        return 1
+
+    local_dir = LIVE_EVAL_ROOT / args.job_id
+    local_dir.mkdir(parents=True, exist_ok=True)
+    local_drawio = local_dir / "architecture.drawio"
+    local_xlsx = local_dir / "deliverable.xlsx"
+    shutil.copy2(drawio_src, local_drawio)
+    shutil.copy2(xlsx_src, local_xlsx)
+
+    d_proc = subprocess.run([sys.executable, str(EVAL_DIR / "drawio_audit.py"), "--drawio", str(local_drawio)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if d_proc.returncode != 0:
+        print(json.dumps({"ok": False, "error": "drawio_audit_failed", "stderr": d_proc.stderr[-500:]}))
+        return 1
+    d_audit = json.loads(d_proc.stdout)
+
+    x_cmd = [sys.executable, str(EVAL_DIR / "xlsx_audit.py"), "--xlsx", str(local_xlsx)]
+    if args.skip_excel_com:
+        x_cmd.append("--skip-excel-com")
+    x_proc = subprocess.run(x_cmd, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    if x_proc.returncode != 0:
+        print(json.dumps({"ok": False, "error": "xlsx_audit_failed", "stderr": x_proc.stderr[-500:]}))
+        return 1
+    x_audit = json.loads(x_proc.stdout)
+
+    feedback = sanitize_artifacts_feedback(args.job_id, d_audit, x_audit)
+    out_path = Path(args.out_json) if args.out_json else (local_dir / "sanitized_artifacts_feedback.json")
+    out_path.write_text(json.dumps(feedback, indent=2), encoding="utf-8")
+    print(json.dumps({"ok": True, "feedback_path": str(out_path), "feedback": feedback}, indent=2))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="GeneralAgent Machine A <-> B `.runner/` bridge")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -246,7 +335,7 @@ def main() -> int:
 
     p_disp = sub.add_parser("dispatch")
     p_disp.add_argument("--runner-root", required=True)
-    p_disp.add_argument("--action", required=True, choices=["health", "test", "run_deck"])
+    p_disp.add_argument("--action", required=True, choices=["health", "test", "run_deck", "run_artifacts"])
     p_disp.add_argument("--args-json", default="[]")
     p_disp.add_argument("--job-id")
     p_disp.add_argument("--timeout-secs", type=int, default=300)
@@ -262,6 +351,13 @@ def main() -> int:
     p_eval.add_argument("--max-vlm-slides", type=int, default=12)
     p_eval.add_argument("--out-json")
     p_eval.set_defaults(func=cmd_evaluate)
+
+    p_eva = sub.add_parser("evaluate-artifacts")
+    p_eva.add_argument("--runner-root", required=True)
+    p_eva.add_argument("--job-id", required=True)
+    p_eva.add_argument("--skip-excel-com", action="store_true")
+    p_eva.add_argument("--out-json")
+    p_eva.set_defaults(func=cmd_evaluate_artifacts)
 
     args = ap.parse_args()
     return args.func(args)
