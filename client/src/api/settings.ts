@@ -20,6 +20,7 @@ import type {
 } from "@ai-novel/shared/types/llm";
 import type {
   EffectiveModelConfigSummary,
+  EffectiveModelRoute,
   ModelRouteCompatibilityCheckResult,
   ModelRouteConfig,
   ModelRouteRequestProtocol,
@@ -218,6 +219,7 @@ export interface ModelRoutesResponse {
     structuredResponseFormat: ModelRouteStructuredResponseFormat;
     reasoningEffort?: ReasoningEffort | null;
   }>;
+  effectiveRoutes?: EffectiveModelRoute[];
 }
 
 export interface ModelRouteConnectivityStatus {

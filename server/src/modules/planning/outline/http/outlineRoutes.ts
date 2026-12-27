@@ -43,6 +43,8 @@ const turnInput = z.object({
   contextConfig: assistantContextConfigPatchSchema.optional(),
   attachments: z.array(assistantAttachmentInputSchema).max(6).optional(),
   imageFallbackMode: assistantImageFallbackModeSchema.optional(),
+  provider: z.string().trim().min(1).max(80).optional(),
+  model: z.string().trim().min(1).max(160).optional(),
 });
 router.post("/:id/volumes/:volumeId/beat-proposals", route(async req => {
   const input = z.object({baseVersion:z.number().int().positive(), targetChapterCount:z.number().int().min(1).max(2000)}).parse(req.body);

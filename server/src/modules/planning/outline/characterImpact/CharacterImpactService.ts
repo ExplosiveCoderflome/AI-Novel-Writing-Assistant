@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
+import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { validateOutlineDocument } from "../domain/outlineDocument";
 import { impactDialogueReviewSchema, impactRoles, type ImpactRequest, type ImpactReview, type ImpactRole, type ImpactSnapshot, type ImpactSubmission, type ImpactSummary } from "@ai-novel/shared/types/outlineCharacterImpact";
 import { AgentConversationStore, agentReplyLive } from "../../../agentConversation";
@@ -46,7 +47,15 @@ export class CharacterImpactService {
     return {projectId, characterId, baseVersion, document, writtenChapterIds, recentCharacterChanges};
   }
 
-  async generate(projectId: string, request: ImpactRequest & {priorProposalId?: string}, dialogue?: ImpactDialogueContext) {
+  async generate(
+    projectId: string,
+    request: ImpactRequest & { priorProposalId?: string; provider?: string; model?: string },
+    dialogue?: ImpactDialogueContext,
+  ) {
+    const modelOptions: { provider?: LLMProvider; model?: string } = {
+      ...(request.provider ? { provider: request.provider as LLMProvider } : {}),
+      ...(request.model ? { model: request.model } : {}),
+    };
     const snapshot = await this.context(projectId, request.characterId, request.baseVersion);
     let previousProposal;
     let replacesPending = false;
@@ -72,7 +81,7 @@ export class CharacterImpactService {
       try {
         const promptInput: CharacterImpactPromptInput = {snapshot, requestText: request.requestText, role, prior: {...reviews}, previousProposal,
           ...(dialogue && {conversationHistory: dialogue.conversationHistory})};
-        const first = await this.invokeRole(role, promptInput, dialogue);
+        const first = await this.invokeRole(role, promptInput, dialogue, modelOptions);
         reviews[role] = reviewHandoff(first.review, reviews);
         if (first.reply) reply = first.reply;
         composed = composeImpact(snapshot, reviews, "workbench");
@@ -83,7 +92,7 @@ export class CharacterImpactService {
           // reviewers' results.
           delete reviews[role];
           const retryInput: CharacterImpactPromptInput = {...promptInput, prior: {...reviews}, scopeRetryHint: impactScopeRetryHints[role]};
-          const second = await this.invokeRole(role, retryInput, dialogue);
+          const second = await this.invokeRole(role, retryInput, dialogue, modelOptions);
           reviews[role] = reviewHandoff(second.review, reviews);
           if (second.reply) reply = second.reply;
           composed = composeImpact(snapshot, reviews, "workbench");
@@ -99,14 +108,19 @@ export class CharacterImpactService {
     return this.store(projectId, request, reviews, "workbench", dialogue && reply ? { ...dialogue, ...reply, replacesPending } : undefined);
   }
 
-  private async invokeRole(role: ImpactRole, promptInput: CharacterImpactPromptInput, dialogue?: ImpactDialogueContext): Promise<{review: ImpactReview; reply?: {replyText: string; responseKind: "explanation" | "proposal"}}> {
+  private async invokeRole(
+    role: ImpactRole,
+    promptInput: CharacterImpactPromptInput,
+    dialogue?: ImpactDialogueContext,
+    modelOptions: { provider?: LLMProvider; model?: string } = {},
+  ): Promise<{review: ImpactReview; reply?: {replyText: string; responseKind: "explanation" | "proposal"}}> {
     if (dialogue) {
       const result = await agentReplyLive.during(dialogue.turnId, reviewStages[role], role === "payoff", itemKey =>
-        runOutlineProposalStructuredCall({asset: characterDialoguePrompt, promptInput, options: {itemKey}}));
+        runOutlineProposalStructuredCall({asset: characterDialoguePrompt, promptInput, options: {itemKey, ...modelOptions}}));
       const {replyText, responseKind, ...review} = impactDialogueReviewSchema.parse(result.output);
       return {review, reply: {replyText, responseKind}};
     }
-    const review = (await runOutlineProposalStructuredCall({asset: characterImpactPrompt, promptInput})).output;
+    const review = (await runOutlineProposalStructuredCall({asset: characterImpactPrompt, promptInput, options: modelOptions})).output;
     return {review};
   }
 

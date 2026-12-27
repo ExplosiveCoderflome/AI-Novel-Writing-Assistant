@@ -95,6 +95,7 @@ function harness(options = {}) {
     "@/components/onboarding/CreationSetupContext": { useCreationSetup: () => ({ requireCreationSetup: () => true }) },
     "@/components/ui/button": { Button: "Button" },
     "@/components/ui/toast": { toast: { success() {}, error() {} } },
+    "@/store/llmStore": { useLLMStore: (selector) => selector({ provider: "", model: "", temperature: 0.7 }) },
     "./BookOpeningBriefPanel": { BookOpeningBriefPanel: "BriefPanel" },
     "./BookOpeningTrialDialog": { BookOpeningTrialDialog: "TrialDialog" },
     "lucide-react": {},

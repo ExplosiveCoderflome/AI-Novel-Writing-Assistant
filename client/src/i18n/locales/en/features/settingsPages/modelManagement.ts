@@ -108,11 +108,28 @@ export default {
     "failed": "Route preflight check failed. Please try again.",
     "compatibleBadge": "Route compatible",
     "incompatibleBadge": "Compatibility issue found",
+    "usingDefaultBadge": "Using default route",
+    "usingDefaultHint": "Currently inheriting the default route ({{provider}} / {{model}}). You can run preflight now, or edit and save to create an override for this task.",
+    "missingProviderHint": "No provider selected. Choose a provider before running preflight or saving this route.",
+    "missingModelHint": "No model is configured for this route. Select or enter a model name before running preflight or saving.",
+    "missingApiKeyHint": "{{provider}} does not have an API key configured yet. Add one in Models & Providers or switch to a configured provider.",
+    "missingBaseUrlHint": "{{provider}} does not have an API URL configured yet. Add one in Models & Providers.",
     "summaryLine": "Protocol {{protocol}} · Auth {{authMode}} · Output cap {{maxTokens}} ({{budgetSource}}) · Capabilities {{capabilitySource}} · Fallback {{fallback}}",
     "maxTokensDefault": "Provider default",
     "fallbackOn": "Enabled ({{target}})",
     "fallbackOnGeneric": "Enabled",
     "fallbackOff": "Disabled",
+    "protocols": {
+      "auto": "Auto",
+      "openai_compatible": "OpenAI-compatible",
+      "openai_responses": "OpenAI Responses",
+      "anthropic": "Anthropic"
+    },
+    "authModes": {
+      "bearer": "Bearer token",
+      "x-api-key": "x-api-key header",
+      "none": "No auth"
+    },
     "budgetSources": {
       "explicit_request": "Explicit request",
       "saved_task_route": "Task route",
@@ -124,6 +141,21 @@ export default {
       "registered_adapter": "Registered adapter",
       "compatibility_probe": "Compatibility probe",
       "unknown": "Unknown (conservative)"
+    },
+    "issues": {
+      "strictJsonSchemaUnsupported": "Model {{target}} does not support native JSON Schema output.",
+      "streamingUnsupported": "The selected model does not support streaming output.",
+      "toolCallingUnsupported": "The selected model does not support tool calling.",
+      "contextWindowInsufficient": "Context window too small: model limit {{limit, number}} is below task requirement {{required, number}}."
+    },
+    "warnings": {
+      "strictJsonSchemaUnknown": "Native JSON Schema support could not be confirmed for this target. Runtime will validate conservatively and trigger structured repair if needed.",
+      "structuredOutputUnknown": "Structured output capability is unknown for this target; runtime will fall back to prompt-based JSON with strict schema validation.",
+      "streamingUnknown": "Streaming compatibility could not be confirmed for this relay or custom target. Run a connection test first.",
+      "toolCallingUnknown": "Tool calling capability is unknown for the selected model.",
+      "contextWindowUnknown": "Context window size is unknown, so the {{required, number}}-token requirement cannot be guaranteed.",
+      "maxOutputTokensUnknown": "Maximum output token limit is unknown, so the {{required, number}}-token requirement cannot be guaranteed.",
+      "maxOutputTokensBelowRecommended": "Model max output tokens ({{limit, number}}) is below the recommended {{recommended, number}}, which may trigger chunking or continuation."
     },
     "staleHint": "Route fields changed since the last preflight. Run preflight again to refresh."
   }
