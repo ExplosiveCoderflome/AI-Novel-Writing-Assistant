@@ -19,6 +19,16 @@ import {
   fullBookCheckupSummaryPrompt,
 } from "../../../prompting/prompts/novel/review/manuscriptReview.prompts";
 import { anchorAndVerifyQuoteInParagraphs } from "./quoteAnchoring";
+import {
+  checkupAllInsufficientSummaryMessage,
+  checkupInFlightDriftSummaryMessage,
+  coverageNoteZeroCheckedMessage,
+  dimNoCheckedEvidenceMessage,
+  dimSynthesisOmittedMessage,
+  evidenceChapterOutOfScopeMessage,
+  focusedAllInsufficientConclusionMessage,
+  focusedInFlightDriftConclusionMessage,
+} from "./reviewMessages";
 
 export interface CoverageOrderBuckets {
   totalChapters: number;
@@ -63,13 +73,15 @@ function verifyEvidenceList(
   return evidences.map((ev) => {
     const target = chapterByOrder.get(ev.chapterOrder);
     if (!target) {
+      const outOfScope = evidenceChapterOutOfScopeMessage();
       return {
         chapterOrder: ev.chapterOrder,
         paragraph: ev.paragraph,
         quote: ev.quote,
         verified: false,
         note: ev.note,
-        rejectionReason: "引用章节不在本次已检查范围内",
+        rejectionReason: outOfScope.text,
+        rejectionReasonUiMessage: outOfScope.uiMessage,
       };
     }
     const paragraphs = proseParagraphs(target.content).fields;
@@ -82,6 +94,7 @@ function verifyEvidenceList(
       verified: anchor.verified,
       note: ev.note,
       ...(anchor.rejectionReason ? { rejectionReason: anchor.rejectionReason } : {}),
+      ...(anchor.rejectionReasonUiMessage ? { rejectionReasonUiMessage: anchor.rejectionReasonUiMessage } : {}),
     };
   });
 }
@@ -90,6 +103,14 @@ function buildHonestCoverageNote(
   buckets: CoverageOrderBuckets,
   modelNote: string,
 ): { text: string; uiMessage: UiMessage | null } {
+  if (buckets.checkedChapterOrders.length === 0) {
+    return coverageNoteZeroCheckedMessage({
+      uncovered: buckets.uncoveredChapterOrders.length,
+      insufficient: buckets.insufficientChapterOrders.length,
+      failed: buckets.failedChapterOrders.length,
+      stale: buckets.staleChapterOrders.length,
+    });
+  }
   const gaps: string[] = [];
   if (buckets.uncoveredChapterOrders.length > 0) {
     gaps.push(`未覆盖 ${buckets.uncoveredChapterOrders.length} 章`);
@@ -136,11 +157,128 @@ function buildHonestCoverageNote(
   };
 }
 
+function hasCoverageGaps(buckets: CoverageOrderBuckets): boolean {
+  return buckets.uncoveredChapterOrders.length > 0
+    || buckets.insufficientChapterOrders.length > 0
+    || buckets.failedChapterOrders.length > 0
+    || buckets.staleChapterOrders.length > 0;
+}
+
+function extractInsufficientChapters(chapters: ManuscriptReviewTaskChapterView[]): Array<{
+  chapterOrder: number;
+  chapterTitle: string;
+  summary: string;
+  insufficientReason: string | null;
+}> {
+  return chapters
+    .filter((ch) => ch.status === "insufficient_evidence")
+    .map((ch) => {
+      const payload = ch.result && (ch.result.kind === "focused_review" || ch.result.kind === "full_book_checkup")
+        ? ch.result
+        : null;
+      return {
+        chapterOrder: ch.chapterOrder,
+        chapterTitle: ch.chapterTitle,
+        summary: payload?.summary ?? "",
+        insufficientReason: payload?.insufficientReason ?? ch.errorMessage ?? null,
+      };
+    });
+}
+
+export function buildInsufficientFocusedSummaryReport(
+  buckets: CoverageOrderBuckets,
+): FocusedReviewSummaryReport {
+  const inFlightDrift = buckets.staleChapterOrders.length > 0
+    && buckets.checkedChapterOrders.length === 0;
+  const conclusion = inFlightDrift
+    ? focusedInFlightDriftConclusionMessage({
+      total: buckets.totalChapters,
+      stale: buckets.staleChapterOrders.length,
+    })
+    : focusedAllInsufficientConclusionMessage({
+      total: buckets.totalChapters,
+      insufficient: buckets.insufficientChapterOrders.length,
+      uncovered: buckets.uncoveredChapterOrders.length,
+      stale: buckets.staleChapterOrders.length,
+    });
+  const coverageNote = coverageNoteZeroCheckedMessage({
+    uncovered: buckets.uncoveredChapterOrders.length,
+    insufficient: buckets.insufficientChapterOrders.length,
+    failed: buckets.failedChapterOrders.length,
+    stale: buckets.staleChapterOrders.length,
+  });
+  return {
+    kind: "focused_review",
+    outcome: "insufficient_evidence",
+    conclusion: conclusion.text,
+    conclusionUiMessage: conclusion.uiMessage,
+    coverageNote: coverageNote.text,
+    coverageNoteUiMessage: coverageNote.uiMessage,
+    groups: [],
+    checkedChapterOrders: buckets.checkedChapterOrders,
+    uncoveredChapterOrders: buckets.uncoveredChapterOrders,
+    insufficientChapterOrders: buckets.insufficientChapterOrders,
+    failedChapterOrders: buckets.failedChapterOrders,
+    staleChapterOrders: buckets.staleChapterOrders,
+    synthesizedAt: new Date().toISOString(),
+  };
+}
+
+export function buildInsufficientFullBookCheckupReport(
+  buckets: CoverageOrderBuckets,
+): FullBookCheckupReport {
+  const inFlightDrift = buckets.staleChapterOrders.length > 0
+    && buckets.checkedChapterOrders.length === 0;
+  const summary = inFlightDrift
+    ? checkupInFlightDriftSummaryMessage({
+      total: buckets.totalChapters,
+      stale: buckets.staleChapterOrders.length,
+    })
+    : checkupAllInsufficientSummaryMessage({
+      total: buckets.totalChapters,
+      insufficient: buckets.insufficientChapterOrders.length,
+      uncovered: buckets.uncoveredChapterOrders.length,
+      stale: buckets.staleChapterOrders.length,
+    });
+  const coverageNote = coverageNoteZeroCheckedMessage({
+    uncovered: buckets.uncoveredChapterOrders.length,
+    insufficient: buckets.insufficientChapterOrders.length,
+    failed: buckets.failedChapterOrders.length,
+    stale: buckets.staleChapterOrders.length,
+  });
+  const noEvidence = dimNoCheckedEvidenceMessage();
+  return {
+    kind: "full_book_checkup",
+    outcome: "insufficient_evidence",
+    overallHealthSummary: summary.text,
+    overallHealthSummaryUiMessage: summary.uiMessage,
+    coverageNote: coverageNote.text,
+    coverageNoteUiMessage: coverageNote.uiMessage,
+    dimensions: CHECKUP_DIMENSIONS.map((key) => ({
+      dimension: key,
+      status: "insufficient_evidence" as const,
+      summary: noEvidence.text,
+      summaryUiMessage: noEvidence.uiMessage,
+      issueCount: 0,
+      chapterOrders: [],
+    })),
+    topPriorities: [],
+    checkedChapterOrders: buckets.checkedChapterOrders,
+    uncoveredChapterOrders: buckets.uncoveredChapterOrders,
+    insufficientChapterOrders: buckets.insufficientChapterOrders,
+    failedChapterOrders: buckets.failedChapterOrders,
+    staleChapterOrders: buckets.staleChapterOrders,
+    synthesizedAt: new Date().toISOString(),
+  };
+}
+
 export async function synthesizeFocusedSummaryReport(input: {
   novelId: string;
   bookTitle: string;
   userRequest: string;
   planObjective: string;
+  comparisonMethod?: string;
+  targets?: string[];
   chapters: ManuscriptReviewTaskChapterView[];
   chapterContentByOrder: Map<number, { id: string; content: string }>;
   provider?: LLMProvider;
@@ -148,6 +286,7 @@ export async function synthesizeFocusedSummaryReport(input: {
   signal?: AbortSignal;
 }): Promise<FocusedReviewSummaryReport> {
   const buckets = buildCoverageOrderBuckets(input.chapters);
+  const insufficientChapters = extractInsufficientChapters(input.chapters);
   const checkedRows = input.chapters.filter(
     (ch) => ch.status === "checked" && ch.result?.kind === "focused_review",
   );
@@ -185,8 +324,11 @@ export async function synthesizeFocusedSummaryReport(input: {
       bookTitle: input.bookTitle,
       userRequest: input.userRequest,
       planObjective: input.planObjective,
+      ...(input.comparisonMethod ? { comparisonMethod: input.comparisonMethod } : {}),
+      ...(input.targets ? { targets: input.targets } : {}),
       coverageStats: buckets,
       chapterObservations,
+      insufficientChapters,
     },
     options: {
       novelId: input.novelId,
@@ -209,7 +351,9 @@ export async function synthesizeFocusedSummaryReport(input: {
   const coverageNote = buildHonestCoverageNote(buckets, response.output.coverageNote);
   return {
     kind: "focused_review",
+    outcome: hasCoverageGaps(buckets) ? "partial_evidence" : "conclusive",
     conclusion: response.output.conclusion,
+    conclusionUiMessage: null,
     coverageNote: coverageNote.text,
     coverageNoteUiMessage: coverageNote.uiMessage,
     groups,
@@ -233,6 +377,7 @@ export async function synthesizeFullBookCheckupReport(input: {
   signal?: AbortSignal;
 }): Promise<FullBookCheckupReport> {
   const buckets = buildCoverageOrderBuckets(input.chapters);
+  const insufficientChapters = extractInsufficientChapters(input.chapters);
   const checkedRows = input.chapters.filter(
     (ch) => ch.status === "checked" && ch.result?.kind === "full_book_checkup",
   );
@@ -269,6 +414,7 @@ export async function synthesizeFullBookCheckupReport(input: {
       bookPremise: input.bookPremise,
       coverageStats: buckets,
       chapterSignals,
+      insufficientChapters,
     },
     options: {
       novelId: input.novelId,
@@ -288,17 +434,20 @@ export async function synthesizeFullBookCheckupReport(input: {
       dimension: dim.dimension,
       status: dim.status,
       summary: dim.summary,
+      summaryUiMessage: null,
       issueCount: dim.issueCount,
       chapterOrders: [...new Set(dim.chapterOrders.filter((order) => checkedSet.has(order)))].sort((a, b) => a - b),
     });
   }
+  const fallbackDimMsg = buckets.checkedChapterOrders.length === 0
+    ? dimNoCheckedEvidenceMessage()
+    : dimSynthesisOmittedMessage();
   const dimensions: FullBookCheckupDimensionReport[] = CHECKUP_DIMENSIONS.map((key) => (
     dimByKey.get(key) ?? {
       dimension: key,
       status: "insufficient_evidence",
-      summary: buckets.checkedChapterOrders.length === 0
-        ? "暂无已检查章节证据。"
-        : "本次汇总未返回该维度的完整评估结论，暂无法判定为稳健。",
+      summary: fallbackDimMsg.text,
+      summaryUiMessage: fallbackDimMsg.uiMessage,
       issueCount: 0,
       chapterOrders: [],
     }
@@ -322,7 +471,9 @@ export async function synthesizeFullBookCheckupReport(input: {
   const coverageNote = buildHonestCoverageNote(buckets, response.output.coverageNote);
   return {
     kind: "full_book_checkup",
+    outcome: hasCoverageGaps(buckets) ? "partial_evidence" : "conclusive",
     overallHealthSummary: response.output.overallHealthSummary,
+    overallHealthSummaryUiMessage: null,
     coverageNote: coverageNote.text,
     coverageNoteUiMessage: coverageNote.uiMessage,
     dimensions,

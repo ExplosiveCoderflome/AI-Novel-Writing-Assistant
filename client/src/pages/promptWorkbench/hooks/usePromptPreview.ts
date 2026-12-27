@@ -417,6 +417,9 @@ function buildPreviewPromptInput(
         "1": previewChapter?.content?.trim() || "“这事没得商量。”他冷声说道。",
       },
       characterNames: ["林舟"],
+      reviewMode: "cross_chapter",
+      targetChapterRange: { fromOrder: 1, toOrder: 3, totalTargetChapters: 3 },
+      peerChapterSummaries: [],
     };
   }
 
@@ -425,6 +428,8 @@ function buildPreviewPromptInput(
       bookTitle: previewNovel?.title || "旧城暗号",
       userRequest: "检查主角说话是否同质化",
       planObjective: "跨章汇总角色对白差异",
+      comparisonMethod: "对比口癖、句式与信息表达方式",
+      targets: ["林舟", "配角"],
       coverageStats: {
         totalChapters: 3,
         checkedChapterOrders: [1],
@@ -434,6 +439,7 @@ function buildPreviewPromptInput(
         staleChapterOrders: [],
       },
       chapterObservations: [],
+      insufficientChapters: [],
     };
   }
 
@@ -465,6 +471,7 @@ function buildPreviewPromptInput(
         staleChapterOrders: [],
       },
       chapterSignals: [],
+      insufficientChapters: [],
     };
   }
 
