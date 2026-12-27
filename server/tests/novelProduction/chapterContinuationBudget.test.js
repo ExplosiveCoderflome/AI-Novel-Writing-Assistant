@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { loadRuntimeSource } = require('./sourceHarness.cjs');
+const { loadRuntimeSource, invocationChainPassthrough } = require('./sourceHarness.cjs');
 
 test('chapter 17 continuation gets only the remaining character and output allowance', () => {
   const { buildContinuationBudget } = loadRuntimeSource('writing/ContinuationBudget.ts', {});
@@ -30,6 +30,7 @@ function graphFixture(output, streaming = false) {
   const calls = [], warnings = [], progress = [];
   const { ChapterWritingGraph } = loadRuntimeSource('../chapterWritingGraph.ts', {
     '../../llm/streaming': { getCurrentRequestAbortSignal: () => undefined },
+    '../../llm/compatibility': invocationChainPassthrough,
     '../../prompting/core/contextBudget': { createContextBlock: value => value },
     '../../prompting/core/promptRunner': {
       runTextPrompt: async request => { calls.push(request); return { output }; },
