@@ -261,6 +261,7 @@ def sanitize_artifacts_feedback(job_id: str, d_audit: dict, x_audit: dict) -> di
             "excel_formula_count": int(x_audit.get("excel_formula_count", 0)),
             "formula_error_count": int(x_audit.get("formula_error_count", 0)),
             "missing_marker_count": int(x_audit.get("missing_marker_count", 0)),
+            "derived_marker_count": int(x_audit.get("derived_marker_count", 0)),
             "composite_xlsx_score": float(x_audit.get("composite_xlsx_score", 0.0)),
         },
     }
@@ -270,7 +271,8 @@ def sanitize_artifacts_feedback(job_id: str, d_audit: dict, x_audit: dict) -> di
         f"(L={fb['drawio']['swimlane_count']} N={fb['drawio']['node_count']} E={fb['drawio']['edge_count']} "
         f"Ov={fb['drawio']['overlap_count']} Dang={fb['drawio']['dangling_edges']}) | "
         f"XLSX {fb['xlsx']['composite_xlsx_score']:.1f} "
-        f"(Sh={fb['xlsx']['sheet_count']} F={fb['xlsx']['excel_formula_count']} Err={fb['xlsx']['formula_error_count']})"
+        f"(Sh={fb['xlsx']['sheet_count']} F={fb['xlsx']['excel_formula_count']} "
+        f"Err={fb['xlsx']['formula_error_count']} Der={fb['xlsx']['derived_marker_count']} Miss={fb['xlsx']['missing_marker_count']})"
     )
     fb["telegram_summary"] = summary[:450]
     return fb

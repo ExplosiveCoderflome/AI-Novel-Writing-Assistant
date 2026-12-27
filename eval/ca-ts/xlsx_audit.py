@@ -35,6 +35,7 @@ def audit_ooxml(xlsx_path: Path) -> dict:
         autofilter_sheets = 0
         cols_sheets = 0
         missing_markers = 0
+        derived_markers = 0
 
         ws_names = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
         for wn in ws_names:
@@ -48,8 +49,11 @@ def audit_ooxml(xlsx_path: Path) -> dict:
             for el in root.iter():
                 if lt(el.tag) == "f" and (el.text or "").strip():
                     formula_count += 1
-                if lt(el.tag) == "t" and el.text and "MISSING (?)" in el.text:
-                    missing_markers += 1
+                if lt(el.tag) == "t" and el.text:
+                    if "MISSING (?)" in el.text:
+                        missing_markers += 1
+                    if el.text.strip() == "DERIVED":
+                        derived_markers += 1
 
         return {
             "path": str(xlsx_path),
@@ -64,6 +68,7 @@ def audit_ooxml(xlsx_path: Path) -> dict:
             "autofilter_sheets": autofilter_sheets,
             "styled_width_sheets": cols_sheets,
             "missing_marker_count": missing_markers,
+            "derived_marker_count": derived_markers,
         }
 
 
