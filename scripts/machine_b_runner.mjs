@@ -27,6 +27,8 @@ const ALLOWED_RUN_ARTIFACTS_FLAGS = new Set([
   "--tree-json",
   "--title",
   "--mode",
+  "--profile",
+  "--rules",
 ]);
 const SHELL_META_RE = /[;|&`$><]/;
 const REDACT_PATTERNS = [
@@ -94,6 +96,7 @@ function validateFlags(rawArgs, allowedFlags, forcedOutDir) {
     if (hasPathTraversal(val)) return { ok: false, error: `path traversal rejected in ${flag}` };
     if (flag === "--out-dir") continue;
     if (flag === "--mode" && !["mock", "ica"].includes(val)) return { ok: false, error: `invalid --mode: ${val}` };
+    if (flag === "--profile" && !["isbd", "tra"].includes(val)) return { ok: false, error: `invalid --profile: ${val}` };
     if (flag === "--gap-style" && !["subtle", "clear", "legacy"].includes(val)) return { ok: false, error: `invalid --gap-style: ${val}` };
     out.push(flag, val);
   }

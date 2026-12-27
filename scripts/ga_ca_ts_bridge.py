@@ -304,7 +304,13 @@ def cmd_evaluate_artifacts(args: argparse.Namespace) -> int:
     shutil.copy2(drawio_src, local_drawio)
     shutil.copy2(xlsx_src, local_xlsx)
 
-    d_proc = subprocess.run([sys.executable, str(EVAL_DIR / "drawio_audit.py"), "--drawio", str(local_drawio)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    d_proc = subprocess.run(
+        [sys.executable, str(EVAL_DIR / "drawio_audit.py"), "--drawio", str(local_drawio), "--profile", args.profile],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
     if d_proc.returncode != 0:
         print(json.dumps({"ok": False, "error": "drawio_audit_failed", "stderr": d_proc.stderr[-500:]}))
         return 1
@@ -358,6 +364,7 @@ def main() -> int:
     p_eva.add_argument("--runner-root", required=True)
     p_eva.add_argument("--job-id", required=True)
     p_eva.add_argument("--skip-excel-com", action="store_true")
+    p_eva.add_argument("--profile", default="isbd", choices=["isbd", "tra"])
     p_eva.add_argument("--out-json")
     p_eva.set_defaults(func=cmd_evaluate_artifacts)
 
