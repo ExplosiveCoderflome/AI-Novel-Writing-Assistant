@@ -14,7 +14,7 @@ import {
   setDesktopTelemetryEnabled,
 } from "@/api/settings";
 import { queryKeys } from "@/api/queryKeys";
-import { APP_RUNTIME } from "@/lib/constants";
+import { APP_DISPLAY_VERSION, APP_RUNTIME } from "@/lib/constants";
 import {
   getDesktopDiagnosticsSnapshot,
   saveDesktopExportFile,
@@ -277,6 +277,11 @@ export default function DiagnosticsSettingsCard() {
           <span>
             {t("diagnosticsFailureCount", {
               quantity: formatNumber(summary?.failureCount ?? 0),
+            })}
+          </span>
+          <span>
+            {t("diagnosticsVersionLabel", {
+              version: status?.displayVersion || APP_DISPLAY_VERSION,
             })}
           </span>
           {status?.release ? (

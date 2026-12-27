@@ -83,7 +83,7 @@ export function formatDiagnosticsIssueReport(input: {
     "",
     `- Generated At (UTC): \`${escapeMarkdownCell(input.meta.generatedAt)}\``,
     `- Release: \`${escapeMarkdownCell(input.meta.release)}\``,
-    `- Version: \`${escapeMarkdownCell(input.meta.version)}\``,
+    `- Version: \`${escapeMarkdownCell(input.meta.displayVersion || input.meta.version)}\``,
     `- Runtime: \`${escapeMarkdownCell(input.meta.runtime)}\``,
     `- Platform: \`${escapeMarkdownCell(input.meta.platform)}\``,
     ...(input.meta.osVersion ? [`- OS Version: \`${escapeMarkdownCell(input.meta.osVersion)}\``] : []),
@@ -144,7 +144,7 @@ export function formatDiagnosticsCompactSummary(input: {
 
   const lines: string[] = [
     `release=${redactSensitiveText(input.meta.release, [], 80)}`,
-    `version=${redactSensitiveText(input.meta.version, [], 40)}`,
+    `version=${redactSensitiveText(input.meta.displayVersion || input.meta.version, [], 48)}`,
     `runtime=${input.meta.runtime}`,
     `platform=${redactSensitiveText(input.meta.platform, [], 64)}`,
     `total=${summary.totalRequests} failures=${summary.failureCount} medianMs=${summary.medianDurationMs ?? "-"} maxMs=${summary.maxDurationMs ?? "-"}`,

@@ -14,6 +14,8 @@ import {
   type DesktopUpdaterSnapshot,
   useDesktopUpdater,
 } from "@/lib/desktop";
+import { formatAppDisplayVersion } from "@ai-novel/shared/diagnostics";
+import { APP_BUILD_CHANNEL, APP_BUILD_SHA } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import AppLaunchScreen from "./AppLaunchScreen";
 import LanguageSelect from "@/components/i18n/LanguageSelect";
@@ -183,7 +185,12 @@ function DesktopBootstrapUpdatePanel({ snapshot }: { snapshot: DesktopBootstrapS
       <div className="mt-3 grid gap-2 text-sm text-muted-foreground">
         <div className="flex items-center justify-between gap-3">
           <span>{t("currentVersion")}</span>
-          <span className="font-medium text-foreground">{updater.currentVersion}</span>
+          <span className="font-medium text-foreground">
+            {formatAppDisplayVersion(updater.currentVersion, {
+              channel: APP_BUILD_CHANNEL || updater.channel,
+              sha: APP_BUILD_SHA,
+            })}
+          </span>
         </div>
         <div className="flex items-center justify-between gap-3">
           <span>{t("availableVersion")}</span>
