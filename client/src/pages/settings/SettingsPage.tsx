@@ -15,7 +15,7 @@ import {
   testLLMConnection,
 } from "@/api/settings";
 import { feedbackFromResponse, presentUiFeedback, useTranslation, type UiFeedback } from "@/i18n";
-import { modelError, modelMessage, presentProviderTest, type ProviderTestResult } from "./models/providerPresentation";
+import { isProviderTestFailure, modelError, modelMessage, presentProviderTest, type ProviderTestResult } from "./models/providerPresentation";
 import { queryKeys } from "@/api/queryKeys";
 import ProviderConfigDialog, { type ProviderFormState } from "./components/ProviderConfigDialog";
 import ProviderSettingsSection from "./components/ProviderSettingsSection";
@@ -463,6 +463,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
           isBalanceLoading={providerBalancesQuery.isLoading}
           testingProvider={testMutation.isPending ? testMutation.variables?.provider : undefined}
           providerTestResults={Object.fromEntries(Object.entries(providerTestResults).map(([provider, result]) => [provider, presentProviderTest(result)]))}
+          providerTestFailures={Object.fromEntries(Object.entries(providerTestResults).map(([provider, result]) => [provider, isProviderTestFailure(result)]))}
           refreshingModelProvider={refreshModelsMutation.isPending ? refreshModelsMutation.variables : undefined}
           refreshingBalanceProvider={refreshBalanceMutation.isPending ? refreshBalanceMutation.variables : undefined}
           reasoningProvider={modelControlsMutation.isPending ? modelControlsMutation.variables?.provider : undefined}
@@ -534,6 +535,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         onTest={handleTestProviderDialog}
         testDisabled={testMutation.isPending || !form.model.trim() || !form.baseURL.trim()}
         testResult={presentProviderTest(dialogTestResult)}
+        testFailed={isProviderTestFailure(dialogTestResult)}
         onDeleteCustomProvider={handleDeleteCustomProvider}
         deleteDisabled={deleteCustomProviderMutation.isPending}
         deleteLabel={deleteCustomProviderMutation.isPending ? t("modelManagement.deleting") : t("delete")}

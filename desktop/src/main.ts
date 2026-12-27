@@ -683,6 +683,26 @@ async function showBootstrapFailureDialog(error: unknown): Promise<void> {
   }
 }
 
+function validateSafeExternalHttpsUrl(rawUrl: unknown): string {
+  if (typeof rawUrl !== "string") {
+    throw new Error("无效的外部链接。");
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048 || /[\x00-\x1f\x7f]/.test(trimmed)) {
+    throw new Error("外部链接长度或格式不受支持。");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("外部链接格式无效。");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("仅允许通过外部浏览器打开 HTTPS 链接。");
+  }
+  return parsed.toString();
+}
+
 function registerDesktopIpcHandlers(): void {
   const onboardingTips = createOnboardingTipStore(
     path.join(resolveDesktopAppDataDir(), "preferences", "onboarding-tips.json"),
@@ -715,6 +735,11 @@ function registerDesktopIpcHandlers(): void {
       throw new Error("诊断上报开关无效。");
     }
     return desktopDiagnostics.setEnabled(enabled);
+  });
+  ipcMain.handle("desktop:open-external-url", async (_event, rawUrl: unknown) => {
+    const safeUrl = validateSafeExternalHttpsUrl(rawUrl);
+    await shell.openExternal(safeUrl);
+    return { opened: true };
   });
   ipcMain.handle("desktop:open-data-backup-directory", () => {
     const dir = resolveDesktopFullBackupRoot();

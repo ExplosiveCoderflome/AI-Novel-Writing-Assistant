@@ -214,6 +214,15 @@ export async function setDesktopDiagnosticsEnabled(enabled: boolean): Promise<De
   return getDesktopBridge()?.setDiagnosticsEnabled?.(enabled) ?? null;
 }
 
+export async function openDesktopExternalUrl(url: string): Promise<boolean> {
+  const bridge = getDesktopBridge();
+  if (!bridge?.openExternalUrl) {
+    return false;
+  }
+  const result = await bridge.openExternalUrl(url);
+  return Boolean(result?.opened);
+}
+
 export function useDesktopBootstrap(): DesktopBootstrapSnapshot {
   const [snapshot, setSnapshot] = useState<DesktopBootstrapSnapshot>(DEFAULT_BOOTSTRAP_SNAPSHOT);
 

@@ -127,3 +127,91 @@ test("demo sentry aligns excluded integrations and strips uncaught prose/prompts
   assert.equal(serialized.includes("DEMO_SECRET"), false);
   assert.match(serialized, /Demo gateway error/);
 });
+
+test("demo gateway proxies diagnostics send-once and feedback for authenticated sessions and rejects unauthenticated or cross-origin calls", async (t) => {
+  const http = require("node:http");
+  const upstreamCalls = [];
+  const upstream = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    upstreamCalls.push({
+      method: req.method,
+      url: req.url,
+      body: Buffer.concat(chunks).toString("utf8"),
+    });
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ success: true, data: { sent: false, reason: "sentry_not_configured" } }));
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  const upstreamPort = upstream.address().port;
+  t.after(() => new Promise((resolve) => upstream.close(resolve)));
+
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "anw-demo-diag-proxy-"));
+  const config = {
+    ...loadConfig({}),
+    port: 0,
+    dataDir,
+    clientDir: path.join(dataDir, "client"),
+    adminToken: "demo-admin-secret-token-for-diagnostics-proxy",
+  };
+  await mkdir(config.clientDir);
+  await writeFile(path.join(config.clientDir, "index.html"), "demo");
+  const manager = {
+    async provision() {},
+    async acquire() {
+      return {
+        port: upstreamPort,
+        accessToken: "internal-sandbox-token",
+        release() {},
+      };
+    },
+    async close() {},
+  };
+  const gateway = await startGateway(config, { manager });
+  t.after(gateway.close);
+
+  // Unauthenticated request -> 401
+  const unauthRes = await fetch(`${gateway.url}/api/diagnostics/send-once`, {
+    method: "POST",
+    headers: { origin: gateway.url, "content-type": "application/json" },
+    body: JSON.stringify({ source: "error_guidance" }),
+  });
+  assert.equal(unauthRes.status, 401);
+
+  // Cross-origin request -> 403
+  const crossRes = await fetch(`${gateway.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: { origin: "https://evil.example", "content-type": "application/json" },
+    body: JSON.stringify({ description: "cross origin test" }),
+  });
+  assert.equal(crossRes.status, 403);
+
+  // Create visitor session via same-origin POST
+  const sessionRes = await fetch(`${gateway.url}/api/demo/sessions`, {
+    method: "POST",
+    headers: { origin: gateway.url },
+  });
+  assert.equal(sessionRes.status, 201);
+  const cookieHeader = sessionRes.headers.get("set-cookie").split(";")[0];
+
+  for (const endpoint of ["/api/diagnostics/send-once", "/api/diagnostics/feedback"]) {
+    const res = await fetch(`${gateway.url}${endpoint}`, {
+      method: "POST",
+      headers: {
+        origin: gateway.url,
+        cookie: cookieHeader,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(
+        endpoint.endsWith("feedback")
+          ? { description: "Demo user bug feedback test" }
+          : { source: "api_error_toast" },
+      ),
+    });
+    assert.equal(res.status, 200, `Expected 200 for ${endpoint}`);
+  }
+  assert.deepEqual(
+    upstreamCalls.map((c) => `${c.method} ${c.url}`),
+    ["POST /api/diagnostics/send-once", "POST /api/diagnostics/feedback"],
+  );
+});

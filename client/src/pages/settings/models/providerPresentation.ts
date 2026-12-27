@@ -16,6 +16,14 @@ export function modelError(error: unknown, fallback: MessageKey): UiMessage | Er
 type ProbeResponse = Awaited<ReturnType<typeof testLLMConnection>>;
 export type ProviderTestResult = { response: ProbeResponse } | { error: unknown } | null;
 
+export function isProviderTestFailure(result: ProviderTestResult): boolean {
+  if (!result) return false;
+  if ("error" in result) return true;
+  const data = result.response.data;
+  if (!data) return false;
+  return data.success === false || data.plain?.ok === false || data.structured?.ok === false;
+}
+
 export function presentProviderTest(result: ProviderTestResult): string {
   if (!result) return "";
   const t = i18n.getFixedT(null, "settingsPages");

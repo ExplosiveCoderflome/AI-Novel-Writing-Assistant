@@ -17,6 +17,7 @@ import helmet from "helmet";
 import morgan from "morgan";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { ASSISTANT_ATTACHMENT_LIMITS } from "@ai-novel/shared/types/assistantEnhancements";
+import { DIAGNOSTICS_FEEDBACK_LIMITS } from "@ai-novel/shared/diagnostics";
 import { ensureRuntimeDatabaseReady } from "./db/runtimeMigrations";
 import { TimelineFinalizationStore } from "./modules/timeline";
 import { recoverInterruptedChapterArtifactSyncsOnStartup } from "./services/novel/chapterEditor/synchronization";
@@ -155,6 +156,9 @@ export function createApp() {
   app.post("/api/outlines/:id/conversation/turns", assistantTurnJsonParser);
   app.post("/api/outlines/:id/volumes/:nodeId/conversation/turns", assistantTurnJsonParser);
   app.post("/api/outlines/:id/chapters/:nodeId/conversation/turns", assistantTurnJsonParser);
+  const diagnosticsFeedbackJsonParser = express.json({ limit: DIAGNOSTICS_FEEDBACK_LIMITS.maxRequestBodyBytes });
+  app.post("/api/diagnostics/send-once", diagnosticsFeedbackJsonParser);
+  app.post("/api/diagnostics/feedback", diagnosticsFeedbackJsonParser);
   app.use(express.json({ limit: jsonBodyLimit }));
 
   app.use("/api", authMiddleware);

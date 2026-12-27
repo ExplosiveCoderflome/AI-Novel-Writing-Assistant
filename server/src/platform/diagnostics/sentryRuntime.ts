@@ -2,15 +2,24 @@ import { randomUUID } from "node:crypto";
 import * as Sentry from "@sentry/node";
 import {
   COMMON_EXCLUDED_SENTRY_INTEGRATIONS,
+  DIAGNOSTICS_FEEDBACK_LIMITS,
   classifyDiagnosticError,
   classifyDiagnosticOutcome,
   createSanitizedModelFailureError,
+  formatDiagnosticsCompactSummary,
   redactSensitiveText,
   sanitizeDiagnosticRecord,
+  sanitizeDiagnosticToken,
+  sanitizeFeedbackContact,
   sanitizeSentryBreadcrumb,
   sanitizeSentryEvent,
+  sanitizeUserFeedbackText,
+  type BugFeedbackSubmitInput,
+  type BugFeedbackSubmitResult,
   type DiagnosticRequestRecord,
   type DiagnosticsStatusSnapshot,
+  type OneShotDiagnosticSendInput,
+  type OneShotDiagnosticSendResult,
 } from "@ai-novel/shared/diagnostics";
 import {
   readDesktopTelemetryPreference,
@@ -141,6 +150,69 @@ export class ServerSentryRuntime {
     return true;
   }
 
+  private wrapTransportWithFailureTracker(
+    onFailure: () => void,
+  ): (options: Parameters<typeof Sentry.makeNodeTransport>[0]) => SentryTransport {
+    const baseFactory = this.transportFactory
+      ? (transportOpts: unknown) => this.transportFactory!(transportOpts)
+      : Sentry.makeNodeTransport;
+    return (transportOpts) => {
+      const inner = baseFactory(transportOpts);
+      return {
+        send: async (envelope) => {
+          try {
+            const response = await inner.send(envelope);
+            if (response && typeof response.statusCode === "number" && response.statusCode >= 400) {
+              onFailure();
+            }
+            return response;
+          } catch (error) {
+            onFailure();
+            throw error;
+          }
+        },
+        flush: (timeout) => inner.flush(timeout),
+      };
+    };
+  }
+
+  private createEphemeralClient(config: DiagnosticsConfig): {
+    client: Sentry.NodeClient;
+    scope: Sentry.Scope;
+    didFailTransport: () => boolean;
+  } {
+    let transportFailed = false;
+    const client = new Sentry.NodeClient({
+      dsn: config.sentryDsn,
+      release: config.release,
+      environment: config.environment,
+      tracesSampleRate: 0,
+      dataCollection: ZERO_PII_DATA_COLLECTION,
+      includeServerName: false,
+      maxBreadcrumbs: 0,
+      transport: this.wrapTransportWithFailureTracker(() => {
+        transportFailed = true;
+      }),
+      beforeSend: (event) => sanitizeSentryEvent(event as unknown as Record<string, unknown>) as unknown as typeof event,
+      stackParser: Sentry.defaultStackParser,
+      integrations: [],
+    });
+    // @sentry/node captureFeedback bypasses beforeSend, so sanitize via event processor.
+    client.addEventProcessor((event) => {
+      if (event.type === "feedback") {
+        return sanitizeSentryEvent(event as unknown as Record<string, unknown>) as unknown as typeof event;
+      }
+      return event;
+    });
+    const scope = new Sentry.Scope();
+    scope.setClient(client);
+    scope.setTag("runtime", config.runtime);
+    scope.setTag("platform", config.platform);
+    scope.setTag("app_component", config.runtime === "desktop" ? "desktop-server" : config.runtime);
+    client.init();
+    return { client, scope, didFailTransport: () => transportFailed };
+  }
+
   private activateClient(config: DiagnosticsConfig): void {
     if (this.client && this.activeConfig?.sentryDsn === config.sentryDsn && this.activeConfig?.release === config.release) {
       return;
@@ -181,6 +253,15 @@ export class ServerSentryRuntime {
     };
 
     const client = new Sentry.NodeClient(clientOptions);
+    client.addEventProcessor((event) => {
+      if (event.type === "feedback") {
+        if (!this.client) {
+          return null;
+        }
+        return sanitizeSentryEvent(event as unknown as Record<string, unknown>) as unknown as typeof event;
+      }
+      return event;
+    });
     const scope = new Sentry.Scope();
     scope.setClient(client);
     scope.setTag("runtime", config.runtime);
@@ -557,6 +638,289 @@ export class ServerSentryRuntime {
       release: config.release,
       environment: config.environment,
     };
+  }
+
+  async sendOneShotDiagnostic(input: OneShotDiagnosticSendInput = {}): Promise<OneShotDiagnosticSendResult> {
+    const config = this.resolveConfigFn();
+    const telemetryEnabled = this.getEffectiveTelemetryEnabled(config);
+    if (!config.sentryDsn) {
+      return {
+        sent: false,
+        reason: "sentry_not_configured",
+        eventId: null,
+        release: config.release,
+        environment: config.environment,
+        telemetryEnabled,
+      };
+    }
+
+    const recent = this.store.listRecent(20);
+    const summary = this.store.getSummary();
+    const latestFailure = recent.find((item) => item.category !== "success") ?? recent[0] ?? null;
+
+    const provider = sanitizeDiagnosticToken(input.provider ?? latestFailure?.provider, "unknown", 64);
+    const model = sanitizeDiagnosticToken(input.model ?? latestFailure?.model, "unknown", 96);
+    const category = input.category ?? latestFailure?.category ?? "local_exception";
+    const httpStatus = typeof input.httpStatus === "number"
+      && Number.isInteger(input.httpStatus)
+      && input.httpStatus >= 100
+      && input.httpStatus <= 599
+      ? input.httpStatus
+      : latestFailure?.httpStatus ?? null;
+    const errorCode = input.errorCode
+      ? sanitizeDiagnosticToken(input.errorCode, "unknown", 64)
+      : latestFailure?.errorCode ?? null;
+    const requestProtocol = input.requestProtocol
+      ? sanitizeDiagnosticToken(input.requestProtocol, "unknown", 48)
+      : latestFailure?.requestProtocol ?? null;
+    const operation = sanitizeDiagnosticToken(input.operation ?? latestFailure?.operation ?? "manual_one_shot", "manual_one_shot", 64);
+    const source = sanitizeDiagnosticToken(input.source ?? "error_guidance", "error_guidance", 64);
+    const durationMs = latestFailure ? Math.max(0, Math.round(latestFailure.durationMs)) : 0;
+
+    const record: DiagnosticRequestRecord = sanitizeDiagnosticRecord({
+      id: randomUUID(),
+      timestamp: new Date().toISOString(),
+      provider,
+      model,
+      durationMs,
+      category,
+      httpStatus,
+      errorCode,
+      requestProtocol,
+      operation,
+      release: config.release,
+      platform: config.platform,
+      runtime: config.runtime,
+    });
+
+    const useActiveClient = Boolean(this.isActive() && this.client && this.scope);
+    const ephemeral = useActiveClient ? null : this.createEphemeralClient(config);
+    const targetClient = useActiveClient ? this.client! : ephemeral!.client;
+    const targetScope = (useActiveClient ? this.scope! : ephemeral!.scope).clone();
+
+    targetScope.setTag("one_shot_diagnostic", "true");
+    targetScope.setTag("user_initiated", "true");
+    targetScope.setTag("feedback_source", source);
+    targetScope.setTag("provider", record.provider);
+    targetScope.setTag("model", record.model);
+    targetScope.setTag("category", record.category);
+    targetScope.setTag("result_category", record.category);
+    if (record.httpStatus !== null) {
+      targetScope.setTag("http_status", String(record.httpStatus));
+    }
+    if (record.errorCode) {
+      targetScope.setTag("error_code", record.errorCode);
+    }
+    if (record.requestProtocol) {
+      targetScope.setTag("request_protocol", record.requestProtocol);
+    }
+    if (record.operation) {
+      targetScope.setTag("operation", record.operation);
+    }
+    targetScope.setExtras({
+      oneShot: true,
+      userInitiated: true,
+      source,
+      durationMs: record.durationMs,
+      provider: record.provider,
+      model: record.model,
+      category: record.category,
+      httpStatus: record.httpStatus,
+      errorCode: record.errorCode,
+      requestProtocol: record.requestProtocol,
+      operation: record.operation,
+      release: config.release,
+      platform: config.platform,
+      runtime: config.runtime,
+      totalRequests: summary.totalRequests,
+      recentFailureCount: summary.failureCount,
+      triggeredAt: record.timestamp,
+    });
+    targetScope.setContext("diagnostics", {
+      oneShot: true,
+      userInitiated: true,
+      source,
+      durationMs: record.durationMs,
+      provider: record.provider,
+      model: record.model,
+      category: record.category,
+      httpStatus: record.httpStatus,
+      errorCode: record.errorCode,
+      requestProtocol: record.requestProtocol,
+      operation: record.operation,
+      release: config.release,
+      platform: config.platform,
+      runtime: config.runtime,
+      totalRequests: summary.totalRequests,
+      recentFailureCount: summary.failureCount,
+    });
+
+    try {
+      const syntheticError = createSanitizedModelFailureError(record);
+      const eventId = targetClient.captureException(syntheticError, undefined, targetScope) ?? null;
+      const flushed = await targetClient.flush(3000);
+      const failed = !flushed || Boolean(ephemeral?.didFailTransport());
+      if (failed) {
+        return {
+          sent: false,
+          reason: "send_failed",
+          eventId: null,
+          release: config.release,
+          environment: config.environment,
+          telemetryEnabled,
+        };
+      }
+      return {
+        sent: true,
+        eventId,
+        release: config.release,
+        environment: config.environment,
+        telemetryEnabled,
+      };
+    } catch {
+      return {
+        sent: false,
+        reason: "send_failed",
+        eventId: null,
+        release: config.release,
+        environment: config.environment,
+        telemetryEnabled,
+      };
+    } finally {
+      if (ephemeral) {
+        try {
+          await ephemeral.client.close(1000);
+        } catch {
+          // Ignore ephemeral teardown errors.
+        }
+      }
+    }
+  }
+
+  async submitBugFeedback(input: BugFeedbackSubmitInput): Promise<BugFeedbackSubmitResult> {
+    const config = this.resolveConfigFn();
+    const includeSummary = input.includeDiagnosticsSummary !== false;
+    if (!config.sentryDsn) {
+      return {
+        sent: false,
+        reason: "sentry_not_configured",
+        eventId: null,
+        release: config.release,
+        environment: config.environment,
+        includedDiagnosticsSummary: includeSummary,
+      };
+    }
+
+    const description = sanitizeUserFeedbackText(input.description, DIAGNOSTICS_FEEDBACK_LIMITS.maxDescriptionLength);
+    const contact = sanitizeFeedbackContact(input.contact);
+    const source = sanitizeDiagnosticToken(input.source ?? "in_app_bug_form", "in_app_bug_form", 64);
+    const associatedEventId = typeof input.associatedEventId === "string"
+      && /^[0-9a-f]{32}$/i.test(input.associatedEventId.trim())
+      ? input.associatedEventId.trim().toLowerCase()
+      : undefined;
+
+    const summary = this.store.getSummary();
+    const compactSummary = includeSummary
+      ? formatDiagnosticsCompactSummary({
+        meta: {
+          generatedAt: new Date().toISOString(),
+          release: config.release,
+          version: config.version,
+          runtime: config.runtime,
+          platform: config.platform,
+          osVersion: config.osVersion,
+          telemetryEnabled: this.getEffectiveTelemetryEnabled(config),
+          sentryConfigured: true,
+        },
+        records: this.store.listRecent(100),
+      })
+      : "";
+
+    const composedMessage = compactSummary
+      ? `${description}\n\n[Diagnostics Metadata]\n${compactSummary}`
+      : description;
+
+    const useActiveClient = Boolean(this.isActive() && this.client && this.scope);
+    const ephemeral = useActiveClient ? null : this.createEphemeralClient(config);
+    const targetClient = useActiveClient ? this.client! : ephemeral!.client;
+    const targetScope = (useActiveClient ? this.scope! : ephemeral!.scope).clone();
+
+    targetScope.setTag("user_initiated", "true");
+    targetScope.setTag("feedback_source", source);
+    targetScope.setExtras({
+      userInitiated: true,
+      source,
+      release: config.release,
+      platform: config.platform,
+      runtime: config.runtime,
+      includedDiagnosticsSummary: includeSummary,
+      ...(includeSummary ? {
+        totalRequests: summary.totalRequests,
+        recentFailureCount: summary.failureCount,
+        diagnosticsSummary: compactSummary,
+      } : {}),
+      triggeredAt: new Date().toISOString(),
+    });
+    if (includeSummary) {
+      targetScope.setContext("diagnostics", {
+        release: config.release,
+        platform: config.platform,
+        runtime: config.runtime,
+        totalRequests: summary.totalRequests,
+        recentFailureCount: summary.failureCount,
+        diagnosticsSummary: compactSummary,
+      });
+    }
+
+    try {
+      const eventId = Sentry.captureFeedback(
+        {
+          message: composedMessage,
+          ...(contact.email ? { email: contact.email } : {}),
+          ...(contact.name ? { name: contact.name } : {}),
+          source,
+          ...(associatedEventId ? { associatedEventId } : {}),
+        },
+        {},
+        targetScope,
+      ) ?? null;
+      const flushed = await targetClient.flush(3000);
+      const failed = !flushed || Boolean(ephemeral?.didFailTransport());
+      if (failed) {
+        return {
+          sent: false,
+          reason: "send_failed",
+          eventId: null,
+          release: config.release,
+          environment: config.environment,
+          includedDiagnosticsSummary: includeSummary,
+        };
+      }
+      return {
+        sent: true,
+        eventId,
+        release: config.release,
+        environment: config.environment,
+        includedDiagnosticsSummary: includeSummary,
+      };
+    } catch {
+      return {
+        sent: false,
+        reason: "send_failed",
+        eventId: null,
+        release: config.release,
+        environment: config.environment,
+        includedDiagnosticsSummary: includeSummary,
+      };
+    } finally {
+      if (ephemeral) {
+        try {
+          await ephemeral.client.close(1000);
+        } catch {
+          // Ignore ephemeral teardown errors.
+        }
+      }
+    }
   }
 
   exportIssueReport(): string {

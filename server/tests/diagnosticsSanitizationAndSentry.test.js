@@ -6,15 +6,21 @@ const os = require("node:os");
 const path = require("node:path");
 const {
   COMMON_EXCLUDED_SENTRY_INTEGRATIONS,
+  DIAGNOSTICS_FEEDBACK_LIMITS,
+  MAX_GITHUB_ISSUE_URL_LENGTH,
+  buildGithubBugIssueUrl,
   classifyDiagnosticError,
   classifyDiagnosticOutcome,
   redactSensitiveText,
   sanitizeSentryBreadcrumb,
   sanitizeSentryEvent,
   sanitizeStackFramePath,
+  sanitizeUserFeedbackText,
 } = require("@ai-novel/shared/diagnostics");
 const { LocalDiagnosticStore, ServerSentryRuntime } = require("../dist/platform/diagnostics");
 const { attachLLMUsageTracking } = require("../dist/llm/compatibility/invocation");
+const { demoRequestPolicy } = require("../dist/platform/deployment/demo/http");
+const { resetDiagnosticsRateLimits } = require("../dist/routes/diagnostics");
 const { prisma } = require("../dist/db/prisma");
 const { createApp } = require("../dist/app");
 
@@ -656,4 +662,301 @@ test("HTTP health, export, and protected sentry-test endpoints enforce security 
     headers: { "X-Diagnostics-Token": "very-secret-test-token" },
   });
   assert.equal(noDsnRes.status, 503);
+});
+
+test("one-shot active diagnostic send works when desktop telemetry is OFF without mutating preference or leaking secrets", async (t) => {
+  const dir = makeTempDir("anw-oneshot-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  let persistedPref = { enabled: false };
+  let writePrefCalls = 0;
+  const { envelopes, transportFactory } = createMemoryTransport();
+  const store = new LocalDiagnosticStore({ filePath: path.join(dir, "req.ndjson") });
+  const runtime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ runtime: "desktop", release: "anwa-desktop@0.9.10" }),
+    readTelemetryPreference: () => persistedPref,
+    writeTelemetryPreference: (enabled) => {
+      writePrefCalls += 1;
+      persistedPref = { enabled };
+      return persistedPref;
+    },
+    transportFactory,
+    useGlobalClient: false,
+  });
+
+  t.after(() => runtime.shutdown());
+
+  const initialStatus = runtime.initialize();
+  assert.equal(initialStatus.telemetryEnabled, false);
+  assert.equal(initialStatus.telemetryActive, false);
+
+  runtime.recordLlmOutcome({
+    provider: "deepseek",
+    model: "deepseek-chat",
+    durationMs: 4200,
+    status: "failed",
+    requestProtocol: "openai_compatible",
+    operation: "chapter_draft",
+    error: Object.assign(new Error("林晚推开青铜古门 sk-secret-1234567890 C:\\Users\\Alice\\ws.db"), { status: 502 }),
+    secrets: ["sk-secret-1234567890"],
+  });
+  assert.equal(envelopes.length, 0, "default OFF desktop must not auto-send on error");
+
+  const oneShotResult = await runtime.sendOneShotDiagnostic({
+    source: "api_error_toast",
+    provider: "deepseek",
+    model: "deepseek-chat",
+  });
+  assert.equal(oneShotResult.sent, true);
+  assert.ok(oneShotResult.eventId);
+  assert.equal(oneShotResult.telemetryEnabled, false);
+  assert.equal(persistedPref.enabled, false);
+  assert.equal(writePrefCalls, 0);
+  assert.equal(runtime.isActive(), false);
+  assert.equal(runtime.getStatusSnapshot().telemetryEnabled, false);
+  assert.equal(envelopes.length, 1);
+
+  const payloadJson = JSON.stringify(envelopes[0]);
+  assert.equal(payloadJson.includes("sk-secret-1234567890"), false);
+  assert.equal(payloadJson.includes("林晚推开青铜古门"), false);
+  assert.equal(payloadJson.includes("Alice"), false);
+  assert.match(payloadJson, /one_shot_diagnostic/);
+  assert.match(payloadJson, /deepseek-chat/);
+
+  // Graceful fallback when DSN is not configured.
+  const noDsnRuntime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ runtime: "desktop", sentryDsn: "" }),
+    readTelemetryPreference: () => ({ enabled: false }),
+    transportFactory,
+    useGlobalClient: false,
+  });
+  const missingResult = await noDsnRuntime.sendOneShotDiagnostic({ source: "settings_card" });
+  assert.equal(missingResult.sent, false);
+  assert.equal(missingResult.reason, "sentry_not_configured");
+  assert.equal(missingResult.telemetryEnabled, false);
+  assert.equal(envelopes.length, 1);
+});
+
+test("in-app bug feedback sends sanitized Sentry feedback envelope even when telemetry is OFF and honors summary toggle", async (t) => {
+  const dir = makeTempDir("anw-feedback-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  let persistedPref = { enabled: false };
+  const { envelopes, transportFactory } = createMemoryTransport();
+  const store = new LocalDiagnosticStore({ filePath: path.join(dir, "req.ndjson") });
+  const runtime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ runtime: "desktop", release: "anwa-desktop@0.9.10" }),
+    readTelemetryPreference: () => persistedPref,
+    writeTelemetryPreference: (enabled) => {
+      persistedPref = { enabled };
+      return persistedPref;
+    },
+    transportFactory,
+    useGlobalClient: false,
+  });
+  t.after(() => runtime.shutdown());
+
+  runtime.initialize();
+  runtime.recordLlmOutcome({
+    provider: "openai",
+    model: "gpt-4o-mini",
+    durationMs: 1234,
+    status: "failed",
+    requestProtocol: "openai_compatible",
+    operation: "outline_plan",
+    error: Object.assign(new Error("timeout"), { code: "ETIMEDOUT" }),
+  });
+
+  const secretKey = "sk-proj-FEEDBACK_SECRET_KEY_123456";
+  const fakeDsn = "https://abc123def456@o123456.ingest.sentry.io/999999";
+  const winPath = "C:\\Users\\AliceSmith\\AppData\\Local\\secret.db";
+  const linuxPath = "/home/bobsmith/novel/draft.txt";
+
+  // 1) With summary attached
+  const withSummary = await runtime.submitBugFeedback({
+    description: `Generating outline failed. Bearer ${secretKey} dsn=${fakeDsn} win=${winPath} linux=${linuxPath}`,
+    contact: "author@example.com",
+    includeDiagnosticsSummary: true,
+    source: "error_guidance",
+  });
+  assert.equal(withSummary.sent, true);
+  assert.equal(withSummary.includedDiagnosticsSummary, true);
+  assert.equal(persistedPref.enabled, false);
+  assert.equal(runtime.isActive(), false);
+  assert.equal(envelopes.length, 1);
+
+  const feedbackItem = envelopes[0][1][0];
+  assert.equal(feedbackItem[0].type, "feedback");
+  const feedbackEvent = feedbackItem[1];
+  assert.equal(feedbackEvent.type, "feedback");
+  assert.equal(feedbackEvent.server_name, undefined);
+  assert.equal(feedbackEvent.user, undefined);
+  assert.equal(feedbackEvent.contexts.feedback.contact_email, "author@example.com");
+  assert.match(feedbackEvent.contexts.feedback.message, /\[Diagnostics Metadata\]/);
+  assert.match(feedbackEvent.contexts.feedback.message, /gpt-4o-mini/);
+  const jsonWithSummary = JSON.stringify(feedbackEvent);
+  for (const forbidden of [secretKey, fakeDsn, "AliceSmith", "bobsmith", "secret.db", "draft.txt"]) {
+    assert.equal(jsonWithSummary.includes(forbidden), false, `feedback envelope leaked: ${forbidden}`);
+  }
+
+  // 2) Without summary attached
+  const withoutSummary = await runtime.submitBugFeedback({
+    description: "Settings toggle button flickers when clicked quickly.",
+    includeDiagnosticsSummary: false,
+    source: "settings_card",
+  });
+  assert.equal(withoutSummary.sent, true);
+  assert.equal(withoutSummary.includedDiagnosticsSummary, false);
+  const secondEvent = envelopes[1][1][0][1];
+  assert.equal(secondEvent.contexts.feedback.message.includes("[Diagnostics Metadata]"), false);
+  assert.equal(secondEvent.contexts.diagnostics, undefined);
+
+  // 3) Unconfigured DSN degrades gracefully
+  const noDsnRuntime = new ServerSentryRuntime({
+    store,
+    resolveConfig: () => createTestConfig({ sentryDsn: "" }),
+    transportFactory,
+    useGlobalClient: false,
+  });
+  const unconfigured = await noDsnRuntime.submitBugFeedback({
+    description: "Testing unconfigured DSN fallback behavior.",
+  });
+  assert.equal(unconfigured.sent, false);
+  assert.equal(unconfigured.reason, "sentry_not_configured");
+});
+
+test("HTTP /api/diagnostics/send-once and /api/diagnostics/feedback enforce validation, body size limits, rate limits, and DSN-free fallback", async (t) => {
+  const prevDsn = process.env.SENTRY_DSN;
+  const prevAccessToken = process.env.AI_NOVEL_ACCESS_TOKEN;
+  delete process.env.SENTRY_DSN;
+  delete process.env.AI_NOVEL_ACCESS_TOKEN;
+  resetDiagnosticsRateLimits();
+  t.after(() => {
+    resetDiagnosticsRateLimits();
+    if (prevDsn === undefined) delete process.env.SENTRY_DSN; else process.env.SENTRY_DSN = prevDsn;
+    if (prevAccessToken === undefined) delete process.env.AI_NOVEL_ACCESS_TOKEN; else process.env.AI_NOVEL_ACCESS_TOKEN = prevAccessToken;
+  });
+
+  const server = await startJsonServer(createApp());
+  t.after(() => server.close());
+
+  // Validation: too short description -> 400
+  const tooShortRes = await fetch(`${server.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ description: "hi" }),
+  });
+  assert.equal(tooShortRes.status, 400);
+
+  // Oversized body (>16KB) -> 413
+  const hugePayload = JSON.stringify({
+    description: "x".repeat(DIAGNOSTICS_FEEDBACK_LIMITS.maxRequestBodyBytes + 1024),
+  });
+  const oversizedRes = await fetch(`${server.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: hugePayload,
+  });
+  assert.equal(oversizedRes.status, 413);
+
+  // Feedback rate limit: 3 allowed, 4th -> 429 with Retry-After
+  for (let i = 0; i < 3; i += 1) {
+    const res = await fetch(`${server.url}/api/diagnostics/feedback`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ description: `Valid feedback report #${i + 1}`, includeDiagnosticsSummary: true }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.success, true);
+    assert.equal(body.data.sent, false);
+    assert.equal(body.data.reason, "sentry_not_configured");
+  }
+  const limitedFeedbackRes = await fetch(`${server.url}/api/diagnostics/feedback`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ description: "Fourth feedback should be rate limited" }),
+  });
+  assert.equal(limitedFeedbackRes.status, 429);
+  assert.ok(Number(limitedFeedbackRes.headers.get("retry-after")) >= 1);
+
+  // One-shot rate limit: 5 allowed, 6th -> 429 with Retry-After
+  for (let i = 0; i < 5; i += 1) {
+    const res = await fetch(`${server.url}/api/diagnostics/send-once`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ source: "error_guidance", provider: "deepseek", model: "deepseek-chat" }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.data.sent, false);
+    assert.equal(body.data.reason, "sentry_not_configured");
+  }
+  const limitedSendOnceRes = await fetch(`${server.url}/api/diagnostics/send-once`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ source: "error_guidance" }),
+  });
+  assert.equal(limitedSendOnceRes.status, 429);
+  assert.ok(Number(limitedSendOnceRes.headers.get("retry-after")) >= 1);
+});
+
+test("GitHub issue URL builder keeps URL length bounded, redacts secrets, and never embeds full reports", () => {
+  const secret = "sk-proj-URL_SECRET_TOKEN_99999999";
+  const url = buildGithubBugIssueUrl({
+    title: `Crash with Bearer ${secret} ${"A".repeat(300)}`,
+    version: "0.9.10",
+    runtime: "desktop",
+    platform: "win32-x64",
+    summaryHint: `Long hint ${"B".repeat(500)} C:\\Users\\Alice\\file.db`,
+    locale: "zh-CN",
+  });
+  assert.ok(url.startsWith("https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/new?"));
+  assert.ok(url.length <= MAX_GITHUB_ISSUE_URL_LENGTH, `URL too long: ${url.length}`);
+  assert.equal(url.includes(secret), false);
+  assert.equal(url.includes("Alice"), false);
+
+  const parsed = new URL(url);
+  assert.equal(parsed.searchParams.get("template"), "bug_report.yml");
+  assert.equal(parsed.searchParams.get("labels"), "bug");
+  assert.equal(parsed.searchParams.get("version"), "v0.9.10");
+  assert.equal(parsed.searchParams.get("platform"), "Windows desktop 桌面版");
+
+  const scrubbed = sanitizeUserFeedbackText(`Line 1\n\n\nLine 2 sk-abc1234567890`);
+  assert.match(scrubbed, /Line 1\n\nLine 2/);
+  assert.equal(scrubbed.includes("sk-abc1234567890"), false);
+});
+
+test("demoRequestPolicy allows POST /diagnostics/send-once and /diagnostics/feedback even in read-only mode", (t) => {
+  const prevReadOnly = process.env.AI_NOVEL_DEMO_READ_ONLY;
+  const prevProvider = process.env.AI_NOVEL_DEMO_PROVIDER;
+  const prevModel = process.env.AI_NOVEL_DEMO_MODEL;
+  process.env.AI_NOVEL_DEMO_READ_ONLY = "true";
+  delete process.env.AI_NOVEL_DEMO_PROVIDER;
+  delete process.env.AI_NOVEL_DEMO_MODEL;
+  t.after(() => {
+    if (prevReadOnly === undefined) delete process.env.AI_NOVEL_DEMO_READ_ONLY; else process.env.AI_NOVEL_DEMO_READ_ONLY = prevReadOnly;
+    if (prevProvider === undefined) delete process.env.AI_NOVEL_DEMO_PROVIDER; else process.env.AI_NOVEL_DEMO_PROVIDER = prevProvider;
+    if (prevModel === undefined) delete process.env.AI_NOVEL_DEMO_MODEL; else process.env.AI_NOVEL_DEMO_MODEL = prevModel;
+  });
+
+  for (const [reqPath, body] of [
+    ["/diagnostics/send-once", { source: "api_error_toast", provider: "deepseek", model: "deepseek-chat" }],
+    ["/diagnostics/feedback", { description: "Demo feedback test message", includeDiagnosticsSummary: true }],
+  ]) {
+    let calledNext = false;
+    let statusCode = null;
+    const req = { method: "POST", path: reqPath, body, query: {} };
+    const res = {
+      status(code) { statusCode = code; return this; },
+      json() { return this; },
+      end() { return this; },
+    };
+    demoRequestPolicy(req, res, () => { calledNext = true; });
+    assert.equal(calledNext, true, `demoRequestPolicy should allow POST ${reqPath}`);
+    assert.equal(statusCode, null);
+  }
 });

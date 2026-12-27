@@ -943,5 +943,7 @@ export default {
   "diagnosticsDesktopOnly": "匿名诊断上报开关仅在桌面版设置中可用。",
   "diagnosticsTestDisabled": "诊断测试事件接口未启用，请先配置 SENTRY_TEST_EVENT_TOKEN。",
   "diagnosticsTestUnauthorized": "诊断测试事件验证口令无效。",
-  "diagnosticsSentryNotConfigured": "Sentry 尚未配置 DSN 或当前未处于启用状态。"
+  "diagnosticsSentryNotConfigured": "Sentry 尚未配置 DSN 或当前未处于启用状态。",
+  "diagnosticsRateLimited": "操作过于频繁，请稍后再试。",
+  "diagnosticsFeedbackDescriptionRequired": "请补充有效的问题描述后再提交。"
 } as const;

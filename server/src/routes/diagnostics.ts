@@ -1,7 +1,14 @@
 import { timingSafeEqual } from "node:crypto";
 import { Router, type Request } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
-import type { DiagnosticsStatusSnapshot } from "@ai-novel/shared/diagnostics";
+import {
+  DIAGNOSTICS_FEEDBACK_LIMITS,
+  DIAGNOSTIC_RESULT_CATEGORIES,
+  sanitizeUserFeedbackText,
+  type BugFeedbackSubmitResult,
+  type DiagnosticsStatusSnapshot,
+  type OneShotDiagnosticSendResult,
+} from "@ai-novel/shared/diagnostics";
 import { z } from "zod";
 import { resolveDiagnosticsConfig } from "../config/diagnostics";
 import { AppError } from "../middleware/errorHandler";
@@ -13,6 +20,79 @@ const router = Router();
 const telemetryToggleSchema = z.object({
   enabled: z.boolean(),
 });
+
+const oneShotDiagnosticSchema = z.object({
+  source: z.string().trim().max(64).optional(),
+  provider: z.string().trim().max(64).nullable().optional(),
+  model: z.string().trim().max(96).nullable().optional(),
+  category: z.enum(DIAGNOSTIC_RESULT_CATEGORIES).optional(),
+  httpStatus: z.number().int().min(100).max(599).nullable().optional(),
+  errorCode: z.string().trim().max(64).nullable().optional(),
+  requestProtocol: z.string().trim().max(48).nullable().optional(),
+  operation: z.string().trim().max(64).nullable().optional(),
+}).strict();
+
+const bugFeedbackSchema = z.object({
+  description: z.string().trim()
+    .min(DIAGNOSTICS_FEEDBACK_LIMITS.minDescriptionLength)
+    .max(DIAGNOSTICS_FEEDBACK_LIMITS.maxDescriptionLength),
+  contact: z.string().trim().max(DIAGNOSTICS_FEEDBACK_LIMITS.maxContactLength).optional(),
+  includeDiagnosticsSummary: z.boolean().optional().default(true),
+  source: z.string().trim().max(64).optional(),
+  associatedEventId: z.string().trim().regex(/^[0-9a-f]{32}$/i).nullable().optional(),
+}).strict();
+
+interface RateLimitBucket {
+  timestamps: number[];
+}
+
+function createSlidingWindowRateLimiter(maxRequests: number, windowMs: number) {
+  const buckets = new Map<string, RateLimitBucket>();
+  return {
+    consume(key: string): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
+      const now = Date.now();
+      const cutoff = now - windowMs;
+      if (buckets.size > 500) {
+        for (const [entryKey, entry] of buckets) {
+          const active = entry.timestamps.filter((ts) => ts > cutoff);
+          if (active.length === 0) {
+            buckets.delete(entryKey);
+          } else {
+            entry.timestamps = active;
+          }
+        }
+      }
+      const bucket = buckets.get(key) ?? { timestamps: [] };
+      const recent = bucket.timestamps.filter((ts) => ts > cutoff);
+      if (recent.length >= maxRequests) {
+        bucket.timestamps = recent;
+        buckets.set(key, bucket);
+        const oldest = recent[0] ?? now;
+        const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+        return { allowed: false, retryAfterSeconds };
+      }
+      recent.push(now);
+      bucket.timestamps = recent;
+      buckets.set(key, bucket);
+      return { allowed: true };
+    },
+    reset() {
+      buckets.clear();
+    },
+  };
+}
+
+const sendOnceLimiter = createSlidingWindowRateLimiter(5, 60_000);
+const feedbackLimiter = createSlidingWindowRateLimiter(3, 60_000);
+
+export function resetDiagnosticsRateLimits(): void {
+  sendOnceLimiter.reset();
+  feedbackLimiter.reset();
+}
+
+function resolveRateLimitKey(req: Request): string {
+  return req.ip?.trim() || req.socket?.remoteAddress?.trim() || "local";
+}
 
 function extractVerificationToken(req: Request): string {
   const headerToken = req.get("x-diagnostics-token")?.trim();
@@ -76,6 +156,72 @@ router.get("/export", (_req, res) => {
   res.setHeader("Content-Type", "text/markdown; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="ai-novel-diagnostics-${stamp}.md"`);
   res.status(200).send(markdown);
+});
+
+router.post("/send-once", validate({ body: oneShotDiagnosticSchema }), async (req, res, next) => {
+  try {
+    const rate = sendOnceLimiter.consume(resolveRateLimitKey(req));
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfterSeconds));
+      throw new AppError(
+        "操作过于频繁，请稍后再试。",
+        429,
+        { uiMessage: { key: "serviceErrors:diagnosticsRateLimited" } },
+      );
+    }
+    const result = await serverDiagnosticsRuntime.sendOneShotDiagnostic(
+      req.body as z.infer<typeof oneShotDiagnosticSchema>,
+    );
+    const response: ApiResponse<OneShotDiagnosticSendResult> = {
+      success: true,
+      data: result,
+    };
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json(response);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/feedback", validate({ body: bugFeedbackSchema }), async (req, res, next) => {
+  try {
+    const rate = feedbackLimiter.consume(resolveRateLimitKey(req));
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfterSeconds));
+      throw new AppError(
+        "操作过于频繁，请稍后再试。",
+        429,
+        { uiMessage: { key: "serviceErrors:diagnosticsRateLimited" } },
+      );
+    }
+    const body = req.body as z.infer<typeof bugFeedbackSchema>;
+    const sanitizedDescription = sanitizeUserFeedbackText(
+      body.description,
+      DIAGNOSTICS_FEEDBACK_LIMITS.maxDescriptionLength,
+    );
+    if (!sanitizedDescription) {
+      throw new AppError(
+        "请补充有效的问题描述后再提交。",
+        400,
+        { uiMessage: { key: "serviceErrors:diagnosticsFeedbackDescriptionRequired" } },
+      );
+    }
+    const result = await serverDiagnosticsRuntime.submitBugFeedback({
+      description: sanitizedDescription,
+      contact: body.contact,
+      includeDiagnosticsSummary: body.includeDiagnosticsSummary,
+      source: body.source,
+      associatedEventId: body.associatedEventId ?? null,
+    });
+    const response: ApiResponse<BugFeedbackSubmitResult> = {
+      success: true,
+      data: result,
+    };
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json(response);
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.post("/sentry-test", async (req, res, next) => {

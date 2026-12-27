@@ -1,5 +1,11 @@
 import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
-import type { DiagnosticsStatusSnapshot } from "@ai-novel/shared/diagnostics";
+import type {
+  BugFeedbackSubmitInput,
+  BugFeedbackSubmitResult,
+  DiagnosticsStatusSnapshot,
+  OneShotDiagnosticSendInput,
+  OneShotDiagnosticSendResult,
+} from "@ai-novel/shared/diagnostics";
 import type {
   DirectorAutoApprovalPreferenceSettings,
 } from "@ai-novel/shared/types/autoDirectorApproval";
@@ -43,6 +49,22 @@ export async function exportDiagnosticsReport() {
     responseType: "text",
   });
   return response.data;
+}
+
+export async function sendOneShotDiagnostic(payload: OneShotDiagnosticSendInput = {}) {
+  return (await apiClient.post<ApiResponse<OneShotDiagnosticSendResult>>(
+    "/diagnostics/send-once",
+    payload,
+    { errorPresentation: "inline" },
+  )).data;
+}
+
+export async function submitBugFeedback(payload: BugFeedbackSubmitInput) {
+  return (await apiClient.post<ApiResponse<BugFeedbackSubmitResult>>(
+    "/diagnostics/feedback",
+    payload,
+    { errorPresentation: "inline" },
+  )).data;
 }
 
 export async function getDirectorChapterBudgetSettings() {

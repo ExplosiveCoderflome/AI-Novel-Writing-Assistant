@@ -6,8 +6,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Please fill in as much as you can — reports with version, steps, and screenshots/logs get fixed much faster.
-        感谢报告。版本、复现步骤、截图/日志越全，修得越快。安全漏洞请不要开公开 issue，见 SECURITY.md。
+        Thanks for reporting. Please fill in as much as you can — reports with version, steps, and screenshots/diagnostics get fixed much faster.
+        Tip: You can copy an automatically sanitized diagnostics report from **Settings → Desktop & Maintenance → Diagnostics and log export → Copy for GitHub Issue** (or click **Open GitHub Issue** directly inside the app).
+        感谢报告。版本、复现步骤、截图/诊断报告越全，修得越快。安全漏洞请不要开公开 issue，见 SECURITY.md。
+        小提示：可在应用内「**设置 → 桌面与维护（系统维护）→ 故障诊断与日志导出 → 复制用于提交 Issue**」一键复制已自动脱敏的诊断报告并粘贴到下方日志栏（也可直接点击「去 GitHub 提 Issue」）。
   - type: input
     id: version
     attributes:
@@ -60,8 +62,10 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Screenshots & logs / 截图与日志
-      description: Drag screenshots here. Redact API keys and private manuscript text first. / 先脱敏，不要贴 Key 和隐私稿件
+      label: Screenshots & sanitized diagnostics / 截图与脱敏诊断报告
+      description: Paste the sanitized report from "Settings → Desktop & Maintenance → Diagnostics and log export → Copy for GitHub Issue" (contains NO API keys, prompts, novel prose, or local file paths; used solely for error troubleshooting and bug fixes). Drag screenshots here if helpful. / 请在「设置 → 桌面与维护（系统维护）→ 故障诊断与日志导出」点击「复制用于提交 Issue」后直接粘贴到此（已自动脱敏，不含密钥、正文或本地路径，仅用于错误排查与问题修复）。也可以拖入截图。
+      placeholder: |
+        Paste your sanitized diagnostics report here (Ctrl+V / Cmd+V) / 在此粘贴脱敏诊断报告（Ctrl+V / Cmd+V）
   - type: checkboxes
     id: checks
     attributes:

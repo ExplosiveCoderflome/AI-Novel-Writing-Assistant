@@ -68,3 +68,48 @@ export interface DiagnosticsExportMeta {
   telemetryEnabled: boolean;
   sentryConfigured: boolean;
 }
+
+export const DIAGNOSTICS_FEEDBACK_LIMITS = {
+  minDescriptionLength: 5,
+  maxDescriptionLength: 2000,
+  maxContactLength: 160,
+  maxMetadataSummaryLength: 1200,
+  maxRequestBodyBytes: 16 * 1024,
+} as const;
+
+export interface OneShotDiagnosticSendInput {
+  source?: string;
+  provider?: string | null;
+  model?: string | null;
+  category?: DiagnosticResultCategory;
+  httpStatus?: number | null;
+  errorCode?: string | null;
+  requestProtocol?: string | null;
+  operation?: string | null;
+}
+
+export interface OneShotDiagnosticSendResult {
+  sent: boolean;
+  reason?: "sentry_not_configured" | "send_failed";
+  eventId: string | null;
+  release: string;
+  environment: string;
+  telemetryEnabled: boolean;
+}
+
+export interface BugFeedbackSubmitInput {
+  description: string;
+  contact?: string;
+  includeDiagnosticsSummary?: boolean;
+  source?: string;
+  associatedEventId?: string | null;
+}
+
+export interface BugFeedbackSubmitResult {
+  sent: boolean;
+  reason?: "sentry_not_configured" | "send_failed";
+  eventId: string | null;
+  release: string;
+  environment: string;
+  includedDiagnosticsSummary: boolean;
+}
