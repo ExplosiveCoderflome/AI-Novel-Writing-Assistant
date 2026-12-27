@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld("__AI_NOVEL_DESKTOP__", {
     };
   },
   checkForUpdates: (approvedVersion?: string | null) => ipcRenderer.invoke("desktop:check-for-updates", approvedVersion),
+  openReleasesPage: () => ipcRenderer.invoke("desktop:open-releases-page"),
   quitAndInstall: () => ipcRenderer.invoke("desktop:quit-and-install"),
   openLogsDirectory: () => ipcRenderer.invoke("desktop:open-logs-directory"),
   copyLogPath: () => ipcRenderer.invoke("desktop:copy-log-path"),
