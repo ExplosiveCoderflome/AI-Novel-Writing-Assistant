@@ -474,6 +474,17 @@ export const novelExamples: Record<string, unknown> = {
     authorPreferences: ["〈已确认作者偏好〉"],
     chapters: [{ order: 1, title: "〈章节名〉", content: "〈章节正文〉" }],
   },
+  "novel.editing.safe_chapter_rewrite@v1": {
+    bookTitle: "〈书名〉",
+    chapterOrder: 1,
+    chapterTitle: "〈章节名〉",
+    reason: "〈整章重写说明〉",
+    hardForbiddenRules: ["〈本书硬性禁区〉"],
+    authorPreferences: ["〈已确认作者偏好〉"],
+    previousChapterTail: "〈上一章尾段〉",
+    nextChapterHead: "〈下一章开头〉",
+    chapterContent: "〈当前章节正文〉",
+  },
   "novel.director.adaptive_window_strategy@v1": {
     bookTitle: "〈书名〉",
     fromChapterOrder: 1,

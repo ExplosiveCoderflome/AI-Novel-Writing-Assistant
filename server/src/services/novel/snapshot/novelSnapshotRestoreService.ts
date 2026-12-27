@@ -18,6 +18,7 @@ import type {
 import type { WriteGuardItemOutcome } from "@ai-novel/shared/types/writeGuard";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
+import { isInternalNovelSnapshotTrigger } from "./internalNovelSnapshots";
 import { readPreservedChapterFields } from "../../../modules/planning/outline/constraints";
 import { resolveChapterAuthorProvenance } from "../chapterEditor/domain/chapterProvenance";
 import { extractAttributedVoiceQuotesFromEvidence } from "../characterDialogue/voiceContext";
@@ -91,7 +92,7 @@ export async function previewRestoreFromSnapshot(
   const snapshot = await prisma.novelSnapshot.findFirst({
     where: { id: snapshotId, novelId },
   });
-  if (!snapshot) {
+  if (!snapshot || isInternalNovelSnapshotTrigger(snapshot.triggerType)) {
     throw new AppError("未找到目标版本快照。", 404, { uiMessage: { key: "serviceErrors:versionSnapshotNotFound" } });
   }
 
@@ -529,7 +530,7 @@ export async function executeGuardedSnapshotRestore(params: {
   const snapshot = await prisma.novelSnapshot.findFirst({
     where: { id: snapshotId, novelId },
   });
-  if (!snapshot) {
+  if (!snapshot || isInternalNovelSnapshotTrigger(snapshot.triggerType)) {
     throw new AppError("Snapshot not found.", 404, { uiMessage: { key: "serviceErrors:snapshotNotFound" } });
   }
 

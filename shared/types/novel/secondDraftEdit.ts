@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { UiMessage } from "../api.js";
+import type { ThreeLayerChapterChangeImpactReport } from "./storyReadScope.js";
 
 export const SECOND_DRAFT_PASS_TYPES = [
   "structure",
@@ -102,6 +103,30 @@ export interface SecondDraftUndoReceipt {
   entries: SecondDraftUndoEntry[];
 }
 
+/** Lightweight undo-entry metadata for session listing; never includes full prose. */
+export interface SecondDraftUndoReceiptSummaryEntry {
+  proposalId: string;
+  chapterId: string;
+  chapterOrder: number;
+  beforeContentHash: string;
+  afterContentHash: string;
+}
+
+/**
+ * Session-list receipt: enough to display and undo, without shipping
+ * `beforeContent` / `afterContent` for every historical batch.
+ */
+export interface SecondDraftUndoReceiptSummary {
+  receiptId: string;
+  novelId: string;
+  snapshotId: string;
+  appliedAt: string;
+  createdAt: string;
+  chapterCount: number;
+  affectedChapterOrders: number[];
+  entries: SecondDraftUndoReceiptSummaryEntry[];
+}
+
 export interface SecondDraftBatchApplyResult {
   appliedIds: string[];
   skippedIds: string[];
@@ -115,4 +140,32 @@ export interface SecondDraftBatchApplyResult {
 export interface SecondDraftUndoResult {
   restoredProposalIds: string[];
   blockedItems: Array<{ proposalId: string; reason: string; uiMessage?: UiMessage }>;
+}
+
+/** Author-facing persisted second-draft workspace (survives refresh / restart). */
+export interface SecondDraftPendingSession {
+  sessionId: string;
+  novelId: string;
+  plan: SecondDraftPlan;
+  excludedProposalIds: string[];
+  proposalStatuses: Record<string, SecondDraftProposalStatus>;
+  fromChapterOrder: number | null;
+  toChapterOrder: number | null;
+  selectedPasses: SecondDraftPassType[];
+  completedPasses: SecondDraftPassType[];
+  /** Suggested next pass set after the current batch was applied (multi-pass chaining). */
+  nextPassHint: SecondDraftPassType[] | null;
+  updatedAt: string;
+}
+
+export interface SecondDraftSessionView {
+  pendingSession: SecondDraftPendingSession | null;
+  undoableReceipts: SecondDraftUndoReceiptSummary[];
+}
+
+export interface SafeChapterRewritePreviewResult {
+  candidate: SafeChapterRewriteCandidate;
+  proposal: SecondDraftProposalItem;
+  /** Read-only three-layer impact preview; never persists invalidation markers. */
+  impactReport: ThreeLayerChapterChangeImpactReport | null;
 }

@@ -283,6 +283,7 @@ const promptKeys:Record<string,string>={
   "novel.reader.chapter_cold_read": "flowRunIndependentReaderColdRead",
   "novel.reader.curve_diagnosis": "flowDiagnoseReadingCurveFatigue",
   "novel.editing.second_draft_plan": "flowPlanSecondDraftRevisions",
+  "novel.editing.safe_chapter_rewrite": "flowGenerateSafeChapterRewrite",
   "novel.review.focused_plan": "flowPlanFocusedManuscriptReview",
   "novel.review.focused_chapter_evidence": "flowExtractFocusedReviewChapterEvidence",
   "novel.review.focused_cross_chapter_synthesis": "flowSynthesizeFocusedReviewFindings",

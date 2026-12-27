@@ -574,6 +574,7 @@ export default {
   "flowRunIndependentReaderColdRead": "独立读者逐章冷读",
   "flowDiagnoseReadingCurveFatigue": "诊断读感曲线与疲劳区间",
   "flowPlanSecondDraftRevisions": "制定全书二稿精修建议",
+  "flowGenerateSafeChapterRewrite": "生成整章安全重写候选",
   "flowPlanFocusedManuscriptReview": "制定自然语言专项审查计划",
   "flowExtractFocusedReviewChapterEvidence": "专项审查逐章取证",
   "flowSynthesizeFocusedReviewFindings": "专项审查跨章综合",

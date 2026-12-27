@@ -11,6 +11,7 @@ import { readCreativeIntent } from "./creativeIntentReader";
 import { readStoryFacts, readWorldFacts } from "./worldAndStoryFactsReader";
 import { readCharacterKnowledge } from "./characterAndNarrativeReader";
 import { readPersistedDerivedInvalidations } from "./derivedArtifactInvalidation";
+import { isInternalNovelSnapshotTrigger } from "../snapshot/internalNovelSnapshots";
 
 export const MAINLINE_BRANCH_ID = "main";
 
@@ -126,9 +127,9 @@ export async function readScopedStoryState(
   if (scope.revisionId) {
     const snapshot = await prisma.novelSnapshot.findFirst({
       where: { id: scope.revisionId, novelId: scope.novelId },
-      select: { id: true, snapshotData: true, createdAt: true },
+      select: { id: true, snapshotData: true, createdAt: true, triggerType: true },
     });
-    if (!snapshot) {
+    if (!snapshot || isInternalNovelSnapshotTrigger(snapshot.triggerType)) {
       missingReasons.push(`未找到历史快照版本 ${scope.revisionId}，已拒绝使用最新稿本冒充历史状态`);
       missingReasonUiMessages.push({
         key: "serviceErrors:historicalSnapshotNotFound",

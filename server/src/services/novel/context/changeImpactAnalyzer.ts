@@ -333,6 +333,10 @@ export async function analyzeThreeLayerChapterImpact(
   if (input.persistInvalidation) {
     const { persistedCount } = await persistDerivedArtifactInvalidation(report);
     report.persistedInvalidationCount = persistedCount;
+  } else {
+    // Preview / dry-run paths must never leave this ambiguous — authors and tests
+    // rely on an explicit zero meaning "analyzed but not written to the ledger".
+    report.persistedInvalidationCount = 0;
   }
 
   return report;
