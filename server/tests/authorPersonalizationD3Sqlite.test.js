@@ -10,6 +10,7 @@ const {
   revokeAuthorPreference,
   resolveEffectiveAuthorPreferences,
   exportAuthorPreferences,
+  formatAuthorPreferenceRuleForPrompt,
 } = require("../dist/services/novel/personalization/index.js");
 const { NovelDecisionService } = require("../dist/services/novel/NovelDecisionService.js");
 const { novelContextReader } = require("../dist/services/novel/context/index.js");
@@ -503,13 +504,23 @@ test("D3 Mainline production chain: confirmed preferences reach chapter planner 
       scope: "once",
       chapterOrder: 2,
     });
-    const onceMissingOrderRule = await confirmAuthorPreference({
-      novelId,
-      dimension: "language",
-      title: "缺章号一次性规则",
-      ruleStatement: "缺少目标章号的 once 规则绝不能永久对全书生效。",
-      scope: "once",
-      chapterOrder: null,
+    // Rows written before target validation existed can still lack a chapter; the resolver must ignore them.
+    const onceMissingOrderRule = await prisma.creativeDecision.create({
+      data: {
+        novelId,
+        category: "author_preference_rule",
+        content: JSON.stringify({
+          novelId,
+          dimension: "language",
+          title: "缺章号一次性规则",
+          ruleStatement: "缺少目标章号的 once 规则绝不能永久对全书生效。",
+          scope: "once",
+          chapterOrder: null,
+          exceptions: [],
+          examples: [],
+          active: true,
+        }),
+      },
     });
 
     const charScopedRule = await confirmAuthorPreference({
@@ -780,6 +791,292 @@ test("D3 Mainline production chain: confirmed preferences reach chapter planner 
     contextAssemblyService.build = origBuildState;
     ragServices.hybridRetrievalService.buildContextBlockWithStatus = origRagBuild;
     batchContextCache.invalidate(novelId);
+    await prisma.character.deleteMany({ where: { novelId } });
+    await cleanupNovel(novelId);
+  }
+});
+
+function sceneCardsJson(titles) {
+  return JSON.stringify({
+    targetWordCount: 3000,
+    lengthBudget: { targetWordCount: 3000, softMinWordCount: 2550, softMaxWordCount: 3450, hardMaxWordCount: 3750 },
+    scenes: titles.map((title, index) => ({
+      key: `scene_${index + 1}`,
+      title,
+      purpose: `推进${title}`,
+      entryState: "进入",
+      exitState: "离开",
+      targetWordCount: 1000,
+    })),
+  });
+}
+
+async function withPreferenceServer(run) {
+  const express = require("express");
+  const { z } = require("zod");
+  const { registerNovelV1StudioRoutes } = require("../dist/modules/novel/production/http/novelV1StudioRoutes.js");
+  const { errorHandler } = require("../dist/middleware/errorHandler.js");
+  const app = express();
+  app.use(express.json());
+  const router = express.Router();
+  registerNovelV1StudioRoutes({ router, idParamsSchema: z.object({ id: z.string().trim().min(1) }) });
+  app.use("/api/novels", router);
+  app.use(errorHandler);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  try {
+    await run(`http://127.0.0.1:${server.address().port}/api/novels`);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+function sendJson(url, method, body) {
+  return fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+test("D3 narrow scopes without a target are rejected and never stored or widened to book", async () => {
+  const novelId = "d3-target-required-novel";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "范围校验测试书" } });
+  const base = { dimension: "emotion", title: "克制情绪", ruleStatement: "用动作表达情绪。" };
+  const cases = [
+    [{ scope: "scene" }, "serviceErrors:authorPreferenceSceneTagRequired"],
+    [{ scope: "scene", sceneTag: "   " }, "serviceErrors:authorPreferenceSceneTagRequired"],
+    [{ scope: "character" }, "serviceErrors:authorPreferenceCharacterRequired"],
+    [{ scope: "character", characterId: "" }, "serviceErrors:authorPreferenceCharacterRequired"],
+    [{ scope: "once" }, "serviceErrors:authorPreferenceChapterRequired"],
+    [{ scope: "once", chapterOrder: null }, "serviceErrors:authorPreferenceChapterRequired"],
+  ];
+  try {
+    await withPreferenceServer(async (baseUrl) => {
+      for (const [target, key] of cases) {
+        await assert.rejects(
+          confirmAuthorPreference({ novelId, ...base, ...target }),
+          (error) => error.statusCode === 400 && error.display === undefined && error.details.uiMessage.key === key,
+        );
+        const response = await sendJson(`${baseUrl}/${novelId}/v1/preferences/confirm`, "POST", { ...base, ...target });
+        assert.equal(response.status, 400, JSON.stringify(target));
+        assert.equal((await response.json()).uiMessage.key, key);
+      }
+    });
+    assert.equal(await prisma.creativeDecision.count({ where: { novelId } }), 0, "rejected scopes must not be stored as book rules");
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});
+
+test("D3 character and scene preferences stay with their target and reach planner and writer through scene cards", async () => {
+  const { deriveChapterSceneTags } = require("../dist/services/novel/personalization/index.js");
+  const { prepareChapterPlan } = require("../dist/services/planner/chapter/index.js");
+
+  const novelId = "d3-scene-target-novel";
+  await cleanupNovel(novelId);
+  await prisma.character.deleteMany({ where: { novelId } });
+  await prisma.novel.create({ data: { id: novelId, title: "场景偏好测试书", estimatedChapterCount: 10 } });
+  try {
+    const cards = sceneCardsJson(["雨夜审讯", "走廊对话", "天台告别"]);
+    const tags = deriveChapterSceneTags(cards);
+    assert.ok(tags.includes("雨夜审讯") && tags.includes("推进雨夜审讯"));
+    assert.ok(!tags.includes("scene_1"), "positional scene keys must not name a scene");
+    assert.deepEqual(deriveChapterSceneTags("not json"), []);
+
+    const chapter = await prisma.chapter.create({
+      data: { id: `${novelId}-c1`, novelId, order: 1, title: "第1章", content: "", sceneCards: cards, targetWordCount: 3000 },
+    });
+    const characterA = await prisma.character.create({ data: { id: `${novelId}-a`, novelId, name: "陈默", role: "主角" } });
+    const characterB = await prisma.character.create({ data: { id: `${novelId}-b`, novelId, name: "林晚", role: "配角" } });
+
+    const sceneRule = await confirmAuthorPreference({
+      novelId, dimension: "dialogue", title: "审讯短句", ruleStatement: "对白使用短句。", scope: "scene", sceneTag: " 雨夜审讯 ",
+    });
+    const otherSceneRule = await confirmAuthorPreference({
+      novelId, dimension: "dialogue", title: "海边长句", ruleStatement: "对白舒缓。", scope: "scene", sceneTag: "海边重逢",
+    });
+    const characterRule = await confirmAuthorPreference({
+      novelId, dimension: "character", title: "冷幽默", ruleStatement: "回应带冷幽默。", scope: "character", characterId: characterA.id,
+    });
+
+    const forA = await resolveEffectiveAuthorPreferences({ novelId, chapterOrder: 1, characterIds: [characterA.id] });
+    assert.deepEqual(forA.effectiveRules.map((rule) => rule.id), [characterRule.id]);
+    const forB = await resolveEffectiveAuthorPreferences({ novelId, chapterOrder: 1, characterIds: [characterB.id], sceneTags: tags });
+    assert.deepEqual(forB.effectiveRules.map((rule) => rule.id), [sceneRule.id], "character A's rule must not resolve for character B");
+    const unrelated = await resolveEffectiveAuthorPreferences({ novelId, chapterOrder: 2, sceneTag: "集市闲逛" });
+    assert.deepEqual(unrelated.effectiveRules, []);
+
+    const f2 = await novelContextReader.readAuthorPreferences({ novelId, chapterOrder: 1, sceneTags: tags });
+    assert.deepEqual(f2.data.confirmedDecisions.map((item) => item.id), [sceneRule.id]);
+
+    const plan = await prepareChapterPlan(novelId, chapter.id, {}, {
+      db: prisma,
+      readBookPlan: async () => null,
+      listArcPlans: async () => [],
+      resolveStyleSummary: async () => "无",
+      readPayoff: async () => ({
+        summary: { totalCount: 0, pendingCount: 0, urgentCount: 0, overdueCount: 0, paidOffCount: 0, failedCount: 0, updatedAt: null },
+        items: [],
+        updatedAt: null,
+      }),
+      readDynamics: async () => null,
+      buildStateContext: async () => ({
+        snapshot: {
+          novelId,
+          sourceSnapshotId: null,
+          scopeLabel: "chapter:1",
+          bookContract: {
+            title: "场景偏好测试书", genre: null, targetAudience: null, sellingPoint: null,
+            first30ChapterPromise: null, toneGuardrails: [], hardConstraints: [],
+          },
+          worldState: null,
+          characters: [],
+          narrative: {
+            currentChapterId: chapter.id, currentChapterOrder: 1, currentChapterGoal: "审讯",
+            openConflicts: [], pendingPayoffs: [], urgentPayoffs: [], overduePayoffs: [],
+            publicKnowledge: [], hiddenKnowledge: [], suspenseThreads: [],
+          },
+          timeline: [],
+          createdAt: new Date().toISOString(),
+        },
+        nextAction: "write_chapter",
+        chapterStateGoal: null,
+        protectedSecrets: [],
+        recentTimeline: [],
+      }),
+    });
+    const block = plan.request.contextBlocks.find((item) => item.id === "author_preferences");
+    assert.ok(block.content.includes("审讯短句（仅限场景「雨夜审讯」）"), "scene rule reaches planning with its limit stated");
+    assert.ok(!block.content.includes("海边长句"));
+    assert.ok(!block.content.includes("冷幽默"), "no scheduled participant means no character rule");
+
+    assert.equal(
+      formatAuthorPreferenceRuleForPrompt(characterRule, { characterNames: new Map([[characterA.id, "陈默"]]) }),
+      "[人物] 冷幽默（仅限角色「陈默」）：回应带冷幽默。",
+    );
+    assert.ok(otherSceneRule.id);
+  } finally {
+    await prisma.character.deleteMany({ where: { novelId } });
+    await cleanupNovel(novelId);
+  }
+});
+
+test("D3 management view lists every active rule and supports correction, exceptions, and revocation", async () => {
+  const novelId = "d3-manage-novel";
+  await cleanupNovel(novelId);
+  await prisma.character.deleteMany({ where: { novelId } });
+  await prisma.novel.create({ data: { id: novelId, title: "偏好管理测试书" } });
+  await prisma.chapter.create({
+    data: {
+      id: `${novelId}-c2`, novelId, order: 2, title: "第2章", content: "旧稿保持原样。",
+      sceneCards: sceneCardsJson(["雨夜审讯", "走廊对话", "天台告别"]), targetWordCount: 3000,
+    },
+  });
+  const character = await prisma.character.create({ data: { id: `${novelId}-a`, novelId, name: "陈默", role: "主角" } });
+  try {
+    const base = { novelId, dimension: "plot", ruleStatement: "优先因果反转。" };
+    const book = await confirmAuthorPreference({ ...base, title: "全书", scope: "book" });
+    await confirmAuthorPreference({ ...base, title: "角色", scope: "character", characterId: character.id });
+    await confirmAuthorPreference({ ...base, title: "场景", scope: "scene", sceneTag: "雨夜审讯" });
+    await confirmAuthorPreference({ ...base, title: "单章", scope: "once", chapterOrder: 9 });
+    await confirmAuthorPreference({ ...base, title: "长期", scope: "author_long_term" });
+
+    await withPreferenceServer(async (baseUrl) => {
+      const root = `${baseUrl}/${novelId}/v1/preferences`;
+      const listing = async () => (await (await fetch(`${root}/managed?chapterOrder=2`)).json()).data;
+
+      const first = await listing();
+      assert.equal(first.totalActive, 5);
+      assert.deepEqual(first.groups.map((group) => group.scope), ["book", "character", "scene", "once", "author_long_term"]);
+      assert.deepEqual(first.characters, [{ id: character.id, name: "陈默" }]);
+      assert.deepEqual(first.sceneTagOptions, ["雨夜审讯", "走廊对话", "天台告别"]);
+
+      const effective = (await (await fetch(`${root}?chapterOrder=2`)).json()).data;
+      assert.deepEqual(effective.effectiveRules.map((rule) => rule.title).sort(), ["全书", "长期"].sort());
+
+      const corrected = await sendJson(`${root}/${book.id}`, "PATCH", { ruleStatement: "更正后的要求。" });
+      assert.equal(corrected.status, 200);
+      assert.equal((await corrected.json()).data.scope, "book");
+
+      const emptyException = await sendJson(`${root}/${book.id}/exceptions`, "POST", { note: "没有对象" });
+      assert.equal(emptyException.status, 400);
+      assert.equal((await emptyException.json()).uiMessage.key, "serviceErrors:authorPreferenceExceptionTargetRequired");
+
+      assert.equal((await sendJson(`${root}/${book.id}/exceptions`, "POST", { sceneTag: "雨夜审讯", note: "例外" })).status, 201);
+      assert.equal((await sendJson(`${root}/${book.id}/exceptions/0`, "PUT", { chapterOrder: 2, note: "改为第2章" })).status, 200);
+      let listed = (await listing()).groups[0].rules[0];
+      assert.equal(listed.ruleStatement, "更正后的要求。");
+      assert.deepEqual(listed.exceptions, [{ characterId: null, sceneTag: null, chapterOrder: 2, note: "改为第2章" }]);
+      assert.equal((await sendJson(`${root}/${book.id}/exceptions/5`, "DELETE")).status, 404);
+      assert.equal((await sendJson(`${root}/${book.id}/exceptions/0`, "DELETE")).status, 200);
+      listed = (await listing()).groups[0].rules[0];
+      assert.deepEqual(listed.exceptions, []);
+
+      const foreign = await sendJson(`${baseUrl}/another-novel/v1/preferences/${book.id}`, "PATCH", { title: "越权" });
+      assert.equal(foreign.status, 404);
+
+      assert.equal((await sendJson(`${root}/${book.id}`, "DELETE")).status, 200);
+      assert.equal((await listing()).totalActive, 4);
+      assert.equal((await sendJson(`${root}/${book.id}`, "PATCH", { title: "已撤销" })).status, 404);
+      assert.equal((await sendJson(`${root}/${book.id}/exceptions`, "POST", { chapterOrder: 2, note: "撤销后例外" })).status, 404);
+    });
+    const chapter = await prisma.chapter.findUnique({ where: { id: `${novelId}-c2` } });
+    assert.equal(chapter.content, "旧稿保持原样。");
+  } finally {
+    await prisma.character.deleteMany({ where: { novelId } });
+    await cleanupNovel(novelId);
+  }
+});
+
+test("D3 second draft plan applies scene and character preferences only to matching chapters", async () => {
+  const { generateSecondDraftPlan } = require("../dist/services/novel/editing/index.js");
+  const novelId = "d3-second-draft-prefs";
+  await prisma.character.deleteMany({ where: { novelId } });
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "二稿偏好书" } });
+  try {
+    const characterA = await prisma.character.create({ data: { id: `${novelId}-a`, novelId, name: "陈默", role: "主角" } });
+    const characterB = await prisma.character.create({ data: { id: `${novelId}-b`, novelId, name: "林晚", role: "配角" } });
+    await prisma.chapter.create({
+      data: {
+        id: `${novelId}-c1`,
+        novelId,
+        order: 1,
+        title: "审讯",
+        content: "陈默在雨夜审讯里只回了一句。",
+        sceneCards: sceneCardsJson(["雨夜审讯", "走廊对话", "天台告别"]),
+        targetWordCount: 3000,
+      },
+    });
+    await confirmAuthorPreference({
+      novelId, dimension: "dialogue", title: "审讯短句", ruleStatement: "SECOND_DRAFT_SCENE_RULE", scope: "scene", sceneTag: "雨夜审讯",
+    });
+    await confirmAuthorPreference({
+      novelId, dimension: "dialogue", title: "海边长句", ruleStatement: "SECOND_DRAFT_OTHER_SCENE", scope: "scene", sceneTag: "海边重逢",
+    });
+    await confirmAuthorPreference({
+      novelId, dimension: "dialogue", title: "陈默冷幽默", ruleStatement: "SECOND_DRAFT_CHAR_A", scope: "character", characterId: characterA.id,
+    });
+    await confirmAuthorPreference({
+      novelId, dimension: "dialogue", title: "林晚克制", ruleStatement: "SECOND_DRAFT_CHAR_B", scope: "character", characterId: characterB.id,
+    });
+
+    let captured = "";
+    promptRunner.setPromptRunnerStructuredInvokerForTests(async ({ messages }) => {
+      captured = messages.map((message) => String(message.content)).join("\n");
+      return { data: { summary: "ok", proposals: [] }, tokenUsage: null, repairUsed: false, repairAttempts: 0, diagnostics: {} };
+    });
+    await generateSecondDraftPlan({ novelId, fromChapterOrder: 1, toChapterOrder: 1, passes: ["language"] });
+    assert.match(captured, /SECOND_DRAFT_SCENE_RULE/);
+    assert.match(captured, /SECOND_DRAFT_CHAR_A/);
+    assert.match(captured, /仅限场景「雨夜审讯」/);
+    assert.match(captured, /仅限角色「陈默」/);
+    assert.doesNotMatch(captured, /SECOND_DRAFT_OTHER_SCENE/);
+    assert.doesNotMatch(captured, /SECOND_DRAFT_CHAR_B/);
+  } finally {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
     await prisma.character.deleteMany({ where: { novelId } });
     await cleanupNovel(novelId);
   }

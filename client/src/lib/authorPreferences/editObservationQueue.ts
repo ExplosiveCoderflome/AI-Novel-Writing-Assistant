@@ -24,10 +24,20 @@ export type PendingEditObservationItem = Omit<AuthorEditObservation, "novelId"> 
   recordedAt: string;
 };
 
+export interface ProposalRetryState {
+  failedBatchIds: string[];
+  attempts: number;
+  nextRetryAt: number;
+}
+
 export interface EditObservationQueueState {
   pending: PendingEditObservationItem[];
   dismissedSignatures: string[];
+  proposalRetry?: ProposalRetryState | null;
 }
+
+const PROPOSAL_RETRY_BASE_MS = 30_000;
+const PROPOSAL_RETRY_MAX_MS = 15 * 60_000;
 
 const memoryFallbackStore = new Map<string, string>();
 
@@ -217,6 +227,9 @@ export function loadEditObservationState(novelId: string, storage?: Storage | nu
       dismissedSignatures: Array.isArray(parsed.dismissedSignatures)
         ? parsed.dismissedSignatures.filter((item): item is string => typeof item === "string")
         : [],
+      ...(parsed.proposalRetry && typeof parsed.proposalRetry.nextRetryAt === "number"
+        ? { proposalRetry: parsed.proposalRetry }
+        : {}),
     };
   } catch {
     return { pending: [], dismissedSignatures: [] };
@@ -244,8 +257,8 @@ export function recordEditObservation(
   }
   const deduped = current.pending.filter((item) => item.fingerprint !== observation.fingerprint);
   const next: EditObservationQueueState = {
+    ...current,
     pending: [...deduped, observation].slice(-MAX_PENDING_OBSERVATIONS),
-    dismissedSignatures: current.dismissedSignatures,
   };
   saveEditObservationState(novelId, next, storage);
   return next;
@@ -280,6 +293,30 @@ export function markObservationsConsumed(
   return next;
 }
 
+/**
+ * Keeps the failed batch queued and delays the next attempt with exponential backoff.
+ */
+export function markProposalFailed(
+  novelId: string,
+  failedBatchIds: ReadonlyArray<string>,
+  now: number = Date.now(),
+  storage?: Storage | null,
+): EditObservationQueueState {
+  const current = loadEditObservationState(novelId, storage);
+  const attempts = (current.proposalRetry?.attempts ?? 0) + 1;
+  const delay = Math.min(PROPOSAL_RETRY_BASE_MS * 2 ** (attempts - 1), PROPOSAL_RETRY_MAX_MS);
+  const next: EditObservationQueueState = {
+    ...current,
+    proposalRetry: { failedBatchIds: [...failedBatchIds], attempts, nextRetryAt: now + delay },
+  };
+  saveEditObservationState(novelId, next, storage);
+  return next;
+}
+
+export function isProposalRetryDue(state: EditObservationQueueState, now: number = Date.now()): boolean {
+  return !state.proposalRetry || now >= state.proposalRetry.nextRetryAt;
+}
+
 export function buildCandidateSignature(
   candidate: Pick<AuthorPreferenceCandidate, "dimension" | "title" | "ruleStatement">,
 ): string {
@@ -295,7 +332,7 @@ export function dismissPreferenceCandidate(
   const signature = buildCandidateSignature(candidate);
   const dismissed = Array.from(new Set([...current.dismissedSignatures, signature])).slice(-MAX_DISMISSED_SIGNATURES);
   const next: EditObservationQueueState = {
-    pending: current.pending,
+    ...current,
     dismissedSignatures: dismissed,
   };
   saveEditObservationState(novelId, next, storage);
@@ -310,22 +347,50 @@ export function filterDismissedCandidates(
   return candidates.filter((candidate) => !dismissed.has(buildCandidateSignature(candidate)));
 }
 
+export interface ConfirmPreferenceScopeSelection {
+  scope: AuthorPreferenceScope;
+  /** Explicit target chapter for `once`; defaults to the chapter after the edited one. */
+  chapterOrder?: number | null;
+  characterId?: string | null;
+  sceneTag?: string | null;
+}
+
+export type NormalizedConfirmPreferenceScope =
+  | { ok: true; scope: "once"; chapterOrder: number }
+  | { ok: true; scope: "scene"; sceneTag: string }
+  | { ok: true; scope: "character"; characterId: string }
+  | { ok: true; scope: "book" | "author_long_term" }
+  | { ok: false; scope: AuthorPreferenceScope; missing: "chapterOrder" | "sceneTag" | "characterId" };
+
+function isChapterOrder(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
 /**
- * Ensures confirmed preferences apply to the NEXT chapter for `"once"` scope
- * (`chapterOrder + 1`), and safely fall back to `"book"` scope when no explicit
- * target character/scene tag is attached.
+ * Resolves where a confirmed preference applies. A narrow scope without its target
+ * is rejected: it must never widen into a book-wide rule.
  */
 export function normalizeConfirmPreferenceScope(
   candidate: Pick<AuthorPreferenceCandidate, "recommendedScope">,
   chapterOrder?: number | null,
-): { scope: AuthorPreferenceScope; chapterOrder?: number | null } {
-  if (
-    candidate.recommendedScope === "once"
-    && typeof chapterOrder === "number"
-    && Number.isInteger(chapterOrder)
-    && chapterOrder >= 1
-  ) {
-    return { scope: "once", chapterOrder: chapterOrder + 1 };
+  selection?: ConfirmPreferenceScopeSelection | null,
+): NormalizedConfirmPreferenceScope {
+  const scope: AuthorPreferenceScope = selection?.scope ?? candidate.recommendedScope;
+  if (scope === "once") {
+    if (isChapterOrder(selection?.chapterOrder)) {
+      return { ok: true, scope, chapterOrder: selection.chapterOrder };
+    }
+    return isChapterOrder(chapterOrder)
+      ? { ok: true, scope, chapterOrder: chapterOrder + 1 }
+      : { ok: false, scope, missing: "chapterOrder" };
   }
-  return { scope: "book", chapterOrder: null };
+  if (scope === "scene") {
+    const sceneTag = selection?.sceneTag?.trim();
+    return sceneTag ? { ok: true, scope, sceneTag } : { ok: false, scope, missing: "sceneTag" };
+  }
+  if (scope === "character") {
+    const characterId = selection?.characterId?.trim();
+    return characterId ? { ok: true, scope, characterId } : { ok: false, scope, missing: "characterId" };
+  }
+  return { ok: true, scope };
 }

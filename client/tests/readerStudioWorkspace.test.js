@@ -1153,3 +1153,110 @@ test("Batch 1 studio goal preview sends cleared fields and empty forbidden direc
   await act(async () => root.unmount());
   qc.clear();
 });
+
+test("Batch3 D1 reader: gap warning offers a standalone read, quotes cycle occurrences, and rereads show deltas", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { ReaderCurveSection } from './pages/directorNext/workspace/studio/ReaderCurveSection';",
+    "export { apiClient } from './api/client';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("en");
+  t.after(() => components.setLocale("zh-CN"));
+
+  const bodies = [];
+  let interest = 60;
+  const origAdapter = components.apiClient.defaults.adapter;
+  components.apiClient.defaults.adapter = async (config) => {
+    const body = JSON.parse(config.data);
+    bodies.push(body);
+    interest += 5;
+    const gap = !body.standaloneMode;
+    const data = {
+      novelId: "novel-reader",
+      persona: "target_reader",
+      mode: "cumulative_chapter_read",
+      disclaimer: "中文免责声明",
+      disclaimerUiMessage: { key: "serviceErrors:independentReaderDisclaimer" },
+      chapterMemories: [{
+        chapterId: "ch-1",
+        chapterOrder: 1,
+        chapterTitle: "Opening",
+        sourceContentHash: `hash-${interest}`,
+        stale: false,
+        understoodEvents: [],
+        openQuestions: [],
+        speculationsAndMisunderstandings: [],
+        emotionalShift: "curious",
+        continueReadingReason: "the letter",
+        continueReadingInterest: interest,
+        fatigueLevel: 3,
+        verifiedQuotes: [
+          { chapterId: "ch-1", chapterOrder: 1, exactQuote: "the door", verified: true, occurrences: [{ from: 0, to: 8 }, { from: 20, to: 28 }] },
+        ],
+        rejectedUnverifiedQuotes: [],
+      }],
+      readingCurve: [],
+      dropZones: [],
+      staleChapterOrders: [],
+      curveInsufficientDataReason: "中文原因",
+      curveInsufficientDataReasonUiMessage: { key: "serviceErrors:readerCurveInsufficientData", params: { chapterCount: 1 } },
+      continuityBlocked: gap,
+      blockedChapterOrder: gap ? 3 : undefined,
+      missingChapterOrders: gap ? [2] : [],
+      continuityWarning: gap ? "中文缺章" : undefined,
+      continuityWarningUiMessage: gap
+        ? { key: "serviceErrors:readerContinuityMissingChapters", params: { missingChapters: "2", blockedChapterOrder: 3 } }
+        : undefined,
+    };
+    return { data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config };
+  };
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+  });
+
+  const located = [];
+  const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false, gcTime: 0 } } });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(components.ReaderCurveSection, {
+        novelId: "novel-reader",
+        maxReadableChapterOrder: 3,
+        onLocateQuote: (request) => located.push(request),
+      }),
+    ));
+  });
+  const click = async (text) => {
+    const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(text));
+    assert.ok(button, `missing button: ${text}`);
+    await act(async () => { button.click(); });
+    await flushUi(act);
+  };
+
+  await click(enReaderStudio.reader.runAction);
+  assert.match(document.querySelector("[role='alert']").textContent, /chapter 3 did not inherit/);
+  assert.doesNotMatch(document.body.textContent, /[\u4e00-\u9fff]/, "English reader results must use uiMessage copy");
+
+  await click("the door");
+  await click("the door");
+  await click("the door");
+  assert.deepEqual(located.map((item) => item.occurrenceIndex), [0, 1, 0]);
+  assert.equal(located[0].chapterId, "ch-1");
+
+  await click("Read chapter 3 on its own");
+  assert.equal(bodies.at(-1).standaloneMode, true);
+  assert.equal(bodies.at(-1).fromChapterOrder, 3);
+  assert.equal(bodies.at(-1).toChapterOrder, 3);
+
+  await click(enReaderStudio.reader.runAction);
+  assert.ok(document.body.textContent.includes(enReaderStudio.reader.comparisonNote));
+  assert.match(document.body.textContent, /75\/100 \(\+5\)/);
+
+  await act(async () => root.unmount());
+  queryClient.clear();
+});

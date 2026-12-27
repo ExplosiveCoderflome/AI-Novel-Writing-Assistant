@@ -578,6 +578,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
           } : cached,
         );
       }
+      preferenceProposal.recordRevisionDecision("accepted", chapter, session, review.resultText);
       if (session.mode === "revision" && session.targetRange?.text?.trim()) {
         await persistAcceptedContrast({
           excerpt: session.targetRange.text,
@@ -825,6 +826,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   };
 
   const handleReject = () => {
+    preferenceProposal.recordRevisionDecision("rejected", chapter, session, activeCandidate?.content);
     setSession(EMPTY_SESSION);
     clearContrastFeedback();
   };
@@ -1107,6 +1109,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
           <AuthorPreferenceCandidateBanner
             candidates={preferenceProposal.candidates}
             recentlyConfirmed={preferenceProposal.recentlyConfirmed}
+            targets={preferenceProposal.scopeTargets}
             isConfirming={preferenceProposal.isConfirming}
             isRevoking={preferenceProposal.isRevoking}
             onConfirm={preferenceProposal.confirmCandidate}

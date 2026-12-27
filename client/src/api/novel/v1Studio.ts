@@ -61,6 +61,9 @@ export async function runNovelIndependentReader(
     includeCurveDiagnosis?: boolean;
     provider?: string;
     model?: string;
+    // Batch3-D1
+    standaloneMode?: boolean;
+    revisionId?: string;
   },
 ) {
   const { data } = await apiClient.post<ApiResponse<IndependentReaderRunResult>>(

@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { presentErrorMessage, useTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
+import { AuthorPreferenceCandidateBanner, useManualEditPreferenceProposal } from "@/components/chapterEditing";
+import { buildRouteChoiceSignal } from "@/lib/authorPreferences/authorSignals";
 import { readableChapter, type WorkspaceChapter } from "../model";
 
 interface StoryBranchingSectionProps {
@@ -34,9 +36,17 @@ export function StoryBranchingSection({
     [chapters],
   );
   const [forkOrder, setForkOrder] = useState<number>(() => readableChapters[readableChapters.length - 1]?.order ?? 1);
+  const preferenceProposal = useManualEditPreferenceProposal({
+    novelId,
+    chapterOrder: forkOrder,
+    // Route choices affect what happens after the fork, so scene suggestions come from the next chapter.
+    sceneChapterOrder: forkOrder + 1,
+    enabled: !preview && novelId !== "preview",
+  });
   const [question, setQuestion] = useState("");
   const [includeTrialScene, setIncludeTrialScene] = useState(true);
   const [session, setSession] = useState<StoryBranchSession | null>(null);
+  const [preferredBranchId, setPreferredBranchId] = useState<string | null>(null);
 
   const appliedQuestionNonceRef = useRef<number | null>(null);
   const appliedForkNonceRef = useRef<number | null>(null);
@@ -77,11 +87,19 @@ export function StoryBranchingSection({
     },
     onSuccess: (data) => {
       setSession(data);
+      setPreferredBranchId(null);
     },
     onError: (error) => {
       toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.branching.runError"));
     },
   });
+
+  const preferRoute = (current: StoryBranchSession, branchId: string) => {
+    const signal = buildRouteChoiceSignal(current, branchId);
+    if (!signal) return;
+    void preferenceProposal.recordSignal(signal);
+    setPreferredBranchId(branchId);
+  };
 
   if (readableChapters.length === 0) {
     return (
@@ -93,6 +111,19 @@ export function StoryBranchingSection({
 
   return (
     <div className="space-y-6">
+      {!preview ? (
+        <AuthorPreferenceCandidateBanner
+          candidates={preferenceProposal.candidates}
+          recentlyConfirmed={preferenceProposal.recentlyConfirmed}
+          targets={preferenceProposal.scopeTargets}
+          isConfirming={preferenceProposal.isConfirming}
+          isRevoking={preferenceProposal.isRevoking}
+          onConfirm={preferenceProposal.confirmCandidate}
+          onDismiss={preferenceProposal.dismissCandidate}
+          onRevoke={preferenceProposal.revokeConfirmedRule}
+          onDismissConfirmed={preferenceProposal.dismissConfirmedNotice}
+        />
+      ) : null}
       <div className="space-y-1 rounded-md bg-muted/40 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
         <p>{t("readerStudio.branching.intro")}</p>
         <p className="font-medium text-foreground/85">{t("readerStudio.branching.readOnlyNotice")}</p>
@@ -194,6 +225,24 @@ export function StoryBranchingSection({
                   <div className="rounded-md bg-muted/35 p-3 text-xs leading-5 text-foreground/90">
                     <div className="mb-1 font-medium text-muted-foreground">{t("readerStudio.branching.trialSceneLabel")}</div>
                     <p className="whitespace-pre-wrap">{route.trialSceneDraft}</p>
+                  </div>
+                ) : null}
+                {!preview && session.routes.length > 1 ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs"
+                      aria-pressed={preferredBranchId === route.branchId}
+                      disabled={preferredBranchId === route.branchId}
+                      onClick={() => preferRoute(session, route.branchId)}
+                    >
+                      {preferredBranchId === route.branchId
+                        ? t("readerStudio.branching.preferredRoute")
+                        : t("readerStudio.branching.preferRouteAction")}
+                    </Button>
+                    <span className="text-[11px] text-muted-foreground">{t("readerStudio.branching.preferRouteHint")}</span>
                   </div>
                 ) : null}
               </article>

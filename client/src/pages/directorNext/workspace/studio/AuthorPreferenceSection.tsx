@@ -1,18 +1,25 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus } from "lucide-react";
 import {
   AUTHOR_PREFERENCE_DIMENSIONS,
   type AuthorPreferenceDimension,
 } from "@ai-novel/shared/types/novel";
 import {
   confirmNovelAuthorPreference,
-  getNovelAuthorPreferences,
   revokeNovelAuthorPreference,
 } from "@/api/novel";
+import {
+  addNovelAuthorPreferenceException,
+  getManagedNovelAuthorPreferences,
+  removeNovelAuthorPreferenceException,
+  updateNovelAuthorPreference,
+  updateNovelAuthorPreferenceException,
+} from "@/api/novel/authorPreferences";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { presentErrorMessage, useTranslation } from "@/i18n";
+import { AuthorPreferenceRuleItem, type AuthorPreferenceRuleActions } from "./AuthorPreferenceRuleItem";
 
 interface AuthorPreferenceSectionProps {
   novelId: string;
@@ -28,9 +35,9 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
 
   const queryKey = ["novel-v1-preferences", novelId] as const;
   const prefsQuery = useQuery({
-    queryKey,
+    queryKey: [...queryKey, "managed", null],
     queryFn: async () => {
-      const response = await getNovelAuthorPreferences(novelId);
+      const response = await getManagedNovelAuthorPreferences(novelId);
       return response.data ?? null;
     },
     enabled: Boolean(novelId) && !preview && novelId !== "preview",
@@ -77,7 +84,49 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
     },
   });
 
-  const rules = prefsQuery.data?.effectiveRules ?? [];
+  const changeMutation = useMutation({
+    mutationFn: async (change: {
+      run: () => Promise<{ success: boolean; error?: string }>;
+      toastKey:
+        | "readerStudio.preferences.correctedToast"
+        | "readerStudio.preferences.exceptionSavedToast"
+        | "readerStudio.preferences.exceptionRemovedToast";
+    }) => {
+      const response = await change.run();
+      if (!response.success) {
+        throw new Error(response.error || t("readerStudio.preferences.runError"));
+      }
+      return change.toastKey;
+    },
+    onSuccess: async (toastKey) => {
+      await queryClient.invalidateQueries({ queryKey });
+      toast.success(t(toastKey));
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.preferences.runError"));
+    },
+  });
+
+  const ruleActions: AuthorPreferenceRuleActions = {
+    onCorrect: (ruleId, patch) => changeMutation.mutateAsync({
+      run: () => updateNovelAuthorPreference(novelId, ruleId, patch),
+      toastKey: "readerStudio.preferences.correctedToast",
+    }),
+    onSaveException: (ruleId, index, exception) => changeMutation.mutateAsync({
+      run: () => (index === null
+        ? addNovelAuthorPreferenceException(novelId, ruleId, exception)
+        : updateNovelAuthorPreferenceException(novelId, ruleId, index, exception)),
+      toastKey: "readerStudio.preferences.exceptionSavedToast",
+    }),
+    onRemoveException: (ruleId, index) => changeMutation.mutateAsync({
+      run: () => removeNovelAuthorPreferenceException(novelId, ruleId, index),
+      toastKey: "readerStudio.preferences.exceptionRemovedToast",
+    }),
+    onRevoke: (ruleId) => revokeMutation.mutate(ruleId),
+  };
+
+  const groups = prefsQuery.data?.groups ?? [];
+  const totalActive = prefsQuery.data?.totalActive ?? 0;
   const canSubmit = !preview && title.trim().length > 0 && ruleStatement.trim().length > 0 && !confirmMutation.isPending;
 
   return (
@@ -142,41 +191,42 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
         </form>
       ) : null}
 
-      <section className="space-y-3">
-        <h3 className="text-sm font-semibold text-foreground">
-          {t("readerStudio.preferences.activeHeading", { count: rules.length })}
-        </h3>
-        {rules.length === 0 ? (
+      <section className="space-y-4">
+        <div className="space-y-1">
+          <h3 className="text-sm font-semibold text-foreground">
+            {t("readerStudio.preferences.activeHeading", { count: totalActive })}
+          </h3>
+          <p className="text-xs text-muted-foreground">{t("readerStudio.preferences.revokeHint")}</p>
+        </div>
+        {prefsQuery.isError ? (
+          <div className="flex flex-wrap items-center gap-3 text-xs text-destructive">
+            <span>{t("readerStudio.preferences.loadError")}</span>
+            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => void prefsQuery.refetch()}>
+              {t("readerStudio.preferences.retryLoad")}
+            </Button>
+          </div>
+        ) : totalActive === 0 ? (
           <p className="text-xs leading-6 text-muted-foreground">{t("readerStudio.preferences.emptyList")}</p>
         ) : (
-          <div className="divide-y divide-border/60">
-            {rules.map((rule) => (
-              <div key={rule.id} className="flex items-start justify-between gap-4 py-3.5">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                      {t(`readerStudio.preferences.dimensions.${rule.dimension}`)}
-                    </span>
-                    <span className="text-sm font-medium text-foreground">{rule.title}</span>
-                  </div>
-                  <p className="text-xs leading-5 text-muted-foreground">{rule.ruleStatement}</p>
-                </div>
-                {!preview ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-8 shrink-0 gap-1 text-xs text-muted-foreground hover:text-destructive"
-                    disabled={revokeMutation.isPending}
-                    onClick={() => revokeMutation.mutate(rule.id)}
-                  >
-                    <Trash2 className="size-3.5" />
-                    <span>{t("readerStudio.preferences.revokeAction")}</span>
-                  </Button>
-                ) : null}
+          groups.map((group) => (
+            <div key={group.scope} className="space-y-1">
+              <h4 className="text-xs font-medium text-muted-foreground">
+                {t(`readerStudio.preferences.scopes.${group.scope}`)}
+              </h4>
+              <div className="divide-y divide-border/60">
+                {group.rules.map((rule) => (
+                  <AuthorPreferenceRuleItem
+                    key={rule.id}
+                    rule={rule}
+                    characters={prefsQuery.data?.characters ?? []}
+                    isBusy={changeMutation.isPending || revokeMutation.isPending}
+                    readOnly={preview}
+                    {...ruleActions}
+                  />
+                ))}
               </div>
-            ))}
-          </div>
+            </div>
+          ))
         )}
       </section>
     </div>

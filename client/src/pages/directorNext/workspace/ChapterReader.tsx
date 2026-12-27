@@ -1035,6 +1035,7 @@ export function ChapterReader({
         <AuthorPreferenceCandidateBanner
           candidates={preferenceProposal.candidates}
           recentlyConfirmed={preferenceProposal.recentlyConfirmed}
+          targets={preferenceProposal.scopeTargets}
           isConfirming={preferenceProposal.isConfirming}
           isRevoking={preferenceProposal.isRevoking}
           onConfirm={preferenceProposal.confirmCandidate}

@@ -917,6 +917,13 @@ export default {
   "secondDraftUndoConcurrentConflict": "The chapter was modified or locked concurrently during undo. Refused to overwrite newer edits.",
   "secondDraftUndoSnapshotConcurrentConflict": "The second-draft undo snapshot was updated concurrently. Aborted this undo to prevent losing undo history—refresh and try again.",
   "storyBranchMergeDisabled": "Story branching is currently read-only for route comparison and trial scenes. Direct merging into canonical chapters is disabled to protect your manuscript.",
+  // Batch3-D3
+  "authorPreferenceSceneTagRequired": "A scene-specific preference needs a scene name.",
+  "authorPreferenceCharacterRequired": "A character-specific preference needs a character.",
+  "authorPreferenceChapterRequired": "A single-chapter preference needs a target chapter.",
+  "authorPreferenceExceptionTargetRequired": "An exception needs at least one character, scene, or chapter.",
+  "authorPreferenceExceptionNotFound": "This exception was not found. Refresh and try again.",
+  "authorPreferenceNotFound": "This preference was not found. It may have been revoked.",
   "storyBranchForkChapterEmpty": "Chapter {{chapterOrder}} has no readable prose yet and cannot be used as a branching fork point.",
   "storyBranchNotFound": "The selected experimental branch was not found.",
   "storyBranchNovelMismatch": "The branching session does not belong to this book. Cross-book preview or merge was refused.",
@@ -997,5 +1004,20 @@ export default {
   "understandingGoalChangeReadOnlyNote": "This impact preview is strictly read-only and never modifies written prose or the saved book goal.",
   "understandingGoalChangeChapterForbidden": "Chapter {{chapterOrder}} contains newly added forbidden content ({{terms}}); please review manually.",
   "understandingGoalChangeChapterReview": "Chapter {{chapterOrder}} was written before this goal change; consider checking alignment with the new goal.",
-  "understandingGoalChangePayoffReview": "Unresolved foreshadowing \"{{title}}\" may need realignment with the updated ending or core conflict."
+  "understandingGoalChangePayoffReview": "Unresolved foreshadowing \"{{title}}\" may need realignment with the updated ending or core conflict.",
+  // Batch3-D1
+  "independentReaderDisclaimer": "An independent AI reader produced this from saved chapter prose only. Use it to spot confusion and reading fatigue; it does not predict real reader retention, contract offers or market performance.",
+  "readerMiniColdReadRangeExceeded": "The opening cold read covers chapters {{min}} to {{max}} only. Adjust the chapter range.",
+  "readerStandaloneSingleChapterOnly": "A standalone read covers one chapter at a time. Set the start and end to the same chapter.",
+  "readerContinuityMissingChapters": "No saved prose for chapter(s) {{missingChapters}}. Continuous reading stopped at the gap, so chapter {{blockedChapterOrder}} did not inherit the earlier reading memory. Write the missing chapter(s) first, or use a standalone single-chapter read without prior memory.",
+  "readerContinuityTrailingMissingChapters": "No saved prose for chapter(s) {{missingChapters}}. Continuous reading stopped at the gap. Write the missing chapter(s) first.",
+  "readerChapterProseMissing": "Chapter {{chapterOrder}} has no saved prose to read.",
+  "readerRangeProseMissing": "Chapters {{fromChapterOrder}} to {{toChapterOrder}} have no saved prose to read.",
+  "readerMemoryChapterMissing": "Chapter {{chapterOrder}} prose is missing or was removed, so its reading memory is out of date.",
+  "readerMemoryChapterChanged": "Chapter {{chapterOrder}} prose changed. Read it again.",
+  "readerMemoryUpstreamChanged": "Earlier prose changed, so the cumulative reading memory for chapter {{chapterOrder}} is out of date. Read again from the changed chapter, or reread this chapter on its own.",
+  "readerMemoryChapterMoved": "Chapter {{chapterOrder}} was reordered, so its reading memory is out of date.",
+  "readerMemoryInvalidated": "Changes to earlier prose affect the reading memory for chapter {{chapterOrder}}. Read it again.",
+  "readerCurveInsufficientData": "Only {{chapterCount}} chapter(s) have been read (fewer than 3), so no trend curve or drop zones are drawn yet.",
+  "readerBranchDraftUnavailable": "This experimental branch has no draft prose to read. Read the main manuscript instead."
 } as const;
