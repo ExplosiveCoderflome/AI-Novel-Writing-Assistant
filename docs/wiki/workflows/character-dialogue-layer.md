@@ -28,7 +28,7 @@
 
 ### 回复与影响评估拆分、重试及分级路由
 
-- **回复优先落盘与独立重试**：`CharacterDialogueService.sendTurn` 先保存作者与角色回合，再执行独立的结构化影响评估（`character.conversation.influence`）。评估失败或超时不破坏已保存的对话记录；作者可通过 `POST /api/character-conversations/sessions/:sessionId/influence/retry` 对指定回合单独重试评估，不重复发送或改写原对话，同一角色回复回合按 `sourceCharacterTurnId` 去重。
+- **回复优先落盘与独立重试**：`CharacterDialogueService.sendTurn` 先保存作者与角色回合，再执行独立的结构化影响评估（`character.conversation.influence`）。评估失败或超时不破坏已保存的对话记录；作者可通过 `POST /api/character-conversations/sessions/:sessionId/influence/retry` 对指定回合单独重试评估，不重复发送或改写原对话，同一角色回复回合按 `sourceCharacterTurnId` 去重。带 `asOfChapter` 的历史对话在发送回合、影响评估重试和 HTTP 入参中都必须继续传递该截止章；历史模式下不得回退最新角色卡的身份、阵营、立场、性格，也不得用当前角色名渲染关系，缺失时写明历史缺口。
 - **AI 结构化过滤与分级**：由 Prompt 语义判断日常闲聊、明确否定或意图模糊（返回 `shouldSuggest=false`），禁止用关键词规则替代。需要沉淀影响时输出 `impactTier`：
   - `short_term`：短期章节窗口行为/情绪/张力软提示，按窗口激活并进入后续章节上下文；
   - `medium_term`：附带中期关系重点（`mediumTermRelationFocus`）与阶段目标（`mediumTermStageGoal`），提示作者按需同步角色动态或分卷规划；

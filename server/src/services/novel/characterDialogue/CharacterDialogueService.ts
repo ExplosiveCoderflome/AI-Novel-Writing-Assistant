@@ -645,7 +645,7 @@ export class CharacterDialogueService {
       entrypoint: "dialogue_influence_eval_retry",
       uncertainty: null,
       options,
-      loadContext: () => this.loadPromptContext(novelId, characterId, priorTurns),
+      loadContext: () => this.loadPromptContext(novelId, characterId, priorTurns, options.asOfChapter),
     });
   }
 

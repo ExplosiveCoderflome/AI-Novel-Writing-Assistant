@@ -289,6 +289,8 @@ const promptKeys:Record<string,string>={
   "novel.review.checkup_chapter_signals": "flowExtractCheckupChapterSignals",
   "novel.review.full_book_checkup_summary": "flowSummarizeFullBookCheckup",
   "novel.review.checkup_candidate_preview": "flowPreviewReviewCandidateRewrite",
+  "novel.context.prose_query_expand": "flowExpandDistantProseLookupClues",
+  "novel.context.change_impact_causal": "flowReviewChangeImpactCausality",
   "novel.learning.post_revision_recheck": "flowRunPostRevisionRecheck",
   "novel.chapter.artifact_delta.extract": "flowExtractThisChapterSDevelopments",
   "novel.chapter.summary": "flowGenerateAChapterSummary",

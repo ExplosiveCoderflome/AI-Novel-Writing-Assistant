@@ -10,11 +10,15 @@ const { registerNovelV1StudioRoutes } = require("../dist/modules/novel/productio
 const {
   buildUnifiedAvoidanceDirective,
   clearDerivedArtifactInvalidation,
+  computeProseHash,
   lookupScopedProseEvidence,
   novelContextReader,
   readScopedStoryState,
   analyzeThreeLayerChapterImpact,
 } = require("../dist/services/novel/context/index.js");
+const { applySecondDraftProposals, undoSecondDraftReceipt } = require("../dist/services/novel/editing/index.js");
+const { novelChapterSummaryService } = require("../dist/services/novel/NovelChapterSummaryService.js");
+const { characterMindService } = require("../dist/services/novel/characterMind/CharacterMindService.js");
 const {
   readConfirmedBookUnderstanding,
   previewBookGoalChangeImpact,
@@ -1179,6 +1183,437 @@ test("Batch1 regression: unbound-outline full auto-writing keeps default summary
     assert.ok(joined.includes("DEFAULT_SUMMARY_CH1"), "default createdAt summary selection must keep ch1");
     assert.ok(!joined.includes("SCOPED_ONLY_CH3"), "unbound path must not switch to chapter-order scoping");
     assert.ok(!joined.includes("SCOPED_ONLY_CH4"), "unbound path must not switch to chapter-order scoping");
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});
+
+test("Batch1 regression: goal-change preview compares book-goal forbidden list only", async () => {
+  const novelId = "b1-goal-preview-forbidden-domain";
+  await cleanupNovel(novelId);
+  const world = await prisma.world.create({
+    data: {
+      name: "禁区口径对照世界",
+      worldType: "现实悬疑",
+      structureJson: JSON.stringify({
+        rules: { taboo: ["世界观禁忌：不得出现超自然力量"] },
+      }),
+    },
+  });
+  await prisma.novel.create({
+    data: {
+      id: novelId,
+      title: "禁区口径对照书",
+      worldId: world.id,
+      estimatedChapterCount: 30,
+      bookGoalJson: JSON.stringify({
+        endingDirection: "母子释怀",
+        forbiddenDirections: ["严禁超自然力量"],
+      }),
+    },
+  });
+  await prisma.bookContract.create({
+    data: {
+      novelId,
+      readingPromise: "克制写实",
+      coreSellingPoint: "旧案追查",
+      protagonistFantasy: "理性翻案",
+      chapter3Payoff: "旧单据",
+      chapter10Payoff: "离开码头",
+      chapter30Payoff: "当庭对质",
+      escalationLadder: "线索到对质",
+      relationshipMainline: "互信建立",
+      absoluteRedLinesJson: JSON.stringify([
+        { text: "开篇阶段主角不得离开旧码头片区", scope: { stageId: "stage_1" } },
+      ]),
+    },
+  });
+  await prisma.chapter.create({
+    data: { id: `${novelId}-c1`, novelId, order: 1, title: "第1章", content: "阿木在旧邮局整理信件。" },
+  });
+
+  try {
+    const unchanged = await previewBookGoalChangeImpact({
+      novelId,
+      nextForbiddenDirections: ["严禁超自然力量"],
+    });
+    assert.equal(
+      unchanged.changedFields.some((field) => field.field === "forbiddenDirections"),
+      false,
+      "world taboos and stage red lines must not be treated as book-goal forbidden changes",
+    );
+    assert.equal(unchanged.changedFields.length, 0);
+
+    const changed = await previewBookGoalChangeImpact({
+      novelId,
+      nextForbiddenDirections: ["严禁超自然力量", "灵异传闻"],
+    });
+    const forbiddenChange = changed.changedFields.find((field) => field.field === "forbiddenDirections");
+    assert.ok(forbiddenChange);
+    assert.equal(forbiddenChange.before, "严禁超自然力量");
+    assert.equal(forbiddenChange.after, "严禁超自然力量；灵异传闻");
+  } finally {
+    await cleanupNovel(novelId);
+    await prisma.world.deleteMany({ where: { id: world.id } });
+  }
+});
+
+test("Batch1 regression: recent prose window skips trailing empty outline chapters", async () => {
+  const novelId = "b1-prose-recent-empty-window";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "空章近期窗口书" } });
+  await prisma.chapter.create({
+    data: { id: `${novelId}-c1`, novelId, order: 1, title: "第1章", content: "第1章已写正文。" },
+  });
+  await prisma.chapter.create({
+    data: { id: `${novelId}-c2`, novelId, order: 2, title: "第2章", content: "第2章已写正文。" },
+  });
+  await prisma.chapter.create({
+    data: { id: `${novelId}-c3`, novelId, order: 3, title: "第3章", content: "第3章已写正文。" },
+  });
+  await prisma.chapter.create({
+    data: { id: `${novelId}-c4`, novelId, order: 4, title: "第4章", content: "" },
+  });
+  await prisma.chapter.create({
+    data: { id: `${novelId}-c5`, novelId, order: 5, title: "第5章", content: "   " },
+  });
+
+  try {
+    const lookup = await lookupScopedProseEvidence({
+      scope: { novelId, asOfChapter: 5, boundary: "after", perspective: "reader" },
+    });
+    const recentOrders = lookup.excerpts
+      .filter((excerpt) => excerpt.mode === "recent_full")
+      .map((excerpt) => excerpt.chapterOrder)
+      .sort((a, b) => a - b);
+    assert.deepEqual(recentOrders, [2, 3], "default recentFullChapterCount=2 must use the latest written chapters");
+    assert.ok(lookup.excerpts.every((excerpt) => excerpt.chapterOrder <= 3));
+
+    await prisma.chapter.updateMany({
+      where: { novelId },
+      data: { content: "" },
+    });
+    const emptyLookup = await lookupScopedProseEvidence({
+      scope: { novelId, asOfChapter: 5, boundary: "after", perspective: "reader" },
+    });
+    assert.equal(emptyLookup.excerpts.length, 0);
+    assert.notEqual(emptyLookup.completeness, "complete");
+    assert.ok(emptyLookup.missingReasons.some((reason) => reason.includes("尚无已保存正文")));
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});
+
+test("Batch1 regression: second-draft undo and derived recompute clear persisted stale markers", async (t) => {
+  const novelId = "b1-stale-lifecycle";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "标脏生命周期书" } });
+  const orig = "阿木把钥匙交给周晚，雨还在下。";
+  const c5 = await prisma.chapter.create({
+    data: { id: `${novelId}-c5`, novelId, order: 5, title: "第5章", content: orig, authorProvenance: "ai_generated" },
+  });
+  const c12 = await prisma.chapter.create({
+    data: { id: `${novelId}-c12`, novelId, order: 12, title: "第12章", content: "林舟想起第5章交出的钥匙。" },
+  });
+  await prisma.chapterSummary.create({
+    data: { novelId, chapterId: c5.id, summary: "第5章交出钥匙" },
+  });
+  await prisma.chapterSummary.create({
+    data: { novelId, chapterId: c12.id, summary: "第12章回想起钥匙" },
+  });
+  const heroine = await prisma.character.create({
+    data: { id: `${novelId}-heroine`, novelId, name: "周晚", role: "配角" },
+  });
+  await prisma.characterMindSnapshot.create({
+    data: {
+      novelId,
+      characterId: heroine.id,
+      sourceChapterId: c5.id,
+      sourceType: "artifact_delta",
+      currentInterpretation: "暂时收下钥匙",
+      evidenceJson: JSON.stringify(["阿木把钥匙交给周晚"]),
+      isCurrent: true,
+    },
+  });
+
+  t.after(() => {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+  });
+
+  try {
+    const applied = await applySecondDraftProposals({
+      novelId,
+      proposals: [{
+        proposalId: "b1-stale-apply",
+        pass: "language",
+        priority: "p0",
+        chapterId: c5.id,
+        chapterOrder: 5,
+        chapterTitle: "第5章",
+        sourceContentHash: computeProseHash(orig),
+        isWholeChapterRewrite: false,
+        targetQuote: "阿木把钥匙交给周晚",
+        replacementText: "阿木把钥匙留在柜台上",
+        quoteVerified: true,
+        quoteOccurrencesCount: 1,
+        reason: "动作收紧",
+        dependsOnChapterOrders: [],
+        status: "pending",
+      }],
+    });
+    assert.deepEqual(applied.appliedIds, ["b1-stale-apply"]);
+    assert.ok(applied.undoReceipt);
+    const afterApply = await readScopedStoryState({
+      novelId, asOfChapter: 12, boundary: "after", perspective: "reader",
+    });
+    assert.ok(afterApply.staleProjections.some((item) => item.persisted && item.chapterOrder === 5));
+
+    const undone = await undoSecondDraftReceipt({ novelId, receipt: applied.undoReceipt });
+    assert.deepEqual(undone.restoredProposalIds, ["b1-stale-apply"]);
+    const afterUndo = await readScopedStoryState({
+      novelId, asOfChapter: 12, boundary: "after", perspective: "reader",
+    });
+    assert.equal(
+      afterUndo.staleProjections.some((item) => item.persisted),
+      false,
+      "undo must clear persisted stale markers caused by the restored chapter",
+    );
+
+    await analyzeThreeLayerChapterImpact({
+      novelId,
+      sourceChapterId: c5.id,
+      sourceChapterOrder: 5,
+      previousContent: orig,
+      nextContent: "阿木把钥匙留在柜台上，雨还在下。",
+      changeKind: "edit",
+      persistInvalidation: true,
+    });
+    const afterReinvalidate = await readScopedStoryState({
+      novelId, asOfChapter: 12, boundary: "after", perspective: "reader",
+    });
+    assert.ok(afterReinvalidate.staleProjections.some((item) => (
+      item.persisted && item.kind === "chapter_summary" && item.chapterOrder === 5
+    )));
+    assert.ok(afterReinvalidate.staleProjections.some((item) => (
+      item.persisted && item.kind === "character_mind_snapshot" && item.chapterOrder === 5
+    )));
+
+    promptRunner.setPromptRunnerStructuredInvokerForTests(async () => ({
+      data: { summary: "第5章钥匙仍在柜台", concreteFacts: [] },
+      tokenUsage: null,
+      repairUsed: false,
+      repairAttempts: 0,
+      diagnostics: {},
+    }));
+    await novelChapterSummaryService.generateChapterSummary(novelId, c5.id);
+    await characterMindService.applyChapterMindDeltas({
+      novelId,
+      chapterId: c5.id,
+      expectedChapterContent: orig,
+      deltas: [{
+        characterName: "周晚",
+        currentInterpretation: "钥匙仍在自己手里",
+        evidence: ["阿木把钥匙交给周晚"],
+        confidence: 0.8,
+        beliefs: [],
+        misbeliefs: [],
+      }],
+    });
+
+    const afterRecompute = await readScopedStoryState({
+      novelId, asOfChapter: 12, boundary: "after", perspective: "reader",
+    });
+    assert.equal(
+      afterRecompute.staleProjections.some((item) => (
+        item.persisted && item.kind === "chapter_summary" && item.chapterOrder === 5
+      )),
+      false,
+      "summary recompute must clear the chapter_summary stale marker",
+    );
+    assert.equal(
+      afterRecompute.staleProjections.some((item) => (
+        item.persisted && item.kind === "character_mind_snapshot" && item.chapterOrder === 5
+      )),
+      false,
+      "mind snapshot recompute must clear the character_mind_snapshot stale marker",
+    );
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});
+
+test("Batch1 regression: goal-change preview counts all affected chapters and marks truncation", async () => {
+  const novelId = "b1-goal-preview-truncation";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({
+    data: {
+      id: novelId,
+      title: "长篇目标预览书",
+      bookGoalJson: JSON.stringify({ endingDirection: "旧结局" }),
+    },
+  });
+  for (let order = 1; order <= 12; order += 1) {
+    await prisma.chapter.create({
+      data: {
+        id: `${novelId}-c${order}`,
+        novelId,
+        order,
+        title: `第${order}章`,
+        content: `第${order}章已写正文。`,
+      },
+    });
+  }
+
+  try {
+    const preview = await previewBookGoalChangeImpact({
+      novelId,
+      nextEndingDirection: "新结局方向",
+    });
+    assert.equal(preview.writtenChapterCount, 12);
+    assert.equal(preview.affectedWrittenChapterCount, 12);
+    assert.equal(preview.affectedWrittenChapters.length, 10);
+    assert.equal(preview.affectedWrittenChaptersTruncated, true);
+    assert.match(preview.impactSummary, /标记 12 章待复核/);
+    assert.match(preview.impactSummary, /列表仅展示前 10 章/);
+    assert.equal(preview.impactSummaryUiMessage.key, "serviceErrors:understandingGoalChangeSummaryTruncated");
+    assert.equal(preview.impactSummaryUiMessage.params.affectedChapterCount, 12);
+    assert.equal(preview.impactSummaryUiMessage.params.sampleCount, 10);
+  } finally {
+    await cleanupNovel(novelId);
+  }
+});
+
+test("Batch1 regression: historical dialogue retry and HTTP keep asOfChapter and omit live profile fields", async (t) => {
+  const novelId = "b1-historical-dialogue-retry";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "历史对话截止书" } });
+  const hero = await prisma.character.create({
+    data: {
+      id: `${novelId}-hero`,
+      novelId,
+      name: "林舟",
+      role: "主角",
+      identityLabel: "FUTURE_IDENTITY_帝国继承人",
+      factionLabel: "FUTURE_FACTION_暗廷",
+      stanceLabel: "FUTURE_STANCE_决裂",
+      personality: "FUTURE_PERSONALITY_冷酷多疑",
+    },
+  });
+  const mother = await prisma.character.create({
+    data: { id: `${novelId}-mother`, novelId, name: "未来母亲名", role: "配角" },
+  });
+  await prisma.characterForwardAdjustment.create({
+    data: {
+      novelId,
+      characterId: hero.id,
+      revision: 1,
+      effectiveFromChapterOrder: 20,
+      beforeJson: JSON.stringify({ name: "阿木" }),
+      afterJson: JSON.stringify({ name: "林舟" }),
+    },
+  });
+  await prisma.characterForwardAdjustment.create({
+    data: {
+      novelId,
+      characterId: mother.id,
+      revision: 1,
+      effectiveFromChapterOrder: 20,
+      beforeJson: JSON.stringify({ name: "林母" }),
+      afterJson: JSON.stringify({ name: "未来母亲名" }),
+    },
+  });
+  const c5 = await prisma.chapter.create({
+    data: { id: `${novelId}-c5`, novelId, order: 5, title: "第5章", content: "阿木在旧邮局帮林母整理信件。" },
+  });
+  await prisma.characterRelationStage.create({
+    data: {
+      novelId,
+      sourceCharacterId: mother.id,
+      targetCharacterId: hero.id,
+      chapterId: c5.id,
+      chapterOrder: 5,
+      stageLabel: "母子相依",
+      stageSummary: "尚未揭开旧事",
+      sourceType: "chapter_extract",
+      isCurrent: true,
+    },
+  });
+
+  const captured = [];
+  promptRunner.setPromptRunnerStructuredInvokerForTests(async ({ label, messages }) => {
+    const promptId = String(label ?? "").split("@")[0];
+    const text = messages.map((m) => String(m.content)).join("\n");
+    captured.push({ promptId, text });
+    if (promptId === "character.conversation.reply") {
+      return { data: { characterReply: "我还不知道父亲的事。", uncertainty: null }, tokenUsage: null, repairUsed: false, repairAttempts: 0, diagnostics: {} };
+    }
+    if (promptId === "character.conversation.influence") {
+      return { data: { shouldPropose: false, draft: null }, tokenUsage: null, repairUsed: false, repairAttempts: 0, diagnostics: {} };
+    }
+    return { data: {}, tokenUsage: null, repairUsed: false, repairAttempts: 0, diagnostics: {} };
+  });
+  t.after(() => {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(null);
+  });
+
+  const assertHistoricalPrompt = (text, label) => {
+    assert.ok(text.includes("阿木"), `${label} must use historical name`);
+    assert.ok(!text.includes("林舟"), `${label} must not leak future name`);
+    assert.ok(!text.includes("未来母亲名"), `${label} must not leak future relation name`);
+    assert.ok(!text.includes("FUTURE_IDENTITY_帝国继承人"), `${label} must not leak live identity`);
+    assert.ok(!text.includes("FUTURE_FACTION_暗廷"), `${label} must not leak live faction`);
+    assert.ok(!text.includes("FUTURE_STANCE_决裂"), `${label} must not leak live stance`);
+    assert.ok(!text.includes("FUTURE_PERSONALITY_冷酷多疑"), `${label} must not leak live personality`);
+    assert.ok(text.includes("缺少历史档案记录"), `${label} must mark missing historical profile`);
+  };
+
+  try {
+    const session = await characterDialogueService.startSession(novelId, hero.id);
+    await characterDialogueService.sendTurn(novelId, hero.id, session.id, "你还记得旧邮局吗？", {
+      asOfChapter: 10,
+      deferInfluenceEvaluation: true,
+    });
+    const replyPrompt = captured.find((item) => item.promptId === "character.conversation.reply")?.text ?? "";
+    assertHistoricalPrompt(replyPrompt, "sendTurn");
+    assert.ok(replyPrompt.includes("林母"), "incoming historical relation must restore the earlier mother name");
+
+    captured.length = 0;
+    await characterDialogueService.retryInfluenceEvaluation(novelId, hero.id, session.id, { asOfChapter: 10 });
+    const retryPrompt = captured.find((item) => item.promptId === "character.conversation.influence")?.text ?? "";
+    assert.ok(retryPrompt.length > 0, "retry must rebuild historical prompt context");
+    assertHistoricalPrompt(retryPrompt, "retry");
+
+    const { registerNovelCharacterDialogueRoutes } = require("../dist/modules/novel/characters/http/novelCharacterDialogueRoutes.js");
+    const forwarded = [];
+    const app = express();
+    app.use(express.json());
+    const router = express.Router();
+    registerNovelCharacterDialogueRoutes({
+      router,
+      novelService: {
+        getActiveCharacterDialogueSession: async () => null,
+        startCharacterDialogueSession: async () => ({}),
+        sendCharacterDialogueTurn: async (...args) => {
+          forwarded.push(args);
+          return { ok: true };
+        },
+        activateCharacterDialogueInfluence: async () => ({}),
+        dismissCharacterDialogueInfluence: async () => ({}),
+      },
+    });
+    app.use("/api/novels", router);
+    app.use(errorHandler);
+    const server = app.listen(0);
+    t.after(() => server.close());
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    const turnRes = await fetch(`${baseUrl}/api/novels/${novelId}/characters/${hero.id}/dialogue-sessions/${session.id}/turns`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "继续说", asOfChapter: 10 }),
+    });
+    assert.equal(turnRes.status, 200);
+    assert.equal(forwarded.length, 1);
+    assert.deepEqual(forwarded[0][4], { asOfChapter: 10 });
   } finally {
     await cleanupNovel(novelId);
   }

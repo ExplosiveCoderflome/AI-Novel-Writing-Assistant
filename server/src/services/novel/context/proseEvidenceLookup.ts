@@ -194,16 +194,18 @@ export async function lookupScopedProseEvidence(
         id: true,
         order: true,
         title: true,
+        content: true,
       },
     });
+    const writtenMeta = metaRows.filter((row) => typeof row.content === "string" && row.content.trim().length > 0);
 
-    if (effectiveMaxChapterOrder > 0 && metaRows.length === 0) {
+    if (effectiveMaxChapterOrder > 0 && writtenMeta.length === 0) {
       missingReasons.push(`截至第 ${effectiveMaxChapterOrder} 章尚无已保存正文`);
     }
 
-    const recentMeta = recentCount > 0 ? metaRows.slice(-recentCount) : [];
+    const recentMeta = recentCount > 0 ? writtenMeta.slice(-recentCount) : [];
     const recentIds = new Set(recentMeta.map((m) => m.id));
-    const distantMeta = metaRows.filter((m) => !recentIds.has(m.id));
+    const distantMeta = writtenMeta.filter((m) => !recentIds.has(m.id));
 
     // Fetch recent full prose (only those chapters)
     const recentResults: ProseEvidenceExcerpt[] = [];

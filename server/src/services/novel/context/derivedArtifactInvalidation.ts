@@ -220,3 +220,97 @@ export async function clearDerivedArtifactInvalidation(
   });
   return result.count;
 }
+
+/**
+ * Clears stale derived-artifact markers caused by the given source chapters,
+ * such as after a second-draft undo restores the original prose.
+ */
+export async function clearDerivedArtifactInvalidationForSourceChapters(
+  input: {
+    novelId: string;
+    sourceChapterIds: string[];
+  },
+  db: Pick<Prisma.TransactionClient, "chapterArtifactSyncCheckpoint"> = prisma,
+): Promise<number> {
+  const sourceChapterIds = Array.from(new Set(
+    input.sourceChapterIds.map((id) => id.trim()).filter((id) => id.length > 0),
+  ));
+  if (
+    sourceChapterIds.length === 0
+    || typeof db.chapterArtifactSyncCheckpoint?.findMany !== "function"
+    || typeof db.chapterArtifactSyncCheckpoint?.updateMany !== "function"
+  ) {
+    return 0;
+  }
+
+  const rows = await db.chapterArtifactSyncCheckpoint.findMany({
+    where: {
+      novelId: input.novelId,
+      syncMode: DERIVED_INVALIDATION_SYNC_MODE,
+      status: "stale",
+      artifactType: { startsWith: DERIVED_INVALIDATION_PREFIX },
+    },
+    select: { id: true, chapterId: true, metadataJson: true },
+  });
+  const sourceIdSet = new Set(sourceChapterIds);
+  const matchingIds = rows.flatMap((row) => {
+    if (sourceIdSet.has(row.chapterId)) {
+      try {
+        const parsed = row.metadataJson
+          ? JSON.parse(row.metadataJson) as { sourceChapterId?: unknown }
+          : null;
+        if (typeof parsed?.sourceChapterId === "string" && !sourceIdSet.has(parsed.sourceChapterId)) {
+          return [];
+        }
+      } catch {
+        // Malformed metadata on the restored chapter itself is still cleared.
+      }
+      return [row.id];
+    }
+    if (!row.metadataJson) return [];
+    try {
+      const parsed = JSON.parse(row.metadataJson) as { sourceChapterId?: unknown };
+      return typeof parsed.sourceChapterId === "string" && sourceIdSet.has(parsed.sourceChapterId)
+        ? [row.id]
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  if (matchingIds.length === 0) {
+    return 0;
+  }
+  const result = await db.chapterArtifactSyncCheckpoint.updateMany({
+    where: { id: { in: matchingIds } },
+    data: {
+      status: "recomputed",
+      updatedAt: new Date(),
+    },
+  });
+  return result.count;
+}
+
+/**
+ * After a chapter or chapter-summary RAG upsert finishes, clear the matching
+ * `rag_chunk` stale marker. Other owner types are ignored.
+ */
+export async function clearRagChunkInvalidationForOwner(
+  ownerType: string,
+  ownerId: string,
+): Promise<void> {
+  if (ownerType !== "chapter" && ownerType !== "chapter_summary") {
+    return;
+  }
+  const chapter = await prisma.chapter.findUnique({
+    where: { id: ownerId },
+    select: { novelId: true },
+  });
+  if (!chapter) {
+    return;
+  }
+  await clearDerivedArtifactInvalidation({
+    novelId: chapter.novelId,
+    chapterIds: [ownerId],
+    artifactKinds: ["rag_chunk"],
+  });
+}

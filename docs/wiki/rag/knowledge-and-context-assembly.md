@@ -137,14 +137,14 @@ Prompt Runner 的默认上下文提供者会加载 RAG 和章节生产能力。�
   - `reader` 视角仅可见截止范围内的已保存正文，禁止透传作者意图、书稿合同、任务单、场景卡、角色秘密与未来章节。
   - `character` 视角必须指定 `characterId`，仅可见本人截止范围内的经历与认知，禁止继承世界真相或其他角色秘密。
   - 实验分支通过 `branchId` 严格隔离，未采纳分支不得污染主线或跨分支可见。
-- **原文优先查证（`lookupScopedProseEvidence`）**：先按 `StoryReadScope` 过滤范围再检索；在预算内保留近期章节全量正文以留住语气与潜台词，对远期事件按场景锚点回读原文并附带精确偏移、来源哈希与截断原因；未命中线索如实记入 `missingReasons`，禁止虚构补全。
+- **原文优先查证（`lookupScopedProseEvidence`）**：先按 `StoryReadScope` 过滤范围再检索；近期全量窗口只统计已保存正文的章节，大纲预建的空章不得挤占 `recentFullChapterCount`；范围内没有任何已保存正文时必须写入 `missingReasons`，不得报 `complete`。在预算内保留近期章节全量正文以留住语气与潜台词，对远期事件按场景锚点回读原文并附带精确偏移、来源哈希与截断原因；未命中线索如实记入 `missingReasons`，禁止虚构补全。
 - **三层修改影响分析（`analyzeThreeLayerChapterImpact` 与 `analyzeHistoricalChapterManualEditImpact`）**：修改前文后分别输出第一层确定性派生失效范围、第二层带原句引文与偏移的事实冲突、第三层标记 `needs_review` 且 `authorDecisionRequired: true` 的人物动机复核候选；绝不静默改写任何后文正文。普通编辑器（`ChapterEditorShell.tsx`）与导演阅读器内联编辑（`ChapterReader.tsx`）在手动保存历史旧章（非末章）成功后按需调用 `POST /api/novels/:id/v1/chapters/:chapterId/change-impact`，前端通过 `HistoricalChapterImpactBanner` 展示仅含原文证据的提醒，并支持忽略或一键带入改书助手 / 剧情分支推演（P0-3）。
-- **派生资料标脏台账（`derivedArtifactInvalidation.ts`，Batch 1 / D2）**：当调用方显式传入 `persistInvalidation: true`（例如二稿采纳写回）时，第一层失效项会持久化到 `ChapterArtifactSyncCheckpoint`（`derived_invalidation:*` + `stale`），后续 `readScopedStoryState` 可返回 `staleProjections`；只读影响预览接口保持不落库。清除接口用于重算完成后收口。
+- **派生资料标脏台账（`derivedArtifactInvalidation.ts`，Batch 1 / D2）**：当调用方显式传入 `persistInvalidation: true`（例如二稿采纳写回）时，第一层失效项会持久化到 `ChapterArtifactSyncCheckpoint`（`derived_invalidation:*` + `stale`），后续 `readScopedStoryState` 可返回 `staleProjections`；只读影响预览接口保持不落库。二稿撤回会按来源章清除对应 stale 标记；摘要、角色认知、时间线、读者记忆和章节 RAG 重算完成后，按章节与资料类型收口为 `recomputed`。
 - **未绑定大纲的章节规划摘要不变性**：`prepareChapterPlan` 仅在存在历史 forward adjustment 时才按章序 `< chapter.order` 重选最近摘要；无历史绑定的全自动写作链路继续使用 `readChapterPlanInputs` 的默认 `createdAt` 摘要选择，避免改变未绑定大纲作品的默认上下文。
 
 ## 全书理解、独立读者模拟与作者个性化（Stage 4 · D2 / D1 / D3）
 
-- **D2 全书理解与多视角认知矩阵（`server/src/services/novel/understanding/`）**：基于 `NovelContextReader` 汇总作者确认的全书意图与红线（`absoluteForbiddenRedLines` 保留 `[stage:<stageId>]` 标签，非空时同步返回结构化 `stageScopedRedLines`），并通过 `resolveEpistemicPerspectiveView` 严格按截止章与视角投影真相、怀疑与误解，同步支持角色历史别名还原，避免早期章节泄露未来真名或跨角色秘密。Batch 1 起支持可选 `asOfChapter`、按域返回 `adoptedDomains` / `missingReasonUiMessages`，以及只读的全书目标变更影响预览（`previewBookGoalChangeImpact` / `POST .../goal-change-preview`），预览绝不改写正文或台账。
+- **D2 全书理解与多视角认知矩阵（`server/src/services/novel/understanding/`）**：基于 `NovelContextReader` 汇总作者确认的全书意图与红线（`absoluteForbiddenRedLines` 保留 `[stage:<stageId>]` 标签，非空时同步返回结构化 `stageScopedRedLines`），并通过 `resolveEpistemicPerspectiveView` 严格按截止章与视角投影真相、怀疑与误解，同步支持角色历史别名还原，避免早期章节泄露未来真名或跨角色秘密。Batch 1 起支持可选 `asOfChapter`、按域返回 `adoptedDomains` / `missingReasonUiMessages`，以及只读的全书目标变更影响预览（`previewBookGoalChangeImpact` / `POST .../goal-change-preview`），预览绝不改写正文或台账。禁区比较只针对作品级目标禁区列表，不得把世界观禁忌或阶段红线并入同一比较域。「试读与精修」提供截止章选择，查询键与请求参数同步带上 `asOfChapter`，并提供目标变更预览入口。预览会统计全部待复核章节；列表最多返回 10 章时必须同时给出准确总数和截断说明。
 - **D1 独立 AI 读者与读感曲线（`server/src/services/novel/reader/`）**：注册独立 PromptAsset（`novel.reader.chapter_cold_read@v1`、`novel.reader.curve_diagnosis@v1`），仅通过 `readScopedStoryState({ perspective: "reader" })` 读取截止范围纯正文与版本匹配的累积阅读记忆，严禁透传书稿合同、细纲、任务单、场景卡、角色秘密或未来章节；所有引文经 `verifyExactQuoteInProse` 确定性核验，拒绝意译与脑补，且全程严格只读不修改正文或台账。
 - **D3 作者个性化偏好（`server/src/services/novel/personalization/`）**：
   - 存储与提取守卫：注册 `novel.author.preference_extract@v1`，规则持久化于 `CreativeDecision`（分类 `author_preference_rule`）；被动保留（`passive_retention`）、自动修复（`model_auto_repair`）及前后文本完全相同的空改信号绝不计入信号，主动修改/拒绝信号不足 2 条时不自动生成候选。

@@ -1,7 +1,12 @@
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import type { StyleBindingService } from "../../styleEngine/StyleBindingService";
-import { readCharacterKnowledge, readStoryFacts } from "../context";
+import {
+  groupAdjustmentsByCharacter,
+  readCharacterKnowledge,
+  readStoryFacts,
+  resolveHistoricalCharacterName,
+} from "../context";
 import { buildCharacterVoiceContextBlock, type AttributedCharacterDialogueSample } from "./voiceContext";
 
 function compact(value: string | null | undefined, fallback = ""): string {
@@ -25,7 +30,8 @@ function parseStringArray(value: string | null | undefined): string[] {
  * Strictly bounds ALL data (character name/aliases, mind snapshot, state snapshot,
  * relation stages, resources, and recent chapters) to `<= asOfChapter`.
  * NEVER falls back to live mutable `Character.currentGoal` / `currentState` / `secret`
- * when historical records are absent.
+ * or live profile fields (`identityLabel` / `factionLabel` / `stanceLabel` / `personality`)
+ * when historical records are absent. Relation names are restored from historical aliases.
  */
 export async function loadHistoricalDialoguePromptContext(input: {
   novelId: string;
@@ -56,6 +62,7 @@ export async function loadHistoricalDialoguePromptContext(input: {
     recentChapters,
     novel,
     styleContext,
+    forwardAdjustments,
   ] = await Promise.all([
     prisma.character.findFirst({
       where: { id: input.characterId, novelId: input.novelId },
@@ -64,14 +71,8 @@ export async function loadHistoricalDialoguePromptContext(input: {
         name: true,
         role: true,
         storyFunction: true,
-        personality: true,
-        background: true,
-        identityLabel: true,
-        factionLabel: true,
-        stanceLabel: true,
         voiceTexture: true,
         signatureDetail: true,
-        moralLine: true,
       },
     }),
     readCharacterKnowledge({
@@ -119,7 +120,10 @@ export async function loadHistoricalDialoguePromptContext(input: {
         },
         orderBy: [{ chapterOrder: "desc" }, { updatedAt: "desc" }],
         take: 10,
-        include: { sourceCharacter: { select: { name: true } }, targetCharacter: { select: { name: true } } },
+        include: {
+          sourceCharacter: { select: { id: true, name: true } },
+          targetCharacter: { select: { id: true, name: true } },
+        },
       })
       : Promise.resolve([]),
     prisma.chapter.findMany({
@@ -142,6 +146,19 @@ export async function loadHistoricalDialoguePromptContext(input: {
       },
     }),
     input.styleBindingService.resolveForGeneration({ novelId: input.novelId }).catch(() => null),
+    typeof prisma.characterForwardAdjustment?.findMany === "function"
+      ? prisma.characterForwardAdjustment.findMany({
+        where: { novelId: input.novelId },
+        select: {
+          characterId: true,
+          revision: true,
+          effectiveFromChapterOrder: true,
+          beforeJson: true,
+          afterJson: true,
+          createdAt: true,
+        },
+      })
+      : Promise.resolve([]),
   ]);
 
   if (!character || !novel) {
@@ -149,8 +166,15 @@ export async function loadHistoricalDialoguePromptContext(input: {
   }
 
   const charEntry = charKnowledgeRes.data.characters[0];
-  const historicalName = charEntry?.name ?? character.name;
+  const adjustmentsByChar = groupAdjustmentsByCharacter(forwardAdjustments);
+  const historicalName = charEntry?.name ?? resolveHistoricalCharacterName({
+    characterId: character.id,
+    canonicalName: character.name,
+    cutoff,
+    adjustmentsByChar,
+  });
   const state = latestState?.characterStates[0];
+  const profileGap = `截至第 ${cutoff} 章缺少历史档案记录，不得使用最新角色卡`;
 
   const mind = mindSnapshot
     ? [
@@ -176,9 +200,9 @@ export async function loadHistoricalDialoguePromptContext(input: {
     characterId: character.id,
     characterName: historicalName,
     role: character.role,
-    identityLabel: character.identityLabel,
-    personality: character.personality,
-    stanceLabel: character.stanceLabel,
+    identityLabel: null,
+    personality: null,
+    stanceLabel: null,
     emotionalStance: mindSnapshot?.emotionalStance ?? state?.emotion ?? null,
     voiceTexture: character.voiceTexture ?? null,
     signatureDetail: character.signatureDetail ?? null,
@@ -196,8 +220,8 @@ export async function loadHistoricalDialoguePromptContext(input: {
     `小说：《${novel.title}》`,
     `时间边界：仅允许使用截至第 ${cutoff} 章的已知信息，严禁提及未来章节事实`,
     `角色：${historicalName}（${character.role}）`,
-    `身份/阵营/立场：${compact(character.identityLabel, "未指定")}｜${compact(character.factionLabel, "未指定")}｜${compact(character.stanceLabel, "未指定")}`,
-    `性格与底线：${compact(character.personality, "待补全")}｜底线=${compact(character.moralLine, "未明确")}`,
+    `身份/阵营/立场：${profileGap}`,
+    `性格与底线：${profileGap}`,
     charEntry?.currentGoal || charEntry?.currentState
       ? `当时目标与处境：${compact(charEntry.currentGoal, "缺历史")}｜${compact(charEntry.currentState, "缺历史")}`
       : `当时目标与处境：截至第 ${cutoff} 章缺少历史状态快照，不得使用最新角色卡冒充`,
@@ -211,9 +235,21 @@ export async function loadHistoricalDialoguePromptContext(input: {
     ...historicalResources.map((item) => `${item.holderName || historicalName}关联${item.name}（${item.status}）：${compact(item.summary)}`),
   ].filter(Boolean).join("\n");
 
+  const resolveRelationName = (characterId: string, canonicalName: string) => resolveHistoricalCharacterName({
+    characterId,
+    canonicalName,
+    cutoff,
+    adjustmentsByChar,
+  });
   const historicalRelationLines = (charEntry?.relations?.length
     ? charEntry.relations.map((r) => `${historicalName} -> ${r.targetName}：${r.relationType}${r.summary ? `；${r.summary}` : ""}`)
-    : relations.map((r) => `${r.sourceCharacter.name} -> ${r.targetCharacter.name}：${r.stageLabel}；${r.stageSummary}`))
+    : relations.length > 0
+      ? relations.map((r) => {
+        const sourceName = resolveRelationName(r.sourceCharacterId, r.sourceCharacter.name);
+        const targetName = resolveRelationName(r.targetCharacterId, r.targetCharacter.name);
+        return `${sourceName} -> ${targetName}：${r.stageLabel}；${r.stageSummary}`;
+      })
+      : [`截至第 ${cutoff} 章缺少历史关系记录，不得使用最新角色名或关系阶段`])
     .filter(Boolean)
     .join("\n");
 

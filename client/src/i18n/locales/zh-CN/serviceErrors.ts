@@ -992,6 +992,7 @@ export default {
   "understandingMissingWorldDetails": "已绑定世界观记录，但尚未补充有效规则或设定详情。",
   "understandingMissingNarrativeRecords": "当前作品尚无已登记的开放冲突、伏笔账本或时间线钩子。",
   "understandingGoalChangeSummary": "检测到 {{changedCount}} 项变更，已扫描 {{writtenCount}} 章已写正文，标记 {{affectedChapterCount}} 章待复核、{{affectedPayoffCount}} 条未回收伏笔待对齐。",
+  "understandingGoalChangeSummaryTruncated": "检测到 {{changedCount}} 项变更，已扫描 {{writtenCount}} 章已写正文，标记 {{affectedChapterCount}} 章待复核（列表仅展示前 {{sampleCount}} 章）、{{affectedPayoffCount}} 条未回收伏笔待对齐。",
   "understandingGoalChangeNoChanges": "未检测到全书目标或禁区变化，无需复核已写章节。",
   "understandingGoalChangeReadOnlyNote": "本次影响预览为严格只读计算，不会自动修改任何已写正文或全书目标。",
   "understandingGoalChangeChapterForbidden": "第 {{chapterOrder}} 章已写正文包含新增禁区内容：{{terms}}，建议人工复核。",

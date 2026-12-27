@@ -992,6 +992,7 @@ export default {
   "understandingMissingWorldDetails": "A world record is linked, but rules or setting details have not been filled in yet.",
   "understandingMissingNarrativeRecords": "No open conflicts, foreshadowing entries, or timeline hooks are recorded yet.",
   "understandingGoalChangeSummary": "Detected {{changedCount}} change(s) across {{writtenCount}} written chapter(s): {{affectedChapterCount}} chapter(s) flagged for review and {{affectedPayoffCount}} open foreshadowing item(s) to realign.",
+  "understandingGoalChangeSummaryTruncated": "Detected {{changedCount}} change(s) across {{writtenCount}} written chapter(s): {{affectedChapterCount}} chapter(s) flagged for review (showing the first {{sampleCount}}), and {{affectedPayoffCount}} open foreshadowing item(s) to realign.",
   "understandingGoalChangeNoChanges": "No changes detected in the book goal or red lines; written chapters do not need review.",
   "understandingGoalChangeReadOnlyNote": "This impact preview is strictly read-only and never modifies written prose or the saved book goal.",
   "understandingGoalChangeChapterForbidden": "Chapter {{chapterOrder}} contains newly added forbidden content ({{terms}}); please review manually.",

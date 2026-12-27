@@ -19,6 +19,7 @@ import { secondDraftPlanPrompt } from "../../../prompting/prompts/novel/editing/
 import { buildEnrichedSnapshotData } from "../snapshot/novelSnapshotPayload";
 import {
   analyzeThreeLayerChapterImpact,
+  clearDerivedArtifactInvalidationForSourceChapters,
   collectCreativeIntentForbiddenRules,
   computeProseHash,
   novelContextReader,
@@ -1036,6 +1037,16 @@ export async function undoSecondDraftReceipt(input: {
               "snapshot",
             );
           }
+          const restoredChapterIds = Array.from(new Set(
+            input.receipt.entries
+              .filter((entry) => restoredProposalIds.includes(entry.proposalId))
+              .map((entry) => entry.chapterId)
+              .filter((id): id is string => typeof id === "string" && id.trim().length > 0),
+          ));
+          await clearDerivedArtifactInvalidationForSourceChapters({
+            novelId: expectedNovelId,
+            sourceChapterIds: restoredChapterIds,
+          }, tx);
         }
 
         return { restoredProposalIds, blockedItems };

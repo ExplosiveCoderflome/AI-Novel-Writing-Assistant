@@ -13,6 +13,7 @@ import type {
   ScopedEpistemicFactView,
 } from "@ai-novel/shared/types/novel/bookUnderstanding";
 import type { StoryPerspective, StoryReadBoundary } from "@ai-novel/shared/types/novel/storyReadScope";
+import { parseBookGoalJson } from "@ai-novel/shared/types/director/bookGoal";
 import { prisma } from "../../../db/prisma";
 import {
   collectCreativeIntentForbiddenRules,
@@ -286,6 +287,45 @@ function normalizeNullableText(value: string | null | undefined): string | null 
 }
 
 /**
+ * Book-goal forbidden directions only. World taboos and stage-scoped red lines
+ * are outside this preview's edit surface and must not be compared as if they
+ * were the same list as `nextForbiddenDirections`.
+ */
+function collectBookGoalForbiddenDirections(raw: string | null | undefined): string[] {
+  const items: string[] = [];
+  const structured = parseBookGoalJson(raw);
+  const avoidItem = structured?.items.find(
+    (item) => item.key === "avoid" && item.source === "author_locked" && item.value.trim().length > 0,
+  );
+  if (avoidItem) {
+    for (const line of avoidItem.value.split(/[\n；;]/).map((part) => part.trim()).filter(Boolean)) {
+      items.push(line);
+    }
+  }
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as {
+        forbiddenDirections?: unknown[];
+        forbiddenRules?: unknown[];
+        mustAvoid?: unknown[];
+      };
+      for (const rawItem of [
+        ...(Array.isArray(parsed.forbiddenDirections) ? parsed.forbiddenDirections : []),
+        ...(Array.isArray(parsed.forbiddenRules) ? parsed.forbiddenRules : []),
+        ...(Array.isArray(parsed.mustAvoid) ? parsed.mustAvoid : []),
+      ]) {
+        if (typeof rawItem === "string" && rawItem.trim()) {
+          items.push(rawItem.trim());
+        }
+      }
+    } catch {
+      // Malformed book-goal JSON contributes no comparable forbidden list.
+    }
+  }
+  return Array.from(new Set(items));
+}
+
+/**
  * Strictly read-only preview showing how proposed book-goal changes would affect
  * already written chapters and active payoffs (D2). Never mutates any database row.
  */
@@ -296,9 +336,12 @@ export async function previewBookGoalChangeImpact(input: {
   nextForbiddenDirections?: string[];
   nextStyleTone?: string | null;
 }): Promise<BookGoalChangeImpactPreview> {
-  const [intentRes, worldRes, writtenChapters, payoffs, openConflictCount] = await Promise.all([
+  const [intentRes, novelRow, writtenChapters, payoffs, openConflictCount] = await Promise.all([
     novelContextReader.readCreativeIntent({ novelId: input.novelId }),
-    novelContextReader.readWorldFacts({ novelId: input.novelId }),
+    prisma.novel.findUnique({
+      where: { id: input.novelId },
+      select: { bookGoalJson: true },
+    }),
     prisma.chapter.findMany({
       where: { novelId: input.novelId, content: { not: "" } },
       orderBy: { order: "asc" },
@@ -329,10 +372,7 @@ export async function previewBookGoalChangeImpact(input: {
   const currentEnding = normalizeNullableText(intentRes.data.endingDirection);
   const currentConflict = normalizeNullableText(intentRes.data.coreConflict);
   const currentStyleTone = normalizeNullableText(intentRes.data.styleTone);
-  const currentForbidden = Array.from(new Set([
-    ...collectCreativeIntentForbiddenRules(intentRes.data),
-    ...worldRes.data.forbiddenDirections,
-  ]));
+  const currentForbidden = collectBookGoalForbiddenDirections(novelRow?.bookGoalJson);
 
   const changedFields: BookGoalChangedField[] = [];
   if (input.nextEndingDirection !== undefined) {
@@ -395,7 +435,7 @@ export async function previewBookGoalChangeImpact(input: {
       });
       continue;
     }
-    if (hasGoalOrStyleShift && affectedWrittenChapters.length < 10) {
+    if (hasGoalOrStyleShift) {
       affectedWrittenChapters.push({
         chapterId: ch.id,
         chapterOrder: ch.order,
@@ -429,27 +469,47 @@ export async function previewBookGoalChangeImpact(input: {
     }
   }
 
+  const affectedWrittenChapterCount = affectedWrittenChapters.length;
+  const affectedChapterSampleLimit = 10;
+  const affectedWrittenChaptersTruncated = affectedWrittenChapterCount > affectedChapterSampleLimit;
+  const sampledAffectedWrittenChapters = affectedWrittenChapters.slice(0, affectedChapterSampleLimit);
+
   const impactSummary = changedFields.length === 0
     ? "未检测到全书目标或禁区变化，无需复核已写章节。"
-    : `检测到 ${changedFields.length} 项变更，已扫描 ${nonEmptyWritten.length} 章已写正文，标记 ${affectedWrittenChapters.length} 章待复核、${affectedPayoffs.length} 条未回收伏笔待对齐。`;
+    : affectedWrittenChaptersTruncated
+      ? `检测到 ${changedFields.length} 项变更，已扫描 ${nonEmptyWritten.length} 章已写正文，标记 ${affectedWrittenChapterCount} 章待复核（列表仅展示前 ${sampledAffectedWrittenChapters.length} 章）、${affectedPayoffs.length} 条未回收伏笔待对齐。`
+      : `检测到 ${changedFields.length} 项变更，已扫描 ${nonEmptyWritten.length} 章已写正文，标记 ${affectedWrittenChapterCount} 章待复核、${affectedPayoffs.length} 条未回收伏笔待对齐。`;
   const impactSummaryUiMessage: UiMessage = changedFields.length === 0
     ? { key: "serviceErrors:understandingGoalChangeNoChanges" }
-    : {
-      key: "serviceErrors:understandingGoalChangeSummary",
-      params: {
-        changedCount: changedFields.length,
-        writtenCount: nonEmptyWritten.length,
-        affectedChapterCount: affectedWrittenChapters.length,
-        affectedPayoffCount: affectedPayoffs.length,
-      },
-    };
+    : affectedWrittenChaptersTruncated
+      ? {
+        key: "serviceErrors:understandingGoalChangeSummaryTruncated",
+        params: {
+          changedCount: changedFields.length,
+          writtenCount: nonEmptyWritten.length,
+          affectedChapterCount: affectedWrittenChapterCount,
+          sampleCount: sampledAffectedWrittenChapters.length,
+          affectedPayoffCount: affectedPayoffs.length,
+        },
+      }
+      : {
+        key: "serviceErrors:understandingGoalChangeSummary",
+        params: {
+          changedCount: changedFields.length,
+          writtenCount: nonEmptyWritten.length,
+          affectedChapterCount: affectedWrittenChapterCount,
+          affectedPayoffCount: affectedPayoffs.length,
+        },
+      };
 
   return {
     novelId: input.novelId,
     changedFields,
     writtenChapterCount: nonEmptyWritten.length,
     latestWrittenChapterOrder,
-    affectedWrittenChapters,
+    affectedWrittenChapters: sampledAffectedWrittenChapters,
+    affectedWrittenChapterCount,
+    affectedWrittenChaptersTruncated,
     affectedPayoffs,
     openConflictCount,
     impactSummary,

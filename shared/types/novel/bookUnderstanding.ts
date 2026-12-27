@@ -122,6 +122,8 @@ export interface BookGoalChangeImpactPreview {
   writtenChapterCount: number;
   latestWrittenChapterOrder: number;
   affectedWrittenChapters: BookGoalAffectedChapterPreview[];
+  affectedWrittenChapterCount: number;
+  affectedWrittenChaptersTruncated: boolean;
   affectedPayoffs: BookGoalAffectedPayoffPreview[];
   openConflictCount: number;
   impactSummary: string;
