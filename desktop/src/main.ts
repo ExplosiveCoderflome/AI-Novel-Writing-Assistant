@@ -181,6 +181,7 @@ function initializeDesktopUpdaterController(): void {
     isPortable: isPortableDesktopRuntime(),
     githubOwner: updateFeed.owner,
     githubRepo: updateFeed.repo,
+    translate: (key, params) => nativeText(key as Parameters<typeof nativeText>[0], params),
   });
 }
 
@@ -793,6 +794,7 @@ function registerDesktopIpcHandlers(): void {
     updaterController?.quitAndInstall();
     return true;
   });
+  ipcMain.handle("desktop:open-releases-page", () => startupRecovery.openDownloadPage());
   ipcMain.handle("desktop:open-logs-directory", () => shell.openPath(resolveDesktopLogsDir()));
   ipcMain.handle("desktop:copy-log-path", () => {
     const logPath = desktopBootstrapStore.getSnapshot().logFile;
@@ -817,6 +819,7 @@ function registerDesktopIpcHandlers(): void {
       `系统: ${os.release()}`,
       `更新通道: ${updater.channel}`,
       `更新状态: ${updater.status}`,
+      ...(updater.errorCode ? [`更新错误分类: ${updater.errorCode}`] : []),
       `启动状态: ${bootstrap.state}`,
       `启动阶段: ${bootstrap.stage}`,
       `启动说明: ${bootstrap.detail}`,

@@ -13,12 +13,29 @@ declare module "electron-updater" {
     transferred: number;
   }
 
+  export interface GithubFeedOptions {
+    provider: "github";
+    owner: string;
+    repo: string;
+    releaseType?: "draft" | "prerelease" | "release";
+  }
+
+  export interface GenericFeedOptions {
+    provider: "generic";
+    url: string;
+    channel?: string;
+    useMultipleRangeRequest?: boolean;
+  }
+
+  export type UpdateFeedOptions = GithubFeedOptions | GenericFeedOptions | string;
+
   interface AppUpdater {
     autoDownload: boolean;
     autoInstallOnAppQuit: boolean;
     allowDowngrade: boolean;
     allowPrerelease: boolean;
     isUserWithinRollout: (info: UpdateInfo) => boolean | Promise<boolean>;
+    setFeedURL(options: UpdateFeedOptions): void;
     on(event: "checking-for-update", listener: () => void): this;
     on(event: "update-available", listener: (info: UpdateInfo) => void): this;
     on(event: "update-not-available", listener: () => void): this;

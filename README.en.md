@@ -57,6 +57,7 @@ This release fixes interrupted chapter material sync recovery after manual saves
 - Fixed an issue where quality alerts and needs-repair states were not re-evaluated after manual chapter repair; whether saving a repaired draft or keeping the original text after AI review, the current manuscript is now re-checked to refresh chapter quality status without leaving resolved alerts behind or falsely marking unverified or failed reviews as passed.
 - Fixed an issue where AI Live falsely marked healthy sessions as failed upon receiving unrecognized server event types; unknown live events are now safely ignored so only explicit session failures mark a session as failed.
 - Fixed an issue where the AI dialogue book-opening session list truncated recent turn rows before grouping, causing long multi-turn sessions to crowd out other recent sessions or show truncated turn counts; the list now selects the 15 most recently active sessions first and counts all turns accurately.
+- Fixed an issue where desktop update checks failed with a misleading network error when the newest remote release tag was still missing its installer or update manifest; checks now safely fall back to the latest complete release (respecting release channel and rollout rules without downgrading), distinguish missing or syncing release files from network failures, and offer a direct button to download manually from GitHub Releases when an error occurs.
 
 #### Acknowledgments
 

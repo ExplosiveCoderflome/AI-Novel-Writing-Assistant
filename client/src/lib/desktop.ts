@@ -23,6 +23,8 @@ export interface DesktopBootstrapSnapshot {
   canRetry: boolean;
 }
 
+export type DesktopUpdaterErrorCode = "manifest-missing" | "network" | "unknown";
+
 export interface DesktopUpdaterSnapshot {
   status: DesktopUpdaterStatus;
   message: string;
@@ -35,6 +37,8 @@ export interface DesktopUpdaterSnapshot {
   isPackaged: boolean;
   isSupported: boolean;
   canInstall: boolean;
+  errorCode?: DesktopUpdaterErrorCode | null;
+  releaseUrl?: string | null;
   updatedAt: string;
   lastCheckedAt: string | null;
 }
@@ -103,6 +107,9 @@ const DEFAULT_BOOTSTRAP_SNAPSHOT: DesktopBootstrapSnapshot = {
   canRetry: false,
 };
 
+export const DEFAULT_DESKTOP_RELEASES_URL =
+  "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest";
+
 const DEFAULT_UPDATER_SNAPSHOT: DesktopUpdaterSnapshot = {
   status: "disabled",
   message: "当前运行环境无法使用桌面版更新。",
@@ -115,6 +122,8 @@ const DEFAULT_UPDATER_SNAPSHOT: DesktopUpdaterSnapshot = {
   isPackaged: false,
   isSupported: false,
   canInstall: false,
+  errorCode: null,
+  releaseUrl: null,
   updatedAt: "",
   lastCheckedAt: null,
 };
@@ -144,6 +153,21 @@ export function notifyDesktopAppShellReady(): void {
 
 export async function checkForDesktopUpdates(approvedVersion?: string | null): Promise<void> {
   await getDesktopBridge()?.checkForUpdates?.(approvedVersion);
+}
+
+export async function getDesktopUpdaterSnapshot(): Promise<DesktopUpdaterSnapshot | null> {
+  return getDesktopBridge()?.getUpdaterSnapshot?.() ?? null;
+}
+
+export async function openDesktopReleasesPage(fallbackUrl?: string | null): Promise<void> {
+  const bridge = getDesktopBridge();
+  if (bridge?.openReleasesPage) {
+    await bridge.openReleasesPage();
+    return;
+  }
+  if (typeof window !== "undefined") {
+    window.open(fallbackUrl?.trim() || DEFAULT_DESKTOP_RELEASES_URL, "_blank", "noopener,noreferrer");
+  }
 }
 
 export async function quitAndInstallDesktopUpdate(): Promise<void> {
