@@ -516,8 +516,8 @@ export class ShortStoryProductionService {
         throw new Error(`短篇计划缺少第 ${row.order} 个内部片段。`);
       }
       const leaseToken = randomUUID();
-      const claimNow = new Date();
       const nextSeed = await prisma.$transaction(async tx => {
+        const claimNow = new Date();
         const claimed = await tx.shortStorySegment.updateMany({
           where: {
             id: row.id,
@@ -552,35 +552,57 @@ export class ShortStoryProductionService {
         throw new ProductionLeaseLostError();
       }
       context.task.seedPayloadJson = nextSeed;
-      await productionWorkflow(context.task).markTaskRunning(context.task.id, {
-        stage: "short_story_draft",
-        itemKey: `segment:${row.order}`,
-        itemLabel: `正在续写完整作品（${row.order}/${rows.length}）`,
-        progress: 0.24 + (row.order - 1) / rows.length * 0.58,
-      });
       const ownedSegment: Prisma.ShortStorySegmentWhereInput = {
         id: row.id, version: row.version, status: "generating", userEditedAt: null, leaseToken,
         novel: { workflowTasks: { some: productionWhere(context.task) } },
       };
-      const heartbeat = setInterval(() => {
-        const tick = new Date();
-        void prisma.shortStorySegment.updateMany({
-          where: { ...ownedSegment, leaseExpiresAt: { gt: tick } },
-          data: {
-            leaseExpiresAt: new Date(tick.getTime() + this.segmentLeaseMs),
-            updatedAt: tick,
-          },
-        }).then(async ({ count }) => {
-          if (count > 0) {
+      let heartbeatStopped = false;
+      let heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
+      const stopHeartbeat = () => {
+        heartbeatStopped = true;
+        if (heartbeatTimer) {
+          clearTimeout(heartbeatTimer);
+          heartbeatTimer = null;
+        }
+      };
+      const scheduleHeartbeat = () => {
+        if (heartbeatStopped) return;
+        heartbeatTimer = setTimeout(() => {
+          heartbeatTimer = null;
+          if (heartbeatStopped) return;
+          const tick = new Date();
+          void prisma.shortStorySegment.updateMany({
+            where: { ...ownedSegment, leaseExpiresAt: { gt: tick } },
+            data: {
+              leaseExpiresAt: new Date(tick.getTime() + this.segmentLeaseMs),
+              updatedAt: tick,
+            },
+          }).then(async ({ count }) => {
+            if (heartbeatStopped) return;
+            if (count === 0) {
+              stopHeartbeat();
+              return;
+            }
             await prisma.novelWorkflowTask.updateMany({
               where: productionWhere(context.task),
               data: { heartbeatAt: tick },
             });
-          }
-        }).catch((error) => console.error(`[short-story] segment heartbeat failed segmentId=${row.id}`, error));
-      }, this.segmentHeartbeatMs);
-      heartbeat.unref();
+            scheduleHeartbeat();
+          }).catch((error) => {
+            console.error(`[short-story] segment heartbeat failed segmentId=${row.id}`, error);
+            scheduleHeartbeat();
+          });
+        }, this.segmentHeartbeatMs);
+        heartbeatTimer.unref();
+      };
+      scheduleHeartbeat();
       try {
+        await productionWorkflow(context.task).markTaskRunning(context.task.id, {
+          stage: "short_story_draft",
+          itemKey: `segment:${row.order}`,
+          itemLabel: `正在续写完整作品（${row.order}/${rows.length}）`,
+          progress: 0.24 + (row.order - 1) / rows.length * 0.58,
+        });
         const writerInput = {
           originalIdea: context.intent.originalIdea,
           understanding: context.intent.understanding,
@@ -654,7 +676,7 @@ export class ShortStoryProductionService {
         }
         throw error;
       } finally {
-        clearInterval(heartbeat);
+        stopHeartbeat();
       }
     }
     return {

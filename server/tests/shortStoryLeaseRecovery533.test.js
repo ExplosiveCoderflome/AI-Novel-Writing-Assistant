@@ -70,14 +70,78 @@ async function fixture(segment2State = {}) {
   return { novel, task, saved };
 }
 
+function isHeartbeatRenewalUpdate(args) {
+  return Boolean(
+    args?.where?.status === "generating"
+    && args?.where?.leaseExpiresAt?.gt
+    && args?.data?.leaseExpiresAt,
+  );
+}
+
+function createPrismaSpy(onSegmentUpdateMany) {
+  const wrapSegmentDelegate = (target) => new Proxy(target, {
+    get(obj, prop) {
+      if (prop === "updateMany") {
+        const orig = obj.updateMany.bind(obj);
+        return (args) => onSegmentUpdateMany(args, orig);
+      }
+      const value = Reflect.get(obj, prop, obj);
+      return typeof value === "function" ? value.bind(obj) : value;
+    },
+  });
+  return new Proxy(prisma, {
+    get(obj, prop) {
+      if (prop === "shortStorySegment") {
+        return wrapSegmentDelegate(obj.shortStorySegment);
+      }
+      const value = Reflect.get(obj, prop, obj);
+      return typeof value === "function" ? value.bind(obj) : value;
+    },
+  });
+}
+
+function waitForWithTimeout(promise, timeoutMs, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 function harness(generate, deps = {}) {
   const calls = [];
   const cache = new Map();
   const scheduled = [];
   const delayed = [];
+  const activeTimers = new Set();
+  const trackedSetTimeout = (cb, ms, ...args) => {
+    let id;
+    id = setTimeout(() => {
+      activeTimers.delete(id);
+      cb(...args);
+    }, ms);
+    activeTimers.add(id);
+    return id;
+  };
+  const trackedClearTimeout = (id) => {
+    activeTimers.delete(id);
+    return clearTimeout(id);
+  };
+  const trackedSetInterval = (cb, ms, ...args) => {
+    const id = setInterval(cb, ms, ...args);
+    activeTimers.add(id);
+    return id;
+  };
+  const trackedClearInterval = (id) => {
+    activeTimers.delete(id);
+    return clearInterval(id);
+  };
   class AppError extends Error { constructor(message, statusCode) { super(message); this.statusCode = statusCode; } }
   class Workflow {
     async markTaskRunning(id, input) {
+      if (deps.onMarkTaskRunning) {
+        await deps.onMarkTaskRunning(id, input);
+      }
       return prisma.novelWorkflowTask.update({ where: { id }, data: { status: "running", currentItemKey: input.itemKey, currentItemLabel: input.itemLabel } });
     }
     async markTaskFailed(id, message, input) {
@@ -115,7 +179,7 @@ function harness(generate, deps = {}) {
       if (id === "../../writing-platform") return { supportsWritingPlatformForm: () => true, writingPlatformProfileService: { snapshot: async (platform) => ({ platform, profileVersion: 1, label: "测试平台", guidance: {} }) } };
       if (id === "node:crypto" || id === "zod") return require(id);
       if (id.endsWith("/bookAnalysis/shared/bookAnalysis.status")) return require("../dist/services/bookAnalysis/shared/bookAnalysis.status");
-      if (id.endsWith("/db/prisma")) return { prisma };
+      if (id.endsWith("/db/prisma")) return { prisma: deps.prisma ?? prisma };
       if (id.endsWith("/production/common")) return require("../dist/modules/production/common");
       if (id === "./shortStoryAuditPolicy") return require("../dist/modules/novel/short-story/application/shortStoryAuditPolicy");
       if (id.endsWith("/middleware/errorHandler")) return { AppError };
@@ -138,8 +202,12 @@ function harness(generate, deps = {}) {
       }
       throw new Error("Unexpected dependency: " + id);
     };
-    vm.runInNewContext(code, { module, exports: module.exports, require: requireStub, console, Date,
-      setImmediate: (cb) => scheduled.push(cb), setInterval, clearInterval, setTimeout, clearTimeout }, { filename: file });
+    vm.runInNewContext(code, { module, exports: module.exports, require: requireStub, console, Date, Error,
+      setImmediate: (cb) => scheduled.push(cb),
+      setInterval: trackedSetInterval,
+      clearInterval: trackedClearInterval,
+      setTimeout: trackedSetTimeout,
+      clearTimeout: trackedClearTimeout }, { filename: file });
     return module.exports;
   }
   const Production = load(path.join(moduleRoot, "application/ShortStoryProductionService.ts")).ShortStoryProductionService;
@@ -148,32 +216,41 @@ function harness(generate, deps = {}) {
     production.schedule = (id) => scheduled.push(id);
     production.scheduleDelayed = (id, delayMs) => delayed.push({ id, delayMs });
   }
-  return { production, calls, scheduled, delayed };
+  return { production, calls, scheduled, delayed, activeTimers };
 }
 
 test("#533 unexpired generating segment waits for lease without skipping to segment 3 or failing task, then finishes after lease expires", async () => {
+  const segmentLeaseMs = 5_000;
+  const segmentHeartbeatMs = 100;
+  const leaseExpiryBufferMs = 100;
   const h = harness(async (input) => {
     if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "全篇通过", issues: [] };
     return { content: `第${input.promptInput.segment.order}段正文`, continuitySummary: `第${input.promptInput.segment.order}段摘要：核心线索已推进。` };
-  }, { segmentLeaseMs: 300, segmentHeartbeatMs: 100, captureSchedule: true });
+  }, { segmentLeaseMs, segmentHeartbeatMs, captureSchedule: true });
   const f = await fixture();
+  const setSegment2LeaseExpiry = (expiresAt) => prisma.shortStorySegment.update({
+    where: { id: f.saved.segments[1].id },
+    data: { leaseExpiresAt: expiresAt },
+  });
 
   // Startup recovery delays instead of immediately scheduling while segment 2 lease is active
+  await setSegment2LeaseExpiry(new Date(Date.now() + segmentLeaseMs));
   await h.production.recoverPending();
   assert.equal(h.scheduled.includes(f.task.id), false);
   assert.ok(h.delayed.some((item) => item.id === f.task.id && item.delayMs > 0));
 
   // Direct run within lease also stops before segment 3, never fails task, and schedules delayed wake-up
   h.delayed.length = 0;
+  await setSegment2LeaseExpiry(new Date(Date.now() + segmentLeaseMs));
   await h.production.run(f.task.id);
   assert.equal(h.calls.length, 0, "must not call writer on segment 3 or full audit while segment 2 is still leased");
   const waitingTask = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
   assert.equal(waitingTask.status, "queued");
   assert.equal(waitingTask.lastError, null);
-  assert.ok(h.delayed.some((item) => item.id === f.task.id));
+  assert.ok(h.delayed.some((item) => item.id === f.task.id && item.delayMs > 0));
 
   // Once the lease expires, running resumes segment 2 then segment 3 in order and succeeds
-  await new Promise((resolve) => setTimeout(resolve, 360));
+  await setSegment2LeaseExpiry(new Date(Date.now() - leaseExpiryBufferMs));
   await h.production.run(f.task.id);
   assert.deepEqual(h.calls.map((c) => `${c.asset}:${c.order ?? ""}`), [
     "shortStorySegmentWritePrompt:2",
@@ -189,15 +266,32 @@ test("#533 long-running segment generation renews its lease heartbeat so another
   const f = await fixture({ status: "pending" });
   const h = harness(async (input) => {
     if (input.asset.id === "shortStorySegmentWritePrompt" && input.promptInput.segment.order === 2) {
-      const before = (await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } })).updatedAt;
-      await new Promise((resolve) => setTimeout(resolve, 160));
-      const during = (await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } })).updatedAt;
-      assert.ok(during.getTime() > before.getTime(), "heartbeat must renew generating segment updatedAt during long model calls");
+      const initial = await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } });
+      assert.equal(initial.status, "generating");
+      assert.ok(initial.leaseToken, "generating segment must hold a leaseToken");
+      assert.ok(initial.leaseExpiresAt, "generating segment must hold a leaseExpiresAt");
+      const pastOriginalLeaseAt = initial.leaseExpiresAt.getTime() + 40;
+      while (Date.now() < pastOriginalLeaseAt) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      const during = await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } });
+      assert.equal(during.leaseToken, initial.leaseToken);
+      assert.ok(during.updatedAt.getTime() > initial.updatedAt.getTime(), "heartbeat must renew generating segment updatedAt during long model calls");
+      assert.ok(during.leaseExpiresAt && during.leaseExpiresAt.getTime() > initial.leaseExpiresAt.getTime(), "heartbeat must extend generating segment leaseExpiresAt during long model calls");
+      assert.ok(during.leaseExpiresAt.getTime() > Date.now(), "renewed leaseExpiresAt must remain in the future past the original lease window");
+
+      const workerB = harness(async () => {
+        assert.fail("competing worker must not generate while worker A's heartbeat keeps the lease alive");
+      }, { segmentLeaseMs: 800, segmentHeartbeatMs: 50, captureSchedule: true });
+      await workerB.production.run(f.task.id);
+      assert.equal(workerB.calls.length, 0, "competing worker must not reclaim segment 2 while heartbeat renews lease");
+      assert.ok(workerB.delayed.some((item) => item.id === f.task.id && item.delayMs > 0), "competing worker must defer until renewed lease expires");
+
       return { content: "长耗时生成的第二段正文", continuitySummary: "第二段摘要：主角在地下室找到档案。" };
     }
     if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "通过", issues: [] };
     return { content: "第三段正文", continuitySummary: "第三段摘要：真相大白并圆满收束。" };
-  }, { segmentLeaseMs: 120, segmentHeartbeatMs: 35 });
+  }, { segmentLeaseMs: 800, segmentHeartbeatMs: 50 });
 
   await h.production.run(f.task.id);
   const done = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
@@ -402,4 +496,173 @@ test("#533 a superseded full audit cannot change a newer checkpoint or saved aud
   assert.equal(result.checkpointType, "workflow_completed");
   const saved = await prisma.shortStoryPlan.findUniqueOrThrow({ where: { id: f.saved.id } });
   assert.equal(JSON.parse(saved.auditResultJson).summary, "当前审校");
+});
+
+test("#533 heartbeat stops permanently after lease loss (updateMany count === 0)", async () => {
+  const segmentLeaseMs = 5_000;
+  const segmentHeartbeatMs = 35;
+  const quietCycles = 5;
+  const f = await fixture({ status: "pending" });
+  const heartbeatResults = [];
+  const firstRenewal = Promise.withResolvers();
+  const lostLeaseRenewal = Promise.withResolvers();
+  let callsAtLoss = null;
+  let callsAfterQuiet = null;
+  let timersAfterQuiet = null;
+  let generateError = null;
+  const prismaSpy = createPrismaSpy(async (args, orig) => {
+    const result = await orig(args);
+    if (isHeartbeatRenewalUpdate(args)) {
+      heartbeatResults.push(result.count);
+      if (result.count > 0) firstRenewal.resolve();
+      if (result.count === 0) lostLeaseRenewal.resolve();
+    }
+    return result;
+  });
+
+  const h = harness(async (input) => {
+    if (input.asset.id === "shortStorySegmentWritePrompt" && input.promptInput.segment.order === 2) {
+      try {
+        await waitForWithTimeout(firstRenewal.promise, 2_000, "first heartbeat renewal did not fire");
+        await prisma.shortStorySegment.update({
+          where: { id: f.saved.segments[1].id },
+          data: { leaseToken: "reclaimed-by-competing-worker" },
+        });
+        await waitForWithTimeout(lostLeaseRenewal.promise, 2_000, "heartbeat did not observe lease loss (count === 0)");
+        callsAtLoss = heartbeatResults.length;
+        await new Promise((resolve) => setTimeout(resolve, segmentHeartbeatMs * quietCycles));
+        callsAfterQuiet = heartbeatResults.length;
+        timersAfterQuiet = h.activeTimers.size;
+      } catch (err) {
+        generateError = err;
+        throw err;
+      }
+      return { content: "租约丢失后返回的过期正文", continuitySummary: "过期摘要不应落库。" };
+    }
+    return { content: "不应执行", continuitySummary: "不应执行。" };
+  }, { segmentLeaseMs, segmentHeartbeatMs, prisma: prismaSpy });
+
+  await h.production.run(f.task.id);
+  if (generateError) throw generateError;
+  assert.ok(callsAtLoss !== null && callsAtLoss >= 2, "expected initial renewal and lost-lease renewal before quiet window");
+  assert.equal(callsAfterQuiet, callsAtLoss, "heartbeat must stop issuing renewal calls after count === 0");
+  assert.equal(timersAfterQuiet, 0, "heartbeat timer must be cleared after lease loss");
+  assert.equal(h.activeTimers.size, 0, "no heartbeat timer may remain after run exits");
+  const seg2 = await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } });
+  assert.notEqual(seg2.content, "租约丢失后返回的过期正文");
+});
+
+test("#533 slow heartbeat schedules serially and never overlaps before first renewal settles", async () => {
+  const segmentLeaseMs = 5_000;
+  const segmentHeartbeatMs = 30;
+  const holdCycles = 5;
+  const f = await fixture({ status: "pending" });
+  let heartbeatStarts = 0;
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const firstHeartbeatStarted = Promise.withResolvers();
+  const releaseFirstHeartbeat = Promise.withResolvers();
+  const secondHeartbeatStarted = Promise.withResolvers();
+  const prismaSpy = createPrismaSpy(async (args, orig) => {
+    if (!isHeartbeatRenewalUpdate(args)) return orig(args);
+    heartbeatStarts += 1;
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    const callNumber = heartbeatStarts;
+    try {
+      if (callNumber === 1) {
+        firstHeartbeatStarted.resolve();
+        await releaseFirstHeartbeat.promise;
+      } else if (callNumber === 2) {
+        secondHeartbeatStarted.resolve();
+      }
+      return await orig(args);
+    } finally {
+      inFlight -= 1;
+    }
+  });
+
+  const h = harness(async (input) => {
+    if (input.asset.id === "shortStorySegmentWritePrompt" && input.promptInput.segment.order === 2) {
+      try {
+        await waitForWithTimeout(firstHeartbeatStarted.promise, 2_000, "first slow heartbeat did not start");
+        await new Promise((resolve) => setTimeout(resolve, segmentHeartbeatMs * holdCycles));
+        assert.equal(heartbeatStarts, 1, "must not start a second heartbeat before the first promise settles");
+        assert.equal(maxInFlight, 1, "heartbeat renewal calls must not overlap");
+        releaseFirstHeartbeat.resolve();
+        await waitForWithTimeout(secondHeartbeatStarted.promise, 2_000, "second heartbeat did not fire after first settled");
+        assert.equal(maxInFlight, 1, "heartbeat renewal calls must remain strictly serial");
+      } finally {
+        releaseFirstHeartbeat.resolve();
+      }
+      return { content: "串行慢心跳第二段正文", continuitySummary: "第二段摘要：慢心跳期间保持串行。" };
+    }
+    if (input.asset.id === "shortStoryFullAuditPrompt") return { decision: "accepted", summary: "通过", issues: [] };
+    return { content: "第三段正文", continuitySummary: "第三段摘要：正常收束。" };
+  }, { segmentLeaseMs, segmentHeartbeatMs, prisma: prismaSpy });
+
+  await h.production.run(f.task.id);
+  const done = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  assert.equal(done.status, "succeeded");
+  assert.equal(h.activeTimers.size, 0, "no heartbeat timer may remain after run finishes");
+});
+
+test("#533 markTaskRunning failure marks claimed segment failed and cleanly stops heartbeat", async () => {
+  const segmentLeaseMs = 5_000;
+  const segmentHeartbeatMs = 30;
+  const quietCycles = 5;
+  const f = await fixture({ status: "pending" });
+  let heartbeatCalls = 0;
+  const firstHeartbeatCompleted = Promise.withResolvers();
+  const prismaSpy = createPrismaSpy(async (args, orig) => {
+    if (isHeartbeatRenewalUpdate(args)) {
+      heartbeatCalls += 1;
+    }
+    const result = await orig(args);
+    if (isHeartbeatRenewalUpdate(args) && result.count > 0) {
+      firstHeartbeatCompleted.resolve();
+    }
+    return result;
+  });
+
+  const h = harness(async () => {
+    assert.fail("writer must not run when markTaskRunning fails");
+  }, {
+    segmentLeaseMs,
+    segmentHeartbeatMs,
+    prisma: prismaSpy,
+    onMarkTaskRunning: async (_id, input) => {
+      if (input.itemKey !== "segment:2") return;
+      let fallbackTimer;
+      try {
+        await Promise.race([
+          firstHeartbeatCompleted.promise,
+          new Promise((resolve) => {
+            fallbackTimer = setTimeout(resolve, 500);
+          }),
+        ]);
+      } finally {
+        clearTimeout(fallbackTimer);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      throw new Error("simulated markTaskRunning failure");
+    },
+  });
+
+  await assert.rejects(() => h.production.run(f.task.id), /simulated markTaskRunning failure/);
+  assert.ok(heartbeatCalls >= 1, "heartbeat must start before markTaskRunning completes");
+  const seg2 = await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } });
+  assert.equal(seg2.status, "failed", "claimed segment must be marked failed when markTaskRunning throws");
+  assert.equal(seg2.leaseToken, null);
+  assert.equal(seg2.leaseExpiresAt, null);
+  const task = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  assert.equal(task.status, "failed");
+  assert.equal(task.lastError, "simulated markTaskRunning failure");
+  assert.equal(h.calls.length, 0, "writer prompt must never run when markTaskRunning throws");
+  assert.equal(h.activeTimers.size, 0, "heartbeat timer must be cleared when markTaskRunning throws");
+
+  const callsAfterFailure = heartbeatCalls;
+  await new Promise((resolve) => setTimeout(resolve, segmentHeartbeatMs * quietCycles));
+  assert.equal(heartbeatCalls, callsAfterFailure, "no further heartbeat updates may occur after markTaskRunning failure");
+  assert.equal(h.activeTimers.size, 0, "no leaked heartbeat timer may remain after quiet period");
 });
