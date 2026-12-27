@@ -529,7 +529,7 @@ async function executeTaskLoop(
     } else if (viewBeforeSummary.coverage.failedCount > 0) {
       finalStatus = "failed";
       lastError = taskAllFailedFocusedMessage().text;
-    } else {
+    } else if (viewBeforeSummary.coverage.staleCount === 0) {
       finalStatus = "insufficient_evidence";
       const report = buildInsufficientFocusedSummaryReport(
         buildCoverageOrderBuckets(viewBeforeSummary.chapters),
@@ -557,7 +557,7 @@ async function executeTaskLoop(
     } else if (viewBeforeSummary.coverage.failedCount > 0) {
       finalStatus = "failed";
       lastError = taskAllFailedCheckupMessage().text;
-    } else {
+    } else if (viewBeforeSummary.coverage.staleCount === 0) {
       finalStatus = "insufficient_evidence";
       const report = buildInsufficientFullBookCheckupReport(
         buildCoverageOrderBuckets(viewBeforeSummary.chapters),

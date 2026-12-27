@@ -450,6 +450,7 @@ test("B4 resumable task lifecycle: pause/resume, server restart recovery, single
   });
   const staleView = await projectTaskView("b4-lifecycle", created.id);
   assert.equal(staleView.coverage.staleCount, 3, "cross-chapter peer hashes must expire when ch 1 changes");
+  assert.equal(staleView.status, "completed", "completed task with all chapters stale must stay completed, not insufficient_evidence");
   assert.equal(staleView.chapters[0].status, "stale");
   assert.equal(staleView.chapters[1].status, "stale");
   assert.equal(staleView.chapters[2].status, "stale");
@@ -964,6 +965,7 @@ test("Batch 2B: 3-chapter cross-chapter context injection, partial insufficient 
   });
   const afterCh1Edit = await projectTaskView(novelId, partialTask.id);
   assert.equal(afterCh1Edit.coverage.staleCount, 3);
+  assert.equal(afterCh1Edit.status, "completed", "editing a target chapter must not recast a completed cross-chapter task as insufficient_evidence");
   assert.ok(afterCh1Edit.chapters.every((ch) => ch.status === "stale"));
   assert.ok(afterCh1Edit.chapters.every((ch) => ch.errorMessageUiMessage?.key === "directorNext:readerStudio.manuscriptReview.chapterStaleNotice"));
 
@@ -1122,7 +1124,7 @@ test("Batch 2B: all-insufficient focused_review and full_book_checkup never pers
           chapterId: `${novelId}-ch-1`,
           chapterOrder: 1,
           chapterTitle: "一",
-          sourceHash: (await projectTaskView(novelId, checkup.id)).chapters[0].currentSourceHash,
+          sourceHash: "legacy-unmatched-hash",
           cacheKey: "legacy-ck",
           status: "insufficient_evidence",
           errorMessage: "证据不足",
@@ -1130,10 +1132,16 @@ test("Batch 2B: all-insufficient focused_review and full_book_checkup never pers
       },
     },
   });
+  const unmatchedLegacyView = await projectTaskView(novelId, legacyTask.id);
+  await prisma.manuscriptReviewTaskChapter.update({
+    where: { taskId_chapterId: { taskId: legacyTask.id, chapterId: `${novelId}-ch-1` } },
+    data: { sourceHash: unmatchedLegacyView.chapters[0].currentSourceHash },
+  });
   const legacyView = await projectTaskView(novelId, legacyTask.id);
-  // Adjust sourceHash match for focused_review single-chapter mode
-  assert.ok(
-    legacyView.status === "insufficient_evidence",
+  assert.equal(legacyView.coverage.staleCount, 0, "legacy insufficient row must match current focused_review hash");
+  assert.equal(
+    legacyView.status,
+    "insufficient_evidence",
     `legacy zero-checked completed row must project as insufficient_evidence, got ${legacyView.status}`,
   );
   assert.ok(legacyView.focusedSummary);

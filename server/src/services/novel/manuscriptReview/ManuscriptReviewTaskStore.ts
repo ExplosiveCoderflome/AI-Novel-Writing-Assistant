@@ -262,6 +262,7 @@ export async function projectTaskView(
     && checkedCount === 0
     && failedCount === 0
     && pendingCount === 0
+    && staleCount === 0
     && chapters.length > 0
   ) {
     effectiveTaskStatus = "insufficient_evidence";
