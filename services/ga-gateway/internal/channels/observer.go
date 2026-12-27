@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,7 +37,7 @@ type ObservedEvent struct {
 func ObservePayload(channel, sender, subject, body string) (ObservedEvent, error) {
 	ch := strings.ToLower(strings.TrimSpace(channel))
 	switch ch {
-	case "whatsapp", "wechat", "imap":
+	case "whatsapp", "wechat", "imap", "feed":
 	default:
 		return ObservedEvent{}, fmt.Errorf("%w: %s", ErrUnsupportedChannel, channel)
 	}
@@ -88,7 +89,13 @@ func appendObservation(dataDir string, ev ObservedEvent) error {
 
 // NewObserverMux builds a loopback HTTP mux for read-only observations and draft-only email.
 func NewObserverMux(dataDir string) *http.ServeMux {
-	mux := http.NewServeMux()
+	return NewObserverMuxWithNotify(dataDir, nil)
+}
+
+// NewObserverMuxWithNotify builds the observer mux with an owner-only notification hook
+// (Constitution 3: caller must bind ownerNotify strictly to OwnerChatID).
+func NewObserverMuxWithNotify(dataDir string, ownerNotify func(string) error) *http.ServeMux {
+	mux := http.ServeMux{}
 	mailbox := envelope.DraftOnlyMailbox{DraftDir: filepath.Join(dataDir, "mail_drafts")}
 
 	writeJSON := func(w http.ResponseWriter, code int, v any) {
@@ -100,14 +107,17 @@ func NewObserverMux(dataDir string) *http.ServeMux {
 	}
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		_, imapOn := LoadImapConfigFromEnv()
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":       true,
-			"channels": []string{"whatsapp", "wechat", "imap"},
-			"mode":     "read_only_observer_and_draft_only_mail",
+			"ok":            true,
+			"channels":      []string{"whatsapp", "wechat", "imap", "feed"},
+			"mode":          "read_only_observer_and_draft_only_mail",
+			"imap_enabled":  imapOn,
+			"feeds_enabled": len(LoadFeedURLsFromEnv()) > 0,
 		})
 	})
 
-	for _, ch := range []string{"whatsapp", "wechat", "imap"} {
+	for _, ch := range []string{"whatsapp", "wechat", "imap", "feed"} {
 		channelName := ch
 		mux.HandleFunc("/observe/"+channelName, func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodPost {
@@ -155,12 +165,81 @@ func NewObserverMux(dataDir string) *http.ServeMux {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		imapDrafted := false
+		if cfg, ok := LoadImapConfigFromEnv(); ok {
+			if err := NewImapReadOnlyClient(cfg, dataDir).AppendDraft(req.Subject, req.To, req.Body); err == nil {
+				imapDrafted = true
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"saved_draft": true,
-			"draft_path":  draftPath,
-			"sent":        false,
+			"saved_draft":  true,
+			"draft_path":   draftPath,
+			"imap_drafted": imapDrafted,
+			"sent":         false,
 		})
 	})
 
-	return mux
+	mux.HandleFunc("/observations", func(w http.ResponseWriter, r *http.Request) {
+		limit := 20
+		if q, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && q > 0 && q <= 100 {
+			limit = q
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": TailObservations(dataDir, limit)})
+	})
+
+	mux.HandleFunc("/brief", func(w http.ResponseWriter, r *http.Request) {
+		limit := 5
+		if q, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && q > 0 && q <= 15 {
+			limit = q
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"digest": BuildSanitizedDigest(dataDir, limit)})
+	})
+
+	mux.HandleFunc("/feeds/poll", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+			return
+		}
+		addedFeeds, _ := PollFeeds(dataDir, LoadFeedURLsFromEnv())
+		addedImap := 0
+		if cfg, ok := LoadImapConfigFromEnv(); ok {
+			if evs, err := NewImapReadOnlyClient(cfg, dataDir).PollRecent(10); err == nil {
+				addedImap = len(evs)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":          true,
+			"feeds_added": len(addedFeeds),
+			"imap_added":  addedImap,
+		})
+	})
+
+	mux.HandleFunc("/notify/owner", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+			return
+		}
+		var req struct {
+			Text string `json:"text"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(req.Text) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "empty text"})
+			return
+		}
+		if ownerNotify == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "owner notifier not configured"})
+			return
+		}
+		if err := ownerNotify(strings.TrimSpace(req.Text)); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"notified_owner": true})
+	})
+
+	return &mux
 }

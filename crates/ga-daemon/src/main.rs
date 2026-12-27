@@ -1,9 +1,12 @@
 //! GeneralAgent v1.1 core daemon binary (`serve`, `evolve`, `--simulate-crash`).
 
+mod autonomy;
+mod backup;
 mod cage;
 mod capability_bus;
 mod gpu_governor;
 mod ipc;
+mod ipc_v11;
 mod lane_c;
 mod model_adapter;
 mod mousa_mirror;
@@ -47,6 +50,10 @@ fn main() {
         "mcp-call" => run_mcp_call(&args[1..]),
         "rsi-report" => run_rsi_report(&args[1..]),
         "rsi-verify-flywheel" => run_rsi_verify_flywheel(&args[1..]),
+        "kb-index" => run_kb_index(&args[1..]),
+        "memory-seed" => run_memory_seed(&args[1..]),
+        "backup" => run_backup(&args[1..]),
+        "backup-verify" => run_backup_verify(&args[1..]),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -93,6 +100,9 @@ fn run_serve(args: &[String]) {
     }
 
     let state = Arc::new(ControlState::new(&repo_root, &data_dir));
+    if !has_flag(args, "--no-autonomy") {
+        autonomy::spawn_autonomy_thread(Arc::clone(&state), state.autonomy_cfg.clone());
+    }
     if let Err(err) = serve_control_loop(&listen, state) {
         eprintln!("ga-daemon serve failed: {err}");
         std::process::exit(1);
@@ -426,6 +436,88 @@ fn run_rsi_verify_flywheel(args: &[String]) {
         Ok(rep) => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
         Err(e) => {
             eprintln!("rsi-verify-flywheel error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_kb_index(args: &[String]) {
+    let xagent_dir = flag_value(args, "--xagent-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Users\lilin\xagent\kb"));
+    let data_dir = flag_value(args, "--data-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".ga-data"));
+    let db_path = data_dir.join("kb_index.sqlite");
+    match ga_core::memory::LocalKbIndex::open(&db_path)
+        .and_then(|idx| idx.sync_markdown_root(&xagent_dir))
+    {
+        Ok(stats) => println!("{}", serde_json::to_string_pretty(&stats).unwrap_or_default()),
+        Err(e) => {
+            eprintln!("kb-index error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_memory_seed(args: &[String]) {
+    let data_dir = flag_value(args, "--data-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".ga-data"));
+    match ga_core::memory::MemoryStore::open(&data_dir.join("memory.sqlite")).and_then(|store| {
+        let seeded = store.seed_default_profile_if_empty()?;
+        let prefs = store.list_active_prefs()?;
+        let lessons = store.count_active_lessons()?;
+        Ok(json!({
+            "seeded": seeded,
+            "active_prefs": prefs.len(),
+            "active_lessons": lessons,
+        }))
+    }) {
+        Ok(val) => println!("{}", serde_json::to_string_pretty(&val).unwrap_or_default()),
+        Err(e) => {
+            eprintln!("memory-seed error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_backup(args: &[String]) {
+    let data_dir = flag_value(args, "--data-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".ga-data"));
+    let dest = flag_value(args, "--dest")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(backup::DEFAULT_BACKUP_DEST));
+    match backup::run_encrypted_backup(&data_dir, &dest) {
+        Ok(m) => println!("{}", serde_json::to_string_pretty(&m).unwrap_or_default()),
+        Err(e) => {
+            eprintln!("backup error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_backup_verify(args: &[String]) {
+    let archive = flag_value(args, "--archive").unwrap_or_else(|| {
+        eprintln!("--archive is required");
+        std::process::exit(2);
+    });
+    let data_dir = flag_value(args, "--data-dir")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".ga-data"));
+    let key_path = flag_value(args, "--key")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| data_dir.join("backup.key"));
+    let extract_dir = flag_value(args, "--extract").map(PathBuf::from);
+    match backup::verify_and_decrypt_backup(
+        &PathBuf::from(archive),
+        &key_path,
+        extract_dir.as_deref(),
+    ) {
+        Ok(rep) => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
+        Err(e) => {
+            eprintln!("backup-verify error: {e}");
             std::process::exit(1);
         }
     }

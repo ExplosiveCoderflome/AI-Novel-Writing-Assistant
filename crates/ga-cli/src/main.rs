@@ -27,6 +27,12 @@ fn main() {
         "relay" => cmd_daemon_passthrough("relay", rest),
         "mcp" => cmd_mcp(rest),
         "rsi-report" => cmd_daemon_passthrough("rsi-report", rest),
+        "kb-index" => cmd_daemon_passthrough("kb-index", rest),
+        "memory-seed" => cmd_daemon_passthrough("memory-seed", rest),
+        "backup" => cmd_daemon_passthrough("backup", rest),
+        "backup-verify" => cmd_daemon_passthrough("backup-verify", rest),
+        "memory" => cmd_http_get("/memory/profile", rest),
+        "autonomy" => cmd_http_get("/autonomy", rest),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -262,6 +268,17 @@ fn cmd_mcp(args: &[String]) {
     cmd_daemon_passthrough("mcp-call", &args[1..]);
 }
 
+fn cmd_http_get(path: &str, args: &[String]) {
+    let addr = flag_value(args, "--addr").unwrap_or_else(|| DEFAULT_ADDR.into());
+    match http_request(&addr, "GET", path, None) {
+        Ok(body) => println!("{body}"),
+        Err(e) => {
+            eprintln!("request {path} failed: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn print_usage() {
     println!(
         "ga-cli v{}\n\
@@ -272,6 +289,9 @@ fn print_usage() {
            halt [--addr 127.0.0.1:18790]\n\
            trace [--addr <host:port> | --data-dir <dir>] [--limit 20]\n\
            verify-log <flight_recorder.jsonl>\n\
+           memory [--addr 127.0.0.1:18790] | kb-index [flags] | memory-seed [flags]\n\
+           autonomy [--addr 127.0.0.1:18790]\n\
+           backup [flags] | backup-verify --archive <path> [flags]\n\
            evolve [ga-daemon evolve flags...]",
         env!("CARGO_PKG_VERSION")
     );

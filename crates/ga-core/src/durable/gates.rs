@@ -1,0 +1,285 @@
+//! Append-only `T` Decision Gates and autonomous scheduler target records
+//! (Zero Deletion: gates and targets transition status without row removal).
+
+use super::{DurableError, DurableStore};
+use chrono::Utc;
+use rand::RngCore;
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+fn random_hex_id(prefix: &str, bytes_len: usize) -> String {
+    let mut buf = vec![0u8; bytes_len];
+    rand::thread_rng().fill_bytes(&mut buf);
+    format!("{prefix}-{}", hex::encode(buf))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionGate {
+    pub id: String,
+    pub target_id: String,
+    pub category: String,
+    pub title: String,
+    pub rationale: String,
+    pub impact: String,
+    pub payload_json: String,
+    pub status: String, // "pending" | "approved" | "rejected" | "expired"
+    pub resolution_note: Option<String>,
+    pub created_at: String,
+    pub resolved_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutonomyTarget {
+    pub id: String,
+    pub kind: String,
+    pub config_json: String,
+    pub enabled: bool,
+    pub cadence_secs: i64,
+    pub last_run_unix: i64,
+    pub last_status: String,
+    pub paused_by_gate_id: Option<String>,
+    pub updated_at: String,
+}
+
+impl DurableStore {
+    pub(super) fn init_v11_gates_schema(&self) -> Result<(), DurableError> {
+        self.conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS decision_gates (
+                id TEXT PRIMARY KEY,
+                target_id TEXT NOT NULL,
+                category TEXT NOT NULL,
+                title TEXT NOT NULL,
+                rationale TEXT NOT NULL,
+                impact TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                resolution_note TEXT,
+                created_at TEXT NOT NULL,
+                resolved_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS autonomy_targets (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                config_json TEXT NOT NULL,
+                enabled INTEGER NOT NULL,
+                cadence_secs INTEGER NOT NULL,
+                last_run_unix INTEGER NOT NULL,
+                last_status TEXT NOT NULL,
+                paused_by_gate_id TEXT,
+                updated_at TEXT NOT NULL
+            );
+            ",
+        )?;
+        Ok(())
+    }
+
+    pub fn create_decision_gate(
+        &self,
+        target_id: &str,
+        category: &str,
+        title: &str,
+        rationale: &str,
+        impact: &str,
+        payload_json: &str,
+    ) -> Result<DecisionGate, DurableError> {
+        let id = random_hex_id("gate", 4);
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO decision_gates
+                (id, target_id, category, title, rationale, impact, payload_json, status, resolution_note, created_at, resolved_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', NULL, ?8, NULL)",
+            params![id, target_id, category, title, rationale, impact, payload_json, now],
+        )?;
+        Ok(DecisionGate {
+            id,
+            target_id: target_id.to_string(),
+            category: category.to_string(),
+            title: title.to_string(),
+            rationale: rationale.to_string(),
+            impact: impact.to_string(),
+            payload_json: payload_json.to_string(),
+            status: "pending".to_string(),
+            resolution_note: None,
+            created_at: now,
+            resolved_at: None,
+        })
+    }
+
+    pub fn list_decision_gates(
+        &self,
+        status_filter: Option<&str>,
+    ) -> Result<Vec<DecisionGate>, DurableError> {
+        let sql = if status_filter.is_some() {
+            "SELECT id, target_id, category, title, rationale, impact, payload_json, status, resolution_note, created_at, resolved_at
+             FROM decision_gates WHERE status = ?1 ORDER BY created_at DESC LIMIT 100"
+        } else {
+            "SELECT id, target_id, category, title, rationale, impact, payload_json, status, resolution_note, created_at, resolved_at
+             FROM decision_gates ORDER BY created_at DESC LIMIT 100"
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = if let Some(st) = status_filter {
+            stmt.query_map(params![st], row_to_gate)?
+        } else {
+            stmt.query_map([], row_to_gate)?
+        };
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn resolve_decision_gate(
+        &self,
+        gate_id: &str,
+        decision: &str,
+        note: &str,
+    ) -> Result<DecisionGate, DurableError> {
+        let existing: Option<DecisionGate> = self
+            .conn
+            .query_row(
+                "SELECT id, target_id, category, title, rationale, impact, payload_json, status, resolution_note, created_at, resolved_at
+                 FROM decision_gates WHERE id = ?1",
+                params![gate_id],
+                row_to_gate,
+            )
+            .optional()?;
+        let mut gate = existing.ok_or_else(|| DurableError::HypothesisNotFound(gate_id.to_string()))?;
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "UPDATE decision_gates SET status = ?1, resolution_note = ?2, resolved_at = ?3 WHERE id = ?4",
+            params![decision, note, now, gate_id],
+        )?;
+        // Clear any pause on the target linked to this gate.
+        self.conn.execute(
+            "UPDATE autonomy_targets SET paused_by_gate_id = NULL, updated_at = ?1 WHERE paused_by_gate_id = ?2",
+            params![now, gate_id],
+        )?;
+        gate.status = decision.to_string();
+        gate.resolution_note = Some(note.to_string());
+        gate.resolved_at = Some(now);
+        Ok(gate)
+    }
+
+    pub fn upsert_autonomy_target(
+        &self,
+        id: &str,
+        kind: &str,
+        config_json: &str,
+        enabled: bool,
+        cadence_secs: i64,
+    ) -> Result<(), DurableError> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO autonomy_targets
+                (id, kind, config_json, enabled, cadence_secs, last_run_unix, last_status, paused_by_gate_id, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 0, 'never', NULL, ?6)
+             ON CONFLICT(id) DO UPDATE SET
+                kind=excluded.kind,
+                config_json=excluded.config_json,
+                enabled=excluded.enabled,
+                cadence_secs=excluded.cadence_secs,
+                updated_at=excluded.updated_at",
+            params![id, kind, config_json, if enabled { 1 } else { 0 }, cadence_secs, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_autonomy_targets(&self) -> Result<Vec<AutonomyTarget>, DurableError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, kind, config_json, enabled, cadence_secs, last_run_unix, last_status, paused_by_gate_id, updated_at
+             FROM autonomy_targets ORDER BY id ASC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let enabled_i: i64 = r.get(3)?;
+            Ok(AutonomyTarget {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                config_json: r.get(2)?,
+                enabled: enabled_i != 0,
+                cadence_secs: r.get(4)?,
+                last_run_unix: r.get(5)?,
+                last_status: r.get(6)?,
+                paused_by_gate_id: r.get(7)?,
+                updated_at: r.get(8)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn mark_target_run(
+        &self,
+        id: &str,
+        now_unix: i64,
+        status: &str,
+        paused_by_gate_id: Option<&str>,
+    ) -> Result<(), DurableError> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "UPDATE autonomy_targets
+             SET last_run_unix = ?1, last_status = ?2, paused_by_gate_id = ?3, updated_at = ?4
+             WHERE id = ?5",
+            params![now_unix, status, paused_by_gate_id, now, id],
+        )?;
+        Ok(())
+    }
+}
+
+fn row_to_gate(r: &rusqlite::Row<'_>) -> rusqlite::Result<DecisionGate> {
+    Ok(DecisionGate {
+        id: r.get(0)?,
+        target_id: r.get(1)?,
+        category: r.get(2)?,
+        title: r.get(3)?,
+        rationale: r.get(4)?,
+        impact: r.get(5)?,
+        payload_json: r.get(6)?,
+        status: r.get(7)?,
+        resolution_note: r.get(8)?,
+        created_at: r.get(9)?,
+        resolved_at: r.get(10)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn gate_pauses_target_and_resolution_resumes_without_delete() {
+        let dir = std::env::temp_dir().join(format!("ga_gates_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let store = DurableStore::open(&dir.join("control.sqlite")).unwrap();
+        store
+            .upsert_autonomy_target("ca-ts-machine-b", "machine_b_health", "{}", true, 1800)
+            .unwrap();
+        let g = store
+            .create_decision_gate(
+                "ca-ts-machine-b",
+                "promote_patch",
+                "Promote patch",
+                "blind pass",
+                "updates renderer",
+                "{}",
+            )
+            .unwrap();
+        store
+            .mark_target_run("ca-ts-machine-b", 100, "awaiting_gate", Some(&g.id))
+            .unwrap();
+        let targets = store.list_autonomy_targets().unwrap();
+        assert_eq!(targets[0].paused_by_gate_id.as_deref(), Some(g.id.as_str()));
+
+        let resolved = store.resolve_decision_gate(&g.id, "approved", "looks good").unwrap();
+        assert_eq!(resolved.status, "approved");
+        let after = store.list_autonomy_targets().unwrap();
+        assert!(after[0].paused_by_gate_id.is_none());
+        assert_eq!(store.list_decision_gates(None).unwrap().len(), 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+}

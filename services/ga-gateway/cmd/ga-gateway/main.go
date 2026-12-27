@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"sync"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"github.com/generalagent/ga-gateway/internal/channels"
@@ -47,18 +48,23 @@ func main() {
 	}
 
 	cli := telegram.NewClient(telegram.Config{
-		BotToken:    token,
-		OwnerChatID: ownerID,
-		APIBaseURL:  *apiBase,
-		DaemonAddr:  *daemonAddr,
-		DataDir:     *dataDir,
+		BotToken:     token,
+		OwnerChatID:  ownerID,
+		APIBaseURL:   *apiBase,
+		DaemonAddr:   *daemonAddr,
+		ObserverAddr: *observerAddr,
+		DataDir:      *dataDir,
 	})
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if *observerAddr != "" {
+		ownerNotify := func(text string) error {
+			// Constitution 3: strictly owner-only active push.
+			return cli.SendToOwner(ownerID, 0, text)
+		}
 		obsSrv := &http.Server{
 			Addr:    *observerAddr,
-			Handler: channels.NewObserverMux(*dataDir),
+			Handler: channels.NewObserverMuxWithNotify(*dataDir, ownerNotify),
 		}
 		go func() {
 			fmt.Printf("ga-gateway read-only observer listening on http://%s\n", *observerAddr)
@@ -69,6 +75,37 @@ func main() {
 		go func() {
 			<-ctx.Done()
 			_ = obsSrv.Close()
+		}()
+	}
+	if feeds := channels.LoadFeedURLsFromEnv(); len(feeds) > 0 {
+		go func() {
+			ticker := time.NewTicker(15 * time.Minute)
+			defer ticker.Stop()
+			_, _ = channels.PollFeeds(*dataDir, feeds)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					_, _ = channels.PollFeeds(*dataDir, feeds)
+				}
+			}
+		}()
+	}
+	if imapCfg, ok := channels.LoadImapConfigFromEnv(); ok {
+		go func() {
+			imapCli := channels.NewImapReadOnlyClient(imapCfg, *dataDir)
+			ticker := time.NewTicker(time.Duration(imapCfg.PollIntervalSecs) * time.Second)
+			defer ticker.Stop()
+			_, _ = imapCli.PollRecent(10)
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					_, _ = imapCli.PollRecent(10)
+				}
+			}
 		}()
 	}
 	fmt.Printf("ga-gateway polling Telegram for owner_chat_id=%d -> daemon=%s\n", ownerID, *daemonAddr)

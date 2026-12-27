@@ -1,0 +1,195 @@
+package telegram
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/generalagent/ga-gateway/internal/envelope"
+)
+
+func (c *Client) observerBaseURL() string {
+	addr := strings.TrimSpace(c.cfg.ObserverAddr)
+	if addr == "" {
+		return "http://127.0.0.1:18792"
+	}
+	if strings.HasPrefix(addr, "http://") || strings.HasPrefix(addr, "https://") {
+		return strings.TrimRight(addr, "/")
+	}
+	return "http://" + strings.TrimRight(addr, "/")
+}
+
+func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bool, error) {
+	switch cmd {
+	case "/remember":
+		body := strings.TrimSpace(strings.TrimPrefix(text, fields[0]))
+		if body == "" {
+			return "用法：/remember key=value 或 /remember <经验规则>", true, nil
+		}
+		var payload map[string]any
+		if k, v, ok := strings.Cut(body, "="); ok && strings.TrimSpace(k) != "" && !strings.Contains(strings.TrimSpace(k), " ") {
+			payload = map[string]any{"kind": "pref", "key": strings.TrimSpace(k), "value": strings.TrimSpace(v), "evidence": "telegram"}
+		} else {
+			payload = map[string]any{"kind": "lesson", "domain": "owner", "rule_text": body, "evidence": "telegram"}
+		}
+		if _, err := c.daemonPost("/memory/remember", payload, 5*time.Second); err != nil {
+			return envelope.FormatPyramid("Remember failed", err.Error(), "Check ga-daemon"), true, err
+		}
+		return "已写入 L2 长期记忆（append-only）：" + truncateRunes(body, 220), true, nil
+
+	case "/recall":
+		q := strings.TrimSpace(strings.TrimPrefix(text, fields[0]))
+		if q == "" {
+			return "用法：/recall <关键词>", true, nil
+		}
+		raw, err := c.daemonGet("/memory/recall?limit=4&q="+url.QueryEscape(q), 5*time.Second)
+		if err != nil {
+			return envelope.FormatPyramid("Recall failed", err.Error(), "Check ga-daemon"), true, err
+		}
+		var res struct {
+			Lessons []struct {
+				Domain string `json:"domain"`
+				Title  string `json:"title"`
+			} `json:"lessons"`
+			KbHits []struct {
+				Category string `json:"category"`
+				Title    string `json:"title"`
+			} `json:"kb_hits"`
+		}
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return envelope.FormatPyramid("Invalid recall payload", err.Error(), "Check ga-daemon"), true, err
+		}
+		var lines []string
+		lines = append(lines, fmt.Sprintf("Recall '%s':", q))
+		for _, l := range res.Lessons {
+			lines = append(lines, fmt.Sprintf("- [Lesson/%s] %s", l.Domain, l.Title))
+		}
+		for _, h := range res.KbHits {
+			lines = append(lines, fmt.Sprintf("- [KB/%s] %s", h.Category, h.Title))
+		}
+		if len(lines) == 1 {
+			return fmt.Sprintf("未找到 '%s' 相关记忆或 xagent 笔记。", q), true, nil
+		}
+		return strings.Join(lines, "\n"), true, nil
+
+	case "/profile":
+		raw, err := c.daemonGet("/memory/profile", 5*time.Second)
+		if err != nil {
+			return envelope.FormatPyramid("Profile failed", err.Error(), "Check ga-daemon"), true, err
+		}
+		var prof struct {
+			Prefs   []struct{ Key, Value string } `json:"prefs"`
+			Lessons []any                         `json:"lessons"`
+			KbDocs  int                           `json:"kb_docs"`
+		}
+		if err := json.Unmarshal(raw, &prof); err != nil {
+			return envelope.FormatPyramid("Invalid profile payload", err.Error(), "Check ga-daemon"), true, err
+		}
+		return fmt.Sprintf("L2 认知档案 · Prefs=%d | Lessons=%d | xagentKB=%d篇", len(prof.Prefs), len(prof.Lessons), prof.KbDocs), true, nil
+
+	case "/autonomy":
+		sub := "status"
+		if len(fields) >= 2 {
+			sub = strings.ToLower(fields[1])
+		}
+		switch sub {
+		case "pause":
+			_, err := c.daemonPost("/autonomy/pause", map[string]any{}, 5*time.Second)
+			if err != nil {
+				return envelope.FormatPyramid("Pause failed", err.Error(), "Check ga-daemon"), true, err
+			}
+			return "自主调度已暂停（/autonomy resume 恢复）。", true, nil
+		case "resume":
+			_, err := c.daemonPost("/autonomy/resume", map[string]any{}, 5*time.Second)
+			if err != nil {
+				return envelope.FormatPyramid("Resume failed", err.Error(), "Check ga-daemon"), true, err
+			}
+			return "自主调度已恢复运行。", true, nil
+		case "run":
+			target := "ca-ts-machine-b"
+			if len(fields) >= 3 {
+				target = fields[2]
+			}
+			if _, err := c.daemonPost("/autonomy/trigger", map[string]any{"target_id": target}, 25*time.Second); err != nil {
+				return envelope.FormatPyramid("Trigger failed", err.Error(), "Check target id"), true, err
+			}
+			return fmt.Sprintf("已触发目标 %s 完成一轮检查。", target), true, nil
+		default:
+			raw, err := c.daemonGet("/autonomy", 5*time.Second)
+			if err != nil {
+				return envelope.FormatPyramid("Autonomy status failed", err.Error(), "Check ga-daemon"), true, err
+			}
+			var st struct {
+				Paused  bool  `json:"paused"`
+				Cycles  int64 `json:"cycles_completed"`
+				Targets []any `json:"targets"`
+				Pending []struct {
+					ID    string `json:"id"`
+					Title string `json:"title"`
+				} `json:"pending_gates"`
+			}
+			if err := json.Unmarshal(raw, &st); err != nil {
+				return envelope.FormatPyramid("Invalid autonomy payload", err.Error(), "Check ga-daemon"), true, err
+			}
+			msg := fmt.Sprintf("Autonomy paused=%v | Cycles=%d | Targets=%d | PendingGates=%d", st.Paused, st.Cycles, len(st.Targets), len(st.Pending))
+			for _, g := range st.Pending {
+				msg += fmt.Sprintf("\n- %s: %s", g.ID, g.Title)
+			}
+			return msg, true, nil
+		}
+
+	case "/approve", "/reject":
+		if len(fields) < 2 {
+			return fmt.Sprintf("用法：%s <gate_id> [备注]", cmd), true, nil
+		}
+		gateID := fields[1]
+		note := ""
+		if len(fields) >= 3 {
+			note = strings.TrimSpace(strings.Join(fields[2:], " "))
+		}
+		decision := "approved"
+		if cmd == "/reject" {
+			decision = "rejected"
+		}
+		if _, err := c.daemonPost("/autonomy/decide", map[string]any{"gate_id": gateID, "decision": decision, "note": note}, 5*time.Second); err != nil {
+			return envelope.FormatPyramid("Gate decide failed", err.Error(), "Verify gate_id"), true, err
+		}
+		return fmt.Sprintf("Gate %s -> %s（目标已解锁）", gateID, decision), true, nil
+
+	case "/backup":
+		raw, err := c.daemonPost("/backup/run", map[string]any{}, 60*time.Second)
+		if err != nil {
+			return envelope.FormatPyramid("Backup failed", err.Error(), "Check GDrive mount"), true, err
+		}
+		var m struct {
+			FileCount      int    `json:"file_count"`
+			EncryptedBytes int    `json:"encrypted_bytes"`
+			ArchivePath    string `json:"archive_path"`
+		}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return "加密冷备份已完成。", true, nil
+		}
+		return fmt.Sprintf("加密冷备份完成\nFiles=%d | Bytes=%d | VaultExcluded=true\n%s", m.FileCount, m.EncryptedBytes, m.ArchivePath), true, nil
+
+	case "/brief":
+		cli := &http.Client{Timeout: 5 * time.Second}
+		resp, err := cli.Get(c.observerBaseURL() + "/brief?limit=5")
+		if err != nil {
+			return envelope.FormatPyramid("Brief unavailable", err.Error(), "Check observer :18792"), true, err
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		var b struct {
+			Digest string `json:"digest"`
+		}
+		if json.Unmarshal(body, &b) == nil && b.Digest != "" {
+			return b.Digest, true, nil
+		}
+		return "暂无最新只读观察简报。", true, nil
+	}
+	return "", false, nil
+}
