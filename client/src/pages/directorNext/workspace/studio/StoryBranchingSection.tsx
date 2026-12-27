@@ -39,6 +39,8 @@ export function StoryBranchingSection({
   const preferenceProposal = useManualEditPreferenceProposal({
     novelId,
     chapterOrder: forkOrder,
+    // Route choices affect what happens after the fork, so scene suggestions come from the next chapter.
+    sceneChapterOrder: forkOrder + 1,
     enabled: !preview && novelId !== "preview",
   });
   const [question, setQuestion] = useState("");

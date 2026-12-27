@@ -36,12 +36,15 @@ import {
 export interface UseManualEditPreferenceProposalOptions {
   novelId: string;
   chapterOrder?: number;
+  /** Chapter whose scene cards are offered as scene targets. Defaults to `chapterOrder`. */
+  sceneChapterOrder?: number;
   enabled?: boolean;
 }
 
 export function useManualEditPreferenceProposal({
   novelId,
   chapterOrder,
+  sceneChapterOrder,
   enabled = true,
 }: UseManualEditPreferenceProposalOptions) {
   const llm = useLLMStore();
@@ -148,9 +151,10 @@ export function useManualEditPreferenceProposal({
     });
   }, [recordSignal]);
 
+  const sceneTargetChapterOrder = sceneChapterOrder ?? chapterOrder;
   const targetsQuery = useQuery({
-    queryKey: ["novel-v1-preferences", novelId, "managed", chapterOrder ?? null],
-    queryFn: async () => (await getManagedNovelAuthorPreferences(novelId, { chapterOrder })).data ?? null,
+    queryKey: ["novel-v1-preferences", novelId, "managed", sceneTargetChapterOrder ?? null],
+    queryFn: async () => (await getManagedNovelAuthorPreferences(novelId, { chapterOrder: sceneTargetChapterOrder })).data ?? null,
     enabled: enabled && Boolean(novelId) && candidates.length > 0,
   });
 

@@ -379,6 +379,7 @@ test("P0-2 & P0-3 static wiring covers ChapterEditorShell, ChapterReader, NovelW
 
   assert.match(branchingSrc, /useManualEditPreferenceProposal/);
   assert.match(branchingSrc, /recordSignal/);
+  assert.match(branchingSrc, /sceneChapterOrder:\s*forkOrder \+ 1/);
   assert.match(branchingSrc, /AuthorPreferenceCandidateBanner/);
   for (const src of [shellSrc, readerSrc]) {
     assert.match(src, /useManualEditPreferenceProposal/);
@@ -827,9 +828,11 @@ test("D3 hook keeps queued edits when proposing fails, retries after the backoff
     recommendedScope: "character",
     supportingExamples: [{ beforeText: "她很难过", afterText: "她擦了两遍杯子", chapterOrder: 1 }],
   };
-  components.apiClient.get = async () => ({
-    data: { success: true, data: { characters: [{ id: "char-a", name: "陈默" }], sceneTagOptions: ["雨夜审讯"], groups: [], totalActive: 0 } },
-  });
+  const managedGets = [];
+  components.apiClient.get = async (url, config) => {
+    managedGets.push({ url, params: config?.params });
+    return { data: { success: true, data: { characters: [{ id: "char-a", name: "陈默" }], sceneTagOptions: ["雨夜审讯"], groups: [], totalActive: 0 } } };
+  };
   components.apiClient.post = async (url, payload) => {
     posts.push({ url, payload });
     if (url.endsWith("/preferences/propose")) {
@@ -846,7 +849,7 @@ test("D3 hook keeps queued edits when proposing fails, retries after the backoff
 
   let hook = null;
   function Harness() {
-    hook = components.useManualEditPreferenceProposal({ novelId: "hook-novel", chapterOrder: 3 });
+    hook = components.useManualEditPreferenceProposal({ novelId: "hook-novel", chapterOrder: 3, sceneChapterOrder: 4 });
     return createElement(components.AuthorPreferenceCandidateBanner, {
       candidates: hook.candidates,
       recentlyConfirmed: hook.recentlyConfirmed,
@@ -887,6 +890,9 @@ test("D3 hook keeps queued edits when proposing fails, retries after the backoff
     assert.equal(proposals().length, 2);
     assert.equal(proposals()[1].payload.observations.length, 4);
     assert.equal(pending(), 0, "a successful proposal consumes its batch");
+    await flush();
+    const managed = managedGets.find((item) => String(item.url).includes("/preferences/managed"));
+    assert.equal(managed?.params?.chapterOrder, 4, "scene suggestions must use sceneChapterOrder, not the once-scope chapter");
 
     assert.match(container.textContent, /改前：她很难过/);
     assert.match(container.textContent, /改后：她擦了两遍杯子/);
