@@ -12,6 +12,7 @@ import { nextProvenanceAfterUnlock } from "../domain/chapterProvenance";
 import { buildChapterArtifactContentHash } from "../../runtime/artifactSync/ChapterArtifactContentVersion";
 import { reverifyChapterVoiceSamples } from "../../characterDialogue/voiceReverification";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../../writeGuard";
+import { markSecondDraftChapterProposalsModifiedUnverifiedInTx } from "../../editing/SecondDraftSessionService";
 import { MANUAL_CHAPTER_SYNC_TYPE, queueManualChapterSync } from "../synchronization/ManualChapterSyncStore";
 
 type SavedBody = Pick<Chapter, "id" | "novelId" | "content" | "updatedAt">;
@@ -49,6 +50,11 @@ async function writeChapterBody(
     await reverifyChapterVoiceSamples({ novelId: existing.novelId, chapterId: existing.id, chapterContent: content, db: tx });
     await queueManualChapterSync(tx, saved, renameOperationId);
     await queueManualChapterTimeline(tx, saved, renameOperationId);
+    await markSecondDraftChapterProposalsModifiedUnverifiedInTx(tx, {
+      novelId: existing.novelId,
+      chapterId: existing.id,
+      newContent: content,
+    });
   }
   return saved;
 }
@@ -177,6 +183,11 @@ export class ManualChapterStore implements ManualChapterWrites {
         await reverifyChapterVoiceSamples({ novelId, chapterId, chapterContent: input.content, db: tx });
         await queueManualChapterSync(tx, saved);
         await queueManualChapterTimeline(tx, saved);
+        await markSecondDraftChapterProposalsModifiedUnverifiedInTx(tx, {
+          novelId,
+          chapterId,
+          newContent: input.content,
+        });
       }
       return saved;
     }).catch((error: unknown) => {

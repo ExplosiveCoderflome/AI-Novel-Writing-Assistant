@@ -42,6 +42,7 @@ export function DirectorChapterEditor({
   onHandoffToBookEdit,
   onHandoffToStoryBranching,
   onFullscreenChange,
+  onSelectionTextChange,
 }: {
   novelId: string;
   chapterId: string;
@@ -62,6 +63,7 @@ export function DirectorChapterEditor({
   onHandoffToBookEdit?: (prompt: string) => void;
   onHandoffToStoryBranching?: (request: { forkAfterChapterOrder: number; authorQuestion: string }) => void;
   onFullscreenChange?: (isFullscreen: boolean) => void;
+  onSelectionTextChange?: (text: string | null) => void;
 }) {
   useUiTranslation("directorNext");
   const editingState = useRef({ isDirty: false, isBusy: false, hasCandidate: false });
@@ -447,6 +449,7 @@ export function DirectorChapterEditor({
                 editingState.current = state;
                 setIsEditorDirty(state.isDirty);
               }}
+              onSelectionTextChange={onSelectionTextChange}
               onRefreshWorkspace={() => {
                 void workspaceQuery.refetch();
               }}

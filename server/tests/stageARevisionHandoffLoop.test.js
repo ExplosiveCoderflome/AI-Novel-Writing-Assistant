@@ -311,3 +311,143 @@ test("Stage A (A3): generateSecondDraftPlan preserves external handoff issues an
   assert.match(capturedPrompt, /粮本从哪来/);
   assert.match(capturedPrompt, /猜测：粮本是旧日伏笔/);
 });
+
+test("Stage A (A6): manual/inline chapter prose save auto-marks open issues modified_unverified without clobbering resolved or other chapters", async (t) => {
+  const novelId = "stage-a6-manual-save-sync";
+  const ch1 = `${novelId}-ch1`;
+  const ch2 = `${novelId}-ch2`;
+  const { ManualChapterStore } = require("../dist/services/novel/chapterEditor/persistence/ManualChapterStore.js");
+  const store = new ManualChapterStore();
+
+  await cleanupNovel(novelId);
+  t.after(async () => {
+    await cleanupNovel(novelId);
+  });
+
+  await prisma.novel.create({ data: { id: novelId, title: "Stage A6 manual save" } });
+  await prisma.chapter.createMany({
+    data: [
+      { id: ch1, novelId, order: 1, title: "第一章", content: "原文第一段，主角犹豫着没有推门。" },
+      { id: ch2, novelId, order: 2, title: "第二章", content: "第二章原文，暂未修改。" },
+    ],
+  });
+
+  const pPending = await editing.enqueueRevisionIssueIntoSecondDraftSession({
+    novelId,
+    issue: {
+      chapterId: ch1,
+      chapterOrder: 1,
+      source: "independent_reader",
+      reason: "开头冲突不够干脆",
+      targetQuote: "主角犹豫着没有推门",
+    },
+  });
+  const pHandedOff = await editing.enqueueRevisionIssueIntoSecondDraftSession({
+    novelId,
+    issue: {
+      chapterId: ch1,
+      chapterOrder: 1,
+      source: "independent_reader",
+      reason: "已转交精修的节奏问题",
+    },
+  });
+  const pKeep = await editing.enqueueRevisionIssueIntoSecondDraftSession({
+    novelId,
+    issue: {
+      chapterId: ch1,
+      chapterOrder: 1,
+      source: "independent_reader",
+      reason: "作者已确认有意保留的伏笔留白",
+    },
+  });
+  const pOtherChapter = await editing.enqueueRevisionIssueIntoSecondDraftSession({
+    novelId,
+    issue: {
+      chapterId: ch2,
+      chapterOrder: 2,
+      source: "independent_reader",
+      reason: "第二章的待修问题",
+    },
+  });
+
+  await editing.updateSecondDraftPendingSession({
+    novelId,
+    proposalStatuses: {
+      [pHandedOff.proposal.proposalId]: "handed_off",
+      [pKeep.proposal.proposalId]: "confirmed_keep",
+    },
+  });
+
+  // Title-only metadata edit must NOT mark prose issues as modified_unverified
+  await store.updateChapter(novelId, ch1, { title: "第一章 改标题" });
+  const afterTitleOnly = await editing.readSecondDraftPendingSession(novelId);
+  assert.equal(afterTitleOnly.proposalStatuses[pPending.proposal.proposalId], "pending");
+  assert.equal(afterTitleOnly.proposalStatuses[pHandedOff.proposal.proposalId], "handed_off");
+
+  // Actual prose edit via inline/editor save marks pending & handed_off on ch1 as modified_unverified
+  await store.updateChapter(novelId, ch1, { content: "改稿第一段，主角一把推开了院门。" });
+  const afterProseSave = await editing.readSecondDraftPendingSession(novelId);
+  assert.equal(afterProseSave.proposalStatuses[pPending.proposal.proposalId], "modified_unverified");
+  assert.equal(afterProseSave.proposalStatuses[pHandedOff.proposal.proposalId], "modified_unverified");
+  assert.equal(afterProseSave.proposalStatuses[pKeep.proposal.proposalId], "confirmed_keep");
+  assert.equal(afterProseSave.proposalStatuses[pOtherChapter.proposal.proposalId], "pending");
+});
+
+test("Stage A (A6): whole-chapter safe rewrite marks open issues modified_unverified and undo does not falsely re-mark", async (t) => {
+  const novelId = "stage-a6-safe-rewrite-sync";
+  const ch1 = `${novelId}-ch1`;
+  const origProse = "旧稿全文，主角在门外站了半天。";
+  const rewrittenProse = "重塑后的新稿全文，主角推门而入直面众人。";
+
+  await cleanupNovel(novelId);
+  t.after(async () => {
+    await cleanupNovel(novelId);
+  });
+
+  await prisma.novel.create({ data: { id: novelId, title: "Stage A6 safe rewrite" } });
+  await prisma.chapter.create({
+    data: { id: ch1, novelId, order: 1, title: "第一章", content: origProse },
+  });
+
+  const enqueued = await editing.enqueueRevisionIssueIntoSecondDraftSession({
+    novelId,
+    issue: {
+      chapterId: ch1,
+      chapterOrder: 1,
+      source: "independent_reader",
+      reason: "整章节奏拖沓，需要重写推进",
+    },
+  });
+
+  const prepared = await editing.prepareSafeChapterRewriteCandidate({
+    novelId,
+    chapterId: ch1,
+    candidateContent: rewrittenProse,
+    reason: "整章安全重写",
+  });
+  assert.equal(prepared.ok, true);
+
+  const applied = await editing.applySecondDraftProposals({
+    novelId,
+    proposals: [prepared.proposal],
+  });
+  assert.equal(applied.appliedIds.length, 1);
+  assert.ok(applied.undoReceipt);
+
+  const afterApply = await editing.readSecondDraftPendingSession(novelId);
+  assert.equal(afterApply.proposalStatuses[enqueued.proposal.proposalId], "modified_unverified");
+
+  // Reset status back to pending, then undo the safe rewrite: undo must NOT falsely mark modified_unverified
+  await editing.updateSecondDraftPendingSession({
+    novelId,
+    proposalStatuses: { [enqueued.proposal.proposalId]: "pending" },
+  });
+  const undone = await editing.undoSecondDraftReceipt({
+    novelId,
+    receipt: applied.undoReceipt,
+  });
+  assert.equal(undone.restoredProposalIds.length, 1);
+
+  const afterUndo = await editing.readSecondDraftPendingSession(novelId);
+  assert.equal(afterUndo.proposalStatuses[enqueued.proposal.proposalId], "pending");
+});

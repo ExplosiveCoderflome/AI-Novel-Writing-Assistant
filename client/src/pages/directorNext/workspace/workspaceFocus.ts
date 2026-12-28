@@ -10,6 +10,37 @@ export interface WorkspaceFocusContext {
   chapterOrder?: number;
   chapterTitle?: string;
   hasProse?: boolean;
+  selectedText?: string | null;
+}
+
+export function normalizeFocusSelectedText(
+  text: string | null | undefined,
+  maxLength = 240,
+): string | null {
+  if (typeof text !== "string") return null;
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  if (!collapsed) return null;
+  if (collapsed.length <= maxLength) return collapsed;
+  return `${collapsed.slice(0, Math.max(1, maxLength - 1))}…`;
+}
+
+export function withFocusSelection(
+  focus: WorkspaceFocusContext | null,
+  selectedText: string | null | undefined,
+): WorkspaceFocusContext | null {
+  if (!focus) return null;
+  const normalized = focus.kind === "chapter" && focus.hasProse
+    ? normalizeFocusSelectedText(selectedText)
+    : null;
+  if (!normalized) {
+    if (!focus.selectedText) return focus;
+    return { ...focus, selectedText: null };
+  }
+  return {
+    ...focus,
+    selectedText: normalized,
+    context: `${focus.context} 作者当前选中了本章片段：「${normalized}」。`,
+  };
 }
 
 export function describeWorkspaceFocus(

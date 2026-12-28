@@ -16,6 +16,8 @@ export {
   getSecondDraftSessionView,
   recordSecondDraftApplyOnSession,
   enqueueRevisionIssueIntoSecondDraftSession,
+  markSecondDraftChapterProposalsModifiedUnverifiedInTx,
+  markSecondDraftChapterProposalsModifiedUnverified,
   deriveNextPassHint,
   SECOND_DRAFT_SESSION_TRIGGER,
   SECOND_DRAFT_APPLY_TRIGGER,

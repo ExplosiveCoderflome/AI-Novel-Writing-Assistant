@@ -193,3 +193,102 @@ test("Stage B3 behavioral: ResourceDirectory groups into 5 clear sections and de
     container.remove();
   }
 });
+
+test("Stage B2 behavioral: selection context injects excerpt into focusContext and drives selection quick actions", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { BookAssistantContextActions } from './pages/directorNext/workspace/bookEditAgent/BookAssistantContextActions';",
+    "export { withFocusSelection, normalizeFocusSelectedText } from './pages/directorNext/workspace/workspaceFocus';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  await components.setLocale("zh-CN");
+
+  // 1. Pure helper checks
+  assert.equal(components.normalizeFocusSelectedText("   \n  "), null);
+  assert.equal(components.normalizeFocusSelectedText("第一句\n\n  第二句 "), "第一句 第二句");
+  const longText = "甲".repeat(300);
+  const truncated = components.normalizeFocusSelectedText(longText, 40);
+  assert.equal(truncated.length, 40);
+  assert.ok(truncated.endsWith("…"));
+
+  const baseChapterFocus = {
+    label: "第 5 章 · 暗室旧账",
+    context: "作者当前正在阅读第 5 章《暗室旧账》。",
+    kind: "chapter",
+    chapterId: "ch-5",
+    chapterOrder: 5,
+    chapterTitle: "暗室旧账",
+    hasProse: true,
+  };
+  const enriched = components.withFocusSelection(baseChapterFocus, "  他把铜钥匙塞进袖口，却没告诉门外的阿青。 ");
+  assert.equal(enriched.selectedText, "他把铜钥匙塞进袖口，却没告诉门外的阿青。");
+  assert.ok(enriched.context.includes("他把铜钥匙塞进袖口，却没告诉门外的阿青。"));
+
+  // Non-chapter or unwritten chapter must ignore selectedText
+  const worldFocus = components.withFocusSelection({ label: "世界观", context: "world", kind: "world" }, "ignored");
+  assert.equal(worldFocus.selectedText, undefined);
+
+  // 2. Component interaction checks
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+
+  try {
+    const prefilled = [];
+    const refineSelectionCalls = [];
+    let clearedCount = 0;
+
+    await act(async () => {
+      root.render(createElement(components.BookAssistantContextActions, {
+        focusContext: enriched,
+        onPrefillPrompt: (text) => prefilled.push(text),
+        onInspectChapterSelection: (id, quote) => refineSelectionCalls.push({ id, quote }),
+        onClearSelection: () => { clearedCount += 1; },
+      }));
+    });
+    await flushUi(act);
+
+    const selectionCard = container.querySelector("[data-assistant-selection-context]");
+    assert.ok(selectionCard, "selection context strip should render when selectedText is present");
+    assert.ok(selectionCard.textContent?.includes("他把铜钥匙塞进袖口，却没告诉门外的阿青。"));
+
+    const findBtn = (label) => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(label));
+    const refineSelBtn = findBtn("精修这段选区");
+    const checkLogicBtn = findBtn("检查这段逻辑与设定");
+    const downstreamBtn = findBtn("评估这段对后续影响");
+    const clearBtn = container.querySelector('button[aria-label="清除选区关注"]');
+    assert.ok(refineSelBtn && checkLogicBtn && downstreamBtn && clearBtn);
+
+    await act(async () => { refineSelBtn.click(); });
+    await act(async () => { checkLogicBtn.click(); });
+    await act(async () => { downstreamBtn.click(); });
+    await act(async () => { clearBtn.click(); });
+
+    assert.deepEqual(refineSelectionCalls, [{ id: "ch-5", quote: "他把铜钥匙塞进袖口，却没告诉门外的阿青。" }]);
+    assert.equal(prefilled.length, 2);
+    assert.ok(prefilled[0].includes("第 5 章") && prefilled[0].includes("他把铜钥匙塞进袖口"));
+    assert.ok(prefilled[1].includes("暗室旧账") && prefilled[1].includes("他把铜钥匙塞进袖口"));
+    assert.equal(clearedCount, 1);
+
+    // Verify English locale renders cleanly without CJK in button labels
+    await components.setLocale("en");
+    await act(async () => {
+      root.render(createElement(components.BookAssistantContextActions, {
+        focusContext: { ...baseChapterFocus, selectedText: "He hid the brass key in his sleeve." },
+        onPrefillPrompt: () => {},
+        onInspectChapterSelection: () => {},
+        onClearSelection: () => {},
+      }));
+    });
+    await flushUi(act);
+    const enSelCard = container.querySelector("[data-assistant-selection-context]");
+    assert.ok(enSelCard?.textContent?.includes("Refine Selection"));
+    assert.ok(enSelCard?.textContent?.includes("Check Selection Logic"));
+    assert.doesNotMatch(enSelCard?.textContent ?? "", /[\u4e00-\u9fff]/);
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+  }
+});

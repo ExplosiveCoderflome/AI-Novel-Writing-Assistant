@@ -89,6 +89,7 @@ export function ChapterReader({
   registerLeaveGuard,
   initialSelectionAnchor = null,
   onSelectionAnchorChange,
+  onSelectionTextChange,
   onHandoffToBookEdit,
   onHandoffToStoryBranching,
 }: {
@@ -123,6 +124,7 @@ export function ChapterReader({
   registerLeaveGuard?: (guard: (() => boolean) | null) => void;
   initialSelectionAnchor?: SavedProseSelectionAnchor | null;
   onSelectionAnchorChange?: (anchor: SavedProseSelectionAnchor | null) => void;
+  onSelectionTextChange?: (text: string | null) => void;
   onHandoffToBookEdit?: (prompt: string) => void;
   onHandoffToStoryBranching?: (request: { forkAfterChapterOrder: number; authorQuestion: string }) => void;
 }) {
@@ -320,6 +322,13 @@ export function ChapterReader({
     setMacroAlignmentNote(null);
     setSelectionError(null);
   }
+
+  const onSelectionTextChangeRef = useRef(onSelectionTextChange);
+  onSelectionTextChangeRef.current = onSelectionTextChange;
+  useEffect(() => {
+    onSelectionTextChangeRef.current?.(!isEditing && !isWriting ? (selectedRange?.text ?? null) : null);
+  }, [isEditing, isWriting, selectedRange?.text]);
+  useEffect(() => () => { onSelectionTextChangeRef.current?.(null); }, []);
 
   function computeSelectionAnchor(range: Range): { top: number; placement: "below" | "above" } {
     const container = proseContainerRef.current;

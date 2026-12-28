@@ -171,6 +171,13 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     setDismissedRevisionFocusKey(null);
   }, [chapter?.id]);
 
+  const onSelectionTextChangeRef = useRef(props.onSelectionTextChange);
+  onSelectionTextChangeRef.current = props.onSelectionTextChange;
+  useEffect(() => {
+    onSelectionTextChangeRef.current?.(selection?.text ?? null);
+  }, [selection?.text]);
+  useEffect(() => () => { onSelectionTextChangeRef.current?.(null); }, []);
+
   useEffect(() => {
     if (!workspace) {
       setSelectedDiagnosticId(null);
