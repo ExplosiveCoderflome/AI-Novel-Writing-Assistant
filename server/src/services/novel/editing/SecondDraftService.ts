@@ -25,7 +25,7 @@ import {
   computeProseHash,
   novelContextReader,
 } from "../context";
-import { verifyExactQuoteInProse } from "../reader";
+import { loadPersistedReaderMemories, verifyExactQuoteInProse } from "../reader";
 import { resolveSecondDraftAuthorPreferenceLines } from "../personalization";
 import {
   persistSecondDraftPendingSession,
@@ -245,7 +245,8 @@ export async function generateSecondDraftPlan(input: {
   }
 
   const chapterOrders = readableChapters.map((c) => c.order);
-  const [intentRes, authorPreferences] = await Promise.all([
+  const chapterOrderSet = new Set(chapterOrders);
+  const [intentRes, authorPreferences, savedReaderMemories] = await Promise.all([
     novelContextReader.readCreativeIntent(
       chapterOrders.length === 1
         ? { novelId: input.novelId, chapterOrder: chapterOrders[0] }
@@ -255,7 +256,28 @@ export async function generateSecondDraftPlan(input: {
       novelId: input.novelId,
       chapters: readableChapters,
     }),
+    loadPersistedReaderMemories({ novelId: input.novelId, persona: "target_reader" }).catch((error) => {
+      console.warn(
+        "[secondDraft] failed to load independent reader memories; continuing without them",
+        {
+          novelId: input.novelId,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      );
+      return [] as Awaited<ReturnType<typeof loadPersistedReaderMemories>>;
+    }),
   ]);
+
+  const readerFeedbackHighlights = savedReaderMemories
+    .filter((mem) => !mem.stale && chapterOrderSet.has(mem.chapterOrder))
+    .map((mem) => ({
+      chapterOrder: mem.chapterOrder,
+      interestScore: mem.continueReadingInterest,
+      fatigueLevel: mem.fatigueLevel,
+      emotionalShift: mem.emotionalShift,
+      openQuestions: mem.openQuestions,
+      speculations: mem.speculationsAndMisunderstandings,
+    }));
 
   const chapterByOrder = new Map(readableChapters.map((c) => [c.order, c]));
   const result = await runStructuredPrompt({
@@ -265,6 +287,7 @@ export async function generateSecondDraftPlan(input: {
       passes: requestedPasses,
       hardForbiddenRules: collectCreativeIntentForbiddenRules(intentRes.data),
       authorPreferences,
+      readerFeedbackHighlights,
       chapters: readableChapters.map((c) => ({
         order: c.order,
         title: c.title,
@@ -320,8 +343,18 @@ export async function generateSecondDraftPlan(input: {
       impactWarning: raw.impactWarning ?? null,
       dependsOnChapterOrders: raw.dependsOnChapterOrders ?? [],
       status: "pending",
+      source: "second_draft_scan",
     });
   }
+
+  const priorSession = await readSecondDraftPendingSession(input.novelId);
+  // Preserve still-open author-enqueued handoff issues (e.g. from Independent Reader) across plan refreshes.
+  const preservedHandoffProposals = (priorSession?.plan.proposals ?? []).filter((item) => {
+    const isExternalSource = Boolean(item.source && item.source !== "second_draft_scan");
+    const status = priorSession?.proposalStatuses[item.proposalId] ?? item.status;
+    return isExternalSource && (status === "pending" || status === "handed_off" || status === "modified_unverified");
+  });
+  const combinedProposals = [...preservedHandoffProposals, ...proposals];
 
   const plan: SecondDraftPlan = {
     planId: `sd-plan-${randomUUID().slice(0, 8)}`,
@@ -329,15 +362,19 @@ export async function generateSecondDraftPlan(input: {
     summary: result.output.summary,
     passesExecuted: requestedPasses,
     skippedPasses: Array.from(skipped),
-    proposals,
+    proposals: combinedProposals,
     rejectedUnverifiedCount,
     createdAt: new Date().toISOString(),
   };
-  const priorSession = await readSecondDraftPendingSession(input.novelId);
+  const preservedStatuses: Record<string, SecondDraftProposalItem["status"]> = {};
+  for (const item of preservedHandoffProposals) {
+    preservedStatuses[item.proposalId] = priorSession?.proposalStatuses[item.proposalId] ?? item.status;
+  }
   await persistSecondDraftPendingSession({
     novelId: input.novelId,
     plan,
     excludedProposalIds: [],
+    proposalStatuses: preservedStatuses,
     fromChapterOrder: input.fromChapterOrder
       ?? (readableChapters[0]?.order ?? null),
     toChapterOrder: input.toChapterOrder

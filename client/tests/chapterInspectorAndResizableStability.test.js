@@ -561,7 +561,7 @@ test("ChapterInspectorRail stays read-only for second-draft proposals, supports 
   await act(async () => { enDeepEditBtns[1].click(); });
   assert.equal(deepEdits.length, 2);
   assert.doesNotMatch(deepEdits[1].focus.instruction, /参考建议改法/);
-  assert.equal(deepEdits[1].focus.instruction, "补齐连续性. Suggested rewrite: 第二章新句");
+  assert.equal(deepEdits[1].focus.instruction, "补齐连续性. Suggested direction: 第二章新句");
 
   await act(async () => root.unmount());
   queryClient.clear();

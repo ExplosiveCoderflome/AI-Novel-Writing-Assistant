@@ -6,6 +6,7 @@
     "directorNext/steps/volumeChapterListSqlite.test.js",
     "historicalStateAndLedgerBatch1Sqlite.test.js",
     "secondDraftBatch4Sqlite.test.js",
+    "stageARevisionHandoffLoop.test.js",
     "v1AuditE7a85ef5BugsSqlite.test.js"
   ],
   "batches": [

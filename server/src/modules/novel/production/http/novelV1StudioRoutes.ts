@@ -7,6 +7,7 @@ import {
   AUTHOR_PREFERENCE_SCOPES,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import {
+  REVISION_ISSUE_SOURCES,
   SECOND_DRAFT_PASS_TYPES,
   SECOND_DRAFT_PROPOSAL_STATUSES,
 } from "@ai-novel/shared/types/novel/secondDraftEdit";
@@ -24,6 +25,7 @@ import {
 } from "../../../../services/novel/personalization";
 import {
   applySecondDraftProposals,
+  enqueueRevisionIssueIntoSecondDraftSession,
   generateAiSafeChapterRewrite,
   generateSecondDraftPlan,
   getSecondDraftSessionView,
@@ -149,6 +151,31 @@ const secondDraftProposalItemSchema = z.object({
   impactWarning: z.string().nullable().optional(),
   dependsOnChapterOrders: z.array(z.number().int().min(1)).default([]),
   status: z.enum(SECOND_DRAFT_PROPOSAL_STATUSES),
+  source: z.enum(REVISION_ISSUE_SOURCES).optional(),
+  handoff: z.object({
+    source: z.enum(REVISION_ISSUE_SOURCES),
+    sourceLabel: z.string().optional(),
+    readerFeedback: z.string().nullable().optional(),
+    keepFacts: z.array(z.string()).optional(),
+    affectedChapterOrders: z.array(z.number().int().min(1)).optional(),
+    authorNote: z.string().nullable().optional(),
+    modifiedContentHash: z.string().nullable().optional(),
+  }).nullable().optional(),
+});
+
+const secondDraftEnqueueIssueBodySchema = z.object({
+  chapterId: z.string().trim().min(1).optional(),
+  chapterOrder: z.number().int().min(1),
+  pass: z.enum(SECOND_DRAFT_PASS_TYPES).optional(),
+  priority: z.enum(["p0", "p1", "p2"]).optional(),
+  source: z.enum(REVISION_ISSUE_SOURCES),
+  reason: z.string().trim().min(2).max(1200),
+  targetQuote: z.string().trim().max(1200).nullable().optional(),
+  replacementText: z.string().trim().max(4000).nullable().optional(),
+  readerFeedback: z.string().trim().max(1200).nullable().optional(),
+  keepFacts: z.array(z.string().trim().min(1).max(300)).max(8).optional(),
+  affectedChapterOrders: z.array(z.number().int().min(1)).max(20).optional(),
+  impactWarning: z.string().trim().max(600).nullable().optional(),
 });
 
 const secondDraftUndoEntrySchema = z.object({
@@ -426,6 +453,23 @@ export function registerNovelV1StudioRoutes(deps: {
           ...req.body,
         });
         res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // Stage A (A3): Enqueue a revision issue (from Independent Reader, Focused Review, etc.) into the active session
+  router.post(
+    "/:id/v1/second-draft/session/issues",
+    validate({ params: idParamsSchema, body: secondDraftEnqueueIssueBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await enqueueRevisionIssueIntoSecondDraftSession({
+          novelId: paramStr(req.params.id),
+          issue: req.body,
+        });
+        res.status(201).json({ success: true, data });
       } catch (error) {
         next(error);
       }

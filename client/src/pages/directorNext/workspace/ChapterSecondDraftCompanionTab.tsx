@@ -15,7 +15,7 @@ import type {
 import { getNovelSecondDraftSession } from "@/api/novel";
 import { Button } from "@/components/ui/button";
 import { localizeMessage, useTranslation } from "@/i18n";
-import type { DirectorEditorRevisionFocus } from "./editing/DirectorChapterEditor";
+import type { DirectorEditorRevisionFocus, DirectorEditorRevisionQueueItem } from "./editing/DirectorChapterEditor";
 import type { WorkspaceChapter } from "./model";
 
 export interface ChapterSecondDraftCompanionTabProps {
@@ -24,7 +24,12 @@ export interface ChapterSecondDraftCompanionTabProps {
   preview?: boolean;
   onSwitchChapter?: (chapterId: string, locateQuote?: string, occurrenceIndex?: number) => void;
   onLocateQuoteInChapter?: (quote: string, occurrenceIndex?: number) => void;
-  onOpenChapterDeepEdit?: (chapterId: string, revisionFocus?: DirectorEditorRevisionFocus | null) => void;
+  onOpenChapterDeepEdit?: (
+    chapterId: string,
+    revisionFocus?: DirectorEditorRevisionFocus | null,
+    queue?: DirectorEditorRevisionQueueItem[],
+    queueIndex?: number,
+  ) => void;
   onOpenStudioTab?: (tab: "reader" | "second_draft") => void;
   onSwitchToReader?: () => void;
   onPendingCountChange?: (count: number) => void;
@@ -108,19 +113,44 @@ export function ChapterSecondDraftCompanionTab({
     onLocateQuoteInChapter?.(prop.targetQuote, 0);
   };
 
+  const buildFocusForProposal = (prop: SecondDraftProposalItem): DirectorEditorRevisionFocus => ({
+    key: `second-draft:${prop.proposalId}:${Date.now()}`,
+    proposalId: prop.proposalId,
+    source: prop.source ?? "second_draft_scan",
+    title: `${t("readerStudio.inspector.tabSecondDraft")} · ${passLabel(prop.pass)}`,
+    detail: prop.reason,
+    instruction: prop.replacementText
+      ? t("readerStudio.handoff.proposalInstructionWithSuggestion", {
+          reason: prop.reason,
+          replacement: prop.replacementText,
+        })
+      : prop.reason,
+    quote: prop.targetQuote || null,
+    readerFeedback: prop.handoff?.readerFeedback ?? null,
+    keepFacts: prop.handoff?.keepFacts,
+    affectedChapterOrders: prop.handoff?.affectedChapterOrders,
+  });
+
   const openProposalInDeepEdit = (prop: SecondDraftProposalItem) => {
-    onOpenChapterDeepEdit?.(prop.chapterId, {
-      key: `second-draft:${prop.proposalId}:${Date.now()}`,
-      title: `${t("readerStudio.inspector.tabSecondDraft")} · ${passLabel(prop.pass)}`,
-      detail: prop.reason,
-      instruction: prop.replacementText
-        ? t("readerStudio.inspector.deepEditInstructionWithSuggestion", {
-            reason: prop.reason,
-            suggestion: prop.replacementText,
-          })
-        : prop.reason,
-      quote: prop.targetQuote,
+    // Align with SecondDraftSection: continuous queue excludes settled / excluded proposals.
+    const queueCandidates = visibleProposals.filter((item) => {
+      if (item.proposalId === prop.proposalId) return true;
+      if (excludedSet.has(item.proposalId)) return false;
+      const status = proposalStatus(item);
+      return status === "pending" || status === "handed_off" || status === "modified_unverified";
     });
+    const queue: DirectorEditorRevisionQueueItem[] = queueCandidates.map((item) => ({
+      chapterId: item.chapterId,
+      chapterOrder: item.chapterOrder,
+      chapterTitle: item.chapterTitle,
+      focus: buildFocusForProposal(item),
+    }));
+    const idx = queueCandidates.findIndex((item) => item.proposalId === prop.proposalId);
+    if (idx < 0) {
+      onOpenChapterDeepEdit?.(prop.chapterId, buildFocusForProposal(prop));
+      return;
+    }
+    onOpenChapterDeepEdit?.(prop.chapterId, queue[idx].focus, queue, idx);
   };
 
   const passLabel = (pass: SecondDraftPassType): string => {
@@ -142,6 +172,12 @@ export function ChapterSecondDraftCompanionTab({
     switch (status) {
       case "accepted":
         return t("readerStudio.secondDraft.statusAccepted");
+      case "handed_off":
+        return t("readerStudio.secondDraft.statusHandedOff");
+      case "modified_unverified":
+        return t("readerStudio.secondDraft.statusModifiedUnverified");
+      case "confirmed_keep":
+        return t("readerStudio.secondDraft.statusConfirmedKeep");
       case "skipped":
         return t("readerStudio.secondDraft.statusSkipped");
       default:
@@ -247,6 +283,10 @@ export function ChapterSecondDraftCompanionTab({
               const status = proposalStatus(proposal);
               const excluded = excludedSet.has(proposal.proposalId);
               const isOtherChapter = proposal.chapterId !== chapter.id;
+              const hasLocatableQuote = Boolean(proposal.targetQuote?.trim());
+              const hasReplacementPreview = Boolean(
+                proposal.targetQuote?.trim() && proposal.replacementText?.trim(),
+              );
               return (
                 <article key={proposal.proposalId} className="space-y-2.5 py-3.5 first:pt-0">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -263,36 +303,44 @@ export function ChapterSecondDraftCompanionTab({
                         {excluded && status === "pending" ? statusLabel("skipped") : statusLabel(status)}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => locateProposalInProse(proposal)}
-                      className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-                    >
-                      <Crosshair className="size-3" aria-hidden="true" />
-                      <span>
-                        {isOtherChapter
-                          ? t("readerStudio.inspector.jumpAndLocateInProse", { order: proposal.chapterOrder })
-                          : t("readerStudio.inspector.locateInProse")}
-                      </span>
-                    </button>
+                    {hasLocatableQuote ? (
+                      <button
+                        type="button"
+                        onClick={() => locateProposalInProse(proposal)}
+                        className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                      >
+                        <Crosshair className="size-3" aria-hidden="true" />
+                        <span>
+                          {isOtherChapter
+                            ? t("readerStudio.inspector.jumpAndLocateInProse", { order: proposal.chapterOrder })
+                            : t("readerStudio.inspector.locateInProse")}
+                        </span>
+                      </button>
+                    ) : null}
                   </div>
 
                   <p className="text-xs leading-5 text-muted-foreground">{proposal.reason}</p>
 
-                  <div className="space-y-1.5 text-xs">
-                    <div className="rounded-lg bg-destructive/[0.04] px-2.5 py-2">
-                      <div className="mb-0.5 text-[10px] font-medium text-destructive/80">
-                        {t("readerStudio.secondDraft.beforeLabel")}
+                  {hasReplacementPreview ? (
+                    <div className="space-y-1.5 text-xs">
+                      <div className="rounded-lg bg-destructive/[0.04] px-2.5 py-2">
+                        <div className="mb-0.5 text-[10px] font-medium text-destructive/80">
+                          {t("readerStudio.secondDraft.beforeLabel")}
+                        </div>
+                        <p className="leading-5 text-foreground/85">{proposal.targetQuote}</p>
                       </div>
-                      <p className="leading-5 text-foreground/85">{proposal.targetQuote}</p>
-                    </div>
-                    <div className="rounded-lg bg-emerald-500/[0.06] px-2.5 py-2">
-                      <div className="mb-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-                        {t("readerStudio.secondDraft.afterLabel")}
+                      <div className="rounded-lg bg-emerald-500/[0.06] px-2.5 py-2">
+                        <div className="mb-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                          {t("readerStudio.secondDraft.afterLabel")}
+                        </div>
+                        <p className="leading-5 text-foreground">{proposal.replacementText}</p>
                       </div>
-                      <p className="leading-5 text-foreground">{proposal.replacementText}</p>
                     </div>
-                  </div>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("readerStudio.handoff.manualHandoffOnlyHint")}
+                    </p>
+                  )}
 
                   {proposal.impactWarning ? (
                     <p className="text-[11px] leading-4 text-amber-700 dark:text-amber-300">
