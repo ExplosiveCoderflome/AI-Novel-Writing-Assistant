@@ -150,10 +150,17 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
         queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.firstNovel }),
       ]);
       if (response.data) {
-        llmStore.setSelection({
-          provider: response.data.provider,
-          model: response.data.model,
-        });
+        const nextSelection = response.data.activeSelection
+          ?? (response.data.status?.selectedProvider && response.data.status?.selectedModel
+            ? {
+              provider: response.data.status.selectedProvider,
+              model: response.data.status.selectedModel,
+            }
+            : {
+              provider: response.data.provider,
+              model: response.data.model,
+            });
+        llmStore.setSelection(nextSelection);
       }
     },
   });

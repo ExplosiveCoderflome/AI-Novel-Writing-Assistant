@@ -529,6 +529,8 @@ export default {
   "theBookSetupStatusChangedRefreshAndTryAgain": "The book setup status changed. Refresh and try again.",
   "invalidOpeningSeed": "The saved book settings could not be read. Return to book setup to review them.",
   "openingRetryChanged": "The task or model settings changed. Refresh and select a model again.",
+  "directorLaunchContractImmutable": "Initial launch settings cannot be changed directly after a director task is created. Refresh the page or switch settings when retrying the task.",
+  "directorCandidateConfirmationRequiresUnboundTask": "Only an auto-director opening task that is not linked to a book yet can confirm a candidate direction.",
   "openingRetryUnavailable": "This provider is disabled or its setup is incomplete. Choose another model.",
   "theBookStatusChangedWaitForWritingToFinishBefore": "The book status changed. Wait for writing to finish before completing the schedule.",
   "theBooksWorldbuildingChangedElsewhereRefreshAndTryAgain": "The book’s worldbuilding changed elsewhere. Refresh and try again.",

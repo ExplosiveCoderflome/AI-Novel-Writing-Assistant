@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
-const { mkdtempSync } = require("node:fs");
+const { mkdtempSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const express = require("express");
@@ -56,7 +56,12 @@ test.before(async () => {
   await prisma.appSetting.create({ data: { key: "llm.currentSelection", value: JSON.stringify(current) } });
   await prisma.modelRouteConfig.create({ data: { taskType: "planner", ...planner } });
 });
-test.after(() => prisma.$disconnect());
+test.after(async () => {
+  await prisma.$disconnect();
+  if (process.env.ANW_TEST_KEEP_TEMP_DB !== "1") {
+    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
 
 test("same model on a different provider: HTTP preview, disabled legacy retry, routing, follow-up and dispatch", async t => {
   const id = "switch";
@@ -404,3 +409,138 @@ test("V1, cancelled, non-opening and invalid requests are never unlocked", async
     assert.equal((await taskById(id)).pendingManualRecovery, true);
   }
 });
+
+for (const directorVersion of ["v2", "v1"]) {
+  test(`opening candidate flow (${directorVersion}): switching model or temperature before refine/patch/refine_titles preserves launch and clears override on confirm`, async () => {
+    const { DirectorCommandService } = require("../../../dist/services/novel/director/commands/DirectorCommandService");
+    const commands = new DirectorCommandService();
+    const writer = new DirectorTaskStateWriter();
+    const modelA = { provider: "custom:current", model: "model-a", temperature: 0.7 };
+    const modelB = { provider: "custom:planner", model: "model-b", temperature: 0.4 };
+    const batch = { id: `batch-${directorVersion}`, round: 1, roundLabel: "第 1 轮", candidates: [{ id: `cand-${directorVersion}`, workingTitle: "初始书名" }] };
+
+    // 1. Initial candidate generation stores model A in launch (no llmOverride yet).
+    const generated = await commands.enqueueGenerateCandidatesCommand({
+      idea: "开书测试灵感",
+      runMode: "auto_to_ready",
+      directorVersion,
+      ...modelA,
+    });
+    const taskId = generated.taskId;
+    let saved = JSON.parse((await taskById(taskId)).seedPayloadJson);
+    assert.equal(saved.provider, modelA.provider);
+    assert.equal(saved.model, modelA.model);
+    assert.equal(saved.temperature, modelA.temperature);
+    assert.equal(saved.llmOverride, undefined);
+
+    // Mark batch generated and task waiting for approval (simulates completing round 1).
+    await writer.updateDirectorRunState(taskId, { batches: [batch] }, {
+      status: "waiting_approval",
+      checkpointType: "candidate_selection_required",
+    });
+    await prisma.directorRunCommand.update({
+      where: { id: generated.commandId },
+      data: { status: "succeeded" },
+    });
+
+    // 2. Author switches top model to model B and clicks "都不合适，换一批" (refine_candidates).
+    const refined = await commands.enqueueRefineCandidatesCommand({
+      workflowTaskId: taskId,
+      directorVersion,
+      idea: "开书测试灵感",
+      feedback: "换个节奏更快的",
+      runMode: "auto_to_ready",
+      previousBatches: [batch],
+      ...modelB,
+    });
+    saved = JSON.parse((await taskById(taskId)).seedPayloadJson);
+    assert.equal(saved.provider, modelA.provider);
+    assert.equal(saved.model, modelA.model);
+    assert.equal(saved.temperature, modelA.temperature);
+    assert.deepEqual(saved.llmOverride, modelB);
+    const refinePayload = JSON.parse((await commandById(refined.commandId)).payloadJson).refinementRequest;
+    assert.equal(refinePayload.provider, modelB.provider);
+    assert.equal(refinePayload.model, modelB.model);
+    assert.equal(refinePayload.temperature, modelB.temperature);
+
+    // Active worker writes progress with model B; stale worker echoing model A gets 409.
+    await writer.initializeTask({
+      workflowTaskId: taskId,
+      lane: "auto_director",
+      directorState: { idea: "开书测试灵感", runMode: "auto_to_ready", batches: [batch], ...modelB },
+    });
+    await assert.rejects(
+      writer.initializeTask({
+        workflowTaskId: taskId,
+        lane: "auto_director",
+        directorState: { idea: "开书测试灵感", runMode: "auto_to_ready", batches: [batch], ...modelA },
+      }),
+      error => error.statusCode === 409 && error.details?.uiMessage?.key === "serviceErrors:openingRetryChanged",
+    );
+
+    // Finish refine command, then change only temperature via patch_candidate and refine_titles.
+    await prisma.directorRunCommand.update({
+      where: { id: refined.commandId },
+      data: { status: "succeeded" },
+    });
+    const patched = await commands.enqueuePatchCandidateCommand({
+      workflowTaskId: taskId,
+      directorVersion,
+      idea: "开书测试灵感",
+      runMode: "auto_to_ready",
+      previousBatches: [batch],
+      batchId: batch.id,
+      candidateId: batch.candidates[0].id,
+      feedback: "加强主角动机",
+      provider: modelB.provider,
+      model: modelB.model,
+      temperature: 0.2,
+    });
+    saved = JSON.parse((await taskById(taskId)).seedPayloadJson);
+    assert.equal(saved.temperature, modelA.temperature);
+    assert.deepEqual(saved.llmOverride, { ...modelB, temperature: 0.2 });
+    await prisma.directorRunCommand.update({
+      where: { id: patched.commandId },
+      data: { status: "succeeded" },
+    });
+
+    const retitled = await commands.enqueueRefineTitlesCommand({
+      workflowTaskId: taskId,
+      directorVersion,
+      idea: "开书测试灵感",
+      runMode: "auto_to_ready",
+      previousBatches: [batch],
+      batchId: batch.id,
+      candidateId: batch.candidates[0].id,
+      feedback: "更短更有冲击力",
+      provider: modelB.provider,
+      model: modelB.model,
+      temperature: 0.85,
+    });
+    saved = JSON.parse((await taskById(taskId)).seedPayloadJson);
+    assert.deepEqual(saved.llmOverride, { ...modelB, temperature: 0.85 });
+    await prisma.directorRunCommand.update({
+      where: { id: retitled.commandId },
+      data: { status: "succeeded" },
+    });
+
+    // 3. Confirm candidate freezes selected model into launch and clears llmOverride for both v1 and v2.
+    await commands.enqueueConfirmCandidateCommand({
+      workflowTaskId: taskId,
+      directorVersion,
+      idea: "开书测试灵感",
+      runMode: "auto_to_ready",
+      batchId: batch.id,
+      round: 1,
+      candidate: batch.candidates[0],
+      provider: modelB.provider,
+      model: modelB.model,
+      temperature: 0.85,
+    });
+    saved = JSON.parse((await taskById(taskId)).seedPayloadJson);
+    assert.equal(saved.provider, modelB.provider);
+    assert.equal(saved.model, modelB.model);
+    assert.equal(saved.temperature, 0.85);
+    assert.equal(saved.llmOverride, undefined);
+  });
+}

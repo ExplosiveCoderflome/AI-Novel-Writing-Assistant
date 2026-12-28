@@ -49,6 +49,12 @@ export interface CompleteQuickSetupResult {
   status: QuickSetupStatus;
   provider: LLMProvider;
   model: string;
+  activeSelection?: {
+    provider: LLMProvider;
+    model: string;
+    temperature: number;
+    maxTokens?: number;
+  };
   plainConnectionReady: boolean;
   structuredConnectionReady: boolean;
 }

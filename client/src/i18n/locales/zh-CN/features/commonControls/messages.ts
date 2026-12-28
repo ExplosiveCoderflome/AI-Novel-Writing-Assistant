@@ -33,6 +33,7 @@ export default {
   "selectProvider": "选择厂商",
   "configureProviderFirst": "请先配置可用厂商",
   "selectModel": "选择模型",
+  "searchModels": "搜索模型",
   "noModelsAvailable": "暂无可用模型",
   "noModelsAvailableEmpty": "没有可用模型",
   "temperatureTooltip": "温度越高越发散；结构规划建议使用 0.3～0.7",

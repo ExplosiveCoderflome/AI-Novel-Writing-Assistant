@@ -132,6 +132,7 @@ test('#609 both creation paths allocate fresh IDs; reuse must be explicit', asyn
   const input = { providerKind: 'custom', customProviderName: '中文厂商', model: 'new-model', apiKey: 'new-key', baseURL: 'https://new.invalid/v1' };
   const result = await completeQuickSetup(input);
   assert.equal(result.provider, 'custom_provider_2');
+  assert.deepEqual(result.activeSelection, { provider: 'openai', model: 'selected', temperature: 0.7 });
   assert.deepEqual(providers.get(original.provider), { ...record('custom_provider'), isActive: false });
   assert.equal(rows.get('llm.currentSelection'), selection);
   assert.deepEqual(routes.get('writer'), route);
@@ -140,6 +141,15 @@ test('#609 both creation paths allocate fresh IDs; reuse must be explicit', asyn
   t.mock.method(require('../dist/llm/compatibility/probe'), 'probeIfEnabled', async () => {});
   const created = await request('POST', '/custom-providers', { name: '中文厂商', model: input.model, baseURL: input.baseURL }, 201);
   assert.equal(created.data.provider, 'custom_provider_3');
+  rows.delete('llm.currentSelection');
+  const initialized = await completeQuickSetup({ ...input, customProviderName: '初始自定义厂商' });
+  assert.deepEqual(initialized.activeSelection, {
+    provider: initialized.provider,
+    model: input.model,
+    temperature: 0.7,
+  });
+  assert.deepEqual(JSON.parse(rows.get('llm.currentSelection')), initialized.activeSelection);
+  rows.set('llm.currentSelection', selection);
   await assert.rejects(completeQuickSetup({ ...input, provider: 'custom_missing' }), { statusCode: 404 });
   await completeQuickSetup({ ...input, provider: original.provider });
   assert.equal(providers.get(original.provider).model, input.model);

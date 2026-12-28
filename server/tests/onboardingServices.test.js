@@ -145,6 +145,11 @@ test("quick setup applies a verified model to every core creative route without 
     assert.equal(savedRoutes.size, result.status.routeCoverage.total);
     assert.equal(savedSettings.get("provider.requestProtocol.deepseek"), "openai_responses");
     assert.equal(result.provider, "deepseek");
+    assert.deepEqual(result.activeSelection, {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      temperature: 0.7,
+    });
     assert.equal(JSON.stringify(result).includes("secret-test-key"), false);
   } finally {
     restore(secretStore, secretOriginals);

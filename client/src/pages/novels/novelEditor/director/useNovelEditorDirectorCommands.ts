@@ -1,5 +1,5 @@
 import { i18n as uiI18n } from "@/i18n";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type { DirectorContinuationMode, DirectorStepCalibrationAction } from "@ai-novel/shared/types/novelDirector";
 import type { AutoDirectorAction, AutoDirectorMutationActionCode } from "@ai-novel/shared/types/autoDirectorFollowUp";
@@ -51,7 +51,8 @@ export function useNovelEditorDirectorCommands(context: NovelEditorContext) {
     activeAutoDirectorFollowUp,
     displayAutoDirectorTask,
     llm,
-    setRetryOverride,
+    retryOverride,
+    syncRetryOverrideFromGlobal,
     autoOpenedFailedTaskId,
     setAutoOpenedFailedTaskId,
     taskPanelOpen,
@@ -454,20 +455,28 @@ export function useNovelEditorDirectorCommands(context: NovelEditorContext) {
       if (!retryableAutoDirectorTask?.id) {
         throw new Error(uiI18n.t("presentation.thereIsNoAutoDirectorTaskToRetry", {ns: "novelEditor"}));
       }
-      return retryTask("novel_workflow", retryableAutoDirectorTask.id, {
-        llmOverride: {
+      const targetModel = retryOverride.provider && retryOverride.model.trim()
+        ? {
+          provider: retryOverride.provider,
+          model: retryOverride.model.trim(),
+          temperature: retryOverride.temperature ?? llm.temperature,
+        }
+        : {
           provider: llm.provider,
           model: llm.model,
           temperature: llm.temperature,
-        },
+        };
+      const response = await retryTask("novel_workflow", retryableAutoDirectorTask.id, {
+        llmOverride: targetModel,
         resume: true,
       });
+      return { response, targetModel };
     },
-    onSuccess: async (response) => {
+    onSuccess: async ({ response, targetModel }) => {
       syncAutoDirectorTaskCache(queryClient, id, response.data);
       void invalidateAutoDirectorTaskState(response.data?.id ?? retryableAutoDirectorTask?.id);
       setIsTaskDrawerOpen(true);
-      toast.success(uiI18n.t("presentation.restartedWithModel", { ns: "novelEditor", provider: llm.provider, model: llm.model }));
+      toast.success(uiI18n.t("presentation.restartedWithModel", { ns: "novelEditor", provider: targetModel.provider, model: targetModel.model }));
     },
     onError: (error) => {
       const message = error instanceof Error ? error.message : uiI18n.t("presentation.couldNotRetryWithTheCurrentModel", {ns: "novelEditor"});
@@ -529,13 +538,23 @@ export function useNovelEditorDirectorCommands(context: NovelEditorContext) {
       toast.error(message);
     },
   });
+  const retryTaskId = retryableAutoDirectorTask?.id ?? activeAutoDirectorTask?.id;
+  const previousRetryTaskIdRef = useRef<string | undefined>(retryTaskId);
   useEffect(() => {
-    setRetryOverride({
-      provider: llm.provider,
-      model: llm.model,
-      temperature: llm.temperature,
-    });
-  }, [activeAutoDirectorTask?.id, llm.model, llm.provider, llm.temperature]);
+    const previousTaskId = previousRetryTaskIdRef.current;
+    const taskChanged = Boolean(previousTaskId && retryTaskId && previousTaskId !== retryTaskId);
+    if (retryTaskId) {
+      previousRetryTaskIdRef.current = retryTaskId;
+    }
+    syncRetryOverrideFromGlobal(
+      {
+        provider: llm.provider,
+        model: llm.model,
+        temperature: llm.temperature,
+      },
+      { force: taskChanged },
+    );
+  }, [llm.model, llm.provider, llm.temperature, retryTaskId, syncRetryOverrideFromGlobal]);
   useEffect(() => {
     if (activeAutoDirectorTask?.status !== "failed") {
       if (autoOpenedFailedTaskId) {

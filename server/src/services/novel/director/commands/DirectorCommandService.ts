@@ -706,9 +706,9 @@ export class DirectorCommandService {
         ...(input.writingLanguage !== undefined || !input.workflowTaskId
           ? { writingLanguage: normalizeWritingLanguage(input.writingLanguage) } : {}),
         idea: input.idea,
-        provider: input.provider ?? null,
-        model: input.model ?? null,
-        temperature: input.temperature ?? null,
+        ...(input.provider ? { provider: input.provider } : {}),
+        ...(input.model?.trim() ? { model: input.model.trim() } : {}),
+        ...(typeof input.temperature === "number" ? { temperature: input.temperature } : {}),
         runMode: input.runMode,
         batches: "previousBatches" in input ? input.previousBatches : [],
         candidateStage,

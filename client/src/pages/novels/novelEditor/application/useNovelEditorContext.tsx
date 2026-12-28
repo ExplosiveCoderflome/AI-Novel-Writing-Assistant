@@ -1,6 +1,6 @@
 import { useFeedbackState } from "../../../../i18n/index.ts";
 import { i18n as uiI18n } from "@/i18n";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { DirectorSessionState } from "@ai-novel/shared/types/novelDirector";
@@ -56,11 +56,25 @@ export function useNovelEditorContext() {
   } = useNovelEditWorkflow(id);
   const [isTaskDrawerOpen, setIsTaskDrawerOpen] = useState(false);
   const [autoOpenedFailedTaskId, setAutoOpenedFailedTaskId] = useState("");
-  const [retryOverride, setRetryOverride] = useState<LLMSelectorValue>({
+  const retryOverrideDirtyRef = useRef(false);
+  const [retryOverride, setRetryOverrideState] = useState<LLMSelectorValue>(() => ({
     provider: llm.provider,
     model: llm.model,
     temperature: llm.temperature,
-  });
+  }));
+  const setRetryOverride = useCallback((next: LLMSelectorValue) => {
+    retryOverrideDirtyRef.current = true;
+    setRetryOverrideState(next);
+  }, []);
+  const syncRetryOverrideFromGlobal = useCallback((next: LLMSelectorValue, options?: { force?: boolean }) => {
+    if (options?.force) {
+      retryOverrideDirtyRef.current = false;
+    }
+    if (!options?.force && retryOverrideDirtyRef.current) {
+      return;
+    }
+    setRetryOverrideState(next);
+  }, []);
   const [basicForm, setBasicForm] = useState(() => createDefaultNovelBasicFormState());
   const [volumeDraft, setVolumeDraft] = useState<VolumePlan[]>([]);
   const [volumeStrategyPlan, setVolumeStrategyPlan] = useState<VolumeStrategyPlan | null>(null);
@@ -719,6 +733,7 @@ export function useNovelEditorContext() {
     setAutoOpenedFailedTaskId,
     retryOverride,
     setRetryOverride,
+    syncRetryOverrideFromGlobal,
     basicForm,
     setBasicForm,
     setVolumeDraft,
