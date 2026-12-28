@@ -7,7 +7,7 @@ const { initializeTemporarySqliteDatabase } = require("./testInfrastructure/temp
 
 test("book-scoped style, character and planning calls send the saved writing language to the model", async t => {
   const directory = mkdtempSync(path.join(tmpdir(), "book-prompt-language-"));
-  process.env.DATABASE_URL = initializeTemporarySqliteDatabase(directory, "books.sqlite");
+  process.env.DATABASE_URL = initializeTemporarySqliteDatabase(directory, "books.sqlite", { autoCleanup: true });
   const { prisma } = require("../dist/db/prisma");
   const { setPromptRunnerStructuredInvokerForTests } = require("../dist/prompting/core/promptRunner");
   const { promptTemplateOverrideService } = require("../dist/prompting/templates/PromptTemplateOverrideService");

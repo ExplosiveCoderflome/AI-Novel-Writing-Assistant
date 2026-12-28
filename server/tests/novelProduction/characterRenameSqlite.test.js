@@ -6,7 +6,7 @@ const path = require("node:path");
 const {initializeTemporarySqliteDatabase} = require("../testInfrastructure/tempSqliteDatabase.cjs");
 
 test("character rename preserves identity, author selections, source versions and recovery boundaries", async t => {
-  process.env.DATABASE_URL = initializeTemporarySqliteDatabase(mkdtempSync(path.join(tmpdir(), "character-rename-")), "fixture.db");
+  process.env.DATABASE_URL = initializeTemporarySqliteDatabase(mkdtempSync(path.join(tmpdir(), "character-rename-")), "fixture.db", { autoCleanup: true });
   process.env.RAG_ENABLED = "false";
   const {prisma} = require("../../dist/db/prisma");
   const {previewRename} = require("../../dist/modules/novel/characters/renaming/application/preview");

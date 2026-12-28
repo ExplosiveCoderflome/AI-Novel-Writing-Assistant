@@ -9,7 +9,7 @@ const { initializeTemporarySqliteDatabase } = require("../../../testInfrastructu
 
 test("role profile discussion proposes edits to one character, and saving stays at the cast gate", async () => {
   Object.assign(process.env, {
-    DATABASE_URL: initializeTemporarySqliteDatabase(mkdtempSync(path.join(tmpdir(), "director-character-profile-")), "fixture.db"),
+    DATABASE_URL: initializeTemporarySqliteDatabase(mkdtempSync(path.join(tmpdir(), "director-character-profile-")), "fixture.db", { autoCleanup: true }),
     RAG_ENABLED: "false",
   });
   const express = require("express");

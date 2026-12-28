@@ -8,7 +8,7 @@ const {initializeTemporarySqliteDatabase} = require('../testInfrastructure/tempS
 test('unified V2 resource review commits ordinary loss, respects hold and fences unsafe changes without another AI call', () => {
   const server = path.resolve(__dirname, '../..');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v2-resource-review-'));
-  const databaseUrl = initializeTemporarySqliteDatabase(dir, 'test.db');
+  const databaseUrl = initializeTemporarySqliteDatabase(dir, 'test.db', { autoCleanup: true });
   const script = path.join(dir, 'drill.cjs');
   fs.writeFileSync(script, String.raw`
 const assert = require('node:assert/strict');
