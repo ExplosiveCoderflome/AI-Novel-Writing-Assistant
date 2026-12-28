@@ -8,7 +8,7 @@ const {initializeTemporarySqliteDatabase} = require('../testInfrastructure/tempS
 test('V2 character enrichment preserves ownership and progress in an isolated SQLite database', () => {
   const server = path.resolve(__dirname, '../..');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v2-character-enrichment-'));
-  const databaseUrl = initializeTemporarySqliteDatabase(dir, 'test.db');
+  const databaseUrl = initializeTemporarySqliteDatabase(dir, 'test.db', { autoCleanup: true });
   const script = path.join(dir, 'enrichment.cjs');
   fs.writeFileSync(script, String.raw`
 const assert = require('node:assert/strict');

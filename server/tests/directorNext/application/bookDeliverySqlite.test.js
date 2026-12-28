@@ -7,7 +7,7 @@ const { initializeTemporarySqliteDatabase } = require("../../testInfrastructure/
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "book-delivery-"));
 Object.assign(process.env, {
-  DATABASE_URL: initializeTemporarySqliteDatabase(directory, "test.db"),
+  DATABASE_URL: initializeTemporarySqliteDatabase(directory, "test.db", { autoCleanup: true }),
   NODE_ENV: "test",
   AI_NOVEL_RUNTIME: "desktop",
   AI_NOVEL_APP_DATA_DIR: directory,

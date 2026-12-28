@@ -14,7 +14,9 @@
 - 文件参数以服务端工作目录为基准传相对路径。Windows 命令行存在长度限制，较长的 worktree 路径会使完整套件的绝对路径参数无法启动；启动失败必须输出 `spawnSync.error`，不能只返回一个空日志的失败码。
 - 需要真实 SQLite、执行迁移或启动数据库夹具的场景必须进入集成分组。`tests/e2e/` 下的 API 场景按目录自动归类，其他场景登记到 `integrationTests`。是否属于集成测试取决于实际副作用；`gateService.test.js` 这类无 SQLite 后缀的文件也可能属于集成测试。
 - 快速测试中的预期外部读写应通过测试端口隔离；不能用开发库补齐遗漏的桩。官方 runner 在加载测试模块前，通过 `scripts/testing/sqlite-preload.cjs` 为每个执行进程创建新的临时 SQLite 库，并复用 `initializeTemporarySqliteDatabase` / `ensureRuntimeDatabaseReady` 准备 schema。初始化只接受新临时目录中的不存在文件，绝不迁移继承的 `DATABASE_URL`。这为兼用替身与真实读取的测试提供确定的空表环境，不代替业务夹具或断言。
-- 进程隔离不等于数据库隔离：并发文件若继承同一个 URL，仍会共享写入和锁。每个文件进程使用自己的临时库；已审查的 `isolation=none` 批次共用该批次进程的库。协调进程也有独立临时库，绝不让默认 `dev.db` 成为隐式写入目标。临时路径通过 `[test-sqlite]` 输出，库保留供失败诊断。
+- 进程隔离不等于数据库隔离：并发文件若继承同一个 URL，仍会共享写入和锁。每个文件进程使用自己的临时库；已审查的 `isolation=none` 批次共用该批次进程的库。协调进程也有独立临时库，绝不让默认 `dev.db` 成为隐式写入目标。临时路径通过 `[test-sqlite]` 输出。
+- 临时 SQLite 清理必须显式开启：`initializeTemporarySqliteDatabase(tempDir, filename, { autoCleanup: true })` 仅接受新建的 `mkdtemp` 夹具目录，校验 `dev`/`ino`/`birthtimeMs` 后，在进程正常退出、`SIGINT`/`SIGTERM` 时回收；默认 `autoCleanup: false`，共享底层初始化不会接管验收脚本或外部调用方目录（例如 `scripts/acceptance/i18n/liveRuntime.cjs` 的 `anw-i18n-browser-*` 与其中 `session.json`/`requests.json`）。`sqlite-preload.cjs` 与各服务端测试夹具显式开启该选项。需要保留失败现场时设置 `ANW_TEST_KEEP_TEMP_DB=1`，测试库与 `anw-suite-run-*` 私有父目录均不删除。
+- `run-tests.cjs` 为每次运行创建 `anw-suite-run-*` 私有父目录并通过 `ANW_TEST_SQLITE_PARENT_DIR` 传给测试进程。正常结束、测试文件进程异常崩溃及 runner 收到 `SIGINT`/`SIGTERM` 时都会完成目录身份校验后回收；收到信号时只向本 runner 自己启动的子进程转发信号并等待其结束，再以标准信号码退出，禁止按进程名或公共端口批量终止进程。
 - preload 仅在官方普通 runner 的命令参数中启用，不通过 `NODE_OPTIONS` 扩散到任意子进程，不进入 `pg-live`。测试模块随后可显式设置自己的 `DATABASE_URL`，因此空库、迁移兼容性与损坏库 fixture 保留自己的前置条件。直接 `node --test` 不自动启用公共初始化；需要官方默认环境的定向运行可使用 runner 导出的 `runTestGroup`。
 - Prisma delegate 方法是代理对象，使用 `tests/legacyDirector/databasePorts.js` 的 `stubDatabaseMethod` 保存原方法并通过 `t.after` 恢复。普通模块导出的函数可使用 `t.mock.method`，禁止在文件顶层永久修改模块缓存或导出。
 - 替身仅隔离外部读写，业务断言仍应验证真实服务的结果、调用范围及内容保护。不能删除断言或把集成测试移出所有测试分组来获得通过。

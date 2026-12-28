@@ -8,7 +8,7 @@ const {initializeTemporarySqliteDatabase} = require('../testInfrastructure/tempS
 test('character locations inherit per actor with real SQLite version and novel fences', () => {
   const server = path.resolve(__dirname, '../..');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v2-character-location-'));
-  const databaseUrl = initializeTemporarySqliteDatabase(dir, 'test.db');
+  const databaseUrl = initializeTemporarySqliteDatabase(dir, 'test.db', { autoCleanup: true });
   const script = path.join(dir, 'locations.cjs');
   fs.writeFileSync(script, String.raw`
 const test = require('node:test');

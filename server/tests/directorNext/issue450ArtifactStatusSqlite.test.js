@@ -10,7 +10,7 @@ const Database = require("better-sqlite3");
 const { initializeTemporarySqliteDatabase } = require("../testInfrastructure/tempSqliteDatabase.cjs");
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "issue-450-artifact-status-"));
-process.env.DATABASE_URL = initializeTemporarySqliteDatabase(directory, "test.db");
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(directory, "test.db", { autoCleanup: true });
 process.env.NODE_ENV = "test";
 process.env.AI_NOVEL_RUNTIME = "desktop";
 process.env.AI_NOVEL_APP_DATA_DIR = directory;
