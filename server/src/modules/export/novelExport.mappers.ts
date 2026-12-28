@@ -1,3 +1,4 @@
+import { redactSensitiveText } from "@ai-novel/shared/diagnostics";
 import { extractRedLineTexts } from "@ai-novel/shared/types/bookContractRedLines";
 import type { PipelineJob } from "@ai-novel/shared/types/novel";
 import type { NovelApplicationServices } from "../../services/novel/application/NovelApplicationContracts";
@@ -13,6 +14,14 @@ import type {
   ExportPlotBeat,
   ExportTimelineGroup,
 } from "./novelExport.types";
+
+/** Scrub credentials in operational export fields without truncating remaining diagnostic text. */
+function redactExportOperationalText(value: string | null | undefined): string | null {
+  if (value == null) {
+    return null;
+  }
+  return redactSensitiveText(value, [], 0);
+}
 
 function parseStringArray(value: string | null | undefined): string[] {
   if (!value?.trim()) {
@@ -338,9 +347,9 @@ export function mapPipelineJob(row: {
     noticeCode: null,
     noticeSummary: null,
     qualityAlertDetails: [],
-    error: row.error,
+    error: redactExportOperationalText(row.error),
     lastErrorType: row.lastErrorType,
-    payload: row.payload,
+    payload: redactExportOperationalText(row.payload),
     startedAt: row.startedAt?.toISOString() ?? null,
     finishedAt: row.finishedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
