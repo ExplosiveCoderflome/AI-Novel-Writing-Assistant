@@ -6,5 +6,6 @@ export type {
   SecretStore,
   SecretStoreListOptions,
   SecretStoreRecord,
+  SecretStoreUpdateGuard,
   SecretStoreWriteInput,
 } from "./SecretStore";

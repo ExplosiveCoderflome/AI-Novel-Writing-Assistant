@@ -20,6 +20,7 @@ import { assertProviderUnused } from "../services/settings/ProviderReferences";
 import { evictSharedLimiters } from "../llm/requestLimiter";
 import {
   filterHiddenModels,
+  ModelFetchError,
   parseHiddenModels,
   parseModelList,
   refreshProviderModels,
@@ -640,6 +641,52 @@ router.get("/api-keys/balances", async (_req, res, next) => {
   }
 });
 
+function providerConflictError(): AppError {
+  return new AppError("模型配置已被其他操作更新，请刷新后重试。", 409, {
+    uiMessage: { key: "serviceErrors:modelConfigVersionConflict" },
+  });
+}
+
+function isProviderUpdateConflict(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && "code" in error && error.code === "P2025");
+}
+
+type ProviderConnectionSnapshot = {
+  key: string | null;
+  model: string | null;
+  baseURL: string | null;
+  authMode: string;
+  displayName?: string | null;
+  isActive?: boolean;
+  reasoningEnabled?: boolean | null;
+  reasoningEffort?: string | null;
+  hiddenModels?: string | null;
+  concurrencyLimit?: number | null;
+  requestIntervalMs?: number | null;
+  requestProtocol: string;
+};
+
+async function saveRefreshedCatalog(
+  provider: LLMProvider,
+  expected: ProviderConnectionSnapshot,
+  catalog: Awaited<ReturnType<typeof refreshProviderModels>>,
+): Promise<void> {
+  const changed = catalog.resolvedBaseURL !== expected.baseURL;
+  try {
+    await secretStore.updateProvider(provider, {
+      availableModels: serializeModelList(catalog.models),
+      ...(changed ? { baseURL: catalog.resolvedBaseURL } : {}),
+    }, {
+      ...expected,
+      equivalentBaseURLs: changed ? [catalog.resolvedBaseURL] : [],
+    });
+  } catch (error) {
+    if (isProviderUpdateConflict(error)) throw providerConflictError();
+    throw error;
+  }
+  if (changed) await reloadProviderSecretCache(provider);
+}
+
 router.put(
   "/api-keys/:provider",
   validate({ params: providerSchema, body: upsertApiKeySchema }),
@@ -713,34 +760,81 @@ router.put(
         throw new AppError("当前使用的模型不能隐藏，请先切换模型。", 400, { uiMessage: { key: "settingsPages:modelManagement.cannotHideCurrent" } });
       }
 
-      const data = (isBuiltInProvider(provider)
-        ? await secretStore.upsertProvider(provider, {
-          key: nextKey ?? null,
-          model: nextModel ?? null,
-          baseURL: nextBaseURL ?? null,
-          authMode: nextAuthMode,
-          isActive: body.isActive ?? existingRecord?.isActive ?? true,
-          reasoningEnabled: nextReasoningEnabled,
-          reasoningEffort: nextReasoningEffort,
-          hiddenModels: serializeHiddenModels(nextHiddenModels),
-          concurrencyLimit: nextConcurrencyLimit,
-          requestIntervalMs: nextRequestIntervalMs,
-        })
-        : await secretStore.updateProvider(provider, {
-          displayName: nextDisplayName,
-          key: nextKey ?? null,
-          model: nextModel ?? null,
-          baseURL: nextBaseURL ?? null,
-          authMode: nextAuthMode,
-          isActive: body.isActive ?? existingRecord?.isActive ?? true,
-          reasoningEnabled: nextReasoningEnabled,
-          reasoningEffort: nextReasoningEffort,
-          hiddenModels: serializeHiddenModels(nextHiddenModels),
-          concurrencyLimit: nextConcurrencyLimit,
-          requestIntervalMs: nextRequestIntervalMs,
-        })) as APIKeyRecordLike;
+      const nextIsActive = body.isActive ?? existingRecord?.isActive ?? true;
+      const change = classifyProviderChange({
+        key: normalizeOptionalText(existingRecord?.key), model: normalizeOptionalText(existingRecord?.model),
+        baseURL: normalizeOptionalText(existingRecord?.baseURL), authMode: normalizeProviderAuthMode(existingRecord?.authMode),
+        requestProtocol: resolveEffectiveProviderProtocol(provider, existingRequestProtocol),
+      }, { key: nextKey, model: nextModel, baseURL: nextBaseURL, authMode: nextAuthMode, requestProtocol: nextRequestProtocol },
+      nextIsActive, body.refreshModels);
+      const warnings: { key: string }[] = [];
+      let catalog: Awaited<ReturnType<typeof refreshProviderModels>> | undefined;
+      if (change.refreshModels) {
+        try {
+          catalog = await refreshProviderModels(
+            provider, effectiveKey, nextBaseURL ?? getProviderEnvBaseUrl(provider), nextAuthMode, nextRequestProtocol,
+          );
+        } catch (error) {
+          if (error instanceof AppError && error.statusCode === 409) throw error;
+          warnings.push({ key: "settingsPages:modelManagement.refreshModelsFailed" });
+        }
+      }
+      const resolvedBaseURL = !isBuiltInProvider(provider) && catalog ? catalog.resolvedBaseURL : undefined;
+      const sameBaseURL = normalizeOptionalText(existingRecord?.baseURL) === nextBaseURL;
+      const customUpdateGuard = !isBuiltInProvider(provider) && existingRecord
+        ? {
+          key: existingRecord.key ?? null,
+          model: existingRecord.model ?? null,
+          baseURL: existingRecord.baseURL ?? null,
+          authMode: existingRecord.authMode ?? "bearer",
+          displayName: existingRecord.displayName ?? null,
+          isActive: existingRecord.isActive,
+          reasoningEnabled: existingRecord.reasoningEnabled ?? null,
+          reasoningEffort: existingRecord.reasoningEffort ?? null,
+          hiddenModels: existingRecord.hiddenModels ?? "[]",
+          concurrencyLimit: existingRecord.concurrencyLimit ?? null,
+          requestIntervalMs: existingRecord.requestIntervalMs ?? null,
+          requestProtocol: existingRequestProtocol,
+          ...(body.requestProtocol !== undefined ? { persistRequestProtocol: nextRequestProtocol } : {}),
+          ...(resolvedBaseURL !== undefined && sameBaseURL ? { equivalentBaseURLs: [resolvedBaseURL] } : {}),
+        }
+        : undefined;
 
-      if (body.requestProtocol !== undefined) {
+      let data: APIKeyRecordLike;
+      try {
+        data = (isBuiltInProvider(provider)
+          ? await secretStore.upsertProvider(provider, {
+            key: nextKey ?? null,
+            model: nextModel ?? null,
+            baseURL: nextBaseURL ?? null,
+            authMode: nextAuthMode,
+            isActive: nextIsActive,
+            reasoningEnabled: nextReasoningEnabled,
+            reasoningEffort: nextReasoningEffort,
+            hiddenModels: serializeHiddenModels(nextHiddenModels),
+            concurrencyLimit: nextConcurrencyLimit,
+            requestIntervalMs: nextRequestIntervalMs,
+          })
+          : await secretStore.updateProvider(provider, {
+            displayName: nextDisplayName,
+            key: nextKey ?? null,
+            model: nextModel ?? null,
+            baseURL: resolvedBaseURL ?? nextBaseURL ?? null,
+            authMode: nextAuthMode,
+            isActive: nextIsActive,
+            reasoningEnabled: nextReasoningEnabled,
+            reasoningEffort: nextReasoningEffort,
+            hiddenModels: serializeHiddenModels(nextHiddenModels),
+            concurrencyLimit: nextConcurrencyLimit,
+            requestIntervalMs: nextRequestIntervalMs,
+            ...(catalog ? { availableModels: serializeModelList(catalog.models) } : {}),
+          }, customUpdateGuard)) as APIKeyRecordLike;
+      } catch (error) {
+        if (customUpdateGuard && isProviderUpdateConflict(error)) throw providerConflictError();
+        throw error;
+      }
+
+      if (isBuiltInProvider(provider) && body.requestProtocol !== undefined) {
         await saveProviderRequestProtocol(provider, body.requestProtocol);
       }
       if (isDeepSeekProvider) {
@@ -759,12 +853,17 @@ router.put(
 
       await reloadProviderSecretCache(provider);
       evictSharedLimiters(provider);
-      const change = classifyProviderChange({
-        key: normalizeOptionalText(existingRecord?.key), model: normalizeOptionalText(existingRecord?.model),
-        baseURL: normalizeOptionalText(existingRecord?.baseURL), authMode: normalizeProviderAuthMode(existingRecord?.authMode),
-        requestProtocol: resolveEffectiveProviderProtocol(provider, existingRequestProtocol),
-      }, { key: nextKey, model: nextModel, baseURL: nextBaseURL, authMode: nextAuthMode, requestProtocol: nextRequestProtocol },
-      data.isActive, body.refreshModels);
+      const hiddenModels = parseHiddenModels(data.hiddenModels);
+      let availableModels = catalog
+        ? catalog.models
+        : Array.from(new Set([
+          ...parseModelList(data.availableModels),
+          data.model ?? "",
+        ].filter(Boolean)));
+      let models = filterHiddenModels(availableModels, hiddenModels, data.model ?? undefined);
+      const message = body.isActive === false ? "厂商已移除。" : "厂商配置已保存。";
+      const messageKey = body.isActive === false ? "settingsPages:modelManagement.removed" : "settingsPages:modelManagement.saved";
+
       if (change.probe) {
         void probeIfEnabled({
           provider,
@@ -772,27 +871,6 @@ router.put(
           baseURL: data.baseURL ?? undefined,
           requestProtocol: nextRequestProtocol,
         }).catch(() => undefined);
-      }
-
-      const hiddenModels = parseHiddenModels(data.hiddenModels);
-      let availableModels = Array.from(new Set([
-        ...parseModelList(data.availableModels),
-        data.model ?? "",
-      ].filter(Boolean)));
-      let models = filterHiddenModels(availableModels, hiddenModels, data.model ?? undefined);
-      const message = body.isActive === false ? "厂商已移除。" : "厂商配置已保存。";
-      const messageKey = body.isActive === false ? "settingsPages:modelManagement.removed" : "settingsPages:modelManagement.saved";
-      const warnings: { key: string }[] = [];
-      if (change.refreshModels) {
-        try {
-          availableModels = await refreshProviderModels(provider, effectiveKey, nextBaseURL ?? getProviderEnvBaseUrl(provider), nextAuthMode);
-          models = filterHiddenModels(availableModels, hiddenModels, data.model ?? undefined);
-          if (!isBuiltInProvider(provider)) {
-            await secretStore.updateProvider(provider, { availableModels: serializeModelList(availableModels) });
-          }
-        } catch {
-          warnings.push({ key: "settingsPages:modelManagement.refreshModelsFailed" });
-        }
       }
 
       const supportsReasoningEffort = supportsProviderReasoningEffort(
@@ -897,20 +975,33 @@ router.post(
       const currentModel = normalizeOptionalText(keyConfig?.model)
         ?? getProviderEnvModel(provider)
         ?? (isBuiltInProvider(provider) ? PROVIDERS[provider].defaultModel : "");
-      const availableModels = await refreshProviderModels(
+      const requestProtocol = isBuiltInProvider(provider) ? undefined : await getProviderRequestProtocol(provider);
+      const catalog = await refreshProviderModels(
         provider,
         effectiveKey,
         normalizeOptionalText(keyConfig?.baseURL) ?? getProviderEnvBaseUrl(provider),
         normalizeProviderAuthMode(keyConfig?.authMode),
+        requestProtocol,
       ).catch((error: unknown) => {
         const connectionError = describeOllamaConnectionError(provider, error);
         throw connectionError ? new AppError(connectionError, 400) : error;
       });
-      const models = filterHiddenModels(availableModels, hiddenModels, currentModel);
+      const models = filterHiddenModels(catalog.models, hiddenModels, currentModel);
       if (!isBuiltInProvider(provider) && keyConfig) {
-        await secretStore.updateProvider(provider, {
-          availableModels: serializeModelList(availableModels),
-        });
+        await saveRefreshedCatalog(provider, {
+          key: keyConfig.key ?? null,
+          model: keyConfig.model ?? null,
+          baseURL: keyConfig.baseURL ?? null,
+          authMode: keyConfig.authMode ?? "bearer",
+          displayName: keyConfig.displayName ?? null,
+          isActive: keyConfig.isActive,
+          reasoningEnabled: keyConfig.reasoningEnabled ?? null,
+          reasoningEffort: keyConfig.reasoningEffort ?? null,
+          hiddenModels: keyConfig.hiddenModels ?? "[]",
+          concurrencyLimit: keyConfig.concurrencyLimit ?? null,
+          requestIntervalMs: keyConfig.requestIntervalMs ?? null,
+          requestProtocol: requestProtocol ?? "openai_compatible",
+        }, catalog);
       }
       res.status(200).json({
         success: true,
@@ -918,16 +1009,20 @@ router.post(
           provider,
           models,
           currentModel,
+          ...(!isBuiltInProvider(provider) ? { resolvedBaseURL: catalog.resolvedBaseURL } : {}),
         },
         message: "模型列表已刷新。",
       } satisfies ApiResponse<{
         provider: string;
         models: string[];
         currentModel: string;
+        resolvedBaseURL?: string;
       }>);
     } catch (error) {
-      if (error instanceof Error && /failed|empty/i.test(error.message)) {
-        next(new AppError(error.message, 400));
+      if (error instanceof ModelFetchError) {
+        next(new AppError(error.message, 400, {
+          uiMessage: error.uiMessage ?? { key: "settingsPages:modelManagement.modelFetchHint" },
+        }));
         return;
       }
       next(error);

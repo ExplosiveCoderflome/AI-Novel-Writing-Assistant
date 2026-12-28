@@ -812,7 +812,9 @@ async function streamTextPromptInScope<I>(input: {
           };
           liveSession.phase("streaming", "模型正在返回内容", LLM_LIVE_SYSTEM_MESSAGES.receivingContent);
           await claimModelRequest({ configuration: nextResolvedLLM, input: messages, options: callOptions });
-          const runStream = () => timeoutGuard.raceWithTimeout(liveSession.observe(() => llm.stream(messages, callOptions)));
+          const runStream = () => timeoutGuard.raceWithTimeout(
+            timeoutGuard.runWithQueuePause(() => liveSession.observe(() => llm.stream(messages, callOptions))),
+          );
           const rawStream = await (factoryObserve
             ? runWithActiveLlmLiveSession(liveSession, runStream, { attemptKind: spec.isFallback ? "fallback" : "main" })
             : runStream());
@@ -1041,7 +1043,9 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
             invokeOptions.signal = input.options.signal;
           }
           liveSession.phase("streaming", "模型正在返回结构化结果", LLM_LIVE_SYSTEM_MESSAGES.receivingStructured);
-          const startRawStream = () => timeoutGuard.raceWithTimeout(liveSession.observe(() => parseScope.run(() => llm.stream(prepared.messages, invokeOptions))));
+          const startRawStream = () => timeoutGuard.raceWithTimeout(
+            timeoutGuard.runWithQueuePause(() => liveSession.observe(() => parseScope.run(() => llm.stream(prepared.messages, invokeOptions)))),
+          );
           const rawStream = await (factoryObserveStructured
             ? runWithActiveLlmLiveSession(liveSession, startRawStream, { attemptKind: spec.isFallback ? "fallback" : "main" })
             : startRawStream());
