@@ -8,7 +8,8 @@ export function describeOllamaConnectionError(provider: LLMProvider, error: unkn
 
   const evidence = emptyResponseEvidence();
   const failureReason = classifyResponseEvidence(evidence, error);
-  const fetchFailed = error instanceof TypeError && error.message === "fetch failed";
+  const fetchFailed = (error instanceof TypeError && error.message === "fetch failed")
+    || (error instanceof Error && error.name === "ModelFetchError" && "kind" in error && error.kind === "network");
   if (evidence.httpStatus !== null || (failureReason !== "network" && !fetchFailed)) {
     return null;
   }

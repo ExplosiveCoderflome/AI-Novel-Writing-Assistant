@@ -1,5 +1,22 @@
 import { prisma } from "../../../db/prisma";
-import type { SecretStore, SecretStoreListOptions, SecretStoreRecord, SecretStoreWriteInput } from "./SecretStore";
+import type { SecretStore, SecretStoreListOptions, SecretStoreRecord, SecretStoreUpdateGuard, SecretStoreWriteInput } from "./SecretStore";
+
+function isRecordNotFound(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && "code" in error && (error as { code?: unknown }).code === "P2025");
+}
+
+function matchesGuard(record: SecretStoreRecord, guard: SecretStoreUpdateGuard): boolean {
+  if (guard.key !== undefined && (record.key ?? null) !== guard.key) return false;
+  if (guard.model !== undefined && (record.model ?? null) !== guard.model) return false;
+  if (guard.authMode !== undefined && record.authMode !== guard.authMode) return false;
+  return true;
+}
+
+function normalizeGuard(expected?: string | null | SecretStoreUpdateGuard): SecretStoreUpdateGuard | undefined {
+  if (expected === undefined) return undefined;
+  if (expected === null || typeof expected === "string") return { baseURL: expected };
+  return expected;
+}
 
 function toPrismaWriteInput(input: SecretStoreWriteInput): Record<string, unknown> {
   return {
@@ -58,11 +75,34 @@ export class DatabaseSecretStore implements SecretStore {
     });
   }
 
-  async updateProvider(provider: string, input: SecretStoreWriteInput): Promise<SecretStoreRecord> {
-    return prisma.aPIKey.update({
-      where: { provider },
-      data: toPrismaWriteInput(input) as never,
+  async updateProvider(
+    provider: string,
+    input: SecretStoreWriteInput,
+    expected?: string | null | SecretStoreUpdateGuard,
+  ): Promise<SecretStoreRecord> {
+    const data = toPrismaWriteInput(input) as never;
+    const guard = normalizeGuard(expected);
+    if (!guard) {
+      return prisma.aPIKey.update({ where: { provider }, data });
+    }
+    const whereFor = (baseURL: string | null | undefined) => ({
+      provider,
+      ...(guard.key !== undefined ? { key: guard.key } : {}),
+      ...(guard.model !== undefined ? { model: guard.model } : {}),
+      ...(guard.authMode !== undefined ? { authMode: guard.authMode } : {}),
+      ...(baseURL !== undefined ? { baseURL } : {}),
     });
+    try {
+      // A slow catalog response must never overwrite a newly edited connection.
+      return await prisma.aPIKey.update({ where: whereFor(guard.baseURL), data });
+    } catch (error) {
+      const equivalents = guard.equivalentBaseURLs ?? [];
+      if (!isRecordNotFound(error) || guard.baseURL === undefined || equivalents.length === 0) throw error;
+      const current = await prisma.aPIKey.findUnique({ where: { provider } }) as SecretStoreRecord | null;
+      if (!current || !matchesGuard(current, guard) || !equivalents.includes(current.baseURL ?? null)) throw error;
+      // Two identical refreshes may resolve the same /v1 address; accept the idempotent result.
+      return prisma.aPIKey.update({ where: whereFor(current.baseURL ?? null), data });
+    }
   }
 
   async upsertProvider(provider: string, input: SecretStoreWriteInput): Promise<SecretStoreRecord> {
