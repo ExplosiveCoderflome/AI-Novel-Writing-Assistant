@@ -161,7 +161,7 @@ export async function run(scenario) {
     const route='/lab/director/'+(scenario==='preview' ? 'preview' : 'book')+(scenario==='review' ? '?review=chapter_batch_closed' : scenario==='review-prose' ? '?review=chapter_task_sheet' : '');
     await act(async()=>root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[route]}><Routes><Route path='/lab/director/:novelId' element={<DirectorNovelPage/>}/></Routes></MemoryRouter></QueryClientProvider>));
     await flush();
-    if(scenario==='preview') return {hasEdit:document.body.textContent.includes('深入精修') || document.body.textContent.includes('直接编辑'),requests};
+    if(scenario==='preview') return {hasEdit:document.body.textContent.includes('精修编辑') || document.body.textContent.includes('深入精修') || document.body.textContent.includes('直接编辑'),requests};
     if(scenario==='review-prose') {
       const before=document.body.textContent;
       await click('查看最新正文（第 2 章）');
@@ -206,10 +206,10 @@ export async function run(scenario) {
       return {requests,retained:input.value,changed:document.body.textContent.includes('后台保存了新版本')};
     }
     const before=document.querySelector('article').textContent;
-    await click(scenario==='review' ? '编辑正文' : '深入精修');
+    await click(scenario==='review' ? '编辑正文' : '精修编辑');
     const follow=[...document.querySelectorAll('input[type=checkbox]')].find(input=>input.parentElement.textContent.includes('跟随生成'));
     const pausedFollow=follow.disabled && follow.checked;
-    const dialog=document.querySelector('[role=dialog]');
+    const dialog=document.querySelector('[data-unified-chapter-editor], [role=dialog]');
     if(!dialog) throw new Error('V2 editor did not open');
     if(scenario==='save-conflict') {
       await click('测试输入正文');await click('保存 · Ctrl/Cmd+S');await flush();
@@ -283,14 +283,14 @@ export async function run(scenario) {
     const previewText=dialog.textContent;
     const savedBeforeAccept=chapter.content;
     if(scenario==='dirty-close') {
-      await click('返回正文阅读');
-      const protectedCandidate=Boolean(document.querySelector('[role=dialog]'));
+      await click('阅读');
+      const protectedCandidate=Boolean(document.querySelector('[data-unified-chapter-editor], [role=dialog]'));
       const hasConfirmBar=document.body.textContent.includes('离开编辑');
       await click('继续编辑');
-      const stayedAfterCancel=Boolean(document.querySelector('[role=dialog]')) && !document.body.textContent.includes('确认离开吗');
-      await click('返回正文阅读');
+      const stayedAfterCancel=Boolean(document.querySelector('[data-unified-chapter-editor], [role=dialog]')) && !document.body.textContent.includes('确认离开吗');
+      await click('阅读');
       await click('离开编辑');
-      const closedAfterConfirm=!document.querySelector('[role=dialog]');
+      const closedAfterConfirm=!document.querySelector('[data-unified-chapter-editor], [role=dialog]');
       return {protectedCandidate,hasConfirmBar,stayedAfterCancel,closedAfterConfirm,requests};
     }
     await click(rewrite ? '接受全部' : '插入正文');
@@ -303,10 +303,10 @@ export async function run(scenario) {
     await flush();
     const writesAfterShortcut=requests.filter(row=>row.method==='put').length;
     if(scenario==='rewrite-then-edit') {await click('测试输入正文');await click('保存 · Ctrl/Cmd+S');}
-    await click('返回正文阅读');
+    await click('阅读');
     return {before,pausedFollow,previewText,savedBeforeAccept,editorText,saveDisabled,storedDraft,writesAfterShortcut,content:chapter.content,reader:document.querySelector('article').textContent,
-      dialogClosed:!document.querySelector('[role=dialog]'),followRestored:!follow.disabled && follow.checked,
-      routePreserved:document.body.textContent.includes(scenario==='review' ? '查看本阶段结果' : '章节正文'),requests};
+      dialogClosed:!document.querySelector('[data-unified-chapter-editor], [role=dialog]'),followRestored:!follow.disabled && follow.checked,
+      routePreserved:document.body.textContent.includes(scenario==='review' ? '查看本阶段结果' : '大纲与正文'),requests};
   } finally {
     if(finishPendingSave) {await act(async()=>finishPendingSave());await flush();}
     await act(async()=>root.unmount());

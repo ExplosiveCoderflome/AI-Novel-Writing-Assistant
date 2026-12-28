@@ -46,7 +46,7 @@ test("Stage B1: DirectorChapterEditor embeds in-place inside NovelWorkspace, sup
   assert.match(editorSrc, /<SafeChapterRewriteBox/, "DirectorChapterEditor must integrate SafeChapterRewriteBox");
   assert.match(editorSrc, /<ChapterModeSwitch/, "DirectorChapterEditor must render unified ChapterModeSwitch");
 
-  assert.match(workspaceSrc, /editingChapterId && chapter\.id === editingChapterId && renderEmbeddedChapterEditor/);
+  assert.match(workspaceSrc, /showEmbeddedEditor[\s\S]*renderEmbeddedChapterEditor/);
   assert.match(workspaceSrc, /onEditingChapterNavigate\?\.\(item\)/);
   assert.match(pageSrc, /renderEmbeddedChapterEditor=/);
   assert.match(pageSrc, /presentation="embedded"/);

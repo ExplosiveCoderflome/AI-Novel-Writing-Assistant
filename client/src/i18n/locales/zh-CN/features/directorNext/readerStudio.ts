@@ -268,6 +268,13 @@ export default {
     polishVsRewriteRewrite: "整章安全重写：允许重新组织场景与叙事，先预览三层影响再自动备份替换，随时撤回。",
     fixedChapterBadge: "当前章节：第 {{order}} 章 · {{title}}",
   },
+  directoryGroups: {
+    overview: "全书概览",
+    manuscript: "大纲与正文",
+    readerRevision: "试读与精修",
+    storyMaterials: "故事资料",
+    creativeTools: "创作工具",
+  },
   comparison: {
     heading: "修改前后试读对照",
     subtitle: "仅统计正文确实发生改动的 {{count}} 章（同视角、同阅读模式）",

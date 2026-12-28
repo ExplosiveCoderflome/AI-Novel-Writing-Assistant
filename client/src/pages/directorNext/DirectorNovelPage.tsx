@@ -107,7 +107,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const [editedChapter, setEditedChapter] = useState<{id:string;revision:number}|null>(null);
   const [openCharacterRequest, setOpenCharacterRequest] = useState<{characterId:string;nonce:number}|null>(null);
   const [openChapterRequest, setOpenChapterRequest] = useState<{chapterId:string;nonce:number}|null>(null);
-  const [openStudioRequest, setOpenStudioRequest] = useState<{tab:"reader"|"second_draft"|"preferences"|"branching";branchingPrefill?:{forkAfterChapterOrder:number;authorQuestion:string;nonce:number};nonce:number}|null>(null);
+  const [openStudioRequest, setOpenStudioRequest] = useState<{tab:"reader"|"second_draft"|"focused_review"|"learning"|"preferences"|"branching";branchingPrefill?:{forkAfterChapterOrder:number;authorQuestion:string;nonce:number};nonce:number}|null>(null);
   const workspaceLeaveGuardRef = useRef<((onConfirmLeave?: () => void) => boolean) | null>(null);
   const llm = useLLMStore();
   useEffect(()=>{setEditingChapterId(null);setEditorRevisionFocus(null);setEditorRevisionQueue([]);setEditorRevisionQueueIndex(0);setInlineEditingChapter(false);setProseImpactQueue([]);setEditedChapter(null);setAdjustingCharacter(false);setOpenCharacterRequest(null);setOpenChapterRequest(null);setOpenStudioRequest(null);},[novelId]);
@@ -489,14 +489,13 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     if (activeChapterIdRef.current !== chapterId && workspaceLeaveGuardRef.current && !workspaceLeaveGuardRef.current()) {
       return;
     }
-    if (params.get("review")) {
-      setParams({}, { replace: true });
-    }
     setProseImpactQueue([]);
     setEditorRevisionFocus(revisionFocus);
     setEditorRevisionQueue(queue);
     setEditorRevisionQueueIndex(Math.max(0, Math.min(queueIndex, Math.max(0, queue.length - 1))));
-    setOpenChapterRequest({ chapterId, nonce: Date.now() });
+    if (!params.get("review")) {
+      setOpenChapterRequest({ chapterId, nonce: Date.now() });
+    }
     setDirectorOpen(false);
     setEditingChapterId(chapterId);
   };
@@ -780,6 +779,16 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           onClose={() => setBookEditOpen(false)}
           suppressEscapeClose={Boolean(editingChapterId) || bookHistoryOpen || params.get("delivery") === "review"}
           onInspectChapter={openChapterEditor}
+          onOpenChapterReader={(chapterId) => {
+            setEditingChapterId(null);
+            setOpenChapterRequest({ chapterId, nonce: Date.now() });
+            setOpenStudioRequest(null);
+            setDirectorOpen(false);
+          }}
+          onOpenStudioTab={(tab) => {
+            setEditingChapterId(null);
+            setOpenStudioRequest({ tab, nonce: Date.now() });
+          }}
           onStartProseReview={openBookEditProseReview}
           onRunSuggestedAction={handleBookEditSuggestedAction}
           canUseSuggestedAction={canUseBookEditAction}

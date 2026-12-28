@@ -268,6 +268,13 @@ export default {
     polishVsRewriteRewrite: "Safe Whole-Chapter Rewrite: restructures scenes freely, previews three-layer impact, backs up before replacing, and supports undo.",
     fixedChapterBadge: "Target chapter: Chapter {{order}} · {{title}}",
   },
+  directoryGroups: {
+    overview: "Book Overview",
+    manuscript: "Outline & Chapters",
+    readerRevision: "Reading & Revision",
+    storyMaterials: "Story Materials",
+    creativeTools: "Creative Tools",
+  },
   comparison: {
     heading: "Before / After Cold-Read Comparison",
     subtitle: "Comparing {{count}} chapter(s) whose saved prose actually changed (same perspective & mode)",

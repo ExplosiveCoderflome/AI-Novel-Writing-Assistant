@@ -55,6 +55,7 @@ interface ReaderAndRevisionStudioViewProps {
     nonce: number;
   } | null;
   onConsumeStudioRequest?: (nonce: number) => void;
+  onActiveTabChange?: (tab: StudioTab) => void;
 }
 
 export function ReaderAndRevisionStudioView({
@@ -68,6 +69,7 @@ export function ReaderAndRevisionStudioView({
   onOpenProductionFlow,
   initialStudioRequest = null,
   onConsumeStudioRequest,
+  onActiveTabChange,
 }: ReaderAndRevisionStudioViewProps) {
   const { t } = useTranslation("directorNext");
   const savedViewState = useMemo(
@@ -76,6 +78,9 @@ export function ReaderAndRevisionStudioView({
   );
   const initialTab: StudioTab = initialStudioRequest?.tab ?? savedViewState?.activeTab ?? "reader";
   const [activeTab, setActiveTab] = useState<StudioTab>(initialTab);
+  useEffect(() => {
+    onActiveTabChange?.(activeTab);
+  }, [activeTab, onActiveTabChange]);
   const [visitedTabs, setVisitedTabs] = useState<Set<StudioTab>>(() => new Set([initialTab]));
   const [branchingPrefill, setBranchingPrefill] = useState<{
     forkAfterChapterOrder: number;
