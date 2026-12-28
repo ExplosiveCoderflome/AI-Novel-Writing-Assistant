@@ -348,6 +348,21 @@ function buildPreviewPromptInput(
     };
   }
 
+  if (prompt.id === "novel.editing.issue_semantic_verify") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      issueSource: "independent_reader",
+      issueReason: "开篇冲突抓手偏弱，需要补足主角主动试探的动作",
+      readerFeedback: "前半段停顿略久，读者期待主角主动亮出旧信。",
+      originalTargetQuote: "她沉默地站在柜台前。",
+      keepFacts: ["旧信是十年前寄出的"],
+      proseChangedSinceBaseline: true,
+      currentChapterContent: previewChapter?.content?.trim() || "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。",
+    };
+  }
+
   if (prompt.id === "novel.director.adaptive_window_strategy") {
     return {
       bookTitle: previewNovel?.title || "旧城暗号",

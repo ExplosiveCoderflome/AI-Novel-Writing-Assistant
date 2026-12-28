@@ -19,7 +19,11 @@ import { AppError } from "../../../middleware/errorHandler";
 import { verifyReaderEvidenceQuotes } from "./quoteVerification";
 import { assertReaderRange, planReaderContinuity } from "./readerContinuity";
 import { computeUpstreamChainHash, evaluateReaderMemoryStaleness } from "./readerMemoryStaleness";
-import { loadPersistedReaderMemories, persistReaderMemories } from "./readerMemoryStore";
+import {
+  loadPersistedReaderMemories,
+  persistReaderMemories,
+  readStoredReaderBaselineMemories,
+} from "./readerMemoryStore";
 
 export const INDEPENDENT_READER_DISCLAIMER =
   "本结果由独立 AI 模拟读者仅凭已保存正文生成，用于辅助发现理解偏差与阅读疲劳，不代表真实读者留存率、签约概率或市场表现。";
@@ -32,13 +36,17 @@ export async function readSavedReaderMemories(input: {
   novelId: string;
   persona: ReaderPersonaType;
 }): Promise<IndependentReaderSavedMemories> {
-  const memories = await loadPersistedReaderMemories(input);
+  const [memories, baselineMemories] = await Promise.all([
+    loadPersistedReaderMemories(input),
+    readStoredReaderBaselineMemories(input.novelId, input.persona),
+  ]);
   return {
     novelId: input.novelId,
     persona: input.persona,
     disclaimer: INDEPENDENT_READER_DISCLAIMER,
     disclaimerUiMessage: INDEPENDENT_READER_DISCLAIMER_UI_MESSAGE,
     memories,
+    baselineMemories,
     staleChapterOrders: [...new Set(
       memories.filter((memory) => memory.stale).map((memory) => memory.chapterOrder),
     )],
@@ -278,9 +286,18 @@ export async function runIndependentReaderColdRead(
     }
   }
 
-  const savedMemories = historical
-    ? []
-    : await loadPersistedReaderMemories({ novelId: input.novelId, persona });
+  const [savedMemories, storedBaselines] = historical
+    ? [[], []]
+    : await Promise.all([
+      loadPersistedReaderMemories({ novelId: input.novelId, persona }),
+      readStoredReaderBaselineMemories(input.novelId, persona),
+    ]);
+  const currentMemoryByChapterId = new Map(finalChapterMemories.map((memory) => [memory.chapterId, memory]));
+  const baselineChapterMemories = storedBaselines.filter((baseline) => {
+    if (Boolean(baseline.standalone) !== standalone) return false;
+    const current = currentMemoryByChapterId.get(baseline.chapterId);
+    return Boolean(current && current.sourceContentHash !== baseline.sourceContentHash);
+  });
   // Only genuinely fresh cumulative memories from this run clear prior stale flags.
   // Standalone reads or memories that went stale mid-read must never hide staleness.
   const freshCumulativeOrders = new Set(
@@ -396,5 +413,6 @@ export async function runIndependentReaderColdRead(
     standaloneMode: standalone,
     inheritedMemoryChapterOrder,
     revisionId: input.revisionId,
+    ...(baselineChapterMemories.length > 0 ? { baselineChapterMemories } : {}),
   };
 }

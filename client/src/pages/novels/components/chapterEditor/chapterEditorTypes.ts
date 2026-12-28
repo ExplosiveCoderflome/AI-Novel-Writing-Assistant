@@ -79,7 +79,7 @@ export interface ChapterEditorShellProps {
   } | null;
   onImpactApplied?: () => void | Promise<void>;
   onEditingStateChange?: (state: { isDirty: boolean; isBusy: boolean; hasCandidate: boolean }) => void;
-  onSelectionTextChange?: (text: string | null) => void;
+  onSelectionTextChange?: (text: string | null, occurrenceIndex?: number) => void;
   discardDraftRef?: { current: (() => void) | null };
   onOpenVersionHistory?: () => void;
   onRefreshWorkspace?: () => void;

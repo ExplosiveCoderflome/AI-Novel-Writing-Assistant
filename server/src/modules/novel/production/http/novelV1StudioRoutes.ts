@@ -32,6 +32,7 @@ import {
   previewSafeChapterRewriteWithImpact,
   undoSecondDraftReceipt,
   updateSecondDraftPendingSession,
+  verifySecondDraftIssueSemantically,
 } from "../../../../services/novel/editing";
 import {
   exploreIsolatedStoryBranches,
@@ -49,6 +50,17 @@ const ruleParamsSchema = z.object({
 const chapterTargetParamsSchema = z.object({
   id: z.string().trim().min(1),
   chapterId: z.string().trim().min(1),
+});
+
+const issueTargetParamsSchema = z.object({
+  id: z.string().trim().min(1),
+  proposalId: z.string().trim().min(1),
+});
+
+const verifyIssueBodySchema = z.object({
+  provider: z.string().trim().min(1).optional(),
+  model: z.string().trim().min(1).optional(),
+  forceRefresh: z.boolean().optional(),
 });
 
 const readerColdReadBodySchema = z.object({
@@ -470,6 +482,26 @@ export function registerNovelV1StudioRoutes(deps: {
           issue: req.body,
         });
         res.status(201).json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // Stage A (A9): Explicit on-demand AI semantic verification for a complex revision issue (cached by prose hash)
+  router.post(
+    "/:id/v1/second-draft/session/issues/:proposalId/verify",
+    validate({ params: issueTargetParamsSchema, body: verifyIssueBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await verifySecondDraftIssueSemantically({
+          novelId: paramStr(req.params.id),
+          proposalId: paramStr(req.params.proposalId),
+          provider: req.body.provider,
+          model: req.body.model,
+          forceRefresh: req.body.forceRefresh,
+        });
+        res.json({ success: true, data });
       } catch (error) {
         next(error);
       }

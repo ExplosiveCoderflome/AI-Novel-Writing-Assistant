@@ -11,7 +11,7 @@ interface BookAssistantContextActionsProps {
   disabled?: boolean;
   onPrefillPrompt: (prompt: string) => void;
   onInspectChapter?: (chapterId: string) => void;
-  onInspectChapterSelection?: (chapterId: string, selectedText: string) => void;
+  onInspectChapterSelection?: (chapterId: string, selectedText: string, occurrenceIndex?: number) => void;
   onOpenChapterReader?: (chapterId: string) => void;
   onOpenStudioTab?: (tab: AssistantStudioQuickTab) => void;
   onClearSelection?: () => void;
@@ -35,7 +35,11 @@ export function BookAssistantContextActions({
   const chapterId = focusContext?.chapterId ?? "";
   const chapterOrder = focusContext?.chapterOrder ?? 1;
   const chapterTitle = focusContext?.chapterTitle ?? "";
-  const selectedText = isReadableChapter ? normalizeFocusSelectedText(focusContext?.selectedText) : null;
+  const selectedText = isReadableChapter ? normalizeFocusSelectedText(focusContext?.selectedText ?? focusContext?.selectedTextRaw) : null;
+  const exactSelectedQuote = isReadableChapter
+    ? (focusContext?.selectedTextRaw?.trim() || selectedText)
+    : null;
+  const selectedOccurrenceIndex = focusContext?.selectedQuoteOccurrenceIndex ?? 0;
 
   const actionButtonClass =
     "inline-flex h-7 items-center gap-1.5 rounded-md bg-background/85 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-background hover:text-primary disabled:opacity-50";
@@ -79,11 +83,11 @@ export function BookAssistantContextActions({
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            {onInspectChapterSelection ? (
+            {onInspectChapterSelection && exactSelectedQuote ? (
               <button
                 type="button"
                 disabled={disabled}
-                onClick={() => onInspectChapterSelection(chapterId, selectedText)}
+                onClick={() => onInspectChapterSelection(chapterId, exactSelectedQuote, selectedOccurrenceIndex)}
                 className={actionButtonClass}
               >
                 <Wand2 className="size-3 shrink-0 text-primary" aria-hidden="true" />
@@ -98,7 +102,7 @@ export function BookAssistantContextActions({
                   t("assistantPromptCheckSelectionLogic", {
                     order: chapterOrder,
                     title: chapterTitle,
-                    quote: selectedText,
+                    quote: exactSelectedQuote ?? selectedText,
                   }),
                 )
               }
@@ -115,7 +119,7 @@ export function BookAssistantContextActions({
                   t("assistantPromptSelectionDownstream", {
                     order: chapterOrder,
                     title: chapterTitle,
-                    quote: selectedText,
+                    quote: exactSelectedQuote ?? selectedText,
                   }),
                 )
               }

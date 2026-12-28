@@ -809,6 +809,8 @@ export async function markSecondDraftChapterProposalsModifiedUnverifiedInTx(
     chapterId: string;
     newContent: string;
     excludeProposalIds?: string[];
+    /** When true, only transitions external / non-second_draft_scan issues (keeps remaining scan items eligible for partial batch apply). */
+    externalOnly?: boolean;
   },
 ): Promise<{ updatedProposalIds: string[] }> {
   const existing = await tx.novelSnapshot.findFirst({
@@ -833,6 +835,7 @@ export async function markSecondDraftChapterProposalsModifiedUnverifiedInTx(
   for (const proposal of current.plan.proposals) {
     if (proposal.chapterId !== input.chapterId) continue;
     if (excludedSet.has(proposal.proposalId)) continue;
+    if (input.externalOnly && (!proposal.source || proposal.source === "second_draft_scan")) continue;
     const status = current.proposalStatuses[proposal.proposalId] ?? proposal.status;
     if (status !== "pending" && status !== "handed_off") continue;
     const unchangedByExact = Boolean(proposal.sourceExactContentHash)
@@ -888,6 +891,7 @@ export async function markSecondDraftChapterProposalsModifiedUnverified(input: {
   chapterId: string;
   newContent: string;
   excludeProposalIds?: string[];
+  externalOnly?: boolean;
 }): Promise<{ updatedProposalIds: string[] }> {
   return withSqliteRetry(
     () => prisma.$transaction((tx) => markSecondDraftChapterProposalsModifiedUnverifiedInTx(tx, input)),

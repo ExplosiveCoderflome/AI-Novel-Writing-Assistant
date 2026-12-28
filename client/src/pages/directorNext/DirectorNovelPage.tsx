@@ -109,17 +109,22 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const [openChapterRequest, setOpenChapterRequest] = useState<{chapterId:string;nonce:number;inspectorTab?:"reference"|"reader"|"second_draft"}|null>(null);
   const [openStudioRequest, setOpenStudioRequest] = useState<{tab:"reader"|"second_draft"|"focused_review"|"learning"|"preferences"|"branching";branchingPrefill?:{forkAfterChapterOrder:number;authorQuestion:string;nonce:number};nonce:number}|null>(null);
   const [editorImmersiveFullscreen, setEditorImmersiveFullscreen] = useState(false);
-  const [activeProseSelection, setActiveProseSelection] = useState<{ chapterId: string; text: string } | null>(null);
-  const handleChapterSelectionChange = useCallback((chapterId: string, text: string | null) => {
+  const [activeProseSelection, setActiveProseSelection] = useState<{
+    chapterId: string;
+    text: string;
+    occurrenceIndex: number;
+  } | null>(null);
+  const handleChapterSelectionChange = useCallback((chapterId: string, text: string | null, occurrenceIndex = 0) => {
     const trimmed = text?.trim() ?? "";
+    const safeOcc = Number.isInteger(occurrenceIndex) && occurrenceIndex >= 0 ? occurrenceIndex : 0;
     setActiveProseSelection((current) => {
       if (!trimmed) {
         return current && current.chapterId === chapterId ? null : current;
       }
-      if (current && current.chapterId === chapterId && current.text === trimmed) {
+      if (current && current.chapterId === chapterId && current.text === trimmed && current.occurrenceIndex === safeOcc) {
         return current;
       }
-      return { chapterId, text: trimmed };
+      return { chapterId, text: trimmed, occurrenceIndex: safeOcc };
     });
   }, []);
   const workspaceLeaveGuardRef = useRef<((onConfirmLeave?: () => void) => boolean) | null>(null);
@@ -543,7 +548,9 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           ? uiI18n.t("readerStudio.handoff.markedResolvedToast", { ns: "directorNext" })
           : status === "confirmed_keep"
             ? uiI18n.t("readerStudio.handoff.markedKeepToast", { ns: "directorNext" })
-            : uiI18n.t("readerStudio.handoff.markedModifiedToast", { ns: "directorNext" }),
+            : status === "pending"
+              ? uiI18n.t("readerStudio.handoff.markedNeedsRevisionToast", { ns: "directorNext" })
+              : uiI18n.t("readerStudio.handoff.markedModifiedToast", { ns: "directorNext" }),
       );
     } catch (error) {
       toast.error(
@@ -781,9 +788,9 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
               }}
               onClose={() => { setEditingChapterId(null); setEditorRevisionFocus(null); setEditorRevisionQueue([]); setEditorImmersiveFullscreen(false); }}
               onFullscreenChange={setEditorImmersiveFullscreen}
-              onSelectionTextChange={(text) => {
+              onSelectionTextChange={(text, occurrenceIndex) => {
                 if (editingChapterId) {
-                  handleChapterSelectionChange(editingChapterId, text);
+                  handleChapterSelectionChange(editingChapterId, text, occurrenceIndex);
                 }
               }}
               onContentRefreshed={async () => {
@@ -837,6 +844,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             activeProseSelection && workspaceFocus?.kind === "chapter" && workspaceFocus.chapterId === activeProseSelection.chapterId
               ? activeProseSelection.text
               : null,
+            activeProseSelection?.occurrenceIndex,
           )}
           replanPlanId={view?.replanTarget?.planId ?? undefined}
           restrictToReplan={Boolean(replanTarget?.planId)}
@@ -845,14 +853,14 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           onClose={() => setBookEditOpen(false)}
           suppressEscapeClose={editorImmersiveFullscreen || bookHistoryOpen || params.get("delivery") === "review"}
           onInspectChapter={openChapterEditor}
-          onInspectChapterSelection={(chapterId, quote) => {
+          onInspectChapterSelection={(chapterId, quote, occurrenceIndex = 0) => {
             openChapterEditor(chapterId, {
-              key: `assistant-selection:${chapterId}:${Date.now()}`,
+              key: `assistant-selection:${chapterId}:${occurrenceIndex}:${Date.now()}`,
               title: uiI18n.t("assistantSelectionLabel", { ns: "directorNext" }),
               detail: quote,
               instruction: "",
               quote,
-              quoteOccurrenceIndex: 0,
+              quoteOccurrenceIndex: occurrenceIndex,
             });
           }}
           onClearSelection={() => setActiveProseSelection(null)}

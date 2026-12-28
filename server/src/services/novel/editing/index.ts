@@ -29,3 +29,7 @@ export {
   trimChapterHeadSnippet,
   trimChapterTailSnippet,
 } from "./SafeChapterRewriteAiService";
+
+export {
+  verifySecondDraftIssueSemantically,
+} from "./SecondDraftIssueVerificationService";

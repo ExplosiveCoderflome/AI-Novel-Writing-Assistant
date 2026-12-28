@@ -292,3 +292,174 @@ test("Stage B2 behavioral: selection context injects excerpt into focusContext a
     container.remove();
   }
 });
+
+test("Stage B2 behavioral: long selection preserves untruncated raw quote and exact occurrenceIndex, and ChapterReader preserves selection when clicking assistant surface", async (t) => {
+  const { require, dom, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { BookAssistantContextActions } from './pages/directorNext/workspace/bookEditAgent/BookAssistantContextActions';",
+    "export { withFocusSelection } from './pages/directorNext/workspace/workspaceFocus';",
+    "export { ChapterReader } from './pages/directorNext/workspace/ChapterReader';",
+    "export { DirectorHeaderTools } from './pages/directorNext/components/DirectorHeaderTools';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+  const window = dom.window;
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("zh-CN");
+
+  // 1. Long selection (>240 chars) + occurrenceIndex=2 passes untruncated raw quote & exact occurrenceIndex
+  const longQuote = "雨点砸在瓦片上，他把账本折成三折藏进衣襟里，没有回头看院门口的灯笼。".repeat(9);
+  assert.ok(longQuote.length > 260);
+  const enriched = components.withFocusSelection({
+    label: "第 8 章 · 雨夜藏账",
+    context: "作者正在阅读第 8 章。",
+    kind: "chapter",
+    chapterId: "ch-8",
+    chapterOrder: 8,
+    chapterTitle: "雨夜藏账",
+    hasProse: true,
+  }, longQuote, 2);
+
+  assert.equal(enriched.selectedText.length, 240);
+  assert.ok(enriched.selectedText.endsWith("…"));
+  assert.equal(enriched.selectedTextRaw, longQuote);
+  assert.equal(enriched.selectedQuoteOccurrenceIndex, 2);
+
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: 0 },
+      mutations: { retry: false, gcTime: 0 },
+    },
+  });
+
+  try {
+    const inspectCalls = [];
+    await act(async () => {
+      root.render(createElement(components.BookAssistantContextActions, {
+        focusContext: enriched,
+        onPrefillPrompt: () => {},
+        onInspectChapterSelection: (chapterId, quote, occurrenceIndex) => {
+          inspectCalls.push({ chapterId, quote, occurrenceIndex });
+        },
+      }));
+    });
+    await flushUi(act);
+
+    const refineBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("精修这段选区"));
+    assert.ok(refineBtn);
+    await act(async () => { refineBtn.click(); });
+    assert.deepEqual(inspectCalls, [{ chapterId: "ch-8", quote: longQuote, occurrenceIndex: 2 }]);
+
+    // 2. ChapterReader preserves selected prose when clicking DirectorHeaderTools assistant button
+    const selectionEvents = [];
+    const prose = "门轴吱呀响了一声。\n\n门轴吱呀响了一声，他又回头看了一眼。";
+    const sampleChapter = {
+      id: "ch-8",
+      order: 8,
+      title: "雨夜藏账",
+      content: prose,
+      wordCount: prose.length,
+      status: "completed",
+      updatedAt: "2026-12-28T10:00:00Z",
+      qualityDebt: null,
+    };
+
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          createElement(
+            "div",
+            null,
+            createElement(components.DirectorHeaderTools, {
+              showBookEdit: true,
+              bookEditOpen: false,
+              onToggleBookEdit: () => {},
+            }),
+            createElement("button", { type: "button", id: "outside-neutral-btn" }, "其他区域"),
+            createElement(components.ChapterReader, {
+              novelId: "novel-sel-test",
+              chapter: sampleChapter,
+              characters: [],
+              chapters: [sampleChapter],
+              readingDisplay: { fontSize: "base", lineHeight: "relaxed", maxWidth: "comfortable" },
+              onReadingDisplayChange: () => {},
+              onCharacter: () => {},
+              onChapter: () => {},
+              onSelectionTextChange: (text, occurrenceIndex) => {
+                selectionEvents.push({ text, occurrenceIndex });
+              },
+            }),
+          ),
+        ),
+      );
+    });
+    await flushUi(act);
+
+    const assistantToggleBtn = container.querySelector('[data-ai-assistant-surface="toggle"]');
+    assert.ok(assistantToggleBtn, "DirectorHeaderTools assistant toggle must expose data-ai-assistant-surface='toggle'");
+
+    const secondParagraph = container.querySelector('[data-paragraph-index="1"]');
+    assert.ok(secondParagraph && secondParagraph.firstChild, "second paragraph should render");
+
+    // Simulate selecting the 2nd occurrence of "门轴吱呀响了一声" in paragraph 1
+    let mockCollapsed = false;
+    const range = document.createRange();
+    range.setStart(secondParagraph.firstChild, 0);
+    range.setEnd(secondParagraph.firstChild, 8);
+    range.getBoundingClientRect = () => ({ top: 40, bottom: 60, left: 10, right: 120, width: 110, height: 20 });
+    window.getSelection = () => ({
+      isCollapsed: mockCollapsed,
+      rangeCount: mockCollapsed ? 0 : 1,
+      toString: () => (mockCollapsed ? "" : "门轴吱呀响了一声"),
+      getRangeAt: () => range,
+    });
+
+    await act(async () => {
+      secondParagraph.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+      window.dispatchEvent(new window.MouseEvent("mouseup", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    await flushUi(act);
+
+    const lastSelected = selectionEvents[selectionEvents.length - 1];
+    assert.deepEqual(lastSelected, { text: "门轴吱呀响了一声", occurrenceIndex: 1 });
+
+    // Now click the assistant toggle button (browser collapses DOM selection on mousedown!)
+    const eventsBeforeAssistantClick = selectionEvents.length;
+    await act(async () => {
+      assistantToggleBtn.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+      mockCollapsed = true;
+      document.dispatchEvent(new window.Event("selectionchange"));
+      assistantToggleBtn.dispatchEvent(new window.MouseEvent("mouseup", { bubbles: true }));
+      // Even an async selectionchange after mouseup must NOT clear selection
+      document.dispatchEvent(new window.Event("selectionchange"));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await flushUi(act);
+
+    assert.equal(
+      selectionEvents.length,
+      eventsBeforeAssistantClick,
+      "clicking assistant toggle must NOT clear selected prose before drawer opens",
+    );
+
+    // Clicking an unrelated outside element MUST clear selection normally
+    const outsideBtn = container.querySelector("#outside-neutral-btn");
+    assert.ok(outsideBtn);
+    await act(async () => {
+      outsideBtn.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+    });
+    await flushUi(act);
+    assert.equal(selectionEvents[selectionEvents.length - 1]?.text, null);
+  } finally {
+    await act(async () => { root.unmount(); });
+    container.remove();
+    queryClient.clear();
+  }
+});

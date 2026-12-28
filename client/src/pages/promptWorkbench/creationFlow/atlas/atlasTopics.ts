@@ -237,6 +237,7 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.reader.curve_diagnosis", "诊断读感曲线与疲劳区间"],
           ["novel.editing.second_draft_plan", "制定全书二稿精修建议"],
           ["novel.editing.safe_chapter_rewrite", "生成整章安全重写候选"],
+          ["novel.editing.issue_semantic_verify", "语义核验精修问题是否解决"],
           ["novel.review.focused_plan", "制定自然语言专项审查计划"],
           ["novel.review.focused_chapter_evidence", "专项审查逐章取证"],
           ["novel.review.focused_cross_chapter_synthesis", "专项审查跨章综合"],

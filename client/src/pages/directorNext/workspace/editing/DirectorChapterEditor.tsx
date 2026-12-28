@@ -1,7 +1,7 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Check, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, RotateCcw, ShieldCheck } from "lucide-react";
 import type { SecondDraftProposalStatus } from "@ai-novel/shared/types/novel";
 import { getDirectorWorkspaceChapter } from "@/api/directorNext";
 import { getChapterEditorWorkspace } from "@/api/novel";
@@ -63,7 +63,7 @@ export function DirectorChapterEditor({
   onHandoffToBookEdit?: (prompt: string) => void;
   onHandoffToStoryBranching?: (request: { forkAfterChapterOrder: number; authorQuestion: string }) => void;
   onFullscreenChange?: (isFullscreen: boolean) => void;
-  onSelectionTextChange?: (text: string | null) => void;
+  onSelectionTextChange?: (text: string | null, occurrenceIndex?: number) => void;
 }) {
   useUiTranslation("directorNext");
   const editingState = useRef({ isDirty: false, isBusy: false, hasCandidate: false });
@@ -282,7 +282,9 @@ export function DirectorChapterEditor({
                 <span className="shrink-0 rounded bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
                   {initialRevisionFocus.source === "independent_reader"
                     ? uiI18n.t("readerStudio.handoff.sourceReader", { ns: "directorNext" })
-                    : uiI18n.t("readerStudio.handoff.sourceSecondDraft", { ns: "directorNext" })}
+                    : initialRevisionFocus.source === "focused_review"
+                      ? uiI18n.t("readerStudio.handoff.sourceFocusedReview", { ns: "directorNext" })
+                      : uiI18n.t("readerStudio.handoff.sourceSecondDraft", { ns: "directorNext" })}
                 </span>
               ) : null}
               {revisionQueue.length > 1 ? (
@@ -350,6 +352,17 @@ export function DirectorChapterEditor({
                   >
                     <Check className="size-3" aria-hidden="true" />
                     <span>{uiI18n.t("readerStudio.handoff.markResolved", { ns: "directorNext" })}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 gap-1 px-2 text-xs text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                    disabled={updatingStatus}
+                    onClick={() => void handleSetProposalStatus("pending")}
+                  >
+                    <RotateCcw className="size-3" aria-hidden="true" />
+                    <span>{uiI18n.t("readerStudio.handoff.markNeedsRevision", { ns: "directorNext" })}</span>
                   </Button>
                   <Button
                     type="button"

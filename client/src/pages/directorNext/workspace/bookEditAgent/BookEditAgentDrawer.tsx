@@ -191,7 +191,7 @@ export function BookEditAgentDrawer({
   /** Suppress Escape closing when a modal overlay (e.g. fullscreen chapter editor) sits above this drawer. */
   suppressEscapeClose?: boolean;
   onInspectChapter?: (chapterId: string) => void;
-  onInspectChapterSelection?: (chapterId: string, selectedText: string) => void;
+  onInspectChapterSelection?: (chapterId: string, selectedText: string, occurrenceIndex?: number) => void;
   onOpenChapterReader?: (chapterId: string) => void;
   onOpenStudioTab?: (tab: AssistantStudioQuickTab) => void;
   onClearSelection?: () => void;
@@ -760,6 +760,7 @@ export function BookEditAgentDrawer({
   return createPortal(
     <aside
       ref={asideRef}
+      data-ai-assistant-surface="drawer"
       role="complementary"
       aria-label={uiI18n.t("bookEditAgentTitle", { ns: "directorNext" })}
       style={{ width: `min(100vw, ${initialWidth}px)` }}

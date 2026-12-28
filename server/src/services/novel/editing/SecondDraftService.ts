@@ -855,12 +855,13 @@ export async function applySecondDraftProposals(input: {
       expectedUpdatedAt: input.expectedUpdatedAt,
     });
     for (const meta of txResult.changedChapterOrders.values()) {
-      if (!txResult.wholeChapterRewriteChapterIds.has(meta.chapterId)) continue;
+      const isWholeChapter = txResult.wholeChapterRewriteChapterIds.has(meta.chapterId);
       await markSecondDraftChapterProposalsModifiedUnverified({
         novelId: input.novelId,
         chapterId: meta.chapterId,
         newContent: meta.next,
         excludeProposalIds: txResult.appliedIds,
+        externalOnly: !isWholeChapter,
       });
     }
   } catch (error) {

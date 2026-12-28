@@ -226,7 +226,24 @@ export function ReaderCurveSection({
     },
     onSuccess: (data, request) => {
       const key = JSON.stringify(request);
-      const baseline = previousRunsRef.current.get(key) ?? null;
+      const localBaseline = previousRunsRef.current.get(key) ?? null;
+      const serverBaseline: IndependentReaderRunResult | null =
+        !localBaseline && data.baselineChapterMemories && data.baselineChapterMemories.length > 0
+          ? {
+            ...data,
+            chapterMemories: data.baselineChapterMemories,
+            readingCurve: data.baselineChapterMemories.map((m) => ({
+              chapterOrder: m.chapterOrder,
+              chapterId: m.chapterId,
+              chapterTitle: m.chapterTitle,
+              interestScore: m.continueReadingInterest,
+              fatigueLevel: m.fatigueLevel,
+              stale: m.stale,
+            })),
+            dropZones: [],
+          }
+          : null;
+      const baseline = localBaseline ?? serverBaseline;
       const firstChapterId = data.chapterMemories[0]?.chapterId ?? null;
       setRun({ result: data, baseline });
       previousRunsRef.current.set(key, data);

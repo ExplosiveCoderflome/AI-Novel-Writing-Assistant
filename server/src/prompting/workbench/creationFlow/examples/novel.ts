@@ -485,6 +485,18 @@ export const novelExamples: Record<string, unknown> = {
     nextChapterHead: "〈下一章开头〉",
     chapterContent: "〈当前章节正文〉",
   },
+  "novel.editing.issue_semantic_verify@v1": {
+    bookTitle: "〈书名〉",
+    chapterOrder: 1,
+    chapterTitle: "〈章节名〉",
+    issueSource: "independent_reader",
+    issueReason: "〈原精修问题描述〉",
+    readerFeedback: "〈独立试读或专项审查补充反馈〉",
+    originalTargetQuote: "〈修改前原句〉",
+    keepFacts: ["〈必须保留的既定事实〉"],
+    proseChangedSinceBaseline: true,
+    currentChapterContent: "〈当前已保存章节正文〉",
+  },
   "novel.director.adaptive_window_strategy@v1": {
     bookTitle: "〈书名〉",
     fromChapterOrder: 1,
