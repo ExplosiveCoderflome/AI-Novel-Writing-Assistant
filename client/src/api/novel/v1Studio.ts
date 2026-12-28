@@ -151,6 +151,9 @@ export async function updateNovelSecondDraftSession(
     excludedProposalIds?: string[];
     proposalStatuses?: Record<string, SecondDraftProposalStatus>;
     clearSession?: boolean;
+    expectedSessionId?: string;
+    expectedPlanId?: string;
+    expectedUpdatedAt?: string;
   },
 ) {
   const { data } = await apiClient.put<ApiResponse<SecondDraftPendingSession | null>>(
@@ -184,6 +187,9 @@ export async function applyNovelSecondDraftProposals(
     proposals: SecondDraftProposalItem[];
     excludeProposalIds?: string[];
     label?: string;
+    expectedSessionId?: string;
+    expectedPlanId?: string;
+    expectedUpdatedAt?: string;
   },
 ) {
   const { data } = await apiClient.post<ApiResponse<SecondDraftBatchApplyResult>>(

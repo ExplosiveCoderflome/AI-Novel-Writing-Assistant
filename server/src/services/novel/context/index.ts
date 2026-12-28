@@ -12,6 +12,7 @@ export { readAuthorPreferences } from "./authorPreferencesReader";
 export {
   MAINLINE_BRANCH_ID,
   computeProseHash,
+  computeExactProseHash,
   resolveEffectiveMaxChapterOrder,
   isProjectionStale,
   readScopedStoryState,

@@ -75,6 +75,8 @@ export function SecondDraftSection({
   const [fromOrder, setFromOrder] = useState(1);
   const [toOrder, setToOrder] = useState(() => Math.max(1, Math.min(maxReadableChapterOrder || 1, 20)));
   const [plan, setPlan] = useState<SecondDraftPlan | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sessionUpdatedAt, setSessionUpdatedAt] = useState<string | null>(null);
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
   const [proposalStatuses, setProposalStatuses] = useState<Record<string, SecondDraftProposalStatus>>({});
   const [nextPassHint, setNextPassHint] = useState<SecondDraftPassType[] | null>(null);
@@ -86,8 +88,13 @@ export function SecondDraftSection({
   const persistChainRef = useRef(Promise.resolve());
   const excludedIdsRef = useRef(excludedIds);
   const proposalStatusesRef = useRef(proposalStatuses);
+  const sessionMetaRef = useRef<{ sessionId: string | null; updatedAt: string | null }>({
+    sessionId: null,
+    updatedAt: null,
+  });
   excludedIdsRef.current = excludedIds;
   proposalStatusesRef.current = proposalStatuses;
+  sessionMetaRef.current = { sessionId, updatedAt: sessionUpdatedAt };
 
   const passLabel = (pass: SecondDraftPassType) => {
     switch (pass) {
@@ -132,6 +139,8 @@ export function SecondDraftSection({
     }
     if (pendingSession) {
       setPlan(pendingSession.plan);
+      setSessionId(pendingSession.sessionId);
+      setSessionUpdatedAt(pendingSession.updatedAt);
       setExcludedIds(new Set(pendingSession.excludedProposalIds));
       setProposalStatuses(pendingSession.proposalStatuses);
       setSelectedPasses(pendingSession.selectedPasses.length ? pendingSession.selectedPasses : CORE_PASSES);
@@ -161,20 +170,34 @@ export function SecondDraftSection({
   ) => {
     if (preview || !plan) return persistChainRef.current;
     const seq = persistSeqRef.current;
+    const planId = plan.planId;
     const run = async () => {
       try {
+        const meta = sessionMetaRef.current;
         const updated = await updateNovelSecondDraftSession(novelId, {
           excludedProposalIds: Array.from(nextExcluded),
+          ...(meta.sessionId ? { expectedSessionId: meta.sessionId } : {}),
+          expectedPlanId: planId,
+          ...(meta.updatedAt ? { expectedUpdatedAt: meta.updatedAt } : {}),
         });
         if (seq !== persistSeqRef.current) return;
         if (!updated.success || !updated.data) {
           throw new Error(updated.error || t("readerStudio.secondDraft.runError"));
         }
+        setSessionId(updated.data.sessionId);
+        setSessionUpdatedAt(updated.data.updatedAt);
+        sessionMetaRef.current = {
+          sessionId: updated.data.sessionId,
+          updatedAt: updated.data.updatedAt,
+        };
         setExcludedIds(new Set(updated.data.excludedProposalIds));
         setProposalStatuses(updated.data.proposalStatuses);
         await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
       } catch (error) {
-        if (seq === persistSeqRef.current) {
+        const isConflict = typeof error === "object" && error !== null
+          && "response" in error
+          && (error as { response?: { status?: number } }).response?.status === 409;
+        if (seq === persistSeqRef.current && !isConflict) {
           setExcludedIds(new Set(rollback.excludedIds));
           setProposalStatuses(rollback.proposalStatuses);
         }
@@ -219,6 +242,8 @@ export function SecondDraftSection({
       setUndoReceipts(response.data.undoableReceipts);
       if (response.data.pendingSession) {
         setPlan(response.data.pendingSession.plan);
+        setSessionId(response.data.pendingSession.sessionId);
+        setSessionUpdatedAt(response.data.pendingSession.updatedAt);
         setExcludedIds(new Set(response.data.pendingSession.excludedProposalIds));
         setProposalStatuses(response.data.pendingSession.proposalStatuses);
         setNextPassHint(response.data.pendingSession.nextPassHint);
@@ -230,6 +255,8 @@ export function SecondDraftSection({
         setBatchCompleted(false);
       } else {
         setPlan(null);
+        setSessionId(null);
+        setSessionUpdatedAt(null);
         setExcludedIds(new Set());
         setProposalStatuses({});
         setNextPassHint(null);
@@ -288,9 +315,13 @@ export function SecondDraftSection({
       if (selectedProposals.length === 0) {
         throw new Error(t("readerStudio.secondDraft.runError"));
       }
+      const meta = sessionMetaRef.current;
       const response = await applyNovelSecondDraftProposals(novelId, {
         proposals: selectedProposals,
         excludeProposalIds: Array.from(currentExcluded),
+        ...(meta.sessionId ? { expectedSessionId: meta.sessionId } : {}),
+        expectedPlanId: plan.planId,
+        ...(meta.updatedAt ? { expectedUpdatedAt: meta.updatedAt } : {}),
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || t("readerStudio.secondDraft.runError"));
