@@ -615,7 +615,7 @@ export function ReaderCurveSection({
                       ) : null}
                     </div>
 
-                    {/* Actionable items first: structured observations, with legacy string fallback */}
+                    {/* Actionable items first: structured notes, with legacy string fallback */}
                     {attentionNotes.length > 0 ? (
                       <div className="space-y-2">
                         <div className="text-xs font-semibold text-foreground">

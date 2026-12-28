@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   BookMarked,
@@ -68,6 +68,8 @@ export function ReaderAndRevisionStudioView({
   );
   const initialTab: StudioTab = initialStudioRequest?.tab ?? savedViewState?.activeTab ?? "reader";
   const [activeTab, setActiveTab] = useState<StudioTab>(initialTab);
+  // Latest tab the author chose; one-off external jumps never overwrite it.
+  const persistedTabRef = useRef<StudioTab>(savedViewState?.activeTab ?? "reader");
   const [visitedTabs, setVisitedTabs] = useState<Set<StudioTab>>(() => new Set([initialTab]));
   const [branchingPrefill, setBranchingPrefill] = useState<{
     forkAfterChapterOrder: number;
@@ -101,6 +103,7 @@ export function ReaderAndRevisionStudioView({
       next.add(tab);
       return next;
     });
+    persistedTabRef.current = tab;
     if (!preview && book.novel.id) {
       saveStudioViewState({
         novelId: book.novel.id,
@@ -132,8 +135,7 @@ export function ReaderAndRevisionStudioView({
     if (!preview && book.novel.id) {
       saveStudioViewState({
         novelId: book.novel.id,
-        // Use the live tab — `savedViewState` is mount-time only and must not overwrite a later selectTab save.
-        activeTab,
+        activeTab: persistedTabRef.current,
         asOfChapter: next,
       });
     }

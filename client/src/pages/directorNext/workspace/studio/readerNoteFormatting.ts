@@ -8,65 +8,54 @@ export interface ParsedReaderSpeculation {
   text: string;
 }
 
-export interface StructuredReaderObservation {
-  kind: "observed" | "speculated" | "insufficient_evidence";
-  statement: string;
-}
-
-/** Legacy prefix parsing — only for historical string notes that lack structured observation kinds. */
+/** Compatibility parsing for free-text notes that carry no structured classification. */
 const SPECULATION_PREFIX = /^(?:猜测|推测|猜想|speculation|guess)\s*[：:]\s*/i;
 const GAP_PREFIX = /^(?:信息不足|缺少信息|未交代|信息缺失|missing\s*info|insufficient\s*info|gap)\s*[：:]\s*/i;
 const MISREADING_PREFIX = /^(?:可能误解|误解|理解偏差|possible\s*misreading|misreading|misunderstanding)\s*[：:]\s*/i;
 
-function mapObservationKind(
-  kind: StructuredReaderObservation["kind"],
-): ParsedReaderSpeculation["kind"] | null {
-  switch (kind) {
-    case "speculated":
-      return "speculation";
-    case "insufficient_evidence":
-      return "gap";
-    case "observed":
-      return null;
-  }
+const OBSERVATION_KINDS: Record<
+  IndependentReaderChapterMemory["observations"][number]["kind"],
+  ParsedReaderSpeculation["kind"] | null
+> = {
+  speculated: "speculation",
+  insufficient_evidence: "gap",
+  observed: null,
+};
+
+function noteDedupeKey(text: string): string {
+  return text.replace(/\s+/g, " ").replace(/[。.!！?？；;]+$/, "").trim().toLowerCase();
 }
 
 /**
- * Prefer structured observation classification from the model/schema.
- * Falls back to legacy prefix parsing only when no structured observations are present.
+ * Shows model-classified `observations` first, then merges in the free-text notes so entries
+ * without a structured counterpart (such as possible misreadings) stay visible.
+ * Duplicate statements keep their structured classification.
  */
-export function resolveReaderAttentionNotes(input: {
-  observations?: readonly StructuredReaderObservation[] | null;
-  speculationsAndMisunderstandings?: readonly string[] | null;
-}): ParsedReaderSpeculation[] {
-  const structured = (input.observations ?? [])
-    .map((item) => {
-      const kind = mapObservationKind(item.kind);
-      const text = item.statement.trim();
-      if (!kind || !text) return null;
-      return { kind, text } satisfies ParsedReaderSpeculation;
-    })
-    .filter((item): item is ParsedReaderSpeculation => item !== null);
-
-  if (structured.length > 0) {
-    return structured;
-  }
-
-  return (input.speculationsAndMisunderstandings ?? []).map(parseReaderSpeculationItem);
-}
-
 export function resolveChapterReaderAttentionNotes(
   memory: Pick<IndependentReaderChapterMemory, "observations" | "speculationsAndMisunderstandings">,
 ): ParsedReaderSpeculation[] {
-  return resolveReaderAttentionNotes({
-    observations: memory.observations,
-    speculationsAndMisunderstandings: memory.speculationsAndMisunderstandings,
-  });
+  const notes: ParsedReaderSpeculation[] = [];
+  const seen = new Set<string>();
+  const append = (note: ParsedReaderSpeculation) => {
+    const key = noteDedupeKey(note.text);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    notes.push(note);
+  };
+
+  for (const observation of memory.observations ?? []) {
+    const kind = OBSERVATION_KINDS[observation.kind];
+    if (!kind) continue;
+    append({ kind, text: parseReaderSpeculationItem(observation.statement).text });
+  }
+  for (const raw of memory.speculationsAndMisunderstandings ?? []) {
+    append(parseReaderSpeculationItem(raw));
+  }
+  return notes;
 }
 
 /**
- * Legacy fallback for historical free-text notes that embedded classification in Chinese/English prefixes.
- * New paths should pass structured `observations` through `resolveReaderAttentionNotes` instead.
+ * Compatibility fallback for free-text notes that embed classification in Chinese/English prefixes.
  */
 export function parseReaderSpeculationItem(raw: string): ParsedReaderSpeculation {
   const trimmed = raw.trim();

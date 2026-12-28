@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import type { ChapterContractPreview } from "@ai-novel/shared/types/director/chapterContract/preview";
 import type { VolumeChapterPlan } from "@ai-novel/shared/types/novel";
@@ -38,6 +38,16 @@ export interface ChapterInspectorRailProps {
   onHandoffToBookEdit?: (prompt: string) => void;
 }
 
+interface InspectorBadges {
+  chapterId: string;
+  readerScore: number | null;
+  pendingProposals: number;
+}
+
+function emptyInspectorBadges(chapterId: string): InspectorBadges {
+  return { chapterId, readerScore: null, pendingProposals: 0 };
+}
+
 export function ChapterInspectorRail({
   novelId,
   chapter,
@@ -64,15 +74,32 @@ export function ChapterInspectorRail({
   onHandoffToBookEdit,
 }: ChapterInspectorRailProps) {
   const { t } = useTranslation("directorNext");
-  const [readerScoreBadge, setReaderScoreBadge] = useState<number | null>(null);
-  const [pendingProposalBadge, setPendingProposalBadge] = useState<number>(0);
+  // Badges are tagged with their chapter, so a switch hides the previous chapter's values
+  // without racing the active tab's own reporting effect.
+  const [badges, setBadges] = useState<InspectorBadges>(() => emptyInspectorBadges(chapter.id));
+  const chapterId = chapter.id;
+  const currentBadges = badges.chapterId === chapterId ? badges : emptyInspectorBadges(chapterId);
+  const readerScoreBadge = currentBadges.readerScore;
+  const pendingProposalBadge = currentBadges.pendingProposals;
+  const activeChapterIdRef = useRef(chapterId);
+  useLayoutEffect(() => {
+    activeChapterIdRef.current = chapterId;
+  }, [chapterId]);
+  const handleReaderScoreChange = useCallback((readerScore: number | null) => {
+    if (activeChapterIdRef.current !== chapterId) return;
+    setBadges((prev) => ({
+      ...(prev.chapterId === chapterId ? prev : emptyInspectorBadges(chapterId)),
+      readerScore,
+    }));
+  }, [chapterId]);
+  const handlePendingCountChange = useCallback((pendingProposals: number) => {
+    if (activeChapterIdRef.current !== chapterId) return;
+    setBadges((prev) => ({
+      ...(prev.chapterId === chapterId ? prev : emptyInspectorBadges(chapterId)),
+      pendingProposals,
+    }));
+  }, [chapterId]);
   const resolvedChapters = useMemo(() => chapters ?? [chapter], [chapters, chapter]);
-
-  // Inactive companion tabs unmount; clear badges on chapter switch so stale scores/counts never linger.
-  useEffect(() => {
-    setReaderScoreBadge(null);
-    setPendingProposalBadge(0);
-  }, [chapter.id]);
 
   useEffect(() => {
     if (!closeOnEscape) return undefined;
@@ -202,7 +229,7 @@ export function ChapterInspectorRail({
             onHandoffToBookEdit={onHandoffToBookEdit}
             onSwitchToSecondDraft={() => onTabChange("second_draft")}
             onOpenStudioTab={onOpenStudioTab}
-            onCurrentScoreChange={setReaderScoreBadge}
+            onCurrentScoreChange={handleReaderScoreChange}
           />
         ) : null}
 
@@ -216,7 +243,7 @@ export function ChapterInspectorRail({
             onOpenChapterDeepEdit={onOpenChapterDeepEdit}
             onOpenStudioTab={onOpenStudioTab}
             onSwitchToReader={() => onTabChange("reader")}
-            onPendingCountChange={setPendingProposalBadge}
+            onPendingCountChange={handlePendingCountChange}
           />
         ) : null}
       </div>

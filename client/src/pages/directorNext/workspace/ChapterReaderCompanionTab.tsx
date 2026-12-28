@@ -602,7 +602,7 @@ export function ChapterReaderCompanionTab({
             </div>
           ))}
 
-          {/* 2. Most actionable FIRST: structured observations, with legacy string fallback */}
+          {/* 2. Most actionable FIRST: structured notes, with legacy string fallback */}
           {attentionNotes.length > 0 ? (
             <section className="space-y-2">
               <h4 className="text-xs font-semibold text-foreground">
