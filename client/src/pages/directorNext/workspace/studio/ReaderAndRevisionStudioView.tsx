@@ -55,6 +55,7 @@ interface ReaderAndRevisionStudioViewProps {
     nonce: number;
   } | null;
   onConsumeStudioRequest?: (nonce: number) => void;
+  onActiveTabChange?: (tab: StudioTab) => void;
 }
 
 export function ReaderAndRevisionStudioView({
@@ -68,6 +69,7 @@ export function ReaderAndRevisionStudioView({
   onOpenProductionFlow,
   initialStudioRequest = null,
   onConsumeStudioRequest,
+  onActiveTabChange,
 }: ReaderAndRevisionStudioViewProps) {
   const { t } = useTranslation("directorNext");
   const savedViewState = useMemo(
@@ -78,6 +80,9 @@ export function ReaderAndRevisionStudioView({
   const [activeTab, setActiveTab] = useState<StudioTab>(initialTab);
   // Latest tab the author chose; one-off external jumps never overwrite it.
   const persistedTabRef = useRef<StudioTab>(savedViewState?.activeTab ?? "reader");
+  useEffect(() => {
+    onActiveTabChange?.(activeTab);
+  }, [activeTab, onActiveTabChange]);
   const [visitedTabs, setVisitedTabs] = useState<Set<StudioTab>>(() => new Set([initialTab]));
   const [branchingPrefill, setBranchingPrefill] = useState<{
     forkAfterChapterOrder: number;

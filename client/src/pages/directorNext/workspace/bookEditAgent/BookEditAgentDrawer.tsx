@@ -37,6 +37,8 @@ import { queryKeys } from "@/api/queryKeys";
 import { useLLMStore } from "@/store/llmStore";
 import { BookEditComposer } from "./BookEditComposer";
 import { BookEditPlanCard } from "./BookEditPlanCard";
+import { BookAssistantContextActions, type AssistantStudioQuickTab } from "./BookAssistantContextActions";
+import type { WorkspaceFocusContext } from "../workspaceFocus";
 import {
   DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH,
   clampBookEditDrawerWidth,
@@ -167,6 +169,8 @@ export function BookEditAgentDrawer({
   onClose,
   suppressEscapeClose = false,
   onInspectChapter,
+  onOpenChapterReader,
+  onOpenStudioTab,
   onStartProseReview,
   onRunSuggestedAction,
   canUseSuggestedAction,
@@ -176,7 +180,7 @@ export function BookEditAgentDrawer({
 }: {
   novelId: string;
   novelTitle?: string;
-  focusContext?: { label: string; context: string } | null;
+  focusContext?: WorkspaceFocusContext | null;
   replanPlanId?: string;
   restrictToReplan?: boolean;
   prefillRequest?: { text: string; nonce: number } | null;
@@ -185,6 +189,8 @@ export function BookEditAgentDrawer({
   /** Suppress Escape closing when a modal overlay (e.g. fullscreen chapter editor) sits above this drawer. */
   suppressEscapeClose?: boolean;
   onInspectChapter?: (chapterId: string) => void;
+  onOpenChapterReader?: (chapterId: string) => void;
+  onOpenStudioTab?: (tab: AssistantStudioQuickTab) => void;
   onStartProseReview?: (items: BookEditProseReviewItem[]) => void;
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => Promise<string | void>;
   canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
@@ -704,9 +710,9 @@ export function BookEditAgentDrawer({
 
   const handleInspectChapter = useCallback((chapterId: string) => {
     if (!onInspectChapter) return;
-    onClose();
+    // Host closes this drawer only after the workspace leave guard allows the jump.
     onInspectChapter(chapterId);
-  }, [onClose, onInspectChapter]);
+  }, [onInspectChapter]);
 
   const handleStartProseReview = useCallback((impacts: BookEditWrittenChapterImpact[]) => {
     proseReviewMutation.mutate(impacts);
@@ -799,6 +805,15 @@ export function BookEditAgentDrawer({
             compact
           />
         </div>
+
+        <BookAssistantContextActions
+          focusContext={focusContext}
+          disabled={busy}
+          onPrefillPrompt={(text) => setStarterPrefill({ text, nonce: Date.now() })}
+          onInspectChapter={onInspectChapter ? handleInspectChapter : undefined}
+          onOpenChapterReader={onOpenChapterReader}
+          onOpenStudioTab={onOpenStudioTab}
+        />
 
         {/* Persistent steering directives bar */}
         <section className="shrink-0 border-b border-border/50 bg-muted/25 px-5 py-2.5 text-xs">

@@ -44,15 +44,18 @@ interface ChapterEditorDirectorPanelProps extends ChapterEditorActionsProps {
   onReject: () => void;
   onRegenerate: () => void;
   onCollapse?: () => void;
+  safeRewriteNode?: import("react").ReactNode;
 }
 
 export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorPanelProps) {
   const { t } = useUiTranslation(["chapterEditor", "directorNext"]);
   const { session, activeCandidate, diffChanges, selectedDiffChangeIds, reviewError, hasSelectedChanges, isApplying,
     humanFeedbackSummary, removingFeedbackPattern = null, saveContrastOnAccept = false, onSaveContrastOnAcceptChange, onRemoveFeedbackPair,
-    onSelectCandidate, onToggleDiffChange, onSelectAllChanges, onChangeViewMode, onAccept, onReject, onRegenerate, isGenerating } = props;
+    onSelectCandidate, onToggleDiffChange, onSelectAllChanges, onChangeViewMode, onAccept, onReject, onRegenerate, isGenerating, safeRewriteNode } = props;
   const [showBookFeedback, setShowBookFeedback] = useState(false);
+  const [panelTab, setPanelTab] = useState<"polish" | "safe_rewrite">("polish");
   const isIdle = session.status === "idle";
+  const effectivePanelTab = isIdle && safeRewriteNode ? panelTab : "polish";
   const selectedDiffCount = diffChanges.filter(change => selectedDiffChangeIds.has(change.id)).length;
   return (
     <div className="flex min-h-0 flex-col overflow-hidden bg-muted/10 xl:h-full">
@@ -76,7 +79,49 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
         </div>
       </div>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
-        {isIdle ? <>
+        {isIdle && safeRewriteNode ? (
+          <div
+            role="tablist"
+            aria-label={t("panelModeTabsLabel", { ns: "chapterEditor" })}
+            className="grid grid-cols-2 rounded-md bg-muted/60 p-0.5 text-xs"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectivePanelTab === "polish"}
+              onClick={() => setPanelTab("polish")}
+              className={`h-7 rounded px-2 font-medium transition-colors duration-150 ${
+                effectivePanelTab === "polish"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t("panelTabPolish", { ns: "chapterEditor" })}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectivePanelTab === "safe_rewrite"}
+              onClick={() => setPanelTab("safe_rewrite")}
+              className={`h-7 rounded px-2 font-medium transition-colors duration-150 ${
+                effectivePanelTab === "safe_rewrite"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t("panelTabSafeRewrite", { ns: "chapterEditor" })}
+            </button>
+          </div>
+        ) : null}
+        {isIdle && safeRewriteNode ? (
+          <div
+            hidden={effectivePanelTab !== "safe_rewrite"}
+            className={effectivePanelTab === "safe_rewrite" ? undefined : "hidden"}
+          >
+            {safeRewriteNode}
+          </div>
+        ) : null}
+        {isIdle && effectivePanelTab === "polish" ? <>
           {props.workspaceStatus === "loading" ? <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("analyzingChapterIssues", {ns: "chapterEditor"})}</p> : null}
           <ChapterEditorActions {...props} />
           <FocusedReviewPanel
