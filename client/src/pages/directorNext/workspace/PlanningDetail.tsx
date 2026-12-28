@@ -13,6 +13,7 @@ import { ChapterContractPreview, ChapterTaskDescription } from "./assets/Chapter
 import type { VolumeBeat, VolumeChapterPlan, VolumePlan } from "@ai-novel/shared/types/novel";
 import { VolumeTensionCurveCard } from "./planning/VolumeTensionCurveCard";
 import type { CharacterForwardPlanNotice } from "@ai-novel/shared/types/characterForwardAdjustment";
+import { WorkspaceSurface } from "./WorkspaceSurface";
 
 export interface ChapterPlanningContext {
   volume: VolumePlan | null;
@@ -86,7 +87,7 @@ export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
   const notice = book.characterForwardPlanNotices?.find(item => item.planId === targets?.id);
   const reviewReady = !!notice && book.reviewContexts?.some(context => context.type === "chapter_task_sheet" && context.chapterId === notice.planId);
   const goal = <SavedFields labelFor={assetFieldLabel} lead fields={[["plotGoal",targets?.purpose],["chapterSummary",targets?.summary],["coreEvent",targets?.exclusiveEvent],["endingStateLabel",targets?.endingState]]}/>;
-  return <div className="min-w-0 px-2 pb-5 [container-type:inline-size] sm:px-6">
+  return <WorkspaceSurface mode="fluid" className="pb-5">
     <nav aria-label={uiI18n.t("storyAttribution", {ns: "directorNext"})} className="mb-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <button className="hover:text-primary focus-visible:underline" onClick={()=>onSelect({kind:"volume",id:volume.id})}>{volume.title}</button>
       {beat ? <><span>/</span><button className="hover:text-primary focus-visible:underline" onClick={()=>onSelect(beatSelection(volume.id,beat))}>{beat.title || beat.label}</button></> : entry ? <span>{uiI18n.t("beatPendingLink", {ns: "directorNext"})}</span> : null}
@@ -126,5 +127,5 @@ export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
     {selected.kind !== "plan" ? <section className="mt-5"><h3 className="text-sm font-medium">{uiI18n.t("belongingChapter", {ns: "directorNext"})}</h3>{chapters.map(row=><button key={row.plan?.id} onClick={()=>onSelect(chapterSelection(row))} className="flex w-full items-center justify-between gap-3 border-b border-border/30 py-3 text-left text-sm hover:text-primary"><span><UiText namespace="directorNext" messageKey="chapterOrderWithValue" values={{chapterOrder: (row.plan?.chapterOrder), value2: (row.chapter?.title ?? row.plan?.title)}} /></span><span className="shrink-0 text-xs text-muted-foreground">{hasChapterProse(row.chapter) ? uiI18n.t("readable", {ns: "directorNext"}) : uiI18n.t("manuscriptPending", {ns: "directorNext"})}</span></button>)}{!chapters.length ? <p className="py-3 text-sm text-muted-foreground">{uiI18n.t("noChapterPlans", {ns: "directorNext"})}</p> : null}</section> : null}
     {entry?.chapter ? <ChapterContractPreview novelId={book.novel.id} chapterId={entry.chapter.id}
       revision={JSON.stringify([targets,entry.chapter.updatedAt])}/> : null}
-  </div>;
+  </WorkspaceSurface>;
 }

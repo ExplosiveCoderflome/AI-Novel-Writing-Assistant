@@ -10,6 +10,7 @@ import {Button} from "@/components/ui/button";
 import {InitialScheduleAction} from "./InitialScheduleAction";
 import type {Selection, WorkspaceBook} from "../model";
 import {appearanceDestination, appearanceTimelinePage, projectCastAppearanceRows, type AppearanceRow} from "./appearanceModel";
+import {WorkspaceSurface} from "../WorkspaceSurface";
 import "./castTimeline.css";
 
 const eventIcons = {mention: MessageCircle, flashback: History, dream: Moon};
@@ -157,7 +158,7 @@ export function CastTimeline({book, onSelect, preview=false}: {book: WorkspaceBo
   useUiTranslation("directorNext");
   const query = useQuery({queryKey:["director-character-appearances",book.novel.id,"overview"],
     queryFn:()=>getDirectorNovelCharacterAppearances(book.novel.id), enabled:!preview, retry:false, refetchInterval:10000});
-  return <div className="min-w-0 space-y-5 px-2 pb-10 sm:px-6">
+  return <WorkspaceSurface mode="fluid" className="space-y-5 pb-10">
     <header className="flex items-start gap-3">
       <ChartNoAxesGantt aria-hidden="true" className="mt-1 size-6 shrink-0 text-info"/>
       <div><h2 className="text-2xl font-semibold leading-tight">{uiI18n.t("characterTimelineHeading", {ns: "directorNext"})}</h2>
@@ -168,5 +169,5 @@ export function CastTimeline({book, onSelect, preview=false}: {book: WorkspaceBo
     {query.isError ? <p role="alert" className="text-sm text-destructive">{uiI18n.t("appearanceRecordsLoadFailed", {ns: "directorNext"})}<Button variant="ghost" size="sm" onClick={()=>void query.refetch()}>{uiI18n.t("reloadUsage", {ns: "directorNext"})}</Button></p>
       : query.isLoading && !preview ? <p className="text-sm text-muted-foreground">{uiI18n.t("loadingCastAppearanceRecords", {ns: "directorNext"})}</p>
       : <CastTimelineChart key={book.novel.id} book={book} chapters={query.data?.data?.chapters ?? emptyChapters} onSelect={onSelect}/>}
-  </div>;
+  </WorkspaceSurface>;
 }

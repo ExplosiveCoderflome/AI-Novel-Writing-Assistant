@@ -740,21 +740,24 @@ test("P2-5 & P2-6 ReaderAndRevisionStudioView consumes studioRequest once and St
       );
     });
     const input = container.querySelector("input[type='text']");
-    const select = container.querySelector("select");
-    assert.ok(input && select);
+    const selectTrigger = () => container.querySelector('[role="combobox"]');
+    assert.ok(input && selectTrigger());
     assert.equal(input.value, "旧预填问题");
-    assert.equal(select.value, "1");
+    assert.equal(selectTrigger().getAttribute("data-select-value"), "1");
 
     const nativeInputSetter = Object.getOwnPropertyDescriptor(document.defaultView.HTMLInputElement.prototype, "value").set;
-    const nativeSelectSetter = Object.getOwnPropertyDescriptor(document.defaultView.HTMLSelectElement.prototype, "value").set;
     await act(async () => {
       nativeInputSetter.call(input, "作者修改后的问题");
       input.dispatchEvent(new document.defaultView.Event("input", { bubbles: true }));
-      nativeSelectSetter.call(select, "2");
-      select.dispatchEvent(new document.defaultView.Event("change", { bubbles: true }));
+      selectTrigger().dispatchEvent(new document.defaultView.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    const chapter2Option = [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent?.includes("第 2 章"));
+    assert.ok(chapter2Option);
+    await act(async () => {
+      chapter2Option.dispatchEvent(new document.defaultView.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     assert.equal(input.value, "作者修改后的问题");
-    assert.equal(select.value, "2");
+    assert.equal(selectTrigger().getAttribute("data-select-value"), "2");
 
     // Simulate background polling refreshing `chapters` with brand new array & object references
     await act(async () => {
@@ -771,7 +774,7 @@ test("P2-5 & P2-6 ReaderAndRevisionStudioView consumes studioRequest once and St
       );
     });
     assert.equal(container.querySelector("input[type='text']").value, "作者修改后的问题", "Polling refresh must not overwrite typed question");
-    assert.equal(container.querySelector("select").value, "2", "Polling refresh must not overwrite selected fork chapter");
+    assert.equal(selectTrigger().getAttribute("data-select-value"), "2", "Polling refresh must not overwrite selected fork chapter");
 
     // A genuinely new nonce updates the prefill
     await act(async () => {
@@ -788,7 +791,7 @@ test("P2-5 & P2-6 ReaderAndRevisionStudioView consumes studioRequest once and St
       );
     });
     assert.equal(container.querySelector("input[type='text']").value, "全新预填问题");
-    assert.equal(container.querySelector("select").value, "1");
+    assert.equal(selectTrigger().getAttribute("data-select-value"), "1");
   } finally {
     await act(async () => {
       root.unmount();

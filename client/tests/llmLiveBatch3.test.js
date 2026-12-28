@@ -215,3 +215,128 @@ export async function mount(sessions){
     restore.reverse().forEach((restoreGlobal) => restoreGlobal());
   }
 });
+
+test("NavbarLiveExecutionTicker surfaces readable snippet when active and opens shared LiveExecutionDialog without duplicate stream", async () => {
+  const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
+  const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", { url: "http://localhost/", pretendToBeVisual: true });
+  const rootPath = fileURLToPath(new URL("../", import.meta.url));
+  const output = path.join(rootPath, "tests", `.llm-live-ticker-${process.pid}-${Date.now()}.mjs`);
+  const restore = [];
+  let mounted;
+  try {
+    for (const [name, value] of Object.entries({
+      window: dom.window,
+      document: dom.window.document,
+      navigator: dom.window.navigator,
+      Event: dom.window.Event,
+      MouseEvent: dom.window.MouseEvent,
+      KeyboardEvent: dom.window.KeyboardEvent,
+      CustomEvent: dom.window.CustomEvent,
+      NodeFilter: dom.window.NodeFilter,
+      getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+      IS_REACT_ACT_ENVIRONMENT: true,
+    })) {
+      const original = Object.getOwnPropertyDescriptor(globalThis, name);
+      restore.push(() => original ? Object.defineProperty(globalThis, name, original) : delete globalThis[name]);
+      Object.defineProperty(globalThis, name, { configurable: true, value });
+    }
+    const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
+    await build({
+      stdin: {
+        resolveDir: rootPath,
+        loader: "tsx",
+        contents: `
+import React, {act} from 'react';
+import {createRoot} from 'react-dom/client';
+import LiveExecutionDialog from './src/components/liveExecution/LiveExecutionDialog';
+import {NavbarLiveExecutionProvider, extractReadableLiveSnippet, formatCleanLiveTaskName} from './src/components/liveExecution/LiveExecutionSharedContext';
+import {NavbarLiveExecutionTicker} from './src/components/liveExecution/NavbarLiveExecutionTicker';
+import {setLocale} from './src/i18n';
+export {extractReadableLiveSnippet, formatCleanLiveTaskName};
+export async function mount(sessions){
+  await setLocale('zh-CN');
+  globalThis.__tickerEnabledCalls = 0;
+  globalThis.__liveDisplayFeed={clearSessions:()=>{},connected:true,connectionState:'connected',sessions,cacheEnabled:true,setCacheEnabled:()=>{}};
+  const root=createRoot(document.getElementById('root'));
+  const flush=fn=>act(async()=>{fn?.();await new Promise(resolve=>setTimeout(resolve,0));});
+  await flush(()=>root.render(
+    <NavbarLiveExecutionProvider>
+      <NavbarLiveExecutionTicker />
+      <LiveExecutionDialog />
+    </NavbarLiveExecutionProvider>
+  ));
+  return {flush,cleanup:async()=>{await flush(()=>root.unmount());delete globalThis.__liveDisplayFeed;delete globalThis.__tickerEnabledCalls;await setLocale('zh-CN')}};
+}
+`,
+      },
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      packages: "external",
+      jsx: "automatic",
+      alias: { "@": path.join(rootPath, "src") },
+      define: { "import.meta.env": "{}" },
+      outfile: output,
+      logLevel: "silent",
+      plugins: [{
+        name: "stub-live-feed",
+        setup(builder) {
+          builder.onLoad({ filter: /hooks[\\/]useLlmLiveFeed\.ts$/ }, () => ({
+            contents: "export function useLlmLiveFeed(input){ if (input?.enabled !== false) globalThis.__tickerEnabledCalls += 1; return globalThis.__liveDisplayFeed; }",
+            loader: "ts",
+          }));
+        },
+      }],
+    });
+    const mod = await import(pathToFileURL(output).href);
+
+    // Snippet extractor strips JSON keys/braces and extracts readable Chinese text
+    const jsonPreview = `"missingObligations": [\n  {\n    "kind": "forbidden_crossing",\n    "summary": "章末炖肉飘香并引发院邻闻香，提前触碰小灶禁区。",\n    "evidence": "油热了，肉片`;
+    assert.equal(mod.extractReadableLiveSnippet(jsonPreview, "等待中"), "油热了，肉片");
+
+    const sessions = [
+      {
+        context: {
+          interactionId: "s-active-1",
+          label: "章节正文验收 · novel.chapter.acceptance@v1",
+          mode: "structured",
+          provider: "deepseek",
+          model: "deepseek-chat",
+        },
+        seq: 2,
+        phase: "streaming",
+        phaseMessage: "正在生成",
+        preview: jsonPreview,
+        totalChars: jsonPreview.length,
+        reasoning: "",
+        totalReasoningChars: 0,
+        startedAt: new Date(Date.now() - 4200).toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ];
+    assert.equal(mod.formatCleanLiveTaskName(sessions[0]), "章节正文验收");
+    mounted = await mod.mount(sessions);
+    const document = dom.window.document;
+
+    // Single shared SSE subscription (only Provider enabled; Dialog reused it)
+    assert.equal(globalThis.__tickerEnabledCalls, 1, "Provider and LiveExecutionDialog must share one SSE subscription");
+
+    const ticker = document.querySelector("[data-navbar-live-ticker]");
+    assert.ok(ticker, "navbar live ticker must render when activeCount > 0");
+    assert.match(ticker.textContent, /章节正文验收/);
+    assert.doesNotMatch(ticker.textContent, /novel\.chapter\.acceptance/, "prompt key must be stripped from navbar ticker");
+    assert.doesNotMatch(ticker.className, /rounded-full|border-/, "navbar ticker must stay borderless and natural");
+    assert.match(ticker.textContent, /正在生成/);
+    assert.match(ticker.textContent, /油热了，肉片/);
+
+    // Clicking the navbar ticker opens the full LiveExecutionDialog popup
+    await mounted.flush(() => ticker.click());
+    assert.match(document.body.textContent, /AI 创作实况/);
+    assert.match(document.body.textContent, /missingObligations/);
+  } finally {
+    await mounted?.cleanup();
+    if (fs.existsSync(output)) fs.unlinkSync(output);
+    dom.window.close();
+    restore.reverse().forEach((restoreGlobal) => restoreGlobal());
+  }
+});

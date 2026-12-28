@@ -17,6 +17,7 @@ import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { applyReviewSuggestions } from "./discussion/draft";
 import { ReviewDiscussion } from "./discussion/ReviewDiscussion";
 
@@ -182,21 +183,20 @@ export function DirectorChapterPlanEditor({
       >
         <div className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-2">
           {opened.length > 1 ? (
-            <label className="grid gap-1 text-sm">
-              {uiI18n.t("finalReviewSelectChapter", {ns: "directorNext"})}<select
-                className="rounded-md border border-input bg-background px-3 py-2"
+            <div className="grid gap-1 text-sm">
+              <span>{uiI18n.t("finalReviewSelectChapter", {ns: "directorNext"})}</span>
+              <Select
+                size="md"
+                aria-label={uiI18n.t("finalReviewSelectChapter", {ns: "directorNext"})}
                 value={selectedId}
                 disabled={mutation.isPending}
-                onChange={(event) => setSelectedId(event.target.value)}
-              >
-                {opened.map(({ plan }) => (
-                  <option key={plan.id} value={plan.id}>
-                    {chapterTitle(plan)}
-                    {changed.some((row) => row.plan.id === plan.id) ? (" " + uiI18n.t("proseUnsaved", {ns: "directorNext"})) : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onValueChange={setSelectedId}
+                options={opened.map(({ plan }) => ({
+                  value: plan.id,
+                  label: `${chapterTitle(plan)}${changed.some((row) => row.plan.id === plan.id) ? (" " + uiI18n.t("proseUnsaved", {ns: "directorNext"})) : ""}`,
+                }))}
+              />
+            </div>
           ) : (
             <h3 className="font-medium">{chapterTitle(plan)}</h3>
           )}

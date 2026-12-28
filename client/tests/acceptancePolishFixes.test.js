@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mountEnvironment } from "./support/strictComponentHarness.js";
 
 test("KnowledgeLibraryOverview and KnowledgeDocumentsTab clarify direct-read availability vs vector indexing", async (t) => {
-  const { require, document, components } = await mountEnvironment(
+  const { require, document, dom, components } = await mountEnvironment(
     t,
     "http://localhost/",
     [
@@ -110,7 +110,7 @@ test("KnowledgeLibraryOverview and KnowledgeDocumentsTab clarify direct-read ava
 });
 
 test("BookLearningSection renders chapter count in reference source options and clarifies direct read", async (t) => {
-  const { require, document, components } = await mountEnvironment(
+  const { require, document, dom, components } = await mountEnvironment(
     t,
     "http://localhost/",
     [
@@ -159,7 +159,15 @@ test("BookLearningSection renders chapter count in reference source options and 
 
     const body = document.body.textContent ?? "";
     assert.ok(body.includes("无需先建立向量索引"));
-    const option = [...document.querySelectorAll("option")].find((o) => o.value === "knowledge_document::doc-3ch");
+    const trigger = document.querySelector('[role="combobox"]');
+    assert.ok(trigger);
+    await act(async () => {
+      trigger.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    for (let i = 0; i < 2; i += 1) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    }
+    const option = [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.trim() === "三章参考稿（3 章）");
     assert.ok(option);
     assert.equal(option.textContent?.trim(), "三章参考稿（3 章）");
   } finally {
@@ -170,7 +178,7 @@ test("BookLearningSection renders chapter count in reference source options and 
 });
 
 test("DirectorStart respects initialDriver=auto and updates when remounted with a different driver", async (t) => {
-  const { require, document, components } = await mountEnvironment(
+  const { require, document, dom, components } = await mountEnvironment(
     t,
     "http://localhost/",
     [
@@ -241,7 +249,7 @@ test("DirectorStart respects initialDriver=auto and updates when remounted with 
 });
 
 test("DirectorRunHistoryPage, presentApiError, and localizeStreamFrame localize restart pause without exposing server_restarted", async (t) => {
-  const { require, document, components } = await mountEnvironment(
+  const { require, document, dom, components } = await mountEnvironment(
     t,
     "http://localhost/",
     [

@@ -307,61 +307,66 @@ export function ManuscriptReviewPanel({
   };
 
   return (
-    <div className="space-y-6">
-      <p className="rounded-md bg-muted/40 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
-        {t("readerStudio.manuscriptReview.intro")}
-      </p>
-
+    <div className="space-y-5">
       {!preview ? (
-        <section className="space-y-3 rounded-lg bg-muted/30 p-4">
-          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-            <span>{t("readerStudio.manuscriptReview.requestLabel")}</span>
-            <textarea
-              rows={2}
-              value={userRequest}
-              onChange={(e) => setUserRequest(e.target.value)}
-              placeholder={t("readerStudio.manuscriptReview.requestPlaceholder")}
-              className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-            />
-          </label>
-
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              t("readerStudio.manuscriptReview.quickPromptVoice"),
-              t("readerStudio.manuscriptReview.quickPromptRepeat"),
-              t("readerStudio.manuscriptReview.quickPromptRomance"),
-            ].map((sample) => (
-              <button
-                key={sample}
-                type="button"
-                onClick={() => setUserRequest(sample)}
-                className="rounded-md bg-background/80 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                {sample}
-              </button>
-            ))}
+        <section className="space-y-3 rounded-xl border border-border/60 bg-background p-4">
+          <div className="space-y-1">
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-foreground">
+              <span>{t("readerStudio.manuscriptReview.requestLabel")}</span>
+              <textarea
+                rows={2}
+                value={userRequest}
+                onChange={(e) => setUserRequest(e.target.value)}
+                placeholder={t("readerStudio.manuscriptReview.requestPlaceholder")}
+                className="rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+              />
+            </label>
+            <p className="text-xs leading-5 text-muted-foreground">
+              {t("readerStudio.manuscriptReview.intro")}
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button
-              type="button"
-              size="sm"
-              disabled={!userRequest.trim() || planMutation.isPending}
-              onClick={() => planMutation.mutate(false)}
-            >
-              {planMutation.isPending ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : <Sparkles className="mr-1.5 size-3.5" />}
-              <span>{planMutation.isPending ? t("readerStudio.manuscriptReview.planning") : t("readerStudio.manuscriptReview.planAction")}</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={startCheckupMutation.isPending}
-              onClick={() => startCheckupMutation.mutate()}
-            >
-              {startCheckupMutation.isPending ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : <CheckCircle2 className="mr-1.5 size-3.5" />}
-              <span>{startCheckupMutation.isPending ? t("readerStudio.manuscriptReview.startingCheckup") : t("readerStudio.manuscriptReview.startCheckupAction")}</span>
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/40 pt-3">
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                t("readerStudio.manuscriptReview.quickPromptVoice"),
+                t("readerStudio.manuscriptReview.quickPromptRepeat"),
+                t("readerStudio.manuscriptReview.quickPromptRomance"),
+              ].map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  onClick={() => setUserRequest(sample)}
+                  className="rounded-full bg-muted/45 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  {sample}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                disabled={startCheckupMutation.isPending}
+                onClick={() => startCheckupMutation.mutate()}
+              >
+                {startCheckupMutation.isPending ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : <CheckCircle2 className="mr-1.5 size-3.5" />}
+                <span>{startCheckupMutation.isPending ? t("readerStudio.manuscriptReview.startingCheckup") : t("readerStudio.manuscriptReview.startCheckupAction")}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 text-xs"
+                disabled={!userRequest.trim() || planMutation.isPending}
+                onClick={() => planMutation.mutate(false)}
+              >
+                {planMutation.isPending ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : <Sparkles className="mr-1.5 size-3.5" />}
+                <span>{planMutation.isPending ? t("readerStudio.manuscriptReview.planning") : t("readerStudio.manuscriptReview.planAction")}</span>
+              </Button>
+            </div>
           </div>
 
           {draftPlan ? (

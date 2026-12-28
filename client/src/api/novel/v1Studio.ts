@@ -8,6 +8,7 @@ import type {
   ConfirmedAuthorPreferenceRule,
   ConfirmedBookUnderstanding,
   IndependentReaderRunResult,
+  IndependentReaderSavedMemories,
   ReaderPersonaType,
   ResolvedAuthorPreferenceStack,
   SafeChapterRewritePreviewResult,
@@ -73,6 +74,17 @@ export async function runNovelIndependentReader(
   const { data } = await apiClient.post<ApiResponse<IndependentReaderRunResult>>(
     `/novels/${novelId}/v1/reader/cold-read`,
     payload,
+  );
+  return data;
+}
+
+export async function getNovelIndependentReaderMemories(
+  novelId: string,
+  params?: { persona?: ReaderPersonaType },
+) {
+  const { data } = await apiClient.get<ApiResponse<IndependentReaderSavedMemories>>(
+    `/novels/${novelId}/v1/reader/memories`,
+    { params },
   );
   return data;
 }
