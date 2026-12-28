@@ -279,7 +279,7 @@ export async function completeQuickSetup(
   }
   await reloadProviderSecretCache(provider);
   evictSharedLimiters(provider);
-  await saveLLMSelectionSettings({ provider, model }, { initializeOnly });
+  const activeSelection = await saveLLMSelectionSettings({ provider, model }, { initializeOnly });
   await Promise.all(MODEL_ROUTE_TASK_TYPES.map((taskType) => upsertModelRouteConfig(taskType, {
     provider,
     model,
@@ -292,6 +292,7 @@ export async function completeQuickSetup(
     status: await getQuickSetupStatus(),
     provider,
     model,
+    activeSelection,
     plainConnectionReady: plainReady,
     structuredConnectionReady: structuredReady,
   };

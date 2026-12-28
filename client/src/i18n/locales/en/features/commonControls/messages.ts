@@ -33,6 +33,7 @@ export default {
   "selectProvider": "Select provider",
   "configureProviderFirst": "Please configure an available provider first",
   "selectModel": "Select model",
+  "searchModels": "Search models",
   "noModelsAvailable": "No models available",
   "noModelsAvailableEmpty": "No models available",
   "temperatureTooltip": "Higher temperature means more divergence; 0.3–0.7 is recommended for structural planning.",
