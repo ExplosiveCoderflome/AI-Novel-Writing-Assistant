@@ -149,9 +149,22 @@ func TestCallbackQueryAndPlainReplyApproval(t *testing.T) {
 		t.Fatalf("owner callback failed: %v", err)
 	}
 
-	// 3. Plain-text "同意" resolves single pending gate without hex ID.
+	// 3. Owner demo:ack callback updates the demo card in place without touching gates.
 	if _, _, err := cli.HandleUpdate(Update{
 		UpdateID: 3,
+		CallbackQuery: &CallbackQuery{
+			ID:      "cb-demo",
+			From:    User{ID: 42},
+			Message: &Message{MessageID: 12, Chat: Chat{ID: 42}, Text: "[已升级为新版确认卡片]"},
+			Data:    "demo:ack",
+		},
+	}); err != nil {
+		t.Fatalf("demo:ack callback failed: %v", err)
+	}
+
+	// 4. Plain-text "同意" resolves single pending gate without hex ID.
+	if _, _, err := cli.HandleUpdate(Update{
+		UpdateID: 4,
 		Message:  &Message{MessageID: 11, Chat: Chat{ID: 42}, Text: "同意"},
 	}); err != nil {
 		t.Fatalf("plain-text reply approval failed: %v", err)
