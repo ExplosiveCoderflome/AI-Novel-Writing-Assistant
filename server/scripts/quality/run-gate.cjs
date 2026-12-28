@@ -125,6 +125,7 @@ const tests = [
   "tests/novelContinuationReferenceHardening.test.js",
   "tests/directorManualRecoveryLock.test.js",
   "tests/directorTaskStateWriter.test.js",
+  "tests/directorLaunchContractImmutable.test.js",
   "tests/novelWorkflowBootstrapBody.test.js",
   "tests/directorReadPathsArePure.test.js",
   "tests/directorTaskFactInspection.test.js",

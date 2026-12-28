@@ -16,6 +16,36 @@ try {
 } finally {
   Module._load = originalLoad;
 }
+const { AppError, errorHandler } = require("../dist/middleware/errorHandler.js");
+
+function assertImmutableError(error, conflictField) {
+  assert.ok(error instanceof AppError);
+  assert.equal(error.statusCode, 409);
+  assert.equal(error.details?.code, "DIRECTOR_LAUNCH_CONTRACT_IMMUTABLE");
+  if (conflictField) assert.equal(error.details?.conflictField, conflictField);
+  assert.equal(error.details?.uiMessage?.key, "serviceErrors:directorLaunchContractImmutable");
+  assert.doesNotMatch(error.message, /launch contract/i);
+  return true;
+}
+
+function handleError(error) {
+  let status;
+  let body;
+  errorHandler(
+    error,
+    { method: "POST", originalUrl: "/api/novel-workflows/fixture" },
+    {
+      locals: {},
+      setHeader() {},
+      status(value) {
+        status = value;
+        return { json(payload) { body = payload; } };
+      },
+    },
+    () => {},
+  );
+  return { status, body };
+}
 
 function createWorkflow(seedPayload) {
   const bootstrapCalls = [];
@@ -59,6 +89,7 @@ test("ordinary task initialization rejects changes to the created launch contrac
   });
   const writer = new DirectorTaskStateWriter(workflow);
 
+  let caught;
   await assert.rejects(
     writer.initializeTask({
       workflowTaskId: "task-existing",
@@ -66,8 +97,17 @@ test("ordinary task initialization rejects changes to the created launch contrac
       title: "新任务",
       directorState: stateFor("改写后的创意", "story_macro"),
     }),
-    /launch contract/i,
+    (error) => {
+      caught = error;
+      return assertImmutableError(error, "directorInput");
+    },
   );
+  const response = handleError(caught);
+  assert.equal(response.status, 409);
+  assert.equal(response.body.code, "DIRECTOR_LAUNCH_CONTRACT_IMMUTABLE");
+  assert.deepEqual(response.body.uiMessage, { key: "serviceErrors:directorLaunchContractImmutable" });
+  assert.equal(response.body.conflictField, undefined);
+  assert.doesNotMatch(JSON.stringify(response.body), /launch contract|conflictField/i);
   assert.equal(workflow.bootstrapCalls.length, 0);
 });
 
@@ -121,14 +161,14 @@ test("unbound candidate first finalization fills absent launch fields without ch
       title: "不能改写既有模式",
       directorState: {
         launch: {
-          directorInput: { idea: "候选阶段的原始创意", runMode: "auto_to_execution" },
+          directorInput: { idea: "候选阶段的原始创意", runMode: "auto_to_execution", writingLanguage: "zh-CN" },
           runMode: "full_book_autopilot",
           legacyContext: { idea: "候选阶段的原始创意" },
         },
         run: { directorSession: { phase: "candidate_selection" } },
       },
     }),
-    /launch contract/i,
+    (error) => assertImmutableError(error, "runMode"),
   );
   assert.equal(workflow.bootstrapCalls.length, 1);
 });
@@ -162,7 +202,14 @@ test("candidate confirmation cannot replace a launch contract after the task is 
         run: {},
       },
     }, { replaceLaunchContract: "candidate_confirmation" }),
-    /launch contract/i,
+    (error) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.statusCode, 409);
+      assert.equal(error.details?.code, "DIRECTOR_CANDIDATE_CONFIRMATION_CONFLICT");
+      assert.equal(error.details?.uiMessage?.key, "serviceErrors:directorCandidateConfirmationRequiresUnboundTask");
+      assert.doesNotMatch(error.message, /launch contract/i);
+      return true;
+    },
   );
   assert.equal(workflow.bootstrapCalls.length, 0);
 });
@@ -204,7 +251,7 @@ test("bound novel initialization cannot fill an absent typed launch field", asyn
   await assert.rejects(writer.initializeTask({
     workflowTaskId: "task-bound", novelId: "novel-bound", lane: "auto_director",
     directorState: { launch: { runMode: "auto_to_ready", provider: "openai", legacyContext: {} }, run: {} },
-  }), /launch contract/i);
+  }), (error) => assertImmutableError(error, "provider"));
   assert.deepEqual(writes, []);
 });
 
@@ -221,7 +268,14 @@ for (const identity of [
     await assert.rejects(writer.initializeTask({
       workflowTaskId: "task-invalid", ...identity,
       directorState: { launch: { runMode: "auto_to_ready", legacyContext: {} }, run: {} },
-    }, { replaceLaunchContract: "candidate_confirmation" }), /launch contract|candidate confirmation/i);
+    }, { replaceLaunchContract: "candidate_confirmation" }), (error) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.statusCode, 409);
+      assert.equal(error.details?.code, "DIRECTOR_CANDIDATE_CONFIRMATION_CONFLICT");
+      assert.equal(error.details?.uiMessage?.key, "serviceErrors:directorCandidateConfirmationRequiresUnboundTask");
+      assert.doesNotMatch(error.message, /launch contract/i);
+      return true;
+    });
     assert.deepEqual(writes, []);
   });
 }

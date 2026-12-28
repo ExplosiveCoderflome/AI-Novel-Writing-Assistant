@@ -529,6 +529,8 @@ export default {
   "theBookSetupStatusChangedRefreshAndTryAgain": "开书操作状态已更新，请刷新后重试。",
   "invalidOpeningSeed": "无法读取已保存的开书设置。请返回开书页核对设置。",
   "openingRetryChanged": "开书任务或模型设置已变更，请刷新后重新选择。",
+  "directorLaunchContractImmutable": "导演任务创建后的初始启动配置不可直接修改，请刷新页面或在任务重试中切换设置。",
+  "directorCandidateConfirmationRequiresUnboundTask": "只有尚未立项的自动导演开书任务才能确认候选方向。",
   "openingRetryUnavailable": "所选供应商已停用或配置不完整，请重新选择模型。",
   "theBookStatusChangedWaitForWritingToFinishBefore": "本书创作状态已变化，请等待创作结束再补齐。",
   "theBooksWorldbuildingChangedElsewhereRefreshAndTryAgain": "本书世界设定已被其他操作更新，请刷新后重试。",
