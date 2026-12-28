@@ -15,7 +15,7 @@ import type {
 import { getNovelSecondDraftSession } from "@/api/novel";
 import { Button } from "@/components/ui/button";
 import { localizeMessage, useTranslation } from "@/i18n";
-import type { DirectorEditorRevisionFocus } from "./editing/DirectorChapterEditor";
+import type { DirectorEditorRevisionFocus, DirectorEditorRevisionQueueItem } from "./editing/DirectorChapterEditor";
 import type { WorkspaceChapter } from "./model";
 
 export interface ChapterSecondDraftCompanionTabProps {
@@ -24,7 +24,12 @@ export interface ChapterSecondDraftCompanionTabProps {
   preview?: boolean;
   onSwitchChapter?: (chapterId: string, locateQuote?: string, occurrenceIndex?: number) => void;
   onLocateQuoteInChapter?: (quote: string, occurrenceIndex?: number) => void;
-  onOpenChapterDeepEdit?: (chapterId: string, revisionFocus?: DirectorEditorRevisionFocus | null) => void;
+  onOpenChapterDeepEdit?: (
+    chapterId: string,
+    revisionFocus?: DirectorEditorRevisionFocus | null,
+    queue?: DirectorEditorRevisionQueueItem[],
+    queueIndex?: number,
+  ) => void;
   onOpenStudioTab?: (tab: "reader" | "second_draft") => void;
   onSwitchToReader?: () => void;
   onPendingCountChange?: (count: number) => void;
@@ -108,19 +113,33 @@ export function ChapterSecondDraftCompanionTab({
     onLocateQuoteInChapter?.(prop.targetQuote, 0);
   };
 
+  const buildFocusForProposal = (prop: SecondDraftProposalItem): DirectorEditorRevisionFocus => ({
+    key: `second-draft:${prop.proposalId}:${Date.now()}`,
+    proposalId: prop.proposalId,
+    source: prop.source ?? "second_draft_scan",
+    title: `${t("readerStudio.inspector.tabSecondDraft")} · ${passLabel(prop.pass)}`,
+    detail: prop.reason,
+    instruction: prop.replacementText
+      ? t("readerStudio.handoff.proposalInstructionWithSuggestion", {
+          reason: prop.reason,
+          replacement: prop.replacementText,
+        })
+      : prop.reason,
+    quote: prop.targetQuote || null,
+    readerFeedback: prop.handoff?.readerFeedback ?? null,
+    keepFacts: prop.handoff?.keepFacts,
+    affectedChapterOrders: prop.handoff?.affectedChapterOrders,
+  });
+
   const openProposalInDeepEdit = (prop: SecondDraftProposalItem) => {
-    onOpenChapterDeepEdit?.(prop.chapterId, {
-      key: `second-draft:${prop.proposalId}:${Date.now()}`,
-      title: `${t("readerStudio.inspector.tabSecondDraft")} · ${passLabel(prop.pass)}`,
-      detail: prop.reason,
-      instruction: prop.replacementText
-        ? t("readerStudio.inspector.deepEditInstructionWithSuggestion", {
-            reason: prop.reason,
-            suggestion: prop.replacementText,
-          })
-        : prop.reason,
-      quote: prop.targetQuote,
-    });
+    const queue: DirectorEditorRevisionQueueItem[] = visibleProposals.map((item) => ({
+      chapterId: item.chapterId,
+      chapterOrder: item.chapterOrder,
+      chapterTitle: item.chapterTitle,
+      focus: buildFocusForProposal(item),
+    }));
+    const idx = Math.max(0, visibleProposals.findIndex((item) => item.proposalId === prop.proposalId));
+    onOpenChapterDeepEdit?.(prop.chapterId, queue[idx]?.focus ?? buildFocusForProposal(prop), queue, idx);
   };
 
   const passLabel = (pass: SecondDraftPassType): string => {
@@ -142,6 +161,12 @@ export function ChapterSecondDraftCompanionTab({
     switch (status) {
       case "accepted":
         return t("readerStudio.secondDraft.statusAccepted");
+      case "handed_off":
+        return t("readerStudio.secondDraft.statusHandedOff");
+      case "modified_unverified":
+        return t("readerStudio.secondDraft.statusModifiedUnverified");
+      case "confirmed_keep":
+        return t("readerStudio.secondDraft.statusConfirmedKeep");
       case "skipped":
         return t("readerStudio.secondDraft.statusSkipped");
       default:

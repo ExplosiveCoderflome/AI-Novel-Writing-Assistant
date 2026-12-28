@@ -14,13 +14,36 @@ export type SecondDraftPassType = typeof SECOND_DRAFT_PASS_TYPES[number];
 
 export const SECOND_DRAFT_PROPOSAL_STATUSES = [
   "pending",
+  "handed_off",
+  "modified_unverified",
   "accepted",
+  "confirmed_keep",
   "rejected",
   "skipped",
   "stale",
 ] as const;
 
 export type SecondDraftProposalStatus = typeof SECOND_DRAFT_PROPOSAL_STATUSES[number];
+
+export const REVISION_ISSUE_SOURCES = [
+  "second_draft_scan",
+  "independent_reader",
+  "focused_review",
+  "director_quality_debt",
+  "character_impact",
+] as const;
+
+export type RevisionIssueSource = typeof REVISION_ISSUE_SOURCES[number];
+
+export interface RevisionIssueHandoffMeta {
+  source: RevisionIssueSource;
+  sourceLabel?: string;
+  readerFeedback?: string | null;
+  keepFacts?: string[];
+  affectedChapterOrders?: number[];
+  authorNote?: string | null;
+  modifiedContentHash?: string | null;
+}
 
 export const secondDraftProposalModelSchema = z.object({
   pass: z.enum(SECOND_DRAFT_PASS_TYPES),
@@ -59,6 +82,31 @@ export interface SecondDraftProposalItem {
   impactWarningUiMessage?: UiMessage | null;
   dependsOnChapterOrders: number[];
   status: SecondDraftProposalStatus;
+  /** Origin of the issue (defaults to second_draft_scan for AI-generated second-draft proposals). */
+  source?: RevisionIssueSource;
+  /** Unified handoff context carried across Independent Reader, Second Draft, Deep Revision, and Book Edit. */
+  handoff?: RevisionIssueHandoffMeta | null;
+}
+
+export interface SecondDraftEnqueueIssueInput {
+  chapterId?: string;
+  chapterOrder: number;
+  pass?: SecondDraftPassType;
+  priority?: "p0" | "p1" | "p2";
+  source: RevisionIssueSource;
+  reason: string;
+  targetQuote?: string | null;
+  replacementText?: string | null;
+  readerFeedback?: string | null;
+  keepFacts?: string[];
+  affectedChapterOrders?: number[];
+  impactWarning?: string | null;
+}
+
+export interface SecondDraftEnqueueIssueResult {
+  session: SecondDraftPendingSession;
+  proposal: SecondDraftProposalItem;
+  deduplicated: boolean;
 }
 
 export interface SecondDraftPlan {

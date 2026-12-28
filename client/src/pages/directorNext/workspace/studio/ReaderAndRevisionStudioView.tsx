@@ -13,6 +13,7 @@ import { getNovelConfirmedUnderstanding, previewNovelGoalChangeImpact } from "@/
 import { toast } from "@/components/ui/toast";
 import { presentErrorMessage, useTranslation } from "@/i18n";
 import { readableChapter, type WorkspaceBook } from "../model";
+import type { DirectorEditorRevisionFocus, DirectorEditorRevisionQueueItem } from "../editing/DirectorChapterEditor";
 import { WorkspaceSurface } from "../WorkspaceSurface";
 import { BookConsensusBar } from "./BookConsensusBar";
 import { ReaderCurveSection, type ReaderQuoteLocateRequest } from "./ReaderCurveSection";
@@ -36,6 +37,12 @@ interface ReaderAndRevisionStudioViewProps {
     quote?: string,
     occurrenceIndex?: number,
   ) => void;
+  onOpenChapterDeepEdit?: (
+    chapterId: string,
+    revisionFocus?: DirectorEditorRevisionFocus | null,
+    queue?: DirectorEditorRevisionQueueItem[],
+    queueIndex?: number,
+  ) => void;
   onChapterContentUpdated?: () => Promise<void> | void;
   onOpenProductionFlow?: () => void;
   initialStudioRequest?: {
@@ -56,6 +63,7 @@ export function ReaderAndRevisionStudioView({
   onHandoffToBookEdit,
   onLocateQuote,
   onInspectChapterInProse,
+  onOpenChapterDeepEdit,
   onChapterContentUpdated,
   onOpenProductionFlow,
   initialStudioRequest = null,
@@ -267,6 +275,8 @@ export function ReaderAndRevisionStudioView({
               rangePrefill={readerRangePrefill}
               onLocateQuote={onLocateQuote}
               onInspectChapterInProse={onInspectChapterInProse}
+              onOpenChapterDeepEdit={onOpenChapterDeepEdit}
+              onOpenSecondDraftTab={() => selectTab("second_draft")}
               onOpenProductionFlow={onOpenProductionFlow}
               onOpenPreferences={() => selectTab("preferences")}
             />
@@ -281,6 +291,8 @@ export function ReaderAndRevisionStudioView({
               preview={preview}
               onApplied={onChapterContentUpdated}
               onInspectChapterInProse={onInspectChapterInProse}
+              onOpenChapterDeepEdit={onOpenChapterDeepEdit}
+              onHandoffToBookEdit={onHandoffToBookEdit}
               onOpenProductionFlow={onOpenProductionFlow}
               onOpenPreferences={() => selectTab("preferences")}
               onJumpToReader={(range) => {

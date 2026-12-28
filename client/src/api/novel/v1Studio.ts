@@ -13,6 +13,8 @@ import type {
   ResolvedAuthorPreferenceStack,
   SafeChapterRewritePreviewResult,
   SecondDraftBatchApplyResult,
+  SecondDraftEnqueueIssueInput,
+  SecondDraftEnqueueIssueResult,
   SecondDraftPassType,
   SecondDraftPendingSession,
   SecondDraftPlan,
@@ -170,6 +172,17 @@ export async function updateNovelSecondDraftSession(
 ) {
   const { data } = await apiClient.put<ApiResponse<SecondDraftPendingSession | null>>(
     `/novels/${novelId}/v1/second-draft/session`,
+    payload,
+  );
+  return data;
+}
+
+export async function enqueueNovelSecondDraftIssue(
+  novelId: string,
+  payload: SecondDraftEnqueueIssueInput,
+) {
+  const { data } = await apiClient.post<ApiResponse<SecondDraftEnqueueIssueResult>>(
+    `/novels/${novelId}/v1/second-draft/session/issues`,
     payload,
   );
   return data;

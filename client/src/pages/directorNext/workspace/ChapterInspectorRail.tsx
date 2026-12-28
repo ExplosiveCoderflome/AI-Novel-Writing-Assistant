@@ -7,7 +7,7 @@ import { useTranslation } from "@/i18n";
 import { ChapterReferencePanelBody } from "./ChapterReferencePanel";
 import { ChapterReaderCompanionTab, type CompanionCurvePayload } from "./ChapterReaderCompanionTab";
 import { ChapterSecondDraftCompanionTab } from "./ChapterSecondDraftCompanionTab";
-import type { DirectorEditorRevisionFocus } from "./editing/DirectorChapterEditor";
+import type { DirectorEditorRevisionFocus, DirectorEditorRevisionQueueItem } from "./editing/DirectorChapterEditor";
 import type { WorkspaceChapter } from "./model";
 
 export type ChapterInspectorTab = "reference" | "reader" | "second_draft";
@@ -34,7 +34,12 @@ export interface ChapterInspectorRailProps {
   onCurveDataChange?: (payload: CompanionCurvePayload | null) => void;
   onSwitchChapter?: (chapterId: string, locateQuote?: string, occurrenceIndex?: number) => void;
   onLocateQuoteInChapter?: (quote: string, occurrenceIndex?: number) => void;
-  onOpenChapterDeepEdit?: (chapterId: string, revisionFocus?: DirectorEditorRevisionFocus | null) => void;
+  onOpenChapterDeepEdit?: (
+    chapterId: string,
+    revisionFocus?: DirectorEditorRevisionFocus | null,
+    queue?: DirectorEditorRevisionQueueItem[],
+    queueIndex?: number,
+  ) => void;
   onHandoffToBookEdit?: (prompt: string) => void;
 }
 
@@ -226,6 +231,7 @@ export function ChapterInspectorRail({
             onCurveDataChange={onCurveDataChange}
             onSwitchChapter={onSwitchChapter}
             onLocateQuoteInChapter={onLocateQuoteInChapter}
+            onOpenChapterDeepEdit={onOpenChapterDeepEdit}
             onHandoffToBookEdit={onHandoffToBookEdit}
             onSwitchToSecondDraft={() => onTabChange("second_draft")}
             onOpenStudioTab={onOpenStudioTab}

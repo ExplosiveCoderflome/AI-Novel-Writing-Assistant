@@ -1,0 +1,173 @@
+require("../scripts/testing/sqlite-preload.cjs");
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const express = require("express");
+const { z } = require("zod");
+const { prisma } = require("../dist/db/prisma.js");
+const { registerNovelV1StudioRoutes } = require("../dist/modules/novel/production/http/novelV1StudioRoutes.js");
+const editing = require("../dist/services/novel/editing/index.js");
+const { secondDraftPlanPrompt } = require("../dist/prompting/prompts/novel/editing/secondDraft.prompts.js");
+
+async function cleanupNovel(novelId) {
+  await prisma.novelSnapshot.deleteMany({ where: { novelId } });
+  await prisma.chapter.deleteMany({ where: { novelId } });
+  await prisma.novel.deleteMany({ where: { id: novelId } });
+}
+
+test("Stage A (A2/A3/A6): enqueue reader issue preserves active plan, deduplicates, and supports full lifecycle via HTTP", async (t) => {
+  const novelId = "stage-a-handoff-loop";
+  const ch1 = `${novelId}-ch1`;
+  const ch2 = `${novelId}-ch2`;
+  await cleanupNovel(novelId);
+  t.after(async () => {
+    await cleanupNovel(novelId);
+  });
+
+  await prisma.novel.create({ data: { id: novelId, title: "Stage A 联调测试书" } });
+  await prisma.chapter.createMany({
+    data: [
+      { id: ch1, novelId, order: 1, title: "第一章 借粮", content: "何雨柱摸了摸粮本，冷冷地看着门外。秦淮茹愣住了。" },
+      { id: ch2, novelId, order: 2, title: "第二章 交锋", content: "院里人议论纷纷，何雨柱不紧不慢地关上了门。" },
+    ],
+  });
+
+  // Mount real Express router for HTTP end-to-end validation
+  const app = express();
+  app.use(express.json());
+  const router = express.Router();
+  registerNovelV1StudioRoutes({ router, idParamsSchema: z.object({ id: z.string().min(1) }) });
+  app.use("/novels", router);
+  app.use((err, _req, res, _next) => {
+    res.status(err.statusCode || 500).json({ success: false, error: err.message });
+  });
+
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  t.after(() => server.close());
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  // 1. Seed an existing multi-chapter plan first
+  const seeded = await editing.persistSecondDraftPendingSession({
+    novelId,
+    plan: {
+      planId: "plan-multi-1",
+      novelId,
+      summary: "原有跨章精修计划",
+      passesExecuted: ["continuity", "language"],
+      skippedPasses: [],
+      rejectedUnverifiedCount: 0,
+      createdAt: "2026-12-28T09:00:00Z",
+      proposals: [{
+        proposalId: "p-existing-1",
+        pass: "language",
+        priority: "p1",
+        chapterId: ch2,
+        chapterOrder: 2,
+        chapterTitle: "第二章 交锋",
+        sourceContentHash: "h2",
+        isWholeChapterRewrite: false,
+        targetQuote: "何雨柱不紧不慢地关上了门。",
+        replacementText: "何雨柱反手带上木门。",
+        quoteVerified: true,
+        quoteOccurrencesCount: 1,
+        reason: "动作更利落",
+        dependsOnChapterOrders: [],
+        status: "pending",
+        source: "second_draft_scan",
+      }],
+    },
+    fromChapterOrder: 1,
+    toChapterOrder: 2,
+  });
+  assert.equal(seeded.plan.proposals.length, 1);
+
+  // 2. Enqueue a reader issue via HTTP POST /:id/v1/second-draft/session/issues
+  const res1 = await fetch(`${baseUrl}/novels/${novelId}/v1/second-draft/session/issues`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      chapterId: ch1,
+      chapterOrder: 1,
+      source: "independent_reader",
+      reason: "主角重生契机交代太隐晦，读者产生困惑",
+      readerFeedback: "疑问：何雨柱怎么重生的？",
+      targetQuote: "何雨柱摸了摸粮本",
+      affectedChapterOrders: [1, 2],
+    }),
+  });
+  assert.equal(res1.status, 201);
+  const body1 = await res1.json();
+  assert.equal(body1.success, true);
+  assert.equal(body1.data.deduplicated, false);
+  assert.equal(body1.data.proposal.source, "independent_reader");
+  assert.equal(body1.data.proposal.quoteVerified, true);
+  assert.equal(body1.data.proposal.handoff.readerFeedback, "疑问：何雨柱怎么重生的？");
+  assert.deepEqual(body1.data.proposal.handoff.affectedChapterOrders, [1, 2]);
+  // Existing multi-chapter plan proposal MUST still be preserved!
+  assert.equal(body1.data.session.plan.proposals.length, 2);
+  assert.ok(body1.data.session.plan.proposals.some((p) => p.proposalId === "p-existing-1"));
+
+  const readerIssueId = body1.data.proposal.proposalId;
+
+  // 3. Re-enqueuing the same issue deduplicates cleanly
+  const resDup = await fetch(`${baseUrl}/novels/${novelId}/v1/second-draft/session/issues`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      chapterId: ch1,
+      chapterOrder: 1,
+      source: "independent_reader",
+      reason: "主角重生契机交代太隐晦，读者产生困惑",
+      readerFeedback: "疑问：何雨柱怎么重生的？",
+      targetQuote: "何雨柱摸了摸粮本",
+    }),
+  });
+  const bodyDup = await resDup.json();
+  assert.equal(bodyDup.data.deduplicated, true);
+  assert.equal(bodyDup.data.session.plan.proposals.length, 2);
+
+  // 4. Lifecycle transitions: pending -> handed_off -> modified_unverified -> confirmed_keep
+  let session = body1.data.session;
+  for (const nextStatus of ["handed_off", "modified_unverified", "confirmed_keep"]) {
+    const putRes = await fetch(`${baseUrl}/novels/${novelId}/v1/second-draft/session`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        proposalStatuses: { [readerIssueId]: nextStatus },
+        expectedSessionId: session.sessionId,
+        expectedPlanId: session.plan.planId,
+        expectedUpdatedAt: session.updatedAt,
+      }),
+    });
+    assert.equal(putRes.status, 200);
+    const putBody = await putRes.json();
+    assert.equal(putBody.success, true);
+    assert.equal(putBody.data.proposalStatuses[readerIssueId], nextStatus);
+    session = putBody.data;
+  }
+});
+
+test("Stage A (A3): secondDraftPlanPrompt injects non-stale independent reader feedback highlights", () => {
+  const messages = secondDraftPlanPrompt.render({
+    bookTitle: "梅雨信箱",
+    passes: ["structure", "language"],
+    hardForbiddenRules: ["严禁超自然力量"],
+    authorPreferences: ["用动作表达情绪"],
+    readerFeedbackHighlights: [{
+      chapterOrder: 3,
+      interestScore: 54,
+      fatigueLevel: 7,
+      emotionalShift: "略显拖沓",
+      openQuestions: ["老员工为何隐瞒信件？"],
+      speculations: ["猜测：老员工在保护某个人"],
+    }],
+    chapters: [{ order: 3, title: "第三章", content: "雨一直下。" }],
+  });
+
+  const humanText = String(messages[1].content);
+  assert.match(humanText, /已有独立试读反馈/);
+  assert.match(humanText, /第 3 章（兴趣 54\/100，疲劳 7\/10/);
+  assert.match(humanText, /老员工为何隐瞒信件/);
+  assert.match(humanText, /猜测：老员工在保护某个人/);
+});

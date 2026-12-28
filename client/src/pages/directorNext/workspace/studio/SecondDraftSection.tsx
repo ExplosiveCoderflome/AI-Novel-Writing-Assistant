@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, BookOpenCheck, Check, Loader2, RotateCcw, Wand2 } from "lucide-react";
+import { ArrowUpRight, BookOpenCheck, Check, Loader2, Maximize2, RotateCcw, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
 import type {
   SecondDraftPassType,
   SecondDraftPlan,
+  SecondDraftProposalItem,
   SecondDraftProposalStatus,
   SecondDraftUndoReceipt,
   SecondDraftUndoReceiptSummary,
@@ -19,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
+import type { DirectorEditorRevisionFocus, DirectorEditorRevisionQueueItem } from "../editing/DirectorChapterEditor";
 import type { WorkspaceChapter } from "../model";
 import { SafeChapterRewriteBox } from "./SafeChapterRewriteBox";
 import { StudioEmptyState } from "./StudioEmptyState";
@@ -37,6 +39,13 @@ interface SecondDraftSectionProps {
     quote?: string,
     occurrenceIndex?: number,
   ) => void;
+  onOpenChapterDeepEdit?: (
+    chapterId: string,
+    revisionFocus?: DirectorEditorRevisionFocus | null,
+    queue?: DirectorEditorRevisionQueueItem[],
+    queueIndex?: number,
+  ) => void;
+  onHandoffToBookEdit?: (prompt: string) => void;
   onOpenProductionFlow?: () => void;
   onOpenPreferences?: () => void;
 }
@@ -78,6 +87,8 @@ export function SecondDraftSection({
   onApplied,
   onJumpToReader,
   onInspectChapterInProse,
+  onOpenChapterDeepEdit,
+  onHandoffToBookEdit,
   onOpenProductionFlow,
   onOpenPreferences,
 }: SecondDraftSectionProps) {
@@ -139,9 +150,15 @@ export function SecondDraftSection({
 
   const statusLabel = (status: SecondDraftProposalStatus | undefined) => {
     if (status === "accepted") return t("readerStudio.secondDraft.statusAccepted");
+    if (status === "handed_off") return t("readerStudio.secondDraft.statusHandedOff");
+    if (status === "modified_unverified") return t("readerStudio.secondDraft.statusModifiedUnverified");
+    if (status === "confirmed_keep") return t("readerStudio.secondDraft.statusConfirmedKeep");
     if (status === "skipped") return t("readerStudio.secondDraft.statusSkipped");
     return t("readerStudio.secondDraft.statusPending");
   };
+
+  const canAutoApplyProposal = (proposal: SecondDraftProposalItem) =>
+    Boolean(proposal.targetQuote.trim() && proposal.replacementText.trim());
 
   const sessionQuery = useQuery({
     queryKey: ["novel-v1-second-draft-session", novelId],
@@ -156,13 +173,42 @@ export function SecondDraftSection({
   });
 
   useEffect(() => {
-    if (!sessionQuery.data || sessionHydrated) return;
+    if (!sessionQuery.data) return;
     const { pendingSession, undoableReceipts } = sessionQuery.data;
-    setUndoReceipts(undoableReceipts);
-    if (undoableReceipts[0]) {
-      setActiveUndoReceiptId(undoableReceipts[0].receiptId);
+    if (!sessionHydrated) {
+      setUndoReceipts(undoableReceipts);
+      if (undoableReceipts[0]) {
+        setActiveUndoReceiptId(undoableReceipts[0].receiptId);
+      }
+      if (pendingSession) {
+        setPlan(pendingSession.plan);
+        syncSessionMeta({
+          sessionId: pendingSession.sessionId,
+          planId: pendingSession.plan.planId,
+          updatedAt: pendingSession.updatedAt,
+        });
+        setExcludedIds(new Set(pendingSession.excludedProposalIds));
+        setProposalStatuses(pendingSession.proposalStatuses);
+        setSelectedPasses(pendingSession.selectedPasses.length ? pendingSession.selectedPasses : CORE_PASSES);
+        if (typeof pendingSession.fromChapterOrder === "number") {
+          setFromOrder(pendingSession.fromChapterOrder);
+        }
+        if (typeof pendingSession.toChapterOrder === "number") {
+          setToOrder(pendingSession.toChapterOrder);
+        }
+        setNextPassHint(pendingSession.nextPassHint);
+        setBatchCompleted(false);
+        if (pendingSession.plan.proposals.some((item) => (pendingSession.proposalStatuses[item.proposalId] ?? item.status) === "pending")) {
+          toast.info(t("readerStudio.secondDraft.restoredSessionHint", {
+            count: pendingSession.plan.proposals.filter((item) => (pendingSession.proposalStatuses[item.proposalId] ?? item.status) === "pending").length,
+          }));
+        }
+      }
+      setSessionHydrated(true);
+      return;
     }
-    if (pendingSession) {
+    // Reflect external session updates (e.g. reader issue enqueued or deep-edit saved) when no local save failed.
+    if (!persistFailedRef.current && pendingSession && pendingSession.updatedAt !== sessionMetaRef.current.updatedAt) {
       setPlan(pendingSession.plan);
       syncSessionMeta({
         sessionId: pendingSession.sessionId,
@@ -171,23 +217,109 @@ export function SecondDraftSection({
       });
       setExcludedIds(new Set(pendingSession.excludedProposalIds));
       setProposalStatuses(pendingSession.proposalStatuses);
-      setSelectedPasses(pendingSession.selectedPasses.length ? pendingSession.selectedPasses : CORE_PASSES);
-      if (typeof pendingSession.fromChapterOrder === "number") {
-        setFromOrder(pendingSession.fromChapterOrder);
-      }
-      if (typeof pendingSession.toChapterOrder === "number") {
-        setToOrder(pendingSession.toChapterOrder);
-      }
-      setNextPassHint(pendingSession.nextPassHint);
-      setBatchCompleted(false);
-      if (pendingSession.plan.proposals.some((item) => (pendingSession.proposalStatuses[item.proposalId] ?? item.status) === "pending")) {
-        toast.info(t("readerStudio.secondDraft.restoredSessionHint", {
-          count: pendingSession.plan.proposals.filter((item) => (pendingSession.proposalStatuses[item.proposalId] ?? item.status) === "pending").length,
-        }));
-      }
+      setUndoReceipts(undoableReceipts);
     }
-    setSessionHydrated(true);
   }, [sessionQuery.data, sessionHydrated, t]);
+
+  const updateProposalStatus = async (proposalId: string, nextStatus: SecondDraftProposalStatus) => {
+    if (preview || !plan) return;
+    const prevStatuses = proposalStatusesRef.current;
+    const nextStatuses = { ...prevStatuses, [proposalId]: nextStatus };
+    setProposalStatuses(nextStatuses);
+    proposalStatusesRef.current = nextStatuses;
+    try {
+      const meta = sessionMetaRef.current;
+      const updated = await updateNovelSecondDraftSession(novelId, {
+        proposalStatuses: { [proposalId]: nextStatus },
+        ...(meta.sessionId ? { expectedSessionId: meta.sessionId } : {}),
+        expectedPlanId: plan.planId,
+        ...(meta.updatedAt ? { expectedUpdatedAt: meta.updatedAt } : {}),
+      });
+      if (updated.success && updated.data) {
+        syncSessionMeta({
+          sessionId: updated.data.sessionId,
+          planId: updated.data.plan.planId,
+          updatedAt: updated.data.updatedAt,
+        });
+        setProposalStatuses(updated.data.proposalStatuses);
+        await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
+      }
+    } catch {
+      await refreshSessionState();
+    }
+  };
+
+  const buildDeepEditFocus = (prop: SecondDraftProposalItem): DirectorEditorRevisionFocus => ({
+    key: `second-draft:${prop.proposalId}:${Date.now()}`,
+    proposalId: prop.proposalId,
+    source: prop.source ?? "second_draft_scan",
+    title: `${t("readerStudio.inspector.tabSecondDraft")} · ${passLabel(prop.pass)}`,
+    detail: prop.reason,
+    instruction: prop.replacementText
+      ? t("readerStudio.handoff.proposalInstructionWithSuggestion", {
+          reason: prop.reason,
+          replacement: prop.replacementText,
+        })
+      : prop.reason,
+    quote: prop.targetQuote || null,
+    readerFeedback: prop.handoff?.readerFeedback ?? null,
+    keepFacts: prop.handoff?.keepFacts,
+    affectedChapterOrders: prop.handoff?.affectedChapterOrders,
+  });
+
+  const openProposalInDeepEdit = (prop: SecondDraftProposalItem) => {
+    if (!onOpenChapterDeepEdit || !plan) return;
+    const queueCandidates = plan.proposals.filter((item) => {
+      const st = proposalStatuses[item.proposalId] ?? item.status;
+      return item.proposalId === prop.proposalId || st === "pending" || st === "handed_off" || st === "modified_unverified";
+    });
+    const queue: DirectorEditorRevisionQueueItem[] = queueCandidates.map((item) => ({
+      chapterId: item.chapterId,
+      chapterOrder: item.chapterOrder,
+      chapterTitle: item.chapterTitle,
+      focus: buildDeepEditFocus(item),
+    }));
+    const idx = Math.max(0, queueCandidates.findIndex((item) => item.proposalId === prop.proposalId));
+    const currentStatus = proposalStatuses[prop.proposalId] ?? prop.status;
+    if (currentStatus === "pending") {
+      void updateProposalStatus(prop.proposalId, "handed_off");
+    }
+    onOpenChapterDeepEdit(prop.chapterId, queue[idx]?.focus ?? buildDeepEditFocus(prop), queue, idx);
+  };
+
+  const handoffProposalToBookEdit = (prop: SecondDraftProposalItem) => {
+    if (!onHandoffToBookEdit) return;
+    const rangeOrders = Array.from(
+      new Set([
+        prop.chapterOrder,
+        ...prop.dependsOnChapterOrders,
+        ...(prop.handoff?.affectedChapterOrders ?? []),
+      ]),
+    ).sort((a, b) => a - b);
+    const briefLines = [
+      t("readerStudio.handoff.bookEditBriefIntro", {
+        chapters: rangeOrders.join(t("readerStudio.handoff.chapterListSeparator")),
+        order: prop.chapterOrder,
+        title: prop.chapterTitle,
+      }),
+      t("readerStudio.handoff.bookEditBriefReason", { reason: prop.reason }),
+      prop.handoff?.readerFeedback
+        ? t("readerStudio.handoff.bookEditBriefReaderFeedback", { feedback: prop.handoff.readerFeedback })
+        : "",
+      prop.targetQuote
+        ? t("readerStudio.handoff.bookEditBriefQuote", { quote: prop.targetQuote })
+        : "",
+      prop.impactWarning
+        ? t("readerStudio.handoff.bookEditBriefImpact", { impact: prop.impactWarning })
+        : "",
+      t("readerStudio.handoff.bookEditBriefClosing"),
+    ].filter(Boolean);
+    const currentStatus = proposalStatuses[prop.proposalId] ?? prop.status;
+    if (currentStatus === "pending") {
+      void updateProposalStatus(prop.proposalId, "handed_off");
+    }
+    onHandoffToBookEdit(briefLines.join("\n"));
+  };
 
   const persistExclusions = (
     nextExcluded: Set<string>,
@@ -372,7 +504,7 @@ export function SecondDraftSection({
       const currentStatuses = proposalStatusesRef.current;
       const selectedProposals = plan.proposals.filter((proposal) => {
         const status = currentStatuses[proposal.proposalId] ?? proposal.status;
-        return status === "pending" && !currentExcluded.has(proposal.proposalId);
+        return canAutoApplyProposal(proposal) && status === "pending" && !currentExcluded.has(proposal.proposalId);
       });
       if (selectedProposals.length === 0) {
         throw new Error(t("readerStudio.secondDraft.runError"));
@@ -488,7 +620,7 @@ export function SecondDraftSection({
   const selectedCount = plan
     ? plan.proposals.filter((p) => {
       const status = proposalStatuses[p.proposalId] ?? p.status;
-      return status === "pending" && !excludedIds.has(p.proposalId);
+      return canAutoApplyProposal(p) && status === "pending" && !excludedIds.has(p.proposalId);
     }).length
     : 0;
   const activeUndoReceipt = undoReceipts.find((receipt) => receipt.receiptId === activeUndoReceiptId) ?? undoReceipts[0] ?? null;
@@ -759,13 +891,14 @@ export function SecondDraftSection({
           <div className="divide-y divide-border/60">
             {plan.proposals.map((prop) => {
               const status = proposalStatuses[prop.proposalId] ?? prop.status;
-              const canToggle = status === "pending" || status === "skipped";
-              const checked = status === "pending" && !excludedIds.has(prop.proposalId);
+              const autoApplicable = canAutoApplyProposal(prop);
+              const canToggle = autoApplicable && (status === "pending" || status === "skipped");
+              const checked = autoApplicable && status === "pending" && !excludedIds.has(prop.proposalId);
               const undoEntry = activeUndoReceipt?.entries.find((e) => e.proposalId === prop.proposalId);
               return (
                 <div key={prop.proposalId} className="space-y-2.5 py-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-foreground">
+                    <label className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-medium text-foreground">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -776,6 +909,11 @@ export function SecondDraftSection({
                       <span>
                         {t("readerStudio.reader.chapterTitleLine", { order: prop.chapterOrder, title: prop.chapterTitle })}
                       </span>
+                      {prop.source === "independent_reader" ? (
+                        <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-normal text-primary">
+                          {t("readerStudio.handoff.sourceReader")}
+                        </span>
+                      ) : null}
                       <span className="rounded bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">
                         {passLabel(prop.pass)}
                       </span>
@@ -784,7 +922,31 @@ export function SecondDraftSection({
                       </span>
                     </label>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {onInspectChapterInProse && !preview ? (
+                      {onOpenChapterDeepEdit && !preview ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 gap-1 px-2 text-xs"
+                          onClick={() => openProposalInDeepEdit(prop)}
+                        >
+                          <Maximize2 className="size-3" aria-hidden="true" />
+                          <span>{t("readerStudio.handoff.enterChapterRevision")}</span>
+                        </Button>
+                      ) : null}
+                      {onHandoffToBookEdit && !preview ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                          onClick={() => handoffProposalToBookEdit(prop)}
+                        >
+                          <Sparkles className="size-3" aria-hidden="true" />
+                          <span>{t("readerStudio.reader.handoffToBookEdit")}</span>
+                        </Button>
+                      ) : null}
+                      {onInspectChapterInProse && !preview && prop.targetQuote ? (
                         <Button
                           type="button"
                           size="sm"
@@ -795,6 +957,30 @@ export function SecondDraftSection({
                           <span>{t("readerStudio.inspector.inspectProposalInProse")}</span>
                           <ArrowUpRight className="size-3.5" aria-hidden="true" />
                         </Button>
+                      ) : null}
+                      {!preview && (status === "modified_unverified" || status === "handed_off") ? (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 gap-1 px-2 text-xs text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                            onClick={() => void updateProposalStatus(prop.proposalId, "accepted")}
+                          >
+                            <Check className="size-3" aria-hidden="true" />
+                            <span>{t("readerStudio.handoff.markResolved")}</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                            onClick={() => void updateProposalStatus(prop.proposalId, "confirmed_keep")}
+                          >
+                            <ShieldCheck className="size-3" aria-hidden="true" />
+                            <span>{t("readerStudio.handoff.markConfirmedKeep")}</span>
+                          </Button>
+                        </>
                       ) : null}
                       {undoEntry && activeUndoReceipt ? (
                         <Button
@@ -812,16 +998,27 @@ export function SecondDraftSection({
                     </div>
                   </div>
                   <p className="text-xs leading-5 text-muted-foreground">{prop.reason}</p>
-                  <div className="grid gap-2.5 text-xs sm:grid-cols-2">
-                    <div className="rounded-lg bg-destructive/[0.04] p-3">
-                      <div className="mb-1 text-[11px] font-medium text-destructive/80">{t("readerStudio.secondDraft.beforeLabel")}</div>
-                      <p className="leading-5 text-foreground/85">{prop.targetQuote}</p>
+                  {prop.handoff?.readerFeedback && prop.handoff.readerFeedback !== prop.reason ? (
+                    <p className="rounded-md bg-primary/[0.04] px-3 py-1.5 text-xs leading-5 text-foreground/85">
+                      {t("readerStudio.handoff.readerFeedbackPrefix")}{prop.handoff.readerFeedback}
+                    </p>
+                  ) : null}
+                  {autoApplicable ? (
+                    <div className="grid gap-2.5 text-xs sm:grid-cols-2">
+                      <div className="rounded-lg bg-destructive/[0.04] p-3">
+                        <div className="mb-1 text-[11px] font-medium text-destructive/80">{t("readerStudio.secondDraft.beforeLabel")}</div>
+                        <p className="leading-5 text-foreground/85">{prop.targetQuote}</p>
+                      </div>
+                      <div className="rounded-lg bg-emerald-500/[0.06] p-3">
+                        <div className="mb-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">{t("readerStudio.secondDraft.afterLabel")}</div>
+                        <p className="leading-5 text-foreground">{prop.replacementText}</p>
+                      </div>
                     </div>
-                    <div className="rounded-lg bg-emerald-500/[0.06] p-3">
-                      <div className="mb-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">{t("readerStudio.secondDraft.afterLabel")}</div>
-                      <p className="leading-5 text-foreground">{prop.replacementText}</p>
-                    </div>
-                  </div>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("readerStudio.handoff.manualHandoffOnlyHint")}
+                    </p>
+                  )}
                   {prop.impactWarning ? (
                     <p className="text-xs text-amber-700 dark:text-amber-300">
                       {t("readerStudio.secondDraft.impactLabel")}{t("readerStudio.punctuation.colon")}{localizeMessage(prop.impactWarningUiMessage ?? undefined, prop.impactWarning)}
