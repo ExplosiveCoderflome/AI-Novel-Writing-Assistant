@@ -9,7 +9,8 @@ const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '../../..');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'anw-i18n-browser-'));
 const { initializeTemporarySqliteDatabase } = require(path.join(root, 'server/tests/testInfrastructure/tempSqliteDatabase.cjs'));
-const database = initializeTemporarySqliteDatabase(directory, 'fixture.db');
+// Acceptance keeps its own session/request files; this script owns directory cleanup.
+const database = initializeTemporarySqliteDatabase(directory, 'fixture.db', { autoCleanup: false });
 Object.assign(process.env, {
   NODE_ENV: 'test', DATABASE_URL: database, AI_NOVEL_DATABASE_MODE: 'sqlite',
   AI_NOVEL_RUNTIME: 'desktop', AI_NOVEL_APP_DATA_DIR: directory,

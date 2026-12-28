@@ -1,4 +1,4 @@
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -219,10 +219,10 @@ function selectFastGroups(files) {
   return groups;
 }
 
-function runTestGroup(group, mode = "fast") {
+function testGroupArgs(group, mode = "fast") {
   if (!testIsolationFlag && group.isolation === "process") {
     console.error("This Node.js version does not support the test isolation flag required by the server suite.");
-    return { status: 1 };
+    return null;
   }
   const testArgs = ["--test"];
   if (mode === "pg-live") {
@@ -233,14 +233,43 @@ function runTestGroup(group, mode = "fast") {
   if (testIsolationFlag) testArgs.push(`${testIsolationFlag}=${group.isolation}`);
   testArgs.push(`--test-concurrency=${group.concurrency}`);
   testArgs.push(...group.files.map((file) => path.relative(serverRoot, file)));
+  return testArgs;
+}
+
+function groupEnv(runTmpDir) {
+  return runTmpDir ? { ...process.env, ANW_TEST_SQLITE_PARENT_DIR: runTmpDir } : process.env;
+}
+
+function runTestGroup(group, mode = "fast", runTmpDir) {
+  const testArgs = testGroupArgs(group, mode);
+  if (!testArgs) return { status: 1 };
   return spawnSync(process.execPath, testArgs, {
     cwd: serverRoot,
+    env: groupEnv(runTmpDir),
     stdio: "inherit",
   });
 }
 
-function main() {
-  const requestedMode = process.argv[2] ?? "fast";
+function runTestGroupAsync(group, mode, runTmpDir, onChild) {
+  const testArgs = testGroupArgs(group, mode);
+  if (!testArgs) return Promise.resolve({ status: 1 });
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, testArgs, {
+      cwd: serverRoot,
+      env: groupEnv(runTmpDir),
+      stdio: "inherit",
+    });
+    onChild(child);
+    let spawnError = null;
+    child.once("error", (error) => { spawnError = error; });
+    child.once("close", (status, signal) => {
+      onChild(null);
+      resolve({ status, signal, error: spawnError });
+    });
+  });
+}
+
+function resolveGroups(requestedMode) {
   if (!new Set(["fast", "integration", "all", "pg-live"]).has(requestedMode)) {
     throw new Error(`Unknown test mode: ${requestedMode}`);
   }
@@ -253,22 +282,103 @@ function main() {
   });
   if (groups.length === 0) {
     console.error(`No tests selected for mode ${requestedMode}.`);
-    return 1;
+    return null;
   }
+  return groups;
+}
+
+function cleanupRunTmpDir(runTmpDir, original) {
+  // Also covers file processes that never executed their exit hooks (e.g. SIGKILL).
+  if (!runTmpDir || process.env.ANW_TEST_KEEP_TEMP_DB === "1") return true;
+  try {
+    const current = fs.lstatSync(runTmpDir);
+    if (!current.isDirectory() || current.dev !== original.dev || current.ino !== original.ino
+      || current.birthtimeMs !== original.birthtimeMs) {
+      throw new Error("Temporary test directory was replaced");
+    }
+    fs.rmSync(runTmpDir, { recursive: true, force: true, maxRetries: 3 });
+    return true;
+  } catch (error) {
+    console.error("[test-sqlite] run cleanup failed", runTmpDir, error.code ?? error.message);
+    return false;
+  }
+}
+
+function main() {
+  const requestedMode = process.argv[2] ?? "fast";
+  const groups = resolveGroups(requestedMode);
+  if (!groups) return 1;
 
   let exitCode = 0;
-  for (const group of groups) {
-    // Only reviewed side-effect-free batches share a process. Every other file,
-    // including all SQLite scenarios, keeps its own process; integration is capped at two.
-    const result = runTestGroup(group, requestedMode);
+  const runTmpDir = requestedMode === "pg-live" ? null : fs.mkdtempSync(path.join(os.tmpdir(), "anw-suite-run-"));
+  const original = runTmpDir && fs.lstatSync(runTmpDir);
+  try {
+    for (const group of groups) {
+      // Only reviewed side-effect-free batches share a process. Every other file,
+      // including all SQLite scenarios, keeps its own process; integration is capped at two.
+      const result = runTestGroup(group, requestedMode, runTmpDir);
 
-    if (result.error) {
-      console.error(`Unable to start tests: ${result.error.message}`);
+      if (result.error) {
+        console.error(`Unable to start tests: ${result.error.message}`);
+      }
+      if (result.status !== 0 && exitCode === 0) exitCode = result.status ?? 1;
     }
-    if (result.status !== 0 && exitCode === 0) exitCode = result.status ?? 1;
+  } finally {
+    if (!cleanupRunTmpDir(runTmpDir, original)) exitCode ||= 1;
   }
   return exitCode;
 }
 
-if (require.main === module) process.exit(main());
+async function mainAsync() {
+  const requestedMode = process.argv[2] ?? "fast";
+  const groups = resolveGroups(requestedMode);
+  if (!groups) return 1;
+
+  let exitCode = 0;
+  const runTmpDir = requestedMode === "pg-live" ? null : fs.mkdtempSync(path.join(os.tmpdir(), "anw-suite-run-"));
+  const original = runTmpDir && fs.lstatSync(runTmpDir);
+  let activeChild = null;
+  let receivedSignal = null;
+  const signalHandlers = new Map();
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    const handler = () => {
+      if (receivedSignal) return;
+      receivedSignal = signal;
+      if (activeChild && activeChild.exitCode === null && activeChild.signalCode === null) {
+        activeChild.kill(signal);
+      }
+    };
+    signalHandlers.set(signal, handler);
+    process.on(signal, handler);
+  }
+  try {
+    for (const group of groups) {
+      if (receivedSignal) break;
+      const result = await runTestGroupAsync(group, requestedMode, runTmpDir, (child) => { activeChild = child; });
+      activeChild = null;
+      if (result.error) {
+        console.error(`Unable to start tests: ${result.error.message}`);
+      }
+      if (result.status !== 0 && exitCode === 0) exitCode = result.status ?? 1;
+    }
+  } finally {
+    for (const [signal, handler] of signalHandlers) process.removeListener(signal, handler);
+    if (!cleanupRunTmpDir(runTmpDir, original)) exitCode ||= 1;
+  }
+  if (receivedSignal) {
+    if (process.platform === "win32") return receivedSignal === "SIGINT" ? 130 : 143;
+    // Re-raise after cleanup so callers observe the standard signal exit.
+    process.kill(process.pid, receivedSignal);
+    return 1;
+  }
+  return exitCode;
+}
+
+if (require.main === module) {
+  if (typeof spawn === "function" && typeof process.on === "function") {
+    mainAsync().then((code) => process.exit(code), (error) => { console.error(error); process.exit(1); });
+  } else {
+    process.exit(main());
+  }
+}
 module.exports = { selectTestFiles, runTestGroup };

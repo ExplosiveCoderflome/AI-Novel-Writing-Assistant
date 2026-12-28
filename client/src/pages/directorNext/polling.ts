@@ -6,3 +6,12 @@ export function directorPollInterval(error: unknown, failures: number): number |
     || value.status !== undefined && value.status >= 400 && value.status < 500) return false;
   return Math.min(30000, 4000 * 2 ** Math.min(Math.max(failures, 1), 3));
 }
+
+/** Commands invalidate an empty summary. A failed refetch still needs normal error backoff. */
+export function resolveDirectorSummaryPollInterval(query: {
+  state: { data: { success: boolean; data?: unknown } | undefined; error: unknown; errorUpdateCount: number };
+}): number | false {
+  const { data, error, errorUpdateCount } = query.state;
+  if (!error && data?.success && data.data === null) return false;
+  return directorPollInterval(error, errorUpdateCount);
+}

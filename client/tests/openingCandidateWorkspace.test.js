@@ -18,16 +18,17 @@ test("并排对照从每对方案继承同一组自适应行，窄栏使用自�
   };
   const tracks = declarations(".candidate-comparison")["grid-template-rows"].trim().split(/\s+/);
   const names = ["byline", "title", "lead", "keywords", "plannedDirection", "hookStrategy", "progressionLoop", "notes", "logline",
-    "coreConflict", "sellingPoint", "protagonistPath", "positioning", "endingDirection", "whyItFits", "platform", "foundation", "titleOptions", "decision"];
+    "coreConflict", "sellingPoint", "protagonistPath", "positioning", "endingDirection", "whyItFits", "platform", "foundation", "decision"];
   assert.deepEqual(tracks, [...names.flatMap(name => [`[${name}]`, "auto"]), "[end]"]);
   for (const selector of [".candidate-comparison > article", ".candidate-comparison > article > header",
     ".candidate-comparison .candidate-story-notes", ".candidate-comparison .candidate-fields:not([hidden])"]) {
     assert.equal(declarations(selector)["grid-template-rows"], "subgrid");
   }
   assert.equal(declarations(".candidate-comparison .candidate-fields > div")["grid-row"], "var(--candidate-field-row)");
+  assert.equal(declarations(".candidate-comparison .candidate-titles")["grid-row"], "title");
   assert.equal(declarations(".candidate-comparison .candidate-lead")["grid-row"], "lead");
   assert.equal(declarations(".candidate-comparison > article > .candidate-fields")["grid-row"], "plannedDirection / notes");
-  assert.equal(declarations(".candidate-comparison .candidate-story-notes > .candidate-fields")["grid-row"], "logline / titleOptions");
+  assert.equal(declarations(".candidate-comparison .candidate-story-notes > .candidate-fields")["grid-row"], "logline / decision");
 });
 
 test("开书候选共用右栏，同名方案跨轮切换时保留各自输入与开书范围", async t => {
@@ -55,13 +56,14 @@ test("开书候选共用右栏，同名方案跨轮切换时保留各自输入�
       import { CandidateReviewWorkspace } from "./src/pages/novels/autoDirector/candidateReview/CandidateReviewWorkspace";
       import { useCandidateSelection } from "./src/pages/novels/autoDirector/candidateReview/useCandidateSelection";
       import Batches from "./src/pages/novels/components/NovelAutoDirectorCandidateBatches";
-      import { toggleDirectorCorrectionPreset } from "./src/pages/novels/components/directorCandidateSelectionHandlers";
+      import { applyDirectorCandidateTitleOption, toggleDirectorCorrectionPreset } from "./src/pages/novels/components/directorCandidateSelectionHandlers";
       export { act } from "react";
       export { apiClient } from "./src/api/client";
-      export function mount(batches, confirm, generate) {
+      export function mount(initialBatches, confirm, generate) {
         const cache = new QueryClient({defaultOptions: {queries: {retry: false, gcTime: Infinity}}});
         const app = createRoot(document.querySelector("main"));
         function Workspace() {
+          const [batches, setBatches] = useState(initialBatches);
           const selection = useCandidateSelection(batches);
           const [feedback, setFeedback] = useState("");
           const [selectedPresets, setPresets] = useState([]);
@@ -69,7 +71,8 @@ test("开书候选共用右栏，同名方案跨轮切换时保留各自输入�
             nextRound={{ feedback, selectedPresets, onFeedbackChange: setFeedback,
               onTogglePreset: preset => setPresets(previous => toggleDirectorCorrectionPreset(previous, preset)),
               onGenerate: () => generate({ feedback, selectedPresets }) }}>
-            <Batches batches={batches} discussionKey={selection.active.key} openingMode="auto_to_ready" titlePatchFeedbacks={{}} onConfirmCandidate={confirm} />
+            <Batches batches={batches} discussionKey={selection.active.key} openingMode="auto_to_ready" titlePatchFeedbacks={{}} onConfirmCandidate={confirm}
+              onApplyCandidateTitleOption={(...args) => setBatches(previous => applyDirectorCandidateTitleOption(previous, ...args))} />
           </CandidateReviewWorkspace>;
         }
         app.render(<QueryClientProvider client={cache}><Workspace /></QueryClientProvider>);
@@ -95,6 +98,10 @@ test("开书候选共用右栏，同名方案跨轮切换时保留各自输入�
     plannedDirection: "接力运走名册上仍活着的人", progressionLoop: "沿河追查名册",
     toneKeywords: ["双线追查", "身份错位"], protagonistPath: "从逃避到守护", writingPlatformReason: "适合悬疑连载" });
   batches[1].candidates.push({ ...batches[1].candidates[0], id: "last", workingTitle: "灯影", coreConflict: undefined });
+  batches[1].candidates[0].titleOptions = [
+    { title: "渡口", clickRate: 74, reason: "点明故事地点" },
+    { title: "消失的渡船", clickRate: 78, reason: "突出失踪谜团" },
+  ];
   let cleanup;
   try {
     await act(async () => { cleanup = mount(batches, (candidate, batch, mode) => confirmations.push([candidate.id, batch.id, mode]), input => newRounds.push(input)); });
@@ -119,7 +126,20 @@ test("开书候选共用右栏，同名方案跨轮切换时保留各自输入�
     const secondStory = document.getElementById(second);
     const thirdStory = document.getElementById(third);
     const legacyStory = document.getElementById(last);
-    assert.equal(secondStory.querySelector(".candidate-book-title + .candidate-lead dd").textContent, "渡船失踪。");
+    const options = secondStory.querySelector("header .candidate-book-title").nextElementSibling;
+    assert.ok(options.classList.contains("candidate-title-options"));
+    assert.equal(options.parentElement, secondStory.querySelector(".candidate-titles"), "书名和选项在标题区各占一行");
+    assert.equal(options.closest("details, [hidden]"), null);
+    assert.equal(options.getAttribute("aria-label"), "可选书名");
+    assert.equal(options.querySelectorAll("button").length, 2);
+    assert.match(options.querySelector('[aria-pressed="true"]').textContent, /渡口/);
+    await act(async () => options.querySelector('[aria-pressed="false"]').click());
+    assert.equal(secondStory.querySelector(".candidate-book-title").textContent, "消失的渡船");
+    assert.match(options.querySelector('[aria-pressed="true"]').textContent, /消失的渡船/);
+    assert.match(secondStory.querySelector(".candidate-titles p").textContent, /突出失踪谜团/);
+    assert.match(reader.querySelector("nav button").textContent, /消失的渡船/);
+    assert.equal(document.getElementById(first).querySelector(".candidate-book-title").textContent, "渡口");
+    assert.equal(secondStory.querySelector(".candidate-titles + .candidate-lead dd").textContent, "渡船失踪。");
     assert.equal(secondStory.querySelector(".candidate-lead dd").textContent
       + secondStory.querySelector('[data-field="coreConflict"] dd').textContent, batches[1].candidates[0].coreConflict);
     assert.equal(thirdStory.querySelector(".candidate-lead dd").textContent, "守桥");

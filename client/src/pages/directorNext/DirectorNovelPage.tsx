@@ -8,7 +8,7 @@ import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus
 import { createDirectorCommandKey, getDirectorRunDetail, getDirectorRuntimeStatus, getDirectorSummary, getDirectorWorkspace, getDirectorWorkspaceChapter, getDirectorWorkspaceDelta, pauseActiveDirectorRun, submitDirectorCommand, type DirectorDriver, type DirectorWorkspace } from "@/api/directorNext";
 import { useLLMStore } from "@/store/llmStore";
 import type { CreatedNovelFoundation } from "@/api/novel/core";
-import {directorPollInterval} from "./polling";
+import {directorPollInterval, resolveDirectorSummaryPollInterval} from "./polling";
 import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
 import DirectorPanel, {canLaunchDirectorRun, resolveReplanNavigation, type PanelPlanEditorRenderer} from "@/components/directorNext/DirectorPanel";
@@ -293,7 +293,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     return loadBookSessionFromStorage(novelId)?.returnOrigin ?? null;
   }, [location.state, novelId, preview, uiI18n.resolvedLanguage]);
   const poll = (query: {state: {error: unknown; errorUpdateCount: number}}) => directorPollInterval(query.state.error, query.state.errorUpdateCount);
-  const summaryQuery = useQuery({ queryKey: queryKeys.directorNext.summary(novelId), queryFn: () => getDirectorSummary(novelId), enabled: !preview && !!novelId, retry: false, refetchInterval: poll });
+  const summaryQuery = useQuery({ queryKey: queryKeys.directorNext.summary(novelId), queryFn: () => getDirectorSummary(novelId), enabled: !preview && !!novelId, retry: false, refetchInterval: resolveDirectorSummaryPollInterval });
   const runId = summaryQuery.data?.data?.runId;
   const detailQuery = useQuery({ queryKey: [...queryKeys.directorNext.detail(novelId),runId], queryFn: () => getDirectorRunDetail(runId!), enabled: !preview && !!runId && !summaryQuery.isError, retry: false, refetchInterval: poll });
   const diagnosticQuery = useQuery({queryKey: ["directorRuntimeStatus",novelId], queryFn: () => getDirectorRuntimeStatus(novelId), enabled: !preview && !!novelId && (summaryQuery.isError || detailQuery.isError), retry: false, refetchInterval: false});

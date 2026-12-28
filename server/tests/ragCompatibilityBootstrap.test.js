@@ -85,7 +85,7 @@ function createTempDatabase(prefix) {
   const tempDir = fs.mkdtempSync(path.join(tempRoot, `${prefix}-`));
   const databasePath = path.join(tempDir, `${prefix}.db`);
   const databaseUrl = `file:${databasePath.replace(/\\/g, "/")}`;
-  require("./testInfrastructure/tempSqliteDatabase.cjs").initializeTemporarySqliteDatabase(tempDir, `${prefix}.db`);
+  require("./testInfrastructure/tempSqliteDatabase.cjs").initializeTemporarySqliteDatabase(tempDir, `${prefix}.db`, { autoCleanup: true });
 
   return {
     tempDir,

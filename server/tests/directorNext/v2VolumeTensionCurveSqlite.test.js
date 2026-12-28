@@ -11,7 +11,7 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "v2-tension-curve-"));
 
 process.env.DB_PROVIDER = "sqlite";
 process.env.AI_NOVEL_APP_DATA_DIR = tempDir;
-process.env.DATABASE_URL = initializeTemporarySqliteDatabase(tempDir, "test.db");
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(tempDir, "test.db", { autoCleanup: true });
 process.env.NODE_ENV = "test";
 process.env.AI_NOVEL_RUNTIME = "desktop";
 delete process.env.AI_NOVEL_ACCESS_TOKEN;

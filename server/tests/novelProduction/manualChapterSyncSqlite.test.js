@@ -8,7 +8,7 @@ const { initializeTemporarySqliteDatabase } = require('../testInfrastructure/tem
 
 // All persistence tests use a new, isolated database; never open the developer's data.
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'manual-chapter-sync-'));
-process.env.DATABASE_URL = initializeTemporarySqliteDatabase(directory, 'test.db');
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(directory, 'test.db', { autoCleanup: true });
 process.env.NODE_ENV = 'test';
 process.env.AI_NOVEL_RUNTIME = 'desktop';
 process.env.AI_NOVEL_APP_DATA_DIR = directory;

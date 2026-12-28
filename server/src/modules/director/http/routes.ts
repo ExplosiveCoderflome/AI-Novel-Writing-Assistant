@@ -484,9 +484,14 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
       sendValidationError(res, novelId.error);
       return;
     }
+    const optional = z.enum(["1", "true"]).safeParse(req.query.optional).success;
     const activeRunId = deps.readCurrentRunId ? await deps.readCurrentRunId(novelId.data) : await deps.runRepository.findActiveRunIdByNovel(novelId.data);
     const runId = deps.readCurrentRunId ? activeRunId : activeRunId ?? (await deps.runRepository.listRunIds({ novelId: novelId.data, limit: 1 }))[0];
     if (!runId) {
+      if (optional) {
+        res.json({ success: true, data: null, message: "当前没有进行中的创作。" });
+        return;
+      }
       res.status(404).json({ success: false, error: "这本小说没有创作记录。", uiMessage: { key: "serviceErrors:routeNoBookHistory" } });
       return;
     }

@@ -70,10 +70,12 @@ export async function mount(kind){
     assert.ok(doc.querySelector('input')===titleInput);assert.ok(doc.querySelector('details')===details);assert.ok(doc.querySelector('dt').parentElement===detailRow);assert.ok(details.open);
     assert.equal(titleInput.value,'用户中文书名要求');assert.equal(h.calls.length,0);
     for(const text of ['Story appeal','A stronger hook','Uses the title from this direction.','模型中文书名','模型中文卖点'])assert.ok(doc.body.textContent.includes(text),text);
-    await h.flush(()=>{button('Choose and confirm each stage').click();button('Choose and prepare automatically').click();button('Regenerate titles with AI').click();button('Uses the title from this direction.').click();button('模型中文灵感').click();});
+    assert.ok(![...doc.querySelectorAll('button')].some(node=>node.textContent.includes('Uses the title from this direction.')),'Fallback title reason should render as plain text');
+    assert.ok(!doc.querySelector('.candidate-title-options [aria-pressed]'),'Fallback title branch should not expose aria-pressed controls');
+    await h.flush(()=>{button('Choose and confirm each stage').click();button('Choose and prepare automatically').click();button('Regenerate titles with AI').click();button('模型中文灵感').click();});
     const confirmations=h.saved.filter(row=>row[0]==='confirm');assert.equal(confirmations.length,2);assert.ok(confirmations.every(row=>row[1]===h.candidate&&row[2].id==='batch-stable'));assert.deepEqual(confirmations.map(row=>row[3]),['stage_review','auto_to_ready']);
     assert.deepEqual(h.saved.find(row=>row[0]==='refine'),['refine','batch-stable',h.candidate,'用户中文书名要求']);
-    assert.deepEqual(h.saved.find(row=>row[0]==='title'),['title','batch-stable','candidate-stable',{title:'模型中文书名',clickRate:60,style:'high_concept',angle:'当前方案书名',reason:'当前沿用导演候选方案的书名。'}]);assert.deepEqual(h.saved.find(row=>row[0]==='idea'),['idea','模型中文灵感']);
+    assert.equal(h.saved.find(row=>row[0]==='title'),undefined);assert.deepEqual(h.saved.find(row=>row[0]==='idea'),['idea','模型中文灵感']);
     await h.locale('zh-CN');assert.ok(doc.querySelector('input')===titleInput);assert.equal(titleInput.value,'用户中文书名要求');assert.ok(details.open);assert.ok(h.unchanged());await h.cleanup();h=null;
 
     h=await mount('model-title');await h.locale('en');assert.ok(doc.body.textContent.includes('当前沿用导演候选方案的书名。'),'Model text matching a fallback is still model content.');assert.ok(!doc.body.textContent.includes('Uses the title from this direction.'));await h.flush(()=>button('模型中文另一个书名').click());assert.ok(h.saved[0][3]===h.modelOption);assert.ok(h.unchanged());await h.cleanup();h=null;
