@@ -59,10 +59,34 @@
 .candidate-byline { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .75rem; }
 .candidate-number { color: var(--ink); font-weight: 650; }
 .candidate-length { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.candidate-titles { min-width: 0; margin-block: .5rem .75rem; }
+.candidate-title-options {
+  display: flex;
+  margin-block-start: .375rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .75rem;
+  min-width: 0;
+}
+.candidate-title-options button {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  max-width: 100%;
+  min-height: 2rem;
+  font-size: .875rem;
+  text-align: start;
+}
+.candidate-title-options button[aria-pressed="true"] { color: var(--ink); font-weight: 650; }
+.candidate-title-options button[aria-pressed="false"] > span:first-child {
+  text-decoration: underline;
+  text-decoration-color: hsl(var(--muted-foreground) / .55);
+  text-underline-offset: .25em;
+}
+.candidate-title-options button[aria-pressed="false"]:hover > span:first-child { text-decoration-color: currentColor; }
 .candidate-book-title {
   width: fit-content;
   max-width: 100%;
-  margin-block: .5rem .75rem;
   font-family: inherit;
   font-weight: 700;
   font-size: clamp(1.25rem, 2cqi, 1.625rem);
@@ -93,7 +117,7 @@
 .candidate-manuscript > .candidate-fields { padding-inline: var(--inset); gap: 0; }
 .candidate-manuscript > .candidate-fields > div { display: block; padding-block-start: 1rem; }
 .candidate-manuscript > .candidate-fields dt { margin-block-end: .25rem; font-size: .875rem; font-weight: 650; color: var(--ink); }
-.candidate-story-notes, .candidate-title-options, .candidate-decision { margin-inline: var(--inset); }
+.candidate-story-notes, .candidate-decision { margin-inline: var(--inset); }
 .candidate-story-notes { margin-top: 1.25rem; padding-top: 1rem; border-block-start: 1px solid hsl(var(--border) / .65); }
 .candidate-story-notes > button { display: flex; align-items: center; gap: .5rem; width: fit-content; font-size: .9375rem; font-weight: 600; }
 .candidate-story-notes > button[aria-expanded="true"] svg { transform: rotate(180deg); }
@@ -116,7 +140,7 @@
         [notes] auto [logline] auto [coreConflict] auto
         [sellingPoint] auto [protagonistPath] auto [positioning] auto
         [endingDirection] auto [whyItFits] auto [platform] auto [foundation] auto
-        [titleOptions] auto [decision] auto [end];
+        [decision] auto [end];
     }
     .candidate-comparison > article,
     .candidate-comparison > article > header,
@@ -125,16 +149,15 @@
     .candidate-comparison > article { grid-row: 1 / -1; }
     .candidate-comparison > article > header { grid-row: byline / plannedDirection; align-items: start; }
     .candidate-comparison .candidate-byline { grid-row: byline; }
-    .candidate-comparison .candidate-book-title { grid-row: title; }
+    .candidate-comparison .candidate-titles { grid-row: title; }
     .candidate-comparison .candidate-lead { grid-row: lead; }
     .candidate-comparison .candidate-keywords { grid-row: keywords; }
     .candidate-comparison > article > .candidate-fields { grid-row: plannedDirection / notes; }
-    .candidate-comparison .candidate-story-notes { grid-row: notes / titleOptions; }
+    .candidate-comparison .candidate-story-notes { grid-row: notes / decision; }
     .candidate-comparison .candidate-story-notes > button { grid-row: notes; align-self: start; }
-    .candidate-comparison .candidate-story-notes > .candidate-fields { grid-row: logline / titleOptions; }
+    .candidate-comparison .candidate-story-notes > .candidate-fields { grid-row: logline / decision; }
     .candidate-comparison .candidate-fields > div { grid-row: var(--candidate-field-row); align-self: start; }
     .candidate-comparison .candidate-story-notes .candidate-fields > div { padding-bottom: .875rem; }
-    .candidate-comparison .candidate-title-options { grid-row: titleOptions; align-self: start; }
     .candidate-comparison .candidate-decision { grid-row: decision; align-self: start; }
   }
 }

@@ -128,6 +128,11 @@ export function useChapterDraft(input: {
       );
       setRestored(false);
     },
+    /** Drop unsaved edits and any pending backup so an unmount flush cannot restore them. */
+    discardDraft: () => {
+      publish({ ...current.current, content: current.current.savedContent }, { immediatePersist: true });
+      setRestored(false);
+    },
     loadSavedVersion: () => {
       publish({ content: incoming.content, savedContent: incoming.content, savedUpdatedAt: incoming.updatedAt }, { immediatePersist: true });
       setRestored(false);

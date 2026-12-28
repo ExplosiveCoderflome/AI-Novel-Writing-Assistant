@@ -290,3 +290,312 @@ test("Stage A (A3/A4/A5/A6/A7): Reader enqueue, SecondDraft handoff to DeepEdit 
   await act(async () => root.unmount());
   queryClient.clear();
 });
+
+test("Stage A review fixes: companion queue filters settled items, hides empty quote UI, and pending external can settle", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { ChapterSecondDraftCompanionTab } from './pages/directorNext/workspace/ChapterSecondDraftCompanionTab';",
+    "export { SecondDraftSection } from './pages/directorNext/workspace/studio/SecondDraftSection';",
+    "export { apiClient } from './api/client';",
+    "export { toast } from './components/ui/toast';",
+    "export { setLocale, localizeMessage } from './i18n';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("en");
+
+  // summaryUiMessage must win over hardcoded Chinese fallback in English mode
+  const englishSummary = components.localizeMessage(
+    { key: "serviceErrors:secondDraftEnqueuedIssuePlanSummary" },
+    "已汇入待处理的精修问题清单，可逐条进入章节精修或转交改书助手。",
+  );
+  assert.match(englishSummary, /Queued revision issues/i);
+  assert.doesNotMatch(englishSummary, /已汇入/);
+
+  const origAdapter = components.apiClient.defaults.adapter;
+  const origError = components.toast.error;
+  const toastErrors = [];
+  components.toast.error = (message) => {
+    toastErrors.push(String(message));
+    return "err";
+  };
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+    components.toast.error = origError;
+  });
+
+  let statuses = {
+    "p-pending-empty": "pending",
+    "p-accepted": "accepted",
+    "p-scan": "pending",
+    "p-excluded": "pending",
+  };
+  let failNextPut = false;
+  let sessionUpdatedAt = "2026-12-28T10:00:00Z";
+
+  const proposals = [
+    {
+      proposalId: "p-pending-empty",
+      pass: "structure",
+      priority: "p0",
+      chapterId: "ch-1",
+      chapterOrder: 1,
+      chapterTitle: "Chapter 1",
+      sourceContentHash: "h1",
+      isWholeChapterRewrite: false,
+      targetQuote: "",
+      replacementText: "",
+      quoteVerified: false,
+      quoteOccurrencesCount: 0,
+      reason: "Reader confusion about motive",
+      dependsOnChapterOrders: [],
+      status: "pending",
+      source: "independent_reader",
+      handoff: { source: "independent_reader", readerFeedback: "Why retreat?", affectedChapterOrders: [1] },
+    },
+    {
+      proposalId: "p-accepted",
+      pass: "language",
+      priority: "p1",
+      chapterId: "ch-1",
+      chapterOrder: 1,
+      chapterTitle: "Chapter 1",
+      sourceContentHash: "h1b",
+      isWholeChapterRewrite: false,
+      targetQuote: "old line",
+      replacementText: "new line",
+      quoteVerified: true,
+      quoteOccurrencesCount: 1,
+      reason: "Already settled wording",
+      dependsOnChapterOrders: [],
+      status: "accepted",
+      source: "second_draft_scan",
+    },
+    {
+      proposalId: "p-scan",
+      pass: "language",
+      priority: "p1",
+      chapterId: "ch-1",
+      chapterOrder: 1,
+      chapterTitle: "Chapter 1",
+      sourceContentHash: "h1c",
+      isWholeChapterRewrite: false,
+      targetQuote: "tighten this sentence",
+      replacementText: "tight sentence",
+      quoteVerified: true,
+      quoteOccurrencesCount: 1,
+      reason: "Trim redundancy",
+      dependsOnChapterOrders: [],
+      status: "pending",
+      source: "second_draft_scan",
+    },
+
+    {
+      proposalId: "p-excluded",
+      pass: "language",
+      priority: "p1",
+      chapterId: "ch-1",
+      chapterOrder: 1,
+      chapterTitle: "Chapter 1",
+      sourceContentHash: "h1d",
+      isWholeChapterRewrite: false,
+      targetQuote: "excluded line",
+      replacementText: "excluded rewrite",
+      quoteVerified: true,
+      quoteOccurrencesCount: 1,
+      reason: "Excluded wording",
+      dependsOnChapterOrders: [],
+      status: "pending",
+      source: "second_draft_scan",
+    },
+  ];
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const method = String(config.method ?? "get").toUpperCase();
+    const body = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.endsWith("/v1/second-draft/session") && method === "GET") {
+      return ok({
+        pendingSession: {
+          sessionId: "sd-review-fixes",
+          novelId: "novel-review-fixes",
+          excludedProposalIds: ["p-excluded"],
+          proposalStatuses: { ...statuses },
+          fromChapterOrder: 1,
+          toChapterOrder: 1,
+          selectedPasses: ["structure", "language"],
+          completedPasses: [],
+          nextPassHint: null,
+          updatedAt: sessionUpdatedAt,
+          plan: {
+            planId: "plan-review-fixes",
+            novelId: "novel-review-fixes",
+            summary: "已汇入待处理的精修问题清单，可逐条进入章节精修或转交改书助手。",
+            summaryUiMessage: { key: "serviceErrors:secondDraftEnqueuedIssuePlanSummary" },
+            passesExecuted: ["structure", "language"],
+            skippedPasses: [],
+            rejectedUnverifiedCount: 0,
+            createdAt: "2026-12-28T09:00:00Z",
+            proposals: proposals.map((item) => ({ ...item, status: statuses[item.proposalId] ?? item.status })),
+          },
+        },
+        undoableReceipts: [],
+      });
+    }
+    if (url.endsWith("/v1/second-draft/session") && method === "PUT") {
+      if (failNextPut) {
+        failNextPut = false;
+        return {
+          data: { success: false, data: null, error: "status update rejected" },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      }
+      statuses = { ...statuses, ...(body?.proposalStatuses ?? {}) };
+      sessionUpdatedAt = "2026-12-28T10:01:00Z";
+      return ok({
+        sessionId: "sd-review-fixes",
+        novelId: "novel-review-fixes",
+        excludedProposalIds: [],
+        proposalStatuses: { ...statuses },
+        fromChapterOrder: 1,
+        toChapterOrder: 1,
+        selectedPasses: ["structure", "language"],
+        completedPasses: [],
+        nextPassHint: null,
+        updatedAt: sessionUpdatedAt,
+        plan: {
+          planId: "plan-review-fixes",
+          novelId: "novel-review-fixes",
+          summary: "queued",
+          summaryUiMessage: { key: "serviceErrors:secondDraftEnqueuedIssuePlanSummary" },
+          passesExecuted: ["structure", "language"],
+          skippedPasses: [],
+          rejectedUnverifiedCount: 0,
+          createdAt: "2026-12-28T09:00:00Z",
+          proposals: [],
+        },
+      });
+    }
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  };
+
+  const deepEditCalls = [];
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } },
+  });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const chapter = {
+    id: "ch-1",
+    order: 1,
+    title: "Chapter 1",
+    content: "tighten this sentence",
+    wordCount: 3,
+    status: "completed",
+    updatedAt: "",
+    qualityDebt: null,
+  };
+
+  await act(async () => {
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(components.ChapterSecondDraftCompanionTab, {
+          novelId: "novel-review-fixes",
+          chapter,
+          onOpenChapterDeepEdit: (chapterId, focus, queue, idx) => deepEditCalls.push({ chapterId, focus, queue, idx }),
+        }),
+      ),
+    );
+  });
+  await flushUi(act, 4);
+
+  const companionText = document.body.textContent ?? "";
+  assert.match(companionText, /Reader confusion about motive/);
+  assert.match(companionText, /without a literal replacement|未预设字面替换/);
+  // The empty-quote card must not expose locate / before-after chrome; quote-bearing cards still may.
+  const emptyCard = [...document.querySelectorAll("article")].find((node) =>
+    (node.textContent ?? "").includes("Reader confusion about motive"));
+  assert.ok(emptyCard, "empty-quote proposal card should render");
+  assert.equal(
+    [...emptyCard.querySelectorAll("button")].some((b) => /\bLocate\b|定位到原文|Jump and locate/i.test(b.textContent ?? "")),
+    false,
+    "empty quote must hide locate action",
+  );
+  assert.doesNotMatch(
+    emptyCard.textContent ?? "",
+    /Current Prose|Suggested Revision|改前原文|建议改为/,
+    "empty quote must hide before/after blocks",
+  );
+
+  const openDeepEdit = [...document.querySelectorAll("button")].find((b) =>
+    /Open in Deep Revision|带此建议进深入精修/.test(b.textContent ?? ""));
+  assert.ok(openDeepEdit, "deep edit button should exist on companion card");
+  await act(async () => { openDeepEdit.click(); });
+  await flushUi(act, 2);
+  assert.equal(deepEditCalls.length, 1);
+  assert.deepEqual(
+    deepEditCalls[0].queue.map((item) => item.focus.proposalId),
+    ["p-pending-empty", "p-scan"],
+    "accepted proposals must be filtered out of continuous queue",
+  );
+
+  const excludedCard = [...document.querySelectorAll("article")].find((node) =>
+    (node.textContent ?? "").includes("Excluded wording"));
+  const excludedDeepEdit = [...excludedCard.querySelectorAll("button")].find((b) =>
+    /Open in Deep Revision/.test(b.textContent ?? ""));
+  await act(async () => { excludedDeepEdit.click(); });
+  await flushUi(act, 2);
+  assert.equal(deepEditCalls[1].focus.proposalId, "p-excluded", "clicking an excluded proposal opens that proposal");
+  assert.equal(deepEditCalls[1].queue[deepEditCalls[1].idx].focus.proposalId, "p-excluded");
+
+  await act(async () => root.unmount());
+
+  // SecondDraftSection: pending external issue can settle; failed status update rolls back + toasts
+  const host2 = document.createElement("div");
+  document.body.appendChild(host2);
+  const root2 = createRoot(host2);
+  await act(async () => {
+    root2.render(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(components.SecondDraftSection, {
+          novelId: "novel-review-fixes",
+          chapters: [chapter],
+          maxReadableChapterOrder: 1,
+        }),
+      ),
+    );
+  });
+  await flushUi(act, 4);
+
+  const sectionText = document.body.textContent ?? "";
+  assert.match(sectionText, /Queued revision issues/i, "summaryUiMessage must render English copy");
+  assert.doesNotMatch(sectionText, /已汇入待处理的精修问题清单/);
+
+  const resolvePending = [...document.querySelectorAll("button")].find((b) => /Mark Resolved|确认已解决/.test(b.textContent ?? ""));
+  assert.ok(resolvePending, "pending external issue without quote must still offer settle actions");
+
+  failNextPut = true;
+  await act(async () => { resolvePending.click(); });
+  await flushUi(act, 3);
+  assert.ok(toastErrors.some((msg) => /status update rejected|Could not update|未能更新/.test(msg)));
+  assert.equal(statuses["p-pending-empty"], "pending", "failed update must not stick optimistic accepted status");
+
+  const resolvePendingAgain = [...document.querySelectorAll("button")].find((b) => /Mark Resolved|确认已解决/.test(b.textContent ?? ""));
+  assert.ok(resolvePendingAgain, "settle action must remain available after failed update rollback");
+  await act(async () => { resolvePendingAgain.click(); });
+  await flushUi(act, 3);
+  assert.equal(statuses["p-pending-empty"], "accepted");
+
+  await act(async () => root2.unmount());
+  queryClient.clear();
+});

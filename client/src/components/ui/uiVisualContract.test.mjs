@@ -72,6 +72,7 @@ test("global ui/select solves sizes, empty-value safety, options shorthand, exac
   assert.match(select, /EMPTY_SELECT_SENTINEL/);
   assert.match(select, /encodeSelectValue/);
   assert.match(select, /decodeSelectValue/);
+  assert.match(select, /hasEmptyOption/);
   assert.match(select, /options\?: readonly SelectOptionItem\[\]/);
   assert.match(select, /z-\[80\]/);
   assert.match(select, /w-\[var\(--radix-select-trigger-width\)\]/);

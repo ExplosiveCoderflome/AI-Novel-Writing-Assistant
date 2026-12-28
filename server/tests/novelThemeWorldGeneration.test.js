@@ -5,7 +5,7 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { initializeTemporarySqliteDatabase } = require("./testInfrastructure/tempSqliteDatabase.cjs");
 const fixtureDir = mkdtempSync(join(tmpdir(), "theme-world-generation-"));
-process.env.DATABASE_URL = initializeTemporarySqliteDatabase(fixtureDir, "fixture.db");
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(fixtureDir, "fixture.db", { autoCleanup: true });
 process.env.AI_NOVEL_APP_DATA_DIR = fixtureDir;
 require("./fixtures/compatibilitySettings.cjs");
 const { DEFAULT_MODEL_OUTPUT_TOKENS } = require("@ai-novel/shared/types/llm");

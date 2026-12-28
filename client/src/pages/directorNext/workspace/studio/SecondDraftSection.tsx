@@ -227,6 +227,10 @@ export function SecondDraftSection({
     const nextStatuses = { ...prevStatuses, [proposalId]: nextStatus };
     setProposalStatuses(nextStatuses);
     proposalStatusesRef.current = nextStatuses;
+    const rollbackOptimisticStatus = () => {
+      setProposalStatuses(prevStatuses);
+      proposalStatusesRef.current = prevStatuses;
+    };
     try {
       const meta = sessionMetaRef.current;
       const updated = await updateNovelSecondDraftSession(novelId, {
@@ -243,8 +247,14 @@ export function SecondDraftSection({
         });
         setProposalStatuses(updated.data.proposalStatuses);
         await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
+        return;
       }
-    } catch {
+      rollbackOptimisticStatus();
+      toast.error(updated.error || t("readerStudio.handoff.statusUpdateFailedToast"));
+      await refreshSessionState();
+    } catch (error) {
+      rollbackOptimisticStatus();
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.handoff.statusUpdateFailedToast"));
       await refreshSessionState();
     }
   };
@@ -958,7 +968,12 @@ export function SecondDraftSection({
                           <ArrowUpRight className="size-3.5" aria-hidden="true" />
                         </Button>
                       ) : null}
-                      {!preview && (status === "modified_unverified" || status === "handed_off") ? (
+                      {!preview && (
+                        status === "modified_unverified"
+                        || status === "handed_off"
+                        // External / non-auto-applicable pending issues must still be closable.
+                        || (status === "pending" && !autoApplicable)
+                      ) ? (
                         <>
                           <Button
                             type="button"

@@ -605,6 +605,12 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   useEffect(() => {
     props.onEditingStateChange?.({ isDirty, isBusy, hasCandidate: session.status === "ready" });
   }, [props.onEditingStateChange, isDirty, isBusy, session.status]);
+  useEffect(() => {
+    const handle = props.discardDraftRef;
+    if (!handle) return;
+    handle.current = draft.discardDraft;
+    return () => { handle.current = null; };
+  });
 
   const previewPayload = session.status === "loading" && session.targetRange
     ? {

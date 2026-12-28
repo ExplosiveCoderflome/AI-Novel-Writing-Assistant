@@ -501,9 +501,17 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   };
   const updateEditorProposalStatus = async (proposalId: string, status: SecondDraftProposalStatus) => {
     try {
-      await updateNovelSecondDraftSession(novelId, {
+      const response = await updateNovelSecondDraftSession(novelId, {
         proposalStatuses: { [proposalId]: status },
       });
+      if (!response.success || !response.data) {
+        toast.error(
+          response.error
+            || uiI18n.t("readerStudio.handoff.statusUpdateFailedToast", { ns: "directorNext" }),
+        );
+        await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
+        return;
+      }
       await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
       toast.success(
         status === "accepted"
@@ -512,7 +520,12 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             ? uiI18n.t("readerStudio.handoff.markedKeepToast", { ns: "directorNext" })
             : uiI18n.t("readerStudio.handoff.markedModifiedToast", { ns: "directorNext" }),
       );
-    } catch {
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : uiI18n.t("readerStudio.handoff.statusUpdateFailedToast", { ns: "directorNext" }),
+      );
       await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
     }
   };

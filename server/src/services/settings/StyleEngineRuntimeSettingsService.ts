@@ -25,13 +25,17 @@ function clampInt(value: number, fallback: number, min: number, max: number): nu
   return Math.max(min, Math.min(max, Math.floor(value)));
 }
 
-function parseTimeoutMs(
+export function parseTimeoutMs(
   rawValue: string | null | undefined,
   fallback: number,
   min: number,
   max: number,
 ): number {
-  return clampInt(Number(rawValue ?? ""), fallback, min, max);
+  const text = rawValue?.trim();
+  if (!text) {
+    return fallback;
+  }
+  return clampInt(Number(text), fallback, min, max);
 }
 
 function getDefaultStyleExtractionTimeoutMs(): number {

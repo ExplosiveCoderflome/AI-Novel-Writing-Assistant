@@ -60,7 +60,7 @@ test("writing language survives real HTTP, model transport and isolated SQLite p
     DEEPSEEK_API_KEY: "synthetic-model-key", DEEPSEEK_BASE_URL: `${upstreamUrl}/v1`,
     DEEPSEEK_MODEL: "synthetic-language-model",
   });
-  process.env.DATABASE_URL = initializeTemporarySqliteDatabase(directory, "fixture.sqlite");
+  process.env.DATABASE_URL = initializeTemporarySqliteDatabase(directory, "fixture.sqlite", { autoCleanup: true });
   t.after(() => {
     for (const key of Object.keys(process.env)) if (!(key in prior)) delete process.env[key];
     Object.assign(process.env, prior);

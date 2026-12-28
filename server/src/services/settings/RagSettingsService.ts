@@ -12,6 +12,7 @@ import {
   getLegacyProviderEmbeddingModelEnv,
   isMissingTableError,
   normalizeOptionalText,
+  parseClampedInt,
   shouldPreserveLegacyQdrantCollection,
 } from "./ragLegacyCompatibility";
 import {
@@ -233,32 +234,32 @@ export async function getRagEmbeddingSettings(): Promise<RagEmbeddingSettings> {
       collectionName,
       collectionTag,
       autoReindexOnChange: toBoolean(valueMap.get(RAG_EMBEDDING_AUTO_REINDEX_KEY), defaults.autoReindexOnChange),
-      embeddingBatchSize: clampInt(
-        Number(valueMap.get(RAG_EMBEDDING_BATCH_SIZE_KEY)),
+      embeddingBatchSize: parseClampedInt(
+        valueMap.get(RAG_EMBEDDING_BATCH_SIZE_KEY),
         defaults.embeddingBatchSize,
         1,
         256,
       ),
-      embeddingTimeoutMs: clampInt(
-        Number(valueMap.get(RAG_EMBEDDING_TIMEOUT_MS_KEY)),
+      embeddingTimeoutMs: parseClampedInt(
+        valueMap.get(RAG_EMBEDDING_TIMEOUT_MS_KEY),
         defaults.embeddingTimeoutMs,
         5000,
         300000,
       ),
-      embeddingMaxRetries: clampInt(
-        Number(valueMap.get(RAG_EMBEDDING_MAX_RETRIES_KEY)),
+      embeddingMaxRetries: parseClampedInt(
+        valueMap.get(RAG_EMBEDDING_MAX_RETRIES_KEY),
         defaults.embeddingMaxRetries,
         0,
         8,
       ),
-      embeddingRetryBaseMs: clampInt(
-        Number(valueMap.get(RAG_EMBEDDING_RETRY_BASE_MS_KEY)),
+      embeddingRetryBaseMs: parseClampedInt(
+        valueMap.get(RAG_EMBEDDING_RETRY_BASE_MS_KEY),
         defaults.embeddingRetryBaseMs,
         100,
         10000,
       ),
-      embeddingConcurrency: clampInt(
-        Number(valueMap.get(RAG_EMBEDDING_CONCURRENCY_KEY)),
+      embeddingConcurrency: parseClampedInt(
+        valueMap.get(RAG_EMBEDDING_CONCURRENCY_KEY),
         defaults.embeddingConcurrency,
         1,
         16,

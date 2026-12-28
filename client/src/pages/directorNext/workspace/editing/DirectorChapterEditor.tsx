@@ -60,6 +60,8 @@ export function DirectorChapterEditor({
 }) {
   useUiTranslation("directorNext");
   const editingState = useRef({ isDirty: false, isBusy: false, hasCandidate: false });
+  const discardDraftRef = useRef<(() => void) | null>(null);
+  const [shellSession, setShellSession] = useState(0);
   const [isEditorDirty, setIsEditorDirty] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(presentation === "fullscreen");
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -201,7 +203,11 @@ export function DirectorChapterEditor({
           role="alert"
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-950 dark:text-amber-200"
         >
-          <span>{uiI18n.t("batchStageSummary.editorConfirmLeaveMessage", { ns: "directorNext" })}</span>
+          <span>
+            {pendingQueueIndex !== null
+              ? uiI18n.t("readerStudio.handoff.confirmQueueSwitchMessage", { ns: "directorNext" })
+              : uiI18n.t("batchStageSummary.editorConfirmLeaveMessage", { ns: "directorNext" })}
+          </span>
           <div className="flex shrink-0 items-center gap-2">
             <Button
               size="sm"
@@ -220,10 +226,18 @@ export function DirectorChapterEditor({
               onClick={() => {
                 const targetIndex = pendingQueueIndex;
                 const pendingCallback = pendingLeaveActionRef.current;
+                if (targetIndex !== null && editingState.current.isBusy) {
+                  toast.error(uiI18n.t("batchStageSummary.editorLeaveBusyNotice", { ns: "directorNext" }));
+                  return;
+                }
                 setConfirmLeave(false);
                 setPendingQueueIndex(null);
                 pendingLeaveActionRef.current = null;
                 if (targetIndex !== null && onSelectRevisionQueueIndex) {
+                  discardDraftRef.current?.();
+                  editingState.current = { isDirty: false, isBusy: false, hasCandidate: false };
+                  setIsEditorDirty(false);
+                  setShellSession((session) => session + 1);
                   onSelectRevisionQueueIndex(targetIndex);
                 } else if (pendingCallback) {
                   pendingCallback();
@@ -232,7 +246,9 @@ export function DirectorChapterEditor({
                 }
               }}
             >
-              {uiI18n.t("batchStageSummary.editorConfirmLeaveButton", { ns: "directorNext" })}
+              {pendingQueueIndex !== null
+                ? uiI18n.t("readerStudio.handoff.confirmQueueSwitchButton", { ns: "directorNext" })
+                : uiI18n.t("batchStageSummary.editorConfirmLeaveButton", { ns: "directorNext" })}
             </Button>
           </div>
         </div>
@@ -358,7 +374,8 @@ export function DirectorChapterEditor({
             </div>
           ) : (
             <ChapterEditorShell
-              key={chapter.id}
+              key={`${chapter.id}:${shellSession}`}
+              discardDraftRef={discardDraftRef}
               novelId={novelId}
               chapter={chapter}
               headerExtra={

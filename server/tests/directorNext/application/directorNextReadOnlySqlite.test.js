@@ -9,7 +9,7 @@ const repoRoot = path.resolve(__dirname, "../../../..");
 
 test("repeated fact and dashboard reads preserve every director fact column", () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "director-next-read-only-"));
-  const databaseUrl = initializeTemporarySqliteDatabase(tempDir, "facts.db");
+  const databaseUrl = initializeTemporarySqliteDatabase(tempDir, "facts.db", { autoCleanup: true });
   const scriptPath = path.join(tempDir, "read.cjs");
   fs.writeFileSync(scriptPath, String.raw`
 const assert = require("node:assert/strict");

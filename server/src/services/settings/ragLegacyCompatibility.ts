@@ -18,6 +18,23 @@ export function normalizeOptionalText(value: string | null | undefined): string 
   return trimmed || undefined;
 }
 
+export function parseClampedInt(
+  rawValue: string | null | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const text = normalizeOptionalText(rawValue);
+  if (!text) {
+    return fallback;
+  }
+  const parsed = Number(text);
+  if (!Number.isFinite(parsed)) {
+    return fallback;
+  }
+  return Math.max(min, Math.min(max, Math.floor(parsed)));
+}
+
 export function getLegacyProviderEmbeddingModelEnv(provider: EmbeddingProvider): string | undefined {
   if (provider === "siliconflow") {
     return normalizeOptionalText(process.env.SILICONFLOW_EMBEDDING_MODEL);

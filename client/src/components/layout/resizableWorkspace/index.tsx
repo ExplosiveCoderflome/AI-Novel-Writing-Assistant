@@ -1,5 +1,6 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { scopedBrowserKey } from "@/lib/demoSession";
 import { cn } from "@/lib/utils";
 export { WorkspaceColumns } from "./WorkspaceColumns";
 
@@ -62,7 +63,7 @@ export function ResizableWorkspace({
 }: Props) {
   useUiTranslation("layout");
   const resolvedAnchor: "left" | "right" = anchorSide ?? (defaultLeft <= 50 ? "left" : "right");
-  const storageKey = `resizable-workspace:${id}:${resolvedAnchor}:px`;
+  const storageKey = scopedBrowserKey(`resizable-workspace:${id}:${resolvedAnchor}:px`);
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ pointerId: number; startX: number; startPx: number } | null>(null);
   const [containerWidth, setContainerWidth] = useState<number>(() => (

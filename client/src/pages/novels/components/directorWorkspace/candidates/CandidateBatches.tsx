@@ -17,7 +17,6 @@ import {
 } from "@ai-novel/shared/types/novelDirector";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
 import { AUTO_DIRECTOR_MOBILE_CLASSES } from "@/mobile/autoDirector";
 
 const openingLabels = { auto_to_ready: "openingAutomatic", stage_review: "openingAssisted" } as const;
@@ -136,6 +135,7 @@ export default function NovelAutoDirectorCandidateBatches(props: NovelAutoDirect
     openingMode,
     onConfirmCandidate,
   } = props;
+  const titleOptionsLabel = uiI18n.t("titleOptions", {ns: "novelAutoDirectorCandidateBatches"});
   const reducedMotion = useReducedMotion();
   const alternativeMode = openingMode === "stage_review" ? "auto_to_ready" : "stage_review";
 
@@ -175,7 +175,13 @@ export default function NovelAutoDirectorCandidateBatches(props: NovelAutoDirect
           <CandidatePairs>{batch.candidates.map((candidate, candidateIndex) => {
             const anchor = candidateAnchor(batch.id, candidate.id);
             const titlePresentation: {fallbackReason?:UiMessage} = {};
-            const titleOptions = resolveCandidateTitleOptions(candidate,titlePresentation);
+            const titleOptions = resolveCandidateTitleOptions(candidate, titlePresentation).map(option => ({
+              option,
+              active: option.title === candidate.workingTitle,
+              reason: localizeMessage(titlePresentation.fallbackReason,
+                option.reason?.trim() || option.angle || uiI18n.t("useThisTitleForTheDirection", {ns: "novelAutoDirectorCandidateBatches"})),
+            }));
+            const selectedTitle = titleOptions.find(item => item.active);
             const conflict = conflictExcerpt(candidate.coreConflict);
             const lead = conflict.lead || candidate.logline;
             const platform = candidate.recommendedWritingPlatform === "qidian_male" ? uiI18n.t("platformQidian", {ns: "novelAutoDirectorCandidateBatches"})
@@ -189,7 +195,64 @@ export default function NovelAutoDirectorCandidateBatches(props: NovelAutoDirect
                     {discussionKey === anchor && <span className="candidate-discussing"><MessageCircle size={14} />{uiI18n.t("currentlyDiscussing", {ns: "novelAutoDirectorCandidateBatches"})}</span>}
                     <span className="candidate-length"><UiText namespace="novelAutoDirectorCandidateBatches" messageKey="estimatedChaptersTargetchaptercountNumber" values={{targetChapterCount: (candidate.targetChapterCount)}} /></span>
                   </div>
-                  <h4 className="candidate-book-title" id={anchor + "-title"} tabIndex={-1}>{candidate.workingTitle}</h4>
+                  <div className="candidate-titles">
+                    <h4 className="candidate-book-title" id={anchor + "-title"} tabIndex={-1}>{candidate.workingTitle}</h4>
+                    <div className="candidate-title-options" role={titlePresentation.fallbackReason ? undefined : "group"} aria-label={titlePresentation.fallbackReason ? undefined : titleOptionsLabel}>
+                      {titlePresentation.fallbackReason ? (
+                        <span className="text-xs text-muted-foreground">{titleOptions[0]?.reason}</span>
+                      ) : (
+                        <>
+                          <span className="text-xs font-medium text-muted-foreground">{titleOptionsLabel}</span>
+                          {titleOptions.map(({ option, active, reason }) => (
+                            <button
+                              key={option.title}
+                              type="button"
+                              aria-pressed={active}
+                              title={reason}
+                              onClick={() => onApplyCandidateTitleOption(batch.id, candidate.id, option)}
+                            >
+                              {active && <Check size={14} className="shrink-0" />}
+                              <span>{option.title}</span>
+                              <span className="text-xs tabular-nums text-muted-foreground">{formatNumber(option.clickRate)}</span>
+                              {!active && <span className="sr-only">{reason}</span>}
+                            </button>
+                          ))}
+                        </>
+                      )}
+                    </div>
+                    {!titlePresentation.fallbackReason && selectedTitle && (
+                      <p className="mt-1 text-xs leading-5 text-muted-foreground">{selectedTitle.reason}</p>
+                    )}
+                    <details className="group mt-1">
+                      <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+                        <RefreshCw size={13} />
+                        {uiI18n.t("regenerateTitleOptions", {ns: "novelAutoDirectorCandidateBatches"})}
+                        <ChevronDown className="h-3.5 w-3.5 transition group-open:rotate-180" />
+                      </summary>
+                      <div className="max-w-xl">
+                        <Input
+                          aria-label={uiI18n.t("regenerateTitleOptions", {ns: "novelAutoDirectorCandidateBatches"})}
+                          className="mt-2 bg-background"
+                          value={titlePatchFeedbacks[candidate.id] ?? ""}
+                          onChange={(event) => onTitlePatchFeedbackChange(candidate.id, event.target.value)}
+                          placeholder={uiI18n.t("forExampleACoolUrbanToneWithoutATraditional", {ns: "novelAutoDirectorCandidateBatches"})}
+                        />
+                        <div className="mt-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            className={AUTO_DIRECTOR_MOBILE_CLASSES.fullWidthAction}
+                            disabled={isApplying || isRefiningTitle || !titlePatchFeedbacks[candidate.id]?.trim()}
+                            onClick={() => onRefineTitle(batch.id, candidate, titlePatchFeedbacks[candidate.id] ?? "")}
+                          >
+                            <Wand2 className="h-4 w-4" />
+                            {isRefiningTitle ? uiI18n.t("regenerating", {ns: "novelAutoDirectorCandidateBatches"}) : uiI18n.t("regenerateTitlesWithAi", {ns: "novelAutoDirectorCandidateBatches"})}
+                          </Button>
+                        </div>
+                      </div>
+                    </details>
+                  </div>
                   {lead && <dl className="candidate-lead">
                     <dt>{conflict.lead ? uiI18n.t("conflictLead", {ns: "novelAutoDirectorCandidateBatches"}) : uiI18n.t("fieldLogline", {ns: "novelAutoDirectorCandidateBatches"})}</dt>
                     <dd>{lead}</dd>
@@ -221,75 +284,6 @@ export default function NovelAutoDirectorCandidateBatches(props: NovelAutoDirect
                   ].filter(Boolean).join(" · ") },
                 ]} />
 
-                <details className="candidate-title-options group mt-4">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-foreground">
-                    {uiI18n.t("adjustTitle", {ns: "novelAutoDirectorCandidateBatches"})}<ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition group-open:rotate-180" />
-                  </summary>
-                  <div className="mt-4 space-y-5">
-                    <div>
-                      <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("titleOptions", {ns: "novelAutoDirectorCandidateBatches"})}</div>
-                      <div className="mt-2 divide-y divide-border/45">
-                        {titleOptions.map((option) => {
-                          const active = option.title === candidate.workingTitle;
-                          return (
-                            <button
-                              key={`${candidate.id}-${option.title}`}
-                              type="button"
-                              className={cn(
-                                "flex w-full min-w-0 items-start justify-between gap-3 py-2 text-left text-sm transition",
-                                active ? "text-primary" : "text-foreground hover:text-primary",
-                              )}
-                              onClick={() => onApplyCandidateTitleOption(batch.id, candidate.id, option)}
-                            >
-                              <span className="block min-w-0">
-                                <span className="flex min-w-0 items-center gap-2">
-                                  {active ? <Check className="h-3.5 w-3.5 shrink-0" /> : null}
-                                  <span className={`break-words font-medium [overflow-wrap:anywhere] ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
-                                    {option.title}
-                                  </span>
-                                </span>
-                                <span className={`mt-1 block line-clamp-2 text-xs leading-5 text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
-                                  {localizeMessage(titlePresentation.fallbackReason, option.reason?.trim() || option.angle || uiI18n.t("useThisTitleForTheDirection", {ns: "novelAutoDirectorCandidateBatches"}))}
-                                </span>
-                              </span>
-                              <span className={cn("shrink-0 text-xs tabular-nums", active ? "text-primary" : "text-muted-foreground")}>
-                                {formatNumber(option.clickRate)}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="max-w-xl">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                          <RefreshCw className="h-4 w-4 text-muted-foreground" />
-                          {uiI18n.t("regenerateTitleOptions", {ns: "novelAutoDirectorCandidateBatches"})}</div>
-                        <Input
-                          className="mt-2 bg-background"
-                          value={titlePatchFeedbacks[candidate.id] ?? ""}
-                          onChange={(event) => onTitlePatchFeedbackChange(candidate.id, event.target.value)}
-                          placeholder={uiI18n.t("forExampleACoolUrbanToneWithoutATraditional", {ns: "novelAutoDirectorCandidateBatches"})}
-                        />
-                        <div className="mt-2">
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            className={AUTO_DIRECTOR_MOBILE_CLASSES.fullWidthAction}
-                            disabled={isApplying || isRefiningTitle || !titlePatchFeedbacks[candidate.id]?.trim()}
-                            onClick={() => onRefineTitle(batch.id, candidate, titlePatchFeedbacks[candidate.id] ?? "")}
-                          >
-                            <Wand2 className="h-4 w-4" />
-                            {isRefiningTitle ? uiI18n.t("regenerating", {ns: "novelAutoDirectorCandidateBatches"}) : uiI18n.t("regenerateTitlesWithAi", {ns: "novelAutoDirectorCandidateBatches"})}
-                          </Button>
-                        </div>
-                      </div>
-
-                    </div>
-                  </div>
-                </details>
                 <footer className="candidate-decision">
                   {batch.candidates.length > 1 && <button type="button" className="text-sm text-muted-foreground hover:text-foreground"
                     onClick={() => document.getElementById(candidateAnchor(batch.id, ""))?.focus()}>{uiI18n.t("backToRound", {ns: "novelAutoDirectorCandidateBatches"})}</button>}

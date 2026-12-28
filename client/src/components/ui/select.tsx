@@ -13,13 +13,24 @@ export interface SelectOptionItem {
 
 const EMPTY_SELECT_SENTINEL = "__ui_select_empty__";
 
-function encodeSelectValue(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  return value === "" ? EMPTY_SELECT_SENTINEL : value;
+/**
+ * Radix Select forbids empty-string item values. Map `""` to a sentinel only when an empty
+ * option exists; otherwise keep `""` so the root stays controlled and shows its placeholder.
+ */
+function encodeSelectValue(value: string | undefined, hasEmptyOption: boolean): string | undefined {
+  return value === "" && hasEmptyOption ? EMPTY_SELECT_SENTINEL : value;
 }
 
 function decodeSelectValue(value: string): string {
   return value === EMPTY_SELECT_SENTINEL ? "" : value;
+}
+
+function nodeTreeHasEmptySelectValue(node: React.ReactNode): boolean {
+  return React.Children.toArray(node).some((child) => {
+    if (!React.isValidElement<{ value?: unknown; children?: React.ReactNode }>(child)) return false;
+    if (child.type === SelectItem) return child.props.value === "";
+    return child.props.children != null && nodeTreeHasEmptySelectValue(child.props.children);
+  });
 }
 
 const SelectSizeContext = React.createContext<SelectSize>("md");
@@ -67,8 +78,11 @@ function Select({
   children,
   ...props
 }: SelectProps) {
-  const encodedValue = encodeSelectValue(value);
-  const encodedDefaultValue = encodeSelectValue(defaultValue);
+  const hasEmptyOption = options !== undefined && children === undefined
+    ? options.some((option) => option.value === "")
+    : nodeTreeHasEmptySelectValue(children);
+  const encodedValue = encodeSelectValue(value, hasEmptyOption);
+  const encodedDefaultValue = encodeSelectValue(defaultValue, hasEmptyOption);
   const handleValueChange = React.useCallback(
     (next: string) => {
       onValueChange?.(decodeSelectValue(next));

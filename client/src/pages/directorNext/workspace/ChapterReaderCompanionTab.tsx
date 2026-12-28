@@ -36,7 +36,7 @@ import { readableChapter, type WorkspaceChapter } from "./model";
 import {
   dedupeVerifiedQuotes,
   formatScannableQuote,
-  parseReaderSpeculationItem,
+  resolveChapterReaderAttentionNotes,
 } from "./studio/readerNoteFormatting";
 import {
   loadReaderStudioCache,
@@ -173,6 +173,10 @@ export function ChapterReaderCompanionTab({
       ?? null,
     [allMemories, chapter.id, chapter.order],
   );
+  const attentionNotes = useMemo(
+    () => (chapterMemory ? resolveChapterReaderAttentionNotes(chapterMemory) : []),
+    [chapterMemory],
+  );
 
   useEffect(() => {
     onCurrentScoreChange?.(chapterMemory ? chapterMemory.continueReadingInterest : null);
@@ -236,9 +240,14 @@ export function ChapterReaderCompanionTab({
       const isSingleChapter = input.from === input.to;
       if (!preview) {
         if (isSingleChapter) {
-          mergeSingleChapterRunIntoReaderCache(novelId, persona, data);
-          const merged = loadReaderStudioCache(novelId)?.byPersona[persona]?.result ?? data;
-          setLocalRunResult(merged);
+          const mergeStatus = mergeSingleChapterRunIntoReaderCache(novelId, persona, data);
+          if (mergeStatus === "skipped_mode_mismatch") {
+            // Keep the freshly returned single-chapter result visible; do not reload mismatched cache.
+            setLocalRunResult(data);
+          } else {
+            const merged = loadReaderStudioCache(novelId)?.byPersona[persona]?.result ?? data;
+            setLocalRunResult(merged);
+          }
         } else {
           const prevEntry = loadReaderStudioCache(novelId)?.byPersona[persona] ?? null;
           saveReaderStudioRunCache({
@@ -666,70 +675,67 @@ export function ChapterReaderCompanionTab({
             </div>
           ))}
 
-          {/* 2. Most actionable FIRST: speculations & misunderstandings */}
-          {chapterMemory.speculationsAndMisunderstandings.length > 0 ? (
+          {/* 2. Most actionable FIRST: structured notes, with legacy string fallback */}
+          {attentionNotes.length > 0 ? (
             <section className="space-y-2">
               <h4 className="text-xs font-semibold text-foreground">
                 {t("readerStudio.inspector.attentionHeading")}
               </h4>
               <ul className="space-y-2">
-                {chapterMemory.speculationsAndMisunderstandings.map((item, idx) => {
-                  const parsed = parseReaderSpeculationItem(item);
-                  return (
-                    <li key={idx} className="space-y-1 text-xs leading-5 text-foreground/85">
-                      <div className="flex items-start gap-2">
-                        <span
-                          className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${speculationKindBadgeClass(parsed.kind)}`}
+                {attentionNotes.map((parsed, idx) => (
+                  <li key={idx} className="space-y-1 text-xs leading-5 text-foreground/85">
+                    <div className="flex items-start gap-2">
+                      <span
+                        className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${speculationKindBadgeClass(parsed.kind)}`}
+                      >
+                        {speculationKindLabel(parsed.kind)}
+                      </span>
+                      <span className="min-w-0 flex-1">{parsed.text}</span>
+                    </div>
+                    {!preview ? (
+                      <div className="flex flex-wrap items-center gap-2 pl-10">
+                        <button
+                          type="button"
+                          disabled={enqueueIssueMutation.isPending}
+                          onClick={() =>
+                            enqueueIssueMutation.mutate({
+                              reason: parsed.text,
+                              readerFeedback: t("readerStudio.handoff.labeledNote", {
+                                label: speculationKindLabel(parsed.kind),
+                                text: parsed.text,
+                              }),
+                            })
+                          }
+                          className="inline-flex items-center gap-0.5 text-[11px] text-primary/85 hover:text-primary hover:underline"
                         >
-                          {speculationKindLabel(parsed.kind)}
-                        </span>
-                        <span className="min-w-0 flex-1">{parsed.text}</span>
-                      </div>
-                      {!preview ? (
-                        <div className="flex flex-wrap items-center gap-2 pl-10">
+                          <ListPlus className="size-3" aria-hidden="true" />
+                          <span>{t("readerStudio.handoff.addToRevisionPlanShort")}</span>
+                        </button>
+                        {onOpenChapterDeepEdit ? (
                           <button
                             type="button"
-                            disabled={enqueueIssueMutation.isPending}
                             onClick={() =>
-                              enqueueIssueMutation.mutate({
-                                reason: parsed.text,
-                                readerFeedback: t("readerStudio.handoff.labeledNote", {
-                                  label: speculationKindLabel(parsed.kind),
+                              onOpenChapterDeepEdit(chapter.id, {
+                                key: `reader-speculation:${chapter.id}:${idx}:${Date.now()}`,
+                                source: "independent_reader",
+                                title: `${t("readerStudio.handoff.sourceReader")} · ${speculationKindLabel(parsed.kind)}`,
+                                detail: parsed.text,
+                                readerFeedback: parsed.text,
+                                instruction: t("readerStudio.handoff.readerSpeculationInstruction", {
                                   text: parsed.text,
                                 }),
                               })
                             }
-                            className="inline-flex items-center gap-0.5 text-[11px] text-primary/85 hover:text-primary hover:underline"
+                            className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground hover:underline"
                           >
-                            <ListPlus className="size-3" aria-hidden="true" />
-                            <span>{t("readerStudio.handoff.addToRevisionPlanShort")}</span>
+                            <Maximize2 className="size-3" aria-hidden="true" />
+                            <span>{t("readerStudio.handoff.openInDeepEditShort")}</span>
                           </button>
-                          {onOpenChapterDeepEdit ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenChapterDeepEdit(chapter.id, {
-                                  key: `reader-speculation:${chapter.id}:${idx}:${Date.now()}`,
-                                  source: "independent_reader",
-                                  title: `${t("readerStudio.handoff.sourceReader")} · ${speculationKindLabel(parsed.kind)}`,
-                                  detail: parsed.text,
-                                  readerFeedback: parsed.text,
-                                  instruction: t("readerStudio.handoff.readerSpeculationInstruction", {
-                                    text: parsed.text,
-                                  }),
-                                })
-                              }
-                              className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground hover:underline"
-                            >
-                              <Maximize2 className="size-3" aria-hidden="true" />
-                              <span>{t("readerStudio.handoff.openInDeepEditShort")}</span>
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </li>
-                  );
-                })}
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
               </ul>
             </section>
           ) : null}

@@ -8,7 +8,7 @@ const { initializeTemporarySqliteDatabase } = require("../testInfrastructure/tem
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "issue443-peak-map-"));
 
 process.env.DB_PROVIDER = "sqlite";
-process.env.DATABASE_URL = initializeTemporarySqliteDatabase(tempDir, "test.db");
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(tempDir, "test.db", { autoCleanup: true });
 process.env.NODE_ENV = "test";
 process.env.AI_NOVEL_RUNTIME = "desktop";
 

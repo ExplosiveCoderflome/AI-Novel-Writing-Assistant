@@ -757,6 +757,7 @@ export async function enqueueRevisionIssueIntoSecondDraftSession(input: {
         planId: `sd-plan-${randomUUID().slice(0, 8)}`,
         novelId,
         summary: "已汇入待处理的精修问题清单，可逐条进入章节精修或转交改书助手。",
+        summaryUiMessage: { key: "serviceErrors:secondDraftEnqueuedIssuePlanSummary" },
         passesExecuted: [newProposal.pass],
         skippedPasses: [],
         proposals: [newProposal],

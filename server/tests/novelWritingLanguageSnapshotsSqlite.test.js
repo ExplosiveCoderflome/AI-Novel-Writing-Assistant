@@ -25,7 +25,7 @@ test("work and task writing languages survive persistence and recovery", async (
   const directory = mkdtempSync(path.join(os.tmpdir(), "novel-writing-snapshots-"));
   Object.assign(process.env, {
     NODE_ENV: "test", AI_NOVEL_RUNTIME: "desktop", AI_NOVEL_APP_DATA_DIR: directory,
-    DATABASE_URL: initializeTemporarySqliteDatabase(directory, "books.sqlite"),
+    DATABASE_URL: initializeTemporarySqliteDatabase(directory, "books.sqlite", { autoCleanup: true }),
   });
   const { prisma } = require("../dist/db/prisma");
   t.after(() => prisma.$disconnect());

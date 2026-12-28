@@ -52,6 +52,14 @@ function buildSettings(timeoutMs: number): WorldGenerationTimeoutSettings {
   };
 }
 
+export function parseWorldGenerationTimeoutValue(rawValue: string | null | undefined): number {
+  const text = rawValue?.trim();
+  if (!text) {
+    return DEFAULT_WORLD_GENERATION_TIMEOUT_MS;
+  }
+  return clampTimeoutMs(Number(text), DEFAULT_WORLD_GENERATION_TIMEOUT_MS);
+}
+
 export async function getWorldGenerationTimeoutSettings(): Promise<WorldGenerationTimeoutSettings> {
   if (timeoutMsForTests !== undefined) {
     return buildSettings(clampTimeoutMs(timeoutMsForTests, DEFAULT_WORLD_GENERATION_TIMEOUT_MS));
@@ -60,7 +68,7 @@ export async function getWorldGenerationTimeoutSettings(): Promise<WorldGenerati
     const record = await prisma.appSetting.findUnique({
       where: { key: WORLD_GENERATION_TIMEOUT_MS_KEY },
     });
-    return buildSettings(clampTimeoutMs(Number(record?.value ?? ""), DEFAULT_WORLD_GENERATION_TIMEOUT_MS));
+    return buildSettings(parseWorldGenerationTimeoutValue(record?.value));
   } catch (error) {
     if (isMissingTableError(error)) {
       return buildSettings(DEFAULT_WORLD_GENERATION_TIMEOUT_MS);
