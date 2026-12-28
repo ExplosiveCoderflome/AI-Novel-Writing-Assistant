@@ -370,6 +370,7 @@ test("book goal editor keeps its opening snapshot through refresh, AI processing
     "@/api/directorNext": {},
     "@/components/ui/button": { Button: "Button" },
     "@/components/ui/input": { Input: "Input" },
+    "@/components/ui/select": { Select: "Select" },
     "@/components/ui/toast": {},
     "@/i18n": { i18n: { t: (key) => key }, useTranslation: () => ({}) },
   });

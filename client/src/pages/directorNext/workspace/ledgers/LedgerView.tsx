@@ -6,6 +6,7 @@ import {Button} from "@/components/ui/button";
 import type {Selection,WorkspaceBook} from "../model";
 import {ForeshadowLedger} from "./ForeshadowLedger";
 import {ResourceLedger} from "./ResourceLedger";
+import {WorkspaceSurface} from "../WorkspaceSurface";
 
 export function LedgerView({book,selection,onSelect,preview=false}:{book:WorkspaceBook;selection:Selection;onSelect:(selection:Selection)=>void;preview?:boolean}) {
   useUiTranslation("directorNext");
@@ -20,7 +21,7 @@ export function LedgerView({book,selection,onSelect,preview=false}:{book:Workspa
   const characterId=selection.kind==="character_resources" ? selection.id : undefined;
   const name=characterId ? book.materials.characters.find(character=>character.id===characterId)?.name : null;
   const foreshadowing=selection.kind==="foreshadowing";
-  return <article className="min-w-0 break-words px-2 pb-10 [container-type:inline-size] sm:px-6" aria-label={foreshadowing ? uiI18n.t("bookForeshadowingTitle", {ns: "directorNext"}) : uiI18n.t("inventoryResourcesTitle", {ns: "directorNext"})}>
+  return <WorkspaceSurface as="article" mode="fluid" className="break-words pb-10" aria-label={foreshadowing ? uiI18n.t("bookForeshadowingTitle", {ns: "directorNext"}) : uiI18n.t("inventoryResourcesTitle", {ns: "directorNext"})}>
     <p className="mb-3 text-xs text-muted-foreground">{uiI18n.t("bookDataLatestSaveState", {ns: "directorNext"})}</p>
     <h2 className="mb-3 text-2xl font-semibold">{foreshadowing ? uiI18n.t("foreshadowingLabel", {ns: "directorNext"}) : name ? uiI18n.t("nameInventoryResources", {ns: "directorNext", name: uiTextValue((name), "template")}) : uiI18n.t("inventoryResourcesTitle", {ns: "directorNext"})}</h2>
     <p className="mb-6 text-xs leading-6 text-muted-foreground">{uiI18n.t("wholeBookRecordsSpoilerNote", {ns: "directorNext"})}</p>
@@ -29,5 +30,5 @@ export function LedgerView({book,selection,onSelect,preview=false}:{book:Workspa
     {data ? foreshadowing ? <ForeshadowLedger book={book} items={data.payoffs} onSelect={onSelect}/> : <ResourceLedger book={book} data={data} characterId={characterId} onSelect={onSelect}/>
       : preview ? <p className="py-10 text-sm text-muted-foreground">{uiI18n.t("sampleNoForeshadowResources", {ns: "directorNext"})}</p>
       : query.isLoading ? <p className="py-10 text-sm text-muted-foreground">{uiI18n.t("loadingSavedForeshadowResources", {ns: "directorNext"})}</p> : null}
-  </article>;
+  </WorkspaceSurface>;
 }

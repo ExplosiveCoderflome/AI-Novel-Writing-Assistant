@@ -9,7 +9,10 @@ import { ResizableWorkspace } from "@/components/layout/resizableWorkspace";
 import { ResourceDirectory } from "./ResourceDirectory";
 import type { ReaderQuoteLocateRequest } from "./studio/ReaderCurveSection";
 import { ChapterReader } from "./ChapterReader";
-import { ChapterReferencePanel } from "./ChapterReferencePanel";
+import { ChapterInspectorRail, type ChapterInspectorTab } from "./ChapterInspectorRail";
+import { ChapterReadingCurveBanner } from "./ChapterReadingCurveBanner";
+import type { CompanionCurvePayload } from "./ChapterReaderCompanionTab";
+import type { DirectorEditorRevisionFocus } from "./editing/DirectorChapterEditor";
 import { AssetDetail } from "./AssetDetail";
 import { CharacterDrawer, type CharacterDrawerTab } from "./CharacterDrawer";
 import { PlanningDetail, resolveChapterPlanningContext } from "./PlanningDetail";
@@ -43,9 +46,9 @@ const WorldMapView = lazy(()=>import("./visualizations").then(module=>({default:
 const CharacterGraphView = lazy(()=>import("./visualizations").then(module=>({default:module.CharacterGraphView})));
 const ProductionFlowView = lazy(()=>import("./visualizations").then(module=>({default:module.ProductionFlowView})));
 const ReaderAndRevisionStudioView = lazy(()=>import("./studio").then(module=>({default:module.ReaderAndRevisionStudioView})));
-const CHAPTER_REFERENCE_DOCK_MIN_WIDTH = 896;
+const CHAPTER_REFERENCE_DOCK_MIN_WIDTH = 832;
 
-export function NovelWorkspace({ book, preview = false, review, initialChapterId = null, returnOrigin = null, onLeaveReview, onOpenChapterReview, replanTarget, followGeneration = false, generation = null, activity, onEditChapter, onOpenStageSummary, onOpenBookEdit, editedChapter, onInlineChapterSaved, onInlineEditingChange, leaveGuardRef, onActiveChapterChange, onAdjustingCharacter, onOpenProseReview, openCharacterRequest, openChapterRequest, openStudioRequest, onConsumeOpenStudioRequest, onFocusContextChange, onHandoffToBookEdit, onLocateQuote }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; initialChapterId?: string | null; returnOrigin?: EditorReturnOrigin | null; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; replanTarget?:{chapterId:string;planId:string|null}; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; onOpenStageSummary?:()=>void; onOpenBookEdit?:()=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; leaveGuardRef?: MutableRefObject<(() => boolean) | null>; onActiveChapterChange?:(chapterId:string | null)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void; openCharacterRequest?:{characterId:string;nonce:number}|null; openChapterRequest?:{chapterId:string;nonce:number}|null; openStudioRequest?:{tab:"reader"|"second_draft"|"preferences"|"branching";branchingPrefill?:{forkAfterChapterOrder:number;authorQuestion:string;nonce:number};nonce:number}|null; onConsumeOpenStudioRequest?:(nonce:number)=>void; onFocusContextChange?:(focus:WorkspaceFocusContext|null)=>void; onHandoffToBookEdit?:(prompt:string)=>void; onLocateQuote?:(request:ReaderQuoteLocateRequest)=>void }) {
+export function NovelWorkspace({ book, preview = false, review, initialChapterId = null, returnOrigin = null, onLeaveReview, onOpenChapterReview, replanTarget, followGeneration = false, generation = null, activity, onEditChapter, onEditChapterWithFocus, onOpenStageSummary, onOpenBookEdit, editedChapter, onInlineChapterSaved, onInlineEditingChange, leaveGuardRef, onActiveChapterChange, onAdjustingCharacter, onOpenProseReview, openCharacterRequest, openChapterRequest, openStudioRequest, onConsumeOpenStudioRequest, onFocusContextChange, onHandoffToBookEdit, onLocateQuote, onRequestDirectorOpenChange }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; initialChapterId?: string | null; returnOrigin?: EditorReturnOrigin | null; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; replanTarget?:{chapterId:string;planId:string|null}; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; onEditChapterWithFocus?:(chapterId:string, revisionFocus?:DirectorEditorRevisionFocus|null)=>void; onOpenStageSummary?:()=>void; onOpenBookEdit?:()=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; leaveGuardRef?: MutableRefObject<(() => boolean) | null>; onActiveChapterChange?:(chapterId:string | null)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void; openCharacterRequest?:{characterId:string;nonce:number}|null; openChapterRequest?:{chapterId:string;nonce:number}|null; openStudioRequest?:{tab:"reader"|"second_draft"|"preferences"|"branching";branchingPrefill?:{forkAfterChapterOrder:number;authorQuestion:string;nonce:number};nonce:number}|null; onConsumeOpenStudioRequest?:(nonce:number)=>void; onFocusContextChange?:(focus:WorkspaceFocusContext|null)=>void; onHandoffToBookEdit?:(prompt:string)=>void; onLocateQuote?:(request:ReaderQuoteLocateRequest)=>void; onRequestDirectorOpenChange?:(open:boolean)=>void }) {
   useUiTranslation("directorNext");
   const {preferences: readingDisplay, updatePreferences: onReadingDisplayChange} = useReadingDisplayPreferences();
   const [characterAdjustment, setCharacterAdjustment] = useState<CharacterForwardPreview | null>(null);
@@ -53,11 +56,22 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
   const [characterDrawerTab, setCharacterDrawerTab] = useState<CharacterDrawerTab>("profile");
   const [characterId, setCharacterId] = useState<string | null>(null);
   const [studioRequest, setStudioRequest] = useState<{tab:"reader"|"second_draft"|"preferences"|"branching";branchingPrefill?:{forkAfterChapterOrder:number;authorQuestion:string;nonce:number};nonce:number}|null>(null);
+  const [chapterInspectorTab, setChapterInspectorTab] = useState<ChapterInspectorTab>("reference");
+  const [returnToStudioTab, setReturnToStudioTab] = useState<"reader" | "second_draft" | null>(null);
+  const [curveBannerOpen, setCurveBannerOpen] = useState(false);
+  const [companionCurveData, setCompanionCurveData] = useState<CompanionCurvePayload | null>(null);
+  const [externalLocateRequest, setExternalLocateRequest] = useState<{
+    chapterId: string;
+    quote: string;
+    occurrenceIndex?: number;
+    nonce: number;
+  } | null>(null);
   useEffect(() => {
     if (!openStudioRequest) return;
     setStudioRequest(openStudioRequest);
     if (savedReview) onLeaveReview?.();
     setSelection({ kind: "reader_studio" });
+    onRequestDirectorOpenChange?.(false);
     onConsumeOpenStudioRequest?.(openStudioRequest.nonce);
   }, [openStudioRequest?.nonce]);
   useEffect(() => {
@@ -297,8 +311,73 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
     if (selected.kind === "reader_studio" && item.kind !== "reader_studio") {
       setStudioRequest(null);
     }
+    if (item.kind === "reader_studio") {
+      onRequestDirectorOpenChange?.(false);
+    }
+    if (item.kind !== "chapter") {
+      setReturnToStudioTab(null);
+    }
     setSelection(item);
     if (item.kind === "chapter") setReadingOrder(book.chapters.find(row => row.id === item.id)?.order ?? null);
+  }
+  function openChapterInspectorTab(tab: ChapterInspectorTab) {
+    if (chapterReferenceOpen && chapterInspectorTab === tab) {
+      setChapterReferencePreference(false);
+      return;
+    }
+    setChapterInspectorTab(tab);
+    setChapterReferencePreference(true);
+    if (tab === "reader" || tab === "second_draft") {
+      onRequestDirectorOpenChange?.(false);
+    }
+  }
+  function inspectChapterInProse(
+    chapterId: string,
+    tab: "reader" | "second_draft",
+    quote?: string,
+    occurrenceIndex?: number,
+  ) {
+    if (chapter && chapter.id !== chapterId && !canLeaveCurrentChapter()) {
+      return;
+    }
+    if (savedReview) onLeaveReview?.();
+    setStudioRequest(null);
+    setReturnToStudioTab(tab);
+    setChapterInspectorTab(tab);
+    setChapterReferencePreference(true);
+    onRequestDirectorOpenChange?.(false);
+    setSelection({ kind: "chapter", id: chapterId });
+    setReadingOrder(displayBook.chapters.find((row) => row.id === chapterId)?.order ?? null);
+    if (quote?.trim()) {
+      setExternalLocateRequest({
+        chapterId,
+        quote: quote.trim(),
+        occurrenceIndex,
+        nonce: Date.now(),
+      });
+    }
+  }
+  function openStudioTab(tab: "reader" | "second_draft") {
+    const nonce = Date.now();
+    setReturnToStudioTab(null);
+    setStudioRequest({ tab, nonce });
+    select({ kind: "reader_studio" });
+  }
+  function switchChapterFromInspector(chapterId: string, locateQuote?: string, occurrenceIndex?: number) {
+    if (chapter && chapter.id !== chapterId && !canLeaveCurrentChapter()) {
+      return;
+    }
+    if (savedReview) onLeaveReview?.();
+    setSelection({ kind: "chapter", id: chapterId });
+    setReadingOrder(displayBook.chapters.find((row) => row.id === chapterId)?.order ?? null);
+    if (locateQuote?.trim()) {
+      setExternalLocateRequest({
+        chapterId,
+        quote: locateQuote.trim(),
+        occurrenceIndex,
+        nonce: Date.now(),
+      });
+    }
   }
   function openCharacter(id: string, editProfile = false, initialTab: CharacterDrawerTab = "profile") {
     if (chapter) setReadingOrder(chapter.order);
@@ -318,17 +397,32 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
       {directoryOpen ? <ResourceDirectory book={displayBook} selected={directorySelected} onSelect={select} /> : null}
     </aside>;
   const content = savedReview ? <section key={review?.toString()} className="h-full max-h-[75dvh] min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pb-6 md:max-h-none"><ReviewDetail book={book} review={savedReview} readingDisplay={readingDisplay} onReadingDisplayChange={onReadingDisplayChange} onOpenChapter={onLeaveReview ? id=>select({kind:"chapter",id}) : undefined} onEditChapter={editChapter} onOpenStageSummary={onOpenStageSummary} onOpenBookEdit={onOpenBookEdit}/></section>
-    : chapter ? (
-      <div
-        ref={setChapterPaneNode}
-        className="relative flex h-full max-h-[75dvh] min-h-0 min-w-0 flex-1 overflow-hidden [container-type:inline-size] md:max-h-none"
-      >
-        <section
-          ref={contentViewport}
-          data-chapter-scroll-viewport
-          key={`chapter-${chapter.id}`}
-          className="h-full min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pb-6"
-        >
+    : chapter ? (() => {
+      const showCurveBanner =
+        chapterReferenceOpen
+        && chapterInspectorTab === "reader"
+        && curveBannerOpen
+        && Boolean(companionCurveData && companionCurveData.readingCurve.length > 0);
+      const proseSection = (
+        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+          {showCurveBanner && companionCurveData ? (
+            <ChapterReadingCurveBanner
+              readingCurve={companionCurveData.readingCurve}
+              dropZones={companionCurveData.dropZones}
+              activeChapterId={chapter.id}
+              activeChapterOrder={chapter.order}
+              preview={preview}
+              onSelectChapter={(targetChapterId) => switchChapterFromInspector(targetChapterId)}
+              onHandoffToBookEdit={preview ? undefined : onHandoffToBookEdit}
+              onCollapse={() => setCurveBannerOpen(false)}
+            />
+          ) : null}
+          <section
+            ref={contentViewport}
+            data-chapter-scroll-viewport
+            key={`chapter-${chapter.id}`}
+            className="h-full min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pb-6"
+          >
           <ChapterReader
             key={`${chapter.id}:${editedChapter?.id===chapter.id ? editedChapter.revision : 0}`}
             novelId={book.novel.id}
@@ -339,7 +433,14 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
             chapterContext={chapterContext}
             contractPreview={chapterContractQuery.data ?? null}
             referenceOpen={chapterReferenceOpen}
-            onToggleReference={() => setChapterReferencePreference(!chapterReferenceOpen)}
+            activeInspectorTab={chapterReferenceOpen ? chapterInspectorTab : null}
+            onToggleReference={() => openChapterInspectorTab("reference")}
+            onSelectInspectorTab={openChapterInspectorTab}
+            externalLocateRequest={
+              externalLocateRequest && externalLocateRequest.chapterId === chapter.id
+                ? externalLocateRequest
+                : null
+            }
             onSelect={select}
             onOpenChapterReview={onOpenChapterReview}
             onCharacter={openCharacter}
@@ -366,26 +467,78 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
               select({ kind: "reader_studio" });
             }}
           />
-        </section>
-        {chapterReferenceOpen ? (
-          <div className="absolute inset-y-0 right-0 z-30 w-[min(24rem,100%)] shadow-xl [@container_(min-width:56rem)]:static [@container_(min-width:56rem)]:z-auto [@container_(min-width:56rem)]:w-[21rem] [@container_(min-width:56rem)]:shrink-0 [@container_(min-width:56rem)]:shadow-none [@container_(min-width:68rem)]:w-[23rem]">
-            <ChapterReferencePanel
-              plan={chapterContext?.plan}
-              preview={chapterContractQuery.data ?? null}
-              loading={chapterContractQuery.isPending && !preview && Boolean(canEditChapter)}
-              error={chapterContractQuery.isError}
-              closeOnEscape={!canDockChapterReference}
-              onClose={() => setChapterReferencePreference(false)}
-            />
-          </div>
-        ) : null}
-      </div>
-    )
+          </section>
+        </div>
+      );
+      const inspectorRail = (
+        <ChapterInspectorRail
+          novelId={book.novel.id}
+          chapter={chapter}
+          chapters={displayBook.chapters}
+          preview={preview}
+          activeTab={chapterInspectorTab}
+          onTabChange={(nextTab) => {
+            setChapterInspectorTab(nextTab);
+            if (nextTab === "reader" || nextTab === "second_draft") {
+              onRequestDirectorOpenChange?.(false);
+            }
+          }}
+          returnToStudioTab={returnToStudioTab}
+          onReturnToStudio={openStudioTab}
+          onOpenStudioTab={openStudioTab}
+          plan={chapterContext?.plan}
+          contractPreview={chapterContractQuery.data ?? null}
+          contractLoading={chapterContractQuery.isPending && !preview && Boolean(canEditChapter)}
+          contractError={chapterContractQuery.isError}
+          docked={canDockChapterReference}
+          closeOnEscape={!canDockChapterReference}
+          onClose={() => setChapterReferencePreference(false)}
+          curveBannerOpen={curveBannerOpen}
+          onToggleCurveBanner={() => setCurveBannerOpen((open) => !open)}
+          onCurveDataChange={setCompanionCurveData}
+          onSwitchChapter={switchChapterFromInspector}
+          onLocateQuoteInChapter={(quote, occurrenceIndex) => {
+            setExternalLocateRequest({
+              chapterId: chapter.id,
+              quote,
+              occurrenceIndex,
+              nonce: Date.now(),
+            });
+          }}
+          onOpenChapterDeepEdit={preview ? undefined : (onEditChapterWithFocus ?? ((targetChapterId) => editChapter?.(targetChapterId)))}
+          onHandoffToBookEdit={preview ? undefined : onHandoffToBookEdit}
+        />
+      );
+      return (
+        <div
+          ref={setChapterPaneNode}
+          className="relative flex h-full max-h-[75dvh] min-h-0 min-w-0 flex-1 overflow-hidden [container-type:inline-size] md:max-h-none"
+        >
+          <ResizableWorkspace
+            id="director-chapter-inspector-layout"
+            className="h-full min-h-0 flex-1"
+            label={uiI18n.t("readerStudio.inspector.resizeRailLabel", { ns: "directorNext" })}
+            defaultLeft={68}
+            minLeft={420}
+            minRight={280}
+            breakpoint={CHAPTER_REFERENCE_DOCK_MIN_WIDTH}
+            anchorSide="right"
+            left={proseSection}
+            right={chapterReferenceOpen && canDockChapterReference ? inspectorRail : null}
+          />
+          {chapterReferenceOpen && !canDockChapterReference ? (
+            <div className="absolute inset-y-0 right-0 z-30 w-[min(25rem,100%)] shadow-xl">
+              {inspectorRail}
+            </div>
+          ) : null}
+        </div>
+      );
+    })()
     : <section ref={contentViewport} data-chapter-scroll-viewport key={selected.kind + (selected.kind === "beat" ? selected.volumeId : "") + ("id" in selected ? selected.id : "")} className="h-full max-h-[75dvh] min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pb-6 md:max-h-none">
       {followTarget && sameSelection(selected, followTarget.selection) && selected.kind !== "chapter" && activity?.focus ? <p role="status" className="mb-4 px-2 text-xs leading-6 text-muted-foreground sm:px-6"><UiText namespace="directorNext" messageKey="viewingGeneratedMaterialsNotice" values={{label: (activity.focus.label)}} /></p> : null}
       <PlanningDetail book={book} selected={selected} onSelect={select} onOpenChapterReview={onOpenChapterReview} />
       {selected.kind === "production_flow" ? <Suspense fallback={<p className="px-6 text-sm text-muted-foreground">{uiI18n.t("loadingProductionFlow", {ns: "directorNext"})}</p>}><ProductionFlowView book={book} preview={preview} onSelectAsset={select} onEditChapter={editChapter}/></Suspense>
-        : selected.kind === "reader_studio" ? <Suspense fallback={<p className="px-6 text-sm text-muted-foreground">{uiI18n.t("readerStudio.loading", {ns: "directorNext"})}</p>}><ReaderAndRevisionStudioView key={book.novel.id} book={book} preview={preview} initialStudioRequest={studioRequest} onConsumeStudioRequest={(nonce) => setStudioRequest((current) => (current?.nonce === nonce ? null : current))} onHandoffToBookEdit={preview ? undefined : onHandoffToBookEdit} onLocateQuote={preview ? undefined : onLocateQuote} /></Suspense>
+        : selected.kind === "reader_studio" ? <Suspense fallback={<p className="px-6 text-sm text-muted-foreground">{uiI18n.t("readerStudio.loading", {ns: "directorNext"})}</p>}><ReaderAndRevisionStudioView key={book.novel.id} book={book} preview={preview} initialStudioRequest={studioRequest} onConsumeStudioRequest={(nonce) => setStudioRequest((current) => (current?.nonce === nonce ? null : current))} onHandoffToBookEdit={preview ? undefined : onHandoffToBookEdit} onLocateQuote={preview ? undefined : (request) => { if (displayBook.chapters.some((row) => row.id === request.chapterId)) { inspectChapterInProse(request.chapterId, "reader", request.quote, request.occurrenceIndex); } else { onLocateQuote?.(request); } }} onInspectChapterInProse={preview ? undefined : inspectChapterInProse} onOpenProductionFlow={() => { onRequestDirectorOpenChange?.(true); select({ kind: "production_flow" }); }} /></Suspense>
         : selected.kind === "world_map" ? <Suspense fallback={<p className="px-6 text-sm text-muted-foreground">{uiI18n.t("loadingWorldMap", {ns: "directorNext"})}</p>}><WorldMapView book={book} preview={preview} onOpenWorld={()=>select({kind:"world"})}/></Suspense>
         : selected.kind === "character_graph" ? <Suspense fallback={<p className="px-6 text-sm text-muted-foreground">{uiI18n.t("loadingCharacterGraph", {ns: "directorNext"})}</p>}><CharacterGraphView book={book} preview={preview} onOpenCharacter={id=>select({kind:"character",id})}/></Suspense>
         : selected.kind === "character_timeline" ? <CastTimeline book={book} onSelect={select} preview={preview}/>

@@ -22,6 +22,7 @@ import {
   type GoalSource,
 } from "@ai-novel/shared/types/director/bookGoal";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
+import { Select } from "@/components/ui/select";
 import {
   organizeDirectorBookGoal,
   saveDirectorBookGoal,
@@ -634,22 +635,24 @@ export function BookGoalSection({
                     <label className="text-xs font-medium text-foreground">
                       {uiI18n.t(`bookOverview.bookGoalItem_${key}`, { ns: "directorNext" })}
                     </label>
-                    <select
+                    <Select
+                      size="sm"
                       aria-label={uiI18n.t(`bookOverview.bookGoalItem_${key}`, { ns: "directorNext" })}
                       value={item.source}
-                      onChange={(event) => {
-                        const nextSource = event.target.value as GoalSource;
+                      onValueChange={(next) => {
+                        const nextSource = next as GoalSource;
                         updateDraftItem(key, {
                           source: nextSource,
                           ...(nextSource === "open" ? { value: "" } : {}),
                         });
                       }}
-                      className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground"
-                    >
-                      <option value="author_locked">{uiI18n.t("bookOverview.bookGoalSource_author_locked", { ns: "directorNext" })}</option>
-                      <option value="ai_suggested">{uiI18n.t("bookOverview.bookGoalSource_ai_suggested", { ns: "directorNext" })}</option>
-                      <option value="open">{uiI18n.t("bookOverview.bookGoalSource_open", { ns: "directorNext" })}</option>
-                    </select>
+                      className="w-32"
+                      options={[
+                        { value: "author_locked", label: uiI18n.t("bookOverview.bookGoalSource_author_locked", { ns: "directorNext" }) },
+                        { value: "ai_suggested", label: uiI18n.t("bookOverview.bookGoalSource_ai_suggested", { ns: "directorNext" }) },
+                        { value: "open", label: uiI18n.t("bookOverview.bookGoalSource_open", { ns: "directorNext" }) },
+                      ]}
+                    />
                   </div>
                   <Input
                     value={item.value}

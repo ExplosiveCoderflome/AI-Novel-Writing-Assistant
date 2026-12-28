@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpenCheck, Check, Loader2, RotateCcw, Wand2 } from "lucide-react";
+import { ArrowUpRight, BookOpenCheck, Check, Loader2, RotateCcw, Wand2 } from "lucide-react";
 import type {
   SecondDraftPassType,
   SecondDraftPlan,
@@ -21,6 +21,8 @@ import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
 import type { WorkspaceChapter } from "../model";
 import { SafeChapterRewriteBox } from "./SafeChapterRewriteBox";
+import { StudioEmptyState } from "./StudioEmptyState";
+import { StudioFeatureIntro } from "./StudioFeatureIntro";
 
 interface SecondDraftSectionProps {
   novelId: string;
@@ -29,6 +31,14 @@ interface SecondDraftSectionProps {
   preview?: boolean;
   onApplied?: () => Promise<void> | void;
   onJumpToReader?: (range: { fromChapterOrder: number; toChapterOrder: number }) => void;
+  onInspectChapterInProse?: (
+    chapterId: string,
+    tab: "reader" | "second_draft",
+    quote?: string,
+    occurrenceIndex?: number,
+  ) => void;
+  onOpenProductionFlow?: () => void;
+  onOpenPreferences?: () => void;
 }
 
 const CORE_PASSES: SecondDraftPassType[] = ["continuity", "structure", "language"];
@@ -67,6 +77,9 @@ export function SecondDraftSection({
   preview = false,
   onApplied,
   onJumpToReader,
+  onInspectChapterInProse,
+  onOpenProductionFlow,
+  onOpenPreferences,
 }: SecondDraftSectionProps) {
   const { t } = useTranslation("directorNext");
   const queryClient = useQueryClient();
@@ -82,6 +95,7 @@ export function SecondDraftSection({
   const [batchCompleted, setBatchCompleted] = useState(false);
   const [activeUndoReceiptId, setActiveUndoReceiptId] = useState<string | null>(null);
   const [sessionHydrated, setSessionHydrated] = useState(false);
+  const [revisionMode, setRevisionMode] = useState<"proposals" | "whole_chapter">("proposals");
   const persistSeqRef = useRef(0);
   const persistChainRef = useRef(Promise.resolve());
   const excludedIdsRef = useRef(excludedIds);
@@ -381,9 +395,14 @@ export function SecondDraftSection({
 
   if (maxReadableChapterOrder < 1) {
     return (
-      <p className="rounded-lg bg-muted/40 px-4 py-6 text-sm text-muted-foreground">
-        {t("readerStudio.reader.noReadableChapters")}
-      </p>
+      <StudioEmptyState
+        icon={Wand2}
+        title={t("readerStudio.emptyState.secondDraftTitle")}
+        description={t("readerStudio.emptyState.secondDraftDescription")}
+        preview={preview}
+        onOpenProductionFlow={onOpenProductionFlow}
+        onOpenPreferences={onOpenPreferences}
+      />
     );
   }
 
@@ -396,11 +415,48 @@ export function SecondDraftSection({
   const activeUndoReceipt = undoReceipts.find((receipt) => receipt.receiptId === activeUndoReceiptId) ?? undoReceipts[0] ?? null;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end gap-4 rounded-lg bg-muted/35 p-4">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-muted-foreground">{t("readerStudio.secondDraft.passesLabel")}</span>
-          <div className="flex flex-wrap gap-2">
+    <div className="space-y-5">
+      {/* Mode switcher separates Line-by-Line Revision from Safe Whole-Chapter Rewrite */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label={t("readerStudio.tabs.secondDraft")}
+          className="inline-flex rounded-lg bg-muted/45 p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={revisionMode === "proposals"}
+            onClick={() => setRevisionMode("proposals")}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              revisionMode === "proposals"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {t("readerStudio.studioModes.secondDraftItems")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={revisionMode === "whole_chapter"}
+            onClick={() => setRevisionMode("whole_chapter")}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              revisionMode === "whole_chapter"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {t("readerStudio.studioModes.secondDraftWholeChapter")}
+          </button>
+        </div>
+      </div>
+
+      <div hidden={revisionMode !== "proposals"} className={`space-y-5 ${revisionMode === "proposals" ? "" : "hidden"}`}>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-background px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs font-medium text-muted-foreground">{t("readerStudio.secondDraft.passesLabel")}</span>
             {CORE_PASSES.map((pass) => {
               const active = selectedPasses.includes(pass);
               return (
@@ -409,10 +465,10 @@ export function SecondDraftSection({
                   type="button"
                   disabled={preview || planMutation.isPending}
                   onClick={() => togglePass(pass)}
-                  className={`h-9 rounded-md border px-3 text-xs font-medium transition-colors ${
+                  className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors ${
                     active
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "border-border bg-background text-muted-foreground hover:text-foreground"
+                      ? "bg-primary/10 text-primary"
+                      : "bg-muted/40 text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                   }`}
                 >
                   {passLabel(pass)}
@@ -420,42 +476,44 @@ export function SecondDraftSection({
               );
             })}
           </div>
+
+          <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <label className="inline-flex items-center gap-1.5">
+              <span>{t("readerStudio.reader.fromChapter")}</span>
+              <input
+                type="number"
+                min={1}
+                max={maxReadableChapterOrder}
+                value={fromOrder}
+                disabled={preview || planMutation.isPending}
+                onChange={(e) => setFromOrder(Math.max(1, Number(e.target.value) || 1))}
+                className="h-8 w-16 rounded-md border border-input bg-background px-2 text-xs text-foreground tabular-nums"
+              />
+            </label>
+            <span aria-hidden="true">—</span>
+            <label className="inline-flex items-center gap-1.5">
+              <span>{t("readerStudio.reader.toChapter")}</span>
+              <input
+                type="number"
+                min={1}
+                max={maxReadableChapterOrder}
+                value={toOrder}
+                disabled={preview || planMutation.isPending}
+                onChange={(e) => setToOrder(Math.max(1, Number(e.target.value) || 1))}
+                className="h-8 w-16 rounded-md border border-input bg-background px-2 text-xs text-foreground tabular-nums"
+              />
+            </label>
+          </div>
         </div>
-
-        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-          <span>{t("readerStudio.reader.fromChapter")}</span>
-          <input
-            type="number"
-            min={1}
-            max={maxReadableChapterOrder}
-            value={fromOrder}
-            disabled={preview || planMutation.isPending}
-            onChange={(e) => setFromOrder(Math.max(1, Number(e.target.value) || 1))}
-            className="h-9 w-24 rounded-md border border-input bg-background px-3 text-sm text-foreground tabular-nums"
-          />
-        </label>
-
-        <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-          <span>{t("readerStudio.reader.toChapter")}</span>
-          <input
-            type="number"
-            min={1}
-            max={maxReadableChapterOrder}
-            value={toOrder}
-            disabled={preview || planMutation.isPending}
-            onChange={(e) => setToOrder(Math.max(1, Number(e.target.value) || 1))}
-            className="h-9 w-24 rounded-md border border-input bg-background px-3 text-sm text-foreground tabular-nums"
-          />
-        </label>
 
         <Button
           type="button"
           size="sm"
-          className="h-9 gap-1.5"
+          className="h-8 gap-1.5 px-3 text-xs"
           disabled={preview || planMutation.isPending}
           onClick={() => planMutation.mutate(undefined)}
         >
-          {planMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />}
+          {planMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Wand2 className="size-3.5" />}
           <span>{planMutation.isPending ? t("readerStudio.secondDraft.generating") : t("readerStudio.secondDraft.generateAction")}</span>
         </Button>
       </div>
@@ -539,11 +597,44 @@ export function SecondDraftSection({
       ) : null}
 
       {!plan ? (
-        <p className="text-xs leading-6 text-muted-foreground">
-          {batchCompleted && undoReceipts.length > 0
-            ? t("readerStudio.secondDraft.batchCompletedHint")
-            : t("readerStudio.secondDraft.emptyHint")}
-        </p>
+        <div className="space-y-3">
+          {batchCompleted && undoReceipts.length > 0 ? (
+            <p className="text-xs leading-6 text-muted-foreground">
+              {t("readerStudio.secondDraft.batchCompletedHint")}
+            </p>
+          ) : null}
+          <StudioFeatureIntro
+            icon={Wand2}
+            title={t("readerStudio.featureIntro.secondDraft.title")}
+            summary={t("readerStudio.featureIntro.secondDraft.summary")}
+            running={planMutation.isPending}
+            runningHint={t("readerStudio.featureIntro.secondDraft.runningHint", {
+              from: fromOrder,
+              to: Math.max(fromOrder, toOrder),
+            })}
+            sections={{
+              purposeTitle: t("readerStudio.featureIntro.purposeHeading"),
+              purposeItems: [
+                t("readerStudio.featureIntro.secondDraft.purpose1"),
+                t("readerStudio.featureIntro.secondDraft.purpose2"),
+                t("readerStudio.featureIntro.secondDraft.purpose3"),
+              ],
+              benefitsTitle: t("readerStudio.featureIntro.benefitsHeading"),
+              benefitsItems: [
+                t("readerStudio.featureIntro.secondDraft.benefit1"),
+                t("readerStudio.featureIntro.secondDraft.benefit2"),
+                t("readerStudio.featureIntro.secondDraft.benefit3"),
+              ],
+              workflowTitle: t("readerStudio.featureIntro.workflowHeading"),
+              workflowSteps: [
+                t("readerStudio.featureIntro.secondDraft.step1"),
+                t("readerStudio.featureIntro.secondDraft.step2"),
+                t("readerStudio.featureIntro.secondDraft.step3"),
+              ],
+            }}
+            footnote={t("readerStudio.featureIntro.secondDraft.footnote")}
+          />
+        </div>
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
@@ -613,28 +704,42 @@ export function SecondDraftSection({
                         {statusLabel(status)}
                       </span>
                     </label>
-                    {undoEntry && activeUndoReceipt ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 gap-1 text-xs text-muted-foreground hover:text-foreground"
-                        disabled={undoMutation.isPending}
-                        onClick={() => undoMutation.mutate({ receipt: activeUndoReceipt, proposalId: prop.proposalId })}
-                      >
-                        <RotateCcw className="size-3.5" />
-                        <span>{t("readerStudio.secondDraft.undoItem")}</span>
-                      </Button>
-                    ) : null}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {onInspectChapterInProse && !preview ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 gap-1 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+                          onClick={() => onInspectChapterInProse(prop.chapterId, "second_draft", prop.targetQuote)}
+                        >
+                          <span>{t("readerStudio.inspector.inspectProposalInProse")}</span>
+                          <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      ) : null}
+                      {undoEntry && activeUndoReceipt ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 gap-1 text-xs text-muted-foreground hover:text-foreground"
+                          disabled={undoMutation.isPending}
+                          onClick={() => undoMutation.mutate({ receipt: activeUndoReceipt, proposalId: prop.proposalId })}
+                        >
+                          <RotateCcw className="size-3.5" />
+                          <span>{t("readerStudio.secondDraft.undoItem")}</span>
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
                   <p className="text-xs leading-5 text-muted-foreground">{prop.reason}</p>
-                  <div className="grid gap-2 text-xs sm:grid-cols-2">
-                    <div className="rounded-md bg-muted/40 p-2.5">
-                      <div className="mb-1 font-medium text-muted-foreground">{t("readerStudio.secondDraft.beforeLabel")}</div>
+                  <div className="grid gap-2.5 text-xs sm:grid-cols-2">
+                    <div className="rounded-lg bg-destructive/[0.04] p-3">
+                      <div className="mb-1 text-[11px] font-medium text-destructive/80">{t("readerStudio.secondDraft.beforeLabel")}</div>
                       <p className="leading-5 text-foreground/85">{prop.targetQuote}</p>
                     </div>
-                    <div className="rounded-md bg-primary/5 p-2.5">
-                      <div className="mb-1 font-medium text-primary">{t("readerStudio.secondDraft.afterLabel")}</div>
+                    <div className="rounded-lg bg-emerald-500/[0.06] p-3">
+                      <div className="mb-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">{t("readerStudio.secondDraft.afterLabel")}</div>
                       <p className="leading-5 text-foreground">{prop.replacementText}</p>
                     </div>
                   </div>
@@ -649,8 +754,11 @@ export function SecondDraftSection({
           </div>
         </div>
       )}
+      </div>
 
-      <SafeChapterRewriteBox novelId={novelId} chapters={chapters} preview={preview} />
+      <div hidden={revisionMode !== "whole_chapter"} className={revisionMode === "whole_chapter" ? undefined : "hidden"}>
+        <SafeChapterRewriteBox novelId={novelId} chapters={chapters} preview={preview} />
+      </div>
     </div>
   );
 }

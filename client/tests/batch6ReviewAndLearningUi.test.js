@@ -385,12 +385,18 @@ test("ManuscriptReviewPanel & BookLearningSection interactive flows: plan, check
     });
     await flushUi(act);
 
-    const select = document.querySelector("select");
-    assert.ok(select);
+    const selectTrigger = document.querySelector('[role="combobox"]');
+    assert.ok(selectTrigger);
     await act(async () => {
-      select.value = "novel::ref-1";
-      select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+      selectTrigger.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
+    await flushUi(act);
+    const refOption = [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent?.includes("参考书《铁钟》"));
+    assert.ok(refOption);
+    await act(async () => {
+      refOption.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await flushUi(act);
     const runBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.bookLearning.runComparativeAction));
     assert.ok(runBtn);
     await act(async () => { runBtn.click(); });
@@ -758,12 +764,18 @@ test("BookLearningSection preserves active post-revision recheck across comparat
   assertRecheckVisible("after recheck");
 
   // 3. Run comparative study afterwards (prepended as sessions[0]) -> recheck display must remain intact
-  const select = document.querySelector("select");
-  assert.ok(select);
+  const selectTrigger = document.querySelector('[role="combobox"]');
+  assert.ok(selectTrigger);
   await act(async () => {
-    select.value = "novel::ref-2";
-    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    selectTrigger.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
+  await flushUi(act);
+  const ref2Option = [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent?.includes("暗潮"));
+  assert.ok(ref2Option);
+  await act(async () => {
+    ref2Option.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await flushUi(act);
   const runStudyBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.bookLearning.runComparativeAction));
   assert.ok(runStudyBtn);
   await act(async () => { runStudyBtn.click(); });
@@ -910,12 +922,18 @@ test("PR #677 NB-3: BookLearningSection surfaces failed background comparative s
   });
   await flushUi(act);
 
-  const select = document.querySelector("select");
-  assert.ok(select);
+  const selectTrigger = document.querySelector('[role="combobox"]');
+  assert.ok(selectTrigger);
   await act(async () => {
-    select.value = "novel::ref-fail-1";
-    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    selectTrigger.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
+  await flushUi(act);
+  const refFailOption = [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent?.includes("参考样书"));
+  assert.ok(refFailOption);
+  await act(async () => {
+    refFailOption.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await flushUi(act);
   const runBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.bookLearning.runComparativeAction));
   assert.ok(runBtn);
   await act(async () => { runBtn.click(); });
