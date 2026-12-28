@@ -34,8 +34,12 @@ interface CreateStyleExtractionTaskInput {
   maxRetries?: number;
 }
 
-function parseTimeoutMs(rawValue: string | undefined, fallback: number, min: number, max: number): number {
-  const parsed = Number(rawValue ?? "");
+export function parseTimeoutMs(rawValue: string | undefined, fallback: number, min: number, max: number): number {
+  const text = rawValue?.trim();
+  if (!text) {
+    return fallback;
+  }
+  const parsed = Number(text);
   if (!Number.isFinite(parsed)) {
     return fallback;
   }
