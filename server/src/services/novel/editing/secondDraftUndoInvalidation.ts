@@ -69,17 +69,18 @@ function parseCheckpointMeta(raw: string | null): ParsedCheckpointMeta | null {
 }
 
 /**
- * Reconciles derived-artifact invalidation per `(sourceChapterId, artifactType)` strictly
- * from server-verified undo outcomes:
- * - If a specific artifact kind (e.g., `chapter_summary`) was already recomputed against
- *   the undone edited prose (or any version other than the restored prose), re-marks THAT
- *   specific artifact kind as `stale` against the restored prose without losing other kinds' state.
+ * Reconciles derived-artifact invalidation per `(sourceChapterId, targetChapterId, artifactType)`
+ * strictly from server-verified undo outcomes:
+ * - If a specific `(targetChapterId, artifactType)` (e.g., source Ch 1's `chapter_summary`)
+ *   was already recomputed against the undone edited prose, re-marks ONLY THAT
+ *   `(targetChapterId, artifactType)` as `stale` against the restored prose without blocking
+ *   cleanup of other un-recomputed target chapters (e.g., downstream Ch 2) or other artifact kinds.
  * - On a clean full restore (all batch entries undone, exact baseline match, no stacked
  *   active batches), clears ONLY forward-edit stale markers caused by this undone edit
- *   whose artifact kind was NOT recomputed against the undone version; pre-existing stale
- *   markers from other edits/reasons are strictly preserved.
+ *   whose `(targetChapterId, artifactType)` was NOT recomputed against the undone version;
+ *   pre-existing stale markers from other edits/reasons are strictly preserved.
  * - On partial undo or stacked earlier batches, preserves all existing stale markers and
- *   still re-marks any artifact kind that had been recomputed against the undone text.
+ *   still re-marks any `(targetChapterId, artifactType)` that had been recomputed against the undone text.
  */
 export async function reconcileSecondDraftUndoInvalidation(
   input: {
@@ -151,89 +152,103 @@ export async function reconcileSecondDraftUndoInvalidation(
       && !hasOtherActiveBatch;
 
     const sourceRows = checkpointsBySource.get(outcome.chapterId) ?? [];
-    const rowsByArtifactType = new Map<string, typeof checkpoints>();
+    const rowsByTargetAndArtifactType = new Map<string, {
+      targetChapterId: string;
+      artifactType: string;
+      rows: typeof checkpoints;
+    }>();
     for (const row of sourceRows) {
-      const list = rowsByArtifactType.get(row.artifactType) ?? [];
-      list.push(row);
-      rowsByArtifactType.set(row.artifactType, list);
+      const bucketKey = `${row.chapterId}\0${row.artifactType}`;
+      let bucket = rowsByTargetAndArtifactType.get(bucketKey);
+      if (!bucket) {
+        bucket = {
+          targetChapterId: row.chapterId,
+          artifactType: row.artifactType,
+          rows: [],
+        };
+        rowsByTargetAndArtifactType.set(bucketKey, bucket);
+      }
+      bucket.rows.push(row);
     }
 
     let hasAnyActiveStaleAfter = false;
 
-    for (const [artifactType, rows] of rowsByArtifactType.entries()) {
-      // Did this specific artifact kind get recomputed for any edited hash from this batch?
+    for (const { targetChapterId, artifactType, rows } of rowsByTargetAndArtifactType.values()) {
+      // Did THIS specific (targetChapterId, artifactType) get recomputed for any edited hash from this batch?
       const recomputedAgainstOther = rows.filter(
-        (row) => row.status === "recomputed" && batchOwnedHashes.has(row.contentHash) && row.contentHash !== afterUndoHash,
-      );
-      const recomputedOnAnyEditedVersion = rows.some(
         (row) => row.status === "recomputed" && batchOwnedHashes.has(row.contentHash) && row.contentHash !== afterUndoHash,
       );
 
       if (recomputedAgainstOther.length > 0) {
-        // Re-mark each recomputed target chapter for this specific artifactType as stale
-        // because its persisted derived artifact reflects the undone prose, not the restored prose!
-        const targetChapterMap = new Map<string, { chapterId: string; meta: ParsedCheckpointMeta | null }>();
-        for (const row of recomputedAgainstOther) {
-          targetChapterMap.set(row.chapterId, {
-            chapterId: row.chapterId,
-            meta: parseCheckpointMeta(row.metadataJson),
-          });
-        }
+        // Re-mark ONLY this specific (targetChapterId, artifactType) as stale because its
+        // persisted derived artifact reflects the undone prose, not the restored prose.
+        // Other target chapters (e.g. downstream Ch 2) are evaluated in their own buckets.
+        const targetMeta = parseCheckpointMeta(recomputedAgainstOther[0].metadataJson);
         const artifactKind = artifactType.slice(DERIVED_INVALIDATION_PREFIX.length);
-        for (const target of targetChapterMap.values()) {
-          const targetOrder = typeof target.meta?.chapterOrder === "number"
-            ? target.meta.chapterOrder
-            : outcome.chapterOrder;
-          const nextMeta = JSON.stringify({
-            sourceChapterId: outcome.chapterId,
-            sourceChapterOrder: outcome.chapterOrder,
-            previousContentHash: beforeUndoHash,
-            nextContentHash: afterUndoHash,
-            changeKind: "undo",
-            artifactKind,
-            chapterOrder: targetOrder,
-            reason: `第 ${outcome.chapterOrder} 章撤回修改后与已重算的派生资料（${artifactKind}）不一致，需重新更新`,
-            reasonUiMessage: {
-              key: "serviceErrors:derivedArtifactStaleNotice",
-              params: { chapterOrder: targetOrder, artifactKind },
-            },
-          });
-          await tx.chapterArtifactSyncCheckpoint.upsert({
-            where: {
-              novelId_chapterId_contentHash_artifactType_syncMode: {
-                novelId: input.novelId,
-                chapterId: target.chapterId,
-                contentHash: afterUndoHash,
-                artifactType,
-                syncMode: "stale",
-              },
-            },
-            create: {
+        const targetOrder = typeof targetMeta?.chapterOrder === "number"
+          ? targetMeta.chapterOrder
+          : outcome.chapterOrder;
+        const nextMeta = JSON.stringify({
+          sourceChapterId: outcome.chapterId,
+          sourceChapterOrder: outcome.chapterOrder,
+          previousContentHash: beforeUndoHash,
+          nextContentHash: afterUndoHash,
+          changeKind: "undo",
+          artifactKind,
+          chapterOrder: targetOrder,
+          reason: `第 ${outcome.chapterOrder} 章撤回修改后与已重算的派生资料（${artifactKind}）不一致，需重新更新`,
+          reasonUiMessage: {
+            key: "serviceErrors:derivedArtifactStaleNotice",
+            params: { chapterOrder: targetOrder, artifactKind },
+          },
+        });
+        await tx.chapterArtifactSyncCheckpoint.upsert({
+          where: {
+            novelId_chapterId_contentHash_artifactType_syncMode: {
               novelId: input.novelId,
-              chapterId: target.chapterId,
+              chapterId: targetChapterId,
               contentHash: afterUndoHash,
               artifactType,
               syncMode: "stale",
-              status: "stale",
-              sourceType: "change_impact_undo",
-              sourceStage: `chapter_${outcome.chapterOrder}`,
-              metadataJson: nextMeta,
             },
-            update: {
-              status: "stale",
-              sourceType: "change_impact_undo",
-              sourceStage: `chapter_${outcome.chapterOrder}`,
-              metadataJson: nextMeta,
-              updatedAt: now,
-            },
-          });
+          },
+          create: {
+            novelId: input.novelId,
+            chapterId: targetChapterId,
+            contentHash: afterUndoHash,
+            artifactType,
+            syncMode: "stale",
+            status: "stale",
+            sourceType: "change_impact_undo",
+            sourceStage: `chapter_${outcome.chapterOrder}`,
+            metadataJson: nextMeta,
+          },
+          update: {
+            status: "stale",
+            sourceType: "change_impact_undo",
+            sourceStage: `chapter_${outcome.chapterOrder}`,
+            metadataJson: nextMeta,
+            updatedAt: now,
+          },
+        });
+        if (outcome.fullyRestoredToBatchBaseline) {
+          for (const row of rows) {
+            if (
+              row.status === "stale"
+              && batchOwnedHashes.has(row.contentHash)
+              && row.contentHash !== afterUndoHash
+              && row.sourceType !== "change_impact_undo"
+            ) {
+              checkpointIdsToClear.push(row.id);
+            }
+          }
         }
         hasAnyActiveStaleAfter = true;
         continue;
       }
 
       const staleRows = rows.filter((row) => row.status === "stale");
-      if (outcome.fullyRestoredToBatchBaseline && !recomputedOnAnyEditedVersion) {
+      if (outcome.fullyRestoredToBatchBaseline) {
         // Clear ONLY forward-edit stale rows owned by THIS undone batch whose hash differs
         // from the restored prose. Earlier stacked batches (whose hash matches afterUndoHash)
         // and pre-existing unrelated stale rows are strictly preserved.

@@ -84,6 +84,7 @@ export function SecondDraftSection({
   const [batchCompleted, setBatchCompleted] = useState(false);
   const [activeUndoReceiptId, setActiveUndoReceiptId] = useState<string | null>(null);
   const [sessionHydrated, setSessionHydrated] = useState(false);
+  const persistEpochRef = useRef(0);
   const persistSeqRef = useRef(0);
   const persistChainRef = useRef(Promise.resolve());
   const persistFailedRef = useRef(false);
@@ -182,9 +183,11 @@ export function SecondDraftSection({
     },
   ) => {
     if (preview || !plan) return persistChainRef.current;
+    const epoch = persistEpochRef.current;
     const seq = persistSeqRef.current;
     const planId = plan.planId;
     const run = async () => {
+      if (epoch !== persistEpochRef.current) return;
       try {
         const meta = sessionMetaRef.current;
         const updated = await updateNovelSecondDraftSession(novelId, {
@@ -193,11 +196,12 @@ export function SecondDraftSection({
           expectedPlanId: planId,
           ...(meta.updatedAt ? { expectedUpdatedAt: meta.updatedAt } : {}),
         });
+        if (epoch !== persistEpochRef.current) return;
         if (!updated.success || !updated.data) {
           throw new Error(updated.error || t("readerStudio.secondDraft.runError"));
         }
-        // Always advance the persisted session version token so subsequent queued saves
-        // in the same window never reuse a stale `expectedUpdatedAt` from before this save.
+        // Always advance the persisted session version token within the active epoch so
+        // subsequent queued saves never reuse a stale `expectedUpdatedAt` from before this save.
         if (sessionMetaRef.current.planId === null || sessionMetaRef.current.planId === updated.data.plan.planId) {
           syncSessionMeta({
             sessionId: updated.data.sessionId,
@@ -205,14 +209,17 @@ export function SecondDraftSection({
             updatedAt: updated.data.updatedAt,
           });
         }
-        persistFailedRef.current = false;
-        // Only the latest queued operation updates the visible checkbox state.
+        // Only the latest queued operation in the active epoch updates failure/UI state.
         if (seq !== persistSeqRef.current) return;
+        persistFailedRef.current = false;
         setExcludedIds(new Set(updated.data.excludedProposalIds));
         setProposalStatuses(updated.data.proposalStatuses);
         await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
       } catch (error) {
-        persistFailedRef.current = true;
+        if (epoch !== persistEpochRef.current) return;
+        if (seq === persistSeqRef.current) {
+          persistFailedRef.current = true;
+        }
         const status = typeof error === "object" && error !== null
           ? ((error as { status?: unknown; response?: { status?: unknown } }).status
             ?? (error as { response?: { status?: unknown } }).response?.status)
@@ -261,6 +268,7 @@ export function SecondDraftSection({
   const refreshSessionState = async () => {
     const response = await getNovelSecondDraftSession(novelId);
     if (response.success && response.data) {
+      persistEpochRef.current += 1;
       persistSeqRef.current += 1;
       persistChainRef.current = Promise.resolve();
       persistFailedRef.current = false;
@@ -316,6 +324,7 @@ export function SecondDraftSection({
       return { plan: response.data, passes };
     },
     onSuccess: async ({ plan: data, passes }) => {
+      persistEpochRef.current += 1;
       persistSeqRef.current += 1;
       persistChainRef.current = Promise.resolve();
       persistFailedRef.current = false;

@@ -463,79 +463,162 @@ export async function recordSecondDraftApplyOnSession(input: {
   expectedPlanId?: string;
   expectedUpdatedAt?: string;
 }): Promise<SecondDraftPendingSession | null> {
-  const current = await readSecondDraftPendingSession(input.novelId);
-  if (current) {
-    if (input.expectedSessionId && current.sessionId !== input.expectedSessionId) {
-      return current;
-    }
-    if (input.expectedPlanId && current.plan.planId !== input.expectedPlanId) {
-      return current;
-    }
-    if (input.expectedUpdatedAt && current.updatedAt !== input.expectedUpdatedAt) {
-      return current;
-    }
-    const validIds = new Set(current.plan.proposals.map((p) => p.proposalId));
-    const allAppliedMatchCurrent = input.appliedIds.every((id) => validIds.has(id));
-    if (!input.plan && input.appliedIds.length > 0 && !allAppliedMatchCurrent) {
-      return current;
-    }
-  }
-  const plan = input.plan ?? current?.plan ?? null;
-  if (!plan) {
-    return current;
-  }
+  return withSqliteRetry(
+    () => prisma.$transaction(async (tx) => {
+      const existing = await tx.novelSnapshot.findFirst({
+        where: { novelId: input.novelId, triggerType: SECOND_DRAFT_SESSION_TRIGGER },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, snapshotData: true },
+      });
+      const parsed = existing ? parseSessionPayload(existing.snapshotData) : null;
+      const current = parsed?.novelId === input.novelId ? parsed : null;
 
-  const validPlanIds = new Set(plan.proposals.map((p) => p.proposalId));
-  const filteredSkippedIds = input.skippedIds.filter((id) => validPlanIds.has(id));
-  const filteredAppliedIds = input.appliedIds.filter((id) => validPlanIds.has(id));
+      if (current) {
+        if (input.expectedSessionId && current.sessionId !== input.expectedSessionId) {
+          return current;
+        }
+        if (input.expectedPlanId && current.plan.planId !== input.expectedPlanId) {
+          return current;
+        }
+        if (input.expectedUpdatedAt && current.updatedAt !== input.expectedUpdatedAt) {
+          return current;
+        }
+        const validIds = new Set(current.plan.proposals.map((p) => p.proposalId));
+        const allAppliedMatchCurrent = input.appliedIds.every((id) => validIds.has(id));
+        if (!input.plan && input.appliedIds.length > 0 && !allAppliedMatchCurrent) {
+          return current;
+        }
+      }
 
-  const proposalStatuses: Record<string, SecondDraftProposalStatus> = {
-    ...(current?.proposalStatuses ?? {}),
-  };
-  for (const id of filteredSkippedIds) {
-    proposalStatuses[id] = "skipped";
-  }
-  for (const id of filteredAppliedIds) {
-    proposalStatuses[id] = "accepted";
-  }
+      const plan = input.plan ?? current?.plan ?? null;
+      if (!plan) {
+        return current;
+      }
 
-  const completedPasses = Array.from(new Set([
-    ...(current?.completedPasses ?? []),
-    ...plan.passesExecuted,
-  ]));
-  const nextPassHint = filteredAppliedIds.length > 0
-    ? deriveNextPassHint({
-      completedPasses,
-      lastPassesExecuted: plan.passesExecuted,
-    })
-    : (current?.nextPassHint ?? null);
+      const validPlanIds = new Set(plan.proposals.map((p) => p.proposalId));
+      const filteredSkippedIds = input.skippedIds.filter((id) => validPlanIds.has(id));
+      const filteredAppliedIds = input.appliedIds.filter((id) => validPlanIds.has(id));
 
-  const allSettled = plan.proposals.every((proposal) => {
-    const status = proposalStatuses[proposal.proposalId] ?? proposal.status;
-    return status === "accepted" || status === "skipped" || status === "rejected" || status === "stale";
-  });
+      const proposalStatuses: Record<string, SecondDraftProposalStatus> = {
+        ...(current?.proposalStatuses ?? {}),
+      };
+      for (const proposal of plan.proposals) {
+        if (!proposalStatuses[proposal.proposalId]) {
+          proposalStatuses[proposal.proposalId] = proposal.status ?? "pending";
+        }
+      }
+      for (const id of filteredSkippedIds) {
+        proposalStatuses[id] = "skipped";
+      }
+      for (const id of filteredAppliedIds) {
+        proposalStatuses[id] = "accepted";
+      }
 
-  if (allSettled && !nextPassHint) {
-    await clearSecondDraftPendingSession(input.novelId, current ? {
-      expectedSessionId: current.sessionId,
-      expectedPlanId: current.plan.planId,
-      expectedUpdatedAt: current.updatedAt,
-    } : undefined);
-    return null;
-  }
+      const completedPasses = Array.from(new Set([
+        ...(current?.completedPasses ?? []),
+        ...plan.passesExecuted,
+      ]));
+      const nextPassHint = filteredAppliedIds.length > 0
+        ? deriveNextPassHint({
+          completedPasses,
+          lastPassesExecuted: plan.passesExecuted,
+        })
+        : (current?.nextPassHint ?? null);
 
-  return persistSecondDraftPendingSession({
-    novelId: input.novelId,
-    sessionId: current?.sessionId,
-    plan,
-    excludedProposalIds: filteredSkippedIds.length
-      ? filteredSkippedIds
-      : (current?.excludedProposalIds ?? []),
-    proposalStatuses,
-    fromChapterOrder: input.fromChapterOrder ?? current?.fromChapterOrder ?? null,
-    toChapterOrder: input.toChapterOrder ?? current?.toChapterOrder ?? null,
-    selectedPasses: current?.selectedPasses ?? plan.passesExecuted,
-    completedPasses,
-    nextPassHint,
-  });
+      const allSettled = plan.proposals.every((proposal) => {
+        const status = proposalStatuses[proposal.proposalId] ?? proposal.status;
+        return status === "accepted" || status === "skipped" || status === "rejected" || status === "stale";
+      });
+
+      const readLatest = async (): Promise<SecondDraftPendingSession | null> => {
+        const latest = await tx.novelSnapshot.findFirst({
+          where: { novelId: input.novelId, triggerType: SECOND_DRAFT_SESSION_TRIGGER },
+          orderBy: { createdAt: "desc" },
+          select: { snapshotData: true },
+        });
+        const latestParsed = latest ? parseSessionPayload(latest.snapshotData) : null;
+        return latestParsed?.novelId === input.novelId ? latestParsed : null;
+      };
+
+      if (allSettled && !nextPassHint) {
+        if (existing) {
+          const deleted = await tx.novelSnapshot.deleteMany({
+            where: {
+              id: existing.id,
+              novelId: input.novelId,
+              snapshotData: existing.snapshotData,
+            },
+          });
+          if (deleted.count !== 1) {
+            return readLatest();
+          }
+        }
+        return null;
+      }
+
+      const excludedProposalIds = Array.from(new Set(
+        filteredSkippedIds.length
+          ? filteredSkippedIds
+          : (current?.excludedProposalIds ?? []),
+      ));
+      for (const excludedId of excludedProposalIds) {
+        if (proposalStatuses[excludedId] === "pending") {
+          proposalStatuses[excludedId] = "skipped";
+        }
+      }
+
+      const nextSession: SecondDraftPendingSession = {
+        sessionId: current?.sessionId?.trim() || `sd-session-${randomUUID().slice(0, 8)}`,
+        novelId: input.novelId,
+        plan: {
+          ...plan,
+          proposals: plan.proposals.map((proposal) => ({
+            ...proposal,
+            status: proposalStatuses[proposal.proposalId] ?? proposal.status,
+          })),
+        },
+        excludedProposalIds,
+        proposalStatuses,
+        fromChapterOrder: input.fromChapterOrder ?? current?.fromChapterOrder ?? null,
+        toChapterOrder: input.toChapterOrder ?? current?.toChapterOrder ?? null,
+        selectedPasses: current?.selectedPasses?.length ? current.selectedPasses : plan.passesExecuted,
+        completedPasses,
+        nextPassHint,
+        updatedAt: new Date().toISOString(),
+      };
+      const payload: StoredSessionPayload = {
+        kind: SECOND_DRAFT_SESSION_TRIGGER,
+        session: nextSession,
+      };
+
+      if (existing) {
+        const updated = await tx.novelSnapshot.updateMany({
+          where: {
+            id: existing.id,
+            novelId: input.novelId,
+            snapshotData: existing.snapshotData,
+          },
+          data: {
+            label: `second-draft-session:${nextSession.plan.planId}`,
+            snapshotData: JSON.stringify(payload),
+          },
+        });
+        if (updated.count !== 1) {
+          return readLatest();
+        }
+        return nextSession;
+      }
+
+      await tx.novelSnapshot.create({
+        data: {
+          novelId: input.novelId,
+          triggerType: SECOND_DRAFT_SESSION_TRIGGER,
+          label: `second-draft-session:${nextSession.plan.planId}`,
+          snapshotData: JSON.stringify(payload),
+        },
+      });
+      return nextSession;
+    }),
+    { label: "secondDraft.recordApplyOnSession" },
+  );
 }

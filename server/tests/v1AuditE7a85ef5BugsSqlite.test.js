@@ -13,6 +13,7 @@ const planGuard = require("../dist/services/novel/runtime/executionPlanGuard.js"
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
 
 async function cleanupNovel(novelId) {
+  await prisma.chapterSummary.deleteMany({ where: { novelId } });
   await prisma.chapterArtifactSyncCheckpoint.deleteMany({ where: { novelId } });
   await prisma.directorNextArtifact.deleteMany({ where: { novelId } });
   await prisma.novelSnapshot.deleteMany({ where: { novelId } });
@@ -100,12 +101,30 @@ test("P0-1 D7 partial undo preserves stale invalidation; stacked batches & recom
     await editing.undoSecondDraftReceipt({ novelId, receipt: b1.undoReceipt });
     assert.equal(await staleCount(), 0);
 
-    // 3. Recomputed ONLY chapter_summary after edit (reader_memory & rag_chunk still stale), then undo ->
-    //    chapter_summary MUST be re-marked stale, while untouched reader_memory & rag_chunk clear cleanly!
+    // 3. Recomputed ONLY Ch 1's chapter_summary after edit (downstream Ch 2's chapter_summary,
+    //    plus Ch 1's reader_memory & rag_chunk were NOT recomputed), then full undo ->
+    //    ONLY Ch 1's chapter_summary MUST be re-marked stale, while un-recomputed Ch 2 chapter_summary,
+    //    reader_memory & rag_chunk MUST be cleared cleanly!
+    await prisma.chapterSummary.create({
+      data: {
+        novelId,
+        chapterId: ch2,
+        summary: "Downstream ch2 summary",
+      },
+    });
     const b3 = await editing.applySecondDraftProposals({
       novelId,
       proposals: [mkProposal(ch1, "b3", "river", "ocean", original)],
     });
+    const staleBeforeRecompute = await prisma.chapterArtifactSyncCheckpoint.findMany({
+      where: { novelId, status: "stale", artifactType: "derived_invalidation:chapter_summary" },
+      select: { chapterId: true },
+    });
+    assert.deepEqual(
+      staleBeforeRecompute.map((r) => r.chapterId).sort(),
+      [ch1, ch2].sort(),
+      "editing Ch 1 must mark both Ch 1 and downstream Ch 2 chapter_summary stale",
+    );
     await ctx.clearDerivedArtifactInvalidation({
       novelId,
       chapterIds: [ch1],
@@ -113,10 +132,11 @@ test("P0-1 D7 partial undo preserves stale invalidation; stacked batches & recom
     });
     const staleBeforeUndo = await prisma.chapterArtifactSyncCheckpoint.findMany({
       where: { novelId, status: "stale" },
-      select: { artifactType: true },
+      select: { chapterId: true, artifactType: true },
     });
-    assert.equal(staleBeforeUndo.some((r) => r.artifactType.endsWith(":chapter_summary")), false);
-    assert.ok(staleBeforeUndo.length >= 2, "other un-recomputed kinds remain stale before undo");
+    assert.equal(staleBeforeUndo.some((r) => r.chapterId === ch1 && r.artifactType.endsWith(":chapter_summary")), false);
+    assert.equal(staleBeforeUndo.some((r) => r.chapterId === ch2 && r.artifactType.endsWith(":chapter_summary")), true);
+    assert.ok(staleBeforeUndo.length >= 3, "other un-recomputed kinds and downstream Ch 2 summary remain stale before undo");
 
     await editing.undoSecondDraftReceipt({ novelId, receipt: b3.undoReceipt });
     assert.equal((await prisma.chapter.findUnique({ where: { id: ch1 } })).content, original);
@@ -127,13 +147,19 @@ test("P0-1 D7 partial undo preserves stale invalidation; stacked batches & recom
     assert.equal(
       staleAfterUndo.some((r) => r.chapterId === ch1 && r.artifactType === "derived_invalidation:chapter_summary"),
       true,
-      "recomputed chapter_summary MUST be re-marked stale after undoing prose back to original",
+      "recomputed Ch 1 chapter_summary MUST be re-marked stale after undoing prose back to original",
+    );
+    assert.equal(
+      staleAfterUndo.some((r) => r.chapterId === ch2 && r.artifactType === "derived_invalidation:chapter_summary"),
+      false,
+      "un-recomputed downstream Ch 2 chapter_summary MUST be cleared cleanly on full undo",
     );
     assert.equal(
       staleAfterUndo.some((r) => r.artifactType === "derived_invalidation:reader_memory" || r.artifactType === "derived_invalidation:rag_chunk"),
       false,
       "un-recomputed reader_memory/rag_chunk should be cleared cleanly on full undo",
     );
+    await prisma.chapterSummary.deleteMany({ where: { novelId } });
 
     // 4. Pre-existing unrelated stale marker (different contentHash) MUST be preserved on clean full undo
     await prisma.chapterArtifactSyncCheckpoint.deleteMany({ where: { novelId } });
