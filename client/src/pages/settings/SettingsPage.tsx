@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import type { LLMProvider, ProviderAuthMode, ProviderRequestProtocol, ReasoningEffort } from "@ai-novel/shared/types/llm";
@@ -15,7 +15,7 @@ import {
   testLLMConnection,
 } from "@/api/settings";
 import { feedbackFromResponse, presentUiFeedback, useTranslation, type UiFeedback } from "@/i18n";
-import { isProviderTestFailure, modelError, modelMessage, presentProviderTest, type ProviderTestResult } from "./models/providerPresentation";
+import { applyProviderPreview, isProviderTestFailure, modelError, modelMessage, presentProviderTest, previewRequestMatches, type ProviderTestResult } from "./models/providerPresentation";
 import { queryKeys } from "@/api/queryKeys";
 import ProviderConfigDialog, { type ProviderFormState } from "./components/ProviderConfigDialog";
 import ProviderSettingsSection from "./components/ProviderSettingsSection";
@@ -50,6 +50,9 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
   };
   const [previewModels, setPreviewModels] = useState<string[]>([]);
   const [previewModelsResult, setPreviewModelsResult] = useState<UiFeedback>("");
+  const formRef = useRef(form);
+  formRef.current = form;
+  const previewRequestToken = useRef(0);
 
   const apiKeySettingsQuery = useQuery({
     queryKey: queryKeys.settings.apiKeys,
@@ -86,6 +89,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     });
     setDialogTestResult(null);
     setDialogTestAttempt((prev) => prev + 1);
+    previewRequestToken.current += 1;
     setPreviewModels([]);
     setPreviewModelsResult("");
   };
@@ -100,7 +104,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     ]);
   };
 
-  const updateProviderModelsInCache = (provider: string, models: string[], currentModel: string) => {
+  const updateProviderModelsInCache = (provider: string, models: string[], currentModel: string, resolvedBaseURL?: string) => {
     queryClient.setQueryData<ApiResponse<APIKeyStatus[]>>(queryKeys.settings.apiKeys, (previous) => {
       if (!previous?.data) {
         return previous;
@@ -112,6 +116,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
             ...item,
             models,
             currentModel,
+            currentBaseURL: resolvedBaseURL ?? item.currentBaseURL,
           }
           : item),
       };
@@ -183,18 +188,37 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     },
   });
 
+  const isCurrentPreviewRequest = (requested: {
+    requestToken: number;
+    baseURL: string;
+    key?: string;
+    authMode?: ProviderAuthMode;
+    requestProtocol?: ProviderRequestProtocol;
+  }) => requested.requestToken === previewRequestToken.current
+    && previewRequestMatches({
+      baseURL: formRef.current.baseURL,
+      key: formRef.current.key,
+      authMode: formRef.current.authMode,
+      requestProtocol: formRef.current.requestProtocol,
+    }, requested);
+
   const previewCustomProviderModelsMutation = useMutation({
-    mutationFn: (payload: { key?: string; baseURL: string; authMode?: ProviderAuthMode }) => previewCustomProviderModels(payload),
-    onSuccess: (response) => {
+    mutationFn: ({ requestToken: _requestToken, ...payload }: {
+      key?: string;
+      baseURL: string;
+      authMode?: ProviderAuthMode;
+      requestProtocol?: ProviderRequestProtocol;
+      requestToken: number;
+    }) => previewCustomProviderModels(payload),
+    onSuccess: (response, requested) => {
+      if (!isCurrentPreviewRequest(requested)) return;
       const models = response.data?.models ?? [];
       setPreviewModels(models);
       setPreviewModelsResult(feedbackFromResponse(response, modelMessage("previewModels", { count: models.length })));
-      setForm((prev) => ({
-        ...prev,
-        model: prev.model.trim() || models[0] || "",
-      }));
+      setForm((prev) => applyProviderPreview(prev, requested.baseURL, response.data));
     },
-    onError: (error) => {
+    onError: (error, requested) => {
+      if (!isCurrentPreviewRequest(requested)) return;
       setPreviewModels([]);
       setPreviewModelsResult(modelError(error, "previewFailed"));
     },
@@ -238,7 +262,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       const count = response.data?.models?.length ?? 0;
       const providerName = providerConfigs.find((item) => item.provider === provider)?.name ?? provider;
       if (response.data) {
-        updateProviderModelsInCache(response.data.provider, response.data.models, response.data.currentModel);
+        updateProviderModelsInCache(response.data.provider, response.data.models, response.data.currentModel, response.data.resolvedBaseURL);
       }
       setActionResult(modelMessage("modelsRefreshed", { provider: providerName, count }));
       await invalidateProviderAuxiliaryQueries();
@@ -287,6 +311,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     if (!config) {
       return;
     }
+    previewRequestToken.current += 1;
     setIsCreatingCustomProvider(false);
     setEditingProvider(provider);
     setForm({
@@ -308,6 +333,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
   };
 
   const openCreateCustomDialog = () => {
+    previewRequestToken.current += 1;
     setEditingProvider("");
     setIsCreatingCustomProvider(true);
     setForm({
@@ -329,16 +355,20 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
   };
 
   const clearPreviewModels = () => {
+    previewRequestToken.current += 1;
     setPreviewModels([]);
     setPreviewModelsResult("");
   };
 
   const handlePreviewCustomModels = () => {
     setPreviewModelsResult("");
+    previewRequestToken.current += 1;
     previewCustomProviderModelsMutation.mutate({
       key: form.key.trim() ? form.key : undefined,
       baseURL: form.baseURL.trim(),
       authMode: form.authMode,
+      requestProtocol: form.requestProtocol,
+      requestToken: previewRequestToken.current,
     });
   };
 

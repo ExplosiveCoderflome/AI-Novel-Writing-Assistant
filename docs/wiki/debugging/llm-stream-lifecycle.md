@@ -7,6 +7,8 @@ LLM 的 `stream()` 返回流句柄，只表示响应可以开始读取，不表�
 ## 当前规则
 
 - `requestLimiter.ts` 在调用底层 `stream()` 前取得配额，直到读取完成、读取异常、迭代提前退出、显式取消或调用方 abort 才释放。配额释放必须幂等。
+- 等待并发的排队时间不计入模型请求的总超时与空闲超时：经由 `runWithEnforcedTimeout` / `createStreamTimeoutController` 发起的调用，在 `requestLimiter.ts` 排队期间通过 `runWhileQueued` 暂停当前异步链上所有外层超时计时器（保留上游 abort 监听），取得配额恢复后才开始/继续计时；嵌套 guard 同时暂停全部外层预算并保留已消耗的执行时间。
+- 在 `promptRunner.ts` 与 `compatibility/probe.ts` 直接使用 `createStreamTimeoutController` 的流式入口，必须在 `raceWithTimeout` 内用 `timeoutGuard.runWithQueuePause` 包裹 `llm.stream(...)` 调用，确保排队发生在流创建之前而不触发空闲/总超时；取消原因（如调用方自定义错误）应保持明确类型，显式取消的排队请求仍以 `AbortError` 拒绝。
 - 流包装保留 `IterableReadableStream` 能力，支持异步迭代与 reader/cancel；不预读取正文，避免消费端停顿时在后台继续推动生成器。
 - 提前退出或取消要同时取消底层请求并调用迭代器 `return()`。调用方 abort 在等待配额时应直接移除排队请求，在流已创建时应终止读取并清除监听。
 - `batch()` 是多次 `this.invoke()` 的调度入口。只在各次 invoke 取得配额，不能在 batch 外再持有同一配额，否则并发为 1 时，batch 和内部 invoke 会互相等待。

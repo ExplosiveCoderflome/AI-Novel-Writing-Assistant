@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../../db/prisma";
 import { withRequiredLlmOutputLimit } from "../../platform/llm/execution";
 import { createLLMFromResolvedOptions, resolveLLMClientOptions } from "../factory";
+import { createStreamTimeoutController } from "../invokeTimeout";
 import { detectReasoningField, ReasoningStreamCollector, ThinkTagStreamFilter } from "../reasoning";
 import { buildStructuredResponseFormat, classifyStructuredOutputFailure, type StructuredOutputStrategy } from "../structuredOutput";
 import { identityKey, providerIdentityPrefix, type ModelIdentity, type ModelCapabilityProfile, type StructuredMode } from "./profile";
@@ -64,31 +65,46 @@ export async function probeModel(input: ModelIdentity, options: { allowNetwork: 
   const run = async (mode: StructuredMode, modelKwargs = base.modelKwargs) => {
     const strategy: StructuredOutputStrategy = mode === "prompt_only" ? "prompt_json" : mode;
     const llm = createLLMFromResolvedOptions({ ...base, modelKwargs });
-    const callOptions: Record<string, unknown> = { signal: AbortSignal.timeout(20000) };
-    const format = buildStructuredResponseFormat({ strategy, schema, label: "compat_probe" });
-    if (format) callOptions.response_format = format;
-    if (mode === "tool_calling") {
-      callOptions.tools = [{ type: "function", function: { name: "compat_probe", description: "Report success", parameters: z.toJSONSchema(schema) } }];
-      callOptions.tool_choice = { type: "function", function: { name: "compat_probe" } };
-    }
-    let content = "";
-    let reasoning = "";
-    const collector = new ReasoningStreamCollector();
-    const stream = await llm.stream([new HumanMessage('Return only JSON {"ok":true}.')], callOptions);
-    for await (const chunk of stream) {
-      if (["length", "max_tokens", "content_filter"].includes(String(chunk.response_metadata?.finish_reason ?? chunk.response_metadata?.stop_reason))) {
-        throw new Error("Probe output is incomplete or blocked.");
+    // Pause the probe deadline while waiting for a limiter slot so queue time
+    // does not burn the 20s budget (AbortSignal.timeout cannot pause).
+    const timeoutGuard = createStreamTimeoutController({
+      label: "compat_probe",
+      timeoutMs: 20_000,
+    });
+    try {
+      const callOptions: Record<string, unknown> = {
+        ...(timeoutGuard.signal ? { signal: timeoutGuard.signal } : {}),
+      };
+      const format = buildStructuredResponseFormat({ strategy, schema, label: "compat_probe" });
+      if (format) callOptions.response_format = format;
+      if (mode === "tool_calling") {
+        callOptions.tools = [{ type: "function", function: { name: "compat_probe", description: "Report success", parameters: z.toJSONSchema(schema) } }];
+        callOptions.tool_choice = { type: "function", function: { name: "compat_probe" } };
       }
-      observedReasoningField = detectReasoningField(chunk) ?? observedReasoningField;
-      reasoning += collector.push(chunk, typeof chunk.content === "string" ? chunk.content : "");
-      content += mode === "tool_calling" ? (chunk.tool_call_chunks ?? []).map((call) => call.args ?? "").join("") : typeof chunk.content === "string" ? chunk.content : "";
+      let content = "";
+      let reasoning = "";
+      const collector = new ReasoningStreamCollector();
+      const stream = await timeoutGuard.raceWithTimeout(
+        timeoutGuard.runWithQueuePause(() => llm.stream([new HumanMessage('Return only JSON {"ok":true}.')], callOptions)),
+      );
+      for await (const chunk of stream) {
+        timeoutGuard.touchActivity();
+        if (["length", "max_tokens", "content_filter"].includes(String(chunk.response_metadata?.finish_reason ?? chunk.response_metadata?.stop_reason))) {
+          throw new Error("Probe output is incomplete or blocked.");
+        }
+        observedReasoningField = detectReasoningField(chunk) ?? observedReasoningField;
+        reasoning += collector.push(chunk, typeof chunk.content === "string" ? chunk.content : "");
+        content += mode === "tool_calling" ? (chunk.tool_call_chunks ?? []).map((call) => call.args ?? "").join("") : typeof chunk.content === "string" ? chunk.content : "";
+      }
+      reasoning += collector.flush();
+      const filter = new ThinkTagStreamFilter();
+      const filtered = filter.push(content);
+      const tail = filter.flush();
+      schema.parse(JSON.parse(filtered.text + tail.text));
+      return { reasoningChars: reasoning.length };
+    } finally {
+      timeoutGuard.dispose();
     }
-    reasoning += collector.flush();
-    const filter = new ThinkTagStreamFilter();
-    const filtered = filter.push(content);
-    const tail = filter.flush();
-    schema.parse(JSON.parse(filtered.text + tail.text));
-    return { reasoningChars: reasoning.length };
   };
   let probeRequestSent = false;
   const pacedRun = async (mode: StructuredMode, modelKwargs = base.modelKwargs) => {

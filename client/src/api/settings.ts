@@ -551,9 +551,11 @@ export async function previewCustomProviderModels(payload: {
   key?: string;
   baseURL: string;
   authMode?: ProviderAuthMode;
+  requestProtocol?: ProviderRequestProtocol;
 }) {
   const { data } = await apiClient.post<
     ApiResponse<{
+      resolvedBaseURL?: string;
       models: string[];
       defaultModel: string;
     }>
@@ -570,6 +572,7 @@ export async function refreshProviderModelList(provider: LLMProvider) {
   const { data } = await apiClient.post<
     ApiResponse<{
       provider: string;
+      resolvedBaseURL?: string;
       models: string[];
       currentModel: string;
     }>

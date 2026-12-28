@@ -1,6 +1,6 @@
 import React from "react";
 import axios, { AxiosError } from "axios";
-import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import { API_BASE_URL, API_TIMEOUT_MS } from "@/lib/constants";
 import { toast } from "@/components/ui/toast";
 import { shouldToastApiError } from "@/lib/apiErrors";
@@ -14,6 +14,7 @@ export interface ApiHttpError extends Error {
   details?: unknown;
   code?: string;
   requestId?: string;
+  uiMessage?: UiMessage;
 }
 
 declare module "axios" {
@@ -105,6 +106,7 @@ apiClient.interceptors.response.use(
     normalizedError.details = source;
     normalizedError.code = source?.code;
     normalizedError.requestId = source?.requestId;
+    normalizedError.uiMessage = source?.uiMessage;
     return Promise.reject(normalizedError);
   },
 );
