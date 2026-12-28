@@ -1,7 +1,7 @@
 import { authorFeedback, createUiMessageError } from "../../../i18n/index.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { getChapterContractPreview } from "@/api/directorNext";
@@ -48,7 +48,7 @@ const ProductionFlowView = lazy(()=>import("./visualizations").then(module=>({de
 const ReaderAndRevisionStudioView = lazy(()=>import("./studio").then(module=>({default:module.ReaderAndRevisionStudioView})));
 const CHAPTER_REFERENCE_DOCK_MIN_WIDTH = 832;
 
-export function NovelWorkspace({ book, preview = false, review, initialChapterId = null, returnOrigin = null, onLeaveReview, onOpenChapterReview, replanTarget, followGeneration = false, generation = null, activity, onEditChapter, onEditChapterWithFocus, onOpenStageSummary, onOpenBookEdit, editedChapter, onInlineChapterSaved, onInlineEditingChange, leaveGuardRef, onActiveChapterChange, onAdjustingCharacter, onOpenProseReview, openCharacterRequest, openChapterRequest, openStudioRequest, onConsumeOpenStudioRequest, onFocusContextChange, onHandoffToBookEdit, onLocateQuote, onRequestDirectorOpenChange }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; initialChapterId?: string | null; returnOrigin?: EditorReturnOrigin | null; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; replanTarget?:{chapterId:string;planId:string|null}; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; onEditChapterWithFocus?:(chapterId:string, revisionFocus?:DirectorEditorRevisionFocus|null, queue?:DirectorEditorRevisionQueueItem[], queueIndex?:number)=>void; onOpenStageSummary?:()=>void; onOpenBookEdit?:()=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; leaveGuardRef?: MutableRefObject<(() => boolean) | null>; onActiveChapterChange?:(chapterId:string | null)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void; openCharacterRequest?:{characterId:string;nonce:number}|null; openChapterRequest?:{chapterId:string;nonce:number}|null; openStudioRequest?:{tab:"reader"|"second_draft"|"preferences"|"branching";branchingPrefill?:{forkAfterChapterOrder:number;authorQuestion:string;nonce:number};nonce:number}|null; onConsumeOpenStudioRequest?:(nonce:number)=>void; onFocusContextChange?:(focus:WorkspaceFocusContext|null)=>void; onHandoffToBookEdit?:(prompt:string)=>void; onLocateQuote?:(request:ReaderQuoteLocateRequest)=>void; onRequestDirectorOpenChange?:(open:boolean)=>void }) {
+export function NovelWorkspace({ book, preview = false, review, initialChapterId = null, returnOrigin = null, onLeaveReview, onOpenChapterReview, replanTarget, followGeneration = false, generation = null, activity, onEditChapter, onEditChapterWithFocus, editingChapterId = null, renderEmbeddedChapterEditor, onEditingChapterNavigate, onOpenStageSummary, onOpenBookEdit, editedChapter, onInlineChapterSaved, onInlineEditingChange, leaveGuardRef, onActiveChapterChange, onAdjustingCharacter, onOpenProseReview, openCharacterRequest, openChapterRequest, openStudioRequest, onConsumeOpenStudioRequest, onFocusContextChange, onHandoffToBookEdit, onLocateQuote, onRequestDirectorOpenChange }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; initialChapterId?: string | null; returnOrigin?: EditorReturnOrigin | null; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; replanTarget?:{chapterId:string;planId:string|null}; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; onEditChapterWithFocus?:(chapterId:string, revisionFocus?:DirectorEditorRevisionFocus|null, queue?:DirectorEditorRevisionQueueItem[], queueIndex?:number)=>void; editingChapterId?: string | null; renderEmbeddedChapterEditor?: (registerLeaveGuard: (guard: ((onConfirmLeave?: () => void) => boolean) | null) => void) => ReactNode; onEditingChapterNavigate?: (nextSelection: Selection) => void; onOpenStageSummary?:()=>void; onOpenBookEdit?:()=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; leaveGuardRef?: MutableRefObject<((onConfirmLeave?: () => void) => boolean) | null>; onActiveChapterChange?:(chapterId:string | null)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void; openCharacterRequest?:{characterId:string;nonce:number}|null; openChapterRequest?:{chapterId:string;nonce:number}|null; openStudioRequest?:{tab:"reader"|"second_draft"|"preferences"|"branching";branchingPrefill?:{forkAfterChapterOrder:number;authorQuestion:string;nonce:number};nonce:number}|null; onConsumeOpenStudioRequest?:(nonce:number)=>void; onFocusContextChange?:(focus:WorkspaceFocusContext|null)=>void; onHandoffToBookEdit?:(prompt:string)=>void; onLocateQuote?:(request:ReaderQuoteLocateRequest)=>void; onRequestDirectorOpenChange?:(open:boolean)=>void }) {
   useUiTranslation("directorNext");
   const {preferences: readingDisplay, updatePreferences: onReadingDisplayChange} = useReadingDisplayPreferences();
   const [characterAdjustment, setCharacterAdjustment] = useState<CharacterForwardPreview | null>(null);
@@ -105,15 +105,15 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
       followSelection: followTarget?.selection ?? null,
     }),
   );
-  const chapterLeaveGuardRef = useRef<(() => boolean) | null>(null);
-  const registerChapterLeaveGuard = useCallback((guard: (() => boolean) | null) => {
+  const chapterLeaveGuardRef = useRef<((onConfirmLeave?: () => void) => boolean) | null>(null);
+  const registerChapterLeaveGuard = useCallback((guard: ((onConfirmLeave?: () => void) => boolean) | null) => {
     chapterLeaveGuardRef.current = guard;
     if (leaveGuardRef) {
       leaveGuardRef.current = guard;
     }
   }, [leaveGuardRef]);
-  const canLeaveCurrentChapter = useCallback(() => {
-    return chapterLeaveGuardRef.current ? chapterLeaveGuardRef.current() : true;
+  const canLeaveCurrentChapter = useCallback((onConfirmLeave?: () => void) => {
+    return chapterLeaveGuardRef.current ? chapterLeaveGuardRef.current(onConfirmLeave) : true;
   }, []);
   useEffect(() => {
     if (!replanTarget) return;
@@ -299,13 +299,7 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
     setEditingProfile(editing);
     onAdjustingCharacter?.(editing);
   }
-  function select(item: Selection) {
-    const switchingAwayFromCurrentChapter = Boolean(
-      chapter && !(item.kind === "chapter" && item.id === chapter.id),
-    );
-    if (switchingAwayFromCurrentChapter && !canLeaveCurrentChapter()) {
-      return;
-    }
+  function applySelection(item: Selection) {
     if (savedReview) onLeaveReview?.();
     if (chapter) setReadingOrder(chapter.order);
     if (selected.kind === "reader_studio" && item.kind !== "reader_studio") {
@@ -317,8 +311,20 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
     if (item.kind !== "chapter") {
       setReturnToStudioTab(null);
     }
+    if (editingChapterId) {
+      onEditingChapterNavigate?.(item);
+    }
     setSelection(item);
     if (item.kind === "chapter") setReadingOrder(book.chapters.find(row => row.id === item.id)?.order ?? null);
+  }
+  function select(item: Selection) {
+    const switchingAwayFromCurrentChapter = Boolean(
+      chapter && !(item.kind === "chapter" && item.id === chapter.id),
+    );
+    if (switchingAwayFromCurrentChapter && !canLeaveCurrentChapter(() => applySelection(item))) {
+      return;
+    }
+    applySelection(item);
   }
   function openChapterInspectorTab(tab: ChapterInspectorTab) {
     if (chapterReferenceOpen && chapterInspectorTab === tab) {
@@ -398,6 +404,13 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
     </aside>;
   const content = savedReview ? <section key={review?.toString()} className="h-full max-h-[75dvh] min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pb-6 md:max-h-none"><ReviewDetail book={book} review={savedReview} readingDisplay={readingDisplay} onReadingDisplayChange={onReadingDisplayChange} onOpenChapter={onLeaveReview ? id=>select({kind:"chapter",id}) : undefined} onEditChapter={editChapter} onOpenStageSummary={onOpenStageSummary} onOpenBookEdit={onOpenBookEdit}/></section>
     : chapter ? (() => {
+      if (editingChapterId && chapter.id === editingChapterId && renderEmbeddedChapterEditor) {
+        return (
+          <div className="flex h-full max-h-[75dvh] min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:max-h-none">
+            {renderEmbeddedChapterEditor(registerChapterLeaveGuard)}
+          </div>
+        );
+      }
       const showCurveBanner =
         chapterReferenceOpen
         && chapterInspectorTab === "reader"

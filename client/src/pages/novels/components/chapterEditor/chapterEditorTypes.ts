@@ -48,6 +48,8 @@ export interface ChapterEditorShellProps {
   chapter: Chapter | undefined;
   /** Extra controls rendered at the left of the editor toolbar row (host-page actions). */
   headerExtra?: import("react").ReactNode;
+  /** Optional whole-chapter safe rewrite panel integrated into the right AI assistant panel. */
+  safeRewriteNode?: import("react").ReactNode;
   workspace: ChapterEditorWorkspaceResponse | null;
   workspaceStatus: "loading" | "ready" | "error";
   onBack?: () => void;

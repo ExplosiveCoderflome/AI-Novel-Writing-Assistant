@@ -22,9 +22,25 @@ interface SafeChapterRewriteBoxProps {
   novelId: string;
   chapters: readonly WorkspaceChapter[];
   preview?: boolean;
+  /** Bind directly to the currently open chapter (used inside the unified chapter editor). */
+  fixedChapter?: { id: string; order: number; title: string };
+  /** Compact panel styling for embedding inside the chapter editor side panel. */
+  compact?: boolean;
+  /** Prevent overwriting unsaved manual edits currently open in the editor. */
+  isEditorDirty?: boolean;
+  /** Called after a rewrite is applied or undone so host editor state refreshes. */
+  onChapterMutated?: () => Promise<void> | void;
 }
 
-export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: SafeChapterRewriteBoxProps) {
+export function SafeChapterRewriteBox({
+  novelId,
+  chapters,
+  preview = false,
+  fixedChapter,
+  compact = false,
+  isEditorDirty = false,
+  onChapterMutated,
+}: SafeChapterRewriteBoxProps) {
   const { t } = useTranslation("directorNext");
   const queryClient = useQueryClient();
   const llm = useLLMStore();
@@ -33,10 +49,12 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
     () => chapters.filter(readableChapter).sort((a, b) => a.order - b.order),
     [chapters],
   );
-  const [selectedChapterId, setSelectedChapterId] = useState<string>(() => readableChapters[0]?.id ?? "");
-  const effectiveChapterId = readableChapters.some((ch) => ch.id === selectedChapterId)
-    ? selectedChapterId
-    : (readableChapters[0]?.id ?? "");
+  const [selectedChapterId, setSelectedChapterId] = useState<string>(() => fixedChapter?.id ?? readableChapters[0]?.id ?? "");
+  const effectiveChapterId = fixedChapter
+    ? fixedChapter.id
+    : readableChapters.some((ch) => ch.id === selectedChapterId)
+      ? selectedChapterId
+      : (readableChapters[0]?.id ?? "");
   const [candidateContent, setCandidateContent] = useState("");
   const [reason, setReason] = useState("");
   const [previewData, setPreviewData] = useState<SafeChapterRewritePreviewResult | null>(null);
@@ -114,6 +132,7 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
         queryClient.invalidateQueries({ queryKey: ["director-workspace-chapter-prose", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] }),
       ]);
+      await onChapterMutated?.();
       toast.success(t("readerStudio.safeRewrite.appliedToast"));
     },
     onError: (error) => {
@@ -152,24 +171,39 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
         queryClient.invalidateQueries({ queryKey: ["director-workspace-chapter-prose", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] }),
       ]);
+      await onChapterMutated?.();
     },
     onError: (error) => {
       toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
     },
   });
 
-  if (readableChapters.length === 0) {
+  if (!fixedChapter && readableChapters.length === 0) {
     return null;
   }
 
   const busy = previewMutation.isPending || aiGenerateMutation.isPending;
 
   return (
-    <section className="space-y-4 border-t border-border/60 pt-6">
+    <section className={compact ? "space-y-3.5" : "space-y-4 border-t border-border/60 pt-6"}>
       <div className="space-y-1">
         <h3 className="text-sm font-semibold text-foreground">{t("readerStudio.safeRewrite.heading")}</h3>
         <p className="text-xs leading-5 text-muted-foreground">{t("readerStudio.safeRewrite.subtitle")}</p>
       </div>
+
+      {compact ? (
+        <div className="space-y-1 rounded-lg bg-muted/40 px-3 py-2.5 text-[11px] leading-5 text-muted-foreground">
+          <div className="font-medium text-foreground">{t("readerStudio.unifiedEditor.polishVsRewriteHeading")}</div>
+          <p>{t("readerStudio.unifiedEditor.polishVsRewritePolish")}</p>
+          <p>{t("readerStudio.unifiedEditor.polishVsRewriteRewrite")}</p>
+        </div>
+      ) : null}
+
+      {isEditorDirty ? (
+        <div role="alert" className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">
+          {t("readerStudio.unifiedEditor.safeRewriteDirtyGuard")}
+        </div>
+      ) : null}
 
       {undoReceipt ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950 dark:bg-emerald-950/30 dark:text-emerald-100">
@@ -179,7 +213,7 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
             size="sm"
             variant="outline"
             className="h-8 gap-1.5 text-xs"
-            disabled={undoMutation.isPending}
+            disabled={undoMutation.isPending || isEditorDirty}
             onClick={() => undoMutation.mutate()}
           >
             <RotateCcw className="size-3.5" />
@@ -188,25 +222,34 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
         </div>
       ) : null}
 
-      <div className="space-y-3 rounded-lg bg-muted/35 p-4">
-        <div className="grid gap-3 sm:grid-cols-[14rem_minmax(0,1fr)]">
-          <div className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-            <span>{t("readerStudio.safeRewrite.chapterLabel")}</span>
-            <Select
-              size="md"
-              aria-label={t("readerStudio.safeRewrite.chapterLabel")}
-              value={effectiveChapterId}
-              disabled={preview || busy}
-              onValueChange={(next) => {
-                setSelectedChapterId(next);
-                setPreviewData(null);
-              }}
-              options={readableChapters.map((ch) => ({
-                value: ch.id,
-                label: t("readerStudio.reader.chapterTitleLine", { order: ch.order, title: ch.title }),
-              }))}
-            />
-          </div>
+      <div className={`space-y-3 rounded-lg bg-muted/35 ${compact ? "p-3" : "p-4"}`}>
+        <div className={fixedChapter ? "space-y-2.5" : "grid gap-3 sm:grid-cols-[14rem_minmax(0,1fr)]"}>
+          {fixedChapter ? (
+            <div className="text-xs font-medium text-foreground">
+              {t("readerStudio.unifiedEditor.fixedChapterBadge", {
+                order: fixedChapter.order,
+                title: fixedChapter.title,
+              })}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+              <span>{t("readerStudio.safeRewrite.chapterLabel")}</span>
+              <Select
+                size="md"
+                aria-label={t("readerStudio.safeRewrite.chapterLabel")}
+                value={effectiveChapterId}
+                disabled={preview || busy}
+                onValueChange={(next) => {
+                  setSelectedChapterId(next);
+                  setPreviewData(null);
+                }}
+                options={readableChapters.map((ch) => ({
+                  value: ch.id,
+                  label: t("readerStudio.reader.chapterTitleLine", { order: ch.order, title: ch.title }),
+                }))}
+              />
+            </div>
+          )}
 
           <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
             <span>{t("readerStudio.safeRewrite.reasonLabel")}</span>
@@ -279,7 +322,7 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
               type="button"
               size="sm"
               className="h-8 gap-1.5 text-xs"
-              disabled={confirmMutation.isPending}
+              disabled={confirmMutation.isPending || isEditorDirty}
               onClick={() => confirmMutation.mutate()}
             >
               {confirmMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}

@@ -25,6 +25,7 @@ import { beatSelection } from "./planning";
 import type { DirectorGenerationSnapshot } from "@ai-novel/shared/types/director/generation";
 import { ReadingDisplaySettings, readingTextStyle, type ReadingDisplayPreferences } from "./reading";
 import { InlineChapterBodyEditor } from "./editing/InlineChapterBodyEditor";
+import { ChapterModeSwitch } from "./editing/ChapterModeSwitch";
 import { useDraftWordCount } from "@/pages/novels/components/chapterEditor/largeDocument";
 import { SelectionFeedbackPanel } from "./editing/SelectionFeedbackPanel";
 import { BookFeedbackRulesDrawer } from "./editing/BookFeedbackRulesDrawer";
@@ -844,6 +845,13 @@ export function ChapterReader({
               </>
             ) : (
               <>
+                {onEdit ? (
+                  <ChapterModeSwitch
+                    mode="reading"
+                    disabled={isWriting}
+                    onSelectEditing={() => onEdit(chapter.id)}
+                  />
+                ) : null}
                 {canInlineEdit ? (
                   <ActionTooltip
                     title={uiI18n.t("proseEditDirectly", { ns: "directorNext" })}
@@ -853,23 +861,13 @@ export function ChapterReader({
                   >
                     <Button
                       size="sm"
-                      variant="outline"
+                      variant="ghost"
+                      className="text-muted-foreground hover:text-foreground"
                       disabled={isWriting || isLocked || proseUnloaded || lockMutation.isPending}
                       onClick={startInlineEdit}
                     >
                       <Pencil aria-hidden="true" className="size-3.5" />
                       {uiI18n.t("proseEditDirectly", {ns: "directorNext"})}
-                    </Button>
-                  </ActionTooltip>
-                ) : null}
-                {onEdit ? (
-                  <ActionTooltip
-                    title={uiI18n.t("chapterAiReviewAction", { ns: "directorNext" })}
-                    description={uiI18n.t("proseOpenAiRevisionComparisonAndQualityChecks", { ns: "directorNext" })}
-                  >
-                    <Button size="sm" variant="outline" disabled={isWriting} onClick={() => onEdit(chapter.id)}>
-                      <Maximize2 aria-hidden="true" className="size-3.5" />
-                      {uiI18n.t("chapterAiReviewAction", {ns: "directorNext"})}
                     </Button>
                   </ActionTooltip>
                 ) : null}

@@ -108,7 +108,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const [openCharacterRequest, setOpenCharacterRequest] = useState<{characterId:string;nonce:number}|null>(null);
   const [openChapterRequest, setOpenChapterRequest] = useState<{chapterId:string;nonce:number}|null>(null);
   const [openStudioRequest, setOpenStudioRequest] = useState<{tab:"reader"|"second_draft"|"preferences"|"branching";branchingPrefill?:{forkAfterChapterOrder:number;authorQuestion:string;nonce:number};nonce:number}|null>(null);
-  const workspaceLeaveGuardRef = useRef<(() => boolean) | null>(null);
+  const workspaceLeaveGuardRef = useRef<((onConfirmLeave?: () => void) => boolean) | null>(null);
   const llm = useLLMStore();
   useEffect(()=>{setEditingChapterId(null);setEditorRevisionFocus(null);setEditorRevisionQueue([]);setEditorRevisionQueueIndex(0);setInlineEditingChapter(false);setProseImpactQueue([]);setEditedChapter(null);setAdjustingCharacter(false);setOpenCharacterRequest(null);setOpenChapterRequest(null);setOpenStudioRequest(null);},[novelId]);
   const follow = useGenerationFollow(novelId, preview);
@@ -395,7 +395,13 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       reason: suggestion.reason,
     })));
     setProseImpactQueue(queue);
-    setEditingChapterId(queue[0]?.chapterId ?? null);
+    const firstChapterId = queue[0]?.chapterId ?? null;
+    if (firstChapterId) {
+      if (params.get("review")) setParams({}, { replace: true });
+      setOpenChapterRequest({ chapterId: firstChapterId, nonce: Date.now() });
+      setDirectorOpen(false);
+    }
+    setEditingChapterId(firstChapterId);
   };
   const openBookEditProseReview = (items: BookEditProseReviewItem[]) => {
     const queue: ProseImpactReview[] = items.map(item => ({
@@ -406,7 +412,13 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       reason: item.reason,
     }));
     setProseImpactQueue(queue);
-    setEditingChapterId(queue[0]?.chapterId ?? null);
+    const firstChapterId = queue[0]?.chapterId ?? null;
+    if (firstChapterId) {
+      if (params.get("review")) setParams({}, { replace: true });
+      setOpenChapterRequest({ chapterId: firstChapterId, nonce: Date.now() });
+      setDirectorOpen(false);
+    }
+    setEditingChapterId(firstChapterId);
   };
   const handleBookEditSuggestedAction = async (action: BookEditSuggestedAction): Promise<string | void> => {
     if (action.kind === "open_character_rename") {
@@ -474,13 +486,18 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     queue: DirectorEditorRevisionQueueItem[] = [],
     queueIndex = 0,
   ) => {
-    if (workspaceLeaveGuardRef.current && !workspaceLeaveGuardRef.current()) {
+    if (activeChapterIdRef.current !== chapterId && workspaceLeaveGuardRef.current && !workspaceLeaveGuardRef.current()) {
       return;
+    }
+    if (params.get("review")) {
+      setParams({}, { replace: true });
     }
     setProseImpactQueue([]);
     setEditorRevisionFocus(revisionFocus);
     setEditorRevisionQueue(queue);
     setEditorRevisionQueueIndex(Math.max(0, Math.min(queueIndex, Math.max(0, queue.length - 1))));
+    setOpenChapterRequest({ chapterId, nonce: Date.now() });
+    setDirectorOpen(false);
     setEditingChapterId(chapterId);
   };
   const updateEditorProposalStatus = async (proposalId: string, status: SecondDraftProposalStatus) => {
@@ -513,11 +530,20 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const advanceProseImpactReview = async () => {
     const next = proseImpactQueue.slice(1);
     setProseImpactQueue(next);
-    setEditingChapterId(next[0]?.chapterId ?? null);
+    const nextChapterId = next[0]?.chapterId ?? null;
+    if (nextChapterId) {
+      setOpenChapterRequest({ chapterId: nextChapterId, nonce: Date.now() });
+    }
+    setEditingChapterId(nextChapterId);
     await queryClient.invalidateQueries({queryKey:["directorBookWorkspace",novelId]});
   };
   const resumeProseImpactReview = () => {
-    setEditingChapterId(proseImpactQueue[0]?.chapterId ?? null);
+    const nextChapterId = proseImpactQueue[0]?.chapterId ?? null;
+    if (nextChapterId) {
+      setOpenChapterRequest({ chapterId: nextChapterId, nonce: Date.now() });
+      setDirectorOpen(false);
+    }
+    setEditingChapterId(nextChapterId);
   };
   useEffect(() => {
     if (!preview && bookDirectorVersion === "v1") navigate(`/novels/${encodeURIComponent(novelId)}/edit`, {replace: true});
@@ -646,7 +672,80 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       <div ref={workspaceContainerRef} className="flex min-h-0 flex-1 flex-col">
       <ResizableWorkspace id="director-novel-layout" className="min-h-0 flex-1" label={uiI18n.t("resizeManuscriptDirectorWidth", {ns: "directorNext"})} defaultLeft={78} minLeft={580} minRight={280} breakpoint={920} left={<div className="flex h-full min-h-0 min-w-0 flex-col">
           {!preview && bookQuery.isError ? <div role="alert" className="mb-4 space-y-2 rounded-md bg-destructive/5 p-4"><p className="text-sm text-destructive"><UiText namespace="directorNext" messageKey="bookLoadFailureWithCache" values={{value1: (book ? uiI18n.t("canStillViewLastContent", {ns: "directorNext"}) : "")}} /></p><Button variant="outline" size="sm" onClick={() => void bookQuery.refetch()}>{uiI18n.t("reloadThisBook", {ns: "directorNext"})}</Button></div> : null}
-          {book ? <NovelWorkspace key={novelId} book={book} preview={preview} review={params} initialChapterId={params.get("chapterId")} returnOrigin={returnOrigin} onLeaveReview={()=>setParams({})} onOpenChapterReview={preview ? undefined : () => { if (workspaceLeaveGuardRef.current && !workspaceLeaveGuardRef.current()) return; setParams({review:"chapter_task_sheet"}); }} replanTarget={replanTarget} followGeneration={follow.enabled && !replanTarget && !editingChapterId && !inlineEditingChapter} generation={follow.snapshot} activity={view?.workspaceActivity} onEditChapter={preview ? undefined : openChapterEditor} onEditChapterWithFocus={preview ? undefined : openChapterEditor} onOpenStageSummary={preview ? undefined : () => setStageSummaryOpen(true)} onOpenBookEdit={preview ? undefined : () => setBookEditOpen(true)} onInlineChapterSaved={preview ? undefined : refreshSavedChapter} onInlineEditingChange={setInlineEditingChapter} leaveGuardRef={workspaceLeaveGuardRef} onActiveChapterChange={(chapterId) => { activeChapterIdRef.current = chapterId; }} onOpenProseReview={preview ? undefined : openProseImpactReview} editedChapter={editedChapter} onAdjustingCharacter={setAdjustingCharacter} openCharacterRequest={openCharacterRequest} openChapterRequest={openChapterRequest} openStudioRequest={openStudioRequest} onConsumeOpenStudioRequest={(nonce) => setOpenStudioRequest((current) => (current?.nonce === nonce ? null : current))} onFocusContextChange={setWorkspaceFocus} onHandoffToBookEdit={preview ? undefined : (prompt) => { setBookEditPrefill({ text: prompt, nonce: Date.now() }); setBookEditOpen(true); }} onLocateQuote={preview ? undefined : openReaderQuote} onRequestDirectorOpenChange={setDirectorOpen} /> : <p className="py-12 text-sm text-muted-foreground">{bookQuery.isLoading ? uiI18n.t("loadingBookContent", {ns: "directorNext"}) : uiI18n.t("noContentToDisplay", {ns: "directorNext"})}</p>}
+          {book ? <NovelWorkspace key={novelId} book={book} preview={preview} review={params} initialChapterId={params.get("chapterId")} returnOrigin={returnOrigin} onLeaveReview={()=>setParams({})} onOpenChapterReview={preview ? undefined : () => { if (workspaceLeaveGuardRef.current && !workspaceLeaveGuardRef.current()) return; setParams({review:"chapter_task_sheet"}); }} replanTarget={replanTarget} followGeneration={follow.enabled && !replanTarget && !editingChapterId && !inlineEditingChapter} generation={follow.snapshot} activity={view?.workspaceActivity} onEditChapter={preview ? undefined : openChapterEditor} onEditChapterWithFocus={preview ? undefined : openChapterEditor} editingChapterId={preview ? null : editingChapterId} onEditingChapterNavigate={(nextSelection) => {
+            if (nextSelection.kind === "chapter") {
+              const target = book.chapters.find((row) => row.id === nextSelection.id);
+              if (target && hasChapterProse(target)) {
+                setProseImpactQueue([]);
+                setEditorRevisionFocus(null);
+                setEditorRevisionQueue([]);
+                setEditingChapterId(nextSelection.id);
+                return;
+              }
+            }
+            setEditingChapterId(null);
+            setEditorRevisionFocus(null);
+            setEditorRevisionQueue([]);
+          }} renderEmbeddedChapterEditor={preview || !editingChapterId ? undefined : (registerLeaveGuard) => (
+            <DirectorChapterEditor
+              key={`${novelId}:${editingChapterId}`}
+              novelId={novelId}
+              chapterId={editingChapterId}
+              presentation="embedded"
+              registerLeaveGuard={registerLeaveGuard}
+              initialImpact={proseImpactQueue[0] ? {
+                key: proseImpactQueue[0].key,
+                paragraph: proseImpactQueue[0].paragraph,
+                before: proseImpactQueue[0].before,
+                source: proseImpactQueue[0].key.startsWith("book-edit:") ? "book_edit" : "character_impact",
+                reason: proseImpactQueue[0].reason,
+                queueRemaining: proseImpactQueue.length,
+                instruction: proseImpactQueue[0].key.startsWith("book-edit:")
+                  ? `按改书建议修订第 ${proseImpactQueue[0].paragraph} 段正文：${proseImpactQueue[0].reason}。仅修改本段，保留未涉及的剧情事实、人物关系与上下文衔接。`
+                  : `请核对角色资料变化对本段正文的影响。${proseImpactQueue[0].reason}。只处理第 ${proseImpactQueue[0].paragraph} 段，保留未涉及事实、叙事顺序和其他段落。`,
+              } : null}
+              initialRevisionFocus={proseImpactQueue[0] ? null : editorRevisionFocus}
+              revisionQueue={proseImpactQueue[0] ? [] : editorRevisionQueue}
+              revisionQueueIndex={editorRevisionQueueIndex}
+              onSelectRevisionQueueIndex={(nextIndex) => {
+                const item = editorRevisionQueue[nextIndex];
+                if (!item) return;
+                setEditorRevisionQueueIndex(nextIndex);
+                setEditorRevisionFocus(item.focus);
+                setOpenChapterRequest({ chapterId: item.chapterId, nonce: Date.now() });
+                setEditingChapterId(item.chapterId);
+              }}
+              onUpdateProposalStatus={updateEditorProposalStatus}
+              onImpactApplied={advanceProseImpactReview}
+              hasDownstreamChapters={Boolean(book && (() => {
+                const current = book.chapters.find((item) => item.id === editingChapterId);
+                return current ? book.chapters.some((item) => item.order > current.order) : undefined;
+              })())}
+              onHandoffToBookEdit={(prompt) => {
+                setBookEditPrefill({ text: prompt, nonce: Date.now() });
+                setBookEditOpen(true);
+              }}
+              onHandoffToStoryBranching={(request) => {
+                const nonce = Date.now();
+                setEditingChapterId(null);
+                setEditorRevisionFocus(null);
+                setEditorRevisionQueue([]);
+                setOpenStudioRequest({ tab: "branching", branchingPrefill: { ...request, nonce }, nonce });
+              }}
+              onClose={() => { setEditingChapterId(null); setEditorRevisionFocus(null); setEditorRevisionQueue([]); }}
+              onSaved={async () => {
+                if (editingChapterId) {
+                  await refreshSavedChapter(editingChapterId);
+                  setEditedChapter((previous) => ({ id: editingChapterId, revision: (previous?.revision ?? 0) + 1 }));
+                } else {
+                  await queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
+                }
+                if (editorRevisionFocus?.proposalId) {
+                  await updateEditorProposalStatus(editorRevisionFocus.proposalId, "modified_unverified");
+                }
+              }}
+            />
+          )} onOpenStageSummary={preview ? undefined : () => setStageSummaryOpen(true)} onOpenBookEdit={preview ? undefined : () => setBookEditOpen(true)} onInlineChapterSaved={preview ? undefined : refreshSavedChapter} onInlineEditingChange={setInlineEditingChapter} leaveGuardRef={workspaceLeaveGuardRef} onActiveChapterChange={(chapterId) => { activeChapterIdRef.current = chapterId; }} onOpenProseReview={preview ? undefined : openProseImpactReview} editedChapter={editedChapter} onAdjustingCharacter={setAdjustingCharacter} openCharacterRequest={openCharacterRequest} openChapterRequest={openChapterRequest} openStudioRequest={openStudioRequest} onConsumeOpenStudioRequest={(nonce) => setOpenStudioRequest((current) => (current?.nonce === nonce ? null : current))} onFocusContextChange={setWorkspaceFocus} onHandoffToBookEdit={preview ? undefined : (prompt) => { setBookEditPrefill({ text: prompt, nonce: Date.now() }); setBookEditOpen(true); }} onLocateQuote={preview ? undefined : openReaderQuote} onRequestDirectorOpenChange={setDirectorOpen} /> : <p className="py-12 text-sm text-muted-foreground">{bookQuery.isLoading ? uiI18n.t("loadingBookContent", {ns: "directorNext"}) : uiI18n.t("noContentToDisplay", {ns: "directorNext"})}</p>}
         </div>} right={directorOpen ? <aside aria-label={uiI18n.t("directorWorkspaceLabel", {ns: "directorNext"})} className="h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain px-3 py-1">
           {!preview && error ? <div role="alert" className="space-y-3 py-4"><p className="text-sm text-destructive">{error instanceof Error ? error.message : uiI18n.t("directorInfoLoadFailed", {ns: "directorNext"})}</p>
             {diagnostic ? <div className="space-y-2 text-sm"><p><UiText namespace="directorNext" messageKey="savedRunStateVersion" values={{status: (diagnostic.status), controlVersion: (diagnostic.controlVersion)}} /></p>{diagnostic.lastFailure ? <p><UiText namespace="directorNext" messageKey="lastInterruptionReason" values={{message: (diagnostic.lastFailure.message)}} /></p> : null}<p className="text-muted-foreground">{uiI18n.t("manuscriptProgressUnavailable", {ns: "directorNext"})}</p></div> : diagnosticQuery.isError ? <p className="text-sm">{uiI18n.t("runDiagnosticsUnavailable", {ns: "directorNext"})}</p> : null}
@@ -669,59 +768,6 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           {!error && !view ? startForm?.(null):null}
         </aside> : null}/>
       </div>
-      {!preview && editingChapterId ? <DirectorChapterEditor key={`${novelId}:${editingChapterId}`} novelId={novelId} chapterId={editingChapterId}
-        initialImpact={proseImpactQueue[0] ? {
-          key: proseImpactQueue[0].key,
-          paragraph: proseImpactQueue[0].paragraph,
-          before: proseImpactQueue[0].before,
-          source: proseImpactQueue[0].key.startsWith("book-edit:") ? "book_edit" : "character_impact",
-          reason: proseImpactQueue[0].reason,
-          queueRemaining: proseImpactQueue.length,
-          instruction: proseImpactQueue[0].key.startsWith("book-edit:")
-            ? `按改书建议修订第 ${proseImpactQueue[0].paragraph} 段正文：${proseImpactQueue[0].reason}。仅修改本段，保留未涉及的剧情事实、人物关系与上下文衔接。`
-            : `请核对角色资料变化对本段正文的影响。${proseImpactQueue[0].reason}。只处理第 ${proseImpactQueue[0].paragraph} 段，保留未涉及事实、叙事顺序和其他段落。`,
-        } : null}
-        initialRevisionFocus={proseImpactQueue[0] ? null : editorRevisionFocus}
-        revisionQueue={proseImpactQueue[0] ? [] : editorRevisionQueue}
-        revisionQueueIndex={editorRevisionQueueIndex}
-        onSelectRevisionQueueIndex={(nextIndex) => {
-          const item = editorRevisionQueue[nextIndex];
-          if (!item) return;
-          setEditorRevisionQueueIndex(nextIndex);
-          setEditorRevisionFocus(item.focus);
-          setEditingChapterId(item.chapterId);
-        }}
-        onUpdateProposalStatus={updateEditorProposalStatus}
-        onImpactApplied={advanceProseImpactReview}
-        hasDownstreamChapters={Boolean(book && (() => {
-          const current = book.chapters.find((item) => item.id === editingChapterId);
-          return current ? book.chapters.some((item) => item.order > current.order) : undefined;
-        })())}
-        onHandoffToBookEdit={(prompt) => {
-          setEditingChapterId(null);
-          setEditorRevisionFocus(null);
-          setEditorRevisionQueue([]);
-          setBookEditPrefill({ text: prompt, nonce: Date.now() });
-          setBookEditOpen(true);
-        }}
-        onHandoffToStoryBranching={(request) => {
-          const nonce = Date.now();
-          setEditingChapterId(null);
-          setEditorRevisionFocus(null);
-          setEditorRevisionQueue([]);
-          setOpenStudioRequest({ tab: "branching", branchingPrefill: { ...request, nonce }, nonce });
-        }}
-        onClose={() => { setEditingChapterId(null); setEditorRevisionFocus(null); setEditorRevisionQueue([]); }} onSaved={async()=>{
-          if (editingChapterId) {
-            await refreshSavedChapter(editingChapterId);
-            setEditedChapter(previous=>({id:editingChapterId,revision:(previous?.revision ?? 0)+1}));
-          } else {
-            await queryClient.invalidateQueries({queryKey:["directorBookWorkspace",novelId]});
-          }
-          if (editorRevisionFocus?.proposalId) {
-            await updateEditorProposalStatus(editorRevisionFocus.proposalId, "modified_unverified");
-          }
-        }}/> : null}
       {!preview ? (
         <BookEditAgentDrawer
           novelId={novelId}

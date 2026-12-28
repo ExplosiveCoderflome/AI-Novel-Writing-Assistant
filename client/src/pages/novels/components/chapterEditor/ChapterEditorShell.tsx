@@ -1257,6 +1257,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
               onReject={handleReject}
               onRegenerate={handleRegenerate}
               onCollapse={effectiveLayout === "standard" ? () => setPanelsCollapsed((current) => ({ ...current, right: true })) : undefined}
+              safeRewriteNode={props.safeRewriteNode}
             />
         </div>
         ) : null}

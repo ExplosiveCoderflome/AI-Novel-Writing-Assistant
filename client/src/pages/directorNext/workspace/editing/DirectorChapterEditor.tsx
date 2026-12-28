@@ -1,5 +1,5 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, ShieldCheck } from "lucide-react";
 import type { SecondDraftProposalStatus } from "@ai-novel/shared/types/novel";
@@ -7,10 +7,11 @@ import { getDirectorWorkspaceChapter } from "@/api/directorNext";
 import { getChapterEditorWorkspace } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import ChapterEditorShell from "@/pages/novels/components/chapterEditor/ChapterEditorShell";
 import type { ChapterEditorShellProps } from "@/pages/novels/components/chapterEditor/chapterEditorTypes";
+import { SafeChapterRewriteBox } from "../studio/SafeChapterRewriteBox";
+import { ChapterModeSwitch } from "./ChapterModeSwitch";
 import {
   resolveDirectorEditorLeaveAction,
   toEditorChapterFromWorkspaceProse,
@@ -25,6 +26,8 @@ export type {
 export function DirectorChapterEditor({
   novelId,
   chapterId,
+  presentation = "embedded",
+  registerLeaveGuard,
   onClose,
   onSaved,
   initialImpact,
@@ -40,6 +43,8 @@ export function DirectorChapterEditor({
 }: {
   novelId: string;
   chapterId: string;
+  presentation?: "embedded" | "fullscreen";
+  registerLeaveGuard?: (guard: ((onConfirmLeave?: () => void) => boolean) | null) => void;
   onClose: () => void;
   onSaved: () => Promise<void>;
   initialImpact?: ChapterEditorShellProps["initialImpact"];
@@ -55,8 +60,11 @@ export function DirectorChapterEditor({
 }) {
   useUiTranslation("directorNext");
   const editingState = useRef({ isDirty: false, isBusy: false, hasCandidate: false });
+  const [isEditorDirty, setIsEditorDirty] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(presentation === "fullscreen");
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [pendingQueueIndex, setPendingQueueIndex] = useState<number | null>(null);
+  const pendingLeaveActionRef = useRef<(() => void) | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
   // Scoped single-chapter load: avoids fetching the entire novel on long-form books.
@@ -78,7 +86,7 @@ export function DirectorChapterEditor({
     return prose ? toEditorChapterFromWorkspaceProse(novelId, prose) : undefined;
   }, [chapterQuery.data?.data, novelId]);
 
-  function requestClose() {
+  const requestClose = useCallback(() => {
     const action = resolveDirectorEditorLeaveAction(editingState.current);
     if (action === "blocked_busy") {
       toast.error(uiI18n.t("batchStageSummary.editorLeaveBusyNotice", { ns: "directorNext" }));
@@ -86,13 +94,53 @@ export function DirectorChapterEditor({
     }
     if (action === "confirm_leave") {
       setPendingQueueIndex(null);
+      pendingLeaveActionRef.current = null;
       setConfirmLeave(true);
       return;
     }
     setConfirmLeave(false);
     setPendingQueueIndex(null);
+    pendingLeaveActionRef.current = null;
     onClose();
-  }
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!registerLeaveGuard) return;
+    registerLeaveGuard((onConfirmLeave?: () => void) => {
+      const action = resolveDirectorEditorLeaveAction(editingState.current);
+      if (action === "blocked_busy") {
+        toast.error(uiI18n.t("batchStageSummary.editorLeaveBusyNotice", { ns: "directorNext" }));
+        return false;
+      }
+      if (action === "confirm_leave") {
+        setPendingQueueIndex(null);
+        pendingLeaveActionRef.current = onConfirmLeave ?? null;
+        setConfirmLeave(true);
+        return false;
+      }
+      setConfirmLeave(false);
+      setPendingQueueIndex(null);
+      pendingLeaveActionRef.current = null;
+      return true;
+    });
+    return () => registerLeaveGuard(null);
+  }, [registerLeaveGuard]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (presentation === "embedded") {
+        event.preventDefault();
+        setIsFullscreen(false);
+      } else {
+        event.preventDefault();
+        requestClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isFullscreen, presentation, requestClose]);
 
   function requestQueueNavigation(nextIndex: number) {
     if (!onSelectRevisionQueueIndex || nextIndex < 0 || nextIndex >= revisionQueue.length) return;
@@ -102,12 +150,14 @@ export function DirectorChapterEditor({
       return;
     }
     if (action === "confirm_leave") {
+      pendingLeaveActionRef.current = null;
       setPendingQueueIndex(nextIndex);
       setConfirmLeave(true);
       return;
     }
     setConfirmLeave(false);
     setPendingQueueIndex(null);
+    pendingLeaveActionRef.current = null;
     onSelectRevisionQueueIndex(nextIndex);
   }
 
@@ -135,52 +185,58 @@ export function DirectorChapterEditor({
     : uiI18n.t("editManuscript", { ns: "directorNext" });
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) requestClose(); }}>
-      <DialogContent
-        className="left-0 top-0 flex h-dvh max-h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-background p-0 shadow-none [&>button:last-child]:hidden"
-        onInteractOutside={(event) => event.preventDefault()}
-      >
-        <DialogTitle className="sr-only">{accessibleTitle}</DialogTitle>
-        <DialogDescription className="sr-only">
-          {uiI18n.t("chapterEditorUsageHint", { ns: "directorNext" })}
-        </DialogDescription>
-
-        {confirmLeave ? (
-          <div
-            role="alert"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-950 dark:text-amber-200"
-          >
-            <span>{uiI18n.t("batchStageSummary.editorConfirmLeaveMessage", { ns: "directorNext" })}</span>
-            <div className="flex shrink-0 items-center gap-2">
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setConfirmLeave(false);
-                  setPendingQueueIndex(null);
-                }}
-              >
-                {uiI18n.t("continueEditingButton", { ns: "directorNext" })}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  const targetIndex = pendingQueueIndex;
-                  setConfirmLeave(false);
-                  setPendingQueueIndex(null);
-                  if (targetIndex !== null && onSelectRevisionQueueIndex) {
-                    onSelectRevisionQueueIndex(targetIndex);
-                  } else {
-                    onClose();
-                  }
-                }}
-              >
-                {uiI18n.t("batchStageSummary.editorConfirmLeaveButton", { ns: "directorNext" })}
-              </Button>
-            </div>
+    <div
+      data-unified-chapter-editor={isFullscreen ? "fullscreen" : "embedded"}
+      role={isFullscreen ? "dialog" : undefined}
+      aria-modal={isFullscreen ? true : undefined}
+      aria-label={accessibleTitle}
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-40 flex h-dvh w-screen flex-col overflow-hidden bg-background"
+          : "flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background"
+      }
+    >
+      {confirmLeave ? (
+        <div
+          role="alert"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-950 dark:text-amber-200"
+        >
+          <span>{uiI18n.t("batchStageSummary.editorConfirmLeaveMessage", { ns: "directorNext" })}</span>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setConfirmLeave(false);
+                setPendingQueueIndex(null);
+                pendingLeaveActionRef.current = null;
+              }}
+            >
+              {uiI18n.t("continueEditingButton", { ns: "directorNext" })}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const targetIndex = pendingQueueIndex;
+                const pendingCallback = pendingLeaveActionRef.current;
+                setConfirmLeave(false);
+                setPendingQueueIndex(null);
+                pendingLeaveActionRef.current = null;
+                if (targetIndex !== null && onSelectRevisionQueueIndex) {
+                  onSelectRevisionQueueIndex(targetIndex);
+                } else if (pendingCallback) {
+                  pendingCallback();
+                } else {
+                  onClose();
+                }
+              }}
+            >
+              {uiI18n.t("batchStageSummary.editorConfirmLeaveButton", { ns: "directorNext" })}
+            </Button>
           </div>
-        ) : null}
+        </div>
+      ) : null}
 
         {showHandoffBar && initialRevisionFocus ? (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border/60 bg-muted/25 px-4 py-2 text-xs">
@@ -305,10 +361,34 @@ export function DirectorChapterEditor({
               key={chapter.id}
               novelId={novelId}
               chapter={chapter}
+              headerExtra={
+                <ChapterModeSwitch
+                  mode="editing"
+                  onSelectReading={requestClose}
+                  showFullscreenToggle
+                  isFullscreen={isFullscreen}
+                  onToggleFullscreen={() => setIsFullscreen((current) => !current)}
+                />
+              }
+              safeRewriteNode={
+                <SafeChapterRewriteBox
+                  novelId={novelId}
+                  chapters={[]}
+                  fixedChapter={{
+                    id: chapter.id,
+                    order: chapter.order,
+                    title: chapter.title,
+                  }}
+                  compact
+                  isEditorDirty={isEditorDirty}
+                  onChapterMutated={async () => {
+                    await chapterQuery.refetch();
+                    await onSaved();
+                  }}
+                />
+              }
               workspace={workspaceQuery.data?.data ?? null}
               workspaceStatus={workspaceQuery.isLoading ? "loading" : workspaceQuery.isError ? "error" : "ready"}
-              backLabel={uiI18n.t("batchStageSummary.editorBackToReading", { ns: "directorNext" })}
-              onBack={requestClose}
               externalLeaveGuard
               onChapterSaved={async () => {
                 await chapterQuery.refetch();
@@ -322,6 +402,7 @@ export function DirectorChapterEditor({
               onHandoffToStoryBranching={onHandoffToStoryBranching}
               onEditingStateChange={(state) => {
                 editingState.current = state;
+                setIsEditorDirty(state.isDirty);
               }}
               onRefreshWorkspace={() => {
                 void workspaceQuery.refetch();
@@ -330,7 +411,6 @@ export function DirectorChapterEditor({
             />
           )}
         </div>
-      </DialogContent>
-    </Dialog>
+    </div>
   );
 }

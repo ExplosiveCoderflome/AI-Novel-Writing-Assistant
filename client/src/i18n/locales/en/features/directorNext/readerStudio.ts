@@ -256,6 +256,18 @@ export default {
     chapterListSeparator: ", ",
     factListSeparator: "; ",
   },
+  unifiedEditor: {
+    modeSwitchLabel: "Chapter mode",
+    modeReading: "Read",
+    modeEditing: "Revise & Edit",
+    enterFullscreen: "Fullscreen",
+    exitFullscreen: "Exit fullscreen",
+    safeRewriteDirtyGuard: "Save or discard unsaved edits in the editor before applying a whole-chapter rewrite.",
+    polishVsRewriteHeading: "Polish vs. Safe Rewrite",
+    polishVsRewritePolish: "Whole-Chapter Polish: preserves existing prose structure with selective diff acceptance.",
+    polishVsRewriteRewrite: "Safe Whole-Chapter Rewrite: restructures scenes freely, previews three-layer impact, backs up before replacing, and supports undo.",
+    fixedChapterBadge: "Target chapter: Chapter {{order}} · {{title}}",
+  },
   comparison: {
     heading: "Before / After Cold-Read Comparison",
     subtitle: "Comparing {{count}} chapter(s) whose saved prose actually changed (same perspective & mode)",
