@@ -148,6 +148,7 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
       preparePromptExecution: () => {}, resolvePromptOverlaysForAsset: () => {},
     },
     "../diagnostics/promptRunnerDiagnostics": loadRuntimeSource("../../../prompting/diagnostics/promptRunnerDiagnostics.ts", {
+      "node:crypto": require("node:crypto"),
       "../../services/novel/novelP0Utils": { toText: value => value || "" },
       "../../services/novel/runtime/chapterContextDeliveryReceipt": { recordChapterContextDeliveryReceipt: async () => {} },
       "../core/promptQualityTelemetry": { recordPromptQualityEvent: () => {} },
@@ -375,6 +376,7 @@ test("real LlmLiveBroker does not double-count empty-stream fallback or semantic
         preparePromptExecution: () => {}, resolvePromptOverlaysForAsset: () => {},
       },
       "../diagnostics/promptRunnerDiagnostics": loadRuntimeSource("../../../prompting/diagnostics/promptRunnerDiagnostics.ts", {
+        "node:crypto": require("node:crypto"),
         "../../services/novel/novelP0Utils": { toText: value => value || "" },
         "../../services/novel/runtime/chapterContextDeliveryReceipt": { recordChapterContextDeliveryReceipt: async () => {} },
         "../core/promptQualityTelemetry": { recordPromptQualityEvent: () => {} },

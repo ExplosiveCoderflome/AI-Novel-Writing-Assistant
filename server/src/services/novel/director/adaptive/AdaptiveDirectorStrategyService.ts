@@ -44,9 +44,12 @@ export async function planAdaptiveDirectorWindow(input: {
 }): Promise<AdaptiveDirectorWindowPlan> {
   const fromOrder = Math.max(1, Math.floor(input.fromChapterOrder));
   const toOrder = Math.max(fromOrder, Math.floor(input.toChapterOrder));
-  const perChapterCap = Math.max(5_000, Math.floor(input.authorizedPerChapterTokenCap ?? 60_000));
-  const perChapterCallCap = Math.max(1, Math.floor(input.authorizedPerChapterCallCap ?? 6));
-  const windowCap = Math.max(perChapterCap, Math.floor(input.authorizedWindowTokenCap ?? perChapterCap * (toOrder - fromOrder + 1)));
+  const perChapterCap = Math.max(0, Math.floor(input.authorizedPerChapterTokenCap ?? 60_000));
+  const perChapterCallCap = Math.max(0, Math.floor(input.authorizedPerChapterCallCap ?? 6));
+  const windowCap = Math.max(
+    0,
+    Math.floor(input.authorizedWindowTokenCap ?? perChapterCap * (toOrder - fromOrder + 1)),
+  );
 
   const [novel, chapters] = await Promise.all([
     prisma.novel.findUnique({ where: { id: input.novelId }, select: { title: true, directorVersion: true, directorEpoch: true } }),

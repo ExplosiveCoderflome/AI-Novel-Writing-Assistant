@@ -88,6 +88,8 @@ export function SecondDraftSection({
   const [fromOrder, setFromOrder] = useState(1);
   const [toOrder, setToOrder] = useState(() => Math.max(1, Math.min(maxReadableChapterOrder || 1, 20)));
   const [plan, setPlan] = useState<SecondDraftPlan | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sessionUpdatedAt, setSessionUpdatedAt] = useState<string | null>(null);
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
   const [proposalStatuses, setProposalStatuses] = useState<Record<string, SecondDraftProposalStatus>>({});
   const [nextPassHint, setNextPassHint] = useState<SecondDraftPassType[] | null>(null);
@@ -96,10 +98,26 @@ export function SecondDraftSection({
   const [activeUndoReceiptId, setActiveUndoReceiptId] = useState<string | null>(null);
   const [sessionHydrated, setSessionHydrated] = useState(false);
   const [revisionMode, setRevisionMode] = useState<"proposals" | "whole_chapter">("proposals");
+  const persistEpochRef = useRef(0);
   const persistSeqRef = useRef(0);
   const persistChainRef = useRef(Promise.resolve());
+  const persistFailedRef = useRef(false);
   const excludedIdsRef = useRef(excludedIds);
   const proposalStatusesRef = useRef(proposalStatuses);
+  const sessionMetaRef = useRef<{ sessionId: string | null; planId: string | null; updatedAt: string | null }>({
+    sessionId: null,
+    planId: null,
+    updatedAt: null,
+  });
+  const syncSessionMeta = (next: {
+    sessionId: string | null;
+    planId: string | null;
+    updatedAt: string | null;
+  }) => {
+    sessionMetaRef.current = next;
+    setSessionId(next.sessionId);
+    setSessionUpdatedAt(next.updatedAt);
+  };
   excludedIdsRef.current = excludedIds;
   proposalStatusesRef.current = proposalStatuses;
 
@@ -146,6 +164,11 @@ export function SecondDraftSection({
     }
     if (pendingSession) {
       setPlan(pendingSession.plan);
+      syncSessionMeta({
+        sessionId: pendingSession.sessionId,
+        planId: pendingSession.plan.planId,
+        updatedAt: pendingSession.updatedAt,
+      });
       setExcludedIds(new Set(pendingSession.excludedProposalIds));
       setProposalStatuses(pendingSession.proposalStatuses);
       setSelectedPasses(pendingSession.selectedPasses.length ? pendingSession.selectedPasses : CORE_PASSES);
@@ -174,29 +197,58 @@ export function SecondDraftSection({
     },
   ) => {
     if (preview || !plan) return persistChainRef.current;
+    const epoch = persistEpochRef.current;
     const seq = persistSeqRef.current;
+    const planId = plan.planId;
     const run = async () => {
+      if (epoch !== persistEpochRef.current) return;
       try {
+        const meta = sessionMetaRef.current;
         const updated = await updateNovelSecondDraftSession(novelId, {
           excludedProposalIds: Array.from(nextExcluded),
+          ...(meta.sessionId ? { expectedSessionId: meta.sessionId } : {}),
+          expectedPlanId: planId,
+          ...(meta.updatedAt ? { expectedUpdatedAt: meta.updatedAt } : {}),
         });
-        if (seq !== persistSeqRef.current) return;
+        if (epoch !== persistEpochRef.current) return;
         if (!updated.success || !updated.data) {
           throw new Error(updated.error || t("readerStudio.secondDraft.runError"));
         }
+        // Always advance the persisted session version token within the active epoch so
+        // subsequent queued saves never reuse a stale `expectedUpdatedAt` from before this save.
+        if (sessionMetaRef.current.planId === null || sessionMetaRef.current.planId === updated.data.plan.planId) {
+          syncSessionMeta({
+            sessionId: updated.data.sessionId,
+            planId: updated.data.plan.planId,
+            updatedAt: updated.data.updatedAt,
+          });
+        }
+        // Only the latest queued operation in the active epoch updates failure/UI state.
+        if (seq !== persistSeqRef.current) return;
+        persistFailedRef.current = false;
         setExcludedIds(new Set(updated.data.excludedProposalIds));
         setProposalStatuses(updated.data.proposalStatuses);
         await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
       } catch (error) {
+        if (epoch !== persistEpochRef.current) return;
         if (seq === persistSeqRef.current) {
+          persistFailedRef.current = true;
+        }
+        const status = typeof error === "object" && error !== null
+          ? ((error as { status?: unknown; response?: { status?: unknown } }).status
+            ?? (error as { response?: { status?: unknown } }).response?.status)
+          : undefined;
+        const isConflict = status === 409;
+        if (seq === persistSeqRef.current && !isConflict) {
           setExcludedIds(new Set(rollback.excludedIds));
           setProposalStatuses(rollback.proposalStatuses);
         }
         throw error;
       }
     };
-    persistChainRef.current = persistChainRef.current.then(run, run);
-    return persistChainRef.current;
+    const nextPromise = persistChainRef.current.then(run, run);
+    persistChainRef.current = nextPromise;
+    return nextPromise;
   };
 
   const togglePass = (pass: SecondDraftPassType) => {
@@ -230,9 +282,18 @@ export function SecondDraftSection({
   const refreshSessionState = async () => {
     const response = await getNovelSecondDraftSession(novelId);
     if (response.success && response.data) {
+      persistEpochRef.current += 1;
+      persistSeqRef.current += 1;
+      persistChainRef.current = Promise.resolve();
+      persistFailedRef.current = false;
       setUndoReceipts(response.data.undoableReceipts);
       if (response.data.pendingSession) {
         setPlan(response.data.pendingSession.plan);
+        syncSessionMeta({
+          sessionId: response.data.pendingSession.sessionId,
+          planId: response.data.pendingSession.plan.planId,
+          updatedAt: response.data.pendingSession.updatedAt,
+        });
         setExcludedIds(new Set(response.data.pendingSession.excludedProposalIds));
         setProposalStatuses(response.data.pendingSession.proposalStatuses);
         setNextPassHint(response.data.pendingSession.nextPassHint);
@@ -244,6 +305,7 @@ export function SecondDraftSection({
         setBatchCompleted(false);
       } else {
         setPlan(null);
+        syncSessionMeta({ sessionId: null, planId: null, updatedAt: null });
         setExcludedIds(new Set());
         setProposalStatuses({});
         setNextPassHint(null);
@@ -276,6 +338,10 @@ export function SecondDraftSection({
       return { plan: response.data, passes };
     },
     onSuccess: async ({ plan: data, passes }) => {
+      persistEpochRef.current += 1;
+      persistSeqRef.current += 1;
+      persistChainRef.current = Promise.resolve();
+      persistFailedRef.current = false;
       setPlan(data);
       setExcludedIds(new Set());
       setProposalStatuses(Object.fromEntries(data.proposals.map((item) => [item.proposalId, "pending" as const])));
@@ -292,7 +358,16 @@ export function SecondDraftSection({
   const applyMutation = useMutation({
     mutationFn: async () => {
       if (!plan) throw new Error(t("readerStudio.secondDraft.runError"));
-      await persistChainRef.current.catch(() => undefined);
+      try {
+        await persistChainRef.current;
+      } catch (persistError) {
+        throw persistError instanceof Error
+          ? persistError
+          : new Error(t("readerStudio.secondDraft.runError"));
+      }
+      if (persistFailedRef.current) {
+        throw new Error(t("readerStudio.secondDraft.runError"));
+      }
       const currentExcluded = excludedIdsRef.current;
       const currentStatuses = proposalStatusesRef.current;
       const selectedProposals = plan.proposals.filter((proposal) => {
@@ -302,9 +377,13 @@ export function SecondDraftSection({
       if (selectedProposals.length === 0) {
         throw new Error(t("readerStudio.secondDraft.runError"));
       }
+      const meta = sessionMetaRef.current;
       const response = await applyNovelSecondDraftProposals(novelId, {
         proposals: selectedProposals,
         excludeProposalIds: Array.from(currentExcluded),
+        ...(meta.sessionId ? { expectedSessionId: meta.sessionId } : {}),
+        expectedPlanId: plan.planId,
+        ...(meta.updatedAt ? { expectedUpdatedAt: meta.updatedAt } : {}),
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || t("readerStudio.secondDraft.runError"));

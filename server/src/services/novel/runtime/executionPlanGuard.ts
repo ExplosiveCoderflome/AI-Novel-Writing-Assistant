@@ -72,6 +72,27 @@ function buildPlanReplayFingerprint(
     .slice(0, 16);
 }
 
+function cloneExecutionPlan(plan: ChapterExecutionPlan): ChapterExecutionPlan {
+  return {
+    ...plan,
+    contextRequirements: plan.contextRequirements.map((r) => ({ ...r })),
+    repairPolicy: { ...plan.repairPolicy },
+    budget: { ...plan.budget },
+    requestedOverrides: undefined,
+  };
+}
+
+function freezeExecutionPlan(plan: ChapterExecutionPlan): ChapterExecutionPlan {
+  plan.contextRequirements.forEach((r) => Object.freeze(r));
+  Object.freeze(plan.contextRequirements);
+  Object.freeze(plan.repairPolicy);
+  Object.freeze(plan.budget);
+  return Object.freeze(plan);
+}
+
+freezeExecutionPlan(STANDARD_CHAPTER_EXECUTION_PLAN);
+freezeExecutionPlan(LIGHTWEIGHT_CHAPTER_EXECUTION_PLAN);
+
 /**
  * Programmatic authorization, budget, lock, and version-isolation guard for AI-proposed
  * `ChapterExecutionPlan` (F5).
@@ -106,7 +127,19 @@ export function validateAndNormalizeChapterExecutionPlan(
     blockingErrors.push("当前章节已被作者定稿锁定，禁止任何自动生产或覆写计划");
   }
 
-  // Fallback immediately to safe standard plan if proposed plan is missing or structurally invalid
+  // 2b. Zero or non-positive authorized budget MUST be rejected (never silently bumped up)
+  const rawTokenCap = Number.isFinite(guard.authorizedTokenCap) ? Math.floor(guard.authorizedTokenCap) : 0;
+  const rawCallCap = Number.isFinite(guard.authorizedModelCallCap) ? Math.floor(guard.authorizedModelCallCap) : 0;
+  const tokenCap = Math.max(0, rawTokenCap);
+  const callCap = Math.max(0, rawCallCap);
+  if (tokenCap <= 0) {
+    blockingErrors.push("授权 Token 预算上限不足（<= 0），已拒绝执行计划");
+  }
+  if (callCap <= 0) {
+    blockingErrors.push("授权模型调用次数上限不足（<= 0），已拒绝执行计划");
+  }
+
+  // Fallback immediately to an isolated deep-cloned standard plan if proposed plan is missing
   const basePlan: ChapterExecutionPlan = proposed && typeof proposed === "object"
     ? {
       ...proposed,
@@ -124,15 +157,15 @@ export function validateAndNormalizeChapterExecutionPlan(
         maxInputTokens: proposed.budget?.maxInputTokens,
         maxOutputTokens: proposed.budget?.maxOutputTokens,
         maxTotalChapterTokens: Number.isFinite(proposed.budget?.maxTotalChapterTokens)
-          ? Math.max(1_000, Math.floor(proposed.budget.maxTotalChapterTokens))
+          ? Math.max(0, Math.floor(proposed.budget.maxTotalChapterTokens))
           : STANDARD_CHAPTER_EXECUTION_PLAN.budget.maxTotalChapterTokens,
         maxModelCalls: Number.isFinite(proposed.budget?.maxModelCalls)
-          ? Math.max(1, Math.floor(proposed.budget.maxModelCalls))
+          ? Math.max(0, Math.floor(proposed.budget.maxModelCalls))
           : STANDARD_CHAPTER_EXECUTION_PLAN.budget.maxModelCalls,
       },
       requestedOverrides: undefined,
     }
-    : { ...STANDARD_CHAPTER_EXECUTION_PLAN };
+    : cloneExecutionPlan(STANDARD_CHAPTER_EXECUTION_PLAN);
 
   const fallbackToStandard = !proposed || blockingErrors.length > 0;
 
@@ -157,20 +190,18 @@ export function validateAndNormalizeChapterExecutionPlan(
     clampedFields.push("repairPolicy.allowFullRewrite -> false (保护已有手写内容)");
   }
 
-  // 5. Enforce authorized token & call caps
-  const tokenCap = Math.max(1_000, Math.floor(guard.authorizedTokenCap));
+  // 5. Enforce authorized token & call caps strictly (never exceed authorized caps)
   if (basePlan.budget.maxTotalChapterTokens > tokenCap) {
     clampedFields.push(`budget.maxTotalChapterTokens: ${basePlan.budget.maxTotalChapterTokens} -> ${tokenCap}`);
     basePlan.budget.maxTotalChapterTokens = tokenCap;
   }
 
-  const callCap = Math.max(1, Math.floor(guard.authorizedModelCallCap));
   if (basePlan.budget.maxModelCalls > callCap) {
     clampedFields.push(`budget.maxModelCalls: ${basePlan.budget.maxModelCalls} -> ${callCap}`);
     basePlan.budget.maxModelCalls = callCap;
   }
   const minStageCalls = Math.min(MIN_CHAPTER_STAGE_MODEL_CALLS, callCap);
-  if (basePlan.budget.maxModelCalls < minStageCalls) {
+  if (callCap > 0 && basePlan.budget.maxModelCalls < minStageCalls) {
     clampedFields.push(`budget.maxModelCalls: ${basePlan.budget.maxModelCalls} -> ${minStageCalls} (保障核心写作与验收阶段)`);
     basePlan.budget.maxModelCalls = minStageCalls;
   }
@@ -182,7 +213,7 @@ export function validateAndNormalizeChapterExecutionPlan(
 
   const effectivePlan = blockingErrors.length > 0
     ? {
-      ...STANDARD_CHAPTER_EXECUTION_PLAN,
+      ...cloneExecutionPlan(STANDARD_CHAPTER_EXECUTION_PLAN),
       budget: {
         maxTotalChapterTokens: Math.min(STANDARD_CHAPTER_EXECUTION_PLAN.budget.maxTotalChapterTokens, tokenCap),
         maxModelCalls: Math.min(STANDARD_CHAPTER_EXECUTION_PLAN.budget.maxModelCalls, callCap),

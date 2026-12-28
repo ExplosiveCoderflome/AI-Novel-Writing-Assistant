@@ -22,6 +22,17 @@ export function computeProseHash(content: string | null | undefined): string {
     .slice(0, 16);
 }
 
+/**
+ * Exact raw-byte prose fingerprint (preserves indentation, blank lines, and line endings)
+ * used for writeback/undo conflict protection so formatting edits are never silently overwritten.
+ */
+export function computeExactProseHash(content: string | null | undefined): string {
+  return createHash("sha256")
+    .update(content ?? "", "utf8")
+    .digest("hex")
+    .slice(0, 24);
+}
+
 export function resolveEffectiveMaxChapterOrder(scope: StoryReadScope): number {
   const base = Math.max(0, Math.floor(scope.asOfChapter));
   return scope.boundary === "before" ? Math.max(0, base - 1) : base;
@@ -147,6 +158,38 @@ export async function readScopedStoryState(
         staleProjections,
         proseChapters: [],
       };
+    }
+    if (branchId !== MAINLINE_BRANCH_ID) {
+      let snapshotBranchId: string | null = null;
+      try {
+        const parsedMeta = JSON.parse(snapshot.snapshotData) as { branchId?: unknown };
+        if (typeof parsedMeta?.branchId === "string" && parsedMeta.branchId.trim()) {
+          snapshotBranchId = parsedMeta.branchId.trim();
+        }
+      } catch {
+        snapshotBranchId = null;
+      }
+      if (snapshotBranchId !== branchId) {
+        missingReasons.push(
+          `历史快照 ${scope.revisionId} 无法证明归属实验分支 ${branchId}，已拒绝将主线历史稿标记为实验分支内容`,
+        );
+        missingReasonUiMessages.push({
+          key: "serviceErrors:historicalSnapshotBranchMismatch",
+          params: { revisionId: scope.revisionId, branchId },
+        });
+        return {
+          scope,
+          effectiveMaxChapterOrder,
+          branchId,
+          completeness: "incomplete",
+          missingReasons,
+          missingReasonUiMessages,
+          blockedCategories,
+          sourceChapterHashes: {},
+          staleProjections,
+          proseChapters: [],
+        };
+      }
     }
     const rawChapters = extractChaptersFromSnapshotData(snapshot.snapshotData);
     if (rawChapters.length === 0) {

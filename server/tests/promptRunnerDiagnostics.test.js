@@ -13,6 +13,7 @@ test("F1.2 promptRunnerDiagnostics: receipt write failure logs sanitized warning
   });
 
   const diag = loadRuntimeSource("../../../prompting/diagnostics/promptRunnerDiagnostics.ts", {
+    "node:crypto": require("node:crypto"),
     "../../services/novel/novelP0Utils": { toText: (v) => (typeof v === "string" ? v : "") },
     "../../services/novel/runtime/chapterContextDeliveryReceipt": {
       recordChapterContextDeliveryReceipt: async () => {

@@ -48,6 +48,7 @@ export interface SecondDraftProposalItem {
   chapterOrder: number;
   chapterTitle: string;
   sourceContentHash: string;
+  sourceExactContentHash?: string;
   isWholeChapterRewrite: boolean;
   targetQuote: string;
   replacementText: string;
@@ -79,6 +80,7 @@ export interface SafeChapterRewriteCandidate {
   chapterOrder: number;
   chapterTitle: string;
   sourceContentHash: string;
+  sourceExactContentHash?: string;
   previousContent: string;
   candidateContent: string;
   reason: string;
@@ -93,6 +95,8 @@ export interface SecondDraftUndoEntry {
   afterContent: string;
   beforeContentHash: string;
   afterContentHash: string;
+  beforeExactContentHash?: string;
+  afterExactContentHash?: string;
 }
 
 export interface SecondDraftUndoReceipt {
