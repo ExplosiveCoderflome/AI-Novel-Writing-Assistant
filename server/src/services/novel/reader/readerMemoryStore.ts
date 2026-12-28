@@ -15,35 +15,56 @@ function memoryScope(memory: IndependentReaderChapterMemory): string {
 export async function persistReaderMemories(
   novelId: string,
   memories: IndependentReaderChapterMemory[],
+  options?: {
+    currentHashesByOrder?: Record<number, string>;
+  },
 ): Promise<void> {
   if (memories.length === 0) return;
-  await prisma.$transaction(memories.map((memory) => {
-    const scope = memoryScope(memory);
-    const id = `${novelId}:${INDEPENDENT_READER_MEMORY_TYPE}:${scope}`;
-    const data = {
-      status: "confirmed",
-      contentRef: JSON.stringify({
-        ...memory,
-        stale: false,
-        staleReason: undefined,
-        staleReasonUiMessage: undefined,
-      }),
-      contentHash: memory.sourceContentHash,
-    };
-    return prisma.directorNextArtifact.upsert({
-      where: { id },
-      create: {
-        id,
-        novelId,
-        type: INDEPENDENT_READER_MEMORY_TYPE,
-        scope,
-        version: 1,
-        protectedUserContent: false,
-        ...data,
-      },
-      update: data,
-    });
-  }));
+  const currentHashes = options?.currentHashesByOrder;
+  await prisma.$transaction(async (tx) => {
+    for (const memory of memories) {
+      const scope = memoryScope(memory);
+      const id = `${novelId}:${INDEPENDENT_READER_MEMORY_TYPE}:${scope}`;
+      if (currentHashes) {
+        const existingRow = await tx.directorNextArtifact.findUnique({
+          where: { id },
+          select: { contentRef: true },
+        });
+        const existing = existingRow ? parseStoredMemory(existingRow.contentRef) : null;
+        if (existing) {
+          const [evaluatedExisting] = evaluateReaderMemoryStaleness([existing], currentHashes);
+          const [evaluatedIncoming] = evaluateReaderMemoryStaleness([memory], currentHashes);
+          // Never let a late-finishing stale request clobber a fresher valid reading already persisted!
+          if (!evaluatedExisting.stale && evaluatedIncoming.stale) {
+            continue;
+          }
+        }
+      }
+      const data = {
+        status: "confirmed",
+        contentRef: JSON.stringify({
+          ...memory,
+          stale: false,
+          staleReason: undefined,
+          staleReasonUiMessage: undefined,
+        }),
+        contentHash: memory.sourceContentHash,
+      };
+      await tx.directorNextArtifact.upsert({
+        where: { id },
+        create: {
+          id,
+          novelId,
+          type: INDEPENDENT_READER_MEMORY_TYPE,
+          scope,
+          version: 1,
+          protectedUserContent: false,
+          ...data,
+        },
+        update: data,
+      });
+    }
+  });
 }
 
 function parseStoredMemory(contentRef: string): IndependentReaderChapterMemory | null {

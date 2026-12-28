@@ -1206,6 +1206,198 @@ test("Batch 4 second-draft UI: exclusion persist is not issued from a state upda
   queryClient.clear();
 });
 
+test("Review P1 second-draft UI: rapid 10 sequential toggles advance updatedAt without 409 self-conflict, and failed save blocks apply", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { SecondDraftSection } from './pages/directorNext/workspace/studio/SecondDraftSection';",
+    "export { apiClient } from './api/client';",
+    "export { toast } from './components/ui/toast';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+
+  const origAdapter = components.apiClient.defaults.adapter;
+  const origToastError = components.toast.error;
+  const toastErrors = [];
+  components.toast.error = (message) => { toastErrors.push(String(message ?? "")); };
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+    components.toast.error = origToastError;
+  });
+
+  const proposals = Array.from({ length: 10 }, (_, idx) => ({
+    proposalId: `p-${idx + 1}`,
+    pass: "language",
+    priority: "p0",
+    chapterId: "ch-1",
+    chapterOrder: 1,
+    chapterTitle: `雨夜旧信-${idx + 1}`,
+    sourceContentHash: "h1",
+    isWholeChapterRewrite: false,
+    targetQuote: `原句${idx + 1}`,
+    replacementText: `新句${idx + 1}`,
+    quoteVerified: true,
+    quoteOccurrencesCount: 1,
+    reason: `理由${idx + 1}`,
+    dependsOnChapterOrders: [],
+    status: "pending",
+  }));
+
+  let version = 0;
+  let forceConflictNextPut = false;
+  let session = {
+    sessionId: "sd-session-rapid",
+    novelId: "novel-rapid",
+    plan: {
+      planId: "plan-rapid",
+      novelId: "novel-rapid",
+      summary: "10 条建议",
+      passesExecuted: ["language"],
+      skippedPasses: [],
+      rejectedUnverifiedCount: 0,
+      createdAt: "2026-12-28T00:00:00.000Z",
+      proposals,
+    },
+    excludedProposalIds: [],
+    proposalStatuses: Object.fromEntries(proposals.map((p) => [p.proposalId, "pending"])),
+    fromChapterOrder: 1,
+    toChapterOrder: 1,
+    selectedPasses: ["language"],
+    completedPasses: [],
+    nextPassHint: null,
+    updatedAt: "2026-12-28T00:00:00.000Z",
+  };
+
+  const putHistory = [];
+  const applyCalls = [];
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const method = String(config.method ?? "get").toUpperCase();
+    const body = typeof config.data === "string" ? JSON.parse(config.data) : (config.data ?? {});
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    const conflictError = () => {
+      const err = new Error("Request failed with status code 409");
+      err.isAxiosError = true;
+      err.config = config;
+      err.response = {
+        status: 409,
+        statusText: "Conflict",
+        data: { success: false, error: "二稿会话已在其他窗口更新" },
+        headers: {},
+        config,
+      };
+      return err;
+    };
+
+    if (method === "GET" && url.endsWith("/v1/second-draft/session")) {
+      return ok({ pendingSession: session, undoableReceipts: [] });
+    }
+    if (method === "PUT" && url.endsWith("/v1/second-draft/session")) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      putHistory.push({
+        expectedSessionId: body.expectedSessionId,
+        expectedPlanId: body.expectedPlanId,
+        expectedUpdatedAt: body.expectedUpdatedAt,
+        excludedProposalIds: body.excludedProposalIds,
+      });
+      if (forceConflictNextPut || (body.expectedUpdatedAt && body.expectedUpdatedAt !== session.updatedAt)) {
+        forceConflictNextPut = false;
+        throw conflictError();
+      }
+      version += 1;
+      const excluded = Array.isArray(body.excludedProposalIds) ? body.excludedProposalIds : [];
+      const nextStatuses = Object.fromEntries(
+        proposals.map((p) => [p.proposalId, excluded.includes(p.proposalId) ? "skipped" : "pending"]),
+      );
+      session = {
+        ...session,
+        excludedProposalIds: excluded,
+        proposalStatuses: nextStatuses,
+        updatedAt: `2026-12-28T00:00:${String(version).padStart(2, "0")}.000Z`,
+      };
+      return ok(session);
+    }
+    if (method === "POST" && url.endsWith("/v1/second-draft/apply")) {
+      applyCalls.push(body);
+      return ok({
+        appliedIds: (body.proposals ?? []).map((p) => p.proposalId),
+        skippedIds: body.excludeProposalIds ?? [],
+        failedItems: [],
+        impactedDownstreamChapterCounts: {},
+        undoReceipt: null,
+      });
+    }
+    throw new Error(`Unexpected API call: ${method} ${url}`);
+  };
+
+  const chapters = [
+    { id: "ch-1", order: 1, title: "雨夜旧信", content: "正文内容", wordCount: 4, status: "completed", updatedAt: "2026-12-28T00:00:00Z", contentVersion: "v1", qualityDebt: null },
+  ];
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } } });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(components.SecondDraftSection, { novelId: "novel-rapid", chapters, maxReadableChapterOrder: 1 }),
+    ));
+  });
+  await flushUi(act, 6);
+
+  // Rapidly uncheck all 10 proposals back-to-back without waiting between clicks!
+  const checkboxes = [...document.querySelectorAll("input[type='checkbox']")];
+  assert.equal(checkboxes.length, 10);
+  await act(async () => {
+    for (let i = 0; i < 10; i += 1) {
+      checkboxes[i].click();
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  await flushUi(act, 8);
+
+  assert.equal(toastErrors.length, 0, `Rapid 10 toggles must produce ZERO 409 self-conflicts, got: ${toastErrors.join("; ")}`);
+  assert.equal(putHistory.length, 10);
+  assert.equal(session.excludedProposalIds.length, 10, "All 10 rapid exclusions must persist cleanly");
+
+  // Re-check proposal 10 rapidly, and click Apply immediately while persist is still in flight ->
+  // Apply MUST wait for persist to finish and submit only proposal 10!
+  await act(async () => {
+    checkboxes[9].click();
+  });
+  const applyBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("采纳所选修改"));
+  assert.ok(applyBtn);
+  await act(async () => {
+    applyBtn.click();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  await flushUi(act, 8);
+  assert.equal(applyCalls.length, 1);
+  assert.deepEqual(applyCalls[0].proposals.map((p) => p.proposalId), ["p-10"]);
+  assert.equal(applyCalls[0].excludeProposalIds.length, 9);
+
+  // Now simulate a real 409 conflict on toggle -> must preserve local selection (normalized error.status === 409)
+  // AND clicking Apply MUST abort without calling /v1/second-draft/apply!
+  forceConflictNextPut = true;
+  await act(async () => {
+    checkboxes[8].click();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  await flushUi(act, 6);
+  assert.equal(checkboxes[8].checked, true, "409 conflict (via normalized error.status) must keep local toggle state for review");
+
+  await act(async () => {
+    applyBtn.click();
+  });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await flushUi(act, 6);
+  assert.equal(applyCalls.length, 1, "Apply MUST abort when latest selection persist failed");
+
+  await act(async () => root.unmount());
+  queryClient.clear();
+});
+
 test("Batch 1 D2 understanding renders adoptedDomains and missingReasonUiMessages in zh-CN and en without leaking Chinese in en", async (t) => {
   const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
     "export { ReaderAndRevisionStudioView } from './pages/directorNext/workspace/studio/ReaderAndRevisionStudioView';",

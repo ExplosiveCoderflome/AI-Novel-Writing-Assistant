@@ -6,6 +6,7 @@ import { safeChapterRewritePrompt } from "../../../prompting/prompts/novel/editi
 import { prisma } from "../../../db/prisma";
 import {
   collectCreativeIntentForbiddenRules,
+  computeExactProseHash,
   computeProseHash,
   novelContextReader,
 } from "../context";
@@ -79,6 +80,7 @@ export async function generateAiSafeChapterRewrite(input: {
     };
   }
   const initialContentHash = computeProseHash(previousContent);
+  const initialExactContentHash = computeExactProseHash(previousContent);
 
   const [novel, neighbors, intentRes, prefsRes] = await Promise.all([
     prisma.novel.findUnique({ where: { id: input.novelId }, select: { title: true } }),
@@ -145,15 +147,16 @@ export async function generateAiSafeChapterRewrite(input: {
     };
   }
   const currentContentHash = computeProseHash(latestChapter.content ?? "");
-  if (currentContentHash !== initialContentHash) {
+  const currentExactContentHash = computeExactProseHash(latestChapter.content ?? "");
+  if (currentContentHash !== initialContentHash || currentExactContentHash !== initialExactContentHash) {
     return {
       ok: false,
-      reason: `章节基线已过期（提案基于 ${initialContentHash}，当前为 ${currentContentHash}），拒绝强写`,
+      reason: `章节基线已过期（提案基于 ${initialExactContentHash}，当前为 ${currentExactContentHash}），拒绝强写`,
       uiMessage: {
         key: "serviceErrors:secondDraftApplyBaselineStale",
         params: {
-          expectedHash: initialContentHash,
-          currentHash: currentContentHash,
+          expectedHash: initialExactContentHash,
+          currentHash: currentExactContentHash,
         },
       },
     };
@@ -168,7 +171,10 @@ export async function generateAiSafeChapterRewrite(input: {
   if (!prepared.ok) {
     return prepared;
   }
-  if (prepared.candidate.sourceContentHash !== initialContentHash) {
+  if (
+    prepared.candidate.sourceContentHash !== initialContentHash
+    || (prepared.candidate.sourceExactContentHash && prepared.candidate.sourceExactContentHash !== initialExactContentHash)
+  ) {
     return {
       ok: false,
       reason: `章节基线已过期（提案基于 ${initialContentHash}，当前为 ${prepared.candidate.sourceContentHash}），拒绝强写`,

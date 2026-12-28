@@ -65,6 +65,9 @@ const readerColdReadBodySchema = z.object({
 }).refine(
   (v) => v.fromChapterOrder == null || v.toChapterOrder >= v.fromChapterOrder,
   { message: "结束章节号不能小于起始章节号" },
+).refine(
+  (v) => !(v.revisionId && v.branchId && v.branchId !== "main"),
+  { message: "不支持同时指定主线历史快照与实验分支" },
 );
 
 // Batch3-D1
@@ -136,6 +139,7 @@ const secondDraftProposalItemSchema = z.object({
   chapterOrder: z.number().int().min(1),
   chapterTitle: z.string(),
   sourceContentHash: z.string().trim().min(1),
+  sourceExactContentHash: z.string().trim().min(1).optional(),
   isWholeChapterRewrite: z.boolean(),
   targetQuote: z.string().min(1),
   replacementText: z.string(),
@@ -155,6 +159,8 @@ const secondDraftUndoEntrySchema = z.object({
   afterContent: z.string().optional(),
   beforeContentHash: z.string().trim().min(1),
   afterContentHash: z.string().trim().min(1),
+  beforeExactContentHash: z.string().trim().min(1).optional(),
+  afterExactContentHash: z.string().trim().min(1).optional(),
 });
 
 const secondDraftUndoReceiptSchema = z.object({
@@ -169,6 +175,9 @@ const secondDraftApplyBodySchema = z.object({
   proposals: z.array(secondDraftProposalItemSchema).min(1).max(50),
   excludeProposalIds: z.array(z.string().trim().min(1)).optional(),
   label: z.string().trim().max(160).optional(),
+  expectedSessionId: z.string().trim().min(1).optional(),
+  expectedPlanId: z.string().trim().min(1).optional(),
+  expectedUpdatedAt: z.string().trim().min(1).optional(),
 });
 
 const secondDraftUndoBodySchema = z.object({
@@ -191,6 +200,9 @@ const secondDraftSessionUpdateBodySchema = z.object({
   excludedProposalIds: z.array(z.string().trim().min(1)).max(50).optional(),
   proposalStatuses: z.record(z.string().trim().min(1), z.enum(SECOND_DRAFT_PROPOSAL_STATUSES)).optional(),
   clearSession: z.boolean().optional(),
+  expectedSessionId: z.string().trim().min(1).optional(),
+  expectedPlanId: z.string().trim().min(1).optional(),
+  expectedUpdatedAt: z.string().trim().min(1).optional(),
 });
 
 const branchingExploreBodySchema = z.object({

@@ -83,6 +83,7 @@ const integrationTests = new Set([
   "longFormExportR3Sqlite.test.js",
   "legacyDbUpgradeRecoveryR4Sqlite.test.js",
   "novelV1StudioRoutesHttpSqlite.test.js",
+  "v1AuditE7a85ef5BugsSqlite.test.js",
   "v1UpgradeRecoveryR4Sqlite.test.js",
   "v1ModelRouteResolutionSqlite.test.js",
   "p0MainchainWiringSqlite.test.js",

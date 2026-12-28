@@ -918,6 +918,8 @@ export default {
   "secondDraftUndoOverlapDependency": "This edit overlaps with a later edit in the same chapter. Undo the dependent edit first or undo the entire batch.",
   "secondDraftUndoConcurrentConflict": "The chapter was modified or locked concurrently during undo. Refused to overwrite newer edits.",
   "secondDraftUndoSnapshotConcurrentConflict": "The second-draft undo snapshot was updated concurrently. Aborted this undo to prevent losing undo history—refresh and try again.",
+  "secondDraftSessionStaleConflict": "The second-draft session or plan was updated in another window. Refresh to review the latest plan before saving.",
+  "historicalSnapshotBranchMismatch": "Historical snapshot {{revisionId}} cannot be verified as belonging to experimental branch {{branchId}}.",
   "storyBranchMergeDisabled": "Story branching is currently read-only for route comparison and trial scenes. Direct merging into canonical chapters is disabled to protect your manuscript.",
   // Batch3-D3
   "authorPreferenceSceneTagRequired": "A scene-specific preference needs a scene name.",

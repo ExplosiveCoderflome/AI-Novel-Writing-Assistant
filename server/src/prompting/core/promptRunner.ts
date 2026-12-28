@@ -50,6 +50,7 @@ export { preparePromptExecution, resolvePromptOverlaysForAsset } from "../execut
 import {
   buildPromptRunResult,
   estimateRenderedPromptChars,
+  hashRenderedPromptMessages,
   logPromptEvent,
   markPromptQualityFailure,
   recordPromptFailure,
@@ -453,6 +454,7 @@ async function runStructuredPromptInScope<I, O, R = O>(input: {
   });
   const startedAt = Date.now();
   const renderedPromptChars = estimateRenderedPromptChars(messages);
+  const renderedPromptHash = hashRenderedPromptMessages(messages);
   const execute = async () => {
     const result = await promptRunnerStructuredInvoker<R>({
       label: `${input.asset.id}@${input.asset.version}`,
@@ -538,6 +540,7 @@ async function runStructuredPromptInScope<I, O, R = O>(input: {
       latencyMs: Date.now() - startedAt,
       invocation: resolved.invocation,
       renderedPromptChars,
+      renderedPromptHash,
       tokenUsage: resolved.finalResult.tokenUsage ?? result.tokenUsage,
       postValidateFailureRecovered: resolved.postValidateFailureRecovered,
     });
@@ -574,6 +577,7 @@ async function runStructuredPromptInScope<I, O, R = O>(input: {
       model: input.options?.model,
       latencyMs: Date.now() - startedAt,
       renderedPromptChars,
+      renderedPromptHash,
       error,
     });
     throw error;
@@ -603,6 +607,7 @@ async function runTextPromptInScope<I>(input: {
   const startedAt = Date.now();
   const { messages } = prepared;
   const renderedPromptChars = estimateRenderedPromptChars(messages);
+  const renderedPromptHash = hashRenderedPromptMessages(messages);
   let liveSession!: ReturnType<typeof beginLlmLiveSession>;
   try {
     const promptText = formatLivePrompt(messages);
@@ -706,6 +711,7 @@ async function runTextPromptInScope<I>(input: {
         input.options,
       ),
       renderedPromptChars,
+      renderedPromptHash,
       tokenUsage,
     });
   } catch (error) {
@@ -723,6 +729,7 @@ async function runTextPromptInScope<I>(input: {
       model: input.options?.model,
       latencyMs: Date.now() - startedAt,
       renderedPromptChars,
+      renderedPromptHash,
       error,
     });
     throw error;
@@ -752,6 +759,7 @@ async function streamTextPromptInScope<I>(input: {
   const startedAt = Date.now();
   const { messages } = prepared;
   const renderedPromptChars = estimateRenderedPromptChars(messages);
+  const renderedPromptHash = hashRenderedPromptMessages(messages);
   let liveSession!: ReturnType<typeof beginLlmLiveSession>;
   let captured: ReturnType<typeof captureStreamOutput>;
   let execution: Awaited<ReturnType<typeof executeStreamWithRouteFallback<BaseMessageChunk, undefined>>>;
@@ -841,6 +849,7 @@ async function streamTextPromptInScope<I>(input: {
       model: input.options?.model,
       latencyMs: Date.now() - startedAt,
       renderedPromptChars,
+      renderedPromptHash,
       error,
     });
     throw error;
@@ -880,6 +889,7 @@ async function streamTextPromptInScope<I>(input: {
           input.options,
         ),
         renderedPromptChars,
+        renderedPromptHash,
         tokenUsage,
       });
       if (!factoryObserve) {
@@ -897,6 +907,7 @@ async function streamTextPromptInScope<I>(input: {
         model: input.options?.model,
         latencyMs: Date.now() - startedAt,
         renderedPromptChars,
+        renderedPromptHash,
         error,
       });
       throw error;
@@ -950,6 +961,7 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
   const prepared = await prepareEffectivePromptExecution(input);
   const startedAt = Date.now();
   const renderedPromptChars = estimateRenderedPromptChars(prepared.messages);
+  const renderedPromptHash = hashRenderedPromptMessages(prepared.messages);
   let liveSession!: ReturnType<typeof beginLlmLiveSession>;
   let captured: ReturnType<typeof captureStreamOutput>;
   type StructuredStreamState = {
@@ -1067,6 +1079,7 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
       model: input.options?.model,
       latencyMs: Date.now() - startedAt,
       renderedPromptChars,
+      renderedPromptHash,
       error,
     });
     throw error;
@@ -1164,6 +1177,7 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
           latencyMs: Date.now() - startedAt,
           invocation: resolved.invocation,
           renderedPromptChars,
+          renderedPromptHash,
           tokenUsage,
           postValidateFailureRecovered: resolved.postValidateFailureRecovered,
         });
@@ -1187,6 +1201,7 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
         model: input.options?.model,
         latencyMs: Date.now() - startedAt,
         renderedPromptChars,
+        renderedPromptHash,
         error,
       });
       throw error;
