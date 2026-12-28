@@ -437,7 +437,7 @@ func (c *Client) PollLoop(ctx context.Context) error {
 			return ctx.Err()
 		default:
 		}
-		url := fmt.Sprintf("%s?offset=%d&timeout=%d", c.botURL("getUpdates"), offset, c.cfg.PollTimeoutSecs)
+		url := fmt.Sprintf("%s?offset=%d&timeout=%d&allowed_updates=%%5B%%22message%%22%%2C%%22callback_query%%22%%5D", c.botURL("getUpdates"), offset, c.cfg.PollTimeoutSecs)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return err
