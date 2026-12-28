@@ -122,6 +122,7 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
       runWithPromptInvocationScope: (run) => run(),
       captureCurrentPromptInvocationScope: () => null,
       resumeCurrentPromptInvocationScope: (_scope, run) => run(),
+      iteratePromptInvocationScope: (_scope, stream) => stream,
     },
     "./promptStreamCapture": loadRuntimeSource("../../../prompting/core/promptStreamCapture.ts", {
       "../../platform/llm/diagnostics/structuredEvidence": { observeStructuredChunk: () => {} },
@@ -348,6 +349,7 @@ test("real LlmLiveBroker does not double-count empty-stream fallback or semantic
         runWithPromptInvocationScope: (run) => run(),
         captureCurrentPromptInvocationScope: () => null,
         resumeCurrentPromptInvocationScope: (_scope, run) => run(),
+        iteratePromptInvocationScope: (_scope, stream) => stream,
       },
       "./promptStreamCapture": loadRuntimeSource("../../../prompting/core/promptStreamCapture.ts", {
         "../../platform/llm/diagnostics/structuredEvidence": { observeStructuredChunk: () => {} },

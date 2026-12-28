@@ -65,6 +65,7 @@ function fixture() {
       runWithPromptInvocationScope: (run) => run(),
       captureCurrentPromptInvocationScope: () => null,
       resumeCurrentPromptInvocationScope: (_scope, run) => run(),
+      iteratePromptInvocationScope: (_scope, stream) => stream,
     },
     './promptStreamCapture': loadRuntimeSource('../../../prompting/core/promptStreamCapture.ts', {
       '../../platform/llm/diagnostics/structuredEvidence': { observeStructuredChunk: () => {} },

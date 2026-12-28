@@ -8,7 +8,9 @@ const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const modelRouter = require("../dist/llm/modelRouter.js");
 const { ChapterWritingGraph } = require("../dist/services/novel/chapterWritingGraph.js");
 const { attachLLMUsageTracking, runWithCapturedInvocationChain } = require("../dist/llm/compatibility/index.js");
+const routeFallbackSettings = require("../dist/llm/routeFallbackSettings.js");
 const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
+const { genreTreePrompt } = require("../dist/prompting/prompts/genre/genre.prompts.js");
 const { buildChapterWriterContextBlocks } = require("../dist/prompting/prompts/novel/chapterLayeredContext.js");
 const { buildChapterChangeReport } = require("../dist/app/director/workspace/chapterChangeReport.js");
 const {
@@ -923,4 +925,154 @@ test("F1.3 change report sourceRoute points at the registered chapter workspace"
     }],
   });
   assert.equal(report.nextChapterBasis.actualDelivery.invocationAttempts[0].sourceRoute, "/novels/novel-1/chapters/ch-6");
+});
+
+async function waitForUsageRecords(models, expectedCount) {
+  const started = Date.now();
+  while (Date.now() - started < 3000) {
+    const rows = await prisma.llmInvocationUsageRecord.findMany({
+      where: { model: { in: models } },
+      orderBy: { startedAt: "asc" },
+    });
+    if (rows.length >= expectedCount) return rows;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return prisma.llmInvocationUsageRecord.findMany({
+    where: { model: { in: models } },
+    orderBy: { startedAt: "asc" },
+  });
+}
+
+function trackedLazyFallbackClient(model, streamImpl) {
+  const client = {
+    model,
+    async invoke() {
+      return { content: "unused" };
+    },
+    async batch() {
+      return [];
+    },
+    async stream() {
+      return streamImpl();
+    },
+  };
+  return attachLLMUsageTracking(client, { provider: "openai", model });
+}
+
+test("F1.3 stream lazy fallback keeps the prompt chain and completed receipt points at the fallback transport", async () => {
+  await seedRainNovels();
+  const novelId = fixture.novel.id;
+  const chapterId = fixture.targetChapter.chapterId;
+  await prisma.directorNextArtifact.deleteMany({
+    where: { novelId, type: { in: [CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE, CHAPTER_INVOCATION_RECEIPT_LOG_TYPE] } },
+  });
+  await prisma.llmInvocationUsageRecord.deleteMany({
+    where: { model: { in: ["gpt-lazy-primary", "gpt-lazy-backup", "gpt-lazy-struct-primary", "gpt-lazy-struct-backup"] } },
+  });
+
+  const previousSettings = await routeFallbackSettings.getRouteFallbackSettings(true);
+  await routeFallbackSettings.saveRouteFallbackSettings({
+    enabled: true,
+    healthCooldown: { enabled: false, failureThreshold: 3, cooldownMs: 60_000 },
+    chains: {
+      writer: [{ provider: "openai", model: "gpt-lazy-backup", requestProtocol: "openai_compatible" }],
+      planner: [{ provider: "openai", model: "gpt-lazy-struct-backup", requestProtocol: "openai_compatible" }],
+    },
+  });
+
+  const primaryFailure = () => Object.assign(new Error("503 upstream overloaded"), { status: 503 });
+  promptRunner.setPromptRunnerLLMFactoryForTests(async (_provider, options = {}) => {
+    const model = options.model ?? "gpt-lazy-primary";
+    if (model === "gpt-lazy-backup") {
+      return trackedLazyFallbackClient(model, async function* () {
+        yield { content: fixture.mockTransport.writerDraft.output };
+      });
+    }
+    if (model === "gpt-lazy-struct-backup") {
+      return trackedLazyFallbackClient(model, async function* () {
+        yield { content: JSON.stringify({ name: "都市", description: "都市题材", children: [] }) };
+      });
+    }
+    return trackedLazyFallbackClient(model, async function* () {
+      throw primaryFailure();
+    });
+  });
+
+  try {
+    const handle = await promptRunner.streamTextPrompt({
+      asset: chapterWriterPrompt,
+      promptInput: {
+        novelTitle: fixture.novel.title,
+        chapterOrder: fixture.targetChapter.order,
+        chapterTitle: fixture.targetChapter.title,
+        mode: "draft",
+      },
+      contextBlocks: buildChapterWriterContextBlocks(buildRainMailboxContextPackage().chapterWriteContext),
+      options: {
+        provider: "openai",
+        model: "gpt-lazy-primary",
+        novelId,
+        chapterId,
+        stage: "writer_draft",
+        triggerReason: "chapter_initial_draft",
+      },
+    });
+    let text = "";
+    for await (const chunk of handle.stream) {
+      text += typeof chunk.content === "string" ? chunk.content : "";
+    }
+    await handle.complete;
+    assert.equal(text, fixture.mockTransport.writerDraft.output);
+
+    const usage = await waitForUsageRecords(["gpt-lazy-primary", "gpt-lazy-backup"], 2);
+    assert.equal(usage.length, 2, "lazy fallback must record the failed primary and the backup transport");
+    const primary = usage.find((row) => row.model === "gpt-lazy-primary");
+    const backup = usage.find((row) => row.model === "gpt-lazy-backup");
+    assert.ok(primary);
+    assert.ok(backup);
+    assert.equal(primary.status, "failed");
+    assert.equal(backup.status, "completed");
+    assert.equal(backup.chainId, primary.chainId, "lazy fallback must stay on the primary prompt chain");
+    assert.deepEqual([primary.attemptNumber, backup.attemptNumber], [1, 2]);
+    assert.equal(backup.parentInvocationId, primary.id);
+    assert.notEqual(backup.chainId, backup.id, "fallback must not start an independent chain");
+
+    await new Promise((resolve) => setImmediate(resolve));
+    const receipts = await readChapterInvocationReceipts(novelId, chapterId);
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].status, "completed");
+    assert.equal(receipts[0].fallbackUsed, true);
+    assert.equal(receipts[0].invocationId, backup.id, "completed receipt must point at the fallback transport");
+    assert.notEqual(receipts[0].invocationId, primary.id, "completed receipt must not mark the failed primary as completed");
+    assert.equal(receipts[0].chainId, primary.chainId);
+    assert.equal(receipts[0].attemptNumber, 2);
+    assert.equal(receipts[0].parentInvocationId, primary.id);
+
+    const structured = await promptRunner.streamStructuredPrompt({
+      asset: genreTreePrompt,
+      promptInput: { prompt: "都市异能", retry: false, forceJson: true },
+      options: { provider: "openai", model: "gpt-lazy-struct-primary" },
+    });
+    for await (const _chunk of structured.stream) {
+      // Consume the lazy fallback stream.
+    }
+    await structured.complete;
+    const structuredUsage = await waitForUsageRecords(["gpt-lazy-struct-primary", "gpt-lazy-struct-backup"], 2);
+    assert.equal(structuredUsage.length, 2);
+    const structPrimary = structuredUsage.find((row) => row.model === "gpt-lazy-struct-primary");
+    const structBackup = structuredUsage.find((row) => row.model === "gpt-lazy-struct-backup");
+    assert.ok(structPrimary);
+    assert.ok(structBackup);
+    assert.equal(structBackup.chainId, structPrimary.chainId);
+    assert.deepEqual([structPrimary.attemptNumber, structBackup.attemptNumber], [1, 2]);
+    assert.equal(structBackup.parentInvocationId, structPrimary.id);
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+    await routeFallbackSettings.saveRouteFallbackSettings({
+      enabled: previousSettings.enabled,
+      healthCooldown: previousSettings.healthCooldown,
+      chains: previousSettings.chains,
+    });
+    routeFallbackSettings.resetRouteFallbackSettingsCacheForTests();
+  }
 });

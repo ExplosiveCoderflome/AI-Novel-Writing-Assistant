@@ -14,6 +14,7 @@ import {
 import { createInvocationParseScope } from "../../llm/compatibility";
 import {
   captureCurrentPromptInvocationScope,
+  iteratePromptInvocationScope,
   resumeCurrentPromptInvocationScope,
   runWithPromptInvocationScope,
 } from "./promptInvocationScope";
@@ -903,7 +904,7 @@ async function streamTextPromptInScope<I>(input: {
   complete.catch(() => undefined);
 
   return {
-    stream: captured.stream,
+    stream: iteratePromptInvocationScope(invocationScope, captured.stream),
     complete,
     context: prepared.context,
     invocation: prepared.invocation,
@@ -1193,7 +1194,7 @@ async function streamStructuredPromptInScope<I, O, R = O>(input: {
   complete.catch(() => undefined);
 
   return {
-    stream: captured.stream,
+    stream: iteratePromptInvocationScope(invocationScope, captured.stream),
     complete,
     context: prepared.context,
     invocation: prepared.invocation,
