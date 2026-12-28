@@ -28,6 +28,41 @@ function normalizeText(value: string): string {
   return value.trim().toLowerCase();
 }
 
+function resolveSearchableSelectPortalContainer(root: HTMLElement) {
+  return root.closest<HTMLElement>('[role="dialog"]') ?? root.ownerDocument.body;
+}
+
+function getMenuPosition(root: HTMLElement, trigger: HTMLElement) {
+  const container = resolveSearchableSelectPortalContainer(root);
+  const dialog = container === root.ownerDocument.body ? null : container;
+  const bounds = dialog?.getBoundingClientRect();
+  const rect = trigger.getBoundingClientRect();
+  const top = Math.max(12, bounds?.top ?? 0);
+  const bottom = Math.min(window.innerHeight - 12, bounds?.bottom ?? window.innerHeight);
+  const left = Math.max(12, bounds?.left ?? 0);
+  const right = Math.min(window.innerWidth - 12, bounds?.right ?? window.innerWidth);
+  const above = rect.top - top - 6;
+  const below = bottom - rect.bottom - 6;
+  const upwards = below < 260 && above > below;
+  const x = Math.max(left, Math.min(rect.left, right - Math.max(rect.width, 220)));
+
+  // The positioned, translated Radix content clips descendants and establishes their origin.
+  const local = dialog && bounds && getComputedStyle(dialog).position !== "static";
+  return {
+    container,
+    style: {
+      position: local ? "absolute" as const : "fixed" as const,
+      top: (upwards ? rect.top - 6 : rect.bottom + 6)
+        - (local ? bounds.top + dialog.clientTop - dialog.scrollTop : 0),
+      left: x - (local ? bounds.left + dialog.clientLeft - dialog.scrollLeft : 0),
+      translate: upwards ? "0 -100%" : undefined,
+      minWidth: Math.min(rect.width, right - left),
+      maxWidth: `min(36rem, ${right - x}px)`,
+      maxHeight: Math.max(0, upwards ? above : below),
+    },
+  };
+}
+
 export default function SearchableSelect({
   value,
   onValueChange,
@@ -46,21 +81,14 @@ export default function SearchableSelect({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number; minWidth: number } | null>(null);
+  const [menuPosition, setMenuPosition] = useState<ReturnType<typeof getMenuPosition> | null>(null);
 
   const updateMenuPosition = useCallback(() => {
     const trigger = triggerRef.current;
-    if (!trigger) {
+    if (!trigger || !rootRef.current) {
       return;
     }
-    const rect = trigger.getBoundingClientRect();
-    const minWidth = Math.max(rect.width, 220);
-    const maxAllowedLeft = Math.max(12, window.innerWidth - minWidth - 12);
-    setMenuPosition({
-      top: rect.bottom + 6,
-      left: Math.min(Math.max(12, rect.left), maxAllowedLeft),
-      minWidth: rect.width,
-    });
+    setMenuPosition(getMenuPosition(rootRef.current, trigger));
   }, []);
 
   const selectedOption = useMemo(
@@ -89,7 +117,7 @@ export default function SearchableSelect({
       return;
     }
     const timer = window.setTimeout(() => {
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
       inputRef.current?.select();
     }, 0);
     return () => window.clearTimeout(timer);
@@ -118,7 +146,8 @@ export default function SearchableSelect({
         setOpen(false);
       }
     };
-    const handleReposition = () => {
+    const handleReposition = (event: Event) => {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
       updateMenuPosition();
     };
     document.addEventListener("mousedown", handlePointerDown);
@@ -139,18 +168,13 @@ export default function SearchableSelect({
     <div
       ref={menuRef}
       data-state="open"
-      style={{
-        position: "fixed",
-        top: menuPosition.top,
-        left: menuPosition.left,
-        minWidth: menuPosition.minWidth,
-      }}
+      style={menuPosition.style}
       className={cn(
-        "app-popover-content pointer-events-auto z-[60] max-w-[min(36rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border/80 bg-popover/95 text-popover-foreground shadow-xl backdrop-blur-sm",
+        "app-popover-content pointer-events-auto z-[60] flex flex-col overflow-hidden rounded-xl border border-border/80 bg-popover/95 text-popover-foreground shadow-xl backdrop-blur-sm",
         contentClassName,
       )}
     >
-      <div className="border-b border-border/70 p-2.5">
+      <div className="shrink-0 border-b border-border/70 p-2.5">
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -173,7 +197,7 @@ export default function SearchableSelect({
         </div>
       </div>
 
-      <div className="max-h-64 overflow-y-auto p-1.5">
+      <div className="min-h-0 max-h-64 overflow-y-auto overscroll-contain p-1.5">
         {filteredOptions.length > 0 ? (
           filteredOptions.map((option) => {
             const isSelected = option.value === value;
@@ -237,7 +261,7 @@ export default function SearchableSelect({
         />
       </button>
 
-      {menuContent && typeof document !== "undefined" ? createPortal(menuContent, document.body) : null}
+      {menuContent && menuPosition ? createPortal(menuContent, menuPosition.container) : null}
     </div>
   );
 }
