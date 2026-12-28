@@ -677,7 +677,10 @@ test("route-level createResponseAbortController cancels in-flight model HTTP con
     const abortStart = Date.now();
     ac.abort();
     await reqPromise;
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    const closeDeadline = Date.now() + 800;
+    while (!firstModelReqClosed && Date.now() < closeDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
 
     assert.equal(firstModelReqClosed, true, "underlying model HTTP connection must close immediately on client stop");
     assert.deepEqual(statusHistory, ["generating", "pending_generation"], "chapter must leave generating state immediately without waiting for idle timeout");

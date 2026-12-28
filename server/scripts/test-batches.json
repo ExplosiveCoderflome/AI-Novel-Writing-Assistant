@@ -3,7 +3,9 @@
     "chapterRuntimeCoordinator.test.js",
     "directorNext/application/chapterBudgetRecoverySqlite.test.js",
     "directorNext/application/chapterBudgetSettingsSqlite.test.js",
-    "directorNext/steps/volumeChapterListSqlite.test.js"
+    "directorNext/steps/volumeChapterListSqlite.test.js",
+    "historicalStateAndLedgerBatch1Sqlite.test.js",
+    "secondDraftBatch4Sqlite.test.js"
   ],
   "batches": [
     {

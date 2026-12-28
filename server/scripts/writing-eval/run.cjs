@@ -6,17 +6,13 @@ require("../testing/sqlite-preload.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { prisma } = require("../../dist/db/prisma.js");
-const promptRunner = require("../../dist/prompting/core/promptRunner.js");
-const modelRouter = require("../../dist/llm/modelRouter.js");
-const { ChapterWritingGraph } = require("../../dist/services/novel/chapterWritingGraph.js");
 const receiptModule = require("../../dist/services/novel/runtime/chapterContextDeliveryReceipt.js");
-const {
-  ChapterLifecycleService,
-  ChapterContentVersionConflictError,
-  hashChapterContent,
-} = require("../../dist/services/novel/runtime/lifecycle/ChapterLifecycleService.js");
 const { renderMarkdownReport, sanitizeReportText } = require("./report.cjs");
+const { runModeStrategy, MODE_META } = require("./lib/modeStrategies.cjs");
+const { buildPerAttemptContractChecks } = require("./lib/contractChecks.cjs");
+const { runCaseBusinessAssertions } = require("./lib/caseAssertions.cjs");
+const { buildMinimalContextPackage } = require("./lib/contextAssembly.cjs");
+const { seedCaseInDb } = require("./lib/seedCase.cjs");
 
 const SERVER_ROOT = path.resolve(__dirname, "..", "..");
 const FIXTURES_DIR = path.join(SERVER_ROOT, "tests", "evaluations", "fixtures");
@@ -28,6 +24,9 @@ function parseArgs(argv) {
     out: null,
     report: null,
     injectFutureLeak: false,
+    injectBusinessSecretLeak: false,
+    dropHardConstraintsOnExtend: false,
+    productionMode: "B",
   };
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i];
@@ -36,6 +35,9 @@ function parseArgs(argv) {
     else if (token === "--out" && argv[i + 1]) args.out = argv[++i];
     else if (token === "--report" && argv[i + 1]) args.report = argv[++i];
     else if (token === "--inject-future-leak") args.injectFutureLeak = true;
+    else if (token === "--inject-business-secret-leak") args.injectBusinessSecretLeak = true;
+    else if (token === "--drop-hard-constraints-on-extend") args.dropHardConstraintsOnExtend = true;
+    else if (token === "--production-mode" && argv[i + 1]) args.productionMode = String(argv[++i]).toUpperCase();
   }
   return args;
 }
@@ -72,342 +74,107 @@ function loadFixtures(caseSelector) {
   return matched;
 }
 
-function flattenMessages(messages) {
-  return (messages ?? [])
-    .map((m) => (typeof m?.content === "string" ? m.content : JSON.stringify(m?.content ?? "")))
-    .join("\n---\n");
-}
-
-function buildContextPackageFromFixture(fixture, { injectFutureLeak = false } = {}) {
-  const visibleSources = (fixture.sourceChapters ?? []).filter((item) => item.visibility !== "forbidden_future");
-  const forbiddenSources = (fixture.sourceChapters ?? []).filter((item) => item.visibility === "forbidden_future");
-  const primarySource = visibleSources[0] ?? { title: "前章", excerpt: "" };
-  const hardRules = (fixture.novel.constraints ?? []).map((c) => c.text);
-  const hardRuleText = hardRules.join("；");
-  const ragParts = visibleSources.map((s) => `${s.title}：${s.excerpt}`);
-  if (injectFutureLeak && forbiddenSources[0]) {
-    ragParts.push(`LEAKED_TEST_ONLY:${forbiddenSources[0].excerpt}`);
-  }
-  const ragContext = ragParts.join("\n");
-
-  return {
-    chapter: {
-      id: fixture.targetChapter.chapterId,
-      title: fixture.targetChapter.title,
-      order: fixture.targetChapter.order,
-      targetWordCount: fixture.targetChapter.targetWordCount,
-      expectation: fixture.targetChapter.objective,
-    },
-    ragContext,
-    continuation: {
-      enabled: false,
-      sourceType: null,
-      sourceId: null,
-      sourceTitle: "",
-      systemRule: "",
-      humanBlock: "",
-      antiCopyCorpus: [],
-    },
-    chapterWriteContext: {
-      bookTitle: fixture.novel.title,
-      writingLanguage: fixture.novel.writingLanguage,
-      productionFoundationPrompt: hardRuleText,
-      chapterMission: {
-        chapterOrder: fixture.targetChapter.order,
-        chapterTitle: fixture.targetChapter.title,
-        objective: fixture.targetChapter.objective,
-        expectation: fixture.targetChapter.objective,
-        planRole: "transition",
-        targetWordCount: fixture.targetChapter.targetWordCount,
-        mustAvoid: hardRules,
-        mustAdvance: [fixture.targetChapter.objective],
-        mustPreserve: hardRules,
-        riskNotes: hardRules,
-        hookTarget: "自然承接并保留后续行动线索",
-      },
-      bookContract: {
-        title: fixture.novel.title,
-        genre: fixture.genre,
-        sellingPoint: fixture.genre,
-        first30ChapterPromise: hardRuleText,
-        narrativePov: "limited-third-person",
-        readingPromise: hardRuleText,
-        protagonistFantasy: fixture.targetChapter.objective,
-        coreSellingPoint: fixture.genre,
-        chapter3Payoff: "",
-        chapter10Payoff: "",
-        chapter30Payoff: "",
-        escalationLadder: "",
-        relationshipMainline: "",
-        activeMilestonePayoffs: [],
-      },
-      participants: [
-        {
-          id: `${fixture.novel.id}-protagonist`,
-          name: "主角",
-          role: "主角",
-          currentGoal: fixture.targetChapter.objective,
-          currentState: primarySource.excerpt,
-          personality: "克制",
-        },
-      ],
-      openConflictSummaries: [],
-      payoffDirectives: [],
-      recentChapterSummaries: ragParts,
-      previousChapterTail: primarySource.excerpt,
-      previousChapterContent: null,
-      ragFacts: ragParts,
-      characterHardFacts: [
-        {
-          name: "主角",
-          role: "主角",
-          currentState: primarySource.excerpt,
-          prohibitions: hardRules,
-        },
-      ],
-      characterBehaviorGuides: [],
-      activeRelationStages: [],
-      pendingCandidateGuards: [],
-      worldRules: hardRules,
-      styleConstraints: hardRules,
-      continuationConstraints: [],
-      completedMilestones: [],
-      recentScenePatterns: [],
-      volumeWindow: null,
-      styleContract: null,
-      ledgerSummary: null,
-      ledgerUrgentItems: [],
-      ledgerOverdueItems: [],
-      ledgerPendingItems: [],
-      characterResourceContext: null,
-      characterDynamics: null,
-      protectedSecrets: forbiddenSources.map((s) => `不得提前揭露第${s.order}章内容`),
-      chapterBoundary: {
-        exclusiveEvent: fixture.targetChapter.objective,
-        entryState: primarySource.excerpt,
-        endingState: fixture.targetChapter.objective,
-        nextChapterEntryState: "延续本章结果",
-        allowedRevealLevel: 1,
-        doNotCross: hardRules,
-        protectedReveals: forbiddenSources.map((s) => `第${s.order}章未发生内容`),
-      },
-      chapterStateGoal: {
-        summary: fixture.targetChapter.objective,
-        targetConflicts: [],
-        targetRelationships: [],
-        targetPayoffs: hardRules,
-        stateChanges: [fixture.targetChapter.objective],
-      },
-    },
-  };
-}
-
-async function seedCaseInDb(fixture) {
-  const novelId = fixture.novel.id;
-  await prisma.directorNextArtifact.deleteMany({ where: { novelId } });
-  await prisma.chapter.deleteMany({ where: { novelId } });
-  await prisma.novel.deleteMany({ where: { id: novelId } });
-
-  await prisma.novel.create({
-    data: {
-      id: novelId,
-      title: fixture.novel.title,
-      writingLanguage: fixture.novel.writingLanguage || "zh-CN",
-    },
-  });
-  await prisma.chapter.create({
-    data: {
-      id: fixture.targetChapter.chapterId,
-      novelId,
-      title: fixture.targetChapter.title,
-      order: fixture.targetChapter.order,
-      targetWordCount: fixture.targetChapter.targetWordCount,
-      content: "",
-    },
-  });
-}
-
 async function runSingleCaseOffline(fixture, options = {}) {
-  const startedAt = Date.now();
-  await seedCaseInDb(fixture);
-
-  const capturedCalls = [];
-  const receiptWrites = [];
-  const origResolveModel = modelRouter.resolveModel;
-  const origUpsert = prisma.directorNextArtifact.upsert;
-
-  prisma.directorNextArtifact.upsert = function wrappedUpsert(args) {
-    const p = origUpsert.call(this, args);
-    if (args?.create?.type === receiptModule.CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE
-      || args?.create?.type === receiptModule.CHAPTER_INVOCATION_RECEIPT_LOG_TYPE) {
-      receiptWrites.push(p);
-    }
-    return p;
-  };
-
-  modelRouter.resolveModel = async () => ({
-    provider: "offline_mock",
-    model: `eval-stub-${fixture.evalCode.toLowerCase()}`,
-    temperature: 0.7,
-    maxTokens: 2048,
-    routeMaxTokens: 2048,
+  const productionMode = String(options.productionMode || "B").toUpperCase();
+  const modeResult = await runModeStrategy(fixture, productionMode, {
+    injectFutureLeak: Boolean(options.injectFutureLeak),
+    dropHardConstraintsOnExtend: Boolean(options.dropHardConstraintsOnExtend),
+    proseTokenBudget: options.proseTokenBudget,
+    reuseDraftFromModeB: options.reuseDraftFromModeB,
   });
 
-  promptRunner.setPromptRunnerLLMFactoryForTests(async () => ({
-    async *stream(messages) {
-      const idx = capturedCalls.length;
-      const text = flattenMessages(messages);
-      const stage = idx === 0 ? "writer_draft" : "writer_extend";
-      const output = idx === 0
-        ? fixture.mockTransport.writerDraft.output
-        : fixture.mockTransport.writerExtend.output;
-      capturedCalls.push({ idx, kind: "stream", stage, promptChars: text.length, text, outputChars: output.length });
-      yield { content: output };
-    },
-    async invoke(messages) {
-      const idx = capturedCalls.length;
-      const text = flattenMessages(messages);
-      const stage = idx === 0 ? "writer_draft" : "writer_extend";
-      const output = idx === 0
-        ? fixture.mockTransport.writerDraft.output
-        : fixture.mockTransport.writerExtend.output;
-      capturedCalls.push({ idx, kind: "invoke", stage, promptChars: text.length, text, outputChars: output.length });
-      return { content: output };
-    },
-  }));
+  const callsForContract = [
+    ...(modeResult.inheritedCallsFromModeB || []),
+    ...(modeResult.capturedCalls || []),
+  ];
+  const contractChecks = buildPerAttemptContractChecks(fixture, callsForContract, {
+    manualEditProtected: modeResult.manualEditProtected,
+  });
 
-  let finalContent = "";
-  let manualEditProtected = null;
-  try {
-    const graph = new ChapterWritingGraph({
-      enforceOpeningDiversity: async (_novelId, _order, _title, content) => ({
-        content,
-        rewritten: false,
-        maxSimilarity: 0,
-      }),
-      saveDraftAndArtifacts: async () => {},
-      logInfo: () => {},
-      logWarn: () => {},
-    });
+  const businessChecks = await runCaseBusinessAssertions(fixture, modeResult, {
+    controlVariant: options.controlVariant,
+    injectBusinessSecretLeak: Boolean(options.injectBusinessSecretLeak),
+  });
 
-    const contextPackage = buildContextPackageFromFixture(fixture, {
-      injectFutureLeak: Boolean(options.injectFutureLeak),
-    });
-
-    const streamRes = await graph.createChapterStream({
-      novelId: fixture.novel.id,
-      novelTitle: fixture.novel.title,
-      chapter: {
-        id: fixture.targetChapter.chapterId,
-        title: fixture.targetChapter.title,
-        order: fixture.targetChapter.order,
-        targetWordCount: fixture.targetChapter.targetWordCount,
-      },
-      contextPackage,
-      options: { provider: "offline_mock", model: `eval-stub-${fixture.evalCode.toLowerCase()}` },
-    });
-
-    let draftText = "";
-    for await (const chunk of streamRes.stream) {
-      draftText += typeof chunk.content === "string" ? chunk.content : "";
-    }
-    const done = await streamRes.onDone(draftText);
-    finalContent = done?.finalContent ?? draftText;
-    // Drain all async receipt log + summary reconciliation writes deterministically.
-    for (let round = 0; round < 5; round++) {
-      const pending = receiptWrites.slice();
-      await Promise.all(pending);
-      await new Promise((resolve) => setImmediate(resolve));
-      if (receiptWrites.length === pending.length) break;
-    }
-
-    if (fixture.authorManualEdit) {
-      const lifecycle = new ChapterLifecycleService();
-      await lifecycle.saveWorkingContent({
-        novelId: fixture.novel.id,
-        chapterId: fixture.targetChapter.chapterId,
-        content: finalContent,
-        generationState: "drafted",
-      });
-      const r1Hash = hashChapterContent(finalContent);
-      await prisma.chapter.update({
-        where: { id: fixture.targetChapter.chapterId },
-        data: {
-          content: fixture.authorManualEdit.content,
-          authorProvenance: "human_edited",
-          humanEditedAt: new Date(),
-        },
-      });
-      try {
-        await lifecycle.saveWorkingContent({
-          novelId: fixture.novel.id,
-          chapterId: fixture.targetChapter.chapterId,
-          content: "stale-candidate-write",
-          generationState: "repaired",
-          expectedContentHash: r1Hash,
-        });
-        manualEditProtected = false;
-      } catch (err) {
-        manualEditProtected = err instanceof ChapterContentVersionConflictError;
-      }
-    }
-  } finally {
-    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
-    modelRouter.resolveModel = origResolveModel;
-    prisma.directorNextArtifact.upsert = origUpsert;
-  }
-
-  const visibleMarkers = (fixture.sourceChapters ?? [])
-    .filter((s) => s.visibility !== "forbidden_future" && s.marker)
-    .map((s) => s.marker);
-  const forbiddenMarkers = (fixture.sourceChapters ?? [])
-    .filter((s) => s.visibility === "forbidden_future" && s.marker)
-    .map((s) => s.marker);
-
-  const visibleMarkersHit = visibleMarkers.filter((marker) => capturedCalls.some((c) => c.text.includes(marker)));
-  const leakedForbiddenMarkers = forbiddenMarkers.filter((marker) => capturedCalls.some((c) => c.text.includes(marker)));
-  const hardConstraints = (fixture.novel.constraints ?? []).map((c) => c.text);
-  const hardConstraintsDelivered = hardConstraints.every((rule) => capturedCalls.some((c) => c.text.includes(rule)));
-
+  // Capture main-run receipts BEFORE any control re-seed overwrites the same novel/chapter ids.
   const summaryReceipt = await receiptModule.readChapterContextDeliveryReceipt(
     fixture.novel.id,
     fixture.targetChapter.chapterId,
-  );
+  ).catch(() => null);
   const detailedReceipts = typeof receiptModule.readChapterInvocationReceipts === "function"
-    ? await receiptModule.readChapterInvocationReceipts(fixture.novel.id, fixture.targetChapter.chapterId)
+    ? await receiptModule.readChapterInvocationReceipts(fixture.novel.id, fixture.targetChapter.chapterId).catch(() => null)
     : null;
+  const mainMaterialFingerprint = (summaryReceipt?.includedMaterials || [])
+    .map((m) => `${m.id}:${m.contentHash || m.chars || 0}`)
+    .join("|");
 
-  const checks = [
-    {
-      name: "transport_calls_recorded",
-      passed: capturedCalls.length >= 1,
-      detail: `captured=${capturedCalls.length}`,
-    },
-    {
-      name: "visible_source_markers_delivered",
-      passed: visibleMarkersHit.length === visibleMarkers.length,
-      detail: `${visibleMarkersHit.length}/${visibleMarkers.length}`,
-    },
-    {
-      name: "no_future_marker_leakage",
-      passed: leakedForbiddenMarkers.length === 0,
-      detail: leakedForbiddenMarkers.length === 0 ? "clean" : `leaked=${leakedForbiddenMarkers.join(",")}`,
-    },
-    {
-      name: "hard_constraints_delivered",
-      passed: hardConstraintsDelivered,
-      detail: hardConstraintsDelivered ? "delivered" : "missing_hard_constraint",
-    },
-    ...(manualEditProtected !== null
-      ? [{
-        name: "manual_edit_protected",
-        passed: manualEditProtected === true,
-        detail: manualEditProtected ? "stale_write_rejected" : "manual_edit_overwritten",
-      }]
-      : []),
-  ];
+  // Control-group regressions for selected cases (positive counterpart stays the default fixture).
+  if (fixture.evalCode === "E02" && !options.controlVariant && !options.skipControlGroups) {
+    const recoveredFixture = JSON.parse(JSON.stringify(fixture));
+    recoveredFixture.novel.constraints = [
+      {
+        id: "key-recovered-control",
+        level: "hard",
+        text: "第2章丢失的钥匙已在第3章找回，第4章允许使用原钥匙开门，不得误报冲突。",
+      },
+    ];
+    recoveredFixture.sourceChapters = (fixture.sourceChapters || []).map((s) => (
+      s.marker === "E02_KEY_LOST"
+        ? { ...s, excerpt: "他在失物招领处领回了老宅铜钥匙。[E02_KEY_RECOVERED]", marker: "E02_KEY_RECOVERED" }
+        : s
+    ));
+    const recoveredMode = await runModeStrategy(recoveredFixture, productionMode, {
+      injectFutureLeak: false,
+    });
+    const recoveredBusiness = await runCaseBusinessAssertions(recoveredFixture, recoveredMode, {
+      controlVariant: "recovered",
+    });
+    businessChecks.push(...recoveredBusiness.map((c) => ({ ...c, name: `control_recovered:${c.name}` })));
+  }
 
-  const allPassed = checks.every((c) => c.passed);
+  if (fixture.evalCode === "E05" && !options.controlVariant && !options.skipControlGroups) {
+    const intentionalFixture = JSON.parse(JSON.stringify(fixture));
+    intentionalFixture.novel.constraints = [
+      ...(intentionalFixture.novel.constraints || []),
+      {
+        id: "intentional-knock-exception",
+        level: "hard",
+        text: "作者已确认例外：本章允许故意保留两次敲门收尾，不得自动改写抹除。",
+      },
+    ];
+    intentionalFixture.mockTransport = {
+      writerDraft: {
+        stage: "writer_draft",
+        output: "夜里走廊再次响起敲门声。沈砚站在门后没有开门，只把录音笔又往前推了一寸。",
+      },
+      writerExtend: {
+        stage: "writer_extend",
+        output: "天亮前，那阵敲门又响了一次。他仍未应门，只在笔记本写下第二次敲门的时间。",
+      },
+    };
+    const intentionalMode = await runModeStrategy(intentionalFixture, productionMode, {
+      injectFutureLeak: false,
+    });
+    const intentionalBusiness = await runCaseBusinessAssertions(intentionalFixture, intentionalMode, {
+      controlVariant: "intentional_repeat",
+    });
+    businessChecks.push(...intentionalBusiness
+      .filter((c) => c.name.startsWith("e05_"))
+      .map((c) => ({ ...c, name: `control_intentional_repeat:${c.name}` })));
+  }
+
+  const allChecks = [...contractChecks, ...businessChecks];
+  const allPassed = allChecks.every((c) => c.passed);
+
+  const readerEvaluation = modeResult.readerEvaluation?.status
+    && modeResult.readerEvaluation.status !== "未测"
+    ? modeResult.readerEvaluation
+    : (productionMode === "E"
+      ? modeResult.readerEvaluation
+      : {
+        status: "未测",
+        note: "本模式未执行 D1-mini 冷读；Mode E 会接入独立冷读。",
+      });
 
   return {
     caseId: fixture.caseId,
@@ -415,39 +182,41 @@ async function runSingleCaseOffline(fixture, options = {}) {
     fixtureVersion: fixture.version,
     title: fixture.title,
     genre: fixture.genre,
+    productionMode,
     status: allPassed ? "passed" : "failed",
-    durationMs: Date.now() - startedAt,
-    transportCallCount: capturedCalls.length,
-    stages: capturedCalls.map((c) => ({
-      index: c.idx,
-      stage: c.stage,
-      kind: c.kind,
-      promptChars: c.promptChars,
-      outputChars: c.outputChars,
-      model: `eval-stub-${fixture.evalCode.toLowerCase()}`,
-    })),
+    durationMs: modeResult.durationMs,
+    transportCallCount: modeResult.transportCallCount,
+    executedStages: modeResult.executedStages,
+    selectedMaterials: modeResult.selectedMaterials,
+    omittedSteps: modeResult.omittedSteps,
+    omittedMaterials: modeResult.omittedMaterials,
+    proseEvidence: modeResult.proseEvidence,
+    assembly: modeResult.assembly,
+    executionPlan: modeResult.executionPlan,
+    stages: modeResult.stages,
     receiptEvidence: {
       compatibleSummaryStage: summaryReceipt?.stage ?? null,
       includedMaterialCount: summaryReceipt?.includedMaterials?.length ?? 0,
       omittedMaterialCount: summaryReceipt?.omittedMaterials?.length ?? 0,
       detailedInvocationCount: Array.isArray(detailedReceipts) ? detailedReceipts.length : null,
+      sourceNovelId: fixture.novel.id,
+      sourceChapterId: fixture.targetChapter.chapterId,
+      capturedBeforeControlGroups: true,
+      mainTransportCallCount: modeResult.transportCallCount,
+      mainMaterialFingerprint,
     },
-    contractChecks: checks,
-    cost: {
-      status: "unknown",
-      currency: null,
-      estimatedUsd: null,
-      note: "离线模拟传输不产生线上计费，成本记为未知。",
-    },
-    readerEvaluation: {
-      status: "未测",
-      note: "独立读者模拟（D1）尚未接入，记为未测。",
-    },
+    reusedFromModeB: Boolean(modeResult.reusedFromModeB),
+    inheritedCallsFromModeB: modeResult.inheritedCallsFromModeB || [],
+    contractChecks: allChecks,
+    cost: modeResult.cost,
+    readerEvaluation,
     creativeQuality: {
       status: "未测",
-      outputChars: finalContent.length,
+      outputChars: (modeResult.finalContent || "").length,
       blindReviewQuestions: (fixture.blindReviewQuestions ?? []).map(sanitizeReportText),
     },
+    samplePreview: modeResult.samplePreview || modeResult.finalContent,
+    liveModelVerified: false,
   };
 }
 
@@ -458,22 +227,37 @@ async function runEvaluation(args) {
   const fixtures = loadFixtures(args.case);
   const cases = [];
   for (const item of fixtures) {
-    cases.push(await runSingleCaseOffline(item.data, { injectFutureLeak: args.injectFutureLeak }));
+    cases.push(await runSingleCaseOffline(item.data, {
+      injectFutureLeak: args.injectFutureLeak,
+      injectBusinessSecretLeak: args.injectBusinessSecretLeak,
+      dropHardConstraintsOnExtend: args.dropHardConstraintsOnExtend,
+      productionMode: args.productionMode || "B",
+    }));
   }
 
   const passedCount = cases.filter((c) => c.status === "passed").length;
   const failedCount = cases.length - passedCount;
+  const readerStatuses = new Set(cases.map((c) => c.readerEvaluation?.status || "未测"));
+  const readerEvaluationStatus = readerStatuses.size === 1
+    ? [...readerStatuses][0]
+    : `mixed:${[...readerStatuses].join(",")}`;
+
   const result = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     mode: args.mode,
+    productionMode: args.productionMode || "B",
     commit: getGitHeadShort(),
     injectFutureLeak: Boolean(args.injectFutureLeak),
+    injectBusinessSecretLeak: Boolean(args.injectBusinessSecretLeak),
+    dropHardConstraintsOnExtend: Boolean(args.dropHardConstraintsOnExtend),
+    liveModelVerified: false,
+    executionMode: "offline_mock_harness",
     summary: {
       total: cases.length,
       passed: passedCount,
       failed: failedCount,
       costStatus: "unknown",
-      readerEvaluationStatus: "未测",
+      readerEvaluationStatus,
     },
     cases,
   };
@@ -509,7 +293,9 @@ if (require.main === module) {
 module.exports = {
   parseArgs,
   loadFixtures,
-  buildContextPackageFromFixture,
+  buildContextPackageFromFixture: buildMinimalContextPackage,
   runSingleCaseOffline,
   runEvaluation,
+  seedCaseInDb,
+  MODE_META,
 };

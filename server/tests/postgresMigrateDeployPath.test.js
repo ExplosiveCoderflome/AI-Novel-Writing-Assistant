@@ -103,6 +103,46 @@ test("both Prisma schemas declare the 0.8.2 structures", () => {
   }
 });
 
+test("Batch 6A PG/SQLite isolation: batch6 review/learning migration stays dual-schema and PG-dialect safe", () => {
+  const name = "20261226100000_batch6_review_tasks_and_learning";
+  const pgSql = readMigrationSql(postgresMigrationsDir, name);
+  const sqliteSql = readMigrationSql(sqliteMigrationsDir, name);
+  assert.equal(
+    SQLITE_DIALECT_FINGERPRINT.test(pgSql),
+    false,
+    `${name} PG SQL must not use DATETIME/AUTOINCREMENT/PRAGMA`,
+  );
+  assert.ok(sqliteSql.length > 0, `${name} must also exist for SQLite`);
+
+  for (const tableName of [
+    "ManuscriptReviewTask",
+    "ManuscriptReviewTaskChapter",
+    "BookLearningSession",
+    "BookLearningRetrospective",
+  ]) {
+    assert.match(pgSql, new RegExp(`CREATE TABLE "${tableName}"`));
+    assert.match(sqliteSql, new RegExp(`CREATE TABLE "${tableName}"`));
+  }
+
+  const pgSchema = fs.readFileSync(postgresSchemaPath, "utf8");
+  const sqliteSchema = fs.readFileSync(sqliteSchemaPath, "utf8");
+  for (const source of [pgSchema, sqliteSchema]) {
+    assert.match(source, /model ManuscriptReviewTask\b/);
+    assert.match(source, /model ManuscriptReviewTaskChapter\b/);
+    assert.match(source, /model BookLearningSession\b/);
+    assert.match(source, /model BookLearningRetrospective\b/);
+  }
+
+  assert.ok(
+    listMigrationNames(postgresMigrationsDir).includes(name),
+    "PostgreSQL migration history must include batch6 review/learning",
+  );
+  assert.ok(
+    listMigrationNames(sqliteMigrationsDir).includes(name),
+    "SQLite migration history must include batch6 review/learning",
+  );
+});
+
 test("raw migrate deploy on empty PG is a historical first-folder defect, not a new 0.8.2 SQL fault", () => {
   const names = listMigrationNames(postgresMigrationsDir);
   assert.equal(names[0], "20260328120000_schema_gap_backfill");

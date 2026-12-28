@@ -38,6 +38,7 @@ import { OutlineNodeEditor } from "./workspace/OutlineNodeEditor";
 import { IdeaStarter, isEmptyOutline, OutlineReading, PendingSuggestions } from "./workspace/OutlineReading";
 import { OutlineReviewReading } from "./workspace/OutlineReviewReading";
 import { useOutlineReviewTurn } from "./workspace/useOutlineReviewTurn";
+import { useLLMStore } from "@/store/llmStore";
 import "./outlineWorkspace.css";
 
 type Pane = "directory" | "editor" | "assistant";
@@ -233,6 +234,11 @@ function OutlineWorkspace({ id }: { id: string }) {
     return localOwner ? localOwner === selected.nodeId && (p.kind === "volume_beats" || p.baseVersion === version) : p.targetNodeIds?.includes(selected.nodeId);
   });
   const openingAttachments = useAssistantAttachments();
+  const selectedProvider = useLLMStore((state) => state.provider.trim());
+  const selectedModel = useLLMStore((state) => state.model.trim());
+  const selectedModelSelection = selectedProvider && selectedModel
+    ? { provider: selectedProvider, model: selectedModel }
+    : undefined;
   const blank = !!document && isEmptyOutline(document);
   const starter = blank && !editing && !draft && !reviewId && selected === document?.story;
   const sideOpen = inspectorOpen && !(starter && activeInspector === "suggestions");
@@ -246,7 +252,7 @@ function OutlineWorkspace({ id }: { id: string }) {
         imageFallbackMode: openingAttachments.imageFallbackMode,
       }
       : {};
-    turn.send({ requestText, action, baseVersion: version, sessionId, ...attachmentExtras }, {
+    turn.send({ requestText, action, baseVersion: version, sessionId, ...attachmentExtras, ...(selectedModelSelection ?? {}) }, {
       onSuccess: () => {
         setRequest(current => current === submitted ? "" : current);
         if (openingAttachments.attachments.length > 0) {
@@ -364,7 +370,7 @@ function OutlineWorkspace({ id }: { id: string }) {
               handleSelectSession(followUpSessionId);
             }
             const normalizedSession = resolvedSessionId && resolvedSessionId !== "default" ? resolvedSessionId : undefined;
-            turn.send({ requestText, priorId, target, baseVersion: version, sessionId: normalizedSession });
+            turn.send({ requestText, priorId, target, baseVersion: version, sessionId: normalizedSession, ...(selectedModelSelection ?? {}) });
           }}
           onApplied={(appliedVersion, node) => { setReceipt(appliedVersion); setEditing(false); navigateContent(node ?? null); }} /></div>
         : !editing && selected ? <div className={starter ? "outline-reading-scroll outline-idea-page" : "outline-reading-scroll"} key={selected.nodeId}>
@@ -400,7 +406,7 @@ function OutlineWorkspace({ id }: { id: string }) {
                 onExpand={() => setLocalEditorId(localTarget.id)} onChange={value => setLocalDrafts(prev => ({...prev,[localTarget.id]:value}))}
                 onOpen={proposal => openReview(proposal, localTarget.id)} onSend={(requestText, priorId) => {
                   const submitted = localDrafts[localTarget.id];
-                  turn.send({requestText, priorId, target:localTarget, baseVersion:version}, {onSuccess: () => {
+                  turn.send({requestText, priorId, target:localTarget, baseVersion:version, ...(selectedModelSelection ?? {})}, {onSuccess: () => {
                     rememberDiscussion(localTarget.id);
                     setLocalDrafts(prev => prev[localTarget.id] === submitted ? {...prev,[localTarget.id]:{text:""}} : prev);
                   }});

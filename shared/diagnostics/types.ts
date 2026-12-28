@@ -49,6 +49,9 @@ export interface DiagnosticsStatusSnapshot {
   runtime: DiagnosticRuntimeKind;
   release: string;
   version: string;
+  buildChannel?: string;
+  buildSha?: string;
+  displayVersion?: string;
   platform: string;
   sentryConfigured: boolean;
   telemetryEnabled: boolean;
@@ -62,6 +65,9 @@ export interface DiagnosticsExportMeta {
   generatedAt: string;
   release: string;
   version: string;
+  buildChannel?: string;
+  buildSha?: string;
+  displayVersion?: string;
   runtime: DiagnosticRuntimeKind;
   platform: string;
   osVersion?: string;

@@ -1,3 +1,4 @@
+import type { UiMessage } from "../api.js";
 import type { LLMProvider, ProviderAuthMode, ProviderRequestProtocol, ReasoningEffort } from "../llm.js";
 
 export type CapabilitySupportState = "supported" | "unsupported" | "unknown";
@@ -49,6 +50,8 @@ export interface ModelRouteCompatibilityCheckResult {
   compatible: boolean;
   blockingIssues: string[];
   warnings: string[];
+  blockingIssueUiMessages?: UiMessage[];
+  warningUiMessages?: UiMessage[];
   unknownCapabilities: string[];
   capabilities: ModelCapabilities;
 }

@@ -1,3 +1,9 @@
+import {
+  formatAppDisplayVersion,
+  normalizeBuildChannel,
+  normalizeBuildSha,
+} from "@ai-novel/shared/diagnostics";
+
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 type AppRuntimeMode = "web" | "desktop";
 type ViteRuntimeEnv = Partial<ImportMetaEnv> & {
@@ -5,6 +11,8 @@ type ViteRuntimeEnv = Partial<ImportMetaEnv> & {
   VITE_API_BASE_URL?: string;
   VITE_API_TIMEOUT_MS?: string;
   VITE_APP_VERSION?: string;
+  VITE_APP_BUILD_CHANNEL?: string;
+  VITE_APP_BUILD_SHA?: string;
 };
 type BrowserLocation = Pick<Location, "protocol" | "hostname" | "origin">;
 
@@ -14,6 +22,8 @@ interface ClientRuntimeConfig {
   apiTimeoutMs?: number | string;
   isPackaged?: boolean;
   appVersion?: string;
+  buildChannel?: string;
+  buildSha?: string;
   isPortable?: boolean;
   updateChannel?: string;
 }
@@ -42,13 +52,38 @@ function resolveAppRuntime(config: ClientRuntimeConfig): AppRuntimeMode {
   return config.mode === "desktop" ? "desktop" : "web";
 }
 
+export interface ResolvedAppBuildIdentity {
+  version: string;
+  channel: string;
+  sha: string;
+  displayVersion: string;
+}
+
+export function resolveAppBuildIdentity(input: {
+  runtimeConfig?: ClientRuntimeConfig;
+  viteEnv?: ViteRuntimeEnv;
+} = {}): ResolvedAppBuildIdentity {
+  const config = input.runtimeConfig ?? {};
+  const env = input.viteEnv ?? {};
+  const version = config.appVersion?.trim() || env.VITE_APP_VERSION?.trim() || "0.0.0";
+  const channel = normalizeBuildChannel(config.buildChannel)
+    || (config.mode === "desktop" ? normalizeBuildChannel(config.updateChannel) : "")
+    || normalizeBuildChannel(env.VITE_APP_BUILD_CHANNEL);
+  const sha = normalizeBuildSha(config.buildSha) || normalizeBuildSha(env.VITE_APP_BUILD_SHA);
+  const displayVersion = formatAppDisplayVersion(version, { channel, sha });
+  return { version, channel, sha, displayVersion };
+}
+
 const runtimeConfig = resolveRuntimeConfig();
 const viteEnv = resolveViteEnv();
-const viteAppVersion = viteEnv.VITE_APP_VERSION;
+const buildIdentity = resolveAppBuildIdentity({ runtimeConfig, viteEnv });
 
 export const APP_RUNTIME: AppRuntimeMode = resolveAppRuntime(runtimeConfig);
 export const APP_RUNTIME_IS_PACKAGED = runtimeConfig.isPackaged === true;
-export const APP_VERSION = runtimeConfig.appVersion?.trim() || viteAppVersion?.trim() || "0.0.0";
+export const APP_VERSION = buildIdentity.version;
+export const APP_BUILD_CHANNEL = buildIdentity.channel;
+export const APP_BUILD_SHA = buildIdentity.sha;
+export const APP_DISPLAY_VERSION = buildIdentity.displayVersion;
 export const APP_RUNTIME_IS_PORTABLE = runtimeConfig.isPortable === true;
 export const APP_UPDATE_CHANNEL = runtimeConfig.updateChannel?.trim() || "beta";
 

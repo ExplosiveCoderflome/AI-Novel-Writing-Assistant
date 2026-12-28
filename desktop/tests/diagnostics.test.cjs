@@ -9,7 +9,11 @@ const {
   readDesktopDiagnosticsPreference,
   writeDesktopDiagnosticsPreference,
 } = require("../dist/runtime/preferences/diagnostics");
-const { createDesktopDiagnosticsController } = require("../dist/runtime/diagnostics");
+const {
+  createDesktopDiagnosticsController,
+  readDesktopDiagnosticsBuildConfig,
+} = require("../dist/runtime/diagnostics");
+const { resolveDesktopRuntimeConfig } = require("../dist/runtime/paths");
 const { assertSandboxedPreloadSource } = require("../scripts/packaging/verify-preload-sandbox.cjs");
 
 const FAKE_DSN = "https://examplePublicKey@o0.ingest.sentry.io/0";
@@ -229,6 +233,7 @@ test("desktop main initializes diagnostics before app.whenReady() and does not r
         isPortableDesktopRuntime: () => false,
         resolveRendererClientDistDir: () => dir,
         resolveRendererIndexHtml: () => "index.html",
+        resolveDesktopResourcesDir: () => dir,
         resolveDesktopRuntimeConfig: () => ({ mode: "desktop" }),
       },
       "./runtime/access": { configureDesktopAccessToken: () => undefined },
@@ -268,6 +273,7 @@ test("desktop main initializes diagnostics before app.whenReady() and does not r
         restoreDesktopDataBackupFromPath() {},
       },
       "./runtime/diagnostics": {
+        readDesktopDiagnosticsBuildConfig: () => ({ sentryDsn: FAKE_DSN, release: "anwa-desktop@0.9.10", environment: "release", buildChannel: "release", buildSha: "" }),
         createDesktopDiagnosticsController: () => ({
           initialize: () => {
             events.push(`diagnostics-init:ready=${appReady}`);
@@ -584,7 +590,7 @@ test("desktop main IPC desktop:open-external-url permits only valid HTTPS URLs",
         resolveDesktopWindowIcon: () => "icon.ico", resolveDesktopUpdateChannel: () => "beta",
         readDesktopUpdateFeedConfig: () => ({ owner: "ExplosiveCoderflome", repo: "AI-Novel-Writing-Assistant", channel: "beta", releaseType: "prerelease" }),
         isPortableDesktopRuntime: () => false, resolveRendererClientDistDir: () => dir,
-        resolveRendererIndexHtml: () => "index.html", resolveDesktopRuntimeConfig: () => ({ mode: "desktop" }),
+        resolveRendererIndexHtml: () => "index.html", resolveDesktopResourcesDir: () => dir, resolveDesktopRuntimeConfig: () => ({ mode: "desktop" }),
       },
       "./runtime/access": { configureDesktopAccessToken: () => undefined },
       "./runtime/logging": { appendDesktopLog() {}, cleanupDesktopLogs() {}, logDesktopError: () => path.join(dir, "err.log") },
@@ -607,6 +613,7 @@ test("desktop main IPC desktop:open-external-url permits only valid HTTPS URLs",
         createBackupRestoreRelaunchArgs: () => [], restoreDesktopDataBackupFromPath() {},
       },
       "./runtime/diagnostics": {
+        readDesktopDiagnosticsBuildConfig: () => ({ sentryDsn: "", release: "anwa-desktop@0.9.10", environment: "release", buildChannel: "release", buildSha: "" }),
         createDesktopDiagnosticsController: () => ({
           initialize: () => ({ enabled: false, sentryConfigured: false, active: false, release: "anwa-desktop@0.9.10", platform: `${process.platform}-${process.arch}` }),
           getSnapshot: () => ({ enabled: false, sentryConfigured: false, active: false, release: "anwa-desktop@0.9.10", platform: `${process.platform}-${process.arch}` }),
@@ -645,4 +652,69 @@ test("desktop main IPC desktop:open-external-url permits only valid HTTPS URLs",
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("readDesktopDiagnosticsBuildConfig and resolveDesktopRuntimeConfig preserve strict version and propagate beta/release build identity", (t) => {
+  const resourcesDir = fs.mkdtempSync(path.join(os.tmpdir(), "anw-diag-build-meta-"));
+  t.after(() => fs.rmSync(resourcesDir, { recursive: true, force: true }));
+
+  const envKeys = [
+    "AI_NOVEL_BUILD_CHANNEL",
+    "AI_NOVEL_RELEASE_CHANNEL",
+    "AI_NOVEL_UPDATE_CHANNEL",
+    "AI_NOVEL_BUILD_SHA",
+    "GITHUB_SHA",
+    "SENTRY_RELEASE",
+    "SENTRY_ENVIRONMENT",
+  ];
+  const saved = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  for (const key of envKeys) delete process.env[key];
+  t.after(() => {
+    for (const key of envKeys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+
+  fs.writeFileSync(
+    path.join(resourcesDir, "diagnostics-config.json"),
+    JSON.stringify({
+      sentryDsn: FAKE_DSN,
+      environment: "beta",
+      buildChannel: "beta",
+      buildSha: "2ee2deb62f7493bba93de5a32e3b2da27fc56dee",
+    }),
+    "utf8",
+  );
+  const betaConfig = readDesktopDiagnosticsBuildConfig(resourcesDir, "0.9.11", "beta");
+  assert.equal(betaConfig.buildChannel, "beta");
+  assert.equal(betaConfig.buildSha, "2ee2deb6");
+  assert.equal(betaConfig.release, "anwa-desktop@0.9.11-beta+2ee2deb6");
+
+  const betaRuntime = resolveDesktopRuntimeConfig({
+    port: 3000,
+    isPackaged: true,
+    appVersion: "0.9.11",
+    buildChannel: betaConfig.buildChannel,
+    buildSha: betaConfig.buildSha,
+    updateChannel: "beta",
+  });
+  assert.equal(betaRuntime.appVersion, "0.9.11");
+  assert.equal(betaRuntime.buildChannel, "beta");
+  assert.equal(betaRuntime.buildSha, "2ee2deb6");
+
+  fs.writeFileSync(
+    path.join(resourcesDir, "diagnostics-config.json"),
+    JSON.stringify({
+      sentryDsn: FAKE_DSN,
+      environment: "release",
+      buildChannel: "release",
+      buildSha: "2ee2deb62f7493bba93de5a32e3b2da27fc56dee",
+    }),
+    "utf8",
+  );
+  const releaseConfig = readDesktopDiagnosticsBuildConfig(resourcesDir, "0.9.11", "release");
+  assert.equal(releaseConfig.buildChannel, "release");
+  assert.equal(releaseConfig.buildSha, "2ee2deb6");
+  assert.equal(releaseConfig.release, "anwa-desktop@0.9.11");
 });

@@ -38,6 +38,7 @@ import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { useLLMStore } from "@/store/llmStore";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import { BookOpeningBriefPanel } from "./BookOpeningBriefPanel";
 import { BookOpeningTrialDialog } from "./BookOpeningTrialDialog";
@@ -132,10 +133,24 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   const feedRef = useRef<HTMLDivElement | null>(null);
   const followBottomRef = useRef(true);
 
+  const selectedProvider = useLLMStore((state) => state.provider.trim());
+  const selectedModel = useLLMStore((state) => state.model.trim());
+  const selectedModelSelection = selectedProvider && selectedModel
+    ? { provider: selectedProvider, model: selectedModel }
+    : undefined;
+
   const visionQuery = useQuery({
-    queryKey: ["assistant-vision-capability", "book_opening"],
+    queryKey: [
+      "assistant-vision-capability",
+      "book_opening",
+      selectedModelSelection?.provider ?? "",
+      selectedModelSelection?.model ?? "",
+    ],
     queryFn: async () => {
-      const response = await getAssistantVisionCapability({ assistantKind: "book_opening" });
+      const response = await getAssistantVisionCapability({
+        assistantKind: "book_opening",
+        ...selectedModelSelection,
+      });
       return response.success ? response.data ?? null : null;
     },
     staleTime: 60_000,
@@ -246,6 +261,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
         requestText,
         writingLanguage: state?.brief?.writingLanguage ?? initialWritingLanguage,
         reasoningEnabled,
+        ...(selectedModelSelection ?? {}),
         referenceBookAnalysisId: effectiveRefAnalysisId || null,
         referenceClosenessMode: effectiveRefAnalysisId ? referenceClosenessMode : undefined,
         ...(attachmentState.attachments.length > 0 ? {

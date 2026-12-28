@@ -7,6 +7,7 @@ import { novelFactService, type NovelFactWriteItem } from "../../../fact/NovelFa
 import { extractFacts } from "../../../novelP0Utils";
 import { ChapterArtifactContentVersionError } from "../ChapterArtifactSyncResult";
 import { buildChapterArtifactContentHash } from "../ChapterArtifactContentVersion";
+import { clearDerivedArtifactInvalidation } from "../../../../novel/context/derivedArtifactInvalidation";
 
 function shortLines(values: Array<string | null | undefined>): string | null {
   const lines = [...new Set(values.map(value => compactText(value)).filter(Boolean))].slice(0, 3);
@@ -45,6 +46,11 @@ export class ChapterArtifactFactWriter {
         update: {summary, keyEvents, characterStates},
         create: {novelId: input.novelId, chapterId: input.chapterId, summary, keyEvents, characterStates},
       });
+    });
+    await clearDerivedArtifactInvalidation({
+      novelId: input.novelId,
+      chapterIds: [input.chapterId],
+      artifactKinds: ["chapter_summary"],
     });
     try {
       outlineFeedbackService.notify(input.novelId, input.chapterId);

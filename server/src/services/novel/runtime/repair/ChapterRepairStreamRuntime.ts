@@ -4,6 +4,7 @@ import type { ReviewIssue } from "@ai-novel/shared/types/novel";
 import type { StreamDoneHelpers } from "../../../../llm/streaming";
 import { prisma } from "../../../../db/prisma";
 import { streamTextPrompt } from "../../../../prompting/core/promptRunner";
+import { getCurrentInvocationChain, runWithCapturedInvocationChain, runWithInvocationChain } from "../../../../llm/compatibility";
 import { withChapterRepairContext } from "../../../../prompting/prompts/novel/chapterLayeredContext";
 import { auditService } from "../../../audit/AuditService";
 import { chapterQualityLoopService } from "../../quality/ChapterQualityLoopService";
@@ -47,6 +48,17 @@ export class ChapterRepairStreamRuntime {
   constructor(private readonly deps: ChapterRepairStreamRuntimeDeps) {}
 
   async createRepairStream(
+    novelId: string,
+    chapterId: string,
+    options: RepairOptions = {},
+  ): Promise<{
+    stream: AsyncIterable<BaseMessageChunk>;
+    onDone: (fullContent: string, helpers: StreamDoneHelpers) => Promise<void>;
+  }> {
+    return runWithInvocationChain(() => this.createRepairStreamInChain(novelId, chapterId, options));
+  }
+
+  private async createRepairStreamInChain(
     novelId: string,
     chapterId: string,
     options: RepairOptions = {},
@@ -109,10 +121,11 @@ export class ChapterRepairStreamRuntime {
     });
 
     const baselineContentHash = hashChapterContent(chapter.content ?? "");
+    const invocationChain = getCurrentInvocationChain();
     if (prepared.kind === "no_change") {
       return {
         stream: createSingleChunkStream(prepared.content),
-        onDone: async (_fullContent, helpers) => {
+        onDone: async (_fullContent, helpers) => runWithCapturedInvocationChain(invocationChain, async () => {
           await this.recheckNoChangeRepairResult({
             novelId,
             chapterId,
@@ -124,14 +137,14 @@ export class ChapterRepairStreamRuntime {
             contextPackage: assembledContextPackage,
             helpers,
           });
-        },
+        }),
       };
     }
 
     if (prepared.kind === "patched") {
       return {
         stream: createSingleChunkStream(prepared.content),
-        onDone: async (fullContent: string, helpers: StreamDoneHelpers) => {
+        onDone: async (fullContent: string, helpers: StreamDoneHelpers) => runWithCapturedInvocationChain(invocationChain, async () => {
           await this.finalizeRepairResult({
             novelId,
             chapterId,
@@ -142,14 +155,14 @@ export class ChapterRepairStreamRuntime {
             contextPackage: assembledContextPackage,
             helpers,
           });
-        },
+        }),
       };
     }
 
     const streamed = await streamTextPrompt(createHeavyRepairPromptExecution(prepared));
     return {
       stream: streamed.stream as AsyncIterable<BaseMessageChunk>,
-      onDone: async (fullContent: string, helpers: StreamDoneHelpers) => {
+      onDone: async (fullContent: string, helpers: StreamDoneHelpers) => runWithCapturedInvocationChain(invocationChain, async () => {
         const completed = await streamed.complete;
         await this.finalizeRepairResult({
           novelId,
@@ -161,7 +174,7 @@ export class ChapterRepairStreamRuntime {
           contextPackage: assembledContextPackage,
           helpers,
         });
-      },
+      }),
     };
   }
 

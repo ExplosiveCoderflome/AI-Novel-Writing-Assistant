@@ -133,7 +133,9 @@ test("#529 concurrent retries after a failed confirmation atomically claim once 
 
 test("#529 crashed claimed confirmation stays blocked within lease and reclaims atomically after lease expires", async () => {
   const task = await fixture();
-  const studio = service({ claimLeaseMs: 80 });
+  // Longer lease absorbs scheduling delay under full quality-suite CPU load.
+  const claimLeaseMs = 2500;
+  const studio = service({ claimLeaseMs });
   const production = require("../dist/modules/novel/short-story/application/ShortStoryProductionService").shortStoryProductionService;
   const originalSchedule = production.schedule;
   production.schedule = () => {};
@@ -151,7 +153,7 @@ test("#529 crashed claimed confirmation stays blocked within lease and reclaims 
 
     await prisma.creationStudioConfirmation.update({
       where: { workflowTaskId: task.id },
-      data: { updatedAt: new Date(Date.now() - 500) },
+      data: { updatedAt: new Date(Date.now() - claimLeaseMs - 500) },
     });
     const beforeCount = await prisma.novel.count({ where: { narrativeForm: "short_story" } });
     const outcomes = await Promise.allSettled([

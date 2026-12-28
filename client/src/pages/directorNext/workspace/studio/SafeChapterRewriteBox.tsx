@@ -1,19 +1,20 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, FileDiff, Loader2, RotateCcw } from "lucide-react";
+import { Check, FileDiff, Loader2, RotateCcw, Sparkles } from "lucide-react";
 import type {
-  SafeChapterRewriteCandidate,
-  SecondDraftProposalItem,
+  SafeChapterRewritePreviewResult,
   SecondDraftUndoReceipt,
 } from "@ai-novel/shared/types/novel";
 import {
   applyNovelSecondDraftProposals,
+  generateSafeWholeChapterRewrite,
   previewSafeWholeChapterRewrite,
   undoNovelSecondDraftReceipt,
 } from "@/api/novel";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
-import { presentErrorMessage, useTranslation } from "@/i18n";
+import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
+import { useLLMStore } from "@/store/llmStore";
 import { readableChapter, type WorkspaceChapter } from "../model";
 
 interface SafeChapterRewriteBoxProps {
@@ -25,6 +26,7 @@ interface SafeChapterRewriteBoxProps {
 export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: SafeChapterRewriteBoxProps) {
   const { t } = useTranslation("directorNext");
   const queryClient = useQueryClient();
+  const llm = useLLMStore();
 
   const readableChapters = useMemo(
     () => chapters.filter(readableChapter).sort((a, b) => a.order - b.order),
@@ -36,10 +38,7 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
     : (readableChapters[0]?.id ?? "");
   const [candidateContent, setCandidateContent] = useState("");
   const [reason, setReason] = useState("");
-  const [previewData, setPreviewData] = useState<{
-    candidate: SafeChapterRewriteCandidate;
-    proposal: SecondDraftProposalItem;
-  } | null>(null);
+  const [previewData, setPreviewData] = useState<SafeChapterRewritePreviewResult | null>(null);
   const [undoReceipt, setUndoReceipt] = useState<SecondDraftUndoReceipt | null>(null);
 
   const previewMutation = useMutation({
@@ -54,7 +53,29 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
       return response.data;
     },
     onSuccess: (data) => {
-      setPreviewData({ candidate: data.candidate, proposal: data.proposal });
+      setPreviewData(data);
+      setUndoReceipt(null);
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
+    },
+  });
+
+  const aiGenerateMutation = useMutation({
+    mutationFn: async () => {
+      const response = await generateSafeWholeChapterRewrite(novelId, effectiveChapterId, {
+        reason: reason.trim() || t("readerStudio.safeRewrite.defaultReason"),
+        provider: llm.provider,
+        model: llm.model,
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error || t("readerStudio.secondDraft.runError"));
+      }
+      return response.data;
+    },
+    onSuccess: (data) => {
+      setCandidateContent(data.candidate.candidateContent);
+      setPreviewData(data);
       setUndoReceipt(null);
     },
     onError: (error) => {
@@ -70,7 +91,8 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
         label: `safe-rewrite:ch${previewData.candidate.chapterOrder}`,
       });
       if (!response.success || !response.data || response.data.appliedIds.length === 0) {
-        const failReason = response.data?.failedItems?.[0]?.reason;
+        const firstFailed = response.data?.failedItems?.[0];
+        const failReason = firstFailed ? localizeMessage(firstFailed.uiMessage, firstFailed.reason) : undefined;
         throw new Error(failReason || response.error || t("readerStudio.secondDraft.runError"));
       }
       return response.data;
@@ -80,10 +102,16 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
       setCandidateContent("");
       setReason("");
       if (data.undoReceipt) setUndoReceipt(data.undoReceipt);
+      if (data.warnings?.length) {
+        for (const warning of data.warnings) {
+          toast.info(localizeMessage(warning.uiMessage, warning.message));
+        }
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["director-book-history", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["director-workspace-chapter-prose", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] }),
       ]);
       toast.success(t("readerStudio.safeRewrite.appliedToast"));
     },
@@ -106,9 +134,10 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
         toast.success(t("readerStudio.safeRewrite.undoneToast"));
       }
       if (data.blockedItems.length > 0) {
+        const firstBlocked = data.blockedItems[0];
         toast.error(t("readerStudio.secondDraft.undoBlocked", {
           count: data.blockedItems.length,
-          reason: data.blockedItems[0]?.reason ?? "",
+          reason: firstBlocked ? localizeMessage(firstBlocked.uiMessage, firstBlocked.reason) : "",
         }));
       }
       setUndoReceipt((prev) => {
@@ -120,6 +149,7 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
         queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["director-book-history", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["director-workspace-chapter-prose", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] }),
       ]);
     },
     onError: (error) => {
@@ -130,6 +160,8 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
   if (readableChapters.length === 0) {
     return null;
   }
+
+  const busy = previewMutation.isPending || aiGenerateMutation.isPending;
 
   return (
     <section className="space-y-4 border-t border-border/60 pt-6">
@@ -161,7 +193,7 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
             <span>{t("readerStudio.safeRewrite.chapterLabel")}</span>
             <select
               value={effectiveChapterId}
-              disabled={preview || previewMutation.isPending}
+              disabled={preview || busy}
               onChange={(e) => {
                 setSelectedChapterId(e.target.value);
                 setPreviewData(null);
@@ -181,7 +213,7 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
             <input
               type="text"
               value={reason}
-              disabled={preview || previewMutation.isPending}
+              disabled={preview || busy}
               onChange={(e) => {
                 setReason(e.target.value);
                 setPreviewData(null);
@@ -197,7 +229,7 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
           <textarea
             rows={4}
             value={candidateContent}
-            disabled={preview || previewMutation.isPending}
+            disabled={preview || busy}
             onChange={(e) => {
               setCandidateContent(e.target.value);
               setPreviewData(null);
@@ -207,7 +239,22 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
           />
         </label>
 
-        <div className="flex justify-end">
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-9 gap-1.5"
+            disabled={preview || !effectiveChapterId || aiGenerateMutation.isPending}
+            onClick={() => aiGenerateMutation.mutate()}
+          >
+            {aiGenerateMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+            <span>
+              {aiGenerateMutation.isPending
+                ? t("readerStudio.safeRewrite.aiGenerating")
+                : t("readerStudio.safeRewrite.aiGenerateAction")}
+            </span>
+          </Button>
           <Button
             type="button"
             size="sm"
@@ -248,6 +295,18 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
               <div className="mb-1 font-medium text-primary">{t("readerStudio.secondDraft.afterLabel")}</div>
               <p className="whitespace-pre-wrap leading-5 text-foreground">{previewData.candidate.candidateContent}</p>
             </div>
+          </div>
+          <div className="space-y-1 text-xs text-muted-foreground">
+            <p className="font-medium text-foreground">{t("readerStudio.safeRewrite.impactHeading")}</p>
+            {previewData.impactReport ? (
+              <>
+                <p>{t("readerStudio.safeRewrite.impactLayer1", { count: previewData.impactReport.layer1Invalidation.length })}</p>
+                <p>{t("readerStudio.safeRewrite.impactLayer2", { count: previewData.impactReport.layer2FactualConflicts.length })}</p>
+                <p>{t("readerStudio.safeRewrite.impactLayer3", { count: previewData.impactReport.layer3MotivationReview.length })}</p>
+              </>
+            ) : (
+              <p>{t("readerStudio.safeRewrite.impactUnavailable")}</p>
+            )}
           </div>
         </div>
       ) : null}

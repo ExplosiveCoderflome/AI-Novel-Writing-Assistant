@@ -10,9 +10,12 @@ import {
   SECOND_DRAFT_PASS_TYPES,
   SECOND_DRAFT_PROPOSAL_STATUSES,
 } from "@ai-novel/shared/types/novel/secondDraftEdit";
-import { readConfirmedBookUnderstanding } from "../../../../services/novel/understanding";
+import {
+  previewBookGoalChangeImpact,
+  readConfirmedBookUnderstanding,
+} from "../../../../services/novel/understanding";
 import { analyzeHistoricalChapterManualEditImpact } from "../../../../services/novel/context";
-import { runIndependentReaderColdRead } from "../../../../services/novel/reader";
+import { readSavedReaderMemories, runIndependentReaderColdRead } from "../../../../services/novel/reader";
 import {
   confirmAuthorPreference,
   proposeAuthorPreferencesFromEdits,
@@ -21,15 +24,20 @@ import {
 } from "../../../../services/novel/personalization";
 import {
   applySecondDraftProposals,
+  generateAiSafeChapterRewrite,
   generateSecondDraftPlan,
-  prepareSafeChapterRewriteCandidate,
+  getSecondDraftSessionView,
+  previewSafeChapterRewriteWithImpact,
   undoSecondDraftReceipt,
+  updateSecondDraftPendingSession,
 } from "../../../../services/novel/editing";
 import {
   exploreIsolatedStoryBranches,
-  mergeStoryBranchSceneToChapter,
   previewStoryBranchMerge,
+  STORY_BRANCH_MERGE_DISABLED_CODE,
+  STORY_BRANCH_MERGE_DISABLED_MESSAGE,
 } from "../../../../services/novel/branching";
+import { registerNovelV1PreferenceRoutes } from "./novelV1PreferenceRoutes"; // Batch3-D3
 
 const ruleParamsSchema = z.object({
   id: z.string().trim().min(1),
@@ -49,10 +57,18 @@ const readerColdReadBodySchema = z.object({
   includeCurveDiagnosis: z.boolean().optional(),
   provider: z.string().trim().min(1).optional(),
   model: z.string().trim().min(1).optional(),
+  // Batch3-D1
+  revisionId: z.string().trim().min(1).optional(),
+  branchId: z.string().trim().min(1).optional(),
+  standaloneMode: z.boolean().optional(),
+  allowStandaloneSingleChapter: z.boolean().optional(),
 }).refine(
   (v) => v.fromChapterOrder == null || v.toChapterOrder >= v.fromChapterOrder,
   { message: "结束章节号不能小于起始章节号" },
 );
+
+// Batch3-D1
+const readerPersonaQuerySchema = z.enum(READER_PERSONA_TYPES).default("target_reader");
 
 const confirmPreferenceBodySchema = z.object({
   dimension: z.enum(AUTHOR_PREFERENCE_DIMENSIONS),
@@ -135,8 +151,8 @@ const secondDraftUndoEntrySchema = z.object({
   proposalId: z.string().trim().min(1),
   chapterId: z.string().trim().min(1),
   chapterOrder: z.number().int().min(1),
-  beforeContent: z.string(),
-  afterContent: z.string(),
+  beforeContent: z.string().optional(),
+  afterContent: z.string().optional(),
   beforeContentHash: z.string().trim().min(1),
   afterContentHash: z.string().trim().min(1),
 });
@@ -163,6 +179,18 @@ const secondDraftUndoBodySchema = z.object({
 const safeRewritePreviewBodySchema = z.object({
   candidateContent: z.string().min(1),
   reason: z.string().trim().min(1).max(400),
+});
+
+const safeRewriteGenerateBodySchema = z.object({
+  reason: z.string().trim().min(1).max(400),
+  provider: z.string().trim().min(1).optional(),
+  model: z.string().trim().min(1).optional(),
+});
+
+const secondDraftSessionUpdateBodySchema = z.object({
+  excludedProposalIds: z.array(z.string().trim().min(1)).max(50).optional(),
+  proposalStatuses: z.record(z.string().trim().min(1), z.enum(SECOND_DRAFT_PROPOSAL_STATUSES)).optional(),
+  clearSession: z.boolean().optional(),
 });
 
 const branchingExploreBodySchema = z.object({
@@ -211,12 +239,11 @@ const branchingPreviewMergeBodySchema = z.object({
   targetChapterId: z.string().trim().min(1).optional(),
 });
 
-const branchingMergeBodySchema = z.object({
-  session: storyBranchSessionSchema,
-  branchId: z.string().trim().min(1),
-  targetChapterId: z.string().trim().min(1),
-  mode: z.enum(["whole_route", "single_trial_scene"]),
-  expectedTargetChapterHash: z.string().trim().min(1).optional(),
+const goalChangePreviewBodySchema = z.object({
+  nextEndingDirection: z.string().trim().max(1000).nullable().optional(),
+  nextCoreConflict: z.string().trim().max(1000).nullable().optional(),
+  nextForbiddenDirections: z.array(z.string().trim().min(1).max(300)).max(40).optional(),
+  nextStyleTone: z.string().trim().max(500).nullable().optional(),
 });
 
 function paramStr(value: string | string[] | undefined): string {
@@ -233,15 +260,40 @@ export function registerNovelV1StudioRoutes(deps: {
 }): void {
   const { router, idParamsSchema } = deps;
 
-  // D2: Confirmed book understanding summary
+  // D2: Confirmed book understanding summary (optionally scoped to asOfChapter)
   router.get("/:id/v1/understanding", validate({ params: idParamsSchema }), async (req, res, next) => {
     try {
-      const data = await readConfirmedBookUnderstanding(paramStr(req.params.id));
+      const asOfChapter = typeof req.query.asOfChapter === "string"
+        && Number.isInteger(Number(req.query.asOfChapter))
+        && Number(req.query.asOfChapter) >= 1
+        ? Number(req.query.asOfChapter)
+        : undefined;
+      const data = await readConfirmedBookUnderstanding(
+        paramStr(req.params.id),
+        asOfChapter !== undefined ? { asOfChapter } : undefined,
+      );
       res.json({ success: true, data });
     } catch (error) {
       next(error);
     }
   });
+
+  // D2: Read-only preview of how changing book goal affects already-written chapters & payoffs
+  router.post(
+    "/:id/v1/understanding/goal-change-preview",
+    validate({ params: idParamsSchema, body: goalChangePreviewBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await previewBookGoalChangeImpact({
+          novelId: paramStr(req.params.id),
+          ...req.body,
+        });
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
 
   // D1: Independent AI reader cold read & reading curve
   router.post(
@@ -260,7 +312,21 @@ export function registerNovelV1StudioRoutes(deps: {
     },
   );
 
+  // Batch3-D1: saved reading memories with staleness against the current manuscript
+  router.get("/:id/v1/reader/memories", validate({ params: idParamsSchema }), async (req, res, next) => {
+    try {
+      const data = await readSavedReaderMemories({
+        novelId: paramStr(req.params.id),
+        persona: readerPersonaQuerySchema.parse(req.query.persona),
+      });
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // D3: Author preference stack read, propose, confirm, revoke
+  registerNovelV1PreferenceRoutes({ router, idParamsSchema }); // Batch3-D3
   router.get("/:id/v1/preferences", validate({ params: idParamsSchema }), async (req, res, next) => {
     try {
       const chapterOrder = typeof req.query.chapterOrder === "string" && Number.isFinite(Number(req.query.chapterOrder))
@@ -328,7 +394,32 @@ export function registerNovelV1StudioRoutes(deps: {
     }
   });
 
-  // D7: Core second-draft plan, selective apply, undo, and safe whole-chapter rewrite preview (#647)
+  // D7: Core second-draft plan, selective apply, undo, session persistence, and safe whole-chapter rewrite (#647)
+  router.get("/:id/v1/second-draft/session", validate({ params: idParamsSchema }), async (req, res, next) => {
+    try {
+      const data = await getSecondDraftSessionView(paramStr(req.params.id));
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put(
+    "/:id/v1/second-draft/session",
+    validate({ params: idParamsSchema, body: secondDraftSessionUpdateBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await updateSecondDraftPendingSession({
+          novelId: paramStr(req.params.id),
+          ...req.body,
+        });
+        res.json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
   router.post(
     "/:id/v1/second-draft/plan",
     validate({ params: idParamsSchema, body: secondDraftPlanBodySchema }),
@@ -382,17 +473,40 @@ export function registerNovelV1StudioRoutes(deps: {
     validate({ params: chapterTargetParamsSchema, body: safeRewritePreviewBodySchema }),
     async (req, res, next) => {
       try {
-        const data = await prepareSafeChapterRewriteCandidate({
+        const data = await previewSafeChapterRewriteWithImpact({
           novelId: paramStr(req.params.id),
           chapterId: paramStr(req.params.chapterId),
           candidateContent: req.body.candidateContent,
           reason: req.body.reason,
         });
         if (!data.ok) {
-          res.status(409).json({ success: false, error: data.reason });
+          res.status(409).json({ success: false, error: data.reason, uiMessage: data.uiMessage });
           return;
         }
-        res.json({ success: true, data });
+        res.json({ success: true, data: data.preview });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:id/v1/chapters/:chapterId/safe-rewrite-generate",
+    validate({ params: chapterTargetParamsSchema, body: safeRewriteGenerateBodySchema }),
+    async (req, res, next) => {
+      try {
+        const data = await generateAiSafeChapterRewrite({
+          novelId: paramStr(req.params.id),
+          chapterId: paramStr(req.params.chapterId),
+          reason: req.body.reason,
+          provider: req.body.provider,
+          model: req.body.model,
+        });
+        if (!data.ok) {
+          res.status(409).json({ success: false, error: data.reason, uiMessage: data.uiMessage });
+          return;
+        }
+        res.json({ success: true, data: data.preview });
       } catch (error) {
         next(error);
       }
@@ -452,21 +566,20 @@ export function registerNovelV1StudioRoutes(deps: {
 
   router.post(
     "/:id/v1/branching/merge",
-    validate({ params: idParamsSchema, body: branchingMergeBodySchema }),
-    async (req, res, next) => {
-      try {
-        const data = await mergeStoryBranchSceneToChapter({
-          novelId: paramStr(req.params.id),
-          ...req.body,
-        });
-        if (!data.merged) {
-          res.status(409).json({ success: false, error: data.reason, data });
-          return;
-        }
-        res.json({ success: true, data });
-      } catch (error) {
-        next(error);
-      }
+    validate({ params: idParamsSchema }),
+    (_req, res) => {
+      res.status(403).json({
+        success: false,
+        code: STORY_BRANCH_MERGE_DISABLED_CODE,
+        error: STORY_BRANCH_MERGE_DISABLED_MESSAGE,
+        uiMessage: { key: "serviceErrors:storyBranchMergeDisabled" },
+        data: {
+          merged: false,
+          reason: STORY_BRANCH_MERGE_DISABLED_MESSAGE,
+          uiMessage: { key: "serviceErrors:storyBranchMergeDisabled" },
+          prerequisiteWarnings: [],
+        },
+      });
     },
   );
 }

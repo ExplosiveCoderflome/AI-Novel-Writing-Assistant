@@ -1,7 +1,15 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
+import {
+  quoteAmbiguousMessage,
+  quoteNotFoundMessage,
+  quoteTooShortMessage,
+} from "./reviewMessages";
+
 export interface QuoteAnchorVerificationResult {
   verified: boolean;
   paragraph: number;
   rejectionReason?: string;
+  rejectionReasonUiMessage?: UiMessage;
 }
 
 const WHITESPACE_AND_PUNCT_RE = /[\s\u3000.,!?;:'"“”‘’()（）[\]【】、，。！？；：…—\-·]/g;
@@ -31,10 +39,12 @@ export function anchorAndVerifyQuoteInParagraphs(
 ): QuoteAnchorVerificationResult {
   const quote = rawQuote.trim();
   if (quote.length < 2) {
+    const msg = quoteTooShortMessage();
     return {
       verified: false,
       paragraph: paragraphNumber,
-      rejectionReason: "引句过短，无法在正文中可靠核验",
+      rejectionReason: msg.text,
+      rejectionReasonUiMessage: msg.uiMessage,
     };
   }
 
@@ -53,16 +63,20 @@ export function anchorAndVerifyQuoteInParagraphs(
   }
 
   if (matchingParagraphs.length > 1) {
+    const msg = quoteAmbiguousMessage(matchingParagraphs);
     return {
       verified: false,
       paragraph: paragraphNumber,
-      rejectionReason: `该原句在多段重复出现（第 ${matchingParagraphs.join("、")} 段），无法唯一定位`,
+      rejectionReason: msg.text,
+      rejectionReasonUiMessage: msg.uiMessage,
     };
   }
 
+  const notFound = quoteNotFoundMessage();
   return {
     verified: false,
     paragraph: paragraphNumber,
-    rejectionReason: "正文中未找到该连续原句（疑似改写、拼凑或跨段），已标记为未核验",
+    rejectionReason: notFound.text,
+    rejectionReasonUiMessage: notFound.uiMessage,
   };
 }

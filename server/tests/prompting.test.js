@@ -2391,3 +2391,72 @@ test("streamStructuredPrompt can recover with semantic retry after streamed outp
     setPromptRunnerStructuredInvokerForTests();
   }
 });
+
+test("F1.4 frozen acceptance execute keeps prepare context and semantic-retry route fields", async () => {
+  resetPromptQualityTelemetryForTests();
+  const calls = [];
+  const frozenContext = {
+    blocks: [{ id: "kept", group: "review", content: "保留块", estimatedTokens: 4 }],
+    selectedBlockIds: ["kept"],
+    droppedBlockIds: ["dropped-review"],
+    summarizedBlockIds: ["summarized-review"],
+    estimatedInputTokens: 12,
+    writingLanguage: "zh-CN",
+    blockGroupsById: { kept: "review" },
+  };
+  setPromptRunnerStructuredInvokerForTests(async (input) => {
+    calls.push(input);
+    return {
+      data: { ok: calls.length > 1 },
+      repairUsed: false,
+      repairAttempts: 0,
+    };
+  });
+
+  try {
+    const result = await runStructuredPrompt({
+      asset: {
+        id: "test.frozen.acceptance",
+        version: "v1",
+        taskType: "review",
+        mode: "structured",
+        outputSchema: {},
+        render: () => [{ role: "human", content: "should-not-rerender" }],
+        semanticRetryPolicy: { maxAttempts: 1 },
+        postValidate: (output) => {
+          if (!output?.ok) throw new Error("semantic retry needed");
+          return output;
+        },
+      },
+      promptInput: {},
+      frozenMessages: [{ role: "human", content: "frozen-acceptance-prompt" }],
+      frozenContext,
+      options: {
+        provider: "openai",
+        model: "frozen-model",
+        baseURL: "http://frozen-route",
+        requestProtocol: "openai_compatible",
+        structuredStrategy: "prompt_json",
+        reasoningEffort: "high",
+      },
+    });
+
+    assert.equal(calls.length, 2, "postValidate failure must trigger one semantic retry");
+    assert.match(calls[1].label, /#semantic-retry-1$/);
+    for (const call of calls) {
+      assert.equal(call.baseURL, "http://frozen-route");
+      assert.equal(call.requestProtocol, "openai_compatible");
+      assert.equal(call.structuredStrategy, "prompt_json");
+      assert.equal(call.reasoningEffort, "high");
+      assert.deepEqual(call.promptMeta.droppedContextBlockIds, ["dropped-review"]);
+      assert.deepEqual(call.promptMeta.summarizedContextBlockIds, ["summarized-review"]);
+      assert.deepEqual(call.promptMeta.contextBlockIds, ["kept"]);
+      assert.equal(call.promptMeta.estimatedInputTokens, 12);
+    }
+    assert.deepEqual(result.meta.invocation.droppedContextBlockIds, ["dropped-review"]);
+    assert.deepEqual(result.meta.invocation.summarizedContextBlockIds, ["summarized-review"]);
+    assert.equal(result.output.ok, true);
+  } finally {
+    setPromptRunnerStructuredInvokerForTests();
+  }
+});

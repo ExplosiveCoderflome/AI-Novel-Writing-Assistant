@@ -7,6 +7,12 @@ const { prisma } = require("../dist/db/prisma.js");
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const modelRouter = require("../dist/llm/modelRouter.js");
 const { ChapterWritingGraph } = require("../dist/services/novel/chapterWritingGraph.js");
+const { attachLLMUsageTracking, runWithCapturedInvocationChain } = require("../dist/llm/compatibility/index.js");
+const routeFallbackSettings = require("../dist/llm/routeFallbackSettings.js");
+const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
+const { genreTreePrompt } = require("../dist/prompting/prompts/genre/genre.prompts.js");
+const { buildChapterWriterContextBlocks } = require("../dist/prompting/prompts/novel/chapterLayeredContext.js");
+const { buildChapterChangeReport } = require("../dist/app/director/workspace/chapterChangeReport.js");
 const {
   CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE,
   CHAPTER_INVOCATION_RECEIPT_LOG_TYPE,
@@ -214,6 +220,16 @@ function flattenMessages(messages) {
     .join("\n---\n");
 }
 
+function trackMockClient(client) {
+  if (typeof client.batch !== "function") {
+    client.batch = async () => [];
+  }
+  return attachLLMUsageTracking(client, {
+    provider: "offline_mock",
+    model: "rain-mailbox-stub",
+  });
+}
+
 test("F0.3 baseline: rain-mailbox triggers writer_draft + writer_extend on mock transport and records current receipt overwrite", async () => {
   await seedRainNovels();
 
@@ -240,7 +256,7 @@ test("F0.3 baseline: rain-mailbox triggers writer_draft + writer_extend on mock 
     routeMaxTokens: 2048,
   });
 
-  promptRunner.setPromptRunnerLLMFactoryForTests(async () => ({
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => trackMockClient({
     async *stream(messages) {
       const idx = capturedCalls.length;
       const text = flattenMessages(messages);
@@ -320,6 +336,11 @@ test("F0.3 baseline: rain-mailbox triggers writer_draft + writer_extend on mock 
     assert.equal(detailed.length, 2, "expected 2 detailed invocation receipts (writer_draft + writer_extend)");
     assert.deepEqual(detailed.map((item) => item.stage), ["writer_draft", "writer_extend"]);
     assert.notEqual(detailed[0].invocationId, detailed[1].invocationId);
+    assert.ok(detailed[0].chainId, "draft receipt must capture a real chainId");
+    assert.equal(detailed[0].chainId, detailed[1].chainId, "draft and extend must share one chain");
+    assert.equal(detailed[0].attemptNumber, 1);
+    assert.equal(detailed[1].attemptNumber, 2);
+    assert.equal(detailed[1].parentInvocationId, detailed[0].invocationId);
     assert.ok(detailed[0].contextFingerprint.length > 0);
     assert.ok(detailed[1].contextFingerprint.length > 0);
 
@@ -583,5 +604,475 @@ test("F0.3 + F0.4 counterexamples: manual edit protection, sibling chapter/cross
     assert.equal(afterFailure.content, fixture.authorManualEdit.content, "diagnostic write failure must never roll back prose");
   } finally {
     prisma.directorNextArtifact.upsert = origUpsert;
+  }
+});
+
+test("F1.3 Positive: drafting + expansion + fallback retry = 3 transports, same chain, contentHash fingerprints, cache/reject add 0", async () => {
+  await seedRainNovels();
+  const novelId = fixture.novel.id;
+  const chapterId = fixture.targetChapter.chapterId;
+  const chainId = "chain-draft-extend-fallback";
+  let transportCount = 0;
+
+  const draft = await recordChapterContextDeliveryReceipt({
+    novelId,
+    chapterId,
+    invocationId: "inv-pos-draft",
+    chainId,
+    attemptNumber: 1,
+    promptId: "novel.chapter.writer",
+    promptVersion: "v12",
+    stage: "writer_draft",
+    provider: "primary",
+    model: "m1",
+    selectedBlocks: [{ id: "rag_key_02", group: "rag_context", content: "A" }],
+    droppedBlockIds: [],
+    summarizedBlockIds: [],
+  });
+  transportCount += 1;
+
+  const extend = await recordChapterContextDeliveryReceipt({
+    novelId,
+    chapterId,
+    invocationId: "inv-pos-extend",
+    chainId,
+    parentInvocationId: "inv-pos-draft",
+    attemptNumber: 1,
+    promptId: "novel.chapter.writer",
+    promptVersion: "v12",
+    stage: "writer_extend",
+    provider: "primary",
+    model: "m1",
+    selectedBlocks: [{ id: "rag_key_02", group: "rag_context", content: "B" }],
+    droppedBlockIds: [],
+    summarizedBlockIds: [],
+  });
+  transportCount += 1;
+
+  const fallback = await recordChapterContextDeliveryReceipt({
+    novelId,
+    chapterId,
+    invocationId: "inv-pos-fallback",
+    chainId,
+    parentInvocationId: "inv-pos-extend",
+    attemptNumber: 2,
+    promptId: "novel.chapter.writer",
+    promptVersion: "v12",
+    stage: "writer_extend",
+    provider: "fallback",
+    model: "m2",
+    fallbackUsed: true,
+    selectedBlocks: [{ id: "rag_key_02", group: "rag_context", content: "B" }],
+    droppedBlockIds: [],
+    summarizedBlockIds: [],
+  });
+  transportCount += 1;
+
+  assert.equal(transportCount, 3);
+  assert.ok(draft.includedMaterials[0].contentHash);
+  assert.ok(extend.includedMaterials[0].contentHash);
+  assert.notEqual(draft.includedMaterials[0].contentHash, extend.includedMaterials[0].contentHash, "equal-length A/B must differ by contentHash");
+  assert.equal(fallback.includedMaterials[0].contentHash, extend.includedMaterials[0].contentHash);
+
+  const detailed = await readChapterInvocationReceipts(novelId, chapterId);
+  const chainEntries = detailed.filter((item) => item.chainId === chainId);
+  assert.equal(chainEntries.length, 3, "draft + extend + fallback must share one chain with 3 entries");
+  assert.deepEqual(new Set(chainEntries.map((item) => item.chainId)), new Set([chainId]));
+
+  // Cache hit / author-rejected candidate / decision replay must not add transport or receipt rows.
+  const beforeReplayCount = (await readChapterInvocationReceipts(novelId, chapterId)).length;
+  const { replayChapterDecision } = require("../scripts/writing-eval/replay.cjs");
+  const replay = replayChapterDecision({
+    content: "author-rejected-candidate",
+    runtimePackage: {
+      audit: { score: { overall: 90 }, hasBlockingIssues: false, openIssues: [], reports: [] },
+      context: { styleContext: null },
+      meta: { shouldPauseForAcceptance: false, repairDirectives: [] },
+      obligationCoverage: { missing: [] },
+    },
+    baselinePolicy: { qualityThreshold: 80, autoRepair: false, repairMode: "detect_only", maxRetries: 0, executionCostMode: "balanced" },
+  });
+  assert.equal(replay.modelCalls, 0);
+  assert.equal(replay.officialWrites, 0);
+  const afterReplayCount = (await readChapterInvocationReceipts(novelId, chapterId)).length;
+  assert.equal(afterReplayCount, beforeReplayCount, "replay / author-reject must not double-bill or add receipts");
+});
+
+test("F1.3 chain capture: drafting + expansion + fallback retry share one chain through real transport identity", async () => {
+  await seedRainNovels();
+  const novelId = fixture.novel.id;
+  const chapterId = fixture.targetChapter.chapterId;
+  await prisma.directorNextArtifact.deleteMany({
+    where: { novelId, type: { in: [CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE, CHAPTER_INVOCATION_RECEIPT_LOG_TYPE] } },
+  });
+
+  const origResolveModel = modelRouter.resolveModel;
+  modelRouter.resolveModel = async () => ({
+    provider: "offline_mock",
+    model: "rain-mailbox-stub",
+    temperature: 0.7,
+    maxTokens: 2048,
+    routeMaxTokens: 2048,
+  });
+
+  let transportCount = 0;
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => trackMockClient({
+    async *stream() {
+      transportCount += 1;
+      const output = transportCount === 1
+        ? fixture.mockTransport.writerDraft.output
+        : fixture.mockTransport.writerExtend.output;
+      yield { content: output };
+    },
+    async invoke() {
+      transportCount += 1;
+      return { content: fixture.mockTransport.writerExtend.output };
+    },
+  }));
+
+  try {
+    const graph = new ChapterWritingGraph({
+      enforceOpeningDiversity: async (_novelId, _order, _title, content) => ({
+        content,
+        rewritten: false,
+        maxSimilarity: 0,
+      }),
+      saveDraftAndArtifacts: async () => {},
+      logInfo: () => {},
+      logWarn: () => {},
+    });
+    const result = await graph.createChapterStream({
+      novelId,
+      novelTitle: fixture.novel.title,
+      chapter: {
+        id: chapterId,
+        title: fixture.targetChapter.title,
+        order: fixture.targetChapter.order,
+        targetWordCount: fixture.targetChapter.targetWordCount,
+      },
+      contextPackage: buildRainMailboxContextPackage(),
+      options: { provider: "offline_mock", model: "rain-mailbox-stub" },
+    });
+    let streamedDraft = "";
+    for await (const chunk of result.stream) {
+      streamedDraft += typeof chunk.content === "string" ? chunk.content : "";
+    }
+    await result.onDone(streamedDraft);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const afterWriter = await readChapterInvocationReceipts(novelId, chapterId);
+    assert.equal(afterWriter.length, 2, "draft + extend must record two real transport receipts");
+    const chain = {
+      id: afterWriter[1].chainId,
+      next: afterWriter[1].attemptNumber,
+      parentId: afterWriter[1].invocationId,
+    };
+    assert.ok(chain.id);
+
+    await runWithCapturedInvocationChain(chain, () => promptRunner.runTextPrompt({
+      asset: chapterWriterPrompt,
+      promptInput: {
+        novelTitle: fixture.novel.title,
+        chapterOrder: fixture.targetChapter.order,
+        chapterTitle: fixture.targetChapter.title,
+        mode: "draft",
+      },
+      contextBlocks: buildChapterWriterContextBlocks(buildRainMailboxContextPackage().chapterWriteContext),
+      options: {
+        provider: "offline_mock",
+        model: "rain-mailbox-stub",
+        novelId,
+        chapterId,
+        stage: "chapter_repair",
+        triggerReason: "fallback_retry",
+      },
+    }));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const detailed = await readChapterInvocationReceipts(novelId, chapterId);
+    assert.equal(transportCount, 3, "drafting + expansion + fallback retry must produce 3 transports");
+    assert.equal(detailed.length, 3);
+    assert.equal(new Set(detailed.map((item) => item.chainId)).size, 1);
+    assert.deepEqual(detailed.map((item) => item.attemptNumber), [1, 2, 3]);
+    assert.equal(detailed[2].parentInvocationId, detailed[1].invocationId);
+    assert.notEqual(detailed[0].invocationId, detailed[2].invocationId);
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+    modelRouter.resolveModel = origResolveModel;
+  }
+});
+
+test("F1.3 capture: pre-transport failure must not reuse the previous invocation identity", async () => {
+  await seedRainNovels();
+  const novelId = fixture.novel.id;
+  const chapterId = fixture.targetChapter.chapterId;
+  await prisma.directorNextArtifact.deleteMany({
+    where: { novelId, type: { in: [CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE, CHAPTER_INVOCATION_RECEIPT_LOG_TYPE] } },
+  });
+
+  const origResolveModel = modelRouter.resolveModel;
+  modelRouter.resolveModel = async () => ({
+    provider: "offline_mock",
+    model: "rain-mailbox-stub",
+    temperature: 0.7,
+    maxTokens: 2048,
+    routeMaxTokens: 2048,
+  });
+
+  let shouldFail = false;
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => {
+    if (shouldFail) {
+      throw new Error("simulated resolve failure before transport");
+    }
+    return trackMockClient({
+      async *stream() {
+        yield { content: fixture.mockTransport.writerDraft.output };
+      },
+      async invoke() {
+        return { content: fixture.mockTransport.writerDraft.output };
+      },
+    });
+  });
+
+  const writerRequest = {
+    asset: chapterWriterPrompt,
+    promptInput: {
+      novelTitle: fixture.novel.title,
+      chapterOrder: fixture.targetChapter.order,
+      chapterTitle: fixture.targetChapter.title,
+      mode: "draft",
+    },
+    contextBlocks: buildChapterWriterContextBlocks(buildRainMailboxContextPackage().chapterWriteContext),
+    options: {
+      provider: "offline_mock",
+      model: "rain-mailbox-stub",
+      novelId,
+      chapterId,
+      stage: "writer_draft",
+      triggerReason: "chapter_initial_draft",
+    },
+  };
+
+  try {
+    await promptRunner.runTextPrompt(writerRequest);
+    await new Promise((resolve) => setImmediate(resolve));
+    const afterSuccess = await readChapterInvocationReceipts(novelId, chapterId);
+    assert.equal(afterSuccess.length, 1);
+    const successId = afterSuccess[0].invocationId;
+    assert.ok(successId);
+
+    shouldFail = true;
+    await assert.rejects(() => promptRunner.runTextPrompt({
+      ...writerRequest,
+      options: { ...writerRequest.options, stage: "writer_extend", triggerReason: "length_recovery" },
+    }), /simulated resolve failure before transport/);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const afterFailure = await readChapterInvocationReceipts(novelId, chapterId);
+    assert.equal(afterFailure.length, 2);
+    const failed = afterFailure.find((item) => item.status === "failed");
+    const succeeded = afterFailure.find((item) => item.status === "completed");
+    assert.ok(failed);
+    assert.ok(succeeded);
+    assert.equal(succeeded.invocationId, successId, "successful receipt must remain addressable");
+    assert.notEqual(failed.invocationId, successId, "pre-transport failure must not reuse prior invocationId");
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+    modelRouter.resolveModel = origResolveModel;
+  }
+});
+
+test("F1.3 change report sourceRoute points at the registered chapter workspace", () => {
+  const now = new Date("2026-12-12T10:00:00.000Z");
+  const report = buildChapterChangeReport({
+    novelId: "novel-1",
+    chapter: { id: "ch-5", order: 5, title: "后厨报到", content: "正文", humanEditedAt: null, updatedAt: now },
+    summaryText: null,
+    snapshot: null,
+    checkpoints: [],
+    payoffItems: [],
+    resourceItems: [],
+    dialogueInfluences: [],
+    nextChapter: {
+      id: "ch-6",
+      order: 6,
+      title: "夜班",
+      hasProse: true,
+      taskSheet: null,
+      updatedAt: now,
+    },
+    nextChapterInvocationReceipts: [{
+      invocationId: "inv-1",
+      chainId: "chain-1",
+      parentInvocationId: null,
+      attemptNumber: 1,
+      chapterId: "ch-6",
+      promptId: "novel.chapter.writer",
+      promptVersion: "v12",
+      stage: "writer_draft",
+      recordedAt: now.toISOString(),
+      includedMaterials: [],
+      omittedMaterials: [],
+      triggerReason: "chapter_initial_draft",
+      provider: "p1",
+      model: "m1",
+      fallbackUsed: false,
+      status: "completed",
+      contextFingerprint: "fp",
+      inputFingerprint: "ifp",
+      renderedPromptChars: 10,
+      errorSummary: null,
+    }],
+  });
+  assert.equal(report.nextChapterBasis.actualDelivery.invocationAttempts[0].sourceRoute, "/novels/novel-1/chapters/ch-6");
+});
+
+async function waitForUsageRecords(models, expectedCount) {
+  const started = Date.now();
+  while (Date.now() - started < 3000) {
+    const rows = await prisma.llmInvocationUsageRecord.findMany({
+      where: { model: { in: models } },
+      orderBy: { startedAt: "asc" },
+    });
+    if (rows.length >= expectedCount) return rows;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return prisma.llmInvocationUsageRecord.findMany({
+    where: { model: { in: models } },
+    orderBy: { startedAt: "asc" },
+  });
+}
+
+function trackedLazyFallbackClient(model, streamImpl) {
+  const client = {
+    model,
+    async invoke() {
+      return { content: "unused" };
+    },
+    async batch() {
+      return [];
+    },
+    async stream() {
+      return streamImpl();
+    },
+  };
+  return attachLLMUsageTracking(client, { provider: "openai", model });
+}
+
+test("F1.3 stream lazy fallback keeps the prompt chain and completed receipt points at the fallback transport", async () => {
+  await seedRainNovels();
+  const novelId = fixture.novel.id;
+  const chapterId = fixture.targetChapter.chapterId;
+  await prisma.directorNextArtifact.deleteMany({
+    where: { novelId, type: { in: [CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE, CHAPTER_INVOCATION_RECEIPT_LOG_TYPE] } },
+  });
+  await prisma.llmInvocationUsageRecord.deleteMany({
+    where: { model: { in: ["gpt-lazy-primary", "gpt-lazy-backup", "gpt-lazy-struct-primary", "gpt-lazy-struct-backup"] } },
+  });
+
+  const previousSettings = await routeFallbackSettings.getRouteFallbackSettings(true);
+  await routeFallbackSettings.saveRouteFallbackSettings({
+    enabled: true,
+    healthCooldown: { enabled: false, failureThreshold: 3, cooldownMs: 60_000 },
+    chains: {
+      writer: [{ provider: "openai", model: "gpt-lazy-backup", requestProtocol: "openai_compatible" }],
+      planner: [{ provider: "openai", model: "gpt-lazy-struct-backup", requestProtocol: "openai_compatible" }],
+    },
+  });
+
+  const primaryFailure = () => Object.assign(new Error("503 upstream overloaded"), { status: 503 });
+  promptRunner.setPromptRunnerLLMFactoryForTests(async (_provider, options = {}) => {
+    const model = options.model ?? "gpt-lazy-primary";
+    if (model === "gpt-lazy-backup") {
+      return trackedLazyFallbackClient(model, async function* () {
+        yield { content: fixture.mockTransport.writerDraft.output };
+      });
+    }
+    if (model === "gpt-lazy-struct-backup") {
+      return trackedLazyFallbackClient(model, async function* () {
+        yield { content: JSON.stringify({ name: "都市", description: "都市题材", children: [] }) };
+      });
+    }
+    return trackedLazyFallbackClient(model, async function* () {
+      throw primaryFailure();
+    });
+  });
+
+  try {
+    const handle = await promptRunner.streamTextPrompt({
+      asset: chapterWriterPrompt,
+      promptInput: {
+        novelTitle: fixture.novel.title,
+        chapterOrder: fixture.targetChapter.order,
+        chapterTitle: fixture.targetChapter.title,
+        mode: "draft",
+      },
+      contextBlocks: buildChapterWriterContextBlocks(buildRainMailboxContextPackage().chapterWriteContext),
+      options: {
+        provider: "openai",
+        model: "gpt-lazy-primary",
+        novelId,
+        chapterId,
+        stage: "writer_draft",
+        triggerReason: "chapter_initial_draft",
+      },
+    });
+    let text = "";
+    for await (const chunk of handle.stream) {
+      text += typeof chunk.content === "string" ? chunk.content : "";
+    }
+    await handle.complete;
+    assert.equal(text, fixture.mockTransport.writerDraft.output);
+
+    const usage = await waitForUsageRecords(["gpt-lazy-primary", "gpt-lazy-backup"], 2);
+    assert.equal(usage.length, 2, "lazy fallback must record the failed primary and the backup transport");
+    const primary = usage.find((row) => row.model === "gpt-lazy-primary");
+    const backup = usage.find((row) => row.model === "gpt-lazy-backup");
+    assert.ok(primary);
+    assert.ok(backup);
+    assert.equal(primary.status, "failed");
+    assert.equal(backup.status, "completed");
+    assert.equal(backup.chainId, primary.chainId, "lazy fallback must stay on the primary prompt chain");
+    assert.deepEqual([primary.attemptNumber, backup.attemptNumber], [1, 2]);
+    assert.equal(backup.parentInvocationId, primary.id);
+    assert.notEqual(backup.chainId, backup.id, "fallback must not start an independent chain");
+
+    await new Promise((resolve) => setImmediate(resolve));
+    const receipts = await readChapterInvocationReceipts(novelId, chapterId);
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].status, "completed");
+    assert.equal(receipts[0].fallbackUsed, true);
+    assert.equal(receipts[0].invocationId, backup.id, "completed receipt must point at the fallback transport");
+    assert.notEqual(receipts[0].invocationId, primary.id, "completed receipt must not mark the failed primary as completed");
+    assert.equal(receipts[0].chainId, primary.chainId);
+    assert.equal(receipts[0].attemptNumber, 2);
+    assert.equal(receipts[0].parentInvocationId, primary.id);
+
+    const structured = await promptRunner.streamStructuredPrompt({
+      asset: genreTreePrompt,
+      promptInput: { prompt: "都市异能", retry: false, forceJson: true },
+      options: { provider: "openai", model: "gpt-lazy-struct-primary" },
+    });
+    for await (const _chunk of structured.stream) {
+      // Consume the lazy fallback stream.
+    }
+    await structured.complete;
+    const structuredUsage = await waitForUsageRecords(["gpt-lazy-struct-primary", "gpt-lazy-struct-backup"], 2);
+    assert.equal(structuredUsage.length, 2);
+    const structPrimary = structuredUsage.find((row) => row.model === "gpt-lazy-struct-primary");
+    const structBackup = structuredUsage.find((row) => row.model === "gpt-lazy-struct-backup");
+    assert.ok(structPrimary);
+    assert.ok(structBackup);
+    assert.equal(structBackup.chainId, structPrimary.chainId);
+    assert.deepEqual([structPrimary.attemptNumber, structBackup.attemptNumber], [1, 2]);
+    assert.equal(structBackup.parentInvocationId, structPrimary.id);
+  } finally {
+    promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+    await routeFallbackSettings.saveRouteFallbackSettings({
+      enabled: previousSettings.enabled,
+      healthCooldown: previousSettings.healthCooldown,
+      chains: previousSettings.chains,
+    });
+    routeFallbackSettings.resetRouteFallbackSettingsCacheForTests();
   }
 });

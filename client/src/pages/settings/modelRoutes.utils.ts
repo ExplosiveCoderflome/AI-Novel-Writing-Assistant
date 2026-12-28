@@ -100,12 +100,16 @@ export function parseStructuredRetryCount(value: string, fallback = 1): number {
   return Math.min(3, Math.max(0, Math.floor(parsed)));
 }
 
-export function buildRouteSavePayload(taskType: ModelRouteTaskType, draft: RouteDraft): RouteSavePayload {
+export function buildRouteSavePayload(
+  taskType: ModelRouteTaskType,
+  draft: RouteDraft,
+  defaultTemperature?: number,
+): RouteSavePayload {
   return {
     taskType,
     provider: draft.provider,
     model: draft.model,
-    temperature: parseTemperature(draft.temperature),
+    temperature: parseTemperature(draft.temperature) ?? defaultTemperature,
     maxTokens: parseMaxTokens(draft.maxTokens),
     requestProtocol: draft.requestProtocol,
     structuredResponseFormat: draft.structuredResponseFormat,
@@ -113,13 +117,17 @@ export function buildRouteSavePayload(taskType: ModelRouteTaskType, draft: Route
   };
 }
 
-export function isSameRouteDraft(draft: RouteDraft, route: SavedModelRoute | undefined): boolean {
+export function isSameRouteDraft(
+  draft: RouteDraft,
+  route: SavedModelRoute | undefined,
+  defaultTemperature = route?.temperature ?? 0.7,
+): boolean {
   if (!route) {
     return false;
   }
   return draft.provider === route.provider
     && draft.model.trim() === route.model
-    && (parseTemperature(draft.temperature) ?? 0.7) === route.temperature
+    && (parseTemperature(draft.temperature) ?? defaultTemperature) === route.temperature
     && (parseMaxTokens(draft.maxTokens) ?? null) === (route.maxTokens ?? null)
     && draft.requestProtocol === route.requestProtocol
     && draft.structuredResponseFormat === route.structuredResponseFormat

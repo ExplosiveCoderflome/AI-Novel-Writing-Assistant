@@ -79,6 +79,11 @@ function computeFingerprint(payload: unknown): string {
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 24);
 }
 
+/** Truncated SHA-256 of block content for Level-1 equal-length change detection. */
+export function hashContextBlockContent(content: string): string {
+  return createHash("sha256").update(String(content ?? "")).digest("hex").slice(0, 24);
+}
+
 export function formatContextMaterialLabel(blockId: string, group?: string | null): string {
   const normalizedId = blockId.trim();
   const normalizedGroup = (group ?? "").trim();
@@ -176,7 +181,7 @@ export async function recordChapterContextDeliveryReceipt(input: {
   renderedPromptChars?: number | null;
   errorSummary?: string | null;
   recordedAt?: string | null;
-  selectedBlocks: ReadonlyArray<{ id: string; group: string; content: string }>;
+  selectedBlocks: ReadonlyArray<{ id: string; group: string; content: string; sourceVersion?: string | null }>;
   droppedBlockIds: readonly string[];
   summarizedBlockIds: readonly string[];
   allBlockGroupsById?: ReadonlyMap<string, string>;
@@ -185,13 +190,21 @@ export async function recordChapterContextDeliveryReceipt(input: {
     return null;
   }
   const summarizedSet = new Set(input.summarizedBlockIds);
-  const includedMaterials: ChapterNextDeliveryMaterial[] = input.selectedBlocks.map((block) => ({
-    id: block.id,
-    label: formatContextMaterialLabel(block.id, block.group),
-    group: block.group || null,
-    chars: block.content.length,
-    summarized: summarizedSet.has(block.id),
-  }));
+  const includedMaterials: ChapterNextDeliveryMaterial[] = input.selectedBlocks.map((block) => {
+    const contentHash = hashContextBlockContent(block.content);
+    const sourceVersion = typeof block.sourceVersion === "string" && block.sourceVersion.trim()
+      ? block.sourceVersion.trim()
+      : null;
+    return {
+      id: block.id,
+      label: formatContextMaterialLabel(block.id, block.group),
+      group: block.group || null,
+      chars: block.content.length,
+      contentHash,
+      ...(sourceVersion ? { sourceVersion } : {}),
+      summarized: summarizedSet.has(block.id),
+    };
+  });
   const omittedMaterials: ChapterNextOmittedMaterial[] = input.droppedBlockIds.map((blockId) => {
     const group = input.allBlockGroupsById?.get(blockId) ?? null;
     return {
@@ -205,7 +218,14 @@ export async function recordChapterContextDeliveryReceipt(input: {
   const recordedAt = (input.recordedAt ?? "").trim() || new Date().toISOString();
   const status = input.status === "failed" ? "failed" : "completed";
   const contextFingerprint = computeFingerprint({
-    included: includedMaterials.map((m) => ({ id: m.id, group: m.group, chars: m.chars, summarized: m.summarized })),
+    included: includedMaterials.map((m) => ({
+      id: m.id,
+      group: m.group,
+      chars: m.chars,
+      contentHash: m.contentHash ?? null,
+      sourceVersion: m.sourceVersion ?? null,
+      summarized: m.summarized,
+    })),
     omitted: omittedMaterials.map((m) => m.id),
   });
   const inputFingerprint = computeFingerprint({

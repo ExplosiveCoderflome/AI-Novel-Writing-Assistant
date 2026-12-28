@@ -26,6 +26,8 @@ export function outlineReviewThread(projectId: string, target?: LocalTarget, ses
         action?: "generate_initial";
         attachments?: unknown[];
         imageFallbackMode?: string;
+        provider?: string;
+        model?: string;
       },
       priorId?: string,
     ) => {

@@ -33,6 +33,7 @@ import {
   resolveDesktopAppDataDir,
   resolveDesktopLogsDir,
   resolveDesktopMainLogFile,
+  resolveDesktopResourcesDir,
   resolveDesktopRuntimeConfig,
   resolveDesktopUpdateChannel,
   resolveDesktopWindowIcon,
@@ -60,7 +61,7 @@ import {
   readDesktopLanAccessPreference,
   writeDesktopLanAccessPreference,
 } from "./runtime/preferences/lanAccess";
-import { createDesktopDiagnosticsController } from "./runtime/diagnostics";
+import { createDesktopDiagnosticsController, readDesktopDiagnosticsBuildConfig } from "./runtime/diagnostics";
 
 const APP_USER_MODEL_ID = "com.ai-novel.desktop";
 const LIGHT_WINDOW_BACKGROUND = "#ffffff";
@@ -330,11 +331,19 @@ function showMainWindowIfReady(): void {
 }
 
 function createMainWindow(port: number): BrowserWindow {
+  const updateChannel = resolveDesktopUpdateChannel();
+  const diagnosticsBuildConfig = readDesktopDiagnosticsBuildConfig(
+    resolveDesktopResourcesDir(),
+    app.getVersion(),
+    updateChannel,
+  );
   const runtimeConfig = resolveDesktopRuntimeConfig({
     port,
     isPackaged: app.isPackaged,
     appVersion: app.getVersion(),
-    updateChannel: resolveDesktopUpdateChannel(),
+    buildChannel: diagnosticsBuildConfig.buildChannel,
+    buildSha: diagnosticsBuildConfig.buildSha,
+    updateChannel,
   });
   runtimeConfig.accessToken = configureDesktopAccessToken(app.isPackaged);
   runtimeConfig.uiLocale = desktopLocale.get();

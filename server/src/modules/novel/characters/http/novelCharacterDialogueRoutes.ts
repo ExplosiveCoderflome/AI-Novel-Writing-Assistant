@@ -13,6 +13,7 @@ const dialogueSessionParamsSchema = dialogueCharacterParamsSchema.extend({
 });
 const dialogueTurnBodySchema = z.object({
   message: z.string().trim().min(1).max(800),
+  asOfChapter: z.coerce.number().int().positive().optional(),
 });
 
 interface RegisterNovelCharacterDialogueRoutesInput {
@@ -57,7 +58,14 @@ export function registerNovelCharacterDialogueRoutes(input: RegisterNovelCharact
     async (req, res, next) => {
       try {
         const { id, characterId, sessionId } = req.params as z.infer<typeof dialogueSessionParamsSchema>;
-        const data = await novelService.sendCharacterDialogueTurn(id, characterId, sessionId, req.body.message);
+        const body = req.body as z.infer<typeof dialogueTurnBodySchema>;
+        const data = await novelService.sendCharacterDialogueTurn(
+          id,
+          characterId,
+          sessionId,
+          body.message,
+          body.asOfChapter !== undefined ? { asOfChapter: body.asOfChapter } : {},
+        );
         res.status(200).json({ success: true, data, message: "Character dialogue turn completed." } satisfies ApiResponse<typeof data>);
       } catch (error) {
         next(error);

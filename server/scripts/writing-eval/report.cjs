@@ -16,24 +16,25 @@ function renderMarkdownReport(result) {
   const lines = [
     "# Biz Novel Studio 离线质量评测报告（writing-eval）",
     "",
-    `- **模式**：\`${result.mode}\``,
+    `- **模式**：\`${result.mode}\`${result.productionMode ? ` / 生产策略 \`${result.productionMode}\`` : ""}`,
     `- **提交**：\`${result.commit}\``,
+    `- **执行环境**：\`${result.executionMode || "offline_mock_harness"}\` · liveModelVerified=${result.liveModelVerified === true}`,
     `- **样本汇总**：总计 ${result.summary.total} 例 · 通过 ${result.summary.passed} · 失败 ${result.summary.failed}`,
-    `- **成本统计**：\`${result.summary.costStatus}\`（离线替身无真实计费）`,
-    `- **独立读者体验**：\`${result.summary.readerEvaluationStatus}\`（D1 未接入时不宣称读感提升）`,
+    `- **成本统计**：\`${result.summary.costStatus}\`（离线替身无真实计费，不伪造实测费用）`,
+    `- **独立读者体验**：\`${result.summary.readerEvaluationStatus}\`（仅 Mode E / D1-mini 冷读接入后更新；未测时不宣称读感提升）`,
     "",
     "## 分样本结果（结构/契约/创作分层报告）",
     "",
-    "| 编号 | 样本 | 题材 | 契约状态 | 传输调用数 | 兼容回执阶段 | 详细调用记录数 | 成本 | 读者反馈 |",
-    "| --- | --- | --- | --- | ---: | --- | ---: | --- | --- |",
+    "| 编号 | 样本 | 题材 | 策略 | 契约状态 | 传输调用数 | 实际阶段 | 成本 | 读者反馈 |",
+    "| --- | --- | --- | --- | --- | ---: | --- | --- | --- |",
   ];
 
   for (const item of result.cases ?? []) {
-    const detailed = item.receiptEvidence?.detailedInvocationCount == null
-      ? "未启用"
-      : String(item.receiptEvidence.detailedInvocationCount);
+    const stages = Array.isArray(item.executedStages) && item.executedStages.length > 0
+      ? item.executedStages.join("→")
+      : (item.receiptEvidence?.compatibleSummaryStage ?? "无");
     lines.push(
-      `| ${item.evalCode} | ${sanitizeReportText(item.title)} (\`${item.caseId}\`) | ${sanitizeReportText(item.genre)} | ${item.status} | ${item.transportCallCount} | ${item.receiptEvidence?.compatibleSummaryStage ?? "无"} | ${detailed} | ${item.cost?.status ?? "unknown"} | ${item.readerEvaluation?.status ?? "未测"} |`,
+      `| ${item.evalCode} | ${sanitizeReportText(item.title)} (\`${item.caseId}\`) | ${sanitizeReportText(item.genre)} | ${item.productionMode || result.productionMode || "B"} | ${item.status} | ${item.transportCallCount} | ${sanitizeReportText(stages)} | ${item.cost?.status ?? "unknown"} | ${item.readerEvaluation?.status ?? "未测"} |`,
     );
   }
 

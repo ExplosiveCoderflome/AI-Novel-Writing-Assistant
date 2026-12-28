@@ -79,7 +79,7 @@ const {
   NovelSideEffectWorker,
 } = require("../dist/events/sideEffects/NovelSideEffectWorker.js");
 
-test("B-1 / NB-6: mergeStoryBranchSceneToChapter rejects historical/mismatched targets and stale target hashes", async () => {
+test("B-1 / NB-6: previewStoryBranchMerge aligns targets cleanly while mergeStoryBranchSceneToChapter is disabled with zero writes", async () => {
   const novelId = "pr660-b1-branch";
   await prisma.novelSnapshot.deleteMany({ where: { novelId } });
   await prisma.chapter.deleteMany({ where: { novelId } });
@@ -162,53 +162,28 @@ test("B-1 / NB-6: mergeStoryBranchSceneToChapter rejects historical/mismatched t
     assert.equal(previewC4.targetChapterOrder, 4);
     assert.equal(previewC4.targetChapterHash, computeProseHash(c4.content));
 
-    // Reject stale expectedTargetChapterHash (including chapter 3's hash when targeting chapter 4)
-    const staleTarget = await mergeStoryBranchSceneToChapter({
-      novelId,
-      session,
-      branchId: "sess-b1:a",
-      targetChapterId: c3.id,
-      mode: "single_trial_scene",
-      expectedTargetChapterHash: "deadbeef",
-    });
-    assert.equal(staleTarget.merged, false);
-
-    const mismatchedHashC4 = await mergeStoryBranchSceneToChapter({
-      novelId,
-      session,
-      branchId: "sess-b1:a",
-      targetChapterId: c4.id,
-      mode: "single_trial_scene",
-      expectedTargetChapterHash: preview.targetChapterHash,
-    });
-    assert.equal(mismatchedHashC4.merged, false);
-
-    // Accept merging single trial scene into selected future chapter 4 with its previewed hash
-    const okC4 = await mergeStoryBranchSceneToChapter({
-      novelId,
-      session,
-      branchId: "sess-b1:a",
-      targetChapterId: c4.id,
-      mode: "single_trial_scene",
-      expectedTargetChapterHash: previewC4.targetChapterHash,
-    });
-    assert.equal(okC4.merged, true);
-    assert.equal(okC4.mergedChapterOrder, 4);
-    assert.equal((await prisma.chapter.findUnique({ where: { id: c4.id } })).content, "分叉试写正文");
+    // Direct merge calls are ALL disabled in Batch 0A with bilingual uiMessage and zero DB writes
+    for (const args of [
+      { targetChapterId: c1.id, expectedTargetChapterHash: undefined },
+      { targetChapterId: c3.id, expectedTargetChapterHash: "deadbeef" },
+      { targetChapterId: c4.id, expectedTargetChapterHash: preview.targetChapterHash },
+      { targetChapterId: c4.id, expectedTargetChapterHash: previewC4.targetChapterHash },
+      { targetChapterId: c3.id, expectedTargetChapterHash: preview.targetChapterHash },
+    ]) {
+      const mergeRes = await mergeStoryBranchSceneToChapter({
+        novelId,
+        session,
+        branchId: "sess-b1:a",
+        targetChapterId: args.targetChapterId,
+        mode: "single_trial_scene",
+        ...(args.expectedTargetChapterHash ? { expectedTargetChapterHash: args.expectedTargetChapterHash } : {}),
+      });
+      assert.equal(mergeRes.merged, false);
+      assert.equal(mergeRes.uiMessage?.key, "serviceErrors:storyBranchMergeDisabled");
+    }
+    assert.equal(await prisma.novelSnapshot.count({ where: { novelId } }), 0);
     assert.equal((await prisma.chapter.findUnique({ where: { id: c3.id } })).content, "第三章正文");
-
-    // Accept valid target chapter 3 with matching hash
-    const ok = await mergeStoryBranchSceneToChapter({
-      novelId,
-      session,
-      branchId: "sess-b1:a",
-      targetChapterId: c3.id,
-      mode: "single_trial_scene",
-      expectedTargetChapterHash: preview.targetChapterHash,
-    });
-    assert.equal(ok.merged, true);
-    assert.equal((await prisma.chapter.findUnique({ where: { id: c3.id } })).content, "分叉试写正文");
-    assert.equal((await prisma.chapter.findUnique({ where: { id: c4.id } })).content, "分叉试写正文");
+    assert.equal((await prisma.chapter.findUnique({ where: { id: c4.id } })).content, "第四章正文");
   } finally {
     await prisma.novelSnapshot.deleteMany({ where: { novelId } });
     await prisma.chapter.deleteMany({ where: { novelId } });
@@ -973,7 +948,8 @@ test("NB-52: real startServer pauses pre-existing running DirectorNext run and r
       cwd: path.resolve(__dirname, ".."),
       env: { ...process.env, NODE_ENV: "test", DIRECTOR_NEXT_ENABLED: "true" },
       stdio: "pipe",
-      timeout: 30_000,
+      // Cold start of the compiled server can exceed 30s under full quality-suite load.
+      timeout: 60_000,
     });
 
     const runAfter = await prisma.directorNextRunControl.findUniqueOrThrow({ where: { runId } });

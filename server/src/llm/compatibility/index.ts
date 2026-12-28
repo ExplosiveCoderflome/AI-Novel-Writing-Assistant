@@ -3,5 +3,17 @@ export { builtinCapability, isOfficialDeepSeekThinkingModel } from "./defaults";
 export { storedCapability, resolveCapability, loadCapability, saveCapability, recordFailedMode } from "./store";
 export { thinkingControlKwargs, implicatesStructuredMode } from "./adapter";
 
-export { runWithInvocationChain, createInvocationParseScope, observeInvocationParse, recordInvocationParseFailure } from "./observation";
+export {
+  runWithInvocationChain,
+  runWithTransportInvocationCapture,
+  peekLastTransportInvocationIdentity,
+  getCurrentInvocationChain,
+  runWithCapturedInvocationChain,
+  capturePromptInvocationScope,
+  resumePromptInvocationScope,
+  createInvocationParseScope,
+  observeInvocationParse,
+  recordInvocationParseFailure,
+} from "./observation";
+export type { TransportInvocationIdentity, PromptInvocationScope, AttemptChain } from "./observation";
 export { attachLLMUsageTracking } from "./invocation";

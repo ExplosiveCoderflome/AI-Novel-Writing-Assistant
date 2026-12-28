@@ -93,7 +93,6 @@ export function buildUnifiedAvoidanceDirective(
     ...collectCreativeIntentForbiddenRules(intent),
     ...intent.steeringDirectives,
     ...(worldFacts?.forbiddenDirections ?? []),
-    ...(worldFacts?.hasSupernaturalProhibition ? ["严禁出现超自然力量、灵异或修仙设定"] : []),
     ...(extraAvoid?.trim() ? [extraAvoid.trim()] : []),
   ]));
   return parts.join("；");

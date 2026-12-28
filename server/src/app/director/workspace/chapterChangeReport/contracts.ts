@@ -1,5 +1,8 @@
 import type { ChapterChangeDialogueInfluence } from "@ai-novel/shared/types/director/chapterChangeReport";
-import type { StoredChapterContextDeliveryReceipt } from "../../../../services/novel/runtime/chapterContextDeliveryReceipt";
+import type {
+  ChapterInvocationReceiptEntry,
+  StoredChapterContextDeliveryReceipt,
+} from "../../../../services/novel/runtime/chapterContextDeliveryReceipt";
 
 export function compact(value: string | null | undefined): string {
   return String(value ?? "").replace(/\s+/g, " ").trim();
@@ -116,6 +119,8 @@ export interface ChapterChangeReportSourceInput {
   timelineSyncJobMissing?: boolean;
   nextChapter?: ChapterChangeReportNextChapterInput | null;
   nextChapterDeliveryReceipt?: StoredChapterContextDeliveryReceipt | null;
+  /** Sanitized per-attempt invocation ledger for the next chapter (read-only). */
+  nextChapterInvocationReceipts?: ChapterInvocationReceiptEntry[];
   snapshot: {
     summary: string | null;
     updatedAt: Date;

@@ -91,6 +91,18 @@ export interface ConfirmedAuthorPreferenceRule {
   revokedAt?: string | null;
 }
 
+export type AuthorPreferenceException = ConfirmedAuthorPreferenceRule["exceptions"][number];
+
+/** Every active rule of one book, independent of any chapter being generated. */
+export interface ManagedAuthorPreferences {
+  novelId: string;
+  totalActive: number;
+  groups: Array<{ scope: AuthorPreferenceScope; rules: ConfirmedAuthorPreferenceRule[] }>;
+  characters: Array<{ id: string; name: string }>;
+  /** Scene titles of the requested chapter, offered as ready-made scene targets. */
+  sceneTagOptions: string[];
+}
+
 export interface ResolvedAuthorPreferenceStack {
   novelId: string;
   chapterOrder?: number;

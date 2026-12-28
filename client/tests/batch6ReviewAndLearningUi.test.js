@@ -941,3 +941,400 @@ test("PR #677 NB-3: BookLearningSection surfaces failed background comparative s
   await act(async () => root.unmount());
   qc.clear();
 });
+
+test("Batch 2B: ManuscriptReviewPanel localizes all 7 chapter statuses, surfaces all-insufficient banner without Completed label, and retries insufficient_evidence chapter in zh-CN & en", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { ManuscriptReviewPanel } from './pages/directorNext/workspace/studio/ManuscriptReviewPanel';",
+    "export { apiClient } from './api/client';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+
+  const origAdapter = components.apiClient.defaults.adapter;
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+  });
+
+  const retryCalls = [];
+  const allSevenChaptersTask = {
+    id: "task-all-seven",
+    novelId: "n-b2b",
+    kind: "focused_review",
+    status: "insufficient_evidence",
+    sourcePage: "studio",
+    manuscriptVersion: "v1",
+    planFingerprint: "pf-b2b",
+    modelKey: "default_route::default_model",
+    userRequest: "Check cross-chapter consistency",
+    plan: null,
+    coverage: {
+      totalChapters: 7,
+      targetChapters: 6,
+      checkedCount: 0,
+      uncoveredCount: 1,
+      insufficientEvidenceCount: 2,
+      failedCount: 1,
+      staleCount: 1,
+      pendingCount: 2,
+      reusedCount: 0,
+      completionRatio: 0,
+    },
+    chapters: [
+      { chapterId: "c1", chapterOrder: 1, chapterTitle: "Ch 1", sourceHash: "h1", currentSourceHash: "h1", cacheKey: "k1", status: "pending", isStale: false, reusedFromTaskId: null, attemptCount: 0, errorMessage: null, errorMessageUiMessage: null, checkedAt: null, result: null },
+      { chapterId: "c2", chapterOrder: 2, chapterTitle: "Ch 2", sourceHash: "h2", currentSourceHash: "h2", cacheKey: "k2", status: "running", isStale: false, reusedFromTaskId: null, attemptCount: 1, errorMessage: null, errorMessageUiMessage: null, checkedAt: null, result: null },
+      { chapterId: "c3", chapterOrder: 3, chapterTitle: "Ch 3", sourceHash: "h3", currentSourceHash: "h3", cacheKey: "k3", status: "checked", isStale: false, reusedFromTaskId: null, attemptCount: 1, errorMessage: null, errorMessageUiMessage: null, checkedAt: "2026-12-27T00:00:00Z", result: null },
+      {
+        chapterId: "c4",
+        chapterOrder: 4,
+        chapterTitle: "Ch 4",
+        sourceHash: "h4",
+        currentSourceHash: "h4",
+        cacheKey: "k4",
+        status: "insufficient_evidence",
+        isStale: false,
+        reusedFromTaskId: null,
+        attemptCount: 1,
+        errorMessage: "模型给出的引句均未能在当前正文中核验命中",
+        errorMessageUiMessage: { key: "directorNext:readerStudio.manuscriptReview.quotesAllUnverified" },
+        checkedAt: "2026-12-27T00:00:00Z",
+        result: null,
+      },
+      {
+        chapterId: "c5",
+        chapterOrder: 5,
+        chapterTitle: "Ch 5",
+        sourceHash: "h5",
+        currentSourceHash: "h5",
+        cacheKey: "k5",
+        status: "failed",
+        isStale: false,
+        reusedFromTaskId: null,
+        attemptCount: 1,
+        errorMessage: "单章检查失败",
+        errorMessageUiMessage: { key: "directorNext:readerStudio.manuscriptReview.chapterCheckFailed" },
+        checkedAt: null,
+        result: null,
+      },
+      {
+        chapterId: "c6",
+        chapterOrder: 6,
+        chapterTitle: "Ch 6",
+        sourceHash: "h6",
+        currentSourceHash: "h6-new",
+        cacheKey: "k6",
+        status: "stale",
+        isStale: true,
+        reusedFromTaskId: null,
+        attemptCount: 1,
+        errorMessage: "该章或相邻章节已更新，原有审查结果已过期，需复查",
+        errorMessageUiMessage: { key: "directorNext:readerStudio.manuscriptReview.chapterStaleNotice" },
+        checkedAt: "2026-12-27T00:00:00Z",
+        result: null,
+      },
+      {
+        chapterId: "c7",
+        chapterOrder: 7,
+        chapterTitle: "Ch 7",
+        sourceHash: "h7",
+        currentSourceHash: "h7",
+        cacheKey: "k7",
+        status: "uncovered",
+        isStale: false,
+        reusedFromTaskId: null,
+        attemptCount: 0,
+        errorMessage: "章节正文缺失或已清空",
+        errorMessageUiMessage: { key: "directorNext:readerStudio.manuscriptReview.chapterContentMissing" },
+        checkedAt: null,
+        result: null,
+      },
+    ],
+    focusedSummary: {
+      kind: "focused_review",
+      outcome: "insufficient_evidence",
+      conclusion: "本次专项审查目标范围内共 7 章，已检查 0 章（证据不足 2 / 未覆盖 1 / 过期 1），未能形成有效的跨章结论。",
+      conclusionUiMessage: {
+        key: "directorNext:readerStudio.manuscriptReview.focusedAllInsufficientConclusion",
+        params: { total: 7, insufficient: 2, uncovered: 1, stale: 1 },
+      },
+      coverageNote: "已检查 0 章，未能形成审查结论（未覆盖 1 / 证据不足 2 / 失败 1 / 过期 1）。",
+      coverageNoteUiMessage: {
+        key: "directorNext:readerStudio.manuscriptReview.coverageNoteZeroChecked",
+        params: { uncovered: 1, insufficient: 2, failed: 1, stale: 1 },
+      },
+      groups: [],
+      checkedChapterOrders: [],
+      uncoveredChapterOrders: [7],
+      insufficientChapterOrders: [4],
+      failedChapterOrders: [5],
+      staleChapterOrders: [6],
+      synthesizedAt: "2026-12-27T00:00:00Z",
+    },
+    checkupReport: null,
+    dispositions: {},
+    pendingManualRecovery: false,
+    pauseReason: null,
+    lastError: "本次专项审查目标范围内共 7 章，已检查 0 章（证据不足 2 / 未覆盖 1 / 过期 1），未能形成有效的跨章结论。",
+    lastErrorUiMessage: {
+      key: "directorNext:readerStudio.manuscriptReview.focusedAllInsufficientConclusion",
+      params: { total: 7, insufficient: 2, uncovered: 1, stale: 1 },
+    },
+    runEpoch: 1,
+    createdAt: "2026-12-27T00:00:00Z",
+    updatedAt: "2026-12-27T00:00:00Z",
+    startedAt: "2026-12-27T00:00:00Z",
+    finishedAt: "2026-12-27T00:00:00Z",
+  };
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const method = String(config.method ?? "get").toUpperCase();
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.endsWith("/v1/review-tasks") && method === "GET") return ok([allSevenChaptersTask]);
+    if (url.endsWith("/v1/review-tasks/task-all-seven") && method === "GET") return ok(allSevenChaptersTask);
+    if (url.includes("/chapters/") && url.endsWith("/retry") && method === "POST") {
+      retryCalls.push(url);
+      return ok(allSevenChaptersTask);
+    }
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  };
+
+  const qc = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: 0 },
+      mutations: { retry: false, gcTime: 0 },
+    },
+  });
+  const root = createRoot(document.getElementById("root"));
+
+  // Check zh-CN
+  await components.setLocale("zh-CN");
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: qc },
+      createElement(components.ManuscriptReviewPanel, { novelId: "n-b2b", sourcePage: "studio" }),
+    ));
+  });
+  await flushUi(act, 6);
+
+  const details = document.querySelector("details");
+  assert.ok(details);
+  details.open = true;
+
+  const zhText = document.body.textContent ?? "";
+  assert.ok(document.querySelector("[data-insufficient-evidence-banner]"), "must render insufficient evidence banner");
+  assert.ok(zhText.includes(zhReaderStudio.manuscriptReview.allInsufficientBannerHeading));
+  assert.ok(zhText.includes(zhReaderStudio.manuscriptReview.statusInsufficientEvidence));
+  assert.ok(!zhText.includes(`· ${zhReaderStudio.manuscriptReview.statusCompleted}`), "must not show ordinary Completed status");
+
+  for (const labelKey of [
+    "chapterStatusPending",
+    "chapterStatusRunning",
+    "chapterStatusChecked",
+    "chapterStatusInsufficientEvidence",
+    "chapterStatusFailed",
+    "chapterStatusStale",
+    "chapterStatusUncovered",
+  ]) {
+    assert.ok(zhText.includes(zhReaderStudio.manuscriptReview[labelKey]), `zh-CN missing ${labelKey}`);
+  }
+  assert.doesNotMatch(zhText, /\b(?:insufficient_evidence|no_relevant_signal)\b/, "must not expose raw English enum");
+
+  // Retry button must appear for insufficient_evidence, failed, and stale chapters (3 buttons)
+  const retryButtons = [...details.querySelectorAll("button")].filter((b) => (
+    b.textContent?.includes(zhReaderStudio.manuscriptReview.retryChapterAction)
+  ));
+  assert.equal(retryButtons.length, 3, "failed, stale, and insufficient_evidence chapters should each expose retry");
+  await act(async () => { retryButtons[0].click(); });
+  await flushUi(act, 4);
+  assert.ok(retryCalls.some((url) => url.endsWith("/chapters/c4/retry")), "clicking retry on ch 4 must invoke retry API");
+
+  // Check en locale: zero raw enum & zero Chinese leaked from server UiMessage fields
+  await components.setLocale("en");
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: qc },
+      createElement(components.ManuscriptReviewPanel, { novelId: "n-b2b", sourcePage: "studio" }),
+    ));
+  });
+  await flushUi(act, 6);
+
+  const enText = document.body.textContent ?? "";
+  assert.ok(enText.includes(enReaderStudio.manuscriptReview.allInsufficientBannerHeading));
+  assert.ok(enText.includes(enReaderStudio.manuscriptReview.statusInsufficientEvidence));
+  assert.ok(enText.includes(enReaderStudio.manuscriptReview.quotesAllUnverified));
+  assert.ok(enText.includes(enReaderStudio.manuscriptReview.chapterStaleNotice));
+  assert.ok(enText.includes(enReaderStudio.manuscriptReview.chapterContentMissing));
+  assert.doesNotMatch(enText, /\binsufficient_evidence\b/, "en locale must not expose raw insufficient_evidence enum");
+  assert.doesNotMatch(enText, /[\u4e00-\u9fff]/, "en locale must not leak Chinese from localized UiMessage fields");
+
+  await act(async () => root.unmount());
+  qc.clear();
+});
+
+test("Batch 2B: ManuscriptReviewPanel renders all-insufficient full_book_checkup honestly in zh-CN & en with all 5 dimNoCheckedEvidence summaries", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { ManuscriptReviewPanel } from './pages/directorNext/workspace/studio/ManuscriptReviewPanel';",
+    "export { apiClient } from './api/client';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+
+  const origAdapter = components.apiClient.defaults.adapter;
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+  });
+
+  const checkupAllInsufficientTask = {
+    id: "task-checkup-ins",
+    novelId: "n-b2b-checkup",
+    kind: "full_book_checkup",
+    status: "insufficient_evidence",
+    sourcePage: "studio",
+    manuscriptVersion: "v1",
+    planFingerprint: "pf-checkup",
+    modelKey: "default_route::default_model",
+    userRequest: null,
+    plan: null,
+    coverage: {
+      totalChapters: 3,
+      targetChapters: 3,
+      checkedCount: 0,
+      uncoveredCount: 0,
+      insufficientEvidenceCount: 3,
+      failedCount: 0,
+      staleCount: 0,
+      pendingCount: 0,
+      reusedCount: 0,
+      completionRatio: 0,
+    },
+    chapters: [1, 2, 3].map((order) => ({
+      chapterId: `cc-${order}`,
+      chapterOrder: order,
+      chapterTitle: `Ch ${order}`,
+      sourceHash: `hc-${order}`,
+      currentSourceHash: `hc-${order}`,
+      cacheKey: `kc-${order}`,
+      status: "insufficient_evidence",
+      isStale: false,
+      reusedFromTaskId: null,
+      attemptCount: 1,
+      errorMessage: "证据不足",
+      errorMessageUiMessage: { key: "directorNext:readerStudio.manuscriptReview.chapterStatusInsufficientEvidence" },
+      checkedAt: "2026-12-27T00:00:00Z",
+      result: null,
+    })),
+    focusedSummary: null,
+    checkupReport: {
+      kind: "full_book_checkup",
+      outcome: "insufficient_evidence",
+      overallHealthSummary: "本次全书体检目标范围内共 3 章，已检查 0 章（证据不足 3 / 未覆盖 0 / 过期 0），未能形成有效的体检结论。",
+      overallHealthSummaryUiMessage: {
+        key: "directorNext:readerStudio.manuscriptReview.checkupAllInsufficientSummary",
+        params: { total: 3, insufficient: 3, uncovered: 0, stale: 0 },
+      },
+      coverageNote: "已检查 0 章，未能形成审查结论（未覆盖 0 / 证据不足 3 / 失败 0 / 过期 0）。",
+      coverageNoteUiMessage: {
+        key: "directorNext:readerStudio.manuscriptReview.coverageNoteZeroChecked",
+        params: { uncovered: 0, insufficient: 3, failed: 0, stale: 0 },
+      },
+      dimensions: [
+        "character_motivation_voice",
+        "time_and_space",
+        "setting_and_resources",
+        "foreshadowing_and_promises",
+        "pacing_and_ending_payoff",
+      ].map((dimension) => ({
+        dimension,
+        status: "insufficient_evidence",
+        summary: "暂无已检查章节证据。",
+        summaryUiMessage: { key: "directorNext:readerStudio.manuscriptReview.dimNoCheckedEvidence" },
+        issueCount: 0,
+        chapterOrders: [],
+      })),
+      topPriorities: [],
+      checkedChapterOrders: [],
+      uncoveredChapterOrders: [],
+      insufficientChapterOrders: [1, 2, 3],
+      failedChapterOrders: [],
+      staleChapterOrders: [],
+      synthesizedAt: "2026-12-27T00:00:00Z",
+    },
+    dispositions: {},
+    pendingManualRecovery: false,
+    pauseReason: null,
+    lastError: "本次全书体检目标范围内共 3 章，已检查 0 章（证据不足 3 / 未覆盖 0 / 过期 0），未能形成有效的体检结论。",
+    lastErrorUiMessage: {
+      key: "directorNext:readerStudio.manuscriptReview.checkupAllInsufficientSummary",
+      params: { total: 3, insufficient: 3, uncovered: 0, stale: 0 },
+    },
+    runEpoch: 1,
+    createdAt: "2026-12-27T00:00:00Z",
+    updatedAt: "2026-12-27T00:00:00Z",
+    startedAt: "2026-12-27T00:00:00Z",
+    finishedAt: "2026-12-27T00:00:00Z",
+  };
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const method = String(config.method ?? "get").toUpperCase();
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (url.endsWith("/v1/review-tasks") && method === "GET") return ok([checkupAllInsufficientTask]);
+    if (url.endsWith("/v1/review-tasks/task-checkup-ins") && method === "GET") return ok(checkupAllInsufficientTask);
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  };
+
+  const qc = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: 0 },
+      mutations: { retry: false, gcTime: 0 },
+    },
+  });
+  const root = createRoot(document.getElementById("root"));
+
+  await components.setLocale("zh-CN");
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: qc },
+      createElement(components.ManuscriptReviewPanel, { novelId: "n-b2b-checkup", sourcePage: "studio" }),
+    ));
+  });
+  await flushUi(act, 6);
+
+  const zhText = document.body.textContent ?? "";
+  assert.ok(document.querySelector("[data-insufficient-evidence-banner]"));
+  assert.ok(!zhText.includes(`· ${zhReaderStudio.manuscriptReview.statusCompleted}`));
+  assert.ok(zhText.includes(zhReaderStudio.manuscriptReview.statusInsufficientEvidence));
+  const zhDimMatches = zhText.split(zhReaderStudio.manuscriptReview.dimNoCheckedEvidence).length - 1;
+  assert.equal(zhDimMatches, 5, "all 5 checkup dimensions must show localized dimNoCheckedEvidence in zh-CN");
+
+  await components.setLocale("en");
+  await act(async () => {
+    root.render(createElement(
+      QueryClientProvider,
+      { client: qc },
+      createElement(components.ManuscriptReviewPanel, { novelId: "n-b2b-checkup", sourcePage: "studio" }),
+    ));
+  });
+  await flushUi(act, 6);
+
+  const enText = document.body.textContent ?? "";
+  assert.ok(document.querySelector("[data-insufficient-evidence-banner]"));
+  assert.ok(!enText.includes(`· ${enReaderStudio.manuscriptReview.statusCompleted}`));
+  assert.ok(enText.includes(enReaderStudio.manuscriptReview.statusInsufficientEvidence));
+  const enDimMatches = enText.split(enReaderStudio.manuscriptReview.dimNoCheckedEvidence).length - 1;
+  assert.equal(enDimMatches, 5, "all 5 checkup dimensions must show localized dimNoCheckedEvidence in en");
+  assert.doesNotMatch(enText, /\binsufficient_evidence\b/);
+  assert.doesNotMatch(enText, /[\u4e00-\u9fff]/, "en locale must not leak Chinese in full_book_checkup view");
+
+  await act(async () => root.unmount());
+  qc.clear();
+});

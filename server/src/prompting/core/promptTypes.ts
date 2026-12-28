@@ -137,8 +137,13 @@ export interface PromptExecutionOptions {
   model?: string;
   temperature?: number;
   reasoningEnabled?: boolean;
+  reasoningEffort?: string | null;
   maxTokens?: number;
   automaticMaxTokens?: number;
+  /** Optional pre-resolved route fields for frozen acceptance / prepared execution. */
+  baseURL?: string;
+  requestProtocol?: string | null;
+  structuredStrategy?: string | null;
   structuredDiagnosticContext?: StructuredDiagnosticContext;
   structuredTransportRetryCount?: number;
   timeoutMs?: number;

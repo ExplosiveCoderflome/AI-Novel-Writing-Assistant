@@ -95,6 +95,7 @@ export async function planFocusedReview(input: PlanFocusedReviewInput): Promise<
 
   return {
     objective: raw.objective,
+    reviewMode: fromOrder === toOrder ? "single_chapter" : (raw.reviewMode ?? "cross_chapter"),
     targets: raw.targets,
     chapterRange: {
       fromOrder,
