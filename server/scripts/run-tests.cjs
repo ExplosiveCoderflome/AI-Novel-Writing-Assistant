@@ -128,6 +128,7 @@ const integrationTests = new Set([
   "prompting.test.js",
   "promptWorkbench.test.js",
   "ragCompatibilityBootstrap.test.js",
+  "ragPersistedBlankSettingsSqlite.test.js",
   "knowledgeCrossBookIsolation496.test.js",
   "runtimeMigrations.test.js",
   "issue414BetaIntegrationSqlite.test.js",
