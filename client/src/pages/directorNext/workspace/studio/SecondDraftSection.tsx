@@ -261,6 +261,8 @@ export function SecondDraftSection({
   const refreshSessionState = async () => {
     const response = await getNovelSecondDraftSession(novelId);
     if (response.success && response.data) {
+      persistSeqRef.current += 1;
+      persistChainRef.current = Promise.resolve();
       persistFailedRef.current = false;
       setUndoReceipts(response.data.undoableReceipts);
       if (response.data.pendingSession) {
@@ -314,6 +316,9 @@ export function SecondDraftSection({
       return { plan: response.data, passes };
     },
     onSuccess: async ({ plan: data, passes }) => {
+      persistSeqRef.current += 1;
+      persistChainRef.current = Promise.resolve();
+      persistFailedRef.current = false;
       setPlan(data);
       setExcludedIds(new Set());
       setProposalStatuses(Object.fromEntries(data.proposals.map((item) => [item.proposalId, "pending" as const])));
