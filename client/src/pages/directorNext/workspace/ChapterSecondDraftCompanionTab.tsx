@@ -134,12 +134,10 @@ export function ChapterSecondDraftCompanionTab({
   const openProposalInDeepEdit = (prop: SecondDraftProposalItem) => {
     // Align with SecondDraftSection: continuous queue excludes settled / excluded proposals.
     const queueCandidates = visibleProposals.filter((item) => {
+      if (item.proposalId === prop.proposalId) return true;
       if (excludedSet.has(item.proposalId)) return false;
       const status = proposalStatus(item);
-      return item.proposalId === prop.proposalId
-        || status === "pending"
-        || status === "handed_off"
-        || status === "modified_unverified";
+      return status === "pending" || status === "handed_off" || status === "modified_unverified";
     });
     const queue: DirectorEditorRevisionQueueItem[] = queueCandidates.map((item) => ({
       chapterId: item.chapterId,
@@ -147,8 +145,12 @@ export function ChapterSecondDraftCompanionTab({
       chapterTitle: item.chapterTitle,
       focus: buildFocusForProposal(item),
     }));
-    const idx = Math.max(0, queueCandidates.findIndex((item) => item.proposalId === prop.proposalId));
-    onOpenChapterDeepEdit?.(prop.chapterId, queue[idx]?.focus ?? buildFocusForProposal(prop), queue, idx);
+    const idx = queueCandidates.findIndex((item) => item.proposalId === prop.proposalId);
+    if (idx < 0) {
+      onOpenChapterDeepEdit?.(prop.chapterId, buildFocusForProposal(prop));
+      return;
+    }
+    onOpenChapterDeepEdit?.(prop.chapterId, queue[idx].focus, queue, idx);
   };
 
   const passLabel = (pass: SecondDraftPassType): string => {

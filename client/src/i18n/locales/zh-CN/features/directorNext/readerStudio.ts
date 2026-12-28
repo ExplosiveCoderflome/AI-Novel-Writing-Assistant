@@ -237,6 +237,8 @@ export default {
     queuePosition: "问题 {{current}} / {{total}}",
     prevIssue: "上一条",
     nextIssue: "下一条",
+    confirmQueueSwitchMessage: "切换问题会放弃当前未保存的修改和待确认的 AI 候选，正文将回到已保存的版本，放弃的内容无法恢复。需要保留请先继续编辑并保存。",
+    confirmQueueSwitchButton: "放弃修改并切换",
     keepFactsInline: "需保留事实：{{facts}}",
     markResolved: "确认已解决",
     markConfirmedKeep: "有意保留",

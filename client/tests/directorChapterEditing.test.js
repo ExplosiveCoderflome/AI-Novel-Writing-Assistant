@@ -41,6 +41,7 @@ import {createRoot} from 'react-dom/client';
 import {MemoryRouter,Routes,Route} from 'react-router-dom';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import DirectorNovelPage from './src/pages/directorNext/DirectorNovelPage';
+import {DirectorChapterEditor} from './src/pages/directorNext/workspace/editing/DirectorChapterEditor';
 import {previewBook} from './src/pages/directorNext/workspace/previewBook';
 import {queryKeys} from './src/api/queryKeys';
 import {apiClient} from './src/api/client';
@@ -158,6 +159,30 @@ export async function run(scenario) {
     await act(async()=>button.click());await flush();
   };
   try {
+    if(scenario.startsWith('queue-')) {
+      const queue=['问题甲','问题乙'].map((title,index)=>({chapterId:'c1',chapterOrder:1,focus:{key:'q'+index,proposalId:'p'+index,title,instruction:''}}));
+      function Host() {
+        const [index,setIndex]=React.useState(0);
+        return <DirectorChapterEditor novelId='book' chapterId='c1' onClose={()=>{}} onSaved={async()=>{}}
+          initialRevisionFocus={queue[index].focus} revisionQueue={queue} revisionQueueIndex={index} onSelectRevisionQueueIndex={setIndex}/>;
+      }
+      await act(async()=>root.render(<QueryClientProvider client={client}><MemoryRouter><Host/></MemoryRouter></QueryClientProvider>));
+      await flush();
+      const prose=()=>document.querySelector('[data-testid=editor-prose]').textContent;
+      const hasCandidate=()=>[...document.querySelectorAll('button')].some(row=>row.textContent.trim()==='插入正文');
+      if(scenario==='queue-candidate') {await click('测试放置光标');await click('增加对话');}
+      else await click('测试输入正文');
+      const dirty={prose:prose(),candidate:hasCandidate()};
+      await click('下一条');
+      const banner=document.querySelector('[role=alert]')?.textContent ?? '';
+      await click('继续编辑');
+      const kept={prose:prose(),candidate:hasCandidate(),stillFirst:document.body.textContent.includes('问题 1 / 2')};
+      await click('下一条');
+      await click('放弃修改并切换');
+      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,500));});
+      return {dirty,banner,kept,after:{prose:prose(),candidate:hasCandidate(),onSecond:document.body.textContent.includes('问题 2 / 2')},
+        stored:sessionStorage.getItem('ai-novel:chapter-draft:v1:book:c1')};
+    }
     const route='/lab/director/'+(scenario==='preview' ? 'preview' : 'book')+(scenario==='review' ? '?review=chapter_batch_closed' : scenario==='review-prose' ? '?review=chapter_task_sheet' : '');
     await act(async()=>root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[route]}><Routes><Route path='/lab/director/:novelId' element={<DirectorNovelPage/>}/></Routes></MemoryRouter></QueryClientProvider>));
     await flush();
@@ -400,6 +425,21 @@ test('closing the editor requires confirmation before discarding a ready AI cand
   assert.equal(result.hasConfirmBar,true);
   assert.equal(result.stayedAfterCancel,true);
   assert.equal(result.closedAfterConfirm,true);
+});
+
+test('same-chapter queue switch warns about discarding and clears draft and candidate only after confirmation',async()=>{
+  const draft=await run('queue-draft');
+  assert.equal(draft.dirty.prose,'alpha\n\nbeta末');
+  assert.match(draft.banner,/放弃的内容无法恢复/);
+  assert.doesNotMatch(draft.banner,/可从草稿恢复/);
+  assert.deepEqual(draft.kept,{prose:'alpha\n\nbeta末',candidate:false,stillFirst:true});
+  assert.deepEqual(draft.after,{prose:'alpha\n\nbeta',candidate:false,onSecond:true});
+  assert.equal(draft.stored,null);
+  const candidate=await run('queue-candidate');
+  assert.equal(candidate.dirty.candidate,true);
+  assert.equal(candidate.kept.candidate,true);
+  assert.deepEqual(candidate.after,{prose:'alpha\n\nbeta',candidate:false,onSecond:true});
+  assert.equal(candidate.stored,null);
 });
 
 test('V2 sample preview has no editor or network mutation entrypoint',async()=>{

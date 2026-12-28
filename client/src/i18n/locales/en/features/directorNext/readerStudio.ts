@@ -237,6 +237,8 @@ export default {
     queuePosition: "Issue {{current}} / {{total}}",
     prevIssue: "Previous",
     nextIssue: "Next",
+    confirmQueueSwitchMessage: "Switching issues discards your unsaved edits and any pending AI candidate. The chapter returns to its saved version, and discarded work cannot be restored. To keep it, continue editing and save first.",
+    confirmQueueSwitchButton: "Discard and switch",
     keepFactsInline: "Preserve facts: {{facts}}",
     markResolved: "Mark Resolved",
     markConfirmedKeep: "Keep As-Is",

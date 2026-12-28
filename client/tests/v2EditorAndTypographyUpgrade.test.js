@@ -13,9 +13,6 @@ import {
   readingTextStyle,
 } from "../src/pages/directorNext/workspace/reading/displayPreferences.ts";
 import {
-  buildDirectorChapterEditorMountKey,
-  chapterEditorDraftStorageRawKey,
-  discardChapterEditorDraftStorage,
   resolveDirectorEditorLeaveAction,
   resolveRevisionFocusParagraph,
   toEditorChapterFromWorkspaceProse,
@@ -113,48 +110,6 @@ test("resolveDirectorEditorLeaveAction blocks while busy and prompts confirmatio
     resolveDirectorEditorLeaveAction({ isDirty: false, isBusy: false, hasCandidate: false }),
     "close_immediately",
   );
-});
-
-test("same-chapter revision queue navigation remounts a clean editor session and discards tab draft storage", () => {
-  const novelId = "novel-same-chapter-queue";
-  const chapterId = "ch-1";
-  const storage = new Map();
-  const fakeStorage = {
-    removeItem(key) {
-      storage.delete(key);
-    },
-    setItem(key, value) {
-      storage.set(key, value);
-    },
-  };
-  const rawKey = chapterEditorDraftStorageRawKey(novelId, chapterId);
-  fakeStorage.setItem(rawKey, JSON.stringify({
-    version: 1,
-    content: "未保存草稿",
-    savedContent: "已保存正文",
-    savedUpdatedAt: "2026-12-28T00:00:00.000Z",
-  }));
-
-  const beforeKey = buildDirectorChapterEditorMountKey({
-    novelId,
-    chapterId,
-    revisionSessionEpoch: 3,
-  });
-  discardChapterEditorDraftStorage({
-    novelId,
-    chapterId,
-    storage: fakeStorage,
-  });
-  const afterKey = buildDirectorChapterEditorMountKey({
-    novelId,
-    chapterId,
-    revisionSessionEpoch: 4,
-  });
-
-  assert.equal(beforeKey, `${novelId}:${chapterId}:3`);
-  assert.equal(afterKey, `${novelId}:${chapterId}:4`);
-  assert.notEqual(beforeKey, afterKey, "epoch bump must remount DirectorChapterEditor for same chapter");
-  assert.equal(storage.has(rawKey), false, "discarded draft must not remain for the next issue");
 });
 
 test("resolveRevisionFocusParagraph aligns with chapterParagraphs indexing and does not falsely fall back to P1 on unmatched quotes", () => {

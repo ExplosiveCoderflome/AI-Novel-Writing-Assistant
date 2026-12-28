@@ -329,6 +329,7 @@ test("Stage A review fixes: companion queue filters settled items, hides empty q
     "p-pending-empty": "pending",
     "p-accepted": "accepted",
     "p-scan": "pending",
+    "p-excluded": "pending",
   };
   let failNextPut = false;
   let sessionUpdatedAt = "2026-12-28T10:00:00Z";
@@ -389,6 +390,25 @@ test("Stage A review fixes: companion queue filters settled items, hides empty q
       status: "pending",
       source: "second_draft_scan",
     },
+
+    {
+      proposalId: "p-excluded",
+      pass: "language",
+      priority: "p1",
+      chapterId: "ch-1",
+      chapterOrder: 1,
+      chapterTitle: "Chapter 1",
+      sourceContentHash: "h1d",
+      isWholeChapterRewrite: false,
+      targetQuote: "excluded line",
+      replacementText: "excluded rewrite",
+      quoteVerified: true,
+      quoteOccurrencesCount: 1,
+      reason: "Excluded wording",
+      dependsOnChapterOrders: [],
+      status: "pending",
+      source: "second_draft_scan",
+    },
   ];
 
   components.apiClient.defaults.adapter = async (config) => {
@@ -401,7 +421,7 @@ test("Stage A review fixes: companion queue filters settled items, hides empty q
         pendingSession: {
           sessionId: "sd-review-fixes",
           novelId: "novel-review-fixes",
-          excludedProposalIds: [],
+          excludedProposalIds: ["p-excluded"],
           proposalStatuses: { ...statuses },
           fromChapterOrder: 1,
           toChapterOrder: 1,
@@ -526,6 +546,15 @@ test("Stage A review fixes: companion queue filters settled items, hides empty q
     ["p-pending-empty", "p-scan"],
     "accepted proposals must be filtered out of continuous queue",
   );
+
+  const excludedCard = [...document.querySelectorAll("article")].find((node) =>
+    (node.textContent ?? "").includes("Excluded wording"));
+  const excludedDeepEdit = [...excludedCard.querySelectorAll("button")].find((b) =>
+    /Open in Deep Revision/.test(b.textContent ?? ""));
+  await act(async () => { excludedDeepEdit.click(); });
+  await flushUi(act, 2);
+  assert.equal(deepEditCalls[1].focus.proposalId, "p-excluded", "clicking an excluded proposal opens that proposal");
+  assert.equal(deepEditCalls[1].queue[deepEditCalls[1].idx].focus.proposalId, "p-excluded");
 
   await act(async () => root.unmount());
 
