@@ -256,7 +256,16 @@ export async function generateSecondDraftPlan(input: {
       novelId: input.novelId,
       chapters: readableChapters,
     }),
-    loadPersistedReaderMemories({ novelId: input.novelId, persona: "target_reader" }).catch(() => []),
+    loadPersistedReaderMemories({ novelId: input.novelId, persona: "target_reader" }).catch((error) => {
+      console.warn(
+        "[secondDraft] failed to load independent reader memories; continuing without them",
+        {
+          novelId: input.novelId,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      );
+      return [] as Awaited<ReturnType<typeof loadPersistedReaderMemories>>;
+    }),
   ]);
 
   const readerFeedbackHighlights = savedReaderMemories

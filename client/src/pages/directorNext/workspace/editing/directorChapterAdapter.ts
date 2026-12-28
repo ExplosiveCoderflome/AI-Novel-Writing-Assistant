@@ -46,6 +46,41 @@ export function resolveDirectorEditorLeaveAction(state: {
   return "close_immediately";
 }
 
+/** SessionStorage key used by `useChapterDraft` for tab-scoped unsaved prose. */
+export function chapterEditorDraftStorageRawKey(novelId: string, chapterId: string): string {
+  return `ai-novel:chapter-draft:v1:${novelId}:${chapterId}`;
+}
+
+/**
+ * Drop the tab-scoped unsaved draft so a same-chapter remount cannot restore discarded edits
+ * when the author confirms "abandon unsaved changes" and jumps to the next revision issue.
+ */
+export function discardChapterEditorDraftStorage(input: {
+  novelId: string;
+  chapterId: string;
+  storage?: Pick<Storage, "removeItem"> | null;
+  scopeKey?: (key: string) => string;
+}): void {
+  const storage = input.storage ?? (typeof sessionStorage === "undefined" ? null : sessionStorage);
+  if (!storage) return;
+  const rawKey = chapterEditorDraftStorageRawKey(input.novelId, input.chapterId);
+  const key = input.scopeKey ? input.scopeKey(rawKey) : rawKey;
+  try {
+    storage.removeItem(key);
+  } catch {
+    // Storage can be unavailable in private mode; remount still clears in-memory editor state.
+  }
+}
+
+/** Stable React mount key so same-chapter queue navigation remounts a clean editor session. */
+export function buildDirectorChapterEditorMountKey(input: {
+  novelId: string;
+  chapterId: string;
+  revisionSessionEpoch: number;
+}): string {
+  return `${input.novelId}:${input.chapterId}:${input.revisionSessionEpoch}`;
+}
+
 export function toEditorChapterFromWorkspaceProse(
   novelId: string,
   prose: DirectorWorkspaceChapterProse,

@@ -243,6 +243,7 @@ export default {
     markedResolvedToast: "已标记为「已解决」。",
     markedKeepToast: "已标记为「作者有意保留」。",
     markedModifiedToast: "正文已保存，该问题已自动更新为「已修改，待核验」。",
+    statusUpdateFailedToast: "未能更新该问题的处理状态，请稍后重试。",
     readerFeedbackPrefix: "独立试读反馈：",
     manualHandoffOnlyHint: "该条来自读感/结构反馈，未预设字面替换；可点右上角「进入章节精修」或「交给改书助手调整」。",
     labeledNote: "{{label}}：{{text}}",

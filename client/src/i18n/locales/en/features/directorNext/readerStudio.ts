@@ -243,6 +243,7 @@ export default {
     markedResolvedToast: "Marked as resolved.",
     markedKeepToast: "Marked as kept intentionally.",
     markedModifiedToast: "Chapter saved — issue marked as Edited (Pending Verification).",
+    statusUpdateFailedToast: "Could not update this issue’s status. Please try again.",
     readerFeedbackPrefix: "Reader feedback: ",
     manualHandoffOnlyHint: "Sourced from reader feedback without a literal replacement; use Revise in Editor or Send to Book Edit Assistant above.",
     labeledNote: "{{label}}: {{text}}",

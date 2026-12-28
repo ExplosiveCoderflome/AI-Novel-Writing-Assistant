@@ -895,6 +895,7 @@ export default {
   "secondDraftPlanChapterLimitExceeded": "A single second-draft revision plan supports at most {{maxChapters}} chapters ({{selectedChapters}} selected). Narrow the chapter range and run in batches.",
   "secondDraftPlanCharLimitExceeded": "The selected chapters total {{totalChars}} characters, exceeding the single-plan limit of {{maxChars}}. Narrow the chapter range and run in batches.",
   "secondDraftPlanNoReadableChaptersOrPasses": "No readable prose or revision pass is selected in the current range, so no suggestions were generated.",
+  "secondDraftEnqueuedIssuePlanSummary": "Queued revision issues are ready. Open them one by one in chapter revision or hand them to the book-edit assistant.",
   "secondDraftNovelNotFound": "Novel not found.",
   "secondDraftChapterNotFound": "Chapter not found.",
   "secondDraftSafeRewriteChapterLocked": "This chapter is locked by the author. Unlock it before starting a whole-chapter rewrite.",

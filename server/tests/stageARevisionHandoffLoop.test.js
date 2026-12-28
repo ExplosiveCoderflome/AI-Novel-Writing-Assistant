@@ -171,3 +171,143 @@ test("Stage A (A3): secondDraftPlanPrompt injects non-stale independent reader f
   assert.match(humanText, /老员工为何隐瞒信件/);
   assert.match(humanText, /猜测：老员工在保护某个人/);
 });
+
+test("Stage A (A2): fresh enqueue persists bilingual summaryUiMessage", async (t) => {
+  const novelId = "stage-a-fresh-enqueue-summary";
+  const ch1 = `${novelId}-ch1`;
+  await cleanupNovel(novelId);
+  t.after(async () => {
+    await cleanupNovel(novelId);
+  });
+
+  await prisma.novel.create({ data: { id: novelId, title: "Stage A summary i18n" } });
+  await prisma.chapter.create({
+    data: {
+      id: ch1,
+      novelId,
+      order: 1,
+      title: "第一章",
+      content: "何雨柱摸了摸粮本，冷冷地看着门外。",
+    },
+  });
+
+  const result = await editing.enqueueRevisionIssueIntoSecondDraftSession({
+    novelId,
+    issue: {
+      chapterId: ch1,
+      chapterOrder: 1,
+      source: "independent_reader",
+      reason: "读者对重生契机产生困惑",
+      readerFeedback: "他怎么突然重生了？",
+    },
+  });
+
+  assert.equal(result.deduplicated, false);
+  assert.equal(
+    result.session.plan.summaryUiMessage?.key,
+    "serviceErrors:secondDraftEnqueuedIssuePlanSummary",
+  );
+  assert.match(result.session.plan.summary, /精修问题清单|Queued revision issues/i);
+});
+
+test("Stage A (A3): generateSecondDraftPlan preserves external handoff issues and injects reader memories", async (t) => {
+  const novelId = "stage-a-generate-preserve-reader";
+  const ch1 = `${novelId}-ch1`;
+  const prose = "何雨柱摸了摸粮本，冷冷地看着门外。秦淮茹愣住了。";
+  const promptRunner = require("../dist/prompting/core/promptRunner.js");
+  const { persistReaderMemories } = require("../dist/services/novel/reader/readerMemoryStore.js");
+  const { computeProseHash } = require("../dist/services/novel/context/index.js");
+
+  await cleanupNovel(novelId);
+  await prisma.directorNextArtifact.deleteMany({ where: { novelId } }).catch(() => undefined);
+  t.after(async () => {
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    await prisma.directorNextArtifact.deleteMany({ where: { novelId } }).catch(() => undefined);
+    await cleanupNovel(novelId);
+  });
+
+  await prisma.novel.create({ data: { id: novelId, title: "Stage A plan preserve" } });
+  await prisma.chapter.create({
+    data: {
+      id: ch1,
+      novelId,
+      order: 1,
+      title: "第一章 试读保留",
+      content: prose,
+    },
+  });
+
+  const enqueued = await editing.enqueueRevisionIssueIntoSecondDraftSession({
+    novelId,
+    issue: {
+      chapterId: ch1,
+      chapterOrder: 1,
+      source: "independent_reader",
+      reason: "作者手动加入的外部试读问题",
+      readerFeedback: "疑问：粮本为何突然出现？",
+      targetQuote: "何雨柱摸了摸粮本",
+    },
+  });
+  const externalId = enqueued.proposal.proposalId;
+
+  await persistReaderMemories(novelId, [{
+    chapterId: ch1,
+    chapterOrder: 1,
+    chapterTitle: "第一章 试读保留",
+    sourceContentHash: computeProseHash(prose),
+    previousChapterContentHash: null,
+    persona: "target_reader",
+    stale: false,
+    understoodEvents: ["摸粮本"],
+    openQuestions: ["粮本从哪来？"],
+    speculationsAndMisunderstandings: ["猜测：粮本是旧日伏笔"],
+    characterImpressions: [],
+    memorableMoments: [],
+    emotionalShift: "略紧张",
+    fatigueLevel: 6,
+    fatigueReasons: [],
+    continueReadingInterest: 58,
+    continueReadingReason: "想弄清粮本真相",
+    observations: [],
+    editorStructuralNotes: [],
+    verifiedQuotes: [],
+    rejectedUnverifiedQuotes: [],
+  }]);
+
+  let capturedPrompt = "";
+  promptRunner.setPromptRunnerStructuredInvokerForTests(async ({ messages }) => {
+    capturedPrompt = messages.map((message) => String(message.content ?? "")).join("\n");
+    return {
+      data: {
+        summary: "扫描轮次发现一处语言问题。",
+        proposals: [{
+          pass: "language",
+          priority: "p1",
+          chapterOrder: 1,
+          targetQuote: "秦淮茹愣住了。",
+          replacementText: "秦淮茹停在门槛上。",
+          reason: "用停顿动作替代抽象愣住",
+          dependsOnChapterOrders: [],
+        }],
+      },
+      tokenUsage: null,
+      repairUsed: false,
+      repairAttempts: 0,
+      diagnostics: {},
+    };
+  });
+
+  const plan = await editing.generateSecondDraftPlan({
+    novelId,
+    fromChapterOrder: 1,
+    toChapterOrder: 1,
+    passes: ["language"],
+  });
+
+  assert.ok(plan.proposals.some((item) => item.proposalId === externalId), "external handoff issue must be preserved");
+  assert.ok(plan.proposals.some((item) => item.source === "second_draft_scan"), "scan proposals must still be generated");
+  assert.match(capturedPrompt, /已有独立试读反馈/);
+  assert.match(capturedPrompt, /兴趣 58\/100，疲劳 6\/10/);
+  assert.match(capturedPrompt, /粮本从哪来/);
+  assert.match(capturedPrompt, /猜测：粮本是旧日伏笔/);
+});
