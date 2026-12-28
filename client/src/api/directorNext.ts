@@ -320,9 +320,9 @@ export type DirectorCommand =
 
 export async function getDirectorSummary(novelId: string): Promise<ApiResponse<DashboardView | null>> {
   try {
-    const { data } = await apiClient.get<ApiResponse<DashboardView>>(
+    const { data } = await apiClient.get<ApiResponse<DashboardView | null>>(
       `/director-next/novels/${encodeURIComponent(novelId)}/current`,
-      { silentErrorStatuses: [404], errorPresentation: "inline" },
+      { params: { optional: "1" }, silentErrorStatuses: [404], errorPresentation: "inline" },
     );
     return data;
   } catch (error) {

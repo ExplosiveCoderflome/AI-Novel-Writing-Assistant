@@ -9,6 +9,7 @@ import { cancelTask, retryTask } from "@/api/tasks";
 import type { DirectorBookAutomationAction } from "@ai-novel/shared/types/directorRuntime";
 import DirectorBadge from "@/components/directorNext/DirectorBadge";
 import { queryKeys } from "@/api/queryKeys";
+import { resolveDirectorSummaryPollInterval } from "@/pages/directorNext/polling";
 import { getDirectorCockpitContinuationMode } from "@/lib/directorCockpitActions";
 import { Button } from "@/components/ui/button";
 
@@ -19,7 +20,7 @@ export function MobileTaskPanel({ novelId, version }: { novelId: string; version
 
 function CurrentTask({ novelId }: { novelId: string }) {
   useUiTranslation("mobile");
-  const query = useQuery({ queryKey: queryKeys.directorNext.summary(novelId), queryFn: () => getDirectorSummary(novelId), refetchInterval: 5000, retry: false });
+  const query = useQuery({ queryKey: queryKeys.directorNext.summary(novelId), queryFn: () => getDirectorSummary(novelId), refetchInterval: resolveDirectorSummaryPollInterval, retry: false });
   const view = query.data?.data;
   const pause = useMutation({ mutationFn: () => submitDirectorCommand({ type: "pause", runId: view!.runId, expectedVersion: view!.sourceTrace.controlVersion, idempotencyKey: createDirectorCommandKey() }), onSuccess: () => { void query.refetch(); } });
   const needsDesktopRecovery = Boolean(view?.chapterBudget || view?.unknownClaims || view?.sourceTrace.pauseKind === "replan" || view?.sourceTrace.pauseKind === "safety");
