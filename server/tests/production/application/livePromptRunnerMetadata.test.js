@@ -38,11 +38,7 @@ function fixture({ failure, primaryUsage = null, retryUsage = null, content = "{
       },
       getResolvedLLMClientOptionsFromInstance: () => resolved,
     },
-    "../../llm/invokeTimeout": {
-      resolveDefaultStreamIdleTimeoutMs: () => undefined,
-      runWithEnforcedTimeout: async ({ run }) => run(undefined, () => {}),
-      createStreamTimeoutController: () => ({ signal: undefined, touchActivity() {}, dispose() {}, raceWithTimeout: value => value }),
-    },
+    "../../llm/invokeTimeout": require("../../../dist/llm/invokeTimeout"),
     "../../llm/compatibility": { createInvocationParseScope: () => ({ run: operation => operation(), save: async () => {} }) },
     "../../llm/structuredInvoke": {
       invokeStructuredLlmDetailed: async () => ({ data: {}, tokenUsage: retryUsage, repairUsed: false, repairAttempts: 0, diagnostics: {} }),
@@ -285,11 +281,7 @@ test("real LlmLiveBroker does not double-count empty-stream fallback or semantic
           structuredProfile: { supportsReasoningToggle: true },
         }),
       },
-      "../../llm/invokeTimeout": {
-        resolveDefaultStreamIdleTimeoutMs: () => undefined,
-        runWithEnforcedTimeout: async ({ run }) => run(undefined, () => {}),
-        createStreamTimeoutController: () => ({ signal: undefined, touchActivity() {}, dispose() {}, raceWithTimeout: value => value }),
-      },
+      "../../llm/invokeTimeout": require("../../../dist/llm/invokeTimeout"),
       "../../llm/compatibility": { createInvocationParseScope: () => ({ run: operation => operation(), save: async () => {} }) },
       "../../llm/structuredInvoke": {
         invokeStructuredLlmDetailed: async ({ label }) => {
