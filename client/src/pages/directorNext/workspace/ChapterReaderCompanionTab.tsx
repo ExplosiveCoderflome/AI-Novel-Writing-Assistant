@@ -7,7 +7,9 @@ import {
   ChevronDown,
   ChevronRight,
   Crosshair,
+  ListPlus,
   Loader2,
+  Maximize2,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
@@ -21,9 +23,11 @@ import type {
   ReadingFatigueDropZone,
 } from "@ai-novel/shared/types/novel";
 import {
+  enqueueNovelSecondDraftIssue,
   getNovelIndependentReaderMemories,
   runNovelIndependentReader,
 } from "@/api/novel";
+import type { DirectorEditorRevisionFocus, DirectorEditorRevisionQueueItem } from "./editing/DirectorChapterEditor";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
@@ -56,6 +60,12 @@ export interface ChapterReaderCompanionTabProps {
   onCurveDataChange?: (payload: CompanionCurvePayload | null) => void;
   onSwitchChapter?: (chapterId: string, locateQuote?: string, occurrenceIndex?: number) => void;
   onLocateQuoteInChapter?: (quote: string, occurrenceIndex?: number) => void;
+  onOpenChapterDeepEdit?: (
+    chapterId: string,
+    revisionFocus?: DirectorEditorRevisionFocus | null,
+    queue?: DirectorEditorRevisionQueueItem[],
+    queueIndex?: number,
+  ) => void;
   onHandoffToBookEdit?: (prompt: string) => void;
   onSwitchToSecondDraft?: () => void;
   onOpenStudioTab?: (tab: "reader" | "second_draft") => void;
@@ -91,6 +101,7 @@ export function ChapterReaderCompanionTab({
   onCurveDataChange,
   onSwitchChapter,
   onLocateQuoteInChapter,
+  onOpenChapterDeepEdit,
   onHandoffToBookEdit,
   onSwitchToSecondDraft,
   onOpenStudioTab,
@@ -253,6 +264,43 @@ export function ChapterReaderCompanionTab({
     },
     onError: (error) => {
       toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.reader.runError"));
+    },
+  });
+
+  const enqueueIssueMutation = useMutation({
+    mutationFn: async (input: {
+      reason: string;
+      readerFeedback: string;
+      priority?: "p0" | "p1" | "p2";
+      affectedChapterOrders?: number[];
+      targetQuote?: string | null;
+    }) => {
+      const response = await enqueueNovelSecondDraftIssue(novelId, {
+        chapterId: chapter.id,
+        chapterOrder: chapter.order,
+        pass: "structure",
+        priority: input.priority ?? "p1",
+        source: "independent_reader",
+        reason: input.reason,
+        readerFeedback: input.readerFeedback,
+        targetQuote: input.targetQuote ?? null,
+        affectedChapterOrders: input.affectedChapterOrders ?? [chapter.order],
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error || t("readerStudio.secondDraft.runError"));
+      }
+      return response.data;
+    },
+    onSuccess: async (data) => {
+      toast.success(
+        data.deduplicated
+          ? t("readerStudio.handoff.alreadyInPlanToast")
+          : t("readerStudio.handoff.addedToPlanToast"),
+      );
+      await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
     },
   });
 
@@ -578,18 +626,43 @@ export function ChapterReaderCompanionTab({
               <ul className="list-disc space-y-0.5 pl-4 text-[11px] leading-4 text-muted-foreground">
                 {zone.rootCauses.map((cause, idx) => <li key={idx}>{cause}</li>)}
               </ul>
-              {onHandoffToBookEdit && !preview ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 gap-1 text-xs"
-                  onClick={() => onHandoffToBookEdit(zone.suggestedBookEditBrief)}
-                >
-                  <Sparkles className="size-3" aria-hidden="true" />
-                  <span>{t("readerStudio.reader.handoffToBookEdit")}</span>
-                </Button>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {!preview ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 text-xs"
+                    disabled={enqueueIssueMutation.isPending}
+                    onClick={() =>
+                      enqueueIssueMutation.mutate({
+                        reason: zone.rootCauses[0] || zone.suggestedBookEditBrief,
+                        readerFeedback: zone.suggestedBookEditBrief,
+                        priority: zone.severity === "high" ? "p0" : "p1",
+                        affectedChapterOrders: Array.from(
+                          { length: zone.endChapterOrder - zone.startChapterOrder + 1 },
+                          (_, i) => zone.startChapterOrder + i,
+                        ),
+                      })
+                    }
+                  >
+                    <ListPlus className="size-3" aria-hidden="true" />
+                    <span>{t("readerStudio.handoff.addToRevisionPlan")}</span>
+                  </Button>
+                ) : null}
+                {onHandoffToBookEdit && !preview ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 text-xs"
+                    onClick={() => onHandoffToBookEdit(zone.suggestedBookEditBrief)}
+                  >
+                    <Sparkles className="size-3" aria-hidden="true" />
+                    <span>{t("readerStudio.reader.handoffToBookEdit")}</span>
+                  </Button>
+                ) : null}
+              </div>
             </div>
           ))}
 
@@ -603,13 +676,57 @@ export function ChapterReaderCompanionTab({
                 {chapterMemory.speculationsAndMisunderstandings.map((item, idx) => {
                   const parsed = parseReaderSpeculationItem(item);
                   return (
-                    <li key={idx} className="flex items-start gap-2 text-xs leading-5 text-foreground/85">
-                      <span
-                        className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${speculationKindBadgeClass(parsed.kind)}`}
-                      >
-                        {speculationKindLabel(parsed.kind)}
-                      </span>
-                      <span className="min-w-0 flex-1">{parsed.text}</span>
+                    <li key={idx} className="space-y-1 text-xs leading-5 text-foreground/85">
+                      <div className="flex items-start gap-2">
+                        <span
+                          className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${speculationKindBadgeClass(parsed.kind)}`}
+                        >
+                          {speculationKindLabel(parsed.kind)}
+                        </span>
+                        <span className="min-w-0 flex-1">{parsed.text}</span>
+                      </div>
+                      {!preview ? (
+                        <div className="flex flex-wrap items-center gap-2 pl-10">
+                          <button
+                            type="button"
+                            disabled={enqueueIssueMutation.isPending}
+                            onClick={() =>
+                              enqueueIssueMutation.mutate({
+                                reason: parsed.text,
+                                readerFeedback: t("readerStudio.handoff.labeledNote", {
+                                  label: speculationKindLabel(parsed.kind),
+                                  text: parsed.text,
+                                }),
+                              })
+                            }
+                            className="inline-flex items-center gap-0.5 text-[11px] text-primary/85 hover:text-primary hover:underline"
+                          >
+                            <ListPlus className="size-3" aria-hidden="true" />
+                            <span>{t("readerStudio.handoff.addToRevisionPlanShort")}</span>
+                          </button>
+                          {onOpenChapterDeepEdit ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenChapterDeepEdit(chapter.id, {
+                                  key: `reader-speculation:${chapter.id}:${idx}:${Date.now()}`,
+                                  source: "independent_reader",
+                                  title: `${t("readerStudio.handoff.sourceReader")} · ${speculationKindLabel(parsed.kind)}`,
+                                  detail: parsed.text,
+                                  readerFeedback: parsed.text,
+                                  instruction: t("readerStudio.handoff.readerSpeculationInstruction", {
+                                    text: parsed.text,
+                                  }),
+                                })
+                              }
+                              className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+                            >
+                              <Maximize2 className="size-3" aria-hidden="true" />
+                              <span>{t("readerStudio.handoff.openInDeepEditShort")}</span>
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </li>
                   );
                 })}
@@ -625,9 +742,32 @@ export function ChapterReaderCompanionTab({
               </h4>
               <ul className="space-y-1.5">
                 {chapterMemory.openQuestions.map((question, idx) => (
-                  <li key={idx} className="flex items-start gap-2 text-xs leading-5 text-foreground/85">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" aria-hidden="true" />
-                    <span className="min-w-0 flex-1">{question}</span>
+                  <li key={idx} className="space-y-1 text-xs leading-5 text-foreground/85">
+                    <div className="flex items-start gap-2">
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" aria-hidden="true" />
+                      <span className="min-w-0 flex-1">{question}</span>
+                    </div>
+                    {!preview ? (
+                      <div className="flex flex-wrap items-center gap-2 pl-3.5">
+                        <button
+                          type="button"
+                          disabled={enqueueIssueMutation.isPending}
+                          onClick={() =>
+                            enqueueIssueMutation.mutate({
+                              reason: question,
+                              readerFeedback: t("readerStudio.handoff.labeledNote", {
+                                label: t("readerStudio.reader.questionsLabel"),
+                                text: question,
+                              }),
+                            })
+                          }
+                          className="inline-flex items-center gap-0.5 text-[11px] text-primary/85 hover:text-primary hover:underline"
+                        >
+                          <ListPlus className="size-3" aria-hidden="true" />
+                          <span>{t("readerStudio.handoff.addToRevisionPlanShort")}</span>
+                        </button>
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ul>

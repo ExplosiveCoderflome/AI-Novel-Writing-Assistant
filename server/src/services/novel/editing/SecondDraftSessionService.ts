@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type {
+  SecondDraftEnqueueIssueInput,
+  SecondDraftEnqueueIssueResult,
   SecondDraftPassType,
   SecondDraftPendingSession,
   SecondDraftPlan,
+  SecondDraftProposalItem,
   SecondDraftProposalStatus,
   SecondDraftSessionView,
   SecondDraftUndoEntry,
@@ -12,6 +15,8 @@ import type {
 import { prisma } from "../../../db/prisma";
 import { withSqliteRetry } from "../../../db/sqliteRetry";
 import { AppError } from "../../../middleware/errorHandler";
+import { computeExactProseHash, computeProseHash } from "../context";
+import { verifyExactQuoteInProse } from "../reader";
 
 export const SECOND_DRAFT_SESSION_TRIGGER = "second_draft_session";
 export const SECOND_DRAFT_APPLY_TRIGGER = "second_draft_apply";
@@ -527,7 +532,7 @@ export async function recordSecondDraftApplyOnSession(input: {
 
       const allSettled = plan.proposals.every((proposal) => {
         const status = proposalStatuses[proposal.proposalId] ?? proposal.status;
-        return status === "accepted" || status === "skipped" || status === "rejected" || status === "stale";
+        return status === "accepted" || status === "confirmed_keep" || status === "skipped" || status === "rejected" || status === "stale";
       });
 
       const readLatest = async (): Promise<SecondDraftPendingSession | null> => {
@@ -620,5 +625,170 @@ export async function recordSecondDraftApplyOnSession(input: {
       return nextSession;
     }),
     { label: "secondDraft.recordApplyOnSession" },
+  );
+}
+
+/**
+ * Enqueues a revision issue from Independent Reader, Focused Review, or another diagnostic source
+ * directly into the novel's single authoritative SecondDraftPendingSession without overwriting any
+ * existing multi-chapter revision plan. Deduplicates by (chapterId, source, reason, targetQuote).
+ */
+export async function enqueueRevisionIssueIntoSecondDraftSession(input: {
+  novelId: string;
+  issue: SecondDraftEnqueueIssueInput;
+}): Promise<SecondDraftEnqueueIssueResult> {
+  const { novelId, issue } = input;
+  const chapter = await prisma.chapter.findFirst({
+    where: issue.chapterId
+      ? { id: issue.chapterId, novelId }
+      : { novelId, order: issue.chapterOrder },
+    select: { id: true, order: true, title: true, content: true },
+  });
+  if (!chapter) {
+    throw new AppError("目标章节不存在", 404, {
+      uiMessage: { key: "serviceErrors:secondDraftChapterNotFound" },
+    });
+  }
+  const prose = chapter.content ?? "";
+  const trimmedQuote = issue.targetQuote?.trim() ?? "";
+  const trimmedReplacement = issue.replacementText?.trim() ?? "";
+  const verified = trimmedQuote && prose.trim()
+    ? verifyExactQuoteInProse({
+      chapterId: chapter.id,
+      chapterOrder: chapter.order,
+      prose,
+      exactQuote: trimmedQuote,
+    })
+    : null;
+
+  const affectedChapterOrders = Array.from(
+    new Set((issue.affectedChapterOrders?.length ? issue.affectedChapterOrders : [chapter.order]).filter((n) => Number.isInteger(n) && n >= 1)),
+  ).sort((a, b) => a - b);
+
+  const newProposal: SecondDraftProposalItem = {
+    proposalId: `sd-issue-${randomUUID().slice(0, 8)}`,
+    pass: issue.pass ?? "structure",
+    priority: issue.priority ?? "p1",
+    chapterId: chapter.id,
+    chapterOrder: chapter.order,
+    chapterTitle: chapter.title,
+    sourceContentHash: computeProseHash(prose),
+    sourceExactContentHash: computeExactProseHash(prose),
+    isWholeChapterRewrite: false,
+    targetQuote: verified?.verified ? trimmedQuote : trimmedQuote,
+    replacementText: trimmedReplacement,
+    quoteVerified: Boolean(verified?.verified),
+    quoteOccurrencesCount: verified?.verified ? verified.occurrences.length : 0,
+    reason: issue.reason.trim(),
+    impactWarning: issue.impactWarning?.trim() || null,
+    dependsOnChapterOrders: affectedChapterOrders.filter((order) => order !== chapter.order),
+    status: "pending",
+    source: issue.source,
+    handoff: {
+      source: issue.source,
+      readerFeedback: issue.readerFeedback?.trim() || null,
+      keepFacts: (issue.keepFacts ?? []).map((f) => f.trim()).filter(Boolean),
+      affectedChapterOrders,
+    },
+  };
+
+  return withSqliteRetry(
+    () => prisma.$transaction(async (tx) => {
+      const existing = await tx.novelSnapshot.findFirst({
+        where: { novelId, triggerType: SECOND_DRAFT_SESSION_TRIGGER },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, snapshotData: true },
+      });
+      const current = existing ? parseSessionPayload(existing.snapshotData) : null;
+      const now = new Date().toISOString();
+
+      if (current && current.novelId === novelId) {
+        const duplicate = current.plan.proposals.find((item) => {
+          const status = current.proposalStatuses[item.proposalId] ?? item.status;
+          const active = status === "pending" || status === "handed_off" || status === "modified_unverified";
+          return active
+            && item.chapterId === newProposal.chapterId
+            && (item.source ?? "second_draft_scan") === newProposal.source
+            && item.reason.trim() === newProposal.reason
+            && item.targetQuote.trim() === newProposal.targetQuote;
+        });
+        if (duplicate) {
+          return { session: current, proposal: duplicate, deduplicated: true };
+        }
+
+        const nextProposals = [newProposal, ...current.plan.proposals];
+        const nextStatuses: Record<string, SecondDraftProposalStatus> = {
+          ...current.proposalStatuses,
+          [newProposal.proposalId]: "pending",
+        };
+        const nextSession: SecondDraftPendingSession = {
+          ...current,
+          plan: {
+            ...current.plan,
+            proposals: nextProposals,
+          },
+          proposalStatuses: nextStatuses,
+          fromChapterOrder: current.fromChapterOrder !== null
+            ? Math.min(current.fromChapterOrder, chapter.order)
+            : chapter.order,
+          toChapterOrder: current.toChapterOrder !== null
+            ? Math.max(current.toChapterOrder, chapter.order)
+            : chapter.order,
+          updatedAt: now,
+        };
+        const payload: StoredSessionPayload = {
+          kind: SECOND_DRAFT_SESSION_TRIGGER,
+          session: nextSession,
+        };
+        const updated = await tx.novelSnapshot.updateMany({
+          where: { id: existing!.id, novelId, snapshotData: existing!.snapshotData },
+          data: {
+            label: `second-draft-session:${nextSession.plan.planId}`,
+            snapshotData: JSON.stringify(payload),
+          },
+        });
+        if (updated.count !== 1) {
+          throwSessionStaleConflict("二稿会话在加入问题期间发生并发更新，请重试。");
+        }
+        return { session: nextSession, proposal: newProposal, deduplicated: false };
+      }
+
+      const freshPlan: SecondDraftPlan = {
+        planId: `sd-plan-${randomUUID().slice(0, 8)}`,
+        novelId,
+        summary: "已汇入待处理的精修问题清单，可逐条进入章节精修或转交改书助手。",
+        passesExecuted: [newProposal.pass],
+        skippedPasses: [],
+        proposals: [newProposal],
+        rejectedUnverifiedCount: 0,
+        createdAt: now,
+      };
+      const freshSession: SecondDraftPendingSession = {
+        sessionId: `sd-session-${randomUUID().slice(0, 8)}`,
+        novelId,
+        plan: freshPlan,
+        excludedProposalIds: [],
+        proposalStatuses: { [newProposal.proposalId]: "pending" },
+        fromChapterOrder: chapter.order,
+        toChapterOrder: chapter.order,
+        selectedPasses: [newProposal.pass],
+        completedPasses: [],
+        nextPassHint: null,
+        updatedAt: now,
+      };
+      await tx.novelSnapshot.create({
+        data: {
+          novelId,
+          triggerType: SECOND_DRAFT_SESSION_TRIGGER,
+          label: `second-draft-session:${freshPlan.planId}`,
+          snapshotData: JSON.stringify({
+            kind: SECOND_DRAFT_SESSION_TRIGGER,
+            session: freshSession,
+          } satisfies StoredSessionPayload),
+        },
+      });
+      return { session: freshSession, proposal: newProposal, deduplicated: false };
+    }),
+    { label: "secondDraft.enqueueIssue" },
   );
 }

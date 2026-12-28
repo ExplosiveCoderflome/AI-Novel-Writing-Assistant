@@ -14,11 +14,21 @@ const PASS_DESCRIPTIONS: Record<SecondDraftPassType, string> = {
   final_reading: "最终阅读体验：核查开篇吸引力、中段疲劳与结局情绪回报，保留原版更好的段落。",
 };
 
+export interface SecondDraftReaderFeedbackHighlight {
+  chapterOrder: number;
+  interestScore: number;
+  fatigueLevel: number;
+  emotionalShift: string;
+  openQuestions: string[];
+  speculations: string[];
+}
+
 export interface SecondDraftPlanPromptInput {
   bookTitle: string;
   passes: SecondDraftPassType[];
   hardForbiddenRules: string[];
   authorPreferences: string[];
+  readerFeedbackHighlights?: SecondDraftReaderFeedbackHighlight[];
   chapters: Array<{
     order: number;
     title: string;
@@ -51,7 +61,21 @@ export const secondDraftPlanPrompt: PromptAsset<
       : (["continuity", "structure", "language"] as SecondDraftPassType[]);
     const hardForbiddenRules = Array.isArray(safeInput.hardForbiddenRules) ? safeInput.hardForbiddenRules : [];
     const authorPreferences = Array.isArray(safeInput.authorPreferences) ? safeInput.authorPreferences : [];
+    const readerHighlights = Array.isArray(safeInput.readerFeedbackHighlights) ? safeInput.readerFeedbackHighlights : [];
     const chapters = Array.isArray(safeInput.chapters) ? safeInput.chapters : [];
+    const readerFeedbackBlock = readerHighlights.length > 0
+      ? [
+        "【已有独立试读反馈（仅来自未过期的读者盲读，优先结合原文核查这些卡点、误解与疲劳区）】",
+        ...readerHighlights.map((item) => {
+          const parts = [
+            `第 ${item.chapterOrder} 章（兴趣 ${item.interestScore}/100，疲劳 ${item.fatigueLevel}/10，情绪：${item.emotionalShift}）`,
+          ];
+          if (item.speculations.length > 0) parts.push(`猜测/误解：${item.speculations.slice(0, 3).join("；")}`);
+          if (item.openQuestions.length > 0) parts.push(`待解疑问：${item.openQuestions.slice(0, 3).join("；")}`);
+          return `- ${parts.join(" | ")}`;
+        }),
+      ].join("\n")
+      : "";
     return [
       new SystemMessage([
         `你是《${safeInput.bookTitle || "示例作品"}》的全书二稿编辑顾问（只输出待作者确认的结构化修改建议，绝不直接覆盖手稿）。`,
@@ -64,6 +88,7 @@ export const secondDraftPlanPrompt: PromptAsset<
       new HumanMessage([
         hardForbiddenRules.length > 0 ? `【本书硬性禁区】${hardForbiddenRules.join("；")}` : "",
         authorPreferences.length > 0 ? `【已确认作者偏好】${authorPreferences.join("；")}` : "",
+        readerFeedbackBlock,
         "",
         ...(chapters.length > 0
           ? chapters.map((ch) => `=== 第 ${ch.order} 章《${ch.title}》===\n${ch.content}`)

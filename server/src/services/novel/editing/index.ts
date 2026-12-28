@@ -15,6 +15,7 @@ export {
   listSecondDraftUndoableReceipts,
   getSecondDraftSessionView,
   recordSecondDraftApplyOnSession,
+  enqueueRevisionIssueIntoSecondDraftSession,
   deriveNextPassHint,
   SECOND_DRAFT_SESSION_TRIGGER,
   SECOND_DRAFT_APPLY_TRIGGER,

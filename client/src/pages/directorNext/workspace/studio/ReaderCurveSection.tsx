@@ -1,21 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertCircle, ArrowUpRight, BookOpenCheck, ChevronRight, Crosshair, Loader2, Sparkles } from "lucide-react";
+import { AlertCircle, ArrowUpRight, BookOpenCheck, ChevronRight, Crosshair, ListPlus, Loader2, Maximize2, Sparkles } from "lucide-react";
 import type {
   IndependentReaderChapterMemory,
   IndependentReaderRunResult,
   ReaderPersonaType,
   VerifiedQuoteMatch,
 } from "@ai-novel/shared/types/novel";
-import { runNovelIndependentReader } from "@/api/novel";
+import { enqueueNovelSecondDraftIssue, runNovelIndependentReader } from "@/api/novel";
 import { ResizableWorkspace } from "@/components/layout/resizableWorkspace";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
+import type { DirectorEditorRevisionFocus, DirectorEditorRevisionQueueItem } from "../editing/DirectorChapterEditor";
 import { StudioEmptyState } from "./StudioEmptyState";
 import { StudioFeatureIntro } from "./StudioFeatureIntro";
+import { buildReaderBeforeAfterComparison } from "./readerBeforeAfterComparison";
+import { ReaderBeforeAfterComparisonCard } from "./ReaderBeforeAfterComparisonCard";
 import {
   dedupeVerifiedQuotes,
   formatScannableQuote,
@@ -54,6 +57,13 @@ interface ReaderCurveSectionProps {
     quote?: string,
     occurrenceIndex?: number,
   ) => void;
+  onOpenChapterDeepEdit?: (
+    chapterId: string,
+    revisionFocus?: DirectorEditorRevisionFocus | null,
+    queue?: DirectorEditorRevisionQueueItem[],
+    queueIndex?: number,
+  ) => void;
+  onOpenSecondDraftTab?: () => void;
   onOpenProductionFlow?: () => void;
   onOpenPreferences?: () => void;
 }
@@ -98,6 +108,8 @@ export function ReaderCurveSection({
   rangePrefill = null,
   onLocateQuote,
   onInspectChapterInProse,
+  onOpenChapterDeepEdit,
+  onOpenSecondDraftTab,
   onOpenProductionFlow,
   onOpenPreferences,
 }: ReaderCurveSectionProps) {
@@ -242,6 +254,47 @@ export function ReaderCurveSection({
       toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.reader.runError"));
     },
   });
+
+  const enqueueIssueMutation = useMutation({
+    mutationFn: async (input: {
+      chapterId?: string;
+      chapterOrder: number;
+      reason: string;
+      readerFeedback: string;
+      priority?: "p0" | "p1" | "p2";
+      affectedChapterOrders?: number[];
+      targetQuote?: string | null;
+    }) => {
+      const response = await enqueueNovelSecondDraftIssue(novelId, {
+        chapterId: input.chapterId,
+        chapterOrder: input.chapterOrder,
+        pass: "structure",
+        priority: input.priority ?? "p1",
+        source: "independent_reader",
+        reason: input.reason,
+        readerFeedback: input.readerFeedback,
+        targetQuote: input.targetQuote ?? null,
+        affectedChapterOrders: input.affectedChapterOrders ?? [input.chapterOrder],
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error || t("readerStudio.secondDraft.runError"));
+      }
+      return response.data;
+    },
+    onSuccess: async (data) => {
+      toast.success(
+        data.deduplicated
+          ? t("readerStudio.handoff.alreadyInPlanToast")
+          : t("readerStudio.handoff.addedToPlanToast"),
+      );
+      await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
+    },
+  });
+
+  const beforeAfterComparison = buildReaderBeforeAfterComparison(run?.baseline, run?.result);
 
   const startRead = () => {
     const safeFrom = Math.max(1, Math.min(fromOrder, maxReadableChapterOrder));
@@ -458,6 +511,10 @@ export function ReaderCurveSection({
             <p className="text-xs text-muted-foreground">{t("readerStudio.reader.comparisonNote")}</p>
           ) : null}
 
+          {beforeAfterComparison ? (
+            <ReaderBeforeAfterComparisonCard comparison={beforeAfterComparison} />
+          ) : null}
+
           <section className="space-y-3">
             <h3 className="text-sm font-semibold text-foreground">{t("readerStudio.reader.curveHeading")}</h3>
             {result.curveInsufficientDataReason ? (
@@ -503,18 +560,55 @@ export function ReaderCurveSection({
                           })}
                         </span>
                       </div>
-                      {onHandoffToBookEdit && !preview ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-8 gap-1.5 text-xs"
-                          onClick={() => onHandoffToBookEdit(zone.suggestedBookEditBrief)}
-                        >
-                          <Sparkles className="size-3.5" />
-                          <span>{t("readerStudio.reader.handoffToBookEdit")}</span>
-                        </Button>
-                      ) : null}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {!preview ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8 gap-1.5 text-xs"
+                            disabled={enqueueIssueMutation.isPending}
+                            onClick={() =>
+                              enqueueIssueMutation.mutate({
+                                chapterOrder: zone.startChapterOrder,
+                                reason: zone.rootCauses[0] || zone.suggestedBookEditBrief,
+                                readerFeedback: zone.suggestedBookEditBrief,
+                                priority: zone.severity === "high" ? "p0" : "p1",
+                                affectedChapterOrders: Array.from(
+                                  { length: zone.endChapterOrder - zone.startChapterOrder + 1 },
+                                  (_, i) => zone.startChapterOrder + i,
+                                ),
+                              })
+                            }
+                          >
+                            <ListPlus className="size-3.5" aria-hidden="true" />
+                            <span>{t("readerStudio.handoff.addToRevisionPlan")}</span>
+                          </Button>
+                        ) : null}
+                        {onHandoffToBookEdit && !preview ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8 gap-1.5 text-xs"
+                            onClick={() => onHandoffToBookEdit(zone.suggestedBookEditBrief)}
+                          >
+                            <Sparkles className="size-3.5" />
+                            <span>{t("readerStudio.reader.handoffToBookEdit")}</span>
+                          </Button>
+                        ) : null}
+                        {onOpenSecondDraftTab && !preview ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
+                            onClick={onOpenSecondDraftTab}
+                          >
+                            {t("readerStudio.inspector.manageInFullSecondDraft")}
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                     <ul className="list-disc space-y-1 pl-5 text-xs leading-5 text-muted-foreground">
                       {zone.rootCauses.map((cause, idx) => <li key={idx}>{cause}</li>)}
@@ -624,11 +718,57 @@ export function ReaderCurveSection({
                           {mem.speculationsAndMisunderstandings.map((item, idx) => {
                             const parsed = parseReaderSpeculationItem(item);
                             return (
-                              <li key={idx} className="flex items-start gap-2 text-xs leading-5 text-foreground/85">
-                                <span className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${speculationBadgeTone(parsed.kind)}`}>
-                                  {speculationTagLabel(parsed.kind)}
-                                </span>
-                                <span className="min-w-0 flex-1">{parsed.text}</span>
+                              <li key={idx} className="flex flex-wrap items-start justify-between gap-2 text-xs leading-5 text-foreground/85">
+                                <div className="flex min-w-0 flex-1 items-start gap-2">
+                                  <span className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${speculationBadgeTone(parsed.kind)}`}>
+                                    {speculationTagLabel(parsed.kind)}
+                                  </span>
+                                  <span className="min-w-0 flex-1">{parsed.text}</span>
+                                </div>
+                                {!preview ? (
+                                  <div className="flex shrink-0 items-center gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={enqueueIssueMutation.isPending}
+                                      onClick={() =>
+                                        enqueueIssueMutation.mutate({
+                                          chapterId: mem.chapterId,
+                                          chapterOrder: mem.chapterOrder,
+                                          reason: parsed.text,
+                                          readerFeedback: t("readerStudio.handoff.labeledNote", {
+                                            label: speculationTagLabel(parsed.kind),
+                                            text: parsed.text,
+                                          }),
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-0.5 text-[11px] text-primary/85 hover:text-primary hover:underline"
+                                    >
+                                      <ListPlus className="size-3" aria-hidden="true" />
+                                      <span>{t("readerStudio.handoff.addToRevisionPlanShort")}</span>
+                                    </button>
+                                    {onOpenChapterDeepEdit ? (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onOpenChapterDeepEdit(mem.chapterId, {
+                                            key: `reader-spec:${mem.chapterId}:${idx}:${Date.now()}`,
+                                            source: "independent_reader",
+                                            title: `${t("readerStudio.handoff.sourceReader")} · ${speculationTagLabel(parsed.kind)}`,
+                                            detail: parsed.text,
+                                            readerFeedback: parsed.text,
+                                            instruction: t("readerStudio.handoff.readerSpeculationInstruction", {
+                                              text: parsed.text,
+                                            }),
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+                                      >
+                                        <Maximize2 className="size-3" aria-hidden="true" />
+                                        <span>{t("readerStudio.handoff.openInDeepEditShort")}</span>
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                ) : null}
                               </li>
                             );
                           })}
@@ -643,9 +783,32 @@ export function ReaderCurveSection({
                         </div>
                         <ul className="space-y-1.5">
                           {mem.openQuestions.map((question, idx) => (
-                            <li key={idx} className="flex items-start gap-2 text-xs leading-5 text-foreground/85">
-                              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" aria-hidden="true" />
-                              <span className="min-w-0 flex-1">{question}</span>
+                            <li key={idx} className="flex flex-wrap items-start justify-between gap-2 text-xs leading-5 text-foreground/85">
+                              <div className="flex min-w-0 flex-1 items-start gap-2">
+                                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" aria-hidden="true" />
+                                <span className="min-w-0 flex-1">{question}</span>
+                              </div>
+                              {!preview ? (
+                                <button
+                                  type="button"
+                                  disabled={enqueueIssueMutation.isPending}
+                                  onClick={() =>
+                                    enqueueIssueMutation.mutate({
+                                      chapterId: mem.chapterId,
+                                      chapterOrder: mem.chapterOrder,
+                                      reason: question,
+                                      readerFeedback: t("readerStudio.handoff.labeledNote", {
+                                        label: t("readerStudio.reader.questionsLabel"),
+                                        text: question,
+                                      }),
+                                    })
+                                  }
+                                  className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-primary/85 hover:text-primary hover:underline"
+                                >
+                                  <ListPlus className="size-3" aria-hidden="true" />
+                                  <span>{t("readerStudio.handoff.addToRevisionPlanShort")}</span>
+                                </button>
+                              ) : null}
                             </li>
                           ))}
                         </ul>

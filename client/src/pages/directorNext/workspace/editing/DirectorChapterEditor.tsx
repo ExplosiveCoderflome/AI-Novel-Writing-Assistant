@@ -1,6 +1,8 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, ArrowRight, Check, ShieldCheck } from "lucide-react";
+import type { SecondDraftProposalStatus } from "@ai-novel/shared/types/novel";
 import { getDirectorWorkspaceChapter } from "@/api/directorNext";
 import { getChapterEditorWorkspace } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
@@ -13,8 +15,12 @@ import {
   resolveDirectorEditorLeaveAction,
   toEditorChapterFromWorkspaceProse,
   type DirectorEditorRevisionFocus,
+  type DirectorEditorRevisionQueueItem,
 } from "./directorChapterAdapter";
-export type { DirectorEditorRevisionFocus } from "./directorChapterAdapter";
+export type {
+  DirectorEditorRevisionFocus,
+  DirectorEditorRevisionQueueItem,
+} from "./directorChapterAdapter";
 
 export function DirectorChapterEditor({
   novelId,
@@ -23,6 +29,10 @@ export function DirectorChapterEditor({
   onSaved,
   initialImpact,
   initialRevisionFocus,
+  revisionQueue = [],
+  revisionQueueIndex = 0,
+  onSelectRevisionQueueIndex,
+  onUpdateProposalStatus,
   onImpactApplied,
   hasDownstreamChapters,
   onHandoffToBookEdit,
@@ -34,6 +44,10 @@ export function DirectorChapterEditor({
   onSaved: () => Promise<void>;
   initialImpact?: ChapterEditorShellProps["initialImpact"];
   initialRevisionFocus?: DirectorEditorRevisionFocus | null;
+  revisionQueue?: DirectorEditorRevisionQueueItem[];
+  revisionQueueIndex?: number;
+  onSelectRevisionQueueIndex?: (nextIndex: number) => void;
+  onUpdateProposalStatus?: (proposalId: string, status: SecondDraftProposalStatus) => Promise<void> | void;
   onImpactApplied?: () => void | Promise<void>;
   hasDownstreamChapters?: boolean;
   onHandoffToBookEdit?: (prompt: string) => void;
@@ -42,6 +56,8 @@ export function DirectorChapterEditor({
   useUiTranslation("directorNext");
   const editingState = useRef({ isDirty: false, isBusy: false, hasCandidate: false });
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [pendingQueueIndex, setPendingQueueIndex] = useState<number | null>(null);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
   // Scoped single-chapter load: avoids fetching the entire novel on long-form books.
   const chapterQuery = useQuery({
@@ -69,12 +85,46 @@ export function DirectorChapterEditor({
       return;
     }
     if (action === "confirm_leave") {
+      setPendingQueueIndex(null);
       setConfirmLeave(true);
       return;
     }
     setConfirmLeave(false);
+    setPendingQueueIndex(null);
     onClose();
   }
+
+  function requestQueueNavigation(nextIndex: number) {
+    if (!onSelectRevisionQueueIndex || nextIndex < 0 || nextIndex >= revisionQueue.length) return;
+    const action = resolveDirectorEditorLeaveAction(editingState.current);
+    if (action === "blocked_busy") {
+      toast.error(uiI18n.t("batchStageSummary.editorLeaveBusyNotice", { ns: "directorNext" }));
+      return;
+    }
+    if (action === "confirm_leave") {
+      setPendingQueueIndex(nextIndex);
+      setConfirmLeave(true);
+      return;
+    }
+    setConfirmLeave(false);
+    setPendingQueueIndex(null);
+    onSelectRevisionQueueIndex(nextIndex);
+  }
+
+  const handleSetProposalStatus = async (status: SecondDraftProposalStatus) => {
+    if (!initialRevisionFocus?.proposalId || !onUpdateProposalStatus || updatingStatus) return;
+    setUpdatingStatus(true);
+    try {
+      await onUpdateProposalStatus(initialRevisionFocus.proposalId, status);
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const showHandoffBar = Boolean(
+    initialRevisionFocus
+    && (initialRevisionFocus.proposalId || initialRevisionFocus.readerFeedback || initialRevisionFocus.keepFacts?.length || revisionQueue.length > 1),
+  );
 
   const accessibleTitle = chapter
     ? uiI18n.t("editManuscriptChapterTitle", {
@@ -102,19 +152,125 @@ export function DirectorChapterEditor({
           >
             <span>{uiI18n.t("batchStageSummary.editorConfirmLeaveMessage", { ns: "directorNext" })}</span>
             <div className="flex shrink-0 items-center gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setConfirmLeave(false)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setConfirmLeave(false);
+                  setPendingQueueIndex(null);
+                }}
+              >
                 {uiI18n.t("continueEditingButton", { ns: "directorNext" })}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => {
+                  const targetIndex = pendingQueueIndex;
                   setConfirmLeave(false);
-                  onClose();
+                  setPendingQueueIndex(null);
+                  if (targetIndex !== null && onSelectRevisionQueueIndex) {
+                    onSelectRevisionQueueIndex(targetIndex);
+                  } else {
+                    onClose();
+                  }
                 }}
               >
                 {uiI18n.t("batchStageSummary.editorConfirmLeaveButton", { ns: "directorNext" })}
               </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {showHandoffBar && initialRevisionFocus ? (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border/60 bg-muted/25 px-4 py-2 text-xs">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {initialRevisionFocus.source ? (
+                <span className="shrink-0 rounded bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                  {initialRevisionFocus.source === "independent_reader"
+                    ? uiI18n.t("readerStudio.handoff.sourceReader", { ns: "directorNext" })
+                    : uiI18n.t("readerStudio.handoff.sourceSecondDraft", { ns: "directorNext" })}
+                </span>
+              ) : null}
+              {revisionQueue.length > 1 ? (
+                <span className="shrink-0 tabular-nums text-muted-foreground">
+                  {uiI18n.t("readerStudio.handoff.queuePosition", {
+                    ns: "directorNext",
+                    current: revisionQueueIndex + 1,
+                    total: revisionQueue.length,
+                  })}
+                </span>
+              ) : null}
+              <span className="truncate font-medium text-foreground">{initialRevisionFocus.title}</span>
+              {initialRevisionFocus.readerFeedback ? (
+                <span className="truncate text-muted-foreground">
+                  · {initialRevisionFocus.readerFeedback}
+                </span>
+              ) : null}
+              {initialRevisionFocus.keepFacts?.length ? (
+                <span className="truncate text-muted-foreground">
+                  · {uiI18n.t("readerStudio.handoff.keepFactsInline", {
+                    ns: "directorNext",
+                    facts: initialRevisionFocus.keepFacts
+                      .slice(0, 2)
+                      .join(uiI18n.t("readerStudio.handoff.factListSeparator", { ns: "directorNext" })),
+                  })}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              {revisionQueue.length > 1 && onSelectRevisionQueueIndex ? (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 gap-1 px-2 text-xs"
+                    disabled={revisionQueueIndex <= 0}
+                    onClick={() => requestQueueNavigation(revisionQueueIndex - 1)}
+                  >
+                    <ArrowLeft className="size-3" aria-hidden="true" />
+                    <span>{uiI18n.t("readerStudio.handoff.prevIssue", { ns: "directorNext" })}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 gap-1 px-2 text-xs"
+                    disabled={revisionQueueIndex >= revisionQueue.length - 1}
+                    onClick={() => requestQueueNavigation(revisionQueueIndex + 1)}
+                  >
+                    <span>{uiI18n.t("readerStudio.handoff.nextIssue", { ns: "directorNext" })}</span>
+                    <ArrowRight className="size-3" aria-hidden="true" />
+                  </Button>
+                </>
+              ) : null}
+              {initialRevisionFocus.proposalId && onUpdateProposalStatus ? (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 px-2 text-xs"
+                    disabled={updatingStatus}
+                    onClick={() => void handleSetProposalStatus("accepted")}
+                  >
+                    <Check className="size-3" aria-hidden="true" />
+                    <span>{uiI18n.t("readerStudio.handoff.markResolved", { ns: "directorNext" })}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                    disabled={updatingStatus}
+                    onClick={() => void handleSetProposalStatus("confirmed_keep")}
+                  >
+                    <ShieldCheck className="size-3" aria-hidden="true" />
+                    <span>{uiI18n.t("readerStudio.handoff.markConfirmedKeep", { ns: "directorNext" })}</span>
+                  </Button>
+                </>
+              ) : null}
             </div>
           </div>
         ) : null}

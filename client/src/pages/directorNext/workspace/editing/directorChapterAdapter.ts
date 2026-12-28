@@ -1,4 +1,4 @@
-import type { Chapter } from "@ai-novel/shared/types/novel";
+import type { Chapter, RevisionIssueSource } from "@ai-novel/shared/types/novel";
 import type { DirectorWorkspaceChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
 import { chapterParagraphs, normalizeChapterText } from "@ai-novel/shared/types/chapterEditor/document";
 import { locateEvidenceParagraph } from "../changes/proseEvidenceLocate.ts";
@@ -12,6 +12,19 @@ export interface DirectorEditorRevisionFocus {
   paragraph?: number | null;
   /** Zero-based occurrence to select when the quote appears more than once. */
   quoteOccurrenceIndex?: number;
+  /** Optional second-draft proposal ID so saving marks the proposal `modified_unverified`. */
+  proposalId?: string;
+  source?: RevisionIssueSource;
+  readerFeedback?: string | null;
+  keepFacts?: string[];
+  affectedChapterOrders?: number[];
+}
+
+export interface DirectorEditorRevisionQueueItem {
+  chapterId: string;
+  chapterOrder: number;
+  chapterTitle?: string;
+  focus: DirectorEditorRevisionFocus;
 }
 
 export type DirectorEditorLeaveAction =
