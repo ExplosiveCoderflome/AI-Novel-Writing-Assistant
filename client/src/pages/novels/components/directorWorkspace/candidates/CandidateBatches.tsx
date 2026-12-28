@@ -197,24 +197,28 @@ export default function NovelAutoDirectorCandidateBatches(props: NovelAutoDirect
                   </div>
                   <div className="candidate-titles">
                     <h4 className="candidate-book-title" id={anchor + "-title"} tabIndex={-1}>{candidate.workingTitle}</h4>
-                    <div className="candidate-title-options" role="group" aria-label={titleOptionsLabel}>
-                      {!titlePresentation.fallbackReason && <span className="text-xs font-medium text-muted-foreground">{titleOptionsLabel}</span>}
-                      {titleOptions.map(({ option, active, reason }) => (
-                        <button
-                          key={option.title}
-                          type="button"
-                          aria-pressed={active}
-                          title={reason}
-                          onClick={() => onApplyCandidateTitleOption(batch.id, candidate.id, option)}
-                        >
-                          {active && <Check size={14} className="shrink-0" />}
-                          {titlePresentation.fallbackReason ? <span className="text-xs text-muted-foreground">{reason}</span> : <>
-                            <span>{option.title}</span>
-                            <span className="text-xs tabular-nums text-muted-foreground">{formatNumber(option.clickRate)}</span>
-                            {!active && <span className="sr-only">{reason}</span>}
-                          </>}
-                        </button>
-                      ))}
+                    <div className="candidate-title-options" role={titlePresentation.fallbackReason ? undefined : "group"} aria-label={titlePresentation.fallbackReason ? undefined : titleOptionsLabel}>
+                      {titlePresentation.fallbackReason ? (
+                        <span className="text-xs text-muted-foreground">{titleOptions[0]?.reason}</span>
+                      ) : (
+                        <>
+                          <span className="text-xs font-medium text-muted-foreground">{titleOptionsLabel}</span>
+                          {titleOptions.map(({ option, active, reason }) => (
+                            <button
+                              key={option.title}
+                              type="button"
+                              aria-pressed={active}
+                              title={reason}
+                              onClick={() => onApplyCandidateTitleOption(batch.id, candidate.id, option)}
+                            >
+                              {active && <Check size={14} className="shrink-0" />}
+                              <span>{option.title}</span>
+                              <span className="text-xs tabular-nums text-muted-foreground">{formatNumber(option.clickRate)}</span>
+                              {!active && <span className="sr-only">{reason}</span>}
+                            </button>
+                          ))}
+                        </>
+                      )}
                     </div>
                     {!titlePresentation.fallbackReason && selectedTitle && (
                       <p className="mt-1 text-xs leading-5 text-muted-foreground">{selectedTitle.reason}</p>
