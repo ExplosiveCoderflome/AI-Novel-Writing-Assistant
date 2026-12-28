@@ -1,0 +1,35 @@
+# 离线写作评测脚手架（writing-eval / D6）
+
+## 目的
+
+为 v1.0 D6 质量评测提供可重复的离线契约：在不调用真实外部模型、不伪造费用的前提下，验证正式写作链路的资料边界、硬约束传递、A–E 生产策略分流，以及 E01–E15 专属业务正反例。
+
+## 适用范围
+
+- 入口：`server/scripts/writing-eval/{run,compare,compare-modes,report,replay}.cjs`
+- 策略与断言：`server/scripts/writing-eval/lib/`
+- 样本：`server/tests/evaluations/fixtures/`（E01–E15）
+- 回归：`server/tests/writingEvalHarness.test.js`
+
+## 维护边界
+
+- 离线模式必须保留 `executionMode: offline_mock_harness`、`liveModelVerified: false`、成本 `unknown`。
+- 禁止用关键词表替代 AI 决策；评测断言只检查结构化契约、资料边界与业务入口结果。
+- A–E 断言的是**规定流程是否真实执行**，不是五组正文必须写出不同句子。
+- Mode E 优先 `d1_mini_cold_read`；目标章超过 1–10 时回退同一独立读者入口的 `cumulative_chapter_read` 单章冷读，并在报告中标明回退原因。
+- 真实模型对照、100 章连续测试与多人匿名盲读需单独预算授权，不能用离线通过宣称文学质量提升。
+
+## 常用命令
+
+```bash
+cd server
+node scripts/writing-eval/run.cjs --mode offline --case rain-mailbox --production-mode B
+node scripts/writing-eval/run.cjs --mode offline --case all --production-mode B
+node scripts/writing-eval/compare-modes.cjs --out ../../docs/evaluations/v1-blind-review-packet-template.md
+```
+
+## 相关页面
+
+- [v1.0 开发计划 · D6](../../plans/v1.0-development-plan.md#eval)
+- [前置工程七项验收](../../evaluations/v1-foundation-gate-checklist.md)
+- [第六阶段交付就绪自查](../../evaluations/v1-stage6-delivery-readiness.md)
