@@ -3,6 +3,9 @@ import path from "node:path";
 import {
   COMMON_EXCLUDED_SENTRY_INTEGRATIONS,
   classifyDiagnosticError,
+  formatDiagnosticsRelease,
+  normalizeBuildChannel,
+  normalizeBuildSha,
   redactSensitiveText,
   sanitizeSentryBreadcrumb,
   sanitizeSentryEvent,
@@ -38,6 +41,8 @@ export interface DesktopDiagnosticsBuildConfig {
   sentryDsn: string;
   release: string;
   environment: string;
+  buildChannel?: string;
+  buildSha?: string;
 }
 
 export interface DesktopDiagnosticsSnapshot {
@@ -85,6 +90,8 @@ export function readDesktopDiagnosticsBuildConfig(
           ...(typeof record.sentryDsn === "string" ? { sentryDsn: record.sentryDsn.trim() } : {}),
           ...(typeof record.release === "string" ? { release: record.release.trim() } : {}),
           ...(typeof record.environment === "string" ? { environment: record.environment.trim() } : {}),
+          ...(typeof record.buildChannel === "string" ? { buildChannel: record.buildChannel.trim() } : {}),
+          ...(typeof record.buildSha === "string" ? { buildSha: record.buildSha.trim() } : {}),
         };
       }
     }
@@ -96,10 +103,28 @@ export function readDesktopDiagnosticsBuildConfig(
     || process.env.SENTRY_DESKTOP_DSN?.trim()
     || "";
   const sentryDsn = envDsn || fileConfig.sentryDsn || "";
-  const release = process.env.SENTRY_RELEASE?.trim() || fileConfig.release || `anwa-desktop@${fallbackVersion}`;
   const environment = process.env.SENTRY_ENVIRONMENT?.trim() || fileConfig.environment || fallbackEnvironment;
+  const buildChannel = normalizeBuildChannel(
+    process.env.AI_NOVEL_BUILD_CHANNEL
+    || process.env.AI_NOVEL_RELEASE_CHANNEL
+    || process.env.AI_NOVEL_UPDATE_CHANNEL
+    || fileConfig.buildChannel
+    || fileConfig.environment
+    || fallbackEnvironment,
+  );
+  const buildSha = normalizeBuildSha(
+    process.env.AI_NOVEL_BUILD_SHA
+    || process.env.GITHUB_SHA
+    || fileConfig.buildSha,
+  );
+  const release = process.env.SENTRY_RELEASE?.trim()
+    || fileConfig.release
+    || formatDiagnosticsRelease("desktop", fallbackVersion, {
+      channel: buildChannel,
+      sha: buildSha,
+    });
 
-  return { sentryDsn, release, environment };
+  return { sentryDsn, release, environment, buildChannel, buildSha };
 }
 
 function defaultLoadSentrySdk(): SentryElectronLike {

@@ -259,7 +259,33 @@ export class ChapterEditorWorkspaceService {
       throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
     }
 
-    const latestStateSnapshot = normalizeSnapshotDates(latestStateSnapshotRaw);
+    let scopedStateSnapshotRaw = latestStateSnapshotRaw;
+    if (scopedStateSnapshotRaw?.sourceChapterId && scopedStateSnapshotRaw.sourceChapterId !== chapter.id) {
+      const snapshotChapterOrder = effectiveChapters.find((item) => item.id === scopedStateSnapshotRaw!.sourceChapterId)?.order
+        ?? (await prisma.chapter.findUnique({
+          where: { id: scopedStateSnapshotRaw.sourceChapterId },
+          select: { order: true },
+        }))?.order
+        ?? null;
+      if (snapshotChapterOrder !== null && snapshotChapterOrder > chapter.order) {
+        scopedStateSnapshotRaw = typeof prisma.storyStateSnapshot?.findFirst === "function"
+          ? await prisma.storyStateSnapshot.findFirst({
+            where: {
+              novelId,
+              sourceChapter: { order: { lte: chapter.order } },
+            },
+            orderBy: [{ sourceChapter: { order: "desc" } }, { updatedAt: "desc" }],
+            include: {
+              characterStates: true,
+              relationStates: true,
+              informationStates: true,
+              foreshadowStates: true,
+            },
+          })
+          : null;
+      }
+    }
+    const latestStateSnapshot = normalizeSnapshotDates(scopedStateSnapshotRaw);
     const normalizedContent = normalizeChapterContent(chapter.content ?? "");
     const paragraphs = splitParagraphsWithRanges(normalizedContent);
     const volumes = volumeWorkspace?.volumes ?? [];

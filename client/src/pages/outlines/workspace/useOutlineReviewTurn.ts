@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { outlineReviewThread, type LocalTarget } from "./outlineReviewThread";
 import { createOutlineId } from "../outlineNodes";
 import { scopedBrowserKey } from "@/lib/demoSession";
+import { useLLMStore } from "@/store/llmStore";
 
 type TrackedTurn = { turnId: string; target?: LocalTarget; sessionId?: string };
 type Request = {
@@ -14,6 +15,8 @@ type Request = {
   sessionId?: string;
   attachments?: unknown[];
   imageFallbackMode?: string;
+  provider?: string;
+  model?: string;
 };
 
 export function useOutlineReviewTurn(projectId: string, onFinish: (proposalId: string | undefined, target?: LocalTarget) => void) {
@@ -55,9 +58,18 @@ export function useOutlineReviewTurn(projectId: string, onFinish: (proposalId: s
   }, [turn, key, cache, projectId, onFinish, target]);
   const send = useMutation({
     mutationFn: async (input: Request) => {
-      const signature = JSON.stringify(input);
+      const state = useLLMStore.getState();
+      const storeProvider = state.provider.trim();
+      const storeModel = state.model.trim();
+      const hasExplicitSelection = Boolean(input.provider?.trim() && input.model?.trim());
+      const resolvedInput: Request = hasExplicitSelection
+        ? input
+        : storeProvider && storeModel
+          ? { ...input, provider: storeProvider, model: storeModel }
+          : input;
+      const signature = JSON.stringify(resolvedInput);
       if (retry.current?.signature !== signature) retry.current = { signature, requestId: createOutlineId() };
-      const { target, priorId, sessionId, ...rest } = input;
+      const { target, priorId, sessionId, ...rest } = resolvedInput;
       const turnId = await outlineReviewThread(projectId, target, sessionId).send(retry.current.requestId, rest, priorId);
       return { turnId, target, sessionId };
     },

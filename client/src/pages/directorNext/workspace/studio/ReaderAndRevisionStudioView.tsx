@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { getNovelConfirmedUnderstanding } from "@/api/novel";
-import { useTranslation } from "@/i18n";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import type { BookGoalChangeImpactPreview } from "@ai-novel/shared/types/novel";
+import { getNovelConfirmedUnderstanding, previewNovelGoalChangeImpact } from "@/api/novel";
+import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/toast";
+import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 import { readableChapter, type WorkspaceBook } from "../model";
-import { ReaderCurveSection } from "./ReaderCurveSection";
+import { ReaderCurveSection, type ReaderQuoteLocateRequest } from "./ReaderCurveSection";
 import { SecondDraftSection } from "./SecondDraftSection";
 import { AuthorPreferenceSection } from "./AuthorPreferenceSection";
 import { StoryBranchingSection } from "./StoryBranchingSection";
@@ -16,6 +19,7 @@ interface ReaderAndRevisionStudioViewProps {
   book: WorkspaceBook;
   preview?: boolean;
   onHandoffToBookEdit?: (prompt: string) => void;
+  onLocateQuote?: (request: ReaderQuoteLocateRequest) => void;
   onChapterContentUpdated?: () => Promise<void> | void;
   initialStudioRequest?: {
     tab: StudioTab;
@@ -33,6 +37,7 @@ export function ReaderAndRevisionStudioView({
   book,
   preview = false,
   onHandoffToBookEdit,
+  onLocateQuote,
   onChapterContentUpdated,
   initialStudioRequest = null,
   onConsumeStudioRequest,
@@ -45,6 +50,11 @@ export function ReaderAndRevisionStudioView({
     authorQuestion: string;
     nonce: number;
   } | null>(() => initialStudioRequest?.branchingPrefill ?? null);
+  const [readerRangePrefill, setReaderRangePrefill] = useState<{
+    fromChapterOrder: number;
+    toChapterOrder: number;
+    nonce: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!initialStudioRequest) return;
@@ -69,26 +79,81 @@ export function ReaderAndRevisionStudioView({
     });
   };
 
+  const readableChapters = useMemo(
+    () => book.chapters.filter((chapter) => readableChapter(chapter)).sort((a, b) => a.order - b.order),
+    [book.chapters],
+  );
   const maxReadableChapterOrder = useMemo(() => {
     let maxOrder = 0;
-    for (const ch of book.chapters) {
-      if (readableChapter(ch) && ch.order > maxOrder) {
+    for (const ch of readableChapters) {
+      if (ch.order > maxOrder) {
         maxOrder = ch.order;
       }
     }
     return maxOrder;
-  }, [book.chapters]);
+  }, [readableChapters]);
+  const [asOfChapter, setAsOfChapter] = useState<number | "latest">("latest");
+  const [goalEnding, setGoalEnding] = useState("");
+  const [goalConflict, setGoalConflict] = useState("");
+  const [goalStyle, setGoalStyle] = useState("");
+  const [goalForbidden, setGoalForbidden] = useState("");
+  const [goalTouched, setGoalTouched] = useState({
+    ending: false,
+    conflict: false,
+    style: false,
+    forbidden: false,
+  });
+  const [goalPreview, setGoalPreview] = useState<BookGoalChangeImpactPreview | null>(null);
 
   const understandingQuery = useQuery({
-    queryKey: ["novel-v1-understanding", book.novel.id],
+    queryKey: ["novel-v1-understanding", book.novel.id, asOfChapter],
     queryFn: async () => {
-      const response = await getNovelConfirmedUnderstanding(book.novel.id);
+      const response = await getNovelConfirmedUnderstanding(
+        book.novel.id,
+        asOfChapter === "latest" ? undefined : { asOfChapter },
+      );
       return response.data ?? null;
     },
     enabled: Boolean(book.novel.id) && !preview,
   });
 
   const understanding = understandingQuery.data;
+
+  const goalPreviewMutation = useMutation({
+    mutationFn: async () => {
+      const nextForbiddenDirections = goalForbidden
+        .split(/\n+/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const payload = {
+        ...(goalTouched.ending ? { nextEndingDirection: goalEnding.trim() } : {}),
+        ...(goalTouched.conflict ? { nextCoreConflict: goalConflict.trim() } : {}),
+        ...(goalTouched.style ? { nextStyleTone: goalStyle.trim() } : {}),
+        ...(goalTouched.forbidden ? { nextForbiddenDirections } : {}),
+      };
+      if (Object.keys(payload).length === 0) {
+        throw new Error(t("readerStudio.goalPreviewNeedInput"));
+      }
+      const response = await previewNovelGoalChangeImpact(book.novel.id, payload);
+      if (!response.success || !response.data) {
+        throw new Error(response.error || t("readerStudio.goalPreviewError"));
+      }
+      return response.data;
+    },
+    onSuccess: (data) => {
+      setGoalPreview(data);
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.goalPreviewError"));
+    },
+  });
+
+  const goalFieldLabel = (field: BookGoalChangeImpactPreview["changedFields"][number]["field"]) => {
+    if (field === "endingDirection") return t("readerStudio.goalPreviewFieldEnding");
+    if (field === "coreConflict") return t("readerStudio.goalPreviewFieldConflict");
+    if (field === "forbiddenDirections") return t("readerStudio.goalPreviewFieldForbidden");
+    return t("readerStudio.goalPreviewFieldStyle");
+  };
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6">
@@ -106,11 +171,31 @@ export function ReaderAndRevisionStudioView({
         ) : null}
       </header>
 
-      {understanding ? (
-        <section aria-label={t("readerStudio.understandingHeading")} className="space-y-2 rounded-lg bg-muted/35 p-4 text-xs leading-5">
+      {!preview ? (
+        <section aria-label={t("readerStudio.understandingHeading")} className="space-y-3 rounded-lg bg-muted/35 p-4 text-xs leading-5">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             {t("readerStudio.understandingHeading")}
           </h3>
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+            <span>{t("readerStudio.understandingAsOfLabel")}</span>
+            <select
+              value={asOfChapter === "latest" ? "latest" : String(asOfChapter)}
+              onChange={(event) => {
+                const next = event.target.value;
+                setAsOfChapter(next === "latest" ? "latest" : Number(next));
+              }}
+              className="h-9 max-w-xs rounded-md border border-input bg-background px-3 text-sm text-foreground"
+            >
+              <option value="latest">{t("readerStudio.understandingAsOfLatest")}</option>
+              {readableChapters.map((chapter) => (
+                <option key={chapter.id} value={chapter.order}>
+                  {t("readerStudio.understandingAsOfChapter", { order: chapter.order })}
+                </option>
+              ))}
+            </select>
+          </label>
+          {understanding ? (
+            <>
           {understanding.whatAuthorWantsToExpress || understanding.desiredReaderExperience || understanding.absoluteForbiddenRedLines.length > 0 ? (
             <div className="space-y-1.5 text-foreground/90">
               {understanding.whatAuthorWantsToExpress ? (
@@ -135,6 +220,144 @@ export function ReaderAndRevisionStudioView({
           ) : (
             <p className="text-muted-foreground">{t("readerStudio.understandingEmpty")}</p>
           )}
+          <p className="text-muted-foreground">
+            {t("readerStudio.understandingPositionLine", {
+              latest: understanding.currentStoryPosition.latestWrittenChapterOrder,
+              conflicts: understanding.currentStoryPosition.openConflictCount,
+              payoffs: understanding.currentStoryPosition.pendingPayoffCount,
+            })}
+          </p>
+          {understanding.adoptedDomains && understanding.adoptedDomains.length > 0 ? (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+              <span className="font-medium">{t("readerStudio.understandingAdoptedSources")}{t("readerStudio.punctuation.colon")}</span>
+              {understanding.adoptedDomains.map((domain) => {
+                const domainLabel = domain.domain === "creative_intent"
+                  ? t("readerStudio.understandingDomainCreativeIntent")
+                  : domain.domain === "world_facts"
+                    ? t("readerStudio.understandingDomainWorldFacts")
+                    : t("readerStudio.understandingDomainNarrativeState");
+                const statusLabel = domain.completeness === "complete"
+                  ? t("readerStudio.understandingStatusComplete")
+                  : domain.completeness === "partial"
+                    ? t("readerStudio.understandingStatusPartial")
+                    : t("readerStudio.understandingStatusMissing");
+                return (
+                  <span key={domain.domain} data-domain={domain.domain} data-completeness={domain.completeness}>
+                    {domainLabel} ({statusLabel})
+                  </span>
+                );
+              })}
+            </div>
+          ) : null}
+          {(() => {
+            const items = understanding.missingReasonUiMessages?.length
+              ? understanding.missingReasonUiMessages.map((msg) => localizeMessage(msg))
+              : understanding.missingReasons;
+            if (!items || items.length === 0) return null;
+            return (
+              <p className="text-amber-700 dark:text-amber-300">
+                <span className="font-medium">{t("readerStudio.understandingMissingHeading")}{t("readerStudio.punctuation.colon")}</span>
+                {items.join(t("readerStudio.punctuation.semicolon"))}
+              </p>
+            );
+          })()}
+            </>
+          ) : null}
+          <div className="space-y-2 border-t border-border/50 pt-3">
+            <h4 className="text-xs font-semibold text-foreground">{t("readerStudio.goalPreviewHeading")}</h4>
+            <p className="text-muted-foreground">{t("readerStudio.goalPreviewIntro")}</p>
+            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+              <span>{t("readerStudio.goalPreviewEndingLabel")}</span>
+              <input
+                value={goalEnding}
+                onChange={(event) => {
+                  setGoalEnding(event.target.value);
+                  setGoalTouched((prev) => ({ ...prev, ending: true }));
+                }}
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+              <span>{t("readerStudio.goalPreviewConflictLabel")}</span>
+              <input
+                value={goalConflict}
+                onChange={(event) => {
+                  setGoalConflict(event.target.value);
+                  setGoalTouched((prev) => ({ ...prev, conflict: true }));
+                }}
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+              <span>{t("readerStudio.goalPreviewStyleLabel")}</span>
+              <input
+                value={goalStyle}
+                onChange={(event) => {
+                  setGoalStyle(event.target.value);
+                  setGoalTouched((prev) => ({ ...prev, style: true }));
+                }}
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+              <span>{t("readerStudio.goalPreviewForbiddenLabel")}</span>
+              <textarea
+                value={goalForbidden}
+                onChange={(event) => {
+                  setGoalForbidden(event.target.value);
+                  setGoalTouched((prev) => ({ ...prev, forbidden: true }));
+                }}
+                rows={3}
+                className="rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+              />
+            </label>
+            <Button
+              type="button"
+              size="sm"
+              disabled={goalPreviewMutation.isPending}
+              onClick={() => goalPreviewMutation.mutate()}
+            >
+              {goalPreviewMutation.isPending ? t("readerStudio.goalPreviewRunning") : t("readerStudio.goalPreviewAction")}
+            </Button>
+            {goalPreview ? (
+              <div className="space-y-2 text-foreground/90">
+                <p>{localizeMessage(goalPreview.impactSummaryUiMessage)}</p>
+                {goalPreview.changedFields.length > 0 ? (
+                  <div className="space-y-1">
+                    <p className="font-medium text-muted-foreground">{t("readerStudio.goalPreviewChangedHeading")}</p>
+                    {goalPreview.changedFields.map((field) => (
+                      <p key={field.field}>
+                        {goalFieldLabel(field.field)}{t("readerStudio.punctuation.colon")}
+                        {field.before || t("readerStudio.goalPreviewEmptyValue")}
+                        {" → "}
+                        {field.after || t("readerStudio.goalPreviewEmptyValue")}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
+                {goalPreview.affectedWrittenChapters.length > 0 ? (
+                  <div className="space-y-1">
+                    <p className="font-medium text-muted-foreground">{t("readerStudio.goalPreviewAffectedHeading")}</p>
+                    {goalPreview.affectedWrittenChapters.map((chapter) => (
+                      <p key={chapter.chapterId}>
+                        {t("readerStudio.goalPreviewChapterLine", { order: chapter.chapterOrder, title: chapter.chapterTitle })}
+                        {t("readerStudio.punctuation.colon")}
+                        {localizeMessage(chapter.reasonUiMessage)}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
+                {goalPreview.affectedPayoffs.length > 0 ? (
+                  <div className="space-y-1">
+                    <p className="font-medium text-muted-foreground">{t("readerStudio.goalPreviewPayoffHeading")}</p>
+                    {goalPreview.affectedPayoffs.map((payoff) => (
+                      <p key={payoff.id}>{localizeMessage(payoff.reasonUiMessage)}</p>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </section>
       ) : null}
 
@@ -177,6 +400,8 @@ export function ReaderAndRevisionStudioView({
               maxReadableChapterOrder={maxReadableChapterOrder}
               preview={preview}
               onHandoffToBookEdit={onHandoffToBookEdit}
+              rangePrefill={readerRangePrefill}
+              onLocateQuote={onLocateQuote}
             />
           </div>
         ) : null}
@@ -188,6 +413,11 @@ export function ReaderAndRevisionStudioView({
               maxReadableChapterOrder={maxReadableChapterOrder}
               preview={preview}
               onApplied={onChapterContentUpdated}
+              onJumpToReader={(range) => {
+                const nonce = Date.now();
+                setReaderRangePrefill({ ...range, nonce });
+                selectTab("reader");
+              }}
             />
           </div>
         ) : null}

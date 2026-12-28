@@ -12,6 +12,7 @@ export { readAuthorPreferences } from "./authorPreferencesReader";
 export {
   MAINLINE_BRANCH_ID,
   computeProseHash,
+  computeExactProseHash,
   resolveEffectiveMaxChapterOrder,
   isProjectionStale,
   readScopedStoryState,
@@ -22,3 +23,17 @@ export {
   analyzeHistoricalChapterManualEditImpact,
   type HistoricalChapterManualEditImpactResult,
 } from "./chapterManualEditImpact";
+export {
+  DERIVED_INVALIDATION_PREFIX,
+  persistDerivedArtifactInvalidation,
+  readPersistedDerivedInvalidations,
+  clearDerivedArtifactInvalidation,
+  clearDerivedArtifactInvalidationForSourceChapters,
+  clearRagChunkInvalidationForOwner,
+} from "./derivedArtifactInvalidation";
+export {
+  buildHistoricalAliasHistories,
+  groupAdjustmentsByCharacter,
+  resolveHistoricalCharacterName,
+  resolveHistoricalCharacterPatch,
+} from "./characterHistoricalHelpers";

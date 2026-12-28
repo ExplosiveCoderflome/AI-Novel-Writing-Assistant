@@ -4,17 +4,23 @@ import type {
   AuthorPreferenceCandidate,
   AuthorPreferenceDimension,
   AuthorPreferenceScope,
+  BookGoalChangeImpactPreview,
   ConfirmedAuthorPreferenceRule,
   ConfirmedBookUnderstanding,
   IndependentReaderRunResult,
   ReaderPersonaType,
   ResolvedAuthorPreferenceStack,
-  SafeChapterRewriteCandidate,
+  SafeChapterRewritePreviewResult,
   SecondDraftBatchApplyResult,
   SecondDraftPassType,
+  SecondDraftPendingSession,
   SecondDraftPlan,
   SecondDraftProposalItem,
+  SecondDraftProposalStatus,
+  SecondDraftSessionView,
   SecondDraftUndoReceipt,
+  SecondDraftUndoReceiptSummary,
+  SecondDraftUndoResult,
   StoryBranchMergePreview,
   StoryBranchMergeResult,
   StoryBranchSession,
@@ -22,9 +28,29 @@ import type {
 } from "@ai-novel/shared/types/novel";
 import { apiClient } from "../client";
 
-export async function getNovelConfirmedUnderstanding(novelId: string) {
+export async function getNovelConfirmedUnderstanding(
+  novelId: string,
+  params?: { asOfChapter?: number },
+) {
   const { data } = await apiClient.get<ApiResponse<ConfirmedBookUnderstanding>>(
     `/novels/${novelId}/v1/understanding`,
+    { params },
+  );
+  return data;
+}
+
+export async function previewNovelGoalChangeImpact(
+  novelId: string,
+  payload: {
+    nextEndingDirection?: string | null;
+    nextCoreConflict?: string | null;
+    nextForbiddenDirections?: string[];
+    nextStyleTone?: string | null;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<BookGoalChangeImpactPreview>>(
+    `/novels/${novelId}/v1/understanding/goal-change-preview`,
+    payload,
   );
   return data;
 }
@@ -39,6 +65,9 @@ export async function runNovelIndependentReader(
     includeCurveDiagnosis?: boolean;
     provider?: string;
     model?: string;
+    // Batch3-D1
+    standaloneMode?: boolean;
+    revisionId?: string;
   },
 ) {
   const { data } = await apiClient.post<ApiResponse<IndependentReaderRunResult>>(
@@ -109,6 +138,31 @@ export async function revokeNovelAuthorPreference(novelId: string, ruleId: strin
   return data;
 }
 
+export async function getNovelSecondDraftSession(novelId: string) {
+  const { data } = await apiClient.get<ApiResponse<SecondDraftSessionView>>(
+    `/novels/${novelId}/v1/second-draft/session`,
+  );
+  return data;
+}
+
+export async function updateNovelSecondDraftSession(
+  novelId: string,
+  payload: {
+    excludedProposalIds?: string[];
+    proposalStatuses?: Record<string, SecondDraftProposalStatus>;
+    clearSession?: boolean;
+    expectedSessionId?: string;
+    expectedPlanId?: string;
+    expectedUpdatedAt?: string;
+  },
+) {
+  const { data } = await apiClient.put<ApiResponse<SecondDraftPendingSession | null>>(
+    `/novels/${novelId}/v1/second-draft/session`,
+    payload,
+  );
+  return data;
+}
+
 export async function generateNovelSecondDraftPlan(
   novelId: string,
   payload: {
@@ -133,6 +187,9 @@ export async function applyNovelSecondDraftProposals(
     proposals: SecondDraftProposalItem[];
     excludeProposalIds?: string[];
     label?: string;
+    expectedSessionId?: string;
+    expectedPlanId?: string;
+    expectedUpdatedAt?: string;
   },
 ) {
   const { data } = await apiClient.post<ApiResponse<SecondDraftBatchApplyResult>>(
@@ -145,14 +202,14 @@ export async function applyNovelSecondDraftProposals(
 export async function undoNovelSecondDraftReceipt(
   novelId: string,
   payload: {
-    receipt: SecondDraftUndoReceipt;
+    receipt: SecondDraftUndoReceipt | SecondDraftUndoReceiptSummary;
     proposalId?: string;
   },
 ) {
-  const { data } = await apiClient.post<ApiResponse<{
-    restoredProposalIds: string[];
-    blockedItems: Array<{ proposalId: string; reason: string }>;
-  }>>(`/novels/${novelId}/v1/second-draft/undo`, payload);
+  const { data } = await apiClient.post<ApiResponse<SecondDraftUndoResult>>(
+    `/novels/${novelId}/v1/second-draft/undo`,
+    payload,
+  );
   return data;
 }
 
@@ -164,11 +221,26 @@ export async function previewSafeWholeChapterRewrite(
     reason: string;
   },
 ) {
-  const { data } = await apiClient.post<ApiResponse<{
-    ok: true;
-    candidate: SafeChapterRewriteCandidate;
-    proposal: SecondDraftProposalItem;
-  }>>(`/novels/${novelId}/v1/chapters/${chapterId}/safe-rewrite-preview`, payload);
+  const { data } = await apiClient.post<ApiResponse<SafeChapterRewritePreviewResult>>(
+    `/novels/${novelId}/v1/chapters/${chapterId}/safe-rewrite-preview`,
+    payload,
+  );
+  return data;
+}
+
+export async function generateSafeWholeChapterRewrite(
+  novelId: string,
+  chapterId: string,
+  payload: {
+    reason: string;
+    provider?: string;
+    model?: string;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<SafeChapterRewritePreviewResult>>(
+    `/novels/${novelId}/v1/chapters/${chapterId}/safe-rewrite-generate`,
+    payload,
+  );
   return data;
 }
 

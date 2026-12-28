@@ -13,6 +13,7 @@ export const MANUSCRIPT_REVIEW_TASK_STATUSES = [
   "running",
   "paused",
   "completed",
+  "insufficient_evidence",
   "failed",
   "cancelled",
 ] as const;
@@ -52,6 +53,7 @@ export type ReviewSeverity = (typeof REVIEW_SEVERITIES)[number];
 
 export const focusedReviewPlanSchema = z.object({
   objective: z.string().trim().min(1).max(600),
+  reviewMode: z.enum(["single_chapter", "cross_chapter"]).optional(),
   targets: z.array(z.string().trim().min(1).max(160)).max(12),
   chapterRange: z.object({
     fromOrder: z.number().int().min(1),
@@ -90,6 +92,7 @@ export interface ReviewEvidenceAnchor {
   verified: boolean;
   note: string;
   rejectionReason?: string;
+  rejectionReasonUiMessage?: UiMessage | null;
 }
 
 export interface FocusedChapterObservation {
@@ -103,6 +106,7 @@ export interface FocusedChapterObservation {
   characterNames: string[];
   suggestion: string;
   rejectionReason?: string;
+  rejectionReasonUiMessage?: UiMessage | null;
 }
 
 export interface FocusedChapterResultPayload {
@@ -111,6 +115,7 @@ export interface FocusedChapterResultPayload {
   summary: string;
   observations: FocusedChapterObservation[];
   insufficientReason?: string;
+  insufficientReasonUiMessage?: UiMessage | null;
 }
 
 export interface CheckupChapterSignalItem {
@@ -124,6 +129,7 @@ export interface CheckupChapterSignalItem {
   crossChapterTag?: string;
   suggestion: string;
   rejectionReason?: string;
+  rejectionReasonUiMessage?: UiMessage | null;
 }
 
 export interface CheckupChapterResultPayload {
@@ -132,6 +138,7 @@ export interface CheckupChapterResultPayload {
   summary: string;
   signals: CheckupChapterSignalItem[];
   insufficientReason?: string;
+  insufficientReasonUiMessage?: UiMessage | null;
 }
 
 export interface FinalReviewChapterResultPayload {
@@ -166,7 +173,9 @@ export interface FocusedReviewGroup {
 
 export interface FocusedReviewSummaryReport {
   kind: "focused_review";
+  outcome?: "conclusive" | "partial_evidence" | "insufficient_evidence";
   conclusion: string;
+  conclusionUiMessage?: UiMessage | null;
   coverageNote: string;
   coverageNoteUiMessage?: UiMessage | null;
   groups: FocusedReviewGroup[];
@@ -182,6 +191,7 @@ export interface FullBookCheckupDimensionReport {
   dimension: CheckupDimension;
   status: "healthy" | "watch" | "attention" | "insufficient_evidence";
   summary: string;
+  summaryUiMessage?: UiMessage | null;
   issueCount: number;
   chapterOrders: number[];
 }
@@ -201,7 +211,9 @@ export interface FullBookCheckupPriorityItem {
 
 export interface FullBookCheckupReport {
   kind: "full_book_checkup";
+  outcome?: "conclusive" | "partial_evidence" | "insufficient_evidence";
   overallHealthSummary: string;
+  overallHealthSummaryUiMessage?: UiMessage | null;
   coverageNote: string;
   coverageNoteUiMessage?: UiMessage | null;
   dimensions: FullBookCheckupDimensionReport[];
@@ -236,6 +248,7 @@ export interface ManuscriptReviewTaskChapterView {
   reusedFromTaskId: string | null;
   attemptCount: number;
   errorMessage: string | null;
+  errorMessageUiMessage?: UiMessage | null;
   checkedAt: string | null;
   result: ManuscriptReviewChapterResultPayload | null;
 }
@@ -259,6 +272,7 @@ export interface ManuscriptReviewTaskView {
   pendingManualRecovery: boolean;
   pauseReason: string | null;
   lastError: string | null;
+  lastErrorUiMessage?: UiMessage | null;
   runEpoch: number;
   createdAt: string;
   updatedAt: string;

@@ -840,6 +840,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/editing/secondDraft.prompts").secondDraftPlanPrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.editing.safe_chapter_rewrite@v1",
+    load: () => require("../prompts/novel/editing/safeChapterRewrite.prompts").safeChapterRewritePrompt as UnknownPromptAsset,
+  },
+  {
     key: "novel.director.adaptive_window_strategy@v1",
     load: () => require("../prompts/novel/director/adaptiveStrategy.prompts").adaptiveWindowStrategyPrompt as UnknownPromptAsset,
   },
@@ -850,5 +854,13 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
   {
     key: "novel.agency.character_turn@v1",
     load: () => require("../prompts/novel/agency/characterAgency.prompts").characterAgencyTurnPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.context.prose_query_expand@v1",
+    load: () => require("../prompts/novel/context/historicalContext.prompts").proseQueryExpandPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.context.change_impact_causal@v1",
+    load: () => require("../prompts/novel/context/historicalContext.prompts").changeImpactCausalPrompt as UnknownPromptAsset,
   },
 ];

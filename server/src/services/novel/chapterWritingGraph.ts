@@ -8,6 +8,7 @@ import type { TaskType } from "../../llm/modelRouter";
 import { createContextBlock } from "../../prompting/core/contextBudget";
 import type { PromptStreamModelSummary } from "../../prompting/core/promptTypes";
 import { runTextPrompt, streamTextPrompt } from "../../prompting/core/promptRunner";
+import { getCurrentInvocationChain, runWithCapturedInvocationChain, runWithInvocationChain } from "../../llm/compatibility";
 import { getCurrentRequestAbortSignal } from "../../llm/streaming";
 import { resolvePromptContextBlocksForAsset } from "../../prompting/context/promptContextResolution";
 import {
@@ -444,6 +445,25 @@ export class ChapterWritingGraph {
       backgroundSyncDeferred?: boolean;
     } | void>;
   }> {
+    return runWithInvocationChain(() => this.openChapterWriterStream(input));
+  }
+
+  private async openChapterWriterStream(input: ChapterStreamInput): Promise<{
+    stream: AsyncIterable<BaseMessageChunk>;
+    onDone: (
+      fullContent: string,
+      doneOptions?: {
+        signal?: AbortSignal;
+        assertExecutionOwnership?: () => Promise<void>;
+        runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
+      },
+    ) => Promise<{
+      finalContent: string;
+      lengthControl?: ChapterRuntimePackage["lengthControl"];
+      artifactsAlreadySynced?: boolean;
+      backgroundSyncDeferred?: boolean;
+    } | void>;
+  }> {
     const activeSignal = input.options.signal ?? getCurrentRequestAbortSignal?.();
     assertGraphNotAborted(activeSignal);
     await input.options.assertExecutionOwnership?.();
@@ -551,6 +571,7 @@ export class ChapterWritingGraph {
       },
     };
 
+    const invocationChain = getCurrentInvocationChain();
     return {
       stream: guardedStream as AsyncIterable<BaseMessageChunk>,
       onDone: async (
@@ -560,7 +581,7 @@ export class ChapterWritingGraph {
           assertExecutionOwnership?: () => Promise<void>;
           runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
         },
-      ) => {
+      ) => runWithCapturedInvocationChain(invocationChain, async () => {
         const doneSignal = doneOptions?.signal ?? activeSignal ?? getCurrentRequestAbortSignal?.();
         const doneAssertOwnership = doneOptions?.assertExecutionOwnership ?? input.options.assertExecutionOwnership;
         const doneRunSerializedWrite = doneOptions?.runSerializedWrite ?? input.options.runSerializedWrite;
@@ -631,7 +652,7 @@ export class ChapterWritingGraph {
           artifactsAlreadySynced: true,
           backgroundSyncDeferred: Boolean(input.options.deferArtifactBackgroundSync),
         };
-      },
+      }),
     };
   }
 }

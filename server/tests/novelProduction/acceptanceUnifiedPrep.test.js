@@ -22,10 +22,14 @@ function createUnifiedAcceptanceFixture() {
   const persistedRows = new Map();
 
   const styleReview = require("../../dist/services/novel/runtime/acceptance/styleReview");
+  state.schemaShape = { status: { _def: { typeName: "ZodString" } } };
   const asset = {
     id: "novel.chapter.acceptance_assessment",
     get version() {
       return state.promptVersion;
+    },
+    get outputSchema() {
+      return { _def: { typeName: "ZodObject", shape: () => state.schemaShape } };
     },
     slots: [{}],
     taskType: "review",
@@ -59,6 +63,13 @@ function createUnifiedAcceptanceFixture() {
             { getType: () => "system", content: state.template },
             { getType: () => "human", content: JSON.stringify({ promptInput, contextBlocks }) },
           ],
+          context: {
+            blocks: contextBlocks ?? [],
+            selectedBlockIds: (contextBlocks ?? []).map((block) => block.id),
+            droppedBlockIds: [],
+            summarizedBlockIds: [],
+            estimatedInputTokens: 0,
+          },
         };
       },
     },
@@ -202,6 +213,31 @@ test("F1.4 unified acceptance preparation: changing prose, model, pruned context
   f.state.promptVersion = "v4";
   await gate.runAcceptanceGate(f.makeInput());
   assert.equal(f.counts.transportSend, 6);
+
+  // 6. outputSchema structural digest change (version unchanged) invalidates cache
+  f.state.schemaShape = { status: { _def: { typeName: "ZodString" } }, extra: { _def: { typeName: "ZodNumber" } } };
+  await gate.runAcceptanceGate(f.makeInput());
+  assert.equal(f.counts.transportSend, 7, "outputSchema digest change must invalidate acceptance cache");
+});
+
+test("F1.4 Negative/Positive: outputSchema or template invalidates; trace-only change hits cache with 0 new transports", async () => {
+  const f = createUnifiedAcceptanceFixture();
+  const gate = f.makeGate();
+
+  await gate.runAcceptanceGate(f.makeInput());
+  assert.equal(f.counts.transportSend, 1);
+
+  f.state.traceId = "trace-only-change";
+  await gate.runAcceptanceGate(f.makeInput());
+  assert.equal(f.counts.transportSend, 1, "trace-only change must hit cache with 0 new transport calls");
+
+  f.state.template = "custom-template-invalidates";
+  await gate.runAcceptanceGate(f.makeInput());
+  assert.equal(f.counts.transportSend, 2, "custom template change must invalidate cache");
+
+  f.state.schemaShape = { verdict: { _def: { typeName: "ZodString" } } };
+  await gate.runAcceptanceGate(f.makeInput());
+  assert.equal(f.counts.transportSend, 3, "outputSchema structural change must invalidate cache");
 });
 
 test("F1.4 unified acceptance preparation: cacheEnabled=false bypasses cache cleanly and unavailable results are never cached", async () => {
@@ -244,6 +280,35 @@ test("F1.4 regression (B-2): config drift during assess prevents publishing unde
   await gate.runAcceptanceGate(f.makeInput());
   assert.equal(f.counts.transportSend, 2, "must not reuse uncached/drifted assessment");
   assert.equal(f.persistedRows.size, 1, "clean run after drift persists normally");
+});
+
+test("F1.4 zod v4 outputSchema digest changes for optional/array/enum/union/literal inner shape", () => {
+  const { z } = require("zod");
+  const { digestOutputSchema } = require("../../dist/services/novel/runtime/acceptance/cacheIdentity.js");
+
+  const optionalString = digestOutputSchema(z.object({ status: z.string().optional() }));
+  const optionalNumber = digestOutputSchema(z.object({ status: z.number().optional() }));
+  assert.notEqual(optionalString, optionalNumber, "optional inner type must change digest");
+
+  const arrayString = digestOutputSchema(z.object({ items: z.array(z.string()) }));
+  const arrayNumber = digestOutputSchema(z.object({ items: z.array(z.number()) }));
+  assert.notEqual(arrayString, arrayNumber, "array element type must change digest");
+
+  const enumXY = digestOutputSchema(z.object({ kind: z.enum(["x", "y"]) }));
+  const enumXZ = digestOutputSchema(z.object({ kind: z.enum(["x", "z"]) }));
+  assert.notEqual(enumXY, enumXZ, "enum values must change digest");
+
+  const unionStringNumber = digestOutputSchema(z.object({ value: z.union([z.string(), z.number()]) }));
+  const unionStringBoolean = digestOutputSchema(z.object({ value: z.union([z.string(), z.boolean()]) }));
+  assert.notEqual(unionStringNumber, unionStringBoolean, "union options must change digest");
+
+  const literalX = digestOutputSchema(z.object({ tag: z.literal("x") }));
+  const literalY = digestOutputSchema(z.object({ tag: z.literal("y") }));
+  assert.notEqual(literalX, literalY, "literal values must change digest");
+
+  const nullableString = digestOutputSchema(z.object({ note: z.string().nullable() }));
+  const nullableNumber = digestOutputSchema(z.object({ note: z.number().nullable() }));
+  assert.notEqual(nullableString, nullableNumber, "nullable inner type must change digest");
 });
 
 test("F1.4 regression (B-2 / NB-1): chapter_invocation_receipt_log is registered as an auxiliary director artifact", () => {

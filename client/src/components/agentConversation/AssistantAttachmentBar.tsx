@@ -6,7 +6,7 @@ import type {
   AssistantVisionCapability,
 } from "@ai-novel/shared/types/assistantEnhancements";
 import { Button } from "@/components/ui/button";
-import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { getLocale, i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation } from "@/i18n";
 
 const ACCEPT_ATTR = ".txt,.md,.markdown,.json,.csv,.docx,image/png,image/jpeg,image/webp,image/gif";
 
@@ -34,7 +34,29 @@ export function AssistantAttachmentBar({
   const hasImages = attachments.some((item) => item.kind === "image");
   const modelDisplay = visionCapability?.provider && visionCapability?.model
     ? `${visionCapability.provider}/${visionCapability.model}`
-    : (visionCapability?.model || visionCapability?.provider || "current");
+    : (visionCapability?.model || visionCapability?.provider || uiI18n.t("visionCurrentModelFallback", { ns: "agentConversation" }));
+  const isZhLocale = getLocale().startsWith("zh");
+  const localizedReason = visionCapability?.reasonUiMessage
+    ? localizeMessage(
+      {
+        ...visionCapability.reasonUiMessage,
+        fallback: isZhLocale ? visionCapability.reasonUiMessage.fallback : undefined,
+      },
+      "",
+    )
+    : "";
+  const visionReasonText = localizedReason
+    || (isZhLocale ? visionCapability?.reason?.trim() ?? "" : "");
+  const visionBadgeClass = visionCapability?.state === "supported"
+    ? "rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300"
+    : visionCapability?.state === "unsupported"
+      ? "rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground"
+      : "rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-800 dark:text-amber-300";
+  const visionBadgeKey = visionCapability?.state === "supported"
+    ? "visionSupportedBadge"
+    : visionCapability?.state === "unsupported"
+      ? "visionUnsupportedBadge"
+      : "visionUnknownBadge";
 
   return (
     <div className="space-y-1.5">
@@ -71,16 +93,12 @@ export function AssistantAttachmentBar({
               : uiI18n.t("attachmentUploadButton", { ns: "agentConversation" })}
           </span>
         </Button>
-        {visionCapability && visionCapability.state !== "unknown" ? (
+        {visionCapability ? (
           <span
-            className={visionCapability.state === "supported"
-              ? "rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300"
-              : "rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground"}
+            className={visionBadgeClass}
+            title={visionReasonText || undefined}
           >
-            {uiI18n.t(
-              visionCapability.state === "supported" ? "visionSupportedBadge" : "visionUnsupportedBadge",
-              { ns: "agentConversation" },
-            )}
+            {uiI18n.t(visionBadgeKey, { ns: "agentConversation" })}
           </span>
         ) : null}
         <span className="truncate text-[10px] text-muted-foreground/80">
@@ -139,11 +157,14 @@ export function AssistantAttachmentBar({
       ) : null}
 
       {hasImages && visionCapability?.state === "unsupported" ? (
-        <div className="space-y-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+        <div
+          role="status"
+          className="space-y-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+        >
           <div className="flex items-start gap-1.5">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>
-              {uiI18n.t("visionUnsupportedBanner", { ns: "agentConversation", model: modelDisplay })}
+              {visionReasonText || uiI18n.t("visionUnsupportedBanner", { ns: "agentConversation", model: modelDisplay })}
             </span>
           </div>
           <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
@@ -161,14 +182,17 @@ export function AssistantAttachmentBar({
       ) : null}
 
       {hasImages && visionCapability?.state === "unknown" ? (
-        <div className="space-y-1.5 rounded-lg bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
+        <div
+          role="status"
+          className="space-y-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+        >
           <div className="flex items-start gap-1.5">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>
-              {uiI18n.t("visionUnknownBanner", { ns: "agentConversation", model: modelDisplay })}
+              {visionReasonText || uiI18n.t("visionUnknownBanner", { ns: "agentConversation", model: modelDisplay })}
             </span>
           </div>
-          <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-foreground/90">
+          <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
             <input
               type="checkbox"
               className="h-3.5 w-3.5 accent-primary"

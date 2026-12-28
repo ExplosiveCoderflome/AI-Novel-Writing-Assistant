@@ -32,11 +32,13 @@ import {
   extractAttributedVoiceQuotesFromEvidence,
   type AttributedCharacterDialogueSample,
 } from "./voiceContext";
+import { loadHistoricalDialoguePromptContext } from "./historicalContext";
 
 type DialogueOptions = {
   provider?: any;
   model?: string;
   temperature?: number;
+  asOfChapter?: number;
 };
 
 type DialogueTurnRow = { id?: string; role: string; content: string; createdAt?: Date | string };
@@ -347,7 +349,7 @@ export class CharacterDialogueService {
     if (!session) {
       throw new Error("没有找到可继续的角色对话，请重新开始一段谈话。");
     }
-    const context = await this.loadPromptContext(novelId, characterId, session.turns);
+    const context = await this.loadPromptContext(novelId, characterId, session.turns, options.asOfChapter);
     const replyResult = await runStructuredPrompt({
       asset: characterConversationReplyPrompt,
       promptInput: { characterName: context.characterName },
@@ -643,7 +645,7 @@ export class CharacterDialogueService {
       entrypoint: "dialogue_influence_eval_retry",
       uncertainty: null,
       options,
-      loadContext: () => this.loadPromptContext(novelId, characterId, priorTurns),
+      loadContext: () => this.loadPromptContext(novelId, characterId, priorTurns, options.asOfChapter),
     });
   }
 
@@ -949,12 +951,19 @@ export class CharacterDialogueService {
     novelId: string,
     characterId: string,
     characterName: string,
+    asOfChapter?: number,
   ): Promise<AttributedCharacterDialogueSample[]> {
     if (typeof prisma.characterMindSnapshot?.findMany !== "function") {
       return [];
     }
     const snapshots = await prisma.characterMindSnapshot.findMany({
-      where: { novelId, characterId, sourceChapterId: { not: null } },
+      where: {
+        novelId,
+        characterId,
+        ...(typeof asOfChapter === "number"
+          ? { sourceChapter: { order: { lte: asOfChapter } } }
+          : { sourceChapterId: { not: null } }),
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 8,
       select: {
@@ -1031,7 +1040,19 @@ export class CharacterDialogueService {
     novelId: string,
     characterId: string,
     turns: readonly DialogueTurnRow[],
+    asOfChapter?: number,
   ) {
+    if (typeof asOfChapter === "number" && Number.isFinite(asOfChapter)) {
+      return loadHistoricalDialoguePromptContext({
+        novelId,
+        characterId,
+        asOfChapter,
+        turns,
+        styleBindingService: this.styleBindingService,
+        loadVerifiedVoiceSamples: (nid, cid, cname, cutoff) => this.loadVerifiedVoiceSamples(nid, cid, cname, cutoff),
+        formatRecentDialogueHistory,
+      });
+    }
     const [character, mindSnapshot, latestState, relations, resources, candidateChapters, novel, styleContext] = await Promise.all([
       prisma.character.findFirst({
         where: { id: characterId, novelId },

@@ -459,6 +459,7 @@ export class PayoffLedgerSyncService {
         },
         data: {
           status: "resolved",
+          ...(typeof chapterOrder === "number" ? { lastSeenChapterOrder: chapterOrder } : {}),
         },
       });
 

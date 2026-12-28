@@ -219,6 +219,7 @@ function mindFixture() {
     '../../../prompting/core/promptRunner': {runStructuredPrompt: async () => {throw new Error('completed minds must not trigger a model call');}},
     '../../../prompting/prompts/novel/characterMind.prompts': {characterMindSnapshotPrompt: {}, buildCharacterMindContextBlocks: () => []},
     '../characterDialogue/voiceContext': loadSource('services/novel/characterDialogue/voiceContext.ts', {}),
+    '../context/derivedArtifactInvalidation': {clearDerivedArtifactInvalidation: async () => 0},
   });
   return {service: new CharacterMindService(), db, writes};
 }

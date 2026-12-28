@@ -1,3 +1,5 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
+import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
   ChangeImpactFactualConflict,
   ChangeImpactInvalidationItem,
@@ -5,6 +7,9 @@ import type {
   ThreeLayerChapterChangeImpactReport,
 } from "@ai-novel/shared/types/novel/storyReadScope";
 import { prisma } from "../../../db/prisma";
+import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
+import { changeImpactCausalPrompt } from "../../../prompting/prompts/novel/context/historicalContext.prompts";
+import { persistDerivedArtifactInvalidation } from "./derivedArtifactInvalidation";
 import { computeProseHash } from "./storyStateReader";
 
 export interface AnalyzeChapterChangeImpactInput {
@@ -18,6 +23,12 @@ export interface AnalyzeChapterChangeImpactInput {
   changedFactTerms?: string[];
   /** Character names whose motivation or trust arc may depend on the changed chapter. */
   affectedCharacterNames?: string[];
+  /** Persist Layer 1 derived-artifact stale markers to ChapterArtifactSyncCheckpoint. */
+  persistInvalidation?: boolean;
+  /** Optional AI-assisted causal/motivation review via registered PromptAsset `novel.context.change_impact_causal@v1`. */
+  enableSemanticCausalAssessment?: boolean;
+  provider?: LLMProvider;
+  model?: string;
 }
 
 function buildQuoteSnippet(content: string, term: string): {
@@ -40,10 +51,12 @@ function buildQuoteSnippet(content: string, term: string): {
  * Three-layer chapter change impact analyzer (F4).
  *
  * - Layer 1 (Deterministic): Derived data invalidation scope (summaries, mind snapshots,
- *   timelines, reader memories, RAG chunks for source & downstream chapters).
+ *   timelines, reader memories, RAG chunks for source & downstream chapters). When
+ *   `persistInvalidation: true`, writes real `stale` checkpoints to `ChapterArtifactSyncCheckpoint`.
  * - Layer 2 (Evidence-anchored): Downstream chapters directly referencing changed facts/terms,
  *   with exact source quote, offset, and certainty level.
- * - Layer 3 (Narrative / Motivation): Downstream chapters involving the same characters marked
+ * - Layer 3 (Narrative / Motivation): Candidate chapters involving affected characters (or
+ *   optionally refined by AI via `novel.context.change_impact_causal@v1`), always marked
  *   `needs_review` with `authorDecisionRequired: true` — NEVER silently rewrites downstream prose!
  */
 export async function analyzeThreeLayerChapterImpact(
@@ -102,7 +115,13 @@ export async function analyzeThreeLayerChapterImpact(
     const key = `${item.artifactKind}:${item.chapterOrder}`;
     if (seenInvalidation.has(key)) return;
     seenInvalidation.add(key);
-    layer1Invalidation.push(item);
+    layer1Invalidation.push({
+      ...item,
+      reasonUiMessage: item.reasonUiMessage ?? {
+        key: "serviceErrors:derivedArtifactStaleNotice",
+        params: { chapterOrder: item.chapterOrder, artifactKind: item.artifactKind },
+      },
+    });
   };
 
   pushInvalidation({
@@ -157,8 +176,9 @@ export async function analyzeThreeLayerChapterImpact(
 
   // Layer 2 & Layer 3: Downstream factual conflicts & motivation review candidates
   const layer2FactualConflicts: ChangeImpactFactualConflict[] = [];
-  const layer3MotivationReview: ChangeImpactMotivationCandidate[] = [];
+  let layer3MotivationReview: ChangeImpactMotivationCandidate[] = [];
   const affectedOrders = new Set<number>();
+  const chapterByOrder = new Map(downstreamChapters.map((ch) => [ch.order, ch]));
 
   for (const ch of downstreamChapters) {
     const content = ch.content ?? "";
@@ -196,15 +216,84 @@ export async function analyzeThreeLayerChapterImpact(
           ? `第 ${ch.order} 章既命中变更事实，又涉及相关角色（${matchedCharacters.join("、")}），需复核动机与立场连贯性`
           : `第 ${ch.order} 章出现受影响角色（${matchedCharacters.join("、")}），未发现直接事实冲突但需复核人物动机与信任关系`,
         certainty: hitFact ? "medium" : "low",
+        assessmentSource: "literal_candidate",
         status: "needs_review",
         authorDecisionRequired: true,
       });
     }
   }
 
+  // Optional Layer 3 AI causal & motivation review via registered PromptAsset
+  if (input.enableSemanticCausalAssessment && layer3MotivationReview.length > 0) {
+    try {
+      const candidates = layer3MotivationReview.slice(0, 12).map((item) => {
+        const ch = chapterByOrder.get(item.chapterOrder);
+        return {
+          chapterOrder: item.chapterOrder,
+          chapterTitle: item.chapterTitle,
+          excerpt: (ch?.content ?? "").slice(0, 1000),
+        };
+      });
+      const aiRes = await runStructuredPrompt({
+        asset: changeImpactCausalPrompt,
+        promptInput: {
+          sourceChapterOrder: input.sourceChapterOrder,
+          changeKind: input.changeKind,
+          previousExcerpt: input.previousContent.slice(0, 1200),
+          nextExcerpt: input.nextContent.slice(0, 1200),
+          changedFactTerms: factTerms,
+          affectedCharacterNames: charNames,
+          candidateChapters: candidates,
+        },
+        options: {
+          novelId: input.novelId,
+          chapterId: input.sourceChapterId,
+          provider: input.provider,
+          model: input.model,
+          temperature: 0.2,
+        },
+      });
+      const assessmentsByOrder = new Map(aiRes.output.assessments.map((a) => [a.chapterOrder, a]));
+      const nextLayer3: ChangeImpactMotivationCandidate[] = [];
+      for (const candidate of layer3MotivationReview) {
+        const assessed = assessmentsByOrder.get(candidate.chapterOrder);
+        if (!assessed) {
+          nextLayer3.push(candidate);
+          continue;
+        }
+        if (!assessed.isAffected) {
+          // Only drop from affectedOrders if this chapter has no Layer 2 direct factual conflict
+          if (!layer2FactualConflicts.some((c) => c.chapterOrder === candidate.chapterOrder)) {
+            affectedOrders.delete(candidate.chapterOrder);
+          }
+          continue;
+        }
+        nextLayer3.push({
+          ...candidate,
+          relatedCharacters: assessed.relatedCharacters.length > 0
+            ? assessed.relatedCharacters
+            : candidate.relatedCharacters,
+          reason: assessed.causalReason,
+          certainty: assessed.certainty,
+          suggestedAction: assessed.suggestedAction,
+          assessmentSource: "ai_causal_review",
+          status: "needs_review",
+          authorDecisionRequired: true,
+        });
+      }
+      layer3MotivationReview = nextLayer3;
+    } catch (error) {
+      console.warn("[change-impact] AI causal review degraded to literal candidates", {
+        novelId: input.novelId,
+        sourceChapterOrder: input.sourceChapterOrder,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   // Mark reader_memory stale for downstream chapters that are affected
   for (const order of affectedOrders) {
-    const ch = downstreamChapters.find((item) => item.order === order);
+    const ch = chapterByOrder.get(order);
     pushInvalidation({
       artifactKind: "reader_memory",
       chapterOrder: order,
@@ -217,11 +306,15 @@ export async function analyzeThreeLayerChapterImpact(
   const notes: string[] = [
     "本分析仅输出失效范围、事实冲突证据与待复核建议，绝不静默改写任何后文正文。",
   ];
+  const noteUiMessages: UiMessage[] = [
+    { key: "serviceErrors:changeImpactReadOnlyNote" },
+  ];
   if (factTerms.length === 0 && charNames.length === 0 && downstreamChapters.length > 0) {
     notes.push("未提供具体变更词或角色名，已保守标出第一层派生数据失效范围；后文叙事影响需人工或改书助手进一步复核。");
+    noteUiMessages.push({ key: "serviceErrors:changeImpactMissingTermsNote" });
   }
 
-  return {
+  const report: ThreeLayerChapterChangeImpactReport = {
     novelId: input.novelId,
     sourceChapterId: input.sourceChapterId,
     sourceChapterOrder: input.sourceChapterOrder,
@@ -234,5 +327,17 @@ export async function analyzeThreeLayerChapterImpact(
     layer2FactualConflicts,
     layer3MotivationReview,
     notes,
+    noteUiMessages,
   };
+
+  if (input.persistInvalidation) {
+    const { persistedCount } = await persistDerivedArtifactInvalidation(report);
+    report.persistedInvalidationCount = persistedCount;
+  } else {
+    // Preview / dry-run paths must never leave this ambiguous — authors and tests
+    // rely on an explicit zero meaning "analyzed but not written to the ledger".
+    report.persistedInvalidationCount = 0;
+  }
+
+  return report;
 }

@@ -3,23 +3,26 @@
 - **整合分支**：`v1-dev`（统一整合 PR `#660` → `beta`，包含 Stage 1–6 全量后端与前端工作台闭环）
 - **评估性质**：离线确定性代码契约、15 样本全量离线评测、180 章 54 万字多格式导出实测、前后端全量构建与 HTTP 闭环、旧版升级兼容与中断恢复隔离演练；**真实外部模型 API 实测与多人匿名盲读尚未执行**（需单独授权真实 API 预算后运行）。
 
-## 1. D6 · 15 样本全量原创评测集与五组生产方式（A–E）盲读脚手架
+## 1. D6 · 15 样本全量原创评测集与五组生产方式（A–E）真实分流（Batch 5）
 
 - **全量 15 个原创样本（E01–E15）** 已落地于 `server/tests/evaluations/fixtures/`：
   - `E01` 梅雨信箱（现实克制收尾）、`E02` 丢失的钥匙、`E03` 双重身份、`E04` 一封旧信、`E05` 三次章末、`E06` 改过的开头
   - `E07` 老街书名（都市生活悬疑）、`E08` 已归还（现实群像）、`E09` 两个名字（历史悬疑化名边界）、`E10` 一碗冷饭（家庭现实动作表达）、`E11` 边城补给（末日生存物资地理连续性）、`E12` 两封密令（古代权谋信息差）、`E13` 青云问阶（传统玄幻升级与越级代价）、`E14` 檐下听雨（慢热言情克制留白）、`E15` 零号回廊（科幻无限流跨副本规则代价）
-- **五组生产方式对照与匿名盲读包生成器**：`server/scripts/writing-eval/compare-modes.cjs`
-  - 覆盖 **A（模型直接创作）/ B（当前完整 V2）/ C（精简导演 F5）/ D（原文优先回读 F4）/ E（独立读者复盘 D1-mini）** 五组。
-  - 按确定性种子随机洗牌匿名标签（`版本甲～版本戊`）并生成独立密封对照表（模板见 `docs/evaluations/v1-blind-review-packet-template.md`），支持真人盲读与事后解盲，不提前暴露来源。
+- **五组生产方式对照与匿名盲读包生成器**：`server/scripts/writing-eval/compare-modes.cjs` + `lib/modeStrategies.cjs`
+  - 覆盖 **A（精简基线直接调用，不接正式写入口）/ B（完整 V2 装配+写作）/ C（F5 lightweight 并列出省略步骤）/ D（F4 原文优先查证并记录来源/截断/增量）/ E（复用 B 初稿 + D1-mini 独立冷读 + 局部修文；超 1–10 章范围回退 cumulative 单章冷读）**。
+  - 各组必须实际执行规定阶段并暴露流程差异；**不要求五组正文文本必须不同**。
+  - 报告保留 `executionMode: offline_mock_harness`、`liveModelVerified: false` 与成本 `unknown`，不伪造实测费用。
+  - 按确定性种子随机洗牌匿名标签（`版本甲～版本戊`）并生成独立密封对照表（模板见 `docs/evaluations/v1-blind-review-packet-template.md`）。
+- **逐次契约与专属断言**：`run.cjs` / `lib/contractChecks.cjs` 按 `task/stage/attempt/model` 断言硬约束与禁入标记（扩写阶段故意丢硬约束必须失败）；`lib/caseAssertions.cjs` 为 E01–E15 绑定业务入口与正反例（如 E02 丢失/已找回、E05 连续反转/刻意重复例外、E03/E12 秘密隔离零容忍）。
 
 ## 2. R3 · 180 章 / 50 万字以上长篇多格式导出校验
 
-- 隔离 SQLite 验收测试：`server/tests/longFormExportR3Sqlite.test.js`
+- 隔离 SQLite 验收测试：`server/tests/longFormExportR3Sqlite.test.js`（Batch 6A 已加固）
 - 构造 **180 章、超 54 万字** 长篇样书，通过正式导出服务 `novelExportService.buildExportContent` 实测全部四种格式：
-  - `TXT`：字数、首尾哨兵与单调顺序（第 1 → 第 90 → 第 180 章）完全一致，零 API Key / 凭据泄露。
-  - `Markdown`：全量章节完整导出，顺序与首尾一致。
-  - `JSON`：精确导出 180 章，章节序号严格单调 `1..180`，首尾内容无截断。
-  - `ZIP`：有效 ZIP 二进制归档且中央目录包含全部 `>= 180` 独立分章条目。
+  - `TXT`：逐章正文全量一致（第 1…180），零 API Key / 凭据泄露。
+  - `Markdown`：解包章节区完整 JSON，逐章标题与正文全量比对。
+  - `JSON`：精确导出 180 章，章节序号严格单调 `1..180`，逐章正文全量一致；流水线 `error` / `payload` 凭据脱敏为 `[REDACTED]`。
+  - `ZIP`：实际 `yauzl` 解包校验全部 180 个分章文件名与正文，而非仅检查中央目录头计数。
 
 ## 3. 前后端完整业务闭环（服务端薄路由 + 导演工作台 + 模型路由预检）
 
@@ -38,6 +41,10 @@
   - **中断恢复与锁保护**：验证批处理部分失败时 `human_locked` 绝对不被覆盖，单条与整批撤回字节级还原原稿，以及中断后正文变更触发 D7 / D5 过期基线哈希拒绝。
   - **模型无关偏好导出**：验证导出时自动剥离私稿原句、默认严禁跨书泄露、仅显式开启跨书复用且获授权的长期偏好才生效。
   - **V1/V2 版本与代次隔离**：验证 F5 `validateAndNormalizeChapterExecutionPlan` 拦截跨版本、过期代次与越权覆盖预算/锁定申请。
+- Batch 6A 真实历史结构夹具：`server/tests/legacyDbUpgradeRecoveryR4Sqlite.test.js` + `server/tests/testInfrastructure/legacySqliteFixture.cjs`
+  - 按 v0.9.9 / v0.9.10 迁移 tip（batch6 之前）应用真实 `migrations.sqlite` SQL 构建旧库，再经 `ensureRuntimeDatabaseReady` 升级。
+  - 覆盖换模型配置、离线重复重启幂等、SQLite 文件复制还原演练，以及章节正文 / `human_locked` 来源标记 / 人物关系 / 授权偏好 / 三个月前修改理由与外键完整性。桌面备份 ZIP 快照与还原校验仍待作者本机数据目录副本确认。
+  - PostgreSQL 隔离：`server/tests/postgresMigrateDeployPath.test.js` 断言 batch6 双 schema 与 PG 方言安全（live PG 仍需 `pnpm test:pg-live` + `PG_ADMIN_URL`）。
 
 ## 5. R1–R4 正式发布前仍需完成的硬性验收项（不遗漏、不虚报）
 
@@ -45,8 +52,8 @@
 |---|---|---|
 | **R1（F0–F5 + D1/D2/D3/D5/D6/D7 核心）** | 前后端闭环、PromptAsset、HTTP API 与离线自动化回归均已通过 | 整合 PR `#660` 审查并合入 `beta` 后执行联合回归与手工交互走查 |
 | **R2（P1 特性开关与退出记录）** | D4/D5/D8 均具备独立边界与零侵入草案保护 | 结合真实模型评测结果决定默认开关状态；60 万字外部手稿完整五轮二稿留待 P1/v1.0.x |
-| **R3（交付与导出验收）** | 180 章 / 54 万字四格式导出与界面代码/视觉/多语言自动化校验已通过 | 由作者/测试完成浏览器实机渲染与交互验收（新手首章、老用户续写、中英文改稿走查） |
-| **R4（长期资产与桌面发布）** | 离线旧书兼容、中断恢复、锁定守卫与偏好去私稿导出回归已通过 | 在真实 v0.9.9 / v0.9.10 桌面数据库副本上演练实际升级与断电恢复；执行 `pnpm verify:delivery` 与桌面发布检查后方可晋级 `main` |
+| **R3（交付与导出验收）** | 180 章 / 54 万字四格式**逐章全量正文**与 ZIP 解包、凭据脱敏自动化已通过 | 由作者/测试完成浏览器实机渲染与交互验收（新手首章、老用户续写、中英文改稿走查）；真实 100 章连续生成仍待授权 |
+| **R4（长期资产与桌面发布）** | 历史迁移夹具升级 / 换模型 / 离线重启 / SQLite 文件复制还原演练与 PG 双 schema 隔离自动化已通过 | 在作者本机真实桌面数据目录副本上再确认桌面备份还原；执行 `pnpm verify:delivery` 与桌面发布检查后方可晋级 `main`；live PG 需 `PG_ADMIN_URL` |
 | **D6 / Gate ⑥（真实模型质量与盲读）** | 15 样本与 A–E 匿名盲读脚手架已就绪 | **需明确授权真实模型 API 预算**后，执行 20 章对比、100 章连续实测与多人匿名盲读 |
 
 ## 6. 主链深度接线缺口审计与多 Agent 接力清单（2026-12-25 更新）

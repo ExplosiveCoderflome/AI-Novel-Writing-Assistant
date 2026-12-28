@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { BaseMessage } from "@langchain/core/messages";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { LlmTokenUsageSnapshot } from "../../llm/usageTracking";
@@ -17,6 +18,29 @@ import type {
 } from "../core/promptTypes";
 
 let chapterContextReceiptFailureCount = 0;
+
+/** Lazy peek so isolated harness loads of this diagnostics module need no llm/compatibility mock. */
+function peekTransportIdentityForReceipt(): {
+  invocationId: string;
+  chainId: string;
+  parentInvocationId: string | null;
+  attemptNumber: number;
+} | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const compatibility = require("../../llm/compatibility") as {
+      peekLastTransportInvocationIdentity?: () => {
+        invocationId: string;
+        chainId: string;
+        parentInvocationId: string | null;
+        attemptNumber: number;
+      } | null;
+    };
+    return compatibility.peekLastTransportInvocationIdentity?.() ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export function getChapterContextReceiptFailureCount(): number {
   return chapterContextReceiptFailureCount;
@@ -53,6 +77,21 @@ export function safeJsonStringify(value: unknown): string {
 
 export function estimateRenderedPromptChars(messages: BaseMessage[]): number {
   return messages.reduce((sum, message) => sum + toText(message.content).length, 0);
+}
+
+/**
+ * Computes a deterministic content hash over all rendered prompt messages (role + exact text)
+ * so equal-length template edits always produce a distinct `inputFingerprint`.
+ */
+export function hashRenderedPromptMessages(messages: BaseMessage[]): string {
+  const hash = createHash("sha256");
+  for (const message of messages) {
+    hash.update(String(message.getType?.() ?? "unknown"), "utf8");
+    hash.update("\u001f", "utf8");
+    hash.update(toText(message.content), "utf8");
+    hash.update("\u001e", "utf8");
+  }
+  return hash.digest("hex").slice(0, 24);
 }
 
 export function estimateOutputChars(output: unknown): number {
@@ -176,6 +215,7 @@ export function recordPromptCompletion(input: {
   fallbackUsed?: boolean;
   latencyMs: number;
   renderedPromptChars?: number;
+  renderedPromptHash?: string;
   tokenUsage?: LlmTokenUsageSnapshot | null;
   postValidateFailureRecovered?: boolean;
 }): void {
@@ -202,18 +242,24 @@ export function recordPromptCompletion(input: {
     tokenUsage: input.tokenUsage,
   });
   if (input.asset.id === "novel.chapter.writer" && input.invocation.novelId && input.invocation.chapterId) {
+    const transport = peekTransportIdentityForReceipt();
     void recordChapterContextDeliveryReceipt({
       novelId: input.invocation.novelId,
       chapterId: input.invocation.chapterId,
       promptId: input.asset.id,
       promptVersion: input.asset.version,
       stage: input.invocation.stage ?? null,
+      invocationId: transport?.invocationId ?? null,
+      chainId: transport?.chainId ?? null,
+      parentInvocationId: transport?.parentInvocationId ?? null,
+      attemptNumber: transport?.attemptNumber ?? null,
       triggerReason: input.invocation.triggerReason ?? null,
       provider: input.resolvedProvider ?? input.provider ?? null,
       model: input.resolvedModel ?? input.model ?? null,
       fallbackUsed: Boolean(input.fallbackUsed),
       status: "completed",
       renderedPromptChars: input.renderedPromptChars ?? null,
+      renderedPromptHash: input.renderedPromptHash ?? null,
       selectedBlocks: input.context.blocks,
       droppedBlockIds: input.context.droppedBlockIds,
       summarizedBlockIds: input.context.summarizedBlockIds,
@@ -238,6 +284,7 @@ export function recordPromptFailure(input: {
   model?: string;
   latencyMs: number;
   renderedPromptChars?: number;
+  renderedPromptHash?: string;
   error: unknown;
 }): void {
   recordPromptQualityEvent({
@@ -260,17 +307,23 @@ export function recordPromptFailure(input: {
     failureKind: classifyPromptQualityFailure(input.error),
   });
   if (input.asset.id === "novel.chapter.writer" && input.invocation.novelId && input.invocation.chapterId) {
+    const transport = peekTransportIdentityForReceipt();
     void recordChapterContextDeliveryReceipt({
       novelId: input.invocation.novelId,
       chapterId: input.invocation.chapterId,
       promptId: input.asset.id,
       promptVersion: input.asset.version,
       stage: input.invocation.stage ?? null,
+      invocationId: transport?.invocationId ?? null,
+      chainId: transport?.chainId ?? null,
+      parentInvocationId: transport?.parentInvocationId ?? null,
+      attemptNumber: transport?.attemptNumber ?? null,
       triggerReason: input.invocation.triggerReason ?? null,
       provider: input.provider ?? null,
       model: input.model ?? null,
       status: "failed",
       renderedPromptChars: input.renderedPromptChars ?? null,
+      renderedPromptHash: input.renderedPromptHash ?? null,
       errorSummary: sanitizeDiagnosticMessage(stringifyPromptError(input.error)).slice(0, 240),
       selectedBlocks: input.context.blocks,
       droppedBlockIds: input.context.droppedBlockIds,
@@ -303,6 +356,7 @@ export function buildPromptRunResult<T>(input: {
   latencyMs: number;
   invocation: PromptInvocationMeta;
   renderedPromptChars?: number;
+  renderedPromptHash?: string;
   tokenUsage?: LlmTokenUsageSnapshot | null;
   postValidateFailureRecovered?: boolean;
 }): PromptRunResult<T> {
@@ -337,6 +391,7 @@ export function buildPromptRunResult<T>(input: {
     fallbackUsed: input.fallbackUsed,
     latencyMs: meta.latencyMs,
     renderedPromptChars: input.renderedPromptChars,
+    renderedPromptHash: input.renderedPromptHash,
     tokenUsage: input.tokenUsage,
     postValidateFailureRecovered: input.postValidateFailureRecovered,
   });

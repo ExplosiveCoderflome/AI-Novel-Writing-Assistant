@@ -334,6 +334,20 @@ function buildPreviewPromptInput(
     };
   }
 
+  if (prompt.id === "novel.editing.safe_chapter_rewrite") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      reason: "理顺格式并压缩解释腔，保持事实不变",
+      hardForbiddenRules: ["严禁超自然力量"],
+      authorPreferences: ["用具体动作传达情绪"],
+      previousChapterTail: "她把旧信塞进外套内侧，没回头。",
+      nextChapterHead: "天亮后，柜台仍挂着那块掉漆的铜牌。",
+      chapterContent: previewChapter?.content?.trim() || "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。",
+    };
+  }
+
   if (prompt.id === "novel.director.adaptive_window_strategy") {
     return {
       bookTitle: previewNovel?.title || "旧城暗号",
@@ -417,6 +431,9 @@ function buildPreviewPromptInput(
         "1": previewChapter?.content?.trim() || "“这事没得商量。”他冷声说道。",
       },
       characterNames: ["林舟"],
+      reviewMode: "cross_chapter",
+      targetChapterRange: { fromOrder: 1, toOrder: 3, totalTargetChapters: 3 },
+      peerChapterSummaries: [],
     };
   }
 
@@ -425,6 +442,8 @@ function buildPreviewPromptInput(
       bookTitle: previewNovel?.title || "旧城暗号",
       userRequest: "检查主角说话是否同质化",
       planObjective: "跨章汇总角色对白差异",
+      comparisonMethod: "对比口癖、句式与信息表达方式",
+      targets: ["林舟", "配角"],
       coverageStats: {
         totalChapters: 3,
         checkedChapterOrders: [1],
@@ -434,6 +453,7 @@ function buildPreviewPromptInput(
         staleChapterOrders: [],
       },
       chapterObservations: [],
+      insufficientChapters: [],
     };
   }
 
@@ -465,6 +485,7 @@ function buildPreviewPromptInput(
         staleChapterOrders: [],
       },
       chapterSignals: [],
+      insufficientChapters: [],
     };
   }
 
@@ -496,6 +517,31 @@ function buildPreviewPromptInput(
           order: previewChapter?.order ?? 1,
           title: previewChapter?.title || "雨夜来信",
           content: previewChapter?.content?.trim() || "开篇交代日常背景。",
+        },
+      ],
+    };
+  }
+
+  if (prompt.id === "novel.context.prose_query_expand") {
+    return {
+      queries: ["青铜钥匙", "旧信"],
+      chapterCountInScope: previewChapter?.order ?? 12,
+    };
+  }
+
+  if (prompt.id === "novel.context.change_impact_causal") {
+    return {
+      sourceChapterOrder: previewChapter?.order ?? 5,
+      changeKind: "edit",
+      previousExcerpt: "原稿：阿木把钥匙交给周晚。",
+      nextExcerpt: previewChapter?.content?.trim() || "新稿：阿木把钥匙扔进江里。",
+      changedFactTerms: ["钥匙"],
+      affectedCharacterNames: ["周晚"],
+      candidateChapters: [
+        {
+          chapterOrder: (previewChapter?.order ?? 5) + 7,
+          chapterTitle: "后文候选",
+          excerpt: "林舟对周晚产生动摇，想起旧钥匙。",
         },
       ],
     };

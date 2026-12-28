@@ -11,6 +11,7 @@ import type {
 import { prisma } from "../../../db/prisma";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { authorPreferenceExtractPrompt } from "../../../prompting/prompts/novel/personalization/authorPreference.prompts";
+import { assertAuthorPreferenceTarget, normalizeAuthorPreferenceException } from "./authorPreferenceTargets";
 
 export const AUTHOR_PREFERENCE_DECISION_CATEGORY = "author_preference_rule";
 const MIN_ACTIVE_SIGNALS_FOR_PROPOSAL = 2;
@@ -26,11 +27,11 @@ function isActiveAuthorSignal(source: AuthorEditSignalSource): boolean {
   return ACTIVE_SIGNAL_SOURCES.has(source);
 }
 
-function serializeRule(rule: Omit<ConfirmedAuthorPreferenceRule, "id">): string {
+export function serializeRule(rule: Omit<ConfirmedAuthorPreferenceRule, "id">): string {
   return JSON.stringify(rule);
 }
 
-function parseRule(id: string, raw: string): ConfirmedAuthorPreferenceRule | null {
+export function parseRule(id: string, raw: string): ConfirmedAuthorPreferenceRule | null {
   try {
     const parsed = JSON.parse(raw) as Partial<ConfirmedAuthorPreferenceRule>;
     if (!parsed || typeof parsed.ruleStatement !== "string" || typeof parsed.dimension !== "string") {
@@ -143,6 +144,7 @@ export async function confirmAuthorPreference(
   },
   tx?: { creativeDecision: Pick<typeof prisma.creativeDecision, "create"> },
 ): Promise<ConfirmedAuthorPreferenceRule> {
+  assertAuthorPreferenceTarget(input);
   const crossBookAllowed = input.scope === "author_long_term" && input.crossBookAllowed === true;
   const payload: Omit<ConfirmedAuthorPreferenceRule, "id"> = {
     novelId: input.novelId,
@@ -150,8 +152,8 @@ export async function confirmAuthorPreference(
     title: input.title.trim(),
     ruleStatement: input.ruleStatement.trim(),
     scope: input.scope,
-    characterId: input.characterId ?? null,
-    sceneTag: input.sceneTag ?? null,
+    characterId: input.characterId?.trim() || null,
+    sceneTag: input.sceneTag?.trim() || null,
     chapterOrder: input.chapterOrder ?? null,
     exceptions: [],
     examples: input.examples ?? [],
@@ -193,12 +195,12 @@ export async function addAuthorPreferenceException(
   if (!row || row.category !== AUTHOR_PREFERENCE_DECISION_CATEGORY) return null;
   if (options?.novelId && row.novelId !== options.novelId) return null;
   const parsed = parseRule(row.id, row.content);
-  if (!parsed) return null;
+  if (!parsed?.active) return null;
   if (options?.novelId && parsed.novelId && parsed.novelId !== options.novelId) return null;
 
   const updated: Omit<ConfirmedAuthorPreferenceRule, "id"> = {
     ...parsed,
-    exceptions: [...parsed.exceptions, exception],
+    exceptions: [...parsed.exceptions, normalizeAuthorPreferenceException(exception)],
   };
   await prisma.creativeDecision.update({
     where: { id: ruleId },
@@ -259,27 +261,38 @@ export interface EffectiveAuthorPreferenceQuery {
   characterId?: string;
   characterIds?: string[];
   sceneTag?: string;
+  sceneTags?: string[];
   crossBookOptIn?: boolean;
 }
 
 export function formatAuthorPreferenceRuleForPrompt(
-  rule: Pick<ConfirmedAuthorPreferenceRule, "dimension" | "title" | "ruleStatement">,
+  rule: Pick<ConfirmedAuthorPreferenceRule, "dimension" | "title" | "ruleStatement">
+    & Partial<Pick<ConfirmedAuthorPreferenceRule, "scope" | "sceneTag" | "characterId">>,
+  options?: { characterNames?: ReadonlyMap<string, string> },
 ): string {
   const dimensionLabel = DIMENSION_LABELS[rule.dimension] ?? rule.dimension;
   const title = rule.title.trim();
   const statement = rule.ruleStatement.trim();
-  return title ? `[${dimensionLabel}] ${title}：${statement}` : `[${dimensionLabel}] ${statement}`;
+  // The writer sees a whole chapter, so a narrow rule has to say what it is limited to.
+  const characterName = rule.scope === "character" && rule.characterId
+    ? options?.characterNames?.get(rule.characterId)
+    : undefined;
+  const limit = rule.scope === "scene" && rule.sceneTag
+    ? `（仅限场景「${rule.sceneTag}」）`
+    : characterName ? `（仅限角色「${characterName}」）` : "";
+  return title ? `[${dimensionLabel}] ${title}${limit}：${statement}` : `[${dimensionLabel}]${limit} ${statement}`;
 }
 
 function matchesException(
   rule: ConfirmedAuthorPreferenceRule,
-  query: { chapterOrder?: number; sceneTag?: string },
+  query: { chapterOrder?: number },
   candidateCharacterIds: ReadonlySet<string>,
+  candidateSceneTags: ReadonlySet<string>,
 ): boolean {
   return rule.exceptions.some((ex) => {
     const chapterMatch = ex.chapterOrder == null || ex.chapterOrder === query.chapterOrder;
     const charMatch = !ex.characterId || candidateCharacterIds.has(ex.characterId);
-    const sceneMatch = !ex.sceneTag || ex.sceneTag === query.sceneTag;
+    const sceneMatch = !ex.sceneTag || candidateSceneTags.has(ex.sceneTag);
     const hasAtLeastOneCondition = ex.chapterOrder != null || Boolean(ex.characterId) || Boolean(ex.sceneTag);
     return hasAtLeastOneCondition && chapterMatch && charMatch && sceneMatch;
   });
@@ -295,6 +308,10 @@ export function resolveEffectiveAuthorPreferencesFromRows(
   const candidateCharacterIds = new Set<string>([
     ...(query.characterId ? [query.characterId] : []),
     ...(Array.isArray(query.characterIds) ? query.characterIds.filter(Boolean) : []),
+  ]);
+  const candidateSceneTags = new Set<string>([
+    ...(query.sceneTag ? [query.sceneTag] : []),
+    ...(Array.isArray(query.sceneTags) ? query.sceneTags.filter(Boolean) : []),
   ]);
 
   for (const row of rows) {
@@ -316,12 +333,12 @@ export function resolveEffectiveAuthorPreferencesFromRows(
     if (parsed.scope === "character" && (!parsed.characterId || !candidateCharacterIds.has(parsed.characterId))) {
       continue;
     }
-    if (parsed.scope === "scene" && (!parsed.sceneTag || parsed.sceneTag !== query.sceneTag)) {
+    if (parsed.scope === "scene" && (!parsed.sceneTag || !candidateSceneTags.has(parsed.sceneTag))) {
       continue;
     }
 
     // Local exception suppression check
-    if (matchesException(parsed, query, candidateCharacterIds)) {
+    if (matchesException(parsed, query, candidateCharacterIds, candidateSceneTags)) {
       suppressedByExceptionRuleIds.push(parsed.id);
       continue;
     }

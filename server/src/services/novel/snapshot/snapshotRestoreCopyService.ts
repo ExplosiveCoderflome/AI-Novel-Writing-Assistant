@@ -11,6 +11,7 @@ import {
   serializeVolumeWorkspaceDocument,
 } from "../volume/volumeWorkspaceDocument";
 import { normalizeSnapshotText, parseStoredNovelSnapshot } from "./novelSnapshotPayload";
+import { isInternalNovelSnapshotTrigger } from "./internalNovelSnapshots";
 import {
   buildSnapshotRestoreChecklist,
   isLegacyNovelSnapshot,
@@ -182,7 +183,7 @@ export async function restoreSnapshotToNewCopy(
   if (!sourceNovel) {
     throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
-  if (!snapshot) {
+  if (!snapshot || isInternalNovelSnapshotTrigger(snapshot.triggerType)) {
     throw new AppError("未找到目标版本快照。", 404, { uiMessage: { key: "serviceErrors:versionSnapshotNotFound" } });
   }
 

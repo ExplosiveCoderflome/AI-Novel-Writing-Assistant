@@ -79,6 +79,11 @@ function computeFingerprint(payload: unknown): string {
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 24);
 }
 
+/** Truncated SHA-256 of block content for Level-1 equal-length change detection. */
+export function hashContextBlockContent(content: string): string {
+  return createHash("sha256").update(String(content ?? "")).digest("hex").slice(0, 24);
+}
+
 export function formatContextMaterialLabel(blockId: string, group?: string | null): string {
   const normalizedId = blockId.trim();
   const normalizedGroup = (group ?? "").trim();
@@ -123,6 +128,68 @@ function compareSummaryPriority(
   const rankDiff = stageRank(left.stage) - stageRank(right.stage);
   if (rankDiff !== 0) return rankDiff;
   return (left.recordedAt || "").localeCompare(right.recordedAt || "");
+}
+
+/**
+ * Selects completed invocations belonging ONLY to the latest logical generation run/round
+ * (by `chainId` when present, or by chronological draft-reset boundaries when `chainId` is absent),
+ * so a newer run's `writer_draft` is never overshadowed by an older run's `writer_extend`.
+ */
+function selectLatestRunCompletedCandidates(
+  completed: readonly ChapterInvocationReceiptEntry[],
+): ChapterInvocationReceiptEntry[] {
+  if (completed.length <= 1) return [...completed];
+
+  const groups = new Map<string, { entries: ChapterInvocationReceiptEntry[]; maxRecordedAt: string }>();
+  const unchained: ChapterInvocationReceiptEntry[] = [];
+
+  for (const item of completed) {
+    const chainKey = item.chainId?.trim();
+    if (chainKey) {
+      const existing = groups.get(chainKey);
+      if (existing) {
+        existing.entries.push(item);
+        if ((item.recordedAt || "") > existing.maxRecordedAt) {
+          existing.maxRecordedAt = item.recordedAt || "";
+        }
+      } else {
+        groups.set(chainKey, { entries: [item], maxRecordedAt: item.recordedAt || "" });
+      }
+    } else {
+      unchained.push(item);
+    }
+  }
+
+  if (unchained.length > 0) {
+    const sorted = [...unchained].sort((a, b) => (a.recordedAt || "").localeCompare(b.recordedAt || ""));
+    let roundIndex = 0;
+    let prevStageRank = -1;
+    for (const item of sorted) {
+      const rank = stageRank(item.stage);
+      if (prevStageRank >= 0 && rank <= prevStageRank) {
+        roundIndex += 1;
+      }
+      prevStageRank = rank;
+      const key = `__unchained_${roundIndex}`;
+      const existing = groups.get(key);
+      if (existing) {
+        existing.entries.push(item);
+        if ((item.recordedAt || "") > existing.maxRecordedAt) {
+          existing.maxRecordedAt = item.recordedAt || "";
+        }
+      } else {
+        groups.set(key, { entries: [item], maxRecordedAt: item.recordedAt || "" });
+      }
+    }
+  }
+
+  let latestGroup: { entries: ChapterInvocationReceiptEntry[]; maxRecordedAt: string } | null = null;
+  for (const group of groups.values()) {
+    if (!latestGroup || group.maxRecordedAt.localeCompare(latestGroup.maxRecordedAt) >= 0) {
+      latestGroup = group;
+    }
+  }
+  return latestGroup ? latestGroup.entries : [...completed];
 }
 
 function parseInvocationEntry(raw: string, chapterId: string): ChapterInvocationReceiptEntry | null {
@@ -174,9 +241,10 @@ export async function recordChapterContextDeliveryReceipt(input: {
   fallbackUsed?: boolean;
   status?: "completed" | "failed";
   renderedPromptChars?: number | null;
+  renderedPromptHash?: string | null;
   errorSummary?: string | null;
   recordedAt?: string | null;
-  selectedBlocks: ReadonlyArray<{ id: string; group: string; content: string }>;
+  selectedBlocks: ReadonlyArray<{ id: string; group: string; content: string; sourceVersion?: string | null }>;
   droppedBlockIds: readonly string[];
   summarizedBlockIds: readonly string[];
   allBlockGroupsById?: ReadonlyMap<string, string>;
@@ -185,13 +253,21 @@ export async function recordChapterContextDeliveryReceipt(input: {
     return null;
   }
   const summarizedSet = new Set(input.summarizedBlockIds);
-  const includedMaterials: ChapterNextDeliveryMaterial[] = input.selectedBlocks.map((block) => ({
-    id: block.id,
-    label: formatContextMaterialLabel(block.id, block.group),
-    group: block.group || null,
-    chars: block.content.length,
-    summarized: summarizedSet.has(block.id),
-  }));
+  const includedMaterials: ChapterNextDeliveryMaterial[] = input.selectedBlocks.map((block) => {
+    const contentHash = hashContextBlockContent(block.content);
+    const sourceVersion = typeof block.sourceVersion === "string" && block.sourceVersion.trim()
+      ? block.sourceVersion.trim()
+      : null;
+    return {
+      id: block.id,
+      label: formatContextMaterialLabel(block.id, block.group),
+      group: block.group || null,
+      chars: block.content.length,
+      contentHash,
+      ...(sourceVersion ? { sourceVersion } : {}),
+      summarized: summarizedSet.has(block.id),
+    };
+  });
   const omittedMaterials: ChapterNextOmittedMaterial[] = input.droppedBlockIds.map((blockId) => {
     const group = input.allBlockGroupsById?.get(blockId) ?? null;
     return {
@@ -205,7 +281,14 @@ export async function recordChapterContextDeliveryReceipt(input: {
   const recordedAt = (input.recordedAt ?? "").trim() || new Date().toISOString();
   const status = input.status === "failed" ? "failed" : "completed";
   const contextFingerprint = computeFingerprint({
-    included: includedMaterials.map((m) => ({ id: m.id, group: m.group, chars: m.chars, summarized: m.summarized })),
+    included: includedMaterials.map((m) => ({
+      id: m.id,
+      group: m.group,
+      chars: m.chars,
+      contentHash: m.contentHash ?? null,
+      sourceVersion: m.sourceVersion ?? null,
+      summarized: m.summarized,
+    })),
     omitted: omittedMaterials.map((m) => m.id),
   });
   const inputFingerprint = computeFingerprint({
@@ -214,6 +297,7 @@ export async function recordChapterContextDeliveryReceipt(input: {
     stage: input.stage ?? null,
     contextFingerprint,
     renderedPromptChars: input.renderedPromptChars ?? null,
+    ...(input.renderedPromptHash ? { renderedPromptHash: input.renderedPromptHash } : {}),
   });
 
   const entry: ChapterInvocationReceiptEntry = {
@@ -263,22 +347,22 @@ export async function recordChapterContextDeliveryReceipt(input: {
     },
   });
 
-  // 2. Reconcile backward-compatible chapter summary row using stage-order precedence.
-  // Failed attempts are kept in the detailed invocation log without clobbering a completed summary.
+  // 2. Reconcile backward-compatible chapter summary row strictly within the latest run/chain,
+  //    then apply stage-order precedence inside that run. Failed attempts stay in detailed logs only.
   if (status === "completed") {
     const existingEntries = await readChapterInvocationReceipts(input.novelId, input.chapterId);
     const completedCandidates = existingEntries.filter((item) => item.status === "completed");
-    const existingSummary = await readChapterContextDeliveryReceipt(input.novelId, input.chapterId);
+    const latestRunCandidates = selectLatestRunCompletedCandidates(completedCandidates);
     let winner: StoredChapterContextDeliveryReceipt = {
-      chapterId: entry.chapterId,
-      promptId: entry.promptId,
-      promptVersion: entry.promptVersion,
-      stage: entry.stage,
-      recordedAt: entry.recordedAt,
-      includedMaterials: entry.includedMaterials,
-      omittedMaterials: entry.omittedMaterials,
+      chapterId: latestRunCandidates[0]?.chapterId ?? entry.chapterId,
+      promptId: latestRunCandidates[0]?.promptId ?? entry.promptId,
+      promptVersion: latestRunCandidates[0]?.promptVersion ?? entry.promptVersion,
+      stage: latestRunCandidates[0]?.stage ?? entry.stage,
+      recordedAt: latestRunCandidates[0]?.recordedAt ?? entry.recordedAt,
+      includedMaterials: latestRunCandidates[0]?.includedMaterials ?? entry.includedMaterials,
+      omittedMaterials: latestRunCandidates[0]?.omittedMaterials ?? entry.omittedMaterials,
     };
-    for (const candidate of completedCandidates) {
+    for (const candidate of latestRunCandidates) {
       if (compareSummaryPriority(candidate, winner) > 0) {
         winner = {
           chapterId: candidate.chapterId,
@@ -290,9 +374,6 @@ export async function recordChapterContextDeliveryReceipt(input: {
           omittedMaterials: candidate.omittedMaterials,
         };
       }
-    }
-    if (existingSummary && compareSummaryPriority(existingSummary, winner) > 0) {
-      winner = existingSummary;
     }
 
     const summaryContentRef = JSON.stringify(winner);

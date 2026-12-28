@@ -15,6 +15,9 @@ router.get("/", (req, res) => {
     timestamp: string;
     accessAuthorized: boolean;
     version: string;
+    buildChannel?: string;
+    buildSha?: string;
+    displayVersion?: string;
     release: string;
     uptimeSeconds: number;
     sentryConfigured: boolean;
@@ -25,6 +28,9 @@ router.get("/", (req, res) => {
       timestamp: new Date().toISOString(),
       accessAuthorized: isAccessAuthorized(req),
       version: diagnostics.version,
+      ...(diagnostics.buildChannel ? { buildChannel: diagnostics.buildChannel } : {}),
+      ...(diagnostics.buildSha ? { buildSha: diagnostics.buildSha } : {}),
+      ...(diagnostics.displayVersion ? { displayVersion: diagnostics.displayVersion } : {}),
       release: diagnostics.release,
       uptimeSeconds: Math.floor(process.uptime()),
       sentryConfigured: Boolean(diagnostics.sentryDsn),

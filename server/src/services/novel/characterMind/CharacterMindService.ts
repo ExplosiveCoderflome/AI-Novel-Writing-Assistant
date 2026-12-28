@@ -13,6 +13,7 @@ import {
   mergeVerifiedVoiceEvidence,
 } from "../characterDialogue/voiceContext";
 import type {Prisma} from "@prisma/client";
+import { clearDerivedArtifactInvalidation } from "../context/derivedArtifactInvalidation";
 
 type MindGenerationOptions = {
   provider?: any;
@@ -307,6 +308,18 @@ export class CharacterMindService {
       }
       return created;
     });
+    const recomputedChapterIds = Array.from(new Set(
+      rows
+        .map((row) => row.sourceChapterId)
+        .filter((id): id is string => Boolean(id)),
+    ));
+    if (recomputedChapterIds.length > 0) {
+      await clearDerivedArtifactInvalidation({
+        novelId: inputNovelId,
+        chapterIds: recomputedChapterIds,
+        artifactKinds: ["character_mind_snapshot"],
+      });
+    }
     return rows.map(serialize);
   }
 

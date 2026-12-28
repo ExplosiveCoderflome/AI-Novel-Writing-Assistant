@@ -65,6 +65,10 @@ export const chapterNextDeliveryMaterialSchema = z.object({
   label: z.string(),
   group: z.string().nullable().optional(),
   chars: z.number().int().nonnegative().nullable().optional(),
+  /** Truncated SHA-256 of block content; used by Level-1 replay to detect equal-length changes. */
+  contentHash: z.string().nullable().optional(),
+  /** Optional upstream source/version marker for stale detection. */
+  sourceVersion: z.string().nullable().optional(),
   summarized: z.boolean().optional(),
 });
 
@@ -74,6 +78,37 @@ export const chapterNextOmittedMaterialSchema = z.object({
   reason: z.string(),
 });
 
+/** Lightweight sanitized per-attempt receipt for read-only change reports / run records. */
+export const chapterNextInvocationAttemptSchema = z.object({
+  invocationId: z.string(),
+  chainId: z.string().nullable().optional(),
+  parentInvocationId: z.string().nullable().optional(),
+  attemptNumber: z.number().int().positive(),
+  stage: z.string().nullable().optional(),
+  provider: z.string().nullable().optional(),
+  model: z.string().nullable().optional(),
+  fallbackUsed: z.boolean().optional(),
+  status: z.enum(["completed", "failed"]),
+  contextFingerprint: z.string().optional(),
+  triggerReason: z.string().nullable().optional(),
+  recordedAt: z.string().optional(),
+  errorSummary: z.string().nullable().optional(),
+  /** Read-only deep-link back to the source workspace / production page. */
+  sourceRoute: z.string().nullable().optional(),
+});
+
+export const chapterNextInvocationAttemptDiffSchema = z.object({
+  leftInvocationId: z.string(),
+  rightInvocationId: z.string(),
+  stageChange: z.string(),
+  modelChanged: z.boolean(),
+  contextFingerprintChanged: z.boolean(),
+  addedMaterialIds: z.array(z.string()).default([]),
+  removedMaterialIds: z.array(z.string()).default([]),
+  newlyOmittedMaterialIds: z.array(z.string()).default([]),
+  recoveredMaterialIds: z.array(z.string()).default([]),
+});
+
 export const chapterNextActualDeliverySchema = z.object({
   recorded: z.boolean(),
   recordedAt: z.string().nullable().optional(),
@@ -81,6 +116,10 @@ export const chapterNextActualDeliverySchema = z.object({
   includedMaterials: z.array(chapterNextDeliveryMaterialSchema).default([]),
   omittedMaterials: z.array(chapterNextOmittedMaterialSchema).default([]),
   note: z.string().nullable().optional(),
+  /** Sanitized per-attempt ledger (no raw prompt/prose dumps). */
+  invocationAttempts: z.array(chapterNextInvocationAttemptSchema).default([]),
+  /** Consecutive sanitized diffs for read-only inspection. */
+  attemptDiffs: z.array(chapterNextInvocationAttemptDiffSchema).default([]),
 });
 
 export const chapterNextChapterBasisSchema = z.object({
@@ -218,6 +257,8 @@ export type ChapterNextBasisSourceKind = z.infer<typeof chapterNextBasisSourceKi
 export type ChapterNextBasisItem = z.infer<typeof chapterNextBasisItemSchema>;
 export type ChapterNextDeliveryMaterial = z.infer<typeof chapterNextDeliveryMaterialSchema>;
 export type ChapterNextOmittedMaterial = z.infer<typeof chapterNextOmittedMaterialSchema>;
+export type ChapterNextInvocationAttempt = z.infer<typeof chapterNextInvocationAttemptSchema>;
+export type ChapterNextInvocationAttemptDiff = z.infer<typeof chapterNextInvocationAttemptDiffSchema>;
 export type ChapterNextActualDelivery = z.infer<typeof chapterNextActualDeliverySchema>;
 export type ChapterNextChapterBasis = z.infer<typeof chapterNextChapterBasisSchema>;
 export type ChapterChangeRetrySync = z.infer<typeof chapterChangeRetrySyncSchema>;

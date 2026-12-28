@@ -47,20 +47,47 @@ function reconstructContextReplay({
         id,
         status: "stale",
         recordedChars: rec.chars,
+        recordedHash: typeof rec.contentHash === "string" ? rec.contentHash : null,
         currentChars: cur.content.length,
         currentHash: hashText(cur.content),
         note: "上游章节或设定版本已变化，原记忆已过期",
       });
       continue;
     }
-    const isSameChars = rec.chars === cur.content.length;
+    const currentHash = hashText(cur.content);
+    const recordedHash = typeof rec.contentHash === "string" && rec.contentHash.trim()
+      ? rec.contentHash.trim()
+      : null;
+    // Prefer content fingerprints: equal length alone must never prove identical.
+    let status;
+    let note;
+    if (recordedHash) {
+      if (recordedHash === currentHash) {
+        status = "identical";
+        note = "内容指纹与来源一致";
+      } else {
+        status = "changed";
+        note = rec.chars === cur.content.length
+          ? "等长内容指纹已变化"
+          : `长度变化 ${rec.chars} -> ${cur.content.length}`;
+      }
+    } else if (rec.chars !== cur.content.length) {
+      // Length change is conclusive even without a fingerprint.
+      status = "changed";
+      note = `长度变化 ${rec.chars} -> ${cur.content.length}`;
+    } else {
+      // Legacy receipt without contentHash cannot prove unchanged when length matches.
+      status = "unknown";
+      note = "缺少内容指纹，无法证明未变化";
+    }
     blocks.push({
       id,
-      status: isSameChars ? "identical" : "changed",
+      status,
       recordedChars: rec.chars,
+      recordedHash,
       currentChars: cur.content.length,
-      currentHash: hashText(cur.content),
-      note: isSameChars ? "长度与来源一致" : `长度变化 ${rec.chars} -> ${cur.content.length}`,
+      currentHash,
+      note,
     });
   }
 
@@ -86,6 +113,7 @@ function reconstructContextReplay({
     summary: {
       identical: blocks.filter((b) => b.status === "identical").length,
       changed: blocks.filter((b) => b.status === "changed").length,
+      unknown: blocks.filter((b) => b.status === "unknown").length,
       stale: blocks.filter((b) => b.status === "stale").length,
       missing: blocks.filter((b) => b.status === "missing").length,
       added: blocks.filter((b) => b.status === "added").length,
@@ -205,8 +233,82 @@ function guardAndPreviewLiveRerun({
   };
 }
 
+/**
+ * Level 3 controlled step-by-step live rerun.
+ * Enforces stop-at-limit after the guard preview; never writes official manuscript.
+ * `runStep` must be provided by the caller (offline stub or authorized transport).
+ */
+async function executeAuthorizedLiveRerun({
+  sampleOrigin,
+  hasCompletePayload = false,
+  explicitAuthorization = false,
+  maxCostUsd = 0,
+  plannedRequests = 1,
+  estimatedCostPerRequestUsd = 0.02,
+  targetModel = "unknown",
+  runStep,
+}) {
+  const preview = guardAndPreviewLiveRerun({
+    sampleOrigin,
+    hasCompletePayload,
+    explicitAuthorization,
+    maxCostUsd,
+    plannedRequests,
+    estimatedCostPerRequestUsd,
+    targetModel,
+  });
+  if (!preview.allowed) {
+    return {
+      ...preview,
+      executedRequests: 0,
+      stoppedAtLimit: false,
+      stepResults: [],
+      modelCalls: 0,
+      officialWrites: 0,
+    };
+  }
+
+  const maxExecutable = preview.preview.maxExecutableRequests;
+  const stepResults = [];
+  let executedRequests = 0;
+  let stoppedAtLimit = false;
+
+  for (let index = 0; index < plannedRequests; index += 1) {
+    if (executedRequests >= maxExecutable) {
+      stoppedAtLimit = true;
+      break;
+    }
+    if (typeof runStep !== "function") {
+      throw new Error("executeAuthorizedLiveRerun requires a runStep callback.");
+    }
+    const stepResult = await runStep({
+      index,
+      attemptNumber: index + 1,
+      targetModel,
+      remainingBudgetUsd: Number((maxCostUsd - executedRequests * estimatedCostPerRequestUsd).toFixed(4)),
+    });
+    executedRequests += 1;
+    stepResults.push(stepResult);
+  }
+
+  if (executedRequests < plannedRequests && executedRequests >= maxExecutable) {
+    stoppedAtLimit = true;
+  }
+
+  return {
+    ...preview,
+    executedRequests,
+    stoppedAtLimit,
+    stepResults,
+    modelCalls: executedRequests,
+    officialWrites: 0,
+    writesOfficialManuscript: false,
+  };
+}
+
 module.exports = {
   reconstructContextReplay,
   replayChapterDecision,
   guardAndPreviewLiveRerun,
+  executeAuthorizedLiveRerun,
 };

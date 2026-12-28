@@ -18,6 +18,7 @@ import {
   type ChapterLifecycleService,
 } from "./lifecycle";
 import { ensureTimelineFinalizedAfterArtifactSync } from "./artifactSync/timelineFromArtifactDelta";
+import { clearDerivedArtifactInvalidation } from "../context/derivedArtifactInvalidation";
 
 export interface ChapterArtifactSyncOptions {
   artifactSyncPolicy?: "director_v2";
@@ -125,6 +126,11 @@ export class ChapterArtifactSyncService {
         { label: "chapterArtifactSync.summaryAndFacts" },
       );
       completedArtifacts.push("legacy_summary_and_facts");
+      await clearDerivedArtifactInvalidation({
+        novelId,
+        chapterIds: [chapterId],
+        artifactKinds: ["chapter_summary"],
+      });
       try {
         outlineFeedbackService.notify(novelId, chapterId);
       } catch (error) {
@@ -284,6 +290,11 @@ export class ChapterArtifactSyncService {
     for (const timeline of timelines) {
       this.queueRagUpsert("character_timeline", timeline.id);
     }
+    await clearDerivedArtifactInvalidation({
+      novelId,
+      chapterIds: [chapterId],
+      artifactKinds: ["character_timeline"],
+    });
   }
 
   private queueRagUpsert(ownerType: RagOwnerType, ownerId: string): void {

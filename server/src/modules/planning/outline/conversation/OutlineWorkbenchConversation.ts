@@ -1,3 +1,4 @@
+import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { localReviewScope, generateLocalReview, type ReviewTarget } from "./localReview";
 import type { OutlineDocument } from "@ai-novel/shared/types/outline";
 import { randomUUID } from "node:crypto";
@@ -86,7 +87,14 @@ export function filterOutlineDocumentForContext(
   };
 }
 
-type Input = AgentTurnInput & { baseVersion: number; target?: ReviewTarget; action?: "generate_initial"; sessionId?: string };
+type Input = AgentTurnInput & {
+  baseVersion: number;
+  target?: ReviewTarget;
+  action?: "generate_initial";
+  sessionId?: string;
+  provider?: string;
+  model?: string;
+};
 export const outlineConversationScope = (id: string, sessionId?: string | null) =>
   buildAssistantScopeKey("outline_workbench", id, sessionId);
 const scopeFor = (projectId: string, target?: ReviewTarget, sessionId?: string | null) =>
@@ -178,6 +186,8 @@ export class OutlineWorkbenchConversation {
         images,
         vision: await resolveAssistantVisionCapability({
           assistantKind: "outline_workbench",
+          provider: input.provider,
+          model: input.model,
           db: this.db,
         }),
         imageFallbackMode: input.imageFallbackMode,
@@ -242,6 +252,8 @@ export class OutlineWorkbenchConversation {
         rows,
         contextConfig,
         existingSummary: sessionMeta?.compressedSummary ?? null,
+        ...(input.provider ? { provider: input.provider as LLMProvider } : {}),
+        ...(input.model ? { model: input.model } : {}),
         writingLanguage: "zh-CN",
       })
       : { recentRows: rows, compressedSummary: null, summaryText: "" };
@@ -273,6 +285,8 @@ export class OutlineWorkbenchConversation {
         baseVersion: input.baseVersion,
         history,
         priorProposal,
+        ...(input.provider ? { provider: input.provider } : {}),
+        ...(input.model ? { model: input.model } : {}),
         ...(attachmentDelivery?.documents?.length ? { documentAttachments: attachmentDelivery.documents } : {}),
         ...(attachmentDelivery?.images?.length ? { imageAttachments: attachmentDelivery.images } : {}),
       })
@@ -318,8 +332,12 @@ export class OutlineWorkbenchConversation {
       imageAttachments?: AssistantImageAttachmentInput[];
     },
   ) {
+    const modelOptions = {
+      ...(input.provider ? { provider: input.provider as LLMProvider } : {}),
+      ...(input.model ? { model: input.model } : {}),
+    };
     const dialogue = input.action === "generate_initial" ? null : await agentReplyLive.during(input.requestId, "大纲助手正在回复…", true, itemKey =>
-      runOutlineProposalStructuredCall({ asset: outlineWorkbenchDialogue, options: {itemKey},
+      runOutlineProposalStructuredCall({ asset: outlineWorkbenchDialogue, options: { itemKey, ...modelOptions },
         promptInput: {
           requestText: input.requestText,
           baseVersion: input.baseVersion,
@@ -337,7 +355,7 @@ export class OutlineWorkbenchConversation {
       const draft = await agentReplyLive.during(input.requestId, "正在根据讨论生成完整初稿…", false, itemKey =>
         runOutlineProposalStructuredCall({
           // This is already the contextual regeneration. A context-free repair cannot supply a missing story.
-          asset: { ...outlineInitialGeneratePrompt, repairPolicy: { maxAttempts: 0 } }, options: { itemKey },
+          asset: { ...outlineInitialGeneratePrompt, repairPolicy: { maxAttempts: 0 } }, options: { itemKey, ...modelOptions },
           promptInput: {
             idea: input.requestText,
             rough: true,

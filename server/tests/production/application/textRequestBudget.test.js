@@ -61,6 +61,19 @@ function fixture() {
     },
     '../../llm/reasoning': { ReasoningStreamCollector: class { push() { return ''; } flush() { return ''; } } },
     './writingLanguageRepair': { resolveStructuredRepairGuidance: () => '' },
+    './promptInvocationScope': {
+      runWithPromptInvocationScope: (run) => run(),
+      captureCurrentPromptInvocationScope: () => null,
+      resumeCurrentPromptInvocationScope: (_scope, run) => run(),
+      iteratePromptInvocationScope: (_scope, stream) => stream,
+    },
+    './promptStreamCapture': loadRuntimeSource('../../../prompting/core/promptStreamCapture.ts', {
+      '../../platform/llm/diagnostics/structuredEvidence': { observeStructuredChunk: () => {} },
+      '../../llm/usageTracking': { extractLlmTokenUsage: () => null, mergeStreamTokenUsage: () => null },
+      '../../services/novel/novelP0Utils': { toText: value => value || '' },
+      '../../llm/routeFallbackExecutor': { closeStreamIteratorBounded: async (iterator) => { await iterator?.return?.(); } },
+      '../../llm/reasoning': { ReasoningStreamCollector: class { push() { return ''; } flush() { return ''; } } },
+    }),
     '../execution/describePrompt': {
       prepareEffectivePromptExecution: async input => ({
         messages: input.asset.render(input.promptInput),
@@ -81,6 +94,7 @@ function fixture() {
       resolvePromptOverlaysForAsset: noop,
     },
     '../diagnostics/promptRunnerDiagnostics': loadRuntimeSource('../../../prompting/diagnostics/promptRunnerDiagnostics.ts', {
+      'node:crypto': require('node:crypto'),
       '../../services/novel/novelP0Utils': { toText: value => value || '' },
       '../../services/novel/runtime/chapterContextDeliveryReceipt': { recordChapterContextDeliveryReceipt: async () => {} },
       '../core/promptQualityTelemetry': { recordPromptQualityEvent: noop },

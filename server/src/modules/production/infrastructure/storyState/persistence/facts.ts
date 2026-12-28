@@ -2,6 +2,7 @@ import {isDemoSandbox} from "../../../../../platform/deployment/demo/config";
 import { compact, type ConsumerWriter } from "./types";
 import { hashProductionContent } from "../../../application";
 import { buildChapterArtifactContentHash } from "../../../../../services/novel/runtime/artifactSync/ChapterArtifactContentVersion";
+import { clearDerivedArtifactInvalidation } from "../../../../../services/novel/context/derivedArtifactInvalidation";
 
 /** Only finalized AI facts, never the legacy text fact extractor. */
 export function createFactsWriter(rag: { tenantId: string; maxAttempts: number } = { tenantId: "default", maxAttempts: 5 }): ConsumerWriter {
@@ -13,6 +14,11 @@ return async ({ tx, context, output }) => {
     characterStates: shortLines(output.stateDeltas.characterStates.map(state => state.summary)) };
   await tx.chapter.update({ where: { id: chapterId }, data: { expectation: summary } });
   await tx.chapterSummary.upsert({ where: { chapterId }, create: { novelId, chapterId, ...data }, update: data });
+  await clearDerivedArtifactInvalidation({
+    novelId,
+    chapterIds: [chapterId],
+    artifactKinds: ["chapter_summary"],
+  }, tx);
   const existing = new Set((await tx.novelFactEntry.findMany({ where: { novelId, chapterOrder: order }, select: { text: true } })).map(row => row.text.trim()));
   let created = 0;
   for (const fact of output.concreteFacts) {

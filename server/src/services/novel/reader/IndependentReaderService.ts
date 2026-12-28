@@ -2,21 +2,48 @@ import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
   IndependentReaderChapterMemory,
   IndependentReaderRunResult,
+  IndependentReaderSavedMemories,
   ReaderPersonaType,
   ReadingCurvePoint,
   ReadingFatigueDropZone,
 } from "@ai-novel/shared/types/novel/independentReader";
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import { prisma } from "../../../db/prisma";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import {
   independentReaderChapterPrompt,
   readingCurveDiagnosisPrompt,
 } from "../../../prompting/prompts/novel/reader/independentReader.prompts";
-import { readScopedStoryState } from "../context";
+import { clearDerivedArtifactInvalidation, computeProseHash, MAINLINE_BRANCH_ID, readScopedStoryState } from "../context";
+import { AppError } from "../../../middleware/errorHandler";
 import { verifyReaderEvidenceQuotes } from "./quoteVerification";
+import { assertReaderRange, planReaderContinuity } from "./readerContinuity";
+import { computeUpstreamChainHash, evaluateReaderMemoryStaleness } from "./readerMemoryStaleness";
+import { loadPersistedReaderMemories, persistReaderMemories } from "./readerMemoryStore";
 
 export const INDEPENDENT_READER_DISCLAIMER =
   "本结果由独立 AI 模拟读者仅凭已保存正文生成，用于辅助发现理解偏差与阅读疲劳，不代表真实读者留存率、签约概率或市场表现。";
+
+export const INDEPENDENT_READER_DISCLAIMER_UI_MESSAGE = {
+  key: "serviceErrors:independentReaderDisclaimer",
+};
+
+export async function readSavedReaderMemories(input: {
+  novelId: string;
+  persona: ReaderPersonaType;
+}): Promise<IndependentReaderSavedMemories> {
+  const memories = await loadPersistedReaderMemories(input);
+  return {
+    novelId: input.novelId,
+    persona: input.persona,
+    disclaimer: INDEPENDENT_READER_DISCLAIMER,
+    disclaimerUiMessage: INDEPENDENT_READER_DISCLAIMER_UI_MESSAGE,
+    memories,
+    staleChapterOrders: [...new Set(
+      memories.filter((memory) => memory.stale).map((memory) => memory.chapterOrder),
+    )],
+  };
+}
 
 export interface RunIndependentReaderInput {
   novelId: string;
@@ -30,49 +57,11 @@ export interface RunIndependentReaderInput {
   existingMemories?: IndependentReaderChapterMemory[];
   /** Whether to invoke AI curve diagnosis when >= 3 chapters are present. */
   includeCurveDiagnosis?: boolean;
+  /** Read one chapter on its own, without inheriting any prior reading memory. */
+  standaloneMode?: boolean;
+  allowStandaloneSingleChapter?: boolean;
   provider?: LLMProvider;
   model?: string;
-}
-
-/**
- * Checks whether a previously saved chapter memory is still valid against current chapter hashes.
- * If chapter N-1 or chapter N prose changed, chapter N memory is marked stale!
- */
-export function evaluateReaderMemoryStaleness(
-  memories: IndependentReaderChapterMemory[],
-  currentChapterHashes: Record<number, string>,
-): IndependentReaderChapterMemory[] {
-  let upstreamChanged = false;
-  return memories
-    .slice()
-    .sort((a, b) => a.chapterOrder - b.chapterOrder)
-    .map((mem) => {
-      const currentHash = currentChapterHashes[mem.chapterOrder];
-      if (!currentHash) {
-        upstreamChanged = true;
-        return {
-          ...mem,
-          stale: true,
-          staleReason: `第 ${mem.chapterOrder} 章正文缺失或已移除，该章阅读记忆已过期`,
-        };
-      }
-      if (mem.sourceContentHash !== currentHash) {
-        upstreamChanged = true;
-        return {
-          ...mem,
-          stale: true,
-          staleReason: `第 ${mem.chapterOrder} 章正文内容已修改（${mem.sourceContentHash} -> ${currentHash}），需重新冷读`,
-        };
-      }
-      if (upstreamChanged) {
-        return {
-          ...mem,
-          stale: true,
-          staleReason: `前序章节正文已修改，第 ${mem.chapterOrder} 章的累积阅读记忆已过期，建议从变更章起重新阅读或单章重读`,
-        };
-      }
-      return { ...mem, stale: false, staleReason: undefined };
-    });
 }
 
 /**
@@ -82,8 +71,10 @@ export function evaluateReaderMemoryStaleness(
  * 1. Reads prose EXCLUSIVELY through `readScopedStoryState({ perspective: "reader" })`
  *    so outline, bookContract, taskSheet, sceneCards, authorIntent, character secrets,
  *    and chapters > `toChapterOrder` NEVER enter the prompt.
- * 2. Strictly read-only: NEVER writes to chapter prose, audit issues, conflicts, or payoff ledgers.
+ * 2. NEVER writes to chapter prose, audit issues, conflicts, or payoff ledgers. The only write is
+ *    the reader's own memory of the current manuscript; historical snapshot reads write nothing.
  * 3. Every quoted evidence snippet is verified deterministically against the exact chapter prose.
+ * 4. Cumulative memory is never carried across a chapter without saved prose.
  */
 export async function runIndependentReaderColdRead(
   input: RunIndependentReaderInput,
@@ -92,6 +83,9 @@ export async function runIndependentReaderColdRead(
   const mode = input.mode ?? "cumulative_chapter_read";
   const fromOrder = Math.max(1, Math.floor(input.fromChapterOrder ?? 1));
   const toOrder = Math.max(fromOrder, Math.floor(input.toChapterOrder));
+  const standalone = Boolean(input.standaloneMode || input.allowStandaloneSingleChapter);
+  const historical = Boolean(input.revisionId);
+  assertReaderRange({ mode, fromChapterOrder: fromOrder, toChapterOrder: toOrder, standalone });
 
   const [novelRow, scopedState] = await Promise.all([
     prisma.novel.findUnique({
@@ -109,10 +103,26 @@ export async function runIndependentReaderColdRead(
     }),
   ]);
 
+  if (input.branchId && input.branchId !== MAINLINE_BRANCH_ID && scopedState.proseChapters.length === 0) {
+    throw new AppError("该实验分支没有可试读的正文草案，请改读主线正文。", 400, undefined, {
+      uiMessage: { key: "serviceErrors:readerBranchDraftUnavailable" },
+    });
+  }
+  // A snapshot that is missing or holds no prose is the only source of these reasons on a reader read.
+  const revisionFailure = scopedState.missingReasonUiMessages?.[0];
+  if (historical && scopedState.proseChapters.length === 0 && revisionFailure) {
+    throw new AppError("无法读取所选历史版本的正文。", 404, undefined, { uiMessage: revisionFailure });
+  }
+
   const bookTitle = novelRow?.title ?? "未命名作品";
-  const chaptersToRead = scopedState.proseChapters.filter(
-    (ch) => ch.chapterOrder >= fromOrder && ch.chapterOrder <= toOrder,
-  );
+  const continuity = planReaderContinuity({
+    proseChapterOrders: scopedState.proseChapters.map((ch) => ch.chapterOrder),
+    fromChapterOrder: fromOrder,
+    toChapterOrder: toOrder,
+    standalone,
+  });
+  const readableOrders = new Set(continuity.chapterOrdersToRead);
+  const chaptersToRead = scopedState.proseChapters.filter((ch) => readableOrders.has(ch.chapterOrder));
 
   // Check staleness of caller-provided prior memories before deciding what can be reused
   const checkedExisting = evaluateReaderMemoryStaleness(
@@ -127,10 +137,21 @@ export async function runIndependentReaderColdRead(
   }
 
   const chapterMemories: IndependentReaderChapterMemory[] = [];
+  const freshMemories: IndependentReaderChapterMemory[] = [];
   let priorMemory: IndependentReaderChapterMemory | null = null;
+  let inheritedMemoryChapterOrder: number | undefined;
+
+  const previousChapter = scopedState.proseChapters.find((ch) => ch.chapterOrder === fromOrder - 1);
+  if (!standalone && !historical && previousChapter && chaptersToRead.length > 0) {
+    const saved = await loadPersistedReaderMemories({ novelId: input.novelId, persona });
+    priorMemory = saved.find(
+      (memory) => memory.chapterId === previousChapter.chapterId && !memory.standalone && !memory.stale,
+    ) ?? null;
+    inheritedMemoryChapterOrder = priorMemory?.chapterOrder;
+  }
 
   for (const ch of chaptersToRead) {
-    const cached = reusableByOrder.get(ch.chapterOrder);
+    const cached = standalone ? undefined : reusableByOrder.get(ch.chapterOrder);
     if (cached && cached.previousChapterContentHash === (priorMemory?.sourceContentHash ?? null)) {
       chapterMemories.push(cached);
       priorMemory = cached;
@@ -175,12 +196,22 @@ export async function runIndependentReaderColdRead(
       quotes: rawQuotes,
     });
 
+    const chainStartChapterOrder = priorMemory
+      ? priorMemory.chainStartChapterOrder ?? priorMemory.chapterOrder
+      : ch.chapterOrder;
     const memory: IndependentReaderChapterMemory = {
       chapterId: ch.chapterId,
       chapterOrder: ch.chapterOrder,
       chapterTitle: ch.title,
       sourceContentHash: ch.contentHash,
       previousChapterContentHash: priorMemory?.sourceContentHash ?? null,
+      chainStartChapterOrder,
+      upstreamChainHash: computeUpstreamChainHash(
+        scopedState.sourceChapterHashes,
+        chainStartChapterOrder,
+        ch.chapterOrder,
+      ),
+      ...(standalone ? { standalone: true } : {}),
       persona,
       stale: false,
       understoodEvents: out.understoodEvents,
@@ -200,10 +231,74 @@ export async function runIndependentReaderColdRead(
     };
 
     chapterMemories.push(memory);
+    freshMemories.push(memory);
     priorMemory = memory;
   }
 
-  const readingCurve: ReadingCurvePoint[] = chapterMemories.map((m) => ({
+  let finalChapterMemories = chapterMemories;
+  if (!historical) {
+    // Re-read current mainline chapter hashes AFTER LLM calls so concurrent edits during reading
+    // are immediately reflected in the returned memories, readingCurve, staleChapterOrders, and
+    // invalidation clearing (stale results never clear newer invalidations or overwrite fresh memories).
+    const latestChapters = await prisma.chapter.findMany({
+      where: { novelId: input.novelId, order: { lte: toOrder } },
+      select: { id: true, order: true, content: true },
+    });
+    const latestHashesByOrder: Record<number, string> = {};
+    for (const row of latestChapters) {
+      if (row.content?.trim()) {
+        latestHashesByOrder[row.order] = computeProseHash(row.content);
+      }
+    }
+
+    const evaluatedChapterMemories = evaluateReaderMemoryStaleness(
+      chapterMemories,
+      latestHashesByOrder,
+    );
+    const evaluatedFreshMemories = evaluateReaderMemoryStaleness(
+      freshMemories,
+      latestHashesByOrder,
+    );
+    finalChapterMemories = evaluatedChapterMemories;
+
+    await persistReaderMemories(input.novelId, evaluatedFreshMemories, {
+      currentHashesByOrder: latestHashesByOrder,
+    });
+    if (!standalone) {
+      const stillFreshChapterIds = evaluatedChapterMemories
+        .filter((memory) => !memory.stale && !memory.standalone)
+        .map((memory) => memory.chapterId);
+      if (stillFreshChapterIds.length > 0) {
+        await clearDerivedArtifactInvalidation({
+          novelId: input.novelId,
+          chapterIds: stillFreshChapterIds,
+          artifactKinds: ["reader_memory"],
+        });
+      }
+    }
+  }
+
+  const savedMemories = historical
+    ? []
+    : await loadPersistedReaderMemories({ novelId: input.novelId, persona });
+  // Only genuinely fresh cumulative memories from this run clear prior stale flags.
+  // Standalone reads or memories that went stale mid-read must never hide staleness.
+  const freshCumulativeOrders = new Set(
+    finalChapterMemories
+      .filter((memory) => !memory.standalone && !memory.stale)
+      .map((memory) => memory.chapterOrder),
+  );
+  const staleChapterOrders = [...new Set(
+    [
+      ...checkedExisting,
+      ...finalChapterMemories,
+      ...savedMemories.filter((memory) => !memory.standalone),
+    ]
+      .filter((memory) => memory.stale && !freshCumulativeOrders.has(memory.chapterOrder))
+      .map((memory) => memory.chapterOrder),
+  )].sort((a, b) => a - b);
+
+  const readingCurve: ReadingCurvePoint[] = finalChapterMemories.map((m) => ({
     chapterOrder: m.chapterOrder,
     chapterId: m.chapterId,
     chapterTitle: m.chapterTitle,
@@ -214,9 +309,14 @@ export async function runIndependentReaderColdRead(
 
   const dropZones: ReadingFatigueDropZone[] = [];
   let curveInsufficientDataReason: string | undefined;
+  let curveInsufficientDataReasonUiMessage: UiMessage | undefined;
 
-  if (chapterMemories.length < 3) {
-    curveInsufficientDataReason = `当前仅有 ${chapterMemories.length} 章独立阅读记录（少于 3 章），不强行绘制趋势曲线或下降区间`;
+  if (finalChapterMemories.length < 3) {
+    curveInsufficientDataReason = `当前仅有 ${finalChapterMemories.length} 章独立阅读记录（少于 3 章），不强行绘制趋势曲线或下降区间`;
+    curveInsufficientDataReasonUiMessage = {
+      key: "serviceErrors:readerCurveInsufficientData",
+      params: { chapterCount: finalChapterMemories.length },
+    };
   } else if (input.includeCurveDiagnosis) {
     const proseByOrder = new Map(chaptersToRead.map((c) => [c.chapterOrder, c]));
     const diagResult = await runStructuredPrompt({
@@ -224,7 +324,7 @@ export async function runIndependentReaderColdRead(
       promptInput: {
         bookTitle,
         persona,
-        chapterSnapshots: chapterMemories.map((m) => ({
+        chapterSnapshots: finalChapterMemories.map((m) => ({
           chapterOrder: m.chapterOrder,
           chapterTitle: m.chapterTitle,
           interestScore: m.continueReadingInterest,
@@ -243,7 +343,7 @@ export async function runIndependentReaderColdRead(
     });
 
     for (const zone of diagResult.output.dropZones) {
-      const inRange = chapterMemories.filter(
+      const inRange = finalChapterMemories.filter(
         (m) => m.chapterOrder >= zone.startChapterOrder && m.chapterOrder <= zone.endChapterOrder,
       );
       const avgInterest = inRange.length > 0
@@ -278,12 +378,23 @@ export async function runIndependentReaderColdRead(
     persona,
     mode,
     disclaimer: INDEPENDENT_READER_DISCLAIMER,
+    disclaimerUiMessage: INDEPENDENT_READER_DISCLAIMER_UI_MESSAGE,
     strictZeroPlanningInput: true,
     blockedSpoilerCategories: scopedState.blockedCategories,
-    chapterMemories,
+    chapterMemories: finalChapterMemories,
     readingCurve,
     dropZones,
-    staleChapterOrders: checkedExisting.filter((m) => m.stale).map((m) => m.chapterOrder),
+    staleChapterOrders,
     curveInsufficientDataReason,
+    curveInsufficientDataReasonUiMessage,
+    missingChapterOrders: continuity.missingChapterOrders,
+    continuityBlocked: continuity.blockedChapterOrder !== undefined
+      || (continuity.missingChapterOrders.length > 0 && continuity.chapterOrdersToRead.length > 0),
+    blockedChapterOrder: continuity.blockedChapterOrder,
+    continuityWarning: continuity.warning?.fallback,
+    continuityWarningUiMessage: continuity.warning?.uiMessage,
+    standaloneMode: standalone,
+    inheritedMemoryChapterOrder,
+    revisionId: input.revisionId,
   };
 }

@@ -11,3 +11,9 @@ export function formatConnectivityStatus(status?:ModelRouteConnectivityStatus|nu
   latency:latency=>uiI18n.t("routesMs",{ns:"settingsPages",latency}),
  });
 }
+export {
+ formatPreflightProtocolLabel,
+ formatPreflightAuthModeLabel,
+ localizePreflightItems,
+ resolveRouteMissingConfigHints,
+} from "./preflightPresentation.ts";

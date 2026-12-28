@@ -1,16 +1,25 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
-import type { ModelRouteTaskType } from "@ai-novel/shared/types/novel";
-import { preflightModelRoute, type ModelRoutePreflightResponse } from "@/api/settings";
+import type { EffectiveModelRoute, ModelRouteTaskType } from "@ai-novel/shared/types/novel";
+import { preflightModelRoute, type APIKeyStatus, type ModelRoutePreflightResponse } from "@/api/settings";
 import { Button } from "@/components/ui/button";
-import { presentErrorMessage, useTranslation } from "@/i18n";
+import { localizeMessage, presentUiFeedback, useTranslation, type UiFeedback } from "@/i18n";
 import type { RouteDraft } from "../../modelRoutes.utils";
+import {
+  formatPreflightAuthModeLabel,
+  formatPreflightProtocolLabel,
+  localizePreflightItems,
+  resolveRouteMissingConfigHints,
+} from "./presentation/preflightPresentation";
 
 interface ModelRoutePreflightBadgeProps {
   taskType: ModelRouteTaskType;
   draft: RouteDraft;
   disabled?: boolean;
+  providerConfig?: APIKeyStatus;
+  providerName?: string;
+  effectiveRoute?: EffectiveModelRoute;
 }
 
 function buildDraftSignature(draft: RouteDraft): string {
@@ -28,15 +37,25 @@ export function ModelRoutePreflightBadge({
   taskType,
   draft,
   disabled = false,
+  providerConfig,
+  providerName,
+  effectiveRoute,
 }: ModelRoutePreflightBadgeProps) {
   const { t } = useTranslation("settingsPages");
   const [result, setResult] = useState<{
     signature: string;
     data: ModelRoutePreflightResponse;
   } | null>(null);
-  const [errorText, setErrorText] = useState<string | null>(null);
+  const [errorFeedback, setErrorFeedback] = useState<UiFeedback>("");
 
   const currentSignature = buildDraftSignature(draft);
+  const missingHints = resolveRouteMissingConfigHints({
+    provider: draft.provider,
+    model: draft.model,
+    providerConfig,
+    providerName,
+    effectiveRoute,
+  });
 
   const preflightMutation = useMutation({
     mutationFn: async () => {
@@ -56,22 +75,36 @@ export function ModelRoutePreflightBadge({
           : null,
       });
       if (!response.success || !response.data) {
-        throw new Error(response.error || t("modelManagement.routePreflight.failed"));
+        const failedFeedback: UiFeedback = response.error
+          ? response.error
+          : { key: "settingsPages:modelManagement.routePreflight.failed" };
+        throw Object.assign(new Error(response.error ?? ""), { uiFeedback: failedFeedback });
       }
       return response.data;
     },
     onSuccess: (data) => {
-      setErrorText(null);
+      setErrorFeedback("");
       setResult({ signature: currentSignature, data });
     },
     onError: (error) => {
-      setErrorText(error instanceof Error ? presentErrorMessage(error) : t("modelManagement.routePreflight.failed"));
+      const tagged = error as Error & { uiFeedback?: UiFeedback };
+      if (tagged?.uiFeedback) {
+        setErrorFeedback(tagged.uiFeedback);
+        return;
+      }
+      setErrorFeedback(error instanceof Error ? error : { key: "settingsPages:modelManagement.routePreflight.failed" });
     },
   });
 
   const isStale = result != null && result.signature !== currentSignature;
   const summary = result?.data.effectiveSummary;
   const compatibility = result?.data.compatibility;
+  const blockingIssues = compatibility
+    ? localizePreflightItems(compatibility.blockingIssueUiMessages, compatibility.blockingIssues)
+    : [];
+  const warnings = compatibility
+    ? localizePreflightItems(compatibility.warningUiMessages, compatibility.warnings)
+    : [];
 
   const fallbackText = summary
     ? summary.fallbackEnabled
@@ -85,28 +118,46 @@ export function ModelRoutePreflightBadge({
 
   return (
     <div className="space-y-2">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={disabled || !draft.provider.trim() || !draft.model.trim() || preflightMutation.isPending}
-        onClick={() => preflightMutation.mutate()}
-      >
-        {preflightMutation.isPending ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <ShieldCheck className="h-4 w-4" />
-        )}
-        <span>
-          {preflightMutation.isPending
-            ? t("modelManagement.routePreflight.checking")
-            : t("modelManagement.routePreflight.button")}
-        </span>
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled || Boolean(missingHints.blockingReason) || preflightMutation.isPending}
+          onClick={() => preflightMutation.mutate()}
+        >
+          {preflightMutation.isPending ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <ShieldCheck className="h-4 w-4" />
+          )}
+          <span>
+            {preflightMutation.isPending
+              ? t("modelManagement.routePreflight.checking")
+              : t("modelManagement.routePreflight.button")}
+          </span>
+        </Button>
 
-      {errorText ? (
+        {missingHints.blockingReason ? (
+          <span role="status" className="text-xs text-muted-foreground">
+            {localizeMessage(missingHints.blockingReason)}
+          </span>
+        ) : null}
+      </div>
+
+      {missingHints.providerWarning ? (
+        <p
+          role="status"
+          className="flex items-start gap-1.5 rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{localizeMessage(missingHints.providerWarning)}</span>
+        </p>
+      ) : null}
+
+      {errorFeedback ? (
         <p role="alert" className="text-xs text-destructive">
-          {errorText}
+          {presentUiFeedback(errorFeedback)}
         </p>
       ) : null}
 
@@ -133,8 +184,8 @@ export function ModelRoutePreflightBadge({
 
           <p className="text-muted-foreground">
             {t("modelManagement.routePreflight.summaryLine", {
-              protocol: summary.requestProtocol,
-              authMode: summary.authMode,
+              protocol: formatPreflightProtocolLabel(summary.requestProtocol),
+              authMode: formatPreflightAuthModeLabel(summary.authMode),
               maxTokens: summary.effectiveMaxTokens != null
                 ? String(summary.effectiveMaxTokens)
                 : t("modelManagement.routePreflight.maxTokensDefault"),
@@ -144,17 +195,17 @@ export function ModelRoutePreflightBadge({
             })}
           </p>
 
-          {compatibility.blockingIssues.length > 0 ? (
+          {blockingIssues.length > 0 ? (
             <ul className="list-disc space-y-0.5 pl-4 text-destructive">
-              {compatibility.blockingIssues.map((issue, idx) => (
+              {blockingIssues.map((issue, idx) => (
                 <li key={idx}>{issue}</li>
               ))}
             </ul>
           ) : null}
 
-          {compatibility.warnings.length > 0 ? (
+          {warnings.length > 0 ? (
             <ul className="list-disc space-y-0.5 pl-4 text-amber-700 dark:text-amber-300">
-              {compatibility.warnings.map((warning, idx) => (
+              {warnings.map((warning, idx) => (
                 <li key={idx}>{warning}</li>
               ))}
             </ul>

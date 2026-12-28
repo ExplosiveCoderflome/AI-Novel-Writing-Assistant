@@ -3,6 +3,7 @@ import { outlineFeedbackService } from "../../../../modules/planning/outline/fee
 import { prisma } from "../../../../db/prisma";
 import { withSqliteRetry } from "../../../../db/sqliteRetry";
 import type { ManualChapterArtifacts } from "../domain/manualChapterArtifacts";
+import { clearDerivedArtifactInvalidation } from "../../../novel/context/derivedArtifactInvalidation";
 
 async function lockCurrentContent(tx: Prisma.TransactionClient, novelId: string, chapterId: string, content: string) {
   const current = await tx.chapter.findFirst({
@@ -27,14 +28,23 @@ export class ChapterArtifactProjectionStore {
   }
 
   replaceCharacterTimeline(novelId: string, chapterId: string, content: string, events: Prisma.CharacterTimelineCreateManyInput[]) {
-    return withSqliteRetry(() => prisma.$transaction(async (tx) => {
-      if (!await lockCurrentContent(tx, novelId, chapterId, content)) return [];
-      await tx.characterTimeline.deleteMany({ where: { novelId, chapterId, source: "chapter_extract" } });
-      if (events.length) await tx.characterTimeline.createMany({ data: events });
-      return tx.characterTimeline.findMany({
-        where: { novelId, chapterId, source: "chapter_extract" }, select: { id: true },
+    return withSqliteRetry(async () => {
+      const replaced = await prisma.$transaction(async (tx) => {
+        if (!await lockCurrentContent(tx, novelId, chapterId, content)) return null;
+        await tx.characterTimeline.deleteMany({ where: { novelId, chapterId, source: "chapter_extract" } });
+        if (events.length) await tx.characterTimeline.createMany({ data: events });
+        return tx.characterTimeline.findMany({
+          where: { novelId, chapterId, source: "chapter_extract" }, select: { id: true },
+        });
       });
-    }), { label: "novelChapterArtifacts.characterTimeline" });
+      if (replaced === null) return [];
+      await clearDerivedArtifactInvalidation({
+        novelId,
+        chapterIds: [chapterId],
+        artifactKinds: ["character_timeline"],
+      });
+      return replaced;
+    }, { label: "novelChapterArtifacts.characterTimeline" });
   }
 
   async replaceSummaryAndFacts(novelId: string, chapterId: string, content: string, projection: ManualChapterArtifacts) {
@@ -54,6 +64,11 @@ export class ChapterArtifactProjectionStore {
       return tx.consistencyFact.findMany({ where: { novelId, chapterId }, select: { id: true } });
     }), { label: "novelChapterArtifacts.summaryAndFacts" });
     if (result !== null) {
+      await clearDerivedArtifactInvalidation({
+        novelId,
+        chapterIds: [chapterId],
+        artifactKinds: ["chapter_summary"],
+      });
       try {
         outlineFeedbackService.notify(novelId, chapterId);
       } catch (error) {

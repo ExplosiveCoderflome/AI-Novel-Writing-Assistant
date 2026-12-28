@@ -150,7 +150,7 @@ export async function sendCharacterDialogueTurn(
   id: string,
   characterId: string,
   sessionId: string,
-  payload: { message: string },
+  payload: { message: string; asOfChapter?: number },
 ) {
   const { data } = await apiClient.post<ApiResponse<CharacterDialogueTurnResult>>(
     `/novels/${id}/characters/${characterId}/dialogue-sessions/${sessionId}/turns`,

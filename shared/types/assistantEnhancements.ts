@@ -162,11 +162,19 @@ export type AssistantTurnAttachmentSummary = z.infer<typeof assistantTurnAttachm
 export const assistantImageFallbackModeSchema = z.enum(["require_vision", "strip_images"]);
 export type AssistantImageFallbackMode = z.infer<typeof assistantImageFallbackModeSchema>;
 
+export const assistantUiMessageSchema = z.object({
+  key: z.string(),
+  params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+  fieldPath: z.array(z.union([z.string(), z.number()])).optional(),
+  fallback: z.string().optional(),
+});
+
 export const assistantVisionCapabilitySchema = z.object({
   state: z.enum(["supported", "unsupported", "unknown"]),
   provider: z.string().nullable(),
   model: z.string().nullable(),
   reason: z.string(),
+  reasonUiMessage: assistantUiMessageSchema.optional(),
 });
 
 export type AssistantVisionCapability = z.infer<typeof assistantVisionCapabilitySchema>;

@@ -201,7 +201,7 @@ export class CharacterConversationService {
     request: SubjectRequest,
     sessionId: string,
     message: string,
-    options: { deferInfluenceEvaluation?: boolean } = {},
+    options: { deferInfluenceEvaluation?: boolean; asOfChapter?: number } = {},
   ) {
     const authorMessage = compact(message);
     if (!authorMessage || authorMessage.length > 800) {
@@ -218,7 +218,10 @@ export class CharacterConversationService {
         request.id,
         session.legacyDialogueSessionId,
         authorMessage,
-        { deferInfluenceEvaluation: options.deferInfluenceEvaluation },
+        {
+          deferInfluenceEvaluation: options.deferInfluenceEvaluation,
+          ...(typeof options.asOfChapter === "number" ? { asOfChapter: options.asOfChapter } : {}),
+        },
       );
       const expectedTurnId = `legacy-${legacyResult.characterTurn.id}`;
       const mirrored = await this.mirrorLegacySession(
@@ -310,14 +313,17 @@ export class CharacterConversationService {
   async retryInfluenceEvaluation(
     request: SubjectRequest,
     sessionId: string,
-    input: { turnId?: string } = {},
+    input: { turnId?: string; asOfChapter?: number } = {},
   ) {
     const session = await this.requireNovelLegacySession(request, sessionId);
     const legacyResult = await characterDialogueService.retryInfluenceEvaluation(
       request.scopeId!,
       request.id,
       session.legacyDialogueSessionId!,
-      { turnId: input.turnId },
+      {
+        turnId: input.turnId,
+        ...(typeof input.asOfChapter === "number" ? { asOfChapter: input.asOfChapter } : {}),
+      },
     );
     const mirrored = await this.mirrorLegacySession(session.legacyDialogueSessionId!);
     const expectedTurnId = `legacy-${legacyResult.characterTurn.id}`;

@@ -1,12 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
-import { chapterInspection } from "@ai-novel/shared/types/director/finalReview/contract";
 import { proseParagraphs } from "@ai-novel/shared/types/director/proseReview/discussion";
 import type {
-  CheckupChapterResultPayload,
-  FocusedChapterResultPayload,
   FocusedReviewPlan,
-  ManuscriptReviewChapterResultPayload,
   ManuscriptReviewTaskKind,
   ManuscriptReviewTaskView,
   ReviewCandidatePreviewResult,
@@ -14,22 +10,27 @@ import type {
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
-import {
-  buildFinalInspectionContextBlocks,
-  finalInspectionPrompt,
-} from "../../../prompting/prompts/novel/finalReview/inspection.prompt";
-import {
-  checkupChapterSignalsPrompt,
-  focusedChapterEvidencePrompt,
-  reviewCandidatePreviewPrompt,
-} from "../../../prompting/prompts/novel/review/manuscriptReview.prompts";
+import { reviewCandidatePreviewPrompt } from "../../../prompting/prompts/novel/review/manuscriptReview.prompts";
 import { readFinalChapter, readFinalManuscript } from "../../../app/director/finalReview/manuscript";
-import { anchorFinalFindings, finalModelOptions } from "../../../app/director/finalReview/inspection";
-import { anchorAndVerifyQuoteInParagraphs } from "./quoteAnchoring";
+import { runSingleChapterInspection } from "./chapterInspection";
+import {
+  buildPeerChapterSummariesForFocusedReview,
+  computeTaskChapterSourceHashMap,
+  resolveFocusedReviewMode,
+} from "./crossChapterContext";
+import {
+  chapterCheckFailedMessage,
+  chapterContentMissingMessage,
+  checkupSynthesisFailedMessage,
+  finalReviewIncompleteMessage,
+  focusedSynthesisFailedMessage,
+  taskAllFailedCheckupMessage,
+  taskAllFailedFocusedMessage,
+  taskExecutionFailedMessage,
+} from "./reviewMessages";
 import {
   buildModelKey,
   computeChapterCacheKey,
-  computeChapterReviewSourceHash,
   computePlanFingerprint,
   countReadableChars,
   parseModelKey,
@@ -45,6 +46,9 @@ import {
   updateTaskItemDisposition,
 } from "./ManuscriptReviewTaskStore";
 import {
+  buildCoverageOrderBuckets,
+  buildInsufficientFocusedSummaryReport,
+  buildInsufficientFullBookCheckupReport,
   synthesizeFocusedSummaryReport,
   synthesizeFullBookCheckupReport,
 } from "./ManuscriptReviewSynthesis";
@@ -56,6 +60,14 @@ interface ActiveTaskExecution {
 }
 
 const activeExecutions = new Map<string, ActiveTaskExecution>();
+
+/** Prior summaries with a conclusive / partial_evidence outcome count as a completed conclusion.
+ *  insufficient_evidence reports must not be treated as completed just because JSON was persisted. */
+function hasCompletedReviewSummary(summaryReportJson: string | null): boolean {
+  if (!summaryReportJson) return false;
+  const parsed = safeJsonParse<{ outcome?: string } | null>(summaryReportJson, null);
+  return parsed?.outcome === "conclusive" || parsed?.outcome === "partial_evidence";
+}
 
 function abortActiveExecution(taskId: string, expectedToken?: string | null): void {
   const active = activeExecutions.get(taskId);
@@ -160,7 +172,23 @@ export async function createAndStartReviewTask(
 
   const planFingerprint = computePlanFingerprint(input.kind, input.userRequest, effectivePlan);
   const executionToken = randomUUID();
-  const targetChapterIds: string[] = [];
+  const targetChapters = novel.chapters.filter((ch) => {
+    const hasContent = countReadableChars(ch.content) > 0;
+    const inRange = input.kind === "final_review"
+      ? true
+      : (ch.order >= fromOrder && ch.order <= toOrder);
+    return inRange && hasContent;
+  });
+  const targetChapterIds = targetChapters.map((ch) => ch.id);
+  const nonFinalSourceHashes = input.kind === "final_review"
+    ? undefined
+    : computeTaskChapterSourceHashMap({
+      novelId: input.novelId,
+      kind: input.kind,
+      allChapters: novel.chapters,
+      targetChapterIds,
+      plan: effectivePlan,
+    });
 
   const chapterDrafts: Array<{
     chapterId: string;
@@ -175,23 +203,10 @@ export async function createAndStartReviewTask(
     checkedAt: Date | null;
   }> = [];
 
-  for (let i = 0; i < novel.chapters.length; i += 1) {
-    const ch = novel.chapters[i];
-    const prev = novel.chapters[i - 1];
-    const next = novel.chapters[i + 1];
-    const hasContent = countReadableChars(ch.content) > 0;
-    const inRange = input.kind === "final_review"
-      ? true
-      : (ch.order >= fromOrder && ch.order <= toOrder);
+  for (const ch of targetChapters) {
     const sourceHash = finalHashes?.get(ch.id)
-      ?? computeChapterReviewSourceHash({
-        novelId: input.novelId,
-        chapterId: ch.id,
-        title: ch.title,
-        content: ch.content ?? "",
-        previousEnding: input.kind === "full_book_checkup" ? prev?.content : null,
-        nextOpening: input.kind === "full_book_checkup" ? next?.content : null,
-      });
+      ?? nonFinalSourceHashes?.get(ch.id)
+      ?? "";
     const cacheKey = computeChapterCacheKey({
       kind: input.kind,
       chapterId: ch.id,
@@ -200,11 +215,6 @@ export async function createAndStartReviewTask(
       modelKey,
     });
 
-    if (!inRange || !hasContent) {
-      continue;
-    }
-
-    targetChapterIds.push(ch.id);
     const cached = await findReusableChapterResult({
       novelId: input.novelId,
       kind: input.kind,
@@ -284,7 +294,7 @@ function scheduleTaskExecution(taskId: string, executionToken: string): void {
   const controller = new AbortController();
   const promise = executeTaskLoop(taskId, executionToken, controller.signal)
     .catch(async (error) => {
-      const message = error instanceof Error ? error.message : "检查任务执行失败";
+      const message = error instanceof Error ? error.message : taskExecutionFailedMessage().text;
       await prisma.manuscriptReviewTask.updateMany({
         where: { id: taskId, executionToken, status: "running" },
         data: {
@@ -308,172 +318,6 @@ function scheduleTaskExecution(taskId: string, executionToken: string): void {
       }
     });
   activeExecutions.set(taskId, { token: executionToken, controller, promise });
-}
-
-async function runSingleChapterInspection(input: {
-  task: {
-    id: string;
-    novelId: string;
-    kind: ManuscriptReviewTaskKind;
-    userRequest: string | null;
-    modelKey: string;
-    plan: FocusedReviewPlan | null;
-  };
-  chapterRow: {
-    chapterId: string;
-    chapterOrder: number;
-    chapterTitle: string;
-    sourceHash: string;
-  };
-  bookTitle: string;
-  bookPremise: string | null;
-  totalChapters: number;
-  characterNames: string[];
-  chapterContent: string;
-  previousEnding: string | null;
-  signal: AbortSignal;
-}): Promise<{
-  status: "checked" | "insufficient_evidence";
-  result: ManuscriptReviewChapterResultPayload;
-  errorMessage: string | null;
-}> {
-  const { provider, model } = parseModelKey(input.task.modelKey);
-  const paragraphs = proseParagraphs(input.chapterContent).fields;
-
-  if (input.task.kind === "final_review") {
-    const finalData = await readFinalChapter(
-      prisma,
-      input.task.novelId,
-      input.chapterRow.chapterId,
-      input.chapterRow.sourceHash,
-    );
-    const contextBlocks = buildFinalInspectionContextBlocks(
-      finalData.book.bookGoalRaw,
-      finalData.book.writingLanguage,
-    );
-    const response = await runStructuredPrompt({
-      asset: finalInspectionPrompt,
-      promptInput: finalData.input,
-      ...(contextBlocks.length > 0 ? { contextBlocks } : {}),
-      options: {
-        ...finalModelOptions(input.task.novelId, input.chapterRow.chapterId, finalData.book.contract),
-        ...(provider ? { provider } : {}),
-        ...(model ? { model } : {}),
-        signal: input.signal,
-      },
-    });
-    const report = chapterInspection.parse(response.output);
-    report.findings = anchorFinalFindings(report.findings, finalData.input.chapter.paragraphs);
-    return {
-      status: "checked",
-      result: { kind: "final_review", findings: report.findings },
-      errorMessage: null,
-    };
-  }
-
-  if (input.task.kind === "focused_review") {
-    const plan = input.task.plan;
-    const response = await runStructuredPrompt({
-      asset: focusedChapterEvidencePrompt,
-      promptInput: {
-        bookTitle: input.bookTitle,
-        userRequest: input.task.userRequest ?? "",
-        planObjective: plan?.objective ?? (input.task.userRequest ?? ""),
-        targets: plan?.targets ?? [],
-        comparisonMethod: plan?.comparisonMethod ?? "",
-        requiredEvidence: plan?.requiredEvidence ?? [],
-        chapterOrder: input.chapterRow.chapterOrder,
-        chapterTitle: input.chapterRow.chapterTitle,
-        paragraphs,
-        characterNames: input.characterNames,
-      },
-      options: {
-        novelId: input.task.novelId,
-        entrypoint: "manuscript_review",
-        stage: "focused_review_chapter",
-        provider,
-        model,
-        temperature: 0.2,
-        signal: input.signal,
-      },
-    });
-    const verifiedObservations = response.output.observations.map((obs) => {
-      const check = anchorAndVerifyQuoteInParagraphs(paragraphs, obs.paragraph, obs.quote);
-      return {
-        ...obs,
-        paragraph: check.paragraph,
-        verified: check.verified,
-        ...(check.rejectionReason ? { rejectionReason: check.rejectionReason } : {}),
-      };
-    });
-    const verifiedCount = verifiedObservations.filter((obs) => obs.verified).length;
-    const allRejected = verifiedObservations.length > 0 && verifiedCount === 0;
-    const isInsufficient = response.output.evidenceStatus === "insufficient_evidence" || allRejected;
-    const payload: FocusedChapterResultPayload = {
-      kind: "focused_review",
-      evidenceStatus: isInsufficient ? "insufficient_evidence" : response.output.evidenceStatus,
-      summary: response.output.summary,
-      observations: verifiedObservations,
-      insufficientReason: allRejected
-        ? "模型给出的引句均未能在当前正文中核验命中"
-        : response.output.insufficientReason,
-    };
-    return {
-      status: isInsufficient ? "insufficient_evidence" : "checked",
-      result: payload,
-      errorMessage: isInsufficient ? (payload.insufficientReason ?? "证据不足") : null,
-    };
-  }
-
-  // full_book_checkup
-  const response = await runStructuredPrompt({
-    asset: checkupChapterSignalsPrompt,
-    promptInput: {
-      bookTitle: input.bookTitle,
-      bookPremise: input.bookPremise,
-      totalChapters: input.totalChapters,
-      chapterOrder: input.chapterRow.chapterOrder,
-      chapterTitle: input.chapterRow.chapterTitle,
-      paragraphs,
-      characterNames: input.characterNames,
-      previousEnding: input.previousEnding ? input.previousEnding.slice(-1200) : null,
-    },
-    options: {
-      novelId: input.task.novelId,
-      entrypoint: "manuscript_review",
-      stage: "full_book_checkup_chapter",
-      provider,
-      model,
-      temperature: 0.2,
-      signal: input.signal,
-    },
-  });
-  const verifiedSignals = response.output.signals.map((sig) => {
-    const check = anchorAndVerifyQuoteInParagraphs(paragraphs, sig.paragraph, sig.quote);
-    return {
-      ...sig,
-      paragraph: check.paragraph,
-      verified: check.verified,
-      ...(check.rejectionReason ? { rejectionReason: check.rejectionReason } : {}),
-    };
-  });
-  const verifiedCount = verifiedSignals.filter((sig) => sig.verified).length;
-  const allRejected = verifiedSignals.length > 0 && verifiedCount === 0;
-  const isInsufficient = response.output.evidenceStatus === "insufficient_evidence" || allRejected;
-  const payload: CheckupChapterResultPayload = {
-    kind: "full_book_checkup",
-    evidenceStatus: isInsufficient ? "insufficient_evidence" : response.output.evidenceStatus,
-    summary: response.output.summary,
-    signals: verifiedSignals,
-    insufficientReason: allRejected
-      ? "模型给出的引句均未能在当前正文中核验命中"
-      : response.output.insufficientReason,
-  };
-  return {
-    status: isInsufficient ? "insufficient_evidence" : "checked",
-    result: payload,
-    errorMessage: isInsufficient ? (payload.insufficientReason ?? "证据不足") : null,
-  };
 }
 
 async function executeTaskLoop(
@@ -517,6 +361,20 @@ async function executeTaskLoop(
   const chapterContentByOrder = new Map(
     novel.chapters.map((ch) => [ch.order, { id: ch.id, content: ch.content ?? "" }]),
   );
+  const storedTargetIds = safeJsonParse<string[]>(taskRecord.targetChapterIdsJson, []);
+  const taskChapterIds = storedTargetIds.length > 0
+    ? storedTargetIds
+    : taskRecord.chapters.map((row) => row.chapterId);
+  const taskChapterIdSet = new Set(taskChapterIds);
+  const targetChaptersForContext = novel.chapters.filter((ch) => taskChapterIdSet.has(ch.id));
+  const focusedReviewMode = resolveFocusedReviewMode(plan, targetChaptersForContext.length);
+  const targetChapterRange = targetChaptersForContext.length > 0
+    ? {
+      fromOrder: targetChaptersForContext[0].order,
+      toOrder: targetChaptersForContext[targetChaptersForContext.length - 1].order,
+      totalTargetChapters: targetChaptersForContext.length,
+    }
+    : undefined;
 
   for (const row of taskRecord.chapters) {
     if (signal.aborted) return;
@@ -548,12 +406,15 @@ async function executeTaskLoop(
     if (!liveEntry || countReadableChars(liveEntry.ch.content) === 0) {
       await prisma.manuscriptReviewTaskChapter.updateMany({
         where: { taskId, chapterId: row.chapterId },
-        data: { status: "uncovered", errorMessage: "章节正文缺失或已清空" },
+        data: { status: "uncovered", errorMessage: chapterContentMissingMessage().text },
       });
       continue;
     }
 
     const prevContent = liveEntry.idx > 0 ? (novel.chapters[liveEntry.idx - 1]?.content ?? null) : null;
+    const peerChapterSummaries = kind === "focused_review" && focusedReviewMode === "cross_chapter"
+      ? buildPeerChapterSummariesForFocusedReview(targetChaptersForContext, row.chapterOrder)
+      : [];
 
     const verifyCurrentHash = async (
       tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
@@ -569,29 +430,20 @@ async function executeTaskLoop(
           throw error;
         }
       }
-      const fresh = await tx.chapter.findFirst({
-        where: { id: row.chapterId, novelId: taskRecord.novelId },
-        select: { title: true, content: true, order: true },
+      const allFresh = await tx.chapter.findMany({
+        where: { novelId: taskRecord.novelId },
+        orderBy: { order: "asc" },
+        select: { id: true, title: true, content: true, order: true },
       });
-      if (!fresh) return "__deleted__";
-      let freshPrev: string | null = null;
-      let freshNext: string | null = null;
-      if (kind === "full_book_checkup") {
-        const neighbors = await tx.chapter.findMany({
-          where: { novelId: taskRecord.novelId, order: { in: [fresh.order - 1, fresh.order + 1] } },
-          select: { order: true, content: true },
-        });
-        freshPrev = neighbors.find((n) => n.order === fresh.order - 1)?.content ?? null;
-        freshNext = neighbors.find((n) => n.order === fresh.order + 1)?.content ?? null;
-      }
-      return computeChapterReviewSourceHash({
+      if (!allFresh.some((ch) => ch.id === row.chapterId)) return "__deleted__";
+      const hashMap = computeTaskChapterSourceHashMap({
         novelId: taskRecord.novelId,
-        chapterId: row.chapterId,
-        title: fresh.title,
-        content: fresh.content ?? "",
-        previousEnding: freshPrev,
-        nextOpening: freshNext,
+        kind,
+        allChapters: allFresh,
+        targetChapterIds: taskChapterIds,
+        plan,
       });
+      return hashMap.get(row.chapterId) ?? "__deleted__";
     };
 
     try {
@@ -611,6 +463,9 @@ async function executeTaskLoop(
         characterNames,
         chapterContent: liveEntry.ch.content ?? "",
         previousEnding: prevContent,
+        reviewMode: focusedReviewMode,
+        targetChapterRange,
+        peerChapterSummaries,
         signal,
       });
 
@@ -633,7 +488,7 @@ async function executeTaskLoop(
       }
     } catch (error) {
       if (signal.aborted) return;
-      const message = error instanceof Error ? error.message : "单章检查失败";
+      const message = error instanceof Error ? error.message : chapterCheckFailedMessage().text;
       const committed = await commitChapterResultWithFence({
         taskId,
         novelId: taskRecord.novelId,
@@ -657,7 +512,7 @@ async function executeTaskLoop(
   const { provider, model } = parseModelKey(taskRecord.modelKey);
   let summaryReportJson: string | null = taskRecord.summaryReportJson;
   let lastError: string | null = null;
-  let finalStatus: "completed" | "failed" = "completed";
+  let finalStatus: "completed" | "failed" | "insufficient_evidence" = "completed";
 
   if (kind === "focused_review") {
     if (viewBeforeSummary.coverage.checkedCount > 0) {
@@ -667,6 +522,8 @@ async function executeTaskLoop(
           bookTitle: novel.title,
           userRequest: taskRecord.userRequest ?? "",
           planObjective: plan?.objective ?? (taskRecord.userRequest ?? ""),
+          comparisonMethod: plan?.comparisonMethod,
+          targets: plan?.targets,
           chapters: viewBeforeSummary.chapters,
           chapterContentByOrder,
           provider,
@@ -675,11 +532,24 @@ async function executeTaskLoop(
         });
         summaryReportJson = JSON.stringify(report);
       } catch (error) {
-        lastError = error instanceof Error ? error.message : "跨章归组汇总失败";
+        lastError = error instanceof Error ? error.message : focusedSynthesisFailedMessage().text;
       }
     } else if (viewBeforeSummary.coverage.failedCount > 0) {
       finalStatus = "failed";
-      lastError = "目标章节检查均失败，未能生成跨章结论。";
+      lastError = taskAllFailedFocusedMessage().text;
+    } else if (
+      viewBeforeSummary.coverage.staleCount === 0
+      || !hasCompletedReviewSummary(taskRecord.summaryReportJson)
+    ) {
+      // Zero checked: classic insufficient, or in-flight drift without a prior completed conclusion.
+      // A previously completed (conclusive / partial_evidence) summary is preserved here.
+      // Already-completed tasks that later go stale keep their summary via projectTaskView, not here.
+      finalStatus = "insufficient_evidence";
+      const report = buildInsufficientFocusedSummaryReport(
+        buildCoverageOrderBuckets(viewBeforeSummary.chapters),
+      );
+      summaryReportJson = JSON.stringify(report);
+      lastError = report.conclusion;
     }
   } else if (kind === "full_book_checkup") {
     if (viewBeforeSummary.coverage.checkedCount > 0) {
@@ -696,16 +566,29 @@ async function executeTaskLoop(
         });
         summaryReportJson = JSON.stringify(report);
       } catch (error) {
-        lastError = error instanceof Error ? error.message : "全书体检汇总失败";
+        lastError = error instanceof Error ? error.message : checkupSynthesisFailedMessage().text;
       }
     } else if (viewBeforeSummary.coverage.failedCount > 0) {
       finalStatus = "failed";
-      lastError = "目标章节体检均失败，未能生成汇总报告。";
+      lastError = taskAllFailedCheckupMessage().text;
+    } else if (
+      viewBeforeSummary.coverage.staleCount === 0
+      || !hasCompletedReviewSummary(taskRecord.summaryReportJson)
+    ) {
+      finalStatus = "insufficient_evidence";
+      const report = buildInsufficientFullBookCheckupReport(
+        buildCoverageOrderBuckets(viewBeforeSummary.chapters),
+      );
+      summaryReportJson = JSON.stringify(report);
+      lastError = report.overallHealthSummary;
     }
   } else if (kind === "final_review") {
     if (viewBeforeSummary.coverage.failedCount > 0 || viewBeforeSummary.coverage.staleCount > 0) {
       finalStatus = "failed";
-      lastError = `尚有 ${viewBeforeSummary.coverage.failedCount} 章失败、${viewBeforeSummary.coverage.staleCount} 章过期，可单独重试或增量复查。`;
+      lastError = finalReviewIncompleteMessage(
+        viewBeforeSummary.coverage.failedCount,
+        viewBeforeSummary.coverage.staleCount,
+      ).text;
     }
   }
 
@@ -762,7 +645,7 @@ export async function cancelReviewTask(novelId: string, taskId: string): Promise
       select: { id: true, status: true, executionToken: true },
     });
     if (!task) throw new AppError("找不到指定的审查任务。", 404, { uiMessage: { key: "serviceErrors:reviewTaskNotFound" } });
-    if (task.status === "cancelled" || task.status === "completed") {
+    if (task.status === "cancelled" || task.status === "completed" || task.status === "insufficient_evidence") {
       return null;
     }
     await tx.manuscriptReviewTask.update({
@@ -800,10 +683,17 @@ export async function resumeReviewTask(novelId: string, taskId: string): Promise
     if (task.status === "running") {
       return false;
     }
-    await tx.manuscriptReviewTaskChapter.updateMany({
-      where: { taskId: task.id, status: { in: ["running", "failed"] } },
-      data: { status: "pending", errorMessage: null },
-    });
+    if (task.status === "insufficient_evidence") {
+      await tx.manuscriptReviewTaskChapter.updateMany({
+        where: { taskId: task.id, status: { in: ["running", "failed", "insufficient_evidence"] } },
+        data: { status: "pending", resultJson: null, errorMessage: null, checkedAt: null },
+      });
+    } else {
+      await tx.manuscriptReviewTaskChapter.updateMany({
+        where: { taskId: task.id, status: { in: ["running", "failed"] } },
+        data: { status: "pending", errorMessage: null },
+      });
+    }
     await tx.manuscriptReviewTask.update({
       where: { id: task.id },
       data: {
@@ -833,7 +723,17 @@ export async function retryReviewTaskChapter(
   const previousToken = await prisma.$transaction(async (tx) => {
     const task = await tx.manuscriptReviewTask.findFirst({
       where: { id: taskId, novelId },
-      select: { id: true, kind: true, status: true, executionToken: true, runEpoch: true, planFingerprint: true, modelKey: true },
+      select: {
+        id: true,
+        kind: true,
+        status: true,
+        executionToken: true,
+        runEpoch: true,
+        planFingerprint: true,
+        modelKey: true,
+        planJson: true,
+        targetChapterIdsJson: true,
+      },
     });
     if (!task) throw new AppError("找不到指定的审查任务。", 404, { uiMessage: { key: "serviceErrors:reviewTaskNotFound" } });
     if (task.status === "cancelled") {
@@ -849,25 +749,24 @@ export async function retryReviewTaskChapter(
       sourceHash = found.sourceHash;
       updatedManuscriptVersion = book.version;
     } else {
-      const fresh = await tx.chapter.findFirst({
-        where: { id: chapterId, novelId },
+      const allChapters = await tx.chapter.findMany({
+        where: { novelId },
+        orderBy: { order: "asc" },
         select: { id: true, title: true, content: true, order: true },
       });
-      if (!fresh) throw new AppError("找不到对应章节。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
-      const neighbors = kind === "full_book_checkup"
-        ? await tx.chapter.findMany({
-          where: { novelId, order: { in: [fresh.order - 1, fresh.order + 1] } },
-          select: { order: true, content: true },
-        })
-        : [];
-      sourceHash = computeChapterReviewSourceHash({
+      if (!allChapters.some((ch) => ch.id === chapterId)) {
+        throw new AppError("找不到对应章节。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
+      }
+      const plan = safeJsonParse<FocusedReviewPlan | null>(task.planJson, null);
+      const storedTargetIds = safeJsonParse<string[]>(task.targetChapterIdsJson, []);
+      const hashMap = computeTaskChapterSourceHashMap({
         novelId,
-        chapterId,
-        title: fresh.title,
-        content: fresh.content ?? "",
-        previousEnding: neighbors.find((n) => n.order === fresh.order - 1)?.content ?? null,
-        nextOpening: neighbors.find((n) => n.order === fresh.order + 1)?.content ?? null,
+        kind,
+        allChapters,
+        targetChapterIds: storedTargetIds.length > 0 ? storedTargetIds : undefined,
+        plan,
       });
+      sourceHash = hashMap.get(chapterId) ?? "";
     }
     const cacheKey = computeChapterCacheKey({
       kind,
@@ -932,7 +831,7 @@ export async function recheckAffectedChapters(
     if (ch.status === "stale") {
       staleOrders.add(ch.chapterOrder);
       affectedOrders.add(ch.chapterOrder);
-    } else if (ch.status === "failed" || ch.status === "pending") {
+    } else if (ch.status === "failed" || ch.status === "pending" || ch.status === "insufficient_evidence") {
       affectedOrders.add(ch.chapterOrder);
     }
   }
@@ -966,7 +865,17 @@ export async function recheckAffectedChapters(
   const previousToken = await prisma.$transaction(async (tx) => {
     const task = await tx.manuscriptReviewTask.findFirst({
       where: { id: taskId, novelId },
-      select: { id: true, kind: true, status: true, executionToken: true, runEpoch: true, planFingerprint: true, modelKey: true },
+      select: {
+        id: true,
+        kind: true,
+        status: true,
+        executionToken: true,
+        runEpoch: true,
+        planFingerprint: true,
+        modelKey: true,
+        planJson: true,
+        targetChapterIdsJson: true,
+      },
     });
     if (!task) throw new AppError("找不到指定的审查任务。", 404, { uiMessage: { key: "serviceErrors:reviewTaskNotFound" } });
     if (task.status === "cancelled") {
@@ -988,7 +897,7 @@ export async function recheckAffectedChapters(
               status: "uncovered",
               reusedFromTaskId: null,
               resultJson: null,
-              errorMessage: "章节正文缺失或已清空",
+              errorMessage: chapterContentMissingMessage().text,
               checkedAt: null,
             },
           });
@@ -1020,32 +929,32 @@ export async function recheckAffectedChapters(
         orderBy: { order: "asc" },
         select: { id: true, order: true, title: true, content: true },
       });
-      const chapterEntryById = new Map(allChapters.map((c, idx) => [c.id, { ch: c, idx }]));
+      const plan = safeJsonParse<FocusedReviewPlan | null>(task.planJson, null);
+      const storedTargetIds = safeJsonParse<string[]>(task.targetChapterIdsJson, []);
+      const hashMap = computeTaskChapterSourceHashMap({
+        novelId,
+        kind,
+        allChapters,
+        targetChapterIds: storedTargetIds.length > 0 ? storedTargetIds : undefined,
+        plan,
+      });
+      const chapterById = new Map(allChapters.map((c) => [c.id, c]));
       for (const ch of targetChapters) {
-        const entry = chapterEntryById.get(ch.chapterId);
-        if (!entry || countReadableChars(entry.ch.content) === 0) {
+        const freshChapter = chapterById.get(ch.chapterId);
+        if (!freshChapter || countReadableChars(freshChapter.content) === 0) {
           await tx.manuscriptReviewTaskChapter.update({
             where: { taskId_chapterId: { taskId, chapterId: ch.chapterId } },
             data: {
               status: "uncovered",
               reusedFromTaskId: null,
               resultJson: null,
-              errorMessage: "章节正文缺失或已清空",
+              errorMessage: chapterContentMissingMessage().text,
               checkedAt: null,
             },
           });
           continue;
         }
-        const prev = entry.idx > 0 ? allChapters[entry.idx - 1] : undefined;
-        const next = entry.idx + 1 < allChapters.length ? allChapters[entry.idx + 1] : undefined;
-        const freshSourceHash = computeChapterReviewSourceHash({
-          novelId,
-          chapterId: entry.ch.id,
-          title: entry.ch.title,
-          content: entry.ch.content ?? "",
-          previousEnding: kind === "full_book_checkup" ? (prev?.content ?? null) : null,
-          nextOpening: kind === "full_book_checkup" ? (next?.content ?? null) : null,
-        });
+        const freshSourceHash = hashMap.get(ch.chapterId) ?? "";
         const cacheKey = computeChapterCacheKey({
           kind,
           chapterId: ch.chapterId,

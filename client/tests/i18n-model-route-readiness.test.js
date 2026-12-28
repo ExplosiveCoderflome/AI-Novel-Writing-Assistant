@@ -30,6 +30,8 @@ test("native route formatting and payload rules retain diagnostics, zero latency
   assert.equal(parseMaxTokens("9000"),9000);
   assert.equal(isSameRouteDraft(draft,{...buildRouteSavePayload("planner",draft),model:"用户模型"}),true);
   assert.equal(isSameRouteDraft({...draft,maxTokens:""},{...buildRouteSavePayload("planner",draft),model:"用户模型",maxTokens:null}),true);
+  assert.equal(buildRouteSavePayload("planner",{...draft,temperature:""},0.3).temperature,0.3);
+  assert.equal(isSameRouteDraft({...draft,temperature:""},{taskType:"planner",provider:"deepseek",model:"用户模型",temperature:0.3,maxTokens:9000,requestProtocol:"anthropic",structuredResponseFormat:"prompt_json",reasoningEffort:null},0.3),true);
 
   assert.deepEqual(validateHealthCooldownDraft({enabled:true,failureThreshold:"0",cooldownSeconds:"4"}),{failureThreshold:true,cooldownSeconds:true});
   assert.deepEqual(validateHealthCooldownDraft({enabled:true,failureThreshold:"11",cooldownSeconds:"301"}),{failureThreshold:true,cooldownSeconds:true});

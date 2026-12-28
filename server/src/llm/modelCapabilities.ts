@@ -1,3 +1,4 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import {
   DEFAULT_MODEL_OUTPUT_TOKENS,
   isBuiltinLLMProvider,
@@ -310,56 +311,107 @@ export function checkModelRouteCompatibility(input: {
   const capabilities = resolveModelCapabilities(input);
   const blockingIssues: string[] = [];
   const warnings: string[] = [];
+  const blockingIssueUiMessages: UiMessage[] = [];
+  const warningUiMessages: UiMessage[] = [];
   const unknownCapabilities: string[] = [];
   const req = input.requirements;
 
+  const pushBlocking = (fallback: string, key: string, params?: UiMessage["params"]) => {
+    blockingIssues.push(fallback);
+    blockingIssueUiMessages.push({ key, ...(params ? { params } : {}), fallback });
+  };
+
+  const pushWarning = (fallback: string, key: string, params?: UiMessage["params"]) => {
+    warnings.push(fallback);
+    warningUiMessages.push({ key, ...(params ? { params } : {}), fallback });
+  };
+
   if (req.strictJsonSchema) {
     if (capabilities.structuredOutput.jsonSchema === "unsupported") {
-      blockingIssues.push(`模型 ${capabilities.provider}/${capabilities.model || "(default)"} 不支持原生 JSON Schema 输出`);
+      const target = `${capabilities.provider}/${capabilities.model || "(default)"}`;
+      pushBlocking(
+        `模型 ${target} 不支持原生 JSON Schema 输出`,
+        "settingsPages:modelManagement.routePreflight.issues.strictJsonSchemaUnsupported",
+        { target },
+      );
     } else if (capabilities.structuredOutput.jsonSchema === "unknown") {
       unknownCapabilities.push("structuredOutput.jsonSchema");
-      warnings.push("未确认该目标是否支持原生 JSON Schema，运行期将按保守策略校验并在必要时触发结构化修复");
+      pushWarning(
+        "未确认该目标是否支持原生 JSON Schema，运行期将按保守策略校验并在必要时触发结构化修复",
+        "settingsPages:modelManagement.routePreflight.warnings.strictJsonSchemaUnknown",
+      );
     }
   } else if (req.structuredOutput) {
     if (capabilities.structuredOutput.jsonObject === "unknown" && capabilities.structuredOutput.jsonSchema === "unknown") {
       unknownCapabilities.push("structuredOutput");
-      warnings.push("目标结构化输出能力未知，将回退至 prompt_json + Zod 强校验");
+      pushWarning(
+        "目标结构化输出能力未知，将回退至 prompt_json + Zod 强校验",
+        "settingsPages:modelManagement.routePreflight.warnings.structuredOutputUnknown",
+      );
     }
   }
 
   if (req.streaming) {
     if (capabilities.streaming === "unsupported") {
-      blockingIssues.push("当前模型不支持流式输出");
+      pushBlocking(
+        "当前模型不支持流式输出",
+        "settingsPages:modelManagement.routePreflight.issues.streamingUnsupported",
+      );
     } else if (capabilities.streaming === "unknown") {
       unknownCapabilities.push("streaming");
-      warnings.push("未确认该中转/自定义目标的流式兼容性，建议先执行连通性测试");
+      pushWarning(
+        "未确认该中转/自定义目标的流式兼容性，建议先执行连通性测试",
+        "settingsPages:modelManagement.routePreflight.warnings.streamingUnknown",
+      );
     }
   }
 
   if (req.toolCalling) {
     if (capabilities.toolCalling === "unsupported") {
-      blockingIssues.push("当前模型不支持工具调用");
+      pushBlocking(
+        "当前模型不支持工具调用",
+        "settingsPages:modelManagement.routePreflight.issues.toolCallingUnsupported",
+      );
     } else if (capabilities.toolCalling === "unknown") {
       unknownCapabilities.push("toolCalling");
-      warnings.push("当前模型工具调用能力未知");
+      pushWarning(
+        "当前模型工具调用能力未知",
+        "settingsPages:modelManagement.routePreflight.warnings.toolCallingUnknown",
+      );
     }
   }
 
   if (typeof req.minContextWindow === "number" && req.minContextWindow > 0) {
     if (capabilities.contextWindow === null) {
       unknownCapabilities.push("contextWindow");
-      warnings.push(`上下文窗口长度未知，无法保证满足 ${req.minContextWindow} tokens 需求`);
+      pushWarning(
+        `上下文窗口长度未知，无法保证满足 ${req.minContextWindow} tokens 需求`,
+        "settingsPages:modelManagement.routePreflight.warnings.contextWindowUnknown",
+        { required: req.minContextWindow },
+      );
     } else if (capabilities.contextWindow < req.minContextWindow) {
-      blockingIssues.push(`上下文窗口不足：模型上限 ${capabilities.contextWindow} < 任务需求 ${req.minContextWindow}`);
+      pushBlocking(
+        `上下文窗口不足：模型上限 ${capabilities.contextWindow} < 任务需求 ${req.minContextWindow}`,
+        "settingsPages:modelManagement.routePreflight.issues.contextWindowInsufficient",
+        { limit: capabilities.contextWindow, required: req.minContextWindow },
+      );
     }
   }
 
   if (typeof req.minOutputTokens === "number" && req.minOutputTokens > 0) {
     if (capabilities.maxOutputTokens === null) {
       unknownCapabilities.push("maxOutputTokens");
-      warnings.push(`最大输出额度未知，无法保证满足 ${req.minOutputTokens} tokens 需求`);
+      pushWarning(
+        `最大输出额度未知，无法保证满足 ${req.minOutputTokens} tokens 需求`,
+        "settingsPages:modelManagement.routePreflight.warnings.maxOutputTokensUnknown",
+        { required: req.minOutputTokens },
+      );
     } else if (capabilities.maxOutputTokens < req.minOutputTokens) {
-      warnings.push(`模型最大输出额度（${capabilities.maxOutputTokens}）低于推荐值（${req.minOutputTokens}），可能触发分片或续写`);
+      pushWarning(
+        `模型最大输出额度（${capabilities.maxOutputTokens}）低于推荐值（${req.minOutputTokens}），可能触发分片或续写`,
+        "settingsPages:modelManagement.routePreflight.warnings.maxOutputTokensBelowRecommended",
+        { limit: capabilities.maxOutputTokens, recommended: req.minOutputTokens },
+      );
     }
   }
 
@@ -367,6 +419,8 @@ export function checkModelRouteCompatibility(input: {
     compatible: blockingIssues.length === 0,
     blockingIssues,
     warnings,
+    blockingIssueUiMessages,
+    warningUiMessages,
     unknownCapabilities,
     capabilities,
   };

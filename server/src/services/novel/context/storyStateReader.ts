@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import type {
   ScopedProseChapter,
   StaleProjectionNotice,
@@ -9,6 +10,8 @@ import { prisma } from "../../../db/prisma";
 import { readCreativeIntent } from "./creativeIntentReader";
 import { readStoryFacts, readWorldFacts } from "./worldAndStoryFactsReader";
 import { readCharacterKnowledge } from "./characterAndNarrativeReader";
+import { readPersistedDerivedInvalidations } from "./derivedArtifactInvalidation";
+import { isInternalNovelSnapshotTrigger } from "../snapshot/internalNovelSnapshots";
 
 export const MAINLINE_BRANCH_ID = "main";
 
@@ -17,6 +20,17 @@ export function computeProseHash(content: string | null | undefined): string {
     .update((content ?? "").replace(/\r\n/g, "\n").trim(), "utf8")
     .digest("hex")
     .slice(0, 16);
+}
+
+/**
+ * Exact raw-byte prose fingerprint (preserves indentation, blank lines, and line endings)
+ * used for writeback/undo conflict protection so formatting edits are never silently overwritten.
+ */
+export function computeExactProseHash(content: string | null | undefined): string {
+  return createHash("sha256")
+    .update(content ?? "", "utf8")
+    .digest("hex")
+    .slice(0, 24);
 }
 
 export function resolveEffectiveMaxChapterOrder(scope: StoryReadScope): number {
@@ -87,6 +101,7 @@ export async function readScopedStoryState(
   const effectiveMaxChapterOrder = resolveEffectiveMaxChapterOrder(scope);
   const branchId = (scope.branchId ?? MAINLINE_BRANCH_ID).trim() || MAINLINE_BRANCH_ID;
   const missingReasons: string[] = [];
+  const missingReasonUiMessages: UiMessage[] = [];
   const blockedCategories: string[] = ["future_chapters"];
   const staleProjections: StaleProjectionNotice[] = [];
 
@@ -123,25 +138,66 @@ export async function readScopedStoryState(
   if (scope.revisionId) {
     const snapshot = await prisma.novelSnapshot.findFirst({
       where: { id: scope.revisionId, novelId: scope.novelId },
-      select: { id: true, snapshotData: true, createdAt: true },
+      select: { id: true, snapshotData: true, createdAt: true, triggerType: true },
     });
-    if (!snapshot) {
+    if (!snapshot || isInternalNovelSnapshotTrigger(snapshot.triggerType)) {
       missingReasons.push(`未找到历史快照版本 ${scope.revisionId}，已拒绝使用最新稿本冒充历史状态`);
+      missingReasonUiMessages.push({
+        key: "serviceErrors:historicalSnapshotNotFound",
+        params: { revisionId: scope.revisionId },
+      });
       return {
         scope,
         effectiveMaxChapterOrder,
         branchId,
         completeness: "incomplete",
         missingReasons,
+        missingReasonUiMessages,
         blockedCategories,
         sourceChapterHashes: {},
         staleProjections,
         proseChapters: [],
       };
     }
+    if (branchId !== MAINLINE_BRANCH_ID) {
+      let snapshotBranchId: string | null = null;
+      try {
+        const parsedMeta = JSON.parse(snapshot.snapshotData) as { branchId?: unknown };
+        if (typeof parsedMeta?.branchId === "string" && parsedMeta.branchId.trim()) {
+          snapshotBranchId = parsedMeta.branchId.trim();
+        }
+      } catch {
+        snapshotBranchId = null;
+      }
+      if (snapshotBranchId !== branchId) {
+        missingReasons.push(
+          `历史快照 ${scope.revisionId} 无法证明归属实验分支 ${branchId}，已拒绝将主线历史稿标记为实验分支内容`,
+        );
+        missingReasonUiMessages.push({
+          key: "serviceErrors:historicalSnapshotBranchMismatch",
+          params: { revisionId: scope.revisionId, branchId },
+        });
+        return {
+          scope,
+          effectiveMaxChapterOrder,
+          branchId,
+          completeness: "incomplete",
+          missingReasons,
+          missingReasonUiMessages,
+          blockedCategories,
+          sourceChapterHashes: {},
+          staleProjections,
+          proseChapters: [],
+        };
+      }
+    }
     const rawChapters = extractChaptersFromSnapshotData(snapshot.snapshotData);
     if (rawChapters.length === 0) {
       missingReasons.push(`历史快照 ${scope.revisionId} 缺少章节正文数据，无法还原历史状态`);
+      missingReasonUiMessages.push({
+        key: "serviceErrors:historicalSnapshotMissingProse",
+        params: { revisionId: scope.revisionId },
+      });
     }
     proseChapters = rawChapters
       .filter((ch): ch is Required<Pick<ParsedSnapshotChapter, "order">> & ParsedSnapshotChapter => (
@@ -239,6 +295,18 @@ export async function readScopedStoryState(
     }
   }
 
+  // Merge persisted stale derived-artifact checkpoints on mainline reads
+  if (!scope.revisionId && branchId === MAINLINE_BRANCH_ID && effectiveMaxChapterOrder > 0) {
+    const persistedStale = await readPersistedDerivedInvalidations(scope.novelId, effectiveMaxChapterOrder);
+    const seenStaleKeys = new Set(staleProjections.map((item) => `${item.kind}:${item.chapterId ?? item.chapterOrder ?? ""}`));
+    for (const notice of persistedStale) {
+      const key = `${notice.kind}:${notice.chapterId ?? notice.chapterOrder ?? ""}`;
+      if (seenStaleKeys.has(key)) continue;
+      seenStaleKeys.add(key);
+      staleProjections.push(notice);
+    }
+  }
+
   if (effectiveMaxChapterOrder > 0 && proseChapters.length === 0 && missingReasons.length === 0) {
     missingReasons.push(`截至第 ${effectiveMaxChapterOrder} 章尚无已保存正文`);
   }
@@ -251,6 +319,7 @@ export async function readScopedStoryState(
       branchId,
       completeness: missingReasons.length === 0 ? "complete" : proseChapters.length > 0 ? "partial" : "incomplete",
       missingReasons,
+      ...(missingReasonUiMessages.length > 0 ? { missingReasonUiMessages } : {}),
       blockedCategories,
       sourceChapterHashes,
       staleProjections,
@@ -263,6 +332,7 @@ export async function readScopedStoryState(
   if (scope.revisionId) {
     if (scope.perspective === "character") {
       missingReasons.push("历史快照模式不从最新角色档案补入认知，请基于历史正文或绑定哈希的认知投影读取");
+      missingReasonUiMessages.push({ key: "serviceErrors:historicalSnapshotNoLiveFallback" });
     }
     return {
       scope,
@@ -274,6 +344,7 @@ export async function readScopedStoryState(
           ? "partial"
           : "incomplete",
       missingReasons,
+      ...(missingReasonUiMessages.length > 0 ? { missingReasonUiMessages } : {}),
       blockedCategories,
       sourceChapterHashes,
       staleProjections,
@@ -318,12 +389,16 @@ export async function readScopedStoryState(
       asOfChapter: effectiveMaxChapterOrder,
     });
     missingReasons.push(...charKnowledge.missingReasons);
+    if (charKnowledge.missingReasonUiMessages?.length) {
+      missingReasonUiMessages.push(...charKnowledge.missingReasonUiMessages);
+    }
     return {
       scope,
       effectiveMaxChapterOrder,
       branchId,
       completeness: missingReasons.length === 0 ? "complete" : "partial",
       missingReasons,
+      ...(missingReasonUiMessages.length > 0 ? { missingReasonUiMessages } : {}),
       blockedCategories,
       sourceChapterHashes,
       staleProjections,
@@ -338,12 +413,19 @@ export async function readScopedStoryState(
       readStoryFacts({ novelId: scope.novelId, asOfChapter: effectiveMaxChapterOrder }),
     ]);
     missingReasons.push(...worldFactsRes.missingReasons, ...storyFactsRes.missingReasons);
+    if (worldFactsRes.missingReasonUiMessages?.length) {
+      missingReasonUiMessages.push(...worldFactsRes.missingReasonUiMessages);
+    }
+    if (storyFactsRes.missingReasonUiMessages?.length) {
+      missingReasonUiMessages.push(...storyFactsRes.missingReasonUiMessages);
+    }
     return {
       scope,
       effectiveMaxChapterOrder,
       branchId,
       completeness: missingReasons.length === 0 ? "complete" : "partial",
       missingReasons,
+      ...(missingReasonUiMessages.length > 0 ? { missingReasonUiMessages } : {}),
       blockedCategories,
       sourceChapterHashes,
       staleProjections,
@@ -373,6 +455,11 @@ export async function readScopedStoryState(
     ...storyFactsRes.missingReasons,
     ...charKnowledgeRes.missingReasons,
   );
+  for (const res of [intentRes, worldFactsRes, storyFactsRes, charKnowledgeRes]) {
+    if (res.missingReasonUiMessages?.length) {
+      missingReasonUiMessages.push(...res.missingReasonUiMessages);
+    }
+  }
 
   return {
     scope,
@@ -380,6 +467,7 @@ export async function readScopedStoryState(
     branchId,
     completeness: missingReasons.length === 0 ? "complete" : "partial",
     missingReasons,
+    ...(missingReasonUiMessages.length > 0 ? { missingReasonUiMessages } : {}),
     blockedCategories,
     sourceChapterHashes,
     staleProjections,
