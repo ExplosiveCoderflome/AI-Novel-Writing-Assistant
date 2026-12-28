@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Copy, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { resolveReviewReplacements, reviewDraftTargets, type StaleReviewDraftConflict } from "./reviewDraftStorage";
 
@@ -189,18 +190,23 @@ function DraftConflict({ conflict, disabled, keep, apply }: {
         return (
           <div key={key} className="space-y-1">
             {keys.length > 0 && matches.length !== 1 && (
-              <label className="block space-y-1">
+              <div className="block space-y-1">
                 <span>{uiI18n.t(matches.length ? "reviewDraft.repeat" : "reviewDraft.noMatch", { ns })}</span>
-                <select className="block w-full max-w-full rounded border bg-background p-1" value={target ?? ""}
-                  disabled={disabled} onChange={(event) => setChoices({ ...choices, [key]: event.target.value })}>
-                  <option value="">{uiI18n.t("reviewDraft.chooseTarget", { ns })}</option>
-                  {(matches.length ? matches : keys).map((id) => (
-                    <option key={id} value={id}>
-                      {uiI18n.t("reviewDraft.destination", { ns, key: id })} · {conflict.currentFields[id].slice(0, 60)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <Select
+                  size="sm"
+                  aria-label={uiI18n.t(matches.length ? "reviewDraft.repeat" : "reviewDraft.noMatch", { ns })}
+                  value={target ?? ""}
+                  disabled={disabled}
+                  onValueChange={(next) => setChoices({ ...choices, [key]: next })}
+                  options={[
+                    { value: "", label: uiI18n.t("reviewDraft.chooseTarget", { ns }) },
+                    ...(matches.length ? matches : keys).map((id) => ({
+                      value: id,
+                      label: `${uiI18n.t("reviewDraft.destination", { ns, key: id })} · ${conflict.currentFields[id].slice(0, 60)}`,
+                    })),
+                  ]}
+                />
+              </div>
             )}
             <div className="grid gap-2 sm:grid-cols-2">
               {target && <div className="bg-muted/30 p-2">

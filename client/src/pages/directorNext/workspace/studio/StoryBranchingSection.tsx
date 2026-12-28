@@ -4,12 +4,15 @@ import { GitBranch, Loader2 } from "lucide-react";
 import type { StoryBranchSession } from "@ai-novel/shared/types/novel";
 import { exploreNovelStoryBranches } from "@/api/novel";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { presentErrorMessage, useTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
 import { AuthorPreferenceCandidateBanner, useManualEditPreferenceProposal } from "@/components/chapterEditing";
 import { buildRouteChoiceSignal } from "@/lib/authorPreferences/authorSignals";
 import { readableChapter, type WorkspaceChapter } from "../model";
+import { StudioEmptyState } from "./StudioEmptyState";
+import { StudioFeatureIntro } from "./StudioFeatureIntro";
 
 interface StoryBranchingSectionProps {
   novelId: string;
@@ -20,6 +23,8 @@ interface StoryBranchingSectionProps {
     authorQuestion: string;
     nonce: number;
   } | null;
+  onOpenProductionFlow?: () => void;
+  onOpenPreferences?: () => void;
 }
 
 export function StoryBranchingSection({
@@ -27,6 +32,8 @@ export function StoryBranchingSection({
   chapters,
   preview = false,
   initialPrefill = null,
+  onOpenProductionFlow,
+  onOpenPreferences,
 }: StoryBranchingSectionProps) {
   const { t } = useTranslation("directorNext");
   const llm = useLLMStore();
@@ -103,9 +110,14 @@ export function StoryBranchingSection({
 
   if (readableChapters.length === 0) {
     return (
-      <p className="rounded-lg bg-muted/40 px-4 py-6 text-sm text-muted-foreground">
-        {t("readerStudio.reader.noReadableChapters")}
-      </p>
+      <StudioEmptyState
+        icon={GitBranch}
+        title={t("readerStudio.emptyState.branchingTitle")}
+        description={t("readerStudio.emptyState.branchingDescription")}
+        preview={preview}
+        onOpenProductionFlow={onOpenProductionFlow}
+        onOpenPreferences={onOpenPreferences}
+      />
     );
   }
 
@@ -124,33 +136,27 @@ export function StoryBranchingSection({
           onDismissConfirmed={preferenceProposal.dismissConfirmedNotice}
         />
       ) : null}
-      <div className="space-y-1 rounded-md bg-muted/40 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
-        <p>{t("readerStudio.branching.intro")}</p>
-        <p className="font-medium text-foreground/85">{t("readerStudio.branching.readOnlyNotice")}</p>
-      </div>
-
-      <div className="space-y-3 rounded-lg bg-muted/35 p-4">
+      <div className="space-y-3 rounded-xl border border-border/60 bg-background p-4">
         <div className="grid gap-3 sm:grid-cols-[14rem_minmax(0,1fr)]">
-          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+          <div className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
             <span>{t("readerStudio.branching.forkChapterLabel")}</span>
-            <select
-              value={forkOrder}
+            <Select
+              size="md"
+              aria-label={t("readerStudio.branching.forkChapterLabel")}
+              value={String(forkOrder)}
               disabled={preview || exploreMutation.isPending}
-              onChange={(e) => {
+              onValueChange={(next) => {
                 appliedForkNonceRef.current = initialPrefill?.nonce ?? null;
-                const nextFork = Number(e.target.value) || 1;
+                const nextFork = Number(next) || 1;
                 setForkOrder(nextFork);
                 setSession((prev) => (prev && prev.forkAfterChapterOrder !== nextFork ? null : prev));
               }}
-              className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
-            >
-              {readableChapters.map((ch) => (
-                <option key={ch.id} value={ch.order}>
-                  {t("readerStudio.reader.chapterTitleLine", { order: ch.order, title: ch.title })}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={readableChapters.map((ch) => ({
+                value: String(ch.order),
+                label: t("readerStudio.reader.chapterTitleLine", { order: ch.order, title: ch.title }),
+              }))}
+            />
+          </div>
 
           <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
             <span>{t("readerStudio.branching.questionLabel")}</span>
@@ -165,75 +171,111 @@ export function StoryBranchingSection({
           </label>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={includeTrialScene}
-              disabled={preview || exploreMutation.isPending}
-              onChange={(e) => setIncludeTrialScene(e.target.checked)}
-              className="size-4 rounded border-input"
-            />
-            <span>{t("readerStudio.branching.includeTrialScene")}</span>
-          </label>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/40 pt-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground/85">
+              <input
+                type="checkbox"
+                checked={includeTrialScene}
+                disabled={preview || exploreMutation.isPending}
+                onChange={(e) => setIncludeTrialScene(e.target.checked)}
+                className="size-4 rounded border-input"
+              />
+              <span>{t("readerStudio.branching.includeTrialScene")}</span>
+            </label>
+            <span className="text-xs text-muted-foreground">{t("readerStudio.branching.readOnlyNotice")}</span>
+          </div>
 
           <Button
             type="button"
             size="sm"
-            className="h-9 gap-1.5"
+            className="h-8 gap-1.5 px-3 text-xs"
             disabled={preview || question.trim().length < 2 || exploreMutation.isPending}
             onClick={() => exploreMutation.mutate()}
           >
-            {exploreMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <GitBranch className="size-4" />}
+            {exploreMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <GitBranch className="size-3.5" />}
             <span>{exploreMutation.isPending ? t("readerStudio.branching.exploring") : t("readerStudio.branching.exploreAction")}</span>
           </Button>
         </div>
       </div>
 
-      {session ? (
+      {!session ? (
+        <StudioFeatureIntro
+          icon={GitBranch}
+          title={t("readerStudio.featureIntro.branching.title")}
+          summary={t("readerStudio.featureIntro.branching.summary")}
+          running={exploreMutation.isPending}
+          runningHint={t("readerStudio.featureIntro.branching.runningHint", {
+            order: forkOrder,
+          })}
+          sections={{
+            purposeTitle: t("readerStudio.featureIntro.purposeHeading"),
+            purposeItems: [
+              t("readerStudio.featureIntro.branching.purpose1"),
+              t("readerStudio.featureIntro.branching.purpose2"),
+              t("readerStudio.featureIntro.branching.purpose3"),
+            ],
+            benefitsTitle: t("readerStudio.featureIntro.benefitsHeading"),
+            benefitsItems: [
+              t("readerStudio.featureIntro.branching.benefit1"),
+              t("readerStudio.featureIntro.branching.benefit2"),
+              t("readerStudio.featureIntro.branching.benefit3"),
+            ],
+            workflowTitle: t("readerStudio.featureIntro.workflowHeading"),
+            workflowSteps: [
+              t("readerStudio.featureIntro.branching.step1"),
+              t("readerStudio.featureIntro.branching.step2"),
+              t("readerStudio.featureIntro.branching.step3"),
+            ],
+          }}
+          footnote={t("readerStudio.featureIntro.branching.footnote")}
+        />
+      ) : (
         <div className="space-y-4">
           <div className="space-y-1">
-            <p className="text-sm font-medium text-foreground">{session.comparisonSummary}</p>
+            <p className="text-sm font-semibold text-foreground">{session.comparisonSummary}</p>
             <p className="text-xs text-muted-foreground">{t("readerStudio.branching.readOnlyNotice")}</p>
           </div>
-          <div className="divide-y divide-border/60">
+          <div className="grid gap-4 @3xl:grid-cols-2 @5xl:grid-cols-3">
             {session.routes.map((route) => (
-              <article key={route.branchId} className="space-y-3 py-4">
-                <h4 className="text-sm font-semibold text-foreground">{route.label}</h4>
-                <p className="text-xs leading-5 text-foreground/90">{route.summary}</p>
-                <div className="grid gap-3 text-xs sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <span className="font-medium text-emerald-700 dark:text-emerald-300">{t("readerStudio.branching.advantagesLabel")}</span>
-                    <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
-                      {route.advantages.map((a, idx) => <li key={idx}>{a}</li>)}
-                    </ul>
+              <article key={route.branchId} className="flex flex-col justify-between space-y-3 rounded-xl border border-border/60 bg-background p-4">
+                <div className="space-y-3">
+                  <h4 className="text-sm font-semibold text-foreground">{route.label}</h4>
+                  <p className="text-xs leading-5 text-foreground/90">{route.summary}</p>
+                  <div className="space-y-2.5 text-xs">
+                    <div className="space-y-1">
+                      <span className="font-medium text-emerald-700 dark:text-emerald-300">{t("readerStudio.branching.advantagesLabel")}</span>
+                      <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
+                        {route.advantages.map((a, idx) => <li key={idx}>{a}</li>)}
+                      </ul>
+                    </div>
+                    <div className="space-y-1">
+                      <span className="font-medium text-amber-700 dark:text-amber-300">{t("readerStudio.branching.risksLabel")}</span>
+                      <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
+                        {route.risksAndCosts.map((r, idx) => <li key={idx}>{r}</li>)}
+                      </ul>
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <span className="font-medium text-amber-700 dark:text-amber-300">{t("readerStudio.branching.risksLabel")}</span>
-                    <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
-                      {route.risksAndCosts.map((r, idx) => <li key={idx}>{r}</li>)}
-                    </ul>
-                  </div>
+                  {route.requiredEarlierSetups.length > 0 ? (
+                    <p className="rounded-md bg-amber-500/8 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+                      <span className="font-medium">{t("readerStudio.branching.setupsLabel")}{t("readerStudio.punctuation.colon")}</span>
+                      {route.requiredEarlierSetups.join(t("readerStudio.punctuation.semicolon"))}
+                    </p>
+                  ) : null}
+                  {route.trialSceneDraft ? (
+                    <div className="rounded-lg bg-muted/25 p-3 text-xs leading-5 text-foreground/90">
+                      <div className="mb-1 font-medium text-muted-foreground">{t("readerStudio.branching.trialSceneLabel")}</div>
+                      <p className="whitespace-pre-wrap">{route.trialSceneDraft}</p>
+                    </div>
+                  ) : null}
                 </div>
-                {route.requiredEarlierSetups.length > 0 ? (
-                  <p className="text-xs text-amber-700 dark:text-amber-300">
-                    <span className="font-medium">{t("readerStudio.branching.setupsLabel")}{t("readerStudio.punctuation.colon")}</span>
-                    {route.requiredEarlierSetups.join(t("readerStudio.punctuation.semicolon"))}
-                  </p>
-                ) : null}
-                {route.trialSceneDraft ? (
-                  <div className="rounded-md bg-muted/35 p-3 text-xs leading-5 text-foreground/90">
-                    <div className="mb-1 font-medium text-muted-foreground">{t("readerStudio.branching.trialSceneLabel")}</div>
-                    <p className="whitespace-pre-wrap">{route.trialSceneDraft}</p>
-                  </div>
-                ) : null}
                 {!preview && session.routes.length > 1 ? (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border/40 pt-3">
                     <Button
                       type="button"
                       size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 text-xs"
+                      variant={preferredBranchId === route.branchId ? "secondary" : "outline"}
+                      className="h-7 px-2.5 text-xs"
                       aria-pressed={preferredBranchId === route.branchId}
                       disabled={preferredBranchId === route.branchId}
                       onClick={() => preferRoute(session, route.branchId)}
@@ -249,7 +291,7 @@ export function StoryBranchingSection({
             ))}
           </div>
         </div>
-      ) : null}
+      )}
     </div>
   );
 }

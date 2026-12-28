@@ -12,6 +12,7 @@ import {
   undoNovelSecondDraftReceipt,
 } from "@/api/novel";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
@@ -189,24 +190,23 @@ export function SafeChapterRewriteBox({ novelId, chapters, preview = false }: Sa
 
       <div className="space-y-3 rounded-lg bg-muted/35 p-4">
         <div className="grid gap-3 sm:grid-cols-[14rem_minmax(0,1fr)]">
-          <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+          <div className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
             <span>{t("readerStudio.safeRewrite.chapterLabel")}</span>
-            <select
+            <Select
+              size="md"
+              aria-label={t("readerStudio.safeRewrite.chapterLabel")}
               value={effectiveChapterId}
               disabled={preview || busy}
-              onChange={(e) => {
-                setSelectedChapterId(e.target.value);
+              onValueChange={(next) => {
+                setSelectedChapterId(next);
                 setPreviewData(null);
               }}
-              className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
-            >
-              {readableChapters.map((ch) => (
-                <option key={ch.id} value={ch.id}>
-                  {t("readerStudio.reader.chapterTitleLine", { order: ch.order, title: ch.title })}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={readableChapters.map((ch) => ({
+                value: ch.id,
+                label: t("readerStudio.reader.chapterTitleLine", { order: ch.order, title: ch.title }),
+              }))}
+            />
+          </div>
 
           <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
             <span>{t("readerStudio.safeRewrite.reasonLabel")}</span>
