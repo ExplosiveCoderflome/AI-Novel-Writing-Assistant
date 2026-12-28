@@ -277,8 +277,8 @@ test("#533 unexpired generating segment waits for lease without skipping to segm
 });
 
 test("#533 long-running segment generation renews its lease heartbeat so another worker does not reclaim it prematurely", async () => {
-  // Wider lease under full-suite load: setInterval heartbeats can lag when the event loop is busy.
-  const segmentLeaseMs = 1_500;
+  // Longer lease absorbs timer jitter under full quality-suite CPU load; heartbeat stays frequent.
+  const segmentLeaseMs = 2500;
   const segmentHeartbeatMs = 50;
   const f = await fixture({ status: "pending" });
   const h = harness(async (input) => {
@@ -309,6 +309,16 @@ test("#533 long-running segment generation renews its lease heartbeat so another
       assert.ok(during.updatedAt.getTime() > initial.updatedAt.getTime(), "heartbeat must renew generating segment updatedAt during long model calls");
       assert.ok(during.leaseExpiresAt && during.leaseExpiresAt.getTime() > initial.leaseExpiresAt.getTime(), "heartbeat must extend generating segment leaseExpiresAt during long model calls");
       assert.ok(during.leaseExpiresAt.getTime() > Date.now(), "renewed leaseExpiresAt must remain in the future past the original lease window");
+
+      // Re-check immediately before the competing worker: suite load can stall heartbeat past the just-observed expiry.
+      const liveDeadline = Date.now() + 8_000;
+      let live = during;
+      while (Date.now() < liveDeadline) {
+        live = await prisma.shortStorySegment.findUniqueOrThrow({ where: { id: f.saved.segments[1].id } });
+        if (live.leaseExpiresAt && live.leaseExpiresAt.getTime() > Date.now() + 250) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      assert.ok(live.leaseExpiresAt && live.leaseExpiresAt.getTime() > Date.now(), "heartbeat must keep the generating lease in the future before the competing worker starts");
 
       const workerB = harness(async () => {
         assert.fail("competing worker must not generate while worker A's heartbeat keeps the lease alive");

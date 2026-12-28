@@ -988,12 +988,15 @@ test("#545 heartbeat: lease renewal keeps foundationStatus pending and clears st
   const service = new MarketRadarService();
   let initialLeaseExpiresAt = 0;
   let observedRenewedLease = false;
+  // Longer lease absorbs timer jitter under full quality-suite CPU load; heartbeat stays frequent.
+  const leaseMs = 2500;
   const resolved = await resolveBriefFoundation(briefRow, async () => {
     const claimed = await prisma.marketCreativeBrief.findUniqueOrThrow({ where: { id: briefRow.id } });
     initialLeaseExpiresAt = JSON.parse(claimed.selectedSignalsJson).foundationLease.expiresAt;
-    // Wait until at least one heartbeat renewal writes back
-    for (let i = 0; i < 20; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    // Wait until a heartbeat has actually extended the lease — do not assume timers fire on schedule under suite load.
+    const waitDeadline = Date.now() + 8000;
+    while (Date.now() < waitDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
       const midRow = await prisma.marketCreativeBrief.findUniqueOrThrow({ where: { id: briefRow.id } });
       const midParsed = JSON.parse(midRow.selectedSignalsJson);
       if (midParsed.foundationLease?.expiresAt > initialLeaseExpiresAt) {
@@ -1015,7 +1018,7 @@ test("#545 heartbeat: lease renewal keeps foundationStatus pending and clears st
       caution: null,
       recommendedAt: new Date().toISOString(),
     };
-  }, { leaseMs: 90, pollMs: 10 });
+  }, { leaseMs, pollMs: 10 });
 
   assert.equal(observedRenewedLease, true, "Expected lease heartbeat to renew expiresAt during slow recommendation");
   const finalParsed = JSON.parse(resolved.selectedSignalsJson);

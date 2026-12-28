@@ -815,7 +815,7 @@ test("streamTextPrompt & streamStructuredPrompt resolvedModel reflects backup ta
   const promptRunner = require("../dist/prompting/core/promptRunner.js");
   const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
   const { genreTreePrompt } = require("../dist/prompting/prompts/genre/genre.prompts.js");
-  const { loadRuntimeSource } = require("./novelProduction/sourceHarness.cjs");
+  const { loadRuntimeSource, invocationChainPassthrough } = require("./novelProduction/sourceHarness.cjs");
 
   await routeFallbackSettings.saveRouteFallbackSettings({
     enabled: true,
@@ -969,6 +969,7 @@ test("streamTextPrompt & streamStructuredPrompt resolvedModel reflects backup ta
   const warnings = [];
   const { ChapterWritingGraph } = loadRuntimeSource("../chapterWritingGraph.ts", {
     "../../llm/streaming": { getCurrentRequestAbortSignal: () => undefined },
+    "../../llm/compatibility": invocationChainPassthrough,
     "../../prompting/core/contextBudget": { createContextBlock: (value) => value },
     "../../prompting/core/promptRunner": promptRunner,
     "../../prompting/context/promptContextResolution": {
