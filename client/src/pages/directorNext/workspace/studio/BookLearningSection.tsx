@@ -24,6 +24,7 @@ import {
   runNovelPostRevisionRecheck,
 } from "@/api/novel";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 
@@ -67,6 +68,7 @@ export function BookLearningSection({
   const [lessonDimension, setLessonDimension] = useState<AuthorPreferenceDimension>("structure");
   const [selectedLessonMap, setSelectedLessonMap] = useState<Record<string, string[]>>({});
   const [activeRecheckSession, setActiveRecheckSession] = useState<BookLearningSessionView | null>(null);
+  const [learningMode, setLearningMode] = useState<"comparative" | "recheck" | "retrospective">("comparative");
   const watchedComparativeIdRef = useRef<string | null>(null);
 
   const sourcesQuery = useQuery({
@@ -266,6 +268,7 @@ export function BookLearningSection({
     setLessonDimension(lesson.dimension);
     setLessonTitle(lesson.title);
     setLessonRule(lesson.ruleStatement);
+    setLearningMode("retrospective");
   };
 
   const renderSuggestedLessons = (lessons: SuggestedLearningLesson[]) => {
@@ -359,81 +362,118 @@ export function BookLearningSection({
     : null;
 
   return (
-    <div className="space-y-6">
-      <p className="rounded-md bg-muted/40 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
-        {t("readerStudio.bookLearning.intro")}
-      </p>
+    <div className="space-y-5">
+      {/* Focused 3-mode switcher — eliminates vertical stacking of 3 unrelated forms */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label={t("readerStudio.tabs.learning")}
+          className="inline-flex rounded-lg bg-muted/45 p-1"
+        >
+          {(
+            [
+              { key: "comparative", label: t("readerStudio.studioModes.learningComparative") },
+              { key: "recheck", label: t("readerStudio.studioModes.learningRecheck") },
+              { key: "retrospective", label: t("readerStudio.studioModes.learningRetro") },
+            ] as const
+          ).map((mode) => {
+            const active = learningMode === mode.key;
+            return (
+              <button
+                key={mode.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setLearningMode(mode.key)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  active
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {mode.label}
+              </button>
+            );
+          })}
+        </div>
 
-      {/* Comparative Study */}
-      <section className="space-y-3 rounded-lg bg-muted/30 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <ShieldCheck className="size-3.5 text-primary/80" aria-hidden="true" />
+          <span>{t("readerStudio.bookLearning.isolationBanner", { from: fromChapterOrder, to: toChapterOrder })}</span>
+        </span>
+      </div>
+
+      {/* Mode 1: Comparative Study */}
+      <section
+        hidden={learningMode !== "comparative"}
+        className={`space-y-4 ${learningMode === "comparative" ? "" : "hidden"}`}
+      >
+        <div className="space-y-1">
           <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
             <BookOpen className="size-4 text-primary" />
             {t("readerStudio.bookLearning.comparativeHeading")}
           </h3>
-          <span className="inline-flex items-center gap-1 rounded bg-background px-2 py-0.5 text-xs text-muted-foreground">
-            <ShieldCheck className="size-3.5 text-primary" />
-            {t("readerStudio.bookLearning.isolationBanner", { from: fromChapterOrder, to: toChapterOrder })}
-          </span>
+          <p className="text-xs leading-5 text-muted-foreground">
+            {t("readerStudio.bookLearning.intro")}
+          </p>
         </div>
 
         {!preview ? (
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_6rem_6rem]">
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              <span>{t("readerStudio.bookLearning.sourceLabel")}</span>
-              <select
-                value={selectedSourceKey}
-                onChange={(e) => setSelectedSourceKey(e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-              >
-                <option value="">{t("readerStudio.bookLearning.sourcePlaceholder")}</option>
-                {sources.map((src) => (
-                  <option key={`${src.sourceType}::${src.sourceRefId}`} value={`${src.sourceType}::${src.sourceRefId}`}>
-                    {src.chapterCount > 0
-                      ? t("readerStudio.bookLearning.sourceOptionWithChapters", { title: src.title, count: src.chapterCount })
-                      : src.title}
-                  </option>
-                ))}
-              </select>
-              {(() => {
-                const selected = sources.find((src) => `${src.sourceType}::${src.sourceRefId}` === selectedSourceKey);
-                if (!selected) return null;
-                return (
-                  <span className="text-[11px] font-normal text-muted-foreground">
-                    {localizeMessage(selected.subtitleUiMessage, selected.subtitle)}
-                  </span>
-                );
-              })()}
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              <span>{t("readerStudio.bookLearning.fromChapterLabel")}</span>
-              <input
-                type="number"
-                min={1}
-                value={fromChapterOrder}
-                onChange={(e) => setFromChapterOrder(Math.max(1, Number(e.target.value) || 1))}
-                className="h-9 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              <span>{t("readerStudio.bookLearning.toChapterLabel")}</span>
-              <input
-                type="number"
-                min={fromChapterOrder}
-                value={toChapterOrder}
-                onChange={(e) => setToChapterOrder(Math.max(fromChapterOrder, Number(e.target.value) || fromChapterOrder))}
-                className="h-9 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-              />
-            </label>
-          </div>
-        ) : null}
+          <div className="space-y-3 rounded-xl border border-border/60 bg-background p-4">
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_6rem_6rem]">
+              <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                <span>{t("readerStudio.bookLearning.sourceLabel")}</span>
+                <Select
+                  size="md"
+                  aria-label={t("readerStudio.bookLearning.sourceLabel")}
+                  value={selectedSourceKey}
+                  onValueChange={setSelectedSourceKey}
+                  options={[
+                    { value: "", label: t("readerStudio.bookLearning.sourcePlaceholder") },
+                    ...sources.map((src) => ({
+                      value: `${src.sourceType}::${src.sourceRefId}`,
+                      label: src.chapterCount > 0
+                        ? t("readerStudio.bookLearning.sourceOptionWithChapters", { title: src.title, count: src.chapterCount })
+                        : src.title,
+                    })),
+                  ]}
+                />
+                {(() => {
+                  const selected = sources.find((src) => `${src.sourceType}::${src.sourceRefId}` === selectedSourceKey);
+                  if (!selected) return null;
+                  return (
+                    <span className="text-[11px] font-normal text-muted-foreground">
+                      {localizeMessage(selected.subtitleUiMessage, selected.subtitle)}
+                    </span>
+                  );
+                })()}
+              </div>
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                <span>{t("readerStudio.bookLearning.fromChapterLabel")}</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={fromChapterOrder}
+                  onChange={(e) => setFromChapterOrder(Math.max(1, Number(e.target.value) || 1))}
+                  className="h-9 rounded-md border border-input bg-background px-2.5 text-sm text-foreground tabular-nums"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                <span>{t("readerStudio.bookLearning.toChapterLabel")}</span>
+                <input
+                  type="number"
+                  min={fromChapterOrder}
+                  value={toChapterOrder}
+                  onChange={(e) => setToChapterOrder(Math.max(fromChapterOrder, Number(e.target.value) || fromChapterOrder))}
+                  className="h-9 rounded-md border border-input bg-background px-2.5 text-sm text-foreground tabular-nums"
+                />
+              </label>
+            </div>
 
-        {!preview && sources.length === 0 ? (
-          <p className="text-xs text-muted-foreground">{t("readerStudio.bookLearning.noSourcesHint")}</p>
-        ) : null}
+            {sources.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t("readerStudio.bookLearning.noSourcesHint")}</p>
+            ) : null}
 
-        {!preview ? (
-          <>
             <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
               <span>{t("readerStudio.bookLearning.questionLabel")}</span>
               <input
@@ -444,10 +484,24 @@ export function BookLearningSection({
                 className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
               />
             </label>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              {runningComparative ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1 text-xs text-destructive hover:text-destructive"
+                  disabled={cancelMutation.isPending}
+                  onClick={() => cancelMutation.mutate(runningComparative.id)}
+                >
+                  <XCircle className="size-3.5" />
+                  <span>{t("readerStudio.bookLearning.cancelSessionAction")}</span>
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 size="sm"
+                className="h-8 px-3 text-xs"
                 disabled={!selectedSourceKey || studyMutation.isPending || Boolean(runningComparative)}
                 onClick={() => studyMutation.mutate()}
               >
@@ -458,21 +512,8 @@ export function BookLearningSection({
                     : t("readerStudio.bookLearning.runComparativeAction")}
                 </span>
               </Button>
-              {runningComparative ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="gap-1 text-destructive hover:text-destructive"
-                  disabled={cancelMutation.isPending}
-                  onClick={() => cancelMutation.mutate(runningComparative.id)}
-                >
-                  <XCircle className="size-3.5" />
-                  <span>{t("readerStudio.bookLearning.cancelSessionAction")}</span>
-                </Button>
-              ) : null}
             </div>
-          </>
+          </div>
         ) : null}
 
         {latestComparative && latestComparative.status === "cancelled" && !runningComparative ? (
@@ -560,11 +601,14 @@ export function BookLearningSection({
         ) : null}
       </section>
 
-      {/* Post-Revision Recheck */}
-      <section className="space-y-3 rounded-lg bg-muted/30 p-4">
+      {/* Mode 2: Post-Revision Recheck */}
+      <section
+        hidden={learningMode !== "recheck"}
+        className={`space-y-4 ${learningMode === "recheck" ? "" : "hidden"}`}
+      >
         <h3 className="text-sm font-semibold text-foreground">{t("readerStudio.bookLearning.recheckHeading")}</h3>
         {!preview ? (
-          <div className="space-y-3">
+          <div className="space-y-3 rounded-xl border border-border/60 bg-background p-4">
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_7rem]">
               <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
                 <span>{t("readerStudio.bookLearning.recheckQuestionLabel")}</span>
@@ -653,11 +697,14 @@ export function BookLearningSection({
         ) : null}
       </section>
 
-      {/* Retrospective & Promote to B5 Preferences */}
-      <section className="space-y-3 rounded-lg bg-muted/30 p-4">
+      {/* Mode 3: Retrospective & Promote to B5 Preferences */}
+      <section
+        hidden={learningMode !== "retrospective"}
+        className={`space-y-4 ${learningMode === "retrospective" ? "" : "hidden"}`}
+      >
         <h3 className="text-sm font-semibold text-foreground">{t("readerStudio.bookLearning.retroHeading")}</h3>
         {!preview ? (
-          <div className="space-y-3">
+          <div className="space-y-3 rounded-xl border border-border/60 bg-background p-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
                 <span>{t("readerStudio.bookLearning.keptWhatLabel")}</span>
@@ -681,19 +728,21 @@ export function BookLearningSection({
               </label>
             </div>
             <div className="grid gap-3 sm:grid-cols-[11rem_minmax(0,1fr)]">
-              <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+              <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
                 <span>{t("readerStudio.bookLearning.outcomeLabel")}</span>
-                <select
+                <Select
+                  size="md"
+                  aria-label={t("readerStudio.bookLearning.outcomeLabel")}
                   value={outcome}
-                  onChange={(e) => setOutcome(e.target.value as RetrospectiveOutcome)}
-                  className="h-9 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-                >
-                  <option value="improved">{t("readerStudio.bookLearning.outcomeImproved")}</option>
-                  <option value="mixed">{t("readerStudio.bookLearning.outcomeMixed")}</option>
-                  <option value="unchanged">{t("readerStudio.bookLearning.outcomeUnchanged")}</option>
-                  <option value="reverted">{t("readerStudio.bookLearning.outcomeReverted")}</option>
-                </select>
-              </label>
+                  onValueChange={(next) => setOutcome(next as RetrospectiveOutcome)}
+                  options={[
+                    { value: "improved", label: t("readerStudio.bookLearning.outcomeImproved") },
+                    { value: "mixed", label: t("readerStudio.bookLearning.outcomeMixed") },
+                    { value: "unchanged", label: t("readerStudio.bookLearning.outcomeUnchanged") },
+                    { value: "reverted", label: t("readerStudio.bookLearning.outcomeReverted") },
+                  ]}
+                />
+              </div>
               <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
                 <span>{t("readerStudio.bookLearning.outcomeSummaryLabel")}</span>
                 <input
@@ -706,18 +755,19 @@ export function BookLearningSection({
               </label>
             </div>
             <div className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.4fr)]">
-              <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+              <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
                 <span>{t("readerStudio.preferences.dimensionLabel")}</span>
-                <select
+                <Select
+                  size="md"
+                  aria-label={t("readerStudio.preferences.dimensionLabel")}
                   value={lessonDimension}
-                  onChange={(e) => setLessonDimension(e.target.value as AuthorPreferenceDimension)}
-                  className="h-9 rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-                >
-                  {(["language", "emotion", "character", "plot", "structure", "dialogue", "conflict", "ending"] as const).map((dim) => (
-                    <option key={dim} value={dim}>{t(`readerStudio.preferences.dimensions.${dim}`)}</option>
-                  ))}
-                </select>
-              </label>
+                  onValueChange={(next) => setLessonDimension(next as AuthorPreferenceDimension)}
+                  options={(["language", "emotion", "character", "plot", "structure", "dialogue", "conflict", "ending"] as const).map((dim) => ({
+                    value: dim,
+                    label: t(`readerStudio.preferences.dimensions.${dim}`),
+                  }))}
+                />
+              </div>
               <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
                 <span>{t("readerStudio.bookLearning.lessonDraftTitleLabel")}</span>
                 <input

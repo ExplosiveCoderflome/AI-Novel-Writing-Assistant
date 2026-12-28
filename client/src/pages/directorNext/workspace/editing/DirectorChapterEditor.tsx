@@ -14,6 +14,7 @@ import {
   toEditorChapterFromWorkspaceProse,
   type DirectorEditorRevisionFocus,
 } from "./directorChapterAdapter";
+export type { DirectorEditorRevisionFocus } from "./directorChapterAdapter";
 
 export function DirectorChapterEditor({
   novelId,

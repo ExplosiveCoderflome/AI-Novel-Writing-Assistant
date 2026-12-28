@@ -16,6 +16,7 @@ import { ReadingDisplaySettings, readingTextStyle, type ReadingDisplayPreference
 import { OutlinePreparationReview } from "./OutlinePreparationReview";
 import { BookPeakMapSection } from "./assets/BookPeakMapSection";
 import { AssetSection, SavedFields } from "./assets/sections";
+import { WorkspaceSurface } from "./WorkspaceSurface";
 
 function Field({ label, value }: { label: string; value?: string | number | null }) {
   useUiTranslation("directorNext");
@@ -477,12 +478,10 @@ export function ReviewDetail({
   const isProseReview = Boolean(review.chapters?.length);
 
   return (
-    <article
-      className={
-        isProseReview
-          ? "mx-auto max-w-[48rem] px-2 pb-10 sm:px-6"
-          : "min-w-0 px-2 pb-10 [container-type:inline-size] sm:px-6"
-      }
+    <WorkspaceSurface
+      as="article"
+      mode={isProseReview ? "reading" : "fluid"}
+      className="pb-10"
       aria-label={uiI18n.t("stageCreationResult", { ns: "directorNext" })}
     >
       <p className="mb-2 text-xs text-muted-foreground">
@@ -722,6 +721,6 @@ export function ReviewDetail({
           ))}
         </>
       )}
-    </article>
+    </WorkspaceSurface>
   );
 }

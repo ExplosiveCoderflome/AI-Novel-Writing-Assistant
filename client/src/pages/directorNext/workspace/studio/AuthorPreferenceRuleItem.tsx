@@ -6,6 +6,7 @@ import type {
   ManagedAuthorPreferences,
 } from "@ai-novel/shared/types/novel/authorPersonalization";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { useTranslation } from "@/i18n";
 
 const FIELD_CLASS = "h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground";
@@ -63,17 +64,17 @@ function ExceptionForm({
       }}
     >
       <div className="flex flex-wrap gap-2">
-        <select
+        <Select
+          size="sm"
           value={characterId}
           aria-label={t("readerStudio.preferences.exceptionCharacter")}
-          onChange={(event) => setCharacterId(event.target.value)}
-          className={FIELD_CLASS}
-        >
-          <option value="">{t("readerStudio.preferences.anyCharacter")}</option>
-          {characters.map((character) => (
-            <option key={character.id} value={character.id}>{character.name}</option>
-          ))}
-        </select>
+          onValueChange={setCharacterId}
+          className="w-40"
+          options={[
+            { value: "", label: t("readerStudio.preferences.anyCharacter") },
+            ...characters.map((character) => ({ value: character.id, label: character.name })),
+          ]}
+        />
         <input
           type="text"
           value={sceneTag}
