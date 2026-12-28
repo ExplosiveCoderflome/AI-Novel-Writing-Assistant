@@ -65,6 +65,24 @@ function mockLimitedProbeClient(t, client) {
   factory.createLLMFromResolvedOptions = () => client;
 }
 
+// Node's native AbortSignal.timeout is not driven by t.mock.timers. Replace it
+// with a setTimeout-based abort so fake time advances the old probe deadline.
+function installMockableAbortSignalTimeout(t) {
+  const original = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => {
+    const controller = new AbortController();
+    const timeoutError = new Error(`The operation was aborted due to timeout after ${ms}ms`);
+    timeoutError.name = "TimeoutError";
+    setTimeout(() => {
+      controller.abort(timeoutError);
+    }, ms);
+    return controller.signal;
+  };
+  t.after(() => {
+    AbortSignal.timeout = original;
+  });
+}
+
 // Documents the pre-fix failure: a 20s deadline without runWithQueuePause expires
 // during a longer concurrency-1 queue wait before the provider stream starts.
 test("without runWithQueuePause a 20s deadline expires during a 25s concurrency-1 queue", async (t) => {
@@ -126,7 +144,10 @@ test("runWithQueuePause lets a 20s deadline survive a 25s concurrency-1 queue", 
 });
 
 // End-to-end: probeModel must not time out solely because it waited for a slot.
+// installMockableAbortSignalTimeout makes a reverted AbortSignal.timeout(20000)
+// probe fail under fake timers (native AbortSignal.timeout would not).
 test("probeModel does not consume its 20s timeout while queued behind concurrency-1", async (t) => {
+  installMockableAbortSignalTimeout(t);
   const input = identity("probe-queue-budget");
   const client = limited(t, {
     async invoke() {
