@@ -8,7 +8,7 @@ const {initializeTemporarySqliteDatabase} = require('../../testInfrastructure/te
 test('gate commands commit edited versions, invalidate only scoped planning, and roll back conflicts', () => {
   const repoRoot = path.resolve(__dirname, '../../../..');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'director-gates-'));
-  const databaseUrl = initializeTemporarySqliteDatabase(dir, 'gate.db');
+  const databaseUrl = initializeTemporarySqliteDatabase(dir, 'gate.db', { autoCleanup: true });
   const script = path.join(dir, 'verify.cjs');
   fs.writeFileSync(script, String.raw`
 const assert = require('node:assert/strict');

@@ -918,6 +918,8 @@ export default {
   "secondDraftUndoOverlapDependency": "该条修改与同章后续修改存在重叠依赖，请先撤回相关修改或整批撤回。",
   "secondDraftUndoConcurrentConflict": "章节在撤回期间发生并发修改或锁定，已拒绝盲目覆盖新稿。",
   "secondDraftUndoSnapshotConcurrentConflict": "同批二稿撤回快照发生并发更新，已中止本次撤回以防止撤回记录丢失，请刷新后重试。",
+  "secondDraftSessionStaleConflict": "二稿会话或计划已在其他窗口更新，请刷新核对最新列表后再保存。",
+  "historicalSnapshotBranchMismatch": "历史快照 {{revisionId}} 无法证明归属实验分支 {{branchId}}，已拒绝混用主线历史稿与实验分支。",
   "storyBranchMergeDisabled": "剧情推演当前仅开放只读试演与路线对比，为保护正式稿件，暂不支持直接合入章节。",
   // Batch3-D3
   "authorPreferenceSceneTagRequired": "指定场景的偏好必须填写场景名称。",

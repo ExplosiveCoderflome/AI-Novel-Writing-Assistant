@@ -9,7 +9,7 @@ const repoRoot = path.resolve(__dirname, "..", "..");
 const serverRoot = path.resolve(repoRoot, "server");
 
 function setupTempSqliteDatabase(tempDir) {
-  return initializeTemporarySqliteDatabase(tempDir, "p0b-real-chain.db");
+  return initializeTemporarySqliteDatabase(tempDir, "p0b-real-chain.db", { autoCleanup: true });
 }
 
 function writeChildScript(tempDir) {

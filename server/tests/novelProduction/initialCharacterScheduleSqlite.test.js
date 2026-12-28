@@ -8,7 +8,7 @@ const {initializeTemporarySqliteDatabase}=require('../testInfrastructure/tempSql
 test('V2 initial schedule backfill preserves plans, rejects stale writes and never reruns known schedules',()=>{
   const server=path.resolve(__dirname,'../..');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'v2-initial-schedule-'));
-  const databaseUrl=initializeTemporarySqliteDatabase(dir,'test.db');
+  const databaseUrl=initializeTemporarySqliteDatabase(dir,'test.db', { autoCleanup: true });
   const script=path.join(dir,'check.cjs');
   fs.writeFileSync(script,String.raw`
 const assert=require('node:assert/strict');

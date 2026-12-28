@@ -2,7 +2,7 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), {randomUUID} = require('node:crypto');
 const {initializeTemporarySqliteDatabase} = require('../../testInfrastructure/tempSqliteDatabase.cjs');
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'director-worker-recovery-'));
-process.env.DATABASE_URL = initializeTemporarySqliteDatabase(directory, 'test.db');
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(directory, 'test.db', { autoCleanup: true });
 process.env.NODE_ENV = 'test';process.env.AI_NOVEL_RUNTIME = 'desktop';process.env.AI_NOVEL_APP_DATA_DIR = directory;
 const {prisma} = require('../../../dist/db/prisma');
 const {withExecutionSignal, executionSignal} = require('../../../dist/platform/runtime/execution');

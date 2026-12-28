@@ -23,7 +23,7 @@ const request = (key, overrides = {}) => ({
 
 test.before(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "short-confirm-"));
-  prisma = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: initializeTemporarySqliteDatabase(tempDir, "fixture.db") }) });
+  prisma = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: initializeTemporarySqliteDatabase(tempDir, "fixture.db", { autoCleanup: true }) }) });
   require("../dist/db/prisma").prisma = prisma;
 });
 test.after(async () => {

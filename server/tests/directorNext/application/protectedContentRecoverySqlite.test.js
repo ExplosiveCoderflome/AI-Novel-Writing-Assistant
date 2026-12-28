@@ -8,7 +8,7 @@ const {initializeTemporarySqliteDatabase} = require("../../testInfrastructure/te
 
 test("legacy rejection pause recovers through an atomic saved-result confirmation across service restart", () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "protected-result-recovery-"));
-  const url = initializeTemporarySqliteDatabase(directory, "recovery.db");
+  const url = initializeTemporarySqliteDatabase(directory, "recovery.db", { autoCleanup: true });
   const script = String.raw`
 const assert = require("node:assert/strict");
 const {prisma} = require("./dist/db/prisma");
