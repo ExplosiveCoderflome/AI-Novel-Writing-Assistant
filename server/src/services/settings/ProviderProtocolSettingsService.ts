@@ -22,7 +22,7 @@ export function registerProviderProtocolChangeListener(
   return () => providerProtocolChangeListeners.delete(listener);
 }
 
-function notifyProviderProtocolChanged(provider: LLMProvider): void {
+export function notifyProviderProtocolChanged(provider: LLMProvider): void {
   for (const listener of providerProtocolChangeListeners) {
     listener(provider);
   }

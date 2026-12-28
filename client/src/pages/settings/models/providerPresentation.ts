@@ -13,6 +13,36 @@ export function modelError(error: unknown, fallback: MessageKey): UiMessage | Er
   return error instanceof Error ? error : modelMessage(fallback);
 }
 
+export function applyProviderPreview<T extends { baseURL: string; model: string }>(
+  current: T,
+  requestedURL: string,
+  data?: { models: string[]; resolvedBaseURL?: string } | null,
+): T {
+  if (!data || current.baseURL.trim() !== requestedURL.trim()) return current;
+  return {
+    ...current,
+    baseURL: data.resolvedBaseURL?.trim() || current.baseURL,
+    model: current.model.trim() || data.models[0] || "",
+  };
+}
+
+export interface ProviderPreviewRequest {
+  baseURL: string;
+  key?: string;
+  authMode?: string;
+  requestProtocol?: string;
+}
+
+export function previewRequestMatches(
+  current: ProviderPreviewRequest,
+  requested: ProviderPreviewRequest,
+): boolean {
+  return current.baseURL.trim() === requested.baseURL.trim()
+    && (current.key?.trim() ?? "") === (requested.key?.trim() ?? "")
+    && (current.authMode ?? "bearer") === (requested.authMode ?? "bearer")
+    && (current.requestProtocol ?? "") === (requested.requestProtocol ?? "");
+}
+
 type ProbeResponse = Awaited<ReturnType<typeof testLLMConnection>>;
 export type ProviderTestResult = { response: ProbeResponse } | { error: unknown } | null;
 

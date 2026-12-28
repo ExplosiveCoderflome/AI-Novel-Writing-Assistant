@@ -1,6 +1,7 @@
 import { Router } from "express";
+import { explainModelError } from "@ai-novel/shared/errors";
 import { probeIfEnabled } from "../llm/compatibility/probing";
-import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import { PROVIDER_AUTH_MODES, REASONING_EFFORTS } from "@ai-novel/shared/types/llm";
 import { MODEL_ROUTE_REQUEST_PROTOCOLS, MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS } from "@ai-novel/shared/types/novel";
 import { z } from "zod";
@@ -13,7 +14,7 @@ import {
 } from "../llm/structuredFallbackSettings";
 import { getRouteFallbackSettings, saveRouteFallbackSettings } from "../llm/routeFallbackSettings";
 import { targetHealthRegistry, MIN_COOLDOWN_MS, MAX_COOLDOWN_MS, MIN_FAILURE_THRESHOLD, MAX_FAILURE_THRESHOLD } from "../llm/targetHealthRegistry";
-import { filterHiddenModels, getProviderModels, parseHiddenModels } from "../llm/modelCatalog";
+import { filterHiddenModels, getProviderModels, MODEL_HTML_HINT, parseHiddenModels } from "../llm/modelCatalog";
 import {
   listEffectiveModelRoutes,
   listModelRouteConfigs,
@@ -411,6 +412,55 @@ router.put(
   },
 );
 
+// A connection test can generate billable output. Suggest the corrected path
+// on failure, but never replay a generation just to discover the base URL.
+type ConnectionHint = { message: string; uiMessage: UiMessage };
+
+function connectionError(hint: ConnectionHint): AppError {
+  return new AppError(hint.message, 400, { uiMessage: hint.uiMessage });
+}
+
+function customConnectionHint(error: unknown, baseURL?: string): ConnectionHint | undefined {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (/<(?:!doctype|html)|unexpected token ['"]?</i.test(message)) {
+    return { message: MODEL_HTML_HINT, uiMessage: { key: "serviceErrors:modelEndpointHtml" } };
+  }
+  // The streaming SDK can consume HTML as an empty event stream. This is
+  // also possible with a valid endpoint, so keep the original diagnosis.
+  const root = baseURL && URL.canParse(baseURL) && new URL(baseURL).pathname === "/";
+  if (root && /空正文/.test(message)) {
+    return {
+      message: "模型未返回正文。如果填写的是服务根地址，请确认是否需要补上 /v1。",
+      uiMessage: { key: "serviceErrors:modelConnectionEmptyRoot" },
+    };
+  }
+  if (root && /\b404\b/.test(message)) {
+    return {
+      message: "模型或接口路径不存在（404），请检查模型名称和 API 地址是否缺少 /v1 路径。",
+      uiMessage: { key: "serviceErrors:modelConnectionNotFound" },
+    };
+  }
+  if (error instanceof SyntaxError || /not valid JSON/i.test(message)) {
+    return {
+      message: "模型服务未返回有效的 JSON 数据，请检查 API 地址和请求协议。",
+      uiMessage: { key: "serviceErrors:modelConnectionInvalidJson" },
+    };
+  }
+  if (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) {
+    return {
+      message: "连接测试超时，请检查网络和厂商服务状态。",
+      uiMessage: { key: "serviceErrors:modelConnectionTimeout" },
+    };
+  }
+  if (/fetch failed|ECONNREFUSED/i.test(message)) {
+    return {
+      message: "无法连接模型服务，请检查网络、代理和 API 地址。",
+      uiMessage: { key: "serviceErrors:modelConnectionNetwork" },
+    };
+  }
+  return undefined;
+}
+
 router.post(
   "/test",
   validate({ body: llmTestSchema }),
@@ -434,6 +484,8 @@ router.post(
             ? result.plain?.ok === false
             : result.plain?.ok === false && result.structured?.ok === false;
       if (shouldFail) {
+        const hint = !isBuiltInProvider(provider) ? customConnectionHint(result.error, baseURL) : undefined;
+        if (hint) throw connectionError(hint);
         if (/API Key|未配置/.test(result.error ?? "")) {
           next(new AppError(result.error ?? "未配置可用的模型连接。", 400, result.error != null ? undefined : { uiMessage: { key: "serviceErrors:noModelConnection" } }));
           return;
@@ -460,7 +512,20 @@ router.post(
       };
       res.status(200).json(response);
     } catch (error) {
-      next(error);
+      let hint: ConnectionHint | undefined;
+      if (!(error instanceof AppError) && !isBuiltInProvider(req.body.provider)) {
+        hint = customConnectionHint(error, req.body.baseURL);
+        if (!hint) {
+          const explanation = explainModelError(error);
+          if (explanation) {
+            hint = {
+              message: `${explanation.title}。${explanation.description}`,
+              uiMessage: explanation.uiMessage,
+            };
+          }
+        }
+      }
+      next(hint ? connectionError(hint) : error);
     }
   },
 );
