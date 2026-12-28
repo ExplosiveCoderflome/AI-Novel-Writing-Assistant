@@ -58,13 +58,23 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if *observerAddr != "" {
-		ownerNotify := func(text string) error {
+		ownerNotify := func(text string, buttons [][]channels.NotifyButton) error {
 			// Constitution 3: strictly owner-only active push.
-			return cli.SendToOwner(ownerID, 0, text)
+			var rows [][]telegram.InlineButton
+			for _, r := range buttons {
+				var row []telegram.InlineButton
+				for _, b := range r {
+					row = append(row, telegram.InlineButton{Text: b.Text, CallbackData: b.CallbackData})
+				}
+				if len(row) > 0 {
+					rows = append(rows, row)
+				}
+			}
+			return cli.SendToOwnerWithButtons(ownerID, 0, text, rows)
 		}
 		obsSrv := &http.Server{
 			Addr:    *observerAddr,
-			Handler: channels.NewObserverMuxWithNotify(*dataDir, ownerNotify),
+			Handler: channels.NewObserverMuxWithButtons(*dataDir, ownerNotify),
 		}
 		go func() {
 			fmt.Printf("ga-gateway read-only observer listening on http://%s\n", *observerAddr)

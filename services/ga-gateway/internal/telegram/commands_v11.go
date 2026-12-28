@@ -6,11 +6,127 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/generalagent/ga-gateway/internal/envelope"
 )
+
+var gateIDRe = regexp.MustCompile(`gate-[a-zA-Z0-9]+`)
+
+func (c *Client) handleCallbackQuery(cb *CallbackQuery) (float64, envelope.Envelope, error) {
+	env := envelope.Envelope{
+		MessageID:     fmt.Sprintf("<tg-cb-%s@generalagent.local>", cb.ID),
+		Channel:       "telegram",
+		StreamKind:    "Observation",
+		Tainted:       true,
+		SenderID:      cb.From.ID,
+		Body:          cb.Data,
+		ReceivedAtUTC: time.Now().UTC().Format(time.RFC3339),
+	}
+	if cb.From.ID != c.cfg.OwnerChatID {
+		return 0, env, ErrUnauthorizedSender
+	}
+	env.StreamKind = "Command"
+	env.Tainted = false
+
+	data := strings.TrimSpace(cb.Data)
+	var decision, gateID, note, badge string
+	switch {
+	case strings.HasPrefix(data, "gate:approve:"):
+		decision = "approved"
+		gateID = strings.TrimPrefix(data, "gate:approve:")
+		note = "approved via Telegram 1-tap button"
+		badge = "✅ 已批准并恢复"
+	case strings.HasPrefix(data, "gate:reject:"):
+		decision = "rejected"
+		gateID = strings.TrimPrefix(data, "gate:reject:")
+		note = "rejected via Telegram 1-tap button"
+		badge = "❌ 已拒绝 / 保持暂停"
+	default:
+		_ = c.AnswerCallbackQuery(cb.ID, "未知操作")
+		return 0, env, nil
+	}
+
+	if _, err := c.daemonPost("/autonomy/decide", map[string]any{
+		"gate_id":  gateID,
+		"decision": decision,
+		"note":     note,
+	}, 10*time.Second); err != nil {
+		_ = c.AnswerCallbackQuery(cb.ID, "处理失败: "+truncateRunes(err.Error(), 80))
+		return 0, env, err
+	}
+
+	_ = c.AnswerCallbackQuery(cb.ID, badge)
+	if cb.Message != nil && cb.Message.Chat.ID == c.cfg.OwnerChatID {
+		updated := strings.TrimSpace(cb.Message.Text)
+		if updated == "" {
+			updated = "决策请求 " + gateID
+		}
+		updated += "\n\n" + badge
+		_ = c.EditOwnerMessageText(cb.Message.Chat.ID, cb.Message.MessageID, truncateRunes(updated, 1500))
+	}
+	return 0, env, nil
+}
+
+func (c *Client) tryPlainGateDecision(text, inReplyTo string) (string, bool, error) {
+	trimmed := strings.TrimSpace(text)
+	lc := strings.ToLower(trimmed)
+	var decision, note string
+	switch {
+	case lc == "同意" || lc == "批准" || lc == "恢复" || lc == "好" || lc == "ok" || lc == "yes" || lc == "approve":
+		decision = "approved"
+		note = "approved via plain Telegram reply"
+	case lc == "拒绝" || lc == "算了" || lc == "保持暂停" || lc == "reject" || lc == "no":
+		decision = "rejected"
+		note = "rejected via plain Telegram reply"
+	case strings.HasPrefix(trimmed, "拒绝 ") || strings.HasPrefix(trimmed, "拒绝：") || strings.HasPrefix(trimmed, "拒绝:"):
+		decision = "rejected"
+		note = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(trimmed, "拒绝 "), "拒绝："), "拒绝:"))
+	default:
+		return "", false, nil
+	}
+
+	gateID := ""
+	if m := gateIDRe.FindString(inReplyTo); m != "" {
+		gateID = m
+	} else {
+		raw, err := c.daemonGet("/autonomy", 5*time.Second)
+		if err != nil {
+			return "", false, nil
+		}
+		var st struct {
+			Pending []struct {
+				ID    string `json:"id"`
+				Title string `json:"title"`
+			} `json:"pending_gates"`
+		}
+		if json.Unmarshal(raw, &st) != nil || len(st.Pending) == 0 {
+			return "", false, nil
+		}
+		if len(st.Pending) > 1 {
+			lines := []string{fmt.Sprintf("当前有 %d 个待确认事项，请直接点对应卡片上的按钮：", len(st.Pending))}
+			for _, g := range st.Pending {
+				lines = append(lines, "- "+g.Title)
+			}
+			return strings.Join(lines, "\n"), true, nil
+		}
+		gateID = st.Pending[0].ID
+	}
+
+	if _, err := c.daemonPost("/autonomy/decide", map[string]any{
+		"gate_id":  gateID,
+		"decision": decision,
+		"note":     note,
+	}, 10*time.Second); err != nil {
+		return envelope.FormatPyramid("Decision failed", err.Error(), "Check ga-daemon"), true, err
+	}
+	if decision == "approved" {
+		return "✅ 已批准并解锁目标。", true, nil
+	}
+	return "❌ 已拒绝并保持暂停（理由已记入经验库）。", true, nil
+}
 
 func (c *Client) observerBaseURL() string {
 	addr := strings.TrimSpace(c.cfg.ObserverAddr)
