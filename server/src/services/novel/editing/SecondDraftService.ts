@@ -1052,6 +1052,7 @@ export async function undoSecondDraftReceipt(input: {
               afterUndoContent: reconstructedNext.content,
               fullyRestoredToBatchBaseline: allEntriesUndoneForChapter,
               baselineContent,
+              batchAppliedHashes: allChapterEntries.map((e) => e.afterContentHash),
             });
           } else {
             let latestCh = ch;
@@ -1123,6 +1124,7 @@ export async function undoSecondDraftReceipt(input: {
                 afterUndoContent: lastRestoredContent,
                 fullyRestoredToBatchBaseline: allEntriesUndoneForChapter,
                 baselineContent: allChapterEntries[0]?.beforeContent ?? lastRestoredContent,
+                batchAppliedHashes: allChapterEntries.map((e) => e.afterContentHash),
               });
             }
           }

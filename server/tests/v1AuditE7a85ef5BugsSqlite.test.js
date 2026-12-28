@@ -1,7 +1,10 @@
 require("../scripts/testing/sqlite-preload.cjs");
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const express = require("express");
+const { z } = require("zod");
 const { prisma } = require("../dist/db/prisma.js");
+const { registerNovelV1StudioRoutes } = require("../dist/modules/novel/production/http/novelV1StudioRoutes.js");
 const editing = require("../dist/services/novel/editing/index.js");
 const ctx = require("../dist/services/novel/context/index.js");
 const reader = require("../dist/services/novel/reader/index.js");
@@ -97,16 +100,65 @@ test("P0-1 D7 partial undo preserves stale invalidation; stacked batches & recom
     await editing.undoSecondDraftReceipt({ novelId, receipt: b1.undoReceipt });
     assert.equal(await staleCount(), 0);
 
-    // 3. Recomputed after edit, then undone back to original -> MUST re-mark stale > 0!
+    // 3. Recomputed ONLY chapter_summary after edit (reader_memory & rag_chunk still stale), then undo ->
+    //    chapter_summary MUST be re-marked stale, while untouched reader_memory & rag_chunk clear cleanly!
     const b3 = await editing.applySecondDraftProposals({
       novelId,
       proposals: [mkProposal(ch1, "b3", "river", "ocean", original)],
     });
-    await ctx.clearDerivedArtifactInvalidation({ novelId, chapterIds: [ch1, ch2] });
-    assert.equal(await staleCount(), 0);
+    await ctx.clearDerivedArtifactInvalidation({
+      novelId,
+      chapterIds: [ch1],
+      artifactKinds: ["chapter_summary"],
+    });
+    const staleBeforeUndo = await prisma.chapterArtifactSyncCheckpoint.findMany({
+      where: { novelId, status: "stale" },
+      select: { artifactType: true },
+    });
+    assert.equal(staleBeforeUndo.some((r) => r.artifactType.endsWith(":chapter_summary")), false);
+    assert.ok(staleBeforeUndo.length >= 2, "other un-recomputed kinds remain stale before undo");
+
     await editing.undoSecondDraftReceipt({ novelId, receipt: b3.undoReceipt });
     assert.equal((await prisma.chapter.findUnique({ where: { id: ch1 } })).content, original);
-    assert.ok((await staleCount()) > 0, "undoing an edit whose artifacts were already recomputed MUST re-mark stale");
+    const staleAfterUndo = await prisma.chapterArtifactSyncCheckpoint.findMany({
+      where: { novelId, status: "stale" },
+      select: { chapterId: true, artifactType: true, sourceType: true },
+    });
+    assert.equal(
+      staleAfterUndo.some((r) => r.chapterId === ch1 && r.artifactType === "derived_invalidation:chapter_summary"),
+      true,
+      "recomputed chapter_summary MUST be re-marked stale after undoing prose back to original",
+    );
+    assert.equal(
+      staleAfterUndo.some((r) => r.artifactType === "derived_invalidation:reader_memory" || r.artifactType === "derived_invalidation:rag_chunk"),
+      false,
+      "un-recomputed reader_memory/rag_chunk should be cleared cleanly on full undo",
+    );
+
+    // 4. Pre-existing unrelated stale marker (different contentHash) MUST be preserved on clean full undo
+    await prisma.chapterArtifactSyncCheckpoint.deleteMany({ where: { novelId } });
+    await prisma.chapterArtifactSyncCheckpoint.create({
+      data: {
+        novelId,
+        chapterId: ch1,
+        contentHash: "earlier-other-hash",
+        artifactType: "derived_invalidation:rag_chunk",
+        syncMode: "stale",
+        status: "stale",
+        sourceType: "change_impact_edit",
+        sourceStage: "chapter_1",
+        metadataJson: JSON.stringify({ sourceChapterId: ch1, artifactKind: "rag_chunk" }),
+      },
+    });
+    const b4 = await editing.applySecondDraftProposals({
+      novelId,
+      proposals: [mkProposal(ch1, "b4", "river", "stream", original)],
+    });
+    await editing.undoSecondDraftReceipt({ novelId, receipt: b4.undoReceipt });
+    const remainingPreExisting = await prisma.chapterArtifactSyncCheckpoint.findMany({
+      where: { novelId, status: "stale", contentHash: "earlier-other-hash" },
+    });
+    assert.equal(remainingPreExisting.length, 1, "pre-existing unrelated stale marker must never be cleared");
   } finally {
     await cleanupNovel(novelId);
   }
@@ -591,4 +643,45 @@ test("P1-5 F5 executionPlanGuard rejects zero budget and never mutates shared de
   assert.equal(stdBook.effectivePlan.budget.maxTotalChapterTokens, 60000);
   assert.equal(stdBook.effectivePlan.budget.maxModelCalls, 6);
   assert.deepEqual(planGuard.STANDARD_CHAPTER_EXECUTION_PLAN.budget, beforeDefault);
+});
+
+test("Review P2 HTTP route preserves optional sourceExactContentHash through Zod validation on /v1/second-draft/apply", async () => {
+  const novelId = "audit-fix-http-exact-hash";
+  const ch1 = `${novelId}-ch1`;
+  const original = "First river.\nSecond hill.";
+  await cleanupNovel(novelId);
+  await prisma.novel.create({ data: { id: novelId, title: "HTTP Exact Hash" } });
+  await prisma.chapter.create({ data: { id: ch1, novelId, order: 1, title: "第1章", content: original } });
+
+  const app = express();
+  app.use(express.json());
+  const router = express.Router();
+  registerNovelV1StudioRoutes({ router, idParamsSchema: z.object({ id: z.string().trim().min(1) }) });
+  app.use("/api/novels", router);
+  app.use((err, _req, res, _next) => {
+    res.status(err.statusCode || 500).json({ success: false, error: err.message });
+  });
+  const server = app.listen(0);
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const proposalWithExactHash = mkProposal(ch1, "p-exact", "river", "lake", original);
+    assert.ok(proposalWithExactHash.sourceExactContentHash);
+
+    // Author adds leading indentation and blank lines after proposal was generated
+    await prisma.chapter.update({ where: { id: ch1 }, data: { content: `\u3000\u3000${original}\n\n` } });
+
+    const res = await fetch(`${baseUrl}/api/novels/${novelId}/v1/second-draft/apply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ proposals: [proposalWithExactHash] }),
+    });
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.deepEqual(json.data.appliedIds, [], "sourceExactContentHash must survive HTTP Zod validation and reject formatting drift");
+    assert.equal(json.data.failedItems.length, 1);
+  } finally {
+    server.close();
+    await cleanupNovel(novelId);
+  }
 });

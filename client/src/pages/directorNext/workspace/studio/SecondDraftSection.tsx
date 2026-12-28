@@ -86,15 +86,25 @@ export function SecondDraftSection({
   const [sessionHydrated, setSessionHydrated] = useState(false);
   const persistSeqRef = useRef(0);
   const persistChainRef = useRef(Promise.resolve());
+  const persistFailedRef = useRef(false);
   const excludedIdsRef = useRef(excludedIds);
   const proposalStatusesRef = useRef(proposalStatuses);
-  const sessionMetaRef = useRef<{ sessionId: string | null; updatedAt: string | null }>({
+  const sessionMetaRef = useRef<{ sessionId: string | null; planId: string | null; updatedAt: string | null }>({
     sessionId: null,
+    planId: null,
     updatedAt: null,
   });
+  const syncSessionMeta = (next: {
+    sessionId: string | null;
+    planId: string | null;
+    updatedAt: string | null;
+  }) => {
+    sessionMetaRef.current = next;
+    setSessionId(next.sessionId);
+    setSessionUpdatedAt(next.updatedAt);
+  };
   excludedIdsRef.current = excludedIds;
   proposalStatusesRef.current = proposalStatuses;
-  sessionMetaRef.current = { sessionId, updatedAt: sessionUpdatedAt };
 
   const passLabel = (pass: SecondDraftPassType) => {
     switch (pass) {
@@ -139,8 +149,11 @@ export function SecondDraftSection({
     }
     if (pendingSession) {
       setPlan(pendingSession.plan);
-      setSessionId(pendingSession.sessionId);
-      setSessionUpdatedAt(pendingSession.updatedAt);
+      syncSessionMeta({
+        sessionId: pendingSession.sessionId,
+        planId: pendingSession.plan.planId,
+        updatedAt: pendingSession.updatedAt,
+      });
       setExcludedIds(new Set(pendingSession.excludedProposalIds));
       setProposalStatuses(pendingSession.proposalStatuses);
       setSelectedPasses(pendingSession.selectedPasses.length ? pendingSession.selectedPasses : CORE_PASSES);
@@ -180,23 +193,31 @@ export function SecondDraftSection({
           expectedPlanId: planId,
           ...(meta.updatedAt ? { expectedUpdatedAt: meta.updatedAt } : {}),
         });
-        if (seq !== persistSeqRef.current) return;
         if (!updated.success || !updated.data) {
           throw new Error(updated.error || t("readerStudio.secondDraft.runError"));
         }
-        setSessionId(updated.data.sessionId);
-        setSessionUpdatedAt(updated.data.updatedAt);
-        sessionMetaRef.current = {
-          sessionId: updated.data.sessionId,
-          updatedAt: updated.data.updatedAt,
-        };
+        // Always advance the persisted session version token so subsequent queued saves
+        // in the same window never reuse a stale `expectedUpdatedAt` from before this save.
+        if (sessionMetaRef.current.planId === null || sessionMetaRef.current.planId === updated.data.plan.planId) {
+          syncSessionMeta({
+            sessionId: updated.data.sessionId,
+            planId: updated.data.plan.planId,
+            updatedAt: updated.data.updatedAt,
+          });
+        }
+        persistFailedRef.current = false;
+        // Only the latest queued operation updates the visible checkbox state.
+        if (seq !== persistSeqRef.current) return;
         setExcludedIds(new Set(updated.data.excludedProposalIds));
         setProposalStatuses(updated.data.proposalStatuses);
         await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
       } catch (error) {
-        const isConflict = typeof error === "object" && error !== null
-          && "response" in error
-          && (error as { response?: { status?: number } }).response?.status === 409;
+        persistFailedRef.current = true;
+        const status = typeof error === "object" && error !== null
+          ? ((error as { status?: unknown; response?: { status?: unknown } }).status
+            ?? (error as { response?: { status?: unknown } }).response?.status)
+          : undefined;
+        const isConflict = status === 409;
         if (seq === persistSeqRef.current && !isConflict) {
           setExcludedIds(new Set(rollback.excludedIds));
           setProposalStatuses(rollback.proposalStatuses);
@@ -204,8 +225,9 @@ export function SecondDraftSection({
         throw error;
       }
     };
-    persistChainRef.current = persistChainRef.current.then(run, run);
-    return persistChainRef.current;
+    const nextPromise = persistChainRef.current.then(run, run);
+    persistChainRef.current = nextPromise;
+    return nextPromise;
   };
 
   const togglePass = (pass: SecondDraftPassType) => {
@@ -239,11 +261,15 @@ export function SecondDraftSection({
   const refreshSessionState = async () => {
     const response = await getNovelSecondDraftSession(novelId);
     if (response.success && response.data) {
+      persistFailedRef.current = false;
       setUndoReceipts(response.data.undoableReceipts);
       if (response.data.pendingSession) {
         setPlan(response.data.pendingSession.plan);
-        setSessionId(response.data.pendingSession.sessionId);
-        setSessionUpdatedAt(response.data.pendingSession.updatedAt);
+        syncSessionMeta({
+          sessionId: response.data.pendingSession.sessionId,
+          planId: response.data.pendingSession.plan.planId,
+          updatedAt: response.data.pendingSession.updatedAt,
+        });
         setExcludedIds(new Set(response.data.pendingSession.excludedProposalIds));
         setProposalStatuses(response.data.pendingSession.proposalStatuses);
         setNextPassHint(response.data.pendingSession.nextPassHint);
@@ -255,8 +281,7 @@ export function SecondDraftSection({
         setBatchCompleted(false);
       } else {
         setPlan(null);
-        setSessionId(null);
-        setSessionUpdatedAt(null);
+        syncSessionMeta({ sessionId: null, planId: null, updatedAt: null });
         setExcludedIds(new Set());
         setProposalStatuses({});
         setNextPassHint(null);
@@ -305,7 +330,16 @@ export function SecondDraftSection({
   const applyMutation = useMutation({
     mutationFn: async () => {
       if (!plan) throw new Error(t("readerStudio.secondDraft.runError"));
-      await persistChainRef.current.catch(() => undefined);
+      try {
+        await persistChainRef.current;
+      } catch (persistError) {
+        throw persistError instanceof Error
+          ? persistError
+          : new Error(t("readerStudio.secondDraft.runError"));
+      }
+      if (persistFailedRef.current) {
+        throw new Error(t("readerStudio.secondDraft.runError"));
+      }
       const currentExcluded = excludedIdsRef.current;
       const currentStatuses = proposalStatusesRef.current;
       const selectedProposals = plan.proposals.filter((proposal) => {

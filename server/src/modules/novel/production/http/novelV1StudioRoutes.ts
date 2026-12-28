@@ -139,6 +139,7 @@ const secondDraftProposalItemSchema = z.object({
   chapterOrder: z.number().int().min(1),
   chapterTitle: z.string(),
   sourceContentHash: z.string().trim().min(1),
+  sourceExactContentHash: z.string().trim().min(1).optional(),
   isWholeChapterRewrite: z.boolean(),
   targetQuote: z.string().min(1),
   replacementText: z.string(),
@@ -158,6 +159,8 @@ const secondDraftUndoEntrySchema = z.object({
   afterContent: z.string().optional(),
   beforeContentHash: z.string().trim().min(1),
   afterContentHash: z.string().trim().min(1),
+  beforeExactContentHash: z.string().trim().min(1).optional(),
+  afterExactContentHash: z.string().trim().min(1).optional(),
 });
 
 const secondDraftUndoReceiptSchema = z.object({
