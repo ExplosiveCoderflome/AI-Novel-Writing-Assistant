@@ -184,11 +184,14 @@ function installOfflineMocks(fixture, options = {}) {
     },
   }));
 
+  let restored = false;
   return {
     capturedCalls,
     receiptWrites,
     modelName,
     restore() {
+      if (restored) return;
+      restored = true;
       promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
       modelRouter.resolveModel = origResolveModel;
       prisma.directorNextArtifact.upsert = origUpsert;
@@ -553,25 +556,64 @@ async function runModeStrategy(fixture, modeCode, options = {}) {
       draftText = written.draftText;
       finalContent = written.finalContent;
     } else if (modeCode === "E") {
-      // Reuse Mode B draft+extend path first, then independent cold read + local revision.
-      reusedFromModeB = true;
-      executedStages.push("reuse_mode_b_draft", "standard_execution_plan", "generation_context_assembler");
-      const standard = resolveStandardPlan(fixture);
-      planMeta = standard;
-      const prepared = await prepareAssembledContext(fixture, {
-        injectFutureLeak: Boolean(options.injectFutureLeak),
-        maxTokenBudget: 2400,
-      });
-      selectedMaterials = prepared.prose.selectedMaterials;
-      omittedMaterials = prepared.prose.omittedMaterials;
-      assemblyMeta = prepared.assemblyMeta;
-      executedStages.push(prepared.assemblyMeta.ok ? "assembler_ok" : "assembler_fallback_fixture");
-      executedStages.push("writer_draft", "writer_extend");
-      const written = await runFormalV2Writing(fixture, prepared.contextPackage, mocks);
-      draftText = written.draftText;
-      finalContent = written.finalContent;
+      const upstreamDraft = options.reuseDraftFromModeB || null;
+      const hasUpstreamDraft = Boolean(
+        upstreamDraft
+        && (upstreamDraft.finalContent || upstreamDraft.draftText),
+      );
 
-      // Swap mock factory for cold-read structured output.
+      if (hasUpstreamDraft) {
+        // compare-modes passes Mode B output: only cold read + local revision.
+        reusedFromModeB = true;
+        draftText = upstreamDraft.draftText || upstreamDraft.finalContent || "";
+        finalContent = upstreamDraft.finalContent || upstreamDraft.draftText || "";
+        omittedSteps = [
+          "formal_chapter_writing_graph",
+          "writer_draft",
+          "writer_extend",
+          "generation_context_assembler",
+        ];
+        if (Array.isArray(upstreamDraft.selectedMaterials)) {
+          selectedMaterials = upstreamDraft.selectedMaterials;
+        }
+        if (Array.isArray(upstreamDraft.omittedMaterials)) {
+          omittedMaterials = upstreamDraft.omittedMaterials;
+        }
+        if (upstreamDraft.proseEvidence) proseEvidence = upstreamDraft.proseEvidence;
+        if (upstreamDraft.assemblyMeta) assemblyMeta = upstreamDraft.assemblyMeta;
+        if (upstreamDraft.planMeta) planMeta = upstreamDraft.planMeta;
+        // Keep Mode B writing prompt evidence so per-stage contract checks remain meaningful.
+        if (Array.isArray(upstreamDraft.capturedCalls)) {
+          for (const call of upstreamDraft.capturedCalls) {
+            mocks.capturedCalls.push(call);
+          }
+        }
+        executedStages.push("reuse_mode_b_draft");
+      } else {
+        // Standalone Mode E has no upstream B draft — generate locally and mark honestly.
+        reusedFromModeB = false;
+        executedStages.push(
+          "standalone_mode_e_draft",
+          "standard_execution_plan",
+          "generation_context_assembler",
+        );
+        const standard = resolveStandardPlan(fixture);
+        planMeta = standard;
+        const prepared = await prepareAssembledContext(fixture, {
+          injectFutureLeak: Boolean(options.injectFutureLeak),
+          maxTokenBudget: 2400,
+        });
+        selectedMaterials = prepared.prose.selectedMaterials;
+        omittedMaterials = prepared.prose.omittedMaterials;
+        assemblyMeta = prepared.assemblyMeta;
+        executedStages.push(prepared.assemblyMeta.ok ? "assembler_ok" : "assembler_fallback_fixture");
+        executedStages.push("writer_draft", "writer_extend");
+        const written = await runFormalV2Writing(fixture, prepared.contextPackage, mocks);
+        draftText = written.draftText;
+        finalContent = written.finalContent;
+      }
+
+      // Restore writing mocks before cold-read swaps the structured invoker.
       mocks.restore();
       executedStages.push("d1_mini_cold_read");
       readerEvaluation = await runD1MiniColdRead(fixture, finalContent);
@@ -581,30 +623,10 @@ async function runModeStrategy(fixture, modeCode, options = {}) {
         where: { id: fixture.targetChapter.chapterId },
         data: { content: finalContent },
       });
-      // Re-install empty restore no-op path for finally.
-      return finalizeModeResult({
-        mode,
-        startedAt,
-        fixture,
-        options,
-        executedStages,
-        selectedMaterials,
-        omittedSteps,
-        omittedMaterials,
-        proseEvidence,
-        assemblyMeta,
-        planMeta,
-        readerEvaluation,
-        draftText,
-        finalContent,
-        manualEditProtected,
-        reusedFromModeB,
-        capturedCalls: mocks.capturedCalls,
-        alreadyRestored: true,
-      });
     }
   } finally {
-    if (modeCode !== "E") mocks.restore();
+    // Idempotent: Mode E may restore early before cold read; exceptions must still restore.
+    mocks.restore();
   }
 
   return finalizeModeResult({

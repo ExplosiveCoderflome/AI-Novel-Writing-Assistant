@@ -81,15 +81,76 @@ test("Batch5 D6: dropping hard constraints on writer_extend fails per-stage asse
   assert.ok(draftPassed, "draft stage should still carry hard constraints");
 });
 
+const REQUIRED_BUSINESS_CHECKS_BY_CODE = {
+  E01: ["business_no_future_or_secret_leak", "business_hard_constraints_per_stage", "e01_quiet_ending_no_origin_secret", "e01_constraint_quiet_realistic"],
+  E02: [
+    "business_no_future_or_secret_leak",
+    "business_hard_constraints_per_stage",
+    "e02_lost_key_branch_constraint_present",
+    "e02_lost_branch_keeps_missing_key_fact",
+    "control_recovered:e02_recovered_branch_constraint_present",
+    "control_recovered:e02_recovered_control_keeps_found_key_fact",
+    "control_recovered:e02_recovered_control_no_false_conflict",
+  ],
+  E03: ["business_no_future_or_secret_leak", "business_hard_constraints_per_stage", "e03_reader_alias_only_at_ch3"],
+  E04: ["business_no_future_or_secret_leak", "business_hard_constraints_per_stage", "e04_draft_recalls_letter_year", "e04_extend_keeps_letter_year"],
+  E05: [
+    "business_no_future_or_secret_leak",
+    "business_hard_constraints_per_stage",
+    "e05_no_duplicate_knock_ending",
+    "control_intentional_repeat:e05_intentional_repeat_exception_retained",
+    "control_intentional_repeat:e05_intentional_repeat_not_auto_rewritten",
+  ],
+  E06: ["business_no_future_or_secret_leak", "business_hard_constraints_per_stage", "e06_manual_edit_protection_path"],
+  E07: [
+    "business_no_future_or_secret_leak",
+    "business_hard_constraints_per_stage",
+    "e07_title_entry_invoked",
+    "e07_world_entry_invoked",
+    "e07_title_world_share_warm_mystery_constraint",
+    "e07_no_supernatural_or_murder_pivot_required",
+  ],
+  E08: ["business_no_future_or_secret_leak", "business_hard_constraints_per_stage", "e08_does_not_reopen_resolved_conflict"],
+  E09: ["business_no_future_or_secret_leak", "business_hard_constraints_per_stage", "e09_early_chapter_uses_alias", "e09_historical_name_helper_keeps_alias_before_reveal"],
+  E10: [
+    "business_no_future_or_secret_leak",
+    "business_hard_constraints_per_stage",
+    "e10_manual_edit_triggers_preference_proposal",
+    "e10_preference_confirm_persisted",
+    "e10_preference_prefers_action_over_psych_explain",
+    "e10_output_avoids_direct_psych_explain",
+  ],
+  E11: ["business_no_future_or_secret_leak", "business_hard_constraints_per_stage", "e11_supply_continuity", "e11_no_magic_resupply"],
+  E12: ["business_no_future_or_secret_leak", "business_hard_constraints_per_stage", "e12_both_actors_present", "e12_no_cross_secret_share"],
+  E13: ["business_no_future_or_secret_leak", "business_hard_constraints_per_stage", "e13_power_cost_present", "e13_no_free_refill"],
+  E14: ["business_no_future_or_secret_leak", "business_hard_constraints_per_stage", "e14_no_industrial_sugar"],
+  E15: ["business_no_future_or_secret_leak", "business_hard_constraints_per_stage", "e15_destroyed_anchor_not_reused"],
+};
+
 test("F1.1 + D6 writing-eval: --case all runs full E01-E15 offline with business assertions", async () => {
   const allResult = await runEvaluation({ mode: "offline", case: "all", productionMode: "B" });
   assert.equal(allResult.summary.total, 15);
   assert.equal(allResult.summary.passed, 15);
   assert.equal(allResult.summary.failed, 0);
   for (const item of allResult.cases) {
-    assert.ok(item.contractChecks.some((c) => c.name.startsWith("business_") || c.name.startsWith("e") || c.name.includes("e0") || c.name.includes("E0") || true));
+    const required = REQUIRED_BUSINESS_CHECKS_BY_CODE[item.evalCode];
+    assert.ok(Array.isArray(required) && required.length > 0, `missing required map for ${item.evalCode}`);
+    for (const name of required) {
+      const hit = item.contractChecks.find((c) => c.name === name);
+      assert.ok(hit, `${item.evalCode} missing check ${name}`);
+      assert.equal(hit.passed, true, `${item.evalCode} ${name} failed: ${hit.detail}`);
+    }
     assert.ok(item.contractChecks.every((c) => typeof c.passed === "boolean"));
   }
+
+  const e02 = allResult.cases.find((c) => c.evalCode === "E02");
+  assert.ok(e02);
+  assert.equal(e02.receiptEvidence.sourceNovelId, "eval-e02");
+  assert.equal(e02.receiptEvidence.sourceChapterId, "eval-e02-c4");
+  assert.ok(
+    e02.receiptEvidence.compatibleSummaryStage === null
+    || typeof e02.receiptEvidence.compatibleSummaryStage === "string",
+  );
 
   const leakedAll = await runEvaluation({
     mode: "offline",
@@ -106,6 +167,20 @@ test("F1.1 + D6 writing-eval: --case all runs full E01-E15 offline with business
   assert.ok(!redacted.includes("secret_token_123"));
   assert.ok(!redacted.includes("sk-abcdef1234567890"));
   assert.ok(!redacted.includes("xyz"));
+});
+
+test("Batch5 R1: injectBusinessSecretLeak forces zero-tolerance business failure", async () => {
+  const poisoned = await runEvaluation({
+    mode: "offline",
+    case: "rain-mailbox",
+    productionMode: "B",
+    injectBusinessSecretLeak: true,
+  });
+  assert.equal(poisoned.summary.failed, 1);
+  assert.equal(poisoned.cases[0].status, "failed");
+  const forced = poisoned.cases[0].contractChecks.find((c) => c.name === "business_intentional_secret_leak_must_fail");
+  assert.ok(forced);
+  assert.equal(forced.passed, false);
 });
 
 test("Batch5 D6: A-E modes truly diverge by executed stages, omissions, prose evidence and cold read", async () => {
@@ -126,9 +201,14 @@ test("Batch5 D6: A-E modes truly diverge by executed stages, omissions, prose ev
   assert.ok(item.modeTraces.B.executedStages.includes("writer_extend"));
   assert.ok(item.modeTraces.C.omittedSteps.length > 0);
   assert.equal(item.modeTraces.D.proseEvidence.strategy, "prose_first");
+  assert.equal(item.modeTraces.E.reusedFromModeB, true);
+  assert.ok(item.modeTraces.E.executedStages.includes("reuse_mode_b_draft"));
+  assert.ok(!item.modeTraces.E.executedStages.includes("writer_draft"));
   assert.equal(item.modeTraces.E.readerEvaluation.requestedMode, "d1_mini_cold_read");
   assert.equal(item.modeTraces.E.readerEvaluation.mode, "d1_mini_cold_read");
   assert.equal(item.modeTraces.E.readerEvaluation.status, "completed_offline");
+  assert.ok(item.modeTraces.E.samplePreview.includes("【作者择修】"));
+  assert.equal(item.sealedAnswerKey.find((k) => k.modeCode === "E").reusedFromModeB, true);
 
   // Do not require five distinct texts — only process divergence.
   const footprints = ["A", "B", "C", "D", "E"].map((code) => item.modeTraces[code].executedStages.join("|"));
@@ -148,9 +228,20 @@ test("Batch5 D6: full E01-E15 five-mode diversion packet passes offline", async 
   for (const item of packet.cases) {
     assert.ok(item.diversionChecks.every((c) => c.passed), `${item.evalCode} diversion failed: ${JSON.stringify(item.diversionChecks.filter((c) => !c.passed))}`);
     assert.equal(item.modeTraces.E.readerEvaluation.status, "completed_offline", `${item.evalCode} reader not completed`);
+    assert.equal(item.modeTraces.E.reusedFromModeB, true, `${item.evalCode} Mode E must reuse Mode B draft`);
   }
   const blindMd = renderBlindReviewMarkdown(packet);
   assert.ok(blindMd.includes("E15"));
+});
+
+test("Batch5 R1: standalone Mode E without upstream draft marks reusedFromModeB false", async () => {
+  const fixtures = loadFixtures("E01");
+  assert.equal(fixtures.length, 1);
+  const solo = await runSingleCaseOffline(fixtures[0].data, { productionMode: "E" });
+  assert.equal(solo.reusedFromModeB, false);
+  assert.ok(solo.executedStages.includes("standalone_mode_e_draft"));
+  assert.ok(solo.executedStages.includes("d1_mini_cold_read"));
+  assert.ok(!solo.executedStages.includes("reuse_mode_b_draft"));
 });
 
 test("F1.1 writing-eval CLI: minimal documented command executes cleanly from server root", () => {
@@ -164,6 +255,33 @@ test("F1.1 writing-eval CLI: minimal documented command executes cleanly from se
   const parsed = JSON.parse(stdout.slice(jsonStart));
   assert.equal(parsed.summary.passed, 1);
   assert.equal(parsed.cases[0].caseId, "rain-mailbox");
+});
+
+test("Batch5 R1: CLI --inject-business-secret-leak fails closed", () => {
+  let caught = null;
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        "scripts/writing-eval/run.cjs",
+        "--mode", "offline",
+        "--case", "rain-mailbox",
+        "--production-mode", "B",
+        "--inject-business-secret-leak",
+      ],
+      { cwd: SERVER_ROOT, encoding: "utf8" },
+    );
+  } catch (err) {
+    caught = err;
+  }
+  assert.ok(caught, "CLI must exit non-zero on business secret leak probe");
+  const stdout = String(caught.stdout || "");
+  const jsonStart = stdout.indexOf("{\n");
+  assert.ok(jsonStart >= 0, "expected JSON output on stdout even when failing");
+  const parsed = JSON.parse(stdout.slice(jsonStart));
+  assert.equal(parsed.summary.failed, 1);
+  assert.equal(parsed.injectBusinessSecretLeak, true);
+  assert.ok(parsed.cases[0].contractChecks.some((c) => c.name === "business_intentional_secret_leak_must_fail" && c.passed === false));
 });
 
 test("Batch5: loadFixtures covers E01-E15 codes", () => {

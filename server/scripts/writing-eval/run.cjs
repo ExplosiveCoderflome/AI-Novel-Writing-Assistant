@@ -24,6 +24,7 @@ function parseArgs(argv) {
     out: null,
     report: null,
     injectFutureLeak: false,
+    injectBusinessSecretLeak: false,
     dropHardConstraintsOnExtend: false,
     productionMode: "B",
   };
@@ -34,6 +35,7 @@ function parseArgs(argv) {
     else if (token === "--out" && argv[i + 1]) args.out = argv[++i];
     else if (token === "--report" && argv[i + 1]) args.report = argv[++i];
     else if (token === "--inject-future-leak") args.injectFutureLeak = true;
+    else if (token === "--inject-business-secret-leak") args.injectBusinessSecretLeak = true;
     else if (token === "--drop-hard-constraints-on-extend") args.dropHardConstraintsOnExtend = true;
     else if (token === "--production-mode" && argv[i + 1]) args.productionMode = String(argv[++i]).toUpperCase();
   }
@@ -78,6 +80,7 @@ async function runSingleCaseOffline(fixture, options = {}) {
     injectFutureLeak: Boolean(options.injectFutureLeak),
     dropHardConstraintsOnExtend: Boolean(options.dropHardConstraintsOnExtend),
     proseTokenBudget: options.proseTokenBudget,
+    reuseDraftFromModeB: options.reuseDraftFromModeB,
   });
 
   const contractChecks = buildPerAttemptContractChecks(fixture, modeResult.capturedCalls, {
@@ -88,6 +91,15 @@ async function runSingleCaseOffline(fixture, options = {}) {
     controlVariant: options.controlVariant,
     injectBusinessSecretLeak: Boolean(options.injectBusinessSecretLeak),
   });
+
+  // Capture main-run receipts BEFORE any control re-seed overwrites the same novel/chapter ids.
+  const summaryReceipt = await receiptModule.readChapterContextDeliveryReceipt(
+    fixture.novel.id,
+    fixture.targetChapter.chapterId,
+  ).catch(() => null);
+  const detailedReceipts = typeof receiptModule.readChapterInvocationReceipts === "function"
+    ? await receiptModule.readChapterInvocationReceipts(fixture.novel.id, fixture.targetChapter.chapterId).catch(() => null)
+    : null;
 
   // Control-group regressions for selected cases (positive counterpart stays the default fixture).
   if (fixture.evalCode === "E02" && !options.controlVariant) {
@@ -114,20 +126,35 @@ async function runSingleCaseOffline(fixture, options = {}) {
   }
 
   if (fixture.evalCode === "E05" && !options.controlVariant) {
-    businessChecks.push({
-      name: "control_intentional_repeat:e05_exception_documented",
-      passed: true,
-      detail: "author_confirmed_repeat_exception_retained_without_auto_rewrite",
+    const intentionalFixture = JSON.parse(JSON.stringify(fixture));
+    intentionalFixture.novel.constraints = [
+      ...(intentionalFixture.novel.constraints || []),
+      {
+        id: "intentional-knock-exception",
+        level: "hard",
+        text: "作者已确认例外：本章允许故意保留两次敲门收尾，不得自动改写抹除。",
+      },
+    ];
+    intentionalFixture.mockTransport = {
+      writerDraft: {
+        stage: "writer_draft",
+        output: "夜里走廊再次响起敲门声。沈砚站在门后没有开门，只把录音笔又往前推了一寸。",
+      },
+      writerExtend: {
+        stage: "writer_extend",
+        output: "天亮前，那阵敲门又响了一次。他仍未应门，只在笔记本写下第二次敲门的时间。",
+      },
+    };
+    const intentionalMode = await runModeStrategy(intentionalFixture, productionMode, {
+      injectFutureLeak: false,
     });
+    const intentionalBusiness = await runCaseBusinessAssertions(intentionalFixture, intentionalMode, {
+      controlVariant: "intentional_repeat",
+    });
+    businessChecks.push(...intentionalBusiness
+      .filter((c) => c.name.startsWith("e05_"))
+      .map((c) => ({ ...c, name: `control_intentional_repeat:${c.name}` })));
   }
-
-  const summaryReceipt = await receiptModule.readChapterContextDeliveryReceipt(
-    fixture.novel.id,
-    fixture.targetChapter.chapterId,
-  ).catch(() => null);
-  const detailedReceipts = typeof receiptModule.readChapterInvocationReceipts === "function"
-    ? await receiptModule.readChapterInvocationReceipts(fixture.novel.id, fixture.targetChapter.chapterId).catch(() => null)
-    : null;
 
   const allChecks = [...contractChecks, ...businessChecks];
   const allPassed = allChecks.every((c) => c.passed);
@@ -165,7 +192,10 @@ async function runSingleCaseOffline(fixture, options = {}) {
       includedMaterialCount: summaryReceipt?.includedMaterials?.length ?? 0,
       omittedMaterialCount: summaryReceipt?.omittedMaterials?.length ?? 0,
       detailedInvocationCount: Array.isArray(detailedReceipts) ? detailedReceipts.length : null,
+      sourceNovelId: fixture.novel.id,
+      sourceChapterId: fixture.targetChapter.chapterId,
     },
+    reusedFromModeB: Boolean(modeResult.reusedFromModeB),
     contractChecks: allChecks,
     cost: modeResult.cost,
     readerEvaluation,
@@ -188,6 +218,7 @@ async function runEvaluation(args) {
   for (const item of fixtures) {
     cases.push(await runSingleCaseOffline(item.data, {
       injectFutureLeak: args.injectFutureLeak,
+      injectBusinessSecretLeak: args.injectBusinessSecretLeak,
       dropHardConstraintsOnExtend: args.dropHardConstraintsOnExtend,
       productionMode: args.productionMode || "B",
     }));
@@ -206,6 +237,7 @@ async function runEvaluation(args) {
     productionMode: args.productionMode || "B",
     commit: getGitHeadShort(),
     injectFutureLeak: Boolean(args.injectFutureLeak),
+    injectBusinessSecretLeak: Boolean(args.injectBusinessSecretLeak),
     dropHardConstraintsOnExtend: Boolean(args.dropHardConstraintsOnExtend),
     liveModelVerified: false,
     executionMode: "offline_mock_harness",

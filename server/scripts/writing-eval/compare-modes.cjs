@@ -43,6 +43,9 @@ function summarizeModeTrace(modeResult, contractChecks, businessChecks) {
     assembly: modeResult.assembly,
     executionPlan: modeResult.executionPlan,
     readerEvaluation: modeResult.readerEvaluation,
+    reusedFromModeB: Boolean(modeResult.reusedFromModeB),
+    draftText: modeResult.draftText || "",
+    finalContent: modeResult.finalContent || "",
     cost: modeResult.cost,
     samplePreview: modeResult.samplePreview || modeResult.finalContent || "",
     failedChecks: allChecks.filter((c) => !c.passed).map((c) => ({
@@ -51,11 +54,24 @@ function summarizeModeTrace(modeResult, contractChecks, businessChecks) {
       attempt: c.attempt || null,
       detail: c.detail,
     })),
+    // Internal hand-off fields for Mode E reuse (stripped from blind packet consumers via sealed key).
+    _reusePayload: {
+      draftText: modeResult.draftText || "",
+      finalContent: modeResult.finalContent || "",
+      selectedMaterials: modeResult.selectedMaterials,
+      omittedMaterials: modeResult.omittedMaterials,
+      proseEvidence: modeResult.proseEvidence,
+      assemblyMeta: modeResult.assembly
+        ? { ok: modeResult.assembly.ok, selectedGroups: modeResult.assembly.selectedGroups, error: modeResult.assembly.error }
+        : null,
+      planMeta: null,
+      capturedCalls: modeResult.capturedCalls || [],
+    },
   };
 }
 
-async function runModeForFixture(fixture, modeCode) {
-  const modeResult = await runModeStrategy(fixture, modeCode, {});
+async function runModeForFixture(fixture, modeCode, options = {}) {
+  const modeResult = await runModeStrategy(fixture, modeCode, options);
   const contractChecks = buildPerAttemptContractChecks(fixture, modeResult.capturedCalls, {
     manualEditProtected: modeResult.manualEditProtected,
   });
@@ -80,7 +96,26 @@ async function buildFiveModeComparisonPacket(options = {}) {
   for (const fixture of fixtures) {
     const modeTraces = {};
     for (const mode of PRODUCTION_MODES) {
-      modeTraces[mode.code] = await runModeForFixture(fixture, mode.code);
+      if (mode.code === "E") {
+        const modeB = modeTraces.B;
+        modeTraces.E = await runModeForFixture(fixture, "E", {
+          reuseDraftFromModeB: modeB?._reusePayload || {
+            draftText: modeB?.draftText || "",
+            finalContent: modeB?.finalContent || modeB?.samplePreview || "",
+            selectedMaterials: modeB?.selectedMaterials,
+            omittedMaterials: modeB?.omittedMaterials,
+            proseEvidence: modeB?.proseEvidence,
+            capturedCalls: [],
+          },
+        });
+      } else {
+        modeTraces[mode.code] = await runModeForFixture(fixture, mode.code);
+      }
+    }
+
+    // Drop internal hand-off payloads before packaging the public comparison result.
+    for (const code of Object.keys(modeTraces)) {
+      delete modeTraces[code]._reusePayload;
     }
 
     const passed = Object.values(modeTraces).every((t) => t.offlineContractPass);
@@ -102,6 +137,7 @@ async function buildFiveModeComparisonPacket(options = {}) {
       executedStages: modeTraces[mode.code].executedStages,
       omittedSteps: modeTraces[mode.code].omittedSteps,
       transportCallCount: modeTraces[mode.code].transportCallCount,
+      reusedFromModeB: Boolean(modeTraces[mode.code].reusedFromModeB),
       readerEvaluationStatus: modeTraces[mode.code].readerEvaluation?.status ?? "未测",
       costStatus: modeTraces[mode.code].cost?.status ?? "unknown",
     }));
@@ -137,14 +173,17 @@ async function buildFiveModeComparisonPacket(options = {}) {
       },
       {
         name: "mode_E_runs_d1_mini_after_b_draft",
-        passed: modeTraces.E.executedStages.includes("d1_mini_cold_read")
+        passed: modeTraces.E.reusedFromModeB === true
+          && modeTraces.E.executedStages.includes("reuse_mode_b_draft")
+          && modeTraces.E.executedStages.includes("d1_mini_cold_read")
+          && !modeTraces.E.executedStages.includes("writer_draft")
           && modeTraces.E.readerEvaluation?.requestedMode === "d1_mini_cold_read"
           && modeTraces.E.readerEvaluation?.status === "completed_offline"
           && (
             modeTraces.E.readerEvaluation?.mode === "d1_mini_cold_read"
             || modeTraces.E.readerEvaluation?.mode === "cumulative_chapter_read"
           ),
-        detail: `reader=${modeTraces.E.readerEvaluation?.status || "missing"} mode=${modeTraces.E.readerEvaluation?.mode || "missing"}`,
+        detail: `reused=${modeTraces.E.reusedFromModeB} stages=${modeTraces.E.executedStages.join(",")} reader=${modeTraces.E.readerEvaluation?.status || "missing"} mode=${modeTraces.E.readerEvaluation?.mode || "missing"}`,
       },
       {
         name: "modes_expose_process_divergence",

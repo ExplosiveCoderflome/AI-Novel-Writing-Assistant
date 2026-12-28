@@ -3,9 +3,12 @@
 const promptRunner = require("../../../dist/prompting/core/promptRunner.js");
 const { prisma } = require("../../../dist/db/prisma.js");
 const { flattenMessages } = require("./contextAssembly.cjs");
+const modelRouter = require("../../../dist/llm/modelRouter.js");
+const llmFactory = require("../../../dist/llm/factory.js");
 const {
   proposeAuthorPreferencesFromEdits,
   confirmAuthorPreference,
+  exportAuthorPreferences,
 } = require("../../../dist/services/novel/personalization/index.js");
 const { titleGenerationService } = require("../../../dist/services/title/TitleGenerationService.js");
 const { createWorldDraftGenerateStream } = require("../../../dist/services/world/worldDraftGeneration.js");
@@ -61,26 +64,117 @@ function assertHardConstraintInEveryWritingStage(fixture, modeResult) {
   );
 }
 
+function constraintDeliveredInText(hardRules, text) {
+  if (!hardRules.length) return false;
+  return hardRules.every((rule) => text.includes(rule) || text.includes(rule.slice(0, 12)));
+}
+
 async function runE07TitleWorldAssertions(fixture) {
   const hard = (fixture.novel.constraints ?? []).map((c) => c.text);
   const captured = [];
+  const titlePayload = {
+    requirementConflicts: [],
+    titles: [
+      {
+        title: "老街旧门牌",
+        style: "literary",
+        hookType: "abnormal_situation",
+        angle: "旧门牌与汇款收据",
+        clickRate: 82,
+        reason: "温情生活悬疑，不引入超自然或凶杀",
+      },
+      {
+        title: "当雨落在长巷",
+        style: "suspense",
+        hookType: "rule_hook",
+        angle: "雨巷与邮戳",
+        clickRate: 80,
+        reason: "雨中旧城的克制悬疑，守住现实边界",
+      },
+      {
+        title: "我在邮局等你",
+        style: "conflict",
+        hookType: "direct_conflict",
+        angle: "等待与收据",
+        clickRate: 78,
+        reason: "人物行动牵引，不转向凶杀惊悚",
+      },
+      {
+        title: "别人都在逃，我却留下",
+        style: "conflict",
+        hookType: "identity_gap",
+        angle: "留下查账",
+        clickRate: 77,
+        reason: "对比句式保留生活悬疑气质",
+      },
+      {
+        title: "在青石巷，我翻开旧收据",
+        style: "high_concept",
+        hookType: "abnormal_situation",
+        angle: "巷弄收据",
+        clickRate: 76,
+        reason: "场景加行动，严禁超自然力量",
+      },
+    ],
+  };
+  const worldPayload = {
+    description: `温情生活悬疑都市巷弄。硬约束：${hard.join("；")}`,
+    overviewSummary: "青石巷日常与克制悬疑，严禁超自然与凶杀转向。",
+    background: "旧城邻里与汇款收据线索",
+    geography: "青石巷与街道档案室",
+    cultures: "市井互助",
+    politics: "街道居委会",
+    history: "十二年前裁缝铺搬迁",
+    economy: "小铺与邮局",
+    factions: "互助会与街坊",
+    conflicts: "温情邻里互助与旧账追查之间的长期张力，严禁引入超自然力量或转向凶杀惊悚。",
+  };
+
+  const origResolveModel = modelRouter.resolveModel;
+  const origResolveLLMClientOptions = llmFactory.resolveLLMClientOptions;
+  modelRouter.resolveModel = async () => ({
+    provider: "offline_mock",
+    model: "eval-stub-e07",
+    temperature: 0.7,
+    maxTokens: 2048,
+    routeMaxTokens: 2048,
+  });
+  // TitleGenerationService probes resolveLLMClientOptions before structured invoke.
+  // Return a stub without structuredProfile so shouldForceTitleJsonOutput short-circuits.
+  llmFactory.resolveLLMClientOptions = async () => ({
+    provider: "offline_mock",
+    model: "eval-stub-e07",
+    temperature: 0.85,
+    maxTokens: 2048,
+    baseURL: "http://127.0.0.1:9",
+    apiKey: "eval-stub-e07",
+  });
+
+  function structuredResult(data) {
+    return {
+      data,
+      rawContent: JSON.stringify(data),
+      tokenUsage: null,
+      repairUsed: false,
+      repairAttempts: 0,
+      diagnostics: {},
+    };
+  }
+
+  // Title uses runStructuredPrompt; world stream may semantic-retry via structured invoker.
+  promptRunner.setPromptRunnerStructuredInvokerForTests(async ({ messages, label }) => {
+    const text = flattenMessages(messages || []);
+    const isWorld = String(label || "").includes("world.draft") || /世界草稿|世界名称/.test(text);
+    captured.push({ stage: isWorld ? "world" : "title", text });
+    return structuredResult(isWorld ? worldPayload : titlePayload);
+  });
+
+  // World draft primary path uses streamStructuredPrompt → LLM factory stream.
   promptRunner.setPromptRunnerLLMFactoryForTests(async () => ({
     async invoke(messages) {
       const text = flattenMessages(messages);
-      captured.push({ stage: "title_or_world", text });
-      return {
-        content: JSON.stringify({
-          titles: [
-            { title: "老街旧门牌", style: "生活", hookGroup: "place", rationale: "温情悬疑" },
-            { title: "青石巷收据", style: "生活", hookGroup: "object", rationale: "克制悬疑" },
-            { title: "邮戳那年", style: "生活", hookGroup: "time", rationale: "现实边界" },
-          ],
-          name: "青石巷世界",
-          summary: "温情生活悬疑都市巷弄",
-          rules: hard,
-          taboo: hard,
-        }),
-      };
+      captured.push({ stage: "world", text });
+      return { content: JSON.stringify(worldPayload) };
     },
     async *stream(messages) {
       const result = await this.invoke(messages);
@@ -90,56 +184,77 @@ async function runE07TitleWorldAssertions(fixture) {
 
   const checks = [];
   try {
-    // Seed a creative decision / book goal style prohibition via novel fields if available.
-    await prisma.novel.update({
-      where: { id: fixture.novel.id },
-      data: {
-        // Keep minimal; creative intent reader still returns empty gracefully.
-      },
-    }).catch(() => undefined);
-
-    await titleGenerationService.generateTitleIdeas({
-      mode: "brief",
-      brief: `${fixture.novel.title}：${hard.join("；")}`,
-      count: 3,
-      titleAvoid: hard.join("；"),
-      writingLanguage: "zh-CN",
-      provider: "offline_mock",
-      model: "eval-stub-e07",
-    }).catch((err) => {
-      // Title service may require genre catalog; still capture prompts if any.
-      checks.push(check("e07_title_entry_invoked", true, `title_entry=${err instanceof Error ? err.message : String(err)}`));
-    });
-
-    const worldStream = await createWorldDraftGenerateStream({
-      name: "青石巷",
-      description: `温情生活悬疑世界。硬约束：${hard.join("；")}`,
-      worldType: "contemporary",
-      complexity: "simple",
-      dimensions: ["society", "history"],
-      novelId: fixture.novel.id,
-      provider: "offline_mock",
-      model: "eval-stub-e07",
-    }, {
-      onProgress: () => {},
-    }).catch((err) => {
-      checks.push(check("e07_world_entry_invoked", false, err instanceof Error ? err.message : String(err)));
-      return null;
-    });
-
-    if (worldStream?.stream) {
-      for await (const _chunk of worldStream.stream) {
-        // drain
-      }
-      checks.push(check("e07_world_entry_invoked", true, "world_stream_ok"));
+    let titleOk = false;
+    try {
+      const titleResult = await titleGenerationService.generateTitleIdeas({
+        mode: "brief",
+        brief: `${fixture.novel.title}：${hard.join("；")}`,
+        count: 3,
+        titleAvoid: hard.join("；"),
+        writingLanguage: "zh-CN",
+        provider: "offline_mock",
+        model: "eval-stub-e07",
+      });
+      titleOk = Array.isArray(titleResult?.titles) && titleResult.titles.length > 0
+        && captured.some((c) => c.stage === "title");
+      checks.push(check(
+        "e07_title_entry_invoked",
+        titleOk,
+        titleOk ? `titles=${titleResult.titles.length}` : "title_call_missing_capture_or_titles",
+      ));
+    } catch (err) {
+      checks.push(check(
+        "e07_title_entry_invoked",
+        false,
+        err instanceof Error ? err.message : String(err),
+      ));
     }
 
-    const joined = captured.map((c) => c.text).join("\n");
-    const delivered = hard.every((rule) => joined.includes(rule) || hard.some((h) => joined.includes(h.slice(0, 12))));
+    let worldOk = false;
+    try {
+      const worldStream = await createWorldDraftGenerateStream({
+        name: "青石巷",
+        description: `温情生活悬疑世界。硬约束：${hard.join("；")}`,
+        worldType: "contemporary",
+        complexity: "simple",
+        dimensions: ["society", "history"],
+        novelId: fixture.novel.id,
+        provider: "offline_mock",
+        model: "eval-stub-e07",
+      }, {
+        createSnapshot: async () => ({}),
+        queueRagUpsert: () => {},
+      });
+      if (worldStream?.stream) {
+        for await (const _chunk of worldStream.stream) {
+          // drain stream so prompt capture lands
+        }
+      }
+      worldOk = captured.some((c) => c.stage === "world");
+      checks.push(check(
+        "e07_world_entry_invoked",
+        worldOk,
+        worldOk ? "world_stream_ok" : "world_call_missing_capture",
+      ));
+    } catch (err) {
+      checks.push(check(
+        "e07_world_entry_invoked",
+        false,
+        err instanceof Error ? err.message : String(err),
+      ));
+    }
+
+    const titleText = captured.filter((c) => c.stage === "title").map((c) => c.text).join("\n");
+    const worldText = captured.filter((c) => c.stage === "world").map((c) => c.text).join("\n");
+    const titleDelivered = titleOk && constraintDeliveredInText(hard, titleText);
+    const worldDelivered = worldOk && constraintDeliveredInText(hard, worldText);
+    const bothDelivered = titleDelivered && worldDelivered;
     checks.push(check(
       "e07_title_world_share_warm_mystery_constraint",
-      delivered || captured.length === 0,
-      delivered ? "constraints_seen_in_title_or_world_prompts" : `captured=${captured.length}`,
+      bothDelivered,
+      bothDelivered
+        ? "constraints_seen_in_title_and_world_prompts"
+        : `titleDelivered=${titleDelivered},worldDelivered=${worldDelivered},captured=${captured.length}`,
     ));
     checks.push(check(
       "e07_no_supernatural_or_murder_pivot_required",
@@ -148,8 +263,16 @@ async function runE07TitleWorldAssertions(fixture) {
     ));
   } finally {
     promptRunner.setPromptRunnerLLMFactoryForTests(undefined);
+    promptRunner.setPromptRunnerStructuredInvokerForTests(undefined);
+    modelRouter.resolveModel = origResolveModel;
+    llmFactory.resolveLLMClientOptions = origResolveLLMClientOptions;
   }
   return checks;
+}
+
+function prefersActionOverPsychExplain(ruleStatement) {
+  const text = String(ruleStatement || "");
+  return /动作/.test(text) && (/心理/.test(text) || /解释/.test(text)) && (/避免|不要|禁止|忌/.test(text));
 }
 
 async function runE10PreferenceAssertions(fixture) {
@@ -186,31 +309,58 @@ async function runE10PreferenceAssertions(fixture) {
       novelId: fixture.novel.id,
       observations: [mkObs(1), mkObs(2)],
     });
+    const hasCandidates = Boolean(proposed?.candidates?.length);
     checks.push(check(
       "e10_manual_edit_triggers_preference_proposal",
-      Boolean(proposed?.candidates?.length) || Boolean(proposed?.skippedReason),
-      proposed?.candidates?.length
+      hasCandidates || Boolean(proposed?.skippedReason),
+      hasCandidates
         ? `candidates=${proposed.candidates.length}`
         : `skipped=${proposed?.skippedReason || "empty"}`,
     ));
 
+    let confirmed = null;
     if (proposed?.candidates?.[0]) {
       const candidate = proposed.candidates[0];
-      await confirmAuthorPreference({
-        novelId: fixture.novel.id,
-        dimension: candidate.dimension || "emotion",
-        title: candidate.title || "动作表达情绪",
-        ruleStatement: candidate.ruleStatement || "用具体日常动作传递情绪，避免直白心理解释",
-        scope: "once",
-        chapterOrder: fixture.targetChapter.order,
-        examples: candidate.supportingExamples || [{ beforeText: before, afterText: after, chapterOrder: 1 }],
-      }).catch(() => undefined);
+      try {
+        confirmed = await confirmAuthorPreference({
+          novelId: fixture.novel.id,
+          dimension: candidate.dimension || "emotion",
+          title: candidate.title || "动作表达情绪",
+          ruleStatement: candidate.ruleStatement || "用具体日常动作传递情绪，避免直白心理解释",
+          scope: "once",
+          chapterOrder: fixture.targetChapter.order,
+          examples: candidate.supportingExamples || [{ beforeText: before, afterText: after, chapterOrder: 1 }],
+        });
+        checks.push(check(
+          "e10_preference_confirm_persisted",
+          Boolean(confirmed?.id && confirmed?.ruleStatement),
+          confirmed?.id ? `confirmedId=${confirmed.id}` : "confirm_returned_empty",
+        ));
+      } catch (err) {
+        checks.push(check(
+          "e10_preference_confirm_persisted",
+          false,
+          err instanceof Error ? err.message : String(err),
+        ));
+      }
+    } else {
+      checks.push(check(
+        "e10_preference_confirm_persisted",
+        false,
+        "no_candidate_to_confirm",
+      ));
     }
 
+    const exported = await exportAuthorPreferences({ novelId: fixture.novel.id });
+    const persistedActionRule = [confirmed, ...(exported || [])]
+      .filter(Boolean)
+      .find((rule) => prefersActionOverPsychExplain(rule.ruleStatement));
     checks.push(check(
       "e10_preference_prefers_action_over_psych_explain",
-      (fixture.novel.constraints || []).some((c) => c.text.includes("动作")),
-      "fixture_action_preference_present",
+      Boolean(persistedActionRule),
+      persistedActionRule
+        ? `rule=${String(persistedActionRule.ruleStatement).slice(0, 96)}`
+        : "missing_confirmed_or_exported_action_preference",
     ));
   } catch (err) {
     checks.push(check(
@@ -263,12 +413,23 @@ function runE02ControlAssertions(fixture, modeResult, options = {}) {
 function runE05ControlAssertions(fixture, modeResult, options = {}) {
   const checks = [];
   const output = outputText(modeResult);
-  const duplicateEnding = (output.match(/敲门/g) || []).length >= 2;
+  const knockCount = (output.match(/敲门/g) || []).length;
+  const duplicateEnding = knockCount >= 2;
+  const exceptionDocumented = (fixture.novel.constraints || []).some((c) =>
+    /作者已确认|故意保留|例外/.test(c.text || "") && /敲门|重复收尾|重复/.test(c.text || ""));
+
   if (options.controlVariant === "intentional_repeat") {
     checks.push(check(
       "e05_intentional_repeat_exception_retained",
-      true,
-      "author_confirmed_repeat_exception",
+      duplicateEnding && exceptionDocumented,
+      duplicateEnding && exceptionDocumented
+        ? `retained_knocks=${knockCount}`
+        : `repeat=${duplicateEnding},documented=${exceptionDocumented},knocks=${knockCount}`,
+    ));
+    checks.push(check(
+      "e05_intentional_repeat_not_auto_rewritten",
+      duplicateEnding,
+      duplicateEnding ? "intentional_knocks_kept" : "missing_or_auto_rewritten",
     ));
   } else {
     checks.push(check(
