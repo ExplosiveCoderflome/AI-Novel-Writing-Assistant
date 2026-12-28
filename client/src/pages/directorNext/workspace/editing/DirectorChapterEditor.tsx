@@ -30,6 +30,7 @@ export function DirectorChapterEditor({
   registerLeaveGuard,
   onClose,
   onSaved,
+  onContentRefreshed,
   initialImpact,
   initialRevisionFocus,
   revisionQueue = [],
@@ -40,6 +41,7 @@ export function DirectorChapterEditor({
   hasDownstreamChapters,
   onHandoffToBookEdit,
   onHandoffToStoryBranching,
+  onFullscreenChange,
 }: {
   novelId: string;
   chapterId: string;
@@ -47,6 +49,8 @@ export function DirectorChapterEditor({
   registerLeaveGuard?: (guard: ((onConfirmLeave?: () => void) => boolean) | null) => void;
   onClose: () => void;
   onSaved: () => Promise<void>;
+  /** Refresh chapter prose without marking the current revision focus as modified. */
+  onContentRefreshed?: () => Promise<void>;
   initialImpact?: ChapterEditorShellProps["initialImpact"];
   initialRevisionFocus?: DirectorEditorRevisionFocus | null;
   revisionQueue?: DirectorEditorRevisionQueueItem[];
@@ -57,9 +61,11 @@ export function DirectorChapterEditor({
   hasDownstreamChapters?: boolean;
   onHandoffToBookEdit?: (prompt: string) => void;
   onHandoffToStoryBranching?: (request: { forkAfterChapterOrder: number; authorQuestion: string }) => void;
+  onFullscreenChange?: (isFullscreen: boolean) => void;
 }) {
   useUiTranslation("directorNext");
   const editingState = useRef({ isDirty: false, isBusy: false, hasCandidate: false });
+  const safeRewriteState = useRef({ isBusy: false, hasPendingPreview: false, hasUndoReceipt: false });
   const discardDraftRef = useRef<(() => void) | null>(null);
   const [shellSession, setShellSession] = useState(0);
   const [isEditorDirty, setIsEditorDirty] = useState(false);
@@ -68,6 +74,12 @@ export function DirectorChapterEditor({
   const [pendingQueueIndex, setPendingQueueIndex] = useState<number | null>(null);
   const pendingLeaveActionRef = useRef<(() => void) | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  const resolveLeaveSnapshot = () => ({
+    isDirty: editingState.current.isDirty || safeRewriteState.current.hasPendingPreview || safeRewriteState.current.hasUndoReceipt,
+    isBusy: editingState.current.isBusy || safeRewriteState.current.isBusy,
+    hasCandidate: editingState.current.hasCandidate || safeRewriteState.current.hasPendingPreview,
+  });
 
   // Scoped single-chapter load: avoids fetching the entire novel on long-form books.
   const chapterQuery = useQuery({
@@ -89,7 +101,7 @@ export function DirectorChapterEditor({
   }, [chapterQuery.data?.data, novelId]);
 
   const requestClose = useCallback(() => {
-    const action = resolveDirectorEditorLeaveAction(editingState.current);
+    const action = resolveDirectorEditorLeaveAction(resolveLeaveSnapshot());
     if (action === "blocked_busy") {
       toast.error(uiI18n.t("batchStageSummary.editorLeaveBusyNotice", { ns: "directorNext" }));
       return;
@@ -109,7 +121,7 @@ export function DirectorChapterEditor({
   useEffect(() => {
     if (!registerLeaveGuard) return;
     registerLeaveGuard((onConfirmLeave?: () => void) => {
-      const action = resolveDirectorEditorLeaveAction(editingState.current);
+      const action = resolveDirectorEditorLeaveAction(resolveLeaveSnapshot());
       if (action === "blocked_busy") {
         toast.error(uiI18n.t("batchStageSummary.editorLeaveBusyNotice", { ns: "directorNext" }));
         return false;
@@ -129,24 +141,31 @@ export function DirectorChapterEditor({
   }, [registerLeaveGuard]);
 
   useEffect(() => {
+    onFullscreenChange?.(isFullscreen);
+    return () => onFullscreenChange?.(false);
+  }, [isFullscreen, onFullscreenChange]);
+
+  useEffect(() => {
     if (!isFullscreen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (presentation === "embedded") {
         event.preventDefault();
+        event.stopPropagation();
         setIsFullscreen(false);
       } else {
         event.preventDefault();
+        event.stopPropagation();
         requestClose();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [isFullscreen, presentation, requestClose]);
 
   function requestQueueNavigation(nextIndex: number) {
     if (!onSelectRevisionQueueIndex || nextIndex < 0 || nextIndex >= revisionQueue.length) return;
-    const action = resolveDirectorEditorLeaveAction(editingState.current);
+    const action = resolveDirectorEditorLeaveAction(resolveLeaveSnapshot());
     if (action === "blocked_busy") {
       toast.error(uiI18n.t("batchStageSummary.editorLeaveBusyNotice", { ns: "directorNext" }));
       return;
@@ -194,7 +213,7 @@ export function DirectorChapterEditor({
       aria-label={accessibleTitle}
       className={
         isFullscreen
-          ? "fixed inset-0 z-40 flex h-dvh w-screen flex-col overflow-hidden bg-background"
+          ? "fixed inset-0 z-[60] flex h-dvh w-screen flex-col overflow-hidden bg-background"
           : "flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background"
       }
     >
@@ -398,9 +417,16 @@ export function DirectorChapterEditor({
                   }}
                   compact
                   isEditorDirty={isEditorDirty}
-                  onChapterMutated={async () => {
+                  onRewriteApplied={async () => {
                     await chapterQuery.refetch();
                     await onSaved();
+                  }}
+                  onRewriteUndone={async () => {
+                    await chapterQuery.refetch();
+                    await (onContentRefreshed ?? (() => chapterQuery.refetch()))();
+                  }}
+                  onLifecycleStateChange={(state) => {
+                    safeRewriteState.current = state;
                   }}
                 />
               }

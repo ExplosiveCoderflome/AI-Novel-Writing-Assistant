@@ -257,18 +257,19 @@ export async function run(scenario) {
       }
       return {requests};
     }
+    const visibleTextareas=()=>[...dialog.querySelectorAll('textarea')].filter((field)=>!field.closest('[hidden]'));
     const enterInstruction=async()=>{
-      const input=dialog.querySelector('textarea');
+      const input=visibleTextareas()[0];
       const setter=Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set;
       await act(async()=>{setter.call(input,'保留人物克制的语气');input.dispatchEvent(new Event('input',{bubbles:true}));});
       await flush();
     };
     if(scenario==='analysis-typing') {
-      await enterInstruction();return {inputCount:dialog.querySelectorAll('textarea').length,instruction:dialog.querySelector('textarea').value};
+      await enterInstruction();return {inputCount:visibleTextareas().length,instruction:visibleTextareas()[0].value};
     }
     if(scenario==='cursor-instruction') {
       await enterInstruction();await click('测试放置光标');
-      const inputCount=dialog.querySelectorAll('textarea').length;
+      const inputCount=visibleTextareas().length;
       await click('增加对话');return {inputCount,requests};
     }
     if(scenario==='chapter-to-selection') {
@@ -285,7 +286,7 @@ export async function run(scenario) {
         const primary=dialog.querySelector('[aria-label="首要问题"]');
         const other=[...dialog.querySelectorAll('details')].find(item=>item.querySelector('summary')?.textContent.includes('其余问题'));
         const background=[...dialog.querySelectorAll('details')].find(item=>item.querySelector('summary')?.textContent.includes('章节背景'));
-        return {primaryText:primary?.textContent??'',otherCollapsed:Boolean(other&&!other.open),backgroundCollapsed:Boolean(background&&!background.open),inputCount:dialog.querySelectorAll('textarea').length};
+        return {primaryText:primary?.textContent??'',otherCollapsed:Boolean(other&&!other.open),backgroundCollapsed:Boolean(background&&!background.open),inputCount:visibleTextareas().length};
       }
       if(scenario==='diagnostic-supplement') await enterInstruction();
       if(scenario==='diagnostic-unknown') await click('测试选择片段');

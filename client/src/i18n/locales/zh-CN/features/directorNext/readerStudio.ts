@@ -270,6 +270,8 @@ export default {
     polishVsRewriteHeading: "整章精修与整章重写的区别",
     polishVsRewritePolish: "整章精修：尽量保留原文与段落，逐处对比并局部采纳。",
     polishVsRewriteRewrite: "整章安全重写：允许重新组织场景与叙事，先预览三层影响再自动备份替换，随时撤回。",
+    bookEditParagraphInstruction: "按改书建议修订第 {{paragraph}} 段正文：{{reason}}。仅修改本段，保留未涉及的剧情事实、人物关系与上下文衔接。",
+    characterImpactParagraphInstruction: "请核对角色资料变化对本段正文的影响。{{reason}}。只处理第 {{paragraph}} 段，保留未涉及事实、叙事顺序和其他段落。",
     fixedChapterBadge: "当前章节：第 {{order}} 章 · {{title}}",
   },
   directoryGroups: {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, FileDiff, Loader2, RotateCcw, Sparkles } from "lucide-react";
 import type {
@@ -18,6 +18,12 @@ import { localizeMessage, presentErrorMessage, useTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
 import { readableChapter, type WorkspaceChapter } from "../model";
 
+export interface SafeChapterRewriteLifecycleState {
+  isBusy: boolean;
+  hasPendingPreview: boolean;
+  hasUndoReceipt: boolean;
+}
+
 interface SafeChapterRewriteBoxProps {
   novelId: string;
   chapters: readonly WorkspaceChapter[];
@@ -28,8 +34,14 @@ interface SafeChapterRewriteBoxProps {
   compact?: boolean;
   /** Prevent overwriting unsaved manual edits currently open in the editor. */
   isEditorDirty?: boolean;
-  /** Called after a rewrite is applied or undone so host editor state refreshes. */
+  /** @deprecated Prefer onRewriteApplied / onRewriteUndone to avoid mis-labeling undo as modified. */
   onChapterMutated?: () => Promise<void> | void;
+  /** Called after a rewrite is confirmed and applied. */
+  onRewriteApplied?: () => Promise<void> | void;
+  /** Called after undo restores the previous saved prose. */
+  onRewriteUndone?: () => Promise<void> | void;
+  /** Reports generate/confirm busy state and unapplied preview / undo receipt for leave guards. */
+  onLifecycleStateChange?: (state: SafeChapterRewriteLifecycleState) => void;
 }
 
 export function SafeChapterRewriteBox({
@@ -40,6 +52,9 @@ export function SafeChapterRewriteBox({
   compact = false,
   isEditorDirty = false,
   onChapterMutated,
+  onRewriteApplied,
+  onRewriteUndone,
+  onLifecycleStateChange,
 }: SafeChapterRewriteBoxProps) {
   const { t } = useTranslation("directorNext");
   const queryClient = useQueryClient();
@@ -132,7 +147,7 @@ export function SafeChapterRewriteBox({
         queryClient.invalidateQueries({ queryKey: ["director-workspace-chapter-prose", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] }),
       ]);
-      await onChapterMutated?.();
+      await (onRewriteApplied ?? onChapterMutated)?.();
       toast.success(t("readerStudio.safeRewrite.appliedToast"));
     },
     onError: (error) => {
@@ -171,18 +186,26 @@ export function SafeChapterRewriteBox({
         queryClient.invalidateQueries({ queryKey: ["director-workspace-chapter-prose", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] }),
       ]);
-      await onChapterMutated?.();
+      await (onRewriteUndone ?? onChapterMutated)?.();
     },
     onError: (error) => {
       toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.secondDraft.runError"));
     },
   });
 
+  const busy = previewMutation.isPending || aiGenerateMutation.isPending || confirmMutation.isPending || undoMutation.isPending;
+
+  useEffect(() => {
+    onLifecycleStateChange?.({
+      isBusy: busy,
+      hasPendingPreview: Boolean(previewData) || Boolean(candidateContent.trim()),
+      hasUndoReceipt: Boolean(undoReceipt),
+    });
+  }, [busy, previewData, candidateContent, undoReceipt, onLifecycleStateChange]);
+
   if (!fixedChapter && readableChapters.length === 0) {
     return null;
   }
-
-  const busy = previewMutation.isPending || aiGenerateMutation.isPending;
 
   return (
     <section className={compact ? "space-y-3.5" : "space-y-4 border-t border-border/60 pt-6"}>

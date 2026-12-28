@@ -44,7 +44,11 @@ test("Stage B1: DirectorChapterEditor embeds in-place inside NovelWorkspace, sup
   assert.match(editorSrc, /data-unified-chapter-editor=\{isFullscreen \? ["']fullscreen["'] : ["']embedded["']\}/);
   assert.match(editorSrc, /registerLeaveGuard/, "DirectorChapterEditor must register unified leave guard");
   assert.match(editorSrc, /<SafeChapterRewriteBox/, "DirectorChapterEditor must integrate SafeChapterRewriteBox");
+  assert.match(editorSrc, /onRewriteApplied=/, "SafeChapterRewriteBox apply path must be distinct from undo");
+  assert.match(editorSrc, /onRewriteUndone=/, "SafeChapterRewriteBox undo must not reuse apply/save side effects");
   assert.match(editorSrc, /<ChapterModeSwitch/, "DirectorChapterEditor must render unified ChapterModeSwitch");
+  const panelSrc = read("../src/pages/novels/components/chapterEditor/ChapterEditorDirectorPanel.tsx");
+  assert.match(panelSrc, /hidden=\{effectivePanelTab !== "safe_rewrite"\}/, "SafeChapterRewriteBox must stay mounted via hidden");
 
   assert.match(workspaceSrc, /showEmbeddedEditor[\s\S]*renderEmbeddedChapterEditor/);
   assert.match(workspaceSrc, /onEditingChapterNavigate\?\.\(item\)/);

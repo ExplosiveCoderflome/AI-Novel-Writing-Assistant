@@ -85,9 +85,6 @@ test("ResizableWorkspace preserves left subtree identity when right pane collaps
 test("readerNoteFormatting prefers structured observations and falls back to legacy prefixes", async (t) => {
   const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
     "export { parseReaderSpeculationItem, resolveChapterReaderAttentionNotes, formatScannableQuote } from './pages/directorNext/workspace/studio/readerNoteFormatting';",
-test("readerNoteFormatting strips prefixes cleanly and ChapterInspectorRail anchors quotes in-place", async (t) => {
-  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
-    "export { parseReaderSpeculationItem, formatScannableQuote } from './pages/directorNext/workspace/studio/readerNoteFormatting';",
     "export { ChapterInspectorRail } from './pages/directorNext/workspace/ChapterInspectorRail';",
     "export { apiClient } from './api/client';",
     "export { setLocale } from './i18n';",

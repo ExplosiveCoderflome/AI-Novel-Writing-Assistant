@@ -270,6 +270,8 @@ export default {
     polishVsRewriteHeading: "Polish vs. Safe Rewrite",
     polishVsRewritePolish: "Whole-Chapter Polish: preserves existing prose structure with selective diff acceptance.",
     polishVsRewriteRewrite: "Safe Whole-Chapter Rewrite: restructures scenes freely, previews three-layer impact, backs up before replacing, and supports undo.",
+    bookEditParagraphInstruction: "Revise paragraph {{paragraph}} per the book-edit suggestion: {{reason}}. Change only this paragraph; keep unrelated plot facts, relationships, and continuity.",
+    characterImpactParagraphInstruction: "Review how the character profile change affects this paragraph. {{reason}}. Touch only paragraph {{paragraph}}; keep unrelated facts, narrative order, and other paragraphs.",
     fixedChapterBadge: "Target chapter: Chapter {{order}} · {{title}}",
   },
   directoryGroups: {

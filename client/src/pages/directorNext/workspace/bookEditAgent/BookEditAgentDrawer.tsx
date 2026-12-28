@@ -710,9 +710,9 @@ export function BookEditAgentDrawer({
 
   const handleInspectChapter = useCallback((chapterId: string) => {
     if (!onInspectChapter) return;
-    onClose();
+    // Host closes this drawer only after the workspace leave guard allows the jump.
     onInspectChapter(chapterId);
-  }, [onClose, onInspectChapter]);
+  }, [onInspectChapter]);
 
   const handleStartProseReview = useCallback((impacts: BookEditWrittenChapterImpact[]) => {
     proseReviewMutation.mutate(impacts);
@@ -811,14 +811,8 @@ export function BookEditAgentDrawer({
           disabled={busy}
           onPrefillPrompt={(text) => setStarterPrefill({ text, nonce: Date.now() })}
           onInspectChapter={onInspectChapter ? handleInspectChapter : undefined}
-          onOpenChapterReader={onOpenChapterReader ? (chapterId) => {
-            onClose();
-            onOpenChapterReader(chapterId);
-          } : undefined}
-          onOpenStudioTab={onOpenStudioTab ? (tab) => {
-            onClose();
-            onOpenStudioTab(tab);
-          } : undefined}
+          onOpenChapterReader={onOpenChapterReader}
+          onOpenStudioTab={onOpenStudioTab}
         />
 
         {/* Persistent steering directives bar */}

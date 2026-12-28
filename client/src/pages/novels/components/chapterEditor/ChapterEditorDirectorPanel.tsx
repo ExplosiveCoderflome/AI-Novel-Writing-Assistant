@@ -113,8 +113,13 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
             </button>
           </div>
         ) : null}
-        {isIdle && effectivePanelTab === "safe_rewrite" && safeRewriteNode ? (
-          safeRewriteNode
+        {isIdle && safeRewriteNode ? (
+          <div
+            hidden={effectivePanelTab !== "safe_rewrite"}
+            className={effectivePanelTab === "safe_rewrite" ? undefined : "hidden"}
+          >
+            {safeRewriteNode}
+          </div>
         ) : null}
         {isIdle && effectivePanelTab === "polish" ? <>
           {props.workspaceStatus === "loading" ? <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("analyzingChapterIssues", {ns: "chapterEditor"})}</p> : null}
