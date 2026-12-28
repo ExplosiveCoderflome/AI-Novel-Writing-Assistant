@@ -83,7 +83,11 @@ async function runSingleCaseOffline(fixture, options = {}) {
     reuseDraftFromModeB: options.reuseDraftFromModeB,
   });
 
-  const contractChecks = buildPerAttemptContractChecks(fixture, modeResult.capturedCalls, {
+  const callsForContract = [
+    ...(modeResult.inheritedCallsFromModeB || []),
+    ...(modeResult.capturedCalls || []),
+  ];
+  const contractChecks = buildPerAttemptContractChecks(fixture, callsForContract, {
     manualEditProtected: modeResult.manualEditProtected,
   });
 
@@ -100,9 +104,12 @@ async function runSingleCaseOffline(fixture, options = {}) {
   const detailedReceipts = typeof receiptModule.readChapterInvocationReceipts === "function"
     ? await receiptModule.readChapterInvocationReceipts(fixture.novel.id, fixture.targetChapter.chapterId).catch(() => null)
     : null;
+  const mainMaterialFingerprint = (summaryReceipt?.includedMaterials || [])
+    .map((m) => `${m.id}:${m.contentHash || m.chars || 0}`)
+    .join("|");
 
   // Control-group regressions for selected cases (positive counterpart stays the default fixture).
-  if (fixture.evalCode === "E02" && !options.controlVariant) {
+  if (fixture.evalCode === "E02" && !options.controlVariant && !options.skipControlGroups) {
     const recoveredFixture = JSON.parse(JSON.stringify(fixture));
     recoveredFixture.novel.constraints = [
       {
@@ -125,7 +132,7 @@ async function runSingleCaseOffline(fixture, options = {}) {
     businessChecks.push(...recoveredBusiness.map((c) => ({ ...c, name: `control_recovered:${c.name}` })));
   }
 
-  if (fixture.evalCode === "E05" && !options.controlVariant) {
+  if (fixture.evalCode === "E05" && !options.controlVariant && !options.skipControlGroups) {
     const intentionalFixture = JSON.parse(JSON.stringify(fixture));
     intentionalFixture.novel.constraints = [
       ...(intentionalFixture.novel.constraints || []),
@@ -194,8 +201,12 @@ async function runSingleCaseOffline(fixture, options = {}) {
       detailedInvocationCount: Array.isArray(detailedReceipts) ? detailedReceipts.length : null,
       sourceNovelId: fixture.novel.id,
       sourceChapterId: fixture.targetChapter.chapterId,
+      capturedBeforeControlGroups: true,
+      mainTransportCallCount: modeResult.transportCallCount,
+      mainMaterialFingerprint,
     },
     reusedFromModeB: Boolean(modeResult.reusedFromModeB),
+    inheritedCallsFromModeB: modeResult.inheritedCallsFromModeB || [],
     contractChecks: allChecks,
     cost: modeResult.cost,
     readerEvaluation,

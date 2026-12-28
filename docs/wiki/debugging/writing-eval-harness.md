@@ -17,9 +17,10 @@
 - 禁止用关键词表替代 AI 决策；评测断言只检查结构化契约、资料边界与业务入口结果。
 - A–E 断言的是**规定流程是否真实执行**，不是五组正文必须写出不同句子。
 - Mode E：`compare-modes` 必须把 Mode B 初稿经 `reuseDraftFromModeB` 传入，仅跑独立冷读与局部择修，并标记 `reusedFromModeB: true`；单独跑 Mode E 无上游初稿时必须标记 `reusedFromModeB: false`。全局 `promptRunner` / `resolveModel` / `directorNextArtifact.upsert` 替身须在 `finally` 幂等恢复。
+- Mode E 的 `transportCallCount`/`stages` 只统计自身调用；复用自 Mode B 的写作调用放在 `inheritedCallsFromModeB`，不得并入自身计数。
 - Mode E 优先 `d1_mini_cold_read`；目标章超过 1–10 时回退同一独立读者入口的 `cumulative_chapter_read` 单章冷读，并在报告中标明回退原因。
-- E07 标题入口走 `setPromptRunnerStructuredInvokerForTests`，世界观入口走 LLM factory stream；两端都要有真实调用与硬约束送达证据，失败不得假通过。E10 须确认并持久化偏好，不得吞错或以夹具静态文案代替业务结果。
-- E02 对照控制重 seed 前须先保存主运行 `receiptEvidence`；E05 故意重复收尾对照须真实执行 `intentional_repeat` 分支；`--inject-business-secret-leak` 为业务层零容忍负例开关。
+- E07 标题入口走 `setPromptRunnerStructuredInvokerForTests`，世界观入口走 LLM factory stream，并必须 `await onDone` 完成结构化解析/`postValidate`；两端都要有真实调用与硬约束送达证据，失败不得假通过。E10 须确认并持久化偏好，不得吞错或以夹具静态文案代替业务结果。
+- E02 对照控制重 seed 前须先保存主运行 `receiptEvidence`（含 `mainMaterialFingerprint` / `capturedBeforeControlGroups`）；E05 故意重复收尾对照须真实执行 `intentional_repeat` 分支；`--inject-business-secret-leak` 为业务层零容忍负例开关。
 - 真实模型对照、100 章连续测试与多人匿名盲读需单独预算授权，不能用离线通过宣称文学质量提升。
 
 ## 常用命令

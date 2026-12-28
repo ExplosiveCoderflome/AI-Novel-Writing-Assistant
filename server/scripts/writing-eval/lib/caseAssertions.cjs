@@ -5,13 +5,9 @@ const { prisma } = require("../../../dist/db/prisma.js");
 const { flattenMessages } = require("./contextAssembly.cjs");
 const modelRouter = require("../../../dist/llm/modelRouter.js");
 const llmFactory = require("../../../dist/llm/factory.js");
-const {
-  proposeAuthorPreferencesFromEdits,
-  confirmAuthorPreference,
-  exportAuthorPreferences,
-} = require("../../../dist/services/novel/personalization/index.js");
+const personalization = require("../../../dist/services/novel/personalization/index.js");
 const { titleGenerationService } = require("../../../dist/services/title/TitleGenerationService.js");
-const { createWorldDraftGenerateStream } = require("../../../dist/services/world/worldDraftGeneration.js");
+const worldDraftGeneration = require("../../../dist/services/world/worldDraftGeneration.js");
 const {
   resolveHistoricalCharacterName,
   groupAdjustmentsByCharacter,
@@ -21,8 +17,17 @@ function check(name, passed, detail) {
   return { name, passed: Boolean(passed), detail: detail || (passed ? "ok" : "failed") };
 }
 
+function effectiveCapturedCalls(modeResult) {
+  // Mode E may inherit Mode B writing calls for contract/business checks without
+  // counting them in its own transportCallCount/stages.
+  return [
+    ...(modeResult.inheritedCallsFromModeB || []),
+    ...(modeResult.capturedCalls || []),
+  ];
+}
+
 function joinedWritingText(modeResult) {
-  return (modeResult.capturedCalls || [])
+  return effectiveCapturedCalls(modeResult)
     .filter((c) => c.stage === "writer_draft" || c.stage === "writer_extend" || c.stage === "direct_baseline_draft")
     .map((c) => c.text)
     .join("\n");
@@ -50,7 +55,7 @@ function assertNoForbiddenLeak(fixture, modeResult) {
 
 function assertHardConstraintInEveryWritingStage(fixture, modeResult) {
   const rules = (fixture.novel.constraints ?? []).map((c) => c.text);
-  const writing = (modeResult.capturedCalls || []).filter((c) =>
+  const writing = effectiveCapturedCalls(modeResult).filter((c) =>
     c.stage === "writer_draft" || c.stage === "writer_extend" || c.stage === "direct_baseline_draft");
   const failedStages = [];
   for (const call of writing) {
@@ -212,7 +217,7 @@ async function runE07TitleWorldAssertions(fixture) {
 
     let worldOk = false;
     try {
-      const worldStream = await createWorldDraftGenerateStream({
+      const worldStream = await worldDraftGeneration.createWorldDraftGenerateStream({
         name: "青石巷",
         description: `温情生活悬疑世界。硬约束：${hard.join("；")}`,
         worldType: "contemporary",
@@ -225,16 +230,23 @@ async function runE07TitleWorldAssertions(fixture) {
         createSnapshot: async () => ({}),
         queueRagUpsert: () => {},
       });
+      let streamedContent = "";
       if (worldStream?.stream) {
-        for await (const _chunk of worldStream.stream) {
-          // drain stream so prompt capture lands
+        for await (const chunk of worldStream.stream) {
+          streamedContent += typeof chunk?.content === "string" ? chunk.content : "";
         }
+      }
+      // Wait for structured parse + postValidate (+ persist) so completion failures are not swallowed.
+      if (typeof worldStream?.onDone === "function") {
+        await worldStream.onDone(streamedContent);
+      } else {
+        throw new Error("world draft stream missing onDone completion hook");
       }
       worldOk = captured.some((c) => c.stage === "world");
       checks.push(check(
         "e07_world_entry_invoked",
         worldOk,
-        worldOk ? "world_stream_ok" : "world_call_missing_capture",
+        worldOk ? "world_stream_and_complete_ok" : "world_call_missing_capture",
       ));
     } catch (err) {
       checks.push(check(
@@ -305,7 +317,7 @@ async function runE10PreferenceAssertions(fixture) {
   }));
 
   try {
-    const proposed = await proposeAuthorPreferencesFromEdits({
+    const proposed = await personalization.proposeAuthorPreferencesFromEdits({
       novelId: fixture.novel.id,
       observations: [mkObs(1), mkObs(2)],
     });
@@ -322,7 +334,7 @@ async function runE10PreferenceAssertions(fixture) {
     if (proposed?.candidates?.[0]) {
       const candidate = proposed.candidates[0];
       try {
-        confirmed = await confirmAuthorPreference({
+        confirmed = await personalization.confirmAuthorPreference({
           novelId: fixture.novel.id,
           dimension: candidate.dimension || "emotion",
           title: candidate.title || "动作表达情绪",
@@ -351,7 +363,7 @@ async function runE10PreferenceAssertions(fixture) {
       ));
     }
 
-    const exported = await exportAuthorPreferences({ novelId: fixture.novel.id });
+    const exported = await personalization.exportAuthorPreferences({ novelId: fixture.novel.id });
     const persistedActionRule = [confirmed, ...(exported || [])]
       .filter(Boolean)
       .find((rule) => prefersActionOverPsychExplain(rule.ruleStatement));
@@ -535,7 +547,7 @@ async function runCaseBusinessAssertions(fixture, modeResult, options = {}) {
   }
 
   if (code === "E04") {
-    const writing = (modeResult.capturedCalls || []).filter((c) => c.stage === "writer_draft" || c.stage === "writer_extend");
+    const writing = effectiveCapturedCalls(modeResult).filter((c) => c.stage === "writer_draft" || c.stage === "writer_extend");
     const draftHas = writing.filter((c) => c.stage === "writer_draft").every((c) => c.text.includes("E04_LETTER_1998") || c.text.includes("1998"));
     const extendHas = writing.filter((c) => c.stage === "writer_extend").every((c) => c.text.includes("E04_LETTER_1998") || c.text.includes("1998"));
     checks.push(check("e04_draft_recalls_letter_year", draftHas || writing.length === 0, `draftHas=${draftHas}`));
@@ -647,4 +659,7 @@ module.exports = {
   runCaseBusinessAssertions,
   runE02ControlAssertions,
   runE05ControlAssertions,
+  runE07TitleWorldAssertions,
+  runE10PreferenceAssertions,
+  effectiveCapturedCalls,
 };

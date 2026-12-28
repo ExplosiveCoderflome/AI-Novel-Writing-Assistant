@@ -3,10 +3,19 @@ const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 const test = require("node:test");
-const { runEvaluation, runSingleCaseOffline, loadFixtures } = require("../scripts/writing-eval/run.cjs");
+const { runEvaluation, runSingleCaseOffline, loadFixtures, seedCaseInDb } = require("../scripts/writing-eval/run.cjs");
 const { compareEvaluationRuns, renderComparisonMarkdown } = require("../scripts/writing-eval/compare.cjs");
 const { renderMarkdownReport, sanitizeReportText } = require("../scripts/writing-eval/report.cjs");
 const { buildFiveModeComparisonPacket, renderBlindReviewMarkdown } = require("../scripts/writing-eval/compare-modes.cjs");
+const {
+  runE07TitleWorldAssertions,
+  runE10PreferenceAssertions,
+} = require("../scripts/writing-eval/lib/caseAssertions.cjs");
+const { runModeStrategy } = require("../scripts/writing-eval/lib/modeStrategies.cjs");
+const promptRunner = require("../dist/prompting/core/promptRunner.js");
+const modelRouter = require("../dist/llm/modelRouter.js");
+const { prisma } = require("../dist/db/prisma.js");
+const { ChapterWritingGraph } = require("../dist/services/novel/chapterWritingGraph.js");
 
 const SERVER_ROOT = path.resolve(__dirname, "..");
 
@@ -147,10 +156,11 @@ test("F1.1 + D6 writing-eval: --case all runs full E01-E15 offline with business
   assert.ok(e02);
   assert.equal(e02.receiptEvidence.sourceNovelId, "eval-e02");
   assert.equal(e02.receiptEvidence.sourceChapterId, "eval-e02-c4");
-  assert.ok(
-    e02.receiptEvidence.compatibleSummaryStage === null
-    || typeof e02.receiptEvidence.compatibleSummaryStage === "string",
-  );
+  assert.equal(e02.receiptEvidence.compatibleSummaryStage, "writer_extend");
+  assert.equal(e02.receiptEvidence.detailedInvocationCount, 2);
+  assert.ok(e02.receiptEvidence.includedMaterialCount >= 1);
+  assert.equal(e02.receiptEvidence.capturedBeforeControlGroups, true);
+  assert.ok(String(e02.receiptEvidence.mainMaterialFingerprint || "").includes("chapter_mission:"));
 
   const leakedAll = await runEvaluation({
     mode: "offline",
@@ -204,6 +214,10 @@ test("Batch5 D6: A-E modes truly diverge by executed stages, omissions, prose ev
   assert.equal(item.modeTraces.E.reusedFromModeB, true);
   assert.ok(item.modeTraces.E.executedStages.includes("reuse_mode_b_draft"));
   assert.ok(!item.modeTraces.E.executedStages.includes("writer_draft"));
+  assert.equal(item.modeTraces.E.transportCallCount, 0);
+  assert.ok(!(item.modeTraces.E.stages || []).some((s) => s.stage === "writer_draft" || s.stage === "writer_extend"));
+  assert.ok((item.modeTraces.E.inheritedCallsFromModeB || []).some((c) => c.stage === "writer_draft"));
+  assert.ok((item.modeTraces.E.inheritedCallsFromModeB || []).some((c) => c.stage === "writer_extend"));
   assert.equal(item.modeTraces.E.readerEvaluation.requestedMode, "d1_mini_cold_read");
   assert.equal(item.modeTraces.E.readerEvaluation.mode, "d1_mini_cold_read");
   assert.equal(item.modeTraces.E.readerEvaluation.status, "completed_offline");
@@ -291,4 +305,158 @@ test("Batch5: loadFixtures covers E01-E15 codes", () => {
   assert.deepEqual(codes, [
     "E01", "E02", "E03", "E04", "E05", "E06", "E07", "E08", "E09", "E10", "E11", "E12", "E13", "E14", "E15",
   ]);
+});
+
+test("Batch5 R2: E02 receiptEvidence stays on main run and differs from recovered-only fingerprint", async () => {
+  const fixture = loadFixtures("E02")[0].data;
+  const mainOnly = await runSingleCaseOffline(fixture, {
+    productionMode: "B",
+    skipControlGroups: true,
+  });
+  const withControl = await runSingleCaseOffline(fixture, { productionMode: "B" });
+
+  assert.equal(withControl.receiptEvidence.capturedBeforeControlGroups, true);
+  assert.equal(withControl.receiptEvidence.compatibleSummaryStage, "writer_extend");
+  assert.equal(withControl.receiptEvidence.detailedInvocationCount, 2);
+  assert.equal(
+    withControl.receiptEvidence.mainMaterialFingerprint,
+    mainOnly.receiptEvidence.mainMaterialFingerprint,
+    "full run receiptEvidence must match main-only fingerprint, not post-control overwrite",
+  );
+
+  const recoveredFixture = JSON.parse(JSON.stringify(fixture));
+  recoveredFixture.novel.constraints = [{
+    id: "key-recovered-control",
+    level: "hard",
+    text: "第2章丢失的钥匙已在第3章找回，第4章允许使用原钥匙开门，不得误报冲突。",
+  }];
+  recoveredFixture.sourceChapters = (fixture.sourceChapters || []).map((s) => (
+    s.marker === "E02_KEY_LOST"
+      ? { ...s, excerpt: "他在失物招领处领回了老宅铜钥匙。[E02_KEY_RECOVERED]", marker: "E02_KEY_RECOVERED" }
+      : s
+  ));
+  const recoveredOnly = await runSingleCaseOffline(recoveredFixture, {
+    productionMode: "B",
+    controlVariant: "recovered",
+    skipControlGroups: true,
+  });
+  assert.notEqual(
+    recoveredOnly.receiptEvidence.mainMaterialFingerprint,
+    mainOnly.receiptEvidence.mainMaterialFingerprint,
+    "recovered-only fingerprint must differ so the main-run capture is distinguishable",
+  );
+});
+
+test("Batch5 R2: E07/E10 failure paths record passed:false instead of swallowing errors", async () => {
+  const e07 = loadFixtures("E07")[0].data;
+  await seedCaseInDb(e07, { includeFutureChapters: false });
+
+  // Title failure must surface as passed:false.
+  const titleServiceMod = require("../dist/services/title/TitleGenerationService.js");
+  const origGenerate = titleServiceMod.titleGenerationService.generateTitleIdeas;
+  titleServiceMod.titleGenerationService.generateTitleIdeas = async () => {
+    throw new Error("forced-title-entry-failure");
+  };
+  const titleFailed = await runE07TitleWorldAssertions(e07);
+  titleServiceMod.titleGenerationService.generateTitleIdeas = origGenerate;
+  const titleCheck = titleFailed.find((c) => c.name === "e07_title_entry_invoked");
+  assert.ok(titleCheck);
+  assert.equal(titleCheck.passed, false);
+  assert.match(String(titleCheck.detail), /forced-title-entry-failure/);
+
+  // World structured completion failure (onDone/postValidate) must surface as passed:false.
+  const worldGen = require("../dist/services/world/worldDraftGeneration.js");
+  const origWorld = worldGen.createWorldDraftGenerateStream;
+  worldGen.createWorldDraftGenerateStream = async () => ({
+    stream: (async function* () {
+      yield { content: JSON.stringify({ description: "x", background: "y" }) };
+    })(),
+    onDone: async () => {
+      throw new Error("forced-world-complete-failure");
+    },
+  });
+  const worldFailed = await runE07TitleWorldAssertions(e07);
+  worldGen.createWorldDraftGenerateStream = origWorld;
+  const worldCheck = worldFailed.find((c) => c.name === "e07_world_entry_invoked");
+  assert.ok(worldCheck);
+  assert.equal(worldCheck.passed, false);
+  assert.match(String(worldCheck.detail), /forced-world-complete-failure/);
+
+  // E10 confirm failure must not be swallowed.
+  const e10 = loadFixtures("E10")[0].data;
+  await seedCaseInDb(e10, { includeFutureChapters: false });
+  await prisma.creativeDecision.deleteMany({
+    where: { novelId: e10.novel.id, category: "author_preference_rule" },
+  });
+  // Patch the implementation module — index.js re-exports via getters.
+  const authorPrefService = require("../dist/services/novel/personalization/AuthorPersonalizationService.js");
+  const origConfirm = authorPrefService.confirmAuthorPreference;
+  authorPrefService.confirmAuthorPreference = async () => {
+    throw new Error("forced-confirm-preference-failure");
+  };
+  const e10Failed = await runE10PreferenceAssertions(e10);
+  authorPrefService.confirmAuthorPreference = origConfirm;
+  const confirmCheck = e10Failed.find((c) => c.name === "e10_preference_confirm_persisted");
+  assert.ok(confirmCheck);
+  assert.equal(confirmCheck.passed, false);
+  assert.match(String(confirmCheck.detail), /forced-confirm-preference-failure/);
+  const actionCheck = e10Failed.find((c) => c.name === "e10_preference_prefers_action_over_psych_explain");
+  assert.ok(actionCheck);
+  assert.equal(actionCheck.passed, false);
+});
+
+test("Batch5 R2: Mode E finally restores global doubles after draft or cold-read failures", async () => {
+  const fixture = loadFixtures("E01")[0].data;
+  const resolveBefore = modelRouter.resolveModel;
+  const upsertBefore = prisma.directorNextArtifact.upsert;
+  const factoryCalls = [];
+  const origSetFactory = promptRunner.setPromptRunnerLLMFactoryForTests.bind(promptRunner);
+  promptRunner.setPromptRunnerLLMFactoryForTests = (factory) => {
+    factoryCalls.push(factory === undefined ? "clear" : "set");
+    return origSetFactory(factory);
+  };
+
+  // 1) Failure during draft/assembly (before early restore).
+  const origCreateStream = ChapterWritingGraph.prototype.createChapterStream;
+  ChapterWritingGraph.prototype.createChapterStream = async () => {
+    throw new Error("forced-mode-e-draft-failure");
+  };
+  await assert.rejects(
+    () => runModeStrategy(fixture, "E", {}),
+    /forced-mode-e-draft-failure/,
+  );
+  ChapterWritingGraph.prototype.createChapterStream = origCreateStream;
+  assert.equal(modelRouter.resolveModel, resolveBefore);
+  assert.equal(prisma.directorNextArtifact.upsert, upsertBefore);
+  assert.ok(factoryCalls.includes("set"));
+  assert.ok(factoryCalls.includes("clear"));
+
+  // 2) Failure during/after cold read path (after early restore on reuse branch).
+  factoryCalls.length = 0;
+  const origUpdate = prisma.chapter.update.bind(prisma.chapter);
+  let updateHits = 0;
+  prisma.chapter.update = async (...args) => {
+    updateHits += 1;
+    if (updateHits >= 1) throw new Error("forced-mode-e-coldread-failure");
+    return origUpdate(...args);
+  };
+  await assert.rejects(
+    () => runModeStrategy(fixture, "E", {
+      reuseDraftFromModeB: {
+        draftText: "reuse-draft",
+        finalContent: "reuse-final",
+        capturedCalls: [{
+          idx: 0, kind: "stream", stage: "writer_draft", attemptNumber: 1,
+          model: "eval-stub", promptChars: 1, text: "hard", outputChars: 1,
+        }],
+      },
+    }),
+    /forced-mode-e-coldread-failure/,
+  );
+  prisma.chapter.update = origUpdate;
+  promptRunner.setPromptRunnerLLMFactoryForTests = origSetFactory;
+  assert.equal(modelRouter.resolveModel, resolveBefore);
+  assert.equal(prisma.directorNextArtifact.upsert, upsertBefore);
+  assert.ok(factoryCalls.includes("set"));
+  assert.ok(factoryCalls.includes("clear"));
 });

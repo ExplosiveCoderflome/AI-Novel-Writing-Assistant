@@ -452,6 +452,7 @@ async function runModeStrategy(fixture, modeCode, options = {}) {
   let draftText = "";
   let manualEditProtected = null;
   let reusedFromModeB = false;
+  let inheritedCallsFromModeB = [];
 
   try {
     if (modeCode === "A") {
@@ -582,12 +583,10 @@ async function runModeStrategy(fixture, modeCode, options = {}) {
         if (upstreamDraft.proseEvidence) proseEvidence = upstreamDraft.proseEvidence;
         if (upstreamDraft.assemblyMeta) assemblyMeta = upstreamDraft.assemblyMeta;
         if (upstreamDraft.planMeta) planMeta = upstreamDraft.planMeta;
-        // Keep Mode B writing prompt evidence so per-stage contract checks remain meaningful.
-        if (Array.isArray(upstreamDraft.capturedCalls)) {
-          for (const call of upstreamDraft.capturedCalls) {
-            mocks.capturedCalls.push(call);
-          }
-        }
+        // Keep Mode B writing evidence separately — do not inflate Mode E transportCallCount/stages.
+        inheritedCallsFromModeB = Array.isArray(upstreamDraft.capturedCalls)
+          ? upstreamDraft.capturedCalls.slice()
+          : [];
         executedStages.push("reuse_mode_b_draft");
       } else {
         // Standalone Mode E has no upstream B draft — generate locally and mark honestly.
@@ -646,6 +645,7 @@ async function runModeStrategy(fixture, modeCode, options = {}) {
     finalContent,
     manualEditProtected,
     reusedFromModeB,
+    inheritedCallsFromModeB,
     capturedCalls: mocks.capturedCalls,
     alreadyRestored: true,
   });
@@ -668,6 +668,7 @@ function finalizeModeResult(input) {
     finalContent,
     manualEditProtected,
     reusedFromModeB,
+    inheritedCallsFromModeB = [],
     capturedCalls,
   } = input;
 
@@ -677,6 +678,7 @@ function finalizeModeResult(input) {
     estimatedRelativeBudget: mode.estimatedRelativeBudget,
     durationMs: Date.now() - startedAt,
     executedStages,
+    // Only Mode E's own transport calls — inherited Mode B calls stay in inheritedCallsFromModeB.
     transportCallCount: capturedCalls.length,
     stages: capturedCalls.map((c) => ({
       index: c.idx,
@@ -710,6 +712,7 @@ function finalizeModeResult(input) {
       : null,
     readerEvaluation,
     reusedFromModeB,
+    inheritedCallsFromModeB,
     draftText,
     samplePreview: finalContent,
     finalContent,
