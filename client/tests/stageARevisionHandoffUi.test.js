@@ -820,6 +820,27 @@ test("Stage A (A9 + #705 needs-revision + focused_review enqueue): SecondDraftSe
   assert.match(verifyCard.textContent ?? "", /仅供核验参考/);
   assert.equal(statuses["p-focused"], "modified_unverified", "semantic check must never auto-close issue");
 
+  // 1b. Subsequent chapter prose edit (chapter.updatedAt advances) MUST invalidate the stale verification card
+  await act(async () => {
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(components.SecondDraftSection, {
+          novelId: "novel-a9",
+          chapters: [{ ...chapter, content: "主角把账本拍在桌上，当场质问账房。", updatedAt: "2026-12-28T10:12:00.000Z" }],
+          maxReadableChapterOrder: 1,
+        }),
+      ),
+    );
+  });
+  await flushUi(act, 3);
+  assert.equal(
+    host.querySelector('[data-issue-semantic-verification="p-focused"]'),
+    null,
+    "stale semantic verification card must clear after chapter prose is edited",
+  );
+
   // 2. Trigger 「仍需修改」— first fail (must NOT show success toast), then succeed
   const reopenBtn = [...host.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("仍需修改"));
   assert.ok(reopenBtn, "Still Needs Revision button should render on modified_unverified issue");

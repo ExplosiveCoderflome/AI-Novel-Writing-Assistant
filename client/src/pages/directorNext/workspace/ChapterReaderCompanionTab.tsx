@@ -173,6 +173,21 @@ export function ChapterReaderCompanionTab({
       ?? null,
     [allMemories, chapter.id, chapter.order],
   );
+  const baselineChapterMemory = useMemo(() => {
+    if (!chapterMemory || chapterMemory.stale) return null;
+    const savedBaselines = readerMemoriesQuery.data?.baselineMemories ?? [];
+    const candidate = savedBaselines.find((mem) => mem.chapterId === chapterMemory.chapterId) ?? null;
+    if (!candidate) return null;
+    if (candidate.sourceContentHash === chapterMemory.sourceContentHash) return null;
+    if (Boolean(candidate.standalone) !== Boolean(chapterMemory.standalone)) return null;
+    return candidate;
+  }, [chapterMemory, readerMemoriesQuery.data]);
+  const interestDelta = baselineChapterMemory && chapterMemory
+    ? chapterMemory.continueReadingInterest - baselineChapterMemory.continueReadingInterest
+    : null;
+  const fatigueDelta = baselineChapterMemory && chapterMemory
+    ? chapterMemory.fatigueLevel - baselineChapterMemory.fatigueLevel
+    : null;
   const attentionNotes = useMemo(
     () => (chapterMemory ? resolveChapterReaderAttentionNotes(chapterMemory) : []),
     [chapterMemory],
@@ -598,10 +613,16 @@ export function ChapterReaderCompanionTab({
                 <span className={`text-base font-semibold tabular-nums ${interestToneClass(chapterMemory.continueReadingInterest)}`}>
                   {chapterMemory.continueReadingInterest}
                   <span className="text-xs font-normal text-muted-foreground">/100</span>
+                  {interestDelta !== null ? (
+                    <span className={`ml-1 text-[11px] font-medium ${interestDelta > 0 ? "text-emerald-600 dark:text-emerald-400" : interestDelta < 0 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}`}>
+                      ({interestDelta > 0 ? `+${interestDelta}` : interestDelta})
+                    </span>
+                  ) : null}
                 </span>
               </div>
               <span className="rounded bg-background/80 px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground">
                 {t("readerStudio.reader.fatigueSeries")} {chapterMemory.fatigueLevel}/10
+                {fatigueDelta !== null ? ` (${fatigueDelta > 0 ? `+${fatigueDelta}` : fatigueDelta})` : ""}
               </span>
             </div>
             {chapterMemory.stale ? (

@@ -114,7 +114,15 @@ export function SecondDraftSection({
   const [revisionMode, setRevisionMode] = useState<"proposals" | "whole_chapter">("proposals");
   const [verifyingProposalId, setVerifyingProposalId] = useState<string | null>(null);
   const [verificationsByProposalId, setVerificationsByProposalId] = useState<
-    Record<string, SecondDraftIssueSemanticVerificationResult>
+    Record<
+      string,
+      {
+        result: SecondDraftIssueSemanticVerificationResult;
+        chapterId: string;
+        chapterUpdatedAt: string | null;
+        sessionUpdatedAt: string | null;
+      }
+    >
   >({});
   const persistEpochRef = useRef(0);
   const persistSeqRef = useRef(0);
@@ -281,9 +289,16 @@ export function SecondDraftSection({
         toast.error(response.error || t("readerStudio.handoff.verifyIssueFailedToast"));
         return;
       }
+      const verified = response.data;
+      const chapterUpdatedAt = chapters.find((ch) => ch.id === verified.chapterId)?.updatedAt ?? null;
       setVerificationsByProposalId((prev) => ({
         ...prev,
-        [proposalId]: response.data!,
+        [proposalId]: {
+          result: verified,
+          chapterId: verified.chapterId,
+          chapterUpdatedAt,
+          sessionUpdatedAt: sessionMetaRef.current.updatedAt,
+        },
       }));
     } catch (error) {
       toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.handoff.verifyIssueFailedToast"));
@@ -291,6 +306,39 @@ export function SecondDraftSection({
       setVerifyingProposalId(null);
     }
   };
+
+  // Invalidate cached semantic verification cards whenever the plan, chapter prose, or
+  // modified_unverified session state advances past the verified version.
+  useEffect(() => {
+    setVerificationsByProposalId((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      const activeIds = new Set(plan?.proposals.map((item) => item.proposalId) ?? []);
+      const chapterUpdatedAtById = new Map(chapters.map((ch) => [ch.id, ch.updatedAt ?? null]));
+      let changed = false;
+      const next: typeof prev = {};
+      for (const id of keys) {
+        const entry = prev[id];
+        const stillInPlan = activeIds.has(id);
+        const currentChapterUpdatedAt = chapterUpdatedAtById.get(entry.chapterId) ?? null;
+        const chapterChanged = Boolean(
+          entry.chapterUpdatedAt && currentChapterUpdatedAt && entry.chapterUpdatedAt !== currentChapterUpdatedAt,
+        );
+        const sessionAdvancedWhileUnverified = Boolean(
+          sessionUpdatedAt
+          && entry.sessionUpdatedAt
+          && sessionUpdatedAt !== entry.sessionUpdatedAt
+          && proposalStatuses[id] === "modified_unverified",
+        );
+        if (!stillInPlan || chapterChanged || sessionAdvancedWhileUnverified) {
+          changed = true;
+          continue;
+        }
+        next[id] = entry;
+      }
+      return changed ? next : prev;
+    });
+  }, [chapters, plan, proposalStatuses, sessionUpdatedAt]);
 
   const buildDeepEditFocus = (prop: SecondDraftProposalItem): DirectorEditorRevisionFocus => ({
     key: `second-draft:${prop.proposalId}:${Date.now()}`,
@@ -571,6 +619,25 @@ export function SecondDraftSection({
         setActiveUndoReceiptId(data.undoReceipt.receiptId);
       }
       if (data.appliedIds.length > 0) {
+        const appliedChapterIds = new Set(
+          (plan?.proposals ?? [])
+            .filter((item) => data.appliedIds.includes(item.proposalId))
+            .map((item) => item.chapterId),
+        );
+        if (appliedChapterIds.size > 0) {
+          setVerificationsByProposalId((prev) => {
+            const next: typeof prev = {};
+            let changed = false;
+            for (const [id, entry] of Object.entries(prev)) {
+              if (appliedChapterIds.has(entry.chapterId)) {
+                changed = true;
+                continue;
+              }
+              next[id] = entry;
+            }
+            return changed ? next : prev;
+          });
+        }
         toast.success(t("readerStudio.secondDraft.applySuccess", { applied: data.appliedIds.length }));
       } else {
         const firstFailed = data.failedItems[0];
@@ -618,6 +685,25 @@ export function SecondDraftSection({
     },
     onSuccess: async ({ data, receiptId }) => {
       if (data.restoredProposalIds.length > 0) {
+        const restoredChapterIds = new Set(
+          (plan?.proposals ?? [])
+            .filter((item) => data.restoredProposalIds.includes(item.proposalId))
+            .map((item) => item.chapterId),
+        );
+        if (restoredChapterIds.size > 0) {
+          setVerificationsByProposalId((prev) => {
+            const next: typeof prev = {};
+            let changed = false;
+            for (const [id, entry] of Object.entries(prev)) {
+              if (restoredChapterIds.has(entry.chapterId)) {
+                changed = true;
+                continue;
+              }
+              next[id] = entry;
+            }
+            return changed ? next : prev;
+          });
+        }
         toast.success(t("readerStudio.secondDraft.undoSuccess", { count: data.restoredProposalIds.length }));
       }
       if (data.blockedItems.length > 0) {
@@ -1081,7 +1167,7 @@ export function SecondDraftSection({
                   <p className="text-xs leading-5 text-muted-foreground">{prop.reason}</p>
                   {verificationsByProposalId[prop.proposalId] ? (
                     <IssueSemanticVerificationCard
-                      verification={verificationsByProposalId[prop.proposalId]}
+                      verification={verificationsByProposalId[prop.proposalId].result}
                     />
                   ) : null}
                   {prop.handoff?.readerFeedback && prop.handoff.readerFeedback !== prop.reason ? (
