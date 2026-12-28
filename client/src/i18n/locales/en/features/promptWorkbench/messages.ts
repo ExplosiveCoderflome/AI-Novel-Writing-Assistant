@@ -575,6 +575,7 @@ export default {
   "flowDiagnoseReadingCurveFatigue": "Diagnose reading curve and fatigue zones",
   "flowPlanSecondDraftRevisions": "Plan second-draft manuscript revisions",
   "flowGenerateSafeChapterRewrite": "Generate a safe whole-chapter rewrite candidate",
+  "flowVerifyRevisionIssueSemantically": "Semantically verify whether a revision issue is resolved",
   "flowPlanFocusedManuscriptReview": "Plan a focused manuscript review",
   "flowExtractFocusedReviewChapterEvidence": "Extract focused review chapter evidence",
   "flowSynthesizeFocusedReviewFindings": "Synthesize focused review findings",

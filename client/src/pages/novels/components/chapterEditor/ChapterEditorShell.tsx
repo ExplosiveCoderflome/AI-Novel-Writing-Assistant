@@ -25,7 +25,7 @@ import { AlertTriangle, PanelLeftOpen, PanelRightOpen } from "lucide-react";
 import { createNovelSnapshot, previewChapterAiRevision, previewChapterCursorContinuation, resolveChapterAuditIssue, reviewNovelChapter, updateNovelChapter } from "@/api/novel";
 import { setNovelChapterProvenance } from "@/api/novel/chapters";
 
-import { buildHumanFeedbackInstruction, buildHumanFeedbackRepairBrief } from "@/pages/directorNext/workspace/selectionRange";
+import { buildHumanFeedbackInstruction, buildHumanFeedbackRepairBrief, countQuoteOccurrencesBeforeOffset } from "@/pages/directorNext/workspace/selectionRange";
 import { resolveRevisionFocusParagraph } from "@/pages/directorNext/workspace/editing/directorChapterAdapter";
 import { queryKeys } from "@/api/queryKeys";
 import { invalidateEditorQueries, refreshConflictingChapter } from "./document/editorQueries";
@@ -170,6 +170,20 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     setActiveRevisionFocusParagraph(null);
     setDismissedRevisionFocusKey(null);
   }, [chapter?.id]);
+
+  const onSelectionTextChangeRef = useRef(props.onSelectionTextChange);
+  onSelectionTextChangeRef.current = props.onSelectionTextChange;
+  useEffect(() => {
+    if (!selection?.text) {
+      onSelectionTextChangeRef.current?.(null);
+      return;
+    }
+    onSelectionTextChangeRef.current?.(
+      selection.text,
+      countQuoteOccurrencesBeforeOffset(contentDraft, selection.text, selection.from),
+    );
+  }, [contentDraft, selection?.from, selection?.text]);
+  useEffect(() => () => { onSelectionTextChangeRef.current?.(null); }, []);
 
   useEffect(() => {
     if (!workspace) {

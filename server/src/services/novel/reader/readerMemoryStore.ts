@@ -3,7 +3,10 @@ import type {
   ReaderPersonaType,
 } from "@ai-novel/shared/types/novel/independentReader";
 import { prisma } from "../../../db/prisma";
-import { INDEPENDENT_READER_MEMORY_TYPE } from "../../../modules/director";
+import {
+  INDEPENDENT_READER_BASELINE_MEMORY_TYPE,
+  INDEPENDENT_READER_MEMORY_TYPE,
+} from "../../../modules/director";
 import { computeProseHash, readPersistedDerivedInvalidations } from "../context";
 import { evaluateReaderMemoryStaleness, markReaderMemoryStale } from "./readerMemoryStaleness";
 
@@ -25,20 +28,40 @@ export async function persistReaderMemories(
     for (const memory of memories) {
       const scope = memoryScope(memory);
       const id = `${novelId}:${INDEPENDENT_READER_MEMORY_TYPE}:${scope}`;
-      if (currentHashes) {
-        const existingRow = await tx.directorNextArtifact.findUnique({
-          where: { id },
-          select: { contentRef: true },
-        });
-        const existing = existingRow ? parseStoredMemory(existingRow.contentRef) : null;
-        if (existing) {
-          const [evaluatedExisting] = evaluateReaderMemoryStaleness([existing], currentHashes);
-          const [evaluatedIncoming] = evaluateReaderMemoryStaleness([memory], currentHashes);
-          // Never let a late-finishing stale request clobber a fresher valid reading already persisted!
-          if (!evaluatedExisting.stale && evaluatedIncoming.stale) {
-            continue;
-          }
+      const existingRow = await tx.directorNextArtifact.findUnique({
+        where: { id },
+        select: { contentRef: true },
+      });
+      const existing = existingRow ? parseStoredMemory(existingRow.contentRef) : null;
+      if (currentHashes && existing) {
+        const [evaluatedExisting] = evaluateReaderMemoryStaleness([existing], currentHashes);
+        const [evaluatedIncoming] = evaluateReaderMemoryStaleness([memory], currentHashes);
+        // Never let a late-finishing stale request clobber a fresher valid reading already persisted!
+        if (!evaluatedExisting.stale && evaluatedIncoming.stale) {
+          continue;
         }
+      }
+      // Stage A (A8): preserve the last pre-edit reading memory as a server-side baseline whenever prose changed.
+      if (existing && existing.sourceContentHash !== memory.sourceContentHash) {
+        const baselineId = `${novelId}:${INDEPENDENT_READER_BASELINE_MEMORY_TYPE}:${scope}`;
+        const baselineData = {
+          status: "confirmed",
+          contentRef: JSON.stringify(existing),
+          contentHash: existing.sourceContentHash,
+        };
+        await tx.directorNextArtifact.upsert({
+          where: { id: baselineId },
+          create: {
+            id: baselineId,
+            novelId,
+            type: INDEPENDENT_READER_BASELINE_MEMORY_TYPE,
+            scope,
+            version: 1,
+            protectedUserContent: false,
+            ...baselineData,
+          },
+          update: baselineData,
+        });
       }
       const data = {
         status: "confirmed",
@@ -99,6 +122,24 @@ export async function readStoredReaderMemories(
   return rows
     .map((row) => parseStoredMemory(row.contentRef))
     .filter((memory): memory is IndependentReaderChapterMemory => memory !== null);
+}
+
+/**
+ * Reads server-persisted pre-edit baseline memories (A8) so before/after comparison survives
+ * browser switches or cleared local caches.
+ */
+export async function readStoredReaderBaselineMemories(
+  novelId: string,
+  persona: ReaderPersonaType,
+): Promise<IndependentReaderChapterMemory[]> {
+  const rows = await prisma.directorNextArtifact.findMany({
+    where: { novelId, type: INDEPENDENT_READER_BASELINE_MEMORY_TYPE, scope: { startsWith: `${persona}:` } },
+    select: { contentRef: true },
+  });
+  return rows
+    .map((row) => parseStoredMemory(row.contentRef))
+    .filter((memory): memory is IndependentReaderChapterMemory => memory !== null)
+    .sort((a, b) => a.chapterOrder - b.chapterOrder);
 }
 
 /**

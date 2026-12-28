@@ -284,6 +284,7 @@ const promptKeys:Record<string,string>={
   "novel.reader.curve_diagnosis": "flowDiagnoseReadingCurveFatigue",
   "novel.editing.second_draft_plan": "flowPlanSecondDraftRevisions",
   "novel.editing.safe_chapter_rewrite": "flowGenerateSafeChapterRewrite",
+  "novel.editing.issue_semantic_verify": "flowVerifyRevisionIssueSemantically",
   "novel.review.focused_plan": "flowPlanFocusedManuscriptReview",
   "novel.review.focused_chapter_evidence": "flowExtractFocusedReviewChapterEvidence",
   "novel.review.focused_cross_chapter_synthesis": "flowSynthesizeFocusedReviewFindings",

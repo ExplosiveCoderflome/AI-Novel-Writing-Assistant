@@ -28,6 +28,7 @@ import {
 import { loadPersistedReaderMemories, verifyExactQuoteInProse } from "../reader";
 import { resolveSecondDraftAuthorPreferenceLines } from "../personalization";
 import {
+  markSecondDraftChapterProposalsModifiedUnverified,
   persistSecondDraftPendingSession,
   readSecondDraftPendingSession,
   recordSecondDraftApplyOnSession,
@@ -519,6 +520,7 @@ export async function applySecondDraftProposals(input: {
     failedItems: Array<{ proposalId: string; chapterOrder: number; reason: string; uiMessage?: UiMessage }>;
     undoEntries: SecondDraftUndoEntry[];
     changedChapterOrders: Map<number, { chapterId: string; prev: string; next: string }>;
+    wholeChapterRewriteChapterIds: Set<string>;
     receiptId: string;
     appliedAtIso: string;
   };
@@ -648,6 +650,7 @@ export async function applySecondDraftProposals(input: {
             failedItems,
             undoEntries,
             changedChapterOrders,
+            wholeChapterRewriteChapterIds: new Set<string>(),
             receiptId,
             appliedAtIso,
           };
@@ -747,12 +750,19 @@ export async function applySecondDraftProposals(input: {
           },
         });
 
+        const wholeChapterRewriteChapterIds = new Set(
+          readyToApply
+            .filter((item) => item.proposal.isWholeChapterRewrite)
+            .map((item) => item.proposal.chapterId),
+        );
+
         return {
           snapshotId: createdSnapshot.id,
           appliedIds,
           failedItems,
           undoEntries,
           changedChapterOrders,
+          wholeChapterRewriteChapterIds,
           receiptId,
           appliedAtIso,
         };
@@ -844,6 +854,16 @@ export async function applySecondDraftProposals(input: {
       expectedPlanId: input.expectedPlanId,
       expectedUpdatedAt: input.expectedUpdatedAt,
     });
+    for (const meta of txResult.changedChapterOrders.values()) {
+      const isWholeChapter = txResult.wholeChapterRewriteChapterIds.has(meta.chapterId);
+      await markSecondDraftChapterProposalsModifiedUnverified({
+        novelId: input.novelId,
+        chapterId: meta.chapterId,
+        newContent: meta.next,
+        excludeProposalIds: txResult.appliedIds,
+        externalOnly: !isWholeChapter,
+      });
+    }
   } catch (error) {
     console.warn(
       `[secondDraft.session] failed to update pending session after apply novelId=${input.novelId} error=${error instanceof Error ? error.message : String(error)}`,

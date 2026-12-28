@@ -10,6 +10,48 @@ export interface WorkspaceFocusContext {
   chapterOrder?: number;
   chapterTitle?: string;
   hasProse?: boolean;
+  /** Compact single-line preview for UI badge display. */
+  selectedText?: string | null;
+  /** Exact untruncated selection quote (capped at 2000 chars) for precise prose anchoring & prompts. */
+  selectedTextRaw?: string | null;
+  /** Zero-based occurrence index of selectedTextRaw within chapter prose. */
+  selectedQuoteOccurrenceIndex?: number;
+}
+
+export function normalizeFocusSelectedText(
+  text: string | null | undefined,
+  maxLength = 240,
+): string | null {
+  if (typeof text !== "string") return null;
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  if (!collapsed) return null;
+  if (collapsed.length <= maxLength) return collapsed;
+  return `${collapsed.slice(0, Math.max(1, maxLength - 1))}…`;
+}
+
+export function withFocusSelection(
+  focus: WorkspaceFocusContext | null,
+  selectedText: string | null | undefined,
+  occurrenceIndex?: number,
+): WorkspaceFocusContext | null {
+  if (!focus) return null;
+  const normalized = focus.kind === "chapter" && focus.hasProse
+    ? normalizeFocusSelectedText(selectedText)
+    : null;
+  const rawQuote = focus.kind === "chapter" && focus.hasProse && typeof selectedText === "string"
+    ? selectedText.trim().slice(0, 2000) || null
+    : null;
+  if (!normalized || !rawQuote) {
+    if (!focus.selectedText && !focus.selectedTextRaw) return focus;
+    return { ...focus, selectedText: null, selectedTextRaw: null, selectedQuoteOccurrenceIndex: undefined };
+  }
+  return {
+    ...focus,
+    selectedText: normalized,
+    selectedTextRaw: rawQuote,
+    selectedQuoteOccurrenceIndex: typeof occurrenceIndex === "number" && occurrenceIndex >= 0 ? occurrenceIndex : 0,
+    context: `${focus.context} 作者当前选中了本章片段：「${rawQuote}」。`,
+  };
 }
 
 export function describeWorkspaceFocus(

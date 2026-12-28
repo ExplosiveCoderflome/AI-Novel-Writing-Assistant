@@ -169,8 +169,10 @@ export function BookEditAgentDrawer({
   onClose,
   suppressEscapeClose = false,
   onInspectChapter,
+  onInspectChapterSelection,
   onOpenChapterReader,
   onOpenStudioTab,
+  onClearSelection,
   onStartProseReview,
   onRunSuggestedAction,
   canUseSuggestedAction,
@@ -189,8 +191,10 @@ export function BookEditAgentDrawer({
   /** Suppress Escape closing when a modal overlay (e.g. fullscreen chapter editor) sits above this drawer. */
   suppressEscapeClose?: boolean;
   onInspectChapter?: (chapterId: string) => void;
+  onInspectChapterSelection?: (chapterId: string, selectedText: string, occurrenceIndex?: number) => void;
   onOpenChapterReader?: (chapterId: string) => void;
   onOpenStudioTab?: (tab: AssistantStudioQuickTab) => void;
+  onClearSelection?: () => void;
   onStartProseReview?: (items: BookEditProseReviewItem[]) => void;
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => Promise<string | void>;
   canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
@@ -469,6 +473,7 @@ export function BookEditAgentDrawer({
         queryClient.invalidateQueries({ queryKey }),
         queryClient.invalidateQueries({ queryKey: ["assistant-sessions", "book_edit", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["directorWorkspaceLedgers", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["directorNovelMetadata", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["director-production-flow", novelId] }),
@@ -755,6 +760,7 @@ export function BookEditAgentDrawer({
   return createPortal(
     <aside
       ref={asideRef}
+      data-ai-assistant-surface="drawer"
       role="complementary"
       aria-label={uiI18n.t("bookEditAgentTitle", { ns: "directorNext" })}
       style={{ width: `min(100vw, ${initialWidth}px)` }}
@@ -811,8 +817,10 @@ export function BookEditAgentDrawer({
           disabled={busy}
           onPrefillPrompt={(text) => setStarterPrefill({ text, nonce: Date.now() })}
           onInspectChapter={onInspectChapter ? handleInspectChapter : undefined}
+          onInspectChapterSelection={onInspectChapterSelection}
           onOpenChapterReader={onOpenChapterReader}
           onOpenStudioTab={onOpenStudioTab}
+          onClearSelection={onClearSelection}
         />
 
         {/* Persistent steering directives bar */}

@@ -22,6 +22,7 @@ import type {
 import {
   cancelNovelReviewTask,
   createNovelReviewTask,
+  enqueueNovelSecondDraftIssue,
   generateNovelReviewCandidatePreview,
   getNovelReviewTask,
   listNovelReviewTasks,
@@ -253,6 +254,50 @@ export function ManuscriptReviewPanel({
       status: "kept" | "discussed" | "handed_off";
     }) => (await updateNovelReviewDisposition(novelId, taskId, { itemKey, status })).data,
     onSuccess: syncTaskInCache,
+  });
+
+  const enqueueToSecondDraftMutation = useMutation({
+    mutationFn: async (input: {
+      taskId: string;
+      itemKey: string;
+      chapterOrder: number;
+      reason: string;
+      targetQuote?: string | null;
+      readerFeedback?: string | null;
+      affectedChapterOrders?: number[];
+      priority?: "p0" | "p1" | "p2";
+      impactWarning?: string | null;
+    }) => {
+      const response = await enqueueNovelSecondDraftIssue(novelId, {
+        chapterOrder: input.chapterOrder,
+        source: "focused_review",
+        pass: "structure",
+        priority: input.priority ?? "p1",
+        reason: input.reason,
+        targetQuote: input.targetQuote ?? null,
+        readerFeedback: input.readerFeedback ?? null,
+        affectedChapterOrders: input.affectedChapterOrders,
+        impactWarning: input.impactWarning ?? null,
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error || t("readerStudio.manuscriptReview.runError"));
+      }
+      void updateNovelReviewDisposition(novelId, input.taskId, { itemKey: input.itemKey, status: "handed_off" })
+        .then(() => syncTaskInCache(null))
+        .catch(() => null);
+      return response.data;
+    },
+    onSuccess: (data) => {
+      toast.success(
+        data.deduplicated
+          ? t("readerStudio.handoff.alreadyInPlanToast")
+          : t("readerStudio.handoff.addedToPlanToast"),
+      );
+      void queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.manuscriptReview.runError"));
+    },
   });
 
   const handleGenerateCandidate = async (taskId: string, item: FullBookCheckupPriorityItem) => {
@@ -634,6 +679,30 @@ export function ManuscriptReviewPanel({
                                   {t("readerStudio.manuscriptReview.actionDiscuss")}
                                 </Button>
                               ) : null}
+                              {!preview && group.chapterOrders[0] ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  disabled={enqueueToSecondDraftMutation.isPending}
+                                  onClick={() => {
+                                    const firstVerified = group.evidences.find((ev) => ev.verified) ?? group.evidences[0];
+                                    enqueueToSecondDraftMutation.mutate({
+                                      taskId: activeTask.id,
+                                      itemKey: group.groupId,
+                                      chapterOrder: firstVerified?.chapterOrder ?? group.chapterOrders[0],
+                                      reason: `${group.title}${t("readerStudio.punctuation.colon")}${group.summary}`,
+                                      targetQuote: firstVerified?.quote ?? null,
+                                      readerFeedback: group.recommendedAction || null,
+                                      affectedChapterOrders: group.chapterOrders,
+                                      impactWarning: group.impact || null,
+                                    });
+                                  }}
+                                >
+                                  {t("readerStudio.handoff.addToRevisionPlan")}
+                                </Button>
+                              ) : null}
                               {onHandoffToBookEdit ? (
                                 <Button
                                   type="button"
@@ -743,6 +812,31 @@ export function ManuscriptReviewPanel({
                                   }}
                                 >
                                   {t("readerStudio.manuscriptReview.actionDiscuss")}
+                                </Button>
+                              ) : null}
+                              {!preview && item.chapterOrders[0] ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  disabled={enqueueToSecondDraftMutation.isPending}
+                                  onClick={() => {
+                                    const firstVerified = item.evidences.find((ev) => ev.verified) ?? item.evidences[0];
+                                    enqueueToSecondDraftMutation.mutate({
+                                      taskId: activeTask.id,
+                                      itemKey: item.priorityId,
+                                      chapterOrder: firstVerified?.chapterOrder ?? item.chapterOrders[0],
+                                      priority: item.rank <= 2 ? "p0" : "p1",
+                                      reason: `${item.title}${t("readerStudio.punctuation.colon")}${item.suggestedDirection || item.impact}`,
+                                      targetQuote: firstVerified?.quote ?? null,
+                                      readerFeedback: item.impact || null,
+                                      affectedChapterOrders: item.chapterOrders,
+                                      impactWarning: item.editScope || null,
+                                    });
+                                  }}
+                                >
+                                  {t("readerStudio.handoff.addToRevisionPlan")}
                                 </Button>
                               ) : null}
                               {onHandoffToBookEdit ? (

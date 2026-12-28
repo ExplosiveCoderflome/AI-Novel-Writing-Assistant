@@ -221,3 +221,46 @@ export interface SafeChapterRewritePreviewResult {
   /** Read-only three-layer impact preview; never persists invalidation markers. */
   impactReport: ThreeLayerChapterChangeImpactReport | null;
 }
+
+export const SECOND_DRAFT_ISSUE_VERIFY_VERDICTS = [
+  "resolved",
+  "partially_addressed",
+  "still_needs_revision",
+  "cannot_determine",
+] as const;
+
+export type SecondDraftIssueVerifyVerdict = typeof SECOND_DRAFT_ISSUE_VERIFY_VERDICTS[number];
+
+export const secondDraftIssueVerifyModelOutputSchema = z.object({
+  verdict: z.enum(SECOND_DRAFT_ISSUE_VERIFY_VERDICTS),
+  confidence: z.enum(["high", "medium", "low"]),
+  summary: z.string().min(1),
+  evidenceQuote: z.string().nullable().optional(),
+  remainingGap: z.string().nullable().optional(),
+  suggestedNextStep: z.string().min(1),
+});
+
+export type SecondDraftIssueVerifyModelOutput = z.infer<typeof secondDraftIssueVerifyModelOutputSchema>;
+
+export interface SecondDraftIssueSemanticVerificationResult {
+  proposalId: string;
+  novelId: string;
+  chapterId: string;
+  chapterOrder: number;
+  verifiedContentHash: string;
+  verifiedExactContentHash: string;
+  promptVersion: string;
+  provider: string;
+  model: string;
+  cached: boolean;
+  verifiedAt: string;
+  verdict: SecondDraftIssueVerifyVerdict;
+  confidence: "high" | "medium" | "low";
+  summary: string;
+  evidenceQuote: string | null;
+  evidenceQuoteVerified: boolean;
+  remainingGap: string | null;
+  suggestedNextStep: string;
+  /** Semantic verification is strictly advisory; author always confirms final issue status. */
+  advisoryOnly: true;
+}

@@ -844,6 +844,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/editing/safeChapterRewrite.prompts").safeChapterRewritePrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.editing.issue_semantic_verify@v1",
+    load: () => require("../prompts/novel/editing/issueSemanticVerify.prompts").issueSemanticVerifyPrompt as UnknownPromptAsset,
+  },
+  {
     key: "novel.director.adaptive_window_strategy@v1",
     load: () => require("../prompts/novel/director/adaptiveStrategy.prompts").adaptiveWindowStrategyPrompt as UnknownPromptAsset,
   },

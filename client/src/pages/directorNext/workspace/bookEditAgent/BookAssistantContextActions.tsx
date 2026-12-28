@@ -1,6 +1,6 @@
-import { BookOpenCheck, Compass, Eye, GitBranch, ListChecks, Sparkles, Users, Wand2 } from "lucide-react";
+import { BookOpenCheck, Compass, Eye, GitBranch, ListChecks, Quote, Sparkles, Users, Wand2, X } from "lucide-react";
 import { useTranslation } from "@/i18n";
-import type { WorkspaceFocusContext } from "../workspaceFocus";
+import { normalizeFocusSelectedText, type WorkspaceFocusContext } from "../workspaceFocus";
 
 import type { StudioTabKey } from "../studio/studioLocalCache";
 
@@ -11,8 +11,10 @@ interface BookAssistantContextActionsProps {
   disabled?: boolean;
   onPrefillPrompt: (prompt: string) => void;
   onInspectChapter?: (chapterId: string) => void;
+  onInspectChapterSelection?: (chapterId: string, selectedText: string, occurrenceIndex?: number) => void;
   onOpenChapterReader?: (chapterId: string) => void;
   onOpenStudioTab?: (tab: AssistantStudioQuickTab) => void;
+  onClearSelection?: () => void;
 }
 
 export function BookAssistantContextActions({
@@ -20,8 +22,10 @@ export function BookAssistantContextActions({
   disabled = false,
   onPrefillPrompt,
   onInspectChapter,
+  onInspectChapterSelection,
   onOpenChapterReader,
   onOpenStudioTab,
+  onClearSelection,
 }: BookAssistantContextActionsProps) {
   const { t } = useTranslation("directorNext");
 
@@ -31,6 +35,11 @@ export function BookAssistantContextActions({
   const chapterId = focusContext?.chapterId ?? "";
   const chapterOrder = focusContext?.chapterOrder ?? 1;
   const chapterTitle = focusContext?.chapterTitle ?? "";
+  const selectedText = isReadableChapter ? normalizeFocusSelectedText(focusContext?.selectedText ?? focusContext?.selectedTextRaw) : null;
+  const exactSelectedQuote = isReadableChapter
+    ? (focusContext?.selectedTextRaw?.trim() || selectedText)
+    : null;
+  const selectedOccurrenceIndex = focusContext?.selectedQuoteOccurrenceIndex ?? 0;
 
   const actionButtonClass =
     "inline-flex h-7 items-center gap-1.5 rounded-md bg-background/85 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-background hover:text-primary disabled:opacity-50";
@@ -47,6 +56,81 @@ export function BookAssistantContextActions({
             : t("assistantContextGeneral")}
         </span>
       </div>
+
+      {selectedText ? (
+        <div
+          data-assistant-selection-context
+          className="space-y-1.5 rounded-md bg-primary/[0.06] px-2.5 py-2"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-start gap-1.5 text-[11px] leading-4 text-foreground/90">
+              <Quote className="mt-0.5 size-3 shrink-0 text-primary" aria-hidden="true" />
+              <span className="line-clamp-2 break-words">
+                <span className="mr-1 font-medium text-primary">{t("assistantSelectionLabel")}</span>
+                {selectedText}
+              </span>
+            </div>
+            {onClearSelection ? (
+              <button
+                type="button"
+                aria-label={t("assistantSelectionClear")}
+                title={t("assistantSelectionClear")}
+                onClick={onClearSelection}
+                className="inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-background/80 hover:text-foreground"
+              >
+                <X className="size-3" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onInspectChapterSelection && exactSelectedQuote ? (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onInspectChapterSelection(chapterId, exactSelectedQuote, selectedOccurrenceIndex)}
+                className={actionButtonClass}
+              >
+                <Wand2 className="size-3 shrink-0 text-primary" aria-hidden="true" />
+                <span>{t("assistantQuickRefineSelection")}</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() =>
+                onPrefillPrompt(
+                  t("assistantPromptCheckSelectionLogic", {
+                    order: chapterOrder,
+                    title: chapterTitle,
+                    quote: exactSelectedQuote ?? selectedText,
+                  }),
+                )
+              }
+              className={actionButtonClass}
+            >
+              <Sparkles className="size-3 shrink-0 text-primary" aria-hidden="true" />
+              <span>{t("assistantQuickCheckSelectionLogic")}</span>
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() =>
+                onPrefillPrompt(
+                  t("assistantPromptSelectionDownstream", {
+                    order: chapterOrder,
+                    title: chapterTitle,
+                    quote: exactSelectedQuote ?? selectedText,
+                  }),
+                )
+              }
+              className={actionButtonClass}
+            >
+              <GitBranch className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span>{t("assistantQuickSelectionDownstream")}</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-1.5">
         {isReadableChapter ? (

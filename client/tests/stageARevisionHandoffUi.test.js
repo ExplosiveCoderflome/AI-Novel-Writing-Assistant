@@ -599,3 +599,291 @@ test("Stage A review fixes: companion queue filters settled items, hides empty q
   await act(async () => root2.unmount());
   queryClient.clear();
 });
+
+test("Stage A (A9 + #705 needs-revision + focused_review enqueue): SecondDraftSection semantic check & reopen and ManuscriptReviewPanel enqueue", async (t) => {
+  const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
+    "export { SecondDraftSection } from './pages/directorNext/workspace/studio/SecondDraftSection';",
+    "export { ManuscriptReviewPanel } from './pages/directorNext/workspace/studio/ManuscriptReviewPanel';",
+    "export { apiClient } from './api/client';",
+    "export { toast } from './components/ui/toast';",
+    "export { setLocale } from './i18n';",
+  ], { visual: true });
+
+  const { act, createElement } = require("react");
+  const { createRoot } = require("react-dom/client");
+  const { QueryClient, QueryClientProvider } = require("@tanstack/react-query");
+  await components.setLocale("zh-CN");
+
+  const origAdapter = components.apiClient.defaults.adapter;
+  const origToastSuccess = components.toast.success;
+  const origToastError = components.toast.error;
+  const toastSuccesses = [];
+  const toastErrors = [];
+  const verifyCalls = [];
+  const enqueueCalls = [];
+  components.toast.success = (msg) => { toastSuccesses.push(String(msg)); return "ok"; };
+  components.toast.error = (msg) => { toastErrors.push(String(msg)); return "err"; };
+  t.after(() => {
+    components.apiClient.defaults.adapter = origAdapter;
+    components.toast.success = origToastSuccess;
+    components.toast.error = origToastError;
+  });
+
+  const statuses = { "p-focused": "modified_unverified" };
+  let failPut = false;
+  const makeSession = () => ({
+    sessionId: "sess-a9",
+    novelId: "novel-a9",
+    plan: {
+      planId: "plan-a9",
+      novelId: "novel-a9",
+      summary: "精修清单",
+      passesExecuted: ["structure"],
+      skippedPasses: [],
+      proposals: [{
+        proposalId: "p-focused",
+        pass: "structure",
+        priority: "p1",
+        chapterId: "ch-1",
+        chapterOrder: 1,
+        chapterTitle: "第一章",
+        sourceContentHash: "h1",
+        isWholeChapterRewrite: false,
+        targetQuote: "主角沉默地坐在屋里",
+        replacementText: "",
+        quoteVerified: true,
+        quoteOccurrencesCount: 1,
+        reason: "主角行动偏被动",
+        dependsOnChapterOrders: [],
+        status: statuses["p-focused"],
+        source: "focused_review",
+        handoff: { source: "focused_review", affectedChapterOrders: [1] },
+      }],
+      rejectedUnverifiedCount: 0,
+      createdAt: "2026-12-28T10:00:00.000Z",
+    },
+    excludedProposalIds: [],
+    proposalStatuses: { ...statuses },
+    fromChapterOrder: 1,
+    toChapterOrder: 1,
+    selectedPasses: ["structure"],
+    completedPasses: [],
+    nextPassHint: null,
+    updatedAt: "2026-12-28T10:00:00.000Z",
+  });
+
+  const reviewTask = {
+    id: "task-fr-1",
+    novelId: "novel-a9",
+    kind: "focused_review",
+    status: "completed",
+    sourcePage: "studio",
+    userRequest: "检查主角动机",
+    createdAt: "2026-12-28T10:00:00.000Z",
+    updatedAt: "2026-12-28T10:01:00.000Z",
+    coverage: {
+      totalChapters: 1,
+      checkedCount: 1,
+      uncoveredCount: 0,
+      insufficientCount: 0,
+      failedCount: 0,
+      staleCount: 0,
+      reusedCount: 0,
+    },
+    chapters: [{
+      chapterId: "ch-1",
+      chapterOrder: 1,
+      chapterTitle: "第一章",
+      status: "checked",
+    }],
+    dispositions: {},
+    focusedSummary: {
+      conclusion: "主角在第 1 章行动偏被动",
+      coverageNote: "已检查第 1 章",
+      groups: [{
+        groupId: "grp-1",
+        title: "开篇被动",
+        summary: "主角没有主动回应挑衅",
+        impact: "削弱读者代入感",
+        editScope: "第 1 章",
+        recommendedAction: "补一个主动试探动作",
+        chapterOrders: [1],
+        evidences: [{ chapterOrder: 1, paragraph: 2, verified: true, quote: "主角沉默地坐在屋里" }],
+      }],
+    },
+  };
+
+  components.apiClient.defaults.adapter = async (config) => {
+    const url = String(config.url ?? "");
+    const method = String(config.method ?? "get").toLowerCase();
+    const ok = (data) => ({ data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config });
+    if (method === "get" && url.includes("/v1/second-draft/session")) {
+      return ok({ pendingSession: makeSession(), undoableReceipts: [] });
+    }
+    if (method === "post" && url.includes("/v1/second-draft/session/issues/p-focused/verify")) {
+      verifyCalls.push(url);
+      return ok({
+        proposalId: "p-focused",
+        novelId: "novel-a9",
+        chapterId: "ch-1",
+        chapterOrder: 1,
+        verifiedContentHash: "h2",
+        verifiedExactContentHash: "eh2",
+        promptVersion: "novel.editing.issue_semantic_verify@v1",
+        provider: "deepseek",
+        model: "deepseek-chat",
+        cached: true,
+        verifiedAt: "2026-12-28T10:05:00.000Z",
+        verdict: "partially_addressed",
+        confidence: "medium",
+        summary: "已增加拍桌动作，但仍缺少对账房的直接质问。",
+        evidenceQuote: "主角把账本拍在桌上",
+        evidenceQuoteVerified: true,
+        remainingGap: "缺少当面质问的台词收口。",
+        suggestedNextStep: "建议退回仍需修改后补两句质问对话。",
+        advisoryOnly: true,
+      });
+    }
+    if (method === "put" && url.includes("/v1/second-draft/session")) {
+      if (failPut) {
+        failPut = false;
+        return { data: { success: false, error: "update rejected" }, status: 200, statusText: "OK", headers: {}, config };
+      }
+      const body = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
+      Object.assign(statuses, body.proposalStatuses ?? {});
+      return ok(makeSession());
+    }
+    if (method === "get" && url.includes("/review-tasks/task-fr-1")) {
+      return ok(reviewTask);
+    }
+    if (method === "get" && url.includes("/review-tasks")) {
+      return ok([reviewTask]);
+    }
+    if (method === "post" && url.includes("/v1/second-draft/session/issues")) {
+      const body = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
+      enqueueCalls.push(body);
+      return ok({ session: makeSession(), proposal: makeSession().plan.proposals[0], deduplicated: false });
+    }
+    if (method === "put" && url.includes("/dispositions")) {
+      return ok(reviewTask);
+    }
+    return ok({});
+  };
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false, gcTime: 0 } },
+  });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const chapter = {
+    id: "ch-1",
+    order: 1,
+    title: "第一章",
+    content: "主角把账本拍在桌上。",
+    wordCount: 10,
+    status: "completed",
+    updatedAt: "2026-12-28T10:00:00.000Z",
+    qualityDebt: null,
+  };
+
+  try {
+
+  await act(async () => {
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(components.SecondDraftSection, {
+          novelId: "novel-a9",
+          chapters: [chapter],
+          maxReadableChapterOrder: 1,
+        }),
+      ),
+    );
+  });
+  await flushUi(act, 4);
+
+  assert.match(host.textContent ?? "", /来自专项审查/);
+
+  // 1. Trigger A9 semantic check
+  const verifyBtn = [...host.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("AI 语义核验"));
+  assert.ok(verifyBtn, "A9 semantic verification button should render");
+  await act(async () => { verifyBtn.click(); });
+  await flushUi(act, 3);
+
+  assert.equal(verifyCalls.length, 1);
+  const verifyCard = host.querySelector('[data-issue-semantic-verification="p-focused"]');
+  assert.ok(verifyCard, "advisory verification card should render");
+  assert.match(verifyCard.textContent ?? "", /部分改善/);
+  assert.match(verifyCard.textContent ?? "", /已复用缓存/);
+  assert.match(verifyCard.textContent ?? "", /仅供核验参考/);
+  assert.equal(statuses["p-focused"], "modified_unverified", "semantic check must never auto-close issue");
+
+  // 1b. Subsequent chapter prose edit (chapter.updatedAt advances) MUST invalidate the stale verification card
+  await act(async () => {
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(components.SecondDraftSection, {
+          novelId: "novel-a9",
+          chapters: [{ ...chapter, content: "主角把账本拍在桌上，当场质问账房。", updatedAt: "2026-12-28T10:12:00.000Z" }],
+          maxReadableChapterOrder: 1,
+        }),
+      ),
+    );
+  });
+  await flushUi(act, 3);
+  assert.equal(
+    host.querySelector('[data-issue-semantic-verification="p-focused"]'),
+    null,
+    "stale semantic verification card must clear after chapter prose is edited",
+  );
+
+  // 2. Trigger 「仍需修改」— first fail (must NOT show success toast), then succeed
+  const reopenBtn = [...host.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("仍需修改"));
+  assert.ok(reopenBtn, "Still Needs Revision button should render on modified_unverified issue");
+  failPut = true;
+  await act(async () => { reopenBtn.click(); });
+  await flushUi(act, 3);
+  assert.equal(statuses["p-focused"], "modified_unverified");
+  assert.equal(toastSuccesses.length, 0, "failed reopen must not show false success toast");
+  assert.ok(toastErrors.length > 0);
+
+  const reopenBtn2 = [...host.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("仍需修改"));
+  await act(async () => { reopenBtn2.click(); });
+  await flushUi(act, 3);
+  assert.equal(statuses["p-focused"], "pending");
+  assert.ok(toastSuccesses.some((m) => m.includes("待修队列")));
+
+  // 3. ManuscriptReviewPanel: click 「加入精修清单」 on focused review finding group
+  await act(async () => {
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(components.ManuscriptReviewPanel, {
+          novelId: "novel-a9",
+          sourcePage: "studio",
+        }),
+      ),
+    );
+  });
+  await flushUi(act, 4);
+
+  const enqueueBtn = [...host.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("加入精修清单"));
+  assert.ok(enqueueBtn, "ManuscriptReviewPanel finding group should expose Add to Revision Plan button");
+  await act(async () => { enqueueBtn.click(); });
+  await flushUi(act, 3);
+  assert.equal(enqueueCalls.length, 1);
+  assert.equal(enqueueCalls[0].source, "focused_review");
+  assert.equal(enqueueCalls[0].chapterOrder, 1);
+  assert.equal(enqueueCalls[0].targetQuote, "主角沉默地坐在屋里");
+  assert.ok(toastSuccesses.some((m) => m.includes("全书精修清单")));
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    queryClient.clear();
+  }
+});

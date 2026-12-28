@@ -52,6 +52,7 @@ import {
   buildHumanFeedbackInstruction,
   buildHumanFeedbackRepairBrief,
   buildParagraphWindowFromRange,
+  countQuoteOccurrencesBeforeOffset,
   resolveSelectedProseRange,
   splitParagraphRanges,
   type SelectedProseRange,
@@ -89,6 +90,7 @@ export function ChapterReader({
   registerLeaveGuard,
   initialSelectionAnchor = null,
   onSelectionAnchorChange,
+  onSelectionTextChange,
   onHandoffToBookEdit,
   onHandoffToStoryBranching,
 }: {
@@ -123,6 +125,7 @@ export function ChapterReader({
   registerLeaveGuard?: (guard: (() => boolean) | null) => void;
   initialSelectionAnchor?: SavedProseSelectionAnchor | null;
   onSelectionAnchorChange?: (anchor: SavedProseSelectionAnchor | null) => void;
+  onSelectionTextChange?: (text: string | null, occurrenceIndex?: number) => void;
   onHandoffToBookEdit?: (prompt: string) => void;
   onHandoffToStoryBranching?: (request: { forkAfterChapterOrder: number; authorQuestion: string }) => void;
 }) {
@@ -320,6 +323,20 @@ export function ChapterReader({
     setMacroAlignmentNote(null);
     setSelectionError(null);
   }
+
+  const onSelectionTextChangeRef = useRef(onSelectionTextChange);
+  onSelectionTextChangeRef.current = onSelectionTextChange;
+  useEffect(() => {
+    if (isEditing || isWriting || !selectedRange?.text) {
+      onSelectionTextChangeRef.current?.(null);
+      return;
+    }
+    onSelectionTextChangeRef.current?.(
+      selectedRange.text,
+      countQuoteOccurrencesBeforeOffset(edition.content ?? "", selectedRange.text, selectedRange.from),
+    );
+  }, [edition.content, isEditing, isWriting, selectedRange?.from, selectedRange?.text]);
+  useEffect(() => () => { onSelectionTextChangeRef.current?.(null); }, []);
 
   function computeSelectionAnchor(range: Range): { top: number; placement: "below" | "above" } {
     const container = proseContainerRef.current;
@@ -639,12 +656,17 @@ export function ChapterReader({
 
   useEffect(() => {
     if (isEditing || isWriting || isPreview || !edition.content) return;
+    const isAssistantSurface = (node: Node | null): boolean => {
+      const el = node instanceof Element ? node : node?.parentElement ?? null;
+      return Boolean(el?.closest("[data-ai-assistant-surface]"));
+    };
     const handleMouseDown = (event: MouseEvent) => {
       const target = event.target as Node | null;
       const insidePanel = Boolean(target && feedbackPanelRef.current?.contains(target));
+      const insideAssistant = isAssistantSurface(target);
       const insideProse = Boolean(target && proseRef.current?.contains(target));
-      interactingWithFeedbackPanelRef.current = insidePanel;
-      if (insideProse && !insidePanel) {
+      interactingWithFeedbackPanelRef.current = insidePanel || insideAssistant;
+      if (insideProse && !insidePanel && !insideAssistant) {
         isPointerSelectingRef.current = true;
         clearSelectionDebounceTimer();
         if (
@@ -659,6 +681,7 @@ export function ChapterReader({
       }
       if (
         !insidePanel
+        && !insideAssistant
         && target
         && !insideProse
         && selectionCandidates.length === 0
@@ -670,8 +693,15 @@ export function ChapterReader({
         clearSelectionFeedback();
       }
     };
-    const handleMouseUp = () => {
-      if (!feedbackPanelRef.current?.contains(document.activeElement)) {
+    const handleMouseUp = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      const activeEl = document.activeElement;
+      if (
+        !feedbackPanelRef.current?.contains(activeEl)
+        && !feedbackPanelRef.current?.contains(target)
+        && !isAssistantSurface(activeEl)
+        && !isAssistantSurface(target)
+      ) {
         interactingWithFeedbackPanelRef.current = false;
       }
       if (isPointerSelectingRef.current) {
@@ -683,7 +713,7 @@ export function ChapterReader({
       if (
         isPointerSelectingRef.current
         || interactingWithFeedbackPanelRef.current
-        || (document.activeElement && feedbackPanelRef.current?.contains(document.activeElement))
+        || (document.activeElement && (feedbackPanelRef.current?.contains(document.activeElement) || isAssistantSurface(document.activeElement)))
       ) {
         return;
       }

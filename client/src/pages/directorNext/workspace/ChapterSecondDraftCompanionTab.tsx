@@ -296,6 +296,15 @@ export function ChapterSecondDraftCompanionTab({
                           {t("readerStudio.inspector.chapterShortLabel", { order: proposal.chapterOrder })}
                         </span>
                       ) : null}
+                      {proposal.source === "independent_reader" ? (
+                        <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                          {t("readerStudio.handoff.sourceReader")}
+                        </span>
+                      ) : proposal.source === "focused_review" ? (
+                        <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                          {t("readerStudio.handoff.sourceFocusedReview")}
+                        </span>
+                      ) : null}
                       <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground/80">
                         {passLabel(proposal.pass)}
                       </span>

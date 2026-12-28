@@ -15,6 +15,7 @@ import type {
   SecondDraftBatchApplyResult,
   SecondDraftEnqueueIssueInput,
   SecondDraftEnqueueIssueResult,
+  SecondDraftIssueSemanticVerificationResult,
   SecondDraftPassType,
   SecondDraftPendingSession,
   SecondDraftPlan,
@@ -184,6 +185,22 @@ export async function enqueueNovelSecondDraftIssue(
   const { data } = await apiClient.post<ApiResponse<SecondDraftEnqueueIssueResult>>(
     `/novels/${novelId}/v1/second-draft/session/issues`,
     payload,
+  );
+  return data;
+}
+
+export async function verifyNovelSecondDraftIssue(
+  novelId: string,
+  proposalId: string,
+  payload?: {
+    provider?: string;
+    model?: string;
+    forceRefresh?: boolean;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<SecondDraftIssueSemanticVerificationResult>>(
+    `/novels/${novelId}/v1/second-draft/session/issues/${encodeURIComponent(proposalId)}/verify`,
+    payload ?? {},
   );
   return data;
 }

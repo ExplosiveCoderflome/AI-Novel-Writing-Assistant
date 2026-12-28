@@ -930,6 +930,8 @@ export default {
   "secondDraftPlanCharLimitExceeded": "当前所选正文总字数（{{totalChars}} 字）超过单次精修上限（{{maxChars}} 字），请缩小章节范围分批处理。",
   "secondDraftPlanNoReadableChaptersOrPasses": "当前范围内无可用正文或未选择编辑轮次，未生成修改建议。",
   "secondDraftEnqueuedIssuePlanSummary": "已汇入待处理的精修问题清单，可逐条进入章节精修或转交改书助手。",
+  "secondDraftIssueNotFound": "未找到对应的精修问题，可能已被清理或替换。",
+  "secondDraftIssueChapterEmpty": "该章节暂无已保存正文，无法执行语义核验。",
   "secondDraftNovelNotFound": "作品不存在。",
   "secondDraftChapterNotFound": "章节不存在。",
   "secondDraftSafeRewriteChapterLocked": "该章节已被作者定稿锁定，禁止发起整章重写，请先手动解锁。",

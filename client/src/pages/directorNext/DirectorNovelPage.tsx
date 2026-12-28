@@ -46,7 +46,7 @@ import type { CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/di
 import type { BookEditProseReviewItem, BookEditSuggestedAction } from "@ai-novel/shared/types/director/bookEditAgent";
 import type { WorkspaceFocusContext } from "./workspace/workspaceFocus";
 import type { ReaderQuoteLocateRequest } from "./workspace/studio/ReaderCurveSection";
-import { describeWorkspaceFocus } from "./workspace/workspaceFocus";
+import { describeWorkspaceFocus, withFocusSelection } from "./workspace/workspaceFocus";
 import { loadBookSessionFromStorage, type EditorReturnOrigin } from "./workspace/session";
 import {
   mergeLoadedChapterIntoWorkspace,
@@ -109,6 +109,24 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const [openChapterRequest, setOpenChapterRequest] = useState<{chapterId:string;nonce:number;inspectorTab?:"reference"|"reader"|"second_draft"}|null>(null);
   const [openStudioRequest, setOpenStudioRequest] = useState<{tab:"reader"|"second_draft"|"focused_review"|"learning"|"preferences"|"branching";branchingPrefill?:{forkAfterChapterOrder:number;authorQuestion:string;nonce:number};nonce:number}|null>(null);
   const [editorImmersiveFullscreen, setEditorImmersiveFullscreen] = useState(false);
+  const [activeProseSelection, setActiveProseSelection] = useState<{
+    chapterId: string;
+    text: string;
+    occurrenceIndex: number;
+  } | null>(null);
+  const handleChapterSelectionChange = useCallback((chapterId: string, text: string | null, occurrenceIndex = 0) => {
+    const trimmed = text?.trim() ?? "";
+    const safeOcc = Number.isInteger(occurrenceIndex) && occurrenceIndex >= 0 ? occurrenceIndex : 0;
+    setActiveProseSelection((current) => {
+      if (!trimmed) {
+        return current && current.chapterId === chapterId ? null : current;
+      }
+      if (current && current.chapterId === chapterId && current.text === trimmed && current.occurrenceIndex === safeOcc) {
+        return current;
+      }
+      return { chapterId, text: trimmed, occurrenceIndex: safeOcc };
+    });
+  }, []);
   const workspaceLeaveGuardRef = useRef<((onConfirmLeave?: () => void) => boolean) | null>(null);
   const requestWorkspaceLeave = useCallback((action: () => void) => {
     const guard = workspaceLeaveGuardRef.current;
@@ -116,7 +134,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     action();
   }, []);
   const llm = useLLMStore();
-  useEffect(()=>{setEditingChapterId(null);setEditorRevisionFocus(null);setEditorRevisionQueue([]);setEditorRevisionQueueIndex(0);setInlineEditingChapter(false);setProseImpactQueue([]);setEditedChapter(null);setAdjustingCharacter(false);setOpenCharacterRequest(null);setOpenChapterRequest(null);setOpenStudioRequest(null);setEditorImmersiveFullscreen(false);},[novelId]);
+  useEffect(()=>{setEditingChapterId(null);setEditorRevisionFocus(null);setEditorRevisionQueue([]);setEditorRevisionQueueIndex(0);setInlineEditingChapter(false);setProseImpactQueue([]);setEditedChapter(null);setAdjustingCharacter(false);setOpenCharacterRequest(null);setOpenChapterRequest(null);setOpenStudioRequest(null);setEditorImmersiveFullscreen(false);setActiveProseSelection(null);},[novelId]);
   const follow = useGenerationFollow(novelId, preview);
   useEffect(()=>{
     const cleaned = stripLegacyTaskUrlParams(params);
@@ -367,6 +385,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
       queryClient.invalidateQueries({ queryKey: ["directorBatchStageSummary", novelId] }),
+      queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] }),
     ]);
   };
   const book = preview ? previewBook : bookQuery.data?.data;
@@ -529,7 +548,9 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           ? uiI18n.t("readerStudio.handoff.markedResolvedToast", { ns: "directorNext" })
           : status === "confirmed_keep"
             ? uiI18n.t("readerStudio.handoff.markedKeepToast", { ns: "directorNext" })
-            : uiI18n.t("readerStudio.handoff.markedModifiedToast", { ns: "directorNext" }),
+            : status === "pending"
+              ? uiI18n.t("readerStudio.handoff.markedNeedsRevisionToast", { ns: "directorNext" })
+              : uiI18n.t("readerStudio.handoff.markedModifiedToast", { ns: "directorNext" }),
       );
     } catch (error) {
       toast.error(
@@ -767,6 +788,11 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
               }}
               onClose={() => { setEditingChapterId(null); setEditorRevisionFocus(null); setEditorRevisionQueue([]); setEditorImmersiveFullscreen(false); }}
               onFullscreenChange={setEditorImmersiveFullscreen}
+              onSelectionTextChange={(text, occurrenceIndex) => {
+                if (editingChapterId) {
+                  handleChapterSelectionChange(editingChapterId, text, occurrenceIndex);
+                }
+              }}
               onContentRefreshed={async () => {
                 if (editingChapterId) {
                   await refreshSavedChapter(editingChapterId);
@@ -787,7 +813,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
                 }
               }}
             />
-          )} onOpenStageSummary={preview ? undefined : () => setStageSummaryOpen(true)} onOpenBookEdit={preview ? undefined : () => setBookEditOpen(true)} onInlineChapterSaved={preview ? undefined : refreshSavedChapter} onInlineEditingChange={setInlineEditingChapter} leaveGuardRef={workspaceLeaveGuardRef} onActiveChapterChange={(chapterId) => { activeChapterIdRef.current = chapterId; }} onOpenProseReview={preview ? undefined : openProseImpactReview} editedChapter={editedChapter} onAdjustingCharacter={setAdjustingCharacter} openCharacterRequest={openCharacterRequest} openChapterRequest={openChapterRequest} openStudioRequest={openStudioRequest} onConsumeOpenStudioRequest={(nonce) => setOpenStudioRequest((current) => (current?.nonce === nonce ? null : current))} onFocusContextChange={setWorkspaceFocus} onHandoffToBookEdit={preview ? undefined : (prompt) => { setBookEditPrefill({ text: prompt, nonce: Date.now() }); setBookEditOpen(true); }} onLocateQuote={preview ? undefined : openReaderQuote} onRequestDirectorOpenChange={setDirectorOpen} /> : <p className="py-12 text-sm text-muted-foreground">{bookQuery.isLoading ? uiI18n.t("loadingBookContent", {ns: "directorNext"}) : uiI18n.t("noContentToDisplay", {ns: "directorNext"})}</p>}
+          )} onOpenStageSummary={preview ? undefined : () => setStageSummaryOpen(true)} onOpenBookEdit={preview ? undefined : () => setBookEditOpen(true)} onInlineChapterSaved={preview ? undefined : refreshSavedChapter} onInlineEditingChange={setInlineEditingChapter} leaveGuardRef={workspaceLeaveGuardRef} onActiveChapterChange={(chapterId) => { activeChapterIdRef.current = chapterId; }} onOpenProseReview={preview ? undefined : openProseImpactReview} editedChapter={editedChapter} onAdjustingCharacter={setAdjustingCharacter} openCharacterRequest={openCharacterRequest} openChapterRequest={openChapterRequest} openStudioRequest={openStudioRequest} onConsumeOpenStudioRequest={(nonce) => setOpenStudioRequest((current) => (current?.nonce === nonce ? null : current))} onFocusContextChange={setWorkspaceFocus} onChapterSelectionChange={preview ? undefined : handleChapterSelectionChange} onHandoffToBookEdit={preview ? undefined : (prompt) => { setBookEditPrefill({ text: prompt, nonce: Date.now() }); setBookEditOpen(true); }} onLocateQuote={preview ? undefined : openReaderQuote} onRequestDirectorOpenChange={setDirectorOpen} /> : <p className="py-12 text-sm text-muted-foreground">{bookQuery.isLoading ? uiI18n.t("loadingBookContent", {ns: "directorNext"}) : uiI18n.t("noContentToDisplay", {ns: "directorNext"})}</p>}
         </div>} right={directorOpen ? <aside aria-label={uiI18n.t("directorWorkspaceLabel", {ns: "directorNext"})} className="h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain px-3 py-1">
           {!preview && error ? <div role="alert" className="space-y-3 py-4"><p className="text-sm text-destructive">{error instanceof Error ? error.message : uiI18n.t("directorInfoLoadFailed", {ns: "directorNext"})}</p>
             {diagnostic ? <div className="space-y-2 text-sm"><p><UiText namespace="directorNext" messageKey="savedRunStateVersion" values={{status: (diagnostic.status), controlVersion: (diagnostic.controlVersion)}} /></p>{diagnostic.lastFailure ? <p><UiText namespace="directorNext" messageKey="lastInterruptionReason" values={{message: (diagnostic.lastFailure.message)}} /></p> : null}<p className="text-muted-foreground">{uiI18n.t("manuscriptProgressUnavailable", {ns: "directorNext"})}</p></div> : diagnosticQuery.isError ? <p className="text-sm">{uiI18n.t("runDiagnosticsUnavailable", {ns: "directorNext"})}</p> : null}
@@ -813,7 +839,13 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         <BookEditAgentDrawer
           novelId={novelId}
           novelTitle={book?.novel.title}
-          focusContext={replanFocus ?? workspaceFocus}
+          focusContext={replanFocus ?? withFocusSelection(
+            workspaceFocus,
+            activeProseSelection && workspaceFocus?.kind === "chapter" && workspaceFocus.chapterId === activeProseSelection.chapterId
+              ? activeProseSelection.text
+              : null,
+            activeProseSelection?.occurrenceIndex,
+          )}
           replanPlanId={view?.replanTarget?.planId ?? undefined}
           restrictToReplan={Boolean(replanTarget?.planId)}
           prefillRequest={bookEditPrefill}
@@ -821,6 +853,17 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           onClose={() => setBookEditOpen(false)}
           suppressEscapeClose={editorImmersiveFullscreen || bookHistoryOpen || params.get("delivery") === "review"}
           onInspectChapter={openChapterEditor}
+          onInspectChapterSelection={(chapterId, quote, occurrenceIndex = 0) => {
+            openChapterEditor(chapterId, {
+              key: `assistant-selection:${chapterId}:${occurrenceIndex}:${Date.now()}`,
+              title: uiI18n.t("assistantSelectionLabel", { ns: "directorNext" }),
+              detail: quote,
+              instruction: "",
+              quote,
+              quoteOccurrenceIndex: occurrenceIndex,
+            });
+          }}
+          onClearSelection={() => setActiveProseSelection(null)}
           onOpenChapterReader={(chapterId) => {
             requestWorkspaceLeave(() => {
               setBookEditOpen(false);

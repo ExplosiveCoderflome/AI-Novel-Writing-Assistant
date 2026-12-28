@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, BookOpenCheck, Check, Loader2, Maximize2, RotateCcw, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
 import type {
+  SecondDraftIssueSemanticVerificationResult,
   SecondDraftPassType,
   SecondDraftPlan,
   SecondDraftProposalItem,
@@ -15,6 +16,7 @@ import {
   getNovelSecondDraftSession,
   undoNovelSecondDraftReceipt,
   updateNovelSecondDraftSession,
+  verifyNovelSecondDraftIssue,
 } from "@/api/novel";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -23,6 +25,7 @@ import { useLLMStore } from "@/store/llmStore";
 import type { DirectorEditorRevisionFocus, DirectorEditorRevisionQueueItem } from "../editing/DirectorChapterEditor";
 import type { WorkspaceChapter } from "../model";
 import { SafeChapterRewriteBox } from "./SafeChapterRewriteBox";
+import { IssueSemanticVerificationCard } from "./IssueSemanticVerificationCard";
 import { StudioEmptyState } from "./StudioEmptyState";
 import { StudioFeatureIntro } from "./StudioFeatureIntro";
 
@@ -109,6 +112,18 @@ export function SecondDraftSection({
   const [activeUndoReceiptId, setActiveUndoReceiptId] = useState<string | null>(null);
   const [sessionHydrated, setSessionHydrated] = useState(false);
   const [revisionMode, setRevisionMode] = useState<"proposals" | "whole_chapter">("proposals");
+  const [verifyingProposalId, setVerifyingProposalId] = useState<string | null>(null);
+  const [verificationsByProposalId, setVerificationsByProposalId] = useState<
+    Record<
+      string,
+      {
+        result: SecondDraftIssueSemanticVerificationResult;
+        chapterId: string;
+        chapterUpdatedAt: string | null;
+        sessionUpdatedAt: string | null;
+      }
+    >
+  >({});
   const persistEpochRef = useRef(0);
   const persistSeqRef = useRef(0);
   const persistChainRef = useRef(Promise.resolve());
@@ -247,6 +262,9 @@ export function SecondDraftSection({
         });
         setProposalStatuses(updated.data.proposalStatuses);
         await queryClient.invalidateQueries({ queryKey: ["novel-v1-second-draft-session", novelId] });
+        if (nextStatus === "pending") {
+          toast.success(t("readerStudio.handoff.markedNeedsRevisionToast"));
+        }
         return;
       }
       rollbackOptimisticStatus();
@@ -258,6 +276,69 @@ export function SecondDraftSection({
       await refreshSessionState();
     }
   };
+
+  const handleVerifyIssue = async (proposalId: string) => {
+    if (preview || verifyingProposalId) return;
+    setVerifyingProposalId(proposalId);
+    try {
+      const response = await verifyNovelSecondDraftIssue(novelId, proposalId, {
+        provider: llm.provider,
+        model: llm.model,
+      });
+      if (!response.success || !response.data) {
+        toast.error(response.error || t("readerStudio.handoff.verifyIssueFailedToast"));
+        return;
+      }
+      const verified = response.data;
+      const chapterUpdatedAt = chapters.find((ch) => ch.id === verified.chapterId)?.updatedAt ?? null;
+      setVerificationsByProposalId((prev) => ({
+        ...prev,
+        [proposalId]: {
+          result: verified,
+          chapterId: verified.chapterId,
+          chapterUpdatedAt,
+          sessionUpdatedAt: sessionMetaRef.current.updatedAt,
+        },
+      }));
+    } catch (error) {
+      toast.error(error instanceof Error ? presentErrorMessage(error) : t("readerStudio.handoff.verifyIssueFailedToast"));
+    } finally {
+      setVerifyingProposalId(null);
+    }
+  };
+
+  // Invalidate cached semantic verification cards whenever the plan, chapter prose, or
+  // modified_unverified session state advances past the verified version.
+  useEffect(() => {
+    setVerificationsByProposalId((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      const activeIds = new Set(plan?.proposals.map((item) => item.proposalId) ?? []);
+      const chapterUpdatedAtById = new Map(chapters.map((ch) => [ch.id, ch.updatedAt ?? null]));
+      let changed = false;
+      const next: typeof prev = {};
+      for (const id of keys) {
+        const entry = prev[id];
+        const stillInPlan = activeIds.has(id);
+        const currentChapterUpdatedAt = chapterUpdatedAtById.get(entry.chapterId) ?? null;
+        const chapterChanged = Boolean(
+          entry.chapterUpdatedAt && currentChapterUpdatedAt && entry.chapterUpdatedAt !== currentChapterUpdatedAt,
+        );
+        const sessionAdvancedWhileUnverified = Boolean(
+          sessionUpdatedAt
+          && entry.sessionUpdatedAt
+          && sessionUpdatedAt !== entry.sessionUpdatedAt
+          && proposalStatuses[id] === "modified_unverified",
+        );
+        if (!stillInPlan || chapterChanged || sessionAdvancedWhileUnverified) {
+          changed = true;
+          continue;
+        }
+        next[id] = entry;
+      }
+      return changed ? next : prev;
+    });
+  }, [chapters, plan, proposalStatuses, sessionUpdatedAt]);
 
   const buildDeepEditFocus = (prop: SecondDraftProposalItem): DirectorEditorRevisionFocus => ({
     key: `second-draft:${prop.proposalId}:${Date.now()}`,
@@ -538,6 +619,25 @@ export function SecondDraftSection({
         setActiveUndoReceiptId(data.undoReceipt.receiptId);
       }
       if (data.appliedIds.length > 0) {
+        const appliedChapterIds = new Set(
+          (plan?.proposals ?? [])
+            .filter((item) => data.appliedIds.includes(item.proposalId))
+            .map((item) => item.chapterId),
+        );
+        if (appliedChapterIds.size > 0) {
+          setVerificationsByProposalId((prev) => {
+            const next: typeof prev = {};
+            let changed = false;
+            for (const [id, entry] of Object.entries(prev)) {
+              if (appliedChapterIds.has(entry.chapterId)) {
+                changed = true;
+                continue;
+              }
+              next[id] = entry;
+            }
+            return changed ? next : prev;
+          });
+        }
         toast.success(t("readerStudio.secondDraft.applySuccess", { applied: data.appliedIds.length }));
       } else {
         const firstFailed = data.failedItems[0];
@@ -585,6 +685,25 @@ export function SecondDraftSection({
     },
     onSuccess: async ({ data, receiptId }) => {
       if (data.restoredProposalIds.length > 0) {
+        const restoredChapterIds = new Set(
+          (plan?.proposals ?? [])
+            .filter((item) => data.restoredProposalIds.includes(item.proposalId))
+            .map((item) => item.chapterId),
+        );
+        if (restoredChapterIds.size > 0) {
+          setVerificationsByProposalId((prev) => {
+            const next: typeof prev = {};
+            let changed = false;
+            for (const [id, entry] of Object.entries(prev)) {
+              if (restoredChapterIds.has(entry.chapterId)) {
+                changed = true;
+                continue;
+              }
+              next[id] = entry;
+            }
+            return changed ? next : prev;
+          });
+        }
         toast.success(t("readerStudio.secondDraft.undoSuccess", { count: data.restoredProposalIds.length }));
       }
       if (data.blockedItems.length > 0) {
@@ -923,6 +1042,10 @@ export function SecondDraftSection({
                         <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-normal text-primary">
                           {t("readerStudio.handoff.sourceReader")}
                         </span>
+                      ) : prop.source === "focused_review" ? (
+                        <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-normal text-primary">
+                          {t("readerStudio.handoff.sourceFocusedReview")}
+                        </span>
                       ) : null}
                       <span className="rounded bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">
                         {passLabel(prop.pass)}
@@ -979,12 +1102,41 @@ export function SecondDraftSection({
                             type="button"
                             size="sm"
                             variant="ghost"
+                            className="h-7 gap-1 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+                            disabled={verifyingProposalId !== null}
+                            onClick={() => void handleVerifyIssue(prop.proposalId)}
+                          >
+                            {verifyingProposalId === prop.proposalId
+                              ? <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                              : <Sparkles className="size-3" aria-hidden="true" />}
+                            <span>
+                              {verifyingProposalId === prop.proposalId
+                                ? t("readerStudio.handoff.verifyingIssue")
+                                : t("readerStudio.handoff.verifyIssueAction")}
+                            </span>
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
                             className="h-7 gap-1 px-2 text-xs text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
                             onClick={() => void updateProposalStatus(prop.proposalId, "accepted")}
                           >
                             <Check className="size-3" aria-hidden="true" />
                             <span>{t("readerStudio.handoff.markResolved")}</span>
                           </Button>
+                          {status === "modified_unverified" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 gap-1 px-2 text-xs text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                              onClick={() => void updateProposalStatus(prop.proposalId, "pending")}
+                            >
+                              <RotateCcw className="size-3" aria-hidden="true" />
+                              <span>{t("readerStudio.handoff.markNeedsRevision")}</span>
+                            </Button>
+                          ) : null}
                           <Button
                             type="button"
                             size="sm"
@@ -1013,6 +1165,11 @@ export function SecondDraftSection({
                     </div>
                   </div>
                   <p className="text-xs leading-5 text-muted-foreground">{prop.reason}</p>
+                  {verificationsByProposalId[prop.proposalId] ? (
+                    <IssueSemanticVerificationCard
+                      verification={verificationsByProposalId[prop.proposalId].result}
+                    />
+                  ) : null}
                   {prop.handoff?.readerFeedback && prop.handoff.readerFeedback !== prop.reason ? (
                     <p className="rounded-md bg-primary/[0.04] px-3 py-1.5 text-xs leading-5 text-foreground/85">
                       {t("readerStudio.handoff.readerFeedbackPrefix")}{prop.handoff.readerFeedback}

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import type {
   SecondDraftEnqueueIssueInput,
   SecondDraftEnqueueIssueResult,
@@ -791,5 +792,109 @@ export async function enqueueRevisionIssueIntoSecondDraftSession(input: {
       return { session: freshSession, proposal: newProposal, deduplicated: false };
     }),
     { label: "secondDraft.enqueueIssue" },
+  );
+}
+
+/**
+ * Transitions open (`pending` / `handed_off`) revision issues on a chapter to `modified_unverified`
+ * inside an existing transaction whenever chapter prose changes through any non-undo write path
+ * (inline reader edit, chapter editor save, book-edit prose adoption, or whole-chapter safe rewrite).
+ * Never overwrites `accepted`, `rejected`, `skipped`, `confirmed_keep`, or `stale` statuses, and
+ * skips proposals whose baseline hash already matches `newContent`.
+ */
+export async function markSecondDraftChapterProposalsModifiedUnverifiedInTx(
+  tx: Prisma.TransactionClient,
+  input: {
+    novelId: string;
+    chapterId: string;
+    newContent: string;
+    excludeProposalIds?: string[];
+    /** When true, only transitions external / non-second_draft_scan issues (keeps remaining scan items eligible for partial batch apply). */
+    externalOnly?: boolean;
+  },
+): Promise<{ updatedProposalIds: string[] }> {
+  const existing = await tx.novelSnapshot.findFirst({
+    where: { novelId: input.novelId, triggerType: SECOND_DRAFT_SESSION_TRIGGER },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, snapshotData: true },
+  });
+  if (!existing) {
+    return { updatedProposalIds: [] };
+  }
+  const current = parseSessionPayload(existing.snapshotData);
+  if (!current || current.novelId !== input.novelId) {
+    return { updatedProposalIds: [] };
+  }
+
+  const excludedSet = new Set(input.excludeProposalIds ?? []);
+  const nextHash = computeProseHash(input.newContent);
+  const nextExactHash = computeExactProseHash(input.newContent);
+  const updatedProposalIds: string[] = [];
+  const nextStatuses: Record<string, SecondDraftProposalStatus> = { ...current.proposalStatuses };
+
+  for (const proposal of current.plan.proposals) {
+    if (proposal.chapterId !== input.chapterId) continue;
+    if (excludedSet.has(proposal.proposalId)) continue;
+    if (input.externalOnly && (!proposal.source || proposal.source === "second_draft_scan")) continue;
+    const status = current.proposalStatuses[proposal.proposalId] ?? proposal.status;
+    if (status !== "pending" && status !== "handed_off") continue;
+    const unchangedByExact = Boolean(proposal.sourceExactContentHash)
+      && proposal.sourceExactContentHash === nextExactHash;
+    const unchangedByNormalized = !proposal.sourceExactContentHash
+      && Boolean(proposal.sourceContentHash)
+      && proposal.sourceContentHash === nextHash;
+    if (unchangedByExact || unchangedByNormalized) continue;
+    nextStatuses[proposal.proposalId] = "modified_unverified";
+    updatedProposalIds.push(proposal.proposalId);
+  }
+
+  if (updatedProposalIds.length === 0) {
+    return { updatedProposalIds: [] };
+  }
+
+  const nextSession: SecondDraftPendingSession = {
+    ...current,
+    plan: {
+      ...current.plan,
+      proposals: current.plan.proposals.map((proposal) => ({
+        ...proposal,
+        status: nextStatuses[proposal.proposalId] ?? proposal.status,
+      })),
+    },
+    proposalStatuses: nextStatuses,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const payload: StoredSessionPayload = {
+    kind: SECOND_DRAFT_SESSION_TRIGGER,
+    session: nextSession,
+  };
+  const updated = await tx.novelSnapshot.updateMany({
+    where: {
+      id: existing.id,
+      novelId: input.novelId,
+      snapshotData: existing.snapshotData,
+    },
+    data: {
+      label: `second-draft-session:${nextSession.plan.planId}`,
+      snapshotData: JSON.stringify(payload),
+    },
+  });
+  if (updated.count !== 1) {
+    return { updatedProposalIds: [] };
+  }
+  return { updatedProposalIds };
+}
+
+export async function markSecondDraftChapterProposalsModifiedUnverified(input: {
+  novelId: string;
+  chapterId: string;
+  newContent: string;
+  excludeProposalIds?: string[];
+  externalOnly?: boolean;
+}): Promise<{ updatedProposalIds: string[] }> {
+  return withSqliteRetry(
+    () => prisma.$transaction((tx) => markSecondDraftChapterProposalsModifiedUnverifiedInTx(tx, input)),
+    { label: "secondDraft.markChapterProposalsModifiedUnverified" },
   );
 }
