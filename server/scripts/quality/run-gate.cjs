@@ -52,6 +52,7 @@ const tests = [
   "tests/novelServiceBoundary.test.js",
   "tests/aiDecisionResourceBoundaries.test.js",
   "tests/llmStreamLifecycle.test.js",
+  "tests/envTimeoutConfigParsing.test.js",
   "tests/llmRuntimeAuthHeaders.test.js",
   "tests/llmResponsesAndReasoning.test.js",
   "tests/modelCompatibility.test.js",

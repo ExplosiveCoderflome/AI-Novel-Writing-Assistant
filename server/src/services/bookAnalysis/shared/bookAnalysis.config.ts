@@ -5,7 +5,11 @@ import {
 } from "@ai-novel/shared/types/bookAnalysis";
 
 function readInt(rawValue: string | undefined, fallback: number, min: number, max: number): number {
-  const parsed = Number(rawValue ?? "");
+  const text = rawValue?.trim();
+  if (!text) {
+    return fallback;
+  }
+  const parsed = Number(text);
   if (!Number.isFinite(parsed)) {
     return fallback;
   }
