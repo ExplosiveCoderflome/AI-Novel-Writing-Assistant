@@ -32,8 +32,11 @@ Object.assign(prisma.aPIKey, {
   update: async ({ where, data }) => {
     assert.ok(providers.has(where.provider));
     const current = providers.get(where.provider);
-    for (const field of ['baseURL', 'key', 'model', 'authMode']) {
-      if (where[field] !== undefined && (current[field] ?? null) !== where[field]) {
+    for (const field of [
+      'baseURL', 'key', 'model', 'authMode', 'displayName', 'isActive',
+      'reasoningEnabled', 'reasoningEffort', 'hiddenModels', 'concurrencyLimit', 'requestIntervalMs',
+    ]) {
+      if (where[field] !== undefined && (current[field] ?? (field === 'hiddenModels' ? '[]' : null)) !== where[field]) {
         throw Object.assign(new Error('No matching provider'), { code: 'P2025' });
       }
     }
@@ -583,4 +586,112 @@ test('provider address: failed refreshModels still rejects concurrent request pr
   assert.equal(conflict.uiMessage.key, 'serviceErrors:modelConfigVersionConflict');
   assert.equal(providers.get(provider).model, 'writing-model');
   assert.equal(rows.get('provider.requestProtocol.' + provider), 'anthropic');
+});
+
+test('provider address: slow PUT rejects concurrent non-connection field edits', async t => {
+  const probe = t.mock.method(require('../dist/llm/compatibility/probe'), 'probeIfEnabled', async () => {});
+  const provider = 'custom_non_connection_guard';
+  let endpointBase = '';
+  const { baseURL } = await modelEndpoint(t, path => {
+    if (path !== '/v1/models') return htmlPage;
+    providers.set(provider, {
+      ...providers.get(provider),
+      displayName: 'ConcurrentName',
+      hiddenModels: '["hidden-model"]',
+      reasoningEnabled: true,
+      concurrencyLimit: 2,
+      requestIntervalMs: 50,
+    });
+    return catalogResponse;
+  });
+  endpointBase = baseURL;
+  providers.set(provider, {
+    ...record(provider),
+    key: null,
+    baseURL,
+    displayName: 'Original',
+    hiddenModels: '[]',
+    reasoningEnabled: false,
+    reasoningEffort: null,
+    concurrencyLimit: null,
+    requestIntervalMs: null,
+  });
+  const conflict = await request('PUT', '/api-keys/' + provider, {
+    baseURL,
+    refreshModels: true,
+    displayName: 'Submitted',
+    hiddenModels: [],
+  }, 409);
+  assert.equal(conflict.uiMessage.key, 'serviceErrors:modelConfigVersionConflict');
+  const stored = providers.get(provider);
+  assert.equal(stored.displayName, 'ConcurrentName');
+  assert.equal(stored.hiddenModels, '["hidden-model"]');
+  assert.equal(stored.reasoningEnabled, true);
+  assert.equal(stored.concurrencyLimit, 2);
+  assert.equal(stored.requestIntervalMs, 50);
+  assert.equal(stored.baseURL, baseURL);
+  assert.equal(probe.mock.callCount(), 0);
+});
+
+test('provider address: PUT persists request protocol only when the guarded write succeeds', async t => {
+  const probe = t.mock.method(require('../dist/llm/compatibility/probe'), 'probeIfEnabled', async () => {});
+  const provider = 'custom_protocol_persist_atomic';
+  const baseURL = 'https://writer.invalid/v1';
+  providers.set(provider, {
+    ...record(provider), key: null, baseURL, displayName: 'Original', hiddenModels: '[]',
+  });
+  // anthropic skips /v1 retry, so drive the race through the refresh hook instead of a live endpoint.
+  t.mock.method(catalog, 'refreshProviderModels', async () => {
+    providers.set(provider, { ...providers.get(provider), displayName: 'Concurrent' });
+    return { models: ['writing-model'], resolvedBaseURL: baseURL };
+  });
+  const conflict = await request('PUT', '/api-keys/' + provider, {
+    baseURL,
+    refreshModels: true,
+    displayName: 'Submitted',
+    requestProtocol: 'anthropic',
+  }, 409);
+  assert.equal(conflict.uiMessage.key, 'serviceErrors:modelConfigVersionConflict');
+  assert.equal(providers.get(provider).displayName, 'Concurrent');
+  assert.equal(rows.has('provider.requestProtocol.' + provider), false);
+  assert.equal(probe.mock.callCount(), 0);
+});
+
+test('provider address: PUT persists request protocol atomically with provider fields', async t => {
+  t.mock.method(require('../dist/llm/compatibility/probe'), 'probeIfEnabled', async () => {});
+  const provider = 'custom_protocol_persist_ok';
+  providers.set(provider, {
+    ...record(provider), key: null, displayName: 'Original', hiddenModels: '[]',
+  });
+  const result = await request('PUT', '/api-keys/' + provider, {
+    displayName: 'Updated',
+    requestProtocol: 'anthropic',
+  });
+  assert.match(result.uiMessage.key, /:modelManagement.saved$/);
+  assert.equal(providers.get(provider).displayName, 'Updated');
+  assert.equal(rows.get('provider.requestProtocol.' + provider), 'anthropic');
+});
+
+test('provider address: protocol change after the in-transaction read still conflicts before commit', async t => {
+  t.mock.method(require('../dist/llm/compatibility/probe'), 'probeIfEnabled', async () => {});
+  const provider = 'custom_protocol_recheck';
+  providers.set(provider, {
+    ...record(provider), key: null, displayName: 'Original', hiddenModels: '[]',
+  });
+  let protocolReads = 0;
+  const originalFindUnique = prisma.appSetting.findUnique;
+  prisma.appSetting.findUnique = async (args) => {
+    const result = await originalFindUnique.call(prisma.appSetting, args);
+    if (args?.where?.key === 'provider.requestProtocol.' + provider) {
+      protocolReads += 1;
+      if (protocolReads >= 2) return { key: args.where.key, value: 'anthropic' };
+    }
+    return result;
+  };
+  t.after(() => { prisma.appSetting.findUnique = originalFindUnique; });
+  const conflict = await request('PUT', '/api-keys/' + provider, {
+    displayName: 'Submitted',
+  }, 409);
+  assert.equal(conflict.uiMessage.key, 'serviceErrors:modelConfigVersionConflict');
+  assert.ok(protocolReads >= 2);
 });

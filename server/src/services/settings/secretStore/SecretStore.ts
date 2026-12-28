@@ -41,8 +41,22 @@ export interface SecretStoreUpdateGuard {
   model?: string | null;
   baseURL?: string | null;
   authMode?: string;
+  displayName?: string | null;
+  isActive?: boolean;
+  reasoningEnabled?: boolean | null;
+  reasoningEffort?: string | null;
+  hiddenModels?: string | null;
+  concurrencyLimit?: number | null;
+  requestIntervalMs?: number | null;
   /** Stored base URLs equivalent to the expected one, such as an idempotently resolved /v1 address. */
   equivalentBaseURLs?: Array<string | null>;
+  /**
+   * Expected resolved request protocol. When set, the AppSetting row is checked inside the same
+   * write transaction as the provider update so a concurrent protocol change cannot slip through.
+   */
+  requestProtocol?: string;
+  /** Persist this protocol in the same transaction after a successful guarded provider update. */
+  persistRequestProtocol?: string;
 }
 
 export interface SecretStore {

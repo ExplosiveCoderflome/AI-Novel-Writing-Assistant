@@ -656,6 +656,14 @@ type ProviderConnectionSnapshot = {
   model: string | null;
   baseURL: string | null;
   authMode: string;
+  displayName?: string | null;
+  isActive?: boolean;
+  reasoningEnabled?: boolean | null;
+  reasoningEffort?: string | null;
+  hiddenModels?: string | null;
+  concurrencyLimit?: number | null;
+  requestIntervalMs?: number | null;
+  requestProtocol: string;
 };
 
 async function saveRefreshedCatalog(
@@ -772,9 +780,6 @@ router.put(
         }
       }
       const resolvedBaseURL = !isBuiltInProvider(provider) && catalog ? catalog.resolvedBaseURL : undefined;
-      if (change.refreshModels && await getProviderRequestProtocol(provider) !== existingRequestProtocol) {
-        throw providerConflictError();
-      }
       const sameBaseURL = normalizeOptionalText(existingRecord?.baseURL) === nextBaseURL;
       const customUpdateGuard = !isBuiltInProvider(provider) && existingRecord
         ? {
@@ -782,6 +787,15 @@ router.put(
           model: existingRecord.model ?? null,
           baseURL: existingRecord.baseURL ?? null,
           authMode: existingRecord.authMode ?? "bearer",
+          displayName: existingRecord.displayName ?? null,
+          isActive: existingRecord.isActive,
+          reasoningEnabled: existingRecord.reasoningEnabled ?? null,
+          reasoningEffort: existingRecord.reasoningEffort ?? null,
+          hiddenModels: existingRecord.hiddenModels ?? "[]",
+          concurrencyLimit: existingRecord.concurrencyLimit ?? null,
+          requestIntervalMs: existingRecord.requestIntervalMs ?? null,
+          requestProtocol: existingRequestProtocol,
+          ...(body.requestProtocol !== undefined ? { persistRequestProtocol: nextRequestProtocol } : {}),
           ...(resolvedBaseURL !== undefined && sameBaseURL ? { equivalentBaseURLs: [resolvedBaseURL] } : {}),
         }
         : undefined;
@@ -820,7 +834,7 @@ router.put(
         throw error;
       }
 
-      if (body.requestProtocol !== undefined) {
+      if (isBuiltInProvider(provider) && body.requestProtocol !== undefined) {
         await saveProviderRequestProtocol(provider, body.requestProtocol);
       }
       if (isDeepSeekProvider) {
@@ -974,14 +988,19 @@ router.post(
       });
       const models = filterHiddenModels(catalog.models, hiddenModels, currentModel);
       if (!isBuiltInProvider(provider) && keyConfig) {
-        if (await getProviderRequestProtocol(provider) !== requestProtocol) {
-          throw providerConflictError();
-        }
         await saveRefreshedCatalog(provider, {
           key: keyConfig.key ?? null,
           model: keyConfig.model ?? null,
           baseURL: keyConfig.baseURL ?? null,
           authMode: keyConfig.authMode ?? "bearer",
+          displayName: keyConfig.displayName ?? null,
+          isActive: keyConfig.isActive,
+          reasoningEnabled: keyConfig.reasoningEnabled ?? null,
+          reasoningEffort: keyConfig.reasoningEffort ?? null,
+          hiddenModels: keyConfig.hiddenModels ?? "[]",
+          concurrencyLimit: keyConfig.concurrencyLimit ?? null,
+          requestIntervalMs: keyConfig.requestIntervalMs ?? null,
+          requestProtocol: requestProtocol ?? "openai_compatible",
         }, catalog);
       }
       res.status(200).json({
