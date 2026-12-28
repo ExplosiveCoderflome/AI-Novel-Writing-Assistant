@@ -129,7 +129,7 @@ pub fn spawn_autonomy_thread(state: Arc<ControlState>, cfg: AutonomyConfig) {
         };
         let _ = store.acquire_or_renew_lease("autonomy_scheduler", "ga-daemon", None, now);
 
-        // Escalate BrierBrake trip as a T decision gate (deduplicated).
+        // Escalate BrierBrake trip as a deduplicated plain-Chinese T decision gate.
         if let Ok(rep) = build_rsi_report(&state.data_dir) {
             if rep.brier_verdict.is_tripped() {
                 let pending = store.list_decision_gates(Some("pending")).unwrap_or_default();
@@ -138,18 +138,22 @@ pub fn spawn_autonomy_thread(state: Arc<ControlState>, cfg: AutonomyConfig) {
                         &state,
                         "rsi-flywheel",
                         "brier_brake_reset",
-                        "BrierBrake tripped",
-                        "Overconfident recent RSI failures tripped calibration brake.",
-                        "Autonomous evolution paused until owner reviews.",
+                        "自我进化已自动刹车，等待人工复核",
+                        "最近几次高置信度预测连续未达标，系统主动刹车防止盲目试错。",
+                        "点「批准并恢复」解除刹车继续低风险迭代；点「拒绝」保持暂停。",
                         json!({"brier": rep.brier_verdict}),
                     );
                 }
             }
         }
 
+        let in_boot_grace = state.started_at.elapsed() < Duration::from_secs(120);
         let targets = store.list_autonomy_targets().unwrap_or_default();
         for t in targets {
             if !t.enabled || t.paused_by_gate_id.is_some() {
+                continue;
+            }
+            if in_boot_grace && (t.kind == "machine_b_health" || t.kind == "ca_ts_evolve") {
                 continue;
             }
             if t.last_run_unix == 0 && t.kind == "cold_backup" {
@@ -269,7 +273,7 @@ fn ping_machine_b(bridge_script: &Path, runner_root: &str) -> Value {
     }
 }
 
-/// Create a `T` decision gate, optionally pause its target, and push a concise card to Telegram.
+/// Create a deduplicated plain-Chinese `T` decision gate with 1-tap Telegram inline buttons.
 pub fn create_gate_and_notify(
     state: &ControlState,
     target_id: &str,
@@ -281,6 +285,16 @@ pub fn create_gate_and_notify(
 ) -> Result<(DecisionGate, bool), String> {
     let store =
         DurableStore::open(&state.data_dir.join("control.sqlite")).map_err(|e| e.to_string())?;
+    let pending = store
+        .list_decision_gates(Some("pending"))
+        .map_err(|e| e.to_string())?;
+    if let Some(existing) = pending
+        .into_iter()
+        .find(|g| g.target_id == target_id && g.category == category)
+    {
+        return Ok((existing, false));
+    }
+
     let gate = store
         .create_decision_gate(
             target_id,
@@ -306,10 +320,16 @@ pub fn create_gate_and_notify(
     }
 
     let card = format!(
-        "[T Decision Gate: {}]\nTarget: {}\nTitle: {}\nWhy: {}\nImpact: {}\nReply: /approve {} or /reject {} <reason>",
-        gate.id, target_id, title, rationale, impact, gate.id, gate.id
+        "【需要你确认】{title}\n原因：{rationale}\n影响：{impact}\n直接点下面按钮即可（也可直接回复“同意”或“拒绝 原因”）。"
     );
-    let notified = notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &card);
+    let buttons = json!([
+        [
+            {"text": "✅ 批准并恢复", "callback_data": format!("gate:approve:{}", gate.id)},
+            {"text": "❌ 拒绝 / 保持暂停", "callback_data": format!("gate:reject:{}", gate.id)}
+        ]
+    ]);
+    let notified =
+        notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &card, Some(buttons));
     Ok((gate, notified))
 }
 
@@ -372,14 +392,16 @@ pub fn decide_gate(
 }
 
 /// Best-effort loopback push to `ga-gateway /notify/owner` (Constitution 3: owner-only).
-pub fn notify_owner_via_gateway(url: &str, text: &str) -> bool {
+pub fn notify_owner_via_gateway(url: &str, text: &str, buttons: Option<Value>) -> bool {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(3))
         .build();
-    agent
-        .post(url)
-        .send_json(json!({"text": text}))
-        .is_ok()
+    let payload = if let Some(b) = buttons {
+        json!({"text": text, "buttons": b})
+    } else {
+        json!({"text": text})
+    };
+    agent.post(url).send_json(payload).is_ok()
 }
 
 pub fn build_autonomy_status(state: &ControlState) -> Value {

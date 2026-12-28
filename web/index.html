@@ -112,12 +112,15 @@ async function refreshAll() {
     const gates = au.pending_gates || [];
     const box = document.getElementById('gateList');
     if (!gates.length) {
-      box.textContent = 'No pending T decisions.';
+      box.textContent = '当前没有需要你确认的事项。';
     } else {
       box.innerHTML = gates.map(g =>
-        `<div class="row"><span><b>${esc(g.id)}</b> · ${esc(g.title)}</span><span>` +
-        `<button class="ok" onclick="decideGate('${esc(g.id)}','approved')">Approve</button> ` +
-        `<button class="danger" onclick="decideGate('${esc(g.id)}','rejected')">Reject</button></span></div>`
+        `<div class="row" style="flex-direction:column;align-items:stretch;gap:6px;padding:10px 0;">` +
+        `<div><b>${esc(g.title)}</b> <span class="sub">(${esc(g.target_id)})</span></div>` +
+        `<div class="sub">原因：${esc(g.rationale)}</div>` +
+        `<div class="sub">影响：${esc(g.impact)}</div>` +
+        `<div><button class="ok" onclick="decideGate('${esc(g.id)}','approved')">✅ 批准并恢复</button> ` +
+        `<button class="danger" onclick="rejectGate('${esc(g.id)}')">❌ 拒绝 / 保持暂停</button></div></div>`
       ).join('');
     }
   } catch (e) {}
@@ -136,7 +139,14 @@ async function resumeNow() { await jpost('/resume'); refreshAll(); }
 async function setGpuMode(mode) { await jpost('/telemetry/mode', { mode }); refreshAll(); }
 async function runBackup() { await jpost('/backup/run'); refreshAll(); }
 async function triggerTarget(id) { await jpost('/autonomy/trigger', { target_id: id }); refreshAll(); }
-async function decideGate(id, decision) { await jpost('/autonomy/decide', { gate_id: id, decision, note: 'web control room' }); refreshAll(); }
+async function decideGate(id, decision, note) {
+  await jpost('/autonomy/decide', { gate_id: id, decision, note: note || 'web control room' });
+  refreshAll();
+}
+async function rejectGate(id) {
+  const note = window.prompt('可选：写一句拒绝理由（会自动记入经验库）', '') || 'rejected in web control room';
+  await decideGate(id, 'rejected', note);
+}
 async function sendSteer() {
   const el = document.getElementById('steerInput');
   if (!el.value.trim()) return;

@@ -40,8 +40,28 @@ type Config struct {
 
 // Update models a single Telegram getUpdates event payload.
 type Update struct {
-	UpdateID int64    `json:"update_id"`
-	Message  *Message `json:"message,omitempty"`
+	UpdateID      int64          `json:"update_id"`
+	Message       *Message       `json:"message,omitempty"`
+	CallbackQuery *CallbackQuery `json:"callback_query,omitempty"`
+}
+
+// User identifies a Telegram sender.
+type User struct {
+	ID int64 `json:"id"`
+}
+
+// CallbackQuery represents a tap on an inline keyboard button.
+type CallbackQuery struct {
+	ID      string   `json:"id"`
+	From    User     `json:"from"`
+	Message *Message `json:"message,omitempty"`
+	Data    string   `json:"data"`
+}
+
+// InlineButton represents a single Telegram inline keyboard button.
+type InlineButton struct {
+	Text         string `json:"text"`
+	CallbackData string `json:"callback_data"`
 }
 
 // Message models a Telegram message envelope with optional forward and reply metadata.
@@ -85,6 +105,11 @@ func (c *Client) botURL(method string) string {
 
 // SendToOwner enforces Constitution 3: blocks any chatID != OwnerChatID before touching the network.
 func (c *Client) SendToOwner(chatID, replyToID int64, text string) error {
+	return c.SendToOwnerWithButtons(chatID, replyToID, text, nil)
+}
+
+// SendToOwnerWithButtons sends an owner-only message with optional inline keyboard buttons.
+func (c *Client) SendToOwnerWithButtons(chatID, replyToID int64, text string, rows [][]InlineButton) error {
 	if chatID != c.cfg.OwnerChatID {
 		return ErrThirdPartySendBlocked
 	}
@@ -95,25 +120,55 @@ func (c *Client) SendToOwner(chatID, replyToID int64, text string) error {
 	if replyToID > 0 {
 		payload["reply_to_message_id"] = replyToID
 	}
+	if len(rows) > 0 {
+		payload["reply_markup"] = map[string]any{"inline_keyboard": rows}
+	}
+	return c.postTelegram("sendMessage", payload)
+}
+
+// AnswerCallbackQuery stops the button spinner on Telegram after handling an owner tap.
+func (c *Client) AnswerCallbackQuery(callbackID, text string) error {
+	return c.postTelegram("answerCallbackQuery", map[string]any{
+		"callback_query_id": callbackID,
+		"text":              text,
+	})
+}
+
+// EditOwnerMessageText updates a previously sent owner card and removes inline buttons.
+func (c *Client) EditOwnerMessageText(chatID, messageID int64, newText string) error {
+	if chatID != c.cfg.OwnerChatID {
+		return ErrThirdPartySendBlocked
+	}
+	return c.postTelegram("editMessageText", map[string]any{
+		"chat_id":    chatID,
+		"message_id": messageID,
+		"text":       newText,
+	})
+}
+
+func (c *Client) postTelegram(method string, payload map[string]any) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	resp, err := c.httpClient.Post(c.botURL("sendMessage"), "application/json", bytes.NewReader(raw))
+	resp, err := c.httpClient.Post(c.botURL(method), "application/json", bytes.NewReader(raw))
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("telegram sendMessage status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return fmt.Errorf("telegram %s status %d: %s", method, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return nil
 }
 
-// HandleUpdate classifies trust, sends <1s Ack to owner, forwards Command to ga-daemon /steer,
-// and replies with a <=450-rune pyramid summary. Non-owner updates are NEVER answered.
+// HandleUpdate classifies trust, handles 1-tap inline button callbacks, sends <1s Ack to owner,
+// routes commands/plain replies, and replies with a <=450-rune pyramid summary.
 func (c *Client) HandleUpdate(u Update) (float64, envelope.Envelope, error) {
+	if u.CallbackQuery != nil {
+		return c.handleCallbackQuery(u.CallbackQuery)
+	}
 	if u.Message == nil {
 		return 0, envelope.Envelope{}, nil
 	}
@@ -230,6 +285,11 @@ func (c *Client) routeOwnerCommand(env envelope.Envelope) (string, error) {
 
 	if reply, handled, err := c.handleV11Command(cmd, text, fields); handled {
 		return reply, err
+	}
+	if cmd == "" {
+		if reply, handled, err := c.tryPlainGateDecision(text, env.InReplyTo); handled {
+			return reply, err
+		}
 	}
 
 	switch cmd {

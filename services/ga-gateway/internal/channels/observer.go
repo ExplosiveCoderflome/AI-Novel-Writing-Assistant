@@ -87,14 +87,30 @@ func appendObservation(dataDir string, ev ObservedEvent) error {
 	return err
 }
 
-// NewObserverMux builds a loopback HTTP mux for read-only observations and draft-only email.
-func NewObserverMux(dataDir string) *http.ServeMux {
-	return NewObserverMuxWithNotify(dataDir, nil)
+// NotifyButton represents an optional inline button pushed with an owner-only notification.
+type NotifyButton struct {
+	Text         string `json:"text"`
+	CallbackData string `json:"callback_data"`
 }
 
-// NewObserverMuxWithNotify builds the observer mux with an owner-only notification hook
-// (Constitution 3: caller must bind ownerNotify strictly to OwnerChatID).
+// NewObserverMux builds a loopback HTTP mux for read-only observations and draft-only email.
+func NewObserverMux(dataDir string) *http.ServeMux {
+	return NewObserverMuxWithButtons(dataDir, nil)
+}
+
+// NewObserverMuxWithNotify builds the observer mux with an owner-only notification hook.
 func NewObserverMuxWithNotify(dataDir string, ownerNotify func(string) error) *http.ServeMux {
+	if ownerNotify == nil {
+		return NewObserverMuxWithButtons(dataDir, nil)
+	}
+	return NewObserverMuxWithButtons(dataDir, func(text string, _ [][]NotifyButton) error {
+		return ownerNotify(text)
+	})
+}
+
+// NewObserverMuxWithButtons builds the observer mux with an owner-only notification hook
+// supporting optional Telegram inline keyboard buttons (Constitution 3).
+func NewObserverMuxWithButtons(dataDir string, ownerNotify func(string, [][]NotifyButton) error) *http.ServeMux {
 	mux := http.ServeMux{}
 	mailbox := envelope.DraftOnlyMailbox{DraftDir: filepath.Join(dataDir, "mail_drafts")}
 
@@ -225,7 +241,8 @@ func NewObserverMuxWithNotify(dataDir string, ownerNotify func(string) error) *h
 			return
 		}
 		var req struct {
-			Text string `json:"text"`
+			Text    string           `json:"text"`
+			Buttons [][]NotifyButton `json:"buttons,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -239,7 +256,7 @@ func NewObserverMuxWithNotify(dataDir string, ownerNotify func(string) error) *h
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "owner notifier not configured"})
 			return
 		}
-		if err := ownerNotify(strings.TrimSpace(req.Text)); err != nil {
+		if err := ownerNotify(strings.TrimSpace(req.Text), req.Buttons); err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 			return
 		}

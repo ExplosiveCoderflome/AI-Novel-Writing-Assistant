@@ -83,3 +83,87 @@ func TestV11CommandsAndOwnerOnlyFlow(t *testing.T) {
 		}
 	}
 }
+
+func TestCallbackQueryAndPlainReplyApproval(t *testing.T) {
+	var mu sync.Mutex
+	var tgMethods []string
+	var decided []string
+
+	mockDaemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/autonomy":
+			_, _ = w.Write([]byte(`{"pending_gates":[{"id":"gate-one","title":"B 机离线"}]}`))
+		case "/autonomy/decide":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			decided = append(decided, body["gate_id"].(string)+":"+body["decision"].(string))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"resolved":true}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer mockDaemon.Close()
+
+	mockTG := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		parts := strings.Split(r.URL.Path, "/")
+		mu.Lock()
+		tgMethods = append(tgMethods, parts[len(parts)-1])
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer mockTG.Close()
+
+	cli := NewClient(Config{
+		BotToken:    "tok",
+		OwnerChatID: 42,
+		APIBaseURL:  mockTG.URL,
+		DaemonAddr:  mockDaemon.URL,
+		DataDir:     t.TempDir(),
+	})
+
+	// 1. Non-owner callback must be blocked (Constitution 3).
+	if _, _, err := cli.HandleUpdate(Update{
+		UpdateID: 1,
+		CallbackQuery: &CallbackQuery{
+			ID:      "cb-bad",
+			From:    User{ID: 999},
+			Message: &Message{MessageID: 10, Chat: Chat{ID: 999}, Text: "Card"},
+			Data:    "gate:approve:gate-one",
+		},
+	}); err == nil {
+		t.Fatalf("expected non-owner callback to be blocked")
+	}
+
+	// 2. Owner 1-tap callback approves gate, answers spinner, and edits message text.
+	if _, _, err := cli.HandleUpdate(Update{
+		UpdateID: 2,
+		CallbackQuery: &CallbackQuery{
+			ID:      "cb-ok",
+			From:    User{ID: 42},
+			Message: &Message{MessageID: 10, Chat: Chat{ID: 42}, Text: "【需要你确认】B 机离线"},
+			Data:    "gate:approve:gate-one",
+		},
+	}); err != nil {
+		t.Fatalf("owner callback failed: %v", err)
+	}
+
+	// 3. Plain-text "同意" resolves single pending gate without hex ID.
+	if _, _, err := cli.HandleUpdate(Update{
+		UpdateID: 3,
+		Message:  &Message{MessageID: 11, Chat: Chat{ID: 42}, Text: "同意"},
+	}); err != nil {
+		t.Fatalf("plain-text reply approval failed: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(decided) != 2 || decided[0] != "gate-one:approved" || decided[1] != "gate-one:approved" {
+		t.Fatalf("unexpected decided calls: %+v", decided)
+	}
+	joinedMethods := strings.Join(tgMethods, ",")
+	if !strings.Contains(joinedMethods, "answerCallbackQuery") || !strings.Contains(joinedMethods, "editMessageText") {
+		t.Fatalf("expected answerCallbackQuery and editMessageText, got %s", joinedMethods)
+	}
+}

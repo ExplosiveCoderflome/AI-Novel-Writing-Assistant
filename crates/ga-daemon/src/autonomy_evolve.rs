@@ -34,9 +34,9 @@ pub fn run_seed_evolve_target(
                 state,
                 target_id,
                 "brier_brake_reset",
-                "BrierBrake tripped before evolution",
-                "Overconfident recent RSI failures tripped calibration brake.",
-                "Target paused until owner reviews.",
+                "自我进化已自动刹车，等待人工复核",
+                "最近几次高置信度预测连续未达标，系统主动刹车防止盲目试错。",
+                "点「批准并恢复」解除刹车继续低风险迭代；点「拒绝」保持暂停。",
                 json!({"brier": rep.brier_verdict}),
             )?;
             return Ok(json!({
@@ -139,11 +139,10 @@ pub fn run_seed_evolve_target(
             .get("dry_run_apply_gate")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        let title = format!("Promote patch for {target_rel_path}");
-        let rationale = outcome.reason.clone();
+        let title = format!("发现并通过验证的优化补丁：{target_rel_path}");
+        let rationale = format!("已通过开发集与盲测回归门（{}）。", outcome.reason);
         let impact = format!(
-            "Applies verified patch from attempt {} to {} after owner approval.",
-            outcome.attempt_id,
+            "点「批准并恢复」会将该补丁应用到本地仓库（{}）；点「拒绝」则放弃并记入经验库。",
             target_repo.display()
         );
         let payload = json!({
@@ -322,18 +321,30 @@ pub fn run_ca_ts_evolve_target(
             if let Ok(ev_out) = run_seed_evolve_target(state, target_id, &ev_cfg, false) {
                 evolution = ev_out;
             }
-        } else if let Ok((gate, notified)) = create_gate_and_notify(
-            state,
-            target_id,
-            "ca_ts_alert",
-            "ca-ts director check detected gap",
-            &format!(
-                "mb_ok={mb_ok} dod_passed={dod_passed} composite={composite:.1} vpc_violations={vpc_violations}"
-            ),
-            "No evolve_target_rel_path configured; owner review requested before modifying Z:\\ca-ts.",
-            json!({"ping": ping, "dispatch_ok": mb_ok, "composite": composite, "vpc_violations": vpc_violations}),
-        ) {
-            gate_info = json!({"gate_id": gate.id, "telegram_notified": notified});
+        } else {
+            let title = if !mb_ok && dod_passed {
+                "B 机（IBM-69VX8J4）离线或网盘超时"
+            } else if vpc_violations > 0 {
+                "ca-ts 架构图检测到 AWS VPC 摆放违规"
+            } else {
+                "ca-ts 自动巡检发现待处理问题"
+            };
+            let mb_text = if mb_ok { "B 机已连通且测试通过" } else { "B 机未连上或 Z: 盘读取超时" };
+            let rationale = format!(
+                "{mb_text}；本机 TRA 验收 Draw.io {drawio_score:.1} 分、Excel {xlsx_score:.1} 分、VPC 违规 {vpc_violations} 处。"
+            );
+            let impact = "已暂时暂停 ca-ts 自动巡检，不会改动 Z:\\ca-ts。确认情况后点「批准并恢复」即可继续。";
+            if let Ok((gate, notified)) = create_gate_and_notify(
+                state,
+                target_id,
+                "ca_ts_alert",
+                title,
+                &rationale,
+                impact,
+                json!({"ping": ping, "dispatch_ok": mb_ok, "composite": composite, "vpc_violations": vpc_violations}),
+            ) {
+                gate_info = json!({"gate_id": gate.id, "telegram_notified": notified});
+            }
         }
     }
 
