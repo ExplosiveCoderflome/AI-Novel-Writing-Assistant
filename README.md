@@ -83,6 +83,11 @@
 - 「试读与精修」现在可以按截止章查看本书共识，并在修改全书目标前预览影响。按历史章节与角色对话时，重试评估会继续使用同一截止章，也不会把后来改过的角色身份、阵营或性格提前带进当时的对话。
 - 修改全书目标前，可以预览清空结局方向、核心冲突、写法基调或全部作品禁区。刷新较后章节的角色认知时，较早章节尚未重算的过期提示会继续保留。
 - 导出全书的 JSON / Markdown 时，流水线错误与载荷中的 API Key、Bearer 令牌等凭据会自动脱敏，避免把密钥写进导出文件。
+- 多个模型请求共用并发名额时，排队等待不再消耗请求超时时间；模型能力探测在排队时也不会误报超时。
+
+#### 致谢
+
+- 感谢 @Evanchy88 在 PR #685 中修复限流排队消耗模型请求超时额度的问题，并补充相关回归测试。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

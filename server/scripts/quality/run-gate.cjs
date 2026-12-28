@@ -237,6 +237,7 @@ const tests = [
   "tests/contextReservedBudgetAndContinuity.test.js",
   "tests/llmInvokeTimeout.test.js",
   "tests/llmQueueBudget.test.js",
+  "tests/compatProbeQueueTimeout.test.js",
   "tests/payoffLedgerShared.test.js",
   "tests/prismaMigrationCompleteness.test.js",
   "tests/modelOutputLimit.test.js",
