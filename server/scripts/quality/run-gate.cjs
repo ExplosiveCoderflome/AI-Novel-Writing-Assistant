@@ -166,6 +166,8 @@ const tests = [
   "tests/historicalStateAndLedgerBatch1Sqlite.test.js",
   "tests/independentReaderD1Sqlite.test.js",
   "tests/longFormExportR3Sqlite.test.js",
+  "tests/legacyDbUpgradeRecoveryR4Sqlite.test.js",
+  "tests/postgresMigrateDeployPath.test.js",
   "tests/chapterLayeredContext.test.js",
   "tests/promptContextBrokerRuntime.test.js",
   "tests/chapterAcceptanceAssessmentService.test.js",
