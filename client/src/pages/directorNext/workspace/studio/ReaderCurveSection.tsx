@@ -19,7 +19,7 @@ import { StudioFeatureIntro } from "./StudioFeatureIntro";
 import {
   dedupeVerifiedQuotes,
   formatScannableQuote,
-  parseReaderSpeculationItem,
+  resolveChapterReaderAttentionNotes,
 } from "./readerNoteFormatting";
 import {
   clearReaderStudioCache,
@@ -573,6 +573,7 @@ export function ReaderCurveSection({
                       return t("readerStudio.inspector.tagNote");
                   }
                 };
+                const attentionNotes = resolveChapterReaderAttentionNotes(mem);
                 return (
                   <article key={mem.chapterId} className="space-y-4 rounded-xl border border-border/60 bg-background p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-3">
@@ -614,24 +615,21 @@ export function ReaderCurveSection({
                       ) : null}
                     </div>
 
-                    {/* Actionable items first: clean bullets instead of semicolon walls */}
-                    {mem.speculationsAndMisunderstandings.length > 0 ? (
+                    {/* Actionable items first: structured observations, with legacy string fallback */}
+                    {attentionNotes.length > 0 ? (
                       <div className="space-y-2">
                         <div className="text-xs font-semibold text-foreground">
                           {t("readerStudio.reader.speculationsLabel")}
                         </div>
                         <ul className="space-y-1.5">
-                          {mem.speculationsAndMisunderstandings.map((item, idx) => {
-                            const parsed = parseReaderSpeculationItem(item);
-                            return (
-                              <li key={idx} className="flex items-start gap-2 text-xs leading-5 text-foreground/85">
-                                <span className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${speculationBadgeTone(parsed.kind)}`}>
-                                  {speculationTagLabel(parsed.kind)}
-                                </span>
-                                <span className="min-w-0 flex-1">{parsed.text}</span>
-                              </li>
-                            );
-                          })}
+                          {attentionNotes.map((parsed, idx) => (
+                            <li key={idx} className="flex items-start gap-2 text-xs leading-5 text-foreground/85">
+                              <span className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${speculationBadgeTone(parsed.kind)}`}>
+                                {speculationTagLabel(parsed.kind)}
+                              </span>
+                              <span className="min-w-0 flex-1">{parsed.text}</span>
+                            </li>
+                          ))}
                         </ul>
                       </div>
                     ) : null}

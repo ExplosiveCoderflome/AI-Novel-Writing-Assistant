@@ -2,9 +2,9 @@ import type {
   IndependentReaderRunResult,
   ReaderPersonaType,
 } from "@ai-novel/shared/types/novel";
+import { scopedBrowserKey } from "@/lib/demoSession";
 
 const STORAGE_PREFIX = "director_studio_cache:v1:";
-const READER_INDEX_KEY = `${STORAGE_PREFIX}reader_index`;
 const MAX_CACHED_NOVELS = 12;
 
 export type StudioTabKey =
@@ -50,17 +50,21 @@ function getStorage(): Storage | null {
   }
 }
 
+function readerIndexKey(): string {
+  return scopedBrowserKey(`${STORAGE_PREFIX}reader_index`);
+}
+
 function readerCacheKey(novelId: string): string {
-  return `${STORAGE_PREFIX}reader:${novelId}`;
+  return scopedBrowserKey(`${STORAGE_PREFIX}reader:${novelId}`);
 }
 
 function viewStateKey(novelId: string): string {
-  return `${STORAGE_PREFIX}view:${novelId}`;
+  return scopedBrowserKey(`${STORAGE_PREFIX}view:${novelId}`);
 }
 
 function readReaderIndex(storage: Storage): string[] {
   try {
-    const raw = storage.getItem(READER_INDEX_KEY);
+    const raw = storage.getItem(readerIndexKey());
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string" && id.length > 0) : [];
@@ -82,7 +86,7 @@ function touchReaderIndex(storage: Storage, novelId: string): void {
     }
   }
   try {
-    storage.setItem(READER_INDEX_KEY, JSON.stringify(next));
+    storage.setItem(readerIndexKey(), JSON.stringify(next));
   } catch {
     // Ignore index persistence failures.
   }

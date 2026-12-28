@@ -32,7 +32,7 @@ import { readableChapter, type WorkspaceChapter } from "./model";
 import {
   dedupeVerifiedQuotes,
   formatScannableQuote,
-  parseReaderSpeculationItem,
+  resolveChapterReaderAttentionNotes,
 } from "./studio/readerNoteFormatting";
 import {
   loadReaderStudioCache,
@@ -162,6 +162,10 @@ export function ChapterReaderCompanionTab({
       ?? null,
     [allMemories, chapter.id, chapter.order],
   );
+  const attentionNotes = useMemo(
+    () => (chapterMemory ? resolveChapterReaderAttentionNotes(chapterMemory) : []),
+    [chapterMemory],
+  );
 
   useEffect(() => {
     onCurrentScoreChange?.(chapterMemory ? chapterMemory.continueReadingInterest : null);
@@ -225,9 +229,14 @@ export function ChapterReaderCompanionTab({
       const isSingleChapter = input.from === input.to;
       if (!preview) {
         if (isSingleChapter) {
-          mergeSingleChapterRunIntoReaderCache(novelId, persona, data);
-          const merged = loadReaderStudioCache(novelId)?.byPersona[persona]?.result ?? data;
-          setLocalRunResult(merged);
+          const mergeStatus = mergeSingleChapterRunIntoReaderCache(novelId, persona, data);
+          if (mergeStatus === "skipped_mode_mismatch") {
+            // Keep the freshly returned single-chapter result visible; do not reload mismatched cache.
+            setLocalRunResult(data);
+          } else {
+            const merged = loadReaderStudioCache(novelId)?.byPersona[persona]?.result ?? data;
+            setLocalRunResult(merged);
+          }
         } else {
           const prevEntry = loadReaderStudioCache(novelId)?.byPersona[persona] ?? null;
           saveReaderStudioRunCache({
@@ -593,26 +602,23 @@ export function ChapterReaderCompanionTab({
             </div>
           ))}
 
-          {/* 2. Most actionable FIRST: speculations & misunderstandings */}
-          {chapterMemory.speculationsAndMisunderstandings.length > 0 ? (
+          {/* 2. Most actionable FIRST: structured observations, with legacy string fallback */}
+          {attentionNotes.length > 0 ? (
             <section className="space-y-2">
               <h4 className="text-xs font-semibold text-foreground">
                 {t("readerStudio.inspector.attentionHeading")}
               </h4>
               <ul className="space-y-2">
-                {chapterMemory.speculationsAndMisunderstandings.map((item, idx) => {
-                  const parsed = parseReaderSpeculationItem(item);
-                  return (
-                    <li key={idx} className="flex items-start gap-2 text-xs leading-5 text-foreground/85">
-                      <span
-                        className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${speculationKindBadgeClass(parsed.kind)}`}
-                      >
-                        {speculationKindLabel(parsed.kind)}
-                      </span>
-                      <span className="min-w-0 flex-1">{parsed.text}</span>
-                    </li>
-                  );
-                })}
+                {attentionNotes.map((parsed, idx) => (
+                  <li key={idx} className="flex items-start gap-2 text-xs leading-5 text-foreground/85">
+                    <span
+                      className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${speculationKindBadgeClass(parsed.kind)}`}
+                    >
+                      {speculationKindLabel(parsed.kind)}
+                    </span>
+                    <span className="min-w-0 flex-1">{parsed.text}</span>
+                  </li>
+                ))}
               </ul>
             </section>
           ) : null}

@@ -223,6 +223,7 @@ export default {
     goToFullSecondDraftPlan: "去全书精修生成建议",
     secondDraftReadOnlyBanner: "这里仅对照查看当前全书精修批次中的建议；勾选采纳与整批撤回统一在「全书精修」完成，不会误覆盖现有计划。",
     openProposalInDeepEdit: "带此建议进深入精修",
+    deepEditInstructionWithSuggestion: "{{reason}}。参考建议改法：{{suggestion}}",
   },
   secondDraft: {
     passesLabel: "精修重点",

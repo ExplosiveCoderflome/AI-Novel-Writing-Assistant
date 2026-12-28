@@ -68,6 +68,12 @@ export function ChapterInspectorRail({
   const [pendingProposalBadge, setPendingProposalBadge] = useState<number>(0);
   const resolvedChapters = useMemo(() => chapters ?? [chapter], [chapters, chapter]);
 
+  // Inactive companion tabs unmount; clear badges on chapter switch so stale scores/counts never linger.
+  useEffect(() => {
+    setReaderScoreBadge(null);
+    setPendingProposalBadge(0);
+  }, [chapter.id]);
+
   useEffect(() => {
     if (!closeOnEscape) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {

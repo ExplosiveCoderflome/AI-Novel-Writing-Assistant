@@ -114,7 +114,10 @@ export function ChapterSecondDraftCompanionTab({
       title: `${t("readerStudio.inspector.tabSecondDraft")} · ${passLabel(prop.pass)}`,
       detail: prop.reason,
       instruction: prop.replacementText
-        ? `${prop.reason}。参考建议改法：${prop.replacementText}`
+        ? t("readerStudio.inspector.deepEditInstructionWithSuggestion", {
+            reason: prop.reason,
+            suggestion: prop.replacementText,
+          })
         : prop.reason,
       quote: prop.targetQuote,
     });

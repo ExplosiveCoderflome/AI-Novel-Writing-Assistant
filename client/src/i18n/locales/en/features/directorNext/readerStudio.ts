@@ -223,6 +223,7 @@ export default {
     goToFullSecondDraftPlan: "Open Second Draft Plan",
     secondDraftReadOnlyBanner: "Read-only view of your active second-draft batch. Batch selection, apply, and undo stay unified in Second Draft so your multi-chapter plan is never overwritten.",
     openProposalInDeepEdit: "Open in Deep Revision",
+    deepEditInstructionWithSuggestion: "{{reason}}. Suggested rewrite: {{suggestion}}",
   },
   secondDraft: {
     passesLabel: "Revision Focus",

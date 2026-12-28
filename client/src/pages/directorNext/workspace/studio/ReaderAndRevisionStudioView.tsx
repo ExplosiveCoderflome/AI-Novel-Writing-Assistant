@@ -132,7 +132,8 @@ export function ReaderAndRevisionStudioView({
     if (!preview && book.novel.id) {
       saveStudioViewState({
         novelId: book.novel.id,
-        activeTab: savedViewState?.activeTab ?? activeTab,
+        // Use the live tab — `savedViewState` is mount-time only and must not overwrite a later selectTab save.
+        activeTab,
         asOfChapter: next,
       });
     }

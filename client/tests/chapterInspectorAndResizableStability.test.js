@@ -82,9 +82,9 @@ test("ResizableWorkspace preserves left subtree identity when right pane collaps
   await act(async () => root.unmount());
 });
 
-test("readerNoteFormatting strips prefixes cleanly and ChapterInspectorRail anchors quotes in-place", async (t) => {
+test("readerNoteFormatting prefers structured observations and falls back to legacy prefixes", async (t) => {
   const { require, document, components } = await mountEnvironment(t, "http://localhost/", [
-    "export { parseReaderSpeculationItem, formatScannableQuote } from './pages/directorNext/workspace/studio/readerNoteFormatting';",
+    "export { parseReaderSpeculationItem, resolveReaderAttentionNotes, formatScannableQuote } from './pages/directorNext/workspace/studio/readerNoteFormatting';",
     "export { ChapterInspectorRail } from './pages/directorNext/workspace/ChapterInspectorRail';",
     "export { apiClient } from './api/client';",
     "export { setLocale } from './i18n';",
@@ -102,6 +102,27 @@ test("readerNoteFormatting strips prefixes cleanly and ChapterInspectorRail anch
     kind: "misreading",
     text: "以为娄晓娥已经结婚",
   });
+  assert.deepEqual(
+    components.resolveReaderAttentionNotes({
+      observations: [
+        { kind: "speculated", statement: "主角可能隐瞒了身份" },
+        { kind: "insufficient_evidence", statement: "重生契机尚未交代" },
+        { kind: "observed", statement: "何雨柱拒绝借粮" },
+      ],
+      speculationsAndMisunderstandings: ["猜测：这行不应覆盖结构化字段"],
+    }),
+    [
+      { kind: "speculation", text: "主角可能隐瞒了身份" },
+      { kind: "gap", text: "重生契机尚未交代" },
+    ],
+  );
+  assert.deepEqual(
+    components.resolveReaderAttentionNotes({
+      observations: [],
+      speculationsAndMisunderstandings: ["猜测：历史缓存仍靠前缀兼容"],
+    }),
+    [{ kind: "speculation", text: "历史缓存仍靠前缀兼容" }],
+  );
 
   const { act, createElement } = require("react");
   const { createRoot } = require("react-dom/client");
@@ -302,13 +323,24 @@ test("studioLocalCache persists reader runs per persona, merges single-chapter r
   });
 
   // 2a. Standalone single-chapter read MUST NOT overwrite or mix into a cumulative multi-chapter cache
+  const skippedRun = { ...makeRun(95, 2, "ch-2", "当众顶回借粮话"), standaloneMode: true };
   const skipped = components.mergeSingleChapterRunIntoReaderCache(
     "novel-cache-1",
     "target_reader",
-    { ...makeRun(95, 2, "ch-2", "当众顶回借粮话"), standaloneMode: true },
+    skippedRun,
   );
   assert.equal(skipped, "skipped_mode_mismatch");
   assert.equal(components.loadReaderStudioCache("novel-cache-1").byPersona.target_reader.result.chapterMemories.length, 1);
+  // Callers must keep the fresh result when merge is skipped — never reload mismatched cache over it.
+  assert.equal(
+    skippedRun.chapterMemories[0].continueReadingInterest,
+    95,
+    "fresh skipped_mode_mismatch result must remain usable without cache overwrite",
+  );
+  assert.notEqual(
+    components.loadReaderStudioCache("novel-cache-1").byPersona.target_reader.result.chapterMemories[0].continueReadingInterest,
+    95,
+  );
 
   // 2b. Same-mode single-chapter merge updates memories AND clears stale dropZones
   const mergedStatus = components.mergeSingleChapterRunIntoReaderCache(
@@ -529,7 +561,52 @@ test("ChapterInspectorRail stays read-only for second-draft proposals, supports 
   assert.equal(deepEdits[0].chapterId, "ch-2");
   assert.equal(deepEdits[0].focus.quote, "第二章原句");
   assert.match(deepEdits[0].focus.detail, /补齐连续性/);
+  assert.match(
+    deepEdits[0].focus.instruction,
+    /补齐连续性。参考建议改法：第二章新句/,
+    "deep-edit handoff instruction must use i18n template instead of hardcoded Chinese glue",
+  );
 
   await act(async () => root.unmount());
   queryClient.clear();
+});
+
+test("studioLocalCache and ResizableWorkspace isolate browser keys for Demo visitors", async (t) => {
+  const { components } = await mountEnvironment(t, "http://localhost/", [
+    "export { saveStudioViewState, loadStudioViewState } from './pages/directorNext/workspace/studio/studioLocalCache';",
+    "export { scopedBrowserKey, setDemoVisitorNamespace } from './lib/demoSession';",
+  ]);
+
+  // JSDOM may omit fetch; demoSession patches it when first enabling a visitor namespace.
+  if (typeof window.fetch !== "function") {
+    window.fetch = async () => ({
+      status: 200,
+      ok: true,
+      clone() { return this; },
+      async json() { return {}; },
+    });
+  }
+
+  components.setDemoVisitorNamespace("visitor-a");
+  components.saveStudioViewState({
+    novelId: "novel-demo",
+    activeTab: "reader",
+    asOfChapter: 2,
+  });
+  assert.equal(components.loadStudioViewState("novel-demo")?.asOfChapter, 2);
+  assert.match(components.scopedBrowserKey("director_studio_cache:v1:view:novel-demo"), /^demo:visitor-a:/);
+  assert.match(components.scopedBrowserKey("resizable-workspace:director-novel-layout:right:px"), /^demo:visitor-a:/);
+
+  components.setDemoVisitorNamespace("visitor-b");
+  assert.equal(components.loadStudioViewState("novel-demo"), null, "visitor B must not read visitor A studio view state");
+  components.saveStudioViewState({
+    novelId: "novel-demo",
+    activeTab: "second_draft",
+    asOfChapter: 5,
+  });
+  assert.equal(components.loadStudioViewState("novel-demo")?.activeTab, "second_draft");
+
+  components.setDemoVisitorNamespace("visitor-a");
+  assert.equal(components.loadStudioViewState("novel-demo")?.asOfChapter, 2, "visitor A state remains isolated");
+  components.setDemoVisitorNamespace("");
 });

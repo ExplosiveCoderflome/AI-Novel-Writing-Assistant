@@ -2,6 +2,12 @@ import * as React from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  EMPTY_SELECT_SENTINEL,
+  decodeSelectValue,
+  encodeSelectValue,
+  resolveSelectRootValue,
+} from "./selectEmptyValue";
 
 export type SelectSize = "sm" | "md" | "lg";
 
@@ -11,15 +17,20 @@ export interface SelectOptionItem {
   disabled?: boolean;
 }
 
-const EMPTY_SELECT_SENTINEL = "__ui_select_empty__";
-
-function encodeSelectValue(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  return value === "" ? EMPTY_SELECT_SENTINEL : value;
-}
-
-function decodeSelectValue(value: string): string {
-  return value === EMPTY_SELECT_SENTINEL ? "" : value;
+function nodeTreeHasEmptySelectValue(node: React.ReactNode): boolean {
+  let found = false;
+  React.Children.forEach(node, (child) => {
+    if (found || !React.isValidElement(child)) return;
+    const props = child.props as { value?: unknown; children?: React.ReactNode };
+    if (props.value === "") {
+      found = true;
+      return;
+    }
+    if (props.children != null && nodeTreeHasEmptySelectValue(props.children)) {
+      found = true;
+    }
+  });
+  return found;
 }
 
 const SelectSizeContext = React.createContext<SelectSize>("md");
@@ -67,8 +78,11 @@ function Select({
   children,
   ...props
 }: SelectProps) {
-  const encodedValue = encodeSelectValue(value);
-  const encodedDefaultValue = encodeSelectValue(defaultValue);
+  const hasEmptyOption =
+    options?.some((option) => option.value === "") === true ||
+    (options === undefined && nodeTreeHasEmptySelectValue(children));
+  const encodedValue = encodeSelectValue(value, hasEmptyOption);
+  const encodedDefaultValue = encodeSelectValue(defaultValue, hasEmptyOption);
   const handleValueChange = React.useCallback(
     (next: string) => {
       onValueChange?.(decodeSelectValue(next));
@@ -266,6 +280,7 @@ SelectSeparator.displayName = SelectPrimitive.Separator.displayName;
 
 export {
   EMPTY_SELECT_SENTINEL,
+  resolveSelectRootValue,
   Select,
   SelectGroup,
   SelectValue,
