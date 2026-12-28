@@ -31,9 +31,30 @@ func (c *Client) handleCallbackQuery(cb *CallbackQuery) (float64, envelope.Envel
 	env.StreamKind = "Command"
 	env.Tainted = false
 
+	c.appendAudit(map[string]any{
+		"ts":           time.Now().UTC().Format(time.RFC3339),
+		"message_id":   env.MessageID,
+		"in_reply_to":  "",
+		"stream_kind":  env.StreamKind,
+		"tainted":      env.Tainted,
+		"sender_id":    env.SenderID,
+		"body_preview": truncateRunes(env.Body, 80),
+	})
+
 	data := strings.TrimSpace(cb.Data)
 	var decision, gateID, note, badge string
 	switch {
+	case data == "demo:ack":
+		_ = c.AnswerCallbackQuery(cb.ID, "✅ 已收到确认")
+		if cb.Message != nil && cb.Message.Chat.ID == c.cfg.OwnerChatID {
+			updated := strings.TrimSpace(cb.Message.Text)
+			if updated == "" {
+				updated = "新版确认卡片演示"
+			}
+			updated += "\n\n✅ 已确认（一键按钮通道工作正常）"
+			_ = c.EditOwnerMessageText(cb.Message.Chat.ID, cb.Message.MessageID, truncateRunes(updated, 1500))
+		}
+		return 0, env, nil
 	case strings.HasPrefix(data, "gate:approve:"):
 		decision = "approved"
 		gateID = strings.TrimPrefix(data, "gate:approve:")
