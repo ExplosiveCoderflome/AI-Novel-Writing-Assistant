@@ -104,6 +104,7 @@ const tests = [
   "tests/candidateStructuredBudgets.test.js",
   "tests/llmStructuredMaxTokensRoute.test.js",
   "tests/directorNext/http/directorNextHttp.test.js",
+  "tests/directorNext/http/currentOptionalNoRecord.test.js",
   "tests/directorNext/application/chapterBudgetRecoverySqlite.test.js",
   "tests/production/productionKernelBudgetSqlite.test.js",
   "tests/production/productionKernelBatchBindingSqlite.test.js",

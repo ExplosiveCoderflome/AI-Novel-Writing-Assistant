@@ -8,6 +8,7 @@ import type { ManuscriptReviewTaskView } from "@ai-novel/shared/types/novel";
 import { proseParagraphs } from "@ai-novel/shared/types/director/proseReview/discussion";
 import { Dialog, AppDialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import {
   cancelNovelReviewTask,
   createNovelReviewTask,
@@ -551,28 +552,40 @@ function ReviewEditor({ novelId, onClose, onHandoffToBookEdit, book: loaded }: P
               {download.error.message}
             </p>
           )}
-          <label className="grid gap-1 text-sm">
-            {uiI18n.t("finalReviewSelectChapter", {ns: "directorNext"})}<select
+          <div className="grid gap-1 text-sm">
+            <span>{uiI18n.t("finalReviewSelectChapter", {ns: "directorNext"})}</span>
+            <Select
+              size="md"
+              aria-label={uiI18n.t("finalReviewSelectChapter", {ns: "directorNext"})}
               disabled={busy}
-              className="rounded-md border border-input bg-background px-3 py-2"
               value={selected}
-              onChange={(e) => {
-                setSelected(e.target.value);
+              onValueChange={(next) => {
+                setSelected(next);
                 setFocus(0);
                 setHighlightedParagraphKey(null);
               }}
-            >
-              {book.chapters.map((c) => (
-                <option key={c.id} value={c.id}><UiText namespace="directorNext" messageKey="finalReviewChapterOption" values={{order: (c.order), title: (c.title), value3: (confirmed
-                    ? ""
-                    : reports[c.id] === null
-                      ? (" " + uiI18n.t("finalReviewChapterPending", {ns: "directorNext"}))
-                      : reports[c.id]?.length
-                        ? (" " + uiI18n.t("finalReviewChapterIssues", {ns: "directorNext", length: uiTextValue((reports[c.id]?.length), "template")}))
-                        : (" " + uiI18n.t("finalReviewChapterClear", {ns: "directorNext"})))}} /></option>
-              ))}
-            </select>
-          </label>
+              options={book.chapters.map((c) => ({
+                value: c.id,
+                label: (
+                  <UiText
+                    namespace="directorNext"
+                    messageKey="finalReviewChapterOption"
+                    values={{
+                      order: c.order,
+                      title: c.title,
+                      value3: confirmed
+                        ? ""
+                        : reports[c.id] === null
+                          ? (" " + uiI18n.t("finalReviewChapterPending", {ns: "directorNext"}))
+                          : reports[c.id]?.length
+                            ? (" " + uiI18n.t("finalReviewChapterIssues", {ns: "directorNext", length: uiTextValue((reports[c.id]?.length), "template")}))
+                            : (" " + uiI18n.t("finalReviewChapterClear", {ns: "directorNext"})),
+                    }}
+                  />
+                ),
+              }))}
+            />
+          </div>
           {nextIssue && !confirmed && (
             <Button
               size="sm"

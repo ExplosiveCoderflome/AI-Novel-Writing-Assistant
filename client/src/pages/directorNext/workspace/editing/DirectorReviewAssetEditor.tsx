@@ -8,6 +8,7 @@ import type {ApiHttpError} from "@/api/client";
 import {queryKeys} from "@/api/queryKeys";
 import {Button} from "@/components/ui/button";
 import {AppDialogContent, Dialog} from "@/components/ui/dialog";
+import {Select} from "@/components/ui/select";
 import {reviewFieldLabels as labels} from "./presentation";
 
 import {ReviewDiscussion} from "./discussion/ReviewDiscussion";
@@ -92,11 +93,17 @@ export function DirectorReviewAssetEditor({book, type, runId, expectedVersion, o
       footer={discarding ? <><p className="mr-auto text-sm">{uiI18n.t("closeDiscardsChangesWarning", {ns: "directorNext"})}</p><Button variant="ghost" onClick={() => setDiscarding(false)}>{uiI18n.t("continueEditingButton", {ns: "directorNext"})}</Button><Button variant="outline" onClick={onClose}>{uiI18n.t("discardAndCloseButton", {ns: "directorNext"})}</Button></>
         : <><Button variant="ghost" disabled={save.isPending} onClick={close}>{uiI18n.t("cancelButton", {ns: "directorNext"})}</Button><Button disabled={!selectedRow || save.isPending || staleVersion} onClick={() => save.mutate()}>{save.isPending ? uiI18n.t("saving", {ns: "directorNext"}) : confirmLabel}</Button></>}>
       <div className={scope ? "min-w-0 lg:overflow-y-auto lg:pr-2" : undefined}>
-      {rows.length > 1 ? <label className="grid gap-1 text-sm">{type === "character_cast" ? uiI18n.t("proseChooseACharacter", {ns: "directorNext"}) : uiI18n.t("proseChooseAVolume", {ns: "directorNext"})}
-        <select className="rounded-md border border-input bg-background px-3 py-2" value={selectedId} disabled={save.isPending} onChange={event => setSelectedId(event.target.value)}>
-          {rows.map(row => <option key={row.id} value={row.id}>{row.title}</option>)}
-        </select>
-      </label> : <h3 className="font-medium">{selectedRow?.title}</h3>}
+      {rows.length > 1 ? <div className="grid gap-1 text-sm">
+        <span>{type === "character_cast" ? uiI18n.t("proseChooseACharacter", {ns: "directorNext"}) : uiI18n.t("proseChooseAVolume", {ns: "directorNext"})}</span>
+        <Select
+          size="md"
+          aria-label={type === "character_cast" ? uiI18n.t("proseChooseACharacter", {ns: "directorNext"}) : uiI18n.t("proseChooseAVolume", {ns: "directorNext"})}
+          value={selectedId}
+          disabled={save.isPending}
+          onValueChange={setSelectedId}
+          options={rows.map(row => ({ value: row.id, label: row.title }))}
+        />
+      </div> : <h3 className="font-medium">{selectedRow?.title}</h3>}
       {selectedRow ? <div className="mt-3 grid gap-3">{selectedRow.fields.map(({field, value}) => {
           const key = reviewFieldKey(selectedRow.id, field);
           return <label key={field} className="grid gap-1 text-sm">{labels[field]}

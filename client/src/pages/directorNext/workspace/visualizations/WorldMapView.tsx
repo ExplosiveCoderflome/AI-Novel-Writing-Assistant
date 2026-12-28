@@ -7,6 +7,7 @@ import { useLLMStore } from "@/store/llmStore";
 import { Button } from "@/components/ui/button";
 import { WorldVisualizationBoard } from "@/pages/worlds/components/visualization";
 import type { WorkspaceBook } from "../model";
+import { WorkspaceSurface } from "../WorkspaceSurface";
 import { projectSavedWorldVisualization } from "./presentation";
 
 export function WorldMapView({ book, onOpenWorld, preview = false }: {
@@ -63,7 +64,7 @@ export function WorldMapView({ book, onOpenWorld, preview = false }: {
     }
   };
 
-  return <div className="min-w-0 space-y-3 px-2 pb-4 sm:px-6">
+  return <WorkspaceSurface mode="fluid" className="space-y-3 pb-4">
     <div className="flex flex-wrap items-start justify-between gap-2.5">
       <div className="min-w-0">
         <p className="mb-0.5 text-xs text-muted-foreground">{world?.name ?? uiI18n.t("thisBookWorld", {ns: "directorNext"})}</p>
@@ -112,6 +113,6 @@ export function WorldMapView({ book, onOpenWorld, preview = false }: {
     ) : null}
     {!locations.length ? <p className="py-3 text-sm text-muted-foreground">{uiI18n.t("noLocationData", {ns: "directorNext"})}</p> : null}
     {payload ? <WorldVisualizationBoard payload={payload} initialMode="geography"/> : null}
-  </div>;
+  </WorkspaceSurface>;
 }
 

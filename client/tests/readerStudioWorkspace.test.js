@@ -1786,7 +1786,7 @@ test("Batch 1 studio asOfChapter selector and goal-change preview call the match
         asOfChapter: config.params?.asOfChapter ?? null,
         whatAuthorWantsToExpress: "旧结局",
         desiredReaderExperience: null,
-        absoluteForbiddenRedLines: [],
+        absoluteForbiddenRedLines: ["[stage:stage-1] 开篇不提前揭露底牌"],
         currentStoryPosition: { latestWrittenChapterOrder: 2, openConflictCount: 0, pendingPayoffCount: 0 },
         intentVersion: "v1",
         provenanceSources: ["Novel"],
@@ -1827,12 +1827,29 @@ test("Batch 1 studio asOfChapter selector and goal-change preview call the match
   assert.ok(understandingCalls.length >= 1);
   assert.equal(understandingCalls[0].params?.asOfChapter, undefined);
 
-  const select = document.querySelector("select");
-  assert.ok(select);
+  // Default state keeps consensus details and goal-preview form collapsed so tabs appear immediately
+  assert.equal(document.querySelector('section [role="combobox"]'), null, "asOfChapter select should be collapsed by default");
+  const expandConsensusBtn = [...document.querySelectorAll("button")].find((button) => (
+    button.textContent?.includes(zhReaderStudio.consensus.expandDetails)
+  ));
+  assert.ok(expandConsensusBtn, "expand consensus button must be visible");
+  await act(async () => { expandConsensusBtn.click(); });
+  await flushUi(act);
+  assert.ok(document.body.textContent?.includes("阶段 1"), "raw [stage:stage-1] prefix must render as readable stage badge");
+  assert.equal(document.body.textContent?.includes("[stage:stage-1]"), false, "raw [stage:stage-1] tag must not leak to UI");
+
+  const selectTrigger = document.querySelector('section [role="combobox"]');
+  assert.ok(selectTrigger);
   await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set;
-    setter.call(select, "1");
-    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    selectTrigger.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await flushUi(act);
+  const chapter1Option = [...document.querySelectorAll('[role="option"]')].find((el) => (
+    el.textContent?.includes("截至第 1 章")
+  ));
+  assert.ok(chapter1Option, "chapter 1 option must render in global Select popover");
+  await act(async () => {
+    chapter1Option.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
   await flushUi(act);
   assert.ok(
@@ -1847,6 +1864,13 @@ test("Batch 1 studio asOfChapter selector and goal-change preview call the match
     )),
     "queryKey must include the selected asOfChapter",
   );
+
+  const openGoalPreviewBtn = [...document.querySelectorAll("button")].find((button) => (
+    button.textContent?.includes(zhReaderStudio.consensus.goalPreviewTrigger)
+  ));
+  assert.ok(openGoalPreviewBtn, "goal preview trigger button must be visible");
+  await act(async () => { openGoalPreviewBtn.click(); });
+  await flushUi(act);
 
   const endingInput = [...document.querySelectorAll("input")].find((input) => (
     input.previousElementSibling?.textContent === zhReaderStudio.goalPreviewEndingLabel
@@ -1952,6 +1976,13 @@ test("Batch 1 studio goal preview sends cleared fields and empty forbidden direc
       createElement(components.ReaderAndRevisionStudioView, { book }),
     ));
   });
+  await flushUi(act);
+
+  const openGoalPreviewBtn = [...document.querySelectorAll("button")].find((button) => (
+    button.textContent?.includes(zhReaderStudio.consensus.goalPreviewTrigger)
+  ));
+  assert.ok(openGoalPreviewBtn, "goal preview trigger button must be visible");
+  await act(async () => { openGoalPreviewBtn.click(); });
   await flushUi(act);
 
   const endingInput = [...document.querySelectorAll("input")].find((input) => (

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, Link2, MapPin } from "lucide-react";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import type { FinalFindingCategory } from "@ai-novel/shared/types/director/finalReview/contract";
 import type { ReviewFindingResolutionStatus } from "../editing/reviewDraftStorage";
 import {
@@ -328,60 +329,61 @@ export function FinalReviewAnnotationsPanel({
           </div>
 
           {availableCategories.length > 1 || filters.category !== "all" ? (
-            <select
+            <Select
+              size="sm"
               aria-label={uiI18n.t("finalReviewFilterCategoryAll", { ns: "directorNext" })}
               disabled={disabled}
-              className="h-7 rounded-md border border-input bg-background px-2 text-xs"
+              className="w-36"
               value={filters.category}
-              onChange={(event) => onFiltersChange({
+              onValueChange={(next) => onFiltersChange({
                 ...filters,
-                category: event.target.value as FinalFindingCategoryFilter,
+                category: next as FinalFindingCategoryFilter,
               })}
-            >
-              <option value="all">{uiI18n.t("finalReviewFilterCategoryAll", { ns: "directorNext" })}</option>
-              {availableCategories.map((category) => (
-                <option key={category} value={category}>
-                  {findingCategoryLabel(category)}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "all", label: uiI18n.t("finalReviewFilterCategoryAll", { ns: "directorNext" }) },
+                ...availableCategories.map((category) => ({
+                  value: category,
+                  label: findingCategoryLabel(category),
+                })),
+              ]}
+            />
           ) : null}
 
           {availableCharacters.length > 0 || filters.characterName !== "all" ? (
-            <select
+            <Select
+              size="sm"
               aria-label={uiI18n.t("finalReviewFilterCharacterAll", { ns: "directorNext" })}
               disabled={disabled}
-              className="h-7 rounded-md border border-input bg-background px-2 text-xs"
+              className="w-36"
               value={filters.characterName}
-              onChange={(event) => onFiltersChange({
+              onValueChange={(next) => onFiltersChange({
                 ...filters,
-                characterName: event.target.value,
+                characterName: next,
               })}
-            >
-              <option value="all">{uiI18n.t("finalReviewFilterCharacterAll", { ns: "directorNext" })}</option>
-              {availableCharacters.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "all", label: uiI18n.t("finalReviewFilterCharacterAll", { ns: "directorNext" }) },
+                ...availableCharacters.map((name) => ({ value: name, label: name })),
+              ]}
+            />
           ) : null}
 
-          <select
+          <Select
+            size="sm"
             aria-label={uiI18n.t("finalReviewFilterStatusAll", { ns: "directorNext" })}
             disabled={disabled}
-            className="h-7 rounded-md border border-input bg-background px-2 text-xs"
+            className="w-32"
             value={filters.status}
-            onChange={(event) => onFiltersChange({
+            onValueChange={(next) => onFiltersChange({
               ...filters,
-              status: event.target.value as FinalFindingStatusFilter,
+              status: next as FinalFindingStatusFilter,
             })}
-          >
-            <option value="all">{uiI18n.t("finalReviewFilterStatusAll", { ns: "directorNext" })}</option>
-            <option value="open">{uiI18n.t("finalReviewFilterStatusOpen", { ns: "directorNext" })}</option>
-            <option value="deferred">{uiI18n.t("finalReviewFilterStatusDeferred", { ns: "directorNext" })}</option>
-            <option value="resolved">{uiI18n.t("finalReviewFilterStatusResolved", { ns: "directorNext" })}</option>
-          </select>
+            options={[
+              { value: "all", label: uiI18n.t("finalReviewFilterStatusAll", { ns: "directorNext" }) },
+              { value: "open", label: uiI18n.t("finalReviewFilterStatusOpen", { ns: "directorNext" }) },
+              { value: "deferred", label: uiI18n.t("finalReviewFilterStatusDeferred", { ns: "directorNext" }) },
+              { value: "resolved", label: uiI18n.t("finalReviewFilterStatusResolved", { ns: "directorNext" }) },
+            ]}
+          />
 
           {hasActiveFilter ? (
             <Button

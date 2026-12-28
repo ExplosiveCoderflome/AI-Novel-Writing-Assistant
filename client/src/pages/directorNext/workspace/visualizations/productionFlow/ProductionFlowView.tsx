@@ -10,7 +10,9 @@ import type {
 import { getDirectorProductionFlow } from "@/api/directorNext";
 import { i18n as uiI18n, useTranslation as useUiTranslation, formatNumber } from "@/i18n";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import type { Selection, WorkspaceBook } from "../../model";
+import { WorkspaceSurface } from "../../WorkspaceSurface";
 import type { ProductionFlowScope } from "./layout";
 import { ProductionFlowCanvas } from "./ProductionFlowCanvas";
 import { ProductionFlowInspector } from "./ProductionFlowInspector";
@@ -168,7 +170,7 @@ export function ProductionFlowView({
     : 0;
 
   return (
-    <div className="min-w-0 space-y-3.5 px-2 pb-6 [container-type:inline-size] sm:px-6">
+    <WorkspaceSurface mode="fluid" className="space-y-3.5 pb-6">
       {/* Calm editorial masthead matching Prompt Workbench BookOverview */}
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border/60 pb-3">
         <div className="min-w-0 space-y-1">
@@ -217,27 +219,27 @@ export function ProductionFlowView({
           ) : null}
 
           {projection && projection.chapters.length > 0 ? (
-            <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
               <span className="shrink-0">{uiI18n.t("productionFlowChapterScopeLabel", { ns: "directorNext" })}</span>
-              <select
+              <Select
+                size="sm"
+                aria-label={uiI18n.t("productionFlowChapterScopeLabel", { ns: "directorNext" })}
                 value={chapterSelectValue}
-                onChange={event => setRequestedChapterId(event.target.value || undefined)}
-                className="h-8 max-w-52 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-              >
-                {projection.chapters.map(item => {
+                onValueChange={(next) => setRequestedChapterId(next || undefined)}
+                className="w-44 max-w-52"
+                options={projection.chapters.map((item) => {
                   const key = item.chapterId ?? item.planId ?? String(item.order);
-                  return (
-                    <option key={key} value={key}>
-                      {uiI18n.t("chapterPlanHeading", {
-                        ns: "directorNext",
-                        chapterOrder: item.order,
-                        title: item.title,
-                      })}
-                    </option>
-                  );
+                  return {
+                    value: key,
+                    label: uiI18n.t("chapterPlanHeading", {
+                      ns: "directorNext",
+                      chapterOrder: item.order,
+                      title: item.title,
+                    }),
+                  };
                 })}
-              </select>
-            </label>
+              />
+            </div>
           ) : null}
 
           {projection?.activeStepId ? (
@@ -326,6 +328,6 @@ export function ProductionFlowView({
             document.body,
           )
         : null}
-    </div>
+    </WorkspaceSurface>
   );
 }

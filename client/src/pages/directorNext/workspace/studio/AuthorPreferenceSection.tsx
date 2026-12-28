@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus } from "lucide-react";
+import { Loader2, Plus, SlidersHorizontal } from "lucide-react";
 import {
   AUTHOR_PREFERENCE_DIMENSIONS,
   type AuthorPreferenceDimension,
@@ -17,6 +17,7 @@ import {
   updateNovelAuthorPreferenceException,
 } from "@/api/novel/authorPreferences";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { presentErrorMessage, useTranslation } from "@/i18n";
 import { AuthorPreferenceRuleItem, type AuthorPreferenceRuleActions } from "./AuthorPreferenceRuleItem";
@@ -32,6 +33,7 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
   const [dimension, setDimension] = useState<AuthorPreferenceDimension>("emotion");
   const [title, setTitle] = useState("");
   const [ruleStatement, setRuleStatement] = useState("");
+  const [composerOpen, setComposerOpen] = useState(false);
 
   const queryKey = ["novel-v1-preferences", novelId] as const;
   const prefsQuery = useQuery({
@@ -59,6 +61,7 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
     onSuccess: async () => {
       setTitle("");
       setRuleStatement("");
+      setComposerOpen(false);
       await queryClient.invalidateQueries({ queryKey });
       toast.success(t("readerStudio.preferences.addedToast"));
     },
@@ -130,34 +133,56 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
   const canSubmit = !preview && title.trim().length > 0 && ruleStatement.trim().length > 0 && !confirmMutation.isPending;
 
   return (
-    <div className="space-y-6">
-      <p className="rounded-md bg-muted/40 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
-        {t("readerStudio.preferences.intro")}
-      </p>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h3 className="text-sm font-semibold text-foreground">
+            {t("readerStudio.preferences.activeHeading", { count: totalActive })}
+          </h3>
+          <p className="text-xs leading-5 text-muted-foreground">
+            {t("readerStudio.preferences.intro")}
+          </p>
+        </div>
+        {!preview ? (
+          <Button
+            type="button"
+            size="sm"
+            variant={composerOpen ? "outline" : "default"}
+            className="h-8 gap-1.5 px-3 text-xs"
+            onClick={() => setComposerOpen((prev) => !prev)}
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+            <span>
+              {composerOpen
+                ? t("readerStudio.studioModes.cancelAction")
+                : t("readerStudio.studioModes.addPreferenceTrigger")}
+            </span>
+          </Button>
+        ) : null}
+      </div>
 
-      {!preview ? (
+      {!preview && composerOpen ? (
         <form
-          className="space-y-3 rounded-lg bg-muted/35 p-4"
+          className="space-y-3 rounded-xl border border-border/70 bg-background p-4 shadow-xs"
           onSubmit={(e) => {
             e.preventDefault();
             if (canSubmit) confirmMutation.mutate();
           }}
         >
           <div className="grid gap-3 sm:grid-cols-[12rem_minmax(0,1fr)]">
-            <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+            <div className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
               <span>{t("readerStudio.preferences.dimensionLabel")}</span>
-              <select
+              <Select
+                size="md"
+                aria-label={t("readerStudio.preferences.dimensionLabel")}
                 value={dimension}
-                onChange={(e) => setDimension(e.target.value as AuthorPreferenceDimension)}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
-              >
-                {AUTHOR_PREFERENCE_DIMENSIONS.map((dim) => (
-                  <option key={dim} value={dim}>
-                    {t(`readerStudio.preferences.dimensions.${dim}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onValueChange={(next) => setDimension(next as AuthorPreferenceDimension)}
+                options={AUTHOR_PREFERENCE_DIMENSIONS.map((dim) => ({
+                  value: dim,
+                  label: t(`readerStudio.preferences.dimensions.${dim}`),
+                }))}
+              />
+            </div>
 
             <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
               <span>{t("readerStudio.preferences.titleLabel")}</span>
@@ -182,9 +207,12 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
             />
           </label>
 
-          <div className="flex justify-end">
-            <Button type="submit" size="sm" className="h-9 gap-1.5" disabled={!canSubmit}>
-              {confirmMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+          <div className="flex justify-end gap-2">
+            <Button type="button" size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setComposerOpen(false)}>
+              {t("readerStudio.studioModes.cancelAction")}
+            </Button>
+            <Button type="submit" size="sm" className="h-8 gap-1.5 text-xs" disabled={!canSubmit}>
+              {confirmMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
               <span>{confirmMutation.isPending ? t("readerStudio.preferences.adding") : t("readerStudio.preferences.addAction")}</span>
             </Button>
           </div>
@@ -192,12 +220,6 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
       ) : null}
 
       <section className="space-y-4">
-        <div className="space-y-1">
-          <h3 className="text-sm font-semibold text-foreground">
-            {t("readerStudio.preferences.activeHeading", { count: totalActive })}
-          </h3>
-          <p className="text-xs text-muted-foreground">{t("readerStudio.preferences.revokeHint")}</p>
-        </div>
         {prefsQuery.isError ? (
           <div className="flex flex-wrap items-center gap-3 text-xs text-destructive">
             <span>{t("readerStudio.preferences.loadError")}</span>
@@ -206,27 +228,45 @@ export function AuthorPreferenceSection({ novelId, preview = false }: AuthorPref
             </Button>
           </div>
         ) : totalActive === 0 ? (
-          <p className="text-xs leading-6 text-muted-foreground">{t("readerStudio.preferences.emptyList")}</p>
-        ) : (
-          groups.map((group) => (
-            <div key={group.scope} className="space-y-1">
-              <h4 className="text-xs font-medium text-muted-foreground">
-                {t(`readerStudio.preferences.scopes.${group.scope}`)}
-              </h4>
-              <div className="divide-y divide-border/60">
-                {group.rules.map((rule) => (
-                  <AuthorPreferenceRuleItem
-                    key={rule.id}
-                    rule={rule}
-                    characters={prefsQuery.data?.characters ?? []}
-                    isBusy={changeMutation.isPending || revokeMutation.isPending}
-                    readOnly={preview}
-                    {...ruleActions}
-                  />
-                ))}
-              </div>
+          <div className="rounded-xl bg-muted/20 px-6 py-10 text-center">
+            <div className="mx-auto mb-3 flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <SlidersHorizontal className="size-4" aria-hidden="true" />
             </div>
-          ))
+            <p className="mx-auto max-w-md text-xs leading-6 text-muted-foreground">
+              {t("readerStudio.preferences.emptyList")}
+            </p>
+            {!preview && !composerOpen ? (
+              <div className="mt-4">
+                <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => setComposerOpen(true)}>
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  <span>{t("readerStudio.studioModes.addFirstPreferenceTrigger")}</span>
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="space-y-5">
+            <p className="text-xs text-muted-foreground">{t("readerStudio.preferences.revokeHint")}</p>
+            {groups.map((group) => (
+              <div key={group.scope} className="space-y-1.5">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {t(`readerStudio.preferences.scopes.${group.scope}`)}
+                </h4>
+                <div className="divide-y divide-border/50 border-t border-border/50">
+                  {group.rules.map((rule) => (
+                    <AuthorPreferenceRuleItem
+                      key={rule.id}
+                      rule={rule}
+                      characters={prefsQuery.data?.characters ?? []}
+                      isBusy={changeMutation.isPending || revokeMutation.isPending}
+                      readOnly={preview}
+                      {...ruleActions}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </section>
     </div>
