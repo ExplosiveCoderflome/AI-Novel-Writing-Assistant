@@ -92,16 +92,31 @@ function extractTxtChapterBodies(txt, chapters) {
   return bodies;
 }
 
-function extractMarkdownChapterPayload(markdown) {
-  const marker = "## 章节";
+function extractMarkdownSectionPayload(markdown, heading, missingLabel) {
+  const marker = `## ${heading}`;
   const sectionStart = markdown.indexOf(marker);
-  assert.ok(sectionStart >= 0, "Markdown export must include chapter section");
+  assert.ok(sectionStart >= 0, `Markdown export must include ${missingLabel} section`);
   const jsonFence = markdown.indexOf("```json", sectionStart);
-  assert.ok(jsonFence >= 0, "Markdown chapter section must embed full JSON");
+  assert.ok(jsonFence >= 0, `Markdown ${missingLabel} section must embed full JSON`);
   const jsonStart = markdown.indexOf("\n", jsonFence) + 1;
   const jsonEnd = markdown.indexOf("\n```", jsonStart);
-  assert.ok(jsonEnd > jsonStart, "Markdown chapter JSON fence must close");
+  assert.ok(jsonEnd > jsonStart, `Markdown ${missingLabel} JSON fence must close`);
   return JSON.parse(markdown.slice(jsonStart, jsonEnd));
+}
+
+function extractMarkdownChapterPayload(markdown) {
+  return extractMarkdownSectionPayload(markdown, "章节", "chapter");
+}
+
+function assertRedactedPipelinePayload(label, pipelineJob) {
+  assert.ok(pipelineJob, `${label} full export should include latest pipeline job for desensitization coverage`);
+  assert.equal(typeof pipelineJob.error, "string");
+  assert.equal(typeof pipelineJob.payload, "string");
+  assert.match(pipelineJob.error, /\[REDACTED\]/);
+  const payload = JSON.parse(pipelineJob.payload);
+  assert.equal(payload.retryHint, "rotate key");
+  assert.equal(payload.apiKey, "[REDACTED]");
+  assert.equal(payload.authorization, "[REDACTED]");
 }
 
 test("R3 Long-Form Export Integrity: 180-chapter 500,000+ char novel exports consistently across TXT, Markdown, JSON, and ZIP without truncation or credential leakage", async () => {
@@ -221,6 +236,8 @@ test("R3 Long-Form Export Integrity: 180-chapter 500,000+ char novel exports con
       assert.equal(mdChapters[i].title, chapterRows[i].title);
       assert.equal(mdChapters[i].content, chapterRows[i].content);
     }
+    const mdPipelineSection = extractMarkdownSectionPayload(mdRes.content, "质量修复", "pipeline");
+    assertRedactedPipelinePayload("Markdown", mdPipelineSection.latestPipelineJob);
     assertNoCredentialLeakage("Markdown", mdRes.content);
 
     // 3. JSON — exact order + full content for every chapter
@@ -234,12 +251,7 @@ test("R3 Long-Form Export Integrity: 180-chapter 500,000+ char novel exports con
       assert.equal(exportedChapters[i].title, chapterRows[i].title);
       assert.equal(exportedChapters[i].content, chapterRows[i].content);
     }
-    const pipelineJob = parsed.data?.pipeline?.latestPipelineJob;
-    assert.ok(pipelineJob, "JSON full export should include latest pipeline job for desensitization coverage");
-    assert.equal(typeof pipelineJob.error, "string");
-    assert.equal(typeof pipelineJob.payload, "string");
-    assert.match(pipelineJob.error, /\[REDACTED\]/);
-    assert.match(pipelineJob.payload, /\[REDACTED\]/);
+    assertRedactedPipelinePayload("JSON", parsed.data?.pipeline?.latestPipelineJob);
     assertNoCredentialLeakage("JSON", jsonRes.content);
 
     // 4. ZIP — actually unpack and verify every chapter file

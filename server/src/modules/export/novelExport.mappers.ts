@@ -23,6 +23,41 @@ function redactExportOperationalText(value: string | null | undefined): string |
   return redactSensitiveText(value, [], 0);
 }
 
+const EXPORT_SECRET_KEY_RE = /^(?:(?:api|private|secret|access)[-_]?key|(?:(?:access|auth|refresh|session|api|id|bearer|csrf)[-_]?)?token|(?:(?:client|api|app|webhook|signing)[-_]?)?secret(?:[-_]?key)?|proxy[-_]?authorization|authorization|x-api-key|x-diagnostics-token|x-demo-visitor|pass(?:word|wd)|cookie|set-cookie|sentry[_-]?dsn|dsn)$/i;
+
+function isExportSecretKey(key: string): boolean {
+  return EXPORT_SECRET_KEY_RE.test(key);
+}
+
+function redactExportJsonValue(value: unknown): unknown {
+  if (typeof value === "string") {
+    return redactSensitiveText(value, [], 0);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactExportJsonValue(item));
+  }
+  if (value && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      result[key] = isExportSecretKey(key) ? "[REDACTED]" : redactExportJsonValue(nested);
+    }
+    return result;
+  }
+  return value;
+}
+
+/** Keep JSON pipeline payloads parseable after credential redaction; fall back to text scrubbing. */
+function redactExportPayload(value: string | null | undefined): string | null {
+  if (value == null) {
+    return null;
+  }
+  try {
+    return JSON.stringify(redactExportJsonValue(JSON.parse(value) as unknown));
+  } catch {
+    return redactExportOperationalText(value);
+  }
+}
+
 function parseStringArray(value: string | null | undefined): string[] {
   if (!value?.trim()) {
     return [];
@@ -349,7 +384,7 @@ export function mapPipelineJob(row: {
     qualityAlertDetails: [],
     error: redactExportOperationalText(row.error),
     lastErrorType: row.lastErrorType,
-    payload: redactExportOperationalText(row.payload),
+    payload: redactExportPayload(row.payload),
     startedAt: row.startedAt?.toISOString() ?? null,
     finishedAt: row.finishedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),

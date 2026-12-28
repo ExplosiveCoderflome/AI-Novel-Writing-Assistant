@@ -413,6 +413,7 @@ function seedLegacyBook(databasePath, options = {}) {
       editReasonId: `${novelId}-reason-1`,
       threeMonthsAgo,
       chapterContents: Object.fromEntries(chapters.map((chapter) => [chapter.id, chapter.content])),
+      chapterProvenance: Object.fromEntries(chapters.map((chapter) => [chapter.id, chapter.provenance])),
     };
   } finally {
     db.close();

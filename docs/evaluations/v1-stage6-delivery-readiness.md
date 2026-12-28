@@ -40,7 +40,7 @@
   - **V1/V2 版本与代次隔离**：验证 F5 `validateAndNormalizeChapterExecutionPlan` 拦截跨版本、过期代次与越权覆盖预算/锁定申请。
 - Batch 6A 真实历史结构夹具：`server/tests/legacyDbUpgradeRecoveryR4Sqlite.test.js` + `server/tests/testInfrastructure/legacySqliteFixture.cjs`
   - 按 v0.9.9 / v0.9.10 迁移 tip（batch6 之前）应用真实 `migrations.sqlite` SQL 构建旧库，再经 `ensureRuntimeDatabaseReady` 升级。
-  - 覆盖换模型配置、离线重复重启幂等、文件级备份还原，以及章节 / 人物关系 / 授权偏好 / 三个月前修改理由与外键完整性。
+  - 覆盖换模型配置、离线重复重启幂等、SQLite 文件复制还原演练，以及章节正文 / `human_locked` 来源标记 / 人物关系 / 授权偏好 / 三个月前修改理由与外键完整性。桌面备份 ZIP 快照与还原校验仍待作者本机数据目录副本确认。
   - PostgreSQL 隔离：`server/tests/postgresMigrateDeployPath.test.js` 断言 batch6 双 schema 与 PG 方言安全（live PG 仍需 `pnpm test:pg-live` + `PG_ADMIN_URL`）。
 
 ## 5. R1–R4 正式发布前仍需完成的硬性验收项（不遗漏、不虚报）
@@ -50,7 +50,7 @@
 | **R1（F0–F5 + D1/D2/D3/D5/D6/D7 核心）** | 前后端闭环、PromptAsset、HTTP API 与离线自动化回归均已通过 | 整合 PR `#660` 审查并合入 `beta` 后执行联合回归与手工交互走查 |
 | **R2（P1 特性开关与退出记录）** | D4/D5/D8 均具备独立边界与零侵入草案保护 | 结合真实模型评测结果决定默认开关状态；60 万字外部手稿完整五轮二稿留待 P1/v1.0.x |
 | **R3（交付与导出验收）** | 180 章 / 54 万字四格式**逐章全量正文**与 ZIP 解包、凭据脱敏自动化已通过 | 由作者/测试完成浏览器实机渲染与交互验收（新手首章、老用户续写、中英文改稿走查）；真实 100 章连续生成仍待授权 |
-| **R4（长期资产与桌面发布）** | 历史迁移夹具升级 / 换模型 / 离线重启 / 备份还原与 PG 双 schema 隔离自动化已通过 | 在作者本机真实桌面数据目录副本上再确认一次；执行 `pnpm verify:delivery` 与桌面发布检查后方可晋级 `main`；live PG 需 `PG_ADMIN_URL` |
+| **R4（长期资产与桌面发布）** | 历史迁移夹具升级 / 换模型 / 离线重启 / SQLite 文件复制还原演练与 PG 双 schema 隔离自动化已通过 | 在作者本机真实桌面数据目录副本上再确认桌面备份还原；执行 `pnpm verify:delivery` 与桌面发布检查后方可晋级 `main`；live PG 需 `PG_ADMIN_URL` |
 | **D6 / Gate ⑥（真实模型质量与盲读）** | 15 样本与 A–E 匿名盲读脚手架已就绪 | **需明确授权真实模型 API 预算**后，执行 20 章对比、100 章连续实测与多人匿名盲读 |
 
 ## 6. 主链深度接线缺口审计与多 Agent 接力清单（2026-12-25 更新）

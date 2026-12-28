@@ -35,6 +35,11 @@ function assertBookIntact(databasePath, seed) {
       const row = db.prepare(`SELECT content, authorProvenance FROM "Chapter" WHERE id = ?`).get(chapterId);
       assert.ok(row, `chapter ${chapterId} must survive upgrade`);
       assert.equal(row.content, content);
+      assert.equal(
+        row.authorProvenance,
+        seed.chapterProvenance[chapterId],
+        `chapter ${chapterId} authorProvenance must survive upgrade`,
+      );
     }
 
     const relation = db.prepare(
