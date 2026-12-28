@@ -34,13 +34,12 @@ test("provider address: settings and onboarding show the Chinese server error un
   assert.equal(presentUiFeedback(error), message);
 });
 
-test("provider address: API presentation retains both attempts when the second path rejects authentication", async () => {
+test("provider address: API presentation keeps structured /v1 retry auth without Chinese error interpolation", async () => {
   const { presentApiError } = await import("../src/i18n/index.ts");
   await setLocale("zh-CN");
-  const error = "原地址：目标地址返回了网页内容而非 JSON 数据，请检查 API 地址是否缺少 /v1 路径。 已尝试补全 /v1 路径：获取模型列表失败（HTTP 403）。鉴权失败，请检查 API Key 和访问权限。";
-  const uiMessage = { key: "settingsPages:modelManagement.modelFetchDetail", params: { error } };
-  const { title } = presentApiError(400, { error, uiMessage });
-  assert.equal(title, "未能获取模型列表，请检查 API URL，或手动填写一个默认模型。" + error);
+  const uiMessage = { key: "serviceErrors:modelEndpointRetryAuth", params: { status: 403 } };
+  const { title } = presentApiError(400, { uiMessage });
+  assert.equal(title, "原地址无法获取模型列表，补全 /v1 后鉴权失败（HTTP 403），请检查 API Key 和访问权限。");
 });
 
 test("provider address: English errors explain HTML, authentication and stale edits", async t => {
@@ -75,6 +74,16 @@ test("provider address: English errors explain HTML, authentication and stale ed
     ["modelConnectionInvalidJson", /valid JSON.*request protocol/, undefined],
     ["modelConnectionTimeout", /connection test timed out/i, undefined],
     ["modelConnectionNetwork", /Could not connect/i, undefined],
+    ["modelEndpointRetryNotFound", /original URL.*\/v1.*not found.*404/i, { status: 404 }],
+    ["modelEndpointRetryMethodNotAllowed", /original URL.*\/v1.*does not support listing models.*405/i, { status: 405 }],
+    ["modelEndpointRetryHttpTimeout", /original URL.*\/v1.*timed out.*408/i, { status: 408 }],
+    ["modelEndpointRetryRateLimited", /original URL.*Too many requests.*\/v1.*429/i, { status: 429 }],
+    ["modelEndpointRetryServiceError", /original URL.*\/v1.*500/i, { status: 500 }],
+    ["modelEndpointRetryInvalidJson", /original URL.*\/v1.*valid JSON/i, undefined],
+    ["modelEndpointRetryRequestTimeout", /original URL.*\/v1.*timed out/i, undefined],
+    ["modelEndpointRetryNetwork", /original URL.*Could not connect to \/v1/i, undefined],
+    ["modelEndpointRetryEmptyList", /original URL.*\/v1.*empty/i, undefined],
+    ["modelEndpointRetryFailed", /original URL.*\/v1.*failed/i, undefined],
   ]) {
     const uiMessage = { key: "serviceErrors:" + name, ...(params ? { params } : {}) };
     const title = presentApiError(400, { uiMessage }).title;

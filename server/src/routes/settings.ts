@@ -772,16 +772,17 @@ router.put(
         }
       }
       const resolvedBaseURL = !isBuiltInProvider(provider) && catalog ? catalog.resolvedBaseURL : undefined;
-      if (resolvedBaseURL !== undefined && await getProviderRequestProtocol(provider) !== existingRequestProtocol) {
+      if (change.refreshModels && await getProviderRequestProtocol(provider) !== existingRequestProtocol) {
         throw providerConflictError();
       }
+      const sameBaseURL = normalizeOptionalText(existingRecord?.baseURL) === nextBaseURL;
       const customUpdateGuard = !isBuiltInProvider(provider) && existingRecord
         ? {
           key: existingRecord.key ?? null,
           model: existingRecord.model ?? null,
           baseURL: existingRecord.baseURL ?? null,
           authMode: existingRecord.authMode ?? "bearer",
-          ...(resolvedBaseURL !== undefined ? { equivalentBaseURLs: [resolvedBaseURL] } : {}),
+          ...(resolvedBaseURL !== undefined && sameBaseURL ? { equivalentBaseURLs: [resolvedBaseURL] } : {}),
         }
         : undefined;
 
@@ -1000,7 +1001,9 @@ router.post(
       }>);
     } catch (error) {
       if (error instanceof ModelFetchError) {
-        next(new AppError(error.message, 400, { uiMessage: error.uiMessage }));
+        next(new AppError(error.message, 400, {
+          uiMessage: error.uiMessage ?? { key: "settingsPages:modelManagement.modelFetchHint" },
+        }));
         return;
       }
       next(error);

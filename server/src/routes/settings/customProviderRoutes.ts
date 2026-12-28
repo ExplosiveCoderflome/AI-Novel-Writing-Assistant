@@ -136,7 +136,7 @@ export function registerCustomProviderRoutes(router: Router): void {
       } catch (error) {
         if (error instanceof ModelFetchError) {
           next(new AppError(error.message, 400, {
-            uiMessage: error.uiMessage ?? { key: "settingsPages:modelManagement.modelFetchDetail", params: { error: error.message } },
+            uiMessage: error.uiMessage ?? { key: "settingsPages:modelManagement.modelFetchHint" },
           }));
           return;
         }
@@ -171,8 +171,8 @@ export function registerCustomProviderRoutes(router: Router): void {
         } catch (error) {
           if (!(error instanceof ModelFetchError)) throw error;
           if (!model) {
-            throw new AppError(`未能获取模型列表，请检查 API URL，或手动填写一个默认模型：${error.message}`, 400, {
-              uiMessage: error.uiMessage ?? { key: "settingsPages:modelManagement.modelFetchDetail", params: { error: error.message } },
+            throw new AppError("未能获取模型列表，请检查 API URL，或手动填写一个默认模型。", 400, {
+              uiMessage: error.uiMessage ?? { key: "settingsPages:modelManagement.modelFetchHint" },
             });
           }
           message = "自定义厂商已创建，但模型列表刷新失败。可以稍后在厂商卡片中刷新。";

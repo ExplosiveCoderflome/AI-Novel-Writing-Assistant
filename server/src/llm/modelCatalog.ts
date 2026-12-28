@@ -334,6 +334,30 @@ export async function getProviderModels(
   }
 }
 
+const MODEL_ENDPOINT_RETRY_KEYS: Record<string, string> = {
+  "serviceErrors:modelEndpointAuth": "serviceErrors:modelEndpointRetryAuth",
+  "serviceErrors:modelEndpointHtml": "serviceErrors:modelEndpointRetryHtml",
+  "serviceErrors:modelEndpointNotFound": "serviceErrors:modelEndpointRetryNotFound",
+  "serviceErrors:modelEndpointMethodNotAllowed": "serviceErrors:modelEndpointRetryMethodNotAllowed",
+  "serviceErrors:modelEndpointHttpTimeout": "serviceErrors:modelEndpointRetryHttpTimeout",
+  "serviceErrors:modelEndpointRateLimited": "serviceErrors:modelEndpointRetryRateLimited",
+  "serviceErrors:modelEndpointServiceError": "serviceErrors:modelEndpointRetryServiceError",
+  "serviceErrors:modelEndpointInvalidJson": "serviceErrors:modelEndpointRetryInvalidJson",
+  "serviceErrors:modelEndpointRequestTimeout": "serviceErrors:modelEndpointRetryRequestTimeout",
+  "serviceErrors:modelEndpointNetwork": "serviceErrors:modelEndpointRetryNetwork",
+  "serviceErrors:modelEndpointEmptyList": "serviceErrors:modelEndpointRetryEmptyList",
+};
+
+function toRetryUiMessage(second: ModelFetchError): UiMessage {
+  const retryKey = second.uiMessage?.key
+    ? MODEL_ENDPOINT_RETRY_KEYS[second.uiMessage.key]
+    : undefined;
+  if (retryKey) {
+    return { key: retryKey, params: second.uiMessage?.params };
+  }
+  return { key: "serviceErrors:modelEndpointRetryFailed" };
+}
+
 export async function refreshProviderModels(
   provider: LLMProvider,
   apiKey?: string,
@@ -342,7 +366,10 @@ export async function refreshProviderModels(
   protocol: ProviderRequestProtocol = "openai_compatible",
 ): Promise<{ models: string[]; resolvedBaseURL: string }> {
   const original = resolveProviderBaseUrl(provider, baseURL, baseURL);
-  if (!original || !URL.canParse(original)) {
+  if (!original) {
+    throw new ModelFetchError("未配置可用的 API URL。", "other", { key: "serviceErrors:modelEndpointMissingUrl" });
+  }
+  if (!URL.canParse(original)) {
     throw new ModelFetchError("请检查 API 地址格式。", "other", { key: "serviceErrors:modelEndpointUrlInvalid" });
   }
   const endpoint = new URL(original);
@@ -369,13 +396,11 @@ export async function refreshProviderModels(
       return await attempt(endpoint.toString());
     } catch (second) {
       if (!(second instanceof ModelFetchError)) throw second;
-      const retryKey = second.uiMessage?.key === "serviceErrors:modelEndpointAuth"
-        ? "serviceErrors:modelEndpointRetryAuth"
-        : second.uiMessage?.key === "serviceErrors:modelEndpointHtml"
-          ? "serviceErrors:modelEndpointRetryHtml"
-          : undefined;
-      const retryMessage = retryKey ? { key: retryKey, params: second.uiMessage?.params } : undefined;
-      throw new ModelFetchError(`原地址：${first.message} 已尝试补全 /v1 路径：${second.message}`, "other", retryMessage);
+      throw new ModelFetchError(
+        `原地址：${first.message} 已尝试补全 /v1 路径：${second.message}`,
+        "other",
+        toRetryUiMessage(second),
+      );
     }
   }
 }

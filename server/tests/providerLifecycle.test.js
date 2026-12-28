@@ -381,11 +381,42 @@ test('provider address: model fetch failures expose bilingual uiMessage descript
   assert.equal((await preview('http://127.0.0.1/v1', 400)).uiMessage.key, 'serviceErrors:modelEndpointRequestTimeout');
 });
 
-test('provider address: retrying a non-auth HTML failure does not mislabel it as a retry HTML error', async t => {
-  const { baseURL } = await modelEndpoint(t, path => path === '/v1/models' ? [429, ''] : htmlPage);
-  const result = await preview(baseURL, 400);
-  assert.equal(result.uiMessage.key, 'settingsPages:modelManagement.modelFetchDetail');
-  assert.match(result.uiMessage.params.error, /请求过于频繁/);
+test('provider address: retrying a non-auth HTML failure maps every second-path kind to a retry uiMessage', async t => {
+  for (const [status, raw, key, params] of [
+    [404, '', 'serviceErrors:modelEndpointRetryNotFound', { status: 404 }],
+    [405, '', 'serviceErrors:modelEndpointRetryMethodNotAllowed', { status: 405 }],
+    [408, '', 'serviceErrors:modelEndpointRetryHttpTimeout', { status: 408 }],
+    [429, '', 'serviceErrors:modelEndpointRetryRateLimited', { status: 429 }],
+    [500, '', 'serviceErrors:modelEndpointRetryServiceError', { status: 500 }],
+    [200, 'bad-json', 'serviceErrors:modelEndpointRetryInvalidJson', undefined],
+    [200, '{"data":[]}', 'serviceErrors:modelEndpointRetryEmptyList', undefined],
+  ]) {
+    const { baseURL } = await modelEndpoint(t, path => path === '/v1/models' ? [status, raw] : htmlPage);
+    const result = await preview(baseURL, 400);
+    assert.equal(result.uiMessage.key, key, `${status} ${raw}`);
+    assert.deepEqual(result.uiMessage.params, params);
+    assert.equal(result.uiMessage.params?.error, undefined);
+  }
+});
+
+test('provider address: missing URL stays distinct from an invalid URL format', async () => {
+  const { refreshProviderModels, ModelFetchError } = require('../dist/llm/modelCatalog');
+  await assert.rejects(
+    () => refreshProviderModels('custom_preview', undefined, ''),
+    (error) => {
+      assert.ok(error instanceof ModelFetchError);
+      assert.equal(error.uiMessage?.key, 'serviceErrors:modelEndpointMissingUrl');
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => refreshProviderModels('custom_preview', undefined, 'not-a-url'),
+    (error) => {
+      assert.ok(error instanceof ModelFetchError);
+      assert.equal(error.uiMessage?.key, 'serviceErrors:modelEndpointUrlInvalid');
+      return true;
+    },
+  );
 });
 
 test('provider address: connection test hints carry bilingual uiMessage descriptors', async t => {
@@ -505,4 +536,51 @@ test('provider address: two identical concurrent refresh-models both succeed aft
   assert.equal(second.data.resolvedBaseURL, baseURL + '/v1');
   assert.equal(providers.get(provider).baseURL, baseURL + '/v1');
   assert.equal(arrivals, 2);
+});
+
+test('provider address: cross-address PUT does not treat resolved /v1 as an equivalent for concurrent edits', async t => {
+  const probe = t.mock.method(require('../dist/llm/compatibility/probe'), 'probeIfEnabled', async () => {});
+  const provider = 'custom_cross_address_guard';
+  providers.set(provider, {
+    ...record(provider), key: null, model: 'original-model', displayName: 'Original', baseURL: 'https://old.invalid/',
+  });
+  let endpointBase = '';
+  const { baseURL } = await modelEndpoint(t, path => {
+    if (path !== '/v1/models') return htmlPage;
+    providers.set(provider, {
+      ...providers.get(provider),
+      baseURL: endpointBase + '/v1',
+      model: 'concurrent-model',
+      displayName: 'Concurrent',
+    });
+    return catalogResponse;
+  });
+  endpointBase = baseURL;
+  const conflict = await request('PUT', '/api-keys/' + provider, {
+    baseURL,
+    model: 'submitted-model',
+    displayName: 'Submitted',
+  }, 409);
+  assert.equal(conflict.uiMessage.key, 'serviceErrors:modelConfigVersionConflict');
+  const stored = providers.get(provider);
+  assert.equal(stored.baseURL, baseURL + '/v1');
+  assert.equal(stored.model, 'concurrent-model');
+  assert.equal(stored.displayName, 'Concurrent');
+  assert.equal(probe.mock.callCount(), 0);
+});
+
+test('provider address: failed refreshModels still rejects concurrent request protocol changes', async t => {
+  const provider = 'custom_protocol_conflict_on_failed_refresh';
+  providers.set(provider, { ...record(provider), key: null, baseURL: 'https://writer.invalid/v1' });
+  t.mock.method(catalog, 'refreshProviderModels', async () => {
+    rows.set('provider.requestProtocol.' + provider, 'anthropic');
+    throw new Error('offline');
+  });
+  const conflict = await request('PUT', '/api-keys/' + provider, {
+    refreshModels: true,
+    model: 'kept-model',
+  }, 409);
+  assert.equal(conflict.uiMessage.key, 'serviceErrors:modelConfigVersionConflict');
+  assert.equal(providers.get(provider).model, 'writing-model');
+  assert.equal(rows.get('provider.requestProtocol.' + provider), 'anthropic');
 });
