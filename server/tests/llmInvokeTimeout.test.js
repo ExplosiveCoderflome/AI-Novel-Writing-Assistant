@@ -1915,3 +1915,52 @@ test("disconnect after needs_repair commit preserves needs_repair and writeAccep
     novelEventBus.emit = originalEmit;
   }
 });
+
+test("queue budget: streamTextPrompt waits beyond idle and total limits then enforces idle on the actual stream", async (t) => {
+  const client = attachLLMRequestLimiter({
+    async invoke() { await new Promise((resolve) => setTimeout(resolve, 170)); },
+    async stream() {
+      return (async function* () {
+        yield { content: "已开始" };
+        await new Promise(() => {});
+      })();
+    },
+  }, { provider: "openai", model: t.name, concurrencyLimit: 1 });
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => client);
+  t.after(() => promptRunner.setPromptRunnerLLMFactoryForTests(undefined));
+  const holder = client.invoke("hold");
+  const result = await promptRunner.streamTextPrompt({
+    asset: chapterWriterPrompt,
+    promptInput: { novelTitle: "测试书", chapterOrder: 1, chapterTitle: "测试章" },
+    options: { idleTimeoutMs: 60, timeoutMs: 120 },
+  });
+  const complete = assert.rejects(result.complete, { name: "TimeoutError" });
+  const chunks = [];
+  await assert.rejects(async () => {
+    for await (const chunk of result.stream) chunks.push(chunk.content);
+  }, { name: "TimeoutError" });
+  assert.deepEqual(chunks, ["已开始"]);
+  await Promise.all([holder, complete]);
+});
+
+test("queue budget: streamStructuredPrompt admits a queued stream without starting a fallback", async (t) => {
+  const client = attachLLMRequestLimiter({
+    async invoke() { await new Promise((resolve) => setTimeout(resolve, 160)); },
+    async stream() { return (async function* () { yield { content: "{" }; yield { content: "}" }; })(); },
+  }, { provider: "openai", model: t.name, concurrencyLimit: 1 });
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => client);
+  t.after(() => promptRunner.setPromptRunnerLLMFactoryForTests(undefined));
+  const holder = client.invoke("hold");
+  const result = await promptRunner.streamStructuredPrompt({
+    asset: genreTreePrompt, promptInput: { prompt: "都市异能", retry: false, forceJson: true },
+    options: { idleTimeoutMs: 60, timeoutMs: 120 },
+  });
+  const chunks = [];
+  for await (const chunk of result.stream) {
+    chunks.push(chunk.content);
+    break;
+  }
+  assert.deepEqual(chunks, ["{"]);
+  await assert.rejects(result.complete, { name: "AbortError" });
+  await holder;
+});
