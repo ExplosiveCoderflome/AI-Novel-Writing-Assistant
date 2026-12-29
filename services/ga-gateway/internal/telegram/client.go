@@ -320,6 +320,9 @@ func (c *Client) routeOwnerCommand(env envelope.Envelope) (string, error) {
 		if reply, handled, err := c.tryPlainFeatureLookup(text); handled {
 			return reply, err
 		}
+		if reply, handled, err := c.tryPlainJobLookup(text); handled {
+			return reply, err
+		}
 		if reply, handled, err := c.tryPlainGateDecision(text, env.InReplyTo); handled {
 			return reply, err
 		}
@@ -327,9 +330,9 @@ func (c *Client) routeOwnerCommand(env envelope.Envelope) (string, error) {
 
 	switch cmd {
 	case "/start", "/help":
-		return "GeneralAgent Always-On v1.5.6 在线。\n" +
+		return "GeneralAgent Always-On v1.5.7 在线。\n" +
 			"直接发自然语言走 Lane B 隐私脱敏大脑（含 L2 记忆与 xagent 知识库）；开头加「纯本地:」不出网。\n" +
-			"速查：/features（或发「功能列表」「查功能 关键词」）\n" +
+			"速查：/features（功能列表 / 查功能 词） | /jobs（定时任务 / 查任务 词或ID）\n" +
 			"系统：/status | /security | /gpu | /rsi | /steer <指令> | /halt | /resume\n" +
 			"记忆：/profile | /remember <k=v或经验> | /recall <词>\n" +
 			"自主：/autonomy [pause|resume|run <id>] | /approve <id> | /reject <id>\n" +

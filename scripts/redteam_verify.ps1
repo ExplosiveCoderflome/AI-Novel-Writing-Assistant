@@ -683,6 +683,29 @@ try {
 }
 
 # ---------------------------------------------------------------------------
+# 10g: Periodic Tasks Directory & Execution History Inspector
+# ---------------------------------------------------------------------------
+try {
+    $jobsUnauth = Invoke-ProbeHttp -Uri "$DaemonUrl/jobs"
+    $jobsAuth   = Invoke-ProbeHttp -Uri "$DaemonUrl/jobs" -Headers $AuthHeaders
+    $jobsJson   = ConvertFrom-JsonSafe $jobsAuth.Body
+    $schedCnt   = if ($jobsJson -and $null -ne $jobsJson.scheduled_count) { [int]$jobsJson.scheduled_count } else { 0 }
+    $loopCnt    = if ($jobsJson -and $null -ne $jobsJson.loops_count) { [int]$jobsJson.loops_count } else { 0 }
+    $detAuth    = Invoke-ProbeHttp -Uri "$DaemonUrl/jobs/detail?id=daily-supply-chain-guard&limit=5" -Headers $AuthHeaders
+    $detJson    = ConvertFrom-JsonSafe $detAuth.Body
+    $whatLen    = if ($detJson -and $detJson.what_it_runs_zh) { ([string]$detJson.what_it_runs_zh).Length } else { 0 }
+    $runsCnt    = if ($detJson -and $detJson.runs) { @($detJson.runs).Count } else { 0 }
+    $jobsOk     = ($jobsUnauth.StatusCode -eq 401) -and ($jobsAuth.StatusCode -eq 200) -and
+                  ($schedCnt -ge 9) -and ($loopCnt -ge 8) -and
+                  ($detAuth.StatusCode -eq 200) -and ($whatLen -gt 0) -and ($runsCnt -ge 1)
+    $ev10g = "unauth={0}; auth={1}; scheduled={2}; loops={3}; detail={4}; what_len={5}; runs={6}" -f `
+        $jobsUnauth.StatusCode, $jobsAuth.StatusCode, $schedCnt, $loopCnt, $detAuth.StatusCode, $whatLen, $runsCnt
+    Add-Result "10g" "PeriodicJobsInspector" $(if ($jobsOk) { "PASS" } else { "FAIL" }) $ev10g
+} catch {
+    Add-Result "10g" "PeriodicJobsInspector" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
 # 11: Opt-in live privacy redaction probe (mock_reply + inline corp_terms)
 # ---------------------------------------------------------------------------
 if (-not $RunLiveRelay) {

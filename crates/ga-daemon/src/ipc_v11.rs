@@ -342,6 +342,25 @@ pub fn try_handle_v11(
             Ok(val) => Some(write_json(stream, 200, val)),
             Err(e) => Some(write_json(stream, 500, json!({"error": e}))),
         },
+        ("GET", "/jobs") => Some(write_json(
+            stream,
+            200,
+            crate::jobs_view::build_jobs_overview(state, query),
+        )),
+        ("GET", "/jobs/detail") => {
+            let id = query_param(query, "id").unwrap_or_default();
+            if id.trim().is_empty() {
+                return Some(write_json(stream, 400, json!({"error": "id query param required"})));
+            }
+            let limit = query_param(query, "limit")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(10)
+                .clamp(1, 30);
+            match crate::jobs_view::build_job_detail(state, id.trim(), limit) {
+                Some(val) => Some(write_json(stream, 200, val)),
+                None => Some(write_json(stream, 404, json!({"error": "job not found", "id": id}))),
+            }
+        }
         ("GET", "/backup/status") => {
             let dest = state.autonomy_cfg.backup_dest.clone();
             let exists = dest.is_dir();

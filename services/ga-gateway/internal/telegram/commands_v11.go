@@ -393,6 +393,10 @@ func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bo
 		q := strings.TrimSpace(strings.TrimPrefix(text, fields[0]))
 		return c.formatFeatures(q)
 
+	case "/jobs":
+		q := strings.TrimSpace(strings.TrimPrefix(text, fields[0]))
+		return c.formatJobsOverview(q)
+
 	case "/backup":
 		raw, err := c.daemonPost("/backup/run", map[string]any{}, 60*time.Second)
 		if err != nil {

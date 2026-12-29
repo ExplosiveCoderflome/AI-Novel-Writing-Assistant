@@ -12,6 +12,8 @@ mod ipc;
 mod ipc_auth;
 mod ipc_security;
 mod ipc_v11;
+mod jobs_loops;
+mod jobs_view;
 mod lane_c;
 mod model_adapter;
 mod mousa_mirror;

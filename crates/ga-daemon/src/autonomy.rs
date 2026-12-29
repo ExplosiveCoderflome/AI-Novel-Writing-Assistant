@@ -316,7 +316,7 @@ pub fn spawn_autonomy_thread(state: Arc<ControlState>, cfg: AutonomyConfig) {
                 let tid = t.id.clone();
                 st_bg.autonomy.active_workers.fetch_add(1, Ordering::SeqCst);
                 std::thread::spawn(move || {
-                    let _ = run_target_cycle(&st_bg, &tid, false);
+                    let _ = run_target_cycle_with_source(&st_bg, &tid, false, "scheduled");
                     st_bg.autonomy.active_workers.fetch_sub(1, Ordering::SeqCst);
                 });
             }
@@ -324,8 +324,21 @@ pub fn spawn_autonomy_thread(state: Arc<ControlState>, cfg: AutonomyConfig) {
     });
 }
 
-/// Run a single bounded cycle for `target_id`.
+/// Run a single bounded cycle for `target_id` (default trigger source: `"manual"`).
 pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) -> Result<Value, String> {
+    let source = if dry_run { "dry_run" } else { "manual" };
+    run_target_cycle_with_source(state, target_id, dry_run, source)
+}
+
+/// Run a single bounded cycle for `target_id` and persist the outcome in `job_runs`.
+pub fn run_target_cycle_with_source(
+    state: &ControlState,
+    target_id: &str,
+    dry_run: bool,
+    trigger_source: &str,
+) -> Result<Value, String> {
+    let started_at = Utc::now().to_rfc3339();
+    let t0 = std::time::Instant::now();
     let store =
         DurableStore::open(&state.data_dir.join("control.sqlite")).map_err(|e| e.to_string())?;
     let targets = store.list_autonomy_targets().map_err(|e| e.to_string())?;
@@ -337,6 +350,7 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
     let now = now_unix();
     let cfg_val: Value = serde_json::from_str(&target.config_json).unwrap_or_else(|_| json!({}));
 
+    let mut run_status = "ok".to_string();
     let outcome = match target.kind.as_str() {
         "machine_b_health" => {
             let runner_root = cfg_val
@@ -356,6 +370,7 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
             };
             let live = res.get("live").and_then(|v| v.as_bool()).unwrap_or(false);
             let status_str = if live { "live" } else { "offline" };
+            run_status = status_str.into();
             let _ = store.mark_target_run(&target.id, now, status_str, None);
             if let Ok(mem) = MemoryStore::open(&state.data_dir.join("memory.sqlite")) {
                 let _ = mem.record_bench_card(&BenchCard {
@@ -388,11 +403,22 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
             if dry_run {
                 json!({"dry_run": true, "dest": dest.display().to_string(), "dest_exists": dest.parent().map(|p| p.exists()).unwrap_or(false)})
             } else {
-                let manifest = run_encrypted_backup(&state.data_dir, &dest)
-                    .map_err(|e| e.to_string())?;
+                let manifest = match run_encrypted_backup(&state.data_dir, &dest) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        let msg = e.to_string();
+                        let _ = store.mark_target_run(&target.id, now, "error", None);
+                        crate::jobs_view::record_run_outcome(
+                            state, target_id, &target.kind, trigger_source, started_at,
+                            t0.elapsed().as_millis() as i64, "error", &json!({"error": msg}),
+                        );
+                        return Err(msg);
+                    }
+                };
                 if let Ok(mut g) = state.autonomy.last_backup_utc.lock() {
                     *g = Some(manifest.created_at_utc.clone());
                 }
+                run_status = "backup_ok".into();
                 let _ = store.mark_target_run(&target.id, now, "backup_ok", None);
                 serde_json::to_value(manifest).unwrap_or_else(|_| json!({"ok": true}))
             }
@@ -402,22 +428,50 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
                 let used = store.sum_quota_usage_since("evolve_cycle", now - 86_400).unwrap_or(0);
                 if used >= 24 {
                     let _ = store.mark_target_run(&target.id, now, "quota_paused", None);
-                    return Ok(json!({"deferred": true, "reason": "daily_evolve_quota_exceeded", "used": used}));
+                    let res = json!({"deferred": true, "reason": "daily_evolve_quota_exceeded", "used": used});
+                    crate::jobs_view::record_run_outcome(
+                        state, target_id, &target.kind, trigger_source, started_at,
+                        t0.elapsed().as_millis() as i64, "quota_paused", &res,
+                    );
+                    return Ok(res);
                 }
                 let _ = store.record_quota_usage("evolve_cycle", 1, now);
             }
-            crate::autonomy_evolve::run_seed_evolve_target(state, target_id, &cfg_val, dry_run)?
+            match crate::autonomy_evolve::run_seed_evolve_target(state, target_id, &cfg_val, dry_run) {
+                Ok(v) => v,
+                Err(e) => {
+                    crate::jobs_view::record_run_outcome(
+                        state, target_id, &target.kind, trigger_source, started_at,
+                        t0.elapsed().as_millis() as i64, "error", &json!({"error": e}),
+                    );
+                    return Err(e);
+                }
+            }
         }
         "ca_ts_evolve" => {
             if !dry_run {
                 let used = store.sum_quota_usage_since("evolve_cycle", now - 86_400).unwrap_or(0);
                 if used >= 24 {
                     let _ = store.mark_target_run(&target.id, now, "quota_paused", None);
-                    return Ok(json!({"deferred": true, "reason": "daily_evolve_quota_exceeded", "used": used}));
+                    let res = json!({"deferred": true, "reason": "daily_evolve_quota_exceeded", "used": used});
+                    crate::jobs_view::record_run_outcome(
+                        state, target_id, &target.kind, trigger_source, started_at,
+                        t0.elapsed().as_millis() as i64, "quota_paused", &res,
+                    );
+                    return Ok(res);
                 }
                 let _ = store.record_quota_usage("evolve_cycle", 1, now);
             }
-            crate::autonomy_evolve::run_ca_ts_evolve_target(state, target_id, &cfg_val, dry_run)?
+            match crate::autonomy_evolve::run_ca_ts_evolve_target(state, target_id, &cfg_val, dry_run) {
+                Ok(v) => v,
+                Err(e) => {
+                    crate::jobs_view::record_run_outcome(
+                        state, target_id, &target.kind, trigger_source, started_at,
+                        t0.elapsed().as_millis() as i64, "error", &json!({"error": e}),
+                    );
+                    return Err(e);
+                }
+            }
         }
         "memory_maintenance" => {
             let xagent_dir = cfg_val
@@ -461,7 +515,12 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
             let qe = cfg_val.get("quiet_end_hour").and_then(|v| v.as_u64()).unwrap_or(8) as u32;
             if !dry_run && is_quiet_hours(qs, qe) {
                 let _ = store.mark_target_run(&target.id, now, "quiet_hours_deferred", None);
-                return Ok(json!({"deferred": true, "reason": "quiet_hours"}));
+                let res = json!({"deferred": true, "reason": "quiet_hours"});
+                crate::jobs_view::record_run_outcome(
+                    state, target_id, &target.kind, trigger_source, started_at,
+                    t0.elapsed().as_millis() as i64, "quiet_hours_deferred", &res,
+                );
+                return Ok(res);
             }
             let kb_docs = ga_core::memory::LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))
                 .ok()
@@ -477,7 +536,8 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
             } else {
                 notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &digest, Some(&state.control_token), None)
             };
-            let _ = store.mark_target_run(&target.id, now, if sent { "sent" } else { "dry_or_offline" }, None);
+            run_status = if sent { "sent" } else { "dry_or_offline" }.into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
             json!({"sent": sent, "digest": digest})
         }
         "web_kb_curator" => {
@@ -485,7 +545,12 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
             let qe = cfg_val.get("quiet_end_hour").and_then(|v| v.as_u64()).unwrap_or(8) as u32;
             if !dry_run && is_quiet_hours(qs, qe) {
                 let _ = store.mark_target_run(&target.id, now, "quiet_hours_deferred", None);
-                return Ok(json!({"deferred": true, "reason": "quiet_hours"}));
+                let res = json!({"deferred": true, "reason": "quiet_hours"});
+                crate::jobs_view::record_run_outcome(
+                    state, target_id, &target.kind, trigger_source, started_at,
+                    t0.elapsed().as_millis() as i64, "quiet_hours_deferred", &res,
+                );
+                return Ok(res);
             }
             let script = state.repo_root.join(
                 cfg_val
@@ -520,6 +585,7 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
             let added = parsed.get("added_total").and_then(|v| v.as_u64()).unwrap_or(0);
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
             let status = if !ok { "error" } else if added > 0 { "ok" } else { "empty" };
+            run_status = status.into();
             let _ = store.mark_target_run(&target.id, now, status, None);
             {
                 let _lg = state.ledger_lock.lock();
@@ -576,7 +642,8 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
                 Err(e) => json!({"ok": false, "error": e}),
             };
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-            let _ = store.mark_target_run(&target.id, now, if ok { "ok" } else { "error" }, None);
+            run_status = if ok { "ok" } else { "error" }.into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
             {
                 let _lg = state.ledger_lock.lock();
                 if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
@@ -588,21 +655,38 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
         "supply_chain_guard" => {
             let parsed = crate::security_ops::run_supply_chain_guard_script(state, dry_run);
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-            let _ = store.mark_target_run(&target.id, now, if ok { "ok" } else { "error" }, None);
+            run_status = if ok { "ok" } else { "error" }.into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
             parsed
         }
         "security_rsi" => {
             let parsed = crate::security_ops::run_security_rsi_script(state, dry_run);
             let ok = parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-            let _ = store.mark_target_run(&target.id, now, if ok { "ok" } else { "error" }, None);
+            run_status = if ok { "ok" } else { "error" }.into();
+            let _ = store.mark_target_run(&target.id, now, &run_status, None);
             parsed
         }
         other => {
             let _ = store.mark_target_run(&target.id, now, "unsupported_kind", None);
-            return Err(format!("unsupported target kind: {other}"));
+            let err_msg = format!("unsupported target kind: {other}");
+            crate::jobs_view::record_run_outcome(
+                state, target_id, &target.kind, trigger_source, started_at,
+                t0.elapsed().as_millis() as i64, "unsupported_kind", &json!({"error": err_msg}),
+            );
+            return Err(err_msg);
         }
     };
 
+    crate::jobs_view::record_run_outcome(
+        state,
+        target_id,
+        &target.kind,
+        trigger_source,
+        started_at,
+        t0.elapsed().as_millis() as i64,
+        &run_status,
+        &outcome,
+    );
     state.autonomy.cycles_completed.fetch_add(1, Ordering::SeqCst);
     Ok(outcome)
 }

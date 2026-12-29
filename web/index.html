@@ -52,6 +52,7 @@
     <button onclick="setGpuMode('Stop')">Yield 4090</button>
     <button onclick="runBackup()">Run Backup Now</button>
     <button onclick="triggerTarget('ca-ts-machine-b')">Ping Machine B</button>
+    <button onclick="openJobsPanel()">⏱️ 定时任务</button>
     <button onclick="openFeatureDirectory()">📖 功能列表</button>
     <input id="steerInput" type="text" placeholder="Owner steer instruction..." />
     <button class="primary" onclick="sendSteer()">Send Steer</button>
@@ -103,6 +104,31 @@
       <div>
         <h2>Recent Security Alerts</h2>
         <div id="secAlerts" class="sub">No alerts.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="jobsSection" class="card" style="margin-bottom:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <h2 style="margin:0;">Periodic Tasks &amp; Background Loops · 定时任务与后台循环</h2>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span id="jobsMeta" class="sub">Loading...</span>
+        <button onclick="refreshJobs()">刷新任务</button>
+      </div>
+    </div>
+    <div class="controls" style="margin-bottom:10px;">
+      <input id="jobSearch" type="text" placeholder="筛任务，如：备份、安全、知识库、B机、剪贴板..." oninput="renderJobs()" />
+      <button onclick="document.getElementById('jobSearch').value='';renderJobs();">清除</button>
+    </div>
+    <div id="jobDetailBox" class="card" style="display:none;background:#010409;margin-bottom:12px;"></div>
+    <div class="two-col" style="margin-bottom:0;">
+      <div>
+        <h2>⏰ 定时任务（Scheduled Jobs）</h2>
+        <div id="scheduledJobsList" class="sub">Loading...</div>
+      </div>
+      <div>
+        <h2>🔄 后台常驻循环（Background Loops）</h2>
+        <div id="backgroundLoopsList" class="sub">Loading...</div>
       </div>
     </div>
   </section>
@@ -281,6 +307,112 @@ async function runRecall() {
   for (const h of (r.kb_hits || [])) out.push(`<div class="row"><span>[KB/${esc(h.category)}] ${esc(h.title)}</span></div>`);
   document.getElementById('recallResults').innerHTML = out.length ? out.join('') : 'No matches found.';
 }
+window.__JOBS_DATA__ = null;
+window.__OPEN_JOB_ID__ = '';
+function openJobsPanel() {
+  refreshJobs();
+  document.getElementById('jobsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('jobSearch').focus();
+}
+function fmtCountdown(secs) {
+  if (secs === null || secs === undefined) return '--';
+  if (secs <= 0) return '即将执行';
+  if (secs < 60) return secs + 's';
+  if (secs < 3600) return Math.round(secs / 60) + 'm';
+  return (secs / 3600).toFixed(1) + 'h';
+}
+async function refreshJobs() {
+  try {
+    const data = await jget('/jobs');
+    window.__JOBS_DATA__ = data;
+    document.getElementById('jobsMeta').textContent =
+      `定时任务 ${data.scheduled_count || 0} 项 · 后台循环 ${data.loops_count || 0} 项 · 累计 ${data.cycles_completed || 0} 轮`;
+    renderJobs();
+    if (window.__OPEN_JOB_ID__) {
+      await inspectJob(window.__OPEN_JOB_ID__, true);
+    }
+  } catch (e) {
+    document.getElementById('scheduledJobsList').textContent = '任务列表加载失败。';
+  }
+}
+function renderJobs() {
+  const data = window.__JOBS_DATA__;
+  if (!data) return;
+  const q = (document.getElementById('jobSearch').value || '').trim().toLowerCase();
+  const match = (item) => {
+    if (!q) return true;
+    const hay = [item.id, item.kind, item.process, item.title_zh, item.title, item.what_it_runs_zh, item.cadence_human, item.last_status, item.status, item.live_result_zh].join(' ').toLowerCase();
+    return hay.includes(q);
+  };
+  const sched = (data.scheduled_jobs || []).filter(match);
+  const loops = (data.background_loops || []).filter(match);
+  document.getElementById('scheduledJobsList').innerHTML = sched.length
+    ? sched.map(j => {
+        const sum = (j.latest_run && j.latest_run.summary) ? j.latest_run.summary : '暂无运行结果';
+        const stOk = ['ok', 'backup_ok', 'live', 'sent', 'scheduled', 'empty'].includes(j.last_status);
+        const badgeStyle = stOk ? 'background:rgba(63,185,80,.18);color:var(--ok);' : 'background:rgba(210,153,34,.18);color:var(--warn);';
+        return `<div class="row" style="flex-direction:column;align-items:stretch;gap:4px;padding:9px 0;">` +
+          `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">` +
+          `<div><b>${esc(j.title_zh)}</b> <span class="sub">(${esc(j.id)})</span></div>` +
+          `<span class="badge" style="${badgeStyle}">${esc(j.cadence_human)} · ${esc(j.last_status)}</span></div>` +
+          `<div style="color:var(--text);">${esc(sum)}</div>` +
+          `<div class="sub">上次：${esc((j.last_run_utc || '未执行').slice(0, 19))} · 下次：${esc(fmtCountdown(j.next_run_in_secs))} · 已记录 ${esc(j.recorded_runs_count || 0)} 条</div>` +
+          `<div style="display:flex;gap:6px;flex-wrap:wrap;">` +
+          `<button class="primary" onclick="inspectJob('${esc(j.id)}')">🔍 查看内容与结果</button>` +
+          `<button onclick="triggerJobAndInspect('${esc(j.id)}')">▶️ 立即跑一次</button></div></div>`;
+      }).join('')
+    : '没有匹配的定时任务。';
+
+  document.getElementById('backgroundLoopsList').innerHTML = loops.length
+    ? loops.map(l => {
+        const isRun = l.status === 'running';
+        const badgeStyle = isRun ? 'background:rgba(63,185,80,.18);color:var(--ok);' : 'background:rgba(210,153,34,.18);color:var(--warn);';
+        return `<div class="row" style="flex-direction:column;align-items:stretch;gap:4px;padding:9px 0;">` +
+          `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">` +
+          `<div><b>${esc(l.title_zh)}</b> <span class="sub">(${esc(l.process)})</span></div>` +
+          `<span class="badge" style="${badgeStyle}">${esc(l.cadence_human)} · ${esc(l.status)}</span></div>` +
+          `<div style="color:var(--text);">${esc(l.live_result_zh || '')}</div>` +
+          `<div><button onclick="inspectJob('${esc(l.id)}')">🔍 查看详情</button></div></div>`;
+      }).join('')
+    : '没有匹配的后台循环。';
+}
+async function inspectJob(id, silent) {
+  window.__OPEN_JOB_ID__ = id;
+  const box = document.getElementById('jobDetailBox');
+  box.style.display = 'block';
+  if (!silent) box.textContent = 'Loading job details...';
+  try {
+    const d = await jget('/jobs/detail?limit=10&id=' + encodeURIComponent(id));
+    const runs = d.runs || [];
+    const runsHtml = d.kind_type === 'loop'
+      ? `<div class="sub">实时状态：${esc(d.live_result_zh || '')}</div><pre style="margin-top:6px;">${esc(JSON.stringify(d.live_state || {}, null, 2))}</pre>`
+      : (runs.length
+          ? runs.map(r =>
+              `<div class="row" style="flex-direction:column;align-items:stretch;gap:4px;padding:8px 0;">` +
+              `<div><b>[${esc(r.status)}]</b> ${esc((r.started_at || '').slice(0, 19))} · ${esc(r.duration_ms || 0)}ms · <span class="sub">${esc(r.trigger_source)}</span></div>` +
+              `<div>${esc(r.summary)}</div>` +
+              `<details><summary class="sub" style="cursor:pointer;">展开原始结果 JSON</summary><pre style="margin-top:4px;">${esc(JSON.stringify(r.result || {}, null, 2))}</pre></details></div>`
+            ).join('')
+          : '<div class="sub">暂无历史运行记录，点“立即跑一次”即可产生第一条结果。</div>');
+    box.innerHTML =
+      `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">` +
+      `<b>${esc(d.title_zh)} (${esc(d.id)})</b>` +
+      `<button onclick="window.__OPEN_JOB_ID__='';document.getElementById('jobDetailBox').style.display='none';">关闭详情</button></div>` +
+      `<div style="margin-bottom:6px;"><b>具体运行内容：</b>${esc(d.what_it_runs_zh || '')}</div>` +
+      `<div class="sub" style="margin-bottom:8px;">频率：${esc(d.cadence_human)} · 脚本/模块：<code>${esc(d.script_or_module || '')}</code></div>` +
+      `<div><b>${d.kind_type === 'loop' ? '当前运行状态' : ('最近运行结果（' + runs.length + ' 条）')}：</b>${runsHtml}</div>`;
+  } catch (e) {
+    box.textContent = '加载详情失败。';
+  }
+}
+async function triggerJobAndInspect(id) {
+  window.__OPEN_JOB_ID__ = id;
+  const box = document.getElementById('jobDetailBox');
+  box.style.display = 'block';
+  box.textContent = `正在执行 ${id}...`;
+  await jpost('/autonomy/trigger', { target_id: id });
+  await refreshJobs();
+}
 window.__FEATURES_DATA__ = null;
 window.__FEATURES_CAT__ = '';
 async function loadFeaturesOnce() {
@@ -348,7 +480,9 @@ function renderFeatureList() {
 }
 refreshAll();
 loadFeaturesOnce();
+refreshJobs();
 setInterval(refreshAll, 5000);
+setInterval(refreshJobs, 15000);
 </script>
 </body>
 </html>
