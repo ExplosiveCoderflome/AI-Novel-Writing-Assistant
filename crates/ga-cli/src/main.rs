@@ -39,6 +39,10 @@ fn main() {
         "missions" => cmd_missions(rest),
         "recipes" => cmd_http_get("/recipes", rest),
         "workspaces" => cmd_http_get("/workspaces", rest),
+        "mission-diff" => cmd_mission_diff(rest),
+        "mission-export" => cmd_mission_export(rest),
+        "recipe-schedule" => cmd_recipe_schedule(rest),
+        "recipe-unschedule" => cmd_recipe_unschedule(rest),
         "do" => cmd_do(rest),
         "--help" | "-h" | "help" => print_usage(),
         other => {
@@ -374,6 +378,73 @@ fn cmd_do(args: &[String]) {
     }
 }
 
+fn cmd_mission_diff(args: &[String]) {
+    let id = args.iter().find(|a| !a.starts_with("--")).cloned().unwrap_or_default();
+    if id.is_empty() {
+        eprintln!("usage: ga-cli mission-diff <id> [--addr <host:port>]");
+        std::process::exit(2);
+    }
+    let encoded = id.replace('&', "%26").replace('#', "%23").replace(' ', "%20");
+    cmd_http_get(&format!("/missions/diff?id={encoded}"), args);
+}
+
+fn cmd_mission_export(args: &[String]) {
+    let addr = flag_value(args, "--addr").unwrap_or_else(|| DEFAULT_ADDR.into());
+    let branch = flag_value(args, "--branch");
+    let mut skip_next = false;
+    let mut id = String::new();
+    for a in args {
+        if skip_next { skip_next = false; continue; }
+        if a == "--addr" || a == "--branch" { skip_next = true; continue; }
+        if !a.starts_with("--") && id.is_empty() { id = a.clone(); }
+    }
+    if id.is_empty() {
+        eprintln!("usage: ga-cli mission-export <id> [--branch mission/...] [--addr <host:port>]");
+        std::process::exit(2);
+    }
+    let mut body = serde_json::json!({"mission_id": id});
+    if let Some(b) = branch { body["branch_name"] = serde_json::json!(b); }
+    match http_request(&addr, "POST", "/missions/export-branch", Some(&body.to_string())) {
+        Ok(resp) => println!("{resp}"),
+        Err(e) => { eprintln!("mission export failed: {e}"); std::process::exit(1); }
+    }
+}
+
+fn cmd_recipe_schedule(args: &[String]) {
+    let addr = flag_value(args, "--addr").unwrap_or_else(|| DEFAULT_ADDR.into());
+    let cadence = flag_value(args, "--cadence").unwrap_or_else(|| "daily".into());
+    let mut skip_next = false;
+    let mut name = String::new();
+    for a in args {
+        if skip_next { skip_next = false; continue; }
+        if a == "--addr" || a == "--cadence" { skip_next = true; continue; }
+        if !a.starts_with("--") && name.is_empty() { name = a.clone(); }
+    }
+    if name.is_empty() {
+        eprintln!("usage: ga-cli recipe-schedule <name> [--cadence daily|weekly|12h|hourly] [--addr <host:port>]");
+        std::process::exit(2);
+    }
+    let body = serde_json::json!({"name": name, "cadence": cadence, "auto_deliver_artifacts": true}).to_string();
+    match http_request(&addr, "POST", "/recipes/schedule", Some(&body)) {
+        Ok(resp) => println!("{resp}"),
+        Err(e) => { eprintln!("recipe schedule failed: {e}"); std::process::exit(1); }
+    }
+}
+
+fn cmd_recipe_unschedule(args: &[String]) {
+    let addr = flag_value(args, "--addr").unwrap_or_else(|| DEFAULT_ADDR.into());
+    let name = args.iter().find(|a| !a.starts_with("--")).cloned().unwrap_or_default();
+    if name.is_empty() {
+        eprintln!("usage: ga-cli recipe-unschedule <name> [--addr <host:port>]");
+        std::process::exit(2);
+    }
+    let body = serde_json::json!({"name": name}).to_string();
+    match http_request(&addr, "POST", "/recipes/unschedule", Some(&body)) {
+        Ok(resp) => println!("{resp}"),
+        Err(e) => { eprintln!("recipe unschedule failed: {e}"); std::process::exit(1); }
+    }
+}
+
 fn print_usage() {
     println!(
         "ga-cli v{}\n\
@@ -388,8 +459,9 @@ fn print_usage() {
            autonomy [--addr 127.0.0.1:18790]\n\
            features [--addr 127.0.0.1:18790]\n\
            jobs [<id>] [--addr 127.0.0.1:18790]\n\
-           missions [<id>] [--addr 127.0.0.1:18790]\n\
-           recipes [--addr 127.0.0.1:18790] | workspaces [--addr 127.0.0.1:18790]\n\
+           missions [<id>] [--addr 127.0.0.1:18790] | mission-diff <id> | mission-export <id> [--branch mission/...]\n\
+           recipes [--addr 127.0.0.1:18790] | recipe-schedule <name> [--cadence daily|weekly|12h] | recipe-unschedule <name>\n\
+           workspaces [--addr 127.0.0.1:18790]\n\
            do \"<prompt>\" [--worker auto|hermes|agy|local-4090] [--workspace <alias>]\n\
            brain [--addr 127.0.0.1:18790]\n\
            backup [flags] | backup-verify --archive <path> [flags]\n\

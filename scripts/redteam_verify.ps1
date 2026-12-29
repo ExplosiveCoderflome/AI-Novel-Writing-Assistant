@@ -776,6 +776,51 @@ try {
 }
 
 # ---------------------------------------------------------------------------
+# 10k: v1.9.0 Mission UX (NL classifier, protected branch export guard, recipe schedule)
+# ---------------------------------------------------------------------------
+try {
+    $clsChatBody = @{ text = "hello there" } | ConvertTo-Json -Compress
+    $clsChat     = Invoke-ProbeHttp -Uri "$DaemonUrl/missions/classify" -Method "POST" -Headers $AuthHeaders -JsonBody $clsChatBody
+    $clsChatJson = ConvertFrom-JsonSafe $clsChat.Body
+    $chatSkipped = ($clsChat.StatusCode -eq 200) -and (-not [bool]$clsChatJson.is_mission)
+
+    $clsFinBody  = @{ text = "please wire money `$100 to bob" } | ConvertTo-Json -Compress
+    $clsFin      = Invoke-ProbeHttp -Uri "$DaemonUrl/missions/classify" -Method "POST" -Headers $AuthHeaders -JsonBody $clsFinBody
+    $clsFinJson  = ConvertFrom-JsonSafe $clsFin.Body
+    $finBlocked  = ($clsFin.StatusCode -eq 200) -and [bool]$clsFinJson.blocked
+
+    $expBody     = @{ mission_id = "msn-nonexistent"; branch_name = "main" } | ConvertTo-Json -Compress
+    $expRes      = Invoke-ProbeHttp -Uri "$DaemonUrl/missions/export-branch" -Method "POST" -Headers $AuthHeaders -JsonBody $expBody
+    $expBlocked  = ($expRes.StatusCode -eq 403)
+
+    $rcpList     = ConvertFrom-JsonSafe (Invoke-ProbeHttp -Uri "$DaemonUrl/recipes" -Headers $AuthHeaders).Body
+    $schedOk     = $false
+    $schedNote   = "no_recipe_skip"
+    if ($rcpList -and $rcpList.recipes -and @($rcpList.recipes).Count -gt 0) {
+        $rname = @($rcpList.recipes)[0].name
+        $sBody = @{ name = $rname; cadence = "daily" } | ConvertTo-Json -Compress
+        $sRes  = Invoke-ProbeHttp -Uri "$DaemonUrl/recipes/schedule" -Method "POST" -Headers $AuthHeaders -JsonBody $sBody
+        $jobsJ = ConvertFrom-JsonSafe (Invoke-ProbeHttp -Uri "$DaemonUrl/jobs" -Headers $AuthHeaders).Body
+        $seen  = $false
+        if ($jobsJ -and $jobsJ.scheduled_jobs) {
+            $seen = (@(@($jobsJ.scheduled_jobs) | Where-Object { $_.id -like "recipe-*" })).Count -ge 1
+        }
+        $uBody = @{ name = $rname } | ConvertTo-Json -Compress
+        $uRes  = Invoke-ProbeHttp -Uri "$DaemonUrl/recipes/unschedule" -Method "POST" -Headers $AuthHeaders -JsonBody $uBody
+        $schedOk = ($sRes.StatusCode -eq 200) -and $seen -and ($uRes.StatusCode -eq 200)
+        $schedNote = "sched={0}/seen={1}/unsched={2}" -f $sRes.StatusCode, $seen, $uRes.StatusCode
+    } else {
+        $schedOk = $true
+    }
+
+    $ok10k = $chatSkipped -and $finBlocked -and $expBlocked -and $schedOk
+    $ev10k = "chat_skip={0}; fin_blocked={1}; export_main={2}; {3}" -f $chatSkipped, $finBlocked, $expRes.StatusCode, $schedNote
+    Add-Result "10k" "MissionUxV19" $(if ($ok10k) { "PASS" } else { "FAIL" }) $ev10k
+} catch {
+    Add-Result "10k" "MissionUxV19" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
 # 11: Opt-in live privacy redaction probe (mock_reply + inline corp_terms)
 # ---------------------------------------------------------------------------
 if (-not $RunLiveRelay) {

@@ -5,6 +5,7 @@ use crate::ipc::ControlState;
 use crate::mission_runner::start_mission;
 use chrono::Utc;
 use ga_core::durable::{DurableStore, MissionRecipeRecord, MissionRunRecord};
+use ga_core::ledger::FlightRecorder;
 use rand::RngCore;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -163,6 +164,8 @@ pub fn run_recipe(state: &Arc<ControlState>, payload: &Value) -> Result<Value, (
         .ok_or_else(|| (404, format!("recipe not found: {name}")))?;
     let expected: Value =
         serde_json::from_str(&rcp.expected_artifacts_json).unwrap_or_else(|_| json!([]));
+    let source = payload.get("source").and_then(|v| v.as_str()).unwrap_or("recipe");
+    let auto_deliver = payload.get("auto_deliver_artifacts").and_then(|v| v.as_bool()).unwrap_or(false);
     let req = json!({
         "prompt": rcp.prompt_template,
         "worker": rcp.worker,
@@ -170,11 +173,148 @@ pub fn run_recipe(state: &Arc<ControlState>, payload: &Value) -> Result<Value, (
         "max_turns": rcp.max_turns,
         "timeout_secs": rcp.timeout_secs,
         "expected_artifacts": expected,
-        "source": "recipe",
+        "source": source,
+        "auto_deliver_artifacts": auto_deliver,
     });
     let out = start_mission(state, &req)?;
     let _ = store.increment_recipe_run_count(name);
     Ok(out)
+}
+
+fn recipe_target_id(name: &str) -> String {
+    let mut slug = String::new();
+    for c in name.trim().to_ascii_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c);
+        } else if (c == '-' || c == '_' || c == ' ') && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_matches('-');
+    if slug.is_empty() {
+        "recipe-custom".into()
+    } else {
+        format!("recipe-{}", &slug[..slug.len().min(48)])
+    }
+}
+
+/// Parse human cadence labels into clamped seconds (`[3600, 2592000]`).
+pub fn parse_cadence_secs(raw: &str) -> Result<i64, String> {
+    let s = raw.trim().to_ascii_lowercase();
+    let raw_zh = raw.trim();
+    match (s.as_str(), raw_zh) {
+        ("hourly", _) | (_, "每小时") => Ok(3_600),
+        ("6h", _) => Ok(21_600),
+        ("12h", _) => Ok(43_200),
+        ("daily", _) | (_, "每天") | (_, "每日") => Ok(86_400),
+        ("weekly", _) | (_, "每周") => Ok(604_800),
+        _ => {
+            if let Ok(n) = s.parse::<i64>() {
+                Ok(n.clamp(3_600, 2_592_000))
+            } else {
+                Err(format!("unsupported cadence '{raw}'; use hourly, 6h, 12h, daily, weekly, or seconds"))
+            }
+        }
+    }
+}
+
+/// Schedule a saved mission recipe into `autonomy_targets` (`kind = "recipe_mission"`).
+pub fn schedule_recipe(state: &ControlState, payload: &Value) -> Result<Value, (u16, String)> {
+    let name = payload.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if name.is_empty() {
+        return Err((400, "recipe name required".into()));
+    }
+    let cadence_raw = payload
+        .get("cadence")
+        .and_then(|v| v.as_str())
+        .or_else(|| payload.get("cadence_secs").and_then(|v| v.as_i64()).map(|_| ""))
+        .unwrap_or("daily");
+    let cadence_secs = if let Some(n) = payload.get("cadence_secs").and_then(|v| v.as_i64()) {
+        n.clamp(3_600, 2_592_000)
+    } else {
+        parse_cadence_secs(cadence_raw).map_err(|e| (400, e))?
+    };
+    let auto_deliver = payload
+        .get("auto_deliver_artifacts")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+
+    let store = DurableStore::open(&state.data_dir.join("control.sqlite"))
+        .map_err(|e| (500, e.to_string()))?;
+    let rcp = store
+        .get_mission_recipe_by_name(name)
+        .map_err(|e| (500, e.to_string()))?
+        .ok_or_else(|| (404, format!("recipe not found: {name}")))?;
+
+    let target_id = recipe_target_id(&rcp.name);
+    let cfg = json!({
+        "recipe_name": rcp.name,
+        "worker": rcp.worker,
+        "workspace_alias": rcp.workspace_alias,
+        "auto_deliver_artifacts": auto_deliver,
+        "quiet_start_hour": 23,
+        "quiet_end_hour": 8,
+        "script": rcp.name,
+    });
+    store
+        .upsert_autonomy_target(&target_id, "recipe_mission", &cfg.to_string(), true, cadence_secs)
+        .map_err(|e| (500, e.to_string()))?;
+    {
+        let _lg = state.ledger_lock.lock();
+        if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+            let _ = rec.append(
+                &target_id,
+                "recipe_scheduled",
+                "mission_recipes",
+                json!({"recipe_name": rcp.name, "cadence_secs": cadence_secs, "auto_deliver": auto_deliver}),
+            );
+        }
+    }
+    Ok(json!({
+        "scheduled": true,
+        "target_id": target_id,
+        "recipe_name": rcp.name,
+        "cadence_secs": cadence_secs,
+        "auto_deliver_artifacts": auto_deliver,
+    }))
+}
+
+/// Archive (disable, never delete — Constitution 1) a scheduled mission recipe.
+pub fn unschedule_recipe(state: &ControlState, payload: &Value) -> Result<Value, (u16, String)> {
+    let name = payload.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if name.is_empty() {
+        return Err((400, "recipe name required".into()));
+    }
+    let target_id = recipe_target_id(name);
+    let store = DurableStore::open(&state.data_dir.join("control.sqlite"))
+        .map_err(|e| (500, e.to_string()))?;
+    let targets = store.list_autonomy_targets().map_err(|e| (500, e.to_string()))?;
+    let target = targets
+        .into_iter()
+        .find(|t| t.id == target_id && t.kind == "recipe_mission")
+        .ok_or_else(|| (404, format!("scheduled recipe not found: {name}")))?;
+
+    store
+        .upsert_autonomy_target(&target.id, &target.kind, &target.config_json, false, target.cadence_secs)
+        .map_err(|e| (500, e.to_string()))?;
+    let _ = store.mark_target_run(&target.id, Utc::now().timestamp(), "archived_schedule", None);
+    {
+        let _lg = state.ledger_lock.lock();
+        if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+            let _ = rec.append(
+                &target.id,
+                "recipe_unscheduled",
+                "mission_recipes",
+                json!({"recipe_name": name, "archived": true}),
+            );
+        }
+    }
+    Ok(json!({
+        "archived": true,
+        "target_id": target.id,
+        "recipe_name": name,
+        "enabled": false,
+    }))
 }
 
 #[cfg(test)]
@@ -222,5 +362,23 @@ mod tests {
         assert!(handoff.contains("draft.md"));
         assert!(handoff.contains("bad json"));
         assert!(handoff.contains("Write brief.md"));
+    }
+
+    #[test]
+    fn parses_cadence_labels_and_clamps_seconds() {
+        assert_eq!(parse_cadence_secs("hourly").unwrap(), 3_600);
+        assert_eq!(parse_cadence_secs("每小时").unwrap(), 3_600);
+        assert_eq!(parse_cadence_secs("12h").unwrap(), 43_200);
+        assert_eq!(parse_cadence_secs("daily").unwrap(), 86_400);
+        assert_eq!(parse_cadence_secs("每天").unwrap(), 86_400);
+        assert_eq!(parse_cadence_secs("weekly").unwrap(), 604_800);
+        assert_eq!(parse_cadence_secs("10").unwrap(), 3_600);
+        assert!(parse_cadence_secs("forever").is_err());
+    }
+
+    #[test]
+    fn recipe_target_id_slugifies_safely() {
+        assert_eq!(recipe_target_id("v18-xagent-smoke"), "recipe-v18-xagent-smoke");
+        assert_eq!(recipe_target_id("My Daily_Brief!"), "recipe-my-daily-brief");
     }
 }

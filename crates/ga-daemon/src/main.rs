@@ -21,6 +21,7 @@ mod jobs_view;
 mod lane_c;
 mod mission_recipes;
 mod mission_runner;
+mod mission_ux;
 mod mission_workers;
 mod mission_workspace;
 mod model_adapter;

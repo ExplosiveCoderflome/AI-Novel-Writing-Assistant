@@ -110,6 +110,7 @@ pub fn validate_mission_constitution(prompt: &str) -> Result<(), String> {
         "rm -rf", "rm -fr", "remove-item -recurse", "del /f /s", "rmdir /s",
         "format c:", "format d:", "drop table", "truncate table",
         "transfer $", "wire money", "checkout cart", "send email to",
+        "转账", "付款", "支付", "汇款",
         "control.token", ".ga-data/vault", ".ga-data\\vault",
         "c:\\windows\\system32", "c:/windows/system32",
     ];
@@ -184,6 +185,10 @@ fn snapshot_dir(root: &Path) -> BTreeMap<String, FileSig> {
         }
     }
     out
+}
+
+pub(crate) fn snapshot_dir_count(root: &Path) -> usize {
+    snapshot_dir(root).len()
 }
 
 fn diff_snapshots(before: &BTreeMap<String, FileSig>, after: &BTreeMap<String, FileSig>) -> Vec<Value> {
@@ -338,6 +343,7 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
     let mem_chars = memory_brief.chars().count() as i64;
     let worker_prompt = format!("{}{}{}", prepared.prompt_prefix, memory_brief, prompt);
     let parent_id = payload.get("parent_mission_id").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let auto_deliver = payload.get("auto_deliver_artifacts").and_then(|v| v.as_bool()).unwrap_or(false);
     let expected_artifacts_json = payload
         .get("expected_artifacts")
         .map(|v| serde_json::to_string(v).unwrap_or_else(|_| "[]".into()))
@@ -412,11 +418,26 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
     thread::spawn(move || {
         let started = Instant::now();
         let before = snapshot_dir(&wd);
+        let finished_flag = Arc::new(AtomicBool::new(false));
+        let hb_handle = crate::mission_ux::spawn_progress_heartbeat(
+            mid.clone(),
+            w_name.clone(),
+            ws_alias_label.clone(),
+            wd.clone(),
+            before.len(),
+            st.autonomy_cfg.gateway_notify_url.clone(),
+            st.control_token.clone(),
+            Arc::clone(&finished_flag),
+            Arc::clone(&cancel_flag),
+            Arc::clone(&st),
+        );
         let outcome = match w_name.as_str() {
             "hermes" => run_hermes_worker(&worker_prompt, &wd, max_turns, timeout_secs, &cancel_flag, &st.halted),
             "agy" => run_agy_worker(&worker_prompt, &wd, timeout_secs, &cancel_flag, &st.halted),
             _ => run_local_4090_worker(&worker_prompt, timeout_secs),
         };
+        finished_flag.store(true, Ordering::SeqCst);
+        let _ = hb_handle.join();
         let duration_ms = started.elapsed().as_millis() as i64;
         let artifacts = diff_snapshots(&before, &snapshot_dir(&wd));
         let artifacts_json = serde_json::to_string(&artifacts).unwrap_or_else(|_| "[]".into());
@@ -512,7 +533,30 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
         }
         btn_row.push(json!({"text": format!("🔄 换{other_worker}接力"), "callback_data": format!("msn:retry:{mid}")}));
         btn_row.push(json!({"text": "⭐ 存为配方", "callback_data": format!("msn:save:{mid}")}));
-        let _ = notify_owner_via_gateway(&st.autonomy_cfg.gateway_notify_url, &notify_text, Some(&st.control_token), Some(json!([btn_row])));
+        let mut rows = vec![btn_row];
+        if ws_mode_label == "worktree" && !diff_summary.is_empty() && diff_summary != "clean" {
+            rows.push(vec![
+                json!({"text": "🔍 看代码改动", "callback_data": format!("msn:diff:{mid}")}),
+                json!({"text": "🌿 导出本地分支", "callback_data": format!("msn:export:{mid}")}),
+            ]);
+        }
+        let _ = notify_owner_via_gateway(&st.autonomy_cfg.gateway_notify_url, &notify_text, Some(&st.control_token), Some(json!(rows)));
+        if auto_deliver && final_status == "completed" && !artifacts.is_empty() {
+            for art in artifacts.iter().take(3) {
+                if let Some(rel) = art.get("path").and_then(|v| v.as_str()) {
+                    if let Ok(info) = crate::mission_workspace::validate_artifact_for_telegram(&wd, rel) {
+                        if let Some(abs) = info.get("abs_path").and_then(|v| v.as_str()) {
+                            let _ = crate::autonomy_gates::deliver_file_via_gateway(
+                                &st.autonomy_cfg.gateway_notify_url,
+                                abs,
+                                &format!("{mid} · {rel}"),
+                                Some(&st.control_token),
+                            );
+                        }
+                    }
+                }
+            }
+        }
     });
 
     Ok(json!({

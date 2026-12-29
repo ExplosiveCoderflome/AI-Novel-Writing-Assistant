@@ -72,9 +72,13 @@ func main() {
 			}
 			return cli.SendToOwnerWithButtons(ownerID, 0, text, rows)
 		}
+		ownerDeliverFile := func(absPath, caption string) error {
+			// Constitution 3: strictly owner-only file delivery.
+			return cli.SendDocumentToOwner(ownerID, absPath, caption)
+		}
 		obsSrv := &http.Server{
 			Addr:    *observerAddr,
-			Handler: channels.NewObserverMuxWithButtons(*dataDir, ownerNotify),
+			Handler: channels.NewObserverMuxWithHooks(*dataDir, ownerNotify, ownerDeliverFile),
 		}
 		go func() {
 			fmt.Printf("ga-gateway read-only observer listening on http://%s\n", *observerAddr)

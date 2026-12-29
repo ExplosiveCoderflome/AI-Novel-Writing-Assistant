@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>GeneralAgent v1.8 — Always-On Control Room</title>
+<title>GeneralAgent v1.9 — Always-On Control Room</title>
 <style>
   :root {
     --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #e6edf3;
@@ -35,7 +35,7 @@
 </head>
 <body>
   <header>
-    <h1>GeneralAgent v1.8 · Always-On Control Room</h1>
+    <h1>GeneralAgent v1.9 · Always-On Control Room</h1>
     <span id="stateBadge" class="badge ok">RUNNING</span>
   </header>
 
@@ -580,7 +580,7 @@ async function refreshMissions() {
       wsRes.workspaces.forEach(a => { const o = document.createElement('option'); o.value = a.alias; o.textContent = `@${a.alias} (${a.mode})`; wsSel.appendChild(o); });
     }
     const rcpBar = document.getElementById('missionRecipesBar');
-    if (rcpBar) rcpBar.innerHTML = (rcpRes.recipes || []).slice(0, 6).map(r => `<button onclick="runRecipeNow('${esc(r.name)}')">⭐ ${esc(r.name)} (${esc(r.worker)})</button>`).join('');
+    if (rcpBar) rcpBar.innerHTML = (rcpRes.recipes || []).slice(0, 6).map(r => `<button onclick="runRecipeNow('${esc(r.name)}')">⭐ ${esc(r.name)} (${esc(r.worker)})</button><button onclick="scheduleRecipeDaily('${esc(r.name)}')" title="设为每天自动跑">⏰</button>`).join('');
     const w = d.workers || {};
     document.getElementById('missionsMeta').textContent = `运行中 ${d.active_count || 0}/${d.max_concurrent || 2}`;
     document.getElementById('missionWorkers').innerHTML = ['hermes', 'agy', 'local-4090'].map(k => {
@@ -598,6 +598,7 @@ async function refreshMissions() {
         `<div style="color:var(--text);">${esc(m.prompt)}</div>` +
         `<div style="display:flex;gap:6px;flex-wrap:wrap;">` +
         `<button onclick="inspectMission('${esc(m.id)}')">🔍 查看结果</button>` +
+        (m.status === 'completed' && String(m.workdir || '').endsWith('worktree') ? `<button onclick="exportMissionBranch('${esc(m.id)}')">🌿 导出分支</button>` : '') +
         (m.status === 'running' ? `<button class="danger" onclick="cancelMissionNow('${esc(m.id)}')">🛑 取消</button>` : '') +
         `</div></div>`;
     }).join('') : '暂无多步任务记录。';
@@ -621,6 +622,15 @@ async function runRecipeNow(name) {
   const res = await jpost('/recipes/run', { name });
   if (res.mission && res.mission.id) window.__OPEN_MISSION_ID__ = res.mission.id;
   refreshMissions();
+}
+async function scheduleRecipeDaily(name) {
+  const res = await jpost('/recipes/schedule', { name, cadence: 'daily', auto_deliver_artifacts: true });
+  alert(res.error ? ('定时失败: ' + res.error) : (`已设为每天自动运行：${res.target_id}`));
+  refreshJobs();
+}
+async function exportMissionBranch(id) {
+  const res = await jpost('/missions/export-branch', { mission_id: id });
+  alert(res.error ? ('导出拦截: ' + res.error) : (`已导出本地分支：${res.branch} (${res.commit_sha})`));
 }
 async function inspectMission(id, silent) {
   window.__OPEN_MISSION_ID__ = id;

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v1.8.0",
+  "version": "v1.9.0",
   "updated_at": "2026-12-29",
   "categories": [
     {
@@ -76,6 +76,40 @@
         "crates/ga-daemon/src/privacy_relay.rs",
         "crates/ga-core/src/privacy/scanner.rs",
         "services/presidio-worker/worker.py"
+      ]
+    },
+    {
+      "id": "mission-ux-v19",
+      "category": "brain",
+      "status": "active",
+      "since": "v1.9.0",
+      "name": "Daily-Driver Mission UX (NL Dispatch, Progress Heartbeats, Worktree Export & Recipe Schedules)",
+      "name_zh": "日常顺手派单体验（自然语言派单/进度心跳/代码分支回写/配方定时）",
+      "summary": "Adds local Ollama JSON natural-language intent classification with 1-tap Telegram confirmation proposals, configurable long-task progress heartbeats with 1-tap cancel, detached git worktree diff preview and fail-closed local mission/* branch export (never pushes or touches main/beta/eval/), and scheduled mission recipes with owner-only DLP auto-delivery.",
+      "summary_zh": "在 Telegram 直接说人话自动识别派单（低置信度或改代码目录会弹按钮让你确认）、长任务中途定时报进度并附取消按钮、隔离 worktree 改完一键看改动并导出干净的 mission/* 本地分支（绝不碰 main/eval/ 或远端），常用配方支持一键设成每天/每周自动跑并发回产物。",
+      "how_to_use": "Send natural language tasks in Telegram, tap card buttons for diff/branch export or confirm/cancel, or use /schedule <name> [daily|weekly|12h] and /unschedule <name> (or ga-cli mission-diff / mission-export / recipe-schedule / recipe-unschedule).",
+      "how_to_use_zh": "在 Telegram 直接发需求即可自动派单或弹确认卡；代码任务完成后点「🔍 看代码改动」「🌿 导出本地分支」；用「/schedule 配方名 daily」或「定时配方 配方名」开启定时。",
+      "triggers": [
+        "natural language in Telegram",
+        "/schedule",
+        "/unschedule",
+        "定时配方",
+        "取消定时配方"
+      ],
+      "endpoints": [
+        "POST /missions/classify",
+        "POST /missions/confirm",
+        "GET /missions/diff",
+        "POST /missions/export-branch",
+        "POST /recipes/schedule",
+        "POST /recipes/unschedule",
+        "POST /deliver/file"
+      ],
+      "files": [
+        "crates/ga-daemon/src/mission_ux.rs",
+        "crates/ga-daemon/src/mission_recipes.rs",
+        "services/ga-gateway/internal/telegram/mission_intent.go",
+        "docs/wiki/v1.9-mission-ux-plan.md"
       ]
     },
     {
