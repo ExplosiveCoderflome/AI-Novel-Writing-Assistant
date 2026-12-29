@@ -215,6 +215,7 @@ export const atlasScopes: AtlasScope[] = [
       { id: "chapter-text", title: "写正文与改稿", description: "在本章写作和章节编辑器里起草正文、诊断问题、比较改写与续写预览。", steps: ["draft"],
         prompts: [
           ["novel.chapter.writer", "生成本章正文"],
+          ["novel.chapter.direct_baseline_writer", "直写基线章节"],
           ["novel.chapter_editor.workspace_diagnosis", "诊断当前章节"],
           ["novel.chapter_editor.user_intent", "理解改稿要求"],
           ["novel.chapter_editor.rewrite_candidates", "生成候选改写", ["repair"]],

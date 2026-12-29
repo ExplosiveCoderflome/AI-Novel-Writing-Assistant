@@ -649,4 +649,20 @@ export const novelExamples: Record<string, unknown> = {
       excerpt: "〈候选章节片段〉",
     }],
   },
+  "novel.chapter.direct_baseline_writer@v1": {
+    novelTitle: "〈书名〉",
+    genre: "〈题材〉",
+    chapterOrder: 6,
+    chapterTitle: "〈章名〉",
+    objective: "〈本章写作目标〉",
+    targetWordCount: 1500,
+    hardConstraints: ["〈不可违背的硬底线〉"],
+    endingPreference: "〈章末收束偏好〉",
+    allowedPrecedingProse: [{
+      order: 5,
+      title: "〈前一章章名〉",
+      content: "〈允许读取的前文正文片段〉",
+    }],
+    authorPreferences: ["〈已确认的作者表达偏好〉"],
+  },
 };

@@ -3,6 +3,11 @@ import type { PromptAsset } from "../../core/promptTypes";
 import {renderCacheContextSections} from "../../core/cache";
 import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
 import { CHAPTER_PROSE_QUALITY_RULES } from "@ai-novel/shared/types/chapterProseContract";
+import {
+  DEFAULT_WRITER_ENDING_HOOK_PREFERENCE,
+  resolveWriterCoreEndingConstraintLine,
+  resolveWriterEndingHookSelfCheckLine,
+} from "./endingHookPreference";
 
 export interface ChapterWriterPromptInput {
   novelTitle: string;
@@ -131,7 +136,7 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
       key: "writer.endingHookPreference",
       label: "章末钩子偏好",
       description: "调整章末悬念、决策点、突发变化或压力升级的表达偏好。",
-      default: "结尾必须形成新的钩子（悬念、决策点、突发变化或压力升级），推动读者进入下一章。",
+      default: DEFAULT_WRITER_ENDING_HOOK_PREFERENCE,
       maxLength: 500,
     },
     // choice：叙事视角
@@ -204,7 +209,7 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
     const antiAiRules = slots?.text("writer.antiAiRules")
       ?? "控制无效修饰，避免长段空洞描写或「AI感」八股表达。";
     const endingHook = slots?.text("writer.endingHookPreference")
-      ?? "结尾必须形成新的钩子（悬念、决策点、突发变化或压力升级），推动读者进入下一章。";
+      ?? DEFAULT_WRITER_ENDING_HOOK_PREFERENCE;
     const povCopy = slots?.choiceCopy("writer.pov")
       ?? "使用第三人称有限视角叙述，聚焦主角感知，不跳出其认知边界。";
     const antiClicherEnabled = slots?.enabled("writer.antiCliché") ?? false;
@@ -267,7 +272,7 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
         "1. 必须推进新的剧情动作，本章必须发生实质变化（局面、关系、信息、风险、决策至少一项）。",
         "1a. reader_experience 是本章读者体验硬合同：必须让 promisedReward、keyTurn 与 netChange 在正文中可见，主角必须围绕 protagonistWant 主动行动并面对 primaryResistance。",
         "1b. inheritedHookResponsibilities 必须优先得到回应、触达或部分兑现；不得只制造新钩子而不给旧问题任何回报。",
-        "2. 必须严格服从 chapter mission、mustAdvance、mustPreserve 与 ending hook。",
+        resolveWriterCoreEndingConstraintLine(endingHook),
         "3. obligation contract 中的 must hit now、required payoff touches、required character appearances、required goal changes 都是本章必达项，必须在正文中让读者可见。",
       "4. character_hard_facts 是不可违背的人物硬事实，角色身份、阵营、立场、境界/战力、当前位置和可出场状态不得写反。",
       "4a. 角色行为指导中的主观倾向、以及作者与角色对话后确认的软性行为倾向，都只用于塑造角色的选择、误判和情绪反应，不是客观真相或强制剧情命令；不得把角色的猜测、误判、隐藏意图或对话影响写成旁白确认的事实，也不得覆盖 character_hard_facts。",
@@ -321,7 +326,7 @@ export const chapterWriterPrompt: PromptAsset<ChapterWriterPromptInput, string, 
         "",
         "【输出前自查】",
         "在生成正文前，先内部确认以下三点：",
-        mode === "continue" ? "(1) 是否紧接末句、避免重复已有收束？" : "(1) 结尾是否形成了新的悬念或钩子？",
+        resolveWriterEndingHookSelfCheckLine({ mode, endingHook }),
         "(2) obligation contract 的所有必达项是否已在正文中可见兑现？",
         "(3) 是否违反了任何禁止规则（新角色、场景模式重复、未铺垫转折）？",
         "(4) 读者是否实际获得了 promisedReward，并能看见 keyTurn、netChange 和旧钩子承接？",

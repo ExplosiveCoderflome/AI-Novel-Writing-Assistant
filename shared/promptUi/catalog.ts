@@ -98,6 +98,7 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.learning.post_revision_recheck":["修后复查前后对照","Post-revision before/after recheck"],
   "novel.context.prose_query_expand":["远期原文检索线索扩展","Distant prose clue expansion"],
   "novel.context.change_impact_causal":["改稿影响因果与动机复核","Change impact causal and motivation review"],
+  "novel.chapter.direct_baseline_writer":["直写基线章节","Direct baseline"],
 };
 
 export const descriptions: Readonly<Record<string, DisplayPair>> = {
@@ -106,6 +107,7 @@ export const descriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.director.candidates":["把两条已定方向分别展开成完整方案，调整主角选择、核心冲突、开篇和后续推进的差别。","Develops two chosen directions into full proposals, with distinct protagonist choices, central conflicts, openings and story progression."],
   "novel.director.candidate_titles":["调整自动导演为开书候选取名的方法、书名风格示例和首选标准，用于首次起名和重做标题组。","Sets the director's naming approach, title style examples and selection criteria for initial and regenerated title suggestions."],
   "novel.chapter.writer":["根据章节任务、角色状态、世界规则和风格约束生成章节正文。","Writes a chapter using its task, character states, world rules and style constraints."],
+  "novel.chapter.direct_baseline_writer":["仅依据冻结前文、本章写作目标与硬性底线直接生成对照正文，用于无导演流程的精简基线评测。","Writes a chapter directly from frozen preceding prose, objective, and hard constraints as a minimal baseline without director planning or review."],
   "audit.chapter.full":["完整检查章节质量，输出结构化问题、评分和修复建议。","Reviews chapter quality in detail and provides issues, scores and revision suggestions."],
   "audit.chapter.light":["快速检查章节是否适合继续推进，识别明显风险。","Checks whether a chapter is ready for further progress and identifies clear risks."],
   "novel.review.repair":["根据审校问题和上下文，对整章进行最小必要修复。","Makes the minimum necessary revisions to a chapter using review findings and context."],
