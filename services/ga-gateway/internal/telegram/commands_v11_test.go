@@ -225,3 +225,80 @@ func TestCallbackQueryAndPlainReplyApproval(t *testing.T) {
 		t.Fatalf("expected answerCallbackQuery and editMessageText, got %s", joinedMethods)
 	}
 }
+
+func TestSecurityCallbacksAndCommand(t *testing.T) {
+	var mu sync.Mutex
+	var actions []string
+	var sent []string
+
+	mockDaemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/security/status":
+			_, _ = w.Write([]byte(`{"response_mode":"graded","clipboard_guard_enabled":true,"clipboard_active_now":true,"clipboard_clear_after_secs":60,"canaries_armed":5,"open_alerts_count":1,"posture":{"score":76,"defender_enabled":true,"firewall_all_enabled":true,"confirmed_incidents":[],"hardening_recommendations":["Review firewall rule Ollama 11434"]}}`))
+		case "/security/action":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			actions = append(actions, body["action"].(string)+":"+body["alert_id"].(string))
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer mockDaemon.Close()
+
+	mockTG := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		if txt, ok := body["text"].(string); ok {
+			sent = append(sent, txt)
+		}
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer mockTG.Close()
+
+	cli := NewClient(Config{
+		BotToken:    "tok",
+		OwnerChatID: 42,
+		APIBaseURL:  mockTG.URL,
+		DaemonAddr:  mockDaemon.URL,
+		DataDir:     t.TempDir(),
+	})
+
+	if _, _, err := cli.HandleUpdate(Update{
+		UpdateID: 10,
+		Message:  &Message{MessageID: 20, Chat: Chat{ID: 42}, Text: "/security"},
+	}); err != nil {
+		t.Fatalf("/security failed: %v", err)
+	}
+	for _, cb := range []string{
+		"sec:suspend:5555:sec-abcd1234",
+		"sec:resume:5555:sec-abcd1234",
+		"sec:allow:sec-abcd1234",
+		"sec:dismiss:sec-abcd1234",
+	} {
+		if _, _, err := cli.HandleUpdate(Update{
+			UpdateID: 11,
+			CallbackQuery: &CallbackQuery{
+				ID:      "cb-sec",
+				From:    User{ID: 42},
+				Message: &Message{MessageID: 21, Chat: Chat{ID: 42}, Text: "Aegis 告警"},
+				Data:    cb,
+			},
+		}); err != nil {
+			t.Fatalf("callback %q failed: %v", cb, err)
+		}
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(actions) != 4 || actions[0] != "suspend:sec-abcd1234" || actions[1] != "resume:sec-abcd1234" || actions[2] != "allowlist:sec-abcd1234" || actions[3] != "dismiss:sec-abcd1234" {
+		t.Fatalf("unexpected security actions: %+v", actions)
+	}
+	if !strings.Contains(strings.Join(sent, "\n"), "评分 76/100") {
+		t.Fatalf("expected /security summary in %+v", sent)
+	}
+}

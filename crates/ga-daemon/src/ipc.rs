@@ -23,11 +23,16 @@ pub struct ControlState {
     pub autonomy: Arc<AutonomyHandle>,
     pub autonomy_cfg: AutonomyConfig,
     pub control_token: String,
+    pub security: Arc<Mutex<crate::security_sentinel::SecurityState>>,
+    pub secretless_proxy: Arc<Mutex<crate::secretless_proxy::SecretlessProxyState>>,
+    pub sandbox_runs_count: std::sync::atomic::AtomicU64,
 }
 
 impl ControlState {
     pub fn new(repo_root: &Path, data_dir: &Path) -> Self {
         let control_token = crate::ipc_auth::load_or_create_control_token(data_dir);
+        let security = Arc::new(Mutex::new(crate::security_sentinel::SecurityState::new(data_dir)));
+        let secretless_proxy = Arc::new(Mutex::new(crate::secretless_proxy::SecretlessProxyState::default()));
         Self {
             halted: AtomicBool::new(false),
             repo_root: repo_root.to_path_buf(),
@@ -40,6 +45,9 @@ impl ControlState {
             autonomy: Arc::new(AutonomyHandle::default()),
             autonomy_cfg: AutonomyConfig::default(),
             control_token,
+            security,
+            secretless_proxy,
+            sandbox_runs_count: std::sync::atomic::AtomicU64::new(0),
         }
     }
 }
@@ -322,7 +330,9 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
             }
         }
         _ => {
-            if let Some(res) = crate::ipc_v11::try_handle_v11(&mut stream, state, method, path, query, &body) {
+            if let Some(res) = crate::ipc_security::try_handle_security(&mut stream, state, method, path, &body) {
+                res
+            } else if let Some(res) = crate::ipc_v11::try_handle_v11(&mut stream, state, method, path, query, &body) {
                 res
             } else {
                 write_json(&mut stream, 404, json!({"error": "not found", "path": path}))

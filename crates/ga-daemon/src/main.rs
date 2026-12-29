@@ -10,6 +10,7 @@ mod context_stress;
 mod gpu_governor;
 mod ipc;
 mod ipc_auth;
+mod ipc_security;
 mod ipc_v11;
 mod lane_c;
 mod model_adapter;
@@ -20,6 +21,12 @@ mod prompt_cache;
 mod relay_clients;
 mod remote_runner;
 mod rsi_flywheel;
+mod secretless_proxy;
+mod security_ops;
+mod security_probes;
+mod security_sandbox;
+mod security_sentinel;
+mod security_win32;
 mod seed_loop;
 mod web_research;
 
@@ -110,6 +117,8 @@ fn run_serve(args: &[String]) {
     let state = Arc::new(ControlState::new(&repo_root, &data_dir));
     if !has_flag(args, "--no-autonomy") {
         autonomy::spawn_autonomy_thread(Arc::clone(&state), state.autonomy_cfg.clone());
+        security_sentinel::spawn_security_sentinel(Arc::clone(&state));
+        secretless_proxy::spawn_secretless_proxy(Arc::clone(&state));
     }
     if let Err(err) = serve_control_loop(&listen, state) {
         eprintln!("ga-daemon serve failed: {err}");

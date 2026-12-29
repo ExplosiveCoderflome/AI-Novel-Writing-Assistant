@@ -81,6 +81,45 @@ func (c *Client) handleCallbackQuery(cb *CallbackQuery) (float64, envelope.Envel
 			_ = c.EditOwnerMessageText(cb.Message.Chat.ID, cb.Message.MessageID, truncateRunes(updated, 1500))
 		}
 		return 0, env, nil
+	case strings.HasPrefix(data, "sec:"):
+		parts := strings.Split(data, ":")
+		var secPayload map[string]any
+		var toast string
+		switch {
+		case len(parts) >= 4 && parts[1] == "suspend":
+			var pid int
+			_, _ = fmt.Sscanf(parts[2], "%d", &pid)
+			secPayload = map[string]any{"action": "suspend", "pid": pid, "alert_id": parts[3]}
+			toast = fmt.Sprintf("🧊 已冻结进程 pid=%d", pid)
+		case len(parts) >= 4 && parts[1] == "resume":
+			var pid int
+			_, _ = fmt.Sscanf(parts[2], "%d", &pid)
+			secPayload = map[string]any{"action": "resume", "pid": pid, "alert_id": parts[3]}
+			toast = fmt.Sprintf("▶️ 已解冻进程 pid=%d", pid)
+		case len(parts) >= 3 && parts[1] == "allow":
+			secPayload = map[string]any{"action": "allowlist", "alert_id": parts[2]}
+			toast = "✅ 已加入白名单"
+		case len(parts) >= 3 && parts[1] == "dismiss":
+			secPayload = map[string]any{"action": "dismiss", "alert_id": parts[2]}
+			toast = "已忽略此告警"
+		default:
+			_ = c.AnswerCallbackQuery(cb.ID, "未知安全操作")
+			return 0, env, nil
+		}
+		if _, err := c.daemonPost("/security/action", secPayload, 10*time.Second); err != nil {
+			_ = c.AnswerCallbackQuery(cb.ID, "执行失败: "+truncateRunes(err.Error(), 80))
+			return 0, env, err
+		}
+		_ = c.AnswerCallbackQuery(cb.ID, toast)
+		if cb.Message != nil && cb.Message.Chat.ID == c.cfg.OwnerChatID {
+			updated := strings.TrimSpace(cb.Message.Text)
+			if updated == "" {
+				updated = "Aegis 安全告警"
+			}
+			updated += "\n\n" + toast
+			_ = c.EditOwnerMessageText(cb.Message.Chat.ID, cb.Message.MessageID, truncateRunes(updated, 1500))
+		}
+		return 0, env, nil
 	case strings.HasPrefix(data, "gate:approve:"):
 		decision = "approved"
 		gateID = strings.TrimPrefix(data, "gate:approve:")
@@ -347,6 +386,9 @@ func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bo
 		}
 		return fmt.Sprintf("Gate %s -> %s（目标已解锁）", gateID, decision), true, nil
 
+	case "/security":
+		return c.formatSecurityStatus()
+
 	case "/backup":
 		raw, err := c.daemonPost("/backup/run", map[string]any{}, 60*time.Second)
 		if err != nil {
@@ -409,4 +451,56 @@ func (c *Client) handleV11Command(cmd, text string, fields []string) (string, bo
 		return "暂无最新只读观察简报。", true, nil
 	}
 	return "", false, nil
+}
+
+func (c *Client) formatSecurityStatus() (string, bool, error) {
+	raw, err := c.daemonGet("/security/status", 10*time.Second)
+	if err != nil {
+		return envelope.FormatPyramid("Security status failed", err.Error(), "Check ga-daemon"), true, err
+	}
+	var st struct {
+		ResponseMode          string `json:"response_mode"`
+		ClipboardGuardEnabled bool   `json:"clipboard_guard_enabled"`
+		ClipboardActiveNow    bool   `json:"clipboard_active_now"`
+		ClipboardClearSecs    int    `json:"clipboard_clear_after_secs"`
+		CanariesArmed         int    `json:"canaries_armed"`
+		OpenAlertsCount       int    `json:"open_alerts_count"`
+		Posture               struct {
+			Score                    int      `json:"score"`
+			DefenderEnabled          bool     `json:"defender_enabled"`
+			FirewallAllEnabled       bool     `json:"firewall_all_enabled"`
+			ConfirmedIncidents       []string `json:"confirmed_incidents"`
+			HardeningRecommendations []string `json:"hardening_recommendations"`
+		} `json:"posture"`
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return envelope.FormatPyramid("Invalid security payload", err.Error(), "Check ga-daemon"), true, err
+	}
+	defStr := "异常"
+	if st.Posture.DefenderEnabled {
+		defStr = "正常"
+	}
+	fwStr := "异常"
+	if st.Posture.FirewallAllEnabled {
+		fwStr = "正常"
+	}
+	cbStr := "已暂停"
+	if st.ClipboardGuardEnabled && st.ClipboardActiveNow {
+		cbStr = fmt.Sprintf("守护中(%ds)", st.ClipboardClearSecs)
+	}
+	lines := []string{
+		fmt.Sprintf("🛡️ Aegis 安全体检 · 评分 %d/100（%s）", st.Posture.Score, st.ResponseMode),
+		fmt.Sprintf("Defender: %s | 防火墙: %s | 剪贴板: %s", defStr, fwStr, cbStr),
+		fmt.Sprintf("蜜罐诱饵: %d | 确认威胁: %d | 加固建议: %d | 待处理告警: %d", st.CanariesArmed, len(st.Posture.ConfirmedIncidents), len(st.Posture.HardeningRecommendations), st.OpenAlertsCount),
+	}
+	if len(st.Posture.HardeningRecommendations) > 0 {
+		lines = append(lines, "加固提示（审阅 scripts/aegis_harden_firewall.ps1）：")
+		for i, r := range st.Posture.HardeningRecommendations {
+			if i >= 3 {
+				break
+			}
+			lines = append(lines, "- "+truncateRunes(r, 90))
+		}
+	}
+	return strings.Join(lines, "\n"), true, nil
 }

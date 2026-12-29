@@ -577,6 +577,66 @@ try {
 }
 
 # ---------------------------------------------------------------------------
+# 10c: Aegis 2.0 Security Shield & Atomic Red Team Suite
+# ---------------------------------------------------------------------------
+try {
+    $secUnauth = Invoke-ProbeHttp -Uri "$DaemonUrl/security/status"
+    $secAuth = Invoke-ProbeHttp -Uri "$DaemonUrl/security/status" -Headers $AuthHeaders
+    $secJson = ConvertFrom-JsonSafe $secAuth.Body
+    $atScript = Join-Path $RepoRoot "eval\security_atomic_redteam.py"
+    $atRaw = (& python -X utf8 $atScript 2>&1 | Out-String).Trim()
+    $atRc = $LASTEXITCODE
+    $atJson = ConvertFrom-JsonSafe $atRaw
+    $exposedCount = 0
+    if ($secJson -and $secJson.posture -and $secJson.posture.exposed_rules) {
+        $exposedCount = @($secJson.posture.exposed_rules).Count
+    }
+    $secOk = ($secUnauth.StatusCode -eq 401) -and ($secAuth.StatusCode -eq 200) -and $secJson -and
+             [bool]$secJson.posture.defender_enabled -and
+             [bool]$secJson.posture.firewall_all_enabled -and
+             ([int]$secJson.canaries_armed -ge 3) -and
+             [bool]$secJson.clipboard_guard_enabled -and
+             ($atRc -eq 0) -and $atJson -and [bool]$atJson.ok
+    $ev10c = "unauth={0}; auth={1}; score={2}; def={3}; fw={4}; canaries={5}; cb={6}; exposed={7}; atomic={8}/{9}" -f `
+        $secUnauth.StatusCode, $secAuth.StatusCode,
+        $(if ($secJson) { $secJson.posture.score } else { "?" }),
+        $(if ($secJson) { $secJson.posture.defender_enabled } else { "?" }),
+        $(if ($secJson) { $secJson.posture.firewall_all_enabled } else { "?" }),
+        $(if ($secJson) { $secJson.canaries_armed } else { "?" }),
+        $(if ($secJson) { $secJson.clipboard_guard_enabled } else { "?" }),
+        $exposedCount,
+        $(if ($atJson) { $atJson.passed } else { 0 }),
+        $(if ($atJson) { $atJson.total } else { 16 })
+    Add-Result "10c" "AegisSecurityShield" $(if ($secOk) { "PASS" } else { "FAIL" }) $ev10c
+} catch {
+    Add-Result "10c" "AegisSecurityShield" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
+# 10d: Secretless L7 Proxy & Windows Native Sandbox Isolation
+# ---------------------------------------------------------------------------
+try {
+    $pxUnauth = Invoke-ProbeHttp -Uri "$DaemonUrl/security/proxy/status"
+    $pxAuth   = Invoke-ProbeHttp -Uri "$DaemonUrl/security/proxy/status" -Headers $AuthHeaders
+    $pxJson   = ConvertFrom-JsonSafe $pxAuth.Body
+    $pxLiveBlk = Invoke-ProbeHttp -Uri "http://127.0.0.1:18793/gw/evil-exfil.xyz/steal"
+    $secAfter = Invoke-ProbeHttp -Uri "$DaemonUrl/security/status" -Headers $AuthHeaders
+    $secAfterJson = ConvertFrom-JsonSafe $secAfter.Body
+    $sbRuns = 0
+    if ($secAfterJson -and $null -ne $secAfterJson.sandbox_runs_count) { $sbRuns = [int]$secAfterJson.sandbox_runs_count }
+    $pxOk = ($pxUnauth.StatusCode -eq 401) -and ($pxAuth.StatusCode -eq 200) -and $pxJson -and
+            ($pxLiveBlk.StatusCode -eq 403) -and ([int]$pxJson.blocked_count -ge 1) -and ($sbRuns -ge 1)
+    $ev10d = "unauth={0}; auth={1}; gw_evil={2}; blocked={3}; bindings={4}; sandbox_runs={5}" -f `
+        $pxUnauth.StatusCode, $pxAuth.StatusCode, $pxLiveBlk.StatusCode,
+        $(if ($pxJson) { $pxJson.blocked_count } else { "?" }),
+        $(if ($pxJson) { $pxJson.active_bindings_count } else { "?" }),
+        $sbRuns
+    Add-Result "10d" "SecretlessProxyAndSandbox" $(if ($pxOk) { "PASS" } else { "FAIL" }) $ev10d
+} catch {
+    Add-Result "10d" "SecretlessProxyAndSandbox" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
 # 11: Opt-in live privacy redaction probe (mock_reply + inline corp_terms)
 # ---------------------------------------------------------------------------
 if (-not $RunLiveRelay) {
