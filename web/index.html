@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>GeneralAgent v1.5 — Always-On Control Room</title>
+<title>GeneralAgent v1.7 — Always-On Control Room</title>
 <style>
   :root {
     --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #e6edf3;
@@ -35,7 +35,7 @@
 </head>
 <body>
   <header>
-    <h1>GeneralAgent v1.5 · Always-On Control Room</h1>
+    <h1>GeneralAgent v1.7 · Always-On Control Room</h1>
     <span id="stateBadge" class="badge ok">RUNNING</span>
   </header>
 
@@ -51,6 +51,7 @@
     <button class="primary" onclick="resumeNow()">Resume</button>
     <button onclick="setGpuMode('Stop')">Yield 4090</button>
     <button onclick="runBackup()">Run Backup Now</button>
+    <button onclick="openMissionsPanel()">🚀 多步任务</button>
     <button onclick="openBrainPanel()">🧠 大脑进化</button>
     <button onclick="openJobsPanel()">⏱️ 定时任务</button>
     <button onclick="openFeatureDirectory()">📖 功能列表</button>
@@ -106,6 +107,29 @@
         <div id="secAlerts" class="sub">No alerts.</div>
       </div>
     </div>
+  </section>
+
+  <section id="missionsSection" class="card" style="margin-bottom:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <h2 style="margin:0;">Multi-Step Task Center · 多步任务执行中心（hermes + agy）</h2>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span id="missionsMeta" class="sub">Loading...</span>
+        <button onclick="refreshMissions()">刷新</button>
+      </div>
+    </div>
+    <div id="missionWorkers" class="controls" style="margin-bottom:8px;gap:6px;"></div>
+    <div class="controls" style="margin-bottom:10px;">
+      <select id="missionWorker" style="padding:7px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+        <option value="auto">自动选择（编程→agy / 通用→hermes）</option>
+        <option value="hermes">hermes（通用工具执行）</option>
+        <option value="agy">agy（代码与仓库）</option>
+        <option value="local-4090">local-4090（纯本地不出网）</option>
+      </select>
+      <input id="missionPrompt" type="text" placeholder="输入要交付的任务，例如：在工作区写一个 hello.txt 内容为 ok" />
+      <button class="primary" onclick="runMissionNow()">🚀 启动任务</button>
+    </div>
+    <div id="missionDetailBox" class="card" style="display:none;background:#010409;margin-bottom:10px;"></div>
+    <div id="missionsList" class="sub">Loading missions...</div>
   </section>
 
   <section id="brainSection" class="card" style="margin-bottom:14px;">
@@ -540,12 +564,75 @@ function renderFeatureList() {
       `</div>`;
   }).join('');
 }
+function openMissionsPanel() {
+  refreshMissions();
+  document.getElementById('missionsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+async function refreshMissions() {
+  try {
+    const d = await jget('/missions?limit=12');
+    const w = d.workers || {};
+    document.getElementById('missionsMeta').textContent = `运行中 ${d.active_count || 0}/${d.max_concurrent || 2}`;
+    document.getElementById('missionWorkers').innerHTML = ['hermes', 'agy', 'local-4090'].map(k => {
+      const ok = !!(w[k] && w[k].available);
+      return `<span class="badge ${ok ? 'ok' : 'halt'}">${esc(k)}: ${ok ? '就绪' : '离线'}</span>`;
+    }).join('');
+    const list = d.missions || [];
+    document.getElementById('missionsList').innerHTML = list.length ? list.map(m => {
+      const stCls = m.status === 'completed' ? 'ok' : (m.status === 'running' ? '' : 'halt');
+      const arts = (m.artifacts || []).length;
+      return `<div class="row" style="flex-direction:column;align-items:stretch;gap:4px;padding:9px 0;">` +
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">` +
+        `<div><b>${esc(m.id)}</b> · <span class="sub">${esc(m.worker)} · ${esc(m.duration_ms || 0)}ms · 产物 ${arts}</span></div>` +
+        `<span class="badge ${stCls}">${esc(m.status)}</span></div>` +
+        `<div style="color:var(--text);">${esc(m.prompt)}</div>` +
+        `<div style="display:flex;gap:6px;flex-wrap:wrap;">` +
+        `<button onclick="inspectMission('${esc(m.id)}')">🔍 查看结果</button>` +
+        (m.status === 'running' ? `<button class="danger" onclick="cancelMissionNow('${esc(m.id)}')">🛑 取消</button>` : '') +
+        `</div></div>`;
+    }).join('') : '暂无多步任务记录。';
+    if (window.__OPEN_MISSION_ID__) await inspectMission(window.__OPEN_MISSION_ID__, true);
+  } catch (e) {
+    document.getElementById('missionsList').textContent = '任务中心加载失败。';
+  }
+}
+async function runMissionNow() {
+  const prompt = (document.getElementById('missionPrompt').value || '').trim();
+  const worker = document.getElementById('missionWorker').value || 'auto';
+  if (!prompt) return;
+  const res = await jpost('/missions/run', { prompt, worker, source: 'web' });
+  if (res.error) { alert('被拦截/失败: ' + res.error); return; }
+  document.getElementById('missionPrompt').value = '';
+  if (res.mission && res.mission.id) window.__OPEN_MISSION_ID__ = res.mission.id;
+  refreshMissions();
+}
+async function inspectMission(id, silent) {
+  window.__OPEN_MISSION_ID__ = id;
+  const box = document.getElementById('missionDetailBox');
+  box.style.display = 'block';
+  if (!silent) box.textContent = 'Loading...';
+  const m = await jget('/missions/detail?id=' + encodeURIComponent(id));
+  const arts = (m.artifacts || []).map(a => `${a.path} (${a.change}, ${a.size_bytes}B, sha256=${String(a.sha256 || '').slice(0, 12)})`).join('\n') || '无文件变更';
+  box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">` +
+    `<b>${esc(m.id)} · ${esc(m.worker)} · ${esc(m.status)}</b>` +
+    `<button onclick="window.__OPEN_MISSION_ID__='';document.getElementById('missionDetailBox').style.display='none';">关闭</button></div>` +
+    `<div class="sub" style="margin-bottom:4px;">工作区：<code>${esc(m.workdir || '')}</code></div>` +
+    `<div style="margin-bottom:6px;"><b>产物校验：</b><pre>${esc(arts)}</pre></div>` +
+    (m.error_message ? `<div style="color:var(--danger);margin-bottom:6px;">错误：${esc(m.error_message)}</div>` : '') +
+    `<div><b>输出摘要：</b><pre>${esc(m.output_summary || '（执行中或无文本输出）')}</pre></div>`;
+}
+async function cancelMissionNow(id) {
+  await jpost('/missions/cancel', { id });
+  refreshMissions();
+}
 refreshAll();
 loadFeaturesOnce();
 refreshJobs();
 refreshBrain();
+refreshMissions();
 setInterval(refreshAll, 5000);
 setInterval(refreshJobs, 15000);
+setInterval(refreshMissions, 5000);
 </script>
 </body>
 </html>

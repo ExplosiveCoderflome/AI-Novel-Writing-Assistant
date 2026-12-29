@@ -1,0 +1,366 @@
+//! Worker process adapters for GeneralAgent v1.7.0 Mission Runner.
+//! Strictly supports two external workers (`hermes` and `agy`) plus the local
+//! RTX 4090 confidential lane (`local-4090`).
+//!
+//! Safety note: `hermes.exe` is invoked strictly as a stateless one-shot tool
+//! worker (`--oneshot -Q --format text --source tool --in <workdir> --query-file -`),
+//! never touching the user's running Hermes WeChat gateway.
+
+use serde_json::{json, Value};
+use std::env;
+use std::path::{Path, PathBuf};
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+pub struct ProcOutcome {
+    pub status: &'static str, // "completed" | "failed" | "cancelled" | "timed_out"
+    pub exit_code: Option<i64>,
+    pub stdout: String,
+    pub stderr: String,
+    pub error: String,
+}
+
+fn which_binary(name: &str) -> Option<PathBuf> {
+    let out = Command::new("where.exe").arg(name).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(PathBuf::from)
+        .find(|p| p.is_file())
+}
+
+pub fn resolve_hermes_bin() -> Option<PathBuf> {
+    if let Ok(custom) = env::var("HERMES_BIN") {
+        let p = PathBuf::from(custom.trim());
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(local_app) = env::var("LOCALAPPDATA") {
+        let p = Path::new(&local_app).join("hermes").join("bin").join("hermes.exe");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    which_binary("hermes.exe")
+}
+
+pub fn resolve_agy_bin() -> Option<PathBuf> {
+    for var in ["AGY_BIN", "GA_AGY_BIN"] {
+        if let Ok(custom) = env::var(var) {
+            let p = PathBuf::from(custom.trim());
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    if let Ok(local_app) = env::var("LOCALAPPDATA") {
+        let p = Path::new(&local_app).join("agy").join("bin").join("agy.EXE");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    which_binary("agy.EXE")
+}
+
+fn safe_worker_env() -> Vec<(String, String)> {
+    const KEEP: &[&str] = &[
+        "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP",
+        "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA",
+        "APPDATA", "PATHEXT", "COMSPEC", "USERNAME", "PROGRAMDATA",
+        "PROGRAMFILES", "PROGRAMFILES(X86)", "HTTP_PROXY", "HTTPS_PROXY",
+        "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy",
+    ];
+    let mut vars: Vec<(String, String)> = KEEP
+        .iter()
+        .filter_map(|k| env::var(k).ok().map(|v| ((*k).to_string(), v)))
+        .collect();
+    vars.push(("PYTHONUTF8".into(), "1".into()));
+    vars.push(("PYTHONIOENCODING".into(), "utf-8".into()));
+    vars
+}
+
+fn run_monitored_process(
+    mut cmd: Command,
+    stdin_bytes: Option<Vec<u8>>,
+    cancel_flag: &AtomicBool,
+    halted_flag: &AtomicBool,
+    timeout: Duration,
+) -> ProcOutcome {
+    cmd.stdin(if stdin_bytes.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return ProcOutcome {
+                status: "failed",
+                exit_code: None,
+                stdout: String::new(),
+                stderr: String::new(),
+                error: format!("spawn failed: {e}"),
+            };
+        }
+    };
+
+    if let Some(bytes) = stdin_bytes {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(&bytes);
+            let _ = stdin.flush();
+            drop(stdin);
+        }
+    }
+
+    let out_handle = child.stdout.take().map(|mut pipe| {
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = pipe.read_to_end(&mut buf);
+            String::from_utf8_lossy(&buf).into_owned()
+        })
+    });
+    let err_handle = child.stderr.take().map(|mut pipe| {
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = pipe.read_to_end(&mut buf);
+            String::from_utf8_lossy(&buf).into_owned()
+        })
+    });
+
+    let started = Instant::now();
+    let (status, exit_code, error) = loop {
+        if cancel_flag.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            break ("cancelled", None, "cancelled by owner".to_string());
+        }
+        if halted_flag.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            break ("cancelled", None, "halted by global /halt switch".to_string());
+        }
+        if started.elapsed() >= timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            break ("timed_out", None, format!("timed out after {}s", timeout.as_secs()));
+        }
+        match child.try_wait() {
+            Ok(Some(es)) => {
+                let code = es.code().map(|c| c as i64);
+                if es.success() {
+                    break ("completed", code, String::new());
+                }
+                break ("failed", code, format!("exited with code {:?}", es.code()));
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(250)),
+            Err(e) => {
+                let _ = child.kill();
+                break ("failed", None, format!("wait error: {e}"));
+            }
+        }
+    };
+
+    let stdout = out_handle.and_then(|h| h.join().ok()).unwrap_or_default();
+    let stderr = err_handle.and_then(|h| h.join().ok()).unwrap_or_default();
+    ProcOutcome { status, exit_code, stdout, stderr, error }
+}
+
+pub fn run_hermes_worker(
+    prompt: &str,
+    workdir: &Path,
+    max_turns: i64,
+    timeout_secs: i64,
+    cancel_flag: &AtomicBool,
+    halted_flag: &AtomicBool,
+) -> ProcOutcome {
+    let Some(bin) = resolve_hermes_bin() else {
+        return ProcOutcome {
+            status: "failed",
+            exit_code: None,
+            stdout: String::new(),
+            stderr: String::new(),
+            error: "hermes.exe not found".into(),
+        };
+    };
+    let hermes_model = env::var("GA_HERMES_MODEL")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "gemma4:26b".to_string());
+    let hermes_toolsets = env::var("GA_HERMES_TOOLSETS")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let mut cmd = Command::new(bin);
+    cmd.current_dir(workdir)
+        .env_clear()
+        .envs(safe_worker_env())
+        .arg("chat");
+    if !hermes_model.eq_ignore_ascii_case("default") {
+        cmd.arg("-m").arg(&hermes_model);
+    }
+    if let Some(ref ts) = hermes_toolsets {
+        cmd.arg("-t").arg(ts);
+    }
+    cmd.args([
+        "--oneshot",
+        "-Q",
+        "--format",
+        "text",
+        "--source",
+        "tool",
+        "--in",
+        &workdir.to_string_lossy(),
+        "--max-turns",
+        &max_turns.to_string(),
+        "--run-budget",
+        &timeout_secs.to_string(),
+        "--query-file",
+        "-",
+    ]);
+    run_monitored_process(
+        cmd,
+        Some(prompt.as_bytes().to_vec()),
+        cancel_flag,
+        halted_flag,
+        Duration::from_secs(timeout_secs.max(15) as u64),
+    )
+}
+
+pub fn parse_agy_stdout(raw: &str) -> (bool, String) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (true, String::new());
+    }
+    if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+        let st = val.get("status").and_then(|v| v.as_str()).unwrap_or("SUCCESS");
+        let ok = st.eq_ignore_ascii_case("SUCCESS");
+        let body = val
+            .get("response")
+            .and_then(|v| v.as_str())
+            .or_else(|| val.get("error").and_then(|v| v.as_str()))
+            .unwrap_or(trimmed);
+        return (ok, body.trim().to_string());
+    }
+    (true, trimmed.to_string())
+}
+
+pub fn run_agy_worker(
+    prompt: &str,
+    workdir: &Path,
+    timeout_secs: i64,
+    cancel_flag: &AtomicBool,
+    halted_flag: &AtomicBool,
+) -> ProcOutcome {
+    let Some(bin) = resolve_agy_bin() else {
+        return ProcOutcome {
+            status: "failed",
+            exit_code: None,
+            stdout: String::new(),
+            stderr: String::new(),
+            error: "agy.EXE not found".into(),
+        };
+    };
+    let mut cmd = Command::new(bin);
+    cmd.current_dir(workdir)
+        .env_clear()
+        .envs(safe_worker_env())
+        .arg("--disable-slash-commands")
+        .arg("--output-format")
+        .arg("json")
+        .arg("--effort")
+        .arg("medium")
+        .arg("--print-timeout")
+        .arg(format!("{}s", timeout_secs.max(15)))
+        .arg("--add-dir")
+        .arg(workdir)
+        .arg(format!("--print={prompt}"));
+    let mut out = run_monitored_process(
+        cmd,
+        None,
+        cancel_flag,
+        halted_flag,
+        Duration::from_secs(timeout_secs.max(15) as u64 + 10),
+    );
+    if out.status == "completed" {
+        let (ok, text) = parse_agy_stdout(&out.stdout);
+        out.stdout = text;
+        if !ok {
+            out.status = "failed";
+            out.error = "agy returned non-SUCCESS status".into();
+        }
+    }
+    out
+}
+
+pub fn run_local_4090_worker(prompt: &str, timeout_secs: i64) -> ProcOutcome {
+    let base_url = env::var("GA_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
+    let model = env::var("GA_LOCAL_MODEL").unwrap_or_else(|_| "gemma4:e4b".into());
+    let url = format!("{}/api/chat", base_url.trim_end_matches('/'));
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(timeout_secs.max(15) as u64))
+        .build();
+    let payload = json!({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": false,
+        "options": {"temperature": 0.2},
+    });
+    match agent.post(&url).send_json(payload) {
+        Ok(resp) => match resp.into_json::<Value>() {
+            Ok(val) => {
+                let text = val
+                    .get("message")
+                    .and_then(|m| m.get("content"))
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                ProcOutcome {
+                    status: "completed",
+                    exit_code: Some(0),
+                    stdout: text,
+                    stderr: String::new(),
+                    error: String::new(),
+                }
+            }
+            Err(e) => ProcOutcome {
+                status: "failed",
+                exit_code: None,
+                stdout: String::new(),
+                stderr: String::new(),
+                error: format!("invalid ollama JSON: {e}"),
+            },
+        },
+        Err(e) => ProcOutcome {
+            status: "failed",
+            exit_code: None,
+            stdout: String::new(),
+            stderr: String::new(),
+            error: format!("local-4090 HTTP error: {e}"),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_agy_json_envelope_and_handles_errors() {
+        let (ok, body) = parse_agy_stdout(r#"{"status":"SUCCESS","response":"ready"}"#);
+        assert!(ok);
+        assert_eq!(body, "ready");
+        let (ok2, body2) = parse_agy_stdout(r#"{"status":"ERROR","error":"boom"}"#);
+        assert!(!ok2);
+        assert_eq!(body2, "boom");
+    }
+}

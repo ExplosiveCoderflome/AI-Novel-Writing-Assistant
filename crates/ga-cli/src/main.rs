@@ -36,6 +36,8 @@ fn main() {
         "features" => cmd_http_get("/features", rest),
         "jobs" => cmd_jobs(rest),
         "brain" => cmd_http_get("/brain/status", rest),
+        "missions" => cmd_missions(rest),
+        "do" => cmd_do(rest),
         "--help" | "-h" | "help" => print_usage(),
         other => {
             eprintln!("unknown subcommand: {other}");
@@ -318,6 +320,56 @@ fn cmd_jobs(args: &[String]) {
     }
 }
 
+fn cmd_missions(args: &[String]) {
+    if let Some(id) = args.iter().find(|a| !a.starts_with("--")) {
+        let encoded = id.replace('&', "%26").replace('#', "%23").replace(' ', "%20");
+        cmd_http_get(&format!("/missions/detail?id={encoded}"), args);
+    } else {
+        cmd_http_get("/missions", args);
+    }
+}
+
+fn cmd_do(args: &[String]) {
+    let addr = flag_value(args, "--addr").unwrap_or_else(|| DEFAULT_ADDR.into());
+    let worker = flag_value(args, "--worker").unwrap_or_else(|| "auto".into());
+    let mut prompt = String::new();
+    let mut skip_next = false;
+    for a in args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if a == "--addr" || a == "--worker" || a == "--timeout-secs" || a == "--max-turns" {
+            skip_next = true;
+            continue;
+        }
+        if a.starts_with("--") {
+            continue;
+        }
+        if !prompt.is_empty() {
+            prompt.push(' ');
+        }
+        prompt.push_str(a);
+    }
+    if prompt.trim().is_empty() {
+        eprintln!("usage: ga-cli do \"<prompt>\" [--worker auto|hermes|agy|local-4090] [--addr <host:port>]");
+        std::process::exit(2);
+    }
+    let body = serde_json::json!({
+        "prompt": prompt,
+        "worker": worker,
+        "source": "cli"
+    })
+    .to_string();
+    match http_request(&addr, "POST", "/missions/run", Some(&body)) {
+        Ok(resp) => println!("{resp}"),
+        Err(e) => {
+            eprintln!("mission start failed: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn print_usage() {
     println!(
         "ga-cli v{}\n\
@@ -332,6 +384,8 @@ fn print_usage() {
            autonomy [--addr 127.0.0.1:18790]\n\
            features [--addr 127.0.0.1:18790]\n\
            jobs [<id>] [--addr 127.0.0.1:18790]\n\
+           missions [<id>] [--addr 127.0.0.1:18790]\n\
+           do \"<prompt>\" [--worker auto|hermes|agy|local-4090] [--addr 127.0.0.1:18790]\n\
            brain [--addr 127.0.0.1:18790]\n\
            backup [flags] | backup-verify --archive <path> [flags]\n\
            evolve [ga-daemon evolve flags...]",
