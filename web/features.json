@@ -782,6 +782,29 @@
       ]
     },
     {
+      "id": "z-drive-local-cache",
+      "category": "backup",
+      "status": "active",
+      "since": "v1.7.2",
+      "name": "Z-Drive Offline Local Cache & QA M5 Sync",
+      "name_zh": "Z 盘共享仓库与工具本机离线缓存",
+      "summary": "Non-destructively caches all 22 Z:\\ SMB share directories into C:\\Users\\lilin\\z-cache\\repos\\ and keeps C:\\Users\\lilin\\qa synced to QA M5 (rebuilding local relman.exe and testagent.exe). Automatically runs every 4 hours with a 2-second offline skip.",
+      "summary_zh": "把 Windows 笔记本共享盘 Z:\\ 上的全部 22 个项目仓库非破坏缓存到本机 C:\\Users\\lilin\\z-cache\\repos\\，并把 QA 工具升级保持在本地 M5 最新版。笔记本关机时 2 秒自动跳过，不影响任何本地使用。",
+      "how_to_use": "Automatic every 4 hours (z-drive-cache-sync). Run scripts/sync_z_cache.ps1 -Status to inspect cache state or -RebuildQA to rebuild local relman/testagent binaries.",
+      "how_to_use_zh": "每 4 小时自动检查同步（笔记本关机自动跳过）。想手动查看缓存状态跑 scripts/sync_z_cache.ps1 -Status，或在 Telegram 发「定时任务」查看 z-drive-cache-sync。",
+      "triggers": [
+        "z-drive-cache-sync",
+        "scripts/sync_z_cache.ps1"
+      ],
+      "endpoints": [
+        "GET /jobs/detail?id=z-drive-cache-sync"
+      ],
+      "files": [
+        "scripts/sync_z_cache.ps1",
+        "crates/ga-daemon/src/odco_client.rs"
+      ]
+    },
+    {
       "id": "redteam-self-verify",
       "category": "standby",
       "status": "active",
