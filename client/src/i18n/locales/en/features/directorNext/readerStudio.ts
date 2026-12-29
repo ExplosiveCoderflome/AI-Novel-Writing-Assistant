@@ -78,6 +78,8 @@ export default {
     learning: "Book Learning & Review",
     preferences: "Book Preferences",
     branching: "Story Branches",
+    moreToolsShow: "More tools",
+    moreToolsHide: "Hide extra tools",
   },
   reader: {
     personaLabel: "Reader Perspective",

@@ -709,8 +709,12 @@ test("ReaderStudio interactive regressions: preview query guard, blockedItems un
     await flushUi(act);
 
     const secondDraftTab = [...document.querySelectorAll("[role='tab']")].find((el) => el.textContent?.includes(zhReaderStudio.tabs.secondDraft));
+    const moreToolsBtn = [...document.querySelectorAll("button")].find((el) => el.textContent?.includes(zhReaderStudio.tabs.moreToolsShow));
+    assert.ok(secondDraftTab && moreToolsBtn);
+    await act(async () => { moreToolsBtn.click(); });
+    await flushUi(act);
     const branchingTab = [...document.querySelectorAll("[role='tab']")].find((el) => el.textContent?.includes(zhReaderStudio.tabs.branching));
-    assert.ok(secondDraftTab && branchingTab);
+    assert.ok(branchingTab);
     await act(async () => { secondDraftTab.click(); });
     await flushUi(act);
     const genBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(zhReaderStudio.secondDraft.generateAction));
