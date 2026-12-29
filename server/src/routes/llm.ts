@@ -13,6 +13,12 @@ import {
   saveStructuredFallbackSettings,
 } from "../llm/structuredFallbackSettings";
 import { getRouteFallbackSettings, saveRouteFallbackSettings } from "../llm/routeFallbackSettings";
+import {
+  applyModelRoutePreset,
+  deleteModelRoutePreset,
+  listModelRoutePresets,
+  saveModelRoutePreset,
+} from "../llm/modelRoutePresets";
 import { targetHealthRegistry, MIN_COOLDOWN_MS, MAX_COOLDOWN_MS, MIN_FAILURE_THRESHOLD, MAX_FAILURE_THRESHOLD } from "../llm/targetHealthRegistry";
 import { filterHiddenModels, getProviderModels, MODEL_HTML_HINT, parseHiddenModels } from "../llm/modelCatalog";
 import {
@@ -411,6 +417,108 @@ router.put(
     }
   },
 );
+
+const modelRoutePresetStructuredFallbackSchema = z.object({
+  enabled: z.boolean(),
+  provider: z.string().trim().min(1),
+  model: z.string().trim().min(1),
+  temperature: z.number().min(0).max(2),
+  maxTokens: z.union([z.number().int().positive(), z.null()]),
+  retryCount: z.number().int().min(0).max(3),
+  requestProtocol: z.enum(MODEL_ROUTE_REQUEST_PROTOCOLS),
+  structuredResponseFormat: z.enum(MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS),
+  reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]),
+});
+
+const saveModelRoutePresetSchema = z.object({
+  id: z.string().trim().min(1).max(80).optional(),
+  name: z.string().trim().min(1, "方案名称不能为空。").max(60, "方案名称不能超过 60 个字符。"),
+  description: z.string().trim().max(200).optional(),
+  routes: z.array(modelRouteUpsertSchema).min(1),
+  structuredFallback: modelRoutePresetStructuredFallbackSchema.nullable().optional(),
+  useProviderDefaultOutputLimit: z.boolean().optional(),
+});
+
+const applyModelRoutePresetSchema = z.object({
+  includeStructuredFallback: z.boolean().optional(),
+});
+
+router.get("/model-routes/presets", async (_req, res, next) => {
+  try {
+    const data = await listModelRoutePresets();
+    res.status(200).json({
+      success: true,
+      data,
+      message: "模型路由方案列表已加载。",
+    } satisfies ApiResponse<typeof data>);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post(
+  "/model-routes/presets",
+  validate({ body: saveModelRoutePresetSchema }),
+  async (req, res, next) => {
+    try {
+      const body = req.body as z.infer<typeof saveModelRoutePresetSchema>;
+      const data = await saveModelRoutePreset(body);
+      res.status(200).json({
+        success: true,
+        data,
+        message: "模型路由方案已保存。",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/model-routes/presets/:id/apply",
+  validate({ body: applyModelRoutePresetSchema }),
+  async (req, res, next) => {
+    try {
+      const id = String(req.params.id ?? "").trim();
+      const body = req.body as z.infer<typeof applyModelRoutePresetSchema>;
+      const data = await applyModelRoutePreset(id, {
+        includeStructuredFallback: body.includeStructuredFallback,
+      });
+      const probed = new Set<string>();
+      for (const route of data.preset.routes) {
+        const key = `${route.provider}\0${route.model}\0${route.requestProtocol}`;
+        if (probed.has(key)) continue;
+        probed.add(key);
+        void probeIfEnabled({
+          provider: route.provider,
+          model: route.model,
+          requestProtocol: route.requestProtocol,
+        }).catch(() => undefined);
+      }
+      res.status(200).json({
+        success: true,
+        data,
+        message: "模型路由方案已应用。",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.delete("/model-routes/presets/:id", async (req, res, next) => {
+  try {
+    const id = String(req.params.id ?? "").trim();
+    const deleted = await deleteModelRoutePreset(id);
+    res.status(200).json({
+      success: true,
+      data: { deleted },
+      message: deleted ? "模型路由方案已删除。" : "未找到对应的模型路由方案。",
+    } satisfies ApiResponse<{ deleted: boolean }>);
+  } catch (error) {
+    next(error);
+  }
+});
 
 // A connection test can generate billable output. Suggest the corrected path
 // on failure, but never replay a generation just to discover the base URL.

@@ -81,6 +81,10 @@ export const demoRequestPolicy: RequestHandler = (req, res, next) => {
       const item = modelChoice();
       res.json({success: true, data: {[item.provider]: {name: item.name, defaultModel: item.currentModel, models: item.models}}}); return;
     }
+    if (path === "/llm/model-routes/presets") {
+      res.json({ success: true, data: [] });
+      return;
+    }
     if (path === "/llm/model-routes") {
       const demoRoutes = readOnly
         ? []

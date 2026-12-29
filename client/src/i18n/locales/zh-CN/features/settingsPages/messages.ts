@@ -569,5 +569,84 @@ export default {
   "structuredOverridesMaxTokensModeSystemDefault": "留空时使用系统默认",
   "structuredOverridesMaxTokensModeCustom": "自定义上限",
   "structuredOverridesMaxTokensInheritHelp": "留空将继承上方默认结构化容错配置的输出上限；如需改用系统默认，请将输出上限模式切为「留空时使用系统默认」。",
+  "tabs": {
+    "taskRoutes": "任务模型分配",
+    "resilience": "降级链与容错策略"
+  },
+  "routeGroups": {
+    "core": {
+      "title": "核心创作与规划",
+      "description": "直接决定剧情推进与正文文笔，建议优先使用主力强模型。"
+    },
+    "review": {
+      "title": "质量审校与验收",
+      "description": "负责检查连贯性、节奏与设定冲突，需要稳定的推理与结构化输出。"
+    },
+    "background": {
+      "title": "后台整理与助手",
+      "description": "处理章节摘要、事实提取、状态裁决与日常对话，可选用快速且高性价比的轻量模型。"
+    }
+  },
+  "routePresets": {
+    "title": "路由方案库",
+    "description": "保存常用厂商与模型组合；试用新厂商或切换备用平台时，点一下即可无损切回，无需重配。",
+    "saveCurrentButton": "保存当前为方案",
+    "nameLabel": "方案名称",
+    "namePlaceholder": "例如：DeepSeek 省钱档 / Claude 精写档",
+    "noteLabel": "方案备注（可选）",
+    "notePlaceholder": "备注用途或特点（可选）",
+    "confirmSaveButton": "保存方案",
+    "cancelButton": "取消",
+    "loading": "正在读取已保存的路由方案…",
+    "loadFailed": "读取路由方案失败，请重试。",
+    "emptyHint": "还没有保存任何方案。把现在配好的厂商和模型存成方案，以后换新厂商试完随时一键切回。",
+    "modelCountSummary": "{{count}} 个模型",
+    "routeCountLabel": "{{count}} 项任务路由",
+    "includesFallback": "含结构化备用",
+    "justAppliedBadge": "刚应用",
+    "applyButton": "一键切换",
+    "overwriteButton": "更新",
+    "overwriteHint": "用当前页面配置覆盖更新此方案",
+    "deleteAria": "删除方案 {{name}}",
+    "savedToast": "已保存路由方案「{{name}}」。",
+    "saveFailed": "保存路由方案失败，请重试。",
+    "appliedToast": "已切换到方案「{{name}}」（{{count}} 项任务已生效）。",
+    "applyFailed": "切换路由方案失败，请重试。",
+    "deletedToast": "已删除路由方案「{{name}}」。",
+    "deleteFailed": "删除路由方案失败，请重试。",
+    "nameRequired": "方案名称不能为空。",
+    "limitReached": "最多只能保存 {{max}} 套路由方案，请先删除旧方案。",
+    "routesRequired": "方案中至少需要包含 1 条有效任务路由。",
+    "notFound": "找不到指定的路由方案。"
+  },
+  "quickSwitch": {
+    "description": "切换新厂商时可一次配齐主力与轻量两档模型，默认保留各任务原有温度与输出上限，不必逐个重填。",
+    "targetProviderLabel": "目标厂商",
+    "providerNotReadyTag": "未就绪",
+    "primaryModelLabel": "主力模型（创作 / 规划 / 深度审校）",
+    "lightweightModelLabel": "轻量模型（可选，摘要 / 提取 / 快检 / 助手）",
+    "lightweightModelPlaceholder": "留空则全部使用主力模型",
+    "lightweightModelHint": "填了轻量模型后，后台整理与基础快检会自动分配轻量模型，降低成本并提速。",
+    "useCustomModel": "使用自定义模型：{{model}}",
+    "scopeLabel": "生效范围",
+    "scopeAll": "全部任务 ({{count}})",
+    "scopeReplaceProvider": "替换指定旧厂商",
+    "scopeFailed": "仅异常任务 ({{count}})",
+    "scopeEmpty": "仅空白任务 ({{count}})",
+    "sourceProviderLabel": "要替换的旧厂商",
+    "preserveTuningLabel": "保留各任务原有温度与输出上限",
+    "syncFallbackLabel": "同步更新结构化备用模型",
+    "applyAndSaveButton": "一键切换并保存 ({{count}})",
+    "fillDraftsButton": "仅填入草稿 ({{count}})",
+    "advancedParamsButton": "调参 / 协议",
+    "stickyBarAria": "未保存的路由修改",
+    "stickyUnsavedSummary": "当前有 {{count}} 项任务路由修改尚未保存",
+    "discardChangesButton": "放弃修改"
+  },
+  "resilience": {
+    "overviewTitle": "两套容错机制的分工",
+    "overviewBody": "「任务路由级降级链」负责在限流、超时或服务端临时异常时自动切换到备用模型；「结构化调用容错」专门负责主模型返回的 JSON 格式解析失败时的兜底与重试。",
+    "toggleStructuredAdvanced": "展开冷却与按任务覆盖（进阶）"
+  },
 
 } as const;

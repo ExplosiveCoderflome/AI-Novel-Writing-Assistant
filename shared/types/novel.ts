@@ -757,6 +757,40 @@ export interface ModelRouteConfig {
   reasoningEffort?: ReasoningEffort | null;
 }
 
+export interface ModelRoutePresetRoute {
+  taskType: ModelRouteTaskType;
+  provider: string;
+  model: string;
+  temperature: number;
+  maxTokens?: number | null;
+  requestProtocol: ModelRouteRequestProtocol;
+  structuredResponseFormat: ModelRouteStructuredResponseFormat;
+  reasoningEffort?: ReasoningEffort | null;
+}
+
+export interface ModelRoutePresetStructuredFallback {
+  enabled: boolean;
+  provider: string;
+  model: string;
+  temperature: number;
+  maxTokens: number | null;
+  retryCount: number;
+  requestProtocol: ModelRouteRequestProtocol;
+  structuredResponseFormat: ModelRouteStructuredResponseFormat;
+  reasoningEffort: ReasoningEffort | null;
+}
+
+export interface ModelRoutePreset {
+  id: string;
+  name: string;
+  description?: string;
+  routes: ModelRoutePresetRoute[];
+  structuredFallback?: ModelRoutePresetStructuredFallback | null;
+  useProviderDefaultOutputLimit?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type EffectiveModelRouteSource = "saved" | "default";
 
 export type EffectiveModelRouteMissingReason =
