@@ -12,8 +12,43 @@ import {
 } from "../../understanding";
 
 const MAX_DISTANT_SCENE_QUERIES = 10;
+const DEFAULT_RESERVED_EXTRA_QUERY_SLOTS = 3;
 const MAX_DISTANT_PROSE_EXCERPTS = 4;
 const DISTANT_PROSE_TOKEN_BUDGET = 1200;
+
+export interface DroppedDistantQueryRecord {
+  query: string;
+  origin: "base" | "extra";
+  reason:
+    | "duplicate"
+    | "invalid_or_stopword"
+    | "evicted_by_reserved_extra_slot"
+    | "exceeded_query_limit";
+}
+
+export interface MergedDistantSceneQueriesResult {
+  selectedQueries: string[];
+  droppedQueries: DroppedDistantQueryRecord[];
+  reservedExtraSlotsUsed: number;
+}
+
+export interface DistantProseEvidenceResolutionTrace {
+  baseQueries: string[];
+  extraQueries: string[];
+  selectedQueries: string[];
+  droppedQueries: DroppedDistantQueryRecord[];
+  recalledExcerptsCount: number;
+  deliveredExcerptCount: number;
+  deliveredLines: string[];
+  omittedExcerpts: Array<{
+    chapterOrder: number;
+    chapterTitle: string;
+    matchedQuery: string | null;
+    reason: "already_in_previous_chapter_full_text" | "exceeded_max_excerpts_cap";
+  }>;
+  truncatedExcerptsCount: number;
+  scopeCutoffOrder: number;
+}
 const MAX_EPISTEMIC_PARTICIPANTS = 6;
 const MAX_EPISTEMIC_BOUNDARY_LINES = 12;
 
@@ -156,12 +191,110 @@ export function extractDistantSceneQueries(input: {
   return queries.slice(0, MAX_DISTANT_SCENE_QUERIES);
 }
 
+function normalizeQueryCandidate(raw: string | null | undefined): {
+  cleaned: string;
+  invalidReason: "invalid_or_stopword" | null;
+} {
+  const cleaned = (raw ?? "")
+    .replace(/[《》「」『』“”"'()（）【】[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleaned.length < 2 || cleaned.length > 18 || GENERIC_QUERY_STOPWORDS.has(cleaned)) {
+    return { cleaned, invalidReason: "invalid_or_stopword" };
+  }
+  return { cleaned, invalidReason: null };
+}
+
+/**
+ * Deterministically merges base contract queries with priority extra queries (from D4 / F4 prose-first / active lookup).
+ * When base queries saturate `maxTotal`, reserves up to `reservedExtraSlots` slots for extra queries
+ * and explicitly records every dropped query with its exact reason.
+ */
+export function mergeDistantSceneQueriesWithBudget(input: {
+  baseQueries: ReadonlyArray<string>;
+  extraQueries?: ReadonlyArray<string>;
+  maxTotal?: number;
+  reservedExtraSlots?: number;
+}): MergedDistantSceneQueriesResult {
+  const maxTotal = Math.max(1, Math.min(input.maxTotal ?? MAX_DISTANT_SCENE_QUERIES, 20));
+  const reservedExtraSlots = Math.max(0, Math.min(input.reservedExtraSlots ?? DEFAULT_RESERVED_EXTRA_QUERY_SLOTS, maxTotal));
+  const droppedQueries: DroppedDistantQueryRecord[] = [];
+
+  const validBase: string[] = [];
+  const seenBase = new Set<string>();
+  for (const raw of input.baseQueries) {
+    const { cleaned, invalidReason } = normalizeQueryCandidate(raw);
+    if (invalidReason) {
+      if (raw && raw.trim()) {
+        droppedQueries.push({ query: raw.trim(), origin: "base", reason: "invalid_or_stopword" });
+      }
+      continue;
+    }
+    if (seenBase.has(cleaned)) {
+      droppedQueries.push({ query: cleaned, origin: "base", reason: "duplicate" });
+      continue;
+    }
+    seenBase.add(cleaned);
+    validBase.push(cleaned);
+  }
+
+  const validExtra: string[] = [];
+  const seenAll = new Set<string>(seenBase);
+  for (const raw of input.extraQueries ?? []) {
+    const { cleaned, invalidReason } = normalizeQueryCandidate(raw);
+    if (invalidReason) {
+      if (raw && raw.trim()) {
+        droppedQueries.push({ query: raw.trim(), origin: "extra", reason: "invalid_or_stopword" });
+      }
+      continue;
+    }
+    if (seenAll.has(cleaned)) {
+      droppedQueries.push({ query: cleaned, origin: "extra", reason: "duplicate" });
+      continue;
+    }
+    seenAll.add(cleaned);
+    validExtra.push(cleaned);
+  }
+
+  const extraNeededForReserve = Math.min(validExtra.length, reservedExtraSlots);
+  const maxBaseAllowed = validExtra.length > 0
+    ? Math.min(validBase.length, Math.max(0, maxTotal - extraNeededForReserve))
+    : Math.min(validBase.length, maxTotal);
+
+  const keptBase = validBase.slice(0, maxBaseAllowed);
+  for (let i = maxBaseAllowed; i < validBase.length; i += 1) {
+    droppedQueries.push({
+      query: validBase[i],
+      origin: "base",
+      reason: i < maxTotal && extraNeededForReserve > 0 ? "evicted_by_reserved_extra_slot" : "exceeded_query_limit",
+    });
+  }
+
+  const remainingSlots = Math.max(0, maxTotal - keptBase.length);
+  const keptExtra = validExtra.slice(0, remainingSlots);
+  for (let i = remainingSlots; i < validExtra.length; i += 1) {
+    droppedQueries.push({
+      query: validExtra[i],
+      origin: "extra",
+      reason: "exceeded_query_limit",
+    });
+  }
+
+  return {
+    selectedQueries: [...keptBase, ...keptExtra],
+    droppedQueries,
+    reservedExtraSlotsUsed: Math.min(keptExtra.length, extraNeededForReserve),
+  };
+}
+
 /**
  * Fetches budget-bounded distant prose excerpts strictly BEFORE `chapterOrder`
  * using F4's `lookupScopedProseEvidence` under `perspective: "reader"` so future
  * chapters and behind-the-scenes metadata can never leak into the writer prompt.
+ * Returns full query-drop & recall-vs-delivery trace so retrieval hits are never conflated
+ * with excerpts actually seen by the model.
  */
-export async function resolveDistantProseEvidenceForWriter(input: {
+export async function resolveDistantProseEvidenceWithTraceForWriter(input: {
   novelId: string;
   chapterId: string;
   chapterOrder: number;
@@ -178,9 +311,22 @@ export async function resolveDistantProseEvidenceForWriter(input: {
   >;
   openConflictTitles?: ReadonlyArray<string | null | undefined>;
   extraDistantSceneQueries?: ReadonlyArray<string>;
-}): Promise<string[]> {
+  maxTokenBudget?: number;
+  reservedExtraSlots?: number;
+}): Promise<DistantProseEvidenceResolutionTrace> {
   if (input.chapterOrder <= 1) {
-    return [];
+    return {
+      baseQueries: [],
+      extraQueries: [...(input.extraDistantSceneQueries ?? [])],
+      selectedQueries: [],
+      droppedQueries: [],
+      recalledExcerptsCount: 0,
+      deliveredExcerptCount: 0,
+      deliveredLines: [],
+      omittedExcerpts: [],
+      truncatedExcerptsCount: 0,
+      scopeCutoffOrder: input.chapterOrder,
+    };
   }
   const baseQueries = extractDistantSceneQueries({
     payoffDirectives: input.chapterWriteContext.payoffDirectives,
@@ -199,14 +345,26 @@ export async function resolveDistantProseEvidenceForWriter(input: {
     ],
     chapterMission: input.chapterWriteContext.chapterMission,
   });
-  const distantSceneQueries = [...baseQueries];
-  const seenQueries = new Set(baseQueries);
-  for (const rawExtra of input.extraDistantSceneQueries ?? []) {
-    if (distantSceneQueries.length >= MAX_DISTANT_SCENE_QUERIES) break;
-    pushQueryCandidate(distantSceneQueries, seenQueries, rawExtra);
-  }
+  const merged = mergeDistantSceneQueriesWithBudget({
+    baseQueries,
+    extraQueries: input.extraDistantSceneQueries,
+    maxTotal: MAX_DISTANT_SCENE_QUERIES,
+    reservedExtraSlots: input.reservedExtraSlots,
+  });
+  const distantSceneQueries = merged.selectedQueries;
   if (distantSceneQueries.length === 0) {
-    return [];
+    return {
+      baseQueries,
+      extraQueries: [...(input.extraDistantSceneQueries ?? [])],
+      selectedQueries: [],
+      droppedQueries: merged.droppedQueries,
+      recalledExcerptsCount: 0,
+      deliveredExcerptCount: 0,
+      deliveredLines: [],
+      omittedExcerpts: [],
+      truncatedExcerptsCount: 0,
+      scopeCutoffOrder: input.chapterOrder,
+    };
   }
 
   try {
@@ -221,29 +379,93 @@ export async function resolveDistantProseEvidenceForWriter(input: {
       },
       recentFullChapterCount: 0,
       distantSceneQueries,
-      maxTokenBudget: DISTANT_PROSE_TOKEN_BUDGET,
+      maxTokenBudget: input.maxTokenBudget ?? DISTANT_PROSE_TOKEN_BUDGET,
       includeHardWorldRules: false,
     });
-    const lines = result.excerpts
-      .filter((ex) => (
-        ex.mode === "distant_excerpt"
-        && (!input.hasPreviousChapterContent || ex.chapterOrder < input.chapterOrder - 1)
-      ))
-      .slice(0, MAX_DISTANT_PROSE_EXCERPTS)
-      .map((ex) => {
-        const snippet = ex.text.replace(/\s+/g, " ").trim();
-        const queryLabel = ex.matchedQuery ? `｜线索“${ex.matchedQuery}”` : "";
-        return `第 ${ex.chapterOrder} 章《${ex.chapterTitle}》${queryLabel} [${ex.startOffset}..${ex.endOffset}] (hash:${ex.sourceContentHash})：${snippet}`;
-      });
-    return lines;
+    const distantExcerpts = result.excerpts.filter((ex) => ex.mode === "distant_excerpt");
+    const omittedExcerpts: DistantProseEvidenceResolutionTrace["omittedExcerpts"] = [];
+    const eligible: typeof distantExcerpts = [];
+
+    for (const ex of distantExcerpts) {
+      if (input.hasPreviousChapterContent && ex.chapterOrder >= input.chapterOrder - 1) {
+        omittedExcerpts.push({
+          chapterOrder: ex.chapterOrder,
+          chapterTitle: ex.chapterTitle,
+          matchedQuery: ex.matchedQuery ?? null,
+          reason: "already_in_previous_chapter_full_text",
+        });
+        continue;
+      }
+      if (eligible.length >= MAX_DISTANT_PROSE_EXCERPTS) {
+        omittedExcerpts.push({
+          chapterOrder: ex.chapterOrder,
+          chapterTitle: ex.chapterTitle,
+          matchedQuery: ex.matchedQuery ?? null,
+          reason: "exceeded_max_excerpts_cap",
+        });
+        continue;
+      }
+      eligible.push(ex);
+    }
+
+    const deliveredLines = eligible.map((ex) => {
+      const snippet = ex.text.replace(/\s+/g, " ").trim();
+      const queryLabel = ex.matchedQuery ? `｜线索“${ex.matchedQuery}”` : "";
+      return `第 ${ex.chapterOrder} 章《${ex.chapterTitle}》${queryLabel} [${ex.startOffset}..${ex.endOffset}] (hash:${ex.sourceContentHash})：${snippet}`;
+    });
+    return {
+      baseQueries,
+      extraQueries: [...(input.extraDistantSceneQueries ?? [])],
+      selectedQueries: distantSceneQueries,
+      droppedQueries: merged.droppedQueries,
+      recalledExcerptsCount: distantExcerpts.length,
+      deliveredExcerptCount: deliveredLines.length,
+      deliveredLines,
+      omittedExcerpts,
+      truncatedExcerptsCount: eligible.filter((ex) => ex.truncated).length,
+      scopeCutoffOrder: input.chapterOrder,
+    };
   } catch (error) {
     console.warn("[context-assembler] distant prose evidence lookup failed, continuing without distant_prose_evidence", {
       novelId: input.novelId,
       chapterOrder: input.chapterOrder,
       error: error instanceof Error ? error.message : String(error),
     });
-    return [];
+    return {
+      baseQueries,
+      extraQueries: [...(input.extraDistantSceneQueries ?? [])],
+      selectedQueries: distantSceneQueries,
+      droppedQueries: merged.droppedQueries,
+      recalledExcerptsCount: 0,
+      deliveredExcerptCount: 0,
+      deliveredLines: [],
+      omittedExcerpts: [],
+      truncatedExcerptsCount: 0,
+      scopeCutoffOrder: input.chapterOrder,
+    };
   }
+}
+
+export async function resolveDistantProseEvidenceForWriter(input: {
+  novelId: string;
+  chapterId: string;
+  chapterOrder: number;
+  hasPreviousChapterContent: boolean;
+  chapterWriteContext: Pick<
+    ChapterWriteContext,
+    | "chapterMission"
+    | "payoffDirectives"
+    | "ledgerPendingItems"
+    | "ledgerUrgentItems"
+    | "ledgerOverdueItems"
+    | "characterResourceContext"
+    | "openConflictSummaries"
+  >;
+  openConflictTitles?: ReadonlyArray<string | null | undefined>;
+  extraDistantSceneQueries?: ReadonlyArray<string>;
+}): Promise<string[]> {
+  const trace = await resolveDistantProseEvidenceWithTraceForWriter(input);
+  return trace.deliveredLines;
 }
 
 export interface EpistemicMindRowInput {
