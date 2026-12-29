@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUp, BookCopy, Brain, CheckCircle2, Sparkles, Square, X } from "lucide-react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import type {
   BookOpeningReferenceClosenessMode,
   CreateBookOpeningTrialSceneInput,
@@ -41,6 +41,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useLLMStore } from "@/store/llmStore";
+import { replaceSearchParamsKeepingHash } from "@/lib/oneShotUrlParams";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import { BookOpeningBriefPanel } from "./BookOpeningBriefPanel";
 import { BookOpeningIdeaInspirationSection } from "./BookOpeningIdeaInspirationSection";
@@ -108,6 +109,7 @@ export default function BookOpeningAgentPage() {
 function BookOpeningSession({ sessionId }: { sessionId: string }) {
   useUiTranslation("directorNext");
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const { loading: creationSetupLoading, readyForCreation: creationSetupReady, requireCreationSetup } = useCreationSetup();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -151,6 +153,17 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const autoInspiredRef = useRef(false);
   const followBottomRef = useRef(true);
+  const mountedRef = useRef(true);
+  const latestLocationRef = useRef(location);
+  const latestSearchParamsRef = useRef(searchParams);
+  latestLocationRef.current = location;
+  latestSearchParamsRef.current = searchParams;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const selectedProvider = useLLMStore((state) => state.provider.trim());
   const selectedModel = useLLMStore((state) => state.model.trim());
@@ -294,10 +307,24 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
       return response.data;
     },
     onSuccess: data => {
+      if (!mountedRef.current) return;
       setSubmittedTurnId(data.turnId);
       setDraft("");
       attachmentState.clearAttachments();
       setErrorBanner(null);
+      const currentSearchParams = latestSearchParamsRef.current;
+      const currentSessionId = currentSearchParams.get("sessionId")?.trim();
+      if (
+        (!currentSessionId || currentSessionId === sessionId)
+        && (currentSearchParams.has("referenceBookAnalysisId") || currentSearchParams.has("closeness"))
+      ) {
+        replaceSearchParamsKeepingHash(
+          navigate,
+          latestLocationRef.current,
+          currentSearchParams,
+          ["referenceBookAnalysisId", "closeness"],
+        );
+      }
     },
     onError: error => {
       setErrorBanner(error instanceof Error ? error.message : uiI18n.t("bookOpeningSendFailed", { ns: "directorNext" }));

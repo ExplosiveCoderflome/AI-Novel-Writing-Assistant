@@ -59,7 +59,7 @@ export async function createMarketCreativeBrief(payload: CreateMarketCreativeBri
 }
 
 export async function getMarketCreativeBrief(id: string) {
-  const { data } = await apiClient.get<ApiResponse<MarketCreativeBrief>>(`/market-radar/briefs/${id}`);
+  const { data } = await apiClient.get<ApiResponse<MarketCreativeBrief>>(`/market-radar/briefs/${encodeURIComponent(id)}`);
   return data;
 }
 

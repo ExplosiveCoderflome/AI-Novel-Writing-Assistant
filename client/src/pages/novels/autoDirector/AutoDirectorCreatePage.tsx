@@ -26,6 +26,7 @@ import { getMarketCreativeBrief, retryMarketCreativeBriefFoundation } from "@/ap
 import { createStyleProfileFromBookAnalysis, getStyleProfiles } from "@/api/styleEngine";
 import { generateCreativeCarryoverContract } from "@/api/creativeCarryoverContract";
 import { Button } from "@/components/ui/button";
+import { useOneShotSearchParamFlag } from "@/lib/oneShotUrlParams";
 import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
 import { isDemoRouteAvailable, useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { AppDialogContent, Dialog, DialogClose, DialogTrigger } from "@/components/ui/dialog";
@@ -110,6 +111,27 @@ function buildAutoDirectorCreateLink(taskId?: string, marketBriefId?: string): s
     : `/novels/auto-director?${searchParams.toString()}`;
 }
 
+export function buildManualCreateHref(input: {
+  bookAnalysisId?: string;
+  sourceDocumentId?: string;
+  referenceMode?: string;
+  referenceTitle?: string;
+}): string {
+  const searchParams = new URLSearchParams();
+  if (input.bookAnalysisId) searchParams.set("bookAnalysisId", input.bookAnalysisId);
+  if (input.sourceDocumentId) searchParams.set("sourceDocumentId", input.sourceDocumentId);
+  if (input.referenceMode) searchParams.set("referenceMode", input.referenceMode);
+  if (input.referenceTitle) searchParams.set("referenceTitle", input.referenceTitle);
+  const query = searchParams.toString();
+  return query ? `/novels/create?${query}` : "/novels/create";
+}
+
+export function buildMarketRadarHref(marketBriefId?: string): string {
+  return marketBriefId
+    ? `/market-radar?marketBriefId=${encodeURIComponent(marketBriefId)}`
+    : "/market-radar";
+}
+
 function completedThrough(stage: AutoDirectorCreateStageKey): Set<AutoDirectorCreateStageKey> {
   const index = STAGE_ORDER.indexOf(stage);
   return new Set(STAGE_ORDER.slice(0, Math.max(0, index + 1)));
@@ -137,6 +159,7 @@ function AutoDirectorCreatePage() {
   const legacyTaskIdFromQuery = searchParams.get("workflowTaskId")?.trim() ?? "";
   const normalizedTaskId = taskIdFromQuery || legacyTaskIdFromQuery;
   const marketBriefId = searchParams.get("marketBriefId")?.trim() ?? "";
+  const marketRadarHref = buildMarketRadarHref(marketBriefId);
   const referenceMode = searchParams.get("referenceMode") === "continuation" ? "continuation"
     : searchParams.get("referenceMode") === "adaptation" ? "adaptation"
       : "";
@@ -168,7 +191,7 @@ function AutoDirectorCreatePage() {
     createDefaultNovelBasicFormState(initialDraft || normalizedTaskId ? undefined : normalizeWritingLanguage(getLocale())),
     initialDraft?.basicForm ?? {},
   ));
-  const [referenceStartOpen, setReferenceStartOpen] = useState(searchParams.get("start") === "reference");
+  const [referenceStartOpen, setReferenceStartOpen] = useOneShotSearchParamFlag(searchParams, "start", "reference", { enabled: supportsReference });
   const [carryoverDialogOpen, setCarryoverDialogOpen] = useState(false);
   const [restoredWorkflowTask, setRestoredWorkflowTask] = useState<UnifiedTaskDetail | null>(null);
   const [activeStage, setActiveStage] = useState<AutoDirectorCreateStageKey>(
@@ -1043,7 +1066,12 @@ function AutoDirectorCreatePage() {
               </div>
             ) : null}
             <Button type="button" size="sm" variant="ghost" asChild>
-              <Link to="/novels/create">{uiI18n.t("manualCreate", {ns: "novelSetup"})}</Link>
+              <Link to={buildManualCreateHref({
+                bookAnalysisId: resolvedCarryoverAnalysisId,
+                sourceDocumentId: referenceDocumentId || basicForm.sourceKnowledgeDocumentId,
+                referenceMode: resolvedCarryoverMode,
+                referenceTitle: referenceTitle || activeCarryoverContract?.documentTitle || "",
+              })}>{uiI18n.t("manualCreate", {ns: "novelSetup"})}</Link>
             </Button>
           </div>
         </div>
@@ -1093,7 +1121,7 @@ function AutoDirectorCreatePage() {
               </p>
             </div>
             <Button type="button" variant="ghost" size="sm" className="shrink-0" asChild>
-              <Link to="/market-radar">{uiI18n.t("adjustRadarSignals", {ns: "novelSetup"})}</Link>
+              <Link to={marketRadarHref}>{uiI18n.t("adjustRadarSignals", {ns: "novelSetup"})}</Link>
             </Button>
           </div>
 
@@ -1178,7 +1206,7 @@ function AutoDirectorCreatePage() {
           <span className="text-muted-foreground">{uiI18n.t("startFromReferenceHint", {ns: "novelSetup"})}</span>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="secondary" size="sm" onClick={() => setReferenceStartOpen(true)}>{uiI18n.t("writeFromBook", {ns: "novelSetup"})}</Button>
-            <Button type="button" variant="outline" size="sm" asChild><Link to="/market-radar">{uiI18n.t("referenceTrendingGenres", {ns: "novelSetup"})}</Link></Button>
+            <Button type="button" variant="outline" size="sm" asChild><Link to={marketRadarHref}>{uiI18n.t("referenceTrendingGenres", {ns: "novelSetup"})}</Link></Button>
           </div>
         </div>
       ) : null}
