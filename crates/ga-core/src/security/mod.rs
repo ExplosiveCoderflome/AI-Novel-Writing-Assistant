@@ -164,6 +164,24 @@ impl Default for SecurityPolicy {
             "teams.exe",
             "ms-teams.exe",
             "zoom.exe",
+            "whatsapp.root.exe",
+            "whatsapp.exe",
+            "msedgewebview2.exe",
+            "webview2.exe",
+            "feishu.exe",
+            "lark.exe",
+            "dingtalk.exe",
+            "notion.exe",
+            "obsidian.exe",
+            "spotify.exe",
+            "steam.exe",
+            "steamwebhelper.exe",
+            "nvcontainer.exe",
+            "nvidia share.exe",
+            "microsoftedgeupdate.exe",
+            "searchhost.exe",
+            "widgets.exe",
+            "phoneexperiencehost.exe",
         ]
         .into_iter()
         .map(|s| s.to_string())
@@ -184,12 +202,16 @@ impl Default for SecurityPolicy {
 
 impl SecurityPolicy {
     pub fn load_or_default(path: &Path) -> Self {
+        let defaults = Self::default();
         if let Ok(raw) = fs::read_to_string(path) {
-            if let Ok(parsed) = serde_json::from_str::<Self>(&raw) {
+            if let Ok(mut parsed) = serde_json::from_str::<Self>(&raw) {
+                for proc_name in defaults.allowlisted_processes {
+                    parsed.allowlisted_processes.insert(proc_name);
+                }
                 return parsed;
             }
         }
-        Self::default()
+        defaults
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
