@@ -78,9 +78,15 @@
   </section>
 
 <script>
-async function jget(url) { return (await fetch(url)).json(); }
+async function jget(url) {
+  return (await fetch(url, { headers: { 'X-GA-Token': window.__GA_TOKEN__ || '' } })).json();
+}
 async function jpost(url, body) {
-  return (await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body || {}) })).json();
+  return (await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-GA-Token': window.__GA_TOKEN__ || '' },
+    body: JSON.stringify(body || {})
+  })).json();
 }
 function esc(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

@@ -376,27 +376,52 @@ fn scan_windows_and_unc_paths(text: &str, out: &mut BTreeSet<(usize, usize)>) {
     let lc = text.to_ascii_lowercase();
     let bytes = text.as_bytes();
 
-    // Windows user profile paths: C:\Users\<name>\...
-    let mut off = 0;
-    while let Some(rel) = lc[off..].find(":\\users\\") {
-        if rel >= 1 {
-            let start = off + rel - 1;
-            if bytes[start].is_ascii_alphabetic() {
-                let mut end = start + "C:\\Users\\".len();
-                while end < bytes.len()
-                    && !bytes[end].is_ascii_whitespace()
-                    && !matches!(bytes[end], b'"' | b'\'' | b',' | b';' | b')')
-                {
-                    end += 1;
+    // Windows user profile paths: C:\Users\<name>\... and C:/Users/<name>/...
+    for marker in [":\\users\\", ":/users/"] {
+        let mut off = 0;
+        while let Some(rel) = lc[off..].find(marker) {
+            if rel >= 1 {
+                let start = off + rel - 1;
+                if bytes[start].is_ascii_alphabetic() {
+                    let mut end = start + "C:\\Users\\".len();
+                    while end < bytes.len()
+                        && !bytes[end].is_ascii_whitespace()
+                        && !matches!(bytes[end], b'"' | b'\'' | b',' | b';' | b')')
+                    {
+                        end += 1;
+                    }
+                    if end > start + 10 {
+                        out.insert((start, end));
+                    }
+                    off = end;
+                    continue;
                 }
-                if end > start + 10 {
-                    out.insert((start, end));
-                }
-                off = end;
+            }
+            off += rel + marker.len();
+        }
+    }
+
+    // Mapped corporate/network drive paths: Z:\..., Z:/..., Y:\..., Y:/...
+    for prefix in ["z:\\", "z:/", "y:\\", "y:/"] {
+        let mut off = 0;
+        while let Some(rel) = lc[off..].find(prefix) {
+            let start = off + rel;
+            if start > 0 && bytes[start - 1].is_ascii_alphanumeric() {
+                off = start + prefix.len();
                 continue;
             }
+            let mut end = start + prefix.len();
+            while end < bytes.len()
+                && !bytes[end].is_ascii_whitespace()
+                && !matches!(bytes[end], b'"' | b'\'' | b',' | b';' | b')')
+            {
+                end += 1;
+            }
+            if end > start + prefix.len() {
+                out.insert((start, end));
+            }
+            off = end.max(start + prefix.len());
         }
-        off += rel + 8;
     }
 
     // UNC host paths: \\HOST\share...

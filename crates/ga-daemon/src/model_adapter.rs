@@ -290,9 +290,7 @@ impl VirtualModelAdapter {
                 ProviderKind::AgyCli => invoke_agy_cli(spec, prompt, json_schema, cwd),
                 ProviderKind::ClaudeCli => invoke_claude_cli(spec, prompt, json_schema, cwd),
                 ProviderKind::CodexCli => invoke_codex_cli(spec, prompt, cwd),
-                ProviderKind::OllamaHttp => Err(AdapterError::ProviderStatus(
-                    "OllamaHttp adapter activates in Stage 2".into(),
-                )),
+                ProviderKind::OllamaHttp => invoke_ollama_http(spec, prompt, json_schema),
                 ProviderKind::MockStatic => Err(AdapterError::ProviderStatus(
                     "MockStatic requires direct test harness".into(),
                 )),
@@ -307,6 +305,56 @@ impl VirtualModelAdapter {
             errors: errors.join(" | "),
         })
     }
+}
+
+fn invoke_ollama_http(
+    spec: &ProviderSpec,
+    prompt: &str,
+    json_schema: &Value,
+) -> Result<ModelCallResult, AdapterError> {
+    let base_url = env::var("GA_OLLAMA_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:11434".to_string());
+    let model = spec
+        .model
+        .clone()
+        .unwrap_or_else(|| "gemma4:e4b".to_string());
+    let url = format!("{}/api/chat", base_url.trim_end_matches('/'));
+    let agent = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(spec.timeout_secs.max(10)))
+        .build();
+    let payload = serde_json::json!({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": false,
+        "format": json_schema,
+        "options": {"temperature": 0.1},
+    });
+    let started = std::time::Instant::now();
+    let resp = agent
+        .post(&url)
+        .send_json(payload)
+        .map_err(|e| AdapterError::ProviderStatus(format!("ollama HTTP failed: {e}")))?;
+    let val: Value = resp
+        .into_json()
+        .map_err(|e| AdapterError::InvalidEnvelope(e.to_string()))?;
+    let raw_content = val
+        .get("message")
+        .and_then(|m| m.get("content"))
+        .and_then(|c| c.as_str())
+        .unwrap_or("")
+        .to_string();
+    let cut = crate::lane_c::apply_thinking_and_loop_cutoff(&raw_content, 1024);
+    let structured = crate::lane_c::repair_json_response(&cut.text).unwrap_or_else(|_| {
+        serde_json::json!({"reply": cut.text.trim()})
+    });
+    Ok(ModelCallResult {
+        provider: ProviderKind::OllamaHttp,
+        conversation_id: None,
+        structured_output: structured,
+        raw_response: cut.text,
+        duration_seconds: Some(started.elapsed().as_secs_f64()),
+        usage: None,
+    })
 }
 
 fn invoke_agy_cli(
@@ -461,5 +509,40 @@ mod tests {
             parse_agy_envelope(sample),
             Err(AdapterError::ProviderStatus(_))
         ));
+    }
+
+    #[test]
+    fn ollama_http_adapter_parses_and_repairs_json() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut sock, _)) = listener.accept() {
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf);
+                let body = r#"{"message":{"content":"```json\n{\"reply\":\"本地4090已响应\",}\n```"}}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes());
+                let _ = sock.flush();
+                let _ = sock.shutdown(std::net::Shutdown::Write);
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        });
+        env::set_var("GA_OLLAMA_URL", format!("http://{addr}"));
+        let spec = ProviderSpec {
+            kind: ProviderKind::OllamaHttp,
+            model: Some("gemma4:e4b".into()),
+            effort: None,
+            timeout_secs: 10,
+        };
+        let res = invoke_ollama_http(&spec, "hi", &serde_json::json!({"type":"object"})).unwrap();
+        env::remove_var("GA_OLLAMA_URL");
+        let _ = handle.join();
+        assert_eq!(res.provider, ProviderKind::OllamaHttp);
+        assert_eq!(res.structured_output["reply"], "本地4090已响应");
     }
 }

@@ -23,6 +23,10 @@ pub struct LessonCard {
     pub confidence: f64,
     pub status: String, // "active" | "superseded"
     pub created_at: String,
+    #[serde(default)]
+    pub hit_count: i64,
+    #[serde(default)]
+    pub last_hit_at: Option<String>,
 }
 
 impl MemoryStore {
@@ -43,6 +47,14 @@ impl MemoryStore {
                 ON lesson_cards(domain, status);
             ",
         )?;
+        // Idempotent v1.2 migrations for hit tracking (existing DBs silently ignore duplicates).
+        let _ = self.conn.execute(
+            "ALTER TABLE lesson_cards ADD COLUMN hit_count INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = self
+            .conn
+            .execute("ALTER TABLE lesson_cards ADD COLUMN last_hit_at TEXT", []);
         Ok(())
     }
 
@@ -107,13 +119,50 @@ impl MemoryStore {
             confidence: conf,
             status: "active".to_string(),
             created_at: now,
+            hit_count: 0,
+            last_hit_at: None,
         })
+    }
+
+    /// Increment recall hit counter for a lesson card (used for relevance & future pruning).
+    pub fn record_lesson_hit(&self, id: &str) -> Result<(), MemoryError> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "UPDATE lesson_cards SET hit_count = hit_count + 1, last_hit_at = ?1 WHERE id = ?2",
+            params![now, id],
+        )?;
+        Ok(())
+    }
+
+    /// Consolidate normalized-duplicate active lesson cards, marking older duplicates
+    /// `superseded` while keeping every row (Zero Deletion).
+    pub fn consolidate_duplicate_lessons(&self) -> Result<usize, MemoryError> {
+        let active = self.list_active_lessons(500)?;
+        let mut seen = std::collections::HashSet::new();
+        let mut superseded = 0usize;
+        for card in active {
+            let norm: String = card
+                .rule_text
+                .to_ascii_lowercase()
+                .chars()
+                .filter(|c| c.is_alphanumeric() || !c.is_ascii())
+                .collect();
+            let key = format!("{}::{norm}", card.domain.to_ascii_lowercase());
+            if !seen.insert(key) {
+                self.conn.execute(
+                    "UPDATE lesson_cards SET status = 'superseded' WHERE id = ?1",
+                    params![card.id],
+                )?;
+                superseded += 1;
+            }
+        }
+        Ok(superseded)
     }
 
     pub fn list_active_lessons(&self, limit: usize) -> Result<Vec<LessonCard>, MemoryError> {
         let cap = limit.max(1).min(200) as i64;
         let mut stmt = self.conn.prepare(
-            "SELECT id, domain, title, rule_text, evidence_ref, confidence, status, created_at
+            "SELECT id, domain, title, rule_text, evidence_ref, confidence, status, created_at, hit_count, last_hit_at
              FROM lesson_cards
              WHERE status = 'active'
              ORDER BY created_at DESC
@@ -245,6 +294,8 @@ fn row_to_lesson(r: &rusqlite::Row<'_>) -> rusqlite::Result<LessonCard> {
         confidence: r.get(5)?,
         status: r.get(6)?,
         created_at: r.get(7)?,
+        hit_count: r.get::<_, i64>(8).unwrap_or(0),
+        last_hit_at: r.get::<_, Option<String>>(9).unwrap_or(None),
     })
 }
 
@@ -295,6 +346,18 @@ mod tests {
         let hits = store.search_lessons("cloudfront vpc", 5).unwrap();
         assert!(!hits.is_empty());
         assert_eq!(hits[0].domain, "aws-placement");
+        store.record_lesson_hit(&hits[0].id).unwrap();
+        let after_hit = store.list_active_lessons(10).unwrap();
+        assert!(after_hit.iter().any(|c| c.id == hits[0].id && c.hit_count == 1));
+
+        store
+            .add_lesson_card("owner_correction", "Dup 1", "Always keep S3 outside VPC!", "e1", 0.9)
+            .unwrap();
+        store
+            .add_lesson_card("owner_correction", "Dup 2", "always keep s3 outside vpc", "e2", 0.9)
+            .unwrap();
+        let merged = store.consolidate_duplicate_lessons().unwrap();
+        assert_eq!(merged, 1);
         let _ = fs::remove_dir_all(dir);
     }
 }

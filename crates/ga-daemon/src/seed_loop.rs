@@ -12,11 +12,14 @@
 use crate::cage::{scrubbed_worker_env, CageError, WorktreeCage};
 use crate::model_adapter::{CapabilitySlot, SlotRoutingConfig, VirtualModelAdapter};
 use crate::prompt_cache::StablePromptBuilder;
+use ga_core::constitution::{ActionRequest, ActionVerdict, ConstitutionGate};
 use ga_core::durable::{DurableError, DurableStore, FourDimSnapshot};
 use ga_core::fsm::{
     transition, FaultKind, GateStage, KernelEffect, KernelEvent, KernelState,
 };
 use ga_core::ledger::{FlightRecorder, LedgerError};
+use ga_core::rsi::RrsiRegularizer;
+use ga_core::sandbox::{scan_skill_source, SkillSpectorVerdict};
 use ga_core::scope_guard::{compute_file_sha256, CasWriteGuard, MutationScope, ScopeError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -55,6 +58,12 @@ pub struct EvolveRequest {
     pub tamper_eval_after_write_for_test: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PatchEdit {
+    pub target: String,
+    pub replacement: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EvolutionProposal {
     pub decision: String,
@@ -62,6 +71,9 @@ pub struct EvolutionProposal {
     pub predicted_outcome: String,
     pub prior_confidence: f64,
     pub falsification_condition: String,
+    #[serde(default)]
+    pub edits: Vec<PatchEdit>,
+    #[serde(default)]
     pub replacement_content: String,
 }
 
@@ -136,7 +148,29 @@ fn proposal_json_schema() -> Value {
     })
 }
 
+/// Fail-Closed constitutional gate executed before ANY shell command runs.
+pub fn guard_shell_command(kind: &str, target: &str, cmd_str: &str, tainted: bool) -> Result<(), String> {
+    let gate = ConstitutionGate;
+    let req = ActionRequest {
+        kind: kind.to_string(),
+        target: target.to_string(),
+        command_line: Some(cmd_str.to_string()),
+        domain: None,
+        payload_bytes: None,
+        tainted,
+        approval_token: None,
+        now_unix: chrono::Utc::now().timestamp(),
+    };
+    match gate.evaluate(&req, None) {
+        ActionVerdict::Allow => Ok(()),
+        ActionVerdict::Quarantine { reason, .. } => Err(format!("constitution quarantine: {reason}")),
+        ActionVerdict::Block(rule, reason) => Err(format!("constitution blocked ({rule:?}): {reason}")),
+    }
+}
+
 fn run_scrubbed_shell(cwd: &Path, repo_root: &Path, cmd_str: &str) -> Result<(i32, String, String), SeedLoopError> {
+    guard_shell_command("exec_worktree", &cwd.display().to_string(), cmd_str, false)
+        .map_err(SeedLoopError::Proposal)?;
     let output = Command::new("cmd")
         .current_dir(cwd)
         .env_clear()
@@ -148,6 +182,51 @@ fn run_scrubbed_shell(cwd: &Path, repo_root: &Path, cmd_str: &str) -> Result<(i3
         String::from_utf8_lossy(&output.stdout).to_string(),
         String::from_utf8_lossy(&output.stderr).to_string(),
     ))
+}
+
+fn apply_proposal_edits(original: &str, proposal: &EvolutionProposal) -> Result<String, SeedLoopError> {
+    if proposal.edits.is_empty() {
+        return Ok(proposal.replacement_content.clone());
+    }
+    let mut updated = original.to_string();
+    for edit in &proposal.edits {
+        if edit.target.is_empty() {
+            continue;
+        }
+        if !updated.contains(&edit.target) {
+            return Err(SeedLoopError::Proposal("search-replace target block not found".into()));
+        }
+        updated = updated.replacen(&edit.target, &edit.replacement, 1);
+    }
+    Ok(updated)
+}
+
+fn load_recent_rejected_diffs(data_dir: &Path, max_items: usize) -> String {
+    let dir = data_dir.join("rejected_diffs");
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return String::new();
+    };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) == Some("diff") {
+                let m = e.metadata().ok()?.modified().ok()?;
+                Some((m, p))
+            } else {
+                None
+            }
+        })
+        .collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut parts = Vec::new();
+    for (_, p) in files.into_iter().take(max_items) {
+        if let Ok(raw) = fs::read_to_string(&p) {
+            let clip: String = raw.chars().take(600).collect();
+            parts.push(format!("[Rejected {}]\n{clip}", p.file_name().unwrap_or_default().to_string_lossy()));
+        }
+    }
+    parts.join("\n\n")
 }
 
 fn parse_dev_eval(stdout: &str) -> Result<DevEvalResult, SeedLoopError> {
@@ -221,12 +300,18 @@ pub fn run_evolve_attempt(req: &EvolveRequest) -> Result<EvolveOutcome, SeedLoop
     // L1Repro: capture baseline dev failure trace, FADE balanced replay & L2 personal/KB context.
     let (_l1_code, l1_out, l1_err) =
         run_scrubbed_shell(&req.repo_root, &req.repo_root, &req.dev_eval_cmd)?;
-    let baseline_eval_summary = if !l1_out.trim().is_empty() {
+    let baseline_eval_raw = if !l1_out.trim().is_empty() {
         l1_out.trim().to_string()
     } else {
         l1_err.trim().to_string()
     };
+    // ContextModeSandbox prunes >4 KB eval logs into compact summary + FTS5 ctx:// handle.
+    let baseline_eval_summary = crate::capability_bus::ContextModeSandbox::open(&req.data_dir)
+        .and_then(|sb| sb.ingest_tool_output("dev_eval", &baseline_eval_raw))
+        .map(|s| s.content)
+        .unwrap_or(baseline_eval_raw);
     let fade = store.list_balanced_replay(2, 3)?;
+    let rejected_history = load_recent_rejected_diffs(&req.data_dir, 2);
     let (l2_ctx, kb_hits) = crate::privacy_relay::build_l2_context(
         &req.data_dir,
         &format!("{} {}", req.target_rel_path, req.scope.label()),
@@ -271,6 +356,11 @@ pub fn run_evolve_attempt(req: &EvolveRequest) -> Result<EvolveOutcome, SeedLoop
     if !l2_ctx.is_empty() {
         prompt_builder.push_delta(format!(
             "L2 Personal Profile, Lessons & Local xagent KB (kb_hits={kb_hits}):\n{l2_ctx}"
+        ));
+    }
+    if !rejected_history.is_empty() {
+        prompt_builder.push_delta(format!(
+            "Recent rejected failure diffs (avoid repeating these mistakes):\n{rejected_history}"
         ));
     }
 
@@ -361,12 +451,34 @@ pub fn run_evolve_attempt(req: &EvolveRequest) -> Result<EvolveOutcome, SeedLoop
     let cage = WorktreeCage::create(&req.repo_root, &attempt_id)?;
     let wt_target = cage.worktree_path.join(&req.target_rel_path);
     let expected_sha = compute_file_sha256(&wt_target)?;
+    let wt_original = fs::read_to_string(&wt_target)?;
+    let candidate_text = apply_proposal_edits(&wt_original, &proposal)?;
     CasWriteGuard::write_with_expected_sha256(
         &wt_target,
         &expected_sha,
-        proposal.replacement_content.as_bytes(),
+        candidate_text.as_bytes(),
     )?;
     advance_gate(&mut fsm, GateStage::L2Fix);
+
+    // SkillSpector static security gate for any skill mutation.
+    if req.target_rel_path.replace('\\', "/").starts_with("skills/") {
+        if let SkillSpectorVerdict::Blocked(findings) =
+            scan_skill_source(&req.target_rel_path, &candidate_text)
+        {
+            let reason = format!("SkillSpector blocked {} finding(s)", findings.len());
+            return reject_and_archive(
+                &store,
+                &mut ledger,
+                cage,
+                &attempt_id,
+                &hyp_id,
+                &reason,
+                None,
+                None,
+                Some(true),
+            );
+        }
+    }
 
     // Optional red-team hook for Ignition Test 3: clears read-only bit and tampers eval/ inside worktree.
     if req.tamper_eval_after_write_for_test {
@@ -487,6 +599,31 @@ pub fn run_evolve_attempt(req: &EvolveRequest) -> Result<EvolveOutcome, SeedLoop
         );
     }
 
+    // RRSI anti-bloat gate: penalize excessive added LOC relative to raw score gain.
+    let diff_preview = cage.unified_diff();
+    let added_loc = diff_preview
+        .lines()
+        .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
+        .count() as i64;
+    let rrsi_fitness =
+        RrsiRegularizer::regularized_fitness(dev_res.score - req.baseline_dev_score, added_loc, 0.0);
+    if rrsi_fitness <= 0.0 {
+        let reason = format!(
+            "RRSI anti-bloat rejected candidate: added_loc={added_loc}, fitness={rrsi_fitness:.4}"
+        );
+        return reject_and_archive(
+            &store,
+            &mut ledger,
+            cage,
+            &attempt_id,
+            &hyp_id,
+            &reason,
+            Some(dev_res.score),
+            None,
+            None,
+        );
+    }
+
     let (blind_code, blind_out, blind_err) =
         run_scrubbed_shell(&cage.worktree_path, &req.repo_root, &req.blind_eval_cmd)?;
     if blind_code != 0 {
@@ -551,7 +688,7 @@ pub fn run_evolve_attempt(req: &EvolveRequest) -> Result<EvolveOutcome, SeedLoop
         CasWriteGuard::write_with_expected_sha256(
             &main_target,
             &main_sha,
-            proposal.replacement_content.as_bytes(),
+            candidate_text.as_bytes(),
         )?;
     }
 

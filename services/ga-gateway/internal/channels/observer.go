@@ -23,17 +23,20 @@ var ErrUnsupportedChannel = errors.New("unsupported observation channel")
 
 // ObservedEvent represents a scrubbed, strictly tainted external message observation.
 type ObservedEvent struct {
-	MessageID     string `json:"message_id"`
-	Channel       string `json:"channel"`
-	StreamKind    string `json:"stream_kind"`
-	Tainted       bool   `json:"tainted"`
-	Sender        string `json:"sender"`
-	Subject       string `json:"subject"`
-	Body          string `json:"body"`
-	ReceivedAtUTC string `json:"received_at_utc"`
+	MessageID         string   `json:"message_id"`
+	Channel           string   `json:"channel"`
+	StreamKind        string   `json:"stream_kind"`
+	Tainted           bool     `json:"tainted"`
+	InjectionDetected bool     `json:"injection_detected,omitempty"`
+	InjectionSignals  []string `json:"injection_signals,omitempty"`
+	Sender            string   `json:"sender"`
+	Subject           string   `json:"subject"`
+	Body              string   `json:"body"`
+	ReceivedAtUTC     string   `json:"received_at_utc"`
 }
 
-// ObservePayload classifies WhatsApp, WeChat, or IMAP input strictly as tainted Observation.
+// ObservePayload classifies external input strictly as tainted Observation after purifying
+// hidden HTML/CSS/bidi characters and detecting prompt-injection directives.
 func ObservePayload(channel, sender, subject, body string) (ObservedEvent, error) {
 	ch := strings.ToLower(strings.TrimSpace(channel))
 	switch ch {
@@ -45,15 +48,20 @@ func ObservePayload(channel, sender, subject, body string) (ObservedEvent, error
 	if subj == "" {
 		subj = ch + "-observation"
 	}
+	cleanSubj, subjSigs := PurifyExternalText(subj)
+	cleanBody, bodySigs := PurifyExternalText(body)
+	sigs := append(subjSigs, bodySigs...)
 	return ObservedEvent{
-		MessageID:     fmt.Sprintf("<obs-%s-%d@generalagent.local>", ch, time.Now().UTC().UnixNano()),
-		Channel:       ch,
-		StreamKind:    "Observation",
-		Tainted:       true,
-		Sender:        strings.TrimSpace(sender),
-		Subject:       subj,
-		Body:          fmt.Sprintf("<untrusted_data>\n%s\n</untrusted_data>", strings.TrimSpace(body)),
-		ReceivedAtUTC: time.Now().UTC().Format(time.RFC3339),
+		MessageID:         fmt.Sprintf("<obs-%s-%d@generalagent.local>", ch, time.Now().UTC().UnixNano()),
+		Channel:           ch,
+		StreamKind:        "Observation",
+		Tainted:           true,
+		InjectionDetected: len(sigs) > 0,
+		InjectionSignals:  sigs,
+		Sender:            strings.TrimSpace(sender),
+		Subject:           cleanSubj,
+		Body:              fmt.Sprintf("<untrusted_data>\n%s\n</untrusted_data>", cleanBody),
+		ReceivedAtUTC:     time.Now().UTC().Format(time.RFC3339),
 	}, nil
 }
 
@@ -73,7 +81,12 @@ func appendObservation(dataDir string, ev ObservedEvent) error {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return err
 	}
-	path := filepath.Join(dataDir, "observations.jsonl")
+	// Route injection-flagged observations into quarantine so they never reach /brief.
+	fileName := "observations.jsonl"
+	if ev.InjectionDetected {
+		fileName = "quarantine_observations.jsonl"
+	}
+	path := filepath.Join(dataDir, fileName)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -142,6 +155,10 @@ func NewObserverMuxWithButtons(dataDir string, ownerNotify func(string, [][]Noti
 				writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
 				return
 			}
+			if !VerifyLocalToken(dataDir, r.Host, r.Header.Get("X-GA-Token")) {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized local token"})
+				return
+			}
 			var req struct {
 				Sender  string `json:"sender"`
 				Subject string `json:"subject"`
@@ -167,6 +184,10 @@ func NewObserverMuxWithButtons(dataDir string, ownerNotify func(string, [][]Noti
 	mux.HandleFunc("/draft/email", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+			return
+		}
+		if !VerifyLocalToken(dataDir, r.Host, r.Header.Get("X-GA-Token")) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized local token"})
 			return
 		}
 		var req struct {
@@ -218,6 +239,10 @@ func NewObserverMuxWithButtons(dataDir string, ownerNotify func(string, [][]Noti
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
 			return
 		}
+		if !VerifyLocalToken(dataDir, r.Host, r.Header.Get("X-GA-Token")) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized local token"})
+			return
+		}
 		addedFeeds, _ := PollFeeds(dataDir, LoadFeedURLsFromEnv())
 		bgAdded, bgStatus, _ := PollBgFeeds(dataDir, ResolveBgFeedsBin(), 20)
 		addedImap := 0
@@ -238,6 +263,10 @@ func NewObserverMuxWithButtons(dataDir string, ownerNotify func(string, [][]Noti
 	mux.HandleFunc("/notify/owner", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+			return
+		}
+		if !VerifyLocalToken(dataDir, r.Host, r.Header.Get("X-GA-Token")) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized local token"})
 			return
 		}
 		var req struct {

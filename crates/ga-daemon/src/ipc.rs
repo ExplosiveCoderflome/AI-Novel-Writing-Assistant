@@ -22,10 +22,12 @@ pub struct ControlState {
     pub ledger_lock: Mutex<()>,
     pub autonomy: Arc<AutonomyHandle>,
     pub autonomy_cfg: AutonomyConfig,
+    pub control_token: String,
 }
 
 impl ControlState {
     pub fn new(repo_root: &Path, data_dir: &Path) -> Self {
+        let control_token = crate::ipc_auth::load_or_create_control_token(data_dir);
         Self {
             halted: AtomicBool::new(false),
             repo_root: repo_root.to_path_buf(),
@@ -37,6 +39,7 @@ impl ControlState {
             ledger_lock: Mutex::new(()),
             autonomy: Arc::new(AutonomyHandle::default()),
             autonomy_cfg: AutonomyConfig::default(),
+            control_token,
         }
     }
 }
@@ -74,6 +77,9 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
     let target = parts[1];
 
     let mut content_length = 0usize;
+    let mut host_hdr = String::new();
+    let mut origin_hdr = String::new();
+    let mut token_hdr = String::new();
     loop {
         let mut header = String::new();
         let n = reader.read_line(&mut header)?;
@@ -81,8 +87,16 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
             break;
         }
         if let Some((k, v)) = header.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("content-length") {
-                content_length = v.trim().parse().unwrap_or(0);
+            let kn = k.trim();
+            let vn = v.trim();
+            if kn.eq_ignore_ascii_case("content-length") {
+                content_length = vn.parse().unwrap_or(0);
+            } else if kn.eq_ignore_ascii_case("host") {
+                host_hdr = vn.to_string();
+            } else if kn.eq_ignore_ascii_case("origin") {
+                origin_hdr = vn.to_string();
+            } else if kn.eq_ignore_ascii_case("x-ga-token") {
+                token_hdr = vn.to_string();
             }
         }
     }
@@ -93,11 +107,22 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
     }
 
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    if let Err((code, msg)) = crate::ipc_auth::verify_request_auth(
+        method,
+        path,
+        &host_hdr,
+        &origin_hdr,
+        &token_hdr,
+        &state.control_token,
+    ) {
+        return write_json(&mut stream, code, json!({"error": msg}));
+    }
     match (method, path) {
         ("GET", "/") | ("GET", "/index.html") => {
-            let html = include_str!("../../../web/index.html");
+            let raw_html = include_str!("../../../web/index.html");
+            let html = crate::ipc_auth::inject_token_into_html(raw_html, &state.control_token);
             let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'self' 'unsafe-inline'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
                 html.len()
             );
             stream.write_all(resp.as_bytes())?;
@@ -189,6 +214,9 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
             if let Ok(mut q) = state.steers.lock() {
                 q.push(msg.clone());
             }
+            if let Ok(store) = ga_core::durable::DurableStore::open(&state.data_dir.join("control.sqlite")) {
+                let _ = store.enqueue_event("steer", "owner", &json!({"message": msg}).to_string());
+            }
             let _guard = state.ledger_lock.lock();
             if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
                 let _ = rec.append("p1-steer", "owner_steer", "owner", json!({"message": msg}));
@@ -262,14 +290,27 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<ControlState>) -> std::i
             } else {
                 crate::privacy_relay::RelayModelMode::LiveAgy
             };
+            let sens_str = val.get("sensitivity").and_then(|v| v.as_str()).unwrap_or("personal");
+            let sensitivity = if sens_str.eq_ignore_ascii_case("corp_confidential") {
+                ga_core::privacy::Sensitivity::CorpConfidential
+            } else if sens_str.eq_ignore_ascii_case("public") {
+                ga_core::privacy::Sensitivity::Public
+            } else {
+                ga_core::privacy::Sensitivity::Personal
+            };
+            let force_local = val.get("force_local").and_then(|v| v.as_bool()).unwrap_or(false)
+                || prompt.starts_with("纯本地:")
+                || prompt.starts_with("纯本地：")
+                || prompt.to_ascii_lowercase().starts_with("local:");
             let req = crate::privacy_relay::RelayRequest {
                 repo_root: state.repo_root.clone(),
                 data_dir: state.data_dir.clone(),
                 prompt,
                 corp_terms,
-                sensitivity: ga_core::privacy::Sensitivity::Personal,
+                sensitivity,
                 presidio_url,
                 require_presidio: val.get("require_presidio").and_then(|v| v.as_bool()).unwrap_or(true),
+                force_local,
                 mode,
             };
             let _guard = state.ledger_lock.lock();
