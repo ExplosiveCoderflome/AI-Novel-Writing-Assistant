@@ -268,6 +268,52 @@ test("VectorStoreService: ensurePayloadIndexes 404 rejects ensureCollection and 
   assert.equal(createCalls, 2);
 });
 
+test("VectorStoreService: assertReadOnlyCollection 404 invalidates cache so next ensureCollection recreates", async (t) => {
+  let collectionExists = true;
+  let createCalls = 0;
+  let getCalls = 0;
+
+  withRagConfigAndFetch(t, async (url, init = {}) => {
+    const method = init.method ?? "GET";
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("/index") && method === "PUT") {
+      return Response.json({ status: "ok" });
+    }
+    if (method === "GET") {
+      getCalls += 1;
+      return collectionExists
+        ? Response.json({ result: { config: { params: { vectors: { size: 768 } } } } })
+        : new Response("not found", { status: 404 });
+    }
+    if (method === "PUT") {
+      collectionExists = true;
+      createCalls += 1;
+      return Response.json({ status: "ok" });
+    }
+    return new Response("unexpected", { status: 500 });
+  });
+
+  const service = new VectorStoreService();
+  ragConfig.qdrantUrl = "http://127.0.0.1:6333";
+  ragConfig.qdrantCollection = "readonly_404_kb_v1";
+
+  await service.ensureCollection(768);
+  assert.equal(createCalls, 0);
+  const getsAfterEnsure = getCalls;
+
+  // External deletion while the process still holds an ensured-collection cache
+  collectionExists = false;
+  await assert.rejects(
+    () => service.assertReadOnlyCollection(768),
+    (error) => error?.name === "RagIndexUnavailableError" || /知识库索引尚未就绪/.test(String(error?.message ?? error)),
+  );
+
+  // Without cache invalidation, ensureCollection would skip the GET and leave the missing collection unrecreated
+  await service.ensureCollection(768);
+  assert.equal(createCalls, 1);
+  assert.ok(getCalls > getsAfterEnsure);
+});
+
 test("VectorStoreService: stale 404 from previous collection does not evict new collection cache and trailing slashes normalize", async (t) => {
   let releaseOldDelete;
   const oldDeleteGate = new Promise((resolve) => {

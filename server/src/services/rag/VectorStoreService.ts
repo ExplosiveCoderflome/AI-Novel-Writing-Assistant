@@ -397,8 +397,12 @@ export class VectorStoreService {
   async assertReadOnlyCollection(dimension?: number): Promise<void> {
     return protectRagRead(async () => {
       try {
-      const response = await this.fetchWithTimeout(toCollectionUrl(""), {headers: buildHeaders()});
+      const collectionBaseUrl = toCollectionUrl("");
+      const response = await this.fetchWithTimeout(collectionBaseUrl, {headers: buildHeaders()});
       if (!response.ok) {
+        if (response.status === 404) {
+          this.invalidateCollectionCache(collectionBaseUrl);
+        }
         await consumeResponseBody(response);
         throw new RagIndexUnavailableError();
       }
