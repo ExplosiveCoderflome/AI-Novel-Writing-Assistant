@@ -7,6 +7,7 @@ mod cage;
 mod capability_bus;
 mod gpu_governor;
 mod ipc;
+mod ipc_auth;
 mod ipc_v11;
 mod lane_c;
 mod model_adapter;
@@ -219,6 +220,7 @@ fn run_relay(args: &[String]) {
         sensitivity: Sensitivity::Personal,
         presidio_url,
         require_presidio,
+        force_local: has_flag(args, "--local"),
         mode,
     };
     match run_lane_b_relay(&req) {

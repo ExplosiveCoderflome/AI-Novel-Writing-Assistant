@@ -83,6 +83,8 @@ pub fn is_forbidden_backup_path(rel_path: &str) -> bool {
         ".key",
         ".pem",
         ".env",
+        "control.token",
+        "corp_terms.local",
         "workspaces",
         "ca_ts_eval",
         "mail_drafts",

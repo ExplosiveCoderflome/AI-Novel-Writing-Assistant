@@ -7,7 +7,7 @@
 //! No physical `DELETE` methods exist by constitutional design (Constitution 1).
 
 pub mod gates;
-pub use gates::{AutonomyTarget, DecisionGate};
+pub use gates::{AutonomyTarget, DecisionGate, InboxEvent};
 
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};

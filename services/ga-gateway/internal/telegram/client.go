@@ -229,13 +229,31 @@ func (c *Client) daemonBaseURL() string {
 	return "http://" + strings.TrimRight(addr, "/")
 }
 
+func (c *Client) controlToken() string {
+	if strings.TrimSpace(c.cfg.DataDir) == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(c.cfg.DataDir, "control.token"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
 func (c *Client) daemonGet(path string, timeout time.Duration) ([]byte, error) {
 	base := c.daemonBaseURL()
 	if base == "" {
 		return nil, errors.New("daemon_addr not configured")
 	}
 	cli := &http.Client{Timeout: timeout}
-	resp, err := cli.Get(base + path)
+	req, err := http.NewRequest(http.MethodGet, base+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if tok := c.controlToken(); tok != "" {
+		req.Header.Set("X-GA-Token", tok)
+	}
+	resp, err := cli.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +278,15 @@ func (c *Client) daemonPost(path string, payload any, timeout time.Duration) ([]
 		return nil, err
 	}
 	cli := &http.Client{Timeout: timeout}
-	resp, err := cli.Post(base+path, "application/json", bytes.NewReader(raw))
+	req, err := http.NewRequest(http.MethodPost, base+path, bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if tok := c.controlToken(); tok != "" {
+		req.Header.Set("X-GA-Token", tok)
+	}
+	resp, err := cli.Do(req)
 	if err != nil {
 		return nil, err
 	}

@@ -13,7 +13,7 @@ use ga_core::memory::{BenchCard, MemoryStore};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -42,6 +42,7 @@ pub struct AutonomyHandle {
     pub last_tick_utc: Mutex<Option<String>>,
     pub cycles_completed: AtomicU64,
     pub last_backup_utc: Mutex<Option<String>>,
+    pub active_workers: AtomicUsize,
 }
 
 impl Default for AutonomyHandle {
@@ -51,6 +52,7 @@ impl Default for AutonomyHandle {
             last_tick_utc: Mutex::new(None),
             cycles_completed: AtomicU64::new(0),
             last_backup_utc: Mutex::new(None),
+            active_workers: AtomicUsize::new(0),
         }
     }
 }
@@ -108,7 +110,71 @@ pub fn ensure_default_targets(data_dir: &Path, cfg: &AutonomyConfig) -> Result<(
             )
             .map_err(|e| e.to_string())?;
     }
+    if !has_id("nightly-memory-maintenance") {
+        store
+            .upsert_autonomy_target(
+                "nightly-memory-maintenance",
+                "memory_maintenance",
+                &json!({"xagent_dir": r"C:\Users\lilin\xagent\kb", "hot_ttl_days": 7}).to_string(),
+                true,
+                43_200,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    if !has_id("daily-owner-brief") {
+        store
+            .upsert_autonomy_target(
+                "daily-owner-brief",
+                "daily_brief",
+                &json!({"quiet_start_hour": 23, "quiet_end_hour": 8}).to_string(),
+                true,
+                86_400,
+            )
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
+}
+
+fn process_queued_inbox_events(state: &ControlState) {
+    let Ok(store) = DurableStore::open(&state.data_dir.join("control.sqlite")) else {
+        return;
+    };
+    let queued = store.list_events(Some("queued"), 5).unwrap_or_default();
+    for ev in queued {
+        let _ = store.mark_event_status(&ev.id, "processing", None);
+        let payload: Value = serde_json::from_str(&ev.payload_json).unwrap_or_else(|_| json!({}));
+        if ev.kind == "steer" {
+            let msg = payload.get("message").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if let Ok(mem) = MemoryStore::open(&state.data_dir.join("memory.sqlite")) {
+                let tok = (msg.chars().count() / 4).max(1) as i64;
+                let _ = mem.append_raw_turn(&format!("{}-steer", ev.id), msg, tok);
+            }
+            {
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                    let _ = rec.append(
+                        &ev.id,
+                        "inbox_steer_consumed",
+                        "autonomy",
+                        json!({"source": ev.source, "chars": msg.chars().count()}),
+                    );
+                }
+            }
+            let _ = store.mark_event_status(&ev.id, "done", Some("{\"consumed\":true}"));
+        } else {
+            let _ = store.mark_event_status(&ev.id, "done", Some("{\"ignored_kind\":true}"));
+        }
+    }
+}
+
+fn is_quiet_hours(start_hour: u32, end_hour: u32) -> bool {
+    use chrono::Timelike;
+    let h = chrono::Local::now().hour();
+    if start_hour > end_hour {
+        h >= start_hour || h < end_hour
+    } else {
+        h >= start_hour && h < end_hour
+    }
 }
 
 /// Spawn the background 24x7 scheduler thread guarded by `state.halted` and `autonomy.paused`.
@@ -147,6 +213,9 @@ pub fn spawn_autonomy_thread(state: Arc<ControlState>, cfg: AutonomyConfig) {
             }
         }
 
+        // 1. Drain persistent event_inbox (e.g. Telegram /steer surviving restarts).
+        process_queued_inbox_events(&state);
+
         let in_boot_grace = state.started_at.elapsed() < Duration::from_secs(120);
         let targets = store.list_autonomy_targets().unwrap_or_default();
         for t in targets {
@@ -156,13 +225,23 @@ pub fn spawn_autonomy_thread(state: Arc<ControlState>, cfg: AutonomyConfig) {
             if in_boot_grace && (t.kind == "machine_b_health" || t.kind == "ca_ts_evolve") {
                 continue;
             }
-            if t.last_run_unix == 0 && t.kind == "cold_backup" {
-                // Defer initial backup slightly until owner triggers or interval elapses after boot.
+            if t.last_run_unix == 0 && (t.kind == "cold_backup" || t.kind == "daily_brief") {
                 let _ = store.mark_target_run(&t.id, now, "scheduled", None);
                 continue;
             }
             if now.saturating_sub(t.last_run_unix) >= t.cadence_secs {
-                let _ = run_target_cycle(&state, &t.id, false);
+                // Async bounded worker pool (max 2) so slow targets never block the scheduler.
+                if state.autonomy.active_workers.load(Ordering::SeqCst) >= 2 {
+                    break;
+                }
+                let _ = store.mark_target_run(&t.id, now, "running", None);
+                let st_bg = Arc::clone(&state);
+                let tid = t.id.clone();
+                st_bg.autonomy.active_workers.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let _ = run_target_cycle(&st_bg, &tid, false);
+                    st_bg.autonomy.active_workers.fetch_sub(1, Ordering::SeqCst);
+                });
             }
         }
     });
@@ -243,6 +322,61 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
         }
         "seed_evolve" => crate::autonomy_evolve::run_seed_evolve_target(state, target_id, &cfg_val, dry_run)?,
         "ca_ts_evolve" => crate::autonomy_evolve::run_ca_ts_evolve_target(state, target_id, &cfg_val, dry_run)?,
+        "memory_maintenance" => {
+            let xagent_dir = cfg_val
+                .get("xagent_dir")
+                .and_then(|v| v.as_str())
+                .unwrap_or(r"C:\Users\lilin\xagent\kb");
+            let ttl_days = cfg_val.get("hot_ttl_days").and_then(|v| v.as_i64()).unwrap_or(7);
+            let mut decayed = 0usize;
+            let mut consolidated = 0usize;
+            if let Ok(mem) = MemoryStore::open(&state.data_dir.join("memory.sqlite")) {
+                decayed = mem.run_decay_sweep(now, ttl_days * 86_400).unwrap_or(0);
+                consolidated = mem.consolidate_duplicate_lessons().unwrap_or(0);
+            }
+            let kb_stats = if !dry_run && Path::new(xagent_dir).is_dir() {
+                ga_core::memory::LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))
+                    .and_then(|idx| idx.sync_markdown_root(Path::new(xagent_dir)))
+                    .ok()
+            } else {
+                None
+            };
+            let res = json!({
+                "decayed_issues": decayed,
+                "consolidated_lessons": consolidated,
+                "kb_sync": kb_stats,
+            });
+            let _ = store.mark_target_run(&target.id, now, "ok", None);
+            let _lg = state.ledger_lock.lock();
+            if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                let _ = rec.append(target_id, "memory_maintenance_completed", "autonomy", res.clone());
+            }
+            res
+        }
+        "daily_brief" => {
+            let qs = cfg_val.get("quiet_start_hour").and_then(|v| v.as_u64()).unwrap_or(23) as u32;
+            let qe = cfg_val.get("quiet_end_hour").and_then(|v| v.as_u64()).unwrap_or(8) as u32;
+            if !dry_run && is_quiet_hours(qs, qe) {
+                let _ = store.mark_target_run(&target.id, now, "quiet_hours_deferred", None);
+                return Ok(json!({"deferred": true, "reason": "quiet_hours"}));
+            }
+            let kb_docs = ga_core::memory::LocalKbIndex::open(&state.data_dir.join("kb_index.sqlite"))
+                .ok()
+                .and_then(|i| i.active_doc_count().ok())
+                .unwrap_or(0);
+            let pending = store.list_decision_gates(Some("pending")).unwrap_or_default().len();
+            let digest = format!(
+                "【GeneralAgent 每日简报】\n运行状态：正常 | 待确认事项：{pending} 项\n记忆知识库：xagent {kb_docs} 篇\n累计自主巡检：{} 轮\n（免打扰时段 {qs}:00-{qe}:00 不打扰）",
+                state.autonomy.cycles_completed.load(Ordering::SeqCst)
+            );
+            let sent = if dry_run {
+                false
+            } else {
+                notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &digest, Some(&state.control_token), None)
+            };
+            let _ = store.mark_target_run(&target.id, now, if sent { "sent" } else { "dry_or_offline" }, None);
+            json!({"sent": sent, "digest": digest})
+        }
         other => {
             let _ = store.mark_target_run(&target.id, now, "unsupported_kind", None);
             return Err(format!("unsupported target kind: {other}"));
@@ -328,8 +462,12 @@ pub fn create_gate_and_notify(
             {"text": "❌ 拒绝 / 保持暂停", "callback_data": format!("gate:reject:{}", gate.id)}
         ]
     ]);
-    let notified =
-        notify_owner_via_gateway(&state.autonomy_cfg.gateway_notify_url, &card, Some(buttons));
+    let notified = notify_owner_via_gateway(
+        &state.autonomy_cfg.gateway_notify_url,
+        &card,
+        Some(&state.control_token),
+        Some(buttons),
+    );
     Ok((gate, notified))
 }
 
@@ -392,7 +530,12 @@ pub fn decide_gate(
 }
 
 /// Best-effort loopback push to `ga-gateway /notify/owner` (Constitution 3: owner-only).
-pub fn notify_owner_via_gateway(url: &str, text: &str, buttons: Option<Value>) -> bool {
+pub fn notify_owner_via_gateway(
+    url: &str,
+    text: &str,
+    control_token: Option<&str>,
+    buttons: Option<Value>,
+) -> bool {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(3))
         .build();
@@ -401,7 +544,13 @@ pub fn notify_owner_via_gateway(url: &str, text: &str, buttons: Option<Value>) -
     } else {
         json!({"text": text})
     };
-    agent.post(url).send_json(payload).is_ok()
+    let mut req = agent.post(url);
+    if let Some(tok) = control_token {
+        if !tok.is_empty() {
+            req = req.set("X-GA-Token", tok);
+        }
+    }
+    req.send_json(payload).is_ok()
 }
 
 pub fn build_autonomy_status(state: &ControlState) -> Value {

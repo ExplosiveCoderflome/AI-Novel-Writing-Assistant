@@ -543,4 +543,15 @@ mod tests {
             None
         );
     }
+
+    #[test]
+    fn redacts_forward_slash_user_and_mapped_drive_paths() {
+        let mut vault = VaultMap::new();
+        let text = "Compare C:/Users/alice/notes.md with Z:\\ca-ts\\secret.pptx and Z:/tra/out.xlsx.";
+        let (redacted, _rep) = vault.redact_with_spans(text, &[], &[]);
+        assert!(!redacted.contains("C:/Users/alice/notes.md"));
+        assert!(!redacted.contains("Z:\\ca-ts\\secret.pptx"));
+        assert!(!redacted.contains("Z:/tra/out.xlsx"));
+        assert!(egress_dlp_check(&redacted, &vault, &[]).is_ok());
+    }
 }

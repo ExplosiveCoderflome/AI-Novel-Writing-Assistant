@@ -41,6 +41,18 @@ pub struct AutonomyTarget {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InboxEvent {
+    pub id: String,
+    pub kind: String,
+    pub source: String,
+    pub payload_json: String,
+    pub status: String, // "queued" | "processing" | "done" | "failed"
+    pub result_json: Option<String>,
+    pub created_at: String,
+    pub finished_at: Option<String>,
+}
+
 impl DurableStore {
     pub(super) fn init_v11_gates_schema(&self) -> Result<(), DurableError> {
         self.conn.execute_batch(
@@ -69,9 +81,104 @@ impl DurableStore {
                 paused_by_gate_id TEXT,
                 updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS event_inbox (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                source TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                result_json TEXT,
+                created_at TEXT NOT NULL,
+                finished_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS consumed_approval_nonces (
+                nonce TEXT PRIMARY KEY,
+                gate_id TEXT NOT NULL,
+                consumed_at TEXT NOT NULL
+            );
             ",
         )?;
         Ok(())
+    }
+
+    /// Persist a new event in `event_inbox` (survives restarts; zero deletion).
+    pub fn enqueue_event(
+        &self,
+        kind: &str,
+        source: &str,
+        payload_json: &str,
+    ) -> Result<InboxEvent, DurableError> {
+        let id = random_hex_id("evt", 6);
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO event_inbox (id, kind, source, payload_json, status, result_json, created_at, finished_at)
+             VALUES (?1, ?2, ?3, ?4, 'queued', NULL, ?5, NULL)",
+            params![id, kind, source, payload_json, now],
+        )?;
+        Ok(InboxEvent {
+            id,
+            kind: kind.to_string(),
+            source: source.to_string(),
+            payload_json: payload_json.to_string(),
+            status: "queued".to_string(),
+            result_json: None,
+            created_at: now,
+            finished_at: None,
+        })
+    }
+
+    pub fn list_events(
+        &self,
+        status_filter: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<InboxEvent>, DurableError> {
+        let cap = limit.clamp(1, 200) as i64;
+        let sql = if status_filter.is_some() {
+            "SELECT id, kind, source, payload_json, status, result_json, created_at, finished_at
+             FROM event_inbox WHERE status = ?1 ORDER BY created_at ASC LIMIT ?2"
+        } else {
+            "SELECT id, kind, source, payload_json, status, result_json, created_at, finished_at
+             FROM event_inbox ORDER BY created_at DESC LIMIT ?1"
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = if let Some(st) = status_filter {
+            stmt.query_map(params![st, cap], row_to_event)?
+        } else {
+            stmt.query_map(params![cap], row_to_event)?
+        };
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn mark_event_status(
+        &self,
+        id: &str,
+        status: &str,
+        result_json: Option<&str>,
+    ) -> Result<(), DurableError> {
+        let finished = if matches!(status, "done" | "failed") {
+            Some(Utc::now().to_rfc3339())
+        } else {
+            None
+        };
+        self.conn.execute(
+            "UPDATE event_inbox SET status = ?1, result_json = ?2, finished_at = ?3 WHERE id = ?4",
+            params![status, result_json, finished, id],
+        )?;
+        Ok(())
+    }
+
+    /// Record a NOCA `ApprovalToken` nonce; returns `false` if already consumed (anti-replay).
+    pub fn record_consumed_nonce(&self, nonce: &str, gate_id: &str) -> Result<bool, DurableError> {
+        let now = Utc::now().to_rfc3339();
+        let inserted = self.conn.execute(
+            "INSERT OR IGNORE INTO consumed_approval_nonces (nonce, gate_id, consumed_at) VALUES (?1, ?2, ?3)",
+            params![nonce, gate_id, now],
+        )?;
+        Ok(inserted == 1)
     }
 
     pub fn create_decision_gate(
@@ -230,6 +337,19 @@ impl DurableStore {
     }
 }
 
+fn row_to_event(r: &rusqlite::Row<'_>) -> rusqlite::Result<InboxEvent> {
+    Ok(InboxEvent {
+        id: r.get(0)?,
+        kind: r.get(1)?,
+        source: r.get(2)?,
+        payload_json: r.get(3)?,
+        status: r.get(4)?,
+        result_json: r.get(5)?,
+        created_at: r.get(6)?,
+        finished_at: r.get(7)?,
+    })
+}
+
 fn row_to_gate(r: &rusqlite::Row<'_>) -> rusqlite::Result<DecisionGate> {
     Ok(DecisionGate {
         id: r.get(0)?,
@@ -280,6 +400,16 @@ mod tests {
         let after = store.list_autonomy_targets().unwrap();
         assert!(after[0].paused_by_gate_id.is_none());
         assert_eq!(store.list_decision_gates(None).unwrap().len(), 1);
+
+        // Event inbox lifecycle
+        let ev = store.enqueue_event("steer", "owner", "{\"msg\":\"hi\"}").unwrap();
+        assert_eq!(store.list_events(Some("queued"), 10).unwrap().len(), 1);
+        store.mark_event_status(&ev.id, "done", Some("{\"ok\":true}")).unwrap();
+        assert!(store.list_events(Some("queued"), 10).unwrap().is_empty());
+
+        // NOCA nonce anti-replay
+        assert!(store.record_consumed_nonce("nonce-1", &g.id).unwrap());
+        assert!(!store.record_consumed_nonce("nonce-1", &g.id).unwrap());
         let _ = fs::remove_dir_all(dir);
     }
 }

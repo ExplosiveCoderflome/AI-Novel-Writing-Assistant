@@ -56,6 +56,27 @@ fn flag_value(args: &[String], flag: &str) -> Option<String> {
     None
 }
 
+fn load_control_token() -> String {
+    let candidates = [
+        PathBuf::from(".ga-data").join("control.token"),
+        env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().and_then(|d| d.parent()).and_then(|d| d.parent()).map(|r| r.join(".ga-data").join("control.token")))
+            .unwrap_or_default(),
+    ];
+    for p in candidates {
+        if p.is_file() {
+            if let Ok(raw) = std::fs::read_to_string(p) {
+                let t = raw.trim().to_string();
+                if !t.is_empty() {
+                    return t;
+                }
+            }
+        }
+    }
+    String::new()
+}
+
 fn http_request(addr: &str, method: &str, path: &str, body: Option<&str>) -> Result<String, String> {
     let sock: SocketAddr = addr
         .parse()
@@ -67,8 +88,14 @@ fn http_request(addr: &str, method: &str, path: &str, body: Option<&str>) -> Res
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
 
     let payload = body.unwrap_or("");
+    let tok = load_control_token();
+    let tok_hdr = if tok.is_empty() {
+        String::new()
+    } else {
+        format!("X-GA-Token: {tok}\r\n")
+    };
     let req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n{tok_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n{payload}",
         payload.len()
     );
     stream

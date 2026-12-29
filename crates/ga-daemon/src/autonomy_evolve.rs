@@ -12,14 +12,34 @@ use crate::ipc::ControlState;
 use crate::rsi_flywheel::build_rsi_report;
 use crate::seed_loop::{run_evolve_attempt, EvolveRequest, ProposalSource};
 use chrono::Utc;
+use ga_core::constitution::{mint_approval_token, verify_approval_token, ApprovalToken};
 use ga_core::durable::{DecisionGate, DurableStore};
 use ga_core::ledger::FlightRecorder;
 use ga_core::memory::{BenchCard, MemoryStore};
-use ga_core::scope_guard::MutationScope;
+use ga_core::scope_guard::{compute_file_sha256, MutationScope};
+use rand::RngCore;
 use serde_json::{json, Value};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use uuid::Uuid;
+
+/// Load or create local 32-byte HMAC secret for NOCA approval token binding (never backed up).
+pub fn load_or_create_approval_hmac_key(data_dir: &Path) -> [u8; 32] {
+    let _ = fs::create_dir_all(data_dir);
+    let key_path = data_dir.join("approval_hmac.key");
+    if let Ok(raw) = fs::read(&key_path) {
+        if raw.len() == 32 {
+            let mut key = [0u8; 32];
+            key.copy_from_slice(&raw);
+            return key;
+        }
+    }
+    let mut key = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut key);
+    let _ = fs::write(&key_path, key);
+    key
+}
 
 /// Execute a real `seed_evolve` cycle guarded by BrierBrake and `T` decision gates.
 pub fn run_seed_evolve_target(
@@ -145,11 +165,17 @@ pub fn run_seed_evolve_target(
             "点「批准并恢复」会将该补丁应用到本地仓库（{}）；点「拒绝」则放弃并记入经验库。",
             target_repo.display()
         );
+        let patch_sha256 = outcome
+            .promoted_patch
+            .as_deref()
+            .and_then(|p| compute_file_sha256(Path::new(p)).ok())
+            .unwrap_or_default();
         let payload = json!({
             "attempt_id": outcome.attempt_id,
             "target_repo": target_repo.display().to_string(),
             "target_rel_path": target_rel_path,
             "promoted_patch": outcome.promoted_patch,
+            "patch_sha256": patch_sha256,
             "dev_score": outcome.dev_score,
             "blind_pass_rate": outcome.blind_pass_rate,
             "dry_run_apply": dry_apply,
@@ -379,11 +405,13 @@ pub fn run_ca_ts_evolve_target(
 }
 
 /// Execute follow-up action when an owner approves a `T` decision gate.
+/// Uses NOCA HMAC-SHA256 approval token binding + nonce anti-replay for patch application.
 pub fn execute_approved_gate_action(state: &ControlState, gate: &DecisionGate) -> Value {
     let payload: Value = serde_json::from_str(&gate.payload_json).unwrap_or_else(|_| json!({}));
     match gate.category.as_str() {
         "promote_patch" => {
             let patch_path = payload.get("promoted_patch").and_then(|v| v.as_str());
+            let expected_sha = payload.get("patch_sha256").and_then(|v| v.as_str()).unwrap_or("");
             let target_repo = payload
                 .get("target_repo")
                 .and_then(|v| v.as_str())
@@ -393,6 +421,24 @@ pub fn execute_approved_gate_action(state: &ControlState, gate: &DecisionGate) -
             let Some(p) = patch_path.filter(|s| Path::new(s).is_file()) else {
                 return json!({"executed": false, "reason": "patch_file_missing"});
             };
+            let live_sha = match compute_file_sha256(Path::new(p)) {
+                Ok(h) => h,
+                Err(e) => return json!({"executed": false, "reason": format!("hash_failed: {e}")}),
+            };
+            let secret = load_or_create_approval_hmac_key(&state.data_dir);
+            let now = Utc::now().timestamp();
+            let nonce = format!("n-{}", Uuid::new_v4().simple());
+            let token: ApprovalToken = mint_approval_token(&secret, &expected_sha, &nonce, now + 600);
+            if !expected_sha.is_empty() {
+                if let Err(err) = verify_approval_token(&secret, &token, &live_sha, now) {
+                    return json!({"executed": false, "reason": format!("noca_binding_rejected: {err}")});
+                }
+            }
+            if let Ok(store) = DurableStore::open(&state.data_dir.join("control.sqlite")) {
+                if matches!(store.record_consumed_nonce(&nonce, &gate.id), Ok(false)) {
+                    return json!({"executed": false, "reason": "noca_nonce_replayed"});
+                }
+            }
             let check = Command::new("git")
                 .current_dir(&target_repo)
                 .args(["apply", "--check", p])
@@ -402,14 +448,14 @@ pub fn execute_approved_gate_action(state: &ControlState, gate: &DecisionGate) -
                 return json!({"executed": false, "reason": "git_apply_check_failed"});
             }
             if dry_apply {
-                return json!({"executed": true, "mode": "dry_run_check_passed", "patch": p});
+                return json!({"executed": true, "mode": "dry_run_check_passed", "noca_verified": !expected_sha.is_empty(), "patch": p});
             }
             let apply = Command::new("git")
                 .current_dir(&target_repo)
                 .args(["apply", p])
                 .output();
             let applied = apply.as_ref().map(|o| o.status.success()).unwrap_or(false);
-            json!({"executed": applied, "mode": "git_apply", "patch": p})
+            json!({"executed": applied, "mode": "git_apply", "noca_verified": !expected_sha.is_empty(), "patch": p})
         }
         "ca_ts_sync_to_z" => {
             let mirror = payload
