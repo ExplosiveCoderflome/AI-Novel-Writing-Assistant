@@ -1,4 +1,7 @@
 export default {
+  "invalidAdaptationPlan": "参考创作方案需包含钩子、冲突循环、爽点节奏、新书转换方案和前三章方向。请重新生成。",
+  "invalidContinuationPlan": "续写方案需包含终局人物状态、未完线索和前三章方向。请重新生成。",
+  "incompleteCarryoverPlan": "生成的承接方案字段不完整，请重新生成承接方案。",
   "wholeNovel": "整本书",
   "chapter": "章节",
   "thisTask": "本次任务",

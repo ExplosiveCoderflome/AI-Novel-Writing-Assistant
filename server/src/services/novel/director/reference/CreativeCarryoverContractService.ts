@@ -24,7 +24,11 @@ import {
 import { prisma } from "../../../../db/prisma";
 import { AppError } from "../../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
-import { creativeCarryoverContractPrompt } from "../../../../prompting/prompts/novel/creativeCarryoverContract.prompts";
+import { StructuredOutputError } from "../../../../llm/structuredOutput";
+import {
+  CarryoverValidationError,
+  creativeCarryoverContractPrompt,
+} from "../../../../prompting/prompts/novel/creativeCarryoverContract.prompts";
 import { normalizeBookAnalysisStructuredData } from "../../../bookAnalysis/shared/bookAnalysis.utils";
 import { bookAnalysisService } from "../../../bookAnalysis/BookAnalysisService";
 
@@ -262,6 +266,7 @@ export class CreativeCarryoverContractService {
     provider?: LLMProvider | string;
     model?: string;
     temperature?: number;
+    signal?: AbortSignal;
   }): Promise<CreativeCarryoverGenerateResult> {
     const effectiveCloseness: CreativeCarryoverClosenessMode | undefined = input.mode === "adaptation"
       ? (input.closenessMode === "structure_only" ? "structure_only" : "same_genre_skeleton")
@@ -323,16 +328,31 @@ export class CreativeCarryoverContractService {
         userIdea: input.userIdea?.trim() || undefined,
         openingMicroSummary: openingMicroSummary || undefined,
         sectionSummaries,
+        signal: input.signal,
       },
       options: {
         writingLanguage: input.writingLanguage,
         provider: input.provider,
         model: input.model,
         temperature: input.temperature ?? 0.45,
+        signal: input.signal,
         stage: "auto_director",
         itemKey: "creative_carryover_contract",
         entrypoint: "auto_director_create",
       },
+    }).catch((error: unknown) => {
+      if (error instanceof CarryoverValidationError) {
+        const key = input.mode === "adaptation"
+          ? "writingFormula:presentation.invalidAdaptationPlan"
+          : "writingFormula:presentation.invalidContinuationPlan";
+        throw new AppError(`${error.message}请重新生成承接方案。`, 422, { uiMessage: { key } });
+      }
+      if (error instanceof StructuredOutputError && error.category === "schema_mismatch") {
+        throw new AppError("生成的承接方案字段不完整，请重新生成承接方案。", 422, {
+          uiMessage: { key: "writingFormula:presentation.incompleteCarryoverPlan" },
+        });
+      }
+      throw error;
     });
 
     const adaptationFocus = result.output.adaptationFocus;

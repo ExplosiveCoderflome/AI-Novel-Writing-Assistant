@@ -1,4 +1,7 @@
 export default {
+  "invalidAdaptationPlan": "The adaptation plan needs hooks, conflict loops, payoff pacing, a conversion plan and directions for chapters 1–3. Please regenerate it.",
+  "invalidContinuationPlan": "The continuation plan needs final character states, unresolved threads and directions for chapters 1–3. Please regenerate it.",
+  "incompleteCarryoverPlan": "The carryover plan is incomplete. Please regenerate it.",
   "wholeNovel": "Whole novel",
   "chapter": "Chapter",
   "thisTask": "This task",

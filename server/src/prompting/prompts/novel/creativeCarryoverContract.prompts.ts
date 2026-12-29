@@ -9,6 +9,20 @@ import {
 import type { PromptAsset } from "../../core/promptTypes";
 import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
 
+export class CarryoverValidationError extends Error {}
+
+function createAbortError(): Error {
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+function assertRequestNotAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+}
+
 export interface CreativeCarryoverContractPromptInput {
   mode: CreativeCarryoverMode;
   closenessMode?: CreativeCarryoverClosenessMode;
@@ -19,6 +33,8 @@ export interface CreativeCarryoverContractPromptInput {
   userIdea?: string;
   openingMicroSummary?: string;
   sectionSummaries: string;
+  /** Cancellation signal used only to stop semantic retries; never rendered into prompts. */
+  signal?: AbortSignal;
 }
 
 export const creativeCarryoverContractPrompt: PromptAsset<
@@ -45,7 +61,7 @@ export const creativeCarryoverContractPrompt: PromptAsset<
   structuredOutputHint: {
     mode: "auto",
     note: "openingChapters 必须恰好覆盖第 1、2、3 章；续写只填 continuationFocus，参考创作只填 adaptationFocus。",
-    example: {
+    example: ({ mode }: CreativeCarryoverContractPromptInput) => ({
       sourceTraits: ["原书特点示例"],
       bookRealization: ["本书如何落地示例"],
       openingChapters: [
@@ -54,15 +70,48 @@ export const creativeCarryoverContractPrompt: PromptAsset<
         { chapterNumber: 3, direction: "第三章方向" },
       ],
       basis: [{ sectionKey: "plot_structure", fieldKeys: ["mainlineSummary"], summary: "依据摘要" }],
-      continuationFocus: {
+      continuationFocus: mode === "continuation" ? {
         finalCharacterStates: ["主角终局状态"],
         unfinishedThreads: ["未完线索"],
-      },
-      adaptationFocus: null,
+      } : null,
+      adaptationFocus: mode === "adaptation" ? {
+        hooks: ["读者最想追问的问题"],
+        conflictLoops: ["每次解决困境后引发的新阻力"],
+        payoffRhythm: ["小胜兑现与下一次反转"],
+        conversionPlan: "用新书人物的目标和代价重建冲突",
+        targetGenreCue: "新书的主赛道",
+        mainlineSkeleton: ["被迫入局", "代价升级", "解决核心冲突"],
+        forbiddenSourceProperNouns: [],
+      } : null,
+    }),
+  },
+  semanticRetryPolicy: {
+    maxAttempts: 1,
+    shouldRetry: (error) => error instanceof CarryoverValidationError,
+    buildMessages: ({ baseMessages, validationError, promptInput }) => {
+      assertRequestNotAborted(promptInput.signal);
+      return [
+        ...baseMessages,
+        new HumanMessage([
+          `失败原因：${validationError}`,
+          promptInput.mode === "adaptation"
+            ? "补全 adaptationFocus 的 hooks、conflictLoops、payoffRhythm、conversionPlan，continuationFocus 设为 null。"
+            : "补全 continuationFocus 的 finalCharacterStates、unfinishedThreads，adaptationFocus 设为 null。",
+          "保留已满足要求的内容，按示例重新输出完整 JSON，前三章编号依次为 1、2、3。",
+        ].join("\n")),
+      ];
     },
   },
   postValidate: (output, input) => {
-    assertCreativeCarryoverFocusForMode(input.mode, output);
+    assertRequestNotAborted(input.signal);
+    try {
+      assertCreativeCarryoverFocusForMode(input.mode, output);
+    } catch (error) {
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+      throw new CarryoverValidationError(error.message);
+    }
     return {
       ...output,
       continuationFocus: input.mode === "continuation" ? (output.continuationFocus ?? null) : null,
