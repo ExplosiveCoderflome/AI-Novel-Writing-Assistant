@@ -10,7 +10,7 @@ use crate::security_win32::{resume_process, scan_file_with_defender, suspend_pro
 use chrono::Utc;
 use ga_core::ledger::FlightRecorder;
 use ga_core::security::{
-    apply_audience_bound_secrets, check_outbound_body_dlp, evaluate_canary_change,
+    apply_audience_bound_secrets, check_outbound_body_dlp, evaluate_canary_access,
     evaluate_clipboard_text, evaluate_dns_exfiltration, evaluate_download_artifact,
     evaluate_outbound_connection, evaluate_proxy_destination, is_protected_system_process,
     PostureReport, ProxyBinding, ProxyPolicy,
@@ -22,8 +22,8 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
 use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
+use std::time::Duration;
 
 pub fn scan_single_file(_state: &Arc<ControlState>, path: &Path) -> Value {
     let mut hasher = Sha256::new();
@@ -98,6 +98,8 @@ pub fn build_security_status(
         "clipboard_clears_count": sec.clipboard_clears_count,
         "clipboard_last_cleared_utc": sec.clipboard_last_cleared_utc,
         "canaries_armed": sec.canaries.len(),
+        "known_bad_ips_count": sec.policy.known_bad_ips.len(),
+        "known_bad_domains_count": sec.policy.known_bad_domains.len(),
         "suspended_pids": sec.suspended_pids,
         "open_alerts_count": open_alerts,
         "sandbox_runs_count": state.sandbox_runs_count.load(Ordering::Relaxed),
@@ -241,13 +243,16 @@ pub fn eval_atomic_probe(state: &Arc<ControlState>, payload: &Value) -> Value {
             json!({"flagged": v.is_some(), "severity": v.as_ref().map(|x| x.0), "action": v.as_ref().map(|x| x.1), "reason": v.as_ref().map(|x| x.2.clone())})
         }
         "canary" => {
-            let v = evaluate_canary_change(
+            let v = evaluate_canary_access(
                 payload.get("path").and_then(|v| v.as_str()).unwrap_or(""),
                 payload.get("old_len").and_then(|v| v.as_u64()).unwrap_or(0),
                 payload.get("old_mtime").and_then(|v| v.as_i64()).unwrap_or(0),
+                payload.get("old_atime").and_then(|v| v.as_i64()).unwrap_or(0),
                 payload.get("new_len").and_then(|v| v.as_u64()).unwrap_or(0),
                 payload.get("new_mtime").and_then(|v| v.as_i64()).unwrap_or(0),
+                payload.get("new_atime").and_then(|v| v.as_i64()).unwrap_or(0),
                 payload.get("exists").and_then(|v| v.as_bool()).unwrap_or(true),
+                payload.get("watch_read_access").and_then(|v| v.as_bool()).unwrap_or(false),
             );
             json!({"flagged": v.is_some(), "severity": v.as_ref().map(|x| x.0), "reason": v.as_ref().map(|x| x.2.clone())})
         }
@@ -338,25 +343,30 @@ pub fn read_supply_chain_and_rsi_status(data_dir: &Path) -> Value {
 
 pub fn run_supply_chain_guard_script(state: &ControlState, offline: bool) -> Value {
     let script = state.repo_root.join("scripts").join("ga_supply_chain_guard.py");
-    let mut cmd = Command::new("python");
-    cmd.arg("-X")
-        .arg("utf8")
-        .arg(&script)
-        .arg("--repo-root")
-        .arg(&state.repo_root)
-        .arg("--data-dir")
-        .arg(&state.data_dir);
+    let mut args = vec![
+        "-X".into(),
+        "utf8".into(),
+        script.to_string_lossy().to_string(),
+        "--repo-root".into(),
+        state.repo_root.to_string_lossy().to_string(),
+        "--data-dir".into(),
+        state.data_dir.to_string_lossy().to_string(),
+    ];
     if offline {
-        cmd.arg("--offline");
+        args.push("--offline".into());
     }
-    let parsed = match cmd.output() {
-        Ok(out) => {
-            let stdout = String::from_utf8_lossy(&out.stdout);
+    let parsed = match crate::security_sandbox::run_command_in_hardened_job(
+        "python",
+        &args,
+        Some(&state.repo_root),
+        Duration::from_secs(90),
+    ) {
+        Ok((code, stdout, _stderr)) => {
             serde_json::from_str::<Value>(stdout.trim()).unwrap_or_else(|_| {
-                json!({"ok": false, "exit_code": out.status.code()})
+                json!({"ok": false, "exit_code": code})
             })
         }
-        Err(e) => json!({"ok": false, "error": e.to_string()}),
+        Err(e) => json!({"ok": false, "error": e}),
     };
     {
         let _lg = state.ledger_lock.lock();
@@ -390,25 +400,30 @@ pub fn run_supply_chain_guard_script(state: &ControlState, offline: bool) -> Val
 
 pub fn run_security_rsi_script(state: &ControlState, dry_run: bool) -> Value {
     let script = state.repo_root.join("scripts").join("ga_security_rsi.py");
-    let mut cmd = Command::new("python");
-    cmd.arg("-X")
-        .arg("utf8")
-        .arg(&script)
-        .arg("--repo-root")
-        .arg(&state.repo_root)
-        .arg("--data-dir")
-        .arg(&state.data_dir);
+    let mut args = vec![
+        "-X".into(),
+        "utf8".into(),
+        script.to_string_lossy().to_string(),
+        "--repo-root".into(),
+        state.repo_root.to_string_lossy().to_string(),
+        "--data-dir".into(),
+        state.data_dir.to_string_lossy().to_string(),
+    ];
     if dry_run {
-        cmd.arg("--dry-run");
+        args.push("--dry-run".into());
     }
-    let parsed = match cmd.output() {
-        Ok(out) => {
-            let stdout = String::from_utf8_lossy(&out.stdout);
+    let parsed = match crate::security_sandbox::run_command_in_hardened_job(
+        "python",
+        &args,
+        Some(&state.repo_root),
+        Duration::from_secs(90),
+    ) {
+        Ok((code, stdout, _stderr)) => {
             serde_json::from_str::<Value>(stdout.trim()).unwrap_or_else(|_| {
-                json!({"ok": false, "exit_code": out.status.code()})
+                json!({"ok": false, "exit_code": code})
             })
         }
-        Err(e) => json!({"ok": false, "error": e.to_string()}),
+        Err(e) => json!({"ok": false, "error": e}),
     };
     {
         let _lg = state.ledger_lock.lock();
@@ -420,10 +435,11 @@ pub fn run_security_rsi_script(state: &ControlState, dry_run: bool) -> Value {
     parsed
 }
 
-/// Hot-reload Security-RSI `.ga-data/security_ioc_feed.json` into Sentinel & Secretless Proxy.
-pub fn reload_ioc_feed_into_memory(state: &ControlState) -> usize {
+/// Hot-reload Security-RSI `.ga-data/security_ioc_feed.json` (domains + hostile C2 IPs)
+/// into Sentinel & Secretless Proxy memory.
+pub fn reload_ioc_feed_into_memory(state: &ControlState) -> (usize, usize) {
     let Some(feed) = read_json_file(&state.data_dir.join("security_ioc_feed.json")) else {
-        return 0;
+        return (0, 0);
     };
     let domains: Vec<String> = feed
         .get("blocked_domains")
@@ -435,10 +451,22 @@ pub fn reload_ioc_feed_into_memory(state: &ControlState) -> usize {
                 .collect()
         })
         .unwrap_or_default();
-    let count = domains.len();
+    let ips: Vec<String> = feed
+        .get("blocked_ips")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str().map(|s| s.trim().to_string()))
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
     if let Ok(mut sec) = state.security.lock() {
         for d in &domains {
             sec.policy.known_bad_domains.insert(d.clone());
+        }
+        for ip in &ips {
+            sec.policy.known_bad_ips.insert(ip.clone());
         }
     }
     if let Ok(mut px) = state.secretless_proxy.lock() {
@@ -446,6 +474,9 @@ pub fn reload_ioc_feed_into_memory(state: &ControlState) -> usize {
             px.allow_domains.remove(d);
             px.blocked_domains.insert(d.clone());
         }
+        for ip in &ips {
+            px.blocked_ips.insert(ip.clone());
+        }
     }
-    count
+    (domains.len(), ips.len())
 }
