@@ -10,6 +10,7 @@ import {
   getBookAnalysisHelperTimeoutMs,
   getBookAnalysisNotesTimeoutMs,
   getBookAnalysisSectionTimeoutMs,
+  resolveBookAnalysisIdleTimeoutMs,
 } from "./bookAnalysis.config";
 
 export const BOOK_ANALYSIS_STAGES = {
@@ -138,13 +139,15 @@ export function buildBookAnalysisPromptOptions(input: {
   taskId?: string | null;
   itemKey?: string | null;
 }): PromptExecutionOptions {
+  const timeoutMs = resolveBookAnalysisTimeoutMs(input.timeoutKind, input.timeoutMs);
   return {
     provider: input.provider,
     model: input.model,
     temperature: input.temperature,
     maxTokens: input.maxTokens,
     signal: input.signal,
-    timeoutMs: resolveBookAnalysisTimeoutMs(input.timeoutKind, input.timeoutMs),
+    timeoutMs,
+    idleTimeoutMs: resolveBookAnalysisIdleTimeoutMs(input.timeoutKind, timeoutMs),
     stage: input.stage,
     entrypoint: input.entrypoint,
     ...(input.taskId ? { taskId: input.taskId } : {}),

@@ -81,6 +81,67 @@ export function getBookAnalysisHelperTimeoutMs(): number {
   return readInt(process.env.BOOK_ANALYSIS_HELPER_TIMEOUT_MS, 240_000, 5_000, 1_800_000);
 }
 
+export const DEFAULT_BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS = 180_000;
+export const MIN_BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS = 30_000;
+export const MAX_BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS = 1_800_000;
+
+function readFirstIdleTimeoutMs(keys: string[]): number {
+  for (const key of keys) {
+    const rawValue = process.env[key];
+    const text = rawValue?.trim();
+    if (!text) {
+      continue;
+    }
+    const parsed = Number(text);
+    if (!Number.isFinite(parsed)) {
+      continue;
+    }
+    return readInt(
+      rawValue,
+      DEFAULT_BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS,
+      MIN_BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS,
+      MAX_BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS,
+    );
+  }
+  return DEFAULT_BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS;
+}
+
+export function getBookAnalysisNotesIdleTimeoutMs(): number {
+  return readFirstIdleTimeoutMs([
+    "BOOK_ANALYSIS_NOTES_IDLE_TIMEOUT_MS",
+    "BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS",
+    "LLM_STREAM_IDLE_TIMEOUT_MS",
+  ]);
+}
+
+export function getBookAnalysisSectionIdleTimeoutMs(): number {
+  return readFirstIdleTimeoutMs([
+    "BOOK_ANALYSIS_SECTION_IDLE_TIMEOUT_MS",
+    "BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS",
+    "LLM_STREAM_IDLE_TIMEOUT_MS",
+  ]);
+}
+
+export function getBookAnalysisHelperIdleTimeoutMs(): number {
+  return readFirstIdleTimeoutMs([
+    "BOOK_ANALYSIS_HELPER_IDLE_TIMEOUT_MS",
+    "BOOK_ANALYSIS_STREAM_IDLE_TIMEOUT_MS",
+    "LLM_STREAM_IDLE_TIMEOUT_MS",
+  ]);
+}
+
+export function resolveBookAnalysisIdleTimeoutMs(
+  kind: "notes" | "section" | "helper",
+  timeoutMs: number,
+): number {
+  const configured = kind === "notes"
+    ? getBookAnalysisNotesIdleTimeoutMs()
+    : kind === "section"
+      ? getBookAnalysisSectionIdleTimeoutMs()
+      : getBookAnalysisHelperIdleTimeoutMs();
+  return Math.min(timeoutMs, configured);
+}
+
 export function getBookAnalysisReservationStaleMs(): number {
   return readInt(process.env.BOOK_ANALYSIS_RESERVATION_STALE_MS, 15 * 60_000, 10_000, 3_600_000);
 }
