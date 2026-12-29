@@ -1,4 +1,5 @@
 import { AppError } from "../middleware/errorHandler";
+import { isPrismaMissingTableError } from "../db/prismaErrors";
 import {demoModelConnection, demoPublicModelProfile, isDemoSandbox} from "../platform/deployment/demo/config";
 import { isOfficialDeepSeekThinkingModel, loadCapability } from "./compatibility";
 import {attachLLMCacheRequestPolicy,resolveCacheCapability} from "../platform/llm/cache";
@@ -22,9 +23,12 @@ import {
   listProviderExplicitReasoningEfforts,
   listProviderRequestProtocols,
   normalizeProviderRequestProtocol,
+  registerProviderProtocolChangeListener,
+  resolveDefaultProviderProtocol,
 } from "../services/settings/ProviderProtocolSettingsService";
 import { resolveModelTemperature } from "./capabilities";
 import { createAnthropicLLM } from "./anthropicClient";
+import { resolveOpenAICompatibleRequestHeaders } from "./authHeaders";
 import { attachLLMDebugLogging } from "./debugLogging";
 import { attachLLMRequestLimiter } from "./requestLimiter";
 import { attachLLMRequestGuard } from "./requestGuard";
@@ -40,7 +44,9 @@ import {
   type StructuredOutputStrategy,
 } from "./structuredOutput";
 import { attachLLMUsageTracking } from "./compatibility";
-import { resolveModel, toStructuredOutputStrategy, type TaskType } from "./modelRouter";
+import { isLlmLiveFactoryObservationEnabled } from "../platform/llm/live/liveConfig";
+import { getActiveLlmLiveContext } from "../platform/llm/live/liveContext";
+import { matchesModelRouteIdentity, resolveModel, toStructuredOutputStrategy, type TaskType } from "./modelRouter";
 import {
   getProviderEnvApiKey,
   getProviderEnvModel,
@@ -72,13 +78,16 @@ interface LLMOptions {
   promptMeta?: PromptInvocationMeta;
   modelRoute?: string;
   routeDegraded?: boolean;
+  routeDegradedReason?: string | null;
+  primaryErrorSummary?: string | null;
+  fallbackUsed?: boolean;
 }
 
 export interface ProviderSecret {
   key?: string;
   model?: string;
   baseURL?: string;
-  authMode?: ProviderAuthMode;
+  authMode: ProviderAuthMode;
   requestProtocol?: ProviderRequestProtocol;
   displayName?: string;
   reasoningEnabled?: boolean;
@@ -113,23 +122,20 @@ export interface ResolvedLLMClientOptions {
   promptMeta?: PromptInvocationMeta;
   modelRoute?: string;
   routeDegraded?: boolean;
+  routeDegradedReason?: string | null;
+  primaryErrorSummary?: string | null;
+  fallbackUsed?: boolean;
 }
 
 const providerSecrets = new Map<LLMProvider, ProviderSecret>();
+registerProviderProtocolChangeListener((provider) => {
+  providerSecrets.delete(provider);
+});
 const RESOLVED_LLM_OPTIONS = Symbol("RESOLVED_LLM_OPTIONS");
 
 type ChatOpenAIWithResolvedOptions = ChatOpenAI & {
   [RESOLVED_LLM_OPTIONS]?: ResolvedLLMClientOptions;
 };
-
-function isMissingTableError(error: unknown): boolean {
-  return (
-    typeof error === "object"
-    && error !== null
-    && "code" in error
-    && (error as { code?: string }).code === "P2021"
-  );
-}
 
 function normalizeOptionalText(value: string | null | undefined): string | undefined {
   if (typeof value !== "string") {
@@ -222,7 +228,7 @@ export async function loadProviderApiKeys(): Promise<void> {
     for (const item of keys) {
       providerSecrets.set(item.provider as LLMProvider, toProviderSecret({
         ...item,
-        requestProtocol: protocols.get(item.provider) ?? null,
+        requestProtocol: protocols.get(item.provider) ?? resolveDefaultProviderProtocol(item.provider as LLMProvider),
         reasoningEffort: resolvePersistedProviderReasoningEffort({
           provider: item.provider as LLMProvider,
           baseURL: item.baseURL,
@@ -233,7 +239,7 @@ export async function loadProviderApiKeys(): Promise<void> {
       }));
     }
   } catch (error) {
-    if (isMissingTableError(error)) {
+    if (isPrismaMissingTableError(error)) {
       return;
     }
     throw error;
@@ -246,6 +252,29 @@ export function setProviderSecretCache(provider: LLMProvider, secret: ProviderSe
     return;
   }
   providerSecrets.set(provider, normalizeProviderSecret(secret));
+}
+
+export async function reloadProviderSecretCache(provider: LLMProvider): Promise<void> {
+  const [secret, requestProtocol, explicitReasoningEffort] = await Promise.all([
+    secretStore.getProvider(provider),
+    getProviderRequestProtocol(provider),
+    getProviderExplicitReasoningEffort(provider),
+  ]);
+  if (!secret || !secret.isActive) {
+    providerSecrets.delete(provider);
+    return;
+  }
+  providerSecrets.set(provider, toProviderSecret({
+    ...secret,
+    requestProtocol,
+    reasoningEffort: resolvePersistedProviderReasoningEffort({
+      provider,
+      baseURL: secret.baseURL,
+      model: secret.model,
+      legacyReasoningEffort: secret.reasoningEffort,
+      explicitReasoningEffort,
+    }),
+  }));
 }
 
 async function resolveProviderSecret(provider: LLMProvider): Promise<ProviderSecret | undefined> {
@@ -276,7 +305,7 @@ async function resolveProviderSecret(provider: LLMProvider): Promise<ProviderSec
     providerSecrets.set(provider, value);
     return value;
   } catch (error) {
-    if (isMissingTableError(error)) {
+    if (isPrismaMissingTableError(error)) {
       return undefined;
     }
     throw error;
@@ -312,17 +341,22 @@ export async function resolveLLMClientOptions(
   let resolvedModelRoute: string | undefined;
   let resolvedRouteDegraded = false;
   let routeReasoningEffort: ReasoningEffort | null = null;
+  let routePreferencesMatch = false;
 
   if (options.taskType) {
     const hasExplicitProvider = provider != null;
     const hasExplicitModel = options.model != null;
     const shouldUseRouteProvider = !hasExplicitProvider && !hasExplicitModel;
     const route = await resolveModel(options.taskType, {
-      ...(shouldUseRouteProvider ? {} : { provider: resolvedProvider }),
-      ...(options.model != null ? { model: options.model } : {}),
       ...(options.temperature != null ? { temperature: options.temperature } : {}),
       ...(options.maxTokens != null ? { maxTokens: options.maxTokens } : {}),
     });
+    const routeIdentityModel = normalizeOptionalText(options.model)
+      ?? (await resolveProviderSecret(resolvedProvider))?.model
+      ?? getProviderEnvModel(resolvedProvider)
+      ?? (isBuiltInProvider(resolvedProvider) ? PROVIDERS[resolvedProvider].defaultModel : undefined);
+    routePreferencesMatch = (!hasExplicitProvider && !hasExplicitModel)
+      || matchesModelRouteIdentity({ provider: resolvedProvider, model: routeIdentityModel }, route);
     if (shouldUseRouteProvider) {
       resolvedProvider = route.provider;
     }
@@ -332,22 +366,26 @@ export async function resolveLLMClientOptions(
     if (options.temperature == null) {
       resolvedTemperature = route.temperature;
     }
-    routeMaxTokens = route.routeMaxTokens;
-    resolvedMaxTokens ??= routeMaxTokens ?? (options.automaticMaxTokens == null ? route.maxTokens : automaticMaxTokens);
-    if (options.requestProtocol == null || options.requestProtocol === "auto") {
+    routeMaxTokens = routePreferencesMatch ? route.routeMaxTokens : undefined;
+    if (routePreferencesMatch) {
+      resolvedMaxTokens ??= routeMaxTokens ?? (options.automaticMaxTokens == null ? route.maxTokens : automaticMaxTokens);
+    }
+    if (routePreferencesMatch && (options.requestProtocol == null || options.requestProtocol === "auto")) {
       if (route.requestProtocol !== "auto") {
         options.requestProtocol = route.requestProtocol;
       }
     }
-    if (options.structuredStrategy == null) {
+    if (routePreferencesMatch && options.structuredStrategy == null) {
       const routeStructuredStrategy = toStructuredOutputStrategy(route.structuredResponseFormat);
       if (routeStructuredStrategy) {
         options.structuredStrategy = routeStructuredStrategy;
       }
     }
-    routeReasoningEffort = route.reasoningEffort ?? null;
-    resolvedModelRoute = route.routeKey;
-    resolvedRouteDegraded = route.routeDegraded;
+    if (routePreferencesMatch) {
+      routeReasoningEffort = route.reasoningEffort ?? null;
+      resolvedModelRoute = route.routeKey;
+      resolvedRouteDegraded = route.routeDegraded;
+    }
   }
 
   const dbSecret = demo ? undefined : await resolveProviderSecret(resolvedProvider);
@@ -512,7 +550,10 @@ export async function resolveLLMClientOptions(
     taskType: options.taskType,
     promptMeta: options.promptMeta,
     modelRoute: resolvedModelRoute,
-    routeDegraded: resolvedRouteDegraded,
+    routeDegraded: options.routeDegraded ?? resolvedRouteDegraded,
+    ...(options.routeDegradedReason !== undefined ? { routeDegradedReason: options.routeDegradedReason } : {}),
+    ...(options.primaryErrorSummary !== undefined ? { primaryErrorSummary: options.primaryErrorSummary } : {}),
+    ...(options.fallbackUsed !== undefined ? { fallbackUsed: options.fallbackUsed } : {}),
   };
 }
 
@@ -541,6 +582,9 @@ export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions)
       maxTokens: resolved.maxTokens,
       timeoutMs: resolved.timeoutMs,
       modelKwargs: resolved.modelKwargs,
+      provider: resolved.provider,
+      builtIn: isBuiltInProvider(resolved.provider),
+      authMode: resolved.authMode,
     }) as ChatOpenAI
     : new ChatOpenAI({
       apiKey: resolved.apiKey ?? "ollama",
@@ -555,7 +599,16 @@ export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions)
       __includeRawResponse: resolved.includeRawResponse,
       configuration: {
         baseURL: resolved.baseURL,
-        fetch: modelFetch,
+        fetch: async (url, init) => modelFetch(url, {
+          ...init,
+          headers: resolveOpenAICompatibleRequestHeaders(init?.headers, {
+            provider: resolved.provider,
+            builtIn: isBuiltInProvider(resolved.provider),
+            protocol: resolved.requestProtocol,
+            authMode: resolved.authMode,
+            apiKey: resolved.apiKey,
+          }),
+        }),
         defaultHeaders: buildOpenAICompatibleDefaultHeaders(resolved.authMode, resolved.apiKey),
       },
     });
@@ -569,11 +622,24 @@ export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions)
     taskType: resolved.taskType,
     modelRoute: resolved.modelRoute,
     routeDegraded: resolved.routeDegraded,
+    routeDegradedReason: resolved.routeDegradedReason,
+    primaryErrorSummary: resolved.primaryErrorSummary,
+    fallbackUsed: resolved.fallbackUsed,
     baseURL: resolved.baseURL,
     requestProtocol: resolved.requestProtocol,
     structuredMode: resolved.structuredStrategy,
     promptMeta: resolved.promptMeta,
   };
+  if (isLlmLiveFactoryObservationEnabled()) {
+    const activeLive = getActiveLlmLiveContext();
+    if (activeLive) {
+      activeLive.session.bindTarget({
+        provider: resolved.provider,
+        model: resolved.model,
+        reasoningEnabled: resolved.reasoningEnabled,
+      });
+    }
+  }
   const cacheAware=attachLLMCacheRequestPolicy(llm,resolveCacheCapability({model:resolved.model,baseURL:resolved.baseURL,protocol:resolved.requestProtocol==="anthropic"?"anthropic":"openai-compatible"}));
   const decorated = attachLLMDebugLogging(attachLLMUsageTracking(attachLLMRequestGuard(cacheAware, meta), meta, [resolved.apiKey ?? ""]), meta);
   const limited = attachLLMRequestLimiter(decorated, {

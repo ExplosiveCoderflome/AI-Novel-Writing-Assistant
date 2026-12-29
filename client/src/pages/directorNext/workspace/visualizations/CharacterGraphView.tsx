@@ -7,6 +7,7 @@ import {getCharacterDynamicsOverview} from "@/api/novelCharacterDynamics";
 import {queryKeys} from "@/api/queryKeys";
 import {CharacterRelationshipGraphPanel, buildRelationshipGraphModel, type RelationshipGraphMode} from "@/pages/novels/components/characterWorkspace/relationshipGraph";
 import type {WorkspaceBook} from "../model";
+import {WorkspaceSurface} from "../WorkspaceSurface";
 
 export function CharacterGraphView({book, preview=false, onOpenCharacter}: {book:WorkspaceBook; preview?:boolean; onOpenCharacter:(id:string)=>void}) {
   useUiTranslation("directorNext");
@@ -33,7 +34,7 @@ export function CharacterGraphView({book, preview=false, onOpenCharacter}: {book
     dynamicRelations:preview ? [] : dynamics.data?.data?.relations ?? [],
     selectedCharacterId:selected,mode}),[book.materials.characters, relations.data, dynamics.data, preview, selected, mode]);
   const error = relations.error ?? dynamics.error;
-  return <div className="min-w-0 space-y-3 px-2 pb-4 sm:px-6">
+  return <WorkspaceSurface mode="fluid" className="space-y-3 pb-4">
     <div>
       <h2 className="text-xl font-semibold sm:text-2xl">{uiI18n.t("characterGraph", {ns: "directorNext"})}</h2>
       <p className="mt-1 text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6">{uiI18n.t("characterGraphDescription", {ns: "directorNext"})}</p>
@@ -53,5 +54,5 @@ export function CharacterGraphView({book, preview=false, onOpenCharacter}: {book
       compactHeader
       isLoading={!preview && (relations.isLoading || dynamics.isLoading)}
     />
-  </div>;
+  </WorkspaceSurface>;
 }

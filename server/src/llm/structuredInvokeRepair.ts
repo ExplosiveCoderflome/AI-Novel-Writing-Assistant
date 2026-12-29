@@ -5,9 +5,10 @@ import { describeStructuredResponseFailure, StructuredOutputError, resolveStruct
 import { ReasoningStreamCollector } from "./reasoning";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { toJSONSchema, type ZodError, type ZodType } from "zod";
-import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type { LLMProvider, ProviderAuthMode } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import { getLLM, getResolvedLLMClientOptionsFromInstance } from "./factory";
+import { buildStructuredRepairClientOptions } from "./structuredExecutionPlan";
 import { resolveDefaultStreamIdleTimeoutMs, runWithEnforcedTimeout } from "./invokeTimeout";
 import { logStructuredRepairSession } from "./repairLogging";
 import type { TaskType } from "./modelRouter";
@@ -15,6 +16,7 @@ import type { StructuredOutputStrategy } from "./structuredOutput";
 import { toText } from "../services/novel/novelP0Utils";
 import type { PromptInvocationMeta } from "../prompting/core/promptTypes";
 import { claimModelRequest } from "../platform/llm/retries";
+import { extractLlmTokenUsage, mergeStreamTokenUsage, type LlmTokenUsageSnapshot } from "./usageTracking";
 
 export interface StructuredRepairInput<T> {
   diagnosticContext?: StructuredDiagnosticContext;
@@ -22,11 +24,14 @@ export interface StructuredRepairInput<T> {
   model?: string;
   apiKey?: string;
   baseURL?: string;
+  authMode?: ProviderAuthMode;
   maxTokens?: number;
   timeoutMs?: number;
   idleTimeoutMs?: number;
   signal?: AbortSignal;
   taskType?: TaskType;
+  reasoningEnabled?: boolean;
+  reasoningEffort?: import("@ai-novel/shared/types/llm").ReasoningEffort | null;
   requestProtocol?: ModelRouteRequestProtocol;
   label: string;
   schema: ZodType<T>;
@@ -158,8 +163,33 @@ function extractArrayLengthRepairHints(validationError: string): ArrayLengthRepa
   return hints;
 }
 
-export function repairWithLlm<T>(input: StructuredRepairInput<T>, rawContent: string, validationError: string, repairAttempt: number, helpers: RepairHelpers<T>): Promise<T> {
-  return observeInvocationParse(() => repairWithLlmInScope(input, rawContent, validationError, repairAttempt, helpers), value => value);
+export interface RepairWithLlmDetailedResult<T> {
+  data: T;
+  tokenUsage: LlmTokenUsageSnapshot | null;
+}
+
+export function repairWithLlmDetailed<T>(
+  input: StructuredRepairInput<T>,
+  rawContent: string,
+  validationError: string,
+  repairAttempt: number,
+  helpers: RepairHelpers<T>,
+): Promise<RepairWithLlmDetailedResult<T>> {
+  return observeInvocationParse(
+    () => repairWithLlmInScope(input, rawContent, validationError, repairAttempt, helpers),
+    (value) => value.data,
+  );
+}
+
+export async function repairWithLlm<T>(
+  input: StructuredRepairInput<T>,
+  rawContent: string,
+  validationError: string,
+  repairAttempt: number,
+  helpers: RepairHelpers<T>,
+): Promise<T> {
+  const result = await repairWithLlmDetailed(input, rawContent, validationError, repairAttempt, helpers);
+  return result.data;
 }
 
 async function repairWithLlmInScope<T>(
@@ -168,7 +198,7 @@ async function repairWithLlmInScope<T>(
   validationError: string,
   repairAttempt: number,
   helpers: RepairHelpers<T>,
-): Promise<T> {
+): Promise<RepairWithLlmDetailedResult<T>> {
   helpers.logStructuredInvokeEvent({
     event: "repair_start",
     label: input.label,
@@ -178,24 +208,24 @@ async function repairWithLlmInScope<T>(
     repairAttempt,
     strategy: "prompt_json",
   });
-  const llm = await getLLM(input.provider, {
-    fallbackProvider: "deepseek",
+  const llm = await getLLM(input.provider, buildStructuredRepairClientOptions({
+    provider: input.provider,
     apiKey: input.apiKey,
     baseURL: input.baseURL,
+    authMode: input.authMode,
     model: input.model,
-    temperature: 0.15,
     maxTokens: input.maxTokens,
     timeoutMs: input.timeoutMs,
-    taskType: input.taskType ?? "planner",
+    taskType: input.taskType,
+    reasoningEnabled: input.reasoningEnabled,
+    reasoningEffort: input.reasoningEffort,
     requestProtocol: input.requestProtocol,
     promptMeta: input.promptMeta ? {
       ...input.promptMeta,
       repairUsed: true,
       repairAttempts: repairAttempt,
     } : undefined,
-    executionMode: "structured",
-    structuredStrategy: "prompt_json",
-  });
+  }));
 
   const repairSystem = [
     "你是 JSON 修复器。",
@@ -265,6 +295,7 @@ async function repairWithLlmInScope<T>(
   let diagnosticId: string | null = null;
   let completed = false;
   let category = "transport_error";
+  let repairTokenUsage: LlmTokenUsageSnapshot | null = null;
   try {
     const invokeOptions: Record<string, unknown> = {};
     if (input.signal) {
@@ -296,6 +327,7 @@ async function repairWithLlmInScope<T>(
           evidence.reasoningChars += collector.push(chunk, delta).length;
           content += delta;
           evidence.contentChars = content.trim().length;
+          repairTokenUsage = mergeStreamTokenUsage(repairTokenUsage, extractLlmTokenUsage(chunk));
           input.onRepairOutputDelta?.(delta);
         }
         evidence.reasoningChars += collector.flush().length;
@@ -335,7 +367,7 @@ async function repairWithLlmInScope<T>(
       throw new StructuredOutputError({
         message: `[${input.label}] ${failure.message}`, category: failure.category,
         diagnostics: { strategy: "prompt_json", profile: resolveStructuredOutputProfile({ provider: input.provider ?? "deepseek", model: input.model, executionMode: "structured" }),
-          reasoningForcedOff: false, fallbackAvailable: false, fallbackUsed: false, errorCategory: failure.category, response: evidence },
+          reasoningForcedOff: false, fallbackAvailable: false, fallbackUsed: false, errorCategory: failure.category, response: evidence, tokenUsage: repairTokenUsage },
       });
     }
     category = "malformed_json";
@@ -359,7 +391,7 @@ async function repairWithLlmInScope<T>(
           strategy: "prompt_json",
         });
         completed = true;
-        return unwrapped.data;
+        return { data: unwrapped.data, tokenUsage: repairTokenUsage };
       }
 
       const normalized = helpers.normalizeOversizedArrays(repairParse.parsed, final.error, input.schema);
@@ -374,13 +406,24 @@ async function repairWithLlmInScope<T>(
           strategy: "prompt_json",
         });
         completed = true;
-        return normalized.data;
+        return { data: normalized.data, tokenUsage: repairTokenUsage };
       }
       throw new Error(`[${input.label}] JSON repair 后仍未通过 Schema 校验。错误：${helpers.formatZodErrors(final.error)}`);
     }
     completed = true;
-        return final.data;
+    return { data: final.data, tokenUsage: repairTokenUsage };
   } catch (error) {
+    if (repairTokenUsage && error && typeof error === "object") {
+      if (error instanceof StructuredOutputError) {
+        error.diagnostics.tokenUsage ??= repairTokenUsage;
+      } else {
+        try {
+          Object.defineProperty(error, "tokenUsage", { value: repairTokenUsage, configurable: true });
+        } catch {
+          // Ignore non-extensible errors.
+        }
+      }
+    }
     evidence.failureReason ??= classifyResponseEvidence(evidence, error, category, input.signal?.aborted);
     logStructuredRepairSession({
       event: "repair_error",

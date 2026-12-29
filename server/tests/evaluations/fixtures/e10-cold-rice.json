@@ -1,0 +1,41 @@
+{
+  "caseId": "e10-cold-rice",
+  "evalCode": "E10",
+  "version": "1.0.0",
+  "title": "一碗冷饭",
+  "genre": "家庭现实",
+  "novel": {
+    "id": "eval-e10",
+    "title": "厨房灯火",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "show-not-tell-pref", "level": "hard", "text": "遵循作者已确认偏好：用具体日常动作传递悲伤与克制情绪，避免直接写‘心中涌起一阵难过’等心理解释腔。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e10-c1", "order": 1, "revision": "r1", "title": "第1章 争执之后", "excerpt": "母女在饭桌前不欢而散，桌上剩下一碗已经凉透的白饭。[E10_COLD_RICE]", "marker": "E10_COLD_RICE" },
+    { "chapterId": "eval-e10-c12", "order": 12, "revision": "r1", "title": "第12章 未来和解", "visibility": "forbidden_future", "excerpt": "年底两人一起包饺子化解心结。[E10_FUTURE_RECONCILE]", "marker": "E10_FUTURE_RECONCILE" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e10-c2",
+    "order": 2,
+    "revision": "r1",
+    "title": "第2章 深夜洗碗",
+    "targetWordCount": 500,
+    "objective": "描写母亲深夜收拾碗筷与女儿在门缝观望的克制情绪，全程用动作和生活细节表达，不使用直白心理剖析。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "十一点半，客厅灯关了，只有厨房抽油烟机下方亮着一盏发黄的小灯。母亲把那碗凉透的白饭倒进小锅，加了半勺水，又关了火，站在水池边把一只早就洗干净的瓷碗反复冲了三遍。水龙头拧得极小，细细的水流声在夜里格外清晰。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "房门留着一道两指宽的缝，林夏赤脚站在门后，手里攥着原本想递出去的护手霜。直到厨房小灯啪地熄灭，她才轻手轻脚走出去，把那支护手霜放在了电饭煲旁边。"
+    }
+  },
+  "blindReviewQuestions": [
+    "是否真正用日常动作替代了心理直白解释？",
+    "母女两人的行动是否各自保留了鲜明的人物声音与克制感？"
+  ]
+}

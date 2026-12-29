@@ -1,6 +1,6 @@
 import { prisma } from "../../../../db/prisma";
 
-export type ChapterArtifactCheckpointClaim = "claimed" | "already_done" | "running";
+export type ChapterArtifactCheckpointClaim = "claimed" | "already_done" | "running" | "exhausted";
 
 export interface ChapterArtifactCheckpointIdentity {
   novelId: string;
@@ -30,60 +30,66 @@ export class ChapterArtifactCheckpointStore {
   async claim(
     identity: ChapterArtifactCheckpointIdentity,
     metadata: Record<string, unknown> = {},
+    resumeFailed = false,
   ): Promise<ChapterArtifactCheckpointClaim> {
-    try {
-      await prisma.chapterArtifactSyncCheckpoint.create({
-        data: {
-          ...identity,
-          status: "running",
-          sourceType: "chapter_background_sync",
-          sourceStage: "chapter_execution",
-          metadataJson: JSON.stringify(metadata),
-        },
-      });
-      return "claimed";
-    } catch (createError) {
-      const existing = await this.read(identity).catch(() => null);
-      if (!existing) {
-        throw createError;
-      }
-      if (existing.status === "succeeded") {
-        return "already_done";
-      }
-      let retryMetadata = metadata;
-      if (existing.status === "failed") {
-        try {
-          const metadata = existing.metadataJson ? JSON.parse(existing.metadataJson) as Record<string, unknown> : {};
-          if (Number(metadata.attemptCount ?? 0) >= MAX_FAILED_ATTEMPTS) {
-            return "already_done";
-          }
-          retryMetadata = { ...metadata, ...retryMetadata, attemptCount: Number(metadata.attemptCount ?? 0) + 1 };
-        } catch {
-          return "already_done";
+    let existing = await this.read(identity);
+    if (!existing) {
+      try {
+        await prisma.chapterArtifactSyncCheckpoint.create({
+          data: {
+            ...identity,
+            status: "running",
+            sourceType: "chapter_background_sync",
+            sourceStage: "chapter_execution",
+            metadataJson: JSON.stringify(metadata),
+          },
+        });
+        return "claimed";
+      } catch (createError) {
+        existing = await this.read(identity).catch(() => null);
+        if (!existing) {
+          throw createError;
         }
       }
-      const staleBefore = new Date(Date.now() - RUNNING_STALE_MS);
-      if (existing.status === "running" && existing.updatedAt > staleBefore) {
-        return "running";
-      }
-      const claimed = await prisma.chapterArtifactSyncCheckpoint.updateMany({
-        where: {
-          ...identity,
-          OR: [
-            { status: { not: "running" } },
-            { updatedAt: { lt: staleBefore } },
-          ],
-        },
-        data: {
-          status: "running",
-          sourceType: "chapter_background_sync",
-          sourceStage: "chapter_execution",
-          metadataJson: JSON.stringify(retryMetadata),
-          updatedAt: new Date(),
-        },
-      });
-      return claimed.count > 0 ? "claimed" : "running";
     }
+    if (existing.status === "succeeded") {
+      return "already_done";
+    }
+    let retryMetadata = metadata;
+    if (existing.status === "failed") {
+      let attempts: number;
+      try {
+        const failure = JSON.parse(existing.metadataJson ?? "{}");
+        attempts = Number(failure.attemptCount ?? 0);
+      } catch {
+        attempts = MAX_FAILED_ATTEMPTS;
+      }
+      if (!Number.isSafeInteger(attempts) || attempts < 0) attempts = MAX_FAILED_ATTEMPTS;
+      if (attempts >= MAX_FAILED_ATTEMPTS && !resumeFailed) return "exhausted";
+      // Count failures only in fail(). A saved-draft resume allows one new attempt,
+      // without clearing the limit for unrelated background tasks.
+      retryMetadata = { ...metadata, attemptCount: attempts };
+    }
+    const staleBefore = new Date(Date.now() - RUNNING_STALE_MS);
+    if (existing.status === "running" && existing.updatedAt > staleBefore) {
+      return "running";
+    }
+    const claimed = await prisma.chapterArtifactSyncCheckpoint.updateMany({
+      where: {
+        ...identity,
+        status: existing.status,
+        updatedAt: existing.updatedAt,
+        metadataJson: existing.metadataJson,
+      },
+      data: {
+        status: "running",
+        sourceType: "chapter_background_sync",
+        sourceStage: "chapter_execution",
+        metadataJson: JSON.stringify(retryMetadata),
+        updatedAt: new Date(),
+      },
+    });
+    return claimed.count > 0 ? "claimed" : "running";
   }
 
   async succeed(

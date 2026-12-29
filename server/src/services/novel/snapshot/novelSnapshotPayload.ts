@@ -14,6 +14,7 @@ export interface StoredNovelSnapshotChapter {
   content?: string | null;
   contentHash?: string | null;
   authorProvenance?: string | null;
+  humanEditedAt?: string | null;
 }
 
 export interface StoredNovelSnapshotPayload {
@@ -117,38 +118,48 @@ export async function buildEnrichedSnapshotData(params: {
   volumes?: VolumePlan[] | null;
   activeVolumeVersionId?: string | null;
   metaInput?: SnapshotCreateMetaInput;
+  db?: Pick<typeof prisma, "novel" | "volumePlanVersion" | "outlineBookBinding" | "chapter">;
 }): Promise<string> {
   const { novelId, basePayload, triggerType, label, volumes, activeVolumeVersionId, metaInput } = params;
+  const db = params.db ?? prisma;
   const [novelRow, activeVersionRow, outlineBindingRow, chapterMetaRows] = await Promise.all([
-    prisma.novel.findUnique({
+    db.novel.findUnique({
       where: { id: novelId },
       select: { storyWorldSliceJson: true, storyWorldSliceSchemaVersion: true },
     }),
-    typeof prisma.volumePlanVersion?.findFirst === "function"
-      ? prisma.volumePlanVersion.findFirst({
+    typeof db.volumePlanVersion?.findFirst === "function"
+      ? db.volumePlanVersion.findFirst({
         where: { novelId, status: "active" },
         orderBy: [{ version: "desc" }],
         select: { id: true, version: true },
       })
       : Promise.resolve(null),
-    typeof prisma.outlineBookBinding?.findUnique === "function"
-      ? prisma.outlineBookBinding.findUnique({
+    typeof db.outlineBookBinding?.findUnique === "function"
+      ? db.outlineBookBinding.findUnique({
         where: { novelId },
         select: { projectId: true, revisionId: true, revisionVersion: true },
       })
       : Promise.resolve(null),
-    prisma.chapter.findMany({
+    db.chapter.findMany({
       where: { novelId },
-      select: { id: true, authorProvenance: true },
+      select: { id: true, authorProvenance: true, humanEditedAt: true },
     }),
   ]);
 
-  const provenanceById = new Map(chapterMetaRows.map((row) => [row.id, row.authorProvenance]));
-  const enrichedChapters = (basePayload.chapters ?? []).map((chapter) => ({
-    ...chapter,
-    contentHash: chapter.content ? buildChapterArtifactContentHash(chapter.content) : null,
-    authorProvenance: provenanceById.get(chapter.id) ?? chapter.authorProvenance ?? null,
-  }));
+  const chapterMetaById = new Map(chapterMetaRows.map((row) => [row.id, row]));
+  const enrichedChapters = (basePayload.chapters ?? []).map((chapter) => {
+    const liveMeta = chapterMetaById.get(chapter.id);
+    return {
+      ...chapter,
+      contentHash: chapter.content ? buildChapterArtifactContentHash(chapter.content) : null,
+      authorProvenance: chapter.authorProvenance !== undefined
+        ? chapter.authorProvenance
+        : (liveMeta?.authorProvenance ?? null),
+      humanEditedAt: chapter.humanEditedAt !== undefined
+        ? chapter.humanEditedAt
+        : (liveMeta?.humanEditedAt ? liveMeta.humanEditedAt.toISOString() : null),
+    };
+  });
 
   const resolvedVersionId = activeVolumeVersionId ?? activeVersionRow?.id ?? null;
   const resolvedVersionNumber = activeVersionRow && (!resolvedVersionId || activeVersionRow.id === resolvedVersionId)

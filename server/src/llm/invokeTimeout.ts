@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 export const DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS = 90_000;
 export const DEFAULT_LLM_REQUEST_TIMEOUT_MS = 180_000;
 
@@ -35,15 +37,36 @@ function createTimeoutError(timeoutMs: number, label?: string, kind: "total" | "
 }
 
 function createAbortError(reason?: unknown): Error {
-  if (reason instanceof Error) {
+  // Keep typed cancellation, takeover and timeout reasons intact.
+  if (reason instanceof Error && reason.name !== "Error") {
     return reason;
   }
   const message = typeof reason === "string" && reason.trim()
     ? reason.trim()
     : "Request aborted.";
-  const error = new Error(message);
+  const error = new Error(reason instanceof Error ? reason.message : message, { cause: reason });
   error.name = "AbortError";
   return error;
+}
+
+interface QueueClock {
+  pause(): void;
+  resume(): void;
+}
+
+// A guard can wrap another guarded client. Pause every enclosing budget on
+// this async chain, never unrelated calls sharing the same provider.
+const activeClocks = new AsyncLocalStorage<readonly QueueClock[]>();
+
+export async function runWhileQueued<T>(operation: () => Promise<T>): Promise<T> {
+  const clocks = activeClocks.getStore();
+  if (!clocks) return operation();
+  for (const clock of clocks) clock.pause();
+  try {
+    return await operation();
+  } finally {
+    for (const clock of clocks) clock.resume();
+  }
 }
 
 export interface StreamTimeoutController {
@@ -51,14 +74,17 @@ export interface StreamTimeoutController {
   touchActivity: () => void;
   dispose: () => void;
   raceWithTimeout: <T>(promise: Promise<T>) => Promise<T>;
+  runWithQueuePause: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
-export function createStreamTimeoutController(input: {
+interface TimeoutOptions {
   label?: string;
   timeoutMs?: number;
   idleTimeoutMs?: number;
   signal?: AbortSignal;
-}): StreamTimeoutController {
+}
+
+export function createStreamTimeoutController(input: TimeoutOptions): StreamTimeoutController {
   const timeoutMs = typeof input.timeoutMs === "number" && Number.isFinite(input.timeoutMs) && input.timeoutMs > 0
     ? Math.floor(input.timeoutMs)
     : null;
@@ -69,6 +95,7 @@ export function createStreamTimeoutController(input: {
   if (!timeoutMs && !idleTimeoutMs && !input.signal) {
     return {
       signal: undefined,
+      runWithQueuePause: (operation) => operation(),
       touchActivity: () => undefined,
       dispose: () => undefined,
       raceWithTimeout: <T>(promise: Promise<T>) => promise,
@@ -82,6 +109,9 @@ export function createStreamTimeoutController(input: {
   let removeAbortListener: (() => void) | null = null;
   let terminalError: Error | null = null;
   let finished = false;
+  let pauseDepth = 0;
+  let remainingMs = timeoutMs;
+  let armedAt = 0;
   let rejectTerminal!: (error: Error) => void;
 
   const terminalPromise = new Promise<never>((_resolve, reject) => {
@@ -101,7 +131,7 @@ export function createStreamTimeoutController(input: {
   };
 
   const armIdleTimer = () => {
-    if (!idleTimeoutMs || finished || terminalError) {
+    if (!idleTimeoutMs || pauseDepth || finished || terminalError) {
       return;
     }
     if (idleTimeoutHandle) {
@@ -112,11 +142,7 @@ export function createStreamTimeoutController(input: {
     }, idleTimeoutMs);
   };
 
-  const dispose = () => {
-    if (finished) {
-      return;
-    }
-    finished = true;
+  const clearTimers = () => {
     if (timeoutHandle) {
       clearTimeout(timeoutHandle);
       timeoutHandle = null;
@@ -125,21 +151,44 @@ export function createStreamTimeoutController(input: {
       clearTimeout(idleTimeoutHandle);
       idleTimeoutHandle = null;
     }
+  };
+
+  const dispose = () => {
+    if (finished) return;
+    finished = true;
+    clearTimers();
     if (removeAbortListener) {
       removeAbortListener();
       removeAbortListener = null;
     }
   };
 
-  if (timeoutMs) {
-    timeoutHandle = setTimeout(() => {
-      fail(createTimeoutError(timeoutMs, input.label, "total"));
-    }, timeoutMs);
-  }
-
-  if (idleTimeoutMs) {
+  const armTimers = () => {
+    if (timeoutMs && remainingMs !== null) {
+      armedAt = Date.now();
+      timeoutHandle = setTimeout(() => fail(createTimeoutError(timeoutMs, input.label)), remainingMs);
+    }
     armIdleTimer();
-  }
+  };
+
+  const clock: QueueClock = {
+    pause() {
+      if (finished) return;
+      pauseDepth++;
+      if (pauseDepth > 1) return;
+      clearTimers();
+      if (remainingMs !== null) {
+        remainingMs = Math.max(0, remainingMs - Math.max(0, Date.now() - armedAt));
+      }
+      // The upstream abort listener stays live through the entire wait.
+    },
+    resume() {
+      if (finished) return;
+      pauseDepth--;
+      if (pauseDepth === 0) armTimers();
+    },
+  };
+  armTimers();
 
   if (upstreamSignal) {
     const onAbort = () => {
@@ -157,138 +206,34 @@ export function createStreamTimeoutController(input: {
 
   return {
     signal: controller.signal,
-    touchActivity: () => {
-      armIdleTimer();
-    },
+    touchActivity: armIdleTimer,
+    runWithQueuePause: (operation) => activeClocks.run([...(activeClocks.getStore() ?? []), clock], operation),
     dispose,
     raceWithTimeout: <T>(promise: Promise<T>): Promise<T> => {
       if (terminalError) {
         promise.catch(() => undefined);
         return Promise.reject(terminalError);
       }
-      return Promise.race([promise, terminalPromise]);
+      const raced = Promise.race([promise, terminalPromise]);
+      // When timeout/abort wins, the underlying work may stay pending forever
+      // (e.g. stalled iterator.next). Attach a quiet handler so later settlement
+      // cannot become an unhandledRejection after the consumer already moved on.
+      void raced.catch(() => {
+        promise.catch(() => undefined);
+      });
+      return raced;
     },
   };
 }
 
-export async function runWithEnforcedTimeout<T>(input: {
-  label?: string;
-  timeoutMs?: number;
-  idleTimeoutMs?: number;
-  signal?: AbortSignal;
+export async function runWithEnforcedTimeout<T>(input: TimeoutOptions & {
   run: (signal?: AbortSignal, touchActivity?: () => void) => Promise<T>;
 }): Promise<T> {
-  const timeoutMs = typeof input.timeoutMs === "number" && Number.isFinite(input.timeoutMs) && input.timeoutMs > 0
-    ? Math.floor(input.timeoutMs)
-    : null;
-  const idleTimeoutMs = typeof input.idleTimeoutMs === "number" && Number.isFinite(input.idleTimeoutMs) && input.idleTimeoutMs > 0
-    ? Math.floor(input.idleTimeoutMs)
-    : null;
-
-  if (!timeoutMs && !idleTimeoutMs && !input.signal) {
-    return input.run(undefined, () => undefined);
-  }
-
-  const controller = new AbortController();
-  const upstreamSignal = input.signal;
-  let timedOutKind: "total" | "idle" | null = null;
-  let timeoutHandle: NodeJS.Timeout | null = null;
-  let idleTimeoutHandle: NodeJS.Timeout | null = null;
-  let removeAbortListener: (() => void) | null = null;
-  let rejectIdleTimeout: ((error: Error) => void) | null = null;
-  let finished = false;
-
-  const armIdleTimer = () => {
-    if (!idleTimeoutMs || finished) {
-      return;
-    }
-    if (idleTimeoutHandle) {
-      clearTimeout(idleTimeoutHandle);
-    }
-    idleTimeoutHandle = setTimeout(() => {
-      if (finished) {
-        return;
-      }
-      timedOutKind = "idle";
-      const timeoutError = createTimeoutError(idleTimeoutMs, input.label, "idle");
-      controller.abort(timeoutError);
-      rejectIdleTimeout?.(timeoutError);
-    }, idleTimeoutMs);
-  };
-
-  const touchActivity = () => {
-    armIdleTimer();
-  };
-
-  const raceCandidates: Array<Promise<T>> = [];
-
-  if (timeoutMs) {
-    raceCandidates.push(new Promise<T>((_resolve, reject) => {
-      timeoutHandle = setTimeout(() => {
-        if (finished) {
-          return;
-        }
-        timedOutKind = "total";
-        const timeoutError = createTimeoutError(timeoutMs, input.label, "total");
-        controller.abort(timeoutError);
-        reject(timeoutError);
-      }, timeoutMs);
-    }));
-  }
-
-  if (idleTimeoutMs) {
-    raceCandidates.push(new Promise<T>((_resolve, reject) => {
-      rejectIdleTimeout = reject;
-      armIdleTimer();
-    }));
-  }
-
-  if (upstreamSignal) {
-    raceCandidates.push(new Promise<T>((_resolve, reject) => {
-      const onAbort = () => {
-        controller.abort(upstreamSignal.reason);
-        reject(createAbortError(upstreamSignal.reason));
-      };
-
-      if (upstreamSignal.aborted) {
-        onAbort();
-        return;
-      }
-
-      upstreamSignal.addEventListener("abort", onAbort, { once: true });
-      removeAbortListener = () => {
-        upstreamSignal.removeEventListener("abort", onAbort);
-      };
-    }));
-  }
-
-  const workPromise = input.run(controller.signal, touchActivity);
-  raceCandidates.unshift(workPromise);
-
+  const guard = createStreamTimeoutController(input);
   try {
-    return await Promise.race(raceCandidates);
-  } catch (error) {
-    if (timedOutKind === "idle") {
-      throw createTimeoutError(idleTimeoutMs ?? 0, input.label, "idle");
-    }
-    if (timedOutKind === "total") {
-      throw createTimeoutError(timeoutMs ?? 0, input.label, "total");
-    }
-    if (upstreamSignal?.aborted) {
-      throw createAbortError(upstreamSignal.reason);
-    }
-    throw error;
+    guard.signal?.throwIfAborted();
+    return await guard.raceWithTimeout(guard.runWithQueuePause(() => input.run(guard.signal, guard.touchActivity)));
   } finally {
-    finished = true;
-    if (timeoutHandle) {
-      clearTimeout(timeoutHandle);
-    }
-    if (idleTimeoutHandle) {
-      clearTimeout(idleTimeoutHandle);
-    }
-    const cleanupAbortListener = removeAbortListener as (() => void) | null;
-    if (cleanupAbortListener) {
-      cleanupAbortListener();
-    }
+    guard.dispose();
   }
 }

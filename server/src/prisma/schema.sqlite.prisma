@@ -324,6 +324,9 @@ enum CharacterGender {
 model Novel {
   characterRenames CharacterRenameOperation[]
   finalReviewApproval DirectorFinalApproval?
+  manuscriptReviewTasks ManuscriptReviewTask[]
+  bookLearningSessions BookLearningSession[]
+  bookLearningRetrospectives BookLearningRetrospective[]
   manuscriptProject ManuscriptProject?
   outlineBookBinding OutlineBookBinding?
   shortStoryReferenceJson String?
@@ -505,6 +508,8 @@ model CreationStudioConfirmation {
   novelId           String?
   productionTaskId  String?
   status            String   @default("claimed")
+  leaseToken        String?
+  leaseExpiresAt    DateTime?
   workflowTask      NovelWorkflowTask @relation(fields: [workflowTaskId], references: [id], onDelete: Cascade)
   novel             Novel?   @relation(fields: [novelId], references: [id], onDelete: SetNull)
   createdAt         DateTime @default(now())
@@ -549,6 +554,8 @@ model ShortStorySegment {
   humanSnapshotJson String?
   userEditedAt      DateTime?
   generatedAt       DateTime?
+  leaseToken        String?
+  leaseExpiresAt    DateTime?
   plan              ShortStoryPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
   novel             Novel    @relation(fields: [novelId], references: [id], onDelete: Cascade)
   createdAt         DateTime @default(now())
@@ -790,6 +797,7 @@ model ManuscriptRevisionProposal {
 
 model Chapter {
   finalReviewChecks DirectorFinalChapterCheck[]
+  manuscriptReviewTaskChapters ManuscriptReviewTaskChapter[]
   id              String                 @id @default(cuid())
   productionUnitRuns ProductionUnitRun[]
   title           String
@@ -3351,6 +3359,8 @@ model KnowledgeDocument {
 }
 
 model KnowledgeDocumentVersion {
+  splitOwner String?
+  splitExpiresAt DateTime?
   id                 String               @id @default(cuid())
   documentId         String
   versionNumber      Int
@@ -3415,6 +3425,9 @@ model BookAnalysis {
   maxTokens                   Int?
   budgetTokens                Int?
   usedTokens                  Int?      @default(0)
+  reservedTokens              Int       @default(0)
+  reservationEpoch Int @default(0)
+  budgetReservations BookAnalysisReservation[]
   userFocusInstruction        String?
   sourceStartChapterIndex     Int?
   sourceEndChapterIndex       Int?
@@ -3440,6 +3453,7 @@ model BookAnalysis {
   referenceNovels             Novel[]             @relation("NovelReferenceBookAnalysis")
   sections                    BookAnalysisSection[]
   characters                  BookAnalysisCharacter[]
+  appearanceScanJobs          BookAnalysisAppearanceScanJob[]
   createdAt                   DateTime           @default(now())
   updatedAt                   DateTime           @updatedAt
 
@@ -3512,6 +3526,7 @@ model BookAnalysisCharacter {
   appearance             BookAnalysisCharacterAppearance?
   appearanceSnapshots    BookAnalysisCharacterAppearanceSnapshot[]
   appearanceTerms        BookAnalysisCharacterAppearanceTerm[]
+  appearanceScanJobs     BookAnalysisAppearanceScanJob[]
   imageTasks             ImageGenerationTask[]
   imageAssets            ImageAsset[]
   createdAt              DateTime                   @default(now())
@@ -3535,6 +3550,26 @@ model BookAnalysisCharacterAppearance {
   updatedAt                  DateTime                   @updatedAt
 
   @@index([coveragePercent])
+}
+
+model BookAnalysisAppearanceScanJob {
+  id            String                @id @default(cuid())
+  analysisId    String
+  characterId   String
+  targetPercent Int
+  status        String                @default("queued")
+  error         String?
+  heartbeatAt   DateTime?
+  createdAt     DateTime              @default(now())
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  updatedAt     DateTime              @updatedAt
+  analysis      BookAnalysis          @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  character     BookAnalysisCharacter @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId, characterId, status])
+  @@index([status, heartbeatAt])
+  @@index([characterId, createdAt])
 }
 
 model BookAnalysisCharacterAppearanceSnapshot {
@@ -4293,6 +4328,7 @@ model MarketScanRun {
   requestedPlatformsJson String
   provider           String?
   model              String?
+  analysisToken      String?
   lastError          String?
   startedAt          DateTime?
   finishedAt         DateTime?
@@ -4513,6 +4549,9 @@ model LlmInvocationUsageRecord {
   structureStatus String?
   payload LlmInvocationPayload?
   runId String?
+  marketScanRunId String?
+  bookAnalysisId String?
+  outlineProjectId String?
   generationJobId String?
   workflowTaskId String?
   novelId String?
@@ -4536,6 +4575,9 @@ model LlmInvocationUsageRecord {
   cacheDiagnostic String?
   @@index([chainId, attemptNumber])
   @@index([runId, startedAt, id])
+  @@index([marketScanRunId, startedAt, id])
+  @@index([bookAnalysisId, startedAt, id])
+  @@index([outlineProjectId, startedAt, id])
   @@index([generationJobId, startedAt, id])
   @@index([novelId, chapterId, startedAt, id])
 }
@@ -4670,4 +4712,109 @@ model OutlineFeedbackRun {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@index([projectId, createdAt])
+}
+
+model BookAnalysisReservation {
+  id String @id
+  analysisId String
+  analysis BookAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  epoch Int?
+  tokens Int
+  heartbeatAt DateTime
+  @@index([analysisId, heartbeatAt])
+}
+
+model ManuscriptReviewTask {
+  id                    String                        @id @default(cuid())
+  novelId               String
+  kind                  String
+  status                String                        @default("queued")
+  sourcePage            String                        @default("studio")
+  manuscriptVersion     String
+  planFingerprint       String
+  modelKey              String
+  userRequest           String?
+  planJson              String?
+  targetChapterIdsJson  String                        @default("[]")
+  summaryReportJson     String?
+  dispositionsJson      String                        @default("{}")
+  executionToken        String?
+  runEpoch              Int                           @default(1)
+  pendingManualRecovery Boolean                       @default(false)
+  pauseReason           String?
+  lastError             String?
+  heartbeatAt           DateTime?
+  startedAt             DateTime?
+  finishedAt            DateTime?
+  createdAt             DateTime                      @default(now())
+  updatedAt             DateTime                      @updatedAt
+  novel                 Novel                         @relation(fields: [novelId], references: [id], onDelete: Cascade)
+  chapters              ManuscriptReviewTaskChapter[]
+
+  @@index([novelId, kind, createdAt])
+  @@index([status, heartbeatAt])
+}
+
+model ManuscriptReviewTaskChapter {
+  id               String               @id @default(cuid())
+  taskId           String
+  novelId          String
+  chapterId        String
+  chapterOrder     Int
+  chapterTitle     String
+  sourceHash       String
+  cacheKey         String
+  status           String               @default("pending")
+  reusedFromTaskId String?
+  resultJson       String?
+  errorMessage     String?
+  attemptCount     Int                  @default(0)
+  checkedAt        DateTime?
+  updatedAt        DateTime             @updatedAt
+  task             ManuscriptReviewTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  chapter          Chapter              @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, chapterId])
+  @@index([novelId, cacheKey, status])
+  @@index([chapterId, sourceHash])
+}
+
+model BookLearningSession {
+  id               String    @id @default(cuid())
+  novelId          String
+  sessionType      String
+  status           String    @default("completed")
+  sourceType       String?
+  sourceRefId      String?
+  sourceTitle      String?
+  fromChapterOrder Int
+  toChapterOrder   Int
+  modelKey         String
+  question         String
+  requestJson      String    @default("{}")
+  resultJson       String?
+  cancelledAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  novel            Novel     @relation(fields: [novelId], references: [id], onDelete: Cascade)
+
+  @@index([novelId, sessionType, createdAt])
+}
+
+model BookLearningRetrospective {
+  id                  String   @id @default(cuid())
+  novelId             String
+  sessionId           String?
+  chapterOrder        Int?
+  keptWhat            String
+  whyChanged          String
+  outcome             String
+  outcomeSummary      String
+  lessonsJson         String   @default("[]")
+  promotedRuleIdsJson String   @default("[]")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  novel               Novel    @relation(fields: [novelId], references: [id], onDelete: Cascade)
+
+  @@index([novelId, createdAt])
 }

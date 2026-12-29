@@ -8,7 +8,8 @@ export type PromptQualityEventName =
   | "failed"
   | "semantic_retry_start"
   | "semantic_retry_done"
-  | "semantic_retry_recovered";
+  | "semantic_retry_recovered"
+  | "post_validate_warn";
 
 export type PromptQualityFailureKind =
   | "llm_error"
@@ -36,6 +37,7 @@ export interface PromptQualityEvent {
   semanticRetryUsed?: boolean;
   semanticRetryAttempts?: number;
   postValidateFailureRecovered?: boolean;
+  validationWarning?: string;
   emptyOutput?: boolean;
   failureKind?: PromptQualityFailureKind;
   tokenUsage?: LlmTokenUsageSnapshot | null;
@@ -63,6 +65,7 @@ export interface PromptQualitySnapshotEntry {
   semanticRetryDoneCount: number;
   semanticRetryRecoveredCount: number;
   postValidateFailureRecoveryCount: number;
+  postValidateWarnCount: number;
   totalLatencyMs: number;
   averageLatencyMs: number;
   totalEstimatedInputTokens: number;
@@ -118,6 +121,7 @@ function createAggregate(event: PromptQualityEvent, key: string): MutablePromptQ
     semanticRetryDoneCount: 0,
     semanticRetryRecoveredCount: 0,
     postValidateFailureRecoveryCount: 0,
+    postValidateWarnCount: 0,
     totalLatencyMs: 0,
     averageLatencyMs: 0,
     totalEstimatedInputTokens: 0,
@@ -196,6 +200,8 @@ export function recordPromptQualityEvent(event: PromptQualityEvent): void {
       aggregate.semanticRetryDoneCount += 1;
     } else if (event.event === "semantic_retry_recovered") {
       aggregate.semanticRetryRecoveredCount += 1;
+    } else if (event.event === "post_validate_warn") {
+      aggregate.postValidateWarnCount += 1;
     }
   } catch {
     // Telemetry must never affect prompt execution.

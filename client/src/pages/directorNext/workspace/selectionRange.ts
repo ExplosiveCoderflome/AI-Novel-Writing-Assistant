@@ -194,3 +194,20 @@ export function buildHumanFeedbackRepairBrief(
     mustPreserve: ["已发生的剧情事实与因果", "人物身份与当下叙事视角", "与前后段落的衔接关系"],
   };
 }
+
+/**
+ * Counts how many times `quote` occurs in `content` strictly before `offset`,
+ * yielding the zero-based occurrence index for precise repeated-quote disambiguation.
+ */
+export function countQuoteOccurrencesBeforeOffset(content: string, quote: string, offset: number): number {
+  if (!content || !quote || offset <= 0) return 0;
+  let occurrences = 0;
+  let searchFrom = 0;
+  while (searchFrom < offset) {
+    const idx = content.indexOf(quote, searchFrom);
+    if (idx < 0 || idx >= offset) break;
+    occurrences += 1;
+    searchFrom = idx + 1;
+  }
+  return occurrences;
+}

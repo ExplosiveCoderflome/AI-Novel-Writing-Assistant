@@ -23,6 +23,7 @@ test('V2 summary and fact writes consume AI deltas rather than rerunning legacy 
     '../../../fact/NovelFactService':factService,'../../../novelP0Utils':p0,
     '../ChapterArtifactSyncResult':{ChapterArtifactContentVersionError:class extends Error{}},
     '../ChapterArtifactContentVersion':version,
+    '../../../../novel/context/derivedArtifactInvalidation':{clearDerivedArtifactInvalidation:async()=>0},
   }):{};
   const {ChapterArtifactDeltaService}=loadRuntimeSource('ChapterArtifactDeltaService.ts',{
     '@ai-novel/shared/characters':require('@ai-novel/shared/characters'),
@@ -63,6 +64,7 @@ test('V2 working drafts do not schedule premature or duplicate embeddings; V1 in
     '../../../db/sqliteRetry':{},'../../rag':{ragServices:{ragIndexService:{enqueueUpsert:async(type,id)=>queued.push([type,id])}}},
     '../novelP0Utils':{},'./ChapterArtifactBackgroundSyncService':{},'./ChapterArtifactDeltaService':{buildContentHash:()=> 'hash'},
     './artifactSync/ChapterArtifactSyncResult':resultModule,'./artifactSync/timelineFromArtifactDelta':{},'./lifecycle':{chapterLifecycleService:{}},
+    '../context/derivedArtifactInvalidation':{clearDerivedArtifactInvalidation:async()=>0},
   });
   const service=new ChapterArtifactSyncService();
   let legacyTimelineWrites=0;
@@ -94,6 +96,7 @@ test('notify failures do not block V2 summary and fact persistence',async()=>{
     '../../../fact/NovelFactService':factService,'../../../novelP0Utils':p0,
     '../ChapterArtifactSyncResult':{ChapterArtifactContentVersionError:class extends Error{}},
     '../ChapterArtifactContentVersion':version,
+    '../../../../novel/context/derivedArtifactInvalidation':{clearDerivedArtifactInvalidation:async()=>0},
   });
   const {ChapterArtifactDeltaService}=loadRuntimeSource('ChapterArtifactDeltaService.ts',{
     '@ai-novel/shared/characters':require('@ai-novel/shared/characters'),
@@ -140,6 +143,7 @@ test('a concurrent author save prevents stale metadata and timestamp writes',asy
     '../../../characterResource/characterResourceShared':{compactText:value=>value},
     '../../../fact/NovelFactService':{},'../../../novelP0Utils':{},
     '../ChapterArtifactSyncResult':{ChapterArtifactContentVersionError:VersionConflict},'../ChapterArtifactContentVersion':version,
+    '../../../../novel/context/derivedArtifactInvalidation':{clearDerivedArtifactInvalidation:async()=>0},
   });
   await assert.rejects(new ChapterArtifactFactWriter(()=>assert.fail()).persist({novelId:'n',chapterId:'c',content,
     expectedContentHash:version.buildChapterArtifactContentHash(content),artifactSyncPolicy:'director_v2',

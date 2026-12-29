@@ -536,14 +536,14 @@ export function buildWorkflowSeedPayload(
     projectStatus: input.projectStatus ?? "not_started",
     storylineStatus: input.storylineStatus ?? "not_started",
     outlineStatus: input.outlineStatus ?? "not_started",
-    resourceReadyScore: input.resourceReadyScore ?? 0,
+    resourceReadyScore: input.resourceReadyScore ?? null,
     sourceNovelId: input.sourceNovelId ?? "",
     sourceKnowledgeDocumentId: input.sourceKnowledgeDocumentId ?? "",
-    continuationBookAnalysisId: input.continuationBookAnalysisId ?? "",
+    continuationBookAnalysisId: input.continuationBookAnalysisId ?? undefined,
     continuationBookAnalysisSections: input.continuationBookAnalysisSections ?? [],
-    referenceBookAnalysisId: input.referenceBookAnalysisId ?? "",
+    referenceBookAnalysisId: input.referenceBookAnalysisId ?? undefined,
     referenceBookAnalysisSections: input.referenceBookAnalysisSections ?? [],
-    referenceClosenessMode: input.referenceClosenessMode,
+    referenceClosenessMode: input.referenceClosenessMode ?? undefined,
   };
   const autoApproval = Object.prototype.hasOwnProperty.call(input, "autoApproval")
     ? normalizeDirectorAutoApprovalConfig(input.autoApproval)

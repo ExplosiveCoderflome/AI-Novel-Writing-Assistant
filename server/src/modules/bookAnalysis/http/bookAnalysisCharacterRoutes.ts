@@ -8,6 +8,7 @@ import { bookAnalysisCharacterAppearanceTermService } from "../../../services/bo
 import { bookAnalysisCharacterService } from "../../../services/bookAnalysis/bookAnalysisCharacter/BookAnalysisCharacterService";
 import { bookAnalysisCharacterMediaService } from "../../../services/bookAnalysis/bookAnalysisCharacter/BookAnalysisCharacterMediaService";
 import { IMAGE_SIZES } from "../../../services/image/types";
+import { forwardBookAnalysisRouteError, runWithHttpRequestAbort } from "./requestAbort";
 
 const router = Router({ mergeParams: true });
 
@@ -198,14 +199,21 @@ router.post(
     try {
       const { id } = req.params as z.infer<typeof analysisParamsSchema>;
       const body = req.body as z.infer<typeof characterIdentifySchema>;
-      const data = await bookAnalysisCharacterService.identifyCharacterCandidates(id, body);
+      const data = await runWithHttpRequestAbort(
+        req,
+        res,
+        (signal) => bookAnalysisCharacterService.identifyCharacterCandidates(id, body, { signal }),
+      );
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
       res.status(200).json({
         success: true,
         data,
         message: "Book analysis character candidates identified.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
-      next(error);
+      forwardBookAnalysisRouteError(res, error, next);
     }
   },
 );
@@ -217,14 +225,21 @@ router.post(
     try {
       const { id } = req.params as z.infer<typeof analysisParamsSchema>;
       const body = req.body as z.infer<typeof characterGenerateSchema>;
-      const data = await bookAnalysisCharacterService.generateCharacters(id, body);
+      const data = await runWithHttpRequestAbort(
+        req,
+        res,
+        (signal) => bookAnalysisCharacterService.generateCharacters(id, body, { signal }),
+      );
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
       res.status(201).json({
         success: true,
         data,
         message: "Book analysis characters generated.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
-      next(error);
+      forwardBookAnalysisRouteError(res, error, next);
     }
   },
 );
@@ -236,14 +251,21 @@ router.post(
     try {
       const { id } = req.params as z.infer<typeof analysisParamsSchema>;
       const body = req.body as z.infer<typeof characterCandidateBatchGenerateSchema>;
-      const data = await bookAnalysisCharacterService.generateAllCandidates(id, body);
+      const data = await runWithHttpRequestAbort(
+        req,
+        res,
+        (signal) => bookAnalysisCharacterService.generateAllCandidates(id, body, { signal }),
+      );
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
       res.status(201).json({
         success: true,
         data,
         message: "Book analysis character candidate profiles generated.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
-      next(error);
+      forwardBookAnalysisRouteError(res, error, next);
     }
   },
 );
@@ -255,14 +277,21 @@ router.post(
     try {
       const { id, characterId } = req.params as z.infer<typeof analysisCharacterParamsSchema>;
       const body = req.body as z.infer<typeof characterProfileGenerateSchema>;
-      const data = await bookAnalysisCharacterService.generateCharacterProfile(id, characterId, body);
+      const data = await runWithHttpRequestAbort(
+        req,
+        res,
+        (signal) => bookAnalysisCharacterService.generateCharacterProfile(id, characterId, body, { signal }),
+      );
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
       res.status(201).json({
         success: true,
         data,
         message: "Book analysis character profile generated.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
-      next(error);
+      forwardBookAnalysisRouteError(res, error, next);
     }
   },
 );
@@ -469,14 +498,21 @@ router.post(
     try {
       const { id, characterId } = req.params as z.infer<typeof analysisCharacterParamsSchema>;
       const body = req.body as z.infer<typeof characterAppearanceTermMergeSchema>;
-      const data = await bookAnalysisCharacterAppearanceTermService.mergeTerms(id, characterId, body.termIds);
+      const data = await runWithHttpRequestAbort(
+        req,
+        res,
+        (signal) => bookAnalysisCharacterAppearanceTermService.mergeTerms(id, characterId, body.termIds, { signal }),
+      );
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
       res.status(200).json({
         success: true,
         data,
         message: "Book analysis character appearance terms merged.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
-      next(error);
+      forwardBookAnalysisRouteError(res, error, next);
     }
   },
 );
@@ -520,12 +556,30 @@ router.post(
 );
 
 router.get(
+  "/:characterId/appearance/scan-jobs/latest",
+  validate({ params: analysisCharacterParamsSchema }),
+  async (req, res, next) => {
+    try {
+      const { id, characterId } = req.params as z.infer<typeof analysisCharacterParamsSchema>;
+      const data = await bookAnalysisCharacterAppearanceService.getLatestAppearanceScanJob(id, characterId);
+      res.status(200).json({
+        success: true,
+        data,
+        message: "Latest book analysis character appearance scan job loaded.",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
   "/:characterId/appearance/scan-jobs/:jobId",
   validate({ params: analysisCharacterAppearanceScanJobParamsSchema }),
   async (req, res, next) => {
     try {
       const { id, characterId, jobId } = req.params as z.infer<typeof analysisCharacterAppearanceScanJobParamsSchema>;
-      const data = bookAnalysisCharacterAppearanceService.getAppearanceScanJob(jobId);
+      const data = await bookAnalysisCharacterAppearanceService.getAppearanceScanJob(jobId);
       if (!data || data.analysisId !== id || data.characterId !== characterId) {
         res.status(404).json({
           success: false,
@@ -537,6 +591,31 @@ router.get(
         success: true,
         data,
         message: "Book analysis character appearance scan job loaded.",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/:characterId/appearance/scan-jobs/:jobId/cancel",
+  validate({ params: analysisCharacterAppearanceScanJobParamsSchema }),
+  async (req, res, next) => {
+    try {
+      const { id, characterId, jobId } = req.params as z.infer<typeof analysisCharacterAppearanceScanJobParamsSchema>;
+      const data = await bookAnalysisCharacterAppearanceService.cancelAppearanceScanJob(id, characterId, jobId);
+      if (!data) {
+        res.status(404).json({
+          success: false,
+          error: "Book analysis character appearance scan job not found.", uiMessage: { key: "serviceErrors:routeAppearanceJobMissing" },
+        } satisfies ApiResponse<null>);
+        return;
+      }
+      res.status(200).json({
+        success: true,
+        data,
+        message: "Book analysis character appearance scan job cancelled.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);

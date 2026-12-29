@@ -328,6 +328,7 @@ export interface BookAnalysis {
   /** Effective character count of the analyzed scope (selected range or full document version). */
   sourceCharCount?: number | null;
   progress: number;
+  pendingManualRecovery?: boolean;
   heartbeatAt?: string | null;
   currentStage?: string | null;
   currentItemKey?: string | null;

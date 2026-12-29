@@ -55,9 +55,9 @@ test("all creation and short story prompts are registered structured assets", ()
     "creation.intent.interpret@v4",
     "creation.short_story.reference.extract@v3",
     "novel.short_story.plan@v5",
-    "novel.short_story.segment.write@v7",
-    "novel.short_story.full.audit@v6",
-    "novel.short_story.patch.repair@v9",
+    "novel.short_story.segment.write@v8",
+    "novel.short_story.full.audit@v7",
+    "novel.short_story.patch.repair@v10",
     "novel.short_story.revision.impact@v4",
   ];
 
@@ -67,7 +67,7 @@ test("all creation and short story prompts are registered structured assets", ()
     assert.equal(asset.mode, "structured");
     assert.ok(asset.outputSchema, `${key} must declare outputSchema`);
   }
-  const writer = assets.get("novel.short_story.segment.write@v7");
+  const writer = assets.get("novel.short_story.segment.write@v8");
   assert.equal(writer.management?.proseGeneration, true);
   assert.ok(writer.management?.editModes.includes("advanced_template"));
   assert.ok(writer.slots?.length >= 7);
@@ -80,7 +80,7 @@ test("short-story and opening prompt declarations match their assets and workben
     "creation.intent.interpret@v4",
     "creation.short_story.reference.extract@v3",
     "novel.short_story.plan@v5",
-    "novel.short_story.patch.repair@v9",
+    "novel.short_story.patch.repair@v10",
     "novel.short_story.revision.impact@v4",
     "novel.director.book_opening_agent@v2",
   ]) {
@@ -215,6 +215,15 @@ test("short story repair validation and fallback reject patches outside the auto
     allowedSegmentOrders: [1, 3],
   };
   assert.equal(asset.postValidate(valid, input), valid);
+  const parsedWithSummary = asset.outputSchema.parse({
+    patches: [{ segmentOrder: 1, content: "正文".repeat(150), continuitySummary: "主角带走关键账本并锁定了幕后嫌疑人。" }],
+    residualQualityDebt: [],
+  });
+  assert.equal(parsedWithSummary.patches[0].continuitySummary, "主角带走关键账本并锁定了幕后嫌疑人。");
+  assert.throws(() => asset.outputSchema.parse({
+    patches: [{ segmentOrder: 1, content: "正文".repeat(150), continuitySummary: "过短摘要" }],
+    residualQualityDebt: [],
+  }));
   for (const patches of [[{ ...patch, segmentOrder: 2 }], [patch, patch]]) {
     const rawOutput = { ...valid, patches };
     assert.throws(() => asset.postValidate(rawOutput, input), /自动修整只可修改片段/);
@@ -248,6 +257,7 @@ test("short story migrations exist for both database providers", () => {
     "20260730121000_creation_studio_confirmation",
     "20261021090000_short_story_revision_recovery",
     "20261021130000_short_story_reference_diagnostics",
+    "20261223211500_short_story_lease_fencing",
   ];
   for (const migrationName of migrationNames) {
     assert.ok(fs.existsSync(path.join(PRISMA_ROOT, "migrations", migrationName, "migration.sql")));

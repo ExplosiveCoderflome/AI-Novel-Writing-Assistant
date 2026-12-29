@@ -1,21 +1,26 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
-import { Download, RefreshCw, RotateCw } from "lucide-react";
+import { Download, ExternalLink, RefreshCw, RotateCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import {
   checkForDesktopUpdates,
   bundleDesktopLogs,
+  getDesktopUpdaterSnapshot,
+  openDesktopReleasesPage,
   quitAndInstallDesktopUpdate,
   type DesktopUpdaterSnapshot,
 } from "@/lib/desktop";
+import { formatAppDisplayVersion } from "@ai-novel/shared/diagnostics";
+import { APP_BUILD_CHANNEL, APP_BUILD_SHA } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import {
   formatDesktopVersion,
   getDesktopChannelLabel,
   getDesktopInstallModeLabel,
+  getDesktopUpdaterErrorToastKey,
   getDesktopUpdaterHint,
   getDesktopUpdaterStatusLabel,
 } from "./desktopUpdaterPresentation";
@@ -52,9 +57,22 @@ export default function DesktopUpdatePanel({ updater, showEnvironment = true }: 
         await checkForDesktopUpdates(updater.status === "update-available" ? updater.availableVersion : null);
       }
     } catch {
-      toast.error(action === "install" ? uiI18n.t("restartFailed", { ns: "interaction" }) : uiI18n.t("updateFailed", { ns: "interaction" }));
+      if (action === "install") {
+        toast.error(uiI18n.t("restartFailed", { ns: "interaction" }));
+      } else {
+        const latestSnapshot = await getDesktopUpdaterSnapshot().catch(() => null);
+        toast.error(uiI18n.t(getDesktopUpdaterErrorToastKey(latestSnapshot?.errorCode ?? updater.errorCode), { ns: "interaction" }));
+      }
     } finally {
       setIsBusy(false);
+    }
+  };
+
+  const openReleasesPage = async () => {
+    try {
+      await openDesktopReleasesPage(updater.releaseUrl);
+    } catch {
+      toast.error(uiI18n.t("openReleasesFailed", { ns: "interaction" }));
     }
   };
 
@@ -79,7 +97,12 @@ export default function DesktopUpdatePanel({ updater, showEnvironment = true }: 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border bg-muted/25 p-3">
           <div className="text-xs text-muted-foreground">{uiI18n.t("localVersion", {ns: "layout"})}</div>
-          <div className="mt-1 font-semibold">{formatDesktopVersion(updater.currentVersion)}</div>
+          <div className="mt-1 font-semibold">
+            {formatAppDisplayVersion(updater.currentVersion, {
+              channel: APP_BUILD_CHANNEL || updater.channel,
+              sha: APP_BUILD_SHA,
+            })}
+          </div>
         </div>
         <div className="rounded-xl border bg-muted/25 p-3">
           <div className="text-xs text-muted-foreground">{uiI18n.t("updateStatus", {ns: "layout"})}</div>
@@ -138,6 +161,12 @@ export default function DesktopUpdatePanel({ updater, showEnvironment = true }: 
           <Button type="button" disabled={isBusy || !updater.canInstall} onClick={() => void runAction("install")}>
             <RotateCw className="h-4 w-4" aria-hidden="true" />
             {uiI18n.t("saveAndRestartInstall", {ns: "layout"})}</Button>
+        ) : null}
+        {updater.status === "error" ? (
+          <Button type="button" variant="outline" disabled={isBusy} onClick={() => void openReleasesPage()}>
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            {uiI18n.t("openGithubReleases", { ns: "layout" })}
+          </Button>
         ) : null}
       </div>
     </div>

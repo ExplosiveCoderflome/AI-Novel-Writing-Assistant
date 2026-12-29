@@ -40,7 +40,9 @@
 ## 界面与文案
 
 - 从作者视角说明能做什么、影响范围、结果和下一步。交付前检查新增文案，去掉实现细节、迁移说明和改版叙述。
+- 新功能开发必须同步考虑 i18n：所有新增的前端可见文案，以及服务端返回给前端的用户可见提示、清单和状态说明，都必须同步补齐 `zh-CN` / `en` 双语词条或使用结构化 `uiMessage`（携带稳定 `key` 与受控参数），不得硬编码单语中文。提交前必须通过 `check:i18n` 及相关多语言校验；具体边界遵循 [多语言边界](docs/wiki/architecture/i18n-boundaries.md)。
 - 使用项目自有组件、Tailwind 和语义 CSS 变量。维护 `client/src/components/ui/` 现有组件，禁止安装或生成新的 shadcn/ui 组件。
+- 前端界面、布局与组件变更开工前先读 [产品 UI 设计系统](docs/design/product-ui-design-system.md)。桌面端横向并排功能区之间必须提供可左右拖动的宽度分隔线（支持键盘微调、双击复位、最小宽度约束与本地宽度持久化，复用 `ResizableWorkspace` / `WorkspaceColumns`），不得仅用固定列宽限制用户分配空间。
 - 普通内容靠排版、间距、对齐、浅底色和分隔线分组。边框仅用于控件、选中与焦点、警告与错误、列表分隔、拖放区和浮层等明确边界。阴影仅用于浮层和临时抬升。检查代码，去掉嵌套卡片和多余边框。
 
 ## 架构与代码质量
@@ -90,5 +92,6 @@
 | V2 开书、改书 | [开书](docs/wiki/workflows/director-v2-book-opening-agent.md) · [全书编辑](docs/wiki/workflows/director-v2-book-edit-agent.md) |
 | Prompt、语义决策、检索 | [注册规范](server/src/prompting/README.md) · [判断边界](docs/wiki/prompts/structured-decision-authority.md) · [知识与上下文](docs/wiki/rag/knowledge-and-context-assembly.md) |
 | 运行记录、界面翻译 | [运行记录职责](docs/wiki/product/task-center-role.md) · [多语言边界](docs/wiki/architecture/i18n-boundaries.md) |
+| 前端界面、布局与组件规范 | [产品 UI 设计系统](docs/design/product-ui-design-system.md) · [多语言边界](docs/wiki/architecture/i18n-boundaries.md) |
 | 服务端测试和数据隔离 | [测试隔离](docs/wiki/debugging/server-test-isolation.md) |
 | 桌面打包与发布 | [版本与标签](docs/wiki/workflows/desktop-release-versioning.md) · [发布检查](docs/wiki/workflows/desktop-release-checks.md) · [Mintlify 同步](docs/wiki/workflows/mintlify-release-document-sync.md) |

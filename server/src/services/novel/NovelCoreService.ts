@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import {
   ChapterGenerateOptions,
   ChapterInput,
@@ -39,8 +40,8 @@ export class NovelCoreService {
     return this.crudService.listNovels(input);
   }
 
-  async createNovel(input: CreateNovelInput) {
-    return this.crudService.createNovel(input);
+  async createNovel(input: CreateNovelInput, tx?: Prisma.TransactionClient) {
+    return this.crudService.createNovel(input, tx);
   }
 
   async getNovelById(id: string) {

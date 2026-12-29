@@ -55,6 +55,7 @@ export default {
   "providerMissing": "没有找到这个自定义厂商。",
   "providerUsedByRoute": "模型路由 {{taskType}} 正在使用这个厂商，请先改用其他厂商。",
   "providerUsedByDefault": "顶部默认模型正在使用这个厂商，请先切换默认模型。",
+  "providerUsedByFallback": "结构化备用模型仍指向这个厂商，请先在模型路由管理中切换备用模型。",
   "providerUsedByRetrieval": "知识库正在使用这个向量服务，请先切换向量服务或暂停资料检索。",
   "apiKeyRequired": "请先填写 API Key。",
   "defaultModelRequired": "请先为自定义厂商选择或填写默认模型。",
@@ -96,5 +97,62 @@ export default {
       "label": "进度变化",
       "description": "自动导演跨阶段或关键进度变化时通知你。"
     }
+  },
+  "routePreflight": {
+    "button": "能力预检",
+    "checking": "预检中…",
+    "failed": "能力预检未能完成，请检查网络或配置后重试。",
+    "compatibleBadge": "能力预检通过",
+    "incompatibleBadge": "存在兼容性阻断",
+    "usingDefaultBadge": "沿用默认路由",
+    "usingDefaultHint": "当前沿用系统默认路由（{{provider}} / {{model}}），可直接执行能力预检；修改后点击“保存路由”即可创建此任务的专属覆盖。",
+    "missingProviderHint": "尚未选择模型厂商，请先选择厂商后再执行能力预检或保存路由。",
+    "missingModelHint": "当前未配置可用模型，请先选择或手动填写模型名称后再执行能力预检或保存路由。",
+    "missingApiKeyHint": "当前厂商（{{provider}}）尚未配置 API Key，请前往“模型与厂商”补充配置，或切换为已配置的厂商。",
+    "missingBaseUrlHint": "当前厂商（{{provider}}）尚未配置 API 地址，请前往“模型与厂商”补充配置。",
+    "summaryLine": "协议 {{protocol}} · 鉴权 {{authMode}} · 输出上限 {{maxTokens}}（来源：{{budgetSource}}）· 能力来源 {{capabilitySource}} · 备用 {{fallback}}",
+    "maxTokensDefault": "跟随厂商默认",
+    "fallbackOn": "已启用（{{target}}）",
+    "fallbackOnGeneric": "已启用",
+    "fallbackOff": "未启用",
+    "protocols": {
+      "auto": "自动",
+      "openai_compatible": "OpenAI 兼容",
+      "openai_responses": "OpenAI Responses",
+      "anthropic": "Anthropic"
+    },
+    "authModes": {
+      "bearer": "Bearer 令牌",
+      "x-api-key": "x-api-key 请求头",
+      "none": "无需鉴权"
+    },
+    "budgetSources": {
+      "explicit_request": "本次指定",
+      "saved_task_route": "任务路由配置",
+      "model_default": "模型默认能力",
+      "unknown": "未知"
+    },
+    "capabilitySources": {
+      "builtin_catalog": "内置能力表",
+      "registered_adapter": "已注册适配",
+      "compatibility_probe": "连通性探针",
+      "unknown": "未知（按保守策略）"
+    },
+    "issues": {
+      "strictJsonSchemaUnsupported": "模型 {{target}} 不支持原生 JSON Schema 输出。",
+      "streamingUnsupported": "当前模型不支持流式输出。",
+      "toolCallingUnsupported": "当前模型不支持工具调用。",
+      "contextWindowInsufficient": "上下文窗口不足：模型上限 {{limit, number}} 小于任务需求 {{required, number}}。"
+    },
+    "warnings": {
+      "strictJsonSchemaUnknown": "未确认该目标是否支持原生 JSON Schema，运行期将按保守策略校验并在必要时触发结构化修复。",
+      "structuredOutputUnknown": "目标结构化输出能力未知，将回退至提示词 JSON 与严格结构校验。",
+      "streamingUnknown": "未确认该中转或自定义目标的流式兼容性，建议先执行连通性测试。",
+      "toolCallingUnknown": "当前模型工具调用能力未知。",
+      "contextWindowUnknown": "上下文窗口长度未知，无法保证满足 {{required, number}} tokens 需求。",
+      "maxOutputTokensUnknown": "最大输出额度未知，无法保证满足 {{required, number}} tokens 需求。",
+      "maxOutputTokensBelowRecommended": "模型最大输出额度（{{limit, number}}）低于推荐值（{{recommended, number}}），可能触发分片或续写。"
+    },
+    "staleHint": "草稿已修改，可重新点击“能力预检”查看最新生效配置。"
   }
 } as const;

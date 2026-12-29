@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import type { LLMProvider, ProviderAuthMode, ProviderRequestProtocol, ReasoningEffort } from "@ai-novel/shared/types/llm";
@@ -15,7 +15,7 @@ import {
   testLLMConnection,
 } from "@/api/settings";
 import { feedbackFromResponse, presentUiFeedback, useTranslation, type UiFeedback } from "@/i18n";
-import { modelError, modelMessage, presentProviderTest, type ProviderTestResult } from "./models/providerPresentation";
+import { applyProviderPreview, isProviderTestFailure, modelError, modelMessage, presentProviderTest, previewRequestMatches, type ProviderTestResult } from "./models/providerPresentation";
 import { queryKeys } from "@/api/queryKeys";
 import ProviderConfigDialog, { type ProviderFormState } from "./components/ProviderConfigDialog";
 import ProviderSettingsSection from "./components/ProviderSettingsSection";
@@ -39,10 +39,20 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     requestIntervalMs: "0",
   });
   const [dialogTestResult, setDialogTestResult] = useState<ProviderTestResult>(null);
+  const [dialogTestAttempt, setDialogTestAttempt] = useState(0);
   const [providerTestResults, setProviderTestResults] = useState<Record<string, ProviderTestResult>>({});
-  const [actionResult, setActionResult] = useState<UiFeedback>("");
+  const [providerTestAttempts, setProviderTestAttempts] = useState<Record<string, number>>({});
+  const [actionResult, setResult] = useState<UiFeedback>("");
+  const [refreshWarning, setRefreshWarning] = useState(false);
+  const setActionResult = (feedback: UiFeedback) => {
+    setRefreshWarning(false);
+    setResult(feedback);
+  };
   const [previewModels, setPreviewModels] = useState<string[]>([]);
   const [previewModelsResult, setPreviewModelsResult] = useState<UiFeedback>("");
+  const formRef = useRef(form);
+  formRef.current = form;
+  const previewRequestToken = useRef(0);
 
   const apiKeySettingsQuery = useQuery({
     queryKey: queryKeys.settings.apiKeys,
@@ -78,6 +88,8 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       requestIntervalMs: "0",
     });
     setDialogTestResult(null);
+    setDialogTestAttempt((prev) => prev + 1);
+    previewRequestToken.current += 1;
     setPreviewModels([]);
     setPreviewModelsResult("");
   };
@@ -92,7 +104,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     ]);
   };
 
-  const updateProviderModelsInCache = (provider: string, models: string[], currentModel: string) => {
+  const updateProviderModelsInCache = (provider: string, models: string[], currentModel: string, resolvedBaseURL?: string) => {
     queryClient.setQueryData<ApiResponse<APIKeyStatus[]>>(queryKeys.settings.apiKeys, (previous) => {
       if (!previous?.data) {
         return previous;
@@ -104,6 +116,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
             ...item,
             models,
             currentModel,
+            currentBaseURL: resolvedBaseURL ?? item.currentBaseURL,
           }
           : item),
       };
@@ -131,6 +144,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       requestIntervalMs?: number;
     }) =>
       saveAPIKeySetting(payload.provider, {
+        isActive: true,
         displayName: payload.displayName,
         key: payload.key,
         model: payload.model,
@@ -144,6 +158,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     onSuccess: async (response) => {
       resetDialogState();
       setActionResult(feedbackFromResponse(response, modelMessage("saved")));
+      setRefreshWarning(Boolean(response.warnings?.length));
       await invalidateProviderQueries();
     },
     onError: (error) => {
@@ -173,18 +188,37 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     },
   });
 
+  const isCurrentPreviewRequest = (requested: {
+    requestToken: number;
+    baseURL: string;
+    key?: string;
+    authMode?: ProviderAuthMode;
+    requestProtocol?: ProviderRequestProtocol;
+  }) => requested.requestToken === previewRequestToken.current
+    && previewRequestMatches({
+      baseURL: formRef.current.baseURL,
+      key: formRef.current.key,
+      authMode: formRef.current.authMode,
+      requestProtocol: formRef.current.requestProtocol,
+    }, requested);
+
   const previewCustomProviderModelsMutation = useMutation({
-    mutationFn: (payload: { key?: string; baseURL: string; authMode?: ProviderAuthMode }) => previewCustomProviderModels(payload),
-    onSuccess: (response) => {
+    mutationFn: ({ requestToken: _requestToken, ...payload }: {
+      key?: string;
+      baseURL: string;
+      authMode?: ProviderAuthMode;
+      requestProtocol?: ProviderRequestProtocol;
+      requestToken: number;
+    }) => previewCustomProviderModels(payload),
+    onSuccess: (response, requested) => {
+      if (!isCurrentPreviewRequest(requested)) return;
       const models = response.data?.models ?? [];
       setPreviewModels(models);
       setPreviewModelsResult(feedbackFromResponse(response, modelMessage("previewModels", { count: models.length })));
-      setForm((prev) => ({
-        ...prev,
-        model: prev.model.trim() || models[0] || "",
-      }));
+      setForm((prev) => applyProviderPreview(prev, requested.baseURL, response.data));
     },
-    onError: (error) => {
+    onError: (error, requested) => {
+      if (!isCurrentPreviewRequest(requested)) return;
       setPreviewModels([]);
       setPreviewModelsResult(modelError(error, "previewFailed"));
     },
@@ -228,7 +262,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       const count = response.data?.models?.length ?? 0;
       const providerName = providerConfigs.find((item) => item.provider === provider)?.name ?? provider;
       if (response.data) {
-        updateProviderModelsInCache(response.data.provider, response.data.models, response.data.currentModel);
+        updateProviderModelsInCache(response.data.provider, response.data.models, response.data.currentModel, response.data.resolvedBaseURL);
       }
       setActionResult(modelMessage("modelsRefreshed", { provider: providerName, count }));
       await invalidateProviderAuxiliaryQueries();
@@ -277,6 +311,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     if (!config) {
       return;
     }
+    previewRequestToken.current += 1;
     setIsCreatingCustomProvider(false);
     setEditingProvider(provider);
     setForm({
@@ -291,12 +326,14 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       requestIntervalMs: String(config.requestIntervalMs ?? 0),
     });
     setDialogTestResult(null);
+    setDialogTestAttempt((prev) => prev + 1);
     setActionResult("");
     setPreviewModels([]);
     setPreviewModelsResult("");
   };
 
   const openCreateCustomDialog = () => {
+    previewRequestToken.current += 1;
     setEditingProvider("");
     setIsCreatingCustomProvider(true);
     setForm({
@@ -311,22 +348,27 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       requestIntervalMs: "0",
     });
     setDialogTestResult(null);
+    setDialogTestAttempt((prev) => prev + 1);
     setActionResult("");
     setPreviewModels([]);
     setPreviewModelsResult("");
   };
 
   const clearPreviewModels = () => {
+    previewRequestToken.current += 1;
     setPreviewModels([]);
     setPreviewModelsResult("");
   };
 
   const handlePreviewCustomModels = () => {
     setPreviewModelsResult("");
+    previewRequestToken.current += 1;
     previewCustomProviderModelsMutation.mutate({
       key: form.key.trim() ? form.key : undefined,
       baseURL: form.baseURL.trim(),
       authMode: form.authMode,
+      requestProtocol: form.requestProtocol,
+      requestToken: previewRequestToken.current,
     });
   };
 
@@ -369,6 +411,10 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       ...prev,
       [provider.provider]: null,
     }));
+    setProviderTestAttempts((prev) => ({
+      ...prev,
+      [provider.provider]: (prev[provider.provider] ?? 0) + 1,
+    }));
     testMutation.mutate(
       {
         provider: provider.provider,
@@ -395,6 +441,8 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
   };
 
   const handleTestProviderDialog = () => {
+    setDialogTestResult(null);
+    setDialogTestAttempt((prev) => prev + 1);
     const supportsProtocolSelection = isCustomDialog
       || (editingProvider !== "anthropic" && editingProvider !== "ollama");
     testMutation.mutate(
@@ -456,6 +504,8 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
           isBalanceLoading={providerBalancesQuery.isLoading}
           testingProvider={testMutation.isPending ? testMutation.variables?.provider : undefined}
           providerTestResults={Object.fromEntries(Object.entries(providerTestResults).map(([provider, result]) => [provider, presentProviderTest(result)]))}
+          providerTestFailures={Object.fromEntries(Object.entries(providerTestResults).map(([provider, result]) => [provider, isProviderTestFailure(result)]))}
+          providerTestAttempts={providerTestAttempts}
           refreshingModelProvider={refreshModelsMutation.isPending ? refreshModelsMutation.variables : undefined}
           refreshingBalanceProvider={refreshBalanceMutation.isPending ? refreshBalanceMutation.variables : undefined}
           reasoningProvider={modelControlsMutation.isPending ? modelControlsMutation.variables?.provider : undefined}
@@ -502,6 +552,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       </div>
 
       <SettingsActionResult message={presentUiFeedback(actionResult)} />
+      {refreshWarning && <p role="status" className="text-sm text-muted-foreground">{presentUiFeedback(modelMessage("refreshModelsFailed"))}</p>}
 
       <ProviderConfigDialog
         open={isDialogOpen}
@@ -526,6 +577,8 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         onTest={handleTestProviderDialog}
         testDisabled={testMutation.isPending || !form.model.trim() || !form.baseURL.trim()}
         testResult={presentProviderTest(dialogTestResult)}
+        testFailed={isProviderTestFailure(dialogTestResult)}
+        testAttempt={dialogTestAttempt}
         onDeleteCustomProvider={handleDeleteCustomProvider}
         deleteDisabled={deleteCustomProviderMutation.isPending}
         deleteLabel={deleteCustomProviderMutation.isPending ? t("modelManagement.deleting") : t("delete")}

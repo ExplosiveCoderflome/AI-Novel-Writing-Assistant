@@ -8,6 +8,7 @@ import type { TaskType } from "../../llm/modelRouter";
 import { createContextBlock } from "../../prompting/core/contextBudget";
 import type { PromptStreamModelSummary } from "../../prompting/core/promptTypes";
 import { runTextPrompt, streamTextPrompt } from "../../prompting/core/promptRunner";
+import { getCurrentInvocationChain, runWithCapturedInvocationChain, runWithInvocationChain } from "../../llm/compatibility";
 import { getCurrentRequestAbortSignal } from "../../llm/streaming";
 import { resolvePromptContextBlocksForAsset } from "../../prompting/context/promptContextResolution";
 import {
@@ -24,7 +25,7 @@ import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type { WritingPlatformSnapshot } from "@ai-novel/shared/types/writingPlatform";
 import { formatActiveSteeringDirectivesForPrompt, readBookSteeringDirectives } from "./steering/bookSteeringDirectives";
 import { toText } from "./novelP0Utils";
-import { buildContinuationBudget, type ContinuationBudget } from "./runtime/writing";
+import { buildContinuationBudget, continuationAfterOverlap, draftTail } from "./runtime/writing";
 
 async function loadWritingPlatformBlock(novelId: string) {
   const [novel, directives] = await Promise.all([
@@ -223,18 +224,6 @@ function buildLengthInstruction(targetWordCount?: number | null): {
   };
 }
 
-function buildDraftContinuationBlock(content: string, budget: ContinuationBudget): string {
-  const trimmed = content.trim();
-  const excerpt = trimmed.length > 1400 ? trimmed.slice(-1400) : trimmed;
-  return [
-    `Current saved draft length: ${countChapterCharacters(trimmed)} non-whitespace characters.`,
-    `Append only ${budget.minAdditionalCharacters}-${budget.maxAdditionalCharacters} non-whitespace characters; aim for ${budget.targetAdditionalCharacters}. These are additional characters, not a new whole chapter.`,
-    "Continue from the existing ending. Do not restart the chapter. Do not repeat already written events.",
-    "Current draft tail (continue after this):",
-    excerpt || "none",
-  ].join("\n");
-}
-
 export class ChapterWritingGraph {
   constructor(private readonly deps: ChapterGraphDeps) {}
 
@@ -308,11 +297,14 @@ export class ChapterWritingGraph {
       ...(input.options.provider != null ? { provider: input.options.provider } : {}),
       ...(input.options.model != null ? { model: input.options.model } : {}),
     });
+    const hasExplicitTarget = input.options.provider != null || input.options.model != null;
+    const effectiveRouteCap = writerRoute.routeMaxTokens
+      ?? (hasExplicitTarget ? undefined : writerRoute.maxTokens);
     const boundedContinuationBudget = {
       ...continuationBudget,
       maxOutputTokens: Math.min(
         continuationBudget.maxOutputTokens,
-        writerRoute.routeMaxTokens ?? writerRoute.maxTokens ?? continuationBudget.maxOutputTokens,
+        effectiveRouteCap ?? continuationBudget.maxOutputTokens,
       ),
     };
 
@@ -323,10 +315,8 @@ export class ChapterWritingGraph {
         group: "current_draft_excerpt",
         priority: 99,
         required: true,
-        content: buildDraftContinuationBlock(
-          input.content,
-          boundedContinuationBudget,
-        ),
+        summaryStrategy: "tail",
+        content: draftTail(input.content),
       }),
       ...builtBlocks,
     ]);
@@ -412,7 +402,7 @@ export class ChapterWritingGraph {
     } else {
       output = (await runTextPrompt(promptRequest)).output;
     }
-    const appended = output.trim();
+    const appended = continuationAfterOverlap(input.content, output);
     if (!appended) {
       input.onDraftProgress?.(input.content, "checking");
       return input.content;
@@ -440,6 +430,25 @@ export class ChapterWritingGraph {
   }
 
   async createChapterStream(input: ChapterStreamInput): Promise<{
+    stream: AsyncIterable<BaseMessageChunk>;
+    onDone: (
+      fullContent: string,
+      doneOptions?: {
+        signal?: AbortSignal;
+        assertExecutionOwnership?: () => Promise<void>;
+        runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
+      },
+    ) => Promise<{
+      finalContent: string;
+      lengthControl?: ChapterRuntimePackage["lengthControl"];
+      artifactsAlreadySynced?: boolean;
+      backgroundSyncDeferred?: boolean;
+    } | void>;
+  }> {
+    return runWithInvocationChain(() => this.openChapterWriterStream(input));
+  }
+
+  private async openChapterWriterStream(input: ChapterStreamInput): Promise<{
     stream: AsyncIterable<BaseMessageChunk>;
     onDone: (
       fullContent: string,
@@ -562,6 +571,7 @@ export class ChapterWritingGraph {
       },
     };
 
+    const invocationChain = getCurrentInvocationChain();
     return {
       stream: guardedStream as AsyncIterable<BaseMessageChunk>,
       onDone: async (
@@ -571,7 +581,7 @@ export class ChapterWritingGraph {
           assertExecutionOwnership?: () => Promise<void>;
           runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
         },
-      ) => {
+      ) => runWithCapturedInvocationChain(invocationChain, async () => {
         const doneSignal = doneOptions?.signal ?? activeSignal ?? getCurrentRequestAbortSignal?.();
         const doneAssertOwnership = doneOptions?.assertExecutionOwnership ?? input.options.assertExecutionOwnership;
         const doneRunSerializedWrite = doneOptions?.runSerializedWrite ?? input.options.runSerializedWrite;
@@ -642,7 +652,7 @@ export class ChapterWritingGraph {
           artifactsAlreadySynced: true,
           backgroundSyncDeferred: Boolean(input.options.deferArtifactBackgroundSync),
         };
-      },
+      }),
     };
   }
 }

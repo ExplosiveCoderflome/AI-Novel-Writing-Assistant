@@ -99,6 +99,7 @@ export function DirectorHeaderTools(props: DirectorHeaderToolsProps) {
           description={uiI18n.t("headerGuide.bookEditDesc", { ns: "directorNext" })}
         >
           <Button
+            data-ai-assistant-surface="toggle"
             variant={bookEditOpen ? "secondary" : "ghost"}
             size="sm"
             aria-expanded={bookEditOpen}

@@ -195,6 +195,11 @@ export default function KnowledgeDocumentsTab({
             {document.latestIndexStatus === "failed" && document.latestIndexError ? (
               <div className="rounded-xl bg-destructive/[0.055] px-3 py-2 text-xs leading-5 text-destructive">{document.latestIndexError}</div>
             ) : null}
+            {document.status === "enabled" && (!displayIndexStatus || displayIndexStatus === "idle") ? (
+              <p className="text-xs leading-5 text-muted-foreground">
+                {uiI18n.t("documentDirectReadReady", { ns: "knowledge" })}
+              </p>
+            ) : null}
         </div>
         <div className="mt-5 flex flex-wrap gap-2 border-t border-border/30 pt-4">
           <Button size="sm" variant="secondary" className="rounded-full" onClick={() => onSelectDocument(document.id)}>{uiI18n.t("viewMaterials", {ns: "knowledge"})}</Button>

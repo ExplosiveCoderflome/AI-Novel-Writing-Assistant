@@ -13,7 +13,12 @@ import type {
   BookAnalysisCharacterGenerationDepth,
 } from "@ai-novel/shared/types/bookAnalysisCharacter";
 import type { CharacterProfile } from "@ai-novel/shared/types/characterProfile";
-import type { DocumentChapter, KnowledgeDocumentDetail, KnowledgeDocumentSummary } from "@ai-novel/shared/types/knowledge";
+import type {
+  DocumentChapter,
+  DocumentChapterSplitResult,
+  KnowledgeDocumentDetail,
+  KnowledgeDocumentSummary,
+} from "@ai-novel/shared/types/knowledge";
 import type { AggregatedEvidenceItem, LLMConfigState, SectionDraft } from "../bookAnalysis.types";
 
 export type ExportFormat = "markdown" | "json";
@@ -29,6 +34,7 @@ export interface PendingState {
   create: boolean;
   copy: boolean;
   rebuild: boolean;
+  resume: boolean;
   archive: boolean;
   regenerate: boolean;
   optimizePreview: boolean;
@@ -87,7 +93,9 @@ export interface BookAnalysisWorkspace {
   sourceDocument?: KnowledgeDocumentDetail;
   sourceVersionContent: string;
   documentChapters: DocumentChapter[];
+  documentChaptersSplitResult?: DocumentChapterSplitResult;
   sourceChapters: DocumentChapter[];
+  sourceChaptersSplitResult?: DocumentChapterSplitResult;
   sourceChaptersRequested: boolean;
   sourceChaptersLoading: boolean;
   sourceChaptersError: string;
@@ -119,6 +127,7 @@ export interface BookAnalysisWorkspace {
   createDiagnosisAnalysis: () => Promise<void>;
   copySelectedAnalysis: () => Promise<void>;
   rebuildAnalysis: (analysisId: string, regenerateCompleted?: boolean) => void;
+  resumePendingAnalysis: (analysisId: string) => void;
   archiveAnalysis: (analysisId: string) => void;
   regenerateSection: (sectionKey: BookAnalysisSectionKey) => void;
   optimizeSectionPreview: (section: BookAnalysisSection) => Promise<void>;

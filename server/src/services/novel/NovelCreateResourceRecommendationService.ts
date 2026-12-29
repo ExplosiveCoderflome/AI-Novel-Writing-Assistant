@@ -14,6 +14,7 @@ import type {
   PowerSystemPreference,
 } from "@ai-novel/shared/types/novelResourceRecommendation";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
+import { AppError } from "../../middleware/errorHandler";
 import { novelCreateResourceRecommendationPrompt } from "../../prompting/prompts/novel/resourceRecommendation.prompts";
 import { ensureSystemResourceStarterData } from "../bootstrap/SystemResourceBootstrapService";
 import { GenreService, type GenreTreeNode } from "../genre/GenreService";
@@ -47,9 +48,15 @@ interface RecommendNovelCreateResourcesInput {
   provider?: LLMProvider;
   model?: string;
   temperature?: number;
+  reasoningEnabled?: boolean;
+  taskId?: string;
+  stage?: string;
+  itemKey?: string;
+  entrypoint?: string;
 }
 
 export interface ResolvedNovelProductionFoundation {
+  aiRecommended: boolean;
   genreId: string;
   primaryStoryModeId: string;
   secondaryStoryModeId?: string;
@@ -219,7 +226,7 @@ export class NovelCreateResourceRecommendationService {
     const allGenres = flattenGenreOptions(genreTree);
     const allStoryModes = flattenStoryModeOptions(storyModeTree);
     if (allGenres.length === 0 || allStoryModes.length === 0) {
-      throw new Error("系统内置资源尚未就绪，暂时无法推荐题材基底和推进模式。");
+      throw new AppError("系统内置资源尚未就绪，暂时无法推荐题材基底和推进模式。", 503, { uiMessage: { key: "serviceErrors:novelResourcesNotReady" } });
     }
     const targetLanguage = normalizeWritingLanguage(writingLanguage);
     const filteredGenres = flattenGenreOptions(filterAssetTreeByLanguage(genreTree, targetLanguage, "genre"));
@@ -261,6 +268,11 @@ export class NovelCreateResourceRecommendationService {
         provider: input.provider,
         model: input.model,
         temperature: Math.min(input.temperature ?? 0.3, 0.5),
+        ...(typeof input.reasoningEnabled === "boolean" ? { reasoningEnabled: input.reasoningEnabled } : {}),
+        ...(input.taskId ? { taskId: input.taskId } : {}),
+        ...(input.stage ? { stage: input.stage } : {}),
+        ...(input.itemKey ? { itemKey: input.itemKey } : {}),
+        ...(input.entrypoint ? { entrypoint: input.entrypoint } : {}),
       },
     });
 
@@ -272,9 +284,10 @@ export class NovelCreateResourceRecommendationService {
       : null;
 
     if (!genre || !primaryStoryMode) {
-      throw new Error("AI 已返回推荐结果，但无法在当前资源库中找到对应项。");
+      throw new AppError("AI 已返回推荐结果，但无法在当前资源库中找到对应项。", 422, { uiMessage: { key: "serviceErrors:novelRecommendationUnavailable" } });
     }
 
+    const isEn = normalizeWritingLanguage(input.writingLanguage) === "en";
     return {
       summary: parsed.summary,
       genre: {
@@ -294,7 +307,10 @@ export class NovelCreateResourceRecommendationService {
           id: secondaryStoryMode.id,
           name: secondaryStoryMode.name,
           path: secondaryStoryMode.path,
-          reason: parsed.secondaryStoryModeReason?.trim() || "用于补充主推进模式的风味与读者奖励。",
+          reason: parsed.secondaryStoryModeReason?.trim()
+            || (isEn
+              ? "Used to complement the primary story mode's flavor and reader rewards."
+              : "用于补充主推进模式的风味与读者奖励。"),
         }
         : null,
       powerSystem: {
@@ -302,7 +318,7 @@ export class NovelCreateResourceRecommendationService {
           ? input.powerSystemPreference
           : parsed.powerSystemMode,
         reason: input.powerSystemPreference && input.powerSystemPreference !== "ai_recommend"
-          ? "沿用你确认的战力体系设置。"
+          ? (isEn ? "Retained your selected power system setting." : "沿用你确认的战力体系设置。")
           : parsed.powerSystemReason,
         source: input.powerSystemPreference && input.powerSystemPreference !== "ai_recommend"
           ? "user_selected"
@@ -333,16 +349,16 @@ export class NovelCreateResourceRecommendationService {
       : null;
 
     if (input.genreId?.trim() && !selectedGenre) {
-      throw new Error("当前选择的题材基底已不可用，请重新选择或让 AI 推荐。");
+      throw new AppError("当前选择的题材基底已不可用，请重新选择或让 AI 推荐。", 409, { uiMessage: { key: "serviceErrors:novelGenreUnavailable" } });
     }
     if (input.primaryStoryModeId?.trim() && !selectedPrimary) {
-      throw new Error("当前选择的主推进模式已不可用，请重新选择或让 AI 推荐。");
+      throw new AppError("当前选择的主推进模式已不可用，请重新选择或让 AI 推荐。", 409, { uiMessage: { key: "serviceErrors:novelPrimaryModeUnavailable" } });
     }
     if (rawSecondaryId && !selectedSecondary) {
-      throw new Error("当前选择的副推进模式已不可用，请重新选择。");
+      throw new AppError("当前选择的副推进模式已不可用，请重新选择。", 409, { uiMessage: { key: "serviceErrors:novelSecondaryModeUnavailable" } });
     }
     if (selectedPrimary && selectedSecondary && selectedPrimary.id === selectedSecondary.id) {
-      throw new Error("主推进模式和副推进模式不能相同。");
+      throw new AppError("主推进模式和副推进模式不能相同。", 400, { uiMessage: { key: "serviceErrors:novelStoryModesMustDiffer" } });
     }
 
     const powerSystemPreference = input.powerSystemPreference ?? "ai_recommend";
@@ -363,15 +379,18 @@ export class NovelCreateResourceRecommendationService {
         : null);
 
     if (!genre || !primary) {
-      throw new Error("AI 未能确定可用的题材基底和主推进模式，请重试。");
+      throw new AppError("AI 未能确定可用的题材基底和主推进模式，请重试。", 422, { uiMessage: { key: "serviceErrors:novelRecommendationIncomplete" } });
     }
     if (secondary?.id === primary.id) {
-      throw new Error("AI 推荐的副推进模式与主推进模式重复，请重试。");
+      throw new AppError("AI 推荐的副推进模式与主推进模式重复，请重试。", 422, { uiMessage: { key: "serviceErrors:novelRecommendationDuplicate" } });
     }
 
+    const isEn = normalizeWritingLanguage(input.writingLanguage) === "en";
     const recommendation: NovelCreateResourceRecommendation = {
       summary: aiRecommendation?.summary
-        ?? `本书将以“${genre.path}”作为题材基底，并按“${primary.path}”持续推进。`,
+        ?? (isEn
+          ? `This book uses "${genre.path}" as its genre foundation and progresses primarily through "${primary.path}".`
+          : `本书将以“${genre.path}”作为题材基底，并按“${primary.path}”持续推进。`),
       genre: {
         id: genre.id,
         name: genre.name,
@@ -379,7 +398,7 @@ export class NovelCreateResourceRecommendationService {
         source: selectedGenre ? "user_selected" : "ai_recommended",
         reason: aiRecommendation?.genre.id === genre.id
           ? aiRecommendation.genre.reason
-          : "沿用你确认的题材基底。",
+          : (isEn ? "Retained your selected genre foundation." : "沿用你确认的题材基底。"),
       },
       primaryStoryMode: {
         id: primary.id,
@@ -388,7 +407,7 @@ export class NovelCreateResourceRecommendationService {
         source: selectedPrimary ? "user_selected" : "ai_recommended",
         reason: aiRecommendation?.primaryStoryMode.id === primary.id
           ? aiRecommendation.primaryStoryMode.reason
-          : "沿用你确认的主推进模式。",
+          : (isEn ? "Retained your selected primary story mode." : "沿用你确认的主推进模式。"),
       },
       secondaryStoryMode: secondary
         ? {
@@ -398,14 +417,16 @@ export class NovelCreateResourceRecommendationService {
           source: selectedSecondary ? "user_selected" : "ai_recommended",
           reason: aiRecommendation?.secondaryStoryMode?.id === secondary.id
             ? aiRecommendation.secondaryStoryMode.reason
-            : "沿用你确认的辅助推进模式。",
+            : (isEn ? "Retained your selected secondary story mode." : "沿用你确认的辅助推进模式。"),
         }
         : null,
       powerSystem: aiRecommendation?.powerSystem ?? {
         mode: powerSystemPreference === "ai_recommend" ? "none" : powerSystemPreference,
         reason: powerSystemPreference === "ai_recommend"
-          ? "当前没有足够信息支持建立战力体系，按不设置处理。"
-          : "沿用你确认的战力体系设置。",
+          ? (isEn
+            ? "Insufficient information to establish a power system; defaulting to none."
+            : "当前没有足够信息支持建立战力体系，按不设置处理。")
+          : (isEn ? "Retained your selected power system setting." : "沿用你确认的战力体系设置。"),
         source: powerSystemPreference === "ai_recommend" ? "ai_recommended" : "user_selected",
       },
       caution: aiRecommendation?.caution ?? null,
@@ -414,20 +435,31 @@ export class NovelCreateResourceRecommendationService {
     const storyModeBlock = buildStoryModePromptBlock({
       primary,
       secondary: secondary ?? null,
+      writingLanguage: input.writingLanguage,
     });
     return {
+      aiRecommended: Boolean(aiRecommendation),
       genreId: genre.id,
       primaryStoryModeId: primary.id,
       secondaryStoryModeId: secondary?.id,
       recommendation,
-      promptBlock: [
-        `题材基底：${genre.path}`,
-        genre.description ? `题材定位：${genre.description}` : "",
-        genre.template ? `题材使用倾向：${genre.template}` : "",
-        storyModeBlock,
-        `战力体系模式：${recommendation.powerSystem?.mode ?? "none"}`,
-        recommendation.powerSystem?.reason ? `战力体系说明：${recommendation.powerSystem.reason}` : "",
-      ].filter(Boolean).join("\n\n"),
+      promptBlock: (isEn
+        ? [
+          `Genre foundation: ${genre.path}`,
+          genre.description ? `Genre description: ${genre.description}` : "",
+          genre.template ? `Genre template: ${genre.template}` : "",
+          storyModeBlock,
+          `Power system mode: ${recommendation.powerSystem?.mode ?? "none"}`,
+          recommendation.powerSystem?.reason ? `Power system rationale: ${recommendation.powerSystem.reason}` : "",
+        ]
+        : [
+          `题材基底：${genre.path}`,
+          genre.description ? `题材定位：${genre.description}` : "",
+          genre.template ? `题材使用倾向：${genre.template}` : "",
+          storyModeBlock,
+          `战力体系模式：${recommendation.powerSystem?.mode ?? "none"}`,
+          recommendation.powerSystem?.reason ? `战力体系说明：${recommendation.powerSystem.reason}` : "",
+        ]).filter(Boolean).join("\n\n"),
     };
   }
 }

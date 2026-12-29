@@ -19,6 +19,12 @@ import {
 } from "../chapterLayeredContextShared";
 import { normalizeChapterWriteContext } from "./chapterContextPolicies";
 import { buildCompletedMilestonesBlock, buildPayoffReminderText } from "./chapterHistoricalContext";
+import {
+  classifyTieredChapterConstraints,
+  isCommercialPacingRelaxedProfile,
+  isUnifiedTieredConstraintProfile,
+  renderTieredConstraintLedgerBlock,
+} from "../literaryConstraintTiering";
 
 export const WRITER_FORBIDDEN_GROUPS = [
   "full_outline",
@@ -33,6 +39,7 @@ export type ChapterWriterBlockMode = "full" | "incremental" | "review" | "repair
 
 interface ChapterWriterBlockOptions {
   mode?: ChapterWriterBlockMode;
+  customEndingHookPreference?: string | null;
   incrementalContext?: {
     previousRoundSummary?: string | null;
     roundInstruction?: string | null;
@@ -267,6 +274,9 @@ export function buildChapterWriterContextBlocks(
   const includeRecentChapters = !isIncremental && (writeContext.recentChapterSummaries.length > 0
     || Boolean(writeContext.previousChapterContent?.trim()));
   const includeStyleContract = mode !== "incremental" && Boolean(writeContext.styleContract);
+  const includeAuthorPreferences = (mode === "full" || mode === "repair") && (writeContext.authorPreferences?.length ?? 0) > 0;
+  const includeDistantProseEvidence = (mode === "full" || mode === "repair") && (writeContext.distantProseEvidence?.length ?? 0) > 0;
+  const includeCharacterEpistemicBoundaries = (mode === "full" || mode === "repair") && (writeContext.characterEpistemicBoundaries?.length ?? 0) > 0;
   const includeContinuationConstraints = mode === "full" && writeContext.continuationConstraints.length > 0;
   const wordRange = resolveTargetWordRange(writeContext.chapterMission.targetWordCount);
   const blocks: Array<PromptContextBlock | null> = [
@@ -351,7 +361,9 @@ export function buildChapterWriterContextBlocks(
       required: true,
       allowSummary: false,
       content: [
-        "读者体验合同（本章正文、验收与修复共用）：",
+        isCommercialPacingRelaxedProfile()
+          ? "读者体验参考（可选建议 optional：用于辅助把握节奏与读感；日常、留白与铺垫章可用动作、沉默或关系微变自然成立，未采用软建议不得触发返工或阻断）："
+          : "读者体验合同（本章正文、验收与修复共用）：",
         `读者核心问题：${writeContext.readerExperience.readerQuestion}`,
         `本章可见回报：${writeContext.readerExperience.promisedReward}`,
         `回报级别：${writeContext.readerExperience.rewardLevel}`,
@@ -369,6 +381,22 @@ export function buildChapterWriterContextBlocks(
         `章末追读钩子：${writeContext.readerExperience.endingHook}`,
       ].join("\n"),
     }),
+    isUnifiedTieredConstraintProfile()
+      ? createContextBlock({
+        id: "tiered_constraint_ledger",
+        group: "tiered_constraint_ledger",
+        priority: 97,
+        required: false,
+        allowSummary: false,
+        content: renderTieredConstraintLedgerBlock(
+          classifyTieredChapterConstraints({
+            writeContext,
+            customEndingHookPreference: options.customEndingHookPreference,
+            participantCharacterIds: writeContext.participants.map((p) => p.id),
+          }),
+        ),
+      })
+      : null,
     hasObligationContract
       ? createContextBlock({
         id: "obligation_contract",
@@ -579,6 +607,49 @@ export function buildChapterWriterContextBlocks(
         required: true,
         allowSummary: false,
         content: buildWriterStyleContractText(writeContext.styleContract, writeContext.bookContract?.narrativePov),
+      })
+      : null,
+    includeCharacterEpistemicBoundaries
+      ? createContextBlock({
+        id: "character_epistemic_boundaries",
+        reuseScope: "request",
+        group: "character_epistemic_boundaries",
+        priority: 90,
+        required: false,
+        allowSummary: false,
+        content: [
+          "当前章人物认知边界（严格隔离他者秘密、未来真相与未揭露真名；角色只能依据截止本章前的已知/怀疑/误解行动与对话）：",
+          ...(writeContext.characterEpistemicBoundaries ?? []).map((item) => `- ${item}`),
+        ].join("\n"),
+      })
+      : null,
+    includeDistantProseEvidence
+      ? createContextBlock({
+        id: "distant_prose_evidence",
+        reuseScope: "request",
+        group: "distant_prose_evidence",
+        priority: 87,
+        required: false,
+        allowSummary: true,
+        summaryStrategy: "head",
+        content: [
+          "远期关键线索原文回读（已按截止范围与来源哈希核验；涉及远期回调时必须对齐原文细节，禁止虚构未出现的旧线索）：",
+          ...(writeContext.distantProseEvidence ?? []).map((item) => `- ${item}`),
+        ].join("\n"),
+      })
+      : null,
+    includeAuthorPreferences
+      ? createContextBlock({
+        id: "author_preferences",
+        reuseScope: "request",
+        group: "author_preferences",
+        priority: 85,
+        required: false,
+        allowSummary: false,
+        content: [
+          "已确认作者偏好（所有偏好均服从已发生事实、作者绝对禁区与人物硬事实，在此前提下优先遵守）：",
+          ...(writeContext.authorPreferences ?? []).map((item) => `- ${item}`),
+        ].join("\n"),
       })
       : null,
     includeContinuationConstraints

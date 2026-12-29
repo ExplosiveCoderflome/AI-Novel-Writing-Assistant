@@ -2,7 +2,6 @@ import { formatDateTime, formatNumber, i18n as uiI18n, useTranslation as useUiTr
 import { Link } from "react-router-dom";
 import { ArrowRight, CheckCircle2, CircleAlert, CircleDashed, Loader2 } from "lucide-react";
 import type {
-  APIKeyStatus,
   ModelRouteConnectivityResponse,
   ModelRoutesResponse,
   RagSettingsStatus,
@@ -34,7 +33,7 @@ function getReadinessIcon(state: SettingsReadinessItem["state"]) {
 }
 
 export function buildSettingsReadinessItems(input: {
-  providers: APIKeyStatus[];
+  providerName?: string;
   ragSettings?: RagSettingsStatus | null;
   styleSettings?: StyleEngineRuntimeSettingsStatus | null;
   modelRoutes?: ModelRoutesResponse | null;
@@ -45,7 +44,7 @@ export function buildSettingsReadinessItems(input: {
 }): SettingsReadinessItem[] {
   const t = uiI18n.getFixedT(null, "settingsPages");
   const {
-    providers,
+    providerName,
     ragSettings,
     styleSettings,
     modelRoutes,
@@ -53,7 +52,6 @@ export function buildSettingsReadinessItems(input: {
     isModelRoutesChecking,
     isStyleSettingsLoaded,
   } = input;
-  const runnableProviders = providers.filter((item) => item.isConfigured && item.isActive && item.currentModel);
   const currentRagProvider = ragSettings?.providers.find((item) => item.provider === ragSettings.embeddingProvider);
   const routeStatuses = modelRouteConnectivity?.statuses ?? [];
   const failedRouteCount = routeStatuses.filter(
@@ -70,9 +68,9 @@ export function buildSettingsReadinessItems(input: {
     {
       key: "model",
       title: t("completion.writingModel"),
-      state: runnableProviders.length > 0 ? "ready" : "warning",
-      description: runnableProviders.length > 0
-        ? t("completion.modelReady", { provider: runnableProviders[0].name })
+      state: providerName ? "ready" : "warning",
+      description: providerName
+        ? t("completion.modelReady", { provider: providerName })
         : t("completion.modelNeeded"),
     },
     {

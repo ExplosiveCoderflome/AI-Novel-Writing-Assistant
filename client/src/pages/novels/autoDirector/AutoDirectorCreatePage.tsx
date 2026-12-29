@@ -22,7 +22,7 @@ import { getTaskDetail } from "@/api/tasks";
 import { setNovelCreationExperience } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
 import { getWorldList } from "@/api/world";
-import { getMarketCreativeBrief } from "@/api/marketRadar";
+import { getMarketCreativeBrief, retryMarketCreativeBriefFoundation } from "@/api/marketRadar";
 import { createStyleProfileFromBookAnalysis, getStyleProfiles } from "@/api/styleEngine";
 import { generateCreativeCarryoverContract } from "@/api/creativeCarryoverContract";
 import { Button } from "@/components/ui/button";
@@ -239,6 +239,26 @@ function AutoDirectorCreatePage() {
     queryKey: queryKeys.marketRadar.brief(marketBriefId || "none"),
     queryFn: () => getMarketCreativeBrief(marketBriefId),
     enabled: Boolean(marketBriefId),
+  });
+  const retryBriefFoundationMutation = useMutation({
+    mutationFn: () => retryMarketCreativeBriefFoundation(marketBriefId),
+    onSuccess: (response) => {
+      const brief = response.data;
+      if (!brief) return;
+      queryClient.setQueryData(queryKeys.marketRadar.brief(marketBriefId), response);
+      if (brief.productionFoundation) {
+        setBasicForm((current) => patchNovelBasicForm(current, fillMissingCreationFoundation(current, {
+          genreId: brief.productionFoundation!.genre.id,
+          primaryStoryModeId: brief.productionFoundation!.primaryStoryMode.id,
+          secondaryStoryModeId: brief.productionFoundation!.secondaryStoryMode?.id,
+        })));
+      }
+      toast.success(uiI18n.t("briefFoundationRetriedSuccess", { ns: "novelSetup" }));
+    },
+    onError: (error) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.marketRadar.brief(marketBriefId) });
+      toast.error(error instanceof Error ? error.message : uiI18n.t("briefFoundationRetryError", { ns: "novelSetup" }));
+    },
   });
   const referenceStyleProfileQuery = useQuery({
     queryKey: [
@@ -1100,6 +1120,22 @@ function AutoDirectorCreatePage() {
               {marketProductionFoundation.secondaryStoryMode ? (
                 <span><span className="text-foreground">{uiI18n.t("secondaryProgression", {ns: "novelSetup"})}</span> {marketProductionFoundation.secondaryStoryMode.path}</span>
               ) : null}
+            </div>
+          ) : marketBriefQuery.data?.data?.foundationStatus === "failed" ? (
+            <div className="mt-3 flex flex-col gap-2 rounded-lg bg-amber-50/70 px-3 py-2.5 text-xs text-amber-900 dark:bg-amber-950/20 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">
+              <span>{uiI18n.t("briefFoundationPendingHint", { ns: "novelSetup" })}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={retryBriefFoundationMutation.isPending}
+                onClick={() => retryBriefFoundationMutation.mutate()}
+                className="h-7 shrink-0 text-xs"
+              >
+                {retryBriefFoundationMutation.isPending
+                  ? uiI18n.t("retryingBriefFoundation", { ns: "novelSetup" })
+                  : uiI18n.t("retryBriefFoundationAction", { ns: "novelSetup" })}
+              </Button>
             </div>
           ) : null}
         </section>

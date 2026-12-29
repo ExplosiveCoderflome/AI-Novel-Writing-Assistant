@@ -1,6 +1,7 @@
 import type { ChatOpenAI } from "@langchain/openai";
 import { IterableReadableStream } from "@langchain/core/utils/stream";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { runWhileQueued } from "./invokeTimeout";
 
 const LLM_REQUEST_LIMITER_PATCHED = Symbol("LLM_REQUEST_LIMITER_PATCHED");
 
@@ -162,11 +163,12 @@ async function closeIteratorBounded(
     .catch(() => undefined);
   let timer: NodeJS.Timeout | null = null;
   try {
+    // Keep the bound timer ref'd so an awaited close still settles when the
+    // underlying iterator.return() stalls and no other handles remain.
     await Promise.race([
       returnPromise,
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, timeoutMs);
-        timer.unref?.();
       }),
     ]);
   } finally {
@@ -237,7 +239,7 @@ export function attachLLMRequestLimiter(llm: ChatOpenAI, options: ProviderModelL
 
   patchable.invoke = (async (...args: Parameters<ChatOpenAI["invoke"]>) => {
     const signal = args[1]?.signal;
-    const release = await limiter.acquire(signal);
+    const release = await runWhileQueued(() => limiter.acquire(signal));
     try {
       signal?.throwIfAborted();
       return await raceWithAbortSignal(Promise.resolve().then(() => originalInvoke(...args)), signal);
@@ -248,7 +250,7 @@ export function attachLLMRequestLimiter(llm: ChatOpenAI, options: ProviderModelL
 
   patchable.stream = (async (...args: Parameters<ChatOpenAI["stream"]>) => {
     const signal = args[1]?.signal;
-    const release = await limiter.acquire(signal);
+    const release = await runWhileQueued(() => limiter.acquire(signal));
     const controller = new AbortController();
     let iterator: AsyncIterator<unknown> | undefined;
     let outputController: ReadableStreamDefaultController<unknown> | undefined;

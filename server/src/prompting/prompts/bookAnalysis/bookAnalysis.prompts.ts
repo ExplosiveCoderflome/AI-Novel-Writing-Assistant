@@ -15,6 +15,12 @@ import {
   BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT,
   BOOK_ANALYSIS_TIMELINE_NODE_LIMIT,
 } from "../../../services/bookAnalysis/shared/bookAnalysis.utils";
+import {
+  validateBookAnalysisSectionGenerate,
+  validateBookAnalysisSectionOptimize,
+  validateBookAnalysisSourceNote,
+  validateBookAnalysisSourceNoteMerge,
+} from "./bookAnalysisPostValidate";
 
 export interface BookAnalysisSourceNotePromptInput {
   segmentLabel: string;
@@ -206,6 +212,7 @@ export const bookAnalysisSourceNotePrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisSourceNoteOutputSchema,
+  postValidate: validateBookAnalysisSourceNote,
   render: (input) => [
     new SystemMessage([
       "你是中文网文拆书助手。",
@@ -290,6 +297,7 @@ export const bookAnalysisSourceNoteMergePrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisSourceNoteOutputSchema,
+  postValidate: validateBookAnalysisSourceNoteMerge,
   render: (input) => [
     new SystemMessage([
       "你是长篇中文网文拆书的阶段汇总助手。你正在把同一阶段内连续多段原文笔记归并成 1 条高密度阶段笔记，供后续分节拆书直接引用。",
@@ -349,6 +357,7 @@ export const bookAnalysisSectionPrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisSectionOutputSchema,
+  postValidate: validateBookAnalysisSectionGenerate,
   render: (input) => [
     new SystemMessage([
       `你是资深中文网文拆书分析师。你当前只负责撰写拆书章节《${input.sectionTitle}》。`,
@@ -445,6 +454,7 @@ export const bookAnalysisOptimizedDraftPrompt: PromptAsset<
     maxAttempts: 1,
   },
   outputSchema: bookAnalysisOptimizeDraftOutputSchema,
+  postValidate: validateBookAnalysisSectionOptimize,
   render: (input) => [
     new SystemMessage([
       `你是拆书稿优化编辑，当前只负责优化《${input.sectionTitle}》这一节的分析稿。`,

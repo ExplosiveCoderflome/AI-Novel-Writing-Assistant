@@ -89,8 +89,14 @@ function createHarness(task = createTask(), pipelineJob = null, options = {}) {
     updateMany: prisma.novelWorkflowTask.updateMany,
   };
   const originalNovel={findUnique:prisma.novel.findUnique,update:prisma.novel.update};
+  const originalManuscriptProject = prisma.manuscriptProject
+    ? { findUnique: prisma.manuscriptProject.findUnique }
+    : null;
   prisma.novel.findUnique=async()=>({directorVersion:'v1',directorEpoch:0,narrativeForm:'long_novel'});
   prisma.novel.update=async()=>({directorVersion:'v1',directorEpoch:0});
+  if (prisma.manuscriptProject) {
+    prisma.manuscriptProject.findUnique = async () => null;
+  }
   prisma.novelWorkflowTask.update=async({data})=>Object.assign(task,data);
   const originalDirectorStepRun = {
     updateMany: prisma.directorStepRun.updateMany,
@@ -376,6 +382,9 @@ function createHarness(task = createTask(), pipelineJob = null, options = {}) {
     service: new DirectorCommandService(workflowService),
     restore() {
       Object.assign(prisma.novel,originalNovel);
+      if (originalManuscriptProject && prisma.manuscriptProject) {
+        Object.assign(prisma.manuscriptProject, originalManuscriptProject);
+      }
       Object.assign(prisma.directorRunCommand, originalDirectorRunCommand);
       Object.assign(prisma.novelWorkflowTask, originalNovelWorkflowTask);
       Object.assign(prisma.directorStepRun, originalDirectorStepRun);

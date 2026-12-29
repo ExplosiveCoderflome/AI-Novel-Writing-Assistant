@@ -182,7 +182,7 @@ export const planningExamples: Record<string, unknown> = {
   "character.conversation.turn@v2": { interactionPolicy: "novel_influence" },
   "character.conversation.reply@v1": { characterName: "〈角色名〉" },
   "character.conversation.influence@v1": { characterName: "〈角色名〉" },
-  "title.generation@v2": {
+  "title.generation@v3": {
     context: {
       mode: "novel",
       selectionMode: "pool",
@@ -193,6 +193,7 @@ export const planningExamples: Record<string, unknown> = {
       currentTitle: "〈当前标题〉",
       genreName: "〈题材名〉",
       genreDescription: "〈题材说明〉",
+      requirements: { genreDescription: "〈题材说明〉", titleStyle: "〈标题风格〉", titleAvoid: "〈禁用词与意象〉" },
     },
     forceJson: true,
     retryReason: "〈重试原因〉",
@@ -268,7 +269,7 @@ export const planningExamples: Record<string, unknown> = {
     overrides: {},
     builderMode: "beats",
   },
-  "world.reference.inspiration@v1": { userPrompt: "〈作者输入〉" },
+  "world.reference.inspiration@v2": { sourceText: "〈参考材料〉", referenceMode: "adapt_world", isRetry: false, requirements: { genreDescription: "〈题材说明〉" } },
   "world.draft.generate@v1": {
     name: "〈名称〉",
     description: "〈描述〉",
@@ -276,7 +277,8 @@ export const planningExamples: Record<string, unknown> = {
     complexity: "detailed",
     dimensions: { geography: true, culture: true, magicSystem: true, technology: true, history: true },
   },
-  "world.skeleton.generate@v2": {
+  "world.skeleton.generate@v3": {
+    requirements: { genreDescription: "〈题材说明〉" },
     idea: "〈故事想法〉",
     options: {
       preset: "standard",
@@ -285,7 +287,8 @@ export const planningExamples: Record<string, unknown> = {
   },
   "world.draft.refine@v1": { worldName: "〈世界名〉", attribute: "description", refinementLevel: "deep", currentValue: "〈当前值〉" },
   "world.draft.refine_alternatives@v1": { count: 1, worldName: "〈世界名〉", attribute: "description", refinementLevel: "deep", currentValue: "〈当前值〉" },
-  "world.inspiration.concept_card@v1": {
+  "world.inspiration.concept_card@v2": {
+    requirements: { genreDescription: "〈题材说明〉" },
     mode: "free",
     worldTypeHint: "〈世界类型提示〉",
     promptText: "〈提示词正文〉",
@@ -295,7 +298,8 @@ export const planningExamples: Record<string, unknown> = {
     templateKeysText: "〈模板键〉",
   },
   "world.inspiration.localize_concept_card@v1": { conceptCardJson: "〈概念卡〉" },
-  "world.property_options.generate@v1": {
+  "world.property_options.generate@v2": {
+    requirements: { genreDescription: "〈题材说明〉" },
     optionsCount: 3,
     worldType: "〈世界类型〉",
     templateName: "〈模板名称〉",

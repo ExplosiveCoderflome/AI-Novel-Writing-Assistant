@@ -28,7 +28,7 @@ export async function buildKernelAcceptancePromptRequest(input: ChapterAcceptanc
     styleRewriteBaseline:input.styleRewriteBaseline,styleSignals:buildAcceptanceStyleSignals(input.contextPackage,input.content),
   },contextBlocks:applyAcceptanceStyleContext(input.contextPackage,resolved.blocks),options:{
     provider:input.provider,model:input.model,temperature:Math.min(input.temperature ?? 0.2,0.35),
-    maxTokens:resolveChapterAcceptanceOutputTokens(input),novelId:input.novelId,chapterId:input.chapterId,
+    automaticMaxTokens:resolveChapterAcceptanceOutputTokens(input),novelId:input.novelId,chapterId:input.chapterId,
     stage:"chapter_acceptance",triggerReason:"chapter_acceptance_assessment",
   }};
 }
@@ -50,7 +50,7 @@ export function buildKernelPatchPromptRequest(input: ChapterPatchRepairInput) {
       reportOnly:styleIssues.filter(issue=>!isStyleIssueRewritable(issue)),protectedTerms,
       ...STYLE_REWRITE_WHOLE_CHAPTER_BUDGET}) : undefined,
   },contextBlocks:repairContext ? buildChapterPatchRepairContextBlocks(repairContext,issuesJson) : undefined,
-  options:{provider:input.provider,model:input.model,temperature:Math.min(input.temperature ?? 0.35,0.45),maxTokens:4200,
+  options:{provider:input.provider,model:input.model,temperature:Math.min(input.temperature ?? 0.35,0.45),automaticMaxTokens:4200,
     novelId:input.novelId,chapterId:input.chapterId,stage:"chapter_patch",triggerReason:input.repairMode ?? "patch_first"},
   };
 }

@@ -1,5 +1,12 @@
 import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import type {
+  BugFeedbackSubmitInput,
+  BugFeedbackSubmitResult,
+  DiagnosticsStatusSnapshot,
+  OneShotDiagnosticSendInput,
+  OneShotDiagnosticSendResult,
+} from "@ai-novel/shared/diagnostics";
+import type {
   DirectorAutoApprovalPreferenceSettings,
 } from "@ai-novel/shared/types/autoDirectorApproval";
 import type { DirectorIssuePolicy } from "@ai-novel/shared/types/directorIssue";
@@ -12,11 +19,20 @@ import type {
   ReasoningEffort,
 } from "@ai-novel/shared/types/llm";
 import type {
+  EffectiveModelConfigSummary,
+  EffectiveModelRoute,
+  ModelRouteCompatibilityCheckResult,
   ModelRouteConfig,
   ModelRouteRequestProtocol,
   ModelRouteStructuredResponseFormat,
   ModelRouteTaskType,
 } from "@ai-novel/shared/types/novel";
+import type {
+  RouteFallbackChainEntry,
+  RouteFallbackSettings,
+  StructuredFallbackTaskOverride,
+  TargetHealthCooldownConfig,
+} from "@ai-novel/shared/types/novel/executionPlan";
 import { apiClient } from "./client";
 
 export async function getModelProxySettings() {
@@ -25,6 +41,37 @@ export async function getModelProxySettings() {
 
 export async function saveModelProxySettings(proxyUrl: string) {
   return (await apiClient.put<ApiResponse<{ proxyUrl: string }>>("/settings/model-proxy", { proxyUrl })).data;
+}
+
+export async function getDiagnosticsStatus() {
+  return (await apiClient.get<ApiResponse<DiagnosticsStatusSnapshot>>("/diagnostics/status")).data;
+}
+
+export async function setDesktopTelemetryEnabled(enabled: boolean) {
+  return (await apiClient.put<ApiResponse<DiagnosticsStatusSnapshot>>("/diagnostics/telemetry", { enabled })).data;
+}
+
+export async function exportDiagnosticsReport() {
+  const response = await apiClient.get<string>("/diagnostics/export", {
+    responseType: "text",
+  });
+  return response.data;
+}
+
+export async function sendOneShotDiagnostic(payload: OneShotDiagnosticSendInput = {}) {
+  return (await apiClient.post<ApiResponse<OneShotDiagnosticSendResult>>(
+    "/diagnostics/send-once",
+    payload,
+    { errorPresentation: "inline" },
+  )).data;
+}
+
+export async function submitBugFeedback(payload: BugFeedbackSubmitInput) {
+  return (await apiClient.post<ApiResponse<BugFeedbackSubmitResult>>(
+    "/diagnostics/feedback",
+    payload,
+    { errorPresentation: "inline" },
+  )).data;
 }
 
 export async function getDirectorChapterBudgetSettings() {
@@ -88,6 +135,7 @@ export interface ProviderBalanceStatus {
 }
 
 export interface RagProviderStatus {
+  baseURL?: string;
   provider: EmbeddingProvider;
   name: string;
   isConfigured: boolean;
@@ -171,11 +219,13 @@ export interface ModelRoutesResponse {
     structuredResponseFormat: ModelRouteStructuredResponseFormat;
     reasoningEffort?: ReasoningEffort | null;
   }>;
+  effectiveRoutes?: EffectiveModelRoute[];
 }
 
 export interface ModelRouteConnectivityStatus {
   testedProtocol: ModelRouteRequestProtocol;
   testedFormat: ModelRouteStructuredResponseFormat;
+  testedReasoningEffort?: ReasoningEffort | null;
   recommendation: { requestProtocol: ModelRouteRequestProtocol; structuredResponseFormat: ModelRouteStructuredResponseFormat } | null;
   taskType: ModelRouteTaskType;
   provider: string;
@@ -218,7 +268,38 @@ export interface StructuredFallbackSettings {
   temperature: number;
   maxTokens: number | null;
   retryCount: number;
+  requestProtocol: ModelRouteRequestProtocol;
+  structuredResponseFormat: ModelRouteStructuredResponseFormat;
+  reasoningEffort: ReasoningEffort | null;
+  overrides?: Record<string, StructuredFallbackTaskOverride>;
+  healthCooldown?: TargetHealthCooldownConfig;
 }
+
+export type SaveStructuredFallbackPayload = Omit<Partial<StructuredFallbackSettings>, "overrides" | "healthCooldown"> & {
+  overrides?: Record<string, StructuredFallbackTaskOverride | null>;
+  healthCooldown?: Partial<TargetHealthCooldownConfig>;
+};
+
+export interface TargetHealthSnapshot {
+  provider: string;
+  model: string;
+  consecutiveFailures: number;
+  coolingDown: boolean;
+  cooldownUntilMs: number;
+  remainingCooldownMs: number;
+  lastError?: string;
+  lastFailureReason?: string | null;
+}
+
+export interface RouteFallbackSettingsResponse extends RouteFallbackSettings {
+  coolingDownTargets: TargetHealthSnapshot[];
+}
+
+export type SaveRouteFallbackPayload = {
+  enabled?: boolean;
+  healthCooldown?: Partial<TargetHealthCooldownConfig>;
+  chains?: Record<string, RouteFallbackChainEntry[]>;
+};
 
 export interface AutoDirectorChannelConfig {
   secret?: string;
@@ -424,7 +505,7 @@ export async function saveAPIKeySetting(
       models: string[];
       imageModels: string[];
       supportsImageGeneration: boolean;
-    }>
+    }> & { warnings?: { key: string }[] }
   >(`/settings/api-keys/${provider}`, payload);
   return data;
 }
@@ -470,9 +551,11 @@ export async function previewCustomProviderModels(payload: {
   key?: string;
   baseURL: string;
   authMode?: ProviderAuthMode;
+  requestProtocol?: ProviderRequestProtocol;
 }) {
   const { data } = await apiClient.post<
     ApiResponse<{
+      resolvedBaseURL?: string;
       models: string[];
       defaultModel: string;
     }>
@@ -489,6 +572,7 @@ export async function refreshProviderModelList(provider: LLMProvider) {
   const { data } = await apiClient.post<
     ApiResponse<{
       provider: string;
+      resolvedBaseURL?: string;
       models: string[];
       currentModel: string;
     }>
@@ -523,8 +607,33 @@ export async function testModelRouteConnectivity() {
   return data;
 }
 
-export async function saveModelRoute(payload: ModelRouteConfig) {
+export interface ModelRoutePreflightResponse {
+  compatibility: ModelRouteCompatibilityCheckResult;
+  effectiveSummary: EffectiveModelConfigSummary;
+}
+
+export async function preflightModelRoute(payload: {
+  taskType: string;
+  provider: LLMProvider;
+  model: string;
+  baseURL?: string;
+  requestProtocol?: ModelRouteRequestProtocol;
+  authMode?: ProviderAuthMode;
+  structuredResponseFormat?: ModelRouteStructuredResponseFormat;
+  maxTokens?: number | null;
+  temperature?: number | null;
+}) {
+  const { data } = await apiClient.post<ApiResponse<ModelRoutePreflightResponse>>("/llm/model-routes/preflight", payload);
+  return data;
+}
+
+export async function saveModelRoute(payload: Omit<ModelRouteConfig, "temperature"> & { temperature?: number }) {
   const { data } = await apiClient.put<ApiResponse<null>>("/llm/model-routes", payload);
+  return data;
+}
+
+export async function saveModelRoutes(payload: { routes: Array<Omit<ModelRouteConfig, "temperature"> & { temperature?: number }> }) {
+  const { data } = await apiClient.put<ApiResponse<null>>("/llm/model-routes/batch", payload);
   return data;
 }
 
@@ -533,8 +642,18 @@ export async function getStructuredFallbackConfig() {
   return data;
 }
 
-export async function saveStructuredFallbackConfig(payload: Partial<StructuredFallbackSettings>) {
+export async function saveStructuredFallbackConfig(payload: SaveStructuredFallbackPayload) {
   const { data } = await apiClient.put<ApiResponse<StructuredFallbackSettings>>("/llm/structured-fallback", payload);
+  return data;
+}
+
+export async function getRouteFallbackConfig() {
+  const { data } = await apiClient.get<ApiResponse<RouteFallbackSettingsResponse>>("/llm/model-routes/fallback");
+  return data;
+}
+
+export async function saveRouteFallbackConfig(payload: SaveRouteFallbackPayload) {
+  const { data } = await apiClient.put<ApiResponse<RouteFallbackSettingsResponse>>("/llm/model-routes/fallback", payload);
   return data;
 }
 

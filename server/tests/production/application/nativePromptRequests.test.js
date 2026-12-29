@@ -31,7 +31,7 @@ for(const mode of ['original','candidate','style-and-custom-context'])test(`read
  const resolver=async request=>({blocks:[...request.fallbackBlocks,customBlock]});
  const built=await kernel.buildKernelAcceptancePromptRequest(value,resolver),native=await captureAcceptance(value,resolver);
  assert.deepEqual(built,native);assert.equal(built.promptInput.content,value.content);assert.equal(built.promptInput.previousChapterContent,'前章完整正文');
- assert.equal(built.options.maxTokens,mode==='candidate'?6144:4096);assert.ok(built.contextBlocks.some(block=>block.content==='自定义完整上下文'));
+  assert.equal(built.options.automaticMaxTokens,mode==='candidate'?6144:4096);assert.ok(built.contextBlocks.some(block=>block.content==='自定义完整上下文'));
  if(mode==='candidate'){assert.equal(built.options.temperature,0.35);assert.deepEqual(built.promptInput.styleRewriteBaseline.allowedCorrectionIssueIds,['audit-1']);}
  if(mode==='style-and-custom-context'){assert.equal(built.promptInput.styleReviewEnabled,true);assert.deepEqual(built.promptInput.styleRuleIds,['report-only']);assert.ok(built.promptInput.styleSignals);}
  if(mode!=='candidate')assert.equal(JSON.stringify(value),before);
@@ -40,7 +40,7 @@ for(const styled of [false,true])test(`readonly patch request retains the native
  assert.equal(typeof kernel.buildKernelPatchPromptRequest,'function','readonly patch request builder must be public');
  const value=patchInput(styled);value.temperature=0.9;const before=JSON.stringify(value);
  const built=kernel.buildKernelPatchPromptRequest(value),native=await capturePatch(value);
- assert.deepEqual(built,native);assert.equal(built.promptInput.chapterContent,'阿青交出钥匙。');assert.equal(built.options.maxTokens,4200);assert.equal(built.options.temperature,0.45);
+  assert.deepEqual(built,native);assert.equal(built.promptInput.chapterContent,'阿青交出钥匙。');assert.equal(built.options.automaticMaxTokens,4200);assert.equal(built.options.temperature,0.45);
  if(styled){const protection=JSON.parse(built.promptInput.styleProtection);
   assert.equal(protection.wholeChapterTouchedRatioMax,0.45);assert.equal(protection.wholeChapterAddedRatioMax,0.15);
   assert.deepEqual(protection.allowedIssueIds,['voice-gap','audit-1','plot-gap','must_preserve:钥匙归属']);assert.deepEqual(protection.protectedTerms,['阿青']);

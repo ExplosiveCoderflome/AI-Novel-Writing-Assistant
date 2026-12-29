@@ -195,16 +195,18 @@ test("the real conversation stream finishes only after a delayed brief commit or
       events.push("committed");
     }};
     const brief = require("../../dist/app/director/bookOpeningAgent/brief");
+    const history = require("../../dist/app/director/bookOpeningAgent/history");
     const {BookOpeningAgentService} = loadRuntimeSource("../../../app/director/bookOpeningAgent/service.ts", {
       zod: require("zod"), "../../../db/prisma": {prisma: db}, "../../../middleware/errorHandler": errors,
       "../../../modules/agentConversation": conversation, "../../../modules/director": {artifactContentHash: () => "hash"},
+      "../../../modules/assistantSessions": require("../../dist/modules/assistantSessions"),
       "../../../llm/usageTracking": {runWithLlmUsageTracking: (_, run) => run()},
       "../../../prompting/core/promptRunner": {streamStructuredPrompt: async () => ({stream: (async function* () {})(),
         complete: Promise.resolve({output: {replyText: "方案就绪", brief: {workingTitle: "小店", logline: "修表匠最后的选择"}, readyToLaunch: true, quickReplies: [], missingNotes: []}})})},
-      "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt": {bookOpeningAgentPrompt: {}},
+      "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt": {bookOpeningAgentPrompt: {}, selectBookOpeningAgentPrompt: () => ({})},
       "../../../services/settings/LLMSelectionSettingsService": {getLLMSelectionSettings: async () => ({provider: "deepseek", model: "test"})},
       "../../../services/novel/NovelReferenceService": {},
-      "./brief": {...brief, loadOpeningCatalog: async () => ({genres: [], storyModes: []})}, "./launch": {},
+      "./brief": {...brief, loadOpeningCatalog: async () => ({genres: [], storyModes: []})}, "./history": history, "./launch": {},
       "../bookGoal": { buildOpeningBriefBookGoalContext: () => "", suggestBookEndingOptionsFromContext: async () => ({ options: [], note: null }) },
       "./reference": {resolveOpeningReferenceBrief: async value => ({brief: value, binding: null})},
       "./trial": { listOpeningTrialScenes: async () => ({ trialScenes: [], adoptedTrialPreference: null }) },
@@ -256,10 +258,12 @@ test("relaxed over-length model output completes and persists a clamped brief in
     },
   };
   const brief = require("../../dist/app/director/bookOpeningAgent/brief");
+  const history = require("../../dist/app/director/bookOpeningAgent/history");
   const { BOOK_OPENING_FIELD_LIMITS } = require("@ai-novel/shared/types/director/bookOpeningAgent");
   const { BookOpeningAgentService } = loadRuntimeSource("../../../app/director/bookOpeningAgent/service.ts", {
     zod: require("zod"), "../../../db/prisma": { prisma: db }, "../../../middleware/errorHandler": errors,
     "../../../modules/agentConversation": conversation, "../../../modules/director": { artifactContentHash: () => "hash" },
+    "../../../modules/assistantSessions": require("../../dist/modules/assistantSessions"),
     "../../../llm/usageTracking": { runWithLlmUsageTracking: (_, run) => run() },
     "../../../prompting/core/promptRunner": {
       streamStructuredPrompt: async () => ({
@@ -280,7 +284,7 @@ test("relaxed over-length model output completes and persists a clamped brief in
         }),
       }),
     },
-    "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt": { bookOpeningAgentPrompt: {} },
+    "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt": { bookOpeningAgentPrompt: {}, selectBookOpeningAgentPrompt: () => ({}) },
     "../../../services/settings/LLMSelectionSettingsService": { getLLMSelectionSettings: async () => ({ provider: "deepseek", model: "test" }) },
     "../../../services/novel/NovelReferenceService": {
       novelReferenceService: {
@@ -288,6 +292,7 @@ test("relaxed over-length model output completes and persists a clamped brief in
       },
     },
     "./brief": { ...brief, loadOpeningCatalog: async () => ({ genres: [], storyModes: [] }) },
+    "./history": history,
     "./launch": {},
     "../bookGoal": { buildOpeningBriefBookGoalContext: () => "", suggestBookEndingOptionsFromContext: async () => ({ options: [], note: null }) },
     "./reference": {

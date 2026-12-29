@@ -80,6 +80,7 @@ export interface DirectorBookContractPromptInput {
   bookGoal?: BookGoal | null;
   writingLanguage?: WritingLanguage;
   targetChapterCount: number;
+  foundationBrief?: string | null;
 }
 
 function formatPresetHints(presets: DirectorCorrectionPreset[]): string {
@@ -499,6 +500,7 @@ export const directorBookContractPrompt: PromptAsset<
     maxTokensBudget: NOVEL_PROMPT_BUDGETS.directorBookContract,
     requiredGroups: ["book_contract", "idea_seed"],
     preferredGroups: ["book_goal", "whole_book_direction", "project_context", "macro_constraints"],
+    dropOrder: ["production_foundation"],
   },
   outputSchema: directorBookContractSchema,
   structuredOutputHint: {

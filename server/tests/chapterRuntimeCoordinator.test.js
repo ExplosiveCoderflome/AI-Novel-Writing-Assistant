@@ -1,3 +1,4 @@
+require("../scripts/testing/sqlite-preload.cjs");
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const promptRunner = require("../dist/prompting/core/promptRunner.js");

@@ -106,7 +106,10 @@ test("an existing candidate task can adopt another closeness and continue genera
   const saved = harness.task.seedPayloadJson;
   await assert.rejects(harness.initialize({
     creativeCarryoverContract: referenceContract("structure_only"), referenceClosenessMode: "structure_only",
-  }), /launch contract/i);
+  }), error => error.statusCode === 409
+    && error.details?.code === "DIRECTOR_LAUNCH_CONTRACT_IMMUTABLE"
+    && error.details?.uiMessage?.key === "serviceErrors:directorLaunchContractImmutable"
+    && !/launch contract/i.test(error.message));
   assert.equal(harness.task.seedPayloadJson, saved);
   await harness.adopt(null);
   assert.equal(JSON.parse(harness.task.seedPayloadJson).creativeCarryoverContract, null);
@@ -130,7 +133,10 @@ test("reference adoption rejects mismatched modes, unadopted plans and unrelated
   for (const [contract, extra, pattern] of [
     [referenceContract("structure_only"), { referenceClosenessMode: "same_genre_skeleton" }, /不一致/],
     [{ ...referenceContract("structure_only"), adopted: false }, {}, /采用完整/],
-    [referenceContract("structure_only"), { model: "different-model" }, /launch contract/i],
+    [referenceContract("structure_only"), { model: "different-model" }, error => error.statusCode === 409
+      && error.details?.code === "DIRECTOR_LAUNCH_CONTRACT_IMMUTABLE"
+      && error.details?.conflictField === "model"
+      && error.details?.uiMessage?.key === "serviceErrors:directorLaunchContractImmutable"],
     [referenceContract("structure_only"), { directorInput: { idea: "确认同时修改" } }, /方向已确认/],
   ]) {
     const saved = harness.task.seedPayloadJson;
@@ -294,7 +300,10 @@ test("run state updates cannot change the immutable launch contract", async () =
         run: { directorSession: { phase: "story_macro" } },
       },
     }),
-    /launch contract/i,
+    error => error.statusCode === 409
+      && error.details?.code === "DIRECTOR_LAUNCH_CONTRACT_IMMUTABLE"
+      && error.details?.conflictField === "directorInput"
+      && error.details?.uiMessage?.key === "serviceErrors:directorLaunchContractImmutable",
   );
 });
 
@@ -517,3 +526,175 @@ test("model retry override updates run state while preserving the launch contrac
   assert.deepEqual(saved.directorInput, { ...initialLaunch.directorInput, writingLanguage: "zh-CN" });
   assert.deepEqual(saved.llmOverride, { model: "retry-model", temperature: 0.3 });
 });
+
+function unboundCandidateHarness(directorVersion) {
+  let task = {
+    id: `candidate-${directorVersion}`,
+    lane: "auto_director",
+    directorVersion,
+    novelId: null,
+    status: "waiting_approval",
+    seedPayloadJson: "{}",
+    resumeTargetJson: null,
+  };
+  const writes = [];
+  let beforeWrite;
+  const store = {
+    async getTaskById() { return task; },
+    async updateTaskWithRetry({ where, data }) {
+      if (beforeWrite) { beforeWrite(); beforeWrite = undefined; }
+      if ((Object.hasOwn(where, "seedPayloadJson") && where.seedPayloadJson !== task.seedPayloadJson)
+        || (Object.hasOwn(where, "novelId") && where.novelId !== task.novelId)) {
+        throw Object.assign(new Error("Concurrent task update"), { code: "P2025" });
+      }
+      writes.push({ where, data });
+      task = { ...task, ...data };
+      return task;
+    },
+  };
+  const application = new NovelWorkflowApplicationService(store);
+  const writer = new DirectorTaskStateWriter({
+    getTaskById: store.getTaskById,
+    bootstrapTask: application.bootstrapTask.bind(application),
+  });
+  return {
+    writer, writes,
+    get task() { return task; },
+    patchTask(patch) { task = { ...task, ...patch }; },
+    beforeWrite(callback) { beforeWrite = callback; },
+    prepare(directorState) {
+      return writer.prepareOpeningCommand({
+        workflowTaskId: task.id,
+        lane: "auto_director",
+        directorVersion,
+        directorState,
+      });
+    },
+    initialize(directorState, options) {
+      return writer.initializeTask({
+        workflowTaskId: task.id,
+        lane: "auto_director",
+        directorVersion,
+        directorState,
+      }, options);
+    },
+  };
+}
+
+for (const directorVersion of ["v1", "v2"]) {
+  test(`unbound ${directorVersion} candidate task keeps initial launch baseline, allows model/temperature switches, guards stale workers, and clears override on confirm`, async () => {
+    const harness = unboundCandidateHarness(directorVersion);
+
+    // Round 1: first prepareOpeningCommand stores model A in launch (no llmOverride).
+    await harness.prepare({ idea: "故事想法", runMode: "auto_to_ready", provider: "openai", model: "model-a", temperature: 0.7 });
+    let saved = JSON.parse(harness.task.seedPayloadJson);
+    assert.equal(saved.provider, "openai");
+    assert.equal(saved.model, "model-a");
+    assert.equal(saved.temperature, 0.7);
+    assert.equal(saved.llmOverride, undefined);
+
+    // Same model again (including omitting temperature) creates no redundant override or false conflict.
+    await harness.prepare({ idea: "故事想法", runMode: "auto_to_ready", provider: "openai", model: "model-a" });
+    saved = JSON.parse(harness.task.seedPayloadJson);
+    assert.equal(saved.llmOverride, undefined);
+    assert.equal(saved.temperature, 0.7);
+
+    // prepareOpeningCommand=false with no override does not throw TypeError and still rejects tampering.
+    await assert.rejects(
+      harness.initialize({ idea: "故事想法", runMode: "auto_to_ready", provider: "anthropic", model: "tampered" }),
+      error => error.statusCode === 409
+        && error.details?.code === "DIRECTOR_LAUNCH_CONTRACT_IMMUTABLE"
+        && error.details?.conflictField === "provider"
+        && error.details?.uiMessage?.key === "serviceErrors:directorLaunchContractImmutable",
+    );
+
+    // First model switch (simulates switching top selector then clicking "refine candidates").
+    const expectedBeforeSwitch = harness.task.seedPayloadJson;
+    await harness.prepare({ idea: "故事想法", runMode: "auto_to_ready", provider: "anthropic", model: "model-b", temperature: 0.4 });
+    assert.equal(harness.writes.at(-1).where.seedPayloadJson, expectedBeforeSwitch);
+    saved = JSON.parse(harness.task.seedPayloadJson);
+    assert.equal(saved.provider, "openai");
+    assert.equal(saved.model, "model-a");
+    assert.equal(saved.temperature, 0.7);
+    assert.deepEqual(saved.llmOverride, { provider: "anthropic", model: "model-b", temperature: 0.4 });
+
+    // Active worker persists progress with model B.
+    await harness.initialize({ idea: "故事想法", runMode: "auto_to_ready", provider: "anthropic", model: "model-b", temperature: 0.4, batches: [{ id: "b2", candidates: [] }] });
+
+    // Stale worker echoing model A is rejected with 409 openingRetryChanged.
+    await assert.rejects(
+      harness.initialize({ idea: "故事想法", runMode: "auto_to_ready", provider: "openai", model: "model-a", temperature: 0.7 }),
+      error => error.statusCode === 409 && error.details?.uiMessage?.key === "serviceErrors:openingRetryChanged",
+    );
+
+    // Second switch back to original model updates override while keeping launch intact.
+    await harness.prepare({ idea: "故事想法", runMode: "auto_to_ready", provider: "openai", model: "model-a", temperature: 0.7 });
+    saved = JSON.parse(harness.task.seedPayloadJson);
+    assert.equal(saved.model, "model-a");
+    assert.deepEqual(saved.llmOverride, { provider: "openai", model: "model-a", temperature: 0.7 });
+
+    // Switching only temperature (full payload and temperature-only payload).
+    await harness.prepare({ idea: "故事想法", runMode: "auto_to_ready", temperature: 0.25 });
+    saved = JSON.parse(harness.task.seedPayloadJson);
+    assert.equal(saved.temperature, 0.7);
+    assert.deepEqual(saved.llmOverride, { provider: "openai", model: "model-a", temperature: 0.25 });
+    await assert.rejects(
+      harness.initialize({ idea: "故事想法", runMode: "auto_to_ready", provider: "openai", model: "model-a", temperature: 0.7 }),
+      error => error.statusCode === 409 && error.details?.uiMessage?.key === "serviceErrors:openingRetryChanged",
+    );
+
+    // Concurrent switch specifying model without temperature must not inherit stale baseline temperature.
+    await harness.prepare({ idea: "故事想法", runMode: "auto_to_ready", provider: "anthropic", model: "model-c" });
+    saved = JSON.parse(harness.task.seedPayloadJson);
+    assert.deepEqual(saved.llmOverride, { provider: "anthropic", model: "model-c" });
+    await harness.initialize({ idea: "故事想法", runMode: "auto_to_ready", provider: "anthropic", model: "model-c", temperature: null });
+
+    // Confirmation replaces launch contract and clears llmOverride for both v1 and v2.
+    await harness.initialize({
+      idea: "故事想法",
+      runMode: "auto_to_ready",
+      provider: "anthropic",
+      model: "model-c",
+      temperature: 0.5,
+      directorInput: { idea: "故事想法", runMode: "auto_to_ready", provider: "anthropic", model: "model-c", temperature: 0.5 },
+    }, { replaceLaunchContract: "candidate_confirmation" });
+    saved = JSON.parse(harness.task.seedPayloadJson);
+    assert.equal(saved.provider, "anthropic");
+    assert.equal(saved.model, "model-c");
+    assert.equal(saved.temperature, 0.5);
+    assert.equal(saved.llmOverride, undefined);
+  });
+
+  test(`concurrent seedPayload update during ${directorVersion} model switch returns 409 without overwriting`, async () => {
+    const harness = unboundCandidateHarness(directorVersion);
+    await harness.prepare({ idea: "故事想法", runMode: "auto_to_ready", provider: "openai", model: "model-a", temperature: 0.7 });
+    const newer = JSON.stringify({
+      idea: "故事想法",
+      runMode: "auto_to_ready",
+      provider: "openai",
+      model: "model-a",
+      temperature: 0.7,
+      llmOverride: { provider: "google", model: "gemini-new", temperature: 0.3 },
+    });
+    harness.beforeWrite(() => harness.patchTask({ seedPayloadJson: newer }));
+    await assert.rejects(
+      harness.prepare({ idea: "故事想法", runMode: "auto_to_ready", provider: "anthropic", model: "model-b", temperature: 0.6 }),
+      error => error.statusCode === 409
+        && error.details?.uiMessage?.key === "serviceErrors:theBookDirectionChangedRefreshBeforeContinuing",
+    );
+    assert.equal(harness.task.seedPayloadJson, newer);
+  });
+
+  test(`bound ${directorVersion} task keeps launch contract immutable even with prepareOpeningCommand`, async () => {
+    const harness = unboundCandidateHarness(directorVersion);
+    await harness.prepare({ idea: "故事想法", runMode: "auto_to_ready", provider: "openai", model: "model-a", temperature: 0.7 });
+    harness.patchTask({ novelId: "novel-bound" });
+    await assert.rejects(
+      harness.prepare({ idea: "故事想法", runMode: "auto_to_ready", provider: "anthropic", model: "model-b", temperature: 0.4 }),
+      error => error.statusCode === 409
+        && error.details?.code === "DIRECTOR_LAUNCH_CONTRACT_IMMUTABLE"
+        && error.details?.conflictField === "provider"
+        && error.details?.uiMessage?.key === "serviceErrors:directorLaunchContractImmutable",
+    );
+  });
+}

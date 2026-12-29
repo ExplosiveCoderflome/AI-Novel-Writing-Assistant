@@ -166,6 +166,24 @@ After opening a novel, review the following items in order:
 
 This helps avoid repeatedly triggering generation from the wrong entry.
 
+## Protect Your Chapter Draft
+
+Your **current draft** contains unsaved changes in this window. The **saved version** is the most recent text saved for this chapter, possibly in another window. If the editor reports a difference, don’t refresh the page yet.
+
+Suppose you rewrote the closing dialogue in window A, then saved a new opening in window B. To keep both edits:
+
+1. In window A, keep the current draft and copy the revised dialogue into a separate document.
+2. If you want the new opening from window B, load the saved version in window A and check the opening.
+3. Paste the dialogue back into the ending, read through the transition, and save the chapter.
+
+<Warning>
+  If a large paste exceeds the local draft limit, the app keeps the **last recoverable draft**. It may not contain the text you just pasted. Copy unsaved text elsewhere before refreshing, switching chapters, or loading another version.
+</Warning>
+
+Starting in v0.9.7, background sync no longer triggers a false conflict when you lock a chapter. If you can’t edit or delete a chapter, check the message to see whether the chapter is missing, empty, or protected.
+
+A local draft protects only the chapter you’re editing. To recover an earlier chapter or outline, use **Version History** below. To preserve the whole workspace, export a [full backup](/en/installation#backup-and-migration).
+
 ## Restore a Previous Version
 
 In the novel workbench, open **Version History** and choose a version. Preview which chapters, outlines, and volume plans will change before confirming. **The app skips locked chapters by default.**

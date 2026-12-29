@@ -1,0 +1,16 @@
+{
+  "zh": [
+    "导演 V2 可在开书时导入世界样本和基础角色。拆章时保留前文进展，正文生成会为知识库资料留出空间。",
+    "生成世界和标题时会读取父子题材说明。可以筛选世界属性、设定标题偏好，确认后再更换书名。",
+    "改善超长章节编辑流畅度、书架筛选和用量统计。桌面导出前可以确认文件名和保存位置。",
+    "修复章节资料同步失败后无法从保存进度继续、续写重复收尾及旧请求覆盖新正文的问题，改进字数控制、伏笔兑现窗口和模型超时提示。",
+    "感谢 @juhuakaipingagier 反馈长章编辑、导演流程、世界生成、续写、标题、导出与书架问题（#492、#495–#504、#510–#512、#513–#521），感谢 @baymax-zero 提供导演恢复失败的报错截图（#528）。"
+  ],
+  "en": [
+    "Director V2 can import worlds and characters during setup. Chapter planning keeps earlier developments in view, and drafting reserves space for knowledge-base material.",
+    "World and title generation use parent and subgenre descriptions. Select world properties, set title preferences, and confirm before renaming a book.",
+    "Editing long chapters is smoother. Bookshelf filters and usage totals are more consistent, and desktop exports let you confirm the filename and destination.",
+    "Fixed resume failures after chapter data sync errors, repeated endings, and late requests overwriting newer text. Improved length checks, payoff windows, and model timeout messages.",
+    "Thanks to @juhuakaipingagier for reports on editing, Director workflows, worlds, continuation, titles, exports, and the bookshelf (#492, #495–#504, #510–#512, #513–#521), and to @baymax-zero for documenting a Director resume failure (#528)."
+  ]
+}

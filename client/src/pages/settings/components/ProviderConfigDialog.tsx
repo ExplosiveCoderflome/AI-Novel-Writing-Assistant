@@ -7,6 +7,7 @@ import SearchableSelect from "@/components/common/SearchableSelect";
 import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { ErrorDiagnosticsGuidance } from "@/components/diagnostics";
 import ProviderRequestLimitFields from "./ProviderRequestLimitFields";
 
 export interface ProviderFormState {
@@ -40,6 +41,8 @@ interface ProviderConfigDialogProps {
   onTest: () => void;
   testDisabled: boolean;
   testResult: string;
+  testFailed?: boolean;
+  testAttempt?: number;
   onDeleteCustomProvider: () => void;
   deleteDisabled: boolean;
   deleteLabel: string;
@@ -64,6 +67,8 @@ export default function ProviderConfigDialog({
   onTest,
   testDisabled,
   testResult,
+  testFailed,
+  testAttempt,
   onDeleteCustomProvider,
   deleteDisabled,
   deleteLabel,
@@ -285,7 +290,24 @@ export default function ProviderConfigDialog({
             />
           </div>
 
-          {testResult ? <div className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{testResult}</div> : null}
+          {testResult ? (
+            <div className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
+              <div>{testResult}</div>
+              {testFailed ? (
+                <ErrorDiagnosticsGuidance
+                  compact
+                  source="provider_dialog_test"
+                  resetKey={`${testAttempt ?? 0}:${testResult}`}
+                  context={{
+                    provider: editingConfig?.provider || "custom_preview",
+                    model: form.model.trim() || null,
+                    requestProtocol: form.requestProtocol,
+                    operation: "llm.test",
+                  }}
+                />
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </AppDialogContent>
     </Dialog>

@@ -28,6 +28,9 @@ function loadSource(name) {
     if (id === "./invokeTimeout") {
       return loadSource("invokeTimeout");
     }
+    if (id === "./authHeaders") {
+      return loadSource("authHeaders");
+    }
     return originalRequire(id);
   };
   loaded._compile(ts.transpileModule(fs.readFileSync(filename, "utf8"), {

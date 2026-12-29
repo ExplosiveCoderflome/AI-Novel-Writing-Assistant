@@ -73,3 +73,34 @@ test('explicit environment metadata supplies windows without a provider request 
   await assert.rejects(()=>f.api.captureKernelModelPolicy(f.contract,{readFallback:async()=>({...fallback,enabled:false})}),/上下文窗口/);
  }finally{if(old===undefined)delete process.env.PRODUCTION_KERNEL_MODEL_WINDOWS;else process.env.PRODUCTION_KERNEL_MODEL_WINDOWS=old;}
 });
+
+test('legacy saved model policy without new fallback fields resumes cleanly when live defaults match and rejects real drift',async t=>{
+ for(const enabled of [true,false]){
+  const f=await fixture(t);
+  let liveFallback={enabled,provider:'test-fallback',model:'fallback',temperature:0.2,maxTokens:4096,retryCount:1,
+   requestProtocol:'auto',structuredResponseFormat:'auto',reasoningEffort:null};
+  const resolveModel=async(provider,options)=>({provider,model:options.model,baseURL:'https://private.example.test/api',
+   apiKey:'secret',temperature:0.3,maxTokens:8192,authMode:'bearer',executionMode:'plain',
+   requestProtocol:'openai_compatible',taskType:options.taskType});
+  const readWindows=()=>[{provider:'test',model:'test',contextWindow:100000},{provider:'test-fallback',model:'fallback',contextWindow:200000}];
+  const legacySaved=await f.api.captureKernelModelPolicy(f.contract,{
+   readWindows,
+   readFallback:async()=>({enabled,provider:'test-fallback',model:'fallback',temperature:0.2,maxTokens:4096,retryCount:1}),
+   resolveModel,
+  });
+  assert.equal('requestProtocol' in legacySaved.fallback,false);
+  const ports=f.api.createKernelFrozenModelPolicy(legacySaved,()=>f.api.captureKernelModelPolicy(f.contract,{
+   readWindows,
+   readFallback:async()=>liveFallback,
+   resolveModel,
+  },legacySaved));
+  await ports.assertCurrent();
+  assert.deepEqual(await ports.readFallback(),liveFallback);
+  for(const drift of [{requestProtocol:'anthropic'},{structuredResponseFormat:'json_schema'},{reasoningEffort:'high'}]){
+   const prev=liveFallback;
+   liveFallback={...liveFallback,...drift};
+   await assert.rejects(ports.assertCurrent(),/snapshot/i);
+   liveFallback=prev;
+  }
+ }
+});

@@ -41,32 +41,31 @@ All you need to start is an idea. Director V2 connects your story direction, cha
 
 **The desktop app is the fastest way to start writing; the source version is for development and self-hosting.** Models run on your own API configuration, and knowledge-base retrieval can be enabled as needed.
 
-![Chapter execution: read the prose and open generation and review actions](./images/write/章节执行.png)
+![Home: continue your current novel, check manuscript progress, and open the director workspace](./mintlify-docs/images/en/01-home.png)
 
 [What's new](#whats-new) · [What it can do](#what-it-can-do-today) · [The author stays in control](#the-author-stays-in-control) · [How Director V2 works](#how-director-v2-works) · [Quick start](#quick-start) · [Feature preview](#feature-preview) · [Documentation](#documentation) · [Contributing](#contributing)
 
 ## What's new
 
-### 2026-12-21 · v0.9.7
+### 2026-12-27 · v0.9.11
 
-#### Added
+This release fixes interrupted chapter material sync recovery after manual saves, quality re-evaluation after manual chapter repairs, AI Live forward compatibility with unknown events, and book-opening session list turn counts.
 
-- If the workspace fails to open, recovery checks immediately. Stable builds check for a new release every 30 seconds for the first 30 minutes. You can approve a download, open your data folder, export logs or restart. On Windows, open Biz Novel Studio Repair from Start to download and verify an installer in your browser.
+#### Fixes
 
-#### Improved
+- Fixed an issue where chapter material sync could stay stuck in a syncing state if the app was closed or restarted after a manual chapter save; incomplete sync jobs now recover automatically on restart, and interrupted or failed syncs report clear failure states that can be manually retried.
+- Fixed an issue where quality alerts and needs-repair states were not re-evaluated after manual chapter repair; whether saving a repaired draft or keeping the original text after AI review, the current manuscript is now re-checked to refresh chapter quality status without leaving resolved alerts behind or falsely marking unverified or failed reviews as passed.
+- Fixed an issue where AI Live falsely marked healthy sessions as failed upon receiving unrecognized server event types; unknown live events are now safely ignored so only explicit session failures mark a session as failed.
+- Fixed an issue where the AI dialogue book-opening session list truncated recent turn rows before grouping, causing long multi-turn sessions to crowd out other recent sessions or show truncated turn counts; the list now selects the 15 most recently active sessions first and counts all turns accurately.
+- Fixed an issue where desktop update checks failed with a misleading network error when the newest remote release tag was still missing its installer or update manifest; checks now safely fall back to the latest complete release (respecting release channel and rollout rules without downgrading), distinguish missing or syncing release files from network failures, and offer a direct button to download manually from GitHub Releases when an error occurs.
 
-- Desktop update checks now run independently during startup instead of waiting for the main workspace to finish loading, and release builds strictly follow the release update channel.
-- A slow startup now returns to your workspace as soon as it is ready. Recovery links match your system and installation type. During a staged rollout, recovery recommends a new version only when it reaches you. If a release is withdrawn, wait for a newer version before installing.
-- Improved typing responsiveness and draft saving in very long chapters to reduce lag while editing.
+#### Acknowledgments
 
-#### Fixed
-
-- Locking a chapter after background sync no longer reports a false conflict. If another window saved different text, you can load that version from the director editor while keeping your draft until you choose.
-- Chapter editing and deletion now explain what to do when a chapter is missing, empty, or protected. Large edits keep the last recoverable draft if the new text exceeds the local backup limit.
+- Thanks to @ducnt3 for submitting PR #669 (#630) and PR #621 (#593) along with regression tests, making AI Live forward-compatible with unknown events and ensuring the book-opening session list selects the most recently active sessions before counting turns.
 
 [Full release history](docs/releases/release-notes.md) · [Character feature plan](docs/plans/character-system-upgrade-plan.md) · [Published desktop installers](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
-Check GitHub Releases for **v0.9.7** availability on each platform. `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
+Check GitHub Releases for **v0.9.11** availability on each platform. `v0.9.10`, `v0.9.9`, `v0.9.8`, `v0.9.7`, `v0.9.6`, `v0.9.5`, `v0.9.4`, `v0.9.3`, `v0.9.2`, `v0.9.1`, `v0.9.0`, `v0.8.14`, `v0.8.13`, `v0.8.12`, `v0.8.11`, `v0.8.10`, `v0.8.9`, `v0.8.8`, `v0.8.7`, and `v0.8.6` all provide complete five-platform installers, as does `v0.8.5`; `v0.8.4` lacks a Windows build, `v0.8.3` was tagged but its packaging failed so it has no installers, and the annotated `v0.8.2` tag does not correspond to a downloadable release either. See the [full release history](docs/releases/release-notes.md) for features and credits. Development features need to be verified in a source environment.
 
 ## Sponsors and support
 
@@ -196,52 +195,106 @@ Advanced configuration for models, usage, and style can be enabled as needed dur
 
 ## Feature preview
 
-The screenshots below show existing features, including the legacy V1 workspace and material tools; the interface may differ from the current version. For V2 entry points, modes, and operation, the [guide above](#how-director-v2-works) is authoritative.
+The screenshots below follow one novel from book creation to full-book planning. Some director-workspace screens are shown in Chinese for now; the interface itself supports English.
 
-### Chapter writing and book analysis
+### Start a book in one sentence
 
-| Chapter execution workspace (V1 example) | Book analysis and reference material |
-| --- | --- |
-| ![Chapter execution: read prose and see generation and review entry points](./images/write/章节执行.png) | ![Book analysis workbench: organize a reference work's structure and characters](./images/v2/微信截图_20260813220038.png) |
-| Prose, chapter tasks, and review results are organized around the same chapter. | Reusable creative material is distilled from a work's structure and source evidence. |
+Write the story you want to read, and the AI turns it into selectable whole-book directions. You can also write in the spirit of a reference novel or start from a trending genre.
+
+![One-sentence book creation: describe your story and get whole-book directions](./mintlify-docs/images/en/07-auto-director.png)
+
+### AI dialogue book opening
+
+Chat with the AI book-opening guide to turn a vague idea into a complete opening plan, with the title, core conflict, and opening hook generated live on the right.
+
+![AI dialogue book opening: chat to shape the direction, plan generated live](./images/readme/ai-dialogue-opening.webp)
 
 <details>
-<summary><strong>Expand: book-creation directions and the legacy staged workspace</strong></summary>
+<summary><strong>Expand: trial scene, outline, and Director V2 planning</strong></summary>
 
-### Book-creation direction selection
+### Trial-write a scene before committing
 
-![AI Director direction selection example](./images/导演模式-选择方向.png)
+Preview 300–600 characters of voice and pacing before creating the book. The trial area is fully isolated and can be discarded at any time.
 
-### Story planning and character preparation (V1 examples)
+![Trial scene: test voice and pacing before starting the book](./images/readme/trial-scene.webp)
 
-| Story macro-planning | Character preparation |
+### Outline workspace
+
+Master outline, volumes, chapters, and characters in one place; the outline assistant proposes revisions in chat, and nothing is written until you accept it.
+
+![Outline workspace: master outline, volume/chapter tree, and assistant revisions](./images/readme/outline-workspace.webp)
+
+### Book info and whole-book goal
+
+Director V2 first locks in genre, story pattern, planned chapter count, whole-book goal, and ending direction; planning and writing then follow that agreement.
+
+![Director V2 book info and whole-book goal](./images/readme/director-book-goal.webp)
+
+### Volume outline and chapter segments
+
+Each volume carries its story, reader expectations, and pacing segments; each segment breaks down into concrete chapters and must-deliver plot points.
+
+| Volume outline | Segment goal |
 | --- | --- |
-| ![Story macro-planning](./images/write/故事宏观规划.png) | ![Character preparation](./images/write/角色准备.png) |
+| ![Volume outline: volume story, reader expectations, and pacing segments](./images/readme/volume-outline.webp) | ![Segment goal: plot direction, must-deliver points, and chapters](./images/readme/chapter-segment.webp) |
 
-### Volume planning and pacing / chapter breakdown (V1 examples)
+### Creation flow
 
-| Volume strategy | Pacing and chapter planning |
-| --- | --- |
-| ![Volume strategy](./images/write/卷战略.png) | ![Pacing and chapter breakdown](./images/write/节奏拆章.png) |
+Track real-time progress by creation stage, with each step's output and actual model-call records.
+
+![Creation flow: stage progress, outputs, and model-call records](./images/readme/creation-flow.webp)
 
 </details>
 
 <details>
-<summary><strong>Expand: world material, style, and model configuration</strong></summary>
+<summary><strong>Expand: characters, world, and foreshadowing</strong></summary>
 
-### World material and visualization
+### Character relationship graph
 
-![World handbook and visualization example](./images/v2/微信截图_20260813220255.png)
+See every character and relationship in one graph, filtered by current character, high-tension links, or dynamic stage.
+
+![Character relationship graph: roles, links, and dynamic stages](./images/readme/character-graph.webp)
+
+### World map and faction graph
+
+Places, routes, and faction relationships visualized; drag, zoom, or view full-screen.
+
+![World map: faction graph, places, and routes](./images/readme/world-map.webp)
+
+### Foreshadowing management
+
+Foreshadowing tracked by state — planted, hinted, due, paid off — each with a payoff window and evidence source.
+
+![Foreshadowing: state filters, payoff windows, and evidence](./images/readme/foreshadowing.webp)
+
+### Character profile and AI book editor
+
+Adjust settings, characters, and upcoming writing requirements in natural language; the AI shows the impact scope first and applies changes only after you confirm.
+
+![Character profile with AI book editor: confirm before changes apply](./images/readme/character-ai-editor.webp)
+
+</details>
+
+<details>
+<summary><strong>Expand: book analysis, writing style, and model configuration</strong></summary>
+
+### Book analysis
+
+Break a reference work into structured results — overview, plot structure, character system, thematic expression, style and technique — each conclusion backed by source evidence.
+
+![Book analysis: structured analysis results with source evidence](./mintlify-docs/images/en/11-book-analysis.png)
 
 ### Writing-style engine and anti-AI rules
 
 | Style assets | Expression rules |
 | --- | --- |
-| ![Writing-style engine](./images/v2/微信截图_20260813220303.png) | ![Anti-AI rules](./images/v2/微信截图_20260813220310.png) |
+| ![Writing-style engine: saved narrative style and rule summaries](./mintlify-docs/images/en/29-style-engine.png) | ![Anti-AI rules: less template feel, more character voice](./mintlify-docs/images/en/20-anti-ai-rules.png) |
 
-### Model configuration
+### Model routing
 
-![Model provider configuration example](./images/模型配置.png)
+Choose models and fallbacks per writing task, using your own API configuration.
+
+![Model routing: choose models and fallbacks per writing task](./mintlify-docs/images/en/22-model-routes.png)
 
 </details>
 
@@ -517,7 +570,6 @@ If you would rather advance a long-form novel inside the local file workspace of
 This project is licensed by default under [GNU AGPL-3.0-only](./LICENSE), with additional terms (attribution, modified-version identification, trademarks) in [NOTICE](./NOTICE).
 
 - Comply with AGPL-3.0 and you may use it for free, including commercially. If you offer a modified version as a network service, you must publish the modified source to its users and keep the attribution NOTICE requires.
-- If you cannot or do not wish to meet those obligations, a commercial license is available; see [COMMERCIAL.md](./COMMERCIAL.md).
-- New contributions are submitted under [CLA.md](./CLA.md) by default and may be distributed with the project under AGPL-3.0-only, or included in commercial licenses the maintainer offers separately.
+- New contributions are submitted under [CLA.md](./CLA.md) by default and distributed with the project under AGPL-3.0-only.
 
 [Contributing and licensing](./CONTRIBUTING.md)

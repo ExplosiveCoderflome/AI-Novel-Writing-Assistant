@@ -670,11 +670,11 @@ export interface DirectorProjectContextInput {
   resourceReadyScore?: number;
   sourceNovelId?: string;
   sourceKnowledgeDocumentId?: string;
-  continuationBookAnalysisId?: string;
-  continuationBookAnalysisSections?: BookAnalysisSectionKey[];
-  referenceBookAnalysisId?: string;
-  referenceBookAnalysisSections?: BookAnalysisSectionKey[];
-  referenceClosenessMode?: CreativeCarryoverClosenessMode;
+  continuationBookAnalysisId?: string | null;
+  continuationBookAnalysisSections?: BookAnalysisSectionKey[] | null;
+  referenceBookAnalysisId?: string | null;
+  referenceBookAnalysisSections?: BookAnalysisSectionKey[] | null;
+  referenceClosenessMode?: CreativeCarryoverClosenessMode | null;
   creativeCarryoverContract?: CreativeCarryoverContract | null;
   bookGoal?: BookGoal | null;
 }

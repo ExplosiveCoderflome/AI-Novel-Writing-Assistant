@@ -3,7 +3,17 @@
     "chapterRuntimeCoordinator.test.js",
     "directorNext/application/chapterBudgetRecoverySqlite.test.js",
     "directorNext/application/chapterBudgetSettingsSqlite.test.js",
-    "directorNext/steps/volumeChapterListSqlite.test.js"
+    "directorNext/steps/volumeChapterListSqlite.test.js",
+    "historicalStateAndLedgerBatch1Sqlite.test.js",
+    "secondDraftBatch4Sqlite.test.js",
+    "stageARevisionHandoffLoop.test.js",
+    "v1AuditE7a85ef5BugsSqlite.test.js",
+    "chapterWriterCalmEndingB1.test.js",
+    "literaryConstraintTieringB2B3.test.js",
+    "stage4AdaptiveWorkloadD4Sqlite.test.js",
+    "stage4ProseEvidenceAndActiveLookupSqlite.test.js",
+    "writingEvalLiveHarness.test.js",
+    "writingEvalLiveFivePaths.test.js"
   ],
   "batches": [
     {

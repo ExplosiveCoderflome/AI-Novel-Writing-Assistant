@@ -27,7 +27,9 @@ export function AutoDirectorApprovalPreferenceCard(props: {
     onSave,
     isSaving,
   } = props;
-  const toggleLabel = isOpen ? "收起审批授权偏好" : "展开审批授权偏好";
+  const toggleLabel = isOpen
+    ? uiI18n.t("collapseApprovalPreferences", { ns: "settingsPages" })
+    : uiI18n.t("expandApprovalPreferences", { ns: "settingsPages" });
 
   return (
     <Card className="min-w-0 overflow-hidden">
@@ -35,6 +37,9 @@ export function AutoDirectorApprovalPreferenceCard(props: {
         <div className="min-w-0 space-y-1.5">
           <CardTitle>{uiI18n.t("approvalPreferences", {ns: "settingsPages"})}</CardTitle>
           <CardDescription className={AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}>{uiI18n.t("theAiDirectorUsesTheseDefaultPermissionsWhenRunning", {ns: "settingsPages"})}</CardDescription>
+          <p className={`text-xs text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
+            {uiI18n.t("approvalPreferencesScopeNote", { ns: "settingsPages" })}
+          </p>
         </div>
         <Button
           type="button"

@@ -86,6 +86,12 @@ export interface MarkChapterStatusOptions {
   expectedContentHash?: string | null;
   /** For recovery only, derive either pending state from the same row as the conditional update. */
   recoverFromCurrentContent?: boolean;
+  /**
+   * When true and transitioning to `pending_generation` (e.g. abort/failure recovery),
+   * re-checks current DB prose inside the transaction and upgrades to `pending_review`
+   * if usable prose is already present.
+   */
+  preserveUsableContentAsReview?: boolean;
   /** Execution ownership check re-verified on every SQLite retry and inside the transaction. */
   assertExecutionOwnership?: () => Promise<void>;
   /** Per-chapter serialized write wrapper to prevent out-of-order in-flight status writes. */
@@ -215,7 +221,8 @@ export class ChapterLifecycleService {
     );
     const hasCondition = options?.expectedCurrentStatus !== undefined
       || (options?.expectedContentHash !== undefined && options?.expectedContentHash !== null)
-      || Boolean(options?.recoverFromCurrentContent);
+      || Boolean(options?.recoverFromCurrentContent)
+      || Boolean(options?.preserveUsableContentAsReview);
     const allowedStatuses = options?.expectedCurrentStatus === undefined
       ? null
       : (Array.isArray(options.expectedCurrentStatus)
@@ -263,7 +270,13 @@ export class ChapterLifecycleService {
           await options?.assertExecutionOwnership?.();
           const effectiveStatus: OperationalChapterStatus = options?.recoverFromCurrentContent
             ? (current.content?.trim() ? "pending_review" : "pending_generation")
-            : chapterStatus;
+            : (
+                options?.preserveUsableContentAsReview
+                && chapterStatus === "pending_generation"
+                && Boolean(current.content?.trim())
+              )
+              ? "pending_review"
+              : chapterStatus;
           const updated = await tx.chapter.updateMany({
             where: {
               id: chapterId,
@@ -291,20 +304,61 @@ export class ChapterLifecycleService {
   async markGenerationState(
     chapterId: string,
     generationState: PipelineGenerationState,
-    expected?: { content: string; chapterStatus: OperationalChapterStatus },
+    options?: {
+      expectedContentHash?: string | null;
+      assertExecutionOwnership?: () => Promise<void>;
+      runSerializedWrite?: <T>(operation: () => Promise<T>) => Promise<T>;
+    },
   ): Promise<void> {
-    const data = mergeChapterPatchForGenerationStateBump({}, generationState);
+    const runAttempt = <T>(operation: () => Promise<T>): Promise<T> => (
+      options?.runSerializedWrite ? options.runSerializedWrite(operation) : operation()
+    );
+    const hasFence = (options?.expectedContentHash !== undefined && options?.expectedContentHash !== null)
+      || Boolean(options?.assertExecutionOwnership);
+    if (!hasFence) {
+      await withSqliteRetry(
+        () => runAttempt(() => prisma.chapter.update({
+          where: { id: chapterId },
+          data: mergeChapterPatchForGenerationStateBump({}, generationState),
+        })),
+        { label: "chapterLifecycle.markGenerationState" },
+      );
+      return;
+    }
     await withSqliteRetry(
-      async () => {
-        if (!expected) {
-          await prisma.chapter.update({ where: { id: chapterId }, data });
-          return;
+      () => runAttempt(() => prisma.$transaction(async (tx) => {
+        await options?.assertExecutionOwnership?.();
+        const current = await tx.chapter.findUnique({
+          where: { id: chapterId },
+          select: { content: true, updatedAt: true },
+        });
+        if (
+          !current
+          || (
+            options?.expectedContentHash !== undefined
+            && options?.expectedContentHash !== null
+            && hashChapterContent(current.content) !== options.expectedContentHash
+          )
+        ) {
+          await options?.assertExecutionOwnership?.();
+          throw new ChapterContentVersionConflictError(
+            chapterId,
+            "章节正文版本已变化，已放弃推进章节状态。",
+          );
         }
-        const updated = await prisma.chapter.updateMany({ where: { id: chapterId, ...expected }, data });
+        await options?.assertExecutionOwnership?.();
+        const updated = await tx.chapter.updateMany({
+          where: { id: chapterId, updatedAt: current.updatedAt },
+          data: mergeChapterPatchForGenerationStateBump({}, generationState),
+        });
         if (updated.count !== 1) {
-          throw new ChapterContentVersionConflictError(chapterId, "章节已变化，已取消自动确认修复稿。");
+          await options?.assertExecutionOwnership?.();
+          throw new ChapterContentVersionConflictError(
+            chapterId,
+            "章节并发更新冲突，已放弃推进章节状态。",
+          );
         }
-      },
+      })),
       { label: "chapterLifecycle.markGenerationState" },
     );
   }
@@ -312,11 +366,54 @@ export class ChapterLifecycleService {
   async applyQualityAssessmentState(input: {
     chapterId: string;
     data: Pick<Prisma.ChapterUpdateInput, "riskFlags" | "repairHistory" | "chapterStatus" | "generationState">;
+    expectedContentHash?: string | null;
+    assertExecutionOwnership?: () => Promise<void>;
   }): Promise<void> {
+    const hasFence = (input.expectedContentHash !== undefined && input.expectedContentHash !== null)
+      || Boolean(input.assertExecutionOwnership);
+    if (!hasFence) {
+      await withSqliteRetry(
+        () => prisma.chapter.update({
+          where: { id: input.chapterId },
+          data: input.data,
+        }),
+        { label: "chapterLifecycle.applyQualityAssessmentState" },
+      );
+      return;
+    }
     await withSqliteRetry(
-      () => prisma.chapter.update({
-        where: { id: input.chapterId },
-        data: input.data,
+      () => prisma.$transaction(async (tx) => {
+        await input.assertExecutionOwnership?.();
+        const current = await tx.chapter.findUnique({
+          where: { id: input.chapterId },
+          select: { content: true, updatedAt: true },
+        });
+        if (
+          !current
+          || (
+            input.expectedContentHash !== undefined
+            && input.expectedContentHash !== null
+            && hashChapterContent(current.content) !== input.expectedContentHash
+          )
+        ) {
+          await input.assertExecutionOwnership?.();
+          throw new ChapterContentVersionConflictError(
+            input.chapterId,
+            "章节正文版本已变化，已放弃写入过期质量评估。",
+          );
+        }
+        await input.assertExecutionOwnership?.();
+        const updated = await tx.chapter.updateMany({
+          where: { id: input.chapterId, updatedAt: current.updatedAt },
+          data: input.data,
+        });
+        if (updated.count !== 1) {
+          await input.assertExecutionOwnership?.();
+          throw new ChapterContentVersionConflictError(
+            input.chapterId,
+            "章节并发更新冲突，已放弃写入过期质量评估。",
+          );
+        }
       }),
       { label: "chapterLifecycle.applyQualityAssessmentState" },
     );

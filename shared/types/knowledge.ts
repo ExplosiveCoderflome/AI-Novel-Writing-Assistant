@@ -43,10 +43,18 @@ export interface DocumentChapter {
   updatedAt: string;
 }
 
+export type DocumentChapterSplitFallbackReason =
+  | "llm_unavailable"
+  | "content_too_long"
+  | "llm_empty_or_invalid"
+  | "budget_exceeded";
+
 export interface DocumentChapterSplitResult {
   documentVersionId: string;
   splitter: "rule" | "llm" | "single";
   chapters: DocumentChapter[];
+  fallbackReason?: DocumentChapterSplitFallbackReason;
+  coverage?: "full" | "partial";
 }
 
 export interface KnowledgeBinding {

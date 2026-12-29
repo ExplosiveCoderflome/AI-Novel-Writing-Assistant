@@ -13,15 +13,27 @@ RUN rm -rf /app/* /app/.[!.]* /app/..?* || true
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json .npmrc ./
 COPY client/package.json ./client/package.json
 COPY shared/package.json ./shared/package.json
+COPY desktop/package.json ./desktop/package.json
 RUN pnpm install --frozen-lockfile --filter @ai-novel/shared --filter @ai-novel/client
 
 FROM deps AS build
 WORKDIR /app
 ARG VITE_API_BASE_URL=
+ARG AI_NOVEL_RELEASE_CHANNEL=
+ARG AI_NOVEL_BUILD_CHANNEL=
+ARG AI_NOVEL_BUILD_SHA=
+ARG VITE_APP_BUILD_CHANNEL=
+ARG VITE_APP_BUILD_SHA=
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+ENV AI_NOVEL_RELEASE_CHANNEL=${AI_NOVEL_RELEASE_CHANNEL}
+ENV AI_NOVEL_BUILD_CHANNEL=${AI_NOVEL_BUILD_CHANNEL}
+ENV AI_NOVEL_BUILD_SHA=${AI_NOVEL_BUILD_SHA}
+ENV VITE_APP_BUILD_CHANNEL=${VITE_APP_BUILD_CHANNEL}
+ENV VITE_APP_BUILD_SHA=${VITE_APP_BUILD_SHA}
 COPY shared/package.json shared/tsconfig.json ./shared/
 COPY shared/*.ts ./shared/
 COPY shared/types ./shared/types
+COPY shared/diagnostics ./shared/diagnostics
 COPY client/package.json client/tsconfig.json client/vite.config.ts client/tailwind.config.ts client/postcss.config.js client/components.json client/index.html ./client/
 COPY client/public ./client/public
 COPY client/src ./client/src

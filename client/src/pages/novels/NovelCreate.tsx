@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
+import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/novelResourceRecommendation";
 import { filterGenreTreeForLanguage, flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
 import { bootstrapNovelWorkflow } from "@/api/novelWorkflow";
 import { createNovel, getNovelDetail } from "@/api/novel";
@@ -18,9 +19,11 @@ import NovelCreateResourceRecommendationCard from "./components/NovelCreateResou
 import { BookFramingQuickFillButton } from "./components/basicInfoForm/BookFramingQuickFillButton";
 import NovelCreateTitleQuickFill from "./components/titleWorkshop/NovelCreateTitleQuickFill";
 import { useNovelContinuationSources } from "./hooks/useNovelContinuationSources";
+import { useLLMStore } from "@/store/llmStore";
 import {
-  buildNovelCreatePayload,
+  buildManualNovelCreatePayload,
   createDefaultNovelBasicFormState,
+  matchesAppliedResourceRecommendation,
   patchNovelBasicForm,
 } from "./novelBasicInfo.shared";
 
@@ -28,8 +31,12 @@ export default function NovelCreate() {
   const { t } = useTranslation("novelSetup");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const llmSelection = useLLMStore();
   const [searchParams, setSearchParams] = useSearchParams();
   const [basicForm, setBasicForm] = useState(() => createDefaultNovelBasicFormState(searchParams.get("workflowTaskId") ? undefined : normalizeWritingLanguage(getLocale())));
+  const [appliedRecommendation, setAppliedRecommendation] = useState<NovelCreateResourceRecommendation | null>(null);
+  const latestBasicFormRef = useRef(basicForm);
+  latestBasicFormRef.current = basicForm;
 
   const workflowTaskIdFromQuery = searchParams.get("workflowTaskId") ?? "";
   const workflowMode = searchParams.get("mode");
@@ -118,11 +125,22 @@ export default function NovelCreate() {
         if (novel) navigate(getNovelWorkspaceHref(novel), {replace: true});
         return;
       }
-      const seedPayload = (task.meta.seedPayload ?? null) as { basicForm?: Partial<typeof basicForm>; writingLanguage?: unknown } | null;
-      setBasicForm((prev) => patchNovelBasicForm(prev, {
+      const seedPayload = (task.meta.seedPayload ?? null) as {
+        basicForm?: Partial<typeof basicForm>;
+        writingLanguage?: unknown;
+        resourceRecommendation?: NovelCreateResourceRecommendation | null;
+      } | null;
+      const nextForm = patchNovelBasicForm(createDefaultNovelBasicFormState(), {
         ...seedPayload?.basicForm,
         writingLanguage: normalizeWritingLanguage(seedPayload?.basicForm?.writingLanguage ?? seedPayload?.writingLanguage),
-      }));
+      });
+      latestBasicFormRef.current = nextForm;
+      setBasicForm(nextForm);
+      setAppliedRecommendation(
+        seedPayload?.resourceRecommendation && matchesAppliedResourceRecommendation(nextForm, seedPayload.resourceRecommendation)
+          ? seedPayload.resourceRecommendation
+          : null,
+      );
       if (task.id !== workflowTaskIdFromQuery) {
         setSearchParams((prev) => {
           const next = new URLSearchParams(prev);
@@ -154,16 +172,33 @@ export default function NovelCreate() {
         }, {replace: true});
       }
       const task = await bootstrapNovelWorkflow({
-        workflowTaskId: taskId, lane: "manual_create", title: basicForm.title, seedPayload: {basicForm},
-      });
+        workflowTaskId: taskId,
+        lane: "manual_create",
+        title: basicForm.title,
+        seedPayload: {
+          basicForm,
+          ...(appliedRecommendation ? { resourceRecommendation: appliedRecommendation } : {}),
+        },
+      }, "inline");
       if (!task.data?.id) throw createUiMessageError({ key: "novelSetup:presentation.taskSaveFailed" });
-      return createNovel({...buildNovelCreatePayload(basicForm), manualWorkflowTaskId: task.data.id});
+      return createNovel(
+        buildManualNovelCreatePayload(basicForm, task.data.id, llmSelection, appliedRecommendation),
+        "inline",
+      );
     },
     onSuccess: async (response) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.novels.all });
       if (response.data?.id) {
         const directorHref = getDirectorWorkspaceHref(response.data);
-        if (directorHref) {navigate(directorHref);return;}
+        if (directorHref) {
+          navigate(
+            directorHref,
+            response.data.foundation
+              ? { state: { createdFoundation: response.data.foundation } }
+              : undefined,
+          );
+          return;
+        }
         const search = new URLSearchParams();
         search.set("stage", "basic");
         navigate(`/novels/${response.data.id}/edit?${search.toString()}`);
@@ -193,6 +228,7 @@ export default function NovelCreate() {
           </div>
         </div>
         <NovelBasicInfoForm
+          key={restoreWorkflowMutation.data?.data?.id}
           basicForm={basicForm}
           genreOptions={genreOptions}
           storyModeOptions={storyModeOptions}
@@ -202,7 +238,23 @@ export default function NovelCreate() {
           sourceNovelBookAnalysisOptions={sourceNovelBookAnalysisOptions}
           isLoadingSourceNovelBookAnalyses={sourceBookAnalysesQuery.isLoading}
           availableBookAnalysisSections={[...BOOK_ANALYSIS_SECTIONS]}
-          onFormChange={(patch) => setBasicForm((prev) => patchNovelBasicForm(prev, patch))}
+          onFormChange={(patch) => {
+            if (createNovelMutation.isError) createNovelMutation.reset();
+            setBasicForm((prev) => {
+              const next = patchNovelBasicForm(prev, patch);
+              if (appliedRecommendation && !matchesAppliedResourceRecommendation(next, appliedRecommendation)) {
+                setAppliedRecommendation(null);
+                if (
+                  patch.powerSystemPreference === undefined
+                  && next.powerSystemPreference === appliedRecommendation.powerSystem?.mode
+                ) {
+                  next.powerSystemPreference = "ai_recommend";
+                }
+              }
+              latestBasicFormRef.current = next;
+              return next;
+            });
+          }}
           onSubmit={() => createNovelMutation.mutate()}
           isSubmitting={createNovelMutation.isPending}
           submitLabel={t("presentation.createAndOpen")}
@@ -211,13 +263,43 @@ export default function NovelCreate() {
             <BookFramingQuickFillButton
               basicForm={basicForm}
               genreOptions={genreOptions}
-              onApplySuggestion={(patch) => setBasicForm((prev) => patchNovelBasicForm(prev, patch))}
+              onApplySuggestion={(patch) => setBasicForm((prev) => {
+                const next = patchNovelBasicForm(prev, patch);
+                latestBasicFormRef.current = next;
+                return next;
+              })}
             />
           )}
           resourceRecommendation={(
             <NovelCreateResourceRecommendationCard
               basicForm={basicForm}
-              onApplySuggestion={(patch) => setBasicForm((prev) => patchNovelBasicForm(prev, patch))}
+              initialRecommendation={appliedRecommendation}
+              onApplySuggestion={(patch) => setBasicForm((prev) => {
+                const next = patchNovelBasicForm(prev, patch);
+                latestBasicFormRef.current = next;
+                return next;
+              })}
+              onApplyRecommendation={(recommendation) => {
+                const nextForm = patchNovelBasicForm(latestBasicFormRef.current, {
+                  genreId: recommendation.genre.id,
+                  primaryStoryModeId: recommendation.primaryStoryMode.id,
+                  secondaryStoryModeId: recommendation.secondaryStoryMode?.id ?? "",
+                  ...(recommendation.powerSystem?.mode ? { powerSystemPreference: recommendation.powerSystem.mode } : {}),
+                });
+                latestBasicFormRef.current = nextForm;
+                setAppliedRecommendation(recommendation);
+                if (workflowTaskIdFromQuery) {
+                  void bootstrapNovelWorkflow({
+                    workflowTaskId: workflowTaskIdFromQuery,
+                    lane: "manual_create",
+                    title: nextForm.title,
+                    seedPayload: {
+                      basicForm: nextForm,
+                      resourceRecommendation: recommendation,
+                    },
+                  }, "inline").catch(() => undefined);
+                }
+              }}
             />
           )}
           titleQuickFill={(
@@ -227,6 +309,7 @@ export default function NovelCreate() {
             />
           )}
         />
+        {createNovelMutation.isError && <p role="alert" className="text-sm text-destructive">{createNovelMutation.error.message}</p>}
       </section>
     </div>
   );

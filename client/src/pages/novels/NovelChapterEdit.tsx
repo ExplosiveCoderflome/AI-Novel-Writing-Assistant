@@ -93,6 +93,9 @@ export default function NovelChapterEdit() {
         )}
         novelId={id}
         chapter={chapter}
+        hasDownstreamChapters={Boolean(detail?.chapters.some((item) => item.order > chapter.order))}
+        onHandoffToBookEdit={(prompt) => navigate(`/lab/director/${id}`, { state: { bookEditPrefillPrompt: prompt } })}
+        onHandoffToStoryBranching={(request) => navigate(`/lab/director/${id}`, { state: { openStudioBranching: request } })}
         workspace={chapterEditorWorkspaceQuery.data?.data ?? null}
         workspaceStatus={chapterEditorWorkspaceQuery.isLoading
           ? "loading"

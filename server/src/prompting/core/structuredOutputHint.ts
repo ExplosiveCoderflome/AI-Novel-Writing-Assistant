@@ -336,6 +336,9 @@ function readMessageContent(content: unknown): string {
     if (typeof part === "string") {
       return part;
     }
+    if (part && typeof part === "object" && "type" in part && (part as { type?: unknown }).type === "image_url") {
+      return "";
+    }
     if (part && typeof part === "object" && "text" in part) {
       return typeof part.text === "string" ? part.text : JSON.stringify(part.text ?? "");
     }

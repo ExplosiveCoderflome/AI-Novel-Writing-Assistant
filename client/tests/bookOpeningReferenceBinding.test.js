@@ -51,9 +51,10 @@ function harness(options = {}) {
     "@tanstack/react-query": {
       useQueryClient: () => ({ invalidateQueries: async () => {} }),
       useQuery: ({ queryKey }) => ({ isPending: queryKey[0] === "director-book-opening-sessions" && listPending, data: queryKey[0] === "director-book-opening-session"
-        ? sessions[queryKey[1]] : queryKey[0] === "director-book-opening-sessions"
-          ? (listPending ? undefined : options.summaries ?? Object.entries(sessions).map(([sessionId, state]) => ({ sessionId, title: sessionId, readyToLaunch: state.readyToLaunch, launchedNovelId: null })))
-          : { data: ["A", "B"].map(id => ({ id: `ref-${id}`, documentTitle: `Book ${id}` })) } }),
+        ? sessions[queryKey[1]] : queryKey[0] === "assistant-vision-capability"
+          ? null : queryKey[0] === "director-book-opening-sessions"
+            ? (listPending ? undefined : options.summaries ?? Object.entries(sessions).map(([sessionId, state]) => ({ sessionId, title: sessionId, readyToLaunch: state.readyToLaunch, launchedNovelId: null })))
+            : { data: ["A", "B"].map(id => ({ id: `ref-${id}`, documentTitle: `Book ${id}` })) } }),
       useMutation: options => {
         mutations.push(options);
         return { isPending: false, mutate: input => {
@@ -70,12 +71,31 @@ function harness(options = {}) {
       launchBookOpeningSession: async (id, input) => { launched.push({ id, input }); return { success: true, data: { title: "Novel", route: "/director" } }; },
       suggestBookOpeningEndingOptions: async () => ({ success: true, data: { options: [], note: null } }),
     },
+    "@/api/assistantSessions": { getAssistantVisionCapability: async () => ({ success: true, data: null }) },
+    "@/components/agentConversation/AssistantAttachmentBar": { AssistantAttachmentBar: "AssistantAttachmentBar" },
+    "@/components/agentConversation/AssistantContextPanel": { AssistantContextPanel: "AssistantContextPanel" },
+    "@/components/agentConversation/AssistantSessionBar": { AssistantSessionBar: "AssistantSessionBar" },
+    "@/components/agentConversation/AssistantTurnAttachments": { AssistantTurnAttachments: "AssistantTurnAttachments" },
+    "@/components/agentConversation/useAssistantAttachments": {
+      useAssistantAttachments: () => ({
+        attachments: [],
+        uploading: false,
+        hasImages: false,
+        imageFallbackMode: "require_vision",
+        setImageFallbackMode: () => {},
+        addFiles: async () => {},
+        handlePaste: () => {},
+        removeAttachment: () => {},
+        clearAttachments: () => {},
+      }),
+    },
     "@/components/agentConversation/useAgentReplyPreview": { useAgentReplyPreview: () => null },
     "@/components/agentConversation/AgentThinking": {},
     "@/components/common/MarkdownViewer": { default: "MarkdownViewer" },
     "@/components/onboarding/CreationSetupContext": { useCreationSetup: () => ({ requireCreationSetup: () => true }) },
     "@/components/ui/button": { Button: "Button" },
     "@/components/ui/toast": { toast: { success() {}, error() {} } },
+    "@/store/llmStore": { useLLMStore: (selector) => selector({ provider: "", model: "", temperature: 0.7 }) },
     "./BookOpeningBriefPanel": { BookOpeningBriefPanel: "BriefPanel" },
     "./BookOpeningTrialDialog": { BookOpeningTrialDialog: "TrialDialog" },
     "lucide-react": {},
@@ -128,7 +148,7 @@ function harness(options = {}) {
     finishSessionList() { listPending = false; render(); },
     choose(id) { select().props.onChange({ target: { value: id } }); render(); },
     switchSession(id) {
-      find(node => node.type === "select" && node.props["aria-label"] === "bookOpeningHistorySelect").props.onChange({ target: { value: id } }); render();
+      find(node => node.type === "AssistantSessionBar").props.onSelectSession(id); render();
     },
     async launch() { panel().props.onLaunch({}); await Promise.all(pending.splice(0)); },
     async send() { await mutations[0].mutationFn("Continue").then(mutations[0].onSuccess); render(); },

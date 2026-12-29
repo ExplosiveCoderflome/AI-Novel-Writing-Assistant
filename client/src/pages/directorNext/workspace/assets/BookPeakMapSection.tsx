@@ -15,6 +15,7 @@ import {
 import { saveDirectorBookPeakMap } from "@/api/directorNext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 
@@ -291,30 +292,28 @@ export function BookPeakMapSection({
                     </div>
                   ) : (
                     <div className="mt-3 grid gap-3 sm:grid-cols-12">
-                      <label className="space-y-1 sm:col-span-4">
+                      <div className="space-y-1 sm:col-span-4">
                         <span className="text-[11px] font-medium text-muted-foreground">
                           {uiI18n.t("bookOverview.peakMapTierLabel", { ns: "directorNext" })}
                         </span>
-                        <select
+                        <Select
+                          size="md"
                           aria-label={`${uiI18n.t("bookOverview.peakMapVolumeLabel", { ns: "directorNext", order: item.sortOrder })} ${uiI18n.t("bookOverview.peakMapTierLabel", { ns: "directorNext" })}`}
-                          className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                           value={item.peakTier}
-                          onChange={(event) => {
-                            const nextTier = event.target.value as BookPeakTier;
+                          onValueChange={(next) => {
+                            const nextTier = next as BookPeakTier;
                             updateDraft(index, {
                               peakTier: nextTier,
                               peakIntensity: BOOK_PEAK_TIER_DEFAULT_INTENSITY[nextTier],
                               peakSource: "user",
                             });
                           }}
-                        >
-                          {BOOK_PEAK_TIERS.map((tier) => (
-                            <option key={tier} value={tier}>
-                              {uiI18n.t(`bookOverview.peakTier_${tier}`, { ns: "directorNext" })}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                          options={BOOK_PEAK_TIERS.map((tier) => ({
+                            value: tier,
+                            label: uiI18n.t(`bookOverview.peakTier_${tier}`, { ns: "directorNext" }),
+                          }))}
+                        />
+                      </div>
 
                       <label className="space-y-1 sm:col-span-4">
                         <span className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">

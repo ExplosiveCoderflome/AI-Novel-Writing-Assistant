@@ -18,6 +18,12 @@ import type {
   DirectorStepCalibrationRequest,
 } from "@ai-novel/shared/types/novelDirector";
 import { directorIssuePolicySchema } from "@ai-novel/shared/types/directorIssue";
+import {
+  creativeCarryoverClosenessModeSchema,
+  matchesCreativeCarryoverSource,
+  parseCreativeCarryoverContract,
+  resolveCreativeCarryoverCloseness,
+} from "@ai-novel/shared/types/creativeCarryoverContract";
 import { normalizeCommercialTags } from "@ai-novel/shared/types/novelFraming";
 import { prisma } from "../../../../db/prisma";
 import { withSqliteRetry } from "../../../../db/sqliteRetry";
@@ -175,11 +181,62 @@ function resolveConfirmRequestFromTaskSeed(
     : input.styleIntentSummary;
   const savedPolicy = directorIssuePolicySchema.safeParse(seed.issuePolicy);
   const issuePolicy = input.issuePolicy ?? (savedPolicy.success ? savedPolicy.data : undefined);
+  const savedWritingMode = seed.writingMode ?? basicForm.writingMode;
+  const writingMode = input.writingMode ?? savedWritingMode;
+  const canRecoverSeedSource = input.writingMode === undefined || input.writingMode === savedWritingMode;
+  const resolveAnalysisId = (key: "continuationBookAnalysisId" | "referenceBookAnalysisId") => {
+    if (input[key] === null) {
+      return undefined;
+    }
+    const saved = typeof seed[key] === "string" ? seed[key] : basicForm[key];
+    const value = input[key] !== undefined ? input[key] : canRecoverSeedSource ? saved : undefined;
+    return typeof value === "string" && value.trim() ? value.trim() : undefined;
+  };
+  const continuationBookAnalysisId = resolveAnalysisId("continuationBookAnalysisId");
+  const referenceBookAnalysisId = resolveAnalysisId("referenceBookAnalysisId");
+  const continuationBookAnalysisSections = continuationBookAnalysisId
+    ? (input.continuationBookAnalysisSections === null ? undefined : input.continuationBookAnalysisSections)
+    : undefined;
+  const referenceBookAnalysisSections = referenceBookAnalysisId
+    ? (input.referenceBookAnalysisSections === null ? undefined : input.referenceBookAnalysisSections)
+    : undefined;
+  // An explicitly cleared (null / empty) or changed source cannot inherit the previous seed contract.
+  const carryoverMode = writingMode === "continuation" && continuationBookAnalysisId
+    ? "continuation" as const
+    : writingMode !== "continuation" && referenceBookAnalysisId ? "adaptation" as const : "";
+  const carryoverSourceId = carryoverMode === "continuation"
+    ? continuationBookAnalysisId : referenceBookAnalysisId;
+  const hasExplicitCarryover = input.creativeCarryoverContract !== undefined;
+  const savedCarryover = parseCreativeCarryoverContract(seed.creativeCarryoverContract);
+  const seedCarryover = savedCarryover?.adopted === true
+    && matchesCreativeCarryoverSource(savedCarryover, carryoverMode, carryoverSourceId)
+    ? savedCarryover : undefined;
+  const parsedSeedCloseness = creativeCarryoverClosenessModeSchema.safeParse(seed.referenceClosenessMode);
+  const seedClosenessMode = parsedSeedCloseness.success ? parsedSeedCloseness.data : undefined;
+  const seedClosenessMatchesRequest = Boolean(referenceBookAnalysisId)
+    && seed.referenceBookAnalysisId === referenceBookAnalysisId;
+  const creativeCarryoverContract = hasExplicitCarryover
+    ? (input.creativeCarryoverContract ?? undefined)
+    : seedCarryover;
+  const referenceClosenessMode = !referenceBookAnalysisId || input.referenceClosenessMode === null
+    ? undefined
+    : input.referenceClosenessMode
+      ?? (creativeCarryoverContract?.mode === "adaptation"
+        ? resolveCreativeCarryoverCloseness(creativeCarryoverContract)
+        : !hasExplicitCarryover && seedClosenessMatchesRequest ? seedClosenessMode : undefined);
   const normalized: DirectorConfirmRequest = {
     ...input,
+    ...(writingMode === "original" || writingMode === "continuation" ? { writingMode } : {}),
+    continuationBookAnalysisId,
+    continuationBookAnalysisSections,
+    referenceBookAnalysisId,
+    referenceBookAnalysisSections,
+    creativeCarryoverContract,
+    referenceClosenessMode,
     ...(issuePolicy ? {
       issuePolicy, issueGovernanceVersion: 1,
-      issuePolicySource: input.issuePolicySource ?? (seed.issuePolicySource === "global" ? "global" : "novel"),
+      issuePolicySource: input.issuePolicySource
+        ?? (input.issuePolicy ? "novel" : seed.issuePolicySource === "global" ? "global" : "novel"),
     } : {}),
     candidate,
     writingLanguage: normalizeWritingLanguage(input.writingLanguage ?? seed.writingLanguage ?? basicForm.writingLanguage),
@@ -649,9 +706,9 @@ export class DirectorCommandService {
         ...(input.writingLanguage !== undefined || !input.workflowTaskId
           ? { writingLanguage: normalizeWritingLanguage(input.writingLanguage) } : {}),
         idea: input.idea,
-        provider: input.provider ?? null,
-        model: input.model ?? null,
-        temperature: input.temperature ?? null,
+        ...(input.provider ? { provider: input.provider } : {}),
+        ...(input.model?.trim() ? { model: input.model.trim() } : {}),
+        ...(typeof input.temperature === "number" ? { temperature: input.temperature } : {}),
         runMode: input.runMode,
         batches: "previousBatches" in input ? input.previousBatches : [],
         candidateStage,

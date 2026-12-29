@@ -33,6 +33,8 @@ export type DesktopUpdaterStatus =
   | "not-available"
   | "error";
 
+export type DesktopUpdaterErrorCode = "manifest-missing" | "network" | "unknown";
+
 export interface DesktopUpdaterSnapshot {
   status: DesktopUpdaterStatus;
   message: string;
@@ -45,6 +47,8 @@ export interface DesktopUpdaterSnapshot {
   isPackaged: boolean;
   isSupported: boolean;
   canInstall: boolean;
+  errorCode?: DesktopUpdaterErrorCode | null;
+  releaseUrl?: string | null;
   updatedAt: string;
   lastCheckedAt: string | null;
 }
@@ -129,6 +133,8 @@ export const desktopUpdaterStore = new SnapshotStore<DesktopUpdaterSnapshot>(
     isPackaged: false,
     isSupported: false,
     canInstall: false,
+    errorCode: null,
+    releaseUrl: null,
     lastCheckedAt: null,
   }),
 );

@@ -12,6 +12,8 @@ import ChapterBudgetRecovery from "./budget/ChapterBudgetRecovery";
 import UnknownClaimsRecovery from "./UnknownClaimsRecovery";
 import WorkflowProgressBar from "@/components/workflow/WorkflowProgressBar";
 import PanelDisclosure from "./panel/PanelDisclosure";
+import {DirectorExperimentalTelemetryDisclosure} from "./DirectorBatch1Sections";
+import { ErrorDiagnosticsGuidance } from "@/components/diagnostics";
 
 export type PanelPlanEditorRenderer = (input: Parameters<PlanEditorRenderer>[0], nextRange: DashboardView["nextLaunchRange"]) => ReactNode;
 
@@ -70,6 +72,8 @@ function formatEvent(event: DirectorTimelineEvent): string {
     quality_debt_recorded: uiI18n.t("navigationQualityReminderRecorded", {ns:"directorNext"}),
     stop_signal: uiI18n.t("navigationPauseReasonRecorded", {ns:"directorNext"}),
     token_usage: uiI18n.t("navigationAiCallCompleted", {ns:"directorNext"}),
+    experimental_adaptive_window: uiI18n.t("handoff.timelineAdaptiveWindow", {ns:"directorNext"}),
+    experimental_character_agency_draft: uiI18n.t("handoff.timelineCharacterAgency", {ns:"directorNext"}),
   };
   return label[event.type] ?? uiI18n.t("navigationWritingRecordUpdated", {ns:"directorNext"});
 }
@@ -144,7 +148,19 @@ export default function DirectorPanel({ view, novelId, timeline = [], preview = 
 
       <section id="director-next-action" aria-label={uiI18n.t("whatYouNeedToDo", {ns: "directorNext"})} className="space-y-3 py-5">
         {!(launchForm && view.mode === "completed") && <p className="text-sm leading-6 text-muted-foreground">{reviewingCurrentGate ? uiI18n.t("reviewStageResultsPrompt", {ns: "directorNext"}) : recoveringReview ? uiI18n.t("navigationRegenerateTheChapterTasksAndScenesThenConfirm", {ns: "directorNext"}) : view.nextActionGuidance}</p>}
-        {view.detail && <p className={`break-words rounded-md p-3 text-sm leading-6 ${reviewingCharacters ? "bg-muted/50 text-muted-foreground" : "bg-destructive/5 text-destructive"}`}>{view.detail}</p>}
+        {view.detail && (
+          <div className={`break-words rounded-md p-3 text-sm leading-6 ${reviewingCharacters ? "bg-muted/50 text-muted-foreground" : "bg-destructive/5 text-destructive"}`}>
+            <p>{view.detail}</p>
+            {!preview && !reviewingCharacters && view.mode === "failed" ? (
+              <ErrorDiagnosticsGuidance
+                compact
+                source="director_failure"
+                resetKey={`${view.runId}:${view.sourceTrace.controlVersion}:${view.detail}`}
+                context={{ operation: "director.run" }}
+              />
+            ) : null}
+          </div>
+        )}
         {!preview && <DirectorCharacterCandidates page={candidatePage} runId={view.runId} novelId={novelId}
           proseReview={view.availableActions.some(action => action.id === "review:chapter_batch_closed")}/>}
         {candidates.isError && <p role="alert" className="text-sm text-destructive">{uiI18n.t("characterCandidatesLoadFailed", {ns: "directorNext"})}</p>}
@@ -211,6 +227,9 @@ export default function DirectorPanel({ view, novelId, timeline = [], preview = 
         </PanelDisclosure>
 
         {!preview && <InvocationUsageList runId={view.runId} active={["running","queued"].includes(view.mode)}/>}
+        {view.experimentalTelemetry ? (
+          <DirectorExperimentalTelemetryDisclosure telemetry={view.experimentalTelemetry} />
+        ) : null}
         <PanelDisclosure icon={ListChecks} title={uiI18n.t("viewRunDiagnostics", {ns: "directorNext"})}>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs text-muted-foreground">
             <dt>{uiI18n.t("creationMethod", {ns: "directorNext"})}</dt><dd className="text-foreground">{directorDriverLabel(view.driver)}</dd>

@@ -55,8 +55,8 @@ export async function executeOpeningCommand(commandId: string): Promise<void> {
     if (command.commandType === "confirm_candidate") {
       const input = service.parseCommandPayload(command).confirmRequest;
       if (!input) throw new Error("开书确认缺少选定方向。");
-      const { novel } = await launchNewDirectorBook(input, task.id, "original_opening", async () => {
-        if (!await prisma.novelWorkflowTask.findFirst({ where: taskWriteGuard(), select: { id: true } })) throw retryChanged();
+      const { novel } = await launchNewDirectorBook(input, task.id, "original_opening", async (tx = prisma) => {
+        if (!await tx.novelWorkflowTask.findFirst({ where: taskWriteGuard(), select: { id: true } })) throw retryChanged();
       });
       await prisma.$transaction(async tx => {
         const finishedAt = new Date();

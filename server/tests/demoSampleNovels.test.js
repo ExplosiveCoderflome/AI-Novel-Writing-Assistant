@@ -6,7 +6,7 @@ const test = require("node:test");
 const { initializeTemporarySqliteDatabase } = require("./testInfrastructure/tempSqliteDatabase.cjs");
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "demo-sample-novels-"));
-process.env.DATABASE_URL = initializeTemporarySqliteDatabase(tempDir, "test.sqlite");
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(tempDir, "test.sqlite", { autoCleanup: true });
 process.env.NODE_ENV = "test";
 process.env.AI_NOVEL_RUNTIME = "desktop";
 process.env.AI_NOVEL_APP_DATA_DIR = tempDir;

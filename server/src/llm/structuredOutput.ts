@@ -1,4 +1,5 @@
 import type { StructuredFailureReason, StructuredResponseEvidence } from "@ai-novel/shared/types/structuredDiagnostics";
+import type { LlmTokenUsageSnapshot } from "./usageTracking";
 import { toJSONSchema, type ZodType } from "zod";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
@@ -33,6 +34,12 @@ export interface StructuredOutputProfile {
 }
 
 export interface StructuredOutputDiagnostics {
+  fallback_error?: { provider: string; model: string; stage: "resolve" | "invoke"; reason: string; primarySummary: string };
+  fallbackErrors?: Array<{ provider: string; model: string; stage: "resolve" | "invoke"; reason: string }>;
+  routeDegraded?: boolean;
+  routeDegradedReason?: string | null;
+  primaryTarget?: { provider: LLMProvider; model: string } | null;
+  primaryErrorSummary?: string | null;
   response?: StructuredResponseEvidence;
   target?: { provider: LLMProvider; model: string };
   attemptId?: string | null;
@@ -42,6 +49,7 @@ export interface StructuredOutputDiagnostics {
   fallbackAvailable: boolean;
   fallbackUsed: boolean;
   errorCategory: StructuredOutputErrorCategory | null;
+  tokenUsage?: LlmTokenUsageSnapshot | null;
 }
 
 const QWEN_FAMILY_PATTERN = /(?:^|[/:_-])qwen(?:\d+(?:\.\d+)?)?/i;

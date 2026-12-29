@@ -56,6 +56,8 @@ import {
   toEditablePlan,
 } from "./storyMacroPlanService.shared";
 import { WorldContextGateway } from "../worldContext/WorldContextGateway";
+import { NovelContinuationService } from "../NovelContinuationService";
+import { readNovelManualFoundationBrief } from "../director/foundationBrief";
 
 interface LLMOptions {
   provider?: LLMProvider;
@@ -95,6 +97,7 @@ function reconcileStateForConstraintEngine(
 
 export class StoryMacroPlanService {
   private readonly worldContextGateway = new WorldContextGateway();
+  private readonly continuationService = new NovelContinuationService();
 
   private async getNovelContext(novelId: string): Promise<StoryMacroNovelContext> {
     const novel = await prisma.novel.findUnique({
@@ -111,6 +114,9 @@ export class StoryMacroPlanService {
         narrativePov: true,
         pacePreference: true,
         emotionIntensity: true,
+        projectMode: true,
+        aiFreedom: true,
+        writingMode: true,
         estimatedChapterCount: true,
         writingLanguage: true,
         bookGoalJson: true,
@@ -226,7 +232,7 @@ export class StoryMacroPlanService {
     storyInput: string,
     projectContext: string,
     options: LLMOptions,
-    bookGoalContext?: { bookGoal?: BookGoal | null; writingLanguage?: WritingLanguage },
+    bookGoalContext?: { bookGoal?: BookGoal | null; writingLanguage?: WritingLanguage; foundationBrief?: string | null },
   ): Promise<{ plan: StoryMacroEditablePlan; issues: StoryMacroIssue[] }> {
     const parsed = await runStructuredPrompt({
       asset: storyMacroDecompositionPrompt,
@@ -239,6 +245,7 @@ export class StoryMacroPlanService {
         projectContext,
         bookGoal: bookGoalContext?.bookGoal,
         writingLanguage: bookGoalContext?.writingLanguage,
+        foundationBrief: bookGoalContext?.foundationBrief,
       }),
       options: {
         novelId,
@@ -273,6 +280,7 @@ export class StoryMacroPlanService {
     projectContext: string,
     bookGoal?: BookGoal | null,
     writingLanguage?: WritingLanguage,
+    foundationBrief?: string | null,
   ): Promise<StoryMacroFieldValue> {
     const parsed = await runStructuredPrompt({
       asset: storyMacroFieldRegenerationPrompt,
@@ -297,6 +305,7 @@ export class StoryMacroPlanService {
           .map(([key]) => key),
         bookGoal,
         writingLanguage,
+        foundationBrief,
       }),
       options: {
         novelId,
@@ -339,17 +348,20 @@ export class StoryMacroPlanService {
     if (!normalizedInput) {
       throw new Error("故事想法不能为空。");
     }
-    const worldContext = await this.getWorldProjectContext(novelId, normalizedInput, options);
-    const projectContext = formatProjectContext(
-      novel,
-      worldContext,
-    );
+    const [worldContext, continuationContext, foundationBrief] = await Promise.all([
+      this.getWorldProjectContext(novelId, normalizedInput, options),
+      novel.writingMode === "continuation"
+        ? this.continuationService.buildPlanningContext(novelId)
+        : Promise.resolve(""),
+      readNovelManualFoundationBrief(novelId),
+    ]);
+    const projectContext = formatProjectContext(novel, worldContext, continuationContext);
     const generated = await this.invokeDecompositionModel(
       novelId,
       normalizedInput,
       projectContext,
       options,
-      { bookGoal: novel.bookGoal, writingLanguage: novel.writingLanguage },
+      { bookGoal: novel.bookGoal, writingLanguage: novel.writingLanguage, foundationBrief },
     );
     const locks = previousPlan?.lockedFields ?? {};
     const merged = mergeLockedFields(generated.plan, previousPlan ? toEditablePlan(previousPlan) : null, locks);
@@ -382,7 +394,13 @@ export class StoryMacroPlanService {
     if (plan.lockedFields[field]) {
       throw new Error("该字段已锁定，请先解锁后再重生成。");
     }
-    const worldContext = await this.getWorldProjectContext(novelId, plan.storyInput ?? undefined, options);
+    const [worldContext, continuationContext, foundationBrief] = await Promise.all([
+      this.getWorldProjectContext(novelId, plan.storyInput ?? undefined, options),
+      novel.writingMode === "continuation"
+        ? this.continuationService.buildPlanningContext(novelId)
+        : Promise.resolve(""),
+      readNovelManualFoundationBrief(novelId),
+    ]);
     const editablePlan = toEditablePlan(plan);
     const nextFieldValue = await this.invokeSingleFieldRegeneration(
       novelId,
@@ -391,9 +409,10 @@ export class StoryMacroPlanService {
       editablePlan,
       plan.lockedFields,
       options,
-      formatProjectContext(novel, worldContext),
+      formatProjectContext(novel, worldContext, continuationContext),
       novel.bookGoal,
       novel.writingLanguage,
+      foundationBrief,
     );
     const nextPlan = setEditablePlanFieldValue(editablePlan, field, nextFieldValue);
     const constraintEngine = isDecompositionComplete(nextPlan.decomposition)

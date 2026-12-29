@@ -218,3 +218,62 @@ test("prompt editable slots cannot override post validation governance fields", 
 
   assert.deepEqual(offenders, []);
 });
+
+// Grandfathered legacy prompt assets tracked by #578 / #566 that declared
+// semanticRetryPolicy without postValidate. Any NEW prompt asset declaring
+// semanticRetryPolicy MUST define postValidate or fail this gate.
+const LEGACY_EMPTY_SEMANTIC_RETRY_ALLOWLIST = new Set([
+  "novel.short_story.revision.impact",
+  "novel.world.generate_from_theme",
+]);
+
+function findEmptySemanticRetryOffenders(assets, allowlist = LEGACY_EMPTY_SEMANTIC_RETRY_ALLOWLIST) {
+  return assets
+    .filter((asset) => asset?.semanticRetryPolicy && typeof asset.postValidate !== "function" && !allowlist.has(asset.id))
+    .map((asset) => `${asset.id}@${asset.version}`);
+}
+
+test("prompt assets declaring semanticRetryPolicy must provide postValidate outside legacy allowlist (#578/#566)", () => {
+  // Positive/negative check on the detector itself
+  assert.deepEqual(
+    findEmptySemanticRetryOffenders([
+      { id: "sample.valid", version: "v1", semanticRetryPolicy: { maxAttempts: 1 }, postValidate: () => {} },
+      { id: "sample.emptyRetry", version: "v1", semanticRetryPolicy: { maxAttempts: 1 } },
+    ], new Set()),
+    ["sample.emptyRetry@v1"],
+  );
+
+  // Real registry check: zero newly added empty semanticRetryPolicy assets
+  const offenders = findEmptySemanticRetryOffenders(listRegisteredPromptAssets());
+  assert.deepEqual(offenders, []);
+});
+
+test("v1 studio product prompt assets render safely for workbench preview and declare catalog descriptions", () => {
+  const { getPromptCatalogShortDescription, getPromptCatalogDescription } = require("../dist/prompting/promptCatalog.js");
+  const v1PromptIds = [
+    "novel.reader.chapter_cold_read",
+    "novel.reader.curve_diagnosis",
+    "novel.author.preference_extract",
+    "novel.editing.second_draft_plan",
+    "novel.director.adaptive_window_strategy",
+    "novel.branching.explore_routes",
+    "novel.agency.character_turn",
+    "novel.review.focused_plan",
+    "novel.review.focused_chapter_evidence",
+    "novel.review.focused_cross_chapter_synthesis",
+    "novel.review.checkup_chapter_signals",
+    "novel.review.full_book_checkup_summary",
+    "novel.review.checkup_candidate_preview",
+    "novel.learning.comparative_study",
+    "novel.learning.post_revision_recheck",
+  ];
+  const byId = new Map(listRegisteredPromptAssets().map((asset) => [asset.id, asset]));
+  for (const id of v1PromptIds) {
+    const asset = byId.get(id);
+    assert.ok(asset, `expected registered prompt asset ${id}`);
+    const messages = asset.render(undefined, {});
+    assert.ok(Array.isArray(messages) && messages.length >= 2, `preview render failed for ${id}`);
+    assert.notEqual(getPromptCatalogShortDescription(id), "通用任务", `missing catalog short description for ${id}`);
+    assert.notEqual(getPromptCatalogDescription(id), "注册在提示词目录中的内部提示词。", `missing catalog description for ${id}`);
+  }
+});

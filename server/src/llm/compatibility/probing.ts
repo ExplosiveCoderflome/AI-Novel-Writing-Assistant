@@ -1,1 +1,1 @@
-export { autoProbeEnabled, setAutoProbe, probeStatus, probeModel, startProbe, probeIfEnabled } from "./probe";
+export { autoProbeEnabled, setAutoProbe, probeStatus, probeModel, startProbe, probeIfEnabled, deleteProviderCapabilities } from "./probe";

@@ -1,4 +1,5 @@
 export default {
+  "exportSaved": "File saved.",
   "shortStory": "Short story",
   "recentlyEdited": "Recently edited",
   "original": "Original",
@@ -59,11 +60,10 @@ export default {
   "characters": "Characters",
   "world": "World",
   "notLinked": "Not linked",
-  "resources": "Resources",
+  "resources": "Self-rating",
   "pagePosition": "Page {{page}} of {{total}}",
   "formAndDirector": "{{form}} · Director {{version}}",
   "continueRange": "Continue automatic execution: {{scope}}",
-  "deleteNovelConfirmation": "Delete “{{title}}”? This removes its manuscript, chapters, characters, tasks and archives, AI call and response history, diagnostics, retrieval records, and generated images and covers (shared files are kept). This cannot be undone. Independent outline projects, imported manuscripts, derived or continuation novels, and global assets are kept.",
   "bookCount": "{{quantity}} books",
   "bookCount_one": "{{quantity}} book",
   "bookCount_other": "{{quantity}} books",
@@ -77,6 +77,9 @@ export default {
   "writtenChapters_one": "{{quantity}} chapter written",
   "writtenChapters_other": "{{quantity}} chapters written",
   "writtenWords": "{{quantity}} characters written",
+  "writtenEnglishWords": "{{quantity}} words written",
+  "writtenEnglishWords_one": "{{quantity}} word written",
+  "writtenEnglishWords_other": "{{quantity}} words written",
   "coverPathCopied": "Cover path copied.",
   "couldNotCopyCoverPath": "Could not copy the cover path. Select and copy it manually."
 } as const;

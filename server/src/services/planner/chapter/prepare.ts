@@ -1,5 +1,10 @@
 import { buildStateContextBlockFromCanonical } from "../../novel/state/CanonicalStateService";
 import { mapRowToPlan } from "../../novel/storyMacro/storyMacroPlanPersistence";
+import {
+  deriveChapterSceneTags,
+  formatAuthorPreferenceRuleForPrompt,
+  resolveEffectiveAuthorPreferencesFromRows,
+} from "../../novel/personalization";
 import { buildDefaultPlanMetadata } from "../plannerPlanMetadata";
 import { buildChapterPlanContextBlocks } from "../plannerContextBlocks";
 import { buildCurrentVolumeWindowSummary,buildPlannerConflictLevelAnchorContext,buildPlannerCharacterDynamicsContext,buildPlannerPayoffLedgerContext,buildPlannerStoryModeBlock,buildStoryMacroSummary,type PlannerMappedVolume } from "../plannerContextHelpers";
@@ -8,9 +13,75 @@ import { buildPlannerPromptRequest } from "../plannerLlm";
 import { readChapterPlanInputs } from "./readInputs";
 import type { ChapterPlanPreparationDependencies,GenerateChapterPlanOptions } from "./types";
 
+function parseCharacterAliases(aliasesJson: string | null | undefined): string[] {
+  if (!aliasesJson?.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(aliasesJson);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((s) => s.trim())
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Resolves only characters explicitly scheduled to appear in `chapterOrder`
+ * (validated against the novel's character roster). Never falls back to the
+ * whole-book roster or volume-wide core flags so absent characters cannot
+ * falsely trigger character-level exceptions or leak character-scoped rules.
+ *
+ * When `CharacterDynamicsMutationService.rebuildDynamics` backfills an omitted
+ * `plannedChapterOrders` array with every chapter in the volume, treat it as a
+ * full-volume backfill and only include the character if their name or alias is
+ * explicitly mentioned in this chapter's own planning text.
+ */
+export function resolveChapterPlanPreferenceCharacterIds(input: {
+  chapterOrder: number;
+  characters: ReadonlyArray<{ id: string; name?: string; aliasesJson?: string | null }>;
+  characterDynamicsOverview?: {
+    characters?: ReadonlyArray<{
+      characterId: string;
+      plannedChapterOrders?: ReadonlyArray<number>;
+    }>;
+  } | null;
+  volumeChapterOrders?: ReadonlyArray<number>;
+  chapterMentionText?: string | null;
+}): string[] {
+  const characterById = new Map(input.characters.map((item) => [item.id, item]));
+  if (characterById.size === 0 || !input.characterDynamicsOverview?.characters?.length) {
+    return [];
+  }
+  const volumeOrders = Array.isArray(input.volumeChapterOrders)
+    ? Array.from(new Set(input.volumeChapterOrders))
+    : [];
+  const mentionText = (input.chapterMentionText ?? "").toLocaleLowerCase("zh-Hans-CN");
+  const plannedIds = new Set<string>();
+  for (const item of input.characterDynamicsOverview.characters) {
+    const char = characterById.get(item.characterId);
+    if (!char || !Array.isArray(item.plannedChapterOrders) || !item.plannedChapterOrders.includes(input.chapterOrder)) {
+      continue;
+    }
+    const plannedSet = new Set(item.plannedChapterOrders);
+    const isFullVolumeBackfill = volumeOrders.length > 1
+      && volumeOrders.every((order) => plannedSet.has(order));
+    if (isFullVolumeBackfill) {
+      if (!mentionText) continue;
+      const names = [char.name ?? "", ...parseCharacterAliases(char.aliasesJson)]
+        .map((n) => n.trim().toLocaleLowerCase("zh-Hans-CN"))
+        .filter((n) => n.length > 0);
+      if (names.length === 0 || !names.some((n) => mentionText.includes(n))) {
+        continue;
+      }
+    }
+    plannedIds.add(item.characterId);
+  }
+  return Array.from(plannedIds);
+}
+
 /** Read-only native source assembly. Caller owns dispatch and persistence. */
 export async function prepareChapterPlan(novelId: string, chapterId: string, options: GenerateChapterPlanOptions, deps: ChapterPlanPreparationDependencies) {
-  const {novel,chapter,bible,plotBeats,summaries,characters: rawCharacters,bookPlan,arcPlans,volumePlans,recentAuditReports,recentDecisions,storyMacroPlanRow,styleEngine,pendingReviewProposalCount}=await readChapterPlanInputs(novelId,chapterId,options,deps);
+  const {novel,chapter,bible,plotBeats,summaries,characters: rawCharacters,bookPlan,arcPlans,volumePlans,recentAuditReports,recentDecisions,authorPreferenceRows,storyMacroPlanRow,styleEngine,pendingReviewProposalCount}=await readChapterPlanInputs(novelId,chapterId,options,deps);
   const storyModeBlock = buildPlannerStoryModeBlock(novel);
   const storyMacroPlan = storyMacroPlanRow ? mapRowToPlan(storyMacroPlanRow) : null;
   const payoffLedger = await deps.readPayoff(novelId, {
@@ -111,14 +182,30 @@ export async function prepareChapterPlan(novelId: string, chapterId: string, opt
     openAuditIssueCount: openAuditIssues.length,
     hasRepairableDraft: Boolean(chapter.content?.trim()),
   });
+  const snapshotCharsById = new Map((resolvedStateDrivenContext.snapshot.characters ?? []).map((item) => [item.characterId, item]));
   const adjustedFields = new Map(resolvedStateDrivenContext.snapshot.characters?.flatMap(item => (
     item.forwardAdjustment ? [[item.characterId, item.forwardAdjustment] as const] : []
   )));
-  const characters = rawCharacters.map(item => ({ ...item, ...adjustedFields.get(item.id), name: adjustedFields.get(item.id)?.name ?? item.name }));
-  const chapterSummaries = adjustedFields.size ? await deps.db.chapterSummary.findMany({
-    where: { novelId, chapter: { order: { lt: chapter.order } } },
-    orderBy: { chapter: { order: "desc" } }, take: 4,
-  }) : summaries;
+  const characters = rawCharacters.map((item) => {
+    const snapChar = snapshotCharsById.get(item.id);
+    const forward = adjustedFields.get(item.id);
+    return {
+      ...item,
+      ...(snapChar?.currentGoal !== undefined ? { currentGoal: snapChar.currentGoal } : {}),
+      ...(snapChar?.currentState !== undefined ? { currentState: snapChar.currentState } : {}),
+      ...forward,
+      name: forward?.name ?? item.name,
+    };
+  });
+  // Unbound-outline / default auto-writing keeps the input summaries selection.
+  // Only when historical forward adjustments are active do we re-scope to prior chapters.
+  const chapterSummaries = adjustedFields.size
+    ? await deps.db.chapterSummary.findMany({
+      where: { novelId, chapter: { order: { lt: chapter.order } } },
+      orderBy: { chapter: { order: "desc" } },
+      take: 4,
+    }).catch(() => summaries)
+    : summaries;
   const plannerStateGoalText = buildPlannerStateGoalText({
     summary: resolvedStateDrivenContext.chapterStateGoal?.summary ?? null,
     targetConflicts: resolvedStateDrivenContext.chapterStateGoal?.targetConflicts ?? [],
@@ -155,6 +242,37 @@ export async function prepareChapterPlan(novelId: string, chapterId: string, opt
           : "",
       ].filter(Boolean).join("\n")
     : "无";
+  const currentVolume = mappedVolumes.find((volume) =>
+    volume.chapters.some((item) => item.chapterOrder === chapter.order),
+  );
+  const currentVolumeChapter = currentVolume?.chapters.find((item) => item.chapterOrder === chapter.order);
+  const chapterPlotBeatText = plotBeats
+    .filter((item) => item.chapterOrder === chapter.order)
+    .map((item) => `${item.title} ${item.content}`)
+    .join(" ");
+  const chapterMentionText = [
+    chapter.title,
+    chapter.taskSheet,
+    chapter.expectation,
+    currentVolumeChapter?.title,
+    currentVolumeChapter?.summary,
+    currentVolumeChapter?.taskSheet,
+    chapterPlotBeatText,
+  ].filter(Boolean).join("\n");
+  const chapterPreferenceCharacterIds = resolveChapterPlanPreferenceCharacterIds({
+    chapterOrder: chapter.order,
+    characters,
+    characterDynamicsOverview,
+    volumeChapterOrders: currentVolume?.chapters.map((item) => item.chapterOrder),
+    chapterMentionText,
+  });
+  const preferenceCharacterNames = new Map(characters.map((item) => [item.id, item.name]));
+  const effectiveAuthorPreferences = resolveEffectiveAuthorPreferencesFromRows(authorPreferenceRows, {
+    novelId,
+    chapterOrder: chapter.order,
+    characterIds: chapterPreferenceCharacterIds,
+    sceneTags: deriveChapterSceneTags(chapter.sceneCards, chapter.targetWordCount),
+  }).effectiveRules.map((rule) => formatAuthorPreferenceRuleForPrompt(rule, { characterNames: preferenceCharacterNames }));
   const contextBlocks = buildChapterPlanContextBlocks({
     novelTitle: novel.title,
     description: novel.description,
@@ -196,6 +314,7 @@ export async function prepareChapterPlan(novelId: string, chapterId: string, opt
     stateSnapshot: buildStateContextBlockFromCanonical(resolvedStateDrivenContext.snapshot),
     openAuditIssues: openAuditIssues.join("\n") || "无",
     recentDecisions: recentDecisions.map((item) => `${item.category}/${item.importance}: ${item.content}`).join("\n") || "无",
+    authorPreferences: effectiveAuthorPreferences,
     characterDynamicsSummary: characterDynamicsContext.summary,
     characterVolumeAssignments: characterDynamicsContext.volumeAssignments,
     characterRelationStages: characterDynamicsContext.relationStages,

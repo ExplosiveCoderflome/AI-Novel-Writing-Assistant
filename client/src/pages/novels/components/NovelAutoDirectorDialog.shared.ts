@@ -21,7 +21,7 @@ export const RUN_MODE_OPTIONS: DirectorRunModeOption[] = [
   {
     value: "auto_to_ready",
     label: "先完成导演准备",
-    description: "AI 会准备书级规划、角色、卷章安排和章节执行资源，再由你选择简易生产或专业生产。",
+    description: "AI 会准备书级规划、角色、卷章安排和章节执行资源，完成后停在导演台，由你指定写作章节范围与推进方式。",
     recommended: true,
     recommendation: "正文不会提前生成，准备完成后再决定如何生产整本书。",
   },
@@ -58,6 +58,17 @@ export function buildAutoDirectorRequestPayload(
   },
 ) {
   const commercialTags = normalizeCommercialTags(basicForm.commercialTagsText);
+  const continuationBookAnalysisId = basicForm.continuationBookAnalysisId.trim() || null;
+  const referenceBookAnalysisId = basicForm.referenceBookAnalysisId.trim() || null;
+  const hasAnyAnalysisSource = Boolean(continuationBookAnalysisId || referenceBookAnalysisId);
+  const creativeCarryoverContract = options?.creativeCarryoverContract !== undefined
+    ? options.creativeCarryoverContract
+    : hasAnyAnalysisSource
+      ? undefined
+      : null;
+  const referenceClosenessMode = referenceBookAnalysisId
+    ? options?.creativeCarryoverContract?.closenessMode
+    : null;
   return {
     idea: idea.trim(),
     workflowTaskId: workflowTaskId || undefined,
@@ -93,19 +104,19 @@ export function buildAutoDirectorRequestPayload(
     projectStatus: basicForm.projectStatus,
     storylineStatus: basicForm.storylineStatus,
     outlineStatus: basicForm.outlineStatus,
-    resourceReadyScore: basicForm.resourceReadyScore,
+    resourceReadyScore: basicForm.resourceReadyScore ?? undefined,
     sourceNovelId: basicForm.sourceNovelId || undefined,
     sourceKnowledgeDocumentId: basicForm.sourceKnowledgeDocumentId || undefined,
-    continuationBookAnalysisId: basicForm.continuationBookAnalysisId || undefined,
-    continuationBookAnalysisSections: basicForm.continuationBookAnalysisSections.length > 0
-      ? basicForm.continuationBookAnalysisSections
-      : undefined,
-    referenceBookAnalysisId: basicForm.referenceBookAnalysisId || undefined,
-    referenceBookAnalysisSections: basicForm.referenceBookAnalysisSections.length > 0
-      ? basicForm.referenceBookAnalysisSections
-      : undefined,
-    creativeCarryoverContract: options?.creativeCarryoverContract ?? undefined,
-    referenceClosenessMode: options?.creativeCarryoverContract?.closenessMode,
+    continuationBookAnalysisId,
+    continuationBookAnalysisSections: continuationBookAnalysisId
+      ? (basicForm.continuationBookAnalysisSections.length > 0 ? basicForm.continuationBookAnalysisSections : undefined)
+      : null,
+    referenceBookAnalysisId,
+    referenceBookAnalysisSections: referenceBookAnalysisId
+      ? (basicForm.referenceBookAnalysisSections.length > 0 ? basicForm.referenceBookAnalysisSections : undefined)
+      : null,
+    creativeCarryoverContract,
+    referenceClosenessMode,
     provider: llm.provider,
     model: llm.model,
     temperature: llm.temperature,

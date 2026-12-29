@@ -1,19 +1,21 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
-import type { DocumentChapter } from "@ai-novel/shared/types/knowledge";
+import type { DocumentChapter, DocumentChapterSplitResult } from "@ai-novel/shared/types/knowledge";
 import { buildRecommendedSourceRangeForGoal } from "@ai-novel/shared/utils/bookAnalysisCoverage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { BookAnalysisSourceRangeDraft } from "../hooks/bookAnalysisWorkspace.types";
 import SelectControl from "@/components/common/SelectControl";
+import { resolveChapterSplitNotice, type ChapterSplitNotice } from "./chapterSplitState";
 
 type RangeMode = "full" | "chapter" | "chars";
 
 interface BookAnalysisSourceRangePickerProps {
   selectedRange: BookAnalysisSourceRangeDraft;
   sourceChapters: DocumentChapter[];
+  sourceChaptersSplitResult?: DocumentChapterSplitResult;
   sourceCharCount: number;
   sourceSelected: boolean;
   chaptersRequested: boolean;
@@ -115,6 +117,7 @@ function getInitialRange(chapters: DocumentChapter[]): BookAnalysisSourceRangeDr
 export default function BookAnalysisSourceRangePicker({
   selectedRange,
   sourceChapters,
+  sourceChaptersSplitResult,
   sourceCharCount,
   sourceSelected,
   chaptersRequested,
@@ -126,6 +129,10 @@ export default function BookAnalysisSourceRangePicker({
   useUiTranslation("bookAnalysis");
   const [mode, setMode] = useState<RangeMode>(selectedRange ? "chapter" : "full");
   const sortedChapters = useMemo(() => sortChapters(sourceChapters), [sourceChapters]);
+  const splitNotice = useMemo(
+    () => resolveChapterSplitNotice(sourceChaptersSplitResult),
+    [sourceChaptersSplitResult],
+  );
   const canUseChapterRange = sortedChapters.length > 1;
   const selectedStartChapter = selectedRange
     ? findChapterByIndex(sortedChapters, selectedRange.startChapterIndex)
@@ -312,6 +319,7 @@ export default function BookAnalysisSourceRangePicker({
               loading={chaptersLoading}
               error={chaptersError}
               sourceSelected={sourceSelected}
+              splitNotice={splitNotice}
             />
           )}
         </div>
@@ -344,6 +352,7 @@ export default function BookAnalysisSourceRangePicker({
               loading={chaptersLoading}
               error={chaptersError}
               sourceSelected={sourceSelected}
+              splitNotice={splitNotice}
             />
           ) : null}
         </div>
@@ -393,6 +402,12 @@ export default function BookAnalysisSourceRangePicker({
         </div>
       ) : null}
 
+      {splitNotice && canUseChapterRange ? (
+        <div className="text-xs text-muted-foreground">
+          {uiI18n.t(splitNotice.messageKey, { ns: "bookAnalysis", count: splitNotice.values?.count ?? 0 })}
+        </div>
+      ) : null}
+
       <div className="rounded-md border border-primary/20 bg-primary/5 px-3 py-2">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-medium text-foreground">{rangeTitle}</span>
@@ -426,25 +441,37 @@ function RangeLoadHint({
   loading,
   error,
   sourceSelected,
+  splitNotice,
 }: {
   requested: boolean;
   loading: boolean;
   error?: string;
   sourceSelected: boolean;
+  splitNotice: ChapterSplitNotice | null;
 }) {
   useUiTranslation("bookAnalysis");
   let message: string = uiI18n.t("display.rangeSelectHint", {ns: "bookAnalysis"});
+  let tone: "neutral" | "warning" = "neutral";
   if (sourceSelected && loading) {
     message = uiI18n.t("display.rangeLoading", {ns: "bookAnalysis"});
   } else if (sourceSelected && error) {
     message = uiI18n.t("display.rangeFailed", {ns: "bookAnalysis"});
+  } else if (sourceSelected && requested && splitNotice) {
+    message = uiI18n.t(splitNotice.messageKey, { ns: "bookAnalysis", count: splitNotice.values?.count ?? 0 });
+    tone = splitNotice.tone;
   } else if (sourceSelected && requested) {
     message = uiI18n.t("display.rangeTooShort", {ns: "bookAnalysis"});
   } else if (sourceSelected) {
     message = uiI18n.t("display.rangeModeHint", {ns: "bookAnalysis"});
   }
   return (
-    <div className="rounded-md border bg-muted/20 px-3 py-2 text-xs leading-5 text-muted-foreground">
+    <div
+      className={
+        tone === "warning"
+          ? "rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs leading-5 text-foreground"
+          : "rounded-md border bg-muted/20 px-3 py-2 text-xs leading-5 text-muted-foreground"
+      }
+    >
       {message}
     </div>
   );

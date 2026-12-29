@@ -16,8 +16,11 @@ import express from "express";
 import helmet from "helmet";
 import morgan from "morgan";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { ASSISTANT_ATTACHMENT_LIMITS } from "@ai-novel/shared/types/assistantEnhancements";
+import { DIAGNOSTICS_FEEDBACK_LIMITS } from "@ai-novel/shared/diagnostics";
 import { ensureRuntimeDatabaseReady } from "./db/runtimeMigrations";
 import { TimelineFinalizationStore } from "./modules/timeline";
+import { recoverInterruptedChapterArtifactSyncsOnStartup } from "./services/novel/chapterEditor/synchronization";
 import { errorHandler } from "./middleware/errorHandler";
 import { authMiddleware, establishAccessSession } from "./middleware/auth";
 import { loadProviderApiKeys } from "./llm/factory";
@@ -33,7 +36,9 @@ import visualAssetRouter from "./modules/visualAssets/http/visualAssetRoutes";
 import chatRouter from "./routes/chat";
 import creativeHubRouter from "./routes/creativeHub";
 import genreRouter from "./routes/genre";
+import diagnosticsRouter from "./routes/diagnostics";
 import healthRouter from "./routes/health";
+import { serverDiagnosticsRuntime } from "./platform/diagnostics";
 import imagesRouter from "./routes/images";
 import knowledgeRouter from "./routes/knowledge";
 import llmRouter from "./routes/llm";
@@ -60,6 +65,7 @@ import titleLibraryRouter from "./routes/titleLibrary";
 import worldRouter from "./modules/setup/world/http";
 import writingFormulaRouter from "./routes/writingFormula";
 import outlineRouter from "./modules/planning/outline/http";
+import { assistantSessionsRouter, startAssistantSessionRetention } from "./modules/assistantSessions";
 import { novelEventBus } from "./events/publisher";
 import { registerNovelEventHandlers } from "./events/handlers/registerNovelEventHandlers";
 import { bookAnalysisService } from "./services/bookAnalysis/BookAnalysisService";
@@ -100,9 +106,31 @@ function parseEnvFlag(value: string | undefined, defaultValue: boolean): boolean
   return value === "true" || value === "1";
 }
 
+export function resolveTrustProxySetting(
+  raw: string | undefined = process.env.TRUST_PROXY,
+  demoSandbox = isDemoSandbox(),
+): boolean | number | string {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) {
+    return demoSandbox ? false : "loopback";
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower === "false" || lower === "0" || lower === "off" || lower === "none") {
+    return false;
+  }
+  if (lower === "true") {
+    return true;
+  }
+  if (/^\d+$/.test(trimmed)) {
+    return Number(trimmed);
+  }
+  return trimmed;
+}
+
 export function createApp() {
   getSharedNovelServices();
   const app = express();
+  app.set("trust proxy", resolveTrustProxySetting(process.env.TRUST_PROXY, isDemoSandbox()));
   let taskRouterForApp = tasksRouter;
   const jsonBodyLimit = process.env.API_JSON_LIMIT ?? "20mb";
   const corsOriginEnv = process.env.CORS_ORIGIN;
@@ -143,6 +171,16 @@ export function createApp() {
   }));
   // Raw TXT bytes use base64 JSON; scope the transport allowance, decoded limit remains 20 MiB.
   app.use("/api/manuscripts/imports",express.json({limit:"30mb"}));
+  // Assistant turn routes allow up to 4 base64 images (6 MiB data URL each) plus thumbnails and documents.
+  const assistantTurnJsonParser = express.json({ limit: ASSISTANT_ATTACHMENT_LIMITS.maxTurnJsonBodyBytes });
+  app.post("/api/director-next/book-opening-agent/sessions/:sessionId/messages", assistantTurnJsonParser);
+  app.post("/api/director-next/novels/:novelId/book-edit-agent/messages", assistantTurnJsonParser);
+  app.post("/api/outlines/:id/conversation/turns", assistantTurnJsonParser);
+  app.post("/api/outlines/:id/volumes/:nodeId/conversation/turns", assistantTurnJsonParser);
+  app.post("/api/outlines/:id/chapters/:nodeId/conversation/turns", assistantTurnJsonParser);
+  const diagnosticsFeedbackJsonParser = express.json({ limit: DIAGNOSTICS_FEEDBACK_LIMITS.maxRequestBodyBytes });
+  app.post("/api/diagnostics/send-once", diagnosticsFeedbackJsonParser);
+  app.post("/api/diagnostics/feedback", diagnosticsFeedbackJsonParser);
   app.use(express.json({ limit: jsonBodyLimit }));
 
   app.use("/api", authMiddleware);
@@ -155,6 +193,7 @@ export function createApp() {
   app.post("/api/access/session", establishAccessSession);
 
   app.use("/api/health", healthRouter);
+  app.use("/api/diagnostics", diagnosticsRouter);
   app.use("/api/manuscripts", require("./modules/novel/manuscript/http/manuscriptRoutes").manuscriptRouter);
   app.use("/api/outlines", outlineRouter);
   app.use("/api/agent-catalog", agentCatalogRouter);
@@ -268,6 +307,7 @@ export function createApp() {
     const { volumeTensionCurveRouter } = require("./app/director/volumeTensionCurve") as typeof import("./app/director/volumeTensionCurve");
     app.use("/api/director-next", volumeTensionCurveRouter());
   }
+  app.use("/api/assistant-sessions", assistantSessionsRouter());
 
   mountWebClient(app);
 
@@ -371,6 +411,7 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
   const demo = isDemoSandbox();
   if (!demo) void feishuChannel.start().catch(() => console.warn("[feishu] channel settings could not be loaded."));
   const stopPayloadRetention = startInvocationPayloadRetention();
+  const stopAssistantRetention = demo ? undefined : startAssistantSessionRetention();
   const stopManuscriptWorker = demo ? undefined : startManuscriptWorker();
   if (!demo) void marketRadarService.recoverInterruptedRuns().catch((error) => {
     console.warn("[market-radar] failed to mark interrupted scans.", error);
@@ -393,30 +434,9 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
     console.error("[director.worker] recovery initialization failed; worker was not started", error);
   });
   if (directorNextWorker) {
-    const {
-      reconcileOrphanDirectorNextGenerationJobs,
-      reconcileStaleEpochDirectorNextRuns,
-    } = require("./app/director/orphanJobs") as typeof import("./app/director/orphanJobs");
-    void reconcileStaleEpochDirectorNextRuns()
-      .then((staleResult) => {
-        if (staleResult.retired > 0) {
-          console.info("[director-next.worker] retired stale-epoch director runs on startup.", staleResult);
-        }
-        return reconcileOrphanDirectorNextGenerationJobs({isStartup: true});
-      })
-      .then((result) => {
-        if (result.cancelled > 0 || result.failed > 0 || result.leaseCleared > 0) {
-          console.info("[director-next.worker] reconciled orphan generation jobs on startup.", result);
-        }
-      })
-      .catch((error) => {
-        console.warn("[director-next.worker] failed to reconcile orphan generation jobs on startup.", error);
-      })
-      .finally(() => {
-        void directorNextWorker.start().catch((error) => {
-          console.error("[director-next.worker] unexpected stop", error);
-        });
-      });
+    void directorNextWorker.start().catch((error) => {
+      console.error("[director-next.worker] unexpected stop", error);
+    });
   }
   void shortStoryProductionService.recoverPending().catch((error) => {
     console.warn("[short-story] failed to resume pending production.", error);
@@ -451,6 +471,7 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
     stop: async () => {
       feishuChannel.stop();
       stopPayloadRetention();
+      stopAssistantRetention?.();
       stopManuscriptWorker?.();
       directorWorker.stop();
       directorNextWorker?.stop();
@@ -465,11 +486,57 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
 
 export async function startServer(options?: ServerStartOptions): Promise<StartedServer> {
   validateDemoEnvironment();
+  serverDiagnosticsRuntime.initialize();
   if (isDemoSandbox()) options = {...options, host: "127.0.0.1", allowLan: false};
   const readOnly = isDemoReadOnly();
   if (!readOnly) scheduleLogRetentionCleanup();
   await ensureRuntimeDatabaseReady();
-  if (!readOnly) await new TimelineFinalizationStore().markPreexistingRunningAsStale();
+  if (!readOnly) {
+    await new TimelineFinalizationStore().markPreexistingRunningAsStale();
+    const syncRecovery = await recoverInterruptedChapterArtifactSyncsOnStartup();
+    if (
+      syncRecovery.jobsRecovered > 0
+      || syncRecovery.leasesReleased > 0
+      || syncRecovery.markersRequeued > 0
+      || syncRecovery.markersSettled > 0
+      || syncRecovery.markersFailed > 0
+      || syncRecovery.markersSuperseded > 0
+      || syncRecovery.subCheckpointsReset > 0
+    ) {
+      console.info("[server] recovered interrupted chapter artifact syncs on startup.", syncRecovery);
+    }
+    if (parseEnvFlag(process.env.DIRECTOR_NEXT_ENABLED, true)) {
+      const {
+        pauseInterruptedDirectorNextRunsOnStartup,
+        reconcileOrphanDirectorNextGenerationJobs,
+        reconcileStaleEpochDirectorNextRuns,
+      } = require("./app/director/orphanJobs") as typeof import("./app/director/orphanJobs");
+      const staleResult = await reconcileStaleEpochDirectorNextRuns();
+      if (staleResult.retired > 0) {
+        console.info("[director-next.worker] retired stale-epoch director runs on startup.", staleResult);
+      }
+      const pausedResult = await pauseInterruptedDirectorNextRunsOnStartup();
+      if (pausedResult.paused > 0) {
+        console.info("[director-next.worker] paused interrupted director runs on startup.", pausedResult);
+      }
+      const jobResult = await reconcileOrphanDirectorNextGenerationJobs({ isStartup: true });
+      if (jobResult.cancelled > 0 || jobResult.failed > 0 || jobResult.leaseCleared > 0) {
+        console.info("[director-next.worker] reconciled orphan generation jobs on startup.", jobResult);
+      }
+    }
+    if (!isDemoSandbox()) {
+      const { recoverInterruptedReviewTasksOnStartup } = require("./services/novel/manuscriptReview") as typeof import("./services/novel/manuscriptReview");
+      const reviewRecovery = await recoverInterruptedReviewTasksOnStartup();
+      if (reviewRecovery.pausedCount > 0) {
+        console.info("[manuscript-review] paused interrupted review tasks on startup.", reviewRecovery);
+      }
+    }
+    const { recoverInterruptedLearningSessionsOnStartup } = require("./services/novel/learning") as typeof import("./services/novel/learning");
+    const learningRecovery = await recoverInterruptedLearningSessionsOnStartup();
+    if (learningRecovery.failedCount > 0) {
+      console.info("[book-learning] marked interrupted learning sessions as failed on startup.", learningRecovery);
+    }
+  }
 
   const ragCompatibilityReport = isDemoSandbox() ? null : await initializeRagSettingsCompatibility();
   if (
@@ -504,6 +571,7 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
     url: createServerUrl(host, listeningPort),
     close: async () => {
       await backgroundServices?.stop();
+      await serverDiagnosticsRuntime.shutdown();
       await new Promise<void>((resolve, reject) => {
         server.close((error) => {
           if (error) {

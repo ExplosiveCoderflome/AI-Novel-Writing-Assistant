@@ -50,7 +50,9 @@ test("quick setup applies a verified model to every core creative route without 
     findUnique: prisma.modelRouteConfig.findUnique,
     upsert: prisma.modelRouteConfig.upsert,
   };
+  const transactionOriginal = prisma.$transaction;
   const savedRoutes = new Map();
+  const savedSettings = new Map();
   let savedProvider = null;
   let selection = null;
 
@@ -87,18 +89,18 @@ test("quick setup applies a verified model to every core creative route without 
     ok: true,
     latency: 5,
     error: null,
-    requestProtocol: "openai_compatible",
+    requestProtocol: "openai_responses",
     plain: {
       ok: true,
       latency: 3,
       error: null,
-      requestProtocol: "openai_compatible",
+      requestProtocol: "openai_responses",
     },
     structured: {
       ok: true,
       latency: 5,
       error: null,
-      requestProtocol: "openai_compatible",
+      requestProtocol: "openai_responses",
       strategy: "json_object",
       reasoningForcedOff: false,
       fallbackAvailable: false,
@@ -112,9 +114,12 @@ test("quick setup applies a verified model to every core creative route without 
   prisma.appSetting.findUnique = async () => selection
     ? { key: "llm.currentSelection", value: selection }
     : null;
-  prisma.appSetting.upsert = async ({ update }) => {
-    selection = update.value;
-    return { key: "llm.currentSelection", value: selection };
+  prisma.appSetting.upsert = async ({ where, create, update }) => {
+    const key = where?.key ?? create?.key;
+    const value = update?.value ?? create?.value;
+    savedSettings.set(key, value);
+    if (key === "llm.currentSelection") selection = value;
+    return { key, value };
   };
   prisma.modelRouteConfig.findUnique = async ({ where }) => savedRoutes.get(where.taskType) ?? null;
   prisma.modelRouteConfig.upsert = async ({ where, create, update }) => {
@@ -122,6 +127,10 @@ test("quick setup applies a verified model to every core creative route without 
     savedRoutes.set(where.taskType, value);
     return value;
   };
+  prisma.$transaction = async (callback) => callback({
+    modelRouteConfig: prisma.modelRouteConfig,
+    appSetting: prisma.appSetting,
+  });
 
   try {
     const result = await quickSetup.completeQuickSetup({
@@ -134,13 +143,20 @@ test("quick setup applies a verified model to every core creative route without 
     assert.equal(result.status.readyForCreation, true);
     assert.equal(result.status.routeCoverage.configured, result.status.routeCoverage.total);
     assert.equal(savedRoutes.size, result.status.routeCoverage.total);
+    assert.equal(savedSettings.get("provider.requestProtocol.deepseek"), "openai_responses");
     assert.equal(result.provider, "deepseek");
+    assert.deepEqual(result.activeSelection, {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      temperature: 0.7,
+    });
     assert.equal(JSON.stringify(result).includes("secret-test-key"), false);
   } finally {
     restore(secretStore, secretOriginals);
     llmConnectivityService.testConnection = connectivityOriginal;
     restore(prisma.appSetting, appSettingOriginals);
     restore(prisma.modelRouteConfig, routeOriginals);
+    prisma.$transaction = transactionOriginal;
   }
 });
 
@@ -347,4 +363,107 @@ test("saved work query requires an actual first chapter or a fully saved short s
   assert.equal(short.chapter, null);
   db.exec("UPDATE ShortStoryPlan SET status='reviewing'");
   assert.equal((await read()).novel.id, "long");
+});
+
+test("quick setup synchronizes probed request protocol into provider secret cache immediately (P2-01)", async (t) => {
+  const factory = require("../dist/llm/factory.js");
+  const provider = "custom_quick_setup_p2_01";
+  const settings = new Map();
+  let storedProvider = null;
+
+  t.mock.method(secretStore, "getProvider", async (id) => (id === provider ? storedProvider : null));
+  t.mock.method(secretStore, "createProvider", async (id, input) => {
+    storedProvider = {
+      provider: id,
+      displayName: input.displayName ?? null,
+      key: input.key ?? null,
+      model: input.model ?? null,
+      baseURL: input.baseURL ?? null,
+      authMode: "bearer",
+      isActive: true,
+      reasoningEnabled: true,
+      reasoningEffort: null,
+      concurrencyLimit: 0,
+      requestIntervalMs: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    return storedProvider;
+  });
+  t.mock.method(secretStore, "updateProvider", async (id, input) => {
+    storedProvider = { ...storedProvider, ...input, provider: id };
+    return storedProvider;
+  });
+  t.mock.method(secretStore, "listProviders", async () => (storedProvider ? [storedProvider] : []));
+  t.mock.method(llmConnectivityService, "testConnection", async ({ model }) => ({
+    provider,
+    model,
+    ok: true,
+    latency: 5,
+    error: null,
+    requestProtocol: "anthropic",
+    plain: { ok: true, latency: 3, error: null, requestProtocol: "anthropic" },
+    structured: {
+      ok: true,
+      latency: 5,
+      error: null,
+      requestProtocol: "anthropic",
+      strategy: "prompt_json",
+      reasoningForcedOff: false,
+      fallbackAvailable: false,
+      fallbackUsed: false,
+      errorCategory: null,
+      nativeJsonObject: false,
+      nativeJsonSchema: false,
+      profileFamily: "anthropic",
+    },
+  }));
+  stubDatabaseMethod(t, prisma.appSetting, "findUnique", async ({ where }) => (
+    settings.has(where.key) ? { key: where.key, value: settings.get(where.key) } : null
+  ));
+  stubDatabaseMethod(t, prisma.appSetting, "findMany", async () => []);
+  stubDatabaseMethod(t, prisma.appSetting, "upsert", async ({ where, create, update }) => {
+    const key = where?.key ?? create?.key;
+    const value = update?.value ?? create?.value;
+    settings.set(key, value);
+    return { key, value };
+  });
+  stubDatabaseMethod(t, prisma.modelRouteConfig, "findUnique", async () => null);
+  stubDatabaseMethod(t, prisma.modelRouteConfig, "upsert", async ({ create }) => create);
+  stubDatabaseMethod(t, prisma, "$transaction", async (fn) => (
+    typeof fn === "function"
+      ? fn({ modelRouteConfig: prisma.modelRouteConfig, appSetting: prisma.appSetting })
+      : Promise.all(fn)
+  ));
+  t.after(() => {
+    factory.setProviderSecretCache(provider, null);
+  });
+
+  storedProvider = {
+    provider,
+    displayName: "Quick Anthropic",
+    key: "sk-ant-test",
+    model: "claude-sonnet-4-5",
+    baseURL: "https://relay.invalid",
+    authMode: "bearer",
+    isActive: true,
+    reasoningEnabled: true,
+    reasoningEffort: null,
+    concurrencyLimit: 0,
+    requestIntervalMs: 0,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
+  await quickSetup.completeQuickSetup({
+    providerKind: "custom",
+    provider,
+    customProviderName: "Quick Anthropic",
+    apiKey: "sk-ant-test",
+    model: "claude-sonnet-4-5",
+    baseURL: "https://relay.invalid",
+  });
+
+  const resolved = await factory.resolveLLMClientOptions(provider, { model: "claude-sonnet-4-5" });
+  assert.equal(resolved.requestProtocol, "anthropic");
 });

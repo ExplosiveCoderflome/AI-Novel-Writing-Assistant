@@ -53,4 +53,8 @@ export default {
   "savedAt": "收藏于 {{value1}}",
   "startBookWithThisTopic": "用此题材开书",
   "savedTopicsEmptyHint": "完成 AI 分析后，收藏你认可的热门题材，这里会形成自己的选题参考。",
+  "reusedRecentScanNotice": "已复用 30 分钟内的扫榜结果（采集于 {{value1}}），如需立即重新抓榜可点击强制刷新。",
+  "forceRescanRankings": "强制重新扫榜",
+  "analysisModelInfo": "分析模型：{{model}}",
+  "briefSavedWithoutFoundationNotice": "市场简报已保存；题材与推进推荐暂未补齐，可在开书页重试补全或手动选择。",
 } as const;

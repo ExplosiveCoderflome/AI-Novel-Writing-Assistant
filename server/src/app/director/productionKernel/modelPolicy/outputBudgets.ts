@@ -44,8 +44,8 @@ export function withKernelTaskOutputStages(input: UnitPorts["stages"], rows: rea
     if (!port) continue;
     const scoped = <T>(run: Parameters<StagePort["describe"]>[0], operation: () => Promise<T>) => {
       const task = tasks[stage as keyof typeof tasks], limit = run.snapshots.profile.outputBudgets[stage as keyof typeof run.snapshots.profile.outputBudgets];
-      const budgets = legacyStructuredThinking ? captured.map(row => ({...row,
-        maxTokens: task === row.taskType && limit ? Math.min(limit, row.maxTokens) : row.maxTokens})) : captured;
+      const budgets = captured.map(row => ({...row,
+        maxTokens: task === row.taskType && limit ? Math.min(limit, row.maxTokens) : row.maxTokens}));
       return withLlmTaskOutputBudgets(budgets, operation, legacyStructuredThinking);
     };
     stages[stage as keyof typeof stages] = {

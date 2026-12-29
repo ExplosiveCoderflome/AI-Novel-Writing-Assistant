@@ -2,9 +2,21 @@
 
 ## 背景
 
-### V2 建书前的模型重试
+### 建书前候选阶段的模型重试（V1 / V2）
 
-未建书的候选生成、细化、单项修正、书名优化与确认失败时，开书页和导演跟进共用 `opening-retry`。人工恢复标记不授予通用继续、批量重试或渠道操作权限。先预览上次失败命令中明确记录的供应商和模型、已保存的全局选择、当前规划路由。模型同名不能推断供应商。历史记录缺少完整配置时，要求作者明确选择现有模型。
+未建书的候选生成、细化、单项修正、书名优化、「都不合适，换一批」与确认失败时，开书页和导演跟进共用 `opening-retry` / `prepareOpeningCommand`。人工恢复标记不授予通用继续、批量重试或渠道操作权限。先预览上次失败命令中明确记录的供应商和模型、已保存的全局选择、当前规划路由。模型同名不能推断供应商。历史记录缺少完整配置时，要求作者明确选择现有模型。尚未立项的候选任务切换模型或温度时，Writer 必须把变更写入 `run.llmOverride` 并原样保留 `launch` 基线，不得按“启动合同不可变”拒绝；并发改写 `seedPayload` 时返回带中英文 `uiMessage` 的 `409`，不得覆盖新进度。
+
+### V2 导演运行在服务启动时的安全暂停
+
+为避免升级、迁移或复制旧数据库后服务重启时静默续跑历史 `running` 任务并消耗模型额度，服务端在 `startServer` 开启 HTTP 监听与启动 `DirectorNextWorker` 之前，会按顺序执行：
+
+1. `reconcileStaleEpochDirectorNextRuns()`：淘汰代次或导演版本不再匹配的活动运行；
+2. `pauseInterruptedDirectorNextRunsOnStartup()`：在 HTTP 监听与 `DirectorNextWorker` 启动前，将所有重启前遗留为 `queued` 或 `running` 的 V2 导演运行以乐观锁条件更新为 `paused`（`pause.kind = "manual_recovery"`、`pause.reason = "server_restarted"`，清空 `cursorStepId` 与死租约），并追加对应的 `stop_signal` 事件；
+3. `reconcileOrphanDirectorNextGenerationJobs({ isStartup: true })`：清理已失联进程留下的正文作业租约，同时保留 `paused` 关联作业的可恢复状态。
+
+该启动暂停只针对启动前已存在的 `queued` 与 `running` V2 导演运行，不改变 `waiting_gate`、`paused`、终态运行、启动后新排队的运行，也不影响 V1 工作流任务、章节手动同步恢复检查点（`#667`）与短篇自动恢复逻辑。作者在引导下点击“取消本次创作”时，`cancelBusiness` 对已无进程内执行器且租约已清空/过期的正文作业会立即收尾为 `cancelled`（释放章节范围与版本切换），而对仍在进程内执行或持有有效未过期租约的作业仍仅写入 `cancelRequestedAt`，保留优雅取消与已保存正文。前端仪表盘、制作流程投影、手动章节内核 HTTP/SSE、`RecordProjection`（含降级分支）以及作品历史检查点摘要均会以可读的中英文文案说明“服务重启后已安全暂停、等待作者确认继续”，仅在内部状态字段中保留原因码 `server_restarted`；仅在作者显式点击“从保存进度继续”后才清除 `stop_signal` 并恢复执行。
+
+在全自动模式（`driver = "auto"`，例如开书候选页的「选用并自动准备」）下，`createProductionStepRegistry` 会在步骤完成后将 `draft` 产物自动晋升为 `confirmed`（包括 `character_setup` 与 `volume_strategy`），避免 7/7 规划完成后因遗留 `draft` 状态而在后续交接或切换为阶段确认时再次误停于「等待确认角色阵容」。未绑定大纲且无 `contract` 的单步调用及 `assisted` 模式（如「选用并逐阶段确认」、大纲绑定开书）仍保留 `draft` 门控行为。
 
 提交时复核失败命令 ID、选择来源、供应商、模型和温度，入队和解除人工暂停同事务完成，执行前再核验启用与配置状态。只在新命令和 `run.llmOverride` 记录本次选择。保留失败行和原始创作输入，候选进度不得改写启动模型。作者新确认方向时按确认输入定稿，清除候选阶段的临时覆盖。
 
@@ -103,9 +115,9 @@ Web API 只接收命令和返回轻量投影；Worker 负责执行重型生产�
 
 运行态写入入口只接受运行进度，必须保留已存储的启动合同。旧版扁平兼容视图可能把临时运行模式或输入覆盖显示在 `launch` 同名字段上；`updateDirectorRunStateFromTaskData` 不得把这些值合并回启动合同。恢复位置以任务行的 `resumeTargetJson` 为准；运行态更新如提供新恢复位置就显式更新该列，否则保留已有值，不得把它重新并入 Seed 运行状态。
 
-用户重试时临时选择的模型属于 `run.llmOverride`，不得改写 `launch` 中已确认的模型或创作输入；候选期尚未形成完整 `directorInput` 时也按同一规则存储覆盖。当前步骤与任务投影由 Reader 合成有效模型。候选选择检查点、导演任务重试都应通过 Writer 的语义入口；非导演工作流保留自己的重试入口。
+用户重试时临时选择的模型属于 `run.llmOverride`，不得改写 `launch` 中已确认的模型或创作输入；候选期尚未形成完整 `directorInput` 时也按同一规则存储覆盖。V1 / V2 尚未立项的候选任务在带 `prepareOpeningCommand` 的写入路径上允许切换模型与温度：剥离传入的 `launch` 模型字段后写入 `run.llmOverride`，并用乐观条件保护当前 `seedPayload`。真正的启动合同冲突（含已立项任务）必须抛带 `DIRECTOR_LAUNCH_CONTRACT_IMMUTABLE` 与双语 `uiMessage` 的 `AppError`，不得再抛裸 `Error`。当前步骤与任务投影由 Reader 合成有效模型。候选选择检查点、导演任务重试都应通过 Writer 的语义入口；非导演工作流保留自己的重试入口。
 
-候选确认是从“方向生成任务”进入“小说生产任务”的显式启动边界：确认时会把最终 `directorInput`、执行模式和范围整体写成启动合同；只允许作用于尚未关联小说的 `auto_director` 任务。普通运行态更新不能利用缺失字段或旧版未分类载荷改写已建立的类型化合同。`legacyContext` 只承载未迁移字段以保持兼容，不属于 I6 锁定字段；逐步淘汰其中长期需要稳定的输入事实时，必须迁入明确的合同字段。
+候选确认是从“方向生成任务”进入“小说生产任务”的显式启动边界：确认时会把最终 `directorInput`、执行模式和范围整体写成启动合同，并清除候选阶段的 `run.llmOverride`；只允许作用于尚未关联小说的 `auto_director` 任务。普通运行态更新不能利用缺失字段或旧版未分类载荷改写已建立的类型化合同。`legacyContext` 只承载未迁移字段以保持兼容，不属于 I6 锁定字段；逐步淘汰其中长期需要稳定的输入事实时，必须迁入明确的合同字段。
 
 续写或参考创作已采用的 `creativeCarryoverContract` 也属于最终启动合同。确认流程应先验证候选任务保存的方案与当前来源一致，再连同完整开书输入一起定稿；整体替换不得丢掉方案的来源版本和开篇方向。小说关联后仅推进运行状态，后续生产始终读取同一份已采用方案。
 

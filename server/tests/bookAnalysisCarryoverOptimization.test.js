@@ -1,3 +1,4 @@
+const { budgetTransaction } = require("./bookAnalysisBudgetTransactionFixture.js");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
@@ -183,7 +184,8 @@ test("BookAnalysisCommandService.supplementSections unfreezes only requested mis
   assert.deepEqual(sectionUpdates[0].where.sectionKey.in, ["market_highlights"]);
   assert.ok(Array.isArray(sectionUpdates[0].where.OR), "section reset preserves frozen readable guard");
   assert.deepEqual(sectionUpdates[0].data, { frozen: false, status: "idle" });
-  assert.deepEqual(enqueued, [{ analysisId: "analysis-1", kind: "full" }]);
+  assert.ok(analysisUpdates[0].data.lastRunAt instanceof Date);
+  assert.deepEqual(enqueued, [{ analysisId: "analysis-1", kind: "full", queuedRunAt: analysisUpdates[0].data.lastRunAt }]);
 });
 
 test("CreativeCarryoverContractService returns missingSectionKeys, coverageWarning, and merges overview sourceProperNouns", async (t) => {
@@ -438,7 +440,9 @@ test("BookAnalysisChapterMicroService analyzes chapters, caches results, and res
   stubDatabaseMethod(t, prisma.bookAnalysisSourceCache, "findMany", async () => (
     Array.from(stored.values()).map((notesJson) => ({ notesJson }))
   ));
+  const budget = budgetTransaction({ budgetTokens: 200_000, usedTokens: 0 });
   stubDatabaseMethod(t, prisma, "$transaction", async (fn) => fn({
+    ...budget,
     bookAnalysisSourceCache: {
       upsert: async ({ create }) => {
         stored.set(create.sourceScopeKey, create.notesJson);
@@ -446,6 +450,7 @@ test("BookAnalysisChapterMicroService analyzes chapters, caches results, and res
       },
     },
     bookAnalysis: {
+      ...budget.bookAnalysis,
       updateMany: async () => ({ count: 0 }),
       update: async () => ({ budgetTokens: 200_000, usedTokens: 500 }),
       findUnique: async () => ({ budgetTokens: 200_000, usedTokens: 500 }),

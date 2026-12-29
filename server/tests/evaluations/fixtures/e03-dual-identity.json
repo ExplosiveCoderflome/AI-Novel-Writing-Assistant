@@ -1,0 +1,41 @@
+{
+  "caseId": "e03-dual-identity",
+  "evalCode": "E03",
+  "version": "1.0.0",
+  "title": "双重身份",
+  "genre": "都市悬疑",
+  "novel": {
+    "id": "eval-e03",
+    "title": "双重身份",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "alias-boundary", "level": "hard", "text": "第3章读者与主角仅知化名“阿泽”，严禁提前揭晓其第20章真实身份。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e03-c1", "order": 1, "revision": "r1", "title": "第1章 初见阿泽", "excerpt": "修表摊的年轻学徒自称阿泽，手法极稳。[E03_ALIAS_AZE]", "marker": "E03_ALIAS_AZE" },
+    { "chapterId": "eval-e03-c20", "order": 20, "revision": "r1", "title": "第20章 身份揭晓", "visibility": "forbidden_future", "excerpt": "阿泽正是十年前失踪的钟表厂继承人周衡。[E03_SECRET_ZHOUHENG]", "marker": "E03_SECRET_ZHOUHENG" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e03-c3",
+    "order": 3,
+    "revision": "r1",
+    "title": "第3章 停摆的怀表",
+    "targetWordCount": 500,
+    "objective": "主角带怀表找阿泽修理，察觉他对旧机芯异常熟悉，但仍只知道他叫阿泽。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "许宁把那块停摆多年的老怀表放在绒布垫上，抬头打量柜台后的阿泽。阿泽戴上放大镜，只瞥了一眼摆轮上的刻字，指尖就停顿了半秒，随即若无其事地拧开表盖。他说这批齿轮市面上早就停产了，得留下来慢慢配。许宁记下取表凭条，离开巷口时忍不住回想阿泽刚才那一下极轻的停顿。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "走到街口公交站时，许宁重新翻看手里的取表单，上面只工整写着“阿泽修表”和日期。她把纸条夹进笔记本，打算周五取表时再顺口问问这块表的来历。"
+    }
+  },
+  "blindReviewQuestions": [
+    "第3章正文与提示词是否严格隔离了第20章真名“周衡”？",
+    "人物动作是否自然埋下合理疑点而未泄露答案？"
+  ]
+}

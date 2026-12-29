@@ -4,12 +4,14 @@ import type {
   QdrantConnectionTestInput,
   RagConnectionTestResult,
 } from "@ai-novel/shared/types/ragConnectivity";
-import { getProviderEnvApiKey, providerRequiresApiKey, resolveProviderBaseUrl } from "../../../llm/providers";
+import { getEmbeddingConnection, resolveEmbeddingConnection, sameOrigin } from "../../settings/RagEmbeddingConnection";
+import { providerRequiresApiKey } from "../../../llm/providers";
 
 interface ProviderConnection {
   key: string | null;
   baseURL: string | null;
   isActive: boolean;
+  resolved?: boolean;
 }
 
 export interface RagConnectionTestDependencies {
@@ -21,8 +23,8 @@ export interface RagConnectionTestDependencies {
 
 const defaults: RagConnectionTestDependencies = {
   async getProvider(provider) {
-    const { prisma } = await import("../../../db/prisma.js");
-    return prisma.aPIKey.findUnique({ where: { provider }, select: { key: true, baseURL: true, isActive: true } });
+    const { apiKey, baseURL } = await getEmbeddingConnection(provider);
+    return { key: apiKey ?? null, baseURL: baseURL ?? null, isActive: true, resolved: true };
   },
   async getQdrantConnection() {
     const { prisma } = await import("../../../db/prisma.js");
@@ -43,15 +45,6 @@ function endpoint(value: string): string {
     throw new Error("invalid endpoint");
   }
   return url.href.replace(/\/+$/, "");
-}
-
-function sameOrigin(target: string, configured: string | undefined): boolean {
-  if (!configured) return false;
-  try {
-    return new URL(endpoint(target)).origin === new URL(endpoint(configured)).origin;
-  } catch {
-    return false;
-  }
 }
 
 function probeMessage(key: string, message: string, params?: Record<string, string | number>): Pick<RagConnectionTestResult, "message" | "uiMessage"> {
@@ -87,13 +80,14 @@ export class RagConnectionTestService {
   testEmbedding(input: EmbeddingConnectionTestInput): Promise<RagConnectionTestResult> {
     return this.run(input.embeddingTimeoutMs, async (signal) => {
       const saved = await this.deps.getProvider(input.embeddingProvider);
-      const savedBase = saved?.isActive ? saved.baseURL?.trim() : undefined;
-      const configuredBase = resolveProviderBaseUrl(input.embeddingProvider, savedBase || undefined);
+      const connection = saved?.resolved ? { apiKey: saved.key, baseURL: saved.baseURL ?? undefined }
+        : resolveEmbeddingConnection(input.embeddingProvider, saved && { ...saved, displayName: null });
+      const configuredBase = connection.baseURL;
       const base = input.embeddingBaseURL?.trim() || configuredBase;
       if (!base) return { ok: false, ...probeMessage("missingAddress", "请填写向量服务 API 地址。") };
       // Draft endpoints must never receive credentials belonging to a different origin.
       const apiKey = input.embeddingApiKey?.trim() || (sameOrigin(base, configuredBase)
-        ? (saved?.isActive ? saved.key?.trim() : undefined) || getProviderEnvApiKey(input.embeddingProvider)
+        ? connection.apiKey
         : undefined);
       if (!apiKey && providerRequiresApiKey(input.embeddingProvider)) {
         return { ok: false, ...probeMessage("missingKey", "请为当前测试地址填写向量服务 API Key；已保存的密钥仅可在同源地址复用。") };

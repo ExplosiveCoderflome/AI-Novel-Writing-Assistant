@@ -114,6 +114,14 @@ export interface MarketProductionFoundationSyncState {
   } | null;
 }
 
+export interface MarketRadarExecutionDiagnostics {
+  provider?: string | null;
+  model?: string | null;
+  fallbackUsed: boolean;
+  routeDegraded?: boolean;
+  fallbackStages?: string[];
+}
+
 export interface MarketTrendReport {
   id: string;
   scanRunId: string;
@@ -124,6 +132,8 @@ export interface MarketTrendReport {
   platformStatuses: MarketPlatformStatus[];
   productionFoundationCandidate?: MarketProductionFoundationCandidate | null;
   productionFoundationSync?: MarketProductionFoundationSyncState | null;
+  fallbackUsed?: boolean;
+  executionDiagnostics?: MarketRadarExecutionDiagnostics | null;
   createdAt: string;
 }
 
@@ -153,6 +163,11 @@ export interface MarketScanRun {
   platformStatuses: MarketPlatformStatus[];
   rankingItems: MarketRankingItem[];
   report?: MarketTrendReport | null;
+  provider?: string | null;
+  model?: string | null;
+  fallbackUsed?: boolean;
+  executionDiagnostics?: MarketRadarExecutionDiagnostics | null;
+  reused?: boolean;
   lastError?: string | null;
   createdAt: string;
   startedAt?: string | null;
@@ -175,11 +190,14 @@ export interface MarketCreativeBrief {
   promptBlock: string;
   creativeSeed?: MarketCreativeSeed | null;
   productionFoundation?: NovelCreateResourceRecommendation | null;
+  foundationStatus?: "resolved" | "pending" | "failed" | "legacy";
+  foundationWarning?: string | null;
   createdAt: string;
 }
 
 export interface CreateMarketScanRequest {
   platforms?: MarketRadarPlatform[];
+  force?: boolean;
 }
 
 export interface MarketRadarAnalysisListSelection {

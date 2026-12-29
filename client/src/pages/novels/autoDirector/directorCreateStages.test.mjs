@@ -57,3 +57,36 @@ test("clearing a manual chapter count removes the constraint used by execution r
   const cleared = patchNovelBasicForm(manual, {estimatedChapterCountSource: "default"});
   assert.equal(authorEstimatedChapterCount(cleared), undefined);
 });
+
+test("clearing reference analysis serializes explicit null markers while keeping a selected source recoverable (P1-04)", () => {
+  const clearedForm = patchNovelBasicForm(createDefaultNovelBasicFormState(), {
+    referenceBookAnalysisId: "",
+    referenceBookAnalysisSections: [],
+  });
+  const clearedWire = JSON.parse(JSON.stringify(buildAutoDirectorRequestPayload(
+    clearedForm,
+    "原创开书",
+    { provider: "deepseek", model: "test" },
+    "auto_to_ready",
+    "task-1",
+  )));
+  assert.equal(clearedWire.referenceBookAnalysisId, null);
+  assert.equal(clearedWire.referenceBookAnalysisSections, null);
+  assert.equal(clearedWire.creativeCarryoverContract, null);
+  assert.equal(clearedWire.referenceClosenessMode, null);
+
+  const keptForm = patchNovelBasicForm(createDefaultNovelBasicFormState(), {
+    referenceBookAnalysisId: "analysis-seed",
+    referenceBookAnalysisSections: ["plot_structure"],
+  });
+  const keptWire = JSON.parse(JSON.stringify(buildAutoDirectorRequestPayload(
+    keptForm,
+    "仿写开书",
+    { provider: "deepseek", model: "test" },
+    "auto_to_ready",
+    "task-1",
+  )));
+  assert.equal(keptWire.referenceBookAnalysisId, "analysis-seed");
+  assert.deepEqual(keptWire.referenceBookAnalysisSections, ["plot_structure"]);
+  assert.equal(Object.hasOwn(keptWire, "creativeCarryoverContract"), false);
+});

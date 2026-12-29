@@ -46,6 +46,11 @@ import {
 import { RUNTIME_PROMPT_BUDGET_PROFILES } from "./promptBudgetProfiles";
 import { buildChapterWriterContextBlocks } from "./context/chapterContextBlocks";
 import {
+  isUnifiedTieredConstraintProfile,
+  TEMPLATE_FALLBACK_HOOK_TARGET,
+  TEMPLATE_FALLBACK_RESISTANCE,
+} from "./literaryConstraintTiering";
+import {
   normalizeChapterWriteContext,
   selectCharacterHardFactsForWriter,
 } from "./context/chapterContextPolicies";
@@ -205,7 +210,7 @@ function buildCompatibleReaderExperienceContract(input: {
     protagonistWant: protagonist?.currentGoal || input.chapterMission.objective,
     primaryResistance: input.openConflictSummaries[0]
       || input.chapterMission.mustAdvance[0]
-      || "完成本章任务时必须面对具体阻力与代价。",
+      || (isUnifiedTieredConstraintProfile() ? "无强制外部阻力（可由人物日常关系或内在顾虑自然承载）。" : TEMPLATE_FALLBACK_RESISTANCE),
     keyTurn: sceneTurns[0]
       || input.chapterBoundary?.exclusiveEvent
       || input.chapterMission.objective,
@@ -246,7 +251,10 @@ export function buildChapterMissionContext(
     targetWordCount: resolveLengthBudgetContract(contextPackage.chapter.targetWordCount)?.targetWordCount
       ?? scenePlan?.targetWordCount ?? null,
     planRole: contextPackage.plan?.planRole ?? null,
-    hookTarget: compactText(contextPackage.plan?.hookTarget, "Leave a fresh tension point at the ending."),
+    hookTarget: compactText(
+      contextPackage.plan?.hookTarget,
+      isUnifiedTieredConstraintProfile() ? "" : TEMPLATE_FALLBACK_HOOK_TARGET,
+    ),
     // Unresolved state conflicts stay planner reference only; only structured plan.mustAdvance may harden.
     mustAdvance: sanitizeCreativeMustAdvanceItems(takeUnique([
       ...(contextPackage.plan?.mustAdvance ?? []),
@@ -409,6 +417,9 @@ export function buildChapterWriteContext(input: {
     openingAntiRepeatHint: compactText(input.contextPackage.openingHint, "No recent opening guidance."),
     styleContract: input.contextPackage.styleContext?.compiledBlocks?.contract ?? null,
     styleConstraints: summarizeStyleConstraints(input.contextPackage),
+    authorPreferences: takeUnique(input.contextPackage.authorPreferences ?? [], 12),
+    distantProseEvidence: takeUnique(input.contextPackage.distantProseEvidence ?? [], 6),
+    characterEpistemicBoundaries: takeUnique(input.contextPackage.characterEpistemicBoundaries ?? [], 12),
     continuationConstraints: summarizeContinuationConstraints(input.contextPackage),
     adaptationCarryoverGuidance: input.adaptationCarryoverGuidance ?? null,
     ragFacts: [],

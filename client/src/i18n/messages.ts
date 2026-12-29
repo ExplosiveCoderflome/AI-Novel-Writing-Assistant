@@ -114,13 +114,27 @@ export function presentApiError(status: number | undefined, body: Partial<ApiRes
 }
 
 export function presentErrorMessage(error: Error): string {
-  const {response, uiMessage} = error as Error & {
+  const {response, uiMessage, details, status} = error as Error & {
     response?: { status?: number; data?: Partial<ApiResponse<unknown>> };
     uiMessage?: UiMessage;
+    details?: unknown;
+    status?: number;
   };
-  if (!response || typeof response !== "object") return localizeMessage(uiMessage ?? explainModelError({
-    message: error.message, cause: error.cause, code: (error as Error & {code?: string}).code,
-  })?.uiMessage, error.message);
+  if (!response || typeof response !== "object") {
+    const detailMessage = details && typeof details === "object" && !Array.isArray(details)
+      ? (details as { uiMessage?: UiMessage }).uiMessage
+      : undefined;
+    if (uiMessage || detailMessage) {
+      if (typeof status === "number" && details && typeof details === "object" && !Array.isArray(details)) {
+        const { title, description } = presentApiError(status, details as Partial<ApiResponse<unknown>>, error.message);
+        return description ? `${title} ${description}` : title;
+      }
+      return localizeMessage(uiMessage ?? detailMessage, error.message);
+    }
+    return localizeMessage(explainModelError({
+      message: error.message, cause: error.cause, code: (error as Error & {code?: string}).code,
+    })?.uiMessage, error.message);
+  }
   const { title, description } = presentApiError(response.status, response.data, error.message);
   return description ? `${title} ${description}` : title;
 }

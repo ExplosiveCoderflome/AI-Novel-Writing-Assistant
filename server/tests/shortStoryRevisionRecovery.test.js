@@ -22,7 +22,7 @@ let sequence = 0;
 
 test.before(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "short-story-recovery-"));
-  const url = initializeTemporarySqliteDatabase(tempDir, "fixture.db");
+  const url = initializeTemporarySqliteDatabase(tempDir, "fixture.db", { autoCleanup: true });
   prisma = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url }) });
   await prisma.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "AppSetting" ("key" TEXT NOT NULL PRIMARY KEY, "value" TEXT NOT NULL, "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" DATETIME NOT NULL)');
   require("../dist/db/prisma").prisma = prisma;
@@ -147,13 +147,14 @@ function harness(generate) {
       throw new Error("Unexpected dependency: " + id);
     };
     vm.runInNewContext(code, { module, exports: module.exports, require: requireStub, console, Date,
-      setImmediate: (callback) => scheduled.push(callback), setInterval, clearInterval, setTimeout }, { filename: file });
+      setImmediate: (callback) => scheduled.push(callback), setInterval, clearInterval, setTimeout, clearTimeout }, { filename: file });
     return module.exports;
   }
   return {
     studio: new (load(path.join(moduleRoot, "application/ShortStoryStudioService.ts")).ShortStoryStudioService)(),
     production: new (load(path.join(moduleRoot, "application/ShortStoryProductionService.ts")).ShortStoryProductionService)(),
     revision: new (load(path.join(moduleRoot, "application/ShortStoryRevisionService.ts")).ShortStoryRevisionService)(),
+    policy: require("../dist/modules/novel/short-story/application/shortStoryAuditPolicy"),
     calls, scheduled,
     creation: new (load(path.resolve(moduleRoot, "../creation-studio/application/CreationStudioService.ts")).CreationStudioService)(),
     mount(router) { load(path.join(moduleRoot, "http/shortStoryRoutes.ts")).registerShortStoryRoutes(router); },
@@ -191,6 +192,45 @@ test("a saved revision preview is restored without running a model until its sou
   assert.equal((await resumed.studio.getProjection(f.novel.id)).pendingRevision, null);
   await assert.rejects(resumed.studio.applyRevision(f.novel.id, preview.intentVersionId), /重新预览/);
   assert.equal(resumed.calls.length, 0);
+});
+
+test("short story projection includes the current metadata shown beside revision values", async () => {
+  const f = await fixture();
+  await prisma.novel.update({ where: { id: f.novel.id }, data: { description: "原始简介", bookSellingPoint: "原始卖点" } });
+  const projection = await harness(output).studio.getProjection(f.novel.id);
+  assert.equal(projection.novel.description, "原始简介");
+  assert.equal(projection.novel.bookSellingPoint, "原始卖点");
+});
+
+test("#534 revision preview exposes every novel field that publishing will overwrite, and publish writes exactly those values", async () => {
+  const f = await fixture();
+  await prisma.novel.update({ where: { id: f.novel.id }, data: { description: "原始简介", bookSellingPoint: "原始卖点", targetWordCount: 3000 } });
+  const revisedDirection = { ...direction, title: "新标题", premise: "修订后的简介", coreExperience: "修订后被扩写的核心卖点，篇幅明显变长" };
+  const h = harness((input) => input.asset.id === "shortStoryRevisionImpactPrompt"
+    ? { ...output(input), recommendedTargetWordCount: 3600, revisedDirection }
+    : output(input));
+  await h.studio.previewRevision(f.novel.id, "修正第二段的设定矛盾");
+  const projection = await h.studio.getProjection(f.novel.id);
+  const pending = projection.pendingRevision;
+  assert.ok(pending, "preview should be pending confirmation");
+  // 确认页展示的“当前值”来自投影
+  assert.equal(projection.novel.title, f.novel.title);
+  assert.equal(projection.novel.description, "原始简介");
+  assert.equal(projection.novel.bookSellingPoint, "原始卖点");
+  assert.equal(projection.novel.targetWordCount, 3000);
+  // 确认页展示的“新值”来自预览
+  assert.equal(pending.direction.title, "新标题");
+  assert.equal(pending.direction.premise, "修订后的简介");
+  assert.equal(pending.direction.coreExperience, "修订后被扩写的核心卖点，篇幅明显变长");
+  assert.equal(pending.recommendedTargetWordCount, 3600);
+  await h.studio.applyRevision(f.novel.id, pending.intentVersionId);
+  await h.production.run(f.task.id);
+  assert.equal((await h.studio.getProjection(f.novel.id)).production.status, "succeeded");
+  const published = await prisma.novel.findUnique({ where: { id: f.novel.id } });
+  assert.equal(published.title, pending.direction.title);
+  assert.equal(published.description, pending.direction.premise);
+  assert.equal(published.bookSellingPoint, pending.direction.coreExperience);
+  assert.equal(published.targetWordCount, pending.recommendedTargetWordCount);
 });
 
 test("discarding the visible proposal persists without bringing back an older proposal", async () => {
@@ -324,6 +364,214 @@ test('downstream rewriting uses per-segment candidates and resumes without touch
   assert.equal(resumed.calls.find(c=>c.asset==='shortStorySegmentWritePrompt').input.revisionInstruction,'从第二段开始按字数精简');
 });
 
+test("#536 downstream rewriting never carries an earlier summary across a missing segment summary", async () => {
+  const f = await fixture();
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[0].id }, data: {
+    qualityResultJson: JSON.stringify({ continuitySummary: "第一段摘要：主角发现了被藏起的账本。" }),
+  } });
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[1].id }, data: {
+    content: "修整后的第二段正文", qualityResultJson: JSON.stringify({ repairedFromAudit: true }),
+  } });
+  const h = harness(input => input.asset.id === "shortStoryRevisionImpactPrompt"
+    ? { ...output(input, "rewrite_downstream"), affectedSegmentOrders: [3] } : output(input, "rewrite_downstream"));
+  const preview = await h.studio.previewRevision(f.novel.id, "从第三段起调整结尾");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  const call = h.calls.find(item => item.asset === "shortStorySegmentWritePrompt");
+  assert.notEqual(call.input.previousContinuity, "第一段摘要：主角发现了被藏起的账本。");
+  assert.equal(call.input.previousContinuity, "");
+  assert.equal(call.input.previousContentTail, "修整后的第二段正文");
+});
+
+test("#536 local patch invalidates stale continuitySummary and recomputes wordCount when patch omits summary", async () => {
+  const f = await fixture();
+  const originalMeta = {
+    continuitySummary: "主角把原始证据留在了案发现场，尚未带离。",
+    wordCount: 900,
+    custom: "保留字段",
+  };
+  await prisma.shortStorySegment.update({
+    where: { id: f.saved.segments[1].id },
+    data: { qualityResultJson: JSON.stringify(originalMeta) },
+  });
+  const newProse = "主角已带走证据并彻底封存现场线索。".repeat(20);
+  const h = harness((input) => {
+    if (input.asset.id === "shortStoryPatchRepairPrompt") {
+      const payload = { patches: [{ segmentOrder: 2, content: newProse }], residualQualityDebt: [] };
+      require("../dist/prompting/prompts/shortStory/shortStory.prompts").shortStoryPatchRepairPrompt.outputSchema.parse(payload);
+      return payload;
+    }
+    return output(input);
+  });
+  const preview = await h.studio.previewRevision(f.novel.id, "改为带走证据");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  const metadata = JSON.parse((await contents(f.novel.id))[1].qualityResultJson);
+  assert.equal("continuitySummary" in metadata, false, "stale continuitySummary must be invalidated when prose changes without a new summary");
+  assert.equal(metadata.wordCount, newProse.replace(/\s+/g, "").length);
+  assert.equal(metadata.custom, "保留字段");
+  assert.equal(metadata.revised, true);
+});
+
+test("#536 local patch saves schema-valid new continuitySummary and recomputes wordCount", async () => {
+  const f = await fixture();
+  await prisma.shortStorySegment.update({
+    where: { id: f.saved.segments[1].id },
+    data: { qualityResultJson: JSON.stringify({ continuitySummary: "主角把原始证据留在了案发现场。", wordCount: 900, custom: "保留字段" }) },
+  });
+  const newProse = "主角已将原始证据带离案发现场并交给证人保管。".repeat(15);
+  const freshSummary = "主角已带走原始证据并转交证人，现场不再留有原件。";
+  const h = harness((input) => {
+    if (input.asset.id === "shortStoryPatchRepairPrompt") {
+      const payload = { patches: [{ segmentOrder: 2, content: newProse, continuitySummary: freshSummary }], residualQualityDebt: [] };
+      require("../dist/prompting/prompts/shortStory/shortStory.prompts").shortStoryPatchRepairPrompt.outputSchema.parse(payload);
+      return payload;
+    }
+    return output(input);
+  });
+  const preview = await h.studio.previewRevision(f.novel.id, "改为带走证据");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  const metadata = JSON.parse((await contents(f.novel.id))[1].qualityResultJson);
+  assert.equal(metadata.continuitySummary, freshSummary);
+  assert.equal(metadata.wordCount, newProse.replace(/\s+/g, "").length);
+  assert.equal(metadata.custom, "保留字段");
+  assert.equal(metadata.revised, true);
+});
+
+test("#536 initial production recovery clears continuity after a completed segment without a summary", async () => {
+  const f = await fixture({ status: "failed", checkpointType: "direction_confirmed" });
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[0].id }, data: {
+    qualityResultJson: JSON.stringify({ continuitySummary: "第一段摘要：主角发现旧钥匙。" }),
+  } });
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[1].id }, data: {
+    qualityResultJson: JSON.stringify({ repairedFromAudit: true }),
+  } });
+  await prisma.shortStorySegment.update({ where: { id: f.saved.segments[2].id }, data: { status: "failed", content: "" } });
+  const h = harness(output);
+  await h.studio.retryProduction(f.novel.id);
+  await h.production.run(f.task.id);
+  const generated = h.calls.find(call => call.asset === "shortStorySegmentWritePrompt");
+  assert.notEqual(generated.input.previousContinuity, "第一段摘要：主角发现旧钥匙。");
+  assert.equal(generated.input.previousContinuity, "");
+  assert.equal(generated.input.previousContentTail, "原文2");
+});
+
+test("#536 accepted automatic repair saves fresh schema-valid summary or invalidates stale summary and updates wordCount", async () => {
+  for (const provideSummary of [true, false]) {
+    const f = await fixture({ status: "queued", checkpointType: "direction_confirmed" });
+    await prisma.shortStorySegment.updateMany({ where: { planId: f.saved.id }, data: { content: "原文".repeat(700) } });
+    await prisma.shortStorySegment.update({ where: { id: f.saved.segments[0].id }, data: {
+      qualityResultJson: JSON.stringify({ continuitySummary: "修整前摘要：主角把原始证据留在现场。", wordCount: 900, custom: "保留字段" }),
+    } });
+    const repairedText = "修整后正文".repeat(100);
+    const freshSummary = "修整后新摘要：主角已经带走原始证据并锁定了内鬼身份。";
+    const h = harness(input => {
+      if (input.asset.id === "shortStoryFullAuditPrompt") return {
+        decision: h.calls.some(c => c.asset === "shortStoryPatchRepairPrompt") ? "accepted" : "patchable",
+        summary: "局部调整",
+        issues: [{ code: "repair", severity: "standard", description: "调整第一段内容", affectedSegmentOrders: [1], repairInstruction: "调整事实" }],
+      };
+      if (input.asset.id === "shortStoryPatchRepairPrompt") {
+        const patch = provideSummary
+          ? { segmentOrder: 1, content: repairedText, continuitySummary: freshSummary }
+          : { segmentOrder: 1, content: repairedText };
+        const payload = { patches: [patch], residualQualityDebt: [] };
+        require("../dist/prompting/prompts/shortStory/shortStory.prompts").shortStoryPatchRepairPrompt.outputSchema.parse(payload);
+        return payload;
+      }
+      return output(input);
+    });
+    await h.production.run(f.task.id);
+    const segment = (await contents(f.novel.id))[0];
+    const metadata = JSON.parse(segment.qualityResultJson);
+    if (provideSummary) {
+      assert.equal(metadata.continuitySummary, freshSummary);
+    } else {
+      assert.equal("continuitySummary" in metadata, false);
+    }
+    assert.equal(metadata.wordCount, repairedText.replace(/\s+/g, "").length);
+    assert.equal(metadata.repairedFromAudit, true);
+    assert.equal(metadata.custom, "保留字段");
+  }
+});
+
+test("#530 English short story studio, revision publish, and bookshelf progress all count English words", async () => {
+  const f = await fixture();
+  await prisma.novel.update({
+    where: { id: f.novel.id },
+    data: { writingLanguage: "en", targetWordCount: 1500 },
+  });
+  await prisma.novelWorkflowTask.update({
+    where: { id: f.task.id },
+    data: { seedPayloadJson: JSON.stringify({ writingLanguage: "en" }) },
+  });
+  const segText = "midnight ".repeat(500).trim();
+  const revisedSegText = "lantern ".repeat(500).trim();
+  await prisma.shortStoryPlan.update({
+    where: { id: f.saved.id },
+    data: {
+      targetWordCount: 1500,
+      structureJson: JSON.stringify({
+        ...plan,
+        targetWordCount: 1500,
+        segments: [1, 2, 3].map((order) => ({ order, targetWordCount: 500, purpose: "Beat " + order })),
+      }),
+    },
+  });
+  for (const segment of f.saved.segments) {
+    await prisma.shortStorySegment.update({
+      where: { id: segment.id },
+      data: { content: segText, targetWordCount: 500 },
+    });
+  }
+
+  const h = harness((input) => {
+    if (input.asset.id === "shortStoryRevisionImpactPrompt") {
+      return {
+        understoodGoal: "Adjust the clue reveal in segment 2.",
+        affectedSegmentOrders: [2],
+        changesEnding: false,
+        changesScale: false,
+        changesCoreIntent: false,
+        recommendedTargetWordCount: 1500,
+        recommendedStrategy: "local_patch",
+        summary: "Keep 1500 words and tighten the reveal.",
+        revisedDirection: { ...direction, title: "The Midnight Receipt" },
+      };
+    }
+    if (input.asset.id === "shortStoryPatchRepairPrompt") {
+      return {
+        patches: [{
+          segmentOrder: 2,
+          content: revisedSegText,
+          continuitySummary: "The clerk hides the receipt inside the lantern before midnight.",
+        }],
+        residualQualityDebt: [],
+      };
+    }
+    return output(input);
+  });
+
+  const beforeProjection = await h.studio.getProjection(f.novel.id);
+  assert.equal(beforeProjection.novel.writingLanguage, "en");
+  assert.deepEqual(beforeProjection.segments.map((segment) => segment.wordCount), [500, 500, 500]);
+
+  const preview = await h.studio.previewRevision(f.novel.id, "Tighten the clue reveal in segment 2");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+
+  const afterPlan = await prisma.shortStoryPlan.findUniqueOrThrow({ where: { id: f.saved.id } });
+  assert.deepEqual(JSON.parse(afterPlan.qualityDebtJson), [], "1500-word English revision must not produce false length debt");
+  const afterSegments = await contents(f.novel.id);
+  assert.equal(JSON.parse(afterSegments[1].qualityResultJson).wordCount, 500);
+
+  const { readNovelBookProgress } = require("../dist/services/novel/catalog/queries/NovelBookProgressQuery");
+  const progress = await readNovelBookProgress([{ id: f.novel.id, narrativeForm: "short_story" }], { skipDirector: true });
+  assert.equal(progress.get(f.novel.id)?.writtenWords, 1500);
+  assert.equal(progress.get(f.novel.id)?.shortStoryCompleted, true);
+});
+
 test('revision publishes usable prose with measured length debt when bounded correction cannot meet the target', async () => {
   const f = await fixture();
   const h = harness(input => input.asset.id === 'shortStorySegmentWritePrompt'
@@ -424,6 +672,110 @@ test("replan checkpoint exposes an actionable preview without writing official t
   assert.equal(task.checkpointType, null);
   await h.production.run(f.task.id);
   assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } })).status, "succeeded");
+});
+
+test("step-review budget checkpoint can resume generation while other approval checkpoints remain blocked", async () => {
+  const f = await fixture({ status: "waiting_approval", checkpointType: "step_review_required",
+    checkpointSummary: "当前模型上下文不足", pendingManualRecovery: false });
+  const h = harness(output);
+  assert.equal((await h.studio.getProjection(f.novel.id)).production.recoveryAction, "retry_generation");
+  await h.studio.retryProduction(f.novel.id);
+  const queued = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  assert.equal(queued.status, "queued");
+  assert.equal(queued.checkpointType, null);
+  assert.equal(queued.checkpointSummary, null);
+  await h.production.run(f.task.id);
+  assert.equal((await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } })).status, "succeeded");
+  assert.equal(h.calls.filter((call) => call.asset === "shortStoryFullAuditPrompt").length, 1);
+
+  const replan = await fixture({ status: "waiting_approval", checkpointType: "replan_required" });
+  const replanHarness = harness(output);
+  assert.equal((await replanHarness.studio.getProjection(replan.novel.id)).production.recoveryAction, "preview_replan");
+  await assert.rejects(replanHarness.studio.retryProduction(replan.novel.id), (error) => error.statusCode === 409);
+  const approval = await fixture({ status: "waiting_approval", checkpointType: "other_approval" });
+  await assert.rejects(harness(output).studio.retryProduction(approval.novel.id), (error) => error.statusCode === 409);
+});
+
+for (const repairReview of [false, true]) {
+  test(`#531 V2 ${repairReview ? "repair review" : "full audit"} budget failure is recoverable with author-friendly guidance`, async () => {
+    const previous = process.env.SHORT_STORY_ON_V2;
+    process.env.SHORT_STORY_ON_V2 = "true";
+    try {
+      const f = await fixture({ status: "running", checkpointType: null, checkpointSummary: null });
+      const state = { budgetFails: true };
+      const generate = (input) => {
+        if (input.asset.id === "shortStoryFullAuditPrompt" && state.budgetFails
+          && (!repairReview || input.promptInput.content.includes("修订正文"))) {
+          throw new h.policy.ShortStoryAuditBudgetError("当前模型的上下文大小尚未配置，请联系维护人员补齐模型能力信息后继续全篇检查。");
+        }
+        if (repairReview && input.asset.id === "shortStoryFullAuditPrompt" && !input.promptInput.content.includes("修订正文")) {
+          return { decision: "patchable", summary: "局部推进略慢", issues: [
+            { code: "local_pacing", severity: "standard", description: "原稿局部推进略慢", affectedSegmentOrders: [1] }] };
+        }
+        return output(input);
+      };
+      const h = harness(generate);
+      await h.production.run(f.task.id);
+      const stuck = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+      assert.equal(stuck.status, "waiting_approval");
+      assert.equal(stuck.checkpointType, "step_review_required");
+      assert.match(stuck.checkpointSummary, /尚未登记上下文窗口信息/);
+      assert.doesNotMatch(stuck.checkpointSummary, /模型与厂商/);
+      assert.doesNotMatch(stuck.checkpointSummary, /PRODUCTION_KERNEL_MODEL_WINDOWS/);
+      const projection = await h.studio.getProjection(f.novel.id);
+      assert.equal(projection.production.recoveryAction, "retry_generation");
+      await assert.doesNotReject(h.studio.retryProduction(f.novel.id));
+      const queued = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+      assert.equal(queued.status, "queued");
+      assert.equal(queued.checkpointType, null);
+      assert.equal(queued.checkpointSummary, null);
+      state.budgetFails = false;
+      await h.production.run(f.task.id);
+      const done = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+      assert.equal(done.status, "succeeded");
+      assert.equal(done.checkpointType, "workflow_completed");
+      assert.equal((await prisma.shortStoryPlan.findUniqueOrThrow({ where: { id: f.saved.id } })).status, "completed");
+      assert.deepEqual((await contents(f.novel.id)).map((segment) => segment.content),
+        repairReview ? ["修订正文1", "原文2", "原文3"] : ["原文1", "原文2", "原文3"]);
+    } finally {
+      if (previous === undefined) delete process.env.SHORT_STORY_ON_V2; else process.env.SHORT_STORY_ON_V2 = previous;
+    }
+  });
+}
+
+test("#531 V2 budget checkpoints distinguish unknown window, exceeded budget, and invalid output limit in zh-CN and en", async () => {
+  const previous = process.env.SHORT_STORY_ON_V2;
+  process.env.SHORT_STORY_ON_V2 = "true";
+  try {
+    const cases = [
+      { lang: "zh-CN", reason: "unknown_context_window", match: /尚未登记上下文窗口信息.*维护人员/, forbid: /模型与厂商|PRODUCTION_KERNEL_MODEL_WINDOWS/ },
+      { lang: "zh-CN", reason: "context_budget_exceeded", match: /模型与厂商.*换用上下文更大的模型/, forbid: /PRODUCTION_KERNEL_MODEL_WINDOWS/ },
+      { lang: "zh-CN", reason: "invalid_output_limit", match: /模型与厂商.*输出上限/, forbid: /PRODUCTION_KERNEL_MODEL_WINDOWS/ },
+      { lang: "en", reason: "unknown_context_window", match: /registered context window.*maintainer/i, forbid: /Models & Providers|PRODUCTION_KERNEL_MODEL_WINDOWS/ },
+      { lang: "en", reason: "context_budget_exceeded", match: /larger context window.*Models & Providers/i, forbid: /PRODUCTION_KERNEL_MODEL_WINDOWS/ },
+      { lang: "en", reason: "invalid_output_limit", match: /output.*Models & Providers/i, forbid: /PRODUCTION_KERNEL_MODEL_WINDOWS/ },
+    ];
+    for (const item of cases) {
+      const f = await fixture({ status: "running", checkpointType: null, checkpointSummary: null });
+      await prisma.novelWorkflowTask.update({
+        where: { id: f.task.id },
+        data: { seedPayloadJson: JSON.stringify({ writingLanguage: item.lang }) },
+      });
+      const h = harness((input) => {
+        if (input.asset.id === "shortStoryFullAuditPrompt") {
+          throw new h.policy.ShortStoryAuditBudgetError("budget error", item.reason);
+        }
+        return output(input);
+      });
+      await h.production.run(f.task.id);
+      const stuck = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+      assert.equal(stuck.checkpointType, "step_review_required");
+      assert.match(stuck.checkpointSummary, item.match);
+      assert.doesNotMatch(stuck.checkpointSummary, item.forbid);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.SHORT_STORY_ON_V2; else process.env.SHORT_STORY_ON_V2 = previous;
+  }
 });
 
 test("a stale preview cannot clear a replan checkpoint or overwrite saved edits", async () => {
@@ -564,6 +916,83 @@ test("initial production retry preserves completed human text and only generates
   await h.production.run(f.task.id);
   assert.deepEqual(h.calls.map((call) => call.asset), ["shortStorySegmentWritePrompt", "shortStoryFullAuditPrompt"]);
   assert.deepEqual((await contents(f.novel.id)).map((segment) => segment.content), ["原文1", "原文2", "新正文3"]);
+});
+
+test("completed published revision cannot be retried through the studio or revision service", async () => {
+  const f = await fixture();
+  const h = harness(output);
+  const preview = await h.studio.previewRevision(f.novel.id, "调整第二段");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  const beforeTask = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  const beforeJob = await prisma.shortStoryRevisionJob.findUniqueOrThrow({ where: { id: preview.intentVersionId } });
+  assert.equal(beforeTask.status, "succeeded");
+  assert.equal(beforeJob.status, "completed");
+
+  const retryHarness = harness(output);
+  await assert.rejects(retryHarness.studio.retryProduction(f.novel.id), (error) =>
+    error.statusCode === 409 && error.message === "当前生成任务不需要重试。");
+  await assert.rejects(retryHarness.revision.retry(preview.intentVersionId), (error) =>
+    error.statusCode === 409 && error.message === "当前修改不需要重试。");
+  const afterTask = await prisma.novelWorkflowTask.findUniqueOrThrow({ where: { id: f.task.id } });
+  const afterJob = await prisma.shortStoryRevisionJob.findUniqueOrThrow({ where: { id: preview.intentVersionId } });
+  assert.equal(afterTask.status, beforeTask.status);
+  assert.equal(afterTask.shortStoryOperationId, preview.intentVersionId);
+  assert.equal(afterTask.updatedAt.getTime(), beforeTask.updatedAt.getTime());
+  assert.equal(afterJob.status, "completed");
+  assert.equal(afterJob.updatedAt.getTime(), beforeJob.updatedAt.getTime());
+  assert.equal(retryHarness.scheduled.length, 0);
+  assert.equal((await retryHarness.studio.getProjection(f.novel.id)).production.revisionJob.status, "completed");
+});
+
+test("completed revision retry HTTP route returns 409 and unmodified success without operation id also returns 409", async () => {
+  const f = await fixture();
+  const h = harness(output);
+  const preview = await h.studio.previewRevision(f.novel.id, "调整第二段");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  const app = require("express")();
+  app.use(require("express").json());
+  const router = require("express").Router(); h.mount(router); app.use("/novels", router);
+  app.use((error, _req, res, _next) => res.status(error.statusCode ?? 500).json({ error: error.message }));
+  const server = await new Promise((resolve) => { const opened = app.listen(0, "127.0.0.1", () => resolve(opened)); });
+  try {
+    const response = await fetch("http://127.0.0.1:" + server.address().port + "/novels/" + f.novel.id + "/short-story/retry", { method: "POST" });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, "当前生成任务不需要重试。");
+  } finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
+
+  const plain = await fixture({ status: "succeeded", checkpointType: "workflow_completed" });
+  const plainHarness = harness(output);
+  await assert.rejects(plainHarness.studio.retryProduction(plain.novel.id), (error) =>
+    error.statusCode === 409 && error.message === "当前生成任务不需要重试。");
+  assert.equal(plainHarness.scheduled.length, 0);
+});
+
+test("cancelled revision can still be retried and resumed through the revision branch", async () => {
+  const f = await fixture();
+  const h = harness(async (input) => {
+    if (input.asset.id === "shortStorySegmentWritePrompt" && input.promptInput.segment.order === 2) {
+      await prisma.novelWorkflowTask.update({ where: { id: f.task.id }, data: { status: "cancelled", cancelRequestedAt: new Date() } });
+    }
+    return output(input, "full_replan");
+  });
+  const preview = await h.studio.previewRevision(f.novel.id, "全篇改写");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await assert.rejects(h.production.run(f.task.id), /修改已停止/);
+  assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } })).status, "cancelled");
+  assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } })).shortStoryOperationId, preview.intentVersionId);
+
+  const restarted = harness((input) => output(input, "full_replan"));
+  assert.equal((await restarted.studio.retryProduction(f.novel.id)).taskId, f.task.id);
+  const queued = await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } });
+  assert.equal(queued.status, "queued");
+  assert.equal(queued.cancelRequestedAt, null);
+  assert.equal(restarted.scheduled.length, 1);
+  await restarted.production.run(f.task.id);
+  assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } })).status, "succeeded");
+  assert.equal((await prisma.shortStoryRevisionJob.findUnique({ where: { id: preview.intentVersionId } })).status, "completed");
+  assert.deepEqual((await contents(f.novel.id)).map((segment) => segment.content), ["新正文1", "新正文2", "新正文3"]);
 });
 
 test("HTTP requires explicit replan confirmation and rejects ordinary retry and unconfirmed apply", async () => {

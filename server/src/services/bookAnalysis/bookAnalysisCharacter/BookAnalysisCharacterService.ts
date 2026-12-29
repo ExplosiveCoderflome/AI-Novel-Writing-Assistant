@@ -21,6 +21,15 @@ import { BookAnalysisBudgetGuard } from "../caching/bookAnalysis.budget";
 import { BookAnalysisSourceCacheService } from "../caching/bookAnalysis.cache";
 import { buildBookAnalysisSourceScope } from "../generation/sourceScope";
 import {
+  BOOK_ANALYSIS_ENTRYPOINTS,
+  BOOK_ANALYSIS_STAGES,
+  buildBookAnalysisPromptOptions,
+  estimateBookAnalysisCallReservationTokens,
+  isBookAnalysisRequestAborted,
+  runBookAnalysisTrackedScope,
+  throwIfBookAnalysisAborted,
+} from "../shared/bookAnalysis.invocation";
+import {
   getEffectiveContent,
   normalizeMaxTokens,
   normalizeTemperature,
@@ -181,46 +190,75 @@ export class BookAnalysisCharacterService {
   async generateCharacters(
     analysisId: string,
     input: BookAnalysisCharacterGenerateInput,
+    options: { signal?: AbortSignal } = {},
   ): Promise<BookAnalysisCharacter[]> {
+    throwIfBookAnalysisAborted(options.signal);
     const characterNames = (input.characterNames ?? []).map((item) => item.trim()).filter(Boolean).slice(0, 8);
     if (characterNames.length > 0) {
       await this.upsertNamedCandidates(analysisId, characterNames);
     } else {
-      await this.identifyCharacterCandidates(analysisId);
+      await this.identifyCharacterCandidates(analysisId, {}, options);
     }
+    throwIfBookAnalysisAborted(options.signal);
     return this.generateAllCandidates(analysisId, {
       generationDepth: input.generationDepth,
       selectedDimensions: input.selectedDimensions,
       includeFailed: true,
-    });
+    }, options);
   }
 
   async identifyCharacterCandidates(
     analysisId: string,
     input: BookAnalysisCharacterIdentifyInput = {},
+    options: { signal?: AbortSignal } = {},
   ): Promise<BookAnalysisCharacter[]> {
+    throwIfBookAnalysisAborted(options.signal);
     await this.assertAnalysisWritable(analysisId);
-    const context = await this.buildGenerationContext(analysisId);
+    const context = await this.buildGenerationContext(analysisId, options.signal);
+    throwIfBookAnalysisAborted(options.signal);
     const existingCharacters = await prisma.bookAnalysisCharacter.findMany({
       where: { analysisId },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     });
-    const result = await this.promptRunner({
-      asset: bookAnalysisCharacterIdentifyPrompt,
-      promptInput: {
-        characterSystemContext: context.characterSystemContext,
-        notesText: context.notesText,
-        existingCharacters: existingCharacters.map((item) => item.name),
-        limit: Math.min(MAX_IDENTIFIED_CANDIDATES, Math.max(1, input.limit ?? MAX_IDENTIFIED_CANDIDATES)),
-      },
-      options: {
-        provider: context.provider,
-        model: context.model,
-        temperature: context.temperature,
-        maxTokens: context.maxTokens,
-      },
-    });
-    await new BookAnalysisBudgetGuard(analysisId).onSectionFinished(result.meta.tokenUsage);
+    const budgetGuard = new BookAnalysisBudgetGuard(analysisId);
+    const result = await runBookAnalysisTrackedScope(
+      analysisId,
+      BOOK_ANALYSIS_STAGES.helperCharacterIdentify,
+      () => budgetGuard.runWithReservation({
+        estimatedTokens: estimateBookAnalysisCallReservationTokens({
+          inputChars: context.characterSystemContext.length + context.notesText.length,
+          maxTokens: context.maxTokens,
+          fallbackOutputTokens: 2000,
+        }),
+        allowLastSlotWhenIdle: true,
+        signal: options.signal,
+      }, async (scope) => {
+        const promptResult = await this.promptRunner({
+          asset: bookAnalysisCharacterIdentifyPrompt,
+          promptInput: {
+            characterSystemContext: context.characterSystemContext,
+            notesText: context.notesText,
+            existingCharacters: existingCharacters.map((item) => item.name),
+            limit: Math.min(MAX_IDENTIFIED_CANDIDATES, Math.max(1, input.limit ?? MAX_IDENTIFIED_CANDIDATES)),
+          },
+          options: buildBookAnalysisPromptOptions({
+            provider: context.provider,
+            model: context.model,
+            temperature: context.temperature,
+            maxTokens: context.maxTokens,
+            signal: options.signal,
+            timeoutKind: "helper",
+            stage: BOOK_ANALYSIS_STAGES.helperCharacterIdentify,
+            entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.characterIdentify,
+            taskId: analysisId,
+          }),
+        });
+        scope.reportUsage(promptResult.meta?.tokenUsage);
+        throwIfBookAnalysisAborted(options.signal);
+        return promptResult;
+      }),
+    );
+    throwIfBookAnalysisAborted(options.signal);
 
     const candidates = Array.isArray(result.output?.candidates)
       ? result.output.candidates.slice(0, MAX_IDENTIFIED_CANDIDATES)
@@ -239,11 +277,14 @@ export class BookAnalysisCharacterService {
     analysisId: string,
     characterId: string,
     input: BookAnalysisCharacterProfileGenerateInput,
+    options: { signal?: AbortSignal } = {},
   ): Promise<BookAnalysisCharacter> {
+    throwIfBookAnalysisAborted(options.signal);
     await this.assertAnalysisWritable(analysisId);
-    const context = await this.buildGenerationContext(analysisId);
+    const context = await this.buildGenerationContext(analysisId, options.signal);
+    throwIfBookAnalysisAborted(options.signal);
     const budgetGuard = new BookAnalysisBudgetGuard(analysisId);
-    await this.runProfileGeneration(analysisId, characterId, input, context, budgetGuard);
+    await this.runProfileGeneration(analysisId, characterId, input, context, budgetGuard, options.signal);
     const rows = await prisma.bookAnalysisCharacter.findMany({
       where: { id: characterId, analysisId },
       include: {
@@ -269,7 +310,9 @@ export class BookAnalysisCharacterService {
   async generateAllCandidates(
     analysisId: string,
     input: BookAnalysisCharacterBatchGenerateInput,
+    options: { signal?: AbortSignal } = {},
   ): Promise<BookAnalysisCharacter[]> {
+    throwIfBookAnalysisAborted(options.signal);
     await this.assertAnalysisWritable(analysisId);
     const statuses = input.includeFailed ? ["candidate", "failed"] : ["candidate"];
     const candidates = await prisma.bookAnalysisCharacter.findMany({
@@ -283,19 +326,23 @@ export class BookAnalysisCharacterService {
       return this.listCharacters(analysisId);
     }
 
-    const context = await this.buildGenerationContext(analysisId);
+    const context = await this.buildGenerationContext(analysisId, options.signal);
     const budgetGuard = new BookAnalysisBudgetGuard(analysisId);
     let nextIndex = 0;
     let stopped = false;
     const worker = async () => {
       while (!stopped) {
+        if (options.signal?.aborted) {
+          stopped = true;
+          throwIfBookAnalysisAborted(options.signal);
+        }
         const candidate = candidates[nextIndex];
         nextIndex += 1;
         if (!candidate) {
           return;
         }
         try {
-          await this.runProfileGeneration(analysisId, candidate.id, input, context, budgetGuard);
+          await this.runProfileGeneration(analysisId, candidate.id, input, context, budgetGuard, options.signal);
         } catch (error) {
           stopped = true;
           throw error;
@@ -307,7 +354,8 @@ export class BookAnalysisCharacterService {
     return this.listCharacters(analysisId);
   }
 
-  private async buildGenerationContext(analysisId: string): Promise<CharacterGenerationContext> {
+  private async buildGenerationContext(analysisId: string, signal?: AbortSignal): Promise<CharacterGenerationContext> {
+    throwIfBookAnalysisAborted(signal);
     const analysis = await prisma.bookAnalysis.findUnique({
       where: { id: analysisId },
       include: {
@@ -335,6 +383,7 @@ export class BookAnalysisCharacterService {
       temperature,
       sectionMaxTokens: maxTokens,
       sourceScopeKey: sourceScope.sourceScopeKey,
+      signal,
     });
     const characterSystemSection = analysis.sections.find((section) => section.sectionKey === "character_system");
     return {
@@ -427,7 +476,9 @@ export class BookAnalysisCharacterService {
     input: BookAnalysisCharacterProfileGenerateInput,
     context: CharacterGenerationContext,
     budgetGuard: BookAnalysisBudgetGuard,
+    signal?: AbortSignal,
   ): Promise<void> {
+    throwIfBookAnalysisAborted(signal);
     const character = await prisma.bookAnalysisCharacter.findFirst({
       where: { id: characterId, analysisId },
       include: {
@@ -438,6 +489,7 @@ export class BookAnalysisCharacterService {
     if (!character) {
       throw new AppError("Book analysis character not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterNotFound" } });
     }
+    const previousStatus = character.status === "generating" ? "candidate" : character.status;
     await prisma.bookAnalysisCharacter.update({
       where: { id: characterId },
       data: {
@@ -458,30 +510,54 @@ export class BookAnalysisCharacterService {
           occurringChapters,
         })
         : { promptBlock: "", evidence: [], chunkIds: [] };
-      const result = await this.promptRunner({
-        asset: bookAnalysisCharacterProfilePrompt,
-        promptInput: {
-          generationDepth,
-          selectedDimensions,
-          character: {
-            name: character.name,
-            role: character.role,
-            briefDescription: character.briefDescription,
-            importance: character.importance,
-            occurringChapters,
-          },
-          characterSystemContext: context.characterSystemContext,
-          notesText: context.notesText,
-          ragEvidenceText: ragEvidence.promptBlock,
-        },
-        options: {
-          provider: context.provider,
-          model: context.model,
-          temperature: context.temperature,
-          maxTokens: context.maxTokens,
-        },
-      });
-      await budgetGuard.onSectionFinished(result.meta.tokenUsage);
+      throwIfBookAnalysisAborted(signal);
+      const result = await runBookAnalysisTrackedScope(
+        analysisId,
+        BOOK_ANALYSIS_STAGES.helperCharacterProfile,
+        () => budgetGuard.runWithReservation({
+          estimatedTokens: estimateBookAnalysisCallReservationTokens({
+            inputChars: context.characterSystemContext.length + context.notesText.length + ragEvidence.promptBlock.length,
+            maxTokens: context.maxTokens,
+            fallbackOutputTokens: 2800,
+          }),
+          allowLastSlotWhenIdle: true,
+          signal,
+        }, async (scope) => {
+          const promptResult = await this.promptRunner({
+            asset: bookAnalysisCharacterProfilePrompt,
+            promptInput: {
+              generationDepth,
+              selectedDimensions,
+              character: {
+                name: character.name,
+                role: character.role,
+                briefDescription: character.briefDescription,
+                importance: character.importance,
+                occurringChapters,
+              },
+              characterSystemContext: context.characterSystemContext,
+              notesText: context.notesText,
+              ragEvidenceText: ragEvidence.promptBlock,
+            },
+            options: buildBookAnalysisPromptOptions({
+              provider: context.provider,
+              model: context.model,
+              temperature: context.temperature,
+              maxTokens: context.maxTokens,
+              signal,
+              timeoutKind: "helper",
+              stage: BOOK_ANALYSIS_STAGES.helperCharacterProfile,
+              entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.characterProfile,
+              taskId: analysisId,
+              itemKey: characterId,
+            }),
+          });
+          scope.reportUsage(promptResult.meta?.tokenUsage);
+          throwIfBookAnalysisAborted(signal);
+          return promptResult;
+        }),
+      );
+      throwIfBookAnalysisAborted(signal);
       const row = result.output?.character;
       const totalTokens = result.meta.tokenUsage?.totalTokens ?? 0;
       const name = typeof row?.name === "string" ? row.name.trim() : character.name;
@@ -520,6 +596,16 @@ export class BookAnalysisCharacterService {
         scenes: Array.isArray(row?.scenes) ? row.scenes : [],
       });
     } catch (error) {
+      if (isBookAnalysisRequestAborted(error, signal)) {
+        await prisma.bookAnalysisCharacter.update({
+          where: { id: characterId },
+          data: {
+            status: previousStatus,
+            lastGenerationError: null,
+          },
+        }).catch(() => undefined);
+        throw error;
+      }
       const message = error instanceof Error ? error.message : String(error);
       await prisma.bookAnalysisCharacter.update({
         where: { id: characterId },

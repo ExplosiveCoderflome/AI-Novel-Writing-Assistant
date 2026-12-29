@@ -7,8 +7,7 @@ const fields=['tenantId','ownerType','ownerId','novelId','worldId','characterRol
 const scope=()=>require('../dist/services/rag/execution');
 const ports=()=>({retrieve:async(_query,_options,run)=>run(),request:async(_input,send)=>send()});
 function embedding(){const service=new EmbeddingService();
- service.resolveRuntimeSettings=async()=>({provider:'test',model:'embedding'});service.resolveApiKey=async()=> 'secret-never-persist';
- service.resolveBaseUrl=async()=> 'https://private.test/v1';return service;}
+ service.resolveRuntimeSettings=async()=>({provider:'test',model:'embedding'});service.resolveConnection=async()=>({apiKey:'secret-never-persist',baseUrl:'https://private.test/v1'});return service;}
 test('read-only vector checks issue only GET and reject missing collections or payload indexes',async t=>{
  const original=global.fetch;let missing=false,indexMissing=false;const calls=[];
  global.fetch=async(url,options={})=>{calls.push(options.method??'GET');return missing?new Response('{}',{status:404}):Response.json({result:{config:{params:{vectors:{size:3}}},payload_schema:Object.fromEntries(fields.filter(f=>!indexMissing||f!=='tenantId').map(f=>[f,{data_type:'keyword'}]))}});};

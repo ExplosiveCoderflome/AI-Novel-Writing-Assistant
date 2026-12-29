@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ModelSettingsDialog } from "@/pages/settings/models/ModelSettingsDialog";
 import { DemoModelContext, useDemoModelConnection } from "./useDemoModelConnection";
 import { formatDemoTokenBudget, requiresModelCorrection } from "@/lib/demo";
+import { isDemoRouteAvailable } from "@/lib/demoRoutePolicy";
 
 export interface DemoComplianceInfo {
   reportUrl: string | null;
@@ -23,10 +24,7 @@ export interface DemoSession {
 const DemoContext = createContext<DemoSession | null>(null);
 export function useDemoSession() { return useContext(DemoContext); }
 
-const unavailable = ["/knowledge", "/settings", "/market-radar", "/comic", "/drama", "/book-analysis", "/auto-director", "/manuscripts", "/chat", "/chat-legacy", "/novels/import-manuscript", "/creative-hub", "/prompt-workbench"];
-export function isDemoRouteAvailable(path: string) {
-  return !unavailable.some(prefix => path === prefix || path.startsWith(`${prefix}/`));
-}
+export { isDemoRouteAvailable };
 export function DemoRuntime({ session, children }: { session: DemoSession; children: ReactNode }) {
   const { i18n } = useUiTranslation("demo");
   const { pathname } = useLocation();

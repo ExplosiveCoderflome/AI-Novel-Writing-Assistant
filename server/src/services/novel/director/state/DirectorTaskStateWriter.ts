@@ -64,6 +64,24 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value) ?? String(value);
 }
 
+function normalizeLaunchLlm(launch: DirectorTaskState["launch"]): {
+  provider?: DirectorLLMOptions["provider"];
+  model?: string;
+  temperature?: number;
+} {
+  return {
+    provider: typeof launch.provider === "string" && launch.provider.trim()
+      ? launch.provider.trim() as DirectorLLMOptions["provider"]
+      : undefined,
+    model: typeof launch.model === "string" && launch.model.trim()
+      ? launch.model.trim()
+      : undefined,
+    temperature: typeof launch.temperature === "number" && Number.isFinite(launch.temperature)
+      ? launch.temperature
+      : undefined,
+  };
+}
+
 function findLaunchContractConflict(
   current: DirectorTaskState,
   incoming: DirectorTaskState,
@@ -183,7 +201,10 @@ export class DirectorTaskStateWriter {
       }
       if (options.replaceLaunchContract === "candidate_confirmation"
         && (currentTask?.lane !== "auto_director" || currentTask.novelId !== null)) {
-        throw new Error("Candidate confirmation can replace the launch contract only for an unbound auto director task.");
+        throw new AppError("只有尚未立项的自动导演开书任务才能确认候选方向。", 409, {
+          code: "DIRECTOR_CANDIDATE_CONFIRMATION_CONFLICT",
+          uiMessage: { key: "serviceErrors:directorCandidateConfirmationRequiresUnboundTask" },
+        });
       }
       if (currentTask?.lane === "auto_director") {
         const currentState = readDirectorTaskState(currentTask);
@@ -210,15 +231,66 @@ export class DirectorTaskStateWriter {
         // Candidate services echo their effective model when persisting progress. Keep the
         // original launch fields intact, including when the author starts another round.
         const override = currentState.run.llmOverride;
-        if (!mayReplaceLaunchContract && currentTask.directorVersion === "v2" && !currentTask.novelId && override) {
-          expectedSeedPayload = currentTask.seedPayloadJson;
-          const { provider, model, temperature, ...launch } = directorState.launch;
-          if (options.prepareOpeningCommand && provider && model) {
-            directorState = { launch, run: { ...directorState.run, llmOverride: { provider, model, temperature: temperature ?? undefined } } };
-          } else if ((provider && provider !== override.provider) || (model && model !== override.model)
-            || (temperature != null && temperature !== override.temperature)) {
-            throw new AppError("开书模型已变化，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:openingRetryChanged" } });
-          } else {
+        const savedLaunchLlm = normalizeLaunchLlm(currentState.launch);
+        const incomingLlm = normalizeLaunchLlm(directorState.launch);
+        const hasSavedLaunchModel = Boolean(
+          savedLaunchLlm.provider
+          || savedLaunchLlm.model
+          || savedLaunchLlm.temperature !== undefined,
+        );
+        const hasPersistedNullLaunchModel = currentState.launch.provider === null
+          || currentState.launch.model === null
+          || currentState.launch.temperature === null;
+
+        if (!mayReplaceLaunchContract && !currentTask.novelId) {
+          if (options.prepareOpeningCommand && (override || hasSavedLaunchModel || hasPersistedNullLaunchModel)) {
+            const baseline = {
+              provider: override?.provider ?? savedLaunchLlm.provider,
+              model: override?.model ?? savedLaunchLlm.model,
+              temperature: override?.temperature ?? savedLaunchLlm.temperature,
+            };
+            const incomingSpecifiesModel = incomingLlm.provider !== undefined || incomingLlm.model !== undefined;
+            const nextProvider = incomingLlm.provider ?? baseline.provider;
+            const nextModel = incomingLlm.model ?? baseline.model;
+            const nextTemperature = incomingLlm.temperature !== undefined
+              ? incomingLlm.temperature
+              : (incomingSpecifiesModel ? undefined : baseline.temperature);
+            const modelChanged = Boolean(
+              override
+              || (nextProvider && nextProvider !== savedLaunchLlm.provider)
+              || (nextModel && nextModel !== savedLaunchLlm.model)
+              || (incomingLlm.temperature !== undefined && incomingLlm.temperature !== savedLaunchLlm.temperature),
+            );
+            const { provider: _provider, model: _model, temperature: _temperature, ...launch } = directorState.launch;
+            if (modelChanged && (nextProvider || nextModel || nextTemperature !== undefined)) {
+              expectedSeedPayload = currentTask.seedPayloadJson;
+              directorState = {
+                launch,
+                run: {
+                  ...directorState.run,
+                  llmOverride: {
+                    ...(nextProvider ? { provider: nextProvider } : {}),
+                    ...(nextModel ? { model: nextModel } : {}),
+                    ...(nextTemperature !== undefined ? { temperature: nextTemperature } : {}),
+                  },
+                },
+              };
+            } else {
+              // Preserve saved launch baseline verbatim when incoming command keeps the same model (avoids null vs undefined false conflicts).
+              directorState = { ...directorState, launch };
+            }
+          } else if (!options.prepareOpeningCommand && override) {
+            expectedSeedPayload = currentTask.seedPayloadJson;
+            const { provider: _provider, model: _model, temperature: rawTemperature, ...launch } = directorState.launch;
+            const temperatureMismatch = (incomingLlm.temperature !== undefined && incomingLlm.temperature !== override.temperature)
+              || (rawTemperature === null && override.temperature !== undefined);
+            if ((incomingLlm.provider !== undefined && incomingLlm.provider !== override.provider)
+              || (incomingLlm.model !== undefined && incomingLlm.model !== override.model)
+              || temperatureMismatch) {
+              throw new AppError("开书模型已变化，请刷新后重试。", 409, {
+                uiMessage: { key: "serviceErrors:openingRetryChanged" },
+              });
+            }
             directorState = { ...directorState, launch };
           }
         }
@@ -226,7 +298,15 @@ export class DirectorTaskStateWriter {
           ? null
           : findLaunchContractConflict(currentState, directorState, currentTask.novelId === null, options.updateCandidateReference);
         if (launchConflict) {
-          throw new Error(`Director launch contract is immutable after task creation (${launchConflict}).`);
+          throw new AppError(
+            "导演任务创建后的初始启动配置不可直接修改，请刷新页面或在任务重试中切换设置。",
+            409,
+            {
+              code: "DIRECTOR_LAUNCH_CONTRACT_IMMUTABLE",
+              conflictField: launchConflict,
+              uiMessage: { key: "serviceErrors:directorLaunchContractImmutable" },
+            },
+          );
         }
         directorState = {
           launch: mayReplaceLaunchContract
@@ -234,7 +314,7 @@ export class DirectorTaskStateWriter {
             : mergeLaunchState(currentState.launch, directorState.launch),
           run: { ...currentState.run, ...directorState.run },
         };
-        if (options.replaceLaunchContract === "candidate_confirmation" && currentTask.directorVersion === "v2") {
+        if (options.replaceLaunchContract === "candidate_confirmation") {
           delete directorState.run.llmOverride;
         }
         replacePersistedState = mayReplaceLaunchContract || Boolean(options.updateCandidateReference);

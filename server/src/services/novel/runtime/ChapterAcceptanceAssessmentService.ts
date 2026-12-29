@@ -27,7 +27,7 @@ import { openConflictService } from "../../state/OpenConflictService";
 import { normalizeScore } from "../novelP0Utils";
 import { detectProseQuality } from "./proseQuality/ProseQualityDetector";
 import { ChapterContentVersionConflictError, hashChapterContent } from "./lifecycle";
-import { buildAcceptanceCacheIdentity, isAcceptanceStyleReviewEnabled, applyAcceptanceStyleContext, buildAcceptanceStyleReport,
+import { buildAcceptanceCacheIdentity, prepareAcceptanceExecution, prepareAcceptancePromptInputs, type PreparedAcceptanceExecution, isAcceptanceStyleReviewEnabled, applyAcceptanceStyleContext, buildAcceptanceStyleReport,
   getAcceptanceStyleRuleIds, applyAcceptanceStyleRepairPolicy, buildAcceptanceStyleSignals, getAcceptanceNarrativePov, describeAcceptanceFailure,
   currentChapterReviewRetryBudget, createTransientChapterReviewRetryBudget, ReviewRetryPersistenceError } from "./acceptance";
 
@@ -49,6 +49,8 @@ export interface ChapterAcceptanceAssessmentInput {
   persist?: boolean;
   /** Optional content hash fence checked before persisting acceptance reports. */
   expectedContentHash?: string | null;
+  /** Optional pre-prepared execution shared with cache identity to eliminate duplicate resolution. */
+  preparedExecution?: PreparedAcceptanceExecution;
   /** Optional execution ownership check re-verified inside persistence transaction. */
   assertExecutionOwnership?: () => Promise<void>;
   /** Optional per-chapter serialized write wrapper for persistence. */
@@ -73,6 +75,33 @@ const ALL_LENGTH_CODE_SET = new Set<string>([
   ...CHAPTER_UNDER_LENGTH_ISSUE_CODES,
   ...CHAPTER_OVER_LENGTH_ISSUE_CODES,
 ]);
+
+let acceptanceSideEffectWarningCount = 0;
+
+function warnAcceptanceSideEffectFailure(
+  operation: string,
+  input: Pick<ChapterAcceptanceAssessmentInput, "novelId" | "chapterId">,
+  error: unknown,
+): void {
+  acceptanceSideEffectWarningCount += 1;
+  const message = error instanceof Error ? error.message : String(error);
+  const sanitized = message
+    .replace(/(Bearer\s+)[A-Za-z0-9._\-+/=]+/gi, "$1[REDACTED]")
+    .replace(/\b(sk-[A-Za-z0-9_\-]{8,})\b/g, "[REDACTED_KEY]")
+    .slice(0, 240);
+  console.warn(
+    `[chapter-runtime] acceptance_side_effect_failed operation=${operation} count=${acceptanceSideEffectWarningCount} novelId=${input.novelId} chapterId=${input.chapterId} error=${JSON.stringify(sanitized)}`,
+  );
+}
+
+export function getAcceptanceSideEffectWarningCount(): number {
+  return acceptanceSideEffectWarningCount;
+}
+
+export function resetAcceptanceSideEffectWarningCountForTests(): void {
+  acceptanceSideEffectWarningCount = 0;
+}
+
 const ISSUE_SEVERITY_RANK: Record<AcceptanceIssue["severity"], number> = {
   critical: 0,
   high: 1,
@@ -694,7 +723,14 @@ function buildFallbackAssessment(failure: ReturnType<typeof describeAcceptanceFa
 }
 
 export class ChapterAcceptanceAssessmentService {
+  async prepareExecution(input: ChapterAcceptanceAssessmentInput): Promise<PreparedAcceptanceExecution> {
+    return input.preparedExecution ?? prepareAcceptanceExecution(input);
+  }
+
   async getCacheIdentity(input: ChapterAcceptanceAssessmentInput): Promise<string> {
+    if (input.preparedExecution) {
+      return input.preparedExecution.cacheIdentity;
+    }
     return buildAcceptanceCacheIdentity(input);
   }
 
@@ -753,7 +789,10 @@ export class ChapterAcceptanceAssessmentService {
         chapterOrder: input.chapterOrder,
         sourceSnapshotId: null,
         auditReports,
-      }).catch(() => null);
+      }).catch((error: unknown) => {
+        warnAcceptanceSideEffectFailure("open_conflict_sync", input, error);
+        return null;
+      });
     }
     return {
       assessment: normalized,
@@ -776,48 +815,56 @@ export class ChapterAcceptanceAssessmentService {
       chapterOrder: input.chapterOrder,
       sourceSnapshotId: null,
       auditReports,
-    }).catch(() => null);
+    }).catch((error: unknown) => {
+      warnAcceptanceSideEffectFailure("open_conflict_sync_persist", input, error);
+      return null;
+    });
     return { ...result, auditReports };
   }
 
   private async invokeAssessment(input: ChapterAcceptanceAssessmentInput): Promise<ChapterAcceptanceAssessmentOutput> {
-    const fallbackBlocks = input.contextPackage.chapterReviewContext
-      ? buildChapterReviewContextBlocks(input.contextPackage.chapterReviewContext)
-      : [];
-    const resolvedContext = await resolvePromptContextBlocksForAsset({
-      asset: chapterAcceptanceAssessmentPrompt,
-      executionContext: {
-        entrypoint: "chapter_pipeline",
-        novelId: input.novelId,
-        chapterId: input.chapterId,
-        metadata: {
-          chapterReviewContext: input.contextPackage.chapterReviewContext,
+    // Unified path: when quality-gate (or callers) pass preparedExecution, reuse frozen
+    // messages + resolvedModel with no second prompt render or route resolution.
+    if (input.preparedExecution) {
+      const prepared = input.preparedExecution;
+      const result = await runStructuredPrompt({
+        asset: chapterAcceptanceAssessmentPrompt,
+        promptInput: prepared.promptInput,
+        contextBlocks: prepared.contextBlocks,
+        frozenMessages: prepared.messages,
+        frozenContext: prepared.context,
+        options: {
+          provider: prepared.resolvedModel.provider ?? input.provider,
+          model: prepared.resolvedModel.model ?? input.model,
+          temperature: prepared.resolvedModel.temperature ?? prepared.temperature,
+          maxTokens: prepared.resolvedModel.maxTokens,
+          automaticMaxTokens: prepared.automaticMaxTokens,
+          reasoningEnabled: prepared.resolvedModel.reasoningEnabled,
+          reasoningEffort: prepared.resolvedModel.reasoningEffort ?? null,
+          baseURL: prepared.resolvedModel.baseURL,
+          requestProtocol: prepared.resolvedModel.requestProtocol ?? null,
+          structuredStrategy: prepared.resolvedModel.structuredStrategy ?? null,
+          novelId: input.novelId,
+          chapterId: input.chapterId,
+          stage: "chapter_acceptance",
+          triggerReason: "chapter_acceptance_assessment",
         },
-      },
-      fallbackBlocks: applyAcceptanceStyleContext(input.contextPackage, fallbackBlocks),
-    });
+      });
+      return result.output;
+    }
+
+    // Direct assess() callers (tests / legacy) still prepare prompt inputs once and let the
+    // runner resolve the model on the real send path.
+    const prepared = await prepareAcceptancePromptInputs(input);
     const result = await runStructuredPrompt({
       asset: chapterAcceptanceAssessmentPrompt,
-      promptInput: {
-        novelTitle: input.novelTitle,
-        chapterOrder: input.chapterOrder,
-        chapterTitle: input.chapterTitle,
-        targetWordCount: input.targetWordCount ?? null,
-        content: input.content,
-        previousChapterContent: input.contextPackage.previousChapterContent,
-        styleReviewEnabled: isAcceptanceStyleReviewEnabled(input.contextPackage),
-        styleRuleIds: getAcceptanceStyleRuleIds(input.contextPackage),
-        expectedNarrativePov: getAcceptanceNarrativePov(input.contextPackage),
-        repairReviewBaseline: input.repairReviewBaseline,
-        styleRewriteBaseline: input.styleRewriteBaseline,
-        styleSignals: buildAcceptanceStyleSignals(input.contextPackage, input.content),
-      },
-      contextBlocks: applyAcceptanceStyleContext(input.contextPackage, resolvedContext.blocks),
+      promptInput: prepared.promptInput,
+      contextBlocks: prepared.contextBlocks,
       options: {
         provider: input.provider,
         model: input.model,
-        temperature: Math.min(input.temperature ?? 0.2, 0.35),
-        maxTokens: resolveChapterAcceptanceOutputTokens(input),
+        temperature: prepared.temperature,
+        automaticMaxTokens: prepared.automaticMaxTokens,
         novelId: input.novelId,
         chapterId: input.chapterId,
         stage: "chapter_acceptance",

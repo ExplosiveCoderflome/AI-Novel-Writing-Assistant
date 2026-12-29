@@ -149,6 +149,8 @@ export interface ShortStoryProjection {
   novel: {
     id: string;
     title: string;
+    description?: string | null;
+    bookSellingPoint?: string | null;
     writingLanguage: WritingLanguage;
     narrativeForm: NarrativeForm;
     targetWordCount: number;

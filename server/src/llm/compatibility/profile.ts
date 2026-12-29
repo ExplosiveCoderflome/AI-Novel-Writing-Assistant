@@ -21,6 +21,9 @@ export type ModelCapabilityProfile = z.infer<typeof capabilityProfileSchema>;
 export interface ModelIdentity { provider: LLMProvider; model?: string; baseURL?: string; requestProtocol?: ModelRouteRequestProtocol }
 export function modelId(model?: string): string { return (model ?? "").trim().toLowerCase().split("/").at(-1) ?? ""; }
 export function modelHost(baseURL?: string): string { return baseURL ? new URL(baseURL).host.toLowerCase() : ""; }
+export function providerIdentityPrefix(provider: string): string {
+  return encodeURIComponent(JSON.stringify([provider]).slice(0, -1) + ",");
+}
 export function identityKey(input: ModelIdentity): string {
   return encodeURIComponent(JSON.stringify([input.provider, (input.model ?? "").trim().toLowerCase(), modelHost(input.baseURL)]));
 }

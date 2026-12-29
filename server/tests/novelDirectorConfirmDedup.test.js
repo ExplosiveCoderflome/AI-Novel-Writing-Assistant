@@ -250,6 +250,8 @@ test("confirm runtime creates the novel through the standard runtime node", asyn
         taskRow = {
           id: "task_dedup_demo",
           lane: "auto_director",
+          status: "running",
+          cancelRequestedAt: null,
           novelId: novelId ?? null,
           seedPayloadJson: JSON.stringify(seedPayload),
           resumeTargetJson: novelId ? buildResumeTargetJson(novelId, "task_dedup_demo") : null,
@@ -275,7 +277,7 @@ test("confirm runtime creates the novel through the standard runtime node", asyn
       markTaskFailed: async (_taskId, message) => {
         calls.push(["markTaskFailed", message]);
       },
-      getTaskByIdWithoutHealing: async () => null,
+      getTaskByIdWithoutHealing: async () => taskRow,
     },
     novelContextService: {
       createNovel: async (payload) => {
@@ -366,4 +368,105 @@ test("confirm runtime creates the novel through the standard runtime node", asyn
   assert.ok(calls.some((call) => call[0] === "attachNovelToTask" && call[1] === "novel_created_demo"));
   assert.equal(taskRow.novelId, "novel_created_demo");
   assert.equal(JSON.parse(taskRow.seedPayloadJson).directorSession.phase, "story_macro");
+});
+
+test("confirm runtime aborts before novel creation when task is cancelled during platform recommendation", async (t) => {
+  let taskRow = null;
+  let createCalls = 0;
+  stubDatabaseMethod(t, prisma.novelWorkflowTask, "findUnique", async ({ where }) => {
+    assert.equal(where.id, "task_dedup_cancel");
+    return taskRow;
+  });
+  const input = buildDirectorInput({
+    workflowTaskId: "task_dedup_cancel",
+    targetAudience: "新手作者",
+    bookSellingPoint: "低门槛完成整本书",
+    competingFeel: "稳定推进",
+    first30ChapterPromise: "前 30 章持续兑现成长",
+    commercialTags: ["AI 写作", "长篇完成"],
+    writingPlatformPreference: "ai_recommend",
+  });
+  const originals = {
+    resolveRequired: novelCreateResourceRecommendationService.resolveRequired,
+    snapshot: writingPlatformProfileService.snapshot,
+    runStructuredPrompt: promptRunner.runStructuredPrompt,
+  };
+  novelCreateResourceRecommendationService.resolveRequired = async () => ({
+    genreId: "genre_demo",
+    primaryStoryModeId: "story_mode_demo",
+    secondaryStoryModeId: null,
+    recommendation: {
+      summary: "稳定的测试推荐",
+      genre: { id: "genre_demo", name: "测试题材", path: "测试题材", reason: "测试选择" },
+      primaryStoryMode: { id: "story_mode_demo", name: "测试推进", path: "测试推进", reason: "测试选择" },
+      secondaryStoryMode: null,
+    },
+  });
+  writingPlatformProfileService.snapshot = async () => {
+    throw new Error("platform snapshot should not run after cancellation");
+  };
+  promptRunner.runStructuredPrompt = async () => {
+    taskRow = { ...taskRow, status: "cancelled", cancelRequestedAt: new Date("2026-12-25T05:00:00.000Z") };
+    return { output: { platform: "fanqie_free" } };
+  };
+  const runtime = new NovelDirectorConfirmRuntime({
+    workflowService: {
+      bootstrapTask: async ({ novelId, seedPayload }) => {
+        taskRow = {
+          id: "task_dedup_cancel",
+          lane: "auto_director",
+          status: "running",
+          cancelRequestedAt: null,
+          novelId: novelId ?? null,
+          seedPayloadJson: JSON.stringify(seedPayload),
+          resumeTargetJson: null,
+        };
+        return taskRow;
+      },
+      getTaskById: async () => taskRow,
+      updateTaskWithRetry: async ({ data }) => {
+        taskRow = { ...taskRow, ...data };
+        return taskRow;
+      },
+      claimAutoDirectorNovelCreation: async () => ({ status: "claimed" }),
+      markTaskRunning: async () => {},
+      attachNovelToTask: async () => {
+        throw new Error("attachNovelToTask should not run after cancellation");
+      },
+      markTaskFailed: async () => {},
+      getTaskByIdWithoutHealing: async () => taskRow,
+    },
+    novelContextService: {
+      createNovel: async () => {
+        createCalls += 1;
+        return buildNovel("should_not_exist");
+      },
+      getNovelById: async (id) => buildNovel(id),
+    },
+    directorRuntime: {
+      initializeRun: async () => {},
+      analyzeWorkspace: async () => ({ inventory: { artifacts: [] } }),
+    },
+    runtimeOrchestrator: {
+      runStepModule: async ({ runner }) => runner(),
+      markRunning: async () => {},
+    },
+    pipelineRuntime: {
+      runPipeline: async () => {},
+    },
+    buildDirectorSeedPayload: (directorInput, novelId, extra) => ({ novelId, ...extra }),
+    enrichDirectorStyleContext: async (value) => value,
+    ensurePrimaryNovelStyleBinding: async () => {},
+    withWorkflowTaskUsage: async (_taskId, runner) => runner(),
+    scheduleBackgroundRun: () => {},
+  });
+
+  try {
+    await assert.rejects(() => runtime.confirmCandidate(input), /WORKFLOW_TASK_CANCELLED/);
+    assert.equal(createCalls, 0);
+  } finally {
+    novelCreateResourceRecommendationService.resolveRequired = originals.resolveRequired;
+    writingPlatformProfileService.snapshot = originals.snapshot;
+    promptRunner.runStructuredPrompt = originals.runStructuredPrompt;
+  }
 });

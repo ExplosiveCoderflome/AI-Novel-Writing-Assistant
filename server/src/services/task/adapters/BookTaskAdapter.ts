@@ -92,6 +92,7 @@ export class BookTaskAdapter {
       for (const row of rows) {
         const liveStatus = resolveLiveBookAnalysisStatus({
           status: row.status,
+          pendingManualRecovery: row.pendingManualRecovery,
           currentStage: row.currentStage,
           heartbeatAt: row.heartbeatAt,
         });
@@ -187,6 +188,7 @@ export class BookTaskAdapter {
     }
     const liveStatus = resolveLiveBookAnalysisStatus({
       status: row.status,
+      pendingManualRecovery: row.pendingManualRecovery,
       currentStage: row.currentStage,
       heartbeatAt: row.heartbeatAt,
     });

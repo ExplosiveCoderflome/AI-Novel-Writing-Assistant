@@ -1,5 +1,6 @@
+import { creativeCheckInstruction, renderCreativeRequirements, validateCreativeCheck } from "../shared/creativeRequirements";
 import { sanitizeLooseWorldObject, normalizeWorldStructureSectionPayload } from "./domain/structuredPayload";
-import type { WorldReferenceMode } from "@ai-novel/shared/types/worldWizard";
+import { buildReferenceModeLabel, buildReferencePrompt } from "./worldReferenceInput";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import type { PromptAsset } from "../../core/promptTypes";
@@ -36,24 +37,12 @@ import {
   buildStructureSectionInstructions,
 } from "../../../services/world/worldServiceShared";
 
-function buildReferenceModeLabel(mode: WorldReferenceMode | null | undefined): string {
-  switch (mode) {
-    case "extract_base":
-      return "提取原作世界基底";
-    case "tone_rebuild":
-      return "借用原作气质与结构重建";
-    case "adapt_world":
-    default:
-      return "基于原作做架空改造";
-  }
-}
-
 export const worldReferenceInspirationPrompt: PromptAsset<
   WorldReferenceInspirationPromptInput,
   z.infer<typeof worldReferenceInspirationPayloadSchema>
 > = {
   id: "world.reference.inspiration",
-  version: "v1",
+  version: "v2",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -188,7 +177,7 @@ export const worldReferenceInspirationPrompt: PromptAsset<
       "2. conceptCard、anchors、seedPackage 三部分必须互相一致，不得彼此打架。",
       "3. 优先保留对后续世界改造最有用的硬结构，不要被零碎细节拖走。",
     ].join("\n")),
-    new HumanMessage(input.userPrompt),
+    new HumanMessage(buildReferencePrompt(input)),
   ],
 };
 
@@ -279,7 +268,7 @@ export const worldInspirationConceptCardPrompt: PromptAsset<
   z.infer<typeof worldConceptCardSchema>
 > = {
   id: "world.inspiration.concept_card",
-  version: "v1",
+  version: "v2",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -352,6 +341,7 @@ export const worldInspirationConceptCardPrompt: PromptAsset<
       "3. 结果必须适合进入后续世界观设计流程，而不是停留在灵感随笔层。",
     ].join("\n")),
     new HumanMessage([
+      renderCreativeRequirements(input.requirements),
       `模式=${input.mode}`,
       `世界类型提示=${input.worldTypeHint}`,
       `灵感文本=${input.promptText}`,
@@ -422,7 +412,7 @@ export const worldPropertyOptionsPrompt: PromptAsset<
   z.infer<typeof worldPropertyOptionsPayloadSchema>
 > = {
   id: "world.property_options.generate",
-  version: "v1",
+  version: "v2",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -430,8 +420,16 @@ export const worldPropertyOptionsPrompt: PromptAsset<
     maxTokensBudget: 0,
   },
   outputSchema: worldPropertyOptionsPayloadSchema,
+  postValidate: (output, input) => {
+    validateCreativeCheck(input.requirements, output.requirementConflicts);
+    return output;
+  },
   render: (input) => {
     const isReferenceMode = Boolean(input.referenceMode);
+    const boundary = [renderCreativeRequirements(input.requirements),
+      "模板和原作只作参考。力量可以是资源、制度与人际影响力。若禁止超自然，不得引入异能、灵场或隐性魔法机制。",
+      creativeCheckInstruction(input.requirements),
+    ].filter(Boolean).join("\n");
 
     return [
       new SystemMessage(
@@ -443,6 +441,7 @@ export const worldPropertyOptionsPrompt: PromptAsset<
               "只输出一个合法 JSON 对象，不要输出 Markdown、解释、注释、代码块或额外文本。",
               "输出结构必须严格为：",
               "{",
+              input.requirements ? '  "requirementConflicts": [],' : "",
               '  "options": [',
               "    {",
               '      "id": "可选",',
@@ -504,6 +503,7 @@ export const worldPropertyOptionsPrompt: PromptAsset<
               "只输出一个合法 JSON 对象，不要输出 Markdown、解释、注释、代码块或额外文本。",
               "输出结构必须严格为：",
               "{",
+              input.requirements ? '  "requirementConflicts": [],' : "",
               '  "options": [',
               "    {",
               '      "id": "可选",',
@@ -546,6 +546,8 @@ export const worldPropertyOptionsPrompt: PromptAsset<
       new HumanMessage(
         isReferenceMode
           ? [
+              boundary,
+              `世界类型：${input.worldType}`,
               `参考方式：${buildReferenceModeLabel(input.referenceMode)}`,
               input.referenceAnchors && input.referenceAnchors.length > 0
                 ? `原作世界锚点：\n${input.referenceAnchors.map((item) => `- ${item.label}：${item.content}`).join("\n")}`
@@ -567,6 +569,7 @@ export const worldPropertyOptionsPrompt: PromptAsset<
               "4. 不要偏离原作世界基底去重新发明无关新世界。",
             ].filter(Boolean).join("\n")
           : [
+              boundary,
               `世界类型：${input.worldType}`,
               `模板：${input.templateName}`,
               `模板说明：${input.templateDescription}`,

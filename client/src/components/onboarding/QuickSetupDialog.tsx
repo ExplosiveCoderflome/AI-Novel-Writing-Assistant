@@ -1,7 +1,7 @@
 import { toUiText as uiTextValue } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, presentErrorMessage, presentUiFeedback, useTranslation as useUiTranslation, type UiFeedback } from "@/i18n";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -23,6 +23,7 @@ import type {
 } from "@ai-novel/shared/types/onboarding";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { completeQuickSetup } from "@/api/onboarding";
+import { applyProviderPreview, previewRequestMatches } from "@/pages/settings/models/providerPresentation";
 import { previewCustomProviderModels } from "@/api/settings";
 import { queryKeys } from "@/api/queryKeys";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
@@ -83,6 +84,9 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
   const [customModels, setCustomModels] = useState<string[]>([]);
   const [customModelsMessage, setCustomModelsMessage] = useState<UiFeedback>("");
   const [showAllProviderChoices, setShowAllProviderChoices] = useState(false);
+  const formRef = useRef(form);
+  formRef.current = form;
+  const previewRequestToken = useRef(0);
 
   useEffect(() => {
     if (props.open && props.forceConfiguration) {
@@ -137,12 +141,6 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
   const completeMutation = useMutation({
     mutationFn: (payload: CompleteQuickSetupRequest) => completeQuickSetup(payload),
     onSuccess: async (response) => {
-      if (response.data) {
-        llmStore.setSelection({
-          provider: response.data.provider,
-          model: response.data.model,
-        });
-      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.quickSetup }),
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.apiKeys }),
@@ -151,29 +149,48 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRouteConnectivity }),
         queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.firstNovel }),
       ]);
+      if (response.data) {
+        const nextSelection = response.data.activeSelection
+          ?? (response.data.status?.selectedProvider && response.data.status?.selectedModel
+            ? {
+              provider: response.data.status.selectedProvider,
+              model: response.data.status.selectedModel,
+            }
+            : {
+              provider: response.data.provider,
+              model: response.data.model,
+            });
+        llmStore.setSelection(nextSelection);
+      }
     },
   });
 
+  const isCurrentPreviewRequest = (requested: { requestToken: number; baseURL: string; key?: string }) =>
+    requested.requestToken === previewRequestToken.current
+    && formRef.current.providerKind === "custom"
+    && previewRequestMatches({ baseURL: formRef.current.baseURL, key: formRef.current.apiKey }, requested);
+
   const previewMutation = useMutation({
-    mutationFn: () => previewCustomProviderModels({
-      key: form.apiKey.trim() || undefined,
-      baseURL: form.baseURL.trim(),
-    }),
-    onSuccess: (response) => {
+    mutationFn: ({ requestToken: _requestToken, ...payload }: { key?: string; baseURL: string; requestToken: number }) =>
+      previewCustomProviderModels(payload),
+    onSuccess: (response, requested) => {
+      if (!isCurrentPreviewRequest(requested)) return;
       const models = response.data?.models ?? [];
       setCustomModels(models);
       setCustomModelsMessage(models.length > 0
         ? { key: "onboarding:completion.modelsFound", params: { count: models.length } }
         : { key: "onboarding:completion.noModelsReturned" });
-      setForm((current) => ({ ...current, model: current.model.trim() || models[0] || "" }));
+      setForm((current) => applyProviderPreview(current, requested.baseURL, response.data));
     },
-    onError: (error) => {
+    onError: (error, requested) => {
+      if (!isCurrentPreviewRequest(requested)) return;
       setCustomModels([]);
       setCustomModelsMessage(error instanceof Error ? error : { key: "onboarding:completion.fetchFailed" });
     },
   });
 
   const chooseProvider = (provider: QuickSetupProviderOption) => {
+    previewRequestToken.current += 1;
     setForm({
       providerKind: provider.kind,
       provider: provider.id,
@@ -187,6 +204,7 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
   };
 
   const chooseCustom = (continueToConnection = false) => {
+    previewRequestToken.current += 1;
     setForm({
       providerKind: "custom",
       provider: "",
@@ -413,7 +431,14 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
             </label>
             {form.providerKind === "custom" ? (
               <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" variant="outline" size="sm" onClick={() => previewMutation.mutate()} disabled={!form.baseURL.trim() || previewMutation.isPending}>
+                <Button type="button" variant="outline" size="sm" onClick={() => {
+                  previewRequestToken.current += 1;
+                  previewMutation.mutate({
+                    key: form.apiKey.trim() || undefined,
+                    baseURL: form.baseURL.trim(),
+                    requestToken: previewRequestToken.current,
+                  });
+                }} disabled={!form.baseURL.trim() || previewMutation.isPending}>
                   {previewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ServerCog className="h-4 w-4" />}
                   {uiI18n.t("fetchModelList", {ns: "onboarding"})}</Button>
                 {customModelsMessage ? <span className="text-xs text-muted-foreground">{presentUiFeedback(customModelsMessage)}</span> : null}

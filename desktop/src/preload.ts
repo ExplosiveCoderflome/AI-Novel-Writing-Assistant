@@ -58,6 +58,9 @@ contextBridge.exposeInMainWorld("__AI_NOVEL_DESKTOP__", {
   getUpdaterSnapshot: () => ipcRenderer.invoke("desktop:get-updater-snapshot"),
   getLanAccessSnapshot: () => ipcRenderer.invoke("desktop:get-lan-access-snapshot"),
   setLanAccessEnabled: (enabled: boolean) => ipcRenderer.invoke("desktop:set-lan-access-enabled", enabled),
+  getDiagnosticsSnapshot: () => ipcRenderer.invoke("desktop:get-diagnostics-snapshot"),
+  setDiagnosticsEnabled: (enabled: boolean) => ipcRenderer.invoke("desktop:set-diagnostics-enabled", enabled),
+  openExternalUrl: (url: string) => ipcRenderer.invoke("desktop:open-external-url", url),
   subscribeUpdaterStatus: (listener: (snapshot: unknown) => void) => {
     const wrappedListener = (_event: unknown, snapshot: unknown) => {
       listener(snapshot);
@@ -68,6 +71,7 @@ contextBridge.exposeInMainWorld("__AI_NOVEL_DESKTOP__", {
     };
   },
   checkForUpdates: (approvedVersion?: string | null) => ipcRenderer.invoke("desktop:check-for-updates", approvedVersion),
+  openReleasesPage: () => ipcRenderer.invoke("desktop:open-releases-page"),
   quitAndInstall: () => ipcRenderer.invoke("desktop:quit-and-install"),
   openLogsDirectory: () => ipcRenderer.invoke("desktop:open-logs-directory"),
   copyLogPath: () => ipcRenderer.invoke("desktop:copy-log-path"),
@@ -76,6 +80,7 @@ contextBridge.exposeInMainWorld("__AI_NOVEL_DESKTOP__", {
   importLegacyDatabase: (options?: { preferSuggested?: boolean }) =>
     ipcRenderer.invoke("desktop:import-legacy-database", options),
   getDataBackupSnapshot: () => ipcRenderer.invoke("desktop:get-data-backup-snapshot"),
+  saveExportFile: (input: { content: Uint8Array; fileName: string }) => ipcRenderer.invoke("desktop:save-export-file", input),
   exportDataBackup: () => ipcRenderer.invoke("desktop:export-data-backup"),
   importDataBackup: () => ipcRenderer.invoke("desktop:import-data-backup"),
   openDataBackupDirectory: () => ipcRenderer.invoke("desktop:open-data-backup-directory"),

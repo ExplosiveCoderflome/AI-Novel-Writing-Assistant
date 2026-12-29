@@ -11,6 +11,7 @@ import {
   deriveNovelSnapshotCoverage,
   hasNonEmptySnapshotProse,
 } from "./snapshotCoverage";
+import { isInternalNovelSnapshotTrigger } from "./internalNovelSnapshots";
 
 export const SNAPSHOT_CHAPTER_MANIFEST_ARTIFACT_TYPE = NOVEL_SNAPSHOT_CHAPTER_MANIFEST_TYPE;
 export const SNAPSHOT_CHAPTER_MANIFEST_VERSION = 1 as const;
@@ -33,6 +34,7 @@ export interface SnapshotChapterManifestItem {
 
 export interface StoredSnapshotChapterManifest {
   version: typeof SNAPSHOT_CHAPTER_MANIFEST_VERSION;
+  schemaVersion?: 1 | 2;
   coverage: NovelSnapshotCoverage;
   chapters: SnapshotChapterManifestItem[];
 }
@@ -91,6 +93,7 @@ export function buildSnapshotChapterManifestFromPayload(
 
   return {
     version: SNAPSHOT_CHAPTER_MANIFEST_VERSION,
+    schemaVersion: payload.meta?.schemaVersion === 2 ? 2 : 1,
     coverage,
     chapters,
   };
@@ -167,6 +170,13 @@ function parseManifestEntry(raw: string | null | undefined): StoredSnapshotChapt
     if (candidate.version !== SNAPSHOT_CHAPTER_MANIFEST_VERSION) {
       return null;
     }
+    if (
+      candidate.schemaVersion !== undefined
+      && candidate.schemaVersion !== 1
+      && candidate.schemaVersion !== 2
+    ) {
+      return null;
+    }
     if (!isValidCoverage(candidate.coverage)) {
       return null;
     }
@@ -175,6 +185,7 @@ function parseManifestEntry(raw: string | null | undefined): StoredSnapshotChapt
     }
     return {
       version: SNAPSHOT_CHAPTER_MANIFEST_VERSION,
+      ...(candidate.schemaVersion !== undefined ? { schemaVersion: candidate.schemaVersion } : {}),
       coverage: candidate.coverage,
       chapters: candidate.chapters,
     };
@@ -308,6 +319,9 @@ export async function ensureSnapshotChapterManifests(
 
   const snapshotById = new Map<string, SnapshotManifestLookupRow>();
   for (const snapshot of snapshots) {
+    if (isInternalNovelSnapshotTrigger(snapshot.triggerType)) {
+      continue;
+    }
     if (!snapshotById.has(snapshot.id)) {
       snapshotById.set(snapshot.id, snapshot);
     }

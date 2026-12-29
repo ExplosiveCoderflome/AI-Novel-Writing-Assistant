@@ -1,0 +1,26 @@
+{
+  "zh": [
+    "拆书超时或重启后，可以从中断处继续。已完成和冻结的小节会保留，单节重试不会把整份分析误报为完成。归档或停止后，迟到的结果不会覆盖当前进度。",
+    "拆书时同时运行的任务会分别预留额度。重试、修复和取消前已产生的用量按模型返回值结算。预算用尽后停止新请求，最后一次调用仍可能超出剩余额度。",
+    "角色外貌扫描可以手动停止。重启后可以查看中断状态并重新扫描，已保存的快照会保留。关闭页面后，章节微距和角色分析等临时请求会停止后续调用。",
+    "知识库切章沿用规划模型。文档过长或模型暂不可用时会提示按全文处理，保留已有章节和手动编辑。未绑定资料的作品只使用公共资料和关联世界的资料。",
+    "短篇确认中断后可重试，避免重复建书。重启后会接着生成未完成的片段，后台异常不会覆盖手动保存的正文。全篇检查因模型上下文不足暂停时，可调整设置后继续。",
+    "英文短篇从写作到书架统计统一按英文词数计算。修订前可对照书名、简介、卖点和目标字数。修订后同步更新情节摘要，已完成的任务不会再提示重新排队。",
+    "热门题材雷达会先保存简报，推荐失败后可单独补全。重新扫榜可强制刷新，分析失败会标明阶段和平台，用量可追溯到对应任务。",
+    "在创作工作室确认长篇方向后可进入导演台。交接中断后再次确认，会打开原来的作品。",
+    "特别感谢 @juhuakaipingagier 持续提交详尽的复现步骤和实测数据。从短篇恢复与修订（#529–#536）、题材雷达（#543–#546、#551），到拆书计费与恢复、外貌扫描和切章（#567–#573、#575–#577、#579），仅本版就有 24 条反馈帮助我们定位问题。尤其感谢你记录了中断、重试和手动保存前后的差异，让我们能逐步复现并验证修复。",
+    "感谢 @ducnt3 在 PR #581 中提供知识库切章沿用模型配置、响应取消和记录失败原因的修复方案及回归测试。相关修复通过 #596 合入。"
+  ],
+  "en": [
+    "Resume book analysis after a timeout or restart without repeating completed or frozen sections. Retrying one section no longer marks the whole analysis complete. Late results cannot overwrite progress after archiving or stopping.",
+    "Concurrent analysis tasks reserve their own budgets. Usage reported by the model includes retries, repairs and work done before cancellation. New requests stop when the budget runs out, though the last call may exceed the balance.",
+    "Stop appearance scans manually or restart interrupted scans without losing saved snapshots. Closing the page stops further calls for temporary requests such as chapter and character analysis.",
+    "Chapter splitting uses your planning model. If a document is too long or the model is unavailable, the app explains when it uses the full text and preserves existing chapters and edits. Books without linked documents use only public sources and their own world’s materials.",
+    "Retry interrupted short story confirmations without creating duplicate books. Generation resumes unfinished passages after restart and preserves manual saves. If a full review exceeds the context limit, adjust the model settings and resume.",
+    "English short stories use word counts throughout. Compare the title, synopsis, selling point and target length before applying revisions. Plot summaries reflect edits, and completed jobs no longer appear to requeue.",
+    "Market Radar saves briefs before suggesting resources. Retry recommendations independently, force a fresh scan, see which stage and platform failed, and trace usage to each scan.",
+    "Confirm a long-form direction in the studio to open Director. If the handoff stops, confirming again opens the same book.",
+    "Special thanks to @juhuakaipingagier for 24 reports that informed this release, covering short story recovery and revisions (#529–#536), Market Radar (#543–#546, #551), analysis budgets and recovery, appearance scans and chapter splitting (#567–#573, #575–#577, #579). Your before-and-after observations on interruptions, retries and manual saves helped us reproduce failures and verify the fixes.",
+    "Thanks to @ducnt3 for proposing model selection, cancellation and failure logging fixes for chapter splitting and contributing regression tests in PR #581. The related fixes shipped through #596."
+  ]
+}

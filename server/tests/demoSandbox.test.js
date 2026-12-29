@@ -77,11 +77,58 @@ test("demo rejects private administration, external services and request-supplie
   applyEnv(t);
   for (const [method, path] of [["POST","/rag/connection-tests/qdrant"],["GET","/settings/api-keys/balances"],
     ["PUT","/settings/llm-selection"], ["POST","/settings/quick-setup/complete"], ["POST","/llm/test"],
-    ["GET","/images"], ["POST","/auto-director/channel-callbacks/wecom"], ["POST","/tasks/recovery-candidates/resume-all"]]) {
-    assert.equal(request(method, path).code, 403);
+    ["GET","/images"], ["POST","/auto-director/channel-callbacks/wecom"], ["POST","/tasks/recovery-candidates/resume-all"],
+    ["PUT","/assistant-sessions/retention-policy"], ["POST","/assistant-sessions/cleanup"],
+    ["GET","/assistant-sessions/cleanup"], ["POST","/assistant-sessions/unknown_kind/global/sessions"]]) {
+    assert.equal(request(method, path).code, 403, `${method} ${path} should be denied`);
   }
+  assert.equal(request("POST", "/assistant-sessions/book_opening/global/sessions/s1/compress", {provider: "deepseek", model: "other"}).code, 403);
+  assert.equal(request("GET", "/assistant-sessions/vision-capability", {}, {baseURL: "https://example.invalid"}).code, 403);
   assert.equal(request("POST", "/novels", {metadata:[{baseURL:"https://example.invalid"}]}).code,403);
   assert.equal(request("POST", "/novels", {}, {apiKey:"arbitrary"}).code,403);
+});
+test("demo allows scoped assistant session workflows and blocks admin mutations in both normal and read-only modes", t => {
+  applyEnv(t);
+  for (const [method, path] of [
+    ["GET", "/assistant-sessions/book_opening/global/sessions"],
+    ["POST", "/assistant-sessions/book_opening/global/sessions"],
+    ["PATCH", "/assistant-sessions/book_edit/novel-1/sessions/s1"],
+    ["DELETE", "/assistant-sessions/outline_workbench/outline-1/sessions/s1"],
+    ["POST", "/assistant-sessions/book_opening/global/sessions/s1/compress"],
+    ["DELETE", "/assistant-sessions/book_edit/novel-1/sessions/s1/summary"],
+    ["GET", "/assistant-sessions/vision-capability"],
+    ["GET", "/assistant-sessions/retention-policy"],
+    ["POST", "/assistant-sessions/attachments/prepare"],
+  ]) {
+    assert.equal(request(method, path).forwarded, true, `${method} ${path} should be forwarded`);
+  }
+  process.env.AI_NOVEL_DEMO_READ_ONLY = "true";
+  t.after(() => { delete process.env.AI_NOVEL_DEMO_READ_ONLY; });
+  for (const path of [
+    "/assistant-sessions/book_opening/global/sessions",
+    "/assistant-sessions/vision-capability",
+    "/assistant-sessions/retention-policy",
+  ]) {
+    assert.equal(request("GET", path).forwarded, true, `read-only GET ${path} should be forwarded`);
+  }
+  for (const [method, path] of [
+    ["POST", "/assistant-sessions/book_opening/global/sessions"],
+    ["PATCH", "/assistant-sessions/book_edit/novel-1/sessions/s1"],
+    ["DELETE", "/assistant-sessions/outline_workbench/outline-1/sessions/s1"],
+    ["POST", "/assistant-sessions/book_opening/global/sessions/s1/compress"],
+    ["DELETE", "/assistant-sessions/book_edit/novel-1/sessions/s1/summary"],
+    ["POST", "/assistant-sessions/attachments/prepare"],
+  ]) {
+    assert.equal(request(method, path).code, 412, `read-only ${method} ${path} should return 412`);
+  }
+  for (const [method, path] of [
+    ["PUT", "/assistant-sessions/retention-policy"],
+    ["POST", "/assistant-sessions/cleanup"],
+  ]) {
+    const res = request(method, path);
+    assert.equal(res.code, 403, `read-only ${method} ${path} should still return 403`);
+    assert.equal(res.data.code, "DEMO_FEATURE_DISABLED");
+  }
 });
 test("read-only demo reads style assets without attempting seed writes", async t => {
   applyEnv(t);

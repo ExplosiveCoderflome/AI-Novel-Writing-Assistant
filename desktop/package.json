@@ -1,6 +1,6 @@
 {
   "name": "@ai-novel/desktop",
-  "version": "0.9.7",
+  "version": "0.9.11",
   "private": true,
   "license": "AGPL-3.0-only",
   "author": "Biz Studio",
@@ -23,6 +23,8 @@
   },
   "dependencies": {
     "@ai-novel/server": "workspace:*",
+    "@ai-novel/shared": "workspace:*",
+    "@sentry/electron": "^8.6.0",
     "better-sqlite3": "^12.11.1",
     "electron-updater": "^6.8.11",
     "yaml": "2.9.1"

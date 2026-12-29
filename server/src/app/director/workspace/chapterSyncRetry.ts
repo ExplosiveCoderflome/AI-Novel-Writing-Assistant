@@ -74,6 +74,15 @@ function parseJobKey(metadataJson: string | null): string | null {
   }
 }
 
+function isAliveSideEffectJob(job: { status: string; leaseExpiresAt?: Date | null } | null | undefined): boolean {
+  if (!job) return false;
+  if (job.status === "pending") return true;
+  if (job.status === "running") {
+    return !job.leaseExpiresAt || job.leaseExpiresAt.getTime() > Date.now();
+  }
+  return false;
+}
+
 function formatNonRetryableStepReason(step: ChapterChangeSyncStep): string {
   if (step.status === "complete") {
     return `当前正文版本${step.label}已完成。`;
@@ -187,20 +196,18 @@ async function resolveLiveTimelineSyncStateInTx(
   if (timelineCheckpoints.some((cp) => cp.status === "succeeded")) {
     return "complete";
   }
-  if (timelineCheckpoints.some((cp) => cp.status === "running" || cp.status === "ready")) {
-    return "pending";
-  }
   for (const cp of timelineCheckpoints) {
-    if (cp.status !== "pending") continue;
+    if (cp.status !== "pending" && cp.status !== "running" && cp.status !== "ready") continue;
     const jobKey = parseJobKey(cp.metadataJson);
     if (!jobKey) {
+      // No side-effect job key: keep conservative pending so in-flight writes are not re-queued.
       return "pending";
     }
     const job = await tx.novelSideEffectJob.findUnique({
       where: { idempotencyKey: jobKey },
-      select: { status: true },
+      select: { status: true, leaseExpiresAt: true },
     });
-    if (job?.status === "pending" || job?.status === "running") {
+    if (isAliveSideEffectJob(job)) {
       return "pending";
     }
   }

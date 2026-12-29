@@ -205,6 +205,7 @@ test("FinalReviewDialog renders margin annotations, filters, resolved collapse, 
   };
   for (const key of [
     "HTMLElement",
+    "HTMLFormElement",
     "HTMLButtonElement",
     "HTMLInputElement",
     "HTMLSelectElement",
@@ -400,6 +401,7 @@ export async function readFinalReview() {
     ],
   };
 }
+export async function readFinalDeliveryReadiness() { return null; }
 export async function inspectChapter() { return []; }
 export async function approveManuscript() { return { confirmedVersion: "${"b".repeat(64)}" }; }
 export async function downloadFinalManuscript() {}
@@ -485,11 +487,15 @@ export function ReviewDiscussion({ draft, onAccept }) {
 
     // 5. Filter across all chapters by character "林晚" -> shows ch-1:0 and ch-2:0, hides ch-1:1 (顾沉)
     await handle.flush(() => findButtonContaining("全书已查问题").click());
-    const charSelect = doc.querySelector('select[aria-label="全部人物"]');
+    const charSelect = doc.querySelector('[role="combobox"][aria-label="全部人物"]');
     assert.ok(charSelect);
     await handle.flush(() => {
-      charSelect.value = "林晚";
-      charSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+      charSelect.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    const linwanOption = [...doc.querySelectorAll('[role="option"]')].find((el) => el.textContent?.trim() === "林晚");
+    assert.ok(linwanOption);
+    await handle.flush(() => {
+      linwanOption.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     assert.equal(Boolean(doc.querySelector('[data-finding-key="ch-1:0"]')), true);
     assert.equal(Boolean(doc.querySelector('[data-finding-key="ch-2:0"]')), true);

@@ -49,7 +49,7 @@ test("only committed edits notify the mirror and index, even when the mirror is 
 });
 
 test("editor commands reject stale versions and guard imported manuscripts once before writing", async () => {
-  process.env.DATABASE_URL = initializeTemporarySqliteDatabase(mkdtempSync(path.join(tmpdir(), "chapter-stale-editor-")), "fixture.db");
+  process.env.DATABASE_URL = initializeTemporarySqliteDatabase(mkdtempSync(path.join(tmpdir(), "chapter-stale-editor-")), "fixture.db", { autoCleanup: true });
   const { NovelCoreCrudService } = await import("../dist/services/novel/novelCoreCrudService.js");
   const { prisma } = await import("../dist/db/prisma.js");
   const originalFindFirst = prisma.chapter.findFirst;

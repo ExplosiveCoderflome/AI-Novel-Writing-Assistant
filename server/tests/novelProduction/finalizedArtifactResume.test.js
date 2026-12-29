@@ -6,9 +6,11 @@ test('V2 adapter resumes finalized assets before context assembly, generation or
   const events = [];
   const result = {reviewExecuted: true, pass: true, score: {overall: 90}, issues: [], runtimePackage: null, retryCountUsed: 1};
   const store = {load: async (...args) => {events.push(['load', ...args]); return {content: 'final repaired draft', result};}, save: async () => {throw Error('cannot save another finalization');}};
+  const { invocationChainPassthrough } = require('./sourceHarness.cjs');
   const runtime = loadRuntimeSource('chapterRuntimePipeline.ts', {
     './pipeline': {},
     './artifactSync/ChapterArtifactSyncResult': {ChapterArtifactSyncBoundaryError: class extends Error {}},
+    '../../../llm/compatibility': invocationChainPassthrough,
   });
   const {ChapterPipelineRuntimeAdapter} = loadRuntimeSource('ChapterPipelineRuntimeAdapter.ts', {
     './ChapterArtifactSyncService': {}, './chapterRuntimePipeline': runtime, './chapterEmptyContentError': {},
@@ -20,6 +22,7 @@ test('V2 adapter resumes finalized assets before context assembly, generation or
     streamOrchestrator: {prepareRuntimeChapter: async () => {throw Error('must not rebuild paid context');}},
     artifactSyncService: {syncChapterArtifacts: async (novel, chapter, content, options) => {
       assert.equal(options.directorRunId, 'run-1');
+      assert.equal(options.resumeFailedArtifacts, true);
       events.push(['sync', novel, chapter, content, options.artifactSyncPolicy]);
       return {status: 'completed', contentHash: 'hash', completedArtifacts: ['artifact_delta']};
     }},

@@ -1,6 +1,19 @@
 let visitorNamespace = "";
 let installed = false;
+const visitorListeners = new Set<() => void>();
+
 export function demoVisitorId() { return visitorNamespace; }
+export function subscribeDemoVisitor(listener: () => void): () => void {
+  visitorListeners.add(listener);
+  return () => {
+    visitorListeners.delete(listener);
+  };
+}
+function notifyDemoVisitorListeners() {
+  for (const listener of visitorListeners) {
+    listener();
+  }
+}
 export function demoScopedUrl(address: string) {
   if (!visitorNamespace || typeof window === "undefined") return address;
   const url = new URL(address, window.location.href);
@@ -9,10 +22,15 @@ export function demoScopedUrl(address: string) {
   return url.href;
 }
 export function setDemoVisitorNamespace(id: string) {
+  const changed = visitorNamespace !== id;
   visitorNamespace = id;
+  if (changed) notifyDemoVisitorListeners();
   if (typeof window === "undefined") return;
-  try { localStorage.setItem("ai-novel:demo-visitor", id); } catch { /* A private browsing session can still operate. */ }
-  if (installed) return;
+  try {
+    if (id) localStorage.setItem("ai-novel:demo-visitor", id);
+    else localStorage.removeItem("ai-novel:demo-visitor");
+  } catch { /* A private browsing session can still operate. */ }
+  if (!id || installed) return;
   installed = true;
   const original = window.fetch.bind(window);
   window.fetch = (input, init) => {

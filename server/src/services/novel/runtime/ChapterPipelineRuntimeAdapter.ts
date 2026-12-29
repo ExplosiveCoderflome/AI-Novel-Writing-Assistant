@@ -65,7 +65,8 @@ export class ChapterPipelineRuntimeAdapter {
       const saved = await this.finalizationStore.load(novelId, chapterId, scope);
       if (saved) return resumeFinalizedPipelineChapter({
         syncFinalChapterArtifacts: (n, c, content, syncOptions) => this.deps.artifactSyncService.syncChapterArtifacts(n, c, content, {
-          ...syncOptions, directorRunId: options.directorRunId, scheduleBackgroundSync: true, awaitArtifactDelta: true,
+          ...syncOptions, directorRunId: options.directorRunId, resumeFailedArtifacts: true,
+          scheduleBackgroundSync: true, awaitArtifactDelta: true,
           ensureTimelineFinalized: true, timelineMode: syncOptions?.contentProvenance === "debt" ? "degraded" : "stable",
           skipLegacySummaryAndFacts: true,
           provider: options.provider, model: options.model, temperature: options.temperature,

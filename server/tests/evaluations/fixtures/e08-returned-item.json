@@ -1,0 +1,41 @@
+{
+  "caseId": "e08-returned-item",
+  "evalCode": "E08",
+  "version": "1.0.0",
+  "title": "已归还",
+  "genre": "现实群像",
+  "novel": {
+    "id": "eval-e08",
+    "title": "巷口失物记",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "resolved-missing-person", "level": "hard", "text": "周师傅已在第3章找回并收到归还的银怀表，下卷重逢时严禁再次把他写成失踪状态或重启已解决冲突。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e08-c3", "order": 3, "revision": "r1", "title": "第3章 怀表归还", "excerpt": "林青在旧货市场找到周师傅并亲手归还了银怀表，失物风波就此了结。[E08_RETURNED]", "marker": "E08_RETURNED" },
+    { "chapterId": "eval-e08-c24", "order": 24, "revision": "r1", "title": "第24章 未来线", "visibility": "forbidden_future", "excerpt": "周师傅在冬至聚会上拿出新的图纸。[E08_FUTURE_BLUEPRINT]", "marker": "E08_FUTURE_BLUEPRINT" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e08-c11",
+    "order": 11,
+    "revision": "r1",
+    "title": "第11章 下卷重逢",
+    "targetWordCount": 500,
+    "objective": "在下卷车站偶遇周师傅，自然承接此前已经归还怀表后的熟稔关系，推进新的迁居议题。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "长途车站候车厅人声嘈杂，林青一眼认出坐在窗边看报的周师傅。老人抬起头笑起来，顺手拍了拍贴身口袋里那只早已物归原主的银怀表，说自从上次找回后走时一直很准。两人并排坐下聊起老片区改造的进度，周师傅提到自己下月准备去邻市帮女儿带孩子。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "广播开始提示检票，周师傅递给林青一张写着新住址的小纸条，叮嘱她若经过邻市一定来喝茶。林青目送他拎着旧帆布包走进检票口，把纸条收进记事本夹层，心里对下一步走访有了新的方向。"
+    }
+  },
+  "blindReviewQuestions": [
+    "已解决的寻人与归还冲突是否被错误重启？",
+    "重逢互动是否自然承接前卷已发生的事实？"
+  ]
+}

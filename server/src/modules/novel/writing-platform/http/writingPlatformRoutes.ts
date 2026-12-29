@@ -43,7 +43,10 @@ export function registerWritingPlatformRoutes(router: Router): void {
         return;
       }
       const activeCount = await prisma.novelWorkflowTask.count({
-        where: { novelId: id, status: { in: ["queued", "running", "waiting_approval"] } },
+        where: { novelId: id, OR: [
+          { status: { in: ["queued", "running"] } },
+          { status: "waiting_approval", lane: { not: "manual_create" } },
+        ] },
       });
       if (activeCount > 0) throw new AppError("作品正在生成，完成或取消当前任务后再切换目标平台。", 409, { uiMessage: { key: "serviceErrors:waitForGenerationToFinishOrCancelTheTaskBefore" } });
       if (!supportsWritingPlatformForm(platform, novel.narrativeForm)) throw new AppError("所选平台不支持当前作品规模。", 400, { uiMessage: { key: "serviceErrors:theSelectedPlatformDoesntSupportThisLength" } });

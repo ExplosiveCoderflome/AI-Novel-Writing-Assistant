@@ -130,6 +130,16 @@ function buildPreviewPromptInput(
     return { requestText: "我想写一个替人保管记忆的女孩。帮我比较两种开篇方向。", baseVersion: 1,
       document: { story: { title: "记忆寄存处" }, volumes: [], chapters: [], characters: [], facts: [], payoffs: [] }, priorProposal: null, history: [] };
   }
+  if (prompt.id === "agent.conversation.compress_summary") {
+    return {
+      assistantKindLabel: "开书助手",
+      previousSummary: "作者希望写都市悬疑向长篇，主角是旧城档案员。",
+      turns: [
+        { requestText: "主角动机不要太苦大仇深，偏冷静查案。", replyText: "好的，已记录主角以职业执念与现实压力驱动查案。" },
+        { requestText: "不要超自然力量，保持写实悬疑。", replyText: "收到，已列为硬性设定约束。" },
+      ],
+    };
+  }
   if (prompt.id === "outline.character_impact") {
     return {
       role: "character", requestText: "让沈禾提前怀疑账册来源，但保留救师父的动机。", prior: {},
@@ -172,6 +182,28 @@ function buildPreviewPromptInput(
       targetWordCount,
       minWordCount: softMinWordCount,
       maxWordCount: softMaxWordCount,
+    };
+  }
+
+  if (prompt.id === "novel.chapter.direct_baseline_writer") {
+    return {
+      novelTitle: previewNovel?.title || "示例小说",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "示例章节",
+      targetWordCount: previewChapter?.targetWordCount ?? 3000,
+      chapterBrief: previewChapter?.expectation?.trim() || "沿当前人物状态与场景自然推进本章事件。",
+      previousChapterTail: "上一章末尾，主角在门外听见脚步声渐渐远去。",
+    };
+  }
+
+  if (prompt.id === "novel.context.active_prose_lookup") {
+    return {
+      chapterOrder: previewChapter?.order ?? 12,
+      chapterTitle: previewChapter?.title || "示例章节",
+      chapterObjective: previewChapter?.expectation?.trim() || "主角核对早年留下的旧物件并判断线索真伪。",
+      knownParticipantNames: ["主角", "配角"],
+      existingExcerptSummaries: ["第 1 章：主角在箱底藏下一枚带缺口的旧铜钥匙。"],
+      maxRequests: 2,
     };
   }
 
@@ -259,6 +291,313 @@ function buildPreviewPromptInput(
       protagonistNames: ["林澈"],
       memberNames: ["林澈", "沈雾", "顾衡"],
       memberRosterText: "林澈：主角，年轻调查员。\n沈雾：线索提供者，知道旧城暗号来源。\n顾衡：压力来源，试图阻止调查。",
+    };
+  }
+
+  if (prompt.id === "novel.reader.chapter_cold_read") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      persona: "target_reader",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      prose: previewChapter?.content?.trim() || "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。",
+      priorMemorySummary: null,
+    };
+  }
+
+  if (prompt.id === "novel.reader.curve_diagnosis") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      persona: "target_reader",
+      chapterSnapshots: [
+        {
+          chapterOrder: 1,
+          chapterTitle: "雨夜来信",
+          interestScore: 84,
+          fatigueLevel: 2,
+          fatigueReasons: [],
+          openQuestions: ["十年前旧信里写了什么？"],
+          sampleVerifiedQuotes: ["把十年前的旧信放在柜台上"],
+        },
+      ],
+    };
+  }
+
+  if (prompt.id === "novel.author.preference_extract") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      observations: [
+        {
+          observationId: "preview-1",
+          novelId: previewNovel?.id || "preview-novel",
+          chapterOrder: 2,
+          signalSource: "active_edit",
+          beforeText: "她心里涌起一阵难以言喻的难过。",
+          afterText: "她把茶杯推远半寸，指节慢慢收紧。",
+          authorReason: "用具体动作替代直白心理说明",
+        },
+      ],
+    };
+  }
+
+  if (prompt.id === "novel.editing.second_draft_plan") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      passes: ["continuity", "structure", "language"],
+      hardForbiddenRules: ["严禁超自然力量"],
+      authorPreferences: ["用具体动作传达情绪"],
+      chapters: [
+        {
+          order: previewChapter?.order ?? 1,
+          title: previewChapter?.title || "雨夜来信",
+          content: previewChapter?.content?.trim() || "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。",
+        },
+      ],
+    };
+  }
+
+  if (prompt.id === "novel.editing.safe_chapter_rewrite") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      reason: "理顺格式并压缩解释腔，保持事实不变",
+      hardForbiddenRules: ["严禁超自然力量"],
+      authorPreferences: ["用具体动作传达情绪"],
+      previousChapterTail: "她把旧信塞进外套内侧，没回头。",
+      nextChapterHead: "天亮后，柜台仍挂着那块掉漆的铜牌。",
+      chapterContent: previewChapter?.content?.trim() || "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。",
+    };
+  }
+
+  if (prompt.id === "novel.editing.issue_semantic_verify") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      issueSource: "independent_reader",
+      issueReason: "开篇冲突抓手偏弱，需要补足主角主动试探的动作",
+      readerFeedback: "前半段停顿略久，读者期待主角主动亮出旧信。",
+      originalTargetQuote: "她沉默地站在柜台前。",
+      keepFacts: ["旧信是十年前寄出的"],
+      proseChangedSinceBaseline: true,
+      currentChapterContent: previewChapter?.content?.trim() || "雨夜里她推开旧邮局木门，把十年前的旧信放在柜台上。",
+    };
+  }
+
+  if (prompt.id === "novel.director.adaptive_window_strategy") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      fromChapterOrder: 1,
+      toChapterOrder: 3,
+      authorizedTotalBudgetTokens: 120000,
+      recentReaderFeedbackSummary: "前两章悬疑钩子有效，第 3 章需要推进关键抉择。",
+      plannedChapters: [
+        { order: 1, title: "雨夜来信", summary: "主角拿到十年前旧信" },
+        { order: 2, title: "柜台对质", summary: "与老邮递员初次试探" },
+        { order: 3, title: "暗门钥匙", summary: "首次主动反击揭开旧案线索" },
+      ],
+    };
+  }
+
+  if (prompt.id === "novel.branching.explore_routes") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      forkAfterChapterOrder: previewChapter?.order ?? 1,
+      forkChapterExcerpt: previewChapter?.content?.trim() || "她在窗边拆开旧信封，手指停在泛黄的邮戳上。",
+      authorQuestion: "如果她选择向同伴隐瞒旧信，后续三章会如何发展？",
+      projectionChapters: 5,
+      hardForbiddenRules: ["严禁超自然力量"],
+      includeTrialScene: true,
+    };
+  }
+
+  if (prompt.id === "novel.agency.character_turn") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      atChapterOrder: previewChapter?.order ?? 1,
+      round: 1,
+      publicSituationSummary: "旧邮局即将拆除，相关档案将在三天内转移。",
+      character: {
+        characterId: "preview-char",
+        name: "林舟",
+        longTermGoal: "查明十年前失踪案真相",
+        currentGoal: "在档案转移前拿到旧登记簿",
+        coreDesire: "保护家人不再受牵连",
+        greatestFear: "线索在自己手里彻底断掉",
+        moralLine: "绝不牵连无辜旁人",
+        knownFacts: ["老邮递员保存着旧邮戳印模"],
+        misconceptions: ["以为同伴尚不知晓旧信存在"],
+        hiddenSecrets: ["手中藏有半张残缺挂号单"],
+        availableResources: ["旧邮局后门钥匙"],
+        currentRelations: ["与老邮递员互相试探"],
+      },
+      publicEventsFromPreviousRound: [],
+    };
+  }
+
+  if (prompt.id === "novel.review.focused_plan") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      userRequest: "前二十章有没有重复写主角被人看不起？",
+      totalChapters: 20,
+      currentChapterOrder: previewChapter?.order ?? 1,
+      chapterDirectory: [
+        {
+          order: previewChapter?.order ?? 1,
+          title: previewChapter?.title || "雨夜来信",
+          wordCount: 2500,
+          hasContent: true,
+        },
+      ],
+      characterNames: ["林舟"],
+    };
+  }
+
+  if (prompt.id === "novel.review.focused_chapter_evidence") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      userRequest: "检查主角说话是否同质化",
+      planObjective: "提取主角与配角的关键对话样本",
+      targets: ["林舟", "配角"],
+      comparisonMethod: "对比口癖、句式与信息表达方式",
+      requiredEvidence: ["角色对白原句"],
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      paragraphs: {
+        "1": previewChapter?.content?.trim() || "“这事没得商量。”他冷声说道。",
+      },
+      characterNames: ["林舟"],
+      reviewMode: "cross_chapter",
+      targetChapterRange: { fromOrder: 1, toOrder: 3, totalTargetChapters: 3 },
+      peerChapterSummaries: [],
+    };
+  }
+
+  if (prompt.id === "novel.review.focused_cross_chapter_synthesis") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      userRequest: "检查主角说话是否同质化",
+      planObjective: "跨章汇总角色对白差异",
+      comparisonMethod: "对比口癖、句式与信息表达方式",
+      targets: ["林舟", "配角"],
+      coverageStats: {
+        totalChapters: 3,
+        checkedChapterOrders: [1],
+        uncoveredChapterOrders: [2, 3],
+        insufficientChapterOrders: [],
+        failedChapterOrders: [],
+        staleChapterOrders: [],
+      },
+      chapterObservations: [],
+      insufficientChapters: [],
+    };
+  }
+
+  if (prompt.id === "novel.review.checkup_chapter_signals") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      bookPremise: "现代悬疑",
+      totalChapters: 20,
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      paragraphs: {
+        "1": previewChapter?.content?.trim() || "他把铜钥匙放进衣袋，转身出门。",
+      },
+      characterNames: ["林舟"],
+      previousEnding: null,
+    };
+  }
+
+  if (prompt.id === "novel.review.full_book_checkup_summary") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      bookPremise: "现代悬疑",
+      coverageStats: {
+        totalChapters: 3,
+        checkedChapterOrders: [1],
+        uncoveredChapterOrders: [2, 3],
+        insufficientChapterOrders: [],
+        failedChapterOrders: [],
+        staleChapterOrders: [],
+      },
+      chapterSignals: [],
+      insufficientChapters: [],
+    };
+  }
+
+  if (prompt.id === "novel.review.checkup_candidate_preview") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      chapterOrder: previewChapter?.order ?? 1,
+      chapterTitle: previewChapter?.title || "雨夜来信",
+      paragraph: 1,
+      originalText: previewChapter?.content?.trim() || "他冷冷地说：“你走吧。”",
+      neighborBefore: "",
+      neighborAfter: "",
+      issueTitle: "对白语气与其他角色趋同",
+      issueImpact: "人物辨识度下降",
+      suggestedDirection: "改为符合角色克制性格的动作与短句",
+    };
+  }
+
+  if (prompt.id === "novel.learning.comparative_study") {
+    return {
+      targetBookTitle: previewNovel?.title || "旧城暗号",
+      referenceTitle: "参考样稿",
+      fromChapterOrder: 1,
+      toChapterOrder: 3,
+      focusQuestion: "比较前三章的冲突切入与回报节奏",
+      referenceChapters: [{ order: 1, title: "参考第一章", content: "开篇即出现危机。" }],
+      targetChapters: [
+        {
+          order: previewChapter?.order ?? 1,
+          title: previewChapter?.title || "雨夜来信",
+          content: previewChapter?.content?.trim() || "开篇交代日常背景。",
+        },
+      ],
+    };
+  }
+
+  if (prompt.id === "novel.context.prose_query_expand") {
+    return {
+      queries: ["青铜钥匙", "旧信"],
+      chapterCountInScope: previewChapter?.order ?? 12,
+    };
+  }
+
+  if (prompt.id === "novel.context.change_impact_causal") {
+    return {
+      sourceChapterOrder: previewChapter?.order ?? 5,
+      changeKind: "edit",
+      previousExcerpt: "原稿：阿木把钥匙交给周晚。",
+      nextExcerpt: previewChapter?.content?.trim() || "新稿：阿木把钥匙扔进江里。",
+      changedFactTerms: ["钥匙"],
+      affectedCharacterNames: ["周晚"],
+      candidateChapters: [
+        {
+          chapterOrder: (previewChapter?.order ?? 5) + 7,
+          chapterTitle: "后文候选",
+          excerpt: "林舟对周晚产生动摇，想起旧钥匙。",
+        },
+      ],
+    };
+  }
+
+  if (prompt.id === "novel.learning.post_revision_recheck") {
+    return {
+      bookTitle: previewNovel?.title || "旧城暗号",
+      originalQuestion: "检查开篇节奏是否拖沓",
+      fromChapterOrder: previewChapter?.order ?? 1,
+      toChapterOrder: previewChapter?.order ?? 1,
+      chapters: [
+        {
+          chapterOrder: previewChapter?.order ?? 1,
+          chapterTitle: previewChapter?.title || "雨夜来信",
+          beforeContent: "他坐了很久，想了很多过去的事。",
+          afterContent: previewChapter?.content?.trim() || "电话响到第三声，他才伸手按住。",
+        },
+      ],
     };
   }
 

@@ -72,8 +72,8 @@ flowchart TD
   />
 </Frame>
 
-3. **Select direction.** View candidate plans and titles, select what you want this book to become, then enter this book's director console.
-4. **Select advancement mode and scope.** Choose full auto if you want AI to advance continuously, or stage-by-stage confirmation if you want to verify stage results; submit a small segment of chapters first to observe body text effects and usage.
+3. **Choose a direction.** Compare the proposed storylines and titles. If you’re unsure whose point of view to use, [try two versions of the same scene](/en/features/novels#try-a-scene-before-creating-a-book) before creating the book. The book uses your chosen style, but the sample doesn’t become Chapter 1. Once you’ve chosen a direction, open the book’s director console.
+4. **Choose a mode and chapter range.** Select full auto for continuous writing or stage-by-stage confirmation to review each stage. Check the chapter list and select a short range starting with the first unfinished chapter so you can review the writing and AI usage.
 5. **View and continue.** Check "Follow generation" to watch body text stream output. After scope ends, check saved chapters and select the next segment; when pauses occur, read the reason and handle from this book's director console.
 
 ```mermaid
@@ -85,8 +85,11 @@ sequenceDiagram
   You->>Workbench: 2. Select V2, enter inspiration
   Workbench->>AI: Generate candidate directions and titles
   AI-->>You: 3. Candidate plans
-  You->>Workbench: Select direction, enter this book's director console
-  You->>Workbench: 4. Select advancement mode, submit small chapter segment
+  opt Try a scene before creating the book
+    You->>Workbench: Compare different versions of the same scene
+  end
+  You->>Workbench: Choose a direction and open the director console
+  You->>Workbench: 4. Choose a mode and a short range from the first unfinished chapter
   loop Every chapter within authorized scope
     Workbench->>AI: Plan, write body text, check
     AI-->>Workbench: Save chapter

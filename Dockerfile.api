@@ -24,6 +24,9 @@ ENV AI_NOVEL_DATABASE_MODE=postgresql
 COPY shared/package.json shared/tsconfig.json ./shared/
 COPY shared/*.ts ./shared/
 COPY shared/types ./shared/types
+COPY shared/errors ./shared/errors
+COPY shared/diagnostics ./shared/diagnostics
+COPY desktop/package.json ./desktop/package.json
 COPY server/package.json server/tsconfig.json server/prisma.config.ts ./server/
 COPY server/src ./server/src
 RUN pnpm --filter @ai-novel/shared build \
@@ -48,10 +51,17 @@ ARG NODE_IMAGE
 FROM ${NODE_IMAGE} AS runtime
 USER root
 WORKDIR /app
+ARG AI_NOVEL_APP_VERSION=
+ARG AI_NOVEL_BUILD_CHANNEL=
+ARG AI_NOVEL_BUILD_SHA=
 ENV NODE_ENV=production
+ENV AI_NOVEL_APP_VERSION=${AI_NOVEL_APP_VERSION}
+ENV AI_NOVEL_BUILD_CHANNEL=${AI_NOVEL_BUILD_CHANNEL}
+ENV AI_NOVEL_BUILD_SHA=${AI_NOVEL_BUILD_SHA}
 RUN rm -rf /app/* /app/.[!.]* /app/..?* || true
 COPY --from=build --chown=node:node /app/package.json ./package.json
 COPY --from=build --chown=node:node /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
+COPY --from=build --chown=node:node /app/desktop/package.json ./desktop/package.json
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/server ./server
 COPY --from=build --chown=node:node /app/shared ./shared

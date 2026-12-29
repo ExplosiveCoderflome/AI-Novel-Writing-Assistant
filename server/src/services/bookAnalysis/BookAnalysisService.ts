@@ -106,7 +106,7 @@ class BookAnalysisServiceFacade {
   optimizeSectionPreview(
     analysisId: string,
     sectionKey: BookAnalysisSectionKey,
-    input: { currentDraft: string; instruction: string },
+    input: { currentDraft: string; instruction: string; signal?: AbortSignal },
   ): Promise<{ optimizedDraft: string }> {
     return this.commandService.optimizeSectionPreview(analysisId, sectionKey, input);
   }
@@ -146,6 +146,7 @@ class BookAnalysisServiceFacade {
       regenerate?: boolean;
       provider?: LLMProvider;
       model?: string;
+      signal?: AbortSignal;
     },
   ): Promise<BookAnalysisChapterMicroResult[]> {
     return this.chapterMicroService.analyzeChapters(analysisId, input);

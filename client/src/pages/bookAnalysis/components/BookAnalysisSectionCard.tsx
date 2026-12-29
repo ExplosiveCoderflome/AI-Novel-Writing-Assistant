@@ -28,6 +28,7 @@ interface BookAnalysisSectionCardProps {
   draft: SectionDraft;
   readingMode: "summary" | "full";
   canOperate: boolean;
+  isAnalysisBusy?: boolean;
   isRegenerating: boolean;
   isOptimizing: boolean;
   isSaving: boolean;
@@ -64,6 +65,7 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
     draft,
     readingMode,
     canOperate,
+    isAnalysisBusy = false,
     isRegenerating,
     isOptimizing,
     isSaving,
@@ -83,7 +85,7 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
     onCancelOptimizePreview,
     onSave,
   } = props;
-  const canRegenerate = canOperate && !draft.frozen && !section.frozen && !isRegenerating;
+  const canRegenerate = canOperate && !isAnalysisBusy && !draft.frozen && !section.frozen && !isRegenerating;
   const canOptimize = canOperate
     && !draft.frozen
     && !section.frozen

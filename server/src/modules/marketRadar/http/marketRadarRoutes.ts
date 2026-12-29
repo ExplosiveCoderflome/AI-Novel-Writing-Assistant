@@ -12,7 +12,10 @@ import { marketRadarService } from "../application/MarketRadarService";
 
 const router = Router();
 const idParamsSchema = z.object({ id: z.string().trim().min(1) });
-const scanSchema = z.object({ platforms: z.array(z.enum(MARKET_RADAR_PLATFORMS)).min(1).max(3).optional() });
+const scanSchema = z.object({
+  platforms: z.array(z.enum(MARKET_RADAR_PLATFORMS)).min(1).max(3).optional(),
+  force: z.boolean().optional(),
+});
 const analysisSchema = z.object({
   selectedLists: z.array(z.object({
     platform: z.enum(MARKET_RADAR_PLATFORMS),
@@ -51,8 +54,8 @@ router.delete("/saved-topics/:id", validate({ params: idParamsSchema }), async (
 
 router.post("/scans", validate({ body: scanSchema }), async (req, res, next) => {
   try {
-    const run = await marketRadarService.startScan(req.body.platforms);
-    res.status(run.status === "queued" || run.status === "running" ? 202 : 200).json(ok(run, "扫榜任务已准备。"));
+    const run = await marketRadarService.startScan(req.body.platforms, { force: req.body.force === true });
+    res.status(run.status === "queued" || run.status === "running" ? 202 : 200).json(ok(run, run.reused ? "已复用近期扫榜结果。" : "扫榜任务已准备。"));
   } catch (error) { next(error); }
 });
 
@@ -89,6 +92,13 @@ router.get("/briefs/:id", validate({ params: idParamsSchema }), async (req, res,
     const brief = await marketRadarService.getBrief(id);
     if (!brief) { res.status(404).json({ success: false, error: "市场创作简报不存在。", uiMessage: { key: "serviceErrors:routeBriefMissing" } }); return; }
     res.json(ok(brief));
+  } catch (error) { next(error); }
+});
+
+router.post("/briefs/:id/retry-foundation", validate({ params: idParamsSchema }), async (req, res, next) => {
+  try {
+    const { id } = req.params as z.infer<typeof idParamsSchema>;
+    res.json(ok(await marketRadarService.retryBriefFoundation(id), "已完成题材与推进推荐补全。"));
   } catch (error) { next(error); }
 });
 

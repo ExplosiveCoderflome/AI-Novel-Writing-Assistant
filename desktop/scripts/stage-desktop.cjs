@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { execSync } = require("node:child_process");
+const { execFileSync, execSync } = require("node:child_process");
 const { createRequire } = require("node:module");
 
 const repoRoot = path.resolve(__dirname, "..", "..");
@@ -9,6 +9,7 @@ const buildDir = path.join(desktopDir, "build");
 const appDir = path.join(buildDir, "app");
 const resourcesDir = path.join(buildDir, "resources");
 const appUpdateConfigPath = path.join(resourcesDir, "app-update.yml");
+const diagnosticsConfigPath = path.join(resourcesDir, "diagnostics-config.json");
 const clientSourceDir = path.join(repoRoot, "client", "dist");
 const clientTargetDir = path.join(resourcesDir, "client", "dist");
 const serverEntry = path.join(appDir, "node_modules", "@ai-novel", "server", "dist", "app.js");
@@ -76,6 +77,50 @@ function writeDesktopUpdaterConfig() {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid desktop repair version");
   const repair = fs.readFileSync(path.join(__dirname, "../builder/repair.html"), "utf8");
   fs.writeFileSync(path.join(path.dirname(appUpdateConfigPath), "repair.html"), repair.replace("__VERSION__", version), "utf8");
+}
+
+function readGitCommand(args) {
+  try {
+    return execFileSync("git", args, {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 2000,
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+
+function writeDesktopDiagnosticsConfig() {
+  const { formatDiagnosticsRelease, resolveBuildMetadataFromSources } = require("@ai-novel/shared/diagnostics");
+  const releaseChannel = (process.env.AI_NOVEL_RELEASE_CHANNEL || "beta").trim().toLowerCase();
+  const version = require("../package.json").version;
+  const sentryDsn = (process.env.AI_NOVEL_DESKTOP_SENTRY_DSN || process.env.SENTRY_DESKTOP_DSN || "").trim();
+  const rawTags = readGitCommand(["tag", "--points-at", "HEAD"]);
+  const buildMetadata = resolveBuildMetadataFromSources({
+    env: process.env,
+    defaultChannel: releaseChannel,
+    git: {
+      sha: readGitCommand(["rev-parse", "--short=8", "HEAD"]),
+      branch: readGitCommand(["rev-parse", "--abbrev-ref", "HEAD"]),
+      tags: rawTags ? rawTags.split(/\r?\n/).map((tag) => tag.trim()).filter(Boolean) : [],
+    },
+  });
+  const buildChannel = buildMetadata.channel || releaseChannel;
+  const buildSha = buildMetadata.sha || "";
+  const release = (
+    process.env.SENTRY_RELEASE?.trim()
+    || formatDiagnosticsRelease("desktop", version, { channel: buildChannel, sha: buildSha })
+  );
+  const payload = {
+    sentryDsn,
+    release,
+    environment: releaseChannel,
+    buildChannel,
+    ...(buildSha ? { buildSha } : {}),
+  };
+  fs.writeFileSync(diagnosticsConfigPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
 }
 
 function resolveWorkspacePrismaGeneratedDir() {
@@ -232,6 +277,7 @@ function main() {
 
   copyDirectory(clientSourceDir, clientTargetDir);
   writeDesktopUpdaterConfig();
+  writeDesktopDiagnosticsConfig();
   syncPrismaRuntime();
   detachStagedNativePackages();
   assertStagedServerDependencies();
@@ -240,6 +286,7 @@ function main() {
   assertExists(serverEntry, "bundled server entry");
   assertExists(path.join(clientTargetDir, "index.html"), "bundled renderer entry");
   assertExists(appUpdateConfigPath, "desktop updater configuration");
+  assertExists(diagnosticsConfigPath, "desktop diagnostics configuration");
   assertExists(path.join(stagedNodeModulesDir, ".prisma", "client", "default.js"), "bundled Prisma runtime");
   const [firstStagedPrismaClientPackage] = resolveStagedPrismaClientPackageDirs();
   assertExists(

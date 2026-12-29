@@ -6,18 +6,26 @@ import {
   type ReasoningEffort,
 } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
+import { isPrismaMissingTableError } from "../../db/prismaErrors";
 
 const PROVIDER_PROTOCOL_PREFIX = "provider.requestProtocol.";
 const PROVIDER_REASONING_EFFORT_PREFIX = "provider.reasoningEffort.";
 const ROUTE_REASONING_EFFORT_PREFIX = "modelRoute.reasoningEffort.";
 
-function isMissingTableError(error: unknown): boolean {
-  return (
-    typeof error === "object"
-    && error !== null
-    && "code" in error
-    && (error as { code?: string }).code === "P2021"
-  );
+type ProviderProtocolChangeListener = (provider: LLMProvider) => void;
+const providerProtocolChangeListeners = new Set<ProviderProtocolChangeListener>();
+
+export function registerProviderProtocolChangeListener(
+  listener: ProviderProtocolChangeListener,
+): () => void {
+  providerProtocolChangeListeners.add(listener);
+  return () => providerProtocolChangeListeners.delete(listener);
+}
+
+export function notifyProviderProtocolChanged(provider: LLMProvider): void {
+  for (const listener of providerProtocolChangeListeners) {
+    listener(provider);
+  }
 }
 
 export function normalizeProviderRequestProtocol(value: unknown): ProviderRequestProtocol {
@@ -25,6 +33,19 @@ export function normalizeProviderRequestProtocol(value: unknown): ProviderReques
     return value as ProviderRequestProtocol;
   }
   return "openai_compatible";
+}
+
+export function resolveDefaultProviderProtocol(provider: LLMProvider): ProviderRequestProtocol {
+  return provider === "anthropic" ? "anthropic" : "openai_compatible";
+}
+
+export function resolveEffectiveProviderProtocol(
+  provider: LLMProvider,
+  savedValue: unknown,
+): ProviderRequestProtocol {
+  return savedValue == null
+    ? resolveDefaultProviderProtocol(provider)
+    : normalizeProviderRequestProtocol(savedValue);
 }
 
 export function normalizeOptionalReasoningEffortSetting(value: unknown): ReasoningEffort | null {
@@ -38,10 +59,10 @@ export async function getProviderRequestProtocol(provider: LLMProvider): Promise
   const key = `${PROVIDER_PROTOCOL_PREFIX}${provider}`;
   try {
     const row = await prisma.appSetting.findUnique({ where: { key }, select: { value: true } });
-    return normalizeProviderRequestProtocol(row?.value);
+    return resolveEffectiveProviderProtocol(provider, row?.value);
   } catch (error) {
-    if (isMissingTableError(error)) {
-      return provider === "anthropic" ? "anthropic" : "openai_compatible";
+    if (isPrismaMissingTableError(error)) {
+      return resolveDefaultProviderProtocol(provider);
     }
     throw error;
   }
@@ -61,7 +82,7 @@ export async function listProviderRequestProtocols(): Promise<Map<string, Provid
       }
     }
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
@@ -75,20 +96,17 @@ export async function saveProviderRequestProtocol(
   const normalized = normalizeProviderRequestProtocol(requestProtocol);
   const key = `${PROVIDER_PROTOCOL_PREFIX}${provider}`;
   try {
-    if (normalized === "openai_compatible") {
-      await prisma.appSetting.deleteMany({ where: { key } });
-    } else {
-      await prisma.appSetting.upsert({
-        where: { key },
-        create: { key, value: normalized },
-        update: { value: normalized },
-      });
-    }
+    await prisma.appSetting.upsert({
+      where: { key },
+      create: { key, value: normalized },
+      update: { value: normalized },
+    });
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
+  notifyProviderProtocolChanged(provider);
   return normalized;
 }
 
@@ -97,10 +115,11 @@ export async function deleteProviderRequestProtocol(provider: LLMProvider): Prom
   try {
     await prisma.appSetting.deleteMany({ where: { key } });
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
+  notifyProviderProtocolChanged(provider);
 }
 
 export async function getProviderExplicitReasoningEffort(provider: LLMProvider): Promise<ReasoningEffort | null> {
@@ -109,7 +128,7 @@ export async function getProviderExplicitReasoningEffort(provider: LLMProvider):
     const row = await prisma.appSetting.findUnique({ where: { key }, select: { value: true } });
     return normalizeOptionalReasoningEffortSetting(row?.value);
   } catch (error) {
-    if (isMissingTableError(error)) {
+    if (isPrismaMissingTableError(error)) {
       return null;
     }
     throw error;
@@ -131,7 +150,7 @@ export async function listProviderExplicitReasoningEfforts(): Promise<Map<string
       }
     }
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
@@ -155,10 +174,11 @@ export async function saveProviderExplicitReasoningEffort(
       });
     }
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
+  notifyProviderProtocolChanged(provider);
   return normalized;
 }
 
@@ -167,10 +187,11 @@ export async function deleteProviderExplicitReasoningEffort(provider: LLMProvide
   try {
     await prisma.appSetting.deleteMany({ where: { key } });
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
+  notifyProviderProtocolChanged(provider);
 }
 
 export async function getModelRouteReasoningEffort(taskType: string): Promise<ReasoningEffort | null> {
@@ -179,7 +200,7 @@ export async function getModelRouteReasoningEffort(taskType: string): Promise<Re
     const row = await prisma.appSetting.findUnique({ where: { key }, select: { value: true } });
     return normalizeOptionalReasoningEffortSetting(row?.value);
   } catch (error) {
-    if (isMissingTableError(error)) {
+    if (isPrismaMissingTableError(error)) {
       return null;
     }
     throw error;
@@ -201,7 +222,7 @@ export async function listModelRouteReasoningEfforts(): Promise<Map<string, Reas
       }
     }
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }
@@ -211,21 +232,22 @@ export async function listModelRouteReasoningEfforts(): Promise<Map<string, Reas
 export async function saveModelRouteReasoningEffort(
   taskType: string,
   reasoningEffort: ReasoningEffort | null | undefined,
+  db: Pick<typeof prisma, "appSetting"> = prisma,
 ): Promise<ReasoningEffort | null> {
   const normalized = normalizeOptionalReasoningEffortSetting(reasoningEffort);
   const key = `${ROUTE_REASONING_EFFORT_PREFIX}${taskType}`;
   try {
     if (!normalized) {
-      await prisma.appSetting.deleteMany({ where: { key } });
+      await db.appSetting.deleteMany({ where: { key } });
     } else {
-      await prisma.appSetting.upsert({
+      await db.appSetting.upsert({
         where: { key },
         create: { key, value: normalized },
         update: { value: normalized },
       });
     }
   } catch (error) {
-    if (!isMissingTableError(error)) {
+    if (!isPrismaMissingTableError(error)) {
       throw error;
     }
   }

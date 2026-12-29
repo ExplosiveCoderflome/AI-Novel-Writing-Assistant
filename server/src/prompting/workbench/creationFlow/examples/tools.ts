@@ -39,6 +39,13 @@ export const toolsExamples: Record<string, unknown> = {
     conclusions: [{ sectionKey: "〈分节键名〉", title: "〈标题〉", content: "〈内容〉", evidence: "〈原文证据〉" }],
   },
   "agent.runtime.fallback_answer@v1": { toolList: "〈工具清单〉", goal: "〈目标〉", structuredIntentJson: "〈意图分析〉", summary: "〈摘要〉", groundingFacts: "〈已核实的事实〉" },
+  "agent.conversation.compress_summary@v1": {
+    assistantKindLabel: "〈助手类型〉",
+    previousSummary: "〈上一版压缩摘要〉",
+    turns: [
+      { requestText: "〈作者较早轮次要求〉", replyText: "〈助手较早轮次回复〉" },
+    ],
+  },
   "agent.runtime.setup_guidance@v1": { sceneInstruction: "〈场景说明〉", goal: "〈目标〉", intentFacts: "〈意图依据〉", knownFacts: "〈已知事实〉" },
   "agent.runtime.setup_ideation@v1": { goal: "〈目标〉", structuredIntentJson: "〈意图分析〉", facts: "〈事实〉" },
   "audit.chapter.full@v3": auditChapterFullExample,

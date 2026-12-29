@@ -1,18 +1,31 @@
 import {formatConnectivityStatus} from "./models/routes/presentation";
+import { ModelRoutePreflightBadge } from "./models/routes/ModelRoutePreflightBadge";
+import { RouteFallbackChainCard } from "./models/routes/RouteFallbackChainCard";
+import { StructuredFallbackAdvancedSection } from "./models/routes/StructuredFallbackAdvancedSection";
+import {
+  buildHealthCooldownPayload,
+  buildStructuredOverridesPatch,
+  healthCooldownHasErrors,
+  healthCooldownToDraft,
+  structuredOverrideToDraft,
+  validateStructuredOverrideDraft,
+  type HealthCooldownDraft,
+  type StructuredOverrideDraft,
+} from "./models/routes/fallbackConfig.utils";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatDateTime, presentUiFeedback, type UiFeedback } from "@/i18n";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, CopyCheck, RefreshCw, Save } from "lucide-react";
-import type { ModelRoutesResponse, StructuredFallbackSettings } from "@/api/settings";
+import type { ModelRoutesResponse, SaveStructuredFallbackPayload } from "@/api/settings";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {
   getAPIKeySettings,
   getModelRoutes,
   getModelRouteConnectivity,
   getStructuredFallbackConfig,
-  saveModelRoute,
+   saveModelRoute, saveModelRoutes,
   saveProviderDefaultOutputLimit,
   saveStructuredFallbackConfig,
   testModelRouteConnectivity,
@@ -26,7 +39,10 @@ import ModelRouteFields from "./ModelRouteFields";
 import { MODEL_ROUTE_LABELS } from "./modelRouteLabels";
 import {
   buildRouteSavePayload,
+  validateRouteDraft,
+  routeDraftHasErrors,
   getPreferredModel,
+  getProviderConfig,
   getProviderDisplayName,
   isSameRouteDraft,
   parseStructuredRetryCount,
@@ -58,6 +74,8 @@ export default function ModelRoutesPage() {
   const [routeDrafts, setRouteDrafts] = useState<Record<string, RouteDraft>>({});
   const [bulkDraft, setBulkDraft] = useState<RouteDraft | null>(null);
   const [structuredFallbackDraft, setStructuredFallbackDraft] = useState<StructuredFallbackDraft | null>(null);
+  const [structuredCooldownDraft, setStructuredCooldownDraft] = useState<HealthCooldownDraft | null>(null);
+  const [structuredOverridesDraft, setStructuredOverridesDraft] = useState<Record<string, StructuredOverrideDraft> | null>(null);
 
   const apiKeySettingsQuery = useQuery({
     queryKey: queryKeys.settings.apiKeys,
@@ -114,7 +132,7 @@ export default function ModelRoutesPage() {
 
   const saveAllModelRoutesMutation = useMutation({
     mutationFn: async (payloads: RouteSavePayload[]) => {
-      await Promise.all(payloads.map((payload) => saveModelRoute(payload)));
+      await saveModelRoutes({ routes: payloads });
       return payloads.length;
     },
     onSuccess: async (count) => {
@@ -129,8 +147,10 @@ export default function ModelRoutesPage() {
   });
 
   const saveStructuredFallbackMutation = useMutation({
-    mutationFn: (payload: Partial<StructuredFallbackSettings>) => saveStructuredFallbackConfig(payload),
+    mutationFn: (payload: SaveStructuredFallbackPayload) => saveStructuredFallbackConfig(payload),
     onSuccess: async () => {
+      setStructuredCooldownDraft(null);
+      setStructuredOverridesDraft(null);
       setActionResult({key:"settingsPages:routesStructuredRequestRecoverySettingsSaved",fallback:"结构化调用容错设置已保存。"});
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.structuredFallback }),
@@ -144,9 +164,17 @@ export default function ModelRoutesPage() {
   const useProviderDefaultOutputLimit = modelRoutes?.useProviderDefaultOutputLimit ?? false;
   const modelRouteConnectivity = modelRouteConnectivityQuery.data?.data;
   const structuredFallback = structuredFallbackQuery.data?.data;
+  const isStructuredFallbackReady = structuredFallbackQuery.isSuccess && structuredFallback != null;
+  const isStructuredFallbackLoadError = structuredFallbackQuery.isError
+    || (structuredFallbackQuery.isSuccess && structuredFallback == null);
+  const isStructuredFallbackLoading = !isStructuredFallbackReady && !isStructuredFallbackLoadError;
   const taskTypes = modelRoutes?.taskTypes ?? [];
   const providerOptions = useMemo(() => providerConfigs.map((item) => item.provider), [providerConfigs]);
   const routeMap = useMemo(() => new Map((modelRoutes?.routes ?? []).map((item) => [item.taskType, item])), [modelRoutes?.routes]);
+  const effectiveRouteMap = useMemo(
+    () => new Map((modelRoutes?.effectiveRoutes ?? []).map((item) => [item.taskType, item])),
+    [modelRoutes?.effectiveRoutes],
+  );
   const connectivityMap = useMemo(
     () => new Map((modelRouteConnectivity?.statuses ?? []).map((item) => [item.taskType, item])),
     [modelRouteConnectivity?.statuses],
@@ -168,12 +196,21 @@ export default function ModelRoutesPage() {
   );
   const defaultProvider = preferredProviderConfig?.provider ?? "deepseek";
   const defaultModel = getPreferredModel(preferredProviderConfig);
+  function getRouteDefaultTemperature(taskType: ModelRouteTaskType): number {
+    return effectiveRouteMap.get(taskType)?.temperature ?? routeMap.get(taskType)?.temperature ?? 0.7;
+  }
   const dirtyTaskTypes = useMemo(
     () => taskTypes.filter((taskType) => {
       const draft = routeDrafts[taskType];
-      return draft ? !isSameRouteDraft(draft, routeMap.get(taskType)) : false;
+      return draft
+        ? !isSameRouteDraft(
+          draft,
+          routeMap.get(taskType) ?? effectiveRouteMap.get(taskType),
+          effectiveRouteMap.get(taskType)?.temperature ?? routeMap.get(taskType)?.temperature ?? 0.7,
+        )
+        : false;
     }),
-    [routeDrafts, routeMap, taskTypes],
+    [effectiveRouteMap, routeDrafts, routeMap, taskTypes],
   );
   const dirtyTaskTypeSet = useMemo(() => new Set(dirtyTaskTypes), [dirtyTaskTypes]);
   const failedTaskTypes = useMemo(
@@ -182,10 +219,10 @@ export default function ModelRoutesPage() {
   );
   const emptyRouteTaskTypes = useMemo(
     () => taskTypes.filter((taskType) => {
-      const route = routeMap.get(taskType);
-      return !route?.provider || !route?.model;
+      const route = routeMap.get(taskType) ?? effectiveRouteMap.get(taskType);
+      return !route?.provider?.trim() || !route?.model?.trim();
     }),
-    [routeMap, taskTypes],
+    [effectiveRouteMap, routeMap, taskTypes],
   );
   const isSavingRoutes = saveModelRouteMutation.isPending || saveAllModelRoutesMutation.isPending;
 
@@ -194,7 +231,7 @@ export default function ModelRoutesPage() {
     if (existing) {
       return existing;
     }
-    const route = routeMap.get(taskType);
+    const route = routeMap.get(taskType) ?? effectiveRouteMap.get(taskType);
     return {
       provider: route?.provider ?? "deepseek",
       model: route?.model ?? "",
@@ -246,6 +283,10 @@ export default function ModelRoutesPage() {
       return;
     }
     const draft = getBulkDraft();
+    if (routeDraftHasErrors(draft)) {
+      setActionResult({key:"settingsPages:routesFixInvalidRouteValuesBeforeSaving",fallback:"请先改正无效的温度或输出上限，再保存。"});
+      return;
+    }
     setRouteDrafts((prev) => {
       const next = { ...prev };
       targetTaskTypes.forEach((taskType) => {
@@ -267,13 +308,14 @@ export default function ModelRoutesPage() {
       temperature: structuredFallback != null ? String(structuredFallback.temperature) : "0.2",
       maxTokens: structuredFallback?.maxTokens != null ? String(structuredFallback.maxTokens) : "",
       retryCount: structuredFallback != null ? String(structuredFallback.retryCount) : "1",
-      requestProtocol: "auto",
-      structuredResponseFormat: "auto",
-      reasoningEffort: "",
+      requestProtocol: structuredFallback?.requestProtocol ?? "auto",
+      structuredResponseFormat: structuredFallback?.structuredResponseFormat ?? "auto",
+      reasoningEffort: structuredFallback?.reasoningEffort ?? "",
     };
   }
 
   function patchStructuredFallbackDraft(patch: Partial<StructuredFallbackDraft>) {
+    if (!isStructuredFallbackReady) return;
     const current = getStructuredFallbackDraft();
     setStructuredFallbackDraft({
       ...current,
@@ -282,7 +324,21 @@ export default function ModelRoutesPage() {
   }
 
   const fallbackDraft = getStructuredFallbackDraft();
+  const fallbackErrors = validateRouteDraft(fallbackDraft);
+  const activeStructuredCooldownDraft = structuredCooldownDraft ?? healthCooldownToDraft(structuredFallback?.healthCooldown);
+  const activeStructuredOverridesDraft = useMemo(() => {
+    if (structuredOverridesDraft) return structuredOverridesDraft;
+    const mapped: Record<string, StructuredOverrideDraft> = {};
+    for (const [key, override] of Object.entries(structuredFallback?.overrides ?? {})) {
+      if (!override || typeof override !== "object") continue;
+      mapped[key] = structuredOverrideToDraft(override);
+    }
+    return mapped;
+  }, [structuredFallback?.overrides, structuredOverridesDraft]);
   const routeBulkDraft = getBulkDraft();
+  const routeBulkErrors = validateRouteDraft(routeBulkDraft);
+  const temperatureErrorText = uiI18n.t("routesTemperatureMustBeBetweenZeroAndTwo", {ns: "settingsPages"});
+  const maxTokensErrorText = uiI18n.t("routesMaxTokensMustBeAPositiveInteger", {ns: "settingsPages"});
 
   return (
     <div className="space-y-4">
@@ -380,6 +436,8 @@ export default function ModelRoutesPage() {
             modelEmptyText={uiI18n.t("routesNoModelsAvailableForThisProvider",{ns:"settingsPages"})}
             manualModelPlaceholder={uiI18n.t("routesYouCanAlsoEnterAModelName",{ns:"settingsPages"})}
             showProtocolFields={false}
+            temperatureError={routeBulkErrors.temperature ? temperatureErrorText : undefined}
+            maxTokensError={routeBulkErrors.maxTokens ? maxTokensErrorText : undefined}
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -415,9 +473,16 @@ export default function ModelRoutesPage() {
               <Button
                 type="button"
                 size="sm"
-                onClick={() => saveAllModelRoutesMutation.mutate(
-                  dirtyTaskTypes.map((taskType) => buildRouteSavePayload(taskType, getRouteDraft(taskType))),
-                )}
+                onClick={() => {
+                  const drafts = dirtyTaskTypes.map((taskType) => getRouteDraft(taskType));
+                  if (drafts.some((draft) => routeDraftHasErrors(draft))) {
+                    setActionResult({key:"settingsPages:routesFixInvalidRouteValuesBeforeSaving",fallback:"请先改正无效的温度或输出上限，再保存。"});
+                    return;
+                  }
+                  saveAllModelRoutesMutation.mutate(
+                    dirtyTaskTypes.map((taskType) => buildRouteSavePayload(taskType, getRouteDraft(taskType), getRouteDefaultTemperature(taskType))),
+                  );
+                }}
                 disabled={isSavingRoutes || dirtyTaskTypes.length === 0}
               >
                 <Save className="h-4 w-4" />
@@ -445,9 +510,10 @@ export default function ModelRoutesPage() {
                 min="0"
                 max="3"
                 step="1"
+                disabled={!isStructuredFallbackReady}
                 value={fallbackDraft.retryCount}
                 onChange={(event) => patchStructuredFallbackDraft({ retryCount: event.target.value })}
-                className="h-9 w-20 rounded-md border border-input bg-background px-2 text-sm"
+                className="h-9 w-20 rounded-md border border-input bg-background px-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label={uiI18n.t("retriesForServerErrors", {ns: "settingsPages"})}
               />
               <span className="text-sm text-muted-foreground">{uiI18n.t("times", {ns: "settingsPages"})}</span>
@@ -461,6 +527,7 @@ export default function ModelRoutesPage() {
             </div>
             <Switch
               checked={fallbackDraft.enabled}
+              disabled={!isStructuredFallbackReady}
               onCheckedChange={(checked) => patchStructuredFallbackDraft({ enabled: checked })}
             />
           </div>
@@ -468,6 +535,7 @@ export default function ModelRoutesPage() {
           <ModelRouteFields
             useProviderDefaultOutputLimit={useProviderDefaultOutputLimit}
             draft={fallbackDraft}
+            disabled={!isStructuredFallbackReady}
             providerConfigs={providerConfigs}
             providerOptions={providerOptions}
             onPatch={patchStructuredFallbackDraft}
@@ -475,31 +543,147 @@ export default function ModelRoutesPage() {
             maxTokensPlaceholder={uiI18n.t("routesLeaveBlankForTheSystemDefault",{ns:"settingsPages"})}
             modelEmptyText={uiI18n.t("routesNoModelsAvailableForThisProvider",{ns:"settingsPages"})}
             manualModelPlaceholder={uiI18n.t("routesYouCanAlsoEnterAModelName",{ns:"settingsPages"})}
+            temperatureError={fallbackErrors.temperature ? temperatureErrorText : undefined}
+            maxTokensError={fallbackErrors.maxTokens ? maxTokensErrorText : undefined}
           />
 
-          <div className="flex items-center justify-end gap-2">
-            <Button
-              size="sm"
-              onClick={() => saveStructuredFallbackMutation.mutate({
-                enabled: fallbackDraft.enabled,
-                provider: fallbackDraft.provider,
-                model: fallbackDraft.model,
-                temperature: Number(fallbackDraft.temperature || 0.2),
-                maxTokens: fallbackDraft.maxTokens.trim() ? Number(fallbackDraft.maxTokens) : null,
-                retryCount: parseStructuredRetryCount(fallbackDraft.retryCount),
-              })}
-              disabled={saveStructuredFallbackMutation.isPending || !fallbackDraft.provider.trim() || !fallbackDraft.model.trim()}
-            >
-              {saveStructuredFallbackMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "settingsPages"}) : uiI18n.t("saveRecoverySettings", {ns: "settingsPages"})}
-            </Button>
+          <StructuredFallbackAdvancedSection
+            taskTypes={taskTypes}
+            providerConfigs={providerConfigs}
+            providerOptions={providerOptions}
+            defaultProvider={defaultProvider}
+            defaultModel={defaultModel}
+            useProviderDefaultOutputLimit={useProviderDefaultOutputLimit}
+            healthCooldown={activeStructuredCooldownDraft}
+            overrides={activeStructuredOverridesDraft}
+            disabled={!isStructuredFallbackReady}
+            onPatchHealthCooldown={(patch) => {
+              if (!isStructuredFallbackReady) return;
+              setStructuredCooldownDraft((prev) => ({
+                ...(prev ?? healthCooldownToDraft(structuredFallback?.healthCooldown)),
+                ...patch,
+              }));
+            }}
+            onAddOverride={(key, entry) => {
+              if (!isStructuredFallbackReady) return;
+              setStructuredOverridesDraft((prev) => ({
+                ...(prev ?? activeStructuredOverridesDraft),
+                [key]: entry,
+              }));
+            }}
+            onPatchOverride={(key, patch) => {
+              if (!isStructuredFallbackReady) return;
+              setStructuredOverridesDraft((prev) => {
+                const current = prev ?? activeStructuredOverridesDraft;
+                if (!current[key]) return current;
+                return { ...current, [key]: { ...current[key], ...patch } };
+              });
+            }}
+            onRemoveOverride={(key) => {
+              if (!isStructuredFallbackReady) return;
+              setStructuredOverridesDraft((prev) => {
+                const next = { ...(prev ?? activeStructuredOverridesDraft) };
+                delete next[key];
+                return next;
+              });
+            }}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+            {isStructuredFallbackLoadError ? (
+              <p role="alert" className="text-xs text-destructive">
+                {uiI18n.t("structuredFallbackLoadFailed", { ns: "settingsPages" })}
+              </p>
+            ) : isStructuredFallbackLoading ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                {uiI18n.t("structuredFallbackLoading", { ns: "settingsPages" })}
+              </p>
+            ) : (
+              <div />
+            )}
+            <div className="flex items-center gap-2">
+              {isStructuredFallbackLoadError ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={structuredFallbackQuery.isFetching}
+                  onClick={() => {
+                    void structuredFallbackQuery.refetch();
+                  }}
+                >
+                  {uiI18n.t("reload", { ns: "settingsPages" })}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  if (!isStructuredFallbackReady) return;
+                  const hasBaseRouteErrors = routeDraftHasErrors(fallbackDraft);
+                  const overrideErrorsList = Object.values(activeStructuredOverridesDraft).map(validateStructuredOverrideDraft);
+                  const hasOverrideRouteFieldErrors = overrideErrorsList.some((err) => Boolean(err.temperature || err.maxTokens));
+                  const hasOverrideRetryErrors = overrideErrorsList.some((err) => Boolean(err.retryCount));
+                  const hasCooldownErrors = healthCooldownHasErrors(activeStructuredCooldownDraft);
+                  if (hasCooldownErrors || hasOverrideRetryErrors) {
+                    setActionResult({
+                      key: "settingsPages:routeFallbackValidationFailed",
+                      fallback: "请先修正降级链或冷却参数中的无效内容再保存。",
+                    });
+                    return;
+                  }
+                  if (hasBaseRouteErrors || hasOverrideRouteFieldErrors) {
+                    setActionResult({
+                      key: "settingsPages:routesFixInvalidRouteValuesBeforeSaving",
+                      fallback: "请先改正无效的温度或输出上限，再保存。",
+                    });
+                    return;
+                  }
+                  const payload: SaveStructuredFallbackPayload = {
+                    enabled: fallbackDraft.enabled,
+                    provider: fallbackDraft.provider,
+                    model: fallbackDraft.model,
+                    temperature: fallbackDraft.temperature.trim() ? Number(fallbackDraft.temperature) : 0.2,
+                    maxTokens: fallbackDraft.maxTokens.trim() ? Number(fallbackDraft.maxTokens) : null,
+                    retryCount: parseStructuredRetryCount(fallbackDraft.retryCount),
+                    requestProtocol: fallbackDraft.requestProtocol,
+                    structuredResponseFormat: fallbackDraft.structuredResponseFormat,
+                    reasoningEffort: fallbackDraft.reasoningEffort || null,
+                    ...(structuredOverridesDraft !== null
+                      ? { overrides: buildStructuredOverridesPatch(structuredFallback?.overrides, structuredOverridesDraft) }
+                      : {}),
+                    ...(structuredCooldownDraft !== null
+                      ? { healthCooldown: buildHealthCooldownPayload(structuredCooldownDraft) }
+                      : {}),
+                  };
+                  saveStructuredFallbackMutation.mutate(payload);
+                }}
+                disabled={!isStructuredFallbackReady || saveStructuredFallbackMutation.isPending || !fallbackDraft.provider.trim() || !fallbackDraft.model.trim()}
+              >
+                {saveStructuredFallbackMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "settingsPages"}) : uiI18n.t("saveRecoverySettings", {ns: "settingsPages"})}
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
 
+      <RouteFallbackChainCard
+        taskTypes={taskTypes}
+        providerConfigs={providerConfigs}
+        providerOptions={providerOptions}
+        defaultProvider={defaultProvider}
+        defaultModel={defaultModel}
+        useProviderDefaultOutputLimit={useProviderDefaultOutputLimit}
+      />
+
       {taskTypes.map((taskType) => {
         const draft = getRouteDraft(taskType);
+        const draftErrors = validateRouteDraft(draft);
         const label = MODEL_ROUTE_LABELS[taskType];
+        const providerConfig = getProviderConfig(providerConfigs, draft.provider);
         const providerName = getProviderDisplayName(providerConfigs, draft.provider);
+        const effectiveRoute = effectiveRouteMap.get(taskType);
+        const isUsingDefaultRoute = !routeMap.has(taskType) && effectiveRoute?.source === "default";
         const connectivity = connectivityMap.get(taskType);
         const connectivityState = resolveConnectivityState(
           connectivity,
@@ -507,7 +691,9 @@ export default function ModelRoutesPage() {
         );
         const isDirty = dirtyTaskTypeSet.has(taskType);
         const matchesTest = connectivity && draft.provider === connectivity.provider && draft.model.trim() === connectivity.model
-          && draft.requestProtocol === connectivity.testedProtocol && draft.structuredResponseFormat === connectivity.testedFormat;
+          && draft.requestProtocol === connectivity.testedProtocol && draft.structuredResponseFormat === connectivity.testedFormat
+          && connectivity.testedReasoningEffort !== undefined
+          && (draft.reasoningEffort || null) === (connectivity.testedReasoningEffort ?? null);
         const recommendation = connectivity?.recommendation;
         const justCheckedDefault = checkConnectivity.data?.data?.testedAt === connectivitySummary.testedAt
           && !routeMap.has(taskType) && !isDirty;
@@ -518,6 +704,11 @@ export default function ModelRoutesPage() {
             <CardHeader>
               <CardTitle className="flex flex-wrap items-center gap-2">
                 <span>{label.title}</span>
+                {isUsingDefaultRoute ? (
+                  <Badge variant="outline">
+                    {uiI18n.t("modelManagement.routePreflight.usingDefaultBadge", { ns: "settingsPages" })}
+                  </Badge>
+                ) : null}
                 <span className="inline-flex items-center gap-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
                   <RouteStatusDot state={connectivityState} />
                   {connectivityState === "healthy"
@@ -542,15 +733,27 @@ export default function ModelRoutesPage() {
                 providerConfigs={providerConfigs}
                 providerOptions={providerOptions}
                 onPatch={(patch) => patchDraft(taskType, patch)}
-                temperaturePlaceholder="0.7"
+                temperaturePlaceholder={String(getRouteDefaultTemperature(taskType))}
                 maxTokensPlaceholder={uiI18n.t("routesLeaveBlankForTheSystemDefault",{ns:"settingsPages"})}
                 modelEmptyText={uiI18n.t("routesNoModelsAvailableForThisProvider",{ns:"settingsPages"})}
                 manualModelPlaceholder={uiI18n.t("routesYouCanAlsoEnterAModelName",{ns:"settingsPages"})}
+                temperatureError={draftErrors.temperature ? temperatureErrorText : undefined}
+                maxTokensError={draftErrors.maxTokens ? maxTokensErrorText : undefined}
               />
 
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-1 text-xs text-muted-foreground">
-                  <div>{isDirty ? uiI18n.t("formChangesTakeEffectAfterSaving", {ns: "settingsPages"}) : uiI18n.t("taskProvider", {ns: "settingsPages", providerName: uiTextValue((providerName), "template")})}</div>
+                  <div>
+                    {isDirty
+                      ? uiI18n.t("formChangesTakeEffectAfterSaving", { ns: "settingsPages" })
+                      : isUsingDefaultRoute && draft.provider.trim() && draft.model.trim()
+                        ? uiI18n.t("modelManagement.routePreflight.usingDefaultHint", {
+                          ns: "settingsPages",
+                          provider: uiTextValue(providerName, "template"),
+                          model: uiTextValue(draft.model.trim(), "template"),
+                        })
+                        : uiI18n.t("taskProvider", { ns: "settingsPages", providerName: uiTextValue((providerName), "template") })}
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <RouteStatusDot state={connectivityState} />
                     <span>{formatConnectivityStatus(connectivity)}</span>
@@ -569,12 +772,26 @@ export default function ModelRoutesPage() {
                 </div>
                 <Button
                   size="sm"
-                  onClick={() => saveModelRouteMutation.mutate(buildRouteSavePayload(taskType, draft))}
+                  onClick={() => {
+                    if (!routeDraftHasErrors(draft)) {
+                      saveModelRouteMutation.mutate(buildRouteSavePayload(taskType, draft, getRouteDefaultTemperature(taskType)));
+                    } else {
+                      setActionResult({key:"settingsPages:routesFixInvalidRouteValuesBeforeSaving",fallback:"请先改正无效的温度或输出上限，再保存。"});
+                    }
+                  }}
                   disabled={isSavingRoutes || !draft.provider.trim() || !draft.model.trim()}
                 >
                   <Save className="h-4 w-4" />
                   {uiI18n.t("saveRoute", {ns: "settingsPages"})}</Button>
               </div>
+              <ModelRoutePreflightBadge
+                taskType={taskType}
+                draft={draft}
+                disabled={isSavingRoutes}
+                providerConfig={providerConfig}
+                providerName={providerName}
+                effectiveRoute={effectiveRoute}
+              />
             </CardContent>
           </Card>
         );

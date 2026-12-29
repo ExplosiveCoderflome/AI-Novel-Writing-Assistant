@@ -6,7 +6,7 @@ import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { NovelExportFormat, NovelExportScope } from "@ai-novel/shared/types/novelExport";
 import type { TitleFactorySuggestion } from "@ai-novel/shared/types/title";
 import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/novelResourceRecommendation";
-import type { WritingPlatform, WritingPlatformRecommendation } from "@ai-novel/shared/types/writingPlatform";
+import type { WritingPlatform, WritingPlatformPreference, WritingPlatformRecommendation } from "@ai-novel/shared/types/writingPlatform";
 import type {
   AIFreedom,
   WritingLanguage,
@@ -39,8 +39,9 @@ export async function getNovelList(params?: {
   narrativeForm?: "all" | "short_story" | "long_novel";
   writingMode?: "all" | "original" | "continuation";
   sort?: "updated" | "created" | "progress";
-}) {
+}, errorPresentation?: "inline") {
   const { data } = await apiClient.get<ApiResponse<NovelListResponse>>("/novels", {
+    errorPresentation,
     params: {
       page: params?.page ?? 1,
       limit: normalizeNovelListLimit(params?.limit),
@@ -64,6 +65,13 @@ export async function getNovelDetail(id: string) {
   return data;
 }
 
+export interface CreatedNovelFoundation {
+  aiRecommended: boolean;
+  recommendation: NovelCreateResourceRecommendation;
+  promptBlock: string;
+  foundationBrief: string;
+}
+
 export async function createNovel(payload: {
   manualWorkflowTaskId?: string;
   title: string;
@@ -76,10 +84,16 @@ export async function createNovel(payload: {
   genreId?: string;
   primaryStoryModeId?: string;
   secondaryStoryModeId?: string | null;
+  resourceRecommendation?: NovelCreateResourceRecommendation;
   powerSystemPreference?: "ai_recommend" | "none" | "soft" | "ranked";
   worldId?: string;
   writingLanguage?: WritingLanguage;
   writingMode?: "original" | "continuation";
+  writingPlatformPreference?: WritingPlatformPreference;
+  provider?: LLMProvider;
+  model?: string;
+  temperature?: number;
+  entrypoint?: string;
   projectMode?: ProjectMode;
   creationExperience?: CreationExperience;
   narrativePov?: NarrativePov;
@@ -100,8 +114,8 @@ export async function createNovel(payload: {
   continuationBookAnalysisSections?: BookAnalysisSectionKey[];
   referenceBookAnalysisId?: string;
   referenceBookAnalysisSections?: BookAnalysisSectionKey[];
-}) {
-  const { data } = await apiClient.post<ApiResponse<Novel & NovelWorkspaceEntry>>("/novels", payload);
+}, errorPresentation?: "inline") {
+  const { data } = await apiClient.post<ApiResponse<Novel & NovelWorkspaceEntry & { foundation?: CreatedNovelFoundation }>>("/novels", payload, {errorPresentation});
   return data;
 }
 
@@ -191,14 +205,16 @@ export async function updateNovel(
   return data;
 }
 
-export async function deleteNovel(id: string) {
-  const { data } = await apiClient.delete<ApiResponse<null>>(`/novels/${id}`);
+export async function deleteNovel(id: string, errorPresentation?: "inline") {
+  const { data } = await apiClient.delete<ApiResponse<null>>(`/novels/${id}`, {errorPresentation});
   return data;
 }
 
 export async function generateNovelTitles(
   id: string,
   payload?: {
+    titleStyle?: string;
+    titleAvoid?: string;
     provider?: LLMProvider;
     model?: string;
     temperature?: number;

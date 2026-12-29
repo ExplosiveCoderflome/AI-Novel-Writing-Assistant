@@ -14,8 +14,10 @@ import {
   listPendingNovelSnapshotRestoreFollowUps,
   previewNovelSnapshotRestore,
   restoreNovelSnapshot,
+  restoreNovelSnapshotToCopy,
   retryNovelSnapshotRestoreFollowUps,
 } from "@/api/novel";
+import { SnapshotRestoreChecklistPanel } from "@/pages/directorNext/workspace/history/SnapshotRestoreChecklistPanel";
 import { queryKeys } from "@/api/queryKeys";
 import { WriteGuardSummaryNotice } from "@/components/common/WriteGuardSummaryNotice";
 import { Badge } from "@/components/ui/badge";
@@ -135,6 +137,19 @@ function formatSnapshotTrigger(triggerType: string): string {
     return uiI18n.t("presentation.beforeBatchProcessing", { ns: "novelVersionHistoryTab" });
   }
   return uiI18n.t("presentation.versionSnapshot", { ns: "novelVersionHistoryTab" });
+}
+
+function formatPreservedItem(key: string): string {
+  const ns = "novelVersionHistoryTab";
+  const map = {
+    billing_and_usage: "preservedBilling",
+    run_history: "preservedRunHistory",
+    characters_and_relations: "preservedCharacters",
+    world_settings: "preservedWorld",
+    author_preferences: "preservedPreferences",
+    manual_locked_chapters: "preservedLockedChapters",
+  } as const;
+  return key in map ? uiI18n.t(map[key as keyof typeof map], { ns }) : key;
 }
 
 export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
@@ -277,11 +292,22 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
     },
   });
 
+  const restoreCopyMutation = useMutation({
+    mutationFn: (snapshotId: string) => restoreNovelSnapshotToCopy(novelId, snapshotId),
+    onSuccess: () => {
+      toast.success(uiI18n.t("restoreCopyCreatedNotice", { ns: "novelVersionHistoryTab" }));
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : uiI18n.t("previewLoadFailed", { ns: "novelVersionHistoryTab" }));
+    },
+  });
+
   const snapshots = snapshotsQuery.data?.data ?? [];
   const preview = previewQuery.data?.data ?? null;
+  const blockedByActiveExecution = Boolean(preview?.activeExecutionCheck?.hasActiveExecution);
   // A failed refetch can leave the previous confirmation in the query cache.
   const canConfirmRestore = previewQuery.isSuccess && previewQuery.fetchStatus === "idle"
-    && Boolean(preview?.confirmationManifest) && !restoreMutation.isPending;
+    && Boolean(preview?.confirmationManifest) && !restoreMutation.isPending && !blockedByActiveExecution;
   const changedChapterCount = preview?.chapterImpacts.filter((item) => item.changed && item.defaultAction === "restore").length ?? 0;
   const unchangedChapterCount = preview?.chapterImpacts.filter((item) => !item.changed).length ?? 0;
   const lockedChapterCount = preview?.chapterImpacts.filter((item) => item.manualLocked).length ?? 0;
@@ -396,20 +422,30 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
                   </div>
                 </div>
 
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setPreserveManualLocked(true);
-                    setRestoreVolumePlan(true);
-                    setPreviewSnapshotId(snapshot.id);
-                  }}
-                  disabled={restoreMutation.isPending}
-                >
-                  {isRestoringCurrent
-                    ? uiI18n.t("restoringEllipsis", { ns: "novelVersionHistoryTab" })
-                    : uiI18n.t("previewRestoreButton", { ns: "novelVersionHistoryTab" })}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => restoreCopyMutation.mutate(snapshot.id)}
+                    disabled={restoreCopyMutation.isPending || restoreMutation.isPending}
+                  >
+                    {uiI18n.t("restoreToNewCopyButton", { ns: "novelVersionHistoryTab" })}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setPreserveManualLocked(true);
+                      setRestoreVolumePlan(true);
+                      setPreviewSnapshotId(snapshot.id);
+                    }}
+                    disabled={restoreMutation.isPending}
+                  >
+                    {isRestoringCurrent
+                      ? uiI18n.t("restoringEllipsis", { ns: "novelVersionHistoryTab" })
+                      : uiI18n.t("previewRestoreButton", { ns: "novelVersionHistoryTab" })}
+                  </Button>
+                </div>
               </div>
             </div>
           );
@@ -661,6 +697,28 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
                     ))}
                   </ul>
                 </div>
+              ) : null}
+
+              {blockedByActiveExecution ? (
+                <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+                  {uiI18n.t("previewActiveExecutionBlocked", { ns: "novelVersionHistoryTab" })}
+                </div>
+              ) : null}
+
+              {preview.preservedItems?.length ? (
+                <div className="flex flex-wrap gap-1.5 text-xs">
+                  {preview.preservedItems.map((item) => (
+                    <Badge key={item} variant="outline" className="text-[11px]">{formatPreservedItem(item)}</Badge>
+                  ))}
+                </div>
+              ) : null}
+
+              {preview.restoreChecklist?.length ? (
+                <SnapshotRestoreChecklistPanel
+                  items={preview.restoreChecklist}
+                  isLegacySnapshot={preview.isLegacySnapshot}
+                  compact
+                />
               ) : null}
 
               <WriteGuardSummaryNotice summary={preview.writeGuardSummary} mode="preview" />

@@ -12,7 +12,7 @@ export function summarizeUsage(items: readonly (LlmTokenUsageSnapshot | null)[])
         inputCache: complete ? {
             cacheHitTokens: known.reduce((n, u) => n + u.inputCache!.cacheHitTokens!, 0),
             cacheMissTokens: known.reduce((n, u) => n + u.inputCache!.cacheMissTokens!, 0),
-            cacheWriteTokens: known.every(u => u.inputCache?.cacheWriteTokens !== null) ? known.reduce((n, u) => n + u.inputCache!.cacheWriteTokens!, 0) : null,
+            cacheWriteTokens: known.every(u => u.inputCache?.cacheWriteTokens != null) ? known.reduce((n, u) => n + u.inputCache!.cacheWriteTokens!, 0) : null,
             cacheUsageStatus: "reported",
         } : unknownCache(known.some(u => u.inputCache?.cacheUsageStatus === "invalid") ? "invalid" : "unavailable"),
     };

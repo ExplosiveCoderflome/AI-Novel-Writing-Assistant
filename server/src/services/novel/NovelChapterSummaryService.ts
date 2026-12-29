@@ -7,6 +7,7 @@ import type { RagOwnerType } from "../rag/types";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { chapterSummaryPrompt } from "../../prompting/prompts/novel/review.prompts";
 import { novelFactService, type NovelFactWriteItem } from "./fact/NovelFactService";
+import { clearDerivedArtifactInvalidation } from "./context/derivedArtifactInvalidation";
 
 interface LLMGenerateOptions {
   provider?: LLMProvider;
@@ -142,6 +143,11 @@ export class NovelChapterSummaryService {
           characterStates: characterStates || null,
         },
       });
+    });
+    await clearDerivedArtifactInvalidation({
+      novelId,
+      chapterIds: [chapterId],
+      artifactKinds: ["chapter_summary"],
     });
 
     // 桥接 Fact Ledger：将正文即兴产生的硬事实写入事实账本，

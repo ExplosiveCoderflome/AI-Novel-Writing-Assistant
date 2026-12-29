@@ -24,8 +24,9 @@ export async function readManualTimelineRefresh(db: TimelineRefreshDb, chapter: 
   if (checkpoint.status === "failed") return "failed" as const;
 
   const metadata = JSON.parse(checkpoint.metadataJson ?? "null") as { jobKey?: string } | null;
+  const jobSelect = { status: true, leaseExpiresAt: true } as const;
   const job = metadata?.jobKey
-    ? await db.novelSideEffectJob.findUnique({ where: { idempotencyKey: metadata.jobKey }, select: { status: true } })
+    ? await db.novelSideEffectJob.findUnique({ where: { idempotencyKey: metadata.jobKey }, select: jobSelect })
     : await db.novelSideEffectJob.findFirst({
       // A structure edit can update Chapter.updatedAt without changing the text or its queued job.
       where: {
@@ -33,9 +34,11 @@ export async function readManualTimelineRefresh(db: TimelineRefreshDb, chapter: 
         idempotencyKey: { startsWith: timelineJobKeyPrefix(key.chapterId) },
         payloadJson: { contains: `"contentHash":"${key.contentHash}"` },
       },
-      orderBy: [{ createdAt: "desc" }, { idempotencyKey: "desc" }], select: { status: true },
+      orderBy: [{ createdAt: "desc" }, { idempotencyKey: "desc" }], select: jobSelect,
     });
-  return job?.status === "pending" || job?.status === "running" ? "pending" as const : "failed" as const;
+  const runningAndAlive = job?.status === "running"
+    && (!job.leaseExpiresAt || job.leaseExpiresAt.getTime() > Date.now());
+  return job?.status === "pending" || runningAndAlive ? "pending" as const : "failed" as const;
 }
 
 export async function readOwnedManualTimelineRefresh(db: TimelineRefreshDb, chapter: TimelineChapter, jobKey: string) {

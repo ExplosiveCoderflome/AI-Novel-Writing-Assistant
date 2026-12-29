@@ -68,6 +68,11 @@ export async function rebuildBookAnalysis(id: string, regenerateCompleted?: bool
   return data;
 }
 
+export async function resumeBookAnalysis(id: string) {
+  const { data } = await apiClient.post<ApiResponse<BookAnalysisDetail>>(`/book-analysis/${id}/resume`, {});
+  return data;
+}
+
 export async function updateBookAnalysisBudget(id: string, payload: BookAnalysisBudgetUpdateInput) {
   const { data } = await apiClient.patch<ApiResponse<BookAnalysisDetail>>(`/book-analysis/${id}/budget`, payload);
   return data;
@@ -393,6 +398,16 @@ export async function scanBookAnalysisCharacterAppearance(
   return data;
 }
 
+export async function getLatestBookAnalysisCharacterAppearanceScanJob(
+  id: string,
+  characterId: string,
+) {
+  const { data } = await apiClient.get<ApiResponse<BookAnalysisCharacterAppearanceScanJob | null>>(
+    `/book-analysis/${id}/characters/${characterId}/appearance/scan-jobs/latest`,
+  );
+  return data;
+}
+
 export async function getBookAnalysisCharacterAppearanceScanJob(
   id: string,
   characterId: string,
@@ -400,6 +415,17 @@ export async function getBookAnalysisCharacterAppearanceScanJob(
 ) {
   const { data } = await apiClient.get<ApiResponse<BookAnalysisCharacterAppearanceScanJob>>(
     `/book-analysis/${id}/characters/${characterId}/appearance/scan-jobs/${jobId}`,
+  );
+  return data;
+}
+
+export async function cancelBookAnalysisCharacterAppearanceScanJob(
+  id: string,
+  characterId: string,
+  jobId: string,
+) {
+  const { data } = await apiClient.post<ApiResponse<BookAnalysisCharacterAppearanceScanJob>>(
+    `/book-analysis/${id}/characters/${characterId}/appearance/scan-jobs/${jobId}/cancel`,
   );
   return data;
 }

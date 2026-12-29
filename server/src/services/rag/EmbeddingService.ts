@@ -1,13 +1,11 @@
-import { prisma } from "../../db/prisma";
+import { getEmbeddingConnection } from "../settings/RagEmbeddingConnection";
 import { modelFetch } from "../settings/modelProxy";
 import { ragConfig } from "../../config/rag";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import {
-  getProviderEnvApiKey,
   isBuiltInProvider,
   providerRequiresApiKey,
   PROVIDERS,
-  resolveProviderBaseUrl,
 } from "../../llm/providers";
 import { normalizeRagText } from "./utils";
 import {isDemoSandbox} from "../../platform/deployment/demo/config";
@@ -36,15 +34,6 @@ class EmbeddingRequestError extends Error {
     super(message);
     this.name = "EmbeddingRequestError";
   }
-}
-
-function isMissingTableError(error: unknown): boolean {
-  return (
-    typeof error === "object"
-    && error !== null
-    && "code" in error
-    && (error as { code?: string }).code === "P2021"
-  );
 }
 
 function sleep(ms: number): Promise<void> {
@@ -118,49 +107,10 @@ export class EmbeddingService {
     };
   }
 
-  private async resolveApiKey(provider: LLMProvider): Promise<string | undefined> {
-    try {
-      const dbSecret = await prisma.aPIKey.findUnique({ where: { provider } });
-      if (dbSecret?.isActive && dbSecret.key?.trim()) {
-        return dbSecret.key.trim();
-      }
-    } catch (error) {
-      if (!isMissingTableError(error)) {
-        throw error;
-      }
-    }
-
-    const envApiKey = getProviderEnvApiKey(provider);
-    if (envApiKey) {
-      return envApiKey;
-    }
-
-    if (!providerRequiresApiKey(provider)) {
-      return undefined;
-    }
-
-    throw new Error(`Embedding API key is not configured for provider=${provider}.`);
-  }
-
-  private async resolveBaseUrl(provider: LLMProvider): Promise<string> {
-    let dbBaseURL: string | undefined;
-    try {
-      const record = await prisma.aPIKey.findUnique({ where: { provider } });
-      if (record?.isActive && record.baseURL?.trim()) {
-        dbBaseURL = record.baseURL.trim();
-      }
-    } catch (error) {
-      if (!isMissingTableError(error)) {
-        throw error;
-      }
-    }
-
-    const resolved = resolveProviderBaseUrl(provider, dbBaseURL, dbBaseURL);
-    if (resolved) {
-      return resolved.replace(/\/+$/, "");
-    }
-
-    throw new Error(`Embedding API URL is not configured for provider=${provider}.`);
+  private async resolveConnection(provider: LLMProvider) {
+    const { apiKey, baseURL } = await getEmbeddingConnection(provider);
+    if (!baseURL) throw new Error(`Embedding API URL is not configured for provider=${provider}.`);
+    return { apiKey, baseUrl: baseURL.replace(/\/+$/, "") };
   }
 
   private resolveModel(provider: LLMProvider, model?: string): string {
@@ -257,11 +207,12 @@ export class EmbeddingService {
 
     const settings = await this.resolveRuntimeSettings();
     const provider = settings.provider;
-    const apiKey = await this.resolveApiKey(provider);
+    const { apiKey, baseUrl } = await this.resolveConnection(provider);
+    if (!apiKey && providerRequiresApiKey(provider)) throw new Error(`Embedding API key is not configured for provider=${provider}.`);
     const target: EmbeddingRuntimeTarget = {
       provider,
       apiKey,
-      baseUrl: await this.resolveBaseUrl(provider),
+      baseUrl,
       model: this.resolveModel(provider, settings.model),
     };
 
@@ -280,11 +231,11 @@ export class EmbeddingService {
         retries: ragConfig.embeddingMaxRetries, retryBaseMs: ragConfig.embeddingRetryBaseMs})};
   }
 
-  /** Reads metadata only. Credentials are resolved exclusively by embedTexts at execution time. */
+  /** The target fingerprint never includes credentials. */
   async describeTarget(): Promise<RagTargetDescription> {
     const settings = await this.resolveRuntimeSettings();
     return this.describeResolvedTarget({provider: settings.provider, model: this.resolveModel(settings.provider, settings.model),
-      baseUrl: await this.resolveBaseUrl(settings.provider)});
+      baseUrl: (await this.resolveConnection(settings.provider)).baseUrl});
   }
 
   async healthCheck(): Promise<{ ok: boolean; provider: string; model: string; detail?: string }> {

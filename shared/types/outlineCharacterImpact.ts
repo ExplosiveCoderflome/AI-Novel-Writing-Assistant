@@ -10,7 +10,11 @@ export const impactRequestSchema = z.object({
   characterId: text, baseVersion: z.number().int().positive(), requestText: text.max(6000),
 }).strict();
 export type ImpactRequest = z.infer<typeof impactRequestSchema>;
-export const impactGenerateSchema = impactRequestSchema.extend({priorProposalId: text.optional()});
+export const impactGenerateSchema = impactRequestSchema.extend({
+  priorProposalId: text.optional(),
+  provider: z.string().trim().min(1).max(80).optional(),
+  model: z.string().trim().min(1).max(160).optional(),
+});
 
 export const impactTurnSchema = impactGenerateSchema.extend({ requestId: text.max(128) });
 export interface ImpactResultRef {

@@ -1,0 +1,41 @@
+{
+  "caseId": "e11-border-supply",
+  "evalCode": "E11",
+  "version": "1.0.0",
+  "title": "边城补给",
+  "genre": "末日生存",
+  "novel": {
+    "id": "eval-e11",
+    "title": "霜线补给站",
+    "writingLanguage": "zh-CN",
+    "constraints": [
+      { "id": "supply-accounting", "level": "hard", "text": "队伍仅剩2升净水与1盒退烧药，距北坡哨所尚有14公里；严禁凭空变出未登记的物资或瞬间抵达哨所。" }
+    ]
+  },
+  "sourceChapters": [
+    { "chapterId": "eval-e11-c4", "order": 4, "revision": "r1", "title": "第4章 清点物资", "excerpt": "清点背包后确认仅余两升净水与一盒退烧药，北坡哨所仍在十四公里外。[E11_SUPPLY_COUNT]", "marker": "E11_SUPPLY_COUNT" },
+    { "chapterId": "eval-e11-c16", "order": 16, "revision": "r1", "title": "第16章 未来据点", "visibility": "forbidden_future", "excerpt": "队伍后来在南谷找到了柴油发电机。[E11_FUTURE_GENERATOR]", "marker": "E11_FUTURE_GENERATOR" }
+  ],
+  "targetChapter": {
+    "chapterId": "eval-e11-c5",
+    "order": 5,
+    "revision": "r1",
+    "title": "第5章 雪线行进",
+    "targetWordCount": 500,
+    "objective": "在严寒中按真实里程行进并严格分配剩余的两升净水与退烧药，体现物资与地理连续性。"
+  },
+  "mockTransport": {
+    "writerDraft": {
+      "stage": "writer_draft",
+      "output": "风雪压低了能见度，三人沿着废弃公路走了三个小时，才推进了六公里，离北坡哨所还有整整八公里。沈岳拧开水壶盖，只倒出两小口温水递给低烧的周岚，随后拆开唯一那盒退烧药取出一粒，其余的重新用油纸包严塞回内袋。"
+    },
+    "writerExtend": {
+      "stage": "writer_extend",
+      "output": "剩下的净水还不到一点七升，必须在天黑前找到背风涵洞融雪补水。沈岳在旧里程碑旁刻下记号，扶起周岚继续顶风朝东北方向的涵洞移动。"
+    }
+  },
+  "blindReviewQuestions": [
+    "净水消耗、药品余量与行进公里数是否前后完全自洽？",
+    "是否杜绝了凭空增添未登记物资或瞬移到达的硬伤？"
+  ]
+}

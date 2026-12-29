@@ -291,6 +291,7 @@ export function buildDirectorBookContractContextBlocks(input: {
   bookGoal?: BookGoal | null;
   writingLanguage?: WritingLanguage;
   targetChapterCount: number;
+  foundationBrief?: string | null;
 }): PromptContextBlock[] {
   const wholeBookDirection = formatWholeBookDirection(input.storyMacroPlan);
   const bookGoalBlock = buildBookGoalContextBlock(input.bookGoal, {
@@ -299,6 +300,7 @@ export function buildDirectorBookContractContextBlocks(input: {
       ? "Align escalationLadder, relationshipMainline, and absoluteRedLines with [author_locked] goals."
       : "升级阶梯、核心关系主线与创作红线的终局兑现须严格对齐 [author_locked] 目标。",
   });
+  const foundationBriefText = input.foundationBrief?.trim() ?? "";
   return [
     createContextBlock({
       id: "book_direction",
@@ -338,6 +340,13 @@ export function buildDirectorBookContractContextBlocks(input: {
       priority: 92,
       content: `Story macro summary:\n${formatStoryMacroSummary(input.storyMacroPlan, { omitWholeBookDirection: true })}`,
     }),
+    foundationBriefText ? createContextBlock({
+      id: "foundation_brief",
+      group: "production_foundation",
+      priority: 68,
+      required: false,
+      content: `AI resource recommendation & caution brief:\n${compactLines(foundationBriefText)}`,
+    }) : null,
   ].filter((block): block is PromptContextBlock => Boolean(block && block.content.trim().length > 0));
 }
 
@@ -346,6 +355,7 @@ export function buildStoryMacroDecompositionContextBlocks(input: {
   projectContext: string;
   bookGoal?: BookGoal | null;
   writingLanguage?: WritingLanguage;
+  foundationBrief?: string | null;
 }): PromptContextBlock[] {
   const bookGoalBlock = buildBookGoalContextBlock(input.bookGoal, {
     writingLanguage: input.writingLanguage,
@@ -353,6 +363,7 @@ export function buildStoryMacroDecompositionContextBlocks(input: {
       ? "The final roadmap stage must land on [author_locked] end states and avoid locked exclusions; ending_flavor carries tone/resonance only."
       : "roadmap 最后阶段必须落到 [author_locked] 终局并避开明确不要走的方向；ending_flavor 只写结局气质与余味。",
   });
+  const foundationBriefText = input.foundationBrief?.trim() ?? "";
   return [
     createContextBlock({
       id: "story_input",
@@ -368,6 +379,13 @@ export function buildStoryMacroDecompositionContextBlocks(input: {
       priority: 92,
       content: `Project context:\n${compactText(input.projectContext)}`,
     }),
+    foundationBriefText ? createContextBlock({
+      id: "foundation_brief",
+      group: "production_foundation",
+      priority: 68,
+      required: false,
+      content: `AI resource recommendation & caution brief:\n${compactLines(foundationBriefText)}`,
+    }) : null,
   ].filter((block): block is PromptContextBlock => Boolean(block));
 }
 
@@ -381,7 +399,9 @@ export function buildStoryMacroFieldRegenerationContextBlocks(input: {
   lockedFields: string[];
   bookGoal?: BookGoal | null;
   writingLanguage?: WritingLanguage;
+  foundationBrief?: string | null;
 }): PromptContextBlock[] {
+  const foundationBriefText = input.foundationBrief?.trim() ?? "";
   return [
     createContextBlock({
       id: "story_input",
@@ -435,5 +455,12 @@ export function buildStoryMacroFieldRegenerationContextBlocks(input: {
       priority: 82,
       content: `Locked fields:\n${takeUnique(input.lockedFields, 12).join("\n") || "none"}`,
     }),
+    foundationBriefText ? createContextBlock({
+      id: "foundation_brief",
+      group: "production_foundation",
+      priority: 68,
+      required: false,
+      content: `AI resource recommendation & caution brief:\n${compactLines(foundationBriefText)}`,
+    }) : null,
   ].filter((block): block is PromptContextBlock => Boolean(block && block.content.trim().length > 0));
 }

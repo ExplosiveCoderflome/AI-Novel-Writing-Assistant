@@ -11,6 +11,7 @@ import { createProductionStepRegistry, directorProductionPlan, createStoryMacroS
   createWorldSetupStepHandler, createCharacterSetupStepHandler, createVolumeStrategyStepHandler, createVolumeBeatSheetStepHandler,
   createChapterRouteWindowStepHandler, createVolumeChapterListStepHandler, createChapterDetailBundleStepHandler, createExecutionContractSyncStepHandler, createChapterBatchStepHandler,
   resolveChapterQualityReports, PrismaEventLog, artifactContentHash, inferExistingAssets, type DirectorNextServiceOptions } from "../../modules/director";
+import { NovelContinuationService } from "../../services/novel/NovelContinuationService";
 import { StoryMacroPlanService } from "../../services/novel/storyMacro/StoryMacroPlanService";
 import {
   formatBookMechanicsSummary,
@@ -85,6 +86,7 @@ function withNonBlockingBatchStageSummary(handler: StepHandler): StepHandler {
 
 /** Composition only: business generation remains owned by existing novel services. */
 export function createDirectorProductionOptions(): DirectorNextServiceOptions {
+  const continuation = new NovelContinuationService();
   const macro = new StoryMacroPlanService(), book = new BookContractService(), volumes = new NovelVolumeService();
   const characters = new CharacterPreparationService(), pipeline = new NovelCorePipelineService(), events = new PrismaEventLog();
   const contentHash = artifactContentHash;
@@ -116,12 +118,14 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
         formatBookMechanicsSummary(macroPlan?.constraintEngine?.mechanics),
         formatBookRoadmapSummary(macroPlan?.constraintEngine?.roadmap),
         macroPlan ? JSON.stringify(macroPlan) : "",
+        await continuation.buildPlanningContext(context.contract.novelId),
       ].filter(Boolean).join("\n\n");
       return {...modelOptions(context),
         storyInput: requireLaunch(context.contract).storyInput, worldMode: requireLaunch(context.contract).worldMode, openingOnly: true,
         storyMacroContext: unifiedContext, bookContractContext: JSON.stringify(await book.getByNovelId(context.contract.novelId))};
     }, contentHash}),
-    character_setup: createCharacterSetupStepHandler({inputProvider: async context => ({...modelOptions(context), storyInput: requireLaunch(context.contract).storyInput,
+    character_setup: createCharacterSetupStepHandler({inputProvider: async context => ({...modelOptions(context),
+      storyInput: [requireLaunch(context.contract).storyInput, await continuation.buildPlanningContext(context.contract.novelId)].filter(Boolean).join("\n\n"),
       useWorldContext: requireLaunch(context.contract).worldMode !== "skip", taskId: context.runId, entrypoint: "director_next"}),
       characterService: {readCast: async novelId => ({characters: await prisma.character.findMany({where: {novelId}}), relations: await characters.listCharacterRelations(novelId)}),
         prepareEmptyCast: async (novelId, input) => {

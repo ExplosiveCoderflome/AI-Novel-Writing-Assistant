@@ -33,14 +33,22 @@ flowchart TD
 ## Installation and Startup
 
 <AccordionGroup>
+  <Accordion title="How do I recover if the main window won’t open?">
+    In v0.9.7 and later, a slow startup opens the workspace as soon as it’s ready. If you see the **startup recovery window** instead, follow these steps:
+
+    1. Wait for the recovery window to check for updates. If it offers a fix, follow the prompts to approve it.
+    2. Try restarting the app. If the main window still won’t open, export logs from the recovery window or open your [data directory](/en/installation#where-data-is-saved) and look in the `logs` folder.
+    3. When reporting the problem on [GitHub Issues](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues), include your operating system and app version. Remove sensitive information from the logs before attaching them.
+
+    **Windows Installer only**: If the recovery window won’t open either, launch **Biz Novel Studio Repair** from the Start menu. Follow the prompts to download the installer in your browser and verify it. For other builds, [download the latest version manually](/en/installation).
+  </Accordion>
+
   <Accordion title="v0.9.5 runs in the background but the main window never appears">
-    Version 0.9.6 fixes this issue. You can update manually without opening the old app:
+    Version 0.9.6 fixed this issue. Version 0.9.5 has no startup recovery window, so update manually:
 
     1. Quit Biz Novel Studio completely, including any instance running in the background.
-    2. [Download v0.9.6 for your operating system](/en/installation) and install it. For Windows Portable, replace only the executable and keep the existing `-data` folder.
-    3. Open the new version and check that the main window appears.
-
-    If the window still doesn’t appear, look for startup logs in the `logs` folder in your [data directory](/en/installation#where-data-is-saved). Report your operating system and app version on [GitHub Issues](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues). Remove sensitive information from the logs before attaching them.
+    2. [Download the latest version for your operating system](/en/installation) and install it. For Windows Portable, replace only the executable and keep the existing `-data` folder.
+    3. Open the new version. If the main window still doesn’t appear, follow the startup recovery steps above.
   </Accordion>
 
   <Accordion title="Mac shows Cannot open or Damaged">
@@ -56,7 +64,7 @@ flowchart TD
   <Accordion title="Startup page stays at Startup Blocked">
     1. Fully quit the app, then reopen it.
     2. Check whether antivirus or security software is blocking local services.
-    3. If it still fails, open the log from the startup page, or save the log package under **Version & Updates** (版本与更新) and attach it to a GitHub Issue.
+    3. If startup still fails, open the log on the launch screen or export logs from the recovery window. If you can access the workbench, you can also save a log bundle under **Version & Updates** (版本与更新). Remove sensitive information before attaching logs to a GitHub issue.
   </Accordion>
 
   <Accordion title="Source build install hangs or desktop runtime is not ready">
@@ -334,7 +342,7 @@ flowchart TD
   </Accordion>
 
   <Accordion title="Page state looks wrong">
-    1. Refresh the page.
+    1. Before refreshing the page, save a copy of any unsaved text elsewhere. If another window has saved a newer version, [keep your draft](/en/features/novels#protect-your-chapter-draft) first.
     2. Return to the home page or novel list and re-enter.
     3. Check whether a background task is still running in Run History.
     4. Check whether Director Follow-up shows a waiting-for-confirmation state.

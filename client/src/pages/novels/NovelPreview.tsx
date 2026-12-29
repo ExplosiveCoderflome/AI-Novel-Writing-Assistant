@@ -3,14 +3,16 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import { useEffect, useMemo, useState } from "react";
 import type { Chapter, ChapterStatus } from "@ai-novel/shared/types/novel";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, BookOpen, Check, Copy, Download, Edit3, List, Settings2, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Copy, Download, Edit3, List, Settings2, Sparkles, X } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { downloadNovelExport, getNovelChapters, getNovelDetail } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
+import { saveNovelExport } from "@/lib/novelExport";
 import { cn } from "@/lib/utils";
 import {getNovelWorkspaceHref, getDirectorWorkspaceHref} from "@/lib/novelRoutes";
+import { ManuscriptReviewDialog } from "@/pages/directorNext/workspace/studio/ManuscriptReviewDialog";
 
 function countWords(content: string | null | undefined): number {
   const text = content?.trim() ?? "";
@@ -57,15 +59,6 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
-function downloadBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
-
 function safeFileNamePart(value: string): string {
   return value.replace(/[\\/:*?"<>|]/g, "-").trim() || "小说";
 }
@@ -76,6 +69,7 @@ export default function NovelPreview() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [showChapters, setShowChapters] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
   const selectedChapterId = searchParams.get("chapterId") ?? "";
 
   const novelQuery = useQuery({
@@ -104,10 +98,10 @@ export default function NovelPreview() {
   const activeContent = chapterText(activeChapter?.content);
   const totalWordCount = useMemo(() => chapters.reduce((sum, chapter) => sum + countWords(chapter.content), 0), [chapters]);
   const downloadFullMutation = useMutation({
-    mutationFn: () => downloadNovelExport(id, "txt", "full", novel?.title),
-    onSuccess: ({ blob, fileName }) => {
-      downloadBlob(blob, fileName);
-      toast.success(uiI18n.t("bookDownloadStarted", {ns: "novelReader"}));
+    mutationFn: () => downloadNovelExport(id, "txt", "full", novel?.title).then(saveNovelExport),
+    onSuccess: (result) => {
+      if (result === "cancelled") return;
+      toast.success(uiI18n.t(result === "started" ? "bookDownloadStarted" : "exportSaved", {ns: "novelReader"}));
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("bookDownloadFailed", {ns: "novelReader"})),
   });
@@ -144,15 +138,22 @@ export default function NovelPreview() {
     }
   };
 
+  const chapterDownload = useMutation({
+    mutationFn: saveNovelExport,
+    onSuccess: (result) => {
+      if (result === "cancelled") return;
+      toast.success(uiI18n.t(result === "started" ? "chapterDownloadStarted" : "exportSaved", {ns: "novelReader"}));
+    },
+    onError: (error) => toast.error(error.message || uiI18n.t("chapterDownloadFailed", {ns: "novelReader"})),
+  });
   const handleDownloadChapter = () => {
     if (!activeChapter || !activeContent) return toast.error(uiI18n.t("copyNoText", {ns: "novelReader"}));
     const title = safeFileNamePart(novel?.title ?? "小说");
     const chapterTitle = activeChapter.title?.trim() ? safeFileNamePart(activeChapter.title) : "";
-    downloadBlob(
-      new Blob(["\uFEFF", `第 ${activeChapter.order} 章${chapterTitle ? ` ${chapterTitle}` : ""}\n\n${activeContent}`], { type: "text/plain;charset=utf-8" }),
-      `${title}-第${activeChapter.order}章${chapterTitle ? `-${chapterTitle}` : ""}.txt`,
-    );
-    toast.success(uiI18n.t("chapterDownloadStarted", {ns: "novelReader"}));
+    chapterDownload.mutate({
+      blob: new Blob(["\uFEFF", `第 ${activeChapter.order} 章${chapterTitle ? ` ${chapterTitle}` : ""}\n\n${activeContent}`], { type: "text/plain;charset=utf-8" }),
+      fileName: `${title}-第${activeChapter.order}章${chapterTitle ? `-${chapterTitle}` : ""}.txt`,
+    });
   };
 
   if (!id) {
@@ -162,13 +163,19 @@ export default function NovelPreview() {
   const isLoading = novelQuery.isPending || chaptersQuery.isPending;
   const isError = novelQuery.isError || chaptersQuery.isError;
 
+  const backToShelf = (
+    <Button asChild variant="ghost">
+      <Link to="/novels"><ArrowLeft className="h-4 w-4" />{uiI18n.t("backToShelf", {ns: "novelReader"})}</Link>
+    </Button>
+  );
   if (isLoading) {
-    return <div className="flex min-h-full items-center justify-center text-sm text-muted-foreground">{uiI18n.t("openingBook", {ns: "novelReader"})}</div>;
+    return <div className="flex min-h-full flex-col items-center justify-center gap-4 text-center text-sm text-muted-foreground">{uiI18n.t("openingBook", {ns: "novelReader"})}{backToShelf}</div>;
   }
   if (isError) {
     return (
       <div className="flex min-h-full flex-col items-center justify-center gap-4 text-center">
         <p className="text-sm text-muted-foreground">{uiI18n.t("bookUnavailable", {ns: "novelReader"})}</p>
+        {backToShelf}
         <Button onClick={() => { void novelQuery.refetch(); void chaptersQuery.refetch(); }}>{uiI18n.t("reloadBook", {ns: "novelReader"})}</Button>
       </div>
     );
@@ -178,6 +185,7 @@ export default function NovelPreview() {
       <div className="flex min-h-full flex-col items-center justify-center gap-4 text-center">
         <BookOpen className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
         <p className="text-sm text-muted-foreground">{uiI18n.t("noReadableChapters", {ns: "novelReader"})}</p>
+        {backToShelf}
         <Button asChild><Link to={workspaceHref}>{directorHref ? uiI18n.t("openDirector", {ns: "novelReader"}) : uiI18n.t("enterWorkspace", {ns: "novelReader"})}</Link></Button>
       </div>
     );
@@ -202,7 +210,19 @@ export default function NovelPreview() {
             <div className="mt-0.5 text-xs text-muted-foreground">{activeChapter ? uiI18n.t("chapterNumber", {ns: "novelReader", order: uiTextValue((activeChapter.order), "template")}) : uiI18n.t("reading", {ns: "novelReader"})}</div>
           </div>
           <div className="flex items-center gap-1">
-            <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={handleDownloadChapter} disabled={!activeContent} title={uiI18n.t("downloadChapter", {ns: "novelReader"})} aria-label={uiI18n.t("downloadChapter", {ns: "novelReader"})}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground hover:text-foreground"
+              onClick={() => setReviewDialogOpen(true)}
+              disabled={generatedChapters.length === 0}
+              title={uiI18n.t("readerStudio.manuscriptReview.openTrigger", { ns: "directorNext" })}
+              aria-label={uiI18n.t("readerStudio.manuscriptReview.openTrigger", { ns: "directorNext" })}
+            >
+              <Sparkles className="h-4 w-4" /><span className="ml-1.5 hidden xl:inline">{uiI18n.t("readerStudio.manuscriptReview.openTrigger", { ns: "directorNext" })}</span>
+            </Button>
+            <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={handleDownloadChapter} disabled={!activeContent || chapterDownload.isPending} title={uiI18n.t("downloadChapter", {ns: "novelReader"})} aria-label={uiI18n.t("downloadChapter", {ns: "novelReader"})}>
               <Download className="h-4 w-4" /><span className="ml-1.5 hidden xl:inline">{uiI18n.t("thisChapter", {ns: "novelReader"})}</span>
             </Button>
             <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={() => downloadFullMutation.mutate()} disabled={downloadFullMutation.isPending || generatedChapters.length === 0} title={uiI18n.t("downloadBook", {ns: "novelReader"})} aria-label={uiI18n.t("downloadBook", {ns: "novelReader"})}>
@@ -264,6 +284,16 @@ export default function NovelPreview() {
           </aside>
         </>
       ) : null}
+      <ManuscriptReviewDialog
+        open={reviewDialogOpen}
+        novelId={id}
+        currentChapterOrder={activeChapter?.order ?? null}
+        onClose={() => setReviewDialogOpen(false)}
+        onDiscussChapter={(order) => {
+          const target = chapters.find((ch) => ch.order === order);
+          if (target) selectChapter(target);
+        }}
+      />
     </div>
   );
 }

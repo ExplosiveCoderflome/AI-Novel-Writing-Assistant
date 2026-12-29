@@ -3,6 +3,13 @@ const path = require("node:path");
 const vm = require("node:vm");
 const ts = require("typescript-legacy");
 
+// Isolated source loads of chapter writer/runtime files now import the invocation-chain helpers.
+const invocationChainPassthrough = {
+  runWithInvocationChain: (run) => run(),
+  runWithCapturedInvocationChain: (_chain, run) => run(),
+  getCurrentInvocationChain: () => null,
+};
+
 // Only explicit doubles can cross the module boundary: no production DB or LLM imports.
 function loadRuntimeSource(filename, imports) {
   const sourcePath = path.resolve(__dirname, "../../src/services/novel/runtime", filename);
@@ -100,6 +107,7 @@ function createPipelineHarness({
       ...stageRunnerModule,
     },
     "./artifactSync/ChapterArtifactSyncResult": artifactSyncResultModule,
+    "../../../llm/compatibility": invocationChainPassthrough,
   });
   const deps = {
     loadFinalizedChapterResult: async () => finalizedResult && { content: persisted, result: finalizedResult },
@@ -177,4 +185,4 @@ function createPipelineHarness({
   };
 }
 
-module.exports = { loadRuntimeSource, createPipelineHarness };
+module.exports = { loadRuntimeSource, createPipelineHarness, invocationChainPassthrough };

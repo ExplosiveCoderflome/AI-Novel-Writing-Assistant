@@ -9,7 +9,7 @@ const languages = [
   { prefix: "mintlify-docs", summaryKey: "zh", homepageLabels: 1, downloadCopy: /(?<=(?:下载|选择) \*\*)v\d+\.\d+\.\d+(?=\*\*)/g },
   { prefix: "mintlify-docs/en", summaryKey: "en", homepageLabels: 2, downloadCopy: /(?<=(?:download|Choose the) \*\*)v\d+\.\d+\.\d+(?=\*\*)/g },
 ];
-const homepageBadge = /v\d+\.\d+\.\d+(?=\s*·\s*(?:开源|AGPL-3\.0))/g;
+const homepageBadge = /v\d+\.\d+\.\d+(?=(?:<\/a>)?\s*·\s*(?:开源|AGPL-3\.0))/g;
 
 function parseStableTag(tag) {
   const match = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag);

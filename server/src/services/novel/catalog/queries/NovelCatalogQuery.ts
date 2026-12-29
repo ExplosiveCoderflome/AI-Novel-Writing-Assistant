@@ -5,6 +5,7 @@ import { getArchivedTaskIdSet } from "../../../task/taskArchive";
 import { listNovelTokenUsageByNovelIds } from "../../novelTokenUsageSummary";
 import { toImageAsset } from "../../../image/imageGenerationMappers";
 import { normalizeNovelOutput, type PaginationInput } from "../../novelCoreShared";
+import { catalogSearch, rankBySavedProse, savedProseRatio } from "./NovelCatalogOrder";
 import {readNovelBookProgress} from "./NovelBookProgressQuery";
 
 export async function listNovels({ page, limit, search, status, narrativeForm, writingMode, sort = "updated" }: PaginationInput) {
@@ -14,19 +15,15 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
     ...(status ? { status } : {}),
     ...(narrativeForm ? { narrativeForm } : {}),
     ...(writingMode ? { writingMode } : {}),
-    ...(normalizedSearch ? {
-      OR: [
-        { title: { contains: normalizedSearch } },
-        { description: { contains: normalizedSearch } },
-      ],
-    } : {}),
+    ...await catalogSearch(normalizedSearch),
   };
+  const ranked = sort === "progress" ? await rankBySavedProse(where, page, limit) : null;
   const [items, total] = await Promise.all([
     prisma.novel.findMany({
-      skip: (page - 1) * limit,
+      skip: ranked ? 0 : (page - 1) * limit,
       take: limit,
       orderBy,
-      where,
+      where: ranked ? { id: { in: ranked.ids } } : where,
       select: {
         id: true,
         directorVersion: true,
@@ -46,6 +43,7 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
         creationExperience: true,
         narrativeForm: true,
         targetWordCount: true,
+        shortStoryPlan: { select: { targetWordCount: true } },
         derivedFromNovelId: true,
         writingPlatform: true,
         writingPlatformProfileVersion: true,
@@ -83,8 +81,12 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
         _count: { select: { chapters: true, characters: true, plotBeats: true } },
       },
     }),
-    prisma.novel.count({ where }),
+    ranked ? ranked.total : prisma.novel.count({ where }),
   ]);
+  if (ranked) {
+    const position = new Map(ranked.ids.map((id, index) => [id, index]));
+    items.sort((a, b) => position.get(a.id)! - position.get(b.id)!);
+  }
 
   const novelIds = items.map((item) => item.id);
   const [latestAutoDirectorTaskByNovelId, latestCreationStudioTaskByNovelId, tokenUsageByNovelId, coverAssets, coverTasks, bookProgress] = await Promise.all([
@@ -120,7 +122,8 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
   return {
     items: items.map((item) => {
       const activeCount=activeManuscriptCounts.get(item.id);
-      const normalized = normalizeNovelOutput(activeCount===undefined?item:{...item,_count:{...item._count,chapters:activeCount}});
+      const { shortStoryPlan, ...book } = item;
+      const normalized = normalizeNovelOutput(activeCount===undefined?book:{...book,_count:{...item._count,chapters:activeCount}});
       const world = normalized.world ?? (normalized.novelWorld
         ? {
           id: normalized.novelWorld.sourceWorld?.id ?? normalized.novelWorld.id,
@@ -134,6 +137,7 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
         latestAutoDirectorTask: item.directorVersion === "v2" || bookProgress.get(item.id)?.director
           ? null : latestAutoDirectorTaskByNovelId.get(item.id) ?? null,
         bookProgress: bookProgress.get(item.id)!,
+        completionRatio: savedProseRatio(item, bookProgress.get(item.id)!),
         latestCreationStudioTask: latestCreationStudioTaskByNovelId.get(item.id) ?? null,
         tokenUsage: tokenUsageByNovelId.get(item.id) ?? null,
         primaryCover: primaryCoverByNovelId.get(item.id) ?? null,

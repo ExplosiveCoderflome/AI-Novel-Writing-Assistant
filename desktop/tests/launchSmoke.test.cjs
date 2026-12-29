@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const {
   buildLaunchArgs,
+  cleanupSmokeRoot,
   detectDefaultPlatformKey,
   extractHealthyServerUrl,
   findFatalLogMarker,
@@ -13,6 +14,22 @@ const {
   seedManuscriptSentinel,
   verifyManuscriptSentinel,
 } = require("../scripts/verify-desktop-launch.cjs");
+
+test("launch smoke cleanup retries recursive temp directory removal", () => {
+  let removedRoot;
+  let removalOptions;
+
+  cleanupSmokeRoot("/tmp/anw-launch-smoke-test", (smokeRoot, options) => {
+    removedRoot = smokeRoot;
+    removalOptions = options;
+  });
+
+  assert.equal(removedRoot, "/tmp/anw-launch-smoke-test");
+  assert.equal(removalOptions.recursive, true);
+  assert.equal(removalOptions.force, true);
+  assert.ok(removalOptions.maxRetries >= 5);
+  assert.ok(removalOptions.retryDelay > 0);
+});
 
 test("launch smoke resolves executables across Windows, macOS, and Linux", (t) => {
   const distDir = fs.mkdtempSync(path.join(os.tmpdir(), "anw-launch-paths-"));

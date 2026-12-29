@@ -62,6 +62,7 @@ export default {
   "uploadFirstDocument": "Upload your first document",
   "documentShelf": "Document Shelf",
   "documentShelfDescription": "Select searchable documents to continue writing; manage versions and indexes as needed.",
+  "documentDirectReadReady": "Source text is ready for book analysis and comparative study; vector search index is not built yet.",
   "uploadDocument": "Upload document",
   "searchByTitleOrFilename": "Search by title or filename",
   "filterByStatus": "Filter by status",

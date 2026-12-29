@@ -153,6 +153,7 @@ export function buildCommonNovelContext(novel: VolumeGenerationNovel, stage: "vo
     `genre: ${novel.genre?.name ?? "unset"}`,
     novel.storyModePromptBlock?.trim() ? novel.storyModePromptBlock.trim() : "",
     `description: ${compactText(novel.description)}`,
+    novel.continuationContext ?? "",
     `target audience: ${compactText(novel.targetAudience)}`,
     `selling point: ${compactText(novel.bookSellingPoint)}`,
     `${promiseLabel}: ${compactText(novel.first30ChapterPromise)}`,

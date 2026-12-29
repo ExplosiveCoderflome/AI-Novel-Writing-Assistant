@@ -16,7 +16,7 @@ This roadmap explains what the project can already help you accomplish, which ar
 
 ## Currently Available Complete Pipelines
 
-As of v0.9.3, the project's core goal remains helping users with no novel-writing experience move from an idea to an exportable full manuscript. The following five pipelines are all available.
+All five stages below are available in the v0.9.7 release. Even if this is your first novel, you can start with an idea, [try a scene](/en/features/novels#try-a-scene-before-creating-a-book), [compare possible endings](/en/features/auto-director#book-goals-and-alternative-endings), and write and review each chapter before exporting the manuscript.
 
 ### 1. Finding a Book Direction
 
@@ -84,7 +84,9 @@ Recent development follows this priority order:
 
 ## Modules Currently in Development
 
-Compared with the official v0.9.3 release, the development build (beta branch) is refining **character profile editing in Director V2**. These capabilities are not in the official release yet and may change before they ship. Book-wide character renaming shipped in v0.8.14; see the [changelog](/en/changelog).
+**Available now:** You can rename a character across the book starting in v0.8.14. Since v0.9.5, you can also talk to a character in [Director V2](/en/features/auto-director), choose individual suggestions, and check how they appear in later chapters.
+
+**Planned or in development:** Editing a profile directly from the character details and applying changes to existing prose are separate from accepting conversation suggestions. The [changelog](/en/changelog) through v0.9.7 doesn’t confirm a release for the features below. The plans may change.
 
 | Module | Description | Status |
 | --- | --- | --- |
@@ -93,7 +95,7 @@ Compared with the official v0.9.3 release, the development build (beta branch) i
 | Dynamic character editing and state sync | After you change a character, find the synopsis, world settings, relationships, volume and chapter plans, foreshadowing and prose that may be affected, based on the book's cast and the change. List the original locations with suggested edits, apply only the edits you confirm, and check for newer changes to the original text before writing | Next up |
 
 <Note>
-  Dynamic character editing and state sync builds on v0.8.10's ability to adjust character state, goals and arc from the next unfinished chapter. It carries character changes into existing material and prose, not only later chapters.
+  Since v0.8.10, you can adjust a character’s state, goals, and arc from the next unfinished chapter onward. The planned sync feature would also identify affected passages in existing notes and chapters so you could choose which edits to apply.
 </Note>
 
 ## Future Evaluation Directions
@@ -117,6 +119,10 @@ These directions have long-term value but will not be prioritized above main-cha
 
 | Version | Time | Key Deliverable |
 | --- | --- | --- |
+| v0.9.7 | 2026-12-21 | Added [desktop startup recovery](/en/troubleshooting#installation-and-startup) and a repair shortcut for the Windows Installer build. Improved typing in long chapters and let you [keep your draft](/en/features/novels#protect-your-chapter-draft) when another window saves changes. |
+| v0.9.6 | 2026-12-21 | Fixed a v0.9.5 issue that left the desktop app running in the background without opening the main window. |
+| v0.9.5 | 2026-12-21 | Added trial scenes, book goals, alternative endings, individual character conversation suggestions, restore previews, [full desktop backups](/en/installation#backup-and-migration), and [mobile reading and editing over a local network](/en/installation#mobile). |
+| v0.9.4 | 2026-12-13 | Fixed a problem where one long field could discard a whole turn during conversational book setup. A failed turn now shows the reason only once. |
 | v0.9.3 | 2026-12-12 | For adaptation and For continuation breakdown presets, key-chapter breakdown, pacing curve and foreshadowing ledger, filling missing sections from the book-opening dialog, unified startup screen, macOS package signing fix |
 | v0.9.2 | 2026-12-12 | Auto and manual chapter writing on the mainline prose pipeline with protection for edits made during generation, batch recovery that reuses finished drafts, optional built-in free trial model pool for the demo space |
 | v0.9.1 | 2026-12-09 | Use provider’s default output limit switch, reference carryover plans across volumes, chapter outlines, and prose, recovery for conversational and reference-based book opening, short-story progress and sample prompts |

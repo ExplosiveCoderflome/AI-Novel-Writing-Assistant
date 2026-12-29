@@ -3,7 +3,7 @@ import { prisma } from "../db/prisma";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { LlmOutputBudgetTrace } from "@ai-novel/shared/types/llmUsage";
 import type { LlmTokenUsageSnapshot } from "../platform/llm/usage";
-export { extractLlmTokenUsage, mergeStreamTokenUsage } from "../platform/llm/usage";
+export { extractLlmTokenUsage, mergeStreamTokenUsage, sumTokenUsage } from "../platform/llm/usage";
 export type { LlmTokenUsageSnapshot } from "../platform/llm/usage";
 export interface LlmUsageTrackingContext {
     workflowTaskId?: string | null;
@@ -13,6 +13,9 @@ export interface LlmUsageTrackingContext {
     novelId?: string | null;
     directorRunId?: string | null;
     directorNextRunId?: string | null;
+    marketScanRunId?: string | null;
+    bookAnalysisId?: string | null;
+    outlineProjectId?: string | null;
     stage?: string | null;
     directorStepIdempotencyKey?: string | null;
     directorNodeKey?: string | null;
@@ -26,6 +29,9 @@ export interface LlmUsageTrackingMeta {
     taskType?: string | null;
     modelRoute?: string | null;
     routeDegraded?: boolean | null;
+    routeDegradedReason?: string | null;
+    primaryErrorSummary?: string | null;
+    fallbackUsed?: boolean | null;
     promptMeta?: {
         promptId?: string | null;
         promptVersion?: string | null;
@@ -74,6 +80,9 @@ export function runWithLlmUsageTracking<T>(context: LlmUsageTrackingContext, run
         novelId: mergeContextValue(current?.novelId, context.novelId),
         directorRunId: mergeContextValue(current?.directorRunId, context.directorRunId),
         directorNextRunId: mergeContextValue(current?.directorNextRunId, context.directorNextRunId),
+        marketScanRunId: mergeContextValue(current?.marketScanRunId, context.marketScanRunId),
+        bookAnalysisId: mergeContextValue(current?.bookAnalysisId, context.bookAnalysisId),
+        outlineProjectId: mergeContextValue(current?.outlineProjectId, context.outlineProjectId),
         stage: mergeContextValue(current?.stage, context.stage),
         directorStepIdempotencyKey: mergeContextValue(current?.directorStepIdempotencyKey, context.directorStepIdempotencyKey),
         directorNodeKey: mergeContextValue(current?.directorNodeKey, context.directorNodeKey),
@@ -103,6 +112,9 @@ function buildDirectorUsageMetadata(input: TrackedUsageRecordInput | undefined):
         taskType: input?.meta?.taskType ?? null,
         modelRoute: input?.meta?.modelRoute ?? input?.meta?.taskType ?? null,
         routeDegraded: input?.meta?.routeDegraded === true,
+        ...(input?.meta?.fallbackUsed === true ? { fallbackUsed: true } : {}),
+        ...(input?.meta?.routeDegradedReason ? { routeDegradedReason: input.meta.routeDegradedReason } : {}),
+        ...(input?.meta?.primaryErrorSummary ? { primaryErrorSummary: input.meta.primaryErrorSummary } : {}),
         chapterId: promptMeta?.chapterId ?? null,
         volumeId: promptMeta?.volumeId ?? null,
         stage: promptMeta?.stage ?? null,

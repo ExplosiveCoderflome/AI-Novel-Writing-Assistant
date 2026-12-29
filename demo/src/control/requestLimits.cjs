@@ -35,6 +35,26 @@ class RequestLimits {
   }
 }
 
+const ASSISTANT_TURN_ROUTE_PATTERNS = Object.freeze([
+  /^\/api\/director-next\/book-opening-agent\/sessions\/[^/]+\/messages$/,
+  /^\/api\/director-next\/novels\/[^/]+\/book-edit-agent\/messages$/,
+  /^\/api\/outlines\/[^/]+\/conversation\/turns$/,
+  /^\/api\/outlines\/[^/]+\/volumes\/[^/]+\/conversation\/turns$/,
+  /^\/api\/outlines\/[^/]+\/chapters\/[^/]+\/conversation\/turns$/,
+]);
+
+function isAssistantTurnRequest(method, resource) {
+  return method === "POST" && typeof resource === "string"
+    && ASSISTANT_TURN_ROUTE_PATTERNS.some((pattern) => pattern.test(resource));
+}
+
+function resolveBusinessBodyLimit(config, method, resource) {
+  if (isAssistantTurnRequest(method, resource)) {
+    return Math.max(config.maxBusinessBytes, config.maxAssistantTurnBytes ?? config.maxBusinessBytes);
+  }
+  return config.maxBusinessBytes;
+}
+
 async function readBusinessBody(req, reading, maxBytes) {
   const length = Number(req.headers["content-length"] ?? 0);
   const chunked = req.headers["transfer-encoding"] !== undefined;
@@ -53,4 +73,4 @@ async function readBusinessBody(req, reading, maxBytes) {
   }
   return Buffer.concat(chunks, size);
 }
-module.exports = {RequestLimits, readBusinessBody};
+module.exports = { RequestLimits, readBusinessBody, isAssistantTurnRequest, resolveBusinessBodyLimit };

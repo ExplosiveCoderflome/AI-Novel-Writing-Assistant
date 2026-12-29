@@ -64,7 +64,7 @@ export async function withKernelRagContext<T>(deps: KernelRagContextDependencies
           // Preparation's model slot requires a positive minimum. HTTP reservation below charges all input; no generated text is assumed.
           return await deps.steps.model(`rag:http:${slot}:${key}`, {identity: key, input: wire(description), outputTokens: 1}, async (_saved, requestKey) => {
             await fence();
-            if (!await deps.budget.reserve(deps.run.progress.unit, requestKey, tokens)) throw new ProductionBudgetNotDispatchedError();
+            if (!await deps.budget.reserve(deps.run.progress.unit, requestKey, tokens, { countsTowardModelCallLimit: false })) throw new ProductionBudgetNotDispatchedError();
             try {await fence();} catch (error) {await deps.budget.releaseUndispatched(deps.run.progress.unit, requestKey); throw error;}
             const startedAt = new Date();
             let observed = false;

@@ -23,6 +23,8 @@ export interface DesktopBootstrapSnapshot {
   canRetry: boolean;
 }
 
+export type DesktopUpdaterErrorCode = "manifest-missing" | "network" | "unknown";
+
 export interface DesktopUpdaterSnapshot {
   status: DesktopUpdaterStatus;
   message: string;
@@ -35,6 +37,8 @@ export interface DesktopUpdaterSnapshot {
   isPackaged: boolean;
   isSupported: boolean;
   canInstall: boolean;
+  errorCode?: DesktopUpdaterErrorCode | null;
+  releaseUrl?: string | null;
   updatedAt: string;
   lastCheckedAt: string | null;
 }
@@ -92,6 +96,14 @@ export interface DesktopLanAccessSnapshot {
   accessToken: string | null;
 }
 
+export interface DesktopDiagnosticsSnapshot {
+  enabled: boolean;
+  sentryConfigured: boolean;
+  active: boolean;
+  release: string;
+  platform: string;
+}
+
 const DEFAULT_BOOTSTRAP_SNAPSHOT: DesktopBootstrapSnapshot = {
   state: "launching",
   stage: "launching",
@@ -102,6 +114,9 @@ const DEFAULT_BOOTSTRAP_SNAPSHOT: DesktopBootstrapSnapshot = {
   updatedAt: "",
   canRetry: false,
 };
+
+export const DEFAULT_DESKTOP_RELEASES_URL =
+  "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest";
 
 const DEFAULT_UPDATER_SNAPSHOT: DesktopUpdaterSnapshot = {
   status: "disabled",
@@ -115,6 +130,8 @@ const DEFAULT_UPDATER_SNAPSHOT: DesktopUpdaterSnapshot = {
   isPackaged: false,
   isSupported: false,
   canInstall: false,
+  errorCode: null,
+  releaseUrl: null,
   updatedAt: "",
   lastCheckedAt: null,
 };
@@ -127,6 +144,13 @@ function getDesktopBridge() {
   return window.__AI_NOVEL_DESKTOP__ ?? null;
 }
 
+export async function saveDesktopExportFile(blob: Blob, fileName: string) {
+  const bridge = getDesktopBridge();
+  if (!bridge?.saveExportFile) return null;
+  const content = new Uint8Array(await blob.arrayBuffer());
+  return bridge.saveExportFile({ content, fileName });
+}
+
 export function notifyDesktopRendererReady(): void {
   getDesktopBridge()?.notifyRendererReady?.();
 }
@@ -137,6 +161,21 @@ export function notifyDesktopAppShellReady(): void {
 
 export async function checkForDesktopUpdates(approvedVersion?: string | null): Promise<void> {
   await getDesktopBridge()?.checkForUpdates?.(approvedVersion);
+}
+
+export async function getDesktopUpdaterSnapshot(): Promise<DesktopUpdaterSnapshot | null> {
+  return getDesktopBridge()?.getUpdaterSnapshot?.() ?? null;
+}
+
+export async function openDesktopReleasesPage(fallbackUrl?: string | null): Promise<void> {
+  const bridge = getDesktopBridge();
+  if (bridge?.openReleasesPage) {
+    await bridge.openReleasesPage();
+    return;
+  }
+  if (typeof window !== "undefined") {
+    window.open(fallbackUrl?.trim() || DEFAULT_DESKTOP_RELEASES_URL, "_blank", "noopener,noreferrer");
+  }
 }
 
 export async function quitAndInstallDesktopUpdate(): Promise<void> {
@@ -189,6 +228,23 @@ export async function getDesktopLanAccessSnapshot(): Promise<DesktopLanAccessSna
 
 export async function setDesktopLanAccessEnabled(enabled: boolean): Promise<DesktopLanAccessSnapshot | null> {
   return getDesktopBridge()?.setLanAccessEnabled?.(enabled) ?? null;
+}
+
+export async function getDesktopDiagnosticsSnapshot(): Promise<DesktopDiagnosticsSnapshot | null> {
+  return getDesktopBridge()?.getDiagnosticsSnapshot?.() ?? null;
+}
+
+export async function setDesktopDiagnosticsEnabled(enabled: boolean): Promise<DesktopDiagnosticsSnapshot | null> {
+  return getDesktopBridge()?.setDiagnosticsEnabled?.(enabled) ?? null;
+}
+
+export async function openDesktopExternalUrl(url: string): Promise<boolean> {
+  const bridge = getDesktopBridge();
+  if (!bridge?.openExternalUrl) {
+    return false;
+  }
+  const result = await bridge.openExternalUrl(url);
+  return Boolean(result?.opened);
 }
 
 export function useDesktopBootstrap(): DesktopBootstrapSnapshot {

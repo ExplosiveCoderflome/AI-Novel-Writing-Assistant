@@ -151,7 +151,7 @@ export default function BookAnalysisStructuredSummary({
   useUiTranslation("bookAnalysis");
   const rows = buildSummaryRows(section, evidenceItems);
   const warningLabels = getWarningLabels(section);
-  if (rows.length === 0) {
+  if (rows.length === 0 && warningLabels.length === 0) {
     return null;
   }
 
@@ -166,82 +166,84 @@ export default function BookAnalysisStructuredSummary({
       {warningLabels.length > 0 ? (
         <div className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-foreground"><UiText namespace="bookAnalysis" messageKey="fieldsTruncatedWarning" values={{value1: (warningLabels.join(uiI18n.t("display.listSeparator", {ns: "bookAnalysis"})))}} /></div>
       ) : null}
-      <div className="grid gap-x-8 gap-y-1 md:grid-cols-2">
-        {rows.map((row) => {
-          const isVisualBlock = row.pacingBeats.length > 0 || row.foreshadowingItems.length > 0;
-          const isHero = (isHeroSummaryField(row.key) && row.values.length === 1) || isVisualBlock;
-          const usePills = !isHero && shouldRenderAsCompactPills(row.key, row.values);
-          return (
-            <div
-              key={row.key}
-              className={`border-b border-border/35 py-3.5 last:border-b-0 ${isHero ? "md:col-span-2" : ""}`}
-            >
-              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <span>{row.label}</span>
-                {row.evidence.length > 0 ? (
-                  <span
-                    aria-label={uiI18n.t("sourceExcerptForLabel", {ns: "bookAnalysis", label: uiTextValue((row.label), "template")})}
-                    title={formatEvidenceTooltip(row.evidence)}
-                  >
-                    <Info className="h-3.5 w-3.5 text-primary/80" />
-                  </span>
-                ) : null}
-                {currentChapterIndex !== null && row.timelineNodes.length > 0 && row.evidence.some((item) => item.chapterIndex === currentChapterIndex) ? (
-                  <Badge variant="secondary">{uiI18n.t("thisChapter", {ns: "bookAnalysis"})}</Badge>
-                ) : null}
-              </div>
-              {row.pacingBeats.length > 0 ? (
-                <BookAnalysisPacingCurve beats={row.pacingBeats} />
-              ) : row.foreshadowingItems.length > 0 ? (
-                <BookAnalysisForeshadowingLedger items={row.foreshadowingItems} />
-              ) : row.timelineNodes.length > 0 ? (
-                <TimelineNodeList nodes={row.timelineNodes} />
-              ) : isHero ? (
-                <p className="mt-1.5 text-sm leading-6 text-foreground">{row.values[0]}</p>
-              ) : usePills ? (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {row.values.map((value, index) => {
-                    const isCurrentChapterValue = currentChapterIndex !== null && row.evidence.some((item) => (
-                      item.chapterIndex === currentChapterIndex &&
-                      (item.fieldIndex === undefined || item.fieldIndex === index)
-                    ));
-                    return (
-                      <span
-                        key={`${row.key}-${index}-${value}`}
-                        className="inline-flex items-center gap-1 rounded-md bg-background/85 px-2.5 py-1 text-xs leading-5 text-foreground"
-                      >
-                        <span>{value}</span>
-                        {isCurrentChapterValue ? <Badge variant="secondary">{uiI18n.t("thisChapter", {ns: "bookAnalysis"})}</Badge> : null}
-                      </span>
-                    );
-                  })}
+      {rows.length > 0 ? (
+        <div className="grid gap-x-8 gap-y-1 md:grid-cols-2">
+          {rows.map((row) => {
+            const isVisualBlock = row.pacingBeats.length > 0 || row.foreshadowingItems.length > 0;
+            const isHero = (isHeroSummaryField(row.key) && row.values.length === 1) || isVisualBlock;
+            const usePills = !isHero && shouldRenderAsCompactPills(row.key, row.values);
+            return (
+              <div
+                key={row.key}
+                className={`border-b border-border/35 py-3.5 last:border-b-0 ${isHero ? "md:col-span-2" : ""}`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <span>{row.label}</span>
+                  {row.evidence.length > 0 ? (
+                    <span
+                      aria-label={uiI18n.t("sourceExcerptForLabel", {ns: "bookAnalysis", label: uiTextValue((row.label), "template")})}
+                      title={formatEvidenceTooltip(row.evidence)}
+                    >
+                      <Info className="h-3.5 w-3.5 text-primary/80" />
+                    </span>
+                  ) : null}
+                  {currentChapterIndex !== null && row.timelineNodes.length > 0 && row.evidence.some((item) => item.chapterIndex === currentChapterIndex) ? (
+                    <Badge variant="secondary">{uiI18n.t("thisChapter", {ns: "bookAnalysis"})}</Badge>
+                  ) : null}
                 </div>
-              ) : (
-                <ul className="mt-2 space-y-1.5">
-                  {row.values.map((value, index) => {
-                    const isCurrentChapterValue = currentChapterIndex !== null && row.evidence.some((item) => (
-                      item.chapterIndex === currentChapterIndex &&
-                      (item.fieldIndex === undefined || item.fieldIndex === index)
-                    ));
-                    return (
-                      <li
-                        key={`${row.key}-${index}-${value}`}
-                        className="flex items-start gap-2 text-[13px] leading-6 text-foreground"
-                      >
-                        <span className="mt-2.5 h-1 w-1 shrink-0 rounded-full bg-primary/60" aria-hidden="true" />
-                        <span className="min-w-0 flex-1 break-words">
-                          {value}
-                          {isCurrentChapterValue ? <Badge variant="secondary" className="ml-1.5 align-middle">{uiI18n.t("thisChapter", {ns: "bookAnalysis"})}</Badge> : null}
+                {row.pacingBeats.length > 0 ? (
+                  <BookAnalysisPacingCurve beats={row.pacingBeats} />
+                ) : row.foreshadowingItems.length > 0 ? (
+                  <BookAnalysisForeshadowingLedger items={row.foreshadowingItems} />
+                ) : row.timelineNodes.length > 0 ? (
+                  <TimelineNodeList nodes={row.timelineNodes} />
+                ) : isHero ? (
+                  <p className="mt-1.5 text-sm leading-6 text-foreground">{row.values[0]}</p>
+                ) : usePills ? (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {row.values.map((value, index) => {
+                      const isCurrentChapterValue = currentChapterIndex !== null && row.evidence.some((item) => (
+                        item.chapterIndex === currentChapterIndex &&
+                        (item.fieldIndex === undefined || item.fieldIndex === index)
+                      ));
+                      return (
+                        <span
+                          key={`${row.key}-${index}-${value}`}
+                          className="inline-flex items-center gap-1 rounded-md bg-background/85 px-2.5 py-1 text-xs leading-5 text-foreground"
+                        >
+                          <span>{value}</span>
+                          {isCurrentChapterValue ? <Badge variant="secondary">{uiI18n.t("thisChapter", {ns: "bookAnalysis"})}</Badge> : null}
                         </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <ul className="mt-2 space-y-1.5">
+                    {row.values.map((value, index) => {
+                      const isCurrentChapterValue = currentChapterIndex !== null && row.evidence.some((item) => (
+                        item.chapterIndex === currentChapterIndex &&
+                        (item.fieldIndex === undefined || item.fieldIndex === index)
+                      ));
+                      return (
+                        <li
+                          key={`${row.key}-${index}-${value}`}
+                          className="flex items-start gap-2 text-[13px] leading-6 text-foreground"
+                        >
+                          <span className="mt-2.5 h-1 w-1 shrink-0 rounded-full bg-primary/60" aria-hidden="true" />
+                          <span className="min-w-0 flex-1 break-words">
+                            {value}
+                            {isCurrentChapterValue ? <Badge variant="secondary" className="ml-1.5 align-middle">{uiI18n.t("thisChapter", {ns: "bookAnalysis"})}</Badge> : null}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }

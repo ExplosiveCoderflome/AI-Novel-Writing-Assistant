@@ -12,7 +12,9 @@ Phase 5 后，`ChapterRuntimeCoordinator` 只保留稳定门面和 3 个公开�
 - `ChapterStreamGenerationOrchestrator` 拥有手动生成流、空稿重试、SSE 状态和运行前事实门禁；同一章节并发请求归属统一交由 `runtime/lifecycle/ChapterGenerationAttemptGuard` 管理。请求在进入时即分配单调递增序号并先读取章节正文与 `humanEditedAt` / `authorProvenance` 基线（不依赖异步准备完成顺序，且普通元数据更新不触发误报），准备与组装完成后及最终写库前分别校验基线，防止作者在准备或组装期间保存的正文被覆盖；只有激活成功才取得执行权，更新请求激活后旧请求永久失效并立即触发 `supersededSignal` 中断旧请求上游生成流（仍在连接的旧客户端保持收到 `CHAPTER_STREAM_SUPERSEDED` 提示，即使新请求已完成并释放执行权，慢准备的旧请求也不得再激活）；新请求准备失败或取消不干扰活跃旧任务，清理严格按归属释放并在该章无挂起/写队列时自动回收记录。
 - `ChapterGenerationAttemptGuard` 负责单进程内的请求定序与按章串行写互斥（确保旧请求已在途的状态/正文写入先落盘，新请求再写入）；跨进程竞争、作者并发手动编辑/锁定与 SQLite `SQLITE_BUSY` 重试竞争由 `ChapterLifecycleService` 的数据库条件更新（`updatedAt`、正文哈希、`humanEditedAt`、`authorProvenance=human_locked`、`chapterStatus`）和每次重试内的归属复查兜底。取消或异常恢复在事务内重读当前正文，若作者已保存可用正文则恢复为 `pending_review`（不退回 `pending_generation`）；终态提交后断连不再回滚章节状态。
 - 同章交接从新请求激活起负责异常恢复，首次状态写入失败也须在释放前核对归属。只恢复仍为 `generating` 的章节，按事务内的实际正文决定待审核或待生成。准备期间仅接受本进程已确认的较早生成稿，人工编辑时间变化、锁定或来源不明的正文变化仍拒绝覆盖。
-- 验收缓存只复用评估结论。每次需要持久化时，在同一事务核对当前正文并复用或重建匹配的报告与问题，随后按有效问题 ID 同步开放冲突。手动修文和导演候选稿也必须满足这条规则，过期评估不得删除新版报告。
+- 章节正文起草、扩写、修复与回退重试必须落入同一调用证据链：生成入口建立 `chainId`，流返回后的 `onDone` 重新进入该链；每次 prompt 执行用独立传输捕获槽记录 `invocationId`。流对象返回后，消费流（含首块前的路由懒回退）和回执写入都必须恢复该链与捕获槽，成功回执指向实际产出正文的传输，不能把已失败的主调用标成完成，也不能串用上一次调用身份。
+- 章节验收、修后复验和局部补丁的输出估算用 `automaticMaxTokens`，由模型工厂优先采用路由上限，未配置时按自动预算预留推理空间。验收缓存身份与生产预检须使用相同参数；显式 `maxTokens` 会覆盖路由，不用于传递估算值。
+- `ChapterQualityGateService` 拥有 acceptance 与 timeline 双门禁、cache key 和门禁 trace，且验收缓存只复用评估结论。每次需要持久化（`persistAssessment !== false`）时，不再重复调用验收模型，直接通过 `persistAcceptanceResult` 在同一事务核对当前正文，并由 `persistAcceptanceReports` 幂等复用或重建匹配的持久化报告与问题（同一正文版本与验收结果完全一致且问题仍为 `open` 时复用，避免重复提交使已返回的问题 ID 失效），随后按有效问题 ID 同步开放冲突；手动修文和导演候选稿也必须满足这条规则，过期评估不得删除新版报告。
 - `ChapterAcceptanceAssessmentService.normalizeAssessment` 对章节字数执行四步结构化双向归一化（客观字数状态计算 → 结构化字数问题/指令/标签清理 → 区间归一化 → 修复决策一致性校准）且保持幂等：正文落在软区间内时仅通过结构化 `code`/`issueCode` 剔除矛盾字数项并归位 `repairability`/`status`/`continuePolicy`，绝不因字数问题是唯一阻断问题就清空独立剧情指令或无 `issueCode` 历史指令，绝不覆盖 `plan_misalignment` 或独立人工审核决策；超出 `hardMaxWordCount` 时为唯一硬上限压缩指令保留独立槽位（不挤掉最多 4 条剧情指令）；超出 `softMaxWordCount` 或轻微低于 `softMinWordCount` 时降为低风险提醒；严重低于 `softMinWordCount` 时触发扩写修复。同时在运行包中落地填充 `lengthControl` 实际统计。
 - 验收发现 `critical` 跨章连续性冲突时，V2 投影为 `local_window`（不触发全书阻断 `global_book`），且 `decideNext` 仍允许先执行本章自动修复；修复未能消除时保留质量债与局部重规划信号，避免旧计划继续污染后续未写章节。
 - `ChapterContentFinalizationService` 拥有终稿定稿、runtime package 组装、章节状态推进、timeline finalization 和延迟资产同步。验收报告事务创建后直接返回本次创建的报告及问题 ID（不再依赖事务外额外 `findMany`）；非候选直提路径在落库验收后只组装一次 `runtimePackage`；候选稿评估（`deferTerminalCommit: true`）仍不得提前写库，在 `commitFinalizedChapterContent` 校验归属与正文哈希并落库后刷新有效 `OpenConflict` 与真实数据库 ID（程序生成的 `prose-quality:` 诊断项作为非持久化报告独立保留），同时保留原评估已写入的自动修文决策（`styleReview.autoRewritten`、`originalContent`、`rewriteGuard` 与 `draft.generationState`）。
@@ -31,11 +33,17 @@ Phase 5 后，`ChapterRuntimeCoordinator` 只保留稳定门面和 3 个公开�
 
 后台摘要写回只更新同一本书、同一章、同一正文和读取时版本仍匹配的记录，保留原 `updatedAt`。条件写入未命中时拒绝旧摘要，不能把并发保存后的时间戳改回去。锁定与解锁携带上次保存的正文基线，旧客户端仍按版本时间检查。导演工作台从单章查询读取正文，发生保存冲突时应刷新单章与编辑资料，保留本地草稿，由作者选择是否加载新版本。
 
+手动保存触发的 `chapter.manualSync` 同步链支持崩溃与进程重启恢复：
+- `startServer()` 在启动背景 Worker 前调用 `recoverInterruptedChapterArtifactSyncsOnStartup()`：将启动前遗留的 `running` 副作用任务重新入队（不等待租约自然到期），释放遗留的 `manual_chapter_sync_lease:v1` 租约，按当前正文哈希与对应副作用任务状态把孤儿 `running`/`pending` 标记收敛为 `pending`、`succeeded`（已有有效边界）、`failed`（缺边界且无存活任务，可重试）或 `superseded`（正文已更新），并将遗留的 `running` 子检查点（`artifact_delta_recoverable:v1`、`artifact_delta_extraction:v1`、`artifact_delta_apply:v1:*`、`payoff_ledger_full_reconcile`）重置为 `failed`（`attemptCount: 0`，不消耗重试额度）。
+- `NovelSideEffectWorker` 在启动恢复完成后再执行首轮 `tick()`，并周期性回收已过期的 `running` 任务租约；`manual_chapter_sync_lease:v1` 与 `manual_chapter_sync:v1` 标记均采用 30 秒心跳 + 2 分钟过期窗口（`ensureCurrent()` 仍保留 15 分钟轮询等待上限），接管时同步重置同修订遗留的 `running` 子检查点。
+- `readManualChapterSyncState` 与 `chapterChangeReport` 同步感知副作用任务租约过期与任务缺失/已结束但标记未结算的孤儿状态，确保界面诚实显示失败并允许 `retryChapterSyncSteps` 重新登记任务。
+- 租约与检查点领取先探测或条件更新再回退 `create()`，避免常态重试刷出 `P2002` 唯一键日志噪声。
+
 ## 修复的无改动结果
 
 “计划合法”与“正文发生变化”是两个独立结论。补丁服务先校验并规范化计划；只有 `strategy=patch_first`、`requiresFullRewrite=false`、`patches` 为空且没有非空 `escalationReason`，才能返回 `noChange` 和模型的 summary。非空补丁的未命中、歧义、重叠、无效替换，以及要求整章重写或保护检查拦截，仍属于失败；不得通过放宽 `success=false && failures=[]` 掩盖真实错误。
 
-`prepareChapterRepairExecution` 将无改动透传为 `no_change`；手动修复流返回逐字保留的原稿与完成状态说明，不写正文、不调用定稿/再次审校或资产同步、不标记 approved、不消除 open AuditIssue。流中的 succeeded 仅表示本次修复请求结束，不代表章节审校通过。既有纯评分质量债与真实正文问题仍由原审校结果和问题策略处理，不在无改动分支伪造放行。自动流水线与生产内核沿用原稿相等的 unchanged 规则，不增加候选复审。
+`prepareChapterRepairExecution` 将无改动透传为 `no_change`；手动修复流逐字保留原稿，不调用 `saveWorkingContent` 改写正文，也不重新触发 `syncChapterArtifacts`。`no_change` 分支与产生新稿的 `patched`/`heavy_repair` 分支均以 `deferTerminalCommit: true` 并携带正文哈希写入围栏（`assertExecutionOwnership`）调用 `contentFinalizationService.finalizeChapterContent` 完成复审，先通过 `evaluateRepairRecheck` 校验评分与可用性，再通过 `commitFinalizedChapterContent` 统一提交（事务校验正文哈希后落库验收报告、按 `needsRepair = !canApproveChapter` 执行 `degraded`/`stable` 时间线定稿、通过带哈希与 `updatedAt` 围栏的 `applyQualityAssessmentState` / `markGenerationState` 原子写入 `riskFlags.qualityLoop`、`repairHistory` 与生命周期状态；仅当 `canApproveChapter === true` 时才写入已接受事实、发出 `chapter:finalized` 并关闭传入的 `auditIssueIds`）。复审中出现 `style_review_unavailable` 时，`buildProseQualitySignal` 统一将其映射为 `prose_quality: risk` 并记录 `issueCodes: ["style_review_unavailable"]`，避免在剧情分较高时误写成 `valid/continue`；复审未通过、验收不可用、写法检查不可用或触发全局阻断重规划时传 `terminalAction: null` 与 `allowChapterCompletion: false`，即使其他信号评估为 `recommendedAction: "continue"` 也原子保持 `chapterStatus: "needs_repair"` 与 `generationState: "reviewed"`，不得误置为 `approved`/`completed`，也不关闭 open `AuditIssue`；复审抛出异常、缺少有效评分或复审期间正文被并发修改时，不提交终态副作用、不写入伪造评估、不推进状态，也不会覆盖作者新保存的正文。修复稿经 `saveWorkingContent` 置为 `generating` 后，若后续复审、资产同步或终态提交（含 `recordAssessment`）因异常或版本冲突中止，必须按条件围栏回收瞬态 `generating` 状态——当前正文仍为本次修复稿时回落到 `needs_repair`，正文已被作者并发更新且仍停留在瞬态 `generating` 时仅释放为 `pending_review`（空正文为 `pending_generation`），绝不覆盖作者新正文或已更新的非 `generating` 状态。自动流水线与生产内核沿用原稿相等的 unchanged 规则，不增加候选复审。
 
 手动修复读取问题时，仅非空的显式 `reviewIssues` 优先；空数组不能屏蔽 `auditIssueIds`。没有可用条目时沿用只读审校发现问题，不能用空数组让真实问题消失。真实补丁失败保持 `ChapterPatchRepairFailedError` 身份，以 422、稳定错误码和可本地化说明返回；不改变全局自动导演的问题策略。非空升级原因即使与重写开关矛盾，也应保留为失败说明，不能投影成“无需修改”；空白原因在规范化后视为空。格式解析或校验错误只给用户简明的原稿保留与重试提示，完整错误及章节、阶段信息保留在日志中；已有模型配置和连接错误指引继续保留。
 
@@ -71,3 +79,7 @@ Phase 5 后，`ChapterRuntimeCoordinator` 只保留稳定门面和 3 个公开�
 - `server/src/services/novel/runtime/chapterRuntimePackageBuilders.ts`
 - `shared/types/chapterRuntime.ts`
 - `shared/types/chapterRuntime/README.md`
+
+## 自动续写的拼接边界
+
+续写上下文的初稿片段使用 `summaryStrategy: "tail"`，预算不足时从开头裁剪，保留真实结尾。共用写作链在拼接前只处理可验证的原文重叠，先去重再核算新增字数。完全重复或超出额度时保留初稿。换词复述、同一决定二次收尾和有意呼应由结构化章节验收区分，局部重复沿用原有修文与质量债流程。

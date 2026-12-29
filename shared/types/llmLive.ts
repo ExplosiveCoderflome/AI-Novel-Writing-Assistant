@@ -26,6 +26,7 @@ export function createLlmLiveRetryMessage(params: {
 }
 export const LLM_LIVE_PHASES = [
   "requesting",
+  "waiting_retry",
   "streaming",
   "assembling",
   "validating",
@@ -38,6 +39,29 @@ export const LLM_LIVE_PHASES = [
 ] as const;
 
 export type LlmLivePhase = (typeof LLM_LIVE_PHASES)[number];
+
+export type LlmLiveAttemptKind = "main" | "repair" | "retry" | "fallback" | "semantic-retry";
+
+export type LlmLiveAttemptStatus = "running" | "completed" | "partial" | "failed";
+
+export interface LlmLiveAttempt {
+  invocationId: string;
+  attemptIndex: number;
+  kind: LlmLiveAttemptKind;
+  provider?: string | null;
+  model?: string | null;
+  requestProtocol?: string | null;
+  structuredMode?: string | null;
+  status: LlmLiveAttemptStatus;
+  durationMs?: number | null;
+  firstTokenMs?: number | null;
+  startedAt: string;
+  finishedAt?: string | null;
+  tokenUsage?: LlmLiveTokenUsage | null;
+  error?: string | null;
+  fallbackUsed?: boolean;
+  routeDegraded?: boolean;
+}
 
 export interface LlmLiveContext {
   interactionId: string;
@@ -55,6 +79,8 @@ export interface LlmLiveContext {
   provider?: string | null;
   model?: string | null;
   promptText?: string | null;
+  promptTextTruncated?: boolean;
+  promptTextTotalChars?: number;
   reasoningEnabled?: boolean;
 }
 
@@ -89,6 +115,28 @@ export type LlmLiveEvent =
     interactionId: string;
     content: string;
     totalReasoningChars: number;
+    reasoningTruncated?: boolean;
+  }
+  | {
+    type: "target_bound";
+    seq: number;
+    at: string;
+    interactionId: string;
+    provider?: string | null;
+    model?: string | null;
+    reasoningEnabled?: boolean;
+    promptText?: string | null;
+    promptTextTruncated?: boolean;
+    promptTextTotalChars?: number;
+  }
+  | {
+    type: "attempt_recorded";
+    seq: number;
+    at: string;
+    interactionId: string;
+    attempt: LlmLiveAttempt;
+    attemptsTruncated?: boolean;
+    totalAttempts?: number;
   }
   | {
     type: "phase_changed";
@@ -133,6 +181,10 @@ export interface LlmLiveSessionSnapshot {
   totalChars: number;
   reasoning: string;
   totalReasoningChars: number;
+  reasoningTruncated?: boolean;
+  attempts?: LlmLiveAttempt[];
+  attemptsTruncated?: boolean;
+  totalAttempts?: number;
   firstResponseAt?: string | null;
   tokenUsage?: LlmLiveTokenUsage | null;
   startedAt: string;

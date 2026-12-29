@@ -1,3 +1,10 @@
+import type {
+  AssistantAttachmentInput,
+  AssistantContextConfigPatch,
+  AssistantImageFallbackMode,
+  AssistantTurnAttachmentSummary,
+} from "../assistantEnhancements.js";
+
 /** A turn belongs to one workbench resource. The host supplies its own result and review UI. */
 export type AgentTurnStatus = "running" | "completed" | "failed" | "interrupted";
 
@@ -19,6 +26,7 @@ export interface AgentConversationTurn<Result> {
   contextVersion: string;
   parentResultId: string | null;
   result: Result | null;
+  attachments?: AssistantTurnAttachmentSummary[];
 }
 
 /** Temporary text visible to the author. Only the saved turn can carry an actionable result. */
@@ -34,4 +42,7 @@ export interface AgentTurnInput {
   requestId: string;
   requestText: string;
   parentResultId?: string;
+  contextConfig?: AssistantContextConfigPatch;
+  attachments?: AssistantAttachmentInput[];
+  imageFallbackMode?: AssistantImageFallbackMode;
 }

@@ -499,6 +499,7 @@ test("BookAnalysisCharacterService persists generated profile arcs and scenes on
     return row;
   };
   prisma.$transaction = async (callback) => callback({
+    $executeRaw: async () => 0,
     bookAnalysisCharacter: {
       create: async ({ data }) => {
         const row = { id: `char-${characterCreates.length + 1}`, ...data };
@@ -834,12 +835,63 @@ test("BookAnalysisCharacterMediaService queues appearance snapshot image tasks w
 });
 
 test("BookAnalysisCharacterAppearanceService queues scans instead of blocking HTTP callers", async () => {
+  const jobs = new Map();
   const original = {
     analysisFindUnique: prisma.bookAnalysis.findUnique,
     characterCount: prisma.bookAnalysisCharacter.count,
+    transaction: prisma.$transaction,
+    scanJobFindMany: prisma.bookAnalysisAppearanceScanJob.findMany,
+    scanJobFindUnique: prisma.bookAnalysisAppearanceScanJob.findUnique,
+    scanJobCreate: prisma.bookAnalysisAppearanceScanJob.create,
+    scanJobUpdateMany: prisma.bookAnalysisAppearanceScanJob.updateMany,
+  };
+  const scanJobDelegate = {
+    findFirst: async ({ where }) => [...jobs.values()].find((row) =>
+      (!where?.analysisId || row.analysisId === where.analysisId)
+      && (!where?.characterId || row.characterId === where.characterId)
+      && (!where?.status?.in || where.status.in.includes(row.status)),
+    ) ?? null,
+    findMany: async ({ where }) => [...jobs.values()].filter((row) =>
+      (!where?.analysisId || row.analysisId === where.analysisId)
+      && (!where?.characterId || row.characterId === where.characterId)
+      && (!where?.status?.in || where.status.in.includes(row.status)),
+    ),
+    findUnique: async ({ where }) => jobs.get(where.id) ?? null,
+    create: async ({ data }) => {
+      const now = new Date();
+      const row = {
+        id: `scan-job-${jobs.size + 1}`,
+        analysisId: data.analysisId,
+        characterId: data.characterId,
+        targetPercent: data.targetPercent,
+        status: data.status ?? "queued",
+        error: data.error ?? null,
+        heartbeatAt: data.heartbeatAt ?? now,
+        startedAt: data.startedAt ?? null,
+        finishedAt: data.finishedAt ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      jobs.set(row.id, row);
+      return row;
+    },
+    updateMany: async ({ where, data }) => {
+      let count = 0;
+      for (const row of jobs.values()) {
+        if (where?.id && row.id !== where.id) continue;
+        if (typeof where?.status === "string" && row.status !== where.status) continue;
+        if (where?.status?.in && !where.status.in.includes(row.status)) continue;
+        Object.assign(row, data, { updatedAt: new Date() });
+        count += 1;
+      }
+      return { count };
+    },
   };
   prisma.bookAnalysis.findUnique = async ({ where, select }) => {
     assert.equal(where.id, "analysis-1");
+    if (select?.budgetTokens) {
+      return { id: "analysis-1", status: "succeeded", budgetTokens: null, usedTokens: 0, reservedTokens: 0 };
+    }
     if (select?.status) {
       return { status: "succeeded" };
     }
@@ -847,13 +899,18 @@ test("BookAnalysisCharacterAppearanceService queues scans instead of blocking HT
   };
   prisma.bookAnalysisCharacter.count = async ({ where }) =>
     where.id === "bac-1" && where.analysisId === "analysis-1" ? 1 : 0;
+  prisma.$transaction = async (fn) => fn({ $executeRaw: async (sql) => Number(sql[0].includes('SET "status"')), bookAnalysisAppearanceScanJob: scanJobDelegate });
+  prisma.bookAnalysisAppearanceScanJob.findMany = scanJobDelegate.findMany;
+  prisma.bookAnalysisAppearanceScanJob.findUnique = scanJobDelegate.findUnique;
+  prisma.bookAnalysisAppearanceScanJob.create = scanJobDelegate.create;
+  prisma.bookAnalysisAppearanceScanJob.updateMany = scanJobDelegate.updateMany;
 
   const service = new BookAnalysisCharacterAppearanceService();
   let scanStarted = false;
   let scanFinished = false;
   service.scanAppearance = async () => {
     scanStarted = true;
-    await delay(20);
+    await delay(30);
     scanFinished = true;
     return { id: "appearance-1", characterId: "bac-1", coveragePercent: 25, snapshots: [] };
   };
@@ -862,21 +919,28 @@ test("BookAnalysisCharacterAppearanceService queues scans instead of blocking HT
     const job = await service.enqueueAppearanceScan("analysis-1", "bac-1", { targetPercent: 25 });
     assert.ok(job.jobId);
     assert.match(job.status, /queued|running/);
+    await delay(10);
     assert.equal(scanStarted, true);
     assert.equal(scanFinished, false);
 
-    await delay(40);
-    const completed = service.getAppearanceScanJob(job.jobId);
+    await delay(50);
+    const completed = await service.getAppearanceScanJob(job.jobId);
     assert.equal(completed.status, "succeeded");
     assert.equal(scanFinished, true);
   } finally {
     prisma.bookAnalysis.findUnique = original.analysisFindUnique;
     prisma.bookAnalysisCharacter.count = original.characterCount;
+    prisma.$transaction = original.transaction;
+    prisma.bookAnalysisAppearanceScanJob.findMany = original.scanJobFindMany;
+    prisma.bookAnalysisAppearanceScanJob.findUnique = original.scanJobFindUnique;
+    prisma.bookAnalysisAppearanceScanJob.create = original.scanJobCreate;
+    prisma.bookAnalysisAppearanceScanJob.updateMany = original.scanJobUpdateMany;
   }
 });
 
 test("BookAnalysisCharacterAppearanceService persists pending candidate terms from snapshots", async () => {
   const original = {
+    transaction: prisma.$transaction,
     analysisFindUnique: prisma.bookAnalysis.findUnique,
     analysisUpdate: prisma.bookAnalysis.update,
     analysisUpdateMany: prisma.bookAnalysis.updateMany,
@@ -895,6 +959,12 @@ test("BookAnalysisCharacterAppearanceService persists pending candidate terms fr
   };
   const now = new Date("2026-06-28T10:00:00.000Z");
   const createdTerms = [];
+  prisma.$transaction = async (fn) => fn({
+    $executeRaw: async (sql) => Number(sql[0].includes('SET "status"')),
+    bookAnalysisCharacterAppearance: prisma.bookAnalysisCharacterAppearance,
+    bookAnalysisCharacterAppearanceSnapshot: prisma.bookAnalysisCharacterAppearanceSnapshot,
+    bookAnalysisCharacterAppearanceTerm: prisma.bookAnalysisCharacterAppearanceTerm,
+  });
   const snapshots = [];
 
   prisma.bookAnalysis.findUnique = async ({ select, include }) => {
@@ -1026,6 +1096,7 @@ test("BookAnalysisCharacterAppearanceService persists pending candidate terms fr
     assert.equal(createdTerms[0].chapterIndex, 0);
     assert.match(createdTerms[0].evidenceJson, /chapter_chunk/);
   } finally {
+    prisma.$transaction = original.transaction;
     prisma.bookAnalysis.findUnique = original.analysisFindUnique;
     prisma.bookAnalysis.update = original.analysisUpdate;
     prisma.bookAnalysis.updateMany = original.analysisUpdateMany;
@@ -1563,6 +1634,8 @@ test("bindEvidenceToDocumentChapters attaches chapter index and source offsets",
 
 test("DocumentChapterService splits standard Chinese chapter headings and caches rows", async () => {
   const original = {
+    count: prisma.knowledgeDocumentVersion.count,
+    updateMany: prisma.knowledgeDocumentVersion.updateMany,
     versionFindUnique: prisma.knowledgeDocumentVersion.findUnique,
     chapterFindMany: prisma.documentChapter.findMany,
     transaction: prisma.$transaction,
@@ -1586,13 +1659,17 @@ test("DocumentChapterService splits standard Chinese chapter headings and caches
     createdAt: new Date("2026-06-24T00:00:00.000Z"),
     updatedAt: new Date("2026-06-24T00:00:00.000Z"),
   }));
+  prisma.knowledgeDocumentVersion.count = async () => 1;
+  prisma.knowledgeDocumentVersion.updateMany = async () => ({ count: 1 });
   prisma.knowledgeDocumentVersion.findUnique = async () => ({
     id: "version-1",
     documentId: "document-1",
     content,
   });
   prisma.$transaction = async (callback) => callback({
+    knowledgeDocumentVersion: prisma.knowledgeDocumentVersion,
     documentChapter: {
+      findMany: prisma.documentChapter.findMany,
       deleteMany: async () => {
         createdRows.length = 0;
         return { count: 0 };
@@ -1618,6 +1695,8 @@ test("DocumentChapterService splits standard Chinese chapter headings and caches
     ]);
     assert.ok(result.chapters[1].startOffset > result.chapters[0].startOffset);
   } finally {
+    prisma.knowledgeDocumentVersion.count = original.count;
+    prisma.knowledgeDocumentVersion.updateMany = original.updateMany;
     prisma.knowledgeDocumentVersion.findUnique = original.versionFindUnique;
     prisma.documentChapter.findMany = original.chapterFindMany;
     prisma.$transaction = original.transaction;
@@ -2077,10 +2156,19 @@ test("BookAnalysisGenerationService runFullAnalysis generates overview before de
     bookAnalysisUpdate: prisma.bookAnalysis.update,
     bookAnalysisUpdateMany: prisma.bookAnalysis.updateMany,
     sectionUpdate: prisma.bookAnalysisSection.update,
+    sectionUpdateMany: prisma.bookAnalysisSection.updateMany,
+    sectionFindUnique: prisma.bookAnalysisSection.findUnique,
+    sectionFindMany: prisma.bookAnalysisSection.findMany,
+    transaction: prisma.$transaction,
   };
   const analysisUpdates = [];
   const sectionCalls = [];
   const sectionUpdates = [];
+  const mockSections = [
+    { analysisId: "analysis-full", sectionKey: "overview", title: "拆书总览", status: "idle", frozen: false, focusInstruction: "总览先抓定位", aiContent: null, editedContent: null, structuredDataJson: null },
+    { analysisId: "analysis-full", sectionKey: "plot_structure", title: "剧情结构", status: "idle", frozen: false, focusInstruction: "剧情重点看反转", aiContent: null, editedContent: null, structuredDataJson: null },
+    { analysisId: "analysis-full", sectionKey: "character_system", title: "人物系统", status: "idle", frozen: false, focusInstruction: null, aiContent: null, editedContent: null, structuredDataJson: null },
+  ];
 
   prisma.bookAnalysis.findUnique = async (input) => {
     if (input.include) {
@@ -2097,11 +2185,7 @@ test("BookAnalysisGenerationService runFullAnalysis generates overview before de
         temperature: 0.3,
         maxTokens: 4800,
         userFocusInstruction: "重点观察权谋爽点",
-        sections: [
-          { analysisId: "analysis-full", sectionKey: "overview", title: "拆书总览", frozen: false, focusInstruction: "总览先抓定位" },
-          { analysisId: "analysis-full", sectionKey: "plot_structure", title: "剧情结构", frozen: false, focusInstruction: "剧情重点看反转" },
-          { analysisId: "analysis-full", sectionKey: "character_system", title: "人物系统", frozen: false, focusInstruction: null },
-        ],
+        sections: mockSections.map((item) => ({ ...item })),
       };
     }
     return { status: "running", cancelRequestedAt: null };
@@ -2110,11 +2194,25 @@ test("BookAnalysisGenerationService runFullAnalysis generates overview before de
     analysisUpdates.push(input);
     return input;
   };
-  prisma.bookAnalysis.updateMany = async (input) => input;
+  prisma.bookAnalysis.updateMany = async (input) => {
+    analysisUpdates.push(input);
+    return { count: 1 };
+  };
   prisma.bookAnalysisSection.update = async (input) => {
     sectionUpdates.push(input);
     return input;
   };
+  prisma.bookAnalysisSection.updateMany = async (input) => {
+    sectionUpdates.push({ where: { analysisId_sectionKey: { analysisId: input.where.analysisId, sectionKey: input.where.sectionKey } }, data: input.data });
+    const target = mockSections.find((item) => item.sectionKey === input.where.sectionKey);
+    if (target) {
+      Object.assign(target, input.data);
+    }
+    return { count: 1 };
+  };
+  prisma.bookAnalysisSection.findUnique = async () => ({ editedContent: null });
+  prisma.bookAnalysisSection.findMany = async () => mockSections.map((item) => ({ ...item }));
+  prisma.$transaction = async (callback) => callback(prisma);
 
   const service = new BookAnalysisGenerationService(
     {
@@ -2203,6 +2301,10 @@ test("BookAnalysisGenerationService runFullAnalysis generates overview before de
     prisma.bookAnalysis.update = original.bookAnalysisUpdate;
     prisma.bookAnalysis.updateMany = original.bookAnalysisUpdateMany;
     prisma.bookAnalysisSection.update = original.sectionUpdate;
+    prisma.bookAnalysisSection.updateMany = original.sectionUpdateMany;
+    prisma.bookAnalysisSection.findUnique = original.sectionFindUnique;
+    prisma.bookAnalysisSection.findMany = original.sectionFindMany;
+    prisma.$transaction = original.transaction;
   }
 });
 
@@ -2212,7 +2314,9 @@ test("BookAnalysisGenerationService does not mark an empty section payload as su
     bookAnalysisUpdate: prisma.bookAnalysis.update,
     bookAnalysisUpdateMany: prisma.bookAnalysis.updateMany,
     sectionUpdate: prisma.bookAnalysisSection.update,
+    sectionUpdateMany: prisma.bookAnalysisSection.updateMany,
     sectionFindMany: prisma.bookAnalysisSection.findMany,
+    transaction: prisma.$transaction,
   };
   const analysisUpdates = [];
   const sectionUpdates = [];
@@ -2247,11 +2351,19 @@ test("BookAnalysisGenerationService does not mark an empty section payload as su
     analysisUpdates.push(input);
     return input;
   };
-  prisma.bookAnalysis.updateMany = async () => ({ count: 1 });
+  prisma.bookAnalysis.updateMany = async (input) => {
+    analysisUpdates.push(input);
+    return { count: 1 };
+  };
   prisma.bookAnalysisSection.update = async (input) => {
     sectionUpdates.push(input);
     return input;
   };
+  prisma.bookAnalysisSection.updateMany = async (input) => {
+    sectionUpdates.push({ where: { analysisId_sectionKey: { analysisId: input.where.analysisId, sectionKey: input.where.sectionKey } }, data: input.data });
+    return { count: 1 };
+  };
+  prisma.$transaction = async (callback) => callback(prisma);
   prisma.bookAnalysisSection.findMany = async () => ([{
     sectionKey: "overview",
     status: "running",
@@ -2306,7 +2418,9 @@ test("BookAnalysisGenerationService does not mark an empty section payload as su
     prisma.bookAnalysis.update = original.bookAnalysisUpdate;
     prisma.bookAnalysis.updateMany = original.bookAnalysisUpdateMany;
     prisma.bookAnalysisSection.update = original.sectionUpdate;
+    prisma.bookAnalysisSection.updateMany = original.sectionUpdateMany;
     prisma.bookAnalysisSection.findMany = original.sectionFindMany;
+    prisma.$transaction = original.transaction;
   }
 });
 
@@ -2320,16 +2434,31 @@ test("BookAnalysisGenerationService resumes unfinished sections using the saved 
   ];
   const { findUnique, update, updateMany } = prisma.bookAnalysis;
   const originalSectionUpdate = prisma.bookAnalysisSection.update;
+  const originalSectionUpdateMany = prisma.bookAnalysisSection.updateMany;
+  const originalSectionFindMany = prisma.bookAnalysisSection.findMany;
+  const originalTransaction = prisma.$transaction;
   t.after(() => {
     Object.assign(prisma.bookAnalysis, { findUnique, update, updateMany });
     prisma.bookAnalysisSection.update = originalSectionUpdate;
+    prisma.bookAnalysisSection.updateMany = originalSectionUpdateMany;
+    prisma.bookAnalysisSection.findMany = originalSectionFindMany;
+    prisma.$transaction = originalTransaction;
   });
   prisma.bookAnalysis.findUnique = async (input) => input.include
-    ? { id: "resume", status: "queued", documentVersionId: "v1", documentVersion: { content: "正文" }, sections }
+    ? { id: "resume", status: "queued", documentVersionId: "v1", documentVersion: { content: "正文" }, sections: sections.map((item) => ({ ...item })) }
     : { status: "running", cancelRequestedAt: null };
   prisma.bookAnalysis.update = async (input) => input;
-  prisma.bookAnalysis.updateMany = async (input) => input;
+  prisma.bookAnalysis.updateMany = async () => ({ count: 1 });
   prisma.bookAnalysisSection.update = async (input) => input;
+  prisma.bookAnalysisSection.updateMany = async (input) => {
+    const target = sections.find((item) => item.sectionKey === input.where.sectionKey);
+    if (target) {
+      Object.assign(target, input.data);
+    }
+    return { count: 1 };
+  };
+  prisma.bookAnalysisSection.findMany = async () => sections.map((item) => ({ ...item }));
+  prisma.$transaction = async (callback) => callback(prisma);
   const service = new BookAnalysisGenerationService(
     { getOrBuildSourceNotes: async () => ({ notes: [], segmentCount: 1, cacheHit: true }) },
     {
@@ -2355,8 +2484,15 @@ test("BookAnalysisGenerationService runFullAnalysis keeps old flow when overview
     bookAnalysisUpdate: prisma.bookAnalysis.update,
     bookAnalysisUpdateMany: prisma.bookAnalysis.updateMany,
     sectionUpdate: prisma.bookAnalysisSection.update,
+    sectionUpdateMany: prisma.bookAnalysisSection.updateMany,
+    sectionFindMany: prisma.bookAnalysisSection.findMany,
+    transaction: prisma.$transaction,
   };
   const sectionCalls = [];
+  const mockSections = [
+    { analysisId: "analysis-no-overview", sectionKey: "plot_structure", title: "剧情结构", status: "idle", frozen: false, focusInstruction: null, aiContent: null, editedContent: null, structuredDataJson: null },
+    { analysisId: "analysis-no-overview", sectionKey: "character_system", title: "人物系统", status: "idle", frozen: false, focusInstruction: null, aiContent: null, editedContent: null, structuredDataJson: null },
+  ];
 
   prisma.bookAnalysis.findUnique = async (input) => {
     if (input.include) {
@@ -2373,17 +2509,23 @@ test("BookAnalysisGenerationService runFullAnalysis keeps old flow when overview
         temperature: 0.3,
         maxTokens: 4800,
         userFocusInstruction: null,
-        sections: [
-          { analysisId: "analysis-no-overview", sectionKey: "plot_structure", title: "剧情结构", frozen: false, focusInstruction: null },
-          { analysisId: "analysis-no-overview", sectionKey: "character_system", title: "人物系统", frozen: false, focusInstruction: null },
-        ],
+        sections: mockSections.map((item) => ({ ...item })),
       };
     }
     return { status: "running", cancelRequestedAt: null };
   };
   prisma.bookAnalysis.update = async (input) => input;
-  prisma.bookAnalysis.updateMany = async (input) => input;
+  prisma.bookAnalysis.updateMany = async () => ({ count: 1 });
   prisma.bookAnalysisSection.update = async (input) => input;
+  prisma.bookAnalysisSection.updateMany = async (input) => {
+    const target = mockSections.find((item) => item.sectionKey === input.where.sectionKey);
+    if (target) {
+      Object.assign(target, input.data);
+    }
+    return { count: 1 };
+  };
+  prisma.bookAnalysisSection.findMany = async () => mockSections.map((item) => ({ ...item }));
+  prisma.$transaction = async (callback) => callback(prisma);
 
   const service = new BookAnalysisGenerationService(
     {
@@ -2419,6 +2561,9 @@ test("BookAnalysisGenerationService runFullAnalysis keeps old flow when overview
     prisma.bookAnalysis.update = original.bookAnalysisUpdate;
     prisma.bookAnalysis.updateMany = original.bookAnalysisUpdateMany;
     prisma.bookAnalysisSection.update = original.sectionUpdate;
+    prisma.bookAnalysisSection.updateMany = original.sectionUpdateMany;
+    prisma.bookAnalysisSection.findMany = original.sectionFindMany;
+    prisma.$transaction = original.transaction;
   }
 });
 
@@ -2428,10 +2573,17 @@ test("BookAnalysisGenerationService runFullAnalysis continues after overview fai
     bookAnalysisUpdate: prisma.bookAnalysis.update,
     bookAnalysisUpdateMany: prisma.bookAnalysis.updateMany,
     sectionUpdate: prisma.bookAnalysisSection.update,
+    sectionUpdateMany: prisma.bookAnalysisSection.updateMany,
+    sectionFindMany: prisma.bookAnalysisSection.findMany,
+    transaction: prisma.$transaction,
   };
   const analysisUpdates = [];
   const sectionCalls = [];
   const sectionUpdates = [];
+  const mockSections = [
+    { analysisId: "analysis-overview-fail", sectionKey: "overview", title: "拆书总览", status: "idle", frozen: false, focusInstruction: null, aiContent: null, editedContent: null, structuredDataJson: null },
+    { analysisId: "analysis-overview-fail", sectionKey: "plot_structure", title: "剧情结构", status: "idle", frozen: false, focusInstruction: null, aiContent: null, editedContent: null, structuredDataJson: null },
+  ];
 
   prisma.bookAnalysis.findUnique = async (input) => {
     if (input.include) {
@@ -2448,10 +2600,7 @@ test("BookAnalysisGenerationService runFullAnalysis continues after overview fai
         temperature: 0.3,
         maxTokens: 4800,
         userFocusInstruction: null,
-        sections: [
-          { analysisId: "analysis-overview-fail", sectionKey: "overview", title: "拆书总览", frozen: false, focusInstruction: null },
-          { analysisId: "analysis-overview-fail", sectionKey: "plot_structure", title: "剧情结构", frozen: false, focusInstruction: null },
-        ],
+        sections: mockSections.map((item) => ({ ...item })),
       };
     }
     return { status: "running", cancelRequestedAt: null };
@@ -2460,11 +2609,24 @@ test("BookAnalysisGenerationService runFullAnalysis continues after overview fai
     analysisUpdates.push(input);
     return input;
   };
-  prisma.bookAnalysis.updateMany = async (input) => input;
+  prisma.bookAnalysis.updateMany = async (input) => {
+    analysisUpdates.push(input);
+    return { count: 1 };
+  };
   prisma.bookAnalysisSection.update = async (input) => {
     sectionUpdates.push(input);
     return input;
   };
+  prisma.bookAnalysisSection.updateMany = async (input) => {
+    sectionUpdates.push({ where: { analysisId_sectionKey: { analysisId: input.where.analysisId, sectionKey: input.where.sectionKey } }, data: input.data });
+    const target = mockSections.find((item) => item.sectionKey === input.where.sectionKey);
+    if (target) {
+      Object.assign(target, input.data);
+    }
+    return { count: 1 };
+  };
+  prisma.bookAnalysisSection.findMany = async () => mockSections.map((item) => ({ ...item }));
+  prisma.$transaction = async (callback) => callback(prisma);
 
   const service = new BookAnalysisGenerationService(
     {
@@ -2499,7 +2661,7 @@ test("BookAnalysisGenerationService runFullAnalysis continues after overview fai
     assert.equal(sectionCalls[1][6].overviewContext, null);
     assert.ok(sectionUpdates.some((item) => item.where.analysisId_sectionKey.sectionKey === "overview" && item.data.status === "failed"));
     assert.ok(sectionUpdates.some((item) => item.where.analysisId_sectionKey.sectionKey === "plot_structure" && item.data.status === "succeeded"));
-    const finalUpdate = analysisUpdates.find((item) => item.data.status === "failed" && item.data.progress === 1);
+    const finalUpdate = analysisUpdates.find((item) => item.data.status === "failed" && item.data.progress === 0.5);
     assert.ok(finalUpdate);
     assert.match(finalUpdate.data.lastError, /overview failed/);
   } finally {
@@ -2507,6 +2669,9 @@ test("BookAnalysisGenerationService runFullAnalysis continues after overview fai
     prisma.bookAnalysis.update = original.bookAnalysisUpdate;
     prisma.bookAnalysis.updateMany = original.bookAnalysisUpdateMany;
     prisma.bookAnalysisSection.update = original.sectionUpdate;
+    prisma.bookAnalysisSection.updateMany = original.sectionUpdateMany;
+    prisma.bookAnalysisSection.findMany = original.sectionFindMany;
+    prisma.$transaction = original.transaction;
   }
 });
 
@@ -2516,6 +2681,8 @@ test("BookAnalysisGenerationService runFullAnalysis stops after overview when ca
     bookAnalysisUpdate: prisma.bookAnalysis.update,
     bookAnalysisUpdateMany: prisma.bookAnalysis.updateMany,
     sectionUpdate: prisma.bookAnalysisSection.update,
+    sectionUpdateMany: prisma.bookAnalysisSection.updateMany,
+    transaction: prisma.$transaction,
   };
   const analysisUpdates = [];
   const sectionCalls = [];
@@ -2551,8 +2718,13 @@ test("BookAnalysisGenerationService runFullAnalysis stops after overview when ca
     analysisUpdates.push(input);
     return input;
   };
-  prisma.bookAnalysis.updateMany = async (input) => input;
+  prisma.bookAnalysis.updateMany = async (input) => {
+    analysisUpdates.push(input);
+    return { count: 1 };
+  };
   prisma.bookAnalysisSection.update = async (input) => input;
+  prisma.bookAnalysisSection.updateMany = async () => ({ count: 1 });
+  prisma.$transaction = async (callback) => callback(prisma);
 
   const service = new BookAnalysisGenerationService(
     {
@@ -2588,6 +2760,8 @@ test("BookAnalysisGenerationService runFullAnalysis stops after overview when ca
     prisma.bookAnalysis.update = original.bookAnalysisUpdate;
     prisma.bookAnalysis.updateMany = original.bookAnalysisUpdateMany;
     prisma.bookAnalysisSection.update = original.sectionUpdate;
+    prisma.bookAnalysisSection.updateMany = original.sectionUpdateMany;
+    prisma.$transaction = original.transaction;
   }
 });
 
@@ -2595,8 +2769,11 @@ test("BookAnalysisGenerationService runSingleSection fetches reusable source not
   const original = {
     bookAnalysisFindUnique: prisma.bookAnalysis.findUnique,
     bookAnalysisUpdate: prisma.bookAnalysis.update,
+    bookAnalysisUpdateMany: prisma.bookAnalysis.updateMany,
     sectionUpdate: prisma.bookAnalysisSection.update,
+    sectionUpdateMany: prisma.bookAnalysisSection.updateMany,
     sectionFindMany: prisma.bookAnalysisSection.findMany,
+    transaction: prisma.$transaction,
   };
 
   const cacheCalls = [];
@@ -2637,11 +2814,20 @@ test("BookAnalysisGenerationService runSingleSection fetches reusable source not
     analysisUpdates.push(input);
     return input;
   };
+  prisma.bookAnalysis.updateMany = async (input) => {
+    analysisUpdates.push(input);
+    return { count: 1 };
+  };
 
   prisma.bookAnalysisSection.update = async (input) => {
     sectionUpdates.push(input);
     return input;
   };
+  prisma.bookAnalysisSection.updateMany = async (input) => {
+    sectionUpdates.push({ where: { analysisId_sectionKey: { analysisId: input.where.analysisId, sectionKey: input.where.sectionKey } }, data: input.data });
+    return { count: 1 };
+  };
+  prisma.$transaction = async (callback) => callback(prisma);
 
   prisma.bookAnalysisSection.findMany = async () => ([{
     sectionKey: "overview",
@@ -2703,8 +2889,11 @@ test("BookAnalysisGenerationService runSingleSection fetches reusable source not
   } finally {
     prisma.bookAnalysis.findUnique = original.bookAnalysisFindUnique;
     prisma.bookAnalysis.update = original.bookAnalysisUpdate;
+    prisma.bookAnalysis.updateMany = original.bookAnalysisUpdateMany;
     prisma.bookAnalysisSection.update = original.sectionUpdate;
+    prisma.bookAnalysisSection.updateMany = original.sectionUpdateMany;
     prisma.bookAnalysisSection.findMany = original.sectionFindMany;
+    prisma.$transaction = original.transaction;
   }
 });
 
@@ -2712,8 +2901,11 @@ test("BookAnalysisGenerationService runSingleSection injects persisted overview 
   const original = {
     bookAnalysisFindUnique: prisma.bookAnalysis.findUnique,
     bookAnalysisUpdate: prisma.bookAnalysis.update,
+    bookAnalysisUpdateMany: prisma.bookAnalysis.updateMany,
     sectionUpdate: prisma.bookAnalysisSection.update,
+    sectionUpdateMany: prisma.bookAnalysisSection.updateMany,
     sectionFindMany: prisma.bookAnalysisSection.findMany,
+    transaction: prisma.$transaction,
   };
 
   const sectionCalls = [];
@@ -2768,7 +2960,10 @@ test("BookAnalysisGenerationService runSingleSection injects persisted overview 
   };
 
   prisma.bookAnalysis.update = async (input) => input;
+  prisma.bookAnalysis.updateMany = async () => ({ count: 1 });
   prisma.bookAnalysisSection.update = async (input) => input;
+  prisma.bookAnalysisSection.updateMany = async () => ({ count: 1 });
+  prisma.$transaction = async (callback) => callback(prisma);
   prisma.bookAnalysisSection.findMany = async () => ([{
     sectionKey: "plot_structure",
     status: "succeeded",
@@ -2813,8 +3008,11 @@ test("BookAnalysisGenerationService runSingleSection injects persisted overview 
   } finally {
     prisma.bookAnalysis.findUnique = original.bookAnalysisFindUnique;
     prisma.bookAnalysis.update = original.bookAnalysisUpdate;
+    prisma.bookAnalysis.updateMany = original.bookAnalysisUpdateMany;
     prisma.bookAnalysisSection.update = original.sectionUpdate;
+    prisma.bookAnalysisSection.updateMany = original.sectionUpdateMany;
     prisma.bookAnalysisSection.findMany = original.sectionFindMany;
+    prisma.$transaction = original.transaction;
   }
 });
 
@@ -3341,7 +3539,10 @@ test("NovelReferenceService formats structured timeline nodes by phase", async (
   }
 });
 
-test("BookAnalysisGenerationService keeps heartbeating during long section generation", async () => {
+test("BookAnalysisGenerationService keeps heartbeating during long section generation", async (t) => {
+  const { stubDatabaseMethod } = require("./legacyDirector/databasePorts.js");
+  stubDatabaseMethod(t, prisma, "$transaction", (callback) => callback(prisma));
+  stubDatabaseMethod(t, prisma.bookAnalysisSection, "updateMany", async () => ({ count: 1 }));
   const original = {
     bookAnalysisFindUnique: prisma.bookAnalysis.findUnique,
     bookAnalysisUpdate: prisma.bookAnalysis.update,
@@ -3445,7 +3646,8 @@ test("BookAnalysisGenerationService keeps heartbeating during long section gener
 
   try {
     await service.runSingleSection("analysis-1", "overview");
-    assert.ok(heartbeatUpdates.length >= 1);
+    assert.ok(heartbeatUpdates.some(({ data }) => data.status === "running" && data.heartbeatAt instanceof Date && data.currentStage === undefined));
+    assert.ok(heartbeatUpdates.some(({ data }) => data.status === "succeeded"));
     assert.equal(heartbeatUpdates[0].where.id, "analysis-1");
     assert.equal(heartbeatUpdates[0].data.status, "running");
     assert.ok(heartbeatUpdates[0].data.heartbeatAt instanceof Date);
@@ -3619,7 +3821,6 @@ test("BookAnalysisTaskQueue drops queued section tasks once a full rebuild is qu
 test("BookAnalysisWatchdogService requeues stale analyses within retry budget and fails exhausted ones", async () => {
   const original = {
     findMany: prisma.bookAnalysis.findMany,
-    update: prisma.bookAnalysis.update,
     transaction: prisma.$transaction,
   };
 
@@ -3627,30 +3828,38 @@ test("BookAnalysisWatchdogService requeues stale analyses within retry budget an
   const transactionCalls = [];
   const failedUpdates = [];
 
-  prisma.bookAnalysis.findMany = async () => ([
-    { id: "analysis-requeue", attemptCount: 0, maxAttempts: 1 },
-    { id: "analysis-fail", attemptCount: 1, maxAttempts: 1 },
-  ]);
+  prisma.bookAnalysis.findMany = async (args) => {
+    if (args?.where?.cancelRequestedAt && typeof args.where.cancelRequestedAt === "object") {
+      return [];
+    }
+    return [
+      { id: "analysis-requeue", attemptCount: 0, maxAttempts: 1, lastRunAt: null, currentItemKey: null, currentItemLabel: null },
+      { id: "analysis-fail", attemptCount: 1, maxAttempts: 1, lastRunAt: null, currentItemKey: null, currentItemLabel: null },
+    ];
+  };
 
   prisma.$transaction = async (callback) => callback({
     bookAnalysis: {
-      update: async (input) => {
-        transactionCalls.push({ type: "analysis", input });
-        return input;
+      updateMany: async (input) => {
+        if (input.data.status === "failed") {
+          failedUpdates.push(input);
+        } else {
+          transactionCalls.push({ type: "analysis", input });
+        }
+        return { count: 1 };
       },
     },
     bookAnalysisSection: {
+      findMany: async () => ([
+        { id: "sec-done", status: "succeeded", frozen: false, aiContent: "已完成内容", editedContent: null, structuredDataJson: null },
+        { id: "sec-running", status: "running", frozen: false, aiContent: null, editedContent: null, structuredDataJson: null },
+      ]),
       updateMany: async (input) => {
         transactionCalls.push({ type: "sections", input });
-        return input;
+        return { count: 1 };
       },
     },
   });
-
-  prisma.bookAnalysis.update = async (input) => {
-    failedUpdates.push(input);
-    return input;
-  };
 
   const service = new BookAnalysisWatchdogService((analysisId) => {
     requeued.push(analysisId);
@@ -3660,13 +3869,17 @@ test("BookAnalysisWatchdogService requeues stale analyses within retry budget an
     await service.recoverTimedOutAnalyses();
     assert.deepEqual(requeued, ["analysis-requeue"]);
     assert.ok(transactionCalls.some((item) => item.type === "analysis" && item.input.where.id === "analysis-requeue"));
-    assert.ok(transactionCalls.some((item) => item.type === "sections" && item.input.where.analysisId === "analysis-requeue"));
+    const sectionReset = transactionCalls.find((item) => item.type === "sections" && item.input.where.analysisId === "analysis-requeue");
+    assert.ok(sectionReset);
+    assert.deepEqual(sectionReset.input.where.OR, [
+      { status: { not: "succeeded" } },
+      { id: { in: [] } },
+    ]);
     assert.equal(failedUpdates.length, 1);
     assert.equal(failedUpdates[0].where.id, "analysis-fail");
     assert.equal(failedUpdates[0].data.status, "failed");
   } finally {
     prisma.bookAnalysis.findMany = original.findMany;
-    prisma.bookAnalysis.update = original.update;
     prisma.$transaction = original.transaction;
   }
 });

@@ -11,6 +11,7 @@ const readonlySettings = new Set(["/settings/llm-selection", "/settings/world-ge
   "/settings/style-engine-runtime", "/settings/auto-director/issue-policy",
   "/settings/auto-director/chapter-budget", "/settings/auto-director/approval-preferences",
   "/settings/auto-director/pending-review-auto-promotion"]);
+const assistantSessionPathPattern = /^\/assistant-sessions\/(book_opening|book_edit|outline_workbench)\/[^/]+\/sessions(?:\/[^/]+(?:\/(?:compress|summary))?)?$/;
 const transportFields = new Set(["authmode", "authorization", "headers", "defaultheaders", "modelkwargs",
   "requestprotocol", "proxy", "proxyurl", "apikey", "secret", "password", "accesstoken", "callbacktoken"]);
 
@@ -47,9 +48,21 @@ export const demoRequestPolicy: RequestHandler = (req, res, next) => {
   const reading = req.method === "GET" || req.method === "HEAD";
   const segments = path.split("/");
   const area = segments[1];
-  const creative = creativeAreas.has(area) || (area === "auto-director" && segments[2] === "follow-ups");
+  const creative = creativeAreas.has(area)
+    || (area === "auto-director" && segments[2] === "follow-ups")
+    || assistantSessionPathPattern.test(path)
+    || (req.method === "POST" && path === "/assistant-sessions/attachments/prepare");
   const taskRecovery = area === "tasks" && req.method === "POST" && segments.length === 6 &&
     segments[2] === "recovery-candidates" && ["novel_pipeline", "novel_workflow"].includes(segments[3]) && segments[5] === "resume";
+  // Administer retention policy mutations and bulk cleanup are disabled in Demo sandboxes.
+  if (path === "/assistant-sessions/cleanup" || (path === "/assistant-sessions/retention-policy" && !reading)) {
+    deny();
+    return;
+  }
+  if (req.method === "POST" && (path === "/diagnostics/send-once" || path === "/diagnostics/feedback")) {
+    next();
+    return;
+  }
   const readOnly = isDemoReadOnly();
   const allowed = readOnly ? null : demoModel();
   if (readOnly && !reading && (creative || taskRecovery)) {
@@ -69,11 +82,50 @@ export const demoRequestPolicy: RequestHandler = (req, res, next) => {
       res.json({success: true, data: {[item.provider]: {name: item.name, defaultModel: item.currentModel, models: item.models}}}); return;
     }
     if (path === "/llm/model-routes") {
-      res.json({success: true, data: {taskTypes: MODEL_ROUTE_TASK_TYPES, useProviderDefaultOutputLimit: false, routes: readOnly ? [] : MODEL_ROUTE_TASK_TYPES.map(taskType => ({
-        taskType, ...demoModel(), temperature: 0.7, maxTokens: null, requestProtocol: "openai_compatible", structuredResponseFormat: "auto"}))}}); return;
+      const demoRoutes = readOnly
+        ? []
+        : MODEL_ROUTE_TASK_TYPES.map((taskType) => ({
+          taskType,
+          ...demoModel(),
+          temperature: 0.7,
+          maxTokens: null,
+          requestProtocol: "openai_compatible" as const,
+          structuredResponseFormat: "auto" as const,
+        }));
+      const effectiveRoutes = readOnly
+        ? MODEL_ROUTE_TASK_TYPES.map((taskType) => ({
+          taskType,
+          source: "default" as const,
+          provider: "",
+          model: "",
+          temperature: 0.7,
+          maxTokens: null,
+          requestProtocol: "auto" as const,
+          structuredResponseFormat: "auto" as const,
+          reasoningEffort: null,
+          available: false,
+          missingConfigReasons: ["missing_provider", "missing_model"],
+        }))
+        : demoRoutes.map((route) => ({
+          ...route,
+          source: "saved" as const,
+          reasoningEffort: null,
+          available: true,
+          missingConfigReasons: [],
+        }));
+      res.json({
+        success: true,
+        data: {
+          taskTypes: MODEL_ROUTE_TASK_TYPES,
+          useProviderDefaultOutputLimit: false,
+          routes: demoRoutes,
+          effectiveRoutes,
+        },
+      });
+      return;
     }
-    if (readonlySettings.has(path) || ["/health", "/runtime/capabilities", "/access/session", "/llm-live/stream",
-      "/settings/quick-setup/status", "/onboarding/first-novel"].includes(path)) {next(); return;}
+    if (readonlySettings.has(path) || ["/health", "/diagnostics/status", "/diagnostics/export", "/runtime/capabilities", "/access/session", "/llm-live/stream",
+      "/settings/quick-setup/status", "/onboarding/first-novel", "/assistant-sessions/retention-policy", "/assistant-sessions/vision-capability"].includes(path)) {next(); return;}
   }
   if (creative || taskRecovery || (area === "tasks" && reading)) {next(); return;}
   deny();

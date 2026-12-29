@@ -1,8 +1,15 @@
+import type { CreativeRequirements } from "../../context/creativeRequirements";
 import type { WorldLayerKey, WorldStructureSectionKey } from "@ai-novel/shared/types/world";
 import type { WorldReferenceAnchor, WorldReferenceMode } from "@ai-novel/shared/types/worldWizard";
 
 export interface WorldReferenceInspirationPromptInput {
-  userPrompt: string;
+  requirements?: CreativeRequirements;
+  sourceText: string;
+  worldTypeHint?: string;
+  referenceMode: WorldReferenceMode;
+  preserveElements?: string[];
+  allowedChanges?: string[];
+  forbiddenElements?: string[];
   isRetry: boolean;
 }
 
@@ -46,6 +53,7 @@ export interface WorldAxiomSuggestionPromptInput {
 }
 
 export interface WorldInspirationConceptCardPromptInput {
+  requirements?: CreativeRequirements;
   mode: "free" | "reference" | "random";
   worldTypeHint: string;
   promptText: string;
@@ -60,6 +68,7 @@ export interface WorldInspirationConceptCardLocalizationPromptInput {
 }
 
 export interface WorldPropertyOptionsPromptInput {
+  requirements?: CreativeRequirements;
   referenceMode?: WorldReferenceMode | null;
   retryStrict?: boolean;
   optionsCount: number;

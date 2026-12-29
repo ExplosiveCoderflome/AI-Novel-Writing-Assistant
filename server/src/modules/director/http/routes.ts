@@ -4,6 +4,7 @@ import { publicErrorMessage } from "./errorPresentation";
 import {batchProseReviewSchema, chapterPlanRevisionSchema, reviewAssetEditSchema} from "@ai-novel/shared/types/director/revision";
 import {directorChapterBudgetGrantSchema, directorChapterTokenLimitSchema} from "@ai-novel/shared/types/director/chapterBudget";
 import {directorUnknownClaimResolutionSchema} from "@ai-novel/shared/types/director/unknownClaims";
+import {directorExperimentalOptionsSchema} from "@ai-novel/shared/types/director/experimentalOptions";
 import { ActiveRunConflictError, DirectorRunNotFoundError, RecordProjection, readDirectorRuntimeStatus, type CommandService, type DirectorCommand, type EventLog, type ProjectionService, type RunRepository } from "../application";
 import type {LegacyRunProjection} from "../legacy";
 import type {ResolveDirectorCharacterCandidates} from "@ai-novel/shared/types/director/characterCandidates";
@@ -84,6 +85,7 @@ const commandBodySchema = z.discriminatedUnion("type", [
       executionRange: z.object({from: z.number().int().positive(), to: z.number().int().positive()})
         .refine(range => range.to >= range.from).optional(),
       issuePolicyMode: z.enum(["completion_first", "quality_first"]).optional(),
+      experimental: directorExperimentalOptionsSchema.optional(),
     }).optional(),
     idempotencyKey: nonEmpty,
   }),
@@ -482,9 +484,14 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
       sendValidationError(res, novelId.error);
       return;
     }
+    const optional = z.enum(["1", "true"]).safeParse(req.query.optional).success;
     const activeRunId = deps.readCurrentRunId ? await deps.readCurrentRunId(novelId.data) : await deps.runRepository.findActiveRunIdByNovel(novelId.data);
     const runId = deps.readCurrentRunId ? activeRunId : activeRunId ?? (await deps.runRepository.listRunIds({ novelId: novelId.data, limit: 1 }))[0];
     if (!runId) {
+      if (optional) {
+        res.json({ success: true, data: null, message: "当前没有进行中的创作。" });
+        return;
+      }
       res.status(404).json({ success: false, error: "这本小说没有创作记录。", uiMessage: { key: "serviceErrors:routeNoBookHistory" } });
       return;
     }

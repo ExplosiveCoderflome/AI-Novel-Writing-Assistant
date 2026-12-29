@@ -12,7 +12,12 @@ import {
 } from "@ai-novel/shared/types/bookAnalysis";
 import { estimateBookAnalysisUsage } from "@ai-novel/shared/utils/bookAnalysisBudget";
 import { buildRecommendedSourceRangeForGoal } from "@ai-novel/shared/utils/bookAnalysisCoverage";
-import type { DocumentChapter, KnowledgeDocumentDetail, KnowledgeDocumentSummary } from "@ai-novel/shared/types/knowledge";
+import type {
+  DocumentChapter,
+  DocumentChapterSplitResult,
+  KnowledgeDocumentDetail,
+  KnowledgeDocumentSummary,
+} from "@ai-novel/shared/types/knowledge";
 import LLMSelector from "@/components/common/LLMSelector";
 import BookAnalysisSourceRangePicker from "./BookAnalysisSourceRangePicker";
 import { Button } from "@/components/ui/button";
@@ -38,6 +43,7 @@ interface BookAnalysisCreateDialogProps {
   versionOptions: KnowledgeDocumentDetail["versions"];
   sourceDocument?: KnowledgeDocumentDetail;
   sourceChapters: DocumentChapter[];
+  sourceChaptersSplitResult?: DocumentChapterSplitResult;
   sourceChaptersRequested: boolean;
   sourceChaptersLoading: boolean;
   sourceChaptersError: string;
@@ -95,6 +101,7 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
     versionOptions,
     sourceDocument,
     sourceChapters,
+    sourceChaptersSplitResult,
     sourceChaptersRequested,
     sourceChaptersLoading,
     sourceChaptersError,
@@ -259,6 +266,7 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
                 <BookAnalysisSourceRangePicker
                   selectedRange={selectedSourceRange}
                   sourceChapters={sourceChapters}
+                  sourceChaptersSplitResult={sourceChaptersSplitResult}
                   sourceCharCount={sourceCharCount}
                   sourceSelected={Boolean(selectedDocumentId)}
                   chaptersRequested={sourceChaptersRequested}

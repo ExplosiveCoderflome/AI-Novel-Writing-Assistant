@@ -43,6 +43,17 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
     override: { ...data!.profile, source: "user_override", maxOutputTokens: (outputLimit ?? data!.profile.maxOutputTokens ?? "") === "" ? undefined : Number(outputLimit ?? data!.profile.maxOutputTokens) },
   }), onSuccess: () => { setError(""); setOutputLimit(null); void queryClient.invalidateQueries({ queryKey: key }); },
     onError: () => setError(authorFeedback("limitSave")) });
+  const restore = useMutation({
+    mutationFn: () => apiClient.put(url, { override: null }),
+    onSuccess: async () => {
+      setError("");
+      setMode("");
+      setControl("");
+      setOutputLimit(null);
+      await queryClient.invalidateQueries({ queryKey: key });
+    },
+    onError: () => setError(authorFeedback("capabilitySave")),
+  });
   const labels: Record<string, string> = {
     json_schema: uiI18n.t("outputModeJsonSchema", {ns: "settingsPages"}),
     json_object: uiI18n.t("outputModeJsonObject", {ns: "settingsPages"}),
@@ -51,6 +62,10 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
   };
   return <section className="space-y-2 border-t pt-3 text-sm">
     <div className="font-medium">{uiI18n.t("modelCompatibility", {ns: "settingsPages"})}</div>
+    {data?.profile.source === "user_override" && <Button type="button" size="sm" variant="outline"
+      disabled={restore.isPending || override.isPending || saveOutputLimit.isPending} onClick={() => restore.mutate()}>
+      {uiI18n.t("restoreDetectedCapabilities", { ns: "settingsPages" })}
+    </Button>}
     {data ? <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); saveOutputLimit.mutate(); }}>
       <label className="flex flex-wrap items-center gap-2">{uiI18n.t("currentModelOutputLimitTokens", {ns: "settingsPages"})}<Input type="number" min={1} max={1048576} step={1} className="w-40" placeholder={uiI18n.t("useTaskBudget", {ns: "settingsPages"})}
           value={outputLimit ?? data.profile.maxOutputTokens ?? ""} onChange={(event) => setOutputLimit(event.target.value)} />

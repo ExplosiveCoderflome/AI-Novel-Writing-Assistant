@@ -25,10 +25,14 @@ interface ModelRouteFieldsProps {
   onPatch: (patch: Partial<RouteDraft>) => void;
   temperaturePlaceholder: string;
   maxTokensPlaceholder: string;
+  maxTokensHelpText?: string;
   useProviderDefaultOutputLimit?: boolean;
   modelEmptyText: string;
   manualModelPlaceholder: string;
   showProtocolFields?: boolean;
+  temperatureError?: string;
+  maxTokensError?: string;
+  disabled?: boolean;
 }
 
 export default function ModelRouteFields({
@@ -38,10 +42,14 @@ export default function ModelRouteFields({
   onPatch,
   temperaturePlaceholder,
   maxTokensPlaceholder,
+  maxTokensHelpText,
   useProviderDefaultOutputLimit,
   modelEmptyText,
   manualModelPlaceholder,
   showProtocolFields = true,
+  temperatureError,
+  maxTokensError,
+  disabled = false,
 }: ModelRouteFieldsProps) {
   useUiTranslation("settingsPages");
   const modelOptions = getModelOptions(providerConfigs, draft.provider, draft.model);
@@ -55,6 +63,7 @@ export default function ModelRouteFields({
         <div className="text-xs text-muted-foreground">{uiI18n.t("provider", {ns: "settingsPages"})}</div>
         <Select
           value={draft.provider}
+          disabled={disabled}
           onValueChange={(value) => {
             const nextModel = getPreferredModel(getProviderConfig(providerConfigs, value));
             onPatch({
@@ -81,6 +90,7 @@ export default function ModelRouteFields({
         <div className="text-xs text-muted-foreground">{uiI18n.t("modelBadge", {ns: "settingsPages"})}</div>
         <SearchableSelect
           value={draft.model || undefined}
+          disabled={disabled}
           onValueChange={(value) => onPatch({ model: value })}
           options={modelOptions.map((model) => ({ value: model }))}
           placeholder={uiI18n.t("selectModel", {ns: "settingsPages"})}
@@ -89,6 +99,7 @@ export default function ModelRouteFields({
         />
         <Input
           value={draft.model}
+          disabled={disabled}
           aria-label={uiI18n.t("routesEnterAModelNameManually", {ns: "settingsPages"})}
           placeholder={manualModelPlaceholder}
           onChange={(event) => onPatch({ model: event.target.value })}
@@ -99,10 +110,13 @@ export default function ModelRouteFields({
         <div className="text-xs text-muted-foreground">{uiI18n.t("temperature", {ns: "settingsPages"})}</div>
         <Input
           value={draft.temperature}
+          disabled={disabled}
           aria-label={uiI18n.t("temperature", {ns: "settingsPages"})}
           placeholder={temperaturePlaceholder}
           onChange={(event) => onPatch({ temperature: event.target.value })}
+          aria-invalid={temperatureError ? true : undefined}
         />
+        {temperatureError ? <p role="alert" className="text-xs text-destructive">{temperatureError}</p> : null}
       </div>
 
       <div className="space-y-1">
@@ -112,14 +126,19 @@ export default function ModelRouteFields({
           type="number"
           min={1}
           step={1}
+          disabled={disabled}
           aria-label={uiI18n.t("maximumOutputTokensPerCall", {ns: "settingsPages"})}
           placeholder={maxTokensPlaceholder}
           onChange={(event) => onPatch({ maxTokens: event.target.value })}
+          aria-invalid={maxTokensError ? true : undefined}
         />
+        {maxTokensError ? <p role="alert" className="text-xs text-destructive">{maxTokensError}</p> : null}
         <p className="text-xs text-muted-foreground">
-          {useProviderDefaultOutputLimit && draft.requestProtocol !== "anthropic"
-            ? uiI18n.t("routesProviderDefaultOutputFieldHelp", { ns: "settingsPages" })
-            : <UiText namespace="settingsPages" messageKey="routesLeaveBlankForAutomaticAllocationUsuallyStartingAt" values={{ value1: formatNumber(DEFAULT_MODEL_OUTPUT_TOKENS) }} />}
+          {maxTokensHelpText
+            ? maxTokensHelpText
+            : useProviderDefaultOutputLimit && draft.requestProtocol !== "anthropic"
+              ? uiI18n.t("routesProviderDefaultOutputFieldHelp", { ns: "settingsPages" })
+              : <UiText namespace="settingsPages" messageKey="routesLeaveBlankForAutomaticAllocationUsuallyStartingAt" values={{ value1: formatNumber(DEFAULT_MODEL_OUTPUT_TOKENS) }} />}
         </p>
       </div>
 
@@ -128,6 +147,7 @@ export default function ModelRouteFields({
           <div className="text-xs text-muted-foreground">{uiI18n.t("requestProtocol", {ns: "settingsPages"})}</div>
           <Select
             value={draft.requestProtocol}
+            disabled={disabled}
             onValueChange={(value) => {
               const nextProtocol = value as ModelRouteRequestProtocol;
               onPatch({
@@ -159,6 +179,7 @@ export default function ModelRouteFields({
           <div className="text-xs text-muted-foreground">{uiI18n.t("structuredFormat", {ns: "settingsPages"})}</div>
           <Select
             value={draft.structuredResponseFormat}
+            disabled={disabled}
             onValueChange={(value) => onPatch({
               structuredResponseFormat: value as ModelRouteStructuredResponseFormat,
             })}
@@ -182,7 +203,7 @@ export default function ModelRouteFields({
           <div className="text-xs text-muted-foreground">{uiI18n.t("reasoningEffort", {ns: "settingsPages"})}</div>
           <Select
             value={supportsRouteReasoningEffort ? (draft.reasoningEffort || "follow_provider") : "follow_provider"}
-            disabled={!supportsRouteReasoningEffort}
+            disabled={disabled || !supportsRouteReasoningEffort}
             onValueChange={(value) => onPatch({
               reasoningEffort: value === "follow_provider" ? "" : (value as ReasoningEffort),
             })}

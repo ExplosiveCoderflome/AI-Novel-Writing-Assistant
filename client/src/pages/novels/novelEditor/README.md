@@ -9,7 +9,7 @@
 - `director/useNovelEditorDirectorPresentation`：将任务状态和可用操作组合为接管提示与执行详情按钮，不发起独立查询，也不增加恢复规则。
 - `director/stateProjection`：导演阶段、活动章节和接管收起标识的确定性投影。
 - `production/backgroundActivities`：读取已保存的后台同步活动，保留章节标题、错误原文与时间。
-- `infrastructure/download`：浏览器文件下载适配。
+- `infrastructure/download`：小说导出在桌面版确认保存后写入文件，在浏览器中发起下载。取消保存不提示完成。
 
 `NovelEdit.tsx` 按上下文、导演操作、导演展示的顺序调用三个 Hook，再组合初始化、现有章节能力与页面视图。三个 Hook 仍属于同一次页面渲染，没有新的 Provider、组件边界或后台任务。
 

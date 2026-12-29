@@ -1,9 +1,11 @@
+import type { CreativeRequirements } from "../../prompting/context/creativeRequirements";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { TitleFactorySuggestion, TitleSuggestionStyle } from "@ai-novel/shared/types/title";
 
 export type TitleGenerationMode = "brief" | "adapt" | "novel";
 
 export interface TitlePromptContext {
+  requirements?: CreativeRequirements;
   mode: TitleGenerationMode;
   selectionMode: "pool" | "primary";
   count: number;

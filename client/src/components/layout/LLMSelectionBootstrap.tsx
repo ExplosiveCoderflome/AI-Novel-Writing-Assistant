@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getAPIKeySettings, getLLMSelectionSetting, saveLLMSelectionSetting } from "@/api/settings";
 import { queryKeys } from "@/api/queryKeys";
@@ -14,12 +14,6 @@ export default function LLMSelectionBootstrap() {
 function StandardLLMSelectionBootstrap() {
   const store = useLLMStore();
   const queryClient = useQueryClient();
-  const [apiKeyQueryEnabled, setApiKeyQueryEnabled] = useState(false);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setApiKeyQueryEnabled(true), 700);
-    return () => window.clearTimeout(timer);
-  }, []);
 
   const selectionQuery = useQuery({
     queryKey: queryKeys.settings.llmSelection,
@@ -29,7 +23,6 @@ function StandardLLMSelectionBootstrap() {
   const apiKeySettingsQuery = useQuery({
     queryKey: queryKeys.settings.apiKeys,
     queryFn: getAPIKeySettings,
-    enabled: apiKeyQueryEnabled,
     staleTime: 5 * 60 * 1000,
   });
 

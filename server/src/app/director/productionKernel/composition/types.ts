@@ -17,4 +17,8 @@ export interface NativeStageDependencies {
   /** Optional post-generation style review. Never installed by default; the kernel only
    *  calls it when the book switch is on and a port is explicitly provided. */
   postGenerationStyleReview?: PostGenerationStyleReviewPort;
+  /** Optional approved D4 distant prose queries keyed by chapter order (strictly opt-in). */
+  extraDistantProseQueriesByOrder?: ReadonlyMap<number, readonly string[]>;
+  /** Optional approved D4 per-chapter model call caps keyed by chapter order (strictly opt-in). */
+  maxModelCallsByOrder?: ReadonlyMap<number, number>;
 }

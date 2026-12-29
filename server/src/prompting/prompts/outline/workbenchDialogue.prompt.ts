@@ -1,5 +1,10 @@
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
+import {
+  buildHumanMessageWithAttachments,
+  type PromptDocumentAttachment,
+  type PromptImageAttachment,
+} from "../../core/multimodal";
 import type { PromptAsset } from "../../core/promptTypes";
 import { editSchema, initialCastInstruction, initialDraftSchema, pacedInitialDraftSchema, initialSchema } from "./outline.prompts";
 
@@ -25,8 +30,24 @@ interface Input {
   document: unknown; baseVersion: number; requestText: string;
   priorProposal: { status: string; kind: string; payload: unknown } | null;
   history: { author: string; assistant: string | null }[];
+  conversationSummary?: string;
+  documentAttachments?: PromptDocumentAttachment[];
+  imageAttachments?: PromptImageAttachment[];
 }
 function renderDialogue(input: Input, draftInstruction?: string) {
+  const { imageAttachments, ...textPayload } = input;
+  const cleanedPayload = {
+    ...textPayload,
+    ...(input.conversationSummary ? { conversationSummary: input.conversationSummary } : {}),
+    ...(input.documentAttachments?.length ? {
+      documentAttachments: input.documentAttachments.map(doc => ({
+        fileName: doc.fileName,
+        charCount: doc.charCount,
+        ...(doc.truncated ? { truncated: true, originalCharCount: doc.originalCharCount } : {}),
+        textContent: doc.textContent,
+      })),
+    } : {}),
+  };
   return [new SystemMessage([
     "你是新手作者的大纲搭档。结合已保存的大纲、对话和作者选中的上一版提案理解本轮意思。",
     "讨论灵感、解释理由、比较方向或需要澄清时，选择 discussion，具体回答或问一个能推动故事的问题。",
@@ -36,7 +57,7 @@ function renderDialogue(input: Input, draftInstruction?: string) {
     "修改上一版待确认编辑提案时，提交相对于已保存大纲的完整操作集，保留作者未撤回的建议。已经采纳的内容以当前文档为准。",
     "edit 操作使用真实 nodeId。修改书名、主题、基调等总纲属性时使用 update_fields 及 story.nodeId。新增节点给唯一 clientRef。新增章节 fields.volumeNodeId 指向已有卷或新增卷的 clientRef，依赖写该操作的 operationId。移动章节用 move_node 和 parentNodeId，禁止直接写 chapterNodeIds。",
     "replyText 要让作者看懂这一轮的具体回答或关键变动。面向作者的文字使用作品创作语言节点名，不能声称提案已写入。"
-  ].filter(Boolean).join("\n")), new HumanMessage(JSON.stringify(input))];
+  ].filter(Boolean).join("\n")), buildHumanMessageWithAttachments(JSON.stringify(cleanedPayload), imageAttachments)];
 }
 export const outlineWorkbenchDialogueV1 = {
   id: "outline.workbench_dialogue", version: "v1", taskType: "planner", mode: "structured", language: "zh",

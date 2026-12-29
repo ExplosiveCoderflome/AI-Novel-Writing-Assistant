@@ -1,23 +1,11 @@
-import { prisma } from "../../db/prisma";
+import { getEmbeddingConnection } from "./RagEmbeddingConnection";
 import { type EmbeddingProvider } from "../../config/rag";
 import { getProviderModels } from "../../llm/modelCatalog";
 import {
-  getProviderEnvApiKey,
-  getProviderEnvBaseUrl,
-  getProviderEnvModel,
   isBuiltInProvider,
   providerRequiresApiKey,
   PROVIDERS,
 } from "../../llm/providers";
-
-interface ProviderSecret {
-  apiKey?: string;
-  baseURL?: string;
-  model?: string;
-  displayName?: string | null;
-  isConfigured: boolean;
-  isActive: boolean;
-}
 
 export interface RagEmbeddingModelOptions {
   provider: EmbeddingProvider;
@@ -45,15 +33,6 @@ const EMBEDDING_MODEL_FALLBACKS: Partial<Record<string, string[]>> = {
   glm: ["embedding-3"],
   ollama: ["nomic-embed-text", "mxbai-embed-large", "bge-m3", "all-minilm"],
 };
-
-function isMissingTableError(error: unknown): boolean {
-  return (
-    typeof error === "object"
-    && error !== null
-    && "code" in error
-    && (error as { code?: string }).code === "P2021"
-  );
-}
 
 function uniqueModels(models: string[]): string[] {
   return Array.from(new Set(models.map((item) => item.trim()).filter(Boolean)));
@@ -94,54 +73,16 @@ function getProviderDisplayName(provider: EmbeddingProvider, displayName?: strin
   return displayName?.trim() || provider;
 }
 
-async function resolveProviderSecret(provider: EmbeddingProvider): Promise<ProviderSecret> {
-  try {
-    const record = await prisma.aPIKey.findUnique({
-      where: { provider },
-    });
-    const dbApiKey = record?.isActive ? record.key?.trim() : undefined;
-    const dbBaseURL = record?.isActive ? record.baseURL?.trim() : undefined;
-    const dbModel = record?.isActive ? record.model?.trim() : undefined;
-    const envApiKey = getProviderEnvApiKey(provider)?.trim();
-    const envBaseURL = getProviderEnvBaseUrl(provider)?.trim();
-    const envModel = getProviderEnvModel(provider)?.trim();
-    const canRunWithoutApiKey = !isBuiltInProvider(provider) || !providerRequiresApiKey(provider);
-    return {
-      apiKey: dbApiKey || envApiKey,
-      baseURL: dbBaseURL || envBaseURL,
-      model: dbModel || envModel,
-      displayName: record?.displayName ?? null,
-      isConfigured: Boolean(dbApiKey || envApiKey) || (canRunWithoutApiKey && Boolean(dbBaseURL || envBaseURL || isBuiltInProvider(provider))),
-      isActive: record?.isActive ?? (Boolean(envApiKey) || canRunWithoutApiKey),
-    };
-  } catch (error) {
-    if (isMissingTableError(error)) {
-      const envApiKey = getProviderEnvApiKey(provider)?.trim();
-      const envBaseURL = getProviderEnvBaseUrl(provider)?.trim();
-      const envModel = getProviderEnvModel(provider)?.trim();
-      const canRunWithoutApiKey = !isBuiltInProvider(provider) || !providerRequiresApiKey(provider);
-      return {
-        apiKey: envApiKey,
-        baseURL: envBaseURL,
-        model: envModel,
-        displayName: null,
-        isConfigured: Boolean(envApiKey) || (canRunWithoutApiKey && Boolean(envBaseURL || isBuiltInProvider(provider))),
-        isActive: Boolean(envApiKey) || canRunWithoutApiKey,
-      };
-    }
-    throw error;
-  }
-}
-
 export async function getRagEmbeddingModelOptions(
   provider: EmbeddingProvider,
 ): Promise<RagEmbeddingModelOptions> {
-  const secret = await resolveProviderSecret(provider);
+  const secret = await getEmbeddingConnection(provider);
   const fallbackModels = getFallbackModels(provider, secret.model);
 
   let remoteModels: string[] = [];
   if (secret.apiKey || (secret.isActive && !providerRequiresApiKey(provider))) {
     const fetchedModels = await getProviderModels(provider, {
+      isolated: true,
       apiKey: secret.apiKey,
       baseURL: secret.baseURL,
       allowAnonymous: !providerRequiresApiKey(provider),

@@ -22,6 +22,7 @@ export function createContextBlock(input: {
   conflictGroup?: string;
   freshness?: number;
   allowSummary?: boolean;
+  summaryStrategy?: "head" | "tail";
   reuseScope?: PromptContextBlock["reuseScope"];
 }): PromptContextBlock {
   return {
@@ -35,12 +36,29 @@ export function createContextBlock(input: {
     conflictGroup: input.conflictGroup,
     freshness: input.freshness,
     allowSummary: input.allowSummary ?? true,
+    summaryStrategy: input.summaryStrategy,
   };
 }
 
 export function summarizeContextBlock(block: PromptContextBlock, maxTokens: number): PromptContextBlock | null {
   if (!block.allowSummary || maxTokens <= 0) {
     return null;
+  }
+
+  if (block.summaryStrategy === "tail") {
+    // A continuation needs the actual ending, even if only part of a paragraph fits.
+    const text = block.content;
+    let low = 0;
+    let high = text.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (estimateTextTokens(text.slice(mid)) > maxTokens) low = mid + 1;
+      else high = mid;
+    }
+    const tail = text.slice(low).replace(/^[\uDC00-\uDFFF]/, "");
+    const boundary = tail.indexOf("\n");
+    const content = (boundary >= 0 && boundary < tail.length / 2 ? tail.slice(boundary + 1) : tail).trimStart();
+    return content ? { ...block, content, estimatedTokens: estimateTextTokens(content) } : null;
   }
 
   const lines = block.content

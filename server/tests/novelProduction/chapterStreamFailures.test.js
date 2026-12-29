@@ -16,6 +16,7 @@ async function runScenario(mode) {
   const streamError = new Error('synthetic provider stream failure');
   const {ChapterWritingGraph} = loadRuntimeSource('../chapterWritingGraph.ts', {
     '../../llm/streaming': {getCurrentRequestAbortSignal: () => undefined},
+    '../../llm/compatibility': {runWithInvocationChain: run => run(), runWithCapturedInvocationChain: (_chain, run) => run(), getCurrentInvocationChain: () => null},
     '../../prompting/core/contextBudget': {createContextBlock: value => value},
     '../../prompting/core/promptRunner': {
       runTextPrompt: async () => ({output: ''}),
@@ -85,6 +86,7 @@ async function runScenario(mode) {
   const attemptGuardModule = loadRuntimeSource('lifecycle/ChapterGenerationAttemptGuard.ts', {});
   const {ChapterStreamGenerationOrchestrator} = loadRuntimeSource('ChapterStreamGenerationOrchestrator.ts', {
     '../../../llm/streaming': {getCurrentRequestAbortSignal: () => undefined},
+    '../../../llm/compatibility': {runWithInvocationChain: run => run(), runWithCapturedInvocationChain: (_chain, run) => run(), getCurrentInvocationChain: () => null},
     '../novelP0Utils': {toText: value => typeof value === 'string' ? value : ''},
     './lifecycle': {
       ChapterContentVersionConflictError: class extends Error {},
@@ -154,6 +156,7 @@ async function runConflictScenario() {
   const attemptGuardModule = loadRuntimeSource('lifecycle/ChapterGenerationAttemptGuard.ts', {});
   const {ChapterStreamGenerationOrchestrator} = loadRuntimeSource('ChapterStreamGenerationOrchestrator.ts', {
     '../../../llm/streaming': {getCurrentRequestAbortSignal: () => undefined},
+    '../../../llm/compatibility': {runWithInvocationChain: run => run(), runWithCapturedInvocationChain: (_chain, run) => run(), getCurrentInvocationChain: () => null},
     '../novelP0Utils': {toText: value => typeof value === 'string' ? value : ''},
     './lifecycle': {
       ChapterContentVersionConflictError: ConflictError,
@@ -196,6 +199,7 @@ async function runTruncatedDiagnosticsScenario(resolvedModel) {
   const warnings = [];
   const {ChapterWritingGraph} = loadRuntimeSource('../chapterWritingGraph.ts', {
     '../../llm/streaming': {getCurrentRequestAbortSignal: () => undefined},
+    '../../llm/compatibility': {runWithInvocationChain: run => run(), runWithCapturedInvocationChain: (_chain, run) => run(), getCurrentInvocationChain: () => null},
     '../../prompting/core/contextBudget': {createContextBlock: value => value},
     '../../prompting/core/promptRunner': {
       runTextPrompt: async () => ({output: ''}),

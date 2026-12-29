@@ -1,6 +1,6 @@
-import type { Chapter } from "@ai-novel/shared/types/novel";
+import type { Chapter, RevisionIssueSource } from "@ai-novel/shared/types/novel";
 import type { DirectorWorkspaceChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
-import { chapterParagraphs } from "@ai-novel/shared/types/chapterEditor/document";
+import { chapterParagraphs, normalizeChapterText } from "@ai-novel/shared/types/chapterEditor/document";
 import { locateEvidenceParagraph } from "../changes/proseEvidenceLocate.ts";
 
 export interface DirectorEditorRevisionFocus {
@@ -10,6 +10,21 @@ export interface DirectorEditorRevisionFocus {
   instruction: string;
   quote?: string | null;
   paragraph?: number | null;
+  /** Zero-based occurrence to select when the quote appears more than once. */
+  quoteOccurrenceIndex?: number;
+  /** Optional second-draft proposal ID so saving marks the proposal `modified_unverified`. */
+  proposalId?: string;
+  source?: RevisionIssueSource;
+  readerFeedback?: string | null;
+  keepFacts?: string[];
+  affectedChapterOrders?: number[];
+}
+
+export interface DirectorEditorRevisionQueueItem {
+  chapterId: string;
+  chapterOrder: number;
+  chapterTitle?: string;
+  focus: DirectorEditorRevisionFocus;
 }
 
 export type DirectorEditorLeaveAction =
@@ -76,7 +91,7 @@ export function toEditorChapterFromWorkspaceProse(
  */
 export function resolveRevisionFocusParagraph(
   content: string,
-  focus: Pick<DirectorEditorRevisionFocus, "quote" | "paragraph">,
+  focus: Pick<DirectorEditorRevisionFocus, "quote" | "paragraph" | "quoteOccurrenceIndex">,
 ): { paragraph: number; matchedByQuote: boolean } | null {
   const editorParagraphs = chapterParagraphs(content);
   const nonEmptyParagraphs = editorParagraphs
@@ -87,6 +102,22 @@ export function resolveRevisionFocusParagraph(
   }
 
   const quote = focus.quote?.trim();
+  if (quote && focus.quoteOccurrenceIndex !== undefined) {
+    // Match verifyExactQuoteInProse: every overlapping start counts, including "哈哈" inside "哈哈哈".
+    const normalized = normalizeChapterText(content);
+    const hits: number[] = [];
+    let cursor = 0;
+    while (cursor <= normalized.length - quote.length) {
+      const idx = normalized.indexOf(quote, cursor);
+      if (idx < 0) break;
+      const paragraph = editorParagraphs.find((item) => idx >= item.from && idx < item.to);
+      if (paragraph) hits.push(paragraph.index);
+      cursor = idx + 1;
+    }
+    if (hits.length > 0) {
+      return { paragraph: hits[focus.quoteOccurrenceIndex % hits.length], matchedByQuote: true };
+    }
+  }
   if (quote) {
     const located = locateEvidenceParagraph(nonEmptyParagraphs, [quote]);
     if (located && Number.isInteger(located.paragraphIndex)) {

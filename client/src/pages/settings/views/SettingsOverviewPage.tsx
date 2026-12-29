@@ -16,6 +16,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import SettingsReadinessCard, { buildSettingsReadinessItems } from "../components/SettingsReadinessCard";
 import { SettingsShell } from "../components/SettingsShell";
 import { APP_RUNTIME } from "@/lib/constants";
+import { resolvePreferredLLMSelection } from "@/lib/llmSelection";
+import { useLLMStore } from "@/store/llmStore";
 
 export default function SettingsOverviewPage() {
   const { t } = useUiTranslation("settingsPages");
@@ -29,8 +31,14 @@ export default function SettingsOverviewPage() {
   });
   const ragQuery = useQuery({ queryKey: queryKeys.settings.rag, queryFn: getRagSettings });
   const styleQuery = useQuery({ queryKey: queryKeys.settings.styleEngineRuntime, queryFn: getStyleEngineRuntimeSettings });
+  const provider = useLLMStore((state) => state.provider);
+  const model = useLLMStore((state) => state.model);
+  const providers = providersQuery.data?.data ?? [];
+  const selection = resolvePreferredLLMSelection({ provider, model }, providers);
+  const configuredProvider = providers.find((item) => item.provider === selection?.provider);
+  const providerName = configuredProvider?.displayName ?? configuredProvider?.name;
   const items = useMemo(() => buildSettingsReadinessItems({
-    providers: providersQuery.data?.data ?? [],
+    providerName,
     modelRoutes: routesQuery.data?.data,
     modelRouteConnectivity: connectivityQuery.data?.data,
     ragSettings: ragQuery.data?.data,
@@ -38,14 +46,13 @@ export default function SettingsOverviewPage() {
     isModelRoutesChecking: routesQuery.isLoading || connectivityQuery.isLoading,
     routeReadFailed: routesQuery.isError || connectivityQuery.isError,
     isStyleSettingsLoaded: styleQuery.isSuccess,
-  }), [connectivityQuery.data?.data, connectivityQuery.isLoading, connectivityQuery.isError, routesQuery.isError, routesQuery.isLoading, providersQuery.data?.data, ragQuery.data?.data, routesQuery.data?.data, styleQuery.data?.data, styleQuery.isSuccess, uiI18n.resolvedLanguage]);
-  const configuredProvider = providersQuery.data?.data?.find((item) => item.isConfigured && item.isActive);
+  }), [connectivityQuery.data?.data, connectivityQuery.isLoading, connectivityQuery.isError, routesQuery.isError, routesQuery.isLoading, providerName, ragQuery.data?.data, routesQuery.data?.data, styleQuery.data?.data, styleQuery.isSuccess, uiI18n.resolvedLanguage]);
   const routeCount = routesQuery.data?.data?.routes.filter((route) => route.provider && route.model).length ?? 0;
   const rag = ragQuery.data?.data;
   const entries = [
     {
       to: "/settings/models", icon: Bot, title: t("modelsAndProviders"), description: t("completion.modelsDescription"),
-      summary: configuredProvider ? `${configuredProvider.name} · ${configuredProvider.currentModel || t("completion.modelNotSelected")}` : t("completion.providerMissing"),
+      summary: selection ? `${providerName} · ${selection.model}` : t("completion.providerMissing"),
     },
     {
       to: "/settings/model-routes", icon: Route, title: t("modelRouting2"), description: t("completion.routesDescription"),

@@ -1151,3 +1151,162 @@ test("fresh AI chapter with non-sync pipeline checkpoints and blocking character
   });
   assert.equal(manualJobs, 0);
 });
+
+test("Issue #667: running manual_chapter_sync marker with expired or missing side-effect job is reported failed and retryable", async () => {
+  const { manualSyncJobKey } = require("../../dist/services/novel/chapterEditor/synchronization/contracts");
+  const { novel, chapters } = await seedBookWithVolumes("issue-667-expired-or-missing-job");
+  const ch = chapters[0];
+  const contentHash = buildChapterArtifactContentHash(ch.content);
+  const expiredRevision = "rev-expired-667";
+
+  await prisma.chapterArtifactSyncCheckpoint.create({
+    data: {
+      novelId: novel.id,
+      chapterId: ch.id,
+      contentHash,
+      artifactType: MANUAL_CHAPTER_SYNC_TYPE,
+      syncMode: "manual",
+      status: "running",
+      sourceType: "manual_chapter_save",
+      metadataJson: JSON.stringify({
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        revision: expiredRevision,
+      }),
+    },
+  });
+  await prisma.novelSideEffectJob.create({
+    data: {
+      novelId: novel.id,
+      jobType: "chapter.manualSync",
+      status: "running",
+      idempotencyKey: manualSyncJobKey(ch.id, expiredRevision),
+      payloadVersion: 1,
+      payloadJson: JSON.stringify({
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        revision: expiredRevision,
+      }),
+      leaseOwner: "dead-worker",
+      leaseExpiresAt: new Date(Date.now() - 10_000),
+    },
+  });
+
+  const expiredReport = await readChapterChangeReport(novel.id, ch.id);
+  const expiredStep = expiredReport.syncSteps.find((s) => s.key === "artifact_sync");
+  assert.equal(expiredStep.status, "failed");
+  assert.equal(expiredStep.retryable, true);
+  assert.match(expiredStep.reason, /已中断/);
+
+  // Explicit retry must enqueue a fresh chapter.manualSync job instead of skipping as "syncing".
+  const retryExpired = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["artifact_sync"] });
+  assert.equal(retryExpired.steps[0].outcome, "queued");
+  const jobsAfterExpiredRetry = await prisma.novelSideEffectJob.count({
+    where: { novelId: novel.id, jobType: "chapter.manualSync" },
+  });
+  assert.equal(jobsAfterExpiredRetry, 2);
+
+  // Missing side-effect job for a running marker must also be treated as failed & retryable.
+  const missingRevision = "rev-missing-667";
+  await prisma.chapterArtifactSyncCheckpoint.updateMany({
+    where: { novelId: novel.id, chapterId: ch.id, contentHash, artifactType: MANUAL_CHAPTER_SYNC_TYPE },
+    data: {
+      status: "running",
+      metadataJson: JSON.stringify({
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        revision: missingRevision,
+      }),
+    },
+  });
+  const missingReport = await readChapterChangeReport(novel.id, ch.id);
+  const missingStep = missingReport.syncSteps.find((s) => s.key === "artifact_sync");
+  assert.equal(missingStep.status, "failed");
+  assert.equal(missingStep.retryable, true);
+  const retryMissing = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["artifact_sync"] });
+  assert.equal(retryMissing.steps[0].outcome, "queued");
+});
+
+test("Issue #671: timeline sync with expired lease or missing side-effect job is failed and retryable in report and retry path", async () => {
+  const { readManualTimelineRefresh } = require("../../dist/modules/timeline");
+  const { novel, chapters } = await seedBookWithVolumes("issue-671-timeline-expired-or-missing");
+  const ch = chapters[0];
+  const prose = "林渊核对旧巷钥匙后，决定先把时间线按当前正文重新整理。";
+  await prisma.chapter.update({
+    where: { id: ch.id },
+    data: { content: prose, authorProvenance: "human_edited" },
+  });
+  const liveChapter = await prisma.chapter.findUniqueOrThrow({
+    where: { id: ch.id },
+    select: { id: true, novelId: true, content: true, updatedAt: true },
+  });
+  const timelineHash = buildTimelineSyncContentHash(liveChapter.content);
+  const expiredJobKey = `chapter.timelineFinalization:${ch.id}:expired-671`;
+
+  await prisma.chapterArtifactSyncCheckpoint.create({
+    data: {
+      novelId: novel.id,
+      chapterId: ch.id,
+      contentHash: timelineHash,
+      artifactType: TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+      syncMode: TIMELINE_MANUAL_SYNC_MODE,
+      status: "pending",
+      sourceType: "manual_edit",
+      sourceStage: "chapter_save",
+      metadataJson: JSON.stringify({ jobKey: expiredJobKey }),
+    },
+  });
+  await prisma.novelSideEffectJob.create({
+    data: {
+      novelId: novel.id,
+      jobType: "chapter.timelineFinalization",
+      status: "running",
+      idempotencyKey: expiredJobKey,
+      payloadVersion: 1,
+      payloadJson: JSON.stringify({
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash: timelineHash,
+      }),
+      leaseOwner: "dead-worker",
+      leaseExpiresAt: new Date(Date.now() - 10_000),
+    },
+  });
+
+  assert.equal(await readManualTimelineRefresh(prisma, liveChapter), "failed");
+  const expiredReport = await readChapterChangeReport(novel.id, ch.id);
+  const expiredStep = expiredReport.syncSteps.find((s) => s.key === "timeline_sync");
+  assert.equal(expiredStep.status, "failed");
+  assert.equal(expiredStep.retryable, true);
+  assert.match(expiredStep.reason, /已中断/);
+  const retryExpired = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["timeline_sync"] });
+  assert.equal(retryExpired.steps[0].outcome, "queued");
+  assert.match(retryExpired.steps[0].reason ?? "", /重新登记/);
+
+  const missingJobKey = `chapter.timelineFinalization:${ch.id}:missing-671`;
+  await prisma.chapterArtifactSyncCheckpoint.updateMany({
+    where: {
+      novelId: novel.id,
+      chapterId: ch.id,
+      contentHash: timelineHash,
+      artifactType: TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+      syncMode: TIMELINE_MANUAL_SYNC_MODE,
+    },
+    data: {
+      status: "pending",
+      metadataJson: JSON.stringify({ jobKey: missingJobKey }),
+    },
+  });
+
+  assert.equal(await readManualTimelineRefresh(prisma, liveChapter), "failed");
+  const missingReport = await readChapterChangeReport(novel.id, ch.id);
+  const missingStep = missingReport.syncSteps.find((s) => s.key === "timeline_sync");
+  assert.equal(missingStep.status, "failed");
+  assert.equal(missingStep.retryable, true);
+  assert.match(missingStep.reason, /已中断/);
+  const retryMissing = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["timeline_sync"] });
+  assert.equal(retryMissing.steps[0].outcome, "queued");
+});

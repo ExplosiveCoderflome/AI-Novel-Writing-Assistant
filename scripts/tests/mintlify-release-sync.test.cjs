@@ -37,7 +37,7 @@ function releaseFor(releaseTag = tag) {
 
 function fixturePage(file, source) {
   if (file === "index.mdx" || file.endsWith("/index.mdx")) {
-    return source.replace(/v\d+\.\d+\.\d+(?=\s*·\s*(?:开源|AGPL-3\.0))/g, baselineTag);
+    return source.replace(/v\d+\.\d+\.\d+(?=(?:<\/a>)?\s*·\s*(?:开源|AGPL-3\.0))/g, baselineTag);
   }
   if (file.endsWith("installation.mdx")) {
     return source
@@ -90,7 +90,7 @@ test("updates the real bilingual page layouts from an isolated baseline and prep
   assert.equal(result.status, 0, result.stderr);
   for (const [prefix, homepageLabels] of [["", 1], ["en/", 2]]) {
     const homepage = docs.read(prefix + "index.mdx");
-    assert.equal((homepage.match(/v0\.8\.10 · (?:开源|AGPL-3\.0)/g) || []).length, homepageLabels);
+    assert.equal((homepage.match(/v0\.8\.10(?:<\/a>)? · (?:开源|AGPL-3\.0)/g) || []).length, homepageLabels);
     assert.equal(fixturePage(prefix + "index.mdx", homepage), priorHomepages[prefix ? 1 : 0]);
     const installation = docs.read(prefix + "installation.mdx");
     assert.ok(installation.includes("**v0.8.10**"));

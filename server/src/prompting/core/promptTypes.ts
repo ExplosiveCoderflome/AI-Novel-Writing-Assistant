@@ -22,6 +22,7 @@ export interface PromptContextBlock {
   conflictGroup?: string;
   freshness?: number;
   allowSummary?: boolean;
+  summaryStrategy?: "head" | "tail";
 }
 
 export interface ContextPolicy {
@@ -136,8 +137,13 @@ export interface PromptExecutionOptions {
   model?: string;
   temperature?: number;
   reasoningEnabled?: boolean;
+  reasoningEffort?: string | null;
   maxTokens?: number;
   automaticMaxTokens?: number;
+  /** Optional pre-resolved route fields for frozen acceptance / prepared execution. */
+  baseURL?: string;
+  requestProtocol?: string | null;
+  structuredStrategy?: string | null;
   structuredDiagnosticContext?: StructuredDiagnosticContext;
   structuredTransportRetryCount?: number;
   timeoutMs?: number;
@@ -159,6 +165,12 @@ export interface PromptExecutionOptions {
 export interface PromptExecutionMeta {
   provider?: LLMProvider;
   model?: string;
+  resolvedProvider?: LLMProvider;
+  resolvedModel?: string;
+  fallbackUsed?: boolean;
+  routeDegraded?: boolean;
+  routeDegradedReason?: string | null;
+  primaryErrorSummary?: string | null;
   latencyMs: number;
   invocation: PromptInvocationMeta;
   tokenUsage?: LlmTokenUsageSnapshot | null;
@@ -205,6 +217,7 @@ export interface PromptSemanticRetryBuildInput<I, R> {
 
 export interface PromptSemanticRetryPolicy<I, R> {
   maxAttempts: number;
+  shouldRetry?: (error: unknown, attempts: number) => boolean;
   /** Optional shared allowance for structural repairs and semantic correction. */
   sharedCorrectionBudget?: number;
   buildMessages?: (input: PromptSemanticRetryBuildInput<I, R>) => BaseMessage[];

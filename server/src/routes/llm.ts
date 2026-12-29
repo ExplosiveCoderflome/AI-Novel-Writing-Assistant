@@ -1,14 +1,29 @@
 import { Router } from "express";
+import { explainModelError } from "@ai-novel/shared/errors";
 import { probeIfEnabled } from "../llm/compatibility/probing";
-import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import { PROVIDER_AUTH_MODES, REASONING_EFFORTS } from "@ai-novel/shared/types/llm";
-import { MODEL_ROUTE_REQUEST_PROTOCOLS } from "@ai-novel/shared/types/novel";
+import { MODEL_ROUTE_REQUEST_PROTOCOLS, MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS } from "@ai-novel/shared/types/novel";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
 import { llmConnectivityService } from "../llm/connectivity";
-import { getStructuredFallbackSettings, saveStructuredFallbackSettings } from "../llm/structuredFallbackSettings";
-import { filterHiddenModels, getProviderModels, parseHiddenModels } from "../llm/modelCatalog";
-import { listModelRouteConfigs, MODEL_ROUTE_TASK_TYPES, upsertModelRouteConfig } from "../llm/modelRouter";
+import {
+  getStructuredFallbackAdminSettings,
+  getStructuredFallbackSettings,
+  saveStructuredFallbackSettings,
+} from "../llm/structuredFallbackSettings";
+import { getRouteFallbackSettings, saveRouteFallbackSettings } from "../llm/routeFallbackSettings";
+import { targetHealthRegistry, MIN_COOLDOWN_MS, MAX_COOLDOWN_MS, MIN_FAILURE_THRESHOLD, MAX_FAILURE_THRESHOLD } from "../llm/targetHealthRegistry";
+import { filterHiddenModels, getProviderModels, MODEL_HTML_HINT, parseHiddenModels } from "../llm/modelCatalog";
+import {
+  listEffectiveModelRoutes,
+  listModelRouteConfigs,
+  MODEL_ROUTE_TASK_TYPES,
+  upsertModelRouteConfig,
+  upsertModelRouteConfigs,
+  normalizeTaskType,
+} from "../llm/modelRouter";
+import { buildEffectiveModelConfigSummary, checkModelRouteCompatibility } from "../llm/modelCapabilities";
 import { llmProviderSchema } from "../llm/providerSchema";
 import { getProviderEnvApiKey, getProviderEnvModel, isBuiltInProvider, PROVIDERS } from "../llm/providers";
 import { authMiddleware } from "../middleware/auth";
@@ -29,6 +44,24 @@ const llmTestSchema = z.object({
   probeMode: z.enum(["plain", "structured", "both"]).optional(),
 });
 
+const targetHealthCooldownSchema = z.object({
+  enabled: z.boolean().optional(),
+  failureThreshold: z.number().int().min(MIN_FAILURE_THRESHOLD).max(MAX_FAILURE_THRESHOLD).optional(),
+  cooldownMs: z.number().int().min(MIN_COOLDOWN_MS).max(MAX_COOLDOWN_MS).optional(),
+});
+
+const structuredFallbackOverrideSchema = z.object({
+  enabled: z.boolean(),
+  provider: z.string().trim().min(1).optional(),
+  model: z.string().trim().min(1).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  maxTokens: z.union([z.number().int().positive(), z.null()]).optional(),
+  retryCount: z.number().int().min(0).max(3).optional(),
+  requestProtocol: z.enum(MODEL_ROUTE_REQUEST_PROTOCOLS).optional(),
+  structuredResponseFormat: z.enum(MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS).optional(),
+  reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
+});
+
 const structuredFallbackSchema = z.object({
   enabled: z.boolean().optional(),
   provider: z.string().trim().min(1).optional(),
@@ -36,8 +69,41 @@ const structuredFallbackSchema = z.object({
   temperature: z.number().min(0).max(2).optional(),
   maxTokens: z.union([z.number().int().positive(), z.null()]).optional(),
   retryCount: z.number().int().min(0).max(3).optional(),
+  requestProtocol: z.enum(MODEL_ROUTE_REQUEST_PROTOCOLS).optional(),
+  structuredResponseFormat: z.enum(MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS).optional(),
+  reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
+  overrides: z.record(z.string().trim().min(1), z.union([structuredFallbackOverrideSchema, z.null()])).optional(),
+  healthCooldown: targetHealthCooldownSchema.optional(),
+});
+
+const routeFallbackChainEntrySchema = z.object({
+  provider: z.string().trim().min(1),
+  model: z.string().trim().min(1),
+  temperature: z.union([z.number().min(0).max(2), z.null()]).optional(),
+  maxTokens: z.union([z.number().int().positive(), z.null()]).optional(),
+  requestProtocol: z.enum(MODEL_ROUTE_REQUEST_PROTOCOLS).optional(),
+  structuredResponseFormat: z.enum(MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS).optional(),
+  reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
+});
+
+const routeFallbackSettingsSchema = z.object({
+  enabled: z.boolean().optional(),
+  healthCooldown: targetHealthCooldownSchema.optional(),
+  chains: z.record(z.string().trim().min(1), z.array(routeFallbackChainEntrySchema)).optional(),
 });
 const outputLimitSettingsSchema = z.object({ useProviderDefaultOutputLimit: z.boolean() });
+
+const modelRoutePreflightSchema = z.object({
+  taskType: z.string().trim().min(1),
+  provider: llmProviderSchema,
+  model: z.string().trim().min(1),
+  baseURL: z.string().trim().optional(),
+  requestProtocol: z.enum(MODEL_ROUTE_REQUEST_PROTOCOLS).optional(),
+  authMode: z.enum(PROVIDER_AUTH_MODES).optional(),
+  structuredResponseFormat: z.enum(MODEL_ROUTE_STRUCTURED_RESPONSE_FORMATS).optional(),
+  maxTokens: z.union([z.number().int().positive(), z.null()]).optional(),
+  temperature: z.union([z.number().min(0).max(2), z.null()]).optional(),
+});
 
 router.use(authMiddleware);
 
@@ -101,9 +167,11 @@ router.get("/providers", async (_req, res, next) => {
 router.get("/model-routes", async (_req, res, next) => {
   try {
     const [routes, useProviderDefaultOutputLimit] = await Promise.all([listModelRouteConfigs(), getUseProviderDefaultOutputLimit()]);
+    const effectiveRoutes = await listEffectiveModelRoutes(routes);
     const data = {
       taskTypes: MODEL_ROUTE_TASK_TYPES,
       routes,
+      effectiveRoutes,
       useProviderDefaultOutputLimit,
     };
     res.status(200).json({
@@ -148,9 +216,109 @@ router.post("/model-routes/connectivity", async (_req, res, next) => {
   }
 });
 
+router.post(
+  "/model-routes/preflight",
+  validate({ body: modelRoutePreflightSchema }),
+  async (req, res, next) => {
+    try {
+      const body = req.body as z.infer<typeof modelRoutePreflightSchema>;
+      const providerKey = await prisma.aPIKey.findUnique({
+        where: { provider: body.provider },
+        select: { baseURL: true, authMode: true, isActive: true },
+      });
+      const activeProviderKey = providerKey?.isActive !== false ? providerKey : null;
+      const effectiveBaseUrl = body.baseURL ?? activeProviderKey?.baseURL ?? undefined;
+      const effectiveAuthMode = body.authMode
+        ?? (activeProviderKey?.authMode === "x-api-key" || activeProviderKey?.authMode === "none" || activeProviderKey?.authMode === "bearer"
+          ? activeProviderKey.authMode
+          : undefined);
+      const fallbackCfg = await getStructuredFallbackSettings();
+      const requiresStructured = body.taskType !== "writer" && body.taskType !== "chat";
+      const strictJsonSchema = body.structuredResponseFormat === "json_schema";
+
+      const compatibility = checkModelRouteCompatibility({
+        provider: body.provider,
+        model: body.model,
+        baseURL: effectiveBaseUrl,
+        requirements: {
+          structuredOutput: requiresStructured,
+          strictJsonSchema,
+          streaming: body.taskType === "writer" || body.taskType === "chat",
+        },
+      });
+      const effectiveSummary = buildEffectiveModelConfigSummary({
+        taskType: body.taskType,
+        provider: body.provider,
+        model: body.model,
+        baseURL: effectiveBaseUrl,
+        requestProtocol: body.requestProtocol ?? "auto",
+        authMode: effectiveAuthMode,
+        routeMaxTokens: body.maxTokens ?? null,
+        temperature: body.temperature ?? null,
+        fallbackEnabled: Boolean(fallbackCfg?.enabled),
+        fallbackTarget: fallbackCfg?.enabled && fallbackCfg.provider && fallbackCfg.model
+          ? { provider: fallbackCfg.provider, model: fallbackCfg.model }
+          : null,
+      });
+
+      const data = { compatibility, effectiveSummary };
+      res.status(200).json({
+        success: true,
+        data,
+        message: "模型路由能力预检完成。",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get("/model-routes/fallback", async (_req, res, next) => {
+  try {
+    const settings = await getRouteFallbackSettings();
+    const data = {
+      ...settings,
+      coolingDownTargets: targetHealthRegistry.listCoolingDown(),
+    };
+    res.status(200).json({
+      success: true,
+      data,
+      message: "模型路由降级链配置已加载。",
+    } satisfies ApiResponse<typeof data>);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put(
+  "/model-routes/fallback",
+  validate({ body: routeFallbackSettingsSchema }),
+  async (req, res, next) => {
+    try {
+      const body = req.body as z.infer<typeof routeFallbackSettingsSchema>;
+      const settings = await saveRouteFallbackSettings({
+        ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
+        ...(body.healthCooldown !== undefined ? { healthCooldown: body.healthCooldown } : {}),
+        ...(body.chains !== undefined ? { chains: body.chains } : {}),
+      });
+      const data = {
+        ...settings,
+        coolingDownTargets: targetHealthRegistry.listCoolingDown(),
+      };
+      res.status(200).json({
+        success: true,
+        data,
+        message: "模型路由降级链配置已更新。",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 router.get("/structured-fallback", async (_req, res, next) => {
   try {
-    const data = await getStructuredFallbackSettings();
+    const data = await getStructuredFallbackAdminSettings();
     res.status(200).json({
       success: true,
       data,
@@ -170,7 +338,8 @@ router.put(
       if ((body.enabled ?? false) && (!body.provider || !body.model)) {
         throw new AppError("启用结构化备用模型时，provider 和 model 不能为空。", 400, { uiMessage: { key: "serviceErrors:chooseBothAProviderAndAModelForTheStructured" } });
       }
-      const data = await saveStructuredFallbackSettings(body);
+      await saveStructuredFallbackSettings(body);
+      const data = await getStructuredFallbackAdminSettings();
       res.status(200).json({
         success: true,
         data,
@@ -183,7 +352,9 @@ router.put(
 );
 
 const modelRouteUpsertSchema = z.object({
-  taskType: z.string().trim().min(1),
+  taskType: z.string().trim().min(1).refine((value) => normalizeTaskType(value) !== "default", {
+    message: `INVALID_TASK_TYPE。支持的 taskType：${MODEL_ROUTE_TASK_TYPES.join(", ")}`,
+  }),
   provider: z.string().trim().min(1),
   model: z.string().trim().min(1),
   temperature: z.number().min(0).max(2).optional(),
@@ -192,6 +363,7 @@ const modelRouteUpsertSchema = z.object({
   structuredResponseFormat: z.enum(["auto", "json_schema", "json_object", "tool_calling", "prompt_json"]).optional(),
   reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
 });
+const modelRouteBatchSchema = z.object({ routes: z.array(modelRouteUpsertSchema).min(1) });
 
 router.put(
   "/model-routes",
@@ -219,6 +391,76 @@ router.put(
   },
 );
 
+router.put(
+  "/model-routes/batch",
+  validate({ body: modelRouteBatchSchema }),
+  async (req, res, next) => {
+    try {
+      const body = req.body as z.infer<typeof modelRouteBatchSchema>;
+      await upsertModelRouteConfigs(body.routes.map(({ taskType, ...data }) => ({ taskType, data })));
+      const probed = new Set<string>();
+      for (const route of body.routes) {
+        const key = `${route.provider}\0${route.model}\0${route.requestProtocol ?? ""}`;
+        if (probed.has(key)) continue;
+        probed.add(key);
+        void probeIfEnabled({ provider: route.provider, model: route.model, requestProtocol: route.requestProtocol }).catch(() => undefined);
+      }
+      res.status(200).json({ success: true, message: "模型路由已更新。" } satisfies ApiResponse<null>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+// A connection test can generate billable output. Suggest the corrected path
+// on failure, but never replay a generation just to discover the base URL.
+type ConnectionHint = { message: string; uiMessage: UiMessage };
+
+function connectionError(hint: ConnectionHint): AppError {
+  return new AppError(hint.message, 400, { uiMessage: hint.uiMessage });
+}
+
+function customConnectionHint(error: unknown, baseURL?: string): ConnectionHint | undefined {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (/<(?:!doctype|html)|unexpected token ['"]?</i.test(message)) {
+    return { message: MODEL_HTML_HINT, uiMessage: { key: "serviceErrors:modelEndpointHtml" } };
+  }
+  // The streaming SDK can consume HTML as an empty event stream. This is
+  // also possible with a valid endpoint, so keep the original diagnosis.
+  const root = baseURL && URL.canParse(baseURL) && new URL(baseURL).pathname === "/";
+  if (root && /空正文/.test(message)) {
+    return {
+      message: "模型未返回正文。如果填写的是服务根地址，请确认是否需要补上 /v1。",
+      uiMessage: { key: "serviceErrors:modelConnectionEmptyRoot" },
+    };
+  }
+  if (root && /\b404\b/.test(message)) {
+    return {
+      message: "模型或接口路径不存在（404），请检查模型名称和 API 地址是否缺少 /v1 路径。",
+      uiMessage: { key: "serviceErrors:modelConnectionNotFound" },
+    };
+  }
+  if (error instanceof SyntaxError || /not valid JSON/i.test(message)) {
+    return {
+      message: "模型服务未返回有效的 JSON 数据，请检查 API 地址和请求协议。",
+      uiMessage: { key: "serviceErrors:modelConnectionInvalidJson" },
+    };
+  }
+  if (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) {
+    return {
+      message: "连接测试超时，请检查网络和厂商服务状态。",
+      uiMessage: { key: "serviceErrors:modelConnectionTimeout" },
+    };
+  }
+  if (/fetch failed|ECONNREFUSED/i.test(message)) {
+    return {
+      message: "无法连接模型服务，请检查网络、代理和 API 地址。",
+      uiMessage: { key: "serviceErrors:modelConnectionNetwork" },
+    };
+  }
+  return undefined;
+}
+
 router.post(
   "/test",
   validate({ body: llmTestSchema }),
@@ -242,6 +484,8 @@ router.post(
             ? result.plain?.ok === false
             : result.plain?.ok === false && result.structured?.ok === false;
       if (shouldFail) {
+        const hint = !isBuiltInProvider(provider) ? customConnectionHint(result.error, baseURL) : undefined;
+        if (hint) throw connectionError(hint);
         if (/API Key|未配置/.test(result.error ?? "")) {
           next(new AppError(result.error ?? "未配置可用的模型连接。", 400, result.error != null ? undefined : { uiMessage: { key: "serviceErrors:noModelConnection" } }));
           return;
@@ -268,7 +512,20 @@ router.post(
       };
       res.status(200).json(response);
     } catch (error) {
-      next(error);
+      let hint: ConnectionHint | undefined;
+      if (!(error instanceof AppError) && !isBuiltInProvider(req.body.provider)) {
+        hint = customConnectionHint(error, req.body.baseURL);
+        if (!hint) {
+          const explanation = explainModelError(error);
+          if (explanation) {
+            hint = {
+              message: `${explanation.title}。${explanation.description}`,
+              uiMessage: explanation.uiMessage,
+            };
+          }
+        }
+      }
+      next(hint ? connectionError(hint) : error);
     }
   },
 );

@@ -3,6 +3,7 @@
 // Additional terms under AGPL-3.0 section 7 apply. See NOTICE.
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, screen, shell } from "electron";
 import fs from "node:fs";
+import { saveNovelExport } from "./runtime/saveNovelExport";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -32,6 +33,7 @@ import {
   resolveDesktopAppDataDir,
   resolveDesktopLogsDir,
   resolveDesktopMainLogFile,
+  resolveDesktopResourcesDir,
   resolveDesktopRuntimeConfig,
   resolveDesktopUpdateChannel,
   resolveDesktopWindowIcon,
@@ -59,6 +61,7 @@ import {
   readDesktopLanAccessPreference,
   writeDesktopLanAccessPreference,
 } from "./runtime/preferences/lanAccess";
+import { createDesktopDiagnosticsController, readDesktopDiagnosticsBuildConfig } from "./runtime/diagnostics";
 
 const APP_USER_MODEL_ID = "com.ai-novel.desktop";
 const LIGHT_WINDOW_BACKGROUND = "#ffffff";
@@ -79,6 +82,9 @@ async function withBackupLimitMessage<T>(operation: () => T | Promise<T>): Promi
 const windowStateStore = createWindowStateStore(
   path.join(resolveDesktopAppDataDir(), "preferences", "window-state.json"),
 );
+const desktopDiagnostics = createDesktopDiagnosticsController({
+  appVersion: app.getVersion(),
+});
 
 function isDarkSystemAppearance(): boolean {
   try {
@@ -180,6 +186,7 @@ function initializeDesktopUpdaterController(): void {
     isPortable: isPortableDesktopRuntime(),
     githubOwner: updateFeed.owner,
     githubRepo: updateFeed.repo,
+    translate: (key, params) => nativeText(key as Parameters<typeof nativeText>[0], params),
   });
 }
 
@@ -324,11 +331,19 @@ function showMainWindowIfReady(): void {
 }
 
 function createMainWindow(port: number): BrowserWindow {
+  const updateChannel = resolveDesktopUpdateChannel();
+  const diagnosticsBuildConfig = readDesktopDiagnosticsBuildConfig(
+    resolveDesktopResourcesDir(),
+    app.getVersion(),
+    updateChannel,
+  );
   const runtimeConfig = resolveDesktopRuntimeConfig({
     port,
     isPackaged: app.isPackaged,
     appVersion: app.getVersion(),
-    updateChannel: resolveDesktopUpdateChannel(),
+    buildChannel: diagnosticsBuildConfig.buildChannel,
+    buildSha: diagnosticsBuildConfig.buildSha,
+    updateChannel,
   });
   runtimeConfig.accessToken = configureDesktopAccessToken(app.isPackaged);
   runtimeConfig.uiLocale = desktopLocale.get();
@@ -678,6 +693,26 @@ async function showBootstrapFailureDialog(error: unknown): Promise<void> {
   }
 }
 
+function validateSafeExternalHttpsUrl(rawUrl: unknown): string {
+  if (typeof rawUrl !== "string") {
+    throw new Error("无效的外部链接。");
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048 || /[\x00-\x1f\x7f]/.test(trimmed)) {
+    throw new Error("外部链接长度或格式不受支持。");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("外部链接格式无效。");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("仅允许通过外部浏览器打开 HTTPS 链接。");
+  }
+  return parsed.toString();
+}
+
 function registerDesktopIpcHandlers(): void {
   const onboardingTips = createOnboardingTipStore(
     path.join(resolveDesktopAppDataDir(), "preferences", "onboarding-tips.json"),
@@ -704,11 +739,25 @@ function registerDesktopIpcHandlers(): void {
     writeDesktopLanAccessPreference({ enabled });
     return getDesktopLanAccessSnapshot();
   });
+  ipcMain.handle("desktop:get-diagnostics-snapshot", () => desktopDiagnostics.getSnapshot());
+  ipcMain.handle("desktop:set-diagnostics-enabled", (_event, enabled: unknown) => {
+    if (typeof enabled !== "boolean") {
+      throw new Error("诊断上报开关无效。");
+    }
+    return desktopDiagnostics.setEnabled(enabled);
+  });
+  ipcMain.handle("desktop:open-external-url", async (_event, rawUrl: unknown) => {
+    const safeUrl = validateSafeExternalHttpsUrl(rawUrl);
+    await shell.openExternal(safeUrl);
+    return { opened: true };
+  });
   ipcMain.handle("desktop:open-data-backup-directory", () => {
     const dir = resolveDesktopFullBackupRoot();
     fs.mkdirSync(dir, { recursive: true });
     return shell.openPath(dir);
   });
+  ipcMain.handle("desktop:save-export-file", (_event, input: unknown) =>
+    saveNovelExport(input, app.getPath("downloads"), options => dialog.showSaveDialog(options)));
   ipcMain.handle("desktop:export-data-backup", async () => {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     const suggestedName = `Biz-Novel-Studio-backup-${stamp}.zip`;
@@ -790,6 +839,7 @@ function registerDesktopIpcHandlers(): void {
     updaterController?.quitAndInstall();
     return true;
   });
+  ipcMain.handle("desktop:open-releases-page", () => startupRecovery.openDownloadPage());
   ipcMain.handle("desktop:open-logs-directory", () => shell.openPath(resolveDesktopLogsDir()));
   ipcMain.handle("desktop:copy-log-path", () => {
     const logPath = desktopBootstrapStore.getSnapshot().logFile;
@@ -814,6 +864,7 @@ function registerDesktopIpcHandlers(): void {
       `系统: ${os.release()}`,
       `更新通道: ${updater.channel}`,
       `更新状态: ${updater.status}`,
+      ...(updater.errorCode ? [`更新错误分类: ${updater.errorCode}`] : []),
       `启动状态: ${bootstrap.state}`,
       `启动阶段: ${bootstrap.stage}`,
       `启动说明: ${bootstrap.detail}`,
@@ -947,6 +998,7 @@ async function handleBootstrapFailure(error: unknown): Promise<void> {
   }));
 
   logDesktopError("desktop.main.bootstrap", error);
+  desktopDiagnostics.captureMainError("desktop.main.bootstrap", error);
   await startupRecovery.triggerRecovery("bootstrap-error", errorMessage);
 }
 
@@ -957,6 +1009,8 @@ registerStoreBroadcasts();
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
+} else {
+  desktopDiagnostics.initialize();
 }
 
 app.on("second-instance", () => {
@@ -971,6 +1025,7 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", () => {
   startupRecovery.dispose();
+  void desktopDiagnostics.shutdown();
   if (stopServer) {
     void stopServer();
   }

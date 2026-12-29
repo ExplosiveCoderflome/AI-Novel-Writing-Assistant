@@ -42,7 +42,7 @@ export default function WorldPropertyOptionSelector({
       {options.map((option) => {
         const checked = selectedIds.includes(option.id);
         return (
-          <div key={option.id} className="rounded-md border p-3 text-sm space-y-3">
+          <div key={option.id} className="py-2 text-sm space-y-3">
             <label className="flex items-start gap-3">
               <input
                 type="checkbox"
@@ -70,13 +70,13 @@ export default function WorldPropertyOptionSelector({
             {checked ? (
               <div className="space-y-3">
                 {option.choices && option.choices.length > 0 ? (
-                  <div className="space-y-2 rounded-md border border-dashed p-3">
+                  <div className="space-y-2 pl-1">
                     <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("chooseADirectionFirst", {ns: "worlds"})}</div>
                     <div className="space-y-2">
                       {option.choices.map((choice) => {
                         const selected = selectedChoiceIds[option.id] === choice.id;
                         return (
-                          <label key={choice.id} className="flex items-start gap-3 rounded-md border p-3">
+                          <label key={choice.id} className="flex items-start gap-3">
                             <input
                               type="radio"
                               name={`world-option-choice-${option.id}`}
@@ -97,6 +97,7 @@ export default function WorldPropertyOptionSelector({
 
                 <textarea
                   className="min-h-[88px] w-full rounded-md border p-2 text-sm"
+                  aria-label={option.name}
                   placeholder={uiI18n.t("optionalDescribeWhatYouWantToPreserveEmphasizeOr", {ns: "worlds"})}
                   value={details[option.id] ?? ""}
                   onChange={(event) => onDetailChange(option.id, event.target.value)}

@@ -5,7 +5,7 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { initializeTemporarySqliteDatabase } = require("./testInfrastructure/tempSqliteDatabase.cjs");
 const fixtureDir = mkdtempSync(join(tmpdir(), "theme-world-generation-"));
-process.env.DATABASE_URL = initializeTemporarySqliteDatabase(fixtureDir, "fixture.db");
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(fixtureDir, "fixture.db", { autoCleanup: true });
 process.env.AI_NOVEL_APP_DATA_DIR = fixtureDir;
 require("./fixtures/compatibilitySettings.cjs");
 const { DEFAULT_MODEL_OUTPUT_TOKENS } = require("@ai-novel/shared/types/llm");
@@ -166,8 +166,13 @@ test("a truncation retry stops at the route cap and reports the cap if it still 
 
 test("a configured fallback remains the only retry and reports its own model on failure", async t => {
   const calls = mockRequests(t, ["timeout", "timeout"], { fallback: true, fallbackMaxTokens: 22_000 });
-  await assert.rejects(runNovelThemeWorldGeneration(promptInput, selected), /模型「fallback-fixture」生成世界设定超时.*22,000 Token/);
+  await assert.rejects(runNovelThemeWorldGeneration(promptInput, selected), error => {
+    assert.match(String(error.cause), /备用模型 custom_world_fixture\/fallback-fixture/);
+    assert.match(String(error.cause), /主模型：/);
+    return true;
+  });
   assert.deepEqual(calls.map(call => call.model), [model, alternateModel]);
+  assert.equal(calls[1].maxTokens, 22_000);
 });
 
 test("a rate limit reports the model and the requested allowance without a silent retry", async t => {

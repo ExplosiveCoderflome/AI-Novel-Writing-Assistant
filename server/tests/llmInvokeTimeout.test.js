@@ -1,3 +1,5 @@
+// The quality gate starts with an empty database. Load a private schema before Prisma imports.
+require("../scripts/testing/sqlite-preload.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
@@ -573,8 +575,11 @@ test("route-level createResponseAbortController cancels in-flight model HTTP con
   // Local mock LLM HTTP server that holds the first connection open until client aborts it
   let modelReqCount = 0;
   let firstModelReqClosed = false;
-  let resolveFirstModelReqConnected;
-  const firstModelReqConnected = new Promise((resolve) => { resolveFirstModelReqConnected = resolve; });
+  let resolveFirstModelReqConnected, rejectFirstModelReqConnected;
+  const firstModelReqConnected = new Promise((resolve, reject) => {
+    resolveFirstModelReqConnected = resolve;
+    rejectFirstModelReqConnected = reject;
+  });
   const modelServer = http.createServer((req, res) => {
     modelReqCount += 1;
     if (modelReqCount === 1) {
@@ -649,8 +654,9 @@ test("route-level createResponseAbortController cancels in-flight model HTTP con
         return;
       }
       await streamToSSE(res, stream, onDone, requestAbort.signal);
-    } catch {
-      // expected on client abort
+    } catch (error) {
+      // Fail setup immediately if generation exits before reaching the mock model.
+      rejectFirstModelReqConnected(error);
     } finally {
       requestAbort.dispose();
     }
@@ -666,11 +672,15 @@ test("route-level createResponseAbortController cancels in-flight model HTTP con
       signal: ac.signal,
     }).catch(() => undefined);
 
-    await firstModelReqConnected;
+    const timer = setTimeout(() => rejectFirstModelReqConnected(new Error("Mock model did not receive the request")), 10000);
+    try { await firstModelReqConnected; } finally { clearTimeout(timer); }
     const abortStart = Date.now();
     ac.abort();
     await reqPromise;
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    const closeDeadline = Date.now() + 800;
+    while (!firstModelReqClosed && Date.now() < closeDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
 
     assert.equal(firstModelReqClosed, true, "underlying model HTTP connection must close immediately on client stop");
     assert.deepEqual(statusHistory, ["generating", "pending_generation"], "chapter must leave generating state immediately without waiting for idle timeout");
@@ -1904,4 +1914,53 @@ test("disconnect after needs_repair commit preserves needs_repair and writeAccep
   } finally {
     novelEventBus.emit = originalEmit;
   }
+});
+
+test("queue budget: streamTextPrompt waits beyond idle and total limits then enforces idle on the actual stream", async (t) => {
+  const client = attachLLMRequestLimiter({
+    async invoke() { await new Promise((resolve) => setTimeout(resolve, 170)); },
+    async stream() {
+      return (async function* () {
+        yield { content: "已开始" };
+        await new Promise(() => {});
+      })();
+    },
+  }, { provider: "openai", model: t.name, concurrencyLimit: 1 });
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => client);
+  t.after(() => promptRunner.setPromptRunnerLLMFactoryForTests(undefined));
+  const holder = client.invoke("hold");
+  const result = await promptRunner.streamTextPrompt({
+    asset: chapterWriterPrompt,
+    promptInput: { novelTitle: "测试书", chapterOrder: 1, chapterTitle: "测试章" },
+    options: { idleTimeoutMs: 60, timeoutMs: 120 },
+  });
+  const complete = assert.rejects(result.complete, { name: "TimeoutError" });
+  const chunks = [];
+  await assert.rejects(async () => {
+    for await (const chunk of result.stream) chunks.push(chunk.content);
+  }, { name: "TimeoutError" });
+  assert.deepEqual(chunks, ["已开始"]);
+  await Promise.all([holder, complete]);
+});
+
+test("queue budget: streamStructuredPrompt admits a queued stream without starting a fallback", async (t) => {
+  const client = attachLLMRequestLimiter({
+    async invoke() { await new Promise((resolve) => setTimeout(resolve, 160)); },
+    async stream() { return (async function* () { yield { content: "{" }; yield { content: "}" }; })(); },
+  }, { provider: "openai", model: t.name, concurrencyLimit: 1 });
+  promptRunner.setPromptRunnerLLMFactoryForTests(async () => client);
+  t.after(() => promptRunner.setPromptRunnerLLMFactoryForTests(undefined));
+  const holder = client.invoke("hold");
+  const result = await promptRunner.streamStructuredPrompt({
+    asset: genreTreePrompt, promptInput: { prompt: "都市异能", retry: false, forceJson: true },
+    options: { idleTimeoutMs: 60, timeoutMs: 120 },
+  });
+  const chunks = [];
+  for await (const chunk of result.stream) {
+    chunks.push(chunk.content);
+    break;
+  }
+  assert.deepEqual(chunks, ["{"]);
+  await assert.rejects(result.complete, { name: "AbortError" });
+  await holder;
 });

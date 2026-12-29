@@ -1,3 +1,5 @@
+import { resolveGenreRequirements } from "../genre/genreRequirements";
+import { buildCreativeRequirements } from "../../prompting/context/creativeRequirements";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
   WorldGenerationBlueprint,
@@ -5,7 +7,7 @@ import type {
   WorldSkeletonGenerationPayload,
   WorldSkeletonGenerationOptions,
 } from "@ai-novel/shared/types/worldWizard";
-import { normalizeWorldSkeletonGenerationOptions } from "@ai-novel/shared/types/worldWizard";
+import { normalizeWorldReferenceContext, normalizeWorldSkeletonGenerationOptions } from "@ai-novel/shared/types/worldWizard";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { worldSkeletonGenerationPrompt } from "../../prompting/prompts/world/worldDraft.prompts";
 import {
@@ -24,6 +26,8 @@ const WORLD_SKELETON_GENERATION_MAX_TOKENS = 6_000;
 export interface WorldSkeletonGenerateInput {
   idea: string;
   worldType?: string;
+  genreId?: string;
+  genreDescription?: string;
   template?: string;
   referenceContext?: WorldReferenceContext | null;
   blueprint?: WorldGenerationBlueprint | null;
@@ -36,14 +40,20 @@ export async function generateWorldSkeleton(
   input: WorldSkeletonGenerateInput,
 ): Promise<WorldSkeletonGenerationPayload> {
   const options = normalizeWorldSkeletonGenerationOptions(input.options);
+  const referenceContext = normalizeWorldReferenceContext(input.referenceContext ?? input.blueprint?.referenceContext);
   const timeoutMs = await getWorldGenerationTimeoutMs();
+  const genre = await resolveGenreRequirements(input.genreId, input.genreDescription);
   const result = await runStructuredPrompt({
     asset: worldSkeletonGenerationPrompt,
     promptInput: {
+      requirements: buildCreativeRequirements({
+        genreDescription: genre.description,
+        forbiddenElements: referenceContext?.forbiddenElements,
+      }),
       idea: input.idea,
       worldType: input.worldType,
       template: input.template,
-      referenceContext: input.referenceContext ?? null,
+      referenceContext,
       blueprint: input.blueprint ?? null,
       options,
     },

@@ -280,11 +280,11 @@ test("dynamic usage estimator and resume budget calculation scale realistically 
 
 test("regression (#424): markFailed preserves progress & currentStage and 96 short chapters (~192k chars) pack cleanly", async () => {
   // 1. markFailed must NOT overwrite progress to 1 or clear currentStage
-  const originalUpdate = prisma.bookAnalysis.update;
+  const originalUpdateMany = prisma.bookAnalysis.updateMany;
   let capturedUpdateData = null;
-  prisma.bookAnalysis.update = async (args) => {
+  prisma.bookAnalysis.updateMany = async (args) => {
     capturedUpdateData = args.data;
-    return { id: args.where.id, ...args.data };
+    return { count: 1 };
   };
   try {
     await markFailed("analysis-budget-10pct", "Token budget exceeded");
@@ -295,7 +295,7 @@ test("regression (#424): markFailed preserves progress & currentStage and 96 sho
     assert.equal(capturedUpdateData.currentItemKey, null, "markFailed clears active item key");
     assert.equal(capturedUpdateData.currentItemLabel, null, "markFailed clears active item label");
   } finally {
-    prisma.bookAnalysis.update = originalUpdate;
+    prisma.bookAnalysis.updateMany = originalUpdateMany;
   }
 
   // 2. 96 short chapters (~2,000 chars each, ~192,000 total) must pack into ~14-18 balanced segments instead of 96 tiny calls

@@ -6,17 +6,20 @@ const { prisma } = require("../dist/db/prisma.js");
 
 test("listNovels attaches latest visible auto director summary, skips archived tasks, and exposes deduplicated token usage", async () => {
   const originals = {
+    queryRaw: prisma.$queryRaw,
     novelFindMany: prisma.novel.findMany,
     novelCount: prisma.novel.count,
     workflowFindMany: prisma.novelWorkflowTask.findMany,
-    workflowGroupBy: prisma.novelWorkflowTask.groupBy,
-    generationJobFindMany: prisma.generationJob.findMany,
     imageAssetFindMany: prisma.imageAsset.findMany,
     imageTaskFindMany: prisma.imageGenerationTask.findMany,
     archiveFindMany: prisma.taskCenterArchive.findMany,
     directorStepFindMany: prisma.directorStepRun.findMany,
   };
 
+  prisma.$queryRaw = async query => !query.sql.includes("LlmInvocationUsageRecord") ? [] : [
+    {novelId:"novel_1",promptTokens:1290,completionTokens:660,totalTokens:1950,llmCallCount:5,lastTokenRecordedAt:new Date("2026-04-02T09:27:00.000Z")},
+    {novelId:"novel_2",promptTokens:30,completionTokens:30,totalTokens:60,llmCallCount:1,lastTokenRecordedAt:new Date("2026-04-01T08:00:00.000Z")},
+  ];
   prisma.novel.findMany = async () => ([
     {
       id: "novel_1",
@@ -159,51 +162,6 @@ test("listNovels attaches latest visible auto director summary, skips archived t
     },
   ]);
 
-  prisma.novelWorkflowTask.groupBy = async () => ([
-    {
-      novelId: "novel_1",
-      _sum: {
-        promptTokens: 1200,
-        completionTokens: 600,
-        totalTokens: 1800,
-        llmCallCount: 4,
-      },
-      _max: {
-        lastTokenRecordedAt: new Date("2026-04-02T09:25:00.000Z"),
-      },
-    },
-  ]);
-
-  prisma.generationJob.findMany = async () => ([
-    {
-      novelId: "novel_1",
-      promptTokens: 300,
-      completionTokens: 200,
-      totalTokens: 500,
-      llmCallCount: 1,
-      lastTokenRecordedAt: new Date("2026-04-02T09:28:00.000Z"),
-      payload: JSON.stringify({ workflowTaskId: "task_visible" }),
-    },
-    {
-      novelId: "novel_1",
-      promptTokens: 90,
-      completionTokens: 60,
-      totalTokens: 150,
-      llmCallCount: 1,
-      lastTokenRecordedAt: new Date("2026-04-02T09:27:00.000Z"),
-      payload: JSON.stringify({ startOrder: 1, endOrder: 1 }),
-    },
-    {
-      novelId: "novel_2",
-      promptTokens: 40,
-      completionTokens: 20,
-      totalTokens: 60,
-      llmCallCount: 1,
-      lastTokenRecordedAt: new Date("2026-04-02T07:20:00.000Z"),
-      payload: null,
-    },
-  ]);
-
   prisma.imageAsset.findMany = async () => [];
   // This test owns an isolated list fixture; absent live steps must not query a developer database.
   prisma.directorStepRun.findMany = async () => [];
@@ -235,11 +193,10 @@ test("listNovels attaches latest visible auto director summary, skips archived t
     assert.equal(result.items[1].latestAutoDirectorTask, null);
     assert.equal(result.items[1].tokenUsage.totalTokens, 60);
   } finally {
+    prisma.$queryRaw = originals.queryRaw;
     prisma.novel.findMany = originals.novelFindMany;
     prisma.novel.count = originals.novelCount;
     prisma.novelWorkflowTask.findMany = originals.workflowFindMany;
-    prisma.novelWorkflowTask.groupBy = originals.workflowGroupBy;
-    prisma.generationJob.findMany = originals.generationJobFindMany;
     prisma.imageAsset.findMany = originals.imageAssetFindMany;
     prisma.imageGenerationTask.findMany = originals.imageTaskFindMany;
     prisma.taskCenterArchive.findMany = originals.archiveFindMany;

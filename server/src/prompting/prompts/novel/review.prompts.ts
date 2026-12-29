@@ -6,6 +6,11 @@ import { fullAuditOutputSchema } from "../../../services/audit/auditSchemas";
 import { chapterSummaryOutputSchema } from "../../../services/novel/chapterSummarySchemas";
 import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
 import { CHAPTER_PROSE_QUALITY_RULES } from "@ai-novel/shared/types/chapterProseContract";
+import { resolveCustomEndingHookFromContext } from "./endingHookPreference";
+import {
+  isCommercialPacingRelaxedProfile,
+  isUnifiedTieredConstraintProfile,
+} from "./literaryConstraintTiering";
 
 export interface ChapterSummaryPromptInput {
   novelTitle: string;
@@ -29,6 +34,7 @@ export interface ChapterRepairPromptInput {
   issuesJson: string;
   ragContext: string;
   modeHint?: string;
+  endingHookPreference?: string | null;
 }
 
 export const chapterSummaryPrompt: PromptAsset<
@@ -182,6 +188,7 @@ export const chapterRepairPrompt: PromptAsset<ChapterRepairPromptInput, string, 
       "repair_issues",
       "chapter_boundary",
       "chapter_mission",
+      "tiered_constraint_ledger",
       "reader_experience",
       "repair_boundaries",
       "world_rules",
@@ -204,7 +211,14 @@ export const chapterRepairPrompt: PromptAsset<ChapterRepairPromptInput, string, 
       placeholderHint: "例如：修复时禁止改动对话内容；只允许压缩重复句式，不得引入新信息……",
     },
   ],
-  render: (input, context) => [
+  render: (input, context) => {
+    const customEndingHook = resolveCustomEndingHookFromContext(
+      input.endingHookPreference,
+      context.slots?.text("writer.endingHookPreference"),
+    );
+    const relaxedPacing = isCommercialPacingRelaxedProfile();
+    const unifiedTiering = isUnifiedTieredConstraintProfile();
+    return [
     new SystemMessage([
       "你是资深网络小说修文编辑。",
       "你的任务是根据问题清单与分层上下文，对当前章节进行最小必要修复，使其更符合任务要求、结构要求与阅读体验。",
@@ -217,7 +231,12 @@ export const chapterRepairPrompt: PromptAsset<ChapterRepairPromptInput, string, 
       "【修复原则】",
       "1. 优先修复 issuesJson 中明确指出的关键问题。",
       "2. 优先保证 chapter_mission、repair_boundaries、world_rules 的约束被满足。",
-      "2a. 同时保留 reader_experience 中已经兑现的读者价值，并定向补齐 promisedReward、主角主动性、关键转折、净变化或旧钩子承接缺口。",
+      relaxedPacing
+        ? "2a. 保留原章已经建立的自然留白、克制节奏与关系微变；严禁在修文时为了补足商业爽点、强阻力、强转折或额外悬念而强行加重冲突或改写原章气质。"
+        : "2a. 同时保留 reader_experience 中已经兑现的读者价值，并定向补齐 promisedReward、主角主动性、关键转折、净变化或旧钩子承接缺口。",
+      ...(unifiedTiering ? [
+        "2b. 严格遵守三级约束优先级（hard > mission > optional）：整章修文与二次修复均不得重新制造已解除的可选建议义务，也不得静默削弱硬底线或本章明确任务。",
+      ] : []),
       "3. 保留原章已经有效的推进、情绪、细节与角色状态，不要把有用内容一起洗掉。",
       "4. 若多个问题冲突，优先修复影响主线推进、逻辑连贯和阅读节奏的问题。",
       "",
@@ -226,7 +245,10 @@ export const chapterRepairPrompt: PromptAsset<ChapterRepairPromptInput, string, 
       "2. 必须尽量保留本章原有核心事件顺序，除非问题清单明确指出结构需要调整。",
       "3. 若存在重复、空转、失速问题，应通过压缩、合并、替换无效段落来修，不要只做表面润色。",
       "4. 若存在逻辑、动机、衔接问题，应补足必要过桥与因果，而不是额外发明大设定。",
-      "5. 若存在钩子不足、结尾无力问题，应在不违背既有走向的前提下加强章末压力、悬念或决策点。",
+      customEndingHook
+        ? "5. 若问题清单明确指出章末任务未兑现，应在不违背已生效章末偏好与既有走向的前提下修复；若已生效偏好允许或要求平静收尾，不得强塞新危机、反转或额外悬念。"
+        : "5. 若存在钩子不足、结尾无力问题，应在不违背既有走向的前提下加强章末压力、悬念或决策点。",
+      ...(customEndingHook ? [`【已生效章末偏好】${customEndingHook}`] : []),
       input.modeHint ? `6. 本次修复重点：${input.modeHint}` : "",
       "",
       "【风格要求】",
@@ -261,5 +283,6 @@ export const chapterRepairPrompt: PromptAsset<ChapterRepairPromptInput, string, 
       "",
       "请直接输出修复后的完整章节正文。",
     ].join("\n")),
-  ],
+  ];
+  },
 };

@@ -291,6 +291,70 @@ test("unreadable facts or plans remain read-only records without hiding healthy 
   assert.equal(JSON.stringify(saved), before);
 });
 
+test("RecordProjection formats server_restarted in both normal and fallback branches without exposing raw code", async () => {
+  const { RecordProjection, UnknownPlanVersionError } = require('../../../dist/modules/director/application');
+  const { FactIntegrityError, SERVER_RESTARTED_PAUSE_DETAIL_ZH, SERVER_RESTARTED_PAUSE_UI_MESSAGE } = require('../../../dist/modules/director/domain');
+  const contract = { runId: 'run-restart', novelId: 'novel-restart' };
+  const control = { status: 'paused', version: 2, pause: { kind: 'manual_recovery', reason: 'server_restarted' }, cursorStepId: null };
+
+  const normalService = new RecordProjection({
+    projectionService: {
+      get: async () => ({
+        novelId: 'novel-restart',
+        mode: 'paused',
+        headline: '服务重启后已安全暂停，等待你确认继续',
+        detail: SERVER_RESTARTED_PAUSE_DETAIL_ZH,
+        nextActionGuidance: '请核对进度后继续',
+        progress: { done: 1, total: 4 },
+        sourceRoute: '/lab/director/novel-restart',
+      }),
+    },
+    runRepository: {
+      getContract: async () => contract,
+      getControl: async () => control,
+    },
+  });
+  const normalRecord = await normalService.get('run-restart');
+  assert.doesNotMatch(normalRecord.detail, /server_restarted/);
+  assert.match(normalRecord.detail, /服务重启/);
+  assert.deepEqual(normalRecord.detailUiMessage, SERVER_RESTARTED_PAUSE_UI_MESSAGE);
+
+  const cancelledService = new RecordProjection({
+    projectionService: {
+      get: async () => ({
+        novelId: 'novel-restart',
+        mode: 'cancelled',
+        headline: '本次创作已取消',
+        detail: null,
+        nextActionGuidance: '可提交新的创作',
+        progress: { done: 1, total: 4 },
+        sourceRoute: '/lab/director/novel-restart',
+      }),
+    },
+    runRepository: {
+      getContract: async () => contract,
+      getControl: async () => ({ ...control, status: 'cancelled' }),
+    },
+  });
+  const cancelledRecord = await cancelledService.get('run-restart');
+  assert.equal(cancelledRecord.detail, null);
+  assert.equal(cancelledRecord.detailUiMessage, undefined);
+
+  for (const failure of [new FactIntegrityError('damaged'), new UnknownPlanVersionError('missing')]) {
+    const fallbackService = new RecordProjection({
+      projectionService: { get: async () => { throw failure; } },
+      runRepository: {
+        getContract: async () => contract,
+        getControl: async () => control,
+      },
+    });
+    const fallbackRecord = await fallbackService.get('run-restart');
+    assert.doesNotMatch(fallbackRecord.detail, /server_restarted/);
+    assert.match(fallbackRecord.detail, /服务重启/);
+    assert.deepEqual(fallbackRecord.detailUiMessage, SERVER_RESTARTED_PAUSE_UI_MESSAGE);
+  }
+});
+
 test("record diagnostics cannot invent a missing identity or hide unrelated failures", async () => {
   const {RecordProjection, UnknownPlanVersionError} = require('../../../dist/modules/director/application');
   const {FactIntegrityError} = require('../../../dist/modules/director/domain');

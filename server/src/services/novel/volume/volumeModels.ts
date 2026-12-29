@@ -59,6 +59,7 @@ export interface VolumeWorkspace {
 }
 
 export interface VolumeGenerationNovel {
+  continuationContext?: string;
   confirmedCast?: import("@ai-novel/shared/types/director/castReview/discussion").ConfirmedCastMember[];
   creativeCarryoverContract?: CreativeCarryoverContract | null;
   bookGoal?: BookGoal | null;

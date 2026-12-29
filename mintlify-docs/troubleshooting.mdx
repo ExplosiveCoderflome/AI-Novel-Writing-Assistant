@@ -33,14 +33,22 @@ flowchart TD
 ## 安装与启动
 
 <AccordionGroup>
+  <Accordion title="主窗口打不开，如何使用启动恢复窗口？">
+    从 v0.9.7 起，如果启动较慢，工作区就绪后会自动打开。如果出现**启动恢复窗口**，可以直接在这里排查：
+
+    1. 等待恢复窗口检查新版。有可用的修复版本时，按提示确认修复。
+    2. 尝试重启应用。如果主窗口仍然打不开，在恢复窗口导出日志，或打开[数据目录](/installation#数据保存在哪里)，查看 `logs` 文件夹里的启动日志。
+    3. 向 [GitHub Issues](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues) 反馈时，说明操作系统和应用版本。附上日志前，先隐去敏感信息。
+
+    **仅限 Windows 安装版**：如果连恢复窗口也打不开，从开始菜单打开 **Biz Novel Studio Repair**，按提示通过浏览器下载安装包并校验。其他版本可以[手动下载最新版](/installation)。
+  </Accordion>
+
   <Accordion title="v0.9.5 已在后台运行，但主窗口不显示">
-    v0.9.6 已修复这个问题。看不到主窗口时，可以直接手动更新：
+    v0.9.6 已修复这个问题。v0.9.5 没有启动恢复窗口，请直接手动更新：
 
     1. 完全退出后台运行的 Biz Novel Studio。
-    2. [下载适合你系统的 v0.9.6](/installation) 并安装。使用 Windows 便携版时，只替换程序文件，保留原来的 `-data` 文件夹。
-    3. 打开新版，确认主窗口是否出现。
-
-    如果仍然看不到窗口，请在[数据目录](/installation#数据保存在哪里)下的 `logs` 文件夹中查找启动日志。到 [GitHub Issues](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues) 反馈时，请说明操作系统和应用版本，并附上隐去敏感信息的日志。
+    2. [下载适合你系统的最新版](/installation)并安装。使用 Windows 便携版时，只替换程序文件，保留原来的 `-data` 文件夹。
+    3. 打开新版。如果主窗口仍未出现，按上方的启动恢复步骤排查。
   </Accordion>
 
   <Accordion title="Mac 提示「无法打开」或「已损坏」">
@@ -56,7 +64,7 @@ flowchart TD
   <Accordion title="启动页一直停在「启动受阻」">
     1. 完全退出应用，再重新打开。
     2. 检查杀毒软件或安全软件是否拦截了本地服务。
-    3. 仍然失败时，从启动页打开日志，或在「版本与更新」里保存日志包，附在 GitHub Issues 中反馈。
+    3. 仍然失败时，从启动页打开日志，或在启动恢复窗口导出日志。如果能进入工作台，也可以在「版本与更新」里保存日志包。向 GitHub Issues 反馈前，先隐去日志中的敏感信息。
   </Accordion>
 
   <Accordion title="源码运行时安装卡住或桌面运行时未准备">
@@ -415,7 +423,7 @@ flowchart TD
   </Accordion>
 
   <Accordion title="页面状态看起来不对">
-    1. 刷新页面。
+    1. 如果有未保存的正文，先把内容另存一份，再刷新页面。如果提示另一窗口已保存新正文，请先[保留当前草稿](/features/novels#保留正在编辑的章节草稿)。
     2. 回到首页或小说列表重新进入。
     3. 检查运行记录里是否有后台任务仍在运行。
     4. 查看导演跟进是否显示等待确认。

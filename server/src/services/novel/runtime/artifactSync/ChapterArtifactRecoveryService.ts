@@ -82,7 +82,10 @@ export class ChapterArtifactRecoveryService {
       const claim = await this.deps.checkpoints.claim(identity, {
         schemaVersion: EXTRACTION_SCHEMA_VERSION,
         consumer,
-      });
+      }, input.artifactSyncPolicy === "director_v2" && input.resumeFailedArtifacts);
+      if (claim === "exhausted") {
+        throw new Error("章节资料写入已达到自动重试次数上限，请从保存进度继续。");
+      }
       if (claim === "already_done") {
         const completed = await this.deps.checkpoints.read(identity);
         Object.assign(aggregate, this.readConsumerResult(completed?.metadataJson ?? null));
@@ -170,7 +173,10 @@ export class ChapterArtifactRecoveryService {
     const claim = await this.deps.checkpoints.claim(identity, {
       schemaVersion: EXTRACTION_SCHEMA_VERSION,
       contentProvenance: input.contentProvenance ?? "confirmed",
-    });
+    }, input.artifactSyncPolicy === "director_v2" && input.resumeFailedArtifacts);
+    if (claim === "exhausted") {
+      throw new Error("章节资料提取已达到自动重试次数上限，请从保存进度继续。");
+    }
     if (claim === "already_done") {
       const completed = await this.deps.checkpoints.read(identity);
       return this.readExtraction(completed?.metadataJson ?? null, contentHash);

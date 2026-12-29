@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { AUTO_DIRECTOR_MOBILE_CLASSES } from "@/mobile/autoDirector";
 import { ProviderRequestLimitSummary } from "./ProviderRequestLimitFields";
 import { formatBalanceAmount, formatBalanceTime } from "../settingsFormatters";
+import { ErrorDiagnosticsGuidance } from "@/components/diagnostics";
 
 export interface ProviderCardViewModel {
   provider: APIKeyStatus;
@@ -24,6 +25,8 @@ export interface ProviderCardViewModel {
   isReasoningUpdating: boolean;
   isTesting: boolean;
   testResult?: string;
+  testFailed?: boolean;
+  testAttempt?: number;
 }
 
 function getBalanceSummary(input: {
@@ -136,7 +139,20 @@ export default function ProviderStatusCard(props: {
 
       {item.testResult ? (
         <div className={`mb-3 rounded-md border bg-background/70 p-3 text-sm text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
-          {item.testResult}
+          <div>{item.testResult}</div>
+          {item.testFailed ? (
+            <ErrorDiagnosticsGuidance
+              compact
+              source="provider_test"
+              resetKey={`${item.testAttempt ?? 0}:${item.testResult ?? ""}`}
+              context={{
+                provider: provider.provider,
+                model: provider.currentModel || null,
+                requestProtocol: provider.requestProtocol,
+                operation: "llm.test",
+              }}
+            />
+          ) : null}
         </div>
       ) : null}
 

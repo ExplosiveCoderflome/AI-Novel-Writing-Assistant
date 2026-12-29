@@ -1,3 +1,4 @@
+import { bookAnalysisRunState } from "../../../api/bookAnalysisState.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import type {
@@ -135,7 +136,8 @@ export default function BookAnalysisSidebar(props: BookAnalysisSidebarProps) {
             itemSearchParams.set("mode", "diagnosis");
           }
           const isSelected = item.id === selectedAnalysisId;
-          const isActiveTask = item.status === "queued" || item.status === "running";
+          const isPendingRecovery = bookAnalysisRunState(item) === "paused";
+          const isActiveTask = !isPendingRecovery && (item.status === "queued" || item.status === "running");
           const showProgress = item.status !== "succeeded";
           const rowMeta = buildRowMeta(item);
           return (
@@ -156,8 +158,8 @@ export default function BookAnalysisSidebar(props: BookAnalysisSidebarProps) {
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1 pt-0.5 text-[11px] text-muted-foreground">
-                    <span className={`inline-block h-1.5 w-1.5 rounded-full ${statusDotClass(item.status)}`} aria-hidden="true" />
-                    <span>{formatStatus(item.status)}</span>
+                    <span className={`inline-block h-1.5 w-1.5 rounded-full ${isPendingRecovery ? "bg-warning" : statusDotClass(item.status)}`} aria-hidden="true" />
+                    <span>{isPendingRecovery ? uiI18n.t("statusPendingRecovery", { ns: "bookAnalysis" }) : formatStatus(item.status)}</span>
                   </div>
                 </div>
 

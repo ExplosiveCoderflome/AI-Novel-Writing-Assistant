@@ -70,7 +70,20 @@ export function evaluateShortStoryFullAuditBudget(input: {
   };
 }
 
-export class ShortStoryAuditBudgetError extends Error {}
+export type ShortStoryAuditBudgetReason =
+  | "unknown_context_window"
+  | "context_budget_exceeded"
+  | "invalid_output_limit";
+
+export class ShortStoryAuditBudgetError extends Error {
+  readonly reason: ShortStoryAuditBudgetReason;
+
+  constructor(message: string, reason: ShortStoryAuditBudgetReason = "unknown_context_window") {
+    super(message);
+    this.name = "ShortStoryAuditBudgetError";
+    this.reason = reason;
+  }
+}
 
 /** Checks the actual primary, fallback and correction request at the existing dispatch boundary. */
 export async function withShortStoryAuditBudget<T>(readWindow: (provider: string, model: string) => Promise<number | null>,
@@ -86,7 +99,7 @@ export async function withShortStoryAuditBudget<T>(readWindow: (provider: string
         if (!request?.configuration) throw new Error("全篇检查缺少实际模型请求。");
         const configuration = request.configuration;
         if (!Number.isSafeInteger(configuration.maxTokens) || configuration.maxTokens! < 1) {
-          denied = new ShortStoryAuditBudgetError("全篇检查缺少有效的单次输出上限，请检查模型设置。");
+          denied = new ShortStoryAuditBudgetError("全篇检查缺少有效的单次输出上限，请检查模型设置。", "invalid_output_limit");
           throw denied;
         }
         const budget = evaluateShortStoryFullAuditBudget({
@@ -95,7 +108,7 @@ export async function withShortStoryAuditBudget<T>(readWindow: (provider: string
           outputTokens: configuration.maxTokens,
         });
         if (!budget.ok) {
-          denied = new ShortStoryAuditBudgetError(budget.summary);
+          denied = new ShortStoryAuditBudgetError(budget.summary, budget.reason);
           throw denied;
         }
         await parent?.beforeRequest();

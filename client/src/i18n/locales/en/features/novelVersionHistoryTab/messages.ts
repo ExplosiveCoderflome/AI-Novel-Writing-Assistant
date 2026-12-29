@@ -74,4 +74,13 @@ export default {
   "coverageNotIncludedWorldChecksum": "full world settings (checksum summary only)",
   "coverageListSeparator": ", ",
   "coverageClauseSeparator": "; ",
+  "restoreToNewCopyButton": "Restore to copy",
+  "restoreCopyCreatedNotice": "Created an independent copy from this snapshot. Original book and billing are untouched.",
+  "previewActiveExecutionBlocked": "An active or queued generation task is still running. Pause or stop it before restoring the original book.",
+  "preservedBilling": "Billing & AI usage",
+  "preservedRunHistory": "Run history",
+  "preservedCharacters": "Characters & relations",
+  "preservedWorld": "World settings",
+  "preservedPreferences": "Author preferences",
+  "preservedLockedChapters": "Locked chapter prose",
 } as const;

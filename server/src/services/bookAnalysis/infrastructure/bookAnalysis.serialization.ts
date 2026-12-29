@@ -23,6 +23,7 @@ export interface AnalysisRowForSerialize {
   sourceEndOffset: number | null;
   sourceScopeLabel: string | null;
   progress: number;
+  pendingManualRecovery?: boolean;
   heartbeatAt: Date | null;
   currentStage: string | null;
   currentItemKey: string | null;
@@ -93,6 +94,7 @@ export function serializeAnalysisRow(row: AnalysisRowForSerialize): BookAnalysis
     title: row.title,
     status: resolveLiveBookAnalysisStatus({
       status: row.status,
+      pendingManualRecovery: row.pendingManualRecovery,
       currentStage: row.currentStage,
       heartbeatAt: row.heartbeatAt,
     }),
@@ -115,6 +117,7 @@ export function serializeAnalysisRow(row: AnalysisRowForSerialize): BookAnalysis
       : null,
     sourceCharCount,
     progress: row.progress,
+    pendingManualRecovery: Boolean(row.pendingManualRecovery),
     heartbeatAt: row.heartbeatAt?.toISOString() ?? null,
     currentStage: row.currentStage,
     currentItemKey: row.currentItemKey,

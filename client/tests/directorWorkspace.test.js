@@ -169,3 +169,15 @@ export const broken=render({...book,materials:{...book.materials,world:{name:'�
     assert.doesNotMatch(result.absent, /保存概况|县城刑场/);
   } finally {fs.rmSync(output,{force:true});}
 });
+
+test('chapter change report invocation links use the registered chapter workspace route and localized stage labels', () => {
+  const panel = fs.readFileSync(path.join(process.cwd(), 'src/pages/directorNext/workspace/changes/ChapterChangeReportPanel.tsx'), 'utf8');
+  const router = fs.readFileSync(path.join(process.cwd(), 'src/router/index.tsx'), 'utf8');
+  assert.match(router, /path:\s*"novels\/:id\/chapters\/:chapterId"/);
+  assert.match(panel, /import \{ Link \} from "react-router-dom"/);
+  assert.match(panel, /<Link[\s\S]*to=\{attempt\.sourceRoute\}/);
+  assert.match(panel, /invocationStageLabel\(attempt\.stage\)/);
+  assert.match(panel, /invocationStageChangeLabel\(diff\.stageChange\)/);
+  assert.doesNotMatch(panel, /\{attempt\.stage\}/);
+  assert.doesNotMatch(panel, /\{diff\.stageChange\}/);
+});

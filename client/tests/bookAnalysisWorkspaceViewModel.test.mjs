@@ -136,6 +136,37 @@ test("budget failures recommend resuming without discarding completed sections",
   assert.match(result.description, /计划范围内没有缺失小节/);
 });
 
+test("restart-paused analyses surface manual recovery action while preserving completed sections", () => {
+  const pausedWithProgress = resolveBookAnalysisNextAction({
+    analysis: analysis({
+      status: "queued",
+      pendingManualRecovery: true,
+      progress: 0.5,
+      sections: [
+        section({ status: "succeeded", aiContent: "已保存总览" }),
+        section({ sectionKey: "plot_structure", status: "idle" }),
+      ],
+    }),
+    analysesCount: 1,
+  });
+  assert.equal(pausedWithProgress.action, "resume_recovery");
+  assert.equal(pausedWithProgress.tone, "warning");
+  assert.equal(pausedWithProgress.actionLabel, "继续生成");
+  assert.match(pausedWithProgress.description, /已有 1 个小节保留/);
+
+  const pausedBeforeFirstSection = resolveBookAnalysisNextAction({
+    analysis: analysis({
+      status: "queued",
+      pendingManualRecovery: true,
+      progress: 0,
+      sections: [section({ status: "idle" })],
+    }),
+    analysesCount: 1,
+  });
+  assert.equal(pausedBeforeFirstSection.action, "resume_recovery");
+  assert.equal(pausedBeforeFirstSection.tone, "warning");
+});
+
 test("archived analyses with readable content remain inspectable", () => {
   const result = resolveBookAnalysisNextAction({
     analysis: analysis({

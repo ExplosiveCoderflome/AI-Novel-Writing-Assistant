@@ -241,7 +241,7 @@ export class CharacterVisibleProfileService {
       promptInput: {
         novelTitle: novel.title,
         genreName: novel.genre?.name ?? "未指定",
-        projectMode: novel.projectMode ?? "co_pilot",
+        projectMode: ({ ai_led: "AI 主导", co_pilot: "人机协作", draft_mode: "草稿优先", auto_pipeline: "自动流水线" } as Record<string, string>)[novel.projectMode ?? ""] ?? "人机协作",
         storyModeBlock: compactText(storyModeBlock, 900),
         bookContractText: compactText(extractBookContractText(novel.bookContract), 1_200),
         worldContextText: compactText(worldContext?.promptBlock, 1_600),

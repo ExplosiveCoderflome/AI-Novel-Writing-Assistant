@@ -28,7 +28,8 @@ export function buildWorkflowTaskInitialData(
         title: input.title,
         novelTitle,
       }),
-      status: "queued" as const,
+      // An unbound manual form is a resumable draft, never a worker command.
+      status: input.lane === "manual_create" && !input.novelId ? "waiting_approval" as const : "queued" as const,
       progress: initialState?.progress ?? (input.novelId ? defaultProgressForStage(initialStage) : 0),
       currentStage: stageLabel(initialStage),
       currentItemKey: initialState?.itemKey ?? laneDescriptor.initialItemKey,

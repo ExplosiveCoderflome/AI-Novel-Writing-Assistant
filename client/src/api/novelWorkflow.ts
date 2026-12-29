@@ -16,8 +16,8 @@ export async function bootstrapNovelWorkflow(payload: {
   lane: "manual_create" | "auto_director";
   title?: string;
   seedPayload?: Record<string, unknown>;
-}) {
-  const { data } = await apiClient.post<ApiResponse<UnifiedTaskDetail | null>>("/novel-workflows/bootstrap", payload);
+}, errorPresentation?: "inline") {
+  const { data } = await apiClient.post<ApiResponse<UnifiedTaskDetail | null>>("/novel-workflows/bootstrap", payload, {errorPresentation});
   return data;
 }
 

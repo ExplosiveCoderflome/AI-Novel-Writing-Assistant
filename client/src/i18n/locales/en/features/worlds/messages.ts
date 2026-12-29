@@ -1,4 +1,5 @@
 export default {
+  "chooseSkeletonProperties": "Choose which properties to include in the world skeleton",
   "whatIsThisWorldCalled": "What is this world called?",
   "youCanLeaveTheNameBlankAndOrganizeThe": "You can leave the name blank and organize the new world sample later.",
   "eGVioletRealmAshenDynastyOldRainlaneCity": "e.g., Violet Realm, Ashen Dynasty, Old Rainlane City",

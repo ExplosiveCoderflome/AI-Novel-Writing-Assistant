@@ -5,7 +5,11 @@ import {
 } from "@ai-novel/shared/types/bookAnalysis";
 
 function readInt(rawValue: string | undefined, fallback: number, min: number, max: number): number {
-  const parsed = Number(rawValue ?? "");
+  const text = rawValue?.trim();
+  if (!text) {
+    return fallback;
+  }
+  const parsed = Number(text);
   if (!Number.isFinite(parsed)) {
     return fallback;
   }
@@ -63,4 +67,34 @@ export function getBookAnalysisDefaultBudgetTokens(): number {
 
 export function getBookAnalysisCacheSegmentVersion(): number {
   return readInt(process.env.BOOK_ANALYSIS_CACHE_SEGMENT_VERSION, 2, 2, 1000);
+}
+
+export function getBookAnalysisNotesTimeoutMs(): number {
+  return readInt(process.env.BOOK_ANALYSIS_NOTES_TIMEOUT_MS, 240_000, 5_000, 1_800_000);
+}
+
+export function getBookAnalysisSectionTimeoutMs(): number {
+  return readInt(process.env.BOOK_ANALYSIS_SECTION_TIMEOUT_MS, 300_000, 5_000, 1_800_000);
+}
+
+export function getBookAnalysisHelperTimeoutMs(): number {
+  return readInt(process.env.BOOK_ANALYSIS_HELPER_TIMEOUT_MS, 240_000, 5_000, 1_800_000);
+}
+
+export function getBookAnalysisReservationStaleMs(): number {
+  return readInt(process.env.BOOK_ANALYSIS_RESERVATION_STALE_MS, 15 * 60_000, 10_000, 3_600_000);
+}
+
+export function getDocumentChapterSplitTimeoutMs(): number {
+  return readInt(process.env.DOCUMENT_CHAPTER_SPLIT_TIMEOUT_MS, 120_000, 5_000, 600_000);
+}
+
+export type BookAnalysisPostValidateMode = "warn" | "enforce";
+
+export function getBookAnalysisPostValidateMode(): BookAnalysisPostValidateMode {
+  const raw = process.env.BOOK_ANALYSIS_POSTVALIDATE_MODE?.trim().toLowerCase();
+  if (raw === "warn") {
+    return "warn";
+  }
+  return "enforce";
 }

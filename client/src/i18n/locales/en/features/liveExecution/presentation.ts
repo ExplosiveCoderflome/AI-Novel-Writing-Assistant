@@ -1,5 +1,6 @@
 export default {
   "connecting": "Connecting",
+  "waitingRetry": "Waiting to retry",
   "generating": "Generating",
   "organizing": "Organizing",
   "checking": "Checking",

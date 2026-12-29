@@ -34,6 +34,7 @@ export default {
   "checking": "Checking",
   "recheck": "Recheck",
   "checkForUpdates": "Check for updates",
+  "openGithubReleases": "Download from GitHub Releases",
   "downloadUpdate": "Download update",
   "saveAndRestartInstall": "Save work and restart to install",
   "aiNovelWritingWorkbench": "AI Novel Writing Workbench",

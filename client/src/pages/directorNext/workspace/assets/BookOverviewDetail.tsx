@@ -11,10 +11,13 @@ import {
 } from "@/api/storyMode";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
-import type { WorkspaceBook } from "../model";
+import type { Selection, WorkspaceBook } from "../model";
+import type { StudioTabKey } from "../studio/studioLocalCache";
+import { BeginnerAuthorFocusStrip } from "./BeginnerAuthorFocusStrip";
 import {
   BOOK_OVERVIEW_CHAPTER_COUNT_BOUNDS,
   BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS,
@@ -31,12 +34,16 @@ import { BookPlanningConsistencyPanel } from "./BookPlanningConsistencyPanel";
 interface BookOverviewDetailProps {
   book: WorkspaceBook;
   preview?: boolean;
+  onSelect?: (selection: Selection) => void;
+  onSelectStudioTab?: (tab: StudioTabKey) => void;
   onHandoffToBookEdit?: (prompt: string) => void;
 }
 
 export function BookOverviewDetail({
   book,
   preview = false,
+  onSelect,
+  onSelectStudioTab,
   onHandoffToBookEdit,
 }: BookOverviewDetailProps) {
   useUiTranslation("directorNext");
@@ -213,6 +220,14 @@ export function BookOverviewDetail({
 
   return (
     <div className="space-y-8">
+      <BeginnerAuthorFocusStrip
+        book={book}
+        preview={preview}
+        onSelect={onSelect}
+        onSelectStudioTab={onSelectStudioTab}
+        onHandoffToBookEdit={onHandoffToBookEdit}
+      />
+
       {/* Section 1: Basic Book Info */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -259,55 +274,55 @@ export function BookOverviewDetail({
         {editing ? (
           <div className="space-y-4 rounded-xl bg-muted/25 p-4">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <label className="space-y-1 text-xs">
+              <div className="space-y-1 text-xs">
                 <span className="font-medium text-muted-foreground">
                   {uiI18n.t("bookOverview.fieldGenre", { ns: "directorNext" })}
                 </span>
-                <select
+                <Select
+                  size="md"
+                  aria-label={uiI18n.t("bookOverview.fieldGenre", { ns: "directorNext" })}
                   value={genreId}
-                  onChange={(event) => setGenreId(event.target.value)}
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-                >
-                  <option value="">{uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" })}</option>
-                  {genreOptions.map((option) => (
-                    <option key={option.id} value={option.id}>{option.path || option.name}</option>
-                  ))}
-                </select>
-              </label>
+                  onValueChange={setGenreId}
+                  options={[
+                    { value: "", label: uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" }) },
+                    ...genreOptions.map((option) => ({ value: option.id, label: option.path || option.name })),
+                  ]}
+                />
+              </div>
 
-              <label className="space-y-1 text-xs">
+              <div className="space-y-1 text-xs">
                 <span className="font-medium text-muted-foreground">
                   {uiI18n.t("bookOverview.fieldPrimaryStoryMode", { ns: "directorNext" })}
                 </span>
-                <select
+                <Select
+                  size="md"
+                  aria-label={uiI18n.t("bookOverview.fieldPrimaryStoryMode", { ns: "directorNext" })}
                   value={primaryStoryModeId}
-                  onChange={(event) => setPrimaryStoryModeId(event.target.value)}
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-                >
-                  <option value="">{uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" })}</option>
-                  {storyModeOptions.map((option) => (
-                    <option key={option.id} value={option.id}>{option.path || option.name}</option>
-                  ))}
-                </select>
-              </label>
+                  onValueChange={setPrimaryStoryModeId}
+                  options={[
+                    { value: "", label: uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" }) },
+                    ...storyModeOptions.map((option) => ({ value: option.id, label: option.path || option.name })),
+                  ]}
+                />
+              </div>
 
-              <label className="space-y-1 text-xs">
+              <div className="space-y-1 text-xs">
                 <span className="font-medium text-muted-foreground">
                   {uiI18n.t("bookOverview.fieldSecondaryStoryMode", { ns: "directorNext" })}
                 </span>
-                <select
+                <Select
+                  size="md"
+                  aria-label={uiI18n.t("bookOverview.fieldSecondaryStoryMode", { ns: "directorNext" })}
                   value={secondaryStoryModeId}
-                  onChange={(event) => setSecondaryStoryModeId(event.target.value)}
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-                >
-                  <option value="">{uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" })}</option>
-                  {storyModeOptions
-                    .filter((option) => option.id !== primaryStoryModeId)
-                    .map((option) => (
-                      <option key={option.id} value={option.id}>{option.path || option.name}</option>
-                    ))}
-                </select>
-              </label>
+                  onValueChange={setSecondaryStoryModeId}
+                  options={[
+                    { value: "", label: uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" }) },
+                    ...storyModeOptions
+                      .filter((option) => option.id !== primaryStoryModeId)
+                      .map((option) => ({ value: option.id, label: option.path || option.name })),
+                  ]}
+                />
+              </div>
 
               <label className="space-y-1 text-xs">
                 <span className="font-medium text-muted-foreground">
@@ -338,35 +353,39 @@ export function BookOverviewDetail({
                 />
               </label>
 
-              <label className="space-y-1 text-xs">
+              <div className="space-y-1 text-xs">
                 <span className="font-medium text-muted-foreground">
                   {uiI18n.t("bookOverview.fieldNarrativePov", { ns: "directorNext" })}
                 </span>
-                <select
+                <Select
+                  size="md"
+                  aria-label={uiI18n.t("bookOverview.fieldNarrativePov", { ns: "directorNext" })}
                   value={narrativePov}
-                  onChange={(event) => setNarrativePov(event.target.value as NarrativePov | "")}
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-                >
-                  <option value="">{uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" })}</option>
-                  <option value="first_person">{uiI18n.t("bookOverview.pov_first_person", { ns: "directorNext" })}</option>
-                  <option value="third_person">{uiI18n.t("bookOverview.pov_third_person", { ns: "directorNext" })}</option>
-                  <option value="mixed">{uiI18n.t("bookOverview.pov_mixed", { ns: "directorNext" })}</option>
-                </select>
-              </label>
+                  onValueChange={(next) => setNarrativePov(next as NarrativePov | "")}
+                  options={[
+                    { value: "", label: uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" }) },
+                    { value: "first_person", label: uiI18n.t("bookOverview.pov_first_person", { ns: "directorNext" }) },
+                    { value: "third_person", label: uiI18n.t("bookOverview.pov_third_person", { ns: "directorNext" }) },
+                    { value: "mixed", label: uiI18n.t("bookOverview.pov_mixed", { ns: "directorNext" }) },
+                  ]}
+                />
+              </div>
 
-              <label className="space-y-1 text-xs">
+              <div className="space-y-1 text-xs">
                 <span className="font-medium text-muted-foreground">
                   {uiI18n.t("bookOverview.fieldWritingLanguage", { ns: "directorNext" })}
                 </span>
-                <select
+                <Select
+                  size="md"
+                  aria-label={uiI18n.t("bookOverview.fieldWritingLanguage", { ns: "directorNext" })}
                   value={writingLanguage}
-                  onChange={(event) => setWritingLanguage(event.target.value as WritingLanguage)}
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-                >
-                  <option value="zh-CN">{uiI18n.t("bookOverview.lang_zh_cn", { ns: "directorNext" })}</option>
-                  <option value="en">{uiI18n.t("bookOverview.lang_en", { ns: "directorNext" })}</option>
-                </select>
-              </label>
+                  onValueChange={(next) => setWritingLanguage(next as WritingLanguage)}
+                  options={[
+                    { value: "zh-CN", label: uiI18n.t("bookOverview.lang_zh_cn", { ns: "directorNext" }) },
+                    { value: "en", label: uiI18n.t("bookOverview.lang_en", { ns: "directorNext" }) },
+                  ]}
+                />
+              </div>
 
               <label className="space-y-1 text-xs sm:col-span-2">
                 <span className="font-medium text-muted-foreground">

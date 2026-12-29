@@ -50,6 +50,7 @@ function createServices(assessOutputFactory, options = {}) {
   let assessCalls = 0;
   let buildReplanCalls = 0;
   const acceptanceService = new ChapterAcceptanceAssessmentService();
+  acceptanceService.prepareExecution = undefined;
   acceptanceService.getCacheIdentity = async () => options.cacheIdentity ?? null;
   acceptanceService.invokeAssessment = async (input) => {
     assessCalls += 1;

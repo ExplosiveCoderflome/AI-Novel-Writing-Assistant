@@ -793,3 +793,29 @@ test("normalizeAssessment preserves needs_manual_review and pause when a remaini
   assert.equal(normalized.status, "needs_manual_review");
   assert.equal(normalized.continuePolicy, "pause");
 });
+
+test("a paraphrased double ending flagged by acceptance retains its local repair when length is valid (#511)", () => {
+  const content = "雨".repeat(1960) + "他看着邮戳，决定明天再核实。他翻过信封看邮戳，打算明日再核实。";
+  const issue = { severity: "medium", category: "plot", code: "repeated_ending",
+    evidence: "决定明天再核实 / 打算明日再核实", fixSuggestion: "合并两次看邮戳的动作和决定" };
+  const directive = { mode: "patch", target: "ending", issueCode: issue.code, instruction: issue.fixSuggestion };
+  const result = normalizeAssessment(createAssessment({
+    status: "repairable", continuePolicy: "repair_once", repairability: "patchable_obligation_gap",
+    blockingIssues: [issue], repairDirectives: [directive],
+  }), content, 2000);
+  assert.equal(result.status, "repairable");
+  assert.equal(result.continuePolicy, "repair_once");
+  assert.deepEqual(result.repairDirectives, [directive]);
+});
+
+test("the writer receives a distinct draft tail after planning material, without requesting another hook", () => {
+  const messages = chapterWriterPrompt.render({
+    chapterTitle: "邮筒", chapterOrder: 1, novelTitle: "梅雨信箱", mode: "continue",
+    continuationBudget: { minAdditionalCharacters: 100, maxAdditionalCharacters: 500, targetAdditionalCharacters: 300 },
+  }, { blocks: [
+    { group: "current_draft_excerpt", content: "他决定明天核实邮戳。" },
+    { group: "chapter_mission", content: "旧城邮局" },
+  ] });
+  assert.match(messages.at(-1).content, /旧城邮局[\s\S]*【已写正文末段】\n他决定明天核实邮戳。\n【末段结束】/);
+  assert.doesNotMatch(messages[0].content, /结尾必须形成新的钩子/);
+});

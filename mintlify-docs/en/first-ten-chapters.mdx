@@ -1,6 +1,6 @@
 ---
 title: "Hands-on: Writing the First 10 Chapters"
-description: "In Auto Director V2, authorize by segment to steadily write chapters 1 through 10, covering scope selection, follow-along generation, quality checks, and pause handling"
+description: "Start with the first unfinished chapter in Auto Director V2, write through Chapter 10 in stages, review the text and AI usage, and resume after a pause."
 sidebarTitle: "Hands-on: First 10 Chapters"
 icon: "graduation-cap"
 keywords:
@@ -11,20 +11,22 @@ keywords:
   - "continuous writing"
 ---
 
-This hands-on guide assumes you have already completed Chapter 1 by following the [Creation Wizard](/en/onboarding). Next, you will use segmented authorization in Auto Director V2 to steadily write from Chapter 1 to Chapter 10. Throughout the process, you only need to do three things: submit a scope, observe generation, and check before continuing.
+Use Auto Director V2 to write through Chapter 3, review the text and AI usage, then continue through Chapter 10. If you’ve already saved Chapter 1 with the [Creation Wizard](/en/onboarding), **start with Chapter 2**. You don’t need to rewrite the opening.
 
 ```mermaid
 flowchart TD
-    A[Model configured and inside the book's director console] --> B{Submit first segment scope}
-    B -- Chapters 1 to 3 --> C[Enable follow-along generation]
-    C --> D[After scope completes, check body text and usage]
-    D --> E{Encountered a pause?}
-    E -- Yes --> F[Read pause reason and handle it]
-    F --> G[Return to director console and continue]
-    G --> D
-    E -- No --> H{Quality satisfactory?}
-    H -- Want stricter --> I[Switch to quality-first strategy]
-    H -- Satisfied or adjusted --> J[Submit next segment: Chapters 4 to 10]
+    A[Check saved chapters in the director console] --> B{Are the first 3 chapters complete?}
+    B -- No --> C[Write from the first unfinished chapter through Chapter 3]
+    C --> D[Enable follow-along generation]
+    D --> E{Did writing pause?}
+    E -- Yes --> F[Address the reason and resume]
+    F --> D
+    E -- No, finished --> G[Review the first 3 chapters and AI usage]
+    B -- Yes --> G
+    G --> H{Want stricter checks?}
+    H -- Yes --> I[Switch to the quality-first strategy]
+    H -- No --> J[Submit Chapters 4 to 10]
+    I --> J
     J --> K([First 10 chapters complete])
 ```
 
@@ -35,15 +37,19 @@ Before submitting the next segment, please confirm:
 1. **At least one text model is available.** The model has passed detection and is running without errors. If unsure, return to [Model Configuration](/en/model-configuration) first.
 2. **You are already in this book's director console.** The interface you see is the V2 book director console, with an "AI Usage" entry at the top and the chapter directory and director operation area below.
 
-If the above two conditions are not yet met, it is recommended to first complete the [Creation Wizard](/en/onboarding) until Chapter 1 is drafted, then return to this page to continue.
+If you still need to configure a model or find the director console, follow the [Creation Wizard](/en/onboarding) first.
 
 ## Step 1: Write a Small Segment First to Verify Results
 
-Do not submit Chapters 1 to 10 all at once. Choose a small scope first to observe body text quality and call rhythm.
+Check the chapter list. A [sample scene written before creating the book](/en/features/novels#try-a-scene-before-creating-a-book) doesn’t count as Chapter 1. If the first three chapters are already complete, skip to Step 2 to review the text and AI usage.
 
 <Steps>
-  <Step title="Submit Chapters 1 to 3">
-    In the book director console, select a推进方式 (advancement mode, either fully automatic or phase-by-phase confirmation), then submit Chapters 1 to 3 in the scope selector. This scope is large enough to verify body text style, character appearances, and plot pacing, without being so large that backtracking becomes difficult.
+  <Step title="Write through Chapter 3">
+    In the director console, choose fully automatic mode or phase-by-phase confirmation. Select a range that starts with the first unfinished chapter and ends at Chapter 3:
+
+    - No chapters saved: submit Chapters 1 to 3.
+    - Chapter 1 saved: submit only Chapters 2 and 3.
+    - Chapters 1 and 2 saved: submit only Chapter 3.
   </Step>
   <Step title="Enable 「跟随生成」 (Follow-Along Generation)">
     When follow-along is enabled, the director console will automatically switch to the current phase as backend progress advances: opening the corresponding chapter during body text generation, and opening story, world, or character materials during the materials phase. You can watch content stream out in real time without manually refreshing the page.

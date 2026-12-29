@@ -12,7 +12,7 @@
 
 ## Current Rule
 
-- **会话作用域与持久化**：每场对话使用 `scopeKey = JSON.stringify(["director-book-opening", sessionId])` 存入 `AgentConversationTurn`，最近会话列表通过前缀查询聚合返回。
+- **会话作用域与持久化**：每场对话使用 `scopeKey = JSON.stringify(["director-book-opening", sessionId])` 存入 `AgentConversationTurn`。`listSessions` 先通过前缀 `groupBy` 按最近活跃时间选取最近 30 个会话（`BOOK_OPENING_LIST_SESSIONS_LIMIT = 30`，自 v0.9.11 的 15 个上限扩展以适配多会话管理），再完整统计这批会话的轮次，避免长会话挤掉近期会话或轮次计数偏小。
 - **入口恢复与会话隔离**：裸 `/novels/opening-chat` 在最近会话读取结束后恢复最近未立项对话；没有可恢复会话时创建新身份。参考开书必须使用新的会话身份。身份在进入时写入 URL，保留参考 ID 与贴近方式，不等首次发送。方案面板只读当前会话；其他会话的方案只能通过显式导航查看，不能把其内容借给当前会话立项。
 - **流结束与持久化顺序**：方案合并与轮次提交在 `agentReplyLive.during` 的完整回调内完成，`AgentConversationStore.startReply` 等待回调或失败状态保存后才发送终帧。`during` 自身只负责流内容采集与订阅清理，并不发送 `done`。终帧触发的读取必须能看到已提交方案或已保存失败状态；不能把模型停止输出当作业务提交完成。用延迟提交与提交失败场景验证这个合同。
 - **短篇与长篇边界**：AI 通过结构化 `narrativeForm` 判断作品形态，不使用关键词兜底。短篇方案没有长篇章数、每章目标字数和前 30 章承诺，由右侧入口携带故事方向、作者约束、创作语言与参考拆书转到短篇创作，服务端拒绝将其立项为 V2 长篇。长篇的方案、确认输入和最终请求统一使用至少 12 章；读取旧的 10/11 章会话时只规范章数，保留对话与方案。
@@ -23,8 +23,12 @@
 - **失败原因可定位**：对话轮次异常失败时，服务端必须记录日志并通过 `formatBookOpeningTurnFailure` 将真实原因（含字段超限/格式校验错误或运行时报错摘要）写入失败轮次的 `replyText`，前端在 `status === "failed"` 时只在错误提示区展示一次，不与正文区重复渲染。
 - **防重复立项**：成功立项后，`launchedNovelId` 与 `launchedTitle` 会写回最新已完成轮次的 `resultPayloadJson`；若再次触发同一会话的 `launch`，直接返回已创建小说路由 `/lab/director/:novelId`。
 - **立项重试补存承接合同**。小说已创建且合同字段为空时，重试可在首个导演任务启动前补存仍匹配拆书和贴近方式的已采用合同。启动时校验开书输入和小说使用同一份合同。已保存的合同和已创建的导演任务快照继续沿用。
+- **确认承接合同恢复**。确认请求显式提供的承接合同优先；请求省略时，只从任务 Seed 恢复结构合法、已采用且与当前续写/参考拆书来源匹配的合同。贴近方式沿用合同，显式不一致按共享合同校验拒绝。未采用或来源不匹配的 Seed 合同不能进入 V2 小说或运行输入。
 - **立项前隔离试写一场戏（T14 + T15）**：在正式创建小说前，作者可在开书向导右侧打开「立项前试写一场戏」弹窗，基于当前已成型方案试写 300–600 字关键场景，自由切换叙事视角（第一人称 / 第三人称限知 / 第三人称全知）、叙事节奏（快节奏强钩子 / 稳健均衡 / 慢热重氛围）、目标篇幅、语气微调与指定开场切入。试写记录独立存储在 `AgentConversationTurn` 的 `scopeKey = JSON.stringify(["director-book-opening-trial", sessionId])`（与主对话前缀 `["director-book-opening",` 严格隔离，绝不混入 `listSessions`，绝不写入 `Novel`、`Chapter`、`Character`、`NovelWorkflowTask` 或 `DirectorNextRun`），支持保留最近 5 版（保护已采用版本）、双版并排对比、单版删除与一键清空。采用某版试写后，仅将该版的视角、节奏、语气与写作定调摘要作为指南注入 `buildOpeningConfirmRequest`（长篇 `styleTone` + `idea`）与短篇分流链接，绝不将试写样段硬写成正式第 1 章正文；立项后禁止继续在该会话新增试写或变更采用状态。试写 Prompt 统一注册为 `novel.director.book_opening_trial_scene@v1`（`prose` 字段首位输出，配合 `AgentReplyLive` 实时流式展示）。
 - **Prompt 契约**：`novel.director.book_opening_agent@v2` 必须保持纯 JSON-Schema 可序列化（可选字段统一 `.nullable().optional()`，禁止 `z.preprocess`），配置 `repairPolicy` 防止结构化修复清空 `brief` 或 `quickReplies`，并在 `promptAssetLoaderEntries.ts` 注册。
+- **历史压缩与增量方案 Prompt（#590 / #591）**：
+  - 历史压缩（`buildBookOpeningHistory`，#590）：仅保留最近 4 轮已完成对话的完整问答（助手回复上限 600 字），更早已完成轮次仅保留作者需求（上限 200 字），总字符预算 6,000 字且绝不截断最新一轮作者诉求；发送消息时直接复用 `existingRows`，避免同轮次重复查询历史。
+  - 增量方案 Prompt（`novel.director.book_opening_agent@v3`，#591）：与 `v2` 并行注册在 `promptAssetLoaderEntries.ts` 与创作流示例库，通过 `BOOK_OPENING_PROMPT_VERSION=v3` 切换（默认仍为 `v2`）。`v3` 要求模型仅输出本轮新增或修改的 `brief` 补丁字段（未变化字段省略 = 保持上一轮值），继续由 `mergeBookOpeningBrief` 安全合并进完整方案。
 - **可选参考拆书仿写模式（Opt-in）**：
   - 正常原创开书不绑定参考拆书；前端可以显式传 `referenceBookAnalysisId: null`。服务端清空参考元数据，纯原创 Prompt 不注入参考材料。
   - 当挂载已成功的 `BookAnalysis` 时，支持两种结构化贴近方式：`same_genre_skeleton`（同题仿写，默认：锁定同题材赛道与主线阶段骨架，替换人物、世界观与专名）与 `structure_only`（结构借鉴：只学习节奏、钩子与写法）。
@@ -53,3 +57,12 @@
 - 前端页面：`client/src/pages/directorNext/openingAgent/`（`BookOpeningAgentPage.tsx`、`BookOpeningBriefPanel.tsx`、`BookOpeningTrialDialog.tsx`）
 - 入口链接：`client/src/pages/novels/autoDirector/StageIdea.tsx`、`client/src/pages/home/components/HomeNextActionPanel.tsx`
 - 单元测试：`server/tests/directorNext/bookOpeningAgent.test.js`、`server/tests/directorNext/bookOpeningTrialSceneSqlite.test.js`、`client/tests/bookOpeningTrialScene.test.js`
+
+## 手动创建与续写交接的维护边界
+
+- 手动创建与导演开书共享小说创建白名单。具体目标平台的兼容校验和画像快照在写入小说前完成，平台、画像版本和快照随小说原子保存。画像读取失败时保留草稿并返回失败，不留下缺失平台的已建作品。已关联作品的手动任务重放只返回原作品，不再更换平台或重新推荐资源。
+- 自动导演 V2 的 `original_opening` 新建（包括续写开书）将目标平台交给共享小说创建能力。重放既有小说时保留已有快照；仅在快照缺失且已有明确平台选择时补齐平台、画像版本和快照。创作室交接不经过这段补写逻辑。
+- 目标平台切换守卫只豁免手动创建的待确认状态。所有通道的排队和运行状态、其他通道的待确认状态仍阻止切换。不要通过修改手动任务终态绕过守卫。
+- 创建请求中的厂商、模型、温度和入口只用于资源推荐与用量归因，不属于小说持久化字段。旧调用方未指定模型时继续使用现有 planner 路由，温度继续遵守推荐服务的上限。
+- 续写规划从保存的来源构建有界事实摘要。宏观规划和字段重生成必须实际读取来源，世界、角色与卷规划还需检查已有宏观规划、书级合同和阶段上下文，不能只靠简介或格式化函数测试证明承接。原创且未绑定参考的全自动写作路径不新增续写内容。
+- 可预期的创建资源与续写来源校验使用明确的 AppError 状态和逐项中英文提示。通用描述不能覆盖具体失败原因，未知错误和上游模型错误仍沿用全局错误处理。

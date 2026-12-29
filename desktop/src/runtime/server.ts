@@ -12,6 +12,7 @@ import {
   resolvePackagedServerEntry,
   resolveWorkspaceRoot,
 } from "./paths";
+import { readDesktopDiagnosticsBuildConfig } from "./diagnostics";
 
 type DesktopServerMode = "external" | "managed";
 
@@ -215,6 +216,43 @@ function appendProcessOutput(
   });
 }
 
+function readDesktopPackageVersion(): string {
+  try {
+    const pkg = require(path.resolve(__dirname, "../../package.json")) as { version?: unknown };
+    if (typeof pkg?.version === "string" && pkg.version.trim()) {
+      return pkg.version.trim();
+    }
+  } catch {
+    // Fallback below when package metadata is unavailable.
+  }
+  return "0.0.0";
+}
+
+function buildDiagnosticsEnv(): Record<string, string> {
+  const resourcesDir = resolveDesktopResourcesDir();
+  const buildConfig = readDesktopDiagnosticsBuildConfig(resourcesDir, readDesktopPackageVersion());
+  const env: Record<string, string> = {
+    AI_NOVEL_DESKTOP_RESOURCES_DIR: resourcesDir,
+    AI_NOVEL_APP_VERSION: process.env.AI_NOVEL_APP_VERSION?.trim() || readDesktopPackageVersion(),
+    AI_NOVEL_UPDATE_CHANNEL: process.env.AI_NOVEL_UPDATE_CHANNEL?.trim() || buildConfig.environment,
+  };
+  const buildChannel = process.env.AI_NOVEL_BUILD_CHANNEL?.trim() || buildConfig.buildChannel || "";
+  if (buildChannel) {
+    env.AI_NOVEL_BUILD_CHANNEL = buildChannel;
+  }
+  const buildSha = process.env.AI_NOVEL_BUILD_SHA?.trim() || buildConfig.buildSha || "";
+  if (buildSha) {
+    env.AI_NOVEL_BUILD_SHA = buildSha;
+  }
+  if (buildConfig.sentryDsn) {
+    env.AI_NOVEL_DESKTOP_SENTRY_DSN = buildConfig.sentryDsn;
+  }
+  if (buildConfig.release) {
+    env.SENTRY_RELEASE = buildConfig.release;
+  }
+  return env;
+}
+
 function startWorkspaceManagedServer(port: number, lanAccessEnabled = false, clientDistDir?: string): ManagedDesktopProcess {
   const appDataDir = resolveDesktopAppDataDir();
   const { command, args, cwd } = buildManagedServerCommand();
@@ -222,6 +260,7 @@ function startWorkspaceManagedServer(port: number, lanAccessEnabled = false, cli
     cwd,
     env: {
       ...process.env,
+      ...buildDiagnosticsEnv(),
       AI_NOVEL_RUNTIME: "desktop",
       DIRECTOR_NEXT_ENABLED: process.env.DIRECTOR_NEXT_ENABLED ?? "true",
       AI_NOVEL_APP_DATA_DIR: appDataDir,
@@ -258,6 +297,7 @@ function startPackagedManagedServer(port: number, lanAccessEnabled = false, clie
     cwd: resolveDesktopResourcesDir(),
     env: {
       ...process.env,
+      ...buildDiagnosticsEnv(),
       NODE_ENV: "production",
       AI_NOVEL_RUNTIME: "desktop",
       DIRECTOR_NEXT_ENABLED: process.env.DIRECTOR_NEXT_ENABLED ?? "true",

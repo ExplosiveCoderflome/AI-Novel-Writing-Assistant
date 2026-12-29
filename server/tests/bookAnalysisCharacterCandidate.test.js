@@ -1,3 +1,4 @@
+const { budgetTransaction } = require("./bookAnalysisBudgetTransactionFixture.js");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { prisma } = require("../dist/db/prisma.js");
@@ -103,6 +104,7 @@ function withPatchedPrisma(store, fn) {
   });
 
   const tx = {
+    ...budgetTransaction(store),
     bookAnalysisCharacter: {
       create: async ({ data }) => {
         const created = {

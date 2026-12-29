@@ -10,8 +10,16 @@ import {
   bookAnalysisSourceNoteMergePrompt,
   bookAnalysisSourceNotePrompt,
 } from "../../../prompting/prompts/bookAnalysis/bookAnalysis.prompts";
-import { BookAnalysisBudgetGuard } from "./bookAnalysis.budget";
+import { BookAnalysisBudgetGuard, type BookAnalysisBudgetRunScope } from "./bookAnalysis.budget";
 import { getBookAnalysisCacheSegmentVersion, getBookAnalysisNotesConcurrency } from "../shared/bookAnalysis.config";
+import {
+  BOOK_ANALYSIS_ENTRYPOINTS,
+  BOOK_ANALYSIS_STAGES,
+  buildBookAnalysisPromptOptions,
+  estimateBookAnalysisCallReservationTokens,
+  runBookAnalysisTrackedScope,
+  throwIfBookAnalysisAborted,
+} from "../shared/bookAnalysis.invocation";
 import { DIRECT_MAX_SEGMENT_COUNT } from "../shared/bookAnalysis.constants";
 import { runWithConcurrency } from "../infrastructure/bookAnalysis.concurrent";
 import {
@@ -48,6 +56,7 @@ interface GetOrBuildSourceNotesInput {
   temperature?: number;
   sectionMaxTokens?: number;
   sourceScopeKey?: string;
+  signal?: AbortSignal;
   ensureNotCancelled?: () => Promise<void>;
   onProgress?: (update: BookAnalysisProgressUpdate) => Promise<void>;
 }
@@ -112,6 +121,7 @@ export class BookAnalysisSourceCacheService {
         };
       }
       const reduced = await this.reduceSourceNotes({
+        analysisId: input.analysisId,
         identity,
         sourceScopeKey,
         rawNotes,
@@ -120,6 +130,7 @@ export class BookAnalysisSourceCacheService {
         temperature: cacheIdentity.temperature,
         maxTokens: requestMaxTokens,
         budget,
+        signal: input.signal,
         ensureNotCancelled: input.ensureNotCancelled,
         onProgress: input.onProgress,
       });
@@ -131,8 +142,10 @@ export class BookAnalysisSourceCacheService {
     }
 
     let completedCount = segments.length - missing.length;
+    const effectiveSignal = input.signal ?? analysisSignal();
 
     await runWithConcurrency(missing, getBookAnalysisNotesConcurrency(), async ({ segment, index }) => {
+      throwIfBookAnalysisAborted(effectiveSignal);
       await input.ensureNotCancelled?.();
       await input.onProgress?.({
         stage: "preparing_notes",
@@ -141,35 +154,57 @@ export class BookAnalysisSourceCacheService {
         itemLabel: formatSegmentProgressLabel(index + 1, segments.length, segment.label),
       });
 
-      await budget?.assertCanDispatch();
-      const { note, tokenUsage } = await this.buildSingleSourceNote({
-        provider: input.provider,
-        model: input.model,
-        temperature: cacheIdentity.temperature,
-        maxTokens: requestMaxTokens,
-        segment,
-      });
-      if (!note) {
-        await budget?.onSectionFinished(tokenUsage);
-        throw new AppError("AI 未返回可用的原文分析笔记，请检查模型配置后重试。", 502, { uiMessage: { key: "serviceErrors:aiReturnedNoUsableSourceNotesCheckTheModelSettings" } });
-      }
-
       const key = { ...identity, sourceScopeKey: segmentKeys[index] };
-      const notesJson = JSON.stringify([note]);
-      const save = (db: Pick<typeof prisma, "bookAnalysisSourceCache">) => db.bookAnalysisSourceCache.upsert({
-        where: { documentVersionId_sourceScopeKey_provider_model_temperature_notesMaxTokens_segmentVersion: key },
-        create: { ...key, segmentCount: 1, notesJson },
-        update: { segmentCount: 1, notesJson },
-      });
-      if (budget) {
-        const recorded = await withSqliteRetry(() => prisma.$transaction(async (tx) => {
-          await save(tx);
-          return budget.recordUsage(tokenUsage, tx);
-        }), { label: "book-analysis-source-note" });
-        budget.assertWithinBudget(recorded);
-      } else {
-        await save(prisma);
-      }
+      const executeSegment = async (scope?: BookAnalysisBudgetRunScope) => {
+        const { note, tokenUsage } = await runBookAnalysisTrackedScope(
+          input.analysisId,
+          BOOK_ANALYSIS_STAGES.notes,
+          () => this.buildSingleSourceNote({
+            analysisId: input.analysisId,
+            provider: input.provider,
+            model: input.model,
+            temperature: cacheIdentity.temperature,
+            maxTokens: requestMaxTokens,
+            segment,
+            itemKey: `segment-${index + 1}`,
+            signal: effectiveSignal,
+          }),
+        );
+        scope?.reportUsage(tokenUsage);
+        throwIfBookAnalysisAborted(effectiveSignal);
+        if (!note) {
+          throw new AppError("AI 未返回可用的原文分析笔记，请检查模型配置后重试。", 502, { uiMessage: { key: "serviceErrors:aiReturnedNoUsableSourceNotesCheckTheModelSettings" } });
+        }
+
+        const notesJson = JSON.stringify([note]);
+        const save = (db: Pick<typeof prisma, "bookAnalysisSourceCache">) => db.bookAnalysisSourceCache.upsert({
+          where: { documentVersionId_sourceScopeKey_provider_model_temperature_notesMaxTokens_segmentVersion: key },
+          create: { ...key, segmentCount: 1, notesJson },
+          update: { segmentCount: 1, notesJson },
+        });
+        if (scope) {
+          const recorded = await withSqliteRetry(() => prisma.$transaction(async (tx) => {
+            await save(tx);
+            return scope.settleInTransaction(tx, tokenUsage);
+          }), { label: "book-analysis-source-note" });
+          scope.markTransactionCommitted(recorded, tokenUsage);
+        } else {
+          await save(prisma);
+        }
+        return note;
+      };
+
+      const note = budget
+        ? await budget.runWithReservation({
+            estimatedTokens: estimateBookAnalysisCallReservationTokens({
+              inputChars: segment.content.length,
+              maxTokens: requestMaxTokens,
+              fallbackOutputTokens: 2400,
+            }),
+            allowLastSlotWhenIdle: true,
+            signal: effectiveSignal,
+          }, executeSegment)
+        : await executeSegment();
 
       notes[index] = note;
       completedCount += 1;
@@ -184,6 +219,7 @@ export class BookAnalysisSourceCacheService {
     const rawNotes = notes.filter((note): note is SourceNote => note !== null);
     if (willReduce) {
       const reduced = await this.reduceSourceNotes({
+        analysisId: input.analysisId,
         identity,
         sourceScopeKey,
         rawNotes,
@@ -192,6 +228,7 @@ export class BookAnalysisSourceCacheService {
         temperature: cacheIdentity.temperature,
         maxTokens: requestMaxTokens,
         budget,
+        signal: effectiveSignal,
         ensureNotCancelled: input.ensureNotCancelled,
         onProgress: input.onProgress,
       });
@@ -210,6 +247,7 @@ export class BookAnalysisSourceCacheService {
   }
 
   private async reduceSourceNotes(input: {
+    analysisId?: string;
     identity: {
       documentVersionId: string;
       provider: LLMProvider;
@@ -225,6 +263,7 @@ export class BookAnalysisSourceCacheService {
     temperature: number;
     maxTokens?: number;
     budget: BookAnalysisBudgetGuard | null;
+    signal?: AbortSignal;
     ensureNotCancelled?: () => Promise<void>;
     onProgress?: (update: BookAnalysisProgressUpdate) => Promise<void>;
   }): Promise<{ notes: SourceNote[]; allCacheHit: boolean }> {
@@ -278,8 +317,10 @@ export class BookAnalysisSourceCacheService {
 
     const totalReduceTasks = multiNoteGroupIndices.length;
     let completedReduceCount = totalReduceTasks - missingGroups.length;
+    const effectiveSignal = input.signal ?? analysisSignal();
 
     await runWithConcurrency(missingGroups, getBookAnalysisNotesConcurrency(), async ({ group, index }) => {
+      throwIfBookAnalysisAborted(effectiveSignal);
       await input.ensureNotCancelled?.();
       await input.onProgress?.({
         stage: "reducing_notes",
@@ -288,36 +329,59 @@ export class BookAnalysisSourceCacheService {
         itemLabel: formatReduceProgressLabel(completedReduceCount + 1, totalReduceTasks, group.stageLabel),
       });
 
-      await input.budget?.assertCanDispatch();
-      const { note, tokenUsage } = await this.buildMergedStageNote({
-        provider: input.provider,
-        model: input.model,
-        temperature: input.temperature,
-        maxTokens: input.maxTokens,
-        stageLabel: group.stageLabel,
-        notes: group.notes,
-      });
-      if (!note) {
-        await input.budget?.onSectionFinished(tokenUsage);
-        throw new AppError("AI 未返回可用的阶段归并笔记，请检查模型配置后重试。", 502, { uiMessage: { key: "serviceErrors:aiReturnedNoUsableConsolidatedNotesCheckTheModelSettings" } });
-      }
-
       const key = { ...input.identity, sourceScopeKey: reduceKeys[index] };
-      const notesJson = JSON.stringify([note]);
-      const save = (db: Pick<typeof prisma, "bookAnalysisSourceCache">) => db.bookAnalysisSourceCache.upsert({
-        where: { documentVersionId_sourceScopeKey_provider_model_temperature_notesMaxTokens_segmentVersion: key },
-        create: { ...key, segmentCount: group.notes.length, notesJson },
-        update: { segmentCount: group.notes.length, notesJson },
-      });
-      if (input.budget) {
-        const recorded = await withSqliteRetry(() => prisma.$transaction(async (tx) => {
-          await save(tx);
-          return input.budget!.recordUsage(tokenUsage, tx);
-        }), { label: "book-analysis-stage-note-merge" });
-        input.budget.assertWithinBudget(recorded);
-      } else {
-        await save(prisma);
-      }
+      const notesTextLength = renderNotesForPrompt(group.notes).length;
+      const executeReduce = async (scope?: BookAnalysisBudgetRunScope) => {
+        const { note, tokenUsage } = await runBookAnalysisTrackedScope(
+          input.analysisId,
+          BOOK_ANALYSIS_STAGES.notesMerge,
+          () => this.buildMergedStageNote({
+            analysisId: input.analysisId,
+            provider: input.provider,
+            model: input.model,
+            temperature: input.temperature,
+            maxTokens: input.maxTokens,
+            stageLabel: group.stageLabel,
+            notes: group.notes,
+            itemKey: `reduce-${index + 1}`,
+            signal: effectiveSignal,
+          }),
+        );
+        scope?.reportUsage(tokenUsage);
+        throwIfBookAnalysisAborted(effectiveSignal);
+        if (!note) {
+          throw new AppError("AI 未返回可用的阶段归并笔记，请检查模型配置后重试。", 502, { uiMessage: { key: "serviceErrors:aiReturnedNoUsableConsolidatedNotesCheckTheModelSettings" } });
+        }
+
+        const notesJson = JSON.stringify([note]);
+        const save = (db: Pick<typeof prisma, "bookAnalysisSourceCache">) => db.bookAnalysisSourceCache.upsert({
+          where: { documentVersionId_sourceScopeKey_provider_model_temperature_notesMaxTokens_segmentVersion: key },
+          create: { ...key, segmentCount: group.notes.length, notesJson },
+          update: { segmentCount: group.notes.length, notesJson },
+        });
+        if (scope) {
+          const recorded = await withSqliteRetry(() => prisma.$transaction(async (tx) => {
+            await save(tx);
+            return scope.settleInTransaction(tx, tokenUsage);
+          }), { label: "book-analysis-stage-note-merge" });
+          scope.markTransactionCommitted(recorded, tokenUsage);
+        } else {
+          await save(prisma);
+        }
+        return note;
+      };
+
+      const note = input.budget
+        ? await input.budget.runWithReservation({
+            estimatedTokens: estimateBookAnalysisCallReservationTokens({
+              inputChars: notesTextLength,
+              maxTokens: input.maxTokens,
+              fallbackOutputTokens: 2600,
+            }),
+            allowLastSlotWhenIdle: true,
+            signal: effectiveSignal,
+          }, executeReduce)
+        : await executeReduce();
 
       resolvedMiddle[index] = note;
       completedReduceCount += 1;
@@ -433,11 +497,14 @@ export class BookAnalysisSourceCacheService {
   }
 
   private async buildSingleSourceNote(input: {
+    analysisId?: string;
     provider: LLMProvider;
     model?: string;
     temperature: number;
     maxTokens?: number;
     segment: { label: string; content: string };
+    itemKey?: string;
+    signal?: AbortSignal;
   }): Promise<{ note: SourceNote | null; tokenUsage?: LlmTokenUsageSnapshot | null }> {
     const result = await runStructuredPrompt({
       asset: bookAnalysisSourceNotePrompt,
@@ -445,13 +512,18 @@ export class BookAnalysisSourceCacheService {
         segmentLabel: input.segment.label,
         segmentContent: input.segment.content,
       },
-      options: {
-        signal: analysisSignal(),
+      options: buildBookAnalysisPromptOptions({
+        signal: input.signal ?? analysisSignal(),
         provider: input.provider,
         model: input.model,
         temperature: input.temperature,
         maxTokens: input.maxTokens,
-      },
+        timeoutKind: "notes",
+        stage: BOOK_ANALYSIS_STAGES.notes,
+        entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.notesSegment,
+        taskId: input.analysisId,
+        itemKey: input.itemKey,
+      }),
     });
     const tokenUsage = result.meta?.tokenUsage;
     const note = this.parseStructuredNoteOutput(
@@ -462,12 +534,15 @@ export class BookAnalysisSourceCacheService {
   }
 
   private async buildMergedStageNote(input: {
+    analysisId?: string;
     provider: LLMProvider;
     model?: string;
     temperature: number;
     maxTokens?: number;
     stageLabel: string;
     notes: SourceNote[];
+    itemKey?: string;
+    signal?: AbortSignal;
   }): Promise<{ note: SourceNote | null; tokenUsage?: LlmTokenUsageSnapshot | null }> {
     const result = await runStructuredPrompt({
       asset: bookAnalysisSourceNoteMergePrompt,
@@ -475,13 +550,18 @@ export class BookAnalysisSourceCacheService {
         stageLabel: input.stageLabel,
         notesText: renderNotesForPrompt(input.notes),
       },
-      options: {
-        signal: analysisSignal(),
+      options: buildBookAnalysisPromptOptions({
+        signal: input.signal ?? analysisSignal(),
         provider: input.provider,
         model: input.model,
         temperature: input.temperature,
         maxTokens: input.maxTokens,
-      },
+        timeoutKind: "notes",
+        stage: BOOK_ANALYSIS_STAGES.notesMerge,
+        entrypoint: BOOK_ANALYSIS_ENTRYPOINTS.notesMerge,
+        taskId: input.analysisId,
+        itemKey: input.itemKey,
+      }),
     });
     const tokenUsage = result.meta?.tokenUsage;
     const note = this.parseStructuredNoteOutput(
