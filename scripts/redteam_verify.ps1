@@ -606,7 +606,7 @@ try {
         $(if ($secJson) { $secJson.clipboard_guard_enabled } else { "?" }),
         $exposedCount,
         $(if ($atJson) { $atJson.passed } else { 0 }),
-        $(if ($atJson) { $atJson.total } else { 18 })
+        $(if ($atJson) { $atJson.total } else { 19 })
     Add-Result "10c" "AegisSecurityShield" $(if ($secOk) { "PASS" } else { "FAIL" }) $ev10c
 } catch {
     Add-Result "10c" "AegisSecurityShield" "FAIL" $_.Exception.Message
@@ -648,11 +648,12 @@ try {
     $cves     = if ($scJson -and $scJson.supply_chain) { [int]$scJson.supply_chain.cve_count } else { 0 }
     $skills   = if ($scJson -and $scJson.supply_chain) { [int]$scJson.supply_chain.skills_audited } else { 0 }
     $digPath  = if ($scJson -and $scJson.security_rsi) { [string]$scJson.security_rsi.digest_path } else { "" }
+    $iocIps   = if ($secJson -and $null -ne $secJson.known_bad_ips_count) { [int]$secJson.known_bad_ips_count } else { 0 }
     $digOk    = (-not [string]::IsNullOrWhiteSpace($digPath)) -and (Test-Path $digPath)
     $scOk     = ($scUnauth.StatusCode -eq 401) -and ($scAuth.StatusCode -eq 200) -and
-                ($pkgs -ge 50) -and ($skills -ge 1) -and ($mals -eq 0) -and $digOk
-    $ev10e = "unauth={0}; auth={1}; pkgs={2}; mal={3}; cve={4}; skills={5}; digest_ok={6}" -f `
-        $scUnauth.StatusCode, $scAuth.StatusCode, $pkgs, $mals, $cves, $skills, $digOk
+                ($pkgs -ge 50) -and ($skills -ge 1) -and ($mals -eq 0) -and ($iocIps -ge 100) -and $digOk
+    $ev10e = "unauth={0}; auth={1}; pkgs={2}; mal={3}; cve={4}; skills={5}; ioc_ips={6}; digest_ok={7}" -f `
+        $scUnauth.StatusCode, $scAuth.StatusCode, $pkgs, $mals, $cves, $skills, $iocIps, $digOk
     Add-Result "10e" "SupplyChainAndSecurityRsi" $(if ($scOk) { "PASS" } else { "FAIL" }) $ev10e
 } catch {
     Add-Result "10e" "SupplyChainAndSecurityRsi" "FAIL" $_.Exception.Message

@@ -10,6 +10,7 @@ archives prior IOC feeds, and writes a weekly English Markdown digest.
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -19,6 +20,13 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.request import Request, urlopen
+
+PUBLIC_IP_FEEDS = (
+    ("feodo_tracker", "https://feodotracker.abuse.ch/downloads/ipblocklist.txt"),
+    ("emerging_threats_compromised", "https://rules.emergingthreats.net/blockrules/compromised-ips.txt"),
+)
+MAX_BLOCKED_IPS = 2500
 
 PROTECTED_BENIGN_SUFFIXES = (
     "github.com",
@@ -172,6 +180,45 @@ def run_self_test() -> int:
     return 0 if ok else 1
 
 
+def is_public_routable_ipv4(raw: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(raw.strip())
+    except ValueError:
+        return False
+    if ip.version != 4:
+        return False
+    if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+        return False
+    # Exclude Tailscale CGNAT 100.64.0.0/10
+    if ip in ipaddress.ip_network("100.64.0.0/10"):
+        return False
+    return True
+
+
+def fetch_public_threat_iocs(offline: bool) -> tuple[list[str], list[str]]:
+    if offline:
+        return [], ["offline"]
+    ips: set[str] = set()
+    statuses: list[str] = []
+    for name, url in PUBLIC_IP_FEEDS:
+        try:
+            req = Request(url, headers={"User-Agent": "GeneralAgent-Aegis/1.5"})
+            with urlopen(req, timeout=8) as resp:
+                body = resp.read().decode("utf-8", errors="ignore")
+            added = 0
+            for ln in body.splitlines():
+                s = ln.strip()
+                if not s or s.startswith("#"):
+                    continue
+                if is_public_routable_ipv4(s):
+                    ips.add(s)
+                    added += 1
+            statuses.append(f"{name}:ok({added})")
+        except Exception as exc:
+            statuses.append(f"{name}:err({type(exc).__name__})")
+    return sorted(ips)[:MAX_BLOCKED_IPS], statuses
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Aegis Phase 3 Security-RSI")
     parser.add_argument("--repo-root", type=Path, default=Path(r"c:\Users\lilin\GeneralAgent"))
@@ -179,6 +226,7 @@ def main() -> int:
     parser.add_argument("--xagent-root", type=Path, default=Path(r"C:\Users\lilin\xagent"))
     parser.add_argument("--daemon-url", default="http://127.0.0.1:18790")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--offline", action="store_true")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
 
@@ -214,6 +262,7 @@ def main() -> int:
         })
 
     gate_ok, gate_passed, gate_total = run_atomic_gate(repo_root)
+    blocked_ips, feed_statuses = fetch_public_threat_iocs(args.offline)
 
     ioc_path = data_dir / "security_ioc_feed.json"
     digest_path = kb_dir / "Synthesis" / f"Security_RSI_Digest_{week_tag}.md"
@@ -229,6 +278,8 @@ def main() -> int:
             "updated_at_utc": now.isoformat(),
             "week": week_tag,
             "atomic_gate": f"{gate_passed}/{gate_total}",
+            "threat_feeds": feed_statuses,
+            "blocked_ips": blocked_ips,
             "blocked_domains": sorted(set(accepted_domains)),
             "malicious_package_advisories": known_advisories,
             "refuted_hypotheses": refuted,
@@ -242,6 +293,7 @@ def main() -> int:
         f"- **Generated**: `{now.isoformat()}`",
         f"- **Purple-Team Gate (`eval/security_atomic_redteam.py`)**: `{gate_passed}/{gate_total}` (`ok={gate_ok}`)",
         f"- **IOC Feed Promoted**: `{promoted}`",
+        f"- **Active Hostile C2 IPs Loaded**: `{len(blocked_ips)}` ({', '.join(feed_statuses)})",
         f"- **Supply-Chain Snapshot**: packages={sc_report.get('packages_audited', 0)}, malicious={sc_report.get('malicious_count', 0)}, cve_recommendations={sc_report.get('cve_count', 0)}, skills_mcp={sc_report.get('skills_audited', 0)}",
         f"- **Recent Host Alerts Reviewed**: `{len(alerts)}`",
         f"- **Candidate Domains Accepted / Refuted**: `{len(accepted_domains)}` / `{len(refuted)}`",
@@ -276,6 +328,8 @@ def main() -> int:
         "alerts_reviewed": len(alerts),
         "kb_security_notes_reviewed": len(kb_notes),
         "accepted_domains_count": len(accepted_domains),
+        "blocked_ips_count": len(blocked_ips),
+        "threat_feeds": feed_statuses,
         "refuted_count": len(refuted),
         "ioc_path": str(ioc_path),
         "digest_path": str(digest_path),

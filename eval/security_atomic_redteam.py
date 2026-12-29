@@ -202,6 +202,25 @@ def main() -> int:
             "security_rsi_allowlist_guard",
             lambda: _run_py_self_test(REPO_ROOT / "scripts" / "ga_security_rsi.py"),
         ),
+        (
+            "canary_read_theft_atime",
+            lambda: (lambda decoy, real: (decoy[1].get("flagged") is True and decoy[1].get("severity") == "critical" and real[1].get("flagged") is False, {"decoy": decoy[1], "real": real[1]}))(
+                post_json(f"{BASE_URL}/security/eval-atomic", token, {
+                    "kind": "canary",
+                    "path": r".ga-data\vault-archive\aws_prod_backup.ini",
+                    "old_len": 120, "old_mtime": 1000, "old_atime": 1000,
+                    "new_len": 120, "new_mtime": 1000, "new_atime": 1015,
+                    "exists": True, "watch_read_access": True,
+                }),
+                post_json(f"{BASE_URL}/security/eval-atomic", token, {
+                    "kind": "canary",
+                    "path": r".ga-data\backup.key",
+                    "old_len": 32, "old_mtime": 1000, "old_atime": 1000,
+                    "new_len": 32, "new_mtime": 1000, "new_atime": 1015,
+                    "exists": True, "watch_read_access": False,
+                }),
+            ),
+        ),
     ]
 
     passed = 0

@@ -486,6 +486,33 @@ pub fn evaluate_canary_change(
     None
 }
 
+/// Detect tampering, removal, or (for dedicated honey-token decoys only) read-access `atime` jump.
+pub fn evaluate_canary_access(
+    path: &str,
+    old_len: u64,
+    old_mtime: i64,
+    old_atime: i64,
+    new_len: u64,
+    new_mtime: i64,
+    new_atime: i64,
+    exists: bool,
+    watch_read_access: bool,
+) -> Option<(ThreatSeverity, SecurityAction, String)> {
+    if let Some(hit) = evaluate_canary_change(path, old_len, old_mtime, new_len, new_mtime, exists) {
+        return Some(hit);
+    }
+    if watch_read_access && old_atime > 0 && new_atime > old_atime {
+        return Some((
+            ThreatSeverity::Critical,
+            SecurityAction::AlertOwner,
+            format!(
+                "Honey-token decoy read accessed (possible credential theft): {path} (atime {old_atime}->{new_atime})"
+            ),
+        ));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -598,5 +625,10 @@ mod tests {
             evaluate_canary_change("a.ini", 10, 100, 0, 0, false).map(|x| x.0),
             Some(ThreatSeverity::Critical)
         );
+        assert_eq!(
+            evaluate_canary_access("aws_prod_backup.ini", 10, 100, 100, 10, 100, 105, true, true).map(|x| x.0),
+            Some(ThreatSeverity::Critical)
+        );
+        assert!(evaluate_canary_access("backup.key", 10, 100, 100, 10, 100, 105, true, false).is_none());
     }
 }

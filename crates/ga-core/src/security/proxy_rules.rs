@@ -108,6 +108,17 @@ pub fn is_domain_blocked(host: &str, blocked_domains: &BTreeSet<String>) -> bool
     host_matches_allowlist(&clean, blocked_domains)
 }
 
+/// Fail-closed check matching any resolved IP against the Security-RSI hostile C2 IP blocklist.
+pub fn is_ip_blocked(ips: &[IpAddr], blocked_ips: &BTreeSet<String>) -> Option<String> {
+    for ip in ips {
+        let s = ip.to_string();
+        if blocked_ips.contains(&s) {
+            return Some(s);
+        }
+    }
+    None
+}
+
 /// Fail-closed destination check: rejects malformed/IP literals, DNS-exfil names,
 /// non-allowlisted domains, empty DNS results, and any SSRF-blocked resolved IP.
 pub fn evaluate_proxy_destination(
@@ -311,5 +322,11 @@ mod tests {
         assert!(is_domain_blocked("evil-dropper.xyz", &blocked));
         assert!(is_domain_blocked("sub.evil-dropper.xyz", &blocked));
         assert!(!is_domain_blocked("api.openai.com", &blocked));
+
+        let bad_ips: BTreeSet<String> = ["198.51.100.77".to_string()].into_iter().collect();
+        let ip_bad: IpAddr = "198.51.100.77".parse().unwrap();
+        let ip_ok: IpAddr = "104.18.7.192".parse().unwrap();
+        assert_eq!(is_ip_blocked(&[ip_ok, ip_bad], &bad_ips), Some("198.51.100.77".into()));
+        assert_eq!(is_ip_blocked(&[ip_ok], &bad_ips), None);
     }
 }

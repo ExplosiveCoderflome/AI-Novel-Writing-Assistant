@@ -11,7 +11,7 @@ use crate::security_win32::{
 use chrono::Utc;
 use ga_core::ledger::FlightRecorder;
 use ga_core::security::{
-    evaluate_canary_change, evaluate_clipboard_text, evaluate_dns_exfiltration,
+    evaluate_canary_access, evaluate_clipboard_text, evaluate_dns_exfiltration,
     evaluate_host_posture, evaluate_outbound_connection, FindingKind, PostureReport,
     SecurityAction, SecurityAlert, SecurityPolicy, ThreatSeverity,
 };
@@ -29,6 +29,8 @@ use uuid::Uuid;
 pub struct FileBaseline {
     len: u64,
     mtime: i64,
+    atime: i64,
+    is_decoy: bool,
 }
 
 pub struct SecurityState {
@@ -83,7 +85,7 @@ impl SecurityState {
     }
 }
 
-fn file_baseline(path: &Path) -> Option<FileBaseline> {
+fn file_baseline(path: &Path, is_decoy: bool) -> Option<FileBaseline> {
     let m = fs::metadata(path).ok()?;
     let mtime = m
         .modified()
@@ -91,7 +93,13 @@ fn file_baseline(path: &Path) -> Option<FileBaseline> {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    Some(FileBaseline { len: m.len(), mtime })
+    let atime = m
+        .accessed()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    Some(FileBaseline { len: m.len(), mtime, atime, is_decoy })
 }
 
 fn random_alnum(len: usize) -> String {
@@ -132,27 +140,27 @@ fn arm_canaries(state: &ControlState) {
             ),
         ),
     ];
-    let mut watch_paths = Vec::new();
+    let mut watch_paths: Vec<(PathBuf, bool)> = Vec::new();
     for (name, body) in decoys {
         let p = dir.join(name);
         if !p.exists() {
             let _ = fs::write(&p, body);
         }
-        watch_paths.push(p);
+        watch_paths.push((p, true));
     }
-    // Also monitor real key metadata (never reads contents).
-    watch_paths.push(state.data_dir.join("backup.key"));
-    watch_paths.push(state.data_dir.join("control.token"));
+    // Monitor real key metadata only (never watch atime because legitimate tools read them).
+    watch_paths.push((state.data_dir.join("backup.key"), false));
+    watch_paths.push((state.data_dir.join("control.token"), false));
     if let Ok(profile) = std::env::var("USERPROFILE") {
         let home = PathBuf::from(profile);
-        watch_paths.push(home.join(".ssh").join("id_ed25519"));
-        watch_paths.push(home.join(".aws").join("credentials"));
-        watch_paths.push(home.join(".generalagent-recovery").join("backup-recovery-key.json"));
+        watch_paths.push((home.join(".ssh").join("id_ed25519"), false));
+        watch_paths.push((home.join(".aws").join("credentials"), false));
+        watch_paths.push((home.join(".generalagent-recovery").join("backup-recovery-key.json"), false));
     }
 
     if let Ok(mut sec) = state.security.lock() {
-        for p in watch_paths {
-            if let Some(base) = file_baseline(&p) {
+        for (p, is_decoy) in watch_paths {
+            if let Some(base) = file_baseline(&p, is_decoy) {
                 sec.canaries.entry(p).or_insert(base);
             }
         }
@@ -370,10 +378,30 @@ pub(crate) fn check_canaries_and_downloads(state: &Arc<ControlState>, init_only:
         .unwrap_or_default();
 
     for (path, old) in snapshot {
-        let cur = file_baseline(&path);
+        let cur = file_baseline(&path, old.is_decoy);
         let verdict = match cur {
-            Some(ref b) => evaluate_canary_change(&path.to_string_lossy(), old.len, old.mtime, b.len, b.mtime, true),
-            None => evaluate_canary_change(&path.to_string_lossy(), old.len, old.mtime, 0, 0, false),
+            Some(ref b) => evaluate_canary_access(
+                &path.to_string_lossy(),
+                old.len,
+                old.mtime,
+                old.atime,
+                b.len,
+                b.mtime,
+                b.atime,
+                true,
+                old.is_decoy,
+            ),
+            None => evaluate_canary_access(
+                &path.to_string_lossy(),
+                old.len,
+                old.mtime,
+                old.atime,
+                0,
+                0,
+                0,
+                false,
+                old.is_decoy,
+            ),
         };
         if let Some((sev, action, detail)) = verdict {
             if let Ok(mut sec) = state.security.lock() {

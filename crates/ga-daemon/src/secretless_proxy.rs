@@ -10,7 +10,8 @@ use chrono::Utc;
 use ga_core::ledger::FlightRecorder;
 use ga_core::security::{
     apply_audience_bound_secrets, check_outbound_body_dlp, evaluate_proxy_destination,
-    is_domain_blocked, scrub_secret_echo, ProxyBinding, ProxyPolicy, PLACEHOLDER_PREFIX,
+    is_domain_blocked, is_ip_blocked, scrub_secret_echo, ProxyBinding, ProxyPolicy,
+    PLACEHOLDER_PREFIX,
 };
 use rand::RngCore;
 use serde_json::{json, Value};
@@ -27,6 +28,7 @@ pub struct SecretlessProxyState {
     pub listen_addr: String,
     pub allow_domains: BTreeSet<String>,
     pub blocked_domains: BTreeSet<String>,
+    pub blocked_ips: BTreeSet<String>,
     pub bindings: Vec<ProxyBinding>,
     pub allowed_count: u64,
     pub blocked_count: u64,
@@ -41,6 +43,7 @@ impl Default for SecretlessProxyState {
             listen_addr: DEFAULT_PROXY_LISTEN.to_string(),
             allow_domains: pol.default_allow_domains,
             blocked_domains: BTreeSet::new(),
+            blocked_ips: BTreeSet::new(),
             bindings: Vec::new(),
             allowed_count: 0,
             blocked_count: 0,
@@ -108,10 +111,10 @@ fn handle_connect(mut client: TcpStream, state: &Arc<ControlState>, authority: &
         Some((h, p)) => (h.trim_start_matches('[').trim_end_matches(']'), p.parse::<u16>().unwrap_or(443)),
         None => (authority, 443),
     };
-    let (allow, blocked) = state
+    let (allow, blocked, blocked_ips) = state
         .secretless_proxy
         .lock()
-        .map(|p| (p.allow_domains.clone(), p.blocked_domains.clone()))
+        .map(|p| (p.allow_domains.clone(), p.blocked_domains.clone(), p.blocked_ips.clone()))
         .unwrap_or_default();
     if is_domain_blocked(host, &blocked) {
         let reason = format!("Security-RSI IOC denylist blocked: {host}");
@@ -120,6 +123,12 @@ fn handle_connect(mut client: TcpStream, state: &Arc<ControlState>, authority: &
         return;
     }
     let ips = resolve_ips(host, port);
+    if let Some(hit_ip) = is_ip_blocked(&ips, &blocked_ips) {
+        let reason = format!("Security-RSI hostile C2 IP blocked: {hit_ip} ({host})");
+        push_event(state, false, "connect", host, &reason);
+        write_http_err(&mut client, 403, &reason);
+        return;
+    }
     if let Err(reason) = evaluate_proxy_destination(host, &ips, &allow) {
         push_event(state, false, "connect", host, &reason);
         write_http_err(&mut client, 403, &reason);
@@ -159,8 +168,13 @@ fn handle_l7_forward(
     mode: &str,
 ) {
     let port: u16 = if scheme == "http" { 80 } else { 443 };
-    let (allow, blocked, bindings) = match state.secretless_proxy.lock() {
-        Ok(px) => (px.allow_domains.clone(), px.blocked_domains.clone(), px.bindings.clone()),
+    let (allow, blocked, blocked_ips, bindings) = match state.secretless_proxy.lock() {
+        Ok(px) => (
+            px.allow_domains.clone(),
+            px.blocked_domains.clone(),
+            px.blocked_ips.clone(),
+            px.bindings.clone(),
+        ),
         Err(_) => {
             write_http_err(&mut client, 502, "proxy state lock error");
             return;
@@ -173,6 +187,12 @@ fn handle_l7_forward(
         return;
     }
     let ips = resolve_ips(host, port);
+    if let Some(hit_ip) = is_ip_blocked(&ips, &blocked_ips) {
+        let reason = format!("Security-RSI hostile C2 IP blocked: {hit_ip} ({host})");
+        push_event(state, false, mode, host, &reason);
+        write_http_err(&mut client, 403, &reason);
+        return;
+    }
     if let Err(reason) = evaluate_proxy_destination(host, &ips, &allow) {
         push_event(state, false, mode, host, &reason);
         write_http_err(&mut client, 403, &reason);
@@ -406,6 +426,7 @@ pub fn proxy_status_json(state: &Arc<ControlState>) -> Value {
         "bound_audiences": audiences,
         "allow_domains": px.allow_domains,
         "ioc_blocked_domains_count": px.blocked_domains.len(),
+        "ioc_blocked_ips_count": px.blocked_ips.len(),
         "allowed_count": px.allowed_count,
         "blocked_count": px.blocked_count,
         "substitutions_count": px.substitutions_count,
