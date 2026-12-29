@@ -18,6 +18,8 @@ mod ipc_v11;
 mod jobs_loops;
 mod jobs_view;
 mod lane_c;
+mod mission_runner;
+mod mission_workers;
 mod model_adapter;
 mod mousa_mirror;
 mod odco_client;

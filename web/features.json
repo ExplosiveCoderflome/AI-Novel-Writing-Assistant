@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v1.6.0",
+  "version": "v1.7.0",
   "updated_at": "2026-12-29",
   "categories": [
     {
@@ -76,6 +76,40 @@
         "crates/ga-daemon/src/privacy_relay.rs",
         "crates/ga-core/src/privacy/scanner.rs",
         "services/presidio-worker/worker.py"
+      ]
+    },
+    {
+      "id": "mission-runner-hermes-agy",
+      "category": "brain",
+      "status": "active",
+      "since": "v1.7.0",
+      "name": "Multi-Step Task Execution Center (hermes + agy)",
+      "name_zh": "多步任务执行中心（hermes + agy 双引擎）",
+      "summary": "Runs asynchronous multi-step tasks under ConstitutionGate using strictly two external workers (hermes for general tools, agy for coding/repo tasks) plus the local-4090 confidential lane, with isolated workspaces, SHA-256 artifact verification, 250ms /cancel and /halt enforcement, append-only SQLite mission_runs history, and Telegram completion notifications.",
+      "summary_zh": "把多步复杂任务交给后台异步执行：编程与改代码优先派给 agy，通用工具与日常任务派给 hermes（绝不干扰微信网关），涉密任务加「纯本地:」只用本机 4090。全程受安全底线拦截、支持随时取消/急停，完成后校验生成文件并推送 Telegram。",
+      "how_to_use": "Send /do [hermes|agy|local] <task>, /missions [id], or /cancel <id> in Telegram; use ga-cli do / ga-cli missions; or launch tasks from the Web Control Room Multi-Step Task Center.",
+      "how_to_use_zh": "在 Telegram 发「/do hermes 写个清单」或「帮我做 <任务>」；用「/missions」查进度、「/cancel 任务ID」随时取消；也可以在网页控制台的多步任务面板里启动和看产物。",
+      "triggers": [
+        "/do",
+        "/missions",
+        "/cancel",
+        "帮我做",
+        "执行任务",
+        "任务进度",
+        "取消任务",
+        "ga-cli do"
+      ],
+      "endpoints": [
+        "GET /missions",
+        "GET /missions/detail",
+        "POST /missions/run",
+        "POST /missions/cancel"
+      ],
+      "files": [
+        "crates/ga-core/src/durable/missions_v17.rs",
+        "crates/ga-daemon/src/mission_runner.rs",
+        "crates/ga-daemon/src/mission_workers.rs",
+        "services/ga-gateway/internal/telegram/commands_missions.go"
       ]
     },
     {

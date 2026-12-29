@@ -356,7 +356,11 @@ pub(crate) fn write_json(stream: &mut TcpStream, status: u16, body: Value) -> st
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
+        409 => "Conflict",
+        429 => "Too Many Requests",
         _ => "Error",
     };
     let payload = serde_json::to_string(&body).unwrap_or_else(|_| "{}".into());
