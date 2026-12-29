@@ -665,4 +665,12 @@ export const novelExamples: Record<string, unknown> = {
     }],
     authorPreferences: ["〈已确认的作者表达偏好〉"],
   },
+  "novel.context.active_prose_lookup@v1": {
+    chapterOrder: 6,
+    chapterTitle: "〈章名〉",
+    chapterObjective: "〈本章写作目标〉",
+    knownParticipantNames: ["〈主角〉"],
+    existingExcerptSummaries: ["〈已有远期原文摘要〉"],
+    maxRequests: 3,
+  },
 };

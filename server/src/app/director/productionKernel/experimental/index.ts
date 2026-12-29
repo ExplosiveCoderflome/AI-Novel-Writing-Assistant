@@ -3,6 +3,7 @@ export {
   applyAdaptiveDecisionToProfile,
   buildAdaptiveChapterExecutionReceipt,
   buildAdaptiveDistantProseQueriesMap,
+  mergeDistantProseQueriesMaps,
   buildAdaptiveModelCallCapMap,
   type AdaptiveChapterExecutionReceipt,
   type AdaptiveWindowResolution,
