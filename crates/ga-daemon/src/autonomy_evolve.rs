@@ -13,7 +13,8 @@ use crate::rsi_flywheel::build_rsi_report;
 use crate::seed_loop::{run_evolve_attempt, EvolveRequest, ProposalSource};
 use chrono::Utc;
 use ga_core::constitution::{mint_approval_token, verify_approval_token, ApprovalToken};
-use ga_core::durable::{DecisionGate, DurableStore};
+use ga_core::context::DelegationSummary;
+use ga_core::durable::{DecisionGate, DurableStore, TaskStateCard};
 use ga_core::ledger::FlightRecorder;
 use ga_core::memory::{BenchCard, MemoryStore};
 use ga_core::scope_guard::{compute_file_sha256, MutationScope};
@@ -191,15 +192,38 @@ pub fn run_seed_evolve_target(
         ) {
             gate_info = json!({"gate_id": gate.id, "telegram_notified": notified});
         }
-    } else if let Ok(store) = DurableStore::open(&state.data_dir.join("control.sqlite")) {
+    }
+    if let Ok(store) = DurableStore::open(&state.data_dir.join("control.sqlite")) {
         let now = Utc::now().timestamp();
         let _ = store.mark_target_run(target_id, now, &outcome.status, None);
+        let _ = store.upsert_task_state_card(&TaskStateCard {
+            task_id: target_id.to_string(),
+            goal: format!("Evolve {target_rel_path}"),
+            constraints_json: "[\"zero_deletion\",\"eval_read_only\",\"no_self_approve\"]".into(),
+            completed_steps_json: serde_json::to_string(&[format!("attempt:{}", outcome.attempt_id)]).unwrap_or_default(),
+            active_decisions_json: serde_json::to_string(&[&outcome.status]).unwrap_or_default(),
+            refuted_hypotheses_json: "[]".into(),
+            blockers_json: if outcome.status == "promoted" { "[]".into() } else { serde_json::to_string(&[&outcome.reason]).unwrap_or_default() },
+            acceptance_criteria_json: "[\"dev_pass\",\"blind_no_regress\"]".into(),
+            revision: 0,
+            updated_at: String::new(),
+        });
     }
+
+    let delegation = DelegationSummary {
+        worker_id: target_id.to_string(),
+        conclusions: vec![format!("status={} reason={}", outcome.status, outcome.reason)],
+        structured_metrics: json!({"dev_score": outcome.dev_score, "blind_pass_rate": outcome.blind_pass_rate}),
+        evidence_refs: outcome.promoted_patch.iter().cloned().collect(),
+        risks: if outcome.status == "promoted" { Vec::new() } else { vec![outcome.reason.clone()] },
+        pending_t_decisions: gate_info.get("gate_id").and_then(|v| v.as_str()).map(|s| vec![s.to_string()]).unwrap_or_default(),
+    };
 
     Ok(json!({
         "ok": outcome.status == "promoted",
         "outcome": outcome,
         "gate": gate_info,
+        "delegation_summary": delegation,
     }))
 }
 
@@ -394,6 +418,30 @@ pub fn run_ca_ts_evolve_target(
         );
     }
 
+    if let Ok(store) = DurableStore::open(&state.data_dir.join("control.sqlite")) {
+        let _ = store.upsert_task_state_card(&TaskStateCard {
+            task_id: target_id.to_string(),
+            goal: "ca-ts autonomous director cycle".into(),
+            constraints_json: "[\"zero_deletion\",\"local_4090_eval\",\"t_gate_before_z_drive\"]".into(),
+            completed_steps_json: serde_json::to_string(&[format!("ping:live={mb_live}"), format!("dod:passed={dod_passed}")]).unwrap_or_default(),
+            active_decisions_json: serde_json::to_string(&[status]).unwrap_or_default(),
+            refuted_hypotheses_json: "[]".into(),
+            blockers_json: if mb_ok { "[]".into() } else { "[\"machine_b_offline_or_failed\"]".into() },
+            acceptance_criteria_json: "[\"composite_100\",\"vpc_violations_0\",\"machine_b_ok\"]".into(),
+            revision: 0,
+            updated_at: String::new(),
+        });
+    }
+
+    let delegation = DelegationSummary {
+        worker_id: target_id.to_string(),
+        conclusions: vec![format!("status={status} mb_live={mb_live} dod_passed={dod_passed}")],
+        structured_metrics: json!({"composite": composite, "drawio_score": drawio_score, "xlsx_score": xlsx_score, "vpc_violations": vpc_violations}),
+        evidence_refs: vec![mirror_dir.display().to_string()],
+        risks: if needs_attention { vec!["requires_owner_review_or_machine_b".into()] } else { Vec::new() },
+        pending_t_decisions: gate_info.get("gate_id").and_then(|v| v.as_str()).map(|s| vec![s.to_string()]).unwrap_or_default(),
+    };
+
     Ok(json!({
         "ok": !needs_attention,
         "status": status,
@@ -401,6 +449,7 @@ pub fn run_ca_ts_evolve_target(
         "verifier": { "ok": dod_passed, "drawio_score": drawio_score, "xlsx_score": xlsx_score, "composite": composite, "vpc_violations": vpc_violations },
         "evolution": evolution,
         "gate": gate_info,
+        "delegation_summary": delegation,
     }))
 }
 

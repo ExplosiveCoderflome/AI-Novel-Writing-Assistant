@@ -180,6 +180,23 @@ fn is_quiet_hours(start_hour: u32, end_hour: u32) -> bool {
 /// Spawn the background 24x7 scheduler thread guarded by `state.halted` and `autonomy.paused`.
 pub fn spawn_autonomy_thread(state: Arc<ControlState>, cfg: AutonomyConfig) {
     let _ = ensure_default_targets(&state.data_dir, &cfg);
+    // Recover any `processing` inbox events orphaned by an abrupt crash or power loss (>10m old).
+    if let Ok(store) = DurableStore::open(&state.data_dir.join("control.sqlite")) {
+        let cutoff = (Utc::now() - chrono::Duration::minutes(10)).to_rfc3339();
+        if let Ok(n) = store.recover_orphaned_processing_events(&cutoff) {
+            if n > 0 {
+                let _lg = state.ledger_lock.lock();
+                if let Ok(mut rec) = FlightRecorder::open(&state.ledger_path) {
+                    let _ = rec.append(
+                        "startup",
+                        "orphaned_inbox_recovered",
+                        "autonomy",
+                        json!({"recovered_count": n}),
+                    );
+                }
+            }
+        }
+    }
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(cfg.tick_secs.max(5)));
         if state.halted.load(Ordering::SeqCst) || state.autonomy.paused.load(Ordering::SeqCst) {
@@ -193,7 +210,12 @@ pub fn spawn_autonomy_thread(state: Arc<ControlState>, cfg: AutonomyConfig) {
         let Ok(store) = DurableStore::open(&db_path) else {
             continue;
         };
-        let _ = store.acquire_or_renew_lease("autonomy_scheduler", "ga-daemon", None, now);
+        if store
+            .acquire_or_renew_lease("autonomy_scheduler", "ga-daemon", None, now)
+            .is_err()
+        {
+            continue;
+        }
 
         // Escalate BrierBrake trip as a deduplicated plain-Chinese T decision gate.
         if let Ok(rep) = build_rsi_report(&state.data_dir) {
@@ -320,8 +342,28 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
                 serde_json::to_value(manifest).unwrap_or_else(|_| json!({"ok": true}))
             }
         }
-        "seed_evolve" => crate::autonomy_evolve::run_seed_evolve_target(state, target_id, &cfg_val, dry_run)?,
-        "ca_ts_evolve" => crate::autonomy_evolve::run_ca_ts_evolve_target(state, target_id, &cfg_val, dry_run)?,
+        "seed_evolve" => {
+            if !dry_run {
+                let used = store.sum_quota_usage_since("evolve_cycle", now - 86_400).unwrap_or(0);
+                if used >= 24 {
+                    let _ = store.mark_target_run(&target.id, now, "quota_paused", None);
+                    return Ok(json!({"deferred": true, "reason": "daily_evolve_quota_exceeded", "used": used}));
+                }
+                let _ = store.record_quota_usage("evolve_cycle", 1, now);
+            }
+            crate::autonomy_evolve::run_seed_evolve_target(state, target_id, &cfg_val, dry_run)?
+        }
+        "ca_ts_evolve" => {
+            if !dry_run {
+                let used = store.sum_quota_usage_since("evolve_cycle", now - 86_400).unwrap_or(0);
+                if used >= 24 {
+                    let _ = store.mark_target_run(&target.id, now, "quota_paused", None);
+                    return Ok(json!({"deferred": true, "reason": "daily_evolve_quota_exceeded", "used": used}));
+                }
+                let _ = store.record_quota_usage("evolve_cycle", 1, now);
+            }
+            crate::autonomy_evolve::run_ca_ts_evolve_target(state, target_id, &cfg_val, dry_run)?
+        }
         "memory_maintenance" => {
             let xagent_dir = cfg_val
                 .get("xagent_dir")
@@ -341,9 +383,15 @@ pub fn run_target_cycle(state: &ControlState, target_id: &str, dry_run: bool) ->
             } else {
                 None
             };
+            let compacted_vaults = if dry_run {
+                0
+            } else {
+                crate::backup::compact_old_vault_maps(&state.data_dir, 30).unwrap_or(0)
+            };
             let res = json!({
                 "decayed_issues": decayed,
                 "consolidated_lessons": consolidated,
+                "compacted_vault_maps": compacted_vaults,
                 "kb_sync": kb_stats,
             });
             let _ = store.mark_target_run(&target.id, now, "ok", None);
@@ -440,6 +488,8 @@ pub fn create_gate_and_notify(
         )
         .map_err(|e| e.to_string())?;
 
+    let is_emergency = category == "security_emergency";
+    let defer_for_quiet = !is_emergency && is_quiet_hours(23, 8);
     let _ = store.mark_target_run(target_id, now_unix(), "awaiting_gate", Some(&gate.id));
     {
         let _lg = state.ledger_lock.lock();
@@ -448,9 +498,18 @@ pub fn create_gate_and_notify(
                 &gate.id,
                 "t_gate_created",
                 "autonomy",
-                json!({"target_id": target_id, "category": category, "title": title}),
+                json!({
+                    "target_id": target_id,
+                    "category": category,
+                    "title": title,
+                    "telegram_deferred_quiet_hours": defer_for_quiet,
+                }),
             );
         }
+    }
+
+    if defer_for_quiet {
+        return Ok((gate, false));
     }
 
     let card = format!(

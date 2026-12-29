@@ -1,6 +1,8 @@
 package channels
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,5 +40,37 @@ func TestVerifyLocalTokenEnforcesWhenFilePresent(t *testing.T) {
 	}
 	if !VerifyLocalToken(dir, "127.0.0.1:18792", "deadbeef1234") {
 		t.Fatalf("expected pass with valid loopback host and token")
+	}
+}
+
+func TestObserverReadRoutesRequireLocalToken(t *testing.T) {
+	dir := t.TempDir()
+	const tok = "test-observer-secret-token"
+	if err := os.WriteFile(filepath.Join(dir, "control.token"), []byte(tok), 0o600); err != nil {
+		t.Fatalf("write control.token: %v", err)
+	}
+	srv := httptest.NewServer(NewObserverMuxWithNotify(dir, nil))
+	defer srv.Close()
+
+	for _, path := range []string{"/brief", "/observations"} {
+		respUnauth, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatalf("GET %s unauth failed: %v", path, err)
+		}
+		_ = respUnauth.Body.Close()
+		if respUnauth.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("GET %s without token: expected 401, got %d", path, respUnauth.StatusCode)
+		}
+
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+		req.Header.Set("X-GA-Token", tok)
+		respAuth, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s auth failed: %v", path, err)
+		}
+		_ = respAuth.Body.Close()
+		if respAuth.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s with token: expected 200, got %d", path, respAuth.StatusCode)
+		}
 	}
 }

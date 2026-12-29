@@ -6,18 +6,16 @@
 //! and `OLLAMA_FLASH_ATTENTION=1` / `OLLAMA_KV_CACHE_TYPE=q8_0` pool verification).
 
 use crate::model_adapter::{CapabilitySlot, SlotRoutingConfig, VirtualModelAdapter};
+pub use crate::relay_clients::{OllamaClient, PresidioClient};
+pub(crate) use crate::relay_clients::cosine_sim;
 use ga_core::ledger::{FlightRecorder, LedgerError};
 use ga_core::memory::{LocalKbIndex, MemoryStore};
-use ga_core::privacy::{
-    egress_dlp_check, ExternalSpan, PrivacyError, Sensitivity, VaultMap,
-};
+use ga_core::privacy::{egress_dlp_check, PrivacyError, Sensitivity, VaultMap};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use std::env;
+use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -38,165 +36,6 @@ pub enum RelayError {
     Io(#[from] std::io::Error),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PoolEnvStatus {
-    pub flash_attention: String,
-    pub kv_cache_type: String,
-    pub compliant: bool,
-}
-
-/// Client for local RTX 4090 Ollama resident pool (`http://127.0.0.1:11434`).
-pub struct OllamaClient {
-    base_url: String,
-}
-
-impl OllamaClient {
-    pub fn new(base_url: impl Into<String>) -> Self {
-        Self {
-            base_url: base_url.into().trim_end_matches('/').to_string(),
-        }
-    }
-
-    /// Check `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` (Upgrade 3B).
-    pub fn check_pool_env() -> PoolEnvStatus {
-        let flash = env::var("OLLAMA_FLASH_ATTENTION").unwrap_or_default();
-        let kv = env::var("OLLAMA_KV_CACHE_TYPE").unwrap_or_default();
-        let compliant = flash == "1" && kv.eq_ignore_ascii_case("q8_0");
-        PoolEnvStatus {
-            flash_attention: flash,
-            kv_cache_type: kv,
-            compliant,
-        }
-    }
-
-    /// Compute embedding vector via `embeddinggemma-2:latest` (768 dims).
-    pub fn embed(&self, model: &str, text: &str) -> Result<Vec<f32>, RelayError> {
-        let url = format!("{}/api/embed", self.base_url);
-        let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(30))
-            .build();
-        let resp = agent
-            .post(&url)
-            .send_json(json!({"model": model, "input": text}))
-            .map_err(|e| RelayError::Ollama(e.to_string()))?;
-        let val: Value = resp
-            .into_json()
-            .map_err(|e| RelayError::Ollama(e.to_string()))?;
-        let arr = val
-            .get("embeddings")
-            .and_then(|e| e.as_array())
-            .and_then(|a| a.first())
-            .and_then(|v| v.as_array())
-            .ok_or_else(|| RelayError::Ollama("missing embeddings array in response".into()))?;
-        Ok(arr
-            .iter()
-            .filter_map(|n| n.as_f64().map(|f| f as f32))
-            .collect())
-    }
-
-    /// Invoke `ovisocr3:latest` (1.0 GB) for OCR / table / redaction-box extraction (Upgrade 3C).
-    #[allow(dead_code)]
-    pub fn ocr_extract(
-        &self,
-        model: &str,
-        prompt: &str,
-        image_b64: &str,
-    ) -> Result<String, RelayError> {
-        let url = format!("{}/api/generate", self.base_url);
-        let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(60))
-            .build();
-        let resp = agent
-            .post(&url)
-            .send_json(json!({
-                "model": model,
-                "prompt": prompt,
-                "images": [image_b64],
-                "stream": false
-            }))
-            .map_err(|e| RelayError::Ollama(e.to_string()))?;
-        let val: Value = resp
-            .into_json()
-            .map_err(|e| RelayError::Ollama(e.to_string()))?;
-        Ok(val
-            .get("response")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string())
-    }
-
-    pub fn list_models(&self) -> Result<Vec<String>, RelayError> {
-        let url = format!("{}/api/tags", self.base_url);
-        let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(5))
-            .build();
-        let val: Value = agent
-            .get(&url)
-            .call()
-            .map_err(|e| RelayError::Ollama(e.to_string()))?
-            .into_json()
-            .map_err(|e| RelayError::Ollama(e.to_string()))?;
-        Ok(val
-            .get("models")
-            .and_then(|m| m.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|item| item.get("name").and_then(|n| n.as_str()).map(ToString::to_string))
-                    .collect()
-            })
-            .unwrap_or_default())
-    }
-}
-
-/// Fail-Closed client for local CPU-only `services/presidio-worker`.
-pub struct PresidioClient {
-    base_url: String,
-    timeout: Duration,
-}
-
-#[derive(Debug, Deserialize)]
-struct PresidioResponse {
-    entities: Vec<ExternalSpan>,
-    #[serde(default)]
-    exempt_preserved: Vec<String>,
-    #[serde(default)]
-    latency_ms: f64,
-}
-
-impl PresidioClient {
-    pub fn new(base_url: impl Into<String>) -> Self {
-        Self {
-            base_url: base_url.into().trim_end_matches('/').to_string(),
-            timeout: Duration::from_secs(5),
-        }
-    }
-
-    pub fn analyze(
-        &self,
-        text: &str,
-        custom_terms: &[String],
-    ) -> Result<(Vec<ExternalSpan>, usize, f64), RelayError> {
-        let url = format!("{}/analyze", self.base_url);
-        let agent = ureq::AgentBuilder::new().timeout(self.timeout).build();
-        let resp = agent
-            .post(&url)
-            .send_json(json!({
-                "text": text,
-                "custom_terms": custom_terms,
-                "language": "en"
-            }))
-            .map_err(|e| RelayError::PresidioUnavailable(e.to_string()))?;
-        let parsed: PresidioResponse = resp
-            .into_json()
-            .map_err(|e| RelayError::PresidioUnavailable(e.to_string()))?;
-        Ok((
-            parsed.entities,
-            parsed.exempt_preserved.len(),
-            parsed.latency_ms,
-        ))
-    }
-}
-
 #[derive(Debug, Clone)]
 pub enum RelayModelMode {
     LiveAgy,
@@ -213,6 +52,8 @@ pub struct RelayRequest {
     pub presidio_url: String,
     pub require_presidio: bool,
     pub force_local: bool,
+    pub thread_id: Option<String>,
+    pub task_id: Option<String>,
     pub mode: RelayModelMode,
 }
 
@@ -386,23 +227,6 @@ pub fn build_l2_context(data_dir: &Path, query: &str) -> (String, usize) {
     (joined, kb_hits)
 }
 
-fn cosine_sim(a: &[f32], b: &[f32]) -> f32 {
-    if a.len() != b.len() || a.is_empty() {
-        return 0.0;
-    }
-    let (mut dot, mut na, mut nb) = (0.0f32, 0.0f32, 0.0f32);
-    for (x, y) in a.iter().zip(b.iter()) {
-        dot += x * y;
-        na += x * x;
-        nb += y * y;
-    }
-    if na == 0.0 || nb == 0.0 {
-        0.0
-    } else {
-        dot / (na.sqrt() * nb.sqrt())
-    }
-}
-
 /// Load or create a local 32-byte AES-256-GCM key strictly inside `data_dir`.
 fn load_or_create_vault_key(data_dir: &Path) -> Result<[u8; 32], RelayError> {
     fs::create_dir_all(data_dir)?;
@@ -431,17 +255,49 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
     let mut merged_corp_terms = req.corp_terms.clone();
     merged_corp_terms.extend(load_local_corp_terms(&req.data_dir));
 
-    // Hop 0: Gather L2 profile, lesson cards, and local xagent KB hits (all redacted below).
-    let (l2_context, kb_hits) = build_l2_context(&req.data_dir, &req.prompt);
-    let combined_prompt = if l2_context.is_empty() {
-        req.prompt.clone()
+    // Hop 0: Assemble typed, budget-bounded, trust/privacy-scoped ContextFrame (v1.3 WS1).
+    let thread_id = req
+        .thread_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("default");
+    let want_local = req.sensitivity == Sensitivity::CorpConfidential || req.force_local;
+    let frame = crate::context_manager::assemble_relay_context(
+        &req.data_dir,
+        &req.repo_root,
+        thread_id,
+        req.task_id.as_deref(),
+        &req.prompt,
+        want_local,
+    );
+    let _ = ledger.append(
+        &relay_trace_id,
+        "context_frame_assembled",
+        "context_manager",
+        serde_json::to_value(&frame.audit).unwrap_or_else(|_| json!({})),
+    );
+    let l2_context_chars =
+        frame.trusted_public_prefix.chars().count() + frame.private_body.chars().count();
+    let kb_hits = frame.audit.kb_admitted;
+    let private_payload = if frame.private_body.is_empty() {
+        format!("[UserMessage]\n{}", req.prompt)
     } else {
-        format!("{l2_context}\n\n[UserMessage]\n{}", req.prompt)
+        format!("{}\n\n[UserMessage]\n{}", frame.private_body, req.prompt)
     };
-    let l2_context_chars = l2_context.chars().count();
 
     // Lane C local-only execution path (ZERO outbound network egress).
-    if req.sensitivity == Sensitivity::CorpConfidential || req.force_local {
+    if want_local || frame.requires_local_only {
+        let mut active_facts = Vec::new();
+        for src in [&frame.trusted_public_prefix, &frame.private_body] {
+            for l in src.lines() {
+                let t = l.trim();
+                if !t.is_empty() {
+                    active_facts.push(t.to_string());
+                }
+            }
+        }
+        active_facts.truncate(8);
         let mut card = crate::lane_c::AnchorCard {
             goal: req.prompt.clone(),
             constraints: vec![
@@ -449,12 +305,7 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
                 "Zero finance".into(),
                 "Reply concisely in user language as JSON {\"reply\":\"...\"}".into(),
             ],
-            active_facts: l2_context
-                .lines()
-                .map(|l| l.trim().to_string())
-                .filter(|l| !l.is_empty())
-                .take(8)
-                .collect(),
+            active_facts,
         };
         let _ = card.enforce_500_token_budget();
         let prompt_local = card.render();
@@ -475,11 +326,18 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
             .to_string();
         let distilled_lesson_id =
             maybe_distill_owner_correction(&req.data_dir, &req.prompt, &relay_trace_id, &mut ledger);
+        // Record thread-scoped turns for Lane C too (multi-turn continuity).
+        if let Ok(store) = MemoryStore::open(&req.data_dir.join("memory.sqlite")) {
+            let user_tok = (req.prompt.chars().count() / 4).max(1) as i64;
+            let bot_tok = (reply_text.chars().count() / 4).max(1) as i64;
+            let _ = store.append_thread_turn(&format!("{relay_trace_id}-u"), thread_id, "user", &req.prompt, user_tok);
+            let _ = store.append_thread_turn(&format!("{relay_trace_id}-a"), thread_id, "assistant", &reply_text, bot_tok);
+        }
         ledger.append(
             &relay_trace_id,
             "lane_c_local_completed",
             "privacy_relay",
-            json!({"provider": "OllamaHttp(LaneC)", "l2_context_chars": l2_context_chars, "kb_hits": kb_hits, "outbound_egress": false}),
+            json!({"provider": "OllamaHttp(LaneC)", "l2_context_chars": l2_context_chars, "kb_hits": kb_hits, "outbound_egress": false, "thread_id": thread_id}),
         )?;
         return Ok(RelayOutcome {
             relay_trace_id,
@@ -502,10 +360,10 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
         });
     }
 
-    // Hop 1: Presidio CPU NER (Fail-Closed when require_presidio == true).
+    // Hop 1: Presidio CPU NER on ONLY `private_payload` (trusted_public_prefix is exempt!).
     let (ext_spans, presidio_exempt, presidio_ms) = if req.require_presidio {
         let client = PresidioClient::new(&req.presidio_url);
-        match client.analyze(&combined_prompt, &merged_corp_terms) {
+        match client.analyze(&private_payload, &merged_corp_terms) {
             Ok(ok) => ok,
             Err(err) => {
                 let _ = ledger.append(
@@ -524,8 +382,13 @@ pub fn run_lane_b_relay(req: &RelayRequest) -> Result<RelayOutcome, RelayError> 
 
     // Hop 2: Rust Aho-Corasick + deterministic secret scan + local encrypted VaultMap.
     let mut vault = VaultMap::new();
-    let (redacted_prompt, report) =
-        vault.redact_with_spans(&combined_prompt, &ext_spans, &merged_corp_terms);
+    let (redacted_private, report) =
+        vault.redact_with_spans(&private_payload, &ext_spans, &merged_corp_terms);
+    let redacted_prompt = if frame.trusted_public_prefix.is_empty() {
+        redacted_private
+    } else {
+        format!("{}\n\n{redacted_private}", frame.trusted_public_prefix)
+    };
     let vault_key = load_or_create_vault_key(&req.data_dir)?;
     let vault_path = req.data_dir.join(format!("vault_map_{relay_trace_id}.enc"));
     vault.save_encrypted(&vault_path, &vault_key)?;
@@ -585,13 +448,21 @@ Return a JSON object with field `reply`.\n\nUser message:\n{redacted_prompt}"
     let distilled_lesson_id =
         maybe_distill_owner_correction(&req.data_dir, &req.prompt, &relay_trace_id, &mut ledger);
 
-    // Best-effort LCM lossless turn recording (never blocks relay response).
+    // Best-effort thread-scoped LCM lossless turn recording (never blocks relay response).
     if let Ok(store) = MemoryStore::open(&req.data_dir.join("memory.sqlite")) {
         let user_tok = (req.prompt.chars().count() / 4).max(1) as i64;
         let bot_tok = (restored.restored_text.chars().count() / 4).max(1) as i64;
-        let _ = store.append_raw_turn(&format!("{relay_trace_id}-u"), &req.prompt, user_tok);
-        let _ = store.append_raw_turn(
+        let _ = store.append_thread_turn(
+            &format!("{relay_trace_id}-u"),
+            thread_id,
+            "user",
+            &req.prompt,
+            user_tok,
+        );
+        let _ = store.append_thread_turn(
             &format!("{relay_trace_id}-a"),
+            thread_id,
+            "assistant",
             &restored.restored_text,
             bot_tok,
         );
@@ -655,6 +526,8 @@ mod tests {
             presidio_url: "http://127.0.0.1:18791".into(),
             require_presidio: false,
             force_local: false,
+            thread_id: None,
+            task_id: None,
             mode: RelayModelMode::MockReply(
                 "Plan for «ENT_01» contacting «ENT_02» using «ENT_03» in Rust.".into(),
             ),
@@ -685,6 +558,8 @@ mod tests {
             presidio_url: "http://127.0.0.1:19999".into(),
             require_presidio: true,
             force_local: false,
+            thread_id: None,
+            task_id: None,
             mode: RelayModelMode::MockReply("ok".into()),
         };
         assert!(matches!(

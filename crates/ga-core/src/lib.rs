@@ -8,6 +8,7 @@
 //! - [`scope_guard`]: Single-variable mutation scope guard, SHA-256 tree lock, and CAS write guard.
 
 pub mod constitution;
+pub mod context;
 pub mod durable;
 pub mod fsm;
 pub mod ledger;

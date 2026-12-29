@@ -53,7 +53,171 @@ pub struct InboxEvent {
     pub finished_at: Option<String>,
 }
 
+/// Model-agnostic transparent task checkpoint stored in `control.sqlite` (v1.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskStateCard {
+    pub task_id: String,
+    pub goal: String,
+    pub constraints_json: String,
+    pub completed_steps_json: String,
+    pub active_decisions_json: String,
+    pub refuted_hypotheses_json: String,
+    pub blockers_json: String,
+    pub acceptance_criteria_json: String,
+    pub revision: i64,
+    pub updated_at: String,
+}
+
 impl DurableStore {
+    pub(super) fn init_v13_runtime_schema(&self) -> Result<(), DurableError> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                applied_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS task_state_cards (
+                task_id TEXT PRIMARY KEY,
+                goal TEXT NOT NULL,
+                constraints_json TEXT NOT NULL,
+                completed_steps_json TEXT NOT NULL,
+                active_decisions_json TEXT NOT NULL,
+                refuted_hypotheses_json TEXT NOT NULL,
+                blockers_json TEXT NOT NULL,
+                acceptance_criteria_json TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS quota_events (
+                id TEXT PRIMARY KEY,
+                bucket TEXT NOT NULL,
+                units INTEGER NOT NULL,
+                recorded_at_unix INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_quota_bucket_ts ON quota_events(bucket, recorded_at_unix);
+            ",
+        )?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (1, 'base_v11', ?1)",
+            params![now],
+        )?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (2, 'v13_context_and_quota', ?1)",
+            params![now],
+        )?;
+        Ok(())
+    }
+
+    pub fn upsert_task_state_card(&self, card: &TaskStateCard) -> Result<i64, DurableError> {
+        let now = Utc::now().to_rfc3339();
+        let next_rev: i64 = self
+            .conn
+            .query_row(
+                "SELECT revision FROM task_state_cards WHERE task_id = ?1",
+                params![card.task_id],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+            .unwrap_or(0)
+            + 1;
+        self.conn.execute(
+            "INSERT INTO task_state_cards
+                (task_id, goal, constraints_json, completed_steps_json, active_decisions_json,
+                 refuted_hypotheses_json, blockers_json, acceptance_criteria_json, revision, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(task_id) DO UPDATE SET
+                goal=excluded.goal,
+                constraints_json=excluded.constraints_json,
+                completed_steps_json=excluded.completed_steps_json,
+                active_decisions_json=excluded.active_decisions_json,
+                refuted_hypotheses_json=excluded.refuted_hypotheses_json,
+                blockers_json=excluded.blockers_json,
+                acceptance_criteria_json=excluded.acceptance_criteria_json,
+                revision=excluded.revision,
+                updated_at=excluded.updated_at",
+            params![
+                card.task_id,
+                card.goal,
+                card.constraints_json,
+                card.completed_steps_json,
+                card.active_decisions_json,
+                card.refuted_hypotheses_json,
+                card.blockers_json,
+                card.acceptance_criteria_json,
+                next_rev,
+                now
+            ],
+        )?;
+        Ok(next_rev)
+    }
+
+    pub fn get_task_state_card(&self, task_id: &str) -> Result<Option<TaskStateCard>, DurableError> {
+        self.conn
+            .query_row(
+                "SELECT task_id, goal, constraints_json, completed_steps_json, active_decisions_json,
+                        refuted_hypotheses_json, blockers_json, acceptance_criteria_json, revision, updated_at
+                 FROM task_state_cards WHERE task_id = ?1",
+                params![task_id],
+                row_to_task_card,
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn list_task_state_cards(&self, limit: usize) -> Result<Vec<TaskStateCard>, DurableError> {
+        let cap = limit.clamp(1, 100) as i64;
+        let mut stmt = self.conn.prepare(
+            "SELECT task_id, goal, constraints_json, completed_steps_json, active_decisions_json,
+                    refuted_hypotheses_json, blockers_json, acceptance_criteria_json, revision, updated_at
+             FROM task_state_cards ORDER BY updated_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![cap], row_to_task_card)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn record_quota_usage(
+        &self,
+        bucket: &str,
+        units: i64,
+        now_unix: i64,
+    ) -> Result<(), DurableError> {
+        let id = random_hex_id("qt", 6);
+        self.conn.execute(
+            "INSERT INTO quota_events (id, bucket, units, recorded_at_unix) VALUES (?1, ?2, ?3, ?4)",
+            params![id, bucket, units, now_unix],
+        )?;
+        Ok(())
+    }
+
+    pub fn sum_quota_usage_since(&self, bucket: &str, since_unix: i64) -> Result<i64, DurableError> {
+        let total: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(units), 0) FROM quota_events WHERE bucket = ?1 AND recorded_at_unix >= ?2",
+            params![bucket, since_unix],
+            |r| r.get(0),
+        )?;
+        Ok(total)
+    }
+
+    /// Re-queue orphaned `processing` inbox events after a crash or sudden power loss.
+    pub fn recover_orphaned_processing_events(
+        &self,
+        stale_before_rfc3339: &str,
+    ) -> Result<usize, DurableError> {
+        let changed = self.conn.execute(
+            "UPDATE event_inbox
+             SET status = 'queued', result_json = '{\"recovered_after_crash\":true}'
+             WHERE status = 'processing' AND created_at < ?1",
+            params![stale_before_rfc3339],
+        )?;
+        Ok(changed)
+    }
+
     pub(super) fn init_v11_gates_schema(&self) -> Result<(), DurableError> {
         self.conn.execute_batch(
             "
@@ -337,6 +501,21 @@ impl DurableStore {
     }
 }
 
+fn row_to_task_card(r: &rusqlite::Row<'_>) -> rusqlite::Result<TaskStateCard> {
+    Ok(TaskStateCard {
+        task_id: r.get(0)?,
+        goal: r.get(1)?,
+        constraints_json: r.get(2)?,
+        completed_steps_json: r.get(3)?,
+        active_decisions_json: r.get(4)?,
+        refuted_hypotheses_json: r.get(5)?,
+        blockers_json: r.get(6)?,
+        acceptance_criteria_json: r.get(7)?,
+        revision: r.get(8)?,
+        updated_at: r.get(9)?,
+    })
+}
+
 fn row_to_event(r: &rusqlite::Row<'_>) -> rusqlite::Result<InboxEvent> {
     Ok(InboxEvent {
         id: r.get(0)?,
@@ -410,6 +589,45 @@ mod tests {
         // NOCA nonce anti-replay
         assert!(store.record_consumed_nonce("nonce-1", &g.id).unwrap());
         assert!(!store.record_consumed_nonce("nonce-1", &g.id).unwrap());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn task_state_cards_quota_and_crash_recovery_work() {
+        let dir = std::env::temp_dir().join(format!("ga_v13_dur_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let store = DurableStore::open(&dir.join("control.sqlite")).unwrap();
+
+        let card = TaskStateCard {
+            task_id: "task-alpha".into(),
+            goal: "Build ContextManager".into(),
+            constraints_json: "[\"zero_deletion\"]".into(),
+            completed_steps_json: "[\"step1\"]".into(),
+            active_decisions_json: "[]".into(),
+            refuted_hypotheses_json: "[]".into(),
+            blockers_json: "[]".into(),
+            acceptance_criteria_json: "[\"redteam_pass\"]".into(),
+            revision: 0,
+            updated_at: String::new(),
+        };
+        assert_eq!(store.upsert_task_state_card(&card).unwrap(), 1);
+        assert_eq!(store.upsert_task_state_card(&card).unwrap(), 2);
+        let got = store.get_task_state_card("task-alpha").unwrap().unwrap();
+        assert_eq!(got.revision, 2);
+        assert_eq!(store.list_task_state_cards(10).unwrap().len(), 1);
+
+        store.record_quota_usage("evolve_cycle", 2, 1000).unwrap();
+        store.record_quota_usage("evolve_cycle", 3, 2000).unwrap();
+        assert_eq!(store.sum_quota_usage_since("evolve_cycle", 1500).unwrap(), 3);
+        assert_eq!(store.sum_quota_usage_since("evolve_cycle", 500).unwrap(), 5);
+
+        let ev = store.enqueue_event("steer", "owner", "{\"msg\":\"stuck\"}").unwrap();
+        store.mark_event_status(&ev.id, "processing", None).unwrap();
+        let recovered = store
+            .recover_orphaned_processing_events("2999-01-01T00:00:00Z")
+            .unwrap();
+        assert_eq!(recovered, 1);
+        assert_eq!(store.list_events(Some("queued"), 10).unwrap().len(), 1);
         let _ = fs::remove_dir_all(dir);
     }
 }
