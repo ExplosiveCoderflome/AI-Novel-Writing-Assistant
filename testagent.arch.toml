@@ -1,0 +1,101 @@
+# TestAgent enforceable architecture governance and Axiomatic FR-DP rules for GeneralAgent
+enabled = true
+max_cycles = 0
+max_module_loc = 700
+max_fan_out = 20
+duplicate_min_lines = 14
+co_change_commits = 100
+co_change_min_commits = 4
+co_change_min_ratio = 0.6
+shallow_wrapper_max_body_lines = 25
+allow_barrel_files = true
+entropy_budget_delta = 0
+
+fr_transitive = true
+fr_include_co_change = false
+fr_enforce_declared_order = false
+
+exclude_globs = [
+  "**/.git/**",
+  "**/.ga-data/**",
+  "ga-data/**",
+  "site/**",
+  "tools/**",
+  "agents/**",
+  "claude/**",
+  "**/.venv/**",
+  "**/venv/**",
+  "**/__pycache__/**",
+  "**/node_modules/**",
+  "**/target/**",
+  "**/dist/**",
+  "**/build/**",
+  "client/**",
+  "server/**",
+  "desktop/**",
+  "shared/**",
+  "eval/**",
+  "bench/**",
+  "archive/**",
+  "architecture/**",
+  "ca_ts_eval/**",
+  "vault-archive/**",
+  "web/**",
+  "docs/**",
+  "formal/**",
+  "skills/**",
+  "tests/**",
+  "**/*_test.go",
+  "**/*_test.py",
+  "test_*.py",
+]
+
+[[layers]]
+name = "foundation"
+globs = ["crates/ga-core/**"]
+allow_imports_from = []
+
+[[layers]]
+name = "daemon"
+globs = ["crates/ga-daemon/**"]
+allow_imports_from = ["foundation"]
+
+[[layers]]
+name = "edge_rust"
+globs = ["crates/ga-cli/**", "crates/ga-tray/**"]
+allow_imports_from = ["foundation"]
+
+[[layers]]
+name = "gateway_go"
+globs = ["services/ga-gateway/**"]
+allow_imports_from = []
+
+[[layers]]
+name = "scripts_py"
+globs = ["services/presidio-worker/**", "scripts/**"]
+allow_imports_from = []
+
+[[functional_requirements]]
+id = "FR1"
+name = "Deterministic Core: Constitution, Durable Store, Memory, Privacy, Ledger"
+dp_globs = ["crates/ga-core/**"]
+
+[[functional_requirements]]
+id = "FR2"
+name = "Always-On Daemon: Control Loop, Autonomy, Security, Mission Runner"
+dp_globs = ["crates/ga-daemon/**"]
+
+[[functional_requirements]]
+id = "FR3"
+name = "Native Windows Edge: CLI and Tray Watchdog"
+dp_globs = ["crates/ga-cli/**", "crates/ga-tray/**"]
+
+[[functional_requirements]]
+id = "FR4"
+name = "External Channel Gateway (Go, Owner-Only)"
+dp_globs = ["services/ga-gateway/**"]
+
+[[functional_requirements]]
+id = "FR5"
+name = "Local Python NER Worker and Automation Scripts"
+dp_globs = ["services/presidio-worker/**", "scripts/**"]

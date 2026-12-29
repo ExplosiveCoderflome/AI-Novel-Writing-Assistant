@@ -41,8 +41,19 @@ type missionsOverview struct {
 }
 
 func parseDoArgs(raw string) (worker string, prompt string) {
+	_, worker, prompt = parseDoArgsWithAlias(raw)
+	return worker, prompt
+}
+
+func parseDoArgsWithAlias(raw string) (alias string, worker string, prompt string) {
 	worker = "auto"
 	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, "@") {
+		if sp := strings.IndexAny(trimmed, " \t\n"); sp > 1 {
+			alias = strings.ToLower(strings.TrimPrefix(trimmed[:sp], "@"))
+			trimmed = strings.TrimSpace(trimmed[sp:])
+		}
+	}
 	lc := strings.ToLower(trimmed)
 	for _, prefix := range []struct {
 		flag   string
@@ -65,10 +76,10 @@ func parseDoArgs(raw string) (worker string, prompt string) {
 			if prefix.worker == "local-4090" && strings.HasPrefix(prefix.flag, "纯本地") {
 				prompt = trimmed
 			}
-			return worker, prompt
+			return alias, worker, prompt
 		}
 	}
-	return worker, trimmed
+	return alias, worker, trimmed
 }
 
 func (c *Client) handleMissionCommand(cmd, text string, fields []string) (string, bool, error) {
@@ -87,6 +98,13 @@ func (c *Client) handleMissionCommand(cmd, text string, fields []string) (string
 			return "用法：/cancel <任务ID>（例如 /cancel msn-1234abcd）", true, nil
 		}
 		return c.cancelMissionByID(strings.TrimSpace(fields[1]))
+	case "/recipe", "/recipes":
+		return c.formatRecipes()
+	case "/run":
+		if len(fields) < 2 {
+			return "用法：/run <配方名>（先发 /recipe 查看列表）", true, nil
+		}
+		return c.runRecipeByName(strings.TrimSpace(fields[1]))
 	}
 	return "", false, nil
 }
@@ -96,6 +114,13 @@ func (c *Client) tryPlainMissionLookup(text string) (string, bool, error) {
 	switch trimmed {
 	case "任务进度", "任务列表", "多步任务", "查进度":
 		return c.formatMissions("")
+	case "常用配方", "配方列表":
+		return c.formatRecipes()
+	}
+	for _, p := range []string{"跑配方 ", "跑配方：", "跑配方:"} {
+		if strings.HasPrefix(trimmed, p) {
+			return c.runRecipeByName(strings.TrimSpace(strings.TrimPrefix(trimmed, p)))
+		}
 	}
 	for _, p := range []string{"帮我做 ", "帮我做：", "帮我做:", "执行任务 ", "执行任务：", "执行任务:"} {
 		if strings.HasPrefix(trimmed, p) {
@@ -116,14 +141,15 @@ func (c *Client) tryPlainMissionLookup(text string) (string, bool, error) {
 }
 
 func (c *Client) startMissionFromText(raw string) (string, bool, error) {
-	worker, prompt := parseDoArgs(raw)
+	alias, worker, prompt := parseDoArgsWithAlias(raw)
 	if prompt == "" {
-		return "用法：/do [hermes|agy|local] <任务内容>\n例如：/do hermes 写一个 hello.txt\n或者：/do agy 检查并总结当前脚本", true, nil
+		return "用法：/do [@工作区] [hermes|agy|local] <任务内容>\n例如：/do @xagent hermes 总结最新笔记写 brief.md\n或者：/do agy 检查并总结当前脚本", true, nil
 	}
 	rawResp, err := c.daemonPost("/missions/run", map[string]any{
-		"prompt": prompt,
-		"worker": worker,
-		"source": "telegram",
+		"prompt":          prompt,
+		"worker":          worker,
+		"workspace_alias": alias,
+		"source":          "telegram",
 	}, 10*time.Second)
 	if err != nil {
 		return envelope.FormatPyramid("Mission blocked/failed", err.Error(), "Check /missions or /resume"), true, err
@@ -226,4 +252,109 @@ func (c *Client) cancelMissionByID(id string) (string, bool, error) {
 		return fmt.Sprintf("🛑 已向任务 %s 发送取消指令（最多 250ms 内停止）。", id), true, nil
 	}
 	return fmt.Sprintf("任务 %s 当前不在运行中（状态：%s）。", id, res.Status), true, nil
+}
+
+func (c *Client) formatRecipes() (string, bool, error) {
+	raw, err := c.daemonGet("/recipes", 8*time.Second)
+	if err != nil {
+		return envelope.FormatPyramid("Recipes unavailable", err.Error(), "Check ga-daemon"), true, err
+	}
+	var out struct {
+		Recipes []struct {
+			Name           string `json:"name"`
+			Worker         string `json:"worker"`
+			WorkspaceAlias string `json:"workspace_alias"`
+			RunCount       int64  `json:"run_count"`
+			PromptTemplate string `json:"prompt_template"`
+		} `json:"recipes"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return envelope.FormatPyramid("Invalid recipes payload", err.Error(), "Check ga-daemon"), true, err
+	}
+	if len(out.Recipes) == 0 {
+		return "暂无保存的常用配方。任务完成后点卡片上的「⭐ 存为配方」即可。", true, nil
+	}
+	lines := []string{fmt.Sprintf("⭐ 常用任务配方（共 %d 个）", len(out.Recipes))}
+	for _, r := range out.Recipes {
+		ws := ""
+		if r.WorkspaceAlias != "" {
+			ws = " @" + r.WorkspaceAlias
+		}
+		lines = append(lines, fmt.Sprintf("• %s [%s%s · %d次] %s", r.Name, r.Worker, ws, r.RunCount, truncateRunes(r.PromptTemplate, 36)))
+	}
+	lines = append(lines, "\n发「/run 配方名」或「跑配方 配方名」即可一键重跑。")
+	return strings.Join(lines, "\n"), true, nil
+}
+
+func (c *Client) runRecipeByName(name string) (string, bool, error) {
+	rawResp, err := c.daemonPost("/recipes/run", map[string]any{"name": name}, 10*time.Second)
+	if err != nil {
+		return fmt.Sprintf("启动配方 %s 失败：%s", name, truncateRunes(err.Error(), 120)), true, err
+	}
+	var out struct {
+		Mission missionRecord `json:"mission"`
+	}
+	_ = json.Unmarshal(rawResp, &out)
+	return fmt.Sprintf("▶️ 已按配方「%s」启动任务 %s（%s）。", name, out.Mission.ID, out.Mission.Worker), true, nil
+}
+
+func (c *Client) handleMissionCallback(cb *CallbackQuery, env envelope.Envelope) (float64, envelope.Envelope, error) {
+	parts := strings.Split(strings.TrimSpace(cb.Data), ":")
+	if len(parts) < 3 {
+		_ = c.AnswerCallbackQuery(cb.ID, "未知任务操作")
+		return 0, env, nil
+	}
+	op, mid := parts[1], parts[2]
+	switch op {
+	case "files":
+		raw, err := c.daemonPost("/missions/deliver", map[string]any{"mission_id": mid}, 15*time.Second)
+		if err != nil {
+			_ = c.AnswerCallbackQuery(cb.ID, "产物被拦截或不存在")
+			_ = c.SendToOwner(c.cfg.OwnerChatID, 0, fmt.Sprintf("⚠️ 无法发送 %s 的产物：%s", mid, truncateRunes(err.Error(), 180)))
+			return 0, env, err
+		}
+		var res struct {
+			Files []struct {
+				RelPath string `json:"rel_path"`
+				AbsPath string `json:"abs_path"`
+			} `json:"files"`
+		}
+		_ = json.Unmarshal(raw, &res)
+		sent := 0
+		for _, f := range res.Files {
+			if err := c.SendDocumentToOwner(c.cfg.OwnerChatID, f.AbsPath, fmt.Sprintf("%s · %s", mid, f.RelPath)); err == nil {
+				sent++
+			}
+		}
+		_ = c.AnswerCallbackQuery(cb.ID, fmt.Sprintf("📎 已发送 %d 个文件", sent))
+	case "retry":
+		raw, err := c.daemonPost("/missions/retry", map[string]any{"mission_id": mid}, 10*time.Second)
+		if err != nil {
+			_ = c.AnswerCallbackQuery(cb.ID, "换引擎接力失败")
+			return 0, env, err
+		}
+		var out struct {
+			Mission missionRecord `json:"mission"`
+		}
+		_ = json.Unmarshal(raw, &out)
+		_ = c.AnswerCallbackQuery(cb.ID, fmt.Sprintf("🔄 已交给 %s 接力", out.Mission.Worker))
+		_ = c.SendToOwner(c.cfg.OwnerChatID, 0, fmt.Sprintf("🔄 已带轨迹接力启动 %s（%s），完成后会自动通知。", out.Mission.ID, out.Mission.Worker))
+	case "save":
+		raw, err := c.daemonPost("/recipes/save", map[string]any{"mission_id": mid}, 10*time.Second)
+		if err != nil {
+			_ = c.AnswerCallbackQuery(cb.ID, "保存配方失败")
+			return 0, env, err
+		}
+		var out struct {
+			Recipe struct {
+				Name string `json:"name"`
+			} `json:"recipe"`
+		}
+		_ = json.Unmarshal(raw, &out)
+		_ = c.AnswerCallbackQuery(cb.ID, "⭐ 已存为配方："+out.Recipe.Name)
+		_ = c.SendToOwner(c.cfg.OwnerChatID, 0, fmt.Sprintf("⭐ 已保存结构化配方「%s」，以后发 /run %s 即可一键复跑。", out.Recipe.Name, out.Recipe.Name))
+	default:
+		_ = c.AnswerCallbackQuery(cb.ID, "未知任务操作")
+	}
+	return 0, env, nil
 }

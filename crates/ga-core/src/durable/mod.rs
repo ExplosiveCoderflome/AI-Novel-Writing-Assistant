@@ -11,7 +11,7 @@ pub mod job_runs;
 pub mod missions_v17;
 pub use gates::{AutonomyTarget, DecisionGate, InboxEvent, TaskStateCard};
 pub use job_runs::JobRunRecord;
-pub use missions_v17::MissionRunRecord;
+pub use missions_v17::{MissionRecipeRecord, MissionRunRecord};
 
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -178,6 +178,7 @@ impl DurableStore {
         self.init_v13_runtime_schema()?;
         self.init_v157_job_runs_schema()?;
         self.init_v170_missions_schema()?;
+        self.init_v180_recipes_schema()?;
         Ok(())
     }
 

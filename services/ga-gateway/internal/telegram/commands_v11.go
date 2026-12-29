@@ -122,6 +122,8 @@ func (c *Client) handleCallbackQuery(cb *CallbackQuery) (float64, envelope.Envel
 		return 0, env, nil
 	case strings.HasPrefix(data, "br:"):
 		return c.handleBrainCallback(cb, env)
+	case strings.HasPrefix(data, "msn:"):
+		return c.handleMissionCallback(cb, env)
 	case strings.HasPrefix(data, "gate:approve:"):
 		decision = "approved"
 		gateID = strings.TrimPrefix(data, "gate:approve:")

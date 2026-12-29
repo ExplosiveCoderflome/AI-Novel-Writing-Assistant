@@ -19,4 +19,15 @@ func TestParseDoArgsSupportsHermesAgyAndLocal(t *testing.T) {
 	if w != "auto" || p != "整理本周待办" {
 		t.Fatalf("unexpected auto parse: worker=%q prompt=%q", w, p)
 	}
+	a, w, p := parseDoArgsWithAlias("@xagent hermes 总结笔记")
+	if a != "xagent" || w != "hermes" || p != "总结笔记" {
+		t.Fatalf("unexpected alias parse: alias=%q worker=%q prompt=%q", a, w, p)
+	}
+}
+
+func TestSendDocumentToOwnerBlocksThirdParty(t *testing.T) {
+	cli := NewClient(Config{BotToken: "tok", OwnerChatID: 12345})
+	if err := cli.SendDocumentToOwner(99999, "nonexistent.txt", "cap"); err != ErrThirdPartySendBlocked {
+		t.Fatalf("expected ErrThirdPartySendBlocked, got %v", err)
+	}
 }

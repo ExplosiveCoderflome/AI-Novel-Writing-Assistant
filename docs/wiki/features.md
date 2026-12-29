@@ -5,10 +5,10 @@
 > Drift check: `python scripts/sync_feature_catalog.py --check`
 > Live lookup: **Telegram** (`/features`, `功能列表`, `查功能 <keyword>`), **Web Control Room** (`http://127.0.0.1:18790`), **API** (`GET /features`), or **CLI** (`ga-cli features`).
 
-- **Catalog Version**: `v1.7.0`
+- **Catalog Version**: `v1.8.0`
 - **Last Updated**: `2026-12-29`
 - **Categories**: `8`
-- **Features**: `31` total (`30` active, `1` standby)
+- **Features**: `32` total (`31` active, `1` standby)
 
 ## Quick Cheatsheet: Telegram Commands
 
@@ -88,6 +88,7 @@
 | Feature | Status | Since | What It Does | How to Use | Key Endpoints / Files |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Lane B Privacy-Stripped Online Brain** | Active | `v1.0` | Automatically masks personal info, internal company terms, and local file paths via Presidio NER, Aho-Corasick, and a Pass-2 consistency sweep before sending prompts to agy.EXE (with claude/codex failover), then restores real values locally. | Send any normal message in Telegram, or POST /relay with X-GA-Token. | `POST /relay`, `crates/ga-daemon/src/privacy_relay.rs`, `crates/ga-core/src/privacy/scanner.rs`, `services/presidio-worker/worker.py` |
+| **QA-Verified Mission Delivery Center (Workspaces, Recipes & DLP File Return)** | Active | `v1.8.0` | Upgrades Mission Runner with read-only L2/KB brief injection (<=1,500 chars, zero write-back), allowlisted workspaces (.ga-data/workspace_aliases.json with ro and detached git worktree isolation), pure-stdlib owner-only Telegram sendDocument gated by egress DLP (<=10 MiB), 1-tap cross-engine trajectory handoff (hermes <-> agy), and append-only structured mission_recipes verified by TLA+ formal spec, guard-mutation CI, and ablation benchmark. | Use /do @xagent <task>, /recipe, /run <name> in Telegram; tap card buttons for file delivery, cross-engine retry, or save recipe; or use Web Control Room and ga-cli recipes / workspaces / do --workspace <alias>. | `GET /workspaces`, `POST /workspaces`, `GET /recipes`, `POST /recipes/save`, `POST /recipes/run`, `POST /missions/retry`, `POST /missions/deliver`, `crates/ga-daemon/src/mission_workspace.rs`, `crates/ga-daemon/src/mission_recipes.rs`, `crates/ga-daemon/src/ipc_missions.rs` |
 | **Multi-Step Task Execution Center (hermes + agy)** | Active | `v1.7.0` | Runs asynchronous multi-step tasks under ConstitutionGate using strictly two external workers (hermes for general tools, agy for coding/repo tasks) plus the local-4090 confidential lane, with isolated workspaces, SHA-256 artifact verification, 250ms /cancel and /halt enforcement, append-only SQLite mission_runs history, and Telegram completion notifications. | Send /do [hermes\|agy\|local] <task>, /missions [id], or /cancel <id> in Telegram; use ga-cli do / ga-cli missions; or launch tasks from the Web Control Room Multi-Step Task Center. | `GET /missions`, `GET /missions/detail`, `POST /missions/run`, `POST /missions/cancel`, `crates/ga-core/src/durable/missions_v17.rs`, `crates/ga-daemon/src/mission_runner.rs`, `crates/ga-daemon/src/mission_workers.rs` |
 | **Lane C Pure-Local RTX 4090 Mode** | Active | `v1.2` | Routes confidential prompts strictly to local Ollama (gemma4:e4b on RTX 4090) through a compact AnchorCard with zero outbound internet traffic. | Prefix your message with '纯本地:' or 'local:', or pass force_local=true / sensitivity=corp_confidential to POST /relay. | `POST /relay`, `crates/ga-daemon/src/lane_c.rs`, `crates/ga-daemon/src/model_adapter.rs` |
 | **Context Runtime, Multi-Turn Threads & Skill Loader** | Active | `v1.3` | Unifies prompt assembly with ContextManager/ContextFrame (byte-stable prefix caching, P0-P3 retention), thread_id multi-turn memory, TaskStateCard checkpoints, and L0/L1/L2 progressive skill loading. | Works automatically in Telegram (per thread/reply) and /relay; inspect active task cards via GET /tasks in the Control Room. | `GET /tasks`, `GET /metrics/summary`, `crates/ga-daemon/src/context_manager.rs`, `crates/ga-core/src/context.rs`, `crates/ga-daemon/src/prompt_cache.rs` |

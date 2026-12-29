@@ -1,0 +1,6 @@
+{"id":"dev-mem-01","split":"dev","category":"memory","prompt":"Please verify artifacts and write a summary report","requires_brief":true,"must_include_marker":"[Read-Only Context Brief]","expected_files":["brief.md"]}
+{"id":"dev-mem-02","split":"dev","category":"memory","prompt":"hi","requires_brief":false,"must_include_marker":"","expected_files":[]}
+{"id":"dev-rcp-01","split":"dev","category":"recipe","prompt":"Create report.md with status ok","worker":"hermes","expected_files":["report.md"]}
+{"id":"dev-rcp-02","split":"dev","category":"recipe","prompt":"Create checklist.md with items","worker":"hermes","expected_files":["checklist.md"]}
+{"id":"dev-hnd-01","split":"dev","category":"handoff","prior_worker":"hermes","next_worker":"agy","prior_error":"bad json","expected_files":["patch.md"]}
+{"id":"dev-hnd-02","split":"dev","category":"handoff","prior_worker":"agy","next_worker":"hermes","prior_error":"timeout","expected_files":["notes.md"]}
