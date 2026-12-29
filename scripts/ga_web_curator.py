@@ -369,19 +369,28 @@ def fetch_github(limit: int) -> tuple[list[dict[str, Any]], str]:
     return items, f"ok({len(items)})"
 
 
-def fetch_x_via_bg_feeds(bin_path: Path, cfg_path: Path, limit: int) -> tuple[list[dict[str, Any]], str]:
+def fetch_x_via_bg_feeds(
+    bin_path: Path,
+    cfg_path: Path,
+    limit: int,
+    *,
+    x_headed: bool = False,
+) -> tuple[list[dict[str, Any]], str]:
     if not bin_path.is_file():
         return [], "missing_bg_feeds_bin"
     sync_status = "no_config"
     if cfg_path.is_file():
+        cmd = [str(bin_path), "sync", "--config", str(cfg_path), "--json"]
+        if x_headed:
+            cmd.append("--headed")
         try:
             proc = subprocess.run(
-                [str(bin_path), "sync", "--config", str(cfg_path), "--json"],
+                cmd,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=90,
+                timeout=240,
             )
             out_txt = (proc.stdout or "").strip()
             if "challenge_required" in out_txt or "verification_required" in out_txt:
@@ -393,8 +402,12 @@ def fetch_x_via_bg_feeds(bin_path: Path, cfg_path: Path, limit: int) -> tuple[li
                     sync_json = json.loads(out_txt) if out_txt else {}
                     errs = sync_json.get("errors") or []
                     total_new = int(sync_json.get("total_new") or 0)
+                    err_blob = " ".join(str(e) for e in errs)
                     if errs:
-                        sync_status = f"sync_partial_or_blocked(errors={len(errs)},new={total_new})"
+                        if not x_headed and "ERR_HTTP_RESPONSE_CODE_FAILURE" in err_blob:
+                            sync_status = f"headless_http_error_use_x_headed(errors={len(errs)},new={total_new})"
+                        else:
+                            sync_status = f"sync_partial_or_blocked(errors={len(errs)},new={total_new})"
                     else:
                         sync_status = f"synced(new={total_new})"
                 except Exception:
@@ -408,7 +421,7 @@ def fetch_x_via_bg_feeds(bin_path: Path, cfg_path: Path, limit: int) -> tuple[li
 
     try:
         rec_proc = subprocess.run(
-            [str(bin_path), "recent", "--source", "x", "--limit", "30", "--json"],
+            [str(bin_path), "recent", "--source", "x", "--limit", "50", "--json"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -522,6 +535,12 @@ def main() -> int:
     parser.add_argument("--data-dir", type=Path, default=Path(r"c:\Users\lilin\GeneralAgent\.ga-data"))
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--skip-x", action="store_true")
+    parser.add_argument(
+        "--x-headed",
+        action="store_true",
+        default=os.environ.get("GA_WEB_CURATOR_X_HEADED", "").strip() == "1",
+        help="Run bg-feeds X sync with a visible Chrome window (also via GA_WEB_CURATOR_X_HEADED=1).",
+    )
     parser.add_argument("--no-distill", action="store_true")
     parser.add_argument("--reclassify-only", action="store_true")
     args = parser.parse_args()
@@ -558,7 +577,12 @@ def main() -> int:
     elif args.dry_run:
         sources_status["x"] = "dry_run_skip_sync"
     else:
-        rows, status = fetch_x_via_bg_feeds(args.bg_feeds_bin, args.bg_config, limit)
+        rows, status = fetch_x_via_bg_feeds(
+            args.bg_feeds_bin,
+            args.bg_config,
+            limit,
+            x_headed=args.x_headed,
+        )
         sources_status["x"] = status
         harvested.extend(rows)
 
