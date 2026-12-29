@@ -20,7 +20,11 @@ export function isAccessAuthorized(req: Request): boolean {
   // Access protection is opt-in: without a configured token the API keeps its previous open behavior.
   if (!expected) { return true; }
   const authorization = req.get("authorization");
-  const token = authorization ? /^Bearer (.+)$/i.exec(authorization)?.[1] ?? "" : cookieToken(req);
+  // Nginx HTTP Basic Auth adds an Authorization: Basic header to every proxied request,
+  // so only an explicit Bearer header takes precedence; otherwise fall back to the session cookie.
+  const token = authorization && !/^Basic\s/i.test(authorization.trim())
+    ? /^Bearer\s+(.+)$/i.exec(authorization)?.[1] ?? ""
+    : cookieToken(req);
   if (!token) { return false; }
   const digest = (value: string) => createHash("sha256").update(value).digest();
   return timingSafeEqual(digest(token), digest(expected));
