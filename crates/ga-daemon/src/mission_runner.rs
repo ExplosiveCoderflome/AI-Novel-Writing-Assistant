@@ -6,6 +6,7 @@ use crate::autonomy::notify_owner_via_gateway;
 use crate::ipc::ControlState;
 use crate::mission_workers::{
     resolve_agy_bin, resolve_hermes_bin, run_agy_worker, run_hermes_worker, run_local_4090_worker,
+    strip_ansi,
 };
 use chrono::Utc;
 use ga_core::constitution::{ActionRequest, ActionVerdict, ConstitutionGate};
@@ -371,14 +372,14 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
         let artifacts = diff_snapshots(&before, &snapshot_dir(&wd));
         let artifacts_json = serde_json::to_string(&artifacts).unwrap_or_else(|_| "[]".into());
         let summary_raw = if !outcome.stdout.trim().is_empty() {
-            outcome.stdout.trim().to_string()
+            strip_ansi(&outcome.stdout).trim().to_string()
         } else if !outcome.stderr.trim().is_empty() {
-            outcome.stderr.trim().to_string()
+            strip_ansi(&outcome.stderr).trim().to_string()
         } else {
-            outcome.error.clone()
+            strip_ansi(&outcome.error).trim().to_string()
         };
         let summary = truncate_chars(&summary_raw, MAX_OUTPUT_CHARS);
-        let err_msg = truncate_chars(&outcome.error, 400);
+        let err_msg = truncate_chars(strip_ansi(&outcome.error).trim(), 400);
 
         if let Ok(store) = DurableStore::open(&st.data_dir.join("control.sqlite")) {
             let _ = store.finish_mission_run(&mid, outcome.status, outcome.exit_code, &summary, &err_msg, &artifacts_json, duration_ms);
@@ -406,10 +407,37 @@ pub fn start_mission(state: &Arc<ControlState>, payload: &Value) -> Result<Value
             }
         }
         let icon = match outcome.status { "completed" => "✅", "cancelled" => "🛑", "timed_out" => "⏱️", _ => "❌" };
+        let status_zh = match outcome.status {
+            "completed" => "已完成",
+            "cancelled" => "已取消",
+            "timed_out" => "已超时",
+            _ => "失败",
+        };
+        let dur_zh = if duration_ms >= 1000 {
+            format!("{:.1}秒", duration_ms as f64 / 1000.0)
+        } else {
+            format!("{duration_ms}ms")
+        };
+        let artifacts_zh = if artifacts.is_empty() {
+            "无文件变更".to_string()
+        } else {
+            let names: Vec<&str> = artifacts
+                .iter()
+                .filter_map(|a| a.get("path").and_then(|v| v.as_str()))
+                .take(3)
+                .collect();
+            let suffix = if artifacts.len() > 3 {
+                format!("（{} 等）", names.join(", "))
+            } else if !names.is_empty() {
+                format!("（{}）", names.join(", "))
+            } else {
+                String::new()
+            };
+            format!("{} 个文件{suffix}", artifacts.len())
+        };
         let preview = truncate_chars(&summary, 280);
         let notify_text = format!(
-            "{icon} 多步任务结束（{mid} · {w_name} · {duration_ms}ms）\n状态：{}\n产物：{} 个文件\n结果：{preview}",
-            outcome.status, artifacts.len()
+            "{icon} 多步任务结束（{mid} · {w_name} · {dur_zh}）\n状态：{status_zh}\n产物：{artifacts_zh}\n结果：{preview}"
         );
         let _ = notify_owner_via_gateway(&st.autonomy_cfg.gateway_notify_url, &notify_text, Some(&st.control_token), None);
     });
