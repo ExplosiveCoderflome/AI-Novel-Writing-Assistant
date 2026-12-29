@@ -54,6 +54,7 @@ import {
 } from "./workspace/chapterProseLoader";
 import { nextUnwrittenChapter } from "@/pages/outlines/openBook/model";
 import { stripLegacyTaskUrlParams } from "@/lib/legacyTaskUrlParams";
+import { useOneShotSearchParamFlag } from "@/lib/oneShotUrlParams";
 
 type ProseImpactReview = {
   key: string;
@@ -96,6 +97,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const location=useLocation();
   const navigate = useNavigate();
   const preview = novelId === "preview";
+  const [finalReviewOpen, setFinalReviewOpen] = useOneShotSearchParamFlag(params, "delivery", "review");
   const queryClient = useQueryClient();
   const [editingChapterId, setEditingChapterId] = useState<string|null>(null);
   const [editorRevisionFocus, setEditorRevisionFocus] = useState<DirectorEditorRevisionFocus | null>(null);
@@ -680,13 +682,13 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         {replanTarget.planId ? <Button variant="outline" size="sm" onClick={() => setBookEditOpen(true)}>{uiI18n.t("recovery.editChapterRouteWithAi", {ns: "directorNext"})}</Button> : null}
       </div>}
       {!preview && !bookQuery.isError && book?.bookCompletion?.status === "completed" ? (
-        <NovelBookDeliveryActions novelId={novelId} title={book.novel.title} completion={book.bookCompletion} onFinalReview={book.bookCompletion.finalReviewRoute ? ()=>setParams({delivery:"review"}) : undefined}/>
+        <NovelBookDeliveryActions novelId={novelId} title={book.novel.title} completion={book.bookCompletion} onFinalReview={book.bookCompletion.finalReviewRoute ? ()=>setFinalReviewOpen(true) : undefined}/>
       ) : null}
-      {!preview && params.get("delivery") === "review" ? (
+      {!preview && finalReviewOpen ? (
         <FinalReviewDialog
           key={novelId}
           novelId={novelId}
-          onClose={() => setParams({}, { replace: true })}
+          onClose={() => setFinalReviewOpen(false)}
           onHandoffToBookEdit={(prompt) => {
             setBookEditPrefill({ text: prompt, nonce: Date.now() });
             setBookEditOpen(true);
@@ -851,7 +853,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           prefillRequest={bookEditPrefill}
           open={bookEditOpen}
           onClose={() => setBookEditOpen(false)}
-          suppressEscapeClose={editorImmersiveFullscreen || bookHistoryOpen || params.get("delivery") === "review"}
+          suppressEscapeClose={editorImmersiveFullscreen || bookHistoryOpen || finalReviewOpen || params.get("delivery") === "review"}
           onInspectChapter={openChapterEditor}
           onInspectChapterSelection={(chapterId, quote, occurrenceIndex = 0) => {
             openChapterEditor(chapterId, {
@@ -913,7 +915,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             .map((chapter) => ({ id: chapter.id, order: chapter.order, title: chapter.title }))}
           open={stageSummaryOpen}
           onClose={() => setStageSummaryOpen(false)}
-          suppressEscapeClose={bookEditOpen || editorImmersiveFullscreen || bookHistoryOpen || params.get("delivery") === "review"}
+          suppressEscapeClose={bookEditOpen || editorImmersiveFullscreen || bookHistoryOpen || finalReviewOpen || params.get("delivery") === "review"}
           onDrawerElementChange={handleStageSummaryElementChange}
           onLiveWidthChange={handleStageSummaryLiveWidth}
           onLiveResizingChange={handleDrawerResizingChange}
