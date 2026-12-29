@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>GeneralAgent v1.7 — Always-On Control Room</title>
+<title>GeneralAgent v1.8 — Always-On Control Room</title>
 <style>
   :root {
     --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #e6edf3;
@@ -35,7 +35,7 @@
 </head>
 <body>
   <header>
-    <h1>GeneralAgent v1.7 · Always-On Control Room</h1>
+    <h1>GeneralAgent v1.8 · Always-On Control Room</h1>
     <span id="stateBadge" class="badge ok">RUNNING</span>
   </header>
 
@@ -119,6 +119,9 @@
     </div>
     <div id="missionWorkers" class="controls" style="margin-bottom:8px;gap:6px;"></div>
     <div class="controls" style="margin-bottom:10px;">
+      <select id="missionWorkspace" style="padding:7px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+        <option value="">默认隔离工作区</option>
+      </select>
       <select id="missionWorker" style="padding:7px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
         <option value="auto">自动选择（编程→agy / 通用→hermes）</option>
         <option value="hermes">hermes（通用工具执行）</option>
@@ -128,6 +131,7 @@
       <input id="missionPrompt" type="text" placeholder="输入要交付的任务，例如：在工作区写一个 hello.txt 内容为 ok" />
       <button class="primary" onclick="runMissionNow()">🚀 启动任务</button>
     </div>
+    <div id="missionRecipesBar" class="controls" style="margin-bottom:8px;gap:6px;"></div>
     <div id="missionDetailBox" class="card" style="display:none;background:#010409;margin-bottom:10px;"></div>
     <div id="missionsList" class="sub">Loading missions...</div>
   </section>
@@ -570,7 +574,13 @@ function openMissionsPanel() {
 }
 async function refreshMissions() {
   try {
-    const d = await jget('/missions?limit=12');
+    const [d, wsRes, rcpRes] = await Promise.all([jget('/missions?limit=12'), jget('/workspaces'), jget('/recipes')]);
+    const wsSel = document.getElementById('missionWorkspace');
+    if (wsSel && wsSel.options.length <= 1 && (wsRes.workspaces || []).length) {
+      wsRes.workspaces.forEach(a => { const o = document.createElement('option'); o.value = a.alias; o.textContent = `@${a.alias} (${a.mode})`; wsSel.appendChild(o); });
+    }
+    const rcpBar = document.getElementById('missionRecipesBar');
+    if (rcpBar) rcpBar.innerHTML = (rcpRes.recipes || []).slice(0, 6).map(r => `<button onclick="runRecipeNow('${esc(r.name)}')">⭐ ${esc(r.name)} (${esc(r.worker)})</button>`).join('');
     const w = d.workers || {};
     document.getElementById('missionsMeta').textContent = `运行中 ${d.active_count || 0}/${d.max_concurrent || 2}`;
     document.getElementById('missionWorkers').innerHTML = ['hermes', 'agy', 'local-4090'].map(k => {
@@ -599,10 +609,16 @@ async function refreshMissions() {
 async function runMissionNow() {
   const prompt = (document.getElementById('missionPrompt').value || '').trim();
   const worker = document.getElementById('missionWorker').value || 'auto';
+  const workspace_alias = (document.getElementById('missionWorkspace') || {}).value || '';
   if (!prompt) return;
-  const res = await jpost('/missions/run', { prompt, worker, source: 'web' });
+  const res = await jpost('/missions/run', { prompt, worker, workspace_alias, source: 'web' });
   if (res.error) { alert('被拦截/失败: ' + res.error); return; }
   document.getElementById('missionPrompt').value = '';
+  if (res.mission && res.mission.id) window.__OPEN_MISSION_ID__ = res.mission.id;
+  refreshMissions();
+}
+async function runRecipeNow(name) {
+  const res = await jpost('/recipes/run', { name });
   if (res.mission && res.mission.id) window.__OPEN_MISSION_ID__ = res.mission.id;
   refreshMissions();
 }

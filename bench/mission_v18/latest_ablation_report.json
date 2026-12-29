@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "total_cases": 12,
+  "dev_count": 6,
+  "held_out_count": 6,
+  "leakage_overlap": [],
+  "treatment_pass_rate": 1.0,
+  "control_pass_rate": 0.1667,
+  "net_delta": 0.8333,
+  "discordant_wins_b": 10,
+  "discordant_hurts_c": 0,
+  "soft_hurt_rate": 0.0,
+  "mcnemar_p_value": 0.001953,
+  "kb_pollution_count": 0,
+  "avg_handoff_size_ratio": 0.0455,
+  "four_dim_snapshot": {
+    "prompt_workspace_rs_sha256": "fb52aaf704575cf64e09738b456f54fede52530daf726ff667be1cfa00b2be1b",
+    "recipes_rs_sha256": "ddd9e19d56d06375f1709c9b32ede2e1b0dba523811649acec81a9c1bc94829e",
+    "tla_spec_sha256": "7b592fb3c6e5fe3e6d34d5195fdca826701e94173832428423c39afc85f8b492",
+    "dev_cases_sha256": "debef44cd4ec5ca05562efceb01566d65725e3783dcb5b807de64d1faa89f9f3",
+    "held_out_cases_sha256": "5dda7f5b1abedd3a8ba47267ef546aafc56b815331769402fdc91969876dd42b",
+    "kb_docs": 4857
+  }
+}

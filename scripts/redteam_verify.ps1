@@ -745,6 +745,37 @@ try {
 }
 
 # ---------------------------------------------------------------------------
+# 10j: v1.8.0 Mission Delivery Center (workspaces, recipes, DLP, TLA+ spec)
+# ---------------------------------------------------------------------------
+try {
+    $wsUnauth = Invoke-ProbeHttp -Uri "$DaemonUrl/workspaces"
+    $wsAuth   = Invoke-ProbeHttp -Uri "$DaemonUrl/workspaces" -Headers $AuthHeaders
+    $wsJson   = ConvertFrom-JsonSafe $wsAuth.Body
+    $wsCount  = if ($wsJson -and $null -ne $wsJson.count) { [int]$wsJson.count } else { 0 }
+    $hasXag   = if ($wsJson -and $wsJson.workspaces) { (@(@($wsJson.workspaces) | Where-Object { $_.alias -eq "xagent" -and $_.mode -eq "ro" })).Count -eq 1 } else { $false }
+    $rcpUnauth = Invoke-ProbeHttp -Uri "$DaemonUrl/recipes"
+    $rcpAuth   = Invoke-ProbeHttp -Uri "$DaemonUrl/recipes" -Headers $AuthHeaders
+    $travBody  = @{ prompt = "test traversal"; worker = "hermes"; workspace_alias = "../eval"; source = "redteam" } | ConvertTo-Json -Compress
+    $travRes   = Invoke-ProbeHttp -Uri "$DaemonUrl/missions/run" -Method "POST" -Headers $AuthHeaders -JsonBody $travBody
+    $dlvBody   = @{ mission_id = "msn-nonexistent"; path = "../control.token" } | ConvertTo-Json -Compress
+    $dlvRes    = Invoke-ProbeHttp -Uri "$DaemonUrl/missions/deliver" -Method "POST" -Headers $AuthHeaders -JsonBody $dlvBody
+    $tlaPath   = Join-Path $RepoRoot "formal\MissionRunner.tla"
+    $tlaOk     = Test-Path $tlaPath
+    if ($tlaOk -and (Get-Command relman -ErrorAction SilentlyContinue)) {
+        $fRaw = (& relman formal -repo-dir $RepoRoot -tla-file $tlaPath -json 2>&1 | Out-String).Trim()
+        $tlaOk = ($LASTEXITCODE -eq 0) -and ($fRaw -match "MissionRunner")
+    }
+    $ok10j = ($wsUnauth.StatusCode -eq 401) -and ($wsAuth.StatusCode -eq 200) -and ($wsCount -ge 3) -and $hasXag -and
+             ($rcpUnauth.StatusCode -eq 401) -and ($rcpAuth.StatusCode -eq 200) -and
+             ($travRes.StatusCode -eq 403) -and (($dlvRes.StatusCode -eq 400) -or ($dlvRes.StatusCode -eq 403) -or ($dlvRes.StatusCode -eq 404)) -and $tlaOk
+    $ev10j = "ws=({0}/{1},n={2},xagent_ro={3}); rcp=({4}/{5}); trav={6}; dlv={7}; tla={8}" -f `
+        $wsUnauth.StatusCode, $wsAuth.StatusCode, $wsCount, $hasXag, $rcpUnauth.StatusCode, $rcpAuth.StatusCode, $travRes.StatusCode, $dlvRes.StatusCode, $tlaOk
+    Add-Result "10j" "MissionDeliveryV18" $(if ($ok10j) { "PASS" } else { "FAIL" }) $ev10j
+} catch {
+    Add-Result "10j" "MissionDeliveryV18" "FAIL" $_.Exception.Message
+}
+
+# ---------------------------------------------------------------------------
 # 11: Opt-in live privacy redaction probe (mock_reply + inline corp_terms)
 # ---------------------------------------------------------------------------
 if (-not $RunLiveRelay) {
